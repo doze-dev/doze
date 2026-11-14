@@ -23,6 +23,33 @@ pub(crate) enum Failure {
 
 /// GETs `url`, giving up after `timeout` in all.
 pub(crate) fn get(url: &str, timeout: Duration) -> Result<Vec<u8>, Failure> {
+    get_up_to(url, timeout, LIMIT)
+}
+
+/// The most an archive (an engine build, a module) may be.
+pub(crate) const ARCHIVE_LIMIT: u64 = 1 << 30;
+
+/// GETs `url` (or reads a `file://` path, as Go's fetcher did), up to `limit` bytes.
+pub(crate) fn get_up_to(url: &str, timeout: Duration, limit: u64) -> Result<Vec<u8>, Failure> {
+    if let Some(path) = url.strip_prefix("file://") {
+        let said = |e: std::io::Error| match e.kind() {
+            std::io::ErrorKind::NotFound => Failure::Status(404),
+            k => Failure::Unreachable(format!("cannot read it ({k})")),
+        };
+        // The same size limit as over the network: a manifest naming `file:///dev/zero` must not fill memory.
+        let mut body = Vec::new();
+        std::io::Read::read_to_end(
+            &mut std::io::Read::take(std::fs::File::open(path).map_err(said)?, limit + 1),
+            &mut body,
+        )
+        .map_err(said)?;
+        if body.len() as u64 > limit {
+            return Err(Failure::Unreachable(format!(
+                "it is larger than {limit} bytes"
+            )));
+        }
+        return Ok(body);
+    }
     let mut resp = agent()
         .get(url)
         .config()
@@ -36,7 +63,7 @@ pub(crate) fn get(url: &str, timeout: Duration) -> Result<Vec<u8>, Failure> {
     }
     resp.body_mut()
         .with_config()
-        .limit(LIMIT)
+        .limit(limit)
         .read_to_vec()
         .map_err(|e| Failure::Unreachable(words(&e, timeout)))
 }
@@ -93,8 +120,33 @@ fn agent() -> &'static ureq::Agent {
         ureq::Agent::config_builder()
             .tls_config(tls)
             .http_status_as_error(false)
-            .user_agent(concat!("doze-cli/", env!("CARGO_PKG_VERSION")))
+            .user_agent(concat!("doze/", env!("CARGO_PKG_VERSION")))
             .build()
             .into()
     })
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use super::*;
+
+    /// F1 audit 3, minor 1: a `file://` body is held to the same limit as a download; a missing file is a 404.
+    #[test]
+    fn a_file_url_over_its_limit_is_refused() {
+        let d = std::env::temp_dir().join(format!("doze-fetch-filelimit-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let f = d.join("big");
+        std::fs::write(&f, vec![0u8; 4097]).unwrap();
+        let url = format!("file://{}", f.display());
+        let t = Duration::from_secs(1);
+        assert_eq!(
+            get_up_to(&url, t, 4096),
+            Err(Failure::Unreachable("it is larger than 4096 bytes".into()))
+        );
+        assert_eq!(get_up_to(&url, t, 4097).map(|b| b.len()), Ok(4097));
+        let missing = format!("file://{}", d.join("none").display());
+        assert_eq!(get_up_to(&missing, t, 4096), Err(Failure::Status(404)));
+        let _ = std::fs::remove_dir_all(&d);
+    }
 }

@@ -1,6 +1,7 @@
 //! A module's `meta.yaml`: the documentation the registry site renders and `doze modules docs` prints, as
 //! `doze-module-release` (and Go's `dzm meta` before it) writes it from the module's own manifest. It is prose, not
-//! signed and never executed; what decides what runs is the signed index.
+//! signed, and doze never runs anything because of it: what decides what runs is the signed index. Its `client` is
+//! shown (docs, the app) but `doze connect` takes the client from the signed module's own hello.
 
 use super::yaml::{self, YamlError, get, text, texts};
 use doze_module_proto::msg::hints::{ClientCommand, Detect};
@@ -58,7 +59,8 @@ pub struct Meta {
     /// The `version` written when none is named.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub default_version: String,
-    /// The module's shell client (`doze connect`); none means no shell is offered.
+    /// The module's shell client as the unsigned meta.yaml states it, for display only (`doze connect` runs the one
+    /// the signed module's hello gives); none means no shell is offered.
     #[serde(skip)]
     pub client: Option<ClientCommand>,
     /// How a project shows it uses the engine (`doze init`, the app's empty folder); none means it is never guessed.
@@ -163,5 +165,25 @@ fn block(b: &Hash) -> BlockDoc {
         label: text(b, "label"),
         desc: text(b, "desc"),
         arguments: args(b),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The module contract grows (`client`, `detect`, …): a document with fields this doze does not read still parses,
+    /// and what it does read is intact. The cache keeps the published bytes as they are, so a newer reader finds them.
+    #[test]
+    fn fields_this_doze_does_not_read_are_left_alone() {
+        let src = "title: Valkey\ntagline: kv\ncategory: cache\nengine: valkey\nport: 6379\nexample: 'valkey \"cache\" {}'\n\
+                   client:\n  program: valkey-cli\n  args: [-p, '{port}']\n\
+                   detect:\n  packages:\n    npm: [ioredis, redis]\n  images: [valkey/valkey]\n\
+                   exampleLabel: cache\nsomethingNew: {nested: [1, 2]}\n";
+        let m = parse(src).unwrap();
+        assert_eq!(
+            (m.title.as_str(), m.engine.as_str(), m.port),
+            ("Valkey", "valkey", Some(6379))
+        );
     }
 }
