@@ -41,3 +41,7 @@ p256 = { version = "0.14", default-features = false, features = ["pkcs8", "pem",
 rcgen = { version = "0.14", default-features = false, features = ["crypto", "pem", "ring", "x509-parser"] }
 time = "0.3"
 tokio-rustls = { version = "0.26", default-features = false, features = ["tls12"] }
+
+[target.'cfg(unix)'.dev-dependencies]
+# limits.rs holds 128 sockets and the daemon's ends of them in one process: more than macOS's default 256 descriptors.
+rlimit = "0.11"

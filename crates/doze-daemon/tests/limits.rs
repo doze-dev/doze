@@ -1,6 +1,6 @@
-//! The control channel on the daemon's runtime: a client that stops reading holds back neither another client nor the
-//! runtime's workers (what supervises every service), and is disconnected; a connection runs at most so many requests
-//! and streams; the daemon takes at most so many connections; stopping ends the accept at once.
+//! The control channel's caps: a connection runs at most so many requests and streams (a failed or refused one gives
+//! its place back), the daemon takes at most so many connections, and sockets that never say hello lose theirs;
+//! stopping ends the accept at once, and only stopping does. (A client that stops reading: slow_client.rs.)
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -8,207 +8,13 @@
     clippy::indexing_slicing
 )] // test code
 
-use doze_daemon::{Daemon, Limits, StackInfo};
-use doze_engine::Engine;
+#[path = "support/control.rs"]
+mod control;
+
+use control::{Raw, connect, daemon};
+use doze_daemon::Limits;
 use doze_os::local::LocalStream;
-use std::collections::BTreeMap;
-use std::io::{BufRead, BufReader, Read, Write};
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
-
-fn temp(tag: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("dzl-{tag}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&d);
-    std::fs::create_dir_all(&d).unwrap();
-    d
-}
-
-/// `None` where the system has no local control socket yet (Windows).
-fn daemon(tag: &str, limits: Limits) -> Option<(Daemon, doze_daemon::Serving, PathBuf)> {
-    let dir = temp(tag);
-    let e = Engine::builder("t", &dir).build().unwrap();
-    let sock = dir.join("run/doze.admin.sock");
-    let d = Daemon::at(e, BTreeMap::new(), StackInfo::default(), sock.clone()).with_limits(limits);
-    match d.serve() {
-        Err(err) if err.kind() == std::io::ErrorKind::Unsupported => {
-            eprintln!("skipped: {err}");
-            None
-        }
-        s => Some((d, s.unwrap(), sock)),
-    }
-}
-
-/// A raw connection: lines in, frames out.
-struct Raw {
-    w: LocalStream,
-    r: BufReader<LocalStream>,
-}
-
-impl Raw {
-    fn open(sock: &Path) -> Raw {
-        let w = LocalStream::connect(sock).unwrap();
-        w.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
-        let r = BufReader::new(w.try_clone().unwrap());
-        Raw { w, r }
-    }
-    fn greeted(sock: &Path) -> Raw {
-        let mut c = Raw::open(sock);
-        c.say(r#"{"hello":{"proto":2,"client":"test"}}"#);
-        let hello = c.hear();
-        assert!(hello["hello"]["proto"] == 2, "{hello}");
-        c
-    }
-    fn say(&mut self, line: &str) {
-        self.w.write_all(format!("{line}\n").as_bytes()).unwrap();
-    }
-    fn hear(&mut self) -> serde_json::Value {
-        let mut s = String::new();
-        self.r.read_line(&mut s).unwrap();
-        serde_json::from_str(s.trim_end()).unwrap_or_else(|e| panic!("{e}: {s:?}"))
-    }
-    /// The answer to request `id` (a stream's acknowledgement or refusal), skipping other frames.
-    fn answer(&mut self, id: u64) -> serde_json::Value {
-        loop {
-            let f = self.hear();
-            if f["id"] == id && f.get("response").is_some() {
-                return f["response"].clone();
-            }
-        }
-    }
-    /// Whether the daemon closes the connection within `within`, reading (and dropping) what it sent first.
-    fn closed_within(&mut self, within: Duration) -> bool {
-        let until = Instant::now() + within;
-        // macOS refuses the option on a socket the other side has shut down: closed.
-        if self
-            .r
-            .get_ref()
-            .set_read_timeout(Some(Duration::from_millis(200)))
-            .is_err()
-        {
-            return true;
-        }
-        let mut buf = vec![0u8; 64 * 1024];
-        while Instant::now() < until {
-            match self.r.read(&mut buf) {
-                Ok(0) => return true,
-                Ok(_) => {}
-                Err(e)
-                    if e.kind() == std::io::ErrorKind::WouldBlock
-                        || e.kind() == std::io::ErrorKind::TimedOut => {}
-                Err(_) => return true,
-            }
-        }
-        false
-    }
-}
-
-/// How late a 10 ms tick on the runtime runs, at most, while `probe` lives: a worker held by blocking work shows here
-/// (the engine's supervision, its timers and its child watches, runs on the same two workers).
-struct Lag {
-    worst_us: Arc<AtomicU64>,
-    task: tokio::task::JoinHandle<()>,
-}
-
-impl Lag {
-    fn probe() -> Lag {
-        let worst_us = Arc::new(AtomicU64::new(0));
-        let w = Arc::clone(&worst_us);
-        let task = tokio::spawn(async move {
-            let tick = Duration::from_millis(10);
-            loop {
-                let at = Instant::now();
-                tokio::time::sleep(tick).await;
-                let late = at.elapsed().saturating_sub(tick);
-                w.fetch_max(u64::try_from(late.as_micros()).unwrap(), Ordering::SeqCst);
-            }
-        });
-        Lag { worst_us, task }
-    }
-    fn worst(self) -> Duration {
-        self.task.abort();
-        Duration::from_micros(self.worst_us.load(Ordering::SeqCst))
-    }
-}
-
-/// A client floods requests and streams and reads nothing. Another client's status still answers at once, the
-/// runtime's workers stay free, and once the slow client has taken nothing for the stall limit it is disconnected.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_client_that_stops_reading_starves_nobody() {
-    let limits = Limits {
-        write_stall: Duration::from_secs(2),
-        ..Limits::default()
-    };
-    let Some((_d, s, sock)) = daemon("slow", limits) else {
-        return;
-    };
-    let mut slow = Raw::greeted(&sock);
-    let flooding = Arc::new(AtomicBool::new(true));
-    let mut w = slow.w.try_clone().unwrap();
-    let f = Arc::clone(&flooding);
-    let flood = std::thread::spawn(move || {
-        // Streams that send every 250 ms, then status requests until the daemon stops reading (it has no room left
-        // to answer) or hangs up.
-        for id in 1..=8u64 {
-            let line = format!(
-                "{{\"id\":{id},\"op\":\"subscribe\",\"topics\":[\"stats\",\"instances\"],\"interval\":\"250ms\"}}\n"
-            );
-            if w.write_all(line.as_bytes()).is_err() {
-                return;
-            }
-        }
-        let mut id = 100u64;
-        while f.load(Ordering::SeqCst) {
-            let line = format!("{{\"id\":{id},\"op\":\"status\"}}\n");
-            if w.write_all(line.as_bytes()).is_err() {
-                return;
-            }
-            id += 1;
-        }
-    });
-    // Long enough for the slow client's socket buffers and its queue to fill.
-    tokio::time::sleep(Duration::from_millis(500)).await;
-    let lag = Lag::probe();
-    let client = doze_control::Client::socket(&sock);
-    let asked = tokio::task::spawn_blocking(move || {
-        let c = client.dial().unwrap();
-        let mut worst = Duration::ZERO;
-        for _ in 0..50 {
-            let at = Instant::now();
-            assert_eq!(c.snapshot().unwrap().stack, "t");
-            worst = worst.max(at.elapsed());
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        worst
-    });
-    let worst_status = asked.await.unwrap();
-    // A worker held by a write to the slow client would show the whole stall limit (2 s) here.
-    let worst_lag = lag.worst();
-    eprintln!("other client's slowest status: {worst_status:?}; worst runtime lag: {worst_lag:?}");
-    assert!(
-        worst_status < Duration::from_secs(1),
-        "another client waited {worst_status:?} for a status behind a client that reads nothing"
-    );
-    assert!(
-        worst_lag < Duration::from_secs(1),
-        "a runtime worker was held for {worst_lag:?} by a client that reads nothing"
-    );
-    // The stall limit passes with the slow client still reading nothing: it is disconnected (what it was sent before
-    // is still there to read, then the end).
-    tokio::time::sleep(limits.write_stall + Duration::from_millis(500)).await;
-    assert!(
-        slow.closed_within(Duration::from_secs(5)),
-        "a client that read nothing for the stall limit is still connected"
-    );
-    flooding.store(false, Ordering::SeqCst);
-    let _ = tokio::task::spawn_blocking(move || flood.join()).await;
-    // And the daemon serves on.
-    let mut after = Raw::greeted(&sock);
-    after.say(r#"{"id":1,"op":"status"}"#);
-    assert_eq!(after.answer(1)["ok"], true);
-    s.stop();
-}
 
 /// A connection runs at most `in_flight` requests and streams; past it a request is refused at once, and once one ends
 /// there is room again.
@@ -251,7 +57,8 @@ async fn a_connection_runs_at_most_its_cap() {
         }
     }
     let mut room = false;
-    for id in 10..60 {
+    // Retried, not timed: the place goes when the cancelled stream's task ends.
+    for id in 10..260 {
         c.say(&format!(r#"{{"id":{id},"op":"status"}}"#));
         if c.answer(id)["ok"] == true {
             room = true;
@@ -276,7 +83,7 @@ async fn the_daemon_takes_at_most_its_connections() {
     let a = Raw::greeted(&sock);
     let _b = Raw::greeted(&sock);
     let mut c = Raw::open(&sock);
-    c.say(r#"{"hello":{"proto":2}}"#);
+    c.hello();
     let refused = c.hear();
     assert!(
         refused["error"]
@@ -285,13 +92,15 @@ async fn the_daemon_takes_at_most_its_connections() {
             .contains("serving 2 control connections"),
         "{refused}"
     );
-    assert!(c.closed_within(Duration::from_secs(2)));
+    // Closed after at most a moment (the refusal is written with a 200 ms bound); the rest is room for a loaded runner.
+    assert!(c.closed_within(Duration::from_secs(10)));
     drop(a);
     let mut took = false;
-    for _ in 0..50 {
+    // Retried, not timed: the slot goes when the daemon reads the end of the closed connection.
+    for _ in 0..250 {
         let mut d = Raw::open(&sock);
-        d.say(r#"{"hello":{"proto":2}}"#);
-        if d.hear().get("hello").is_some() {
+        d.hello();
+        if d.try_hear().is_some_and(|f| f.get("hello").is_some()) {
             took = true;
             break;
         }
@@ -310,9 +119,136 @@ async fn stopping_ends_the_accept() {
     let mut open = Raw::greeted(&sock);
     let at = Instant::now();
     s.stop();
-    assert!(at.elapsed() < Duration::from_millis(100));
+    // It waits for nothing (no thread to join): even a loaded runner returns from it in well under this.
+    assert!(at.elapsed() < Duration::from_secs(1));
     assert!(!sock.exists(), "the socket goes with the server");
     assert!(LocalStream::connect(&sock).is_err());
     open.say(r#"{"id":1,"op":"status"}"#);
     assert_eq!(open.answer(1)["ok"], true);
+}
+
+/// Sockets that never say hello hold no slot past the hello deadline: with the cap (128, the default) full of them a
+/// real client is turned away, and once the deadline passes it gets in.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn silent_sockets_do_not_lock_out_clients() {
+    let limits = Limits {
+        // WHY 3 s: long enough that the daemon accepts and counts all 128 before the first is closed even on a loaded
+        // runner (the accepts take milliseconds here), short enough to wait out.
+        hello: Duration::from_secs(3),
+        ..Limits::default()
+    };
+    let cap = limits.connections;
+    let Some((_d, s, sock)) = daemon("silent", limits) else {
+        return;
+    };
+    // The test's clients and the daemon share one process: 128 sockets are 256 descriptors, macOS's default limit.
+    #[cfg(unix)]
+    rlimit::increase_nofile_limit(4096).unwrap();
+    let silent: Vec<LocalStream> = (0..cap).map(|_| connect(&sock)).collect();
+    // Accepted in order: this one is counted after every silent one.
+    let mut early = Raw::open(&sock);
+    early.hello();
+    let refused = early.hear();
+    assert!(
+        refused["error"]
+            .as_str()
+            .unwrap_or_default()
+            .contains(&format!("serving {cap} control connections")),
+        "{refused}"
+    );
+    // Retried, not timed: the deadline is 3 s; up to 30 s is room for a loaded runner.
+    let mut took = false;
+    let from = Instant::now();
+    while from.elapsed() < Duration::from_secs(30) {
+        let mut c = Raw::open(&sock);
+        c.hello();
+        if c.try_hear().is_some_and(|f| f.get("hello").is_some()) {
+            c.say(r#"{"id":1,"op":"status"}"#);
+            assert_eq!(c.answer(1)["ok"], true);
+            took = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(
+        took,
+        "silent sockets still hold every slot past the hello deadline"
+    );
+    drop(silent);
+    s.stop();
+}
+
+/// A request that fails lets its place go: with room for one, a failed wake leaves room for the next request.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_failed_request_lets_its_place_go() {
+    let limits = Limits {
+        in_flight: 1,
+        ..Limits::default()
+    };
+    let Some((_d, s, sock)) = daemon("failed", limits) else {
+        return;
+    };
+    let mut c = Raw::greeted(&sock);
+    c.say(r#"{"id":1,"op":"wake","db":"nosuch"}"#);
+    assert_ne!(c.answer(1)["ok"], true);
+    // The place goes just after the answer is queued: a moment of retrying, not a fixed wait.
+    let mut ok = false;
+    for id in 2..200 {
+        c.say(&format!(r#"{{"id":{id},"op":"status"}}"#));
+        if c.answer(id)["ok"] == true {
+            ok = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(ok, "a failed request kept its place");
+    s.stop();
+}
+
+/// A stream id that is open already is refused; once that stream has ended (its `end` read) the id can be used again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_open_stream_id_is_not_used_twice() {
+    let Some((_d, s, sock)) = daemon("dup", Limits::default()) else {
+        return;
+    };
+    let mut c = Raw::greeted(&sock);
+    c.say(r#"{"id":5,"op":"subscribe","topics":["instances"]}"#);
+    assert_eq!(c.answer(5)["ok"], true);
+    c.say(r#"{"id":5,"op":"subscribe","topics":["instances"]}"#);
+    let again = c.answer(5);
+    assert!(
+        again["error"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("already an open stream"),
+        "{again}"
+    );
+    c.say(r#"{"id":5,"op":"cancel"}"#);
+    loop {
+        let f = c.hear();
+        if f["id"] == 5 && f["end"] == true {
+            break;
+        }
+    }
+    c.say(r#"{"id":5,"op":"subscribe","topics":["instances"]}"#);
+    assert_eq!(
+        c.answer(5)["ok"],
+        true,
+        "the id is free once its stream has ended"
+    );
+    s.stop();
+}
+
+/// Only `stop` ends the accept: a `Serving` dropped without it (a caller that keeps only the daemon) serves on.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn dropping_serving_does_not_stop_it() {
+    let Some((_d, s, sock)) = daemon("dropped", Limits::default()) else {
+        return;
+    };
+    drop(s);
+    // Give a wrongly woken accept loop the time to return.
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let mut c = Raw::greeted(&sock);
+    c.say(r#"{"id":1,"op":"status"}"#);
+    assert_eq!(c.answer(1)["ok"], true);
 }
