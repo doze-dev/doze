@@ -10,6 +10,10 @@ use doze_engine::{Cause, Error};
 
 /// What `logs` reads when the request does not say (Go's `logBacklog`).
 const LOG_BACKLOG: usize = 200;
+/// The most lines one `logs` answer, or one instance's backlog in a follow, carries, whatever it asks for: the app
+/// asks for 400 (`doze_desk::BACKLOG`), the CLI for what `--tail` says (200 when it does not). The store keeps 10 MiB
+/// per instance, so a run rarely has more; an answer holds them all in memory, and a blocking thread reads them.
+pub(crate) const LOG_MOST: usize = 10_000;
 
 pub(crate) async fn answer(d: &Daemon, req: &doze_control::Request) -> Response {
     let Some(op) = req.known_op() else {
@@ -77,7 +81,14 @@ async fn status(d: &Daemon) -> Response {
     let e = d.engine();
     let mut views = view::snapshot(e, &d.labels());
     crate::meters::fill(d, &mut views).await;
-    crate::client::fill_paths(d, &mut views);
+    // A `stat` per client: on a blocking thread.
+    let owned = d.clone();
+    let views = tokio::task::spawn_blocking(move || {
+        crate::client::fill_paths(&owned, &mut views);
+        views
+    })
+    .await
+    .unwrap_or_default();
     Response {
         ok: true,
         listen: d.inner.info.listen.clone(),
@@ -137,7 +148,7 @@ pub(crate) async fn wake(d: &Daemon, name: &str) -> Result<(), Error> {
 /// Go's `Up`: one instance, or every one the config has not paused, in the config's order.
 async fn up(d: &Daemon, name: &str) -> Result<(), Error> {
     // The system's resolver agreeing with the zone first: a stale "no such name" crashes an app at boot.
-    crate::settle::settle().await;
+    crate::settle::settle(d).await;
     if !name.is_empty() {
         return d.engine().wake(name, Cause::Command).await.map(|_| ());
     }
@@ -196,7 +207,8 @@ async fn logs(d: &Daemon, req: &doze_control::Request) -> Response {
     let n = usize::try_from(req.tail)
         .ok()
         .filter(|n| *n > 0)
-        .unwrap_or(LOG_BACKLOG);
+        .unwrap_or(LOG_BACKLOG)
+        .min(LOG_MOST);
     // Read from disk: on a blocking thread.
     let (store, inst, run) = (e.logs().clone(), name.to_owned(), req.run);
     let tail = match tokio::task::spawn_blocking(move || store.tail(&inst, run, n)).await {
