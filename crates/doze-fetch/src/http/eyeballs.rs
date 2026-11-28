@@ -13,6 +13,9 @@
 //! fails. The first connection to open wins; the others are left to end on their own and their sockets are closed,
 //! unread. Every attempt is bounded by the one deadline, so the whole race never outlasts the connect budget.
 //!
+//! Not covered: the separate A and AAAA queries of RFC 8305 section 3 (getaddrinfo answers once, with both), and a
+//! path that connects and then drops large packets (an MTU black hole), which only the request's own timeout catches.
+//!
 //! Built in both clients, so its tests run in every build; only the in-process one (`tls`) dials with it (curl races
 //! the families itself).
 
@@ -148,13 +151,18 @@ pub(super) fn race(
         match rx.recv_timeout(wake.saturating_duration_since(Instant::now())) {
             Ok((_, Ok(stream))) => return Ok(stream),
             Ok((i, Err(e))) => {
-                if let Some((_, ended)) = tried.get_mut(i) {
-                    *ended = Some(Ended::of(&e));
-                }
+                note(&mut tried, i, &e);
                 // RFC 8305 section 5: a failed attempt need not wait out the delay before the next begins.
                 next_at = Instant::now();
             }
             Err(_) => {}
+        }
+    }
+    // What landed as time ran out: a connection still counts, and a failure is said as what it was.
+    while let Ok((i, got)) = rx.try_recv() {
+        match got {
+            Ok(stream) => return Ok(stream),
+            Err(e) => note(&mut tried, i, &e),
         }
     }
     Err(Tried(
@@ -163,6 +171,13 @@ pub(super) fn race(
             .map(|(a, e)| (a, e.unwrap_or(Ended::Silent)))
             .collect(),
     ))
+}
+
+/// Records how attempt `i` ended.
+fn note(tried: &mut [(SocketAddr, Option<Ended>)], i: usize, e: &io::Error) {
+    if let Some((_, ended)) = tried.get_mut(i) {
+        *ended = Some(Ended::of(e));
+    }
 }
 
 /// Starts one attempt on its own thread; it reports to `tx`, which is gone once the race is decided, and so a late
@@ -269,8 +284,9 @@ mod tests {
         assert_eq!(s.peer_addr().unwrap(), six.local_addr().unwrap());
     }
 
-    /// An address that fails at once does not hold the next back for the delay: with a 30 s delay, a refused IPv4
-    /// first still lets the IPv6 path connect.
+    /// An address that fails does not hold the next back for the delay: the budget (10 s) is shorter than the delay
+    /// (30 s), so the IPv6 path can only be tried at all if the refusal started it. (Windows takes 1-2 s to report a
+    /// refused loopback connect, well inside 10 s.)
     #[test]
     fn a_refusal_starts_the_next_attempt_at_once() {
         let closed = TcpListener::bind("127.0.0.1:0")
@@ -284,7 +300,7 @@ mod tests {
         ));
         let s = race(
             &[closed, v6],
-            Duration::from_secs(60),
+            Duration::from_secs(10),
             Duration::from_secs(30),
             net,
         )
@@ -292,7 +308,8 @@ mod tests {
         assert_eq!(s.peer_addr().unwrap(), six.local_addr().unwrap());
     }
 
-    /// Both families down: the error names each address and how it ended, in the order tried.
+    /// Both families down: the error names each address and how it ended, in the order tried. 5 s, not less: Windows
+    /// retries a SYN that met a reset and takes 1-2 s to say "refused", which a shorter budget would read as silence.
     #[test]
     fn both_families_down_names_every_attempt() {
         let closed = TcpListener::bind("127.0.0.1:0")
@@ -301,7 +318,7 @@ mod tests {
             .unwrap();
         let Err(tried) = race(
             &[a("[2001:db8::dead]:443"), closed],
-            Duration::from_millis(600),
+            Duration::from_secs(5),
             Duration::from_millis(50),
             net,
         ) else {
