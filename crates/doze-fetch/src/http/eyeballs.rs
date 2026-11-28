@@ -91,7 +91,7 @@ impl std::error::Error for Tried {}
 /// each family keeping the system's order.
 pub(super) fn interleave(addrs: &[SocketAddr]) -> Vec<SocketAddr> {
     let first_v6 = addrs.first().is_some_and(SocketAddr::is_ipv6);
-    let (mut first, mut second): (Vec<_>, Vec<_>) =
+    let (mut first, mut second): (Vec<SocketAddr>, Vec<SocketAddr>) =
         addrs.iter().partition(|a| a.is_ipv6() == first_v6);
     let mut out = Vec::with_capacity(addrs.len());
     first.reverse();
