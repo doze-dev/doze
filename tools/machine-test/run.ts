@@ -255,7 +255,12 @@ async function cleanup(c: Ctx): Promise<void> {
   if (c.os === "mac") {
     await step("the route", async () => {
       const f = `/etc/resolver/${c.names.domain}`;
-      if (existsSync(f) || c.args.dryRun) await root(c, ["rm", "-f", f]);
+      if (existsSync(f) || c.args.dryRun) {
+        await root(c, ["rm", "-f", f]);
+        // macOS keeps a removed resolver file's route until mDNSResponder is told (the first real run's scenario 7
+        // found the test's route still listed by scutil --dns), as doze's own scripts do since PR #185.
+        await root(c, ["killall", "-HUP", "mDNSResponder"]);
+      }
     });
     await step("the test's roots", async () => {
       const held = await keychainFingerprints();

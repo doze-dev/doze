@@ -192,8 +192,11 @@ function run(argv) {
   if (d.isNil()) return 'ERR ' + (err[0] && !err[0].isNil() ? ObjC.unwrap(err[0].localizedDescription) : 'no data');
   return 'OK ' + ObjC.unwrap($.NSString.alloc.initWithDataEncoding(d, $.NSUTF8StringEncoding)).trim();
 }`;
-  const r = await run(["osascript", "-l", "JavaScript", "-e", js, url], { timeoutMs: 30_000 });
-  const said = (r.out || r.err).trim();
+  // osascript's JavaScript bridge now and then dies with SIGSEGV (exit 139) before it reaches the network (the first
+  // real run's scenario 5): that is the tool, not the URL, so a crash is tried once more and then said as a crash.
+  let r = await run(["osascript", "-l", "JavaScript", "-e", js, url], { timeoutMs: 30_000 });
+  if (r.code === 139) r = await run(["osascript", "-l", "JavaScript", "-e", js, url], { timeoutMs: 30_000 });
+  const said = r.code === 139 ? "osascript crashed (SIGSEGV) twice: Foundation was not asked" : (r.out || r.err).trim();
   return { ok: r.code === 0 && said.startsWith("OK "), said };
 }
 
