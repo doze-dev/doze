@@ -33,14 +33,10 @@ pub(crate) fn machine(ctx: &Ctx<'_>) -> Machine {
     }
 }
 
-/// The other doze homes whose roots are never leftovers: the person's own `~/.doze` (from this run's `HOME`) when this
-/// run's home is another, and every home recorded there.
+/// The other doze homes whose roots are never leftovers: the person's own `~/.doze` (from the user database, so a run
+/// under sudo with root's `HOME` still finds it) when this run's home is another, and every home recorded there.
 fn other_homes(ctx: &Ctx<'_>) -> Vec<std::path::PathBuf> {
-    let Some(default) = ctx
-        .var("HOME")
-        .filter(|h| !h.is_empty())
-        .map(|h| std::path::PathBuf::from(h).join(".doze"))
-    else {
+    let Some(default) = ctx.host.person_home() else {
         return Vec::new();
     };
     let mut out = vec![default.clone()];

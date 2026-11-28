@@ -74,16 +74,33 @@ pub fn ca_trusted(ca: &Ca) -> (bool, String) {
 /// moment late (measured 2026-11-28 on macOS 27: `verify-cert` failed 8 ms after `add-trusted-cert` returned and
 /// passed 330 ms after), so a check made at once can call a trust that took "not in place".
 pub fn settle_trusted(ca: &Ca, wait: std::time::Duration) -> bool {
-    let start = std::time::Instant::now();
-    loop {
-        if ca_trusted(ca).0 {
+    let polls = u32::try_from(wait.as_millis() / SETTLE_POLL.as_millis()).unwrap_or(u32::MAX);
+    settle_polls(
+        || ca_trusted(ca).0,
+        polls,
+        || std::thread::sleep(SETTLE_POLL),
+    )
+}
+
+/// How often [`settle_trusted`] asks again.
+pub const SETTLE_POLL: std::time::Duration = std::time::Duration::from_millis(100);
+
+/// Asks `trusted` once, then up to `polls` more times with a `pause` before each: whether it ever said yes.
+pub fn settle_polls(
+    mut trusted: impl FnMut() -> bool,
+    polls: u32,
+    mut pause: impl FnMut(),
+) -> bool {
+    if trusted() {
+        return true;
+    }
+    for _ in 0..polls {
+        pause();
+        if trusted() {
             return true;
         }
-        if start.elapsed() >= wait {
-            return false;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(100));
     }
+    false
 }
 
 /// Whether a rotated-out root (by SHA-256 fingerprint) is still trusted: by evaluation when its file was kept, else by
@@ -157,6 +174,8 @@ pub fn pem_fingerprint(pem: &str) -> Option<String> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Orphan {
     pub fingerprint: String,
+    /// Its common name, which says the machine and the day it was made (`doze local CA · <host> · <date>`).
+    pub common_name: String,
     pub pem: String,
 }
 
@@ -176,8 +195,14 @@ pub fn orphaned_roots(live: &[String]) -> Vec<Orphan> {
             continue;
         }
         if mac::pem_trusted(&pem) {
+            let common_name =
+                <x509_cert::Certificate as x509_cert::der::DecodePem>::from_pem(pem.as_bytes())
+                    .ok()
+                    .and_then(|c| crate::bundle::common_name(&c))
+                    .unwrap_or_default();
             out.push(Orphan {
                 fingerprint: fp,
+                common_name,
                 pem,
             });
         }

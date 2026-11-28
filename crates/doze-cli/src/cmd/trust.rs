@@ -93,10 +93,22 @@ pub(crate) fn run_trust(ctx: &mut Ctx<'_>, mode: &Mode, a: &Trust) -> Outcome {
             plan,
         })));
     }
+    let mut trusted_as_you = false;
     match plan {
         None => said.push("✓ already set up — nothing to do".into()),
         Some(plan) => {
             run_then(ctx, &plan, || drop(settle(&home, &mut req)))?;
+            // macOS answers for a trust set as the person a moment late (with --rotate too): asked again before the
+            // rotated-out roots are judged and before the checks below.
+            if let Some(ca) = req.ca.as_ref().filter(|_| !plan.as_user.trim().is_empty()) {
+                trusted_as_you = true;
+                doze_names::trust_store::settle_trusted(
+                    ca,
+                    ctx.host
+                        .settle()
+                        .min(doze_names::setup::trust::TRUST_SETTLE),
+                );
+            }
             settle(&home, &mut req).map_err(|e| machine::failed(&e))?;
             said.extend(resolved(&home, &stack.domains, ctx.host.settle()));
         }
@@ -104,12 +116,16 @@ pub(crate) fn run_trust(ctx: &mut Ctx<'_>, mode: &Mode, a: &Trust) -> Outcome {
     req.prune.clear();
     said.extend(after_lines(&stack.domains, a.rotate));
     let checks = steps(&req);
-    // A tick only for what is in place: a script that ran and left a part missing is said, not passed over.
+    // A tick only for what is in place: a script that ran and left a part missing is said, not passed over; a trust
+    // that ran as the person and did not take says so.
     let problem = checks.iter().find(|c| c.state == State::Fail).map(|c| {
-        Diagnostic::new(
-            ids::SETUP_FAILED,
-            format!("the script ran, but {} is still not in place", c.name),
-        )
+        let why = match req.ca.as_ref() {
+            Some(ca) if trusted_as_you && c.name == "certificate authority" => {
+                doze_doctor::repair::trust_not_taken(ca)
+            }
+            _ => format!("{} is still not in place", c.name),
+        };
+        Diagnostic::new(ids::SETUP_FAILED, format!("the script ran, but {why}"))
     });
     Ok(Done {
         view: View::Ran(Ran { said, checks }),

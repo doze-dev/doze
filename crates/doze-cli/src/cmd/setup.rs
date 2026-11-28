@@ -197,7 +197,7 @@ fn finish(
     let Some(plan) = r.one() else {
         return Ok(nothing_to_do(said, cannot));
     };
-    run_then(ctx, &plan, || drop(r.after(m, ctx.host.settle())))?;
+    run_then(ctx, &plan, || drop(r.after_cancelled(m, ctx.host.settle())))?;
     let still = r
         .after(m, ctx.host.settle())
         .map_err(|e| machine::failed(&e))?;

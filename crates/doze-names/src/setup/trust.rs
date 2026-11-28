@@ -227,49 +227,6 @@ pub(crate) fn https_plan_with(os: Os, home: &Path, ca: Option<(&Ca, &CaFacts)>) 
     plan(os, &what, lines)
 }
 
-/// Where a copy of a leftover root is put for the run that stops trusting it (macOS's trust setting is removed by file).
-pub fn orphan_file(home: &Path, fp: &str) -> PathBuf {
-    ca_dir(home).join("orphans").join(format!("{fp}.crt"))
-}
-
-/// Writes the copies [`orphans_plan`] removes trust by, as the person, just before the run (a dry run writes none).
-///
-/// # Errors
-/// When a copy cannot be written.
-pub fn write_orphan_files(
-    home: &Path,
-    orphans: &[crate::trust_store::Orphan],
-) -> Result<(), Error> {
-    for o in orphans {
-        let file = orphan_file(home, &o.fingerprint);
-        doze_os::guard::real_home_write(&file, "write a copy of an old doze root");
-        if let Some(dir) = file.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
-        std::fs::write(&file, &o.pem)?;
-    }
-    Ok(())
-}
-
-/// The plan that stops trusting doze roots no home here stands for (macOS): for each, macOS's dialog removes its trust
-/// setting, then root deletes it from the System keychain by fingerprint. Never another home's root: the caller passes
-/// only what [`crate::trust_store::orphaned_roots`] found. `None` when there are none.
-pub fn orphans_plan(os: Os, home: &Path, orphans: &[crate::trust_store::Orphan]) -> Option<Plan> {
-    if os != Os::Mac || orphans.is_empty() {
-        return None;
-    }
-    let lines: Vec<scripts::Lines> = orphans
-        .iter()
-        .map(|o| scripts::untrust_orphan(&orphan_file(home, &o.fingerprint), &o.fingerprint))
-        .collect();
-    let what = vec![format!(
-        "stop trusting {} old doze certificate{} whose key is gone",
-        orphans.len(),
-        if orphans.len() == 1 { "" } else { "s" }
-    )];
-    plan(os, &what, lines)
-}
-
 /// Script lines as one script: empty lines dropped, nothing at all the empty script.
 fn join(part: Vec<String>) -> String {
     let part: Vec<String> = part.into_iter().filter(|l| !l.trim().is_empty()).collect();

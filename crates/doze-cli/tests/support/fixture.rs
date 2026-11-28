@@ -245,6 +245,8 @@ pub(crate) struct FakeHost {
     pub answers: RefCell<std::collections::VecDeque<String>>,
     /// The program `up` starts as the daemon (`None`: nothing is started).
     pub daemon_exe: Option<PathBuf>,
+    /// The person's own doze home (`None`: none, never the real one).
+    pub person_home: Option<PathBuf>,
 }
 
 impl Host for FakeHost {
@@ -345,6 +347,9 @@ impl Host for FakeHost {
     }
     fn daemon_exe(&self) -> Option<PathBuf> {
         self.daemon_exe.clone()
+    }
+    fn person_home(&self) -> Option<PathBuf> {
+        self.person_home.clone()
     }
 }
 
