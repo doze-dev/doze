@@ -15,6 +15,8 @@ export type Args = {
   proofDir: string | null;
   doze: string | null;
   wait: number;
+  /** Seconds after `doze trust` finishes by which a new route must resolve (scenario 2). */
+  routeWithin: number;
   keep: boolean;
   help: boolean;
 };
@@ -27,6 +29,7 @@ export function parseArgs(argv: string[]): Args {
     proofDir: null,
     doze: null,
     wait: 30,
+    routeWithin: 5,
     keep: false,
     help: false,
   };
@@ -67,6 +70,12 @@ export function parseArgs(argv: string[]): Args {
         const n = Number(take());
         if (!Number.isInteger(n) || n < 1 || n > 600) throw new Error("--wait takes whole seconds, 1 to 600");
         a.wait = n;
+        break;
+      }
+      case "--route-within": {
+        const n = Number(take());
+        if (!Number.isFinite(n) || n <= 0 || n > 600) throw new Error("--route-within takes seconds, more than 0, at most 600");
+        a.routeWithin = n;
         break;
       }
       case "-h":
@@ -275,6 +284,8 @@ export function scanScript(script: string, p: Policy): Scan {
   const violations: string[] = [];
   const underHome = (path: string) => path.startsWith(p.home.endsWith("/") ? p.home : `${p.home}/`);
   const fps = new Set(p.fingerprints.map((f) => f.toLowerCase()));
+  // A route the test may write: its own domain, or the zone's own with --with-zone.
+  const routable = (d: string) => (d === "doze" ? p.zone : p.domains.includes(d));
   let inHeredoc: string | null = null;
   for (const raw of logicalLines(script)) {
     const line = raw.trim();
@@ -328,6 +339,28 @@ export function scanScript(script: string, p: Policy): Scan {
       continue;
     }
 
+    // macOS routes, written whole: a temporary file beside /etc/resolver (configd reads every file inside it, a dot
+    // file too), then renamed into it. Only for a domain the test may route, and the rename only from that domain's
+    // own temporary file.
+    m = line.match(/^printf 'nameserver 127\.0\.0\.1\\nport (\d+)\\n' > '?\/etc\/\.doze-resolver-([^'"\s/]+)\.tmp'?$/);
+    if (m) {
+      const d = m[2];
+      touches.push(`write /etc/.doze-resolver-${d}.tmp`);
+      if (!routable(d)) bad("writes a route file the test did not declare");
+      continue;
+    }
+    m = line.match(/^mv -f '?\/etc\/\.doze-resolver-([^'"\s/]+)\.tmp'? '?\/etc\/resolver\/([^'"\s/]+)'?$/);
+    if (m) {
+      const [, from, to] = m;
+      touches.push(`write /etc/resolver/${to}`);
+      if (from !== to) bad("renames one domain's route file onto another's");
+      else if (!routable(to)) bad("changes a route the test did not declare");
+      continue;
+    }
+    if (/\.doze-resolver-/.test(line)) {
+      bad("an unrecognised use of a route's temporary file");
+      continue;
+    }
     // macOS routes.
     m = line.match(/\/etc\/resolver\/([^'"\s]+)/);
     if (m) {

@@ -142,12 +142,12 @@ cat > {job} <<'PLIST'
 {plist}PLIST
 launchctl bootstrap system {job}
 mkdir -p {resolver_dir}
-printf 'nameserver 127.0.0.1\\nport {port}\\n' > {resolver}
+{write}
 {reload}
 ",
         program = shell_quote(&s.daemon.program.display().to_string()),
-        resolver = q(&resolver_file(s)),
-        reload = crate::trust_store::MAC_RELOAD_RESOLVERS,
+        write = super::trust_scripts::mac_write_route(&p.resolver_dir, SUFFIX, &port).join("\n"),
+        reload = super::trust_scripts::mac_reload().join("\n"),
     );
     Plan {
         what: format!("install the doze network daemon and route .{SUFFIX} to the resolver"),

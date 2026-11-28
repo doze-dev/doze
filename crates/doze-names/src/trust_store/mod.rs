@@ -45,6 +45,27 @@ pub fn domain_routed(domain: &str) -> (bool, String) {
     }
 }
 
+/// The domains the system's resolver configuration lists now (macOS: `scutil --dns`, what configd has taken up from
+/// /etc/resolver); `None` where there is no such listing or it cannot be read.
+pub fn listed_domains() -> Option<Vec<String>> {
+    if cfg!(target_os = "macos") {
+        mac::listed_domains()
+    } else {
+        None
+    }
+}
+
+/// When `domain`'s route was written, where a route is a file (macOS); `None` elsewhere or when there is none.
+pub fn route_written(domain: &str) -> Option<std::time::SystemTime> {
+    if cfg!(target_os = "macos") {
+        mac::route_written(domain)
+    } else {
+        None
+    }
+}
+
+pub use mac::scutil_domains;
+
 /// Whether something that is not doze routes `domain`: it is never written over or removed.
 pub fn route_foreign(domain: &str) -> bool {
     if cfg!(target_os = "macos") {
@@ -141,6 +162,9 @@ thread_local! {
     static STORE_HOLDS: std::cell::RefCell<Option<Vec<String>>> = const { std::cell::RefCell::new(None) };
 }
 
+#[cfg(all(test, feature = "setup"))]
+pub(crate) use mac::pretend_resolver_dir;
+
 /// For a test on this thread: what [`trusted_doze_roots`] answers in place of the machine's store (`None`: the store).
 #[cfg(all(test, feature = "setup"))] // WHY: only the setup tests (trust_homes_tests) pretend; a netd-only build has none
 pub(crate) fn pretend_store_holds(fps: Option<Vec<String>>) {
@@ -226,8 +250,9 @@ pub(crate) fn output(program: &str, args: &[&str]) -> Option<String> {
 pub(crate) use linux::ca_bundle_path as linux_ca_bundle_path;
 #[cfg(feature = "setup")]
 pub(crate) use mac::{
-    RELOAD_RESOLVERS as MAC_RELOAD_RESOLVERS, RESOLVER_DIR as MAC_RESOLVER_DIR, SYSTEM_KEYCHAIN,
-    points_here as mac_points_here, resolver_port as mac_resolver_port,
+    FLUSH_CACHE as MAC_FLUSH_CACHE, RELOAD_RESOLVERS as MAC_RELOAD_RESOLVERS,
+    RESOLVER_DIR as MAC_RESOLVER_DIR, SYSTEM_KEYCHAIN, points_here as mac_points_here,
+    resolver_port as mac_resolver_port, route_tmp as mac_route_tmp,
 };
 #[cfg(feature = "setup")]
 pub(crate) use windows::{ROUTE_COMMENT, rules as machine_nrpt_rules};
