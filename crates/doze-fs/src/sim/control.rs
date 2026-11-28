@@ -43,8 +43,8 @@ impl Failure {
         match self {
             Self::Io => io::Error::other("simulated I/O error"),
             Self::Full => io::Error::from(io::ErrorKind::StorageFull),
-            // EMFILE is 24 on every Unix this runs on.
-            Self::TooManyFiles => io::Error::from_raw_os_error(24),
+            // EMFILE is 24 on every Unix this runs on; Windows says ERROR_TOO_MANY_OPEN_FILES (4).
+            Self::TooManyFiles => io::Error::from_raw_os_error(if cfg!(windows) { 4 } else { 24 }),
         }
     }
 }
