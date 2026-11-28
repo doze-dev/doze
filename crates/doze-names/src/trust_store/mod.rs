@@ -7,9 +7,25 @@
 //! asking the system's own tool, the way the system itself decides: `security verify-cert` on macOS (a root can be in
 //! the keychain and not trusted), `resolvectl` on Linux, PowerShell on Windows.
 
+#[cfg(any(test, feature = "fake-store"))]
+pub mod fake;
 mod linux;
 mod mac;
 mod windows;
+
+/// Whether a test's stand-in keychain answers on this thread (`fake`): it is macOS's, on every system.
+pub(crate) fn faked() -> bool {
+    #[cfg(any(test, feature = "fake-store"))]
+    if fake::active() {
+        return true;
+    }
+    false
+}
+
+/// macOS's questions: on a Mac, or wherever a stand-in keychain answers.
+fn mac_store() -> bool {
+    cfg!(target_os = "macos") || faked()
+}
 
 use crate::ca::Ca;
 
@@ -43,7 +59,7 @@ pub fn route_foreign(domain: &str) -> bool {
 
 /// Whether the authority is trusted for TLS on this machine, and a line saying where.
 pub fn ca_trusted(ca: &Ca) -> (bool, String) {
-    if cfg!(target_os = "macos") {
+    if mac_store() {
         mac::ca_trusted(ca)
     } else if cfg!(target_os = "linux") {
         linux::ca_trusted(ca)
@@ -54,13 +70,29 @@ pub fn ca_trusted(ca: &Ca) -> (bool, String) {
     }
 }
 
+/// Whether the authority is trusted, asked again for up to `wait`: macOS answers for a trust setting just made a
+/// moment late (measured 2026-11-28 on macOS 27: `verify-cert` failed 8 ms after `add-trusted-cert` returned and
+/// passed 330 ms after), so a check made at once can call a trust that took "not in place".
+pub fn settle_trusted(ca: &Ca, wait: std::time::Duration) -> bool {
+    let start = std::time::Instant::now();
+    loop {
+        if ca_trusted(ca).0 {
+            return true;
+        }
+        if start.elapsed() >= wait {
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+}
+
 /// Whether a rotated-out root (by SHA-256 fingerprint) is still trusted: by evaluation when its file was kept, else by
 /// its presence in the store.
 pub fn fingerprint_trusted(ca: Option<&Ca>, fp: &str) -> bool {
     if !valid_fingerprint(fp) {
         return false;
     }
-    if cfg!(target_os = "macos") {
+    if mac_store() {
         mac::fingerprint_trusted(ca, fp)
     } else if cfg!(target_os = "windows") {
         windows::fingerprint_trusted(fp)
@@ -78,7 +110,7 @@ pub fn trusted_doze_roots() -> Vec<String> {
     if let Some(held) = STORE_HOLDS.with(|s| s.borrow().clone()) {
         return held;
     }
-    if cfg!(target_os = "macos") {
+    if mac_store() {
         mac::doze_roots()
     } else if cfg!(target_os = "windows") {
         windows::doze_roots()
@@ -111,6 +143,46 @@ pub(crate) fn platform_roots_pem() -> String {
 /// A SHA-256 in hex: the only thing from a file or a tool's output that may reach a script or a store lookup.
 pub fn valid_fingerprint(fp: &str) -> bool {
     fp.len() == 64 && fp.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// The SHA-256 of a PEM certificate's DER, lowercase hex: how trust stores name it.
+pub fn pem_fingerprint(pem: &str) -> Option<String> {
+    use sha2::Digest as _;
+    crate::ca::cert_der_from_pem(pem).map(|der| hex::encode(sha2::Sha256::digest(der)))
+}
+
+/// A doze root macOS trusts that no doze home here stands for (`live`: every home's [`crate::ca::home_fingerprints`]):
+/// its key went with a home that is gone, so nothing will ever use it, and while it is trusted anyone who has that key
+/// can sign any name for this machine.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Orphan {
+    pub fingerprint: String,
+    pub pem: String,
+}
+
+/// The trusted doze roots in the System keychain that no live home stands for, each once (macOS; none elsewhere).
+pub fn orphaned_roots(live: &[String]) -> Vec<Orphan> {
+    if !mac_store() {
+        return Vec::new();
+    }
+    let mut out: Vec<Orphan> = Vec::new();
+    for pem in mac::doze_root_pems() {
+        let Some(fp) = pem_fingerprint(&pem) else {
+            continue;
+        };
+        if live.iter().any(|l| l.eq_ignore_ascii_case(&fp))
+            || out.iter().any(|o| o.fingerprint == fp)
+        {
+            continue;
+        }
+        if mac::pem_trusted(&pem) {
+            out.push(Orphan {
+                fingerprint: fp,
+                pem,
+            });
+        }
+    }
+    out
 }
 
 /// A program's standard output when it succeeded.

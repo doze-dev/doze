@@ -8,8 +8,10 @@ fn sh(what: &str, script: &str) -> Plan {
     Plan::root(what, Shell::Sh, script)
 }
 
-/// A Mac set up nowhere: every system file under a temporary root, the person a fixed uid.
+/// A Mac set up nowhere: every system file under a temporary root, the person a fixed uid, and an empty stand-in
+/// keychain on this thread, so nothing is asked of the real one.
 fn machine(root: &Path) -> Machine {
+    doze_names::trust_store::fake::install(doze_names::trust_store::fake::Store::default());
     Machine {
         setup: Setup {
             os: Os::Mac,
@@ -22,6 +24,7 @@ fn machine(root: &Path) -> Machine {
             user: Some((501, 20)),
         },
         zone_off: false,
+        homes: Vec::new(),
     }
 }
 

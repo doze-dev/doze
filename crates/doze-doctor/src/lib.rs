@@ -88,12 +88,24 @@ pub struct Machine {
     pub setup: Setup,
     /// `DOZE_ZONE=off`: nothing about names is checked or set up.
     pub zone_off: bool,
+    /// The other doze homes on this machine (the person's own `~/.doze` when this is a `DOZE_HOME`, and every home
+    /// recorded there): the roots they stand for are never taken for leftovers.
+    pub homes: Vec<std::path::PathBuf>,
 }
 
 impl Machine {
     /// The doze home whose names and domains are checked.
     pub fn home(&self) -> &std::path::Path {
         &self.setup.home
+    }
+
+    /// Every root a live home here stands for: this one's and [`Machine::homes`]'.
+    pub fn live_roots(&self) -> Vec<String> {
+        let mut out = doze_names::ca::home_fingerprints(self.home());
+        for h in &self.homes {
+            out.extend(doze_names::ca::home_fingerprints(h));
+        }
+        out
     }
 
     /// The system files: the real ones, or a test's.

@@ -129,7 +129,12 @@ impl Ca {
         if let Some(ca) = Ca::probe_once(dir)? {
             return Ok(ca);
         }
-        Ca::create(dir, read_previous(dir))
+        let ca = Ca::create(dir, read_previous(dir))?;
+        crate::ca_history::record(dir, "create", &format!("fp={}", ca.fingerprint()));
+        if let Some(home) = dir.parent() {
+            crate::ca_history::remember_home(home);
+        }
+        Ok(ca)
     }
 
     /// The authority under `dir` without making one: `None` when there is none, an error when one is there and
@@ -252,6 +257,11 @@ impl Ca {
         let _lock = doze_os::fs::lock(&dir.join(".lock"))?;
         let ca = Ca::create(dir, previous)?;
         write_previous(dir, &ca.previous)?;
+        crate::ca_history::record(
+            dir,
+            "rotate",
+            &format!("fp={} previous={}", ca.fingerprint(), ca.previous.join(",")),
+        );
         Ok(ca)
     }
 
@@ -335,6 +345,23 @@ fn read_previous(dir: &Path) -> Vec<String> {
         .filter(|fp| crate::trust_store::valid_fingerprint(fp))
         .map(|fp| fp.to_ascii_lowercase())
         .collect()
+}
+
+/// Every root a home's authority stands for: its current root (when its file parses, key or not) and the ones it
+/// rotated out and still remembers. A root with one of these fingerprints is never another home's leftover.
+pub fn home_fingerprints(home: &Path) -> Vec<String> {
+    let dir = ca_dir(home);
+    let mut out: Vec<String> = std::fs::read_to_string(dir.join(ROOT_CRT))
+        .ok()
+        .and_then(|pem| crate::trust_store::pem_fingerprint(&pem))
+        .into_iter()
+        .collect();
+    for fp in read_previous(&dir) {
+        if !out.contains(&fp) {
+            out.push(fp);
+        }
+    }
+    out
 }
 
 /// A leaf's certificate in DER, from PEM (for the front door's own-files case and tests).

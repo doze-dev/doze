@@ -24,6 +24,7 @@ pub fn checks(m: &Machine) -> Vec<Check> {
         .map(|s| Check::step(format!("names: {}", s.name), s.done, s.detail).fix(FIX_NAMES))
         .collect();
     out.extend(crate::https::check(m));
+    out.extend(crate::https::orphan_checks(m));
     out.extend(holders(m));
     out
 }

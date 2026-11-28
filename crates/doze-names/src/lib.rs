@@ -16,6 +16,7 @@
 mod bundle;
 pub mod ca;
 mod ca_cert;
+pub mod ca_history;
 mod ca_leaf;
 mod ca_under;
 pub mod certs;
