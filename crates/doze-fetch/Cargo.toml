@@ -31,8 +31,10 @@ ed25519-dalek = { version = "3", default-features = false, features = [] }
 sha2 = "0.11"
 hex = "0.4"
 base64ct = { version = "1", features = ["alloc"] }
-# One blocking GET with a deadline. Downloads run in a child (`doze __fetch`), never in the daemon.
-ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "gzip"], optional = true }
+# One blocking GET with a deadline. Downloads run in a child (`doze __fetch`), never in the daemon. Pinned exactly:
+# src/http/tls.rs replaces its TCP step (Happy Eyeballs) through `ureq::unversioned::*`, which ureq exempts from
+# semver, so a minor or patch release may change it; move the pin on purpose and re-run the http tests.
+ureq = { version = "=3.5.2", default-features = false, features = ["rustls-no-provider", "gzip"], optional = true }
 # TLS for ureq: ring as the provider (as doze-names), and this machine's trust store for roots.
 rustls = { version = "0.23", default-features = false, features = ["std", "tls12", "ring"], optional = true }
 rustls-native-certs = { version = "0.8", optional = true }
