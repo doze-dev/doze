@@ -1915,3 +1915,410 @@ request that is not a repeat, its row. The recorder still takes its lock twice p
 `Who`, and `end` is not given the client id, so one acquisition would cost a copy of the client id per request instead. The
 answer is now summarised before `end` takes the lock, so the lock is held only for the topic-name table, the connection and
 the ring.
+
+## Workstream 2: runtime, store, timers, gateway (2026-11-27, branch `perf-runtime`), darwin/arm64
+
+The performance review found waste at doze-aws's edges. What changed and what it measured. The machine was building other branches
+throughout (load average 25 to 47), so timings are noisy; thread counts are not. Release profile unless said; loopback; 16 clients
+from a bun script (`fetch`, a signature-shaped header under `--auth trust`) or 40 `curl --parallel` downloads.
+
+**A flush on macOS is `fsync(2)`.** doze-aws never called `full_flush(false)`, so every group commit, every S3 body and every directory
+flush was `F_FULLFSYNC` (3 to 12 ms, spike S6), which also empties the drive's cache for every other program. It now calls it at start,
+as doze-kafka does (the reasoning is the owner's call of 2026-11-26 above: a crash of doze-aws or of macOS keeps what was flushed; only a
+power cut can lose what the drive had not written; Linux is unchanged).
+
+| 16 clients | `F_FULLFSYNC` | `fsync(2)` |
+|---|---|---|
+| DynamoDB PutItem (2,000) | 270 to 286 a second | 1,396 to 2,273 a second |
+| S3 PutObject, 1 KiB (1,000) | 86 to 88 a second | 440 to 876 a second |
+
+**The blocking pool is 8 threads, kept 2 s** (tokio's default: 512, kept 10 s). A burst of 40 concurrent 8 MiB GetObjects (S3 reads each
+piece of a body on a blocking thread) made 34 to 45 threads, which then sat for 10 s. Peak threads by pool size, 4 bursts from bun, two
+runs each; and the median of 12 bursts from curl, the sizes taking turns so the machine's load fell on each alike:
+
+| `max_blocking_threads` | peak threads | burst time, median (min to max) |
+|---|---|---|
+| 512 (before) | 34, 45 | 353 ms (152 to 546) |
+| 4 | 7, 7 | 323 ms (203 to 598) |
+| 8 (chosen) | 11, 11 | 374 ms (235 to 826) |
+| 16 | 19, 19 | 388 ms (182 to 570) |
+
+The transfer time does not depend on the size here (the files are in the page cache; the copy is the work), so the pool is small. 8, not
+4: the same pool now opens and closes the services' databases (below), and a restart resumes eight services at once. After a minute the
+threads are back to 3 in every case; macOS's footprint after the burst was 6.3 to 6.6 MB in every case too (one earlier run of the old
+binary held 45 MB after a burst whose 43 threads all ran; not reproduced). The saving the review counted on is Linux's: glibc keeps an
+arena for each thread that ever ran at once (about 210 KB each, the 2026-11-15 measurement above), which 43 threads multiplied.
+
+**One store writer per data directory, not per database.** Every open database had its own `doze-store-writer` thread. With S3, SQS and
+DynamoDB in use, doze-aws ran 5 threads; it now runs 3 (one writer). The thread ends when the last database closes, so after the
+services are reaped none is left (2 threads before, 1 after, in the after-use run below). Keyed by data directory, not by process:
+`aws-cloudformation`'s and `aws-sfn`'s test binaries run dozens of servers at once, and with one thread for all of them each test's
+flushes queued behind every other test's (six CloudFormation tests and one Step Functions test missed their timings, every run). DynamoDB
+PutItem and S3 PutObject at once (16 clients each, three rounds) ran 1,099 to 1,413 and 379 to 830 a second with one writer against 390
+to 1,413 and 216 to 795 with a writer each: within the noise.
+
+**A service opens and closes off the serving thread.** `Service::open` (redb's open and repair, `Records::load` of every SQS message or
+Step Functions execution) and `close` (the closing compaction) ran on the one thread that serves every request, at the first call and
+after each idle reap. They run on the blocking pool now (`Handle::block_on`, one type-erased hand-off so the 18 services do not each
+carry a copy of `block_on`); the actor's calls wait in its inbox. Measured by the test `a_slow_open_does_not_hold_up_another_service`:
+another service answered after 2.0 s (the slow open) before, at once after. `Resumable::resume` runs on a task, the eight services at once,
+so the ready line no longer waits for their databases. `Db::space` reads the tables' page counts in a read transaction instead of
+starting a write, which waited out a commit under way.
+
+**Timers.** `Deadlines` kept the answer of a wake-up that had awaited its save over a deadline a call armed meanwhile (lost or late); every
+arm now moves a generation on and a wake-up that finds it moved keeps the earlier deadline. CloudWatch's alarm timer and Step Functions'
+clock use the shared `Due` now. No nap is longer than 10 minutes (`LONGEST_NAP`; it was 24 h): the sleep is monotonic and stops while the
+laptop sleeps. A task exists only while something is armed, so an idle server still has no timer.
+
+**The gateway's accept loop** backs off 50 ms after a failed accept (out of descriptors was a busy loop and a log line per turn), caps
+connections at 1024, closes a connection that sends no head for 60 s (which is also the keep-alive idle limit), and sets `TCP_NODELAY`.
+The soft limit on open files is raised toward the hard one at start (macOS starts a terminal's programs at 256). **New dependency:**
+`rlimit` 0.11 (doze-kafka's; it links only libc, already in the tree): +1 package (307 to 308 of the 310 line), +208 B (release profile).
+
+**Not changed: a reused `Sleep` in `Lazy::run`.** `timeout` puts its `Sleep` inside the actor's future (no allocation); a reset one
+re-registers in the timer wheel just as a new one does. Measured over a million messages through a channel on one thread: 118 to 175 ns
+a message with a new timeout, 85 to 149 ns with a reset `Sleep`, 49 to 90 ns with no timer: tens of nanoseconds against a request's tens
+of microseconds.
+
+**Weight after use** (`cargo xtask weight doze-aws`, new): the server with `--idle-secs 2`, 20 PutObjects of 64 KiB, 20 SendMessages and
+a ReceiveMessage, 20 PutItems, then the reap. First figures, release-aws: 8,928 and 9,136 KB resident, 1 thread. Reported, not yet a
+limit.
+
+**The whole workstream weighs** 12,305,040 B against main's 12,237,920 B (release-aws, +67,120 B: the shared timer, the writer, the
+gateway's limits and timer, `rlimit`), 308 packages against 307, idle 4,912 KB (median of 4,608, 8,064 and
+4,912: macOS idle readings swing that much). The blocking hand-off was first generic per service, 16,720 B more.
+
+## Workstream 1: wakeups and polling (2026-11-27, branch `perf-wakeups`), release, darwin/arm64
+
+What woke an idle doze-aws, and what a drained queue cost. Measured with `cargo build --release -p doze-aws`, a throwaway
+server per run (`--no-console`, fresh `--data-dir`), the AWS CLI, and `top -l 2 -s 10 -pid <pid> -stats pid,cpu,idlew,csw,th`
+(CPU of the second sample; context switches as the difference of the two samples, 10 s apart).
+
+| Case | Before | After |
+|---|---|---|
+| No mapping, idle | 0.0% CPU | 0.0% CPU |
+| One enabled SQS mapping on an empty queue | 35.6-36.3% CPU, ~250,000 switches / 10 s | 0.0% CPU, 3 switches / 10 s |
+| Ten enabled SQS mappings on empty queues | 66-77% CPU, ~130,000 switches / 10 s | 0.0% CPU, 0 switches / 10 s |
+| Five idle `receive-message --wait-time-seconds 20` | 0.0% CPU, 229 switches / 10 s (a re-ask every 250 ms each) | 0.0% CPU, 0 switches / 10 s |
+| Fill 50,000 messages, drain with receive(10) + delete-message-batch: server CPU time | 20.9 s (5.45 s at 20,000: quadratic) | 8.0 s |
+
+The drain's wall time (64-119 s before, 71-87 s after, same machine, runs back to back) is the disk's: every answer waits
+for its commit, and the spread between runs is larger than the change. The server's own CPU time is the number that moved.
+
+What changed:
+- SQS woke every waiter of every queue on every call that was not a receive, `GetQueueAttributes` included, and the Lambda
+  poller of an empty queue read that queue's attributes after each empty receive: it woke itself, forever. Wake-ups are now
+  per queue (`aws-sqs/src/arrivals.rs`), fired only when the actor reports that a message was added or shows sooner (send,
+  a shorter visibility, a move or redrive into the queue, a forced release, the queue's deletion), and an entry exists only
+  while someone waits. The same for Kinesis (per stream, `aws-kinesis/src/signals.rs`, also `SubscribeToShard` sessions)
+  and DynamoDB streams (`aws-dynamodb/src/signals.rs`).
+- A receive that finds nothing is told when the queue's first hidden message shows; a long poll and the Lambda poller sleep
+  until then or an arrival, not every 250 ms / every second. Only a receive copies its call.
+- A queue's messages are kept by `ord` with an index of the visible ones and one of the hidden ones by when they show; a
+  receipt handle carries its message's `ord`, so a delete or a change of visibility is a lookup and a receive does not go
+  through the queue. A message keeps its latest 8 handles, not every one it was given.
+- The Lambda pollers wait on an enabled `Notified` instead of a task spawned per loop, and parse their filters once.
+
+Heap: a full queue costs a little more per message (two index entries); RSS after the 50,000 drain was 13.1 MB against
+9.4 MB before (allocator high water while the queue was full). The idle line is unchanged: an empty SQS holds no index
+and no watch.
+
+## Workstream 3: heavy work off the event loop (2026-11-27, branch `perf-offloop`), release-aws, darwin/arm64
+
+doze-aws answers every service on one current-thread event loop; whatever blocks it delays every other call. Measured with
+`tools/loop-probe.ts` (an SQS ListQueues every 10 ms; "stall" is the probe's worst round trip while the operation runs). Before and
+after ran back to back on the same machine under the same heavy load from other builds (load average 18 to 44), so wall times are
+noisy; the stalls are the comparison. A quiet-machine baseline earlier the same day is in brackets.
+
+| Operation | Stall before | Stall after |
+|---|---|---|
+| KMS first Sign of an RSA_4096 key (key made) | 151-951 ms [300-1030 ms] | 11-73 ms |
+| KMS GenerateDataKeyPair RSA_4096 | 526-1323 ms [84-514 ms] | 5-22 ms |
+| KMS GetParametersForImport RSA_4096 | 438-1563 ms [684-2032 ms] | 5-35 ms |
+| Lambda UpdateFunctionCode, 30,000-file package | 5.2-6.9 s [0.94-1.13 s] | 98-246 ms |
+| S3 1 GiB PUT (one request) | 64-168 ms, p50 2.6 ms | 37-60 ms, p50 0.4-0.9 ms |
+| S3 1 GiB multipart upload (aws s3 cp) | 244-471 ms, p99 228 ms [138-148 ms] | 41-65 ms, p99 31-38 ms |
+| S3 1 GiB CopyObject | 115-131 ms (and the region's actor held for the whole copy) | 24-30 ms, actor free |
+| Logs FilterLogEvents, 100,000 events, no match | 132-155 ms [35-40 ms] | 8-15 ms |
+| DynamoDB CreateBackup, 100,000 items | 230 ms [85-150 ms] | 15-30 ms |
+| DynamoDB RestoreTableFromBackup, 100,000 items | 270-814 ms [185-345 ms] | 11-16 ms |
+
+Also: ListObjects with a delimiter over 100,000 keys under one prefix read 100,005 rows in 158 ms; it now seeks past the fold (a
+handful of rows, 74 us; `list_tests`). The server's resident memory after the whole run was 132 MB before (a restore held every item)
+and 12 MB after.
+
+What moved: KMS key generation, RSA decryption, every Sign and Verify and an import's unwrap run on blocking threads (`offload.rs`);
+Lambda drops code trees by renaming them into `code-trash/` and empties it in one blocking job, and decodes, hashes and unpacks a
+package in one; S3 sums and writes an upload in 512 KiB batches (one blocking job each, at most two batches held), flushes and names
+a blob off the loop, and copies outside the actor in one blocking job, 1 MiB at a time; the CRCs take eight bytes a step; Logs reads
+at most 10,000 rows a FilterLogEvents call and answers a nextToken, and parses a filter's pattern once; DynamoDB copies a backup's
+and a restore's items inside the writer's transaction.
+
+Size: 12,237,920 B before, 12,254,816 B after (+16.9 KB), with `md-5` at opt-level 3 (+48 B of that; MD5 2.2 times faster, 256 MiB
+in 1.02 s then 0.45 s). `aws-s3` at opt-level 3 for the CRCs would have been +412 KB and was not taken. No new crate.
+
+## Workstream 4: Lambda runtime, outbound calls, caps on fan-out (2026-11-27, branch `perf-lambda-outbound`), darwin/arm64
+
+Measured with `cargo build --release -p doze-aws` (the `release` profile, not `release-aws`), a throwaway server
+(`--no-console --lambda-quiet`), Python 3.9 (the system one), and bun scripts that call the API directly. Before is
+origin/main db6cbc2c8.
+
+| what | before | after |
+|---|---|---|
+| 1000 sequential warm no-op Python invokes, p50 / p99 / mean | 9.84 / 42.6 / 11.98 ms | 1.0–1.8 / 2.2–4.3 / 1.1–1.7 ms (six runs) |
+| the same with `LogType: Tail`, p50 / p99 | 10.15 / 42.4 ms | 1.4–1.9 / 2.2–2.5 ms |
+| TIME_WAIT sockets left by 1000 invokes (Python client) | 1,035 | 0 |
+| 2000-message SNS fan-out to `http://localhost`: server threads at most / time until all delivered | 516 / 847 ms | 6 / 311 ms |
+| idle: RSS, threads, wakeups (top, 5 s) | 7,888 KB, 4, 0 | 7,616 KB, 4, 0 |
+| binary (`release`) | 22,831,312 B | 22,864,304 B (+33 KB) |
+
+- **Where the 10 ms went:** every invocation slept at least one 2 ms step (up to ten) waiting for output to stop arriving,
+  then waited for `PutLogEvents` (with the Logs durability ack) and the metrics call before answering. Now the lines are taken
+  when the pipes hold nothing unread (`FIONREAD` on a second handle of each pipe, the reader let run between looks; no
+  sleep; Windows keeps the old settle), the log is queued to one writer task per Lambda (started when there is something to
+  write, gone when the queue is empty; one `PutLogEvents` per stream for all that is queued; at most 20,000 events wait,
+  then an invocation waits for room), and the metrics are counted at once and sent by a task when an alarm watches.
+  `Duration` now counts from when the process fetched the invocation (it was from when the waiter noticed).
+- **Keep-alive in the Python and Ruby clients** is latency-neutral within the run-to-run spread above (the release runs
+  read 0.3–0.7 ms slower at p50 than the build with only the first change, the debug runs read the same); it is kept for the
+  sockets: one connection per process instead of two per invocation.
+- **Fan-out:** `localhost` was resolved with `getaddrinfo` on the blocking pool for every request, and nothing capped the
+  requests under way, so the pool grew to its 512 threads and they lingered. Now an IP address and `localhost` skip the
+  resolver and at most 64 requests are under way in the whole process (`aws_webhook::MAX_UNDER_WAY`).
+- **The pool:** at most `lambda-max-processes` (32) function processes in all; a full pool ends the one idle longest.
+  **`lambda-idle-secs` default 600 → 300**: a warm process holds 6–16 MB (Python) or about 33 MB (Ruby) of RSS here, and a
+  cold start costs 0.1–0.22 s (Python, Node, Ruby measured); after five quiet minutes that start is not noticed, and the
+  memory is let go twice as soon after a burst.
+- **Dependency:** `rustix` (features `std`, `process`) is now a direct dependency of `aws-lambda` on Unix, for
+  `kill_process_group` and `ioctl_fionread`; it was already in the binary through doze-os, so it adds no package (the
+  binary delta above is the whole change). `aws-sfn` now depends on `aws-webhook`, which was already linked.
+
+## Workstream 6: the leftovers of workstreams 1-4 (2026-11-27, branch `perf-round`), release, darwin/arm64
+
+Before is `perf-round` at 66b1d86ef (workstreams 1-4 merged), after is the branch with this workstream; both `cargo build --release -p
+doze-aws`, run back to back on the same seeded data directory (100,000 S3 objects under `deep/` in a versioned bucket with a lifecycle
+rule; a DynamoDB table of 100,000 small items), load average 8 to 14. "Stall" is `tools/loop-probe.ts`'s worst round trip (an SQS
+ListQueues every 10 ms) while the operation runs; the idle probe's worst was 3 to 12 ms.
+
+| Operation | Before | After |
+|---|---|---|
+| S3 lifecycle sweep, 100,000 keys: stall | 119, 172, 123 ms | 0.5, 2.2, 0.5 ms |
+| S3 ListObjectVersions `--delimiter /`, 100,000 versions under one prefix | 10 to 17 ms (100,005 rows read) | 0.4 to 0.8 ms (a few dozen rows; `list_tests`) |
+| DynamoDB DescribeTable, 100,000 items, five in a row: each / stall | 4.4 to 6.5 ms / 4.4 ms | 0.26 to 0.49 ms / 0.7 ms (counted once off the loop, kept until a write) |
+| DynamoDB `doze-aws data` empty of that table (deletes and compaction): stall / total | 20.8 ms / 21 ms | 0.5 ms / 11 ms |
+| Kinesis mapping, 32 shards, 2,000 PutRecords 3 ms apart (about 1,980 invocations): server CPU | 2.02, 2.08, 2.26 s | 0.88, 1.42, 0.94 s |
+
+What changed: `doze-store` reads (`Db::read_off_loop`, `doze_store::scan`) and compacts (`Db::compact_off_loop`,
+`GroupCommit::paused_off_loop`) on the blocking pool, one job each; the S3 lifecycle walk, DescribeTable's counts (and the data view's
+usage counts), and DynamoDB's and Kinesis's data-view compaction use them; the S3 janitor naps at most `LONGEST_NAP`; ListObjectVersions
+seeks past a folded prefix; `Lazy` numbers its answers and `Due::arm_ordered` drops an older answer's arm (CloudWatch, Step Functions,
+DynamoDB); one `doze_runtime::Signals` replaces three copies and counts appends per shard, so a Kinesis mapping reads only the shards
+that took records and lists them only when they changed. Not moved: the other thirteen services' data-view compaction (`Db::compact`
+on the loop) and Step Functions' (its `core.rs` is workstream 5's; patch kept for the lead).
+
+Size: `release` 23,162,720 B before, 23,311,600 B after (+148,880 B, not yet bisected: `Lazy`'s numbered answers are monomorphised per
+service). `release-aws` after: 12,388,544 B, 308 packages, idle 8,000 KB (samples 8,000, 7,920, 8,032), after use 8,880 KB, 1 thread
+(`cargo xtask weight doze-aws`); the `release-aws` before build was stopped when work paused. No new crate (`doze-store` turns on
+tokio's `rt` feature, already linked).
+
+## Workstream 5: the request hot path and memory (2026-11-27, branch `perf-hotpath`), release-aws, darwin/arm64
+
+Measured on a throwaway server (`--no-console` for the loads, the console on for idle), with a bun driver that signs under
+`--auth trust` (scratch `load.ts`), server CPU from `ps -o time` around the load, peak from `vmmap -summary` ("Physical
+footprint (peak)"), idle heap from `heap(1)` 2.5 s after start. Base is `db6cbc2c8`; profiles were taken with `sample` on a
+`release-aws` build with line tables. Every row is two or more runs; the spread is in the text.
+
+| | base | after | what did it |
+|---|---|---|---|
+| idle heap | 462,640 B | **159,424 B** | one set of pattern slots a model, allocated at its first match (E) |
+| idle footprint (dirty) | 3.3 MB | 2.9 MB | the same |
+| binary | 12,237,920 B | 12,254,576 B | +16.7 KB |
+| Lambda `Invoke`, 6 MB echo, server CPU | 520-580 ms | **44 ms** | base64 by table; payload into the tree once (D) |
+| the same, peak footprint | 141-150 MB | **70-76 MB** | |
+| DynamoDB `Query`, 1 MB page, server CPU | 28-31 ms | **11-14 ms** | strings copied in runs (encoder, decoder); `reply_json` without text (A3) |
+| the same, one at a time, peak | 24.4 MB | 19.2 MB | |
+| Kinesis `PutRecords` 500 × 10 KB, server CPU | 200-214 ms | 131 ms | base64 by table (the rest is Kinesis' own work) |
+| SQS `SendMessage` × 10,000, `--iam off` / `soft`, server CPU | 2.1-2.8 s / 2.3-2.7 s | 2.2-2.3 s / 2.1 s | soft costs no more than off within noise (B, C, A2) |
+| Step Functions, 5,000 executions with 10 KB input, peak | 86-88 MB | **67-69 MB** | a succeeded execution drops the interpreter's input copy (F) |
+| access log, 50,000 new rows into a full log | 113 ms | 14 ms | a recency list instead of a scan of 2,000 rows a row (B; `cargo test -p aws-iam --release accesslog_bench -- --ignored`) |
+
+What the profiles showed and what changed:
+
+- **base64** (`aws-core`) searched the 64-character alphabet for every character: 1,850 of 2,679 samples of a 6 MB `Invoke`, most
+  of a 5 MB `PutRecords`. A 256-entry table.
+- **JSON strings**: the encoder pushed a string a character at a time (half of a 1 MB `Query` page's encode); it now copies the runs
+  that need no escape. The decoder finds a string's end with one slice scan.
+- **`reply_json`** wrote the handler's `Value` to text and decoded it back leniently, then copied every string again (`detach`):
+  1,530 of 3,542 actor samples of a `Query`. `handler::tree` reads the value into the arena by the shape, with the same checks; a
+  test holds it to the text path byte for byte.
+- **Lambda `Invoke`**: the payload went to base64 in a `Value`, to text, through the decoder, then Lambda parsed the 8 MB body
+  again, decoded the base64 again and built a `Value` of the payload to validate it. Now the body is added to the decoded tree as
+  the blob (`Service::payload_aside`, Lambda's two invoke operations), read from there, and checked without building a value.
+- **Patterns** were built three times a model (gateway, bus, service), 80 B a slot, 1,476 slots over the 18 models, at start.
+- **authz**: every service but SQS and Kinesis reads its needs from the decoded tree (`aws_peers::input::In`) instead of parsing the
+  body again; SQS and Kinesis are workstream 1's to switch.
+
+Found and left to their owners: `doze_store::Records` keeps each record's encoded bytes beside the record (`Row::written`) to
+tell a change, which doubles every table's memory (a finished Step Functions execution is held twice); an SNS `Publish` to ten SQS
+subscriptions takes about 70 ms, nearly all of it ten durable SQS commits one after another (the bus's serialization is about 1%
+of it, so no typed fast path was added for it); idle RSS moves between 4.5 and 7.9 MB from start to start with the same 2.9 MB
+footprint, which is file-backed text paged in or not (the noise #36 records), not heap.
+
+## Workstream 7a: the store, read-your-writes, compaction everywhere, and the size of the round (2026-11-28, branch `perf-w7a`), release-aws, darwin/arm64
+
+Measured on throwaway servers (`--no-console`, fresh `--data-dir`) of `release-aws` builds, with bun drivers that sign under
+`--auth trust` and `tools/loop-probe.ts` (an SQS ListQueues every 10 ms; "stall" is its worst round trip). Base is `perf-round` at
+0a57d5545 (workstreams 1-6). The machine was building other branches throughout (load average 23 to 38): rates are noisy, memory
+and stalls much less so. Every row is two or more runs.
+
+| | base | after |
+|---|---|---|
+| Step Functions, 5,000 executions with 10 KB input, footprint after | 67.6 MB (RSS 47.3 MB) | **16.2 MB** (RSS 19.7 MB); 43.0 MB with the hash alone |
+| SQS, 100,000 messages sent, footprint after | 84.6 MB (RSS 21.8 MB) | 84.3 MB (RSS 20.8 MB): unchanged, see below |
+| DynamoDB PutItem, 16 clients, 2,000 items | 730 to 2,428 a second, server CPU 0.79 to 1.15 s | **5,457 to 15,901 a second**, CPU 0.21 to 0.34 s |
+| `doze-aws data compact` after deleting one of two 100,000-event log groups (53 MB back): stall | 568, 1,100, 1,287 ms | 3.8, 151, 196 ms |
+| idle (`cargo xtask weight doze-aws`) | | 5,184 KB (samples 7,744, 5,184, 4,800), after use 6,784 KB, 1 thread, 308 packages |
+
+**`Records` keeps a length and a hash of what it wrote, not the bytes.** `Row::written` held each record's encoding to tell a change,
+so every table was in memory twice. It is a 16-byte `Seen` now: the length and std's SipHash-1-3 (`DefaultHasher`, fixed keys,
+never stored) of the encoding. Two different encodings of one length that hash alike would skip one write: one in 2^64 a change, and
+no record can be made to collide on purpose without the keys. No new crate. SQS is unchanged by it: its messages were never
+`Records` (they say what changed themselves); what an SQS queue of 100,000 messages holds is the messages and their two indexes.
+
+**Read-your-writes (`doze_store::pending`).** A database's queued, not yet committed writes are kept by the store (an `Arc` of the
+batch the writer applies, so no copy) and laid over the file by `Db::get`, `Db::scan`, the row tables' reads and DynamoDB's
+`Disk::get`/`Disk::scan`, in the order the writer applies them. An entry leaves after its commit returned. A failed commit, or a
+queued write that fails on the writer (review fix B: before, it was dropped alone, and the later writes judged against it still
+committed), fails the database: its batch's transaction is aborted, the overlay is dropped before any caller hears, every write not
+yet committed answers an error, and the writer refuses the database's writes until it is opened again (a compaction no longer clears
+that). A read that cannot see the overlay (`read_off_loop`, DynamoDB's counts) waits for the queued writes first.
+
+*The read-uncommitted window.* AWS's reference: a strongly consistent DynamoDB read reflects every write that received a successful
+response before it. doze-aws gives that (a write's caller hears only after its flush, and every read sees the file and the overlay),
+and one thing more: a read can also see a write that is queued and not yet acknowledged. If that write's commit then fails, the read
+saw a write the file never had, and the write's caller (and every caller after it) gets an error. The window is from the write's
+queueing to its commit (the flush under way and the next, milliseconds), and it closes for good with the failure: from then on no
+read sees anything the file lacks, and no write is acknowledged until the region is opened again. A commit or a queued write fails
+only when the disk does (a full or failing disk) or a stored record cannot be read (a DynamoDB restore's), so a failure is rare and
+ends the region's writes until it is reaped or restarted. What each answer waits
+for:
+
+| service | before | after |
+|---|---|---|
+| DynamoDB | a write's answer waited for its commit, inside the actor, so the next call waited too | the answer still waits for its commit (outside the actor: `Answer::durable`); the next call runs at once and reads the queued write; stream consumers are woken after the commit; a backup's or restore's copy (work inside the transaction, which the overlay cannot show) still waits inside the actor; a time-to-live tick's commit is waited for by its timer task |
+| Step Functions | the answer waited for its commit outside the actor (`Answer::durable`) | the same; a finished execution stays in memory until its record is committed (review fix B: it left at staging, so a failed commit lost it while ListExecutions listed it), then is read back from disk |
+| the others | the answer waits for its commit | unchanged (their writes are laid over too, which only matters to a read before the ack) |
+
+**Step Functions keeps finished executions on disk.** Once a finished execution's record is committed it leaves memory, at the next
+call (`Records::evict`, `Core::flush`; a commit that fails keeps it) and a `Summary` stays in the index (what ListExecutions shows and filters on, what `trim` and the data view
+count); describe, stop, redrive and DescribeStateMachineForExecution read the record back; a restart reads only the running ones
+(`Records::load_where`). The definition each execution carried as its own `String` is a shared `Arc<str>` (`finished::Def`), written
+as the same text: the record format and its version are unchanged, so old files read as before.
+
+**The data view's compaction is off the loop in thirteen more services** (apigateway, cloudformation, cloudwatch, eventbridge, iam,
+kms, logs, s3, scheduler, secrets, sns, sqs, ssm: `Db::compact_off_loop`; SQS's `Persist` as DynamoDB's `Disk`). Lambda's is the
+lambda workstream's. The residual 150 to 200 ms in the table is SQS's own compaction, which the probe (an SQS call) waits for.
+
+**The size of the round.** On darwin/arm64 a Mach-O segment is a whole number of 16 KiB pages, so the file grows in 16 KiB steps
+and hides or exaggerates a change; the sum of the sections (`size -m`) is the honest number. `release-aws`, each workstream's merge on
+`perf-round` (`cargo build --profile release-aws -p doze-aws`):
+
+| commit | file | sections | sections, change |
+|---|---|---|---|
+| main db6cbc2c8 | 12,237,920 | 11,987,667 | |
+| workstream 2 (a0219644c) | 12,305,040 | 12,059,227 | +71,560 |
+| workstream 1 (420201da9) | 12,321,696 | 12,073,499 | +14,272 |
+| workstream 3 (a2301ff44) | 12,338,576 | 12,094,223 | +20,724 |
+| workstream 4 (66b1d86ef) | 12,355,216 | 12,116,297 | +22,074 |
+| workstream 6, reads and compaction off the loop (290d7ef62) | 12,371,808 | 12,119,189 | +2,892 |
+| workstream 6, DescribeTable counts (222ca254d) | 12,371,968 | 12,134,117 | +14,928 |
+| workstream 6, numbered answers (77240eddb) | 12,388,512 | 12,141,513 | +7,396 |
+| workstream 6, the rest (to fc47014d5) | 12,388,544 | 12,148,185 | +6,672 |
+| workstream 5 and Step Functions' compaction (0a57d5545) | 12,405,264 | 12,169,021 | +20,836 |
+| this workstream, the hash (1f1379235) | 12,421,760 | 12,185,393 | +16,372 |
+| this workstream, all of it (4a9db5fb5) | 12,471,808 | 12,231,473 | +46,080 |
+
+The round is +233,888 B of file and +243,806 B of sections over main; the target was +100 KB and it is not met. What `cargo bloat`
+(the same profile with symbols) shows: no one generic is to blame. Workstream 6's guess, `Lazy::call_numbered` per service, is the
+7.4 KB of 77240eddb. Workstream 2's +71.6 KB is mostly the services' `open` and `close` moved out of their actors into
+`off_the_loop::blocking::<S>` (34 instances, 62 KB, with the actors' polls 66 KB smaller: a move plus the new timer, writer and
+gateway code). Under fat LTO a small change moves whole functions in or out of their callers (Step Functions', DynamoDB's and
+CloudWatch's `handle` came out of `serve` here: 68 KB out, 66 KB in), so a per-commit attribution finer than the table is noise of
+some KB. Two tries to shrink this workstream's part (the hash out of line, one compaction future for every service) measured
++1,408 B and were dropped. The one large structural waste found is old: the same generic instantiated in several crates (release
+builds do not share generics), 234,804 B of copies over 1,135 names on main and 246,552 B now; the largest are std's sorts of
+`String` (16 copies each) and hashbrown's rehash (25). Collapsing those (sorting through one non-generic helper, fewer distinct
+map types) is the trim pass's, not this workstream's.
+
+## Workstream 7b: the last hot-path and Lambda items (2026-11-28, branch `perf-w7b`), release-aws, darwin/arm64
+
+Base is `perf-round` at 0a57d5545, after is the branch with items 1-4 (`cargo build --profile release-aws -p doze-aws`, both); run
+back to back, alternating, on fresh data directories, with workstream 5's bun driver (`load.ts`: a fake SigV4 header under `--auth
+trust`), server CPU from `ps -o time` around the load, peak from `vmmap -summary`. The machine was loaded (load average 27 to 65): the
+spread is wide, and every row is two or more runs of each.
+
+| | base | after | what did it |
+|---|---|---|---|
+| SQS `SendMessage` × 10,000, `--iam soft`, server CPU | 2.25-2.46 s | 2.25-2.39 s | authz reads the decoded input (item 1); inside the noise, as workstream 5 found elsewhere: an SQS body is small |
+| the same, `--iam off` | 1.96-2.42 s | 1.91-1.96 s | (no authz: the noise) |
+| Lambda `Invoke`, 6 MB echo, server CPU (6 invokes) | 0.32-0.33 s (about 54 ms each) | **0.08 s (about 13 ms each)** | the answer carried whole beside the JSON, not base64 and back (item 2) |
+| the same, peak footprint | 62.8-66.4 MB | **47.8-53.7 MB** | |
+| SNS `Publish` to 10 SQS subscriptions, one at a time, each | 7.8-13.5 ms | **3.2-3.8 ms** | the deliveries side by side, their commits grouped (item 3) |
+| the same, server CPU for 101 publishes | 0.53-0.58 s | 0.19-0.22 s | fewer commits |
+| `Claim::parse` saved a verified request (`--auth verify`) | | 0.65-0.74 µs | `aws_auth::begin_claimed` (item 4; `cargo test -p aws-auth --release claim_read_bench -- --ignored --nocapture`) |
+| binary | 12,405,264 B | 12,405,296 B | +32 B |
+
+Every queue got every message after the change (21 of 21 in each of 10 queues for 20 publishes and the warm one). The
+6 MB invoke was measured before workstream 5's own number (44 ms) because the machine was busier; the ratio is what to read.
+
+What changed: SQS and Kinesis authz use `aws_peers::input::In` (the last two services); Lambda's synchronous `Invoke` answers with
+`RestReply::body` = `aws_wire::rest::whole(payload)` and the gateway writes it through `jsonout::render_with`, while a caller on the bus
+gets `Payload` back in the JSON (`RestReply::payload_in_json`, in `Peers::call_rest*` and Lambda's `Service::call`); SNS's `fan_out`
+runs its deliveries through `together::all` (no task spawned, at most 16 in flight, polled in the actor's task); the gateway's
+`head::authenticate` and the web signature check call `begin_claimed` with the claim the pipeline already read. No new crate.
+
+Also in this workstream, not measured for speed: an asynchronous `Invoke` dropped by a full queue is marked in the console's Live
+(DROPPED beside its 202, and a Needs a look chip; nothing more is kept: the record reads it from the call's 8-byte summary), seen
+on a server after 10,030 async invokes to a sleeping function (22 dropped); and two Lambda tests that failed under load were two real
+faults (the pool's idle-longest tie within a millisecond; the Python shim flushing after its answer) and one test reading order
+from the log: before 26 and 27 of 30 runs of the crate passed them, after 30 of 30, and 30 of 30 with 18 more CPU burners.
+
+## Review fixes B: the overlay's failure path, heavy turns on the blocking pool, one KMS key made once (2026-11-28, branch `review-b`), release-aws, darwin/arm64
+
+Base is the PR's tip 126b051f3; after is this branch (`cargo build --profile release-aws -p doze-aws`, both). The read-your-writes
+fixes (a queued write that fails fails its database, Step Functions keeps a finished execution until its commit) are described in
+"Workstream 7a" above.
+
+**Heavy jobs take turns (`doze_runtime::heavy`).** The blocking pool is eight threads (workstream 2). Every service opens and closes
+there, and so did the bulk and CPU jobs, unbounded: eight RSA_4096 keys being made at once held every thread, and a service reaped
+while idle waited for one of them to finish before it could open. The heavy jobs now take one of four turns first (a process-wide
+`tokio::sync::Semaphore`, waited on the event loop, so a waiting job holds no thread): KMS key generation and RSA, elliptic-curve and
+import work (`offload.rs`), Lambda's package unpack, code removal, trash emptying and runtime check, S3 copies and upload batches,
+API Gateway's client certificates, Logs Insights runs, and every `paused_off_loop` compaction. Open, close, downloads' reads and
+short jobs always have the other four threads. Measured with a bun driver (`reopen-probe.ts` in the round's scratch directory):
+eight fresh RSA_4096 keys, `--idle-secs 2`, wait until SQS and KMS are reaped, start the eight first Signs, and 100 ms later time an
+SQS ListQueues (SQS's reopen). Two runs of five rounds each, load average 6 to 21:
+
+| | before | after |
+|---|---|---|
+| SQS reopen during eight RSA_4096 first Signs | min 4.6 / 8.6 ms, median 134.5 / 112.3 ms, max 338.0 / 291.5 ms | min 0.7 / 0.9 ms, median 0.8 / 0.9 ms, max 0.9 / 1.8 ms |
+| the eight Signs, all done | 730 to 1,328 ms | 1,012 to 1,865 ms (four keys made at a time) |
+
+An open or close that awaited a heavy job could still wait on it (none does: Lambda's open hands its trash to a task and goes on);
+`Store::read_off_loop` (a long read) is not a heavy job and still runs beside open and close.
+
+**A key's first RSA material is made once (`aws-kms/src/making.rs`).** Concurrent first uses of one RSA key each made its
+material off the actor, and all but the first were thrown away. Now the first call to ask makes it; the others wait (on the event
+loop, holding no thread or turn) until the actor has it, and are asked again. Eight concurrent first Signs of one fresh RSA_4096
+key, the same driver with one key (`--same`), four rounds:
+
+| | before | after |
+|---|---|---|
+| keys made for eight first Signs (`concurrent_first_uses_of_a_key_make_its_material_once`, four Signs) | eight (four) | one (one) |
+| the eight Signs, all done | 699 to 1,209 ms | 124 to 931 ms (one prime search, whose length varies) |
+| server CPU for the four rounds | 15.2 s | 2.1 s |
+| SQS reopen meanwhile | median 37.1 ms, max 146.3 ms | median 0.8 ms, max 0.8 ms |
+
+Size: 12,488,416 B before, 12,505,120 B after (file; sections 12,263,565 then 12,279,417 B, +15,852 B: +13,552 for the failure
+path and the heavy turns, +2,300 for the KMS dedupe). No new crate; `doze-store` now depends on `doze-runtime` (a workspace crate
+every service already links).
