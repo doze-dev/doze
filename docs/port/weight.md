@@ -2306,3 +2306,19 @@ SQS ListQueues (SQS's reopen). Two runs of five rounds each, load average 6 to 2
 
 An open or close that awaited a heavy job could still wait on it (none does: Lambda's open hands its trash to a task and goes on);
 `Store::read_off_loop` (a long read) is not a heavy job and still runs beside open and close.
+
+**A key's first RSA material is made once (`aws-kms/src/making.rs`).** Concurrent first uses of one RSA key each made its
+material off the actor, and all but the first were thrown away. Now the first call to ask makes it; the others wait (on the event
+loop, holding no thread or turn) until the actor has it, and are asked again. Eight concurrent first Signs of one fresh RSA_4096
+key, the same driver with one key (`--same`), four rounds:
+
+| | before | after |
+|---|---|---|
+| keys made for eight first Signs (`concurrent_first_uses_of_a_key_make_its_material_once`, four Signs) | eight (four) | one (one) |
+| the eight Signs, all done | 699 to 1,209 ms | 124 to 931 ms (one prime search, whose length varies) |
+| server CPU for the four rounds | 15.2 s | 2.1 s |
+| SQS reopen meanwhile | median 37.1 ms, max 146.3 ms | median 0.8 ms, max 0.8 ms |
+
+Size: 12,488,416 B before, 12,505,120 B after (file; sections 12,263,565 then 12,279,417 B, +15,852 B: +13,552 for the failure
+path and the heavy turns, +2,300 for the KMS dedupe). No new crate; `doze-store` now depends on `doze-runtime` (a workspace crate
+every service already links).
