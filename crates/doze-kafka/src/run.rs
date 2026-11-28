@@ -163,7 +163,7 @@ pub(crate) async fn serve(
     Ok(())
 }
 
-/// Registers for SIGINT and SIGTERM now; the future resolves when the process is asked to stop.
+/// Registers for SIGINT and SIGTERM (Ctrl-C and CTRL_BREAK on Windows) now; the future resolves when the process is asked to stop.
 fn stop_signal() -> impl std::future::Future<Output = ()> {
     #[cfg(unix)]
     {
@@ -182,7 +182,23 @@ fn stop_signal() -> impl std::future::Future<Output = ()> {
             }
         }
     }
-    #[cfg(not(unix))]
+    // Windows: Ctrl-C from a console, and CTRL_BREAK, which is how doze stops an engine there (doze-os detach). Without
+    // the second, Windows ended the broker on a stop from doze with STATUS_CONTROL_C_EXIT and no clean shutdown.
+    #[cfg(windows)]
+    {
+        use tokio::signal::windows::{ctrl_break, ctrl_c};
+        let signals = (ctrl_c(), ctrl_break());
+        async move {
+            let (Ok(mut c), Ok(mut brk)) = signals else {
+                return std::future::pending().await;
+            };
+            tokio::select! {
+                _ = c.recv() => {}
+                _ = brk.recv() => {}
+            }
+        }
+    }
+    #[cfg(not(any(unix, windows)))]
     {
         async {
             let _ = tokio::signal::ctrl_c().await;

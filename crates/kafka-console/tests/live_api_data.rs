@@ -53,10 +53,15 @@ async fn the_page_says_each_kind_and_each_topic_largest_first_with_why() {
     assert_eq!(small["read_by"], serde_json::json!(["readers"]));
     assert_eq!(view["topics"][2]["retention"], "latest per key");
     assert!(view["total"].as_u64().unwrap() > big["bytes"].as_u64().unwrap());
-    assert!(
-        view["volume"]["total"].as_u64().unwrap() > 0,
-        "the volume says its size here"
-    );
+    // The volume's size comes from statvfs; Windows has no such call in doze-fs yet, so there the page says nothing of it.
+    if cfg!(unix) {
+        assert!(
+            view["volume"]["total"].as_u64().unwrap() > 0,
+            "the volume says its size here"
+        );
+    } else {
+        assert!(view["volume"].is_null(), "{}", view["volume"]);
+    }
     let kinds: Vec<&str> = view["kinds"]
         .as_array()
         .unwrap()
