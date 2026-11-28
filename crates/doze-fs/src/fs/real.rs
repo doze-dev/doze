@@ -176,6 +176,16 @@ impl Fs for RealFs {
             free: v.f_bavail.saturating_mul(unit),
         }))
     }
+
+    /// `GetDiskFreeSpaceExW` (in doze-fs-space): the volume's bytes, and those this process may still write. (Feature `space`.)
+    #[cfg(all(windows, feature = "space"))]
+    fn space(&self, path: &Path) -> io::Result<Option<super::Space>> {
+        let r = doze_fs_space::room(path)?;
+        Ok(Some(super::Space {
+            total: r.total,
+            free: r.free,
+        }))
+    }
 }
 
 impl RealFs {
