@@ -170,10 +170,14 @@ every pull request. It is about 5.3 MB on darwin/arm64 and idles at about 7 MB.
 
 A kafka run of `modules-release.yml` builds it on each target after the module (job `build`, step "The standalone
 broker"). That step checks `--version` says the release's version, that the broker starts and takes a connection, and
-that it serves no console or schema registry. Job `standalone` then packages it:
+that it serves no console or schema registry. Windows (x86_64) has a job of its own, `standalone-windows`, since there is
+no doze module build for Windows: it builds the same lean broker and runs a Kafka client's smoke test
+(`crates/doze-kafka/examples/smoke.rs`): a topic made and a record written with acks=all, the broker killed and started
+again, the record still there. Job `standalone` then packages them:
 
 - `doze-kafka_<v>_darwin_arm64.tar.gz`, `doze-kafka_<v>_linux_amd64.tar.gz` and `doze-kafka_<v>_linux_arm64.tar.gz`.
   Each holds `doze-kafka`, `LICENSE`, `NOTICE` and `README.md` (`packaging/kafka/README.md`).
+- `doze-kafka_<v>_windows_amd64.zip`, holding `doze-kafka.exe` and the same three files.
 - `checksums.txt`, the SHA-256 of each archive.
 
 A real run from a tag uploads them to that tag's GitHub release: `module/kafka/v<v>`, titled `doze-kafka <v>`, not
@@ -182,7 +186,8 @@ files. A manual real run has no tag and publishes no standalone download. A dry 
 `doze-kafka-standalone-<v>`.
 
 Not done: the macOS binary is signed ad hoc (the linker's), not with a Developer ID, and not notarised. A copy
-downloaded with a browser is refused until its quarantine flag is cleared; the README says how.
+downloaded with a browser is refused until its quarantine flag is cleared; the README says how. The Windows binary is not
+code-signed either: SmartScreen warns the first time, and the README says how to go on.
 
 ## Testing the pipeline
 
