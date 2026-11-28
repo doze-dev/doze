@@ -6,6 +6,7 @@
 //! connector, which tries them one after another and let a black-holed IPv6 spend the registry's whole budget.
 
 use super::eyeballs::{self, Dial, Tried};
+use super::socket::Socket;
 use super::{Budget, CONNECT, Failure, TOO_BIG, UNTRUSTED, dns_failure, no_connection, timed_out};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
@@ -13,7 +14,7 @@ use ureq::tls::{Certificate, RootCerts, TlsConfig};
 use ureq::unversioned::resolver::{DefaultResolver, Resolver};
 use ureq::unversioned::transport::{
     ConnectProxyConnector, ConnectionDetails, Connector, Either, LazyBuffers, RustlsConnector,
-    TcpTransport, Transport,
+    Transport,
 };
 
 pub(super) fn get(url: &str, budget: Budget, limit: u64) -> Result<Vec<u8>, Failure> {
@@ -81,7 +82,7 @@ impl Eyeballs {
 }
 
 impl<In: Transport> Connector<In> for Eyeballs {
-    type Out = Either<In, TcpTransport>;
+    type Out = Either<In, Socket>;
 
     fn connect(
         &self,
@@ -100,7 +101,7 @@ impl<In: Transport> Connector<In> for Eyeballs {
             stream.set_nodelay(true)?;
         }
         let buffers = LazyBuffers::new(config.input_buffer_size(), config.output_buffer_size());
-        Ok(Some(Either::B(TcpTransport::new(stream, buffers))))
+        Ok(Some(Either::B(Socket::new(stream, buffers))))
     }
 }
 

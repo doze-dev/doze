@@ -23,6 +23,8 @@ use curl as client;
 mod tls;
 #[cfg(feature = "tls")]
 use tls as client;
+#[cfg(feature = "tls")]
+mod socket;
 
 use std::time::Duration;
 
