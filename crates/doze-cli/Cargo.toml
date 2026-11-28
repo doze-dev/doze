@@ -63,6 +63,10 @@ hex = "0.4"
 base64ct = { version = "1", features = ["alloc"] }
 
 [dev-dependencies]
+# The stand-in keychain the trust state table runs every plan against (never the real one).
+doze-names = { path = "../doze-names", features = ["setup", "fake-store"] }
+# The app's model of a repair (its steps, what each asks), held to what the CLI says (tests/trust_table.rs).
+doze-desk = { path = "../doze-desk" }
 ed25519-dalek = { version = "3", default-features = false, features = [] }
 # The scripted daemon on a real socket: the commands that talk to doze are tested through the protocol they use.
 doze-control = { path = "../doze-control", features = ["words", "test-support"] }

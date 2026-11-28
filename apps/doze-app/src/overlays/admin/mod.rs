@@ -18,7 +18,7 @@ use std::process::Command;
 use doze_desk::Hub;
 use doze_desk::settings::machine::parts;
 use doze_desk::settings::plan::{self, Ended};
-use doze_desk::settings::{Cli, Job, Outcome, Planned, Said, SystemHands};
+use doze_desk::settings::{Asks, Cli, Job, Outcome, Planned, Said, SystemHands};
 use gpui::{App, Context, Entity, EventEmitter, FocusHandle, Focusable, ScrollHandle, Window};
 
 use crate::facts::Facts;
@@ -52,7 +52,7 @@ pub(crate) enum AdminEvent {
 #[derive(Debug, Clone)]
 pub(crate) struct Shown {
     pub(crate) step: Planned,
-    pub(crate) asks: bool,
+    pub(crate) asks: Asks,
     pub(crate) root: Option<String>,
 }
 
@@ -173,7 +173,7 @@ impl AdminView {
                         _ => None,
                     };
                     Shown {
-                        asks: step.asks(&cli),
+                        asks: Asks::of(&step, &cli, root.as_deref()),
                         step,
                         root,
                     }
@@ -202,7 +202,10 @@ impl AdminView {
 
     /// How many password prompts Run will raise.
     pub(crate) fn prompts(&self) -> usize {
-        self.steps.iter().filter(|s| s.asks).count()
+        self.steps
+            .iter()
+            .filter(|s| s.asks == Asks::Password)
+            .count()
     }
 
     /// Run: the steps in order, what they print said as it comes.
@@ -326,7 +329,7 @@ pub(crate) fn stage(v: &mut AdminView, ran: bool, cx: &mut Context<AdminView>) {
         .0
         .into_iter()
         .map(|step| Shown {
-            asks: step.asks(&cli),
+            asks: Asks::of(&step, &cli, None),
             root: matches!(step, Planned::Doze { .. }).then(|| {
                 "mkdir -p /etc/resolver\nprintf 'nameserver 127.0.0.1\\nport 5323\\n' > /etc/resolver/doze".into()
             }),

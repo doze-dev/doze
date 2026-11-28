@@ -197,7 +197,7 @@ fn finish(
     let Some(plan) = r.one() else {
         return Ok(nothing_to_do(said, cannot));
     };
-    run_then(ctx, &plan, || drop(r.after(m, ctx.host.settle())))?;
+    run_then(ctx, &plan, || drop(r.after_cancelled(m, ctx.host.settle())))?;
     let still = r
         .after(m, ctx.host.settle())
         .map_err(|e| machine::failed(&e))?;
@@ -273,11 +273,10 @@ fn uninstall(ctx: &mut Ctx<'_>, m: &Machine, dry_run: bool) -> Outcome {
         })));
     }
     run(ctx, &plan)?;
-    doze_os::guard::real_home_write(
+    let _ = doze_names::ca_history::remove_keeping_history(
         &doze_names::ca::ca_dir(m.home()),
-        "delete the certificate authority",
+        "dns-setup --uninstall",
     );
-    let _ = std::fs::remove_dir_all(doze_names::ca::ca_dir(m.home()));
     doze_names::routes::Routes::open(m.home()).remove_all();
     Ok(Done::ok(View::Ran(Ran {
         said: vec!["✓ removed".into()],

@@ -1,7 +1,7 @@
 //! The run sheet drawn: the steps as they will run (and the root script each prints), the output as it comes, how it
 //! ended, and the one button that runs it.
 
-use doze_desk::settings::{Planned, Said};
+use doze_desk::settings::{Asks, Planned, Said};
 use gpui::{AnyElement, Context, IntoElement, Render, SharedString, Window, div, prelude::*, px};
 
 use super::{AdminView, Phase, Shown};
@@ -30,12 +30,9 @@ fn mono(t: &Tokens, id: impl Into<gpui::ElementId>, text: &str, max: f32) -> Any
         .into_any_element()
 }
 
-fn tag(t: &Tokens, asks: bool) -> impl IntoElement {
-    let (words, c) = if asks {
-        ("one password", t.warn)
-    } else {
-        ("no password", t.dim)
-    };
+fn tag(t: &Tokens, asks: Asks) -> impl IntoElement {
+    let words = asks.words();
+    let c = if asks == Asks::Nothing { t.dim } else { t.warn };
     div()
         .flex_none()
         .px(px(7.))
@@ -77,7 +74,7 @@ fn doze_body(
             doze_display::tilde(&at.to_string_lossy(), std::env::var("HOME").ok().as_deref())
         ),
     ));
-    if !s.asks {
+    if s.asks == Asks::Nothing {
         return body;
     }
     match &s.root {
@@ -86,7 +83,10 @@ fn doze_body(
             body = body
                 .child(dim(
                     t,
-                    if as_you {
+                    if s.asks == Asks::MacDialog {
+                        "then it runs this as you, with no administrator prompt from doze: macOS asks for your \
+                         password in its own dialog"
+                    } else if as_you {
                         "then it runs this: the root block as root, through macOS's administrator prompt \
                          (osascript), and each block marked “as you” as you, in its own order"
                     } else {
@@ -262,7 +262,9 @@ impl AdminView {
             .child(self.status(t));
         match self.phase {
             Phase::Ready => {
+                let mac = self.steps.iter().any(|s| s.asks == Asks::MacDialog);
                 let label = match self.prompts() {
+                    0 if mac => "Run (macOS will ask)".to_owned(),
                     0 => "Run".to_owned(),
                     1 => "Run (one password)".to_owned(),
                     n => format!("Run ({n} passwords)"),

@@ -227,12 +227,30 @@ pub fn doze_outcome(ok: bool, output: &str) -> Result<(), Fail> {
     {
         return Err(Fail::Declined(line.trim().to_owned()));
     }
-    let last = output.trim().rsplit('\n').next().unwrap_or_default().trim();
-    Err(Fail::Failed(if last.is_empty() {
-        "it failed and said nothing".into()
-    } else {
-        last.to_owned()
-    }))
+    Err(Fail::Failed(failure_line(output)))
+}
+
+/// Why a doze command failed, from what it printed: its error line (`error[DZ0406]: setup ran, but …`, without the
+/// marker), which it prints beside the checks it made afterwards; else the last line that is not a passing check.
+/// Never a ✓ line: quoting one as the failure says the opposite of what happened.
+pub fn failure_line(output: &str) -> String {
+    let lines: Vec<&str> = output
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect();
+    let error = lines.iter().rev().find_map(|l| {
+        let rest = l.get(l.find("error[")? + "error[".len()..)?;
+        let (id, why) = rest.split_once("]:")?;
+        Some(format!("{} ({id})", why.trim()))
+    });
+    error.unwrap_or_else(|| {
+        lines
+            .iter()
+            .rev()
+            .find(|l| !l.starts_with('✓'))
+            .map_or_else(|| "it failed and said nothing".into(), |l| (*l).to_owned())
+    })
 }
 
 /// What a cancelled prompt says, in the output of a doze command the app ran (Go `adminprompt.CancelledText`).

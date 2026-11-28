@@ -276,6 +276,9 @@ fn plan(os: Os, what: &[String], lines: Vec<scripts::Lines>) -> Option<Plan> {
     })
 }
 
+/// How long a run waits for macOS to answer for a trust it just set ([`crate::trust_store::settle_trusted`]).
+pub const TRUST_SETTLE: std::time::Duration = std::time::Duration::from_secs(3);
+
 /// Installs the routes and trusts the authority, in one prompt. Idempotent: what is in place is left alone, and so is
 /// a route that is someone else's.
 pub fn trust(os: Os, o: &mut Options<'_>, req: &mut TrustRequest) -> Result<(), Error> {
@@ -290,6 +293,9 @@ pub fn trust(os: Os, o: &mut Options<'_>, req: &mut TrustRequest) -> Result<(), 
     run(o, &plan)?;
     if matches!(o.how, How::Print) {
         return Ok(());
+    }
+    if let Some(ca) = req.ca.as_ref().filter(|_| !plan.as_user.trim().is_empty()) {
+        crate::trust_store::settle_trusted(ca, TRUST_SETTLE);
     }
     if let Some(home) = &req.home {
         let routes = Routes::open(home);
@@ -383,8 +389,7 @@ pub(crate) fn cleanup_script(os: Os, home: &Path) -> (Vec<String>, String) {
 
 /// What the person owns, removed once the privileged part ran: the authority's files and the routes record.
 pub(crate) fn cleanup_after(home: &Path) {
-    doze_os::guard::real_home_write(&ca_dir(home), "delete the certificate authority");
-    let _ = std::fs::remove_dir_all(ca_dir(home));
+    let _ = crate::ca_history::remove_keeping_history(&ca_dir(home), "setup uninstalled");
     Routes::open(home).remove_all();
 }
 
