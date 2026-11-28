@@ -22,7 +22,7 @@
 use std::fmt;
 use std::io;
 use std::net::{SocketAddr, TcpStream};
-use std::sync::mpsc;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 /// How long one attempt has before the next starts beside it: RFC 8305's recommended Connection Attempt Delay.
@@ -106,6 +106,53 @@ pub(super) fn interleave(addrs: &[SocketAddr]) -> Vec<SocketAddr> {
     out
 }
 
+/// Where attempts report: their results, and whether anyone still wants them. A mutex and a condvar rather than a
+/// channel: `mpsc` cost the binary 3 KB of generic code for this one use (cargo bloat, 2026-11-28).
+#[derive(Default)]
+struct Board {
+    state: Mutex<Reports>,
+    changed: Condvar,
+}
+
+#[derive(Default)]
+struct Reports {
+    /// The race is decided: a late connection is dropped (closed) the moment it opens, not kept.
+    closed: bool,
+    got: Vec<(usize, io::Result<TcpStream>)>,
+}
+
+impl Board {
+    fn lock(&self) -> MutexGuard<'_, Reports> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn report(&self, i: usize, got: io::Result<TcpStream>) {
+        let mut s = self.lock();
+        if !s.closed {
+            s.got.push((i, got));
+            self.changed.notify_one();
+        }
+    }
+
+    /// Waits until `until` for reports; takes what has come (perhaps nothing).
+    fn take(&self, until: Instant) -> Vec<(usize, io::Result<TcpStream>)> {
+        let s = self.lock();
+        let wait = until.saturating_duration_since(Instant::now());
+        let (mut s, _) = self
+            .changed
+            .wait_timeout_while(s, wait, |s| s.got.is_empty())
+            .unwrap_or_else(PoisonError::into_inner);
+        std::mem::take(&mut s.got)
+    }
+
+    /// Ends the race: what is still to come is dropped as it arrives.
+    fn close(&self) {
+        let mut s = self.lock();
+        s.closed = true;
+        s.got.clear();
+    }
+}
+
 /// Races connections to `addrs` (see the module), starting one every `delay`, all done by `within`; the first to
 /// open, or every address and how it ended.
 pub(super) fn race(
@@ -117,13 +164,14 @@ pub(super) fn race(
     let deadline = Instant::now() + within;
     let mut queue = interleave(addrs);
     queue.reverse();
-    let (tx, rx) = mpsc::channel::<(usize, io::Result<TcpStream>)>();
+    let board = Arc::new(Board::default());
     let mut tried: Vec<(SocketAddr, Option<Ended>)> = Vec::with_capacity(queue.len());
     let mut next_at = Instant::now();
-    loop {
+    let won = loop {
         let now = Instant::now();
         if now >= deadline {
-            break;
+            // What landed as time ran out: a connection still counts, a failure is said as what it was.
+            break settle(board.take(now), &mut tried);
         }
         if now >= next_at
             && let Some(addr) = queue.pop()
@@ -135,68 +183,66 @@ pub(super) fn race(
                 deadline.saturating_duration_since(now),
                 dial,
                 i,
-                tx.clone(),
+                &board,
             );
             next_at = now + delay;
         }
-        let running = tried.iter().any(|(_, e)| e.is_none());
-        if !running && queue.is_empty() {
-            break;
+        if queue.is_empty() && tried.iter().all(|(_, e)| e.is_some()) {
+            break None;
         }
         let wake = if queue.is_empty() {
             deadline
         } else {
             next_at.min(deadline)
         };
-        match rx.recv_timeout(wake.saturating_duration_since(Instant::now())) {
-            Ok((_, Ok(stream))) => return Ok(stream),
-            Ok((i, Err(e))) => {
-                note(&mut tried, i, &e);
-                // RFC 8305 section 5: a failed attempt need not wait out the delay before the next begins.
-                next_at = Instant::now();
+        let got = board.take(wake);
+        if got.iter().any(|(_, r)| r.is_err()) {
+            // RFC 8305 section 5: a failed attempt need not wait out the delay before the next begins.
+            next_at = Instant::now();
+        }
+        if let Some(stream) = settle(got, &mut tried) {
+            break Some(stream);
+        }
+    };
+    board.close();
+    won.ok_or_else(|| {
+        Tried(
+            tried
+                .into_iter()
+                .map(|(a, e)| (a, e.unwrap_or(Ended::Silent)))
+                .collect(),
+        )
+    })
+}
+
+/// Records how each reported attempt ended; the first connection, if one opened.
+fn settle(
+    got: Vec<(usize, io::Result<TcpStream>)>,
+    tried: &mut [(SocketAddr, Option<Ended>)],
+) -> Option<TcpStream> {
+    let mut won = None;
+    for (i, r) in got {
+        match r {
+            // A second connection in the same batch is dropped (closed) here.
+            Ok(s) => won = won.or(Some(s)),
+            Err(e) => {
+                if let Some((_, ended)) = tried.get_mut(i) {
+                    *ended = Some(Ended::of(&e));
+                }
             }
-            Err(_) => {}
         }
     }
-    // What landed as time ran out: a connection still counts, and a failure is said as what it was.
-    while let Ok((i, got)) = rx.try_recv() {
-        match got {
-            Ok(stream) => return Ok(stream),
-            Err(e) => note(&mut tried, i, &e),
-        }
-    }
-    Err(Tried(
-        tried
-            .into_iter()
-            .map(|(a, e)| (a, e.unwrap_or(Ended::Silent)))
-            .collect(),
-    ))
+    won
 }
 
-/// Records how attempt `i` ended.
-fn note(tried: &mut [(SocketAddr, Option<Ended>)], i: usize, e: &io::Error) {
-    if let Some((_, ended)) = tried.get_mut(i) {
-        *ended = Some(Ended::of(e));
-    }
-}
-
-/// Starts one attempt on its own thread; it reports to `tx`, which is gone once the race is decided, and so a late
-/// connection is dropped (closed) the moment it opens.
-fn start(
-    addr: SocketAddr,
-    within: Duration,
-    dial: Dial,
-    i: usize,
-    tx: mpsc::Sender<(usize, io::Result<TcpStream>)>,
-) {
-    let report = tx.clone();
+/// Starts one attempt on its own thread, reporting to `board`.
+fn start(addr: SocketAddr, within: Duration, dial: Dial, i: usize, board: &Arc<Board>) {
+    let to = Arc::clone(board);
     let spawned = std::thread::Builder::new()
         .name("doze-connect".into())
-        .spawn(move || {
-            let _ = tx.send((i, dial(addr, within)));
-        });
+        .spawn(move || to.report(i, dial(addr, within)));
     if let Err(e) = spawned {
-        let _ = report.send((i, Err(e)));
+        board.report(i, Err(e));
     }
 }
 
