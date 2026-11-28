@@ -197,15 +197,16 @@ export function linkDomains(out: string): string[] {
  *  `sh <<'DOZE_AS_YOU'` part after it; empty when doze has nothing to run. */
 export function extractScript(out: string): string {
   const body: string[] = [];
-  let end: string | null = null;
+  // Since PR #187 the parts are chained on one line (`sh <<'DOZE_AS_YOU' && sudo sh <<'DOZE_SETUP' && …`, so a
+  // cancelled part stops the rest), their bodies following in that order: every delimiter on the line is queued.
+  const ends: string[] = [];
   for (const l of out.split("\n")) {
-    if (end !== null) {
-      if (l.trim() === end) end = null;
+    if (ends.length > 0) {
+      if (l.trim() === ends[0]) ends.shift();
       else body.push(l);
       continue;
     }
-    const m = l.match(/<<'?(DOZE_[A-Z_]+)'?\s*$/);
-    if (m) end = m[1];
+    for (const m of l.matchAll(/<<'?(DOZE_[A-Z_]+)'?/g)) ends.push(m[1]);
   }
   return body.join("\n");
 }
@@ -286,8 +287,15 @@ export function scanScript(script: string, p: Policy): Scan {
     if (here) inHeredoc = here[1];
     const bad = (why: string) => violations.push(`${why}: ${line}`);
 
+    // The bytes check doze puts before a step that uses the root (PR #187): read-only, allowed for the test's own root.
+    let m = line.match(/^\[ "\$\(\{ if command -v shasum .* shasum -a 256 ('[^']+'|\S+);/);
+    if (m && /\|\| \{ echo .* exit 1; \}$/.test(line)) {
+      if (!underHome(unquote(m[1]))) bad("checks a certificate outside the test home");
+      continue;
+    }
+
     // Certificates.
-    let m = line.match(/^security add-trusted-cert .* (\S+)$/);
+    m = line.match(/^security add-trusted-cert .* (\S+)$/);
     if (m) {
       const file = unquote(m[1]);
       touches.push(`trust ${file}`);
