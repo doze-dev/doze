@@ -344,18 +344,22 @@ pub(crate) fn write<T>(m: &RwLock<T>) -> std::sync::RwLockWriteGuard<'_, T> {
 
 impl Daemon {
     /// Runs `job`, a long blocking one, on a blocking thread once one of the [`HEAVY`] places is free; `Err` if it
-    /// panicked.
+    /// panicked. The job holds its place until it returns, even if the caller stops waiting for it (a cancelled stream):
+    /// a blocking job cannot be stopped, so the place is not free until it ends.
     pub(crate) async fn heavy<T: Send + 'static>(
         &self,
         job: impl FnOnce() -> T + Send + 'static,
     ) -> Result<T, String> {
-        let _place = Arc::clone(&self.inner.heavy)
+        let place = Arc::clone(&self.inner.heavy)
             .acquire_owned()
             .await
             .map_err(|e| e.to_string())?;
-        tokio::task::spawn_blocking(job)
-            .await
-            .map_err(|e| e.to_string())
+        tokio::task::spawn_blocking(move || {
+            let _place = place;
+            job()
+        })
+        .await
+        .map_err(|e| e.to_string())
     }
 }
 
