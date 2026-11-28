@@ -98,17 +98,7 @@ pub(crate) fn run_trust(ctx: &mut Ctx<'_>, mode: &Mode, a: &Trust) -> Outcome {
         None => said.push("✓ already set up — nothing to do".into()),
         Some(plan) => {
             run_then(ctx, &plan, || drop(settle(&home, &mut req)))?;
-            // macOS answers for a trust set as the person a moment late (with --rotate too): asked again before the
-            // rotated-out roots are judged and before the checks below.
-            if let Some(ca) = req.ca.as_ref().filter(|_| !plan.as_user.trim().is_empty()) {
-                trusted_as_you = true;
-                doze_names::trust_store::settle_trusted(
-                    ca,
-                    ctx.host
-                        .settle()
-                        .min(doze_names::setup::trust::TRUST_SETTLE),
-                );
-            }
+            trusted_as_you = wait_for_trust(ctx, &plan, &req);
             settle(&home, &mut req).map_err(|e| machine::failed(&e))?;
             said.extend(resolved(&home, &stack.domains, ctx.host.settle()));
         }
@@ -116,9 +106,31 @@ pub(crate) fn run_trust(ctx: &mut Ctx<'_>, mode: &Mode, a: &Trust) -> Outcome {
     req.prune.clear();
     said.extend(after_lines(&stack.domains, a.rotate));
     let checks = steps(&req);
-    // A tick only for what is in place: a script that ran and left a part missing is said, not passed over; a trust
-    // that ran as the person and did not take says so.
-    let problem = checks.iter().find(|c| c.state == State::Fail).map(|c| {
+    let problem = still_missing(&checks, &req, trusted_as_you);
+    Ok(Done {
+        view: View::Ran(Ran { said, checks }),
+        problem,
+    })
+}
+
+/// macOS answers for a trust set as the person a moment late (with --rotate too): asked again before the rotated-out
+/// roots are judged and before the checks. Whether the plan trusted as the person.
+fn wait_for_trust(ctx: &Ctx<'_>, plan: &doze_names::setup::Plan, req: &TrustRequest) -> bool {
+    let Some(ca) = req.ca.as_ref().filter(|_| !plan.as_user.trim().is_empty()) else {
+        return false;
+    };
+    let wait = ctx
+        .host
+        .settle()
+        .min(doze_names::setup::trust::TRUST_SETTLE);
+    doze_names::trust_store::settle_trusted(ca, wait);
+    true
+}
+
+/// A tick only for what is in place: a script that ran and left a part missing is said, not passed over; a trust that
+/// ran as the person and did not take says so, with the check doze makes.
+fn still_missing(checks: &[Check], req: &TrustRequest, trusted_as_you: bool) -> Option<Diagnostic> {
+    checks.iter().find(|c| c.state == State::Fail).map(|c| {
         let why = match req.ca.as_ref() {
             Some(ca) if trusted_as_you && c.name == "certificate authority" => {
                 doze_doctor::repair::trust_not_taken(ca)
@@ -126,10 +138,6 @@ pub(crate) fn run_trust(ctx: &mut Ctx<'_>, mode: &Mode, a: &Trust) -> Outcome {
             _ => format!("{} is still not in place", c.name),
         };
         Diagnostic::new(ids::SETUP_FAILED, format!("the script ran, but {why}"))
-    });
-    Ok(Done {
-        view: View::Ran(Ran { said, checks }),
-        problem,
     })
 }
 
