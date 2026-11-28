@@ -2187,18 +2187,30 @@ no record can be made to collide on purpose without the keys. No new crate. SQS 
 
 **Read-your-writes (`doze_store::pending`).** A database's queued, not yet committed writes are kept by the store (an `Arc` of the
 batch the writer applies, so no copy) and laid over the file by `Db::get`, `Db::scan`, the row tables' reads and DynamoDB's
-`Disk::get`/`Disk::scan`, in the order the writer applies them. An entry leaves after its commit returned; a failed commit drops
-them all and the overlay takes no more while the writer refuses the database. A read that cannot see the overlay (`read_off_loop`,
-DynamoDB's counts) waits for the queued writes first. What each answer waits for:
+`Disk::get`/`Disk::scan`, in the order the writer applies them. An entry leaves after its commit returned. A failed commit, or a
+queued write that fails on the writer (review fix B: before, it was dropped alone, and the later writes judged against it still
+committed), fails the database: its batch's transaction is aborted, the overlay is dropped before any caller hears, every write not
+yet committed answers an error, and the writer refuses the database's writes until it is opened again (a compaction no longer clears
+that). A read that cannot see the overlay (`read_off_loop`, DynamoDB's counts) waits for the queued writes first.
+
+*The read-uncommitted window.* AWS's reference: a strongly consistent DynamoDB read reflects every write that received a successful
+response before it. doze-aws gives that (a write's caller hears only after its flush, and every read sees the file and the overlay),
+and one thing more: a read can also see a write that is queued and not yet acknowledged. If that write's commit then fails, the read
+saw a write the file never had, and the write's caller (and every caller after it) gets an error. The window is from the write's
+queueing to its commit (the flush under way and the next, milliseconds), and it closes for good with the failure: from then on no
+read sees anything the file lacks, and no write is acknowledged until the region is opened again. A commit or a queued write fails
+only when the disk does (a full or failing disk) or a stored record cannot be read (a DynamoDB restore's), so a failure is rare and
+ends the region's writes until it is reaped or restarted. What each answer waits
+for:
 
 | service | before | after |
 |---|---|---|
 | DynamoDB | a write's answer waited for its commit, inside the actor, so the next call waited too | the answer still waits for its commit (outside the actor: `Answer::durable`); the next call runs at once and reads the queued write; stream consumers are woken after the commit; a backup's or restore's copy (work inside the transaction, which the overlay cannot show) still waits inside the actor; a time-to-live tick's commit is waited for by its timer task |
-| Step Functions | the answer waited for its commit outside the actor (`Answer::durable`) | the same; a finished execution is read back through the overlay, so a describe right after the finish sees it |
+| Step Functions | the answer waited for its commit outside the actor (`Answer::durable`) | the same; a finished execution stays in memory until its record is committed (review fix B: it left at staging, so a failed commit lost it while ListExecutions listed it), then is read back from disk |
 | the others | the answer waits for its commit | unchanged (their writes are laid over too, which only matters to a read before the ack) |
 
-**Step Functions keeps finished executions on disk.** Once a finished execution's record is staged it leaves memory
-(`Records::evict`) and a `Summary` stays in the index (what ListExecutions shows and filters on, what `trim` and the data view
+**Step Functions keeps finished executions on disk.** Once a finished execution's record is committed it leaves memory, at the next
+call (`Records::evict`, `Core::flush`; a commit that fails keeps it) and a `Summary` stays in the index (what ListExecutions shows and filters on, what `trim` and the data view
 count); describe, stop, redrive and DescribeStateMachineForExecution read the record back; a restart reads only the running ones
 (`Records::load_where`). The definition each execution carried as its own `String` is a shared `Arc<str>` (`finished::Def`), written
 as the same text: the record format and its version are unchanged, so old files read as before.

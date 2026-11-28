@@ -2,9 +2,17 @@
 //!
 //! A service that queues a write need not wait for its commit before it takes the next call: a read of the database ([`Db::get`],
 //! [`Db::scan`], a [`RowTable`]'s reads) sees what was last committed with every queued write of that database laid over it, in the
-//! order the writer will apply them. An entry leaves when its commit is flushed (the file then holds it), or when it fails: a
-//! commit that fails drops every entry, and the database takes no more (the writer refuses its writes from then on, see
-//! [`GroupCommit`](crate::GroupCommit)), so a read never sees a write the file will not have.
+//! order the writer will apply them. An entry leaves when its commit is flushed (the file then holds it), or when the database
+//! fails: a commit that fails, or a queued write that fails (later queued writes may have been judged against it, so its whole batch
+//! is aborted), drops every entry, and the database takes no more writes until it is opened again (the writer refuses them, see
+//! [`GroupCommit`](crate::GroupCommit)). Every write that was not yet committed then answers an error.
+//!
+//! So the overlay is read-uncommitted for a short window: a read answered while a write is queued can see that write, and if its
+//! commit then fails, the read saw a write the file never had. The window is the time from a write's queueing to its commit (the flush
+//! under way and the next one), and it closes for good with the failure: after it no read sees anything the file does not hold, and no write is
+//! acknowledged. (AWS DynamoDB promises less latitude: a strongly consistent read reflects every write that received a successful
+//! response, and nothing else. Here a write's caller hears only after its flush, so every acknowledged write is seen; what a read may
+//! see beyond AWS's promise is a write not yet acknowledged, which a failure turns into an error for its caller.)
 //!
 //! The overlay is taken before the read transaction begins: an entry leaves only after its commit returned, so whatever is not in
 //! the overlay is in the transaction, and an entry both in the overlay and committed is laid over itself, which changes nothing.
@@ -40,8 +48,9 @@ pub trait Overlaid: Send + Sync + 'static {
 struct Inner {
     next: u64,
     live: VecDeque<(u64, Arc<dyn Overlaid>)>,
-    /// A commit failed: nothing is laid over the file any more (the writer refuses the database's writes).
-    failed: bool,
+    /// Why the database failed (a commit, or a queued write): nothing is laid over the file any more, and the writer refuses the
+    /// database's writes until it is opened again.
+    failed: Option<String>,
 }
 
 /// The queued, not yet committed writes of one database. Cloning shares it (the writer holds a clone of each job's).
@@ -61,10 +70,10 @@ impl Pending {
         self.0.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Lays `writes` over the file until [`Pending::done`] of the number it answers; `None` once a commit failed.
+    /// Lays `writes` over the file until [`Pending::done`] of the number it answers; `None` once the database failed.
     pub(crate) fn add(&self, writes: Arc<dyn Overlaid>) -> Option<u64> {
         let mut inner = self.lock();
-        if inner.failed {
+        if inner.failed.is_some() {
             return None;
         }
         let id = inner.next;
@@ -73,7 +82,7 @@ impl Pending {
         Some(id)
     }
 
-    /// Entry `id` is on disk, or its operation failed alone: it is no longer laid over the file.
+    /// Entry `id` is on disk: it is no longer laid over the file.
     pub(crate) fn done(&self, id: u64) {
         let mut inner = self.lock();
         if let Some(at) = inner.live.iter().position(|(of, _)| *of == id) {
@@ -83,18 +92,36 @@ impl Pending {
         self.0.1.notify_waiters();
     }
 
-    /// A commit failed: every entry is dropped, and none is taken from now on.
-    pub(crate) fn fail(&self) {
+    /// The database failed (`why`): every entry is dropped, and none is taken until the database is opened again. The first reason
+    /// is kept.
+    pub(crate) fn fail(&self, why: &str) {
         let mut inner = self.lock();
-        inner.failed = true;
+        if inner.failed.is_none() {
+            inner.failed = Some(why.to_owned());
+        }
         inner.live.clear();
         drop(inner);
         self.0.1.notify_waiters();
     }
 
-    /// The writer took the database again (after a compaction), and accepts its writes again: so does the overlay.
-    pub(crate) fn revive(&self) {
-        self.lock().failed = false;
+    /// Why the database failed, if it did: the writer refuses its writes with this.
+    #[must_use]
+    pub fn failure(&self) -> Option<String> {
+        self.lock().failed.clone()
+    }
+
+    /// A mark past every write queued so far: [`Pending::committed`] says when they are all on disk.
+    #[must_use]
+    pub fn mark(&self) -> u64 {
+        self.lock().next
+    }
+
+    /// Whether every write queued before `mark` was taken ([`Pending::mark`]) is on disk. Never, once the database failed: what was
+    /// still queued then never will be.
+    #[must_use]
+    pub fn committed(&self, mark: u64) -> bool {
+        let inner = self.lock();
+        inner.failed.is_none() && inner.live.front().is_none_or(|(id, _)| *id >= mark)
     }
 
     /// Whether no write is waiting for its commit.

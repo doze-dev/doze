@@ -14,7 +14,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc};
 use std::thread;
 
-use super::{Job, failed, respond, settled};
+use super::{Job, Reply, respond};
+use crate::pending::Pending;
 use crate::{Store, StoreError};
 
 /// The most operations one round takes. Bounds a batch's latency and its transactions' memory.
@@ -25,6 +26,7 @@ enum Msg {
         id: u64,
         store: Store,
         commits: Arc<AtomicU64>,
+        pending: Pending,
     },
     Job {
         id: u64,
@@ -71,14 +73,25 @@ pub(super) struct Link {
     data: PathBuf,
     id: u64,
     queue: mpsc::Sender<Msg>,
+    pending: Pending,
 }
 
-/// Hands `store` to the writer of its data directory, starting the thread if none runs.
-pub(super) fn open(store: Store, commits: Arc<AtomicU64>) -> Result<Link, StoreError> {
+/// Hands `store` to the writer of its data directory, starting the thread if none runs. `pending` is the database's overlay and
+/// says whether it failed (a failure outlives a compaction's reopening).
+pub(super) fn open(
+    store: Store,
+    commits: Arc<AtomicU64>,
+    pending: Pending,
+) -> Result<Link, StoreError> {
     let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
     let data = data_dir_of(store.path());
     let mut hubs = hubs();
-    let mut msg = Msg::Open { id, store, commits };
+    let mut msg = Msg::Open {
+        id,
+        store,
+        commits,
+        pending: pending.clone(),
+    };
     // Twice at most: a thread that is gone (it panicked past its guard) is replaced once.
     for _ in 0..2 {
         let at = match hubs.iter().position(|h| h.data == data) {
@@ -101,7 +114,12 @@ pub(super) fn open(store: Store, commits: Arc<AtomicU64>) -> Result<Link, StoreE
             Ok(()) => {
                 hub.live += 1;
                 let queue = hub.queue.clone();
-                return Ok(Link { data, id, queue });
+                return Ok(Link {
+                    data,
+                    id,
+                    queue,
+                    pending,
+                });
             }
             Err(mpsc::SendError(back)) => {
                 hubs.swap_remove(at);
@@ -117,7 +135,7 @@ impl Link {
     pub(super) fn submit(&self, job: Job) {
         let id = self.id;
         if let Err(mpsc::SendError(Msg::Job { job, .. })) = self.queue.send(Msg::Job { id, job }) {
-            job.failed();
+            self.pending.fail("the writer stopped");
             respond(job.reply, Err(StoreError::Stopped));
         }
     }
@@ -158,8 +176,8 @@ impl Closing {
 struct Open {
     store: Store,
     commits: Arc<AtomicU64>,
-    /// Why a commit failed, after which its writes are refused.
-    failed: Option<String>,
+    /// Its overlay, which also says why it failed (after which its writes are refused).
+    pending: Pending,
 }
 
 fn run(queue: &mpsc::Receiver<Msg>) {
@@ -170,14 +188,18 @@ fn run(queue: &mpsc::Receiver<Msg>) {
         let mut next = Some(first);
         while let Some(msg) = next {
             match msg {
-                Msg::Open { id, store, commits } => {
-                    let failed = None;
+                Msg::Open {
+                    id,
+                    store,
+                    commits,
+                    pending,
+                } => {
                     open.insert(
                         id,
                         Open {
                             store,
                             commits,
-                            failed,
+                            pending,
                         },
                     );
                 }
@@ -191,7 +213,7 @@ fn run(queue: &mpsc::Receiver<Msg>) {
                 Msg::Close { id, done } => {
                     if let Some(at) = batches.iter().position(|(of, _)| *of == id) {
                         let (_, jobs) = batches.remove(at);
-                        commit_to(&mut open, id, jobs);
+                        commit_to(&open, id, jobs);
                     }
                     open.remove(&id);
                     // WHY: a closer that stopped waiting needs no answer.
@@ -205,70 +227,79 @@ fn run(queue: &mpsc::Receiver<Msg>) {
             };
         }
         for (id, jobs) in batches {
-            commit_to(&mut open, id, jobs);
+            commit_to(&open, id, jobs);
         }
     }
 }
 
-fn commit_to(open: &mut HashMap<u64, Open>, id: u64, jobs: Vec<Job>) {
-    let Some(db) = open.get_mut(&id) else {
+fn commit_to(open: &HashMap<u64, Open>, id: u64, jobs: Vec<Job>) {
+    let Some(db) = open.get(&id) else {
         for job in jobs {
-            job.failed();
             respond(job.reply, Err(StoreError::Stopped));
         }
         return;
     };
-    match &db.failed {
-        Some(why) => refuse(jobs, why),
-        None => db.failed = commit(&db.store, jobs, &db.commits).err(),
+    match db.pending.failure() {
+        Some(why) => refuse(jobs.into_iter().map(|j| j.reply), &why),
+        None => commit(db, jobs),
     }
 }
 
-fn refuse(batch: Vec<Job>, why: &str) {
-    for job in batch {
-        job.failed();
-        respond(job.reply, Err(StoreError::Failed(why.to_owned())));
+/// Answers every caller with the database's failure.
+fn refuse(replies: impl IntoIterator<Item = Reply>, why: &str) {
+    for reply in replies {
+        respond(reply, Err(StoreError::Failed(why.to_owned())));
     }
 }
 
-/// Applies a batch in one transaction. `Err` carries why the commit failed.
-fn commit(store: &Store, batch: Vec<Job>, commits: &AtomicU64) -> Result<(), String> {
-    let txn = match store.begin() {
+/// Applies a batch in one transaction. A failed commit, or a failed operation a read could see queued, fails the database: its
+/// overlay is dropped before any caller hears, so a caller told of the failure does not read the write after.
+fn commit(db: &Open, batch: Vec<Job>) {
+    let txn = match db.store.begin() {
         Ok(txn) => txn,
         Err(e) => {
             let why = e.to_string();
-            refuse(batch, &why);
-            return Err(why);
+            db.pending.fail(&why);
+            refuse(batch.into_iter().map(|j| j.reply), &why);
+            return;
         }
     };
-    let results: Vec<_> = batch
-        .into_iter()
-        .map(|job| {
-            let Job { op, reply, seen } = job;
-            // WHY: the thread serves every database; an operation that panics fails alone (a release build aborts anyway).
-            let done = catch_unwind(AssertUnwindSafe(|| op(&txn)))
-                .unwrap_or_else(|_| Err(StoreError::Failed("the operation panicked".into())));
-            (reply, seen, done)
-        })
-        .collect();
+    let mut results: Vec<(Reply, Option<u64>, Result<(), StoreError>)> =
+        Vec::with_capacity(batch.len());
+    let mut jobs = batch.into_iter();
+    while let Some(Job { op, reply, seen }) = jobs.next() {
+        // WHY: the thread serves every database; an operation that panics fails (a release build aborts anyway).
+        let done = catch_unwind(AssertUnwindSafe(|| op(&txn)))
+            .unwrap_or_else(|_| Err(StoreError::Failed("the operation panicked".into())));
+        if let (Err(e), Some(_)) = (&done, seen) {
+            // Reads saw this write queued and later writes were judged against it: nothing of the batch is kept.
+            let why = format!("an earlier write failed: {e}");
+            // WHY: an abort that fails leaves nothing either; the transaction is dropped with it.
+            drop(txn.abort());
+            db.pending.fail(&why);
+            respond(reply, done);
+            refuse(results.into_iter().map(|(reply, ..)| reply), &why);
+            refuse(jobs.map(|j| j.reply), &why);
+            return;
+        }
+        results.push((reply, seen, done));
+    }
     match txn.commit() {
         Ok(()) => {
-            commits.fetch_add(1, Ordering::Relaxed);
+            db.commits.fetch_add(1, Ordering::Relaxed);
             // Each entry leaves the overlay after the commit returned (so a read begun now sees it in the file), and before its
-            // caller hears: an operation that failed alone wrote nothing, and leaves it too.
+            // caller hears. An operation that failed alone was submitted unseen, and wrote nothing.
             for (reply, seen, result) in results {
-                settled(seen.as_ref());
+                if let Some(id) = seen {
+                    db.pending.done(id);
+                }
                 respond(reply, result);
             }
-            Ok(())
         }
         Err(e) => {
             let why = e.to_string();
-            for (reply, seen, _) in results {
-                failed(seen.as_ref());
-                respond(reply, Err(StoreError::Failed(why.clone())));
-            }
-            Err(why)
+            db.pending.fail(&why);
+            refuse(results.into_iter().map(|(reply, ..)| reply), &why);
         }
     }
 }
