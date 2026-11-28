@@ -72,12 +72,25 @@ impl StackKey {
 /// The slug the Go doze gives the project whose doze.hcl is at `config`: the base name of the folder holding it,
 /// lowercased with every run of other characters made one dash, then a dash and the first 8 hex digits of the
 /// SHA-256 of that folder's absolute path. So two projects with one base name never share a folder.
+///
+/// `config` may be the folder itself (`-c <dir>`); the folder's real path is hashed, symlinks resolved, so every
+/// spelling of one project is one slug (#186; `doze_config::paths::project_slug` agrees).
 pub fn slug(config: &Path) -> String {
     if config.as_os_str().is_empty() {
         return "default".to_owned();
     }
     let abs = absolute(config);
-    let root = abs.parent().unwrap_or(&abs);
+    let root = if abs.is_dir() {
+        abs.clone()
+    } else {
+        abs.parent().unwrap_or(&abs).to_path_buf()
+    };
+    // Unix only, as there: Windows canonical paths are verbatim.
+    let root = &if cfg!(unix) {
+        std::fs::canonicalize(&root).unwrap_or(root)
+    } else {
+        root
+    };
     let hash = hex::encode(Sha256::digest(root.to_string_lossy().as_bytes()));
     let base = root
         .file_name()

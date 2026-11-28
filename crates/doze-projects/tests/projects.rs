@@ -192,3 +192,31 @@ fn a_case_variant_key_settles_by_the_second_write() {
     let twice = encode(&again).unwrap();
     assert_eq!(encode(&decode_bytes(&twice).unwrap()).unwrap(), twice);
 }
+
+/// #186: a project's folder, its doze.hcl and a symlinked spelling of either are one stack key.
+#[cfg(unix)]
+#[test]
+fn every_spelling_of_one_project_is_one_key() {
+    let root = tempfile::tempdir().unwrap();
+    let real = root.path().join("shop");
+    std::fs::create_dir_all(&real).unwrap();
+    std::fs::write(real.join("doze.hcl"), "").unwrap();
+    let link = root.path().join("link");
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    let home = Path::new("/h");
+    let want = StackKey::for_config(home, &real.canonicalize().unwrap().join("doze.hcl"));
+    for spelled in [
+        real.clone(),
+        real.join("doze.hcl"),
+        link.clone(),
+        link.join("doze.hcl"),
+    ] {
+        assert_eq!(
+            StackKey::for_config(home, &spelled),
+            want,
+            "{}",
+            spelled.display()
+        );
+    }
+    assert!(want.slug().starts_with("shop-"), "{}", want.slug());
+}
