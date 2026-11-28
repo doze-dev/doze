@@ -91,7 +91,9 @@ async fn every_partition_is_listed_with_its_log_bytes_and_one_never_written_is_e
         let r = ask(&rig, &support::caller(), version, request(None)).await;
         assert_eq!(r.error_code, 0);
         assert_eq!(r.results.len(), 1);
-        assert_eq!(r.results[0].log_dir.as_str(), support::DATA);
+        // The broker names its directory absolutely, as clients then use it: `D:\data` on Windows.
+        let named = std::path::absolute(support::DATA).unwrap();
+        assert_eq!(r.results[0].log_dir.as_str(), named.to_str().unwrap());
         assert_eq!(
             listed(&r),
             vec![

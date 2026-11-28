@@ -17,13 +17,14 @@ fn one() -> u64 {
 #[test]
 fn names_are_twenty_digits_and_round_trip() {
     let dir = std::path::Path::new("/d");
+    // Joined as the platform joins (`/d\…` on Windows).
     assert_eq!(
-        log_path(dir, offset(7)).to_str(),
-        Some("/d/00000000000000000007.log")
+        log_path(dir, offset(7)),
+        dir.join("00000000000000000007.log")
     );
     assert_eq!(
-        index_path(dir, offset(7)).to_str(),
-        Some("/d/00000000000000000007.index")
+        index_path(dir, offset(7)),
+        dir.join("00000000000000000007.index")
     );
     assert_eq!(base_of_log("00000000000000000042.log"), Some(offset(42)));
     assert_eq!(

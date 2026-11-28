@@ -111,6 +111,14 @@ pub trait Fs: Clone + Send + Sync + 'static {
         let mut so_far = std::path::PathBuf::new();
         for part in path.components() {
             so_far.push(part);
+            // A drive (`C:`) or the root is never made: Windows answers "access denied" to making `C:\`, not "it is
+            // there", which kept the broker from opening any absolute data directory there.
+            if matches!(
+                part,
+                std::path::Component::Prefix(_) | std::path::Component::RootDir
+            ) {
+                continue;
+            }
             made = self.create_dir(&so_far)?;
         }
         Ok(made)

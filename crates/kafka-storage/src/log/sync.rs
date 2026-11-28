@@ -57,9 +57,14 @@ impl Ticket {
 const DESCRIPTOR_RETRIES: u32 = 10;
 const DESCRIPTOR_WAIT: std::time::Duration = std::time::Duration::from_millis(20);
 
-/// `EMFILE` (this process has no descriptor left) or `ENFILE` (the system has none): 24 and 23 on Linux and macOS.
+/// `EMFILE` (this process has no descriptor left) or `ENFILE` (the system has none): 24 and 23 on Linux and macOS;
+/// `ERROR_TOO_MANY_OPEN_FILES` (4) on Windows.
 fn out_of_descriptors(e: &std::io::Error) -> bool {
-    cfg!(unix) && matches!(e.raw_os_error(), Some(23 | 24))
+    if cfg!(windows) {
+        e.raw_os_error() == Some(4)
+    } else {
+        cfg!(unix) && matches!(e.raw_os_error(), Some(23 | 24))
+    }
 }
 
 impl<F: Fs> PartitionLog<F> {

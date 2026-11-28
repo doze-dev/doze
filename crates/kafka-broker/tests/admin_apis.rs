@@ -281,11 +281,14 @@ async fn a_reassignment_to_this_broker_is_done_at_once_and_any_other_is_refused_
 async fn a_log_moves_only_to_where_it_is() {
     let rig = fixture().await;
     let long = "l".repeat(220);
+    // The directory as the broker names it to clients (absolute: `D:\data` on Windows).
+    let data = std::path::absolute(support::DATA).unwrap();
+    let data = data.to_str().unwrap();
     let req = move_logs(&[
-        (support::DATA, "three", &[0, 9]),
+        (data, "three", &[0, 9]),
         ("/elsewhere", "one", &[0]),
-        (support::DATA, "ghost", &[0]),
-        (support::DATA, long.as_str(), &[0]),
+        (data, "ghost", &[0]),
+        (data, long.as_str(), &[0]),
     ]);
     for version in 0..=2 {
         let Response::AlterReplicaLogDirs(r) = rig
