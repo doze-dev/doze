@@ -8,7 +8,6 @@ use std::time::{Duration, Instant};
 use ureq::unversioned::transport::{Buffers, LazyBuffers, NextTimeout, ShutdownHandle, Transport};
 
 /// An open TCP connection carrying one request (and more, when ureq pools it).
-#[derive(Debug)]
 pub(super) struct Socket {
     /// Shared (weakly) with the agent, so `Agent::shutdown` can interrupt I/O blocked on it, as ureq's own does.
     stream: Arc<TcpStream>,
@@ -16,6 +15,13 @@ pub(super) struct Socket {
     // The timeouts last set on the socket, so an unchanged one costs no system call.
     read: Option<Duration>,
     write: Option<Duration>,
+}
+
+/// ureq's `Transport` must be `Debug`; a derived one (the peer address, the buffers) cost 1 KB never printed.
+impl std::fmt::Debug for Socket {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Socket")
+    }
 }
 
 impl Socket {

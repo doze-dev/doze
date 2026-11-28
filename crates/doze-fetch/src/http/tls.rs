@@ -83,6 +83,7 @@ impl std::error::Error for Raced {}
 fn raced(e: &ureq::Error, url: &str) -> Option<String> {
     let ureq::Error::Io(io) = e else { return None };
     let r = io.get_ref()?.downcast_ref::<Raced>()?;
+    // ureq parses URLs already, so parsing this one again adds no code (a hand split measured 336 B more).
     let wanted = url.parse::<ureq::http::Uri>().ok();
     if wanted.as_ref().and_then(|u| u.host()) == Some(r.host.as_str()) {
         Some(r.tried.to_string())
