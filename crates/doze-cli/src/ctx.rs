@@ -109,6 +109,12 @@ pub trait Host {
     fn person_home(&self) -> Option<PathBuf> {
         doze_names::ca_history::person_home()
     }
+    /// The domains the system's resolver configuration lists now (macOS: `scutil --dns`, what configd has taken up
+    /// from /etc/resolver), asked as the person after a script wrote routes; `None` when there is no way to ask. Only
+    /// the real process asks the machine; a test's host answers for it.
+    fn dns_listed(&self) -> Option<Vec<String>> {
+        None
+    }
 }
 
 /// Why a privileged script did not run, or did not finish.

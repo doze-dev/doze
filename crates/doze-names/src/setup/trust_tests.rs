@@ -1,5 +1,7 @@
 use super::*;
-use crate::trust_store::{MAC_RELOAD_RESOLVERS, SYSTEM_KEYCHAIN, mac_resolver_port};
+use crate::trust_store::{
+    MAC_FLUSH_CACHE, MAC_RELOAD_RESOLVERS, SYSTEM_KEYCHAIN, mac_resolver_port,
+};
 
 fn scratch(tag: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!("doze-names-trust-{tag}-{}", std::process::id()));
@@ -28,12 +30,21 @@ fn the_macos_scripts_quote_and_touch_only_what_they_are_asked_to() {
     let port = mac_resolver_port();
     for want in [
         "mkdir -p /etc/resolver".to_string(),
-        format!("printf 'nameserver 127.0.0.1\\nport {port}\\n' > '/etc/resolver/dev.acme.com'"),
-        "> '/etc/resolver/api.acme.com'".into(),
+        format!("printf 'nameserver 127.0.0.1\\nport {port}\\n' > '/etc/.doze-resolver-dev.acme.com.tmp'\nmv -f '/etc/.doze-resolver-dev.acme.com.tmp' '/etc/resolver/dev.acme.com'"),
+        "> '/etc/.doze-resolver-api.acme.com.tmp'\nmv -f '/etc/.doze-resolver-api.acme.com.tmp' '/etc/resolver/api.acme.com'".into(),
         "rm -f '/etc/resolver/old.acme.com'".into(),
     ] {
         assert!(s.contains(&want), "routes script lacks {want:?}:\n{s}");
     }
+    assert_eq!(
+        scripts::routes_written(&s),
+        strings(&["dev.acme.com", "api.acme.com"]),
+        "the routes written are read back from the script, for the check after it"
+    );
+    assert!(
+        !s.contains("> '/etc/resolver/"),
+        "a route is never written in place, where configd could read it empty:\n{s}"
+    );
     assert!(
         !s.contains("other.example"),
         "a route not asked for was written:\n{s}"
@@ -60,21 +71,55 @@ fn the_macos_scripts_quote_and_touch_only_what_they_are_asked_to() {
 }
 
 /// macOS does not read a resolver file written or removed until mDNSResponder is told to (seen on macOS 27: over two
-/// minutes, and a network-change notification did not help): the script ends with the HUP, once, after every write and
-/// removal, and tolerates its failure.
+/// minutes, and a network-change notification did not help): the script HUPs once, after every write and removal,
+/// then flushes the caches (an answer cached before the route existed), last; both tolerate failure. Each write is a
+/// temporary file beside /etc/resolver, then a rename into it, and the HUP comes after the rename.
 fn assert_reloads_after_every_route(s: &str) {
     let lines: Vec<&str> = s.lines().collect();
     let hup = lines
         .iter()
         .position(|l| *l == MAC_RELOAD_RESOLVERS)
         .unwrap_or_else(|| panic!("no reload in\n{s}"));
-    assert_eq!(hup, lines.len() - 1, "the reload comes last:\n{s}");
+    assert_eq!(
+        hup,
+        lines.len() - 2,
+        "the reload comes after every change:\n{s}"
+    );
+    assert_eq!(
+        lines[hup + 1],
+        MAC_FLUSH_CACHE,
+        "then the flush, last:\n{s}"
+    );
     assert_eq!(s.matches("killall -HUP mDNSResponder").count(), 1, "{s}");
-    assert!(MAC_RELOAD_RESOLVERS.ends_with("|| true"));
+    assert_eq!(s.matches("dscacheutil -flushcache").count(), 1, "{s}");
+    assert!(MAC_RELOAD_RESOLVERS.ends_with("|| true") && MAC_FLUSH_CACHE.ends_with("|| true"));
     assert!(
-        lines[..hup].iter().all(|l| l.contains("/etc/resolver")),
+        lines[..hup]
+            .iter()
+            .all(|l| l.contains("/etc/resolver") || l.contains("/etc/.doze-resolver-")),
         "{s}"
     );
+    for (i, l) in lines.iter().enumerate() {
+        if let Some(tmp) = l
+            .strip_prefix("printf ")
+            .and_then(|r| r.rsplit_once(" > "))
+            .map(|(_, t)| t)
+        {
+            assert!(
+                tmp.starts_with("'/etc/.doze-resolver-") && tmp.ends_with(".tmp'"),
+                "{s}"
+            );
+            assert!(
+                lines
+                    .get(i + 1)
+                    .is_some_and(|n| n.starts_with(&format!("mv -f {tmp} '/etc/resolver/"))),
+                "each write is renamed into place on the next line:\n{s}"
+            );
+        }
+        if l.starts_with("rm -f ") {
+            assert!(i < hup, "a removal comes before the HUP:\n{s}");
+        }
+    }
 }
 
 /// The keychain half of the test above. The certificate goes into the System keychain as root; its trust is set and
@@ -194,8 +239,14 @@ fn trust_and_untrust_touch_only_the_requests_routes() {
             .unwrap_or_else(|| panic!("no {needle:?} in\n{s}"))
     };
     assert!(
-        at(&script, "> '/etc/resolver/api.aud.example'") < at(&script, MAC_RELOAD_RESOLVERS),
-        "the reload comes after the write:\n{script}"
+        at(&script, "> '/etc/.doze-resolver-api.aud.example.tmp'")
+            < at(
+                &script,
+                "mv -f '/etc/.doze-resolver-api.aud.example.tmp' '/etc/resolver/api.aud.example'"
+            )
+            && at(&script, "'/etc/resolver/api.aud.example'") < at(&script, MAC_RELOAD_RESOLVERS)
+            && at(&script, MAC_RELOAD_RESOLVERS) < at(&script, MAC_FLUSH_CACHE),
+        "the write, then the rename, then the reload, then the flush:\n{script}"
     );
 
     let mut o = Options {
@@ -209,7 +260,9 @@ fn trust_and_untrust_touch_only_the_requests_routes() {
         "{script}"
     );
     assert!(
-        !script.contains("printf") && !script.contains("dev.aud.example"),
+        !script.contains("printf")
+            && !script.contains("mv -f")
+            && !script.contains("dev.aud.example"),
         "removal installs nothing:\n{script}"
     );
     assert!(
@@ -420,4 +473,54 @@ fn removal_takes_the_trust_settings_out_as_the_person() {
     let (root, user) = cleanup_script(Os::Linux, &home);
     assert!(user.is_empty() && !root.is_empty(), "{root:?} {user}");
     let _ = std::fs::remove_dir_all(&home);
+}
+
+/// The route's state table (macOS, with /etc/resolver swapped for a folder of the test's own): no file is written
+/// (once, through a temporary file and a rename); doze's own file in place is left alone, and a re-run after the
+/// write plans nothing at all; someone else's file is never touched, and is said to be someone else's.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_route_in_place_is_left_alone_and_a_rerun_does_nothing() {
+    let dir = scratch("route-table").join("resolver");
+    std::fs::create_dir_all(&dir).unwrap();
+    crate::trust_store::pretend_resolver_dir(Some(dir.clone()));
+    let d = "dev.table.example";
+    let ours = format!("nameserver 127.0.0.1\nport {}\n", mac_resolver_port());
+    let rows: [(Option<&str>, bool, bool); 3] = [
+        (None, true, false),
+        (Some(ours.as_str()), false, false),
+        (Some("nameserver 10.0.0.1\n"), false, true),
+    ];
+    for (file, writes, foreign) in rows {
+        let _ = std::fs::remove_file(dir.join(d));
+        if let Some(text) = file {
+            std::fs::write(dir.join(d), text).unwrap();
+        }
+        let req = TrustRequest {
+            domains: strings(&[d]),
+            ..Default::default()
+        };
+        let (plan, others) = trust_plan(Os::Mac, &req);
+        assert_eq!(plan.is_some(), writes, "{file:?}: {plan:?}");
+        assert_eq!(others == strings(&[d]), foreign, "{file:?}: {others:?}");
+        let Some(plan) = plan else { continue };
+        assert_eq!(scripts::routes_written(&plan.script), strings(&[d]));
+        assert!(
+            plan.script.contains(&format!(
+                "mv -f '/etc/.doze-resolver-{d}.tmp' '/etc/resolver/{d}'"
+            )),
+            "{}",
+            plan.script
+        );
+        // Root's part as macOS runs it: the rename leaves doze's file in place.
+        std::fs::write(dir.join(d), &ours).unwrap();
+        let (again, others) = trust_plan(Os::Mac, &req);
+        assert!(
+            again.is_none() && others.is_empty(),
+            "a re-run does nothing: {again:?}"
+        );
+        assert!(trust_status(&req).iter().all(|s| s.done));
+    }
+    crate::trust_store::pretend_resolver_dir(None);
+    let _ = std::fs::remove_dir_all(dir.parent().unwrap());
 }

@@ -31,7 +31,7 @@ pub use run::{
     pasteable, run as run_plan, run_as_user, shell_quote, user_outcome,
 };
 #[doc(hidden)]
-pub use trust_scripts::mac_remove_trust;
+pub use trust_scripts::{mac_remove_trust, routes_written};
 pub use who::{setup_home, setup_user};
 
 use crate::Error;

@@ -100,7 +100,7 @@ pub(crate) fn run_trust(ctx: &mut Ctx<'_>, mode: &Mode, a: &Trust) -> Outcome {
             run_then(ctx, &plan, || drop(settle(&home, &mut req)))?;
             trusted_as_you = wait_for_trust(ctx, &plan, &req);
             settle(&home, &mut req).map_err(|e| machine::failed(&e))?;
-            said.extend(resolved(&home, &stack.domains, ctx.host.settle()));
+            said.extend(resolved(ctx, &home, &stack.domains, &plan.script));
         }
     }
     req.prune.clear();
@@ -227,17 +227,46 @@ fn settle(home: &Path, req: &mut TrustRequest) -> Result<(), doze_names::Error> 
     Ok(())
 }
 
-/// Whether the system answers the routed domains a live stack serves, waited for (bounded) as the person: a route
-/// written is not one the system has read (macOS: the script has mDNSResponder read it). Nothing for a stack that is
-/// down: its domains are the internet's until it comes up.
+/// After a script that wrote routes, as the person (no second prompt), within the host's settle budget (about 6 s):
+/// first, whether the system has taken up each route `script` wrote (macOS: `scutil --dns` lists it), for up to
+/// [`LISTED_BUDGET`](doze_names::settle::LISTED_BUDGET); then whether it answers the routed domains a live stack
+/// serves, timed from each route's write. A route the listing still lacks is said, with the one command that has
+/// macOS read it. Nothing is waited for a stack that is down: its domains are the internet's until it comes up.
 pub(crate) fn resolved(
+    ctx: &Ctx<'_>,
     home: &Path,
     domains: &[String],
-    budget: std::time::Duration,
+    script: &str,
 ) -> Vec<String> {
-    use doze_names::settle::{EVERY, served_domains, system_resolves, wait_routed};
+    use doze_names::settle::{
+        EVERY, LISTED_BUDGET, served_domains, system_resolves, unlisted_line, wait_listed,
+        wait_routed,
+    };
+    let budget = ctx.host.settle();
+    let start = std::time::Instant::now();
+    let mut said = Vec::new();
+    let written = doze_names::setup::routes_written(script);
+    if !written.is_empty() {
+        let unlisted = wait_listed(
+            &written,
+            (
+                LISTED_BUDGET.min(budget),
+                std::time::Duration::from_millis(100),
+            ),
+            &|| ctx.host.dns_listed(),
+        );
+        if !unlisted.is_empty() {
+            said.push(unlisted_line(&unlisted));
+        }
+    }
     let served = served_domains(&doze_names::Registry::open(home, "doze trust"), domains);
-    wait_routed(&served, (budget, EVERY), &system_resolves)
+    said.extend(wait_routed(
+        &served,
+        (budget.saturating_sub(start.elapsed()), EVERY),
+        &system_resolves,
+        &doze_names::trust_store::route_written,
+    ));
+    said
 }
 
 fn steps(req: &TrustRequest) -> Vec<Check> {

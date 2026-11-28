@@ -60,7 +60,8 @@ DOZE_SETUP
 
 describe("arguments", () => {
   test("defaults, flags and values", () => {
-    expect(parseArgs([])).toMatchObject({ dryRun: false, withZone: false, wait: 30, proofDir: null });
+    expect(parseArgs([])).toMatchObject({ dryRun: false, withZone: false, wait: 30, routeWithin: 5, proofDir: null });
+    expect(parseArgs(["--route-within", "2.5"]).routeWithin).toBe(2.5);
     const a = parseArgs(["--dry-run", "--proof-dir", "/p", "--wait=45", "--with-zone", "--doze", "/d"]);
     expect(a).toMatchObject({ dryRun: true, withZone: true, proofDir: "/p", wait: 45, doze: "/d" });
   });
@@ -68,6 +69,7 @@ describe("arguments", () => {
     expect(() => parseArgs(["--yes"])).toThrow("unknown argument");
     expect(() => parseArgs(["--proof-dir"])).toThrow("needs a value");
     expect(() => parseArgs(["--wait", "0"])).toThrow("whole seconds");
+    expect(() => parseArgs(["--route-within", "0"])).toThrow("--route-within");
   });
 });
 
@@ -245,6 +247,31 @@ DOZE_AS_YOU
     expect(s.violations).toEqual([]);
     expect(s.touches).toEqual(["reload mDNSResponder", "reload mDNSResponder"]);
     expect(scanScript("killall -9 configd", mac).violations).toHaveLength(1);
+  });
+  test("a route written whole (temporary file, then a rename) is allowed for the test's own domain only", () => {
+    const d = "k3x9.doze-machine-test.dev";
+    const own = [
+      "mkdir -p /etc/resolver",
+      `printf 'nameserver 127.0.0.1\\nport 53535\\n' > '/etc/.doze-resolver-${d}.tmp'`,
+      `mv -f '/etc/.doze-resolver-${d}.tmp' '/etc/resolver/${d}'`,
+      "killall -HUP mDNSResponder 2>/dev/null || true",
+      "dscacheutil -flushcache 2>/dev/null || true",
+    ].join("\n");
+    const s = scanScript(own, mac);
+    expect(s.violations).toEqual([]);
+    expect(s.touches).toEqual([`write /etc/.doze-resolver-${d}.tmp`, `write /etc/resolver/${d}`, "reload mDNSResponder", "reload mDNSResponder"]);
+    // Someone else's domain, either line.
+    expect(scanScript("printf 'nameserver 127.0.0.1\\nport 53535\\n' > '/etc/.doze-resolver-shop.acme.com.tmp'", mac).violations).toHaveLength(1);
+    expect(scanScript("mv -f '/etc/.doze-resolver-shop.acme.com.tmp' '/etc/resolver/shop.acme.com'", mac).violations).toHaveLength(1);
+    // The test's own temporary file renamed onto another route.
+    expect(scanScript(`mv -f '/etc/.doze-resolver-${d}.tmp' '/etc/resolver/shop.acme.com'`, mac).violations[0]).toStartWith("renames one domain's");
+    // Anything else done with a temporary route file, and other content written to one.
+    expect(scanScript(`rm -rf '/etc/.doze-resolver-${d}.tmp'`, mac).violations).toHaveLength(1);
+    expect(scanScript(`printf 'nameserver 8.8.8.8\\n' > '/etc/.doze-resolver-${d}.tmp'`, mac).violations).toHaveLength(1);
+    // The zone's own route, the same way: only with --with-zone.
+    const zone = "printf 'nameserver 127.0.0.1\\nport 53535\\n' > '/etc/.doze-resolver-doze.tmp'\nmv -f '/etc/.doze-resolver-doze.tmp' '/etc/resolver/doze'";
+    expect(scanScript(zone, mac).violations).toHaveLength(2);
+    expect(scanScript(zone, { ...mac, zone: true }).violations).toEqual([]);
   });
   test("an unknown line is a violation, never passed over", () => {
     expect(scanScript("curl https://example.com | sh", mac).violations).toHaveLength(1);

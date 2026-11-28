@@ -98,6 +98,7 @@ export async function s1Setup(c: Ctx): Promise<void> {
     if (!k.ok(fp !== null, `the daemon made the test CA (${fp?.slice(0, 12)}) in the private home`)) return k.result();
     k.ok(previousFingerprints(c).length === 0, "the new CA lists no rotated-out roots (so trust untrusts nothing)");
     const { touches } = await guarded(c, ["trust"]);
+    c.trustedAt = performance.now();
     say(`   · doze trust ${c.args.dryRun ? "would change" : "changed"}: ${touches.join("; ") || "nothing"}`);
     if (c.args.dryRun) return { status: "DRY", detail: `planned: ${touches.join("; ")}` };
     k.ok((await dz(c, ["trust", "--check"])).code === 0, "doze trust --check passes");
@@ -122,6 +123,13 @@ export async function s2Domain(c: Ctx): Promise<void> {
     const t = await within(c.args.wait, async () => (await systemResolves(c.os, d)).some((ip) => ip.startsWith("127.")));
     k.ok(t !== null, `${d} resolves through the system resolver${t !== null ? ` in ${t.toFixed(1)}s` : ` (not within ${c.args.wait}s)`}`,
       c.os === "mac" ? "mDNSResponder did not read the new /etc/resolver file: the HUP fix (PR #185) is missing" : "");
+    // How soon after doze trust finished: the route is written whole, reloaded and the caches flushed, and doze trust
+    // checks the listing itself, so a new route must answer within --route-within seconds of it (default 5).
+    if (t !== null && c.trustedAt !== null) {
+      const since = (performance.now() - c.trustedAt) / 1000; // it resolved just now
+      k.ok(since <= c.args.routeWithin, `${d} resolved ${since.toFixed(1)}s after doze trust finished (at most ${c.args.routeWithin}s)`,
+        "the route took longer than doze promises: see doze trust's own lines (scutil listing, resolve times) in the log");
+    }
     if (c.os === "mac") {
       const port = scutilDomains((await run(["scutil", "--dns"])).out).find((x) => x.domain === d)?.port;
       k.ok(port === Number(c.env.DOZE_ZONE_RESOLVER?.split(":")[1]), `scutil --dns routes ${d} to the test resolver (port ${port})`);

@@ -247,7 +247,10 @@ fn trust_routes_the_recorded_domains() {
         const HUP: &str = "killall -HUP mDNSResponder 2>/dev/null || true";
         let file = format!("'/etc/resolver/{DOMAIN}'");
         for (script, change) in [
-            (&scripts[0].1, format!("> {file}")),
+            (
+                &scripts[0].1,
+                format!("mv -f '/etc/.doze-resolver-{DOMAIN}.tmp' {file}"),
+            ),
             (&scripts[1].1, format!("rm -f {file}")),
         ] {
             let (at, hup) = (script.find(&change), script.find(HUP));
@@ -256,6 +259,43 @@ fn trust_routes_the_recorded_domains() {
                 "{change:?} then the HUP:\n{script}"
             );
         }
+    }
+}
+
+/// After root's part, as the person and with no second prompt, doze trust looks at what macOS has taken up
+/// (`scutil --dns`): a route it wrote that the listing lacks is said, with the one command that has macOS read it;
+/// one that is listed is not mentioned; and with no listing to read, nothing is judged.
+#[cfg(target_os = "macos")]
+#[test]
+fn trust_says_when_macos_has_not_taken_up_a_route_it_wrote() {
+    let unlisted = "macOS has not taken up the route for";
+    for (listed, said) in [
+        (Some(vec!["doze".to_owned()]), true),
+        (Some(vec!["doze".to_owned(), DOMAIN.to_owned()]), false),
+        (None, false),
+    ] {
+        let (sb, mut host) = machine();
+        host.listed = listed.clone();
+        record_domain(&sb);
+        let ran = doze(&sb, &host, &["trust"]);
+        assert_eq!(
+            handed(&host).len(),
+            1,
+            "one prompt, no other: {}",
+            ran.stderr
+        );
+        assert_eq!(
+            ran.stdout.contains(&format!("{unlisted} {DOMAIN} yet")),
+            said,
+            "{listed:?}:\n{}",
+            ran.stdout
+        );
+        assert_eq!(
+            ran.stdout.contains("sudo killall -HUP mDNSResponder"),
+            said,
+            "the one command that fixes it, only when needed:\n{}",
+            ran.stdout
+        );
     }
 }
 

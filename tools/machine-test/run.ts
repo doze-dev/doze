@@ -61,13 +61,14 @@ async function freePort(): Promise<number> {
 }
 
 function usage(): string {
-  return `usage: just machine-test [--dry-run] [--proof-dir DIR] [--with-zone] [--app-prompt] [--wait S] [--doze BIN] [--keep]
+  return `usage: just machine-test [--dry-run] [--proof-dir DIR] [--with-zone] [--app-prompt] [--wait S] [--route-within S] [--doze BIN] [--keep]
 
   --dry-run      run nothing as root; print every privileged command (the stack still comes up, privately)
   --proof-dir    where the proof log goes (default: a folder under ${tmpdir()})
   --with-zone    also install the zone for the test home, keeping yours and putting it back (required on Linux)
   --app-prompt   rotate through the system's administrator prompt, as the app does (macOS)
   --wait S       how long a name, route or leaf may take to change (default 30)
+  --route-within S  how soon after doze trust finishes its new route must resolve (default 5)
   --doze BIN     the doze to test (default: cargo build -p doze-cli, then target/debug/doze)
   --keep         keep the work folder (the test CA's files are deleted all the same)`;
 }
@@ -143,6 +144,7 @@ async function main(): Promise<number> {
     protectedRoots: [],
     pids: [],
     results: [],
+    trustedAt: null,
     zone: { tar: join(work, "zone-kept.tar"), existed: [], installed: false },
   };
 
