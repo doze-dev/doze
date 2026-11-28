@@ -29,7 +29,21 @@ pub(crate) fn machine(ctx: &Ctx<'_>) -> Machine {
             user: setup_user().ok(),
         },
         zone_off: doze_doctor::zone_off(ctx.var(doze_names::ENV_ZONE).as_deref()),
+        homes: other_homes(ctx),
     }
+}
+
+/// The other doze homes whose roots are never leftovers: the person's own `~/.doze` (from the user database, so a run
+/// under sudo with root's `HOME` still finds it) when this run's home is another, and every home recorded there.
+fn other_homes(ctx: &Ctx<'_>) -> Vec<std::path::PathBuf> {
+    let Some(default) = ctx.host.person_home() else {
+        return Vec::new();
+    };
+    let mut out = vec![default.clone()];
+    out.extend(doze_names::ca_history::known_homes(&default));
+    out.retain(|h| h != &ctx.home);
+    out.dedup();
+    out
 }
 
 /// Whether the person asked for the system's prompt instead of sudo (the app does, it has no terminal).
@@ -75,17 +89,38 @@ pub(crate) fn missing(what: &str, fix: &str) -> Diagnostic {
 /// of trust runs first, so a cancel there leaves everything as it was; a trust runs last, after root added the
 /// certificate.
 pub(crate) fn run_as_root(plan: &Plan, prompt: bool) -> Result<(), Refused> {
-    use doze_names::setup::{UserPart, UserRefused, run_as_user};
+    use doze_names::setup::run_as_user;
     doze_os::guard::real_machine(
         "a privileged script (sudo, the administrator prompt or macOS's dialog)",
     );
-    let person = |part: UserPart, after_root: bool| -> Result<(), Refused> {
+    run_parts(
+        plan,
+        |part, script| {
+            eprintln!("{}", part.asking());
+            run_as_user(script, part)
+        },
+        |plan| root_part(plan, prompt),
+    )
+}
+
+/// A plan's parts in their order: the person's removal of trust, root's script (only when it has one: a plan whose only
+/// work is the person's raises no administrator prompt, only macOS's dialog), the person's trust. `person` runs a
+/// part as the person, `root` the script as root; a part with nothing in it is not run.
+pub(crate) fn run_parts(
+    plan: &Plan,
+    mut person: impl FnMut(
+        doze_names::setup::UserPart,
+        &str,
+    ) -> Result<(), doze_names::setup::UserRefused>,
+    root: impl FnOnce(&Plan) -> Result<(), Refused>,
+) -> Result<(), Refused> {
+    use doze_names::setup::{UserPart, UserRefused};
+    let mut part = |part: UserPart, after_root: bool| -> Result<(), Refused> {
         let script = part.of(plan);
         if script.trim().is_empty() {
             return Ok(());
         }
-        eprintln!("{}", part.asking());
-        run_as_user(script, part).map_err(|e| match e {
+        person(part, script).map_err(|e| match e {
             UserRefused::Cancelled(_) => Refused::Dialog {
                 why: e.to_string(),
                 after_root,
@@ -93,11 +128,11 @@ pub(crate) fn run_as_root(plan: &Plan, prompt: bool) -> Result<(), Refused> {
             _ => Refused::Failed(e.to_string()),
         })
     };
-    person(UserPart::Untrust, false)?;
+    part(UserPart::Untrust, false)?;
     if !plan.script.trim().is_empty() {
-        root_part(plan, prompt)?;
+        root(plan)?;
     }
-    person(UserPart::Trust, true)
+    part(UserPart::Trust, true)
 }
 
 fn root_part(plan: &Plan, prompt: bool) -> Result<(), Refused> {
@@ -177,4 +212,81 @@ fn usage() -> u8 {
         doze_names::HELPER_ARG
     );
     2
+}
+
+#[cfg(test)]
+mod tests {
+    use super::run_parts;
+    use crate::ctx::Refused;
+    use doze_names::setup::{Plan, Shell, UserPart, UserRefused};
+
+    fn plan(before: &str, script: &str, after: &str) -> Plan {
+        Plan {
+            what: "w".into(),
+            shell: Shell::Sh,
+            script: script.into(),
+            as_user: after.into(),
+            as_user_before: before.into(),
+        }
+    }
+
+    /// A plan whose only work is the person's trust (the root is in the keychain, untrusted): the person's part runs,
+    /// and no administrator prompt is raised for an empty root script.
+    #[test]
+    fn a_plan_with_only_the_persons_trust_runs_it_and_asks_no_admin_prompt() {
+        let mut ran = Vec::new();
+        let mut root = false;
+        let out = run_parts(
+            &plan("", "", "security add-trusted-cert -d x\n"),
+            |p, s| {
+                ran.push((p, s.to_owned()));
+                Ok(())
+            },
+            |_| {
+                root = true;
+                Ok(())
+            },
+        );
+        assert_eq!(out, Ok(()));
+        assert!(!root, "no admin prompt for an empty root script");
+        assert_eq!(
+            ran,
+            [(
+                UserPart::Trust,
+                "security add-trusted-cert -d x\n".to_owned()
+            )]
+        );
+    }
+
+    /// Every part in order; a cancelled trust dialog after root ran says so.
+    #[test]
+    fn parts_run_in_order_and_a_cancel_after_root_says_so() {
+        let order = std::cell::RefCell::new(Vec::<String>::new());
+        let out = run_parts(
+            &plan("b", "r", "a"),
+            |p, _| {
+                order.borrow_mut().push(format!("{p:?}"));
+                if p == UserPart::Trust {
+                    Err(UserRefused::Cancelled(p))
+                } else {
+                    Ok(())
+                }
+            },
+            |_| {
+                order.borrow_mut().push("root".into());
+                Ok(())
+            },
+        );
+        assert_eq!(order.into_inner(), ["Untrust", "root", "Trust"]);
+        assert!(
+            matches!(
+                out,
+                Err(Refused::Dialog {
+                    after_root: true,
+                    ..
+                })
+            ),
+            "{out:?}"
+        );
+    }
 }

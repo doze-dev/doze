@@ -64,6 +64,9 @@ pub struct Doctor {
     /// The published spelling of --fix --dry-run
     #[arg(long, hide = true)]
     pub print_fix: bool,
+    /// Also show the last lines of the certificate authority's history (what made, rotated or removed it)
+    #[arg(short, long)]
+    pub verbose: bool,
 }
 
 #[derive(Debug, Args)]

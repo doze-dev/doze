@@ -19,7 +19,7 @@ pub use cli::{AS_YOU_MARK, Cli};
 pub use hands::{Out, Said, SystemHands};
 pub use leftovers::{Leftover, Machine};
 pub use machine::{DozeAt, Part};
-pub use plan::{Job, Planned};
+pub use plan::{Asks, Job, Planned};
 pub use repair::{Fail, Hands, Outcome, Step};
 pub use update::Update;
 

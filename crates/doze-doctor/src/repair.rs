@@ -145,6 +145,35 @@ impl Repair {
     /// rotated-out authorities no longer trusted are forgotten. Then, for the zone, waits (up to `wait`) for the
     /// network daemon launchd starts a beat after the script returns. Says what is still missing, if anything.
     pub fn after(&mut self, m: &Machine, wait: Duration) -> Result<Vec<String>, Error> {
+        self.settle(m, wait, true)
+    }
+
+    /// [`Repair::after`] for a run whose trust dialog the person closed: what root did is put in step, and there is no
+    /// waiting for a trust that was refused (the cancel says what stands).
+    pub fn after_cancelled(&mut self, m: &Machine, wait: Duration) -> Result<Vec<String>, Error> {
+        self.settle(m, wait, false)
+    }
+
+    fn settle(
+        &mut self,
+        m: &Machine,
+        wait: Duration,
+        trust_ran: bool,
+    ) -> Result<Vec<String>, Error> {
+        let mut missing = Vec::new();
+        // A trust set as the person: macOS answers for it a moment late, so it is asked again before it is called
+        // missing (and before rotated-out roots are judged), and when it still is not trusted the words say that the
+        // dialog was answered and macOS still refuses.
+        if trust_ran
+            && self.parts.iter().any(|p| !p.plan.as_user.trim().is_empty())
+            && let Ok(Some(ca)) = doze_names::ca::Ca::probe(&doze_names::ca::ca_dir(m.home()))
+            && !doze_names::trust_store::settle_trusted(
+                &ca,
+                wait.min(doze_names::setup::trust::TRUST_SETTLE),
+            )
+        {
+            missing.push(format!("{}: {}", crate::https::NAME, trust_not_taken(&ca)));
+        }
         if let Some(req) = &mut self.request {
             if let Some(home) = &req.home {
                 let routes = Routes::open(home);
@@ -161,7 +190,6 @@ impl Repair {
         while names && !names::set_up(m) && start.elapsed() < wait {
             std::thread::sleep(Duration::from_millis(150));
         }
-        let mut missing = Vec::new();
         if names && !names::set_up(m) {
             missing.push(format!(
                 "the .doze names are not in place: the network daemon did not come up (see {})",
@@ -170,6 +198,19 @@ impl Repair {
         }
         Ok(missing)
     }
+}
+
+/// What is said when the trust step ran as the person (macOS's dialog was answered, `security` said nothing was wrong)
+/// and macOS still does not trust the root.
+pub fn trust_not_taken(ca: &doze_names::ca::Ca) -> String {
+    format!(
+        "the trust step ran as you and macOS's dialog was answered, but macOS still does not trust {} ({}): \
+         `security verify-cert -L -l -q -p basic -c {}` (the check doze makes) refuses it — open Keychain Access › System, find that certificate and set \
+         Trust to Always Trust, or run doze doctor --fix again",
+        ca.common_name(),
+        ca.fingerprint().get(..12).unwrap_or_default(),
+        ca.root_path().display()
+    )
 }
 
 /// Plans of one shell as one: each part in its own subshell (sh) or script block (PowerShell), so one part's `set -e`
@@ -234,3 +275,7 @@ fn join<'a>(shell: Shell, parts: impl Iterator<Item = &'a str>) -> String {
 #[cfg(test)]
 #[path = "repair_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "trust_table_tests.rs"]
+mod trust_table;

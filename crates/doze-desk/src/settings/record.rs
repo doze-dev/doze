@@ -165,4 +165,31 @@ mod repair_tests {
             Err(Fail::Failed("resolver: permission denied".into()))
         );
     }
+
+    /// What the app saw on 2026-11-28: the error first, then the checks made after the run, the last a pass. The
+    /// sheet quotes the error, never a ✓ line.
+    #[test]
+    fn a_failed_runs_words_quote_its_error_not_a_check_line() {
+        let out = "macOS asks for your password in its own dialog: trusting doze's certificate authority\n\
+                   error[DZ0406]: setup ran, but names: https is still not in place\n\
+                   ✗ names: https · doze local CA is not trusted here\n\
+                   ✓ names: front door · doze (pid 18499) is serving port-less http:// names\n";
+        let Err(Fail::Failed(why)) = doze_outcome(false, out) else {
+            panic!("a failure");
+        };
+        let (words, bad) = Outcome::Failed {
+            what: "the .doze names".into(),
+            why,
+        }
+        .words(&[]);
+        assert!(bad);
+        assert_eq!(
+            words,
+            "setting up the .doze names failed: setup ran, but names: https is still not in place (DZ0406)"
+        );
+        assert_eq!(
+            doze_outcome(false, "✓ a\n✗ b\n✓ c\n"),
+            Err(Fail::Failed("✗ b".into()))
+        );
+    }
 }
