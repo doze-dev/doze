@@ -191,7 +191,8 @@ impl GroupCommit {
         let link = self.link.take();
         let commits = Arc::clone(&self.commits);
         let pending = self.pending.clone();
-        let job = tokio::task::spawn_blocking(move || {
+        // A compaction is bulk work: it takes a heavy turn, so open and close still find a blocking thread.
+        let job = doze_runtime::heavy(move || {
             if let Some(link) = link {
                 link.close().wait();
             }
