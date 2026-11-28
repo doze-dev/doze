@@ -150,9 +150,24 @@ impl Fs for RealFs {
         flush_dir(&File::open(path)?)
     }
 
-    #[cfg(not(unix))]
+    /// `FlushFileBuffers` on the directory itself: a directory opens on Windows only with `FILE_FLAG_BACKUP_SEMANTICS`, and
+    /// flushes only when opened for writing. Without it, a removal or rename the callers made durable (the clean-stop
+    /// marker's removal at start above all) could come back after a power cut, as NTFS writes its log lazily.
+    #[cfg(windows)]
+    fn sync_dir(&self, path: &Path) -> io::Result<()> {
+        use std::os::windows::fs::OpenOptionsExt;
+        /// winbase.h: open a directory, not only a file.
+        const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+        OpenOptions::new()
+            .read(true)
+            .write(true)
+            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+            .open(path)?
+            .sync_all()
+    }
+
+    #[cfg(not(any(unix, windows)))]
     fn sync_dir(&self, _path: &Path) -> io::Result<()> {
-        // Windows cannot flush a directory handle; its renames and creates are flushed with the file.
         Ok(())
     }
 
