@@ -31,7 +31,7 @@ fn request(agent: &ureq::Agent, url: &str, budget: Budget, limit: u64) -> Result
         .timeout_connect(Some(budget.connect))
         .build()
         .call()
-        .map_err(|e| Failure::Unreachable(words(&e, budget)))?;
+        .map_err(|e| Failure::Unreachable(raced(&e, url).unwrap_or_else(|| words(&e, budget))))?;
     let status = resp.status().as_u16();
     if status != 200 {
         return Err(Failure::Status(status));
@@ -46,8 +46,6 @@ fn request(agent: &ureq::Agent, url: &str, budget: Budget, limit: u64) -> Result
 fn words(e: &ureq::Error, budget: Budget) -> String {
     let timeout = budget.whole;
     match e {
-        // The race's own account: every address, and how each ended.
-        ureq::Error::Io(io) if io.get_ref().is_some_and(|i| i.is::<Tried>()) => io.to_string(),
         ureq::Error::HostNotFound => "no DNS answer".into(),
         ureq::Error::Timeout(ureq::Timeout::Connect) => no_connection(budget.connect),
         ureq::Error::Timeout(_) => timed_out(timeout),
@@ -64,10 +62,39 @@ fn words(e: &ureq::Error, budget: Budget) -> String {
     }
 }
 
+/// A race that opened nothing, and the host it was to: the request's own, or a CONNECT proxy's (ureq runs the chain
+/// again to reach the proxy).
+#[derive(Debug)]
+struct Raced {
+    host: String,
+    tried: Tried,
+}
+
+impl std::fmt::Display for Raced {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.tried.fmt(f)
+    }
+}
+
+impl std::error::Error for Raced {}
+
+/// The race's account, when `e` is one: every address and how each ended, naming the proxy when it was the proxy
+/// that could not be reached.
+fn raced(e: &ureq::Error, url: &str) -> Option<String> {
+    let ureq::Error::Io(io) = e else { return None };
+    let r = io.get_ref()?.downcast_ref::<Raced>()?;
+    let wanted = url.parse::<ureq::http::Uri>().ok();
+    if wanted.as_ref().and_then(|u| u.host()) == Some(r.host.as_str()) {
+        Some(r.tried.to_string())
+    } else {
+        Some(format!(
+            "the proxy {} could not be reached: {}",
+            r.host, r.tried
+        ))
+    }
+}
+
 /// ureq's TCP step, racing the families. A connection a CONNECT proxy already opened is passed on as it is.
-///
-/// Unlike ureq's own, the socket is not registered for `Agent::shutdown`: doze never shuts an agent down (one lives
-/// for the run), and the handle ureq would need is not public.
 #[derive(Debug, Clone, Copy)]
 struct Eyeballs {
     delay: Duration,
@@ -94,14 +121,20 @@ impl<In: Transport> Connector<In> for Eyeballs {
         }
         // What is left of the connect budget (ureq has taken the lookup's time off it), or doze's ceiling.
         let within = details.timeout.not_zero().map_or(CONNECT, |d| *d);
-        let stream = eyeballs::race(&details.addrs, within, self.delay, self.dial)
-            .map_err(|t| ureq::Error::Io(std::io::Error::other(t)))?;
+        let stream =
+            eyeballs::race(&details.addrs, within, self.delay, self.dial).map_err(|tried| {
+                let host = details.uri.host().unwrap_or_default().to_owned();
+                ureq::Error::Io(std::io::Error::other(Raced { host, tried }))
+            })?;
         let config = details.config;
         if config.no_delay() {
             stream.set_nodelay(true)?;
         }
         let buffers = LazyBuffers::new(config.input_buffer_size(), config.output_buffer_size());
-        Ok(Some(Either::B(Socket::new(stream, buffers))))
+        let socket = Socket::new(stream, buffers);
+        // As ureq's own connector: `Agent::shutdown` can then interrupt I/O blocked on it.
+        (details.register_shutdown)(socket.shutdown_handle())?;
+        Ok(Some(Either::B(socket)))
     }
 }
 

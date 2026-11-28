@@ -100,14 +100,14 @@ fn v4(port: u16) -> SocketAddr {
     SocketAddr::from(([127, 0, 0, 1], port))
 }
 
-/// The owner's network, 2026-11-28: AAAA first and black-holed, A working. The fetch succeeds over IPv4 within the
-/// registry's own 3 s budget, which ureq's one-after-another connector spent on the AAAA. The black hole would
-/// hang for the whole budget, so success is the proof; the elapsed bound is the budget itself (unloaded it is
-/// ~250 ms, the attempt delay), generous on purpose: timing tests on loaded runners flaked all week.
+/// The owner's network, 2026-11-28: AAAA first and black-holed, A working. The fetch succeeds over IPv4. Budget
+/// 10 s so load cannot fail it; the 5 s bound is what proves the race: ureq's one-after-another connector would
+/// give the two dead AAAA 5.3 s and 2.7 s of it before trying IPv4 (about 8 s), the race starts IPv4 at 250 ms. 5 s
+/// is twenty times what it takes unloaded, generous on purpose: timing tests on loaded runners flaked all week.
 #[test]
 fn a_black_holed_ipv6_is_passed_over_for_ipv4() {
     let port = serve(b"four");
-    let budget = Budget::of(Duration::from_secs(3));
+    let budget = Budget::of(Duration::from_secs(10));
     let start = Instant::now();
     let got = get(
         vec![v6(port, "dead"), v6(port, "dead"), v4(port), v4(port)],
@@ -117,7 +117,7 @@ fn a_black_holed_ipv6_is_passed_over_for_ipv4() {
     );
     assert_eq!(got.unwrap(), b"four");
     assert!(
-        start.elapsed() < Duration::from_secs(3),
+        start.elapsed() < Duration::from_secs(5),
         "{:?}",
         start.elapsed()
     );
@@ -138,6 +138,7 @@ fn a_working_ipv6_carries_the_request() {
 }
 
 /// Both families down: one line naming each address and how it ended, as `registry.doze-dev.com: …` will show.
+/// 5 s: Windows takes 1-2 s to report a refused loopback connect (it retries the SYN after the reset).
 #[test]
 fn both_families_down_say_what_was_tried() {
     let port = closed_port();
@@ -145,7 +146,7 @@ fn both_families_down_say_what_was_tried() {
         vec![v6(port, "dead"), v4(port)],
         port,
         Duration::from_millis(50),
-        Budget::of(Duration::from_millis(800)),
+        Budget::of(Duration::from_secs(5)),
     );
     let Err(Failure::Unreachable(why)) = got else {
         panic!("{got:?}")
@@ -154,4 +155,26 @@ fn both_families_down_say_what_was_tried() {
         why,
         format!("IPv6 [2001:db8::dead]:{port} did not answer, IPv4 127.0.0.1:{port} refused")
     );
+}
+
+/// A race to a CONNECT proxy that fails says it was the proxy, not the registry, that could not be reached.
+#[test]
+fn a_proxy_that_cannot_be_reached_is_named() {
+    let tried = super::eyeballs::Tried(vec![(v4(3128), super::eyeballs::Ended::Refused)]);
+    let e = |host: &str| {
+        ureq::Error::Io(io::Error::other(super::Raced {
+            host: host.into(),
+            tried: tried.clone(),
+        }))
+    };
+    let url = "https://registry.doze-dev.com/index.yaml";
+    assert_eq!(
+        super::raced(&e("registry.doze-dev.com"), url).unwrap(),
+        "IPv4 127.0.0.1:3128 refused"
+    );
+    assert_eq!(
+        super::raced(&e("proxy.corp"), url).unwrap(),
+        "the proxy proxy.corp could not be reached: IPv4 127.0.0.1:3128 refused"
+    );
+    assert_eq!(super::raced(&ureq::Error::HostNotFound, url), None);
 }

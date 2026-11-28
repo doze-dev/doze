@@ -3,13 +3,15 @@
 
 use std::io::{self, Read, Write};
 use std::net::TcpStream;
-use std::time::Duration;
-use ureq::unversioned::transport::{Buffers, LazyBuffers, NextTimeout, Transport};
+use std::sync::{Arc, Weak};
+use std::time::{Duration, Instant};
+use ureq::unversioned::transport::{Buffers, LazyBuffers, NextTimeout, ShutdownHandle, Transport};
 
 /// An open TCP connection carrying one request (and more, when ureq pools it).
 #[derive(Debug)]
 pub(super) struct Socket {
-    stream: TcpStream,
+    /// Shared (weakly) with the agent, so `Agent::shutdown` can interrupt I/O blocked on it, as ureq's own does.
+    stream: Arc<TcpStream>,
     buffers: LazyBuffers,
     // The timeouts last set on the socket, so an unchanged one costs no system call.
     read: Option<Duration>,
@@ -19,11 +21,16 @@ pub(super) struct Socket {
 impl Socket {
     pub(super) fn new(stream: TcpStream, buffers: LazyBuffers) -> Socket {
         Socket {
-            stream,
+            stream: Arc::new(stream),
             buffers,
             read: None,
             write: None,
         }
+    }
+
+    /// The handle for `ConnectionDetails::register_shutdown` (ureq implements it for `TcpStream`).
+    pub(super) fn shutdown_handle(&self) -> Weak<dyn ShutdownHandle> {
+        Arc::downgrade(&self.stream) as Weak<dyn ShutdownHandle>
     }
 }
 
@@ -72,29 +79,54 @@ impl Transport for Socket {
 
     fn transmit_output(&mut self, amount: usize, timeout: NextTimeout) -> Result<(), ureq::Error> {
         let timeout = timeout.for_write();
+        let want = left(timeout)?;
         set(
             &self.stream,
             &mut self.write,
-            left(timeout)?,
+            want,
             TcpStream::set_write_timeout,
         )?;
-        let out = self.buffers.output().get(..amount).unwrap_or_default();
-        self.stream.write_all(out).map_err(|e| said(e, timeout))
+        // ureq never asks for more than it wrote to the buffer; if it did, sending a short request would be worse
+        // than saying so.
+        let Some(out) = self.buffers.output().get(..amount) else {
+            return Err(ureq::Error::Io(io::Error::other(format!(
+                "asked to send {amount} bytes from a smaller buffer"
+            ))));
+        };
+        (&*self.stream).write_all(out).map_err(|e| said(e, timeout))
     }
 
     fn await_input(&mut self, timeout: NextTimeout) -> Result<bool, ureq::Error> {
         let timeout = timeout.for_read();
+        let want = left(timeout)?;
         set(
             &self.stream,
             &mut self.read,
-            left(timeout)?,
+            want,
             TcpStream::set_read_timeout,
         )?;
+        let started = Instant::now();
         let into = self.buffers.input_append_buf();
         let n = loop {
-            // A signal (EINTR) is not the end of the read; Linux does not restart a socket read with a timeout set.
-            match self.stream.read(into) {
-                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            match (&*self.stream).read(into) {
+                // A signal (EINTR) is not the end of the read (Linux does not restart a socket read with a timeout
+                // set): read again with what is left of the time, as ureq's own read does. Without a timeout the
+                // signal is the caller's own interruption, and is said as it is.
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {
+                    let Some(total) = want else {
+                        return Err(ureq::Error::Io(e));
+                    };
+                    let rest = total.saturating_sub(started.elapsed());
+                    if rest.is_zero() {
+                        return Err(ureq::Error::Timeout(timeout.reason));
+                    }
+                    set(
+                        &self.stream,
+                        &mut self.read,
+                        Some(rest),
+                        TcpStream::set_read_timeout,
+                    )?;
+                }
                 r => break r.map_err(|e| said(e, timeout))?,
             }
         };
@@ -109,8 +141,7 @@ impl Transport for Socket {
             return false;
         }
         let mut one = [0u8];
-        let open =
-            matches!(self.stream.read(&mut one), Err(e) if e.kind() == io::ErrorKind::WouldBlock);
+        let open = matches!((&*self.stream).read(&mut one), Err(e) if e.kind() == io::ErrorKind::WouldBlock);
         self.stream.set_nonblocking(false).is_ok() && open
     }
 }
