@@ -73,6 +73,13 @@ pub fn create_dirs_durably<F: Fs>(fs: &F, path: &Path) -> io::Result<()> {
     for part in path.components() {
         let parent = so_far.clone();
         so_far.push(part);
+        // A drive (`C:`) or the root is there already, and never made (Windows refuses even to try).
+        if matches!(
+            part,
+            std::path::Component::Prefix(_) | std::path::Component::RootDir
+        ) {
+            continue;
+        }
         if fs.create_dir(&so_far)? && !parent.as_os_str().is_empty() {
             fs.sync_dir(&parent)?;
         }
