@@ -14,12 +14,17 @@
 // Always built, so its tests run in every build; used only without `tls`.
 #[cfg_attr(feature = "tls", allow(dead_code))]
 mod curl;
+// Always built, so its tests run in every build; used only with `tls` (curl races the families itself).
+#[cfg_attr(not(feature = "tls"), allow(dead_code))]
+mod eyeballs;
 #[cfg(not(feature = "tls"))]
 use curl as client;
 #[cfg(feature = "tls")]
 mod tls;
 #[cfg(feature = "tls")]
 use tls as client;
+#[cfg(feature = "tls")]
+mod socket;
 
 use std::time::Duration;
 
@@ -50,8 +55,11 @@ pub fn get_up_to(url: &str, timeout: Duration, limit: u64) -> Result<Vec<u8>, Fa
 
 /// The longest a connection may take to open, across all of a host's addresses. Without it the whole request's
 /// budget was the connect's too: one address that drops packets (a CDN node, 2026-11-15) held an engine download in
-/// SYN_SENT for most of its 600 s, and `doze up` looked hung. Go's dialer gives up after 30 s and tries the next
-/// address sooner (happy eyeballs); this gives the first address about half of it, the next a quarter, and so on.
+/// SYN_SENT for most of its 600 s, and `doze up` looked hung. Within it the host's addresses race (Happy Eyeballs,
+/// `http/eyeballs.rs`): a new attempt every 250 ms, families alternating, all ending by this deadline, so a dead
+/// address costs a quarter of a second rather than a share of the budget. A request with less time in all (the
+/// registry's 3 s) gives its connect the same: DNS, a 250 ms head start for a black-holed family, the connect, TLS
+/// and the answer fit in it with room (`curl -4` takes the index in about a second from India).
 pub const CONNECT: Duration = Duration::from_secs(10);
 
 /// How long a request may take in all, and how long of that its connection may take to open.
@@ -217,8 +225,11 @@ mod tests {
         let Err(Failure::Unreachable(why)) = got else {
             panic!("{got:?}")
         };
+        // The race names the address (tls); curl says it in its own words.
         assert!(
-            why == "no connection within 0.3s" || why.contains("connection failed"),
+            why.starts_with("IPv4 192.0.2.1:9 ")
+                || why == "no connection within 0.3s"
+                || why.contains("connection failed"),
             "{why}"
         );
     }
