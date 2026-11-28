@@ -190,6 +190,22 @@ security add-trusted-cert -d -r trustRoot -p ssl -p basic '{root}'"
     let _ = std::fs::remove_dir_all(dir.parent().unwrap());
 }
 
+/// A route in `script` is written beside /etc/resolver, renamed into it, then reloaded, then the caches flushed.
+fn assert_written_whole_then_reloaded(script: &str, d: &str) {
+    let at = |needle: &str| {
+        script
+            .find(needle)
+            .unwrap_or_else(|| panic!("no {needle:?} in\n{script}"))
+    };
+    let tmp = format!("'/etc/.doze-resolver-{d}.tmp'");
+    assert!(
+        at(&format!("> {tmp}")) < at(&format!("mv -f {tmp} '/etc/resolver/{d}'"))
+            && at(&format!("'/etc/resolver/{d}'")) < at(MAC_RELOAD_RESOLVERS)
+            && at(MAC_RELOAD_RESOLVERS) < at(MAC_FLUSH_CACHE),
+        "the write, then the rename, then the reload, then the flush:\n{script}"
+    );
+}
+
 /// Go: TestTrustAndUntrustTouchOnlyTheRequestsRoutes. The prompt names what the script does, and the script does only
 /// that: with two projects recorded under one home, the second's trust writes its own route only, and its removal
 /// removes its own route only, never installing the first's. Print changes nothing.
@@ -238,16 +254,7 @@ fn trust_and_untrust_touch_only_the_requests_routes() {
         s.find(needle)
             .unwrap_or_else(|| panic!("no {needle:?} in\n{s}"))
     };
-    assert!(
-        at(&script, "> '/etc/.doze-resolver-api.aud.example.tmp'")
-            < at(
-                &script,
-                "mv -f '/etc/.doze-resolver-api.aud.example.tmp' '/etc/resolver/api.aud.example'"
-            )
-            && at(&script, "'/etc/resolver/api.aud.example'") < at(&script, MAC_RELOAD_RESOLVERS)
-            && at(&script, MAC_RELOAD_RESOLVERS) < at(&script, MAC_FLUSH_CACHE),
-        "the write, then the rename, then the reload, then the flush:\n{script}"
-    );
+    assert_written_whole_then_reloaded(&script, "api.aud.example");
 
     let mut o = Options {
         out: &mut out,
