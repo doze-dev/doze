@@ -182,6 +182,12 @@ impl Db {
         self.writer.submit(op)
     }
 
+    /// Makes the next submit fail on the writer, which fails the database ([`GroupCommit::fail_next_write`]; for tests).
+    #[doc(hidden)]
+    pub fn fail_next_write(&self) {
+        self.writer.fail_next_write();
+    }
+
     /// Like [`Db::submit`], with the changes to row tables ([`crate::rows::RowTable`]) of the same call in the same transaction.
     pub fn submit_with_rows(&self, changes: Vec<Changes>, rows: Vec<Rows>) -> Option<Ack> {
         let changes: Vec<Changes> = changes.into_iter().filter(|c| !c.is_empty()).collect();

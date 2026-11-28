@@ -6,11 +6,17 @@
 //! on one core); alone, a caller pays one flush.
 //!
 //! Rules of the writer:
-//! - An operation that fails (`Err`) must fail *before* it writes anything. Its caller gets the error, and the other operations in
-//!   the batch go on.
-//! - A commit that fails fails every operation in its batch with [`StoreError::Failed`], and that database's writes are then
-//!   refused until the process starts again: a flush that failed once may report success later without having written anything.
-//!   The other databases go on.
+//! - An operation submitted with [`GroupCommit::submit`] that fails (`Err`) must fail *before* it writes anything. Its caller gets
+//!   the error, and the other operations in the batch go on.
+//! - An operation submitted with [`GroupCommit::submit_seen`] that fails fails the database: reads already saw its writes queued,
+//!   and later writes were judged against them (a condition, a transaction), so going on without it would commit those on a state
+//!   that never was. The batch's transaction is aborted (so whatever the operation wrote before failing is gone too: it is all or
+//!   nothing), its caller gets its error, every other operation of the batch gets [`StoreError::Failed`], and the database fails as
+//!   below.
+//! - A commit that fails fails every operation in its batch with [`StoreError::Failed`].
+//! - A database that failed has its overlay dropped and its writes refused until it is opened again (a new [`GroupCommit`]): a flush
+//!   that failed once may report success later without having written anything, and what was queued after a failed write was
+//!   judged against it. A compaction ([`GroupCommit::paused`]) does not clear the failure. The other databases go on.
 //! - No write transaction is held across an `.await`; the writer is a plain thread.
 //!
 //! One thread, not one per database: seventeen services each held a writer thread (and on Linux a malloc arena each, about 210 KB)
@@ -21,7 +27,7 @@
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::task::{Context, Poll};
 
 use redb::WriteTransaction;
@@ -40,29 +46,8 @@ type Reply = oneshot::Sender<Result<(), StoreError>>;
 struct Job {
     op: Op,
     reply: Reply,
-    /// Where the job's writes are laid over the file until its commit ([`Pending`]), and their number there.
-    seen: Option<(Pending, u64)>,
-}
-
-impl Job {
-    /// Its commit failed, or it was refused: nothing queued for the database is laid over the file any more.
-    fn failed(&self) {
-        failed(self.seen.as_ref());
-    }
-}
-
-/// A job's writes are on disk, or its operation failed alone: a read no longer lays them over the file.
-fn settled(seen: Option<&(Pending, u64)>) {
-    if let Some((pending, id)) = seen {
-        pending.done(*id);
-    }
-}
-
-/// See [`Job::failed`].
-fn failed(seen: Option<&(Pending, u64)>) {
-    if let Some((pending, _)) = seen {
-        pending.fail();
-    }
+    /// The job's number in its database's [`Pending`], when its writes are laid over the file until its commit.
+    seen: Option<u64>,
 }
 
 /// The answer to a submitted operation: resolves once its commit has been flushed, or has failed.
@@ -99,8 +84,10 @@ pub struct GroupCommit {
     /// The database on its writer; `None` once stopped.
     link: Option<writer::Link>,
     commits: Arc<AtomicU64>,
-    /// What was submitted with [`GroupCommit::submit_seen`] and is not yet committed.
+    /// What was submitted with [`GroupCommit::submit_seen`] and is not yet committed, and whether the database failed.
     pending: Pending,
+    /// The next [`GroupCommit::submit_seen`] fails as if its operation had (for tests of the failure path).
+    fail_next: AtomicBool,
 }
 
 impl GroupCommit {
@@ -111,11 +98,13 @@ impl GroupCommit {
     /// The thread could not be started.
     pub fn start(store: Store) -> Result<Self, StoreError> {
         let commits = Arc::new(AtomicU64::new(0));
-        let link = writer::open(store, Arc::clone(&commits))?;
+        let pending = Pending::default();
+        let link = writer::open(store, Arc::clone(&commits), pending.clone())?;
         Ok(Self {
             link: Some(link),
             commits,
-            pending: Pending::default(),
+            pending,
+            fail_next: AtomicBool::new(false),
         })
     }
 
@@ -124,19 +113,32 @@ impl GroupCommit {
         self.queue(op, None)
     }
 
-    /// Queues `op`, whose writes are `seen`: until its commit, [`GroupCommit::pending`] lays them over the file for a read.
+    /// Queues `op`, whose writes are `seen`: until its commit, [`GroupCommit::pending`] lays them over the file for a read. If `op`
+    /// fails, the database fails (see the rules above).
     pub fn submit_seen(&self, op: Op, seen: Arc<dyn Overlaid>) -> Ack {
+        let op: Op = if self.fail_next.swap(false, Ordering::Relaxed) {
+            Box::new(|_| Err(StoreError::Failed("an injected failure".into())))
+        } else {
+            op
+        };
         let id = self.pending.add(seen);
-        self.queue(op, id.map(|id| (self.pending.clone(), id)))
+        self.queue(op, id)
     }
 
-    fn queue(&self, op: Op, seen: Option<(Pending, u64)>) -> Ack {
+    /// Makes the next [`GroupCommit::submit_seen`] fail on the writer, before it writes anything, as a write that failed there does.
+    /// For tests of what a failed write leaves.
+    #[doc(hidden)]
+    pub fn fail_next_write(&self) {
+        self.fail_next.store(true, Ordering::Relaxed);
+    }
+
+    fn queue(&self, op: Op, seen: Option<u64>) -> Ack {
         let (reply, answer) = oneshot::channel();
         let job = Job { op, reply, seen };
         match &self.link {
             Some(link) => link.submit(job),
             None => {
-                job.failed();
+                self.pending.fail("the writer stopped");
                 respond(job.reply, Err(StoreError::Stopped));
             }
         }
@@ -167,8 +169,11 @@ impl GroupCommit {
     ) -> Result<T, StoreError> {
         self.stop();
         let out = f(store);
-        self.link = Some(writer::open(store.clone(), Arc::clone(&self.commits))?);
-        self.pending.revive();
+        self.link = Some(writer::open(
+            store.clone(),
+            Arc::clone(&self.commits),
+            self.pending.clone(),
+        )?);
         Ok(out)
     }
 
@@ -185,19 +190,19 @@ impl GroupCommit {
     ) -> Option<(Store, Result<T, StoreError>)> {
         let link = self.link.take();
         let commits = Arc::clone(&self.commits);
+        let pending = self.pending.clone();
         let job = tokio::task::spawn_blocking(move || {
             if let Some(link) = link {
                 link.close().wait();
             }
             let mut store = store;
             let out = f(&mut store);
-            let link = writer::open(store.clone(), commits);
+            let link = writer::open(store.clone(), commits, pending);
             (store, out, link)
         });
         match job.await {
             Ok((store, out, Ok(link))) => {
                 self.link = Some(link);
-                self.pending.revive();
                 Some((store, Ok(out)))
             }
             Ok((store, _, Err(e))) => Some((store, Err(e))),
