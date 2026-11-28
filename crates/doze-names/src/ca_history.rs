@@ -4,8 +4,9 @@
 //! command, its pid and its parent's. A root that appears unexpectedly (one did on 2026-11-28 at 15:01:28, cause
 //! unknown) then says what made it; `doze doctor -v` shows the last lines. Removal keeps the file.
 //!
-//! `<default home>/ca/homes` lists the other doze homes (`DOZE_HOME`) that made an authority, so the roots they use are
-//! never taken for a leftover of a home that is gone ([`crate::trust_store::orphaned_roots`]).
+//! `<the person's ~/.doze>/homes` lists the other doze homes (`DOZE_HOME`) that made or loaded an authority, so the
+//! roots they use are never taken for a leftover of a home that is gone ([`crate::trust_store::orphaned_roots`]). It is
+//! kept outside `ca/`, so removing an authority never forgets the other homes.
 
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -118,10 +119,9 @@ pub fn remove_keeping_history(dir: &Path, why: &str) -> std::io::Result<()> {
     Ok(())
 }
 
-/// The other homes recorded under the default home, each once.
+/// The other homes recorded under the person's own home, each once.
 pub fn known_homes(default_home: &Path) -> Vec<PathBuf> {
-    let text =
-        std::fs::read_to_string(crate::ca::ca_dir(default_home).join(HOMES)).unwrap_or_default();
+    let text = std::fs::read_to_string(default_home.join(HOMES)).unwrap_or_default();
     let mut out: Vec<PathBuf> = Vec::new();
     for l in text.lines().map(str::trim).filter(|l| !l.is_empty()) {
         let p = PathBuf::from(l);
@@ -132,38 +132,50 @@ pub fn known_homes(default_home: &Path) -> Vec<PathBuf> {
     out
 }
 
-/// Records `home` under the default home, when it is another one (a `DOZE_HOME`) not recorded yet. Never under a
-/// test, whose default home is the person's real one.
+/// Records `home` (one whose authority was just made or loaded) under the person's own home, when it is another one.
 pub(crate) fn remember_home(home: &Path) {
-    if doze_os::guard::under_test() {
-        return;
+    if let Some(default) = person_home() {
+        remember_home_in(&default, home);
     }
-    let Ok(default) = default_home() else { return };
-    remember_home_in(&default, home);
 }
 
-/// `remember_home`, with the default home given.
+/// `remember_home`, with the person's home given. Under a test only into a temporary folder: a test's person is the
+/// real one, whose home no test may write.
 pub fn remember_home_in(default_home: &Path, home: &Path) {
     if home == default_home || known_homes(default_home).iter().any(|h| h == home) {
         return;
     }
-    let dir = crate::ca::ca_dir(default_home);
-    doze_os::guard::real_home_write(&dir, "record a doze home");
-    let _ = std::fs::create_dir_all(&dir);
+    if doze_os::guard::under_test() && !in_temp(default_home) {
+        return;
+    }
+    doze_os::guard::real_home_write(default_home, "record a doze home");
+    let _ = std::fs::create_dir_all(default_home);
     if let Ok(mut f) = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
-        .open(dir.join(HOMES))
+        .open(default_home.join(HOMES))
     {
         let _ = writeln!(f, "{}", home.display());
     }
 }
 
-/// The person's own doze home, whatever `DOZE_HOME` says.
-pub fn default_home() -> std::io::Result<PathBuf> {
-    std::env::home_dir()
-        .map(|h| h.join(".doze"))
-        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "no home directory"))
+fn in_temp(p: &Path) -> bool {
+    let tmp = std::env::temp_dir();
+    let canon = |q: &Path| std::fs::canonicalize(q).unwrap_or_else(|_| q.to_path_buf());
+    let parent = p.parent().unwrap_or(p);
+    p.starts_with(&tmp) || canon(parent).starts_with(canon(&tmp))
+}
+
+/// The person's own doze home, `~/.doze`, whatever `DOZE_HOME` and `HOME` say: from the user database for the person
+/// running this (under sudo, `SUDO_UID`'s), so a run as root with `HOME=/var/root` still finds it. Where there are
+/// no numeric users (Windows), the profile folder.
+pub fn person_home() -> Option<PathBuf> {
+    let uid = match doze_os::privilege::ids() {
+        Some((0, _)) => std::env::var("SUDO_UID").ok()?.parse().ok()?,
+        Some((uid, _)) => uid,
+        None => return std::env::home_dir().map(|h| h.join(".doze")),
+    };
+    doze_os::privilege::home_of(uid).map(|h| h.join(".doze"))
 }
 
 #[cfg(test)]

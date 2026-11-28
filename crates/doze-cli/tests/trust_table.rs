@@ -71,7 +71,7 @@ fn doctor(sb: &Sandbox, host: &FakeHost) -> (bool, usize, String) {
     let orphans = d
         .checks
         .iter()
-        .filter(|c| c.name.starts_with("old certificate ") && !c.ok)
+        .filter(|c| c.name.starts_with("old certificate "))
         .count();
     // The app's model of the repair: the names step is there whenever a names part fails.
     let at = doze_desk::settings::DozeAt::find(None, None);
@@ -81,7 +81,16 @@ fn doctor(sb: &Sandbox, host: &FakeHost) -> (bool, usize, String) {
         .iter()
         .any(|p| p.name == doze_desk::library::HTTPS && !p.ok);
     assert_eq!(failing_https, !https_ok);
-    if !https_ok || orphans > 0 {
+    // A leftover root is a warning: the app shows it and its Repair never acts on it.
+    assert!(
+        parts
+            .iter()
+            .filter(|p| p.name.starts_with("old certificate "))
+            .all(|p| p.ok && p.fix.is_empty()),
+        "{}",
+        ran.stdout
+    );
+    if !https_ok {
         assert!(
             steps
                 .iter()
@@ -134,7 +143,8 @@ fn doctor_the_dry_run_and_the_run_agree_on_every_state_of_macos_trust() {
     }
 }
 
-/// The other root, when there is one: in the keychain and trusted, its home live (the person's own) or gone.
+/// The other root, when there is one: in the keychain and trusted, its home live (the person's own) or gone (a
+/// leftover: warned about, never touched).
 fn other_root(c: Case, sb: &Sandbox, person: &Path, store: &mut Store) -> Option<String> {
     if c.other == Other::None {
         return None;
@@ -208,13 +218,12 @@ fn agree(c: Case, sb: &Sandbox, host: &FakeHost, other_fp: Option<&str>) {
         c.https_work(),
         "{c:?}: {dry}"
     );
-    assert_eq!(
-        what.contains("old doze certificate"),
-        c.orphan(),
-        "{c:?}: {what}"
-    );
+    assert!(!what.contains("old doze certificate"), "{c:?}: {what}");
     if let Some(f) = other_fp {
-        assert_eq!(dry.to_string().contains(f), c.orphan(), "{c:?}");
+        assert!(
+            !dry.to_string().contains(f),
+            "{c:?}: another root is never in a plan"
+        );
     }
 }
 
@@ -229,8 +238,14 @@ fn run_reaches_trusted(c: Case, sb: &Sandbox, host: &FakeHost, other_fp: Option<
         "{c:?}: {}\n{report}",
         ran.stderr
     );
-    assert_eq!(orphans, 0, "{c:?}: {}\n{:?}", ran.stderr, store.ran);
-    if let Some(f) = other_fp.filter(|_| c.other == Other::Live) {
+    assert_eq!(
+        orphans,
+        usize::from(c.orphan()),
+        "{c:?}: {}\n{:?}",
+        ran.stderr,
+        store.ran
+    );
+    if let Some(f) = other_fp {
         assert!(
             store.trusted(f) && store.held().iter().any(|h| h == f),
             "{c:?}"
@@ -238,7 +253,7 @@ fn run_reaches_trusted(c: Case, sb: &Sandbox, host: &FakeHost, other_fp: Option<
     }
     let needs_add = c.files == Files::None || (c.https_work() && !c.in_keychain);
     assert_eq!(store.adds, usize::from(needs_add), "{c:?}: {:?}", store.ran);
-    let dialogs = usize::from(c.https_work()) + usize::from(c.orphan());
+    let dialogs = usize::from(c.https_work());
     assert_eq!(store.dialogs, dialogs, "{c:?}: {:?}", store.ran);
     // A trust that took is never called "still not in place".
     assert!(
@@ -252,7 +267,7 @@ fn one(c: Case) {
     let (sb, mut host, _) = setup::prepare(&["project pinned".to_owned()]);
     host.env.remove("DOZE_ZONE");
     let person = sb.root.join("person");
-    host.env.insert("HOME".into(), person.display().to_string());
+    host.person_home = Some(person.join(".doze"));
     let mut store = Store::default();
     let other_fp = other_root(c, &sb, &person, &mut store);
     let home = sb.home();

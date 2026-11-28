@@ -26,8 +26,6 @@ pub enum Kind {
     Https,
     /// The stack's domains and the authority (what `doze trust` does).
     Domains,
-    /// Doze roots macOS trusts that no home here stands for: untrusted and deleted (also part of `doze dns-setup`).
-    Orphans,
 }
 
 /// One part of the repair.
@@ -49,9 +47,6 @@ pub struct Repair {
     request: Option<TrustRequest>,
     /// The authority's folder, when the script trusts an authority not made yet: [`Repair::prepare`] makes it.
     make_ca: Option<std::path::PathBuf>,
-    /// The leftover roots the plan removes: [`Repair::prepare`] writes the copies their trust is removed by.
-    orphans: Vec<doze_names::trust_store::Orphan>,
-    home: std::path::PathBuf,
 }
 
 /// The repair for what is missing on `m` for `stack`: nothing when everything is in place. A part that cannot be
@@ -107,21 +102,12 @@ pub fn plan(m: &Machine, stack: Option<&StackDomains>) -> Repair {
             plan,
         });
     }
-    let orphans = crate::https::orphans(m);
-    if let Some(plan) = doze_names::setup::trust::orphans_plan(m.setup.os, m.home(), &orphans) {
-        parts.push(Part {
-            kind: Kind::Orphans,
-            plan,
-        });
-    }
     Repair {
         parts,
         foreign,
         cannot,
         request,
         make_ca,
-        orphans,
-        home: m.home().to_path_buf(),
     }
 }
 
@@ -136,7 +122,6 @@ impl Repair {
     /// root's bytes before each step that uses it, which a plan made before the root existed could not. A dry run
     /// skips this and changes nothing.
     pub fn prepare(&mut self, m: &Machine) -> Result<(), Error> {
-        doze_names::setup::trust::write_orphan_files(&self.home, &self.orphans)?;
         if let Some(dir) = self.make_ca.take() {
             doze_names::ca::Ca::load_or_create(&dir)?;
             let again = crate::https::plan(m).map(|(plan, _)| plan);
@@ -160,6 +145,35 @@ impl Repair {
     /// rotated-out authorities no longer trusted are forgotten. Then, for the zone, waits (up to `wait`) for the
     /// network daemon launchd starts a beat after the script returns. Says what is still missing, if anything.
     pub fn after(&mut self, m: &Machine, wait: Duration) -> Result<Vec<String>, Error> {
+        self.settle(m, wait, true)
+    }
+
+    /// [`Repair::after`] for a run whose trust dialog the person closed: what root did is put in step, and there is no
+    /// waiting for a trust that was refused (the cancel says what stands).
+    pub fn after_cancelled(&mut self, m: &Machine, wait: Duration) -> Result<Vec<String>, Error> {
+        self.settle(m, wait, false)
+    }
+
+    fn settle(
+        &mut self,
+        m: &Machine,
+        wait: Duration,
+        trust_ran: bool,
+    ) -> Result<Vec<String>, Error> {
+        let mut missing = Vec::new();
+        // A trust set as the person: macOS answers for it a moment late, so it is asked again before it is called
+        // missing (and before rotated-out roots are judged), and when it still is not trusted the words say that the
+        // dialog was answered and macOS still refuses.
+        if trust_ran
+            && self.parts.iter().any(|p| !p.plan.as_user.trim().is_empty())
+            && let Ok(Some(ca)) = doze_names::ca::Ca::probe(&doze_names::ca::ca_dir(m.home()))
+            && !doze_names::trust_store::settle_trusted(
+                &ca,
+                wait.min(doze_names::setup::trust::TRUST_SETTLE),
+            )
+        {
+            missing.push(format!("{}: {}", crate::https::NAME, trust_not_taken(&ca)));
+        }
         if let Some(req) = &mut self.request {
             if let Some(home) = &req.home {
                 let routes = Routes::open(home);
@@ -171,27 +185,10 @@ impl Repair {
                 ca.forget_untrusted_previous()?;
             }
         }
-        if !self.orphans.is_empty() {
-            let dir = doze_names::ca::ca_dir(&self.home).join("orphans");
-            doze_os::guard::real_home_write(&dir, "delete the copies of old doze roots");
-            let _ = std::fs::remove_dir_all(dir);
-        }
         let start = std::time::Instant::now();
         let names = self.parts.iter().any(|p| p.kind == Kind::Names);
         while names && !names::set_up(m) && start.elapsed() < wait {
             std::thread::sleep(Duration::from_millis(150));
-        }
-        let mut missing = Vec::new();
-        // A trust set as the person: macOS answers for it a moment late, so it is asked again before it is called
-        // missing, and when it still is not trusted the words say that the dialog was answered and macOS still refuses.
-        if self.parts.iter().any(|p| !p.plan.as_user.trim().is_empty())
-            && let Ok(Some(ca)) = doze_names::ca::Ca::probe(&doze_names::ca::ca_dir(m.home()))
-            && !doze_names::trust_store::settle_trusted(
-                &ca,
-                wait.min(doze_names::setup::trust::TRUST_SETTLE),
-            )
-        {
-            missing.push(format!("{}: {}", crate::https::NAME, trust_not_taken(&ca)));
         }
         if names && !names::set_up(m) {
             missing.push(format!(
@@ -208,7 +205,7 @@ impl Repair {
 pub fn trust_not_taken(ca: &doze_names::ca::Ca) -> String {
     format!(
         "the trust step ran as you and macOS's dialog was answered, but macOS still does not trust {} ({}): \
-         `security verify-cert -c {}` refuses it — open Keychain Access › System, find that certificate and set \
+         `security verify-cert -L -l -q -p basic -c {}` (the check doze makes) refuses it — open Keychain Access › System, find that certificate and set \
          Trust to Always Trust, or run doze doctor --fix again",
         ca.common_name(),
         ca.fingerprint().get(..12).unwrap_or_default(),

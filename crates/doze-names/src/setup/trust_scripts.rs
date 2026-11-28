@@ -257,23 +257,6 @@ pub fn mac_remove_trust(file: &str) -> String {
     )
 }
 
-/// macOS: stops trusting a doze root no home stands for any more ([`crate::trust_store::Orphan`]): its admin trust
-/// setting removed as the person from `file` (a copy of it, written before the run), then root deletes it from the
-/// System keychain by its fingerprint, with any user trust setting.
-pub(crate) fn untrust_orphan(file: &std::path::Path, fp: &str) -> Lines {
-    if !valid_fingerprint(fp) {
-        return Lines::default();
-    }
-    Lines {
-        before: mac_remove_trust(&file.display().to_string()),
-        root: format!(
-            "security delete-certificate -t -Z {} {SYSTEM_KEYCHAIN} 2>/dev/null || true",
-            shell_quote(fp)
-        ),
-        user: String::new(),
-    }
-}
-
 /// Removes one root: (macOS) its admin trust by file as the person, through macOS's dialog, before root deletes the
 /// certificate by hash (`delete-certificate -t` touches root's own user trust only, and the root was trusted in the
 /// admin store). The file is still there then: the authority's files go after the whole plan. A fingerprint that is not

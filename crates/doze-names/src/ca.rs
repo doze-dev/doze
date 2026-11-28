@@ -120,6 +120,9 @@ impl Ca {
     /// cannot be read is an error, never silently replaced: the keychain may trust it.
     pub fn load_or_create(dir: &Path) -> Result<Ca, Error> {
         if let Some(ca) = Ca::probe(dir)? {
+            if let Some(home) = dir.parent() {
+                crate::ca_history::remember_home(home);
+            }
             return Ok(ca);
         }
         doze_os::guard::real_home_write(dir, "make the certificate authority");
@@ -257,6 +260,9 @@ impl Ca {
         let _lock = doze_os::fs::lock(&dir.join(".lock"))?;
         let ca = Ca::create(dir, previous)?;
         write_previous(dir, &ca.previous)?;
+        if let Some(home) = dir.parent() {
+            crate::ca_history::remember_home(home);
+        }
         crate::ca_history::record(
             dir,
             "rotate",

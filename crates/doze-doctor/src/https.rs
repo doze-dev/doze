@@ -88,24 +88,35 @@ pub fn orphans(m: &Machine) -> Vec<doze_names::trust_store::Orphan> {
     doze_names::trust_store::orphaned_roots(&m.live_roots())
 }
 
-/// Doctor's line for each leftover root: a fix, since anyone with its lost key could sign any name for this machine.
+/// Doctor's line for each leftover root: a warning, not a fix. Nothing here removes one yet: a removal by hand is
+/// planned (`doze trust --forget <fingerprint>`), and until it can be proved never to touch a root a home uses, no
+/// repair does it. Anyone with its lost key could sign any name for this machine, so it is said.
 pub fn orphan_checks(m: &Machine) -> Vec<Check> {
     orphans(m)
         .iter()
         .map(|o| {
             let short = o.fingerprint.get(..12).unwrap_or(&o.fingerprint);
+            let cn = if o.common_name.is_empty() {
+                "a doze root".to_owned()
+            } else {
+                format!("\"{}\"", o.common_name)
+            };
             Check::new(
                 format!("names: old certificate {short}"),
-                State::Fail,
+                State::Warn,
                 format!(
-                    "{ORPHAN}: no doze home here has it, so nothing uses it — {FIX_HTTPS} removes it (macOS asks in \
-                     its own dialog)"
+                    "{ORPHAN}: {cn}, SHA-256 {fp}, is trusted in the System keychain and no doze home here has it — \
+                     {FORGET} {fp} will remove it (coming; not in this version); until then Keychain Access › \
+                     System can delete it",
+                    fp = o.fingerprint
                 ),
             )
-            .fix(FIX_HTTPS)
         })
         .collect()
 }
+
+/// The command that will remove a leftover root by hand (not in this version).
+pub const FORGET: &str = "doze trust --forget";
 
 /// What doctor says of a leftover root.
 pub const ORPHAN: &str = "an old doze certificate is still trusted; its key is gone";

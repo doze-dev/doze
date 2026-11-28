@@ -2,8 +2,8 @@
 //! System keychain, its trust setting and another doze root of the same name, run against a stand-in keychain
 //! (`doze_names::trust_store::fake`), never the real one. For each: doctor, the repair's plan and the https plan agree
 //! on whether there is work; applying the plan reaches "trusted"; planning again finds nothing (nothing is done twice:
-//! no second authority, no second add, no second dialog); no plan names another live home's root; and an authority is
-//! made only when there was none.
+//! no second authority, no second add, no second dialog); no plan names another home's root; an authority is made only
+//! when there was none; and a root no home stands for is warned about, never touched.
 
 use super::*;
 use crate::{Check, State, https, names};
@@ -26,14 +26,33 @@ enum Trust {
     User,
 }
 
+/// Another doze root of the same common name in the System keychain.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Other {
     None,
-    /// Trusted, its home gone (the key with it).
+    /// Admin-trusted, its home gone (the key with it): a leftover.
     Orphan,
-    /// Trusted, used by another live home.
+    /// Trusted in the person's user domain, its home gone: a leftover too.
+    UserOrphan,
+    /// Held and not trusted, its home gone: nothing to say.
+    Held,
+    /// Trusted, the person's own `~/.doze` (this run's home is a `DOZE_HOME`).
     Live,
+    /// Trusted, a home the person's `~/.doze/homes` records.
+    Recorded,
+    /// Trusted, this home's own rotated-out root (`previous.json`).
+    Previous,
 }
+
+const OTHERS: [Other; 7] = [
+    Other::None,
+    Other::Orphan,
+    Other::UserOrphan,
+    Other::Held,
+    Other::Live,
+    Other::Recorded,
+    Other::Previous,
+];
 
 #[derive(Debug, Clone, Copy)]
 struct Case {
@@ -41,6 +60,26 @@ struct Case {
     in_keychain: bool,
     trust: Trust,
     other: Other,
+}
+
+impl Case {
+    fn https_work(self) -> bool {
+        match self.files {
+            Files::None => true,
+            Files::Readable => self.trust == Trust::None,
+            Files::Corrupt => false,
+        }
+    }
+
+    /// Whether doctor warns of a leftover root.
+    fn orphan(self) -> bool {
+        matches!(self.other, Other::Orphan | Other::UserOrphan)
+    }
+
+    /// Whether the run also stops trusting this home's rotated-out root (the https plan does, with the new trust).
+    fn untrusts_previous(self) -> bool {
+        self.other == Other::Previous && self.https_work()
+    }
 }
 
 fn cases() -> Vec<Case> {
@@ -52,7 +91,7 @@ fn cases() -> Vec<Case> {
                 if files != Files::Readable && (in_keychain || trust != Trust::None) {
                     continue;
                 }
-                for other in [Other::None, Other::Orphan, Other::Live] {
+                for other in OTHERS {
                     out.push(Case {
                         files,
                         in_keychain,
@@ -91,34 +130,54 @@ fn fp(pem: &str) -> String {
     doze_names::trust_store::pem_fingerprint(pem).unwrap()
 }
 
+/// The other root: made in its home, put in the keychain with its trust, its home kept, recorded or gone.
+fn other_root(root: &Path, c: Case, store: &mut Store) -> Option<String> {
+    let home = match c.other {
+        Other::None => return None,
+        Other::Live => root.join("person/.doze"),
+        Other::Recorded => root.join("recorded"),
+        Other::Previous => root.join("home"),
+        Other::Orphan | Other::UserOrphan | Other::Held => root.join("gone"),
+    };
+    Ca::load_or_create(&ca_dir(&home)).unwrap();
+    let p = pem(&home);
+    let f = fp(&p);
+    store.certs.push(p);
+    match c.other {
+        Other::UserOrphan => drop(store.user.insert(f.clone())),
+        Other::Held => {}
+        _ => drop(store.admin.insert(f.clone())),
+    }
+    match c.other {
+        Other::Orphan | Other::UserOrphan | Other::Held => std::fs::remove_dir_all(&home).unwrap(),
+        Other::Recorded => {
+            doze_names::ca_history::remember_home_in(&root.join("person/.doze"), &home);
+        }
+        Other::Previous => {
+            Ca::rotate(&ca_dir(&home)).unwrap();
+        }
+        _ => {}
+    }
+    Some(f)
+}
+
 /// The machine and its keychain for a case; the other root's fingerprint when there is one.
 fn arrange(root: &Path, c: Case) -> (Machine, Store, Option<String>) {
     let mut store = Store::default();
-    let mut homes = Vec::new();
-    let mut other_fp = None;
-    if c.other != Other::None {
-        let other = root.join(if c.other == Other::Live {
-            "live"
-        } else {
-            "gone"
-        });
-        Ca::load_or_create(&ca_dir(&other)).unwrap();
-        let p = pem(&other);
-        let f = fp(&p);
-        store.certs.push(p);
-        store.admin.insert(f.clone());
-        other_fp = Some(f);
-        if c.other == Other::Live {
-            homes.push(other);
-        } else {
-            std::fs::remove_dir_all(&other).unwrap();
-        }
-    }
+    let other_fp = other_root(root, c, &mut store);
+    let person = root.join("person/.doze");
+    let mut homes = vec![person.clone()];
+    homes.extend(doze_names::ca_history::known_homes(&person));
     let m = machine(root, homes);
+    let dir = ca_dir(m.home());
     match c.files {
-        Files::None => {}
+        Files::None => {
+            // A rotated-out root stays remembered (previous.json) with the current one gone.
+            let _ = std::fs::remove_file(dir.join("root.crt"));
+            let _ = std::fs::remove_file(dir.join("root.key"));
+        }
         Files::Readable => {
-            Ca::load_or_create(&ca_dir(m.home())).unwrap();
+            Ca::load_or_create(&dir).unwrap();
             let p = pem(m.home());
             let f = fp(&p);
             if c.in_keychain {
@@ -131,7 +190,6 @@ fn arrange(root: &Path, c: Case) -> (Machine, Store, Option<String>) {
             }
         }
         Files::Corrupt => {
-            let dir = ca_dir(m.home());
             std::fs::create_dir_all(&dir).unwrap();
             std::fs::write(dir.join("root.crt"), "not a certificate").unwrap();
             std::fs::write(dir.join("root.key"), "not a key").unwrap();
@@ -171,21 +229,8 @@ fn apply(p: &Plan) {
     }
 }
 
-impl Case {
-    fn https_work(self) -> bool {
-        match self.files {
-            Files::None => true,
-            Files::Readable => self.trust == Trust::None,
-            Files::Corrupt => false,
-        }
-    }
-
-    fn orphan(self) -> bool {
-        self.other == Other::Orphan
-    }
-}
-
-/// (a) doctor, the repair and the https plan agree; (d) no plan names another live home's root.
+/// (a) doctor, the repair and the https plan agree, and a leftover is a warning with its fingerprint and name, never
+/// part of a plan; (d) no plan names another home's root (this home's rotated-out one only to stop trusting it).
 fn agree(m: &Machine, c: Case, r: &Repair, other_fp: Option<&str>) {
     let label = format!("{c:?}");
     let check = https_check(m);
@@ -208,20 +253,31 @@ fn agree(m: &Machine, c: Case, r: &Repair, other_fp: Option<&str>) {
         r.cannot
     );
     let orphans = orphan_checks(m);
-    assert_eq!(orphans.len(), usize::from(c.orphan()), "{label}");
-    assert_eq!(part(r, Kind::Orphans).is_some(), c.orphan(), "{label}");
-    assert!(
-        orphans
-            .iter()
-            .all(|o| o.detail.contains(https::ORPHAN) && o.fix.as_deref() == Some(crate::FIX_HTTPS)),
-        "{label}"
+    assert_eq!(
+        orphans.len(),
+        usize::from(c.orphan()),
+        "{label}: {orphans:?}"
     );
+    for o in &orphans {
+        let f = other_fp.unwrap();
+        assert_eq!(o.state, State::Warn, "{label}");
+        assert!(o.ok && o.fix.is_none(), "{label}: a warning asks no repair");
+        assert!(
+            o.detail.contains(https::ORPHAN)
+                && o.detail.contains(f)
+                && o.detail.contains("doze local CA")
+                && o.detail.contains(https::FORGET),
+            "{label}: {}",
+            o.detail
+        );
+    }
     if let Some(f) = other_fp {
         for p in &r.parts {
             let names_it = all_text(&p.plan).contains(f);
-            assert_eq!(
-                names_it,
-                c.orphan() && p.kind == Kind::Orphans,
+            // Only this home's rotated-out root, only to stop trusting it (a plan made before the authority is
+            // made cannot name it yet; the one run after does).
+            assert!(
+                !names_it || (c.untrusts_previous() && p.kind == Kind::Https),
                 "{label}: {:?}",
                 p.kind
             );
@@ -229,14 +285,16 @@ fn agree(m: &Machine, c: Case, r: &Repair, other_fp: Option<&str>) {
     }
 }
 
-/// The bug of 2026-11-28: the root in the keychain, untrusted. All that is left is the person's trust, which is work:
-/// no root script for it (no admin prompt), and a part for the person.
+/// The bug reported on 2026-11-28: the root in the keychain, untrusted. All that is left is the person's trust, which
+/// is work: no root script for it (no admin prompt), and a part for the person.
 fn only_the_persons_trust(c: Case, r: &Repair) {
     if !(c.files == Files::Readable && c.in_keychain && c.trust == Trust::None) {
         return;
     }
     let p = part(r, Kind::Https).unwrap();
-    assert!(p.script.trim().is_empty(), "{c:?}: {}", p.script);
+    if c.other != Other::Previous {
+        assert!(p.script.trim().is_empty(), "{c:?}: {}", p.script);
+    }
     assert!(p.as_user.contains("add-trusted-cert -d"), "{c:?}");
     assert!(
         r.one().unwrap().as_user.contains("add-trusted-cert -d"),
@@ -244,10 +302,11 @@ fn only_the_persons_trust(c: Case, r: &Repair) {
     );
 }
 
-/// (b) applied, the machine is trusted and the leftover gone, with one dialog per trust set or removed and one add
-/// only for a root the keychain did not hold.
+/// (b) applied, the machine is trusted, one dialog per trust set or removed and one add only for a root the keychain
+/// did not hold; another home's root, and a leftover, are as they were.
 fn applied(m: &Machine, c: Case, mut r: Repair, other_fp: Option<&str>) {
     let label = format!("{c:?}");
+    let before = fake::with(|s| s.clone()).unwrap();
     r.prepare(m).unwrap();
     if let Some(one) = r.one() {
         apply(&one);
@@ -257,43 +316,48 @@ fn applied(m: &Machine, c: Case, mut r: Repair, other_fp: Option<&str>) {
     if c.files != Files::Corrupt {
         assert_eq!(https_check(m).state, State::Ok, "{label}: {:?}", ran.ran);
     }
-    assert!(orphan_checks(m).is_empty(), "{label}");
-    if let Some(f) = other_fp.filter(|_| c.other == Other::Live) {
-        assert!(
-            ran.held().iter().any(|h| h == f) && ran.trusted(f),
-            "{label}: the live home's root stays"
-        );
+    assert_eq!(
+        orphan_checks(m).len(),
+        usize::from(c.orphan()),
+        "{label}: never removed here"
+    );
+    if let Some(f) = other_fp.filter(|_| !c.untrusts_previous()) {
+        let held = |s: &Store| s.held().iter().any(|h| h == f);
+        assert_eq!(held(&ran), held(&before), "{label}");
+        assert_eq!(ran.trusted(f), before.trusted(f), "{label}: {:?}", ran.ran);
     }
     let needs_add = c.files == Files::None || (c.https_work() && !c.in_keychain);
     assert_eq!(ran.adds, usize::from(needs_add), "{label}: {:?}", ran.ran);
     assert_eq!(
         ran.dialogs,
-        usize::from(c.https_work()) + usize::from(c.orphan()),
+        usize::from(c.https_work()) + usize::from(c.untrusts_previous()),
         "{label}: {:?}",
         ran.ran
     );
 }
 
+fn creates(m: &Machine) -> usize {
+    doze_names::ca_history::last(&ca_dir(m.home()), 100)
+        .iter()
+        .filter(|l| l.contains(" create "))
+        .count()
+}
+
 /// (c) planned again, nothing more for trust; (e) an authority made only when there was none.
-fn nothing_twice(m: &Machine, c: Case, was: Option<Vec<u8>>) {
+fn nothing_twice(m: &Machine, c: Case, was: Option<Vec<u8>>, made_before: usize) {
     let again = plan(m, None);
     assert!(
         part(&again, Kind::Https).is_none(),
         "{c:?}: {:?}",
         again.parts
     );
-    assert!(part(&again, Kind::Orphans).is_none(), "{c:?}");
     let now = std::fs::read(ca_dir(m.home()).join("root.crt")).ok();
     if c.files == Files::None {
         assert!(now.is_some(), "{c:?}: made");
-        let made = doze_names::ca_history::last(&ca_dir(m.home()), 10);
-        assert_eq!(
-            made.iter().filter(|l| l.contains(" create ")).count(),
-            1,
-            "{c:?}: {made:?}"
-        );
+        assert_eq!(creates(m), made_before + 1, "{c:?}: made once");
     } else {
         assert_eq!(now, was, "{c:?}: never remade");
+        assert_eq!(creates(m), made_before, "{c:?}: never made");
     }
 }
 
@@ -303,12 +367,39 @@ fn every_state_of_macos_trust_is_planned_once_and_reaches_trusted() {
         let dir = tempfile::tempdir().unwrap();
         let (m, store, other_fp) = arrange(dir.path(), c);
         let was = std::fs::read(ca_dir(m.home()).join("root.crt")).ok();
+        let made_before = creates(&m);
         fake::install(store);
         let r = plan(&m, None);
         agree(&m, c, &r, other_fp.as_deref());
         only_the_persons_trust(c, &r);
         applied(&m, c, r, other_fp.as_deref());
-        nothing_twice(&m, c, was);
+        nothing_twice(&m, c, was, made_before);
         fake::take();
     }
+}
+
+/// The settle loop asks again until macOS answers yes, with no real sleep: a trust that takes on the third look is
+/// trusted; one that never does is asked once and then `polls` more times.
+#[test]
+fn the_trust_wait_asks_again_until_macos_answers() {
+    let (mut looks, mut pauses) = (0, 0);
+    assert!(doze_names::trust_store::settle_polls(
+        || {
+            looks += 1;
+            looks >= 3
+        },
+        30,
+        || pauses += 1
+    ));
+    assert_eq!((looks, pauses), (3, 2));
+    let (mut looks, mut pauses) = (0, 0);
+    assert!(!doze_names::trust_store::settle_polls(
+        || {
+            looks += 1;
+            false
+        },
+        4,
+        || pauses += 1
+    ));
+    assert_eq!((looks, pauses), (5, 4));
 }

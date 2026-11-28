@@ -14,6 +14,12 @@
 //! every Kafka on 9092, every local AWS on 80.
 
 mod bundle;
+// The stand-in keychain answers every trust question it is asked: a build that ships must never carry it.
+#[cfg(all(feature = "fake-store", not(debug_assertions)))]
+compile_error!(
+    "doze-names: feature `fake-store` is for tests only and must never be in a release build"
+);
+
 pub mod ca;
 mod ca_cert;
 pub mod ca_history;

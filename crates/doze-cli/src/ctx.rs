@@ -104,6 +104,11 @@ pub trait Host {
     fn settle(&self) -> std::time::Duration {
         std::time::Duration::from_secs(6)
     }
+    /// The person's own doze home (`~/.doze`), from the user database, never from `HOME` (under sudo it can be root's):
+    /// the home whose roots, and those of the homes it records, are never leftovers.
+    fn person_home(&self) -> Option<PathBuf> {
+        doze_names::ca_history::person_home()
+    }
 }
 
 /// Why a privileged script did not run, or did not finish.
