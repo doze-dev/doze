@@ -289,11 +289,23 @@ async fn dispatch(
     }
     // An id used again for a new stream (its last one has ended) writes again.
     w.send(Out::Reopen(req.id)).await.map_err(|_| gone())?;
-    let streams = Arc::clone(streams);
     let id = req.id;
+    let w2 = w.clone();
+    spawn_stream(w, Arc::clone(streams), permit, id, move || async move {
+        topics::run(&d, &w2, &req, rx).await
+    });
+    Ok(())
+}
+
+/// Runs a stream on a task of its own; whatever happens (an end, an error, a panic), its map entry and its permit go,
+/// and a stream that panicked is ended with an error.
+fn spawn_stream<F, Fut>(w: Writer, streams: Streams, permit: OwnedSemaphorePermit, id: u64, run: F)
+where
+    F: FnOnce() -> Fut + Send + 'static,
+    Fut: std::future::Future<Output = Option<Frame>> + Send + 'static,
+{
     tokio::spawn(async move {
-        let w2 = w.clone();
-        let ran = caught(async move { topics::run(&d, &w2, &req, rx).await }).await;
+        let ran = caught(run()).await;
         let last = ran.unwrap_or_else(|error| {
             Some(Frame {
                 id,
@@ -309,7 +321,6 @@ async fn dispatch(
         }
         drop(permit);
     });
-    Ok(())
 }
 
 /// Answers a unary request on a task of its own; the permit goes once the answer is queued, whatever happened.
@@ -370,6 +381,27 @@ mod tests {
         assert_eq!(f.id, 7);
         let r = f.response.unwrap();
         assert!(!r.ok && r.error.contains("failed while answering"), "{r:?}");
+        let again =
+            tokio::time::timeout(Duration::from_secs(5), Arc::clone(&room).acquire_owned()).await;
+        assert!(again.is_ok(), "the permit was kept");
+    }
+
+    /// A stream whose task panics is ended with an error, and its map entry and permit go.
+    #[tokio::test]
+    async fn a_panicking_stream_is_ended_and_cleared() {
+        let room = Arc::new(Semaphore::new(1));
+        let (tx, mut rx) = mpsc::channel(4);
+        let streams: Streams = Arc::default();
+        let (end, _ended) = watch::channel(false);
+        lock(&streams).insert(9, end);
+        let permit = Arc::clone(&room).try_acquire_owned().unwrap();
+        spawn_stream(tx, Arc::clone(&streams), permit, 9, || async {
+            panic!("a bug")
+        });
+        let f = answer_of(&mut rx).await;
+        assert_eq!(f.id, 9);
+        assert!(f.end && f.error.contains("failed while answering"), "{f:?}");
+        assert!(lock(&streams).is_empty(), "its entry was kept");
         let again =
             tokio::time::timeout(Duration::from_secs(5), Arc::clone(&room).acquire_owned()).await;
         assert!(again.is_ok(), "the permit was kept");
