@@ -64,6 +64,10 @@ pub(super) fn route_foreign(domain: &str) -> bool {
 
 /// Whether the keychain trusts a root certificate file as an anchor.
 pub(crate) fn root_trusted(cert_file: &Path) -> bool {
+    #[cfg(any(test, feature = "fake-store"))]
+    if let Some(t) = super::fake::with(|s| s.file_trusted(cert_file)) {
+        return t;
+    }
     std::process::Command::new("security")
         .args(["verify-cert", "-L", "-l", "-q", "-p", "basic", "-c"])
         .arg(cert_file)
@@ -97,6 +101,10 @@ pub(super) fn fingerprint_trusted(ca: Option<&Ca>, fp: &str) -> bool {
 }
 
 pub(super) fn doze_roots() -> Vec<String> {
+    #[cfg(any(test, feature = "fake-store"))]
+    if let Some(held) = super::fake::with(|s| s.held()) {
+        return held;
+    }
     output(
         "security",
         &[
@@ -110,6 +118,44 @@ pub(super) fn doze_roots() -> Vec<String> {
     )
     .map(|out| sha256_lines(&out))
     .unwrap_or_default()
+}
+
+/// Every doze root the System keychain holds, as PEM, trusted or not (all share one common name, from every doze home
+/// on the machine).
+pub(super) fn doze_root_pems() -> Vec<String> {
+    #[cfg(any(test, feature = "fake-store"))]
+    if let Some(certs) = super::fake::with(|s| s.certs.clone()) {
+        return certs;
+    }
+    output(
+        "security",
+        &[
+            "find-certificate",
+            "-a",
+            "-p",
+            "-c",
+            CA_COMMON_NAME,
+            SYSTEM_KEYCHAIN,
+        ],
+    )
+    .map(|out| {
+        crate::bundle::pem_blocks(&out)
+            .into_iter()
+            .map(str::to_owned)
+            .collect()
+    })
+    .unwrap_or_default()
+}
+
+/// Whether macOS trusts a PEM certificate as an anchor.
+pub(super) fn pem_trusted(pem: &str) -> bool {
+    #[cfg(any(test, feature = "fake-store"))]
+    if let Some(t) =
+        super::fake::with(|s| super::fake::fingerprint(pem).is_some_and(|fp| s.trusted(&fp)))
+    {
+        return t;
+    }
+    anchor_trusted(pem)
 }
 
 /// The SHA-256 fingerprints in `security find-certificate -Z` output, lowercase, each once.

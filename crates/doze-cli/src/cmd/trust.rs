@@ -300,16 +300,17 @@ fn remove(
             said.push("✓ removed".into());
         }
     }
-    if last && ca_dir(home).exists() {
-        doze_os::guard::real_home_write(&ca_dir(home), "delete the certificate authority");
-        std::fs::remove_dir_all(ca_dir(home)).map_err(|e| {
-            Diagnostic::new(
-                ids::SETUP_FAILED,
-                format!("the authority's files could not be removed: {e}"),
-            )
-        })?;
+    if last && doze_names::ca::root_file(&ca_dir(home)).exists() {
+        doze_names::ca_history::remove_keeping_history(&ca_dir(home), "trust --remove").map_err(
+            |e| {
+                Diagnostic::new(
+                    ids::SETUP_FAILED,
+                    format!("the authority's files could not be removed: {e}"),
+                )
+            },
+        )?;
         said.push("✓ the certificate authority's files are gone".into());
-    } else if !elsewhere && ca_dir(home).exists() {
+    } else if !elsewhere && doze_names::ca::root_file(&ca_dir(home)).exists() {
         said.push(
             "› the certificate authority stays: it serves the .doze names over https (doze dns-setup --uninstall removes it)"
                 .into(),

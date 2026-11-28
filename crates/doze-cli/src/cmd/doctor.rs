@@ -32,7 +32,27 @@ impl Report {
     }
 }
 
-pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode) -> Outcome {
+/// `-v`: the authority's last history lines (when it was made, rotated or removed, by which program, pid and parent),
+/// so a root nobody expected says what made it.
+fn history(home: &std::path::Path) -> Vec<Check> {
+    let lines = doze_names::ca_history::last(&doze_names::ca::ca_dir(home), HISTORY_LINES);
+    if lines.is_empty() {
+        return vec![Check::new(
+            "ca history",
+            State::Ok,
+            "no history yet (an authority made before doze kept one, or none made)",
+        )];
+    }
+    lines
+        .into_iter()
+        .map(|l| Check::new("ca history", State::Ok, l))
+        .collect()
+}
+
+/// How many history lines `doze doctor -v` shows.
+const HISTORY_LINES: usize = 8;
+
+pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, verbose: bool) -> Outcome {
     let mut checks = vec![
         Check::new("platform", State::Ok, platform::triple()),
         home(ctx),
@@ -60,6 +80,9 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode) -> Outcome {
         checks.extend(doze_doctor::domains::checks(&m, Some(&stack)));
     }
     checks.extend(doze_doctor::leftovers::checks(m.home()));
+    if verbose {
+        checks.extend(history(m.home()));
+    }
     let count = |s: State| checks.iter().filter(|c| c.state == s).count();
     let problem =
         if count(State::Fail) > 0 {

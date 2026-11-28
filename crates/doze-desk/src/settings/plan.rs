@@ -68,6 +68,50 @@ impl Planned {
     }
 }
 
+/// What a step asks of the person when it runs: the administrator's password (doze's prompt), only macOS's own dialog
+/// (its trust settings, as the person), or nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Asks {
+    Nothing,
+    Password,
+    MacDialog,
+}
+
+impl Asks {
+    /// For a step, from the script its command printed when asked (`--dry-run`), when it did: a script with no root
+    /// block (`sudo sh`) and a block "as you" asks only in macOS's dialog, never for "one password"; one with nothing
+    /// to do asks nothing. Unprinted, a command whose step is root's is taken to ask for the password.
+    pub fn of(step: &Planned, cli: &Cli, printed: Option<&str>) -> Asks {
+        match step {
+            Planned::AsYou { script, .. } if !script.trim().is_empty() => return Asks::MacDialog,
+            Planned::Doze { .. } if step.asks(cli) => {}
+            _ if step.asks(cli) => return Asks::Password,
+            _ => return Asks::Nothing,
+        }
+        let Some(text) = printed.filter(|t| !t.trim().is_empty()) else {
+            return Asks::Password;
+        };
+        if text.contains("sudo sh <<") {
+            Asks::Password
+        } else if text.contains(super::cli::AS_YOU_MARK) {
+            Asks::MacDialog
+        } else if text.contains("nothing to do") {
+            Asks::Nothing
+        } else {
+            Asks::Password
+        }
+    }
+
+    /// The step's tag on the run sheet.
+    pub fn words(self) -> &'static str {
+        match self {
+            Asks::Nothing => "no password",
+            Asks::Password => "one password",
+            Asks::MacDialog => "macOS will ask in its own dialog",
+        }
+    }
+}
+
 /// A privileged action the app runs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Job {
@@ -267,5 +311,31 @@ mod tests {
         let (doctor, _) = Job::Doctor(None).plan(&cli, dir.path(), &[], true);
         assert_eq!(doctor[0].command(&cli), "doze doctor");
         assert!(!doctor[0].asks(&cli));
+    }
+
+    /// The names step whose only work is the person's trust says macOS asks in its own dialog, not "one password";
+    /// with a root block it is one password, with nothing to do none.
+    #[test]
+    fn a_step_with_only_the_persons_trust_asks_in_macos_dialog() {
+        use super::Asks;
+        let cli = Cli::at("/x/doze".into());
+        let names = Planned::Doze {
+            what: "the .doze names".into(),
+            dir: None,
+            args: vec!["dns-setup".into()],
+        };
+        let as_you = format!(
+            "# trust\n{}\nsh <<'DOZE_AS_YOU'\nset -e\nsecurity add-trusted-cert -d x\nDOZE_AS_YOU\n",
+            doze_names::setup::AS_YOU_NOTE
+        );
+        assert_eq!(Asks::of(&names, &cli, Some(&as_you)), Asks::MacDialog);
+        assert_eq!(Asks::MacDialog.words(), "macOS will ask in its own dialog");
+        let both = format!("{as_you}sudo sh <<'DOZE_SETUP'\nx\nDOZE_SETUP\n");
+        assert_eq!(Asks::of(&names, &cli, Some(&both)), Asks::Password);
+        assert_eq!(
+            Asks::of(&names, &cli, Some("✓ already set up — nothing to do")),
+            Asks::Nothing
+        );
+        assert_eq!(Asks::of(&names, &cli, None), Asks::Password);
     }
 }

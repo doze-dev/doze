@@ -80,6 +80,36 @@ pub fn check(m: &Machine) -> Option<Check> {
     })
 }
 
+/// The doze roots macOS trusts that no home here stands for (macOS only; none where https does not apply).
+pub fn orphans(m: &Machine) -> Vec<doze_names::trust_store::Orphan> {
+    if !applies(m) || m.setup.os != Os::Mac {
+        return Vec::new();
+    }
+    doze_names::trust_store::orphaned_roots(&m.live_roots())
+}
+
+/// Doctor's line for each leftover root: a fix, since anyone with its lost key could sign any name for this machine.
+pub fn orphan_checks(m: &Machine) -> Vec<Check> {
+    orphans(m)
+        .iter()
+        .map(|o| {
+            let short = o.fingerprint.get(..12).unwrap_or(&o.fingerprint);
+            Check::new(
+                format!("names: old certificate {short}"),
+                State::Fail,
+                format!(
+                    "{ORPHAN}: no doze home here has it, so nothing uses it — {FIX_HTTPS} removes it (macOS asks in \
+                     its own dialog)"
+                ),
+            )
+            .fix(FIX_HTTPS)
+        })
+        .collect()
+}
+
+/// What doctor says of a leftover root.
+pub const ORPHAN: &str = "an old doze certificate is still trusted; its key is gone";
+
 /// The repair's part for https: the script, and whether the authority must be made before it runs. `None` when there
 /// is nothing to do or it cannot be done here (a broken authority is said by the domains' part and by the check).
 pub fn plan(m: &Machine) -> Option<(Plan, bool)> {

@@ -58,6 +58,9 @@ netd = ["dep:tun-rs"]
 # Machine setup and trust: the privileged scripts and the prompt that runs them. Programs that only claim names
 # (doze-aws and doze-kafka run under a core) leave it out.
 setup = ["netd", "dep:privesc"]
+# A stand-in keychain for tests (`trust_store::fake`): other crates' tests enable it as a dev-dependency feature, so no
+# shipped build carries it.
+fake-store = []
 
 [dev-dependencies]
 tokio = { version = "1.54", features = ["net", "rt", "rt-multi-thread", "time", "sync", "macros"] }

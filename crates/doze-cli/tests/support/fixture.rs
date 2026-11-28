@@ -323,7 +323,19 @@ impl Host for FakeHost {
         self.as_you
             .borrow_mut()
             .push((plan.as_user_before.clone(), plan.as_user.clone()));
-        self.refuse.clone().map_or(Ok(()), Err)
+        if let Some(r) = self.refuse.clone() {
+            return Err(r);
+        }
+        // A stand-in keychain on this thread takes the plan as macOS would (tests/trust_table.rs).
+        let applied = doze_names::trust_store::fake::with(|s| {
+            [&plan.as_user_before, &plan.script, &plan.as_user]
+                .iter()
+                .try_for_each(|part| s.apply(part))
+        });
+        match applied {
+            Some(Err(why)) => Err(doze_cli::ctx::Refused::Failed(why)),
+            _ => Ok(()),
+        }
     }
     fn settle(&self) -> std::time::Duration {
         std::time::Duration::ZERO
@@ -392,7 +404,15 @@ pub(crate) fn run_in(
         .chain(args.iter().copied())
         .map(Into::into)
         .collect();
+    // The keychain is a stand-in, empty unless the test put one in: no run asks the real one.
+    let stand_in = !doze_names::trust_store::fake::active();
+    if stand_in {
+        doze_names::trust_store::fake::install(doze_names::trust_store::fake::Store::default());
+    }
     let code = doze_cli::run(argv, &mut ctx).code();
+    if stand_in {
+        doze_names::trust_store::fake::take();
+    }
     Ran {
         code,
         stdout: String::from_utf8_lossy(&out).into_owned(),

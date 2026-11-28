@@ -72,7 +72,7 @@ pub(crate) fn dispatch(
         )
         .fix("doze doctor --fix --dry-run")),
         Cmd::Doctor(d) if d.fix || d.print_fix => setup::fix(ctx, mode, d.dry_run || d.print_fix),
-        Cmd::Doctor(_) => doctor::run(ctx, mode),
+        Cmd::Doctor(d) => doctor::run(ctx, mode, d.verbose),
         Cmd::DnsSetup(a) => setup::dns_setup(ctx, &a),
         Cmd::Trust(a) => trust::run_trust(ctx, mode, &a),
         Cmd::Update(u) => update::run(ctx, u.dry_run),
