@@ -109,11 +109,20 @@ async fn sleeps_are_journalled_with_their_cause() {
         .await
     );
     e.stop("asked", Cause::Command).await.unwrap();
-    let sleeps: Vec<(String, Cause)> = drain(&mut rx)
-        .into_iter()
-        .filter(|ev| ev.kind == Kind::Sleep)
-        .map(|ev| (ev.instance, ev.cause))
-        .collect();
+    // Read until both sleeps are in: under load the second was once published after a single read (the
+    // ("asked", Command) entry missing), so one read raced the journal.
+    let mut sleeps: Vec<(String, Cause)> = Vec::new();
+    let both = eventually(Duration::from_secs(5), || {
+        sleeps.extend(
+            drain(&mut rx)
+                .into_iter()
+                .filter(|ev| ev.kind == Kind::Sleep)
+                .map(|ev| (ev.instance, ev.cause)),
+        );
+        sleeps.len() >= 2
+    })
+    .await;
+    assert!(both, "sleeps journalled: {sleeps:?}");
     assert_eq!(
         sleeps,
         [
