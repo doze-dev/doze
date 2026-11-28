@@ -2282,3 +2282,27 @@ Also in this workstream, not measured for speed: an asynchronous `Invoke` droppe
 on a server after 10,030 async invokes to a sleeping function (22 dropped); and two Lambda tests that failed under load were two real
 faults (the pool's idle-longest tie within a millisecond; the Python shim flushing after its answer) and one test reading order
 from the log: before 26 and 27 of 30 runs of the crate passed them, after 30 of 30, and 30 of 30 with 18 more CPU burners.
+
+## Review fixes B: the overlay's failure path, heavy turns on the blocking pool, one KMS key made once (2026-11-28, branch `review-b`), release-aws, darwin/arm64
+
+Base is the PR's tip 126b051f3; after is this branch (`cargo build --profile release-aws -p doze-aws`, both). The read-your-writes
+fixes (a queued write that fails fails its database, Step Functions keeps a finished execution until its commit) are described in
+"Workstream 7a" above.
+
+**Heavy jobs take turns (`doze_runtime::heavy`).** The blocking pool is eight threads (workstream 2). Every service opens and closes
+there, and so did the bulk and CPU jobs, unbounded: eight RSA_4096 keys being made at once held every thread, and a service reaped
+while idle waited for one of them to finish before it could open. The heavy jobs now take one of four turns first (a process-wide
+`tokio::sync::Semaphore`, waited on the event loop, so a waiting job holds no thread): KMS key generation and RSA, elliptic-curve and
+import work (`offload.rs`), Lambda's package unpack, code removal, trash emptying and runtime check, S3 copies and upload batches,
+API Gateway's client certificates, Logs Insights runs, and every `paused_off_loop` compaction. Open, close, downloads' reads and
+short jobs always have the other four threads. Measured with a bun driver (`reopen-probe.ts` in the round's scratch directory):
+eight fresh RSA_4096 keys, `--idle-secs 2`, wait until SQS and KMS are reaped, start the eight first Signs, and 100 ms later time an
+SQS ListQueues (SQS's reopen). Two runs of five rounds each, load average 6 to 21:
+
+| | before | after |
+|---|---|---|
+| SQS reopen during eight RSA_4096 first Signs | min 4.6 / 8.6 ms, median 134.5 / 112.3 ms, max 338.0 / 291.5 ms | min 0.7 / 0.9 ms, median 0.8 / 0.9 ms, max 0.9 / 1.8 ms |
+| the eight Signs, all done | 730 to 1,328 ms | 1,012 to 1,865 ms (four keys made at a time) |
+
+An open or close that awaited a heavy job could still wait on it (none does: Lambda's open hands its trash to a task and goes on);
+`Store::read_off_loop` (a long read) is not a heavy job and still runs beside open and close.
