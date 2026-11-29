@@ -89,7 +89,7 @@ thread_local! {
 }
 
 /// For a test on this thread: the folder route files are read from in place of /etc/resolver (`None`: the real one).
-#[cfg(all(test, feature = "setup"))] // WHY: only the setup tests pretend
+#[cfg(all(test, feature = "setup", target_os = "macos"))] // WHY: only the macOS setup tests pretend
 pub(crate) fn pretend_resolver_dir(dir: Option<std::path::PathBuf>) {
     RESOLVER_UNDER.with(|d| *d.borrow_mut() = dir);
 }
