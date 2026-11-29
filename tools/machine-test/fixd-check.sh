@@ -31,8 +31,11 @@ FAILS=0
 
 mkdir -p "$PROOF_DIR"
 exec > >(tee -a "$PROOF") 2>&1
+# The script's own lines go to fd 3 (the terminal and the proof log), so a command's output sent to a file never
+# swallows the line that shows the command.
+exec 3>&1
 
-say() { printf '%s\n' "$*"; }
+say() { printf '%s\n' "$*" >&3; }
 pass() { PASSES=$((PASSES + 1)); say "PASS  $*"; }
 fail() { FAILS=$((FAILS + 1)); say "FAIL  $*"; }
 # A command as root: printed always, run only for real (sudo's ticket from the one password).
