@@ -1,7 +1,6 @@
-//! The Producers and transaction answers of the Topics API over a real broker in this process (the rules CON-534 to CON-536
-//! that drove the server-rendered pages before R5): the producers a partition remembers with their last five batches, the
-//! transaction held open that holds the last stable offset, what it holds back and what its timeout will do, and an abort
-//! remembered with its marker.
+//! The Producers and transaction answers of the Topics API over a real broker in this process: the producers a partition
+//! remembers with their last five batches, the transaction held open that holds the last stable offset, what it holds back
+//! and what its timeout will do, and an abort remembered with its marker.
 #![allow(
     clippy::too_many_lines,
     clippy::unwrap_used,
@@ -62,7 +61,7 @@ fn said(spans: &Value) -> String {
         .collect()
 }
 
-/// CON-534: the Producers answer names the producers the partition remembers with their last five batches, and the
+/// The Producers answer names the producers the partition remembers with their last five batches, and the
 /// transaction held open is the one that holds the last stable offset, where the broker says it is.
 #[tokio::test]
 async fn the_producers_answer_names_the_transaction_that_holds_the_stable_offset() {
@@ -130,7 +129,7 @@ async fn the_producers_answer_names_the_transaction_that_holds_the_stable_offset
     w.stop().await;
 }
 
-/// CON-535: a transaction's answer says what it holds back and what the timeout will do; ended, it holds nothing and is
+/// A transaction's answer says what it holds back and what the timeout will do; ended, it holds nothing and is
 /// over; a transactional id the broker does not know is a 404.
 #[tokio::test]
 async fn a_transaction_answer_says_what_it_holds_back_and_what_the_timeout_will_do() {
@@ -144,7 +143,7 @@ async fn a_transaction_answer_says_what_it_holds_back_and_what_the_timeout_will_
             .0,
         0
     );
-    // J35: who it holds back: a group at the start of orders-1 is 2 behind and both are held; one past the end is not.
+    // Who it holds back: a group at the start of orders-1 is 2 behind and both are held; one past the end is not.
     commit(&w, "payments-workers", "orders", 1, 0).await;
     commit(&w, "auditor", "orders", 0, 0).await;
     let v = ok(&app, "/api/v1/topics/orders/transactions/orders-eos").await;
@@ -187,7 +186,7 @@ async fn a_transaction_answer_says_what_it_holds_back_and_what_the_timeout_will_
     w.stop().await;
 }
 
-/// CON-536: an aborted transaction is remembered with its first offset and its marker.
+/// An aborted transaction is remembered with its first offset and its marker.
 #[tokio::test]
 async fn an_aborted_transaction_is_listed_with_its_marker() {
     let w = seeded("al-aborted").await;

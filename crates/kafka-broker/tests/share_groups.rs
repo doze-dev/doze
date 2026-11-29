@@ -1,4 +1,4 @@
-//! Share groups (KIP-932) through the broker: the rules of docs/port/behaviours/share-groups.md that need more than one
+//! Share groups (KIP-932) through the broker: the rules that need more than one
 //! machine, at the wire. The share-partition and the group are tested alone where they live (`share/partition/tests.rs`,
 //! `groups/share/tests.rs`); the Java client in `interop/java/Share.java`.
 #![allow(

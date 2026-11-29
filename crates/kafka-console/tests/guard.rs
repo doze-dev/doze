@@ -1,4 +1,4 @@
-//! The guard, the same-origin proof, the body limit and the security headers: in front of every route (SEC-243 to SEC-245).
+//! The guard, the same-origin proof, the body limit and the security headers: in front of every route.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,

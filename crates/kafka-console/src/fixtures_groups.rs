@@ -1,7 +1,7 @@
-//! The "larder" world of the group boards as raw answers (what the protocol and `ConsoleView` would say), run through the same
+//! The "larder" world of the Groups pages as raw answers (what the protocol and `ConsoleView` would say), run through the same
 //! assembly the live pages use: `analytics` (empty, a commit past the end), `fulfilment` (rebalancing, one partition never
 //! committed), `payments-workers` (a KIP-848 group in step) and `search-indexer` (classic, stable, 18,240 behind).
-//! Used by the tests and the `boards` example; the headline numbers are checked against the boards by `tests/boards_groups.rs`.
+//! Used by the tests.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -351,7 +351,7 @@ fn entries() -> Vec<Entry> {
         .collect()
 }
 
-/// The list. `hint` is `none` for the empty broker (the board `groups-none`).
+/// The list. `hint` is `none` for the empty broker (a list with no groups).
 #[must_use]
 pub fn groups(filter: &str, state: &GroupStates, hint: Option<&str>) -> GroupsView {
     let all: Vec<Entry> = if hint == Some("none") {

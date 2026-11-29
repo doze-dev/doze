@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { configSearch, createSearch, topicWriteSearch } from "./search";
 
-describe("R1b search params keep only what is allowed", () => {
+describe("search params keep only what is allowed", () => {
   test("Create topic's step", () => {
     expect(createSearch({ step: "review", name: "orders.retry" })).toEqual({ step: "review", name: "orders.retry" });
     expect(createSearch({ step: "name" })).toEqual({ step: undefined, name: undefined });

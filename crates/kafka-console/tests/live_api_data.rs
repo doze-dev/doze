@@ -1,4 +1,4 @@
-//! The Data page over a real broker in this process (docs/port/data-control.md): what is using the disk, Empty topic, Empty all
+//! The Data page over a real broker in this process: what is using the disk, Empty topic, Empty all
 //! topics and Erase everything, each answered `done`, `refused` in Kafka's words, or `invalid` when the phrase was not typed.
 #![allow(
     clippy::too_many_lines,

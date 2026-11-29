@@ -86,7 +86,7 @@ pub(crate) async fn next<S: AsyncRead + Unpin>(
 }
 
 /// Whether a frame of `len` bytes is read into a pooled buffer: a big one, from a peer that has logged in. What a
-/// stranger sends is never kept for the next frame (SEC-194).
+/// stranger sends is never kept for the next frame.
 fn into_pool(decoder: &FrameDecoder, len: usize) -> bool {
     decoder.is_authenticated() && pool::pooled(len)
 }
@@ -126,7 +126,7 @@ mod tests {
 
     #[test]
     fn only_a_peer_that_has_logged_in_gets_a_pooled_buffer() {
-        // SEC-194: a stranger's frame, at the size the pool would take, is read as any other and freed.
+        // A stranger's frame, at the size the pool would take, is read as any other and freed.
         let mut d = FrameDecoder::new(Trust::Anonymous);
         for len in [pool::MIN, pool::MIN + 1, 1 << 20] {
             assert!(!into_pool(&d, len), "{len} from a stranger");

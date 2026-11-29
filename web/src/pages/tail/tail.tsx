@@ -1,6 +1,6 @@
-// The Live tail page (`/tail`, CON-1580 to CON-1585): "did my service emit that event, and what was in it?", across one topic
+// The Live tail page (`/tail`): "did my service emit that event, and what was in it?", across one topic
 // or several. A person chooses topics (by name or a glob pattern) and where to start; the console follows them in one merged
-// stream, newest first, filtered on the server, batched at the pace chosen (CON-809), held while the person reads, paused when
+// stream, newest first, filtered on the server, batched at the pace chosen, held while the person reads, paused when
 // asked or when the tab is hidden, and resumed from its cursor. A record opens in the Messages page's Sheet.
 import { getRouteApi } from "@tanstack/react-router";
 import { RadioIcon } from "lucide-react";

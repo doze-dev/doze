@@ -1,4 +1,4 @@
-//! The Topics API of the React console (slice R1a) over the fixtures: the list, a topic's frame, its Messages and one record,
+//! The Topics API of the React console over the fixtures: the list, a topic's frame, its Messages and one record,
 //! Consumers, Log (and Compact now refused without a live Lab), Producers, a transaction, the Messages tail, and the words
 //! for a name that is no topic.
 #![allow(

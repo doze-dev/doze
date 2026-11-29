@@ -1,9 +1,9 @@
-//! Liveness of a consumer group under changing DESCRIBE rights (SEC-230 to SEC-233): clients that behave (they heartbeat
+//! Liveness of a consumer group under changing DESCRIBE rights: clients that behave (they heartbeat
 //! every 500 ms, rejoin when told to, give up what they are told to) of the consumer protocol and the classic one, while
 //! the ACLs flap; then the ACLs stop and the group must settle: its epoch stops moving, no classic client is told to
 //! rejoin, every partition a member may have is owned once, and nobody holds a topic it may not DESCRIBE. And the
 //! shape of one right taken away: the classic member hears of it at its next heartbeat, inside the assignment interval
-//! too. Written by an independent audit; the generator (`liveness_sim`, `liveness_clients`) is seeded and reproducible.
+//! too. Written apart from the code it tests; the generator (`liveness_sim`, `liveness_clients`) is seeded and reproducible.
 
 use super::liveness_sim::{Sim, T};
 use super::sim::Rng;
@@ -11,7 +11,7 @@ use super::*;
 use crate::groups::machine::LeaveTarget;
 
 /// Seeds of the flapping scenario, each run with the targets computed at once and with an interval (1 s) between
-/// computations. The audit ran the same 200 (about 6 s in a debug build); 400 pass too.
+/// computations. The 200 take about 6 s in a debug build; 400 pass too.
 const SEEDS: u64 = 200;
 
 /// Builds the group: three consumer-protocol members, then three classic ones (the first is the one that makes the

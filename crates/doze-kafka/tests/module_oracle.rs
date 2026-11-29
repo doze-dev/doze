@@ -1,4 +1,4 @@
-//! The module face of doze-kafka against the Go kafka module (docs/port/phase11.md), driven as doze drives it: the binary started as
+//! The module face of doze-kafka against the Go kafka module, driven as doze drives it: the binary started as
 //! `kafka-plugin` by the host, over module protocol 2, and the core's boot sequence from `doze-module-test`.
 //!
 //! - against the Go kafka module's recorded answers (`tools/module-oracle/kafka`): every case differs only as listed;
@@ -103,8 +103,8 @@ fn rust_meaning(args: &[Json]) -> Meaning {
     }
 }
 
-/// Cases Go accepts and the module refuses before boot, each for a listed reason (docs/port/phase11.md, "Better than
-/// Go"). The generated corpus's topic blocks all carry `config = { tuning = "on" }`, which is no topic config.
+/// Cases Go accepts and the module refuses before boot, each for a listed reason. The generated corpus's topic blocks
+/// all carry `config = { tuning = "on" }`, which is no topic config.
 const REFUSED_BY_RUST: &[(&str, &str)] = &[
     ("kafka/016-block-topic", "tuning is no topic config"),
     ("kafka/017-block-topic-two", "tuning is no topic config"),

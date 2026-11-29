@@ -1,4 +1,4 @@
-//! The broker's own data actions, which no Kafka request covers (docs/port/data-control.md): the usage of the data directory,
+//! The broker's own data actions, which no Kafka request covers: the usage of the data directory,
 //! and Empty topic, Empty all topics and Erase everything. Each is asked as the console's principal, so the broker checks
 //! the right it would ask a client for.
 

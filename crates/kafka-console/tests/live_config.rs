@@ -18,7 +18,7 @@ use kafka_console::config_effects::{Moment, moment};
 use kafka_wire::api::Response;
 use support_config::{TOPIC, seeded};
 
-/// CON-252: every key the broker lists has a sentence for when a change counts (the plan's completeness gate).
+/// Every key the broker lists has a sentence for when a change counts.
 #[tokio::test]
 async fn every_key_the_broker_lists_has_an_effect_sentence() {
     let w = seeded("cfg-effects").await;

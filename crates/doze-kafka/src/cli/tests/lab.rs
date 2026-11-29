@@ -1,4 +1,4 @@
-//! The Lab flag and its start-up rule (LAB-30): on by default for a dev tool, off with `--lab=false`, off with the console, and
+//! The Lab flag and its start-up rule: on by default for a dev tool, off with `--lab=false`, off with the console, and
 //! off by default wherever the console is open to other machines.
 
 use super::*;

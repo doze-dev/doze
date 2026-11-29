@@ -1,4 +1,4 @@
-// The Topics list (slice R1a): the filter and the Show internal switch are in the address and work with the mouse and the
+// The Topics list: the filter and the Show internal switch are in the address and work with the mouse and the
 // keyboard; the empty filter result says so; a name opens the topic; nothing scrolls sideways.
 import { cutHeaders, expect, overflowX, test } from "./fixtures";
 

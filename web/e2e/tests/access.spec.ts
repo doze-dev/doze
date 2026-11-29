@@ -1,4 +1,4 @@
-// Access (slice R4): the switches, users, the ACL table with its filters, Create ACL and Delete ACL (what the broker decides
+// Access: the switches, users, the ACL table with its filters, Create ACL and Delete ACL (what the broker decides
 // afterwards), Kafka's refusal.
 import { choose, expect, test } from "./fixtures";
 import { apiGet, noMemory, noNativeSelect, widths } from "./r4";
@@ -40,7 +40,7 @@ test("Access: Create ACL by mouse and keyboard, it shows in the table, the filte
   await expect(dialog.getByTestId("call-box")).toContainText(who);
   await noNativeSelect(page);
   await dialog.getByTestId("acl-create-submit").click();
-  // One pattern for every write (CON-1354): the result in place, then Done.
+  // One pattern for every write: the result in place, then Done.
   await expect(dialog.getByTestId("acl-created")).toContainText(who);
   await dialog.getByTestId("write-done").click();
   await expect(dialog).toBeHidden();

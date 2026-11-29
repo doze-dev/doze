@@ -14,8 +14,7 @@ import (
 	"github.com/twmb/franz-go/pkg/kmsg"
 )
 
-// Scenarios of the "Traffic" stage (plan/stages/traffic.md, section 8): what a
-// real Apache Kafka answers to client telemetry (KIP-714) and to the classic
+// Scenarios for the console's Traffic page: what a real Apache Kafka answers to client telemetry (KIP-714) and to the classic
 // group protocol's ordinary refusals, which the Traffic page classes as normal.
 
 func init() {
@@ -46,7 +45,7 @@ func init() {
 
 // noClientMetrics is why the one scenario that changes a CLIENT_METRICS resource
 // under a client is recorded and not replayed: doze-kafka has no such resource and a
-// fixed subscription (docs/limitations.md), so a subscription cannot change here.
+// fixed subscription, so a subscription cannot change here.
 //
 // The scenarios that only need Kafka to use an interval are replayed: they define a
 // CLIENT_METRICS resource with the five seconds doze-kafka always uses, as their
@@ -63,7 +62,7 @@ const past = dozeInterval + 300*time.Millisecond
 var telemetryUsers = map[string]string{"admin": "admin-secret", "alice": "alice-secret", "bob": "bob-secret"}
 
 // What differs from Apache Kafka, in the telemetry scenarios, is what a client is
-// subscribed to (docs/limitations.md): the same standard set, cumulative, every five
+// subscribed to: the same standard set, cumulative, every five
 // seconds, where Kafka with nothing configured subscribes it to nothing every five
 // minutes with deltas.
 const (
@@ -169,7 +168,7 @@ func gzipped(b []byte) []byte {
 	return buf.Bytes()
 }
 
-// --- R5: what a client is subscribed to with nothing configured ---
+// --- What a client is subscribed to with nothing configured ---
 
 func telemetryEmptySubscription(e *Env) {
 	first := e.subscribe("subscribe-new-client", [16]byte{})
@@ -177,7 +176,7 @@ func telemetryEmptySubscription(e *Env) {
 	e.push("push-valid", first.ClientInstanceID, first.SubscriptionID, 0, otlpGauge("org.apache.kafka.producer.record-send-rate", 1), false)
 }
 
-// --- R1: a push that arrives before its interval has passed ---
+// --- A push that arrives before its interval has passed ---
 
 func telemetryThrottle(e *Env) {
 	body := otlpGauge("org.apache.kafka.consumer.fetch-rate", 1)
@@ -433,7 +432,7 @@ func setClientMetrics(e *Env, label, intervalMs string) {
 	})
 }
 
-// --- R3: the refusals ---
+// --- The refusals ---
 
 func telemetryErrors(e *Env) {
 	fresh := func(label string) *kmsg.GetTelemetrySubscriptionsResponse {
@@ -476,7 +475,7 @@ func telemetryErrors(e *Env) {
 	e.push("empty-body", s.ClientInstanceID, s.SubscriptionID, 0, nil, false)
 }
 
-// --- C2: a broker that restarted ---
+// --- A broker that restarted ---
 
 func telemetryBrokerRestart(e *Env) {
 	body := otlpGauge("org.apache.kafka.consumer.fetch-rate", 1)
@@ -491,7 +490,7 @@ func telemetryBrokerRestart(e *Env) {
 	e.push("push-new-subscription", s.ClientInstanceID, again.SubscriptionID, 0, body, false)
 }
 
-// --- R4: whose instance id it is ---
+// --- Whose instance id it is ---
 
 func telemetryInstanceBinding(e *Env) {
 	body := otlpGauge("org.apache.kafka.consumer.fetch-rate", 1)
@@ -595,7 +594,7 @@ func telemetryInstanceBindingSpaced(e *Env) {
 	e.push("terminating-and-too-large", h.ClientInstanceID, h.SubscriptionID, 0, big, true)
 }
 
-// --- R2: no ACL is needed ---
+// --- No ACL is needed ---
 
 func telemetryACL(e *Env) {
 	body := otlpGauge("org.apache.kafka.consumer.fetch-rate", 1)
@@ -607,7 +606,7 @@ func telemetryACL(e *Env) {
 	e.push("push-without-acls", s.ClientInstanceID, s.SubscriptionID, 0, body, false)
 }
 
-// --- R6, R8: the classic group protocol ---
+// --- The classic group protocol ---
 
 type classicMember struct {
 	conn   string
@@ -878,7 +877,7 @@ func classicRebalanceGenerations(e *Env) {
 	e.Do("c2-heartbeat-after-expiry", heartbeatRequest(g, members["c2"].id, members["c2"].gen), heartbeatV)
 }
 
-// --- R7: a Produce response with several errors ---
+// --- A Produce response with several errors ---
 
 func produceMixedPartitionErrors(e *Env) {
 	e.Do("create", createTopics(false, newTopic("pm-a", 2, 1), newTopic("pm-b", 1, 1, "max.message.bytes", "2000")), 7)

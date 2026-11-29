@@ -1,6 +1,5 @@
-// A request in full, as a Sheet over the page (boards request-detail, request-refused, request-fenced, request-too-large;
-// classic pages/live/drawers.rs and refusals.rs). Its address is `?request=<id>`. The rules of a refusal come from the
-// server, decided as the classic drawers decide them, against what the broker says of the topic now.
+// A request in full, as a Sheet over the page (answered, refused, fenced, too large). Its address is `?request=<id>`.
+// The rules of a refusal come from the server, decided against what the broker says of the topic now.
 import { Link } from "@tanstack/react-router";
 import { CheckIcon, FlaskConicalIcon, RefreshCwIcon, SendIcon, TriangleAlertIcon, XIcon } from "lucide-react";
 import { useRequest } from "@/api/live";

@@ -1,4 +1,4 @@
-// One pattern for every write made in a dialog (the audit found some closing with a toast and others showing the result): the
+// One pattern for every write made in a dialog, never a toast for some and the result for others: the
 // dialog stays open and shows what the broker did, in place, with one way out, Done. The page behind already shows the
 // change. Only a write that removes the page's own subject (Delete topic, Delete group) leaves for the list, with a toast.
 import { CircleCheckIcon } from "lucide-react";

@@ -1,7 +1,6 @@
-//! The same invariant as `authz_regex_848.rs` (SEC-210), checked against every OTHER source of a member's topics: a
+//! The same invariant as `authz_regex_848.rs`, checked against every OTHER source of a member's topics: a
 //! static member's place taken by another principal, names that lose their DESCRIBE right, and a classic member of a
 //! consumer group. No member of a group is told a topic its own principal may not DESCRIBE, however it came by it.
-//! (SEC-230 to SEC-235.) The table of the places is in the catalogue under SEC-210.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -52,7 +51,7 @@ fn takeover_by_regex(member: &str) -> kafka_wire::messages::ConsumerGroupHeartbe
     req
 }
 
-/// The auditor's reproduction: a static member's names and partitions are not handed to the principal that takes its place.
+/// A static member's names and partitions are not handed to the principal that takes its place.
 #[tokio::test]
 async fn static_member_replaced_by_a_principal_who_cannot_describe_inherits_the_topic() {
     let rig = two_users().await;

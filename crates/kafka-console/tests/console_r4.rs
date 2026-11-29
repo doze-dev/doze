@@ -1,4 +1,4 @@
-//! The JSON API of Settings, Access and the Lab (slice R4): what each GET answers, what each write comes to (in Kafka's or the
+//! The JSON API of Settings, Access and the Lab: what each GET answers, what each write comes to (in Kafka's or the
 //! engine's words), the proof a write needs, and the Lab's rule form taking several APIs, topics, partitions and a group.
 #![allow(
     clippy::too_many_lines,
@@ -74,7 +74,7 @@ async fn json(app: &Router, req: Request<Body>) -> (StatusCode, Value) {
     )
 }
 
-/// CON-1300, CON-1301: Settings is the page's view-model, without a memory figure, and its dialog is the five configs'.
+/// Settings is the page's view-model, without a memory figure, and its dialog is the five configs'.
 #[tokio::test]
 async fn the_settings_api_answers_the_page_and_the_edit_dialog() {
     let app = app_of(Source::Fixture);
@@ -129,7 +129,7 @@ async fn the_settings_api_answers_the_page_and_the_edit_dialog() {
     );
 }
 
-/// CON-1310, CON-1311: Access is the page's view-model with the form's lists; a user is a name and counts, never a secret.
+/// Access is the page's view-model with the form's lists; a user is a name and counts, never a secret.
 #[tokio::test]
 async fn the_access_api_answers_the_page_and_the_two_acl_dialogs() {
     let app = app_of(Source::Fixture);
@@ -174,7 +174,7 @@ async fn the_access_api_answers_the_page_and_the_two_acl_dialogs() {
     );
 }
 
-/// CON-1312: a write of Settings, Access or the Lab needs the console's header and the same-origin proof.
+/// A write of Settings, Access or the Lab needs the console's header and the same-origin proof.
 #[tokio::test]
 async fn a_write_of_settings_access_or_the_lab_needs_the_same_origin_proof() {
     let app = app_of(Source::Fixture);
@@ -227,7 +227,7 @@ async fn a_write_of_settings_access_or_the_lab_needs_the_same_origin_proof() {
     );
 }
 
-/// CON-1320 to CON-1324: the Lab over a real broker: the form, the server's preview, a FAIL rule on Produce answers the client
+/// The Lab over a real broker: the form, the server's preview, a FAIL rule on Produce answers the client
 /// with its code and the rule's page lists the hit with what the rule did; switch off, remove, and a second remove is NOT_FOUND.
 #[tokio::test]
 async fn the_lab_api_previews_makes_switches_and_removes_a_rule_over_a_real_broker() {
@@ -358,7 +358,7 @@ async fn the_lab_api_previews_makes_switches_and_removes_a_rule_over_a_real_brok
     l.w.stop().await;
 }
 
-/// CON-1325: a rule's form takes several APIs, several topics, partitions and a group, and says what is wrong with each.
+/// A rule's form takes several APIs, several topics, partitions and a group, and says what is wrong with each.
 #[test]
 fn a_rule_form_takes_several_apis_topics_partitions_and_a_group() {
     let f = LabFields {

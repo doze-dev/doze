@@ -16,7 +16,7 @@ unended_before: Array<Span>, unended_after: Array<Span>,
  */
 holding: Array<Span>, running_ms: number, left_ms: number, timeout_percent: number, timeout: string, 
 /**
- * The groups that committed on the partition it holds back, and how far each is behind (J35).
+ * The groups that committed on the partition it holds back, and how far each is behind.
  */
 readers: Array<HeldReader>, 
 /**

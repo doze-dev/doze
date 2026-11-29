@@ -48,7 +48,7 @@ fn partition_data(index: i32) -> PartitionProduceData {
     p
 }
 
-/// The interleaving the audit's probe hit with four producers and a DeleteTopics: the Produce looked its topic up, then
+/// The interleaving a probe hit with four producers and a DeleteTopics: the Produce looked its topic up, then
 /// the topic was deleted (metadata, then the partitions, then the files), then the Produce went on to the partition.
 /// Kafka answers a partition it no longer hosts with UNKNOWN_TOPIC_OR_PARTITION (`ReplicaManager.getPartitionOrException`
 /// once the metadata has dropped the topic), not KAFKA_STORAGE_ERROR, which says a disk failed.

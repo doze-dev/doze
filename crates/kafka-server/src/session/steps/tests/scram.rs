@@ -1,4 +1,4 @@
-//! The steps of `sasl-scram` (docs/port/phase8/go-oracle-rust.md A2.2) at the level of a session.
+//! The steps of `sasl-scram` at the level of a session.
 
 use kafka_auth::scram::Kind;
 use kafka_auth::scram::client::Client;

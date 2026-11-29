@@ -1,4 +1,4 @@
-// CreateAcls past Kafka's 10,000-record bound on one operation (debt I8, kafka-semantics.md U3): raw requests over one plain
+// CreateAcls past Kafka's 10,000-record bound on one operation: raw requests over one plain
 // connection, each answer printed as its result codes and messages counted, so that two brokers' outputs can be diffed.
 //
 //   java -cp '<kafka_2.13-4.4.0>/libs/*' tools/kafka-oracle/AclProbe.java host:port

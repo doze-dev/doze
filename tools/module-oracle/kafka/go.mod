@@ -1,4 +1,4 @@
-// The Go kafka module's oracle (docs/port/phase11.md): runs doze-kafka/module in-process on a corpus of blocks and
+// The Go kafka module's oracle: runs doze-kafka/module in-process on a corpus of blocks and
 // records its answers, which the Rust module face of doze-kafka must match or differ from only as listed. A local tool:
 // it needs ../../../../doze-kafka checked out.
 module doze-rs/tools/module-oracle/kafka

@@ -1,9 +1,8 @@
 //! The command line.
 //!
-//! The flags that matter are here. The ones of parts that come in later phases are
-//! accepted and ignored, hidden from the help, so that the conformance harness, which passes them all, can run the
-//! scenarios of the parts that exist. A flag that would make the broker safer or different in a way a user would
-//! rely on is refused instead when it cannot be honoured: a broker that ignored `--tls-cert` would send in the
+//! The flags of parts a build leaves out (the console's, the schema registry's) are accepted and ignored with a
+//! warning, so one command line works with either build. A flag that would make the broker safer or different in a way
+//! a user would rely on is refused instead when it cannot be honoured: a broker that ignored `--tls-cert` would send in the
 //! clear (so they need the `tls` feature, and are refused without it). SASL (PLAIN, SCRAM-SHA-256, SCRAM-SHA-512) is real (`--sasl-mechanisms`, `--sasl-user`); the passwords of `--sasl-user` are kept
 //! out of every `Debug` output and of every message.
 
@@ -142,7 +141,8 @@ pub(crate) struct Args {
     #[arg(long, default_value = "1h", value_name = "DURATION", value_parser = duration::parse)]
     delegation_token_expiry_check_interval: Duration,
 
-    // Accepted and ignored until the phase that has it.
+    // A metadata path the broker does not use (it is always `meta.redb` in the data directory): accepted, hidden and
+    // ignored, so a command line that passes it still starts.
     #[arg(long, hide = true)]
     meta_db: Option<String>,
     /// The console flags (`cli/console_flags.rs`).

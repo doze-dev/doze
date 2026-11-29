@@ -313,8 +313,8 @@
   }
 }
 
-/* The Live tail (R3): a row that arrived in a batch gets a brief background highlight, once, on its own cells. Paint only:
-   nothing changes size, and no row that was already there is touched (live-design.md, CON-1256). */
+/* The Live tail: a row that arrived in a batch gets a brief background highlight, once, on its own cells. Paint only:
+   nothing changes size, and no row that was already there is touched. */
 @keyframes tail-fresh {
   from {
     background-color: color-mix(in oklab, var(--primary) 14%, transparent);
@@ -326,7 +326,7 @@
 .tape tr:has([data-fresh]) > td {
   animation: tail-fresh 1.5s ease-out 1;
 }
-/* R1a: a row a tail just added has a 1.5 s background highlight (live-design.md rule 6: the only motion of an update). */
+/* A row a tail just added has a 1.5 s background highlight (the only motion of an update). */
 @keyframes doze-row-new {
   from { background-color: var(--pick); }
   to { background-color: transparent; }

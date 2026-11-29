@@ -73,7 +73,7 @@ impl Authenticator {
 
     /// Refuses a start where SASL is on and nobody could ever log in: no configured user, and no stored credential
     /// of a SCRAM mechanism that is on (a stored credential cannot log in over PLAIN). There is no way to mean it:
-    /// with nobody to log in no super user could ever make the first user over the API (SEC-176).
+    /// with nobody to log in no super user could ever make the first user over the API.
     ///
     /// # Errors
     /// [`SetupError::NoUsers`].

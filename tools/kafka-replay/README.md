@@ -1,7 +1,7 @@
 # kafka-replay: the doze-kafka replay oracle
 
 Replays scenarios recorded against real Apache Kafka 4.3.1 against a doze-kafka binary, and compares every answer
-step by step. It is the oracle of `docs/port/oracle.md`, moved here from the Go doze-kafka repository's
+step by step. It was moved here from the Go doze-kafka repository's
 `conformance/` (branch `rust-oracle`, commit `0dfb284`) so it does not depend on that repository.
 
 A local gate. It is not in CI.
@@ -68,7 +68,7 @@ has no way to start.
 - `wire.go`, `normalize.go`, `produce_batches.go`: raw connection, normalisation, record batches.
 - `scenarios*.go`: the scripts. `version-matrix` uses a fixed API table (`matrixAPIs`), copied from the Go edition's
   Kafka 4 profile, because that is what its recording was made from.
-- `recordings/`: the 87 recordings. `claims/`: the Go repository's claims, each citing recordings; kept as data.
+- `recordings/`: the 87 recordings.
 
 ## Record
 
@@ -80,9 +80,9 @@ GOWORK=off go test . -run 'TestRecord$' -count=1 -v -args -record              #
 GOWORK=off go test . -run 'TestRecord$' -count=1 -v -args -record -only <name> # one
 ```
 
-A scenario is recorded against `KafkaImage` unless it names another `Image` (`acl-v0`, `old-formats-produce`, `old-formats-fetch` and `old-offsets` (debt K2) are recorded against `apache/kafka:3.9.1`, the
+A scenario is recorded against `KafkaImage` unless it names another `Image` (`acl-v0`, `old-formats-produce`, `old-formats-fetch` and `old-offsets` are recorded against `apache/kafka:3.9.1`, the
 last release that serves the ACL APIs at v0, and replayed with `KafkaVersion: 3`, that is `--kafka-version 3`); the two `apiversions-*` scenarios are recorded against `apache/kafka:4.4.0`, which serves ApiVersions to v5 (KIP-1242), as the
-Kafka 4 profile does since 2026-11-19). Two step kinds go past
+Kafka 4 profile does). Two step kinds go past
 the Kafka framing: `Env.Raw` (a raw SASL token after a SaslHandshake v0, `sasl-handshake-v0`) and `Env.DoOrSilence` (a request Kafka may
 leave unanswered, recorded as `no answer`).
 

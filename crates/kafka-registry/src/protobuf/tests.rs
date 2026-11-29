@@ -379,8 +379,7 @@ fn register(r: &Registry, subject: &str, text: &str, refs: Vec<Reference>) -> Re
     }
 }
 
-/// Ported from the Go edition's `TestReferencesInJSONAndProtobuf` (its Protobuf half): a schema that imports another
-/// through a reference registers, and a check against it compares the messages.
+/// A Protobuf schema that imports another through a reference registers, and a check against it compares the messages.
 #[test]
 fn a_schema_with_an_import_registers_and_is_compared() {
     let r = Registry::open(Box::new(MemoryStorage::default())).unwrap();

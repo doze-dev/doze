@@ -12,7 +12,7 @@ fn the_buckets_are_the_ones_java_computes() {
     assert_eq!(bucket("SCRAM-SHA-256"), 6);
 }
 
-/// kafka-semantics.md 3.8: the table of orders, and what it says of the configured order.
+/// The table of mechanism orders, and what it says of the configured order.
 #[test]
 fn the_mechanism_list_is_in_java_hash_set_order() {
     let table: [(&[Mechanism], &[Mechanism]); 12] = [
@@ -155,7 +155,7 @@ fn a_stored_credential_of_a_mechanism_that_is_off_cannot_log_in() {
 
 #[test]
 fn a_start_with_nobody_who_could_log_in_is_refused() {
-    // SEC-176: there is no flag to mean it; a user must be configured, or stored for a SCRAM mechanism that is on.
+    // There is no flag to mean it; a user must be configured, or stored for a SCRAM mechanism that is on.
     let users = Arc::new(Users::none());
     let a = Authenticator::over(&[ScramSha256], Arc::clone(&users)).unwrap();
     assert_eq!(a.ensure_users(), Err(SetupError::NoUsers));
@@ -174,7 +174,7 @@ fn a_start_with_nobody_who_could_log_in_is_refused() {
 
 /// KIP-48: a SCRAM login with `tokenauth=true` is checked against the token whose id is the user name, with the base64 of
 /// its HMAC as the password, and is its owner's; an unknown token, or a token's id without the extension, is refused as an
-/// unknown user is (SEC-349).
+/// unknown user is.
 #[test]
 fn a_delegation_token_logs_in_over_scram_as_its_owner() {
     use crate::scram::client::Client;

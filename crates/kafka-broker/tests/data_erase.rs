@@ -1,4 +1,4 @@
-//! Erase everything, and the usage the Data page reads (docs/port/data-control.md).
+//! Erase everything, and the usage the Data page reads.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,

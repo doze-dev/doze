@@ -107,7 +107,7 @@ impl Credentials {
 
     /// These credentials without the passwords: the names and the SCRAM verifiers stay, and [`Credentials::password`]
     /// finds nothing. For a broker that offers no PLAIN, which is the only use a password has once the verifiers are
-    /// made (SEC-D59). Call it after [`Credentials::with_scram`]: a verifier cannot be made from a forgotten password.
+    /// made. Call it after [`Credentials::with_scram`]: a verifier cannot be made from a forgotten password.
     #[must_use]
     pub fn forget_passwords(mut self) -> Self {
         self.secrets.clear();

@@ -1,4 +1,4 @@
-// The Live tail page's address (CON-1580): what it follows, from where, and its filters, the names the server reads
+// The Live tail page's address: what it follows, from where, and its filters, the names the server reads
 // (`/api/v1/tail/topics`), plus the record Sheet. Each parser keeps a value only when the page can use it, so a hand-edited
 // address is a page with fewer choices, never an error.
 import { oneOf, shortText } from "../../lib/search";

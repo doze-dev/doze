@@ -5,7 +5,7 @@
 //
 //   cd interop && java -cp "$(bun java/fetch.ts streams)" java/Streams.java -broker 127.0.0.1:9092 [-kafka-major N] [-only name]
 //
-// Each scenario is run against a real Apache Kafka 4.4.0 too (docs/port/behaviours/streams-groups.md, "The oracle"), and
+// Each scenario is run against a real Apache Kafka 4.4.0 too, and
 // passes there unchanged: what is checked is what both brokers do. The stores are in memory, so RocksDB is not needed.
 import java.nio.file.Files;
 import java.time.Duration;
@@ -121,7 +121,7 @@ public class Streams {
         p.put(StreamsConfig.STATESTORE_CACHE_MAX_BYTES_CONFIG, 0);
         // Port 0: no endpoint. Kafka 4.4.0 cannot answer a member with an endpoint while the topology is not configured (its
         // EndpointToPartitionsManager reads the configured subtopologies that are not there: UNKNOWN_SERVER_ERROR), so the
-        // scenario that starts with a missing source topic runs without one (docs/port/behaviours/streams-groups.md, STR-D1).
+        // scenario that starts with a missing source topic runs without one.
         if (port != 0) p.put(StreamsConfig.APPLICATION_SERVER_CONFIG, "localhost:" + port);
         p.put(StreamsConfig.consumerPrefix(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG), "earliest");
         KafkaStreams ks = new KafkaStreams(wordCountTopology(in, out), p);

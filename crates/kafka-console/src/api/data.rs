@@ -1,4 +1,4 @@
-//! The Data page (docs/port/data-control.md): what is using the disk and why, and Empty topic, Empty all topics and Erase
+//! The Data page: what is using the disk and why, and Empty topic, Empty all topics and Erase
 //! everything. The writes answer as the topic writes do (`topic_writes`): a 200 with `outcome` `done`, `refused` (Kafka's
 //! error name and the broker's sentence, `detail` the refusal to draw) or `invalid` (the phrase typed was not the one asked).
 

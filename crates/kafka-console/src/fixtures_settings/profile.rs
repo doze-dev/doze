@@ -1,4 +1,4 @@
-//! The version profile of the Settings board: the 38 APIs a Kafka 4 broker offers with SASL off.
+//! The version profile of the Settings page: the 38 APIs a Kafka 4 broker offers with SASL off.
 
 use kafka_wire::messages::ApiKey;
 

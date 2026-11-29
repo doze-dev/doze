@@ -1,5 +1,5 @@
-//! The IncrementalAlterConfigs call, written as the config boards draw it: the API and its version, the topic, and one line
-//! for each change (`key  OP  value`). Every value goes through [`visible`] so that a newline or a control character
+//! The IncrementalAlterConfigs call, written as the Config dialogs show it: the API and its version, the topic, and one
+//! line for each change (`key  OP  value`). Every value goes through [`visible`] so that a newline or a control character
 //! typed into a form cannot make a second line.
 
 use crate::calls::visible;

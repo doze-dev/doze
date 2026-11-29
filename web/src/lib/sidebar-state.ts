@@ -1,5 +1,5 @@
 // Whether the sidebar is open: the person's own choice when they made one (remembered per browser), else by the window's
-// width: icons only below 1280 px, where the page needs the room (the audit's 1024 layout), full from 1280.
+// width: icons only below 1280 px, where the page needs the room (a 1024 px window), full from 1280.
 import { useState, useSyncExternalStore } from "react";
 
 export const SIDEBAR_KEY = "doze:sidebar";

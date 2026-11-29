@@ -1,4 +1,4 @@
-//! InitProducerId v6 on a real socket, as Kafka 4.4.0 serves it (docs/port/behaviours/transactions.md TX-27): with the
+//! InitProducerId v6 on a real socket, as Kafka 4.4.0 serves it: with the
 //! defaults ApiVersions lists 0 to 5 and a request of v6 closes the connection unanswered; with the unstable versions on
 //! (`--unstable-api-versions`) 0 to 6 are listed and v6 is answered.
 #![allow(

@@ -1,4 +1,4 @@
-//! Delegation tokens (behaviours ADM-17, SEC-347 to SEC-350): made, described, renewed, expired, swept and kept across a
+//! Delegation tokens: made, described, renewed, expired, swept and kept across a
 //! restart; refused without SASL, to a token's own login, and without a key. Held to real Kafka 4.4.0 by
 //! `crates/kafka-wire/examples/oracle_admin` and `kafka-delegation-tokens.sh`.
 #![allow(

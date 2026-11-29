@@ -1,10 +1,10 @@
-//! The group boards' notes: what the broker's ring would say of the larder's groups, as `GroupEvents`, which the same
-//! assembly the live pages use turns into the Story. `fulfilment` is the board's rebalancing group (four generations, the
+//! The Story notes of the larder: what the broker's ring would say of the larder's groups, as `GroupEvents`, which the
+//! same assembly the live pages use turns into the Story. `fulfilment` is the rebalancing group (four generations, the
 //! newest still forming), `payments-workers` a KIP-848 group (three epochs), `search-indexer` the calm one (one generation);
 //! `analytics` has said nothing since the broker started.
 //!
-//! The clock of the notes is the Story boards' (Nov 9, 22:14:22.3); a classic group cannot say "a topic changed", so the
-//! generation the board draws with that cause is a leader that joined again, which is what the broker would have seen.
+//! The clock of the notes is Nov 9, 22:14:22.3; a classic group cannot say "a topic changed", so the generation with that
+//! cause is a leader that joined again, which is what the broker would have seen.
 
 use kafka_broker::{Cause, EventKind, GroupEvent, GroupEvents, MemberHold};
 

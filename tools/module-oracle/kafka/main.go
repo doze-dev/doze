@@ -1,6 +1,6 @@
 // Command kafka-oracle runs the Go kafka module (doze-kafka/module, SDK v0.12) in-process on a corpus of config
 // blocks and prints its answers as JSON lines, in the shape of ../main.go's, for the Rust module face of doze-kafka
-// to be compared against (docs/port/phase11.md). It is its own Go module because the kafka module needs SDK v0.12
+// to be compared against. It is its own Go module because the kafka module needs SDK v0.12
 // (granted listeners) and the broker it embeds, which the other six modules' oracle (SDK v0.11) does not.
 //
 //	kafka-oracle describe           the module's Description, as one JSON object

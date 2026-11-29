@@ -6,7 +6,7 @@
 //! TLS on, ACLs in force, or Kafka listening on loopback only, a console address that other machines can reach is refused
 //! unless `--console-unprotected` accepts it (the console has no login, is plain HTTP and acts as a super user), and the
 //! choices that leave something open are reported once at start. ACLs made after the start are a guard too: the console holds
-//! the same rule for them while it runs (`kafka_console::door`, SEC-250).
+//! the same rule for them while it runs (`kafka_console::door`).
 
 use std::net::{IpAddr, SocketAddr};
 
@@ -64,7 +64,7 @@ pub(super) struct Input<'a> {
     pub(super) acl_allow: bool,
 }
 
-/// SASL on with `--acl-default allow` (SEC-191): a login proves who a client is and then allows it everything.
+/// SASL on with `--acl-default allow`: a login proves who a client is and then allows it everything.
 pub(super) const OPEN_ACLS: &str = "SASL is on and --acl-default is allow, so every logged-in user may do everything, including managing users: use --acl-default deny with ACLs, or --acl-super-user";
 
 /// A boolean as `--console` is written: `true`, `false`, `1`, `0`, `yes`, `no`, `on` or `off`, in any case. Anything else is
@@ -135,8 +135,8 @@ pub(super) fn setup(input: &Input<'_>) -> Result<(Console, Vec<String>)> {
     Ok((console, notes))
 }
 
-/// The note for a console beyond loopback in front of a broker nothing guards (SEC-189). ACLs made later are a guard the start
-/// cannot see: without `--console-unprotected` the console stops answering other machines while there are any (SEC-250); with it,
+/// The note for a console beyond loopback in front of a broker nothing guards. ACLs made later are a guard the start
+/// cannot see: without `--console-unprotected` the console stops answering other machines while there are any; with it,
 /// they do not bind the console.
 fn open_broker_note(addr: &str, unprotected: bool) -> String {
     let later = if unprotected {
@@ -150,7 +150,7 @@ fn open_broker_note(addr: &str, unprotected: bool) -> String {
 }
 
 /// What keeps a Kafka client of this broker out that a console served beyond loopback would get round: the console has no login,
-/// is plain HTTP and acts as a super user (SEC-241), and it must never be a wider door than the broker itself (SEC-243).
+/// is plain HTTP and acts as a super user, and it must never be a wider door than the broker itself.
 #[derive(Debug, Default)]
 struct Guards {
     sasl: bool,

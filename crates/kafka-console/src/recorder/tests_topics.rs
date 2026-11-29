@@ -1,4 +1,4 @@
-//! What the topic pages learn from the tape: who wrote an abort marker (debt J238).
+//! What the topic pages learn from the tape: who wrote an abort marker.
 
 use kafka_server::Answer;
 use kafka_wire::StrBytes;

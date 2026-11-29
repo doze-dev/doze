@@ -1,4 +1,4 @@
-//! The sentences that say why a group rebalanced, when the broker's ring of notes has it (slice 9f): what a rebalancing
+//! The sentences that say why a group rebalanced, when the broker's ring of notes has it: what a rebalancing
 //! group opens with, what it waits for, and the last rebalance of a group that is in step.
 
 use super::{GroupAttention, S, list_and};

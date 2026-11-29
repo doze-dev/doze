@@ -18,7 +18,7 @@ export function summary(chosen: string[], options: Option[], noun: string, chips
   return `${chosen.length} ${noun}`;
 }
 
-/** Several values from a list (CON-851): a button that says the selection, a popup with a search field, a checkbox per
+/** Several values from a list: a button that says the selection, a popup with a search field, a checkbox per
  * option with its count, Select all and Clear; the chosen show as chips under it, each removable. */
 export function MultiSelect({ options, value, onChange, noun = "items", className, triggerClassName = "w-64", "aria-label": ariaLabel, chips = true, pattern = false, none, testId }: { options: Option[]; value: string[]; onChange: (v: string[]) => void; noun?: string; className?: string; triggerClassName?: string; "aria-label"?: string; chips?: boolean; /** What is typed can be added as it is (a name or a glob). */ pattern?: boolean; /** What the button says with nothing chosen (`All <noun>` by default: a filter). */ none?: string; testId?: string }) {
   const [open, setOpen] = useState(false);

@@ -3,7 +3,7 @@
 //!
 //! The request is built here (`requests`), at the highest version the profile offers, and the answer is the same
 //! struct a client would decode. The console's own requests never reach the connection loop, so they leave no row
-//! on the wire (the recorder of slice 9e sees only clients).
+//! on the wire (the recorder sees only clients).
 
 use std::net::IpAddr;
 use std::sync::{Arc, Mutex};
@@ -67,7 +67,7 @@ impl Backend {
     }
 
     /// The same handle, but calls are made as `caller` and not as the console. A test seam: the console is a super user of
-    /// every broker (SEC-241), so this is how a page is shown a refusal for want of an ACL, as a client would meet it.
+    /// every broker, so this is how a page is shown a refusal for want of an ACL, as a client would meet it.
     #[doc(hidden)]
     #[must_use]
     pub fn acting_as(&self, caller: Caller) -> Self {
@@ -97,7 +97,7 @@ impl Backend {
         &self.caller
     }
 
-    /// How many ACLs the broker has in force now (one atomic load): the console's door asks on every request (SEC-250).
+    /// How many ACLs the broker has in force now (one atomic load): the console's door asks on every request.
     #[must_use]
     pub fn acl_count(&self) -> usize {
         self.broker.acl_count()

@@ -16,7 +16,7 @@ export type HomeView = { state: HomeState, listen: string, loopback: boolean, to
  */
 unchecked: number, 
 /**
- * Who has spoken to the broker, from the recorder (slice 9e); `None` when this console has no recorder.
+ * Who has spoken to the broker, from the recorder; `None` when this console has no recorder.
  */
 spoke: SpokeView | null, 
 /**

@@ -1,4 +1,4 @@
-//! The answers of `sasl-plain`, step by step (docs/port/phase8/go-oracle-rust.md A2.1).
+//! The answers of `sasl-plain`, step by step.
 
 use kafka_auth::{Credentials, Principal};
 

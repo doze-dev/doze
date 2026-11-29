@@ -1,4 +1,4 @@
-// The frame of every page of one topic (slice R1a; R1b builds the Config tab and the write overlays on it): the name with its
+// The frame of every page of one topic (the Config tab and the write overlays build on it): the name with its
 // state words, the actions, the stat strip, the reserved transaction region, and the five tabs as routes. Every tab page
 // renders under exactly this, so switching tabs changes nothing above the tab body.
 import { useQueryClient } from "@tanstack/react-query";
@@ -36,7 +36,7 @@ export function placeOf(pathname: string, topic: string): TopicTab | "partitions
 }
 
 /** The overlay a topic page has open (`?dialog=`), and the ways to open and close it. Opening pushes a history entry, so Back
- * closes it. For R1b's dialogs. */
+ * closes it. For the topic's write dialogs. */
 export function useTopicDialog() {
   const search = useSearch({ strict: false }) as { dialog?: string };
   const navigate = useNavigate();
@@ -64,7 +64,7 @@ function stats(f: TopicFrame): Stat[] {
 }
 
 /** The open-transaction region: the callout, or a calm line, in a block of one fixed height whichever it is and however wide
- * the window (CON-807). The callout is one line: its title, labelled figures (no sentence with live numbers in it, CON-805;
+ * the window. The callout is one line: its title, labelled figures (no sentence with live numbers in it;
  * the less telling ones only where the region is wide enough, never wrapped), and the way to the transaction. */
 const TXN_BOX = "@container flex h-12 items-center gap-3 overflow-hidden rounded-xl border px-4 text-[13.5px]";
 function TxnFigure({ label, children, className, tip, testId }: { label: string; children: React.ReactNode; className?: string; tip?: string; testId?: string }) {
@@ -164,7 +164,7 @@ function Actions({ f, place }: { f: TopicFrame; place: TopicTab | "partitions" }
           </Link>
         </Button>
       )}
-      {/* The Live tail page, following this topic from now (CON-1580). */}
+      {/* The Live tail page, following this topic from now. */}
       <Button variant="outline" className="bg-card" asChild>
         <Link to="/tail" search={{ topic: [topic] }} data-testid="act-tail">
           <RadioIcon /> Live tail
@@ -297,7 +297,7 @@ export function TopicLayout() {
         </div>
         <div className="mt-3 flex flex-wrap items-start justify-between gap-x-8 gap-y-4">
           {/* The name, then its words on a line of their own: the head is one height whatever the words' length (a "written by"
-              that grows never moves the page below, CON-807). */}
+              that grows never moves the page below). */}
           <div className="flex min-w-0 flex-1 basis-[28rem] flex-col items-start gap-y-1.5">
             {/* One rule for titles: the name of a thing (a topic) in mono, a page's own title (Partitions) in the page face. */}
             {place === "partitions" ? (

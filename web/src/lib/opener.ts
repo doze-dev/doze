@@ -1,7 +1,7 @@
 // Where the focus goes when an overlay closes: back to what opened it. ONE mechanism, used by every Dialog and Sheet (the
 // shared `DialogContent` and `SheetContent` call it), whatever opened the overlay (a click, a key, an address).
 //
-// Why Radix alone is not enough here (the audit of 2026-11-13 found seven overlays that lost the focus):
+// Why Radix alone is not enough here (without this, overlays lose the focus):
 // - Firefox and Safari do not focus a clicked button, so at open time `document.activeElement` is not the opener;
 // - the page behind an open overlay is made `inert` (use-inert-page.ts), which blurs the opener before Radix records it;
 // - a routed overlay opens a render after the click (the address changes first), and a refresh may draw the opener again (a

@@ -1,4 +1,4 @@
-//! The Live endpoints of the React console (slice R3): the snapshot, a request in full with the rules behind a refusal, the
+//! The Live endpoints of the React console: the snapshot, a request in full with the rules behind a refusal, the
 //! clients, the first request, the docks, and the JSON tail over a real broker and recorder: rows after the cursor, a reconnect
 //! from `Last-Event-ID` bringing only the newer, a cursor of another life answered with `reset`, the pace clamped.
 #![allow(

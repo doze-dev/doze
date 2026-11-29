@@ -25,7 +25,7 @@ doze-fs = { path = "../doze-fs", features = ["space"] }
 kafka-auth = { path = "../kafka-auth" }
 # The Observer trait the recorder implements: the dependency points from the console to the server, never back.
 kafka-server = { path = "../kafka-server" }
-# The schema registry the Schemas pages read and the record codec (docs/port/phase10.md, 10d): called in this process, never over
+# The schema registry the Schemas pages read and the record codec: called in this process, never over
 # HTTP. First party, and already in the default doze-kafka build: no package.
 kafka-registry = { path = "../kafka-registry" }
 # The HTTP server and router: no default features (no macros, no json, no tracing, no HTTP/2, no websockets), only
@@ -43,7 +43,7 @@ tracing = "0.1"
 # expose). Both are already in the tree through axum; this asks for nothing new from them (the features are axum's).
 hyper = { version = "1", default-features = false, features = ["http1", "server"] }
 hyper-util = { version = "0.1", default-features = false, features = ["tokio", "server", "service"] }
-# The JSON API of the React console (docs/port/console/react-plan.md): both are already in the default build through
+# The JSON API of the React console: both are already in the default build through
 # tracing-subscriber, so they add no package.
 serde = { version = "1", default-features = false, features = ["std", "derive"] }
 serde_json = "1"

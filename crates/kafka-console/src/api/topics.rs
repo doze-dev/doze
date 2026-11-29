@@ -1,6 +1,6 @@
-//! The JSON API of the Topics pages (slice R1a, the read side): the list, a topic's frame (head, stats, tabs, the open
+//! The JSON API of the Topics pages (the read side): the list, a topic's frame (head, stats, tabs, the open
 //! transaction), its Messages and one record, its Consumers, its Log (and the Lab's Compact now), its Producers and a
-//! transaction, and the Messages tail (`/api/v1/tail/messages`, server-sent events, CON-809).
+//! transaction, and the Messages tail (`/api/v1/tail/messages`, server-sent events).
 //!
 //! Every answer is the view-model the classic pages render (`gather/`, `model/`), serialised, with the words Rust already
 //! decides beside it. A name that is no topic is `UNKNOWN_TOPIC_OR_PARTITION`, 404, in the classic page's words.

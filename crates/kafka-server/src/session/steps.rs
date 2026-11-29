@@ -23,8 +23,7 @@ pub(crate) enum Fate {
     Open,
     /// It is closed, after the answer has been written and flushed: a client is told why it failed.
     Closing,
-    /// As [`Fate::Closing`], and the answer (SASL_AUTHENTICATION_FAILED) is held back for the failed-login delay first
-    /// (SEC-192).
+    /// As [`Fate::Closing`], and the answer (SASL_AUTHENTICATION_FAILED) is held back for the failed-login delay first.
     Failed,
 }
 
@@ -119,7 +118,7 @@ pub(crate) enum RawEnd {
 /// Judges a raw token: the mechanism's own reply (empty for PLAIN, the server-first or server-final message for SCRAM),
 /// written back as a size-prefixed frame, or the end of the connection with nothing written. Kafka's
 /// `handleSaslToken` with the headers off: `evaluateResponse`, and a reply only when it is not null; a failure
-/// throws and the channel is closed (SEC-401).
+/// throws and the channel is closed.
 ///
 /// # Errors
 /// [`RawEnd`]: the connection is closed and nothing is written.

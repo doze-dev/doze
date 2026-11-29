@@ -13,6 +13,6 @@ empty: string,
  */
 phrases: Array<string>, 
 /**
- * The state's name when the page is in one the boards name (`Nothing yet`, `A busy minute`).
+ * The state's name when the page is in one the page names (`Nothing yet`, `A busy minute`).
  */
 state: string | null, };

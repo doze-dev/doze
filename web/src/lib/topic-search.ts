@@ -1,4 +1,4 @@
-// The typed search params of the Topics pages (slice R1a): every filter is in the address, so Back, a reload and a shared
+// The typed search params of the Topics pages: every filter is in the address, so Back, a reload and a shared
 // link all show the same page. Parsed by hand like `search.ts` (no schema library in the main chunk): a value that is not one
 // of the allowed ones is dropped, never shown.
 import { shortText } from "./search";
@@ -9,13 +9,13 @@ export function whole(raw: unknown): number | undefined {
   return Number.isSafeInteger(n) && n >= 0 ? n : undefined;
 }
 
-/** `dialog` and `name` are for R1b (Create topic, with a name to start from). */
+/** `dialog` and `name` are for the Create topic page, with a name to start from). */
 export type TopicsSearch = { q?: string; internal?: true; dialog?: string; name?: string };
 export function topicsSearch(s: Record<string, unknown>): TopicsSearch {
   return { dialog: shortText(s.dialog, 32), name: shortText(s.name, 249), q: shortText(typeof s.q === "number" ? String(s.q) : s.q, 249), internal: s.internal === true || s.internal === 1 || s.internal === "1" || s.internal === "true" ? true : undefined };
 }
 
-/** The overlays of a topic's pages (R1b mounts them): `?dialog=produce`. */
+/** The overlays of a topic's pages (`writes/overlays.tsx` mounts them): `?dialog=produce`. */
 export type TopicSearch = { dialog?: string };
 export function topicSearch(s: Record<string, unknown>): TopicSearch {
   return { dialog: shortText(s.dialog, 32) };

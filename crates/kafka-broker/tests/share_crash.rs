@@ -1,4 +1,4 @@
-//! A share group's records across a stop (docs/port/behaviours/share-groups.md, SG-50 to SG-53): what was acknowledged or
+//! A share group's records across a stop: what was acknowledged or
 //! archived is never delivered again, what was released comes back with the deliveries it had, and what was only acquired
 //! comes back as if it had not been (Kafka writes no acquisition: a lock does not outlive the broker, at-least-once). The
 //! disk is the simulated one, stopped after each operation of an acknowledgement in turn, then the process killed (the disk

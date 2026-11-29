@@ -1,4 +1,4 @@
-//! STR-70 to STR-74: who may commit and fetch a streams group's offsets (`StreamsGroup.validateOffsetCommit`,
+//! Who may commit and fetch a streams group's offsets (`StreamsGroup.validateOffsetCommit`,
 //! `validateOffsetFetch`).
 
 use kafka_wire::ResponseError as E;

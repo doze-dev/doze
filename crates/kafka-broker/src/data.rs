@@ -1,4 +1,4 @@
-//! The user in control of their data (docs/port/data-control.md): what is using the disk and why, and three ways to give it
+//! The user in control of their data: what is using the disk and why, and three ways to give it
 //! back.
 //!
 //! - [`Broker::data_usage`]: the data directory by kind (topics, the metadata store, anything else), each topic's bytes and

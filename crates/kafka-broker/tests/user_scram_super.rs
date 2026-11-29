@@ -1,4 +1,4 @@
-//! AlterUserScramCredentials and the super users (SEC-190, SEC-D70): on a broker that allows everything by default, any
+//! AlterUserScramCredentials and the super users: on a broker that allows everything by default, any
 //! logged-in user holds ALTER on the cluster, so without this rule one could replace or delete the credential of a
 //! super user and log in as it.
 #![allow(
@@ -150,7 +150,7 @@ async fn others_are_still_managed_by_anyone_and_a_broker_without_super_users_is_
 
 #[tokio::test]
 async fn a_super_user_configured_at_start_stays_refused_to_everyone() {
-    // SEC-D50 first: the bootstrap rule is judged before the super-user rule, and it holds for super users too.
+    // The bootstrap rule first: it is judged before the super-user rule, and it holds for super users too.
     let users = bootstrap_users(&[("root", "root-secret")]);
     let rig = rig_with(|c| {
         open_with_supers(c);

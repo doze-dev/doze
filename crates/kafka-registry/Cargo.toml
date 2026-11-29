@@ -15,7 +15,7 @@ workspace = true
 # The registry served over TLS with the broker's certificate (`--schema-registry-tls`). Off by default, like the broker's.
 tls = ["dep:tokio-rustls"]
 
-# Every dependency below is already in the default doze-kafka build (docs/port/phase10.md, "Weight"): the registry adds
+# Every dependency below is already in the default doze-kafka build: the registry adds
 # no package of its own. The schema languages are written here, not taken from apache-avro (+35 packages), protox and
 # prost-reflect (+25) or jsonschema (+76).
 [dependencies]

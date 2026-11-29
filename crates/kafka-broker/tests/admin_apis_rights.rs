@@ -1,4 +1,4 @@
-//! UpdateFeatures (ADM-15) and the right each admin API of debt K3 asks (SEC-341 to SEC-346). Held to real Kafka 4.4.0 by
+//! UpdateFeatures and the right each admin API asks. Held to real Kafka 4.4.0 by
 //! `crates/kafka-wire/examples/oracle_admin`.
 #![allow(
     clippy::unwrap_used,
@@ -106,7 +106,7 @@ async fn feature_updates_are_checked_as_kafka_checks_them_and_levels_do_not_move
         why.unwrap()
             .contains("Unsupported metadata.version downgrade from 33 to 22")
     );
-    // A change Kafka would make is refused here (ADM-D9).
+    // A change Kafka would make is refused here.
     let (code, why, _) = features(
         &rig,
         &me,
@@ -239,7 +239,7 @@ async fn each_admin_api_asks_kafkas_right_and_refuses_in_kafkas_shape() {
         panic!()
     };
     assert_eq!(r.error_code, 0);
-    // ALTER implies DESCRIBE (SEC-20), so the list is open to bob now.
+    // ALTER implies DESCRIBE, so the list is open to bob now.
     let Response::ListPartitionReassignments(r) = rig
         .ask_as(
             &bob,

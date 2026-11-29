@@ -1,6 +1,5 @@
-//! The three Groups writes over a real broker in the same process, with real members (the rules CON-208 to CON-210 that drove
-//! the server-rendered pages before R5): Delete group and Delete offsets done or refused in Kafka's name, number and words, and
-//! a caller on an ACL-on broker refused as a client would be.
+//! The three Groups writes over a real broker in the same process, with real members: Delete group and Delete offsets
+//! done or refused in Kafka's name, number and words, and a caller on an ACL-on broker refused as a client would be.
 #![allow(
     clippy::too_many_lines,
     clippy::unwrap_used,
@@ -47,7 +46,7 @@ async fn ok(app: &Router, path: &str) -> Value {
     v
 }
 
-/// CON-208: DeleteGroups on a group with a member is refused as NON_EMPTY_GROUP (68) in Kafka's words; an empty group is
+/// DeleteGroups on a group with a member is refused as NON_EMPTY_GROUP (68) in Kafka's words; an empty group is
 /// deleted and is then no group.
 #[tokio::test]
 async fn deleting_a_group_is_refused_with_members_and_done_when_empty() {
@@ -71,7 +70,7 @@ async fn deleting_a_group_is_refused_with_members_and_done_when_empty() {
     w.stop().await;
 }
 
-/// CON-209: OffsetDelete on an empty group forgets the commits; on a topic a member is subscribed to Kafka answers
+/// OffsetDelete on an empty group forgets the commits; on a topic a member is subscribed to Kafka answers
 /// GROUP_SUBSCRIBED_TO_TOPIC (86) and the commit stays.
 #[tokio::test]
 async fn deleting_offsets_forgets_them_and_a_subscribed_topic_is_refused() {
@@ -139,7 +138,7 @@ async fn a_reset_and_the_topics_in_use_work_where_offsets_go_by_topic_id() {
     w.stop().await;
 }
 
-/// CON-210: with ACLs on, a caller that may only DESCRIBE a group is refused a reset and a delete with
+/// With ACLs on, a caller that may only DESCRIBE a group is refused a reset and a delete with
 /// GROUP_AUTHORIZATION_FAILED (30), and a group it may not describe is the 404 of no group.
 #[tokio::test]
 async fn on_a_broker_with_acls_a_caller_without_the_right_is_refused_as_a_client_would_be() {

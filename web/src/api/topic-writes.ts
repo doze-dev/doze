@@ -1,4 +1,4 @@
-// The topic writes and the Config tab (slice R1b): the form previews (GETs the dialogs refetch as a person types, so the
+// The topic writes and the Config tab: the form previews (GETs the dialogs refetch as a person types, so the
 // call, the teaching and a button's label are the server's words) and the writes (form-encoded POSTs, as the classic
 // forms post). After a write every page query is marked stale, so the pages behind the overlay show the new state at once
 // (and the others when they are next shown); the form previews no dialog shows are dropped (afterWrite).
@@ -41,7 +41,7 @@ export async function post<T>(path: string, fields: Record<string, string> | [st
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams(fields).toString(),
   });
-  // Every answer to a write is a 200 with an `outcome` (as R2's group writes): a refused or invalid one is thrown here, so
+  // Every answer to a write is a 200 with an `outcome` (as the group writes): a refused or invalid one is thrown here, so
   // a mutation's error is Kafka's words and its state (`detail`). Its status says which: 422 refused, 400 invalid.
   if (isRefused(body)) throw new ApiFailure(body.outcome === "refused" ? 422 : 400, body);
   return body as T;
@@ -68,7 +68,7 @@ export function afterWrite(qc: QueryClient) {
   return qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== FORM });
 }
 
-/** A form GET: `{missing}` (no such topic or config, a 200 as R1a's lookups) is thrown as an ApiFailure with its words. */
+/** A form GET: `{missing}` (no such topic or config, a 200 as the topic lookups) is thrown as an ApiFailure with its words. */
 export async function lookup<T>(path: string, signal: AbortSignal): Promise<T> {
   const body = await api<T | { missing: { code: string; message: string } }>(path, {}, signal);
   if (body && typeof body === "object" && "missing" in body) throw new ApiFailure(404, body.missing);
@@ -124,7 +124,7 @@ export function useConfigResetForm(topic: string, q: string, enabled: boolean) {
   return useForm<ConfigResetForm>("config-reset", topic, topicPath(topic, "/config/reset"), q, enabled);
 }
 
-/** The Config tab: a snapshot with no refresh control (live-design.md's table: Config is "Snapshot, no control"). */
+/** The Config tab: a snapshot with no refresh control. */
 export function useConfigTab(topic: string) {
   return useQuery({
     queryKey: writeKeys.config(topic),

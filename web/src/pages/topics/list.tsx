@@ -1,4 +1,4 @@
-// The Topics list (boards topics-list, topics-filtered, topics-none; classic pages/topics/list.rs): the filter and the
+// The Topics list: the filter and the
 // internal toggle are in the address; the table is a DataTable with stable ids; the state is chosen by the data.
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
@@ -30,7 +30,7 @@ import { useMinWidth } from "../r4/bits";
 import { TopicsOverlays } from "./overlays";
 import { policyWord } from "./words";
 
-/** The small line under a topic's name (classic `sub_line`). */
+/** The small line under a topic's name. */
 export function subLine(r: TopicRow): string | null {
   if (r.internal) return "read only · the group coordinator's name for where commits live";
   if (r.empty) return "empty: no records yet";

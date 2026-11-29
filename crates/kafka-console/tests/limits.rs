@@ -1,4 +1,4 @@
-//! What one console connection may cost (audit A12), over real sockets: a head that never completes, a connection that
+//! What one console connection may cost, over real sockets: a head that never completes, a connection that
 //! says nothing, a body that never arrives, a cap on connections and a cap on event streams, and the slots coming back.
 #![allow(
     clippy::unwrap_used,

@@ -1,4 +1,4 @@
-// The Live tail page's stream (CON-809, CON-1583): opened when a person chose what to follow, read over fetch (the proof
+// The Live tail page's stream: opened when a person chose what to follow, read over fetch (the proof
 // header), at the pace they chose; rows merged by a stable key (topic, partition, offset), the newest 200 on screen and 500
 // held while they read; a dropped connection, a pause or a hidden tab goes on from the cursor of the last batch, so nothing
 // comes twice and nothing written meanwhile is missed (within the server's bounds: a partition far behind is skipped ahead,

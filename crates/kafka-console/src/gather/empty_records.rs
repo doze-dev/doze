@@ -1,4 +1,4 @@
-//! The topic page's Empty (CON-1590): what it removes per partition, who falls below the new start, then one DeleteRecords
+//! The topic page's Empty: what it removes per partition, who falls below the new start, then one DeleteRecords
 //! call of every partition to its high watermark, and (when asked) each group moved to the new start.
 
 use std::collections::BTreeMap;

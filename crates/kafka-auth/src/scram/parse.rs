@@ -3,7 +3,7 @@
 //!
 //! Neither pattern can match across a comma, so a message is cut at its commas and each field judged alone.
 //! Every class in them is inside `\x01-\x7F`, so one byte outside that range, a NUL included, refuses the whole
-//! message, wherever it is. What is accepted, and why, is in `docs/port/behaviours/security.md` (SEC-40 and on).
+//! message, wherever it is.
 
 use crate::crypto::base64;
 

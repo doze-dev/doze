@@ -53,7 +53,7 @@ async fn served(rig: &support::Rig) -> BTreeSet<i64> {
     out
 }
 
-/// CON-501: the verdict the page shows is the planner's, and a round then does what it said: due means a round ran and
+/// The verdict the page shows is the planner's, and a round then does what it said: due means a round ran and
 /// replaced segments, not due means nothing changed.
 #[tokio::test]
 async fn the_verdict_is_what_the_cleaner_then_does() {
@@ -125,7 +125,7 @@ async fn agree(rig: &support::Rig) -> (bool, kafka_broker::Compaction) {
     (due, ac)
 }
 
-/// CON-502: the ruler is drawn from a real compacted partition: what is in a gap is exactly what a consumer no longer gets.
+/// The ruler is drawn from a real compacted partition: what is in a gap is exactly what a consumer no longer gets.
 #[tokio::test]
 async fn the_gaps_are_exactly_the_offsets_the_cleaner_removed() {
     let rig = rig();
@@ -159,7 +159,7 @@ async fn the_gaps_are_exactly_the_offsets_the_cleaner_removed() {
     assert_eq!((facts.start, facts.end, facts.last_stable), (0, 60, 60));
 }
 
-/// CON-503: a deletion a round kept is listed with the time it goes; a delete-policy topic has no cleaner side.
+/// A deletion a round kept is listed with the time it goes; a delete-policy topic has no cleaner side.
 #[tokio::test]
 async fn a_kept_deletion_is_listed_with_its_horizon() {
     let rig = rig();
@@ -193,7 +193,7 @@ async fn a_kept_deletion_is_listed_with_its_horizon() {
     assert!(t.goes_after_ms - t.written_ms >= 86_000_000);
 }
 
-/// CON-504: retention's side: the broker's own rule says how many segments the next pass deletes, and the pass is noted.
+/// Retention's side: the broker's own rule says how many segments the next pass deletes, and the pass is noted.
 #[tokio::test]
 async fn retention_says_what_the_next_pass_does_and_what_the_last_one_did() {
     let rig = rig();
@@ -237,7 +237,7 @@ async fn retention_says_what_the_next_pass_does_and_what_the_last_one_did() {
     assert!(r.moved_at_ms.is_some());
 }
 
-/// CON-505: a partition never written has nothing: no files, one honest empty answer, and looking opens nothing.
+/// A partition never written has nothing: no files, one honest empty answer, and looking opens nothing.
 #[tokio::test]
 async fn an_empty_partition_says_so_and_looking_opens_nothing() {
     let rig = rig();
@@ -261,7 +261,7 @@ async fn an_empty_partition_says_so_and_looking_opens_nothing() {
     let again = view.log_facts(&console(), "e", 1).await.unwrap();
     assert!(again.never_written);
     assert_eq!(rig.broker.open_partitions(), 1);
-    // J234: an append that asks to be durable is acknowledged after its flush, so the log is on disk to its end.
+    // An append that asks to be durable is acknowledged after its flush, so the log is on disk to its end.
     rig.produce(-1, "e", 0, records(1)).await;
     let durable = view.log_facts(&console(), "e", 0).await.unwrap();
     assert_eq!(durable.durability.flushed_through, Some(3));
@@ -271,7 +271,7 @@ async fn an_empty_partition_says_so_and_looking_opens_nothing() {
     );
 }
 
-/// CON-505b: a partition closed to make room is looked at from its files and let go again.
+/// A partition closed to make room is looked at from its files and let go again.
 #[tokio::test]
 async fn a_closed_partition_is_looked_at_and_closed_again() {
     let rig = rig_with(|c| c.max_open_partitions = 1);
@@ -294,7 +294,7 @@ async fn a_closed_partition_is_looked_at_and_closed_again() {
     assert_eq!(rig.broker.open_partitions(), 0, "and it is closed again");
 }
 
-/// CON-506: Describe is the right, and a partition that is not there is no partition.
+/// Describe is the right, and a partition that is not there is no partition.
 #[tokio::test]
 async fn the_view_obeys_describe_and_does_not_say_which_partitions_exist() {
     let made = rig();
@@ -313,7 +313,7 @@ async fn the_view_obeys_describe_and_does_not_say_which_partitions_exist() {
     assert!(view.producers(&console(), "s", -1).await.is_none());
 }
 
-/// J242: the verdict on a `compact,delete` log whose start DeleteRecords moved past an open transaction is the planner's own:
+/// The verdict on a `compact,delete` log whose start DeleteRecords moved past an open transaction is the planner's own:
 /// the transaction's first offset, which lies before the log start, still holds cleaning back, as the cleaner reads it.
 #[tokio::test]
 async fn a_start_moved_past_an_open_transaction_is_judged_as_the_cleaner_judges_it() {

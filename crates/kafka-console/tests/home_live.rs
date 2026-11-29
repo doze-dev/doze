@@ -1,4 +1,4 @@
-//! Home as the API answers it (audit A13) and what it may and may not dial (audit A2), on a real broker.
+//! Home as the API answers it and what it may and may not dial, on a real broker.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -236,7 +236,7 @@ async fn a_result_is_reused_until_it_is_old_and_callers_at_once_share_one_set_of
 async fn a_probe_against_a_black_hole_finishes_in_its_deadline_and_a_result_that_claims_nothing_is_not_reused()
  {
     use kafka_console::probe::{ADVERTISED_DEADLINE, DEADLINE, LISTENER_DEADLINE};
-    // The documented numbers (CON-11): a dial of the listener 700 ms, of the advertised address 1 s, the whole 1.5 s.
+    // The documented numbers: a dial of the listener 700 ms, of the advertised address 1 s, the whole 1.5 s.
     assert_eq!(LISTENER_DEADLINE, Duration::from_millis(700));
     assert_eq!(ADVERTISED_DEADLINE, Duration::from_millis(1000));
     assert_eq!(DEADLINE, Duration::from_millis(1500));

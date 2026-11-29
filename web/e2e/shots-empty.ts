@@ -1,4 +1,4 @@
-// Screenshots of a topic's Empty dialog (CON-1590) in light and dark: the preview with a group below the new start, the done
+// Screenshots of a topic's Empty dialog in light and dark: the preview with a group below the new start, the done
 // state, and a topic that only compacts. Makes its own topics through the Kafka protocol.
 //   bun --bun shots-empty.ts <console url> <kafka> <out dir>
 import { chromium } from "@playwright/test";

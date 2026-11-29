@@ -37,7 +37,7 @@ pub(crate) fn all(cfg: &Config, out: &mut BTreeMap<String, String>) {
     one::<crate::tail::TailCount>(cfg, out);
     one::<crate::tail::TailRecord>(cfg, out);
     one::<crate::tail::TopicsTailBatch>(cfg, out);
-    // The topic page's Empty (CON-1590).
+    // The topic page's Empty.
     one::<crate::api::topic_admin::EmptyRecordsForm>(cfg, out);
     one::<crate::api::topic_admin::RecordsEmptiedAnswer>(cfg, out);
     one::<crate::empty_records::EmptyRecordsView>(cfg, out);

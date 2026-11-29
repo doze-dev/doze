@@ -1,4 +1,4 @@
-//! The TLS flags: `--tls-cert` and `--tls-key`, both or neither, checked in the Go edition's words.
+//! The TLS flags: `--tls-cert` and `--tls-key`, both or neither, checked before the broker starts.
 //!
 //! In a build without the `tls` feature they are refused, naming the feature: a broker that ignored them would
 //! send in the clear.
@@ -44,7 +44,7 @@ pub(super) fn load(cert: Option<&String>, key: Option<&String>) -> Result<Loaded
     Ok(())
 }
 
-/// What to say at start about the key file: it is warned about if group or others can read it (SEC-193), as the users
+/// What to say at start about the key file: it is warned about if group or others can read it, as the users
 /// file is, because whoever reads it can pose as this broker.
 #[cfg(feature = "tls")]
 pub(super) fn key_warning(key: Option<&std::path::PathBuf>) -> Option<String> {

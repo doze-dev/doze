@@ -1,4 +1,4 @@
-//! doze's own routes under `/_doze/`: not Confluent paths, and listed as such (docs/port/behaviours/registry.md). They ask
+//! doze's own routes under `/_doze/`: not Confluent paths, and listed as such. They ask
 //! for the same credentials as every route.
 
 use std::sync::PoisonError;

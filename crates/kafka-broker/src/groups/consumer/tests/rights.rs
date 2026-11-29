@@ -1,4 +1,4 @@
-//! A member's rights as the group sees them (SEC-230 to SEC-233): a change of right or of principal takes effect at the
+//! A member's rights as the group sees them: a change of right or of principal takes effect at the
 //! very heartbeat, inside the assignment interval, and what is taken away is given up inside the rebalance timeout.
 
 use std::collections::BTreeSet;

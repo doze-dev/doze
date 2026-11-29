@@ -20,7 +20,7 @@ use support::api_get;
 use support_access::{form, new_acl, secrets, secured, start};
 use support_write::{page, post_form};
 
-/// CON-563: the console is a super user, so an ACL never stops it: a broker that denies by default still shows its page.
+/// The console is a super user, so an ACL never stops it: a broker that denies by default still shows its page.
 #[tokio::test]
 async fn the_console_is_a_super_user_so_a_denying_broker_still_shows_its_page() {
     let s = secured("acc-super", false).await;
@@ -50,7 +50,7 @@ async fn the_console_is_a_super_user_so_a_denying_broker_still_shows_its_page() 
     s.w.stop().await;
 }
 
-/// CON-564: no secret of a credential is anywhere: not in an answer of the API (reads and writes), or a Debug.
+/// No secret of a credential is anywhere: not in an answer of the API (reads and writes), or a Debug.
 #[tokio::test]
 async fn no_planted_password_salt_or_key_is_in_any_page_fragment_stream_or_debug() {
     let s = secured("acc-secret", true).await;

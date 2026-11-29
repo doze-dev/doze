@@ -1,5 +1,5 @@
 //! What the topic pages learn from the request recorder (over a real broker, with real requests through it): "written by" on
-//! the topics list and a topic's page (debt J23, J160), and a producer's epoch history on the Producers tab (J236).
+//! the topics list and a topic's page, and a producer's epoch history on the Producers tab.
 #![allow(
     clippy::too_many_lines,
     clippy::unwrap_used,
@@ -17,7 +17,7 @@ mod support_write;
 use kafka_wire::messages::*;
 use support_live::*;
 
-/// J23, J160: "written by" on the topics list and a topic's page is the clients the tape saw produce to it, newest first;
+/// "Written by" on the topics list and a topic's page is the clients the tape saw produce to it, newest first;
 /// a refused Produce wrote nothing, so its client is not a writer.
 #[tokio::test]
 async fn the_topics_list_and_a_topic_say_who_the_tape_saw_write_to_them() {
@@ -88,7 +88,7 @@ async fn the_topics_list_and_a_topic_say_who_the_tape_saw_write_to_them() {
     w.stop().await;
 }
 
-/// J236: the producer's epochs are the InitProducerId answers the tape holds for its id, oldest first, each with when and
+/// The producer's epochs are the InitProducerId answers the tape holds for its id, oldest first, each with when and
 /// which client; the Producers answer carries them beside what DescribeProducers says.
 #[tokio::test]
 async fn a_producer_says_the_epochs_the_tape_saw_it_given() {
@@ -150,7 +150,7 @@ async fn a_producer_says_the_epochs_the_tape_saw_it_given() {
         .map(|e| e["at_ms"].as_i64().unwrap())
         .collect();
     assert!(at[0] < at[1], "{at:?}");
-    // J237: the groups whose offsets the transaction staged, which DescribeTransactions does not say, are the AddOffsetsToTxn
+    // The groups whose offsets the transaction staged, which DescribeTransactions does not say, are the AddOffsetsToTxn
     // the tape saw for it (a refused one stages nothing).
     let (_, t) = support_api::get(&app, "/api/v1/topics/orders/transactions/orders-eos").await;
     assert_eq!(t["staged"], serde_json::json!([]), "{t}");

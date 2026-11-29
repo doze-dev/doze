@@ -1,5 +1,5 @@
 //! A classic group becoming a consumer group and a consumer group becoming a classic one again carry each member's
-//! rights with it, and the group's subscribed set counts only what its members may have (SEC-232, SEC-234).
+//! rights with it, and the group's subscribed set counts only what its members may have.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,

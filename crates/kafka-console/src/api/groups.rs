@@ -1,7 +1,8 @@
-//! The JSON API of the Groups pages (slice R2): the list, one group with its lag, its story, the requests that touched it,
+//! The JSON API of the Groups pages: the list, one group with its lag, its story, the requests that touched it,
 //! and the three writes (reset offsets, delete the group, delete offsets) with what their dialogs show before anything is
-//! sent. The data is the classic console's own (`gather::groups`, `gather::group`, `gather::story`; the requests that touched a group are the Live slice's `/api/v1/live/group-wire`);
-//! a write goes through the same `Source` call as the classic form and answers Kafka's refusal in Kafka's words.
+//! sent. The data comes from `gather::groups`, `gather::group` and `gather::story` (the requests that touched a group
+//! are the Live page's `/api/v1/live/group-wire`); a write goes through a `Source` call and answers Kafka's refusal in
+//! Kafka's words.
 //!
 //! A group's id is hostile input: it reaches the broker as a protocol string and comes back as JSON text, never as markup.
 

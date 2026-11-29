@@ -1,4 +1,4 @@
-//! Slice R1b: the JSON API of the Config tab over a real broker in this process: the rows and their words, Check, Save,
+//! The JSON API of the Config tab over a real broker in this process: the rows and their words, Check, Save,
 //! a list, the two lags, a refused value and Reset, each the IncrementalAlterConfigs the classic pages send.
 #![allow(
     clippy::too_many_lines,
@@ -17,7 +17,7 @@ use axum::http::StatusCode;
 use support_api::{api, get, post};
 use support_write::world;
 
-/// CON-1157, CON-1158, CON-1159: the Config tab lists every config with its words; Check changes nothing and Save does;
+/// The Config tab lists every config with its words; Check changes nothing and Save does;
 /// a list appends; the two lags go together and min above max is refused with what would pass; a value Kafka will not take
 /// is INVALID_CONFIG in its words; Reset deletes the topic's value.
 #[tokio::test]
@@ -123,7 +123,7 @@ async fn the_config_tab_edits_checks_saves_appends_and_resets() {
     w.stop().await;
 }
 
-/// J124: resetting a key that decides when a segment rolls says what that does to the log there is: the sealed segments keep
+/// Resetting a key that decides when a segment rolls says what that does to the log there is: the sealed segments keep
 /// their size, the active one of each partition rolls by the value after; the other keys say nothing of segments.
 #[tokio::test]
 async fn a_reset_of_segment_bytes_says_which_segments_keep_their_size() {
@@ -153,7 +153,7 @@ async fn a_reset_of_segment_bytes_says_which_segments_keep_their_size() {
     w.stop().await;
 }
 
-/// J121: a save of a key the cleaner reads says what its planner makes of the log now, under the new value, in the Log tab's
+/// A save of a key the cleaner reads says what its planner makes of the log now, under the new value, in the Log tab's
 /// words; a key it does not read says nothing of the cleaner.
 #[tokio::test]
 async fn a_saved_cleaner_key_says_what_the_planner_makes_of_the_log_now() {

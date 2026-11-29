@@ -1,0 +1,174 @@
+kind	round	metric	value
+setup	0	doze_binary	/private/tmp/claude-501/-Users-srini-Code-doze-dev/014d8981-fa59-41b3-a494-fc4a4035c0bb/scratchpad/rel025/doze-kafka_0.2.5_darwin_arm64/doze-kafka doze-kafka 0.2.5 sha256 32dfcb389c9c6aa3
+setup	0	apache_kafka	4.4.0, KRaft combined, its defaults, openjdk version "21.0.13" 2026-10-20 LTS
+setup	0	machine	Apple M5 Max, 18 cores, 36 GB
+setup	0	sizes	doze 5305744 B; kafka tgz 135295923 B, unpacked 137772 KB, jdk 343164 KB
+apache	1	load	4.68
+apache	1	ready_ms	1744
+apache	1	idle_rss_kb	84992
+apache	1	idle_threads	122
+apache	1	idle_cpu_s_per_min	.97
+apache	1	idle_switches_per_min	15579
+apache	1	write_latency_acks_all	p50 119.458µs p99 529.541µs max 6.53775ms
+apache	1	write_latency_acks_1	p50 81.459µs p99 305.708µs max 2.786875ms
+apache	1	e2e_latency_acks_all	p50 282µs p99 1.114ms max 10.082ms
+apache	1	group_first_record	p50 3.011675292s max 3.803309833s
+apache	1	apps_cpu_s	6.43
+apache	1	apps_switches	87989
+apache	1	apps_threads_max	126
+apache	1	apps_rss_peak_kb	249904
+apache	1	produce_1kb_acks1	1001791
+apache	1	consume_1kb	1078357
+apache	1	produce_1kb_acksall	1250507
+apache	1	produce_100b_acks1	4656607
+apache	1	consume_100b	6881121
+apache	1	bulk_cpu_s	.57
+apache	1	bulk_rss_peak_kb	470240
+apache	1	after_rss_kb	91904
+apache	1	after_threads	125
+apache	1	topics_3000_partitions	85.27625ms
+apache	1	many_partitions_rss_kb	234176
+apache	1	data_on_disk_kb	1050240
+apache	1	restart_ready_ms	13003
+apache	1	restart_rss_kb	517392
+doze	1	load	4.55
+doze	1	ready_ms	43
+doze	1	idle_rss_kb	4208
+doze	1	idle_threads	3
+doze	1	idle_cpu_s_per_min	0
+doze	1	idle_switches_per_min	14
+doze	1	write_latency_acks_all	p50 43.542µs p99 84.458µs max 578.625µs
+doze	1	write_latency_acks_1	p50 41.458µs p99 97.333µs max 269.041µs
+doze	1	e2e_latency_acks_all	p50 225µs p99 696µs max 3.182ms
+doze	1	group_first_record	p50 205.350708ms max 214.135792ms
+doze	1	apps_cpu_s	1.09
+doze	1	apps_switches	42586
+doze	1	apps_threads_max	6
+doze	1	apps_rss_peak_kb	8848
+doze	1	produce_1kb_acks1	1081141
+doze	1	consume_1kb	1812758
+doze	1	produce_1kb_acksall	1424078
+doze	1	produce_100b_acks1	6481198
+doze	1	consume_100b	10383160
+doze	1	bulk_cpu_s	.27
+doze	1	bulk_rss_peak_kb	26832
+doze	1	after_rss_kb	5248
+doze	1	after_threads	3
+doze	1	topics_3000_partitions	239.585208ms
+doze	1	many_partitions_rss_kb	7424
+doze	1	data_on_disk_kb	505692
+doze	1	restart_ready_ms	39
+doze	1	restart_rss_kb	6912
+apache	2	load	3.63
+apache	2	ready_ms	1440
+apache	2	idle_rss_kb	87696
+apache	2	idle_threads	122
+apache	2	idle_cpu_s_per_min	.98
+apache	2	idle_switches_per_min	15239
+apache	2	write_latency_acks_all	p50 95.625µs p99 439.166µs max 20.368833ms
+apache	2	write_latency_acks_1	p50 85.667µs p99 230µs max 1.37625ms
+apache	2	e2e_latency_acks_all	p50 279µs p99 1.816ms max 16.931ms
+apache	2	group_first_record	p50 3.012364833s max 3.848091834s
+apache	2	apps_cpu_s	5.56
+apache	2	apps_switches	68836
+apache	2	apps_threads_max	125
+apache	2	apps_rss_peak_kb	285648
+apache	2	produce_1kb_acks1	817949
+apache	2	consume_1kb	1031356
+apache	2	produce_1kb_acksall	1212182
+apache	2	produce_100b_acks1	5341400
+apache	2	consume_100b	6747745
+apache	2	bulk_cpu_s	.61
+apache	2	bulk_rss_peak_kb	513856
+apache	2	after_rss_kb	82944
+apache	2	after_threads	125
+apache	2	topics_3000_partitions	75.584375ms
+apache	2	many_partitions_rss_kb	431904
+apache	2	data_on_disk_kb	979136
+apache	2	restart_ready_ms	12968
+apache	2	restart_rss_kb	564448
+doze	2	load	4.53
+doze	2	ready_ms	58
+doze	2	idle_rss_kb	4192
+doze	2	idle_threads	3
+doze	2	idle_cpu_s_per_min	0
+doze	2	idle_switches_per_min	26
+doze	2	write_latency_acks_all	p50 40.833µs p99 85.041µs max 682.333µs
+doze	2	write_latency_acks_1	p50 41.292µs p99 75.083µs max 963.833µs
+doze	2	e2e_latency_acks_all	p50 227µs p99 8.557ms max 46.382ms
+doze	2	group_first_record	p50 204.312167ms max 206.761ms
+doze	2	apps_cpu_s	1.23
+doze	2	apps_switches	42036
+doze	2	apps_threads_max	6
+doze	2	apps_rss_peak_kb	8832
+doze	2	produce_1kb_acks1	600021
+doze	2	consume_1kb	1924708
+doze	2	produce_1kb_acksall	1686441
+doze	2	produce_100b_acks1	4099920
+doze	2	consume_100b	10490029
+doze	2	bulk_cpu_s	.28
+doze	2	bulk_rss_peak_kb	24368
+doze	2	after_rss_kb	17264
+doze	2	after_threads	3
+doze	2	topics_3000_partitions	228.06ms
+doze	2	many_partitions_rss_kb	5824
+doze	2	data_on_disk_kb	505772
+doze	2	restart_ready_ms	36
+doze	2	restart_rss_kb	6912
+apache	3	load	3.13
+apache	3	ready_ms	1376
+apache	3	idle_rss_kb	97792
+apache	3	idle_threads	122
+apache	3	idle_cpu_s_per_min	1.03
+apache	3	idle_switches_per_min	15181
+apache	3	write_latency_acks_all	p50 120.541µs p99 2.430292ms max 24.657333ms
+apache	3	write_latency_acks_1	p50 99.875µs p99 349.875µs max 5.303417ms
+apache	3	e2e_latency_acks_all	p50 292µs p99 1.248ms max 8.332ms
+apache	3	group_first_record	p50 3.012991209s max 3.744099833s
+apache	3	apps_cpu_s	5.26
+apache	3	apps_switches	68911
+apache	3	apps_threads_max	125
+apache	3	apps_rss_peak_kb	251632
+apache	3	produce_1kb_acks1	931573
+apache	3	consume_1kb	963453
+apache	3	produce_1kb_acksall	759646
+apache	3	produce_100b_acks1	4146784
+apache	3	consume_100b	6491638
+apache	3	bulk_cpu_s	.69
+apache	3	bulk_rss_peak_kb	472624
+apache	3	after_rss_kb	337984
+apache	3	after_threads	125
+apache	3	topics_3000_partitions	79.981792ms
+apache	3	many_partitions_rss_kb	389584
+apache	3	data_on_disk_kb	1019624
+apache	3	restart_ready_ms	12981
+apache	3	restart_rss_kb	564640
+doze	3	load	3.84
+doze	3	ready_ms	46
+doze	3	idle_rss_kb	4240
+doze	3	idle_threads	3
+doze	3	idle_cpu_s_per_min	0
+doze	3	idle_switches_per_min	12
+doze	3	write_latency_acks_all	p50 43.125µs p99 94.375µs max 270.25µs
+doze	3	write_latency_acks_1	p50 42.916µs p99 104.292µs max 526.042µs
+doze	3	e2e_latency_acks_all	p50 219µs p99 566µs max 2.415ms
+doze	3	group_first_record	p50 205.253ms max 212.678125ms
+doze	3	apps_cpu_s	1.05
+doze	3	apps_switches	43502
+doze	3	apps_threads_max	6
+doze	3	apps_rss_peak_kb	8512
+doze	3	produce_1kb_acks1	1787118
+doze	3	consume_1kb	1913931
+doze	3	produce_1kb_acksall	3247660
+doze	3	produce_100b_acks1	6595008
+doze	3	consume_100b	10558798
+doze	3	bulk_cpu_s	.23
+doze	3	bulk_rss_peak_kb	26992
+doze	3	after_rss_kb	7840
+doze	3	after_threads	3
+doze	3	topics_3000_partitions	232.358625ms
+doze	3	many_partitions_rss_kb	7168
+doze	3	data_on_disk_kb	505764
+doze	3	restart_ready_ms	30
+doze	3	restart_rss_kb	6976
+setup	0	done	2026-11-28 19:28:35 load 2.88

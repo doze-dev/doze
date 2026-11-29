@@ -1,5 +1,5 @@
-// Helpers of the Settings, Access and Lab specs (slice R4): the broker's Kafka address, a client with traffic, the API with the
-// console's proof, and the checks every page of the slice must pass.
+// Helpers of the Settings, Access and Lab specs: the broker's Kafka address, a client with traffic, the API with the
+// console's proof, and the checks every one of these pages must pass.
 import type { APIRequestContext, Page } from "@playwright/test";
 import { Kafka, logLevel, type Producer } from "kafkajs";
 import { cutHeaders, expect, overflowX } from "./fixtures";
@@ -79,7 +79,7 @@ export async function widths(page: Page) {
   await expect(page.locator("h1")).toHaveCount(1);
 }
 
-/** The page's words: no memory figure anywhere (owner, 2026-11-13). */
+/** The page's words: no memory figure anywhere. */
 export async function noMemory(page: Page) {
   const text = (await page.locator("body").innerText()).toLowerCase();
   for (const word of ["memory", "resident", "rss"]) expect(text, word).not.toContain(word);

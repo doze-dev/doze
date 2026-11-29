@@ -76,7 +76,8 @@ struct Adds {
 
 impl<F: Fs> Broker<F> {
     /// Appends each partition's batch to its log. `acks=0` is not answered (and a connection that cannot be told
-    /// it was refused is closed); `acks=1` is answered once the batch is written; `acks=-1` once it is flushed.
+    /// it was refused is closed); `acks=1` is answered once the batch is written; `acks=-1` too, or once it is flushed
+    /// with `--fsync-on-ack`.
     ///
     /// Before any batch is looked at the caller must be allowed: to WRITE the transactional id if any batch is
     /// transactional (53 on every partition if not), and to WRITE each topic (29 on that topic's partitions if not,

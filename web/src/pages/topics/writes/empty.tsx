@@ -1,4 +1,4 @@
-// Empty a topic from its page (CON-1590, CON-1591): every partition's records up to its high watermark in one DeleteRecords,
+// Empty a topic from its page: every partition's records up to its high watermark in one DeleteRecords,
 // as kafka-delete-records.sh sends it. The preview is the server's: what goes per partition, the groups whose commits fall
 // below the new start (each can be moved to it with the same write), what stays; the name typed to confirm; Kafka's refusal
 // before the button when the topic only compacts; the result in the same dialog.

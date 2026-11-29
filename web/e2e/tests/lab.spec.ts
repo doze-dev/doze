@@ -1,4 +1,4 @@
-// The Lab (slice R4) against the real binary with traffic: a Slow rule for one client slows its requests and counts them; a Fail
+// The Lab against the real binary with traffic: a Slow rule for one client slows its requests and counts them; a Fail
 // rule on Produce answers the client with the code; switch off and on; remove; the rehearsals that happen once; Compact now.
 import { choose, expect, test } from "./fixtures";
 import { apiGet, apiPost, kafkaAddress, noMemory, noNativeSelect, traffic, widths } from "./r4";
@@ -68,7 +68,7 @@ test("Lab: a Slow rule for one client slows its requests; the rule counts them; 
         { timeout: 20_000 },
       )
       .toBeGreaterThan(1);
-    // The open sheet keeps up by its own Refresh (CON-1343): the hits and the rows arrive without closing it or reloading.
+    // The open sheet keeps up by its own Refresh: the hits and the rows arrive without closing it or reloading.
     await expect
       .poll(
         async () => {
@@ -99,7 +99,7 @@ test("Lab: a Slow rule for one client slows its requests; the rule counts them; 
     await sw.click();
     await expect.poll(async () => (await apiGet(page.request, "/api/v1/lab")).home.active.find((r: { name: string }) => r.name === "Slow produce to orders")?.enabled).toBe(true);
 
-    // J156, J492: Live says a rehearsal is active, and shows its rows.
+    // Live says a rehearsal is active, and shows its rows.
     const ruleId = (await apiGet(page.request, "/api/v1/lab")).home.active.find((r: { name: string }) => r.name === "Slow produce to orders").id;
     await page.goto("/live");
     const banner = page.getByTestId("lab-active");
@@ -138,7 +138,7 @@ test("Lab: a Fail rule on Produce answers the producer with the code it names", 
     await page.getByRole("option", { name: "Fetch", exact: true }).click();
     await page.getByRole("option", { name: "Produce", exact: true }).click();
     await page.keyboard.press("Escape");
-    // The name is said once, as a chip; the field says how many (CON-1352).
+    // The name is said once, as a chip; the field says how many.
     await expect(form.getByRole("combobox", { name: "APIs" })).toHaveText(/^1 of \d+ APIs$/);
     await expect(form.getByTestId("multi-chips").first()).toHaveText("Produce");
     await form.getByRole("combobox", { name: "Client" }).click();

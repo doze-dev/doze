@@ -45,7 +45,7 @@ pub fn resource_name(scope: SettingsScope, node: i32) -> String {
     }
 }
 
-/// The call, as the boards draw it.
+/// The call, as the edit dialog shows it.
 #[must_use]
 pub fn call_lines(
     version: i16,

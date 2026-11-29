@@ -1,4 +1,4 @@
-//! J37: how the Messages answer reads, over a real broker in this process. A key is searched back from the end a thousand
+//! How the Messages answer reads, over a real broker in this process. A key is searched back from the end a thousand
 //! offsets at a time and says how much it looked at; a time finds each partition's first record at or after it; an offset is
 //! read from on every partition, each with its share of the page; the newest records are found again further back when a
 //! transaction's records are left out; a read stops at 4 MiB and still shows the newest records; aborted records stand as
@@ -137,7 +137,7 @@ async fn a_read_stops_at_four_mebibytes_and_says_so() {
     }
     let app = api(&w);
     // The newest 25 begin 4 MiB short of the end: what the bound left out is read again nearer the end, so the newest are
-    // shown (debt J37: the newest record was missing).
+    // shown (the newest record was once missing).
     let v = ok(&app, "/api/v1/topics/big/messages").await;
     assert_eq!(
         shown(&v),

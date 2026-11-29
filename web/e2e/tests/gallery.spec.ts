@@ -234,7 +234,7 @@ test("Tooltip: on hover and on keyboard focus", async ({ page }) => {
 
 test("Toast, StatStrip, CodeValue and EmptyState", async ({ page }) => {
   await page.getByTestId("toast-btn").click();
-  await expect(page.locator("[data-sonner-toast]").filter({ hasText: "slice R1" })).toBeVisible();
+  await expect(page.locator("[data-sonner-toast]").filter({ hasText: "Produce opens here" })).toBeVisible();
   const g = page.getByTestId("g-display");
   await expect(g.locator("[data-slot=stat]")).toHaveCount(3);
   const value = g.locator("[data-slot=stat-value]").nth(1);

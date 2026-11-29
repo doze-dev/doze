@@ -1,4 +1,4 @@
-//! DescribeClientQuotas and AlterClientQuotas (APIs 48 and 49), behaviours QT-1 to QT-5: set and described, kept across a
+//! DescribeClientQuotas and AlterClientQuotas (APIs 48 and 49): set and described, kept across a
 //! restart, refused without the cluster's rights. Enforcement is `client_quotas_enforced.rs`; the answers are held to real
 //! Kafka 4.4.0's by `kafka-wire/examples/oracle_diff`.
 #![allow(

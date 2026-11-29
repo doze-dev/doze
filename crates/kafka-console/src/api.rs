@@ -1,4 +1,4 @@
-//! The JSON API of the React console (`docs/port/console/react-plan.md`): the view-models of [`crate::model`],
+//! The JSON API of the React console: the view-models of [`crate::model`],
 //! serialised, under `/api/v1/`.
 //!
 //! Every answer is JSON. A refusal is `{ "code": "...", "message": "..." }` with Kafka's own words where a Kafka error is the
@@ -147,12 +147,12 @@ fn refusal(req: &Request) -> Option<Response> {
     .map(|why| error(StatusCode::FORBIDDEN, "FORBIDDEN", why.words()))
 }
 
-/// The words of Home that Rust already decides (the boards' copy), so the page does not say them a second way.
+/// The words of Home that Rust already decides, so the page does not say them a second way.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct HomeWords {
     pub title: String,
-    /// The sentence under the title: static (no live number in it, CON-805).
+    /// The sentence under the title: static (no live number in it).
     pub sub: Vec<Span>,
     pub instance_lede: String,
     /// `21 of 64`, or the count alone.

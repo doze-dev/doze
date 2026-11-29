@@ -1,6 +1,6 @@
 //! What the Settings and Access pages ask of the source: the live broker (DescribeConfigs, IncrementalAlterConfigs,
 //! DescribeAcls, CreateAcls, DeleteAcls, DescribeUserScramCredentials through `Broker::handle` as the console's principal,
-//! and `ConsoleView`) or, in the tests and the `boards` example, the larder.
+//! and `ConsoleView`) or, in the tests, the larder.
 
 use super::Source;
 use crate::gather::access_dialogs::AclFields;

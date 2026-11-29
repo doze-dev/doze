@@ -1,6 +1,6 @@
-// The Live page (slice R3) against a broker WITH traffic: the spec drives its own (two producers on a gap that does not fold, a
+// The Live page against a broker WITH traffic: the spec drives its own (two producers on a gap that does not fold, a
 // consumer group, one refused produce), so the seeded world and a console started with E2E_URL (and E2E_KAFKA) both have
-// a moving tape. The owner's complaint was flicker and speed ("it should not be moving this fast"): every tail test measures.
+// a moving tape. The tape must not flicker or move too fast to read: every tail test measures.
 import { spawn, type ChildProcess } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -69,7 +69,7 @@ test.afterAll(async () => {
 });
 
 // A fresh browser state for each test, before its first page, with no second navigation to clear it (a page left as its
-// requests start was logged by WebKit as errors until J500 held them, CON-1514; one navigation is still the quicker way).
+// requests start was logged by WebKit as errors until the console held them (lib/leaving.ts); one navigation is still the quicker way).
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
     if (!sessionStorage.getItem("r3-clean")) {
@@ -137,7 +137,7 @@ test("the tail: batches never faster than the pace, existing rows never rewritte
   await page.evaluate(() => {
     const w = window as unknown as { __batches: number[]; __old: Map<string, [Element, string]>; __fresh: number; __ls: number };
     w.__batches = [];
-    // Layout shift (Chromium has the API): rows prepended at the top must not shift the rows on screen (CON-1350).
+    // Layout shift (Chromium has the API): rows prepended at the top must not shift the rows on screen.
     w.__ls = 0;
     try {
       new PerformanceObserver((l) => {
@@ -246,7 +246,7 @@ test("filters change the rows, live in the address, and survive a reload", async
   await page.getByRole("combobox", { name: "Topics" }).click();
   await page.getByRole("option", { name: /^orders \d/ }).click();
   await page.keyboard.press("Escape");
-  // The address reads as words: a list is the name repeated, never JSON (CON-1353).
+  // The address reads as words: a list is the name repeated, never JSON.
   await expect(page).toHaveURL(/[?&]topic=orders(&|$)/);
   await expect(page).not.toHaveURL(/%5B|%22/);
   await expect(page.getByRole("combobox", { name: "Topics" })).toHaveText("orders");
@@ -333,7 +333,7 @@ test("a refused request: Kafka's words, the rule behind them, what would pass", 
   await expect(page.getByTestId("refusal-lines")).toContainText("INVALID_RECORD (87)");
 });
 
-test("a record over the topic's limit: the Sheet's Raise max.message.bytes opens the topic's Config edit dialog for it (J158)", async ({ page, browserName }) => {
+test("a record over the topic's limit: the Sheet's Raise max.message.bytes opens the topic's Config edit dialog for it", async ({ page, browserName }) => {
   test.skip(!!process.env.E2E_URL, "makes its own topic");
   const topic = `large-${browserName}-${Date.now()}`;
   const k = new Kafka({ clientId: "e2e-large", brokers: [KAFKA], logLevel: logLevel.NOTHING, retry: { retries: 0 } });
@@ -362,7 +362,7 @@ test("the clients Sheet: who is connected, and a name filters the tape", async (
   await expect(page).toHaveURL(/clients=/);
   const sheet = page.getByTestId("clients-sheet");
   await expect(sheet.getByTestId("clients")).toContainText("e2e-orders");
-  // One definition (CON-1344): the tile, the button and the sheet count the same clients (client.ids) and connections.
+  // One definition: the tile, the button and the sheet count the same clients (client.ids) and connections.
   const tile = page.locator("[data-slot=stat]", { hasText: "Clients" });
   const [tileClients, tileConns] = [Number(await tile.locator("[data-slot=stat-value]").innerText()), Number((await tile.locator("div").last().innerText()).replace(/\D/g, ""))];
   const sheetLine = await sheet.getByTestId("clients-count").innerText();
@@ -491,7 +491,7 @@ test.describe("a broker that goes away and comes back", () => {
       // below has run (WebKit: "The network connection was lost").
       await page.close();
       // The browser's own console report of the requests the test made fail (the broker was killed), not a fault of the page.
-      // Only console lines: a page error (an uncaught exception, an unhandled rejection) fails the test whatever its words (J500).
+      // Only console lines: a page error (an uncaught exception, an unhandled rejection) fails the test whatever its words.
       for (let i = errors.length - 1; i >= 0; i--) if (errors[i]!.startsWith("console: ") && /ERR_CONNECTION_REFUSED|ERR_EMPTY_RESPONSE|ERR_INCOMPLETE_CHUNKED|Failed to load resource|NetworkError|network connection was lost|Could not connect/i.test(errors[i]!)) errors.splice(i, 1);
     }
   });

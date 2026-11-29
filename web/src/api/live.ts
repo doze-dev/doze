@@ -1,4 +1,4 @@
-// The Live endpoints (slice R3). Snapshots, like every page (live-design.md): `staleTime: Infinity`, the previous data kept
+// The Live endpoints. Snapshots, like every page: `staleTime: Infinity`, the previous data kept
 // while a refresh is in flight, the RefreshControl's interval the only timer. The tail is not a query: `pages/live/tail.ts`.
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { usePollInterval } from "@/lib/refresh";

@@ -1,5 +1,5 @@
-//! Cleaning removes a segment it leaves with nothing the log needs, so the files do not outnumber the data (N3 of the
-//! Phase 7 audit: a hot key left one file for every segment it ever filled).
+//! Cleaning removes a segment it leaves with nothing the log needs, so the files do not outnumber the data (a hot key
+//! once left one file for every segment it ever filled).
 
 use std::collections::HashMap;
 use std::path::Path;

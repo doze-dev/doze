@@ -1,4 +1,4 @@
-//! The 33 configs of the larder's topic, as the Config boards draw them: name, value, source, type, Kafka's text, rule.
+//! The 33 configs of the larder's topic, as the Config page shows them: name, value, source, type, Kafka's text, rule.
 
 use crate::model::ConfigSource;
 use ConfigSource::{Default as Dflt, DynamicTopic as Topic, StaticFlag as Flag};

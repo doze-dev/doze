@@ -1,5 +1,5 @@
 //! Where the topic writes get their answers: the live broker (a protocol request through `Broker::handle`, as the
-//! console's principal) or, in the tests and the `boards` example, the larder.
+//! console's principal) or, in the tests, the larder.
 
 use crate::gather::{self, AddResult, DeleteResult, RecordsResult};
 use crate::model::{
@@ -102,7 +102,7 @@ impl Source {
         }
     }
 
-    /// The topic page's Empty dialog (CON-1590); `None` if there is no such topic (and over the fixtures, which hold no log).
+    /// The topic page's Empty dialog; `None` if there is no such topic (and over the fixtures, which hold no log).
     pub async fn empty_records_form(
         &self,
         topic: &str,

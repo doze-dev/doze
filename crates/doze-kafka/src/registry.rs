@@ -3,7 +3,7 @@
 //!
 //! A default address that cannot be had (a second broker on the machine has 8081) leaves the broker running without a
 //! registry and says so; an address the operator gave that cannot be bound stops the start with exit 2. Records the
-//! registry cannot read leave the broker running without it, and nothing in the database is changed (as in the Go edition).
+//! registry cannot read leave the broker running without it, and nothing in the database is changed.
 
 use std::sync::Arc;
 

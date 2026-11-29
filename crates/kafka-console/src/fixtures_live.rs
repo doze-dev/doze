@@ -1,8 +1,7 @@
-//! The "larder" world of the Live boards as view-models: the 16 rows of `live-wire`, the paused, quiet and busy states, the five
-//! drawers, the clients, the first request, and the two docks. Used by the tests and the `boards` example; the headline numbers
-//! are checked against the boards' text by `tests/boards_live.rs`.
+//! The "larder" world of the Live page as view-models: the 16 rows of the tape, the paused, quiet and busy states, the
+//! five request sheets, the clients, the first request, and the two docks. Used by the tests.
 
-#![allow(clippy::too_many_lines, clippy::too_many_arguments)] // fixtures are tables of the boards' rows
+#![allow(clippy::too_many_lines, clippy::too_many_arguments)] // fixtures are tables of the tape's rows
 
 use crate::fixtures_topics::now as world_now;
 use crate::live_words::Limits as RequestLimits;
@@ -166,8 +165,8 @@ fn has(hay: &str, needle: &str) -> bool {
         .contains(&needle.to_ascii_lowercase())
 }
 
-/// Whether a row of the fixture tape passes the person's filters: the rules of the real recorder (`recorder/view.rs`), so that the
-/// fixtures server answers a filter the way a broker with traffic does (it used to ignore the query, and no filter changed anything).
+/// Whether a row of the fixture tape passes the person's filters: the rules of the real recorder (`recorder/view.rs`), so
+/// that the fixtures server answers a filter the way a broker with traffic does.
 fn passes(r: &WireRow, q: &WireQuery) -> bool {
     let in_topics = |n: &str| r.topics.iter().any(|t| has(t, n));
     let in_group = |n: &str| r.group.as_deref().is_some_and(|g| has(g, n));
@@ -299,8 +298,8 @@ fn detail_of(row: WireRow, f: impl FnOnce(&mut WireDetail)) -> WireDetail {
     d
 }
 
-/// A request in full and what the broker says of its topic now, for the drawer boards by id: `detail` (the Fetch), `refused`,
-/// `fenced`, `too-large`.
+/// A request in full and what the broker says of its topic now, for the request sheets by id: `detail` (the Fetch),
+/// `refused`, `fenced`, `too-large`.
 #[must_use]
 pub fn request(which: &str) -> Option<(WireDetail, RequestLimits)> {
     let rows = steady_rows();

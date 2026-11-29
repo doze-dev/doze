@@ -1,4 +1,4 @@
-//! The compatibility corpus the Go edition recorded from Confluent's registry: schema pairs (old, new) with Confluent's
+//! The compatibility corpus recorded from Confluent's registry: schema pairs (old, new) with Confluent's
 //! verdict at BACKWARD, FORWARD and FULL (`tests/data/compat/avro.json`: 92 written by hand, 300 generated), and its
 //! reasons, word for word, for every refusal (`avro-reasons.json`). This registry must give the same verdicts and the
 //! same reasons, and its check must agree with its registration on every pair and level.
@@ -50,11 +50,11 @@ const KINDS: &[SchemaType] = &[SchemaType::Avro, SchemaType::Protobuf, SchemaTyp
 const DIFFERENCES: &[(&str, &str)] = &[
     (
         "JSON/exclusiveMaximum increased",
-        "Confluent answers 500 when exclusiveMaximum is lowered; this registry answers the comparison (REG-D18).",
+        "Confluent answers 500 when exclusiveMaximum is lowered; this registry answers the comparison.",
     ),
     (
         "JSON/exclusiveMaximum decreased",
-        "Confluent answers 500 when exclusiveMaximum is lowered; this registry answers the comparison (REG-D18).",
+        "Confluent answers 500 when exclusiveMaximum is lowered; this registry answers the comparison.",
     ),
 ];
 

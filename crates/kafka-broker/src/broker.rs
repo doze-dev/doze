@@ -182,7 +182,7 @@ impl<F: Fs> Broker<F> {
         reason = "every part of the broker's state, opened in the order each needs the others"
     )]
     pub fn open(fs: F, mut config: Config) -> Result<Self, BrokerError> {
-        // The console's own principal is a super user of every broker (SEC-241); nobody else can be it (SEC-240).
+        // The console's own principal is a super user of every broker; nobody else can be it.
         config
             .super_users
             .insert(kafka_auth::Principal::console().as_str().to_owned());
@@ -346,14 +346,14 @@ impl<F: Fs> Broker<F> {
         &self.meta
     }
 
-    /// How many ACLs are in force now: one atomic load, cheap enough for every console request (SEC-188, SEC-250). A change is
+    /// How many ACLs are in force now: one atomic load, cheap enough for every console request. A change is
     /// counted before its CreateAcls or DeleteAcls is answered.
     #[must_use]
     pub fn acl_count(&self) -> usize {
         self.authz.len()
     }
 
-    /// The count of ACLs in force, told after each change (the console logs when its door closes or opens, SEC-250).
+    /// The count of ACLs in force, told after each change (the console logs when its door closes or opens).
     #[must_use]
     pub fn acl_changes(&self) -> tokio::sync::watch::Receiver<usize> {
         self.authz.watch()

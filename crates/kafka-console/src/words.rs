@@ -1,11 +1,10 @@
-//! The sentences the pages say, built from view-models. Pure: a table row tests each. The wording is the boards'
-//! (reviewed copy); where the broker cannot yet say what a board says, the sentence says what it can, and the place
-//! is tagged with the REALITY or GROUNDING reference that explains it.
+//! The sentences the pages say, built from view-models. Pure: a table row tests each. The wording is reviewed
+//! copy; where the broker cannot yet say all a page would, the sentence says what it can.
 
 use crate::format::number;
 use crate::model::{HomeState, HomeView, InstanceView, ProbeView, Span, StopView, Verdict};
 
-/// The title of Home: the quiet state has its own (board `home-quiet`).
+/// The title of Home: the quiet state has its own.
 #[must_use]
 pub fn home_title(state: &HomeState) -> &'static str {
     match state {
@@ -14,7 +13,7 @@ pub fn home_title(state: &HomeState) -> &'static str {
     }
 }
 
-/// The sentence under the title: static (CON-805). The numbers it used to hold (how long it has run, how many topics, how many
+/// The sentence under the title: static. The numbers it used to hold (how long it has run, how many topics, how many
 /// apps spoke, when the last request landed) are the metric slots of Home's strip.
 #[must_use]
 pub fn home_sub(v: &HomeView) -> Vec<Span> {
@@ -99,7 +98,7 @@ pub fn connect_advertised_lede(p: &ProbeView) -> Vec<Span> {
     ]
 }
 
-/// The words of the callout when something needs someone (the one condition the boards draw). With `unchecked` open
+/// The words of the callout when something needs someone. With `unchecked` open
 /// transactions not looked at, the count is a floor and says so.
 #[must_use]
 pub fn attention_headline(count: usize, unchecked: usize) -> String {

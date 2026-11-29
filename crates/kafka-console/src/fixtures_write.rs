@@ -1,6 +1,6 @@
-//! The "larder" world of the topic write boards as view-models, and a small stand-in for the broker's answers to the
-//! writes (the same refusals the real broker gives, for the same reasons), so the example server and the board tests
-//! answer a POST without a broker. Used by the tests and by the `boards` example (feature `examples`).
+//! The "larder" world of the topic write dialogs as view-models, and a small stand-in for the broker's answers to the
+//! writes (the same refusals the real broker gives, for the same reasons), so the tests answer a POST without a broker.
+//! Used by the tests and with the feature `examples`.
 
 mod admin;
 mod create;
@@ -14,9 +14,9 @@ pub use produce::{produce_form, produce_send};
 
 use crate::fixtures::ADDRESS;
 
-/// The time of the boards' world: Nov 14, 22:15 UTC.
+/// The time of the writes' world: Nov 14, 22:15 UTC.
 pub const NOW_MS: i64 = 1_700_000_100_000;
-/// When the record of the Produced board was written: 22:14:41.208.
+/// When the record the Produced answer shows was written: 22:14:41.208.
 pub const SENT_MS: i64 = 1_700_000_081_208;
 
 /// A topic of the world.

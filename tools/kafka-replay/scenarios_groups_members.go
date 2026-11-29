@@ -6,8 +6,8 @@ import (
 	"github.com/twmb/franz-go/pkg/kmsg"
 )
 
-// Classic members of a consumer group that are not plain eager, dynamic consumers
-// (GRP-8): one that keeps its partitions across a rejoin, and a static one that restarts.
+// Classic members of a consumer group that are not plain eager, dynamic consumers:
+// one that keeps its partitions across a rejoin, and a static one that restarts.
 
 func init() {
 	Scenarios = append(Scenarios,

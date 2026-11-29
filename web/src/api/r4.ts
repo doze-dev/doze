@@ -1,5 +1,5 @@
-// The Query hooks of Settings, Access and the Lab (slice R4). Pages are snapshots (live-design.md): Settings and Access have
-// no refresh control (the table in live-design.md); the Lab follows the RefreshControl because its rules count hits.
+// The Query hooks of Settings, Access and the Lab. Pages are snapshots: Settings and Access have
+// no refresh control; the Lab follows the RefreshControl because its rules count hits.
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { usePollInterval } from "@/lib/refresh";
 import { api } from "./client";

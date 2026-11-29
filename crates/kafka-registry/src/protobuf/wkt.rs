@@ -1,5 +1,5 @@
 //! The well-known types, which a schema imports without a reference (`import "google/protobuf/timestamp.proto";`), as
-//! Confluent's registry and the Go edition's compiler provide them. Written compactly: every message, enum and field
+//! Confluent's registry provides them. Written compactly: every message, enum and field
 //! of the files, except `descriptor.proto`, whose messages are declared without their fields (enough to name them
 //! and to extend the options messages, which is what schemas do with it).
 

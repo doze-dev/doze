@@ -1,5 +1,5 @@
 //! The client quotas enforced on the requests that come in through `Broker::serve` (a client's), and not on those through
-//! `Broker::handle` (the console's): behaviours QT-8 to QT-12. The arithmetic is held to Kafka's own in `quotas::meter::tests`.
+//! `Broker::handle` (the console's). The arithmetic is held to Kafka's own in `quotas::meter::tests`.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,

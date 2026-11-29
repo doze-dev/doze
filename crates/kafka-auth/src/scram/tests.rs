@@ -1,4 +1,4 @@
-//! Every recorded step of `sasl-scram` (docs/port/phase8/go-oracle-rust.md A2.2), driven by an independent
+//! Every recorded step of `sasl-scram`, driven by an independent
 //! client, and the RFC 7677 exchange through the machine.
 
 use std::num::NonZeroU32;

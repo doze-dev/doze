@@ -1,4 +1,4 @@
-//! The topic writes of the React console (slice R1b): Create topic, Produce, Add partitions, Delete records, Delete topic.
+//! The topic writes of the React console: Create topic, Produce, Add partitions, Delete records, Delete topic.
 //!
 //! Each dialog has a GET that answers its view-model for what was typed so far (the call beside the form, the teaching, a
 //! button's label: the words are Rust's), and a POST (form-encoded, as the classic forms post, behind the same-origin
@@ -8,9 +8,9 @@
 //!   broker's own sentence, `detail` the refused state the page draws;
 //! - `{ outcome: "invalid", code: "INVALID", message, detail }` when the form could not be sent (a number that is not
 //!   one), `detail` the dialog again with its field errors;
-//! - `{missing: {code, message}}` when there is no such topic (as R1a's lookups).
+//! - `{missing: {code, message}}` when there is no such topic (as the topic lookups answer).
 //!
-//! Every answer to a write is a 200, as the group writes of R2 (`outcome`): a refusal is an answer, not a failure of the
+//! Every answer to a write is a 200, as the group writes (`outcome`): a refusal is an answer, not a failure of the
 //! request, and Chromium and WebKit log every non-2xx fetch as a console error, which the browser gate rightly forbids.
 //! The client's `post` throws a refused or invalid outcome as an `ApiFailure` carrying `detail`.
 
@@ -90,7 +90,7 @@ pub(super) fn invalid<T: Serialize>(message: &str, detail: &T) -> Response {
     refused_with("invalid", "INVALID", message, detail)
 }
 
-/// No such topic: a 200 `{missing}`, as R1a's lookups (a 404 would be a console error in Chromium and Safari).
+/// No such topic: a 200 `{missing}`, as the topic lookups answer (a 404 would be a console error in Chromium and Safari).
 pub(super) fn no_topic(topic: &str) -> Response {
     let shown: String = topic.chars().take(80).collect();
     super::topics::missing(
@@ -237,7 +237,7 @@ pub struct ProduceForm {
     pub encoded: Option<Encoded>,
 }
 
-/// A record the broker took (200), with the sentences of the board's banner.
+/// A record the broker took (200), with the sentences of the banner.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct ProducedAnswer {

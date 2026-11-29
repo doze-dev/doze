@@ -1,4 +1,4 @@
-// The Data page (docs/port/data-control.md): what is using the disk, and the three ways to give it back. The page follows the
+// The Data page: what is using the disk, and the three ways to give it back. The page follows the
 // RefreshControl (each look also measures growth); what Empty topic will remove is a form preview, fetched when its dialog
 // opens. The writes are the topic writes' form-encoded POSTs, answered `done`, `refused` or `invalid`.
 import { keepPreviousData, useQuery } from "@tanstack/react-query";

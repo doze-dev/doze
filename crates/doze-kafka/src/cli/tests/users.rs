@@ -209,7 +209,7 @@ fn users_from_the_file_or_the_environment_without_a_mechanism_are_refused() {
     assert!(said.contains("no mechanism is enabled"), "{said}");
     let said = settings(&[], Some("alice:pw")).unwrap_err();
     assert!(said.contains("no mechanism is enabled"), "{said}");
-    // SEC-176: the flag that meant a start with nobody to log in is gone.
+    // The flag that meant a start with nobody to log in is gone.
     assert!(args(&["--sasl-allow-empty-users"]).is_err());
     // The variable alone, empty, is nothing.
     assert!(settings(&[], Some("")).unwrap().server.sasl.is_none());
@@ -246,7 +246,7 @@ mod more;
 
 #[test]
 fn the_consoles_own_name_is_refused_from_every_source_by_name_and_without_its_password() {
-    // The flag is checked in `tests.rs`; the users file and the environment variable are the other two ways in (SEC-240).
+    // The flag is checked in `tests.rs`; the users file and the environment variable are the other two ways in.
     let dir = Scratch::new("reserved");
     let ok = "good:fine-pw";
     let bad = "__console:pw-planted";

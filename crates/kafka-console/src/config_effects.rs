@@ -2,7 +2,7 @@
 //! the sentences that say so. Where the broker keeps a key and does not act on it, the table says that and nothing else:
 //! no effect is invented.
 //!
-//! The moments are what the broker does (`docs/port/behaviours/admin.md` ADM-6 and ADM-D7, `topic_config/cleanup.rs`,
+//! The moments are what the broker does (`topic_config/cleanup.rs`,
 //! `handlers/produce/check.rs`, `retention.rs`): a completeness test in `tests/live_config.rs` reads every key the
 //! broker lists and fails when one has no entry here.
 
@@ -72,7 +72,7 @@ pub fn moment(key: &str) -> Option<Moment> {
     })
 }
 
-/// `15 s`, `5 m`: the pace as the boards write it.
+/// `15 s`, `5 m`: the pace as the pages write it.
 #[must_use]
 pub fn pace_word(secs: u64) -> String {
     if secs < 60 {
@@ -225,7 +225,7 @@ pub fn sentence_of(key: &str, pace: Option<ConfigPace>) -> Option<String> {
     moment(key).map(|m| sentence(m, pace))
 }
 
-/// The line "What it is" of a dialog for the keys the boards teach; any other key is taught from Kafka's own text.
+/// The line "What it is" of a dialog for the keys the console teaches; any other key is taught from Kafka's own text.
 #[must_use]
 pub fn what_it_is(key: &str) -> Option<&'static str> {
     Some(match key {

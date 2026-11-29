@@ -166,7 +166,7 @@ fn lz4(first: i64, deltas: &[i64]) -> Batch {
 #[test]
 fn a_compressed_batch_is_inflated_to_find_the_record_as_kafka_does() {
     // Kafka's FileRecords.searchForTimestamp and RecordBatch.offsetOfMaxTimestamp iterate the records of a compressed
-    // batch; the audit's probe recorded +250 -> offset 3 at +300, +400 and -3 -> offset 4 at +400.
+    // batch; a probe against Kafka recorded +250 -> offset 3 at +300, +400 and -3 -> offset 4 at +400.
     let (_fs, _dir, mut log) = fresh(NEVER);
     log.append(
         &[lz4(10_000, &[0, 100, 200, 300, 400])],
@@ -203,7 +203,7 @@ fn a_compressed_batch_is_inflated_to_find_the_record_as_kafka_does() {
 
 #[test]
 fn under_log_append_time_every_record_is_at_its_batchs_append_time() {
-    // The audit's probe against Kafka: two batches the producer stamped 1000, the broker at A1 and A2. Kafka answers
+    // A probe against Kafka: two batches the producer stamped 1000, the broker at A1 and A2. Kafka answers
     // A1-1 and A1 with offset 0 at A1, A1+1 with offset 2 at A2, -3 with 2 at A2, and 1000 with 0 at A1.
     let (_fs, _dir, mut log) = fresh(NEVER);
     let (a1, a2) = (NOW.get(), NOW.get() + 34);

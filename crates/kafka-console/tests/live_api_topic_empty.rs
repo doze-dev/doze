@@ -1,4 +1,4 @@
-//! The topic page's Empty (CON-1590, CON-1591) over a real broker in this process: the preview says what goes per partition
+//! The topic page's Empty over a real broker in this process: the preview says what goes per partition
 //! and which groups fall below the new start; one DeleteRecords takes every partition to its high watermark and the topic
 //! carries on with its id and configs; the groups asked for are moved to the new start (one with members is refused, in
 //! Kafka's words); the name must be typed; a topic that only compacts is refused as Kafka refuses it.

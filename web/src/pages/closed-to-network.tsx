@@ -2,7 +2,7 @@ import { LockKeyholeIcon, MonitorIcon, RefreshCwIcon, TerminalIcon } from "lucid
 import { Logo, Wordmark } from "@/components/app/brand";
 import { Button } from "@/components/ui/button";
 
-/** The whole app, once the console has stopped answering this machine (SEC-250): the broker now has ACLs, and a console that
+/** The whole app, once the console has stopped answering this machine: the broker now has ACLs, and a console that
  * has no login and acts as a super user would get round them from another machine. What happened, why, the two ways forward,
  * and Try again (the console answers again once every ACL is deleted). Not a toast: nothing else on the page could load. */
 export function ClosedToNetworkPage({ said }: { said: string }) {

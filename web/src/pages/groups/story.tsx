@@ -1,4 +1,4 @@
-// The Story tab (boards group-story, group-story-calm, story-rebalance, story-flapping): why the group rebalanced, one
+// The Story tab: why the group rebalanced, one
 // generation at a time from the broker's own ring of notes. The Now card counts the rejoin deadline down here, in its own
 // slot; a rebalance opens as a Sheet (`?generation=`), and the flapping rule held against the group as another (`?rule=1`).
 import { getRouteApi, Link } from "@tanstack/react-router";

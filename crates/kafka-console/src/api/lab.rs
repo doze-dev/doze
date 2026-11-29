@@ -1,4 +1,4 @@
-//! The Lab's API (docs/port/phase9/lab.md): the page, one rule with the requests it touched, the rule form (choices, validation,
+//! The Lab's API: the page, one rule with the requests it touched, the rule form (choices, validation,
 //! the server's preview), making, switching and removing a rule, the rehearsals that happen once (drop, expire, rebalance) and
 //! Compact now. Every write is a POST behind the console's same-origin proof; the answers are the engine's or Kafka's words.
 //! A console started with `--lab=false` (or the fixtures) answers every Lab address with `LAB_OFF`.
@@ -301,7 +301,7 @@ pub(super) async fn make(State(s): State<Shared>, body: Bytes) -> Response {
     json(StatusCode::OK, &outcome)
 }
 
-/// `GET /api/v1/lab/form?kind=`: the form as it opens (the board's defaults and the choices).
+/// `GET /api/v1/lab/form?kind=`: the form as it opens (its defaults and the choices).
 pub(super) async fn form(State(s): State<Shared>, RawQuery(q): RawQuery) -> Response {
     let Some(p) = parts(&s) else { return off() };
     let f = crate::form::parse(q.as_deref().unwrap_or(""));

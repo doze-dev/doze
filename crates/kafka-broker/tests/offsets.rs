@@ -114,7 +114,7 @@ async fn each_partition_is_judged_and_the_good_ones_are_stored() {
             ],
         )
         .await;
-    // In Kafka's order (wire.md W37): what KafkaApis answers itself (the partitions and topic that do not exist) first,
+    // In Kafka's order: what KafkaApis answers itself (the partitions and topic that do not exist) first,
     // then what the group answered.
     assert_eq!(
         codes(&r),
@@ -156,7 +156,7 @@ async fn an_unusable_group_id_refuses_every_partition() {
     let r = rig
         .commit_offsets(8, "", "", -1, &[("t", 0, 1, None), ("nope", 0, 2, None)])
         .await;
-    // A topic that does not exist is answered by KafkaApis before the group is looked at, and first (wire.md W37).
+    // A topic that does not exist is answered by KafkaApis before the group is looked at, and first.
     assert_eq!(
         codes(&r),
         [[UNKNOWN_TOPIC_OR_PARTITION], [INVALID_GROUP_ID]]

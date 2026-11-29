@@ -7,7 +7,7 @@ use kafka_broker::Listener;
 use kafka_wire::profile::{KafkaMajor, Profile};
 
 /// The longest a failed login may be made to wait before it is answered. A longer wait holds a connection and a task for
-/// each guess, so it is refused when the broker starts (the command line) and cut here for any other caller (SEC-236).
+/// each guess, so it is refused when the broker starts (the command line) and cut here for any other caller.
 pub const MOST_FAILED_LOGIN_DELAY: Duration = Duration::from_secs(10);
 
 /// How long a connection may take at each step. The defaults are Kafka's own where it has one.

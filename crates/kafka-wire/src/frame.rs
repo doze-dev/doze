@@ -14,7 +14,7 @@ const CONTROL_CAP: u32 = 1 << 20;
 /// Produce is the only request that carries record data; Kafka's own default maximum request size.
 const PRODUCE_CAP: u32 = 100 << 20;
 /// What a stranger may send before it has logged in. Kafka's `sasl.server.max.receive.size` is 512 KiB; this broker is
-/// stricter on purpose (decision D10, SEC-4): 1000 strangers each holding most of 512 KiB were 320 MB, and an ApiVersions
+/// stricter on purpose: 1000 strangers each holding most of 512 KiB were 320 MB, and an ApiVersions
 /// request, a SaslHandshake and a login token (under 1 KiB) are all far under 128 KiB. The recorded Apache Kafka accepts a
 /// 64 KiB SASL token (the `token-of-64k-authenticate` step of `sasl-plain`) and answers it, so the cap must sit above
 /// that token and its header: 128 KiB.

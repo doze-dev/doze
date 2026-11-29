@@ -1,4 +1,4 @@
-//! The authorization flags: `--acl-default` and `--acl-super-user`, checked in the Go edition's words.
+//! The authorization flags: `--acl-default` and `--acl-super-user`, checked before the broker starts.
 
 use std::collections::BTreeSet;
 use std::str::FromStr;
@@ -31,7 +31,7 @@ impl FromStr for AclDefault {
 
 /// The super users: each flag is one principal or a list, each written `Type:name`. The separator is a comma (the Go
 /// edition's) or a semicolon (Kafka's `super.users`): taken as one principal, `User:a;User:b` would name a user
-/// called `a;User:b` and leave nobody a super user (SEC-D85).
+/// called `a;User:b` and leave nobody a super user.
 pub(super) fn super_users(flags: &[String]) -> Result<BTreeSet<String>> {
     let mut out = BTreeSet::new();
     for principal in flags
@@ -48,7 +48,7 @@ pub(super) fn super_users(flags: &[String]) -> Result<BTreeSet<String>> {
             );
         }
         // The console's principal is a super user of every broker already, and naming it here would only make it look
-        // like something an operator controls (SEC-240).
+        // like something an operator controls.
         if kafka_auth::Principal::is_console(principal) {
             bail!(
                 "config: acl super user {principal:?} is reserved: the web console's own principal is always a super user of the broker, and cannot be named here"

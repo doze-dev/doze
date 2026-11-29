@@ -45,7 +45,7 @@ fn strings(v: &Value) -> Vec<String> {
         .collect()
 }
 
-/// CON-1550 to CON-1553: a streams group is listed with its type and described by StreamsGroupDescribe; its page has the
+/// A streams group is listed with its type and described by StreamsGroupDescribe; its page has the
 /// topology with the internal topics made for it, the member with its tasks by role, target and stage, and the lag of the
 /// offsets it committed on the topics its tasks read.
 #[tokio::test]
@@ -172,7 +172,7 @@ async fn a_streams_group_is_described_with_its_topology_tasks_and_lag() {
     w.stop().await;
 }
 
-/// CON-1551: a streams group whose source topic does not exist is NotReady, and the page says the status its members are
+/// A streams group whose source topic does not exist is NotReady, and the page says the status its members are
 /// told, in Kafka's words.
 #[tokio::test]
 async fn a_streams_group_whose_source_topic_is_missing_says_why_it_is_not_ready() {

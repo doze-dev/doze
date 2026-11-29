@@ -1,7 +1,7 @@
 //! Protobuf binary to JSON and back, written here (no Protobuf runtime is linked), as protojson writes and reads it: fields by
 //! their JSON names (`order_id` is `orderId`; either is read), 64-bit integers as strings, bytes as base64, enums by their
 //! value names, maps as objects; fields not on the wire are left out. A value's message index (after the wire header) names
-//! the message; encoding writes the first message, as the Go edition did, with Confluent's single 0 for it.
+//! the message; encoding writes the first message, with Confluent's single 0 for it.
 //!
 //! Every length is checked against what is left, groups and messages nest at most [`MAX_DEPTH`], and the items a value
 //! makes are bounded by the [`Budget`]. Fields the schema does not know are skipped, as a Protobuf reader does. The

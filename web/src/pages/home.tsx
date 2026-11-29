@@ -38,7 +38,7 @@ function stats(r: HomeResponse, now: number): Stat[] {
   ];
 }
 
-/** A partition a failed flush took offline: its writes are refused until a restart (J2). Home says so before anything else. */
+/** A partition a failed flush took offline: its writes are refused until a restart. Home says so before anything else. */
 function OfflineCallout({ r }: { r: HomeResponse }) {
   const down = r.home.offline;
   const first = down[0];

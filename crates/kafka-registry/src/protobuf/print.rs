@@ -9,7 +9,7 @@
 //! - comments dropped, two-space indent, a token's own text kept with its runs of white space made one space; a field
 //!   with one option keeps it inline, with several one to a line (its own options, then `default`, then `json_name`).
 //!
-//! Learned from Confluent's answers (`tests/data/conformance/protobuf-*.json`), as the Go edition's `protoprint.go`.
+//! Learned from Confluent's answers (`tests/data/conformance/protobuf-*.json`).
 
 use std::fmt::Write as _;
 

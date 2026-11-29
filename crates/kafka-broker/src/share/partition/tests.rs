@@ -1,4 +1,4 @@
-//! The share-partition's rules (docs/port/behaviours/share-groups.md, SG-30 to SG-49), with a number for a clock: Kafka
+//! The share-partition's rules, with a number for a clock: Kafka
 //! 4.4.0's `SharePartition`.
 
 mod acks;

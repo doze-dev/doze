@@ -1,4 +1,4 @@
-//! The planted-secret gate (Phase 8) extended to the recorder (slice 9e): a real broker with SASL on, real clients that log in
+//! The planted-secret gate extended to the recorder: a real broker with SASL on, real clients that log in
 //! with a planted password, fail a login with another, produce a record whose key, value and header are planted, change a secret
 //! config and a SCRAM credential, and then every place the recorder's knowledge can surface is searched for the plants: the
 //! recorder's own Debug, every row and every detail, and every JSON answer of the console's API (every request in full, the
@@ -207,7 +207,7 @@ async fn no_planted_secret_reaches_the_recorder_the_stream_or_a_page() {
         corpus.push(json);
     }
     // The GETs of one group (over groups this broker has: commits make them), the Lab's GETs with a rule in force, a
-    // representative POST of every write (made, checked and refused), and the first frames of the live tail (audit finding 4).
+    // representative POST of every write (made, checked and refused), and the first frames of the live tail.
     for group in ["search-indexer", "analytics", "fulfilment"] {
         c.call(
             ApiKey::OffsetCommit,
@@ -397,7 +397,7 @@ async fn no_planted_secret_reaches_the_recorder_the_stream_or_a_page() {
             "{plant:?} reached the messages tail"
         );
     }
-    // So is the Live tail page's (CON-1580), which carries headers too: the same secrets, never.
+    // So is the Live tail page's, which carries headers too: the same secrets, never.
     let topics = first_frames(
         &lab_app,
         "/api/v1/tail/topics?topic=orders&from=last&last=50&pace=1",

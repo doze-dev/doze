@@ -10,8 +10,8 @@ use kafka_wire::ResponseError;
 
 use crate::model::{AclEntry, AclPattern, AclPermission, Span};
 
-/// A resource type a form may name: the word it carries, the label the table shows, the name on the wire as the boards
-/// draw the call, and the number.
+/// A resource type a form may name: the word it carries, the label the table shows, the name on the wire as the call
+/// shows it, and the number.
 pub const KINDS: [(&str, &str, &str, i8); 6] = [
     ("topic", "Topic", "TOPIC", resource::TOPIC),
     ("group", "Group", "GROUP", resource::GROUP),

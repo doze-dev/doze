@@ -1,5 +1,4 @@
-//! The rules the console's two tails share (`GET /api/v1/tail/live` and `/api/v1/tail/messages`, CON-809,
-//! `docs/port/console/live-design.md`).
+//! The rules the console's two tails share (`GET /api/v1/tail/live` and `/api/v1/tail/messages`).
 //!
 //! A person has asked for a tail (and for how fast: `pace=1|3|10` seconds, never under one, never over thirty); no other page
 //! opens a stream. The server COALESCES: it looks once a pace and sends an event only when rows were added (or a folded row

@@ -1,6 +1,5 @@
 //! InitProducerId v6 (KIP-939, two-phase commit) as Kafka 4.4.0 answers it (`KafkaApis.handleInitProducerIdRequest`,
-//! `TransactionCoordinator.handleInitProducerId`; docs/port/behaviours/transactions.md TX-27, docs/port/behaviours/security.md
-//! SEC-336). The version is offered only with the unstable versions (kafka-wire's profile); these ask the broker directly.
+//! `TransactionCoordinator.handleInitProducerId`). The version is offered only with the unstable versions (kafka-wire's profile); these ask the broker directly.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,

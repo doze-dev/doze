@@ -1,5 +1,5 @@
 //! The SASL flags: `--sasl-mechanisms`, `--sasl-user`, `--sasl-users-file` and the variable `DOZE_KAFKA_SASL_USERS`,
-//! checked in the Go edition's words. The users from these are the **bootstrap** users:
+//! checked before the broker starts. The users from these are the **bootstrap** users:
 //! derived at every start and never stored (the users made over the API are the stored ones).
 
 use std::convert::Infallible;
@@ -53,8 +53,8 @@ pub(super) struct Sasl {
 }
 
 /// Who may log in: nobody is asked to unless `--sasl-mechanisms` is given, and then somebody must be able to, now or
-/// once the stored users are loaded. The checks and their words are the Go edition's; none repeats what was typed
-/// after a colon.
+/// once the stored users are loaded. None of the checks repeats what was typed after a
+/// colon.
 pub(super) fn setup(input: &Input<'_>) -> Result<Sasl> {
     let configured = !input.users.is_empty() || input.users_file.is_some() || input.env.is_some();
     if input.mechanisms.is_empty() {
@@ -95,7 +95,7 @@ pub(super) fn setup(input: &Input<'_>) -> Result<Sasl> {
 /// user when it opens its database.
 pub(crate) const NO_USERS: &str = "SASL is enabled but no credentials are configured, so nobody could ever log in; give the first user with --sasl-user USER:PASSWORD, --sasl-users-file FILE or the environment variable DOZE_KAFKA_SASL_USERS (a user made later over the API is kept in the data directory, but needs a super user to make it)";
 
-/// The refusal of the console's own user name as a login (SEC-240).
+/// The refusal of the console's own user name as a login.
 pub(super) const RESERVED_USER: &str = "the user name __console is reserved for the web console (it is a super user of the broker) and cannot be a SASL user; choose another name";
 
 /// Whether the data directory has a database, which may hold stored users. Without one it cannot, and the start is refused
@@ -123,7 +123,7 @@ fn pairs(input: &Input<'_>) -> Result<Vec<(String, String)>> {
     if let Some(text) = &input.env {
         out.extend(source::parse_env(text).map_err(|e| anyhow!(e))?);
     }
-    // Whoever logged in as the console's own user would be a super user (SEC-240). Only the name is said.
+    // Whoever logged in as the console's own user would be a super user. Only the name is said.
     if out.iter().any(|(user, _)| user == kafka_auth::CONSOLE_USER) {
         bail!("{RESERVED_USER}");
     }

@@ -1,5 +1,4 @@
-//! Durations as Go writes them (`500ms`, `1m30s`, `1h0m0s`), which is how the flags of the Go edition take them and
-//! how the conformance harness passes them.
+//! Durations as Go writes them (`500ms`, `1m30s`, `1h0m0s`), which is how the conformance harness passes them.
 
 use std::time::Duration;
 
@@ -49,7 +48,7 @@ pub(crate) fn parse(text: &str) -> Result<Duration, String> {
     Ok(total)
 }
 
-/// A failed-login delay: a duration of at most [`kafka_server::MOST_FAILED_LOGIN_DELAY`] (SEC-236). A longer wait holds a
+/// A failed-login delay: a duration of at most [`kafka_server::MOST_FAILED_LOGIN_DELAY`]. A longer wait holds a
 /// connection and a task for every guess, so it is refused at start rather than cut quietly.
 ///
 /// # Errors

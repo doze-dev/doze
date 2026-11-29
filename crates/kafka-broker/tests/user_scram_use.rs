@@ -100,7 +100,7 @@ async fn describe_by_name_answers_each_name_once_with_kafkas_words_for_the_failu
 
 #[tokio::test]
 async fn without_an_authorizer_anybody_may_manage_users_the_open_broker_posture() {
-    // Decision D4: no SASL, ANONYMOUS, `--acl-default allow` and no ACLs: nothing refuses. Documented as SEC-D51.
+    // By design: no SASL, ANONYMOUS, `--acl-default allow` and no ACLs: nothing refuses.
     let rig = rig_with(|_| {});
     let anonymous = support::caller();
     let r = rig
@@ -120,7 +120,7 @@ async fn a_caller_without_the_right_is_refused_in_the_shape_kafka_answers() {
         .await;
     let nobody = user("mallory");
     // Alter: ClusterAuthorizationException through `handleError`, so `getErrorResponse` gives each distinct user
-    // name, sorted, the code and no message here (SEC-D8) (AlterUserScramCredentialsRequest.java:67-83).
+    // name, sorted, the code and no message here (AlterUserScramCredentialsRequest.java:67-83).
     let r = rig
         .scram_alter_as(
             &nobody,
@@ -131,7 +131,7 @@ async fn a_caller_without_the_right_is_refused_in_the_shape_kafka_answers() {
             ],
         )
         .await;
-    // Each with Kafka's text, `Request <the request> needs ALTER permission.` (recorded authz-matrix; SEC-404).
+    // Each with Kafka's text, `Request <the request> needs ALTER permission.` (recorded authz-matrix).
     let why = Some(nobody.cluster_denied("ALTER"));
     let denied = |u: &str| (u.to_owned(), 31, why.clone());
     assert_eq!(r, vec![denied("amy"), denied("bob"), denied("zed")]);
@@ -187,7 +187,7 @@ async fn alter_needs_alter_on_the_cluster_and_describe_needs_describe_which_alte
 
 #[tokio::test]
 async fn a_user_configured_at_start_is_listed_and_cannot_be_changed_over_the_api() {
-    // SEC-D50: the bootstrap entry wins, is never written to the table, and an alteration aimed at it is refused with
+    // The bootstrap entry wins, is never written to the table, and an alteration aimed at it is refused with
     // UNACCEPTABLE_CREDENTIAL (93), the code Kafka uses for a credential it will not take.
     let users = bootstrap_users(&[("admin", "admin-secret")]);
     let rig = rig_with(|c| c.users = Arc::clone(&users));

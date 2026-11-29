@@ -6,7 +6,7 @@ import (
 	"github.com/twmb/franz-go/pkg/kmsg"
 )
 
-// A classic group upgraded to a consumer group in the middle of a rebalance (GRP-8).
+// A classic group upgraded to a consumer group in the middle of a rebalance.
 
 func init() {
 	Scenarios = append(Scenarios,

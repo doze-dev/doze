@@ -2,8 +2,8 @@
 //! broker works out the tasks it comes to, makes the internal topics it needs, and gives each member its active, standby
 //! and warm-up tasks, revoking before it assigns as a consumer group of the new protocol does.
 //!
-//! The rules are Kafka 4.4.0's `GroupMetadataManager.streamsGroupHeartbeat` and its helpers
-//! (docs/port/behaviours/streams-groups.md). Pure, like the other kinds: the actor hands in the time and the topics; the
+//! The rules are Kafka 4.4.0's `GroupMetadataManager.streamsGroupHeartbeat` and its helpers.
+//! Pure, like the other kinds: the actor hands in the time and the topics; the
 //! internal topics to make, and the member's timers, go out as the answer and effects say.
 
 mod answer;

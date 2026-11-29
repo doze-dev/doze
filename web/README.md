@@ -1,8 +1,7 @@
 # The doze-kafka console (React)
 
 The console's page layer: React 19, shadcn/ui (Radix), Tailwind v4, TanStack Router, Query, Table and Virtual, cmdk, sonner,
-react-hook-form + zod, built by Vite under bun. The plan and its rules: `docs/port/console/react-plan.md` and
-`docs/port/console/live-design.md`. The build is **embedded in the doze-kafka binary**: one process, no Node at run time.
+react-hook-form + zod, built by Vite under bun. The build is **embedded in the doze-kafka binary**: one process, no Node at run time.
 
 ## Build
 
@@ -20,7 +19,7 @@ fails on a difference.
 Text files are embedded gzipped (`pack` in `scripts/build.ts`) and served by `files::packed` (gzip as it is, inflated for a
 client without gzip, ETag, 304). Hashed files are cached for a year; `index.html` is `no-cache`. Every GET under the root
 that is not `/api/`, `/assets/` or a file answers `index.html`, so deep links work. There is no other console: the
-server-rendered one that lived under `/classic/` was removed in slice R5.
+server-rendered one that lived under `/classic/` was removed.
 
 ## Check
 

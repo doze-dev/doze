@@ -14,7 +14,7 @@ export type Stat = {
   mono?: boolean;
 };
 
-/** One figure: a label, a value in a slot of reserved width with tabular figures, an optional unit (CON-805: a live value is
+/** One figure: a label, a value in a slot of reserved width with tabular figures, an optional unit (a live value is
  * never in prose). Its three parts are rows of the strip's grid (subgrid), so in a strip every value sits at the same height
  * even when one label takes two lines. */
 export function StatTile({ stat, className, style, dense = false }: { stat: Stat; className?: string; style?: React.CSSProperties; /** Less height: a page head whose body is the point. */ dense?: boolean }) {
@@ -93,7 +93,7 @@ export function StatStrip({ stats, className, dense = false }: { stats: Stat[]; 
 export type Figure = { label: string; value: string; /** Reserved width of the value in characters (default 4). */ ch?: number; tip?: string; testId?: string };
 
 /** A compact row of labelled figures (a label over its value, the value in a slot of reserved width with tabular figures): for
- * counts that would otherwise be a sentence with numbers in it (CON-805). One line where it fits; wraps whole figures. */
+ * counts that would otherwise be a sentence with numbers in it. One line where it fits; wraps whole figures. */
 export function Figures({ figures, className, "aria-label": label }: { figures: Figure[]; className?: string; "aria-label"?: string }) {
   return (
     <dl className={cn("flex flex-wrap gap-x-7 gap-y-3", className)} aria-label={label} data-slot="figures">

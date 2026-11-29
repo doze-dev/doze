@@ -27,7 +27,7 @@ fn idempotent(producer: i64, epoch: i16, seq: i32, n: u32) -> bytes::Bytes {
         .build()
 }
 
-/// CON-510: a producer's window is its last five batches, newest first, with their sequences and where they went.
+/// A producer's window is its last five batches, newest first, with their sequences and where they went.
 #[tokio::test]
 async fn each_producer_has_its_last_five_batches_newest_first() {
     let rig = rig();
@@ -85,7 +85,7 @@ async fn each_producer_has_its_last_five_batches_newest_first() {
     assert!(ours.open_from.is_none());
 }
 
-/// CON-511: an open transaction holds the last stable offset where it began; an abort is remembered with its marker.
+/// An open transaction holds the last stable offset where it began; an abort is remembered with its marker.
 #[tokio::test]
 async fn an_open_transaction_holds_the_last_stable_offset_and_an_abort_is_remembered() {
     let rig = rig();
@@ -125,7 +125,7 @@ async fn an_open_transaction_holds_the_last_stable_offset_and_an_abort_is_rememb
     assert_eq!(w.open_from, None);
 }
 
-/// CON-512: looking leaves nothing behind and writes nothing: the log end and the open set are as they were.
+/// Looking leaves nothing behind and writes nothing: the log end and the open set are as they were.
 #[tokio::test]
 async fn looking_writes_nothing_and_keeps_nothing() {
     let rig = rig();

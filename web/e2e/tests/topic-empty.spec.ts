@@ -1,4 +1,4 @@
-// Empty a topic from its page (CON-1590, CON-1591), against the real binary: records written through the Kafka protocol to
+// Empty a topic from its page, against the real binary: records written through the Kafka protocol to
 // three partitions and a group's commits below their ends; the dialog opened from the topic's actions and from the palette
 // says what goes per partition and who falls behind; the name typed; one DeleteRecords; the group moved to the new start;
 // the topic carries on. A topic that only compacts is refused before the button, as Kafka refuses it.

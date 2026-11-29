@@ -1,5 +1,5 @@
-// The docks (boards topic-wire, group-wire; classic pages/live/docks.rs): the same tape, filtered to one topic or one group,
-// for the topic and group pages (slices R1a and R2) to mount. A snapshot: it follows the page's RefreshControl, never a tail.
+// The docks: the same tape, filtered to one topic or one group,
+// for the topic and group pages to mount. A snapshot: it follows the page's RefreshControl, never a tail.
 //
 //   <WireDock topic="orders" />                the last requests that touched a topic
 //   <WireDock group="fulfilment" />            every request that touched a group, with its chips and its filter box
@@ -16,7 +16,7 @@ import { hhmmUtc, number } from "@/lib/format";
 import { Tape } from "./tape";
 import { clockMs } from "./words";
 
-/** How far back a dock reaches: two labelled figures, never a sentence with a number in it (CON-805). Each value has a slot
+/** How far back a dock reaches: two labelled figures, never a sentence with a number in it. Each value has a slot
  * of reserved width, so a refresh never moves the other. */
 function Reach({ w }: { w: WireWindow }) {
   return (

@@ -1,4 +1,4 @@
-// A topic's frame and its Messages (slice R1a): tabs as routes; every filter in the address (partitions, offset or key,
+// A topic's frame and its Messages: tabs as routes; every filter in the address (partitions, offset or key,
 // time, isolation, Older); the record Sheet open, close, Esc, Back and a deep link; the Live tail on a broker with traffic.
 import { choose, cutHeaders, expect, overflowX, test } from "./fixtures";
 import { Kafka, logLevel } from "kafkajs";
@@ -96,7 +96,7 @@ test("partitions, key and time: each is in the address, shown as a chip with a w
   await expect(page).not.toHaveURL(/key=/);
   await expect(page.getByTestId("chip-offset")).toBeVisible();
   // With no partition chosen, an offset is read from on every partition (kcat -o N without -p): the chip says so and the
-  // table holds only what it says (CON-1341).
+  // table holds only what it says.
   await page.getByTestId("find").fill("2");
   await page.getByTestId("find").press("Enter");
   await expect(page.getByTestId("chip-offset")).toHaveText(/from offset 2 in each partition/);
@@ -118,7 +118,7 @@ test("partitions, key and time: each is in the address, shown as a chip with a w
   expect(await pageBoxes(page, ["[data-testid=toolbar]", "[data-testid=filter-line]"])).toEqual(toolbar);
 });
 
-test("From time has a UTC calendar: typing moves it, a day and a time chosen on it write the field (J387)", async ({ page }) => {
+test("From time has a UTC calendar: typing moves it, a day and a time chosen on it write the field", async ({ page }) => {
   await page.goto("/topics/orders/messages");
   await page.getByTestId("time-trigger").click();
   await page.getByTestId("time-input").fill("2026-11-13 14:30");
@@ -142,7 +142,7 @@ test("From time has a UTC calendar: typing moves it, a day and a time chosen on 
   await page.keyboard.press("Escape");
 });
 
-test("a value the table cut short says so on hover, and the record Sheet has all of it (J385)", async ({ page, browserName }) => {
+test("a value the table cut short says so on hover, and the record Sheet has all of it", async ({ page, browserName }) => {
   test.skip(!seeded, "writes its own record");
   const topic = `long-${browserName}-${Date.now()}`;
   const kafka = new Kafka({ clientId: "e2e-long", brokers: [SEEDED.kafka], logLevel: logLevel.NOTHING });
@@ -211,7 +211,7 @@ test("Older asks for more records, in the address", async ({ page }) => {
   await expect(rows(page)).toHaveCount(10);
 });
 
-test("Older past 200 records reads before where the page stopped, in the address, down to the first record (J27)", async ({ page, browserName }) => {
+test("Older past 200 records reads before where the page stopped, in the address, down to the first record", async ({ page, browserName }) => {
   test.skip(!seeded, "makes its own topic");
   const topic = `older-${browserName}-${Date.now()}`;
   const kafka = new Kafka({ clientId: "e2e-older", brokers: [SEEDED.kafka], logLevel: logLevel.NOTHING });
@@ -249,7 +249,7 @@ test("the Live tail: new rows at the top, no row rewritten, the header stable, h
   const topEl = await top.elementHandle();
   const topText = await top.innerText();
   const box = await pageBoxes(page, ["[data-testid=toolbar]", "[data-testid=filter-line]", "thead"]);
-  // Layout shift (Chromium): the prepended rows shift nothing on screen (CON-1350).
+  // Layout shift (Chromium): the prepended rows shift nothing on screen.
   await page.evaluate(() => {
     const w = window as unknown as { __ls: number };
     w.__ls = 0;
@@ -265,7 +265,7 @@ test("the Live tail: new rows at the top, no row rewritten, the header stable, h
   const recordsBefore = Number((await recordsTile.innerText()).replace(/\D/g, ""));
   await produce("orders", 3, "tail-a");
   await expect(rows(page).first()).not.toHaveAttribute("data-row", topId!, { timeout: 45_000 });
-  // The figures above follow the tail's batches (CON-1346): Records counts the new rows, in the same box.
+  // The figures above follow the tail's batches: Records counts the new rows, in the same box.
   await expect.poll(async () => Number((await recordsTile.innerText()).replace(/\D/g, "")), { timeout: 15_000 }).toBeGreaterThanOrEqual(recordsBefore + 3);
   expect(await head!.evaluate((el) => el.isConnected)).toBe(true);
   expect(await topEl!.evaluate((el) => el.isConnected)).toBe(true);
@@ -320,7 +320,7 @@ test("Messages has one way to keep up: no page-wide interval, a Refresh beside t
   await page.waitForTimeout(1100);
   await line.getByTestId("refresh-now").click();
   await expect(stamp).not.toHaveText(first ?? "");
-  // The board's "On the wire": the tape filtered to this topic.
+  // "On the wire": the tape filtered to this topic.
   const dock = page.getByTestId("wire-dock");
   await expect(dock).toHaveAttribute("data-topic", "orders");
   await expect(dock.getByRole("heading", { name: "On the wire" })).toBeVisible();

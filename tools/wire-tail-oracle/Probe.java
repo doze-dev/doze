@@ -1,5 +1,5 @@
-// Oracle probe for the last Kafka 4.4.0 versions (docs/port/behaviours/transactions.md TX-26 to TX-28, wire.md W37): Produce v13
-// and TxnOffsetCommit v6 (topics named by id, KIP-516) and InitProducerId v6 (two-phase commit, KIP-939); and (debt K1,
+// Oracle probe for the last Kafka 4.4.0 versions: Produce v13
+// and TxnOffsetCommit v6 (topics named by id, KIP-516) and InitProducerId v6 (two-phase commit, KIP-939); and (since
 // 2026-11-19) Fetch 12-18, ListOffsets 7-11, Metadata 13, OffsetCommit and OffsetFetch 10, FindCoordinator 4-6,
 // DescribeGroups 6, DeleteGroups 3, ListTransactions 2, DescribeLogDirs 5 and ApiVersions 5 (scenarios `fetch` to
 // `api-versions`, recorded in kafka-4.4.0.txt, the defaults; the other three files predate them). Raw requests at
@@ -360,7 +360,7 @@ public class Probe {
         say(L, "after 4 s " + describe(tx));
     }
 
-    // ---- the rest of 4.4.0's versions (debt K1, 2026-11-19) ----
+    // ---- the rest of 4.4.0's versions (2026-11-19) ----
     static int selfNode = -2;
     static String selfCluster = null;
 

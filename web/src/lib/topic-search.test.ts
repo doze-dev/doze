@@ -24,7 +24,7 @@ describe("the Topics search params", () => {
     expect(whole("1e3")).toBeUndefined();
   });
 
-  test("the API query repeats a partition per value, as the classic page reads it", () => {
+  test("the API query repeats a partition per value, as the server reads it", () => {
     expect(messagesQuery({ partition: "0,2", isolation: "read_committed", key: "a b" })).toBe("partition=0&partition=2&key=a+b&isolation=read_committed");
     expect(partitionsOf(undefined)).toEqual([]);
     expect(recordAt("3:9")).toEqual({ partition: 3, offset: 9 });

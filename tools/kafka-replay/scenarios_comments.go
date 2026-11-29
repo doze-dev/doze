@@ -5,9 +5,8 @@ import (
 	"github.com/twmb/franz-go/pkg/kmsg"
 )
 
-// Scenarios for what code comments say Kafka does (conformance/claims/api.md, rows
-// V6 to V8): each comment names its row, and TestKafkaBehaviourCommentsCiteAClaim
-// holds every such comment to one.
+// Scenarios for what code comments say Kafka does, so that each such comment is
+// held to a recording.
 
 func init() {
 	Scenarios = append(Scenarios,
@@ -34,7 +33,7 @@ func describeTopicConfig(topic, name string) *kmsg.DescribeConfigsRequest {
 	return d
 }
 
-// listConfigAppend is V6: APPEND to a list config the topic does not set starts
+// listConfigAppend: APPEND to a list config the topic does not set starts
 // from the default (cleanup.policy: delete), and SUBTRACT from one likewise.
 func listConfigAppend(e *Env) {
 	e.Do("create", createTopics(false, newTopic("la", 1, 1), newTopic("ls", 1, 1)), 7)
@@ -63,7 +62,7 @@ func listConfigAppend(e *Env) {
 	alter("subtract-delete-from-unset", "ls", kmsg.IncrementalAlterConfigOpSubtract, "delete")
 }
 
-// fetchAboveTheEnd is V7: a Fetch at an offset the log never reached is
+// fetchAboveTheEnd: a Fetch at an offset the log never reached is
 // OFFSET_OUT_OF_RANGE, as is one below the log start; at the end it is an empty
 // answer.
 func fetchAboveTheEnd(e *Env) {
@@ -85,7 +84,7 @@ func fetchAboveTheEnd(e *Env) {
 	at("fetch-below-the-start", -5)
 }
 
-// idempotentWriteFromTopicWrite is V8: with an authorizer, a user granted Write on
+// idempotentWriteFromTopicWrite: with an authorizer, a user granted Write on
 // one topic and nothing on the cluster may still InitProducerId without a
 // transactional id (KIP-679); a user with nothing may not.
 func idempotentWriteFromTopicWrite(e *Env) {
@@ -124,7 +123,7 @@ func init() {
 	)
 }
 
-// topicConfigKeys is TOP-2: a DescribeConfigs of a topic that names no key answers
+// topicConfigKeys: a DescribeConfigs of a topic that names no key answers
 // every key Kafka has for a topic, each with its default and its source, not only
 // the ones the topic sets.
 func topicConfigKeys(e *Env) {

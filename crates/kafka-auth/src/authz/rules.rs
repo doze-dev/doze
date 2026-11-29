@@ -120,7 +120,7 @@ fn covering<'a>(by_type: &'a ByType, name: &'a str) -> impl Iterator<Item = &'a 
 }
 
 /// The PREFIXED ACLs whose prefix `name` starts with: one lookup per prefix length some ACL of the type has, so
-/// the cost is in the distinct lengths, not in the number of PREFIXED ACLs (SEC-400; Kafka walks a sorted set to
+/// the cost is in the distinct lengths, not in the number of PREFIXED ACLs (Kafka walks a sorted set to
 /// the same end).
 fn prefixed_covering<'a>(by_type: &'a ByType, name: &'a str) -> impl Iterator<Item = &'a Acl> {
     by_type

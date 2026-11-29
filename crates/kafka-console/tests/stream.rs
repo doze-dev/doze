@@ -1,4 +1,4 @@
-//! The event streams of the tails (`/api/v1/tail/live`, `/messages` and `/topics`, CON-809, CON-810, CON-1580), on a real listener: a tail
+//! The event streams of the tails (`/api/v1/tail/live`, `/messages` and `/topics`), on a real listener: a tail
 //! opens at once with `ready`, nothing else is a tail, ends at once when the console stops, and has a cap.
 #![allow(
     clippy::unwrap_used,
@@ -83,7 +83,7 @@ async fn only_the_three_tails_can_be_followed() {
     // The messages tail follows one topic: the fixtures' `orders` opens.
     let mut s = open(c.local_addr(), "/api/v1/tail/messages?topic=orders").await;
     read_until(&mut s, "event: ready", Duration::from_secs(2)).await;
-    // The Live tail page's follows topics by name or pattern (CON-1580): over the fixtures it opens, names what it follows,
+    // The Live tail page's follows topics by name or pattern: over the fixtures it opens, names what it follows,
     // and then says nothing (the fixtures never change).
     let mut s = open(c.local_addr(), "/api/v1/tail/topics?pattern=ord*&pace=1").await;
     let seen = read_until(&mut s, "\"name\":\"orders\"", Duration::from_secs(2)).await;
