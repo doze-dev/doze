@@ -74,7 +74,12 @@ enum Found {
 
 /// `doze down [--dry-run]`.
 pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &DryRun, notices: &mut Notices) -> Outcome {
-    let stack = Stack::find(ctx, mode)?;
+    // A dry run moves nothing: no legacy folder is adopted (#186).
+    let stack = if a.dry_run {
+        Stack::find(ctx, mode)?
+    } else {
+        Stack::find_adopting(ctx, mode)?
+    };
     // Under the stack lock `up` and `run` take, so a stop never races a start or a boot (D1 audit). A stack that never
     // ran gets its run folder for the lock.
     let _lock = if a.dry_run {

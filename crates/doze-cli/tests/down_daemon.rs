@@ -164,3 +164,56 @@ fn a_second_stop_request_hurries_the_shutdown() {
         "{log}"
     );
 }
+
+/// #186: `doze down -c <dir>`, run from another folder, stops the stack `doze up` started from inside `<dir>`, whether
+/// `-c` names the folder or its doze.hcl, and however the folder is spelled (here through a symlink, as `/tmp` is
+/// `/private/tmp` on a Mac). `-c <dir>` used to hash the folder's parent, and a symlinked spelling hashed the link.
+#[test]
+fn down_with_c_from_elsewhere_stops_the_stack_up_started_inside() {
+    if !std::path::Path::new("/bin/sh").exists() || !setup::sockets() {
+        return;
+    }
+    let (sb, mut host, _) = setup::prepare(&["project bare".to_owned()]);
+    host.daemon_exe = Some(std::path::PathBuf::from(env!("CARGO_BIN_EXE_doze")));
+    let hcl = format!(
+        "stack = \"shop\"\nhome = \"{}\"\n\napp \"web\" {{\n  run = \"while :; do sleep 0.1; done\"\n}}\n",
+        sb.home().display()
+    );
+    std::fs::write(sb.project().join("doze.hcl"), hcl).unwrap();
+    let link = sb.root.join("link");
+    std::os::unix::fs::symlink(sb.project(), &link).unwrap();
+    let elsewhere = sb.registry();
+    let key = doze_projects::StackKey::for_config(&sb.home(), &sb.project().join("doze.hcl"));
+    let real = sb.project().display().to_string();
+    let linked = link.display().to_string();
+    for c in [
+        real.clone(),
+        format!("{real}/doze.hcl"),
+        linked.clone(),
+        format!("{linked}/doze.hcl"),
+    ] {
+        let up = fixture::run(&sb, &host, Terminals::default(), false, &["up"]);
+        let pid = doze_projects::daemon_pid(&key).map(|p| p.pid);
+        let _reap = Reap(pid);
+        assert_eq!(up.code, 0, "{}\n{}", up.stdout, up.stderr);
+        let pid = pid.expect("up left a daemon pid");
+        let down = fixture::run_in(
+            &sb,
+            &host,
+            Terminals::default(),
+            false,
+            &elsewhere,
+            &["--json", "-c", &c, "down"],
+        );
+        assert_eq!(down.code, 0, "-c {c}: {}\n{}", down.stdout, down.stderr);
+        assert!(
+            down.stdout.contains("\"stopped\": true") || down.stdout.contains("\"stopped\":true"),
+            "-c {c}: {}",
+            down.stdout
+        );
+        assert!(
+            !doze_os::process::alive(pid),
+            "-c {c}: daemon {pid} still running"
+        );
+    }
+}
