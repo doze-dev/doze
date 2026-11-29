@@ -33,7 +33,8 @@ pub(crate) fn auth_conf(password: &str) -> String {
 pub(crate) const STOP_GRACE_MS: u32 = 30_000;
 
 /// How doze asks it to stop: `SHUTDOWN SAVE` through this module's own program when it keeps its data
-/// ([`crate::shutdown`]), SIGTERM when `save = ""` says it keeps nothing (or the module cannot name itself).
+/// ([`crate::shutdown`]), SIGTERM when `save = ""` asks for no snapshot (an append-only file, when on, is still
+/// flushed on SIGTERM) or the module cannot name itself.
 pub(crate) fn stop(backend: &Address, data: &Path, spec: &crate::ValkeySpec) -> StopHow {
     if spec.save.as_deref() == Some("") {
         return StopHow::Terminate;

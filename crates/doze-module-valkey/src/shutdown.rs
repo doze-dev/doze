@@ -17,9 +17,11 @@ use std::time::Duration;
 /// The argument that makes the module binary the stop command.
 pub(crate) const ARG: &str = "__shutdown-save";
 
-/// How long the server has to refuse before its silence counts as yes: it answers a refusal at once, and says nothing
-/// while it saves (it closes the connection as it exits). The engine then waits out the declared grace for the exit.
-const REFUSAL_WAIT: Duration = Duration::from_secs(2);
+/// How long connecting, authenticating and the shutdown's answer may take in all. The server refuses at once when it
+/// cannot save, and closes the connection as it exits once it has saved. A save that takes longer is not cut short: the
+/// command gives up waiting, the engine asks with SIGTERM too (a second request a stopping valkey ignores), and the
+/// rest of the declared grace is the save's.
+const ASK_LIMIT: Duration = Duration::from_secs(5);
 
 /// The stop command's argv for a server at `addr` (`unix:<path>` or `tcp:<host:port>`), its password in `auth`.
 pub(crate) fn argv(exe: &Path, addr: &str, auth: Option<&Path>) -> Vec<String> {
@@ -44,9 +46,16 @@ pub(crate) fn main(args: &[OsString]) -> ExitCode {
         Ok(text) => text.as_deref().and_then(password_of),
         Err(e) => return fail(&format!("reading the password file: {e}")),
     };
-    match rt.block_on(ask(&addr.to_string_lossy(), password.as_deref())) {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(e) => fail(&e),
+    let addr = addr.to_string_lossy();
+    let asked = rt
+        .block_on(async { tokio::time::timeout(ASK_LIMIT, ask(&addr, password.as_deref())).await });
+    match asked {
+        Ok(Ok(())) => ExitCode::SUCCESS,
+        Ok(Err(e)) => fail(&e),
+        Err(_) => fail(&format!(
+            "no answer to SHUTDOWN SAVE within {}s (it may still be saving)",
+            ASK_LIMIT.as_secs()
+        )),
     }
 }
 
@@ -68,12 +77,19 @@ async fn ask(addr: &str, password: Option<&str>) -> Result<(), String> {
     let mut c = Client::authenticated(stream, password)
         .await
         .map_err(|e| format!("authenticating: {e}"))?;
-    match tokio::time::timeout(REFUSAL_WAIT, c.call(&["SHUTDOWN", "SAVE"])).await {
-        // Saving (it says nothing until it exits), or gone already: it took the shutdown.
-        Err(_) | Ok(Err(_)) => Ok(()),
-        Ok(Ok(Reply::Error(e))) => Err(format!("the server refused SHUTDOWN SAVE: {e}")),
-        Ok(Ok(other)) => Err(format!("unexpected answer to SHUTDOWN SAVE: {other:?}")),
+    match c.call(&["SHUTDOWN", "SAVE"]).await {
+        // It saved and exited: the connection closed with it, unanswered.
+        Err(e) if closed(&e) => Ok(()),
+        Err(e) => Err(format!("asking it to shut down: {e}")),
+        Ok(Reply::Error(e)) => Err(format!("the server refused SHUTDOWN SAVE: {e}")),
+        Ok(other) => Err(format!("unexpected answer to SHUTDOWN SAVE: {other:?}")),
     }
+}
+
+/// Whether `e` is the server closing the connection (as it exits), not a failure to reach it.
+fn closed(e: &std::io::Error) -> bool {
+    use std::io::ErrorKind::{BrokenPipe, ConnectionReset, UnexpectedEof};
+    matches!(e.kind(), UnexpectedEof | ConnectionReset | BrokenPipe)
 }
 
 /// The password in the auth file [`crate::plan::auth_conf`] writes (`requirepass "…"`, `\\` and `\"` escaped).

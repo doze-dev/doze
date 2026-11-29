@@ -9,11 +9,11 @@ use common::*;
 use doze_engine::exec::{self, Grace, MAX_STOP_GRACE, STOP_GRACE, Why};
 use doze_engine::logs::RunLog;
 use doze_engine::supervise::Handle;
-use doze_module_proto::msg::run::{Plan, Process, Ready};
+use doze_module_proto::msg::run::{Plan, Process, Ready, StopHow};
 use std::time::Duration;
 
 /// The helper ignoring SIGTERM, ready once its handlers are in; `grace_ms` as its plan declares.
-fn stubborn(name: &str, grace_ms: Option<u32>) -> Process {
+fn stubborn(name: &str, grace_ms: Option<u32>, stop: Option<StopHow>) -> Process {
     Process {
         name: name.into(),
         program: HELPER.into(),
@@ -23,7 +23,7 @@ fn stubborn(name: &str, grace_ms: Option<u32>) -> Process {
         after: vec![],
         ready: Some(Ready::LogLine("ignoring stop requests".into())),
         hooks: vec![],
-        stop: None,
+        stop,
         stop_grace_ms: grace_ms,
     }
 }
@@ -43,27 +43,54 @@ fn about(got: Duration, want: Duration) -> bool {
     got >= want && got < want + Duration::from_secs(1)
 }
 
-/// Starts one stubborn process declaring `grace_ms` (a unit and a log of its own: each waits for its own line), stops
-/// it with `grace` on a paused clock, and returns how long it was given before the kill and what the kill says. It
-/// goes through the supervisor's stop, as the engine's.
-async fn killed_after(name: &str, grace_ms: Option<u32>, grace: Grace) -> (Duration, String) {
+/// How a stubborn process's stop went: how long it was given before the kill, what the kill says, and its run's log.
+struct Stopped {
+    given: Duration,
+    words: String,
+    log: String,
+}
+
+/// Starts one stubborn process declaring `grace_ms` and stopped with `how` (a unit and a log of its own: each waits for
+/// its own line), stops it with `grace` (on a paused clock when `paused`), and says how that went. It goes through the
+/// supervisor's stop, as the engine's.
+async fn stopped(
+    name: &str,
+    grace_ms: Option<u32>,
+    how: Option<StopHow>,
+    grace: Grace,
+    paused: bool,
+) -> Stopped {
     let d = Dir::new(name);
     let log = RunLog::open(&d.path().join("run"), name).unwrap();
     let plan = Plan {
-        processes: vec![stubborn(name, grace_ms)],
+        processes: vec![stubborn(name, grace_ms, how)],
     };
     let unit = exec::start(&plan, &log, Duration::from_secs(30), None)
         .await
         .unwrap();
     let pids = unit.pids();
     let handle = Handle::supervise(unit);
-    tokio::time::pause();
+    if paused {
+        tokio::time::pause();
+    }
     let killed = handle.stop(Duration::ZERO, grace).await;
-    tokio::time::resume();
+    if paused {
+        tokio::time::resume();
+    }
     assert!(all_gone(&pids).await, "left running: {pids:?}");
     let g = graces(&killed);
     assert_eq!(g.len(), 1, "{g:?}");
-    (g[0].1, killed[0].words())
+    Stopped {
+        given: g[0].1,
+        words: killed[0].words(),
+        log: log.text(),
+    }
+}
+
+/// [`stopped`] by its signal, on a paused clock: how long it was given, and what the kill says.
+async fn killed_after(name: &str, grace_ms: Option<u32>, grace: Grace) -> (Duration, String) {
+    let s = stopped(name, grace_ms, None, grace, true).await;
+    (s.given, s.words)
 }
 
 /// A data store's declared grace (20 s here) is given in full, not the 8 s an app gets; one that never exits is killed
@@ -96,6 +123,78 @@ async fn a_declared_grace_is_held_to_the_most() {
 /// A hurried stop (asked twice, the shutdown out of time) gives its own short grace, whatever the plan declares.
 #[tokio::test(flavor = "current_thread")]
 async fn a_hurried_stop_does_not_wait_out_a_declared_grace() {
-    let (given, _) = killed_after("hurried", Some(30_000), Duration::from_secs(2).into()).await;
+    let (given, _) = killed_after(
+        "hurried",
+        Some(30_000),
+        Grace::Exactly(Duration::from_secs(2)),
+    )
+    .await;
     assert!(about(given, Duration::from_secs(2)), "{given:?}");
+}
+
+fn sh(script: &str) -> Option<StopHow> {
+    Some(StopHow::Command(vec![
+        "/bin/sh".into(),
+        "-c".into(),
+        script.into(),
+    ]))
+}
+
+/// A stop command that hangs does not double the grace: it gets the grace less the 2 s kept for the signal, and SIGTERM
+/// those 2 s, not a fresh grace: 4 s declared ends at about 4 s, not 8. On the real clock: killing and reaping the
+/// overrun command takes milliseconds, which a paused clock would stretch to their limits.
+#[tokio::test(flavor = "current_thread")]
+async fn a_hung_stop_command_does_not_double_the_grace() {
+    let s = stopped(
+        "hung",
+        Some(4_000),
+        sh("exec sleep 600"),
+        Grace::Declared,
+        false,
+    )
+    .await;
+    // The upper bound is room for a loaded machine; a doubled grace is 8 s.
+    assert!(
+        s.given >= Duration::from_secs(4) && s.given < Duration::from_secs(6),
+        "{:?}",
+        s.given
+    );
+}
+
+/// A stop command that fails says why in the instance's log (valkey's refusal to save), and SIGTERM asks in what is
+/// left of the grace. On the real clock: the command must really run. 3 s declared.
+#[tokio::test(flavor = "current_thread")]
+async fn a_failing_stop_command_says_why_in_the_log() {
+    let s = stopped(
+        "refused",
+        Some(3_000),
+        sh("echo the store refused to save >&2; exit 1"),
+        Grace::Declared,
+        false,
+    )
+    .await;
+    assert!(s.log.contains("the store refused to save"), "{}", s.log);
+    // The grace in all, not twice it; the upper bound is room for a loaded machine.
+    assert!(
+        s.given >= Duration::from_secs(3) && s.given < Duration::from_secs(5),
+        "{:?}",
+        s.given
+    );
+}
+
+/// A hurried stop (2 s) runs no stop command: there is no time for it, and its failure would only say so.
+#[tokio::test(flavor = "current_thread")]
+async fn a_hurried_stop_runs_no_stop_command() {
+    let d = Dir::new("hurried-marker");
+    let marker = d.path().join("asked");
+    let s = stopped(
+        "hurried-cmd",
+        Some(30_000),
+        sh(&format!("touch '{}'", marker.display())),
+        Grace::Exactly(Duration::from_secs(2)),
+        true,
+    )
+    .await;
+    assert!(about(s.given, Duration::from_secs(2)), "{:?}", s.given);
+    assert!(!marker.exists(), "the stop command ran");
 }
