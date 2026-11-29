@@ -48,6 +48,8 @@ pub enum Why {
     Running(u32),
     /// Its daemon lock or stack lock is held: an older doze is starting or stopping it.
     Busy,
+    /// The NEW folder (`key`) holds only `run/`, and its daemon lock or stack lock is held: a daemon is starting in it.
+    Starting,
     /// It is the current folder of the project at this path.
     Owned(PathBuf),
     /// Its record names another project (the config path recorded; empty when it has no record).
@@ -60,7 +62,10 @@ impl Why {
     /// Whether the folder is this project's: the stack is held there (a refusal worth saying first, and one a
     /// hand-over stops for).
     pub fn ours(&self) -> bool {
-        matches!(self, Why::Live | Why::Running(_) | Why::Busy | Why::Move(_))
+        matches!(
+            self,
+            Why::Live | Why::Running(_) | Why::Busy | Why::Starting | Why::Move(_)
+        )
     }
 }
 
@@ -92,6 +97,10 @@ impl Legacy {
             Why::Busy => format!(
                 "this project's old state folder {dir} is not moved: another doze is starting or stopping it; run \
                  the command again once it is done"
+            ),
+            Why::Starting => format!(
+                "this project's state folder {dir} is in use (a doze is starting the stack there); nothing was \
+                 moved into it; run the command again once it is done"
             ),
             Why::Owned(p) => format!(
                 "the old state folder {dir} is {}'s own; left where it is",
@@ -194,7 +203,7 @@ pub fn adopt_with(home: &Path, config: &Path, opts: Opts) -> (Option<Legacy>, He
                     None => {
                         let busy = Legacy::Left {
                             key: new,
-                            why: Why::Busy,
+                            why: Why::Starting,
                         };
                         return (Some(busy), Held::default());
                     }
@@ -293,8 +302,18 @@ fn move_into(from: &StackKey, to: &StackKey) -> std::io::Result<Option<PathBuf>>
         None
     };
     if let Err(e) = std::fs::rename(from.dir(), to.dir()) {
-        if let Some(a) = &aside {
-            let _ = std::fs::rename(a, to.dir());
+        if let Some(a) = &aside
+            && let Err(back) = std::fs::rename(a, to.dir())
+        {
+            return Err(std::io::Error::new(
+                e.kind(),
+                format!(
+                    "{e}; and putting {} back at {} failed ({back}): it is still at {}",
+                    a.display(),
+                    to.dir().display(),
+                    a.display()
+                ),
+            ));
         }
         return Err(e);
     }
@@ -359,4 +378,33 @@ pub fn orphans(home: &Path) -> Vec<Orphan> {
             })
         })
         .collect()
+}
+
+/// A folder adoption set aside instead of deleting it (what a new folder held before a legacy one was moved there).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SetAside {
+    /// The folder.
+    pub dir: PathBuf,
+    /// When, as its name says (`YYYYMMDDTHHMMSSZ`, UTC).
+    pub when: String,
+}
+
+/// The folders set aside under `home` (look only), in name order.
+pub fn set_aside(home: &Path) -> Vec<SetAside> {
+    let Ok(entries) = std::fs::read_dir(home.join("projects")) else {
+        return Vec::new();
+    };
+    let mut out: Vec<SetAside> = entries
+        .flatten()
+        .filter_map(|e| {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let (_, when) = name.split_once(crate::paths::SET_ASIDE)?;
+            Some(SetAside {
+                dir: e.path(),
+                when: when.to_owned(),
+            })
+        })
+        .collect();
+    out.sort_by(|a, b| a.dir.cmp(&b.dir));
+    out
 }
