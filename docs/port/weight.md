@@ -2322,3 +2322,40 @@ key, the same driver with one key (`--same`), four rounds:
 Size: 12,488,416 B before, 12,505,120 B after (file; sections 12,263,565 then 12,279,417 B, +15,852 B: +13,552 for the failure
 path and the heavy turns, +2,300 for the KMS dedupe). No new crate; `doze-store` now depends on `doze-runtime` (a workspace crate
 every service already links).
+
+## Trim pass: identical code folding on Linux (2026-11-30, branch `aws-trim`), release-aws
+
+Workstream 7a left one large, old waste: release builds do not share generic instances between crates, so a function is emitted
+once per crate that instantiates it. On main (198d2d4d9), `cargo bloat` on the darwin release-aws build (symbols kept) finds
+1,178 names emitted more than once, 248,452 B beyond the first copy of each (`scratchpad` script `dups.ts`: groups `cargo bloat
+--message-format json` by name, one function over 256 KiB left out as the tool's attribution of an unnamed region). It is a long
+tail: drop glue is 29.7 KB over 323 names; the largest single names are std's stable sort of `String` (16 copies, 17.4 KB with
+its driver) and of `(String, String)` pairs (10 copies, 10.5 KB), and hashbrown's `rehash_in_place` (24 copies, 4.4 KB).
+Collapsing them by hand (one non-generic helper per sort) reaches about 30 KB, through 109 call sites.
+
+The linker does it all at once. lld's `--icf=all` folds identical functions, and identical code under different names too.
+Release-aws doze-aws on Linux (Lima `doze-ubuntu`, aarch64, Rust 1.99.1), one build each from the same tree:
+
+| linker | file | .text |
+|---|---|---|
+| GNU ld (aarch64's default) | 15,475,704 B | 8,444,020 B |
+| rust-lld (x86_64 Linux's default, which CI's weight job measures) | 15,410,936 B | 8,443,968 B |
+| rust-lld `--icf=safe` | 15,410,936 B | 8,443,968 B (rustc emits no address-significance table, so nothing folds) |
+| rust-lld `--icf=all` | **15,107,000 B** (-303,936 B, -2.0%) | **8,250,752 B** (-193,216 B) |
+
+Behaviour: the same calls against the lld and the `--icf=all` binaries (SQS create, send with attributes, receive, list; DynamoDB
+create, three puts with string sets and maps, get, query backwards, a failed condition; KMS create, encrypt, decrypt; SNS topic,
+SQS subscription, publish and the fanned-out message; S3 bucket, object with metadata, head, list; Step Functions express
+machine and a sync execution; the console's service list) give the same answers but for the server's port and SNS's
+signature, which digests a fresh message id and time. doze-aws's integration tests (console, data, first run, Lab, modules), which
+drive the real binary, pass in the release-aws profile with everything linked by `--icf=all`.
+
+What `--icf=all` gives up: two functions, or two read-only statics with the same bytes, may share an address. Rust makes no
+promise about function pointer identity; it does promise distinct addresses for statics, and folding read-only data can break
+that. Nothing in doze-aws compares the addresses of immutable statics (the one address comparison, `aws-sns` `filter_at.rs`,
+compares a value's own address); a test that does would fail on Linux release builds only.
+
+Where it applies: `crates/doze-aws/build.rs` adds `-Wl,--icf=all` to the doze-aws binary for x86_64-unknown-linux-gnu in release
+profiles only (rust-lld is that target's default linker since Rust 1.90; Apple's ld and GNU ld have no such flag). A build
+script, because CI and the release jobs set `RUSTFLAGS`, which replaces `.cargo/config.toml` rustflags. `DOZE_NO_ICF=1` turns it
+off. darwin is unchanged (12,488,656 B; ld-prime folds nothing). Not yet tried on `doze` and `doze-kafka`, which link the same way.
