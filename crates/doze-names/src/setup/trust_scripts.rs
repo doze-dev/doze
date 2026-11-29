@@ -113,7 +113,7 @@ pub(crate) fn mac_write_route(dest: &str, tmp: &str, port: &str) -> [String; 2] 
 }
 
 /// The macOS routes a script writes, by domain: each `mv -f` of a temporary route file into place
-/// ([`mac_write_route`]). What the person checks after root's part ran: whether the system has taken each up.
+/// (`mac_write_route`). What the person checks after root's part ran: whether the system has taken each up.
 pub fn routes_written(script: &str) -> Vec<String> {
     script
         .lines()
