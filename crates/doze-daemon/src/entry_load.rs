@@ -25,7 +25,12 @@ pub(super) fn adopt_legacy(cfg: &doze_config::Config) {
     if Path::new(&cfg.data_dir) != doze_projects::StackKey::for_config(home, path).dir() {
         return;
     }
-    if let Some(found) = doze_projects::legacy::adopt(home, path) {
+    // Only when the new folder does not exist at all: an `up` starting this daemon holds files in its `run/`.
+    let opts = doze_projects::legacy::Opts {
+        only_if_absent: true,
+        ..Default::default()
+    };
+    if let (Some(found), _) = doze_projects::legacy::adopt_with(home, path, opts) {
         #[allow(clippy::print_stderr)]
         {
             eprintln!("doze daemon: {}", found.line());
