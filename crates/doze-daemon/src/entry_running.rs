@@ -42,3 +42,20 @@ pub(super) async fn shut_down(engine: &doze_engine::Engine, mut stop: doze_os::s
     engine.hurry();
     shutdown.await;
 }
+
+/// The soft limit on open files the daemon asks for (at most the hard limit; macOS caps it at 10,240 anyway).
+#[cfg(unix)]
+const OPEN_FILES: u64 = 8192;
+
+/// Raises the soft limit on open files, as kafka and aws do. macOS starts a program from a terminal at 256, and the
+/// control socket alone may hold 128 connections and 16 being turned away, besides the daemon's logs, its pipes to each
+/// process and its front door's listeners. The processes it starts inherit the raised limit. A limit that cannot be
+/// raised is said, and the daemon goes on.
+pub(super) fn raise_open_files() {
+    #[cfg(unix)]
+    if let Err(e) = rlimit::increase_nofile_limit(OPEN_FILES) {
+        say(&format!(
+            "doze daemon: the limit on open files could not be raised: {e}"
+        ));
+    }
+}

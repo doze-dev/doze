@@ -26,6 +26,7 @@ pub mod lint;
 pub mod live;
 mod meters;
 pub mod names;
+mod outbox;
 pub mod planners;
 mod session;
 mod settle;
@@ -61,11 +62,20 @@ pub struct Limits {
     /// running `doze` in parallel. Past it a connection is answered with an error in place of the hello and closed.
     pub connections: usize,
     /// Requests and streams one connection runs at once. The app runs a few streams and a handful of requests; the CLI
-    /// one at a time. Past it a request is answered with an error at once (a stream as a refused one).
+    /// one at a time. Past it a request is answered with an error at once (a stream as a refused one). A request that
+    /// outlives its client (a unary one runs to its end) keeps its place, and its connection's slot, until it ends.
     pub in_flight: usize,
+    /// Requests and streams the daemon runs at once over all connections, those whose clients have gone included:
+    /// connecting, starting long requests and leaving, over and over, cannot pile up work without end. Past it a
+    /// request is answered with an error at once.
+    pub all_in_flight: usize,
     /// How long a new connection has to send its hello before it is closed: silent sockets would otherwise hold
     /// connection slots for ever. doze-control's client waits as long for the answer ([`doze_control::HELLO_TIMEOUT`]).
     pub hello: Duration,
+    /// Bytes waiting for one client before the tasks writing to it wait: a client that stops reading holds at most
+    /// this much of the daemon's memory, however large its answers (a 10,000-line log tail). A frame larger than this
+    /// takes all of it.
+    pub outbox_bytes: usize,
 }
 
 impl Default for Limits {
@@ -73,10 +83,16 @@ impl Default for Limits {
         Limits {
             connections: 128,
             in_flight: 64,
+            all_in_flight: 512,
             hello: doze_control::HELLO_TIMEOUT,
+            outbox_bytes: 8 << 20,
         }
     }
 }
+
+/// Connections being turned away at once (each told why for up to about half a second). Past it a connection over the
+/// cap is closed without a word: each one being told holds two descriptors.
+const TURNING_AWAY: usize = 16;
 
 /// Long blocking jobs at once (see `Inner::heavy`); the runtime has four blocking threads.
 const HEAVY: usize = 2;
@@ -96,6 +112,9 @@ pub struct StackInfo {
 #[derive(Debug, Clone)]
 pub struct Daemon {
     pub(crate) inner: Arc<Inner>,
+    /// What its control socket takes on: the daemon's own, not its shared state's, so [`Daemon::with_limits`] works
+    /// on any copy (the server takes the limits of the copy [`Daemon::serve`] is called on).
+    pub(crate) limits: Limits,
 }
 
 #[derive(Debug)]
@@ -109,7 +128,6 @@ pub(crate) struct Inner {
     pub(crate) stopping: AtomicBool,
     /// Connections open now.
     pub(crate) open: Arc<AtomicUsize>,
-    pub(crate) limits: Limits,
     /// Long blocking jobs a request can start (an add's config pass, lint, deleting a data folder): two at a time, so
     /// they never hold all of the runtime's blocking threads that log follows and journal reads need.
     pub(crate) heavy: Arc<tokio::sync::Semaphore>,
@@ -153,7 +171,6 @@ impl Daemon {
             socket,
             stopping: AtomicBool::new(false),
             open: Arc::default(),
-            limits: Limits::default(),
             heavy: Arc::new(tokio::sync::Semaphore::new(HEAVY)),
             meters: meters::Ring::default(),
             modules: RwLock::default(),
@@ -162,6 +179,7 @@ impl Daemon {
         };
         Daemon {
             inner: Arc::new(inner),
+            limits: Limits::default(),
         }
     }
 
@@ -174,12 +192,10 @@ impl Daemon {
         self
     }
 
-    /// How much its control socket takes on. Before [`Daemon::serve`] and before it is cloned.
+    /// How much its control socket takes on: the server [`Daemon::serve`] starts on this copy uses these.
     #[must_use]
     pub fn with_limits(mut self, limits: Limits) -> Daemon {
-        if let Some(inner) = Arc::get_mut(&mut self.inner) {
-            inner.limits = limits;
-        }
+        self.limits = limits;
         self
     }
 
@@ -256,6 +272,9 @@ impl Daemon {
         listener: Listener,
         mut stopped: tokio::sync::watch::Receiver<bool>,
     ) {
+        // Every connection's requests and streams together, those of clients that have gone included.
+        let all = Arc::new(tokio::sync::Semaphore::new(self.limits.all_in_flight));
+        let turning = Arc::new(AtomicUsize::new(0));
         loop {
             let accepted = tokio::select! {
                 a = listener.accept() => a,
@@ -267,19 +286,26 @@ impl Daemon {
             match accepted {
                 Ok((r, w)) => {
                     let open = Open::count(&self.inner.open);
-                    if open.0 > self.inner.limits.connections {
+                    if open.0 > self.limits.connections {
                         let held = open.0 - 1;
                         // Its slot goes now, not after telling it why.
                         drop(open);
+                        let telling = Open::count(&turning);
+                        if telling.0 > TURNING_AWAY {
+                            // Enough are being told already: this one is closed at once (dropping its halves).
+                            continue;
+                        }
                         tracing::warn!("control: {held} connections open; turning one away");
-                        tokio::spawn(session::turn_away(r, w, held));
+                        tokio::spawn(async move {
+                            session::turn_away(r, w, held).await;
+                            drop(telling);
+                        });
                         continue;
                     }
-                    let d = self.clone();
-                    tokio::spawn(async move {
-                        session::serve(d, r, w).await;
-                        drop(open);
-                    });
+                    // Shared with the connection's requests and streams: a request that outlives its client keeps the
+                    // slot until it ends, so the connection cap bounds what clients that have gone left running.
+                    let open = Arc::new(open);
+                    tokio::spawn(session::serve(self.clone(), r, w, open, Arc::clone(&all)));
                 }
                 Err(err) => {
                     tracing::warn!("control: accept: {err}");
@@ -298,12 +324,14 @@ async fn stop_asked(stopped: &mut tokio::sync::watch::Receiver<bool>) {
     }
 }
 
-/// One open connection, counted while it lives.
-struct Open(usize, Arc<AtomicUsize>);
+/// One open connection (or one being turned away), counted while it lives; a connection's is shared with its
+/// requests and streams.
+#[derive(Debug)]
+pub(crate) struct Open(usize, Arc<AtomicUsize>);
 
 impl Open {
     /// Counts one more; `.0` is how many are open with it.
-    fn count(open: &Arc<AtomicUsize>) -> Open {
+    pub(crate) fn count(open: &Arc<AtomicUsize>) -> Open {
         Open(open.fetch_add(1, Ordering::SeqCst) + 1, Arc::clone(open))
     }
 }

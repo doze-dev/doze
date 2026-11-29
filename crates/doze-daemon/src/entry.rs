@@ -53,6 +53,7 @@ pub fn main(args: &[String], version: &str) -> ExitCode {
         return crate::lint::main(&rt, &config, version);
     }
     doze_engine::warnings::install();
+    running::raise_open_files();
     let ran = rt.block_on(run(&config, version));
     // Dropping the runtime would wait for every blocking task to end; one stuck in the kernel (a read nothing will
     // answer) would keep a stopped daemon alive for ever. The engine has shut down by now: give stragglers a moment.
