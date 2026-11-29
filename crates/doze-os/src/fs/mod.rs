@@ -120,3 +120,53 @@ fn run_cp(args: &[&std::ffi::OsStr]) -> io::Result<()> {
         String::from_utf8_lossy(&out.stderr).trim()
     )))
 }
+
+/// Opens `path` for writing (appending, or truncating), creating it with `mode`, and refuses a symlink at `path`
+/// (`O_NOFOLLOW`): a file root writes in a shared folder is never written through a link someone put in its place.
+/// Unix only; elsewhere an ordinary open.
+pub fn open_nofollow(path: &Path, append: bool, mode: u32) -> io::Result<File> {
+    let mut o = OpenOptions::new();
+    o.create(true).write(true);
+    if append {
+        o.append(true);
+    } else {
+        o.truncate(true);
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        o.mode(mode).custom_flags(libc::O_NOFOLLOW);
+    }
+    #[cfg(not(unix))]
+    let _ = mode;
+    o.open(path)
+}
+
+#[cfg(all(test, unix))]
+mod nofollow_tests {
+    use super::*;
+    use std::io::Write;
+
+    #[test]
+    fn a_symlink_is_refused_and_a_new_file_gets_its_mode() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("dz-nofollow-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let real = dir.join("real");
+        let mut f = open_nofollow(&real, false, 0o600).unwrap();
+        f.write_all(b"x").unwrap();
+        assert_eq!(
+            std::fs::metadata(&real).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        let link = dir.join("link");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        assert!(
+            open_nofollow(&link, true, 0o600).is_err(),
+            "a link is never written through"
+        );
+        assert_eq!(std::fs::read(&real).unwrap(), b"x");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

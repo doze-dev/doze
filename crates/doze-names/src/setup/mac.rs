@@ -29,8 +29,8 @@ fn xml_escape(s: &str) -> String {
 
 /// The launchd job: starts the daemon at boot and starts it again when it fails, told the registry to translate from
 /// and the user to run as once the interface is up. Its version stamp tells a later setup whether the daemon is this
-/// build's. A clean exit (exit 0: another program holds the address block) is not restarted (`SuccessfulExit` false):
-/// it used to be, every 10 s, for as long as the block was held.
+/// build's. A block another program holds is waited out in the daemon (`netd::wait_for_block`), so it never exits
+/// for that; the job restarts it after a crash.
 pub(crate) fn launchd_plist(s: &Setup, uid: u32, gid: u32) -> String {
     let mut args = vec![s.paths.helper.display().to_string()];
     args.extend(s.daemon.args.iter().cloned());
@@ -48,8 +48,7 @@ pub(crate) fn launchd_plist(s: &Setup, uid: u32, gid: u32) -> String {
 <dict>
   <key>Label</key><string>{LABEL}</string>
   <key>RunAtLoad</key><true/>
-  <key>KeepAlive</key>
-  <dict><key>SuccessfulExit</key><false/></dict>
+  <key>KeepAlive</key><true/>
   <key>ThrottleInterval</key><integer>10</integer>
   <key>StandardErrorPath</key><string>{log}</string>
   <key>EnvironmentVariables</key>
@@ -204,12 +203,14 @@ cat > {job} <<'PLIST'
 launchctl bootstrap system {job}
 cat > {fixd_job} <<'PLIST'
 {fixd}PLIST
+rm -f {socket}
 launchctl bootstrap system {fixd_job}
 mkdir -p {resolver_dir}
 {write}
 {reload}
 ",
         program = shell_quote(&s.daemon.program.display().to_string()),
+        socket = shell_quote(crate::fixd::SOCKET),
         write = super::trust_scripts::mac_write_route(
             &resolver_file(s).display().to_string(),
             &crate::trust_store::mac_route_tmp(&p.resolver_dir, SUFFIX)
@@ -263,7 +264,7 @@ pub(crate) fn uninstall_plan(s: &Setup, cleanup: &[String]) -> Plan {
         "launchctl bootout system {job} 2>/dev/null || true
 launchctl bootout system {fixd_job} 2>/dev/null || true
 launchctl bootout system {old} 2>/dev/null || true
-rm -f {job} {fixd_job} {old} {helper} {socket}
+rm -f {job} {fixd_job} {old} {helper} {socket} {state} {log} {log}.1
 rm -f {}
 rm -f {etc}/.doze-resolver-*.tmp
 {}
@@ -273,6 +274,8 @@ rm -f {etc}/.doze-resolver-*.tmp
         etc = q(p.resolver_dir.parent().unwrap_or(&p.resolver_dir)),
         fixd_job = q(&p.fixd_job),
         socket = shell_quote(crate::fixd::SOCKET),
+        state = shell_quote(crate::fixd::STATE),
+        log = shell_quote(crate::fixd::LOG),
     );
     for line in cleanup {
         script.push_str(line);

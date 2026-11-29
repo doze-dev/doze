@@ -49,7 +49,27 @@ pub(crate) fn safe(ctx: &Ctx<'_>, m: &Machine) -> Vec<Check> {
             .is_some_and(|s| s.done)
     };
     let mut out = Vec::new();
-    for r in REPAIRS.iter().filter(|r| !done(r.step)) {
+    // A helper installed for another zone resolver port (DOZE_ZONE_RESOLVER changed since setup) writes its own
+    // port: the route would be rewritten, and called missing again, every run. Said once, as setup's to fix.
+    let zone_port = doze_names::resolver_addr()
+        .rsplit_once(':')
+        .and_then(|(_, p)| p.parse::<u16>().ok());
+    let mismatch = m.setup.fixd_port().filter(|p| Some(*p) != zone_port);
+    if let Some(p) = mismatch {
+        out.push(Check::new(
+            "repair helper",
+            State::Warn,
+            format!(
+                "installed for the zone resolver on port {p}, and this zone's is on {}: run doze dns-setup (one \
+                 password) to install it for this one; until then doctor does not rewrite /etc/resolver/doze",
+                zone_port.map_or_else(|| "?".into(), |z| z.to_string())
+            ),
+        ));
+    }
+    for r in REPAIRS
+        .iter()
+        .filter(|r| !done(r.step) && !(mismatch.is_some() && r.verb == Verb::ZoneRoute))
+    {
         let asked = ctx.host.fixd(r.verb);
         let start = Instant::now();
         match &asked {

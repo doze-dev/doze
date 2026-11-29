@@ -275,6 +275,19 @@ impl Setup {
             && !mac::netd_outdated(&self.paths.launchd_job)
     }
 
+    /// macOS: the zone resolver's port the repair helper was installed with (its job's last argument), when its job
+    /// is there and says one.
+    pub fn fixd_port(&self) -> Option<u16> {
+        let text = std::fs::read_to_string(&self.paths.fixd_job).ok()?;
+        let args: Vec<&str> = text
+            .split("<string>")
+            .skip(1)
+            .filter_map(|s| s.split_once("</string>").map(|(a, _)| a))
+            .collect();
+        let at = args.iter().position(|a| *a == crate::fixd::ARG)?;
+        args.get(at + 2)?.parse().ok()
+    }
+
     /// What is in place, without any privilege.
     pub fn check(&self) -> Status {
         match self.os {
