@@ -2,99 +2,28 @@
 //! until the client goes. Everything is a task on the daemon's runtime: the connection's reader, its writer, and each
 //! request and stream; `cancel` ends the stream it names.
 //!
-//! Frames reach the client through one writer task fed by a bounded queue ([`OUTBOX`] frames), so they go out whole
+//! Frames reach the client through one writer task fed by a bounded queue ([`crate::outbox::OUTBOX`] frames, [`crate::Limits::outbox_bytes`] bytes), so they go out whole
 //! and in the order they were queued, and a client that reads slowly (or not at all: `doze logs -f | less`, paused)
 //! holds back only the tasks writing to it, which wait for room; never a runtime worker. It is not disconnected for it:
 //! what one such client can hold is bounded by the queue, [`crate::Limits::in_flight`] and
 //! [`crate::Limits::connections`]. A client that sends no hello within [`crate::Limits::hello`] is closed, so silent
 //! sockets cannot hold the connection slots.
 
-use crate::{Daemon, lock, topics, unary};
+use crate::outbox::{Out, gone, write_out};
+pub(crate) use crate::outbox::{Writer, send};
+use crate::{Daemon, Open, lock, topics, unary};
 use doze_control::codec::{self, CodecError, Decoder};
 use doze_control::{Frame, Hello, Op, PROTO_VERSION, Request, Response};
 use doze_os::local_async::{ReadHalf, WriteHalf};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::io;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, watch};
-
-/// How many frames wait for one client before the tasks writing to it wait too.
-const OUTBOX: usize = 256;
-
-/// The write half's queue, shared by the tasks answering the connection.
-pub(crate) type Writer = mpsc::Sender<Out>;
-
-/// What the writer task is handed.
-#[derive(Debug)]
-pub(crate) enum Out {
-    /// One encoded frame, with what decides whether it still goes.
-    Frame {
-        id: u64,
-        /// A stream's frame (not an answer): dropped once its stream has sent its `end`.
-        streamed: bool,
-        end: bool,
-        line: Vec<u8>,
-    },
-    /// A new stream reuses `id`: its frames go again.
-    Reopen(u64),
-}
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
 
 /// What ends each stream of this connection, by request id.
 type Streams = Arc<Mutex<BTreeMap<u64, watch::Sender<bool>>>>;
-
-fn gone() -> io::Error {
-    io::Error::new(io::ErrorKind::BrokenPipe, "the client has gone")
-}
-
-/// Queues `f` for the client, waiting while its queue is full; `Err` once the connection is gone.
-pub(crate) async fn send(w: &Writer, f: &Frame) -> io::Result<()> {
-    let line = codec::encode(f).map_err(io::Error::other)?;
-    let out = Out::Frame {
-        id: f.id,
-        streamed: f.id != 0 && f.response.is_none(),
-        end: f.end,
-        line,
-    };
-    w.send(out).await.map_err(|_| gone())
-}
-
-/// The writer task: each frame in the order queued, one write per frame. Request ids whose stream has ended get nothing
-/// more: a topic's task can be part-way through a reading (several frames queued with no await between them) when its
-/// stream is cancelled; without this its last frames could follow the `end`, and a client reading one line per
-/// request would take one for the answer to its next request.
-async fn write_out(mut out: WriteHalf, mut rx: mpsc::Receiver<Out>) {
-    let mut ended: BTreeSet<u64> = BTreeSet::new();
-    while let Some(o) = rx.recv().await {
-        let line = match o {
-            Out::Reopen(id) => {
-                ended.remove(&id);
-                continue;
-            }
-            Out::Frame {
-                id,
-                streamed,
-                end,
-                line,
-            } => {
-                if streamed && ended.contains(&id) {
-                    continue;
-                }
-                if end {
-                    ended.insert(id);
-                }
-                line
-            }
-        };
-        if out.write_all(&line).await.is_err() {
-            break;
-        }
-    }
-    // Closing the queue tells the reader and every stream that the client is gone.
-    rx.close();
-    let _ = out.shutdown().await;
-}
 
 /// The connection's read half and what it has read but not yet decoded.
 struct Reader {
@@ -193,11 +122,18 @@ pub(crate) async fn turn_away(mut r: ReadHalf, mut w: WriteHalf, open: usize) {
     .await;
 }
 
-/// Serves one connection until its client goes.
-pub(crate) async fn serve(d: Daemon, r: ReadHalf, w: WriteHalf) {
-    let limits = d.inner.limits;
-    let (tx, rx) = mpsc::channel(OUTBOX);
-    let writer = tokio::spawn(write_out(w, rx));
+/// Serves one connection until its client goes. `open` is its connection slot, `all` the daemon's places for requests
+/// and streams over every connection.
+pub(crate) async fn serve(
+    d: Daemon,
+    r: ReadHalf,
+    w: WriteHalf,
+    open: Arc<Open>,
+    all: Arc<Semaphore>,
+) {
+    let limits = d.limits;
+    let (tx, rx) = Writer::new(limits.outbox_bytes);
+    let writer = tokio::spawn(write_out(w, rx, Arc::clone(&tx.bytes)));
     let mut reader = Reader {
         r,
         dec: Decoder::new(),
@@ -207,29 +143,35 @@ pub(crate) async fn serve(d: Daemon, r: ReadHalf, w: WriteHalf) {
         .await
         .unwrap_or(false);
     if greeted {
-        let streams: Streams = Arc::default();
-        let in_flight = Arc::new(Semaphore::new(limits.in_flight));
+        let conn = Conn {
+            d,
+            w: tx,
+            streams: Arc::default(),
+            in_flight: Arc::new(Semaphore::new(limits.in_flight)),
+            all,
+            open,
+        };
         loop {
             let next = tokio::select! {
                 n = reader.next() => n,
                 // The writer could not write to the client: it has gone.
-                () = tx.closed() => None,
+                () = conn.w.closed() => None,
             };
             match next {
                 Some(Ok(req)) => {
-                    if dispatch(&d, &tx, &streams, &in_flight, req).await.is_err() {
+                    if conn.dispatch(req).await.is_err() {
                         break;
                     }
                 }
                 Some(Err(e)) => {
-                    let _ = send(&tx, &refusal(format!("bad request: {e}"))).await;
+                    let _ = send(&conn.w, &refusal(format!("bad request: {e}"))).await;
                     break;
                 }
                 None => break,
             }
         }
-        // The client went away: the streams it started end with it (unary requests run on).
-        for end in lock(&streams).values() {
+        // The client went away: the streams it started end with it (unary requests run on, holding its slot).
+        for end in lock(&conn.streams).values() {
             let _ = end.send(true);
         }
     }
@@ -237,69 +179,107 @@ pub(crate) async fn serve(d: Daemon, r: ReadHalf, w: WriteHalf) {
     drop(writer);
 }
 
-/// Starts `req` as a task of its own; `Err` once the connection is gone.
-async fn dispatch(
-    d: &Daemon,
-    w: &Writer,
-    streams: &Streams,
-    in_flight: &Arc<Semaphore>,
-    req: Request,
-) -> io::Result<()> {
-    if req.known_op() == Some(Op::Cancel) {
-        if let Some(end) = lock(streams).get(&req.id) {
-            let _ = end.send(true);
-        }
-        return Ok(());
-    }
-    let Ok(permit) = Arc::clone(in_flight).try_acquire_owned() else {
-        let cap = d.inner.limits.in_flight;
-        let busy = Response {
-            error: format!(
-                "this connection has {cap} requests and streams running, the most the daemon runs for one client; wait for one to end, or cancel a stream"
-            ),
-            ..Response::default()
-        };
-        return send(w, &reply(req.id, busy)).await;
-    };
-    let (d, w) = (d.clone(), w.clone());
-    if !req.is_stream() {
-        spawn_unary(w, permit, req.id, move || async move {
-            unary::answer(&d, &req).await
-        });
-        return Ok(());
-    }
-    let (tx, rx) = watch::channel(false);
-    let taken = {
-        let mut open = lock(streams);
-        let taken = open.contains_key(&req.id);
-        if !taken {
-            open.insert(req.id, tx);
-        }
-        taken
-    };
-    if taken {
-        let r = Response {
-            error: format!(
-                "request id {} is already an open stream on this connection; cancel it, or use another id",
-                req.id
-            ),
-            ..Response::default()
-        };
-        return send(&w, &reply(req.id, r)).await;
-    }
-    // An id used again for a new stream (its last one has ended) writes again.
-    w.send(Out::Reopen(req.id)).await.map_err(|_| gone())?;
-    let id = req.id;
-    let w2 = w.clone();
-    spawn_stream(w, Arc::clone(streams), permit, id, move || async move {
-        topics::run(&d, &w2, &req, rx).await
-    });
-    Ok(())
+/// One greeted connection: the daemon, the client's queue, its streams, and the places its requests take.
+struct Conn {
+    d: Daemon,
+    w: Writer,
+    streams: Streams,
+    /// This connection's places ([`crate::Limits::in_flight`]).
+    in_flight: Arc<Semaphore>,
+    /// The daemon's ([`crate::Limits::all_in_flight`]).
+    all: Arc<Semaphore>,
+    open: Arc<Open>,
 }
 
-/// Runs a stream on a task of its own; whatever happens (an end, an error, a panic), its map entry and its permit go,
-/// and a stream that panicked is ended with an error.
-fn spawn_stream<F, Fut>(w: Writer, streams: Streams, permit: OwnedSemaphorePermit, id: u64, run: F)
+/// What a running request or stream holds until it ends, whether or not its client is still there: its place on its
+/// connection and in the daemon, and its connection's slot (so the connection cap bounds what gone clients left
+/// running too).
+pub(crate) struct Held {
+    _conn: OwnedSemaphorePermit,
+    _all: OwnedSemaphorePermit,
+    _open: Arc<Open>,
+}
+
+impl Conn {
+    /// Starts `req` as a task of its own; `Err` once the connection is gone.
+    async fn dispatch(&self, req: Request) -> io::Result<()> {
+        if req.known_op() == Some(Op::Cancel) {
+            if let Some(end) = lock(&self.streams).get(&req.id) {
+                let _ = end.send(true);
+            }
+            return Ok(());
+        }
+        let held = match self.places() {
+            Ok(h) => h,
+            Err(busy) => {
+                let busy = Response {
+                    error: busy,
+                    ..Response::default()
+                };
+                return send(&self.w, &reply(req.id, busy)).await;
+            }
+        };
+        let (d, w) = (self.d.clone(), self.w.clone());
+        if !req.is_stream() {
+            spawn_unary(w, held, req.id, move || async move {
+                unary::answer(&d, &req).await
+            });
+            return Ok(());
+        }
+        let (tx, rx) = watch::channel(false);
+        let taken = {
+            let mut open = lock(&self.streams);
+            let taken = open.contains_key(&req.id);
+            if !taken {
+                open.insert(req.id, tx);
+            }
+            taken
+        };
+        if taken {
+            let r = Response {
+                error: format!(
+                    "request id {} is already an open stream on this connection; cancel it, or use another id",
+                    req.id
+                ),
+                ..Response::default()
+            };
+            return send(&w, &reply(req.id, r)).await;
+        }
+        // An id used again for a new stream (its last one has ended) writes again.
+        w.tx.send(Out::Reopen(req.id)).await.map_err(|_| gone())?;
+        let id = req.id;
+        let w2 = w.clone();
+        spawn_stream(w, Arc::clone(&self.streams), held, id, move || async move {
+            topics::run(&d, &w2, &req, rx).await
+        });
+        Ok(())
+    }
+
+    /// A place on this connection and one in the daemon, or why there is none.
+    fn places(&self) -> Result<Held, String> {
+        let Ok(conn) = Arc::clone(&self.in_flight).try_acquire_owned() else {
+            let cap = self.d.limits.in_flight;
+            return Err(format!(
+                "this connection has {cap} requests and streams running, the most the daemon runs for one client; wait for one to end, or cancel a stream"
+            ));
+        };
+        let Ok(all) = Arc::clone(&self.all).try_acquire_owned() else {
+            let cap = self.d.limits.all_in_flight;
+            return Err(format!(
+                "the daemon is running {cap} requests and streams, the most it runs at once (requests whose clients have gone included); wait a moment and try again"
+            ));
+        };
+        Ok(Held {
+            _conn: conn,
+            _all: all,
+            _open: Arc::clone(&self.open),
+        })
+    }
+}
+
+/// Runs a stream on a task of its own; whatever happens (an end, an error, a panic), its last frame is queued, then its
+/// map entry and its places go, and a stream that panicked is ended with an error.
+fn spawn_stream<F, Fut>(w: Writer, streams: Streams, held: Held, id: u64, run: F)
 where
     F: FnOnce() -> Fut + Send + 'static,
     Fut: std::future::Future<Output = Option<Frame>> + Send + 'static,
@@ -314,17 +294,20 @@ where
                 ..Frame::default()
             })
         });
-        // No longer open before its last frame goes: a client that has read the `end` can use the id again.
-        lock(&streams).remove(&id);
+        // Its `end` is queued while the id is still open: a new stream on the same id is refused until then, so its
+        // `Reopen` can never come before this `end` and have its frames dropped as this stream's. The entry goes right
+        // after, with no wait between: a client that reuses the id the instant it reads the `end` can, rarely, be told
+        // it is still open (an error it can retry), never silently lose a stream.
         if let Some(f) = last {
             let _ = send(&w, &f).await;
         }
-        drop(permit);
+        lock(&streams).remove(&id);
+        drop(held);
     });
 }
 
-/// Answers a unary request on a task of its own; the permit goes once the answer is queued, whatever happened.
-fn spawn_unary<F, Fut>(w: Writer, permit: OwnedSemaphorePermit, id: u64, answer: F)
+/// Answers a unary request on a task of its own; its places go once the answer is queued, whatever happened.
+fn spawn_unary<F, Fut>(w: Writer, held: Held, id: u64, answer: F)
 where
     F: FnOnce() -> Fut + Send + 'static,
     Fut: std::future::Future<Output = Response> + Send + 'static,
@@ -335,7 +318,7 @@ where
             ..Response::default()
         });
         let _ = send(&w, &reply(id, response)).await;
-        drop(permit);
+        drop(held);
     });
 }
 
@@ -359,69 +342,5 @@ pub(crate) fn reply(id: u64, response: Response) -> Frame {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::panic)] // test code
-mod tests {
-    use super::*;
-
-    async fn answer_of(rx: &mut mpsc::Receiver<Out>) -> Frame {
-        match rx.recv().await {
-            Some(Out::Frame { line, .. }) => serde_json::from_slice(&line).unwrap(),
-            other => panic!("{other:?}"),
-        }
-    }
-
-    /// A handler that panics is answered with an error, and its permit is let go.
-    #[tokio::test]
-    async fn a_panicking_handler_is_answered_and_lets_its_permit_go() {
-        let room = Arc::new(Semaphore::new(1));
-        let (tx, mut rx) = mpsc::channel(4);
-        let permit = Arc::clone(&room).try_acquire_owned().unwrap();
-        spawn_unary(tx, permit, 7, || async { panic!("a bug") });
-        let f = answer_of(&mut rx).await;
-        assert_eq!(f.id, 7);
-        let r = f.response.unwrap();
-        assert!(!r.ok && r.error.contains("failed while answering"), "{r:?}");
-        let again =
-            tokio::time::timeout(Duration::from_secs(5), Arc::clone(&room).acquire_owned()).await;
-        assert!(again.is_ok(), "the permit was kept");
-    }
-
-    /// A stream whose task panics is ended with an error, and its map entry and permit go.
-    #[tokio::test]
-    async fn a_panicking_stream_is_ended_and_cleared() {
-        let room = Arc::new(Semaphore::new(1));
-        let (tx, mut rx) = mpsc::channel(4);
-        let streams: Streams = Arc::default();
-        let (end, _ended) = watch::channel(false);
-        lock(&streams).insert(9, end);
-        let permit = Arc::clone(&room).try_acquire_owned().unwrap();
-        spawn_stream(tx, Arc::clone(&streams), permit, 9, || async {
-            panic!("a bug")
-        });
-        let f = answer_of(&mut rx).await;
-        assert_eq!(f.id, 9);
-        assert!(f.end && f.error.contains("failed while answering"), "{f:?}");
-        assert!(lock(&streams).is_empty(), "its entry was kept");
-        let again =
-            tokio::time::timeout(Duration::from_secs(5), Arc::clone(&room).acquire_owned()).await;
-        assert!(again.is_ok(), "the permit was kept");
-    }
-
-    /// A handler that answers with an error lets its permit go too.
-    #[tokio::test]
-    async fn a_failed_request_lets_its_permit_go() {
-        let room = Arc::new(Semaphore::new(1));
-        let (tx, mut rx) = mpsc::channel(4);
-        let permit = Arc::clone(&room).try_acquire_owned().unwrap();
-        spawn_unary(tx, permit, 8, || async {
-            Response {
-                error: "no".into(),
-                ..Response::default()
-            }
-        });
-        assert_eq!(answer_of(&mut rx).await.response.unwrap().error, "no");
-        let again =
-            tokio::time::timeout(Duration::from_secs(5), Arc::clone(&room).acquire_owned()).await;
-        assert!(again.is_ok(), "the permit was kept");
-    }
-}
+#[path = "session_tests.rs"]
+mod tests;

@@ -83,12 +83,16 @@ async fn status(d: &Daemon) -> Response {
     crate::meters::fill(d, &mut views).await;
     // A `stat` per client: on a blocking thread.
     let owned = d.clone();
-    let views = tokio::task::spawn_blocking(move || {
+    let filled = tokio::task::spawn_blocking(move || {
         crate::client::fill_paths(&owned, &mut views);
         views
     })
-    .await
-    .unwrap_or_default();
+    .await;
+    // Not an empty list said to be the stack: an error the caller shows.
+    let views = match filled {
+        Ok(v) => v,
+        Err(e) => return failed(&format!("reading the instances failed: {e}"), ""),
+    };
     Response {
         ok: true,
         listen: d.inner.info.listen.clone(),

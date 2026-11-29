@@ -24,7 +24,11 @@ impl Targets {
     }
 
     fn daemon(&self) -> Option<Daemon> {
-        self.d.upgrade().map(|inner| Daemon { inner })
+        self.d.upgrade().map(|inner| Daemon {
+            inner,
+            // The front door's, not the control socket's: it serves no control connections.
+            limits: crate::Limits::default(),
+        })
     }
 }
 
