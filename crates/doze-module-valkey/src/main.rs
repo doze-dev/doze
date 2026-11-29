@@ -4,7 +4,8 @@
 //!
 //! Better than the Go module, each tested (docs/port/modules/PLAN.md, "better than Go"):
 //! - a cache that sleeps keeps its data: unless `save` says otherwise, valkey writes a snapshot when doze stops it
-//!   (Go's default lost every key at every idle reap);
+//!   (Go's default lost every key at every idle reap); doze asks with `SHUTDOWN SAVE`, so a refusal is in the log in
+//!   valkey's words, and gives it 30 s, not an app's 8 ([`shutdown`]);
 //! - mistakes are refused before boot at their line, with a way out ([`check`]), not found in the engine's log;
 //! - the app shows memory, keys, hits and the live command stream, and can empty the cache or save now ([`admin`]);
 //! - the password is in a file only the user can read, not on the command line `ps` shows, and escaped in the URL
@@ -14,13 +15,14 @@ mod admin;
 mod browse;
 mod check;
 mod plan;
+mod shutdown;
 
 use doze_module::caps::{Admin, Console, Rows};
 use doze_module::proto::msg::console::Resource;
 use doze_module::proto::msg::error::Diagnostic;
 use doze_module::proto::msg::hello::{ClientCommand, Detect};
 use doze_module::proto::msg::instance::{Connection, Instance, Toolchain};
-use doze_module::proto::msg::run::{Pin, Plan, Process, Provisioned, Resolved, StopHow};
+use doze_module::proto::msg::run::{Pin, Plan, Process, Provisioned, Resolved};
 use doze_module::{About, Cx, Module, Result, Spec, help, serve};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -143,7 +145,9 @@ impl Module for Valkey {
         let s = &cx.spec;
         let data = &cx.instance.data_dir;
         let mut args = plan::auth_file(Path::new(data), s.password())?;
-        let (listen, ready) = plan::listen(help::prepare_backend(&cx.instance, SOCKET)?)?;
+        let backend = help::prepare_backend(&cx.instance, SOCKET)?;
+        let stop = plan::stop(&backend, Path::new(data), s);
+        let (listen, ready) = plan::listen(backend)?;
         args.extend(listen);
         let save = s.save.clone().unwrap_or_default();
         let appendonly = if s.appendonly { "yes" } else { "no" };
@@ -187,7 +191,8 @@ impl Module for Valkey {
                 after: vec![],
                 ready: Some(ready),
                 hooks: vec![],
-                stop: Some(StopHow::Terminate),
+                stop: Some(stop),
+                stop_grace_ms: Some(plan::STOP_GRACE_MS),
             }],
         })
     }
@@ -272,6 +277,11 @@ impl Console for Valkey {
 }
 
 fn main() -> std::process::ExitCode {
+    // The plan's stop command: this program, asked to stop a server (shutdown.rs).
+    let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    if args.first().is_some_and(|a| a == shutdown::ARG) {
+        return shutdown::main(args.get(1..).unwrap_or_default());
+    }
     serve(Valkey)
         .release(env!("CARGO_PKG_VERSION"))
         .admin()

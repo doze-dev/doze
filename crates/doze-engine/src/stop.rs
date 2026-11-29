@@ -5,7 +5,7 @@
 use crate::engine::Engine;
 use crate::error::Error;
 use crate::events::Cause;
-use crate::exec::{STOP_GRACE, Why};
+use crate::exec::{Grace, Why};
 use crate::lifecycle::Now;
 use crate::steps::{self, Moment, STOP_PATIENCE};
 use crate::supervise::{Ended, Handle};
@@ -190,7 +190,7 @@ pub(crate) fn spawn_stop(e: &Engine, name: String, generation: u64) -> JoinHandl
                 h.stop(Duration::ZERO, HURRY_GRACE).await
             } else {
                 let patience = stop_steps(&e, &name).await;
-                h.stop(patience, STOP_GRACE).await
+                h.stop(patience, Grace::Declared).await
             };
         }
         let mut fx = e.update(|c| {

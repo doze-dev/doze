@@ -55,6 +55,16 @@ fn graceful(stops: &Stops) {
     );
 }
 
+/// Stops it the way doze does and checks it saved on its way out because doze asked it to (`SHUTDOWN SAVE`, the
+/// module's stop command), not because of SIGTERM: the 2026-11-28 larder valkey got SIGTERM and was killed unsaved.
+async fn saved_on_its_way_out(b: Booted) {
+    let (stops, log) = b.stop_logged(Duration::from_secs(30)).await;
+    graceful(&stops);
+    // Valkey says "User requested shutdown" either way; only a signal makes it say it received one.
+    assert!(log.contains("DB saved on disk"), "{log}");
+    assert!(!log.contains("Received SIGTERM"), "{log}");
+}
+
 #[tokio::test(flavor = "current_thread")]
 async fn the_published_example_needs_its_password_and_applies_its_settings() {
     let Some(h) = harness() else { return };
@@ -92,6 +102,8 @@ async fn the_published_example_needs_its_password_and_applies_its_settings() {
         std::fs::metadata(&auth).unwrap().permissions().mode() & 0o777,
         0o600
     );
+    // A plain stop: the `plan` call above prepared the backend again, which clears its socket path, so the stop
+    // command cannot reach this server and SIGTERM asks instead (still saving). The other tests check the command.
     graceful(&b.stop(Duration::from_secs(10)).await);
 }
 
@@ -110,7 +122,7 @@ async fn a_cache_that_sleeps_wakes_with_its_keys() {
     graceful(&stops);
     assert!(!b.fresh, "waking reuses the data directory");
     assert_eq!(call(&mut client(&b).await, &["GET", "k"]).await, "kept");
-    graceful(&b.stop(Duration::from_secs(10)).await);
+    saved_on_its_way_out(b).await;
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -123,7 +135,13 @@ async fn save_empty_means_memory_only() {
     assert_eq!(call(&mut client(&b).await, &["SET", "k", "v"]).await, "OK");
     let (_, b) = b.sleep_and_wake(Duration::from_secs(10)).await.unwrap();
     assert_eq!(call(&mut client(&b).await, &["GET", "k"]).await, "(nil)");
-    graceful(&b.stop(Duration::from_secs(10)).await);
+    // Nothing to keep: SIGTERM, not SHUTDOWN SAVE.
+    let (stops, log) = b.stop_logged(Duration::from_secs(10)).await;
+    graceful(&stops);
+    assert!(
+        log.contains("Received SIGTERM") && !log.contains("DB saved on disk"),
+        "{log}"
+    );
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -183,7 +201,8 @@ async fn the_app_sees_the_numbers_watches_commands_and_can_empty_it() {
     assert_eq!(b.module.run_action(&act("flush")).await.unwrap(), "emptied");
     assert_eq!(call(&mut c, &["DBSIZE"]).await, "0");
     assert!(b.module.run_action(&act("drop-everything")).await.is_err());
-    graceful(&b.stop(Duration::from_secs(10)).await);
+    // With a password: the stop authenticates from the file, not a command line.
+    saved_on_its_way_out(b).await;
 }
 
 /// The module refuses only what valkey itself refuses: each value the oracle shows refused early is given to the real

@@ -88,5 +88,6 @@ pub(crate) fn process(
         ready: Some(Ready::Tcp(addr)),
         hooks: vec![],
         stop: Some(StopHow::Terminate),
+        stop_grace_ms: None,
     }))
 }
