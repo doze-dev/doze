@@ -126,3 +126,46 @@ fn a_route_in_place_is_left_alone_and_a_rerun_does_nothing() {
     crate::trust_store::pretend_resolver_dir(None);
     let _ = std::fs::remove_dir_all(dir.parent().unwrap());
 }
+
+/// The routes a script wrote are read back from its renames, whatever the domain's labels: one with a `tmp` label
+/// is not cut short at it. Removal sweeps doze's stale temporary files by their exact prefix; a write does not.
+#[test]
+fn routes_written_reads_each_rename_and_removal_sweeps_stale_temporary_files() {
+    let s = scripts::routes(
+        Os::Mac,
+        &[],
+        &strings(&["api.tmp.dev", "tmp.example", "x.y"]),
+        &[],
+        &|_| false,
+    );
+    assert_eq!(
+        scripts::routes_written(&s),
+        strings(&["api.tmp.dev", "tmp.example", "x.y"]),
+        "{s}"
+    );
+    assert!(!s.contains(scripts::MAC_STALE_TMP), "{s}");
+    assert_eq!(
+        scripts::routes_written("mv -f '/etc/.doze-resolver-a.tmp.tmp' '/etc/resolver/a.tmp'"),
+        strings(&["a.tmp"])
+    );
+    for not_ours in [
+        "mv -f '/etc/resolver/x' '/etc/resolver/y'",
+        "mv -f /etc/.doze-resolver-x.tmp /etc/resolver/x",
+        "rm -f '/etc/.doze-resolver-x.tmp'",
+        "mv -f '/etc/.doze-resolver-.tmp' '/etc/resolver/'",
+    ] {
+        assert!(scripts::routes_written(not_ours).is_empty(), "{not_ours}");
+    }
+    let r = scripts::routes(Os::Mac, &[], &[], &strings(&["old.example"]), &|_| false);
+    assert_eq!(scripts::MAC_STALE_TMP, "rm -f /etc/.doze-resolver-*.tmp");
+    let lines: Vec<&str> = r.lines().collect();
+    assert_eq!(
+        lines,
+        [
+            "rm -f '/etc/resolver/old.example'",
+            scripts::MAC_STALE_TMP,
+            crate::trust_store::MAC_RELOAD_RESOLVERS,
+            crate::trust_store::MAC_FLUSH_CACHE
+        ]
+    );
+}

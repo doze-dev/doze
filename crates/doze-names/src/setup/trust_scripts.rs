@@ -44,11 +44,16 @@ pub(crate) fn routes(
                     &port,
                 ));
             }
-            for d in drop.iter().filter(|d| !foreign(d)) {
+            let dropping: Vec<&String> = drop.iter().filter(|d| !foreign(d)).collect();
+            for d in &dropping {
                 lines.push(format!(
                     "rm -f {}",
                     shell_quote(&format!("{MAC_RESOLVER_DIR}/{d}"))
                 ));
+            }
+            // A run stopped between a write and its rename leaves a temporary file: doze's own, by its exact prefix.
+            if !dropping.is_empty() {
+                lines.push(MAC_STALE_TMP.into());
             }
             // A file written or removed is not read until mDNSResponder is told to (MAC_RELOAD_RESOLVERS says why),
             // and an answer cached before the route existed is dropped after (MAC_FLUSH_CACHE).
@@ -118,13 +123,18 @@ pub fn routes_written(script: &str) -> Vec<String> {
     script
         .lines()
         .filter_map(|l| {
-            let rest = l.strip_prefix("mv -f ")?;
-            let start = rest.find(".doze-resolver-")? + ".doze-resolver-".len();
-            let d = rest.get(start..)?.split_once(".tmp")?.0;
+            // `mv -f '<dir>/.doze-resolver-<domain>.tmp' '<dest>'`: the first quoted word is the temporary file.
+            let tmp = l.strip_prefix("mv -f '")?.split_once('\'')?.0;
+            let name = tmp.rsplit(['/', '\\']).next()?;
+            let d = name.strip_prefix(".doze-resolver-")?.strip_suffix(".tmp")?;
             (!d.is_empty()).then(|| d.to_owned())
         })
         .collect()
 }
+
+/// Removes temporary route files a stopped run left beside /etc/resolver: doze's own, by their exact prefix and suffix
+/// (the glob is the shell's; with none there, `rm -f` is content).
+pub(crate) const MAC_STALE_TMP: &str = "rm -f /etc/.doze-resolver-*.tmp";
 
 /// What follows a change to /etc/resolver on macOS, in order: mDNSResponder told to read it, then the caches flushed.
 pub(crate) fn mac_reload() -> [String; 2] {

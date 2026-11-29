@@ -265,6 +265,11 @@ DOZE_AS_YOU
     expect(scanScript("mv -f '/etc/.doze-resolver-shop.acme.com.tmp' '/etc/resolver/shop.acme.com'", mac).violations).toHaveLength(1);
     // The test's own temporary file renamed onto another route.
     expect(scanScript(`mv -f '/etc/.doze-resolver-${d}.tmp' '/etc/resolver/shop.acme.com'`, mac).violations[0]).toStartWith("renames one domain's");
+    // doze's sweep of its own stale temporary files, by their exact prefix; any other glob in /etc is refused.
+    expect(scanScript("rm -f /etc/.doze-resolver-*.tmp", mac).violations).toEqual([]);
+    expect(scanScript("rm -f '/etc'/.doze-resolver-*.tmp", mac).violations).toEqual([]);
+    expect(scanScript("rm -f /etc/.doze-resolver-*", mac).violations).toHaveLength(1);
+    expect(scanScript("rm -f /etc/*.tmp", mac).violations).toHaveLength(1);
     // Anything else done with a temporary route file, and other content written to one.
     expect(scanScript(`rm -rf '/etc/.doze-resolver-${d}.tmp'`, mac).violations).toHaveLength(1);
     expect(scanScript(`printf 'nameserver 8.8.8.8\\n' > '/etc/.doze-resolver-${d}.tmp'`, mac).violations).toHaveLength(1);

@@ -16,7 +16,9 @@ import {
   refusal,
   removeRoute,
   renameRoute,
-  chownStaged,
+  writeTmp,
+  removeTmp,
+  tmpPath,
   rootPlan,
   scutilDomains,
   table,
@@ -26,7 +28,7 @@ import {
 
 const D = "abcde12345.doze-routediag.dev";
 const E = "zzzzz00000.doze-routediag.dev";
-const allowed: Allowed = { domains: [D, E], port: 53123, staging: "/private/tmp/route-diag.Ab12Cd" };
+const allowed: Allowed = { domains: [D, E], port: 53123 };
 
 describe("test domains", () => {
   test("only ten random characters under the test parent", () => {
@@ -47,7 +49,7 @@ describe("test domains", () => {
 
 describe("root commands", () => {
   test("the run's own commands pass", () => {
-    for (const c of [HUP, FLUSH, writeRoute(D, 53123), removeRoute(E), chownStaged(`${allowed.staging}/${D}`), renameRoute(`${allowed.staging}/${D}`, D)]) {
+    for (const c of [HUP, FLUSH, writeRoute(D, 53123), removeRoute(E), writeTmp(D, 53123), renameRoute(D), removeTmp(E)]) {
       expect(refusal(c, allowed)).toBeNull();
     }
   });
@@ -59,17 +61,34 @@ describe("root commands", () => {
       { argv: ["/bin/rm", "-f", `/etc/resolver/${D}`, "/etc/resolver/doze"], why: "" },
       writeRoute(D, 5323), // another port: not the run's responder
       writeRoute("other12345.doze-routediag.dev", 53123), // a test domain, but not this run's
-      renameRoute("/tmp/elsewhere", D),
-      chownStaged("/etc/resolver/doze"),
+      writeTmp(D, 5323), // another port
+      renameRoute("other12345.doze-routediag.dev"),
       { argv: ["/usr/bin/killall", "mDNSResponder"], why: "" },
       { argv: ["/bin/sh", "-c", "rm -rf ~/.doze"], why: "" },
     ];
     for (const c of bad) expect(refusal(c, allowed)).not.toBeNull();
   });
-  test("a run whose domains or staging are not its own refuses everything", () => {
+  test("a run whose domains are not its own refuses everything", () => {
     expect(refusal(HUP, { ...allowed, domains: ["doze"] })).not.toBeNull();
     expect(refusal(HUP, { ...allowed, domains: [] })).not.toBeNull();
-    expect(refusal(HUP, { ...allowed, staging: "/etc" })).not.toBeNull();
+  });
+  test("nothing the person staged is ever moved or chowned as root", () => {
+    // The old form: a user-owned file in /private/tmp, chowned and renamed by root (a symlink swapped in between the
+    // check and the command would have root chown or move whatever it points at).
+    const staged = `/private/tmp/route-diag.Ab12Cd/${D}`;
+    for (const c of [
+      { argv: ["/usr/sbin/chown", "root:wheel", staged], why: "" },
+      { argv: ["/usr/sbin/chown", "root:wheel", tmpPath(D)], why: "" },
+      { argv: ["/bin/mv", "-f", staged, `/etc/resolver/${D}`], why: "" },
+      { argv: ["/bin/mv", "-f", `/tmp/${D}`, `/etc/resolver/${D}`], why: "" },
+      { argv: ["/bin/cp", tmpPath(D), `/etc/resolver/${D}`], why: "" },
+    ]) {
+      expect(refusal(c, allowed)).not.toBeNull();
+    }
+    // What root does instead: writes its own file in /etc, then renames it.
+    expect(tmpPath(D)).toBe(`/etc/.doze-routediag-${D}.tmp`);
+    expect(writeTmp(D, 53123).argv).toEqual(["/bin/sh", "-c", `printf 'nameserver 127.0.0.1\\nport 53123\\n' > '/etc/.doze-routediag-${D}.tmp'`]);
+    expect(renameRoute(D).argv).toEqual(["/bin/mv", "-f", tmpPath(D), `/etc/resolver/${D}`]);
   });
   test("writes the route as doze's trust script does", () => {
     expect(writeRoute(D, 53123).argv).toEqual(["/bin/sh", "-c", `printf 'nameserver 127.0.0.1\\nport 53123\\n' > '/etc/resolver/${D}'`]);
@@ -77,7 +96,8 @@ describe("root commands", () => {
   test("the plan holds only allowed commands, and removes every file it writes", () => {
     const plan = TRIALS.map((trial, i) => ({ trial, domain: `${String(i).padStart(10, "a")}.doze-routediag.dev` }));
     const a: Allowed = { ...allowed, domains: plan.map((p) => p.domain) };
-    const cmds = rootPlan(plan, 53123, allowed.staging);
+    const cmds = rootPlan(plan, 53123);
+    expect(cmds.some((c) => c.argv[0] === "/usr/sbin/chown")).toBe(false);
     for (const c of cmds) expect(refusal(c, a)).toBeNull();
     for (const p of plan) {
       const writes = cmds.filter((c) => c.argv.at(-1) === `/etc/resolver/${p.domain}` && c.argv[0] === "/bin/mv").length
