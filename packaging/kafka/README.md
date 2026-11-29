@@ -2,7 +2,7 @@
 
 A Kafka broker for local development: one binary, a single node, data on disk. Real Kafka clients (Java, librdkafka,
 franz-go, sarama, kafka-go and the rest) talk to it as they would to Kafka. It starts in under a tenth of a second and
-sits at about 7 MB of memory when idle.
+sits at about 4 MB of memory when idle on macOS, about 8 MB on Linux.
 
 This is the standalone build. It has the whole broker: topics, consumer groups (classic and the new protocol),
 transactions, compaction, retention, SASL (PLAIN, SCRAM) and ACLs. It leaves out what the build that doze runs adds
