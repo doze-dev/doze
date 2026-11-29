@@ -50,15 +50,25 @@ impl Stack {
 
     /// [`Stack::find`] for a command that starts or stops the stack (`up`, `run`, `down`): a state folder an older doze
     /// named another way is moved to this project's first, when it is this project's and nothing runs from it, and
-    /// what was found is said in one line on stderr (#186).
+    /// what was found is said in one line on stderr (#186). The adoption runs under the stack's lock, taken and let go
+    /// before the command takes it for itself.
     pub(crate) fn find_adopting(ctx: &mut Ctx<'_>, mode: &Mode) -> Result<Stack, Diagnostic> {
         if let Ok(project) = modules::find(ctx, mode) {
             let loader = crate::config::Loader::new(ctx, mode);
             let key = key_of(ctx, &project, loader.shape(&project).ok().as_ref());
-            if is_default(ctx, &project, &key)
-                && let Some(found) = doze_projects::legacy::adopt(&ctx.home, source_of(&project))
-            {
-                let _ = writeln!(ctx.err, "{}", found.line());
+            let source = source_of(&project);
+            let projects = ctx.home.join("projects");
+            let any_legacy = doze_projects::legacy::legacy_slugs(source)
+                .iter()
+                .any(|s| projects.join(s).is_dir());
+            if is_default(ctx, &project, &key) && any_legacy {
+                // Under this stack's lock, so a second `up` at once waits, then finds the folder moved and says nothing.
+                let run = doze_daemon::ctl::RunDir::of(key.dir());
+                if let Ok(_held) = doze_daemon::ctl::StackLock::take(&run)
+                    && let Some(found) = doze_projects::legacy::adopt(&ctx.home, source)
+                {
+                    let _ = writeln!(ctx.err, "{}", found.line());
+                }
             }
         }
         Stack::find(ctx, mode)
