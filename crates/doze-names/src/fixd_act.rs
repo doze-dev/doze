@@ -38,12 +38,18 @@ pub enum Existing {
 pub trait Machine {
     /// Runs `program` with `args`; what failed, when it did.
     fn run(&self, program: &str, args: &[&str]) -> Result<(), String>;
+    /// [`Machine::run`] with `input` on the program's standard input (scutil reads its commands there).
+    fn run_input(&self, program: &str, args: &[&str], input: &str) -> Result<(), String>;
     /// The file at `path`, as it is.
     fn read(&self, path: &Path) -> Existing;
     /// Writes `text` to `path` whole: to `tmp` first, then renamed over `path` (`path`'s folder is made first).
     fn write_whole(&self, path: &Path, tmp: &Path, text: &str) -> Result<(), String>;
 }
 
+const SCUTIL: &str = "/usr/sbin/scutil";
+/// What configd is told, on scutil's standard input: a notify of a key its IPMonitor watches, which has it re-read
+/// /etc/resolver (its own watch of the folder can die; `crate::trust_store`'s `POKE_CONFIGD` says how that was found).
+const POKE: &str = "notify State:/Network/PrivateDNS\n";
 const KILLALL: &str = "/usr/bin/killall";
 const DSCACHEUTIL: &str = "/usr/bin/dscacheutil";
 const LAUNCHCTL: &str = "/bin/launchctl";
@@ -52,7 +58,10 @@ const ZONE_ROUTE_TMP: &str = "/etc/.doze-resolver-doze.tmp";
 
 /// Does `verb` on `m`.
 pub fn perform(verb: Verb, cfg: &Config, m: &dyn Machine) -> Result<String, Refusal> {
+    // configd first (it re-reads /etc/resolver), then mDNSResponder (it reads configd's new configuration), then the
+    // caches.
     let reload = || -> Result<(), Refusal> {
+        m.run_input(SCUTIL, &[], POKE).map_err(Refusal::Failed)?;
         m.run(KILLALL, &["-HUP", "mDNSResponder"])
             .map_err(Refusal::Failed)?;
         // The flush is a help, not the point: its failure is not the reload's.

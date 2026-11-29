@@ -209,7 +209,13 @@ fn a_failed_verb_counts_against_its_limit_and_says_why() {
     assert_eq!(r.refused.as_deref(), Some("failed"), "{r:?}");
     assert!(r.said.contains("/usr/bin/killall failed"));
     // The flush is not run when the HUP failed; the next ask within 5 s is held off.
-    assert_eq!(*m.ran.borrow(), ["/usr/bin/killall -HUP mDNSResponder"]);
+    assert_eq!(
+        *m.ran.borrow(),
+        [
+            "/usr/sbin/scutil <<< notify State:/Network/PrivateDNS",
+            "/usr/bin/killall -HUP mDNSResponder"
+        ]
+    );
     let r = handle(
         &Verb::Reload.request().into_bytes(),
         PEER,

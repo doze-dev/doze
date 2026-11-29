@@ -18,6 +18,17 @@ impl Machine for Fake {
             _ => Ok(()),
         }
     }
+    fn run_input(&self, program: &str, args: &[&str], input: &str) -> Result<(), String> {
+        self.ran.borrow_mut().push(format!(
+            "{program} {}<<< {}",
+            args.iter().map(|a| format!("{a} ")).collect::<String>(),
+            input.trim_end()
+        ));
+        match self.fail {
+            Some(p) if p == program => Err(format!("{program} failed")),
+            _ => Ok(()),
+        }
+    }
     fn read(&self, path: &Path) -> Existing {
         match self.files.borrow().get(path) {
             Some(t) if t == "\u{fffd}unreadable" => Existing::Unreadable,
@@ -78,6 +89,7 @@ fn each_verb_runs_its_fixed_commands_and_nothing_else() {
     assert_eq!(
         *m.ran.borrow(),
         [
+            "/usr/sbin/scutil <<< notify State:/Network/PrivateDNS",
             "/usr/bin/killall -HUP mDNSResponder",
             "/usr/bin/dscacheutil -flushcache"
         ]
@@ -97,6 +109,7 @@ fn each_verb_runs_its_fixed_commands_and_nothing_else() {
         *m.ran.borrow(),
         [
             "write /etc/resolver/doze via /etc/.doze-resolver-doze.tmp",
+            "/usr/sbin/scutil <<< notify State:/Network/PrivateDNS",
             "/usr/bin/killall -HUP mDNSResponder",
             "/usr/bin/dscacheutil -flushcache"
         ]
@@ -274,6 +287,29 @@ fn the_client_asks_one_line_and_reads_one_back() {
         ["{\"verb\":\"reload\"}\n", "{\"verb\":\"reload\"}\n"]
     );
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// configd is poked first, by scutil reading the notify on its standard input (no shell); a poke that fails is the
+/// reload's failure, and nothing after it runs.
+#[test]
+fn a_reload_pokes_configd_first_and_its_failure_is_the_reloads() {
+    let m = Fake {
+        fail: Some("/usr/sbin/scutil"),
+        ..Fake::default()
+    };
+    let r = handle(
+        &Verb::Reload.request().into_bytes(),
+        PEER,
+        &cfg(),
+        (&m, &Mem::default()),
+        &mut Memory::default(),
+        at(0),
+    );
+    assert_eq!(r.refused.as_deref(), Some("failed"), "{r:?}");
+    assert_eq!(
+        *m.ran.borrow(),
+        ["/usr/sbin/scutil <<< notify State:/Network/PrivateDNS"]
+    );
 }
 
 /// The memory between asks: the limits as a floor, the refusal lines held back, root's files.
