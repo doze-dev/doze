@@ -365,6 +365,13 @@ export function scanScript(script: string, p: Policy): Scan {
       touches.push("remove doze's stale /etc/.doze-resolver-*.tmp");
       continue;
     }
+    // The test's own temporary route file, removed (the runner's cleanup does it; allowed in a script the same way).
+    m = line.match(/^rm -f '?\/etc\/\.doze-resolver-([^'"\s/*]+)\.tmp'?$/);
+    if (m) {
+      touches.push(`remove /etc/.doze-resolver-${m[1]}.tmp`);
+      if (!routable(m[1])) bad("removes a temporary route file the test did not declare");
+      continue;
+    }
     if (/\.doze-resolver-/.test(line)) {
       bad("an unrecognised use of a route's temporary file");
       continue;
