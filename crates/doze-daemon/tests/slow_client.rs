@@ -163,7 +163,6 @@ fn reads_again(mut slow: Raw, mut later: LocalStream, flood: std::thread::JoinHa
     // Wide: it only has to arrive; a missing answer fails here, a slow one does not.
     let ok = answered.recv_timeout(Duration::from_secs(60)) == Ok(true);
     done.store(true, Ordering::SeqCst);
-    drop(later);
     let _ = drain.join();
     ok
 }
