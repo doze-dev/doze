@@ -21,7 +21,8 @@ fn a_parent_named_folder_of_this_project_is_adopted() {
         got,
         Legacy::Adopted {
             from: old.dir().to_path_buf(),
-            to: new.dir().to_path_buf()
+            to: new.dir().to_path_buf(),
+            aside: None
         }
     );
     assert_eq!(

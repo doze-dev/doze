@@ -44,7 +44,10 @@ fn a_parent_projects_folder_is_never_moved_or_redirected_to() {
     );
     assert!(shared.dir().join("data").exists(), "work keeps its data");
     assert!(got.line().contains("own"), "{}", got.line());
-    assert!(legacy::orphans(&m.home).is_empty(), "nor is it an orphan");
+    // Refused as work's, though its record names api: doctor says so, so api's state there is not stranded silently.
+    let orphans = legacy::orphans(&m.home);
+    assert_eq!(orphans.len(), 1, "{orphans:?}");
+    assert_eq!(orphans[0].owner.as_deref(), Some(work.as_path()));
 }
 
 /// A recorded folder must be this folder itself: one inside it (a parent match) is another project.
@@ -75,6 +78,7 @@ enum Setup {
     OursLocked,
     OursEngineAlive,
     OursNewHasOnlyRun,
+    OursNewHasOnlyRunDaemonLocked,
     ParentOwned,
 }
 
@@ -171,6 +175,15 @@ fn build(m: &Machine, setup: Setup) -> (std::path::PathBuf, Kept) {
             let new = StackKey::for_config(&m.home, &dir);
             std::fs::create_dir_all(new.run_dir()).unwrap();
             std::fs::write(new.run_dir().join("doze.ctl.lock"), "").unwrap();
+            std::fs::write(new.run_dir().join("doze.log"), "kept too").unwrap();
+        }
+        Setup::OursNewHasOnlyRunDaemonLocked => {
+            // A daemon starting in the new folder: it holds the daemon lock long before it writes its pid.
+            let new = StackKey::for_config(&m.home, &dir);
+            std::fs::create_dir_all(new.run_dir()).unwrap();
+            let f = std::fs::File::create(new.run_dir().join("doze.daemon.lock")).unwrap();
+            f.lock().unwrap();
+            kept._lock = Some(f);
         }
         _ => {}
     }
@@ -201,6 +214,7 @@ fn adoption_by_state_and_a_second_run_is_a_no_op() {
         (Setup::OursLocked, Got::Busy),
         (Setup::OursEngineAlive, Got::Running),
         (Setup::OursNewHasOnlyRun, Got::Adopted),
+        (Setup::OursNewHasOnlyRunDaemonLocked, Got::Busy),
         (Setup::ParentOwned, Got::Owned),
     ];
     for (setup, want) in table {
@@ -214,6 +228,32 @@ fn adoption_by_state_and_a_second_run_is_a_no_op() {
                 std::fs::read_to_string(new.dir().join("data")).unwrap(),
                 "kept",
                 "row {setup:?}"
+            );
+        }
+        if setup == Setup::OursNewHasOnlyRun {
+            // What the new folder held was set aside, not deleted.
+            let aside: Vec<String> = listing(&m)
+                .into_iter()
+                .filter(|n| n.contains(".replaced-"))
+                .collect();
+            assert_eq!(aside.len(), 1, "{aside:?}");
+            let kept = m.home.join("projects").join(&aside[0]).join("run/doze.log");
+            assert_eq!(std::fs::read_to_string(kept).unwrap(), "kept too");
+        }
+        if setup == Setup::OursNewHasOnlyRunDaemonLocked {
+            let old = StackKey::new(m.home.join("projects").join(parent_slug(&dir)));
+            assert!(old.dir().join("data").exists(), "nothing touched");
+            let new = StackKey::for_config(&m.home, &dir);
+            let mut held: Vec<String> = std::fs::read_dir(new.run_dir())
+                .unwrap()
+                .flatten()
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .collect();
+            held.sort();
+            assert_eq!(
+                held,
+                ["doze.daemon.lock"],
+                "the starting daemon's folder is untouched"
             );
         }
         let after = listing(&m);

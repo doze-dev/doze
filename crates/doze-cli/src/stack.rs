@@ -65,7 +65,14 @@ impl Stack {
                 // Under this stack's lock, so a second `up` at once waits, then finds the folder moved and says nothing.
                 let run = doze_daemon::ctl::RunDir::of(key.dir());
                 if let Ok(_held) = doze_daemon::ctl::StackLock::take(&run)
-                    && let Some(found) = doze_projects::legacy::adopt(&ctx.home, source)
+                    && let (Some(found), _) = doze_projects::legacy::adopt_with(
+                        &ctx.home,
+                        source,
+                        doze_projects::legacy::Opts {
+                            new_ctl_held: true,
+                            ..Default::default()
+                        },
+                    )
                 {
                     let _ = writeln!(ctx.err, "{}", found.line());
                 }

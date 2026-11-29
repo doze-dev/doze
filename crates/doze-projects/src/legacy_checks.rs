@@ -31,25 +31,54 @@ pub fn live(key: &StackKey) -> bool {
     }
 }
 
-/// Whether `dir` holds a config file (`*.hcl`): it is a project folder, with a slug of its own.
-pub(super) fn holds_hcl(dir: &Path) -> bool {
-    std::fs::read_dir(dir).is_ok_and(|entries| {
-        entries
-            .flatten()
-            .any(|e| e.path().extension().is_some_and(|x| x == "hcl") && e.path().is_file())
-    })
+/// Whether `dir` holds a `doze.hcl`: it is a project folder, with a slug of its own.
+pub(super) fn holds_doze_hcl(dir: &Path) -> bool {
+    dir.join("doze.hcl").is_file()
 }
 
-/// Whether the state folder `key` is missing for adoption's purposes: absent, or holding only `run/` and a record
-/// (what a stack lock taken first, or a move that failed half-way, leaves), with nothing running from it.
-pub(super) fn effectively_missing(key: &StackKey) -> bool {
+/// What the new state folder holds, for adoption.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum NewState {
+    /// It does not exist.
+    Absent,
+    /// Only `run/` and a record (what a stack lock taken first, or a move that failed half-way, leaves), with nothing
+    /// answering or recorded alive. Its locks decide whether anyone is starting in it.
+    OnlyRun,
+    /// It holds state, or something runs from it.
+    InUse,
+}
+
+/// What the state folder `key` holds ([`NewState`]).
+pub(super) fn new_state(key: &StackKey) -> NewState {
     let Ok(entries) = std::fs::read_dir(key.dir()) else {
-        return !key.dir().exists();
+        return if key.dir().exists() {
+            NewState::InUse
+        } else {
+            NewState::Absent
+        };
     };
     let only = entries
         .flatten()
         .all(|e| e.file_name() == "run" || e.file_name() == crate::FILE_NAME);
-    only && !live(key) && alive_pid(key).is_none()
+    if only && !live(key) && alive_pid(key).is_none() {
+        NewState::OnlyRun
+    } else {
+        NewState::InUse
+    }
+}
+
+/// `<when>` as `YYYYMMDDTHHMMSSZ`, for a folder set aside.
+pub(super) fn stamp(when: std::time::SystemTime) -> String {
+    let t = time::OffsetDateTime::from(when);
+    format!(
+        "{:04}{:02}{:02}T{:02}{:02}{:02}Z",
+        t.year(),
+        u8::from(t.month()),
+        t.day(),
+        t.hour(),
+        t.minute(),
+        t.second()
+    )
 }
 
 /// A pid `key` recorded that is still alive: its daemon's (`run/doze.pid`), or an engine's (`run/backend-*.pid`, and

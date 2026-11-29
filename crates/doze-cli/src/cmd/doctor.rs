@@ -117,16 +117,26 @@ fn orphaned_state(home: &std::path::Path) -> Vec<Check> {
     doze_projects::legacy::orphans(home)
         .into_iter()
         .map(|o| {
-            Check::new(
-                "leftovers: state",
-                State::Warn,
-                format!(
-                    "{} holds state for {}, now looked for in {}; its next doze up moves it if it is that project's",
+            let said = match &o.owner {
+                // Refused as the parent's folder, though its record names the child: neither moves it.
+                Some(owner) => format!(
+                    "{} is kept as {}'s folder (its doze.hcl is there), but its record names {}; doze moves \
+                     neither: look inside, and move what is {}'s to {} by hand",
+                    o.dir.display(),
+                    owner.display(),
+                    o.config,
+                    o.config,
+                    o.now.display()
+                ),
+                None => format!(
+                    "{} holds state for {}, now looked for in {}; its next doze up moves it if it is that \
+                     project's",
                     o.dir.display(),
                     o.config,
                     o.now.display()
                 ),
-            )
+            };
+            Check::new("leftovers: state", State::Warn, said)
         })
         .collect()
 }

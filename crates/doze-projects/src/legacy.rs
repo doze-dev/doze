@@ -23,13 +23,18 @@ use std::path::{Path, PathBuf};
 #[path = "legacy_checks.rs"]
 mod checks;
 pub use checks::live;
-use checks::{alive_pid, effectively_missing, holds_hcl, names, try_lock};
+use checks::{NewState, alive_pid, holds_doze_hcl, names, new_state, stamp, try_lock};
 
 /// What [`adopt`] found.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Legacy {
-    /// The legacy folder `from` was moved to `to`, the new one.
-    Adopted { from: PathBuf, to: PathBuf },
+    /// The legacy folder `from` was moved to `to`, the new one; what `to` held before (only `run/` and a record) was
+    /// set aside to `aside`, never deleted.
+    Adopted {
+        from: PathBuf,
+        to: PathBuf,
+        aside: Option<PathBuf>,
+    },
     /// A legacy folder that may hold this project's state is left at `key`.
     Left { key: StackKey, why: Why },
 }
@@ -52,8 +57,9 @@ pub enum Why {
 }
 
 impl Why {
-    /// Whether the folder is this project's (a refusal worth saying first).
-    fn ours(&self) -> bool {
+    /// Whether the folder is this project's: the stack is held there (a refusal worth saying first, and one a
+    /// hand-over stops for).
+    pub fn ours(&self) -> bool {
         matches!(self, Why::Live | Why::Running(_) | Why::Busy | Why::Move(_))
     }
 }
@@ -62,9 +68,12 @@ impl Legacy {
     /// One line for the person.
     pub fn line(&self) -> String {
         let (key, why) = match self {
-            Legacy::Adopted { from, to } => {
+            Legacy::Adopted { from, to, aside } => {
+                let kept = aside.as_ref().map_or_else(String::new, |a| {
+                    format!("; what {} held is kept in {}", to.display(), a.display())
+                });
                 return format!(
-                    "moved this project's state from {} to {} (doze now names it by the folder's real path)",
+                    "moved this project's state from {} to {} (doze now names it by the folder's real path){kept}",
                     from.display(),
                     to.display()
                 );
@@ -114,7 +123,7 @@ fn candidates(config: &Path) -> Vec<(String, Option<PathBuf>)> {
     if abs.is_dir()
         && let Some(parent) = abs.parent()
     {
-        let owner = holds_hcl(parent).then(|| real(parent));
+        let owner = holds_doze_hcl(parent).then(|| real(parent));
         out.push((slug_of_root(parent), owner.clone()));
         out.push((slug_of_root(&real(parent)), owner));
     }
@@ -144,20 +153,56 @@ fn owned_by_record(key: &StackKey) -> Option<PathBuf> {
 #[derive(Debug, Default)]
 pub struct Held(#[allow(dead_code)] Vec<File>);
 
+/// How [`adopt_with`] is called.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Opts {
+    /// The caller holds the legacy folder's stack lock (`doze update`'s hand-over): not taken again.
+    pub legacy_ctl_held: bool,
+    /// The caller holds the new folder's stack lock (`up`, `run`, `down`): not taken again.
+    pub new_ctl_held: bool,
+    /// Adopt only when the new folder does not exist at all (the daemon: a CLI starting it holds files in `run/`).
+    pub only_if_absent: bool,
+}
+
 /// For the project at `config` under `home`: when its state folder is missing, a legacy one is moved there under the
 /// rules above. `None`: the new folder is in use, or no legacy folder exists. A second call after an adoption is
 /// `None`.
 pub fn adopt(home: &Path, config: &Path) -> Option<Legacy> {
-    adopt_holding(home, config, false).0
+    adopt_with(home, config, Opts::default()).0
 }
 
-/// [`adopt`] for a caller that holds the legacy folder's stack lock itself (`doze update`'s hand-over): that lock is
-/// not taken again. The locks taken are returned, held.
-pub fn adopt_holding(home: &Path, config: &Path, ctl_held: bool) -> (Option<Legacy>, Held) {
+/// [`adopt`] as `opts` says. The locks taken are returned, held.
+///
+/// A new folder holding only `run/` is taken only with its daemon lock and stack lock free (a daemon starting there
+/// holds the first from the start, long before it writes its pid); both are held through the move, and that folder is
+/// set aside as `<slug>.replaced-<UTC time>`, never deleted.
+pub fn adopt_with(home: &Path, config: &Path, opts: Opts) -> (Option<Legacy>, Held) {
     let new = StackKey::for_config(home, config);
-    if !effectively_missing(&new) {
-        return (None, Held::default());
+    let mut held_new = Vec::new();
+    match new_state(&new) {
+        NewState::Absent => {}
+        NewState::InUse => return (None, Held::default()),
+        NewState::OnlyRun if opts.only_if_absent => return (None, Held::default()),
+        NewState::OnlyRun => {
+            let mut locks = vec![new.run_dir().join("doze.daemon.lock")];
+            if !opts.new_ctl_held {
+                locks.push(new.run_dir().join("doze.ctl.lock"));
+            }
+            for lock in locks {
+                match try_lock(&lock) {
+                    Some(f) => held_new.push(f),
+                    None => {
+                        let busy = Legacy::Left {
+                            key: new,
+                            why: Why::Busy,
+                        };
+                        return (Some(busy), Held::default());
+                    }
+                }
+            }
+        }
     }
+    let ctl_held = opts.legacy_ctl_held;
     let root = real(&config_root(config));
     let mut left: Option<Legacy> = None;
     for (slug, owner) in candidates(config) {
@@ -168,11 +213,14 @@ pub fn adopt_holding(home: &Path, config: &Path, ctl_held: bool) -> (Option<Lega
         let (why, held) = judge(&key, owner, &root, ctl_held);
         let Some(why) = why else {
             match move_into(&key, &new) {
-                Ok(()) => {
+                Ok(aside) => {
                     let found = Legacy::Adopted {
                         from: key.dir().to_path_buf(),
                         to: new.dir().to_path_buf(),
+                        aside,
                     };
+                    let mut held = held;
+                    held.extend(held_new);
                     return (Some(found), Held(held));
                 }
                 Err(e) => {
@@ -229,18 +277,34 @@ fn judge(
     (None, held)
 }
 
-/// Moves `from` to `to`, clearing what `to` held first (only `run/` and a record: [`effectively_missing`]).
-fn move_into(from: &StackKey, to: &StackKey) -> std::io::Result<()> {
-    if to.dir().exists() {
-        std::fs::remove_dir_all(to.dir())?;
+/// Moves `from` to `to`. What `to` held (only `run/` and a record: [`NewState::OnlyRun`]) is set aside first as
+/// `<slug>.replaced-<UTC time>`, and put back if the move fails: nothing is deleted. Where it was set aside.
+fn move_into(from: &StackKey, to: &StackKey) -> std::io::Result<Option<PathBuf>> {
+    let aside = if to.dir().exists() {
+        let name = format!(
+            "{}.replaced-{}",
+            to.slug(),
+            stamp(std::time::SystemTime::now())
+        );
+        let aside = to.dir().with_file_name(name);
+        std::fs::rename(to.dir(), &aside)?;
+        Some(aside)
+    } else {
+        None
+    };
+    if let Err(e) = std::fs::rename(from.dir(), to.dir()) {
+        if let Some(a) = &aside {
+            let _ = std::fs::rename(a, to.dir());
+        }
+        return Err(e);
     }
-    std::fs::rename(from.dir(), to.dir())
+    Ok(aside)
 }
 
 /// A legacy folder of the project at `config` that a daemon runs from (looked at only, nothing moved), when its new
 /// folder is missing: commands talk to that daemon there, and `down` stops it. Never another project's folder.
 pub fn running(home: &Path, config: &Path) -> Option<StackKey> {
-    if !effectively_missing(&StackKey::for_config(home, config)) {
+    if new_state(&StackKey::for_config(home, config)) == NewState::InUse {
         return None;
     }
     let root = real(&config_root(config));
@@ -265,10 +329,13 @@ pub struct Orphan {
     pub config: String,
     /// Where that project's state is looked for now.
     pub now: PathBuf,
+    /// The parent project whose folder this is taken to be (its `doze.hcl` is there), so adoption leaves it alone:
+    /// said, so a child's state in it is not stranded silently.
+    pub owner: Option<PathBuf>,
 }
 
 /// The orphaned state folders under `home` (look only): each with a record whose config still exists and slugs
-/// elsewhere, and which is not the current folder of the parent project it was shared with.
+/// elsewhere. One taken to be a parent project's own folder is listed with that owner.
 pub fn orphans(home: &Path) -> Vec<Orphan> {
     project_dirs(home)
         .into_iter()
@@ -280,13 +347,15 @@ pub fn orphans(home: &Path) -> Vec<Orphan> {
             }
             let now = StackKey::for_config(home, config);
             let key = StackKey::new(&dir);
-            let parent_owns = candidates(config)
-                .iter()
-                .any(|(slug, owner)| owner.is_some() && *slug == key.slug());
-            (now.dir() != dir && !parent_owns).then(|| Orphan {
+            let owner = candidates(config)
+                .into_iter()
+                .find(|(slug, owner)| owner.is_some() && *slug == key.slug())
+                .and_then(|(_, owner)| owner);
+            (now.dir() != dir).then(|| Orphan {
                 dir,
                 config: p.config.clone(),
                 now: now.dir().to_path_buf(),
+                owner,
             })
         })
         .collect()
