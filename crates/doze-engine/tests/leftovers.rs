@@ -197,6 +197,7 @@ fn helper_process(name: &str, listen: &str, hooks: Vec<Vec<String>>) -> Process 
         ready: Some(Ready::Tcp(listen.into())),
         hooks,
         stop: None,
+        stop_grace_ms: None,
     }
 }
 

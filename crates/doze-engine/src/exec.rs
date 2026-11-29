@@ -171,7 +171,7 @@ pub async fn start_granted(
         let tree = match spawn_one(p, log, several) {
             Ok(t) => t,
             Err(e) => {
-                unit.stop(STOP_GRACE).await;
+                unit.stop(Grace::Declared).await;
                 return Err(e.into());
             }
         };
@@ -182,7 +182,7 @@ pub async fn start_granted(
         match gate(&mut unit, p, log, budget, pids).await {
             Ok(()) => {}
             Err(Gate::Failed(e)) => {
-                unit.stop(STOP_GRACE).await;
+                unit.stop(Grace::Declared).await;
                 return Err(e);
             }
             Err(Gate::NotReady(e)) => {
@@ -190,7 +190,7 @@ pub async fn start_granted(
                 let hint = trap_hint(&mut unit, p, &e).await;
                 // Stopped first, as Go's `stopAll`: the pumps drain and the run closes, so the quote has the process's
                 // last words, a line without its newline included (E2 audit 1, M1).
-                unit.stop(STOP_GRACE).await;
+                unit.stop(Grace::Declared).await;
                 return Err(StartError {
                     message: not_ready(&p.name, &e, &hint, log),
                     timeout: matches!(e, NotReady::Timeout(_)),
@@ -292,7 +292,7 @@ fn given_ports(p: &Process, granted: Option<u16>) -> impl Iterator<Item = u16> {
 
 #[path = "exec_stop.rs"]
 mod stopping;
-pub use stopping::{Killed, STOP_GRACE, Why};
+pub use stopping::{Grace, Killed, MAX_STOP_GRACE, STOP_GRACE, Why};
 
 impl Unit {
     /// The first process's pid (the unit's, as Go's `Composite.PID`).
@@ -355,6 +355,7 @@ mod tests {
             ready: None,
             hooks: vec![],
             stop: None,
+            stop_grace_ms: None,
         }
     }
 

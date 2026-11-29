@@ -421,6 +421,7 @@ impl Module for Kafka {
                 ready: Some(Ready::Tcp(main)),
                 hooks: vec![],
                 stop: Some(StopHow::Terminate),
+                stop_grace_ms: None,
             }],
         })
     }

@@ -15,6 +15,8 @@ workspace = true
 doze-module = { path = "../doze-module" }
 doze-os = { path = "../doze-os" }
 doze-resp = { path = "../doze-resp" }
+# The stop command (src/shutdown.rs) runs on a runtime of its own.
+tokio = { version = "1.54", features = ["rt", "time"] }
 
 [dev-dependencies]
 doze-module-test = { path = "../doze-module-test" }
@@ -23,8 +25,20 @@ doze-os = { path = "../doze-os" }
 doze-resp = { path = "../doze-resp" }
 serde_json = "1"
 tokio ={ version = "1.54", features = ["rt", "macros", "net", "io-util"] }
+# `doze down` and `doze up` end to end (tests/down_up.rs): the CLI and daemon, a registry signed in the test.
+doze-cli = { path = "../doze-cli" }
+doze-daemon = { path = "../doze-daemon" }
+doze-fetch = { path = "../doze-fetch" }
+doze-projects = { path = "../doze-projects" }
+ed25519-dalek = { version = "3", default-features = false }
+base64ct = { version = "1", features = ["alloc"] }
 
 [[bin]]
 name = "doze-module-valkey"
 path = "src/main.rs"
 doc = false
+
+[[test]]
+# Runs itself as `doze __daemon` and `doze __fetch` (real processes), so it has its own main.
+name = "down_up"
+harness = false

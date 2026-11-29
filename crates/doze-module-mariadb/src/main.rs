@@ -215,6 +215,8 @@ impl Module for Mariadb {
                 ready: Some(Ready::Exec(ready)),
                 hooks: vec![],
                 stop: Some(StopHow::Terminate),
+                // InnoDB flushes its buffer pool on a clean shutdown: 30 s for it, not an app's 8.
+                stop_grace_ms: Some(30_000),
             }],
         })
     }

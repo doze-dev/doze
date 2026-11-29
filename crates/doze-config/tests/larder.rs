@@ -57,6 +57,7 @@ impl Planner for StandIn {
                 ready: None,
                 hooks: vec![],
                 stop: None,
+                stop_grace_ms: None,
             };
             Ok(Planned {
                 plan: Plan { processes: vec![p] },
