@@ -22,7 +22,6 @@
 //! shell.
 
 use serde::{Deserialize, Serialize};
-use std::path::Path;
 use std::time::{Duration, SystemTime};
 
 /// The argument that makes a doze program run as fixd (the launchd job's second argument).
@@ -263,7 +262,9 @@ pub fn parse_request(line: &[u8]) -> Result<Verb, Refusal> {
 
 #[path = "fixd_limit.rs"]
 mod limit;
-pub use limit::{Limiter, audit_line};
+#[cfg(unix)]
+pub use limit::Files;
+pub use limit::{COALESCE, Coalesce, LOG_MAX, Limiter, audit_line, one_line, with_held};
 
 /// The gate: whether a request on a connection may be done. `peer` is the kernel's word for who connected (`None`
 /// when it would not say), `allowed` the user the job was installed for. Who first, then what, then how often; the
@@ -283,35 +284,9 @@ pub fn decide(
     Ok(verb)
 }
 
-/// The zone route's one content: this machine's zone resolver on 127.0.0.1 at `port`.
-pub fn zone_route_text(port: u16) -> String {
-    format!("nameserver 127.0.0.1\nport {port}\n")
-}
-
-/// Whether a resolver file's text is doze's own shape (a nameserver on 127.0.0.1 and a port, nothing else), which
-/// `zone-route` may write over (a doze route for another port, say). Anything else is someone else's.
-pub fn doze_shaped(text: &str) -> bool {
-    let mut seen = false;
-    for l in text.lines().map(str::trim).filter(|l| !l.is_empty()) {
-        match l.split_once(char::is_whitespace) {
-            Some(("nameserver", "127.0.0.1")) => seen = true,
-            Some(("port", p)) if p.trim().parse::<u16>().is_ok() => {}
-            _ => return false,
-        }
-    }
-    seen
-}
-
-/// What fixd does on the machine, behind a trait so the verbs are tested without it: run a program (absolute path,
-/// fixed arguments, empty environment) and write a file whole.
-pub trait Machine {
-    /// Runs `program` with `args`; what failed, when it did.
-    fn run(&self, program: &str, args: &[&str]) -> Result<(), String>;
-    /// The file at `path`, when there is one.
-    fn read(&self, path: &Path) -> Option<String>;
-    /// Writes `text` to `path` whole: to `tmp` first, then renamed over `path` (`path`'s folder is made first).
-    fn write_whole(&self, path: &Path, tmp: &Path, text: &str) -> Result<(), String>;
-}
+#[path = "fixd_act.rs"]
+mod act;
+pub use act::{Existing, Machine, doze_shaped, perform, zone_route_text};
 
 /// What fixd was installed with: the user it answers, and the zone resolver's port (both from the job's arguments).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -333,60 +308,36 @@ impl Config {
     }
 }
 
-const KILLALL: &str = "/usr/bin/killall";
-const DSCACHEUTIL: &str = "/usr/bin/dscacheutil";
-const LAUNCHCTL: &str = "/bin/launchctl";
-const ZONE_ROUTE: &str = "/etc/resolver/doze";
-const ZONE_ROUTE_TMP: &str = "/etc/.doze-resolver-doze.tmp";
-
-/// Does `verb` on `m`.
-pub fn perform(verb: Verb, cfg: &Config, m: &dyn Machine) -> Result<String, Refusal> {
-    let reload = || -> Result<(), Refusal> {
-        m.run(KILLALL, &["-HUP", "mDNSResponder"])
-            .map_err(Refusal::Failed)?;
-        // The flush is a help, not the point: its failure is not the reload's.
-        let _ = m.run(DSCACHEUTIL, &["-flushcache"]);
-        Ok(())
-    };
-    match verb {
-        Verb::Reload => reload()?,
-        Verb::ZoneRoute => {
-            let path = Path::new(ZONE_ROUTE);
-            if m.read(path).is_some_and(|t| !doze_shaped(&t)) {
-                return Err(Refusal::Foreign);
-            }
-            m.write_whole(path, Path::new(ZONE_ROUTE_TMP), &zone_route_text(cfg.port))
-                .map_err(Refusal::Failed)?;
-            reload()?;
-        }
-        Verb::KickNetd => m
-            .run(LAUNCHCTL, &["kickstart", NETD_JOB])
-            .map_err(Refusal::Failed)?,
-    }
-    Ok(verb.says().to_owned())
-}
-
 /// Where fixd keeps what it must remember, behind a trait so the gate's memory is tested without root's files.
 pub trait Keep {
-    /// The limiter's file, when there is one.
+    /// The limiter's file, when there is one (empty when there is none or it cannot be read).
     fn load(&self) -> String;
-    /// Writes the limiter's file.
-    fn save(&self, text: &str);
+    /// Writes the limiter's file; what failed, when it did.
+    fn save(&self, text: &str) -> Result<(), String>;
     /// Adds a line to the log.
     fn log(&self, line: &str);
 }
 
+/// What one fixd process remembers between connections: the limits as it has seen them (a floor under the file, so
+/// a file that cannot be read or saved never resets them) and the refusal lines it is holding back.
+#[derive(Debug, Default)]
+pub struct Memory {
+    pub floor: Limiter,
+    pub coalesce: Coalesce,
+}
+
 /// One connection's request, read, gated, done and answered: the reply. `peer` is the kernel's (uid, pid). The verb
-/// is counted before it is done, so a verb that fails still counts against its limit.
+/// is counted before it is done, so a verb that fails still counts against its limit. A done verb's line is always
+/// written; a refusal's at most once per [`COALESCE`] per kind, with how many were held back.
 pub fn handle(
     line: &[u8],
     peer: (Option<u32>, Option<i32>),
     cfg: &Config,
-    m: &dyn Machine,
-    keep: &dyn Keep,
+    (m, keep): (&dyn Machine, &dyn Keep),
+    mem: &mut Memory,
     now: SystemTime,
 ) -> Reply {
-    let mut limiter = Limiter::from_text(&keep.load(), now);
+    let mut limiter = Limiter::from_text(&keep.load(), now).merged(&mem.floor);
     let gated = decide(peer.0, cfg.uid, line, &limiter, now);
     // The verb named, for the log, even when the gate said no (never for a peer that may not ask: what it sent is
     // not read).
@@ -397,11 +348,38 @@ pub fn handle(
     };
     let result = gated.and_then(|v| {
         limiter.record(v, now);
-        keep.save(&limiter.text());
+        mem.floor.record(v, now);
+        if let Err(e) = keep.save(&limiter.text()) {
+            keep.log(&audit_line(
+                now,
+                peer,
+                Some(v),
+                &Err(Refusal::Failed(format!("the limits were not saved: {e}"))),
+            ));
+        }
         perform(v, cfg, m)
     });
-    keep.log(&audit_line(now, peer, named, &result));
+    let line = audit_line(now, peer, named, &result);
+    match &result {
+        Ok(_) => keep.log(&line),
+        Err(r) => {
+            if let Some(held) = mem.coalesce.admit(r.code(), now) {
+                keep.log(&with_held(&line, held));
+            }
+        }
+    }
     Reply::of(named, &result)
+}
+
+/// What fixd says as it exits: the refusals it held back and never wrote, by kind.
+pub fn farewell(mem: &mut Memory, keep: &dyn Keep, now: SystemTime) {
+    for (code, n) in mem.coalesce.drain() {
+        let stamp = audit_line(now, (None, None), None, &Ok(String::new()));
+        let when = stamp.split(' ').next().unwrap_or_default();
+        keep.log(&format!(
+            "{when} {n} more refused={code} held back, not logged one by one\n"
+        ));
+    }
 }
 
 /// fixd itself, as launchd starts it (`<program> --doze-fixd <uid> <port>`): takes the socket launchd holds, answers

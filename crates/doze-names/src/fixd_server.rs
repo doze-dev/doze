@@ -4,7 +4,10 @@ pub(super) use imp::run;
 
 #[cfg(target_os = "macos")]
 mod imp {
-    use super::super::{Config, IDLE, Keep, LOG, MAX_REQUEST, Machine, SOCKET_NAME, STATE, handle};
+    use super::super::{
+        Config, Existing, Files, IDLE, LOG, MAX_REQUEST, Machine, Memory, SOCKET_NAME, STATE,
+        farewell, handle, one_line,
+    };
     use std::io::{Read, Write};
     use std::os::unix::net::{UnixListener, UnixStream};
     use std::path::Path;
@@ -28,13 +31,17 @@ mod imp {
                     "{program} {}: {} {}",
                     args.join(" "),
                     out.status,
-                    String::from_utf8_lossy(&out.stderr).trim()
+                    one_line(String::from_utf8_lossy(&out.stderr).trim())
                 ))
             }
         }
 
-        fn read(&self, path: &Path) -> Option<String> {
-            std::fs::read_to_string(path).ok()
+        fn read(&self, path: &Path) -> Existing {
+            match std::fs::read(path) {
+                Ok(bytes) => String::from_utf8(bytes).map_or(Existing::Unreadable, Existing::Text),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Existing::Absent,
+                Err(_) => Existing::Unreadable,
+            }
         }
 
         fn write_whole(&self, path: &Path, tmp: &Path, text: &str) -> Result<(), String> {
@@ -50,28 +57,10 @@ mod imp {
         }
     }
 
-    struct Files;
-
-    impl Keep for Files {
-        fn load(&self) -> String {
-            std::fs::read_to_string(STATE).unwrap_or_default()
-        }
-
-        fn save(&self, text: &str) {
-            let tmp = format!("{STATE}.tmp");
-            if std::fs::write(&tmp, text).is_ok() {
-                let _ = std::fs::rename(&tmp, STATE);
-            }
-        }
-
-        fn log(&self, line: &str) {
-            if let Ok(mut f) = std::fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(LOG)
-            {
-                let _ = f.write_all(line.as_bytes());
-            }
+    fn files() -> Files {
+        Files {
+            state: STATE.into(),
+            log: LOG.into(),
         }
     }
 
@@ -94,11 +83,12 @@ mod imp {
         if listener.set_nonblocking(true).is_err() {
             return 1;
         }
+        let (keep, mut mem) = (files(), Memory::default());
         let mut last = Instant::now();
         while last.elapsed() < IDLE {
             match listener.accept() {
                 Ok((stream, _)) => {
-                    one(stream, cfg);
+                    one(stream, cfg, &keep, &mut mem);
                     last = Instant::now();
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
@@ -107,34 +97,43 @@ mod imp {
                 Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
                 Err(e) => {
                     eprintln!("doze-fixd: accept: {e}");
+                    farewell(&mut mem, &keep, SystemTime::now());
                     return 1;
                 }
             }
         }
+        farewell(&mut mem, &keep, SystemTime::now());
         0
     }
 
-    /// One connection: its peer, its one line (read with a deadline), the answer.
-    fn one(mut stream: UnixStream, cfg: &Config) {
+    /// How long a connection has to send its line, all of it: one deadline, not one per read.
+    const READ_DEADLINE: Duration = Duration::from_secs(2);
+
+    /// One connection: its peer, its one line (read within [`READ_DEADLINE`] in all), the answer.
+    fn one(mut stream: UnixStream, cfg: &Config, keep: &Files, mem: &mut Memory) {
         let peer = (
             doze_os::launchd::peer_uid(&stream).ok(),
             doze_os::launchd::peer_pid(&stream).ok(),
         );
         let _ = stream.set_nonblocking(false);
-        let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
-        let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
+        let _ = stream.set_write_timeout(Some(READ_DEADLINE));
+        let deadline = Instant::now() + READ_DEADLINE;
         let mut line = Vec::new();
         let mut buf = [0u8; 64];
         // A peer that may not ask is answered without its request being read.
         if peer.0 == Some(cfg.uid) {
             while !line.contains(&b'\n') && line.len() <= MAX_REQUEST {
+                let left = deadline.saturating_duration_since(Instant::now());
+                if left.is_zero() || stream.set_read_timeout(Some(left)).is_err() {
+                    break;
+                }
                 match stream.read(&mut buf) {
                     Ok(0) | Err(_) => break,
                     Ok(n) => line.extend_from_slice(buf.get(..n).unwrap_or_default()),
                 }
             }
         }
-        let reply = handle(&line, peer, cfg, &Root, &Files, SystemTime::now());
+        let reply = handle(&line, peer, cfg, (&Root, keep), mem, SystemTime::now());
         let _ = stream.write_all(reply.line().as_bytes());
     }
 }

@@ -119,23 +119,24 @@ fn the_macos_script_boots_out_before_bootstrap() {
     );
 }
 
-/// The daemon's job restarts it on a failure only: a clean exit (the block is another program's) is not a 10 s
-/// respawn loop. The repair helper's job goes in after the daemon's, on the same copy, booted out first like it.
+/// The daemon's job keeps it alive (a crash restarts it; a held block is waited out inside it, so it never exits
+/// for that). The repair helper's job goes in after the daemon's, on the same copy, booted out first like it, with a
+/// socket left from before removed first.
 #[test]
-fn the_daemon_restarts_on_failure_only_and_the_helper_goes_in_beside_it() {
+fn the_daemon_is_kept_alive_and_the_helper_goes_in_beside_it() {
     let s = mac(Path::new("/r"));
     let plist = mac::launchd_plist(&s, 501, 20);
     assert!(
-        plist.contains("<key>KeepAlive</key>\n  <dict><key>SuccessfulExit</key><false/></dict>")
-            && !plist.contains("<key>KeepAlive</key><true/>"),
+        plist.contains("<key>KeepAlive</key><true/>") && !plist.contains("SuccessfulExit"),
         "{plist}"
     );
     assert_eq!(crate::netd::VERSION_DARWIN, "6");
     let fixd = mac::fixd_plist(&s, 501);
     let script = mac::plan_for(&s, &plist, &fixd).script;
     let fixd_job = shell_quote(&s.paths.fixd_job.display().to_string());
-    let install =
-        format!("cat > {fixd_job} <<'PLIST'\n{fixd}PLIST\nlaunchctl bootstrap system {fixd_job}");
+    let install = format!(
+        "cat > {fixd_job} <<'PLIST'\n{fixd}PLIST\nrm -f '/var/run/doze-fixd.sock'\nlaunchctl bootstrap system {fixd_job}"
+    );
     assert!(
         at_in(&script, &format!("launchctl bootout system {fixd_job}")) < at_in(&script, &install),
         "{script}"
@@ -217,8 +218,13 @@ fn the_repair_helpers_job_is_socket_activated_for_the_person_only() {
         "{un}"
     );
     assert!(
-        un.contains(&format!("{job} ")) && un.contains("'/var/run/doze-fixd.sock'"),
-        "{un}"
+        un.contains(&format!(
+            "{job} {} {} '/var/run/doze-fixd.sock' '/var/run/doze-fixd.state' '/var/log/doze-fixd.log' \
+             '/var/log/doze-fixd.log'.1\n",
+            shell_quote(&s.paths.old_launchd_job.display().to_string()),
+            shell_quote(&s.paths.helper.display().to_string())
+        )),
+        "the socket, the limits' state and both logs go too:\n{un}"
     );
 }
 

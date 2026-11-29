@@ -44,11 +44,21 @@ fn look(reg: &Registry, pid: i64) -> bool {
         .filter(|(h, e)| e.pid == pid && !e.ip.is_empty() && doze_names::in_zone(h))
         .map(|(h, _)| h)
         .collect();
+    #[allow(clippy::print_stderr)] // the daemon's stderr is its log file
+    let log = |l: String| eprintln!("doze daemon: {l}");
+    // The network daemon down while its job is installed (stopped, or exited): ask the helper to start it, cheaply
+    // (its rate limit holds the asks down), before looking at the names it serves.
+    let netd_down = Path::new(NETD_JOB).exists()
+        && reg
+            .path()
+            .parent()
+            .is_some_and(|h| !doze_names::listen::zone_usable(h, doze_names::Net::native()));
+    if let Some(said) = kick_netd(netd_down, &|| doze_names::fixd_client::ask(Verb::KickNetd)) {
+        log(said);
+    }
     if hosts.is_empty() || !doze_names::settle::system_asks_here(reg) {
         return false;
     }
-    #[allow(clippy::print_stderr)] // the daemon's stderr is its log file
-    let log = |l: String| eprintln!("doze daemon: {l}");
     let kicked = std::cell::Cell::new(None);
     let kicker = |refused: &[String]| {
         let (said, done) = kick(refused, &|| doze_names::fixd_client::ask(Verb::Reload))?;
@@ -71,6 +81,43 @@ fn look(reg: &Registry, pid: i64) -> bool {
 
 use doze_names::fixd::Verb;
 use doze_names::fixd_client::{Asked, INSTALL_HINT};
+use std::path::Path;
+
+/// The network daemon's launchd job, as setup installs it.
+const NETD_JOB: &str = "/Library/LaunchDaemons/dev.doze.netd.plist";
+
+/// When the network daemon is down (`down`) on macOS: asks the repair helper to start it; what to log. Nothing under
+/// a test, off macOS, or when it is up.
+fn kick_netd(down: bool, ask: &dyn Fn() -> Asked) -> Option<String> {
+    if !down || !cfg!(target_os = "macos") || doze_os::guard::under_test() {
+        return None;
+    }
+    kick_netd_said(&ask())
+}
+
+/// [`kick_netd`]'s words for how the ask ended.
+fn kick_netd_said(asked: &Asked) -> Option<String> {
+    Some(match asked {
+        Asked::Done(r) => format!(
+            "names: the network daemon was not running; doze's repair helper {}",
+            r.said
+        ),
+        Asked::Refused(r) if asked.done_or_recent() => {
+            format!(
+                "names: the network daemon is not running; started moments ago ({})",
+                r.said
+            )
+        }
+        Asked::Refused(r) => format!(
+            "names: the network daemon is not running; the repair helper did not start it: {}",
+            r.said
+        ),
+        Asked::NotInstalled => format!("names: the network daemon is not running; {INSTALL_HINT}"),
+        Asked::Failed(e) => format!(
+            "names: the network daemon is not running; the repair helper could not be asked: {e}"
+        ),
+    })
+}
 
 /// What the daemon does when a name is refused while it settles (macOS): asks doze's repair helper to reload
 /// mDNSResponder and flush the caches, at most as often as the helper allows; what to log, and whether it was done.
@@ -149,6 +196,37 @@ mod tests {
             said: "said".into(),
             refused: refused.map(str::to_owned),
             retry_ms: None,
+        }
+    }
+
+    #[test]
+    fn a_stopped_network_daemon_is_started_through_the_helper_and_each_answer_said() {
+        let asked = std::cell::Cell::new(0);
+        let ask = || {
+            asked.set(asked.get() + 1);
+            Asked::NotInstalled
+        };
+        assert!(kick_netd(false, &ask).is_none() && kick_netd(true, &ask).is_none());
+        assert_eq!(asked.get(), 0, "up, or under a test: never asked");
+        let cases = [
+            (Asked::Done(reply(true, None)), "repair helper said"),
+            (
+                Asked::Refused(reply(false, Some("rate"))),
+                "started moments ago",
+            ),
+            (
+                Asked::Refused(reply(false, Some("peer"))),
+                "did not start it: said",
+            ),
+            (Asked::NotInstalled, "doze doctor --fix"),
+            (Asked::Failed("boom".into()), "could not be asked: boom"),
+        ];
+        for (a, want) in cases {
+            let said = kick_netd_said(&a).unwrap();
+            assert!(
+                said.contains(want) && said.contains("network daemon"),
+                "{a:?}: {said}"
+            );
         }
     }
 

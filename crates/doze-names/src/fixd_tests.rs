@@ -1,6 +1,6 @@
 use super::*;
 use std::cell::RefCell;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 const ME: u32 = 501;
 const T0: u64 = 1_800_000_000;
@@ -291,12 +291,16 @@ fn the_job_takes_a_uid_and_a_port_and_nothing_else() {
 
 #[test]
 fn only_doze_shaped_resolver_files_may_be_written_over() {
-    assert!(doze_shaped("nameserver 127.0.0.1\nport 5323\n"));
+    assert!(doze_shaped("nameserver 127.0.0.1\nport 5323\n", 5323));
+    assert!(doze_shaped("  port 5323\n nameserver 127.0.0.1\n\n", 5323));
     assert!(
-        doze_shaped("nameserver 127.0.0.1\nport 9999\n"),
-        "doze's, for another port"
+        !doze_shaped("nameserver 127.0.0.1\nport 9999\n", 5323),
+        "doze's, for another port: not this fixd's to write over"
     );
-    assert!(doze_shaped("  nameserver 127.0.0.1\n\n"));
+    assert!(
+        !doze_shaped("nameserver 127.0.0.1\n", 5323),
+        "no port: not this zone's"
+    );
     for other in [
         "",
         "nameserver 10.0.0.1\n",
@@ -305,7 +309,7 @@ fn only_doze_shaped_resolver_files_may_be_written_over() {
         "port 5323\n",
         "nameserver 127.0.0.1\nport x\n",
     ] {
-        assert!(!doze_shaped(other), "{other:?}");
+        assert!(!doze_shaped(other, 5323), "{other:?}");
     }
     assert_eq!(zone_route_text(5323), "nameserver 127.0.0.1\nport 5323\n");
 }

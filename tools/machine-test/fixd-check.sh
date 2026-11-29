@@ -1,0 +1,194 @@
+#!/usr/bin/env bash
+# The fixd machine check (PR #204): installs this branch's doze as the network daemon and its repair helper (doze
+# dns-setup), then proves each piece of the helper on the real Mac, a PASS or FAIL line each, with one password.
+#
+#   just fixd-check [--dry-run]
+#
+# --dry-run prints every command it would run as root (and everything else it would do) and runs none of it.
+# The proof log goes to /Users/srini/Code/doze-dev/proof/fixd-check-<date>.log. The rollback commands are printed at
+# the end whatever happened.
+set -u
+
+DRY=0
+for a in "$@"; do
+  case "$a" in
+    --dry-run) DRY=1 ;;
+    -h | --help) sed -n '2,9p' "$0"; exit 0 ;;
+    *) echo "unknown argument $a (--dry-run, --help)" >&2; exit 2 ;;
+  esac
+done
+
+BRANCH=fixd-phase1
+SOCK=/var/run/doze-fixd.sock
+LOGF=/var/log/doze-fixd.log
+REPO=$(cd "$(dirname "$0")/../.." && pwd)
+TARGET="$REPO/target-fixd-check"
+D="$TARGET/release/doze"
+PROOF_DIR=/Users/srini/Code/doze-dev/proof
+PROOF="$PROOF_DIR/fixd-check-$(date +%Y-%m-%d-%H%M%S)$([ $DRY = 1 ] && echo -dry).log"
+PASSES=0
+FAILS=0
+
+mkdir -p "$PROOF_DIR"
+exec > >(tee -a "$PROOF") 2>&1
+
+say() { printf '%s\n' "$*"; }
+pass() { PASSES=$((PASSES + 1)); say "PASS  $*"; }
+fail() { FAILS=$((FAILS + 1)); say "FAIL  $*"; }
+# A command as root: printed always, run only for real (sudo's ticket from the one password).
+root() {
+  say "  # as root: $*"
+  [ $DRY = 1 ] && return 0
+  sudo -n "$@"
+}
+# A command as the person: printed, and run for real only.
+me() {
+  say "  \$ $*"
+  [ $DRY = 1 ] && return 0
+  "$@"
+}
+ask_fixd() { # one request line to fixd, its reply on stdout
+  printf '%s\n' "$1" | /usr/bin/nc -U -w 3 "$SOCK" 2>&1
+}
+
+rollback() {
+  say ""
+  say "── ROLLBACK (back to main's network daemon, no repair helper): run these if you want to undo this check ──"
+  say "sudo launchctl bootout system /Library/LaunchDaemons/dev.doze.fixd.plist"
+  say "sudo rm -f /Library/LaunchDaemons/dev.doze.fixd.plist /var/run/doze-fixd.sock /var/run/doze-fixd.state /etc/.doze-resolver-*.tmp"
+  say "doze dns-setup"
+  say "(the last line is your normal doze, which installs main's netd again)"
+  say ""
+  say "result: $PASSES passed, $FAILS failed$([ $DRY = 1 ] && echo ' (dry run: nothing ran)')"
+  say "proof log: $PROOF"
+}
+trap rollback EXIT
+
+say "doze fixd machine check · $(sw_vers -productVersion 2>/dev/null) · $(date -u +%Y-%m-%dT%H:%M:%SZ)$([ $DRY = 1 ] && echo ' · DRY RUN')"
+
+# ── 1. The branch tip, and nothing else ───────────────────────────────────────────────────────────────────────────
+head=$(git -C "$REPO" rev-parse HEAD)
+name=$(git -C "$REPO" rev-parse --abbrev-ref HEAD)
+tip=$(git -C "$REPO" ls-remote origin "refs/heads/$BRANCH" 2>/dev/null | cut -f1)
+[ -n "$tip" ] || tip=$(git -C "$REPO" rev-parse "$BRANCH" 2>/dev/null)
+say "repo   $REPO"
+say "HEAD   $head ($name)"
+say "tip    ${tip:-?} ($BRANCH)"
+if [ "$head" != "$tip" ] || [ -n "$(git -C "$REPO" status --porcelain --untracked-files=no)" ]; then
+  say "refusing: HEAD must be the clean tip of $BRANCH (git fetch && git checkout $BRANCH && git reset --hard origin/$BRANCH)"
+  trap - EXIT
+  exit 2
+fi
+
+# ── 2. A release build of its own ─────────────────────────────────────────────────────────────────────────────────
+say ""
+say "==> release build into $TARGET"
+me env CARGO_TARGET_DIR="$TARGET" CARGO_BUILD_JOBS=4 nice -n 10 cargo build -q --release -p doze-cli || {
+  fail "the release build"
+  exit 1
+}
+
+# ── 3. Warn, then the one password ────────────────────────────────────────────────────────────────────────────────
+say ""
+say "This installs this branch's doze as the network daemon and its repair helper (doze dns-setup)."
+say ".doze names drop for a few seconds while the daemon restarts, and twice more below on purpose. The Doze app may"
+say "say the setup is not current: do NOT accept its prompt while this runs. Ctrl-C now to stop."
+if [ $DRY = 0 ]; then
+  read -r -p "Press Enter to go on: " _
+  sudo -v || { fail "sudo"; exit 1; }
+  ( while sleep 30; do sudo -n -v 2>/dev/null || exit; done ) &
+  KEEP=$!
+  trap 'kill $KEEP 2>/dev/null; rollback' EXIT
+fi
+say "  # as root (doze's own one script, shown by: $D dns-setup --dry-run)"
+me "$D" dns-setup || fail "doze dns-setup"
+
+# ── 4. Each piece ─────────────────────────────────────────────────────────────────────────────────────────────────
+say ""
+say "==> the socket: the person's, mode 0600, in root's /var/run"
+me ls -l "$SOCK"
+if [ $DRY = 0 ]; then
+  l=$(ls -l "$SOCK" 2>&1)
+  case "$l" in
+    "srw-------"*" $(id -un) "*) pass "socket srw------- owned by $(id -un)" ;;
+    *) fail "socket: $l" ;;
+  esac
+fi
+
+say "==> launchd has the job"
+if root launchctl print system/dev.doze.fixd >/tmp/fixd-check-job.txt 2>&1 && [ $DRY = 0 ]; then
+  pass "launchctl print system/dev.doze.fixd ($(grep -m1 -E '^\s*state = ' /tmp/fixd-check-job.txt | xargs))"
+elif [ $DRY = 0 ]; then
+  fail "launchctl print system/dev.doze.fixd: $(head -2 /tmp/fixd-check-job.txt)"
+fi
+
+say "==> the zone route removed: doctor puts it back with no password"
+root rm -f /etc/resolver/doze
+me "$D" doctor >/tmp/fixd-check-doctor1.txt 2>&1
+if [ $DRY = 0 ]; then
+  cat /tmp/fixd-check-doctor1.txt
+  grep -q "fixed: resolver route" /tmp/fixd-check-doctor1.txt && pass "doctor: fixed: resolver route" || fail "doctor did not say fixed: resolver route"
+  [ -f /etc/resolver/doze ] && pass "/etc/resolver/doze is back: $(tr '\n' ' ' </etc/resolver/doze)" || fail "/etc/resolver/doze is still missing"
+  sleep 1
+  scutil --dns | grep -q "domain   : doze$" && pass "scutil --dns lists doze" || fail "scutil --dns does not list doze"
+fi
+
+say "==> doctor again: nothing to repair, the repair shown from the record"
+me "$D" doctor >/tmp/fixd-check-doctor2.txt 2>&1
+if [ $DRY = 0 ]; then
+  grep -q "fixed: resolver route" /tmp/fixd-check-doctor2.txt && fail "doctor repaired the route again" || pass "doctor: no repair this time"
+  grep -q "ago: the zone's route /etc/resolver/doze was missing" /tmp/fixd-check-doctor2.txt && pass "doctor shows the repair: fixed … ago" || fail "doctor did not show the recorded repair"
+fi
+
+say "==> an unknown verb is refused"
+say "  \$ printf '{\"verb\":\"nope\"}\\n' | nc -U $SOCK"
+if [ $DRY = 0 ]; then
+  r=$(ask_fixd '{"verb":"nope"}')
+  say "  $r"
+  case "$r" in *'"refused":"unknown-verb"'*) pass "unknown verb refused" ;; *) fail "unknown verb: $r" ;; esac
+fi
+
+say "==> reload twice: done, then held off by the rate limit"
+say "  \$ printf '{\"verb\":\"reload\"}\\n' | nc -U $SOCK   (twice)"
+if [ $DRY = 0 ]; then
+  sleep 6
+  r1=$(ask_fixd '{"verb":"reload"}')
+  r2=$(ask_fixd '{"verb":"reload"}')
+  say "  $r1"
+  say "  $r2"
+  case "$r1" in *'"ok":true'*) pass "first reload ok" ;; *) fail "first reload: $r1" ;; esac
+  case "$r2" in *'"refused":"rate"'*) pass "second reload held off: rate" ;; *) fail "second reload: $r2" ;; esac
+fi
+
+say "==> another user (nobody) cannot connect"
+say "  # as root: sudo -u nobody nc -U $SOCK"
+if [ $DRY = 0 ]; then
+  r=$(printf '{"verb":"reload"}\n' | sudo -n -u nobody /usr/bin/nc -U -w 3 "$SOCK" 2>&1)
+  case "$r" in *'"ok":true'*) fail "nobody was answered: $r" ;; *) pass "nobody denied (${r:-no connection})" ;; esac
+fi
+
+say "==> the network daemon stopped: doctor starts it again"
+root launchctl kill TERM system/dev.doze.netd
+me "$D" doctor >/tmp/fixd-check-doctor3.txt 2>&1
+if [ $DRY = 0 ]; then
+  if grep -q "fixed: network" /tmp/fixd-check-doctor3.txt; then
+    pass "doctor: fixed: network (kick-netd)"
+  elif grep -qE "names: network +.*served by the doze network daemon|✓ names: network" /tmp/fixd-check-doctor3.txt; then
+    pass "the network daemon is back (launchd restarted it before doctor looked; KeepAlive)"
+  else
+    grep "network" /tmp/fixd-check-doctor3.txt
+    fail "the network daemon did not come back"
+  fi
+fi
+
+say "==> what fixd logged"
+me tail -n 15 "$LOGF"
+if [ $DRY = 0 ]; then
+  t=$(tail -n 40 "$LOGF" 2>/dev/null)
+  for want in "verb=zone-route ok" "verb=reload ok" "refused=rate" "refused=unknown-verb"; do
+    case "$t" in *"$want"*) pass "log: $want" ;; *) fail "log lacks $want" ;; esac
+  done
+  case "$t" in *"verb=kick-netd"*) pass "log: verb=kick-netd" ;; *) say "      (no kick-netd line: launchd restarted netd itself)" ;; esac
+fi
+
+[ $FAILS = 0 ]

@@ -230,3 +230,31 @@ fn trust_has_the_helper_reload_a_route_macos_has_not_taken_up() {
         );
     }
 }
+
+/// A helper installed for another zone resolver port (the zone's DOZE_ZONE_RESOLVER changed since setup): doctor says
+/// so once, as setup's to fix, and never asks it to rewrite the route (it would write its own port, every run).
+#[test]
+fn a_helper_for_another_port_is_said_and_never_rewrites_the_route() {
+    let (sb, host) = machine(Some(done(Verb::ZoneRoute)));
+    let job = host.setup_paths().fixd_job;
+    std::fs::write(
+        &job,
+        "<array>\n<string>/x/dev.doze.netd</string>\n<string>--doze-fixd</string>\n<string>501</string>\n\
+         <string>1</string>\n</array>",
+    )
+    .unwrap();
+    let ran = doze(&sb, &host, &["doctor"]);
+    assert!(
+        !asked(&host).contains(&Verb::ZoneRoute),
+        "{:?}",
+        asked(&host)
+    );
+    assert!(
+        ran.stdout
+            .contains("installed for the zone resolver on port 1")
+            && ran.stdout.contains("run doze dns-setup"),
+        "{}",
+        ran.stdout
+    );
+    assert!(doze_names::fixed::recent(&sb.home()).is_empty());
+}

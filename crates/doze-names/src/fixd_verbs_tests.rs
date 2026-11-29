@@ -18,8 +18,12 @@ impl Machine for Fake {
             _ => Ok(()),
         }
     }
-    fn read(&self, path: &Path) -> Option<String> {
-        self.files.borrow().get(path).cloned()
+    fn read(&self, path: &Path) -> Existing {
+        match self.files.borrow().get(path) {
+            Some(t) if t == "\u{fffd}unreadable" => Existing::Unreadable,
+            Some(t) => Existing::Text(t.clone()),
+            None => Existing::Absent,
+        }
     }
     fn write_whole(&self, path: &Path, tmp: &Path, text: &str) -> Result<(), String> {
         self.ran
@@ -36,14 +40,20 @@ impl Machine for Fake {
 struct Mem {
     state: RefCell<String>,
     log: RefCell<Vec<String>>,
+    /// A disk that will not take the state file.
+    full: bool,
 }
 
 impl Keep for Mem {
     fn load(&self) -> String {
         self.state.borrow().clone()
     }
-    fn save(&self, text: &str) {
+    fn save(&self, text: &str) -> Result<(), String> {
+        if self.full {
+            return Err("no space left on device".into());
+        }
         *self.state.borrow_mut() = text.to_owned();
+        Ok(())
     }
     fn log(&self, line: &str) {
         self.log.borrow_mut().push(line.to_owned());
@@ -60,8 +70,8 @@ fn each_verb_runs_its_fixed_commands_and_nothing_else() {
         &Verb::Reload.request().into_bytes(),
         PEER,
         &cfg(),
-        &m,
-        &keep,
+        (&m, &keep),
+        &mut Memory::default(),
         at(0),
     );
     assert!(r.ok, "{r:?}");
@@ -78,8 +88,8 @@ fn each_verb_runs_its_fixed_commands_and_nothing_else() {
         &Verb::ZoneRoute.request().into_bytes(),
         PEER,
         &cfg(),
-        &m,
-        &keep,
+        (&m, &keep),
+        &mut Memory::default(),
         at(0),
     );
     assert!(r.ok, "{r:?}");
@@ -92,8 +102,8 @@ fn each_verb_runs_its_fixed_commands_and_nothing_else() {
         ]
     );
     assert_eq!(
-        m.read(Path::new("/etc/resolver/doze")).unwrap(),
-        "nameserver 127.0.0.1\nport 5323\n"
+        m.read(Path::new("/etc/resolver/doze")),
+        Existing::Text("nameserver 127.0.0.1\nport 5323\n".into())
     );
 
     let m = Fake::default();
@@ -101,8 +111,8 @@ fn each_verb_runs_its_fixed_commands_and_nothing_else() {
         &Verb::KickNetd.request().into_bytes(),
         PEER,
         &cfg(),
-        &m,
-        &keep,
+        (&m, &keep),
+        &mut Memory::default(),
         at(0),
     );
     assert!(r.ok, "{r:?}");
@@ -126,8 +136,8 @@ fn a_zone_route_never_writes_over_someone_elses_file() {
         &Verb::ZoneRoute.request().into_bytes(),
         PEER,
         &cfg(),
-        &m,
-        &keep,
+        (&m, &keep),
+        &mut Memory::default(),
         at(0),
     );
     assert_eq!(r.refused.as_deref(), Some("foreign"), "{r:?}");
@@ -135,99 +145,38 @@ fn a_zone_route_never_writes_over_someone_elses_file() {
         m.ran.borrow().is_empty(),
         "nothing written, nothing reloaded"
     );
-    // doze's own, for an old port: written over.
-    m.files.borrow_mut().insert(
-        PathBuf::from("/etc/resolver/doze"),
-        "nameserver 127.0.0.1\nport 1\n".into(),
-    );
+    // doze's, for another port: dns-setup's to change, not a repair's. One that cannot be read as text: never taken
+    // for absent.
+    for (i, text) in ["nameserver 127.0.0.1\nport 1\n", "\u{fffd}unreadable"]
+        .into_iter()
+        .enumerate()
+    {
+        m.files
+            .borrow_mut()
+            .insert(PathBuf::from("/etc/resolver/doze"), text.into());
+        let at_s = 10 * (u64::try_from(i).unwrap() + 1);
+        let r = handle(
+            &Verb::ZoneRoute.request().into_bytes(),
+            PEER,
+            &cfg(),
+            (&m, &keep),
+            &mut Memory::default(),
+            at(at_s),
+        );
+        assert_eq!(r.refused.as_deref(), Some("foreign"), "{text:?}: {r:?}");
+    }
+    assert!(m.ran.borrow().is_empty());
+    // doze's own for this port: written again.
+    m.files
+        .borrow_mut()
+        .insert(PathBuf::from("/etc/resolver/doze"), zone_route_text(5323));
     let r = handle(
         &Verb::ZoneRoute.request().into_bytes(),
         PEER,
         &cfg(),
-        &m,
-        &keep,
-        at(10),
-    );
-    assert!(r.ok, "{r:?}");
-}
-
-#[test]
-fn a_refused_peer_changes_nothing_and_is_logged() {
-    let m = Fake::default();
-    let keep = Mem::default();
-    let r = handle(
-        &Verb::Reload.request().into_bytes(),
-        (Some(502), Some(7)),
-        &cfg(),
-        &m,
-        &keep,
-        at(0),
-    );
-    assert!(!r.ok);
-    assert_eq!(r.refused.as_deref(), Some("peer"));
-    assert_eq!(
-        r.verb, None,
-        "a peer that may not ask has its request unread"
-    );
-    assert!(m.ran.borrow().is_empty());
-    assert!(
-        keep.state.borrow().is_empty(),
-        "nor does it use up anyone's limit"
-    );
-    let log = keep.log.borrow();
-    assert_eq!(log.len(), 1);
-    assert!(
-        log[0].starts_with("2027-01-15T08:00:00Z uid=502 pid=7 verb=? refused=peer"),
-        "{log:?}"
-    );
-}
-
-#[test]
-fn a_failed_verb_counts_against_its_limit_and_says_why() {
-    let m = Fake {
-        fail: Some("/usr/bin/killall"),
-        ..Fake::default()
-    };
-    let keep = Mem::default();
-    let r = handle(
-        &Verb::Reload.request().into_bytes(),
-        PEER,
-        &cfg(),
-        &m,
-        &keep,
-        at(0),
-    );
-    assert_eq!(r.refused.as_deref(), Some("failed"), "{r:?}");
-    assert!(r.said.contains("/usr/bin/killall failed"));
-    // The flush is not run when the HUP failed; the next ask within 5 s is held off.
-    assert_eq!(*m.ran.borrow(), ["/usr/bin/killall -HUP mDNSResponder"]);
-    let r = handle(
-        &Verb::Reload.request().into_bytes(),
-        PEER,
-        &cfg(),
-        &m,
-        &keep,
-        at(2),
-    );
-    assert_eq!(r.refused.as_deref(), Some("rate"));
-    assert_eq!(r.retry_ms, Some(3000));
-    assert!(
-        keep.log.borrow()[1].contains("verb=reload refused=rate"),
-        "{:?}",
-        keep.log.borrow()
-    );
-    // A flush that fails does not fail the reload.
-    let m = Fake {
-        fail: Some("/usr/bin/dscacheutil"),
-        ..Fake::default()
-    };
-    let r = handle(
-        &Verb::Reload.request().into_bytes(),
-        PEER,
-        &cfg(),
-        &m,
-        &Mem::default(),
-        at(0),
+        (&m, &keep),
+        &mut Memory::default(),
+        at(40),
     );
     assert!(r.ok, "{r:?}");
 }
@@ -288,14 +237,15 @@ fn the_client_asks_one_line_and_reads_one_back() {
             said.push(line.clone());
             let keep = Mem::default();
             if i == 1 {
-                keep.save(&format!("reload {}\n", (T0 + 3599) * 1000));
+                keep.save(&format!("reload {}\n", (T0 + 3599) * 1000))
+                    .unwrap();
             }
             let r = handle(
                 line.as_bytes(),
                 PEER,
                 &cfg(),
-                &Fake::default(),
-                &keep,
+                (&Fake::default(), &keep),
+                &mut Memory::default(),
                 at(3600),
             );
             s.write_all(r.line().as_bytes()).unwrap();
@@ -325,3 +275,7 @@ fn the_client_asks_one_line_and_reads_one_back() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// The memory between asks: the limits as a floor, the refusal lines held back, root's files.
+#[path = "fixd_memory_tests.rs"]
+mod memory;
