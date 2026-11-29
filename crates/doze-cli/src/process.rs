@@ -94,6 +94,10 @@ impl Host for Process {
         doze_names::trust_store::listed_domains()
     }
 
+    fn fixd(&self, verb: doze_names::fixd::Verb) -> doze_names::fixd_client::Asked {
+        doze_names::fixd_client::ask(verb)
+    }
+
     fn privileged(&self, plan: &Plan, prompt: bool) -> Result<(), Refused> {
         crate::machine::run_as_root(plan, prompt)
     }
@@ -134,6 +138,16 @@ pub fn main(argv: Vec<OsString>) -> u8 {
     // The network daemon dns-setup installs is this program: it runs before anything else (Go `names.Helper()`).
     if argv.get(1).is_some_and(|a| a == doze_names::HELPER_ARG) {
         return crate::machine::netd(argv.get(2..).unwrap_or_default());
+    }
+    // So is the repair helper (launchd starts the same copy with --doze-fixd when someone connects to its socket): it
+    // reads nothing of the environment or a home, takes its two arguments, answers and exits.
+    if argv.get(1).is_some_and(|a| a == doze_names::fixd::ARG) {
+        let args: Vec<String> = argv
+            .iter()
+            .skip(2)
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        return doze_names::fixd::serve(&args);
     }
     // The stack's daemon (`ctl::start` runs `<this program> __daemon --config <path>` detached): whatever program
     // carries the CLI is its own daemon, so the app needs no `doze` beside it.

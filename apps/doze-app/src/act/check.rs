@@ -43,7 +43,7 @@ fn untrusted(mode: &Mode, dir: &Path, domains: &[String]) -> Vec<String> {
     if domains.is_empty() {
         return Vec::new();
     }
-    let Some(doctor) = crate::facts::run(doze, dir, &["doctor"])
+    let Some(doctor) = crate::facts::run(doze, dir, &["doctor", "--look"])
         .as_deref()
         .and_then(doze_desk::library::parse_doctor)
     else {

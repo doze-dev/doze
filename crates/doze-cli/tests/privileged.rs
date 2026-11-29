@@ -275,7 +275,7 @@ fn trust_says_when_macos_has_not_taken_up_a_route_it_wrote() {
         (None, false),
     ] {
         let (sb, mut host) = machine();
-        host.listed = listed.clone();
+        host.listed = std::cell::RefCell::new(listed.clone());
         record_domain(&sb);
         let ran = doze(&sb, &host, &["trust"]);
         assert_eq!(

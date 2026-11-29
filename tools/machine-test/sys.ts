@@ -21,8 +21,10 @@ import {
 
 export const SYSTEM_KEYCHAIN = "/Library/Keychains/System.keychain";
 export const MAC_JOB = "/Library/LaunchDaemons/dev.doze.netd.plist";
+/** doze's repair helper's job (socket-activated; setup installs it beside the network daemon's). */
+export const MAC_FIXD_JOB = "/Library/LaunchDaemons/dev.doze.fixd.plist";
 /** What the zone's setup writes over on macOS (kept and put back around --with-zone). */
-export const MAC_KEEP = [MAC_JOB, "/Library/PrivilegedHelperTools/dev.doze.netd", "/etc/resolver/doze"];
+export const MAC_KEEP = [MAC_JOB, MAC_FIXD_JOB, "/Library/PrivilegedHelperTools/dev.doze.netd", "/etc/resolver/doze"];
 /** The same on Linux: the units, the daemon's copy, sysctl, the CA in the bundle, hosts (scripts/core-privileged-e2e-linux.sh). */
 export const LINUX_KEEP = [
   "/etc/systemd/system/doze-names.service",
