@@ -159,6 +159,34 @@ resolver #1
 });
 
 describe("the safety scan", () => {
+  const check = (path: string, fp: string) =>
+    `[ "$({ if command -v shasum >/dev/null 2>&1; then shasum -a 256 '${path}'; else /usr/bin/openssl dgst -sha256 -r '${path}'; fi; } | cut -d ' ' -f 1)" = '${fp}' ] || { echo 'doze: ${path} changed since it was planned; nothing more was done' >&2; exit 1; }`;
+  test("parts chained on one line (PR #187): each body is extracted, in order, with the bytes check allowed", () => {
+    const out = `# trust
+sh <<'DOZE_AS_YOU' && sudo sh <<'DOZE_SETUP' && sh <<'DOZE_AS_YOU'
+set -e
+DOZE_AS_YOU
+${check(`${HOME}/ca/root.crt`, FP)}
+security add-certificates -k /Library/Keychains/System.keychain '${HOME}/ca/root.crt'
+DOZE_SETUP
+set -e
+${check(`${HOME}/ca/root.crt`, FP)}
+security add-trusted-cert -d -r trustRoot -p ssl -p basic '${HOME}/ca/root.crt'
+DOZE_AS_YOU
+`;
+    const script = extractScript(out);
+    expect(script).toContain("add-certificates");
+    expect(script).toContain("add-trusted-cert");
+    expect(script).not.toContain("DOZE_SETUP");
+    const s = scanScript(script, mac);
+    expect(s.violations).toEqual([]);
+    expect(s.touches).toEqual([`add certificate ${HOME}/ca/root.crt`, `trust ${HOME}/ca/root.crt`]);
+  });
+  test("a bytes check of a certificate outside the test home is refused", () => {
+    const s = scanScript(check("/Users/someone/.doze/ca/root.crt", FP), mac);
+    expect(s.violations).toHaveLength(1);
+    expect(s.violations[0]).toContain("outside the test home");
+  });
   test("doze trust for the test's own domain and CA passes", () => {
     const s = scanScript(extractScript(TRUST_DRY), mac);
     expect(s.violations).toEqual([]);
