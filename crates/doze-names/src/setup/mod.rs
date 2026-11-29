@@ -164,6 +164,8 @@ pub struct Paths {
     pub helper: PathBuf,
     pub helper_log: PathBuf,
     pub old_launchd_job: PathBuf,
+    /// macOS: the repair helper's launchd job (`crate::fixd`).
+    pub fixd_job: PathBuf,
     /// Linux: the sysctl drop-in, dnsmasq's drop-in folder, the zone's interface unit, the daemon's unit and copy.
     pub sysctl: PathBuf,
     pub dnsmasq_dir: PathBuf,
@@ -191,6 +193,7 @@ impl Paths {
             helper: p("Library/PrivilegedHelperTools/dev.doze.netd"),
             helper_log: p("var/log/doze-netd.log"),
             old_launchd_job: p("Library/LaunchDaemons/dev.doze.loopback.plist"),
+            fixd_job: p("Library/LaunchDaemons/dev.doze.fixd.plist"),
             sysctl: p("etc/sysctl.d/60-doze.conf"),
             dnsmasq_dir: p("etc/dnsmasq.d"),
             zone_unit: p("etc/systemd/system/doze-names.service"),
@@ -262,6 +265,14 @@ impl Setup {
                 "setup has to know whose services to serve: run it as yourself, not as root".into(),
             )
         })
+    }
+
+    /// macOS: whether the network daemon's job is installed and is this build's (a repair may start it; an older one
+    /// needs setup again, which installs the repair helper too).
+    pub fn netd_job_current(&self) -> bool {
+        self.os == Os::Mac
+            && self.paths.launchd_job.exists()
+            && !mac::netd_outdated(&self.paths.launchd_job)
     }
 
     /// What is in place, without any privilege.

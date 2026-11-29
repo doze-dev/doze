@@ -27,8 +27,10 @@ fn xml_escape(s: &str) -> String {
         .replace('>', "&gt;")
 }
 
-/// The launchd job: starts the daemon at boot and keeps it running, told the registry to translate from and the user
-/// to run as once the interface is up. Its version stamp tells a later setup whether the daemon is this build's.
+/// The launchd job: starts the daemon at boot and starts it again when it fails, told the registry to translate from
+/// and the user to run as once the interface is up. Its version stamp tells a later setup whether the daemon is this
+/// build's. A clean exit (exit 0: another program holds the address block) is not restarted (`SuccessfulExit` false):
+/// it used to be, every 10 s, for as long as the block was held.
 pub(crate) fn launchd_plist(s: &Setup, uid: u32, gid: u32) -> String {
     let mut args = vec![s.paths.helper.display().to_string()];
     args.extend(s.daemon.args.iter().cloned());
@@ -46,7 +48,8 @@ pub(crate) fn launchd_plist(s: &Setup, uid: u32, gid: u32) -> String {
 <dict>
   <key>Label</key><string>{LABEL}</string>
   <key>RunAtLoad</key><true/>
-  <key>KeepAlive</key><true/>
+  <key>KeepAlive</key>
+  <dict><key>SuccessfulExit</key><false/></dict>
   <key>ThrottleInterval</key><integer>10</integer>
   <key>StandardErrorPath</key><string>{log}</string>
   <key>EnvironmentVariables</key>
@@ -59,6 +62,60 @@ pub(crate) fn launchd_plist(s: &Setup, uid: u32, gid: u32) -> String {
 "#,
         log = xml_escape(&s.paths.helper_log.display().to_string()),
         stamp = stamp(),
+    )
+}
+
+fn fixd_stamp() -> String {
+    format!(
+        "<key>DOZE_FIXD_VERSION</key><string>{}</string>",
+        crate::fixd::VERSION
+    )
+}
+
+/// The repair helper's launchd job (`crate::fixd`): the daemon's root-owned copy of the program, started with
+/// `--doze-fixd <uid> <port>` by launchd when someone connects to its socket, and never otherwise (no `RunAtLoad`, no
+/// `KeepAlive`): it exits when idle. The socket is the person's, mode 0600 (`SockPathOwner`, `SockPathMode`, decimal
+/// 384), in /var/run, which only root writes; fixd checks each peer's uid against the same uid besides.
+pub(crate) fn fixd_plist(s: &Setup, uid: u32) -> String {
+    let args: String = [
+        s.paths.helper.display().to_string(),
+        crate::fixd::ARG.to_owned(),
+        uid.to_string(),
+        crate::trust_store::mac_resolver_port(),
+    ]
+    .iter()
+    .map(|a| format!("    <string>{}</string>\n", xml_escape(a)))
+    .collect();
+    format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>{label}</string>
+  <key>StandardErrorPath</key><string>{log}</string>
+  <key>EnvironmentVariables</key>
+  <dict>{stamp}</dict>
+  <key>Sockets</key>
+  <dict>
+    <key>{name}</key>
+    <dict>
+      <key>SockPathName</key><string>{socket}</string>
+      <key>SockPathOwner</key><integer>{uid}</integer>
+      <key>SockPathGroup</key><integer>0</integer>
+      <key>SockPathMode</key><integer>384</integer>
+    </dict>
+  </dict>
+  <key>ProgramArguments</key>
+  <array>
+{args}  </array>
+</dict>
+</plist>
+"#,
+        label = crate::fixd::LABEL,
+        log = crate::fixd::LOG,
+        stamp = fixd_stamp(),
+        name = crate::fixd::SOCKET_NAME,
+        socket = crate::fixd::SOCKET,
     )
 }
 
@@ -114,24 +171,28 @@ pub(crate) fn check(s: &Setup) -> Status {
 pub(crate) fn install_plan(s: &Setup) -> Result<Option<Plan>, Error> {
     let (uid, gid) = s.person()?;
     let plist = launchd_plist(s, uid, gid);
-    if check(s).ok() && std::fs::read_to_string(&s.paths.launchd_job).is_ok_and(|cur| cur == plist)
-    {
+    let fixd = fixd_plist(s, uid);
+    let same = |path: &Path, want: &str| std::fs::read_to_string(path).is_ok_and(|cur| cur == want);
+    if check(s).ok() && same(&s.paths.launchd_job, &plist) && same(&s.paths.fixd_job, &fixd) {
         return Ok(None);
     }
-    Ok(Some(plan_for(s, &plist)))
+    Ok(Some(plan_for(s, &plist, &fixd)))
 }
 
 /// The install script. The daemon is a copy of the program, so it does not vanish when the program is upgraded or
-/// moved; bootout before bootstrap, so re-running setup restarts a daemon that is already there on the new copy.
-pub(crate) fn plan_for(s: &Setup, plist: &str) -> Plan {
+/// moved; bootout before bootstrap, so re-running setup restarts a daemon that is already there on the new copy. The
+/// repair helper's job goes in beside it, on the same copy (launchd starts it only when asked).
+pub(crate) fn plan_for(s: &Setup, plist: &str, fixd: &str) -> Plan {
     let p = &s.paths;
     let (job, old, helper) = (q(&p.launchd_job), q(&p.old_launchd_job), q(&p.helper));
+    let fixd_job = q(&p.fixd_job);
     let helper_dir = q(p.helper.parent().unwrap_or(Path::new("/")));
     let resolver_dir = q(&p.resolver_dir);
     let port = crate::trust_store::mac_resolver_port();
     let script = format!(
         "set -e
 launchctl bootout system {job} 2>/dev/null || true
+launchctl bootout system {fixd_job} 2>/dev/null || true
 launchctl bootout system {old} 2>/dev/null || true
 rm -f {old}
 mkdir -p {helper_dir}
@@ -141,6 +202,9 @@ chmod 755 {helper}
 cat > {job} <<'PLIST'
 {plist}PLIST
 launchctl bootstrap system {job}
+cat > {fixd_job} <<'PLIST'
+{fixd}PLIST
+launchctl bootstrap system {fixd_job}
 mkdir -p {resolver_dir}
 {write}
 {reload}
@@ -157,7 +221,9 @@ mkdir -p {resolver_dir}
         reload = super::trust_scripts::mac_reload().join("\n"),
     );
     Plan {
-        what: format!("install the doze network daemon and route .{SUFFIX} to the resolver"),
+        what: format!(
+            "install the doze network daemon and its repair helper, and route .{SUFFIX} to the resolver"
+        ),
         shell: Shell::Sh,
         script,
         as_user: String::new(),
@@ -195,8 +261,9 @@ pub(crate) fn uninstall_plan(s: &Setup, cleanup: &[String]) -> Plan {
     let (job, old, helper) = (q(&p.launchd_job), q(&p.old_launchd_job), q(&p.helper));
     let mut script = format!(
         "launchctl bootout system {job} 2>/dev/null || true
+launchctl bootout system {fixd_job} 2>/dev/null || true
 launchctl bootout system {old} 2>/dev/null || true
-rm -f {job} {old} {helper}
+rm -f {job} {fixd_job} {old} {helper} {socket}
 rm -f {}
 rm -f {etc}/.doze-resolver-*.tmp
 {}
@@ -204,6 +271,8 @@ rm -f {etc}/.doze-resolver-*.tmp
         q(&resolver_file(s)),
         super::trust_scripts::mac_reload().join("\n"),
         etc = q(p.resolver_dir.parent().unwrap_or(&p.resolver_dir)),
+        fixd_job = q(&p.fixd_job),
+        socket = shell_quote(crate::fixd::SOCKET),
     );
     for line in cleanup {
         script.push_str(line);

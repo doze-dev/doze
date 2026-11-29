@@ -60,7 +60,7 @@ fn the_macos_script_boots_out_before_bootstrap() {
         p(&s.registry())
     );
     assert!(plist.contains(&args), "{plist}");
-    let script = mac::plan_for(&s, &plist).script;
+    let script = mac::plan_for(&s, &plist, &mac::fixd_plist(&s, 501)).script;
     let at = |needle: &str| {
         script
             .find(needle)
@@ -115,6 +115,109 @@ fn the_macos_script_boots_out_before_bootstrap() {
             shell_quote(&p(&s.paths.resolver_dir.join("doze"))),
             shell_quote(&p(s.paths.resolver_dir.parent().unwrap()))
         )) && un.ends_with("echo cleanup\n"),
+        "{un}"
+    );
+}
+
+/// The daemon's job restarts it on a failure only: a clean exit (the block is another program's) is not a 10 s
+/// respawn loop. The repair helper's job goes in after the daemon's, on the same copy, booted out first like it.
+#[test]
+fn the_daemon_restarts_on_failure_only_and_the_helper_goes_in_beside_it() {
+    let s = mac(Path::new("/r"));
+    let plist = mac::launchd_plist(&s, 501, 20);
+    assert!(
+        plist.contains("<key>KeepAlive</key>\n  <dict><key>SuccessfulExit</key><false/></dict>")
+            && !plist.contains("<key>KeepAlive</key><true/>"),
+        "{plist}"
+    );
+    assert_eq!(crate::netd::VERSION_DARWIN, "6");
+    let fixd = mac::fixd_plist(&s, 501);
+    let script = mac::plan_for(&s, &plist, &fixd).script;
+    let fixd_job = shell_quote(&s.paths.fixd_job.display().to_string());
+    let install =
+        format!("cat > {fixd_job} <<'PLIST'\n{fixd}PLIST\nlaunchctl bootstrap system {fixd_job}");
+    assert!(
+        at_in(&script, &format!("launchctl bootout system {fixd_job}")) < at_in(&script, &install),
+        "{script}"
+    );
+    assert!(
+        at_in(
+            &script,
+            &format!(
+                "launchctl bootstrap system {}",
+                shell_quote(&s.paths.launchd_job.display().to_string())
+            )
+        ) < at_in(&script, &install),
+        "{script}"
+    );
+}
+
+fn at_in(s: &str, needle: &str) -> usize {
+    s.find(needle)
+        .unwrap_or_else(|| panic!("no {needle:?} in\n{s}"))
+}
+
+/// The repair helper's job, whole: socket-activated on a socket only the person may connect to, the daemon's
+/// root-owned copy run with the helper's argument and nothing a caller chooses, never started at load nor kept alive
+/// (it exits when idle), its errors in its own log. And setup's check-then-plan sees a missing or different job as
+/// work to do; the uninstall removes it.
+#[test]
+fn the_repair_helpers_job_is_socket_activated_for_the_person_only() {
+    let s = mac(Path::new("/r"));
+    let port = crate::trust_store::mac_resolver_port();
+    // The helper's path as the code joins it (so the expectation holds where the separator is not '/').
+    let helper = s.paths.helper.display().to_string();
+    let want = format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>dev.doze.fixd</string>
+  <key>StandardErrorPath</key><string>/var/log/doze-fixd.log</string>
+  <key>EnvironmentVariables</key>
+  <dict><key>DOZE_FIXD_VERSION</key><string>1</string></dict>
+  <key>Sockets</key>
+  <dict>
+    <key>Listener</key>
+    <dict>
+      <key>SockPathName</key><string>/var/run/doze-fixd.sock</string>
+      <key>SockPathOwner</key><integer>501</integer>
+      <key>SockPathGroup</key><integer>0</integer>
+      <key>SockPathMode</key><integer>384</integer>
+    </dict>
+  </dict>
+  <key>ProgramArguments</key>
+  <array>
+    <string>{helper}</string>
+    <string>--doze-fixd</string>
+    <string>501</string>
+    <string>{port}</string>
+  </array>
+</dict>
+</plist>
+"#
+    );
+    let got = mac::fixd_plist(&s, 501);
+    assert_eq!(got, want);
+    assert_eq!(0o600, 384, "launchd's plist takes the mode in decimal");
+    for absent in ["RunAtLoad", "KeepAlive", "UserName", "WatchPaths"] {
+        assert!(!got.contains(absent), "{absent} in\n{got}");
+    }
+    assert_eq!(
+        crate::fixd::Config::from_args(&[String::from("501"), port.clone()]).map(|c| c.uid),
+        Some(501),
+        "fixd reads back exactly the arguments the job gives it"
+    );
+    let un = mac::uninstall_plan(&s, &[]).script;
+    let job = shell_quote(&s.paths.fixd_job.display().to_string());
+    assert!(
+        un.contains(&format!(
+            "launchctl bootout system {job} 2>/dev/null || true"
+        )),
+        "{un}"
+    );
+    assert!(
+        un.contains(&format!("{job} ")) && un.contains("'/var/run/doze-fixd.sock'"),
         "{un}"
     );
 }

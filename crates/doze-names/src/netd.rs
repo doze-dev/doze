@@ -28,9 +28,11 @@ pub const OWNER: &str = "doze-netd";
 /// installs again. Go's were 2 (Linux) and 3 (macOS: reads `names.ports.json`); 4 also forwards https to the front door;
 /// 5 (macOS) and 3 (Linux), 2026-11-26: negative answers carry the zone's SOA (the daemon is the resolver from boot,
 /// so nothing else would send it), and on macOS the table follows the registry by an event instead of a 1 s ticker,
-/// and a new connection to a service that died without writing is refused at once.
+/// and a new connection to a service that died without writing is refused at once. 6 (macOS), 2026-11-29: the job
+/// restarts the daemon only after a failure (`KeepAlive` `SuccessfulExit` false: a block another program holds is a
+/// clean exit, not a 10 s respawn loop), and setup installs the repair helper (`crate::fixd`) beside it.
 pub const VERSION_LINUX: &str = "3";
-pub const VERSION_DARWIN: &str = "5";
+pub const VERSION_DARWIN: &str = "6";
 
 /// The file beside the registry naming the daemon that serves it.
 pub const SERVING_FILE: &str = crate::listen::NETD_SERVING_FILE;
@@ -53,6 +55,11 @@ fn fail(what: &str, e: impl std::fmt::Display) -> Error {
 
 /// The macOS daemon: tunnel, route, drop to `uid`/`gid`, then translate until killed. `registry` is the user's
 /// `names.json`.
+///
+/// When another program already routes the address block (a VPN, say), the daemon says so and ends with `Ok`: exit
+/// 0, which its job (`SuccessfulExit` false) does not restart. It used to fail, and launchd started it again every 10
+/// s for as long as the block was held; `doze doctor` says why it is not running and starts it again once the block
+/// is free (`crate::fixd`'s `kick-netd`).
 pub fn run_translating(registry: &Path, uid: u32, gid: u32) -> Result<(), Error> {
     let net = Net::native();
     if let Some(owner) = route_owner(&run_route(&[
@@ -60,11 +67,8 @@ pub fn run_translating(registry: &Path, uid: u32, gid: u32) -> Result<(), Error>
         "get",
         &net.at(crate::pool::DYNAMIC_BASE).to_string(),
     ])) {
-        let cidr = net.cidr();
-        return Err(fail(
-            "route",
-            format!("{cidr} is already routed ({owner}): another program uses the block"),
-        ));
+        eprintln!("{}", held_line(&net.cidr(), &owner));
+        return Ok(());
     }
     let gw = net.gateway();
     let dev = tun_rs::DeviceBuilder::new()
@@ -187,6 +191,14 @@ fn run_route(args: &[&str]) -> String {
         .output()
         .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
         .unwrap_or_default()
+}
+
+/// What the daemon says when another program holds the block, and exits cleanly.
+pub fn held_line(cidr: &str, owner: &str) -> String {
+    format!(
+        "netd: {cidr} is already routed ({owner}): another program uses the block; not starting (exit 0, so launchd \
+         does not restart this; doze doctor starts it once the block is free)"
+    )
 }
 
 /// What `route -n get <ip>` says the address is routed to, when that is more specific than the default route; `None`

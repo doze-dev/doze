@@ -1,0 +1,107 @@
+//! Asking doze's repair helper ([`crate::fixd`]) to do one of its verbs: one JSON line out, one back, over its unix
+//! socket, with a deadline. Any doze program may ask (the CLI after `doze trust` and in `doze doctor`, the stack's
+//! daemon while it settles); fixd decides.
+
+use crate::fixd::{Reply, SOCKET, Verb};
+use std::path::Path;
+use std::time::Duration;
+
+/// How long an ask may take, connecting, writing and reading together (a reload takes milliseconds; launchd starts
+/// fixd on the connection).
+pub const TIMEOUT: Duration = Duration::from_secs(3);
+
+/// How an ask ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Asked {
+    /// fixd did it.
+    Done(Reply),
+    /// fixd said no (its gate, its rate limit, or the verb failed): the reply says why.
+    Refused(Reply),
+    /// There is no fixd here: a machine set up before it existed (`doze doctor --fix` installs it), or not macOS.
+    NotInstalled,
+    /// The socket is there and the ask did not finish: what went wrong.
+    Failed(String),
+}
+
+impl Asked {
+    /// Whether fixd did it, or did it moments ago (its rate limit's refusal: the same work was just done).
+    pub fn done_or_recent(&self) -> bool {
+        match self {
+            Asked::Done(_) => true,
+            Asked::Refused(r) => r.refused.as_deref() == Some("rate"),
+            _ => false,
+        }
+    }
+}
+
+/// The hint for a machine with no fixd: once, and it is done without a password from then on.
+pub const INSTALL_HINT: &str = "doze doctor --fix (one password) installs doze's repair helper, which makes this repair without asking";
+
+/// Asks the real fixd. A test must never get here: it would change the machine.
+pub fn ask(verb: Verb) -> Asked {
+    doze_os::guard::real_machine("ask doze's repair helper (fixd) to change the machine");
+    ask_at(Path::new(SOCKET), verb, TIMEOUT)
+}
+
+/// Asks the fixd listening at `socket`.
+pub fn ask_at(socket: &Path, verb: Verb, timeout: Duration) -> Asked {
+    imp::ask_at(socket, verb, timeout)
+}
+
+#[cfg(unix)]
+mod imp {
+    use super::{Asked, Reply, Verb};
+    use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
+    use std::os::unix::net::UnixStream;
+    use std::path::Path;
+    use std::time::Duration;
+
+    /// The longest reply read.
+    const MAX_REPLY: u64 = 4096;
+
+    pub(super) fn ask_at(socket: &Path, verb: Verb, timeout: Duration) -> Asked {
+        let mut s = match UnixStream::connect(socket) {
+            Ok(s) => s,
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    ErrorKind::NotFound
+                        | ErrorKind::ConnectionRefused
+                        | ErrorKind::PermissionDenied
+                ) =>
+            {
+                // Missing, nothing behind it (the job is not loaded), or not this user's: there is no fixd for us.
+                return Asked::NotInstalled;
+            }
+            Err(e) => return Asked::Failed(format!("{}: {e}", socket.display())),
+        };
+        let _ = s.set_read_timeout(Some(timeout));
+        let _ = s.set_write_timeout(Some(timeout));
+        if let Err(e) = s.write_all(verb.request().as_bytes()) {
+            return Asked::Failed(format!("sending the request: {e}"));
+        }
+        let mut line = String::new();
+        if let Err(e) = BufReader::new((&s).take(MAX_REPLY)).read_line(&mut line) {
+            return Asked::Failed(format!("reading the reply: {e}"));
+        }
+        match serde_json::from_str::<Reply>(line.trim_end()) {
+            Ok(r) if r.ok => Asked::Done(r),
+            Ok(r) => Asked::Refused(r),
+            Err(_) if line.is_empty() => {
+                Asked::Failed("fixd closed the connection without a reply".into())
+            }
+            Err(e) => Asked::Failed(format!("an unreadable reply ({e})")),
+        }
+    }
+}
+
+#[cfg(not(unix))]
+mod imp {
+    use super::{Asked, Verb};
+    use std::path::Path;
+    use std::time::Duration;
+
+    pub(super) fn ask_at(_: &Path, _: Verb, _: Duration) -> Asked {
+        Asked::NotInstalled
+    }
+}

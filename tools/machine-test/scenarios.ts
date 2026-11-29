@@ -27,6 +27,7 @@ import {
   foundationLoad,
   keychainFingerprints,
   LINUX_KEEP,
+  MAC_FIXD_JOB,
   MAC_JOB,
   MAC_KEEP,
   rootTrusted,
@@ -304,10 +305,12 @@ export async function restoreZone(c: Ctx): Promise<void> {
   if (!c.zone.installed) return;
   say("   · putting the zone's own setup back");
   if (c.os === "mac") {
-    await root(c, ["launchctl", "bootout", "system", MAC_JOB]);
+    for (const job of [MAC_JOB, MAC_FIXD_JOB]) await root(c, ["launchctl", "bootout", "system", job]);
     for (const f of MAC_KEEP.filter((f) => !c.zone.existed.includes(f))) await root(c, ["rm", "-f", f]);
     if (c.zone.existed.length) await root(c, ["tar", "-xpf", c.zone.tar, "-C", "/"]);
-    if (c.zone.existed.includes(MAC_JOB)) await root(c, ["launchctl", "bootstrap", "system", MAC_JOB]);
+    for (const job of [MAC_JOB, MAC_FIXD_JOB]) {
+      if (c.zone.existed.includes(job)) await root(c, ["launchctl", "bootstrap", "system", job]);
+    }
   } else {
     try {
       await guarded(c, ["dns-setup", "--uninstall"], { zone: true });
