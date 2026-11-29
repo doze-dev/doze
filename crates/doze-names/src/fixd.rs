@@ -7,8 +7,9 @@
 //! exits after [`IDLE`] with none.
 //!
 //! It does three things, and nothing else ([`Verb`]):
-//! - `reload`: `/usr/bin/killall -HUP mDNSResponder`, then `/usr/bin/dscacheutil -flushcache`: macOS reads
-//!   /etc/resolver again and forgets answers it cached before a route existed;
+//! - `reload`: `notify State:/Network/PrivateDNS` to `/usr/sbin/scutil` on its standard input (configd re-reads
+//!   /etc/resolver), then `/usr/bin/killall -HUP mDNSResponder`, then `/usr/bin/dscacheutil -flushcache`: macOS
+//!   reads /etc/resolver again and forgets answers it cached before a route existed;
 //! - `zone-route`: writes /etc/resolver/doze with fixed content (this machine's zone resolver, from the job's own
 //!   arguments), whole (a temporary file beside the folder, renamed in), then reloads; never over someone else's file;
 //! - `kick-netd`: `/bin/launchctl kickstart system/dev.doze.netd`, which starts the network daemon when it is not
@@ -79,7 +80,7 @@ impl Verb {
     pub fn says(self) -> &'static str {
         match self {
             Verb::Reload => {
-                "had macOS reload its DNS settings (HUP mDNSResponder, flush the caches)"
+                "had macOS reload its DNS settings (configd poked, mDNSResponder HUPed, the caches flushed)"
             }
             Verb::ZoneRoute => "wrote /etc/resolver/doze and had macOS reload it",
             Verb::KickNetd => "started the doze network daemon (launchctl kickstart)",

@@ -53,8 +53,31 @@ me() {
 ask_fixd() { # one request line to fixd, its reply on stdout
   printf '%s\n' "$1" | /usr/bin/nc -U -w 3 "$SOCK" 2>&1
 }
+# Whether scutil --dns lists `$1` within `$2` seconds (looked at every 0.1 s); prints how long it took.
+listed_within() {
+  local t=0 max=$(( $2 * 10 ))
+  while [ $t -le $max ]; do
+    if scutil --dns | grep -q "domain   : $1$"; then
+      printf '%d.%ds' $((t / 10)) $((t % 10))
+      return 0
+    fi
+    sleep 0.1
+    t=$((t + 1))
+  done
+  return 1
+}
+# The route this check writes for itself (its own name under route-diag's unregistered parent), removed at the end.
+TESTROUTE="fixdcheck$(date +%s).doze-routediag.dev"
+POKE="printf 'notify State:/Network/PrivateDNS\\n' | /usr/sbin/scutil"
+drop_testroute() {
+  [ $DRY = 1 ] && return 0
+  if [ -e "/etc/resolver/$TESTROUTE" ]; then
+    sudo -n rm -f "/etc/resolver/$TESTROUTE" && sudo -n sh -c "$POKE"
+  fi
+}
 
 rollback() {
+  drop_testroute
   say ""
   say "── ROLLBACK (back to main's network daemon, no repair helper): run these if you want to undo this check ──"
   say "sudo launchctl bootout system /Library/LaunchDaemons/dev.doze.fixd.plist"
@@ -132,8 +155,7 @@ if [ $DRY = 0 ]; then
   cat /tmp/fixd-check-doctor1.txt
   grep -q "fixed: resolver route" /tmp/fixd-check-doctor1.txt && pass "doctor: fixed: resolver route" || fail "doctor did not say fixed: resolver route"
   [ -f /etc/resolver/doze ] && pass "/etc/resolver/doze is back: $(tr '\n' ' ' </etc/resolver/doze)" || fail "/etc/resolver/doze is still missing"
-  sleep 1
-  scutil --dns | grep -q "domain   : doze$" && pass "scutil --dns lists doze" || fail "scutil --dns does not list doze"
+  if took=$(listed_within doze 2); then pass "scutil --dns lists doze within 2 s (${took})"; else fail "scutil --dns does not list doze within 2 s of the repair"; fi
 fi
 
 say "==> doctor again: nothing to repair, the repair shown from the record"
@@ -150,6 +172,19 @@ if [ $DRY = 0 ]; then
   say "  $r"
   case "$r" in *'"refused":"unknown-verb"'*) pass "unknown verb refused" ;; *) fail "unknown verb: $r" ;; esac
 fi
+
+say "==> a new route of the check's own, then fixd's reload: listed within 1 s"
+root sh -c "printf 'nameserver 127.0.0.1\\nport 9\\n' > /etc/resolver/$TESTROUTE"
+say "  \$ printf '{\"verb\":\"reload\"}\\n' | nc -U $SOCK"
+if [ $DRY = 0 ]; then
+  sleep 6
+  r=$(ask_fixd '{"verb":"reload"}')
+  say "  $r"
+  case "$r" in *'"ok":true'*) pass "fixd reload ok" ;; *) fail "fixd reload: $r" ;; esac
+  if took=$(listed_within "$TESTROUTE" 1); then pass "scutil --dns lists $TESTROUTE within 1 s of the reload (${took})"; else fail "scutil --dns does not list $TESTROUTE within 1 s of the reload"; fi
+fi
+say "  # as root: rm -f /etc/resolver/$TESTROUTE, then $POKE"
+drop_testroute
 
 say "==> reload twice: done, then held off by the rate limit"
 say "  \$ printf '{\"verb\":\"reload\"}\\n' | nc -U $SOCK   (twice)"

@@ -36,6 +36,35 @@ mod imp {
             }
         }
 
+        fn run_input(&self, program: &str, args: &[&str], input: &str) -> Result<(), String> {
+            use std::io::Write as _;
+            let mut child = std::process::Command::new(program)
+                .args(args)
+                .env_clear()
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::piped())
+                .spawn()
+                .map_err(|e| format!("{program}: {e}"))?;
+            if let Some(mut stdin) = child.stdin.take() {
+                stdin
+                    .write_all(input.as_bytes())
+                    .map_err(|e| format!("{program}: {e}"))?;
+            }
+            let out = child
+                .wait_with_output()
+                .map_err(|e| format!("{program}: {e}"))?;
+            if out.status.success() {
+                Ok(())
+            } else {
+                Err(format!(
+                    "{program}: {} {}",
+                    out.status,
+                    one_line(String::from_utf8_lossy(&out.stderr).trim())
+                ))
+            }
+        }
+
         fn read(&self, path: &Path) -> Existing {
             match std::fs::read(path) {
                 Ok(bytes) => String::from_utf8(bytes).map_or(Existing::Unreadable, Existing::Text),

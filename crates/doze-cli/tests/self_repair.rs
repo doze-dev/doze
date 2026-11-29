@@ -217,7 +217,7 @@ fn trust_has_the_helper_reload_a_route_macos_has_not_taken_up() {
             "{answer:?}"
         );
         assert_eq!(
-            ran.stdout.contains("sudo killall -HUP mDNSResponder"),
+            ran.stdout.contains(doze_names::trust_store::MANUAL_POKE),
             !fixed,
             "{answer:?}:\n{}",
             ran.stdout
