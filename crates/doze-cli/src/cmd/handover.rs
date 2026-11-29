@@ -141,6 +141,16 @@ fn one(key: &StackKey, exe: &Path) -> Result<Woke, Stop> {
         ));
     }
     down::clear(&down::leftovers(key));
+    // A stack an older doze ran from a folder named the old way (#186): the new doze looks for it under its new name.
+    // Its folder is moved there now, stopped and still under its lock (the new daemon would find that lock held and
+    // leave it); the new daemon starts in the new folder.
+    let (key, note, moved_locks) = adopt_for_new_doze(key, Path::new(&config));
+    // Its daemon lock is the new daemon's to take: let go once the folder is moved (the stack lock stays held).
+    drop(moved_locks);
+    let run = RunDir::of(key.dir());
+    let client = Client::socket(key.socket())
+        .named("cli")
+        .with_timeout(Some(ASK));
     let start = ctl::Start {
         exe,
         config: Path::new(&config),
@@ -159,5 +169,29 @@ fn one(key: &StackKey, exe: &Path) -> Result<Woke, Stop> {
             return Ok(Woke::Partly(format!("waking {name} again failed: {e}")));
         }
     }
-    Ok(Woke::All(awake))
+    match note {
+        Some(line) => Ok(Woke::Partly(line)),
+        None => Ok(Woke::All(awake)),
+    }
+}
+
+/// Where the stopped stack at `key` (config `config`) is started from the new doze: its new state folder, the legacy
+/// one moved there when it can be (the daemon lock taken for the move is returned, for the caller to let go). A legacy folder that cannot be moved
+/// is said, and the stack still starts in its new folder.
+fn adopt_for_new_doze(
+    key: &StackKey,
+    config: &Path,
+) -> (StackKey, Option<String>, doze_projects::legacy::Held) {
+    let Some(home) = key.dir().parent().and_then(Path::parent) else {
+        return (key.clone(), None, Default::default());
+    };
+    let new = StackKey::for_config(home, config);
+    if new == *key {
+        return (key.clone(), None, Default::default());
+    }
+    match doze_projects::legacy::adopt_holding(home, config, true) {
+        (Some(doze_projects::legacy::Legacy::Adopted { .. }), held) => (new, None, held),
+        (Some(left), held) => (new, Some(left.line()), held),
+        (None, held) => (new, None, held),
+    }
 }

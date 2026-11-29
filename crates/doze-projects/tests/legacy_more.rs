@@ -1,0 +1,231 @@
+//! #186 adoption's refusals: a parent project's own folder, a held lock, a recorded process still alive, a recorded
+//! folder that is not this one; a new folder holding only `run/`; and the state table, each row run twice.
+#![cfg(unix)]
+#![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
+
+#[path = "support/legacy.rs"]
+mod support;
+
+use doze_projects::StackKey;
+use doze_projects::legacy::{self, Legacy, Why};
+use support::{Machine, legacy_folder, machine, parent_slug, project};
+
+/// A nested project: `~/work` has a doze.hcl, and `-c ~/work/api` once shared its `work-<h>` folder (the record says
+/// api, its last writer). That folder is `~/work`'s now: never moved to api, never api's daemon.
+#[test]
+fn a_parent_projects_folder_is_never_moved_or_redirected_to() {
+    let m = machine();
+    let work = project(&m, "work");
+    let api = work.join("api");
+    std::fs::create_dir_all(&api).unwrap();
+    std::fs::write(api.join("doze.hcl"), "").unwrap();
+    let shared = legacy_folder(&m, &parent_slug(&api), &api);
+    assert_eq!(
+        shared,
+        StackKey::for_config(&m.home, &work.join("doze.hcl")),
+        "work's own folder"
+    );
+    std::fs::create_dir_all(shared.run_dir()).unwrap();
+    let daemon = std::os::unix::net::UnixListener::bind(shared.socket()).unwrap();
+    assert_eq!(
+        legacy::running(&m.home, &api),
+        None,
+        "work's daemon is not api's"
+    );
+    drop(daemon);
+    let _ = std::fs::remove_file(shared.socket());
+    let got = legacy::adopt(&m.home, &api).unwrap();
+    assert_eq!(
+        got,
+        Legacy::Left {
+            key: shared.clone(),
+            why: Why::Owned(work.clone())
+        }
+    );
+    assert!(shared.dir().join("data").exists(), "work keeps its data");
+    assert!(got.line().contains("own"), "{}", got.line());
+    assert!(legacy::orphans(&m.home).is_empty(), "nor is it an orphan");
+}
+
+/// A recorded folder must be this folder itself: one inside it (a parent match) is another project.
+#[test]
+fn a_recorded_folder_inside_this_one_is_another_project() {
+    let m = machine();
+    let shop = project(&m, "shop");
+    let sub = shop.join("sub");
+    std::fs::create_dir_all(&sub).unwrap();
+    let old = legacy_folder(&m, &parent_slug(&shop), &sub);
+    let got = legacy::adopt(&m.home, &shop).unwrap();
+    assert_eq!(
+        got,
+        Legacy::Left {
+            key: old,
+            why: Why::Other(sub.display().to_string())
+        }
+    );
+}
+
+/// What a row of the table sets up.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Setup {
+    None,
+    Ours,
+    Sibling,
+    OursLive,
+    OursLocked,
+    OursEngineAlive,
+    OursNewHasOnlyRun,
+    ParentOwned,
+}
+
+/// What [`legacy::adopt`] said, coarsely.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Got {
+    Nothing,
+    Adopted,
+    Other,
+    Live,
+    Busy,
+    Running,
+    Owned,
+}
+
+fn coarse(l: &Option<Legacy>) -> Got {
+    match l {
+        None => Got::Nothing,
+        Some(Legacy::Adopted { .. }) => Got::Adopted,
+        Some(Legacy::Left { why, .. }) => match why {
+            Why::Other(_) => Got::Other,
+            Why::Live => Got::Live,
+            Why::Busy => Got::Busy,
+            Why::Running(_) => Got::Running,
+            Why::Owned(_) => Got::Owned,
+            Why::Move(e) => panic!("move failed: {e}"),
+        },
+    }
+}
+
+/// What a row keeps alive while it runs: a socket, a lock, a child.
+struct Kept {
+    _sock: Option<std::os::unix::net::UnixListener>,
+    _lock: Option<std::fs::File>,
+    child: Option<std::process::Child>,
+}
+
+impl Drop for Kept {
+    fn drop(&mut self) {
+        if let Some(c) = &mut self.child {
+            let _ = c.kill();
+            let _ = c.wait();
+        }
+    }
+}
+
+/// Builds the row; the folder `-c` names.
+fn build(m: &Machine, setup: Setup) -> (std::path::PathBuf, Kept) {
+    let mut kept = Kept {
+        _sock: None,
+        _lock: None,
+        child: None,
+    };
+    let (parent, name) = if setup == Setup::ParentOwned {
+        (project(m, "work"), "work/shop")
+    } else {
+        (m.code.clone(), "shop")
+    };
+    let _ = parent;
+    let dir = project(m, name);
+    let other = project(m, "blog");
+    if setup == Setup::None {
+        return (dir, kept);
+    }
+    let names = if setup == Setup::Sibling {
+        &other
+    } else {
+        &dir
+    };
+    let old = legacy_folder(m, &parent_slug(&dir), &names.join("doze.hcl"));
+    std::fs::create_dir_all(old.run_dir()).unwrap();
+    match setup {
+        Setup::OursLive => {
+            kept._sock = Some(std::os::unix::net::UnixListener::bind(old.socket()).unwrap());
+        }
+        Setup::OursLocked => {
+            let f = std::fs::File::create(old.run_dir().join("doze.ctl.lock")).unwrap();
+            f.lock().unwrap();
+            kept._lock = Some(f);
+        }
+        Setup::OursEngineAlive => {
+            let child = std::process::Command::new("sleep")
+                .arg("60")
+                .spawn()
+                .unwrap();
+            std::fs::write(
+                old.run_dir().join("backend-db.pid"),
+                format!("{}\n1\n", child.id()),
+            )
+            .unwrap();
+            kept.child = Some(child);
+        }
+        Setup::OursNewHasOnlyRun => {
+            let new = StackKey::for_config(&m.home, &dir);
+            std::fs::create_dir_all(new.run_dir()).unwrap();
+            std::fs::write(new.run_dir().join("doze.ctl.lock"), "").unwrap();
+        }
+        _ => {}
+    }
+    (dir, kept)
+}
+
+fn listing(m: &Machine) -> Vec<String> {
+    let mut v: Vec<String> = std::fs::read_dir(m.home.join("projects"))
+        .map(|r| {
+            r.flatten()
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .collect()
+        })
+        .unwrap_or_default();
+    v.sort();
+    v
+}
+
+/// The state table: each row's first run gives its outcome; the second changes nothing (an adoption is `None` the
+/// second time, a refusal the same refusal) and moves no folder.
+#[test]
+fn adoption_by_state_and_a_second_run_is_a_no_op() {
+    let table = [
+        (Setup::None, Got::Nothing),
+        (Setup::Ours, Got::Adopted),
+        (Setup::Sibling, Got::Other),
+        (Setup::OursLive, Got::Live),
+        (Setup::OursLocked, Got::Busy),
+        (Setup::OursEngineAlive, Got::Running),
+        (Setup::OursNewHasOnlyRun, Got::Adopted),
+        (Setup::ParentOwned, Got::Owned),
+    ];
+    for (setup, want) in table {
+        let m = machine();
+        let (dir, _kept) = build(&m, setup);
+        let first = legacy::adopt(&m.home, &dir);
+        assert_eq!(coarse(&first), want, "row {setup:?}: {first:?}");
+        if want == Got::Adopted {
+            let new = StackKey::for_config(&m.home, &dir);
+            assert_eq!(
+                std::fs::read_to_string(new.dir().join("data")).unwrap(),
+                "kept",
+                "row {setup:?}"
+            );
+        }
+        let after = listing(&m);
+        let second = legacy::adopt(&m.home, &dir);
+        match want {
+            Got::Adopted | Got::Nothing => assert_eq!(second, None, "row {setup:?}"),
+            _ => assert_eq!(second, first, "row {setup:?}"),
+        }
+        assert_eq!(
+            listing(&m),
+            after,
+            "row {setup:?}: the second run moved nothing"
+        );
+    }
+}

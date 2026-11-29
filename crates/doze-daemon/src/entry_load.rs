@@ -12,16 +12,15 @@ pub(super) fn load(
     modules: &dyn doze_config::modules::Modules,
     env: BTreeMap<String, String>,
 ) -> Result<doze_config::Config, String> {
-    let cfg = with_options(version, modules, env, |opts| doze_config::load(path, opts))?;
-    adopt_legacy(&cfg);
-    Ok(cfg)
+    with_options(version, modules, env, |opts| doze_config::load(path, opts))
 }
 
 /// The daemon's half of #186: a stack whose state folder is the default place (`<home>/projects/<slug>`, no
 /// `data_dir`) and does not exist yet takes over the folder an older doze named another way, when that folder's
-/// record names this project and nothing runs from it. The CLI's `up` has usually done it already; what was found is
-/// one line in the daemon's log.
-fn adopt_legacy(cfg: &doze_config::Config) {
+/// record names this project and nothing runs from it. Called before the run folder is made (`no_daemon_yet`), so
+/// the new folder is still missing. The CLI's `up` has usually done it already; what was found is one line in the
+/// daemon's log.
+pub(super) fn adopt_legacy(cfg: &doze_config::Config) {
     let (home, path) = (Path::new(&cfg.home), Path::new(&cfg.path));
     if Path::new(&cfg.data_dir) != doze_projects::StackKey::for_config(home, path).dir() {
         return;

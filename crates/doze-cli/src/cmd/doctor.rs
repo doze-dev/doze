@@ -121,7 +121,7 @@ fn orphaned_state(home: &std::path::Path) -> Vec<Check> {
                 "leftovers: state",
                 State::Warn,
                 format!(
-                    "{} holds state for {}, whose state is now looked for in {}; its next doze up moves it if it is                      that project's alone",
+                    "{} holds state for {}, now looked for in {}; its next doze up moves it if it is that project's",
                     o.dir.display(),
                     o.config,
                     o.now.display()
