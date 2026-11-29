@@ -277,7 +277,12 @@ async fn a_deliberately_wrong_advertised_address_fails_the_third_rule_in_words()
     assert_eq!(v["verdict"], "not_reachable", "{v}");
     let text = v.to_string();
     assert!(text.contains(&format!("127.0.0.1:{closed}")), "{text}");
-    assert!(text.contains("connection refused"), "{text}");
+    // Windows tries a refused connection again for about two seconds before it says so, longer than the check's budget,
+    // so there the same dead address reads as a timeout.
+    assert!(
+        text.contains("connection refused") || (cfg!(windows) && text.contains("timed out")),
+        "{text}"
+    );
     assert!(text.contains("not at the address it listens on"), "{text}");
     w.stop().await;
 }
