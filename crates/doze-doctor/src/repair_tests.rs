@@ -251,6 +251,10 @@ fn a_recorded_domain_is_checked_and_routed_with_the_zone() {
         "{}",
         one.script
     );
+    // configd is poked before each HUP (its own watch of /etc/resolver can die).
+    const POKE: &str =
+        "printf 'notify State:/Network/PrivateDNS\\n' | /usr/sbin/scutil\nkillall -HUP";
+    assert_eq!(one.script.matches(POKE).count(), 2, "{}", one.script);
 }
 
 #[test]

@@ -122,7 +122,7 @@ export async function s2Domain(c: Ctx): Promise<void> {
     const d = c.names.domain;
     const t = await within(c.args.wait, async () => (await systemResolves(c.os, d)).some((ip) => ip.startsWith("127.")));
     k.ok(t !== null, `${d} resolves through the system resolver${t !== null ? ` in ${t.toFixed(1)}s` : ` (not within ${c.args.wait}s)`}`,
-      c.os === "mac" ? "mDNSResponder did not read the new /etc/resolver file: the HUP fix (PR #185) is missing" : "");
+      c.os === "mac" ? "configd has not re-read /etc/resolver (no poke, or the poke failed)" : "");
     // How soon after doze trust finished: the route is written whole, reloaded and the caches flushed, and doze trust
     // checks the listing itself, so a new route must answer within --route-within seconds of it (default 5).
     if (t !== null && c.trustedAt !== null) {

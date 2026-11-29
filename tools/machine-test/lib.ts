@@ -279,6 +279,9 @@ export function logicalLines(script: string): string[] {
 /** What a privileged script doze would run touches, and every part of it the run's policy does not allow. A script
  *  is run only when this finds no violation: it is the guard that keeps the test off the owner's own CA, routes and
  *  network daemon even if doze's planning is wrong (one cleanup bug deleted the in-use CA). */
+/** doze's poke of configd, as its scripts write it: the one line the scan lets through for it. */
+export const POKE_CONFIGD = "printf 'notify State:/Network/PrivateDNS\\n' | /usr/sbin/scutil";
+
 export function scanScript(script: string, p: Policy): Scan {
   const touches: string[] = [];
   const violations: string[] = [];
@@ -379,6 +382,11 @@ export function scanScript(script: string, p: Policy): Scan {
     if (line === "mkdir -p /etc/resolver" || line === "mkdir -p '/etc/resolver'") continue;
 
     // macOS rereading /etc/resolver after a route changes (PR #185): doze's own reload, harmless to anything else.
+    // configd told to re-read /etc/resolver (its own watch of the folder can die): exactly doze's one line.
+    if (line === POKE_CONFIGD) {
+      touches.push("poke configd (notify State:/Network/PrivateDNS)");
+      continue;
+    }
     if (/^(killall -HUP mDNSResponder|dscacheutil -flushcache)( 2>\/dev\/null)?( \|\| true)?$/.test(line)) {
       touches.push("reload mDNSResponder");
       continue;

@@ -166,11 +166,11 @@ pub fn unlisted_line(domains: &[String]) -> String {
 }
 
 /// The by-hand reload, as a person types it.
-pub const MANUAL_RELOAD: &str = "sudo killall -HUP mDNSResponder";
+pub const MANUAL_RELOAD: &str = crate::trust_store::MANUAL_POKE;
 
 /// What to look at when the system has not read a route yet, where there is a way.
 const ROUTE_HINT: &str = if cfg!(target_os = "macos") {
-    ": scutil --dns should list its resolver file; sudo killall -HUP mDNSResponder has the system read it"
+    ": scutil --dns should list its resolver file; printf 'notify State:/Network/PrivateDNS\\n' | sudo /usr/sbin/scutil has the system read it"
 } else {
     ""
 };

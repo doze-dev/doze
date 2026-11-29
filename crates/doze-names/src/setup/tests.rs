@@ -85,7 +85,8 @@ fn the_macos_script_boots_out_before_bootstrap() {
     );
     let port = crate::trust_store::mac_resolver_port();
     // The route is written whole beside /etc/resolver and renamed into it (configd never reads it empty), then
-    // mDNSResponder told to read it, then the caches flushed, in the same script (one prompt): it does not on its own.
+    // configd poked to read it, then mDNSResponder told to, then the caches flushed, in the same script (one prompt).
+    let poke = crate::trust_store::MAC_POKE_CONFIGD;
     let reload = crate::trust_store::MAC_RELOAD_RESOLVERS;
     let flush = crate::trust_store::MAC_FLUSH_CACHE;
     let tmp = shell_quote(&p(&s
@@ -96,7 +97,7 @@ fn the_macos_script_boots_out_before_bootstrap() {
         .join(".doze-resolver-doze.tmp")));
     assert!(
         script.ends_with(&format!(
-            "printf 'nameserver 127.0.0.1\\nport {port}\\n' > {tmp}\nmv -f {tmp} {}\n{reload}\n{flush}\n",
+            "printf 'nameserver 127.0.0.1\\nport {port}\\n' > {tmp}\nmv -f {tmp} {}\n{poke}\n{reload}\n{flush}\n",
             shell_quote(&p(&s.paths.resolver_dir.join("doze")))
         )),
         "{script}"
@@ -110,7 +111,7 @@ fn the_macos_script_boots_out_before_bootstrap() {
     let un = mac::uninstall_plan(&s, &["echo cleanup".into()]).script;
     assert!(
         un.contains(&format!(
-            "rm -f {}\nrm -f {}/.doze-resolver-*.tmp\n{reload}\n{flush}\n",
+            "rm -f {}\nrm -f {}/.doze-resolver-*.tmp\n{poke}\n{reload}\n{flush}\n",
             shell_quote(&p(&s.paths.resolver_dir.join("doze"))),
             shell_quote(&p(s.paths.resolver_dir.parent().unwrap()))
         )) && un.ends_with("echo cleanup\n"),

@@ -13,8 +13,23 @@ use std::path::Path;
 
 pub(crate) const SYSTEM_KEYCHAIN: &str = "/Library/Keychains/System.keychain";
 pub(crate) const RESOLVER_DIR: &str = "/etc/resolver";
+/// Has configd read /etc/resolver again now: a notify of a key its IPMonitor watches (`State:/Network/PrivateDNS`)
+/// sets its dnsinfo-changed flag, and it re-reads the folder's files. configd is meant to see the folder change by
+/// itself (an FSEvents stream, `dns-configuration.c`), but that stream can die (seen on the owner's Mac, configd up 50
+/// days: no "/etc/resolver changed" in the log at all), and then a new or removed route is only read at the next
+/// unrelated network event, 6 s to well over a minute later. Proven there: listed 100 ms after this, three of three.
+/// Not specific to that Mac: any whose configd stream has died (long uptime, sleep and wake) shows it, so it is always
+/// sent. It comes before the HUP, so mDNSResponder then reads the new configuration. Run as root, by doze's script.
+#[cfg(feature = "setup")]
+pub(crate) const POKE_CONFIGD: &str =
+    "printf 'notify State:/Network/PrivateDNS\\n' | /usr/sbin/scutil";
+
+/// The by-hand form of `POKE_CONFIGD` (the line doze's setup scripts run as root), as a person types it.
+pub const MANUAL_POKE: &str =
+    "printf 'notify State:/Network/PrivateDNS\\n' | sudo /usr/sbin/scutil";
+
 /// Has mDNSResponder read /etc/resolver again, in the same script that wrote or removed a file there (no second
-/// prompt). Measured on macOS 27: a new file was not listed by `scutil --dns`, nor used, for over two minutes, and a
+/// prompt), after configd has ([`POKE_CONFIGD`]). Measured on macOS 27: a new file was not listed by `scutil --dns`, nor used, for over two minutes, and a
 /// network-change notification did not help; this HUP made it at once. A failure (no such process) is not the script's.
 #[cfg(feature = "setup")]
 pub(crate) const RELOAD_RESOLVERS: &str = "killall -HUP mDNSResponder 2>/dev/null || true";

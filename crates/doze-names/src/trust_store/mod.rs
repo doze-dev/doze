@@ -64,7 +64,7 @@ pub fn route_written(domain: &str) -> Option<std::time::SystemTime> {
     }
 }
 
-pub use mac::scutil_domains;
+pub use mac::{MANUAL_POKE, scutil_domains};
 
 /// Whether something that is not doze routes `domain`: it is never written over or removed.
 pub fn route_foreign(domain: &str) -> bool {
@@ -250,9 +250,9 @@ pub(crate) fn output(program: &str, args: &[&str]) -> Option<String> {
 pub(crate) use linux::ca_bundle_path as linux_ca_bundle_path;
 #[cfg(feature = "setup")]
 pub(crate) use mac::{
-    FLUSH_CACHE as MAC_FLUSH_CACHE, RELOAD_RESOLVERS as MAC_RELOAD_RESOLVERS,
-    RESOLVER_DIR as MAC_RESOLVER_DIR, SYSTEM_KEYCHAIN, points_here as mac_points_here,
-    resolver_port as mac_resolver_port, route_tmp as mac_route_tmp,
+    FLUSH_CACHE as MAC_FLUSH_CACHE, POKE_CONFIGD as MAC_POKE_CONFIGD,
+    RELOAD_RESOLVERS as MAC_RELOAD_RESOLVERS, RESOLVER_DIR as MAC_RESOLVER_DIR, SYSTEM_KEYCHAIN,
+    points_here as mac_points_here, resolver_port as mac_resolver_port, route_tmp as mac_route_tmp,
 };
 #[cfg(feature = "setup")]
 pub(crate) use windows::{ROUTE_COMMENT, rules as machine_nrpt_rules};
