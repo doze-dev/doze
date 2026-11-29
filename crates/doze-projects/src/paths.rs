@@ -69,28 +69,42 @@ impl StackKey {
     }
 }
 
-/// The slug the Go doze gives the project whose doze.hcl is at `config`: the base name of the folder holding it,
-/// lowercased with every run of other characters made one dash, then a dash and the first 8 hex digits of the
-/// SHA-256 of that folder's absolute path. So two projects with one base name never share a folder.
+/// The slug of the project whose doze.hcl is at `config`: the base name of its folder, lowercased with every run of
+/// other characters made one dash, then a dash and the first 8 hex digits of the SHA-256 of the folder's path. So two
+/// projects with one base name never share a folder.
 ///
-/// `config` may be the folder itself (`-c <dir>`); the folder's real path is hashed, symlinks resolved, so every
-/// spelling of one project is one slug (#186; `doze_config::paths::project_slug` agrees).
+/// `config` may be the folder itself (`-c <dir>`). The folder's real path is hashed (symlinks resolved, on Unix), so
+/// every spelling of one project is one slug (#186; `doze_config::paths::project_slug` agrees). Go hashed the
+/// parent of the path as given, lexically: [`crate::legacy`] finds and adopts a folder named that way.
 pub fn slug(config: &Path) -> String {
     if config.as_os_str().is_empty() {
         return "default".to_owned();
     }
+    slug_of_root(&real(&config_root(config)))
+}
+
+/// The folder a config path names: the path itself when it is a folder, else its parent (absolute, lexical).
+pub(crate) fn config_root(config: &Path) -> PathBuf {
     let abs = absolute(config);
-    let root = if abs.is_dir() {
-        abs.clone()
+    if abs.is_dir() {
+        abs
     } else {
-        abs.parent().unwrap_or(&abs).to_path_buf()
-    };
-    // Unix only, as there: Windows canonical paths are verbatim.
-    let root = &if cfg!(unix) {
-        std::fs::canonicalize(&root).unwrap_or(root)
+        abs.parent().map_or_else(|| abs.clone(), Path::to_path_buf)
+    }
+}
+
+/// `dir`'s real path on Unix (as given when it cannot be resolved). Windows keeps the lexical path: its canonical
+/// paths are verbatim (`\\?\C:\…`), which would move every slug there.
+pub(crate) fn real(dir: &Path) -> PathBuf {
+    if cfg!(unix) {
+        std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf())
     } else {
-        root
-    };
+        dir.to_path_buf()
+    }
+}
+
+/// The slug of the state folder for the project folder `root`, hashed as spelled.
+pub(crate) fn slug_of_root(root: &Path) -> String {
     let hash = hex::encode(Sha256::digest(root.to_string_lossy().as_bytes()));
     let base = root
         .file_name()
@@ -100,7 +114,7 @@ pub fn slug(config: &Path) -> String {
 }
 
 /// Go's `filepath.Abs`: joined to the working directory if relative, then cleaned lexically (no symlinks resolved).
-fn absolute(path: &Path) -> PathBuf {
+pub(crate) fn absolute(path: &Path) -> PathBuf {
     let joined = if path.is_absolute() {
         path.to_path_buf()
     } else {
