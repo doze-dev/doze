@@ -198,10 +198,12 @@ pub(crate) fn uninstall_plan(s: &Setup, cleanup: &[String]) -> Plan {
 launchctl bootout system {old} 2>/dev/null || true
 rm -f {job} {old} {helper}
 rm -f {}
+rm -f {etc}/.doze-resolver-*.tmp
 {}
 ",
         q(&resolver_file(s)),
-        crate::trust_store::MAC_RELOAD_RESOLVERS
+        super::trust_scripts::mac_reload().join("\n"),
+        etc = q(p.resolver_dir.parent().unwrap_or(&p.resolver_dir)),
     );
     for line in cleanup {
         script.push_str(line);

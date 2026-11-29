@@ -110,8 +110,9 @@ fn the_macos_script_boots_out_before_bootstrap() {
     let un = mac::uninstall_plan(&s, &["echo cleanup".into()]).script;
     assert!(
         un.contains(&format!(
-            "rm -f {}\n{reload}\n",
-            shell_quote(&p(&s.paths.resolver_dir.join("doze")))
+            "rm -f {}\nrm -f {}/.doze-resolver-*.tmp\n{reload}\n{flush}\n",
+            shell_quote(&p(&s.paths.resolver_dir.join("doze"))),
+            shell_quote(&p(s.paths.resolver_dir.parent().unwrap()))
         )) && un.ends_with("echo cleanup\n"),
         "{un}"
     );

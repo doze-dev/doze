@@ -169,41 +169,54 @@ export function writeRoute(d: string, port: number): RootCmd {
   };
 }
 
-export function chownStaged(staged: string): RootCmd {
-  return { argv: ["/usr/sbin/chown", "root:wheel", staged], why: "own the staged copy as root, as a written route is" };
+/** Where root writes a route before renaming it in: beside /etc/resolver (same volume; configd reads every file inside
+ *  it), in root's own /etc. Root writes it itself: nothing the person staged is ever moved or chowned as root (a file
+ *  in a folder the person owns can be swapped for a symlink between the check and the command). */
+export function tmpPath(d: string): string {
+  return `/etc/.doze-routediag-${d}.tmp`;
 }
 
-/** Puts a file already written in place in one rename (same volume), so the route appears whole. */
-export function renameRoute(staged: string, d: string): RootCmd {
-  return { argv: ["/bin/mv", "-f", staged, `${RESOLVER_DIR}/${d}`], why: `rename the staged route into ${RESOLVER_DIR}/${d}` };
+/** Root writes the route whole to its temporary file, as doze's trust script does. */
+export function writeTmp(d: string, port: number): RootCmd {
+  return {
+    argv: ["/bin/sh", "-c", `printf 'nameserver 127.0.0.1\\nport ${port}\\n' > '${tmpPath(d)}'`],
+    why: `write ${tmpPath(d)} (root's own, beside ${RESOLVER_DIR})`,
+  };
+}
+
+/** Puts the temporary file in place in one rename (same volume), so the route appears whole. */
+export function renameRoute(d: string): RootCmd {
+  return { argv: ["/bin/mv", "-f", tmpPath(d), `${RESOLVER_DIR}/${d}`], why: `rename it into ${RESOLVER_DIR}/${d}` };
+}
+
+/** Removes a temporary file a stopped run may have left. */
+export function removeTmp(d: string): RootCmd {
+  return { argv: ["/bin/rm", "-f", tmpPath(d)], why: `remove ${tmpPath(d)} if a run left it` };
 }
 
 export function removeRoute(d: string): RootCmd {
   return { argv: ["/bin/rm", "-f", `${RESOLVER_DIR}/${d}`], why: `remove ${RESOLVER_DIR}/${d}` };
 }
 
-/** What the run may do as root: its own domains' files, its staged copies, a HUP, a flush. Everything else is refused.
- *  `staging` is the run's private folder of staged routes. */
-export type Allowed = { domains: string[]; port: number; staging: string };
+/** What the run may do as root: its own domains' files and their temporary files beside /etc/resolver, a HUP, a flush.
+ *  Everything else is refused. */
+export type Allowed = { domains: string[]; port: number };
 
 export function refusal(cmd: RootCmd, a: Allowed): string | null {
   if (a.domains.length === 0 || !a.domains.every(isTestDomain)) return "the run's domains are not all test domains";
-  if (!/^\/private\/tmp\/route-diag\.[A-Za-z0-9]+$/.test(a.staging)) return `staging folder ${a.staging} is not the run's own`;
   const same = (x: RootCmd) => x.argv.length === cmd.argv.length && x.argv.every((v, i) => v === cmd.argv[i]);
   if (same(HUP) || same(FLUSH)) return null;
   for (const d of a.domains) {
-    const staged = `${a.staging}/${d}`;
-    if ([writeRoute(d, a.port), removeRoute(d), chownStaged(staged), renameRoute(staged, d)].some(same)) return null;
+    if ([writeRoute(d, a.port), removeRoute(d), writeTmp(d, a.port), renameRoute(d), removeTmp(d)].some(same)) return null;
   }
   return `refused: ${cmd.argv.join(" ")} is not one of the run's own commands`;
 }
 
 /** Every root command a run may issue, in the order its trials use them: printed before sudo is asked for. */
-export function rootPlan(trials: { trial: Trial; domain: string }[], port: number, staging: string): RootCmd[] {
+export function rootPlan(trials: { trial: Trial; domain: string }[], port: number): RootCmd[] {
   const out: RootCmd[] = [];
   for (const { trial, domain } of trials) {
-    const staged = `${staging}/${domain}`;
-    if (trial.write === "rename") out.push(chownStaged(staged), renameRoute(staged, domain));
+    if (trial.write === "rename") out.push(writeTmp(domain, port), renameRoute(domain));
     else out.push(writeRoute(domain, port));
     if (trial.removal) out.push(HUP, removeRoute(domain));
     for (const s of trial.after) {

@@ -10,12 +10,13 @@
 //   bun tools/route-diag/run.ts [--dry-run] [--only T2,T8] [--timeout 90] [--every 100] [--proof-dir DIR] [--no-syslog]
 //
 // Run it as yourself: it asks for sudo once (sudo -v, kept alive for the run). As root it only writes, renames and
-// removes /etc/resolver/<its own test domains>, HUPs mDNSResponder and flushes the directory cache: every root
+// removes /etc/resolver/<its own test domains> and its own /etc/.doze-routediag-<domain>.tmp (root writes those
+// itself: nothing the person owns is moved or chowned as root), HUPs mDNSResponder and flushes the directory cache: every root
 // command is printed before the password is asked for, and checked against that list before it runs. It never
 // touches /etc/resolver/doze, ~/.doze or a running daemon. Each trial removes its file (and HUPs); a trap does the same
 // on Ctrl-C, a signal or a failure. --dry-run prints the root commands and runs none.
 
-import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import {
@@ -36,9 +37,9 @@ import {
   refusal,
   removeRoute,
   renameRoute,
-  chownStaged,
+  writeTmp,
+  removeTmp,
   rootPlan,
-  routeText,
   scutilDomains,
   shq,
   table,
@@ -178,6 +179,7 @@ async function cleanup(allowed: Allowed): Promise<void> {
   say(`==> cleanup: removing ${[...placed].map((d) => `${RESOLVER_DIR}/${d}`).join(", ")}`);
   for (const d of [...placed]) {
     try {
+      await asRoot(removeTmp(d), allowed);
       await asRoot(removeRoute(d), allowed);
     } catch (e) {
       say(`  ✗ ${(e as Error).message}: remove it by hand with sudo rm -f ${RESOLVER_DIR}/${d}`);
@@ -188,13 +190,12 @@ async function cleanup(allowed: Allowed): Promise<void> {
 
 // ── Trials ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-type Ctx = { allowed: Allowed; timeoutMs: number; everyMs: number; staging: string; renameOk: boolean };
+type Ctx = { allowed: Allowed; timeoutMs: number; everyMs: number };
 
 async function put(t: Trial, d: string, c: Ctx): Promise<number> {
   if (t.write === "rename") {
-    const staged = `${c.staging}/${d}`;
-    await asRoot(chownStaged(staged), c.allowed);
-    await asRoot(renameRoute(staged, d), c.allowed);
+    await asRoot(writeTmp(d, c.allowed.port), c.allowed);
+    await asRoot(renameRoute(d), c.allowed);
   } else {
     await asRoot(writeRoute(d, c.allowed.port), c.allowed);
   }
@@ -216,11 +217,6 @@ async function steps(t: Trial, t0: number, c: Ctx): Promise<string[]> {
 async function trial(t: Trial, d: string, c: Ctx): Promise<Result> {
   const res: Result = { id: t.id, title: t.title, domain: d, scutil: null, responder: null, dscache: null, gai: null, note: "" };
   say(`\n── ${t.id}: ${t.title} · ${d} · ${new Date().toISOString()}`);
-  if (t.write === "rename" && !c.renameOk) {
-    res.note = "skipped: staging is not on /etc's volume, a rename would be a copy";
-    say(`  ${res.note}`);
-    return res;
-  }
   const notes: string[] = [];
   if (t.prelookup) {
     const [ds, gai] = await Promise.all([probes.dscache(d), probes.gai(d)]);
@@ -310,11 +306,8 @@ async function main(): Promise<number> {
   const check = await selfCheck(port, domains[0]);
   if (check !== "127.0.0.1") return refuse(`the test responder on 127.0.0.1:${port} did not answer its own name (got ${check})`);
 
-  const staging = mkdtempSync("/private/tmp/route-diag.");
-  const renameOk = statSync(staging).dev === statSync(RESOLVER_DIR).dev;
-  for (const p of plan) if (p.trial.write === "rename") writeFileSync(join(staging, p.domain), routeText(port), { mode: 0o644 });
-  const allowed: Allowed = { domains, port, staging };
-  const roots = rootPlan(plan, port, staging);
+  const allowed: Allowed = { domains, port };
+  const roots = rootPlan(plan, port);
   for (const r of roots) {
     const why = refusal(r, allowed);
     if (why) return refuse(`internal: the plan holds a command the check refuses (${why})`);
@@ -324,7 +317,6 @@ async function main(): Promise<number> {
   const sw = (await run(["/usr/bin/sw_vers"])).out.trim().replace(/\n/g, " · ").replace(/\s+/g, " ");
   say(`doze route diagnostic · ${sw} · ${started.toISOString()}${args.dryRun ? " · DRY RUN" : ""}`);
   say(`  responder   127.0.0.1:${port} (UDP), answers A 127.0.0.1 for the run's domains only`);
-  say(`  staging     ${staging}${renameOk ? "" : " (NOT on /etc's volume: rename trials are skipped)"}`);
   say(`  polls       every ${args.every} ms, up to ${args.timeout} s per trial`);
   say(`  routes now  ${scutilDomains((await run(["/usr/sbin/scutil", "--dns"])).out).join(", ")}`);
   say("\nTrials (each on its own new domain):");
@@ -344,7 +336,6 @@ async function main(): Promise<number> {
 
   if (args.dryRun) {
     sock.close();
-    rmSync(staging, { recursive: true, force: true });
     say("\nDry run: nothing ran as root.");
     writeProof();
     return 0;
@@ -354,7 +345,7 @@ async function main(): Promise<number> {
   if ((await run(["sudo", "-v"], { tty: true })).code !== 0) return refuse("sudo was refused; nothing was changed");
   const keepalive = setInterval(() => Bun.spawn(["sudo", "-n", "-v"], { stdin: "ignore", stdout: "ignore", stderr: "ignore" }), 30_000);
 
-  const c: Ctx = { allowed, timeoutMs: args.timeout * 1000, everyMs: args.every, staging, renameOk };
+  const c: Ctx = { allowed, timeoutMs: args.timeout * 1000, everyMs: args.every };
   const results: Result[] = [];
   const t00 = performance.now();
   let finished = false;
@@ -364,7 +355,6 @@ async function main(): Promise<number> {
     await cleanup(allowed);
     clearInterval(keepalive);
     sock.close();
-    rmSync(staging, { recursive: true, force: true });
     const left = domains.filter((d) => existsSync(`${RESOLVER_DIR}/${d}`));
     say(left.length ? `\n✗ still there: ${left.join(", ")}` : `\n✓ no test route left in ${RESOLVER_DIR}`);
     say(`\n${table(results, args.timeout)}`);

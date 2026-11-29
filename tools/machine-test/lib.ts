@@ -357,6 +357,11 @@ export function scanScript(script: string, p: Policy): Scan {
       else if (!routable(to)) bad("changes a route the test did not declare");
       continue;
     }
+    // doze's sweep of temporary route files a stopped run left: its own prefix and suffix only, nothing else in /etc.
+    if (/^rm -f '?\/etc'?\/\.doze-resolver-\*\.tmp$/.test(line)) {
+      touches.push("remove doze's stale /etc/.doze-resolver-*.tmp");
+      continue;
+    }
     if (/\.doze-resolver-/.test(line)) {
       bad("an unrecognised use of a route's temporary file");
       continue;
