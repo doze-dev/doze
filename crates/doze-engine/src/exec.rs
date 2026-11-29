@@ -143,6 +143,19 @@ pub async fn start(
     budget: Duration,
     pids: Option<&Pids>,
 ) -> Result<Unit, StartError> {
+    start_granted(plan, log, budget, pids, None).await
+}
+
+/// [`start`], told the loopback port the engine granted the plan (its endpoint's `127.0.0.1:N`): with `$PORT`, the
+/// only port whose loss makes [`StartError::lost_port`]. Ports the process's arguments merely name (a dependency's
+/// `--db 127.0.0.1:5432`) are not the engine's grant and are never "lost" (#190).
+pub async fn start_granted(
+    plan: &Plan,
+    log: &RunLog,
+    budget: Duration,
+    pids: Option<&Pids>,
+    granted: Option<u16>,
+) -> Result<Unit, StartError> {
     let ordered = order(plan)?;
     if ordered.is_empty() {
         return Err(StartError::from("spawn plan has no specs".to_string()));
@@ -181,7 +194,7 @@ pub async fn start(
                 return Err(StartError {
                     message: not_ready(&p.name, &e, &hint, log),
                     timeout: matches!(e, NotReady::Timeout(_)),
-                    lost_port: lost_port(p, &e),
+                    lost_port: lost_port(p, &e, granted),
                 });
             }
         }
@@ -258,25 +271,23 @@ async fn trap_hint(unit: &mut Unit, p: &Process, e: &NotReady) -> String {
 /// is stopped, so the holder is not the process): it lost the race between the engine's probe and its own bind.
 /// An app is given `$PORT`; a module's engine is given its granted address in its arguments (echo's
 /// `--listen tcp:127.0.0.1:N`), which went unchecked: an engine whose port was taken failed its start instead of
-/// being started again (daemon_catalog on macOS, merge-queue run 46120552141).
-fn lost_port(p: &Process, e: &NotReady) -> Option<u16> {
+/// being started again (daemon_catalog on macOS, merge-queue run 46120552141). That grant is passed in (`granted`),
+/// not read back from the arguments, which can name other addresses too.
+fn lost_port(p: &Process, e: &NotReady, granted: Option<u16>) -> Option<u16> {
     if !matches!(
         e,
         NotReady::ExitedDuringStartup | NotReady::ExitedImmediately
     ) {
         return None;
     }
-    given_ports(p).find(|&port| crate::ports::lost(port))
+    given_ports(p, granted).find(|&port| crate::ports::lost(port))
 }
 
-/// The ports a process was given: its `$PORT`, and every loopback `127.0.0.1:N` in its arguments.
-fn given_ports(p: &Process) -> impl Iterator<Item = u16> + '_ {
+/// The ports a process was given: its `$PORT`, and the port the engine granted its plan.
+fn given_ports(p: &Process, granted: Option<u16>) -> impl Iterator<Item = u16> {
     let env = Some(crate::porttrap::env_port(&p.env)).filter(|&port| port != 0);
-    let args = p.args.iter().filter_map(|a| {
-        let (_, rest) = a.split_once("127.0.0.1:")?;
-        rest.parse::<u16>().ok().filter(|&port| port != 0)
-    });
-    env.into_iter().chain(args)
+    let granted = granted.filter(|&port| port != 0 && Some(port) != env);
+    env.into_iter().chain(granted)
 }
 
 #[path = "exec_stop.rs"]
@@ -347,9 +358,10 @@ mod tests {
         }
     }
 
-    /// A module engine's port is in its arguments, not `$PORT`: both count as the port it was given.
+    /// A module engine's port is its grant, not `$PORT`: both count as the port it was given; other loopback
+    /// addresses in its arguments do not.
     #[test]
-    fn the_ports_given_include_a_granted_address_in_the_arguments() {
+    fn the_ports_given_are_port_and_the_grant() {
         let mut p = proc("engine", &[]);
         p.args = vec![
             "--listen".into(),
@@ -358,7 +370,11 @@ mod tests {
             "unix:/tmp/x".into(),
         ];
         p.env.insert("PORT".into(), "13579".into());
-        assert_eq!(given_ports(&p).collect::<Vec<_>>(), [13579, 24680]);
+        assert_eq!(
+            given_ports(&p, Some(24680)).collect::<Vec<_>>(),
+            [13579, 24680]
+        );
+        assert_eq!(given_ports(&p, None).collect::<Vec<_>>(), [13579]);
     }
 
     /// An engine that died because the port it was granted in its arguments is held by something else is worth
@@ -368,10 +384,28 @@ mod tests {
         let port = crate::ports::free_port().unwrap();
         let mut p = proc("engine", &[]);
         p.args = vec!["--listen".into(), format!("tcp:127.0.0.1:{port}")];
-        assert_eq!(lost_port(&p, &NotReady::ExitedDuringStartup), None);
+        let g = Some(port);
+        assert_eq!(lost_port(&p, &NotReady::ExitedDuringStartup, g), None);
         let _thief = std::net::TcpListener::bind(("127.0.0.1", port)).unwrap();
-        assert_eq!(lost_port(&p, &NotReady::ExitedDuringStartup), Some(port));
-        assert_eq!(lost_port(&p, &NotReady::ExitedImmediately), Some(port));
+        assert_eq!(lost_port(&p, &NotReady::ExitedDuringStartup, g), Some(port));
+        assert_eq!(lost_port(&p, &NotReady::ExitedImmediately, g), Some(port));
+    }
+
+    /// An app whose arguments name a dependency's address (`--db 127.0.0.1:N`, held by the dependency) did not lose
+    /// its port when it dies starting: that address is not its grant, so it is not started again (#190).
+    #[test]
+    fn a_dependency_address_in_the_arguments_is_not_a_lost_port() {
+        let db = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let db_port = db.local_addr().unwrap().port();
+        let own = crate::ports::free_port().unwrap();
+        let mut p = proc("app", &[]);
+        p.args = vec!["--db".into(), format!("127.0.0.1:{db_port}")];
+        p.env.insert("PORT".into(), own.to_string());
+        assert_eq!(
+            lost_port(&p, &NotReady::ExitedDuringStartup, Some(own)),
+            None
+        );
+        assert_eq!(lost_port(&p, &NotReady::ExitedImmediately, None), None);
     }
 
     #[test]

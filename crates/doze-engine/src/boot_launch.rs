@@ -19,7 +19,20 @@ pub(super) async fn launch(
     loop {
         let (planned, log) = prepare(e, svc, ctx).await?;
         let pids = e.pids(&svc.name);
-        match crate::exec::start(&planned.plan, &log, planned.ready_within, Some(&pids)).await {
+        // The port the engine granted: only its loss is the engine's race (#190).
+        let granted = planned
+            .endpoint
+            .backend
+            .strip_prefix("127.0.0.1:")
+            .and_then(|p| p.parse::<u16>().ok());
+        let started = crate::exec::start_granted(
+            &planned.plan,
+            &log,
+            planned.ready_within,
+            Some(&pids),
+            granted,
+        );
+        match started.await {
             Ok(u) => return Ok((planned, log, pids, u)),
             Err(err) => {
                 pids.remove();
