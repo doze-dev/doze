@@ -162,7 +162,7 @@ thread_local! {
     static STORE_HOLDS: std::cell::RefCell<Option<Vec<String>>> = const { std::cell::RefCell::new(None) };
 }
 
-#[cfg(all(test, feature = "setup"))]
+#[cfg(all(test, feature = "setup", target_os = "macos"))]
 pub(crate) use mac::pretend_resolver_dir;
 
 /// For a test on this thread: what [`trusted_doze_roots`] answers in place of the machine's store (`None`: the store).
