@@ -35,9 +35,9 @@ import { createSocket } from "node:dgram";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { Abort, type Ctx, dz, remember, root, stackPids } from "./ctx";
-import { failed, isTestDomain, judgeDiff, parseArgs, proofFileName, randomLabel, summaryTable, testNames } from "./lib";
+import { failed, isTestDomain, judgeDiff, parseArgs, POKE_CONFIGD, proofFileName, randomLabel, summaryTable, testNames } from "./lib";
 import { restoreZone, s1Setup, s2Domain, s3Remove, s4Again, s5Rotate, s6DownC, zoneLinux, zoneMac } from "./scenarios";
-import { alive, keychainFingerprints, proofText, rootTrusted, run, say, sleep, snapshot, SYSTEM_KEYCHAIN } from "./sys";
+import { alive, keychainFingerprints, proofText, rootTrusted, routed, run, say, sleep, snapshot, SYSTEM_KEYCHAIN, within } from "./sys";
 
 const repo = resolve(import.meta.dir, "../..");
 
@@ -259,9 +259,14 @@ async function cleanup(c: Ctx): Promise<void> {
       const f = `/etc/resolver/${c.names.domain}`;
       if (existsSync(f) || c.args.dryRun) {
         await root(c, ["rm", "-f", f]);
-        // macOS keeps a removed resolver file's route until mDNSResponder is told (the first real run's scenario 7
-        // found the test's route still listed by scutil --dns), as doze's own scripts do since PR #185.
+        // configd may not see the file go for a minute or more (its watch of /etc/resolver can die: scenario 7 once
+        // failed only because configd lagged), so it is poked as doze's scripts do, then mDNSResponder told.
+        await root(c, ["/bin/sh", "-c", POKE_CONFIGD]);
         await root(c, ["killall", "-HUP", "mDNSResponder"]);
+        if (!c.args.dryRun) {
+          const gone = await within(5, async () => !(await routed("mac", c.names.domain)));
+          say(gone !== null ? `   · scutil --dns no longer lists it (${gone.toFixed(1)}s)` : "   · scutil --dns still lists it after 5s");
+        }
       }
     });
     await step("the test's roots", async () => {

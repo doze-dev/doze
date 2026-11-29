@@ -7,8 +7,8 @@ use super::linux_units::ROUTES_DROP_IN;
 use super::run::{ps_quote, shell_quote};
 use crate::ca::Ca;
 use crate::trust_store::{
-    MAC_FLUSH_CACHE, MAC_RELOAD_RESOLVERS, MAC_RESOLVER_DIR, ROUTE_COMMENT, SYSTEM_KEYCHAIN,
-    mac_resolver_port, valid_fingerprint,
+    MAC_FLUSH_CACHE, MAC_POKE_CONFIGD, MAC_RELOAD_RESOLVERS, MAC_RESOLVER_DIR, ROUTE_COMMENT,
+    SYSTEM_KEYCHAIN, mac_resolver_port, valid_fingerprint,
 };
 use crate::{RESOLVER_IFACE, SUFFIX};
 
@@ -136,9 +136,14 @@ pub fn routes_written(script: &str) -> Vec<String> {
 /// (the glob is the shell's; with none there, `rm -f` is content).
 pub(crate) const MAC_STALE_TMP: &str = "rm -f /etc/.doze-resolver-*.tmp";
 
-/// What follows a change to /etc/resolver on macOS, in order: mDNSResponder told to read it, then the caches flushed.
-pub(crate) fn mac_reload() -> [String; 2] {
-    [MAC_RELOAD_RESOLVERS.into(), MAC_FLUSH_CACHE.into()]
+/// What follows a change to /etc/resolver on macOS, in order: configd told to read it (`MAC_POKE_CONFIGD` says why),
+/// mDNSResponder told to read the new configuration, then the caches flushed.
+pub(crate) fn mac_reload() -> [String; 3] {
+    [
+        MAC_POKE_CONFIGD.into(),
+        MAC_RELOAD_RESOLVERS.into(),
+        MAC_FLUSH_CACHE.into(),
+    ]
 }
 
 fn remove_route_rule(d: &str) -> String {

@@ -107,6 +107,18 @@ fn a_route_in_place_is_left_alone_and_a_rerun_does_nothing() {
         assert_eq!(others == strings(&[d]), foreign, "{file:?}: {others:?}");
         let Some(plan) = plan else { continue };
         assert_eq!(scripts::routes_written(&plan.script), strings(&[d]));
+        // The write is followed by the poke, the HUP and the flush, in that order (configd, then mDNSResponder).
+        let tail: Vec<&str> = plan.script.lines().rev().take(3).collect();
+        assert_eq!(
+            tail,
+            [
+                crate::trust_store::MAC_FLUSH_CACHE,
+                crate::trust_store::MAC_RELOAD_RESOLVERS,
+                crate::trust_store::MAC_POKE_CONFIGD
+            ],
+            "{}",
+            plan.script
+        );
         assert!(
             plan.script.contains(&format!(
                 "mv -f '/etc/.doze-resolver-{d}.tmp' '/etc/resolver/{d}'"
@@ -164,6 +176,7 @@ fn routes_written_reads_each_rename_and_removal_sweeps_stale_temporary_files() {
         [
             "rm -f '/etc/resolver/old.example'",
             scripts::MAC_STALE_TMP,
+            crate::trust_store::MAC_POKE_CONFIGD,
             crate::trust_store::MAC_RELOAD_RESOLVERS,
             crate::trust_store::MAC_FLUSH_CACHE
         ]

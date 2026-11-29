@@ -89,7 +89,8 @@ export type Step =
   | { do: "hup" }
   | { do: "sleep"; ms: number }
   | { do: "flush" }
-  | { do: "notify" };
+  | { do: "notify" }
+  | { do: "poke" };
 
 export type Trial = {
   id: string;
@@ -145,6 +146,7 @@ export const TRIALS: Trial[] = [
   },
   { id: "T8", title: "file renamed in whole, no HUP", prelookup: false, write: "rename", after: [], probes: "eager" },
   { id: "T9", title: "file renamed in whole, HUP at once", prelookup: false, write: "rename", after: [{ do: "hup" }], probes: "eager" },
+  { id: "T10", title: "write, poke State:/Network/PrivateDNS", prelookup: false, write: "printf", after: [{ do: "poke" }], probes: "eager" },
   { id: "T7", title: "removal: rm, HUP at once (control)", prelookup: false, write: "printf", after: [{ do: "hup" }], probes: "eager", removal: true },
   { id: "T7N", title: "removal: rm, no HUP", prelookup: false, write: "printf", after: [], probes: "eager", removal: true },
 ];
@@ -156,6 +158,11 @@ export type RootCmd = { argv: string[]; why: string };
 
 export const HUP: RootCmd = { argv: ["/usr/bin/killall", "-HUP", "mDNSResponder"], why: "have mDNSResponder reload" };
 export const FLUSH: RootCmd = { argv: ["/usr/bin/dscacheutil", "-flushcache"], why: "flush the directory cache" };
+/** configd told to re-read /etc/resolver: a notify of a key its IPMonitor watches (doze's scripts send the same line). */
+export const POKE: RootCmd = {
+  argv: ["/bin/sh", "-c", "printf 'notify State:/Network/PrivateDNS\\n' | /usr/sbin/scutil"],
+  why: "have configd re-read /etc/resolver (notify State:/Network/PrivateDNS)",
+};
 
 export function routeText(port: number): string {
   return `nameserver 127.0.0.1\nport ${port}\n`;
@@ -205,7 +212,7 @@ export type Allowed = { domains: string[]; port: number };
 export function refusal(cmd: RootCmd, a: Allowed): string | null {
   if (a.domains.length === 0 || !a.domains.every(isTestDomain)) return "the run's domains are not all test domains";
   const same = (x: RootCmd) => x.argv.length === cmd.argv.length && x.argv.every((v, i) => v === cmd.argv[i]);
-  if (same(HUP) || same(FLUSH)) return null;
+  if (same(HUP) || same(FLUSH) || same(POKE)) return null;
   for (const d of a.domains) {
     if ([writeRoute(d, a.port), removeRoute(d), writeTmp(d, a.port), renameRoute(d), removeTmp(d)].some(same)) return null;
   }
@@ -222,6 +229,7 @@ export function rootPlan(trials: { trial: Trial; domain: string }[], port: numbe
     for (const s of trial.after) {
       if (s.do === "hup") out.push(HUP);
       if (s.do === "flush") out.push(FLUSH);
+      if (s.do === "poke") out.push(POKE);
     }
     if (!trial.removal) out.push(removeRoute(domain), HUP);
     else if (!trial.after.some((s) => s.do === "hup")) out.push(HUP);

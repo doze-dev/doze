@@ -11,7 +11,7 @@
 //
 // Run it as yourself: it asks for sudo once (sudo -v, kept alive for the run). As root it only writes, renames and
 // removes /etc/resolver/<its own test domains> and its own /etc/.doze-routediag-<domain>.tmp (root writes those
-// itself: nothing the person owns is moved or chowned as root), HUPs mDNSResponder and flushes the directory cache: every root
+// itself: nothing the person owns is moved or chowned as root), pokes configd (notify State:/Network/PrivateDNS), HUPs mDNSResponder and flushes the directory cache: every root
 // command is printed before the password is asked for, and checked against that list before it runs. It never
 // touches /etc/resolver/doze, ~/.doze or a running daemon. Each trial removes its file (and HUPs); a trap does the same
 // on Ctrl-C, a signal or a failure. --dry-run prints the root commands and runs none.
@@ -23,6 +23,7 @@ import {
   type Allowed,
   dscacheResolves,
   FLUSH,
+  POKE,
   firstA,
   HUP,
   answer,
@@ -208,6 +209,7 @@ async function steps(t: Trial, t0: number, c: Ctx): Promise<string[]> {
     if (s.do === "sleep") await sleep(s.ms);
     else if (s.do === "hup") await asRoot(HUP, c.allowed);
     else if (s.do === "flush") await asRoot(FLUSH, c.allowed);
+    else if (s.do === "poke") await asRoot(POKE, c.allowed);
     else await run(["/usr/bin/notifyutil", "-p", "com.apple.system.config.network_change"]);
     notes.push(`${s.do === "sleep" ? `slept ${s.ms}` : s.do} done +${Math.round(performance.now() - t0)}`);
   }

@@ -291,7 +291,8 @@ fn trust_says_when_macos_has_not_taken_up_a_route_it_wrote() {
             ran.stdout
         );
         assert_eq!(
-            ran.stdout.contains("sudo killall -HUP mDNSResponder"),
+            ran.stdout
+                .contains("printf 'notify State:/Network/PrivateDNS\\n' | sudo /usr/sbin/scutil"),
             said,
             "the one command that fixes it, only when needed:\n{}",
             ran.stdout

@@ -1,6 +1,6 @@
 use super::*;
 use crate::trust_store::{
-    MAC_FLUSH_CACHE, MAC_RELOAD_RESOLVERS, SYSTEM_KEYCHAIN, mac_resolver_port,
+    MAC_FLUSH_CACHE, MAC_POKE_CONFIGD, MAC_RELOAD_RESOLVERS, SYSTEM_KEYCHAIN, mac_resolver_port,
 };
 
 fn scratch(tag: &str) -> PathBuf {
@@ -70,10 +70,10 @@ fn the_macos_scripts_quote_and_touch_only_what_they_are_asked_to() {
     macos_keychain_scripts();
 }
 
-/// macOS does not read a resolver file written or removed until mDNSResponder is told to (seen on macOS 27: over two
-/// minutes, and a network-change notification did not help): the script HUPs once, after every write and removal,
-/// then flushes the caches (an answer cached before the route existed), last; both tolerate failure. Each write is a
-/// temporary file beside /etc/resolver, then a rename into it, and the HUP comes after the rename.
+/// configd may not see a resolver file written or removed for a minute or more (its watch of the folder can die), and
+/// mDNSResponder reads it only when told: after every write and removal the script pokes configd once (a notify it
+/// re-reads /etc/resolver on), then HUPs mDNSResponder once, then flushes the caches, last; the HUP and the flush
+/// tolerate failure. Each write is a temporary file beside /etc/resolver, then a rename into it, before the poke.
 fn assert_reloads_after_every_route(s: &str) {
     let lines: Vec<&str> = s.lines().collect();
     let hup = lines
@@ -86,6 +86,16 @@ fn assert_reloads_after_every_route(s: &str) {
         "the reload comes after every change:\n{s}"
     );
     assert_eq!(
+        lines[hup - 1],
+        MAC_POKE_CONFIGD,
+        "configd is poked first:\n{s}"
+    );
+    assert_eq!(
+        MAC_POKE_CONFIGD,
+        "printf 'notify State:/Network/PrivateDNS\\n' | /usr/sbin/scutil"
+    );
+    assert_eq!(s.matches("State:/Network/PrivateDNS").count(), 1, "{s}");
+    assert_eq!(
         lines[hup + 1],
         MAC_FLUSH_CACHE,
         "then the flush, last:\n{s}"
@@ -94,7 +104,7 @@ fn assert_reloads_after_every_route(s: &str) {
     assert_eq!(s.matches("dscacheutil -flushcache").count(), 1, "{s}");
     assert!(MAC_RELOAD_RESOLVERS.ends_with("|| true") && MAC_FLUSH_CACHE.ends_with("|| true"));
     assert!(
-        lines[..hup]
+        lines[..hup - 1]
             .iter()
             .all(|l| l.contains("/etc/resolver") || l.contains("/etc/.doze-resolver-")),
         "{s}"
@@ -200,9 +210,10 @@ fn assert_written_whole_then_reloaded(script: &str, d: &str) {
     let tmp = format!("'/etc/.doze-resolver-{d}.tmp'");
     assert!(
         at(&format!("> {tmp}")) < at(&format!("mv -f {tmp} '/etc/resolver/{d}'"))
-            && at(&format!("'/etc/resolver/{d}'")) < at(MAC_RELOAD_RESOLVERS)
+            && at(&format!("'/etc/resolver/{d}'")) < at(MAC_POKE_CONFIGD)
+            && at(MAC_POKE_CONFIGD) < at(MAC_RELOAD_RESOLVERS)
             && at(MAC_RELOAD_RESOLVERS) < at(MAC_FLUSH_CACHE),
-        "the write, then the rename, then the reload, then the flush:\n{script}"
+        "the write, then the rename, then the poke, then the HUP, then the flush:\n{script}"
     );
 }
 
@@ -267,7 +278,7 @@ fn trust_and_untrust_touch_only_the_requests_routes() {
         "{script}"
     );
     assert!(
-        !script.contains("printf")
+        !script.contains("printf 'nameserver")
             && !script.contains("mv -f")
             && !script.contains("dev.aud.example"),
         "removal installs nothing:\n{script}"

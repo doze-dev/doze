@@ -4,6 +4,7 @@ import {
   answer,
   dscacheResolves,
   FLUSH,
+  POKE,
   firstA,
   HUP,
   isTestDomain,
@@ -49,7 +50,7 @@ describe("test domains", () => {
 
 describe("root commands", () => {
   test("the run's own commands pass", () => {
-    for (const c of [HUP, FLUSH, writeRoute(D, 53123), removeRoute(E), writeTmp(D, 53123), renameRoute(D), removeTmp(E)]) {
+    for (const c of [HUP, FLUSH, POKE, writeRoute(D, 53123), removeRoute(E), writeTmp(D, 53123), renameRoute(D), removeTmp(E)]) {
       expect(refusal(c, allowed)).toBeNull();
     }
   });
@@ -65,6 +66,9 @@ describe("root commands", () => {
       renameRoute("other12345.doze-routediag.dev"),
       { argv: ["/usr/bin/killall", "mDNSResponder"], why: "" },
       { argv: ["/bin/sh", "-c", "rm -rf ~/.doze"], why: "" },
+      { argv: ["/bin/sh", "-c", "printf 'notify State:/Network/Global/DNS\\n' | /usr/sbin/scutil"], why: "" },
+      { argv: ["/bin/sh", "-c", "printf 'remove State:/Network/PrivateDNS\\n' | /usr/sbin/scutil"], why: "" },
+      { argv: ["/usr/sbin/scutil", "--set", "HostName", "x"], why: "" },
     ];
     for (const c of bad) expect(refusal(c, allowed)).not.toBeNull();
   });

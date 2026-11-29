@@ -248,6 +248,21 @@ DOZE_AS_YOU
     expect(s.touches).toEqual(["reload mDNSResponder", "reload mDNSResponder"]);
     expect(scanScript("killall -9 configd", mac).violations).toHaveLength(1);
   });
+  test("doze's configd poke is allowed exactly, and nothing else through scutil", () => {
+    expect(scanScript("printf 'notify State:/Network/PrivateDNS\\n' | /usr/sbin/scutil", mac)).toEqual({
+      touches: ["poke configd (notify State:/Network/PrivateDNS)"],
+      violations: [],
+    });
+    for (const other of [
+      "printf 'notify State:/Network/Global/DNS\\n' | /usr/sbin/scutil",
+      "printf 'notify State:/Network/PrivateDNS\\n' | scutil",
+      "printf 'remove State:/Network/PrivateDNS\\n' | /usr/sbin/scutil",
+      "echo 'notify State:/Network/PrivateDNS' | /usr/sbin/scutil",
+      "/usr/sbin/scutil --set HostName x",
+    ]) {
+      expect(scanScript(other, mac).violations).toHaveLength(1);
+    }
+  });
   test("a route written whole (temporary file, then a rename) is allowed for the test's own domain only", () => {
     const d = "k3x9.doze-machine-test.dev";
     const own = [
