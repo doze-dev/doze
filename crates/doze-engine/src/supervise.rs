@@ -90,11 +90,11 @@ impl Handle {
     /// tree after `grace` (with [`Grace::Declared`], each process its own). Returns once it is gone, with the processes
     /// that had to be killed (a kill that came before the stop was asked for included); a unit that already ended is
     /// not an error.
-    pub async fn stop(&self, patience: Duration, grace: impl Into<Grace>) -> Vec<Killed> {
+    pub async fn stop(&self, patience: Duration, grace: Grace) -> Vec<Killed> {
         let (done, wait) = oneshot::channel();
         let req = StopReq {
             patience,
-            grace: grace.into(),
+            grace,
             done,
         };
         if self.stop.send(req).await.is_ok() {

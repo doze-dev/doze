@@ -48,7 +48,7 @@ impl Started {
         mut self,
         grace: Duration,
     ) -> (Vec<(String, std::io::Result<Stopped>)>, String) {
-        let stops = self.unit.stop(grace).await;
+        let stops = self.unit.stop(exec::Grace::Exactly(grace)).await;
         let text = self.log.text();
         if let Some(report) = not_graceful(&stops, &text) {
             eprintln!("{report}");

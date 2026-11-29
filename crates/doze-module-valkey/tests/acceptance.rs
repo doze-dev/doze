@@ -125,6 +125,30 @@ async fn a_cache_that_sleeps_wakes_with_its_keys() {
     saved_on_its_way_out(b).await;
 }
 
+/// A server that cannot save refuses `SHUTDOWN SAVE`, and its words reach the instance's log (not only the engine's
+/// warning). A folder where its snapshot goes (`dump.rdb`, not empty) keeps it from saving; SIGTERM then asks too,
+/// cannot save either, and the kill at the end of the grace is what stops it.
+#[tokio::test(flavor = "current_thread")]
+async fn a_refused_save_is_said_in_the_log() {
+    let Some(h) = harness() else { return };
+    let b = h
+        .boot("valkey \"stuck\" {\n  version = 9\n}\n")
+        .await
+        .unwrap();
+    assert_eq!(call(&mut client(&b).await, &["SET", "k", "v"]).await, "OK");
+    let blocker = std::path::Path::new(&b.instance.data_dir).join("dump.rdb/inside");
+    std::fs::create_dir_all(&blocker).unwrap();
+    let (stops, log) = b.stop_logged(Duration::from_secs(4)).await;
+    assert!(
+        log.contains("valkey shutdown: the server refused SHUTDOWN SAVE"),
+        "{log}"
+    );
+    assert!(
+        matches!(stops.first(), Some((_, Ok(Stopped::Forced(_))))),
+        "{stops:?}"
+    );
+}
+
 #[tokio::test(flavor = "current_thread")]
 async fn save_empty_means_memory_only() {
     let Some(h) = harness() else { return };
@@ -135,7 +159,7 @@ async fn save_empty_means_memory_only() {
     assert_eq!(call(&mut client(&b).await, &["SET", "k", "v"]).await, "OK");
     let (_, b) = b.sleep_and_wake(Duration::from_secs(10)).await.unwrap();
     assert_eq!(call(&mut client(&b).await, &["GET", "k"]).await, "(nil)");
-    // Nothing to keep: SIGTERM, not SHUTDOWN SAVE.
+    // No snapshot asked for (and no append-only file here): SIGTERM, not SHUTDOWN SAVE.
     let (stops, log) = b.stop_logged(Duration::from_secs(10)).await;
     graceful(&stops);
     assert!(

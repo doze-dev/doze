@@ -64,7 +64,8 @@ async fn a_plan_of_several_tags_each_line_with_its_process() {
         .await
         .unwrap();
     let pids = unit.pids();
-    unit.stop(Duration::from_secs(5)).await;
+    unit.stop(doze_engine::exec::Grace::Exactly(Duration::from_secs(5)))
+        .await;
     let (lines, _) = log
         .run()
         .store()

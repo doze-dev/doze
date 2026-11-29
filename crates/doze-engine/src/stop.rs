@@ -187,7 +187,7 @@ pub(crate) fn spawn_stop(e: &Engine, name: String, generation: u64) -> JoinHandl
             // In a hurry (a second stop request, or the shutdown out of time): no stop steps, no patience, a short
             // grace, so a hurried stop ends within what the hurry waits for it.
             killed = if e.update(|c| c.m.hurrying()) {
-                h.stop(Duration::ZERO, HURRY_GRACE).await
+                h.stop(Duration::ZERO, Grace::Exactly(HURRY_GRACE)).await
             } else {
                 let patience = stop_steps(&e, &name).await;
                 h.stop(patience, Grace::Declared).await
