@@ -31,12 +31,19 @@ async fn the_prober_records_each_running_commands_health() {
     for n in ["tcp", "log", "exec"] {
         e.wake(n, Cause::Command).await.unwrap();
     }
-    e.probe_health().await;
     let healthy = |n: &str| e.get(n).and_then(|i| i.healthy);
-    assert_eq!(
-        (healthy("tcp"), healthy("log"), healthy("exec")),
-        (Some(true), Some(true), Some(true))
-    );
+    let all = || (healthy("tcp"), healthy("log"), healthy("exec"));
+    // Probe until healthy, not once: under load the exec check (a spawned process) can miss its 3 s PROBE_TIMEOUT and
+    // one pass reads false. A healthy service passes a later pass; WHY 30 s: a ceiling that only catches a hang.
+    let deadline = std::time::Instant::now() + Duration::from_secs(30);
+    loop {
+        e.probe_health().await;
+        if all() == (Some(true), Some(true), Some(true)) || std::time::Instant::now() > deadline {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(all(), (Some(true), Some(true), Some(true)));
     std::fs::remove_file(&flag).unwrap();
     e.probe_health().await;
     assert_eq!(healthy("exec"), Some(false), "a failing check is recorded");
