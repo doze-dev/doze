@@ -52,8 +52,10 @@ me() {
   [ $DRY = 1 ] && return 0
   "$@"
 }
-ask_fixd() { # one request line to fixd, its reply on stdout
-  printf '%s\n' "$1" | /usr/bin/nc -U -w 3 "$SOCK" 2>&1
+# Asks fixd the way doze does (its own client, doze __fixd-ask: one line out, the reply read back): the check proves the
+# product path. /usr/bin/nc was dropped: it can write and close before a freshly started fixd reads (2026-11-29).
+ask_fixd() { # <verb> | --line '<json>': fixd's reply line on stdout
+  "$D" __fixd-ask "$@" 2>&1
 }
 # Whether scutil --dns lists `$1` within `$2` seconds (looked at every 0.1 s); prints how long it took.
 listed_within() {
@@ -131,6 +133,7 @@ if [ $DRY = 0 ]; then
   sudo -v || { fail "sudo"; exit 1; }
   ( while sleep 30; do sudo -n -v 2>/dev/null || exit; done ) &
   KEEP=$!
+  disown "$KEEP" 2>/dev/null # so its end is not announced ("Terminated: 15")
   trap 'kill $KEEP 2>/dev/null; rollback' EXIT
 fi
 say "  # as root (doze's own one script, shown by: $D dns-setup --dry-run)"
@@ -174,19 +177,19 @@ if [ $DRY = 0 ]; then
 fi
 
 say "==> an unknown verb is refused"
-say "  \$ printf '{\"verb\":\"nope\"}\\n' | nc -U $SOCK"
+say "  \$ $D __fixd-ask --line '{\"verb\":\"nope\"}'"
 if [ $DRY = 0 ]; then
-  r=$(ask_fixd '{"verb":"nope"}')
+  r=$(ask_fixd --line '{"verb":"nope"}')
   say "  $r"
   case "$r" in *'"refused":"unknown-verb"'*) pass "unknown verb refused" ;; *) fail "unknown verb: $r" ;; esac
 fi
 
 say "==> a new route of the check's own, then fixd's reload: listed within 1 s"
 root sh -c "printf 'nameserver 127.0.0.1\\nport 9\\n' > /etc/resolver/$TESTROUTE"
-say "  \$ printf '{\"verb\":\"reload\"}\\n' | nc -U $SOCK"
+say "  \$ $D __fixd-ask reload"
 if [ $DRY = 0 ]; then
   sleep 6
-  r=$(ask_fixd '{"verb":"reload"}')
+  r=$(ask_fixd reload)
   say "  $r"
   case "$r" in *'"ok":true'*) pass "fixd reload ok" ;; *) fail "fixd reload: $r" ;; esac
   if took=$(listed_within "$TESTROUTE" 1); then pass "scutil --dns lists $TESTROUTE within 1 s of the reload (${took})"; else fail "scutil --dns does not list $TESTROUTE within 1 s of the reload"; fi
@@ -195,11 +198,11 @@ say "  # as root: rm -f /etc/resolver/$TESTROUTE, then $POKE"
 drop_testroute
 
 say "==> reload twice: done, then held off by the rate limit"
-say "  \$ printf '{\"verb\":\"reload\"}\\n' | nc -U $SOCK   (twice)"
+say "  \$ $D __fixd-ask reload   (twice)"
 if [ $DRY = 0 ]; then
   sleep 6
-  r1=$(ask_fixd '{"verb":"reload"}')
-  r2=$(ask_fixd '{"verb":"reload"}')
+  r1=$(ask_fixd reload)
+  r2=$(ask_fixd reload)
   say "  $r1"
   say "  $r2"
   case "$r1" in *'"ok":true'*) pass "first reload ok" ;; *) fail "first reload: $r1" ;; esac

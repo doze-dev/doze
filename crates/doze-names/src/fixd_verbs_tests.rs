@@ -315,3 +315,22 @@ fn a_reload_pokes_configd_first_and_its_failure_is_the_reloads() {
 /// The memory between asks: the limits as a floor, the refusal lines held back, root's files.
 #[path = "fixd_memory_tests.rs"]
 mod memory;
+
+/// The hidden `doze __fixd-ask`: a bad use is said, with exit 2, before anything is asked (a real ask is the
+/// machine's and never runs here).
+#[test]
+fn the_ask_command_refuses_a_bad_use_before_asking() {
+    use crate::fixd_client::ask_command;
+    let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+    for bad in [&[][..], &["--line"], &["reload", "kick-netd"]] {
+        let (said, code) = ask_command(&s(bad));
+        assert!(
+            said.starts_with("usage: doze __fixd-ask"),
+            "{bad:?}: {said}"
+        );
+        assert_eq!(code, 2);
+    }
+    let (said, code) = ask_command(&s(&["shell"]));
+    assert!(said.contains("no such verb \"shell\""), "{said}");
+    assert_eq!(code, 2);
+}
