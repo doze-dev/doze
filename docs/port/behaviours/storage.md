@@ -227,3 +227,4 @@ Test: `log::tests::tickets::a_ticket_does_not_wait_for_ever_for_a_log_that_is_go
   (`boundsFromDisk`: ListOffsets, DescribeLogDirs, the console), destroying a partition (DeleteTopics: `Fs` has no
   `remove_dir`), changing `segment.bytes` at runtime, and the broker's own reading of `max_bytes` of 0 (here it means
   "the first batch", where Go returned the whole remainder).
+  (Since built, checked 2026-11-29: bounds without opening in `scan.rs`, `Fs::remove_dir`, and `segment.bytes` at runtime, ADM-6.)
