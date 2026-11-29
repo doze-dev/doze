@@ -111,8 +111,13 @@ impl Fs for RealFs {
     fn create_dir(&self, path: &Path) -> io::Result<bool> {
         match std::fs::create_dir(path) {
             Ok(()) => Ok(true),
-            // Made by someone else in the meantime is fine; a file in its place is not.
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists && path.is_dir() => Ok(false),
+            // Made by someone else in the meantime is fine; a file in its place is not. Windows answers "access denied",
+            // not "it is there", to making a drive's root (`C:\`), so any refusal of a directory that is there is the same.
+            Err(e)
+                if (e.kind() == io::ErrorKind::AlreadyExists || cfg!(windows)) && path.is_dir() =>
+            {
+                Ok(false)
+            }
             Err(e) => Err(e),
         }
     }
