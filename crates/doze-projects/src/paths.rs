@@ -151,13 +151,18 @@ fn sanitize(s: &str) -> String {
     if out.is_empty() { "project" } else { out }.to_owned()
 }
 
-/// Every folder under `<home>/projects`, in name order (Go's glob order). None when there is no such folder.
+/// The mark in the name of a folder adoption set aside (`<slug>.replaced-<UTC time>`, [`crate::legacy`]).
+pub(crate) const SET_ASIDE: &str = ".replaced-";
+
+/// Every folder under `<home>/projects`, in name order (Go's glob order). None when there is no such folder. A
+/// folder set aside by adoption ([`SET_ASIDE`]) is no project: listed only by [`crate::legacy::set_aside`].
 pub(crate) fn project_dirs(home: &Path) -> Vec<PathBuf> {
     let Ok(entries) = std::fs::read_dir(home.join("projects")) else {
         return Vec::new();
     };
     let mut names: Vec<_> = entries
         .filter_map(|e| e.ok().map(|e| e.file_name()))
+        .filter(|n| !n.to_string_lossy().contains(SET_ASIDE))
         .collect();
     names.sort();
     names

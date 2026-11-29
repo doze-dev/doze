@@ -81,6 +81,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, verbose: bool) -> Outcome {
     }
     checks.extend(doze_doctor::leftovers::checks(m.home()));
     checks.extend(orphaned_state(&ctx.home));
+    checks.extend(set_aside(&ctx.home));
     if verbose {
         checks.extend(history(m.home()));
     }
@@ -137,6 +138,26 @@ fn orphaned_state(home: &std::path::Path) -> Vec<Check> {
                 ),
             };
             Check::new("leftovers: state", State::Warn, said)
+        })
+        .collect()
+}
+
+/// Folders adoption set aside rather than delete (what a new state folder held before an old one was moved there):
+/// said, look only, for the person to check and delete.
+fn set_aside(home: &std::path::Path) -> Vec<Check> {
+    doze_projects::legacy::set_aside(home)
+        .into_iter()
+        .map(|a| {
+            Check::new(
+                "leftovers: set aside",
+                State::Warn,
+                format!(
+                    "{} was set aside on {} when an old state folder was moved in its place: safe to delete \
+                     once checked",
+                    a.dir.display(),
+                    a.when
+                ),
+            )
         })
         .collect()
 }

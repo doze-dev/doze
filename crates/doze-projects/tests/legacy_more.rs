@@ -101,7 +101,7 @@ fn coarse(l: &Option<Legacy>) -> Got {
         Some(Legacy::Left { why, .. }) => match why {
             Why::Other(_) => Got::Other,
             Why::Live => Got::Live,
-            Why::Busy => Got::Busy,
+            Why::Busy | Why::Starting => Got::Busy,
             Why::Running(_) => Got::Running,
             Why::Owned(_) => Got::Owned,
             Why::Move(e) => panic!("move failed: {e}"),
@@ -268,4 +268,31 @@ fn adoption_by_state_and_a_second_run_is_a_no_op() {
             "row {setup:?}: the second run moved nothing"
         );
     }
+}
+
+/// A folder adoption set aside is no project: `list`, `running` and `orphans` skip it; `set_aside` lists it, and
+/// when.
+#[test]
+fn a_set_aside_folder_is_no_project() {
+    let m = machine();
+    let dir = project(&m, "shop");
+    let new = StackKey::for_config(&m.home, &dir);
+    let aside = m
+        .home
+        .join("projects")
+        .join(format!("{}.replaced-20261129T141500Z", new.slug()));
+    let config = dir.join("doze.hcl").display().to_string();
+    doze_projects::update(&aside, |p| p.config = config).unwrap();
+    std::fs::create_dir_all(aside.join("run")).unwrap();
+    std::fs::write(aside.join("run/doze.admin.sock"), "").unwrap();
+    assert!(doze_projects::list(&m.home).is_empty(), "not a project");
+    assert!(
+        doze_projects::running(&m.home).is_empty(),
+        "not a running stack"
+    );
+    assert!(legacy::orphans(&m.home).is_empty(), "not an orphan");
+    let found = legacy::set_aside(&m.home);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].dir, aside);
+    assert_eq!(found[0].when, "20261129T141500Z");
 }
