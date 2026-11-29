@@ -146,7 +146,14 @@ mkdir -p {resolver_dir}
 {reload}
 ",
         program = shell_quote(&s.daemon.program.display().to_string()),
-        write = super::trust_scripts::mac_write_route(&p.resolver_dir, SUFFIX, &port).join("\n"),
+        write = super::trust_scripts::mac_write_route(
+            &resolver_file(s).display().to_string(),
+            &crate::trust_store::mac_route_tmp(&p.resolver_dir, SUFFIX)
+                .display()
+                .to_string(),
+            &port
+        )
+        .join("\n"),
         reload = super::trust_scripts::mac_reload().join("\n"),
     );
     Plan {

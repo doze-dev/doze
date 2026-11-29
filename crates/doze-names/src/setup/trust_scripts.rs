@@ -8,7 +8,7 @@ use super::run::{ps_quote, shell_quote};
 use crate::ca::Ca;
 use crate::trust_store::{
     MAC_FLUSH_CACHE, MAC_RELOAD_RESOLVERS, MAC_RESOLVER_DIR, ROUTE_COMMENT, SYSTEM_KEYCHAIN,
-    mac_resolver_port, mac_route_tmp, valid_fingerprint,
+    mac_resolver_port, valid_fingerprint,
 };
 use crate::{RESOLVER_IFACE, SUFFIX};
 
@@ -36,9 +36,11 @@ pub(crate) fn routes(
                 if lines.is_empty() {
                     lines.push(format!("mkdir -p {MAC_RESOLVER_DIR}"));
                 }
+                // Spelled with '/', not joined: these are macOS's paths, on whatever system the script is made.
+                let etc = MAC_RESOLVER_DIR.rsplit_once('/').map_or("/etc", |(p, _)| p);
                 lines.extend(mac_write_route(
-                    std::path::Path::new(MAC_RESOLVER_DIR),
-                    d,
+                    &format!("{MAC_RESOLVER_DIR}/{d}"),
+                    &format!("{etc}/.doze-resolver-{d}.tmp"),
                     &port,
                 ));
             }
@@ -101,14 +103,12 @@ pub(crate) fn routes(
 
 /// The lines that write one macOS route file whole: to a temporary file beside /etc/resolver, then renamed into it, so
 /// configd never finds the file there empty or half-written (`mac_route_tmp` says why not inside it).
-pub(crate) fn mac_write_route(resolver_dir: &std::path::Path, d: &str, port: &str) -> [String; 2] {
-    let tmp = shell_quote(&mac_route_tmp(resolver_dir, d).display().to_string());
+/// `dest` and `tmp` are given whole: the trust script spells /etc's paths itself, setup's come from its `Paths`.
+pub(crate) fn mac_write_route(dest: &str, tmp: &str, port: &str) -> [String; 2] {
+    let tmp = shell_quote(tmp);
     [
         format!("printf 'nameserver 127.0.0.1\\nport {port}\\n' > {tmp}"),
-        format!(
-            "mv -f {tmp} {}",
-            shell_quote(&resolver_dir.join(d).display().to_string())
-        ),
+        format!("mv -f {tmp} {}", shell_quote(dest)),
     ]
 }
 
@@ -119,7 +119,7 @@ pub fn routes_written(script: &str) -> Vec<String> {
         .lines()
         .filter_map(|l| {
             let rest = l.strip_prefix("mv -f ")?;
-            let start = rest.find("/.doze-resolver-")? + "/.doze-resolver-".len();
+            let start = rest.find(".doze-resolver-")? + ".doze-resolver-".len();
             let d = rest.get(start..)?.split_once(".tmp")?.0;
             (!d.is_empty()).then(|| d.to_owned())
         })
