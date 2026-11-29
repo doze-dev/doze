@@ -80,6 +80,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, verbose: bool) -> Outcome {
         checks.extend(doze_doctor::domains::checks(&m, Some(&stack)));
     }
     checks.extend(doze_doctor::leftovers::checks(m.home()));
+    checks.extend(orphaned_state(&ctx.home));
     if verbose {
         checks.extend(history(m.home()));
     }
@@ -108,6 +109,26 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, verbose: bool) -> Outcome {
         view: View::Doctor(Report::new(checks)),
         problem,
     })
+}
+
+/// State folders an older doze named another way (#186) whose project now has another slug: said, never moved (the
+/// project's next `doze up` adopts its own; one whose record names a sibling stays for its owner to look at).
+fn orphaned_state(home: &std::path::Path) -> Vec<Check> {
+    doze_projects::legacy::orphans(home)
+        .into_iter()
+        .map(|o| {
+            Check::new(
+                "leftovers: state",
+                State::Warn,
+                format!(
+                    "{} holds state for {}, whose state is now looked for in {}; its next doze up moves it if it is                      that project's alone",
+                    o.dir.display(),
+                    o.config,
+                    o.now.display()
+                ),
+            )
+        })
+        .collect()
 }
 
 /// Whether this stack's daemon answers on its socket (stopped is fine: it starts on first use).
