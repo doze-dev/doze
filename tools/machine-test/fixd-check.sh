@@ -28,6 +28,8 @@ PROOF_DIR=/Users/srini/Code/doze-dev/proof
 PROOF="$PROOF_DIR/fixd-check-$(date +%Y-%m-%d-%H%M%S)$([ $DRY = 1 ] && echo -dry).log"
 PASSES=0
 FAILS=0
+# The check's own scratch files: a private folder, never fixed names in a shared /tmp.
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/fixd-check.XXXXXX") || { echo "mktemp failed" >&2; exit 1; }
 
 mkdir -p "$PROOF_DIR"
 exec > >(tee -a "$PROOF") 2>&1
@@ -81,10 +83,14 @@ rollback() {
   say ""
   say "── ROLLBACK (back to main's network daemon, no repair helper): run these if you want to undo this check ──"
   say "sudo launchctl bootout system /Library/LaunchDaemons/dev.doze.fixd.plist"
-  say "sudo rm -f /Library/LaunchDaemons/dev.doze.fixd.plist /var/run/doze-fixd.sock /var/run/doze-fixd.state /etc/.doze-resolver-*.tmp"
+  say "sudo rm -f /Library/LaunchDaemons/dev.doze.fixd.plist /var/run/doze-fixd.sock /var/run/doze-fixd.state /var/run/doze-fixd.tmp /var/log/doze-fixd.log /var/log/doze-fixd.log.1 /etc/.doze-resolver-*.tmp"
   say "doze dns-setup"
-  say "(the last line is your normal doze, which installs main's netd again)"
+  say "doze doctor"
+  say "rm -rf '$TARGET'"
+  say "(doze is your normal one, $(command -v doze 2>/dev/null || echo 'the app'\''s CLI'): its dns-setup puts main's netd back;"
+  say " doctor confirms; the last line frees the release build. ~/.doze/fixed.json is harmless and may stay.)"
   say ""
+  rm -rf "$WORK"
   say "result: $PASSES passed, $FAILS failed$([ $DRY = 1 ] && echo ' (dry run: nothing ran)')"
   say "proof log: $PROOF"
 }
@@ -117,7 +123,8 @@ me env CARGO_TARGET_DIR="$TARGET" CARGO_BUILD_JOBS=4 nice -n 10 cargo build -q -
 # ── 3. Warn, then the one password ────────────────────────────────────────────────────────────────────────────────
 say ""
 say "This installs this branch's doze as the network daemon and its repair helper (doze dns-setup)."
-say ".doze names drop for a few seconds while the daemon restarts, and twice more below on purpose. The Doze app may"
+say ".doze names drop for a few seconds while the daemon restarts, and twice more below on purpose; each drop also"
+say "resets open connections to your stacks through .doze (their clients reconnect). The Doze app may"
 say "say the setup is not current: do NOT accept its prompt while this runs. Ctrl-C now to stop."
 if [ $DRY = 0 ]; then
   read -r -p "Press Enter to go on: " _
@@ -127,7 +134,8 @@ if [ $DRY = 0 ]; then
   trap 'kill $KEEP 2>/dev/null; rollback' EXIT
 fi
 say "  # as root (doze's own one script, shown by: $D dns-setup --dry-run)"
-me "$D" dns-setup || fail "doze dns-setup"
+# Without a working setup there is no helper to put the route back, so stop here: the steps below remove the route.
+me "$D" dns-setup || { fail "doze dns-setup (stopping: nothing else was changed)"; exit 1; }
 
 # ── 4. Each piece ─────────────────────────────────────────────────────────────────────────────────────────────────
 say ""
@@ -142,27 +150,27 @@ if [ $DRY = 0 ]; then
 fi
 
 say "==> launchd has the job"
-if root launchctl print system/dev.doze.fixd >/tmp/fixd-check-job.txt 2>&1 && [ $DRY = 0 ]; then
-  pass "launchctl print system/dev.doze.fixd ($(grep -m1 -E '^\s*state = ' /tmp/fixd-check-job.txt | xargs))"
+if root launchctl print system/dev.doze.fixd >"$WORK"/job.txt 2>&1 && [ $DRY = 0 ]; then
+  pass "launchctl print system/dev.doze.fixd ($(grep -m1 -E '^\s*state = ' "$WORK"/job.txt | xargs))"
 elif [ $DRY = 0 ]; then
-  fail "launchctl print system/dev.doze.fixd: $(head -2 /tmp/fixd-check-job.txt)"
+  fail "launchctl print system/dev.doze.fixd: $(head -2 "$WORK"/job.txt)"
 fi
 
 say "==> the zone route removed: doctor puts it back with no password"
 root rm -f /etc/resolver/doze
-me "$D" doctor >/tmp/fixd-check-doctor1.txt 2>&1
+me "$D" doctor >"$WORK"/doctor1.txt 2>&1
 if [ $DRY = 0 ]; then
-  cat /tmp/fixd-check-doctor1.txt
-  grep -q "fixed: resolver route" /tmp/fixd-check-doctor1.txt && pass "doctor: fixed: resolver route" || fail "doctor did not say fixed: resolver route"
+  cat "$WORK"/doctor1.txt
+  grep -q "fixed: resolver route" "$WORK"/doctor1.txt && pass "doctor: fixed: resolver route" || fail "doctor did not say fixed: resolver route"
   [ -f /etc/resolver/doze ] && pass "/etc/resolver/doze is back: $(tr '\n' ' ' </etc/resolver/doze)" || fail "/etc/resolver/doze is still missing"
   if took=$(listed_within doze 2); then pass "scutil --dns lists doze within 2 s (${took})"; else fail "scutil --dns does not list doze within 2 s of the repair"; fi
 fi
 
 say "==> doctor again: nothing to repair, the repair shown from the record"
-me "$D" doctor >/tmp/fixd-check-doctor2.txt 2>&1
+me "$D" doctor >"$WORK"/doctor2.txt 2>&1
 if [ $DRY = 0 ]; then
-  grep -q "fixed: resolver route" /tmp/fixd-check-doctor2.txt && fail "doctor repaired the route again" || pass "doctor: no repair this time"
-  grep -q "ago: the zone's route /etc/resolver/doze was missing" /tmp/fixd-check-doctor2.txt && pass "doctor shows the repair: fixed … ago" || fail "doctor did not show the recorded repair"
+  grep -q "fixed: resolver route" "$WORK"/doctor2.txt && fail "doctor repaired the route again" || pass "doctor: no repair this time"
+  grep -q "ago: the zone's route /etc/resolver/doze was missing" "$WORK"/doctor2.txt && pass "doctor shows the repair: fixed … ago" || fail "doctor did not show the recorded repair"
 fi
 
 say "==> an unknown verb is refused"
@@ -202,19 +210,23 @@ say "==> another user (nobody) cannot connect"
 say "  # as root: sudo -u nobody nc -U $SOCK"
 if [ $DRY = 0 ]; then
   r=$(printf '{"verb":"reload"}\n' | sudo -n -u nobody /usr/bin/nc -U -w 3 "$SOCK" 2>&1)
-  case "$r" in *'"ok":true'*) fail "nobody was answered: $r" ;; *) pass "nobody denied (${r:-no connection})" ;; esac
+  case "$r" in
+    *'"ok":true'* | *'"ok":false'*) fail "nobody reached fixd: $r" ;;
+    "" | *[Pp]ermission\ denied* | *"Connection refused"*) pass "nobody denied (${r:-no connection})" ;;
+    *) fail "nobody: unexpected reply: $r" ;;
+  esac
 fi
 
 say "==> the network daemon stopped: doctor starts it again"
 root launchctl kill TERM system/dev.doze.netd
-me "$D" doctor >/tmp/fixd-check-doctor3.txt 2>&1
+me "$D" doctor >"$WORK"/doctor3.txt 2>&1
 if [ $DRY = 0 ]; then
-  if grep -q "fixed: network" /tmp/fixd-check-doctor3.txt; then
+  if grep -q "fixed: network" "$WORK"/doctor3.txt; then
     pass "doctor: fixed: network (kick-netd)"
-  elif grep -qE "names: network +.*served by the doze network daemon|✓ names: network" /tmp/fixd-check-doctor3.txt; then
+  elif grep -qE "names: network +.*served by the doze network daemon|✓ names: network" "$WORK"/doctor3.txt; then
     pass "the network daemon is back (launchd restarted it before doctor looked; KeepAlive)"
   else
-    grep "network" /tmp/fixd-check-doctor3.txt
+    grep "network" "$WORK"/doctor3.txt
     fail "the network daemon did not come back"
   fi
 fi
