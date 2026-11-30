@@ -115,6 +115,7 @@ fn elsewhere(args: &[&str], ready: Ready) -> Plan {
             ready: Some(ready),
             hooks: vec![],
             stop: None,
+            stop_grace_ms: None,
         }],
     }
 }
@@ -124,7 +125,8 @@ async fn start_err(tag: &str, plan: &Plan, budget: Duration) -> String {
     let log = RunLog::open(&d.path().join("logs"), "w").unwrap();
     match exec::start(plan, &log, budget, None).await {
         Ok(mut unit) => {
-            unit.stop(Duration::from_secs(5)).await;
+            unit.stop(doze_engine::exec::Grace::Exactly(Duration::from_secs(5)))
+                .await;
             panic!("{tag}: it started")
         }
         Err(e) => e.message,

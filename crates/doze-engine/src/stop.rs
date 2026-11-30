@@ -5,7 +5,7 @@
 use crate::engine::Engine;
 use crate::error::Error;
 use crate::events::Cause;
-use crate::exec::{STOP_GRACE, Why};
+use crate::exec::{Grace, Why};
 use crate::lifecycle::Now;
 use crate::steps::{self, Moment, STOP_PATIENCE};
 use crate::supervise::{Ended, Handle};
@@ -187,10 +187,10 @@ pub(crate) fn spawn_stop(e: &Engine, name: String, generation: u64) -> JoinHandl
             // In a hurry (a second stop request, or the shutdown out of time): no stop steps, no patience, a short
             // grace, so a hurried stop ends within what the hurry waits for it.
             killed = if e.update(|c| c.m.hurrying()) {
-                h.stop(Duration::ZERO, HURRY_GRACE).await
+                h.stop(Duration::ZERO, Grace::Exactly(HURRY_GRACE)).await
             } else {
                 let patience = stop_steps(&e, &name).await;
-                h.stop(patience, STOP_GRACE).await
+                h.stop(patience, Grace::Declared).await
             };
         }
         let mut fx = e.update(|c| {

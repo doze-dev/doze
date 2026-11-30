@@ -42,7 +42,7 @@ pub(crate) async fn after_ready(
         Err(msg) => msg,
     };
     let mut unit = unit;
-    unit.stop(crate::exec::STOP_GRACE).await;
+    unit.stop(crate::exec::Grace::Declared).await;
     e.update(|c| c.m.table_mut().set_tainted(&svc.name, true));
     Err(Error::Failed(format!(
         "provisioning \"{}\": {msg}",
