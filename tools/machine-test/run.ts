@@ -27,7 +27,7 @@
 // The scenarios: 1 setup from scratch (CA made and trusted; Foundation and curl believe it), 2 a declared domain
 // resolves through the system resolver with no manual HUP and serves trusted https, 3 doze trust --remove takes the
 // route and the name away, 4 setup again plans nothing destructive and keeps the CA, 5 doze trust --rotate (new CA
-// trusted, old untrusted, leaves reissued), 6 doze down -c <dir> (expected to fail: issue #186), 7 nothing is left.
+// trusted, old untrusted, leaves reissued), 6 doze down -c <dir> (issue #186, fixed: a stack left running fails), 7 nothing is left.
 
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";

@@ -21,6 +21,7 @@ hand: `gh workflow run ci --ref <branch>` (PR #62).
 | `os` (5 targets) | doze-os, the module protocol and host, names, control, the CLI | core | macOS 2 of 27, others 0 | macOS: `a_client_is_handed_over_spliced_and_accounted`, the hand-off race, fixed by #60 (7f051dbc) |
 | `modules` (3 targets) | each module boots doze-binaries' engine build | core (modules) | x86_64 1, arm64 1, macOS 0, of 26 | one temporal and one kvrocks acceptance start each (11-12, 11-13); not seen since |
 | `windows` | the Windows build and tests | core | 0 of 40 | |
+| `windows-kafka` (5 groups, since 2026-11-29) | doze Kafka's tests on Windows: storage and its crash tests, wire/auth/registry, broker, server/console, the module | kafka | new | added with #197, whose trial found the broker could neither start nor be stopped cleanly on Windows |
 | `app` | the desktop app's macOS build and size | app session | 0 of 4 | |
 
 ## Fixed in main-green-2 (2026-11-15)

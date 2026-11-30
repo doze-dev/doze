@@ -9,6 +9,7 @@
 
 mod discover;
 mod gojson;
+pub mod legacy;
 mod paths;
 mod rawscan;
 mod record;
