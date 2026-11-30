@@ -232,12 +232,13 @@ fn a_recorded_domain_is_checked_and_routed_with_the_zone() {
     // macOS reads neither route until mDNSResponder is told to: each part that writes one tells it, after the write,
     // inside the one script (no second prompt).
     const HUP: &str = "killall -HUP mDNSResponder 2>/dev/null || true";
-    // Built the way the plan builds it (the resolver folder, then the zone's file), so it matches on Windows too.
+    // Built the way the plan builds it (the resolver folder, then the zone's file), so it matches on Windows too. Each
+    // route is renamed into place whole (written beside the folder first), and the HUP follows the rename.
     let zone = format!(
-        "> '{}'",
+        " '{}'\n",
         dir.path().join("etc/resolver").join("doze").display()
     );
-    let route = format!("> '/etc/resolver/{domain}'");
+    let route = format!("mv -f '/etc/.doze-resolver-{domain}.tmp' '/etc/resolver/{domain}'");
     let at = |needle: &str| {
         one.script
             .find(needle)
@@ -250,6 +251,10 @@ fn a_recorded_domain_is_checked_and_routed_with_the_zone() {
         "{}",
         one.script
     );
+    // configd is poked before each HUP (its own watch of /etc/resolver can die).
+    const POKE: &str =
+        "printf 'notify State:/Network/PrivateDNS\\n' | /usr/sbin/scutil\nkillall -HUP";
+    assert_eq!(one.script.matches(POKE).count(), 2, "{}", one.script);
 }
 
 #[test]
