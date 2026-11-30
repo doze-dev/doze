@@ -122,6 +122,21 @@ me env CARGO_TARGET_DIR="$TARGET" CARGO_BUILD_JOBS=4 nice -n 10 cargo build -q -
   exit 1
 }
 
+# The build must carry exactly one build-id marker (setup reads the installed copy's): with none, every check would
+# call the helper "an older build".
+say "==> the built doze carries one build id"
+say "  \$ grep -a -o 'DOZE-NETD-BUILD=<16 hex>;' $D | wc -l"
+if [ $DRY = 0 ]; then
+  marks=$(grep -a -o 'DOZE-NETD-BUILD=[0-9a-f]\{16\};' "$D")
+  count=$(printf '%s' "$marks" | grep -c .)
+  if [ "$count" = 1 ]; then
+    pass "the built doze carries one build id ($marks)"
+  else
+    fail "the built doze carries $count build-id markers, not one: stopping"
+    exit 1
+  fi
+fi
+
 # ── 3. Warn, then the one password ────────────────────────────────────────────────────────────────────────────────
 say ""
 say "This installs this branch's doze as the network daemon and its repair helper (doze dns-setup)."
