@@ -189,12 +189,12 @@ pub(crate) async fn add(d: &Daemon, block: &str) -> Response {
     declared.dedup();
     let run_dir = stack.run_dir();
     let (owned, text) = (d.clone(), block.to_owned());
-    let prepared = tokio::task::spawn_blocking(move || {
-        let live = owned.inner.live.as_ref().ok_or_else(String::new)?;
-        prepare(live, &text, &declared, &run_dir)
-    })
-    .await
-    .map_err(|e| e.to_string());
+    let prepared = d
+        .heavy(move || {
+            let live = owned.inner.live.as_ref().ok_or_else(String::new)?;
+            prepare(live, &text, &declared, &run_dir)
+        })
+        .await;
     let p = match prepared.and_then(|r| r) {
         Ok(p) => p,
         Err(err) => return failed(err, ""),
@@ -309,23 +309,33 @@ pub(crate) async fn remove(d: &Daemon, name: &str, wipe: bool) -> Response {
     }
     forget(d, name);
     if wipe {
-        let stack = e.stack();
-        for dir in [stack.cluster_dir(name), stack.run_dir().join(name)] {
-            match std::fs::remove_dir_all(&dir) {
-                Err(err) if err.kind() != std::io::ErrorKind::NotFound => {
-                    return failed(format!("removing {}: {err}", dir.display()), "");
-                }
-                _ => {}
-            }
-        }
-        if let Err(err) = e.logs().remove(name) {
-            return failed(format!("removing the logs of {name:?}: {err}"), "");
+        // Data folders and logs can be many files: on a blocking thread.
+        let (e, name) = (e.clone(), name.to_owned());
+        let wiped = d.heavy(move || wipe_all(&e, &name)).await;
+        if let Err(err) = wiped.and_then(|r| r) {
+            return failed(err, "");
         }
     }
     Response {
         ok: true,
         ..Response::default()
     }
+}
+
+/// Deletes `name`'s data, sockets and logs. It blocks.
+fn wipe_all(e: &doze_engine::Engine, name: &str) -> Result<(), String> {
+    let stack = e.stack();
+    for dir in [stack.cluster_dir(name), stack.run_dir().join(name)] {
+        match std::fs::remove_dir_all(&dir) {
+            Err(err) if err.kind() != std::io::ErrorKind::NotFound => {
+                return Err(format!("removing {}: {err}", dir.display()));
+            }
+            _ => {}
+        }
+    }
+    e.logs()
+        .remove(name)
+        .map_err(|err| format!("removing the logs of {name:?}: {err}"))
 }
 
 impl Live {
