@@ -191,8 +191,22 @@ fn run(mode: &str, shape: bool, c: &Corpus) -> (usize, Vec<(String, Json, Json)>
         } else {
             load(&id, &opts)
         };
-        let ours = rust_side(r, &h, &d, c.slug);
-        let theirs = go_side(g);
+        // A folder corpus loads each case's folder (`-c <dir>`). Go named its data folder after the folder's
+        // parent (`multi-…`); the slug is the folder's own now (#186, a deliberate difference), so both sides are
+        // compared as `<case>-<slug>`.
+        let slug = if c.folder == "multi" {
+            format!("{id}-")
+        } else {
+            c.slug.to_owned()
+        };
+        let ours = rust_side(r, &h, &d, &slug);
+        let mut theirs = go_side(g);
+        if c.folder == "multi" {
+            let text = theirs
+                .to_string()
+                .replace("/projects/multi-<slug>", &format!("/projects/{id}-<slug>"));
+            theirs = serde_json::from_str(&text).unwrap_or(Json::Null);
+        }
         if ours != theirs {
             diffs.push((id, theirs, ours));
         }

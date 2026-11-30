@@ -27,6 +27,8 @@ doze-names = { path = "../doze-names" }
 # Where each instance is reached: its name, its listeners, its routes and its grant (D2).
 doze-bind = { path = "../doze-bind" }
 doze-os = { path = "../doze-os" }
+# The state folder an older doze named another way, adopted at start (#186).
+doze-projects = { path = "../doze-projects" }
 # A person's certificate and key are checked to belong together before a reload is served.
 rustls = { version = "0.23", default-features = false, features = ["std", "tls12", "ring"] }
 serde_json = "1"
