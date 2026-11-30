@@ -23,6 +23,10 @@ impl Host for Process {
         std::env::var(name).ok()
     }
 
+    fn env_lookup(&self) -> doze_hcl::funcs::EnvLookup {
+        crate::ctx::process_env()
+    }
+
     fn open_url(&self, url: &str) -> io::Result<()> {
         doze_os::browse::open(url)
     }

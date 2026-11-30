@@ -214,6 +214,9 @@ impl Running {
         a: &WireAccept,
     ) -> Result<(), Error> {
         let _busy = Busy::enter(self);
+        // The holds the module counted are given back when this future ends. Never end it before the call does (no
+        // `select!` or abort around it): the module would still be splicing, uncounted, and the instance could sleep
+        // under its clients.
         let closing = Closing {
             hands: &self.hands,
             id: OnceLock::new(),

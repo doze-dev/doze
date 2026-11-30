@@ -21,7 +21,11 @@ impl Backends for Counter {
     fn boot<'a>(&'a self, _: &'a str) -> BoxFuture<'a, Result<Address, Error>> {
         Box::pin(async { Ok(Address::Unix("/s".into())) })
     }
-    fn acquire(&self, _: &str) -> Option<Held> {
+    /// `gone` is an instance no longer declared: nothing is counted for it.
+    fn acquire(&self, instance: &str) -> Option<Held> {
+        if instance == "gone" {
+            return None;
+        }
         self.0.fetch_add(1, Ordering::SeqCst);
         Some(Box::new(Hold(self.0.clone())))
     }
@@ -156,5 +160,24 @@ fn the_guard_closes_its_hand_off_and_gives_back_what_it_held() {
         assert_eq!(count.load(Ordering::SeqCst), 2);
     }
     assert_eq!(count.load(Ordering::SeqCst), 0);
+    assert_eq!(hands.open_count(), 0);
+}
+
+/// A connection the host could not count (its instance removed, or no engine yet) is still the module's to release:
+/// the release pairs with it and is not refused (the daemon would log the hand-off as failed), and a second one is.
+#[test]
+fn an_uncounted_connection_still_pairs_its_release() {
+    let count = Arc::new(AtomicI64::new(0));
+    let backends = Counter(count.clone());
+    let hands = Hands::default();
+    for id in [1, 2] {
+        hands.open(id, "gone");
+        hands.acquire(Some(id), "gone", &backends).unwrap();
+        assert_eq!(count.load(Ordering::SeqCst), 0);
+        hands.release(Some(id), "gone").unwrap();
+        assert!(hands.release(Some(id), "gone").is_err(), "a second release");
+        assert_eq!(hands.close(id), 0);
+        assert_eq!(count.load(Ordering::SeqCst), 0);
+    }
     assert_eq!(hands.open_count(), 0);
 }

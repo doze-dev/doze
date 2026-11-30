@@ -102,6 +102,7 @@ async fn a_tcp_backend_s_connections_are_given_back_however_they_end() {
     });
     every_end(&e, &backend).await;
     e.shutdown().await;
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[cfg(unix)]
@@ -118,4 +119,5 @@ async fn a_unix_socket_backend_s_connections_are_given_back_however_they_end() {
     });
     every_end(&e, &format!("unix:{}", sock.display())).await;
     e.shutdown().await;
+    let _ = std::fs::remove_dir_all(&dir);
 }

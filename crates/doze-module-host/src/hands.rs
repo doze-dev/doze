@@ -9,10 +9,11 @@ use doze_module_proto::msg::error::{Error, ErrorKind};
 use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-/// One hand-off's instance and the connections it holds.
+/// One hand-off's instance and the connections it holds. A connection the host did not count (its instance no longer
+/// declared, or no engine yet) is held as `None`, so the module's release of it still pairs with its acquire.
 struct Hand {
     instance: String,
-    held: Vec<Held>,
+    held: Vec<Option<Held>>,
 }
 
 /// Every hand-off of one module process in flight, by call id.
@@ -38,13 +39,15 @@ impl Hands {
 
     /// Hand-off `id` of a connection to `instance` starts (before its call is sent).
     pub(crate) fn open(&self, id: u32, instance: &str) {
-        self.lock().insert(
+        let before = self.lock().insert(
             id,
             Hand {
                 instance: instance.to_string(),
                 held: Vec::new(),
             },
         );
+        // Call ids are not reused on one channel.
+        debug_assert!(before.is_none(), "hand-off {id} opened twice");
     }
 
     /// One more connection counted for hand-off `id`, through `backends`. Refused (nothing counted) for a hand-off
@@ -63,9 +66,7 @@ impl Hands {
             return Err(refused("the hand-off is of another instance"));
         }
         // Counted under the lock, so a hand-off that ends now cannot miss it.
-        if let Some(h) = backends.acquire(instance) {
-            hand.held.push(h);
-        }
+        hand.held.push(backends.acquire(instance));
         Ok(())
     }
 
@@ -92,7 +93,7 @@ impl Hands {
     /// Hand-off `id` ended: what it still held is given back; how many that was.
     pub(crate) fn close(&self, id: u32) -> usize {
         let hand = self.lock().remove(&id);
-        hand.map_or(0, |h| h.held.len())
+        hand.map_or(0, |h| h.held.iter().flatten().count())
     }
 
     /// Hand-offs in flight.
