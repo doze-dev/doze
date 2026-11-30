@@ -1,6 +1,6 @@
 //! What the Live pages ask of the source: the tape, a request, the clients, the first request, the docks, Home's strip. A live
 //! console reads the recorder (and, for a drawer, the topic's config as the broker says it now); the fixtures answer with the
-//! boards' world. A console started without a recorder (a test that wants none) answers an empty tape, honestly.
+//! larder. A console started without a recorder (a test that wants none) answers an empty tape, honestly.
 
 use std::sync::Arc;
 

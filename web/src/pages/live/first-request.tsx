@@ -1,4 +1,4 @@
-// The page a new client lands on (board connect-first-request; classic pages/live/first.rs): who it is, what it asked in
+// The page a new client lands on: who it is, what it asked in
 // order, and what to do next. A snapshot with the RefreshControl.
 import { Link } from "@tanstack/react-router";
 import { ActivityIcon, CircleCheckIcon, InfoIcon, TriangleAlertIcon, UserRoundSearchIcon } from "lucide-react";

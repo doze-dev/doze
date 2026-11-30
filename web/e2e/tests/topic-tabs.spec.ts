@@ -1,4 +1,4 @@
-// The other pages of a topic (slice R1a): Partitions, Consumers, Log (with the Lab's Compact now on a compacted topic),
+// The other pages of a topic: Partitions, Consumers, Log (with the Lab's Compact now on a compacted topic),
 // Producers and a transaction. Each asserts what the page says and what its controls do.
 import { Kafka, logLevel } from "kafkajs";
 import { expect, overflowX, test } from "./fixtures";
@@ -21,7 +21,7 @@ test("Partitions: its own head, a row per partition, and Delete records asks for
   await page.getByTestId("delete-records-1").click();
   await expect(page).toHaveURL(/dialog=delete-records/);
   await expect(page).toHaveURL(/partition=1/);
-  // R1b fills the overlay: the dialog opens on that partition, and Esc closes it.
+  // The dialog opens on that partition, and Esc closes it.
   await expect(page.getByTestId("dialog-delete-records").getByTestId("records-partition")).toHaveText("1");
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("dialog-delete-records")).toBeHidden();
@@ -69,7 +69,7 @@ test("Log: the ruler, the cards and the segments; a segment opens in place; the 
   }
 });
 
-test("Log of an empty partition: it says so, and gives the command that writes the first record (CON-533)", async ({ page }, info) => {
+test("Log of an empty partition: it says so, and gives the command that writes the first record", async ({ page }, info) => {
   const topic = `r5-empty-${info.project.name}`;
   const kafka = new Kafka({ clientId: "r5-empty", brokers: [process.env.E2E_KAFKA ?? SEEDED.kafka], logLevel: logLevel.NOTHING });
   const admin = kafka.admin();

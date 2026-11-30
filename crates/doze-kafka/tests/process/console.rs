@@ -72,7 +72,7 @@ fn unprotected_starts_the_broker_and_the_log_says_what_is_open() {
 
 #[test]
 fn acls_in_force_or_kafka_on_loopback_and_a_console_on_the_network_stop_the_start_with_exit_2() {
-    // The audit's case: Kafka on loopback with ACLs denying, the console on every interface. No SASL, no TLS.
+    // Kafka on loopback with ACLs denying, the console on every interface. No SASL, no TLS.
     for (flags, what) in [
         (
             &["--acl-default", "deny"][..],

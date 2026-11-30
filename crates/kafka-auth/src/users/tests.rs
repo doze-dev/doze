@@ -161,7 +161,7 @@ fn debug_output_names_users_and_shows_no_key() {
 
 #[test]
 fn plaintext_is_kept_only_when_plain_is_offered() {
-    // SEC-D59: with SCRAM alone the passwords are forgotten once the verifiers are made.
+    // With SCRAM alone the passwords are forgotten once the verifiers are made.
     let pairs = || [("alice".to_owned(), "alice-secret".to_owned())];
     let scram_only = Users::derive(
         Credentials::new(pairs()).unwrap(),

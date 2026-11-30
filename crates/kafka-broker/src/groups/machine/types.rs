@@ -55,7 +55,7 @@ pub(crate) struct JoinRequest {
     /// JoinGroup v4 and later: a client without an id is given one and told to come back with it.
     pub(crate) id_first: bool,
     /// What the caller may DESCRIBE (`None`: everything): a consumer group gives a classic member only the topics of
-    /// its subscription that this lets through, and keeps it for the member's life there (SEC-231).
+    /// its subscription that this lets through, and keeps it for the member's life there.
     pub(crate) rights: Option<crate::authorizer::TopicRights>,
     /// JoinGroup v5 and later: why the client says it joins, clipped. Only a note keeps it; nothing decides by it.
     pub(crate) reason: Option<crate::groups::note::Reason>,

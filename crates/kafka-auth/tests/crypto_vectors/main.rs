@@ -1,4 +1,4 @@
-//! The in-tree PBKDF2 and base64 against vectors made by bun's `node:crypto` and `Buffer` (SEC-196), which share no code
+//! The in-tree PBKDF2 and base64 against vectors made by bun's `node:crypto` and `Buffer`, which share no code
 //! with them. The vectors are in `vectors.txt`, made by `tools/gen-crypto-vectors.ts`; the lengths of the passwords lie
 //! on both sides of the hash block sizes, where HMAC pads or hashes its key, and the iteration counts are 1, 2, 3 and
 //! the 4096 and 5000 a login uses.

@@ -1,4 +1,4 @@
-// A page that starts a request while it is being left (J500, CON-1514). Between `beforeunload` and the next document coming in,
+// A page that starts a request while it is being left. Between `beforeunload` and the next document coming in,
 // WebKit refuses every request the old page starts and logs "Fetch API cannot load <url> due to access control checks.", which
 // Playwright reports as a page error, whether or not the page handles the rejection. A person sees it in Safari's console when
 // a refresh or a tail starts just as they reload; the e2e saw it when a test went to a second address while the first one's

@@ -1,6 +1,6 @@
 import { test as base, expect, type Page } from "@playwright/test";
 
-/** Every test fails on a console error or an uncaught exception in the page (the owner's bar: no console errors). */
+/** Every test fails on a console error or an uncaught exception in the page: the bar is no console errors. */
 export const test = base.extend<{ errors: string[] }>({
   errors: [
     async ({ page }, use) => {

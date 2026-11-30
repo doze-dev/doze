@@ -1,7 +1,6 @@
-//! The Log answers of the Topics API over a real broker in this process (the rules CON-530 to CON-533, CON-537 and CON-539
-//! that drove the server-rendered pages before R5): what the Log says is what the broker's log holds and what the cleaner then
-//! does; a caller without rights meets what a client would; and a GET of these answers changes nothing. The Producers and
-//! transaction answers are in `live_api_producers.rs`.
+//! The Log answers of the Topics API over a real broker in this process: what the Log says is what the broker's log holds
+//! and what the cleaner then does; a caller without rights meets what a client would; and a GET of these answers changes
+//! nothing. The Producers and transaction answers are in `live_api_producers.rs`.
 #![allow(
     clippy::too_many_lines,
     clippy::unwrap_used,
@@ -48,7 +47,7 @@ fn titles(rules: &Value) -> Vec<String> {
         .collect()
 }
 
-/// CON-530: a compacted log that is due says so with what a round would rewrite; after the cleaner has run, the answer has the
+/// A compacted log that is due says so with what a round would rewrite; after the cleaner has run, the answer has the
 /// round (when, what it read, kept and replaced), the ruler hatches what it removed, the deletion it kept is listed with when it
 /// goes, and the numbers are the broker's.
 #[tokio::test]
@@ -126,7 +125,7 @@ async fn a_compacted_log_is_drawn_from_what_the_cleaner_left() {
     w.stop().await;
 }
 
-/// CON-531: a compacted log that is not due says why (the planner's rules, what is still to come) and the cleaner then
+/// A compacted log that is not due says why (the planner's rules, what is still to come) and the cleaner then
 /// leaves it alone.
 #[tokio::test]
 async fn a_log_that_is_not_due_says_why_and_the_cleaner_then_leaves_it_alone() {
@@ -176,7 +175,7 @@ async fn a_log_that_is_not_due_says_why_and_the_cleaner_then_leaves_it_alone() {
     w.stop().await;
 }
 
-/// CON-532: a log that deletes says what the next pass will do (the rules with its numbers, what goes), and after a pass what
+/// A log that deletes says what the next pass will do (the rules with its numbers, what goes), and after a pass what
 /// the pass did (the log start that moved, from and to).
 #[tokio::test]
 async fn retention_is_named_before_and_after_a_pass() {
@@ -225,7 +224,7 @@ async fn retention_is_named_before_and_after_a_pass() {
     );
     assert_eq!(after["view"]["retention"]["moved_total"], 1);
     assert_eq!(after["view"]["start"], moved);
-    // J234, J235: the durability card says how far the log is on disk (acks=all with --fsync-on-ack: to its end), and a
+    // The durability card says how far the log is on disk (acks=all with --fsync-on-ack: to its end), and a
     // segment its index.
     let d = &after["view"]["durability"]["flushed_through"];
     assert_eq!(d, &after["view"]["end"], "{d}");
@@ -235,7 +234,7 @@ async fn retention_is_named_before_and_after_a_pass() {
     w.stop().await;
 }
 
-/// CON-533: a partition with nothing in it is the empty state: never written, one active cell, the end the first record will
+/// A partition with nothing in it is the empty state: never written, one active cell, the end the first record will
 /// take (the page puts the command that fills it there).
 #[tokio::test]
 async fn an_empty_log_says_how_the_first_record_gets_there() {
@@ -259,7 +258,7 @@ async fn an_empty_log_says_how_the_first_record_gets_there() {
     w.stop().await;
 }
 
-/// CON-537: a caller without rights meets what a client would: no such topic, and no fact about it.
+/// A caller without rights meets what a client would: no such topic, and no fact about it.
 #[tokio::test]
 async fn a_caller_without_rights_is_told_no_such_topic() {
     let w = world("al-acl", |bc, _| bc.acl_default_allow = false).await;
@@ -299,7 +298,7 @@ async fn a_caller_without_rights_is_told_no_such_topic() {
     w.stop().await;
 }
 
-/// CON-539: these answers never write: every call a GET makes is a read, and nothing in the broker changes.
+/// These answers never write: every call a GET makes is a read, and nothing in the broker changes.
 #[tokio::test]
 async fn a_get_of_these_answers_reads_and_changes_nothing() {
     let w = seeded("al-readonly").await;
@@ -369,7 +368,7 @@ async fn a_get_of_these_answers_reads_and_changes_nothing() {
     w.stop().await;
 }
 
-/// J244: "Other logs on this broker" lists the logs with something to say first: many segments before one written to before
+/// "Other logs on this broker" lists the logs with something to say first: many segments before one written to before
 /// an empty one, whatever their names.
 #[tokio::test]
 async fn other_logs_with_a_story_come_first() {

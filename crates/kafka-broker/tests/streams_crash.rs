@@ -1,4 +1,4 @@
-//! A streams group across a stop (docs/port/behaviours/streams-groups.md, STR-80 to STR-82): its epochs and topology are
+//! A streams group across a stop: its epochs and topology are
 //! kept, written when a member is seated and when the last goes; its members are not (they join again, as after a
 //! coordinator moves). The disk is the simulated one, the process killed (the disk keeps what was written) or the power cut
 //! (it keeps only what was flushed), and also stopped after each operation of the first join in turn.

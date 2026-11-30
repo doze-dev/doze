@@ -1,4 +1,4 @@
-//! `GET /api/v1/tail/topics`: the Live tail page's stream (CON-1580 to CON-1585), server-sent events, server-paced, filtered
+//! `GET /api/v1/tail/topics`: the Live tail page's stream, server-sent events, server-paced, filtered
 //! here, resumable by its cursor.
 //!
 //! `ready` says what is followed and from where; then a `batch` for each look that read something or found the topics changed

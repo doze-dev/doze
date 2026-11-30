@@ -1,6 +1,6 @@
 //! KIP-890 on the wire (Produce v12 and EndTxn v5, and the refusals of an unverified write), held to what Apache Kafka 4.4.0
-//! answered the oracle probe (each test names its scenario; the rules are TX-16 to TX-24 of
-//! `docs/port/behaviours/transactions.md`). AddPartitionsToTxn v4 and v5 and TxnOffsetCommit v5 are in `transactions_v2_adds`;
+//! answered the oracle probe (each test names its scenario). AddPartitionsToTxn v4 and v5 and TxnOffsetCommit v5 are
+//! in `transactions_v2_adds`;
 //! the epochs running out and the new owner in `transactions_v2_epochs`.
 #![allow(
     clippy::unwrap_used,

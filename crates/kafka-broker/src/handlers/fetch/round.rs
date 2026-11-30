@@ -149,7 +149,7 @@ pub(super) fn read<F: Fs>(
 }
 
 /// A partition refused before it is read. Kafka's `FetchResponse.partitionResponse(error)`: no high watermark (-1) and an
-/// empty, not null, list of aborted transactions (recorded `authz-matrix`, step `bob-fetch`; SEC-403); the refusals of an
+/// empty, not null, list of aborted transactions (recorded `authz-matrix`, step `bob-fetch`); the refusals of an
 /// older consumer (`refused_to_old_consumer`) in their release's shape.
 fn refused(data: &mut PartitionData, code: ResponseError, how: How) {
     data.error_code = code.code();

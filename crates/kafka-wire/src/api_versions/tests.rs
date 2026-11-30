@@ -27,7 +27,7 @@ fn the_answer_to_an_apiversions_in_the_middle_of_a_login_is_illegal_sasl_state_w
     assert_eq!((at, resp.error_code), (0, 34));
 }
 
-/// What Kafka 4.4.0 and 3.9.1 answer (`kafka-features.sh describe`, and `oracle_admin` against 4.4.0, 2026-11-19): every
+/// What Kafka 4.4.0 and 3.9.1 answer (`kafka-features.sh describe`, and `oracle_admin` against 4.4.0): every
 /// feature the recorded broker supports with its levels, and each one above level 0 finalized, the finalized epoch not
 /// negative; at v3 the supported rows whose least level is 0 are left out and the finalized ones kept. Kafka 1 and 2 list no
 /// feature, and nothing is listed below v3. A broker that does not serve the share or streams APIs lists neither feature.

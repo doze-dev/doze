@@ -8,7 +8,7 @@ import { PAGES } from "./nav";
 
 const segment = (s: string) => encodeURIComponent(s);
 
-/** A topic's tabs, offered as second-level jumps once the text names one topic (J383). */
+/** A topic's tabs, offered as second-level jumps once the text names one topic. */
 const TOPIC_TABS: { tab: string; label: string }[] = [
   { tab: "messages", label: "Messages" },
   { tab: "partitions", label: "Partitions" },

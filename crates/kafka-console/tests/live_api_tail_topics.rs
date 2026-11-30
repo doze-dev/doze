@@ -1,4 +1,4 @@
-//! The Live tail page's stream (`GET /api/v1/tail/topics`, CON-1580 to CON-1585) over a real broker in this process: several
+//! The Live tail page's stream (`GET /api/v1/tail/topics`) over a real broker in this process: several
 //! topics merged, from now or the last N of each partition, a pattern that a topic created later joins, the filters applied
 //! by the server with matched and scanned counted, a reconnect that goes on from its cursor with nothing twice, a partition
 //! far behind moved to its newest, and the asks it refuses.

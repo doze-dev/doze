@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-/// The name of the console's own user (`User:__console`). It is reserved (SEC-240): no login, no stored credential and
+/// The name of the console's own user (`User:__console`). It is reserved: no login, no stored credential and
 /// no `--acl-super-user` may carry it, so the only way to be this principal is to be the console, in the process.
 pub const CONSOLE_USER: &str = "__console";
 

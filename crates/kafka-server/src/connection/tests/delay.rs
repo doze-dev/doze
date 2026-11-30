@@ -1,4 +1,4 @@
-//! The delay before a failed login is answered (`connection.failed.authentication.delay.ms`, SEC-192): every path that
+//! The delay before a failed login is answered (`connection.failed.authentication.delay.ms`): every path that
 //! answers SASL_AUTHENTICATION_FAILED waits for it, the closes without an answer and the other errors do not, and
 //! a stop does not wait for it.
 
@@ -153,7 +153,7 @@ async fn a_stop_during_the_delay_ends_the_connection_without_waiting_for_it() {
 
 #[tokio::test(start_paused = true)]
 async fn a_delay_longer_than_the_cap_waits_the_cap() {
-    // SEC-236: whoever builds the configuration, a refused login is held at most 10 s.
+    // Whoever builds the configuration, a refused login is held at most 10 s.
     let (mut client, _task, _stop) = start_login(delayed(Duration::from_secs(3600)));
     plain_handshake(&mut client).await;
     let begun = Instant::now();
@@ -172,7 +172,7 @@ async fn a_delay_longer_than_the_cap_waits_the_cap() {
 
 #[tokio::test(start_paused = true)]
 async fn a_stop_while_the_refused_client_lingers_ends_the_connection_at_once() {
-    // SEC-236: after the answer the server waits up to 250 ms for the client to close; a stop does not wait for that.
+    // After the answer the server waits up to 250 ms for the client to close; a stop does not wait for that.
     let (mut client, task, stop) = start_login(delayed(Duration::ZERO));
     plain_handshake(&mut client).await;
     client

@@ -2,6 +2,6 @@
 import type { Span } from "./Span";
 
 /**
- * The five lines under a field, as the config boards word them.
+ * The five lines under a field, as the config dialogs word them.
  */
 export type ConfigTeach = { what: Array<Span>, now: Array<Span>, allowed: Array<Span>, takes_effect: Array<Span>, here: Array<Span>, };

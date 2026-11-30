@@ -3,7 +3,7 @@
 //! gives the text the registry stores and says why it cannot read data written with another schema of its language.
 //!
 //! A language is added by implementing the two traits in a module of its own and listing it in [`Formats::all`]; nothing
-//! else in the crate changes (docs/port/phase10.md, "Extension points").
+//! else in the crate changes.
 
 use std::any::Any;
 use std::fmt::Debug;

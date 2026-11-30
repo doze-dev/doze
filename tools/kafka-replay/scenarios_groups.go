@@ -8,9 +8,8 @@ import (
 	"doze-rs/tools/kafka-replay/config"
 )
 
-// Scenarios of the Groups stage (plan/stages/groups.md, decision D7): what a real
-// Apache Kafka answers when the two group protocols meet on one group id (GRP-8), and
-// when committed offsets expire (GRP-19).
+// Scenarios of consumer groups: what a real Apache Kafka answers when the two group
+// protocols meet on one group id, and when committed offsets expire.
 
 func init() {
 	Scenarios = append(Scenarios,
@@ -145,7 +144,7 @@ func (e *Env) listGroups(label string) {
 	e.Do(label, kmsg.NewPtrListGroupsRequest(), 5)
 }
 
-// mixedProtocolGroups is GRP-8: classic and consumer-protocol members on one group id,
+// mixedProtocolGroups: classic and consumer-protocol members on one group id,
 // in both orders, and a classic protocol type that is not "consumer". Kafka 4's default
 // group.consumer.migration.policy is bidirectional, so what is recorded is what the
 // default broker does with a rolling upgrade and a rolling downgrade.
@@ -203,7 +202,7 @@ func (e *Env) consumerCommit(label, group, member string, epoch int32, topic str
 	e.Do(label, r, 9)
 }
 
-// offsetsRetention is GRP-19 / D7: when a group's committed offsets expire, for each way
+// offsetsRetention: when a group's committed offsets expire, for each way
 // a group can be at rest. offsets.retention.minutes is one minute (its floor) and the
 // sweep runs every second; the script reads every group's offsets at 5 s, 75 s and 115 s,
 // with members that must stay alive heartbeating in between.
@@ -356,7 +355,7 @@ func mixedRollingKnown() []Known {
 	return k
 }
 
-// mixedProtocolRolling is GRP-8 continued: what a rolling upgrade and a rolling downgrade
+// mixedProtocolRolling, after mixedProtocolGroups: what a rolling upgrade and a rolling downgrade
 // of an application look like on the wire, one instance at a time, with every request an
 // instance makes after the other protocol has joined its group. And the two cases
 // where the group is empty and moves protocol whole.

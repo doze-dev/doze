@@ -1,4 +1,4 @@
-//! The two parsers against the recorded `sasl-scram` shapes (docs/port/phase8/go-oracle-rust.md A2.2) and the
+//! The two parsers against the recorded `sasl-scram` shapes and the
 //! patterns of Kafka 4.3.1's `ScramMessages`.
 
 use super::*;

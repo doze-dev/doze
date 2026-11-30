@@ -1,4 +1,4 @@
-// Add partitions (boards topic-add-partitions, -refused) and Delete records (topic-delete-records, -refused): the count or
+// Add partitions and Delete records: the count or
 // the offset, a preview the server words as you type (what it adds, what it removes and who is below it), the call, and in
 // the same dialog the result or Kafka's refusal.
 import { useMutation, useQueryClient } from "@tanstack/react-query";

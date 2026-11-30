@@ -14,8 +14,8 @@ import (
 
 func init() {
 	Scenarios = append(Scenarios,
-		// Recorded against Kafka 4.4.0, which serves ApiVersions to v5 (KIP-1242), as the Kafka 4 profile does since
-		// 2026-11-19 (debt K1); 4.3.1 stopped at v4.
+		// Recorded against Kafka 4.4.0, which serves ApiVersions to v5 (KIP-1242), as the Kafka 4 profile does;
+		// 4.3.1 stopped at v4.
 		Scenario{Name: "apiversions-client-software", Run: apiVersionsClientSoftware, Image: "apache/kafka:4.4.0"},
 		Scenario{Name: "apiversions-unsupported-version", Run: apiVersionsUnsupportedVersion, Image: "apache/kafka:4.4.0"},
 	)

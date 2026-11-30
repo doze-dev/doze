@@ -86,7 +86,7 @@ fn the_thirty_three_keys_fall_in_the_groups_the_board_counts() {
         .collect();
     assert_eq!(listed.len(), 33);
     let count = |g: Group| listed.iter().filter(|k| group_of(k) == g).count();
-    // The board's counts, with segment.bytes, cleanup.policy, min.compaction.lag.ms and retention.ms (4) in "Changed".
+    // The page's counts, with segment.bytes, cleanup.policy, min.compaction.lag.ms and retention.ms (4) in "Changed".
     assert_eq!(count(Group::Cleanup), 5);
     assert_eq!(count(Group::Retention), 2);
     assert_eq!(count(Group::Segments), 7);

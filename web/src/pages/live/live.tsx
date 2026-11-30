@@ -1,6 +1,6 @@
-// The Live page (boards live-wire, live-quiet, live-load, live-lab-rule; classic pages/live/page.rs). A snapshot of the newest
+// The Live page. A snapshot of the newest
 // requests by default, with the RefreshControl; a Live tail when the person switches it on, at the speed they chose. Calm by
-// rule (live-design.md, CON-1250 to CON-1262): the header, the strip and the toolbar are never part of an update; the tape's
+// rule: the header, the strip and the toolbar are never part of an update; the tape's
 // columns are fixed; a batch of new rows comes no faster than the pace, is prepended with a brief highlight on the new rows
 // only, and is held (a pill counts it) while the person scrolls, hovers, selects, types in the table or has an overlay open.
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
@@ -36,7 +36,7 @@ import { type Conn, TAPE_MOST, type TapeRow, TailStream, hold, merge, newCount, 
 import { type FilterBy, Tape } from "./tape";
 import { clockMs } from "./words";
 
-/** Board live-lab-rule (J156, J492): while a Lab rule is in force, the page says so and offers its rows. Read once with the
+/** While a Lab rule is in force, the page says so and offers its rows. Read once with the
  * page (and on Refresh); never on the shared interval, which Live does not follow. */
 function LabActive({ onShow, stamp }: { onShow: (rule: number) => void; stamp: number }) {
   const q = useQuery({ queryKey: ["live", "lab-active", stamp], queryFn: ({ signal }) => api<LabResponse>("/api/v1/lab", {}, signal), staleTime: Infinity, placeholderData: keepPreviousData });

@@ -1,4 +1,4 @@
-// Screenshots of the Data page and its dialogs (docs/port/data-control.md), light and dark, for a person to look at.
+// Screenshots of the Data page and its dialogs, light and dark, for a person to look at.
 //   bun --bun shots-data.ts <console url> <kafka host:port> <out dir> [--seed]
 // With --seed it first fills the broker: topics of every kind (one that keeps everything and passes 1 GiB, so the heads-up
 // shows), records, a group's commits. Then a first look, more traffic, and a minute later the shots (so growth shows): Home,

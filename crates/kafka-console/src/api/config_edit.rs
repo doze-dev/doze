@@ -1,4 +1,4 @@
-//! The edit and reset dialogs of the Config tab (slice R1b): Check (`validate_only`), Save and Reset, answered as `topic_writes` says.
+//! The edit and reset dialogs of the Config tab: Check (`validate_only`), Save and Reset, answered as `topic_writes` says.
 
 use axum::Router;
 use axum::body::Bytes;
@@ -39,7 +39,7 @@ pub struct ConfigEditForm {
     pub have: Vec<String>,
 }
 
-/// A save the broker took (200), with the board's words.
+/// A save the broker took (200), with the dialog's words.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct ConfigSavedAnswer {
@@ -50,7 +50,7 @@ pub struct ConfigSavedAnswer {
     pub when: Option<String>,
     pub reader: Option<String>,
     /// For a key the cleaner reads: what its planner makes of partition 0 now, under the new value (`3 segments, 61 % dirty:
-    /// not due`), the same line as the Log tab's (J121).
+    /// not due`), the same line as the Log tab's.
     pub cleaner_now: Option<String>,
 }
 

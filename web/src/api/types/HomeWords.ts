@@ -2,11 +2,11 @@
 import type { Span } from "./Span";
 
 /**
- * The words of Home that Rust already decides (the boards' copy), so the page does not say them a second way.
+ * The words of Home that Rust already decides, so the page does not say them a second way.
  */
 export type HomeWords = { title: string, 
 /**
- * The sentence under the title: static (no live number in it, CON-805).
+ * The sentence under the title: static (no live number in it).
  */
 sub: Array<Span>, instance_lede: string, 
 /**

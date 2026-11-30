@@ -3,7 +3,7 @@ import type { InUse } from "./InUse";
 import type { Remaining } from "./Remaining";
 
 /**
- * A topic that is gone, and what is left (the list the board shows).
+ * A topic that is gone, and what is left.
  */
 export type Deleted = { 
 /**

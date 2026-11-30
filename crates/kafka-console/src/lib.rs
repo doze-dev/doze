@@ -1,7 +1,7 @@
 //! The web console: a view of the broker, in the same process, reading and acting on it through the same handlers and the
 //! same authorization as a Kafka client (as the principal `User:__console`).
 //!
-//! The page layer is the React app in `web/` (`docs/port/console/react-plan.md`), built into `web-dist/`, embedded and served
+//! The page layer is the React app in `web/`, built into `web-dist/`, embedded and served
 //! by [`web`]; it talks to the JSON API in [`api`]. What the API answers is view-models ([`model`]), made from broker answers
 //! ([`gather`]) or, for tests, from fixtures. The pure parts (formatting, the same-origin rule, the words Rust decides) are plain
 //! functions with tables of cases.

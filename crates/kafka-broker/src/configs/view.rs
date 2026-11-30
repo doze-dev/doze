@@ -181,7 +181,7 @@ pub(crate) fn of_broker(config: &Config, live: &Live) -> Vec<View> {
 }
 
 /// The authorizer's settings as Apache Kafka 4.3.1 lists them (recorded `authz-matrix`, step
-/// `admin-broker-authorizer-configs`; SEC-402): `authorizer.class.name`, read-only, from the broker's start; `super.users`
+/// `admin-broker-authorizer-configs`): `authorizer.class.name`, read-only, from the broker's start; `super.users`
 /// and `allow.everyone.if.no.acl.found` only when set (`--acl-super-user`, `--acl-default allow`), each an UNKNOWN,
 /// sensitive config with no value, since the authorizer and not `KafkaConfig` defines them.
 fn authorizer(config: &Config) -> Vec<View> {
@@ -196,7 +196,7 @@ fn authorizer(config: &Config) -> Vec<View> {
     };
     // In the order the recording lists them: super.users before authorizer.class.name.
     let mut out = Vec::new();
-    // The console's own principal is a super user the broker adds itself (SEC-241), not one it was started with.
+    // The console's own principal is a super user the broker adds itself, not one it was started with.
     let console = kafka_auth::Principal::console();
     let given: Vec<&str> = config
         .super_users

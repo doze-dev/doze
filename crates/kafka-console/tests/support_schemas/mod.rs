@@ -1,4 +1,4 @@
-//! Shared by the live tests of the Schemas API (slice 10d): the console over a world with a registry in the same process,
+//! Shared by the live tests of the Schemas API: the console over a world with a registry in the same process,
 //! JSON POSTs, drafts, and a record produced with given value bytes.
 #![allow(
     dead_code,

@@ -1,4 +1,4 @@
-//! What the three measurements of the advertised-listener check come to, in the board's words. Pure: the dials are
+//! What the three measurements of the advertised-listener check come to, in the page's words. Pure: the dials are
 //! made elsewhere, so every case here is a table row.
 
 use crate::format::millis;

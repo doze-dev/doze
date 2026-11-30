@@ -1,5 +1,5 @@
 //! The words of the topic pages: lists, timeouts, retention and the broker's errors. The sentences that held a live number are
-//! gone (CON-805): their numbers are metric slots.
+//! gone: their numbers are metric slots.
 
 use crate::format::span_ms;
 

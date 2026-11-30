@@ -12,7 +12,7 @@
 //!
 //! A SaslHandshake at v0 asks for the oldest framing (Kafka before KIP-152): what follows the handshake is not Kafka
 //! requests but the mechanism's raw tokens, each a size-prefixed frame of its own, answered by the server's raw token
-//! (`RawHandshaken`, `RawChallenged`; SEC-401). Every Kafka major serves it, as the recorded brokers do.
+//! (`RawHandshaken`, `RawChallenged`). Every Kafka major serves it, as the recorded brokers do.
 
 use kafka_auth::scram::Awaiting;
 use kafka_auth::{Mechanism, Principal};

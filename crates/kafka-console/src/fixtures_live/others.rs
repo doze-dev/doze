@@ -173,7 +173,7 @@ pub fn first() -> FirstView {
     }
 }
 
-/// The rows of a topic's dock (the board's, for `orders`) and its window.
+/// The rows of a topic's dock and its window.
 #[must_use]
 pub fn topic_wire(topic: &str) -> (Vec<WireRow>, WireWindow) {
     let rows: Vec<WireRow> = steady_rows()
@@ -183,7 +183,7 @@ pub fn topic_wire(topic: &str) -> (Vec<WireRow>, WireWindow) {
     (rows.clone(), window(rows.len().max(1), 2000))
 }
 
-/// The rows of a group's wire (the board's, for `fulfilment`) and its window.
+/// The rows of a group's wire (rows of its own for `fulfilment`) and its window.
 #[must_use]
 pub fn group_wire(q: &WireQuery) -> GroupWireView {
     let group = q.group.as_str();

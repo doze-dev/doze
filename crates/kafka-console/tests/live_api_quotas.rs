@@ -1,4 +1,4 @@
-//! The client quotas of the Access page over a real broker in this process (CON-1523): a quota set from the page is stored and
+//! The client quotas of the Access page over a real broker in this process: a quota set from the page is stored and
 //! listed with who it holds, a client over it is listed as muted, a value Kafka refuses is refused in its words, and a quota
 //! removed is gone.
 #![allow(

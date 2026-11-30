@@ -1,5 +1,5 @@
-//! The versions Kafka 4.4.0 added to APIs the broker already served (debt K1, 2026-11-19), each held to what a real 4.4.0
-//! answered (`tools/wire-tail-oracle`, docs/port/behaviours/wire.md W37): ListOffsets 8 to 11, OffsetCommit and OffsetFetch
+//! The versions Kafka 4.4.0 added to APIs the broker already served, each held to what a real 4.4.0
+//! answered (`tools/wire-tail-oracle`): ListOffsets 8 to 11, OffsetCommit and OffsetFetch
 //! 10 (topics by id), DescribeGroups 6, ListTransactions 2, FindCoordinator 6.
 #![allow(
     clippy::unwrap_used,

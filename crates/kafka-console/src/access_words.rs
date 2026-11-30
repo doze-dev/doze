@@ -15,8 +15,8 @@ pub struct Switches<'a> {
     pub listener_beyond_loopback: bool,
     /// The console can be reached from other machines.
     pub console_beyond_loopback: bool,
-    /// `--console-unprotected`: without it, a console beyond loopback answers other machines only while nothing guards the broker
-    /// (SEC-250).
+    /// `--console-unprotected`: without it, a console beyond loopback answers other machines only while nothing guards the
+    /// broker.
     pub console_unprotected: bool,
     pub console_addr: &'a str,
 }
@@ -25,14 +25,14 @@ fn plain(text: &str) -> Vec<Span> {
     vec![Span::text(text)]
 }
 
-/// The three warnings the broker says at start (SEC-188, SEC-189, SEC-191), each with whether its condition holds.
+/// The three warnings the broker says at start, each with whether its condition holds.
 #[must_use]
 pub fn warnings(s: &Switches<'_>) -> Vec<AccessWarning> {
-    // What keeps a Kafka client out that the console (no login, plain HTTP, a super user) would get round (SEC-188).
+    // What keeps a Kafka client out that the console (no login, plain HTTP, a super user) would get round.
     let protected =
         s.sasl || s.tls || !s.default_allow || s.acls_stored || !s.listener_beyond_loopback;
     // Without --console-unprotected, only ACLs made after the start can guard the broker of a console beyond loopback, and the
-    // console then answers this machine alone (SEC-250): the door is shut, not wider.
+    // console then answers this machine alone: the door is shut, not wider.
     let shut = s.console_beyond_loopback && protected && !s.console_unprotected;
     let one = AccessWarning {
         title: plain("Console served beyond loopback, a wider door than the broker"),

@@ -15,7 +15,7 @@ use crate::refusal;
 use crate::teach;
 use crate::validate::{self, Taken};
 
-/// The configs the form sets, in the order the boards draw them.
+/// The configs the form sets, in the order the form shows them.
 pub const CLEANUP: &str = "cleanup.policy";
 pub const RETENTION: &str = "retention.ms";
 

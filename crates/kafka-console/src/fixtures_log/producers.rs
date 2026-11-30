@@ -1,4 +1,4 @@
-//! The Producers and transaction boards of the larder: `orders` with its open transaction `orders-eos`.
+//! The Producers and transaction pages of the larder: `orders` with its open transaction `orders-eos`.
 
 use super::{at, now};
 use crate::model::{

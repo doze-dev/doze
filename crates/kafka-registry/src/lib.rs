@@ -1,4 +1,4 @@
-//! A Confluent-compatible schema registry, served beside the broker (docs/port/phase10.md).
+//! A Confluent-compatible schema registry, served beside the broker.
 //!
 //! - [`registry`]: subjects, versions, global ids, levels and modes, and the rules around them, written through to a
 //!   [`store::Storage`] (the broker's metadata database in the binary).

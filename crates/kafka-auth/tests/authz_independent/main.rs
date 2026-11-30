@@ -4,7 +4,7 @@
 //!
 //! The names are drawn from an alphabet that reaches the neighbourhood of `hardcode`, the name `authorizeByResourceType`
 //! asks first (`h`, `hard`, `code`, `hardcode`), beside the characters that sort around `*`, the astral and the private-use
-//! ones. Where Kafka itself throws or loops (SEC-D81) the model says so and the case is not compared.
+//! ones. Where Kafka itself throws or loops the model says so and the case is not compared.
 
 #![allow(
     clippy::unwrap_used,
@@ -200,7 +200,7 @@ fn run(seed: u64, cases: usize, max_acls: usize, types: i8) -> (usize, usize, Ve
     (checked, throws, dis, real_dis + dcount)
 }
 
-/// How many times fewer random ACL sets each of the four runs draws than the audit did: 100,000 sets of 12 requests, 2.13
+/// How many times fewer random ACL sets each of the four runs draws than a full run: 100,000 sets of 12 requests, 2.13
 /// million checks, which took about a minute in a debug build. A third is about 710,000 checks and a few seconds.
 const SCALE_DOWN: usize = 3;
 

@@ -1,4 +1,4 @@
-// KIP-890 oracle probe (docs/port/behaviours/transactions.md, TX-16 to TX-25): raw requests at chosen versions, put to a
+// KIP-890 oracle probe: raw requests at chosen versions, put to a
 // broker over one plain connection, the answers printed one line each with producer ids normalised (P0, P1, ... per
 // scenario) and the run's names replaced by R, so that two brokers' outputs can be diffed.
 //
@@ -7,7 +7,7 @@
 // kafka-4.4.0.txt is what a real Apache Kafka 4.4.0 answered (KRaft, one node in combined mode, formatted with the defaults
 // of 4.4.0, so transaction.version 2; transaction.state.log.replication.factor=1, transaction.state.log.min.isr=1,
 // offsets.topic.num.partitions=1, transaction.abort.timed.out.transaction.cleanup.interval.ms=1000). Against this broker
-// the output differs from it only where TX-25 and TX-16 say: the features listed, the API ranges (Produce from 3 and to
+// the output differs from it only in: the features listed, the API ranges (Produce from 3 and to
 // 12, TxnOffsetCommit to 5), the offsets partition a group maps to (50 partitions here), and the CONCURRENT_TRANSACTIONS
 // Kafka answers an InitProducerId first while it aborts (owninit). `exhaust` uses up 32,764 epochs (a minute or more).
 import org.apache.kafka.common.message.*;

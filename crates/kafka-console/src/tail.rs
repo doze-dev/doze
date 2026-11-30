@@ -1,4 +1,4 @@
-//! The Live tail page's stream (`GET /api/v1/tail/topics`, CON-1580 to CON-1585): which topics it follows, where each of their
+//! The Live tail page's stream (`GET /api/v1/tail/topics`): which topics it follows, where each of their
 //! partitions stands, and what each event says. The reading is `gather::tail`; the filters are [`crate::tail_filter`].
 //!
 //! Bounds, per connection: at most [`MOST_TOPICS`] topics and [`MOST_PARTITIONS`] partitions are followed; one look reads at

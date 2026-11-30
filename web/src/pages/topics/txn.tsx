@@ -1,4 +1,4 @@
-// A transaction (boards txn-open, txn-holding; classic pages/producers/txn.rs and hold.rs): what it is, how long it has left,
+// A transaction: what it is, how long it has left,
 // what it holds back and what happens if it is not ended, every transaction the broker knows; and, on `/held`, who is held.
 import { Link, useParams } from "@tanstack/react-router";
 import { InfoIcon, SearchIcon } from "lucide-react";

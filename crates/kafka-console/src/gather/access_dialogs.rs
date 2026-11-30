@@ -87,7 +87,7 @@ fn row(label: &str, value: &str) -> Vec<(Tok, String)> {
     ]
 }
 
-/// The call, as the boards draw it: the API and its version, then each field.
+/// The call, as the dialog shows it: the API and its version, then each field.
 #[must_use]
 pub fn create_call(version: i16, e: &AclEntry) -> Lines {
     vec![

@@ -71,7 +71,7 @@ impl Caller {
     }
 
     /// The text of a CLUSTER_AUTHORIZATION_FAILED that Kafka's `authorizeClusterOperation` throws: `Request <the request>
-    /// needs <OPERATION> permission.` (SEC-404, recorded `authz-matrix`). Kafka writes its `RequestChannel.Request`
+    /// needs <OPERATION> permission.` (recorded `authz-matrix`). Kafka writes its `RequestChannel.Request`
     /// there (processor, connection id, a `Session` object's hash, the listener, the buffer), none of which a client can
     /// read anything from; the request is written in the same shape with what this broker knows of it.
     #[must_use]

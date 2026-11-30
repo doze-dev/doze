@@ -1,4 +1,4 @@
-// Screenshots of the Live tail page (CON-1580) in light and dark, for a person to look at: the chooser, a running tail of
+// Screenshots of the Live tail page in light and dark, for a person to look at: the chooser, a running tail of
 // several topics with real traffic, the filters, the held pill, a row's headers and menu, the record Sheet, and the entry
 // points on a topic and a group. Run against a console serving a broker with traffic (the page reads what is written).
 //   bun --bun shots-tail.ts <console url> <out dir> [chromium|firefox|webkit]

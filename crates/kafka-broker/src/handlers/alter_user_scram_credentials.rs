@@ -34,7 +34,7 @@ impl<F: Fs> Broker<F> {
     /// happened, then the upsertions that happened, then the refusals.
     ///
     /// The caller needs ALTER on the cluster; without it every user named, once, sorted, is answered 31 and nothing is
-    /// done (the shape of `AlterUserScramCredentialsRequest.getErrorResponse`, without its long message: SEC-D8). The
+    /// done (the shape of `AlterUserScramCredentialsRequest.getErrorResponse`, without its long message). The
     /// whole request is one transaction, held under the lock that serialises changes, so two requests never start
     /// from the same snapshot. If the write fails, every operation that would have happened is answered
     /// KAFKA_STORAGE_ERROR and nothing changes.
@@ -64,7 +64,7 @@ impl<F: Fs> Broker<F> {
         }
         let _one_change_at_a_time = self.user_admin.lock().await;
         let stored = self.users.stored();
-        // A caller who is not a super user may not touch a super user's credential, whatever the ACLs say (SEC-190).
+        // A caller who is not a super user may not touch a super user's credential, whatever the ACLs say.
         let caller_is_super = self
             .config
             .super_users
@@ -94,7 +94,7 @@ impl<F: Fs> Broker<F> {
     }
 
     /// Why `user` may not be changed by this caller, if it may not: configured at start (nobody may), or a super user
-    /// (and the caller is not one). Kafka has neither rule (SEC-D50, SEC-D70).
+    /// (and the caller is not one). Kafka has neither rule.
     fn why_not_changed(&self, user: &str, caller_is_super: bool) -> Option<Failure> {
         if user == kafka_auth::CONSOLE_USER {
             return Some(plan::RESERVED);

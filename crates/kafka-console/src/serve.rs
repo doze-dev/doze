@@ -1,4 +1,4 @@
-//! Binding the console and stopping it, and the connection loop that holds it to its limits (audit A12).
+//! Binding the console and stopping it, and the connection loop that holds it to its limits.
 //!
 //! Each accepted connection is served by hyper's HTTP/1 server with a header-read timeout (a client that sends half a head,
 //! or sends nothing, is closed), under a cap on connections open at once. A connection over the cap is answered 503 with
@@ -203,7 +203,7 @@ async fn serve_connection(
 }
 
 /// The router, with the address of the connection's peer put on each request as [`ConnectInfo`] (the door to other machines
-/// reads it, SEC-250).
+/// reads it).
 #[derive(Clone)]
 struct WithPeer {
     inner: TowerToHyperService<axum::Router>,

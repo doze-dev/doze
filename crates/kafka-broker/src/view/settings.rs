@@ -104,7 +104,7 @@ impl<F: Fs> ConsoleView<'_, F> {
         flag_users.sort();
         Some(AccessFacts {
             acl_default_allow: b.config.acl_default_allow,
-            // The console's own principal is added to the set when the broker opens (SEC-241); it is not one the operator
+            // The console's own principal is added to the set when the broker opens; it is not one the operator
             // listed, and the page says it on its own line.
             super_users: b
                 .config

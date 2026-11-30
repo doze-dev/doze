@@ -1,4 +1,4 @@
-//! The flags of the Settings board: thirty-seven, in their groups, as the board draws them.
+//! The flags of the Settings page: thirty-seven, in their groups, as the page shows them.
 
 use crate::model::SettingsFlag;
 
@@ -14,7 +14,7 @@ fn flag(group: &str, name: &str, value: &str, default: &str, what: &str) -> Sett
     }
 }
 
-#[allow(clippy::too_many_lines)] // a table of the boards' thirty-seven flags
+#[allow(clippy::too_many_lines)] // a table of the thirty-seven flags
 pub(super) fn flags() -> Vec<SettingsFlag> {
     let n = "Network and storage";
     let t = "Topics and partitions";

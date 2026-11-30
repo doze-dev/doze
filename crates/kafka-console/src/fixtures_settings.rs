@@ -1,6 +1,4 @@
-//! The "larder" world of the Settings boards (`design/boards/settings/`): the same numbers the boards draw, as view-models, so
-//! the pages can be rendered, compared with their boards and served with no broker. A test holds the headline numbers to the
-//! boards' own text.
+//! The "larder" world of the Settings page as view-models, so the pages can be rendered and served with no broker.
 
 mod flags;
 mod profile;
@@ -14,7 +12,7 @@ use crate::model::{
 };
 use crate::settings_words::{DYNAMIC, allowed, takes_effect, unit, what};
 
-/// `IncrementalAlterConfigs` as the boards draw it: version 1.
+/// `IncrementalAlterConfigs` as the edit dialog shows it: version 1.
 const VERSION: i16 = 1;
 
 fn row(
@@ -35,7 +33,7 @@ fn row(
     }
 }
 
-/// The five rows as the Settings board draws them, with `retention_ms` for the last.
+/// The five rows as the Settings page shows them, with `retention_ms` for the last.
 fn rows(retention: Option<&str>) -> Vec<SettingsConfigRow> {
     let last = match retention {
         Some(v) => row(
@@ -252,7 +250,7 @@ fn view(
     }
 }
 
-/// The edit dialog of the board: log.retention.ms, for all brokers, a value of three days typed.
+/// The edit dialog of the larder: log.retention.ms, for all brokers, a value of three days typed.
 #[must_use]
 pub fn form(key: &str, scope: &str) -> Option<SettingsEditView> {
     crate::settings_words::is_dynamic(key).then(|| {

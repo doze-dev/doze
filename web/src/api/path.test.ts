@@ -13,7 +13,7 @@ describe("segment", () => {
   test("a name of one or two dots is written with the mark and survives the parser", () => {
     expect(segment(".")).toBe("!.");
     expect(segment("..")).toBe("!..");
-    // What the audit hit: a group named `.` must stay a group, not climb to another route.
+    // A group named `.` must stay a group, not climb to another route.
     expect(pathOf(`/api/v1/groups/${segment(".")}/offsets/delete`)).toBe("/api/v1/groups/!./offsets/delete");
     expect(pathOf(`/api/v1/groups/${segment("..")}/delete`)).toBe("/api/v1/groups/!../delete");
     // A rule id from the address bar cannot climb either.

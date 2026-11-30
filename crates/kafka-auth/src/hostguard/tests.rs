@@ -1,4 +1,4 @@
-//! The cases of the Go edition's guard, translated, and the shapes a DNS-rebinding page presents.
+//! The guard.s cases, and the shapes a DNS-rebinding page presents.
 
 use super::*;
 

@@ -1,4 +1,4 @@
-//! The admin APIs of debt K3: partition descriptions, leader elections, reassignments, log directories, config resources,
+//! The admin APIs: partition descriptions, leader elections, reassignments, log directories, config resources,
 //! features and delegation tokens. A token's HMAC is its password and is never read; nor is its id, which a login uses as
 //! its user name: a token row says only whose token it is and how the request ended.
 

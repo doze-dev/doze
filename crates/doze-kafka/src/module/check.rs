@@ -1,6 +1,6 @@
-//! What the broker would refuse, or would quietly get wrong, refused before boot at its line in doze.hcl. The Go module
-//! passed all of it through: a topic Kafka refuses failed the converge after the broker was up, `partitions = 0` and a
-//! negative retention were quietly read as their defaults, and `version = "3.7"` quietly ran Kafka 4.
+//! What the broker would refuse, or would quietly get wrong, refused before boot at its line in doze.hcl.
+//! Passed through, a topic Kafka refuses would fail the converge after the broker was up, `partitions = 0` and a negative
+//! retention would quietly be read as their defaults, and `version = "3.7"` would quietly run Kafka 4.
 
 use std::collections::BTreeMap;
 

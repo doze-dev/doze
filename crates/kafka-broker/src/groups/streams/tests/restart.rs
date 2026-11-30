@@ -1,4 +1,4 @@
-//! STR-80 to STR-82: what a streams group keeps across a restart: its epochs and its topology, written as it seats a member
+//! What a streams group keeps across a restart: its epochs and its topology, written as it seats a member
 //! and as it empties, and read back into an empty group the members join again.
 
 use super::super::stored::{kept_of, life_of};

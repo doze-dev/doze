@@ -9,7 +9,7 @@ import (
 )
 
 // What a restart of the broker does to the committed offsets of a group that was live
-// when it stopped (plan/stages/groups.md, GRP-19), and the request builders the later
+// when it stopped, and the request builders the later
 // Groups scenarios share.
 
 func init() {

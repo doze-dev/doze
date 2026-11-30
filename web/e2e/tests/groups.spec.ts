@@ -1,4 +1,4 @@
-// The Groups pages (slice R2), driven with the mouse and the keyboard against real groups on a real broker: the seeded world,
+// The Groups pages, driven with the mouse and the keyboard against real groups on a real broker: the seeded world,
 // or a broker with traffic (`E2E_URL`, with `E2E_KAFKA` its Kafka address). Each browser makes its own groups through the
 // Kafka protocol so the writes it tries never meet another browser's: one that is empty with commits (reset, delete offsets,
 // delete) and one with a member that stays (Kafka's refusals).
@@ -195,7 +195,7 @@ test("Story: the generations newest first; a rebalance opens as a Sheet, the fla
   } else await expect(page.getByTestId("story-quiet")).toContainText("A quiet story is a good one");
 });
 
-test("Story: a generation in the address is a number the ring holds, else the Sheet says it does not, and anything else is dropped (CON-615)", async ({ page }) => {
+test("Story: a generation in the address is a number the ring holds, else the Sheet says it does not, and anything else is dropped", async ({ page }) => {
   await page.goto(`/groups/${member}/story?generation=99999`);
   const sheet = page.getByTestId("rebalance-sheet");
   await expect(sheet).toBeVisible();
@@ -210,7 +210,7 @@ test("Story: a generation in the address is a number the ring holds, else the Sh
   }
 });
 
-test("Story: a group with one rebalance and nothing since is a quiet story: no Now card, no causes, one generation (CON-617)", async ({ page }, info) => {
+test("Story: a group with one rebalance and nothing since is a quiet story: no Now card, no causes, one generation", async ({ page }, info) => {
   test.setTimeout(60_000);
   const calm = `r2-calm-${info.project.name}`;
   const c = kafka(`${calm}-app`).consumer({ groupId: calm, sessionTimeout: 15_000, heartbeatInterval: 1_000 });
@@ -359,7 +359,7 @@ test("Delete offsets forgets the commits of the topics ticked; Delete group then
   await expect(dialog.getByTestId("offsets-submit")).toBeDisabled();
   await dialog.getByText(TOPIC, { exact: true }).click();
   await expect(box).toBeChecked();
-  // The name is the checkbox's label both ways (CON-1347): a click on it unticks and ticks again.
+  // The name is the checkbox's label both ways: a click on it unticks and ticks again.
   await dialog.getByTestId("offsets-topic-label").click();
   await expect(box).not.toBeChecked();
   await dialog.getByTestId("offsets-topic-label").click();

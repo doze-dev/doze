@@ -1,5 +1,5 @@
-//! The sentences of the Log page, built from a [`LogView`]. Pure: a table of cases tests each. The wording is the boards'
-//! (`topic-log`, `log-planner`, `log-retention`, `log-empty`); every number in a sentence is one the broker read.
+//! The sentences of the Log page, built from a [`LogView`]. Pure: a table of cases tests each. Every number in a
+//! sentence is one the broker read.
 
 mod planner;
 mod retention;
@@ -28,7 +28,7 @@ pub fn next_look_ms(c: &LogCompaction, now_ms: i64) -> Option<i64> {
     c.looked_at_ms.map(|at| (at + c.every_ms - now_ms).max(0))
 }
 
-/// `15 s`, `5 m`, `2 h`: an interval as the boards write it in a sentence; anything that is not a whole unit says it in two.
+/// `15 s`, `5 m`, `2 h`: an interval as the page writes it in a sentence; anything that is not a whole unit says it in two.
 #[must_use]
 pub fn every(ms: i64) -> String {
     match ms {

@@ -167,8 +167,8 @@ fn files_of(dir: &std::path::Path) -> Vec<(String, u64, std::time::SystemTime)> 
     out
 }
 
-/// The audit's suspicion (finding 5): the first GET of an empty topic's frame made its last write the time of the read. Reading a
-/// fresh topic, twice, leaves its directory as it was and says it was never written.
+/// The first GET of an empty topic's frame must not make its last write the time of the read: reading a fresh topic,
+/// twice, leaves its directory as it was and says it was never written.
 #[tokio::test]
 async fn reading_an_empty_topic_twice_writes_nothing_and_it_was_never_written() {
     let w = world("empty-read", |_, _| {}).await;

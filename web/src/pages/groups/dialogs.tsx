@@ -1,4 +1,4 @@
-// The write dialogs of a group (boards group-reset-offsets, group-delete, group-offset-delete and their refused states): each
+// The write dialogs of a group (reset offsets, delete the group, delete offsets, and their refused states): each
 // is an overlay over the page it was opened from, routed by `?dialog=`. Reset offsets previews with a GET (it reads
 // OffsetFetch and ListOffsets and writes nothing) and sends exactly the choice the preview shows. A refusal stays in the
 // dialog in Kafka's own name and words, with the console's reading: the rule, what would pass, and the call refused.
@@ -43,7 +43,7 @@ function invalidOf(o: GroupWriteOutcome | undefined): Invalid | null {
   return o?.outcome === "invalid" ? o : null;
 }
 
-/** What Kafka refused, as the classic refused page has it: the refusal, what would pass, the call. */
+/** What Kafka refused: the refusal, what would pass, the call. */
 function Refused({ r, tail }: { r: Refusal; tail?: string }) {
   const g = r.refused;
   return (

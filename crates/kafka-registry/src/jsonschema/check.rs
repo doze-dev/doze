@@ -1,7 +1,7 @@
 //! Whether a document is a valid schema of its draft: the draft's meta-schema, checked keyword by keyword, and every
-//! `$ref` the schema uses resolved. This is what Confluent's library refuses a schema for (and the Go edition's,
-//! santhosh-tekuri/jsonschema): a keyword of the wrong shape, a type that is not one, a pattern that is not a regular
-//! expression, a reference to nothing. Keywords a draft does not have are annotations, as the drafts say.
+//! `$ref` the schema uses resolved. This is what Confluent's library refuses a schema for: a keyword of the wrong
+//! shape, a type that is not one, a pattern that is not a regular expression, a reference to nothing. Keywords a draft
+//! does not have are annotations, as the drafts say.
 
 mod values;
 

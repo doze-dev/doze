@@ -1,4 +1,4 @@
-// The clients Sheet (board live-clients; classic pages/live/clients.rs): who is connected now, by client.id, with the software
+// The clients Sheet: who is connected now, by client.id, with the software
 // and the APIs each has used. Its address is `?clients=1`; a name opens the tape filtered to that client.
 import { Link } from "@tanstack/react-router";
 import { useClients } from "@/api/live";

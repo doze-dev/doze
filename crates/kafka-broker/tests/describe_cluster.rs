@@ -1,4 +1,4 @@
-//! DescribeCluster v0 to v2 (WIRE-ish rules W24 to W26; SEC-290): the one broker of the cluster, as Metadata says it, and the
+//! DescribeCluster v0 to v2: the one broker of the cluster, as Metadata says it, and the
 //! cluster's authorized operations, which are the only thing an ACL changes. The rows of the recorded `version-matrix`
 //! (default request at each version) and the endpoint-type refusals of `AuthHelper.computeDescribeClusterResponse`.
 #![allow(

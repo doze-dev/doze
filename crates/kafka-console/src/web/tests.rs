@@ -161,7 +161,7 @@ fn the_built_index_points_at_files_the_bundle_has() {
     );
 }
 
-/// SEC-246: the page layer writes every value as text. No source of ours hands React HTML to inject (`dangerouslySetInnerHTML`)
+/// The page layer writes every value as text. No source of ours hands React HTML to inject (`dangerouslySetInnerHTML`)
 /// or writes markup into the DOM itself (`innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write`).
 #[test]
 fn no_source_of_the_page_layer_injects_html() {

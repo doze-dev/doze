@@ -1,4 +1,4 @@
-// Hostile text on the React pages (CON-113, CON-211), against a real broker: records whose key, value and headers are markup,
+// Hostile text on the React pages, against a real broker: records whose key, value and headers are markup,
 // bidirectional controls and a NUL, under the longest legal topic name, and a group whose id is markup. The API sends them as
 // text (crates/kafka-console/tests/live_api_hostile.rs); here the pages show that text as text: no element is made from it,
 // no script runs, the controls are written out, and a link to the group is one percent-encoded path segment.

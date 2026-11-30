@@ -1,6 +1,6 @@
 //! A group is driven by the same seeded sequences of members joining, leaving, going silent and being told of topics,
 //! and what it answers, what it arms and what it says of itself is hashed. The hash of the whole run is a constant,
-//! worked out on the machine as it was before any note was added to it (slice 9f): a note is an extra effect, never a
+//! worked out on the machine as it was before any note was added to it: a note is an extra effect, never a
 //! different transition, and this is the test that says so.
 
 use std::collections::{BTreeMap, HashMap};
@@ -32,7 +32,7 @@ struct Run {
     epoch: HashMap<usize, i32>,
     owned: HashMap<usize, Vec<(Uuid, Vec<i32>)>>,
     hash: DefaultHasher,
-    /// How many notes the group said (none before slice 9f).
+    /// How many notes the group said.
     notes: usize,
     /// Consumer-protocol members come and go too (the group changes kind with them); not in half the runs, which stay classic.
     mixed: bool,

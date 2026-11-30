@@ -10,7 +10,7 @@ use crate::model::{
 };
 use crate::{refusal, validate};
 
-/// Kafka's words for the two configs the form teaches (the broker's table, shortened as the board shortens them).
+/// Kafka's words for the two configs the form teaches (the broker's table, shortened as the form shortens them).
 const CLEANUP_DOC: &str = "The \"delete\" policy (which is the default) will discard old segments when their retention time or size limit has been reached. The \"compact\" policy retains the latest value for each key.";
 const RETENTION_DOC: &str = "The maximum time we will retain a log before we discard old log segments, when using the \"delete\" policy. If set to -1, no time limit is applied.";
 
@@ -40,7 +40,7 @@ pub fn inputs() -> Inputs {
     }
 }
 
-/// The form of the boards: `orders.retry`, 3 partitions, the event log.
+/// The form of the larder: `orders.retry`, 3 partitions, the event log.
 #[must_use]
 pub fn draft_board() -> Draft {
     let (cleanup, retention) = gather::template_values(Template::EventLog);
@@ -133,7 +133,7 @@ pub fn create_topic(draft: Draft, validate_only: bool) -> CreateResult {
     })
 }
 
-/// The refusal of the `topic-create-refused` board: `orders.retry` was made by a client while the form was open.
+/// The refusal of the larder's Create topic: `orders.retry` was made by a client while the form was open.
 #[must_use]
 pub fn refused_board() -> CreateResult {
     refused(

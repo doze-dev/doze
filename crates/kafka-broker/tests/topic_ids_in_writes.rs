@@ -1,6 +1,6 @@
 //! Produce v13 and TxnOffsetCommit v6 name their topics by id (KIP-516), as Kafka 4.4.0 serves them
-//! (`KafkaApis.handleProduceRequest`, `KafkaApis.handleTxnOffsetCommitRequest`; docs/port/behaviours/transactions.md
-//! TX-26, docs/port/behaviours/security.md SEC-334 and SEC-335). The versions below are held alongside: by name, as before.
+//! (`KafkaApis.handleProduceRequest`, `KafkaApis.handleTxnOffsetCommitRequest`). The versions below are held alongside:
+//! by name, as before.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -144,7 +144,7 @@ async fn produce_v13_asks_write_on_the_name_the_id_stands_for_and_an_unknown_id_
     );
 }
 
-/// A transactional Produce of v13 adds its partitions to the transaction as one of v12 does (TX-18), by the name its id
+/// A transactional Produce of v13 adds its partitions to the transaction as one of v12 does, by the name its id
 /// stands for; a partition of an unknown id is added to nothing.
 #[tokio::test]
 async fn a_transactional_produce_of_v13_adds_the_partitions_its_ids_stand_for() {
@@ -224,7 +224,7 @@ fn committed(r: &TxnOffsetCommitResponse) -> Vec<(Uuid, i32, i16)> {
         .collect()
 }
 
-/// v6 stages the offsets of the topic its id stands for, adds the group as v5 does (TX-20), and they are applied when the
+/// v6 stages the offsets of the topic its id stands for, adds the group as v5 does, and they are applied when the
 /// transaction commits; an id that stands for no topic is UNKNOWN_TOPIC_ID, a partition the topic has not
 /// UNKNOWN_TOPIC_OR_PARTITION, and the answer names each topic by the id it was asked by.
 #[tokio::test]

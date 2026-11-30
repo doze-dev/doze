@@ -382,7 +382,7 @@ No limit moved (7,800,000 B, 161 packages): a person lowers them, with the first
 
 ## Phase 11, the module face in the default build (2026-11-14, branch `p11-module`), release, darwin/arm64
 
-`doze-kafka` gained the doze module face (feature `module`, on by default like the console; docs/port/phase11.md): the module
+`doze-kafka` gained the doze module face (feature `module`, on by default like the console): the module
 SDK (`doze-module`, `doze-module-proto`, `doze-os`, `minicbor`, `sha2`, `hex`, `rustix`) and the client half of the Kafka
 messages the module speaks to its own broker with.
 
@@ -1048,7 +1048,7 @@ next core crates that join the CLI (the daemon, the engine, config) will not fit
 duplicate) or a size profile change; this has to be decided before D1 joins the CLI. CI now holds `doze` to 9 MB and
 200 packages (the `weight` job).
 
-**Data control (2026-11-15, `docs/port/data-control.md`).** Measured on darwin arm64 against main at 3636c3d2 built the same day: the
+**Data control (2026-11-15: the Data page, `doze-kafka data`, Empty and Erase).** Measured on darwin arm64 against main at 3636c3d2 built the same day: the
 default build 8,001,424 to 8,167,424 B (+166,000 B), times 1.3747 is 11,227,858 B on ubuntu x86_64, under its 11,549,536 B line; the lean
 build 4,099,056 to 4,198,448 B (+99,392 B), so its CI line rises by that times 1.3747, 5,274,120 to **5,410,754 B**, an estimate until CI
 measures it. No new package in either build (143 unique names before and after in the default, 125 in the lean on Linux): the default
@@ -1326,7 +1326,7 @@ partition and consuming them with the fetch limits at 64 MiB, three runs each): 
 ## Share groups (KIP-932, 2026-11-15), release, darwin/arm64
 
 Measured back to back with `cargo xtask weight doze-kafka`: the tree before share groups (kafka-next with KIP-890, c64f4b76e) and the tree
-with them (docs/port/behaviours/share-groups.md).
+with them.
 
 | | bytes | packages | idle (median of three) |
 |---|---|---|---|

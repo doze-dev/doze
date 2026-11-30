@@ -113,10 +113,10 @@ fn telemetry_apis_are_the_only_extension() {
     }
 }
 
-/// Every profile starts each API where the real broker of its major starts it (debt K2, 2026-11-19): Produce v0 to v2 and
-/// Fetch v0 to v3 carry message formats v0 and v1, converted to and from record batch format v2 (wire.md W38), and the
+/// Every profile starts each API where the real broker of its major starts it: Produce v0 to v2 and
+/// Fetch v0 to v3 carry message formats v0 and v1, converted to and from record batch format v2, and the
 /// versions KIP-896 removed are read again (vendor/kafka-protocol PATCHES.md 5, 7 and 8). Kafka 1.x has only v0 of the three
-/// ACL APIs, of OffsetForLeaderEpoch and of DescribeLogDirs, and every major serves SaslHandshake v0 (raw tokens, SEC-401).
+/// ACL APIs, of OffsetForLeaderEpoch and of DescribeLogDirs, and every major serves SaslHandshake v0 (raw tokens).
 #[test]
 fn every_profile_starts_where_the_real_broker_starts() {
     use kafka_protocol::messages::ApiKey;
@@ -147,28 +147,20 @@ fn every_profile_starts_where_the_real_broker_starts() {
     }
 }
 
-// --- Exact: every recorded API and range is offered as recorded, or is a written-down deviation (W36) ---
+// --- Exact: every recorded API and range is offered as recorded, or is a written-down deviation ---
 
 /// Why a profile differs from the recorded broker of its major, and the row that says so.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Why {
-    /// An inter-broker or controller API that real brokers list on the client listener. Owner's decision, 2026-11-18: they
-    /// stay out; clients never send them, a single node has no other broker, and serving them would only make the list
-    /// match (wire.md W36, debt.md K4).
+    /// An inter-broker or controller API that real brokers list on the client listener. They
+    /// stay out: clients never send them, a single node has no other broker, and serving them would only make the list
+    /// match.
     InterBroker,
 }
 
 use Why::InterBroker as INTER_BROKER;
 
-/// (major, API key, what the profile offers, why) for every difference from the recording. The list as it stood on
-/// main before 2026-11-18 had 16 more: SaslHandshake v0 in all four majors, and v0 of the ACL APIs, OffsetForLeaderEpoch
-/// and DescribeLogDirs in majors 1 to 3 (I2, SEC-D3: served since), and on 2026-11-19 twelve more at Kafka 4, every version
-/// 4.4.0 lists of an API served (K1: Produce 13, Fetch 18, ListOffsets 11, Metadata 13, OffsetCommit and OffsetFetch 10,
-/// FindCoordinator 6, DescribeGroups 6, ApiVersions 5, TxnOffsetCommit 6, DescribeLogDirs 5, DeleteGroups 3, ListTransactions 2),
-/// and on 2026-11-19 the rest but K4 (K2): the floors of Produce, Fetch and the versions KIP-896 removed in majors 1 to 3 and
-/// Produce's at Kafka 4, and the columns of majors 1 to 3 raised to the recorded 1.1, 2.8 and 3.9 (about thirty maxima, and
-/// DescribeCluster and DescribeProducers at 2.8, ConsumerGroupHeartbeat and ConsumerGroupDescribe at 3.9).
-/// (major, API key, what the profile offers, why).
+/// (major, API key, what the profile offers, why) for every difference from the recording.
 type Deviation = (u8, i16, Option<(i16, i16)>, &'static [Why]);
 
 #[rustfmt::skip]

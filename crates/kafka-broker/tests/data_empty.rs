@@ -1,4 +1,4 @@
-//! Empty a topic (docs/port/data-control.md): every record gone and the disk freed now; the topic, its configs and the groups'
+//! Empty a topic: every record gone and the disk freed now; the topic, its configs and the groups'
 //! committed offsets stay, and each partition carries on from its end. Refused while a transaction is under way on it.
 #![allow(
     clippy::unwrap_used,

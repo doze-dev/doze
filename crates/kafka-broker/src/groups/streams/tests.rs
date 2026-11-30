@@ -1,4 +1,4 @@
-//! The streams group's rules, each held by a test that fails without it (docs/port/behaviours/streams-groups.md). The clock
+//! The streams group's rules, each held by a test that fails without it. The clock
 //! is the test's: every step is handed the time, and timers are run by hand.
 
 use std::collections::BTreeMap;

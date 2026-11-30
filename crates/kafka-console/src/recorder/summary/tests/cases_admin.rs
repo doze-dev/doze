@@ -1,4 +1,4 @@
-//! The admin APIs' cases (debt K3): a page of partitions, an election, reassignments, a log move, config resources, a feature
+//! The admin APIs' cases: a page of partitions, an election, reassignments, a log move, config resources, a feature
 //! update, and the four token APIs (whose HMACs and ids are planted, and must not be kept).
 
 use bytes::Bytes;

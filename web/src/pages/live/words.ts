@@ -1,4 +1,4 @@
-// The words of a row, as the classic console says them (pages/live/parts.rs): one place, so every table and Sheet agrees.
+// The words of a row: one place, so every table and Sheet agrees.
 import type { Tone } from "@/components/app/status-dot";
 import type { WireClass } from "@/api/types/WireClass";
 import type { WireRow } from "@/api/types/WireRow";

@@ -1,6 +1,6 @@
-//! Conformance against Confluent's own registry: the scripts the Go edition recorded against cp-schema-registry 7.7.1
-//! (`tests/data/conformance`, copied from doze-kafka's `schemaregistry/testdata/conformance`) are played against this
-//! registry, which must give the same answers. Nothing here is written from memory of what Confluent does.
+//! Conformance against Confluent's own registry: the scripts recorded against cp-schema-registry 7.7.1
+//! (`tests/data/conformance`) are played against this registry, which must give the same answers. Nothing here is
+//! written from memory of what Confluent does.
 //!
 //! Ids are global and keep counting, so each run first registers a throwaway schema to learn the next id (the base) and
 //! removes it; the scripts write `@N` for base+N and the recordings hold ids as offsets from the base.
@@ -37,59 +37,59 @@ struct Step {
     challenge: String,
 }
 
-/// The answers where this registry differs from Confluent's on purpose, as the Go edition lists them ("scenario/step").
+/// The answers where this registry differs from Confluent's on purpose ("scenario/step").
 const GO_DIFFERENCES: &[(&str, &str)] = &[
     (
         "subject-names/12",
-        "Contexts are not offered: GET /contexts lists the default context only, not those Confluent made for :.ctx: and :*: subjects (REG-D3).",
+        "Contexts are not offered: GET /contexts lists the default context only, not those Confluent made for :.ctx: and :*: subjects.",
     ),
     (
         "unserved-routes-and-parameters/1",
-        "Contexts are not offered: GET /contexts lists the default context only (REG-D3).",
+        "Contexts are not offered: GET /contexts lists the default context only.",
     ),
     (
         "unserved-routes-and-parameters/8",
-        "format=serialized on an Avro schema is the stored text, where Confluent answers 500 (REG-D6).",
+        "format=serialized on an Avro schema is the stored text, where Confluent answers 500.",
     ),
     (
         "subject-names/3",
-        "A subject up to 16 KiB is taken; Confluent's HTTP server refuses a path past 8 KiB (REG-D2).",
+        "A subject up to 16 KiB is taken; Confluent's HTTP server refuses a path past 8 KiB.",
     ),
     (
         "subject-names/7",
-        "Contexts are not offered: :.ctx:orders is a subject of that name (REG-D3).",
+        "Contexts are not offered: :.ctx:orders is a subject of that name.",
     ),
     (
         "subject-names/9",
-        "Contexts are not offered: :*: is a subject of that name (REG-D3).",
+        "Contexts are not offered: :*: is a subject of that name.",
     ),
     (
         "large-bodies/2",
-        "A body past 20 MiB is 413, not Confluent's parser's 400 (REG-D4).",
+        "A body past 20 MiB is 413, not Confluent's parser's 400.",
     ),
     (
         "unserved-routes-and-parameters/2",
-        "The metadata endpoints are not served (REG-D5).",
+        "The metadata endpoints are not served.",
     ),
     (
         "unserved-routes-and-parameters/3",
-        "The metadata endpoints are not served (REG-D5).",
+        "The metadata endpoints are not served.",
     ),
     (
         "unserved-routes-and-parameters/12",
-        "A lookup in a soft-deleted subject is its 404, where Confluent answers 500 (REG-D6).",
+        "A lookup in a soft-deleted subject is its 404, where Confluent answers 500.",
     ),
     (
         "basic-authentication/8",
-        "A PUT without credentials is 401 with the JSON error, not an empty body (REG-D7).",
+        "A PUT without credentials is 401 with the JSON error, not an empty body.",
     ),
     (
         "basic-authentication/9",
-        "A DELETE without credentials is 401 with the JSON error (REG-D7).",
+        "A DELETE without credentials is 401 with the JSON error.",
     ),
     (
         "unknown-id/1",
-        "GET /schemas/ids/{unknown}/schema is 404 40403, where Confluent answers 500 (REG-D6).",
+        "GET /schemas/ids/{unknown}/schema is 404 40403, where Confluent answers 500.",
     ),
 ];
 
@@ -222,7 +222,7 @@ fn relativize(path: &str, body: &str, base: u64) -> Value {
 }
 
 /// Compares a recorded answer with ours: the status and challenge exactly; an error by its code and its message (up to
-/// ", details:" for the parser's own words, REG-D27; whole for a 409); anything else whole.
+/// ", details:" for the parser's own words; whole for a 409); anything else whole.
 fn differ(want: &Step, status: u16, got: &Value, challenge: &str) -> Option<String> {
     if want.challenge != challenge {
         return Some(format!(

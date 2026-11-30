@@ -1,4 +1,4 @@
-// The Config tab's dialogs (boards config-edit, -edit-list, -edit-lag, -refused, -refused-value, -saved, -reset): the edit
+// The Config tab's dialogs: the edit
 // dialog in its three shapes with Check (`validate_only`) and Save, what the broker answered in the same dialog (saved,
 // would take it, refused in Kafka's words with what would pass), and Reset.
 import { useMutation, useQueryClient } from "@tanstack/react-query";

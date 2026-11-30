@@ -1,4 +1,4 @@
-//! `doze-kafka data` against the real binary (docs/port/data-control.md): while the broker runs it reads the files alone and
+//! `doze-kafka data` against the real binary: while the broker runs it reads the files alone and
 //! refuses to act; stopped, it empties a topic so that the broker comes back with the topic and its next offset, and erases
 //! everything once `--yes` is given.
 

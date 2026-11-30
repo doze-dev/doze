@@ -77,7 +77,7 @@ impl<F: Fs> Broker<F> {
             .map(|n| WireName(StrBytes::from_string(n)));
         let Some(topic) = found else {
             // By id Kafka says so in its own words (`ReplicationControlManager.deleteTopic`); by name it is a topic-partition
-            // that is not hosted. (Neither a name nor an id is INVALID_REQUEST there: SEC-D17.)
+            // that is not hosted. (Neither a name nor an id is INVALID_REQUEST there.)
             if target.name.is_none() && !target.id.is_nil() {
                 r.error_code = ResponseError::UnknownTopicId.code();
                 r.error_message = Some(StrBytes::from_static_str(UNKNOWN_ID_WORDS));

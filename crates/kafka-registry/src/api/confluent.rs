@@ -63,7 +63,7 @@ pub(crate) fn answer(
 ) -> Result<Response, RegistryError> {
     match route {
         Route::Root => Ok(Response::ok(&BTreeMap::<String, String>::new())),
-        // The default context only: contexts are not offered (REG-D3), and Confluent lists this one with none made.
+        // The default context only: contexts are not offered, and Confluent lists this one with none made.
         Route::Contexts => Ok(Response::ok(&["."])),
         Route::Schemas
         | Route::Types

@@ -157,7 +157,7 @@ fn refused(data: &Path, flags: &[&str]) -> String {
 
 #[test]
 fn a_secured_broker_with_no_user_anywhere_is_refused_and_one_with_stored_users_starts() {
-    // SEC-176: there is no flag to start with nobody able to log in.
+    // There is no flag to start with nobody able to log in.
     let data = scratch("users-empty");
     let secured = ["--sasl-mechanisms", "SCRAM-SHA-256"];
     let said = refused(&data, &secured);
@@ -169,7 +169,7 @@ fn a_secured_broker_with_no_user_anywhere_is_refused_and_one_with_stored_users_s
         "nothing was created: {said}"
     );
     assert!(!refused(&data, &["--sasl-allow-empty-users"]).contains("no credentials"));
-    // A broker without SASL makes a user over the API (SEC-D51) and then the database holds one.
+    // A broker without SASL makes a user over the API and then the database holds one.
     let mut open = start_with(&data, &["--acl-default", "allow"]);
     let req = make_user("carol", "carol-stored-planted");
     let made: AlterUserScramCredentialsResponse = call(
@@ -202,7 +202,7 @@ fn a_secured_broker_with_no_user_anywhere_is_refused_and_one_with_stored_users_s
 
 #[test]
 fn the_metadata_database_is_owner_only_and_an_open_one_from_an_earlier_build_is_narrowed() {
-    // SEC-193: the file holds the SCRAM salts and keys.
+    // The file holds the SCRAM salts and keys.
     let data = scratch("db-mode");
     let path = data.join("meta.redb");
     let mode = || std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;

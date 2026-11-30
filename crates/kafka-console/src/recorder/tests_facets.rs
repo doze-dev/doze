@@ -57,7 +57,7 @@ fn each_option_counts_the_rows_it_would_leave_among_the_other_filters() {
     );
 }
 
-/// Live's Clients figure is the Clients sheet's (CON-1344): a client is a `client.id` with a connection open; its
+/// Live's Clients figure is the Clients sheet's: a client is a `client.id` with a connection open; its
 /// connections are counted apart.
 #[test]
 fn live_counts_clients_as_the_clients_sheet_does() {

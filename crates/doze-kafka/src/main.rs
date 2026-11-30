@@ -42,14 +42,14 @@ fn parse() -> (cli::Args, run::Flags) {
 fn main() -> std::process::ExitCode {
     // A flush on macOS is fsync(2), not F_FULLFSYNC: it keeps a write through a crash of the broker or of macOS and does not
     // empty the drive's cache for every program on the machine once per acks=all produce. A power cut can lose what the
-    // drive had not yet written (weight.md, "A flush per produce on macOS"; the owner's call, 2026-11-26).
+    // drive had not yet written (weight.md, "A flush per produce on macOS").
     kafka_storage::fs::full_flush(false);
-    // Started by doze as its kafka module (`kafka-plugin`), or as `doze-kafka module`: docs/port/phase11.md.
+    // Started by doze as its kafka module (`kafka-plugin`), or as `doze-kafka module`.
     #[cfg(feature = "module")]
     if module::invoked() {
         return module::run();
     }
-    // `doze-kafka data`: what is using the disk, and giving it back (docs/port/data-control.md).
+    // `doze-kafka data`: what is using the disk, and giving it back.
     if data::invoked() {
         return data::run();
     }
@@ -149,14 +149,12 @@ fn warn_ignored(args: &cli::Args) {
                 "{flag} is accepted and ignored: this build has no console (it is built without the `console` feature)"
             );
         } else {
-            tracing::warn!(
-                "{flag} is accepted and ignored: that part of doze-kafka is not in this edition yet"
-            );
+            tracing::warn!("{flag} is accepted and ignored");
         }
     }
 }
 
-/// The console's address is had before anything is created, the data directory and its lock file included (SEC-247): one the
+/// The console's address is had before anything is created, the data directory and its lock file included: one the
 /// operator chose that cannot be bound stops the start with exit 2, as every start that cannot be honoured does.
 #[cfg(feature = "console")]
 fn bind_console(runtime: &tokio::runtime::Runtime, settings: &cli::Settings) -> run::ConsoleBound {

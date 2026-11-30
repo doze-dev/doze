@@ -1,4 +1,4 @@
-// Data (docs/port/data-control.md): what is using the disk and why, and the ways to give it back. The page is a snapshot that
+// Data: what is using the disk and why, and the ways to give it back. The page is a snapshot that
 // follows the RefreshControl; each look also measures how fast each topic grows (nothing measures it while no page looks).
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { EraserIcon, RotateCcwIcon, TerminalIcon } from "lucide-react";

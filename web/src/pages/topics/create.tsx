@@ -1,4 +1,4 @@
-// Create topic (boards topic-create, -config, -review, -refused, topic-created): a page with three steps (shadcn Tabs as a
+// Create topic: a page with three steps (shadcn Tabs as a
 // stepper, the step in the address), react-hook-form with a zod schema for what can be told at once, and, as the person
 // types, the server's own checks: the form view (the name taken or colliding, the limits, the call and the terminal
 // command), then the same CreateTopics with `validate_only` once nothing is wrong, whose answer is Kafka's.
@@ -51,7 +51,7 @@ const STEPS: { id: CreateStep; label: string }[] = [
   { id: "config", label: "Configuration" },
   { id: "review", label: "Review and create" },
 ];
-// The sentence under the title for each step (the classic page's words).
+// The sentence under the title for each step.
 const SUBS: Record<CreateStep, string> = {
   name: "Three steps. The call on the right is the one that will be sent; it changes as you type.",
   config: "What the topic does with old records. Kafka's own sentence, the default and when it takes effect sit under each field.",

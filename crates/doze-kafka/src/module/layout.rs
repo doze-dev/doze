@@ -37,7 +37,7 @@ fn row(children: Vec<Node>) -> Node {
     }
 }
 
-/// The console: the Go module's panels and web console, the tree's panel, and the two tabs.
+/// The console: the admin panels and web console, the tree's panel, and the two tabs.
 pub(crate) fn console() -> ConsoleSpec {
     let mut c = admin::console();
     c.panels.push(Panel {

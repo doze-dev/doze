@@ -10,7 +10,7 @@ import (
 
 // Which offsets of a classic group with members the retention looks at, when it cannot
 // tell what the group reads: in a rebalance, a protocol type other than "consumer", a
-// subscription it cannot read (GRP-19).
+// subscription it cannot read.
 
 func init() {
 	Scenarios = append(Scenarios,

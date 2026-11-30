@@ -7,7 +7,7 @@
 //!
 //! A row's versions are what the recorded broker of each Kafka major lists, exactly: Kafka 1.1, 2.8, 3.9 and 4.4.0, the
 //! newest release of each major there is a recording of, which is the release each `--kafka-version` stands for (held to
-//! the recording, floors and maxima, by `tests/recorded_api_versions.rs`; debt K1 and K2, closed 2026-11-19). The Kafka 4
+//! the recording, floors and maxima, by `tests/recorded_api_versions.rs`). The Kafka 4
 //! column starts where Kafka 4 starts: it removed the oldest versions of nine APIs (KIP-896), and lists Produce from v0 while
 //! it reads it only from v3 ([`Profile::check`](crate::profile::Profile::check)). A version Kafka marks unstable (`unstable
 //! from` on its line) is in the column but offered only as Kafka offers it, with `unstable.api.versions.enable`
@@ -15,7 +15,7 @@
 //!
 //! The log stores record batch format v2 only. Produce v0 to v2 and Fetch v0 to v3 carry the older message formats (v0 and
 //! v1): the broker converts them, up on the way in and down on the way out, as Kafka does (`batch::legacy`). SaslHandshake
-//! v0 means "raw tokens follow" (KIP-43 framing, served: SEC-401).
+//! v0 means "raw tokens follow" (KIP-43 framing, served).
 
 use bytes::{Bytes, BytesMut};
 use kafka_protocol::messages::{
@@ -239,7 +239,7 @@ served_apis! {
     AlterClientQuotas(AlterClientQuotasRequest, AlterClientQuotasResponse) [NONE, v(0, 1), v(0, 1), v(0, 1)];
     GetTelemetrySubscriptions(GetTelemetrySubscriptionsRequest, GetTelemetrySubscriptionsResponse) [NONE, NONE, NONE, v(0, 0)], when Telemetry;
     PushTelemetry(PushTelemetryRequest, PushTelemetryResponse) [NONE, NONE, NONE, v(0, 0)], when Telemetry;
-    // The admin APIs of debt K3, at the recorded brokers' versions. A single node has one replica of every partition, so
+    // The admin APIs, at the recorded brokers' versions. A single node has one replica of every partition, so
     // leader elections and reassignments have nothing to move; delegation tokens need SASL and a secret key, as in Kafka.
     AlterReplicaLogDirs(AlterReplicaLogDirsRequest, AlterReplicaLogDirsResponse) [v(0, 0), v(0, 2), v(0, 2), v(1, 2)];
     CreateDelegationToken(CreateDelegationTokenRequest, CreateDelegationTokenResponse in Box) [v(0, 0), v(0, 2), v(0, 3), v(1, 3)];

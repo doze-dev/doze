@@ -1,6 +1,6 @@
 //! The one condition Home draws as needing someone: a transaction close to its timeout.
 //!
-//! "Close" is two thirds of the timeout gone, which the board's own example (41 s of 60 s) meets. The coordinator aborts
+//! "Close" is two thirds of the timeout gone (41 s of 60 s is close). The coordinator aborts
 //! a transaction at its timeout and fences the producer, so this is the last stretch in which a person can act.
 //! It is judged on what the protocol says (ListTransactions, DescribeTransactions), and the held-back figure on what a
 //! `read_committed` consumer would be told (ListOffsets).
@@ -129,7 +129,7 @@ mod tests {
 
     #[test]
     fn two_thirds_of_the_timeout_is_close() {
-        // The board's example: 41 s of 60 s.
+        // The larder's example: 41 s of 60 s.
         assert!(near_timeout(41_000, 60_000));
         assert!(near_timeout(40_000, 60_000));
         assert!(!near_timeout(39_999, 60_000));

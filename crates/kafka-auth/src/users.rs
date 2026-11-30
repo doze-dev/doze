@@ -6,7 +6,7 @@
 //! behind an `ArcSwap`, swapped whole after each change, so a login loads it with one atomic load and never waits.
 //!
 //! A name in both is the bootstrap user's, for every mechanism: the stored entries under that name are shadowed,
-//! never consulted (deviation SEC-D50). PLAIN reads the bootstrap layer only, because a stored SCRAM verifier
+//! never consulted (a deliberate deviation). PLAIN reads the bootstrap layer only, because a stored SCRAM verifier
 //! cannot give a password back.
 
 use std::collections::BTreeMap;
@@ -115,7 +115,7 @@ impl Users {
     ) -> Result<Self, CredentialsError> {
         let kinds: Vec<Kind> = mechanisms.iter().filter_map(|&m| Kind::of(m)).collect();
         let derived = credentials.with_scram(&kinds)?;
-        // Only PLAIN needs a password once the verifiers are made: without it none is kept (SEC-D59).
+        // Only PLAIN needs a password once the verifiers are made: without it none is kept.
         let kept = if mechanisms.contains(&Mechanism::Plain) {
             derived
         } else {

@@ -10,7 +10,7 @@ pub(super) struct ByType {
     /// LITERAL ACLs by the name they have (`*` among them).
     pub(super) literal: HashMap<String, Vec<Acl>>,
     /// PREFIXED ACLs by the prefix they have. A check looks up only the prefixes of the name it is given whose
-    /// length some ACL has (`prefix_lengths`), so it never scans the PREFIXED ACLs of the type (SEC-400).
+    /// length some ACL has (`prefix_lengths`), so it never scans the PREFIXED ACLs of the type.
     pub(super) prefixed: HashMap<String, Vec<Acl>>,
     /// The distinct lengths in bytes of the prefixes in `prefixed`, shortest first.
     pub(super) prefix_lengths: Vec<usize>,

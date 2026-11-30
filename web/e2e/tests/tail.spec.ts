@@ -1,7 +1,7 @@
-// The Live tail page (`/tail`, CON-1580 to CON-1585) against the real binary with real traffic written through the Kafka
+// The Live tail page (`/tail`) against the real binary with real traffic written through the Kafka
 // protocol: chosen from a topic or a group or by a pattern, several topics merged, filters applied by the server, held while
-// the person reads, paused and resumed from its cursor, a record opened in the Sheet, copied as a command. The numbers the
-// live design asks of a tail (CON-809: nothing before a person asks, at most a batch a pace, no row rewritten, nothing on
+// the person reads, paused and resumed from its cursor, a record opened in the Sheet, copied as a command. The numbers a calm
+// tail must meet (nothing before a person asks, at most a batch a pace, no row rewritten, nothing on
 // screen moving, a reconnect with no row twice and none missed) are measured here, in all three browsers.
 import { spawn, type ChildProcess } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";

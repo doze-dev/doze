@@ -1,4 +1,4 @@
-//! The console's own principal, `User:__console` (SEC-240 to SEC-243): a super user of every broker, and nobody else can
+//! The console's own principal, `User:__console`: a super user of every broker, and nobody else can
 //! be it: no credential may be made for the name, and a stored one is never put in force.
 #![allow(
     clippy::unwrap_used,

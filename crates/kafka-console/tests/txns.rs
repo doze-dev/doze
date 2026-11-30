@@ -1,4 +1,4 @@
-//! Home must see every open transaction (audit A1): a real broker with many transactions open, the ones near their
+//! Home must see every open transaction: a real broker with many transactions open, the ones near their
 //! timeout last in the order the broker lists them, and the page must still say they need someone. Where it has to stop
 //! looking it says so, and never "Nothing needs you" for transactions it did not look at.
 #![allow(

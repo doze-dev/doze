@@ -1,4 +1,4 @@
-//! J127: what the Config tab's answers carry, value by value, over a real broker in this process: a topic's cleanup and
+//! What the Config tab's answers carry, value by value, over a real broker in this process: a topic's cleanup and
 //! retention on the topics list and the topic, the rows' allowed values, the edit dialog's input, pace and teaching, what a
 //! form misses, a check's before and after, a save's before and now, and a refusal's ways out (what would pass, and what
 //! Kafka says to the other samples). The mutation run over `gather/config*.rs` found each of these unchecked.

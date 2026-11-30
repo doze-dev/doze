@@ -35,7 +35,7 @@ export function parseEvents(buffer: string): { events: SseEvent[]; rest: string 
 export async function streamEvents(path: string, on: (e: SseEvent) => void, signal: AbortSignal, lastEventId?: string): Promise<void> {
   const headers = new Headers({ "X-Console": "1", Accept: "text/event-stream" });
   if (lastEventId) headers.set("Last-Event-ID", lastEventId);
-  // A page being left opens no stream (lib/leaving.ts, J500).
+  // A page being left opens no stream (lib/leaving.ts).
   await untilStaying(signal);
   const res = await fetch(`${basePath}${path}`, { headers, credentials: "same-origin", signal, cache: "no-store" });
   if (!res.ok || !res.body) {

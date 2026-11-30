@@ -1,4 +1,4 @@
-// A partition's Log (boards topic-log, log-planner, log-retention, log-empty, log-compact-now; classic pages/log/*): the
+// A partition's Log: the
 // ruler of offsets with the gaps compaction left, the planner's or retention's rules with this partition's numbers, the last
 // round or pass, the deletions kept, durability, the segments, the other logs; and the Lab's Compact now in a Dialog.
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
@@ -276,7 +276,7 @@ function PlannerCards({ r, c }: { r: LogResponse; c: LogCompaction }) {
   const due = c.planner.due;
   return (
     <div className="mt-8 grid gap-4 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
-      <Card title={due ? "Will the cleaner take it?" : "Why it waits"} word={cleanerWord(c)} lede={due ? "The planner's rules, as Kafka's cleaner reads them (CMP-1), with this partition's numbers." : "The same rules as for a log that is due, one of them failing."} data-testid="planner">
+      <Card title={due ? "Will the cleaner take it?" : "Why it waits"} word={cleanerWord(c)} lede={due ? "The planner's rules, as Kafka's cleaner reads them, with this partition's numbers." : "The same rules as for a log that is due, one of them failing."} data-testid="planner">
         <Rules rules={r.rules} />
         {due && r.would_rewrite.length > 0 && (
           <p className="mt-4 border-t pt-4 text-[13.5px]">

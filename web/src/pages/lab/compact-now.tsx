@@ -1,5 +1,5 @@
 // Compact now: run the cleaner's real round on one partition at once, with the planner's verdict first. The Log tab of a topic
-// (slice R1a) mounts `CompactNowDialog`; the Lab's rehearsal dialog uses `CompactNowBody`.
+// mounts `CompactNowDialog`; the Lab's rehearsal dialog uses `CompactNowBody`.
 import { useQueryClient } from "@tanstack/react-query";
 import { BrushCleaningIcon, CircleCheckIcon } from "lucide-react";
 import { useState } from "react";

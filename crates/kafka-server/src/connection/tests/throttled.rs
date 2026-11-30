@@ -1,5 +1,5 @@
 //! A client over a quota (KIP-219): its answer comes at once with the throttle time, and nothing more is read from it until the
-//! throttle is over (behaviours QT-11). Time is paused, so the waits cost nothing.
+//! throttle is over. Time is paused, so the waits cost nothing.
 
 use kafka_broker::{Caller, Outcome};
 use kafka_wire::api::{Request, Response};

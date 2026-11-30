@@ -1,4 +1,4 @@
-//! `doze-kafka data`: what is using the disk, and giving it back, from the command line (docs/port/data-control.md).
+//! `doze-kafka data`: what is using the disk, and giving it back, from the command line.
 //!
 //! - `doze-kafka data` says what the data directory holds. With the broker stopped it opens the directory as the broker does
 //!   (taking its lock) and says each topic's size and why; while the broker runs it reads the files alone, opening nothing

@@ -44,7 +44,7 @@ fn codes<T>(results: &[T], code: impl Fn(&T) -> i16) -> Vec<i16> {
 async fn a_caller_with_nothing_on_the_cluster_is_refused_with_31_everywhere() {
     let rig = rig_with(closed_world);
     let alice = user("alice");
-    // Each with Kafka's text, `Request <the request> needs <OP> permission.` (recorded authz-matrix; SEC-404).
+    // Each with Kafka's text, `Request <the request> needs <OP> permission.` (recorded authz-matrix).
     let needs = |m: &Option<StrBytes>, op: &str| {
         let m = m.as_deref().unwrap_or_default();
         m.starts_with("Request Request(") && m.ends_with(&format!(") needs {op} permission."))

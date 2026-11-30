@@ -1,4 +1,4 @@
-//! Add partitions, Delete records and Delete topic of the React console (slice R1b); the answers as `topic_writes` says them.
+//! Add partitions, Delete records and Delete topic of the React console; the answers as `topic_writes` says them.
 
 use axum::Router;
 use axum::body::Bytes;
@@ -181,7 +181,7 @@ async fn records(State(s): State<Shared>, Path(topic): Path<String>, body: Bytes
     }
 }
 
-// ---- Empty (CON-1590) --------------------------------------------------------------------------------------------
+// ---- Empty -------------------------------------------------------------------------------------------------------
 
 /// `GET /api/v1/topics/{topic}/empty`: what Empty removes, who falls below the new start, what stays.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

@@ -1,7 +1,7 @@
-//! The Topics API over a real broker with hostile records and names, and on an ACL-on broker (the rules CON-113 and CON-114
-//! that drove the server-rendered pages before R5): every byte a record carries comes back as text with its controls written
-//! out and a long one cut, the longest legal name is one path segment, and a principal is refused a read in Kafka's words.
-//! The React pages render that text as text (`web/e2e/tests/hostile.spec.ts`).
+//! The Topics API over a real broker with hostile records and names, and on an ACL-on broker: every byte a record carries
+//! comes back as text with its controls written out and a long one cut, the longest legal name is one path segment, and a
+//! principal is refused a read in Kafka's words. The React pages render that text as text
+//! (`web/e2e/tests/hostile.spec.ts`).
 #![allow(
     clippy::too_many_lines,
     clippy::unwrap_used,
@@ -38,7 +38,7 @@ fn strings<'a>(v: &'a Value, out: &mut Vec<&'a str>) {
     }
 }
 
-/// CON-113: a record's key, value, header names and values, and a topic name of every legal character and 249 bytes come
+/// A record's key, value, header names and values, and a topic name of every legal character and 249 bytes come
 /// back from every Topics answer as text: no bidirectional control, no NUL, no BOM, no line separator (each is written out as
 /// `⟨U+…⟩`), a markup payload is the same characters (the page renders text, never markup), and a 100 KB line is cut at 64 KiB
 /// with its size said.
@@ -139,7 +139,7 @@ fn listed(v: &Value) -> Vec<String> {
         .collect()
 }
 
-/// CON-114: on an ACL-on broker a principal that may describe a topic but not read it is listed the topic and refused the
+/// On an ACL-on broker a principal that may describe a topic but not read it is listed the topic and refused the
 /// read in Kafka's name and number (TOPIC_AUTHORIZATION_FAILED, 29); one that may not describe it is told no such topic; one
 /// with no right at all sees an empty broker; the console itself reads everything.
 #[tokio::test]

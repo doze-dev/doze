@@ -1,4 +1,4 @@
-// Screenshots of the Groups pages (R2) in Firefox and WebKit (and Chromium with `all`) at 1440 and 1024, for a person to
+// Screenshots of the Groups pages in Firefox and WebKit (and Chromium with `all`) at 1440 and 1024, for a person to
 // look at. Against a console serving a broker with traffic (the demo workload has fulfilment, analytics, payments-workers).
 //   bun --bun shots-groups.ts <console url> <out dir> [all]
 import { chromium, firefox, webkit } from "@playwright/test";

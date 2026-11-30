@@ -1,4 +1,4 @@
-//! The start-up rule on where the console is served (SEC-188, SEC-189): the console is never a wider door than the broker.
+//! The start-up rule on where the console is served: the console is never a wider door than the broker.
 
 use super::*;
 
@@ -40,7 +40,7 @@ const BEYOND: [&str; 5] = [
 #[test]
 fn each_guard_of_the_broker_alone_refuses_a_console_beyond_loopback_and_says_what_it_would_expose()
 {
-    // SEC-243: the console is never a wider door than the broker. Each guard alone, with Kafka itself on every interface.
+    // The console is never a wider door than the broker. Each guard alone, with Kafka itself on every interface.
     let open = ["--listen", "0.0.0.0:9092"];
     let sasl_alone = ["--sasl-mechanisms", "PLAIN", "--sasl-user", "u:pw-planted"];
     for addr in BEYOND {

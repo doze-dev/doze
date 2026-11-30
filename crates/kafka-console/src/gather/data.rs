@@ -1,5 +1,5 @@
 //! The Data page from the broker: its usage of the data directory, the transactions under way, the groups that read each
-//! topic, and the growth the console's own looks measure (docs/port/data-control.md).
+//! topic, and the growth the console's own looks measure.
 
 use kafka_broker::{DataRefusal, DataUsage, TopicUsage};
 

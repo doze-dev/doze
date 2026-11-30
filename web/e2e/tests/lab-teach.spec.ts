@@ -1,4 +1,4 @@
-// The Lab teaches (CON-1370 to CON-1375): How the Lab works shows on a first visit and stays folded once read; each recipe fills
+// The Lab teaches: How the Lab works shows on a first visit and stays folded once read; each recipe fills
 // the New rehearsal dialog with the broker's own names and Start makes the rule it says; the preview sentence follows the form;
 // a rule's "See its requests on Live" lands on Live filtered to its lab tag; Stop all ends every rule.
 import type { Page } from "@playwright/test";

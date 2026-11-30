@@ -1,4 +1,4 @@
-//! STR-20 to STR-27: a topology against the topics there are (Kafka's `InternalTopicManager`).
+//! A topology against the topics there are (Kafka's `InternalTopicManager`).
 
 use super::super::topology::{
     Copartition, INCORRECTLY_PARTITIONED_TOPICS, MISSING_INTERNAL_TOPICS, MISSING_SOURCE_TOPICS,

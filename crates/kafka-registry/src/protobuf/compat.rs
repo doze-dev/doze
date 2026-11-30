@@ -3,8 +3,7 @@
 //! removed; it may not change to a type that is not wire-compatible, nor to another message, nor (where the syntax
 //! writes labels) between optional, required and repeated for numbers. Removing a message or changing the package
 //! breaks readers; enums and services are not examined. Held to Confluent's verdicts and sentences for every pair of
-//! the recorded corpus (`tests/data/compat/protobuf.json`, `protobuf-reasons.json`), as the Go edition's
-//! `protocompat.go` was.
+//! the recorded corpus (`tests/data/compat/protobuf.json`, `protobuf-reasons.json`).
 
 use std::collections::BTreeMap;
 

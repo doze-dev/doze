@@ -264,7 +264,7 @@ fn sasl<F: Fs>(
 
 /// A raw SASL token, the frame after a SaslHandshake v0 (or after the server's first raw reply): judged, and the
 /// mechanism's reply written back as a size-prefixed frame of its own. A refusal writes nothing: the connection is
-/// closed, after the failed-login delay for a failed login (SEC-401). Raw frames have no header, so no observer
+/// closed, after the failed-login delay for a failed login. Raw frames have no header, so no observer
 /// is told of them.
 pub(super) async fn raw_token<S: AsyncRead + AsyncWrite + Unpin, F: Fs>(
     stream: &mut S,
@@ -343,7 +343,7 @@ fn open(id: i32, version: i16, response: Response) -> Answer {
     }
 }
 
-/// Waits the failed-login delay before a refusal is answered (SEC-192); a stop does not wait for it.
+/// Waits the failed-login delay before a refusal is answered; a stop does not wait for it.
 async fn failed_login_delay<F: Fs>(ctx: &Context<F>, stop: &CancellationToken) -> Result<(), End> {
     let wait = ctx.timeouts.failed_login.min(MOST_FAILED_LOGIN_DELAY);
     if wait.is_zero() {
@@ -358,7 +358,7 @@ async fn failed_login_delay<F: Fs>(ctx: &Context<F>, stop: &CancellationToken) -
 /// How long a refused client has to close its side after the server has shut down its own.
 const LINGER: Duration = Duration::from_millis(250);
 
-/// Ends the stream cleanly after a refusal was written, so the client reads the answer and not a reset (SEC-195).
+/// Ends the stream cleanly after a refusal was written, so the client reads the answer and not a reset.
 ///
 /// The server's side is shut down first, so the client sees the end at once. Then what the client sent behind the
 /// refusal is read and thrown away until it closes its side or [`LINGER`] is over: closing a socket that still holds

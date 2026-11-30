@@ -1,6 +1,5 @@
-//! The API's own rules, ported from the Go edition's `hostguard_test.go`, `api_log_test.go`, `bounds_test.go`,
-//! `limits_exact_test.go` and `doze_ext_test.go` (the oracle's answers kept). The Go edition also answers to every name
-//! under `.doze`; this edition answers to the names the operator lists (REG-D8), so those cases are not here.
+//! The API's own rules: the host guard, the request log, the bounds and exact limits, and doze's extensions. The API
+//! answers to the names the operator lists, with no special case for `.doze`.
 
 use std::sync::Arc;
 use std::time::Duration;

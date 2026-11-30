@@ -1,4 +1,4 @@
-//! Slice R1b: the JSON API of the topic writes over a real broker in this process. Every write is the
+//! The JSON API of the topic writes over a real broker in this process. Every write is the
 //! protocol request the classic forms send; a refusal is `{outcome: "refused", code, message, detail}` with Kafka's error name and the broker's
 //! sentence; the form GETs change nothing; a POST without the same-origin proof is refused.
 #![allow(
@@ -19,7 +19,7 @@ use support::{HOST, send};
 use support_api::{api, get, post};
 use support_write::world;
 
-/// CON-1150, CON-1151: Create topic: the form view says what is wrong (taken, colliding) before anything is sent; Check only
+/// Create topic: the form view says what is wrong (taken, colliding) before anything is sent; Check only
 /// makes nothing; Create makes the topic; a name taken since is Kafka's TOPIC_ALREADY_EXISTS with its sentence.
 #[tokio::test]
 async fn create_topic_checks_makes_and_is_refused_in_kafkas_words() {
@@ -87,7 +87,7 @@ async fn create_topic_checks_makes_and_is_refused_in_kafkas_words() {
     w.stop().await;
 }
 
-/// CON-1152, CON-1153: Produce: the form GET draws the call for what was typed and writes nothing; a keyed record lands
+/// Produce: the form GET draws the call for what was typed and writes nothing; a keyed record lands
 /// at the offset the log chose; a keyless one to a compacted topic is INVALID_RECORD with the key field's sentence.
 #[tokio::test]
 async fn produce_writes_one_record_and_a_keyless_one_to_a_compacted_topic_is_refused() {
@@ -163,7 +163,7 @@ async fn produce_writes_one_record_and_a_keyless_one_to_a_compacted_topic_is_ref
     w.stop().await;
 }
 
-/// CON-1154, CON-1155, CON-1156: Add partitions raises the count and fewer is INVALID_PARTITIONS; Delete records moves the
+/// Add partitions raises the count and fewer is INVALID_PARTITIONS; Delete records moves the
 /// log start and is POLICY_VIOLATION on a topic that only compacts; Delete topic needs the name typed, then the topic is gone.
 #[tokio::test]
 async fn add_partitions_delete_records_and_delete_topic() {
@@ -262,7 +262,7 @@ async fn add_partitions_delete_records_and_delete_topic() {
     w.stop().await;
 }
 
-/// CON-1160: a write without the same-origin proof is refused before anything is sent.
+/// A write without the same-origin proof is refused before anything is sent.
 #[tokio::test]
 async fn a_write_without_the_same_origin_proof_is_refused() {
     let w = world("api-proof", |_, _| {}).await;

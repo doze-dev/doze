@@ -1,6 +1,6 @@
-//! The "larder" world of the Log and Producers boards as view-models: `inventory.levels` (compacted, due), `customer.profiles`
-//! (compacted, not due), `orders` (deletes by age, with an open transaction) and `orders.dlq` (empty). Used by the tests and by
-//! the `boards` example. The headline numbers are checked against the boards' text by `tests/boards_log.rs`.
+//! The "larder" world of the Log and Producers pages as view-models: `inventory.levels` (compacted, due),
+//! `customer.profiles` (compacted, not due), `orders` (deletes by age, with an open transaction) and `orders.dlq`
+//! (empty). Used by the tests.
 
 use crate::format::parse_time;
 use crate::model::{
@@ -25,7 +25,7 @@ fn tenths(n: u64) -> u64 {
     (n * MIB).div_ceil(10)
 }
 
-/// `kept` per cent of the offsets stay: the rest are removed in seven even chunks, as the board hatches them.
+/// `kept` per cent of the offsets stay: the rest are removed in seven even chunks, as the ruler hatches them.
 fn gaps(base: i64, span: i64, kept: i64) -> Vec<(i64, i64)> {
     let removed = span * (100 - kept) / 100;
     let each = removed / 7;

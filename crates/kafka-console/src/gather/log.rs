@@ -245,7 +245,7 @@ fn story(files: Option<&kafka_broker::PartitionFiles>) -> u8 {
     }
 }
 
-/// The other logs with a story first (J244): of the first [`MOST_WEIGHED`] other topics, the [`MOST_OTHERS`] whose files
+/// The other logs with a story first: of the first [`MOST_WEIGHED`] other topics, the [`MOST_OTHERS`] whose files
 /// say the most, by name within a kind.
 async fn others(b: &Backend, topic: &str) -> Vec<LogOther> {
     let all = meta::all(b).await.unwrap_or_default();

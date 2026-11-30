@@ -1,5 +1,5 @@
 //! The client snippets of the Connect page, with the real address in them. The clients, their order and their code are
-//! the board's (`connect`); only the address is data.
+//! fixed; only the address is data.
 
 use crate::model::{ClientSnippet, Tok};
 

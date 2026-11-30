@@ -1,5 +1,5 @@
-//! Which Metadata entries carry the authorized-operations bits, and where the entries go. Source: `KafkaApis.scala` 973-985
-//! (SEC-214, SEC-215, SEC-D83): the bits are set on `topicMetadata` only; the entries refused for CREATE or DESCRIBE and the topic ids
+//! Which Metadata entries carry the authorized-operations bits, and where the entries go. Source: `KafkaApis.scala` 973-985:
+//! the bits are set on `topicMetadata` only; the entries refused for CREATE or DESCRIBE and the topic ids
 //! nobody knows are added afterwards (the unknown ids ahead of everything, the refused ones at the end) and keep the schema's
 //! default.
 #![allow(
@@ -53,7 +53,7 @@ fn by_id(id: Uuid) -> MetadataRequestTopic {
     t
 }
 
-/// The auditor's reproduction: READ allowed and DESCRIBE denied: the entry is 29 and has no bits.
+/// READ allowed and DESCRIBE denied: the entry is 29 and has no bits.
 #[tokio::test]
 async fn an_entry_refused_for_describe_keeps_the_default_authorized_operations() {
     let rig = rig_with_topics(&["t"]).await;

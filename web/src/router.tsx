@@ -68,13 +68,13 @@ const connect = createRoute({
 // The gallery (and react-hook-form and zod with it) is its own chunk: fetched only when someone opens it.
 const gallery = createRoute({ getParentRoute: () => root, path: "/gallery", validateSearch: gallerySearch, component: lazyRouteComponent(() => import("@/pages/gallery"), "GalleryPage") });
 
-// Live (R3): the tape, its tail and its Sheets; the page a new client lands on. Their own chunk, fetched when opened.
+// Live: the tape, its tail and its Sheets; the page a new client lands on. Their own chunk, fetched when opened.
 const live = createRoute({ getParentRoute: () => root, path: "/live", validateSearch: liveSearch, component: lazyRouteComponent(() => import("@/pages/live/live"), "LivePage") });
-// The Live tail page (CON-1580): several topics, one stream. Its own chunk.
+// The Live tail page: several topics, one stream. Its own chunk.
 const tailPage = createRoute({ getParentRoute: () => root, path: "/tail", validateSearch: tailSearch, component: lazyRouteComponent(() => import("@/pages/tail/tail"), "TailPage") });
 const firstRequest = createRoute({ getParentRoute: () => root, path: "/connect/first-request", component: lazyRouteComponent(() => import("@/pages/live/first-request"), "FirstRequestPage") });
 
-// R1a: the Topics pages, one lazily loaded chunk (pages/topics/pages.ts). The frame is a layout route; each tab is a child.
+// The Topics pages, one lazily loaded chunk (pages/topics/pages.ts). The frame is a layout route; each tab is a child.
 const topicsPage = (name: keyof typeof import("@/pages/topics/pages")) => lazyRouteComponent(() => import("@/pages/topics/pages"), name);
 const topics = createRoute({ getParentRoute: () => root, path: "/topics", validateSearch: topicsSearch, component: topicsPage("TopicsPage") });
 const topic = createRoute({ getParentRoute: () => root, path: "/topics/$topic", validateSearch: topicSearch, component: topicsPage("TopicLayout") });
@@ -83,7 +83,7 @@ const topicMessages = createRoute({ getParentRoute: () => topic, path: "/message
 const topicPartitions = createRoute({ getParentRoute: () => topic, path: "/partitions", validateSearch: partitionSearch, component: topicsPage("PartitionsPage") });
 const topicLog = createRoute({ getParentRoute: () => topic, path: "/log", validateSearch: partitionSearch, component: topicsPage("LogPage") });
 const topicConfig = createRoute({ getParentRoute: () => topic, path: "/config", validateSearch: configSearch, component: topicsPage("TopicConfigPage") });
-// R1b: Create topic is a page of three steps (its own chunk, with zod).
+// Create topic is a page of three steps (its own chunk, with zod).
 const topicsNew = createRoute({ getParentRoute: () => root, path: "/topics/new", validateSearch: createSearch, component: lazyRouteComponent(() => import("@/pages/topics/create"), "CreateTopicPage") });
 const topicSchema = createRoute({ getParentRoute: () => topic, path: "/schema", component: topicsPage("TopicSchemaPage") });
 const topicConsumers = createRoute({ getParentRoute: () => topic, path: "/consumers", component: topicsPage("ConsumersPage") });
@@ -91,7 +91,7 @@ const topicProducers = createRoute({ getParentRoute: () => topic, path: "/produc
 const topicTxn = createRoute({ getParentRoute: () => topic, path: "/transactions/$txn", component: topicsPage("TxnPage") });
 const topicTxnHeld = createRoute({ getParentRoute: () => topic, path: "/transactions/$txn/held", component: topicsPage("TxnHeldPage") });
 const topicTree = topic.addChildren([topicIndex, topicMessages, topicPartitions, topicLog, topicConfig, topicConsumers, topicProducers, topicSchema, topicTxn, topicTxnHeld]);
-// Groups (R2): the list, and a group whose tabs are routes under it. Each page is its own chunk.
+// Groups: the list, and a group whose tabs are routes under it. Each page is its own chunk.
 const groups = createRoute({ getParentRoute: () => root, path: "/groups", validateSearch: groupsSearch, component: lazyRouteComponent(() => import("@/pages/groups/list"), "GroupsPage") });
 const group = createRoute({ getParentRoute: () => root, path: "/groups/$group", validateSearch: groupSearch, component: lazyRouteComponent(() => import("@/pages/groups/layout"), "GroupLayout") });
 const groupTabs = [
@@ -109,11 +109,11 @@ const schemasNew = createRoute({ getParentRoute: () => root, path: "/schemas/new
 const schemaSubject = createRoute({ getParentRoute: () => root, path: "/schemas/subjects/$subject", validateSearch: subjectSearch, component: schemasPage("SubjectPage") });
 const schemaDiff = createRoute({ getParentRoute: () => root, path: "/schemas/subjects/$subject/diff", validateSearch: diffSearch, component: schemasPage("SchemaDiffPage") });
 
-// Slice R4: Settings, Access, the Lab: each its own chunk, fetched when first opened.
+// Settings, Access, the Lab: each its own chunk, fetched when first opened.
 const settings = createRoute({ getParentRoute: () => root, path: "/settings", validateSearch: settingsSearch, component: lazyRouteComponent(() => import("@/pages/settings"), "SettingsPage") });
 const access = createRoute({ getParentRoute: () => root, path: "/access", validateSearch: accessSearch, component: lazyRouteComponent(() => import("@/pages/access"), "AccessPage") });
 const lab = createRoute({ getParentRoute: () => root, path: "/lab", validateSearch: labSearch, component: lazyRouteComponent(() => import("@/pages/lab"), "LabPage") });
-// Data (docs/port/data-control.md): what is using the disk, and giving it back. Its own chunk.
+// Data: what is using the disk, and giving it back. Its own chunk.
 const data = createRoute({ getParentRoute: () => root, path: "/data", validateSearch: dataSearch, component: lazyRouteComponent(() => import("@/pages/data"), "DataPage") });
 
 const tree = root.addChildren([

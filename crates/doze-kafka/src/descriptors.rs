@@ -24,7 +24,7 @@ pub(crate) fn raise() -> u64 {
     WANTED
 }
 
-/// The descriptors the console may hold: its listener and the connections it allows at once (audit A12), when there is a
+/// The descriptors the console may hold: its listener and the connections it allows at once, when there is a
 /// console. They come out of the same limit as the Kafka connections and the partitions' files.
 #[cfg(feature = "console")]
 pub(crate) fn console_connections(enabled: bool) -> usize {

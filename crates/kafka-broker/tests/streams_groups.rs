@@ -1,6 +1,6 @@
 //! Streams groups (KIP-1071) through the broker: the heartbeat's checks in Kafka's order and words, the internal topics the
 //! coordinator makes, the group among the other kinds (ListGroups, DescribeGroups, DeleteGroups), its offsets, its configs
-//! and StreamsGroupTopologyDescriptionUpdate. The rules are docs/port/behaviours/streams-groups.md's.
+//! and StreamsGroupTopologyDescriptionUpdate.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -390,7 +390,7 @@ async fn version_zero_answers_carry_no_long_recovery_lag_and_version_one_answers
     );
 }
 
-/// STR-73: the offsets of a topic the topology reads cannot be deleted while the group has members; a changelog's can.
+/// The offsets of a topic the topology reads cannot be deleted while the group has members; a changelog's can.
 #[tokio::test]
 async fn offsets_of_a_topic_the_topology_reads_are_not_deleted_while_it_has_members() {
     const GROUP_SUBSCRIBED_TO_TOPIC: i16 = 86;

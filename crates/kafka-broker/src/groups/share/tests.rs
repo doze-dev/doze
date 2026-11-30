@@ -1,5 +1,4 @@
-//! The share group's rules, driven by a number for a clock: Kafka 4.4.0's `shareGroupHeartbeat` (docs/port/behaviours/
-//! share-groups.md, SG-20 to SG-29).
+//! The share group's rules, driven by a number for a clock: Kafka 4.4.0's `shareGroupHeartbeat`.
 
 use std::collections::BTreeMap;
 

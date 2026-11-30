@@ -50,7 +50,7 @@ async fn the_view_obeys_describe_on_the_cluster() {
     let broker = Broker::open(fs(), config).unwrap();
     let nobody = Caller::anonymous(Some("127.0.0.1".parse().unwrap()));
     assert_eq!(broker.console_view().instance(&nobody), None);
-    // The console is a super user of every broker, whatever the default says (SEC-241).
+    // The console is a super user of every broker, whatever the default says.
     assert!(broker.console_view().instance(&console()).is_some());
 }
 

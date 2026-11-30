@@ -86,7 +86,7 @@ impl ConsumerGroup {
             m.target.clone_from(&held);
             m.assigned = held;
             m.rebalance_ms = i32::try_from(seat.rebalance_ms).unwrap_or(i32::MAX);
-            // What it held was the classic leader's to say; a topic its principal may not DESCRIBE is not held (SEC-234).
+            // What it held was the classic leader's to say; a topic its principal may not DESCRIBE is not held.
             m.rights = seat.rights;
             m.forget_hidden(topics);
             m.note_given(epoch);

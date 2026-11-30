@@ -1,4 +1,4 @@
-// The Groups list (boards groups-list, groups-none): the counts as stat tiles, the line about a group that is rebalancing in a
+// The Groups list: the counts as stat tiles, the line about a group that is rebalancing in a
 // region of reserved height, the name filter and the state MultiSelect in the address, and the DataTable.
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { SearchIcon, UsersIcon } from "lucide-react";

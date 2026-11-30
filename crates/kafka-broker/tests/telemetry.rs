@@ -329,7 +329,7 @@ async fn any_connection_may_speak_for_any_instance_and_no_acl_is_asked() {
     // A broker that refuses everything nobody was allowed: recorded `telemetry-acl` and `-instance-binding`.
     let rig = rig_with(support::acls::closed_world);
     let (alice, bob) = (user("alice"), user("bob"));
-    // Not even a DENY of everything on the cluster stands in the way: the rows of the authorization matrix say none (SEC-290).
+    // Not even a DENY of everything on the cluster stands in the way: the rows of the authorization matrix say none.
     let barred = creation((CLUSTER, "kafka-cluster", LITERAL), "User:carol", ALL, DENY);
     grant(&rig, vec![barred]).await;
     let carol = user("carol");

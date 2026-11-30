@@ -1,4 +1,4 @@
-//! STR-10 to STR-17: the group epoch, the topology, the initial rebalance delay and the assignment interval.
+//! The group epoch, the topology, the initial rebalance delay and the assignment interval.
 
 use kafka_wire::ResponseError as E;
 
@@ -128,7 +128,7 @@ fn a_topic_that_grows_moves_the_epoch_and_the_tasks_follow() {
     assert_eq!(w.group.state(), "NotReady");
 }
 
-/// STR-55: the heartbeat that makes the group is told endpoint epoch 0 and the group keeps 0 (Kafka makes the group again
+/// The heartbeat that makes the group is told endpoint epoch 0 and the group keeps 0 (Kafka makes the group again
 /// from its records, without the epoch the first heartbeat moved): the next heartbeat, at 0, is not sent the endpoints again.
 #[test]
 fn the_endpoint_epoch_a_new_group_moves_is_not_kept() {

@@ -89,7 +89,7 @@ impl ConsumerGroup {
 
     /// Keeps a classic member's session, and says whether it must rejoin: its generation is behind the group's, or what
     /// it holds is not what it is to have and something can move now. The rights of the heartbeat's caller are the
-    /// member's from now on, and a topic they no longer let through makes it rejoin (SEC-231).
+    /// member's from now on, and a topic they no longer let through makes it rejoin.
     fn heartbeat_classic(
         &mut self,
         req: &HeartbeatRequest,

@@ -1,6 +1,5 @@
-//! The "larder" world of the design boards (`kit/world.md`) as view-models, so a page can be rendered, looked at and
-//! compared with its board with no broker. Used by the tests and by the `boards` example (feature `examples`).
-//! The headline numbers are checked against the boards' text by `tests/boards.rs`.
+//! The "larder" world as view-models, so a page can be rendered and looked at with no broker. Used by the tests and
+//! with the feature `examples`.
 
 use crate::model::{
     Access, Attention, ConnectView, HeldBack, HomeState, HomeView, InstanceView, ProbeView, Rule,
@@ -85,7 +84,7 @@ pub fn instance() -> InstanceView {
     }
 }
 
-/// The transaction of the attention board: `orders-eos`, 41 s into 60 s.
+/// The transaction of the attention card: `orders-eos`, 41 s into 60 s.
 #[must_use]
 pub fn attention() -> Attention {
     Attention {

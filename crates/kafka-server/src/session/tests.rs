@@ -63,7 +63,7 @@ fn assert_after_the_handshake(s: &Session) {
     for key in [ApiKey::SaslHandshake, ApiKey::ApiVersions] {
         assert_eq!(s.admit(key), Verdict::IllegalState { stays_open: false });
     }
-    // Every other request closes the connection (Kafka answers Metadata in its own shape; see SEC-5).
+    // Every other request closes the connection (Kafka answers Metadata in its own shape).
     for key in others() {
         assert_eq!(s.admit(key), Verdict::Close, "{key:?}");
     }

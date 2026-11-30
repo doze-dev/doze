@@ -1,5 +1,5 @@
 //! JSON Schema, read and compared as Confluent's registry does, written here (no validator library: the two
-//! candidates cost 1.3 to 1.9 MB; docs/port/phase10.md, "Weight first").
+//! candidates cost 1.3 to 1.9 MB).
 //!
 //! - `doc`: the schema and the schemas its references reach, each a document with its own names and draft.
 //! - `check`: whether each is a valid schema of its draft (the meta-schema, keyword by keyword; references resolve).
@@ -66,7 +66,7 @@ pub fn parse(text: &str, refs: &[ResolvedRef]) -> Result<ParsedJsonSchema, Strin
 /// Refuses a number Jackson reads as an infinite `double` (one whose exponent a `BigDecimal` cannot hold), anywhere in
 /// the schema: Confluent's loader (everit, for drafts 4 to 7) refuses a non-finite number (recorded by
 /// tools/registry-diff, `json-schema-huge-numbers`). Confluent's 2019-09 and 2020-12 loader takes it and stores the
-/// string `"Infinity"` in its place; this registry refuses it there too (REG-D29).
+/// string `"Infinity"` in its place; this registry refuses it there too.
 fn finite(v: &Json, at: &str) -> Result<(), String> {
     match v {
         Json::Raw(r) => match crate::json::java_reads(r) {

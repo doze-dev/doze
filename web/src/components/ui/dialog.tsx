@@ -108,7 +108,7 @@ function DialogFooter({
   return (
     <div
       data-slot="dialog-footer"
-      // Every dialog's actions stay in view (the audit found Start below the fold at 1024x900): the footer sticks to the
+      // Every dialog's actions stay in view, even at 1024x900: the footer sticks to the
       // bottom of the box that scrolls, edge to edge over its padding (--dp-x, --dp-y: the padding of that box).
       className={cn(
         "sticky bottom-[calc(-1*var(--dp-y,1.5rem))] z-10 mx-[calc(-1*var(--dp-x,1.5rem))] mb-[calc(-1*var(--dp-y,1.5rem))] flex flex-col-reverse gap-2 border-t bg-background px-[var(--dp-x,1.5rem)] py-4 sm:flex-row sm:justify-end",

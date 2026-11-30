@@ -25,7 +25,7 @@ export const END_WORDS: Record<NonNullable<LabRule["ended"]>, string> = {
   replaced: "Replaced by a newer rule",
 };
 
-/** `7:42` left: a deadline counted down in its own slot, each second, with no request (CON-812). */
+/** `7:42` left: a deadline counted down in its own slot, each second, with no request. */
 export function Remaining({ endsMs, nowMs }: { endsMs: number; nowMs: number }) {
   // The server's clock at the answer, carried forward by this browser's own clock.
   const [skew] = useState(() => nowMs - Date.now());

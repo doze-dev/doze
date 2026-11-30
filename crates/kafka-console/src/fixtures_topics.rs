@@ -1,6 +1,6 @@
-//! The "larder" world of the topic boards as view-models: `orders` with its open transaction, `orders.dlq` that is empty,
-//! `notifications.email` with an offline partition, the list of nine topics, and the two records. Used by the tests and by the
-//! `boards` example. The headline numbers are checked against the boards' text by `tests/boards_topics.rs`.
+//! The "larder" world of the Topics pages as view-models: `orders` with its open transaction, `orders.dlq` that is
+//! empty, `notifications.email` with an offline partition, the list of nine topics, and the two records. Used by the
+//! tests.
 
 use crate::format::parse_time;
 use crate::model::{
@@ -15,7 +15,7 @@ pub fn now() -> i64 {
 
 const MIB: u64 = 1 << 20;
 
-/// `n` tenths of a MiB, rounded up so that the size reads as the board says it.
+/// `n` tenths of a MiB, rounded up so that the size reads as the page says it.
 fn tenths(n: u64) -> u64 {
     (n * MIB).div_ceil(10)
 }
@@ -249,7 +249,7 @@ fn notifications() -> TopicHead {
     }
 }
 
-/// A topic of the list that has no board of its own: one partition's worth of plain records.
+/// A topic of the list that has no fixtures of its own: one partition's worth of plain records.
 fn generic(r: &TopicRow) -> TopicHead {
     let end = if r.empty { 0 } else { 1_200 };
     TopicHead {

@@ -1,4 +1,4 @@
-//! One builder per request the console sends: typed, bounded, nothing the boards do not draw.
+//! One builder per request the console sends: typed, bounded, nothing the pages do not show.
 
 pub mod alter_configs;
 mod configs;

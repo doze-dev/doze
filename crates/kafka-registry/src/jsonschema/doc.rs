@@ -2,12 +2,12 @@
 //! in, and how a `$ref` in one of them finds its target.
 //!
 //! Each referenced schema is its own document with its own names: `x.json` in a schema and `x.json` in a schema it
-//! references can be two different schemas (recorded: nested-references), as the Go edition places each at an address.
+//! references can be two different schemas (recorded: nested-references), each placed at its own address.
 
 use crate::format::ResolvedRef;
 use crate::json::Json;
 
-/// The JSON Schema drafts Confluent's registry (and the Go edition's library) accepts, named by `$schema`.
+/// The JSON Schema drafts Confluent's registry accepts, named by `$schema`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Draft {
     D4,

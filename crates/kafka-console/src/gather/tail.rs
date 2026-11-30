@@ -1,4 +1,4 @@
-//! The reading of the Live tail page (`crate::tail`, CON-1581): which topics a tail follows now, where each partition ends,
+//! The reading of the Live tail page (`crate::tail`): which topics a tail follows now, where each partition ends,
 //! and one bounded round of Fetches over the partitions that have something new.
 
 use std::collections::HashMap;

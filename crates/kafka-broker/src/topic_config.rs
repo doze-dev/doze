@@ -3,7 +3,7 @@
 //!
 //! A key is accepted only if it is a real Kafka topic config, and its value only if Kafka would accept it (the
 //! wording of a refusal is Kafka's, recorded from 4.3.1). Accepting is not acting: which of them the broker acts
-//! on is in `docs/limitations.md`.
+//! on, and when, is kafka-console's `config_effects.rs`, and `docs/kafka/compatibility.md` for users.
 
 mod cleanup;
 mod docs;

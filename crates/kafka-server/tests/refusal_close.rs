@@ -1,4 +1,4 @@
-//! A refused login on a real socket, with more bytes behind it than the server has read (SEC-195).
+//! A refused login on a real socket, with more bytes behind it than the server has read.
 //!
 //! Closing a socket that still holds unread bytes sends a reset, and a reset can take the answer the client has not yet
 //! read with it. So after the answer the server shuts its side down (the client reads the answer and then an end), and

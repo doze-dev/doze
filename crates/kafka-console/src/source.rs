@@ -1,4 +1,4 @@
-//! Where the pages get their view-models: a live broker, or (in tests and the `boards` example) the "larder" fixtures.
+//! Where the pages get their view-models: a live broker, or (in tests) the "larder" fixtures.
 //!
 //! Handlers ask the source for a model and render it; they never know which kind it is.
 
@@ -27,13 +27,13 @@ pub struct Live {
     pub backend: Backend,
     pub facts: Facts,
     pub prober: Prober,
-    /// What the broker was asked, if the console was started with a recorder (slice 9e).
+    /// What the broker was asked, if the console was started with a recorder.
     pub recorder: Option<std::sync::Arc<crate::recorder::Recorder>>,
     /// The flags and the rest of how the binary started the broker (empty where not known).
     pub start: crate::facts_start::StartFacts,
     /// The Lab, when it is on (`--lab`, the default): the broker's fault table and the rehearsals kept. None: switched off.
     pub lab: Option<std::sync::Arc<crate::lab::Lab>>,
-    /// The door that closes to other machines while the broker has ACLs (SEC-250); None: nothing to close (a loopback console,
+    /// The door that closes to other machines while the broker has ACLs; None: nothing to close (a loopback console,
     /// or `--console-unprotected`).
     pub door: Option<crate::door::Door>,
     /// The schema registry beside the broker, or why there is none.

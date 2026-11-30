@@ -9,7 +9,7 @@ use kafka_wire::messages::ApiKey;
 use crate::model::lab::LabKind;
 use crate::recorder::{errors, names};
 
-/// The error codes the Fail form offers, with the words under each (the board's three).
+/// The error codes the Fail form offers, with the words under each (three).
 pub const CODES: [(i16, &str); 3] = [
     (
         7,

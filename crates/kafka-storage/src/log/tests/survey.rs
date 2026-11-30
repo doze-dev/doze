@@ -1,4 +1,4 @@
-//! What the console's survey of a log says (CON-500): the segments, the offsets a round removed, the deletions it kept, and
+//! What the console's survey of a log says: the segments, the offsets a round removed, the deletions it kept, and
 //! the planner's reading, all on the files a real round leaves, never a copy made for the test.
 
 use std::collections::BTreeSet;
@@ -176,7 +176,7 @@ fn an_empty_log_has_one_empty_active_segment_and_no_gaps() {
     assert!(s.gaps.is_empty() && s.walked && s.newest_ms.is_none());
 }
 
-/// Console debt J235: the survey reads each segment's index head (its count and first entries) from the index file, the same
+/// The survey reads each segment's index head (its count and first entries) from the index file, the same
 /// entries a fetch seeks by.
 #[test]
 fn a_segment_says_how_many_index_entries_it_has_and_its_first_ones() {

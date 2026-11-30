@@ -1,4 +1,4 @@
-//! STR-30 to STR-36: the sticky task assignor, held to the cases of Kafka 4.4.0's `StickyTaskAssignorTest`.
+//! The sticky task assignor, held to the cases of Kafka 4.4.0's `StickyTaskAssignorTest`.
 
 use std::collections::{BTreeMap, BTreeSet};
 

@@ -1,7 +1,6 @@
-//! The Groups API over a real broker in the same process, with real members (slice R2's answers of the rules CON-201 to
-//! CON-211 that drove the server-rendered pages before R5): classic and KIP-848 groups joined through the group machines,
-//! commits and none, a topic recreated under a commit, a rebalance in progress, and group ids that are hostile input. The
-//! writes' refusals and the ACL-on broker are in `live_api_group_writes.rs`.
+//! The Groups API over a real broker in the same process, with real members: classic and KIP-848 groups joined through the
+//! group machines, commits and none, a topic recreated under a commit, a rebalance in progress, and group ids that are
+//! hostile input. The writes' refusals and the ACL-on broker are in `live_api_group_writes.rs`.
 #![allow(
     clippy::too_many_lines,
     clippy::unwrap_used,
@@ -95,7 +94,7 @@ async fn recreate_orders(w: &World) {
     w.create_topic("orders", 3, &[]).await;
 }
 
-/// CON-201: commits made after a topic was deleted and made again, shorter, are `past_end` by how far, on the group and on the
+/// Commits made after a topic was deleted and made again, shorter, are `past_end` by how far, on the group and on the
 /// list (`ahead`), and never a negative lag.
 #[tokio::test]
 async fn a_commit_beyond_the_end_of_a_recreated_topic_is_past_the_end_never_negative_lag() {
@@ -138,7 +137,7 @@ async fn a_commit_beyond_the_end_of_a_recreated_topic_is_past_the_end_never_nega
     w.stop().await;
 }
 
-/// CON-202: a group whose member reads a topic and has committed nothing has `no_commit` partitions and the state
+/// A group whose member reads a topic and has committed nothing has `no_commit` partitions and the state
 /// `no_commits`, never the log end as lag; the list says it has no commit and which topics are uncommitted.
 #[tokio::test]
 async fn a_group_with_no_commit_shows_no_commits_and_not_the_log_end_as_lag() {
@@ -171,7 +170,7 @@ async fn a_group_with_no_commit_shows_no_commits_and_not_the_log_end_as_lag() {
     w.stop().await;
 }
 
-/// CON-204: what the protocol hides (the leader, the generation, each member's session and rebalance timeouts and when it
+/// What the protocol hides (the leader, the generation, each member's session and rebalance timeouts and when it
 /// was heard, and for a rebalance who it waits for) comes from the group's own task.
 #[tokio::test]
 async fn a_classic_group_with_a_member_and_commits_shows_what_the_protocol_hides() {
@@ -216,7 +215,7 @@ async fn a_classic_group_with_a_member_and_commits_shows_what_the_protocol_hides
     w.stop().await;
 }
 
-/// CON-204: a rebalance in progress says who it waits for and when it began.
+/// A rebalance in progress says who it waits for and when it began.
 #[tokio::test]
 async fn a_rebalance_in_progress_says_who_it_waits_for() {
     let w = with_orders("ag-rebalance", |_| {}).await;
@@ -251,7 +250,7 @@ async fn a_rebalance_in_progress_says_who_it_waits_for() {
     w.stop().await;
 }
 
-/// CON-205: a consumer group of the new protocol is Dead to DescribeGroups; the API asks ConsumerGroupDescribe and has its
+/// A consumer group of the new protocol is Dead to DescribeGroups; the API asks ConsumerGroupDescribe and has its
 /// epoch, target epoch, assignor, and each member's target and assigned partitions.
 #[tokio::test]
 async fn a_consumer_group_of_the_new_protocol_is_described_by_its_own_api() {
@@ -291,7 +290,7 @@ async fn a_consumer_group_of_the_new_protocol_is_described_by_its_own_api() {
     w.stop().await;
 }
 
-/// CON-1540 to CON-1542: a share group (KIP-932) is listed with its type and described by ShareGroupDescribe; in place of lag it has its
+/// A share group (KIP-932) is listed with its type and described by ShareGroupDescribe; in place of lag it has its
 /// share-partitions: the start (SPSO) and end, the records in flight by state, how often they were delivered, who holds them,
 /// and the group's limits.
 #[tokio::test]
@@ -361,7 +360,7 @@ async fn a_share_group_is_described_by_its_own_api_with_its_share_partitions() {
     w.stop().await;
 }
 
-/// CON-211: a group id with `/`, `?`, `%`, spaces, unicode, a `<script>`, an attribute break or 255 bytes is one path segment
+/// A group id with `/`, `?`, `%`, spaces, unicode, a `<script>`, an attribute break or 255 bytes is one path segment
 /// percent-encoded, reaches the broker as it is, and comes back as the same JSON text on every address of the group.
 #[tokio::test]
 async fn a_hostile_group_id_is_one_segment_and_comes_back_as_the_same_text() {

@@ -104,7 +104,7 @@ impl ConsumerGroup {
         member.left = false;
         self.members.insert(id.clone(), member);
         // Its principal's rights, as the join brought them: what it was left by a member it replaced, or holds from before
-        // a right was taken away, goes before anything is told (SEC-231).
+        // a right was taken away, goes before anything is told.
         let moves = Moves {
             changed,
             cause,

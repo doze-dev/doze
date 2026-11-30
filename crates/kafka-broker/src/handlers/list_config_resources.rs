@@ -5,7 +5,7 @@
 //! Kafka 4.4.0's `KafkaApis.handleListConfigResources`: v0 knows CLIENT_METRICS alone and v1 TOPIC, BROKER, BROKER_LOGGER,
 //! CLIENT_METRICS and GROUP; no type named means every one the version knows, and a type it does not know is
 //! UNSUPPORTED_VERSION with nothing listed. The resources come by type in Kafka's order: the groups with a config set, the
-//! client-metrics subscriptions (none here: this broker has no CLIENT_METRICS resource, SEC-D100), the broker as a logger, the
+//! client-metrics subscriptions (none here: this broker has no CLIENT_METRICS resource), the broker as a logger, the
 //! broker, then every topic.
 
 use kafka_auth::authz::Operation;
