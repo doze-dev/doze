@@ -140,6 +140,22 @@ say "  # as root (doze's own one script, shown by: $D dns-setup --dry-run)"
 # Without a working setup there is no helper to put the route back, so stop here: the steps below remove the route.
 me "$D" dns-setup || { fail "doze dns-setup (stopping: nothing else was changed)"; exit 1; }
 
+# What runs as netd and fixd must be this build: a dns-setup that found "nothing to do" once left yesterday's helper
+# running (2026-11-30), and every step below then tested old code. Stop loudly if the installed copy is not this one.
+HELPER=/Library/PrivilegedHelperTools/dev.doze.netd
+say "==> the installed helper is this build"
+me shasum -a 256 "$HELPER" "$D"
+if [ $DRY = 0 ]; then
+  inst=$(shasum -a 256 "$HELPER" 2>/dev/null | cut -d' ' -f1)
+  built=$(shasum -a 256 "$D" | cut -d' ' -f1)
+  if [ -n "$inst" ] && [ "$inst" = "$built" ]; then
+    pass "the installed helper is this build (sha256 ${built:0:12})"
+  else
+    fail "THE INSTALLED HELPER IS NOT THIS BUILD (installed ${inst:0:12}, built ${built:0:12}): every step below would test other code; stopping"
+    exit 1
+  fi
+fi
+
 # ── 4. Each piece ─────────────────────────────────────────────────────────────────────────────────────────────────
 say ""
 say "==> the socket: the person's, mode 0600, in root's /var/run"

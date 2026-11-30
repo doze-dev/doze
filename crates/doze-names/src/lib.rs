@@ -34,6 +34,7 @@ pub mod fixd_client;
 pub mod fixed;
 pub mod front;
 pub mod front_door;
+pub mod helper_build;
 pub mod listen;
 pub mod nat;
 #[cfg(feature = "netd")]
