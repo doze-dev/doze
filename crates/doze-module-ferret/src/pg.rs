@@ -298,6 +298,8 @@ pub(crate) fn postgres(inst: &Instance, tc: &Toolchain) -> Result<Process> {
         ready: Some(Ready::Exec(ready)),
         hooks: vec![hook],
         stop: Some(StopHow::Interrupt),
+        // PostgreSQL's shutdown checkpoint: 30 s (SIGINT for 27 s, then SIGQUIT), as the postgres module gives it.
+        stop_grace_ms: Some(30_000),
     })
 }
 

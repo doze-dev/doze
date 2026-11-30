@@ -237,9 +237,12 @@ fn append(file: &str) -> std::io::Result<()> {
 }
 
 async fn ignore() -> std::io::Result<()> {
-    let keep = tokio::spawn(async {
+    // Installed before it says so: a test that waits for the line knows a SIGTERM from then on is ignored.
+    let mut handlers = doze_os::signal::install()?;
+    println!("ignoring stop requests");
+    let keep = tokio::spawn(async move {
         loop {
-            let _ = doze_os::signal::stop_requested().await;
+            let _ = handlers.next().await;
         }
     });
     tokio::time::sleep(Duration::from_secs(3600)).await;

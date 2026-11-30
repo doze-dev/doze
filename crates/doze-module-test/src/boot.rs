@@ -273,6 +273,11 @@ impl Booted {
         self.started.stop(grace).await
     }
 
+    /// Stops the instance; how each process ended, and what it printed (its last words on the way out included).
+    pub async fn stop_logged(self, grace: Duration) -> (Stops, String) {
+        self.started.stop_logged(grace).await
+    }
+
     /// What doze does to an idle instance and then to its next client: stop it gracefully, then provision (it is
     /// already there), plan and start it again in the same sandbox. How each process ended, and the instance awake.
     pub async fn sleep_and_wake(self, grace: Duration) -> Result<(Stops, Booted), String> {
