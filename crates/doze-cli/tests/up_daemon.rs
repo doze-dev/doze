@@ -285,8 +285,10 @@ fn a_sigint_sent_to_doze_run_alone_reaches_the_command() {
     std::fs::write(sb.project().join("doze.hcl"), hcl).unwrap();
     let key = doze_projects::StackKey::for_config(&sb.home(), &sb.project().join("doze.hcl"));
     let mark = sb.root.join("ready");
+    // Waits for the INT itself, not for a 5 s sleep: exit 40 (main 198d2d4d9) was the sleep ending before a loaded
+    // runner delivered the signal. WHY 60 s: only a lost signal ends it that way, still as 40.
     let script = format!(
-        "n=0; trap 'n=$((n+1))' INT; sleep 5 & : > '{}'; until wait; do :; done; exit $((40+n))",
+        "n=0; trap 'n=$((n+1))' INT; sleep 60 & : > '{}'; until [ $n -gt 0 ] || wait; do :; done; kill $! 2>/dev/null; exit $((40+n))",
         mark.display()
     );
     let mut cmd = std::process::Command::new(env!("CARGO_BIN_EXE_doze"));
