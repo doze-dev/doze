@@ -230,15 +230,16 @@ export async function s5Rotate(c: Ctx): Promise<void> {
 }
 
 export async function s6DownC(c: Ctx): Promise<void> {
-  await scenario(c, "6", "doze down -c <dir> stops the stack started from <dir> (expected to fail)", async () => {
+  await scenario(c, "6", "doze down -c <dir> stops the stack started from <dir>", async () => {
     const pid = daemonPid(c);
     if (!pid || !alive(pid)) return { status: "FAIL", detail: "the stack is not running, so there is nothing to stop" };
     const r = await run([c.doze, "-c", c.stack, "down"], { cwd: c.work, env: c.env, timeoutMs: 60_000 });
     const gone = await within(25, async () => !alive(pid));
     say(`   · doze -c ${c.stack} down (from ${c.work}): ${r.out.trim() || r.err.trim()}`);
-    if (gone !== null) return { status: "XPASS", detail: `stopped daemon ${pid}: ${DOWN_C_ISSUE} looks fixed, take the mark off` };
+    // Fixed (#186): -c <dir> is the same stack as running inside <dir>. A stack left running is a failure now.
+    if (gone !== null) return { status: "PASS", detail: `stopped daemon ${pid} with -c from ${c.work}` };
     await down(c);
-    return { status: "XFAIL", detail: `daemon ${pid} kept running; stopped from its folder instead (${DOWN_C_ISSUE})` };
+    return { status: "FAIL", detail: `daemon ${pid} kept running; stopped from its folder instead (${DOWN_C_ISSUE})` };
   });
 }
 
