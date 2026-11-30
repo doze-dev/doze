@@ -141,6 +141,20 @@ fn one(key: &StackKey, exe: &Path) -> Result<Woke, Stop> {
         ));
     }
     down::clear(&down::leftovers(key));
+    // A stack an older doze ran from a folder named the old way (#186): the new doze looks for it under its new name.
+    // Its folder is moved there now, stopped and still under its lock (the new daemon would find that lock held and
+    // leave it); the new daemon starts in the new folder.
+    let (key, note, moved_locks) = adopt_for_new_doze(key, Path::new(&config)).map_err(|line| {
+        Stop::After(format!(
+            "stopped, and not started again: {line}; doze up moves it and starts it once that is clear"
+        ))
+    })?;
+    // Its daemon lock is the new daemon's to take: let go once the folder is moved (the stack lock stays held).
+    drop(moved_locks);
+    let run = RunDir::of(key.dir());
+    let client = Client::socket(key.socket())
+        .named("cli")
+        .with_timeout(Some(ASK));
     let start = ctl::Start {
         exe,
         config: Path::new(&config),
@@ -159,5 +173,40 @@ fn one(key: &StackKey, exe: &Path) -> Result<Woke, Stop> {
             return Ok(Woke::Partly(format!("waking {name} again failed: {e}")));
         }
     }
-    Ok(Woke::All(awake))
+    match note {
+        Some(line) => Ok(Woke::Partly(line)),
+        None => Ok(Woke::All(awake)),
+    }
+}
+
+/// Where the stopped stack at `key` (config `config`) is started from the new doze: its new state folder, the legacy
+/// one moved there when it can be (the daemon lock taken for the move is returned, for the caller to let go). A
+/// legacy folder that is another project's is said, and the stack starts in its new folder. One that is this
+/// project's but held (a process it recorded still runs, a lock is held, the move failed) is `Err` with what holds
+/// it: the stack is left stopped, never started in an empty folder beside its state.
+type Adopted = (StackKey, Option<String>, doze_projects::legacy::Held);
+
+fn adopt_for_new_doze(key: &StackKey, config: &Path) -> Result<Adopted, String> {
+    use doze_projects::legacy::{Legacy, Opts};
+    let Some(home) = key.dir().parent().and_then(Path::parent) else {
+        return Ok((key.clone(), None, Default::default()));
+    };
+    let new = StackKey::for_config(home, config);
+    if new == *key {
+        return Ok((key.clone(), None, Default::default()));
+    }
+    let opts = Opts {
+        legacy_ctl_held: true,
+        ..Opts::default()
+    };
+    match doze_projects::legacy::adopt_with(home, config, opts) {
+        (Some(Legacy::Left { why, key: at }), _) if why.ours() => {
+            Err(Legacy::Left { key: at, why }.line())
+        }
+        (Some(found @ Legacy::Adopted { aside: Some(_), .. }), held) => {
+            Ok((new, Some(found.line()), held))
+        }
+        (Some(Legacy::Adopted { .. }) | None, held) => Ok((new, None, held)),
+        (Some(left), held) => Ok((new, Some(left.line()), held)),
+    }
 }
