@@ -29,7 +29,12 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
         )
         .fix("doze up --json, then doze logs -f --json"));
     }
-    let stack = Stack::find(ctx, mode)?;
+    // A dry run moves nothing: no legacy folder is adopted (#186).
+    let stack = if a.dry.dry_run {
+        Stack::find(ctx, mode)?
+    } else {
+        Stack::find_adopting(ctx, mode)?
+    };
     let cfg = stack.loader.shape(&stack.project)?;
     let asked = stack::unique(&a.services);
     check(&cfg, &asked, a)?;

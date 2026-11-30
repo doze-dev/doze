@@ -584,6 +584,12 @@ Tagged in the code (`pages/log.rs`, `pages/producers.rs`) and in `debt.md` J231 
 - "Flushed through offset N": the log does not keep how far its flush got; the Durability card says how the log is flushed and what the last stop left.
 - The first entries of a segment's index; the epoch history of a producer ("raised from 1 at 17:14:11"); the offsets a transaction staged; whether the producer or the timeout aborted.
 
+Since built (checked against the code 2026-11-29; the maud pages named above are gone, the React console has them): Compact now
+(`api/lab.rs`, test `compact_now_runs_the_real_round_and_refuses_with_a_sentence_otherwise`), flushed through offset N
+(`model/log.rs` `flushed_through`), a segment's index entries (`gather/log.rs`), a producer's epochs (test
+`a_producer_says_the_epochs_the_tape_saw_it_given`) and who aborted a transaction (`model/producers.rs` `AbortBy`). Not checked here:
+the offsets a transaction staged.
+
 ## Settings and Access (slice 9h, CON-550 to CON-581)
 
 The Settings page (`/settings`, its edit dialog `/settings/config/edit` and the saved and refused answers of its POST) and the Access page (`/access`, the Create ACL and Delete ACL dialogs and their POSTs). Boards: `settings-home`, `broker-config-edit`, `broker-config-refused`, `broker-config-saved`, `access-open`, `access-secured`, `access-acl-create`, `access-acl-delete`. Debt rows J261 to J278.

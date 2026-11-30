@@ -382,6 +382,7 @@ pub fn no_daemon_yet(config: &Path, version: &str) -> Result<(RunDir, std::fs::F
     let shape = with_options(version, &doze_config::NoModules, BTreeMap::new(), |o| {
         doze_config::load_shape(&path, o)
     })?;
+    load::adopt_legacy(&shape);
     let run = RunDir::of(Path::new(&shape.data_dir));
     doze_os::fs::private_dir(run.path()).map_err(|e| e.to_string())?;
     refuse_if_running(&run)?;

@@ -13,7 +13,7 @@ use crate::view::View;
 use std::path::Path;
 
 pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Run) -> Outcome {
-    let stack = Stack::find(ctx, mode)?;
+    let stack = Stack::find_adopting(ctx, mode)?;
     let cfg = stack.loader.shape(&stack.project)?; // Go reads doze.hcl first: a mistake in it is exit 5 before anything starts
     let conn = match stack.open(mode.timeout)? {
         Some(c) => c,

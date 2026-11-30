@@ -1,6 +1,6 @@
 //! The running stack a command talks to: the project's `doze.hcl` names a state folder under the doze home
-//! (`projects/<slug>`, the slug Go gives it), and the daemon that runs the stack listens on `run/doze.admin.sock` in
-//! it. The CLI is a client of that daemon, as the app is (rule 7): it asks, the daemon does.
+//! (`projects/<slug>`, named by the project folder's real path), and the daemon that runs the stack listens on
+//! `run/doze.admin.sock` in it. The CLI is a client of that daemon, as the app is (rule 7): it asks, the daemon does.
 //!
 //! With the daemon up, the daemon says what the stack declares. With it down, doze.hcl's shape does
 //! ([`check_offline`], through doze-config). The state folder is the loaded config's (`home`, `data_dir`), where the
@@ -32,15 +32,53 @@ impl Stack {
     /// The stack of the project here (or at `-c`); exit 6 when there is no `doze.hcl`.
     pub(crate) fn find(ctx: &Ctx<'_>, mode: &Mode) -> Result<Stack, Diagnostic> {
         let project = modules::find(ctx, mode)?;
-        // The state folder's slug comes from the config path as Go has it: the file, or the folder `-c` named (Go's
-        // `projectSlug` then takes that folder's parent, so sibling folders share a stack; kept, to find Go's daemon).
+        // The state folder's slug comes from the project folder's real path: the folder `-c` named, or the one holding
+        // the file (#186). A stack an older doze runs from a legacy folder is talked to there (`doze_projects::legacy`).
         let loader = crate::config::Loader::new(ctx, mode);
-        let key = key_of(ctx, &project, loader.shape(&project).ok().as_ref());
+        let mut key = key_of(ctx, &project, loader.shape(&project).ok().as_ref());
+        if is_default(ctx, &project, &key)
+            && let Some(old) = doze_projects::legacy::running(&ctx.home, source_of(&project))
+        {
+            key = old;
+        }
         Ok(Stack {
             project,
             key,
             loader,
         })
+    }
+
+    /// [`Stack::find`] for a command that starts or stops the stack (`up`, `run`, `down`): a state folder an older doze
+    /// named another way is moved to this project's first, when it is this project's and nothing runs from it, and
+    /// what was found is said in one line on stderr (#186). The adoption runs under the stack's lock, taken and let go
+    /// before the command takes it for itself.
+    pub(crate) fn find_adopting(ctx: &mut Ctx<'_>, mode: &Mode) -> Result<Stack, Diagnostic> {
+        if let Ok(project) = modules::find(ctx, mode) {
+            let loader = crate::config::Loader::new(ctx, mode);
+            let key = key_of(ctx, &project, loader.shape(&project).ok().as_ref());
+            let source = source_of(&project);
+            let projects = ctx.home.join("projects");
+            let any_legacy = doze_projects::legacy::legacy_slugs(source)
+                .iter()
+                .any(|s| projects.join(s).is_dir());
+            if is_default(ctx, &project, &key) && any_legacy {
+                // Under this stack's lock, so a second `up` at once waits, then finds the folder moved and says nothing.
+                let run = doze_daemon::ctl::RunDir::of(key.dir());
+                if let Ok(_held) = doze_daemon::ctl::StackLock::take(&run)
+                    && let (Some(found), _) = doze_projects::legacy::adopt_with(
+                        &ctx.home,
+                        source,
+                        doze_projects::legacy::Opts {
+                            new_ctl_held: true,
+                            ..Default::default()
+                        },
+                    )
+                {
+                    let _ = writeln!(ctx.err, "{}", found.line());
+                }
+            }
+        }
+        Stack::find(ctx, mode)
     }
 
     /// The stack's run folder (the socket, pid file, log and lock).
@@ -90,6 +128,17 @@ pub(crate) fn key_of(
             project.source.as_ref().unwrap_or(&project.config),
         ),
     }
+}
+
+/// The path the project's slug is taken from: the folder `-c` named, else its doze.hcl.
+fn source_of(project: &Project) -> &std::path::Path {
+    project.source.as_ref().unwrap_or(&project.config)
+}
+
+/// Whether `key` is the default place (`<home>/projects/<slug>`), not a `data_dir` the config names: only there can a
+/// legacy folder stand in for it.
+fn is_default(ctx: &Ctx<'_>, project: &Project, key: &StackKey) -> bool {
+    *key == StackKey::for_config(&ctx.home, source_of(project))
 }
 
 /// The stack lock (D1's `run/doze.ctl.lock`), held while `up` starts or boots the stack, `run` starts it and `down`
