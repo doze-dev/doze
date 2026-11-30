@@ -9,7 +9,7 @@
 //! system routes the zone there. Elsewhere (a test's home, a machine not set up) "no such name" is not a stale cache.
 
 use crate::{Registry, SUFFIX};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 /// How long a stack waits for the system to stop refusing its names.
 pub const BUDGET: Duration = Duration::from_secs(20);
@@ -87,22 +87,32 @@ pub fn served_domains(reg: &Registry, domains: &[String]) -> Vec<String> {
 /// After a run that wrote routes: waits, up to `budget`, until the system resolves each of `hosts` (the routed domains
 /// a live stack serves, [`served_domains`]), and says how each ended. A route the system has not read yet looks
 /// exactly like this: the file is there, and the name still goes to the internet.
+///
+/// The time said is from the route's write (`written`: the file's own time, [`crate::trust_store::route_written`]),
+/// which is when macOS could first have read it; where that is not known, from the start of this wait, and the line
+/// says which. (It used to count from the wait's start alone and call that the write, which hid the time a trust
+/// dialog took.)
 pub fn wait_routed(
     hosts: &[String],
     (budget, every): (Duration, Duration),
     resolves: &dyn Fn(&str) -> bool,
+    written: &dyn Fn(&str) -> Option<SystemTime>,
 ) -> Vec<String> {
     let start = Instant::now();
+    let since = |h: &str| match written(h).and_then(|t| SystemTime::now().duration_since(t).ok()) {
+        Some(d) => format!("{:.1}s after its route was written", d.as_secs_f32()),
+        None => format!(
+            "{:.1}s after doze began to check; when the route was written is not known",
+            start.elapsed().as_secs_f32()
+        ),
+    };
     let mut lines = Vec::new();
     let mut left: Vec<String> = hosts.to_vec();
     loop {
         left.retain(|h| {
             let yes = resolves(h);
             if yes {
-                lines.push(format!(
-                    "✓ the system resolves {h} (after {:.1}s)",
-                    start.elapsed().as_secs_f32()
-                ));
+                lines.push(format!("✓ the system resolves {h} ({})", since(h)));
             }
             !yes
         });
@@ -113,16 +123,54 @@ pub fn wait_routed(
     }
     for h in left {
         lines.push(format!(
-            "✗ the system does not resolve {h} yet ({:.0}s after its route was written){ROUTE_HINT}",
-            start.elapsed().as_secs_f32()
+            "✗ the system does not resolve {h} yet ({}){ROUTE_HINT}",
+            since(&h)
         ));
     }
     lines
 }
 
+/// How long a new route may go unlisted by the system's resolver configuration before doze asks for a reload.
+pub const LISTED_BUDGET: Duration = Duration::from_millis(1500);
+
+/// Waits, up to `budget`, until `listed` (macOS: [`crate::trust_store::listed_domains`]) names every one of
+/// `domains`; returns those it never named. A listing that cannot be read names none, and nothing is waited for: there
+/// is nothing to judge by.
+pub fn wait_listed(
+    domains: &[String],
+    (budget, every): (Duration, Duration),
+    listed: &dyn Fn() -> Option<Vec<String>>,
+) -> Vec<String> {
+    let start = Instant::now();
+    let mut left: Vec<String> = domains.to_vec();
+    loop {
+        let Some(now) = listed() else {
+            return Vec::new();
+        };
+        left.retain(|d| !now.iter().any(|l| l.eq_ignore_ascii_case(d)));
+        if left.is_empty() || start.elapsed() >= budget {
+            return left;
+        }
+        std::thread::sleep(every);
+    }
+}
+
+/// What a person reads when the system has not taken up new routes and doze could not have it reload: what is
+/// missing, and the one command that fixes it.
+pub fn unlisted_line(domains: &[String]) -> String {
+    format!(
+        "✗ macOS has not taken up the route for {} yet (scutil --dns does not list it, so lookups still go to the \
+         internet); one command has it read /etc/resolver now: {MANUAL_RELOAD}",
+        domains.join(", ")
+    )
+}
+
+/// The by-hand reload, as a person types it.
+pub const MANUAL_RELOAD: &str = crate::trust_store::MANUAL_POKE;
+
 /// What to look at when the system has not read a route yet, where there is a way.
 const ROUTE_HINT: &str = if cfg!(target_os = "macos") {
-    ": scutil --dns should list its resolver file; sudo killall -HUP mDNSResponder has the system read it"
+    ": scutil --dns should list its resolver file; printf 'notify State:/Network/PrivateDNS\\n' | sudo /usr/sbin/scutil has the system read it"
 } else {
     ""
 };
@@ -198,17 +246,81 @@ mod tests {
             &["dev.acme.com".into(), "api.acme.com".into()],
             (Duration::from_millis(30), Duration::from_millis(1)),
             &resolves,
+            &|h| (h == "dev.acme.com").then(|| SystemTime::now() - Duration::from_secs(20)),
         );
         assert_eq!(lines.len(), 2, "{lines:?}");
         assert!(
-            lines[0].starts_with("✓ the system resolves dev.acme.com (after "),
+            lines[0].starts_with("✓ the system resolves dev.acme.com (20.")
+                && lines[0].contains("s after its route was written)"),
+            "the time is the write's, not the wait's: {lines:?}"
+        );
+        assert!(
+            lines[1].starts_with("✗ the system does not resolve api.acme.com yet (0.")
+                && lines[1].contains("when the route was written is not known"),
             "{lines:?}"
         );
         assert!(
-            lines[1].starts_with("✗ the system does not resolve api.acme.com yet"),
-            "{lines:?}"
+            wait_routed(&[], (Duration::from_secs(5), EVERY), &|_| false, &|_| None).is_empty()
         );
-        assert!(wait_routed(&[], (Duration::from_secs(5), EVERY), &|_| false).is_empty());
+    }
+
+    #[test]
+    fn a_new_route_is_waited_for_until_the_listing_names_it() {
+        let asked = AtomicUsize::new(0);
+        // configd lists dev.acme.com from its third look on, api.acme.com never.
+        let listed = || {
+            let n = asked.fetch_add(1, Ordering::SeqCst);
+            Some(if n >= 2 {
+                vec!["doze".into(), "DEV.acme.com".into()]
+            } else {
+                vec!["doze".into()]
+            })
+        };
+        let left = wait_listed(
+            &["dev.acme.com".into(), "api.acme.com".into()],
+            (Duration::from_millis(30), Duration::from_millis(1)),
+            &listed,
+        );
+        assert_eq!(left, vec!["api.acme.com".to_string()]);
+        assert!(asked.load(Ordering::SeqCst) >= 3);
+        // Nothing to judge by: nothing is waited for, nothing called missing.
+        assert!(
+            wait_listed(
+                &["dev.acme.com".into()],
+                (Duration::from_secs(5), EVERY),
+                &|| None
+            )
+            .is_empty()
+        );
+        // Listed at once: one look.
+        let once = AtomicUsize::new(0);
+        let left = wait_listed(
+            &["dev.acme.com".into()],
+            (Duration::from_secs(5), EVERY),
+            &|| {
+                once.fetch_add(1, Ordering::SeqCst);
+                Some(vec!["dev.acme.com".into()])
+            },
+        );
+        assert!(left.is_empty());
+        assert_eq!(once.load(Ordering::SeqCst), 1);
+        let line = unlisted_line(&["api.acme.com".into()]);
+        assert!(
+            line.contains("api.acme.com") && line.ends_with(MANUAL_RELOAD),
+            "{line}"
+        );
+    }
+
+    #[test]
+    fn scutil_listing_is_read_for_its_domains_only() {
+        let text = "DNS configuration\n\nresolver #1\n  search domain[0] : lan\n  nameserver[0] : 192.168.1.1\n\n\
+                    resolver #2\n  domain   : doze\n  nameserver[0] : 127.0.0.1\n  port     : 53535\n\n\
+                    resolver #3\n  domain   : Dev.Acme.com.\n  port : 53535\n";
+        assert_eq!(
+            crate::trust_store::scutil_domains(text),
+            vec!["doze".to_string(), "dev.acme.com".to_string()]
+        );
+        assert!(crate::trust_store::scutil_domains("").is_empty());
     }
 
     #[test]

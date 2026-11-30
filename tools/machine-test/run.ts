@@ -35,9 +35,9 @@ import { createSocket } from "node:dgram";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { Abort, type Ctx, dz, remember, root, stackPids } from "./ctx";
-import { failed, isTestDomain, judgeDiff, parseArgs, proofFileName, randomLabel, summaryTable, testNames } from "./lib";
+import { failed, isTestDomain, judgeDiff, parseArgs, POKE_CONFIGD, proofFileName, randomLabel, summaryTable, testNames } from "./lib";
 import { restoreZone, s1Setup, s2Domain, s3Remove, s4Again, s5Rotate, s6DownC, zoneLinux, zoneMac } from "./scenarios";
-import { alive, keychainFingerprints, proofText, rootTrusted, run, say, sleep, snapshot, SYSTEM_KEYCHAIN } from "./sys";
+import { alive, keychainFingerprints, proofText, rootTrusted, routed, run, say, sleep, snapshot, SYSTEM_KEYCHAIN, within } from "./sys";
 
 const repo = resolve(import.meta.dir, "../..");
 
@@ -61,13 +61,14 @@ async function freePort(): Promise<number> {
 }
 
 function usage(): string {
-  return `usage: just machine-test [--dry-run] [--proof-dir DIR] [--with-zone] [--app-prompt] [--wait S] [--doze BIN] [--keep]
+  return `usage: just machine-test [--dry-run] [--proof-dir DIR] [--with-zone] [--app-prompt] [--wait S] [--route-within S] [--doze BIN] [--keep]
 
   --dry-run      run nothing as root; print every privileged command (the stack still comes up, privately)
   --proof-dir    where the proof log goes (default: a folder under ${tmpdir()})
   --with-zone    also install the zone for the test home, keeping yours and putting it back (required on Linux)
   --app-prompt   rotate through the system's administrator prompt, as the app does (macOS)
   --wait S       how long a name, route or leaf may take to change (default 30)
+  --route-within S  how soon after doze trust finishes its new route must resolve (default 5)
   --doze BIN     the doze to test (default: cargo build -p doze-cli, then target/debug/doze)
   --keep         keep the work folder (the test CA's files are deleted all the same)`;
 }
@@ -143,6 +144,7 @@ async function main(): Promise<number> {
     protectedRoots: [],
     pids: [],
     results: [],
+    trustedAt: null,
     zone: { tar: join(work, "zone-kept.tar"), existed: [], installed: false },
   };
 
@@ -257,9 +259,14 @@ async function cleanup(c: Ctx): Promise<void> {
       const f = `/etc/resolver/${c.names.domain}`;
       if (existsSync(f) || c.args.dryRun) {
         await root(c, ["rm", "-f", f]);
-        // macOS keeps a removed resolver file's route until mDNSResponder is told (the first real run's scenario 7
-        // found the test's route still listed by scutil --dns), as doze's own scripts do since PR #185.
+        // configd may not see the file go for a minute or more (its watch of /etc/resolver can die: scenario 7 once
+        // failed only because configd lagged), so it is poked as doze's scripts do, then mDNSResponder told.
+        await root(c, ["/bin/sh", "-c", POKE_CONFIGD]);
         await root(c, ["killall", "-HUP", "mDNSResponder"]);
+        if (!c.args.dryRun) {
+          const gone = await within(5, async () => !(await routed("mac", c.names.domain)));
+          say(gone !== null ? `   · scutil --dns no longer lists it (${gone.toFixed(1)}s)` : "   · scutil --dns still lists it after 5s");
+        }
       }
     });
     await step("the test's roots", async () => {

@@ -84,21 +84,36 @@ fn the_macos_script_boots_out_before_bootstrap() {
         )) > 0
     );
     let port = crate::trust_store::mac_resolver_port();
-    // The route is written, then mDNSResponder told to read it, in the same script (one prompt): it does not on its own.
+    // The route is written whole beside /etc/resolver and renamed into it (configd never reads it empty), then
+    // configd poked to read it, then mDNSResponder told to, then the caches flushed, in the same script (one prompt).
+    let poke = crate::trust_store::MAC_POKE_CONFIGD;
     let reload = crate::trust_store::MAC_RELOAD_RESOLVERS;
+    let flush = crate::trust_store::MAC_FLUSH_CACHE;
+    let tmp = shell_quote(&p(&s
+        .paths
+        .resolver_dir
+        .parent()
+        .unwrap()
+        .join(".doze-resolver-doze.tmp")));
     assert!(
         script.ends_with(&format!(
-            "printf 'nameserver 127.0.0.1\\nport {port}\\n' > {}\n{reload}\n",
+            "printf 'nameserver 127.0.0.1\\nport {port}\\n' > {tmp}\nmv -f {tmp} {}\n{poke}\n{reload}\n{flush}\n",
             shell_quote(&p(&s.paths.resolver_dir.join("doze")))
         )),
         "{script}"
     );
     assert_eq!(reload, "killall -HUP mDNSResponder 2>/dev/null || true");
+    assert_eq!(flush, "dscacheutil -flushcache 2>/dev/null || true");
+    assert_eq!(
+        crate::setup::routes_written(&script),
+        vec!["doze".to_string()]
+    );
     let un = mac::uninstall_plan(&s, &["echo cleanup".into()]).script;
     assert!(
         un.contains(&format!(
-            "rm -f {}\n{reload}\n",
-            shell_quote(&p(&s.paths.resolver_dir.join("doze")))
+            "rm -f {}\nrm -f {}/.doze-resolver-*.tmp\n{poke}\n{reload}\n{flush}\n",
+            shell_quote(&p(&s.paths.resolver_dir.join("doze"))),
+            shell_quote(&p(s.paths.resolver_dir.parent().unwrap()))
         )) && un.ends_with("echo cleanup\n"),
         "{un}"
     );

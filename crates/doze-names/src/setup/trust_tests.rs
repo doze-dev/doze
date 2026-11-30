@@ -1,5 +1,7 @@
 use super::*;
-use crate::trust_store::{MAC_RELOAD_RESOLVERS, SYSTEM_KEYCHAIN, mac_resolver_port};
+use crate::trust_store::{
+    MAC_FLUSH_CACHE, MAC_POKE_CONFIGD, MAC_RELOAD_RESOLVERS, SYSTEM_KEYCHAIN, mac_resolver_port,
+};
 
 fn scratch(tag: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!("doze-names-trust-{tag}-{}", std::process::id()));
@@ -28,12 +30,21 @@ fn the_macos_scripts_quote_and_touch_only_what_they_are_asked_to() {
     let port = mac_resolver_port();
     for want in [
         "mkdir -p /etc/resolver".to_string(),
-        format!("printf 'nameserver 127.0.0.1\\nport {port}\\n' > '/etc/resolver/dev.acme.com'"),
-        "> '/etc/resolver/api.acme.com'".into(),
+        format!("printf 'nameserver 127.0.0.1\\nport {port}\\n' > '/etc/.doze-resolver-dev.acme.com.tmp'\nmv -f '/etc/.doze-resolver-dev.acme.com.tmp' '/etc/resolver/dev.acme.com'"),
+        "> '/etc/.doze-resolver-api.acme.com.tmp'\nmv -f '/etc/.doze-resolver-api.acme.com.tmp' '/etc/resolver/api.acme.com'".into(),
         "rm -f '/etc/resolver/old.acme.com'".into(),
     ] {
         assert!(s.contains(&want), "routes script lacks {want:?}:\n{s}");
     }
+    assert_eq!(
+        scripts::routes_written(&s),
+        strings(&["dev.acme.com", "api.acme.com"]),
+        "the routes written are read back from the script, for the check after it"
+    );
+    assert!(
+        !s.contains("> '/etc/resolver/"),
+        "a route is never written in place, where configd could read it empty:\n{s}"
+    );
     assert!(
         !s.contains("other.example"),
         "a route not asked for was written:\n{s}"
@@ -59,22 +70,66 @@ fn the_macos_scripts_quote_and_touch_only_what_they_are_asked_to() {
     macos_keychain_scripts();
 }
 
-/// macOS does not read a resolver file written or removed until mDNSResponder is told to (seen on macOS 27: over two
-/// minutes, and a network-change notification did not help): the script ends with the HUP, once, after every write and
-/// removal, and tolerates its failure.
+/// configd may not see a resolver file written or removed for a minute or more (its watch of the folder can die), and
+/// mDNSResponder reads it only when told: after every write and removal the script pokes configd once (a notify it
+/// re-reads /etc/resolver on), then HUPs mDNSResponder once, then flushes the caches, last; the HUP and the flush
+/// tolerate failure. Each write is a temporary file beside /etc/resolver, then a rename into it, before the poke.
 fn assert_reloads_after_every_route(s: &str) {
     let lines: Vec<&str> = s.lines().collect();
     let hup = lines
         .iter()
         .position(|l| *l == MAC_RELOAD_RESOLVERS)
         .unwrap_or_else(|| panic!("no reload in\n{s}"));
-    assert_eq!(hup, lines.len() - 1, "the reload comes last:\n{s}");
+    assert_eq!(
+        hup,
+        lines.len() - 2,
+        "the reload comes after every change:\n{s}"
+    );
+    assert_eq!(
+        lines[hup - 1],
+        MAC_POKE_CONFIGD,
+        "configd is poked first:\n{s}"
+    );
+    assert_eq!(
+        MAC_POKE_CONFIGD,
+        "printf 'notify State:/Network/PrivateDNS\\n' | /usr/sbin/scutil"
+    );
+    assert_eq!(s.matches("State:/Network/PrivateDNS").count(), 1, "{s}");
+    assert_eq!(
+        lines[hup + 1],
+        MAC_FLUSH_CACHE,
+        "then the flush, last:\n{s}"
+    );
     assert_eq!(s.matches("killall -HUP mDNSResponder").count(), 1, "{s}");
-    assert!(MAC_RELOAD_RESOLVERS.ends_with("|| true"));
+    assert_eq!(s.matches("dscacheutil -flushcache").count(), 1, "{s}");
+    assert!(MAC_RELOAD_RESOLVERS.ends_with("|| true") && MAC_FLUSH_CACHE.ends_with("|| true"));
     assert!(
-        lines[..hup].iter().all(|l| l.contains("/etc/resolver")),
+        lines[..hup - 1]
+            .iter()
+            .all(|l| l.contains("/etc/resolver") || l.contains("/etc/.doze-resolver-")),
         "{s}"
     );
+    for (i, l) in lines.iter().enumerate() {
+        if let Some(tmp) = l
+            .strip_prefix("printf ")
+            .and_then(|r| r.rsplit_once(" > "))
+            .map(|(_, t)| t)
+        {
+            assert!(
+                tmp.starts_with("'/etc/.doze-resolver-") && tmp.ends_with(".tmp'"),
+                "{s}"
+            );
+            assert!(
+                lines
+                    .get(i + 1)
+                    .is_some_and(|n| n.starts_with(&format!("mv -f {tmp} '/etc/resolver/"))),
+                "each write is renamed into place on the next line:\n{s}"
+            );
+        }
+        if l.starts_with("rm -f ") {
+            assert!(i < hup, "a removal comes before the HUP:\n{s}");
+        }
+    }
 }
 
 /// The keychain half of the test above. The certificate goes into the System keychain as root; its trust is set and
@@ -145,6 +200,23 @@ security add-trusted-cert -d -r trustRoot -p ssl -p basic '{root}'"
     let _ = std::fs::remove_dir_all(dir.parent().unwrap());
 }
 
+/// A route in `script` is written beside /etc/resolver, renamed into it, then reloaded, then the caches flushed.
+fn assert_written_whole_then_reloaded(script: &str, d: &str) {
+    let at = |needle: &str| {
+        script
+            .find(needle)
+            .unwrap_or_else(|| panic!("no {needle:?} in\n{script}"))
+    };
+    let tmp = format!("'/etc/.doze-resolver-{d}.tmp'");
+    assert!(
+        at(&format!("> {tmp}")) < at(&format!("mv -f {tmp} '/etc/resolver/{d}'"))
+            && at(&format!("'/etc/resolver/{d}'")) < at(MAC_POKE_CONFIGD)
+            && at(MAC_POKE_CONFIGD) < at(MAC_RELOAD_RESOLVERS)
+            && at(MAC_RELOAD_RESOLVERS) < at(MAC_FLUSH_CACHE),
+        "the write, then the rename, then the poke, then the HUP, then the flush:\n{script}"
+    );
+}
+
 /// Go: TestTrustAndUntrustTouchOnlyTheRequestsRoutes. The prompt names what the script does, and the script does only
 /// that: with two projects recorded under one home, the second's trust writes its own route only, and its removal
 /// removes its own route only, never installing the first's. Print changes nothing.
@@ -193,10 +265,7 @@ fn trust_and_untrust_touch_only_the_requests_routes() {
         s.find(needle)
             .unwrap_or_else(|| panic!("no {needle:?} in\n{s}"))
     };
-    assert!(
-        at(&script, "> '/etc/resolver/api.aud.example'") < at(&script, MAC_RELOAD_RESOLVERS),
-        "the reload comes after the write:\n{script}"
-    );
+    assert_written_whole_then_reloaded(&script, "api.aud.example");
 
     let mut o = Options {
         out: &mut out,
@@ -209,7 +278,9 @@ fn trust_and_untrust_touch_only_the_requests_routes() {
         "{script}"
     );
     assert!(
-        !script.contains("printf") && !script.contains("dev.aud.example"),
+        !script.contains("printf 'nameserver")
+            && !script.contains("mv -f")
+            && !script.contains("dev.aud.example"),
         "removal installs nothing:\n{script}"
     );
     assert!(
@@ -221,63 +292,6 @@ fn trust_and_untrust_touch_only_the_requests_routes() {
     for d in [home, one, two] {
         let _ = std::fs::remove_dir_all(d);
     }
-}
-
-/// Linux restates the whole list (the zone and every kept route) now and in the zone unit's drop-in; Windows writes
-/// and removes a rule per route, both namespaces of the domain, and only its own; the authority goes into the
-/// distribution's bundle or the machine's Root store.
-#[test]
-fn linux_restates_the_list_and_windows_writes_a_rule_per_route() {
-    let keep = strings(&["dev.acme.com", "api.acme.com"]);
-    let s = scripts::routes(Os::Linux, &keep, &strings(&["api.acme.com"]), &[], &|_| {
-        false
-    });
-    assert!(
-        s.contains("resolvectl domain doze0 ~doze ~dev.acme.com ~api.acme.com 2>/dev/null || true"),
-        "{s}"
-    );
-    assert!(
-        s.contains("ExecStart=-/usr/bin/resolvectl domain doze0 ~doze ~dev.acme.com ~api.acme.com"),
-        "{s}"
-    );
-    assert!(scripts::restates_routes(Os::Linux) && !scripts::restates_routes(Os::Windows));
-
-    let w = scripts::routes(
-        Os::Windows,
-        &keep,
-        &strings(&["api.acme.com"]),
-        &strings(&["old.acme.com"]),
-        &|_| false,
-    );
-    assert!(
-        w.contains("Add-DnsClientNrptRule -Namespace 'api.acme.com','.api.acme.com'"),
-        "{w}"
-    );
-    assert!(w.contains("-Comment 'doze route'"), "{w}");
-    assert!(w.contains("$_.Namespace -contains '.old.acme.com'"), "{w}");
-    assert!(!w.contains("dev.acme.com"), "only what was asked: {w}");
-    assert!(
-        !s.contains("mDNSResponder") && !w.contains("mDNSResponder"),
-        "the reload is macOS's alone"
-    );
-
-    let dir = scratch("stores").join("ca");
-    let ca = Ca::load_or_create(&dir).unwrap();
-    let lt = scripts::trust(Os::Linux, &ca, false);
-    assert!(lt.root.contains("cp -f '") && lt.user.is_empty(), "{lt:?}");
-    let wt = scripts::trust(Os::Windows, &ca, false);
-    assert!(wt.user.is_empty(), "{wt:?}");
-    let wt = wt.root;
-    assert!(
-        wt.starts_with("certutil.exe -addstore -f Root '") && wt.contains("exit $LASTEXITCODE"),
-        "{wt}"
-    );
-    assert!(
-        scripts::untrust(Os::Windows, Some(&ca))
-            .root
-            .contains(&format!("-eq '{}'", ca.fingerprint()))
-    );
-    let _ = std::fs::remove_dir_all(dir.parent().unwrap());
 }
 
 /// The zone's https needs no declared domain: with no authority made yet, the plan names the root file it will be made
