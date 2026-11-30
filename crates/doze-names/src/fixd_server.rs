@@ -166,7 +166,8 @@ mod imp {
 /// used to stop reading at that and answer "malformed" to a request it never read (the owner's Mac, 2026-11-29, logged
 /// with `pid=?`: the gone peer's pid cannot be asked for either). Now the buffered bytes are drained without a
 /// timeout, which cannot wait: the peer is gone, so a read returns what is there, then the end.
-#[cfg(unix)]
+// fixd serves on macOS only (Linux's helper comes later); the tests run it on every Unix, so it is built for those two.
+#[cfg(any(target_os = "macos", all(test, unix)))]
 pub(super) fn read_request(
     stream: &mut std::os::unix::net::UnixStream,
     deadline: std::time::Instant,
