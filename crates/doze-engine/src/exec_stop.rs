@@ -192,3 +192,38 @@ impl Unit {
         std::mem::take(&mut self.killed)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn declaring(ms: Option<u32>) -> Process {
+        Process {
+            name: "store".into(),
+            program: "store".into(),
+            args: vec![],
+            env: Default::default(),
+            dir: None,
+            after: vec![],
+            ready: None,
+            hooks: vec![],
+            stop: None,
+            stop_grace_ms: ms,
+        }
+    }
+
+    /// What each process gets, on every system (tests/stop_grace.rs runs the stops themselves, on Unix): what it
+    /// declares, the default when it declares nothing, at most the cap, and a hurried stop's own grace whatever it
+    /// declares.
+    #[test]
+    fn each_process_gets_its_declared_grace_held_to_the_cap() {
+        let s = Duration::from_secs;
+        assert_eq!(Grace::Declared.of(&declaring(Some(20_000))), s(20));
+        assert_eq!(Grace::Declared.of(&declaring(None)), STOP_GRACE);
+        assert_eq!(
+            Grace::Declared.of(&declaring(Some(3_600_000))),
+            MAX_STOP_GRACE
+        );
+        assert_eq!(Grace::Exactly(s(2)).of(&declaring(Some(30_000))), s(2));
+    }
+}

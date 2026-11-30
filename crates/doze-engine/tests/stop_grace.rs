@@ -1,6 +1,14 @@
 //! A module declares how long each process gets to stop (`Process::stop_grace_ms`, module protocol 2.3): a data store
 //! that writes its data on the way out is given that long, not the 8 s an app gets, and one that never exits is still
 //! killed at the end of it, and that is said. The 2026-11-28 larder valkey was killed at 8 s and lost its snapshot.
+//!
+//! Unix only. WHY: these tests run the stop on a paused clock, and on Windows (CI, 2026-11-30) the paused clock did
+//! not move while the process tree waited for its leader to exit: the 20 s and 120 s graces took about an hour each and
+//! the binary hit the 2 h job limit. Their stop commands are `/bin/sh` scripts too, which Windows does not have, and
+//! the helper there is stopped by CTRL_BREAK, not SIGTERM. What each grace is (declared, default, capped, hurried) is
+//! checked on every system by `exec_stop`'s unit tests; how a stop command and the signal share it is the Unix
+//! machinery tested here.
+#![cfg(unix)]
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)] // test code
 
 mod common;
@@ -54,6 +62,34 @@ struct Stopped {
 /// its own line), stops it with `grace` (on a paused clock when `paused`), and says how that went. It goes through the
 /// supervisor's stop, as the engine's.
 async fn stopped(
+    name: &str,
+    grace_ms: Option<u32>,
+    how: Option<StopHow>,
+    grace: Grace,
+    paused: bool,
+) -> Stopped {
+    within_ceiling(name, stopped_on(name, grace_ms, how, grace, paused)).await
+}
+
+/// The most one stop here may take on the wall clock, whatever the test's own clock says: a paused clock that will not
+/// move, or a process that will not die, fails the test at this ceiling instead of holding CI for hours.
+const CEILING: Duration = Duration::from_secs(60);
+
+/// `fut`, or a failure once [`CEILING`] has passed on the wall clock. A thread's sleep, not a timer: a paused clock
+/// moves no timer.
+async fn within_ceiling<T>(what: &str, fut: impl std::future::Future<Output = T>) -> T {
+    let (tx, rx) = tokio::sync::oneshot::channel::<()>();
+    std::thread::spawn(move || {
+        std::thread::sleep(CEILING);
+        let _ = tx.send(());
+    });
+    tokio::select! {
+        v = fut => v,
+        _ = rx => panic!("stopping {what} took more than {CEILING:?} on the wall clock"),
+    }
+}
+
+async fn stopped_on(
     name: &str,
     grace_ms: Option<u32>,
     how: Option<StopHow>,
