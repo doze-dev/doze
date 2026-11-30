@@ -49,9 +49,36 @@ pub fn of_file(path: &std::path::Path) -> Option<String> {
     {
         return id.clone();
     }
-    let id = of_bytes(&std::fs::read(path).ok()?);
+    let id = of_reader(std::fs::File::open(path).ok()?, CHUNK);
     *last = Some((path.to_path_buf(), len, at, id.clone()));
     id
+}
+
+/// How much of a binary is read at a time while looking for its marker.
+const CHUNK: usize = 64 * 1024;
+/// What each read keeps from the one before: one byte less than a whole marker (`DOZE-NETD-BUILD=` + 16 + `;`),
+/// so a marker that spans two reads is whole in the second.
+const OVERLAP: usize = 32;
+
+/// The build id in what `r` reads, read `chunk` bytes at a time (memory stays at about one chunk, however large the
+/// binary), stopping at the first whole marker.
+pub fn of_reader(mut r: impl std::io::Read, chunk: usize) -> Option<String> {
+    let mut window: Vec<u8> = Vec::with_capacity(chunk + OVERLAP);
+    let mut buf = vec![0u8; chunk.max(1)];
+    loop {
+        let n = match r.read(&mut buf) {
+            Ok(0) => return None,
+            Ok(n) => n,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => return None,
+        };
+        window.extend_from_slice(buf.get(..n)?);
+        if let Some(id) = of_bytes(&window) {
+            return Some(id);
+        }
+        let keep = window.len().min(OVERLAP);
+        window.drain(..window.len() - keep);
+    }
 }
 
 /// Whether the helper at `path` is a build other than this program's: an older doze (no id, or another one). A
@@ -86,6 +113,25 @@ mod tests {
             of_bytes(&marked("0123456789abcdef;")).as_deref(),
             Some("0123456789abcdef")
         );
+        // Read in chunks: a marker across a chunk boundary is found whole, wherever it falls; none, or one cut short at
+        // the end, is none.
+        let whole = marked("0123456789abcdef;");
+        for at in 0..60 {
+            let mut bin = vec![b'x'; at];
+            bin.extend_from_slice(&whole);
+            bin.extend_from_slice(b"tail");
+            for chunk in [8, 33, 40, 64] {
+                assert_eq!(
+                    of_reader(bin.as_slice(), chunk).as_deref(),
+                    Some("0123456789abcdef"),
+                    "marker at {at}, chunks of {chunk}"
+                );
+            }
+        }
+        assert_eq!(of_reader(&b"no marker in here at all"[..], 8), None);
+        let cut = &whole[..whole.len() - 1];
+        assert_eq!(of_reader(cut, 8), None, "a marker cut short at the end");
+        assert_eq!(of_reader(&[][..], 8), None);
         // This very test binary carries its own marker.
         let me = std::env::current_exe().unwrap();
         assert_eq!(of_file(&me).as_deref(), Some(ID));
