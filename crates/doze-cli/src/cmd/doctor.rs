@@ -80,6 +80,8 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, verbose: bool) -> Outcome {
         checks.extend(doze_doctor::domains::checks(&m, Some(&stack)));
     }
     checks.extend(doze_doctor::leftovers::checks(m.home()));
+    checks.extend(orphaned_state(&ctx.home));
+    checks.extend(set_aside(&ctx.home));
     if verbose {
         checks.extend(history(m.home()));
     }
@@ -108,6 +110,56 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, verbose: bool) -> Outcome {
         view: View::Doctor(Report::new(checks)),
         problem,
     })
+}
+
+/// State folders an older doze named another way (#186) whose project now has another slug: said, never moved (the
+/// project's next `doze up` adopts its own; one whose record names a sibling stays for its owner to look at).
+fn orphaned_state(home: &std::path::Path) -> Vec<Check> {
+    doze_projects::legacy::orphans(home)
+        .into_iter()
+        .map(|o| {
+            let said = match &o.owner {
+                // Refused as the parent's folder, though its record names the child: neither moves it.
+                Some(owner) => format!(
+                    "{} is kept as {}'s folder (its doze.hcl is there), but its record names {}; doze moves \
+                     neither: look inside, and move what is {}'s to {} by hand",
+                    o.dir.display(),
+                    owner.display(),
+                    o.config,
+                    o.config,
+                    o.now.display()
+                ),
+                None => format!(
+                    "{} holds state for {}, now looked for in {}; its next doze up moves it if it is that \
+                     project's",
+                    o.dir.display(),
+                    o.config,
+                    o.now.display()
+                ),
+            };
+            Check::new("leftovers: state", State::Warn, said)
+        })
+        .collect()
+}
+
+/// Folders adoption set aside rather than delete (what a new state folder held before an old one was moved there):
+/// said, look only, for the person to check and delete.
+fn set_aside(home: &std::path::Path) -> Vec<Check> {
+    doze_projects::legacy::set_aside(home)
+        .into_iter()
+        .map(|a| {
+            Check::new(
+                "leftovers: set aside",
+                State::Warn,
+                format!(
+                    "{} was set aside on {} when an old state folder was moved in its place: safe to delete \
+                     once checked",
+                    a.dir.display(),
+                    a.when
+                ),
+            )
+        })
+        .collect()
 }
 
 /// Whether this stack's daemon answers on its socket (stopped is fine: it starts on first use).
