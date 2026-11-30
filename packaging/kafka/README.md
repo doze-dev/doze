@@ -2,7 +2,7 @@
 
 A Kafka broker for local development: one binary, a single node, data on disk. Real Kafka clients (Java, librdkafka,
 franz-go, sarama, kafka-go and the rest) talk to it as they would to Kafka. It starts in under a tenth of a second and
-sits at about 7 MB of memory when idle.
+sits at about 4 MB of memory when idle on macOS, about 8 MB on Linux.
 
 This is the standalone build. It has the whole broker: topics, consumer groups (classic and the new protocol),
 transactions, compaction, retention, SASL (PLAIN, SCRAM) and ACLs. It leaves out what the build that doze runs adds
@@ -41,11 +41,22 @@ quarantine flag once:
 
 An archive fetched with `curl` carries no such flag.
 
+## Windows
+
+Unzip `doze-kafka_<version>_windows_amd64.zip`, then, in PowerShell or a Command Prompt in that folder:
+
+    .\doze-kafka.exe
+
+Ctrl-C stops it. The binary is not code-signed, so Windows SmartScreen may say it "protected your PC" the first time;
+**More info**, then **Run anyway**, lets it start. On `127.0.0.1`, its default, it is reached from this machine only.
+
 ## Checking the download
 
 `checksums.txt`, beside the archives on the release, holds each archive's SHA-256:
 
     shasum -a 256 -c checksums.txt --ignore-missing
+
+On Windows, compare `Get-FileHash doze-kafka_<version>_windows_amd64.zip` (PowerShell) with its line in `checksums.txt`.
 
 ## Licence
 

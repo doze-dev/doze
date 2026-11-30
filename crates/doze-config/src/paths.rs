@@ -50,12 +50,27 @@ pub fn config_dir_of(host: &dyn Host, path: &str) -> String {
 }
 
 /// `<home>/projects/<slug>`'s slug: the config folder's name and a hash of its absolute path.
+///
+/// The config folder is the path itself when it is a folder (`-c <dir>`), else its parent; and it is the folder's
+/// real path, symlinks resolved, so one project has one slug however it is spelled: from inside it (`/private/tmp/x`
+/// on a Mac), `-c /tmp/x` and `-c /tmp/x/doze.hcl` all name the same state (#186). A folder that does not exist keeps
+/// its lexical path.
 pub fn project_slug(host: &dyn Host, config_path: &str) -> String {
     if config_path.is_empty() {
         return "default".into();
     }
     let abs = host.abs(Path::new(config_path));
-    let root = abs.parent().map_or_else(|| abs.clone(), Path::to_path_buf);
+    let root = if abs.is_dir() {
+        abs.clone()
+    } else {
+        abs.parent().map_or_else(|| abs.clone(), Path::to_path_buf)
+    };
+    // Unix only: Windows canonical paths are verbatim (`\\?\C:\…`), which would move every slug there.
+    let root = if cfg!(unix) {
+        std::fs::canonicalize(&root).unwrap_or(root)
+    } else {
+        root
+    };
     let sum = Sha256::digest(path_string(&root).as_bytes());
     let base = root
         .file_name()

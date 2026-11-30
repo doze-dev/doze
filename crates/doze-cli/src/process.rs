@@ -235,8 +235,8 @@ fn test_registry_key() -> Option<ed25519_dalek::VerifyingKey> {
 }
 
 /// The working directory as the shell names it: `$PWD` when it is this directory (through a symlink, `/tmp` on a
-/// Mac), as Go's `os.Getwd` gives it. A project's state folder is named from its path, so the Go doze and this one
-/// must spell the path the same way to find the same daemon.
+/// Mac), as Go's `os.Getwd` gives it, so the paths the CLI prints are the ones the person typed. The state folder no
+/// longer depends on the spelling: its slug hashes the project folder's real path (#186, `doze_projects::slug`).
 fn working_dir() -> io::Result<PathBuf> {
     let real = std::env::current_dir()?;
     let shell = std::env::var_os("PWD").map(PathBuf::from);
