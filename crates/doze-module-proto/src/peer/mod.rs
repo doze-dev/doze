@@ -203,6 +203,22 @@ impl Peer {
         A: minicbor::Encode<()>,
         R: for<'b> minicbor::Decode<'b, ()>,
     {
+        self.call_noted(method, args, opts, |_| {}).await
+    }
+
+    /// [`Peer::call`], telling `noted` the call's id before the call is sent: a callback naming it (`for_call`) cannot
+    /// arrive before `noted` has run.
+    pub async fn call_noted<A, R>(
+        &self,
+        method: Method,
+        args: &A,
+        opts: CallOpts,
+        noted: impl FnOnce(u32),
+    ) -> Result<R, Error>
+    where
+        A: minicbor::Encode<()>,
+        R: for<'b> minicbor::Decode<'b, ()>,
+    {
         if method.shape() != Shape::Unary {
             return Err(Error::new(
                 ErrorKind::Internal,
@@ -211,7 +227,10 @@ impl Peer {
         }
         let deadline = opts.deadline;
         let (tx, rx) = oneshot::channel();
-        let id = self.send_call(method, args, opts, |_| Pending::Unary(method, tx))?;
+        let id = self.send_call(method, args, opts, |id| {
+            noted(id);
+            Pending::Unary(method, tx)
+        })?;
         let answer = match deadline {
             Some(d) => match tokio::time::timeout(d, rx).await {
                 Ok(a) => a,

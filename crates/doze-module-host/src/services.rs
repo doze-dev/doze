@@ -1,6 +1,7 @@
 //! What the host offers a module while a call runs: downloads for `resolve` (the core's mirror, cache, checksums and
 //! lock live behind [`Downloads`]) and the backend for `wire.accept` ([`Backends`]). Logs and events go to [`Notices`].
 
+use crate::hands::Hands;
 use doze_module_proto::frame::Kind;
 use doze_module_proto::method::Method;
 use doze_module_proto::msg::calls::{Unit, WireUse};
@@ -28,11 +29,16 @@ pub trait Downloads: Send + Sync + 'static {
     fn ensure<'a>(&'a self, req: &'a Ensure) -> BoxFuture<'a, Result<Ensured, Error>>;
 }
 
+/// One client connection counted against an instance, given back when dropped.
+pub type Held = Box<dyn Send>;
+
 /// The core's side of a client hand-off: boot the backend lazily, count spliced connections for idle accounting.
 pub trait Backends: Send + Sync + 'static {
     fn boot<'a>(&'a self, instance: &'a str) -> BoxFuture<'a, Result<Address, Error>>;
-    fn acquire(&self, instance: &str);
-    fn release(&self, instance: &str);
+    /// One more client connection of `instance`, given back when the returned hold drops (`None`: nothing was
+    /// counted, as for a name no longer declared). The host drops every hold a hand-off still has when its call ends,
+    /// so a module that dies mid-splice leaves nothing counted.
+    fn acquire(&self, instance: &str) -> Option<Held>;
 }
 
 /// A log record or an event from a module.
@@ -68,7 +74,7 @@ fn reply<T: minicbor::Encode<()>>(call: Incoming, r: Result<T, Error>) {
     };
 }
 
-async fn serve(s: Services, call: Incoming) {
+async fn serve(s: Services, hands: Arc<Hands>, call: Incoming) {
     match call.method {
         Method::FetchResolveMajor => match call.args::<ResolveMajor>() {
             Ok(a) => {
@@ -84,7 +90,9 @@ async fn serve(s: Services, call: Incoming) {
             }
             Err(e) => reply::<Unit>(call, Err(e)),
         },
-        Method::WireBoot | Method::WireAcquire | Method::WireRelease => wire(s, call).await,
+        Method::WireBoot | Method::WireAcquire | Method::WireRelease => {
+            wire(s, &hands, call).await;
+        }
         other => reply::<Unit>(
             call,
             Err(Error::new(
@@ -95,7 +103,7 @@ async fn serve(s: Services, call: Incoming) {
     }
 }
 
-async fn wire(s: Services, call: Incoming) {
+async fn wire(s: Services, hands: &Hands, call: Incoming) {
     let Some(b) = s.backends else {
         return reply::<Unit>(
             call,
@@ -115,19 +123,19 @@ async fn wire(s: Services, call: Incoming) {
             reply(call, r);
         }
         Method::WireAcquire => {
-            b.acquire(&a.instance);
-            reply(call, Ok(Unit {}));
+            let r = hands.acquire(call.head.for_call, &a.instance, b.as_ref());
+            reply(call, r.map(|()| Unit {}));
         }
         _ => {
-            b.release(&a.instance);
-            reply(call, Ok(Unit {}));
+            let r = hands.release(call.head.for_call, &a.instance);
+            reply(call, r.map(|()| Unit {}));
         }
     }
 }
 
-/// The protocol handler for a module's calls to the host.
-pub(crate) fn handler(s: Services) -> Handler {
-    Arc::new(move |call| Box::pin(serve(s.clone(), call)))
+/// The protocol handler for a module's calls to the host; its hand-offs' counts are kept in `hands`.
+pub(crate) fn handler(s: Services, hands: Arc<Hands>) -> Handler {
+    Arc::new(move |call| Box::pin(serve(s.clone(), hands.clone(), call)))
 }
 
 /// The protocol's one-way frames, decoded and passed to `notices` with the engine's name.
