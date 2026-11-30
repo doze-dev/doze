@@ -34,6 +34,9 @@
 //! 13. `domains`, `cert` or `key` on a `service` or a `task` is refused the way a module's are (`domains` is for app
 //!     blocks), where Go said "Unsupported argument". And a refusal without a position carries its fix
 //!     (`Error::fix`) when it knows one, beside Go's text, which is unchanged.
+//! 14. The state slug hashes the project folder (`-c <dir>` itself, else the file's folder), its real path on Unix;
+//!     Go hashed the parent of the path as spelled (#186; old folders adopted by `doze_projects::legacy`; Windows
+//!     stays lexical). The oracle's `multi` corpus compares each case's own slug.
 
 #![allow(
     clippy::unwrap_used,
