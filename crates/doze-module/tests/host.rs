@@ -7,14 +7,14 @@
     clippy::panic
 )]
 
-use doze_module_host::{Backends, BoxFuture, Downloads, Notice, Pool, Services};
+use doze_module_host::{Backends, BoxFuture, Downloads, Held, Notice, Pool, Services};
 use doze_module_proto::msg::console::WireAccept;
 use doze_module_proto::msg::error::Error;
 use doze_module_proto::msg::instance::{Address, Instance, Toolchain};
 use doze_module_proto::msg::run::{Ensure, Ensured, ResolveArgs, WithToolchain};
 use doze_module_proto::msg::value::{Node, Value};
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicI64, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicI64, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
@@ -42,22 +42,33 @@ impl Downloads for Mirror {
     }
 }
 
-/// A backend that answers READY to a startup line and echoes the rest; counts boots and in-use connections.
+/// A backend that answers READY to a startup line and echoes the rest; counts boots and in-use connections. A boot
+/// takes `boot_ms` (a slow wake).
 struct Backend {
     addr: String,
     boots: AtomicU32,
-    in_use: AtomicI64,
+    in_use: Arc<AtomicI64>,
+    boot_ms: AtomicU64,
+}
+/// One in-use connection, given back when dropped.
+struct InUse(Arc<AtomicI64>);
+impl Drop for InUse {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
 }
 impl Backends for Backend {
     fn boot<'a>(&'a self, _i: &'a str) -> BoxFuture<'a, Result<Address, Error>> {
         self.boots.fetch_add(1, Ordering::SeqCst);
-        Box::pin(async move { Ok(Address::Tcp(self.addr.clone())) })
+        let wait = Duration::from_millis(self.boot_ms.load(Ordering::SeqCst));
+        Box::pin(async move {
+            tokio::time::sleep(wait).await;
+            Ok(Address::Tcp(self.addr.clone()))
+        })
     }
-    fn acquire(&self, _i: &str) {
+    fn acquire(&self, _i: &str) -> Option<Held> {
         self.in_use.fetch_add(1, Ordering::SeqCst);
-    }
-    fn release(&self, _i: &str) {
-        self.in_use.fetch_sub(1, Ordering::SeqCst);
+        Some(Box::new(InUse(self.in_use.clone())))
     }
 }
 
@@ -81,7 +92,8 @@ async fn backend() -> Arc<Backend> {
     Arc::new(Backend {
         addr,
         boots: AtomicU32::new(0),
-        in_use: AtomicI64::new(0),
+        in_use: Arc::default(),
+        boot_ms: AtomicU64::new(0),
     })
 }
 
@@ -252,4 +264,169 @@ async fn a_module_is_not_idle_while_a_call_is_in_flight() {
     assert!(p.reap_idle().await.is_empty());
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(p.reap_idle().await, vec!["echo".to_string()]);
+}
+
+fn plain() -> WireAccept {
+    WireAccept {
+        instance: "e".into(),
+        require_tls: false,
+        local: true,
+        tls: None,
+    }
+}
+
+/// A client handed to `m` through `front`, past its startup: the client, and the hand-off's call.
+async fn spliced(
+    m: &Arc<doze_module_host::Running>,
+    front: &std::net::TcpListener,
+) -> (
+    tokio::net::TcpStream,
+    tokio::task::JoinHandle<Result<(), Error>>,
+) {
+    let mut client = tokio::net::TcpStream::connect(front.local_addr().unwrap())
+        .await
+        .unwrap();
+    let (accepted, _) = front.accept().unwrap();
+    let call = {
+        let m = m.clone();
+        tokio::spawn(async move { m.wire_accept(accepted, &plain()).await })
+    };
+    client.write_all(b"STARTUP\n").await.unwrap();
+    let mut ready = [0u8; 6];
+    client.read_exact(&mut ready).await.unwrap();
+    assert_eq!(&ready, b"READY\n");
+    (client, call)
+}
+
+/// Waits (up to ten seconds) for `count` to come to `want`.
+async fn settles(count: &AtomicI64, want: i64) -> i64 {
+    for _ in 0..200 {
+        if count.load(Ordering::SeqCst) == want {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    count.load(Ordering::SeqCst)
+}
+
+/// The shop stack's db (2026-11-30): the module was stopped while it was splicing four clients, so their releases
+/// never came and the instance was held awake for ever. The host owns the counts now: they end with the hand-off.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_module_gone_mid_splice_leaves_nothing_counted() {
+    let b = backend().await;
+    let p = pool(Some(b.clone()), Arc::default(), Duration::from_secs(60));
+    let front = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    // Twice: a second module process after the first is gone counts from nothing, too.
+    for _ in 0..2 {
+        let m = p.get("echo").await.unwrap();
+        let mut open = Vec::new();
+        for _ in 0..4 {
+            open.push(spliced(&m, &front).await);
+        }
+        assert_eq!(b.in_use.load(Ordering::SeqCst), 4);
+        m.shutdown(Duration::from_millis(200)).await;
+        for (_client, call) in open {
+            let r = tokio::time::timeout(Duration::from_secs(10), call)
+                .await
+                .unwrap()
+                .unwrap();
+            assert!(r.is_err(), "the module is gone mid-splice");
+        }
+        assert_eq!(
+            settles(&b.in_use, 0).await,
+            0,
+            "a module gone mid-splice left its connections counted"
+        );
+    }
+}
+
+/// The cause of the leak: the pool stopped the module as idle while it was splicing clients (a hand-off was not a call
+/// in flight). A module is busy while it has a client.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_module_is_not_stopped_as_idle_while_it_has_a_client() {
+    let b = backend().await;
+    let p = pool(Some(b.clone()), Arc::default(), Duration::from_millis(200));
+    let m = p.get("echo").await.unwrap();
+    let front = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let (mut client, call) = spliced(&m, &front).await;
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert_eq!(m.idle_for(), Duration::ZERO, "a client is handed over");
+    assert!(p.reap_idle().await.is_empty(), "longer than idle, but busy");
+    client.write_all(b"still").await.unwrap();
+    let mut back = [0u8; 5];
+    client.read_exact(&mut back).await.unwrap();
+    assert_eq!(&back, b"still");
+    drop(client);
+    call.await.unwrap().unwrap();
+    assert_eq!(b.in_use.load(Ordering::SeqCst), 0);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(p.reap_idle().await, vec!["echo".to_string()]);
+}
+
+/// A client that closes, half-closes (and reads on until the backend is done), or is reset gives its count back,
+/// each path twice.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_client_closed_half_closed_or_reset_gives_its_count_back() {
+    let b = backend().await;
+    let p = pool(Some(b.clone()), Arc::default(), Duration::from_secs(60));
+    let m = p.get("echo").await.unwrap();
+    let front = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    for round in 0..2 {
+        for how in ["close", "half-close", "reset"] {
+            let (mut client, call) = spliced(&m, &front).await;
+            assert_eq!(b.in_use.load(Ordering::SeqCst), 1, "{how}, round {round}");
+            match how {
+                "close" => drop(client),
+                "half-close" => {
+                    client.write_all(b"last").await.unwrap();
+                    client.shutdown().await.unwrap();
+                    let mut rest = Vec::new();
+                    client.read_to_end(&mut rest).await.unwrap();
+                    assert_eq!(rest, b"last", "its last answers still reach it");
+                }
+                _ => {
+                    client.set_zero_linger().unwrap();
+                    drop(client);
+                }
+            }
+            let r = tokio::time::timeout(Duration::from_secs(10), call)
+                .await
+                .unwrap()
+                .unwrap();
+            assert!(how == "reset" || r.is_ok(), "{how}: {r:?}");
+            assert_eq!(
+                settles(&b.in_use, 0).await,
+                0,
+                "{how}, round {round}: the count leaked"
+            );
+        }
+    }
+}
+
+/// A client gone while its backend wakes is never left counted.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_client_gone_mid_wake_is_not_left_counted() {
+    let b = backend().await;
+    b.boot_ms.store(500, Ordering::SeqCst);
+    let p = pool(Some(b.clone()), Arc::default(), Duration::from_secs(60));
+    let m = p.get("echo").await.unwrap();
+    let front = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    for _ in 0..2 {
+        let mut client = tokio::net::TcpStream::connect(front.local_addr().unwrap())
+            .await
+            .unwrap();
+        let (accepted, _) = front.accept().unwrap();
+        let call = {
+            let m = m.clone();
+            tokio::spawn(async move { m.wire_accept(accepted, &plain()).await })
+        };
+        client.write_all(b"STARTUP\n").await.unwrap();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        drop(client);
+        let _ = tokio::time::timeout(Duration::from_secs(10), call)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(settles(&b.in_use, 0).await, 0);
+    }
 }
