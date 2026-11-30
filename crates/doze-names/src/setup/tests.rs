@@ -174,6 +174,7 @@ fn the_repair_helpers_job_is_socket_activated_for_the_person_only() {
 <plist version="1.0">
 <dict>
   <key>Label</key><string>dev.doze.fixd</string>
+  <key>ThrottleInterval</key><integer>1</integer>
   <key>StandardErrorPath</key><string>/var/log/doze-fixd.log</string>
   <key>EnvironmentVariables</key>
   <dict><key>DOZE_FIXD_VERSION</key><string>1</string></dict>
@@ -242,5 +243,57 @@ fn check_on_a_bare_machine_says_what_is_missing() {
         assert!(!st.ok(), "{os:?}: {st}");
         assert!(st.steps.iter().all(|step| !step.detail.is_empty()));
     }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Setup's install decision, as a state table: the jobs (both plists) word for word this build's or not, the
+/// installed program this build of the helper code or not, the daemon serving (its checks pass) or not. Only all
+/// three gives "nothing to do"; and the network check names an older job first, then an older build of the program.
+#[test]
+fn an_older_helper_program_is_installed_again_even_when_the_jobs_are_the_same() {
+    let mut rows = 0;
+    for checks_ok in [true, false] {
+        for jobs_same in [true, false] {
+            for helper_same in [true, false] {
+                let want = !(checks_ok && jobs_same && helper_same);
+                assert_eq!(
+                    mac::install_needed(checks_ok, jobs_same, helper_same),
+                    want,
+                    "checks {checks_ok}, jobs {jobs_same}, helper {helper_same}"
+                );
+                rows += 1;
+            }
+        }
+    }
+    assert_eq!(rows, 8);
+    assert_eq!(mac::older(false, false), None);
+    assert_eq!(mac::older(true, false), Some(super::OLDER_NETD));
+    assert_eq!(mac::older(false, true), Some(super::OLDER_BUILD));
+    assert_eq!(
+        mac::older(true, true),
+        Some(super::OLDER_NETD),
+        "the job first: setup again fixes both"
+    );
+    assert!(
+        super::OLDER_BUILD
+            .starts_with("the network daemon is an older build: doze dns-setup updates it")
+    );
+    // The program is read for its build id: one with none (an older doze), or another id, is another build; the
+    // current program is not; and the job being current is not enough for a repair to be tried on it.
+    let dir = std::env::temp_dir().join(format!("doze-names-helper-build-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut s = mac(&dir);
+    s.home = dir.join("home");
+    std::fs::create_dir_all(s.paths.launchd_job.parent().unwrap()).unwrap();
+    std::fs::create_dir_all(s.paths.helper.parent().unwrap()).unwrap();
+    std::fs::write(&s.paths.launchd_job, mac::launchd_plist(&s, 501, 20)).unwrap();
+    std::fs::write(&s.paths.helper, b"yesterday's doze, no build id").unwrap();
+    assert!(
+        !s.netd_job_current(),
+        "an older program: setup's work, not a repair's"
+    );
+    std::fs::copy(std::env::current_exe().unwrap(), &s.paths.helper).unwrap();
+    assert!(s.netd_job_current(), "this build: current");
     let _ = std::fs::remove_dir_all(&dir);
 }

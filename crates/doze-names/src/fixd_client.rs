@@ -6,9 +6,10 @@ use crate::fixd::{Reply, SOCKET, Verb};
 use std::path::Path;
 use std::time::Duration;
 
-/// How long an ask may take, connecting, writing and reading together (a reload takes milliseconds; launchd starts
-/// fixd on the connection).
-pub const TIMEOUT: Duration = Duration::from_secs(3);
+/// How long an ask may wait for fixd's answer. A reload takes milliseconds; launchd starts fixd on the connection
+/// (well under a second, with its job's `ThrottleInterval` of 1 s; launchd's default 10 s once held a start back past
+/// the 3 s this used to be).
+pub const TIMEOUT: Duration = Duration::from_secs(5);
 
 /// How an ask ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -121,6 +122,13 @@ mod imp {
         }
         let mut line = String::new();
         if let Err(e) = BufReader::new((&s).take(MAX_REPLY)).read_line(&mut line) {
+            // macOS gives EAGAIN (os error 35) when the read times out.
+            if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) {
+                return Asked::Failed(format!(
+                    "fixd did not answer within {:.1} s",
+                    timeout.as_secs_f32()
+                ));
+            }
             return Asked::Failed(format!("reading the reply: {e}"));
         }
         match serde_json::from_str::<Reply>(line.trim_end()) {

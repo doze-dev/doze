@@ -75,6 +75,10 @@ fn fixd_stamp() -> String {
 /// `--doze-fixd <uid> <port>` by launchd when someone connects to its socket, and never otherwise (no `RunAtLoad`, no
 /// `KeepAlive`): it exits when idle. The socket is the person's, mode 0600 (`SockPathOwner`, `SockPathMode`, decimal
 /// 384), in /var/run, which only root writes; fixd checks each peer's uid against the same uid besides.
+///
+/// `ThrottleInterval` 1: launchd's default (10 s) holds back a start that comes within 10 s of the last one, and
+/// fixd exits after 5 s idle, so an ask 5-10 s after the last start waited for launchd past the client's timeout
+/// (seen on the owner's Mac, 2026-11-30: both refused asks logged exactly 10 s after the start before).
 pub(crate) fn fixd_plist(s: &Setup, uid: u32) -> String {
     let args: String = [
         s.paths.helper.display().to_string(),
@@ -91,6 +95,7 @@ pub(crate) fn fixd_plist(s: &Setup, uid: u32) -> String {
 <plist version="1.0">
 <dict>
   <key>Label</key><string>{label}</string>
+  <key>ThrottleInterval</key><integer>1</integer>
   <key>StandardErrorPath</key><string>{log}</string>
   <key>EnvironmentVariables</key>
   <dict>{stamp}</dict>
@@ -146,10 +151,13 @@ pub(crate) fn check(s: &Setup) -> Status {
         if s.paths.launchd_job.exists() {
             detail.push_str(&format!(" (see {})", s.paths.helper_log.display()));
         }
-    } else if netd_outdated(&s.paths.launchd_job) {
+    } else if let Some(why) = older(
+        netd_outdated(&s.paths.launchd_job),
+        crate::helper_build::differs(&s.paths.helper),
+    ) {
         // What runs is a copy made at setup, so it stays as it was until setup is run again.
         up = false;
-        detail = super::OLDER_NETD.into();
+        detail = why.into();
     }
     let file = resolver_file(s);
     let routed = resolver_installed(s);
@@ -167,12 +175,34 @@ pub(crate) fn check(s: &Setup) -> Status {
     }
 }
 
+/// Why the running daemon is not this doze's, when it is not: an older job (its version stamp), or the same job on
+/// another build of the program (the helper copy's build id, `crate::helper_build`). The job stamp is said first.
+pub(crate) fn older(stamp_old: bool, build_old: bool) -> Option<&'static str> {
+    if stamp_old {
+        Some(super::OLDER_NETD)
+    } else if build_old {
+        Some(super::OLDER_BUILD)
+    } else {
+        None
+    }
+}
+
+/// Whether setup has work to do: everything checks out (the daemon serving, the route there), both jobs are this
+/// build's, word for word, and the installed program is this build of the helper code. Any one not so: install.
+/// The program is compared too: an upgrade of doze leaves both jobs the same and the program not, and checking the
+/// jobs alone once left yesterday's netd and fixd running after "already set up".
+pub(crate) fn install_needed(checks_ok: bool, jobs_same: bool, helper_same: bool) -> bool {
+    !(checks_ok && jobs_same && helper_same)
+}
+
 pub(crate) fn install_plan(s: &Setup) -> Result<Option<Plan>, Error> {
     let (uid, gid) = s.person()?;
     let plist = launchd_plist(s, uid, gid);
     let fixd = fixd_plist(s, uid);
     let same = |path: &Path, want: &str| std::fs::read_to_string(path).is_ok_and(|cur| cur == want);
-    if check(s).ok() && same(&s.paths.launchd_job, &plist) && same(&s.paths.fixd_job, &fixd) {
+    let jobs_same = same(&s.paths.launchd_job, &plist) && same(&s.paths.fixd_job, &fixd);
+    let helper_same = !crate::helper_build::differs(&s.paths.helper);
+    if !install_needed(check(s).ok(), jobs_same, helper_same) {
         return Ok(None);
     }
     Ok(Some(plan_for(s, &plist, &fixd)))

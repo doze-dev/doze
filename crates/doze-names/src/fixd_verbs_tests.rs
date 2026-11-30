@@ -334,3 +334,30 @@ fn the_ask_command_refuses_a_bad_use_before_asking() {
     assert!(said.contains("no such verb \"shell\""), "{said}");
     assert_eq!(code, 2);
 }
+
+/// A fixd that takes the connection and never answers: the ask ends at its timeout and says so plainly (macOS's
+/// EAGAIN, "Resource temporarily unavailable (os error 35)", is what the read gives).
+#[cfg(unix)]
+#[test]
+fn an_ask_with_no_answer_says_fixd_did_not_answer_in_time() {
+    use crate::fixd_client::{Asked, ask_at};
+    use std::os::unix::net::UnixListener;
+    let dir = std::env::temp_dir().join(format!("dzfx-slow-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let sock = dir.join("f.sock");
+    let listener = UnixListener::bind(&sock).unwrap();
+    let held = std::thread::spawn(move || {
+        let (s, _) = listener.accept().unwrap();
+        std::thread::sleep(Duration::from_millis(600));
+        drop(s);
+    });
+    let got = ask_at(&sock, Verb::Reload, Duration::from_millis(300));
+    assert_eq!(
+        got,
+        Asked::Failed("fixd did not answer within 0.3 s".into())
+    );
+    held.join().unwrap();
+    assert_eq!(crate::fixd_client::TIMEOUT, Duration::from_secs(5));
+    let _ = std::fs::remove_dir_all(&dir);
+}

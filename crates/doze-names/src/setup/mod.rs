@@ -44,6 +44,11 @@ pub const OLDER_NETD: &str = "the doze network daemon is from an older doze — 
      installs this one; until then a stack's names can read as \"no such name\" for a while after a restart \
      (ENOTFOUND), and https:// to a name may not reach the front door";
 
+/// What a person reads when the installed network daemon and repair helper are another build of their code than
+/// this doze's (an upgrade, or a doze built from other sources): their job is the same, the program is not.
+pub const OLDER_BUILD: &str = "the network daemon is an older build: doze dns-setup updates it (one password; \
+     doze doctor --fix does the same)";
+
 /// One part of the setup, reported on its own.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Step {
@@ -273,6 +278,7 @@ impl Setup {
         self.os == Os::Mac
             && self.paths.launchd_job.exists()
             && !mac::netd_outdated(&self.paths.launchd_job)
+            && !crate::helper_build::differs(&self.paths.helper)
     }
 
     /// macOS: the zone resolver's port the repair helper was installed with (its job's last argument), when its job
