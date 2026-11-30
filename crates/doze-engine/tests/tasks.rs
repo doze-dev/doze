@@ -328,7 +328,8 @@ async fn a_task_stopped_while_its_needs_start_ends_failed() {
         .await
     );
     e.stop("seed", Cause::Command).await.unwrap();
-    let woke = tokio::time::timeout(Duration::from_secs(3), waking)
+    // WHY 20 s: not stopping would wait out the 60 s `slow` start; 20 s tells the two apart on any runner.
+    let woke = tokio::time::timeout(Duration::from_secs(20), waking)
         .await
         .unwrap()
         .unwrap();

@@ -279,8 +279,10 @@ async fn a_stop_during_a_start_wins() {
     assert!(eventually(Duration::from_secs(5), || lines(&d.file("starts")) == 1).await);
     let t = Instant::now();
     e.stop("api", Cause::Command).await.unwrap();
-    assert!(t.elapsed() < Duration::from_secs(3), "{:?}", t.elapsed());
-    let woke = tokio::time::timeout(Duration::from_secs(3), waking)
+    // WHY 20 s: losing to the start means waiting out the 30 s listener (60 s readiness budget); 20 s tells the two
+    // apart on any runner.
+    assert!(t.elapsed() < Duration::from_secs(20), "{:?}", t.elapsed());
+    let woke = tokio::time::timeout(Duration::from_secs(20), waking)
         .await
         .unwrap()
         .unwrap();

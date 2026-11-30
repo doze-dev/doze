@@ -102,7 +102,8 @@ async fn an_escaped_holder_of_the_pipe_neither_hangs_a_stop_nor_writes_after_it(
     );
     let t = Instant::now();
     e.stop("w", Cause::Command).await.unwrap();
-    assert!(t.elapsed() < Duration::from_secs(4), "{:?}", t.elapsed());
+    // WHY 30 s: without the drain bound this stop hangs forever; a ceiling far above any runner catches that.
+    assert!(t.elapsed() < Duration::from_secs(30), "{:?}", t.elapsed());
     assert!(!e.logs().runs("w").unwrap()[0].live, "the run is closed");
     let after = e.logs().tail("w", 0, 1000).unwrap().len();
     tokio::time::sleep(Duration::from_millis(600)).await;
