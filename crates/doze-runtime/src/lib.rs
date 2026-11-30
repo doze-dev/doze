@@ -11,11 +11,13 @@
 //! - [`Signals`]: wake-ups by key (a stream, a queue), with the parts each change touched; nothing while nobody watches.
 //! - [`DataDirLock`]: one process per data directory.
 //! - [`heavy`]: bulk and CPU jobs on the blocking pool take turns, so open and close always find a thread.
+//! - [`connect`]: an outbound TCP connection that races IPv6 and IPv4 (Happy Eyeballs).
 //!
 //! The lifecycle and timer patterns come from spike C (2026-11-08); the lock and the stop handle are
 //! extracted from `doze-kafka` and `kafka-server` (A1).
 
 mod clock;
+mod connect;
 mod deadlines;
 mod expiring;
 mod heavy;
@@ -27,6 +29,7 @@ mod signals;
 mod tasks;
 
 pub use clock::{Clock, ManualClock, SystemClock};
+pub use connect::{ATTEMPT_DELAY, connect};
 pub use deadlines::{Deadlines, Due, Fire, LONGEST_NAP, Settle};
 pub use expiring::Expiring;
 pub use heavy::{HEAVY_TURNS, free_turns, heavy};
