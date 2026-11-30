@@ -8,19 +8,24 @@ use std::io::{self, Write};
 use std::path::PathBuf;
 use std::time::SystemTime;
 
+/// The process's own environment, as [`Host::env_lookup`] reads it.
+pub fn process_env() -> doze_hcl::funcs::EnvLookup {
+    std::sync::Arc::new(|name: &str| {
+        if name.is_empty() || name.contains(['=', '\0']) {
+            return None;
+        }
+        std::env::var(name).ok()
+    })
+}
+
 /// What a run may ask of the machine it runs on.
 pub trait Host {
     /// An environment variable (unset and empty are the same).
     fn var(&self, name: &str) -> Option<String>;
-    /// The environment as doze.hcl's `env()` reads it: the process's own, or a test's.
-    fn env_lookup(&self) -> doze_hcl::funcs::EnvLookup {
-        std::sync::Arc::new(|name: &str| {
-            if name.is_empty() || name.contains(['=', '\0']) {
-                return None;
-            }
-            std::env::var(name).ok()
-        })
-    }
+    /// The environment as doze.hcl's `env()` reads it, the same one [`Host::var`] reads: the process's own
+    /// ([`process_env`]), or a test's. No default, so a host whose `var` hides the process's environment cannot leave
+    /// this one reading it (a test's CLI once read the person's real `DOZE_HOME` that way).
+    fn env_lookup(&self) -> doze_hcl::funcs::EnvLookup;
     /// Opens a web page in the person's browser.
     fn open_url(&self, url: &str) -> io::Result<()>;
     /// Starts `doze <args>` detached, never waited for (the background refresh).
