@@ -368,3 +368,7 @@ pub fn dial(a: &Address) -> String {
         Address::Tcp(t) => t.clone(),
     }
 }
+
+#[cfg(test)]
+#[path = "front_tests.rs"]
+mod tests;

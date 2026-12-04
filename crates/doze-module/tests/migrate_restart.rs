@@ -166,6 +166,9 @@ mod test {
         fn var(&self, name: &str) -> Option<String> {
             std::env::var(name).ok()
         }
+        fn env_lookup(&self) -> doze_cli::EnvLookup {
+            doze_cli::process_env()
+        }
         fn open_url(&self, _url: &str) -> std::io::Result<()> {
             Ok(())
         }
