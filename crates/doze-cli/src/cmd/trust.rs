@@ -24,6 +24,8 @@ use doze_names::routes::Routes;
 use doze_names::setup::trust::{TrustRequest, trust_plan, trust_status, untrust_plan};
 use std::path::Path;
 
+pub(crate) use crate::cmd::trust_settle::resolved;
+
 /// Flags that do not go together.
 fn flags(a: &Trust) -> Result<(), Diagnostic> {
     if a.rotate && a.remove {
@@ -225,48 +227,6 @@ fn settle(home: &Path, req: &mut TrustRequest) -> Result<(), doze_names::Error> 
         ca.forget_untrusted_previous()?;
     }
     Ok(())
-}
-
-/// After a script that wrote routes, as the person (no second prompt), within the host's settle budget (about 6 s):
-/// first, whether the system has taken up each route `script` wrote (macOS: `scutil --dns` lists it), for up to
-/// [`LISTED_BUDGET`](doze_names::settle::LISTED_BUDGET); then whether it answers the routed domains a live stack
-/// serves, timed from each route's write. A route the listing still lacks is said, with the one command that has
-/// macOS read it. Nothing is waited for a stack that is down: its domains are the internet's until it comes up.
-pub(crate) fn resolved(
-    ctx: &Ctx<'_>,
-    home: &Path,
-    domains: &[String],
-    script: &str,
-) -> Vec<String> {
-    use doze_names::settle::{
-        EVERY, LISTED_BUDGET, served_domains, system_resolves, unlisted_line, wait_listed,
-        wait_routed,
-    };
-    let budget = ctx.host.settle();
-    let start = std::time::Instant::now();
-    let mut said = Vec::new();
-    let written = doze_names::setup::routes_written(script);
-    if !written.is_empty() {
-        let unlisted = wait_listed(
-            &written,
-            (
-                LISTED_BUDGET.min(budget),
-                std::time::Duration::from_millis(100),
-            ),
-            &|| ctx.host.dns_listed(),
-        );
-        if !unlisted.is_empty() {
-            said.push(unlisted_line(&unlisted));
-        }
-    }
-    let served = served_domains(&doze_names::Registry::open(home, "doze trust"), domains);
-    said.extend(wait_routed(
-        &served,
-        (budget.saturating_sub(start.elapsed()), EVERY),
-        &system_resolves,
-        &doze_names::trust_store::route_written,
-    ));
-    said
 }
 
 fn steps(req: &TrustRequest) -> Vec<Check> {

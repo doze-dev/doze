@@ -44,6 +44,11 @@ pub const OLDER_NETD: &str = "the doze network daemon is from an older doze — 
      installs this one; until then a stack's names can read as \"no such name\" for a while after a restart \
      (ENOTFOUND), and https:// to a name may not reach the front door";
 
+/// What a person reads when the installed network daemon and repair helper are another build of their code than
+/// this doze's (an upgrade, or a doze built from other sources): their job is the same, the program is not.
+pub const OLDER_BUILD: &str = "the network daemon is an older build: doze dns-setup updates it (one password; \
+     doze doctor --fix does the same)";
+
 /// One part of the setup, reported on its own.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Step {
@@ -164,6 +169,8 @@ pub struct Paths {
     pub helper: PathBuf,
     pub helper_log: PathBuf,
     pub old_launchd_job: PathBuf,
+    /// macOS: the repair helper's launchd job (`crate::fixd`).
+    pub fixd_job: PathBuf,
     /// Linux: the sysctl drop-in, dnsmasq's drop-in folder, the zone's interface unit, the daemon's unit and copy.
     pub sysctl: PathBuf,
     pub dnsmasq_dir: PathBuf,
@@ -191,6 +198,7 @@ impl Paths {
             helper: p("Library/PrivilegedHelperTools/dev.doze.netd"),
             helper_log: p("var/log/doze-netd.log"),
             old_launchd_job: p("Library/LaunchDaemons/dev.doze.loopback.plist"),
+            fixd_job: p("Library/LaunchDaemons/dev.doze.fixd.plist"),
             sysctl: p("etc/sysctl.d/60-doze.conf"),
             dnsmasq_dir: p("etc/dnsmasq.d"),
             zone_unit: p("etc/systemd/system/doze-names.service"),
@@ -262,6 +270,28 @@ impl Setup {
                 "setup has to know whose services to serve: run it as yourself, not as root".into(),
             )
         })
+    }
+
+    /// macOS: whether the network daemon's job is installed and is this build's (a repair may start it; an older one
+    /// needs setup again, which installs the repair helper too).
+    pub fn netd_job_current(&self) -> bool {
+        self.os == Os::Mac
+            && self.paths.launchd_job.exists()
+            && !mac::netd_outdated(&self.paths.launchd_job)
+            && !crate::helper_build::differs(&self.paths.helper)
+    }
+
+    /// macOS: the zone resolver's port the repair helper was installed with (its job's last argument), when its job
+    /// is there and says one.
+    pub fn fixd_port(&self) -> Option<u16> {
+        let text = std::fs::read_to_string(&self.paths.fixd_job).ok()?;
+        let args: Vec<&str> = text
+            .split("<string>")
+            .skip(1)
+            .filter_map(|s| s.split_once("</string>").map(|(a, _)| a))
+            .collect();
+        let at = args.iter().position(|a| *a == crate::fixd::ARG)?;
+        args.get(at + 2)?.parse().ok()
     }
 
     /// What is in place, without any privilege.

@@ -319,7 +319,8 @@ impl Facts {
             let started = self.doctor_runs;
             let job = cx
                 .background_executor()
-                .spawn(async move { run(&doze, &dir, &["doctor"]) });
+                // --look: a read in the background never repairs; a person running doctor does (owner decision 2026-11-28).
+                .spawn(async move { run(&doze, &dir, &["doctor", "--look"]) });
             cx.spawn(async move |this: WeakEntity<Facts>, cx: &mut AsyncApp| {
                 let json = job.await;
                 let _ = this.update(cx, |f, cx| {

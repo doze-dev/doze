@@ -40,6 +40,7 @@ import {
   renameRoute,
   writeTmp,
   removeTmp,
+  tmpPath,
   rootPlan,
   scutilDomains,
   shq,
@@ -171,6 +172,8 @@ async function asRoot(cmd: RootCmd, allowed: Allowed): Promise<Ran> {
       if (cmd.argv[0] === "/bin/rm") placed.delete(d);
       else placed.add(d);
     }
+    // A temporary file written and not yet renamed is the run's to clean up too (the cleanup removes both).
+    if (cmd.argv[2]?.endsWith(`> '${tmpPath(d)}'`)) placed.add(d);
   }
   return r;
 }

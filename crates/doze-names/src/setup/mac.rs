@@ -27,8 +27,10 @@ fn xml_escape(s: &str) -> String {
         .replace('>', "&gt;")
 }
 
-/// The launchd job: starts the daemon at boot and keeps it running, told the registry to translate from and the user
-/// to run as once the interface is up. Its version stamp tells a later setup whether the daemon is this build's.
+/// The launchd job: starts the daemon at boot and starts it again when it fails, told the registry to translate from
+/// and the user to run as once the interface is up. Its version stamp tells a later setup whether the daemon is this
+/// build's. A block another program holds is waited out in the daemon (`netd::wait_for_block`), so it never exits
+/// for that; the job restarts it after a crash.
 pub(crate) fn launchd_plist(s: &Setup, uid: u32, gid: u32) -> String {
     let mut args = vec![s.paths.helper.display().to_string()];
     args.extend(s.daemon.args.iter().cloned());
@@ -62,6 +64,65 @@ pub(crate) fn launchd_plist(s: &Setup, uid: u32, gid: u32) -> String {
     )
 }
 
+fn fixd_stamp() -> String {
+    format!(
+        "<key>DOZE_FIXD_VERSION</key><string>{}</string>",
+        crate::fixd::VERSION
+    )
+}
+
+/// The repair helper's launchd job (`crate::fixd`): the daemon's root-owned copy of the program, started with
+/// `--doze-fixd <uid> <port>` by launchd when someone connects to its socket, and never otherwise (no `RunAtLoad`, no
+/// `KeepAlive`): it exits when idle. The socket is the person's, mode 0600 (`SockPathOwner`, `SockPathMode`, decimal
+/// 384), in /var/run, which only root writes; fixd checks each peer's uid against the same uid besides.
+///
+/// `ThrottleInterval` 1: launchd's default (10 s) holds back a start that comes within 10 s of the last one, and
+/// fixd exits after 5 s idle, so an ask 5-10 s after the last start waited for launchd past the client's timeout
+/// (seen on the owner's Mac, 2026-11-30: both refused asks logged exactly 10 s after the start before).
+pub(crate) fn fixd_plist(s: &Setup, uid: u32) -> String {
+    let args: String = [
+        s.paths.helper.display().to_string(),
+        crate::fixd::ARG.to_owned(),
+        uid.to_string(),
+        crate::trust_store::mac_resolver_port(),
+    ]
+    .iter()
+    .map(|a| format!("    <string>{}</string>\n", xml_escape(a)))
+    .collect();
+    format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>{label}</string>
+  <key>ThrottleInterval</key><integer>1</integer>
+  <key>StandardErrorPath</key><string>{log}</string>
+  <key>EnvironmentVariables</key>
+  <dict>{stamp}</dict>
+  <key>Sockets</key>
+  <dict>
+    <key>{name}</key>
+    <dict>
+      <key>SockPathName</key><string>{socket}</string>
+      <key>SockPathOwner</key><integer>{uid}</integer>
+      <key>SockPathGroup</key><integer>0</integer>
+      <key>SockPathMode</key><integer>384</integer>
+    </dict>
+  </dict>
+  <key>ProgramArguments</key>
+  <array>
+{args}  </array>
+</dict>
+</plist>
+"#,
+        label = crate::fixd::LABEL,
+        log = crate::fixd::LOG,
+        stamp = fixd_stamp(),
+        name = crate::fixd::SOCKET_NAME,
+        socket = crate::fixd::SOCKET,
+    )
+}
+
 /// Whether the job at `path` starts a daemon older than this build's.
 pub(crate) fn netd_outdated(path: &Path) -> bool {
     job_outdated(path, &stamp())
@@ -90,10 +151,13 @@ pub(crate) fn check(s: &Setup) -> Status {
         if s.paths.launchd_job.exists() {
             detail.push_str(&format!(" (see {})", s.paths.helper_log.display()));
         }
-    } else if netd_outdated(&s.paths.launchd_job) {
+    } else if let Some(why) = older(
+        netd_outdated(&s.paths.launchd_job),
+        crate::helper_build::differs(&s.paths.helper),
+    ) {
         // What runs is a copy made at setup, so it stays as it was until setup is run again.
         up = false;
-        detail = super::OLDER_NETD.into();
+        detail = why.into();
     }
     let file = resolver_file(s);
     let routed = resolver_installed(s);
@@ -111,27 +175,53 @@ pub(crate) fn check(s: &Setup) -> Status {
     }
 }
 
+/// Why the running daemon is not this doze's, when it is not: an older job (its version stamp), or the same job on
+/// another build of the program (the helper copy's build id, `crate::helper_build`). The job stamp is said first.
+pub(crate) fn older(stamp_old: bool, build_old: bool) -> Option<&'static str> {
+    if stamp_old {
+        Some(super::OLDER_NETD)
+    } else if build_old {
+        Some(super::OLDER_BUILD)
+    } else {
+        None
+    }
+}
+
+/// Whether setup has work to do: everything checks out (the daemon serving, the route there), both jobs are this
+/// build's, word for word, and the installed program is this build of the helper code. Any one not so: install.
+/// The program is compared too: an upgrade of doze leaves both jobs the same and the program not, and checking the
+/// jobs alone once left yesterday's netd and fixd running after "already set up".
+pub(crate) fn install_needed(checks_ok: bool, jobs_same: bool, helper_same: bool) -> bool {
+    !(checks_ok && jobs_same && helper_same)
+}
+
 pub(crate) fn install_plan(s: &Setup) -> Result<Option<Plan>, Error> {
     let (uid, gid) = s.person()?;
     let plist = launchd_plist(s, uid, gid);
-    if check(s).ok() && std::fs::read_to_string(&s.paths.launchd_job).is_ok_and(|cur| cur == plist)
-    {
+    let fixd = fixd_plist(s, uid);
+    let same = |path: &Path, want: &str| std::fs::read_to_string(path).is_ok_and(|cur| cur == want);
+    let jobs_same = same(&s.paths.launchd_job, &plist) && same(&s.paths.fixd_job, &fixd);
+    let helper_same = !crate::helper_build::differs(&s.paths.helper);
+    if !install_needed(check(s).ok(), jobs_same, helper_same) {
         return Ok(None);
     }
-    Ok(Some(plan_for(s, &plist)))
+    Ok(Some(plan_for(s, &plist, &fixd)))
 }
 
 /// The install script. The daemon is a copy of the program, so it does not vanish when the program is upgraded or
-/// moved; bootout before bootstrap, so re-running setup restarts a daemon that is already there on the new copy.
-pub(crate) fn plan_for(s: &Setup, plist: &str) -> Plan {
+/// moved; bootout before bootstrap, so re-running setup restarts a daemon that is already there on the new copy. The
+/// repair helper's job goes in beside it, on the same copy (launchd starts it only when asked).
+pub(crate) fn plan_for(s: &Setup, plist: &str, fixd: &str) -> Plan {
     let p = &s.paths;
     let (job, old, helper) = (q(&p.launchd_job), q(&p.old_launchd_job), q(&p.helper));
+    let fixd_job = q(&p.fixd_job);
     let helper_dir = q(p.helper.parent().unwrap_or(Path::new("/")));
     let resolver_dir = q(&p.resolver_dir);
     let port = crate::trust_store::mac_resolver_port();
     let script = format!(
         "set -e
 launchctl bootout system {job} 2>/dev/null || true
+launchctl bootout system {fixd_job} 2>/dev/null || true
 launchctl bootout system {old} 2>/dev/null || true
 rm -f {old}
 mkdir -p {helper_dir}
@@ -141,11 +231,16 @@ chmod 755 {helper}
 cat > {job} <<'PLIST'
 {plist}PLIST
 launchctl bootstrap system {job}
+cat > {fixd_job} <<'PLIST'
+{fixd}PLIST
+rm -f {socket}
+launchctl bootstrap system {fixd_job}
 mkdir -p {resolver_dir}
 {write}
 {reload}
 ",
         program = shell_quote(&s.daemon.program.display().to_string()),
+        socket = shell_quote(crate::fixd::SOCKET),
         write = super::trust_scripts::mac_write_route(
             &resolver_file(s).display().to_string(),
             &crate::trust_store::mac_route_tmp(&p.resolver_dir, SUFFIX)
@@ -157,7 +252,9 @@ mkdir -p {resolver_dir}
         reload = super::trust_scripts::mac_reload().join("\n"),
     );
     Plan {
-        what: format!("install the doze network daemon and route .{SUFFIX} to the resolver"),
+        what: format!(
+            "install the doze network daemon and its repair helper, and route .{SUFFIX} to the resolver"
+        ),
         shell: Shell::Sh,
         script,
         as_user: String::new(),
@@ -195,8 +292,9 @@ pub(crate) fn uninstall_plan(s: &Setup, cleanup: &[String]) -> Plan {
     let (job, old, helper) = (q(&p.launchd_job), q(&p.old_launchd_job), q(&p.helper));
     let mut script = format!(
         "launchctl bootout system {job} 2>/dev/null || true
+launchctl bootout system {fixd_job} 2>/dev/null || true
 launchctl bootout system {old} 2>/dev/null || true
-rm -f {job} {old} {helper}
+rm -f {job} {fixd_job} {old} {helper} {socket} {state} {log} {log}.1
 rm -f {}
 rm -f {etc}/.doze-resolver-*.tmp
 {}
@@ -204,6 +302,10 @@ rm -f {etc}/.doze-resolver-*.tmp
         q(&resolver_file(s)),
         super::trust_scripts::mac_reload().join("\n"),
         etc = q(p.resolver_dir.parent().unwrap_or(&p.resolver_dir)),
+        fixd_job = q(&p.fixd_job),
+        socket = shell_quote(crate::fixd::SOCKET),
+        state = shell_quote(crate::fixd::STATE),
+        log = shell_quote(crate::fixd::LOG),
     );
     for line in cleanup {
         script.push_str(line);

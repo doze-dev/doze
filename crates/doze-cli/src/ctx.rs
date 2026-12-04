@@ -115,6 +115,12 @@ pub trait Host {
     fn dns_listed(&self) -> Option<Vec<String>> {
         None
     }
+    /// Asks doze's repair helper (`doze_names::fixd`) to do one of its verbs, with no prompt: only the real process
+    /// asks the machine's; by default, and on a test's host unless it says otherwise, there is none.
+    fn fixd(&self, verb: doze_names::fixd::Verb) -> doze_names::fixd_client::Asked {
+        let _ = verb;
+        doze_names::fixd_client::Asked::NotInstalled
+    }
 }
 
 /// Why a privileged script did not run, or did not finish.

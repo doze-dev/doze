@@ -33,6 +33,8 @@ pub mod fs;
 pub mod guard;
 pub mod home;
 pub mod interrupt;
+#[cfg(unix)]
+pub mod launchd;
 pub mod local;
 pub mod local_async;
 pub mod meters;
