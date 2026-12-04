@@ -165,8 +165,8 @@ published again. Every Rust release is protocol 2; the Go doze takes only protoc
 
 The owner's decision (2026-11-25): kafka also ships as a standalone download, for people who want a Kafka broker without
 doze. It is the lean build (`cargo build --release -p doze-kafka --no-default-features`): the whole broker, with no web
-console, schema registry, TLS or module face. CI's `weight-lean` job holds it to its size, package and idle lines on
-every pull request. It is about 5.3 MB on darwin/arm64 and rests at about 4.3 MB there (the 0.2.5 benchmark, `bench/kafka` in doze-website); CI's `weight-lean` measures about 7.8 MB idle on ubuntu x86_64.
+console, schema registry, TLS or module face. CI's `weight-kafka` job holds it to its size, package and idle lines on
+every pull request. It is about 5.3 MB on darwin/arm64 and rests at about 4.3 MB there (the 0.2.5 benchmark, `bench/kafka` in doze-website); CI's `weight-kafka` job measures about 7.8 MB idle on ubuntu x86_64.
 
 A kafka run of `modules-release.yml` builds it on each target after the module (job `build`, step "The standalone
 broker"). That step checks `--version` says the release's version, that the broker starts and takes a connection, and
