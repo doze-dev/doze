@@ -43,6 +43,7 @@ fn helper(name: &str, port: u16) -> Process {
         ready: Some(Ready::Tcp(format!("127.0.0.1:{port}"))),
         hooks: vec![],
         stop: None,
+        stop_grace_ms: None,
     }
 }
 
@@ -63,7 +64,8 @@ async fn a_plan_of_several_tags_each_line_with_its_process() {
         .await
         .unwrap();
     let pids = unit.pids();
-    unit.stop(Duration::from_secs(5)).await;
+    unit.stop(doze_engine::exec::Grace::Exactly(Duration::from_secs(5)))
+        .await;
     let (lines, _) = log
         .run()
         .store()
@@ -102,7 +104,8 @@ async fn an_escaped_holder_of_the_pipe_neither_hangs_a_stop_nor_writes_after_it(
     );
     let t = Instant::now();
     e.stop("w", Cause::Command).await.unwrap();
-    assert!(t.elapsed() < Duration::from_secs(4), "{:?}", t.elapsed());
+    // WHY 30 s: without the drain bound this stop hangs forever; a ceiling far above any runner catches that.
+    assert!(t.elapsed() < Duration::from_secs(30), "{:?}", t.elapsed());
     assert!(!e.logs().runs("w").unwrap()[0].live, "the run is closed");
     let after = e.logs().tail("w", 0, 1000).unwrap().len();
     tokio::time::sleep(Duration::from_millis(600)).await;

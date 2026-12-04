@@ -21,7 +21,7 @@ pub(crate) fn serving(reg: &Registry) {
 }
 
 /// Waits (bounded) while the system refuses one of this daemon's names; logs what it waited for.
-pub(crate) async fn settle() {
+pub(crate) async fn settle(d: &crate::Daemon) {
     let Some(reg) = SERVED.get().cloned() else {
         return;
     };
@@ -30,9 +30,8 @@ pub(crate) async fn settle() {
         return;
     }
     let pid = i64::from(std::process::id());
-    *settled = tokio::task::spawn_blocking(move || look(&reg, pid))
-        .await
-        .unwrap_or(false);
+    // Up to `BUDGET` on a blocking thread: one of the long jobs (`Daemon::heavy`), so follows keep their room.
+    *settled = d.heavy(move || look(&reg, pid)).await.unwrap_or(false);
 }
 
 /// One look, and the wait: whether it ran its course (every name of `pid`'s resolved, or the budget was spent and

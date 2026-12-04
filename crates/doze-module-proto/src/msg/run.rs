@@ -133,6 +133,12 @@ pub struct Process {
     /// How to ask it to stop (PLAN.md D15); the host kills it after the grace period either way.
     #[n(8)]
     pub stop: Option<StopHow>,
+    /// How long it gets to exit once asked, in milliseconds, before it is killed (minor 3). A data store that writes
+    /// its data on the way out declares more than the host's default (8 s); none, or an older module, gets the default.
+    /// The host holds a declared grace to at most two minutes, and a hurried stop (asked twice, or the shutdown out of
+    /// time) gives every process its own short grace whatever it declares.
+    #[n(9)]
+    pub stop_grace_ms: Option<u32>,
 }
 
 /// A readiness check.

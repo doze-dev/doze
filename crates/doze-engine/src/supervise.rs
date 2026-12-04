@@ -1,7 +1,7 @@
 //! One running [`Unit`] owned by its own task: it reports the first exit (and kills what is left of the unit), or
 //! stops the unit when asked. The engine holds the [`Handle`]; dropping every handle stops the unit.
 
-use crate::exec::{Killed, Unit, Why};
+use crate::exec::{Grace, Killed, Unit, Why};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::{mpsc, oneshot, watch};
@@ -19,7 +19,7 @@ pub enum Ended {
 struct StopReq {
     /// How long to wait for it to exit by itself first (after `stop` steps asked it to).
     patience: Duration,
-    grace: Duration,
+    grace: Grace,
     done: oneshot::Sender<()>,
 }
 
@@ -87,9 +87,10 @@ impl Handle {
     }
 
     /// Stops it: waits up to `patience` for it to exit by itself, then asks each process (reverse order) and kills its
-    /// tree after `grace`. Returns once it is gone, with the processes that had to be killed (a kill that came before
-    /// the stop was asked for included); a unit that already ended is not an error.
-    pub async fn stop(&self, patience: Duration, grace: Duration) -> Vec<Killed> {
+    /// tree after `grace` (with [`Grace::Declared`], each process its own). Returns once it is gone, with the processes
+    /// that had to be killed (a kill that came before the stop was asked for included); a unit that already ended is
+    /// not an error.
+    pub async fn stop(&self, patience: Duration, grace: Grace) -> Vec<Killed> {
         let (done, wait) = oneshot::channel();
         let req = StopReq {
             patience,
@@ -156,7 +157,7 @@ async fn run(mut unit: Unit, mut t: Task) {
                 Err(e) => Ended::Exited { success: false, text: format!("exited: {e}") },
             };
             // The rest are stopped the way they asked, in reverse order; the exited one's leftovers are killed.
-            unit.stop(crate::exec::STOP_GRACE).await;
+            unit.stop(crate::exec::Grace::Declared).await;
             t.end(&mut unit, how);
             return;
         }
@@ -169,7 +170,7 @@ async fn run(mut unit: Unit, mut t: Task) {
     };
     let Some(req) = req else {
         // Every handle dropped: stop it.
-        unit.stop(crate::exec::STOP_GRACE).await;
+        unit.stop(crate::exec::Grace::Declared).await;
         t.end(&mut unit, Ended::Stopped);
         return;
     };

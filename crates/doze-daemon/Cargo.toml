@@ -43,3 +43,8 @@ p256 = { version = "0.14", default-features = false, features = ["pkcs8", "pem",
 rcgen = { version = "0.14", default-features = false, features = ["crypto", "pem", "ring", "x509-parser"] }
 time = "0.3"
 tokio-rustls = { version = "0.26", default-features = false, features = ["tls12"] }
+
+[target.'cfg(unix)'.dependencies]
+# The daemon raises its soft limit on open files at start (entry.rs), as kafka and aws do; limits.rs also holds 128
+# sockets and the daemon's ends of them in one process.
+rlimit = "0.11"

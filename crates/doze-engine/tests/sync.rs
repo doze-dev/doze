@@ -66,6 +66,7 @@ impl Planner for Module {
                 ready: Some(Ready::Tcp(format!("127.0.0.1:{port}"))),
                 hooks: vec![],
                 stop: None,
+                stop_grace_ms: None,
             };
             Ok(Planned {
                 plan: Plan { processes: vec![p] },

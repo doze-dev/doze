@@ -13,11 +13,68 @@ use std::path::Path;
 
 pub(crate) const SYSTEM_KEYCHAIN: &str = "/Library/Keychains/System.keychain";
 pub(crate) const RESOLVER_DIR: &str = "/etc/resolver";
+/// Has configd read /etc/resolver again now: a notify of a key its IPMonitor watches (`State:/Network/PrivateDNS`)
+/// sets its dnsinfo-changed flag, and it re-reads the folder's files. configd is meant to see the folder change by
+/// itself (an FSEvents stream, `dns-configuration.c`), but that stream can die (seen on the owner's Mac, configd up 50
+/// days: no "/etc/resolver changed" in the log at all), and then a new or removed route is only read at the next
+/// unrelated network event, 6 s to well over a minute later. Proven there: listed 100 ms after this, three of three.
+/// Not specific to that Mac: any whose configd stream has died (long uptime, sleep and wake) shows it, so it is always
+/// sent. It comes before the HUP, so mDNSResponder then reads the new configuration. Run as root, by doze's script.
+#[cfg(feature = "setup")]
+pub(crate) const POKE_CONFIGD: &str =
+    "printf 'notify State:/Network/PrivateDNS\\n' | /usr/sbin/scutil";
+
+/// The by-hand form of `POKE_CONFIGD` (the line doze's setup scripts run as root), as a person types it.
+pub const MANUAL_POKE: &str =
+    "printf 'notify State:/Network/PrivateDNS\\n' | sudo /usr/sbin/scutil";
+
 /// Has mDNSResponder read /etc/resolver again, in the same script that wrote or removed a file there (no second
-/// prompt). Measured on macOS 27: a new file was not listed by `scutil --dns`, nor used, for over two minutes, and a
+/// prompt), after configd has ([`POKE_CONFIGD`]). Measured on macOS 27: a new file was not listed by `scutil --dns`, nor used, for over two minutes, and a
 /// network-change notification did not help; this HUP made it at once. A failure (no such process) is not the script's.
 #[cfg(feature = "setup")]
 pub(crate) const RELOAD_RESOLVERS: &str = "killall -HUP mDNSResponder 2>/dev/null || true";
+
+/// Drops the system's cached answers after the HUP, so a "no such name" cached for a domain before its route existed
+/// is not served on (the negative-cache explanation for a slow new route). Harmless: the caches refill on the next
+/// lookup. A failure is not the script's.
+#[cfg(feature = "setup")]
+pub(crate) const FLUSH_CACHE: &str = "dscacheutil -flushcache 2>/dev/null || true";
+
+/// Where a route file is written before it is moved into /etc/resolver: beside that folder, not in it. configd reads
+/// every entry of /etc/resolver but `.` and `..` (configd's `dnsinfo_flatfile.c`, `_dnsinfo_flatfile_add_resolvers`),
+/// a dot file included, so a temporary file inside would itself be read, empty, at the folder's change event. Written
+/// here and renamed (the same volume: `/private/etc`), the route appears in /etc/resolver whole, in one step.
+#[cfg(feature = "setup")]
+pub(crate) fn route_tmp(resolver_dir: &Path, domain: &str) -> std::path::PathBuf {
+    resolver_dir
+        .parent()
+        .unwrap_or(resolver_dir)
+        .join(format!(".doze-resolver-{domain}.tmp"))
+}
+
+/// The domains `scutil --dns` lists a resolver for: what configd has taken up, which is what lookups use. A file in
+/// /etc/resolver that is not listed here is not read yet.
+pub fn scutil_domains(text: &str) -> Vec<String> {
+    text.lines()
+        .filter_map(|l| {
+            let rest = l.trim_start().strip_prefix("domain")?;
+            let d = rest.trim_start().strip_prefix(':')?.trim();
+            (!d.is_empty()).then(|| d.trim_end_matches('.').to_ascii_lowercase())
+        })
+        .collect()
+}
+
+/// What `scutil --dns` lists now (no privilege); `None` where it cannot be asked.
+pub(super) fn listed_domains() -> Option<Vec<String>> {
+    super::output("/usr/sbin/scutil", &["--dns"]).map(|t| scutil_domains(&t))
+}
+
+/// The time a route file was last written: its write, when it was renamed into place.
+pub(super) fn route_written(domain: &str) -> Option<std::time::SystemTime> {
+    std::fs::metadata(resolver_dir().join(domain))
+        .and_then(|m| m.modified())
+        .ok()
+}
 
 /// The port the zone's resolver listens on, as a resolver file spells it.
 pub(crate) fn resolver_port() -> String {
@@ -32,9 +89,29 @@ pub(crate) fn points_here(text: &str) -> bool {
     text.contains("127.0.0.1") && text.contains(&resolver_port())
 }
 
+/// The folder route files are read from: /etc/resolver, or, for a test on this thread, a folder of its own.
+fn resolver_dir() -> std::path::PathBuf {
+    #[cfg(test)]
+    if let Some(dir) = RESOLVER_UNDER.with(|d| d.borrow().clone()) {
+        return dir;
+    }
+    std::path::PathBuf::from(RESOLVER_DIR)
+}
+
+#[cfg(test)]
+thread_local! {
+    static RESOLVER_UNDER: std::cell::RefCell<Option<std::path::PathBuf>> = const { std::cell::RefCell::new(None) };
+}
+
+/// For a test on this thread: the folder route files are read from in place of /etc/resolver (`None`: the real one).
+#[cfg(all(test, feature = "setup", target_os = "macos"))] // WHY: only the macOS setup tests pretend
+pub(crate) fn pretend_resolver_dir(dir: Option<std::path::PathBuf>) {
+    RESOLVER_UNDER.with(|d| *d.borrow_mut() = dir);
+}
+
 /// A domain's resolver file: ours (points at this resolver), someone else's, or none.
 fn route_file(domain: &str) -> (bool, bool) {
-    match std::fs::read_to_string(Path::new(RESOLVER_DIR).join(domain)) {
+    match std::fs::read_to_string(resolver_dir().join(domain)) {
         Ok(text) => (points_here(&text), true),
         Err(_) => (false, false),
     }

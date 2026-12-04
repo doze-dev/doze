@@ -7,8 +7,8 @@ use super::linux_units::ROUTES_DROP_IN;
 use super::run::{ps_quote, shell_quote};
 use crate::ca::Ca;
 use crate::trust_store::{
-    MAC_RELOAD_RESOLVERS, MAC_RESOLVER_DIR, ROUTE_COMMENT, SYSTEM_KEYCHAIN, mac_resolver_port,
-    valid_fingerprint,
+    MAC_FLUSH_CACHE, MAC_POKE_CONFIGD, MAC_RELOAD_RESOLVERS, MAC_RESOLVER_DIR, ROUTE_COMMENT,
+    SYSTEM_KEYCHAIN, mac_resolver_port, valid_fingerprint,
 };
 use crate::{RESOLVER_IFACE, SUFFIX};
 
@@ -36,20 +36,29 @@ pub(crate) fn routes(
                 if lines.is_empty() {
                     lines.push(format!("mkdir -p {MAC_RESOLVER_DIR}"));
                 }
-                lines.push(format!(
-                    "printf 'nameserver 127.0.0.1\\nport {port}\\n' > {}",
-                    shell_quote(&format!("{MAC_RESOLVER_DIR}/{d}"))
+                // Spelled with '/', not joined: these are macOS's paths, on whatever system the script is made.
+                let etc = MAC_RESOLVER_DIR.rsplit_once('/').map_or("/etc", |(p, _)| p);
+                lines.extend(mac_write_route(
+                    &format!("{MAC_RESOLVER_DIR}/{d}"),
+                    &format!("{etc}/.doze-resolver-{d}.tmp"),
+                    &port,
                 ));
             }
-            for d in drop.iter().filter(|d| !foreign(d)) {
+            let dropping: Vec<&String> = drop.iter().filter(|d| !foreign(d)).collect();
+            for d in &dropping {
                 lines.push(format!(
                     "rm -f {}",
                     shell_quote(&format!("{MAC_RESOLVER_DIR}/{d}"))
                 ));
             }
-            // A file written or removed is not read until mDNSResponder is told to (MAC_RELOAD_RESOLVERS says why).
+            // A run stopped between a write and its rename leaves a temporary file: doze's own, by its exact prefix.
+            if !dropping.is_empty() {
+                lines.push(MAC_STALE_TMP.into());
+            }
+            // A file written or removed is not read until mDNSResponder is told to (MAC_RELOAD_RESOLVERS says why),
+            // and an answer cached before the route existed is dropped after (MAC_FLUSH_CACHE).
             if !lines.is_empty() {
-                lines.push(MAC_RELOAD_RESOLVERS.into());
+                lines.extend(mac_reload());
             }
         }
         Os::Linux => {
@@ -95,6 +104,46 @@ pub(crate) fn routes(
         Os::Other => {}
     }
     lines.join("\n")
+}
+
+/// The lines that write one macOS route file whole: to a temporary file beside /etc/resolver, then renamed into it, so
+/// configd never finds the file there empty or half-written (`mac_route_tmp` says why not inside it).
+/// `dest` and `tmp` are given whole: the trust script spells /etc's paths itself, setup's come from its `Paths`.
+pub(crate) fn mac_write_route(dest: &str, tmp: &str, port: &str) -> [String; 2] {
+    let tmp = shell_quote(tmp);
+    [
+        format!("printf 'nameserver 127.0.0.1\\nport {port}\\n' > {tmp}"),
+        format!("mv -f {tmp} {}", shell_quote(dest)),
+    ]
+}
+
+/// The macOS routes a script writes, by domain: each `mv -f` of a temporary route file into place
+/// (`mac_write_route`). What the person checks after root's part ran: whether the system has taken each up.
+pub fn routes_written(script: &str) -> Vec<String> {
+    script
+        .lines()
+        .filter_map(|l| {
+            // `mv -f '<dir>/.doze-resolver-<domain>.tmp' '<dest>'`: the first quoted word is the temporary file.
+            let tmp = l.strip_prefix("mv -f '")?.split_once('\'')?.0;
+            let name = tmp.rsplit(['/', '\\']).next()?;
+            let d = name.strip_prefix(".doze-resolver-")?.strip_suffix(".tmp")?;
+            (!d.is_empty()).then(|| d.to_owned())
+        })
+        .collect()
+}
+
+/// Removes temporary route files a stopped run left beside /etc/resolver: doze's own, by their exact prefix and suffix
+/// (the glob is the shell's; with none there, `rm -f` is content).
+pub(crate) const MAC_STALE_TMP: &str = "rm -f /etc/.doze-resolver-*.tmp";
+
+/// What follows a change to /etc/resolver on macOS, in order: configd told to read it (`MAC_POKE_CONFIGD` says why),
+/// mDNSResponder told to read the new configuration, then the caches flushed.
+pub(crate) fn mac_reload() -> [String; 3] {
+    [
+        MAC_POKE_CONFIGD.into(),
+        MAC_RELOAD_RESOLVERS.into(),
+        MAC_FLUSH_CACHE.into(),
+    ]
 }
 
 fn remove_route_rule(d: &str) -> String {

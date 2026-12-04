@@ -197,6 +197,7 @@ fn helper_process(name: &str, listen: &str, hooks: Vec<Vec<String>>) -> Process 
         ready: Some(Ready::Tcp(listen.into())),
         hooks,
         stop: None,
+        stop_grace_ms: None,
     }
 }
 
@@ -221,7 +222,8 @@ async fn hooks_run_after_readiness_and_a_failure_says_why() {
         .unwrap();
     assert_eq!(lines(&ran), 1, "the hook ran once");
     let pid = unit.pid();
-    unit.stop(Duration::from_secs(5)).await;
+    unit.stop(doze_engine::exec::Grace::Exactly(Duration::from_secs(5)))
+        .await;
     assert!(all_gone(&[pid]).await);
 
     let bad_hook = run(&["nosuchmode"]);
@@ -279,8 +281,10 @@ async fn a_stop_during_a_start_wins() {
     assert!(eventually(Duration::from_secs(5), || lines(&d.file("starts")) == 1).await);
     let t = Instant::now();
     e.stop("api", Cause::Command).await.unwrap();
-    assert!(t.elapsed() < Duration::from_secs(3), "{:?}", t.elapsed());
-    let woke = tokio::time::timeout(Duration::from_secs(3), waking)
+    // WHY 20 s: losing to the start means waiting out the 30 s listener (60 s readiness budget); 20 s tells the two
+    // apart on any runner.
+    assert!(t.elapsed() < Duration::from_secs(20), "{:?}", t.elapsed());
+    let woke = tokio::time::timeout(Duration::from_secs(20), waking)
         .await
         .unwrap()
         .unwrap();
@@ -323,7 +327,8 @@ async fn a_wake_during_a_stop_waits_for_the_old_run() {
 
 /// Audit 2, M2: a module's declared stop command is recorded in the instance's pidfiles while it runs (a host killed
 /// during it leaves nothing the sweep cannot find), and what it started goes with it when it overruns. An overrun is
-/// then a SIGTERM, not a kill: whatever the process does on its way out still happens.
+/// then a SIGTERM, not a kill: whatever the process does on its way out still happens. With 3 s, the command has 1 s and
+/// SIGTERM the last 2 (a grace of 2 s or less runs no command).
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_stop_command_is_recorded_while_it_runs() {
     let d = Dir::new("stopcmd");
@@ -340,7 +345,10 @@ async fn a_stop_command_is_recorded_while_it_runs() {
         .await
         .unwrap();
     let pid = unit.pid();
-    let stopping = tokio::spawn(async move { unit.stop(Duration::from_secs(2)).await });
+    let stopping = tokio::spawn(async move {
+        unit.stop(doze_engine::exec::Grace::Exactly(Duration::from_secs(3)))
+            .await
+    });
     let folder = d.path().join("run/backend-web.pids");
     let step_recorded = || {
         std::fs::read_dir(&folder).is_ok_and(|r| {

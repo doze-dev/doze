@@ -265,6 +265,7 @@ impl ProcessSpec {
             hooks: Vec::new(),
             // A command is asked with SIGTERM, not the SIGINT a database is written against (Go's `TermFirst`).
             stop: Some(StopHow::Terminate),
+            stop_grace_ms: None,
         };
         let backend = port
             .map(|p| format!("{PRIVATE_HOST}:{p}"))

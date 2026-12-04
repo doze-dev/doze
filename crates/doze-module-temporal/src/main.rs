@@ -256,6 +256,7 @@ impl Module for Temporal {
                 ready: Some(Ready::Exec(health.map(String::from).to_vec())),
                 hooks: vec![],
                 stop: Some(StopHow::Terminate),
+                stop_grace_ms: None,
             }],
         })
     }
