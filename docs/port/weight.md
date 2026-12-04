@@ -2322,3 +2322,25 @@ key, the same driver with one key (`--same`), four rounds:
 Size: 12,488,416 B before, 12,505,120 B after (file; sections 12,263,565 then 12,279,417 B, +15,852 B: +13,552 for the failure
 path and the heavy turns, +2,300 for the KMS dedupe). No new crate; `doze-store` now depends on `doze-runtime` (a workspace crate
 every service already links).
+
+## Trim pass: duplicate generics, measured and left (2026-11-30, PR #212, closed), release-aws
+
+Release builds emit a generic once per crate that instantiates it. On main 198d2d4d9, `cargo bloat` on darwin release-aws (symbols
+kept) finds 1,178 names emitted more than once, 248,452 B beyond the first copy of each. It is a long tail: drop glue is 29.7 KB
+over 323 names; the largest single names are std's stable sort of `String` (16 copies, about 17.4 KB with its driver), of
+`(String, String)` pairs (10 copies, about 10.5 KB), and hashbrown's `rehash_in_place` (24 copies, 4.4 KB). One non-generic
+helper per sort would recover about 30 KB (0.2%) through 109 call sites.
+
+lld's identical code folding, on release-aws doze-aws on Linux (Lima `doze-ubuntu`, aarch64, Rust 1.99.1):
+
+| linker | file | .text |
+|---|---|---|
+| GNU ld | 15,475,704 B | 8,444,020 B |
+| rust-lld (x86_64 Linux's default, what CI's weight job measures) | 15,410,936 B | 8,443,968 B |
+| rust-lld `--icf=safe` | 15,410,936 B | 8,443,968 B: rustc emits no address-significance table, so nothing folds |
+| rust-lld `--icf=all` | 15,107,000 B (-303,936 B, -2.0%) | 8,250,752 B |
+
+`--icf=all` passed a differential smoke and doze-aws's 85 integration tests, but it can fold identical read-only data, so two
+distinct immutable statics may share an address, against Rust's guarantee; tests cannot show that nothing relies on it. Decision
+(review of #212): not `--icf=all`; `--icf=safe` gains nothing; the hand-written helpers are not worth the churn while doze-aws sits
+about 5 MB under its 20 MB line. Re-measure `--icf=safe` if rustc starts emitting address-significance tables.
