@@ -567,7 +567,7 @@ function CompactTab({ topics, recipe, teach, onDone }: { topics: string[]; recip
         </div>
       </div>
       <Expect teach={teach} />
-      {topic && partition !== "" && <CompactNowBody key={`${topic}-${partition}`} topic={topic} partition={Number(partition)} onDone={onDone} footer={false} />}
+      {topic && partition !== "" && <CompactNowBody key={`${topic}-${partition}`} topic={topic} partition={Number(partition)} onDone={onDone} />}
     </div>
   );
 }

@@ -107,21 +107,22 @@ export function RuleSheet({ id, onClose, onSwitch, onRemove }: { id: string | un
                 </div>
               )}
               <WatchBox teach={teachOf(guide, r.kind)} rule={r.id} live={!r.ended} />
-              <dl className="flex flex-wrap gap-3" data-slot="stat-strip">
+              {/* A grid, not a flex row: each tile is a subgrid of three rows (label, value, unit), which needs rows to sit in. */}
+              <dl className="grid gap-3" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))" }} data-slot="stat-strip">
                 {[
                   { label: "Hits", value: number(r.hits), unit: `of ${number(r.matched)} matched · ${r.share}`, ch: 6 },
-                  { label: "Last hit", value: r.last_hit_ms ? clockUtc(r.last_hit_ms) : "none yet", unit: "UTC", mono: true, ch: 8 },
+                  { label: "Last hit", value: r.last_hit_ms ? clockUtc(r.last_hit_ms) : "none yet", unit: r.last_hit_ms ? "UTC" : undefined, mono: true, ch: 8 },
                   r.ended
                     ? { label: "Ended", value: hhmmUtc(r.ends_ms), unit: `started ${hhmmUtc(r.started_ms)} UTC`, mono: true, ch: 6 }
                     : null,
                   r.delay_ms !== null ? { label: "Added delay", value: number(r.delay_ms), unit: "ms each", ch: 6 } : r.code ? { label: "Answers", value: r.code[1], unit: `error ${r.code[0]}`, mono: true, ch: 12 } : { label: "Effect", value: "drop", unit: "closes the connection", ch: 6 },
                 ].map((s, i) =>
                   s ? (
-                    <StatTile key={s.label} stat={s} className="flex-1 basis-[150px]" />
+                    <StatTile key={s.label} stat={s} className="[row-gap:0]" />
                   ) : (
-                    <div key={i} className="min-w-0 flex-1 basis-[150px] rounded-xl border bg-card px-5 py-4" data-slot="stat" data-testid="tile-remaining">
-                      <dt className="text-[12px] font-medium tracking-[0.06em] text-muted-foreground uppercase">Time left</dt>
-                      <dd className="mt-1 truncate text-[22px] leading-8 font-medium tracking-tight text-bright tabular-nums" style={{ minWidth: "6ch" }}>
+                    <div key={i} className="row-span-3 grid min-w-0 grid-cols-[minmax(0,1fr)] grid-rows-subgrid gap-0 [row-gap:0] rounded-xl border bg-card px-5 py-4" data-slot="stat" data-testid="tile-remaining">
+                      <dt className="self-end text-[12px] font-medium tracking-[0.06em] text-muted-foreground uppercase">Time left</dt>
+                      <dd className="mt-1 truncate text-[22px] leading-8 font-medium tracking-tight text-bright tabular-nums" style={{ minWidth: "min(6ch, 100%)" }}>
                         <Remaining endsMs={r.ends_ms} nowMs={v.now_ms} />
                       </dd>
                       <div className="truncate text-[12.5px] text-muted-foreground">ends {hhmmUtc(r.ends_ms)} UTC</div>

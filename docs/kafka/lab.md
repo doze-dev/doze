@@ -9,21 +9,20 @@ The Lab is a page of the [console](console.md), in the full build.
 
 ## Rules
 
-A rule changes how the broker answers some requests:
+A rule changes how the broker answers some requests until it ends:
 
 | Kind | What it does |
 |---|---|
-| **Slow** | answers after a delay (up to 60 s, with optional jitter) |
-| **Fail** | answers with an error code of your choice, without asking the broker; it names the APIs it applies to |
-| **Drop** | closes the connection without answering |
+| **Slow** | answers after a delay (1 ms to 60 s, with optional jitter) |
+| **Fail** | answers, without asking the broker, with REQUEST_TIMED_OUT, NOT_LEADER_OR_FOLLOWER or UNKNOWN_TOPIC_OR_PARTITION |
 
-Each rule picks the requests it applies to: by client id (`*` and `?` patterns), principal, APIs, topics, partitions or
-group; and how many of them: every one, every Nth, or a share of them at random. A rule lasts from 1 second to 24 hours,
-or until it has hit a number of requests, and then ends by itself.
+Each rule picks the requests it applies to: by API, topic, partition, client id (`*` and `?` patterns) or group; and how
+many of them: every one, 1 in 2 to 1 in 20, or a random 10, 50 or 90 %. It ends after 1 minute to 1 hour, or once it has
+hit a set number of requests. A new rule that picks the same requests as one in force, with the same kind, replaces it.
 
 ## One-off actions
 
-- **Drop** an app's connections now, once or for a few minutes.
+- **Drop** an app's connections now: once (only the connections open at that moment), or for 1 or 5 minutes.
 - **Expire** a group member's session, as if it had gone silent.
 - **Force a rebalance** of a group.
 - **Compact now:** run the cleaner on one compacted partition.
