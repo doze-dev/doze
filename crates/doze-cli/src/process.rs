@@ -94,6 +94,10 @@ impl Host for Process {
         doze_names::trust_store::listed_domains()
     }
 
+    fn fixd(&self, verb: doze_names::fixd::Verb) -> doze_names::fixd_client::Asked {
+        doze_names::fixd_client::ask(verb)
+    }
+
     fn privileged(&self, plan: &Plan, prompt: bool) -> Result<(), Refused> {
         crate::machine::run_as_root(plan, prompt)
     }
@@ -129,11 +133,37 @@ fn answer(
     }
 }
 
+/// The repair helper's two words, before anything else: `--doze-fixd` is fixd itself (launchd starts the same copy
+/// with it when someone connects to its socket: it reads nothing of the environment or a home, takes its two
+/// arguments, answers and exits); `__fixd-ask` is the hidden command the machine check asks fixd with
+/// (tools/machine-test/fixd-check.sh), through doze's own client, printing the reply. `None` for anything else.
+fn fixd_words(argv: &[OsString]) -> Option<u8> {
+    let word = argv.get(1)?;
+    let args = || -> Vec<String> {
+        argv.iter()
+            .skip(2)
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect()
+    };
+    if word == doze_names::fixd::ARG {
+        return Some(doze_names::fixd::serve(&args()));
+    }
+    if word == doze_names::fixd_client::ASK_ARG {
+        let (said, code) = doze_names::fixd_client::ask_command(&args());
+        let _ = writeln!(io::stdout(), "{said}");
+        return Some(code);
+    }
+    None
+}
+
 /// Runs `argv` (`argv[0]` is the program) as this process and gives the exit code.
 pub fn main(argv: Vec<OsString>) -> u8 {
     // The network daemon dns-setup installs is this program: it runs before anything else (Go `names.Helper()`).
     if argv.get(1).is_some_and(|a| a == doze_names::HELPER_ARG) {
         return crate::machine::netd(argv.get(2..).unwrap_or_default());
+    }
+    if let Some(code) = fixd_words(&argv) {
+        return code;
     }
     // The stack's daemon (`ctl::start` runs `<this program> __daemon --config <path>` detached): whatever program
     // carries the CLI is its own daemon, so the app needs no `doze` beside it.

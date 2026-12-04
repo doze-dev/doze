@@ -37,3 +37,9 @@ name = "fuzz_setup"
 path = "fuzz_targets/fuzz_setup.rs"
 test = false
 doc = false
+
+[[bin]]
+name = "fuzz_fixd"
+path = "fuzz_targets/fuzz_fixd.rs"
+test = false
+doc = false

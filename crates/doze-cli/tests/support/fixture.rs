@@ -248,7 +248,13 @@ pub(crate) struct FakeHost {
     /// The person's own doze home (`None`: none, never the real one).
     pub person_home: Option<PathBuf>,
     /// What the system's resolver listing (macOS `scutil --dns`) says after a script (`None`: it cannot be asked).
-    pub listed: Option<Vec<String>>,
+    pub listed: RefCell<Option<Vec<String>>>,
+    /// The repair helper as a stand-in: each verb asked for; what it answers (`None`: there is none); the listing a
+    /// reload leaves; the file another verb writes (under the sandbox), as fixd would.
+    pub fixd_asked: RefCell<Vec<doze_names::fixd::Verb>>,
+    pub fixd_answer: Option<doze_names::fixd_client::Asked>,
+    pub listed_after_reload: Option<Vec<String>>,
+    pub fixd_writes: Option<(PathBuf, String)>,
 }
 
 impl Host for FakeHost {
@@ -345,7 +351,19 @@ impl Host for FakeHost {
         std::time::Duration::ZERO
     }
     fn dns_listed(&self) -> Option<Vec<String>> {
-        self.listed.clone()
+        self.listed.borrow().clone()
+    }
+    fn fixd(&self, verb: doze_names::fixd::Verb) -> doze_names::fixd_client::Asked {
+        use doze_names::{fixd::Verb, fixd_client::Asked};
+        self.fixd_asked.borrow_mut().push(verb);
+        let answer = self.fixd_answer.clone().unwrap_or(Asked::NotInstalled);
+        let done = matches!(answer, Asked::Done(_));
+        if done && verb == Verb::Reload && self.listed_after_reload.is_some() {
+            *self.listed.borrow_mut() = self.listed_after_reload.clone();
+        } else if let (true, Some((path, text))) = (done, &self.fixd_writes) {
+            std::fs::write(path, text).unwrap();
+        }
+        answer
     }
     fn read_line(&self) -> Option<String> {
         self.answers.borrow_mut().pop_front()

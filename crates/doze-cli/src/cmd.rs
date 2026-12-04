@@ -28,6 +28,7 @@ mod pin;
 mod progress;
 mod ready;
 mod remember;
+pub(crate) mod repair;
 pub(crate) mod report;
 mod run;
 pub(crate) mod setup;
@@ -37,6 +38,7 @@ mod sync;
 pub(crate) mod task;
 mod trust;
 mod trust_hint;
+mod trust_settle;
 mod up;
 pub(crate) mod update;
 pub(crate) mod upgrade;
@@ -72,7 +74,7 @@ pub(crate) fn dispatch(
         )
         .fix("doze doctor --fix --dry-run")),
         Cmd::Doctor(d) if d.fix || d.print_fix => setup::fix(ctx, mode, d.dry_run || d.print_fix),
-        Cmd::Doctor(d) => doctor::run(ctx, mode, d.verbose),
+        Cmd::Doctor(d) => doctor::run(ctx, mode, d.verbose, !d.look),
         Cmd::DnsSetup(a) => setup::dns_setup(ctx, &a),
         Cmd::Trust(a) => trust::run_trust(ctx, mode, &a),
         Cmd::Update(u) => update::run(ctx, u.dry_run),

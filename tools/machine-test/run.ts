@@ -257,6 +257,9 @@ async function cleanup(c: Ctx): Promise<void> {
   if (c.os === "mac") {
     await step("the route", async () => {
       const f = `/etc/resolver/${c.names.domain}`;
+      // A route doze wrote and had not renamed into place yet (a run stopped between the two): the test's own only.
+      const tmp = `/etc/.doze-resolver-${c.names.domain}.tmp`;
+      if (existsSync(tmp) || c.args.dryRun) await root(c, ["rm", "-f", tmp]);
       if (existsSync(f) || c.args.dryRun) {
         await root(c, ["rm", "-f", f]);
         // configd may not see the file go for a minute or more (its watch of /etc/resolver can die: scenario 7 once

@@ -104,3 +104,62 @@ fn the_block_is_free_unless_something_more_specific_routes_it() {
         "route failed: nothing to say it is taken"
     );
 }
+
+/// netd and a block another program holds, as a state table. Starting with the block free: it starts at once, says
+/// nothing, sleeps never. Held, then freed after some looks: it says once who holds it, waits 10 s, then twice as long
+/// each look up to 60 s, says when it is free, and starts with no kick from anyone. Held by one program and then
+/// another: it says so again. (Once running, the block is netd's own route: there is nothing to look at again.)
+#[test]
+fn a_held_block_is_waited_out_in_the_process_with_backoff_and_said_once() {
+    use std::cell::RefCell;
+    // (the row, what route -n get says at each look, how many lines it says, how long it sleeps between looks)
+    type Row<'a> = (&'a str, Vec<Option<&'a str>>, usize, Vec<u64>);
+    let rows: [Row<'_>; 4] = [
+        ("free at start", vec![None], 0, vec![]),
+        ("held once", vec![Some("utun9"), None], 2, vec![10]),
+        (
+            "held a long time",
+            vec![
+                Some("utun9"),
+                Some("utun9"),
+                Some("utun9"),
+                Some("utun9"),
+                Some("utun9"),
+                Some("utun9"),
+                None,
+            ],
+            2,
+            vec![10, 20, 40, 60, 60, 60],
+        ),
+        (
+            "held by one, then another",
+            vec![Some("utun9"), Some("utun3"), None],
+            3,
+            vec![10, 20],
+        ),
+    ];
+    for (name, owners, said, slept) in rows {
+        let left = RefCell::new(owners.clone());
+        let (logs, sleeps) = (RefCell::new(Vec::new()), RefCell::new(Vec::new()));
+        let looks = wait_for_block(
+            "198.19.0.0/16",
+            &|| left.borrow_mut().remove(0).map(str::to_owned),
+            &|d| sleeps.borrow_mut().push(d.as_secs()),
+            &|l| logs.borrow_mut().push(l),
+        );
+        assert_eq!(looks as usize, owners.len(), "{name}");
+        assert_eq!(*sleeps.borrow(), slept, "{name}");
+        let logs = logs.borrow();
+        assert_eq!(logs.len(), said, "{name}: {logs:?}");
+        if said > 0 {
+            assert!(
+                logs[0].contains("utun9") && logs[0].contains("waiting for it to be free"),
+                "{logs:?}"
+            );
+            assert!(
+                logs.last().unwrap().contains("is free now; starting"),
+                "{logs:?}"
+            );
+        }
+    }
+}

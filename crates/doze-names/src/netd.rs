@@ -28,9 +28,11 @@ pub const OWNER: &str = "doze-netd";
 /// installs again. Go's were 2 (Linux) and 3 (macOS: reads `names.ports.json`); 4 also forwards https to the front door;
 /// 5 (macOS) and 3 (Linux), 2026-11-26: negative answers carry the zone's SOA (the daemon is the resolver from boot,
 /// so nothing else would send it), and on macOS the table follows the registry by an event instead of a 1 s ticker,
-/// and a new connection to a service that died without writing is refused at once.
+/// and a new connection to a service that died without writing is refused at once. 6 (macOS), 2026-11-29: a block another
+/// program holds is waited out in the process ([`wait_for_block`]), not a failed start launchd repeats every 10 s, and
+/// setup installs the repair helper (`crate::fixd`) beside it.
 pub const VERSION_LINUX: &str = "3";
-pub const VERSION_DARWIN: &str = "5";
+pub const VERSION_DARWIN: &str = "6";
 
 /// The file beside the registry naming the daemon that serves it.
 pub const SERVING_FILE: &str = crate::listen::NETD_SERVING_FILE;
@@ -53,19 +55,20 @@ fn fail(what: &str, e: impl std::fmt::Display) -> Error {
 
 /// The macOS daemon: tunnel, route, drop to `uid`/`gid`, then translate until killed. `registry` is the user's
 /// `names.json`.
+///
+/// When another program already routes the address block (a VPN at boot or after a wake, say), the daemon says so
+/// once and waits in the process for it to be free ([`wait_for_block`]), then starts: .doze comes back on its own
+/// when the VPN goes, with no kick and no doctor. It used to fail, and launchd started it again every 10 s for as long
+/// as the block was held. Its job keeps it alive, so a crash still restarts it.
 pub fn run_translating(registry: &Path, uid: u32, gid: u32) -> Result<(), Error> {
     let net = Net::native();
-    if let Some(owner) = route_owner(&run_route(&[
-        "-n",
-        "get",
-        &net.at(crate::pool::DYNAMIC_BASE).to_string(),
-    ])) {
-        let cidr = net.cidr();
-        return Err(fail(
-            "route",
-            format!("{cidr} is already routed ({owner}): another program uses the block"),
-        ));
-    }
+    let probe = net.at(crate::pool::DYNAMIC_BASE).to_string();
+    wait_for_block(
+        &net.cidr(),
+        &|| route_owner(&run_route(&["-n", "get", &probe])),
+        &std::thread::sleep,
+        &|l| eprintln!("{l}"),
+    );
     let gw = net.gateway();
     let dev = tun_rs::DeviceBuilder::new()
         .ipv4(gw, 32, Some(gw))
@@ -187,6 +190,52 @@ fn run_route(args: &[&str]) -> String {
         .output()
         .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
         .unwrap_or_default()
+}
+
+/// What the daemon says when another program holds the block, and exits cleanly.
+pub fn held_line(cidr: &str, owner: &str) -> String {
+    format!(
+        "netd: {cidr} is already routed ({owner}): another program uses the block; waiting for it to be free (looking \
+         every {}-{} s), then starting",
+        HELD_FIRST.as_secs(),
+        HELD_MAX.as_secs()
+    )
+}
+
+/// The first wait between looks at a held block, doubled after each look up to [`HELD_MAX`].
+pub const HELD_FIRST: Duration = Duration::from_secs(10);
+/// The longest wait between looks at a held block.
+pub const HELD_MAX: Duration = Duration::from_secs(60);
+
+/// Waits until `owner` says the block is free (`None`), sleeping [`HELD_FIRST`] and then twice as long each time
+/// up to [`HELD_MAX`]. Says once who holds it (again only if that changes), and once that it is free. Returns how
+/// many looks it took.
+pub fn wait_for_block(
+    cidr: &str,
+    owner: &dyn Fn() -> Option<String>,
+    sleep: &dyn Fn(Duration),
+    log: &dyn Fn(String),
+) -> u32 {
+    let (mut wait, mut said, mut looks) = (HELD_FIRST, None::<String>, 0);
+    loop {
+        looks += 1;
+        match owner() {
+            None => {
+                if said.is_some() {
+                    log(format!("netd: {cidr} is free now; starting"));
+                }
+                return looks;
+            }
+            Some(o) => {
+                if said.as_deref() != Some(o.as_str()) {
+                    log(held_line(cidr, &o));
+                    said = Some(o);
+                }
+                sleep(wait);
+                wait = (wait * 2).min(HELD_MAX);
+            }
+        }
+    }
 }
 
 /// What `route -n get <ip>` says the address is routed to, when that is more specific than the default route; `None`

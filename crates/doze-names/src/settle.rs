@@ -34,10 +34,15 @@ pub fn system_asks_here(reg: &Registry) -> bool {
 
 /// Waits, up to `budget`, until `resolves` says yes for every host, asking every `every`. Says once which names the
 /// system still refuses, and once how it ended. Returns the hosts it never resolved.
+///
+/// `kick` is asked once, as soon as a name is refused, to have the system drop what it cached (macOS: doze's repair
+/// helper reloads mDNSResponder and flushes the caches, `crate::fixd`); what it says is logged. It answers `None`
+/// when there is nothing to say (no helper, or under a test).
 pub fn wait_resolved(
     hosts: &[String],
     (budget, every): (Duration, Duration),
     resolves: &dyn Fn(&str) -> bool,
+    kick: &dyn Fn(&[String]) -> Option<String>,
     log: &dyn Fn(String),
 ) -> Vec<String> {
     let start = Instant::now();
@@ -53,6 +58,9 @@ pub fn wait_resolved(
         budget.as_secs(),
         FLUSH_HINT
     ));
+    if let Some(said) = kick(&left) {
+        log(format!("names: {said}"));
+    }
     while !left.is_empty() && start.elapsed() < budget {
         std::thread::sleep(every);
         left.retain(|h| !resolves(h));
@@ -92,12 +100,14 @@ pub fn served_domains(reg: &Registry, domains: &[String]) -> Vec<String> {
 /// which is when macOS could first have read it; where that is not known, from the start of this wait, and the line
 /// says which. (It used to count from the wait's start alone and call that the write, which hid the time a trust
 /// dialog took.)
+///
+/// Returns the lines to say and the hosts the system still does not resolve.
 pub fn wait_routed(
     hosts: &[String],
     (budget, every): (Duration, Duration),
     resolves: &dyn Fn(&str) -> bool,
     written: &dyn Fn(&str) -> Option<SystemTime>,
-) -> Vec<String> {
+) -> (Vec<String>, Vec<String>) {
     let start = Instant::now();
     let since = |h: &str| match written(h).and_then(|t| SystemTime::now().duration_since(t).ok()) {
         Some(d) => format!("{:.1}s after its route was written", d.as_secs_f32()),
@@ -121,13 +131,13 @@ pub fn wait_routed(
         }
         std::thread::sleep(every);
     }
-    for h in left {
+    for h in &left {
         lines.push(format!(
             "✗ the system does not resolve {h} yet ({}){ROUTE_HINT}",
-            since(&h)
+            since(h)
         ));
     }
-    lines
+    (lines, left)
 }
 
 /// How long a new route may go unlisted by the system's resolver configuration before doze asks for a reload.
@@ -196,6 +206,7 @@ mod tests {
             &["api.shop.doze".into()],
             (Duration::from_secs(5), Duration::from_millis(1)),
             &|_| true,
+            &|_| panic!("nothing refused, nothing kicked"),
             &|l| said.lock().unwrap().push(l),
         );
         assert!(left.is_empty());
@@ -206,22 +217,36 @@ mod tests {
     fn a_stale_negative_answer_is_named_and_waited_out() {
         let asked = AtomicUsize::new(0);
         let said = Mutex::new(Vec::new());
+        let kicked = Mutex::new(Vec::new());
         // The system refuses db.shop.doze for its first three asks, then answers.
         let resolves = |h: &str| h != "db.shop.doze" || asked.fetch_add(1, Ordering::SeqCst) >= 3;
         let left = wait_resolved(
             &["api.shop.doze".into(), "db.shop.doze".into()],
             (Duration::from_secs(5), Duration::from_millis(1)),
             &resolves,
+            &|refused| {
+                kicked.lock().unwrap().push(refused.to_vec());
+                Some("doze's repair helper had macOS reload its DNS settings".into())
+            },
             &|l| said.lock().unwrap().push(l),
         );
         assert!(left.is_empty());
+        assert_eq!(
+            *kicked.lock().unwrap(),
+            vec![vec!["db.shop.doze".to_string()]],
+            "kicked once, for the refused"
+        );
         let said = said.lock().unwrap();
-        assert_eq!(said.len(), 2, "{said:?}");
+        assert_eq!(said.len(), 3, "{said:?}");
+        assert!(
+            said[1].starts_with("names: doze's repair helper"),
+            "{said:?}"
+        );
         assert!(
             said[0].contains("db.shop.doze does not exist") && !said[0].contains("api.shop.doze"),
             "{said:?}"
         );
-        assert!(said[1].contains("resolves them now"), "{said:?}");
+        assert!(said[2].contains("resolves them now"), "{said:?}");
     }
 
     #[test]
@@ -231,6 +256,7 @@ mod tests {
             &["db.shop.doze".into()],
             (Duration::from_millis(20), Duration::from_millis(5)),
             &|_| false,
+            &|_| None,
             &|l| said.lock().unwrap().push(l),
         );
         assert_eq!(left, vec!["db.shop.doze".to_string()]);
@@ -242,13 +268,14 @@ mod tests {
         let asked = AtomicUsize::new(0);
         // The system reads the new route on its third ask for dev.acme.com; api.acme.com never resolves.
         let resolves = |h: &str| h == "dev.acme.com" && asked.fetch_add(1, Ordering::SeqCst) >= 2;
-        let lines = wait_routed(
+        let (lines, left) = wait_routed(
             &["dev.acme.com".into(), "api.acme.com".into()],
             (Duration::from_millis(30), Duration::from_millis(1)),
             &resolves,
             &|h| (h == "dev.acme.com").then(|| SystemTime::now() - Duration::from_secs(20)),
         );
         assert_eq!(lines.len(), 2, "{lines:?}");
+        assert_eq!(left, vec!["api.acme.com".to_string()]);
         assert!(
             lines[0].starts_with("✓ the system resolves dev.acme.com (20.")
                 && lines[0].contains("s after its route was written)"),
@@ -260,7 +287,9 @@ mod tests {
             "{lines:?}"
         );
         assert!(
-            wait_routed(&[], (Duration::from_secs(5), EVERY), &|_| false, &|_| None).is_empty()
+            wait_routed(&[], (Duration::from_secs(5), EVERY), &|_| false, &|_| None)
+                .0
+                .is_empty()
         );
     }
 

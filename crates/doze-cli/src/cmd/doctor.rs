@@ -52,7 +52,14 @@ fn history(home: &std::path::Path) -> Vec<Check> {
 /// How many history lines `doze doctor -v` shows.
 const HISTORY_LINES: usize = 8;
 
-pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, verbose: bool) -> Outcome {
+/// `repair`: make the safe repairs first (owner decision 2026-11-28: doctor repairs what is safe by default;
+/// `--look` only checks; what needs the person still asks, through `--fix`).
+pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, verbose: bool, repair: bool) -> Outcome {
+    let tried = if repair {
+        crate::cmd::repair::safe(ctx, &machine::machine(ctx))
+    } else {
+        Vec::new()
+    };
     let mut checks = vec![
         Check::new("platform", State::Ok, platform::triple()),
         home(ctx),
@@ -79,6 +86,17 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, verbose: bool) -> Outcome {
         let stack = StackDomains::recorded(m.home(), &p.dir);
         checks.extend(doze_doctor::domains::checks(&m, Some(&stack)));
     }
+    // This run's repairs are said by their own lines; the record's older ones after them.
+    let made = tried
+        .iter()
+        .filter(|c| c.name.starts_with("fixed: "))
+        .count();
+    checks.extend(tried);
+    checks.extend(crate::cmd::repair::fixed_lately(
+        m.home(),
+        ctx.unix_now(),
+        made,
+    ));
     checks.extend(doze_doctor::leftovers::checks(m.home()));
     checks.extend(orphaned_state(&ctx.home));
     checks.extend(set_aside(&ctx.home));

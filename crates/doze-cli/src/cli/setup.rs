@@ -58,6 +58,9 @@ pub struct Doctor {
     /// Run the one-time machine setup for .doze names (one sudo)
     #[arg(long)]
     pub fix: bool,
+    /// Only look: make none of the repairs doctor makes on its own (no password, through doze's repair helper)
+    #[arg(long, conflicts_with_all = ["fix", "print_fix"])]
+    pub look: bool,
     /// Show the setup script instead of running it (with --fix)
     #[arg(long)]
     pub dry_run: bool,
