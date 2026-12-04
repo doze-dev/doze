@@ -130,7 +130,7 @@ fn the_daemon_is_kept_alive_and_the_helper_goes_in_beside_it() {
         plist.contains("<key>KeepAlive</key><true/>") && !plist.contains("SuccessfulExit"),
         "{plist}"
     );
-    assert_eq!(crate::netd::VERSION_DARWIN, "6");
+    assert_eq!(crate::netd::VERSION_DARWIN, "7");
     let fixd = mac::fixd_plist(&s, 501);
     let script = mac::plan_for(&s, &plist, &fixd).script;
     let fixd_job = shell_quote(&s.paths.fixd_job.display().to_string());
