@@ -89,7 +89,7 @@ impl<F: Fs> Broker<F> {
 
     /// Where a share-partition with no start yet begins (Kafka's `startOffsetDuringInitialization`): the log's start, its
     /// end, or the first record no older than the duration (the end if every record is older: Kafka fails the
-    /// share-partition with OFFSET_NOT_AVAILABLE until a newer record comes, SG-D4).
+    /// share-partition with OFFSET_NOT_AVAILABLE until a newer record comes).
     async fn reset_start(
         &self,
         topic: &Topic,

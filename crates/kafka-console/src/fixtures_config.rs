@@ -1,6 +1,6 @@
-//! The "larder" world of the Config boards: `inventory.levels`, a compacted topic with three configs of its own and one
-//! from a flag, as the boards draw it. Nothing here is a broker: the live pages read the real one; these answer the
-//! same questions from fixed data, for the `boards` example and for the tests of the pages.
+//! The "larder" world of the Config pages: `inventory.levels`, a compacted topic with three configs of its own and one
+//! from a flag. Nothing here is a broker: the live pages read the real one; these answer the same questions from fixed
+//! data, for the tests of the pages.
 
 use crate::config_calls;
 use crate::config_pass::after_of;
@@ -15,7 +15,7 @@ use crate::model::{
 };
 use crate::refusal::refusal;
 
-/// The topic the boards draw.
+/// The topic the Config pages show.
 pub const TOPIC: &str = "inventory.levels";
 /// The broker's pace in the larder: the cleaner looks every 15 s, retention every 5 minutes.
 pub const PACE: ConfigPace = ConfigPace {
@@ -71,7 +71,7 @@ fn row_of(spec: &Spec) -> ConfigRow {
     }
 }
 
-/// The rows of a topic of the larder. `inventory.levels` is the board's; any other topic sets nothing of its own.
+/// The rows of a topic of the larder. `inventory.levels` has the configs above; any other topic sets nothing of its own.
 #[must_use]
 pub fn rows(topic: &str) -> Vec<ConfigRow> {
     let mut rows: Vec<ConfigRow> = SPECS.iter().map(row_of).collect();
@@ -151,8 +151,8 @@ fn value_of(rows: &[ConfigRow], key: &str) -> Option<ConfigValue> {
     })
 }
 
-/// What the larder's broker would say to a request: the code and message of Kafka's own wording for the two cases the
-/// boards draw (the lags crossed, a policy that is not one), and for a value that is not a number.
+/// What the larder's broker would say to a request: the code and message of Kafka's own wording for the two refusals the
+/// dialog shows (the lags crossed, a policy that is not one), and for a value that is not a number.
 fn verdict(changes: &[config_calls::Change]) -> Option<(i16, String)> {
     let get = |k: &str| changes.iter().find(|c| c.0 == k).and_then(|c| c.2.clone());
     if let (Some(min), Some(max)) = (get("min.compaction.lag.ms"), get("max.compaction.lag.ms"))

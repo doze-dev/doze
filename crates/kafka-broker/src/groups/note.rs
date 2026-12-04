@@ -14,8 +14,8 @@ use super::machine::{Effect, Millis};
 /// Whether the machines say what they do: only a build with the console (feature `inspect`) has anywhere to put it.
 pub(crate) const CAPTURE: bool = cfg!(any(feature = "inspect", test));
 
-/// The longest a client's own reason is kept, in bytes. A client chooses it, and the Go edition once held 1.8 GiB for a
-/// 900 KiB one.
+/// The longest a client's own reason is kept, in bytes. A client chooses it, so a long one is cut rather than kept
+/// whole.
 pub(crate) const REASON_BYTES: usize = 128;
 /// The longest a client id is kept in a note, in bytes.
 const CLIENT_BYTES: usize = 64;

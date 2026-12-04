@@ -114,7 +114,7 @@ impl Mode {
 }
 
 /// The settings Confluent keeps beside a level (`ConfigUpdateRequest`): each one set or not. `normalize`, the group and
-/// the default and override metadata and rule sets act as Confluent's do (REG-42, REG-47); `alias` and `validateFields`
+/// the default and override metadata and rule sets act as Confluent's do; `alias` and `validateFields`
 /// are kept and answered but change nothing. The metadata and rule sets are their JSON as this registry writes them.
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ConfigExtra {

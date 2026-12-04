@@ -1,4 +1,4 @@
-// Pure formatting. Times are absolute and UTC, as every page of the console says them (live-design.md, CON-806).
+// Pure formatting. Times are absolute and UTC, as every page of the console says them.
 
 const two = (n: number) => String(n).padStart(2, "0");
 

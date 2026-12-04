@@ -27,7 +27,7 @@ fn the_create_call_is_the_boards_with_and_without_configs() {
         text(&set),
         "CreateTopics v7\n  topics[0]\n    name: orders.retry\n    num_partitions: 3\n    replication_factor: 1\n    configs:\n      cleanup.policy = delete\n      retention.ms = 604800000\n  validate_only: true"
     );
-    // Keywords and strings are coloured as the board colours them.
+    // Keywords and strings are coloured as the page colours them.
     assert_eq!(bare[0][0], (Tok::Keyword, "CreateTopics".to_owned()));
     assert_eq!(bare[2][1], (Tok::Str, "orders.retry".to_owned()));
     assert_eq!(set[6][1], (Tok::Str, "cleanup.policy".to_owned()));

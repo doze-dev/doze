@@ -1,4 +1,4 @@
-// The table of requests in the four layouts the boards draw (pages/live/tape.rs): Live, a topic's dock, a group's wire, one
+// The table of requests in its four layouts: Live, a topic's dock, a group's wire, one
 // client's first requests. A DataTable: fixed columns the page declares (chosen by the width the table has, never by its rows),
 // one line a row with the whole text on hover, the request id as the row's key.
 import { Link } from "@tanstack/react-router";

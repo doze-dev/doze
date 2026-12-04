@@ -1,4 +1,4 @@
-//! What the module face's tests share (docs/port/phase11.md): the binary started as doze starts it, the oracle's
+//! What the module face's tests share: the binary started as doze starts it, the oracle's
 //! files, and a few Kafka requests to look at the running broker with.
 #![allow(
     dead_code,
@@ -70,7 +70,7 @@ pub(crate) fn harness() -> Harness {
     }
 }
 
-/// Whether the broker in this build serves a schema registry (its flag is the Go edition's).
+/// Whether the broker in this build serves a schema registry (whether `--help` names its flag).
 pub(crate) fn broker_has_registry() -> bool {
     let out = std::process::Command::new(env!("CARGO_BIN_EXE_doze-kafka"))
         .arg("--help")

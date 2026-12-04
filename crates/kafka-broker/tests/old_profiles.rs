@@ -1,7 +1,6 @@
-//! The older profiles (debt K2, 2026-11-19): `--kafka-version` 1, 2 and 3 are Kafka 1.1, 2.8 and 3.9, and serve every version
-//! their recorded broker lists, as that release behaves (docs/port/behaviours/wire.md W38, fetch.md F12 and L3, produce.md
-//! P16, groups.md G11). What a real broker answered is held in `tools/old-profiles-oracle` and the recorded `old-*` replays;
-//! these pin the broker's side of it.
+//! The older profiles: `--kafka-version` 1, 2 and 3 are Kafka 1.1, 2.8 and 3.9, and serve every version
+//! their recorded broker lists, as that release behaves. What a real broker answered is held in
+//! `tools/old-profiles-oracle` and the recorded `old-*` replays; these pin the broker's side of it.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,

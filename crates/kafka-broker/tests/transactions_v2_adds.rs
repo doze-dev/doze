@@ -1,6 +1,6 @@
 //! KIP-890 on the wire: what a transaction of the second version adds without being asked (TxnOffsetCommit v5 its group),
 //! AddPartitionsToTxn v4 and v5 (a broker's, verifying or adding for several transactions), and a classic producer and one of
-//! the second version side by side. Held to Kafka 4.4.0's answers in the oracle probe (TX-16 to TX-24).
+//! the second version side by side. Held to Kafka 4.4.0's answers in the oracle probe.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,

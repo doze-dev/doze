@@ -137,7 +137,7 @@ impl Tree {
 
     /// Asks the tree to stop, waits up to `grace` for the leader to exit, and kills the tree if it does not. Either
     /// way, anything left in the tree afterwards is killed. [`Stop::Interrupt`] is Go's database sequence: SIGINT for up
-    /// to 5 s (or `grace` if shorter), then SIGQUIT for 3 s, then the kill.
+    /// to 5 s (or `grace` if shorter; all but 3 s of a grace longer than 8 s), then SIGQUIT for 3 s, then the kill.
     pub async fn stop(&mut self, how: &Stop, grace: Duration) -> io::Result<Stopped> {
         let status = match how {
             Stop::Terminate => {
@@ -146,7 +146,7 @@ impl Tree {
             }
             Stop::Interrupt => {
                 let asked = self.os.signal(how);
-                match self.within(asked, grace.min(INTERRUPT_PATIENCE)).await {
+                match self.within(asked, interrupt_patience(grace)).await {
                     Some(st) => Some(st),
                     None => {
                         let asked = self.os.quit();
@@ -233,6 +233,17 @@ fn next_look(last: Duration, woken: bool) -> Duration {
 const INTERRUPT_PATIENCE: Duration = Duration::from_secs(5);
 const QUIT_PATIENCE: Duration = Duration::from_secs(3);
 
+/// How long SIGINT is given before SIGQUIT: Go's 5 s within the default grace (8 s, so 5 + 3 fit it, and less when
+/// hurried), and all but SIGQUIT's 3 s of a longer grace a module declared: PostgreSQL's fast shutdown (SIGINT) writes
+/// its shutdown checkpoint, and SIGQUIT skips it (the next start replays the WAL). The declared grace is for that.
+fn interrupt_patience(grace: Duration) -> Duration {
+    if grace > INTERRUPT_PATIENCE + QUIT_PATIENCE {
+        grace - QUIT_PATIENCE
+    } else {
+        grace.min(INTERRUPT_PATIENCE)
+    }
+}
+
 /// Runs a module's stop command as a tree of its own (so nothing it starts outlives it, or doze), with null stdio (a
 /// tool that leaves a server behind would otherwise hold captured pipes open forever: W0), bounded by `grace`.
 async fn run_stop_command(argv: &[OsString], grace: Duration) -> io::Result<()> {
@@ -271,5 +282,15 @@ mod tests {
         }
         assert_eq!(looks, 11, "about ten looks in the first minute");
         assert_eq!(look, CHILD_SAFETY_NET, "then twice a minute");
+    }
+
+    /// SIGINT's share: Go's 5 s at the default 8 s and below it, all but SIGQUIT's 3 s of a longer declared grace.
+    #[test]
+    fn a_longer_grace_goes_to_the_interrupt() {
+        let s = Duration::from_secs;
+        assert_eq!(interrupt_patience(s(8)), s(5));
+        assert_eq!(interrupt_patience(s(2)), s(2));
+        assert_eq!(interrupt_patience(s(30)), s(27));
+        assert_eq!(interrupt_patience(Duration::ZERO), Duration::ZERO);
     }
 }

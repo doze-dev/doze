@@ -326,7 +326,7 @@ async fn the_transaction_coordinator_does_not_wake_with_nothing_to_do_and_aborts
     coordinator.abort();
 }
 
-/// The acquisition locks of share groups (docs/port/behaviours/share-groups.md, SG-41): the task waits on nothing while no
+/// The acquisition locks of share groups: the task waits on nothing while no
 /// record is held, wakes once when the soonest lock runs out (the shortest a group may set, 15 s), and the records are another
 /// member's then, on their second delivery.
 #[tokio::test]

@@ -110,7 +110,7 @@ fn what_is_read_back_at_open_is_flushed_log_index_and_directory_each_by_itself()
     assert!(!fsynced(&fs2, ".index"));
 }
 
-/// Console debt J234: how far the log is known to be on disk is the end at the last completed flush; an append moves it only
+/// How far the log is known to be on disk is the end at the last completed flush; an append moves it only
 /// once flushed; a log read back from a stop that did not vouch for it has none until its first flush, and one that did has
 /// its end.
 #[test]

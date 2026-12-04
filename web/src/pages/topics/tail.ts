@@ -1,4 +1,4 @@
-// The Messages tail (live-design.md rule 6, CON-809): opt-in, server-paced, coalesced; rows are prepended by stable id, so
+// The Messages tail: opt-in, server-paced, coalesced; rows are prepended by stable id, so
 // nothing on screen is rewritten; held (behind a "N new" pill) while the person is not at the top of the table, or is
 // hovering, selecting or focused in it; on a dropped connection it reconnects with the newest id it has (no duplicates).
 import { useCallback, useEffect, useRef, useState } from "react";

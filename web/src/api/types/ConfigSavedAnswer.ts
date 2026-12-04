@@ -3,7 +3,7 @@ import type { ConfigSaved } from "./ConfigSaved";
 import type { Span } from "./Span";
 
 /**
- * A save the broker took (200), with the board's words.
+ * A save the broker took (200), with the dialog's words.
  */
 export type ConfigSavedAnswer = { saved: ConfigSaved, sentence: Array<Span>, 
 /**
@@ -12,6 +12,6 @@ export type ConfigSavedAnswer = { saved: ConfigSaved, sentence: Array<Span>,
 effect: string | null, when: string | null, reader: string | null, 
 /**
  * For a key the cleaner reads: what its planner makes of partition 0 now, under the new value (`3 segments, 61 % dirty:
- * not due`), the same line as the Log tab's (J121).
+ * not due`), the same line as the Log tab's.
  */
 cleaner_now: string | null, };

@@ -1,4 +1,4 @@
-// The scenarios of the gaps closed on 2026-11-19 (docs/port/behaviours/registry.md, REG-46 to REG-50): Protobuf
+// The scenarios of the harder corners: Protobuf
 // normalization over a corpus of tricky schemas, JSON Schema numbers past Java's BigDecimal, and data contracts
 // (metadata and rule sets with a schema, and the settings that default and override them). As in scenarios.ts, what
 // each step answers is whatever the reference answers, recorded at run time.
@@ -326,7 +326,7 @@ const jsonHuge: Step[] = [
   put("/config/jhc", JSON.stringify({ compatibility: "BACKWARD" })),
   post("/compatibility/subjects/jhc/versions/latest?verbose=true", reg('{"type":"number","minimum":1e-2147483649}', { schemaType: "JSON" })),
   post("/compatibility/subjects/jhc/versions/latest?verbose=true", reg('{"type":"number","minimum":1e-2147483647}', { schemaType: "JSON" })),
-  // Last: Confluent takes [0.0, 0], which this registry refuses as a repeated value (REG-D29).
+  // Last: Confluent takes [0.0, 0], which this registry refuses as a repeated value.
   post("/subjects/jhe/versions", reg('{"type":"number","enum":[1e-2147483649, 0]}', { schemaType: "JSON" })),
   get("/subjects/jhe/versions/latest/schema"),
 ];
@@ -514,7 +514,7 @@ const contracts: Record<string, Step[]> = {
   ],
 
   // Rule sets, kept as Confluent Enterprise and Cloud keep them; the community image (the reference here) drops them
-  // with "RuleSets are only supported by Confluent Enterprise and Confluent Cloud", so every step differs (REG-D30).
+  // with "RuleSets are only supported by Confluent Enterprise and Confluent Cloud", so every step differs.
   "data-contracts/rule-sets": [
     post("/subjects/rs/versions", av(user, { ruleSet: { domainRules: [rule("a"), rule("a")] } })),
     post("/subjects/rs/versions", av(user, { ruleSet: { domainRules: [rule("a")], migrationRules: [rule("a", { mode: "UPGRADE" })] } })),

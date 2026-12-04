@@ -1,4 +1,4 @@
-//! Members of the new protocol that keep on heartbeating, for the tests of regex subscriptions (SEC-210, SEC-211).
+//! Members of the new protocol that keep on heartbeating, for the tests of regex subscriptions.
 //! Included with `#[path = "support/regex_seat.rs"] mod seat;` after `mod support;`, `gx` and `calls`.
 #![allow(
     unreachable_pub,

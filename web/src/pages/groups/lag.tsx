@@ -1,6 +1,6 @@
-// The Lag tab (boards group-lag, lag-no-commits, lag-ahead, lag-expiring): one table per topic the group committed on, each
+// The Lag tab: one table per topic the group committed on, each
 // partition with its log end, its commit and its lag as a bar; the data chooses the state, except "when do these expire",
-// which is asked for (`?expiring=1`, a segmented control in place of the classic page's button).
+// which is asked for (`?expiring=1`, a segmented control).
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { useMemo } from "react";
 import { useGroup } from "@/api/groups";

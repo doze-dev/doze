@@ -1,4 +1,4 @@
-// Settings (slice R4): the five dynamic broker configs and their Edit dialog (Select, ToggleGroup, Check, Save, Kafka's refusal),
+// Settings: the five dynamic broker configs and their Edit dialog (Select, ToggleGroup, Check, Save, Kafka's refusal),
 // the version profile, intervals, weight, data directory and flags.
 import { choose, expect, test } from "./fixtures";
 import { noMemory, noNativeSelect, widths } from "./r4";
@@ -95,7 +95,7 @@ test("Settings: a value Kafka refuses is refused in Kafka's words; Check asks th
   await dialog.getByTestId("cfg-check").click();
   await expect(dialog.getByTestId("cfg-checked")).toContainText("259200000");
   await dialog.getByTestId("cfg-save").click();
-  // The result in place, then Done (CON-1354).
+  // The result in place, then Done.
   await expect(dialog.getByTestId("saved-card")).toContainText("log.retention.ms");
   await dialog.getByTestId("write-done").click();
   await expect(dialog).toBeHidden();

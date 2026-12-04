@@ -1,5 +1,4 @@
-// A topic's Messages (boards topic-detail, topic-messages-filtered, topic-messages-empty, topic-readcommitted, topic-offline;
-// classic pages/topics/messages.rs, bar.rs, table.rs, offline.rs). Every filter is in the address; the toolbar is ONE layout
+// A topic's Messages. Every filter is in the address; the toolbar is ONE layout
 // that never moves; the table is a DataTable with stable ids; a record opens in a routed Sheet; the Live tail is opt-in.
 import { useIsFetching, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
@@ -113,7 +112,7 @@ function columns(open: (r: RecordRow) => void, wide: boolean): DataColumn<Record
     { id: "key", accessorFn: (r) => r.key.preview, header: "Key", size: wide ? 170 : 104, meta: { mono: true }, cell: ({ row: { original: r } }) => cellOf(r.key, "key") },
     {
       id: "value",
-      // The hover is the value as far as the table read it (J385); one cut short says so and where the whole of it is.
+      // The hover is the value as far as the table read it; one cut short says so and where the whole of it is.
       accessorFn: (r) => r.value.schema?.preview ?? (r.value.kind === "binary" || !r.value.text ? r.value.preview : r.value.text + (r.value.clipped ? ` … (${bytes(r.value.bytes)} in all: open the record for the whole value)` : "")),
       header: "Value",
       meta: { mono: true },
@@ -132,7 +131,7 @@ function columns(open: (r: RecordRow) => void, wide: boolean): DataColumn<Record
   return wide ? all : all.filter((c) => c.id !== "size");
 }
 
-/** The one box: digits are an offset, anything else a key (as the classic page reads it). */
+/** The one box: digits are an offset, anything else a key. */
 function FindBox({ search, set }: { search: MessagesSearch; set: (p: Patch) => void }) {
   const current = search.key ?? (search.offset !== undefined ? String(search.offset) : "");
   const [text, setText] = useState(current);
@@ -250,7 +249,7 @@ function TimePick({ search, set }: { search: MessagesSearch; set: (p: Patch) => 
             )}
           </div>
           </div>
-          {/* J387: the same moment chosen on a UTC calendar; typing and choosing write the one field. */}
+          {/* The same moment chosen on a UTC calendar; typing and choosing write the one field. */}
           <div className="sm:border-l sm:pl-5">
             <UtcCalendar value={timeMs(text)} onChange={(ms) => setText(utcSecond(ms))} id="from-time-calendar" />
           </div>
@@ -379,7 +378,7 @@ function Toolbar({ frame, search, set }: { frame: TopicFrame; search: MessagesSe
 
 function IsolationNote({ r, frame }: { r: MessagesResponse; frame: TopicFrame }) {
   if (r.view.query.reading !== "committed") return null;
-  // A static sentence, and the count as a labelled figure beside it (it changes on refresh; CON-805).
+  // A static sentence, and the count as a labelled figure beside it (it changes on refresh).
   return (
     <p className="mb-3 flex flex-wrap items-baseline gap-x-4 gap-y-1 text-[13px] text-muted-foreground" role="status" data-testid="isolation-note">
       <span>Reading as read_committed: records above the last stable offset are held back and not listed; read_uncommitted shows them, marked Above LSO.</span>
@@ -567,7 +566,7 @@ function Offline({ frame }: { frame: TopicFrame }) {
         </button>
         .
       </p>
-      {/* Board topic-offline: "What the wire recorded" (J159): the refused writes are on the tape with their code. */}
+      {/* An offline topic: "What the wire recorded": the refused writes are on the tape with their code. */}
       <div className="mt-4">
         <WireDock topic={h.name} />
       </div>
@@ -640,7 +639,7 @@ export function MessagesPage() {
                 {f.head.parts.length - f.offline.length} of {f.head.parts.length} partitions online
               </StatusDot>
             </p>
-            {/* Board topic-detail: the dock of the tape, filtered to this topic, under the records. */}
+            {/* The dock of the tape, filtered to this topic, under the records. */}
             <div className="mt-10">
               <WireDock topic={topic} />
             </div>

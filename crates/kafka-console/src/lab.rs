@@ -1,4 +1,4 @@
-//! The Lab: rehearsing a failure on purpose (docs/port/behaviours/lab.md, docs/port/phase9/lab.md).
+//! The Lab: rehearsing a failure on purpose.
 //!
 //! Rules live in the broker's fault table ([`kafka_server::fault`]) and nowhere else; this module is the console's side of them:
 //! the words, the forms that make a rule, the views of the rules in force and over, and the rehearsals that happen once (a member's

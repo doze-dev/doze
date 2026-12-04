@@ -1,4 +1,4 @@
-// The Live tail (live-design.md, CON-809/810): a stream the person switched on, read over fetch (the proof header), at the
+// The Live tail: a stream the person switched on, read over fetch (the proof header), at the
 // pace they chose, with rows merged by id (a folded repeat changes in place; a new row is prepended), a bounded tape (200)
 // and a bounded hold (500), and a connection that says what it is and comes back by itself with no row twice.
 import { useSyncExternalStore } from "react";
@@ -182,7 +182,7 @@ export class TailStream {
       silent = setTimeout(() => abort.abort(), SILENT_MS);
     };
     try {
-      // A page being left opens no stream (lib/leaving.ts, J500); stop() aborts the wait.
+      // A page being left opens no stream (lib/leaving.ts); stop() aborts the wait.
       await untilStaying(abort.signal);
       const res = await fetch(this.url(), {
         headers: { "X-Console": "1", Accept: "text/event-stream", "Last-Event-ID": this.cursor },

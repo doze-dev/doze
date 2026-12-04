@@ -1,4 +1,4 @@
-//! Requests and readings for the admin APIs of debt K3 (`admin_apis.rs`, `admin_apis_rights.rs`).
+//! Requests and readings for the admin APIs (`admin_apis.rs`, `admin_apis_rights.rs`).
 #![allow(
     unreachable_pub,
     dead_code,

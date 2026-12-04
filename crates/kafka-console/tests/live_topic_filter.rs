@@ -1,8 +1,7 @@
-//! CON-850: the Live topic filter, over a real broker and real requests through the recorder. The owner picked a topic on the real
-//! Live page and said the filter "does not seem to work". The rows did narrow, but (a) the match was a substring (`orders` kept
-//! the rows of `orders.dlq`), and (b) a request that names several topics, or a group's commit, matched while its Target cell
-//! named the first topic or the group, so the visible rows did not say `orders` at all. A row that passes a topic filter now says
-//! the topic it passed by.
+//! The Live topic filter, over a real broker and real requests through the recorder. A topic matches by its whole name,
+//! not as a substring (`orders` does not keep the rows of `orders.dlq`). A row that passes a topic filter says the topic
+//! it passed by, even for a request that names several topics or a group's commit, whose Target cell would otherwise name
+//! the first topic or the group, so that every visible row says `orders`.
 #![allow(
     clippy::too_many_lines,
     clippy::unwrap_used,

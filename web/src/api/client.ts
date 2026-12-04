@@ -37,7 +37,7 @@ export async function api<T>(path: string, init: RequestInit = {}, signal?: Abor
   let res: Response;
   let text: string;
   try {
-    // A page being left sends nothing (lib/leaving.ts, J500).
+    // A page being left sends nothing (lib/leaving.ts).
     await untilStaying(signal);
     res = await fetch(`${basePath}${path}`, { ...init, headers, credentials: "same-origin", signal });
     // The body can be cut too (the broker killed mid-answer): the same words, not the browser's "Load failed".

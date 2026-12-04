@@ -1,5 +1,5 @@
-//! The five security headers (SEC-245), with their whole values, on every kind of answer the router gives (audit A4), and the
-//! body limit that answers before anything is read (audit A5); the bundle's files: ETag, 304, no range, gzip negotiation.
+//! The five security headers, with their whole values, on every kind of answer the router gives, and the
+//! body limit that answers before anything is read; the bundle's files: ETag, 304, no range, gzip negotiation.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -212,7 +212,7 @@ async fn a_static_file_answers_304_to_its_own_etag_and_ignores_a_range() {
 
 #[tokio::test]
 async fn with_two_host_headers_the_guard_and_the_origin_proof_read_the_same_first_one() {
-    // Audit A25: not exploitable, and pinned: both layers use the first value, so they cannot disagree about which host
+    // Not exploitable, and pinned: both layers use the first value, so they cannot disagree about which host
     // was asked. (A browser sends one; a request with two is not a browser's.)
     let (app, _) = app("/", &[]);
     let two = |origin: &str| {

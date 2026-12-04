@@ -1,4 +1,4 @@
-// One record, completely (boards topic-record, topic-record-binary; classic pages/topics/record.rs): a Sheet over the
+// One record, completely (text or binary): a Sheet over the
 // Messages page, routed by `?record=partition:offset` (a deep link opens the page with the record; Back closes it).
 import { InfoIcon, TriangleAlertIcon } from "lucide-react";
 import { Link } from "@tanstack/react-router";

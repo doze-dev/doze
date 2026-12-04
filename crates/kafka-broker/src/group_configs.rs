@@ -3,8 +3,7 @@
 //! group's until it is deleted; what is not set is the broker's default (Kafka's `group.share.*` broker configs, at
 //! their defaults here).
 //!
-//! The `consumer.*` and dead-letter-queue group configs Kafka also has are not kept: setting one is refused by name
-//! (docs/port/behaviours/share-groups.md, SG-D5).
+//! The `consumer.*` and dead-letter-queue group configs Kafka also has are not kept: setting one is refused by name.
 
 mod defs;
 mod reset;

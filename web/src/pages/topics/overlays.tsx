@@ -1,6 +1,6 @@
 // The overlays of the Topics pages, routed by `?dialog=` (create on the list; produce, delete, add-partitions and
-// delete-records on a topic; the Config tab's edit and reset are `?edit=` and `?reset=` on its own route). R1a renders these
-// mounting points, so a dialog opens over whichever page it was asked from; slice R1b fills them.
+// delete-records on a topic; the Config tab's edit and reset are `?edit=` and `?reset=` on its own route). These are
+// mounting points, so a dialog opens over whichever page it was asked from; `writes/overlays.tsx` fills them.
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import type { TopicFrame } from "@/api/types/TopicFrame";

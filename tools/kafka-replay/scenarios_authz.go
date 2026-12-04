@@ -6,13 +6,13 @@ import (
 	"github.com/twmb/franz-go/pkg/kmsg"
 )
 
-// authz-matrix (docs/port/debt.md I1): what Apache Kafka 4.3.1's StandardAuthorizer answers for each API family of the
-// authorization matrix (behaviours/security.md SEC-60 to SEC-169), so the rules written from its source are held to a
-// recording. bob has no ACL at all: every request he makes is refused or filtered, in the shape each API refuses in.
-// alice may READ topic t and group g and DESCRIBE transactional id x: the permits, and the rights READ does not imply.
-// The admin (a super user) makes the fixture and asks the two configs I9 is about.
+// authz-matrix: what Apache Kafka 4.3.1's StandardAuthorizer answers for each API family of the authorization matrix,
+// so the rules written from its source are held to a recording. bob has no ACL at all: every request he makes is
+// refused or filtered, in the shape each API refuses in. alice may READ topic t and group g and DESCRIBE transactional
+// id x: the permits, and the rights READ does not imply. The admin (a super user) makes the fixture and asks the
+// broker's authorizer configs.
 
-// SEC-D54: Kafka sends nothing back for a DescribeUserScramCredentials with a null user list from a caller who may not
+// Kafka sends nothing back for a DescribeUserScramCredentials with a null user list from a caller who may not
 // DESCRIBE the cluster (its error answer iterates the null list and throws); this broker answers 31.
 const limSCRAMNullList = "A DescribeUserScramCredentials with a null user list from a refused caller is answered 31."
 
@@ -36,7 +36,7 @@ func authzMatrix(e *Env) {
 	groupAPIs(e, "alice")
 	txnAPIs(e, "alice")
 
-	// I9: real Kafka's broker configs, asked by name, as a super user.
+	// Real Kafka's broker configs, asked by name, as a super user.
 	e.Use("admin")
 	d := kmsg.NewPtrDescribeConfigsRequest()
 	r := kmsg.NewDescribeConfigsRequestResource()
@@ -233,7 +233,7 @@ func txnAPIs(e *Env, who string) {
 
 func credentialAPIs(e *Env, who string) {
 	l := func(s string) string { return who + "-" + s }
-	// SEC-D54: a null list from a caller without DESCRIBE on the cluster.
+	// A null list from a caller without DESCRIBE on the cluster.
 	e.DoOrSilence(l("describe-scram-all"), kmsg.NewPtrDescribeUserSCRAMCredentialsRequest(), 0, 5*time.Second)
 	d := kmsg.NewPtrDescribeUserSCRAMCredentialsRequest()
 	u := kmsg.NewDescribeUserSCRAMCredentialsRequestUser()

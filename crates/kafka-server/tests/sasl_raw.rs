@@ -1,4 +1,4 @@
-//! SaslHandshake v0 (SEC-401): after it the mechanism's tokens are raw, size-prefixed frames with no Kafka header, and
+//! SaslHandshake v0: after it the mechanism's tokens are raw, size-prefixed frames with no Kafka header, and
 //! the server's replies are raw too, as Apache Kafka 4.3.1 serves it (`sasl-handshake-v0` in tools/kafka-replay). A
 //! refused raw token is answered with nothing: the connection closes.
 #![allow(

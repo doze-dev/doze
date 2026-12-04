@@ -1,4 +1,4 @@
-//! Erasing the registry, for the broker's Erase everything (docs/port/data-control.md): every subject (soft-deleted ones
+//! Erasing the registry, for the broker's Erase everything: every subject (soft-deleted ones
 //! too), every schema, and each subject's own level and mode go, in one write. The global level and mode stay (they are the
 //! registry's settings, as the broker's configs are the broker's), and so does the next id: a client keeps what an id meant
 //! for as long as it runs, so an id is never given to a second schema.

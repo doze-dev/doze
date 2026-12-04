@@ -1,6 +1,5 @@
 //! KIP-890 on the wire: a new owner fences a producer of the second version for good, and an end (EndTxn v5, or the broker's
-//! own abort) at the last epoch of a producer id hands over to a new one. Held to Kafka 4.4.0's answers in the oracle probe
-//! (TX-16 to TX-24).
+//! own abort) at the last epoch of a producer id hands over to a new one. Held to Kafka 4.4.0's answers in the oracle probe.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,

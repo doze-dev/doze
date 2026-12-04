@@ -1,4 +1,4 @@
-// Produce to a topic (boards topic-produce, topic-produce-keyless, topic-produced): one record, the call as it will be
+// Produce to a topic: one record, the call as it will be
 // sent, and in the same dialog what the broker answered: the offset it chose, or its refusal in Kafka's words.
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { PlusIcon, SendIcon, XIcon } from "lucide-react";

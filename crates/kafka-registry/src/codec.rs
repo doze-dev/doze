@@ -5,7 +5,7 @@
 //! Each language reads and writes its own payloads ([`crate::format::ParsedSchema::decode`] and `encode`): Avro binary,
 //! Protobuf binary after its message index, JSON text checked against its JSON Schema. The bytes are whatever any producer
 //! wrote, so every length and count in them is checked against what is left before anything is allocated, and a
-//! [`Budget`] bounds the items and the nesting one value may make (the guard the Go edition kept in `avroguard.go`).
+//! [`Budget`] bounds the items and the nesting one value may make.
 
 use crate::format::{ParsedSchema, SchemaType};
 use crate::json::{Json, write_str};
@@ -201,7 +201,7 @@ fn lay_out(j: &Json, level: usize, out: &mut String) {
     }
 }
 
-/// A JSON number for an `f64`: NaN and the infinities, which JSON has no number for, as strings (as the Go edition did).
+/// A JSON number for an `f64`: NaN and the infinities, which JSON has no number for, as strings.
 #[must_use]
 pub fn float(f: f64) -> Json {
     if f.is_finite() {

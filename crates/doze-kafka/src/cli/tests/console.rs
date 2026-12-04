@@ -60,12 +60,12 @@ fn the_console_flags_are_parsed_and_kept_and_their_help_says_what_they_do() {
     let help = help.split_whitespace().collect::<Vec<_>>().join(" ");
     assert!(!help.contains("Phase 9"), "{help}");
     assert!(help.contains("127.0.0.1:9093"), "{help}");
-    // SEC-241: the loopback console is open to every local process, and the help says how to turn it off.
+    // The loopback console is open to every local process, and the help says how to turn it off.
     assert!(
         help.contains("on a shared machine any local process can use it without the broker's password or past its ACLs (it is a tool for one developer), so turn it off there with `--console=false`"),
         "{help}"
     );
-    // SEC-250: ACLs made after the start close a console beyond loopback to other machines, unless --console-unprotected.
+    // ACLs made after the start close a console beyond loopback to other machines, unless --console-unprotected.
     assert!(
         help.contains("stops answering other machines while the broker has any ACL (made after the start, over Kafka or from the console), and answers them again once none is left"),
         "{help}"
@@ -145,7 +145,7 @@ fn sasl_without_tls_on_an_address_other_machines_reach_is_noted() {
 
 #[test]
 fn sasl_with_the_allow_default_is_noted_and_deny_or_no_sasl_is_not() {
-    // SEC-191: the words are the audit's.
+    // The note, word for word.
     let said = "SASL is on and --acl-default is allow, so every logged-in user may do everything, including managing users: use --acl-default deny with ACLs, or --acl-super-user";
     let open = settings(&["--sasl-mechanisms", "PLAIN", "--sasl-user", "u:pw-planted"]).unwrap();
     assert_eq!(open.warnings, [said]);

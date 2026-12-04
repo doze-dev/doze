@@ -1,4 +1,4 @@
-// The layout rules the UX audit of 2026-11-13 checked by eye, as assertions (CON-1355 to CON-1357): a dialog's actions are
+// Layout rules, as assertions: a dialog's actions are
 // always in view; the transaction region has one height whether a transaction is open or not; a strip of figures is
 // balanced with its values at one height; the topic's head leaves its records in view at 1024 x 900; the Live tape keeps an
 // API name whole at 1024 with the sidebar open.
@@ -29,7 +29,7 @@ async function regionHeight(page: Page) {
   return page.getByTestId("txn-region").evaluate((el) => Math.round(el.getBoundingClientRect().height));
 }
 
-test("the transaction region is one height, open or calm, at 1024 and 1440 (CON-807)", async ({ page, browserName }) => {
+test("the transaction region is one height, open or calm, at 1024 and 1440", async ({ page, browserName }) => {
   const topic = `calm-txn-${browserName}`;
   const kafka = new Kafka({ clientId: `calm-${browserName}`, brokers: [await kafkaAddress(page.request)], logLevel: logLevel.NOTHING });
   const admin = kafka.admin();

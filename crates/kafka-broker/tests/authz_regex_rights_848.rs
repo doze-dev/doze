@@ -1,4 +1,4 @@
-//! A regex subscription follows the member's rights as they change (SEC-211): a right granted or taken away is seen at
+//! A regex subscription follows the member's rights as they change: a right granted or taken away is seen at
 //! the next heartbeat, with no expression sent again; a topic made later is judged by the same rule; an ACL change that
 //! changes nothing the pattern takes does not move the group's epoch.
 #![allow(

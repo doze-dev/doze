@@ -40,7 +40,7 @@ test("the sidebar collapses to icons and back, and a collapsed item still naviga
   await expect(sidebar).toHaveAttribute("data-state", "expanded");
 });
 
-test("the sidebar remembers the person's choice across a reload, and starts as icons below 1280 px (CON-1349)", async ({ page }) => {
+test("the sidebar remembers the person's choice across a reload, and starts as icons below 1280 px", async ({ page }) => {
   const sidebar = page.locator("[data-slot=sidebar][data-state]");
   await page.goto("/");
   await expect(sidebar).toHaveAttribute("data-state", "expanded");
@@ -106,7 +106,7 @@ test("the palette goes to a page with the arrow keys and Enter, and says when no
   await expect(page.getByTestId("palette-list")).toContainText("Nothing is called");
 });
 
-test("the palette offers a topic's tabs once the text names one topic, and goes to the tab (J383)", async ({ page }) => {
+test("the palette offers a topic's tabs once the text names one topic, and goes to the tab", async ({ page }) => {
   await page.keyboard.press("ControlOrMeta+k");
   await page.getByTestId("palette-input").fill("orders");
   const tabs = page.getByRole("group", { name: "In orders" });

@@ -1,5 +1,5 @@
 //! Where the Config pages get their answers: the live broker (DescribeConfigs and IncrementalAlterConfigs through
-//! `Broker::handle`, as the console's principal) or, in the tests and the `boards` example, the larder.
+//! `Broker::handle`, as the console's principal) or, in the tests, the larder.
 
 use crate::gather::{self, ConfigFields, ConfigMissing};
 use crate::model::{

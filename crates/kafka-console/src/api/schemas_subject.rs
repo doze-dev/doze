@@ -79,7 +79,7 @@ pub struct LevelWord {
     pub sentence: String,
 }
 
-/// The seven levels, in the Go edition's words.
+/// The seven levels, each with a sentence saying what it allows.
 #[must_use]
 pub fn levels() -> Vec<LevelWord> {
     [

@@ -1,4 +1,4 @@
-//! The calls the forms send and the answers they get, written as the boards draw them (`apicall`): an API name and
+//! The calls the forms send and the answers they get, written as the page shows them (`apicall`): an API name and
 //! version, then its fields, indented. Pure functions from the values of a form to lines of tokens; the HTML is the
 //! page's.
 //!
@@ -53,7 +53,7 @@ fn num(depth: usize, key: &str, value: impl std::fmt::Display) -> Line {
     kv(depth, key, Tok::Plain, &value.to_string())
 }
 
-/// What a `CreateTopics` call sends. `configs` are `(key, value)` in order; none draws the board's "all defaults".
+/// What a `CreateTopics` call sends. `configs` are `(key, value)` in order; none is shown as "all defaults".
 #[must_use]
 pub fn create_topics(
     version: i16,

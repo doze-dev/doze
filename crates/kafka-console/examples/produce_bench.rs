@@ -134,7 +134,7 @@ async fn main() {
     let (m2, b2) = summary("recorder installed, a page open", &watched);
     let none_again = measure(None, false, None).await;
     let (m3, b3) = summary("no observer again (the noise)", &none_again);
-    // The Lab (docs/port/behaviours/lab.md): the fault table installed with no rule, and with one rule that fits nothing here.
+    // The Lab: the fault table installed with no rule, and with one rule that fits nothing here.
     let table = kafka_server::fault::FaultTable::new();
     let lab_idle = measure(None, false, Some(table)).await;
     let (m4, b4) = summary("Lab on, no rule", &lab_idle);

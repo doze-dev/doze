@@ -6,9 +6,11 @@
 //! view the wire carries ([`view`]), `doze __daemon` itself ([`entry`]) and its lifecycle from outside ([`ctl`]). What the engine does not know about an instance (its engine name, version, kind,
 //! endpoint words) comes from the config as [`Labels`]; the daemon never reads doze.hcl itself.
 //!
-//! Connections are threads, as in the fixture daemon: a request runs on its own thread, which waits on the engine
-//! through the runtime's handle. A unary request runs to its end even if its client goes (Go ran them on the daemon's
-//! context); a stream ends with its connection or its `cancel`.
+//! The control channel runs on the daemon's runtime, not on threads of its own: the accept loop, each connection, and
+//! each request and stream are tasks, so the daemon's thread count does not grow with its clients ([`Limits`] caps
+//! what one client can start). Work that blocks (removing a data folder, reading a log or the journal from disk) goes
+//! to the runtime's blocking threads. A unary request runs to its end even if its client goes (Go ran them on the
+//! daemon's context); a stream ends with its connection or its `cancel`.
 
 mod admin;
 mod blocks;
@@ -24,6 +26,7 @@ pub mod lint;
 pub mod live;
 mod meters;
 pub mod names;
+mod outbox;
 pub mod planners;
 mod session;
 mod settle;
@@ -37,7 +40,7 @@ mod wire;
 pub use view::Labels;
 
 use doze_engine::Engine;
-use doze_os::local::LocalListener;
+use doze_os::local_async::Listener;
 use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -49,6 +52,50 @@ use std::time::Duration;
 pub fn socket_path(data_dir: &Path) -> PathBuf {
     data_dir.join("run").join("doze.admin.sock")
 }
+
+/// How much the control socket takes on: Go's daemon had no caps, so a client that opened connections in a loop, or
+/// requests on one, could grow it without end. A client that stops reading is not cut off (`doze logs -f | less`,
+/// paused): what it holds is bounded by these and the connection's queue.
+#[derive(Debug, Clone, Copy)]
+pub struct Limits {
+    /// Open connections. The app holds one or two, each CLI command one while it runs; 128 leaves room for scripts
+    /// running `doze` in parallel. Past it a connection is answered with an error in place of the hello and closed.
+    pub connections: usize,
+    /// Requests and streams one connection runs at once. The app runs a few streams and a handful of requests; the CLI
+    /// one at a time. Past it a request is answered with an error at once (a stream as a refused one). A request that
+    /// outlives its client (a unary one runs to its end) keeps its place, and its connection's slot, until it ends.
+    pub in_flight: usize,
+    /// Requests and streams the daemon runs at once over all connections, those whose clients have gone included:
+    /// connecting, starting long requests and leaving, over and over, cannot pile up work without end. Past it a
+    /// request is answered with an error at once.
+    pub all_in_flight: usize,
+    /// How long a new connection has to send its hello before it is closed: silent sockets would otherwise hold
+    /// connection slots for ever. doze-control's client waits as long for the answer ([`doze_control::HELLO_TIMEOUT`]).
+    pub hello: Duration,
+    /// Bytes waiting for one client before the tasks writing to it wait: a client that stops reading holds at most
+    /// this much of the daemon's memory, however large its answers (a 10,000-line log tail). A frame larger than this
+    /// takes all of it.
+    pub outbox_bytes: usize,
+}
+
+impl Default for Limits {
+    fn default() -> Limits {
+        Limits {
+            connections: 128,
+            in_flight: 64,
+            all_in_flight: 512,
+            hello: doze_control::HELLO_TIMEOUT,
+            outbox_bytes: 8 << 20,
+        }
+    }
+}
+
+/// Connections being turned away at once (each told why for up to about half a second). Past it a connection over the
+/// cap is closed without a word: each one being told holds two descriptors.
+const TURNING_AWAY: usize = 16;
+
+/// Long blocking jobs at once (see `Inner::heavy`); the runtime has four blocking threads.
+const HEAVY: usize = 2;
 
 /// What the status op says about the stack as a whole (Go's `Response` fields of `Status`).
 #[derive(Debug, Clone, Default)]
@@ -65,6 +112,9 @@ pub struct StackInfo {
 #[derive(Debug, Clone)]
 pub struct Daemon {
     pub(crate) inner: Arc<Inner>,
+    /// What its control socket takes on: the daemon's own, not its shared state's, so [`Daemon::with_limits`] works
+    /// on any copy (the server takes the limits of the copy [`Daemon::serve`] is called on).
+    pub(crate) limits: Limits,
 }
 
 #[derive(Debug)]
@@ -76,7 +126,11 @@ pub(crate) struct Inner {
     pub(crate) rt: tokio::runtime::Handle,
     pub(crate) socket: PathBuf,
     pub(crate) stopping: AtomicBool,
-    pub(crate) conns: AtomicUsize,
+    /// Connections open now.
+    pub(crate) open: Arc<AtomicUsize>,
+    /// Long blocking jobs a request can start (an add's config pass, lint, deleting a data folder): two at a time, so
+    /// they never hold all of the runtime's blocking threads that log follows and journal reads need.
+    pub(crate) heavy: Arc<tokio::sync::Semaphore>,
     /// Recent meter readings.
     pub(crate) meters: meters::Ring,
     /// Each module instance, for its data, console and client.
@@ -91,7 +145,8 @@ pub(crate) struct Inner {
 #[derive(Debug)]
 pub struct Serving {
     daemon: Daemon,
-    accept: Mutex<Option<std::thread::JoinHandle<()>>>,
+    accept: Mutex<Option<tokio::task::JoinHandle<()>>>,
+    stop: tokio::sync::watch::Sender<bool>,
 }
 
 impl Daemon {
@@ -115,7 +170,8 @@ impl Daemon {
             rt: tokio::runtime::Handle::current(),
             socket,
             stopping: AtomicBool::new(false),
-            conns: AtomicUsize::new(0),
+            open: Arc::default(),
+            heavy: Arc::new(tokio::sync::Semaphore::new(HEAVY)),
             meters: meters::Ring::default(),
             modules: RwLock::default(),
             live: None,
@@ -123,6 +179,7 @@ impl Daemon {
         };
         Daemon {
             inner: Arc::new(inner),
+            limits: Limits::default(),
         }
     }
 
@@ -132,6 +189,13 @@ impl Daemon {
         if let Some(inner) = Arc::get_mut(&mut self.inner) {
             inner.modules = RwLock::new(modules);
         }
+        self
+    }
+
+    /// How much its control socket takes on: the server [`Daemon::serve`] starts on this copy uses these.
+    #[must_use]
+    pub fn with_limits(mut self, limits: Limits) -> Daemon {
+        self.limits = limits;
         self
     }
 
@@ -181,43 +245,100 @@ impl Daemon {
     }
 
     /// Binds the socket (a leftover file at the path is replaced, as Go's `NewServer` did; its folder is made 0700)
-    /// and accepts connections on a thread of their own.
+    /// and accepts connections on a task of the daemon's runtime.
     pub fn serve(&self) -> io::Result<Serving> {
         if let Some(dir) = self.inner.socket.parent() {
             doze_os::fs::private_dir(dir)?;
         }
         let _ = std::fs::remove_file(&self.inner.socket);
-        let listener = LocalListener::bind(&self.inner.socket)?;
-        let d = self.clone();
-        let accept = std::thread::Builder::new()
-            .name("doze-accept".into())
-            .spawn(move || d.accept_loop(&listener))?;
+        let listener = {
+            let _in = self.inner.rt.enter();
+            Listener::bind(&self.inner.socket)?
+        };
+        let (stop, stopped) = tokio::sync::watch::channel(false);
+        let accept = self
+            .inner
+            .rt
+            .spawn(self.clone().accept_loop(listener, stopped));
         Ok(Serving {
             daemon: self.clone(),
             accept: Mutex::new(Some(accept)),
+            stop,
         })
     }
 
-    fn accept_loop(&self, listener: &LocalListener) {
-        while !self.inner.stopping.load(Ordering::SeqCst) {
-            match listener.accept() {
-                Ok(stream) if !self.inner.stopping.load(Ordering::SeqCst) => {
-                    let d = self.clone();
-                    let id = self.inner.conns.fetch_add(1, Ordering::SeqCst);
-                    let spawned = std::thread::Builder::new()
-                        .name("doze-conn".into())
-                        .spawn(move || session::serve(&d, id, stream));
-                    if let Err(err) = spawned {
-                        tracing::warn!("control: a connection could not be served: {err}");
+    async fn accept_loop(
+        self,
+        listener: Listener,
+        mut stopped: tokio::sync::watch::Receiver<bool>,
+    ) {
+        // Every connection's requests and streams together, those of clients that have gone included.
+        let all = Arc::new(tokio::sync::Semaphore::new(self.limits.all_in_flight));
+        let turning = Arc::new(AtomicUsize::new(0));
+        loop {
+            let accepted = tokio::select! {
+                a = listener.accept() => a,
+                () = stop_asked(&mut stopped) => return,
+            };
+            if self.inner.stopping.load(Ordering::SeqCst) {
+                return;
+            }
+            match accepted {
+                Ok((r, w)) => {
+                    let open = Open::count(&self.inner.open);
+                    if open.0 > self.limits.connections {
+                        let held = open.0 - 1;
+                        // Its slot goes now, not after telling it why.
+                        drop(open);
+                        let telling = Open::count(&turning);
+                        if telling.0 > TURNING_AWAY {
+                            // Enough are being told already: this one is closed at once (dropping its halves).
+                            continue;
+                        }
+                        tracing::warn!("control: {held} connections open; turning one away");
+                        tokio::spawn(async move {
+                            session::turn_away(r, w, held).await;
+                            drop(telling);
+                        });
+                        continue;
                     }
+                    // Shared with the connection's requests and streams: a request that outlives its client keeps the
+                    // slot until it ends, so the connection cap bounds what clients that have gone left running.
+                    let open = Arc::new(open);
+                    tokio::spawn(session::serve(self.clone(), r, w, open, Arc::clone(&all)));
                 }
-                Ok(_) => break,
                 Err(err) => {
                     tracing::warn!("control: accept: {err}");
-                    std::thread::sleep(Duration::from_millis(50));
+                    // Out of descriptors, most likely: wait a moment rather than spin.
+                    tokio::time::sleep(Duration::from_millis(50)).await;
                 }
             }
         }
+    }
+}
+
+/// Ends when [`Serving::stop`] is called; never when the [`Serving`] is only dropped (that does not stop it).
+async fn stop_asked(stopped: &mut tokio::sync::watch::Receiver<bool>) {
+    if stopped.wait_for(|s| *s).await.is_err() {
+        std::future::pending::<()>().await;
+    }
+}
+
+/// One open connection (or one being turned away), counted while it lives; a connection's is shared with its
+/// requests and streams.
+#[derive(Debug)]
+pub(crate) struct Open(usize, Arc<AtomicUsize>);
+
+impl Open {
+    /// Counts one more; `.0` is how many are open with it.
+    pub(crate) fn count(open: &Arc<AtomicUsize>) -> Open {
+        Open(open.fetch_add(1, Ordering::SeqCst) + 1, Arc::clone(open))
+    }
+}
+
+impl Drop for Open {
+    fn drop(&mut self) {
+        self.1.fetch_sub(1, Ordering::SeqCst);
     }
 }
 
@@ -227,10 +348,11 @@ impl Serving {
     pub fn stop(&self) {
         let inner = &self.daemon.inner;
         inner.stopping.store(true, Ordering::SeqCst);
-        // The accept is blocking: one connection of our own wakes it to see the flag.
-        let _ = doze_os::local::LocalStream::connect(&inner.socket);
+        // The accept task sees it at once (and is aborted besides, in case its runtime is not running it): the
+        // listener closes when the task is dropped, and the path goes now, so no new client finds it.
+        let _ = self.stop.send(true);
         if let Some(t) = lock(&self.accept).take() {
-            let _ = t.join();
+            t.abort();
         }
         let _ = std::fs::remove_file(&inner.socket);
     }
@@ -246,6 +368,27 @@ pub(crate) fn read<T>(m: &RwLock<T>) -> std::sync::RwLockReadGuard<'_, T> {
 
 pub(crate) fn write<T>(m: &RwLock<T>) -> std::sync::RwLockWriteGuard<'_, T> {
     m.write().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl Daemon {
+    /// Runs `job`, a long blocking one, on a blocking thread once one of the [`HEAVY`] places is free; `Err` if it
+    /// panicked. The job holds its place until it returns, even if the caller stops waiting for it (a cancelled stream):
+    /// a blocking job cannot be stopped, so the place is not free until it ends.
+    pub(crate) async fn heavy<T: Send + 'static>(
+        &self,
+        job: impl FnOnce() -> T + Send + 'static,
+    ) -> Result<T, String> {
+        let place = Arc::clone(&self.inner.heavy)
+            .acquire_owned()
+            .await
+            .map_err(|e| e.to_string())?;
+        tokio::task::spawn_blocking(move || {
+            let _place = place;
+            job()
+        })
+        .await
+        .map_err(|e| e.to_string())
+    }
 }
 
 /// An add, remove or migrate holding one instance name; dropping it lets the next one in.

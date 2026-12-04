@@ -1,4 +1,4 @@
-//! The decision procedure, rule by rule (docs/port/phase8/kafka-semantics.md 1.3 to 1.5). Each test names the rule
+//! The decision procedure, rule by rule. Each test names the rule
 //! and the line of `StandardAuthorizerData.java` or `Authorizer.java` (Kafka 4.3.1) it comes from.
 
 use super::operation::{

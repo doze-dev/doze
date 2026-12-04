@@ -125,7 +125,7 @@ fn start_facts(
 }
 
 /// The door a console served beyond loopback has without `--console-unprotected`: the start let it be only because nothing
-/// guarded the broker, and only the ACLs can change that later, so it closes to other machines while there are any (SEC-250).
+/// guarded the broker, and only the ACLs can change that later, so it closes to other machines while there are any.
 /// `None` for a loopback console and for one the person accepted with `--console-unprotected`.
 fn door(console: &Console, addr: &SocketAddr) -> Option<kafka_console::door::Door> {
     if addr.ip().is_loopback() || console.unprotected {

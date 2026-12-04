@@ -126,8 +126,9 @@ pub fn calm_world() -> Vec<GroupEvent> {
     search_indexer()
 }
 
-/// A group whose member `checkout-1` keeps timing out and coming back, as the board's illustration draws: expiry at +0:00,
-/// back at +0:04, again at +0:30, +0:34, and at +1:00, +1:04, ending at `end`. (Ten minutes is the window: all are in it.)
+/// A group whose member `checkout-1` keeps timing out and coming back, as the Story tab's illustration draws: expiry at
+/// +0:00, back at +0:04, again at +0:30, +0:34, and at +1:00, +1:04, ending at `end`. (Ten minutes is the window: all are
+/// in it.)
 #[must_use]
 pub fn flapping_world(end: i64) -> Vec<GroupEvent> {
     let who = |n: u32| format!("checkout-{n}");

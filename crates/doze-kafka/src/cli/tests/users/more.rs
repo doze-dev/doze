@@ -65,7 +65,6 @@ fn no_password_from_any_source_is_in_a_debug_output() {
 
 #[test]
 fn the_failed_login_delay_is_kafkas_hundred_milliseconds_unless_the_flag_says_otherwise() {
-    // SEC-192.
     let delay = |flags: &[&str]| settings(flags, None).unwrap().server.timeouts.failed_login;
     assert_eq!(delay(&[]), std::time::Duration::from_millis(100));
     assert_eq!(
@@ -81,7 +80,6 @@ fn the_failed_login_delay_is_kafkas_hundred_milliseconds_unless_the_flag_says_ot
 
 #[test]
 fn a_failed_login_delay_over_ten_seconds_is_refused_at_start_and_ten_seconds_is_not() {
-    // SEC-236.
     let delay = |flags: &[&str]| settings(flags, None).unwrap().server.timeouts.failed_login;
     assert_eq!(
         delay(&["--sasl-failed-login-delay", "10s"]),

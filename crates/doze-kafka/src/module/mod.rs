@@ -1,4 +1,4 @@
-//! The doze module face of doze-kafka (docs/port/phase11.md; docs/port/modules/PLAN.md step 14): the same binary,
+//! The doze module face of doze-kafka (docs/port/modules/PLAN.md step 14): the same binary,
 //! started by doze as its kafka module, speaks module protocol 2 and plans itself as the engine.
 //!
 //! It is the module when it runs under the name a module release packages it as (`kafka-plugin`, how doze starts it,
@@ -210,11 +210,11 @@ fn broker_has(flag: &str) -> bool {
         .any(|a| a.get_long() == Some(flag))
 }
 
-/// The schema registry is planned only when the broker can serve one: its flag is the Go edition's,
-/// `--schema-registry-addr` (docs/port/phase11.md, "The schema registry"). Until then the instance has no registry
+/// The schema registry is planned only when the broker can serve one: its flag is
+/// `--schema-registry-addr`. Until then the instance has no registry
 /// listener, rather than a name that answers nothing.
 fn has_registry() -> bool {
-    // A build without the `registry` feature accepts the flags and serves none (REG-26).
+    // A build without the `registry` feature accepts the flags and serves none.
     cfg!(feature = "registry") && broker_has("schema-registry-addr")
 }
 
@@ -421,6 +421,7 @@ impl Module for Kafka {
                 ready: Some(Ready::Tcp(main)),
                 hooks: vec![],
                 stop: Some(StopHow::Terminate),
+                stop_grace_ms: None,
             }],
         })
     }

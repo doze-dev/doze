@@ -33,19 +33,19 @@ const TWICE: Failure = failure(
     "A user credential cannot be altered twice in the same request",
 );
 /// Kafka has no users configured outside the quorum, so no code of its own fits; a credential it will not accept is
-/// UNACCEPTABLE_CREDENTIAL (SEC-D50).
+/// UNACCEPTABLE_CREDENTIAL.
 pub(super) const CONFIGURED: Failure = failure(
     ResponseError::UnacceptableCredential,
     "The user is configured at start (--sasl-user, --sasl-users-file or DOZE_KAFKA_SASL_USERS) and cannot be changed over the API",
 );
 /// The console's user name is reserved: it is a super user of this broker, so a credential for it would be a way in as
-/// the console (SEC-240).
+/// the console.
 pub(super) const RESERVED: Failure = failure(
     ResponseError::UnacceptableCredential,
     "The user name __console is reserved for the console and cannot have a credential",
 );
 /// A super user's credential asked for by a caller who is not one: CLUSTER_AUTHORIZATION_FAILED, with no message, as
-/// the refusal of the whole request is (SEC-190, SEC-D70).
+/// the refusal of the whole request is.
 pub(super) const SUPER_USER: Failure = Failure {
     code: ResponseError::ClusterAuthorizationFailed.code(),
     message: None,

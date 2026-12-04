@@ -21,7 +21,7 @@ pub const fn cause_phrase(c: StoryCause) -> &'static str {
     }
 }
 
-/// How long a generation ran, the way the board writes it: `1.1 s`, `5 m 17 s`, `2 h 24 m`, `3 d 4 h`.
+/// How long a generation ran, the way the Story writes it: `1.1 s`, `5 m 17 s`, `2 h 24 m`, `3 d 4 h`.
 #[must_use]
 pub fn lasted(ms: u64) -> String {
     let s = ms / 1000;

@@ -122,7 +122,7 @@ impl Member {
 
     /// The names it subscribed to (or inherited) that its own principal may DESCRIBE: the ones that are shown, counted and
     /// assigned from. Kafka checks a name once, when it is sent; here it is held to the right at every heartbeat, as a
-    /// match is (SEC-230, SEC-232).
+    /// match is.
     pub(super) fn visible_names(&self) -> impl Iterator<Item = &String> {
         self.subscribed
             .iter()

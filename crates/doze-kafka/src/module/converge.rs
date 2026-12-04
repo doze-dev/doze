@@ -1,6 +1,6 @@
 //! Keeping the declared topics as declared (converge), naming them for `doze plan` (objects), and the health check.
 //!
-//! Converge creates a missing topic with its partitions and configs, as the Go module did. Unlike it, a topic that
+//! Converge creates a missing topic with its partitions and configs. A topic that
 //! exists is brought to what is declared: fewer partitions than declared are raised, and declared configs that differ
 //! are set (the topic's other configs are kept). Nothing is ever deleted: Kafka cannot remove partitions, so a topic
 //! with more than declared keeps them and the log says so; a topic left out of the block keeps its data, because the

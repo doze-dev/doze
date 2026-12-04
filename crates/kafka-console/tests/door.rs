@@ -1,4 +1,4 @@
-//! The door to other machines (SEC-250), over a real broker and its Kafka listener: a console served beyond loopback that only an
+//! The door to other machines, over a real broker and its Kafka listener: a console served beyond loopback that only an
 //! open broker let start without `--console-unprotected` refuses every API request from another machine while the broker has an
 //! ACL, made over Kafka or through the console itself, and answers again once none is left. A request from this machine is never
 //! refused, nor is anyone when `--console-unprotected` was given. The peer is the `ConnectInfo` the connection loop puts on every

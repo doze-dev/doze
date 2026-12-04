@@ -1,4 +1,4 @@
-//! The view-model of the Data page (docs/port/data-control.md): what is using the disk and why, and the three ways to give
+//! The view-model of the Data page: what is using the disk and why, and the three ways to give
 //! it back.
 
 use super::{Cleanup, Span};

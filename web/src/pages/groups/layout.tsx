@@ -1,4 +1,4 @@
-// One group (boards group-detail, group-detail-848, group-rebalancing and the tabs under them): the name once as the h1 with
+// One group (classic, KIP-848 or rebalancing, and the tabs under it): the name once as the h1 with
 // its state and pills, the actions, the figures as a stat strip, the chips that switch group, the tabs as routes (Members,
 // Lag, Story, Wire), and the group's write dialogs, each routed by `?dialog=`.
 import { useIsFetching, useQueryClient } from "@tanstack/react-query";
@@ -163,7 +163,7 @@ export function GroupLayout() {
     return <PageError error={res.error} onRetry={() => void res.refetch()} />;
   }
   const h = res.data?.head;
-  // The topics the group reads (those that still exist): what "Tail this group's input" follows (CON-1580).
+  // The topics the group reads (those that still exist): what "Tail this group's input" follows.
   const input = (res.data?.topics ?? []).filter((t) => t.exists).map((t) => t.name).slice(0, 32);
   const refresh = <RefreshControl updatedAt={res.dataUpdatedAt} fetching={fetching} onRefresh={() => {
         void qc.invalidateQueries({ queryKey: groupKeys.group(id) });

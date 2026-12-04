@@ -1,6 +1,5 @@
-//! The "larder" world of the Access boards (`design/boards/access/`): the open broker of `access-open` and the secured one of
-//! `access-secured` (SCRAM, eight ACLs, TLS), as view-models, so the pages can be rendered, compared with their boards and
-//! served with no broker.
+//! The "larder" world of the Access page: an open broker and a secured one (SCRAM, eight ACLs, TLS), as view-models, so
+//! the pages can be rendered and served with no broker.
 
 use kafka_auth::authz::{Rules, operation, resource};
 
@@ -15,7 +14,7 @@ use crate::model::{
     AclPattern, AclPermission,
 };
 
-/// The version of CreateAcls and DeleteAcls the boards draw.
+/// The version of CreateAcls and DeleteAcls the dialogs show.
 const VERSION: i16 = 3;
 const LISTEN: &str = "127.0.0.1:9092";
 
@@ -38,7 +37,7 @@ fn acl(
     }
 }
 
-/// The eight ACLs of `access-secured`, in the order the board lists them.
+/// The eight ACLs of the secured broker, in the order the table lists them.
 #[must_use]
 pub fn acls() -> Vec<AclEntry> {
     use AclPattern::{Literal, Prefixed};
@@ -313,7 +312,8 @@ pub fn quota_alter(p: &crate::gather::quotas::QuotaPost) -> Result<(), crate::mo
     }
 }
 
-/// The Create ACL dialog of the board: a Write allowed for `User:orders` on the topic `orders` unless the form says otherwise.
+/// The Create ACL dialog of the larder: a Write allowed for `User:orders` on the topic `orders` unless the form says
+/// otherwise.
 #[must_use]
 pub fn create_form(f: &AclFields<'_>) -> AclCreateView {
     create_view(VERSION, input_of(f), None)
@@ -374,7 +374,7 @@ pub fn delete(target: AclEntry) -> AclDeleteResult {
     }
 }
 
-/// The call the Create board draws (used by the board test).
+/// The call the Create ACL dialog shows.
 #[must_use]
 pub fn create_call_of(e: &AclEntry) -> crate::model::Lines {
     create_call(VERSION, e)

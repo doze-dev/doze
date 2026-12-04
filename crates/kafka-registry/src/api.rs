@@ -185,7 +185,7 @@ impl Api {
     }
 
     /// Whether a request for `host` gets past the host guard: the server reads no body for one that does not (it is refused
-    /// before anything else is looked at, REG-3).
+    /// before anything else is looked at).
     #[must_use]
     pub fn admits_host(&self, host: &str) -> bool {
         kafka_auth::hostguard::allowed(host, &self.options.allowed_hosts)

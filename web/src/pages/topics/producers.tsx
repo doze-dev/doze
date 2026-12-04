@@ -1,4 +1,4 @@
-// A partition's Producers (board topic-producers; classic pages/producers/*): the producers the partition remembers, each
+// A partition's Producers: the producers the partition remembers, each
 // row opening in place to the batches it keeps; what an open transaction holds back, drawn offset by offset; the aborted
 // transactions the partition remembers.
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
@@ -70,7 +70,7 @@ export function TailRuler({ t, lastStable, end }: { t: ProdTail; lastStable: num
   );
 }
 
-/** How the producer came to its epoch, from the InitProducerId answers the wire recorder still holds (J236). */
+/** How the producer came to its epoch, from the InitProducerId answers the wire recorder still holds. */
 function epochHistory(p: ProdRow): string | null {
   const e = p.epochs;
   if (e.length === 0) return null;

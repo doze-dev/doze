@@ -1,4 +1,4 @@
-// Slice R1b: a topic's Config tab: the filter and the chips in the address, the panels that open in place, and the
+// A topic's Config tab: the filter and the chips in the address, the panels that open in place, and the
 // dialogs that change a config (Check, Save, a list, the two lags, a refused value) and reset it.
 import { expect, overflowX, test } from "./fixtures";
 import { call, fresh, get, topic } from "./r1b-helpers";
@@ -10,7 +10,7 @@ test("the chips and the filter are in the address, Back restores them, and nothi
   const name = fresh(info, "cfg");
   await topic(request, baseURL!, name, 1, "short");
   await page.goto(configUrl(name));
-  // Where the values come from: labelled figures whose parts add up to the whole (CON-1345).
+  // Where the values come from: labelled figures whose parts add up to the whole.
   const sources = page.getByTestId("config-sources");
   await expect(sources.getByTestId("src-all")).toBeVisible();
   const fig = async (id: string) => Number((await sources.getByTestId(id).locator("dd").innerText().catch(() => "0")).replace(/\D/g, "") || 0);

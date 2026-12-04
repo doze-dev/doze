@@ -1,4 +1,4 @@
-//! STR-50 to STR-62: members joining, keeping on, leaving and being fenced; statuses; endpoints.
+//! Members joining, keeping on, leaving and being fenced; statuses; endpoints.
 
 use kafka_wire::ResponseError as E;
 
@@ -249,7 +249,7 @@ fn each_member_with_an_endpoint_is_told_where_every_task_is_itself_last() {
     assert!(w.send(&fresh).endpoints.is_none());
 }
 
-/// STR-25: once the topology is ready, the tasks a member says it owns must be the topology's, and task offsets may not
+/// Once the topology is ready, the tasks a member says it owns must be the topology's, and task offsets may not
 /// name a task twice; a refused heartbeat changes nothing.
 #[test]
 fn owned_tasks_outside_the_topology_and_doubled_task_offsets_are_refused() {

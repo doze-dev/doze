@@ -1,9 +1,9 @@
 //! What one console connection may cost: how long a request may take to arrive, how many connections and event streams
-//! may be open at once, and the answer to one that is over (audit A12).
+//! may be open at once, and the answer to one that is over.
 //!
 //! The console has no login and listens where the operator says, so a client that opens connections and says nothing
-//! must not be able to hold the broker's descriptors or memory. The numbers are written in `behaviours/console.md`
-//! (CON-25 to CON-27) and the connections are counted in the broker's descriptor budget (`doze-kafka`'s `descriptors.rs`).
+//! must not be able to hold the broker's descriptors or memory. The connections are counted in the broker's descriptor
+//! budget (`doze-kafka`'s `descriptors.rs`).
 
 use std::time::Duration;
 

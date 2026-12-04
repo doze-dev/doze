@@ -1,4 +1,4 @@
-//! Authorization of the share group APIs (KIP-932), SEC-320 to SEC-327. No row is recorded: each test cites the Kafka 4.4.0
+//! Authorization of the share group APIs (KIP-932). No row is recorded: each test cites the Kafka 4.4.0
 //! source it is written from (`core/src/main/scala/kafka/server/KafkaApis.scala`, "KA" below), and each is put five ways
 //! (`five_ways!`: the right granted, missing, DENY against a super user and against ALLOW, and the broad grants).
 #![allow(

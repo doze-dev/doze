@@ -21,7 +21,7 @@ pub(crate) const ANY: Id = 0;
 /// The node that accepts nothing (`false`).
 pub(crate) const NOTHING: Id = 1;
 
-/// How deeply subschemas (references followed) may nest: the Go edition's bound for comparing.
+/// How deeply subschemas (references followed) may nest: the bound for comparing.
 const MAX_NESTING: usize = 64;
 /// How long a chain of nodes may be, counting the targets of references shared from elsewhere; past it a comparison
 /// would recurse too deeply.

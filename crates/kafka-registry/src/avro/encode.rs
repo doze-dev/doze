@@ -1,4 +1,4 @@
-//! JSON to Avro binary, as the Go edition's console sent it: a field left out takes its default, a union's value may be
+//! JSON to Avro binary, as the console sends it: a field left out takes its default, a union's value may be
 //! tagged with its branch (`{"double": 0}`, what a decoded value shows) or is tried branch by branch, bytes and fixed are
 //! one character a byte (or base64).
 

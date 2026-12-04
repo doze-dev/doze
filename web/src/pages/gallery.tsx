@@ -514,7 +514,7 @@ export function GalleryPage() {
               { label: "Last request", value: "14:32:07", unit: "UTC", mono: true, ch: 9, tip: "Exact: 14:32:07.412" },
             ]}
           />
-          {/* Counts that would otherwise be a sentence: labelled figures (CON-805, CON-1345). */}
+          {/* Counts that would otherwise be a sentence: labelled figures. */}
           <Figures
             aria-label="Where the values come from"
             figures={[
@@ -524,7 +524,7 @@ export function GalleryPage() {
               { label: "Kafka's default", value: "31" },
             ]}
           />
-          {/* A write's result, in place (CON-1354). */}
+          {/* A write's result, in place. */}
           <Done testId="gallery-done">
             <b className="font-semibold text-bright">orders has 6 partitions now.</b> It had 3.
           </Done>
@@ -537,7 +537,7 @@ export function GalleryPage() {
             icon={InboxIcon}
             title="No records yet"
             action={
-              <Button variant="outline" size="sm" onClick={() => toast("Produce opens here in slice R1")} data-testid="toast-btn">
+              <Button variant="outline" size="sm" onClick={() => toast("Produce opens here")} data-testid="toast-btn">
                 Produce a record
               </Button>
             }
@@ -567,7 +567,7 @@ export function GalleryPage() {
           <DataTable data={rows} columns={COLUMNS} rowId={(r) => r.id} aria-label="Records" maxHeight={420} onRowClick={(r) => openRecord(r.id)} />
         </Section>
 
-        <Section id="wire-dock" className="xl:col-span-2" title="WireDock (Live, R3)" description="The tape filtered to one topic or one group, for the topic and group pages to mount: <WireDock topic> and <WireDock group>.">
+        <Section id="wire-dock" className="xl:col-span-2" title="WireDock (Live)" description="The tape filtered to one topic or one group, for the topic and group pages to mount: <WireDock topic> and <WireDock group>.">
           <WireDock topic="orders" />
           <WireDock group="fulfilment" />
         </Section>

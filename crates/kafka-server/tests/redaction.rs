@@ -1,4 +1,4 @@
-//! SEC-13 and SEC-49: a planted password and the tokens that carry it (PLAIN's, and SCRAM's nonces, proof and
+//! A planted password and the tokens that carry it (PLAIN's, and SCRAM's nonces, proof and
 //! keys) appear nowhere a person could read them.
 //!
 //! This is a test binary of its own, with one test, so that the logging it installs is the process's and no

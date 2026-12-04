@@ -1,4 +1,4 @@
-//! The metadata database holds the SCRAM keys and salts, so only its owner may read it (SEC-193).
+//! The metadata database holds the SCRAM keys and salts, so only its owner may read it.
 #![cfg(unix)]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
@@ -49,7 +49,7 @@ fn a_database_an_earlier_build_made_open_is_narrowed_when_it_is_opened() {
 
 #[test]
 fn a_database_found_with_any_group_or_other_bit_is_narrowed_and_an_owner_only_one_is_left() {
-    // SEC-237: each of the group and other bits an owner who can still open the file may have set, not only the 0644 and
+    // Each of the group and other bits an owner who can still open the file may have set, not only the 0644 and
     // 0664 of the ordinary umasks.
     let dir = scratch("modes");
     drop(MetaStore::open(&RealFs, &dir).unwrap());

@@ -5,7 +5,7 @@
 //
 //   cd interop && java -cp "$(bun java/fetch.ts 4)" java/Share.java -broker 127.0.0.1:9092 [-kafka-major N] [-only name]
 //
-// Each scenario is run against a real Apache Kafka 4.4.0 too (docs/port/behaviours/share-groups.md, "The oracle"), and passes
+// Each scenario is run against a real Apache Kafka 4.4.0 too, and passes
 // there unchanged: what is checked is what both brokers do.
 import java.time.Duration;
 import java.util.*;

@@ -2,7 +2,7 @@
 //! `TopicRegexResolver.filterTopicDescribeAuthorizedTopics` (`group-coordinator/.../modern/consumer/TopicRegexResolver.java`
 //! 125-166, called from `GroupMetadataManager.java` 3379) removes every topic the requester may not DESCRIBE from what
 //! the expression matches, so that the existence, the id and the partition count of a hidden topic are never told.
-//! (SEC-210, SEC-212, SEC-213.) The rights that change are in `authz_regex_rights_848.rs`.
+//! The rights that change are in `authz_regex_rights_848.rs`.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -26,7 +26,7 @@ use std::time::Duration;
 use support::acls::{admin, grant, user};
 use support::rig_with;
 
-/// The auditor's reproduction: READ on the group and DESCRIBE only on `open`; the regex `.*` must never bring `secret`.
+/// READ on the group and DESCRIBE only on `open`; the regex `.*` must never bring `secret`.
 #[tokio::test]
 async fn a_regex_is_assigned_only_topics_the_member_may_describe() {
     let rig = world();

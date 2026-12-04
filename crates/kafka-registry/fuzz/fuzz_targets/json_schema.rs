@@ -37,7 +37,7 @@ fuzz_target!(|data: &[u8]| {
         Ok(again) => again,
         // As in Confluent 7.7.1: a BigDecimal whose adjusted exponent is one past an `int` (`12e2147483647`) is held, and
         // written `1.2E+2147483648`, which is no BigDecimal and reads again as an infinite double (recorded by
-        // tools/registry-diff, `json-schema-huge-numbers`; REG-50). The registry stores that text and refuses a comparison
+        // tools/registry-diff, `json-schema-huge-numbers`). The registry stores that text and refuses a comparison
         // with it in Confluent's words (`prepare::unreadable`). No other stored text may fail to read again.
         Err(e) if past_an_int(&stored, &e) => return,
         Err(e) => panic!("the stored text reads again: {stored} gave {e}"),

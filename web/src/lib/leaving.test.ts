@@ -21,7 +21,7 @@ function manual() {
   };
 }
 
-describe("a page being left (J500)", () => {
+describe("a page being left", () => {
   test("a page not being left lets a request go at once", async () => {
     const l = createLeaving(3000, manual());
     expect(l.leaving()).toBe(false);

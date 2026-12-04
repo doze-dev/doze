@@ -221,7 +221,7 @@ fn users_ready(server: &kafka_server::Config) -> Result<()> {
 }
 
 /// ACLs stored in the data directory are known only once it is open: a console served beyond loopback would get round them,
-/// so that start is refused without `--console-unprotected`, and said with it (SEC-188).
+/// so that start is refused without `--console-unprotected`, and said with it.
 #[cfg(feature = "console")]
 fn stored_acls(
     console: &crate::cli::Console,

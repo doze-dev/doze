@@ -129,7 +129,7 @@ pub struct Created {
 pub struct CreateRefused {
     pub draft: Draft,
     pub refusal: Refusal,
-    /// Other refusals CreateTopics can give, each with Kafka's code (the card of the board).
+    /// Other refusals CreateTopics can give, each with Kafka's code.
     pub request: Lines,
     pub answer: Lines,
     /// The topic that is in the way, when the name is taken.
@@ -311,7 +311,7 @@ pub struct DeleteView {
     pub call: Lines,
 }
 
-/// A topic that is gone, and what is left (the list the board shows).
+/// A topic that is gone, and what is left.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct Deleted {

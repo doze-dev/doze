@@ -270,7 +270,7 @@ impl Profile {
     }
 
     /// Every feature (KIP-584) the recorded broker of this major supports, with the levels it supports and the one it
-    /// finalizes when formatted with its defaults (`kafka-features.sh describe`, 2026-11-19): Kafka 4.4.0 (KRaft, static
+    /// finalizes when formatted with its defaults (`kafka-features.sh describe`): Kafka 4.4.0 (KRaft, static
     /// voters) and 3.9.1; Kafka 2 and 1 have none. The `transaction.version`, `share.version` and `streams.version` levels
     /// are this profile's own (see [`Profile::transaction_version`]), which are those of the recorded broker.
     #[must_use]

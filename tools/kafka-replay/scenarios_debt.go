@@ -5,14 +5,14 @@ import (
 	"github.com/twmb/franz-go/pkg/kmsg"
 )
 
-// Scenarios recorded to clear the broker's debt (docs/port/debt.md, 2026-11-18):
+// Scenarios for behaviour the other recordings do not hold:
 //
-//   - sasl-handshake-v0: SaslHandshake v0 and the raw tokens after it (SEC-D3, I14), against Apache Kafka 4.3.1,
+//   - sasl-handshake-v0: SaslHandshake v0 and the raw tokens after it, against Apache Kafka 4.3.1,
 //     which still serves v0 (every recorded broker lists SaslHandshake 0-1).
-//   - acl-v0: the ACL APIs at v0 (I2), against Apache Kafka 3.9.1, the last release that serves them; replayed
+//   - acl-v0: the ACL APIs at v0, against Apache Kafka 3.9.1, the last release that serves them; replayed
 //     against --kafka-version 3.
-//   - authz-matrix: a refusal (and some permits) for every API family of the authorization matrix (I1, I17, I9,
-//     I10; SEC-D20, SEC-D34 to D36, SEC-D54), against Apache Kafka 4.3.1.
+//   - authz-matrix: a refusal (and some permits) for every API family of the authorization matrix, against
+//     Apache Kafka 4.3.1.
 
 func init() {
 	authz := func(name string, run func(*Env), known []Known) Scenario {

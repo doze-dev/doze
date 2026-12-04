@@ -1,4 +1,4 @@
-//! The admin APIs of debt K3 on one node (behaviours ADM-10 to ADM-14, SEC-340): DescribeTopicPartitions, ElectLeaders,
+//! The admin APIs on one node: DescribeTopicPartitions, ElectLeaders,
 //! AlterPartitionReassignments, ListPartitionReassignments, AlterReplicaLogDirs and ListConfigResources. Held to real Kafka
 //! 4.4.0 by `crates/kafka-wire/examples/oracle_admin`; these pin the same answers here. UpdateFeatures and the rights each API
 //! asks: `admin_apis_rights.rs`.

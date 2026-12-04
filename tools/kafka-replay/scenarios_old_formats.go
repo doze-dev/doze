@@ -7,7 +7,7 @@ import (
 	"github.com/twmb/franz-go/pkg/kmsg"
 )
 
-// Scenarios for the older profiles (debt K2, 2026-11-19): message formats v0 and v1, and the oldest versions of the
+// Scenarios for the older profiles: message formats v0 and v1, and the oldest versions of the
 // offsets APIs. Recorded against Apache Kafka 3.9.1, the release --kafka-version 3 stands for, and replayed with it. Every
 // record is uncompressed and every time fixed, so that the converted bytes (checksums, overflow filler and all) are
 // compared byte for byte; the codecs are held to Kafka by tools/old-profiles-oracle, which compares records, not bytes.

@@ -1,4 +1,4 @@
-// The door to other machines (SEC-250, CON-1360): once the API answers 403 CONSOLE_CLOSED_TO_NETWORK, the whole app is the page
+// The door to other machines: once the API answers 403 CONSOLE_CLOSED_TO_NETWORK, the whole app is the page
 // that says what happened, why and the two ways forward; Try again brings the console back once the server answers again. The
 // harness's console is on loopback, so the refusal is the server's own words, played by the browser's router.
 import { test as base, expect, type Page } from "@playwright/test";

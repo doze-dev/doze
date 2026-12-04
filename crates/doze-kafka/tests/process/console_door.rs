@@ -1,4 +1,4 @@
-//! The door to other machines in the binary (SEC-250): a console on every interface in front of an open broker answers another
+//! The door to other machines in the binary: a console on every interface in front of an open broker answers another
 //! machine (here: this machine's own network address, which the console cannot tell from another's) until an ACL is made over
 //! Kafka, then refuses it while loopback is still answered, and answers it again once every ACL is deleted. The log says each
 //! change once.

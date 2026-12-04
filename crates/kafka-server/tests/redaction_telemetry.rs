@@ -1,4 +1,4 @@
-//! SEC-292: a client's telemetry payload is its own words and the broker never reads them, so no byte of one is in any log, at any
+//! A client's telemetry payload is its own words and the broker never reads them, so no byte of one is in any log, at any
 //! level, whether the push was taken or refused.
 //!
 //! A test binary of its own, with one test, so that the logging it installs is the process's and no other test's callsites compete.

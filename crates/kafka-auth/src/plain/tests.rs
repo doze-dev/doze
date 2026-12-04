@@ -1,4 +1,4 @@
-//! Every PLAIN step of the recorded `sasl-plain` scenario (docs/port/phase8/go-oracle-rust.md A2.1), with
+//! Every PLAIN step of the recorded `sasl-plain` scenario, with
 //! the users the harness configures.
 
 use super::*;

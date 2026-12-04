@@ -1,4 +1,4 @@
-// A page being left starts no request (J500, CON-1514). Between `beforeunload` and the next document coming in, the old page
+// A page being left starts no request. Between `beforeunload` and the next document coming in, the old page
 // still runs (a refresh, a tail's start, the first queries of a page that has only just loaded), but WebKit refuses every request
 // it starts then and logs "Fetch API cannot load <url> due to access control checks." as an error, handled or not. So a request
 // asked for in that window waits: for the page to go (it is never sent) or to stay (it is sent): `pageshow` (back from the

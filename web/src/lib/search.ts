@@ -29,7 +29,7 @@ export function gallerySearch(s: Record<string, unknown>): GallerySearch {
   };
 }
 
-// Slice R1b: Create topic, a topic's write overlays, the Config tab.
+// Create topic, a topic's write overlays, the Config tab.
 /** `name`: a name to start from (the Topics list's "Create <filter>"). */
 /** `created`: the done state of a topic just made (its own address, so a reload never shows the form again). */
 export type CreateSearch = { step?: "config" | "review"; name?: string; created?: string };
@@ -48,7 +48,7 @@ export function configSearch(s: Record<string, unknown>): ConfigSearch {
   return { q: shortText(s.q, 120), show: oneOf(["changed", "compaction", "segments"] as const, s.show), edit: shortText(s.edit, 120), reset: shortText(s.reset, 120) };
 }
 
-// Slice R4: Settings, Access, Lab. Each overlay is a search param (Back closes it; a deep link opens it).
+// Settings, Access, Lab. Each overlay is a search param (Back closes it; a deep link opens it).
 export const DYNAMIC_KEYS = ["log.segment.bytes", "log.index.interval.bytes", "message.max.bytes", "log.retention.bytes", "log.retention.ms"] as const;
 export type SettingsSearch = { edit?: (typeof DYNAMIC_KEYS)[number]; scope?: "this" };
 export function settingsSearch(s: Record<string, unknown>): SettingsSearch {

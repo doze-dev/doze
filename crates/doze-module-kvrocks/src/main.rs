@@ -174,6 +174,9 @@ impl Module for Kvrocks {
                 ready: Some(ready),
                 hooks: vec![],
                 stop: Some(StopHow::Terminate),
+                // 30 s, not an app's 8, to close its RocksDB cleanly on the way out. A kvrocks that misses the stop
+                // (upstream's loop-break race: asked before its event loop runs) is killed at the end of it, and that is said.
+                stop_grace_ms: Some(30_000),
             }],
         })
     }

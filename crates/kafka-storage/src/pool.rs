@@ -36,7 +36,7 @@ pub fn pooled(len: usize) -> bool {
 }
 
 /// The shelves, one per size class, and how many bytes are on them. One lock covers both: two locks taken in two
-/// orders by `take` and `give_back` hung the broker (found by the Phase 3 re-audit).
+/// orders by `take` and `give_back` hung the broker.
 #[derive(Default)]
 struct Shelves {
     classes: [Vec<Vec<u8>>; CLASSES],

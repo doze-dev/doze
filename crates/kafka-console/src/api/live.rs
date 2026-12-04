@@ -1,6 +1,6 @@
-//! The Live endpoints of the React console (slice R3): the tape as a snapshot, one request in full (with the rules behind a
+//! The Live endpoints of the React console: the tape as a snapshot, one request in full (with the rules behind a
 //! refusal, decided by `live_words`), the clients, the first request of the newest client, the docks
-//! of a topic and of a group, and the one stream: `GET /api/v1/tail/live`, the tape's tail as JSON (CON-1250 to CON-1262).
+//! of a topic and of a group, and the one stream: `GET /api/v1/tail/live`, the tape's tail as JSON.
 //!
 //! The tail is the classic stream's rules (`stream.rs`) with JSON rows: the server looks once per `pace` (1 to 30 s, clamped
 //! here, whatever the client asks), sends an event only when rows were added or a folded row grew, and names each event by a
@@ -61,7 +61,7 @@ pub struct LiveWords {
     pub empty: String,
     /// The filters that are on, one phrase each (`app is orders`), for the empty tape under filters.
     pub phrases: Vec<String>,
-    /// The state's name when the page is in one the boards name (`Nothing yet`, `A busy minute`).
+    /// The state's name when the page is in one the page names (`Nothing yet`, `A busy minute`).
     pub state: Option<String>,
 }
 

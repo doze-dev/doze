@@ -144,7 +144,7 @@ pub async fn refused(
         .unwrap_or_default();
     let mut refusal = refusal.unwrap_or_else(|| said(-1, Some("The broker did not answer.")));
     // A config that is not one of the five may be a secret (`ssl.key.password`): what was typed for it is never said back, in
-    // the call or in the broker's sentence (SEC-189's planted-secret gate, `tests/redaction`).
+    // the call or in the broker's sentence (the planted-secret gate, `tests/redaction`).
     let value = if is_dynamic(f.key) {
         f.value
     } else {

@@ -7,7 +7,7 @@ pub const GET_PATHS: &[&str] = &[
     "/api/v1/shell",
     "/api/v1/jump",
     "/api/v1/jump?q=or",
-    // Slice R1b: the topic writes and the Config tab (the worlds of the tests have `orders`).
+    // The topic writes and the Config tab (the worlds of the tests have `orders`).
     "/api/v1/create-topic",
     "/api/v1/create-topic?step=review&name=fresh&partitions=2",
     "/api/v1/topics/orders/produce",
@@ -20,11 +20,11 @@ pub const GET_PATHS: &[&str] = &[
     "/api/v1/topics/orders/config/edit?key=cleanup.policy",
     "/api/v1/topics/orders/config/edit?key=min.compaction.lag.ms",
     "/api/v1/topics/orders/config/reset?key=retention.ms",
-    // Groups (R2): the addresses that answer whatever groups the broker has (those of one group are
+    // Groups: the addresses that answer whatever groups the broker has (those of one group are
     // `groups::GROUP_GET_PATHS`, over the fixtures' groups).
     "/api/v1/groups",
     "/api/v1/groups?q=pay&state=stable&state=empty",
-    // Live (R3). The tail (`/api/v1/tail/live`) is a stream that never ends: its own tests read it.
+    // Live. The tail (`/api/v1/tail/live`) is a stream that never ends: its own tests read it.
     "/api/v1/live",
     "/api/v1/live?refused=1&idle=0&client=orders&api=Produce&topic=orders",
     "/api/v1/live?lab=all",
@@ -32,7 +32,7 @@ pub const GET_PATHS: &[&str] = &[
     "/api/v1/live/first",
     "/api/v1/live/topic-wire?topic=orders",
     "/api/v1/live/group-wire?group=fulfilment",
-    // R1a: the Topics pages. Messages and a record are not here: showing a record's key, value and headers is their job.
+    // The Topics pages. Messages and a record are not here: showing a record's key, value and headers is their job.
     "/api/v1/topics",
     "/api/v1/topics?q=or&internal=1",
     "/api/v1/topics/orders",
@@ -51,7 +51,7 @@ pub const GET_PATHS: &[&str] = &[
     "/api/v1/lab/guide",
     // 10d: the list says why there is no registry; the rest are read over one in tests/live_api_schemas*.rs.
     "/api/v1/schemas",
-    // The Data page and what Empty topic will remove (docs/port/data-control.md).
+    // The Data page and what Empty topic will remove.
     "/api/v1/data",
     "/api/v1/data/empty?topic=orders",
 ];

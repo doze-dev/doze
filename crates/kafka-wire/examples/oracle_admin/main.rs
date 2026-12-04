@@ -1,4 +1,4 @@
-//! The admin APIs of debt K3 sent to real Apache Kafka and to doze-kafka, their answers compared field by field:
+//! The admin APIs sent to real Apache Kafka and to doze-kafka, their answers compared field by field:
 //! DescribeTopicPartitions, ElectLeaders, AlterPartitionReassignments, ListPartitionReassignments, AlterReplicaLogDirs,
 //! ListConfigResources, UpdateFeatures and the four delegation-token APIs, and who may use each.
 //!
@@ -8,8 +8,8 @@
 //!
 //! Both brokers fresh, each with a SASL listener that offers PLAIN to `admin` (a super user), `alice` and `bob` (passwords
 //! `<name>-pw`), ACLs on with everything allowed that no ACL covers, and the delegation-token secret key set; and a
-//! PLAINTEXT listener (doze: another broker) for the refusals a connection without SASL gets. The setup used:
-//! `docs/port/behaviours/admin.md` ("The oracle of the admin APIs"). What must differ is normalised before the comparison:
+//! PLAINTEXT listener (doze: another broker) for the refusals a connection without SASL gets.
+//! What must differ is normalised before the comparison:
 //! topic ids, token ids, HMACs and times (kept as their differences), the request text of a CLUSTER_AUTHORIZATION_FAILED
 //! (kept as the operation), the log directory's path, Kafka's internal topics, and the order of entries Kafka keeps in hash
 //! maps. Exits 1 if any step differs that is not written down.

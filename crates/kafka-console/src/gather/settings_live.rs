@@ -1,7 +1,7 @@
-//! What the Settings page says that only the running broker knows, each from the place that knows it: which version a client
-//! speaks (the request recorder, slice 9e), the cleaner's last round and whether a look now finds that log due (the log facts,
-//! slice 9g), and when a group's committed offsets expire (the group's hidden facts, slice 9c). Each is left out where its
-//! source has nothing: a console with no recorder names no client, a broker that has cleaned nothing names no round.
+//! What the Settings page says that only the running broker knows, each from the place that knows it: which version a
+//! client speaks (the request recorder), the cleaner's last round and whether a look now finds that log due (the log
+//! facts), and when a group's committed offsets expire (the group's hidden facts). Each is left out where its source has
+//! nothing: a console with no recorder names no client, a broker that has cleaned nothing names no round.
 
 use super::group_read::listed;
 use crate::backend::Backend;

@@ -1,4 +1,4 @@
-//! The module face of doze-kafka (docs/port/phase11.md), driven as doze drives it: the binary started as
+//! The module face of doze-kafka, driven as doze drives it: the binary started as
 //! `kafka-plugin` by the host, over module protocol 2, and the core's boot sequence from `doze-module-test`.
 //!
 //! - against the Go kafka module's recorded answers (`tools/module-oracle/kafka`): every case differs only as listed;

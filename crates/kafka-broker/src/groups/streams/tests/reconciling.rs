@@ -1,4 +1,4 @@
-//! STR-40 to STR-45: a member's way to its target, revoking before it is given (Kafka's streams `CurrentAssignmentBuilder`).
+//! A member's way to its target, revoking before it is given (Kafka's streams `CurrentAssignmentBuilder`).
 
 use super::super::reconcile::{Held, Holders, Stage, reconcile};
 use super::{World, beat, join, ready_topics, task, tasks};

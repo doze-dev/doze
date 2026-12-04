@@ -16,7 +16,7 @@ use crate::model::{
     ProbeView, Rule, Span, SpokeView, StopView, Tok, Verdict,
 };
 
-/// The types of slice R4 (Settings, Access, Lab).
+/// The types of Settings, Access and the Lab.
 fn r4(cfg: &Config, out: &mut BTreeMap<String, String>) {
     use super::settings::{KafkaRefusal, SettingsOutcome, SettingsResponse};
     use crate::model::{
@@ -222,7 +222,7 @@ fn schemas(cfg: &Config, out: &mut BTreeMap<String, String>) {
     one::<RegistryConnect>(cfg, out);
 }
 
-/// Slice R1b: the topic writes and the Config tab.
+/// The topic writes and the Config tab.
 fn r1b(cfg: &Config, out: &mut BTreeMap<String, String>) {
     use super::topic_admin::*;
     use super::topic_writes::*;
@@ -268,7 +268,7 @@ fn r1b(cfg: &Config, out: &mut BTreeMap<String, String>) {
     r1b_config(cfg, out);
 }
 
-/// Slice R1b: the Config tab.
+/// The Config tab.
 fn r1b_config(cfg: &Config, out: &mut BTreeMap<String, String>) {
     use super::config::*;
     use super::config_edit::*;
@@ -305,7 +305,7 @@ fn r1b_config(cfg: &Config, out: &mut BTreeMap<String, String>) {
     one::<crate::model::SegmentsNow>(cfg, out);
 }
 
-/// The Groups pages (R2).
+/// The Groups pages.
 fn groups(cfg: &Config, out: &mut BTreeMap<String, String>) {
     use super::groups::{GroupWriteOutcome, GroupsResponse, OffsetDeleteRequest, ResetRequest};
     use crate::lag::Lag;
@@ -362,7 +362,7 @@ fn groups(cfg: &Config, out: &mut BTreeMap<String, String>) {
     one::<StoryWho>(cfg, out);
 }
 
-/// The Live types (slice R3).
+/// The Live types.
 fn live_types(cfg: &Config, out: &mut BTreeMap<String, String>) {
     use super::live::{
         FetchCopy, FirstResponse, LiveResponse, LiveWords, RequestAnswer, RequestResponse,

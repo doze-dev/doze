@@ -1,4 +1,4 @@
-//! The view-models of the Settings page (slice 9h): the five dynamic broker configs and their dialogs, the version
+//! The view-models of the Settings page: the five dynamic broker configs and their dialogs, the version
 //! profile, the intervals, the weight, the data directory and the flags. Every name starts with `Settings` so that no
 //! other family of pages can meet it.
 

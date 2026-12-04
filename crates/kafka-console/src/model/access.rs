@@ -1,4 +1,4 @@
-//! The view-models of the Access page (slice 9h) and its two dialogs, Create ACL and Delete ACL. Every name starts with
+//! The view-models of the Access page and its two dialogs, Create ACL and Delete ACL. Every name starts with
 //! `Access` or `Acl` so that no other family of pages can meet it. Nothing here can hold a secret: a user is a name and
 //! the mechanisms it may use and the iteration count of each SCRAM credential (a public parameter: the broker sends it to every
 //! client in the server-first message), never a password, salt, stored key or server key.

@@ -1,4 +1,4 @@
-//! Shared by the live tests of the R1b JSON API: the console (API and all) over a world, and JSON GETs and POSTs.
+//! Shared by the live tests of the JSON API: the console (API and all) over a world, and JSON GETs and POSTs.
 #![allow(
     dead_code,
     unreachable_pub,

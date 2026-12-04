@@ -9,7 +9,7 @@ import (
 )
 
 // What is left of a group's committed offsets, and of when it became empty, once the
-// group is deleted or has nothing, and its id is used again (GRP-19).
+// group is deleted or has nothing, and its id is used again.
 
 func init() {
 	Scenarios = append(Scenarios,

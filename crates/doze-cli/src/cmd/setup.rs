@@ -201,14 +201,18 @@ fn finish(
     let still = r
         .after(m, ctx.host.settle())
         .map_err(|e| machine::failed(&e))?;
-    // Routes the script wrote: whether the system answers them now (what doze trust says after its run).
-    if let Some(stack) = stack.filter(|_| r.parts.iter().any(|p| p.kind == Kind::Domains)) {
-        said.extend(crate::cmd::trust::resolved(
-            m.home(),
-            &stack.domains,
-            ctx.host.settle(),
-        ));
-    }
+    // Routes the script wrote (the zone's included): whether the system has taken them up, and answers the stack's
+    // domains now (what doze trust says after its run).
+    let domains = stack
+        .filter(|_| r.parts.iter().any(|p| p.kind == Kind::Domains))
+        .map(|s| s.domains.as_slice())
+        .unwrap_or_default();
+    said.extend(crate::cmd::trust::resolved(
+        ctx,
+        m.home(),
+        domains,
+        &plan.script,
+    ));
     let mut checks = doze_doctor::names::checks(m);
     if stack.is_some() {
         checks.extend(doze_doctor::domains::checks(m, stack));

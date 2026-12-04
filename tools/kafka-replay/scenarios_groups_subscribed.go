@@ -2,7 +2,7 @@ package replay
 
 import "github.com/twmb/franz-go/pkg/kmsg"
 
-// OffsetDelete of a group that has a member (GRP-4): which topics Kafka refuses with
+// OffsetDelete of a group that has a member: which topics Kafka refuses with
 // GROUP_SUBSCRIBED_TO_TOPIC (86). The member reads od-a; od-b is a topic the group has an
 // offset for and no member reads. Classic and consumer protocol.
 

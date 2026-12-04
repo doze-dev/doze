@@ -142,12 +142,19 @@ cat > {job} <<'PLIST'
 {plist}PLIST
 launchctl bootstrap system {job}
 mkdir -p {resolver_dir}
-printf 'nameserver 127.0.0.1\\nport {port}\\n' > {resolver}
+{write}
 {reload}
 ",
         program = shell_quote(&s.daemon.program.display().to_string()),
-        resolver = q(&resolver_file(s)),
-        reload = crate::trust_store::MAC_RELOAD_RESOLVERS,
+        write = super::trust_scripts::mac_write_route(
+            &resolver_file(s).display().to_string(),
+            &crate::trust_store::mac_route_tmp(&p.resolver_dir, SUFFIX)
+                .display()
+                .to_string(),
+            &port
+        )
+        .join("\n"),
+        reload = super::trust_scripts::mac_reload().join("\n"),
     );
     Plan {
         what: format!("install the doze network daemon and route .{SUFFIX} to the resolver"),
@@ -191,10 +198,12 @@ pub(crate) fn uninstall_plan(s: &Setup, cleanup: &[String]) -> Plan {
 launchctl bootout system {old} 2>/dev/null || true
 rm -f {job} {old} {helper}
 rm -f {}
+rm -f {etc}/.doze-resolver-*.tmp
 {}
 ",
         q(&resolver_file(s)),
-        crate::trust_store::MAC_RELOAD_RESOLVERS
+        super::trust_scripts::mac_reload().join("\n"),
+        etc = q(p.resolver_dir.parent().unwrap_or(&p.resolver_dir)),
     );
     for line in cleanup {
         script.push_str(line);

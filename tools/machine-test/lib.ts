@@ -15,6 +15,8 @@ export type Args = {
   proofDir: string | null;
   doze: string | null;
   wait: number;
+  /** Seconds after `doze trust` finishes by which a new route must resolve (scenario 2). */
+  routeWithin: number;
   keep: boolean;
   help: boolean;
 };
@@ -27,6 +29,7 @@ export function parseArgs(argv: string[]): Args {
     proofDir: null,
     doze: null,
     wait: 30,
+    routeWithin: 5,
     keep: false,
     help: false,
   };
@@ -67,6 +70,12 @@ export function parseArgs(argv: string[]): Args {
         const n = Number(take());
         if (!Number.isInteger(n) || n < 1 || n > 600) throw new Error("--wait takes whole seconds, 1 to 600");
         a.wait = n;
+        break;
+      }
+      case "--route-within": {
+        const n = Number(take());
+        if (!Number.isFinite(n) || n <= 0 || n > 600) throw new Error("--route-within takes seconds, more than 0, at most 600");
+        a.routeWithin = n;
         break;
       }
       case "-h":
@@ -270,11 +279,16 @@ export function logicalLines(script: string): string[] {
 /** What a privileged script doze would run touches, and every part of it the run's policy does not allow. A script
  *  is run only when this finds no violation: it is the guard that keeps the test off the owner's own CA, routes and
  *  network daemon even if doze's planning is wrong (one cleanup bug deleted the in-use CA). */
+/** doze's poke of configd, as its scripts write it: the one line the scan lets through for it. */
+export const POKE_CONFIGD = "printf 'notify State:/Network/PrivateDNS\\n' | /usr/sbin/scutil";
+
 export function scanScript(script: string, p: Policy): Scan {
   const touches: string[] = [];
   const violations: string[] = [];
   const underHome = (path: string) => path.startsWith(p.home.endsWith("/") ? p.home : `${p.home}/`);
   const fps = new Set(p.fingerprints.map((f) => f.toLowerCase()));
+  // A route the test may write: its own domain, or the zone's own with --with-zone.
+  const routable = (d: string) => (d === "doze" ? p.zone : p.domains.includes(d));
   let inHeredoc: string | null = null;
   for (const raw of logicalLines(script)) {
     const line = raw.trim();
@@ -328,6 +342,33 @@ export function scanScript(script: string, p: Policy): Scan {
       continue;
     }
 
+    // macOS routes, written whole: a temporary file beside /etc/resolver (configd reads every file inside it, a dot
+    // file too), then renamed into it. Only for a domain the test may route, and the rename only from that domain's
+    // own temporary file.
+    m = line.match(/^printf 'nameserver 127\.0\.0\.1\\nport (\d+)\\n' > '?\/etc\/\.doze-resolver-([^'"\s/]+)\.tmp'?$/);
+    if (m) {
+      const d = m[2];
+      touches.push(`write /etc/.doze-resolver-${d}.tmp`);
+      if (!routable(d)) bad("writes a route file the test did not declare");
+      continue;
+    }
+    m = line.match(/^mv -f '?\/etc\/\.doze-resolver-([^'"\s/]+)\.tmp'? '?\/etc\/resolver\/([^'"\s/]+)'?$/);
+    if (m) {
+      const [, from, to] = m;
+      touches.push(`write /etc/resolver/${to}`);
+      if (from !== to) bad("renames one domain's route file onto another's");
+      else if (!routable(to)) bad("changes a route the test did not declare");
+      continue;
+    }
+    // doze's sweep of temporary route files a stopped run left: its own prefix and suffix only, nothing else in /etc.
+    if (/^rm -f '?\/etc'?\/\.doze-resolver-\*\.tmp$/.test(line)) {
+      touches.push("remove doze's stale /etc/.doze-resolver-*.tmp");
+      continue;
+    }
+    if (/\.doze-resolver-/.test(line)) {
+      bad("an unrecognised use of a route's temporary file");
+      continue;
+    }
     // macOS routes.
     m = line.match(/\/etc\/resolver\/([^'"\s]+)/);
     if (m) {
@@ -341,6 +382,11 @@ export function scanScript(script: string, p: Policy): Scan {
     if (line === "mkdir -p /etc/resolver" || line === "mkdir -p '/etc/resolver'") continue;
 
     // macOS rereading /etc/resolver after a route changes (PR #185): doze's own reload, harmless to anything else.
+    // configd told to re-read /etc/resolver (its own watch of the folder can die): exactly doze's one line.
+    if (line === POKE_CONFIGD) {
+      touches.push("poke configd (notify State:/Network/PrivateDNS)");
+      continue;
+    }
     if (/^(killall -HUP mDNSResponder|dscacheutil -flushcache)( 2>\/dev\/null)?( \|\| true)?$/.test(line)) {
       touches.push("reload mDNSResponder");
       continue;

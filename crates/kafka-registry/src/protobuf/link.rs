@@ -197,7 +197,7 @@ impl Linker<'_> {
             .map(|(_, s)| *s)
             .or_else(|| wkt::source(path))
             // A missing import shows as the types it should have given, as Confluent words it (`Could not resolve type`);
-            // one whose types are not used is refused after the link (REG-D17).
+            // one whose types are not used is refused after the link.
             .unwrap_or_else(|| {
                 self.missing.get_or_insert(path.to_owned());
                 ""

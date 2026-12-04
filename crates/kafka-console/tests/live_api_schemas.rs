@@ -19,7 +19,7 @@ use support_api::{api, get};
 use support_schemas::{V1, V2, V3_BAD, draft, post_json, with_registry};
 use support_write::world;
 
-/// CON-1500: with no registry the list says why and every other Schemas call is SCHEMAS_OFF; the sidebar has no count;
+/// With no registry the list says why and every other Schemas call is SCHEMAS_OFF; the sidebar has no count;
 /// Connect has no registry lines.
 #[tokio::test]
 async fn without_a_registry_the_pages_say_why() {
@@ -47,7 +47,7 @@ async fn without_a_registry_the_pages_say_why() {
     w.stop().await;
 }
 
-/// CON-1501 to CON-1505: register, list (with the topic its name points at), a subject's page, the live check with its
+/// Register, list (with the topic its name points at), a subject's page, the live check with its
 /// reasons in Confluent's words and Go's one fix, a refused registration (409) with the same reasons, the diff and the
 /// verdict at each level, levels and modes, soft and permanent deletes with the typed confirmation.
 #[tokio::test]

@@ -1,4 +1,4 @@
-// Data (docs/port/data-control.md): what is using the disk and why, Empty topic, Empty all topics and Erase everything, driven
+// Data: what is using the disk and why, Empty topic, Empty all topics and Erase everything, driven
 // with the mouse and the keyboard against the real broker; every action is checked by what the broker then says. The last
 // test erases everything for real and seeds the world again, so the specs after it find what they count on.
 import { Kafka, logLevel } from "kafkajs";

@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils";
 
 const TOK: Record<Tok, string> = { plain: "text-foreground", keyword: "text-link", str: "text-good", comment: "text-muted-foreground italic" };
 
-/** A protocol call or answer as the boards draw it: the API and version, then its fields, indented. */
+/** A protocol call or answer as the dialogs show it: the API and version, then its fields, indented. */
 export function CallBlock({ title = "The call", lines, note, className, testId = "the-call" }: { title?: string; lines: [Tok, string][][]; note?: string; className?: string; testId?: string }) {
   return (
     <section className={cn("min-w-0 rounded-xl border bg-card p-4", className)} data-testid={testId} aria-label={title}>

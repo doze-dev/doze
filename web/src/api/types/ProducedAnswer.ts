@@ -2,7 +2,7 @@
 import type { Produced } from "./Produced";
 
 /**
- * A record the broker took (200), with the sentences of the board's banner.
+ * A record the broker took (200), with the sentences of the banner.
  */
 export type ProducedAnswer = { produced: Produced, 
 /**

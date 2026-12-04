@@ -1,5 +1,5 @@
-// A topic's partitions (board topic-partitions; classic pages/topics/partitions.rs): log start, log end, high watermark,
-// last stable offset and size, with Delete records per row (R1b's dialog, `?dialog=delete-records&partition=`).
+// A topic's partitions: log start, log end, high watermark, last stable offset and size, with Delete records per row
+// (its dialog, `?dialog=delete-records&partition=`).
 import { useNavigate, useParams } from "@tanstack/react-router";
 import { InfoIcon } from "lucide-react";
 import { useMemo } from "react";

@@ -1,4 +1,4 @@
-//! The view-models of the Config pages (slice 9d): a topic's configs, the dialogs that change them, and the answers.
+//! The view-models of the Config pages: a topic's configs, the dialogs that change them, and the answers.
 //! Every name starts with `Config` so that no other family of pages can meet it.
 
 use super::{Cleanup, Lines, Refusal, Span};
@@ -26,7 +26,7 @@ impl ConfigOp {
         }
     }
 
-    /// Kafka's word for it, as the boards draw the call.
+    /// Kafka's word for it, as the dialog draws the call.
     #[must_use]
     pub const fn word(self) -> &'static str {
         match self {
@@ -240,7 +240,7 @@ pub enum ConfigForm {
     Lags,
 }
 
-/// The five lines under a field, as the config boards word them.
+/// The five lines under a field, as the config dialogs word them.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct ConfigTeach {

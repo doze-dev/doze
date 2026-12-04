@@ -1,4 +1,4 @@
-// Slice R1b: Create topic (a page), and the write overlays of a topic (Produce, Add partitions, Delete records, Delete
+// Create topic (a page), and the write overlays of a topic (Produce, Add partitions, Delete records, Delete
 // topic), driven with the mouse and the keyboard; every write is checked by what the broker then says.
 import { choose, expect, overflowX, test } from "./fixtures";
 import { call, fresh, get, produce, setConfig, topic } from "./r1b-helpers";
@@ -43,7 +43,7 @@ test.describe("Create topic", () => {
     await page.getByTestId("create-submit").click();
     await expect(page.getByTestId("created")).toContainText(`Created ${name}.`);
     await expect(page.locator("h1")).toHaveText(name);
-    // The done state has its own address (CON-1348): no step left in it, and a reload shows it again, never the form.
+    // The done state has its own address: no step left in it, and a reload shows it again, never the form.
     await expect(page).toHaveURL(new RegExp(`created=${name}`));
     await expect(page).not.toHaveURL(/step=/);
     await page.reload();

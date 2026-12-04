@@ -247,6 +247,8 @@ pub(crate) struct FakeHost {
     pub daemon_exe: Option<PathBuf>,
     /// The person's own doze home (`None`: none, never the real one).
     pub person_home: Option<PathBuf>,
+    /// What the system's resolver listing (macOS `scutil --dns`) says after a script (`None`: it cannot be asked).
+    pub listed: Option<Vec<String>>,
 }
 
 impl Host for FakeHost {
@@ -341,6 +343,9 @@ impl Host for FakeHost {
     }
     fn settle(&self) -> std::time::Duration {
         std::time::Duration::ZERO
+    }
+    fn dns_listed(&self) -> Option<Vec<String>> {
+        self.listed.clone()
     }
     fn read_line(&self) -> Option<String> {
         self.answers.borrow_mut().pop_front()

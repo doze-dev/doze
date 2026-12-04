@@ -1,4 +1,4 @@
-// The Lab's tag on a request, for the Live tape and its drawer (slice R3 mounts it): a small `lab` badge whose tooltip says
+// The Lab's tag on a request, for the Live tape and its drawer: a small `lab` badge whose tooltip says
 // which rule touched the request and what it did, and links to the rule. Kept out of the Lab page's chunk so Live can import it
 // without pulling the Lab in.
 import { Link } from "@tanstack/react-router";

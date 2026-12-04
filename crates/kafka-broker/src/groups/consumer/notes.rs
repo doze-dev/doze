@@ -50,7 +50,7 @@ impl ConsumerGroup {
 
     /// A member has joined or heartbeated: a right to DESCRIBE given or taken since last time, or the principal being another
     /// than the one that left the names and the partitions, changes what the member may have, and what it holds of the rest
-    /// goes now (SEC-231). Then its session starts again, and the epoch moves if something changed, or the targets are
+    /// goes now. Then its session starts again, and the epoch moves if something changed, or the targets are
     /// computed if it is time.
     pub(super) fn settle(
         &mut self,

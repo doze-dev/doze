@@ -1,4 +1,4 @@
-//! What the Live tail page keeps of the records it reads (`/tail`, CON-1582): pure, so every rule is a table of cases.
+//! What the Live tail page keeps of the records it reads (`/tail`): pure, so every rule is a table of cases.
 //!
 //! - **Key contains**, **value contains**: a part of the text, letters of either case (`ORD-1` finds `ord-17`). A value in the
 //!   registry's wire format is matched as the JSON its schema reads it as, so `"sku":"A-1"` finds an Avro record.

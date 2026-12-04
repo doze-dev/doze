@@ -22,7 +22,7 @@ const JSON_SCHEMA: &str = r#"{"type":"object","properties":{"sku":{"type":"strin
 const PROTO: &str =
     "syntax = \"proto3\";\npackage shop;\nmessage Payment { string id = 1; int64 cents = 2; }\n";
 
-/// CON-1510 to CON-1513: records framed with the wire header are decoded with their schema in the table and the Sheet
+/// Records framed with the wire header are decoded with their schema in the table and the Sheet
 /// (Avro, JSON Schema, Protobuf), with the subject and version that hold the id; an unknown id and bytes that do not fit say
 /// why; Try encodes without sending; Produce encodes, sends, and the record reads back.
 #[tokio::test]

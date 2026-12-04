@@ -1,5 +1,5 @@
-//! The React console as the binary serves it (slice R0): the bundle, the client routing fallback, the JSON API and its
-//! proof, and the layers in front of all of it. (The server-rendered console that lived under `/classic/` is gone, slice R5.)
+//! The React console as the binary serves it: the bundle, the client routing fallback, the JSON API and its
+//! proof, and the layers in front of all of it.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -128,7 +128,7 @@ async fn the_api_answers_json_only_to_the_consoles_own_fetch() {
         );
         assert_eq!(res.headers()[header::CACHE_CONTROL], "no-store", "{path}");
         assert!(body.starts_with('{'), "{path}: {body}");
-        // No memory figure anywhere (owner, 2026-11-13).
+        // No memory figure anywhere.
         assert!(!body.contains("resident"), "{path}: {body}");
         // Without the header: refused, in JSON.
         let (res, body) = send(&app, plain_get(path)).await;

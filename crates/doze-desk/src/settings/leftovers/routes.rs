@@ -36,9 +36,10 @@ pub fn valid_domain(d: &str) -> bool {
         })
 }
 
-/// Has mDNSResponder read /etc/resolver again (the names crate's `MAC_RELOAD_RESOLVERS`): macOS 27 went on using a
-/// changed folder for minutes until told. Its failure is not the script's.
-const RELOAD_RESOLVERS: &str = "killall -HUP mDNSResponder 2>/dev/null || true";
+/// Has configd, then mDNSResponder, read /etc/resolver again (the names crate's `mac_reload`): configd's own watch of
+/// the folder can die, and a removed route then lingers until an unrelated network event. The HUP's failure is not
+/// the script's.
+const RELOAD_RESOLVERS: &str = "printf 'notify State:/Network/PrivateDNS\\n' | /usr/sbin/scutil\nkillall -HUP mDNSResponder 2>/dev/null || true";
 
 /// The script that removes the routes' resolver files: only valid domains, each quoted, then the system told to read
 /// the folder again. Empty when no domain is valid.
@@ -103,7 +104,7 @@ mod tests {
         let s = route_script(&["shop.test".into(), "x;y".into()]);
         assert_eq!(
             s,
-            "rm -f '/etc/resolver/shop.test'\nkillall -HUP mDNSResponder 2>/dev/null || true"
+            "rm -f '/etc/resolver/shop.test'\nprintf 'notify State:/Network/PrivateDNS\\n' | /usr/sbin/scutil\nkillall -HUP mDNSResponder 2>/dev/null || true"
         );
         assert_eq!(route_script(&["x;y".into()]), "");
     }

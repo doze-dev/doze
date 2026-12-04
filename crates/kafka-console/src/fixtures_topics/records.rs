@@ -1,5 +1,5 @@
-//! The records of the world: the ten newest of `orders`, the read_committed view, the two records of the boards, and a record for
-//! every row of any topic's table.
+//! The records of the world: the ten newest of `orders`, the read_committed view, the binary record and the tombstone,
+//! and a record for every row of any topic's table.
 
 use super::head;
 use crate::fixtures::ADDRESS;
@@ -62,7 +62,7 @@ fn binary_row() -> RecordRow {
     }
 }
 
-/// The ten newest records of `orders`, as the board lists them (the binary one is the ninth).
+/// The ten newest records of `orders` (the binary one is the ninth).
 fn newest() -> Vec<RecordRow> {
     use Standing::{AboveLso, Committed};
     let held: [Case; 4] = [
@@ -160,7 +160,7 @@ fn committed_rows() -> Vec<RecordRow> {
     rows
 }
 
-/// A topic's Messages for `query`: the board that the query calls for.
+/// A topic's Messages for `query`: the rows that the query calls for.
 #[must_use]
 pub fn messages(name: &str, query: MessageQuery, notes: Vec<String>) -> Option<MessagesView> {
     let head = head(name)?;
@@ -283,7 +283,7 @@ pub fn record(name: &str, partition: i32, offset: i64) -> Option<RecordView> {
     match (name, partition, offset) {
         ("orders", 1, 16_050) => return Some(orders_record()),
         ("orders", 2, 16_056) => return Some(binary_record()),
-        // The deletion the Log page of `inventory.levels` links to (slice 9g).
+        // The deletion the Log page of `inventory.levels` links to.
         ("inventory.levels", 0, 36_402) => return Some(tombstone_record()),
         _ => {}
     }

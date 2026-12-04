@@ -1,4 +1,4 @@
-// The Query hooks of the Topics pages (slice R1a). Every page is a snapshot (live-design.md): staleTime Infinity, the
+// The Query hooks of the Topics pages. Every page is a snapshot: staleTime Infinity, the
 // RefreshControl's interval the only timer, keepPreviousData so nothing blanks while a refresh or a filter is in flight.
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { usePollInterval } from "@/lib/refresh";

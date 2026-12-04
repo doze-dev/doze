@@ -1,4 +1,4 @@
-//! The Messages answer past the most a page shows (debt J27): "Older" doubles the page up to 200 records, and from there a
+//! The Messages answer past the most a page shows: "Older" doubles the page up to 200 records, and from there a
 //! `before` cursor (`partition:offset`, comma separated) reads the next 200, partition by partition, until the log's start.
 //! Over a real broker in this process.
 #![allow(

@@ -82,7 +82,7 @@ const FILE: &str = "meta.redb";
 const CACHE_BYTES: usize = 1 << 20;
 
 /// Who could read the database file when it was opened. It holds the SCRAM salts and keys, from which a password can
-/// be guessed offline, so it is made for its owner alone (SEC-193).
+/// be guessed offline, so it is made for its owner alone.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FileMode {
     /// Owner only: as it was made, or already.

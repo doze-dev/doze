@@ -1,4 +1,4 @@
-//! The Log (with the Lab's Compact now), Producers and transaction answers of the Topics API (slice R1a).
+//! The Log (with the Lab's Compact now), Producers and transaction answers of the Topics API.
 
 use axum::extract::{Path, RawQuery, State};
 use axum::http::StatusCode;
@@ -89,7 +89,7 @@ pub struct TxnResponse {
     pub left_ms: i64,
     pub timeout_percent: i64,
     pub timeout: String,
-    /// The groups that committed on the partition it holds back, and how far each is behind (J35).
+    /// The groups that committed on the partition it holds back, and how far each is behind.
     pub readers: Vec<HeldReader>,
     /// The groups whose offsets it staged (AddOffsetsToTxn), as the wire recorder saw them; `None` without a recorder.
     pub staged: Option<Vec<String>>,

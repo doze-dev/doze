@@ -123,7 +123,7 @@ async fn a_topic_the_caller_may_not_describe_or_that_does_not_exist_is_nothing()
     assert!(view.partition_files(&console(), "bad name!").is_none());
 }
 
-/// Home's all-clear (console debt J2): every offline partition of the broker, read from the open writers only.
+/// Home's all-clear: every offline partition of the broker, read from the open writers only.
 #[tokio::test]
 async fn the_offline_partitions_of_the_broker_are_listed_with_their_cause_and_nothing_is_opened() {
     let rig = rig_with(|c| c.acl_default_allow = false);

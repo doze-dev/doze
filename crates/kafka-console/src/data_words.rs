@@ -1,4 +1,4 @@
-//! The words of the Data page (docs/port/data-control.md): each kind of thing on disk, what a topic keeps, the heads-up when
+//! The words of the Data page: each kind of thing on disk, what a topic keeps, the heads-up when
 //! the disk needs someone, what Empty keeps, and what each action did. Rust decides them so the page, Home and the top bar say
 //! them one way.
 

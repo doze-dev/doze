@@ -1,8 +1,7 @@
-//! A group (or a topic) named `.` or `..` over a real broker: its path segment addresses it and never another route. The
-//! 2026-11-13 security audit deleted the offsets of a group named `offsets` by asking for those of a group named `.`, because
-//! the page encoded the name with encodeURIComponent and the browser collapsed `/groups/./offsets/delete`. The page now writes
-//! such a name `!.` (`web/src/api/path.ts`), the server turns it into `%2E` before routing (`app::undot`), and `%2E` decodes to
-//! the name.
+//! A group (or a topic) named `.` or `..` over a real broker: its path segment addresses it and never another route.
+//! Encoded with encodeURIComponent alone, asking to delete the offsets of a group named `.` would delete those of a group
+//! named `offsets`, because the browser collapses `/groups/./offsets/delete`. So the page writes such a name `!.`
+//! (`web/src/api/path.ts`), the server turns it into `%2E` before routing (`app::undot`), and `%2E` decodes to the name.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -99,7 +98,7 @@ async fn a_group_named_dot_or_dot_dot_is_read_and_written_by_its_own_segment_and
         assert_eq!(s, StatusCode::OK, "{segment}: {v}");
     }
     assert_eq!(committed(&app, "offsets").await.len(), 2);
-    // Write: the audit's request. The offsets of `.` go; those of the group named `offsets` stay.
+    // Write: deleting the offsets of `.`. The offsets of `.` go; those of the group named `offsets` stay.
     let (s, form) = call(&app, "GET", "/api/v1/groups/!./offsets/delete", "").await;
     assert_eq!(s, StatusCode::OK, "{form}");
     let (s, done) = call(

@@ -1,4 +1,4 @@
-//! An invariant generator for a consumer group and DESCRIBE rights (SEC-210, SEC-230 to SEC-236), independent of the
+//! An invariant generator for a consumer group and DESCRIBE rights, independent of the
 //! per-source tests: random single requests (consumer-protocol and classic, static instances, member ids another
 //! principal uses, a join parked in the group), with ACL changes, topic changes, expiries and admin leaves between any
 //! two of them. After EVERY event no member shows (its target, its effective names) a topic its LAST PRESENTED rights
@@ -263,7 +263,7 @@ impl World {
     }
 }
 
-/// Seeds of the generator and steps of each. The audit ran 7,000 seeds of 400 steps (52 s) with no violation; 1,000 take about 8 s of a debug
+/// Seeds of the generator and steps of each. 7,000 seeds of 400 steps (52 s) have run with no violation; 1,000 take about 8 s of a debug
 /// build.
 const SEEDS: u64 = 1000;
 const STEPS: usize = 400;

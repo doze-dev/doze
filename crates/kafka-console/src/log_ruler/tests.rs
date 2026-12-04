@@ -24,7 +24,7 @@ fn a_cell_is_as_wide_as_the_offsets_it_spans_and_the_colour_says_what_the_cleane
             Cell::Active
         ]
     );
-    // The last segment is too narrow for a label (as the board draws it) and the first has its two lines.
+    // The last segment is too narrow for a label and the first has its two lines.
     assert_eq!(r.cells[7].label, None);
     assert_eq!(
         r.cells[0].label,
@@ -80,7 +80,7 @@ fn the_markers_sit_where_the_offsets_are_and_the_end_is_drawn_at_the_right_edge(
     assert!((r.marks[1].at - 0.63316).abs() < 1e-4, "{}", r.marks[1].at);
     assert_eq!((r.marks[0].at, r.marks[2].at), (0.0, 1.0));
     assert!(r.marks[2].end);
-    // With a transaction open the two are said together, as the Retention board writes them.
+    // With a transaction open the two are said together, as the Retention page writes them.
     let held = ruler(&log("orders", 0).unwrap());
     assert_eq!(
         held.marks.last().unwrap().label,

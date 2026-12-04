@@ -40,7 +40,7 @@ async fn init_producer_id_with_a_transactional_id_needs_write_on_it() {
 #[tokio::test]
 async fn a_two_phase_commit_needs_that_right_on_the_id_as_well() {
     // KA:1610-1614. Enable2Pc is a version 6 field (served with the unstable versions), and the broker setting
-    // (`transaction.two.phase.commit.enable`) is asked after the rights: on here, so that only the rights decide (SEC-336).
+    // (`transaction.two.phase.commit.enable`) is asked after the rights: on here, so that only the rights decide.
     use kafka_wire::api::{Request, Response};
     let rig = support::rig_with(|c| {
         gx::closed(c);
@@ -96,7 +96,7 @@ async fn add_partitions_needs_write_on_the_id_and_on_the_topic() {
     );
 }
 
-/// SEC-124. From v4 AddPartitionsToTxn is a broker's request (KIP-890): CLUSTER_ACTION on the cluster, or the whole answer is
+/// From v4 AddPartitionsToTxn is a broker's request (KIP-890): CLUSTER_ACTION on the cluster, or the whole answer is
 /// CLUSTER_AUTHORIZATION_FAILED at the top with no transaction in it (KA `authorizeClusterOperation(request,
 /// CLUSTER_ACTION)`, thrown, and `getErrorResponse` of v4 sets the top-level code alone).
 #[tokio::test]
@@ -156,7 +156,7 @@ async fn add_partitions_of_v4_and_later_needs_cluster_action() {
     assert_eq!(top, 0, "a super user");
 }
 
-/// SEC-124. And nothing else: a broker may verify and add for any transactional id and topic, with no WRITE on either; the
+/// And nothing else: a broker may verify and add for any transactional id and topic, with no WRITE on either; the
 /// same caller at v3 (a client's request) is refused for the id.
 #[tokio::test]
 async fn add_partitions_of_v4_and_later_asks_for_no_right_on_the_id_or_the_topic() {

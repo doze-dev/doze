@@ -11,7 +11,7 @@ const NO_SIZE = { size: undefined };
 /** The least the column without a size keeps (px). */
 const FILL_MIN = 120;
 
-/** The width a header needs on one line (CON-808: a header never truncates): its uppercase words at about 9 px a letter (12 px,
+/** The width a header needs on one line (a header never truncates): its uppercase words at about 9 px a letter (12 px,
  * medium, tracked), the cell padding, and the sort arrow's slot. A column the page sized narrower is widened to it, so a page
  * can never cut its own header; a header that is not text (an sr-only label) needs nothing. */
 export function headerWidth(header: unknown, sortable: boolean): number {
@@ -25,7 +25,7 @@ export type DataColumn<T> = ColumnDef<T> & {
   meta?: { numeric?: boolean; mono?: boolean };
 };
 
-/** A table whose layout never depends on its rows (CON-808): fixed column widths, one line per cell with an ellipsis and the
+/** A table whose layout never depends on its rows: fixed column widths, one line per cell with an ellipsis and the
  * whole value on hover (`title`), a sticky header, stable row ids (React keys), numbers right-aligned in tabular figures,
  * a fixed row height, and a virtual body past {@link VIRTUAL_FROM} rows. */
 export function DataTable<T>({ data, columns, rowId, empty, maxHeight = 560, className, "aria-label": ariaLabel, onRowClick, rowHeight = ROW, rowClassName, rowData, anchorTop = false, reserve = false }: { data: T[]; columns: DataColumn<T>[]; rowId: (row: T) => string; empty?: React.ReactNode; maxHeight?: number; className?: string; "aria-label"?: string; onRowClick?: (row: T) => void; /** px; 40 unless a row holds two lines. */ rowHeight?: number; /** A class per row (a new row of a tail is highlighted). */ rowClassName?: (row: T) => string | undefined; /** `data-` attributes per row (the Live tail's topic hue). */ rowData?: (row: T) => Record<`data-${string}`, string | number>; /** A tail: rows prepended at the top do not push the rows on screen (see below). */ anchorTop?: boolean; /** The box is `maxHeight` tall whatever it holds, so nothing below it moves as rows come; with `anchorTop`, a box not yet full scrolls too (a spacer under the rows), so the first rows of a tail glide in like the rest. */ reserve?: boolean }) {
@@ -42,8 +42,8 @@ export function DataTable<T>({ data, columns, rowId, empty, maxHeight = 560, cla
   const shown = virtual ? items.map((i) => ({ row: rows[i.index]!, at: i.index })) : rows.map((row, at) => ({ row, at }));
   const padTop = virtual && items.length ? items[0]!.start : 0;
   const padBottom = virtual && items.length ? v.getTotalSize() - items[items.length - 1]!.end : 0;
-  // A tail prepends rows while the reader is at the top. Pushed down by the new rows, every row on screen would shift (the
-  // audit measured a layout shift of 0.37 to 0.56 in Chromium). Instead the box is scrolled by the height added, in the same
+  // A tail prepends rows while the reader is at the top. Pushed down by the new rows, every row on screen would shift (a
+  // layout shift of 0.37 to 0.56 in Chromium). Instead the box is scrolled by the height added, in the same
   // frame (so nothing on screen moves), then glides back to the top: a scroll, not a shift, and the new rows slide in from
   // above. With reduced motion it returns at once.
   const firstId = rows[0]?.id;
@@ -115,7 +115,7 @@ export function DataTable<T>({ data, columns, rowId, empty, maxHeight = 560, cla
         <tbody>
           {padTop > 0 && <tr aria-hidden style={{ height: padTop }} />}
           {/* aria-rowindex only when the body is virtual (rows missing from the DOM): otherwise a row prepended by a tail would
-              rewrite the index of every row below it (R3, CON-1256). */}
+              rewrite the index of every row below it. */}
           {shown.map(({ row: r, at }) => (
             <tr key={r.id} {...rowData?.(r.original)} id={`r-${r.id}`} data-row={r.id} aria-rowindex={virtual ? at + 2 : undefined} className={cn("group", onRowClick && "cursor-pointer", rowClassName?.(r.original))} style={{ height: rowHeight }} onClick={onRowClick ? () => onRowClick(r.original) : undefined}>
 

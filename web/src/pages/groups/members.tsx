@@ -1,5 +1,5 @@
-// The Members tab, the group's own page (boards group-detail, group-members, group-detail-848, group-rebalancing): the state
-// chooses the layout. A member opens as a Sheet over it (board member-detail), routed by `?member=`.
+// The Members tab, the group's own page: the state (classic, KIP-848, rebalancing) chooses the layout. A member opens as a
+// Sheet over it, routed by `?member=`.
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useGroup } from "@/api/groups";
@@ -292,7 +292,7 @@ function ShareMembers({ v, onOpen }: { v: GroupLagView; onOpen: Open }) {
   );
 }
 
-/** The time left to a deadline, counted down here each tenth of a second with no request (live-design.md, CON-812). */
+/** The time left to a deadline, counted down here each tenth of a second with no request. */
 export function Countdown({ deadline, className }: { deadline: number; className?: string }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {

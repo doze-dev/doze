@@ -7,8 +7,9 @@ sits at about 4 MB of memory when idle on macOS, about 8 MB on Linux.
 This is the standalone build. It has the whole broker: topics, consumer groups (classic and the new protocol),
 transactions, compaction, retention, SASL (PLAIN, SCRAM) and ACLs. It leaves out what the build that doze runs adds
 around the broker: the web console, the schema registry, TLS and the doze module face. To get those, run Kafka through
-doze (https://github.com/doze-dev/doze). Their flags are accepted here and ignored with a warning, so one command line
-works with either build.
+doze (https://github.com/doze-dev/doze). The console and schema registry flags are accepted here and ignored with a
+warning, so one command line works with either build. The TLS flags are refused: a broker asked for TLS never serves in
+the clear.
 
 ## Run it
 

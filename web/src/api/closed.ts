@@ -1,4 +1,4 @@
-// The door to other machines (SEC-250): a console served beyond loopback that only an open broker let start without
+// The door to other machines: a console served beyond loopback that only an open broker let start without
 // --console-unprotected stops answering other machines once the broker has an ACL. Every API answer from then on is 403
 // `CONSOLE_CLOSED_TO_NETWORK`; the first one seen here replaces the whole app with the page that says why (closed-to-network.tsx).
 import { useSyncExternalStore } from "react";

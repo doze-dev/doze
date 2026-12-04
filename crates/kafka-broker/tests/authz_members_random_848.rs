@@ -1,9 +1,9 @@
-//! The invariant of SEC-210 against every source of a member's topics at once: whatever the sequence of topics made,
+//! The DESCRIBE invariant of `authz_regex_848.rs` against every source of a member's topics at once: whatever the sequence of topics made,
 //! DESCRIBE rights granted, denied and lifted, static members replaced by another principal, classic members joining
 //! (and a classic group upgraded), no member of the group is told, shown or left a topic its own principal may not DESCRIBE.
 //! After every step: every assignment every member of the new protocol was given, the partitions it owns, what each
 //! classic member is given by SyncGroup, and what ConsumerGroupDescribe shows of each member (its names and its target).
-//! Super users are exempt and are not among the members. (SEC-235.)
+//! Super users are exempt and are not among the members.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,

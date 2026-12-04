@@ -31,7 +31,7 @@ function row(id: number, count = 1): WireRow {
   };
 }
 
-describe("the tape (CON-1254)", () => {
+describe("the tape", () => {
   test("a new row is prepended and marked fresh; an existing row keeps its object", () => {
     const tape = [row(3), row(2), row(1)];
     const m = merge(tape, [row(5), row(4)]);

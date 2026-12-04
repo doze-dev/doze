@@ -9,7 +9,7 @@ use crate::model::{Span, Teach};
 use crate::validate::Taken;
 
 /// Kafka's documentation string as plain text: tags removed, whitespace collapsed, and no more than the first
-/// sentences that fit in about 300 characters (the full text is in the Config page, slice 9d).
+/// sentences that fit in about 300 characters (the full text is in the Config page).
 #[must_use]
 pub fn plain_doc(doc: &str) -> String {
     let mut text = String::with_capacity(doc.len());

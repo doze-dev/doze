@@ -1,5 +1,4 @@
-//! The registry's own rules, ported from the Go edition's `registry_test.go`, `bounds_test.go`, `limits_exact_test.go`
-//! and `doze_ext_test.go` (the oracle's answers kept).
+//! The registry's own rules: registration, the bounds and exact limits, and doze's extensions.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Barrier};

@@ -4,8 +4,6 @@
 //! the ACLs indexed by resource type for lookup. [`Rules`] is the decision: super users first, then the ACLs
 //! that cover the resource (a DENY wins, then an ALLOW, with Kafka's implications), and the default only for a
 //! resource nothing covers. [`AclFilter`] is what DescribeAcls and DeleteAcls match with.
-//!
-//! The rules and the Kafka source they come from are catalogued in `docs/port/behaviours/security.md`.
 
 pub mod acl;
 pub mod codes;

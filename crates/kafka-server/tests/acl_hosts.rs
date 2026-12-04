@@ -1,4 +1,4 @@
-//! ACL host matching over a real socket, for an IPv4 and an IPv6 client (SEC-17, SEC-222): an ACL's host is compared as text
+//! ACL host matching over a real socket, for an IPv4 and an IPv6 client: an ACL's host is compared as text
 //! with the peer's address as Java's `InetAddress.getHostAddress` writes it, so `127.0.0.1` matches an IPv4 peer and
 //! `0:0:0:0:0:0:0:1` an IPv6 one, and `::1` matches neither. The IPv6 test is skipped (and says so) on a machine with no
 //! IPv6 loopback.

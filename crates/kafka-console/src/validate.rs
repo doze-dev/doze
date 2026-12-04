@@ -108,7 +108,7 @@ pub fn partitions(raw: &str, most: Option<i32>) -> Result<i32, String> {
     }
 }
 
-/// The line under the count when it is not above the partitions there are (the broker refuses both): the board's words.
+/// The line under the count when it is not above the partitions there are (the broker refuses both).
 #[must_use]
 pub fn not_above(wanted: i32, have: i32) -> Option<String> {
     match wanted.cmp(&have) {

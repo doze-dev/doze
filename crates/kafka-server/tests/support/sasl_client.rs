@@ -119,7 +119,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Client<S> {
         self.call(ApiKey::SaslHandshake, 1, &r).await
     }
 
-    /// A SaslHandshake at v0: the tokens after it are raw (SEC-401).
+    /// A SaslHandshake at v0: the tokens after it are raw.
     pub(crate) async fn handshake_v0(
         &mut self,
         mechanism: &'static str,

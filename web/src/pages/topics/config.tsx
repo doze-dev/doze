@@ -1,7 +1,7 @@
-// The Config tab of a topic (board topic-config): every config the broker lists, grouped, with its value, where it comes
+// The Config tab of a topic: every config the broker lists, grouped, with its value, where it comes
 // from, Kafka's first sentence and when a change counts. The filter and the chips are in the address; "Where from" and
 // "Kafka's text" open in place (Collapsibles: no navigation, the scroll stays). Edit and Reset are Dialogs routed by
-// `?edit=` and `?reset=`. A snapshot with no refresh control (live-design.md: Config is "Snapshot, no control").
+// `?edit=` and `?reset=`. A snapshot with no refresh control.
 import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { CheckIcon, ChevronDownIcon, InfoIcon, MinusIcon, MoreHorizontalIcon, SearchIcon, SlidersHorizontalIcon, XIcon } from "lucide-react";
 import { lazy, Suspense, useMemo, useRef, useState } from "react";
@@ -260,7 +260,7 @@ export function sourceFigures(rows: ConfigRowView[]): Figure[] {
   return out;
 }
 
-/** The route component of `/topics/$topic/config` (R1a's frame around it). */
+/** The route component of `/topics/$topic/config` (the topic's frame around it). */
 export function TopicConfigPage() {
   const { topic } = useParams({ from: "/topics/$topic/config" });
   return <TopicConfigTab topic={topic} />;
@@ -300,7 +300,7 @@ export function TopicConfigTab({ topic }: { topic: string }) {
   return (
     <div data-testid="config-tab">
       {/* Where the values come from, as labelled figures that add up to the whole (every source counted; no sentence with
-          numbers in it, CON-805). */}
+          numbers in it). */}
       <div className="mb-5 min-h-[46px]" data-testid="config-sources">
         {tab ? <Figures figures={sourceFigures(tab.rows)} aria-label="Where the values come from" /> : <Skeleton className="h-[46px] w-2/3" />}
       </div>

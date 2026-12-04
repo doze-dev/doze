@@ -1079,7 +1079,7 @@ public class Interop {
     /**
      * Commits while the group moves: records flow, members join and leave, each commits asynchronously after every poll and
      * synchronously when partitions are taken from it. A commit in flight when the coordinator moves the member to a new
-     * epoch arrives at an older one (KIP-1251, doze G848-10), and a commit made while partitions are being revoked is at
+     * epoch arrives at an older one (KIP-1251), and a commit made while partitions are being revoked is at
      * the epoch before the revocation is acknowledged. Every one must be taken: no commit error, and no record read twice.
      */
     static String rebalanceCommits(boolean kip848) throws Exception {
@@ -1466,7 +1466,7 @@ public class Interop {
     /**
      * Makes (or deletes) a user's two SCRAM credentials, one request each: a KRaft broker (Kafka 4, and doze at every major)
      * keys a request's alterations by user name alone, so two for one user in a request are DUPLICATE_RESOURCE
-     * (ScramControlManager.alterCredentials; security.md).
+     * (ScramControlManager.alterCredentials).
      */
     static void scramBoth(Admin a, String user, String pw, boolean delete) throws Exception {
         for (var m : List.of(ScramMechanism.SCRAM_SHA_256, ScramMechanism.SCRAM_SHA_512)) {

@@ -15,8 +15,7 @@ import (
 
 // BinaryEnv names the doze-kafka binary the scenarios run against, as a process.
 // The binary is any implementation of doze-kafka's command line that honours the
-// test knobs below (the Rust edition reads them in every build; see
-// docs/port/oracle.md).
+// test knobs below (the Rust edition reads them in every build).
 const BinaryEnv = "CONFORMANCE_BIN"
 
 // processTarget is a doze-kafka binary run as a child process over a data

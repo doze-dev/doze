@@ -7,8 +7,8 @@ package main
 // password), the user configured at start cannot be taken over, and the credentials are deleted one mechanism at a
 // time, each deletion refusing the next login with that mechanism in every library.
 //
-// The broker of run.sh -sasl has one user, alice, and no ACLs, so alice (the admin here) may manage users: the open-broker
-// posture of the catalogue (SEC-D51).
+// The broker of run.sh -sasl has one user, alice, and no ACLs, so alice (the admin here) may manage users, as any logged-in
+// user may on an open broker.
 
 import (
 	"context"

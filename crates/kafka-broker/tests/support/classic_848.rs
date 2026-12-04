@@ -1,5 +1,5 @@
 //! Classic members (JoinGroup, SyncGroup, Heartbeat) put to a broker as a given caller, for the tests of what a consumer
-//! group tells them (SEC-231, SEC-234). Included with `#[path = "support/classic_848.rs"] mod classic;` after `mod support;`
+//! group tells them. Included with `#[path = "support/classic_848.rs"] mod classic;` after `mod support;`
 //! and `gx`.
 #![allow(
     unreachable_pub,

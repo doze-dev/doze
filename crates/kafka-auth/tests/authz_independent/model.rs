@@ -2,7 +2,7 @@
 //! `findResult` and `MatchingRuleBuilder`, and of `Authorizer.authorizeByResourceType`: Java UTF-16 strings, the ACLs in a
 //! sorted set (resource type, name in REVERSE, pattern type, operation, principal, host, permission) walked from an
 //! exemplar. Written apart from `authz_model/model.rs` (a different reading of the same source, by a different hand).
-//! A case in which Kafka itself throws (see SEC-D81) is returned as `Err` and is not compared.
+//! A case in which Kafka itself throws is returned as `Err` and is not compared.
 
 use std::cmp::Ordering;
 use std::collections::HashSet;

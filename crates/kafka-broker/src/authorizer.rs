@@ -23,7 +23,7 @@ pub(crate) use self::rights::{TopicRights, permits};
 pub(crate) struct Authorizer {
     set: ArcSwap<AclSet>,
     rules: Arc<Rules>,
-    /// How many ACLs are in force, sent after each change is in force: the console's door watches it (SEC-250).
+    /// How many ACLs are in force, sent after each change is in force: the console's door watches it.
     count: tokio::sync::watch::Sender<usize>,
 }
 

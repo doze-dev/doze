@@ -56,7 +56,7 @@ fn a_file_that_cannot_be_used_stops_the_start_naming_both_flags_and_no_key_bytes
 #[test]
 fn a_key_file_others_can_read_is_warned_about_and_a_private_one_is_not() {
     use std::os::unix::fs::PermissionsExt;
-    // SEC-193: the fixture is copied, so that its mode in the repository is not what the test depends on.
+    // The fixture is copied, so that its mode in the repository is not what the test depends on.
     let dir = std::env::temp_dir().join(format!("doze-kafka-tlskey-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let key = dir.join("key.pem");
@@ -79,7 +79,7 @@ fn a_key_file_others_can_read_is_warned_about_and_a_private_one_is_not() {
 
 #[test]
 fn tls_alone_refuses_a_console_on_the_network_unless_unprotected() {
-    // SEC-243: Kafka on every interface, TLS on, nothing else: the plain-HTTP console would hand out what TLS keeps.
+    // Kafka on every interface, TLS on, nothing else: the plain-HTTP console would hand out what TLS keeps.
     let (cert, key) = (fixture("ec-chain.pem"), fixture("ec-key-pkcs8.pem"));
     let flags = [
         "--tls-cert",

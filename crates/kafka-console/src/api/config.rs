@@ -1,9 +1,8 @@
-//! The Config tab of a topic in the React console (slice R1b): every config with the words Rust decides for it, the edit
+//! The Config tab of a topic in the React console: every config with the words Rust decides for it, the edit
 //! dialog (one value, a list, the two compaction lags), Check (`validate_only`) and Save, and Reset. The same gathers as
 //! the classic Config pages (`gather/config*.rs`), the same IncrementalAlterConfigs, the same refusal words.
 //!
-//! The "Where from" places and the group ledes are said here rather than borrowed from `pages/config`, which slice R5
-//! removes with the rest of the page layer.
+//! The "Where from" places and the group ledes are said here.
 
 use axum::Router;
 use axum::extract::{Path, State};

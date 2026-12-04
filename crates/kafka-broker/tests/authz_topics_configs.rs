@@ -1,4 +1,4 @@
-//! DescribeConfigs, AlterConfigs and IncrementalAlterConfigs under ACLs (slice 8d-1). Every row is from the Kafka 4.3.1
+//! DescribeConfigs, AlterConfigs and IncrementalAlterConfigs under ACLs. Every row is from the Kafka 4.3.1
 //! source, not from a recording: `ConfigHelper.scala` `handleDescribeConfigsRequest` (49-80),
 //! `ConfigAdminManager.scala` `preprocess` (100-160, 209-261), `ControllerApis.scala` `authorizeAlterResource` (472-495),
 //! `handleLegacyAlterConfigs` (497-554) and `handleIncrementalAlterConfigs` (715-794).
@@ -70,7 +70,7 @@ async fn describe_configs_answers_the_refused_resources_after_the_others_with_no
             .iter()
             .map(|x| (x.resource_type, x.resource_name.to_string(), x.error_code))
             .collect();
-        // Authorized first, in the order asked: the topic and the group (whose share configs are described, SEC-327); then
+        // Authorized first, in the order asked: the topic and the group (whose share configs are described); then
         // those refused.
         assert_eq!(
             shape,

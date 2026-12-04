@@ -1,4 +1,4 @@
-//! SEC-400 (was SEC-D82): a check looks up the prefixes of the name, it does not scan the PREFIXED ACLs of the
+//! A check looks up the prefixes of the name, it does not scan the PREFIXED ACLs of the
 //! type. The two model tests (`authz_model`, `authz_independent`) hold the answers; these hold the cost and the
 //! edges of the lookup by length.
 

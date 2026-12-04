@@ -156,7 +156,7 @@ fn the_broker_listens_where_doze_grants_and_advertises_the_address_clients_dial(
 }
 
 /// The registry is routed by a name of its own (`registry.events.shop.doze`): the broker must answer to it, or every
-/// request through the front door is refused (found running the module behind the Rust daemon's names, D2).
+/// request through the front door is refused (found running the module behind the Rust daemon's names).
 #[test]
 fn the_registry_answers_to_the_name_doze_routes_it_by() {
     let a = broker_args(&instance(""), &spec(), true, true).unwrap();

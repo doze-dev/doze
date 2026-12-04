@@ -1,6 +1,6 @@
-//! The console's door to other machines, decided on every request (SEC-250).
+//! The console's door to other machines, decided on every request.
 //!
-//! The start-up rule (SEC-188) lets a console be served beyond loopback without `--console-unprotected` only in front of a
+//! The start-up rule lets a console be served beyond loopback without `--console-unprotected` only in front of a
 //! broker that nothing guards: no SASL, no TLS, no ACL, Kafka itself on the network. Of those, only the ACLs can change while
 //! the broker runs, so the rule is held for the life of the process here: while the broker has any ACL, such a console answers
 //! no API request from another machine (403 `CONSOLE_CLOSED_TO_NETWORK`), ends the tails it is serving to one, and still serves

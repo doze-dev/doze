@@ -235,6 +235,7 @@ impl Module for Ferret {
             ready: Some(ready),
             hooks: vec![],
             stop: Some(StopHow::Terminate),
+            stop_grace_ms: None,
         };
         Ok(Plan {
             processes: vec![postgres, ferretdb],

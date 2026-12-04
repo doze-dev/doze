@@ -8,7 +8,7 @@
 // The cache is $DOZE_INTEROP_CACHE/java, else ~/.cache/doze-interop/java. A jar already there is checked again, not
 // trusted; one whose bytes do not match is fetched again, and a download that does not match is an error.
 //
-// The checksums were taken on 2026-11-15: each jar was downloaded and its SHA-1 checked against Maven Central's
+// To take the checksums, each jar was downloaded and its SHA-1 checked against Maven Central's
 // .sha1 file (all matched); kafka-clients 4.4.0 and lz4-java 1.11.2 also have a .sha256 there, which matched the
 // SHA-256 below. The dependency versions are the ones each kafka-clients POM names at runtime scope, with two
 // exceptions, both for Apple Silicon (darwin aarch64), on which the run is made:
@@ -52,7 +52,7 @@ const sets: Record<string, Jar[]> = {
   ],
 };
 
-// kafka-clients 3.9.1 for tools/old-profiles-oracle/Probe.java (debt K2, 2026-11-19): the last client that writes every version
+// kafka-clients 3.9.1 for tools/old-profiles-oracle/Probe.java: the last client that writes every version
 // Kafka 1.1, 2.8 and 3.9 serve, v0 included, and builds message sets of format v0 and v1. Its SHA-1 matched Maven Central's
 // .sha1 (86ca0799...). The compression libraries are the 4.4.0 set's: the same packages, and the ones with a darwin aarch64 library.
 sets["3.9"] = [
@@ -60,7 +60,7 @@ sets["3.9"] = [
   ...sets["4"].slice(1),
 ];
 
-// Kafka Streams 4.4.0 for Streams.java, checked against Maven Central's .sha1 and .sha256 on 2026-11-18. Its POM also names
+// Kafka Streams 4.4.0 for Streams.java, checked against Maven Central's .sha1 and .sha256. Its POM also names
 // rocksdbjni (72 MB) and Jackson; the word count keeps its state in memory and loads neither, so they are not fetched.
 sets["streams"] = [
   ...sets["4"],

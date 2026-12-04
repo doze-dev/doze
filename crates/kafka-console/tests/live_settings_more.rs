@@ -24,7 +24,7 @@ fn least(key: &str) -> Option<i64> {
 }
 use support_access::{alter, seeded};
 
-/// CON-569: the rule the dialog teaches is the one the broker holds: the least value is taken and one less is refused.
+/// The rule the dialog teaches is the one the broker holds: the least value is taken and one less is refused.
 #[tokio::test]
 async fn the_rule_the_dialog_teaches_is_the_rule_the_broker_holds() {
     let w = seeded("set-rule").await;

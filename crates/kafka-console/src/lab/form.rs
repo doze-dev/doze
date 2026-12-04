@@ -16,7 +16,7 @@ const MOST_TEXT: usize = 249;
 /// The most hits a rule may be asked to stop after.
 const MOST_HITS: u32 = 1_000_000;
 
-/// The APIs the forms offer: the board's two.
+/// The APIs the forms offer: two.
 pub const APIS: [(&str, &str, ApiKey); 2] = [
     ("produce", "Produce", ApiKey::Produce),
     ("fetch", "Fetch", ApiKey::Fetch),
@@ -45,7 +45,7 @@ pub fn fields_of(f: &[(String, String)]) -> LabFields {
     }
 }
 
-/// The form as it opens for a kind of rule: the board's own defaults.
+/// The form as it opens for a kind of rule: its defaults.
 #[must_use]
 pub fn blank(kind: LabKind) -> LabFields {
     let mut f = LabFields {

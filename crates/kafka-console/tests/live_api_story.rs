@@ -1,6 +1,6 @@
-//! The Story API of a group over a real broker in the same process, with real members (the rules CON-606, CON-612, CON-615,
-//! CON-616 and CON-617 that drove the server-rendered Story before R5): the generations newest first from the ring, what the
-//! ring keeps and when it is full, a quiet story, a caller that may not describe the group, and group ids that are hostile.
+//! The Story API of a group over a real broker in the same process, with real members: the generations newest first from
+//! the ring, what the ring keeps and when it is full, a quiet story, a caller that may not describe the group, and group
+//! ids that are hostile.
 #![allow(
     clippy::too_many_lines,
     clippy::unwrap_used,
@@ -91,7 +91,7 @@ fn generations(v: &Value) -> &Vec<Value> {
     v["generations"].as_array().unwrap()
 }
 
-/// CON-606: the Story is the group's generations, newest first, each with its cause, who (and the client's clipped reason),
+/// The Story is the group's generations, newest first, each with its cause, who (and the client's clipped reason),
 /// the members before and after, how long it took to settle, what each member held and how long it lasted; the causes with
 /// how often each happened; the flapping verdict; another group that rebalances rarely, for contrast.
 #[tokio::test]
@@ -167,7 +167,7 @@ async fn the_story_is_the_generations_newest_first_from_the_ring() {
     w.stop().await;
 }
 
-/// CON-612: the Story says what the ring is: 200 events per group, emptied at a restart; when it is full the oldest
+/// The Story says what the ring is: 200 events per group, emptied at a restart; when it is full the oldest
 /// generations are gone and the answer says so (`full`, and the oldest generation it holds is not the first).
 #[tokio::test]
 async fn the_story_says_what_the_ring_keeps_and_when_it_is_full() {
@@ -213,7 +213,7 @@ async fn the_story_says_what_the_ring_keeps_and_when_it_is_full() {
     w.stop().await;
 }
 
-/// CON-615: a group id is hostile input: it is one path segment, percent-encoded, and comes back as the same JSON text; an
+/// A group id is hostile input: it is one path segment, percent-encoded, and comes back as the same JSON text; an
 /// id that is no group is the 404 of no group, and nothing is echoed as anything but text.
 #[tokio::test]
 async fn a_hostile_group_id_is_text_on_the_story() {
@@ -244,7 +244,7 @@ async fn a_hostile_group_id_is_text_on_the_story() {
     w.stop().await;
 }
 
-/// CON-616: the Story of a group the caller may not DESCRIBE is the 404 of a group that is not there; nothing of it leaks.
+/// The Story of a group the caller may not DESCRIBE is the 404 of a group that is not there; nothing of it leaks.
 #[tokio::test]
 async fn a_caller_who_may_not_describe_the_group_is_told_no_group_not_that_it_has_a_story() {
     use kafka_auth::Principal;
@@ -265,7 +265,7 @@ async fn a_caller_who_may_not_describe_the_group_is_told_no_group_not_that_it_ha
     w.stop().await;
 }
 
-/// CON-617: a group with one rebalance and nothing since is a quiet story: stable, one generation, none forming, in memory
+/// A group with one rebalance and nothing since is a quiet story: stable, one generation, none forming, in memory
 /// (what the page's `quiet` reads), its only cause the join.
 #[tokio::test]
 async fn a_group_with_one_rebalance_and_nothing_since_has_a_quiet_story() {

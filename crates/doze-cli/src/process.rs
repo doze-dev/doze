@@ -94,6 +94,10 @@ impl Host for Process {
         }
     }
 
+    fn dns_listed(&self) -> Option<Vec<String>> {
+        doze_names::trust_store::listed_domains()
+    }
+
     fn privileged(&self, plan: &Plan, prompt: bool) -> Result<(), Refused> {
         crate::machine::run_as_root(plan, prompt)
     }

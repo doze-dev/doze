@@ -1,4 +1,4 @@
-//! The console's start-up in the binary, the audit's fixes (A6, A10, A11, A12, A21 to A29): the banner through the binary, the
+//! The console's start-up in the binary: the banner through the binary, the
 //! address bound before anything is created, a flag that is not a boolean, a console that says it is off, the descriptor budget,
 //! and a process that cannot hang a test.
 
@@ -85,7 +85,7 @@ fn a_console_address_that_cannot_be_bound_stops_the_start_before_anything_is_cre
         said.contains("the console address cannot be used"),
         "{said}"
     );
-    // SEC-247: before anything is opened. Not the directory, not the lock file in it.
+    // Before anything is opened. Not the directory, not the lock file in it.
     assert!(
         !data.exists(),
         "the data directory was created before the address was refused: {:?}",

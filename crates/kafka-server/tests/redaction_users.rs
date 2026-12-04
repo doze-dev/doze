@@ -1,4 +1,4 @@
-//! SEC-178: the password behind a user made over the API, the salted password the client sends for it, and the keys the
+//! The password behind a user made over the API, the salted password the client sends for it, and the keys the
 //! broker derives from that appear nowhere a person could read them, at any log level.
 //!
 //! A test binary of its own, with one test, so that the logging it installs is the process's.

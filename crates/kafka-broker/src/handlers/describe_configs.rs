@@ -270,7 +270,7 @@ fn group_entry(
 
 fn broker_entry(v: &View, cluster: bool, req: &DescribeConfigsRequest) -> Config {
     let mut c = Config::default();
-    // A config of an UNKNOWN type is sensitive: its value is never shown, here or in a synonym (SEC-402).
+    // A config of an UNKNOWN type is sensitive: its value is never shown, here or in a synonym.
     let sensitive = v.kind == view::UNKNOWN;
     c.name = text(v.name);
     c.value = (!sensitive).then(|| text(&v.value));

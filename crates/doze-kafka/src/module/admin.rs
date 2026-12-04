@@ -1,7 +1,7 @@
-//! What the app shows of a running broker and can do to it, as the Go module had it: topics with their partitions and
+//! What the app shows of a running broker and can do to it: topics with their partitions and
 //! messages (a rate the host works out from the running total), consumer groups with their lag, a tail of the
 //! selected topic, and one action, produce a message. The web console is doze-kafka's own, on the `console` listener;
-//! the app can open it (`web_url`), which it could not with the Go module.
+//! the app can open it (`web_url`).
 
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -247,7 +247,7 @@ fn column(key: &str, title: &str, role: &str, right: bool) -> Column {
     }
 }
 
-/// The console layout: the Go module's three panels, and the web console the app can open.
+/// The console layout: its three panels, and the web console the app can open.
 pub(crate) fn console() -> ConsoleSpec {
     ConsoleSpec {
         panels: vec![

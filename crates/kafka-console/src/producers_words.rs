@@ -1,5 +1,5 @@
-//! The sentences of the Producers and transaction pages. Pure: a table of cases tests each. The wording is the boards'
-//! (`topic-producers`, `txn-open`, `txn-holding`); every number is one the broker read.
+//! The sentences of the Producers and transaction pages. Pure: a table of cases tests each. Every number is one
+//! the broker read.
 
 use crate::format::{clock, number, span_ms};
 use crate::model::{Span, TxnPart, TxnRow, TxnView};
@@ -8,7 +8,7 @@ fn t(s: impl Into<String>) -> Span {
     Span::text(s)
 }
 
-/// A transaction's timeout as the boards write it: whole seconds up to two minutes (`60 s`), else in the two largest units.
+/// A transaction's timeout as the pages write it: whole seconds up to two minutes (`60 s`), else in the two largest units.
 #[must_use]
 pub fn timeout_text(ms: i64) -> String {
     if ms > 0 && ms % 1000 == 0 && ms <= 120_000 {

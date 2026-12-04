@@ -8,7 +8,7 @@ import type { Tok } from "./Tok";
  */
 export type CreateRefused = { draft: Draft, refusal: Refusal, 
 /**
- * Other refusals CreateTopics can give, each with Kafka's code (the card of the board).
+ * Other refusals CreateTopics can give, each with Kafka's code.
  */
 request: Array<Array<[Tok, string]>>, answer: Array<Array<[Tok, string]>>, 
 /**

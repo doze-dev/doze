@@ -1,6 +1,6 @@
 //! The Settings answer's three facts that wait on other sources (the clients the recorder heard, the cleaner's last round, the
-//! soonest expiry of a group's offsets), over a real broker in this process: with no source it names none and invents none
-//! (CON-583), and with one it names what the broker holds.
+//! soonest expiry of a group's offsets), over a real broker in this process: with no source it names none and invents none,
+//! and with one it names what the broker holds.
 #![allow(
     clippy::too_many_lines,
     clippy::unwrap_used,
@@ -41,7 +41,7 @@ fn offsets_note(v: &Value) -> String {
         .to_owned()
 }
 
-/// CON-583: without a recorder no client is named, with no round put in place none is made up, and with no group's commit no
+/// Without a recorder no client is named, with no round put in place none is made up, and with no group's commit no
 /// expiry is named; then, given each, the answer names it (so the empty answer is the sources', not a page that never fills).
 #[tokio::test]
 async fn without_a_recorder_or_a_round_the_settings_answer_names_none() {

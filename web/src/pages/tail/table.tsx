@@ -1,4 +1,4 @@
-// The Live tail's merged stream as a DataTable (CON-808, CON-1583): fixed columns, a stable key per record, the topic's colour
+// The Live tail's merged stream as a DataTable: fixed columns, a stable key per record, the topic's colour
 // on each row; the headers a click away, a menu per row to open the record or copy it as a command that writes it again.
 import { useQueryClient } from "@tanstack/react-query";
 import { CopyIcon, EllipsisIcon, PanelRightOpenIcon, TagsIcon, TerminalIcon } from "lucide-react";

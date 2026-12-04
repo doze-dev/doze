@@ -118,9 +118,8 @@ fn the_input_the_fuzzer_found_allocates_nothing_much() {
 }
 
 /// A count the buffer *can* hold is still a lie when each element is far bigger than the bytes that
-/// describe it. A first version of the patch reserved one element per byte left, which an audit measured
-/// at 76 times the body for Metadata; the reservation is now capped, so the decoder only ever holds what
-/// it has really decoded.
+/// describe it. Reserving one element per byte left would hold 76 times the body for Metadata; the
+/// reservation is capped, so the decoder only ever holds what it has really decoded.
 #[test]
 fn a_count_equal_to_the_bytes_left_allocates_about_the_body() {
     let _turn = serial();

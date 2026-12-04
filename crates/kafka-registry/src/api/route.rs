@@ -59,7 +59,7 @@ const fn def(method: &'static str, pattern: &'static str, route: Route) -> Route
     }
 }
 
-/// Every route served, in the order the ledger lists them (docs/port/behaviours/registry.md).
+/// Every route served.
 pub const ROUTES: &[RouteDef] = &[
     def("GET", "/", Route::Root),
     def("GET", "/contexts", Route::Contexts),

@@ -1,4 +1,4 @@
-//! A batch cleaning has thinned spans the offsets it had, whatever records are left in it (CMP-6): the offset after it
+//! A batch cleaning has thinned spans the offsets it had, whatever records are left in it: the offset after it
 //! is its base plus its last offset delta plus one, not its base plus the records it holds. Each test lays down a log
 //! with such a batch where a part of the log works out what comes after a batch, on the files as cleaning leaves them.
 

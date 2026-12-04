@@ -1,4 +1,4 @@
-//! The Messages tail of the Topics API (slice R1a, CON-1104): server-sent events, server-paced, resumable.
+//! The Messages tail of the Topics API: server-sent events, server-paced, resumable.
 
 use std::collections::HashSet;
 use std::convert::Infallible;
@@ -60,7 +60,7 @@ impl Follow {
     }
 }
 
-/// `GET /api/v1/tail/messages?topic=&pace=&since=&partition=&isolation=`: the Messages tail (CON-809), server-paced
+/// `GET /api/v1/tail/messages?topic=&pace=&since=&partition=&isolation=`: the Messages tail, server-paced
 /// (`pace` seconds between looks, 1 to 30) and coalesced: an event only when a look found new rows, its `id` the cursor
 /// to resume from (`Last-Event-ID` on a reconnect, else `since`), so a reconnect brings what it missed and nothing twice.
 pub(super) async fn tail_messages(

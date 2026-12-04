@@ -1,6 +1,6 @@
 //! The allowed-hosts guard: which `Host` headers an HTTP listener of this broker answers to.
 //!
-//! It is the defence against DNS rebinding. The console (Phase 9) is unauthenticated on loopback, and a web page
+//! It is the defence against DNS rebinding. The console is unauthenticated on loopback, and a web page
 //! cannot read it directly; but a page whose own DNS name is answered first with the attacker's server and then
 //! with `127.0.0.1` can, because the browser sees one origin all along. What the page cannot do is make the
 //! browser send a `Host` that names something the attacker does not control. So a listener answers only to
@@ -8,7 +8,7 @@
 //! those are always allowed and reaching the console by a LAN address keeps working.
 //!
 //! This guards the HTTP listeners only: Kafka's own protocol has no `Host` header. Nothing is mounted on it yet.
-//! Unlike the Go edition there is no special case for the `.doze` zone: a name the operator needs is listed.
+//! There is no special case for the `.doze` zone: a name the operator needs is listed.
 //!
 //! The rules, all of them strict because a refusal costs a flag and an acceptance costs the defence:
 //! - An IPv4 literal, an IPv6 literal in brackets (`[::1]`), `localhost` and any name under it are allowed, and so

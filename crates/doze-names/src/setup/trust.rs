@@ -398,5 +398,9 @@ pub(crate) fn cleanup_after(home: &Path) {
 mod tests;
 
 #[cfg(test)]
+#[path = "trust_routes_tests.rs"]
+mod routes_tests;
+
+#[cfg(test)]
 #[path = "trust_homes_tests.rs"]
 mod homes_tests;

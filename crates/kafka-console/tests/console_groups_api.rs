@@ -1,4 +1,4 @@
-//! The Groups API of the React console (slice R2) over the fixtures: what each page reads, and the three writes with Kafka's
+//! The Groups API of the React console over the fixtures: what each page reads, and the three writes with Kafka's
 //! refusal in its own name and words, the console's reading of it, and the proof a write needs.
 #![allow(
     clippy::unwrap_used,

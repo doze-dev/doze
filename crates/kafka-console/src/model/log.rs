@@ -219,7 +219,7 @@ pub struct LogOther {
     pub link: LogOtherLink,
 }
 
-/// Which of the four boards a log is in.
+/// Which of the four states a log is in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
@@ -261,7 +261,7 @@ pub struct LogView {
 }
 
 impl LogView {
-    /// The board this log is in, by its data.
+    /// The state this log is in, by its data.
     #[must_use]
     pub fn state(&self) -> LogState {
         if self.never_written

@@ -1,4 +1,4 @@
-//! Avro binary to JSON and back, as the Go edition's console showed and sent it (hamba/avro and Avro's JSON encoding): a
+//! Avro binary to JSON and back, as the console shows and sends it (Avro's JSON encoding): a
 //! union's value tagged with its branch (`{"string": "x"}`, null as `null`), bytes and fixed as one character a byte.
 //! Logical types are their underlying type (a `timestamp-millis` is the long). A field left out of a value to encode takes
 //! its default; a union is tried branch by branch when its value is not tagged.

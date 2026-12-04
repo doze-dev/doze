@@ -1,4 +1,4 @@
-//! The JSON API of the Schemas pages (slice 10d): the subjects, one subject with its versions, a version's schema laid out,
+//! The JSON API of the Schemas pages: the subjects, one subject with its versions, a version's schema laid out,
 //! its references both ways, its levels, where it is used, and the diff of two versions. Every answer comes from the
 //! registry in this process ([`crate::schemas::Schemas`]); none goes over HTTP to the address the registry serves. With no
 //! registry each answers `SCHEMAS_OFF` (the page says why from `GET /api/v1/schemas`, which always answers).

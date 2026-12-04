@@ -1,8 +1,8 @@
-//! Empty a topic from its own page (CON-1590): every record of every partition up to its high watermark, in one DeleteRecords
+//! Empty a topic from its own page: every record of every partition up to its high watermark, in one DeleteRecords
 //! call (offset -1, as `kafka-delete-records.sh` sends), the topic kept with its id, configs and partitions. What the dialog
 //! shows (the view, read by `gather::empty_records`) and its words, made here so the API says them one way.
 //!
-//! Not the Data page's Empty (CON-1519), which is the broker's own action: it removes the segments at once and works on a
+//! Not the Data page's Empty, which is the broker's own action: it removes the segments at once and works on a
 //! compacted topic too. DeleteRecords moves each log start; a topic whose cleanup.policy is only `compact` refuses it with
 //! POLICY_VIOLATION, as Kafka does, and the dialog says so before the button and points at the Data page.
 

@@ -1,4 +1,4 @@
-// Delete topic (boards topic-delete, topic-deleted): what goes, who uses it, the name typed to confirm. When the broker
+// Delete topic: what goes, who uses it, the name typed to confirm. When the broker
 // took it the topic's page is gone, so the dialog leaves for the topics list and says what was deleted there.
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";

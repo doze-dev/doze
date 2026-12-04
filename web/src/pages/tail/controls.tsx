@@ -1,4 +1,4 @@
-// The controls of the Live tail page (CON-1580 to CON-1584): what to follow (names and patterns), where to start, the filters
+// The controls of the Live tail page: what to follow (names and patterns), where to start, the filters
 // the server applies, Pause, the speed, the connection, and the chips that say what is on (each topic with its colour and its
 // rate). One layout that never moves: every slot that comes and goes is reserved.
 import { FilterIcon, PauseIcon, PlayIcon, XIcon } from "lucide-react";
