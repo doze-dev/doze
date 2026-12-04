@@ -14,7 +14,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { number } from "@/lib/format";
 
 /** The verdict and the Run button for one partition; `onDone` after a round ran. */
-export function CompactNowBody({ topic, partition, onDone, footer = true }: { topic: string; partition: number; onDone?: () => void; footer?: boolean }) {
+export function CompactNowBody({ topic, partition, onDone }: { topic: string; partition: number; onDone?: () => void }) {
   const qc = useQueryClient();
   const q = useLabCompact(topic, partition, true);
   const v = q.data;
@@ -87,25 +87,16 @@ export function CompactNowBody({ topic, partition, onDone, footer = true }: { to
           {refused}
         </p>
       )}
-      {footer && (
-        <DialogFooter>
-          <DialogClose asChild>
-            <Button type="button" variant="outline">
-              Cancel
-            </Button>
-          </DialogClose>
-          <Button disabled={busy || !!blocked} onClick={() => void run()} data-testid="compact-run">
-            <BrushCleaningIcon /> {busy ? "Cleaning…" : "Run the cleaner now"}
+      <DialogFooter>
+        <DialogClose asChild>
+          <Button type="button" variant="outline">
+            Cancel
           </Button>
-        </DialogFooter>
-      )}
-      {!footer && (
-        <div className="flex justify-end border-t pt-4">
-          <Button disabled={busy || !!blocked} onClick={() => void run()} data-testid="compact-run">
-            <BrushCleaningIcon /> {busy ? "Cleaning…" : "Run the cleaner now"}
-          </Button>
-        </div>
-      )}
+        </DialogClose>
+        <Button disabled={busy || !!blocked} onClick={() => void run()} data-testid="compact-run">
+          <BrushCleaningIcon /> {busy ? "Cleaning…" : "Run the cleaner now"}
+        </Button>
+      </DialogFooter>
     </div>
   );
 }
