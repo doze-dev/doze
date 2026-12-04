@@ -1,0 +1,123 @@
+//! The front's own splice (an instance doze fronts that takes no hand-off): each connection counted once while it
+//! lasts, against a TCP backend and a unix-socket one, however the client ends. The control for the hand-off's counts
+//! (doze-module-host's `hands`), which were what leaked.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+use super::splice;
+use doze_engine::{Engine, ProcessSpec, Service};
+use std::path::PathBuf;
+use std::time::Duration;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
+
+fn temp(tag: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("dzf-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    d
+}
+
+/// An engine declaring `db` (never started: a hold counts against a declaration).
+fn engine(dir: &std::path::Path) -> Engine {
+    Engine::builder("t", dir)
+        .service(Service::process("db", ProcessSpec::new(["true"], dir)))
+        .build()
+        .unwrap()
+}
+
+fn conns(e: &Engine) -> u32 {
+    e.get("db").unwrap().conns
+}
+
+async fn settles(e: &Engine, want: u32) -> u32 {
+    for _ in 0..200 {
+        if conns(e) == want {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    conns(e)
+}
+
+/// Echoes each connection until its client is done, then closes.
+async fn echo<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static>(s: S) {
+    let (mut r, mut w) = tokio::io::split(s);
+    let _ = tokio::io::copy(&mut r, &mut w).await;
+}
+
+/// The ways a client ends, each run twice with four connections open: the count comes back to 0 every time.
+async fn every_end(e: &Engine, backend: &str) {
+    let front = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let at = front.local_addr().unwrap();
+    for round in 0..2 {
+        for how in ["close", "half-close", "reset"] {
+            let mut clients = Vec::new();
+            let mut splices = Vec::new();
+            for _ in 0..4 {
+                let mut c = TcpStream::connect(at).await.unwrap();
+                let (conn, _) = front.accept().await.unwrap();
+                let (e, backend) = (e.clone(), backend.to_string());
+                splices.push(tokio::spawn(async move {
+                    splice(&e, "db", conn, &backend).await;
+                }));
+                c.write_all(b"hi").await.unwrap();
+                let mut back = [0u8; 2];
+                c.read_exact(&mut back).await.unwrap();
+                clients.push(c);
+            }
+            assert_eq!(settles(e, 4).await, 4, "{how}, round {round}");
+            for mut c in clients {
+                match how {
+                    "half-close" => {
+                        c.shutdown().await.unwrap();
+                        let mut rest = Vec::new();
+                        c.read_to_end(&mut rest).await.unwrap();
+                    }
+                    "reset" => c.set_zero_linger().unwrap(),
+                    _ => {}
+                }
+                drop(c);
+            }
+            for s in splices {
+                tokio::time::timeout(Duration::from_secs(10), s)
+                    .await
+                    .unwrap()
+                    .unwrap();
+            }
+            assert_eq!(conns(e), 0, "{how}, round {round}: the count leaked");
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_tcp_backend_s_connections_are_given_back_however_they_end() {
+    let dir = temp("tcp");
+    let e = engine(&dir);
+    let b = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let backend = b.local_addr().unwrap().to_string();
+    tokio::spawn(async move {
+        while let Ok((s, _)) = b.accept().await {
+            tokio::spawn(echo(s));
+        }
+    });
+    every_end(&e, &backend).await;
+    e.shutdown().await;
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_unix_socket_backend_s_connections_are_given_back_however_they_end() {
+    let dir = temp("unix");
+    let e = engine(&dir);
+    let sock = dir.join("b.sock");
+    let b = tokio::net::UnixListener::bind(&sock).unwrap();
+    tokio::spawn(async move {
+        while let Ok((s, _)) = b.accept().await {
+            tokio::spawn(echo(s));
+        }
+    });
+    every_end(&e, &format!("unix:{}", sock.display())).await;
+    e.shutdown().await;
+    let _ = std::fs::remove_dir_all(&dir);
+}

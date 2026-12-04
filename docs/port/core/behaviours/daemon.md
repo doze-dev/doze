@@ -158,7 +158,7 @@ Tests added for the audit's untested paths: the endpoint taken from the grant (t
 
 1. Per-major builds and doze.lock (one pin per module source): the second build was resolved through the first's pin and failed. *Fixed: a second build (`type@major`) is resolved from the registry with no lock and recorded nowhere; pinning it needs a lock schema with a pin per source and major (F1's).*
 2. A dropped module call (a cancelled start, a plan timeout) left the module "in flight" for good, so it was never reaped. *Fixed: the count is an RAII guard (`Busy`).*
-3. A connection that outlived a remove recreated the instance on release. *Fixed: acquire and release do nothing for a name no longer declared.* A stale release after the same name is added again counted against the new one: *fixed in D2* (`Engine::hold`, per declaration; the front's splice holds one). A module's own `wire.release` callback is still by name.
+3. A connection that outlived a remove recreated the instance on release. *Fixed: acquire and release do nothing for a name no longer declared.* A stale release after the same name is added again counted against the new one: *fixed in D2* (`Engine::hold`, per declaration; the front's splice holds one). A module's own `wire.acquire` holds per declaration too, since 2026-11-30 (below).
 4. A remove that failed after taking the instance out of the run left it off. *Fixed: it goes back as it was; a failed take-back of an add is said in the log.*
 5. Two migrates (or an add/remove) of one name at once. *Fixed: one add, remove or migrate per name at a time (`Daemon::claim`).*
 6. `migrate` uses the block the running daemon loaded, not doze.hcl on disk. *By design for now: the CLI restarts the daemon after an edit before it asks (C2c), as Go's migrate needed the stack down.*
@@ -235,8 +235,11 @@ kafka modules built from this branch), `DOZE_ZONE_INGRESS_TLS` moved for the nam
 Wake latency and weight: docs/port/weight.md, "D2".
 
 Open after D2:
-- A module's own `wire.release` callback counts by name, so a hand-off that outlives a remove and a re-add of the same name still
-  releases against the new one (the front's splice holds per declaration).
+- *Fixed 2026-11-30:* a module's own `wire.release` callback counted by name, so a hand-off that outlived a remove and a re-add of the
+  same name released against the new one. And the count was the module's to give back: a module stopped mid-splice (the pool reaped it
+  as idle, since a hand-off was not a call in flight) left its sessions counted for ever, and postgres never slept again. Now the host
+  owns each hand-off's counts (`doze-module-host`'s `hands`): `wire.acquire` takes an `Engine::hold`, `wire.release` drops one, and
+  the rest drop when the `wire.accept` call ends however it ends; a hand-off keeps its module busy.
 - `Serving::stop` wakes its accept loop by connecting to the socket path: if the path was replaced meanwhile (another daemon on the same
   folder) the stop waits for ever. Found when a test deleted a running daemon's folder; D1's.
 - The CLI keys a project by `$PWD` when it names the working folder: run from `/tmp/x` and from `/private/tmp/x` (one folder on a Mac)

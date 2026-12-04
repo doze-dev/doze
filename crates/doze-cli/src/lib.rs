@@ -37,8 +37,10 @@ pub mod view;
 
 use clap::{ArgMatches, CommandFactory, FromArgMatches};
 use cli::{Cli, Cmd};
-pub use ctx::{Ctx, Host, Terminals};
+pub use ctx::{Ctx, Host, Terminals, process_env};
 use diag::{Diagnostic, ids};
+/// The environment as doze.hcl's `env()` reads it ([`Host::env_lookup`]).
+pub use doze_hcl::funcs::EnvLookup;
 pub use exit::Exit;
 use notice::Notices;
 use output::Mode;

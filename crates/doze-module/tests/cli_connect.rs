@@ -55,6 +55,9 @@ impl doze_cli::Host for Real {
     fn var(&self, _name: &str) -> Option<String> {
         None
     }
+    fn env_lookup(&self) -> doze_cli::EnvLookup {
+        std::sync::Arc::new(|_: &str| None)
+    }
     fn open_url(&self, _url: &str) -> std::io::Result<()> {
         Ok(())
     }

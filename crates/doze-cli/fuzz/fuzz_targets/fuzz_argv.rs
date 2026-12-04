@@ -12,6 +12,9 @@ impl Host for Nothing {
     fn var(&self, _: &str) -> Option<String> {
         None
     }
+    fn env_lookup(&self) -> doze_cli::EnvLookup {
+        std::sync::Arc::new(|_: &str| None)
+    }
     fn open_url(&self, _: &str) -> std::io::Result<()> {
         Ok(())
     }

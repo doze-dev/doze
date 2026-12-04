@@ -1,5 +1,6 @@
 //! One running module process: launched through doze-os, introduced by its hello, called through typed methods.
 
+use crate::hands::{Closing, Hands};
 use crate::services::{self, Services};
 use doze_module_proto::method::Method;
 use doze_module_proto::msg::blocks::{Children, ChildrenArgs, ValueAnswer, ValueArgs};
@@ -17,8 +18,8 @@ use doze_module_proto::msg::value::Value;
 use doze_module_proto::peer::{self, CallOpts, Peer, Stream};
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 /// Deadlines the host gives each kind of call.
@@ -34,8 +35,11 @@ pub struct Running {
     peer: Peer,
     child: Mutex<Option<tokio::process::Child>>,
     last_used: Mutex<Instant>,
-    /// Calls in flight (a download in `resolve` may take minutes): the module is not idle while any is.
+    /// Calls in flight (a download in `resolve` may take minutes, a hand-off lasts as long as its client): the module is
+    /// not idle while any is.
     in_flight: AtomicUsize,
+    /// The connections each hand-off in flight has counted.
+    hands: Arc<Hands>,
 }
 
 /// Starts `program` as the module for `engine` and waits for its hello.
@@ -49,8 +53,9 @@ pub async fn launch(engine: &str, program: &Path, services: Services) -> Result<
         )
     })?;
     let notices = services::notices(engine.to_string(), services.notices.clone());
+    let hands = Arc::new(Hands::default());
     let (peer, hello): (Peer, Hello) =
-        peer::accept_module(ch, services::handler(services), notices).await?;
+        peer::accept_module(ch, services::handler(services, hands.clone()), notices).await?;
     if hello.manifest.engine != engine {
         return Err(Error::new(
             ErrorKind::Invalid,
@@ -69,6 +74,7 @@ pub async fn launch(engine: &str, program: &Path, services: Services) -> Result<
         child: Mutex::new(Some(child)),
         last_used: Mutex::new(Instant::now()),
         in_flight: AtomicUsize::new(0),
+        hands,
     })
 }
 
@@ -199,20 +205,37 @@ impl Running {
         self.peer.stream(Method::Tail, a, CallOpts::default())
     }
 
-    /// Hands a client connection to the module for its whole life; returns when the module is done with it.
+    /// Hands a client connection to the module for its whole life; returns when the module is done with it. The
+    /// module is busy (not stopped as idle) while it has the connection, and the connections it counted for it are
+    /// given back when the call ends, however it ends: a module gone mid-splice leaves nothing counted.
     pub async fn wire_accept(
         &self,
         conn: std::net::TcpStream,
         a: &WireAccept,
     ) -> Result<(), Error> {
+        let _busy = Busy::enter(self);
+        // The holds the module counted are given back when this future ends. Never end it before the call does (no
+        // `select!` or abort around it): the module would still be splicing, uncounted, and the instance could sleep
+        // under its clients.
+        let closing = Closing {
+            hands: &self.hands,
+            id: OnceLock::new(),
+        };
         let opts = CallOpts {
             handle: Some(doze_os::channel::Passable::from(conn)),
             ..CallOpts::default()
         };
-        self.peer
-            .call::<_, Unit>(Method::WireAccept, a, opts)
+        let noted = |id| {
+            self.hands.open(id, &a.instance);
+            let _ = closing.id.set(id);
+        };
+        let r = self
+            .peer
+            .call_noted::<_, Unit>(Method::WireAccept, a, opts, noted)
             .await
-            .map(drop)
+            .map(drop);
+        drop(closing);
+        r
     }
 
     /// Asks the module to exit within `grace`, then makes sure it has.

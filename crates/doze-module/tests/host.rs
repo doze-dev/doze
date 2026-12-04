@@ -6,119 +6,18 @@
     clippy::indexing_slicing,
     clippy::panic
 )]
+mod host_support;
 
-use doze_module_host::{Backends, BoxFuture, Downloads, Notice, Pool, Services};
 use doze_module_proto::msg::console::WireAccept;
-use doze_module_proto::msg::error::Error;
-use doze_module_proto::msg::instance::{Address, Instance, Toolchain};
-use doze_module_proto::msg::run::{Ensure, Ensured, ResolveArgs, WithToolchain};
-use doze_module_proto::msg::value::{Node, Value};
+use doze_module_proto::msg::instance::Toolchain;
+use doze_module_proto::msg::run::{ResolveArgs, WithToolchain};
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicI64, AtomicU32, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-struct Mirror;
-impl Downloads for Mirror {
-    fn resolve_major<'a>(
-        &'a self,
-        _e: &'a str,
-        _m: &'a str,
-    ) -> BoxFuture<'a, Result<String, Error>> {
-        Box::pin(async { Ok("2.4.1".to_string()) })
-    }
-    fn ensure<'a>(&'a self, r: &'a Ensure) -> BoxFuture<'a, Result<Ensured, Error>> {
-        Box::pin(async move {
-            // A download that takes a while, for the idle test.
-            if r.target == "slow" {
-                tokio::time::sleep(Duration::from_millis(700)).await;
-            }
-            Ok(Ensured {
-                bin_dir: format!("/cache/{}/bin", r.full),
-                digest: "sha256:abc".into(),
-            })
-        })
-    }
-}
-
-/// A backend that answers READY to a startup line and echoes the rest; counts boots and in-use connections.
-struct Backend {
-    addr: String,
-    boots: AtomicU32,
-    in_use: AtomicI64,
-}
-impl Backends for Backend {
-    fn boot<'a>(&'a self, _i: &'a str) -> BoxFuture<'a, Result<Address, Error>> {
-        self.boots.fetch_add(1, Ordering::SeqCst);
-        Box::pin(async move { Ok(Address::Tcp(self.addr.clone())) })
-    }
-    fn acquire(&self, _i: &str) {
-        self.in_use.fetch_add(1, Ordering::SeqCst);
-    }
-    fn release(&self, _i: &str) {
-        self.in_use.fetch_sub(1, Ordering::SeqCst);
-    }
-}
-
-async fn backend() -> Arc<Backend> {
-    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = l.local_addr().unwrap().to_string();
-    tokio::spawn(async move {
-        while let Ok((s, _)) = l.accept().await {
-            tokio::spawn(async move {
-                let mut s = BufReader::new(s);
-                let mut line = String::new();
-                if s.read_line(&mut line).await.is_ok() && line.starts_with("STARTUP") {
-                    let mut s = s.into_inner();
-                    let _ = s.write_all(b"READY\n").await;
-                    let (mut r, mut w) = s.split();
-                    let _ = tokio::io::copy(&mut r, &mut w).await;
-                }
-            });
-        }
-    });
-    Arc::new(Backend {
-        addr,
-        boots: AtomicU32::new(0),
-        in_use: AtomicI64::new(0),
-    })
-}
-
-fn pool(b: Option<Arc<Backend>>, notices: Arc<Mutex<Vec<String>>>, idle: Duration) -> Pool {
-    let sink: doze_module_host::Notices = Arc::new(move |engine, n| {
-        if let Notice::Log(r) = n {
-            notices
-                .lock()
-                .unwrap()
-                .push(format!("{engine}: {}", r.message));
-        }
-    });
-    let services = Services {
-        downloads: Arc::new(Mirror),
-        backends: b.map(|b| b as Arc<dyn Backends>),
-        notices: Some(sink),
-    };
-    let locate: doze_module_host::Locate =
-        Arc::new(|e| (e == "echo").then(|| env!("CARGO_BIN_EXE_doze-module-echo").into()));
-    Pool::new(services, locate, idle)
-}
-
-fn instance() -> Instance {
-    Instance {
-        name: "e".into(),
-        engine: "echo".into(),
-        version: "2".into(),
-        data_dir: String::new(),
-        socket_dir: "/run/e".into(),
-        spec: Node::bare(Value::Map(BTreeMap::new())),
-        host: String::new(),
-        listeners: BTreeMap::new(),
-        deps: vec![],
-        toolchain: None,
-        dir: String::new(),
-    }
-}
+use host_support::*;
 
 #[tokio::test(flavor = "current_thread")]
 async fn typed_calls_downloads_and_notices_through_the_pool() {

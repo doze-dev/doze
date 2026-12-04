@@ -67,15 +67,11 @@ impl doze_module_host::Backends for WireHost {
             })
         })
     }
-    fn acquire(&self, instance: &str) {
-        if let Some(e) = self.engine.get() {
-            e.acquire(instance);
-        }
-    }
-    fn release(&self, instance: &str) {
-        if let Some(e) = self.engine.get() {
-            e.release(instance);
-        }
+    /// Counted against this declaration of it, as the front's own splices are: a connection that outlives a remove
+    /// and an add of the same name does not count against the new one.
+    fn acquire(&self, instance: &str) -> Option<doze_module_host::Held> {
+        let hold = self.engine.get()?.hold(instance)?;
+        Some(Box::new(hold))
     }
 }
 
