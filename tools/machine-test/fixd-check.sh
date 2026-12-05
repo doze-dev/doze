@@ -18,7 +18,8 @@ for a in "$@"; do
   esac
 done
 
-BRANCH=fixd-phase1
+# The branch under test: the one checked out (its clean tip, as on origin, is required below).
+BRANCH=$(git -C "$(dirname "$0")" rev-parse --abbrev-ref HEAD 2>/dev/null)
 SOCK=/var/run/doze-fixd.sock
 LOGF=/var/log/doze-fixd.log
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
@@ -57,6 +58,11 @@ me() {
 ask_fixd() { # <verb> | --line '<json>': fixd's reply line on stdout
   "$D" __fixd-ask "$@" 2>&1
 }
+now_ms() { perl -MTime::HiRes=time -e 'printf "%d", time * 1000'; }
+# The pid bound to UDP port $1 (the zone resolver's), as the person sees it.
+holder() { lsof -nP -t -iUDP:"$1" 2>/dev/null | head -1; }
+# The zone resolver's port, as fixd was installed with (/etc/resolver/doze's).
+ZPORT=5323
 # Whether scutil --dns lists `$1` within `$2` seconds (looked at every 0.1 s); prints how long it took.
 listed_within() {
   local t=0 max=$(( $2 * 10 ))
@@ -265,6 +271,43 @@ if [ $DRY = 0 ]; then
   fi
 fi
 
+say "==> netd stopped twice: launchd holds the second restart back (ThrottleInterval 10 s); kick-netd answers in 1-2 s"
+say "  (fixd waits at most 1 s for launchctl kickstart, which blocks until the throttle runs out; it used to wait it"
+say "   out, 10 s, and the ask gave up at 5 s: \"fixd did not answer within 5.0 s\", the owner's Mac, 2026-12-05)"
+root launchctl kill TERM system/dev.doze.netd
+if [ $DRY = 0 ]; then
+  sleep 11 # the kick's own rate limit (10 s), from the doctor step's kick
+  t0=$(now_ms)
+  while :; do n1=$(holder $ZPORT); [ -n "$n1" ] && break; [ $(($(now_ms) - t0)) -gt 5000 ] && break; sleep 0.05; done
+  [ -n "${n1:-}" ] && say "  netd (pid $n1) holds $ZPORT" || say "  (nobody holds $ZPORT yet; the step goes on)"
+fi
+root launchctl kill TERM system/dev.doze.netd
+say "  \$ $D __fixd-ask kick-netd   (at once, timed)"
+if [ $DRY = 0 ]; then
+  t0=$(now_ms)
+  r=$(ask_fixd kick-netd)
+  code=$?
+  took=$(($(now_ms) - t0))
+  say "  $r"
+  say "  (exit $code, answered in $took ms)"
+  if [ $code = 0 ] && [ $took -le 2000 ]; then
+    pass "kick-netd answered ok in $took ms, inside the throttle"
+  else
+    fail "kick-netd inside the throttle: exit $code after $took ms (wanted 0 within 2000 ms): $r"
+  fi
+  case "$r" in
+    *"holding its restart back"*) pass "fixd said launchd is holding netd's restart back (the kickstart was still waiting at 1 s)" ;;
+    *) fail "fixd did not say launchd is holding the restart back: the kick was not inside the throttle, so this step proved nothing" ;;
+  esac
+  while :; do n2=$(holder $ZPORT); [ -n "$n2" ] && [ "$n2" != "${n1:-x}" ] && break; [ $(($(now_ms) - t0)) -gt 11000 ] && break; sleep 0.05; done
+  took=$(($(now_ms) - t0))
+  if [ -n "${n2:-}" ] && [ "$n2" != "${n1:-x}" ]; then
+    pass "a new netd (pid $n2) holds $ZPORT $took ms after the kick (launchd's throttle, 10 s at most)"
+  else
+    fail "no new netd holds $ZPORT within 11 s of the kick (holder $(holder $ZPORT))"
+  fi
+fi
+
 say "==> what fixd logged"
 me tail -n 15 "$LOGF"
 if [ $DRY = 0 ]; then
@@ -272,7 +315,7 @@ if [ $DRY = 0 ]; then
   for want in "verb=zone-route ok" "verb=reload ok" "refused=rate" "refused=unknown-verb"; do
     case "$t" in *"$want"*) pass "log: $want" ;; *) fail "log lacks $want" ;; esac
   done
-  case "$t" in *"verb=kick-netd"*) pass "log: verb=kick-netd" ;; *) say "      (no kick-netd line: launchd restarted netd itself)" ;; esac
+  case "$t" in *"verb=kick-netd ok"*) pass "log: verb=kick-netd ok" ;; *) fail "log lacks verb=kick-netd ok" ;; esac
 fi
 
 [ $FAILS = 0 ]
