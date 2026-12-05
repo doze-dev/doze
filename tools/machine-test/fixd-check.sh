@@ -146,7 +146,7 @@ fi
 # ── 3. Warn, then the one password ────────────────────────────────────────────────────────────────────────────────
 say ""
 say "This installs this branch's doze as the network daemon and its repair helper (doze dns-setup)."
-say ".doze names drop for a few seconds while the daemon restarts, and twice more below on purpose; each drop also"
+say ".doze names drop for a few seconds while the daemon restarts, and three more times below on purpose; each drop also"
 say "resets open connections to your stacks through .doze (their clients reconnect). The Doze app may"
 say "say the setup is not current: do NOT accept its prompt while this runs. Ctrl-C now to stop."
 if [ $DRY = 0 ]; then

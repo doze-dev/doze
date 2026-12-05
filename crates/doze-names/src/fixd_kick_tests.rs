@@ -173,13 +173,22 @@ mod real {
         !String::from_utf8_lossy(&out.stdout).trim().is_empty()
     }
 
+    /// A row: its name, the stand-in's script, the answer (its said, or a failure's words), how many programs are left
+    /// running at the answer, and how soon they are reaped.
+    type Row = (
+        &'static str,
+        &'static str,
+        Result<&'static str, &'static str>,
+        usize,
+        Duration,
+    );
+
     /// The state table again, with real programs and the real bound: every answer within KICK_WAIT and a little
     /// (the poll and the spawn), and every program reaped in the end, no zombie left, one killed only when stuck.
     #[test]
     fn kick_netd_answers_within_the_bound_whatever_kickstart_does() {
         let slack = Duration::from_millis(500);
-        // (row, the stand-in, answer, left running at the answer, reaped within)
-        let rows: [(&str, &str, Result<&str, &str>, usize, Duration); 4] = [
+        let rows: [Row; 4] = [
             (
                 "returns at once, ok",
                 "exit 0",
