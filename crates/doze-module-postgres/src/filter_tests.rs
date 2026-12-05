@@ -30,7 +30,7 @@ fn pair() -> (DuplexStream, Stream) {
 
 fn fixtures(name: &str) -> String {
     format!(
-        "{}/../kafka-server/tests/tls-fixtures/{name}",
+        "{}/tests/tls-fixtures/{name}",
         env!("CARGO_MANIFEST_DIR")
     )
 }
