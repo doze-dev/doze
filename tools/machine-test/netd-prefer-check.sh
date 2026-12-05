@@ -350,11 +350,14 @@ say "  \$ $D __fixd-ask kick-netd"
 if [ $DRY = 0 ]; then
   sleep 0.5
   t0=$(now_ms)
-  say "  $("$D" __fixd-ask kick-netd 2>&1)"
+  # fixd answers within about 1 s even inside the throttle (it no longer waits out launchctl kickstart, #220).
+  kick=$("$D" __fixd-ask kick-netd 2>&1); kec=$?; asked=$(($(now_ms) - t0))
+  say "  $kick"
+  [ $kec = 0 ] && [ $asked -le 2000 ] && pass "kick-netd answered in ${asked} ms" || fail "kick-netd: exit $kec after ${asked} ms"
   while :; do n3=$(netd_pid); [ -n "$n3" ] && [ "$n3" != "$n2" ] && [ "$(holder 5323)" = "$n3" ] && break; [ $(($(now_ms) - t0)) -gt 12000 ] && break; sleep 0.05; done
   took=$(($(now_ms) - t0))
   if [ "$(holder 5323)" = "${n3:-x}" ]; then
-    [ $took -le 1000 ] && pass "netd (pid $n3) holds 5323 ${took} ms after the kick" || pass "netd (pid $n3) holds 5323 ${took} ms after the kick: launchd's throttle, not the kick, started it (fixd: a kick inside the throttle does nothing)"
+    [ $took -le 1000 ] && pass "netd (pid $n3) holds 5323 ${took} ms after the kick" || pass "netd (pid $n3) holds 5323 ${took} ms after the kick: launchd started it when its throttle ran out"
   else
     fail "netd not back within 12 s of the kick (holder $(holder 5323))"
   fi

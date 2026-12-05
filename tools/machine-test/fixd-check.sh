@@ -18,7 +18,8 @@ for a in "$@"; do
   esac
 done
 
-BRANCH=fixd-phase1
+# The branch under test: the one checked out (its clean tip, as on origin, is required below).
+BRANCH=$(git -C "$(dirname "$0")" rev-parse --abbrev-ref HEAD 2>/dev/null)
 SOCK=/var/run/doze-fixd.sock
 LOGF=/var/log/doze-fixd.log
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
@@ -56,6 +57,54 @@ me() {
 # product path. /usr/bin/nc was dropped: it can write and close before a freshly started fixd reads (2026-11-29).
 ask_fixd() { # <verb> | --line '<json>': fixd's reply line on stdout
   "$D" __fixd-ask "$@" 2>&1
+}
+now_ms() { perl -MTime::HiRes=time -e 'printf "%d", time * 1000'; }
+# The pid bound to UDP port $1 (the zone resolver's), as the person sees it.
+holder() { lsof -nP -t -iUDP:"$1" 2>/dev/null | head -1; }
+# The zone resolver's port, as fixd was installed with (/etc/resolver/doze's).
+ZPORT=5323
+# The installed network daemon (and repair helper): netd runs it as `$HELPER __doze-netd …`.
+HELPER=/Library/PrivilegedHelperTools/dev.doze.netd
+# Whether pid $1 is the network daemon.
+is_netd() { case "$(ps -o command= -p "$1" 2>/dev/null)" in "$HELPER __doze-netd"*) return 0 ;; esac; return 1; }
+# The running network daemon's pid, if any.
+netd_pid() { pgrep -n -f "^$HELPER __doze-netd" 2>/dev/null; }
+# What pid $1 is, said plainly: the network daemon, a stack's daemon (by its doze.hcl), or its command.
+who() {
+  local c
+  c=$(ps -o command= -p "$1" 2>/dev/null)
+  case "$c" in
+    "") echo "pid $1 (gone)" ;;
+    "$HELPER __doze-netd"*) echo "netd (pid $1)" ;;
+    *" __daemon --config "*) echo "the stack daemon for ${c##* --config } (pid $1)" ;;
+    *) echo "pid $1 (${c:0:80})" ;;
+  esac
+}
+# Whether netd holds $ZPORT within $1 seconds. A doze program holding it hands it back within seconds of netd's start
+# (#217, netd 7); one from before #217 never does, and netd stands by for it for ever (the owner's Mac, 2026-12-05: a
+# stack daemon from before #217 held it all day and doctor said all was well).
+netd_holds_within() {
+  local t0 h
+  t0=$(now_ms)
+  while :; do
+    h=$(holder $ZPORT)
+    [ -n "$h" ] && is_netd "$h" && return 0
+    [ $(($(now_ms) - t0)) -gt $(($1 * 1000)) ] && return 1
+    sleep 0.2
+  done
+}
+# Why netd does not hold $ZPORT, for a FAIL line.
+not_netd_why() {
+  local h n
+  h=$(holder $ZPORT)
+  n=$(netd_pid)
+  if [ -z "$n" ]; then
+    echo "no netd runs"
+  elif [ -z "$h" ]; then
+    echo "netd (pid $n) runs but nobody holds $ZPORT"
+  else
+    echo "$(who "$h") holds it and netd (pid $n) stands by for it: that program is from a doze before #217 and never hands the resolver back; restart it on a current doze (for a stack: doze down, then doze up, from the app or CLI of main)"
+  fi
 }
 # Whether scutil --dns lists `$1` within `$2` seconds (looked at every 0.1 s); prints how long it took.
 listed_within() {
@@ -137,10 +186,22 @@ if [ $DRY = 0 ]; then
   fi
 fi
 
+# Before any change: a netd already running but standing by for another program that does not hand the resolver back
+# would make every netd step below fail for a reason that is not fixd's. Stop now, with no password spent.
+if [ $DRY = 0 ] && [ -n "$(netd_pid)" ]; then
+  say "==> netd holds the zone's resolver (port $ZPORT)"
+  if netd_holds_within 12; then
+    pass "$(who "$(holder $ZPORT)") holds $ZPORT"
+  else
+    fail "netd does not hold $ZPORT: $(not_netd_why); stopping before any change"
+    exit 1
+  fi
+fi
+
 # ── 3. Warn, then the one password ────────────────────────────────────────────────────────────────────────────────
 say ""
 say "This installs this branch's doze as the network daemon and its repair helper (doze dns-setup)."
-say ".doze names drop for a few seconds while the daemon restarts, and twice more below on purpose; each drop also"
+say ".doze names drop for a few seconds while the daemon restarts, and three more times below on purpose; each drop also"
 say "resets open connections to your stacks through .doze (their clients reconnect). The Doze app may"
 say "say the setup is not current: do NOT accept its prompt while this runs. Ctrl-C now to stop."
 if [ $DRY = 0 ]; then
@@ -157,7 +218,6 @@ me "$D" dns-setup || { fail "doze dns-setup (stopping: nothing else was changed)
 
 # What runs as netd and fixd must be this build: a dns-setup that found "nothing to do" once left yesterday's helper
 # running (2026-11-30), and every step below then tested old code. Stop loudly if the installed copy is not this one.
-HELPER=/Library/PrivilegedHelperTools/dev.doze.netd
 say "==> the installed helper is this build"
 me shasum -a 256 "$HELPER" "$D"
 if [ $DRY = 0 ]; then
@@ -167,6 +227,18 @@ if [ $DRY = 0 ]; then
     pass "the installed helper is this build (sha256 ${built:0:12})"
   else
     fail "THE INSTALLED HELPER IS NOT THIS BUILD (installed ${inst:0:12}, built ${built:0:12}): every step below would test other code; stopping"
+    exit 1
+  fi
+fi
+
+# The netd steps below judge netd by who holds the resolver, so netd must hold it now (setup restarted it). A doze
+# program from before #217 holding it never hands it back; stop rather than blame fixd for it.
+say "==> netd holds the zone's resolver (port $ZPORT) after setup"
+if [ $DRY = 0 ]; then
+  if netd_holds_within 15; then
+    pass "$(who "$(holder $ZPORT)") holds $ZPORT"
+  else
+    fail "netd does not hold $ZPORT 15 s after setup: $(not_netd_why); stopping"
     exit 1
   fi
 fi
@@ -265,6 +337,54 @@ if [ $DRY = 0 ]; then
   fi
 fi
 
+say "==> netd stopped twice: launchd holds the second restart back (ThrottleInterval 10 s); kick-netd answers in 1-2 s"
+say "  (fixd waits at most 1 s for launchctl kickstart, which blocks until the throttle runs out; it used to wait it"
+say "   out, 10 s, and the ask gave up at 5 s: \"fixd did not answer within 5.0 s\", the owner's Mac, 2026-12-05)"
+root launchctl kill TERM system/dev.doze.netd
+if [ $DRY = 0 ]; then
+  sleep 11 # the kick's own rate limit (10 s), from the doctor step's kick
+  n1=
+  if netd_holds_within 5; then
+    n1=$(holder $ZPORT)
+    say "  $(who "$n1") holds $ZPORT"
+  else
+    say "  (netd does not hold $ZPORT yet: $(not_netd_why); the step goes on)"
+  fi
+fi
+root launchctl kill TERM system/dev.doze.netd
+say "  \$ $D __fixd-ask kick-netd   (at once, timed)"
+if [ $DRY = 0 ]; then
+  t0=$(now_ms)
+  r=$(ask_fixd kick-netd)
+  code=$?
+  took=$(($(now_ms) - t0))
+  say "  $r"
+  say "  (exit $code, answered in $took ms)"
+  if [ $code = 0 ] && [ $took -le 2000 ]; then
+    pass "kick-netd answered ok in $took ms, inside the throttle"
+  else
+    fail "kick-netd inside the throttle: exit $code after $took ms (wanted 0 within 2000 ms): $r"
+  fi
+  case "$r" in
+    *"holding its restart back"*) pass "fixd said launchd is holding netd's restart back (the kickstart was still waiting at 1 s)" ;;
+    *) fail "fixd did not say launchd is holding the restart back: the kick was not inside the throttle, so this step proved nothing" ;;
+  esac
+  # The new netd, not just anyone: a stack's daemon takes the resolver the moment netd's file goes (#217), and hands it
+  # back when the new netd starts.
+  while :; do
+    n2=$(holder $ZPORT)
+    [ -n "$n2" ] && [ "$n2" != "${n1:-x}" ] && is_netd "$n2" && break
+    [ $(($(now_ms) - t0)) -gt 11000 ] && break
+    sleep 0.05
+  done
+  took=$(($(now_ms) - t0))
+  if [ -n "${n2:-}" ] && [ "$n2" != "${n1:-x}" ] && is_netd "$n2"; then
+    pass "a new netd (pid $n2) holds $ZPORT $took ms after the kick (launchd's throttle, 10 s at most)"
+  else
+    fail "no new netd holds $ZPORT within 11 s of the kick: $(not_netd_why)"
+  fi
+fi
+
 say "==> what fixd logged"
 me tail -n 15 "$LOGF"
 if [ $DRY = 0 ]; then
@@ -272,7 +392,7 @@ if [ $DRY = 0 ]; then
   for want in "verb=zone-route ok" "verb=reload ok" "refused=rate" "refused=unknown-verb"; do
     case "$t" in *"$want"*) pass "log: $want" ;; *) fail "log lacks $want" ;; esac
   done
-  case "$t" in *"verb=kick-netd"*) pass "log: verb=kick-netd" ;; *) say "      (no kick-netd line: launchd restarted netd itself)" ;; esac
+  case "$t" in *"verb=kick-netd ok"*) pass "log: verb=kick-netd ok" ;; *) fail "log lacks verb=kick-netd ok" ;; esac
 fi
 
 [ $FAILS = 0 ]

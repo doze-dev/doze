@@ -156,6 +156,27 @@ impl Prefer {
     }
 }
 
+/// The network daemon recorded beside the registry in `home` that has been up past [`FRESH`] (what a program asking
+/// [`Prefer::check`] finds [`Netd::Up`]), read without a runtime, for a report: its pid. Then a program holding the
+/// resolver should have handed it back; one still holding it is from a doze before this file, and never will.
+pub fn netd_up(home: &Path) -> Option<u32> {
+    let (id, _, written) = read(&home.join(NETD_RESOLVER_FILE))?;
+    if !doze_os::process::alive(id.pid) {
+        return None;
+    }
+    let start = doze_os::process::started_at(id.pid)?
+        .duration_since(UNIX_EPOCH)
+        .ok()?
+        .as_secs();
+    if start.abs_diff(id.start) > SLACK {
+        return None;
+    }
+    let age = SystemTime::now()
+        .duration_since(written)
+        .unwrap_or_default();
+    (age >= FRESH).then_some(id.pid)
+}
+
 fn read(file: &Path) -> Option<(Id, String, SystemTime)> {
     let written = std::fs::metadata(file).ok()?.modified().ok()?;
     let text = std::fs::read_to_string(file).ok()?;

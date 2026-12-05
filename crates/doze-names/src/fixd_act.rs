@@ -1,8 +1,9 @@
 //! What fixd does on the machine for each verb: the commands it runs and the one file it writes, and the check that
 //! the file it would write over is doze's own for this zone.
 
-use super::{Config, NETD_JOB, Refusal, Verb};
+use super::{Config, KICK_WAIT, NETD_JOB, Refusal, Verb};
 use std::path::Path;
+use std::time::Duration;
 
 /// The zone route's one content: this machine's zone resolver on 127.0.0.1 at `port`.
 pub fn zone_route_text(port: u16) -> String {
@@ -33,11 +34,23 @@ pub enum Existing {
     Unreadable,
 }
 
+/// How a program run with a bound on the wait ([`Machine::run_within`]) ended, as far as fixd waited.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Waited {
+    /// It exited within the bound: done, or what failed.
+    Exited(Result<(), String>),
+    /// Still running at the bound: left to finish, and reaped when it does (never killed for being slow).
+    Late,
+}
+
 /// What fixd does on the machine, behind a trait so the verbs are tested without it: run a program (absolute path,
 /// fixed arguments, empty environment) and write a file whole.
 pub trait Machine {
     /// Runs `program` with `args`; what failed, when it did.
     fn run(&self, program: &str, args: &[&str]) -> Result<(), String>;
+    /// [`Machine::run`], waiting at most `bound` for it to exit: a program still running then is left to finish
+    /// (and reaped), and the answer does not wait for it.
+    fn run_within(&self, program: &str, args: &[&str], bound: Duration) -> Waited;
     /// [`Machine::run`] with `input` on the program's standard input (scutil reads its commands there).
     fn run_input(&self, program: &str, args: &[&str], input: &str) -> Result<(), String>;
     /// The file at `path`, as it is.
@@ -55,6 +68,10 @@ const DSCACHEUTIL: &str = "/usr/bin/dscacheutil";
 const LAUNCHCTL: &str = "/bin/launchctl";
 const ZONE_ROUTE: &str = "/etc/resolver/doze";
 const ZONE_ROUTE_TMP: &str = "/etc/.doze-resolver-doze.tmp";
+/// A kick's answer when launchctl kickstart has not returned within [`KICK_WAIT`]: launchd is holding netd's restart
+/// back, and starts it itself when its throttle runs out (the kickstart, left running, returns then).
+pub const KICK_HELD: &str = "asked launchd to start the doze network daemon; launchd is holding its restart back (its \
+                             10 s throttle) and starts it within 10 s";
 
 /// Does `verb` on `m`.
 pub fn perform(verb: Verb, cfg: &Config, m: &dyn Machine) -> Result<String, Refusal> {
@@ -81,9 +98,13 @@ pub fn perform(verb: Verb, cfg: &Config, m: &dyn Machine) -> Result<String, Refu
                 .map_err(Refusal::Failed)?;
             reload()?;
         }
-        Verb::KickNetd => m
-            .run(LAUNCHCTL, &["kickstart", NETD_JOB])
-            .map_err(Refusal::Failed)?,
+        // launchctl kickstart waits while launchd holds netd's restart back (its ThrottleInterval, 10 s), longer than
+        // an ask waits for fixd (5 s): fixd waits at most KICK_WAIT, then answers that launchd will start it.
+        Verb::KickNetd => match m.run_within(LAUNCHCTL, &["kickstart", NETD_JOB], KICK_WAIT) {
+            Waited::Exited(Ok(())) => {}
+            Waited::Exited(Err(e)) => return Err(Refusal::Failed(e)),
+            Waited::Late => return Ok(KICK_HELD.to_owned()),
+        },
     }
     Ok(verb.says().to_owned())
 }
