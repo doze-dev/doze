@@ -1,0 +1,12 @@
+[package]
+name = "doze-hostguard"
+version = "0.0.0"
+description = "The allowed-hosts guard every doze HTTP listener uses: which Host headers it answers to (the defence against DNS rebinding)"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
