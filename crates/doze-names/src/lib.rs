@@ -41,6 +41,7 @@ pub mod nat;
 pub mod netd;
 pub mod pool;
 pub mod ports;
+pub mod prefer;
 mod proxy;
 pub mod registry;
 pub mod resolvconf;

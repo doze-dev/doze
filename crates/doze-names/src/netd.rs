@@ -5,15 +5,17 @@
 //! root; it does those two things, gives up root for good, and from then on only reads the registry and copies packets
 //! as the user who ran setup.
 //!
-//! On every system it also holds the zone's resolver whenever no doze program does. A routed domain
-//! (`/etc/resolver/dev.acme.com`) points here for as long as the route exists; with doze fully down the route used to
-//! point at a port nobody listened on, so the real dev.acme.com was unreachable until a stack came up. The daemon runs
-//! from boot, so it joins the same first-come loop as every program, takes the socket when none holds it, and a
-//! program that starts later stands by behind it. On Linux that is all it does: a name's address is local there, and
-//! the daemon runs as the user from the start.
+//! On every system it also holds the zone's resolver, and is its preferred holder ([`crate::prefer`]). A routed
+//! domain (`/etc/resolver/dev.acme.com`) points here for as long as the route exists; with doze fully down the route
+//! used to point at a port nobody listened on, so the real dev.acme.com was unreachable until a stack came up. The
+//! daemon runs from boot and joins the same take-over loop as every program, but a program stands back while the
+//! daemon serving its home answers, and hands back the socket it took while the daemon was away when the daemon starts
+//! again (its file, written as it starts, is the signal). On Linux that is all it does: a name's address is local
+//! there, and the daemon runs as the user from the start.
 
 use crate::nat::{packet_len, translate};
 use crate::pool::Net;
+use crate::prefer::{NETD_RESOLVER_FILE, remove_resolver_file, write_resolver_file};
 use crate::resolver::{ResolverConfig, serve};
 use crate::table::TableCache;
 use crate::{Error, Registry};
@@ -22,7 +24,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 /// How the daemon signs the registry while it serves the resolver: what a peer logs when it stands by.
-pub const OWNER: &str = "doze-netd";
+pub const OWNER: &str = crate::prefer::NETD_OWNER;
 
 /// Goes into the daemon's job (launchd plist, systemd unit), so a build whose daemon differs from the installed one
 /// installs again. Go's were 2 (Linux) and 3 (macOS: reads `names.ports.json`); 4 also forwards https to the front door;
@@ -30,9 +32,11 @@ pub const OWNER: &str = "doze-netd";
 /// so nothing else would send it), and on macOS the table follows the registry by an event instead of a 1 s ticker,
 /// and a new connection to a service that died without writing is refused at once. 6 (macOS), 2026-11-29: a block another
 /// program holds is waited out in the process ([`wait_for_block`]), not a failed start launchd repeats every 10 s, and
-/// setup installs the repair helper (`crate::fixd`) beside it.
-pub const VERSION_LINUX: &str = "3";
-pub const VERSION_DARWIN: &str = "6";
+/// setup installs the repair helper (`crate::fixd`) beside it. 7 (macOS) and 4 (Linux), 2026-12-05: the daemon is the
+/// preferred holder of the resolver ([`crate::prefer`]): it records itself in [`NETD_RESOLVER_FILE`] and removes it
+/// when asked to stop.
+pub const VERSION_LINUX: &str = "4";
+pub const VERSION_DARWIN: &str = "7";
 
 /// The file beside the registry naming the daemon that serves it.
 pub const SERVING_FILE: &str = crate::listen::NETD_SERVING_FILE;
@@ -153,17 +157,41 @@ pub fn run_zone(registry: &Path) -> Result<(), Error> {
 }
 
 /// Starts the resolver on a thread of its own, from the registry at `registry`, standing by while a doze program holds
-/// it. The address is the zone's, read from the environment like every peer's: a daemon started by hand for a private
-/// zone has to be given that zone's `DOZE_ZONE_RESOLVER`, or it serves the real one from the wrong file.
+/// it until that program hands it back. The address is the zone's, read from the environment like every peer's: a
+/// daemon started by hand for a private zone has to be given that zone's `DOZE_ZONE_RESOLVER`, or it serves the real
+/// one from the wrong file.
+///
+/// [`NETD_RESOLVER_FILE`] is written before the resolver starts: the write wakes a program holding the socket, which
+/// lets go, and the daemon, standing by, takes it at the registry write that letting go makes. Asked to stop (launchd's
+/// SIGTERM), it removes the file before it exits, which wakes the programs to take over at once.
 fn serve_zone(registry: &Path) -> Result<(), Error> {
+    let file = registry
+        .parent()
+        .unwrap_or(Path::new("."))
+        .join(NETD_RESOLVER_FILE);
     let cfg = zone_config(registry);
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
     std::thread::spawn(move || {
         rt.block_on(async move {
+            let stop = doze_os::signal::install();
+            if let Err(e) = write_resolver_file(&file, &cfg.addr) {
+                eprintln!("netd: cannot record that it serves {} ({e}); programs will not leave it the resolver", file.display());
+            }
             let _resolver = serve(cfg);
-            std::future::pending::<()>().await;
+            match stop {
+                Ok(stop) => {
+                    let _ = stop.requested().await;
+                    remove_resolver_file(&file);
+                    eprintln!("netd: asked to stop");
+                    std::process::exit(0);
+                }
+                Err(e) => {
+                    eprintln!("netd: cannot catch a stop ({e}); {} stays when it is stopped", file.display());
+                    std::future::pending::<()>().await;
+                }
+            }
         });
     });
     Ok(())
