@@ -7,7 +7,8 @@
 //! listener goes, its route names and what the module is told come from `doze-bind`'s plan; claiming, listening,
 //! twinning and routing from its `bind`. An app's own domains are twinned onto its name, with the certificate the
 //! person brought or one minted from the doze authority, which every process the stack runs is then told about. The
-//! resolver and the front door are joined, not owned: whichever doze program holds them answers for all.
+//! resolver and the front door are joined, not owned: whichever doze program holds them answers for all, and the network
+//! daemon is the resolver's preferred holder.
 //!
 //! Without names everything is on 127.0.0.1 by port, as before: the same plan, with nothing claimed.
 
@@ -305,7 +306,8 @@ impl Zone {
     }
 
     /// Joins the resolver and the front door (names on only): this daemon answers for the whole zone while it holds
-    /// them, and stands by while another program does.
+    /// them, and stands by while another program does. It stands back from the resolver for the network daemon serving
+    /// this home, and hands back what it took while that daemon was away (`doze_names::prefer`).
     pub fn serve(&self) {
         if !self.addressing.named() {
             return;
@@ -314,6 +316,9 @@ impl Zone {
         let mut rc = doze_names::resolver::ResolverConfig::from_registry(&self.reg);
         rc.log = log.clone();
         let addr = rc.addr.clone();
+        rc.prefer = Some(std::sync::Arc::new(doze_names::prefer::Prefer::for_home(
+            &self.home, &addr,
+        )));
         let resolver = doze_names::resolver::serve(rc);
         let mut fc = doze_names::front_door::FrontConfig::for_zone(
             &self.reg,
