@@ -29,10 +29,7 @@ fn pair() -> (DuplexStream, Stream) {
 }
 
 fn fixtures(name: &str) -> String {
-    format!(
-        "{}/tests/tls-fixtures/{name}",
-        env!("CARGO_MANIFEST_DIR")
-    )
+    format!("{}/tests/tls-fixtures/{name}", env!("CARGO_MANIFEST_DIR"))
 }
 
 fn tls() -> (tokio_rustls::TlsAcceptor, tokio_rustls::TlsConnector) {

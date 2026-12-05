@@ -56,10 +56,7 @@ async fn psql_connects_through_the_filter_and_sessions_are_counted() {
 fn tls_files() -> (Vec<u8>, Vec<u8>) {
     use rustls::pki_types::pem::PemObject;
     use rustls::pki_types::{CertificateDer, PrivateKeyDer};
-    let dir = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/tls-fixtures/"
-    );
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/tls-fixtures/");
     let cert = CertificateDer::from_pem_file(format!("{dir}ec-leaf-only.pem")).unwrap();
     let key = PrivateKeyDer::from_pem_file(format!("{dir}ec-key-pkcs8.pem")).unwrap();
     (cert.to_vec(), key.secret_der().to_vec())
