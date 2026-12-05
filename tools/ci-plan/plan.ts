@@ -1,0 +1,130 @@
+// The CI plan: which jobs a change needs. ci.yml's `plan` job runs it; anyone can run it locally to see what CI will do:
+//
+//   bun tools/ci-plan/plan.ts                     what this branch changes against origin/main
+//   bun tools/ci-plan/plan.ts --base A --head B   between two commits
+//   bun tools/ci-plan/plan.ts --full "reason"     everything
+//
+// In CI it also writes the plan to $GITHUB_OUTPUT (`plan`, and one output a matrix) and a table to $GITHUB_STEP_SUMMARY.
+import { existsSync, readdirSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { type Change, decide, type Plan } from "./decide";
+import { lockChanges, parseLock, workspace } from "./graph";
+
+const root = resolve(import.meta.dir, "../..");
+
+function git(...args: string[]): string {
+  const r = Bun.spawnSync(["git", ...args], { cwd: root, stdout: "pipe", stderr: "pipe" });
+  if (r.exitCode !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr.toString().trim()}`);
+  return r.stdout.toString();
+}
+const at = (rev: string, path: string): string | undefined => {
+  const r = Bun.spawnSync(["git", "show", `${rev}:${path}`], { cwd: root, stdout: "pipe", stderr: "pipe" });
+  return r.exitCode === 0 ? r.stdout.toString() : undefined;
+};
+
+/** The member folders, from the root manifest's `members` globs (a trailing `/*` or a plain folder). */
+export function memberDirs(rev: string): Map<string, string> {
+  const rootToml = Bun.TOML.parse(at(rev, "Cargo.toml") ?? "") as { workspace?: { members?: string[]; exclude?: string[] } };
+  const out = new Map<string, string>();
+  for (const m of rootToml.workspace?.members ?? []) {
+    const dirs = m.endsWith("/*")
+      ? git("ls-tree", "-d", "--name-only", rev, `${m.slice(0, -2)}/`).split("\n").filter(Boolean)
+      : [m];
+    for (const d of dirs) {
+      const text = at(rev, `${d}/Cargo.toml`);
+      if (text) out.set(d, text);
+    }
+  }
+  return out;
+}
+
+/** What changed in the root Cargo.toml between two revisions. */
+export function rootManifestChange(base: string, head: string): Change["rootManifest"] {
+  const a = Bun.TOML.parse(at(base, "Cargo.toml") ?? "") as Record<string, unknown>;
+  const b = Bun.TOML.parse(at(head, "Cargo.toml") ?? "") as Record<string, unknown>;
+  const same = (x: unknown, y: unknown) => JSON.stringify(x) === JSON.stringify(y);
+  if (same(a, b)) return { kind: "none" };
+  const ws = (t: Record<string, unknown>) => (t.workspace ?? {}) as Record<string, unknown>;
+  const prof = (t: Record<string, unknown>) => (t.profile ?? {}) as Record<string, unknown>;
+  const rest = (t: Record<string, unknown>) => ({ ...t, workspace: { ...ws(t), dependencies: undefined }, profile: { ...prof(t), release: undefined, "release-aws": undefined, "release-doze": undefined, "release-app": undefined } });
+  if (!same(rest(a), rest(b))) return { kind: "other" };
+  const da = (ws(a).dependencies ?? {}) as Record<string, unknown>;
+  const db = (ws(b).dependencies ?? {}) as Record<string, unknown>;
+  const deps = [...new Set([...Object.keys(da), ...Object.keys(db)])].filter((k) => !same(da[k], db[k]));
+  if (deps.length) return { kind: "deps", deps };
+  return { kind: "profile" };
+}
+
+/** The crates with a fuzz workspace (crates/<name>/fuzz). */
+export function fuzzCrates(): string[] {
+  return readdirSync(join(root, "crates")).filter((c) => existsSync(join(root, "crates", c, "fuzz", "Cargo.toml"))).sort();
+}
+
+export function planFor(base: string, head: string, full?: string): Plan {
+  const files = base === head ? [] : git("diff", "--name-only", `${base}...${head}`).split("\n").filter(Boolean);
+  const headLock = parseLock(at(head, "Cargo.lock") ?? "");
+  const ws = workspace(headLock, memberDirs(head));
+  const baseLockText = at(base, "Cargo.lock");
+  const lockChanged = files.includes("Cargo.lock");
+  const lc = lockChanged && baseLockText ? lockChanges(parseLock(baseLockText), headLock) : { packages: [], members: new Set<string>() };
+  const rootManifest = files.includes("Cargo.toml") ? rootManifestChange(base, head) : { kind: "none" as const };
+  return decide(ws, fuzzCrates(), { files, lockMembers: lc.members, lockChanged, rootManifest, full });
+}
+
+/** The fuzz crates in `n` shards of about equal target count (each crate whole, so its build is shared). */
+export function shards(crates: string[], n: number): { shard: number; crates: string }[] {
+  const out = Array.from({ length: n }, (_, i) => ({ shard: i + 1, crates: [] as string[], weight: 0 }));
+  const weight = (c: string) => readdirSync(join(root, "crates", c, "fuzz", "fuzz_targets")).length;
+  for (const c of [...crates].sort((a, b) => weight(b) - weight(a))) {
+    const s = out.reduce((a, b) => (b.weight < a.weight ? b : a));
+    s.crates.push(c);
+    s.weight += weight(c);
+  }
+  return out.filter((s) => s.crates.length).map((s) => ({ shard: s.shard, crates: s.crates.sort().join(" ") }));
+}
+
+function summary(p: Plan): string {
+  const rows = Object.entries(p.jobs).map(([name, j]) => `| ${name} | ${j.run ? "runs" : "skipped"} | ${j.why} |`);
+  return [
+    `### CI plan: ${p.full ? "everything" : "selective"}`,
+    "",
+    p.why,
+    "",
+    p.changed.length && !p.full ? `Changed crates: ${p.changed.join(", ")}` : "",
+    p.unplaced.length ? `Files no rule places (so everything runs): ${p.unplaced.join(", ")}` : "",
+    "",
+    "| Job | | Why |",
+    "|---|---|---|",
+    ...rows,
+    "",
+  ].join("\n");
+}
+
+if (import.meta.main) {
+  const args = process.argv.slice(2);
+  const opt = (name: string) => {
+    const i = args.indexOf(name);
+    return i >= 0 ? args[i + 1] : undefined;
+  };
+  const head = opt("--head") ?? "HEAD";
+  const base = opt("--base") ?? git("merge-base", "origin/main", head).trim();
+  const p = planFor(base, head, opt("--full"));
+  const out = process.env.GITHUB_OUTPUT;
+  if (out) {
+    const lines = [
+      `plan=${JSON.stringify(p)}`,
+      `crates=${p.crates.filter((c) => c !== "doze-app").map((c) => `-p ${c}`).join(" ")}`,
+      `windows_kafka=${JSON.stringify({ include: p.windowsKafka })}`,
+      `modules=${p.modules.join(" ")}`,
+      `fuzz_matrix=${JSON.stringify({ include: shards(p.fuzz, p.full ? 3 : 1) })}`,
+      `os_pkgs=${p.osPkgs.join(" ")}`,
+      `check_scope=${p.checkScope}`,
+      ...Object.entries(p.jobs).map(([name, j]) => `run_${name.replaceAll("-", "_")}=${j.run}`),
+      ...Object.entries(p.check).map(([k, v]) => `check_${k}=${v}`),
+    ];
+    await Bun.write(out, `${(await Bun.file(out).text().catch(() => "")) + lines.join("\n")}\n`);
+  }
+  if (process.env.GITHUB_STEP_SUMMARY) await Bun.write(process.env.GITHUB_STEP_SUMMARY, summary(p));
+  if (args.includes("--json")) console.log(JSON.stringify(p, null, 1));
+  else console.log(summary(p));
+}

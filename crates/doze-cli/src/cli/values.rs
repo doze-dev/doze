@@ -41,7 +41,14 @@ pub fn duration(s: &str) -> Result<Duration, String> {
             "`{s}` is not a time doze can wait: give a positive duration under a year"
         ));
     }
-    Ok(Duration::from_secs_f64(total))
+    // Under a nanosecond (`.4ns`) is positive here but a zero Duration.
+    let d = Duration::from_secs_f64(total);
+    if d.is_zero() {
+        return Err(format!(
+            "`{s}` is under a nanosecond: give a positive duration"
+        ));
+    }
+    Ok(d)
 }
 
 /// `name=value`, the name an HCL identifier.
@@ -83,7 +90,17 @@ mod tests {
         assert_eq!(duration("1h30m"), Ok(Duration::from_secs(5400)));
         assert_eq!(duration("1.5s"), Ok(Duration::from_millis(1500)));
         assert_eq!(duration("250ms"), Ok(Duration::from_millis(250)));
-        for bad in ["", "5", "m", "0s", "-5m", "5x", "1..2s", "99999999h"] {
+        for bad in [
+            "",
+            "5",
+            "m",
+            "0s",
+            "-5m",
+            "5x",
+            "1..2s",
+            "99999999h",
+            ".4ns",
+        ] {
             assert!(duration(bad).is_err(), "{bad:?}");
         }
         assert_eq!(
