@@ -4,6 +4,7 @@
 
 use crate::Registry;
 use crate::front::RESOLVER_KEY;
+use crate::prefer::{Netd, Prefer};
 use crate::standby::Standby;
 use crate::upstream::Upstreams;
 use crate::wire::{RELAY_TTL, answer, cap_ttl};
@@ -34,6 +35,9 @@ pub struct ResolverConfig {
     pub registry: Option<Registry>,
     pub upstreams: Arc<Upstreams>,
     pub log: Log,
+    /// The network daemon this program leaves the socket to ([`crate::prefer`]): asked before each bind, and while
+    /// serving at each change to the registry's folder and on a slow timer. `None` (the daemon's own): never.
+    pub prefer: Option<Arc<Prefer>>,
 }
 
 impl ResolverConfig {
@@ -47,6 +51,7 @@ impl ResolverConfig {
             registry: Some(reg.clone()),
             upstreams: Arc::new(Upstreams::system()),
             log: Arc::new(|_| {}),
+            prefer: None,
         }
     }
 }
@@ -76,6 +81,17 @@ impl Resolver {
             .is_ok_and(|r| r.is_ok())
     }
 
+    /// Whether this process holds the socket now.
+    pub fn holding(&self) -> bool {
+        *self.bound.borrow()
+    }
+
+    /// Ends like a `kill -9`: the socket closes with the task, and nothing is written (the holder record stays).
+    #[cfg(all(test, unix))]
+    pub(crate) fn kill(self) {
+        self.task.abort();
+    }
+
     /// Stops serving and releases the socket, letting a peer take over.
     pub async fn close(self) {
         let _ = self.stop.send(true);
@@ -83,12 +99,30 @@ impl Resolver {
     }
 }
 
+/// After a handback, how long a running network daemon is given to take the socket before a program that can bind it
+/// again decides the daemon is not answering: its next try at the latest (`standby::RETRY` where nothing is watched).
+const GRACE: Duration = Duration::from_secs(3);
+
 async fn run(cfg: ResolverConfig, mut stop: watch::Receiver<bool>, bound: watch::Sender<bool>) {
     let mut announced = false;
     let mut standby = Standby::new(cfg.registry.as_ref().map(Registry::path));
+    let mut yielded = false;
+    let mut grace: Option<tokio::time::Instant> = None;
     loop {
+        let netd = netd_now(&cfg, grace).await;
+        if netd == Netd::Starting {
+            stand_back(&cfg, &mut yielded, &mut announced, &mut standby);
+            if standby.wait(&mut stop).await {
+                return;
+            }
+            continue;
+        }
         match UdpSocket::bind(&cfg.addr).await {
             Ok(sock) => {
+                yielded = false;
+                if netd == Netd::Up {
+                    not_answering(&cfg);
+                }
                 // Recorded before Bound is released: whoever waited may ask the registry who has it at once.
                 if let Some(r) = &cfg.registry {
                     let _ = r.claim_holder(RESOLVER_KEY, &cfg.addr);
@@ -97,25 +131,98 @@ async fn run(cfg: ResolverConfig, mut stop: watch::Receiver<bool>, bound: watch:
                 (cfg.log)(format!("names: serving {} on {}", crate::SUFFIX, cfg.addr));
                 announced = false;
                 let sock = Arc::new(sock);
-                answer_until_stopped(Arc::clone(&sock), &cfg, &mut stop).await;
+                let handed =
+                    answer_until_stopped(Arc::clone(&sock), &cfg, &mut stop, &mut standby).await;
                 // The record goes while the socket is still held (once it closes a peer may bind and record itself),
                 // and only if it is still this resolver's own: peers in one process share a pid, so a release by pid
                 // alone erased the successor's record when the two crossed (windows-11-arm, before 243d848e).
                 if let Some(r) = &cfg.registry {
                     let _ = r.release_holder(RESOLVER_KEY, &cfg.addr);
                 }
+                let _ = bound.send(false);
                 drop(sock);
                 if *stop.borrow() {
                     return;
                 }
+                if handed {
+                    (cfg.log)(format!(
+                        "names: handing {} back to {}",
+                        crate::SUFFIX,
+                        crate::prefer::NETD_OWNER
+                    ));
+                    grace = Some(tokio::time::Instant::now() + GRACE);
+                    continue;
+                }
+            }
+            // The daemon has it, as it should.
+            Err(e) if netd == Netd::Up && e.kind() == std::io::ErrorKind::AddrInUse => {
+                stand_back(&cfg, &mut yielded, &mut announced, &mut standby);
             }
             Err(e) if !announced => {
-                announced = true;
+                (yielded, announced) = (false, true);
                 (cfg.log)(why_not(&cfg, &e));
             }
             Err(_) => {}
         }
         if standby.wait(&mut stop).await {
+            return;
+        }
+    }
+}
+
+/// What the network daemon is now; within [`GRACE`] of a handback, a running one is still starting.
+async fn netd_now(cfg: &ResolverConfig, grace: Option<tokio::time::Instant>) -> Netd {
+    let netd = match &cfg.prefer {
+        Some(p) => p.check().await,
+        None => Netd::Absent,
+    };
+    if netd == Netd::Up && grace.is_some_and(|g| tokio::time::Instant::now() < g) {
+        return Netd::Starting;
+    }
+    netd
+}
+
+/// This program bound the socket while the network daemon ran: the daemon is not answering.
+fn not_answering(cfg: &ResolverConfig) {
+    if let Some(p) = &cfg.prefer {
+        p.not_serving();
+        (cfg.log)(format!(
+            "names: {} (pid {}) runs but does not answer {}; serving it",
+            crate::prefer::NETD_OWNER,
+            p.pid().unwrap_or_default(),
+            crate::SUFFIX
+        ));
+    }
+}
+
+/// Leaves the socket to the network daemon: said once, and no quick retries after a change.
+fn stand_back(
+    cfg: &ResolverConfig,
+    yielded: &mut bool,
+    announced: &mut bool,
+    standby: &mut Standby,
+) {
+    if !*yielded {
+        (cfg.log)(format!(
+            "names: {} serves {}; standing by",
+            crate::prefer::NETD_OWNER,
+            crate::SUFFIX
+        ));
+    }
+    (*yielded, *announced) = (true, false);
+    standby.calm();
+}
+
+/// Returns when the network daemon is back to take the socket: asked at each change to the registry's folder (its file
+/// is written there as it starts) and on [`crate::standby::YIELDED`]'s timer. Never, without one; never for a daemon
+/// found not answering ([`Prefer::not_serving`]).
+pub(crate) async fn handback(prefer: Option<&Prefer>, standby: &mut Standby) {
+    let Some(p) = prefer else {
+        return std::future::pending().await;
+    };
+    loop {
+        standby.nudge().await;
+        if p.check().await != Netd::Absent {
             return;
         }
     }
@@ -141,16 +248,27 @@ fn why_not(cfg: &ResolverConfig, e: &std::io::Error) -> String {
     }
 }
 
+/// Answers until stopped (`false`) or until the network daemon is back to take the socket (`true`).
 async fn answer_until_stopped(
     sock: Arc<UdpSocket>,
     cfg: &ResolverConfig,
     stop: &mut watch::Receiver<bool>,
-) {
+    standby: &mut Standby,
+) -> bool {
     let mut buf = vec![0u8; 512];
+    // Questions being forwarded hold the socket to send their answer: ended with this loop (the set aborts them when
+    // dropped), so a socket handed back closes now and not when the slowest upstream gives up (4 s), long after the
+    // network daemon stopped retrying.
+    let mut forwards = tokio::task::JoinSet::new();
+    // Kept across packets, so a steady stream of questions does not keep resetting its timer.
+    let back = handback(cfg.prefer.as_deref(), standby);
+    tokio::pin!(back);
     loop {
+        while forwards.try_join_next().is_some() {}
         let (n, peer) = tokio::select! {
-            _ = stop.changed() => return,
-            r = sock.recv_from(&mut buf) => match r { Ok(v) => v, Err(_) => return },
+            _ = stop.changed() => return false,
+            () = &mut back => return true,
+            r = sock.recv_from(&mut buf) => match r { Ok(v) => v, Err(_) => return false },
         };
         let Some(q) = buf.get(..n).map(<[u8]>::to_vec) else {
             continue;
@@ -164,7 +282,7 @@ async fn answer_until_stopped(
             continue;
         }
         let (sock, upstreams) = (sock.clone(), cfg.upstreams.clone());
-        tokio::spawn(async move {
+        forwards.spawn(async move {
             let reply = upstreams.forward(&q).await.map(|r| cap_ttl(&r, RELAY_TTL));
             let _ = sock.send_to(reply.as_deref().unwrap_or(&resp), peer).await;
         });

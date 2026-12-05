@@ -22,8 +22,12 @@ pub(crate) const RETRY: Duration = Duration::from_secs(2);
 /// starts it again at once, so in practice it is a stack's daemon killed while it held the front door.
 pub(crate) const STANDBY: Duration = Duration::from_secs(10);
 /// After the registry changed: the holder's record goes just before its socket closes.
-const SOON: Duration = Duration::from_millis(100);
-const SOON_TRIES: u32 = 5;
+pub(crate) const SOON: Duration = Duration::from_millis(100);
+pub(crate) const SOON_TRIES: u32 = 5;
+/// How often a program serving the zone asks, with nothing written, whether the network daemon is back to take it
+/// ([`crate::prefer`]). Where the folder is watched the daemon's file, written as it starts, wakes it at once; where
+/// it is not (Linux) this timer is the handback.
+pub(crate) const YIELDED: Duration = Duration::from_secs(30);
 
 /// One waiter's state.
 #[derive(Debug)]
@@ -38,6 +42,21 @@ impl Standby {
         Standby {
             changes: registry.and_then(Path::parent).and_then(changes),
             soon: 0,
+        }
+    }
+
+    /// Stood back on purpose: no quick tries after a change (nothing is about to be let go).
+    pub(crate) fn calm(&mut self) {
+        self.soon = 0;
+    }
+
+    /// While serving: returns at the next change to the folder, or after [`YIELDED`]. Each return is a moment to ask
+    /// whether to hand the socket back. Where nothing can be watched (Linux) that is the timer alone: the network
+    /// daemon gets the socket back within [`YIELDED`] there, not at once, and a serving program wakes no more often.
+    pub(crate) async fn nudge(&mut self) {
+        tokio::select! {
+            () = tokio::time::sleep(YIELDED) => {}
+            () = changed(&mut self.changes) => {}
         }
     }
 
@@ -151,6 +170,57 @@ mod tests {
         let t = std::time::Instant::now();
         assert!(!s.wait(&mut stop).await);
         assert!(t.elapsed() < Duration::from_secs(1));
+    }
+
+    /// Weight, on a clock that only moves when everything waits. Idle, a program standing by wakes every ten seconds
+    /// either way (a network daemon that runs but stopped answering is noticed within that). After a change, one
+    /// standing by behind a holder tries again soon, a few times; one that stood back for the daemon, calmed, looks
+    /// once.
+    #[tokio::test(start_paused = true)]
+    async fn a_program_that_stood_back_looks_once_per_change() {
+        let (tx, rx) = watch::channel(0u64);
+        let (_stop_tx, mut stop) = watch::channel(false);
+        for (calm, per_change) in [(false, 1 + SOON_TRIES), (true, 1)] {
+            // The previous round's change already seen.
+            let mut seen = rx.clone();
+            seen.borrow_and_update();
+            let mut s = Standby {
+                changes: Some(seen),
+                soon: 0,
+            };
+            let end = tokio::time::Instant::now() + Duration::from_secs(600);
+            let mut wakes = 0;
+            while tokio::time::Instant::now() < end {
+                assert!(!s.wait(&mut stop).await);
+                wakes += 1;
+            }
+            assert_eq!(wakes, 60, "calm {calm}");
+            tx.send_modify(|n| *n += 1);
+            let t = tokio::time::Instant::now();
+            let mut wakes = 0;
+            loop {
+                assert!(!s.wait(&mut stop).await);
+                if t.elapsed() > Duration::from_secs(1) {
+                    break;
+                }
+                wakes += 1;
+                if calm {
+                    s.calm();
+                }
+            }
+            assert_eq!(wakes, per_change, "calm {calm}");
+        }
+    }
+
+    /// Where nothing can be watched (Linux), a serving program asks about the network daemon on the slow timer only.
+    #[tokio::test(start_paused = true)]
+    async fn with_no_watch_a_serving_program_looks_every_thirty_seconds() {
+        let mut s = Standby::new(None);
+        let t = tokio::time::Instant::now();
+        for i in 1..=4u32 {
+            s.nudge().await;
+            assert_eq!(t.elapsed(), YIELDED * i);
+        }
     }
 
     #[tokio::test]
