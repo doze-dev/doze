@@ -183,6 +183,13 @@ if [ $BUILD = 1 ]; then
 else
   say "  (using $D)"
 fi
+# macOS assesses a newly built program at its first launch (about 3 s on 2026-12-05). Run it once here, so the first
+# timed netd start measures netd, not that scan (the owner's run: first start 3026 ms; every later one about 170 ms).
+if [ $DRY = 0 ]; then
+  t0=$(date +%s)
+  "$D" version >/dev/null 2>&1 || { fail "$D does not run"; exit 1; }
+  say "  (first launch of $D took $(($(date +%s) - t0)) s)"
+fi
 BUN=$(command -v bun || true)
 [ -n "$BUN" ] || { fail "bun is not on PATH (the probe and the throwaway app run on it)"; exit 1; }
 
