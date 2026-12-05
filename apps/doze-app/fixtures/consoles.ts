@@ -10,8 +10,8 @@
 //   cache    valkey    crates/doze-module-valkey/src/console.snapshot.json
 //   flows    temporal  crates/doze-module-temporal/src/console.snapshot.json
 //   db       postgres  crates/doze-module-postgres/src/console.snapshot.json
-//   events   kafka     crates/doze-kafka/src/module/console.snapshot.json
-//   files    aws       crates/doze-aws/src/module/console.snapshot.json (a web console only)
+//   events   kafka     apps/doze-app/fixtures/snapshots/kafka.console.json (doze-broker's, copied by snapshots/sync.ts)
+//   files    aws       apps/doze-app/fixtures/snapshots/aws.console.json (doze-cloud's, copied by snapshots/sync.ts; a web console only)
 //   echo     echo      crates/doze-module/src/bin/echo.rs       console() (the Rust test module)
 //   echo-go  echo      doze-sdk/plugin/echo/main.go             DescribeConsole() (the Go test module)
 //   gauge    (none)    a module newer than this doze: a 1,000-row table, a busy stream, a chart, a note, a block
@@ -26,8 +26,8 @@ const kvrocks = await snapshot("crates/doze-module-kvrocks/src/console.snapshot.
 const valkey = await snapshot("crates/doze-module-valkey/src/console.snapshot.json");
 const temporal = await snapshot("crates/doze-module-temporal/src/console.snapshot.json");
 const postgres = await snapshot("crates/doze-module-postgres/src/console.snapshot.json");
-const kafka = await snapshot("crates/doze-kafka/src/module/console.snapshot.json");
-const aws = await snapshot("crates/doze-aws/src/module/console.snapshot.json");
+const kafka = await snapshot("apps/doze-app/fixtures/snapshots/kafka.console.json");
+const aws = await snapshot("apps/doze-app/fixtures/snapshots/aws.console.json");
 
 type Cells = Record<string, string>;
 type Col = { key: string; title: string; align?: string; role?: string };
