@@ -13,7 +13,11 @@
 //! - `zone-route`: writes /etc/resolver/doze with fixed content (this machine's zone resolver, from the job's own
 //!   arguments), whole (a temporary file beside the folder, renamed in), then reloads; never over someone else's file;
 //! - `kick-netd`: `/bin/launchctl kickstart system/dev.doze.netd`, which starts the network daemon when it is not
-//!   running and does nothing when it is.
+//!   running. When launchd is holding its restart back (the job's `ThrottleInterval`, 10 s, after it exited), the
+//!   kickstart does not return until the throttle runs out, and launchd starts netd then by itself (`KeepAlive`).
+//!   fixd waits at most [`KICK_WAIT`] for it, then answers that launchd will start netd within its throttle; the
+//!   kickstart is left to finish and is reaped, never killed for being slow (seen on the owner's Mac, 2026-12-05:
+//!   fixd waited the throttle out, 10 s, and the ask gave up at its 5 s).
 //!
 //! The gate, every request ([`decide`]): the peer's user id, from the kernel (`getpeereid`), must be the one the job was
 //! installed for (setup writes it in the plist, and the socket itself is that user's, mode 0600); a request is one
@@ -44,6 +48,9 @@ pub const IDLE: Duration = Duration::from_secs(5);
 pub const MAX_REQUEST: usize = 256;
 /// The network daemon's job, the only one `kick-netd` starts.
 pub const NETD_JOB: &str = "system/dev.doze.netd";
+/// The longest fixd waits for `launchctl kickstart` before it answers a kick: well inside an ask's 5 s
+/// ([`crate::fixd_client::TIMEOUT`]), and long past a kickstart that has nothing to wait for (milliseconds).
+pub const KICK_WAIT: Duration = Duration::from_secs(1);
 /// Goes into fixd's job, so a setup whose fixd differs installs it again.
 pub const VERSION: &str = "1";
 
@@ -102,7 +109,7 @@ pub struct Limit {
 
 /// Each verb's limit. A reload is cheap, and asked for after a route is written or a name refused: once per 5 s, 60 an
 /// hour. Writing the zone's route is rarer still. netd's own job restarts it at most every 10 s (its
-/// `ThrottleInterval`), so a kick sooner than that would do nothing.
+/// `ThrottleInterval`), so a kick sooner than that would only wait the same throttle out.
 pub const LIMITS: [(Verb, Limit); 3] = [
     (
         Verb::Reload,
@@ -287,7 +294,12 @@ pub fn decide(
 
 #[path = "fixd_act.rs"]
 mod act;
-pub use act::{Existing, Machine, doze_shaped, perform, zone_route_text};
+pub use act::{Existing, KICK_HELD, Machine, Waited, doze_shaped, perform, zone_route_text};
+
+// fixd serves on macOS only; the tests run it on every Unix.
+#[cfg(any(target_os = "macos", all(test, unix)))]
+#[path = "fixd_run.rs"]
+mod run;
 
 /// What fixd was installed with: the user it answers, and the zone resolver's port (both from the job's arguments).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
