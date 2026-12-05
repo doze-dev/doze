@@ -39,7 +39,7 @@ import {
   within,
 } from "./sys";
 
-const DOWN_C_ISSUE = "https://github.com/doze-dev/doze-rs/issues/186";
+const DOWN_C_ISSUE = "https://github.com/doze-dev/doze/issues/186";
 
 /** Brings the throwaway stack up from its own folder (the daemon makes the authority on first start). */
 async function up(c: Ctx): Promise<void> {

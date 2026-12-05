@@ -102,7 +102,7 @@ impl Module for Valkey {
                  connect and reaps it when idle."
                     .into(),
             ),
-            homepage: Some("https://github.com/doze-dev/doze-rs/tree/main/crates/doze-module-valkey".into()),
+            homepage: Some("https://github.com/doze-dev/doze/tree/main/crates/doze-module-valkey".into()),
             source: Some("doze/valkey".into()),
             example_label: Some("cache".into()),
             console: Some(admin::console()),
