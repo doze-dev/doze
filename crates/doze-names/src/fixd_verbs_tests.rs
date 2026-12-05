@@ -6,6 +6,8 @@ struct Fake {
     ran: RefCell<Vec<String>>,
     files: RefCell<std::collections::BTreeMap<PathBuf, String>>,
     fail: Option<&'static str>,
+    /// How a bounded run ends ([`Machine::run_within`]); exited, by `fail`, when not said.
+    within: Option<Waited>,
 }
 
 impl Machine for Fake {
@@ -16,6 +18,17 @@ impl Machine for Fake {
         match self.fail {
             Some(p) if p == program => Err(format!("{program} failed")),
             _ => Ok(()),
+        }
+    }
+    fn run_within(&self, program: &str, args: &[&str], _: Duration) -> Waited {
+        match &self.within {
+            Some(w) => {
+                self.ran
+                    .borrow_mut()
+                    .push(format!("{program} {}", args.join(" ")));
+                w.clone()
+            }
+            None => Waited::Exited(self.run(program, args)),
         }
     }
     fn run_input(&self, program: &str, args: &[&str], input: &str) -> Result<(), String> {
@@ -315,6 +328,11 @@ fn a_reload_pokes_configd_first_and_its_failure_is_the_reloads() {
 /// The memory between asks: the limits as a floor, the refusal lines held back, root's files.
 #[path = "fixd_memory_tests.rs"]
 mod memory;
+
+/// kick-netd answered within its bound, whatever launchctl kickstart does: its state table, two kicks inside the
+/// throttle, and real programs standing in for launchctl.
+#[path = "fixd_kick_tests.rs"]
+mod kick;
 
 /// The hidden `doze __fixd-ask`: a bad use is said, with exit 2, before anything is asked (a real ask is the
 /// machine's and never runs here).

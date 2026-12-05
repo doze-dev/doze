@@ -5,16 +5,21 @@ pub(super) use imp::run;
 #[cfg(target_os = "macos")]
 mod imp {
     use super::super::{
-        Config, Existing, Files, IDLE, LOG, Machine, Memory, SOCKET_NAME, STATE, farewell, handle,
-        one_line,
+        Config, Existing, Files, IDLE, LOG, Machine, Memory, SOCKET_NAME, STATE, Waited, farewell,
+        handle, one_line, run::Running,
     };
+    use std::cell::RefCell;
     use std::io::Write;
     use std::os::unix::net::{UnixListener, UnixStream};
     use std::path::Path;
     use std::time::{Duration, Instant, SystemTime};
 
-    /// The real machine, as root.
-    struct Root;
+    /// The real machine, as root, and the programs it left running at their bound (`launchctl kickstart` inside
+    /// netd's throttle), reaped on each turn of the loop.
+    #[derive(Default)]
+    struct Root {
+        running: RefCell<Running>,
+    }
 
     impl Machine for Root {
         fn run(&self, program: &str, args: &[&str]) -> Result<(), String> {
@@ -34,6 +39,10 @@ mod imp {
                     one_line(String::from_utf8_lossy(&out.stderr).trim())
                 ))
             }
+        }
+
+        fn run_within(&self, program: &str, args: &[&str], bound: Duration) -> Waited {
+            self.running.borrow_mut().run_within(program, args, bound)
         }
 
         fn run_input(&self, program: &str, args: &[&str], input: &str) -> Result<(), String> {
@@ -112,12 +121,14 @@ mod imp {
         if listener.set_nonblocking(true).is_err() {
             return 1;
         }
-        let (keep, mut mem) = (files(), Memory::default());
+        let (keep, mut mem, root) = (files(), Memory::default(), Root::default());
         let mut last = Instant::now();
-        while last.elapsed() < IDLE {
+        // Not idle while a program it ran is still running: fixd's exit would end it with the job, unreaped.
+        while last.elapsed() < IDLE || root.running.borrow().waiting() > 0 {
+            root.running.borrow_mut().reap();
             match listener.accept() {
                 Ok((stream, _)) => {
-                    one(stream, cfg, &keep, &mut mem);
+                    one(stream, cfg, (&root, &keep), &mut mem);
                     last = Instant::now();
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
@@ -139,7 +150,7 @@ mod imp {
     const READ_DEADLINE: Duration = Duration::from_secs(2);
 
     /// One connection: its peer, its one line (read within [`READ_DEADLINE`] in all), the answer.
-    fn one(mut stream: UnixStream, cfg: &Config, keep: &Files, mem: &mut Memory) {
+    fn one(mut stream: UnixStream, cfg: &Config, (root, keep): (&Root, &Files), mem: &mut Memory) {
         let peer = (
             doze_os::launchd::peer_uid(&stream).ok(),
             doze_os::launchd::peer_pid(&stream).ok(),
@@ -152,7 +163,7 @@ mod imp {
         } else {
             Vec::new()
         };
-        let reply = handle(&line, peer, cfg, (&Root, keep), mem, SystemTime::now());
+        let reply = handle(&line, peer, cfg, (root, keep), mem, SystemTime::now());
         let _ = stream.write_all(reply.line().as_bytes());
     }
 }

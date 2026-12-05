@@ -3,6 +3,7 @@
 
 use crate::{Check, FIX_NAMES, Machine, State};
 use doze_names::Registry;
+use std::path::Path;
 
 /// The zone's checks: each part of the setup, then who holds the resolver and the front door.
 pub fn checks(m: &Machine) -> Vec<Check> {
@@ -41,16 +42,7 @@ fn holders(m: &Machine) -> Vec<Check> {
     let live = |e: &doze_names::Entry| u32::try_from(e.pid).is_ok_and(doze_os::process::alive);
     let mut out = Vec::new();
     if let Some(h) = zone.resolver_holder().filter(live) {
-        out.push(Check::new(
-            "names: resolver",
-            State::Ok,
-            format!(
-                "{} (pid {}) is answering .{}",
-                h.owner,
-                h.pid,
-                doze_names::SUFFIX
-            ),
-        ));
+        out.push(resolver(m.home(), &h));
     }
     if let Some(h) = zone.ingress_holder().filter(live) {
         out.push(Check::new(
@@ -64,3 +56,64 @@ fn holders(m: &Machine) -> Vec<Check> {
     }
     out
 }
+
+/// Who answers for the zone. The network daemon is its preferred holder (#217): a program holding the resolver while
+/// the daemon has been up past `prefer::FRESH` is from a doze before #217, which never hands it back, so the daemon
+/// stands by for as long as that program runs. Names still work, from that program's code; said, not passed over
+/// (the owner's Mac, 2026-12-05: a stack's daemon held it all day and this line said all was well).
+fn resolver(home: &Path, h: &doze_names::Entry) -> Check {
+    let name = "names: resolver";
+    let answering = format!(
+        "{} (pid {}) is answering .{}",
+        h.owner,
+        h.pid,
+        doze_names::SUFFIX
+    );
+    let waiting = (h.owner != doze_names::prefer::NETD_OWNER)
+        .then(|| doze_names::prefer::netd_up(home))
+        .flatten()
+        .filter(|n| i64::from(*n) != h.pid);
+    let Some(netd) = waiting else {
+        return Check::new(name, State::Ok, answering);
+    };
+    let restart = match stack_of(home, h.pid) {
+        Some(stack) => format!("restart the stack {stack} (doze down, then doze up)"),
+        None => format!("restart pid {}", h.pid),
+    };
+    Check::new(
+        name,
+        State::Warn,
+        format!(
+            "{answering}, not the network daemon (pid {netd}), which is standing by for it: that program is from a \
+             doze before the network daemon was preferred, and never hands the resolver back. Names work while it \
+             runs; {restart} on this doze and the network daemon takes over"
+        ),
+    )
+}
+
+/// The stack whose daemon is `pid`: its name and doze.hcl, from `<home>/projects/*/run/doze.pid` and `project.json`.
+fn stack_of(home: &Path, pid: i64) -> Option<String> {
+    let dir = std::fs::read_dir(home.join("projects"))
+        .ok()?
+        .flatten()
+        .map(|d| d.path())
+        .find(|p| {
+            std::fs::read_to_string(p.join("run").join("doze.pid"))
+                .is_ok_and(|s| s.trim().parse::<i64>().ok() == Some(pid))
+        })?;
+    let record: serde_json::Value = std::fs::read(dir.join("project.json"))
+        .ok()
+        .and_then(|raw| serde_json::from_slice(&raw).ok())
+        .unwrap_or_default();
+    let field = |k: &str| record.get(k).and_then(|v| v.as_str()).map(str::to_owned);
+    Some(match (field("name"), field("config")) {
+        (Some(n), Some(c)) => format!("{n} ({c})"),
+        (Some(n), None) => n,
+        (None, Some(c)) => c,
+        (None, None) => dir.display().to_string(),
+    })
+}
+
+#[cfg(test)]
+#[path = "names_tests.rs"]
+mod tests;
