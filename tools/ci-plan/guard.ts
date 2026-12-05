@@ -1,0 +1,99 @@
+// What the planner assumes, checked against the code (check.sh runs this on every change):
+//
+//   1. Every `src/**/tests.rs` and `src/**/tests/` module is compiled only under `#[cfg(test)]`, so a change there can
+//      reach no other crate (decide.ts's testOnly).
+//   2. Every path a crate reads outside its own folder (an include_str!/include_bytes!, or a test that opens a file
+//      through CARGO_MANIFEST_DIR) is tied back to that crate: by rules.ts's EXTRA, by being in a crate it depends on
+//      (and not in that crate's tests or testdata, which the planner treats as private), or by EVERYTHING.
+//
+//   bun tools/ci-plan/guard.ts        exit 1 with every problem listed
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { dirname, join, normalize, relative, resolve } from "node:path";
+import { testOnly } from "./decide";
+import { closure, parseLock, workspace } from "./graph";
+import { memberDirs } from "./plan";
+import { EVERYTHING, EXTRA } from "./rules";
+
+const root = resolve(import.meta.dir, "../..");
+const problems: string[] = [];
+
+function rsFiles(dir: string, out: string[] = []): string[] {
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
+    if (e.name === "target" || e.name === "fuzz" || e.name === "node_modules") continue;
+    const p = join(dir, e.name);
+    if (e.isDirectory()) rsFiles(p, out);
+    else if (e.name.endsWith(".rs")) out.push(p);
+  }
+  return out;
+}
+
+const ws = workspace(parseLock(readFileSync(join(root, "Cargo.lock"), "utf8")), memberDirs("HEAD"));
+
+// 1. tests modules are #[cfg(test)]
+for (const [, dir] of ws.dirs) {
+  const src = join(root, dir, "src");
+  if (!existsSync(src)) continue;
+  for (const f of rsFiles(src)) {
+    const rel = relative(src, f);
+    if (!/(^|\/)tests\.rs$/.test(rel)) continue;
+    const parentDir = dirname(f);
+    const parent = [`${parentDir}.rs`, join(parentDir, "mod.rs"), join(parentDir, "lib.rs"), join(parentDir, "main.rs")].find(existsSync);
+    if (!parent) {
+      problems.push(`${relative(root, f)}: no parent module found`);
+      continue;
+    }
+    const text = readFileSync(parent, "utf8");
+    const m = text.match(/((?:#\[[^\]]*\]\s*)*)(?:pub(?:\([a-z]+\))?\s+)?mod tests\s*;/);
+    if (m && !/cfg\(([a-z]+\()?[^\]]*\btest\b/.test(m[1])) problems.push(`${relative(root, f)}: \`mod tests;\` in ${relative(root, parent)} is not under #[cfg(test)]`);
+  }
+}
+
+// 2. reads outside a crate's folder
+const memberOf = (path: string) => {
+  let best: string | undefined;
+  for (const [n, d] of ws.dirs) if ((path === d || path.startsWith(`${d}/`)) && (!best || d.length > (ws.dirs.get(best) as string).length)) best = n;
+  return best;
+};
+const covered = (reader: string, path: string): string | undefined => {
+  if (EVERYTHING.some((r) => r.test(path))) return "EVERYTHING";
+  for (const e of EXTRA) if (e.path.test(path) && e.members.includes(reader)) return `EXTRA (${e.why})`;
+  const owner = memberOf(path);
+  if (owner && owner !== reader && closure(ws, reader).has(owner) && !testOnly(ws.dirs.get(owner) as string, path)) return `a dependency (${owner})`;
+  return undefined;
+};
+const literal = /"((?:\.\.\/)+[^"]*|\.\.)"/g;
+for (const [name, dir] of ws.dirs) {
+  const crateDir = join(root, dir);
+  for (const f of rsFiles(crateDir)) {
+    const lines = readFileSync(f, "utf8").split("\n");
+    lines.forEach((line, i) => {
+      if (/^\s*(\/\/|\*)/.test(line)) return;
+      for (const m of line.matchAll(literal)) {
+        const lit = m[1];
+        // include_str!/include_bytes! resolve from the file; everything else is taken to be joined to CARGO_MANIFEST_DIR.
+        const base = /include_(str|bytes)!\(\s*"$/.test(line.slice(0, m.index + 1)) ? dirname(f) : crateDir;
+        const target = normalize(join(base, lit));
+        const rel = relative(root, target);
+        if (rel.startsWith("..")) continue; // outside the repository (a sibling checkout such as ../doze): not CI's
+        if (rel === dir || rel.startsWith(`${dir}/`)) continue; // its own folder
+        // A folder above the crate (the root, crates/): the path is completed by later literals; check those.
+        const isAncestor = rel === "" || `${dir}/`.startsWith(`${rel}/`);
+        const paths = isAncestor
+          ? [...lines.slice(i, i + 12).join("\n").matchAll(/"([a-z0-9_][a-zA-Z0-9_./{}-]*\/[a-zA-Z0-9_./{}-]*)"/g)].map((x) => normalize(join(rel, x[1].replace(/\{[^}]*\}/g, "x"))))
+          : [rel];
+        for (const p of paths) {
+          if (!p || p.startsWith("..") || p === dir || p.startsWith(`${dir}/`)) continue;
+          const pExists = existsSync(join(root, p)) && (statSync(join(root, p)).isFile() || statSync(join(root, p)).isDirectory());
+          if (!pExists) continue;
+          if (!covered(name, p) && !covered(name, `${p}/x`)) problems.push(`${relative(root, f)}:${i + 1}: ${name} reads ${p}, which no rule ties to it (rules.ts EXTRA)`);
+        }
+      }
+    });
+  }
+}
+
+if (problems.length) {
+  console.error(`ci-plan guard: ${problems.length} problem${problems.length === 1 ? "" : "s"}\n  ${problems.join("\n  ")}`);
+  process.exit(1);
+}
+console.log("ci-plan guard: every tests module is #[cfg(test)], and every path read outside a crate is tied to it");

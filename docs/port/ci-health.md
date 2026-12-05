@@ -7,6 +7,14 @@ exercises and who fixes it when it goes red; a shared job names the core session
 Auto triggers (push and pull_request) come back when main has stayed green and every job has an owner. Until then CI is started by
 hand: `gh workflow run ci --ref <branch>` (PR #62).
 
+**Since 2026-12-05 CI is planned** (tools/ci-plan/README.md): a change runs the jobs it can reach, and a nightly run on main runs
+everything. The jobs below were also reorganised:
+- the one `macos` job is four (`macos-app`, `macos-check`, `macos-os`, `macos-modules`);
+- `weight`, `weight-lean` and `weight-tls-idle` are `weight-kafka`, `weight-aws` and `weight-doze`, one release build each;
+- `fuzz` runs every target found on disk (49 crates; the old list had 25).
+
+The table keeps the old names for its history.
+
 | job | guards | owner | red on main (of runs it ran in) | causes, and what fixed them |
 |---|---|---|---|---|
 | `check (ubuntu-24.04)` | fmt, clippy `-D warnings`, the workspace tests, the lean and TLS variants, the storage simulation, codegen, themes, size, fuzz-check, the catalogues, rustdoc | core (each failing test: its crate's session) | 32 of 40 | 11-12 to 11-13: kafka process tests (`console::unprotected_starts…`, `users::…`), not seen after 11-13 08:00; 11-13 to 11-14: rustdoc broken links (6 runs); 11-14: a port taken between probe and bind (`module_boot`, fixed in 10a6aa36 by handing out ports below the ephemeral range); 11-15: **`live_words` test ran `/bin/sh`, which is dash on Ubuntu and has no `$'…'`** (kafka, e2a4b289) — fixed here, the test runs bash |
