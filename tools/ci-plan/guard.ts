@@ -5,6 +5,8 @@
 //   2. Every path a crate reads outside its own folder (an include_str!/include_bytes!, or a test that opens a file
 //      through CARGO_MANIFEST_DIR) is tied back to that crate: by rules.ts's EXTRA, by being in a crate it depends on
 //      (and not in that crate's tests or testdata, which the planner treats as private), or by EVERYTHING.
+//   3. Core and the modules leaving for their own repositories (kafka, aws) meet only through the SDK: no core crate
+//      depends on a module's crates, and a module's crates depend only on their own group and the SDK list.
 //
 //   bun tools/ci-plan/guard.ts        exit 1 with every problem listed
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
@@ -61,7 +63,9 @@ const covered = (reader: string, path: string): string | undefined => {
   if (owner && owner !== reader && closure(ws, reader).has(owner) && !testOnly(ws.dirs.get(owner) as string, path)) return `a dependency (${owner})`;
   return undefined;
 };
-const literal = /"((?:\.\.\/)+[^"]*|\.\.)"/g;
+// `"../x"`, and the spellings joined to CARGO_MANIFEST_DIR: `"/../x"` (concat!) and `"{}/../x"` (format!). doze-module-
+// postgres read kafka-server's TLS fixtures as `"{}/../kafka-server/…/{name}"`, which the first spelling alone missed.
+const literal = /"(?:\{\})?\/?((?:\.\.\/)+[^"]*|\.\.)"/g;
 for (const [name, dir] of ws.dirs) {
   const crateDir = join(root, dir);
   for (const f of rsFiles(crateDir)) {
@@ -69,7 +73,8 @@ for (const [name, dir] of ws.dirs) {
     lines.forEach((line, i) => {
       if (/^\s*(\/\/|\*)/.test(line)) return;
       for (const m of line.matchAll(literal)) {
-        const lit = m[1];
+        // A placeholder (`{name}`) and what follows it is filled in at run time: the folder before it is what is read.
+        const lit = m[1].replace(/\/?\{[^}]*\}.*$/, "");
         // include_str!/include_bytes! resolve from the file; everything else is taken to be joined to CARGO_MANIFEST_DIR.
         const base = /include_(str|bytes)!\(\s*"$/.test(line.slice(0, m.index + 1)) ? dirname(f) : crateDir;
         const target = normalize(join(base, lit));
@@ -92,8 +97,30 @@ for (const [name, dir] of ws.dirs) {
   }
 }
 
+// 3. The repository boundary (the split, 2026-12): kafka and aws are leaving for doze-broker and doze-cloud, and use core
+// only through the SDK. No core crate may depend on a module's crates, and a module's crates may depend only on their own
+// group and the SDK. (Reads across the boundary are check 2's: a module's folders are tied to no core crate.)
+const GROUPS: Record<string, (n: string) => boolean> = {
+  broker: (n) => n.startsWith("kafka-") || n === "doze-kafka",
+  cloud: (n) => n.startsWith("aws-") || n === "doze-aws",
+};
+export const SDK = new Set([
+  "doze-os", "doze-runtime", "doze-fs", "doze-fs-space", "doze-store", "doze-bolt", "doze-hostguard",
+  "doze-module-proto", "doze-module-derive", "doze-module", "doze-module-host",
+  "doze-engine", "doze-journal", "doze-logstore", "doze-module-test", "doze-names",
+]);
+const groupOf = (n: string) => Object.keys(GROUPS).find((g) => GROUPS[g](n));
+for (const [n, ds] of ws.deps) {
+  const g = groupOf(n);
+  for (const d of ds) {
+    const dg = groupOf(d);
+    if (!g && dg) problems.push(`${n} (core) depends on ${d} (${dg}): core may not depend on a module's crates`);
+    else if (g && dg !== g && !SDK.has(d)) problems.push(`${n} (${g}) depends on ${d}, which is neither ${g}'s nor in the SDK (guard.ts SDK)`);
+  }
+}
+
 if (problems.length) {
   console.error(`ci-plan guard: ${problems.length} problem${problems.length === 1 ? "" : "s"}\n  ${problems.join("\n  ")}`);
   process.exit(1);
 }
-console.log("ci-plan guard: every tests module is #[cfg(test)], and every path read outside a crate is tied to it");
+console.log("ci-plan guard: every tests module is #[cfg(test)], every path read outside a crate is tied to it, and core and the modules meet only through the SDK");
