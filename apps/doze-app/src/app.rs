@@ -217,10 +217,11 @@ pub(crate) fn run(mut a: cli::App) -> ExitCode {
         eprintln!("doze-app: a hands-off or scripted run needs its own DOZE_HOME");
         return ExitCode::FAILURE;
     }
-    // A relative folder is the launching folder's, and a launch inside a project with no folder named opens it (Go
-    // `dirFrom`): resolved here, before a second launch hands them to the first, which runs elsewhere.
+    // A relative folder is the launching folder's: made absolute here, before a second launch hands it to the first,
+    // which runs elsewhere. A launch with no folder named opens Home: the folder it ran in is not a project it was asked
+    // for (Finder, `open` and login start it in /). Only `doze-app open` opens the project it ran inside (`open::run`).
     if let Ok(here) = std::env::current_dir() {
-        a.forward = crate::open::resolved(&a.forward, &here);
+        a.forward = crate::open::absolute(&a.forward, &here);
     }
     let home = match doze_os::home::doze_home() {
         Ok(h) => h,

@@ -44,7 +44,7 @@ fn project_dir(dir: &Path) -> PathBuf {
 }
 
 /// A folder argument made absolute against `cwd`; links and flags as they are.
-fn absolute(args: &[String], cwd: &Path) -> Vec<String> {
+pub(crate) fn absolute(args: &[String], cwd: &Path) -> Vec<String> {
     let mut out = Vec::new();
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -263,5 +263,19 @@ mod upward {
         // No project above: the folder itself, as Go's projectDir.
         assert_eq!(resolved(&[], &root), v(&[&root.to_string_lossy()]));
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A plain launch (Finder, `open`, login: run in /) names no folder and gets none: the app opens at Home, not on a
+    /// tab for / (owner, 2026-12-05). A folder that is named is still made absolute.
+    #[test]
+    fn a_plain_launch_names_no_folder() {
+        use super::absolute;
+        let root = std::path::Path::new("/");
+        assert!(absolute(&[], root).is_empty());
+        assert_eq!(absolute(&v(&["--menu-bar"]), root), v(&["--menu-bar"]));
+        assert_eq!(
+            absolute(&v(&["shop"]), std::path::Path::new("/w")),
+            v(&["/w/shop"])
+        );
     }
 }
