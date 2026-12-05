@@ -1,0 +1,23 @@
+{
+ "args": [
+  "-p",
+  "1-3:1-2"
+ ],
+ "client_env": {
+  "DOZE_RS_TOKEN": "from-client"
+ },
+ "cmd": [
+  "true"
+ ],
+ "image": "alpine:3.20",
+ "inspect": null,
+ "kind": "fail",
+ "name": "err-port-ranges",
+ "path_probe": null,
+ "pid1": "same",
+ "run": {
+  "exit_code": 125,
+  "stderr": "docker: invalid ranges specified for container and host Ports: 1-2 and 1-3\n\nRun 'docker run --help' for more information",
+  "stdout": ""
+ }
+}

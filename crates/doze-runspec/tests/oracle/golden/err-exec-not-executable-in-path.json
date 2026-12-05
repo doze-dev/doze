@@ -1,0 +1,149 @@
+{
+ "args": [
+  "--entrypoint",
+  "notexec"
+ ],
+ "client_env": {
+  "DOZE_RS_TOKEN": "from-client"
+ },
+ "cmd": [],
+ "image": "doze-rs-web",
+ "inspect": {
+  "Args": [],
+  "Config": {
+   "Cmd": null,
+   "Domainname": "",
+   "Entrypoint": [
+    "notexec"
+   ],
+   "Env": [
+    "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+    "NGINX_VERSION=1.27.0",
+    "TIER=web"
+   ],
+   "ExposedPorts": {
+    "80/tcp": {}
+   },
+   "Healthcheck": {
+    "Interval": 5000000000,
+    "Retries": 10,
+    "Test": [
+     "CMD-SHELL",
+     "true"
+    ]
+   },
+   "Hostname": "e45d18ad2476",
+   "Labels": {
+    "maintainer": "NGINX",
+    "tier": "web"
+   },
+   "OpenStdin": false,
+   "StopSignal": "SIGQUIT",
+   "StopTimeout": null,
+   "Tty": false,
+   "User": "",
+   "Volumes": {
+    "/data": {}
+   },
+   "WorkingDir": "/srv/app"
+  },
+  "HostConfig": {
+   "Binds": null,
+   "CapAdd": null,
+   "CapDrop": null,
+   "CpuShares": 0,
+   "CpusetCpus": "",
+   "Dns": null,
+   "DnsOptions": [],
+   "DnsSearch": [],
+   "ExtraHosts": null,
+   "GroupAdd": null,
+   "Init": null,
+   "MaskedPaths": [
+    "/proc/acpi",
+    "/proc/asound",
+    "/proc/interrupts",
+    "/proc/kcore",
+    "/proc/keys",
+    "/proc/latency_stats",
+    "/proc/sched_debug",
+    "/proc/scsi",
+    "/proc/timer_list",
+    "/proc/timer_stats",
+    "/sys/devices/virtual/powercap",
+    "/sys/firmware"
+   ],
+   "Memory": 0,
+   "MemoryReservation": 0,
+   "MemorySwap": 0,
+   "Mounts": null,
+   "NanoCpus": 0,
+   "NetworkMode": "bridge",
+   "OomScoreAdj": 0,
+   "PidsLimit": null,
+   "PortBindings": {},
+   "Privileged": false,
+   "ReadonlyPaths": [
+    "/proc/bus",
+    "/proc/fs",
+    "/proc/irq",
+    "/proc/sys",
+    "/proc/sysrq-trigger"
+   ],
+   "ReadonlyRootfs": false,
+   "RestartPolicy": {
+    "MaximumRetryCount": 0,
+    "Name": "no"
+   },
+   "SecurityOpt": null,
+   "ShmSize": 67108864,
+   "Sysctls": null,
+   "Tmpfs": null,
+   "Ulimits": []
+  },
+  "Id": "e45d18ad24762c9b1df5532e4e943a3fe6b6f6c6b8e4186b774f9d4cfb554398",
+  "Mounts": [
+   {
+    "Destination": "/data",
+    "Mode": "",
+    "Name": "e73327dff8087c595ccd436809bde024e41dfef4b7fff1a881032931283e397f",
+    "Propagation": "",
+    "RW": true,
+    "Type": "volume"
+   }
+  ],
+  "Networks": {
+   "bridge": {
+    "Gateway": "",
+    "GlobalIPv6Address": "",
+    "IPAddress": "",
+    "IPv6Gateway": ""
+   }
+  },
+  "Path": "notexec",
+  "Ports": {},
+  "RestartCount": 0,
+  "State": {
+   "Error": "failed to create task for container: failed to create shim task: OCI runtime create failed: runc create failed: unable to start container process: error during container init: exec: \"notexec\": executable file not found in $PATH",
+   "ExitCode": 127,
+   "OOMKilled": false,
+   "Status": "created"
+  }
+ },
+ "kind": "fail",
+ "name": "err-exec-not-executable-in-path",
+ "path_probe": {
+  "/bin/notexec": "missing",
+  "/sbin/notexec": "missing",
+  "/usr/bin/notexec": "missing",
+  "/usr/local/bin/notexec": "not-executable",
+  "/usr/local/sbin/notexec": "missing",
+  "/usr/sbin/notexec": "missing"
+ },
+ "pid1": "same",
+ "run": {
+  "exit_code": 127,
+  "stderr": "docker: Error response from daemon: failed to create task for container: failed to create shim task: OCI runtime create failed: runc create failed: unable to start container process: error during container init: exec: \"notexec\": executable file not found in $PATH\n\nRun 'docker run --help' for more information",
+  "stdout": ""
+ }
+}

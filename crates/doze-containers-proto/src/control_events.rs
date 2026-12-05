@@ -1,0 +1,84 @@
+//! What the engine reports as it goes: a pull's steps and the events of `events`.
+
+use doze_oci::Digest;
+use serde::{Deserialize, Serialize};
+
+use crate::common::{Fault, StreamTicket};
+use crate::control_meters::StatsView;
+use crate::control_views::{ContainerView, EngineView, ImageView};
+
+/// A step of a pull.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", tag = "step")]
+pub enum PullProgress {
+    /// The manifest is known.
+    Resolved {
+        /// Layers in the image.
+        layers: u32,
+        /// Bytes to fetch in all.
+        bytes: u64,
+    },
+    /// A layer is being fetched, or converted.
+    Layer {
+        /// Its digest.
+        digest: Digest,
+        /// `cached`, `fetching`, `converting` or `done`.
+        state: String,
+        /// Bytes so far.
+        #[serde(default)]
+        done_bytes: u64,
+    },
+    /// The image is ready.
+    Ready(ImageView),
+}
+
+/// Something that happened. Each has a number that only grows, so a client that reconnects can ask for what it missed.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Event {
+    /// Its number.
+    pub seq: u64,
+    /// When: milliseconds since the Unix epoch.
+    pub at_ms: u64,
+    /// What.
+    #[serde(flatten)]
+    pub kind: EventKind,
+}
+
+/// What happened.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", tag = "event")]
+pub enum EventKind {
+    /// The engine's state changed.
+    Engine(EngineView),
+    /// A container was made, started, slept, woke, exited or changed health.
+    Container(Box<ContainerView>),
+    /// A container was removed.
+    ContainerRemoved {
+        /// Its id.
+        id: String,
+    },
+    /// A command run with `container.exec` ended.
+    ExecExited {
+        /// The exec's stream ticket.
+        stream: StreamTicket,
+        /// Its exit code.
+        exit_code: i32,
+    },
+    /// A pull moved on.
+    Pull(PullProgress),
+    /// Something needs the person: a port is taken, the disk is nearly full, a start failed.
+    NeedsYou(Fault),
+    /// The VM was woken (decision D20: the wait is said where it can be, as an event): why, how long the VM took
+    /// to be ready, and where that time went.
+    Wake {
+        /// What asked for it: `published port 8080`, `docker: POST /containers/create`, `control: engine.wake`.
+        cause: String,
+        /// Milliseconds from the request to the agent being ready.
+        took_ms: u64,
+        /// The stages in order, each with its milliseconds.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        stages: Vec<(String, u64)>,
+    },
+    /// A sample of the running containers, on a `stats` stream only (never on `events`).
+    Stats(StatsView),
+}

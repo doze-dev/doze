@@ -1,0 +1,106 @@
+{
+ "args": [
+  "--privileged",
+  "--sysctl",
+  "vm.max_map_count=262144"
+ ],
+ "client_env": {
+  "DOZE_RS_TOKEN": "from-client"
+ },
+ "cmd": [
+  "true"
+ ],
+ "image": "alpine:3.20",
+ "inspect": {
+  "Args": [],
+  "Config": {
+   "Cmd": [
+    "true"
+   ],
+   "Domainname": "",
+   "Entrypoint": null,
+   "Env": [
+    "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+   ],
+   "ExposedPorts": null,
+   "Healthcheck": null,
+   "Hostname": "34d17bf03927",
+   "Labels": {},
+   "OpenStdin": false,
+   "StopSignal": null,
+   "StopTimeout": null,
+   "Tty": false,
+   "User": "",
+   "Volumes": null,
+   "WorkingDir": "/"
+  },
+  "HostConfig": {
+   "Binds": null,
+   "CapAdd": null,
+   "CapDrop": null,
+   "CpuShares": 0,
+   "CpusetCpus": "",
+   "Dns": null,
+   "DnsOptions": null,
+   "DnsSearch": null,
+   "ExtraHosts": null,
+   "GroupAdd": null,
+   "Init": null,
+   "MaskedPaths": null,
+   "Memory": 0,
+   "MemoryReservation": 0,
+   "MemorySwap": 0,
+   "Mounts": null,
+   "NanoCpus": 0,
+   "NetworkMode": "bridge",
+   "OomScoreAdj": 0,
+   "PidsLimit": null,
+   "PortBindings": {},
+   "Privileged": true,
+   "ReadonlyPaths": null,
+   "ReadonlyRootfs": false,
+   "RestartPolicy": {
+    "MaximumRetryCount": 0,
+    "Name": "no"
+   },
+   "SecurityOpt": [
+    "label=disable"
+   ],
+   "ShmSize": 67108864,
+   "Sysctls": {
+    "vm.max_map_count": "262144"
+   },
+   "Tmpfs": null,
+   "Ulimits": null
+  },
+  "Id": "34d17bf039272945923b2eb4053b6e5c41af3149c7d4506094712ae4a287f893",
+  "Mounts": [],
+  "Networks": {
+   "bridge": {
+    "Gateway": "",
+    "GlobalIPv6Address": "",
+    "IPAddress": "",
+    "IPv6Gateway": ""
+   }
+  },
+  "Path": "true",
+  "Ports": {},
+  "RestartCount": 0,
+  "State": {
+   "Error": "failed to create task for container: failed to create shim task: OCI runtime create failed: runc create failed: sysctl \"vm.max_map_count\" is not in a separate kernel namespace",
+   "ExitCode": 128,
+   "OOMKilled": false,
+   "Status": "created"
+  }
+ },
+ "kind": "fail",
+ "name": "api-err-sysctl-privileged",
+ "path_probe": null,
+ "pid1": "same",
+ "run": {
+  "exit_code": 125,
+  "stderr": "failed to create task for container: failed to create shim task: OCI runtime create failed: runc create failed: sysctl \"vm.max_map_count\" is not in a separate kernel namespace",
+  "stdout": ""
+ },
+ "via": "api"
+}

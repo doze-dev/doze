@@ -1,0 +1,36 @@
+[package]
+name = "doze-oci"
+version = "0.0.0"
+description = "OCI images for Doze Containers: references, digests, manifests, platforms and a content-addressed blob store. No runtime, no network, no UI."
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+default = ["store"]
+# Hashing, the blob store, the layer reader, the EROFS writer and the pull client. Off, the crate is the value types
+# and serde only: what the engine's light client (`doze-containers-client`) links.
+store = ["dep:doze-fs", "dep:sha2", "dep:flate2", "dep:ruzstd"]
+
+[dependencies]
+# Every byte of disk goes through the seam, so the store runs on the simulated disk with power cuts (docs/port/containers/PLAN.md, E1).
+doze-fs = { path = "../doze-fs", optional = true }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = { version = "0.11", optional = true }
+thiserror = "2"
+# Layers are gzip or zstd around a tar. Both decoders are pure Rust and already in the workspace (doze-fetch,
+# kafka-wire); the tar reader is this crate's own (src/layer/tar.rs says why).
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"], optional = true }
+ruzstd = { version = "0.9", optional = true }
+
+[dev-dependencies]
+doze-fs = { path = "../doze-fs", features = ["sim"] }
+proptest = "1"
+# Only to write test archives with a second implementation's headers.
+tar = { version = "0.4", default-features = false }

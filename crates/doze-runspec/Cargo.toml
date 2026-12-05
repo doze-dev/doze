@@ -1,0 +1,23 @@
+[package]
+name = "doze-runspec"
+version = "0.0.0"
+description = "Run specs for Doze Containers: turns an image config plus a request into the exact process, mounts, limits and files to start. Pure logic: no I/O, no syscalls, no network."
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# Input types only (ImageConfig, RuntimeConfig, HealthCheck, Platform).
+doze-oci = { path = "../doze-oci", default-features = false }
+serde = { version = "1", features = ["derive"] }
+thiserror = "2"
+
+[dev-dependencies]
+proptest = "1"
+# Only to build image configs in tests; the library itself never names a JSON value.
+serde_json = "1"

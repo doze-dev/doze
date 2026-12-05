@@ -1,0 +1,319 @@
+{
+ "args": [
+  "--health-cmd",
+  "test -f /ok",
+  "--health-interval",
+  "1s",
+  "--health-retries",
+  "2"
+ ],
+ "client_env": {
+  "DOZE_RS_TOKEN": "from-client"
+ },
+ "cmd": [
+  "sh",
+  "-c",
+  "sleep 4; touch /ok; sleep 300"
+ ],
+ "events": [
+  {
+   "action": "create",
+   "exit_code": null,
+   "time_nano": 1795882189700668070
+  },
+  {
+   "action": "start",
+   "exit_code": null,
+   "time_nano": 1795882189736829076
+  },
+  {
+   "action": "exec_create: /bin/sh -c test -f /ok",
+   "exit_code": null,
+   "time_nano": 1795882190737277133
+  },
+  {
+   "action": "exec_start: /bin/sh -c test -f /ok",
+   "exit_code": null,
+   "time_nano": 1795882190737313217
+  },
+  {
+   "action": "exec_die",
+   "exit_code": "1",
+   "time_nano": 1795882190762320586
+  },
+  {
+   "action": "exec_create: /bin/sh -c test -f /ok",
+   "exit_code": null,
+   "time_nano": 1795882191767566082
+  },
+  {
+   "action": "exec_start: /bin/sh -c test -f /ok",
+   "exit_code": null,
+   "time_nano": 1795882191767608416
+  },
+  {
+   "action": "exec_die",
+   "exit_code": "1",
+   "time_nano": 1795882191794389502
+  },
+  {
+   "action": "health_status: unhealthy",
+   "exit_code": null,
+   "time_nano": 1795882191794686670
+  },
+  {
+   "action": "exec_create: /bin/sh -c test -f /ok",
+   "exit_code": null,
+   "time_nano": 1795882192796679150
+  },
+  {
+   "action": "exec_start: /bin/sh -c test -f /ok",
+   "exit_code": null,
+   "time_nano": 1795882192796712691
+  },
+  {
+   "action": "exec_die",
+   "exit_code": "1",
+   "time_nano": 1795882192821118516
+  },
+  {
+   "action": "exec_create: /bin/sh -c test -f /ok",
+   "exit_code": null,
+   "time_nano": 1795882193824137625
+  },
+  {
+   "action": "exec_start: /bin/sh -c test -f /ok",
+   "exit_code": null,
+   "time_nano": 1795882193824162792
+  },
+  {
+   "action": "exec_die",
+   "exit_code": "0",
+   "time_nano": 1795882193842235170
+  },
+  {
+   "action": "health_status: healthy",
+   "exit_code": null,
+   "time_nano": 1795882193842405545
+  },
+  {
+   "action": "exec_create: /bin/sh -c test -f /ok",
+   "exit_code": null,
+   "time_nano": 1795882194843290935
+  },
+  {
+   "action": "exec_start: /bin/sh -c test -f /ok",
+   "exit_code": null,
+   "time_nano": 1795882194843331894
+  },
+  {
+   "action": "exec_die",
+   "exit_code": "0",
+   "time_nano": 1795882194864278869
+  },
+  {
+   "action": "exec_create: /bin/sh -c test -f /ok",
+   "exit_code": null,
+   "time_nano": 1795882195868615524
+  },
+  {
+   "action": "exec_start: /bin/sh -c test -f /ok",
+   "exit_code": null,
+   "time_nano": 1795882195868642607
+  },
+  {
+   "action": "exec_die",
+   "exit_code": "0",
+   "time_nano": 1795882195886385067
+  },
+  {
+   "action": "exec_create: /bin/sh -c test -f /ok",
+   "exit_code": null,
+   "time_nano": 1795882196891652643
+  },
+  {
+   "action": "exec_start: /bin/sh -c test -f /ok",
+   "exit_code": null,
+   "time_nano": 1795882196891680060
+  },
+  {
+   "action": "exec_die",
+   "exit_code": "0",
+   "time_nano": 1795882196908612974
+  },
+  {
+   "action": "exec_create: /bin/sh -c test -f /ok",
+   "exit_code": null,
+   "time_nano": 1795882197913173962
+  },
+  {
+   "action": "exec_start: /bin/sh -c test -f /ok",
+   "exit_code": null,
+   "time_nano": 1795882197913386546
+  },
+  {
+   "action": "exec_die",
+   "exit_code": "0",
+   "time_nano": 1795882197947714876
+  },
+  {
+   "action": "exec_create: /bin/sh -c test -f /ok",
+   "exit_code": null,
+   "time_nano": 1795882198950572064
+  },
+  {
+   "action": "exec_start: /bin/sh -c test -f /ok",
+   "exit_code": null,
+   "time_nano": 1795882198950611773
+  },
+  {
+   "action": "exec_die",
+   "exit_code": "0",
+   "time_nano": 1795882198968943527
+  }
+ ],
+ "health": {
+  "FailingStreak": 0,
+  "Log": [
+   {
+    "ExitCode": 0,
+    "Output": ""
+   },
+   {
+    "ExitCode": 0,
+    "Output": ""
+   },
+   {
+    "ExitCode": 0,
+    "Output": ""
+   },
+   {
+    "ExitCode": 0,
+    "Output": ""
+   },
+   {
+    "ExitCode": 0,
+    "Output": ""
+   }
+  ],
+  "Status": "healthy"
+ },
+ "image": "alpine:3.20",
+ "inspect": {
+  "Args": [
+   "-c",
+   "sleep 4; touch /ok; sleep 300"
+  ],
+  "Config": {
+   "Cmd": [
+    "sh",
+    "-c",
+    "sleep 4; touch /ok; sleep 300"
+   ],
+   "Domainname": "",
+   "Entrypoint": null,
+   "Env": [
+    "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+   ],
+   "ExposedPorts": null,
+   "Healthcheck": {
+    "Interval": 1000000000,
+    "Retries": 2,
+    "Test": [
+     "CMD-SHELL",
+     "test -f /ok"
+    ]
+   },
+   "Hostname": "ab4fc18f4a5a",
+   "Labels": {},
+   "OpenStdin": false,
+   "StopSignal": null,
+   "StopTimeout": null,
+   "Tty": false,
+   "User": "",
+   "Volumes": null,
+   "WorkingDir": "/"
+  },
+  "HostConfig": {
+   "Binds": null,
+   "CapAdd": null,
+   "CapDrop": null,
+   "CpuShares": 0,
+   "CpusetCpus": "",
+   "Dns": null,
+   "DnsOptions": [],
+   "DnsSearch": [],
+   "ExtraHosts": null,
+   "GroupAdd": null,
+   "Init": null,
+   "MaskedPaths": [
+    "/proc/acpi",
+    "/proc/asound",
+    "/proc/interrupts",
+    "/proc/kcore",
+    "/proc/keys",
+    "/proc/latency_stats",
+    "/proc/sched_debug",
+    "/proc/scsi",
+    "/proc/timer_list",
+    "/proc/timer_stats",
+    "/sys/devices/virtual/powercap",
+    "/sys/firmware"
+   ],
+   "Memory": 0,
+   "MemoryReservation": 0,
+   "MemorySwap": 0,
+   "Mounts": null,
+   "NanoCpus": 0,
+   "NetworkMode": "bridge",
+   "OomScoreAdj": 0,
+   "PidsLimit": null,
+   "PortBindings": {},
+   "Privileged": false,
+   "ReadonlyPaths": [
+    "/proc/bus",
+    "/proc/fs",
+    "/proc/irq",
+    "/proc/sys",
+    "/proc/sysrq-trigger"
+   ],
+   "ReadonlyRootfs": false,
+   "RestartPolicy": {
+    "MaximumRetryCount": 0,
+    "Name": "no"
+   },
+   "SecurityOpt": null,
+   "ShmSize": 67108864,
+   "Sysctls": null,
+   "Tmpfs": null,
+   "Ulimits": []
+  },
+  "Id": "ab4fc18f4a5a034231c1d9b208d4398b1b1837b690fc2baf22216779dd116f23",
+  "Mounts": [],
+  "Networks": {
+   "bridge": {
+    "Gateway": "172.17.0.1",
+    "GlobalIPv6Address": "",
+    "IPAddress": "172.17.0.2",
+    "IPv6Gateway": ""
+   }
+  },
+  "Path": "sh",
+  "Ports": {},
+  "RestartCount": 0,
+  "State": {
+   "Error": "",
+   "ExitCode": 0,
+   "OOMKilled": false,
+   "Status": "running"
+  }
+ },
+ "kind": "health",
+ "name": "health-run",
+ "pid1": "same",
+ "run": {
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": ""
+ }
+}

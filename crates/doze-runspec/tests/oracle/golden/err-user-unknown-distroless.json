@@ -1,0 +1,137 @@
+{
+ "args": [
+  "-v",
+  "doze-rs-bin:/b:ro",
+  "-u",
+  "bob"
+ ],
+ "client_env": {
+  "DOZE_RS_TOKEN": "from-client"
+ },
+ "cmd": [
+  "/b/busybox",
+  "true"
+ ],
+ "image": "gcr.io/distroless/static-debian12:nonroot",
+ "inspect": {
+  "Args": [
+   "true"
+  ],
+  "Config": {
+   "Cmd": [
+    "/b/busybox",
+    "true"
+   ],
+   "Domainname": "",
+   "Entrypoint": null,
+   "Env": [
+    "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+    "SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt"
+   ],
+   "ExposedPorts": null,
+   "Healthcheck": null,
+   "Hostname": "a17a78ed1667",
+   "Labels": {},
+   "OpenStdin": false,
+   "StopSignal": null,
+   "StopTimeout": null,
+   "Tty": false,
+   "User": "bob",
+   "Volumes": null,
+   "WorkingDir": "/home/nonroot"
+  },
+  "HostConfig": {
+   "Binds": [
+    "doze-rs-bin:/b:ro"
+   ],
+   "CapAdd": null,
+   "CapDrop": null,
+   "CpuShares": 0,
+   "CpusetCpus": "",
+   "Dns": null,
+   "DnsOptions": [],
+   "DnsSearch": [],
+   "ExtraHosts": null,
+   "GroupAdd": null,
+   "Init": null,
+   "MaskedPaths": [
+    "/proc/acpi",
+    "/proc/asound",
+    "/proc/interrupts",
+    "/proc/kcore",
+    "/proc/keys",
+    "/proc/latency_stats",
+    "/proc/sched_debug",
+    "/proc/scsi",
+    "/proc/timer_list",
+    "/proc/timer_stats",
+    "/sys/devices/virtual/powercap",
+    "/sys/firmware"
+   ],
+   "Memory": 0,
+   "MemoryReservation": 0,
+   "MemorySwap": 0,
+   "Mounts": null,
+   "NanoCpus": 0,
+   "NetworkMode": "bridge",
+   "OomScoreAdj": 0,
+   "PidsLimit": null,
+   "PortBindings": {},
+   "Privileged": false,
+   "ReadonlyPaths": [
+    "/proc/bus",
+    "/proc/fs",
+    "/proc/irq",
+    "/proc/sys",
+    "/proc/sysrq-trigger"
+   ],
+   "ReadonlyRootfs": false,
+   "RestartPolicy": {
+    "MaximumRetryCount": 0,
+    "Name": "no"
+   },
+   "SecurityOpt": null,
+   "ShmSize": 67108864,
+   "Sysctls": null,
+   "Tmpfs": null,
+   "Ulimits": []
+  },
+  "Id": "a17a78ed16672395fa9f19b7ffb68245b63bf6cf1423095f68677438214375e9",
+  "Mounts": [
+   {
+    "Destination": "/b",
+    "Mode": "ro",
+    "Name": "doze-rs-bin",
+    "Propagation": "",
+    "RW": false,
+    "Type": "volume"
+   }
+  ],
+  "Networks": {
+   "bridge": {
+    "Gateway": "",
+    "GlobalIPv6Address": "",
+    "IPAddress": "",
+    "IPv6Gateway": ""
+   }
+  },
+  "Path": "/b/busybox",
+  "Ports": {},
+  "RestartCount": 0,
+  "State": {
+   "Error": "unable to find user bob: no matching entries in passwd file",
+   "ExitCode": 128,
+   "OOMKilled": false,
+   "Status": "created"
+  }
+ },
+ "kind": "fail",
+ "name": "err-user-unknown-distroless",
+ "path_probe": null,
+ "pid1": "same",
+ "run": {
+  "exit_code": 125,
+  "stderr": "docker: Error response from daemon: unable to find user bob: no matching entries in passwd file\n\nRun 'docker run --help' for more information",
+  "stdout": ""
+ }
+}

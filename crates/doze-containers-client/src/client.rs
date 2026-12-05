@@ -1,0 +1,254 @@
+//! One blocking connection to the engine.
+
+use std::io::{self, BufRead, BufReader, Read, Write};
+use std::os::unix::net::UnixStream;
+use std::path::{Path, PathBuf};
+
+use doze_containers_proto::control::{
+    Answer, Event, Frame, FrameBody, Greeting, Op, Request, StatsView,
+};
+use doze_containers_proto::{CONTROL_PROTO, ErrorCode, Fault, StreamTicket, wire};
+
+use crate::error::ConnectError;
+use crate::polled::Polled;
+
+/// One connection, one request at a time. A stream ([`Client::stream`]) holds the connection until it ends; a
+/// program that wants events while it asks other things opens a second client.
+#[derive(Debug)]
+pub struct Client {
+    path: PathBuf,
+    who: String,
+    version: String,
+    stream: UnixStream,
+    reader: BufReader<Polled>,
+    next: u64,
+    engine_version: String,
+}
+
+fn broken(e: impl std::fmt::Display) -> Fault {
+    Fault::new(
+        ErrorCode::Internal,
+        format!("the connection to the engine failed: {e}"),
+    )
+}
+
+/// What the engine's first line says: its hello, or why it refused ours.
+fn greeted(line: &[u8], socket: &Path) -> Result<String, ConnectError> {
+    if let Ok(Greeting { hello }) = wire::decode::<Greeting>(line) {
+        if hello.proto == CONTROL_PROTO {
+            return Ok(hello.version);
+        }
+        let version = Some(hello.version).filter(|v| !v.is_empty());
+        return Err(ConnectError::Protocol {
+            message: format!(
+                "the engine at {} speaks control protocol {} and this client {CONTROL_PROTO}: they come from different versions of Doze",
+                socket.display(),
+                hello.proto
+            ),
+            engine_proto: Some(hello.proto),
+            engine_version: version,
+        });
+    }
+    let message = match wire::decode::<Frame>(line) {
+        Ok(Frame {
+            body: FrameBody::Err(fault),
+            ..
+        }) => format!(
+            "the engine at {} refused this client (control protocol {CONTROL_PROTO}): {}",
+            socket.display(),
+            fault.message
+        ),
+        _ => format!(
+            "what answers at {} does not speak Doze Containers' control protocol {CONTROL_PROTO}",
+            socket.display()
+        ),
+    };
+    Err(ConnectError::Protocol {
+        message,
+        engine_proto: None,
+        engine_version: None,
+    })
+}
+
+impl Client {
+    /// Connects to the engine's control socket and exchanges hellos, naming itself `client`. See
+    /// [`Client::connect_as`].
+    ///
+    /// # Errors
+    /// As [`Client::connect_as`].
+    pub fn connect(socket: &Path) -> Result<Self, ConnectError> {
+        Self::connect_as(socket, "client", env!("CARGO_PKG_VERSION"))
+    }
+
+    /// Connects to the engine's control socket (`RUN/engine.sock`, or the Docker socket, which speaks both) and
+    /// exchanges hellos. `who` names this client in the engine's log (`cli`, `app`, `aws`); `version` is its own.
+    ///
+    /// # Errors
+    /// [`ConnectError::NoEngine`] when nothing answers, [`ConnectError::Protocol`] when what answers is an engine
+    /// of another protocol (or not an engine).
+    pub fn connect_as(socket: &Path, who: &str, version: &str) -> Result<Self, ConnectError> {
+        let no_engine = |why| ConnectError::NoEngine {
+            socket: socket.to_owned(),
+            why,
+        };
+        let mut stream = UnixStream::connect(socket).map_err(no_engine)?;
+        let hello = wire::encode(&Greeting::client(who, version))
+            .map_err(|f| ConnectError::Broken(f.message))?;
+        stream
+            .write_all(&hello)
+            .map_err(|e| ConnectError::Broken(e.to_string()))?;
+        let read_half = stream
+            .try_clone()
+            .map_err(|e| ConnectError::Broken(e.to_string()))?;
+        let mut reader = BufReader::new(Polled(read_half));
+        let mut line = Vec::new();
+        match reader.read_until(b'\n', &mut line) {
+            Ok(0) => return Err(ConnectError::Broken("it closed".into())),
+            Ok(_) => {}
+            Err(e) => return Err(ConnectError::Broken(e.to_string())),
+        }
+        let engine_version = greeted(line.trim_ascii_end(), socket)?;
+        Ok(Self {
+            path: socket.to_owned(),
+            who: who.to_owned(),
+            version: version.to_owned(),
+            stream,
+            reader,
+            next: 1,
+            engine_version,
+        })
+    }
+
+    /// Connects through a run directory's control socket.
+    ///
+    /// # Errors
+    /// As [`Client::connect_as`].
+    pub fn connect_run(run: &Path, who: &str, version: &str) -> Result<Self, ConnectError> {
+        Self::connect_as(&crate::socket(run), who, version)
+    }
+
+    /// The engine's version, from its hello.
+    #[must_use]
+    pub fn engine_version(&self) -> &str {
+        &self.engine_version
+    }
+
+    fn send(&mut self, op: Op) -> Result<u64, Fault> {
+        let id = self.next;
+        self.next += 1;
+        self.stream
+            .write_all(&wire::encode(&Request { id, op })?)
+            .map_err(broken)?;
+        Ok(id)
+    }
+
+    fn frame(&mut self) -> Result<Frame, Fault> {
+        let mut line = Vec::new();
+        match self.reader.read_until(b'\n', &mut line) {
+            Ok(n) if n > 0 => wire::decode(&line),
+            Ok(_) => Err(broken("it closed")),
+            Err(e) => Err(broken(e)),
+        }
+    }
+
+    /// Sends a unary request and waits for its answer.
+    ///
+    /// # Errors
+    /// The engine's fault, or `internal` if the connection fails.
+    pub fn call(&mut self, op: Op) -> Result<Answer, Fault> {
+        let id = self.send(op)?;
+        loop {
+            let frame = self.frame()?;
+            if frame.id != id {
+                continue;
+            }
+            match frame.body {
+                FrameBody::Ok(answer) => return Ok(answer),
+                FrameBody::Err(fault) => return Err(fault),
+                FrameBody::Event(_) | FrameBody::End {} => {}
+            }
+        }
+    }
+
+    /// Sends a stream request and gives every event to `each` until the stream ends or `each` says stop
+    /// (`false`), which cancels it.
+    ///
+    /// # Errors
+    /// The engine's fault, or `internal` if the connection fails (an engine that exits idle ends a `stats`
+    /// stream this way).
+    pub fn stream(&mut self, op: Op, mut each: impl FnMut(Event) -> bool) -> Result<(), Fault> {
+        let id = self.send(op)?;
+        loop {
+            let frame = self.frame()?;
+            if frame.id != id {
+                continue;
+            }
+            match frame.body {
+                FrameBody::Ok(_) => {}
+                FrameBody::Err(fault) => return Err(fault),
+                FrameBody::End {} => return Ok(()),
+                FrameBody::Event(event) => {
+                    if !each(event) {
+                        let _ = self.send(Op::Cancel { target: id });
+                        return Ok(());
+                    }
+                }
+            }
+        }
+    }
+
+    /// `events {since}`: what happens, from event number `since` on (`None`: only from now), until `each` says
+    /// stop. Never wakes anything.
+    ///
+    /// # Errors
+    /// As [`Client::stream`].
+    pub fn events(
+        &mut self,
+        since: Option<u64>,
+        each: impl FnMut(Event) -> bool,
+    ) -> Result<(), Fault> {
+        self.stream(Op::Events { since }, each)
+    }
+
+    /// `stats`: a sample of the running containers every `interval_ms` while the VM is awake (`at_ms` is when),
+    /// until `each` says stop. Never wakes anything and keeps nothing up.
+    ///
+    /// # Errors
+    /// As [`Client::stream`].
+    pub fn stats(
+        &mut self,
+        interval_ms: Option<u32>,
+        mut each: impl FnMut(u64, StatsView) -> bool,
+    ) -> Result<(), Fault> {
+        self.stream(Op::Stats { interval_ms }, |event| match event.kind {
+            doze_containers_proto::control::EventKind::Stats(view) => each(event.at_ms, view),
+            _ => true,
+        })
+    }
+
+    /// Opens the byte stream a ticket stands for (logs, attach, exec), on a connection of its own.
+    ///
+    /// # Errors
+    /// The engine refuses the ticket (its message is the error's), or the connection fails.
+    pub fn open(&self, ticket: &StreamTicket) -> io::Result<UnixStream> {
+        let mut stream = UnixStream::connect(&self.path)?;
+        let hello = Greeting::stream(&self.who, &self.version, ticket.clone());
+        stream.write_all(&wire::encode(&hello).map_err(io::Error::other)?)?;
+        // The engine's answer is one line; it is read a byte at a time so that none of the stream goes with it.
+        let mut reading = Polled(stream.try_clone()?);
+        let mut line = Vec::new();
+        let mut byte = [0u8; 1];
+        while reading.read(&mut byte)? == 1 && byte != *b"\n" {
+            line.push(byte[0]);
+        }
+        match wire::decode::<Greeting>(&line) {
+            Ok(_) => Ok(stream),
+            Err(_) => Err(io::Error::other(
+                match wire::decode::<Frame>(&line).map(|f| f.body) {
+                    Ok(FrameBody::Err(fault)) => fault.message,
+                    _ => String::from_utf8_lossy(&line).into_owned(),
+                },
+            )),
+        }
+    }
+}

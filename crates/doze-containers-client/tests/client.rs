@@ -1,0 +1,163 @@
+//! The client against a scripted engine: a Unix socket whose other end answers with fixed lines.
+#![cfg(unix)]
+#![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
+
+use std::io::{BufRead, BufReader, Write};
+use std::os::unix::net::UnixListener;
+use std::path::PathBuf;
+
+use doze_containers_client::control::{Answer, Op};
+use doze_containers_client::{Client, ConnectError, ErrorCode};
+
+fn socket(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("dzcl-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir.join("engine.sock")
+}
+
+/// An engine that reads the client's hello, answers with `hello`, then for each request line answers with the
+/// lines `answers` gives for it. Returns the lines it read.
+fn engine(
+    path: &PathBuf,
+    hello: &'static str,
+    answers: fn(&str) -> Vec<String>,
+) -> std::thread::JoinHandle<Vec<String>> {
+    let listener = UnixListener::bind(path).unwrap();
+    std::thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        let mut reader = BufReader::new(stream.try_clone().unwrap());
+        let mut out = stream;
+        let mut seen = Vec::new();
+        let mut line = String::new();
+        reader.read_line(&mut line).unwrap();
+        seen.push(line.trim_end().to_owned());
+        out.write_all(hello.as_bytes()).unwrap();
+        loop {
+            line.clear();
+            if reader.read_line(&mut line).unwrap_or(0) == 0 {
+                return seen;
+            }
+            seen.push(line.trim_end().to_owned());
+            for answer in answers(line.trim_end()) {
+                out.write_all(answer.as_bytes()).unwrap();
+            }
+        }
+    })
+}
+
+#[test]
+fn nothing_listening_is_no_engine() {
+    let path = socket("none");
+    match Client::connect(&path) {
+        Err(ConnectError::NoEngine { socket, .. }) => assert_eq!(socket, path),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn the_hello_names_the_client_and_learns_the_engines_version() {
+    let path = socket("hello");
+    let server = engine(
+        &path,
+        "{\"hello\":{\"proto\":1,\"version\":\"0.9.1\"}}\n",
+        |_| vec!["{\"id\":1,\"ok\":{\"done\":{}}}\n".to_owned()],
+    );
+    let mut client = Client::connect_as(&path, "cli", "1.2.3").unwrap();
+    assert_eq!(client.engine_version(), "0.9.1");
+    assert_eq!(
+        client.call(Op::ImageRemove { image: "x".into() }).unwrap(),
+        Answer::Done {}
+    );
+    drop(client);
+    let seen = server.join().unwrap();
+    assert_eq!(
+        seen[0],
+        r#"{"hello":{"proto":1,"client":"cli","version":"1.2.3"}}"#
+    );
+    assert_eq!(seen[1], r#"{"id":1,"op":"image.remove","image":"x"}"#);
+}
+
+#[test]
+fn an_engine_of_another_protocol_is_named_with_both_numbers() {
+    let path = socket("newer");
+    let _server = engine(
+        &path,
+        "{\"hello\":{\"proto\":2,\"version\":\"2.0.0\"}}\n",
+        |_| Vec::new(),
+    );
+    match Client::connect(&path) {
+        Err(ConnectError::Protocol {
+            message,
+            engine_proto,
+            engine_version,
+        }) => {
+            assert_eq!(engine_proto, Some(2));
+            assert_eq!(engine_version.as_deref(), Some("2.0.0"));
+            assert!(
+                message.contains("control protocol 2 and this client 1"),
+                "{message}"
+            );
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn an_engine_that_refuses_the_hello_is_a_protocol_error_with_its_words() {
+    let path = socket("refused");
+    let _server = engine(
+        &path,
+        "{\"id\":0,\"err\":{\"code\":\"protocol\",\"message\":\"this engine speaks control protocol 3, not 1\"}}\n",
+        |_| Vec::new(),
+    );
+    match Client::connect(&path) {
+        Err(ConnectError::Protocol {
+            message,
+            engine_proto: None,
+            ..
+        }) => assert!(
+            message.contains("speaks control protocol 3, not 1"),
+            "{message}"
+        ),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn stats_gives_each_sample_and_a_fault_ends_a_call() {
+    let path = socket("stats");
+    let server = engine(&path, "{\"hello\":{\"proto\":1}}\n", |request| {
+        if request.contains("\"op\":\"stats\"") {
+            vec![
+                    "{\"id\":1,\"ok\":{\"done\":{}}}\n".to_owned(),
+                    "{\"id\":1,\"event\":{\"seq\":1,\"at_ms\":5,\"event\":\"stats\",\"containers\":[{\"id\":\"a\",\"memory_bytes\":9,\"cpu_usec\":1,\"pids\":1}]}}\n".to_owned(),
+                    "{\"id\":1,\"event\":{\"seq\":2,\"at_ms\":6,\"event\":\"stats\",\"containers\":[]}}\n".to_owned(),
+                ]
+        } else if request.contains("cancel") {
+            Vec::new()
+        } else {
+            vec!["{\"id\":3,\"err\":{\"code\":\"conflict\",\"message\":\"1 container is running (web)\"}}\n".to_owned()]
+        }
+    });
+    let mut client = Client::connect(&path).unwrap();
+    let mut got = Vec::new();
+    client
+        .stats(None, |at_ms, view| {
+            got.push((at_ms, view.containers.len()));
+            got.len() < 2
+        })
+        .unwrap();
+    assert_eq!(got, vec![(5, 1), (6, 0)]);
+    let refused = client
+        .call(Op::EngineStop {
+            force: false,
+            exit: true,
+        })
+        .unwrap_err();
+    assert_eq!(refused.code, ErrorCode::Conflict);
+    drop(client);
+    let seen = server.join().unwrap();
+    assert_eq!(seen[2], r#"{"id":2,"op":"cancel","target":1}"#);
+    assert_eq!(seen[3], r#"{"id":3,"op":"engine.stop","exit":true}"#);
+}

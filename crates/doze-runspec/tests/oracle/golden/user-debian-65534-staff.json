@@ -1,0 +1,792 @@
+{
+ "args": [
+  "-u",
+  "65534:staff"
+ ],
+ "client_env": {
+  "DOZE_RS_TOKEN": "from-client"
+ },
+ "cmd": [
+  "sleep",
+  "300"
+ ],
+ "image": "debian:12-slim",
+ "inspect": {
+  "Args": [
+   "300"
+  ],
+  "Config": {
+   "Cmd": [
+    "sleep",
+    "300"
+   ],
+   "Domainname": "",
+   "Entrypoint": [],
+   "Env": [
+    "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+   ],
+   "ExposedPorts": null,
+   "Healthcheck": null,
+   "Hostname": "2459e4e0b221",
+   "Labels": {},
+   "OpenStdin": false,
+   "StopSignal": null,
+   "StopTimeout": null,
+   "Tty": false,
+   "User": "65534:staff",
+   "Volumes": null,
+   "WorkingDir": ""
+  },
+  "HostConfig": {
+   "Binds": null,
+   "CapAdd": null,
+   "CapDrop": null,
+   "CpuShares": 0,
+   "CpusetCpus": "",
+   "Dns": null,
+   "DnsOptions": [],
+   "DnsSearch": [],
+   "ExtraHosts": null,
+   "GroupAdd": null,
+   "Init": null,
+   "MaskedPaths": [
+    "/proc/acpi",
+    "/proc/asound",
+    "/proc/interrupts",
+    "/proc/kcore",
+    "/proc/keys",
+    "/proc/latency_stats",
+    "/proc/sched_debug",
+    "/proc/scsi",
+    "/proc/timer_list",
+    "/proc/timer_stats",
+    "/sys/devices/virtual/powercap",
+    "/sys/firmware"
+   ],
+   "Memory": 0,
+   "MemoryReservation": 0,
+   "MemorySwap": 0,
+   "Mounts": null,
+   "NanoCpus": 0,
+   "NetworkMode": "bridge",
+   "OomScoreAdj": 0,
+   "PidsLimit": null,
+   "PortBindings": {},
+   "Privileged": false,
+   "ReadonlyPaths": [
+    "/proc/bus",
+    "/proc/fs",
+    "/proc/irq",
+    "/proc/sys",
+    "/proc/sysrq-trigger"
+   ],
+   "ReadonlyRootfs": false,
+   "RestartPolicy": {
+    "MaximumRetryCount": 0,
+    "Name": "no"
+   },
+   "SecurityOpt": null,
+   "ShmSize": 67108864,
+   "Sysctls": null,
+   "Tmpfs": null,
+   "Ulimits": []
+  },
+  "Id": "2459e4e0b2212acdfd2e0758481aa5aaff42bd238200b44c542728a0f89001ba",
+  "Mounts": [],
+  "Networks": {
+   "bridge": {
+    "Gateway": "172.17.0.1",
+    "GlobalIPv6Address": "",
+    "IPAddress": "172.17.0.2",
+    "IPv6Gateway": ""
+   }
+  },
+  "Path": "sleep",
+  "Ports": {},
+  "RestartCount": 0,
+  "State": {
+   "Error": "",
+   "ExitCode": 0,
+   "OOMKilled": false,
+   "Status": "running"
+  }
+ },
+ "kind": "live",
+ "name": "user-debian-65534-staff",
+ "pid1": "same",
+ "probe": {
+  "caps": {
+   "CapAmb": "0000000000000000",
+   "CapBnd": "00000000a80425fb",
+   "CapEff": "0000000000000000",
+   "CapInh": "0000000000000000",
+   "CapPrm": "0000000000000000"
+  },
+  "cgroup": {
+   "cpu.max": "max 100000",
+   "cpu.weight": "100",
+   "cpuset.cpus": "",
+   "cpuset.cpus.effective": "0-3",
+   "memory.low": "0",
+   "memory.max": "max",
+   "memory.swap.max": "max",
+   "pids.max": "max"
+  },
+  "cmdline": [
+   "sleep",
+   "300"
+  ],
+  "cwd": "/",
+  "dev": [
+   {
+    "kind": "symbolic link",
+    "major": 0,
+    "minor": 0,
+    "mode": "777",
+    "owner": "0:0",
+    "path": "/dev/core",
+    "target": "/proc/kcore"
+   },
+   {
+    "kind": "symbolic link",
+    "major": 0,
+    "minor": 0,
+    "mode": "777",
+    "owner": "0:0",
+    "path": "/dev/fd",
+    "target": "/proc/self/fd"
+   },
+   {
+    "kind": "character special file",
+    "major": 1,
+    "minor": 7,
+    "mode": "666",
+    "owner": "0:0",
+    "path": "/dev/full",
+    "target": ""
+   },
+   {
+    "kind": "directory",
+    "major": 0,
+    "minor": 0,
+    "mode": "1777",
+    "owner": "0:0",
+    "path": "/dev/mqueue",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 1,
+    "minor": 3,
+    "mode": "666",
+    "owner": "0:0",
+    "path": "/dev/null",
+    "target": ""
+   },
+   {
+    "kind": "symbolic link",
+    "major": 0,
+    "minor": 0,
+    "mode": "777",
+    "owner": "0:0",
+    "path": "/dev/ptmx",
+    "target": "pts/ptmx"
+   },
+   {
+    "kind": "directory",
+    "major": 0,
+    "minor": 0,
+    "mode": "755",
+    "owner": "0:0",
+    "path": "/dev/pts",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 1,
+    "minor": 8,
+    "mode": "666",
+    "owner": "0:0",
+    "path": "/dev/random",
+    "target": ""
+   },
+   {
+    "kind": "directory",
+    "major": 0,
+    "minor": 0,
+    "mode": "1777",
+    "owner": "0:0",
+    "path": "/dev/shm",
+    "target": ""
+   },
+   {
+    "kind": "symbolic link",
+    "major": 0,
+    "minor": 0,
+    "mode": "777",
+    "owner": "0:0",
+    "path": "/dev/stderr",
+    "target": "/proc/self/fd/2"
+   },
+   {
+    "kind": "symbolic link",
+    "major": 0,
+    "minor": 0,
+    "mode": "777",
+    "owner": "0:0",
+    "path": "/dev/stdin",
+    "target": "/proc/self/fd/0"
+   },
+   {
+    "kind": "symbolic link",
+    "major": 0,
+    "minor": 0,
+    "mode": "777",
+    "owner": "0:0",
+    "path": "/dev/stdout",
+    "target": "/proc/self/fd/1"
+   },
+   {
+    "kind": "character special file",
+    "major": 5,
+    "minor": 0,
+    "mode": "666",
+    "owner": "0:0",
+    "path": "/dev/tty",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 1,
+    "minor": 9,
+    "mode": "666",
+    "owner": "0:0",
+    "path": "/dev/urandom",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 1,
+    "minor": 5,
+    "mode": "666",
+    "owner": "0:0",
+    "path": "/dev/zero",
+    "target": ""
+   }
+  ],
+  "environ": [
+   "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+   "HOSTNAME=2459e4e0b221",
+   "HOME=/nonexistent"
+  ],
+  "environ_sorted": [
+   "HOME=/nonexistent",
+   "HOSTNAME=2459e4e0b221",
+   "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+  ],
+  "etc_hostname": "2459e4e0b221\n",
+  "etc_hosts": "127.0.0.1\tlocalhost\n::1\tlocalhost ip6-localhost ip6-loopback\nfe00::\tip6-localnet\nff00::\tip6-mcastprefix\nff02::1\tip6-allnodes\nff02::2\tip6-allrouters\n172.17.0.2\t2459e4e0b221\n",
+  "etc_resolv_conf": "# Generated by Docker Engine.\n# This file can be edited; Docker Engine will not make further changes once it\n# has been modified.\n\nnameserver 192.168.5.1\n\n# Based on host file: '/etc/resolv.conf' (legacy)\n# Overrides: []\n",
+  "gid": "50",
+  "groups": [
+   "50"
+  ],
+  "id": [
+   "65534",
+   "50",
+   "50"
+  ],
+  "kernel_names": [
+   "2459e4e0b221",
+   "(none)"
+  ],
+  "limits": {
+   "Max address space": [
+    "unlimited",
+    "unlimited"
+   ],
+   "Max core file size": [
+    "unlimited",
+    "unlimited"
+   ],
+   "Max cpu time": [
+    "unlimited",
+    "unlimited"
+   ],
+   "Max data size": [
+    "unlimited",
+    "unlimited"
+   ],
+   "Max file locks": [
+    "unlimited",
+    "unlimited"
+   ],
+   "Max file size": [
+    "unlimited",
+    "unlimited"
+   ],
+   "Max locked memory": [
+    "8388608",
+    "8388608"
+   ],
+   "Max msgqueue size": [
+    "819200",
+    "819200"
+   ],
+   "Max nice priority": [
+    "0",
+    "0"
+   ],
+   "Max open files": [
+    "1024",
+    "524288"
+   ],
+   "Max pending signals": [
+    "31517",
+    "31517"
+   ],
+   "Max processes": [
+    "unlimited",
+    "unlimited"
+   ],
+   "Max realtime priority": [
+    "0",
+    "0"
+   ],
+   "Max realtime timeout": [
+    "unlimited",
+    "unlimited"
+   ],
+   "Max resident set": [
+    "unlimited",
+    "unlimited"
+   ],
+   "Max stack size": [
+    "8388608",
+    "unlimited"
+   ]
+  },
+  "listings": {},
+  "mountinfo": [
+   {
+    "fstype": "overlay",
+    "mount_point": "/",
+    "options": [
+     "rw",
+     "relatime"
+    ],
+    "propagation": [],
+    "root": "/",
+    "source": "overlay",
+    "super_options": []
+   },
+   {
+    "fstype": "proc",
+    "mount_point": "/proc",
+    "options": [
+     "rw",
+     "nosuid",
+     "nodev",
+     "noexec",
+     "relatime"
+    ],
+    "propagation": [],
+    "root": "/",
+    "source": "proc",
+    "super_options": [
+     "rw"
+    ]
+   },
+   {
+    "fstype": "tmpfs",
+    "mount_point": "/dev",
+    "options": [
+     "rw",
+     "nosuid"
+    ],
+    "propagation": [],
+    "root": "/",
+    "source": "tmpfs",
+    "super_options": [
+     "rw",
+     "size=65536k",
+     "mode=755",
+     "inode64"
+    ]
+   },
+   {
+    "fstype": "devpts",
+    "mount_point": "/dev/pts",
+    "options": [
+     "rw",
+     "nosuid",
+     "noexec",
+     "relatime"
+    ],
+    "propagation": [],
+    "root": "/",
+    "source": "devpts",
+    "super_options": [
+     "rw",
+     "gid=5",
+     "mode=620",
+     "ptmxmode=666"
+    ]
+   },
+   {
+    "fstype": "sysfs",
+    "mount_point": "/sys",
+    "options": [
+     "ro",
+     "nosuid",
+     "nodev",
+     "noexec",
+     "relatime"
+    ],
+    "propagation": [],
+    "root": "/",
+    "source": "sysfs",
+    "super_options": [
+     "ro"
+    ]
+   },
+   {
+    "fstype": "cgroup2",
+    "mount_point": "/sys/fs/cgroup",
+    "options": [
+     "ro",
+     "nosuid",
+     "nodev",
+     "noexec",
+     "relatime"
+    ],
+    "propagation": [],
+    "root": "/",
+    "source": "cgroup",
+    "super_options": [
+     "rw",
+     "nsdelegate",
+     "memory_recursiveprot"
+    ]
+   },
+   {
+    "fstype": "mqueue",
+    "mount_point": "/dev/mqueue",
+    "options": [
+     "rw",
+     "nosuid",
+     "nodev",
+     "noexec",
+     "relatime"
+    ],
+    "propagation": [],
+    "root": "/",
+    "source": "mqueue",
+    "super_options": [
+     "rw"
+    ]
+   },
+   {
+    "fstype": "tmpfs",
+    "mount_point": "/dev/shm",
+    "options": [
+     "rw",
+     "nosuid",
+     "nodev",
+     "noexec",
+     "relatime"
+    ],
+    "propagation": [],
+    "root": "/",
+    "source": "shm",
+    "super_options": [
+     "rw",
+     "size=65536k",
+     "inode64"
+    ]
+   },
+   {
+    "fstype": "ext4",
+    "mount_point": "/etc/resolv.conf",
+    "options": [
+     "rw",
+     "relatime"
+    ],
+    "propagation": [],
+    "root": "<engine>/resolv.conf",
+    "source": "/dev/vdb1",
+    "super_options": [
+     "rw"
+    ]
+   },
+   {
+    "fstype": "ext4",
+    "mount_point": "/etc/hostname",
+    "options": [
+     "rw",
+     "relatime"
+    ],
+    "propagation": [],
+    "root": "<engine>/hostname",
+    "source": "/dev/vdb1",
+    "super_options": [
+     "rw"
+    ]
+   },
+   {
+    "fstype": "ext4",
+    "mount_point": "/etc/hosts",
+    "options": [
+     "rw",
+     "relatime"
+    ],
+    "propagation": [],
+    "root": "<engine>/hosts",
+    "source": "/dev/vdb1",
+    "super_options": [
+     "rw"
+    ]
+   },
+   {
+    "fstype": "proc",
+    "mount_point": "/proc/bus",
+    "options": [
+     "ro",
+     "nosuid",
+     "nodev",
+     "noexec",
+     "relatime"
+    ],
+    "propagation": [],
+    "root": "/bus",
+    "source": "proc",
+    "super_options": [
+     "rw"
+    ]
+   },
+   {
+    "fstype": "proc",
+    "mount_point": "/proc/fs",
+    "options": [
+     "ro",
+     "nosuid",
+     "nodev",
+     "noexec",
+     "relatime"
+    ],
+    "propagation": [],
+    "root": "/fs",
+    "source": "proc",
+    "super_options": [
+     "rw"
+    ]
+   },
+   {
+    "fstype": "proc",
+    "mount_point": "/proc/irq",
+    "options": [
+     "ro",
+     "nosuid",
+     "nodev",
+     "noexec",
+     "relatime"
+    ],
+    "propagation": [],
+    "root": "/irq",
+    "source": "proc",
+    "super_options": [
+     "rw"
+    ]
+   },
+   {
+    "fstype": "proc",
+    "mount_point": "/proc/sys",
+    "options": [
+     "ro",
+     "nosuid",
+     "nodev",
+     "noexec",
+     "relatime"
+    ],
+    "propagation": [],
+    "root": "/sys",
+    "source": "proc",
+    "super_options": [
+     "rw"
+    ]
+   },
+   {
+    "fstype": "proc",
+    "mount_point": "/proc/sysrq-trigger",
+    "options": [
+     "ro",
+     "nosuid",
+     "nodev",
+     "noexec",
+     "relatime"
+    ],
+    "propagation": [],
+    "root": "/sysrq-trigger",
+    "source": "proc",
+    "super_options": [
+     "rw"
+    ]
+   },
+   {
+    "fstype": "tmpfs",
+    "mount_point": "/proc/acpi",
+    "options": [
+     "ro",
+     "relatime"
+    ],
+    "propagation": [],
+    "root": "/",
+    "source": "tmpfs",
+    "super_options": [
+     "ro",
+     "inode64"
+    ]
+   },
+   {
+    "fstype": "tmpfs",
+    "mount_point": "/proc/interrupts",
+    "options": [
+     "rw",
+     "nosuid"
+    ],
+    "propagation": [],
+    "root": "/null",
+    "source": "tmpfs",
+    "super_options": [
+     "rw",
+     "size=65536k",
+     "mode=755",
+     "inode64"
+    ]
+   },
+   {
+    "fstype": "tmpfs",
+    "mount_point": "/proc/kcore",
+    "options": [
+     "rw",
+     "nosuid"
+    ],
+    "propagation": [],
+    "root": "/null",
+    "source": "tmpfs",
+    "super_options": [
+     "rw",
+     "size=65536k",
+     "mode=755",
+     "inode64"
+    ]
+   },
+   {
+    "fstype": "tmpfs",
+    "mount_point": "/proc/keys",
+    "options": [
+     "rw",
+     "nosuid"
+    ],
+    "propagation": [],
+    "root": "/null",
+    "source": "tmpfs",
+    "super_options": [
+     "rw",
+     "size=65536k",
+     "mode=755",
+     "inode64"
+    ]
+   },
+   {
+    "fstype": "tmpfs",
+    "mount_point": "/proc/latency_stats",
+    "options": [
+     "rw",
+     "nosuid"
+    ],
+    "propagation": [],
+    "root": "/null",
+    "source": "tmpfs",
+    "super_options": [
+     "rw",
+     "size=65536k",
+     "mode=755",
+     "inode64"
+    ]
+   },
+   {
+    "fstype": "tmpfs",
+    "mount_point": "/proc/scsi",
+    "options": [
+     "ro",
+     "relatime"
+    ],
+    "propagation": [],
+    "root": "/",
+    "source": "tmpfs",
+    "super_options": [
+     "ro",
+     "inode64"
+    ]
+   },
+   {
+    "fstype": "tmpfs",
+    "mount_point": "/proc/timer_list",
+    "options": [
+     "rw",
+     "nosuid"
+    ],
+    "propagation": [],
+    "root": "/null",
+    "source": "tmpfs",
+    "super_options": [
+     "rw",
+     "size=65536k",
+     "mode=755",
+     "inode64"
+    ]
+   },
+   {
+    "fstype": "tmpfs",
+    "mount_point": "/sys/firmware",
+    "options": [
+     "ro",
+     "relatime"
+    ],
+    "propagation": [],
+    "root": "/",
+    "source": "tmpfs",
+    "super_options": [
+     "ro",
+     "inode64"
+    ]
+   }
+  ],
+  "no_new_privs": "0",
+  "oom_score_adj": "0",
+  "paths_that_exist": [
+   "/proc/acpi",
+   "/proc/interrupts",
+   "/proc/kcore",
+   "/proc/keys",
+   "/proc/latency_stats",
+   "/proc/scsi",
+   "/proc/timer_list",
+   "/sys/firmware",
+   "/proc/bus",
+   "/proc/fs",
+   "/proc/irq",
+   "/proc/sys",
+   "/proc/sysrq-trigger"
+  ],
+  "seccomp": "2",
+  "sysctls": {},
+  "uid": "65534"
+ },
+ "run": {
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": ""
+ }
+}

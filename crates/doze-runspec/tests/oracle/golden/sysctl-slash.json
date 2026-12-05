@@ -1,0 +1,23 @@
+{
+ "args": [
+  "--sysctl",
+  "net/core/somaxconn=512"
+ ],
+ "client_env": {
+  "DOZE_RS_TOKEN": "from-client"
+ },
+ "cmd": [
+  "sleep",
+  "300"
+ ],
+ "image": "alpine:3.20",
+ "inspect": null,
+ "kind": "live",
+ "name": "sysctl-slash",
+ "pid1": "same",
+ "run": {
+  "exit_code": 125,
+  "stderr": "invalid argument \"net/core/somaxconn=512\" for \"--sysctl\" flag: sysctl 'net/core/somaxconn=512' is not allowed\n\nUsage:  docker run [OPTIONS] IMAGE [COMMAND] [ARG...]\n\nRun 'docker run --help' for more information",
+  "stdout": ""
+ }
+}

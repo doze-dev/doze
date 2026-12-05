@@ -1,0 +1,137 @@
+{
+ "args": [
+  "-v",
+  "x:/v"
+ ],
+ "client_env": {
+  "DOZE_RS_TOKEN": "from-client"
+ },
+ "cmd": [
+  "true"
+ ],
+ "image": "alpine:3.20",
+ "inspect": {
+  "Args": [],
+  "Config": {
+   "Cmd": [
+    "true"
+   ],
+   "Domainname": "",
+   "Entrypoint": null,
+   "Env": [
+    "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+   ],
+   "ExposedPorts": null,
+   "Healthcheck": null,
+   "Hostname": "1eaf503e936a",
+   "Labels": {},
+   "OpenStdin": false,
+   "StopSignal": null,
+   "StopTimeout": null,
+   "Tty": false,
+   "User": "",
+   "Volumes": {
+    "x:/v": {}
+   },
+   "WorkingDir": "/"
+  },
+  "HostConfig": {
+   "Binds": null,
+   "CapAdd": null,
+   "CapDrop": null,
+   "CpuShares": 0,
+   "CpusetCpus": "",
+   "Dns": null,
+   "DnsOptions": [],
+   "DnsSearch": [],
+   "ExtraHosts": null,
+   "GroupAdd": null,
+   "Init": null,
+   "MaskedPaths": [
+    "/proc/acpi",
+    "/proc/asound",
+    "/proc/interrupts",
+    "/proc/kcore",
+    "/proc/keys",
+    "/proc/latency_stats",
+    "/proc/sched_debug",
+    "/proc/scsi",
+    "/proc/timer_list",
+    "/proc/timer_stats",
+    "/sys/devices/virtual/powercap",
+    "/sys/firmware"
+   ],
+   "Memory": 0,
+   "MemoryReservation": 0,
+   "MemorySwap": 0,
+   "Mounts": null,
+   "NanoCpus": 0,
+   "NetworkMode": "bridge",
+   "OomScoreAdj": 0,
+   "PidsLimit": null,
+   "PortBindings": {},
+   "Privileged": false,
+   "ReadonlyPaths": [
+    "/proc/bus",
+    "/proc/fs",
+    "/proc/irq",
+    "/proc/sys",
+    "/proc/sysrq-trigger"
+   ],
+   "ReadonlyRootfs": false,
+   "RestartPolicy": {
+    "MaximumRetryCount": 0,
+    "Name": "no"
+   },
+   "SecurityOpt": null,
+   "ShmSize": 67108864,
+   "Sysctls": null,
+   "Tmpfs": null,
+   "Ulimits": []
+  },
+  "Id": "1eaf503e936a2897bf45dc055a17dcf1becc7a021f6c409d2d4290803bb2d096",
+  "Mounts": [
+   {
+    "Destination": "x:/v",
+    "Mode": "",
+    "Name": "8f910130d2185e966ac580c953ebf0b24deac1a453fce935158fe7200b4e0b08",
+    "Propagation": "",
+    "RW": true,
+    "Type": "volume"
+   }
+  ],
+  "Networks": {
+   "bridge": {
+    "Gateway": "",
+    "GlobalIPv6Address": "",
+    "IPAddress": "",
+    "IPv6Gateway": ""
+   }
+  },
+  "Path": "true",
+  "Ports": {},
+  "RestartCount": 0,
+  "State": {
+   "Error": "",
+   "ExitCode": 0,
+   "OOMKilled": false,
+   "Status": "exited"
+  }
+ },
+ "kind": "fail",
+ "name": "volume-one-letter-name",
+ "path_probe": {
+  "/bin/true": "executable",
+  "/sbin/true": "missing",
+  "/usr/bin/true": "missing",
+  "/usr/local/bin/true": "missing",
+  "/usr/local/sbin/true": "missing",
+  "/usr/sbin/true": "missing"
+ },
+ "pid1": "same",
+ "run": {
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": ""
+ }
+}

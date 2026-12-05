@@ -106,17 +106,22 @@ for (const [name, dir] of ws.dirs) {
   }
 }
 
-// 3. The repository boundary (the split, 2026-12): kafka and aws are leaving for doze-broker and doze-cloud, and use core
+// 3. The repository boundary (the split, 2026-12): kafka, aws and the containers engine live in doze-broker, doze-cloud and
+// doze-containers, and use core
 // only through the SDK. No core crate may depend on a module's crates, and a module's crates may depend only on their own
 // group and the SDK. (Reads across the boundary are check 2's: a module's folders are tied to no core crate.)
 const GROUPS: Record<string, (n: string) => boolean> = {
   broker: (n) => n.startsWith("kafka-") || n === "doze-kafka",
   cloud: (n) => n.startsWith("aws-") || n === "doze-aws",
+  // The containers engine (doze-containers repository): never linked by core, only spoken to over its protocol.
+  containers: (n) => ["doze-containers", "doze-guest", "doze-dockerapi", "doze-ext4", "doze-containers-policy", "doze-compose", "doze-registry"].includes(n),
 };
 export const SDK = new Set([
   "doze-os", "doze-runtime", "doze-fs", "doze-fs-space", "doze-store", "doze-bolt", "doze-hostguard",
   "doze-module-proto", "doze-module-derive", "doze-module", "doze-module-host",
   "doze-engine", "doze-journal", "doze-logstore", "doze-module-test", "doze-names",
+  // The containers protocol, for the CLI, the app, doze-cloud (ECS, Lambda images) and the engine itself.
+  "doze-oci", "doze-containers-proto", "doze-containers-client", "doze-runspec",
 ]);
 const groupOf = (n: string) => Object.keys(GROUPS).find((g) => GROUPS[g](n));
 for (const [n, ds] of ws.deps) {

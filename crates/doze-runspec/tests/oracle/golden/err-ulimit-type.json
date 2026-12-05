@@ -1,0 +1,23 @@
+{
+ "args": [
+  "--ulimit",
+  "files=10"
+ ],
+ "client_env": {
+  "DOZE_RS_TOKEN": "from-client"
+ },
+ "cmd": [
+  "true"
+ ],
+ "image": "alpine:3.20",
+ "inspect": null,
+ "kind": "fail",
+ "name": "err-ulimit-type",
+ "path_probe": null,
+ "pid1": "same",
+ "run": {
+  "exit_code": 125,
+  "stderr": "invalid argument \"files=10\" for \"--ulimit\" flag: invalid ulimit type: files\n\nUsage:  docker run [OPTIONS] IMAGE [COMMAND] [ARG...]\n\nRun 'docker run --help' for more information",
+  "stdout": ""
+ }
+}

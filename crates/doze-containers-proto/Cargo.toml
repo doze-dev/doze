@@ -1,0 +1,23 @@
+[package]
+name = "doze-containers-proto"
+version = "0.0.0"
+description = "The two contracts of Doze Containers as wire types and a sans-IO codec: the control protocol (clients to the engine) and the guest protocol (the engine to the agent in the VM)"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# What to run is doze-runspec's to define; the protocols carry it.
+doze-runspec = { path = "../doze-runspec" }
+doze-oci = { path = "../doze-oci", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+
+[dev-dependencies]
+proptest = "1"
