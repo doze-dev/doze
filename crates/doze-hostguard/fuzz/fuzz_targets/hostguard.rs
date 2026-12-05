@@ -4,7 +4,7 @@
 //! else (userinfo, a path, a space, a control character); a listed name gets through only as that name, with
 //! its case, one trailing dot and a port.
 
-use kafka_auth::hostguard::allowed;
+use doze_hostguard::allowed;
 use libfuzzer_sys::fuzz_target;
 
 const LISTED: &str = "dev.example.com";

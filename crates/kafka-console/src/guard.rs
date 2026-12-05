@@ -6,7 +6,6 @@ use axum::http::header::{CONTENT_LENGTH, HOST};
 use axum::http::{HeaderName, StatusCode};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
-use kafka_auth::hostguard;
 
 use crate::state::Shared;
 
@@ -54,7 +53,7 @@ fn refusal(status: StatusCode, title: &str, body: &str) -> Response {
 /// 403 for a `Host` the guard does not allow, naming the one it saw and the flag that allows another.
 pub async fn host_guard(State(s): State<Shared>, req: Request, next: Next) -> Response {
     let host = text(&req, &HOST).unwrap_or("");
-    if hostguard::allowed(host, &s.allow_hosts) {
+    if doze_hostguard::allowed(host, &s.allow_hosts) {
         return next.run(req).await;
     }
     let shown = escape(&host.chars().take(120).collect::<String>());

@@ -23,6 +23,8 @@ kafka-storage = { path = "../kafka-storage" }
 # Only to turn on `space`: the Data page says the volume's size and room (statvfs through rustix, already in the default build by doze-os).
 doze-fs = { path = "../doze-fs", features = ["space"] }
 kafka-auth = { path = "../kafka-auth" }
+# The DNS-rebinding guard on the Host header, shared by every module console.
+doze-hostguard = { path = "../doze-hostguard" }
 # The Observer trait the recorder implements: the dependency points from the console to the server, never back.
 kafka-server = { path = "../kafka-server" }
 # The schema registry the Schemas pages read and the record codec: called in this process, never over
