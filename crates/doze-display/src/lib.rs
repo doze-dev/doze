@@ -43,8 +43,8 @@ pub use console::{
     Role,
 };
 pub use dialog::{
-    Fact, Span, dependants, held_sentence, reset_command, reset_facts, restart_buttons,
-    sleep_buttons,
+    Fact, SleepChain, Span, dependants, held_sentence, reset_command, reset_facts, restart_buttons,
+    sleep_buttons, sleep_chain,
 };
 pub use empty::{Choice, EMPTY_CHOICES, EMPTY_NOTHING_FOUND, STARTER_FILE};
 pub use format::{
