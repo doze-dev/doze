@@ -1,7 +1,7 @@
 #!/bin/sh
 # Installs doze, the CLI-only binary, from doze-dev/doze's GitHub releases (docs/port/core/RELEASE.md).
 #
-#   curl -fsSL https://raw.githubusercontent.com/doze-dev/doze-rs/main/scripts/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/doze-dev/doze/main/scripts/install.sh | sh
 #
 # It picks the build for this OS and architecture (macOS on Apple silicon, Linux on x86_64 or arm64), checks it
 # against the release's checksums.txt, and puts `doze` in ~/.local/bin. It never asks for root: a directory you

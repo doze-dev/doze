@@ -61,4 +61,4 @@ On Windows, compare `Get-FileHash doze-kafka_<version>_windows_amd64.zip` (Power
 
 ## Licence
 
-Apache License 2.0: see `LICENSE` and `NOTICE`. Source: https://github.com/doze-dev/doze-rs (`crates/doze-kafka`).
+Apache License 2.0: see `LICENSE` and `NOTICE`. Source: https://github.com/doze-dev/doze (`crates/doze-kafka`).

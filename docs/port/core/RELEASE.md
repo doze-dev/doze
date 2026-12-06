@@ -6,8 +6,9 @@ first real one. Written 2026-11-19 with the pipeline itself (`.github/workflows/
 
 ## Where releases go
 
-The owner's decision (2026-11-19): the Rust doze is published to **doze-dev/doze**, the repository and URLs Go's
-releases used. So nothing that points at doze changes:
+Releases are published to **this repository, doze-dev/doze**. It was doze-rs until 2026-12-06, when the Go repository
+that had the name was deleted (the owner: no one used it) and this one was renamed; GitHub redirects every doze-rs URL.
+The owner's decision of 2026-11-19 (publish where Go's releases were) is kept by the rename:
 
 - the release files keep Go's names: `doze_<v>_darwin_arm64.tar.gz`, `doze_<v>_linux_amd64.tar.gz`,
   `doze_<v>_linux_arm64.tar.gz`, `checksums.txt`, `Doze-<v>.dmg`, `Doze.app.zip`;
@@ -16,9 +17,10 @@ releases used. So nothing that points at doze changes:
   crate holds them to the repository `release.yml` publishes to;
 - the Homebrew tap (doze-dev/homebrew-tap) keeps `Formula/doze.rb` and gains `Casks/doze.rb`.
 
-doze-rs CI builds; a token with write access on doze-dev/doze uploads there.
+The release workflow uploads with the run's own token (no cross-repository token).
 
-Modules are different: each goes to its own rolling release **in doze-rs** (see "Modules" below).
+Modules are different: each goes to its own rolling release **in this repository, tag = the module's name** (see
+"Modules" below).
 
 ## What a release contains
 
@@ -60,14 +62,13 @@ Turn the gate on for good (the variable) once the Linux app passes its checklist
    file and `checksums.txt`) and `homebrew-X.Y.Z` (the formula and cask); the `assemble` job's log shows the diff each
    would make to the tap.
 3. Tag and push: `git tag vX.Y.Z && git push origin vX.Y.Z`. The tag starts `release.yml` for real:
-   - `plan` refuses to start unless every secret below is set and doze-dev/doze's own (Go) release workflow is
-     disabled;
+   - `plan` refuses to start unless every secret below is set;
    - the builds run as in the dry run, but signing and notarising are required;
    - `publish` creates release `vX.Y.Z` in doze-dev/doze with every file (it refuses if that release exists; a
      published version is never replaced);
    - `tap` opens a pull request on doze-dev/homebrew-tap with the formula and cask. Merge it by hand.
    A manual run with `dry_run=false` does the same for its `version` input.
-4. Check: `curl -fsSL https://raw.githubusercontent.com/doze-dev/doze-rs/main/scripts/install.sh | sh` on a Mac and a
+4. Check: `curl -fsSL https://raw.githubusercontent.com/doze-dev/doze/main/scripts/install.sh | sh` on a Mac and a
    Linux machine, `brew install doze-dev/tap/doze` and `brew install --cask doze-dev/tap/doze` once the tap pull
    request is merged.
 
@@ -78,7 +79,7 @@ the release.
 
 ## Secrets and who adds them
 
-None of these exist in doze-rs today (checked 2026-11-19; the only secrets visible to it are the organisation's
+None of these exist in this repository today (checked 2026-11-19; the only secrets visible to it are the organisation's
 Cloudflare pair). A dry run needs none of them.
 
 | Secret | Used by | What it is | Who |
@@ -88,30 +89,22 @@ Cloudflare pair). A dry run needs none of them.
 | `DOZE_SIGN_ID` | `app-macos` | the identity's name, `Developer ID Application: … (TEAMID)` | owner |
 | `NOTARY_KEY_P8` | `app-macos` | an App Store Connect API key (`.p8` text) for `notarytool` | owner |
 | `NOTARY_KEY_ID`, `NOTARY_ISSUER_ID` | `app-macos` | that key's id and issuer | owner |
-| `DOZE_RELEASE_TOKEN` | `plan`, `publish` | a fine-grained token, repository doze-dev/doze only, **Contents: read and write** (and Actions: read, for the workflow check) | owner |
 | `HOMEBREW_TAP_TOKEN` | `tap` | a fine-grained token, repository doze-dev/homebrew-tap only, **Contents** and **Pull requests: read and write** | owner |
 
 The Go repository used other names for the signing secrets (`DEVELOPER_ID_P12`, `NOTARY_KEY`, …) but has none of them
-set either; doze-rs uses ci.yml's names so one set serves both the CI `app` job and releases. One token may serve both
-`DOZE_RELEASE_TOKEN` and `HOMEBREW_TAP_TOKEN` if it is scoped to both repositories, but two narrow ones are safer.
+set either; this repository uses ci.yml's names so one set serves both the CI `app` job and releases.
 
-`modules-release.yml` needs no secret: it uploads to doze-rs with `github.token`. The registry hook it leaves commented
+`modules-release.yml` needs no secret: it uploads to this repository with `github.token`. The registry hook it leaves commented
 needs `REGISTRY_DISPATCH_TOKEN` (Contents: read and write on doze-dev/doze-registry) when it is turned on.
 
 ## Owner steps before the first real release
 
-1. Add the seven secrets above to doze-dev/doze-rs (Settings › Secrets and variables › Actions).
-2. **Disable Go's release workflow in doze-dev/doze**: `gh workflow disable release -R doze-dev/doze`. Publishing
-   creates the tag `vX.Y.Z` there, and a tag made with a personal token starts that repository's workflows: Go's
-   `release.yml` would run goreleaser and upload Go's tarballs and `checksums.txt` over the Rust ones. The `plan` and
-   `publish` jobs refuse to run while it is active.
-3. Decide what the `vX.Y.Z` tags in doze-dev/doze point at. `gh release create` tags doze-dev/doze's default branch
-   (frozen Go code); the release notes name the doze-rs commit it was built from. If the tags should mean something in
-   that repository (a pointer commit, an archive notice), that is a change there.
-4. Give the tap a `Casks/` directory's first file by merging the first tap pull request (the tap has only
-   `Formula/doze.rb` today, generated by goreleaser; the new formula replaces it).
-5. Optionally set the repository variable `DOZE_LINUX_APP=true` once the Linux app runs (above).
-6. Point the website's `https://doze-dev.com/install.sh` (a placeholder on the download page today) at
+1. Add the secrets above to doze-dev/doze (Settings › Secrets and variables › Actions).
+2. Give the tap a `Casks/` directory's first file by merging the first tap pull request. The tap has only
+   `Formula/doze.rb` today, generated by goreleaser for Go's v0.1.1; its download URLs went with the Go repository
+   (deleted 2026-12-06), so `brew install doze-dev/tap/doze` fails until the new formula replaces it.
+3. Optionally set the repository variable `DOZE_LINUX_APP=true` once the Linux app runs (above).
+4. Point the website's `https://doze-dev.com/install.sh` (a placeholder on the download page today) at
    `scripts/install.sh`, if the short URL is wanted.
 
 ## install.sh
@@ -125,7 +118,8 @@ needs `REGISTRY_DISPATCH_TOKEN` (Contents: read and write on doze-dev/doze-regis
 - never uses sudo: an unwritable directory is an error naming the fix; a directory not on `PATH` is printed, not
   written into any profile.
 
-Until the first Rust release, "latest" is Go's v0.1.1 (same file names), which it installs correctly.
+Until the first Rust release there is no "latest": Go's v0.1.1 went with the Go repository (deleted 2026-12-06), so it
+stops with "could not find the latest release".
 
 ## Modules
 
@@ -141,13 +135,13 @@ name):
 - `package` fetches the module's published `index.yaml` (404: a first release; any other failure stops the run, or
   older versions would be dropped from the index) and runs `doze-module-release --accepted` once per target, the
   x86_64 Linux binary answering `--describe`; the result (archives, `index.yaml`, `meta.yaml`) is the run's artifact;
-- `publish` (real runs) uploads it to the module's rolling release **in doze-dev/doze-rs, tag = the module's name**,
+- `publish` (real runs) uploads it to the module's rolling release **in doze-dev/doze, tag = the module's name**,
   creating it the first time.
 
 ### The hand-off to doze-registry
 
 doze-registry signs; doze-rs only uploads. Since doze-registry #7 (2026-11-21) its `publish.yml` reads each module from
-its rolling release here (`https://github.com/doze-dev/doze-rs/releases/download/<name>`: `index.yaml`, `meta.yaml` and
+its rolling release here (`https://github.com/doze-dev/doze/releases/download/<name>`: `index.yaml`, `meta.yaml` and
 the archives), and its hourly schedule is back: it lists this repository's bare-name releases, so a new module or a
 new version is signed within the hour with no token in doze-rs. To sign at once:
 

@@ -104,7 +104,7 @@ impl Module for Kvrocks {
                  Supports namespaces with per-namespace tokens."
                     .into(),
             ),
-            homepage: Some("https://github.com/doze-dev/doze-rs/tree/main/crates/doze-module-kvrocks".into()),
+            homepage: Some("https://github.com/doze-dev/doze/tree/main/crates/doze-module-kvrocks".into()),
             source: Some("doze/kvrocks".into()),
             example_label: Some("store".into()),
             console: Some(admin::console()),

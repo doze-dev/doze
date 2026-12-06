@@ -1,6 +1,7 @@
-# Cut a doze release (docs/port/core/RELEASE.md). The Rust doze is published to doze-dev/doze, the repository and the
-# download URLs Go's releases used (owner, 2026-11-19), so the Homebrew formula, install.sh, the app's update check
-# (doze-desk settings/update.rs) and the CLI's releases link (doze-cli install.rs) keep working unchanged.
+# Cut a doze release (docs/port/core/RELEASE.md). Releases are published to this repository, doze-dev/doze (doze-rs
+# until 2026-12-06, when the Go repository of that name was deleted and this one took the name), where the Homebrew
+# formula, install.sh, the app's update check (doze-desk settings/update.rs) and the CLI's releases link (doze-cli
+# install.rs) point.
 #
 # - A `v*` tag pushed here (v0.3.0) builds and publishes that version.
 # - A manual run (`gh workflow run release --ref <branch> -f dry_run=true [-f version=0.3.0]`) builds everything and
@@ -16,7 +17,6 @@
 # Secrets (none exist yet, 2026-11-19; RELEASE.md says who adds what):
 # - MACOS_CERT_P12, MACOS_CERT_PASSWORD, DOZE_SIGN_ID: the Developer ID (as ci.yml's `app` job);
 # - NOTARY_KEY_P8, NOTARY_KEY_ID, NOTARY_ISSUER_ID: the App Store Connect key for notarytool;
-# - DOZE_RELEASE_TOKEN: contents:write on doze-dev/doze (github.token cannot cross repositories);
 # - HOMEBREW_TAP_TOKEN: contents:write and pull-requests:write on doze-dev/homebrew-tap.
 # A dry run needs none of them: without the signing secrets it signs ad hoc and says so. A real release refuses to
 # start without every one, before anything is built.
@@ -105,13 +105,11 @@ jobs:
       - name: A real release has every secret it needs
         if: steps.plan.outputs.dry_run != 'true'
         env:
-          HAS_RELEASE_TOKEN: ${{ secrets.DOZE_RELEASE_TOKEN != '' }}
           HAS_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN != '' }}
           HAS_CERT: ${{ secrets.MACOS_CERT_P12 != '' && secrets.MACOS_CERT_PASSWORD != '' && secrets.DOZE_SIGN_ID != '' }}
           HAS_NOTARY: ${{ secrets.NOTARY_KEY_P8 != '' && secrets.NOTARY_KEY_ID != '' && secrets.NOTARY_ISSUER_ID != '' }}
         run: |
           missing=""
-          [ "$HAS_RELEASE_TOKEN" = true ] || missing="$missing DOZE_RELEASE_TOKEN"
           [ "$HAS_TAP_TOKEN" = true ] || missing="$missing HOMEBREW_TAP_TOKEN"
           [ "$HAS_CERT" = true ] || missing="$missing MACOS_CERT_P12/MACOS_CERT_PASSWORD/DOZE_SIGN_ID"
           [ "$HAS_NOTARY" = true ] || missing="$missing NOTARY_KEY_P8/NOTARY_KEY_ID/NOTARY_ISSUER_ID"
@@ -119,19 +117,6 @@ jobs:
             echo "::error::A real release needs these repository secrets, and they are not set:$missing (docs/port/core/RELEASE.md). Run with dry_run=true to build without them."
             exit 1
           fi
-      - name: Go's release workflow in doze-dev/doze is off
-        if: steps.plan.outputs.dry_run != 'true'
-        env:
-          GH_TOKEN: ${{ secrets.DOZE_RELEASE_TOKEN }}
-        run: |
-          # Publishing creates the tag v<version> in doze-dev/doze. A tag made with a personal token starts that
-          # repository's workflows, and Go's release.yml (goreleaser on every v* tag) would build Go and upload its own
-          # tarballs and checksums.txt over these. It must be disabled first (RELEASE.md, owner steps).
-          state=$(gh api repos/doze-dev/doze/actions/workflows/release.yml --jq .state 2>/dev/null || echo missing)
-          case "$state" in
-            active) echo "::error::doze-dev/doze's release workflow is active; disable it first: gh workflow disable release -R doze-dev/doze"; exit 1 ;;
-            *) echo "doze-dev/doze release workflow: $state" ;;
-          esac
 
   # The CLI-only doze for each platform, as Go's tarball names it. Linux is built on Ubuntu 22.04 so the glibc it asks
   # for is old enough for the distributions people run (the step prints the newest symbol version it needs).
@@ -386,27 +371,24 @@ jobs:
           path: dist/homebrew
           if-no-files-found: error
 
-  # The release in doze-dev/doze. Real runs only; DOZE_RELEASE_TOKEN is the only credential that reaches it.
+  # The release in this repository (doze-dev/doze). Real runs only, with the run's own token: a release this token makes
+  # starts no workflow, so a manual run's new tag does not start this one again.
   publish:
     needs: [plan, assemble]
     if: needs.plan.outputs.dry_run != 'true'
     runs-on: ubuntu-24.04
+    permissions:
+      contents: write
     env:
       VERSION: ${{ needs.plan.outputs.version }}
-      HAS_RELEASE_TOKEN: ${{ secrets.DOZE_RELEASE_TOKEN != '' }}
     steps:
-      - name: DOZE_RELEASE_TOKEN is set
-        if: env.HAS_RELEASE_TOKEN != 'true'
-        run: |
-          echo "::error::DOZE_RELEASE_TOKEN is not set: a token with contents:write on doze-dev/doze is needed to publish there (docs/port/core/RELEASE.md)."
-          exit 1
       - uses: actions/download-artifact@v4
         with:
           name: release-${{ env.VERSION }}
           path: dist/release
       - name: Publish v${{ env.VERSION }} to doze-dev/doze
         env:
-          GH_TOKEN: ${{ secrets.DOZE_RELEASE_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
           SOURCE: ${{ github.server_url }}/${{ github.repository }}/commit/${{ github.sha }}
         run: |
           tag="v$VERSION"
@@ -414,11 +396,9 @@ jobs:
             echo "::error::doze-dev/doze already has a release $tag; a published version is never replaced"
             exit 1
           fi
-          state=$(gh api repos/doze-dev/doze/actions/workflows/release.yml --jq .state 2>/dev/null || echo missing)
-          [ "$state" != active ] || { echo "::error::doze-dev/doze's release workflow is active (see the plan job)"; exit 1; }
           # shellcheck disable=SC2016 # the backticks are Markdown, not a command
-          printf 'doze %s, built by doze-rs from %s.\n\nInstall: `brew install doze-dev/tap/doze`, the app with `brew install --cask doze-dev/tap/doze`, or `curl -fsSL https://raw.githubusercontent.com/doze-dev/doze-rs/main/scripts/install.sh | sh`. Verify downloads against checksums.txt.\n' "$VERSION" "$SOURCE" > notes.md
-          gh release create "$tag" -R doze-dev/doze --title "doze $VERSION" --notes-file notes.md dist/release/*
+          printf 'doze %s, built from %s.\n\nInstall: `brew install doze-dev/tap/doze`, the app with `brew install --cask doze-dev/tap/doze`, or `curl -fsSL https://raw.githubusercontent.com/doze-dev/doze/main/scripts/install.sh | sh`. Verify downloads against checksums.txt.\n' "$VERSION" "$SOURCE" > notes.md
+          gh release create "$tag" -R doze-dev/doze --target "$GITHUB_SHA" --title "doze $VERSION" --notes-file notes.md dist/release/*
           gh release view "$tag" -R doze-dev/doze --json url,assets --jq '.url, (.assets[] | "\(.name) \(.size)")'
 
   # The formula and cask, as a pull request on doze-dev/homebrew-tap (merged by the owner, never pushed to main here).

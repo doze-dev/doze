@@ -10,11 +10,11 @@
 # doze-module-release then writes the archives, the merged index.yaml and meta.yaml, starting from the index already
 # published, so older versions stay resolvable for pinned doze.lock files.
 #
-# Where it goes: the module's rolling release in THIS repository, tag = the module's name (doze-dev/doze-rs, release
+# Where it goes: the module's rolling release in THIS repository, tag = the module's name (doze-dev/doze, release
 # `valkey`), as doze-modules did for the Go modules. doze-registry's publish.mjs reads
-#   --release-base https://github.com/doze-dev/doze-rs/releases/download/<name>
+#   --release-base https://github.com/doze-dev/doze/releases/download/<name>
 # (index.yaml, meta.yaml and the archives under it), which its publish.yml derives from registry/doze/<name>/source
-# (`doze-dev/doze-rs`) or from a dispatch's `sources` map. Publishing there (signing) is off on purpose while the
+# (`doze-dev/doze`) or from a dispatch's `sources` map. Publishing there (signing) is off on purpose while the
 # registry's schedule is commented out; this workflow does not dispatch to it. The hand-off is written in RELEASE.md.
 #
 # kafka and aws are the module faces of their own binaries (doze-kafka, doze-aws: one binary is the broker or the stack,
