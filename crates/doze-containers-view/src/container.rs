@@ -8,9 +8,7 @@ use crate::format::{bytes, count, seconds, span};
 use crate::invocation::{Invocation, Os};
 use crate::text::{Line, Mark};
 use crate::wake;
-use doze_containers_proto::control::{
-    ContainerPhase, ContainerView, EngineView, VmPhase, WakeView,
-};
+use doze_containers_proto::control::{ContainerPhase, ContainerView, EngineView, VmPhase};
 use doze_display::{Look, Tone};
 use doze_runspec::HostPort;
 
@@ -411,27 +409,21 @@ pub fn under(items: &[ContainerView], u: &Under<'_>) -> Vec<Line> {
     if e.vm == VmPhase::Asleep && items.iter().any(|c| c.phase == ContainerPhase::Asleep) {
         out.push(asleep_line(items, e));
     }
-    if let Some((w, woken)) =
-        wake::latest(e.last_wake.as_ref(), items).filter(|(w, _)| wake::fresh(w, u.now_ms))
+    if let Some(shown) =
+        wake::latest(e.last_wake.as_ref(), items).filter(|s| wake::fresh(s.wake, u.now_ms))
     {
-        out.push(last_line(w, woken, items, u.inv));
+        out.push(last_line(&shown, items, u.inv));
+        if let (Some(c), Some(again)) = (shown.woken, wake::sleeps_again(&shown, items)) {
+            out.push(Line::of(format!("{} {again}", c.name)));
+        }
     }
     out
 }
 
-fn last_line(
-    w: &WakeView,
-    woken: Option<&ContainerView>,
-    items: &[ContainerView],
-    inv: &Invocation,
-) -> Line {
-    let mut l = Line::new()
+fn last_line(shown: &wake::Shown<'_>, items: &[ContainerView], inv: &Invocation) -> Line {
+    Line::new()
         .dim("last   ")
-        .then(wake::line(w, woken, items, inv, false));
-    if let Some(again) = wake::sleeps_again(w, woken, items) {
-        l = l.dim(format!(" · {again}"));
-    }
-    l
+        .then(wake::line(shown, items, inv, false))
 }
 
 #[cfg(test)]

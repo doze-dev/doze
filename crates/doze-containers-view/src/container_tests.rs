@@ -1,7 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 use super::*;
 use crate::docker::tests::docker;
-use doze_containers_proto::control::Sleep;
+use doze_containers_proto::control::{Sleep, WakeView};
 use doze_runspec::{ContainerRequest, PortMapping, Protocol};
 
 const NOW: u64 = 1_796_374_800_000;
@@ -265,13 +265,13 @@ fn everything_asleep_says_what_is_still_held() {
 fn a_fresh_wake_is_said_under_the_list() {
     let mut pg = pg_asleep();
     pg.phase = ContainerPhase::Running;
-    // The VM slept too: it keeps its own wake (shorter, and named after the container); the container's is said.
+    // The VM slept too: the whole wait is the container's figure, and the engine's wake is its first part.
     let mut e = engine(VmPhase::Awake);
     e.last_wake = Some(WakeView {
         cause: format!("published port 5432 of {}", &pg.id[..12]),
         took_ms: 431,
         stages: vec![("boot".into(), 400)],
-        at_ms: NOW - 3200,
+        at_ms: NOW - 3271,
     });
     pg.last_wake = Some(WakeView {
         cause: "published port 5432".into(),
@@ -284,7 +284,8 @@ fn a_fresh_wake_is_said_under_the_list() {
         plain(&under(&items, &under_of(Some(&e), None, 0, Os::Mac))),
         [
             "1 container · 1 awake",
-            "last   woke in 702 ms for a connection to :5432 · sleeps again after 5m idle",
+            "last   woke in 702 ms for a connection to :5432 · engine 431 ms, pg 271 ms",
+            "pg sleeps again after 5m idle",
         ]
     );
     let mut later = under_of(Some(&e), None, 0, Os::Mac);

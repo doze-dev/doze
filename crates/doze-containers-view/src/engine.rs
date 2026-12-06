@@ -8,7 +8,7 @@ use crate::invocation::{Invocation, Os};
 use crate::problem::{Problem, codes};
 use crate::text::Line;
 use crate::wake;
-use doze_containers_proto::control::{ContainerView, DiskView, EngineView, VmPhase, WakeView};
+use doze_containers_proto::control::{ContainerView, DiskView, EngineView, VmPhase};
 use doze_display::{Look, Tone};
 
 /// The VM's state in Doze's words: what `state` says in a document.
@@ -93,9 +93,8 @@ pub struct Status<'a> {
     pub disk: Option<&'a DiskView>,
     /// Docker's side, when it was looked at.
     pub docker: Option<&'a Docker>,
-    /// The last wake (the one seen go by on the stream, else the VM's kept one), and the container it is the
-    /// wake of when it is a container's own.
-    pub last: Option<(&'a WakeView, Option<&'a ContainerView>)>,
+    /// The last wake, as [`wake::latest`] gives it: the same one, with the same figure, the list says.
+    pub last: Option<wake::Shown<'a>>,
     /// The containers, to name the one a wake was for.
     pub containers: &'a [ContainerView],
     /// The system.
@@ -127,8 +126,8 @@ pub fn status(s: &Status<'_>) -> Vec<(&'static str, Line)> {
             None => "no wake measured yet".to_owned(),
         }),
     ));
-    if let Some((w, woken)) = s.last {
-        out.push(("last", wake::line(w, woken, s.containers, s.inv, true)));
+    if let Some(shown) = &s.last {
+        out.push(("last", wake::line(shown, s.containers, s.inv, true)));
     }
     if let Some(d) = s.disk {
         out.push(("disk", Line::of(disk::summary(d))));
