@@ -76,7 +76,7 @@ fn a_compose_project_and_a_lone_container_each_read_as_a_stacks_row_does() {
     );
     assert_eq!(
         (k.running.plain().as_str(), k.memory.as_str()),
-        ("awake", "9.0 MB")
+        ("awake", "9 MB")
     );
     assert_eq!((k.addresses.len(), k.last.as_str()), (1, "up 2m"));
     assert_eq!(

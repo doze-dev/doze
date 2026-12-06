@@ -1,9 +1,10 @@
 //! What track A1 (containers in the app) added to the control protocol, all additive (the protocol number stays
-//! 1): a running container's `idle_since_ms` and `connections`, and the engine's `warm_secs`. A line an older
+//! 1): a running container's `idle_since_ms` and `connections`, the engine's `warm_secs`, a pull's `reference`, and
+//! three causes (`waking_for`, `stopped_by`, `slept_because`). A line an older
 //! engine writes still reads, and a view without the new fields writes the bytes it wrote before.
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 
-use doze_containers_proto::control::{ContainerView, EngineView};
+use doze_containers_proto::control::{ContainerView, EngineView, PullProgress};
 use doze_containers_proto::wire::{decode, encode};
 
 fn line<T: serde::Serialize>(value: &T) -> String {
@@ -57,4 +58,44 @@ fn the_engine_says_its_warm_window() {
     let engine: EngineView = decode(new.as_bytes()).unwrap();
     assert_eq!(engine.warm_secs, Some(1800));
     assert_eq!(line(&engine), new);
+}
+
+#[test]
+fn a_pull_names_its_image_when_the_engine_says_it() {
+    let old = r#"{"step":"resolved","layers":6,"bytes":43000000}"#;
+    let p: PullProgress = decode(old.as_bytes()).unwrap();
+    assert!(matches!(
+        p,
+        PullProgress::Resolved {
+            reference: None,
+            ..
+        }
+    ));
+    assert_eq!(line(&p), old);
+    let new = r#"{"step":"resolved","layers":6,"bytes":43000000,"reference":"redis:8"}"#;
+    let p: PullProgress = decode(new.as_bytes()).unwrap();
+    assert!(matches!(&p, PullProgress::Resolved { reference: Some(r), .. } if r == "redis:8"));
+    assert_eq!(line(&p), new);
+}
+
+#[test]
+fn the_three_causes_are_absent_until_an_engine_sends_them() {
+    let c: ContainerView = decode(container("").as_bytes()).unwrap();
+    assert_eq!(
+        (c.waking_for.as_deref(), c.stopped_by.as_deref()),
+        (None, None)
+    );
+    assert!(!line(&c).contains("waking_for") && !line(&c).contains("stopped_by"));
+    let c: ContainerView =
+        decode(container(r#","waking_for":"connect :5432","stopped_by":"docker stop""#).as_bytes())
+            .unwrap();
+    assert_eq!(c.waking_for.as_deref(), Some("connect :5432"));
+    assert_eq!(c.stopped_by.as_deref(), Some("docker stop"));
+    assert!(line(&c).ends_with(r#""waking_for":"connect :5432","stopped_by":"docker stop"}"#));
+    let e: EngineView = decode(OLD_ENGINE.as_bytes()).unwrap();
+    assert_eq!(e.slept_because, None);
+    let new = r#"{"vm":"asleep","footprint_bytes":0,"running":0,"version":"0.1.0","slept_because":"memory was short"}"#;
+    let e: EngineView = decode(new.as_bytes()).unwrap();
+    assert_eq!(e.slept_because.as_deref(), Some("memory was short"));
+    assert_eq!(line(&e), new);
 }

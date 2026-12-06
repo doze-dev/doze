@@ -81,6 +81,10 @@ pub struct EngineView {
     /// sleeps (0: it sleeps at once). Absent from an engine that does not say, and when it never sleeps by itself.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub warm_secs: Option<u64>,
+    /// Why the VM went to sleep before its warm window ran out, in the engine's words (`memory was short`), while
+    /// it is asleep. Absent when it slept on schedule, and from an engine that does not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slept_because: Option<String>,
 }
 
 /// Something needs the person, or no longer does.
@@ -218,6 +222,14 @@ pub struct ContainerView {
     /// port it does not relay, or an engine that does not count).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub connections: Option<u32>,
+    /// While it wakes: what the wake is for, in the words a finished wake's cause is written in (`connect :5432`,
+    /// `exec`, `start`). Absent in every other phase, and from an engine that does not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waking_for: Option<String>,
+    /// While it is stopped: who stopped it (`docker stop`, `doze`, `compose down`). Absent when it exited by
+    /// itself, and from an engine that does not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stopped_by: Option<String>,
 }
 
 #[allow(clippy::trivially_copy_pass_by_ref)] // WHY: serde's skip_serializing_if passes a reference

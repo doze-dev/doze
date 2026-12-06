@@ -1,6 +1,7 @@
 //! A pull as it is said while it runs (storyboard moves-05): the engine reports layers, not bytes in flight, so
-//! no percentage is shown. The engine's pull event does not name the image until it is ready, so the line says
-//! "an image" until then; and with nothing to tell two pulls apart, one line follows whichever reports.
+//! no percentage is shown. The pull is named when the engine says what was asked for (the `resolved` step's
+//! `reference`); from an engine that does not, the line says "an image" until it is ready. With nothing to tell
+//! two pulls apart, one line follows whichever reports.
 
 use crate::format::bytes;
 use crate::text::Mark;
@@ -10,6 +11,8 @@ use doze_display::Look;
 /// A pull in flight, folded from its events.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Pull {
+    /// The image as it was asked for, when the engine says.
+    pub reference: Option<String>,
     /// Layers in the image, once the manifest is known.
     pub layers: u32,
     /// The layers that are done or were cached, by digest.
@@ -24,8 +27,11 @@ impl Pull {
     /// The pull after `step`. A `resolved` step starts a new pull.
     pub fn apply(&mut self, step: &PullProgress) {
         match step {
-            PullProgress::Resolved { layers, .. } => {
+            PullProgress::Resolved {
+                layers, reference, ..
+            } => {
                 *self = Pull {
+                    reference: reference.clone(),
                     layers: *layers,
                     ..Pull::default()
                 };
@@ -81,15 +87,16 @@ impl Pull {
         if let Some((name, held)) = &self.ready {
             return format!("{name} ready · {}", bytes(*held));
         }
+        let what = self.reference.as_deref().unwrap_or("an image");
         if self.layers == 0 || (self.done.is_empty() && self.converting.is_empty()) {
-            return "pulling an image · finding it".to_owned();
+            return format!("pulling {what} · finding it");
         }
         let n = self.done.len();
         if self.converting.is_empty() {
-            format!("pulling an image · {n} of {} layers", self.layers)
+            format!("pulling {what} · {n} of {} layers", self.layers)
         } else {
             format!(
-                "pulling an image · {} of {}, converting",
+                "pulling {what} · {} of {}, converting",
                 n + self.converting.len(),
                 self.layers
             )
@@ -119,6 +126,7 @@ mod tests {
         p.apply(&PullProgress::Resolved {
             layers: 6,
             bytes: 43_000_000,
+            reference: None,
         });
         assert_eq!(p.line(), "pulling an image · finding it");
         assert_eq!(p.mark().glyph, "◌");
@@ -149,8 +157,12 @@ mod tests {
         p.apply(&PullProgress::Resolved {
             layers: 2,
             bytes: 1,
+            reference: Some("redis:8".to_owned()),
         });
         assert!(!p.is_ready());
-        assert_eq!(p.line(), "pulling an image · finding it");
+        // An engine that says what was asked for has the pull named from its first step.
+        assert_eq!(p.line(), "pulling redis:8 · finding it");
+        p.apply(&layer(1, "done"));
+        assert_eq!(p.line(), "pulling redis:8 · 1 of 2 layers");
     }
 }

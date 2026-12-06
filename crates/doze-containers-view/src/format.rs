@@ -22,6 +22,16 @@ pub fn bytes(b: u64) -> String {
     }
 }
 
+/// Memory held by something that runs, as a stack's row writes it (doze-display's one formatter): `9 MB`,
+/// `536 MB`, `1.1 GB`; never a fraction of a megabyte.
+#[must_use]
+pub fn held(b: u64) -> String {
+    if b == 0 {
+        return "0 MB".to_owned();
+    }
+    doze_display::mb(i64::try_from(b).unwrap_or(i64::MAX))
+}
+
 /// A span as Doze says one: `41s`, `12m`, `2h14m`, `3d4h` (two units at most).
 #[must_use]
 pub fn span(ms: u64) -> String {
@@ -114,6 +124,10 @@ mod tests {
         assert_eq!(bytes(1536), "1.5 KB");
         assert_eq!(bytes(71 << 20), "71 MB");
         assert_eq!(bytes(1_503_238_553), "1.4 GB");
+        assert_eq!(held(9 << 20), "9 MB");
+        assert_eq!(held(9_856_614), "9 MB");
+        assert_eq!(held(1_181_116_006), "1.1 GB");
+        assert_eq!(held(0), "0 MB");
         assert_eq!(span(41_000), "41s");
         assert_eq!(span(8_040_000), "2h14m");
         assert_eq!(span(7_200_000), "2h");

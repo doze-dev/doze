@@ -17,6 +17,10 @@ pub enum PullProgress {
         layers: u32,
         /// Bytes to fetch in all.
         bytes: u64,
+        /// The image as it was asked for (`redis:8`), so a pull in flight can be named. Absent from an engine
+        /// that does not say; the image is then named only once it is ready.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reference: Option<String>,
     },
     /// A layer is being fetched, or converted.
     Layer {

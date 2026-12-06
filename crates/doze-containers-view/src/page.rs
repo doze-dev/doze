@@ -3,7 +3,7 @@
 //! volumes and its images; nothing is offered that the engine has no operation for (no Pin awake, no Sleep now).
 
 use crate::container::{self, Memory};
-use crate::format::{ago, bytes, count, seconds, span};
+use crate::format::{ago, bytes, count, held, seconds, span};
 use crate::home;
 use crate::invocation::{Invocation, Os};
 use crate::list;
@@ -286,8 +286,8 @@ fn sleep_facts(c: &ContainerView, a: &About<'_>) -> Vec<Fact> {
 
 fn vitals(c: &ContainerView, images: &[ImageView]) -> Vec<Fact> {
     let memory = match Memory::of(c) {
-        Memory::Now(b) => bytes(b),
-        Memory::Slept(b) => format!("0 now · {} when it last ran", bytes(b)),
+        Memory::Now(b) => held(b),
+        Memory::Slept(b) => format!("0 now · {} when it last ran", held(b)),
         Memory::Unknown => "-".to_owned(),
     };
     let image_note = images

@@ -4,7 +4,7 @@
 //! A container of a stack is the stack's: it is not listed here.
 
 use crate::container::{self, GroupKind};
-use crate::format::{bytes, count, span, tilde};
+use crate::format::{bytes, count, held, span, tilde};
 use crate::text::{Line, Mark};
 use doze_containers_proto::control::{ContainerPhase, ContainerView, EngineView, VmPhase};
 use doze_display::{Look, Tone};
@@ -124,7 +124,7 @@ fn memory(members: &[&ContainerView]) -> String {
         .filter_map(|c| c.memory_bytes)
         .collect();
     if !now.is_empty() {
-        return bytes(now.iter().sum());
+        return held(now.iter().sum());
     }
     let last: u64 = members
         .iter()
@@ -132,7 +132,7 @@ fn memory(members: &[&ContainerView]) -> String {
         .filter_map(|c| c.last_memory_bytes)
         .sum();
     if last > 0 {
-        format!("0 MB now · {} last time", bytes(last))
+        format!("0 MB now · {} last time", held(last))
     } else {
         String::new()
     }

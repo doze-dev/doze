@@ -2,7 +2,7 @@
 //! groups with what each is, the summary over the list, and whether a container's switch is on.
 
 use crate::container::{self, GroupKind, Row};
-use crate::format::{bytes, clock, count, span, tilde};
+use crate::format::{clock, count, held, span, tilde};
 use crate::home::{self, COMPOSE_DIR};
 use crate::text::Line;
 use doze_containers_proto::control::{ContainerPhase, ContainerView, EngineView, Sleep, VmPhase};
@@ -172,7 +172,7 @@ pub fn summary(items: &[ContainerView]) -> Line {
         .filter_map(|c| c.memory_bytes)
         .sum();
     if held > 0 {
-        parts.push(bytes(held));
+        parts.push(self::held(held));
     }
     Line::new().span(Tone::Dim, parts.join(" · "))
 }
