@@ -162,3 +162,41 @@ pub fn evening() -> EngineState {
         ..EngineState::default()
     }
 }
+
+/// Storyboard app-12: four things broken and unused images worth a clean-up.
+#[must_use]
+pub fn broken() -> EngineState {
+    let mut e = day();
+    let id_of = |e: &EngineState, name: &str| {
+        e.containers
+            .iter()
+            .find(|c| c.name == name)
+            .map(|c| c.id.clone())
+            .unwrap_or_default()
+    };
+    let notices = json!([
+        {"code": "host", "kind": "container-keeps-exiting", "subject": id_of(&e, "blog-api-1"), "since_ms": NOW - 40_000,
+         "message": "blog-api-1 keeps exiting: exit code 1, 3 times in 40 s", "hint": "last line: \"DATABASE_URL is not set\""},
+        {"code": "host", "kind": "port-taken", "subject": id_of(&e, "search"), "since_ms": NOW - 30_000,
+         "message": "search did not start: port 7700 is taken by pid 812 (meilisearch, started outside doze)"},
+        {"code": "host", "kind": "wake-failed", "since_ms": NOW - 20_000,
+         "message": "The containers engine could not wake, at boot: the data folder is not on an APFS disk"},
+        {"code": "host", "kind": "pull-failed", "subject": "legacy/billing:5", "since_ms": NOW - 10_000,
+         "message": "Pulling legacy/billing:5 failed: the registry wants a login; the engine only pulls public images"},
+    ]);
+    e.standing = read(notices).unwrap_or_default();
+    let image = |n: u8, name: &str, arch: &str, days: u64| {
+        json!({"digest": digest(n), "references": [name], "platform": {"os": "linux", "architecture": arch},
+               "unique_bytes": 438 * MB, "shared_bytes": 0, "pulled_ms": NOW - days * 1440 * MIN})
+    };
+    e.images = read(json!([
+        image(20, "postgres:16", "arm64", 23),
+        image(21, "redis:7", "arm64", 9)
+    ]))
+    .unwrap_or_default();
+    e.dry_run = read(json!({
+        "dry_run": true, "bytes": 5_476_000_000u64,
+        "images": [{"digest": digest(20), "bytes": 2_738_000_000u64}, {"digest": digest(21), "bytes": 2_738_000_000u64}],
+    }));
+    e
+}
