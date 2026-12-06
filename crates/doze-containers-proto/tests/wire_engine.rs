@@ -149,6 +149,7 @@ fn disk_reclaim_answers_exactly_what_goes() {
             volumes: vec![VolumeGone {
                 name: "pgdata".into(),
                 bytes: 100,
+                last_used_ms: None,
             }],
             bytes: 4196,
         })),
@@ -179,6 +180,9 @@ fn the_views_new_fields_are_absent_when_unknown_and_read_back() {
         warm_bytes: None,
         last_reclaim: None,
         since_ms: None,
+        last_wake: None,
+        daemon_bytes: None,
+        connect_wakes_in_ms: None,
     };
     let before = r#"{"vm":"asleep","footprint_bytes":0,"running":0,"version":"0.0.0"}"#;
     assert_eq!(line(&engine), before);

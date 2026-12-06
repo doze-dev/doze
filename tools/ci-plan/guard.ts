@@ -125,6 +125,10 @@ export const SDK = new Set([
   "doze-engine", "doze-journal", "doze-logstore", "doze-module-test", "doze-names",
   // The containers protocol, for the CLI, the app, doze-cloud (ECS, Lambda images) and the engine itself.
   "doze-oci", "doze-containers-proto", "doze-containers-client", "doze-runspec",
+  // What Doze Containers says, once, for every surface that says it: `dzc` (built in doze-containers), `doze containers`,
+  // the terminal UI and the app. doze-display is the marks, state words and tones the view takes so a container reads
+  // like a module; it has no dependencies of its own.
+  "doze-containers-view", "doze-display",
 ]);
 const groupOf = (n: string) => Object.keys(GROUPS).find((g) => GROUPS[g](n));
 for (const [n, ds] of ws.deps) {

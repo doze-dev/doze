@@ -1680,6 +1680,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "doze-containers-view"
+version = "0.0.0"
+dependencies = [
+ "doze-containers-proto",
+ "doze-display",
+ "doze-runspec",
+ "serde_json",
+]
+
+[[package]]
 name = "doze-control"
 version = "0.0.0"
 dependencies = [

@@ -64,4 +64,8 @@ pub struct VolumeGone {
     pub name: String,
     /// Its bytes as the agent last measured them; 0 when never measured.
     pub bytes: u64,
+    /// When a container last mounted it (milliseconds since the Unix epoch): `last used 23 days ago`. Absent from
+    /// an engine that does not keep it, and for a volume no container ever mounted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_used_ms: Option<u64>,
 }

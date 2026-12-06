@@ -14,7 +14,7 @@ pub use crate::control_meters::{
 };
 pub use crate::control_views::{
     ContainerPhase, ContainerView, DiskView, EngineView, ImageView, ReclaimView, VmPhase,
-    VolumeView,
+    VolumeView, WakeView,
 };
 
 /// A request: `{"id":7,"op":"container.start","container":"web"}`.
