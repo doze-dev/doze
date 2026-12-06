@@ -1,0 +1,31 @@
+[package]
+name = "doze-dial"
+version = "0.0.0"
+description = "Opening a connection by racing a host's IPv6 and IPv4 addresses (Happy Eyeballs), for doze-fetch and the container engine's registry transport"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# By default the race alone (src/race.rs): no dependencies.
+default = []
+# The race as ureq's TCP step (src/connect.rs), the whole connector chain, and ureq itself, re-exported.
+ureq = ["dep:ureq"]
+# ureq's gzip, for a caller that wants its bodies decoded (doze-fetch).
+gzip = ["ureq", "ureq/gzip"]
+
+[dependencies]
+# THE pin: the only place in doze (and in the repositories that use the SDK) where ureq's version is written.
+# src/connect.rs and src/socket.rs replace ureq's TCP step through `ureq::unversioned::*`, which ureq exempts from
+# semver, so a minor or patch release may change it. Callers take ureq from here (`doze_dial::ureq`) and declare none
+# of their own. Move the pin on purpose, and re-run this crate's tests and doze-fetch's http tests.
+ureq = { version = "=3.5.2", default-features = false, features = ["rustls-no-provider"], optional = true }
+
+[dev-dependencies]
+# The tests of the ureq layer run whenever this crate is tested, whatever else is built beside it.
+doze-dial = { path = ".", features = ["ureq"] }

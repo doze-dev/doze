@@ -133,6 +133,9 @@ export const SDK = new Set([
   "doze-containers-cli",
   // The live view (`top`) as a library, on ratatui and crossterm: the commands call it once, so `dzc` carries it too.
   "doze-containers-tui",
+  // Opening a connection by racing a host's IPv6 and IPv4 addresses, and the one pin of ureq (`doze_dial::ureq`): for
+  // doze-fetch here and the container engine's registry transport in doze-containers.
+  "doze-dial",
 ]);
 const groupOf = (n: string) => Object.keys(GROUPS).find((g) => GROUPS[g](n));
 for (const [n, ds] of ws.deps) {

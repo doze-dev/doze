@@ -1890,6 +1890,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "doze-dial"
+version = "0.0.0"
+dependencies = [
+ "doze-dial",
+ "ureq",
+]
+
+[[package]]
 name = "doze-display"
 version = "0.0.0"
 dependencies = [
@@ -1934,6 +1942,7 @@ name = "doze-fetch"
 version = "0.0.0"
 dependencies = [
  "base64ct",
+ "doze-dial",
  "doze-module-host",
  "doze-module-proto",
  "doze-os",
@@ -1948,7 +1957,6 @@ dependencies = [
  "tar",
  "tempfile",
  "tokio",
- "ureq",
  "yaml-rust2",
 ]
 

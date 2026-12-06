@@ -4,8 +4,9 @@
 
 #![allow(clippy::unwrap_used, clippy::panic)]
 
-use super::super::{Budget, Failure, LIMIT};
+use super::super::{Budget, CONNECT, Failure, LIMIT};
 use super::{Eyeballs, agent_with, request};
+use doze_dial::ureq;
 use std::io::{self, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::time::{Duration, Instant};
@@ -83,7 +84,14 @@ fn get(
     delay: Duration,
     budget: Budget,
 ) -> Result<Vec<u8>, Failure> {
-    let agent = agent_with(Eyeballs { delay, dial: net }, Stub(addrs));
+    let agent = agent_with(
+        Eyeballs {
+            delay,
+            dial: net,
+            ..Eyeballs::new(CONNECT)
+        },
+        Stub(addrs),
+    );
     request(
         &agent,
         &format!("http://registry.test:{port}/index.yaml"),
@@ -112,7 +120,7 @@ fn a_black_holed_ipv6_is_passed_over_for_ipv4() {
     let got = get(
         vec![v6(port, "dead"), v6(port, "dead"), v4(port), v4(port)],
         port,
-        super::super::eyeballs::ATTEMPT_DELAY,
+        doze_dial::ATTEMPT_DELAY,
         budget,
     );
     assert_eq!(got.unwrap(), b"four");
@@ -160,7 +168,7 @@ fn both_families_down_say_what_was_tried() {
 /// A race to a CONNECT proxy that fails says it was the proxy, not the registry, that could not be reached.
 #[test]
 fn a_proxy_that_cannot_be_reached_is_named() {
-    let tried = super::eyeballs::Tried(vec![(v4(3128), super::eyeballs::Ended::Refused)]);
+    let tried = doze_dial::Tried(vec![(v4(3128), doze_dial::Ended::Refused)]);
     let e = |host: &str| {
         ureq::Error::Io(io::Error::other(super::Raced {
             host: host.into(),

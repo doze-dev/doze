@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use ureq::unversioned::transport::{Buffers, LazyBuffers, NextTimeout, ShutdownHandle, Transport};
 
 /// An open TCP connection carrying one request (and more, when ureq pools it).
-pub(super) struct Socket {
+pub struct Socket {
     /// Shared (weakly) with the agent, so `Agent::shutdown` can interrupt I/O blocked on it, as ureq's own does.
     stream: Arc<TcpStream>,
     buffers: LazyBuffers,
@@ -25,7 +25,7 @@ impl std::fmt::Debug for Socket {
 }
 
 impl Socket {
-    pub(super) fn new(stream: TcpStream, buffers: LazyBuffers) -> Socket {
+    pub(crate) fn new(stream: TcpStream, buffers: LazyBuffers) -> Socket {
         Socket {
             stream: Arc::new(stream),
             buffers,
@@ -35,7 +35,7 @@ impl Socket {
     }
 
     /// The handle for `ConnectionDetails::register_shutdown` (ureq implements it for `TcpStream`).
-    pub(super) fn shutdown_handle(&self) -> Weak<dyn ShutdownHandle> {
+    pub(crate) fn shutdown_handle(&self) -> Weak<dyn ShutdownHandle> {
         Arc::downgrade(&self.stream) as Weak<dyn ShutdownHandle>
     }
 }

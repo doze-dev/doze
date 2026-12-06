@@ -2,7 +2,9 @@
 // app; doze-names <- doze-cli; doze-desk on core with a dev-dependency on doze-cli; xtask alone. Fuzzed: doze-hcl, doze-config, and
 // doze-names, whose fuzz manifest also names doze-hcl (a crate doze-names itself does not reach).
 import { describe, expect, test } from "bun:test";
-import { type Change, cfgIsTest, decide, testOnly } from "./decide";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { type Change, cfgIsTest, decide, OS_PKGS, testOnly } from "./decide";
 import { lockChanges, parseLock, workspace } from "./graph";
 import { classifyRootManifest, DIFF } from "./plan";
 
@@ -157,6 +159,77 @@ describe("what runs", () => {
     expect(p.crates).toEqual(["xtask"]);
     expect(ran(p)).toEqual(["check", "macos-check", "windows"]);
     expect(ran(plan(["AGENTS.md", "CLAUDE.md"]))).toEqual([]);
+  });
+});
+
+// doze-dial (the SDK's connector) as the real lock has it: under doze-fetch, which doze-cli ships, and naming itself, since
+// its tests turn its own `ureq` feature on through a dev-dependency on itself.
+describe("doze-dial", () => {
+  const lock = `
+version = 4
+[[package]]
+name = "doze-dial"
+version = "0.0.0"
+dependencies = ["doze-dial", "ureq"]
+[[package]]
+name = "doze-fetch"
+version = "0.0.0"
+dependencies = ["doze-dial"]
+[[package]]
+name = "doze-cli"
+version = "0.0.0"
+dependencies = ["doze-fetch"]
+[[package]]
+name = "doze-display"
+version = "0.0.0"
+[[package]]
+name = "ureq"
+version = "3.5.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "aa"
+`;
+  const dial = `[package]\nname = "doze-dial"\n[dependencies]\nureq = { version = "=3.5.2", optional = true }\n[dev-dependencies]\ndoze-dial = { path = ".", features = ["ureq"] }\n`;
+  const w = workspace(
+    parseLock(lock),
+    new Map([
+      ["crates/doze-dial", dial],
+      ["crates/doze-fetch", manifest("doze-fetch", ["doze-dial"])],
+      ["crates/doze-cli", manifest("doze-cli", ["doze-fetch"])],
+      ["crates/doze-display", manifest("doze-display")],
+    ]),
+  );
+  const p = (files: string[]) => decide(w, [], { files, lockMembers: new Set(), lockChanged: false, rootManifest: { kind: "none" } });
+
+  test("a change to the race or the connector reaches doze-fetch, doze's weight and the os job on every system", () => {
+    for (const f of ["crates/doze-dial/src/race.rs", "crates/doze-dial/src/connect.rs", "crates/doze-dial/Cargo.toml"]) {
+      const got = p([f]);
+      expect(got.full).toBe(false);
+      expect(got.crates).toEqual(["doze-cli", "doze-dial", "doze-fetch"]);
+      expect(got.osPkgs).toEqual(["doze-cli", "doze-dial", "doze-fetch"]);
+      expect(got.jobs.os.run && got.jobs["macos-os"].run && got.jobs.windows.run).toBe(true);
+      expect(got.jobs["weight-doze"].run).toBe(true);
+    }
+    // The pin of ureq is a manifest: its change is a dependency change.
+    expect(p(["crates/doze-dial/Cargo.toml"]).jobs["supply-chain"].run).toBe(true);
+  });
+
+  test("naming itself as a dev-dependency is not an edge", () => {
+    expect([...(w.deps.get("doze-dial") ?? [])]).toEqual([]);
+    expect([...(w.rdeps.get("doze-dial") ?? [])].sort()).toEqual(["doze-cli", "doze-fetch"]);
+    expect([...(w.builds.get("doze-dial") ?? [])]).toEqual([]);
+  });
+
+  test("a move out of doze-fetch counts at the old path too", () => {
+    expect(p(["crates/doze-fetch/src/http/eyeballs.rs"]).crates).toEqual(["doze-cli", "doze-fetch"]);
+  });
+});
+
+describe("the os packages", () => {
+  test("are the ones .github/ci/os.sh runs, doze-dial among them (its tests have Windows's and macOS's timings in them)", () => {
+    const sh = readFileSync(join(import.meta.dir, "../../.github/ci/os.sh"), "utf8");
+    const all = sh.match(/^all=\(([^)]*)\)/m)?.[1].split(/\s+/).filter(Boolean) ?? [];
+    expect([...all, "doze-module-derive"].sort()).toEqual([...OS_PKGS].sort());
+    expect(all).toContain("doze-dial");
   });
 });
 
