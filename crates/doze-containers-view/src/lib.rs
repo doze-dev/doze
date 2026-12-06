@@ -29,6 +29,7 @@ pub mod help;
 pub mod home;
 pub mod install;
 mod invocation;
+pub mod list;
 pub mod needs;
 pub mod problem;
 pub mod stock;

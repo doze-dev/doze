@@ -62,6 +62,13 @@ pub fn took(ms: u64) -> String {
     }
 }
 
+/// A countdown as the app writes one: `4:12`, `0:01`, `30:00` (minutes and seconds).
+#[must_use]
+pub fn clock(ms: u64) -> String {
+    let s = ms / 1000;
+    format!("{}:{:02}", s / 60, s % 60)
+}
+
 /// How long ago, in whole days, hours or minutes: `23 days ago`, `1 day ago`, `3 hours ago`, `just now`.
 #[must_use]
 pub fn ago(ms: u64) -> String {
@@ -114,6 +121,8 @@ mod tests {
         assert_eq!(took(431), "431 ms");
         assert_eq!(took(1300), "1.3 s");
         assert_eq!(count(1, "image", "images"), "1 image");
+        assert_eq!(clock(252_999), "4:12");
+        assert_eq!(clock(1_800_000), "30:00");
     }
 
     #[test]

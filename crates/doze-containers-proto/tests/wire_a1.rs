@@ -52,7 +52,8 @@ fn a_container_says_since_when_it_is_idle_and_how_many_connections_it_has() {
 
 #[test]
 fn the_engine_says_its_warm_window() {
-    let new = r#"{"vm":"awake","footprint_bytes":7,"running":1,"version":"0.1.0","warm_secs":1800}"#;
+    let new =
+        r#"{"vm":"awake","footprint_bytes":7,"running":1,"version":"0.1.0","warm_secs":1800}"#;
     let engine: EngineView = decode(new.as_bytes()).unwrap();
     assert_eq!(engine.warm_secs, Some(1800));
     assert_eq!(line(&engine), new);
