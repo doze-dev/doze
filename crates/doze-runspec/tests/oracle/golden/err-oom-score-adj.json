@@ -1,0 +1,23 @@
+{
+ "args": [
+  "--oom-score-adj",
+  "1001"
+ ],
+ "client_env": {
+  "DOZE_RS_TOKEN": "from-client"
+ },
+ "cmd": [
+  "true"
+ ],
+ "image": "alpine:3.20",
+ "inspect": null,
+ "kind": "fail",
+ "name": "err-oom-score-adj",
+ "path_probe": null,
+ "pid1": "same",
+ "run": {
+  "exit_code": 125,
+  "stderr": "docker: Error response from daemon: Invalid value 1001, range for oom score adj is [-1000, 1000]\n\nRun 'docker run --help' for more information",
+  "stdout": ""
+ }
+}

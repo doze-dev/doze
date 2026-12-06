@@ -1,0 +1,25 @@
+{
+ "args": [
+  "--network",
+  "container:doze-rs-nope",
+  "--add-host",
+  "a:1.2.3.4"
+ ],
+ "client_env": {
+  "DOZE_RS_TOKEN": "from-client"
+ },
+ "cmd": [
+  "true"
+ ],
+ "image": "alpine:3.20",
+ "inspect": null,
+ "kind": "fail",
+ "name": "err-net-container-add-host",
+ "path_probe": null,
+ "pid1": "same",
+ "run": {
+  "exit_code": 125,
+  "stderr": "docker: Error response from daemon: conflicting options: custom host-to-IP mapping and the network mode\n\nRun 'docker run --help' for more information",
+  "stdout": ""
+ }
+}

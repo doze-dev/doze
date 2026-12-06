@@ -1,0 +1,135 @@
+{
+ "args": [
+  "--restart",
+  "on-failure"
+ ],
+ "client_env": {
+  "DOZE_RS_TOKEN": "from-client"
+ },
+ "cmd": [
+  "true"
+ ],
+ "events": [
+  {
+   "action": "create",
+   "exit_code": null,
+   "time_nano": 1795882250108066200
+  },
+  {
+   "action": "start",
+   "exit_code": null,
+   "time_nano": 1795882250158136812
+  },
+  {
+   "action": "die",
+   "exit_code": "0",
+   "time_nano": 1795882250221293485
+  }
+ ],
+ "image": "alpine:3.20",
+ "inspect": {
+  "Args": [],
+  "Config": {
+   "Cmd": [
+    "true"
+   ],
+   "Domainname": "",
+   "Entrypoint": null,
+   "Env": [
+    "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+   ],
+   "ExposedPorts": null,
+   "Healthcheck": null,
+   "Hostname": "cf3455cf804c",
+   "Labels": {},
+   "OpenStdin": false,
+   "StopSignal": null,
+   "StopTimeout": null,
+   "Tty": false,
+   "User": "",
+   "Volumes": null,
+   "WorkingDir": "/"
+  },
+  "HostConfig": {
+   "Binds": null,
+   "CapAdd": null,
+   "CapDrop": null,
+   "CpuShares": 0,
+   "CpusetCpus": "",
+   "Dns": null,
+   "DnsOptions": [],
+   "DnsSearch": [],
+   "ExtraHosts": null,
+   "GroupAdd": null,
+   "Init": null,
+   "MaskedPaths": [
+    "/proc/acpi",
+    "/proc/asound",
+    "/proc/interrupts",
+    "/proc/kcore",
+    "/proc/keys",
+    "/proc/latency_stats",
+    "/proc/sched_debug",
+    "/proc/scsi",
+    "/proc/timer_list",
+    "/proc/timer_stats",
+    "/sys/devices/virtual/powercap",
+    "/sys/firmware"
+   ],
+   "Memory": 0,
+   "MemoryReservation": 0,
+   "MemorySwap": 0,
+   "Mounts": null,
+   "NanoCpus": 0,
+   "NetworkMode": "bridge",
+   "OomScoreAdj": 0,
+   "PidsLimit": null,
+   "PortBindings": {},
+   "Privileged": false,
+   "ReadonlyPaths": [
+    "/proc/bus",
+    "/proc/fs",
+    "/proc/irq",
+    "/proc/sys",
+    "/proc/sysrq-trigger"
+   ],
+   "ReadonlyRootfs": false,
+   "RestartPolicy": {
+    "MaximumRetryCount": 0,
+    "Name": "on-failure"
+   },
+   "SecurityOpt": null,
+   "ShmSize": 67108864,
+   "Sysctls": null,
+   "Tmpfs": null,
+   "Ulimits": []
+  },
+  "Id": "cf3455cf804cf11185e90d1ce56a2a706c41875dbc38cfa2a5832b0450c6954f",
+  "Mounts": [],
+  "Networks": {
+   "bridge": {
+    "Gateway": "",
+    "GlobalIPv6Address": "",
+    "IPAddress": "",
+    "IPv6Gateway": ""
+   }
+  },
+  "Path": "true",
+  "Ports": {},
+  "RestartCount": 0,
+  "State": {
+   "Error": "",
+   "ExitCode": 0,
+   "OOMKilled": false,
+   "Status": "exited"
+  }
+ },
+ "kind": "restart",
+ "name": "restart-on-failure-success",
+ "pid1": "same",
+ "run": {
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": ""
+ }
+}

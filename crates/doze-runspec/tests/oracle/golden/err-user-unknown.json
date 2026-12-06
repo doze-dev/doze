@@ -1,0 +1,119 @@
+{
+ "args": [
+  "-u",
+  "bob"
+ ],
+ "client_env": {
+  "DOZE_RS_TOKEN": "from-client"
+ },
+ "cmd": [
+  "true"
+ ],
+ "image": "alpine:3.20",
+ "inspect": {
+  "Args": [],
+  "Config": {
+   "Cmd": [
+    "true"
+   ],
+   "Domainname": "",
+   "Entrypoint": null,
+   "Env": [
+    "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+   ],
+   "ExposedPorts": null,
+   "Healthcheck": null,
+   "Hostname": "495fe6506064",
+   "Labels": {},
+   "OpenStdin": false,
+   "StopSignal": null,
+   "StopTimeout": null,
+   "Tty": false,
+   "User": "bob",
+   "Volumes": null,
+   "WorkingDir": "/"
+  },
+  "HostConfig": {
+   "Binds": null,
+   "CapAdd": null,
+   "CapDrop": null,
+   "CpuShares": 0,
+   "CpusetCpus": "",
+   "Dns": null,
+   "DnsOptions": [],
+   "DnsSearch": [],
+   "ExtraHosts": null,
+   "GroupAdd": null,
+   "Init": null,
+   "MaskedPaths": [
+    "/proc/acpi",
+    "/proc/asound",
+    "/proc/interrupts",
+    "/proc/kcore",
+    "/proc/keys",
+    "/proc/latency_stats",
+    "/proc/sched_debug",
+    "/proc/scsi",
+    "/proc/timer_list",
+    "/proc/timer_stats",
+    "/sys/devices/virtual/powercap",
+    "/sys/firmware"
+   ],
+   "Memory": 0,
+   "MemoryReservation": 0,
+   "MemorySwap": 0,
+   "Mounts": null,
+   "NanoCpus": 0,
+   "NetworkMode": "bridge",
+   "OomScoreAdj": 0,
+   "PidsLimit": null,
+   "PortBindings": {},
+   "Privileged": false,
+   "ReadonlyPaths": [
+    "/proc/bus",
+    "/proc/fs",
+    "/proc/irq",
+    "/proc/sys",
+    "/proc/sysrq-trigger"
+   ],
+   "ReadonlyRootfs": false,
+   "RestartPolicy": {
+    "MaximumRetryCount": 0,
+    "Name": "no"
+   },
+   "SecurityOpt": null,
+   "ShmSize": 67108864,
+   "Sysctls": null,
+   "Tmpfs": null,
+   "Ulimits": []
+  },
+  "Id": "495fe65060645af630a63f4a8b2d1afece67104a61e22093ad1ffaffadfd37c2",
+  "Mounts": [],
+  "Networks": {
+   "bridge": {
+    "Gateway": "",
+    "GlobalIPv6Address": "",
+    "IPAddress": "",
+    "IPv6Gateway": ""
+   }
+  },
+  "Path": "true",
+  "Ports": {},
+  "RestartCount": 0,
+  "State": {
+   "Error": "unable to find user bob: no matching entries in passwd file",
+   "ExitCode": 128,
+   "OOMKilled": false,
+   "Status": "created"
+  }
+ },
+ "kind": "fail",
+ "name": "err-user-unknown",
+ "path_probe": null,
+ "pid1": "same",
+ "run": {
+  "exit_code": 125,
+  "stderr": "docker: Error response from daemon: unable to find user bob: no matching entries in passwd file\n\nRun 'docker run --help' for more information",
+  "stdout": ""
+ }
+}

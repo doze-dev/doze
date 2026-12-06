@@ -1,0 +1,23 @@
+{
+ "args": [
+  "--restart",
+  "always:3"
+ ],
+ "client_env": {
+  "DOZE_RS_TOKEN": "from-client"
+ },
+ "cmd": [
+  "true"
+ ],
+ "image": "alpine:3.20",
+ "inspect": null,
+ "kind": "fail",
+ "name": "err-restart-count",
+ "path_probe": null,
+ "pid1": "same",
+ "run": {
+  "exit_code": 125,
+  "stderr": "docker: Error response from daemon: invalid restart policy: maximum retry count can only be used with 'on-failure'\n\nRun 'docker run --help' for more information",
+  "stdout": ""
+ }
+}

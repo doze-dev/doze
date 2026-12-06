@@ -1,0 +1,195 @@
+//! What the engine reports about itself and what it holds: the VM, containers, images, volumes and the disk.
+
+use std::collections::BTreeMap;
+
+use doze_oci::{Digest, Platform};
+use doze_runspec::ContainerRequest;
+use serde::{Deserialize, Serialize};
+
+use crate::common::Fault;
+use crate::control::Sleep;
+
+/// Where the VM is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum VmPhase {
+    /// Not running; nothing of ours uses memory.
+    Asleep,
+    /// Starting.
+    Waking,
+    /// Running.
+    Awake,
+    /// Stopping.
+    Stopping,
+    /// The last start failed; `EngineView::problem` says why.
+    Failed,
+}
+
+/// The engine, as the Engine page shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EngineView {
+    /// Where the VM is. On Linux, where there is none, always `awake`.
+    pub vm: VmPhase,
+    /// The step a wake is at (`boot`, `agent`, `mounts`), so "starting" always has a name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step: Option<String>,
+    /// Why the last start failed, in a sentence, with what to do.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub problem: Option<Fault>,
+    /// The VM's physical memory footprint in bytes, when awake.
+    #[serde(default)]
+    pub footprint_bytes: u64,
+    /// Containers running.
+    pub running: u32,
+    /// When the VM will sleep if nothing else happens: milliseconds since the Unix epoch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sleeps_at_ms: Option<u64>,
+    /// The engine's version.
+    pub version: String,
+    /// How long a wake takes on this machine, in milliseconds: the median of the last real wakes. Absent until
+    /// there has been one. What the Settings words quote (UX section 8, point 5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wakes_in_ms: Option<u64>,
+    /// What the VM holds on this machine while warm with nothing running, in bytes, as last measured.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub warm_bytes: Option<u64>,
+    /// The last time memory the guest had freed was given back to the host.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_reclaim: Option<ReclaimView>,
+    /// When the VM last became awake or asleep, milliseconds since the Unix epoch: "awake 41m", "asleep 2h".
+    /// Absent until this daemon has seen it do either (a daemon that took a running VM over counts from then).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub since_ms: Option<u64>,
+}
+
+/// One reclaim: the balloon inflated and let go, so that pages the guest freed return to the host.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReclaimView {
+    /// When: milliseconds since the Unix epoch.
+    pub at_ms: u64,
+    /// The VM's footprint before, in bytes.
+    pub before_bytes: u64,
+    /// After.
+    pub after_bytes: u64,
+    /// How long it took, in milliseconds.
+    pub took_ms: u64,
+    /// Whether containers were running (a reclaim under load) or none (an idle one).
+    pub under_load: bool,
+}
+
+/// Where a container is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ContainerPhase {
+    /// Made, never started.
+    Created,
+    /// Running.
+    Running,
+    /// Asleep: stopped by the engine for being idle, and woken by a connection. To Docker clients it reads as
+    /// running (decision D11 of `UX.md`: a sleeping service must never look dead).
+    Asleep,
+    /// Waking from sleep.
+    Waking,
+    /// Exited.
+    Exited,
+}
+
+/// A container, from stored state.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ContainerView {
+    /// Its id: 64 hex digits.
+    pub id: String,
+    /// Its name.
+    pub name: String,
+    /// The image as it was named.
+    pub image: String,
+    /// The image's manifest digest.
+    pub image_digest: Digest,
+    /// Where it is.
+    pub phase: ContainerPhase,
+    /// Its exit code, once exited.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exit_code: Option<i32>,
+    /// `healthy`, `unhealthy` or `starting`, if it has a health check.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub health: Option<String>,
+    /// The stack it belongs to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stack: Option<String>,
+    /// Its `.doze` name, if it has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hostname: Option<String>,
+    /// Created at: milliseconds since the Unix epoch.
+    pub created_ms: u64,
+    /// Last started at.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started_ms: Option<u64>,
+    /// What was asked for at create.
+    pub request: ContainerRequest,
+    /// When it sleeps.
+    pub sleep: Sleep,
+    /// When it last went to sleep (milliseconds since the Unix epoch), while it is asleep.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slept_at_ms: Option<u64>,
+    /// Its memory in bytes just before it last went to sleep: what sleeping it saves, as last measured.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_memory_bytes: Option<u64>,
+    /// How many times it was woken from sleep, since it was created.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub wakes: u32,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)] // WHY: serde's skip_serializing_if passes a reference
+fn is_zero(n: &u32) -> bool {
+    *n == 0
+}
+
+/// An image in the store.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImageView {
+    /// The manifest digest.
+    pub digest: Digest,
+    /// The references that name it.
+    pub references: Vec<String>,
+    /// Its platform.
+    pub platform: Platform,
+    /// Bytes on disk that only this image holds.
+    pub unique_bytes: u64,
+    /// Bytes it shares with other images.
+    pub shared_bytes: u64,
+    /// Pulled at: milliseconds since the Unix epoch.
+    pub pulled_ms: u64,
+}
+
+/// A volume.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VolumeView {
+    /// Its name.
+    pub name: String,
+    /// Bytes it holds.
+    pub bytes: u64,
+    /// The containers that mount it.
+    pub used_by: Vec<String>,
+    /// Whether the engine made it for an image's `VOLUME` and no one named it.
+    pub anonymous: bool,
+    /// Labels.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub labels: BTreeMap<String, String>,
+}
+
+/// What the engine holds on disk.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct DiskView {
+    /// Image layers, as downloaded and as converted.
+    pub images_bytes: u64,
+    /// Containers' own writes.
+    pub containers_bytes: u64,
+    /// Volumes.
+    pub volumes_bytes: u64,
+    /// Build cache.
+    pub build_cache_bytes: u64,
+    /// Logs.
+    pub logs_bytes: u64,
+    /// Of all that, what a clean-up could give back without losing anything in use.
+    pub reclaimable_bytes: u64,
+}

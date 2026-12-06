@@ -1658,6 +1658,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "doze-containers-client"
+version = "0.0.0"
+dependencies = [
+ "doze-containers-proto",
+ "rustix",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "doze-containers-proto"
+version = "0.0.0"
+dependencies = [
+ "doze-oci",
+ "doze-runspec",
+ "proptest",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "doze-control"
 version = "0.0.0"
 dependencies = [
@@ -2044,6 +2066,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "doze-oci"
+version = "0.0.0"
+dependencies = [
+ "doze-fs",
+ "flate2",
+ "proptest",
+ "ruzstd",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "tar",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "doze-os"
 version = "0.0.0"
 dependencies = [
@@ -2078,6 +2115,17 @@ version = "0.0.0"
 dependencies = [
  "doze-module-proto",
  "tokio",
+]
+
+[[package]]
+name = "doze-runspec"
+version = "0.0.0"
+dependencies = [
+ "doze-oci",
+ "proptest",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -6866,6 +6914,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ruzstd"
+version = "0.9.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "69e4ce4a039f42bf25920b95667e4d789e98749ab11bbb8d2c2936f788421bb5"
+dependencies = [
+ "twox-hash",
+]
+
+[[package]]
 name = "ryu"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7641,7 +7698,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
@@ -8088,6 +8145,12 @@ dependencies = [
  "windows-sys 0.61.2",
  "winreg",
 ]
+
+[[package]]
+name = "twox-hash"
+version = "2.1.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "86a801b3cea342a06d468c8710662aa29e5e05e4f5c0d62f00bbb7f2ad7941c2"
 
 [[package]]
 name = "typenum"

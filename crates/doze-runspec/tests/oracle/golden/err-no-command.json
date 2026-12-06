@@ -1,0 +1,18 @@
+{
+ "args": [],
+ "client_env": {
+  "DOZE_RS_TOKEN": "from-client"
+ },
+ "cmd": [],
+ "image": "doze-rs-empty",
+ "inspect": null,
+ "kind": "fail",
+ "name": "err-no-command",
+ "path_probe": null,
+ "pid1": "same",
+ "run": {
+  "exit_code": 125,
+  "stderr": "docker: Error response from daemon: no command specified\n\nRun 'docker run --help' for more information",
+  "stdout": ""
+ }
+}

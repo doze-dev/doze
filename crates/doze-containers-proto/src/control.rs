@@ -1,0 +1,315 @@
+//! The control protocol: what the CLI, the app, doze-aws and the Docker shim ask of the engine.
+
+use std::collections::BTreeMap;
+
+use doze_oci::Platform;
+use doze_runspec::ContainerRequest;
+use serde::{Deserialize, Serialize};
+
+use crate::common::{Fault, StreamTicket};
+pub use crate::control_events::{Event, EventKind, PullProgress};
+pub use crate::control_hello::{Greeting, Hello};
+pub use crate::control_meters::{
+    ContainerStatsView, DiskReclaimView, ImageGone, StatsView, VolumeGone,
+};
+pub use crate::control_views::{
+    ContainerPhase, ContainerView, DiskView, EngineView, ImageView, ReclaimView, VmPhase,
+    VolumeView,
+};
+
+/// A request: `{"id":7,"op":"container.start","container":"web"}`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Request {
+    /// Chosen by the client; unique among its requests in flight on this connection.
+    pub id: u64,
+    /// What is asked.
+    #[serde(flatten)]
+    pub op: Op,
+}
+
+/// Everything a client can ask. Each variant's doc says what comes back and whether asking wakes the VM.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "op")]
+pub enum Op {
+    /// Ends the stream this client started with request `target`. Answers nothing of its own.
+    #[serde(rename = "cancel")]
+    Cancel {
+        /// The id of the stream's request.
+        target: u64,
+    },
+    /// The engine's state. Answers [`EngineView`]. Never wakes anything.
+    #[serde(rename = "engine.status")]
+    EngineStatus,
+    /// Starts the VM now (the Containers page was opened, `doze up` began). Answers [`EngineView`] once it is up.
+    #[serde(rename = "engine.wake")]
+    EngineWake,
+    /// Stops the VM: `doze containers sleep`, and with `exit` `doze containers stop`. Refused with `conflict`,
+    /// naming them, while containers run, unless `force`: then every container is stopped first (marked stopped
+    /// by the user, so restart policies leave them). Answers [`EngineView`]. With `exit` the daemon then exits
+    /// (after the answer), as it would idle; the next connection starts it again.
+    #[serde(rename = "engine.stop")]
+    EngineStop {
+        /// Stop running containers rather than refuse.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        force: bool,
+        /// Let the daemon exit once the VM is stopped.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        exit: bool,
+    },
+    /// What each running container uses, pushed: [`EventKind::Stats`] every `interval_ms` while the VM is awake,
+    /// nothing while it sleeps. Never wakes anything, and is not a use: it keeps neither the VM nor the daemon
+    /// up (a daemon that exits idle ends the stream with its connection).
+    #[serde(rename = "stats")]
+    Stats {
+        /// Milliseconds between samples; absent is 1000, and less than 250 is 250.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        interval_ms: Option<u32>,
+    },
+    /// A stream of everything that happens: [`Event`] frames until cancelled. Never wakes anything.
+    #[serde(rename = "events")]
+    Events {
+        /// Replay from this event number first (0: everything still held); absent: only what happens from now.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        since: Option<u64>,
+    },
+    /// Pulls an image. A stream of [`PullProgress`], ending with the image. Does not wake the VM: pulling and
+    /// converting happen on the host.
+    #[serde(rename = "image.pull")]
+    ImagePull {
+        /// The reference, as a person types it.
+        reference: String,
+        /// The platform; absent is the engine's own.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        platform: Option<Platform>,
+    },
+    /// Every image. Answers a list of [`ImageView`]. Never wakes anything.
+    #[serde(rename = "image.list")]
+    ImageList,
+    /// Removes an image nothing uses. Answers nothing.
+    #[serde(rename = "image.remove")]
+    ImageRemove {
+        /// A reference or a digest.
+        image: String,
+    },
+    /// Makes a container without starting it. Answers [`ContainerView`]. Does not wake the VM.
+    #[serde(rename = "container.create")]
+    ContainerCreate(Box<Create>),
+    /// Starts a container (waking the VM if need be). Answers [`ContainerView`] once its process is running.
+    #[serde(rename = "container.start")]
+    ContainerStart {
+        /// A name or an id.
+        container: String,
+    },
+    /// Asks a container to stop, and kills it after the grace. Answers [`ContainerView`] once it has exited.
+    #[serde(rename = "container.stop")]
+    ContainerStop {
+        /// A name or an id.
+        container: String,
+        /// Seconds of grace; absent is the container's own.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        grace_secs: Option<u32>,
+    },
+    /// Sends a signal. Answers nothing.
+    #[serde(rename = "container.signal")]
+    ContainerSignal {
+        /// A name or an id.
+        container: String,
+        /// `SIGTERM`, `TERM` or `15`.
+        signal: String,
+    },
+    /// Removes a stopped container (`force` stops it first). Answers nothing.
+    #[serde(rename = "container.remove")]
+    ContainerRemove {
+        /// A name or an id.
+        container: String,
+        /// Stop it first if it runs.
+        #[serde(default)]
+        force: bool,
+        /// Remove its anonymous volumes too.
+        #[serde(default)]
+        volumes: bool,
+    },
+    /// Every container. Answers a list of [`ContainerView`], from stored state. Never wakes anything.
+    #[serde(rename = "container.list")]
+    ContainerList,
+    /// One container. Answers [`ContainerView`]. Never wakes anything.
+    #[serde(rename = "container.inspect")]
+    ContainerInspect {
+        /// A name or an id.
+        container: String,
+    },
+    /// The container's output. Answers a [`StreamTicket`]; the bytes are on that connection. Reads the stored log
+    /// without waking anything; with `follow`, stays open.
+    #[serde(rename = "container.logs")]
+    ContainerLogs {
+        /// A name or an id.
+        container: String,
+        /// Keep the stream open for new output.
+        #[serde(default)]
+        follow: bool,
+        /// Only this many lines from the end.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tail: Option<u64>,
+    },
+    /// Runs a command in a running container. Answers a [`StreamTicket`] for its input and output; a
+    /// [`EventKind::ExecExited`] says how it ended.
+    #[serde(rename = "container.exec")]
+    ContainerExec(Box<Exec>),
+    /// Attaches to a container's main process. Answers a [`StreamTicket`].
+    #[serde(rename = "container.attach")]
+    ContainerAttach {
+        /// A name or an id.
+        container: String,
+    },
+    /// Tells the engine a terminal's size changed. Answers nothing.
+    #[serde(rename = "stream.resize")]
+    StreamResize {
+        /// The stream's ticket.
+        stream: StreamTicket,
+        /// Columns.
+        cols: u16,
+        /// Rows.
+        rows: u16,
+    },
+    /// Makes a volume. Answers [`VolumeView`].
+    #[serde(rename = "volume.create")]
+    VolumeCreate {
+        /// Its name.
+        name: String,
+        /// Labels.
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        labels: BTreeMap<String, String>,
+    },
+    /// Every volume. Answers a list of [`VolumeView`]. Never wakes anything.
+    #[serde(rename = "volume.list")]
+    VolumeList,
+    /// Removes a volume no container uses. Answers nothing.
+    #[serde(rename = "volume.remove")]
+    VolumeRemove {
+        /// Its name.
+        name: String,
+    },
+    /// What the engine holds on disk, by kind. Answers [`DiskView`]. Never wakes anything, and answers in
+    /// milliseconds from kept totals (a slow `df` is a hazard: `spikes/S1-issue-mining.md`, G29).
+    #[serde(rename = "disk.usage")]
+    DiskUsage,
+    /// Gives disk back: every image no container uses, and with `volumes` every volume no container mounts.
+    /// Answers [`DiskReclaimView`], exactly what went (with `dry_run`, what would go, and nothing goes). Does not
+    /// wake the VM unless a volume goes while it sleeps.
+    #[serde(rename = "disk.reclaim")]
+    DiskReclaim {
+        /// Only say what would go.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        dry_run: bool,
+        /// Volumes too.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        volumes: bool,
+    },
+}
+
+/// What `container.create` carries.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Create {
+    /// The container's name; absent, the engine makes one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// The image: a reference or a digest. It must have been pulled.
+    pub image: String,
+    /// What to run and how.
+    #[serde(default)]
+    pub request: ContainerRequest,
+    /// When it sleeps.
+    #[serde(default)]
+    pub sleep: Sleep,
+    /// The stack it belongs to, if any (a Compose project, a `doze.hcl` stack).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stack: Option<String>,
+    /// Remove the container when its process exits (`run --rm`). Absent is "keep it", so every line written
+    /// before this field existed reads as before.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub auto_remove: bool,
+}
+
+/// What `container.exec` carries.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Exec {
+    /// A name or an id.
+    pub container: String,
+    /// The command line.
+    pub argv: Vec<String>,
+    /// Extra environment.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub env: Vec<String>,
+    /// The user; absent is the container's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user: Option<String>,
+    /// The working directory; absent is the container's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub working_dir: Option<String>,
+    /// Give it a terminal.
+    #[serde(default)]
+    pub tty: bool,
+}
+
+/// When a container sleeps while nothing uses it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", tag = "rule", content = "idle_secs")]
+pub enum Sleep {
+    /// As the engine's setting says.
+    #[default]
+    Default,
+    /// Never.
+    Never,
+    /// After this many idle seconds.
+    After(u32),
+}
+
+/// A frame from the engine: `{"id":7,"ok":{...}}`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Frame {
+    /// The request this answers.
+    pub id: u64,
+    /// The answer.
+    #[serde(flatten)]
+    pub body: FrameBody,
+}
+
+/// What a frame says.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FrameBody {
+    /// The request worked (a unary op's whole answer; for a stream, that it has begun).
+    Ok(Answer),
+    /// The request failed. Nothing more follows for this id.
+    Err(Fault),
+    /// Something happened on a stream.
+    Event(Event),
+    /// The stream is over. Nothing more follows for this id.
+    End {},
+}
+
+/// The payload of an `ok`. Which one a request gets is in the request's documentation.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Answer {
+    /// Nothing to say beyond "done".
+    Done {},
+    /// The engine.
+    Engine(EngineView),
+    /// One container.
+    Container(Box<ContainerView>),
+    /// Containers.
+    Containers(Vec<ContainerView>),
+    /// Images.
+    Images(Vec<ImageView>),
+    /// One volume.
+    Volume(VolumeView),
+    /// Volumes.
+    Volumes(Vec<VolumeView>),
+    /// Disk use.
+    Disk(DiskView),
+    /// Open this stream.
+    Stream(StreamTicket),
+    /// What `disk.reclaim` removed.
+    Reclaimed(DiskReclaimView),
+}

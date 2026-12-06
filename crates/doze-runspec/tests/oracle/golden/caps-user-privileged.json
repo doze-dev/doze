@@ -1,0 +1,2145 @@
+{
+ "args": [
+  "-u",
+  "1000",
+  "--privileged"
+ ],
+ "client_env": {
+  "DOZE_RS_TOKEN": "from-client"
+ },
+ "cmd": [
+  "sleep",
+  "300"
+ ],
+ "image": "alpine:3.20",
+ "inspect": {
+  "Args": [
+   "300"
+  ],
+  "Config": {
+   "Cmd": [
+    "sleep",
+    "300"
+   ],
+   "Domainname": "",
+   "Entrypoint": null,
+   "Env": [
+    "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+   ],
+   "ExposedPorts": null,
+   "Healthcheck": null,
+   "Hostname": "854a67ecb96d",
+   "Labels": {},
+   "OpenStdin": false,
+   "StopSignal": null,
+   "StopTimeout": null,
+   "Tty": false,
+   "User": "1000",
+   "Volumes": null,
+   "WorkingDir": "/"
+  },
+  "HostConfig": {
+   "Binds": null,
+   "CapAdd": null,
+   "CapDrop": null,
+   "CpuShares": 0,
+   "CpusetCpus": "",
+   "Dns": null,
+   "DnsOptions": [],
+   "DnsSearch": [],
+   "ExtraHosts": null,
+   "GroupAdd": null,
+   "Init": null,
+   "MaskedPaths": null,
+   "Memory": 0,
+   "MemoryReservation": 0,
+   "MemorySwap": 0,
+   "Mounts": null,
+   "NanoCpus": 0,
+   "NetworkMode": "bridge",
+   "OomScoreAdj": 0,
+   "PidsLimit": null,
+   "PortBindings": {},
+   "Privileged": true,
+   "ReadonlyPaths": null,
+   "ReadonlyRootfs": false,
+   "RestartPolicy": {
+    "MaximumRetryCount": 0,
+    "Name": "no"
+   },
+   "SecurityOpt": [
+    "label=disable"
+   ],
+   "ShmSize": 67108864,
+   "Sysctls": null,
+   "Tmpfs": null,
+   "Ulimits": []
+  },
+  "Id": "854a67ecb96d27b84dcfd873da452420873c29e6f7f65fe57e2d0630c19b433c",
+  "Mounts": [],
+  "Networks": {
+   "bridge": {
+    "Gateway": "172.17.0.1",
+    "GlobalIPv6Address": "",
+    "IPAddress": "172.17.0.2",
+    "IPv6Gateway": ""
+   }
+  },
+  "Path": "sleep",
+  "Ports": {},
+  "RestartCount": 0,
+  "State": {
+   "Error": "",
+   "ExitCode": 0,
+   "OOMKilled": false,
+   "Status": "running"
+  }
+ },
+ "kind": "live",
+ "name": "caps-user-privileged",
+ "pid1": "same",
+ "probe": {
+  "caps": {
+   "CapAmb": "0000000000000000",
+   "CapBnd": "000001ffffffffff",
+   "CapEff": "0000000000000000",
+   "CapInh": "0000000000000000",
+   "CapPrm": "0000000000000000"
+  },
+  "cgroup": {
+   "cpu.max": "max 100000",
+   "cpu.weight": "100",
+   "cpuset.cpus": "",
+   "cpuset.cpus.effective": "0-3",
+   "memory.low": "0",
+   "memory.max": "max",
+   "memory.swap.max": "max",
+   "pids.max": "max"
+  },
+  "cmdline": [
+   "sleep",
+   "300"
+  ],
+  "cwd": "/",
+  "dev": [
+   {
+    "kind": "character special file",
+    "major": 10,
+    "minor": 235,
+    "mode": "644",
+    "owner": "0:0",
+    "path": "/dev/autofs",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 10,
+    "minor": 234,
+    "mode": "600",
+    "owner": "0:0",
+    "path": "/dev/btrfs-control",
+    "target": ""
+   },
+   {
+    "kind": "directory",
+    "major": 0,
+    "minor": 0,
+    "mode": "755",
+    "owner": "0:0",
+    "path": "/dev/bus",
+    "target": ""
+   },
+   {
+    "kind": "symbolic link",
+    "major": 0,
+    "minor": 0,
+    "mode": "777",
+    "owner": "0:0",
+    "path": "/dev/core",
+    "target": "/proc/kcore"
+   },
+   {
+    "kind": "character special file",
+    "major": 10,
+    "minor": 260,
+    "mode": "600",
+    "owner": "0:0",
+    "path": "/dev/cpu_dma_latency",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 10,
+    "minor": 203,
+    "mode": "600",
+    "owner": "0:0",
+    "path": "/dev/cuse",
+    "target": ""
+   },
+   {
+    "kind": "directory",
+    "major": 0,
+    "minor": 0,
+    "mode": "755",
+    "owner": "0:0",
+    "path": "/dev/dma_heap",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 10,
+    "minor": 258,
+    "mode": "600",
+    "owner": "0:0",
+    "path": "/dev/ecryptfs",
+    "target": ""
+   },
+   {
+    "kind": "symbolic link",
+    "major": 0,
+    "minor": 0,
+    "mode": "777",
+    "owner": "0:0",
+    "path": "/dev/fd",
+    "target": "/proc/self/fd"
+   },
+   {
+    "kind": "character special file",
+    "major": 1,
+    "minor": 7,
+    "mode": "666",
+    "owner": "0:0",
+    "path": "/dev/full",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 10,
+    "minor": 229,
+    "mode": "666",
+    "owner": "0:0",
+    "path": "/dev/fuse",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 254,
+    "minor": 0,
+    "mode": "600",
+    "owner": "0:0",
+    "path": "/dev/gpiochip0",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 236,
+    "minor": 0,
+    "mode": "600",
+    "owner": "0:0",
+    "path": "/dev/hidraw0",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 236,
+    "minor": 1,
+    "mode": "600",
+    "owner": "0:0",
+    "path": "/dev/hidraw1",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 229,
+    "minor": 0,
+    "mode": "600",
+    "owner": "0:0",
+    "path": "/dev/hvc0",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 229,
+    "minor": 1,
+    "mode": "600",
+    "owner": "0:0",
+    "path": "/dev/hvc1",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 229,
+    "minor": 2,
+    "mode": "600",
+    "owner": "0:0",
+    "path": "/dev/hvc2",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 229,
+    "minor": 3,
+    "mode": "600",
+    "owner": "0:0",
+    "path": "/dev/hvc3",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 229,
+    "minor": 4,
+    "mode": "600",
+    "owner": "0:0",
+    "path": "/dev/hvc4",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 229,
+    "minor": 5,
+    "mode": "600",
+    "owner": "0:0",
+    "path": "/dev/hvc5",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 229,
+    "minor": 6,
+    "mode": "600",
+    "owner": "0:0",
+    "path": "/dev/hvc6",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 229,
+    "minor": 7,
+    "mode": "600",
+    "owner": "0:0",
+    "path": "/dev/hvc7",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 10,
+    "minor": 183,
+    "mode": "600",
+    "owner": "0:0",
+    "path": "/dev/hwrng",
+    "target": ""
+   },
+   {
+    "kind": "directory",
+    "major": 0,
+    "minor": 0,
+    "mode": "755",
+    "owner": "0:0",
+    "path": "/dev/input",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 1,
+    "minor": 11,
+    "mode": "644",
+    "owner": "0:0",
+    "path": "/dev/kmsg",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 10,
+    "minor": 237,
+    "mode": "660",
+    "owner": "0:6",
+    "path": "/dev/loop-control",
+    "target": ""
+   },
+   {
+    "kind": "block special file",
+    "major": 7,
+    "minor": 0,
+    "mode": "660",
+    "owner": "0:6",
+    "path": "/dev/loop0",
+    "target": ""
+   },
+   {
+    "kind": "block special file",
+    "major": 7,
+    "minor": 1,
+    "mode": "660",
+    "owner": "0:6",
+    "path": "/dev/loop1",
+    "target": ""
+   },
+   {
+    "kind": "block special file",
+    "major": 7,
+    "minor": 2,
+    "mode": "660",
+    "owner": "0:6",
+    "path": "/dev/loop2",
+    "target": ""
+   },
+   {
+    "kind": "block special file",
+    "major": 7,
+    "minor": 3,
+    "mode": "660",
+    "owner": "0:6",
+    "path": "/dev/loop3",
+    "target": ""
+   },
+   {
+    "kind": "block special file",
+    "major": 7,
+    "minor": 4,
+    "mode": "660",
+    "owner": "0:6",
+    "path": "/dev/loop4",
+    "target": ""
+   },
+   {
+    "kind": "block special file",
+    "major": 7,
+    "minor": 5,
+    "mode": "660",
+    "owner": "0:6",
+    "path": "/dev/loop5",
+    "target": ""
+   },
+   {
+    "kind": "block special file",
+    "major": 7,
+    "minor": 6,
+    "mode": "660",
+    "owner": "0:6",
+    "path": "/dev/loop6",
+    "target": ""
+   },
+   {
+    "kind": "block special file",
+    "major": 7,
+    "minor": 7,
+    "mode": "660",
+    "owner": "0:6",
+    "path": "/dev/loop7",
+    "target": ""
+   },
+   {
+    "kind": "directory",
+    "major": 0,
+    "minor": 0,
+    "mode": "755",
+    "owner": "0:0",
+    "path": "/dev/mapper",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 1,
+    "minor": 1,
+    "mode": "640",
+    "owner": "0:15",
+    "path": "/dev/mem",
+    "target": ""
+   },
+   {
+    "kind": "directory",
+    "major": 0,
+    "minor": 0,
+    "mode": "1777",
+    "owner": "0:0",
+    "path": "/dev/mqueue",
+    "target": ""
+   },
+   {
+    "kind": "directory",
+    "major": 0,
+    "minor": 0,
+    "mode": "755",
+    "owner": "0:0",
+    "path": "/dev/net",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 1,
+    "minor": 3,
+    "mode": "666",
+    "owner": "0:0",
+    "path": "/dev/null",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 1,
+    "minor": 4,
+    "mode": "640",
+    "owner": "0:15",
+    "path": "/dev/port",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 108,
+    "minor": 0,
+    "mode": "600",
+    "owner": "0:0",
+    "path": "/dev/ppp",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 10,
+    "minor": 1,
+    "mode": "600",
+    "owner": "0:0",
+    "path": "/dev/psaux",
+    "target": ""
+   },
+   {
+    "kind": "symbolic link",
+    "major": 0,
+    "minor": 0,
+    "mode": "777",
+    "owner": "0:0",
+    "path": "/dev/ptmx",
+    "target": "pts/ptmx"
+   },
+   {
+    "kind": "directory",
+    "major": 0,
+    "minor": 0,
+    "mode": "755",
+    "owner": "0:0",
+    "path": "/dev/pts",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 1,
+    "minor": 8,
+    "mode": "666",
+    "owner": "0:0",
+    "path": "/dev/random",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 10,
+    "minor": 242,
+    "mode": "664",
+    "owner": "0:0",
+    "path": "/dev/rfkill",
+    "target": ""
+   },
+   {
+    "kind": "block special file",
+    "major": 253,
+    "minor": 1,
+    "mode": "600",
+    "owner": "0:0",
+    "path": "/dev/root",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 247,
+    "minor": 0,
+    "mode": "600",
+    "owner": "0:0",
+    "path": "/dev/rtc0",
+    "target": ""
+   },
+   {
+    "kind": "directory",
+    "major": 0,
+    "minor": 0,
+    "mode": "1777",
+    "owner": "0:0",
+    "path": "/dev/shm",
+    "target": ""
+   },
+   {
+    "kind": "directory",
+    "major": 0,
+    "minor": 0,
+    "mode": "755",
+    "owner": "0:0",
+    "path": "/dev/snd",
+    "target": ""
+   },
+   {
+    "kind": "symbolic link",
+    "major": 0,
+    "minor": 0,
+    "mode": "777",
+    "owner": "0:0",
+    "path": "/dev/stderr",
+    "target": "/proc/self/fd/2"
+   },
+   {
+    "kind": "symbolic link",
+    "major": 0,
+    "minor": 0,
+    "mode": "777",
+    "owner": "0:0",
+    "path": "/dev/stdin",
+    "target": "/proc/self/fd/0"
+   },
+   {
+    "kind": "symbolic link",
+    "major": 0,
+    "minor": 0,
+    "mode": "777",
+    "owner": "0:0",
+    "path": "/dev/stdout",
+    "target": "/proc/self/fd/1"
+   },
+   {
+    "kind": "character special file",
+    "major": 5,
+    "minor": 0,
+    "mode": "666",
+    "owner": "0:5",
+    "path": "/dev/tty",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 0,
+    "mode": "620",
+    "owner": "0:5",
+    "path": "/dev/tty0",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 1,
+    "mode": "620",
+    "owner": "0:5",
+    "path": "/dev/tty1",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 10,
+    "mode": "620",
+    "owner": "0:5",
+    "path": "/dev/tty10",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 11,
+    "mode": "620",
+    "owner": "0:5",
+    "path": "/dev/tty11",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 12,
+    "mode": "620",
+    "owner": "0:5",
+    "path": "/dev/tty12",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 13,
+    "mode": "620",
+    "owner": "0:5",
+    "path": "/dev/tty13",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 14,
+    "mode": "620",
+    "owner": "0:5",
+    "path": "/dev/tty14",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 15,
+    "mode": "620",
+    "owner": "0:5",
+    "path": "/dev/tty15",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 16,
+    "mode": "620",
+    "owner": "0:5",
+    "path": "/dev/tty16",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 17,
+    "mode": "620",
+    "owner": "0:5",
+    "path": "/dev/tty17",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 18,
+    "mode": "620",
+    "owner": "0:5",
+    "path": "/dev/tty18",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 19,
+    "mode": "620",
+    "owner": "0:5",
+    "path": "/dev/tty19",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 2,
+    "mode": "620",
+    "owner": "0:5",
+    "path": "/dev/tty2",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 20,
+    "mode": "620",
+    "owner": "0:5",
+    "path": "/dev/tty20",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 21,
+    "mode": "620",
+    "owner": "0:5",
+    "path": "/dev/tty21",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 22,
+    "mode": "620",
+    "owner": "0:5",
+    "path": "/dev/tty22",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 23,
+    "mode": "620",
+    "owner": "0:5",
+    "path": "/dev/tty23",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 24,
+    "mode": "620",
+    "owner": "0:5",
+    "path": "/dev/tty24",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 25,
+    "mode": "620",
+    "owner": "0:5",
+    "path": "/dev/tty25",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 26,
+    "mode": "620",
+    "owner": "0:5",
+    "path": "/dev/tty26",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 27,
+    "mode": "620",
+    "owner": "0:5",
+    "path": "/dev/tty27",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 28,
+    "mode": "620",
+    "owner": "0:5",
+    "path": "/dev/tty28",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 29,
+    "mode": "620",
+    "owner": "0:5",
+    "path": "/dev/tty29",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 3,
+    "mode": "620",
+    "owner": "0:5",
+    "path": "/dev/tty3",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 30,
+    "mode": "620",
+    "owner": "0:5",
+    "path": "/dev/tty30",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 31,
+    "mode": "620",
+    "owner": "0:5",
+    "path": "/dev/tty31",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 32,
+    "mode": "620",
+    "owner": "0:5",
+    "path": "/dev/tty32",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 33,
+    "mode": "620",
+    "owner": "0:5",
+    "path": "/dev/tty33",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 34,
+    "mode": "620",
+    "owner": "0:5",
+    "path": "/dev/tty34",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 35,
+    "mode": "620",
+    "owner": "0:5",
+    "path": "/dev/tty35",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 36,
+    "mode": "620",
+    "owner": "0:5",
+    "path": "/dev/tty36",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 37,
+    "mode": "620",
+    "owner": "0:5",
+    "path": "/dev/tty37",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 38,
+    "mode": "620",
+    "owner": "0:5",
+    "path": "/dev/tty38",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 39,
+    "mode": "620",
+    "owner": "0:5",
+    "path": "/dev/tty39",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 4,
+    "mode": "620",
+    "owner": "0:5",
+    "path": "/dev/tty4",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 40,
+    "mode": "620",
+    "owner": "0:5",
+    "path": "/dev/tty40",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 41,
+    "mode": "620",
+    "owner": "0:5",
+    "path": "/dev/tty41",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 42,
+    "mode": "620",
+    "owner": "0:5",
+    "path": "/dev/tty42",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 43,
+    "mode": "620",
+    "owner": "0:5",
+    "path": "/dev/tty43",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 44,
+    "mode": "620",
+    "owner": "0:5",
+    "path": "/dev/tty44",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 45,
+    "mode": "620",
+    "owner": "0:5",
+    "path": "/dev/tty45",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 46,
+    "mode": "620",
+    "owner": "0:5",
+    "path": "/dev/tty46",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 47,
+    "mode": "620",
+    "owner": "0:5",
+    "path": "/dev/tty47",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 48,
+    "mode": "620",
+    "owner": "0:5",
+    "path": "/dev/tty48",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 49,
+    "mode": "620",
+    "owner": "0:5",
+    "path": "/dev/tty49",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 5,
+    "mode": "620",
+    "owner": "0:5",
+    "path": "/dev/tty5",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 50,
+    "mode": "620",
+    "owner": "0:5",
+    "path": "/dev/tty50",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 51,
+    "mode": "620",
+    "owner": "0:5",
+    "path": "/dev/tty51",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 52,
+    "mode": "620",
+    "owner": "0:5",
+    "path": "/dev/tty52",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 53,
+    "mode": "620",
+    "owner": "0:5",
+    "path": "/dev/tty53",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 54,
+    "mode": "620",
+    "owner": "0:5",
+    "path": "/dev/tty54",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 55,
+    "mode": "620",
+    "owner": "0:5",
+    "path": "/dev/tty55",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 56,
+    "mode": "620",
+    "owner": "0:5",
+    "path": "/dev/tty56",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 57,
+    "mode": "620",
+    "owner": "0:5",
+    "path": "/dev/tty57",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 58,
+    "mode": "620",
+    "owner": "0:5",
+    "path": "/dev/tty58",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 59,
+    "mode": "620",
+    "owner": "0:5",
+    "path": "/dev/tty59",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 6,
+    "mode": "620",
+    "owner": "0:5",
+    "path": "/dev/tty6",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 60,
+    "mode": "620",
+    "owner": "0:5",
+    "path": "/dev/tty60",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 61,
+    "mode": "620",
+    "owner": "0:5",
+    "path": "/dev/tty61",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 62,
+    "mode": "620",
+    "owner": "0:5",
+    "path": "/dev/tty62",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 63,
+    "mode": "620",
+    "owner": "0:5",
+    "path": "/dev/tty63",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 7,
+    "mode": "620",
+    "owner": "0:5",
+    "path": "/dev/tty7",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 8,
+    "mode": "620",
+    "owner": "0:5",
+    "path": "/dev/tty8",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 9,
+    "mode": "620",
+    "owner": "0:5",
+    "path": "/dev/tty9",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 64,
+    "mode": "660",
+    "owner": "0:20",
+    "path": "/dev/ttyS0",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 65,
+    "mode": "660",
+    "owner": "0:20",
+    "path": "/dev/ttyS1",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 74,
+    "mode": "660",
+    "owner": "0:20",
+    "path": "/dev/ttyS10",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 75,
+    "mode": "660",
+    "owner": "0:20",
+    "path": "/dev/ttyS11",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 76,
+    "mode": "660",
+    "owner": "0:20",
+    "path": "/dev/ttyS12",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 77,
+    "mode": "660",
+    "owner": "0:20",
+    "path": "/dev/ttyS13",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 78,
+    "mode": "660",
+    "owner": "0:20",
+    "path": "/dev/ttyS14",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 79,
+    "mode": "660",
+    "owner": "0:20",
+    "path": "/dev/ttyS15",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 80,
+    "mode": "660",
+    "owner": "0:20",
+    "path": "/dev/ttyS16",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 81,
+    "mode": "660",
+    "owner": "0:20",
+    "path": "/dev/ttyS17",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 82,
+    "mode": "660",
+    "owner": "0:20",
+    "path": "/dev/ttyS18",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 83,
+    "mode": "660",
+    "owner": "0:20",
+    "path": "/dev/ttyS19",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 66,
+    "mode": "660",
+    "owner": "0:20",
+    "path": "/dev/ttyS2",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 84,
+    "mode": "660",
+    "owner": "0:20",
+    "path": "/dev/ttyS20",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 85,
+    "mode": "660",
+    "owner": "0:20",
+    "path": "/dev/ttyS21",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 86,
+    "mode": "660",
+    "owner": "0:20",
+    "path": "/dev/ttyS22",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 87,
+    "mode": "660",
+    "owner": "0:20",
+    "path": "/dev/ttyS23",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 88,
+    "mode": "660",
+    "owner": "0:20",
+    "path": "/dev/ttyS24",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 89,
+    "mode": "660",
+    "owner": "0:20",
+    "path": "/dev/ttyS25",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 90,
+    "mode": "660",
+    "owner": "0:20",
+    "path": "/dev/ttyS26",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 91,
+    "mode": "660",
+    "owner": "0:20",
+    "path": "/dev/ttyS27",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 92,
+    "mode": "660",
+    "owner": "0:20",
+    "path": "/dev/ttyS28",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 93,
+    "mode": "660",
+    "owner": "0:20",
+    "path": "/dev/ttyS29",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 67,
+    "mode": "660",
+    "owner": "0:20",
+    "path": "/dev/ttyS3",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 94,
+    "mode": "660",
+    "owner": "0:20",
+    "path": "/dev/ttyS30",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 95,
+    "mode": "660",
+    "owner": "0:20",
+    "path": "/dev/ttyS31",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 68,
+    "mode": "660",
+    "owner": "0:20",
+    "path": "/dev/ttyS4",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 69,
+    "mode": "660",
+    "owner": "0:20",
+    "path": "/dev/ttyS5",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 70,
+    "mode": "660",
+    "owner": "0:20",
+    "path": "/dev/ttyS6",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 71,
+    "mode": "660",
+    "owner": "0:20",
+    "path": "/dev/ttyS7",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 72,
+    "mode": "660",
+    "owner": "0:20",
+    "path": "/dev/ttyS8",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 4,
+    "minor": 73,
+    "mode": "660",
+    "owner": "0:20",
+    "path": "/dev/ttyS9",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 5,
+    "minor": 3,
+    "mode": "600",
+    "owner": "0:0",
+    "path": "/dev/ttyprintk",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 10,
+    "minor": 259,
+    "mode": "660",
+    "owner": "0:994",
+    "path": "/dev/udmabuf",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 10,
+    "minor": 223,
+    "mode": "600",
+    "owner": "0:0",
+    "path": "/dev/uinput",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 1,
+    "minor": 9,
+    "mode": "666",
+    "owner": "0:0",
+    "path": "/dev/urandom",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 10,
+    "minor": 257,
+    "mode": "600",
+    "owner": "0:0",
+    "path": "/dev/userfaultfd",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 7,
+    "minor": 0,
+    "mode": "660",
+    "owner": "0:5",
+    "path": "/dev/vcs",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 7,
+    "minor": 1,
+    "mode": "660",
+    "owner": "0:5",
+    "path": "/dev/vcs1",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 7,
+    "minor": 2,
+    "mode": "660",
+    "owner": "0:5",
+    "path": "/dev/vcs2",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 7,
+    "minor": 3,
+    "mode": "660",
+    "owner": "0:5",
+    "path": "/dev/vcs3",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 7,
+    "minor": 4,
+    "mode": "660",
+    "owner": "0:5",
+    "path": "/dev/vcs4",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 7,
+    "minor": 5,
+    "mode": "660",
+    "owner": "0:5",
+    "path": "/dev/vcs5",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 7,
+    "minor": 6,
+    "mode": "660",
+    "owner": "0:5",
+    "path": "/dev/vcs6",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 7,
+    "minor": 128,
+    "mode": "660",
+    "owner": "0:5",
+    "path": "/dev/vcsa",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 7,
+    "minor": 129,
+    "mode": "660",
+    "owner": "0:5",
+    "path": "/dev/vcsa1",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 7,
+    "minor": 130,
+    "mode": "660",
+    "owner": "0:5",
+    "path": "/dev/vcsa2",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 7,
+    "minor": 131,
+    "mode": "660",
+    "owner": "0:5",
+    "path": "/dev/vcsa3",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 7,
+    "minor": 132,
+    "mode": "660",
+    "owner": "0:5",
+    "path": "/dev/vcsa4",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 7,
+    "minor": 133,
+    "mode": "660",
+    "owner": "0:5",
+    "path": "/dev/vcsa5",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 7,
+    "minor": 134,
+    "mode": "660",
+    "owner": "0:5",
+    "path": "/dev/vcsa6",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 7,
+    "minor": 64,
+    "mode": "660",
+    "owner": "0:5",
+    "path": "/dev/vcsu",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 7,
+    "minor": 65,
+    "mode": "660",
+    "owner": "0:5",
+    "path": "/dev/vcsu1",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 7,
+    "minor": 66,
+    "mode": "660",
+    "owner": "0:5",
+    "path": "/dev/vcsu2",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 7,
+    "minor": 67,
+    "mode": "660",
+    "owner": "0:5",
+    "path": "/dev/vcsu3",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 7,
+    "minor": 68,
+    "mode": "660",
+    "owner": "0:5",
+    "path": "/dev/vcsu4",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 7,
+    "minor": 69,
+    "mode": "660",
+    "owner": "0:5",
+    "path": "/dev/vcsu5",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 7,
+    "minor": 70,
+    "mode": "660",
+    "owner": "0:5",
+    "path": "/dev/vcsu6",
+    "target": ""
+   },
+   {
+    "kind": "block special file",
+    "major": 253,
+    "minor": 0,
+    "mode": "660",
+    "owner": "0:6",
+    "path": "/dev/vda",
+    "target": ""
+   },
+   {
+    "kind": "block special file",
+    "major": 253,
+    "minor": 1,
+    "mode": "660",
+    "owner": "0:6",
+    "path": "/dev/vda1",
+    "target": ""
+   },
+   {
+    "kind": "block special file",
+    "major": 253,
+    "minor": 15,
+    "mode": "660",
+    "owner": "0:6",
+    "path": "/dev/vda15",
+    "target": ""
+   },
+   {
+    "kind": "block special file",
+    "major": 259,
+    "minor": 0,
+    "mode": "660",
+    "owner": "0:6",
+    "path": "/dev/vda16",
+    "target": ""
+   },
+   {
+    "kind": "block special file",
+    "major": 253,
+    "minor": 16,
+    "mode": "660",
+    "owner": "0:6",
+    "path": "/dev/vdb",
+    "target": ""
+   },
+   {
+    "kind": "block special file",
+    "major": 253,
+    "minor": 17,
+    "mode": "660",
+    "owner": "0:6",
+    "path": "/dev/vdb1",
+    "target": ""
+   },
+   {
+    "kind": "block special file",
+    "major": 253,
+    "minor": 32,
+    "mode": "660",
+    "owner": "0:6",
+    "path": "/dev/vdc",
+    "target": ""
+   },
+   {
+    "kind": "directory",
+    "major": 0,
+    "minor": 0,
+    "mode": "755",
+    "owner": "0:0",
+    "path": "/dev/vfio",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 10,
+    "minor": 256,
+    "mode": "600",
+    "owner": "0:0",
+    "path": "/dev/vga_arbiter",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 10,
+    "minor": 238,
+    "mode": "660",
+    "owner": "0:994",
+    "path": "/dev/vhost-net",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 10,
+    "minor": 241,
+    "mode": "660",
+    "owner": "0:994",
+    "path": "/dev/vhost-vsock",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 239,
+    "minor": 0,
+    "mode": "600",
+    "owner": "0:0",
+    "path": "/dev/vport1p0",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 10,
+    "minor": 261,
+    "mode": "666",
+    "owner": "0:0",
+    "path": "/dev/vsock",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 1,
+    "minor": 5,
+    "mode": "666",
+    "owner": "0:0",
+    "path": "/dev/zero",
+    "target": ""
+   },
+   {
+    "kind": "character special file",
+    "major": 10,
+    "minor": 249,
+    "mode": "600",
+    "owner": "0:0",
+    "path": "/dev/zfs",
+    "target": ""
+   }
+  ],
+  "environ": [
+   "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+   "HOSTNAME=854a67ecb96d",
+   "HOME=/"
+  ],
+  "environ_sorted": [
+   "HOME=/",
+   "HOSTNAME=854a67ecb96d",
+   "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+  ],
+  "etc_hostname": "854a67ecb96d\n",
+  "etc_hosts": "127.0.0.1\tlocalhost\n::1\tlocalhost ip6-localhost ip6-loopback\nfe00::\tip6-localnet\nff00::\tip6-mcastprefix\nff02::1\tip6-allnodes\nff02::2\tip6-allrouters\n172.17.0.2\t854a67ecb96d\n",
+  "etc_resolv_conf": "# Generated by Docker Engine.\n# This file can be edited; Docker Engine will not make further changes once it\n# has been modified.\n\nnameserver 192.168.5.1\n\n# Based on host file: '/etc/resolv.conf' (legacy)\n# Overrides: []\n",
+  "gid": "0",
+  "groups": [
+   "0"
+  ],
+  "id": [
+   "1000",
+   "0",
+   "0"
+  ],
+  "kernel_names": [
+   "854a67ecb96d",
+   "(none)"
+  ],
+  "limits": {
+   "Max address space": [
+    "unlimited",
+    "unlimited"
+   ],
+   "Max core file size": [
+    "unlimited",
+    "unlimited"
+   ],
+   "Max cpu time": [
+    "unlimited",
+    "unlimited"
+   ],
+   "Max data size": [
+    "unlimited",
+    "unlimited"
+   ],
+   "Max file locks": [
+    "unlimited",
+    "unlimited"
+   ],
+   "Max file size": [
+    "unlimited",
+    "unlimited"
+   ],
+   "Max locked memory": [
+    "8388608",
+    "8388608"
+   ],
+   "Max msgqueue size": [
+    "819200",
+    "819200"
+   ],
+   "Max nice priority": [
+    "0",
+    "0"
+   ],
+   "Max open files": [
+    "1024",
+    "524288"
+   ],
+   "Max pending signals": [
+    "31517",
+    "31517"
+   ],
+   "Max processes": [
+    "unlimited",
+    "unlimited"
+   ],
+   "Max realtime priority": [
+    "0",
+    "0"
+   ],
+   "Max realtime timeout": [
+    "unlimited",
+    "unlimited"
+   ],
+   "Max resident set": [
+    "unlimited",
+    "unlimited"
+   ],
+   "Max stack size": [
+    "8388608",
+    "unlimited"
+   ]
+  },
+  "listings": {},
+  "mountinfo": [
+   {
+    "fstype": "overlay",
+    "mount_point": "/",
+    "options": [
+     "rw",
+     "relatime"
+    ],
+    "propagation": [],
+    "root": "/",
+    "source": "overlay",
+    "super_options": []
+   },
+   {
+    "fstype": "proc",
+    "mount_point": "/proc",
+    "options": [
+     "rw",
+     "nosuid",
+     "nodev",
+     "noexec",
+     "relatime"
+    ],
+    "propagation": [],
+    "root": "/",
+    "source": "proc",
+    "super_options": [
+     "rw"
+    ]
+   },
+   {
+    "fstype": "tmpfs",
+    "mount_point": "/dev",
+    "options": [
+     "rw",
+     "nosuid"
+    ],
+    "propagation": [],
+    "root": "/",
+    "source": "tmpfs",
+    "super_options": [
+     "rw",
+     "size=65536k",
+     "mode=755",
+     "inode64"
+    ]
+   },
+   {
+    "fstype": "devpts",
+    "mount_point": "/dev/pts",
+    "options": [
+     "rw",
+     "nosuid",
+     "noexec",
+     "relatime"
+    ],
+    "propagation": [],
+    "root": "/",
+    "source": "devpts",
+    "super_options": [
+     "rw",
+     "gid=5",
+     "mode=620",
+     "ptmxmode=666"
+    ]
+   },
+   {
+    "fstype": "sysfs",
+    "mount_point": "/sys",
+    "options": [
+     "rw",
+     "nosuid",
+     "nodev",
+     "noexec",
+     "relatime"
+    ],
+    "propagation": [],
+    "root": "/",
+    "source": "sysfs",
+    "super_options": [
+     "rw"
+    ]
+   },
+   {
+    "fstype": "cgroup2",
+    "mount_point": "/sys/fs/cgroup",
+    "options": [
+     "rw",
+     "nosuid",
+     "nodev",
+     "noexec",
+     "relatime"
+    ],
+    "propagation": [],
+    "root": "/",
+    "source": "cgroup",
+    "super_options": [
+     "rw",
+     "nsdelegate",
+     "memory_recursiveprot"
+    ]
+   },
+   {
+    "fstype": "mqueue",
+    "mount_point": "/dev/mqueue",
+    "options": [
+     "rw",
+     "nosuid",
+     "nodev",
+     "noexec",
+     "relatime"
+    ],
+    "propagation": [],
+    "root": "/",
+    "source": "mqueue",
+    "super_options": [
+     "rw"
+    ]
+   },
+   {
+    "fstype": "tmpfs",
+    "mount_point": "/dev/shm",
+    "options": [
+     "rw",
+     "nosuid",
+     "nodev",
+     "noexec",
+     "relatime"
+    ],
+    "propagation": [],
+    "root": "/",
+    "source": "shm",
+    "super_options": [
+     "rw",
+     "size=65536k",
+     "inode64"
+    ]
+   },
+   {
+    "fstype": "ext4",
+    "mount_point": "/etc/resolv.conf",
+    "options": [
+     "rw",
+     "relatime"
+    ],
+    "propagation": [],
+    "root": "<engine>/resolv.conf",
+    "source": "/dev/vdb1",
+    "super_options": [
+     "rw"
+    ]
+   },
+   {
+    "fstype": "ext4",
+    "mount_point": "/etc/hostname",
+    "options": [
+     "rw",
+     "relatime"
+    ],
+    "propagation": [],
+    "root": "<engine>/hostname",
+    "source": "/dev/vdb1",
+    "super_options": [
+     "rw"
+    ]
+   },
+   {
+    "fstype": "ext4",
+    "mount_point": "/etc/hosts",
+    "options": [
+     "rw",
+     "relatime"
+    ],
+    "propagation": [],
+    "root": "<engine>/hosts",
+    "source": "/dev/vdb1",
+    "super_options": [
+     "rw"
+    ]
+   }
+  ],
+  "no_new_privs": "0",
+  "oom_score_adj": "0",
+  "paths_that_exist": [
+   "/proc/acpi",
+   "/proc/interrupts",
+   "/proc/kcore",
+   "/proc/keys",
+   "/proc/latency_stats",
+   "/proc/scsi",
+   "/proc/timer_list",
+   "/sys/firmware",
+   "/proc/bus",
+   "/proc/fs",
+   "/proc/irq",
+   "/proc/sys",
+   "/proc/sysrq-trigger"
+  ],
+  "seccomp": "0",
+  "sysctls": {},
+  "uid": "1000"
+ },
+ "run": {
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": ""
+ }
+}

@@ -1,0 +1,212 @@
+{
+ "args": [
+  "--restart",
+  "unless-stopped"
+ ],
+ "client_env": {
+  "DOZE_RS_TOKEN": "from-client"
+ },
+ "cmd": [
+  "sh",
+  "-c",
+  "exit 3"
+ ],
+ "events": [
+  {
+   "action": "create",
+   "exit_code": null,
+   "time_nano": 1795882220117242641
+  },
+  {
+   "action": "start",
+   "exit_code": null,
+   "time_nano": 1795882220174708746
+  },
+  {
+   "action": "die",
+   "exit_code": "3",
+   "time_nano": 1795882220226685618
+  },
+  {
+   "action": "start",
+   "exit_code": null,
+   "time_nano": 1795882220333721125
+  },
+  {
+   "action": "die",
+   "exit_code": "3",
+   "time_nano": 1795882220397341344
+  },
+  {
+   "action": "start",
+   "exit_code": null,
+   "time_nano": 1795882220598657298
+  },
+  {
+   "action": "die",
+   "exit_code": "3",
+   "time_nano": 1795882220657881288
+  },
+  {
+   "action": "start",
+   "exit_code": null,
+   "time_nano": 1795882221079586871
+  },
+  {
+   "action": "die",
+   "exit_code": "3",
+   "time_nano": 1795882221132967415
+  },
+  {
+   "action": "start",
+   "exit_code": null,
+   "time_nano": 1795882221957921535
+  },
+  {
+   "action": "die",
+   "exit_code": "3",
+   "time_nano": 1795882222016072603
+  },
+  {
+   "action": "start",
+   "exit_code": null,
+   "time_nano": 1795882223631546177
+  },
+  {
+   "action": "die",
+   "exit_code": "3",
+   "time_nano": 1795882223699853251
+  },
+  {
+   "action": "start",
+   "exit_code": null,
+   "time_nano": 1795882226903324890
+  },
+  {
+   "action": "die",
+   "exit_code": "3",
+   "time_nano": 1795882226961098831
+  },
+  {
+   "action": "start",
+   "exit_code": null,
+   "time_nano": 1795882233433004730
+  },
+  {
+   "action": "die",
+   "exit_code": "3",
+   "time_nano": 1795882233500513382
+  }
+ ],
+ "image": "alpine:3.20",
+ "inspect": {
+  "Args": [
+   "-c",
+   "exit 3"
+  ],
+  "Config": {
+   "Cmd": [
+    "sh",
+    "-c",
+    "exit 3"
+   ],
+   "Domainname": "",
+   "Entrypoint": null,
+   "Env": [
+    "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+   ],
+   "ExposedPorts": null,
+   "Healthcheck": null,
+   "Hostname": "8d602ebb4104",
+   "Labels": {},
+   "OpenStdin": false,
+   "StopSignal": null,
+   "StopTimeout": null,
+   "Tty": false,
+   "User": "",
+   "Volumes": null,
+   "WorkingDir": "/"
+  },
+  "HostConfig": {
+   "Binds": null,
+   "CapAdd": null,
+   "CapDrop": null,
+   "CpuShares": 0,
+   "CpusetCpus": "",
+   "Dns": null,
+   "DnsOptions": [],
+   "DnsSearch": [],
+   "ExtraHosts": null,
+   "GroupAdd": null,
+   "Init": null,
+   "MaskedPaths": [
+    "/proc/acpi",
+    "/proc/asound",
+    "/proc/interrupts",
+    "/proc/kcore",
+    "/proc/keys",
+    "/proc/latency_stats",
+    "/proc/sched_debug",
+    "/proc/scsi",
+    "/proc/timer_list",
+    "/proc/timer_stats",
+    "/sys/devices/virtual/powercap",
+    "/sys/firmware"
+   ],
+   "Memory": 0,
+   "MemoryReservation": 0,
+   "MemorySwap": 0,
+   "Mounts": null,
+   "NanoCpus": 0,
+   "NetworkMode": "bridge",
+   "OomScoreAdj": 0,
+   "PidsLimit": null,
+   "PortBindings": {},
+   "Privileged": false,
+   "ReadonlyPaths": [
+    "/proc/bus",
+    "/proc/fs",
+    "/proc/irq",
+    "/proc/sys",
+    "/proc/sysrq-trigger"
+   ],
+   "ReadonlyRootfs": false,
+   "RestartPolicy": {
+    "MaximumRetryCount": 0,
+    "Name": "unless-stopped"
+   },
+   "SecurityOpt": null,
+   "ShmSize": 67108864,
+   "Sysctls": null,
+   "Tmpfs": null,
+   "Ulimits": []
+  },
+  "Id": "8d602ebb4104e2db27ef39174eec3f4b0bf63a9a2f1325a5aaddf239af2a0c33",
+  "Mounts": [],
+  "Networks": {
+   "bridge": {
+    "Gateway": "",
+    "GlobalIPv6Address": "",
+    "IPAddress": "",
+    "IPv6Gateway": ""
+   }
+  },
+  "Path": "sh",
+  "Ports": {},
+  "RestartCount": 8,
+  "State": {
+   "Error": "",
+   "ExitCode": 3,
+   "OOMKilled": false,
+   "Status": "restarting"
+  }
+ },
+ "kind": "restart",
+ "name": "restart-unless-stopped",
+ "pid1": "same",
+ "run": {
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": ""
+ }
+}
