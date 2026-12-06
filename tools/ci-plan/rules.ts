@@ -64,6 +64,7 @@ export const EXTRA: { path: RegExp; members: string[]; why: string }[] = [
   { path: /^apps\/doze-app\/themes\//, members: ["xtask"], why: "`xtask themes --check` reads the app's tokens (the app itself is their crate)" },
   { path: /^tools\/(machine-test|route-diag)\//, members: [], why: "their bun tests run in check" },
   { path: /^testdata\//, members: [], why: "root testdata (none today)" },
+  { path: /^\.githooks\//, members: ["xtask"], why: "xtask's stamp test runs .githooks/test.sh against the pre-push hook" },
 ];
 
 /** Root files with rules of their own (Cargo.toml and Cargo.lock are read, not matched: see plan.ts). */

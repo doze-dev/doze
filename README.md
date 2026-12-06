@@ -20,7 +20,9 @@ Elsewhere, each in its own repository and using this one's SDK by git (2026-12, 
 
 - [doze-broker](https://github.com/doze-dev/doze-broker): a Kafka-compatible broker, the `kafka` module and a standalone
   download;
-- [doze-cloud](https://github.com/doze-dev/doze-cloud): local cloud APIs, the `aws` module.
+- [doze-cloud](https://github.com/doze-dev/doze-cloud): local cloud APIs, the `aws` module;
+- [doze-containers](https://github.com/doze-dev/doze-containers): the container engine. This repository holds only its
+  protocol and client crates (`doze-containers-proto`, `doze-containers-client`, `doze-oci`, `doze-runspec`).
 
 Targets: macOS (Apple Silicon), Linux (x86-64 and Arm) and Windows (x86-64 and Arm).
 
@@ -33,6 +35,12 @@ cargo run -p doze-cli -- --help
 
 `just` lists the repo's common tasks (the gates, CI's jobs run locally, fuzzing, release builds, the desktop app).
 Each recipe is a name for a command the repo already runs, so the justfile and CI cannot drift.
+
+`cargo xtask gates` is what to run before pushing. `just hooks` opts in to the committed git hooks
+(`git config core.hooksPath .githooks`): `pre-commit` checks the format and the CI planner's guard, and `pre-push`
+refuses a tree the gates have not passed (`DOZE_SKIP_GATES=1 git push` bypasses it). Pull requests run CI when they get
+the `ci` label, only the jobs their changes can reach ([tools/ci-plan](tools/ci-plan/README.md)), and merge through the
+merge queue, which runs every job. [AGENTS.md](AGENTS.md) has the rules a change is held to.
 
 ## License
 

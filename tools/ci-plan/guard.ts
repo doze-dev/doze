@@ -5,8 +5,8 @@
 //   2. Every path a crate reads outside its own folder (an include_str!/include_bytes!, or a test that opens a file
 //      through CARGO_MANIFEST_DIR) is tied back to that crate: by rules.ts's EXTRA, by being in a crate it depends on
 //      (and not in that crate's tests or testdata, which the planner treats as private), or by EVERYTHING.
-//   3. Core and the modules leaving for their own repositories (kafka, aws) meet only through the SDK: no core crate
-//      depends on a module's crates, and a module's crates depend only on their own group and the SDK list.
+//   3. Core and what left for its own repository (kafka, aws, the containers engine) meet only through the SDK: no core
+//      crate depends on one of their crates, and their crates depend only on their own group and the SDK list.
 //
 //   bun tools/ci-plan/guard.ts        exit 1 with every problem listed
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";

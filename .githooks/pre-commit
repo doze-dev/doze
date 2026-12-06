@@ -1,0 +1,17 @@
+#!/bin/sh
+# Before a commit: the code is formatted, and the CI planner's assumptions hold (tools/ci-plan/guard.ts, when bun is on
+# PATH; CI's check runs it either way). It only checks (the working tree, as `cargo xtask gates` does); it never
+# rewrites a file. Opt in with `just hooks` (git config core.hooksPath .githooks).
+if ! files=$(cargo fmt --all -- --check -l 2>&1); then
+  echo "pre-commit: not formatted (run \`cargo fmt --all\`; this hook only checks):" >&2
+  echo "$files" >&2
+  exit 1
+fi
+if command -v bun > /dev/null 2>&1; then
+  top=$(git rev-parse --show-toplevel) || exit 1
+  if ! out=$(bun "$top/tools/ci-plan/guard.ts" 2>&1); then
+    echo "pre-commit: the CI planner's guard failed (bun tools/ci-plan/guard.ts):" >&2
+    echo "$out" >&2
+    exit 1
+  fi
+fi
