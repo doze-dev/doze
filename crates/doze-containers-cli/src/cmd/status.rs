@@ -49,8 +49,8 @@ pub(crate) fn run(x: &mut Run<'_, '_>, watch: bool) -> Outcome {
                         true
                     }
                     kind => match wake::of_event(&kind, ev.at_ms) {
-                        Some(w) => {
-                            e.seen = Some(w);
+                        Some((w, container)) => {
+                            e.saw(w, container.as_deref());
                             true
                         }
                         None => false,

@@ -17,14 +17,16 @@ stdout:
 |   ●   pg     awake   postgres:17   5432→5432   61 MB   3s    -
 stderr:
 |   1 container · 1 awake
-|   last   woke in 702 ms for a connection to :5432 · sleeps again after 5m idle
+|   last   woke in 702 ms for a connection to :5432 · engine 431 ms, pg 271 ms
+|   pg sleeps again after 5m idle
 tty exit 0
 tty stdout:
 |       ⟨1mNAME⟨0m   ⟨1mSTATE⟨0m   ⟨1mIMAGE⟨0m         ⟨1mADDRESS⟨0m     ⟨1mMEM⟨0m     ⟨1mFOR⟨0m   ⟨1mPROJECT⟨0m
 |   ⟨32m●⟨0m   pg     ⟨32mawake⟨0m   postgres:17   5432→5432   61 MB   3s    -
 tty stderr:
 |   1 container · 1 awake
-|   ⟨2mlast   ⟨0mwoke in 702 ms for ⟨1ma connection to :5432⟨0m⟨2m · sleeps again after 5m idle⟨0m
+|   ⟨2mlast   ⟨0mwoke in 702 ms for ⟨1ma connection to :5432⟨0m⟨2m · engine 431 ms, pg 271 ms⟨0m
+|   pg sleeps again after 5m idle
 tty spawned:
 | __refresh --latest
 
@@ -33,7 +35,7 @@ exit 0
 stdout:
 |   engine   ● awake 3s · VM 196 MB (warm 140 MB) · 1 running
 |   wakes    usually 0.4 s on this Mac
-|   last     woke in 431 ms for a connection to :5432 · boot 210 · agent 120 · mounts 101
+|   last     woke in 702 ms for a connection to :5432 · engine 431 ms, pg 271 ms
 |   disk     14 GB in use · 5.7 GB reclaimable
 |   docker   this shell → doze · default socket free
 |   version  0.1.0
@@ -41,7 +43,7 @@ tty exit 0
 tty stdout:
 |   ⟨2mengine  ⟨0m ⟨32m● awake⟨0m 3s · VM 196 MB (warm 140 MB) · 1 running
 |   ⟨2mwakes   ⟨0m usually 0.4 s on this Mac
-|   ⟨2mlast    ⟨0m woke in 431 ms for ⟨1ma connection to :5432⟨0m⟨2m · boot 210 · agent 120 · mounts 101⟨0m
+|   ⟨2mlast    ⟨0m woke in 702 ms for ⟨1ma connection to :5432⟨0m⟨2m · engine 431 ms, pg 271 ms⟨0m
 |   ⟨2mdisk    ⟨0m 14 GB in use · 5.7 GB reclaimable
 |   ⟨2mdocker  ⟨0m this shell → doze · default socket free
 |   ⟨2mversion ⟨0m 0.1.0
@@ -67,8 +69,11 @@ stdout:
 |   "footprintBytes": 205520896,
 |   "kind": "Engine",
 |   "lastWake": {
-|     "at": "2026-12-04T08:59:56Z",
-|     "cause": "published port 5432 of 706700000000",
+|     "at": "2026-12-04T08:59:57Z",
+|     "cause": "published port 5432",
+|     "container": "pg",
+|     "containerMs": 271,
+|     "engineMs": 431,
 |     "for": "a connection to :5432",
 |     "stages": [
 |       {
@@ -82,9 +87,13 @@ stdout:
 |       {
 |         "ms": 101,
 |         "name": "mounts"
+|       },
+|       {
+|         "ms": 271,
+|         "name": "start"
 |       }
 |     ],
-|     "tookMs": 431
+|     "tookMs": 702
 |   },
 |   "running": 1,
 |   "schema": "doze/v2",
@@ -114,8 +123,11 @@ tty stdout:
 |   "footprintBytes": 205520896,
 |   "kind": "Engine",
 |   "lastWake": {
-|     "at": "2026-12-04T08:59:56Z",
-|     "cause": "published port 5432 of 706700000000",
+|     "at": "2026-12-04T08:59:57Z",
+|     "cause": "published port 5432",
+|     "container": "pg",
+|     "containerMs": 271,
+|     "engineMs": 431,
 |     "for": "a connection to :5432",
 |     "stages": [
 |       {
@@ -129,9 +141,13 @@ tty stdout:
 |       {
 |         "ms": 101,
 |         "name": "mounts"
+|       },
+|       {
+|         "ms": 271,
+|         "name": "start"
 |       }
 |     ],
-|     "tookMs": 431
+|     "tookMs": 702
 |   },
 |   "running": 1,
 |   "schema": "doze/v2",

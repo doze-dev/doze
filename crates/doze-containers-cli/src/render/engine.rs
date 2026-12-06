@@ -16,9 +16,6 @@ pub(crate) struct Engine {
     pub now_ms: u64,
     pub disk: Option<DiskView>,
     pub docker: Option<Docker>,
-    /// A wake seen go by on the stream while watching, with the container it names; else the VM's kept one is
-    /// said.
-    pub seen: Option<(WakeView, Option<String>)>,
     pub containers: Vec<ContainerView>,
     /// What a verb did, when this is a verb's result.
     pub did: Option<Did>,
@@ -34,7 +31,6 @@ impl Engine {
             now_ms,
             disk: None,
             docker: None,
-            seen: None,
             containers: Vec::new(),
             did: None,
             took_ms: None,
@@ -43,19 +39,26 @@ impl Engine {
         }
     }
 
-    /// The last wake and, when it is a container's own, the container.
-    fn last(&self) -> Option<(&WakeView, Option<&ContainerView>)> {
-        match &self.seen {
-            Some((w, who)) => {
-                let woken = who.as_ref().and_then(|id| {
-                    self.containers
-                        .iter()
-                        .find(|c| c.id == *id || c.name == *id)
-                });
-                Some((w, woken))
+    /// A wake seen go by on the stream while watching: kept where the engine keeps it (the VM's on the engine
+    /// view, a container's on its view), so it is shown by the same rule as one read later.
+    pub(crate) fn saw(&mut self, w: WakeView, container: Option<&str>) {
+        match container {
+            None => self.view.last_wake = Some(w),
+            Some(id) => {
+                if let Some(c) = self
+                    .containers
+                    .iter_mut()
+                    .find(|c| c.id == id || c.name == id)
+                {
+                    c.last_wake = Some(w);
+                }
             }
-            None => self.view.last_wake.as_ref().map(|w| (w, None)),
         }
+    }
+
+    /// The last wake, as the list says it too.
+    fn last(&self) -> Option<wake::Shown<'_>> {
+        wake::latest(self.view.last_wake.as_ref(), &self.containers)
     }
 
     fn keyed(lines: &[(&str, Line)], p: Paint) -> String {
@@ -66,12 +69,8 @@ impl Engine {
     }
 }
 
-fn wake_doc(
-    w: &WakeView,
-    woken: Option<&ContainerView>,
-    containers: &[ContainerView],
-    inv: &Invocation,
-) -> Value {
+fn wake_doc(shown: &wake::Shown<'_>, containers: &[ContainerView], inv: &Invocation) -> Value {
+    let (w, woken) = (shown.wake, shown.woken);
     let stages: Vec<Value> = w
         .stages
         .iter()
@@ -83,6 +82,8 @@ fn wake_doc(
         "for": wake::cause(&w.cause, woken, containers, inv),
         "container": woken.map(|c| c.name.clone()),
         "tookMs": w.took_ms,
+        "engineMs": shown.engine_ms,
+        "containerMs": shown.container_ms(),
         "stages": stages,
     }))
 }
@@ -155,7 +156,7 @@ impl Render for Engine {
                 "connectWakesInMs": v.connect_wakes_in_ms,
                 "lastWake": self
                     .last()
-                    .map(|(w, woken)| wake_doc(w, woken, &self.containers, &self.inv)),
+                    .map(|s| wake_doc(&s, &self.containers, &self.inv)),
                 "lastReclaim": reclaim,
                 "version": v.version,
                 "disk": self.disk.map(|d| json!({

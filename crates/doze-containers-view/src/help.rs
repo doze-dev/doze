@@ -1,5 +1,5 @@
 //! The whole command on one screen (board 17). The list is about the engine; containers themselves are docker's.
-//! A word is listed here once it exists: `top` (the live view) and `--query` are not built yet.
+//! A word is listed here once it exists: `top` (the live view) is not built yet.
 
 use crate::invocation::Invocation;
 
@@ -52,7 +52,7 @@ pub fn root(inv: &Invocation) -> String {
 mod tests {
     use super::*;
 
-    /// Board cli-17, less the two words that are not built yet (`top`, `--query`).
+    /// Board cli-17, less the word that is not built yet (`top`).
     #[test]
     fn the_whole_command_fits_one_screen() {
         assert_eq!(
@@ -74,6 +74,6 @@ mod tests {
         );
         let doze = root(&Invocation::doze());
         assert!(doze.contains("  doze containers            the list (-a includes stopped)\n"));
-        assert!(!doze.contains(" top ") && !doze.contains("--query"));
+        assert!(!doze.contains(" top "));
     }
 }

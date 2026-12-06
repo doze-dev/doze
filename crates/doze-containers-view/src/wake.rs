@@ -77,7 +77,10 @@ pub fn cause(
         };
     }
     match what {
-        "exec" => return "this shell".to_owned(),
+        // A person at a terminal, or a command (a health check keeps waking a container: it must not read as a
+        // person). The engine says `exec tty` when the exec had a terminal.
+        "exec tty" => return "a shell opened in it".to_owned(),
+        "exec" => return "a command run inside it (docker exec)".to_owned(),
         "start" => return docker("start"),
         "attach" => return docker("attach"),
         "control: engine.wake" => return inv.cmd("wake"),
@@ -104,61 +107,125 @@ pub fn cause(
     }
 }
 
-/// `woke in 431 ms for docker run`, with the stages after it when `stages` is asked for and there are some.
+/// A wake as it is shown: the whole wait the person had, and its parts when the engine had to wake too.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Shown<'a> {
+    /// The wake whose figure is said: a container's own (the whole wait, from the use to its process), or the
+    /// VM's when no container was woken.
+    pub wake: &'a WakeView,
+    /// The container it is the wake of, when it is one's own.
+    pub woken: Option<&'a ContainerView>,
+    /// The part of the wait that was the engine waking, when it slept too; the rest was the container.
+    pub engine_ms: Option<u64>,
+}
+
+impl Shown<'_> {
+    /// The container's part of the wait, when the engine had one too.
+    #[must_use]
+    pub fn container_ms(&self) -> Option<u64> {
+        self.engine_ms.map(|e| self.wake.took_ms.saturating_sub(e))
+    }
+}
+
+/// Whether the VM's wake `vm` is the same event as `c`'s own wake `own`: the VM's cause names the container
+/// (`published port 5432 of <id>`), and the VM was ready inside the container's wait (which began `took_ms`
+/// before the container was ready). Nothing else pairs them: a VM wake that names no container, or another one,
+/// or lies outside that wait, is a wake of its own.
+#[must_use]
+pub fn same_event(vm: &WakeView, own: &WakeView, c: &ContainerView) -> bool {
+    let (_, id) = parts(&vm.cause);
+    let names_it = !id.is_empty() && (c.id.starts_with(id) || c.name == id);
+    names_it && vm.at_ms <= own.at_ms && vm.at_ms.saturating_add(own.took_ms) >= own.at_ms
+}
+
+/// The wake to show, the same wherever it is shown (`status`, under the list, a container's page): the freshest
+/// of the containers' own (each kept on its view) and the VM's. A container woken while the engine slept has
+/// both; they are one event, shown as the container's whole wait with the engine's part.
+#[must_use]
+pub fn latest<'a>(vm: Option<&'a WakeView>, containers: &'a [ContainerView]) -> Option<Shown<'a>> {
+    let own = containers
+        .iter()
+        .filter_map(|c| c.last_wake.as_ref().map(|w| (w, c)))
+        .max_by_key(|(w, _)| w.at_ms);
+    match (own, vm) {
+        (Some((w, _)), Some(v)) if v.at_ms > w.at_ms => Some(of_vm(v)),
+        (Some((w, c)), v) => Some(of_container(w, c, v)),
+        (None, v) => v.map(of_vm),
+    }
+}
+
+/// A container's own wake, with the engine's part when `vm` is the same event.
+#[must_use]
+pub fn of_container<'a>(
+    own: &'a WakeView,
+    c: &'a ContainerView,
+    vm: Option<&WakeView>,
+) -> Shown<'a> {
+    Shown {
+        wake: own,
+        woken: Some(c),
+        engine_ms: vm
+            .filter(|v| same_event(v, own, c))
+            .map(|v| v.took_ms.min(own.took_ms)),
+    }
+}
+
+fn of_vm(vm: &WakeView) -> Shown<'_> {
+    Shown {
+        wake: vm,
+        woken: None,
+        engine_ms: None,
+    }
+}
+
+/// `woke in 702 ms for a connection to :5432 · engine 431 ms, pg 271 ms`: the whole wait, what it was for, and
+/// its parts when the engine woke too. With the engine already awake there is one part and no breakdown
+/// (`woke in 271 ms for a connection to :5432`). A wake of the VM alone says its stages when `stages` is asked
+/// for (`woke in 431 ms for docker run · boot 210 · agent 120 · mounts 101`).
 #[must_use]
 pub fn line(
-    w: &WakeView,
-    woken: Option<&ContainerView>,
+    shown: &Shown<'_>,
     containers: &[ContainerView],
     inv: &Invocation,
     stages: bool,
 ) -> Line {
-    let mut l = Line::of(format!("woke in {} for ", took(w.took_ms)))
-        .bright(cause(&w.cause, woken, containers, inv));
-    if stages && !w.stages.is_empty() {
+    let w = shown.wake;
+    let l = Line::of(format!("woke in {} for ", took(w.took_ms))).bright(cause(
+        &w.cause,
+        shown.woken,
+        containers,
+        inv,
+    ));
+    if let (Some(engine), Some(own), Some(c)) = (shown.engine_ms, shown.container_ms(), shown.woken)
+    {
+        return l.dim(format!(
+            " · engine {}, {} {}",
+            took(engine),
+            c.name,
+            took(own)
+        ));
+    }
+    if stages && shown.woken.is_none() && !w.stages.is_empty() {
         let said: Vec<String> = w.stages.iter().map(|(n, ms)| format!("{n} {ms}")).collect();
-        l = l.dim(format!(" · {}", said.join(" · ")));
+        return l.dim(format!(" · {}", said.join(" · ")));
     }
     l
 }
 
-/// For a wake by a connection: when the container it woke sleeps again (`sleeps again after 5m idle`), if its
+/// For a wake by a connection (a surface with room for it, a container's page): when the container it woke sleeps again (`sleeps again after 5m idle`), if its
 /// own rule says.
 #[must_use]
-pub fn sleeps_again(
-    w: &WakeView,
-    woken: Option<&ContainerView>,
-    containers: &[ContainerView],
-) -> Option<String> {
-    let (what, id) = parts(&w.cause);
+pub fn sleeps_again(shown: &Shown<'_>, containers: &[ContainerView]) -> Option<String> {
+    let (what, id) = parts(&shown.wake.cause);
     if !what.starts_with("published port ") {
         return None;
     }
-    match woken.or_else(|| named(containers, id))?.sleep {
+    match shown.woken.or_else(|| named(containers, id))?.sleep {
         Sleep::After(secs) => Some(format!(
             "sleeps again after {} idle",
             span(u64::from(secs) * 1000)
         )),
         Sleep::Default | Sleep::Never => None,
-    }
-}
-
-/// The wake to say under the list: the freshest of the containers' own (each kept on its view) and the VM's,
-/// with the container it is the wake of, when it is one's.
-#[must_use]
-pub fn latest<'a>(
-    vm: Option<&'a WakeView>,
-    containers: &'a [ContainerView],
-) -> Option<(&'a WakeView, Option<&'a ContainerView>)> {
-    let own = containers
-        .iter()
-        .filter_map(|c| c.last_wake.as_ref().map(|w| (w, Some(c))))
-        .max_by_key(|(w, _)| w.at_ms);
-    match (own, vm) {
-        // A container woken with the VM asleep has both; its own says what a person did and the whole wait.
-        (Some(o), Some(v)) if v.at_ms > o.0.at_ms => Some((v, None)),
-        (Some(o), _) => Some(o),
-        (None, v) => v.map(|v| (v, None)),
     }
 }
 
@@ -169,140 +236,5 @@ pub fn fresh(w: &WakeView, now_ms: u64) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::container::tests::container;
-    use doze_containers_proto::control::ContainerPhase;
-
-    const DZC: Invocation = Invocation::DZC;
-
-    fn wake(cause: &str, took_ms: u64) -> WakeView {
-        WakeView {
-            cause: cause.into(),
-            took_ms,
-            stages: vec![
-                ("boot".into(), 210),
-                ("agent".into(), 120),
-                ("mounts".into(), 101),
-            ],
-            at_ms: 1_000_000,
-        }
-    }
-
-    fn pg() -> ContainerView {
-        let mut pg = container("pg", ContainerPhase::Running);
-        pg.id = "1a2b3c4d5e6f00000000".into();
-        pg.sleep = Sleep::After(300);
-        pg
-    }
-
-    /// Board cli-04: `last     woke in 431 ms for docker run · boot 210 · agent 120 · mounts 101`.
-    #[test]
-    fn a_cold_wake_by_docker_run_says_how_long_and_where_the_time_went() {
-        let w = wake("early, for docker: POST /containers/create", 431);
-        assert_eq!(
-            line(&w, None, &[], &DZC, true).plain(),
-            "woke in 431 ms for docker run · boot 210 · agent 120 · mounts 101"
-        );
-        assert_eq!(
-            line(&w, None, &[], &DZC, false).plain(),
-            "woke in 431 ms for docker run"
-        );
-    }
-
-    /// The engine's five causes of a container's own wake (doze-containers #7), in a person's words: boards cli-06
-    /// (`docker start pg`), cli-08 (a connection, and when it sleeps again) and tui (`this shell`).
-    #[test]
-    fn a_containers_own_wake_reads_as_what_a_person_did() {
-        let pg = pg();
-        let said = |c: &str| cause(c, Some(&pg), &[], &DZC);
-        assert_eq!(said("published port 5432"), "a connection to :5432");
-        assert_eq!(said("published port 5353/udp"), "a datagram to :5353/udp");
-        assert_eq!(said("exec"), "this shell");
-        assert_eq!(said("start"), "docker start pg");
-        assert_eq!(said("attach"), "docker attach pg");
-        let conn = wake("published port 5432", 702);
-        assert_eq!(
-            line(&conn, Some(&pg), &[], &DZC, false).plain(),
-            "woke in 702 ms for a connection to :5432"
-        );
-        assert_eq!(
-            sleeps_again(&conn, Some(&pg), &[]).as_deref(),
-            Some("sleeps again after 5m idle")
-        );
-        assert_eq!(sleeps_again(&wake("start", 447), Some(&pg), &[]), None);
-    }
-
-    /// The VM's wake names the container after the same words (` of <id>`), in the engine's old form too.
-    #[test]
-    fn the_vms_wake_names_the_container_it_was_for() {
-        let all = [pg()];
-        let said = |c: &str| cause(c, None, &all, &DZC);
-        assert_eq!(said("start of 1a2b3c4d5e6f"), "docker start pg");
-        assert_eq!(
-            said("published port 5432 of 1a2b3c4d5e6f"),
-            "a connection to :5432"
-        );
-        assert_eq!(
-            said("a connection to published port 5432 of 1a2b3c4d5e6f"),
-            "a connection to :5432"
-        );
-        assert_eq!(said("exec of 1a2b3c4d5e6f"), "this shell");
-        assert_eq!(
-            said("docker: POST /containers/1a2b3c4d5e6f/start"),
-            "docker start pg"
-        );
-        assert_eq!(
-            said("start of 0123456789abcdef"),
-            "docker start 0123456789ab"
-        );
-        assert_eq!(
-            sleeps_again(&wake("published port 5432 of 1a2b3c4d5e6f", 1), None, &all).as_deref(),
-            Some("sleeps again after 5m idle")
-        );
-        let d = Invocation::DOZE;
-        assert_eq!(
-            cause("control: engine.wake", None, &[], &d),
-            "doze containers wake"
-        );
-        assert_eq!(cause("control: engine.wake", None, &[], &DZC), "dzc wake");
-        assert_eq!(
-            cause("docker: GET /images/json", None, &[], &d),
-            "docker (GET /images/json)"
-        );
-        assert_eq!(cause("files of abc", None, &[], &d), "files");
-    }
-
-    #[test]
-    fn the_freshest_wake_is_the_one_said_and_it_goes_stale_after_a_minute() {
-        let mut a = pg();
-        a.last_wake = Some(wake("published port 5432", 702));
-        let vm_before = WakeView {
-            at_ms: 999_000,
-            ..wake("published port 5432 of 1a2b3c4d5e6f", 400)
-        };
-        let all = [a];
-        let (w, c) = latest(Some(&vm_before), &all).unwrap();
-        assert_eq!((w.took_ms, c.map(|c| c.name.as_str())), (702, Some("pg")));
-        let vm_after = WakeView {
-            at_ms: 2_000_000,
-            ..wake("control: engine.wake", 431)
-        };
-        let (w, c) = latest(Some(&vm_after), &all).unwrap();
-        assert_eq!((w.took_ms, c.is_none()), (431, true));
-        assert!(latest(None, &[]).is_none());
-        assert!(fresh(w, 2_000_000 + 60_000) && !fresh(w, 2_000_000 + 60_001));
-        let kind = EventKind::Wake {
-            cause: "exec".into(),
-            took_ms: 9,
-            stages: Vec::new(),
-            container: Some("pg".into()),
-        };
-        let (seen, who) = of_event(&kind, 77).unwrap();
-        assert_eq!(
-            (seen.at_ms, seen.took_ms, who.as_deref()),
-            (77, 9, Some("pg"))
-        );
-        assert!(of_event(&EventKind::ContainerRemoved { id: "x".into() }, 1).is_none());
-    }
-}
+#[path = "wake_tests.rs"]
+mod tests;

@@ -1,6 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 use super::*;
 use crate::docker::tests::docker;
+use doze_containers_proto::control::WakeView;
 use doze_containers_proto::{ErrorCode, Fault};
 
 const NOW: u64 = 1_796_374_800_000;
@@ -67,7 +68,7 @@ fn status_after_a_cold_wake() {
         now_ms: NOW,
         disk: Some(&disk),
         docker: Some(&d),
-        last: Some((&last, None)),
+        last: wake::latest(Some(&last), &[]),
         containers: &[],
         os: Os::Mac,
         inv: &Invocation::DZC,
