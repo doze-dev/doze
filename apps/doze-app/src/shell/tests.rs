@@ -30,7 +30,7 @@ pub(super) fn window<'a>(
     name: &str,
 ) -> (Source, Entity<Root>, &'a mut VisualTestContext) {
     boot(cx);
-    let src = Source::fixture(name, None).unwrap();
+    let src = Source::fixture(name, None, None).unwrap();
     src.hub.set_visible(true);
     let key = src.first.clone().unwrap();
     let start = Instant::now();
