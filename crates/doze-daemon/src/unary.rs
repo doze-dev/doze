@@ -141,6 +141,11 @@ fn paused(d: &Daemon, name: &str) -> bool {
 }
 
 pub(crate) async fn wake(d: &Daemon, name: &str) -> Result<(), Error> {
+    if name.is_empty() {
+        // No name is every one, as for sleep: the app's Wake all and the palette's "Wake everything" send it. It was
+        // refused as an undeclared instance "", so Sleep all had no way back but a wake per service.
+        return up(d, "").await;
+    }
     if paused(d, name) {
         return Err(Error::Failed(format!(
             "instance \"{name}\" is disabled (enabled = false); enable it in the config to wake it"

@@ -41,6 +41,31 @@ impl OverviewView {
         (a.busy_shown(&k), a.touched(&k).to_vec(), a.sleeping_all(&k))
     }
 
+    /// Wake everything in the stack shown (the switch over the services' switches, when all are asleep).
+    pub(crate) fn wake_all(&mut self, cx: &mut Context<Self>) {
+        if let Some((a, k)) = self.acts(cx) {
+            a.update(cx, |a, cx| a.wake_all(&k, cx));
+        }
+    }
+
+    /// Every service of the stack shown is being woken.
+    pub(super) fn waking_all(&self, cx: &gpui::App) -> bool {
+        self.acts(cx)
+            .is_some_and(|(a, k)| a.read(cx).waking_all(&k))
+    }
+
+    /// Wake all can be pressed: the stack is up and answering, nothing else is in flight, and everything is asleep.
+    pub(super) fn can_wake_all(&self, cx: &gpui::App) -> bool {
+        let (busy, _) = self.busy(cx);
+        let live = self.stack.as_ref().is_some_and(|s| s.link.is_live());
+        self.home.running
+            && self.home.asleep
+            && live
+            && busy.is_none()
+            && !self.busy_shown(cx).2
+            && !self.waking_all(cx)
+    }
+
     /// Sleep everything in the stack shown (the head's moon, its menu, `s` with no service selected).
     pub(crate) fn sleep_all(&mut self, cx: &mut Context<Self>) {
         if let Some((a, k)) = self.acts(cx) {

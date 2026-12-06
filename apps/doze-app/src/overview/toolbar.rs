@@ -77,7 +77,12 @@ pub(super) fn filter(
 /// Sleep all, at the head of the services' switches (the owner's place for it: "right above all the other toggles"):
 /// the words, then a switch the size of theirs, lined up with them, so it reads as the switch for all of them. On
 /// while anything is awake; off puts every service to sleep and the daemon stays up (`doze sleep`). It does not turn
-/// back on: the next connection wakes what it needs, so all asleep says so and waits.
+/// back on by itself: once all are asleep it reads Wake all, and a press wakes every service with what it needs
+/// (`doze wake`). A connection wakes only what it reaches, and nothing connects to a consumer told never to sleep, so
+/// without this Sleep all was a one-way street (the owner, 2026-12-06).
+/// What the switch's hover title says once everything is asleep.
+const WAKE_TITLE: &str = "Wake everything: every service, with what it needs";
+
 fn sleep_all(
     t: &Tokens,
     v: &OverviewView,
@@ -89,12 +94,15 @@ fn sleep_all(
     if state == Moon::Hidden {
         return None;
     }
+    let (waking, can_wake) = (v.waking_all(cx), v.can_wake_all(cx));
     let words = match state {
         Moon::Working => "putting all to sleep…",
+        _ if waking => "waking all…",
+        _ if can_wake => "Wake all",
         _ if v.home.asleep => doze_desk::ALL_ASLEEP,
         _ => "Sleep all",
     };
-    let mark = if state == Moon::Working {
+    let mark = if state == Moon::Working || waking {
         crate::widgets::spinner("sleep-all-spin", 13., t.cool)
     } else {
         crate::widgets::icon("icons/moon.svg", 14., t.dim).into_any_element()
@@ -118,14 +126,22 @@ fn sleep_all(
         .child(switch(
             t,
             &format!("{}/all", v.home.key),
-            !v.home.asleep && state != Moon::Working,
+            (!v.home.asleep && state != Moon::Working) || waking,
             false,
-            !ready,
+            !(ready || can_wake),
         ))
-        .tooltip(tip(MOON_TITLE))
+        .tooltip(tip(if can_wake || waking {
+            WAKE_TITLE
+        } else {
+            MOON_TITLE
+        }))
         .when(ready, |d| {
             d.cursor_pointer()
                 .on_click(cx.listener(|this, _, _, cx| this.sleep_all(cx)))
+        })
+        .when(can_wake, |d| {
+            d.cursor_pointer()
+                .on_click(cx.listener(|this, _, _, cx| this.wake_all(cx)))
         })
         .probe("sleep-all", words);
     Some(el.into_any_element())
