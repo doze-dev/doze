@@ -45,6 +45,10 @@ pub enum Cmd {
     Show(Box<Item>),
     /// Needs you, in the window.
     Bell,
+    /// The Containers tab, on a Compose project's or a lone container's row.
+    Container(String),
+    /// The Containers tab's Engine page (where the engine is slept, after its question).
+    Engine,
 }
 
 /// A stack's action from its submenu (Go: Sleep everything, Restart, Down; Up as last time, Up everything).
