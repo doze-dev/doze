@@ -97,8 +97,7 @@ impl Fixture {
             (Some(n), _) => synthetic(n),
             (None, Some((n, calls))) => medium_stack(n, calls),
             (None, None) => {
-                // `NAME-stale`: NAME's script, from a daemon that goes quiet once it has played (Go's `stale`).
-                let file = name.strip_suffix("-stale").unwrap_or(name);
+                let file = script_name(name);
                 // The Go hubs' captures, then the app's own (`fixtures/scripts`: `consoles`, built by consoles.ts).
                 let path = [scripts(), own().join("scripts")]
                     .into_iter()
@@ -110,6 +109,9 @@ impl Fixture {
                 s.verb_delay = std::time::Duration::from_millis(700);
                 // Keep streams open, as a daemon does: the page stays live.
                 s.hold = true;
+                if name.ends_with("-asleep") {
+                    all_asleep(&mut s);
+                }
                 if name.starts_with("market") {
                     // The Grid quotes the file: put market's doze.hcl where the stack says it runs from.
                     s.status.dir = seed_market(&work, s.status.loaded.to_system_time())?;
@@ -216,6 +218,23 @@ impl Drop for Fixture {
 
 /// acme: its folder in `work` with its doze.hcl (and what `doze --json status` says of it), and in `home` the project
 /// record that says it was up three days ago with api, web and db (Go devserve's `seedStopped`).
+/// The script a name plays: `NAME-stale` (a daemon gone quiet, Go's `stale`) and `NAME-asleep` (app-04) play NAME's.
+fn script_name(name: &str) -> &str {
+    name.strip_suffix("-stale")
+        .or_else(|| name.strip_suffix("-asleep"))
+        .unwrap_or(name)
+}
+
+/// The script with every service asleep and nothing more to play: a stack that is up and wakes on use.
+fn all_asleep(s: &mut Script) {
+    for i in s.status.instances.iter_mut().filter(|i| i.kind != "task") {
+        i.state = "reaped".to_owned();
+        (i.pid, i.conns, i.ram, i.cpu) = (0, 0, 0, 0.0);
+        i.holders.clear();
+    }
+    s.steps.clear();
+}
+
 fn seed_stopped(home: &Path, work: &Path) -> anyhow::Result<()> {
     let dir = work.join("acme");
     std::fs::create_dir_all(&dir).context("acme")?;
