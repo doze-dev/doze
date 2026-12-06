@@ -9,7 +9,7 @@ use doze_containers_proto::control::{ContainerPhase, ContainerView, EngineView, 
 use doze_display::Tone;
 
 /// Why a container is in its state, or what changes it: `sleeps in 4:12`, `2 connections`, `wakes on a
-/// connection`, `frozen · wakes at once`, `cannot wake: the engine is down`. Nothing when there is nothing true
+/// connection`, `frozen · wakes at once`, `cannot wake: the engine is down`, `exit code 1`. Nothing when there is nothing true
 /// to say. A countdown is said only from the engine's own `idle_since_ms`; without it the rule is said
 /// (`sleeps after 5m idle`), and a connection count only when the engine counts them.
 #[must_use]
@@ -27,7 +27,12 @@ pub fn reason(c: &ContainerView, engine: Option<&EngineView>, now_ms: u64) -> Op
         ),
         ContainerPhase::Dozing => Some("frozen · wakes at once".to_owned()),
         ContainerPhase::Running => awake_reason(c, now_ms),
-        ContainerPhase::Waking | ContainerPhase::Created | ContainerPhase::Exited => None,
+        ContainerPhase::Exited => c
+            .exit_code
+            .filter(|code| *code != 0)
+            .map(|code| format!("exit code {code}")),
+        ContainerPhase::Created => Some("never started".to_owned()),
+        ContainerPhase::Waking => None,
     }
 }
 
