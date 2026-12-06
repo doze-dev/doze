@@ -8,12 +8,16 @@
 //! (`container.list`, `engine.status`, `image.list`, `volume.list`, `disk.usage`, a dry `disk.reclaim`, and the
 //! `events` and `stats` streams), none of which wakes anything.
 
+mod ask;
 pub mod fixtures;
 mod home;
+mod needs;
 mod state;
 mod tab;
 
+pub use ask::{Ask, KEY};
 pub use home::{EngineLine, Section, fill, made_of};
+pub use needs::items;
 pub use state::{EngineState, Reach};
 pub use tab::{
     ContainerPage, EnginePage, ImagesPage, ListGroup, ListPage, Pane, SideItem, container_page,
