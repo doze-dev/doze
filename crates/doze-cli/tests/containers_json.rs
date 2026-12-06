@@ -154,9 +154,12 @@ fn every_document_is_as_written() {
     );
 }
 
-/// The length of the socket's path (as long as the sandbox's) said as {n}.
+/// What differs by machine, said one way: the length of the socket's path (as long as the sandbox's) as {n}, and
+/// the machine's own word.
 fn socket_length(s: &str) -> String {
-    s.lines()
+    // One text for every system: "this machine" is "this Mac" on a Mac (the view's tests hold both).
+    s.replace(" on this machine", " on this Mac")
+        .lines()
         .map(|l| match l.split_once(" characters (the limit is ") {
             Some((head, rest)) => format!(
                 "{}{{n}} characters (the limit is {rest}\n",
