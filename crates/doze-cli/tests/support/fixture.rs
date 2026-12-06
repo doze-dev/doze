@@ -4,16 +4,16 @@
 #![allow(dead_code)]
 
 use base64ct::Encoding as _;
+use doze_cli::Host;
 use doze_cli::registry::index::{self, Artifact, Index, Release};
 use doze_cli::registry::latest::{self, Latest};
-use doze_cli::registry::{self, Base, signed};
-use doze_cli::{Ctx, Host, Terminals};
+use doze_cli::registry::signed;
 use ed25519_dalek::{Signer, SigningKey};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::time::{Duration, SystemTime};
+use std::time::SystemTime;
 
 /// The conformance fixture's private key (PKCS#8 DER, base64): its last 32 bytes are the seed. A throwaway that has
 /// never signed a release (doze-registry scripts/testdata/conformance/fixture.json says so).
@@ -243,6 +243,10 @@ pub(crate) struct FakeHost {
     pub apps: Vec<PathBuf>,
     /// What the person types, a line per question asked (`read_line`); none left: the input ended.
     pub answers: RefCell<std::collections::VecDeque<String>>,
+    /// `@ privileged-runs`: root's scripts run by `/bin/sh` as this user (every path in them under the sandbox).
+    pub run_scripts: bool,
+    /// What lives as long as the host (a scripted containers engine).
+    pub keep: RefCell<Vec<Box<dyn std::any::Any>>>,
     /// The program `up` starts as the daemon (`None`: nothing is started).
     pub daemon_exe: Option<PathBuf>,
     /// The person's own doze home (`None`: none, never the real one).
@@ -316,11 +320,12 @@ impl Host for FakeHost {
         self.interrupt.clone()
     }
     fn setup_paths(&self) -> doze_names::setup::Paths {
-        doze_names::setup::Paths::under(
-            self.system
-                .as_deref()
-                .unwrap_or(std::path::Path::new("/nonexistent/doze-test-root")),
-        )
+        doze_names::setup::Paths::under(&self.system_file("/"))
+    }
+    fn system_file(&self, path: &str) -> PathBuf {
+        let root = self.system.clone();
+        root.unwrap_or_else(|| "/nonexistent/doze-test-root".into())
+            .join(path.trim_start_matches('/'))
     }
     fn privileged(
         &self,
@@ -335,6 +340,9 @@ impl Host for FakeHost {
             .push((plan.as_user_before.clone(), plan.as_user.clone()));
         if let Some(r) = self.refuse.clone() {
             return Err(r);
+        }
+        if self.run_scripts {
+            fixture_run::run_as_root_here(&plan.script)?;
         }
         // A stand-in keychain on this thread takes the plan as macOS would (tests/trust_table.rs).
         let applied = doze_names::trust_store::fake::with(|s| {
@@ -376,74 +384,8 @@ impl Host for FakeHost {
     }
 }
 
-/// What one in-process run printed and how it ended.
-pub(crate) struct Ran {
-    pub code: u8,
-    pub stdout: String,
-    pub stderr: String,
-}
-
-/// Runs `args` in-process in the sandbox with the fixture registry (or none answering when `online` is false).
-pub(crate) fn run(
-    sb: &Sandbox,
-    host: &FakeHost,
-    term: Terminals,
-    online: bool,
-    args: &[&str],
-) -> Ran {
-    run_in(sb, host, term, online, &sb.project(), args)
-}
-
-/// [`run`], in the folder `cwd`.
-#[allow(dead_code)]
-pub(crate) fn run_in(
-    sb: &Sandbox,
-    host: &FakeHost,
-    term: Terminals,
-    online: bool,
-    cwd: &Path,
-    args: &[&str],
-) -> Ran {
-    let (mut out, mut err) = (Vec::new(), Vec::new());
-    let bases = if online {
-        vec![Base::Dir(sb.registry())]
-    } else {
-        vec![Base::Dir(sb.root.join("unreachable"))]
-    };
-    let key = signed::parse_key(&base64ct::Base64::encode_string(
-        test_key().verifying_key().as_bytes(),
-    ))
-    .unwrap();
-    let mut ctx = Ctx {
-        host,
-        out: &mut out,
-        err: &mut err,
-        term,
-        home: sb.home(),
-        cwd: cwd.to_path_buf(),
-        registry: registry::Config {
-            bases,
-            key,
-            budget: Duration::from_secs(3),
-        },
-        now: host.now(),
-    };
-    let argv = std::iter::once("doze")
-        .chain(args.iter().copied())
-        .map(Into::into)
-        .collect();
-    // The keychain is a stand-in, empty unless the test put one in: no run asks the real one.
-    let stand_in = !doze_names::trust_store::fake::active();
-    if stand_in {
-        doze_names::trust_store::fake::install(doze_names::trust_store::fake::Store::default());
-    }
-    let code = doze_cli::run(argv, &mut ctx).code();
-    if stand_in {
-        doze_names::trust_store::fake::take();
-    }
-    Ran {
-        code,
-        stdout: String::from_utf8_lossy(&out).into_owned(),
-        stderr: String::from_utf8_lossy(&err).into_owned(),
-    }
-}
+// In-process runs (`run`, `run_in`, `run_dzc`, `Ran`): a file of its own, for the 450-line limit (xtask lint-size).
+#[path = "fixture_run.rs"]
+mod fixture_run;
+#[allow(unused_imports)] // WHY: each test binary uses some of them
+pub(crate) use fixture_run::{Ran, run, run_dzc, run_in};

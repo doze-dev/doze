@@ -1,0 +1,36 @@
+# Storyboard cli-10 and docker-05 (tests/fixtures/engine/doctor.ndjson): the quick checks start nothing and pass with
+# the engine asleep; the full run adds the three real tests (a pull, a name lookup in a container, a published port).
+# Here the engine refuses the published port, so the verdict says how many passed and the exit code is 1.
+@ unix
+@ engine doctor
+@ now 2026-12-04T09:00:00Z
+@ env PATH={sandbox}/bin
+@ exe bin/docker
+@ no-json
+
+$ doze containers doctor --quick
+exit 0
+stdout:
+|   ✓  engine          answers at {sandbox}/run/engine.sock · asleep
+|   !  program         doze-containersd is not beside this program (Doze.app's Resources, or libexec/doze-containers)
+|                      the host's checks were not made
+|   ✓  socket path     {n} characters (the limit is 103)
+|   ✓  docker          {sandbox}/bin/docker · not pointed here yet
+|   !  default socket  {sandbox}/system/var/run/docker.sock is free
+|                      IDEs and test libraries look there · doze containers default
+
+$ doze containers doctor
+exit 1
+stdout:
+|   ✓  engine          answers at {sandbox}/run/engine.sock · asleep
+|   !  program         doze-containersd is not beside this program (Doze.app's Resources, or libexec/doze-containers)
+|                      the host's checks were not made
+|   ✓  socket path     {n} characters (the limit is 103)
+|   ✓  docker          {sandbox}/bin/docker · not pointed here yet
+|   !  default socket  {sandbox}/system/var/run/docker.sock is free
+|                      IDEs and test libraries look there · doze containers default
+|   ✓  pull            busybox:1.37 from Docker Hub in {time}
+|   ✓  name lookup     a container resolved registry-1.docker.io
+|   ✗  published port  127.0.0.1:{port} did not answer
+|                      pid 812 (postgres) holds the port · stop that, or publish another port
+|   Partial: 5 of 8 checks passed. Exit 1

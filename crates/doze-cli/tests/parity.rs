@@ -23,6 +23,8 @@ const META: &[&str] = &[
     "help",
     "update",
     "bug",
+    // The containers engine's noun group: its verbs are held to the engine's ops by `engine_ops` below.
+    "containers",
 ];
 
 #[test]
@@ -59,5 +61,163 @@ fn every_verb_is_a_command_and_every_command_a_verb() {
             "command {:?} is not in the verb table",
             c.get_name()
         );
+    }
+}
+
+/// The engine's control ops (control protocol 1, `doze-containers-client`) and the commands: every op a person can
+/// trigger from the app has a `doze containers` command (DESIGN §1, principle 1). The match has no wildcard, so an op
+/// added to the protocol does not compile here until it is given a command or a reason it has none.
+#[cfg(unix)]
+mod engine_ops {
+    use super::*;
+    use doze_containers_client::StreamTicket;
+    use doze_containers_client::control::{Create, Exec, Op, Sleep};
+
+    fn command_for(op: &Op) -> Result<&'static [&'static str], &'static str> {
+        match op {
+            Op::EngineStatus => Ok(&["containers status"]),
+            Op::EngineWake => Ok(&["containers wake", "containers start"]),
+            Op::EngineStop { .. } => Ok(&["containers stop", "containers sleep"]),
+            Op::Events { .. } => Ok(&["containers status"]),
+            Op::ContainerList => Ok(&["containers"]),
+            Op::DiskUsage => Ok(&["containers disk"]),
+            Op::DiskReclaim { .. } => Ok(&["containers clean"]),
+            Op::Stats { .. } => Err("read by the live view (`top`, track C1); not a verb"),
+            Op::Cancel { .. } | Op::StreamResize { .. } => Err("protocol plumbing"),
+            Op::ImagePull { .. }
+            | Op::ImageList
+            | Op::ImageRemove { .. }
+            | Op::ContainerCreate(_)
+            | Op::ContainerStart { .. }
+            | Op::ContainerStop { .. }
+            | Op::ContainerSignal { .. }
+            | Op::ContainerRemove { .. }
+            | Op::ContainerInspect { .. }
+            | Op::ContainerLogs { .. }
+            | Op::ContainerExec(_)
+            | Op::ContainerAttach { .. }
+            | Op::VolumeCreate { .. }
+            | Op::VolumeList
+            | Op::VolumeRemove { .. } => {
+                Err("Docker's verbs stay Docker's (`docker run/ps/rm/pull/…`, DESIGN §2)")
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_lines)] // WHY: one line per op of the protocol, kept as one list
+    fn every_op() -> Vec<Op> {
+        let c = || "c".to_owned();
+        vec![
+            Op::Cancel { target: 1 },
+            Op::EngineStatus,
+            Op::EngineWake,
+            Op::EngineStop {
+                force: false,
+                exit: false,
+            },
+            Op::Stats { interval_ms: None },
+            Op::Events { since: None },
+            Op::ImagePull {
+                reference: c(),
+                platform: None,
+            },
+            Op::ImageList,
+            Op::ImageRemove { image: c() },
+            Op::ContainerCreate(Box::new(Create {
+                name: None,
+                image: c(),
+                request: Default::default(),
+                sleep: Sleep::Default,
+                stack: None,
+                auto_remove: false,
+            })),
+            Op::ContainerStart { container: c() },
+            Op::ContainerStop {
+                container: c(),
+                grace_secs: None,
+            },
+            Op::ContainerSignal {
+                container: c(),
+                signal: c(),
+            },
+            Op::ContainerRemove {
+                container: c(),
+                force: false,
+                volumes: false,
+            },
+            Op::ContainerList,
+            Op::ContainerInspect { container: c() },
+            Op::ContainerLogs {
+                container: c(),
+                follow: false,
+                tail: None,
+            },
+            Op::ContainerExec(Box::new(Exec {
+                container: c(),
+                argv: vec![],
+                env: vec![],
+                user: None,
+                working_dir: None,
+                tty: false,
+            })),
+            Op::ContainerAttach { container: c() },
+            Op::StreamResize {
+                stream: StreamTicket(c()),
+                cols: 80,
+                rows: 24,
+            },
+            Op::VolumeCreate {
+                name: c(),
+                labels: Default::default(),
+            },
+            Op::VolumeList,
+            Op::VolumeRemove { name: c() },
+            Op::DiskUsage,
+            Op::DiskReclaim {
+                dry_run: false,
+                volumes: false,
+            },
+        ]
+    }
+
+    #[test]
+    fn every_engine_op_a_person_triggers_is_a_command() {
+        let root = Cli::command();
+        let mut verbs = BTreeSet::new();
+        for op in every_op() {
+            let Ok(commands) = command_for(&op) else {
+                continue;
+            };
+            for line in commands {
+                let mut cmd = &root;
+                for word in line.split(' ') {
+                    cmd = cmd
+                        .find_subcommand(word)
+                        .unwrap_or_else(|| panic!("{op:?}: `doze {line}` is not a command"));
+                }
+                verbs.insert(*line);
+            }
+        }
+        // And back: every `doze containers` verb is one of those, or says what it is instead.
+        let extra = [
+            "doctor",
+            "logs",
+            "env",
+            "shell-init",
+            "default",
+            "context",
+            "install",
+            "uninstall",
+            // The live view (track C1) reads `stats`; until it is built the word answers that it is not.
+            "top",
+        ];
+        let containers = root.find_subcommand("containers").unwrap();
+        for sub in containers.get_subcommands() {
+            let line = format!("containers {}", sub.get_name());
+            assert!(
+                verbs.contains(line.as_str()) || extra.contains(&sub.get_name()),
+                "`doze {line}` triggers no engine op and is not listed as a local command"
+            );
+        }
     }
 }

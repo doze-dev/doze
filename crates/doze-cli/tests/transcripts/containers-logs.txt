@@ -1,0 +1,24 @@
+# The engine's own log, from its two segments (engine.log.1, then engine.log), with the engine not running.
+@ unix
+@ file home/containers/logs/engine.log.1 2026-12-04T08:00:00.001Z doze-containersd 0.1.0: starting, pid 4100\n2026-12-04T08:00:01.250Z the VM woke in 412 ms (boot 300, agent 80, mounts 32)\n
+@ file home/containers/logs/engine.log 2026-12-04T08:30:00.000Z the VM is asleep (warm window over)\n2026-12-04T08:30:30.000Z idle: exiting\n
+@ no-json
+
+$ doze containers logs
+exit 0
+stdout:
+| 2026-12-04T08:00:00.001Z doze-containersd 0.1.0: starting, pid 4100
+| 2026-12-04T08:00:01.250Z the VM woke in 412 ms (boot 300, agent 80, mounts 32)
+| 2026-12-04T08:30:00.000Z the VM is asleep (warm window over)
+| 2026-12-04T08:30:30.000Z idle: exiting
+
+$ doze containers logs -n 1
+exit 0
+stdout:
+| 2026-12-04T08:30:30.000Z idle: exiting
+
+$ doze containers logs -o json -n 2
+exit 0
+stdout:
+| {"at":"2026-12-04T08:30:00.000Z","kind":"LogLine","schema":"doze/v2","source":"engine","text":"the VM is asleep (warm window over)"}
+| {"at":"2026-12-04T08:30:30.000Z","kind":"LogLine","schema":"doze/v2","source":"engine","text":"idle: exiting"}

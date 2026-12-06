@@ -53,6 +53,9 @@ doze-fetch = { path = "../doze-fetch", default-features = false }
 doze-detect = { path = "../doze-detect" }
 # `doze __daemon`: the daemon is this binary, as Go's was.
 doze-daemon = { path = "../doze-daemon" }
+# `doze containers …`: the commands of Doze Containers, the same library `dzc` is built from. It speaks to the engine
+# over its control protocol (doze-containers-client) and never links it (weighed in docs/port/weight.md).
+doze-containers-cli = { path = "../doze-containers-cli" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # The registry's signatures (the index, each artifact, the release file): verify only, with the key built in.
@@ -65,6 +68,9 @@ base64ct = { version = "1", features = ["alloc"] }
 [dev-dependencies]
 # The stand-in keychain the trust state table runs every plan against (never the real one).
 doze-names = { path = "../doze-names", features = ["setup", "fake-store"] }
+# tests/parity.rs holds every op of the engine's control protocol to a `doze containers` command (or a reason it has
+# none). Already in the tree: doze-containers-cli links it.
+doze-containers-client = { path = "../doze-containers-client" }
 # The app's model of a repair (its steps, what each asks), held to what the CLI says (tests/trust_table.rs).
 doze-desk = { path = "../doze-desk" }
 ed25519-dalek = { version = "3", default-features = false, features = [] }

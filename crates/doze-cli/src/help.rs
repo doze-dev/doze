@@ -17,15 +17,17 @@ pub const GROUPS: &[(&str, &[&str])] = &[
         "Set up and edit",
         &["init", "add", "lint", "fmt", "doctor", "dns-setup", "trust"],
     ),
+    ("Containers", &["containers"]),
     ("The app", &["open"]),
     ("Modules and the lockfile", &["modules"]),
     ("Other", &["version", "update", "bug", "completion", "help"]),
 ];
 
 const INTRO: &str = "\
-doze runs real local services without Docker: Postgres, MariaDB, Valkey, Kvrocks,
-FerretDB, Temporal, Kafka and the whole local AWS. Each wakes on its first
-connection and sleeps when it is idle.
+doze runs real local services and your containers, side by side: stacks of
+Postgres, MariaDB, Valkey, Kvrocks, FerretDB, Temporal, Kafka and the whole local
+AWS, and the containers any docker client starts on its engine. Each wakes on its
+first connection and sleeps when it is idle.
 
 `doze` alone opens the app; over SSH it is the dash, and piped it prints the
 status table. Everything the app does is also a command here, for scripts,

@@ -1,0 +1,27 @@
+[package]
+name = "doze-containers-cli"
+version = "0.0.0"
+description = "The commands of Doze Containers as a library: the arguments and run() behind both `dzc` (doze-containers on its own) and `doze containers`, with everything they touch passed in"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# What is said, and how it reads: every word a command prints comes from here.
+doze-containers-view = { path = "../doze-containers-view" }
+# The engine over its control protocol; never the engine itself.
+doze-containers-client = { path = "../doze-containers-client" }
+# doctor's real tests make a container: its request and port mapping.
+doze-runspec = { path = "../doze-runspec" }
+# The same clap, with the same features, as the doze CLI that embeds these commands.
+clap = { version = "4", default-features = false, features = ["std", "derive", "help", "usage", "error-context", "suggestions", "string"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# The Docker context's folder is the sha256 of its name; an engine download is checked against checksums.txt.
+sha2 = "0.11"
+hex = "0.4"

@@ -1,0 +1,74 @@
+{
+  "items": [
+    {
+      "createdAt": "2026-12-04T04:00:00Z",
+      "dockerState": "running",
+      "id": "7067000000000000000000000000000000000000000000000000000000000000",
+      "image": "postgres:17",
+      "imageDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "kind": "Container",
+      "lastMemoryBytes": 67108864,
+      "name": "pg",
+      "ports": [
+        {
+          "container": 5432,
+          "host": 5432,
+          "proto": "tcp"
+        }
+      ],
+      "sleep": {
+        "afterMs": 300000,
+        "mode": "after"
+      },
+      "sleptAt": "2026-12-04T06:55:00Z",
+      "startedAt": "2026-12-04T04:00:00Z",
+      "state": "asleep",
+      "wakes": 3
+    },
+    {
+      "createdAt": "2026-12-04T04:00:00Z",
+      "dockerState": "running",
+      "hostname": "web.shop.doze",
+      "id": "73686f702d7765622d3100000000000000000000000000000000000000000000",
+      "image": "node:22-alpine",
+      "imageDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "kind": "Container",
+      "memoryBytes": 123731968,
+      "name": "shop-web-1",
+      "ports": [
+        {
+          "container": 3000,
+          "host": 3000,
+          "proto": "tcp"
+        }
+      ],
+      "project": "shop",
+      "sleep": {
+        "mode": "default"
+      },
+      "startedAt": "2026-12-04T08:19:00Z",
+      "state": "awake",
+      "wakes": 0
+    },
+    {
+      "createdAt": "2026-12-04T04:00:00Z",
+      "dockerState": "running",
+      "id": "73686f702d776f726b65722d3100000000000000000000000000000000000000",
+      "image": "node:22-alpine",
+      "imageDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "kind": "Container",
+      "memoryBytes": 47185920,
+      "name": "shop-worker-1",
+      "ports": [],
+      "project": "shop",
+      "sleep": {
+        "mode": "default"
+      },
+      "startedAt": "2026-12-04T08:19:00Z",
+      "state": "awake",
+      "wakes": 0
+    }
+  ],
+  "kind": "List",
+  "schema": "doze/v2"
+}

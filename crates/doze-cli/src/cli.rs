@@ -17,7 +17,7 @@ use std::time::Duration;
 #[command(
     name = "doze",
     disable_version_flag = true,
-    about = "Real local services without Docker: each wakes on its first connection and sleeps when idle",
+    about = "Real local services and containers, side by side: each wakes on its first connection and sleeps when idle",
     args_conflicts_with_subcommands = false
 )]
 pub struct Cli {
@@ -72,6 +72,11 @@ pub enum Cmd {
     Env(Env),
     /// Run a command with the stack up (with --env, its variables set)
     Run(Run),
+
+    // Containers
+    /// Containers and the engine that runs them: the list, its state, the Docker socket (alias cs)
+    #[command(visible_alias = "cs", override_help = crate::cmd::containers::help())]
+    Containers(doze_containers_cli::args::Containers),
 
     // One service
     /// Wake services now, with what they depend on (no name: everything)
@@ -158,7 +163,18 @@ pub enum Cmd {
     #[command(after_help = examples::COMPLETION)]
     Completion(Completion),
 
+    /// `doze engine …` was the proposal's name for `doze containers …`: answered with the right one.
+    #[command(name = "engine", hide = true)]
+    Engine(EngineWord),
+
     /// The background refresh: the release file and module documentation, within the network budget.
     #[command(name = "__refresh", hide = true)]
     Refresh(Refresh),
+}
+
+/// `doze engine …`: never shipped; the noun is `doze containers`.
+#[derive(Debug, clap::Args)]
+pub struct EngineWord {
+    #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+    pub rest: Vec<String>,
 }

@@ -1,0 +1,8 @@
+{"hello": {"proto": 1, "version": "0.1.0"}}
+{"on": "engine.status", "frames": [{"ok": {"engine": {"vm": "asleep", "footprint_bytes": 0, "running": 0, "version": "0.1.0", "wakes_in_ms": 410, "since_ms": 1796367300000}}}], "repeat": true}
+{"on": "container.list", "frames": [{"ok": {"containers": []}}], "repeat": true}
+{"on": "disk.usage", "frames": [{"ok": {"disk": {"images_bytes": 10307921510, "containers_bytes": 524288000, "volumes_bytes": 3758096384, "build_cache_bytes": 0, "logs_bytes": 12582912, "reclaimable_bytes": 0}}}], "repeat": true}
+{"on": "engine.wake", "frames": [{"ok": {"engine": {"vm": "awake", "footprint_bytes": 146800640, "running": 0, "version": "0.1.0", "warm_bytes": 146800640, "wakes_in_ms": 410, "since_ms": 1796374800000}}}]}
+{"on": "events", "frames": [{"ok": {"done": {}}}, {"event": {"seq": 1, "at_ms": 1796374800100, "event": "engine", "vm": "waking", "footprint_bytes": 0, "running": 0, "version": "0.1.0", "step": "boot", "wakes_in_ms": 410, "since_ms": 1796374800000}}, {"event": {"seq": 2, "at_ms": 1796374800200, "event": "engine", "vm": "waking", "footprint_bytes": 0, "running": 0, "version": "0.1.0", "step": "boot", "wakes_in_ms": 410, "since_ms": 1796374800000}}, {"event": {"seq": 3, "at_ms": 1796374800300, "event": "engine", "vm": "awake", "footprint_bytes": 146800640, "running": 0, "version": "0.1.0", "warm_bytes": 146800640, "wakes_in_ms": 410, "since_ms": 1796374800000}}, {"end": {}}]}
+{"on": "engine.stop", "frames": [{"err": {"code": "unchanged", "message": "the VM is asleep already"}}]}
+{"on": "disk.reclaim", "frames": [{"ok": {"reclaimed": {"dry_run": true, "images": [], "bytes": 0}}}]}

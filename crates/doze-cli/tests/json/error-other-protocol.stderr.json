@@ -1,0 +1,11 @@
+{
+  "error": {
+    "code": "machine",
+    "exit": 10,
+    "fix": "doze containers install",
+    "id": "DZ0410",
+    "message": "the engine at {sandbox}/run/engine.sock speaks control protocol 2 and this client 1: they come from different versions of Doze"
+  },
+  "kind": "Error",
+  "schema": "doze/v2"
+}

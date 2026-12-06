@@ -1616,6 +1616,8 @@ dependencies = [
  "clap",
  "clap_complete",
  "doze-config",
+ "doze-containers-cli",
+ "doze-containers-client",
  "doze-control",
  "doze-daemon",
  "doze-desk",
@@ -1655,6 +1657,20 @@ dependencies = [
  "serde_json",
  "sha2 0.11.1",
  "tokio",
+]
+
+[[package]]
+name = "doze-containers-cli"
+version = "0.0.0"
+dependencies = [
+ "clap",
+ "doze-containers-client",
+ "doze-containers-view",
+ "doze-runspec",
+ "hex",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
 ]
 
 [[package]]

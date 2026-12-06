@@ -26,6 +26,8 @@ pub struct Mode {
     pub quiet: bool,
     pub color_out: bool,
     pub color_err: bool,
+    /// `--no-color`, as it was given (a command that paints for itself, `doze containers`, is told).
+    pub no_color: bool,
     pub yes: bool,
     pub timeout: Duration,
     pub config: Option<PathBuf>,
@@ -41,6 +43,7 @@ impl Mode {
             quiet: false,
             color_out: false,
             color_err: color(ctx, ctx.term.stderr, false),
+            no_color: false,
             yes: false,
             timeout: Duration::from_secs(300),
             config: None,
@@ -56,6 +59,7 @@ impl Mode {
             quiet: g.quiet,
             color_out: color(ctx, ctx.term.stdout, g.no_color),
             color_err: color(ctx, ctx.term.stderr, g.no_color),
+            no_color: g.no_color,
             yes: g.yes || ctx.var("DOZE_YES").as_deref() == Some("1"),
             timeout: g.timeout,
             config: g.config.clone(),
@@ -67,6 +71,14 @@ impl Mode {
                 "--json and -q ask for opposite things",
             )
             .fix("pick one: --json for a program, -q for the exit code alone"));
+        }
+        if g.json && matches!(cmd, Some(Cmd::Containers(_))) {
+            // The frozen v1 envelope stays with the commands it was published for; new commands speak v2 only.
+            return Err(Diagnostic::new(
+                ids::NO_JSON,
+                "doze containers prints the doze/v2 contract, not the --json (doze/v1) envelope",
+            )
+            .fix("use -o json"));
         }
         if g.json && !capable {
             return Err(
@@ -100,7 +112,14 @@ pub(crate) fn json_capable(cmd: Option<&Cmd>) -> bool {
     }
     !matches!(
         cmd,
-        None | Some(Cmd::Run(_) | Cmd::Connect(_) | Cmd::Completion(_) | Cmd::Refresh(_))
+        None | Some(
+            Cmd::Run(_)
+                | Cmd::Connect(_)
+                | Cmd::Completion(_)
+                | Cmd::Refresh(_)
+                | Cmd::Containers(_)
+                | Cmd::Engine(_)
+        )
     )
 }
 
@@ -150,6 +169,15 @@ pub(crate) fn finish(
         Ok(d) => (Some(d.view), d.problem),
         Err(d) => (None, Some(d)),
     };
+    if let Some(View::Exited(code)) = view {
+        // The command printed its own result and errors; only its exit code is left to give.
+        let _ = ctx.out.flush();
+        return if code == 0 {
+            Exit::Ok
+        } else {
+            Exit::Child(code)
+        };
+    }
     let exit = problem.as_ref().map_or(Exit::Ok, Diagnostic::exit);
     if mode.json {
         // A stream wrote its own lines and its end line; nothing follows it.

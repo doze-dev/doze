@@ -19,6 +19,9 @@ pub enum View {
     Silent,
     /// Already written as it happened (`logs -f`, `status -w`): nothing more, and no envelope after NDJSON.
     Streamed,
+    /// Printed in full, errors included, by a command that is a library of its own (`doze containers …`): nothing
+    /// more is written, and this is the process exit code.
+    Exited(u8),
     /// A page was opened in the browser.
     Opened(String),
     Version(version::Info),
@@ -58,7 +61,7 @@ impl View {
     pub(crate) fn human(&self, p: Paint) -> String {
         match self {
             View::Raw(s) => s.clone(),
-            View::Silent | View::Streamed | View::Verbs(_) => String::new(),
+            View::Silent | View::Streamed | View::Exited(_) | View::Verbs(_) => String::new(),
             View::Opened(url) => format!("→ opened {url} in your browser\n"),
             View::Console(c) => c.human(),
             View::Env(e) => e.human(p),
@@ -90,7 +93,10 @@ impl View {
 
     /// Whether the envelope carries no `data` for it.
     pub(crate) fn is_empty(&self) -> bool {
-        matches!(self, View::Raw(_) | View::Silent | View::Streamed)
+        matches!(
+            self,
+            View::Raw(_) | View::Silent | View::Streamed | View::Exited(_)
+        )
     }
 }
 
@@ -109,7 +115,7 @@ struct DryRun<'a> {
 impl Serialize for View {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         match self {
-            View::Raw(_) | View::Silent | View::Streamed => s.serialize_none(),
+            View::Raw(_) | View::Silent | View::Streamed | View::Exited(_) => s.serialize_none(),
             View::Opened(url) => Opened { opened: url }.serialize(s),
             View::Console(c) => c.serialize(s),
             View::Env(e) => e.serialize(s),

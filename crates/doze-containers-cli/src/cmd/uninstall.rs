@@ -1,0 +1,126 @@
+//! `uninstall [--delete-data] [--force] [--dry-run]` on Linux: the package removed by its manager, a script install
+//! by its own uninstaller, in one privileged script. Containers that are awake end with the engine, so it asks
+//! first (or `--force`); the data goes only when asked, with the word typed (or `-y --force`). `--dry-run` says
+//! what would go and what would stay (the script is in the document).
+
+use super::install::{done, done_lines, not_linux, present};
+use super::install_plan::{self as plan, DATA, GROUP, PACKAGE, PREFIX};
+use super::{Run, default};
+use crate::args::UninstallEngine;
+use crate::out::Outcome;
+use crate::place::{Conn, Place};
+use doze_containers_client::control::{Answer, Op};
+use doze_containers_view::install::{self as words, Kept};
+use doze_containers_view::problem::{Problem, codes};
+use doze_containers_view::{Os, container, disk};
+use serde_json::json;
+
+pub(crate) fn uninstall(x: &mut Run<'_, '_>, a: &UninstallEngine) -> Outcome {
+    if !cfg!(target_os = "linux") {
+        return Err(not_linux("uninstall", x.inv));
+    }
+    let now = present(x);
+    if now.none() {
+        return Err(Problem::new(
+            codes::NOTHING_TO_DO,
+            format!(
+                "Doze Containers is not installed here (no {PACKAGE} package, nothing in {})",
+                plan::lib(PREFIX)
+            ),
+        ));
+    }
+    if now.script.is_some() && !now.uninstaller {
+        return Err(Problem::new(
+            codes::ENGINE_MACHINE,
+            format!(
+                "the engine in {} was installed without its uninstaller (a development install)",
+                plan::lib(PREFIX)
+            ),
+        )
+        .note("an engine tarball's own doze-containers/uninstall.sh removes it")
+        .fix("sudo sh doze-containers/uninstall.sh   (from the tarball it came from, or any release's)"));
+    }
+    let (awake, kept) = engine_now(x);
+    let script = plan::uninstall_script(&now, a.delete_data, PREFIX);
+    let fields = |did: &str| {
+        json!({"package": now.package.as_ref().map(|(pm, v)| json!({"manager": pm.name(), "version": v})),
+            "script": now.script.is_some(), "deleteData": a.delete_data, "stops": awake, "did": did,
+            "dryRun": a.dry_run, "rootScript": a.dry_run.then_some(script.as_str())})
+    };
+    if a.dry_run {
+        let lines = words::uninstall_preview(awake.len(), &kept, a.delete_data, Os::here(), x.inv);
+        return Ok(done_lines(lines, crate::out::object(fields("uninstall"))));
+    }
+    agreed(x, a, &awake)?;
+    x.io.host.privileged("remove Doze Containers", &script)?;
+    let mut said = if a.delete_data {
+        format!("removed Doze Containers; its data and the {GROUP} group are gone")
+    } else {
+        format!(
+            "removed Doze Containers; its data stays in {DATA} ({} removes it)",
+            x.inv.cmd("uninstall --delete-data")
+        )
+    };
+    if default::record_path(&x.io.home).exists() {
+        said.push_str(&format!(
+            "; /var/run/docker.sock still points at it: {}",
+            x.inv.cmd("default --undo")
+        ));
+    }
+    Ok(done(said, None, crate::out::object(fields("removed"))))
+}
+
+/// The two questions: stopping the containers that are awake, then deleting the data. `Ok` when both are answered
+/// yes (or not needed).
+fn agreed(x: &mut Run<'_, '_>, a: &UninstallEngine, awake: &[String]) -> Result<(), Problem> {
+    if !awake.is_empty() && !(a.force || x.mode.yes) {
+        let (lines, question) = words::stop_ask(awake);
+        match x.confirm(&lines, &question) {
+            Some(true) => {}
+            Some(false) => return Err(Problem::declined("nothing removed")),
+            None => return Err(words::containers_awake(awake.len(), x.inv)),
+        }
+    }
+    if !a.delete_data || (x.mode.yes && a.force) {
+        return Ok(());
+    }
+    let (lines, question) = words::delete_ask(DATA);
+    match x.typed(&lines, &question, words::DELETE_WORD) {
+        Some(true) => Ok(()),
+        Some(false) => Err(Problem::declined("nothing removed")),
+        None => Err(words::delete_needs_typing(x.inv)),
+    }
+}
+
+/// The containers awake now, by name, and what the data holds; nothing when no engine answers. Asked even when no
+/// daemon runs (the socket then starts one, which the uninstall stops a moment later): on Linux the agent keeps
+/// containers running after an idle daemon exits, so no daemon does not mean no containers.
+fn engine_now(x: &Run<'_, '_>) -> (Vec<String>, Kept) {
+    let place = Place::of(x.io);
+    let mut kept = Kept {
+        data: DATA.to_owned(),
+        ..Kept::default()
+    };
+    let Ok(mut conn) = Conn::open(x, &place) else {
+        return (Vec::new(), kept);
+    };
+    let awake = conn
+        .containers()
+        .map(|cs| {
+            cs.into_iter()
+                .filter(container::is_awake)
+                .map(|c| c.name)
+                .collect()
+        })
+        .unwrap_or_default();
+    kept.bytes = conn.disk().ok().map(|d| disk::total(&d));
+    kept.images = match conn.try_call(Op::ImageList) {
+        Ok(Answer::Images(i)) => Some(i.len()),
+        _ => None,
+    };
+    kept.volumes = match conn.try_call(Op::VolumeList) {
+        Ok(Answer::Volumes(v)) => Some(v.len()),
+        _ => None,
+    };
+    (awake, kept)
+}

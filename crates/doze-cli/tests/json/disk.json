@@ -1,0 +1,15 @@
+{
+  "buildCacheBytes": 0,
+  "containersBytes": 524288000,
+  "imageCount": 5,
+  "imagesBytes": 10307921510,
+  "kind": "Disk",
+  "logsBytes": 12582912,
+  "reclaimableBytes": 6120328397,
+  "schema": "doze/v2",
+  "totalBytes": 14602888806,
+  "unusedImagesBytes": 147429785,
+  "unusedVolumeCount": 1,
+  "volumeCount": 2,
+  "volumesBytes": 3758096384
+}

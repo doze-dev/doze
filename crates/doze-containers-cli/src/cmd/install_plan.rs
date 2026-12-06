@@ -1,0 +1,243 @@
+//! What `install` and `uninstall` decide, apart from asking the machine: which file a release
+//! offers for this machine, its line in `checksums.txt`, whether an install is refused, and root's one script
+//!. Pure, so it is tested on any machine.
+
+use doze_containers_view::Invocation;
+use doze_containers_view::problem::{Problem, codes};
+
+/// Where a script install puts the engine: never where a package manager owns files.
+pub(crate) const PREFIX: &str = "/usr/local";
+/// The group whose members may use the engine's socket.
+pub(crate) const GROUP: &str = "doze-containers";
+/// The engine's package name (deb and rpm).
+pub(crate) const PACKAGE: &str = "doze-containers";
+/// The engine's data: images, volumes, containers' layers and logs.
+pub(crate) const DATA: &str = "/var/lib/doze-containers";
+
+/// A script install's programs directory under `prefix`.
+pub(crate) fn lib(prefix: &str) -> String {
+    format!("{prefix}/lib/doze-containers")
+}
+
+/// The package managers whose packages the release carries.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Pm {
+    Deb,
+    Rpm,
+}
+
+impl Pm {
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Pm::Deb => "apt",
+            Pm::Rpm => "dnf",
+        }
+    }
+}
+
+/// What a release offers this machine: the engine's package (when `doze` came from one) or its tarball.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Kind {
+    Package(Pm),
+    Tarball,
+}
+
+/// The engine as it is on this machine now.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Present {
+    /// The package and its version.
+    pub package: Option<(Pm, String)>,
+    /// A script install's release (its `RELEASE` file); `Some("")` when the file is missing or empty.
+    pub script: Option<String>,
+    /// Whether the socket unit is enabled.
+    pub enabled: bool,
+    /// A script install keeps its `uninstall.sh` beside its programs (every release's does; a development install
+    /// from before 2026-12-04 may not).
+    pub uninstaller: bool,
+}
+
+impl Present {
+    pub(crate) fn none(&self) -> bool {
+        self.package.is_none() && self.script.is_none()
+    }
+
+    /// The version installed, whichever way.
+    pub(crate) fn version(&self) -> Option<&str> {
+        self.package
+            .as_ref()
+            .map(|(_, v)| v.as_str())
+            .or(self.script.as_deref())
+    }
+}
+
+/// The release's names for this machine's architecture (`uname -m`): the deb's, then the rpm's and the tarball's.
+pub(crate) fn arch(machine: &str) -> Option<(&'static str, &'static str)> {
+    match machine {
+        "x86_64" => Some(("amd64", "x86_64")),
+        "aarch64" => Some(("arm64", "aarch64")),
+        _ => None,
+    }
+}
+
+/// The file a release names for `kind`, as `.github/workflows/release.yml` publishes it.
+pub(crate) fn asset(kind: &Kind, version: &str, machine: &str) -> Option<String> {
+    let (deb, rpm) = arch(machine)?;
+    Some(match kind {
+        Kind::Package(Pm::Deb) => format!("{PACKAGE}_{version}_{deb}.deb"),
+        Kind::Package(Pm::Rpm) => format!("{PACKAGE}-{version}-1.{rpm}.rpm"),
+        Kind::Tarball => format!("{PACKAGE}_{version}_linux_{deb}.tar.gz"),
+    })
+}
+
+/// The kind a file given with `--from` is, by its name.
+pub(crate) fn kind_of_file(name: &str) -> Option<Kind> {
+    if name.ends_with(".deb") {
+        Some(Kind::Package(Pm::Deb))
+    } else if name.ends_with(".rpm") {
+        Some(Kind::Package(Pm::Rpm))
+    } else if name.ends_with(".tar.gz") || name.ends_with(".tgz") {
+        Some(Kind::Tarball)
+    } else {
+        None
+    }
+}
+
+/// The sha256 `checksums.txt` gives `file` (`<hex>  <name>`, or `<hex> *<name>` in binary mode).
+pub(crate) fn checksum_for(checksums: &str, file: &str) -> Option<String> {
+    checksums.lines().find_map(|l| {
+        let mut parts = l.split_whitespace();
+        let (sum, name) = (parts.next()?, parts.next()?);
+        let ok = name.strip_prefix('*').unwrap_or(name) == file
+            && sum.len() == 64
+            && sum.bytes().all(|b| b.is_ascii_hexdigit());
+        ok.then(|| sum.to_ascii_lowercase())
+    })
+}
+
+/// A package's version without its packaging release (`0.4.0-1` → `0.4.0`), as `doze version` says it.
+pub(crate) fn upstream(version: &str) -> &str {
+    match version.rsplit_once('-') {
+        Some((v, rel)) if !rel.is_empty() && rel.bytes().all(|b| b.is_ascii_digit()) => v,
+        _ => version,
+    }
+}
+
+/// Which way the engine is installed, or why not. `doze_pm`: the package manager that owns this `doze`.
+pub(crate) fn decide(
+    present: &Present,
+    doze_pm: Option<Pm>,
+    from: Option<&str>,
+    inv: &Invocation,
+) -> Result<Kind, Problem> {
+    let kind = match from {
+        Some(name) => kind_of_file(name).ok_or_else(|| {
+            Problem::new(
+                codes::USAGE,
+                format!("{name} is not an engine release file (a .tar.gz, .deb or .rpm)"),
+            )
+        })?,
+        None => doze_pm.map_or(Kind::Tarball, Kind::Package),
+    };
+    match (&kind, &present.package, &present.script) {
+        (Kind::Tarball, Some((pm, _)), _) => Err(Problem::new(
+            codes::ENGINE_PACKAGED,
+            format!(
+                "the {PACKAGE} package owns the engine here: a script install beside it would take its units over"
+            ),
+        )
+        .fix(match pm {
+            Pm::Deb => format!("sudo apt-get install --only-upgrade {PACKAGE}   (update it as doze was)"),
+            Pm::Rpm => format!("sudo dnf upgrade {PACKAGE}   (update it as doze was)"),
+        })),
+        (Kind::Package(_), _, Some(_)) => Err(Problem::new(
+            codes::ENGINE_PACKAGED,
+            format!(
+                "a script install of the engine is in {}: its units would hide the package's",
+                lib(PREFIX)
+            ),
+        )
+        .fix(format!(
+            "{}   (keeps the data), then {}",
+            inv.cmd("uninstall"),
+            inv.cmd("install")
+        ))),
+        _ => Ok(kind),
+    }
+}
+
+/// Single-quoted for `sh`.
+pub(crate) fn quote(s: &str) -> String {
+    format!("'{}'", s.replace('\'', r"'\''"))
+}
+
+/// Root's one script: the file copied into a directory of root's own and checked again there (the person's
+/// temporary directory is writable by their other processes), then installed; `user` added to the group.
+pub(crate) fn install_script(
+    kind: &Kind,
+    file: &str,
+    sha256: &str,
+    version: &str,
+    user: Option<&str>,
+    prefix: &str,
+) -> String {
+    let name = match kind {
+        Kind::Package(Pm::Deb) => "engine.deb",
+        Kind::Package(Pm::Rpm) => "engine.rpm",
+        Kind::Tarball => "engine.tar.gz",
+    };
+    let mut s = format!(
+        "set -e\nd=$(mktemp -d)\ntrap 'rm -rf \"$d\"' EXIT\ncp {} \"$d/{name}\"\n\
+         [ \"$(sha256sum \"$d/{name}\" | cut -d' ' -f1)\" = {sum} ] || \
+         {{ echo 'the engine file changed after doze checked it; nothing was installed' >&2; exit 4; }}\n",
+        quote(file),
+        sum = quote(sha256),
+    );
+    match kind {
+        Kind::Package(Pm::Deb) => s.push_str(&format!("apt-get install -y \"$d/{name}\"\n")),
+        Kind::Package(Pm::Rpm) => s.push_str(&format!("dnf install -y \"$d/{name}\"\n")),
+        Kind::Tarball => {
+            let lib = quote(&lib(prefix));
+            s.push_str(&format!(
+                "tar -xzf \"$d/{name}\" -C \"$d\"\n\"$d/doze-containers/install.sh\" --prefix {}\n\
+                 install -m 0755 \"$d/doze-containers/uninstall.sh\" {lib}/uninstall.sh\n\
+                 echo {} > {lib}/RELEASE\n",
+                quote(prefix),
+                quote(version),
+            ));
+        }
+    }
+    if let Some(u) = user {
+        s.push_str(&format!("usermod -aG {GROUP} {}\n", quote(u)));
+    }
+    s
+}
+
+/// The script that adds `user` to the group, when the engine is already in place.
+pub(crate) fn group_script(user: &str) -> String {
+    format!("set -e\nusermod -aG {GROUP} {}\n", quote(user))
+}
+
+/// Root's script for `uninstall`: the package removed by its manager, a script install by its own uninstaller.
+/// `delete_data`: images, volumes and the group go too (refused while something is mounted under the data).
+pub(crate) fn uninstall_script(present: &Present, delete_data: bool, prefix: &str) -> String {
+    let mut s = String::from("set -e\n");
+    if present.script.is_some() {
+        let purge = if delete_data { " --purge" } else { "" };
+        s.push_str(&format!("{}/uninstall.sh{purge}\n", quote(&lib(prefix))));
+    }
+    match present.package.as_ref().map(|(pm, _)| *pm) {
+        Some(Pm::Deb) => {
+            let verb = if delete_data { "purge" } else { "remove" };
+            s.push_str(&format!("apt-get {verb} -y {PACKAGE}\n"));
+        }
+        Some(Pm::Rpm) => s.push_str(&format!("dnf remove -y {PACKAGE}\n")),
+        None => {}
+    }
+    if delete_data {
+        s.push_str(&format!(
+            "if grep -q ' {DATA}/' /proc/mounts; then echo 'something is still mounted under {DATA}; it stays' >&2; exit 3; fi\n\
+             rm -rf {DATA}\ngroupdel {GROUP} 2>/dev/null || true\n"
+        ));
+    }
+    s
+}

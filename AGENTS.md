@@ -32,6 +32,7 @@ doors: inside doze it is "Containers"; on its own it ships as doze-containers (a
 | `crates/doze-module*`, `doze-os`, `doze-runtime`, `doze-store`, `doze-fs`, … | the SDK (`SDK` in `guard.ts`) |
 | `crates/doze-containers-{proto,client}`, `doze-oci`, `doze-runspec` | the containers protocol and client |
 | `crates/doze-containers-view` | what Doze Containers says, once: for `doze containers`, `dzc`, the terminal UI and the app |
+| `crates/doze-containers-cli` | its commands as a library: behind `doze containers` here and `dzc` in doze-containers |
 | `crates/*/fuzz` | fuzz workspaces (nightly toolchain), with committed seeds |
 | `xtask/` | `gates`, `lint-size`, `fuzz-check`, `weight`, `themes`, `app-bundle`; `weight-limits.txt` |
 | `tools/ci-plan` | what CI runs for a change, and the guard on the repository boundary (bun) |

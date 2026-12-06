@@ -1,0 +1,45 @@
+{
+  "disk": {
+    "reclaimableBytes": 6120328397,
+    "totalBytes": 14602888806
+  },
+  "docker": {
+    "cli": "{sandbox}/bin/docker",
+    "context": "absent",
+    "defaultSocket": {
+      "holder": "none",
+      "live": false,
+      "path": "{sandbox}/system/var/run/docker.sock"
+    },
+    "host": "unix://{sandbox}/run/docker.sock"
+  },
+  "footprintBytes": 1138163712,
+  "kind": "Engine",
+  "lastWake": {
+    "at": "2026-12-04T08:19:00Z",
+    "cause": "early, for docker: POST /containers/create",
+    "for": "docker run",
+    "stages": [
+      {
+        "ms": 210,
+        "name": "boot"
+      },
+      {
+        "ms": 120,
+        "name": "agent"
+      },
+      {
+        "ms": 101,
+        "name": "mounts"
+      }
+    ],
+    "tookMs": 431
+  },
+  "running": 2,
+  "schema": "doze/v2",
+  "state": "awake",
+  "stateSince": "2026-12-04T08:19:00Z",
+  "version": "0.1.0",
+  "wakesInMs": 410,
+  "warmBytes": 146800640
+}

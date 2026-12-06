@@ -129,6 +129,8 @@ export const SDK = new Set([
   // the terminal UI and the app. doze-display is the marks, state words and tones the view takes so a container reads
   // like a module; it has no dependencies of its own.
   "doze-containers-view", "doze-display",
+  // The commands of Doze Containers as a library: `dzc` in doze-containers is a main of a few lines over it.
+  "doze-containers-cli",
 ]);
 const groupOf = (n: string) => Object.keys(GROUPS).find((g) => GROUPS[g](n));
 for (const [n, ds] of ws.deps) {

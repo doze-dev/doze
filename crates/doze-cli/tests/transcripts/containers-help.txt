@@ -1,0 +1,73 @@
+# Storyboard cli-17: the whole command on one screen. `top` (the live view) and `--query` are not built, so neither
+# is listed; `top` says so.
+@ unix
+@ no-json
+
+$ doze containers --help
+exit 0
+stdout:
+| A container engine that sleeps when idle. Use your own docker CLI with it.
+| 
+|   doze containers            the list (-a includes stopped)
+|   status [-w]                engine, last wake, disk, docker
+|   wake · sleep · stop        the engine (sleep and stop ask while containers run)
+|   doctor [--quick]           checks, with the fix for each
+|   logs [-f] [-n N]           the engine's own log
+|   disk · clean [--dry-run]   what the disk holds, and reclaiming it
+|   env · shell-init · context · default    pointing docker here
+|   uninstall                  remove the engine; your data stays unless you say
+| 
+|   -o table|plain|json   --no-color
+|   Containers themselves: docker run, docker compose, docker build.
+
+$ doze containers top
+exit 2
+stderr:
+| error[DZ0101]: the live view is not built yet
+|   fix: doze containers status -w   (the engine, redrawn as it changes)
+
+$ doze containers status --help
+exit 0
+stdout:
+| The engine: its state, the last wake, its disk, the Docker socket (never wakes it)
+| 
+| Usage: doze containers status [OPTIONS]
+| 
+| Options:
+|   -o, --output <format>
+|           How to print: table, plain or json (doze/v2)
+| 
+|           Possible values:
+|           - table: For a person: aligned, coloured on a terminal (the default on one)
+|           - plain: The same words without colour (the default when piped)
+|           - json:  One doze/v2 document on stdout (NDJSON for streams); errors as a document on stderr
+| 
+|   -w, --watch
+|           Keep it on screen and redraw it as the engine changes (Ctrl-C to stop)
+| 
+|   -h, --help
+|           Print help (see a summary with '-h')
+| 
+| Flags for every command:
+|   -c, --config <path>
+|           Path to doze.hcl (a directory: all its *.hcl together); found here or in a parent when not given
+| 
+|       --var <name=value>
+|           Set a config variable (repeatable)
+| 
+|       --json
+|           Print the result as one JSON envelope, doze/v1 (DOZE_JSON=1)
+| 
+|   -q, --quiet
+|           Print nothing on stdout: the exit code is the answer
+| 
+|   -y, --yes
+|           Answer yes to every question (DOZE_YES=1)
+| 
+|       --timeout <duration>
+|           How long to wait for one service to become ready
+|           
+|           [default: 5m]
+| 
+|       --no-color
+|           No colour (NO_COLOR=1)
