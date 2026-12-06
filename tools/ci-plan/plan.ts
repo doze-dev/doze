@@ -103,6 +103,17 @@ export function shards(crates: string[], n: number): { shard: number; crates: st
   return out.filter((s) => s.crates.length).map((s) => ({ shard: s.shard, crates: s.crates.sort().join(" ") }));
 }
 
+/** At most `n` of a list, then how many more: a change that deletes a folder can name thousands of files. */
+function listed(files: string[], n = 20): string {
+  return files.length > n ? `${files.slice(0, n).join(", ")} and ${files.length - n} more` : files.join(", ");
+}
+
+/** The plan as CI passes it between jobs (all-green reads it from an environment variable, whose size is bounded): the
+ * unplaced files are cut to the first 20 and their count. */
+export function compact(p: Plan): Plan & { unplacedCount: number } {
+  return { ...p, unplaced: p.unplaced.slice(0, 20), unplacedCount: p.unplaced.length };
+}
+
 function summary(p: Plan): string {
   const rows = Object.entries(p.jobs).map(([name, j]) => `| ${name} | ${j.run ? "runs" : "skipped"} | ${j.why} |`);
   return [
@@ -111,7 +122,7 @@ function summary(p: Plan): string {
     p.why,
     "",
     p.changed.length && !p.full ? `Changed crates: ${p.changed.join(", ")}` : "",
-    p.unplaced.length ? `Files no rule places (so everything runs): ${p.unplaced.join(", ")}` : "",
+    p.unplaced.length ? `Files no rule places (so everything runs): ${listed(p.unplaced)}` : "",
     "",
     "| Job | | Why |",
     "|---|---|---|",
@@ -132,7 +143,7 @@ if (import.meta.main) {
   const out = process.env.GITHUB_OUTPUT;
   if (out) {
     const lines = [
-      `plan=${JSON.stringify(p)}`,
+      `plan=${JSON.stringify(compact(p))}`,
       `crates=${p.crates.filter((c) => c !== "doze-app").map((c) => `-p ${c}`).join(" ")}`,
       `modules=${p.modules.join(" ")}`,
       `fuzz_matrix=${JSON.stringify({ include: shards(p.fuzz, p.full ? 3 : 1) })}`,

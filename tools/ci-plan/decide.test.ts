@@ -221,3 +221,14 @@ describe("testOnly", () => {
   ] as const)
     test(`${f}: ${want}`, () => expect(testOnly("crates/a", f)).toBe(want));
 });
+
+describe("the plan CI passes on", () => {
+  test("a change that deletes thousands of files stays small enough for an environment variable", async () => {
+    const { compact } = await import("./plan");
+    const files = Array.from({ length: 9000 }, (_, i) => `gone/folder/file-${i}.txt`);
+    const p = compact(plan(files));
+    expect(p.unplaced.length).toBe(20);
+    expect(p.unplacedCount).toBe(9000);
+    expect(JSON.stringify(p).length).toBeLessThan(64 * 1024);
+  });
+});
