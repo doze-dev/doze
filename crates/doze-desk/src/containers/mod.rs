@@ -11,6 +11,11 @@
 pub mod fixtures;
 mod home;
 mod state;
+mod tab;
 
 pub use home::{EngineLine, Section, fill, made_of};
 pub use state::{EngineState, Reach};
+pub use tab::{
+    ContainerPage, EnginePage, ImagesPage, ListGroup, ListPage, Pane, SideItem, container_page,
+    containers, engine, host_arch, images, side, volumes,
+};
