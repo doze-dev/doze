@@ -14,7 +14,8 @@ bun test tools/ci-plan                        # the rules' tests
 ## How a change becomes a plan
 
 1. **Files to crates.** A file inside a crate's folder changes that crate. `rules.ts` places everything else:
-   - `EXTRA`: files outside a crate that crates read, such as `tools/module-oracle` (the modules' goldens) or `apps/doze-app/src` (a doze-desk test scans it);
+   - `EXTRA`: files outside a crate that crates read, such as `tools/module-oracle` (the modules' goldens),
+     `apps/doze-app/src` (a doze-desk test scans it) or `.githooks` (an xtask test runs the hooks' shell test);
    - `SCOPED`: a job's own script or command, such as `.github/ci/check.sh` or `xtask/src/weight.rs`; that job runs over
      every crate;
    - `EVERYTHING`: `ci.yml`, the toolchain, lints, vendored crates, the planner itself;
@@ -43,16 +44,19 @@ bun test tools/ci-plan                        # the rules' tests
    | fuzz | a fuzzed crate, or a crate its fuzz manifest names, is affected; its targets, found on disk |
 
    A change only inside a fuzz folder runs that fuzzing and `check` with no crate (its lint-size and fuzz-check read fuzz
-   targets). kafka's and aws's jobs left with them for doze-broker and doze-cloud (2026-12).
+   targets). kafka's and aws's jobs left with them for doze-broker and doze-cloud, and the containers engine's for
+   doze-containers (2026-12); each of those repositories has a planner of its own.
 
 ## What keeps it honest
 
-- **`guard.ts`**, which `check.sh` runs on every change, fails CI when:
+- **`guard.ts`**, which `check.sh` runs on every change (and `.githooks/pre-commit` before a commit, for those who
+  opted in with `just hooks`), fails CI when:
   - a `tests.rs` or `tests/` module is not behind exactly `#[cfg(test)]` or `#[cfg(all(test, …))]` (a
     `cfg(feature = "test-support")` module reaches other crates, so the test-only rule would be unsound);
   - a crate reads a path outside its folder that no rule ties back to it (a change there would skip that crate);
   - a core crate depends on a kafka, aws or containers-engine crate (should one come back), or one of those depends on
-    core outside the SDK list (`SDK` in guard.ts): the boundary the repository split (2026-12) cut along.
+    core outside the SDK list (`SDK` in guard.ts): the boundary the repository split (2026-12) cut along. Those
+    crates live in doze-broker, doze-cloud and doze-containers now, so here this check guards against a way back.
 - **The tests** pin each rule with a small made-up workspace.
 - **The nightly run** (02:00 in India, on main) runs every job over every crate, fuzzes every target for a minute and
   checks today's advisories. It finds what a planned run can miss: an edge no rule knows, a new advisory, a fuzz crash.

@@ -1,5 +1,5 @@
 // The planner's rules, on a small made-up workspace: doze-core under everything; doze-hcl <- doze-config <- doze-cli <- the
-// app; doze-names <- doze-cli; doze-desk on core with a dev-dependency on doze-cli. Fuzzed: doze-hcl, doze-config, and
+// app; doze-names <- doze-cli; doze-desk on core with a dev-dependency on doze-cli; xtask alone. Fuzzed: doze-hcl, doze-config, and
 // doze-names, whose fuzz manifest also names doze-hcl (a crate doze-names itself does not reach).
 import { describe, expect, test } from "bun:test";
 import { type Change, cfgIsTest, decide, testOnly } from "./decide";
@@ -37,6 +37,9 @@ name = "doze-app"
 version = "0.0.0"
 dependencies = ["doze-cli"]
 [[package]]
+name = "xtask"
+version = "0.0.0"
+[[package]]
 name = "serde"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -57,6 +60,7 @@ const MANIFESTS = new Map([
   ["crates/doze-cli", manifest("doze-cli", ["doze-config", "doze-names"])],
   ["crates/doze-desk", manifest("doze-desk", ["doze-core"], ["doze-cli"])],
   ["apps/doze-app", manifest("doze-app", ["doze-cli"])],
+  ["xtask", manifest("xtask")],
 ]);
 const ws = workspace(parseLock(LOCK), MANIFESTS);
 const FUZZ = ["doze-config", "doze-hcl", "doze-names"];
@@ -144,6 +148,15 @@ describe("what runs", () => {
     const p = plan(["scripts/names-e2e-darwin.sh", "scripts/install.sh"]);
     expect(p.full).toBe(false);
     expect(ran(p)).toEqual([]);
+  });
+
+  test("a git hook reaches xtask, whose test runs the hooks' shell test; the notes for agents run nothing", () => {
+    const p = plan([".githooks/pre-push", ".githooks/test.sh"]);
+    expect(p.full).toBe(false);
+    expect(p.unplaced).toEqual([]);
+    expect(p.crates).toEqual(["xtask"]);
+    expect(ran(p)).toEqual(["check", "macos-check", "windows"]);
+    expect(ran(plan(["AGENTS.md", "CLAUDE.md"]))).toEqual([]);
   });
 });
 
