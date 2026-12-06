@@ -151,6 +151,7 @@ pub fn fill(lib: &mut Library, e: &EngineState, now_ms: u64) {
     } else {
         String::new()
     };
+    lib.containers_day_one = home::day_one(e.engine.as_ref());
     for st in &mut lib.stacks {
         if let Some(n) = home::made_of(&e.containers, &st.name) {
             st.made = if st.made.is_empty() {

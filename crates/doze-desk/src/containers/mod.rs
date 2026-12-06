@@ -18,6 +18,8 @@ mod tab;
 pub mod tray;
 
 pub use ask::{Ask, KEY};
+/// The command the day-one card offers to copy.
+pub use doze_containers_view::home::FIRST_COMMAND;
 pub use home::{EngineLine, Section, fill, made_of};
 pub use needs::items;
 pub use state::{EngineState, Reach};

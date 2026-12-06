@@ -45,6 +45,9 @@ pub struct Library {
     /// What Home says in place of the Containers section while there are none: one quiet line.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub containers_quiet: String,
+    /// The day-one card's sentence for containers, with what the engine costs asleep when it says.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub containers_day_one: String,
     /// The containers engine on the machine line, when one answers.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub engine: Option<crate::containers::EngineLine>,
