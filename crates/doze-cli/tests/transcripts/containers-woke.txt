@@ -77,20 +77,28 @@ stdout:
 |     "for": "a connection to :5432",
 |     "stages": [
 |       {
-|         "ms": 210,
-|         "name": "boot"
+|         "ms": 431,
+|         "name": "engine"
 |       },
 |       {
-|         "ms": 120,
-|         "name": "agent"
+|         "ms": 31,
+|         "name": "helper started, sockets bound"
 |       },
 |       {
-|         "ms": 101,
-|         "name": "mounts"
+|         "ms": 395,
+|         "name": "kernel booted, agent ready"
+|       },
+|       {
+|         "ms": 5,
+|         "name": "clock set, agent's list reconciled"
 |       },
 |       {
 |         "ms": 271,
-|         "name": "start"
+|         "name": "container"
+|       },
+|       {
+|         "ms": 271,
+|         "name": "process started"
 |       }
 |     ],
 |     "tookMs": 702
@@ -131,20 +139,28 @@ tty stdout:
 |     "for": "a connection to :5432",
 |     "stages": [
 |       {
-|         "ms": 210,
-|         "name": "boot"
+|         "ms": 431,
+|         "name": "engine"
 |       },
 |       {
-|         "ms": 120,
-|         "name": "agent"
+|         "ms": 31,
+|         "name": "helper started, sockets bound"
 |       },
 |       {
-|         "ms": 101,
-|         "name": "mounts"
+|         "ms": 395,
+|         "name": "kernel booted, agent ready"
+|       },
+|       {
+|         "ms": 5,
+|         "name": "clock set, agent's list reconciled"
 |       },
 |       {
 |         "ms": 271,
-|         "name": "start"
+|         "name": "container"
+|       },
+|       {
+|         "ms": 271,
+|         "name": "process started"
 |       }
 |     ],
 |     "tookMs": 702

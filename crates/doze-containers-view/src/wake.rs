@@ -107,40 +107,62 @@ pub fn cause(
     }
 }
 
-/// A wake as it is shown: the whole wait the person had, and its parts when the engine had to wake too.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Shown<'a> {
-    /// The wake whose figure is said: a container's own (the whole wait, from the use to its process), or the
-    /// VM's when no container was woken.
-    pub wake: &'a WakeView,
-    /// The container it is the wake of, when it is one's own.
-    pub woken: Option<&'a ContainerView>,
-    /// The part of the wait that was the engine waking, when it slept too; the rest was the container.
-    pub engine_ms: Option<u64>,
-}
+/// The stage that is the engine's part of a container's wake (the VM waking), as the engine names it. It is
+/// there only when the VM slept too.
+pub const ENGINE_STAGE: &str = "engine";
+/// The stage that is the container's own part, as the engine names it. Always there in a container's wake.
+pub const CONTAINER_STAGE: &str = "container";
 
-impl Shown<'_> {
-    /// The container's part of the wait, when the engine had one too.
-    #[must_use]
-    pub fn container_ms(&self) -> Option<u64> {
-        self.engine_ms.map(|e| self.wake.took_ms.saturating_sub(e))
+/// The short word for a stage of the VM's wake, the same three words `status -w` shows as the engine's step
+/// while it wakes (`boot`, `agent`, `mounts`). The engine names a stage by what was done when it ended; a name
+/// this does not know is said as the engine wrote it.
+#[must_use]
+pub fn step_word(stage: &str) -> &str {
+    match stage {
+        "helper started, sockets bound" => "boot",
+        "kernel booted, agent ready" => "agent",
+        "clock set, agent's list reconciled" => "mounts",
+        other => other,
     }
 }
 
-/// Whether the VM's wake `vm` is the same event as `c`'s own wake `own`: the VM's cause names the container
-/// (`published port 5432 of <id>`), and the VM was ready inside the container's wait (which began `took_ms`
-/// before the container was ready). Nothing else pairs them: a VM wake that names no container, or another one,
-/// or lies outside that wait, is a wake of its own.
-#[must_use]
-pub fn same_event(vm: &WakeView, own: &WakeView, c: &ContainerView) -> bool {
-    let (_, id) = parts(&vm.cause);
-    let names_it = !id.is_empty() && (c.id.starts_with(id) || c.name == id);
-    names_it && vm.at_ms <= own.at_ms && vm.at_ms.saturating_add(own.took_ms) >= own.at_ms
+fn stage(w: &WakeView, name: &str) -> Option<u64> {
+    w.stages.iter().find(|(n, _)| n == name).map(|(_, ms)| *ms)
+}
+
+/// A wake as it is shown: the whole wait the person had, and its parts when the engine had to wake too.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Shown<'a> {
+    /// The wake whose figure is said: `took_ms` is the whole wait.
+    pub wake: &'a WakeView,
+    /// The container it is the wake of, when it is one's own (its cause does not name it).
+    pub woken: Option<&'a ContainerView>,
+}
+
+impl Shown<'_> {
+    /// The part of the wait that was the engine waking: the wake's `engine` stage, there only when the VM slept
+    /// too.
+    #[must_use]
+    pub fn engine_ms(&self) -> Option<u64> {
+        stage(self.wake, ENGINE_STAGE)
+    }
+
+    /// The container's part of the wait, when the engine had one too: the wake's `container` stage (the rest
+    /// of the wait, should an engine leave the stage out).
+    #[must_use]
+    pub fn container_ms(&self) -> Option<u64> {
+        let engine = self.engine_ms()?;
+        Some(
+            stage(self.wake, CONTAINER_STAGE)
+                .unwrap_or_else(|| self.wake.took_ms.saturating_sub(engine)),
+        )
+    }
 }
 
 /// The wake to show, the same wherever it is shown (`status`, under the list, a container's page): the freshest
-/// of the containers' own (each kept on its view) and the VM's. A container woken while the engine slept has
-/// both; they are one event, shown as the container's whole wait with the engine's part.
+/// of the containers' own (each kept on its view) and the engine's. After a container was woken while the engine
+/// slept, the engine keeps that same wait (same time, same stages, the cause naming the container), so either
+/// reads the same; the container's own is taken, which knows its container without a look-up.
 #[must_use]
 pub fn latest<'a>(vm: Option<&'a WakeView>, containers: &'a [ContainerView]) -> Option<Shown<'a>> {
     let own = containers
@@ -149,38 +171,33 @@ pub fn latest<'a>(vm: Option<&'a WakeView>, containers: &'a [ContainerView]) -> 
         .max_by_key(|(w, _)| w.at_ms);
     match (own, vm) {
         (Some((w, _)), Some(v)) if v.at_ms > w.at_ms => Some(of_vm(v)),
-        (Some((w, c)), v) => Some(of_container(w, c, v)),
+        (Some((w, c)), _) => Some(of_container(w, c)),
         (None, v) => v.map(of_vm),
     }
 }
 
-/// A container's own wake, with the engine's part when `vm` is the same event.
+/// A container's own wake.
 #[must_use]
-pub fn of_container<'a>(
-    own: &'a WakeView,
-    c: &'a ContainerView,
-    vm: Option<&WakeView>,
-) -> Shown<'a> {
+pub fn of_container<'a>(own: &'a WakeView, c: &'a ContainerView) -> Shown<'a> {
     Shown {
         wake: own,
         woken: Some(c),
-        engine_ms: vm
-            .filter(|v| same_event(v, own, c))
-            .map(|v| v.took_ms.min(own.took_ms)),
     }
 }
 
-fn of_vm(vm: &WakeView) -> Shown<'_> {
+/// The engine's kept wake (or one seen on the stream with no container named).
+#[must_use]
+pub fn of_vm(vm: &WakeView) -> Shown<'_> {
     Shown {
         wake: vm,
         woken: None,
-        engine_ms: None,
     }
 }
 
 /// `woke in 702 ms for a connection to :5432 · engine 431 ms, pg 271 ms`: the whole wait, what it was for, and
-/// its parts when the engine woke too. With the engine already awake there is one part and no breakdown
-/// (`woke in 271 ms for a connection to :5432`). A wake of the VM alone says its stages when `stages` is asked
+/// its two parts when the engine woke too (the stages named `engine` and `container`; the finer stages between
+/// them are not said here). With no `engine` stage there is one part and no breakdown (`woke in 271 ms for a
+/// connection to :5432`). A wake of the VM alone says its own stages by their short words when `stages` is asked
 /// for (`woke in 431 ms for docker run · boot 210 · agent 120 · mounts 101`).
 #[must_use]
 pub fn line(
@@ -196,17 +213,26 @@ pub fn line(
         containers,
         inv,
     ));
-    if let (Some(engine), Some(own), Some(c)) = (shown.engine_ms, shown.container_ms(), shown.woken)
-    {
-        return l.dim(format!(
-            " · engine {}, {} {}",
-            took(engine),
-            c.name,
-            took(own)
-        ));
+    if let (Some(engine), Some(own)) = (shown.engine_ms(), shown.container_ms()) {
+        let (_, id) = parts(&w.cause);
+        let name = shown.woken.or_else(|| named(containers, id)).map_or_else(
+            || id.chars().take(12).collect::<String>(),
+            |c| c.name.clone(),
+        );
+        let name = if name.is_empty() {
+            "the container".to_owned()
+        } else {
+            name
+        };
+        return l.dim(format!(" · engine {}, {name} {}", took(engine), took(own)));
     }
-    if stages && shown.woken.is_none() && !w.stages.is_empty() {
-        let said: Vec<String> = w.stages.iter().map(|(n, ms)| format!("{n} {ms}")).collect();
+    let own_part = stage(w, CONTAINER_STAGE).is_some();
+    if stages && shown.woken.is_none() && !own_part && !w.stages.is_empty() {
+        let said: Vec<String> = w
+            .stages
+            .iter()
+            .map(|(n, ms)| format!("{} {ms}", step_word(n)))
+            .collect();
         return l.dim(format!(" · {}", said.join(" · ")));
     }
     l

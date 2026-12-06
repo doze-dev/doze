@@ -41,59 +41,105 @@ fn a_cold_wake_by_docker_run_says_how_long_and_where_the_time_went() {
     assert_eq!(said(Some(&w), &[], false), "woke in 431 ms for docker run");
 }
 
+/// A container's wake as the engine sends it when the VM slept too (doze-containers #15): `engine`, the VM's
+/// own stages, `container`, the start's own stages; `took_ms` the whole wait.
+fn cold(cause: &str, at_ms: u64) -> WakeView {
+    WakeView {
+        cause: cause.into(),
+        took_ms: 702,
+        stages: vec![
+            ("engine".into(), 431),
+            ("helper started, sockets bound".into(), 31),
+            ("kernel booted, agent ready".into(), 395),
+            ("clock set, agent's list reconciled".into(), 5),
+            ("container".into(), 271),
+            ("process started".into(), 271),
+        ],
+        at_ms,
+    }
+}
+
 /// The owner's rule (2026-12-07, "we do not cheat"): the whole wait the person had, then its parts; one figure
-/// for one event wherever it is shown. Boards cli-08 and cli-04.
+/// for one event wherever it is shown. Boards cli-08 and cli-04. The parts are the stages the engine names
+/// `engine` and `container`; the finer ones between them are not said.
 #[test]
 fn a_container_woken_while_the_engine_slept_says_the_whole_wait_and_its_parts() {
     let mut c = pg();
-    // The engine was ready 271 ms before the container's process ran; the connection waited 702 ms in all.
-    c.last_wake = Some(wake("published port 5432", 702, NOW));
-    let vm = wake("published port 5432 of 1a2b3c4d5e6f", 431, NOW - 271);
+    c.last_wake = Some(cold("published port 5432", NOW));
+    // The engine keeps the same wait, its cause naming the container.
+    let vm = cold("published port 5432 of 1a2b3c4d5e6f", NOW);
     let all = [c];
     let shown = latest(Some(&vm), &all).unwrap();
     assert_eq!(
-        (shown.engine_ms, shown.container_ms()),
+        (shown.engine_ms(), shown.container_ms()),
         (Some(431), Some(271))
     );
+    assert!(
+        shown.woken.is_some(),
+        "the container's own is the one taken"
+    );
+    let want = "woke in 702 ms for a connection to :5432 · engine 431 ms, pg 271 ms";
     for stages in [true, false] {
-        assert_eq!(
-            said(Some(&vm), &all, stages),
-            "woke in 702 ms for a connection to :5432 · engine 431 ms, pg 271 ms"
-        );
+        assert_eq!(said(Some(&vm), &all, stages), want);
+        // The engine's kept wake alone reads the same: the container is found by the id its cause names.
+        assert_eq!(line(&of_vm(&vm), &all, &DZC, stages).plain(), want);
     }
+    // With the container gone from the list, its id stands in for its name.
+    assert_eq!(
+        line(&of_vm(&vm), &[], &DZC, true).plain(),
+        "woke in 702 ms for a connection to :5432 · engine 431 ms, 1a2b3c4d5e6f 271 ms"
+    );
     assert_eq!(
         sleeps_again(&shown, &all).as_deref(),
         Some("sleeps again after 5m idle")
     );
 }
 
-/// With the engine already awake there is one part, and no breakdown.
+/// With the engine already awake there is no `engine` stage: one figure, no breakdown, and the start's own
+/// stages are not said.
 #[test]
 fn a_container_woken_with_the_engine_awake_says_one_figure() {
     let mut c = pg();
-    c.last_wake = Some(wake("published port 5432", 271, NOW));
+    c.last_wake = Some(WakeView {
+        cause: "published port 5432".into(),
+        took_ms: 271,
+        stages: vec![("container".into(), 271), ("process started".into(), 271)],
+        at_ms: NOW,
+    });
     let all = [c];
     assert_eq!(
         said(None, &all, true),
         "woke in 271 ms for a connection to :5432"
     );
-    // The VM's last wake was for something else, an hour before: not this event, so not a part of it.
+    // The engine's last wake is an older one of its own: it is not part of this wait, and not the one shown.
     let earlier = wake("control: engine.wake", 431, NOW - 3_600_000);
     assert_eq!(
         said(Some(&earlier), &all, true),
         "woke in 271 ms for a connection to :5432"
     );
-    // Nor is a VM wake that names this container but ended before this wait began (its wake of yesterday).
-    let before = wake("published port 5432 of 1a2b3c4d5e6f", 431, NOW - 272);
-    assert!(!same_event(
-        &before,
-        all[0].last_wake.as_ref().unwrap(),
-        &all[0]
-    ));
-    assert_eq!(latest(Some(&before), &all).unwrap().engine_ms, None);
-    // Nor one that names another container.
-    let other = wake("published port 6379 of ffffffffffff", 431, NOW - 100);
-    assert_eq!(latest(Some(&other), &all).unwrap().engine_ms, None);
+    assert_eq!(latest(Some(&earlier), &all).unwrap().engine_ms(), None);
+}
+
+/// The VM's own stages are said by the three words `status -w` shows while it wakes; the engine names them by
+/// what was done.
+#[test]
+fn the_vms_stages_read_by_their_short_words() {
+    let w = WakeView {
+        cause: "docker: POST /containers/create".into(),
+        took_ms: 431,
+        stages: vec![
+            ("helper started, sockets bound".into(), 31),
+            ("kernel booted, agent ready".into(), 395),
+            ("clock set, agent's list reconciled".into(), 5),
+        ],
+        at_ms: NOW,
+    };
+    assert_eq!(
+        said(Some(&w), &[], true),
+        "woke in 431 ms for docker run · boot 31 · agent 395 · mounts 5"
+    );
+    assert_eq!(step_word("something new"), "something new");
+    assert_eq!((ENGINE_STAGE, CONTAINER_STAGE), ("engine", "container"));
 }
 
 /// The engine's causes of a container's own wake (doze-containers #7), in a person's words. An exec says what
@@ -161,6 +207,9 @@ fn the_freshest_wake_is_the_one_shown_and_it_goes_stale_after_a_minute() {
     let vm_after = wake("control: engine.wake", 431, NOW + 1_000_000);
     let shown = latest(Some(&vm_after), &all).unwrap();
     assert_eq!((shown.wake.took_ms, shown.woken.is_none()), (431, true));
+    // The same instant (the engine keeps a container's cold wake as its own): the container's is taken.
+    let same = wake("published port 5432 of 1a2b3c4d5e6f", 702, NOW);
+    assert!(latest(Some(&same), &all).unwrap().woken.is_some());
     assert!(latest(None, &[]).is_none());
     assert!(fresh(shown.wake, NOW + 1_060_000) && !fresh(shown.wake, NOW + 1_060_001));
     let kind = EventKind::Wake {

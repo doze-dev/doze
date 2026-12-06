@@ -271,18 +271,25 @@ fn everything_asleep_says_what_is_still_held() {
 fn a_fresh_wake_is_said_under_the_list() {
     let mut pg = pg_asleep();
     pg.phase = ContainerPhase::Running;
-    // The VM slept too: the whole wait is the container's figure, and the engine's wake is its first part.
+    // The VM slept too: the wake's stages carry the engine's part and the container's, and the engine keeps the
+    // same wait as its own last wake.
+    let stages = vec![
+        ("engine".to_owned(), 431),
+        ("kernel booted, agent ready".to_owned(), 431),
+        ("container".to_owned(), 271),
+        ("process started".to_owned(), 271),
+    ];
     let mut e = engine(VmPhase::Awake);
     e.last_wake = Some(WakeView {
         cause: format!("published port 5432 of {}", &pg.id[..12]),
-        took_ms: 431,
-        stages: vec![("boot".into(), 400)],
-        at_ms: NOW - 3271,
+        took_ms: 702,
+        stages: stages.clone(),
+        at_ms: NOW - 3000,
     });
     pg.last_wake = Some(WakeView {
         cause: "published port 5432".into(),
         took_ms: 702,
-        stages: Vec::new(),
+        stages,
         at_ms: NOW - 3000,
     });
     let items = [pg];
