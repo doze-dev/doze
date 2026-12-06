@@ -1,5 +1,9 @@
 # Weight
 
+At the repository split (2026-12), kafka's and aws's measurements and their history moved to doze-dev/doze-broker and
+doze-dev/doze-cloud (docs/port/weight.md in each). The sections about kafka alone or aws alone were taken out of this
+file; the sections that mix them with each other or with the core stay. This file's history before the split is in git.
+
 Weight is a feature. Numbers may only rise with a written reason below. They are measured on
 darwin/arm64 with `cargo build --release` and compared with the Go build.
 
@@ -45,138 +49,6 @@ buffer-pool pulls in a heavy dependency (survey in the PLAN log).
 
 What the numbers are not: a durability comparison. The Rust broker flushes metadata once per commit; the Go broker's
 metadata store flushes twice. Both flush partitions per group of acks=all producers.
-
-## Metadata store (redb 4.5.0, measured 2026-11-08 on an M5 Max, darwin/arm64, release)
-
-A spike with 10,000 offset keys and the same workload in Go on bbolt 1.5.0: redb adds 606 KB to a stripped
-binary (946 KB against 339 KB for an empty main); idle RSS is 3.6 to 3.9 MB against 6.9 to 7.2 MB for bbolt, and
-5.1 MB against 13.5 MB after the workload; no background threads (bbolt's Go process has 5 to 10); the data file is
-1.06 MB against 2.1 MB. A durable one-key commit is 3.1 ms at the median against 6.0 ms, because redb syncs once
-per commit and bbolt twice (both use `F_FULLFSYNC` on macOS). The disk's flush time drifts between 3 and 12 ms from
-run to run, so absolute times are good to about 2x; only the ratio is reliable. These are an input to the Phase 3
-baseline, not part of it.
-
-## Partition log (kafka-storage, measured by the Phase 2 audit, 2026-11-08)
-
-An open partition holds about 1.7 KB and 12 allocations, plus about 300 B and 4 allocations per extra segment; nothing
-grows with the bytes of data (the index is read from the file, not held). Each segment holds two file descriptors: 5,000
-partitions of 10 segments each is about 22 MB of heap and **100,000 descriptors**, which is beyond common limits and so
-a Phase 3 design item (lazy open, or a descriptor cache). A fetch allocates the bytes it returns plus up to 16 KiB.
-
-**Phase 3 answer to the descriptor item:** at most `--max-open-partitions` (512) partitions are open; one over the limit closes
-the least recently used that nothing holds, after flushing it, and it opens again when asked. A ListOffsets for a
-partition that was never written to answers without opening it. A partition with many segments
-holds two descriptors for each, so open partitions are also bounded by the files they hold between them (a budget taken from
-the limit on descriptors; debt D1, 2026-11-09).
-
-## Phase 6 (transactions), measured 2026-11-09, release, darwin/arm64
-
-Binary 3,776,752 B after the debt pass (3.62 MB at Phase 5: +155 KB for idempotence, the transaction index, the coordinator,
-the id expiry and the descriptor budget), 107 packages (none added), idle RSS 4.4 MB. The producer tracker keeps at most five
-batches per producer and 50,000 producers per partition, built when a partition is first written to, not at start. The
-coordinator keeps an entry for each transactional id in use, forgotten after seven days with nothing open. A log that never
-held a transaction is not read for them (a note beside its segments, made before the first, says one may be); one that did is
-read once, when it is opened. Open partitions are bounded by the files they hold as well as by their number.
-
-## Phase 7 (config APIs, CreatePartitions, retention, compaction), measured 2026-11-09, release, darwin/arm64
-Binary 4,012,832 B (3,776,752 B after the Phase 6 debt pass: +236 KB for three config APIs, CreatePartitions, the retention
-and cleaner tasks, and compaction), 107 packages (none added), idle RSS 4.6 to 4.7 MB (4,592 to 4,720 KB measured by the
-Phase 7 audit with 3 threads; 4.5 MB on a quieter run). The cleaner holds nothing while idle: a
-round builds an offset map of at most 16 MiB of keys (`Config.cleaner_map_bytes`) and drops it when the round ends; a round reads
-a segment 1 MiB at a time and writes a segment's replacement only from the first change in it. The live defaults are one small
-shared value; dynamic broker configs are five numbers.
-
-**At the close of Phase 7 (2026-11-10, after both audits' fixes, release, darwin/arm64):** binary 4,029,504 B (+16,672 B over the
-figure above: removing a segment cleaning has emptied, the install in parts, the Kafka-worded config value check, the producer-state
-rule for a marker found at open), 107 packages (none added), idle RSS 4,816 KB with 3 threads. All three under the CI limits
-(the CI job runs on Linux x86_64: 5.15 MB, which was measured at 4.90 MB there; 115 packages counted with `sort -u`; 8 MB idle). The
-4.2 MB figure that stood here is the darwin/arm64 one and is not what CI gates.
-
-## Phase 8 close (security: SASL, ACLs, TLS, the guard), measured 2026-11-12 on branch p8g, release, darwin/arm64
-
-**The default build** (`cargo build --release -p doze-kafka`, `CARGO_BUILD_JOBS=3`, the slices 8a to 8g in): binary **4,267,504 B** (4,029,504 B at the close of Phase 7: **+238,000 B, +5.9%**),
-**123 packages** (`cargo tree -p doze-kafka --prefix none --edges normal | sort -u | wc -l`; 107 at Phase 7: +16 lines, the 15 of 8a (12 distinct packages: `kafka-auth`, `hmac`, `sha2`, `subtle`, `digest`, `crypto-common`, `block-buffer`,
-`hybrid-array`, `typenum`, `cmov`, `ctutils`, `cpufeatures`) and the one line by which the darwin count stands above 8a's, as the 8e paragraph records; the Linux CI figure is the CI's to measure), idle RSS **4,960 KB** (3 threads, a fresh data
-directory, 3 s after start, `ps -o rss`; 4,816 KB at the close of Phase 7). The `tls` build, not repeated at 8g (the guard and flags are in the default build and the feature adds nothing to them): **5,021,984 B and 134 packages at 8e**, idle 5,456 KB with a certificate
-configured and no connection (all measured in the 8e paragraph below). Nothing in the default tree is a C or assembly build: `rustls`, `ring` and `tokio-rustls` are only behind the feature.
-
-The per-slice deltas of the default build, so that the sum is visible (the figure for 8b alone was not taken: the 8c paragraph measured from the close of 8a, so 8b and 8d are one step):
-
-| Slice | What | Binary | Delta | Packages (by the CI method) | Where measured |
-|---|---|---|---|---|---|
-| (Phase 7 close) | | 4,029,504 B | | 107 | the Phase 7 paragraph |
-| 8a | `kafka-auth`, PLAIN, the login session, the SASL flags, hmac/sha2/subtle | 4,064,208 B | +34,704 B | 122 (+15 lines, 12 distinct packages; the CI gate rose from 115 to 126) | the 8a paragraph |
-| 8c | SCRAM-SHA-256 and -512 (measured from the close of 8a) | 4,098,432 B | +34,224 B | 122 (none) | the 8c paragraph |
-| 8b + 8d | the authorizer and three ACL APIs; the matrix on 45 handlers (one atomic load per check with no ACLs) | 4,166,544 B | +68,112 B | none | the base commit of the 8e paragraph |
-| 8e (default build) | the `tls` parameters, the longer refusal text | 4,183,056 B | +16,512 B | 123 on darwin (122 + 1 in the counting) | the 8e paragraph |
-| 8f | the credential APIs 50 and 51, the credential table, the users sources | 4,250,384 B | +67,328 B | 123 (none) | the 8f paragraph |
-| 8g | the guard (`hostguard.rs`), the console flags, the start-up rule and notes, exit code 2 | 4,267,504 B | +17,120 B | 123 (none) | this paragraph |
-| **Sum** | | **4,267,504 B** | **+238,000 B** | **107 to 123** | |
-| 8e (`tls` build, optional) | rustls 0.23 + tokio-rustls 0.26 on ring | 5,021,984 B | +838,928 B on top of 4,183,056 B | 134 (+11) | the 8e paragraph |
-
-The two largest steps are the matrix (8b + 8d, about 68 KB for the checks and their texts) and the credential APIs (8f, 67 KB); the 12 packages of 8a are the only step in the package count, and the one the owner chose
-(decision D1: RustCrypto, pure Rust, no C compiler). The guard is 107 lines and a few KB; the 8g step is mostly the start-up rule's messages and `clap`'s two flags.
-
-**The CI limits now** (`.github/workflows/ci.yml`; Linux x86_64, the CI measures): the `weight` job, default build: binary **5,150,000 B** (4,899,328 B is the Linux figure measured before Phase 8 started, commit affb6ba, and the limit is that plus 5%; the 8a to 8g steps add 238 KB on darwin, so if they carry over one for one the Linux binary is about
-**5,137,000 B, 0.25% under the limit: the first small addition will need a written rise**. The 8f paragraph's estimate of 4.97 MB added only 8c, 8e and 8f to that base and, by the date of the figure, left out 8a, 8b and 8d (about 137 KB), so it was too low. The darwin-to-Linux ratio of the steps is unmeasured and the CI's first run after this merge settles it), packages **126** (123 measured here, 3 spare), idle RSS **8,192 KB**. The `weight-tls` job, `--features tls` with a
-certificate configured: binary **6,100,000 B**, packages **137**, idle **8,192 KB**. If the `weight` job fails on size after this merge, the figure to move to is the CI's own measurement plus about 5%, with the reason written here.
-Neither job has run on this branch (no CI here); the **Linux weight of the `tls` build has never been measured**, only its limit set from the darwin delta (debt I3).
-
-## Phase 8, slice 8f (users over the API, the users file), measured 2026-11-12, release, darwin/arm64
-
-Binary 4,250,384 B (4,183,056 B at the close of 8e, built the same way: **+67,328 B, +1.6%**, for the credentials table, the two handlers and their rules, the layered user lookup and the users-file and environment parsers), **123 packages, none added** (the same
-`cargo tree -p doze-kafka --prefix none --edges normal | sort -u | wc -l` as the CI; the `arc-swap` that `kafka-auth` now names was already in the build through the broker), idle RSS 4,880 KB without SASL (2 worker threads, 3 in all; 4,752 KB at 8e). Inside every limit of
-the CI weight job (the Linux size is the CI's to measure; +67 KB is under its 5% margin: 4,899,328 B measured at 8c, plus 34 KB of 8c and 8e's 384 B, plus this, is about 4.97 MB against the 5.15 MB limit). The broker reads the credentials table once when it opens (an empty one costs a read transaction).
-
-## Phase 8, slice 8e (TLS, the `tls` cargo feature), measured 2026-11-12, release, darwin/arm64
-
-**The default build is unchanged.** Binary 4,183,056 B against 4,166,544 B for the base commit built the same way on the same machine (one more 16 KB page of `__TEXT`: `__text` grew by 384 B, the two new
-parameters of `serve` and of the accept loop, and the longer refusal message of `--tls-cert`), **123 packages by the CI method on darwin both before and after** (the 122 of the 8c paragraph is the Linux count;
-darwin counts one more), idle RSS 4,752 KB (2 worker threads, 3 in all). No `rustls`, `ring` or `tokio-rustls` is in the default tree (`cargo tree -p doze-kafka --prefix none --edges normal | sort -u`).
-
-**The `tls` build** (`cargo build --release -p doze-kafka --features tls`): binary **5,021,984 B (+838,928 B, +20%)**, **134 packages (+11)**, idle RSS 4,848 KB with the feature compiled in and no certificate, **5,456 KB with a certificate
-configured and no connection** (5,280 KB with an RSA one), 5,776 KB with one TLS connection open. The reason: rustls 0.23 (`default-features = false`, `std`, `tls12`, `ring`), tokio-rustls 0.26 (`tls12`), and their
-dependencies `ring`, `rustls-webpki`, `rustls-pki-types`, `untrusted`, `zeroize`, `once_cell`, `getrandom 0.2` (ring's); PEM is read by `rustls-pki-types`'s own `PemObject` (`rustls-pemfile` is unmaintained and fails
-`cargo deny`), and no certificate is generated (`rcgen` would add 9 packages and 68 KB). The spike (`phase8/prior-art-weight.md`) measured +872,608 B and +12 packages on an echo server; the broker, which already
-has tokio's pieces, is +838,928 B and +11 here. ring is the first dependency with C and assembly (its build script needs a C compiler; `aws-lc-rs` would be +2.3 MB). `cargo deny check` (licences, bans, sources, advisories)
-passes with the feature on: `deny.toml` already checks `all-features`.
-
-**CI.** A second job, `weight-tls`, builds `-p doze-kafka --features tls` with its own gates: size 6,100,000 B (the Linux x86_64 default build is 4,899,328 B, measured; the darwin step is +0.84 MB, taken as +0.9 MB as in the spike because
-ring's x86_64 code is not the arm64 code: 4,899,328 + 900,000 = 5,799,328 B; +5% headroom = 6,089,294 B, rounded up to 6,100,000), packages 137 (the Linux default 122 + 11 measured here + 4), idle RSS 8192 KB, measured with a certificate configured. The default job's gates (5.15 MB, 126 packages, 8 MB) stand
-and need no exception. The numbers of the Linux job are the CI's to measure; this machine cannot.
-
-**What the feature needs to build:** a C compiler (and, for ring on some targets, an assembler). Nothing in the default build needs one, so the `windows` CI job (`cargo check --workspace --all-targets`) and a developer
-without a toolchain are unaffected; a Windows developer who wants TLS needs the MSVC build tools.
-
-## Phase 8, slice 8c (SCRAM), measured 2026-11-12, release, darwin/arm64
-
-Binary 4,098,432 B (4,064,208 B at the close of 8a: +34,224 B for `scram.rs`, its parsers and keys, the second login round and the two derived verifiers),
-**122 packages, none added** (the same `cargo tree -p doze-kafka --prefix none --edges normal | sort -u | wc -l` as the CI; `getrandom`, which the server nonce and the
-salts use, was already in the build through the broker and the metadata store, and SCRAM uses the three crates 8a added), idle RSS 4,736 KB without SASL and
-4,816 KB with all three mechanisms and two users (3 threads). Inside every limit of the CI weight job (the Linux figure for the size is the CI's to measure; +34 KB
-is under its 5% margin).
-
-## Phase 8, slice 8a (SASL/PLAIN, the login session), measured 2026-11-12, release, darwin/arm64
-
-Binary 4,064,208 B (4,029,504 B at the close of Phase 7: +34,704 B for the `kafka-auth` crate, the login session and the SASL
-flags, and hmac, sha2 and subtle), **122 packages (107 before: +15 lines of `cargo tree --prefix none --edges normal | sort -u`, which
-is 12 distinct packages: `kafka-auth`, `hmac`, `sha2`, `subtle`, `digest`, `crypto-common`, `block-buffer`, `hybrid-array`, `typenum`,
-`cmov`, `ctutils`, `cpufeatures`)**, idle RSS 4,816 KB without SASL and 4,848 KB with it (3 threads); the login state is one small enum
-and an `Arc` per connection, and the users are a map built at start.
-
-**The reason for the larger package count (owner's decision D1, 2026-11-12):** the cryptography for SASL is RustCrypto (`hmac`,
-`sha2`, `subtle`: pure Rust, no C compiler, no primitives of our own); PBKDF2 and base64 are written in-tree on top of them
-(`kafka-auth/src/crypto/`), which is why the step is 12 packages and not the 14 the spike measured with `pbkdf2` and `base64` as
-crates (`pbkdf2` is a dev-dependency only, for a differential test). The CI limit on packages moves from 115 to **126** (the measured 122 plus 4, so the
-next small dependency needs no second exception); the binary limit (5.15 MB on Linux) and the idle limit (8 MB) stand. The one
-file to change if the backend is ever swapped is `crypto.rs`. SCRAM (slice 8c) adds no package: it uses the same three crates.
-
-**Phase 8, after the audits (2026-11-12, release, darwin/arm64, commit e6d986b):** binary 4,301,200 B (Phase 7 closed at 4,029,504 B: +271,696 B, +6.7%; the 8g
-figure above was 4,267,504 B, so the audit fixes cost +33,696 B: the credential APIs' handling of super users, the rights that members carry in the group
-machines, the failed-login delay, the lingering close, the private file creation), 123 packages by the CI method (unchanged since 8a), idle RSS 4,928 KB with 3
-threads (4,816 KB at the close of Phase 7). On Linux x86_64 the size limit (5.15 MB, measured 4.90 MB at the close of Phase 7) has no real headroom left if the darwin
-steps carry over (about 4.90 + 0.27 = 5.17 MB would be over): the first CI run decides, and the limit is to be set from the CI's own measurement plus 5% with the
-reason written here (debt.md I4). The default build is still pure Rust (no C compiler); TLS stays the off-by-default `tls` feature.
 
 ## Phase 9, slice 9a (the console in the default build), measured 2026-11-12, release
 
@@ -316,31 +188,6 @@ The owner's ceiling of 10 MB stands: the default estimate is 2.6 MB under it, th
 
 **A side effect in the same profile.** `[profile.release]` is the workspace's, so `doze-aws` is also built with fat LTO: 3,897,792 B (4,447,712 B when last recorded), 194 packages, 3,232 KB idle. Its limit (6,100,000 B) is not touched here; it can be lowered by whoever owns that job.
 
-## The React console, slice R0 (2026-11-13, branch `react-r0`)
-
-The console's new page layer (React + shadcn/ui, `web/`) is built into `crates/kafka-console/web-dist/` and embedded in the binary with the
-weight pass's own mechanism: text files as their `.gz` (`pack` of `tools/assets-compress.ts`), served by `handlers::plain::packed`, fonts as
-they are. The classic console stays embedded (under `/classic/`) until slice R5 removes it with its maud page layer, htmx, Alpine and
-idiomorph.
-
-| | Raw | Embedded (gzip) |
-|---|---|---|
-| main chunk (React, Radix, TanStack Router and Query, the shell, Home, Connect) | 595,914 B | 183,580 B |
-| gallery chunk (loaded only on `/gallery`: TanStack Table, react-hook-form, zod) | 271,601 B | 77,483 B |
-| stylesheet (Tailwind v4, the kit's tokens) | 78,503 B | 13,289 B |
-| fonts (Inter, JetBrains Mono 400 and 500; a second copy of the classic console's until R5) | 91,256 B | 91,256 B |
-| index.html, favicon | | 476 B |
-| **total** | 1,037,274 B | **366,084 B** |
-
-Binary on darwin (arm64, fat LTO): **6,161,072 B** against the weight pass's **5,797,328 B**: +363,744 B, which is the embedded bundle
-(366,084 B) and the API (serde derives on the view-models, the JSON handlers; the merged Lab engine is in the same build). Packages: 160
-lines (limit 161): serde, serde_json and tower were already in the tree (tracing-subscriber, axum), so the console naming them adds no
-package; `ts-rs` is a dev-dependency only. Under the 7,800,000 B limit; no limit moved.
-
-What R5 takes back: the classic assets (about 105 KB gzipped plus the 91 KB of fonts a second time) and the maud page layer (an estimated
-1 MB of code). Levers not pulled: zod in the main chunk was avoided (search params are parsed by hand, `src/lib/search.ts`); brotli
-would save about 15% of the JS but browsers ask for it only over https.
-
 ## The React console, slice R5: the classic console removed (2026-11-13, branch `react-r5`)
 
 The server-rendered console (maud pages, the route table, htmx, idiomorph, Alpine, the kit's stylesheet, its own copy of the fonts) is gone
@@ -380,29 +227,6 @@ No limit moved (7,800,000 B, 161 packages): a person lowers them, with the first
 **doze-aws with every Go service (2026-11-13, release-aws): 7,444,224 B (7.10 MiB) on darwin/arm64, 258 packages, idle 5,344 KB; 11,764,560 B on x86_64 Linux (musl), 10,561,264 B with JSONata off.** Over the "z" base (4,867,344 B / 233 on macOS, 7,481,552 B on Linux): Step Functions, API Gateway and CloudFormation together add 2.58 MB on macOS and 4.28 MB on Linux (1.66 times). The owner raised doze-aws's ceiling to 20 MB the same day; the CI line is 12,400,000 B (musl plus 5%) and 264 packages. Cross-building now needs a C compiler and an ELF archiver for the target (JSONata's `psm`): a `clang --target=x86_64-unknown-linux-musl` wrapper as `CC_x86_64_unknown_linux_musl` and `llvm-ar` as `AR_x86_64_unknown_linux_musl`.
 
 
-## Phase 11, the module face in the default build (2026-11-14, branch `p11-module`), release, darwin/arm64
-
-`doze-kafka` gained the doze module face (feature `module`, on by default like the console): the module
-SDK (`doze-module`, `doze-module-proto`, `doze-os`, `minicbor`, `sha2`, `hex`, `rustix`) and the client half of the Kafka
-messages the module speaks to its own broker with.
-
-| darwin arm64, fat LTO | without `module` | default build |
-|---|---|---|
-| doze-kafka binary | 6,011,568 B | **6,574,304 B** (+562,736 B, +9.4%) |
-| packages (`cargo xtask weight`) | 158 | **171** (+13: the SDK's five crates, `minicbor`, `minicbor-derive`, `hex`, `sha2`, `const-oid`, `rustix`, `errno`, `bitflags`; `kafka-protocol` and `syn` counted again on new edges) |
-| idle | | 7,152 KB (the module code does not run in a broker) |
-
-`cargo bloat` puts about 250 KiB of text in the SDK (`doze_module` 120 KiB, `doze_module_proto` 82 KiB, `minicbor` 46 KiB); the rest
-is the module code and the request encoders and response decoders it uses. The Linux limits became 8,400,000 B (the macOS size times
-1.216, the Phase 7 ratio, plus 5%: 8,394,071) and 175 packages (171 plus 4); idle unchanged. Under the owner's 10 MB ceiling, but a
-cost every standalone user pays for a face only doze uses: **owner's decision** (phase11.md, cutover readiness) whether the module
-stays in the default build or moves behind a non-default feature that the release of `kafka-plugin` turns on (the lean broker would
-then be 6.0 MB again, and the gate's test run would need that feature turned on to keep testing the module).
-
-**Corrected the same day, merging with main:** CI had by then measured the default build before the module on ubuntu x86_64 at 8,174,048 B, so the
-macOS-to-Linux ratio is 1.36 (8,174,048 / 6,011,568), not 1.216. With the module that is about 8.94 MB on ubuntu x86_64, about 0.6 MB under
-the 10 MB ceiling; the limit is now 9,386,171 B (that plus 5%) and 174 packages until the next CI run measures it (`weight-limits.txt`).
-The schema registry (Phase 10) must fit in what is left, or the module face moves behind a feature: the owner decides.
 ## Limits raised to the measured values (2026-11-14, owner decision)
 
 Main's CI had been red on the weight jobs since the React console and the doze-aws A14 to A16 merges. The owner decided on 2026-11-14 to raise
@@ -435,51 +259,6 @@ steps. 128eab40 (doze-aws at `opt-level = "z"`) cost about 1.4 MB: a deliberate 
 (`04c500b4..e1ab82d4`: Step Functions, API Gateway, CloudFormation) cost about 1.5 MB more with no request made, which points at something
 built at start; it stays open in #36 as a regression to fix. doze-kafka's default and TLS builds rose about 0.3 to 0.5 MB with the React
 console merge (bc4db1ac); the lean build stayed flat.
-
-## Phase 10, slice 10a: the schema registry (2026-11-14, branch `p10-registry`), release, darwin/arm64
-
-The registry (Avro, every REST route, storage in `meta.redb`) on by default behind the `registry` feature. The libraries weighed for
-it and not taken (apache-avro, protox with prost-reflect, jsonschema, boon) are in `phase10.md`, "Weight first".
-
-| | main (2f1bb66) | 10a |
-|---|---|---|
-| doze-kafka binary | 6,011,568 B | **6,244,864 B** (+233,296 B; +413,984 B before the crate was built at `opt-level = "z"`) |
-| packages (`cargo xtask weight`) | 155 | **156** (a repeated `cargo tree` line; no third-party package added) |
-| idle | 6,960 KB | 7,184 KB (the registry listens on 127.0.0.1:8081) |
-| with `--features tls` | | 7,039,920 B, 168 `cargo tree` lines |
-
-No limit moved (7,800,000 B, 161 packages, 8,192 KB; TLS job 8,750,000 B and 173 lines). On the Linux estimate (darwin times 1.216)
-the default build is about 7.59 MB (97% of its limit) and the TLS build about 8.56 MB (98%): 10b and 10c are to be measured against
-that before they merge.
-
-**10a on top of the module face (merged with main at Phase 11, 2026-11-14):** the default build 6,791,104 B on darwin arm64 (+216,800 B over
-the module's 6,574,304 B), 171 packages, 7,248 KB idle. With `--features tls`: 7,586,144 B and 183 `cargo tree` lines.
-
-**The ceiling, with CI's measured ratio (2026-11-14).** CI measured ubuntu x86_64 at 1.36 times darwin (8,174,048 B against
-6,011,568 B), not the 1.216 used above. On that scale: the default build with the module face and 10a is about 9.24 MB, under main's
-line of 9,386,171 B (which does not move) and 0.76 MB under the owner's 10 MB ceiling; 10a itself is about 0.29 MB of it. **The TLS
-build does not fit:** 7,586,144 B times 1.36 is about 10.32 MB, over the 10 MB ceiling, and the module face alone already puts it at
-about 10.0 MB (main's TLS line, 9,279,000 B and 173, was measured before the module; the module adds 13 packages). No limit was raised;
-the CI TLS job will fail on main with or without the registry until the owner decides (leave the module or the registry out of the
-`tls` release, or take a size lever such as `opt-level = "z"` on more of the tree).
-
-## The TLS build over 10 MB: the owner raised its ceiling (2026-11-14)
-
-With the module face (Phase 11) and the schema registry's foundation (Phase 10a), `--features tls` is 7,586,144 B on darwin arm64, about
-10.32 MB on ubuntu x86_64 at CI's measured ratio of 1.36. Asked whether to make room (module face opt-in, no module or no registry in the
-TLS build, or a higher ceiling), the owner chose to raise the ceiling. The `weight-tls` job's limit is now 10,833,014 B (that estimate
-plus 5%) and 186 packages, until CI's next run on main measures it; Protobuf (10b) and JSON Schema (10c) will move it again, each with
-its numbers. The default build's limit (9,386,171 B, 174 packages) is unchanged.
-
-## One build: TLS in the default (2026-11-14, owner decision)
-
-Asked whether to keep a separate TLS build "for a few MB", the owner chose one build, and raised the ceiling to 15 MB the same day. `tls` is
-now a default feature of `doze-kafka`; `--no-default-features` (no console, registry, module or TLS) stays only as an internal check that the
-broker core needs none of them. CI: the `weight-tls` size job is gone; its size and packages are the `weight` job's single line
-(`xtask/weight-limits.txt`), and a `weight-tls-idle` job keeps the one thing it measured that the default job does not: idle memory with a
-certificate loaded (10,610 KB). The single build, with the module face and the registry's Avro and JSON Schema, is 7,669,200 B on darwin
-arm64, 183 packages, 7,472 KB idle; about 10.43 MB on ubuntu x86_64 at CI's 1.36. Limit 10,951,617 B, 186 packages, 9,996 KB, estimates
-until CI measures them. Building from source needs a C compiler and an assembler (ring); release binaries are unaffected.
 
 ## One build: CI's measurements (2026-11-14)
 
@@ -819,214 +598,6 @@ the owner leaves to the builder.
 - Over C2a in all: +595,904 B, under the 9 MB line by 2.2 MB. xtask's `doze-cli` line, which F1 had set at 4.3 MB for the
   registry client alone, is now the CLI's: 9,000,000 B and 230 packages, as the `weight-doze` job.
 
-## Idle (2026-11-15, branch `fix-idle`), release, darwin/arm64 and the Linux aarch64 VM
-
-What an idle broker does, before (main at 33ed4871) and after this pass, by the method of the idle audit of 2026-11-14 (its
-`idle.sh`): the release binary on a fresh data directory, the console and the schema registry on, sampled at the start, half way
-and the end. "Filled": a franz-go client made a compacted topic and a plain one (3 partitions each, `segment.bytes` 64 KiB) and wrote
-30,000 records of 200 B to each, the broker was stopped and started again (so every partition is closed, as after a restart), and
-it runs with `--retention-ms 86400000` (every topic has retention, as when `doze.hcl` sets `retention`) and
-`--log-retention-check-interval 30s` (so the retention sweep runs inside the window; the default is 5 minutes). Context switches are
-`top`'s CSW on macOS and the sum of the threads' `voluntary_ctxt_switches` on Linux (live threads only, so the "before" figures
-with threads that came and went are low).
-
-| | macOS before | macOS after | Linux before | Linux after |
-|---|---|---|---|---|
-| Empty, 120 s: context switches | 537 (4.5/s) | 28 (0.23/s) | 510 (4.3/s) | 26 (0.22/s) |
-| Empty: CPU time over 120 s | 0 | 0 | 30 ms | 0 |
-| Empty: threads, descriptors, RSS | 3, 18, 7.6 MB | 3, 18, 7.7 MB | 3, 14, 8.1 MB | 3, 14, 8.6 MB |
-| Filled, 180 s: threads at 90 s and 180 s | 6, 6 | 3, 3 | 10, 6 | 3, 3 |
-| Filled: descriptors at the end | 38 | 18 | 36 | 14 |
-| Filled: RSS at 90 s, at the end | 10.9, 10.9 MB | 11.4, 7.3 MB | 10.0, 10.3 MB | 10.2, 10.2 MB |
-| Filled: CPU time, first half and second half | 30 ms, 20 ms | 30 ms, 0 | 50 ms, 40 ms | 20 ms, 0 |
-| Filled: context switches in the second half | 722 (8/s) | 23 (0.26/s) | not comparable (threads died) | 23 (0.26/s) |
-
-What made the difference, item by item:
-- **The transaction coordinator** looked every 500 ms whatever there was: those were nearly all of an idle broker's wake-ups. It now
-  sleeps until the first timeout, idle-id expiry or retry, is woken when a change makes that sooner, and parks with no
-  transactional id (`txn/alarm.rs`). The remaining 0.22 wake-ups a second are the cleaner's pass every 15 s (it reads the topic
-  list; with no compacted topic it touches nothing) and the runtime's own timer wheel.
-- **The cleaner** reopened every non-empty compacted partition every 15 s (replaying up to 16 MiB of producer history, planning,
-  closing), which was the 3 to 5 to 3 thread churn and about 2 MB a topic. It now keeps each partition's verdict (not due, and the
-  first time it could be: `compact::plan::next_due`) with the count of changes the partition's writer had made, and does not open
-  or list a partition whose verdict still holds. After the first pass of a run nothing is opened until a write or that time.
-- **The retention sweep** opened closed partitions and left them open until the 512 limit (the "before" descriptors and RSS). It
-  now closes what it opened and keeps the same kind of verdict: an age bound takes the oldest segment first, so nothing can go
-  before that segment outlives `retention.ms` (`PartitionLog::retention_due`); a size bound moves only with writes.
-- **Sweeps and the blocking pool.** A sweep's directory listings and store reads went through `block_in_place`, which hands the
-  worker's core to a thread started for it; the thread left behind lingers for the pool's 10 s keep-alive. They now go to
-  `spawn_blocking` (`blocking::in_background`), which uses one pool thread for the whole pass and never swaps a worker. With the
-  verdicts, an idle pass does no blocking work at all, so the pool stays empty: 3 threads throughout the filled run.
-- **Partitions opened by traffic** are closed after five quiet minutes (`Config::partition_idle_close`; a fetch or request holding
-  one keeps it), by a task that sleeps until the next is due and parks with none open; **the frame shelf** (up to 64 MiB of request
-  buffers) is freed after a quiet minute by a server task parked on a bell while the shelf is empty.
-- The RSS that stays after the first pass on Linux (10.2 MB against 8.6 MB empty) is glibc keeping the arena the first pass's history
-  replay used; macOS gave it back within the window (7.3 MB). Nothing holds it: a `malloc_trim` after a pass would return it, and was
-  not added (a glibc-only call, for 1.6 MB after a restart with compacted data; the CI idle limit is measured on an empty broker and
-  is unchanged).
-
-**Not changed, measured: the produce path's `block_in_place`.** Under a franz-go client writing 60,000 records to six partitions
-(acks=all) the macOS broker ran 14 threads; twelve seconds after the load it was back to 4 (the keep-alive). That is the partition
-writers' flushes handing their worker over; whether a dedicated flush thread or `spawn_blocking` does better under load is a
-benchmark for the hot path, not this pass.
-
-**Not changed: the committed-offset expiry sweep** (every 600 s by default: a hundredth of the 7-day retention, capped). Sleeping
-to the earliest expiry would mean knowing, for every group, when its offsets begin to expire, which depends on whether the group has
-members, when it emptied and its members' sessions, all of which change outside the store; one wake every ten minutes is 0.0017 a
-second. It now reads the store on the blocking pool like the other sweeps.
-
-**Not changed: the schema registry loads every schema at start.** Measured (release, in memory): 5,000 Avro schemas of 21 fields,
-4.1 MB of records, open in 6.4 ms. Loading on first use would save that at start and the memory of the schemas for a registry never
-used, at the cost of a corrupt record failing the first request instead of the start; at a local developer's scale (tens of
-schemas) the start cost is under a millisecond, so it stays eager.
-
-**The console recorder's ring** (2,000 rows, 1 MiB at most) keeps its rows however long the broker is idle: they are the history
-the Live page shows. The comment that said "an idle ring holds nothing" now says it holds nothing only until the first request
-(CON-307).
-
-### A quiet consumer (2026-11-26), release, darwin/arm64
-
-The idle figures above are a broker with no clients. The usual local state is different: an app is connected, its consumer group
-waits for records, and now and then it writes some. An audit of that state, measured with kcat (librdkafka) and franz-go on
-loopback:
-
-| | Before | After |
-|---|---|---|
-| No clients, 120 s | 3 threads, 0.01 s CPU, no idle wake-ups | unchanged |
-| One quiet consumer group, 60 s | 4 threads for good | 3 |
-| An app at 5 records/s (acks=all) and its group, 40 s | 5 to 6 threads, 4,000 to 5,800 switches | 5 to 6 threads, 4,150 to 4,480 switches |
-| Three apps at 200 records/s each, 40 s | 10 to 13 threads, 212,000 to 219,000 switches | 10 to 12 threads, 186,000 to 191,000 switches |
-| 12 s after that load | 6 threads | 3 threads |
-
-What changed:
-- **A fetch with nothing to read runs where it is.** Each fetch round went through `block_in_place`, even when every partition was at
-  its end and the round touched no file. A quiet consumer fetches twice a second (Java's `fetch.max.wait.ms` is 500 ms), so a
-  blocking thread was woken for nothing every half second, and its 10 s keep-alive never ran out. A round whose partitions are all
-  at their end, or refused, now runs on the worker (`handlers/fetch.rs`, now `in_memory`: "Hand-offs on the hot path" below).
-- **A small produce batch is checked where it is.** The check is CPU work only (a CRC, a walk of the records, a re-encoding only
-  where the codec changes). Batches of 16 KiB or less, the usual size from an app, no longer hand the worker over
-  (`handlers/produce.rs`, `CHECKED_HERE`). The partition writer's own hand-off stays: a write into the page cache can stall while
-  the kernel throttles dirty pages, and a flush always blocks.
-- **An offset committed again unchanged is not written again** for a minute, or a tenth of `--offsets-retention` when that is
-  shorter (`MetaStore::commit_offsets_unless_held`). Java's consumer commits every position it holds every five seconds whether it
-  moved or not, and each commit was a flush of the metadata database (`F_FULLFSYNC` on macOS). So a quiet Java app cost one full
-  flush every five seconds; now it is one a minute. The stored commit time lags by up to that minute, which is how much sooner such
-  an offset can expire and how stale the console's "committed" time can be. librdkafka already skips unchanged commits (a quiet kcat
-group wrote nothing to the database in 60 s).
-- **Console tails stop in a hidden tab.** The Live tail and a topic's Messages tail kept their stream open in a background tab,
-  and the broker kept reading for them once a pace; the Messages tail's reads also kept its partitions open past their 5-minute
-  idle close. Both now close the stream while the tab is hidden and go on from where they were when it is seen again (the Tail page
-  already did).
-
-**Not changed, measured: the cleaner's look every 15 s** with no compacted topic: it reads the topic list in memory and touches
-nothing (0.07 wake-ups a second). Parking it would also change the console's "last looked" time.
-
-**Not changed: blocking-thread limits.** The runtime keeps tokio's defaults (at most 512 blocking threads, 10 s keep-alive). The
-most measured under load is 13 threads; a cap would only matter in a stall, and the keep-alive is what lets a burst reuse its
-threads.
-
-### A flush per produce on macOS (2026-11-26, the owner's call)
-
-std's `sync_data` and `sync_all` are `fcntl(F_FULLFSYNC)` on Apple platforms: the drive empties its write cache before the call
-returns. That takes milliseconds and slows every other program's writes meanwhile. doze-kafka flushes once per group of acks=all
-produces (Java producers send acks=all by default), once per partition every `--fsync-interval` for acks=1, and once per
-metadata commit, so a busy app asked for a full flush many times a second. PLAN.md had chosen `F_FULLFSYNC` to match Go.
-
-doze-kafka now calls `doze_fs::fs::full_flush(false)` at start, and its flushes on macOS are `fsync(2)` (through rustix: no
-`unsafe`). What is flushed survives a crash of the broker and of macOS; only a power cut can lose what the drive had not yet
-written from its cache. `kill -9`, the usual crash in development, never lost anything either way. Linux is unchanged (its `fsync`
-is already the whole flush), and so is every other user of `doze-fs` (doze-aws, doze's own store): the default stays `true`.
-
-Measured (release, darwin/arm64, loopback, franz-go, two runs each):
-
-| | `F_FULLFSYNC` | `fsync(2)` |
-|---|---|---|
-| 200k × 1000 B, acks=all, one producer | 161k to 173k records/s, broker CPU 0.14 to 0.16 s | 1.68M to 2.14M records/s, 0.08 to 0.09 s |
-| An app at 100 records/s (acks=all) and its group, 20 s | broker CPU 0.42 to 0.43 s | 0.38 to 0.39 s |
-
-acks=all is now about as fast as acks=1 (1.25M to 1.68M records/s on the same machine and load), since the flush no longer waits
-on the drive's cache.
-
-### Hand-offs on the hot path (2026-11-27)
-
-The owner asked for a deep look at how doze-kafka uses compute: threads, the runtime, pools, system calls. Three reviews
-read the kafka crates (runtime and threads; memory and copies; system calls and I/O), and the broker was profiled with
-macOS `sample` under an app-like load. The broker's own code was almost never on the CPU: in the samples taken while it
-worked, 82% of its time was `pwrite`, `fsync`, `pread` and the socket's reads and writes, and the rest of its threads
-waited. What was left to take out was hand-offs, system calls and allocations, not code to speed up.
-
-What was already right, and stays: one runtime with two workers, and no thread started anywhere else. Bounded tasks: one per
-connection, one writer per open partition (at most 512, closed after five quiet minutes, no timer while idle). Chores
-that park while there is nothing to do. Two copies of a record each way, which is the floor for buffered I/O. Requests
-decoded without a copy. Indexes kept on disk. A fetch at the end of the log that does no I/O.
-
-What changed:
-- **A partition's writer no longer swaps a worker out.** Every group of appends went through `block_in_place`, which moves
-  the worker's other tasks to a new thread and leaves a blocking thread behind for the keep-alive. A small group (at most
-  64 KiB, nothing to flush, no roll, no history to read first) is now written on the writer's own task: it is a write into
-  the page cache. Everything else (a flush, a roll, a bigger group, the chores, the close) moves the writer's state to the
-  blocking pool and back (`blocking::with_moved`), so the pool's threads are reused and no worker is ever swapped.
-  256 KiB was tried first: on a busy machine a 1 KB-record bulk load then fell in two rounds of five, which fits two
-  writers stalled in the page cache holding both workers; 64 KiB keeps an app's batches inline and sends a bulk
-  producer's to the pool.
-- **A fetch that reads recent records runs where it is.** A consumer that keeps up asks for where its own last read ended,
-  or (caught up, woken by an append) where that append began. Each segment now remembers both (two words, each an offset
-  and a position packed together, `SegmentView::hinted`), so such a read finds its place with no index lookup. The index
-  search was one small `pread` per step of a binary search, up to 16 a partition a fetch. Such a read is of bytes written
-  moments ago, so it is a copy out of the page cache. A round whose reads are all like that, at most 256 KiB in all, runs
-  on the worker (`handlers/fetch.rs`, `in_memory`). A hint that does not hold a batch is checked and dropped for the index.
-- **Metadata is answered where it is.** It is all in memory, and it was still wrapped in `block_in_place`, left over from
-  when Metadata created topics inline.
-- **The schema registry answers reads on its worker.** Every request went to `spawn_blocking`. A GET or HEAD with no
-  password to check is answered from memory; writes and sign-ins (a password hash is slow on purpose) still go to the pool.
-- **acks=all is answered once written**, as Kafka answers it on one broker (the owner's call, 2026-11-27). It is flushed by
-  `--fsync-interval` like acks=1; `--fsync-on-ack` brings back the flush before the answer. A crash of the broker loses
-  nothing either way. Transaction markers are still flushed before they are answered.
-- **The active segment's index is flushed by the roll and the close, not by every flush.** Recovery never trusts it
-  after a stop that did not vouch for the log, and a stop that vouches flushed it (storage.md S9, S13).
-- **A batch is one write.** Its header and body went out as two `pwrite`s; now it is one `pwritev` through rustix
-  (`FsFile::write_all_vectored_at`), the header and the body still held apart and not copied. The lean build on Linux has
-  no rustix, and writes the two parts in turn.
-- **A fetch's large reads use the buffer pool.** A read of 64 KiB or more took a new zeroed buffer (up to a megabyte a
-  partition), freed after the answer went out. The pool that keeps big request frames (`kafka_storage::pool`, moved from
-  kafka-server) now keeps these too. A buffer taken back is not zeroed again, and it is cut to what the read filled, so
-  nothing it held before is handed on. A read's first ask stays in the size class `max_bytes` needs.
-- **The connection's read buffer keeps room.** Frames are split off its front, so its spare room wore down and a request
-  could take two reads; room is made again before a read.
-- **The runtime's blocking pool is small and quick to shrink:** at most 64 threads (tokio's default is 512) and 5 s of
-  keep-alive (10 s), now that the hot path does not use it.
-
-Measured on darwin/arm64, release, franz-go and kcat on loopback, 0.2.4 against this change, two runs each, on a machine
-other sessions were building on (load average 11 to 22):
-
-| | 0.2.4 | After |
-|---|---|---|
-| Three apps at 200 records/s (acks=all) with their groups, 40 s: context switches | 112k, 123k | 55k, 51k |
-| the same: broker CPU | 3.63 s, 3.63 s | 2.17 s, 1.86 s |
-| the same: threads at most | 14, 9 | 10, 7 |
-| An app at 5 records/s and its group, 40 s: context switches | 3,391, 3,744 | 2,457, 2,471 |
-| the same: threads at most | 6, 6 | 5, 5 |
-| Bulk produce and consume (1.1 GB): resident memory at the peak | 33 to 38 MB | 28 to 31 MB |
-| Idle, and a quiet consumer group | 3 threads, no CPU | the same |
-
-Bulk throughput did not settle on that machine: five rounds of each build alternating gave the old one 106k to 1.08M
-records/s for 1 KB records and the new one 270k to 1.13M. Total broker CPU per round was the same within noise (0.24 to
-0.36 s against 0.31 to 0.37 s). It is to be measured again on a quiet machine.
-
-**Considered and left as they are:**
-- **sendfile for fetch**, which would save a copy for plaintext connections. On macOS it needs libc and `unsafe`, it
-  cannot work with TLS, and it means a second write path. The owner agreed.
-- **Retiring a consumer group's task once it has been empty for a while.** Kafka keeps an empty group's state (its
-  generation) until its offsets expire. Rebuilding the group from its record would reset that, which is visible, for a few
-  KB a group.
-- **Building a fetch's watchers only when it is about to wait.** A produce between the read and the watch would be
-  missed, so the read would have to be done twice; that costs what it saves.
-- **One flusher thread for every partition.** With acks=all answered once written, flushes are the timer's: at most two a
-  second for each partition with something to flush. The blocking pool's reused threads do that.
-- **The 1 ms wait loop in partition reconfigure** runs only when a topic's config changes while one of its partitions
-  is being opened.
-- **The console's recorder allocations, and offset commits sharing one flush**, are separate changes.
-
 ## One build: CI's measurements (2026-11-14)
 
 Main's first CI run with the one build (TLS in the default, the registry with Avro, JSON Schema and Protobuf), run 43588988185 on PR #45,
@@ -1248,30 +819,6 @@ daemon, so the old 16 MB line (set when the app was the GUI alone) no longer fit
 
 Branch `app-size-profile` (#55, merged into `app-finish`) separately brings the app down to about 14.5 MB with a size
 profile; when that meets these branches the byte line tightens again to its measured + 5%.
-## The lean line after the efficiency pass (2026-11-15)
-
-Main's runs on 3636c3d2 (43665814939) and 1f182947 (43696911937) measured the lean build (`weight-lean`) at **5,450,072 B**, over the exact
-5,274,120 B line: +175,952 B (+3.3%), packages unchanged (125), idle 6,904 and 7,008 KB (inside 7,229). The kafka session's 6985735d moved
-the default build's line for the same work and left the lean line where it was.
-
-Bisected by cross-building the lean binary for x86_64 Linux on darwin (zig as the linker; 5,300,368 B where CI has 5,274,120, so the
-steps, not the absolute number, are what count) over the first-parent merges of the kafka session:
-
-| commit | what | x86_64 lean | step |
-|---|---|---|---|
-| 33ed4871 | before the pass (same as 987233f8, the aws side CI measured at 5,274,120) | 5,300,368 B | |
-| 086e4b28 | `fix-correct` merged | 5,326,856 B | +26,488 |
-| 0ee5cf74 | `fix-idle` merged | 5,407,360 B | +80,504 |
-| 07c07a88 | `fix-idiom` merged | 5,476,976 B | +69,616 |
-| 3636c3d2 | the rest (interop docs, Metadata v12 by id) | 5,477,440 B | +464 |
-
-Darwin arm64 shows the same rise (3,950,064 to 4,082,544 B, +3.4%). By symbol (unstripped x86_64 builds, `llvm-nm --size-sort`), +156,842 B
-of code: `Response::compute_size` and the per-message `compute_size` methods (+37 KB and about +10 KB more; 445920b2 sizes a response's
-buffer up front instead of growing it by doubling), the idle chores' own tasks (the partition closer, the log sweeper, the transaction alarm,
-the offsets sweep on the blocking pool, the frame shelf's trim: about +35 KB of task and future code, fb8791ad, fea62b9f, 8fbc537c) and
-the group registry as a plain table (0d432949: `Groups::put` +12 KB against `Groups::ask` -15 KB). Every item is a deliberate change
-with its reason in the kafka docs; no new package and nothing unexpected, so this is a small, explained rise and the line follows it:
-**5,450,072 B**, exact, as before.
 
 ## Data control reaches main (2026-11-15)
 
@@ -1287,66 +834,6 @@ The aws session's data-control merge (78ba6190, pushed to main) moved two lines 
 - **weight-lean: 5,450,504 B** (+432 B; +368 B on the x86_64 cross-build). The only lean-tree crates the merge touched are doze-store and
   doze-runtime; `Store` now keeps its file's path (d39dd0cd), and kafka-meta opens a `Store`. Kafka never calls `Db::close`, so the closing
   compaction (58834909) does not run in the broker. The line follows: **5,450,504 B**.
-
-## The log filter without regex, and Fetch records written without a copy (2026-11-15), release, darwin/arm64
-
-Two efficiency changes the owner approved. Each measured on its own tree, `cargo build --release -p doze-kafka`, packages counted as `cargo xtask weight` counts them:
-
-| tree | binary | packages |
-|---|---|---|
-| main (3636c3d2) | 8,001,408 B | 184 |
-| Fetch records written without a copy | 8,001,440 B (+32) | 184 |
-| and the log filter without regex | **7,784,992 B** (-216,448) | **180** |
-
-`cargo xtask weight doze-kafka` on the last: 7,784,992 B, 180 packages, idle 7,584 KB (samples 7,584, 7,552, 7,664). The limit moves down
-(`xtask/weight-limits.txt`): times CI's 1.3747 is 10,702,029 B, plus 5% = 11,237,130 B; packages 180.
-
-**The log filter** (`crates/doze-kafka/src/logging.rs`). `tracing_subscriber::filter::Targets` instead of `EnvFilter`, so the `env-filter`
-feature is off and `regex`, `regex-automata`, `regex-syntax` and `matchers` leave doze-kafka's tree (`cargo tree -p doze-kafka -e normal -i regex`
-finds no such package). `RUST_LOG` and `--log-level` take what they took before in practice: a level, or a comma-separated list of levels and
-`target=level` pairs (a bare target is every level of it). Span and field directives (`target[span{field=value}]=level`) are refused at start,
-exit 2, with one line naming the source and what is supported; a misspelt level is refused too (`EnvFilter` dropped it silently), and an empty
-`RUST_LOG` counts as unset. `regex-lite` stays (kafka-broker's own use). doze-aws keeps `EnvFilter` in its own `run.rs`: its setup is not shared.
-
-**Fetch records** (`crates/kafka-wire/src/response/fetch.rs`, `frame.rs`). A Fetch reply was encoded into one buffer, so every record byte read
-from the log was copied into it before the write. Now the envelope is written into one buffer and each partition's records (4 KiB and up) stay
-in the `Bytes` the log read them into; the server writes the pieces with one vectored write (TCP and rustls both gather) and flushes. Size:
-+32 B. Memory: `examples/fetch_frame` (Fetch v12, median of 9, loopback socket drained by a thread):
-
-| response | allocated by the encode, before | after | encode + write, before | after |
-|---|---|---|---|---|
-| 1 MiB, 1 partition | 1,048,642 B | 234 B | 0.292 ms | 0.269 ms |
-| 50 MiB, 1 partition | 52,428,867 B | 235 B | 5.849 ms | 4.932 ms |
-| 50 MiB, 16 partitions | 52,429,467 B | 2,627 B | 5.705 ms | 4.906 ms |
-
-End to end (the release binaries of main and of the Fetch change, `/usr/bin/time -l`, kcat producing one or fifty 1 MB messages to one
-partition and consuming them with the fetch limits at 64 MiB, three runs each): one message, peak RSS 10.6 MB to 9.5 MB; fifty, peak RSS
-108.6 MB to 58.6 MB (peak footprint 104.2 to 54.1 MB) and the consume 184.8 to 188.3 ms to 169.5 to 175.6 ms (kcat's start included).
-
-## Share groups (KIP-932, 2026-11-15), release, darwin/arm64
-
-Measured back to back with `cargo xtask weight doze-kafka`: the tree before share groups (kafka-next with KIP-890, c64f4b76e) and the tree
-with them.
-
-| | bytes | packages | idle (median of three) |
-|---|---|---|---|
-| before | 7,984,176 B | 182 | 7,840 KB (7,856, 7,824, 7,840) |
-| with share groups | 8,431,392 B (+447,216 B, +5.6%) | 182 | 7,968 KB (7,968, 7,968, 7,984), +128 KB |
-
-No package is added. The bytes are code: the seven APIs' messages, whose generated codecs are linked now that something uses them; their
-handlers; the share-partition (acquisition, acknowledgement, locks, the start), the share sessions, the lock task and the group configs; the
-recorder's summaries and the console's share views. The embedded console assets grew 10 KB. At rest a broker holds an empty map, an empty
-session cache and one task waiting on an alarm no one has set: nothing wakes until a lock is held (`tests/idle_upkeep.rs`); the idle rise is
-presumably the larger binary's pages (not split into file-backed and anonymous in the VM, as the idle line above was). The line (xtask/weight-limits.txt) moves to 8,431,392 B times CI's 1.3747 plus 5%, 12,170,166 B, under the 15 MB
-ceiling, and its idle to CI's 11,132 KB times the measured rise plus 5%, 11,880 KB, until CI measures the tree.
-
-## The broker's debt cleared (2026-11-18, branch kafka-debt-broker)
-darwin arm64, release, default features: **9,110,048 B** (+16,560 B, +0.18% over streams groups' 9,093,488 B), **182 packages** (none added).
-The bytes are SaslHandshake v0 and the raw-token path (SEC-401), the v0 codecs vendor patch 5 restores (ACLs, DescribeLogDirs,
-OffsetForLeaderEpoch), the PREFIXED index (SEC-400), the authorizer's three broker configs (SEC-402) and the long CLUSTER_AUTHORIZATION_FAILED
-text (SEC-404). The size line moves to 9,110,048 x 1.3747 + 5% = 13,149,762 B until CI measures it (ceiling 15 MB); idle is unchanged (nothing new
-runs while idle; three starts read 4,848, 6,912 and 4,768 KB with a 6 s settle). `cargo xtask weight` now looks for the binary under
-`CARGO_TARGET_DIR` when it is set.
 
 ## Core M1: the mariadb module, measured 2026-11-14, release, darwin/arm64
 
@@ -1799,74 +1286,19 @@ and its instances every third): a glanced stack page draws 3–7 frames in 180 s
 page at most 7; a hidden window none. `idle_tests`' frozen-daemon test now allows the banner's "1m ago" the grid
 step after the minute.
 
-## Core M3: doze-aws's module face, measured 2026-11-15, release-aws, darwin/arm64
-
-The module face (`crates/doze-aws/src/module`, feature `module`, on by default as kafka's is) adds the module SDK to doze-aws:
-`doze-module`, its derive, `doze-module-proto`, `doze-os`, `minicbor` and its derive, `hex`, `rustix`, `errno`, `bitflags` (13
-`cargo tree` lines). The template, the checks and the CloudFormation calls are doze-aws's own code (its `cfn` client).
-
-| darwin arm64, `release-aws` | `--no-default-features` | default (module) |
-|---|---|---|
-| doze-aws binary | 8,375,808 B | **8,592,624 B** (+216,816 B, +2.6%) |
-| packages (`cargo tree`, unique lines) | 271 | **284** |
-| idle | | unchanged: the module code runs only as `aws-plugin`, never in the server |
-
-On ubuntu x86_64 (CI's measured ratio for doze-aws, 1.54) that is about +334 KB on CI's 13,128,520 B, about 13.46 MB, inside the
-13,900,000 B line and the owner's 20 MB ceiling. The package line goes from 280 to **287** (CI's 274 plus the 13), a small
-justified rise recorded here; CI's next run on this branch measures it exactly. doze-kafka gains only its `client` declaration
-(kcat), a few strings.
-
-### Core M3: CI's measurement (2026-11-15, PR #57, run 43641162106, ubuntu x86_64)
-
-CI measured `doze-aws` with the module face: **13,507,440 B** (+378,920 B over main's 13,128,520 B; the estimate was about
-+334 KB), **286** packages (+12), and an idle median of **10,716 KB** (samples 10,716, 10,632 and 11,016). That is over the
-10,526 KB line. In the same week main measured 10,104 KB (samples 9,940, 10,176 and 10,104).
-
-The earlier "idle unchanged" was wrong. An A/B on darwin, with five starts each and the same tree with and without the
-feature, measured medians of 6,544 KB and 6,656 KB: the module face costs about **+112 KB** idle. Those are the pages of its
-code, because the server never calls it. The rest of CI's +612 KB is within the run-to-run spread that issue #36 records:
-several hundred KB between runs of one commit.
-
-Those lines were for the branch as it stood on 2026-11-15. Since then main moved doze-aws's lines to the owner's ceilings
-(20,000,000 B and 16,384 KB idle, 2026-11-19), so the face fits without a new byte or idle line.
-
-### Core M3 landed on main (2026-11-21)
+## Core M3 landed on main (2026-11-21)
 
 Re-applied on main, with the take-over of a Go module's data (`module/godata`, both modules). That adds one package to each
 binary: `doze-bolt`, a read-only bbolt reader of about 300 lines with no dependencies. The package lines move to **293** for
 doze-aws (280 on main, +12 for the module SDK as CI counted on 2026-11-15, +1) and **183** for doze-kafka (+1). The kafka
 face's other new code (the importer, `serde` and `serde_json`, already in its tree) runs only in `kafka-plugin`'s provision.
 
-### The finished CLI inside the app (cli-finish, 2026-11-21)
+## The finished CLI inside the app (cli-finish, 2026-11-21)
 
 Measured on darwin arm64 (`cargo build --profile release-app -p doze-app`, CI's method) on cli-finish with main at
 #112 merged: **16,958,368 B**, **657** packages. Main's line was 16,563,000 B (the app as landed, 2026-11-19); the
 rise, about +395 KB, is the CLI's finished commands, which the app carries for its own `doze` (one binary, no Go).
 The line moves to the measure plus 5%, **17,806,000 B**, under the owner's 20 MB ceiling; packages stay at most 660.
-
-## The lean idle line and runner noise (2026-11-22)
-
-`weight-lean` failed #110's run 44946494610 at 7,832 KB idle (samples 7,744, 7,900, 7,832) against the 7,749 KB line, with a lean
-binary byte for byte the same as green runs that idled at 7,412 KB. Over the 35 CI runs of that binary (7,104,784 B, 121 packages)
-the idle medians run from 7,104 to 7,832 KB (median 7,404 KB) and single samples from 7,040 to 7,900 KB: nothing in the code moves,
-the runner does (issue #36 saw the same). A line of a measurement plus 5% sits inside that noise and knocks PRs out of the queue.
-The line is now the median plus 5% plus the run-to-run spread of the medians: 7,404 x 1.05 + 728 = **8,502 KB**. A real rise still
-shows: the next lean idle line moves only with a measured median over several runs, and the spread is added again.
-
-## Offset commits share a flush (2026-11-27)
-
-Each OffsetCommit that changed something used to be its own durable redb commit: one transaction and one flush, one at a
-time behind the metadata store's write lock. Now commits that arrive together, from any groups and connections, share one
-transaction and one flush (`kafka-meta/src/store/together.rs`): the first caller to find nobody writing writes everything
-queued by then, and each caller answers only once that flush is done. A flush that fails fails every commit it held. No
-thread is started for it, and a commit that arrives alone is written at once, as before. The OffsetCommit v0 path,
-EndTxn's offsets and share-partition states go the same way, and a commit whose offsets are all unchanged still writes
-nothing. On the simulated disk, eight groups committing at once make the flushes of one commit
-(`together::tests::commits_from_different_groups_that_arrive_together_share_one_flush_*`). Against a release broker on
-loopback (darwin/arm64), eight franz-go clients, each in its own group, committed a moving offset (OffsetCommit v8) as fast
-as they could for 15 s. Before: 5,758 to 6,115 commits/s over three runs (a first run, cold, made 3,154), and the broker
-used about 150 µs of CPU per commit. After: 11,019 to 13,367 commits/s over four runs, about 105 µs of CPU per commit. More
-CPU in all (about 20 s against 12 to 14 s in 15 s), because it served twice the commits.
 
 ## The window's drawables stop climbing (2026-11-23, branch `eff-app`), release + fixtures, darwin/arm64
 
@@ -1897,24 +1329,6 @@ The logs bench now leaves the page and closes the window after its follow (`afte
 44 MB after closing. A `malloc_zone_pressure_relief` when the logs page goes was tried and not kept: on macOS 27 it
 gives back 0 bytes, as does the call `window_gone` already makes (the allocator returns empty pages itself: "Malloc
 Small (empty)" held 864 KB dirty of 27.5 MB).
-
-## The recorder's allocations (2026-11-27)
-
-The console's recorder runs on every Kafka request while the console is on, which is the default. `cargo test -p kafka-console
---test recorder_allocations -- --ignored --nocapture` plays 100,000 synthetic requests through it as the server does (produces
-and fetches on eight connections, two topics of twelve partitions each, the fetches naming their topics by id, a Metadata
-answer every hundred) and counts allocations with a counting allocator in that test binary only. Before: **60.44** allocations
-per request (6,044,097, 274 MB allocated). After: **8.92** (892,123, 157 MB). What went: a `String` and a clipped copy of the
-topic name for every partition result, including the results past the 16 a row keeps (the cap is now checked first, and a
-kept result shares the request's clipped name, an `Arc<str>`); a topic id written out as a `String` for every topic of every
-Metadata answer, even when the recorder already knew it (it is now written on the stack and looked up first); and the boxed
-facts and the list of timings of a repeat that then folded into an earlier row (the fold key is now computed from the
-facts, and a repeat is merged before any row is built). The lists of topics, partitions and results are sized once. What is
-left is the request's own facts (its topics, partitions and results, and the `Pending` box the server hands back) and, for a
-request that is not a repeat, its row. The recorder still takes its lock twice per request: `begin` needs the connection's
-`Who`, and `end` is not given the client id, so one acquisition would cost a copy of the client id per request instead. The
-answer is now summarised before `end` takes the lock, so the lock is held only for the topic-name table, the connection and
-the ring.
 
 ## Workstream 2: runtime, store, timers, gateway (2026-11-27, branch `perf-runtime`), darwin/arm64
 
@@ -1988,111 +1402,6 @@ limit.
 gateway's limits and timer, `rlimit`), 308 packages against 307, idle 4,912 KB (median of 4,608, 8,064 and
 4,912: macOS idle readings swing that much). The blocking hand-off was first generic per service, 16,720 B more.
 
-## Workstream 1: wakeups and polling (2026-11-27, branch `perf-wakeups`), release, darwin/arm64
-
-What woke an idle doze-aws, and what a drained queue cost. Measured with `cargo build --release -p doze-aws`, a throwaway
-server per run (`--no-console`, fresh `--data-dir`), the AWS CLI, and `top -l 2 -s 10 -pid <pid> -stats pid,cpu,idlew,csw,th`
-(CPU of the second sample; context switches as the difference of the two samples, 10 s apart).
-
-| Case | Before | After |
-|---|---|---|
-| No mapping, idle | 0.0% CPU | 0.0% CPU |
-| One enabled SQS mapping on an empty queue | 35.6-36.3% CPU, ~250,000 switches / 10 s | 0.0% CPU, 3 switches / 10 s |
-| Ten enabled SQS mappings on empty queues | 66-77% CPU, ~130,000 switches / 10 s | 0.0% CPU, 0 switches / 10 s |
-| Five idle `receive-message --wait-time-seconds 20` | 0.0% CPU, 229 switches / 10 s (a re-ask every 250 ms each) | 0.0% CPU, 0 switches / 10 s |
-| Fill 50,000 messages, drain with receive(10) + delete-message-batch: server CPU time | 20.9 s (5.45 s at 20,000: quadratic) | 8.0 s |
-
-The drain's wall time (64-119 s before, 71-87 s after, same machine, runs back to back) is the disk's: every answer waits
-for its commit, and the spread between runs is larger than the change. The server's own CPU time is the number that moved.
-
-What changed:
-- SQS woke every waiter of every queue on every call that was not a receive, `GetQueueAttributes` included, and the Lambda
-  poller of an empty queue read that queue's attributes after each empty receive: it woke itself, forever. Wake-ups are now
-  per queue (`aws-sqs/src/arrivals.rs`), fired only when the actor reports that a message was added or shows sooner (send,
-  a shorter visibility, a move or redrive into the queue, a forced release, the queue's deletion), and an entry exists only
-  while someone waits. The same for Kinesis (per stream, `aws-kinesis/src/signals.rs`, also `SubscribeToShard` sessions)
-  and DynamoDB streams (`aws-dynamodb/src/signals.rs`).
-- A receive that finds nothing is told when the queue's first hidden message shows; a long poll and the Lambda poller sleep
-  until then or an arrival, not every 250 ms / every second. Only a receive copies its call.
-- A queue's messages are kept by `ord` with an index of the visible ones and one of the hidden ones by when they show; a
-  receipt handle carries its message's `ord`, so a delete or a change of visibility is a lookup and a receive does not go
-  through the queue. A message keeps its latest 8 handles, not every one it was given.
-- The Lambda pollers wait on an enabled `Notified` instead of a task spawned per loop, and parse their filters once.
-
-Heap: a full queue costs a little more per message (two index entries); RSS after the 50,000 drain was 13.1 MB against
-9.4 MB before (allocator high water while the queue was full). The idle line is unchanged: an empty SQS holds no index
-and no watch.
-
-## Workstream 3: heavy work off the event loop (2026-11-27, branch `perf-offloop`), release-aws, darwin/arm64
-
-doze-aws answers every service on one current-thread event loop; whatever blocks it delays every other call. Measured with
-`tools/loop-probe.ts` (an SQS ListQueues every 10 ms; "stall" is the probe's worst round trip while the operation runs). Before and
-after ran back to back on the same machine under the same heavy load from other builds (load average 18 to 44), so wall times are
-noisy; the stalls are the comparison. A quiet-machine baseline earlier the same day is in brackets.
-
-| Operation | Stall before | Stall after |
-|---|---|---|
-| KMS first Sign of an RSA_4096 key (key made) | 151-951 ms [300-1030 ms] | 11-73 ms |
-| KMS GenerateDataKeyPair RSA_4096 | 526-1323 ms [84-514 ms] | 5-22 ms |
-| KMS GetParametersForImport RSA_4096 | 438-1563 ms [684-2032 ms] | 5-35 ms |
-| Lambda UpdateFunctionCode, 30,000-file package | 5.2-6.9 s [0.94-1.13 s] | 98-246 ms |
-| S3 1 GiB PUT (one request) | 64-168 ms, p50 2.6 ms | 37-60 ms, p50 0.4-0.9 ms |
-| S3 1 GiB multipart upload (aws s3 cp) | 244-471 ms, p99 228 ms [138-148 ms] | 41-65 ms, p99 31-38 ms |
-| S3 1 GiB CopyObject | 115-131 ms (and the region's actor held for the whole copy) | 24-30 ms, actor free |
-| Logs FilterLogEvents, 100,000 events, no match | 132-155 ms [35-40 ms] | 8-15 ms |
-| DynamoDB CreateBackup, 100,000 items | 230 ms [85-150 ms] | 15-30 ms |
-| DynamoDB RestoreTableFromBackup, 100,000 items | 270-814 ms [185-345 ms] | 11-16 ms |
-
-Also: ListObjects with a delimiter over 100,000 keys under one prefix read 100,005 rows in 158 ms; it now seeks past the fold (a
-handful of rows, 74 us; `list_tests`). The server's resident memory after the whole run was 132 MB before (a restore held every item)
-and 12 MB after.
-
-What moved: KMS key generation, RSA decryption, every Sign and Verify and an import's unwrap run on blocking threads (`offload.rs`);
-Lambda drops code trees by renaming them into `code-trash/` and empties it in one blocking job, and decodes, hashes and unpacks a
-package in one; S3 sums and writes an upload in 512 KiB batches (one blocking job each, at most two batches held), flushes and names
-a blob off the loop, and copies outside the actor in one blocking job, 1 MiB at a time; the CRCs take eight bytes a step; Logs reads
-at most 10,000 rows a FilterLogEvents call and answers a nextToken, and parses a filter's pattern once; DynamoDB copies a backup's
-and a restore's items inside the writer's transaction.
-
-Size: 12,237,920 B before, 12,254,816 B after (+16.9 KB), with `md-5` at opt-level 3 (+48 B of that; MD5 2.2 times faster, 256 MiB
-in 1.02 s then 0.45 s). `aws-s3` at opt-level 3 for the CRCs would have been +412 KB and was not taken. No new crate.
-
-## Workstream 4: Lambda runtime, outbound calls, caps on fan-out (2026-11-27, branch `perf-lambda-outbound`), darwin/arm64
-
-Measured with `cargo build --release -p doze-aws` (the `release` profile, not `release-aws`), a throwaway server
-(`--no-console --lambda-quiet`), Python 3.9 (the system one), and bun scripts that call the API directly. Before is
-origin/main db6cbc2c8.
-
-| what | before | after |
-|---|---|---|
-| 1000 sequential warm no-op Python invokes, p50 / p99 / mean | 9.84 / 42.6 / 11.98 ms | 1.0–1.8 / 2.2–4.3 / 1.1–1.7 ms (six runs) |
-| the same with `LogType: Tail`, p50 / p99 | 10.15 / 42.4 ms | 1.4–1.9 / 2.2–2.5 ms |
-| TIME_WAIT sockets left by 1000 invokes (Python client) | 1,035 | 0 |
-| 2000-message SNS fan-out to `http://localhost`: server threads at most / time until all delivered | 516 / 847 ms | 6 / 311 ms |
-| idle: RSS, threads, wakeups (top, 5 s) | 7,888 KB, 4, 0 | 7,616 KB, 4, 0 |
-| binary (`release`) | 22,831,312 B | 22,864,304 B (+33 KB) |
-
-- **Where the 10 ms went:** every invocation slept at least one 2 ms step (up to ten) waiting for output to stop arriving,
-  then waited for `PutLogEvents` (with the Logs durability ack) and the metrics call before answering. Now the lines are taken
-  when the pipes hold nothing unread (`FIONREAD` on a second handle of each pipe, the reader let run between looks; no
-  sleep; Windows keeps the old settle), the log is queued to one writer task per Lambda (started when there is something to
-  write, gone when the queue is empty; one `PutLogEvents` per stream for all that is queued; at most 20,000 events wait,
-  then an invocation waits for room), and the metrics are counted at once and sent by a task when an alarm watches.
-  `Duration` now counts from when the process fetched the invocation (it was from when the waiter noticed).
-- **Keep-alive in the Python and Ruby clients** is latency-neutral within the run-to-run spread above (the release runs
-  read 0.3–0.7 ms slower at p50 than the build with only the first change, the debug runs read the same); it is kept for the
-  sockets: one connection per process instead of two per invocation.
-- **Fan-out:** `localhost` was resolved with `getaddrinfo` on the blocking pool for every request, and nothing capped the
-  requests under way, so the pool grew to its 512 threads and they lingered. Now an IP address and `localhost` skip the
-  resolver and at most 64 requests are under way in the whole process (`aws_webhook::MAX_UNDER_WAY`).
-- **The pool:** at most `lambda-max-processes` (32) function processes in all; a full pool ends the one idle longest.
-  **`lambda-idle-secs` default 600 → 300**: a warm process holds 6–16 MB (Python) or about 33 MB (Ruby) of RSS here, and a
-  cold start costs 0.1–0.22 s (Python, Node, Ruby measured); after five quiet minutes that start is not noticed, and the
-  memory is let go twice as soon after a burst.
-- **Dependency:** `rustix` (features `std`, `process`) is now a direct dependency of `aws-lambda` on Unix, for
-  `kill_process_group` and `ioctl_fionread`; it was already in the binary through doze-os, so it adds no package (the
-  binary delta above is the whole change). `aws-sfn` now depends on `aws-webhook`, which was already linked.
-
 ## Workstream 6: the leftovers of workstreams 1-4 (2026-11-27, branch `perf-round`), release, darwin/arm64
 
 Before is `perf-round` at 66b1d86ef (workstreams 1-4 merged), after is the branch with this workstream; both `cargo build --release -p
@@ -2120,49 +1429,6 @@ Size: `release` 23,162,720 B before, 23,311,600 B after (+148,880 B, not yet bis
 service). `release-aws` after: 12,388,544 B, 308 packages, idle 8,000 KB (samples 8,000, 7,920, 8,032), after use 8,880 KB, 1 thread
 (`cargo xtask weight doze-aws`); the `release-aws` before build was stopped when work paused. No new crate (`doze-store` turns on
 tokio's `rt` feature, already linked).
-
-## Workstream 5: the request hot path and memory (2026-11-27, branch `perf-hotpath`), release-aws, darwin/arm64
-
-Measured on a throwaway server (`--no-console` for the loads, the console on for idle), with a bun driver that signs under
-`--auth trust` (scratch `load.ts`), server CPU from `ps -o time` around the load, peak from `vmmap -summary` ("Physical
-footprint (peak)"), idle heap from `heap(1)` 2.5 s after start. Base is `db6cbc2c8`; profiles were taken with `sample` on a
-`release-aws` build with line tables. Every row is two or more runs; the spread is in the text.
-
-| | base | after | what did it |
-|---|---|---|---|
-| idle heap | 462,640 B | **159,424 B** | one set of pattern slots a model, allocated at its first match (E) |
-| idle footprint (dirty) | 3.3 MB | 2.9 MB | the same |
-| binary | 12,237,920 B | 12,254,576 B | +16.7 KB |
-| Lambda `Invoke`, 6 MB echo, server CPU | 520-580 ms | **44 ms** | base64 by table; payload into the tree once (D) |
-| the same, peak footprint | 141-150 MB | **70-76 MB** | |
-| DynamoDB `Query`, 1 MB page, server CPU | 28-31 ms | **11-14 ms** | strings copied in runs (encoder, decoder); `reply_json` without text (A3) |
-| the same, one at a time, peak | 24.4 MB | 19.2 MB | |
-| Kinesis `PutRecords` 500 × 10 KB, server CPU | 200-214 ms | 131 ms | base64 by table (the rest is Kinesis' own work) |
-| SQS `SendMessage` × 10,000, `--iam off` / `soft`, server CPU | 2.1-2.8 s / 2.3-2.7 s | 2.2-2.3 s / 2.1 s | soft costs no more than off within noise (B, C, A2) |
-| Step Functions, 5,000 executions with 10 KB input, peak | 86-88 MB | **67-69 MB** | a succeeded execution drops the interpreter's input copy (F) |
-| access log, 50,000 new rows into a full log | 113 ms | 14 ms | a recency list instead of a scan of 2,000 rows a row (B; `cargo test -p aws-iam --release accesslog_bench -- --ignored`) |
-
-What the profiles showed and what changed:
-
-- **base64** (`aws-core`) searched the 64-character alphabet for every character: 1,850 of 2,679 samples of a 6 MB `Invoke`, most
-  of a 5 MB `PutRecords`. A 256-entry table.
-- **JSON strings**: the encoder pushed a string a character at a time (half of a 1 MB `Query` page's encode); it now copies the runs
-  that need no escape. The decoder finds a string's end with one slice scan.
-- **`reply_json`** wrote the handler's `Value` to text and decoded it back leniently, then copied every string again (`detach`):
-  1,530 of 3,542 actor samples of a `Query`. `handler::tree` reads the value into the arena by the shape, with the same checks; a
-  test holds it to the text path byte for byte.
-- **Lambda `Invoke`**: the payload went to base64 in a `Value`, to text, through the decoder, then Lambda parsed the 8 MB body
-  again, decoded the base64 again and built a `Value` of the payload to validate it. Now the body is added to the decoded tree as
-  the blob (`Service::payload_aside`, Lambda's two invoke operations), read from there, and checked without building a value.
-- **Patterns** were built three times a model (gateway, bus, service), 80 B a slot, 1,476 slots over the 18 models, at start.
-- **authz**: every service but SQS and Kinesis reads its needs from the decoded tree (`aws_peers::input::In`) instead of parsing the
-  body again; SQS and Kinesis are workstream 1's to switch.
-
-Found and left to their owners: `doze_store::Records` keeps each record's encoded bytes beside the record (`Row::written`) to
-tell a change, which doubles every table's memory (a finished Step Functions execution is held twice); an SNS `Publish` to ten SQS
-subscriptions takes about 70 ms, nearly all of it ten durable SQS commits one after another (the bus's serialization is about 1%
-of it, so no typed fast path was added for it); idle RSS moves between 4.5 and 7.9 MB from start to start with the same 2.9 MB
-footprint, which is file-backed text paged in or not (the noise #36 records), not heap.
 
 ## Workstream 7a: the store, read-your-writes, compaction everywhere, and the size of the round (2026-11-28, branch `perf-w7a`), release-aws, darwin/arm64
 
@@ -2250,39 +1516,6 @@ builds do not share generics), 234,804 B of copies over 1,135 names on main and 
 `String` (16 copies each) and hashbrown's rehash (25). Collapsing those (sorting through one non-generic helper, fewer distinct
 map types) is the trim pass's, not this workstream's.
 
-## Workstream 7b: the last hot-path and Lambda items (2026-11-28, branch `perf-w7b`), release-aws, darwin/arm64
-
-Base is `perf-round` at 0a57d5545, after is the branch with items 1-4 (`cargo build --profile release-aws -p doze-aws`, both); run
-back to back, alternating, on fresh data directories, with workstream 5's bun driver (`load.ts`: a fake SigV4 header under `--auth
-trust`), server CPU from `ps -o time` around the load, peak from `vmmap -summary`. The machine was loaded (load average 27 to 65): the
-spread is wide, and every row is two or more runs of each.
-
-| | base | after | what did it |
-|---|---|---|---|
-| SQS `SendMessage` × 10,000, `--iam soft`, server CPU | 2.25-2.46 s | 2.25-2.39 s | authz reads the decoded input (item 1); inside the noise, as workstream 5 found elsewhere: an SQS body is small |
-| the same, `--iam off` | 1.96-2.42 s | 1.91-1.96 s | (no authz: the noise) |
-| Lambda `Invoke`, 6 MB echo, server CPU (6 invokes) | 0.32-0.33 s (about 54 ms each) | **0.08 s (about 13 ms each)** | the answer carried whole beside the JSON, not base64 and back (item 2) |
-| the same, peak footprint | 62.8-66.4 MB | **47.8-53.7 MB** | |
-| SNS `Publish` to 10 SQS subscriptions, one at a time, each | 7.8-13.5 ms | **3.2-3.8 ms** | the deliveries side by side, their commits grouped (item 3) |
-| the same, server CPU for 101 publishes | 0.53-0.58 s | 0.19-0.22 s | fewer commits |
-| `Claim::parse` saved a verified request (`--auth verify`) | | 0.65-0.74 µs | `aws_auth::begin_claimed` (item 4; `cargo test -p aws-auth --release claim_read_bench -- --ignored --nocapture`) |
-| binary | 12,405,264 B | 12,405,296 B | +32 B |
-
-Every queue got every message after the change (21 of 21 in each of 10 queues for 20 publishes and the warm one). The
-6 MB invoke was measured before workstream 5's own number (44 ms) because the machine was busier; the ratio is what to read.
-
-What changed: SQS and Kinesis authz use `aws_peers::input::In` (the last two services); Lambda's synchronous `Invoke` answers with
-`RestReply::body` = `aws_wire::rest::whole(payload)` and the gateway writes it through `jsonout::render_with`, while a caller on the bus
-gets `Payload` back in the JSON (`RestReply::payload_in_json`, in `Peers::call_rest*` and Lambda's `Service::call`); SNS's `fan_out`
-runs its deliveries through `together::all` (no task spawned, at most 16 in flight, polled in the actor's task); the gateway's
-`head::authenticate` and the web signature check call `begin_claimed` with the claim the pipeline already read. No new crate.
-
-Also in this workstream, not measured for speed: an asynchronous `Invoke` dropped by a full queue is marked in the console's Live
-(DROPPED beside its 202, and a Needs a look chip; nothing more is kept: the record reads it from the call's 8-byte summary), seen
-on a server after 10,030 async invokes to a sleeping function (22 dropped); and two Lambda tests that failed under load were two real
-faults (the pool's idle-longest tie within a millisecond; the Python shim flushing after its answer) and one test reading order
-from the log: before 26 and 27 of 30 runs of the crate passed them, after 30 of 30, and 30 of 30 with 18 more CPU burners.
-
 ## Review fixes B: the overlay's failure path, heavy turns on the blocking pool, one KMS key made once (2026-11-28, branch `review-b`), release-aws, darwin/arm64
 
 Base is the PR's tip 126b051f3; after is this branch (`cargo build --profile release-aws -p doze-aws`, both). The read-your-writes
@@ -2323,37 +1556,9 @@ Size: 12,488,416 B before, 12,505,120 B after (file; sections 12,263,565 then 12
 path and the heavy turns, +2,300 for the KMS dedupe). No new crate; `doze-store` now depends on `doze-runtime` (a workspace crate
 every service already links).
 
-## Trim pass: duplicate generics, measured and left (2026-11-30, PR #212, closed), release-aws
-
-Release builds emit a generic once per crate that instantiates it. On main 198d2d4d9, `cargo bloat` on darwin release-aws (symbols
-kept) finds 1,178 names emitted more than once, 248,452 B beyond the first copy of each. It is a long tail: drop glue is 29.7 KB
-over 323 names; the largest single names are std's stable sort of `String` (16 copies, about 17.4 KB with its driver), of
-`(String, String)` pairs (10 copies, about 10.5 KB), and hashbrown's `rehash_in_place` (24 copies, 4.4 KB). One non-generic
-helper per sort would recover about 30 KB (0.2%) through 109 call sites.
-
-lld's identical code folding, on release-aws doze-aws on Linux (Lima `doze-ubuntu`, aarch64, Rust 1.99.1):
-
-| linker | file | .text |
-|---|---|---|
-| GNU ld | 15,475,704 B | 8,444,020 B |
-| rust-lld (x86_64 Linux's default, what CI's weight job measures) | 15,410,936 B | 8,443,968 B |
-| rust-lld `--icf=safe` | 15,410,936 B | 8,443,968 B: rustc emits no address-significance table, so nothing folds |
-| rust-lld `--icf=all` | 15,107,000 B (-303,936 B, -2.0%) | 8,250,752 B |
-
-`--icf=all` passed a differential smoke and doze-aws's 85 integration tests, but it can fold identical read-only data, so two
-distinct immutable statics may share an address, against Rust's guarantee; tests cannot show that nothing relies on it. Decision
-(review of #212): not `--icf=all`; `--icf=safe` gains nothing; the hand-written helpers are not worth the churn while doze-aws sits
-about 5 MB under its 20 MB line. Re-measure `--icf=safe` if rustc starts emitting address-significance tables.
-
-## The repository split: doze-kafka's package line 142 → 143 (2026-12-06, #222)
-
-The DNS-rebinding guard on the consoles' Host header (`kafka_auth::hostguard`, std only) moved to a crate of its own,
-`doze-hostguard`, in the module SDK, so the aws console no longer links all of kafka-auth for it. doze-kafka links the same
-code as before, now as one more package: CI counts 143 (bytes 13,849,504 B and idle 11,264 KB, both unchanged within noise).
-The lean build does not link it (105 packages). The line moves by that one package and nothing else.
-
 ## The repository split (2026-12-06): the kafka and aws lines moved out
 
 doze-kafka's and doze-aws's lines (and their history) are in `xtask/weight-limits.txt` of doze-broker and doze-cloud,
 weighed by their own `weight-kafka` and `weight-aws` jobs; the containers engine's line is in doze-containers. This
-repository weighs doze (doze-cli) and the app. The sections above about kafka and aws are their history here.
+repository weighs doze (doze-cli) and the app. Sections only about kafka or aws moved with them, to docs/port/weight.md
+in doze-broker and doze-cloud; the ones above that mention them also hold core's rules or core crates, so they stay.
