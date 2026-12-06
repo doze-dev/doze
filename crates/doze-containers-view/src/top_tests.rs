@@ -334,6 +334,7 @@ fn the_legend_shows_only_what_is_possible() {
         [
             "w wake the engine",
             "⏎ wake shop-db-1",
+            "l logs",
             "/ filter",
             "1…8 sort",
             "q quit"
@@ -343,7 +344,7 @@ fn the_legend_shows_only_what_is_possible() {
     assert_eq!(said(Some(&awake), Some(&all[3]))[0], "⏎ open port");
     assert_eq!(
         said(Some(&awake), Some(&all[1])),
-        ["/ filter", "1…8 sort", "q quit"]
+        ["l logs", "/ filter", "1…8 sort", "q quit"]
     );
     assert_eq!(said(None, Some(&all[2]))[0], "r try again");
     assert_eq!(said(Some(&engine(VmPhase::Failed)), None)[0], "r try again");

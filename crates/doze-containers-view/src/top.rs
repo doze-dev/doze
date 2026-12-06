@@ -256,6 +256,10 @@ pub fn legend(
             _ => {}
         }
     }
+    if selected.is_some() && answering {
+        // The kept log is read without waking anything, so it is offered for a sleeper too.
+        keys.push(key("l", "logs"));
+    }
     keys.push(key("/", "filter"));
     keys.push(key("1…8", "sort"));
     keys.push(key("q", "quit"));

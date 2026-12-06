@@ -5,6 +5,7 @@
 //! nothing would change by time alone, so an idle view costs a wake-up a minute and the key reader's polls.
 
 mod engine;
+mod logs;
 
 use crate::model::Model;
 use crate::msg::{Key, Msg};

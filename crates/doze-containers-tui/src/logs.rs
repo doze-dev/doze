@@ -1,0 +1,209 @@
+//! One container's log (storyboard tui-05): what is kept of it, where the person is in it, and its keys. The
+//! bytes of the stream become lines in [`Feed`]; both are pure.
+
+use crate::model::{Filter, Model};
+use crate::msg::{Cmd, Key};
+use doze_containers_view::logs as words;
+use std::collections::VecDeque;
+
+/// The log screen's state.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Logs {
+    /// The container's id.
+    pub id: String,
+    /// The lines kept, oldest first (at most [`words::KEPT`]).
+    pub lines: VecDeque<String>,
+    /// New lines are followed: the end stays in sight.
+    pub following: bool,
+    /// The stream is open (the engine ends it when the container sleeps or exits).
+    pub open: bool,
+    /// Long lines are wrapped instead of cut.
+    pub wrapped: bool,
+    /// How many lines above the end the window stands.
+    pub up: usize,
+    /// The search (`/`): only lines with its text are shown.
+    pub search: Filter,
+    /// What a key did (a file saved), until the next key.
+    pub said: Option<String>,
+}
+
+impl Logs {
+    /// The log of container `id`, about to be read.
+    #[must_use]
+    pub fn new(id: &str) -> Logs {
+        Logs {
+            id: id.to_owned(),
+            lines: VecDeque::new(),
+            following: true,
+            open: true,
+            wrapped: false,
+            up: 0,
+            search: Filter::default(),
+            said: None,
+        }
+    }
+
+    /// The lines the search leaves (all of them without one).
+    #[must_use]
+    pub fn found(&self) -> Vec<&str> {
+        let want = self.search.text.to_lowercase();
+        self.lines
+            .iter()
+            .map(String::as_str)
+            .filter(|l| want.is_empty() || l.to_lowercase().contains(&want))
+            .collect()
+    }
+
+    /// New lines from the stream. While the person reads further up, the window stays on what they read.
+    pub fn add(&mut self, lines: Vec<String>) {
+        let added = lines.len();
+        self.lines.extend(lines);
+        while self.lines.len() > words::KEPT {
+            self.lines.pop_front();
+        }
+        if !self.following {
+            self.up = (self.up + added).min(self.lines.len().saturating_sub(1));
+        }
+    }
+
+    fn scroll(&mut self, by: isize) {
+        let top = self.found().len().saturating_sub(1);
+        self.up = self.up.saturating_add_signed(by).min(top);
+        self.following = self.up == 0 && self.following;
+        if by > 0 {
+            self.following = false;
+        }
+    }
+}
+
+/// The command that reads `id`'s log; a container without a terminal of its own frames its output.
+pub(crate) fn read(m: &Model, id: &str) -> Cmd {
+    let framed = m
+        .containers
+        .iter()
+        .find(|c| c.id == id)
+        .is_none_or(|c| !c.request.tty);
+    Cmd::Logs {
+        id: id.to_owned(),
+        framed,
+    }
+}
+
+/// A key on the log screen.
+pub(crate) fn on_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
+    let Some(logs) = &mut m.logs else { return };
+    logs.said = None;
+    if logs.search.typing {
+        match key {
+            Key::Char(c) => logs.search.text.push(c),
+            Key::Backspace => {
+                logs.search.text.pop();
+            }
+            Key::Enter => logs.search.typing = false,
+            Key::Esc => logs.search = Filter::default(),
+            _ => {}
+        }
+        logs.up = 0;
+        return;
+    }
+    match key {
+        Key::Char('q') => m.quit = true,
+        Key::Esc if !logs.search.text.is_empty() => logs.search = Filter::default(),
+        Key::Esc => {
+            m.logs = None;
+            cmds.push(Cmd::LogsStop);
+        }
+        Key::Char('/') => logs.search.typing = true,
+        Key::Char('f') => {
+            logs.following = !logs.following;
+            if logs.following {
+                logs.up = 0;
+            }
+        }
+        Key::Char('w') => logs.wrapped = !logs.wrapped,
+        Key::Char('s') => {
+            let name = m.containers.iter().find(|c| c.id == logs.id);
+            cmds.push(Cmd::SaveLog {
+                file: words::file_name(name.map_or(logs.id.as_str(), |c| c.name.as_str())),
+                lines: logs.lines.iter().cloned().collect(),
+            });
+        }
+        Key::Char('g') | Key::Home => logs.scroll(isize::MAX),
+        Key::Char('G') | Key::End => {
+            logs.up = 0;
+        }
+        Key::Up | Key::Char('k') => logs.scroll(1),
+        Key::Down | Key::Char('j') => logs.scroll(-1),
+        _ => {}
+    }
+}
+
+/// Turns the bytes of a log stream into lines safe to draw. A container without a terminal sends Docker's frames
+/// (a header of eight bytes: the stream, three zeros, the length); one with a terminal sends its bytes as they
+/// are. Bytes that are not a frame where one should begin are taken as they are from there on, so nothing is lost
+/// to a guess.
+#[derive(Debug, Default)]
+pub struct Feed {
+    framed: bool,
+    /// Bytes of a frame not complete yet.
+    held: Vec<u8>,
+    /// The line being written.
+    line: Vec<u8>,
+}
+
+/// The most one line keeps (the engine cuts its records at 16 KiB).
+const LINE_MAX: usize = 32 << 10;
+
+impl Feed {
+    /// A feed for a stream that is `framed` or not.
+    #[must_use]
+    pub fn new(framed: bool) -> Feed {
+        Feed {
+            framed,
+            ..Feed::default()
+        }
+    }
+
+    fn text(&mut self, bytes: &[u8], out: &mut Vec<String>) {
+        for &b in bytes {
+            if b == b'\n' {
+                out.push(words::clean(&String::from_utf8_lossy(&self.line)));
+                self.line.clear();
+            } else if self.line.len() < LINE_MAX {
+                self.line.push(b);
+            }
+        }
+    }
+
+    /// Takes the next bytes of the stream and gives the lines they complete.
+    pub fn push(&mut self, bytes: &[u8]) -> Vec<String> {
+        let mut out = Vec::new();
+        if !self.framed {
+            self.text(bytes, &mut out);
+            return out;
+        }
+        self.held.extend_from_slice(bytes);
+        while let Some((head, rest)) = self.held.split_first_chunk::<8>() {
+            let [stream, 0, 0, 0, a, b, c, d] = *head else {
+                self.framed = false;
+                break;
+            };
+            if stream > 2 {
+                self.framed = false;
+                break;
+            }
+            let len = usize::try_from(u32::from_be_bytes([a, b, c, d])).unwrap_or(usize::MAX);
+            let Some(payload) = rest.get(..len) else {
+                break;
+            };
+            let payload = payload.to_vec();
+            self.held.drain(..8 + len);
+            self.text(&payload, &mut out);
+        }
+        if !self.framed {
+            let held = std::mem::take(&mut self.held);
+            self.text(&held, &mut out);
+        }
+        out
+    }
+}

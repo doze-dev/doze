@@ -50,6 +50,20 @@ pub enum Msg {
     Event(Event),
     /// A sample of the `stats` stream.
     Stats(StatsView),
+    /// Lines of the log being read (of container `id`).
+    LogLines {
+        /// The container.
+        id: String,
+        /// The lines, safe to draw.
+        lines: Vec<String>,
+    },
+    /// The log stream of container `id` ended: it sleeps or exited, or the screen was left.
+    LogEnded {
+        /// The container.
+        id: String,
+    },
+    /// Something a key asked for was done: the words to say.
+    Said(String),
     /// The engine refused something a key asked for: its words.
     Refused(String),
     /// The connection to the engine ended: why.
@@ -70,6 +84,23 @@ pub enum Cmd {
     Start(String),
     /// Open `http://localhost:<port>` with the system's opener.
     OpenPort(u16),
+    /// Read container `id`'s kept log and follow it (`container.logs`: wakes nothing). `framed` says its
+    /// output comes in frames.
+    Logs {
+        /// The container.
+        id: String,
+        /// Its output is framed.
+        framed: bool,
+    },
+    /// Stop reading the log.
+    LogsStop,
+    /// Write `lines` to `file` in the folder the program was started in.
+    SaveLog {
+        /// The file's name.
+        file: String,
+        /// The lines.
+        lines: Vec<String>,
+    },
     /// Connect again and read the stored state: the person pressed `r` while nothing answered.
     Reconnect,
 }

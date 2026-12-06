@@ -1,5 +1,6 @@
 //! The one place the model changes: a message in, the next model and what it asks for out. Pure.
 
+use crate::logs;
 use crate::model::{Filter, Link, Model, Woke};
 use crate::msg::{Cmd, Key, Msg};
 use doze_containers_client::control::{
@@ -32,8 +33,22 @@ pub fn update(mut m: Model, msg: Msg, now_ms: u64) -> (Model, Vec<Cmd>) {
             set_engine(&mut m, engine, false);
         }
         Msg::Status(engine) => set_engine(&mut m, engine, false),
-        Msg::Event(event) => on_event(&mut m, event),
+        Msg::Event(event) => on_event(&mut m, event, &mut cmds),
         Msg::Stats(sample) => m.stats = sample.containers,
+        Msg::LogLines { id, lines } => {
+            if let Some(logs) = m.logs.as_mut().filter(|l| l.id == id) {
+                logs.add(lines);
+            }
+        }
+        Msg::LogEnded { id } => {
+            if let Some(logs) = m.logs.as_mut().filter(|l| l.id == id) {
+                logs.open = false;
+            }
+        }
+        Msg::Said(what) => match &mut m.logs {
+            Some(logs) => logs.said = Some(what),
+            None => m.refused = None,
+        },
         Msg::Refused(why) => m.refused = Some((why, now_ms)),
         Msg::Lost(why) => {
             m.link = Link::Down(why);
@@ -94,14 +109,33 @@ fn upsert(containers: &mut Vec<ContainerView>, c: ContainerView) {
     }
 }
 
-fn on_event(m: &mut Model, event: Event) {
+/// A log that is followed and whose stream ended is read again when its container runs again: the engine ends the
+/// stream when a container sleeps. Reading wakes nothing; this only follows a wake that happened.
+fn follow_again(m: &mut Model, c: &ContainerView, cmds: &mut Vec<Cmd>) {
+    let again = m.logs.as_ref().is_some_and(|l| {
+        l.id == c.id && l.following && !l.open && c.phase == ContainerPhase::Running
+    });
+    if again {
+        cmds.push(logs::read(m, &c.id));
+        if let Some(l) = &mut m.logs {
+            l.lines.clear();
+            l.open = true;
+            l.up = 0;
+        }
+    }
+}
+
+fn on_event(m: &mut Model, event: Event, cmds: &mut Vec<Cmd>) {
     if let Some((w, container)) = wake::of_event(&event.kind, m.now_ms) {
         m.woke = Some(Woke { wake: w, container });
         return;
     }
     match event.kind {
         EventKind::Engine(v) => set_engine(m, v, true),
-        EventKind::Container(c) => upsert(&mut m.containers, *c),
+        EventKind::Container(c) => {
+            follow_again(m, &c, cmds);
+            upsert(&mut m.containers, *c);
+        }
         EventKind::ContainerRemoved { id } => {
             m.containers.retain(|c| c.id != id);
             m.stats.retain(|s| s.id != id);
@@ -169,6 +203,10 @@ fn on_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
         m.quit = true;
         return;
     }
+    if m.logs.is_some() {
+        logs::on_key(m, key, cmds);
+        return;
+    }
     if m.filter.typing {
         typing(&mut m.filter, key);
         return;
@@ -182,6 +220,12 @@ fn on_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
         Key::Home | Key::Char('g') => step(m, isize::MIN),
         Key::End | Key::Char('G') => step(m, isize::MAX),
         Key::Enter => on_enter(m, cmds),
+        Key::Char('l') if m.link == Link::Up => {
+            if let Some(id) = m.selected.clone() {
+                cmds.push(logs::read(m, &id));
+                m.logs = Some(logs::Logs::new(&id));
+            }
+        }
         // Waking is a person's choice: `w` while it sleeps, `r` after a wake failed. Nothing wakes by itself.
         Key::Char('w') if m.vm() == Some(VmPhase::Asleep) => cmds.push(Cmd::WakeEngine),
         Key::Char('r') if m.vm() == Some(VmPhase::Failed) => cmds.push(Cmd::WakeEngine),

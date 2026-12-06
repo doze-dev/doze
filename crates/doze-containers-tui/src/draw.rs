@@ -13,15 +13,15 @@ use ratatui_core::terminal::Frame;
 const ABOVE: u16 = 3;
 
 /// One line of the screen being drawn.
-struct Pen<'a> {
-    buf: &'a mut Buffer,
-    area: Rect,
-    paint: Paint,
+pub(crate) struct Pen<'a> {
+    pub(crate) buf: &'a mut Buffer,
+    pub(crate) area: Rect,
+    pub(crate) paint: Paint,
 }
 
 impl Pen<'_> {
     /// Writes `line` on row `y`, cut at the window's edge.
-    fn put(&mut self, y: u16, line: &Line) {
+    pub(crate) fn put(&mut self, y: u16, line: &Line) {
         if y < self.area.height {
             let drawn = self.paint.line(line);
             self.buf
@@ -30,7 +30,7 @@ impl Pen<'_> {
     }
 
     /// Writes `text` so that it ends one column before the window's right edge, if there is room after `used`.
-    fn put_right(&mut self, y: u16, used: usize, tone: Tone, text: &str) {
+    pub(crate) fn put_right(&mut self, y: u16, used: usize, tone: Tone, text: &str) {
         let width = usize::from(self.area.width);
         let len = text.chars().count();
         if y >= self.area.height || used + 2 + len + 1 > width {
@@ -173,6 +173,10 @@ pub fn view(m: &Model, frame: &mut Frame<'_>) {
         area,
         paint: Paint { color: m.color },
     };
+    if let Some(logs) = &m.logs {
+        crate::draw_logs::draw(m, logs, &mut pen);
+        return;
+    }
     let groups = m.groups();
     header(m, &mut pen);
     second(m, &groups, &mut pen);

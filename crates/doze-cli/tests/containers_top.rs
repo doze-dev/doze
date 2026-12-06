@@ -124,6 +124,28 @@ impl Top {
     }
 }
 
+/// `l` opens the sleeping container's kept log (`container.logs`, which wakes nothing); esc goes back.
+fn read_the_log(top: &mut Top, engine: &engine::FixtureEngine) {
+    top.press(b"l");
+    until("l asks for the kept log", || {
+        ops(engine).iter().any(|o| o == "container.logs") && top.has("logs")
+    });
+    let asked = engine
+        .seen
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|l| l.contains("container.logs"))
+        .cloned()
+        .unwrap();
+    assert!(
+        asked.contains("\"follow\":true") && asked.contains("\"tail\":2000"),
+        "{asked}"
+    );
+    top.press(b"\x1b");
+    std::thread::sleep(Duration::from_millis(300));
+}
+
 #[test]
 fn top_draws_stored_state_wakes_only_on_w_and_gives_the_terminal_back() {
     let sb = Sandbox::new("top");
@@ -148,12 +170,14 @@ fn top_draws_stored_state_wakes_only_on_w_and_gives_the_terminal_back() {
     std::thread::sleep(Duration::from_millis(300));
     top.press(b"3");
     std::thread::sleep(Duration::from_millis(300));
+    read_the_log(&mut top, &engine);
     let reads = [
         "engine.status",
         "container.list",
         "disk.usage",
         "events",
         "stats",
+        "container.logs",
     ];
     let asked = ops(&engine);
     assert!(

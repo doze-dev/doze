@@ -6,3 +6,4 @@
 {"on": "events", "frames": [{"ok": {"done": {}}}], "repeat": true}
 {"on": "stats", "frames": [{"ok": {"done": {}}}], "repeat": true}
 {"on": "engine.wake", "frames": [{"ok": {"engine": {"vm": "awake", "footprint_bytes": 205520896, "running": 0, "version": "0.1.0", "wakes_in_ms": 410, "since_ms": 1796350800000}}}]}
+{"on": "container.logs", "frames": [{"ok": {"stream": "log-1"}}], "repeat": true}

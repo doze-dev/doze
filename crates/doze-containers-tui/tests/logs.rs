@@ -1,0 +1,228 @@
+//! Storyboard page 3, board 5: a container's log. The stream is the messages it would send; the bytes of a real
+//! stream are held by the feed's own tests below.
+mod support;
+
+use doze_containers_client::control::{ContainerPhase, EventKind};
+use doze_containers_tui::{Cmd, Feed, Msg};
+use support::*;
+
+fn lines(id_of: &str, text: &[&str]) -> Msg {
+    Msg::LogLines {
+        id: id(id_of),
+        lines: text.iter().map(|s| (*s).to_owned()).collect(),
+    }
+}
+
+const API: [&str; 5] = [
+    "GET /orders 200 12ms",
+    "GET /orders/118 200 9ms",
+    "ERROR upstream catalog: connection refused",
+    "POST /orders 502 31ms",
+    "GET /healthz 200 1ms",
+];
+
+/// Board tui-05: logs, following. (No time column: `container.logs` carries no timestamps yet.)
+#[test]
+fn board_05_logs() {
+    let mut run = Run::opened(awake(), containers());
+    run.keys("l");
+    assert_eq!(
+        run.asked,
+        [Cmd::Logs {
+            id: id("shop-api-1"),
+            framed: true
+        }]
+    );
+    run.send(lines("shop-api-1", &API));
+    // Lines of another container's stream that was on its way are not this log's.
+    run.send(lines("happy_kare", &["not mine"]));
+    run.assert_screen(
+        100,
+        "
+ dzc › shop-api-1 › logs                                         ● awake · following · 5 lines kept
+ GET /orders 200 12ms
+ GET /orders/118 200 9ms
+ ERROR upstream catalog: connection refused
+ POST /orders 502 31ms
+ GET /healthz 200 1ms
+ ▏
+
+ f follow off  / search  w wrap  s save to file  g G top bottom  esc back",
+    );
+    // Search narrows to the lines with the text and says how many; esc clears it, esc again goes back.
+    run.keys("/orders\n");
+    let text = run.text(100, 9);
+    assert!(
+        text.contains("● awake · following · 3 of 5 lines"),
+        "{text}"
+    );
+    assert!(
+        !text.contains("healthz") && text.contains(" /orders   f follow off"),
+        "{text}"
+    );
+    run.keys("\x1b");
+    assert!(run.text(100, 9).contains("healthz"));
+    run.keys("s");
+    assert_eq!(
+        run.asked.last(),
+        Some(&Cmd::SaveLog {
+            file: "shop-api-1.log".into(),
+            lines: API.iter().map(|s| (*s).to_owned()).collect()
+        })
+    );
+    run.send(Msg::Said("saved 5 lines to shop-api-1.log".into()));
+    let first = run.text(100, 9).lines().next().unwrap().to_owned();
+    assert!(
+        first.ends_with("   saved 5 lines to shop-api-1.log"),
+        "{first}"
+    );
+    run.keys("\x1b");
+    assert_eq!(run.asked.last(), Some(&Cmd::LogsStop));
+    assert!(
+        run.text(100, 13).contains("NAME           STATE"),
+        "back at the table"
+    );
+    assert!(run.asked.iter().all(|c| !c.wakes()));
+}
+
+/// Board tui-05, a window smaller than the log: the end stays in sight while following; reading further up stops
+/// the following and holds the window still while lines keep coming; long lines are cut, or wrapped on `w`.
+#[test]
+fn board_05_moving_in_a_log() {
+    let mut run = Run::opened(awake(), containers());
+    run.keys("l");
+    let many: Vec<String> = (1..=30).map(|n| format!("line {n}")).collect();
+    run.send(Msg::LogLines {
+        id: id("shop-api-1"),
+        lines: many,
+    });
+    let shown = |run: &Run| -> Vec<String> {
+        run.text(40, 7)
+            .lines()
+            .skip(1)
+            .take(5)
+            .map(|l| l.trim().to_owned())
+            .collect()
+    };
+    assert_eq!(
+        shown(&run),
+        ["line 27", "line 28", "line 29", "line 30", "▏"]
+    );
+    run.keys("kk");
+    assert_eq!(
+        shown(&run),
+        ["line 24", "line 25", "line 26", "line 27", "line 28"]
+    );
+    assert!(run.text(100, 7).contains("not following · 30 lines kept"));
+    run.send(lines("shop-api-1", &["line 31", "line 32"]));
+    assert_eq!(
+        shown(&run)[4],
+        "line 28",
+        "new lines do not move what is being read"
+    );
+    run.keys("g");
+    assert_eq!(shown(&run)[0], "line 1");
+    run.keys("Gf");
+    assert_eq!(
+        shown(&run),
+        ["line 29", "line 30", "line 31", "line 32", "▏"]
+    );
+    let long = "x".repeat(50) + "END";
+    run.send(Msg::LogLines {
+        id: id("shop-api-1"),
+        lines: vec![long],
+    });
+    assert!(
+        !run.text(40, 7).contains("END"),
+        "cut at the window's edge, never wrapped by itself"
+    );
+    run.keys("w");
+    assert_eq!(shown(&run)[2..4], ["x".repeat(38), "x".repeat(12) + "END"]);
+    // Only the last 2,000 lines are kept.
+    let flood: Vec<String> = (0..2500).map(|n| format!("f{n}")).collect();
+    run.send(Msg::LogLines {
+        id: id("shop-api-1"),
+        lines: flood,
+    });
+    assert!(run.text(100, 7).contains("following · 2,000 lines kept"));
+}
+
+/// Board tui-05's note: a sleeping container's kept log is read without waking anything; following it waits for
+/// a wake someone else causes, and reads again when the container runs.
+#[test]
+fn board_05_a_sleeping_containers_log_wakes_nothing() {
+    let mut run = Run::opened(asleep(), vec![db(125 * MIN)]);
+    run.keys("l");
+    assert_eq!(
+        run.asked,
+        [Cmd::Logs {
+            id: id("shop-db-1"),
+            framed: true
+        }]
+    );
+    run.send(lines(
+        "shop-db-1",
+        &["database system is ready to accept connections"],
+    ));
+    // The engine ends the stream of a container that sleeps.
+    run.send(Msg::LogEnded {
+        id: id("shop-db-1"),
+    });
+    run.assert_screen(
+        100,
+        "
+ dzc › shop-db-1 › logs                     · asleep · new lines appear when it wakes · 1 line kept
+ database system is ready to accept connections
+ ▏
+
+ f follow off  / search  w wrap  s save to file  g G top bottom  esc back",
+    );
+    run.after(60_000).after(60_000);
+    assert_eq!(run.asked.len(), 1, "waiting asks for nothing");
+    // Something else wakes it (a connection): its event is followed by reading again.
+    let mut up = db(0);
+    up.phase = ContainerPhase::Waking;
+    run.send(event(EventKind::Container(Box::new(up.clone()))));
+    assert_eq!(run.asked.len(), 1);
+    up.phase = ContainerPhase::Running;
+    run.send(event(EventKind::Container(Box::new(up))));
+    assert_eq!(run.asked.len(), 2);
+    assert_eq!(run.asked[1], run.asked[0]);
+    assert!(run.asked.iter().all(|c| !c.wakes()));
+    assert!(
+        run.text(100, 5)
+            .contains("● awake · following · 0 lines kept"),
+        "{}",
+        run.text(100, 5)
+    );
+}
+
+/// The stream's bytes: Docker's frames from a container without a terminal, split anywhere; raw bytes otherwise.
+#[test]
+fn the_feed_turns_a_streams_bytes_into_lines() {
+    let frame = |stream: u8, text: &str| -> Vec<u8> {
+        let mut f = vec![stream, 0, 0, 0];
+        f.extend_from_slice(&u32::try_from(text.len()).unwrap().to_be_bytes());
+        f.extend_from_slice(text.as_bytes());
+        f
+    };
+    let mut bytes = frame(1, "GET /orders 200\npart");
+    bytes.extend(frame(2, "ial \x1b[31mERROR\x1b[0m\n"));
+    let whole = Feed::new(true).push(&bytes);
+    assert_eq!(whole, ["GET /orders 200", "partial ERROR"]);
+    // Byte by byte, the same lines.
+    let mut feed = Feed::new(true);
+    let dripped: Vec<String> = bytes.iter().flat_map(|b| feed.push(&[*b])).collect();
+    assert_eq!(dripped, whole);
+    // A terminal's bytes are taken as they are.
+    assert_eq!(Feed::new(false).push(b"one\r\ntwo\nthr"), ["one", "two"]);
+    // What is not a frame where one should begin is not guessed at: it is read as it is from there on.
+    let mut odd = Feed::new(true);
+    assert_eq!(
+        odd.push(b"plain text, no frames\nmore\n"),
+        ["plain text, no frames", "more"]
+    );
+    assert_eq!(odd.push(b"and on\n"), ["and on"]);
+    // Bytes that are not UTF-8 do not stop it.
+    assert_eq!(Feed::new(false).push(b"caf\xff\n"), ["caf\u{fffd}"]);
+}

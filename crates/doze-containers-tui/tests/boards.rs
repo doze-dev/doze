@@ -37,7 +37,7 @@ fn board_01_the_live_view() {
    ✗ build-tmp      exited (1)  -      -         -            -      -                    3h
    ● happy_kare     awake       0.0%   9 MB      8080→80      -      -                    2m
 
- ⏎ open port  / filter  1…8 sort  q quit",
+ ⏎ open port  l logs  / filter  1…8 sort  q quit",
     );
     // Opening read stored state and asked for nothing: looking never wakes the engine.
     assert_eq!(run.asked, []);
@@ -119,7 +119,7 @@ fn board_02_opened_while_the_engine_sleeps() {
    ✗ build-tmp      exited (1)  -      -         -            -      -                    9h
 
 
- w wake the engine  ⏎ wake shop-db-1  / filter  1…8 sort  q quit",
+ w wake the engine  ⏎ wake shop-db-1  l logs  / filter  1…8 sort  q quit",
     );
     // An hour of looking, moving and filtering asks the engine for nothing.
     for _ in 0..60 {
@@ -304,7 +304,7 @@ fn board_04_filter_and_sort() {
  shop · compose
    · shop-db-1      asleep      -      [64 MB]   5432→5432    7      a connection 0.7 s   2h5m
 
- ⏎ wake shop-db-1  / filter  1…8 sort  q quit",
+ ⏎ wake shop-db-1  l logs  / filter  1…8 sort  q quit",
     );
     assert_eq!(
         run.model.selected,

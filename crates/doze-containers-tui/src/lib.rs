@@ -14,8 +14,10 @@
 //! daemon itself from its idle exit). Only a key the legend names asks for an operation that wakes.
 
 mod draw;
+mod draw_logs;
 #[cfg(unix)]
 mod edge;
+mod logs;
 mod model;
 mod msg;
 mod paint;
@@ -24,6 +26,7 @@ mod update;
 pub use draw::view;
 #[cfg(unix)]
 pub use edge::{Options, run};
+pub use logs::{Feed, Logs};
 pub use model::{Filter, Link, Model};
 pub use msg::{Cmd, Key, Msg};
 pub use update::update;
