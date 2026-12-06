@@ -27,6 +27,8 @@ pub(crate) fn container(name: &str, phase: ContainerPhase) -> ContainerView {
         wakes: 0,
         memory_bytes: None,
         last_wake: None,
+        idle_since_ms: None,
+        connections: None,
     }
 }
 
@@ -56,6 +58,7 @@ fn engine(vm: VmPhase) -> EngineView {
         needs_you: Vec::new(),
         daemon_bytes: None,
         connect_wakes_in_ms: None,
+        warm_secs: None,
     }
 }
 

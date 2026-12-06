@@ -1,0 +1,247 @@
+//! Home's Containers section (storyboard app-01 to app-04): the containers outside every stack, one row for each
+//! Compose project and one for each container run on its own, in the grammar of a stack's row (mark, what runs,
+//! memory, what it is made of, where it is reached, since when), so that stacks and containers read as peers.
+//! A container of a stack is the stack's: it is not listed here.
+
+use crate::container::{self, GroupKind};
+use crate::format::{bytes, count, span, tilde};
+use crate::text::{Line, Mark};
+use doze_containers_proto::control::{ContainerPhase, ContainerView};
+use doze_display::{Look, Tone};
+
+/// Docker Compose's label for the folder a project was brought up from.
+pub const COMPOSE_DIR: &str = "com.docker.compose.project.working_dir";
+/// What a row says when everything in it sleeps: the words a sleeping stack's row says.
+pub const ALL_ASLEEP: &str = "asleep · wakes on use";
+
+/// One row of Home's Containers section.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HomeRow {
+    /// A Compose project, or a container on its own.
+    pub kind: GroupKind,
+    /// The project's name, or the container's.
+    pub name: String,
+    /// `compose · ~/code/blog`, `on its own`.
+    pub sub: String,
+    /// The mark before the name: awake if anything in it is.
+    pub mark: Mark,
+    /// `2 awake · 1 asleep`, `awake`, `asleep · wakes on use`.
+    pub running: Line,
+    /// `178 MB`, or `0 MB now · 178 MB last time` while all of it sleeps; empty when nothing is known.
+    pub memory: String,
+    /// `3 containers`, or the image of a container on its own.
+    pub made_of: String,
+    /// Every address it is reached at (`localhost:3000`); a surface shows the first and how many more.
+    pub addresses: Vec<String>,
+    /// `up 41m`, or `never up`.
+    pub last: String,
+}
+
+/// Where a container outside a stack is reached from this machine: `localhost:8080` for each published port
+/// with a fixed host side. (No `.doze` name: those are a stack's.)
+#[must_use]
+pub fn local(c: &ContainerView) -> Vec<String> {
+    container::ports(c)
+        .iter()
+        .filter_map(|p| p.host)
+        .map(|p| format!("localhost:{p}"))
+        .collect()
+}
+
+fn n(members: &[&ContainerView], phase: ContainerPhase) -> usize {
+    members.iter().filter(|c| c.phase == phase).count()
+}
+
+fn failed(c: &ContainerView) -> bool {
+    c.phase == ContainerPhase::Exited && c.exit_code.unwrap_or(0) != 0
+}
+
+fn mark(members: &[&ContainerView]) -> Mark {
+    let look = |l: Look| Mark {
+        glyph: l.glyph(),
+        tone: l.tone(),
+    };
+    let any = |phase| n(members, phase) > 0;
+    if any(ContainerPhase::Running) {
+        look(Look::Awake)
+    } else if any(ContainerPhase::Waking) {
+        look(Look::Waking)
+    } else if any(ContainerPhase::Dozing) {
+        look(Look::Dozing)
+    } else if any(ContainerPhase::Asleep) {
+        look(Look::Asleep)
+    } else if members.iter().any(|c| failed(c)) {
+        Mark::CROSS
+    } else {
+        look(Look::Off)
+    }
+}
+
+/// What runs, in a stack row's words: each state with its count, the awake ones first; one container says its
+/// state alone.
+fn running(members: &[&ContainerView]) -> Line {
+    let stopped = n(members, ContainerPhase::Exited) + n(members, ContainerPhase::Created);
+    if n(members, ContainerPhase::Asleep) + stopped == members.len()
+        && n(members, ContainerPhase::Asleep) > 0
+        && stopped == 0
+    {
+        return Line::new().dim(ALL_ASLEEP);
+    }
+    if let [one] = members {
+        let m = container::mark(one);
+        return Line::new().span(m.tone, container::Row::of(one, 0).state);
+    }
+    let mut parts: Vec<(Tone, String)> = Vec::new();
+    for (phase, look) in [
+        (ContainerPhase::Running, Look::Awake),
+        (ContainerPhase::Waking, Look::Waking),
+        (ContainerPhase::Dozing, Look::Dozing),
+        (ContainerPhase::Asleep, Look::Asleep),
+    ] {
+        let k = n(members, phase);
+        if k > 0 {
+            parts.push((look.tone(), format!("{k} {}", look.word())));
+        }
+    }
+    if stopped > 0 {
+        parts.push((Tone::Dim, format!("{stopped} stopped")));
+    }
+    let mut line = Line::new();
+    for (i, (tone, text)) in parts.into_iter().enumerate() {
+        if i > 0 {
+            line = line.dim(" · ");
+        }
+        line = line.span(tone, text);
+    }
+    line
+}
+
+/// What it holds now; while all of it sleeps, nothing now and what it held.
+fn memory(members: &[&ContainerView]) -> String {
+    let now: Vec<u64> = members
+        .iter()
+        .filter(|c| container::is_awake(c))
+        .filter_map(|c| c.memory_bytes)
+        .collect();
+    if !now.is_empty() {
+        return bytes(now.iter().sum());
+    }
+    let last: u64 = members
+        .iter()
+        .filter(|c| c.phase == ContainerPhase::Asleep)
+        .filter_map(|c| c.last_memory_bytes)
+        .sum();
+    if last > 0 {
+        format!("0 MB now · {} last time", bytes(last))
+    } else {
+        String::new()
+    }
+}
+
+fn last(members: &[&ContainerView], now_ms: u64) -> String {
+    members
+        .iter()
+        .filter(|c| !matches!(c.phase, ContainerPhase::Exited | ContainerPhase::Created))
+        .filter_map(|c| c.started_ms)
+        .min()
+        .map_or_else(
+            || "never up".to_owned(),
+            |t| format!("up {}", span(now_ms.saturating_sub(t))),
+        )
+}
+
+fn row(kind: GroupKind, members: &[&ContainerView], now_ms: u64, home: Option<&str>) -> HomeRow {
+    let (name, sub, made_of) = match (&kind, members) {
+        (GroupKind::Compose(project), _) => {
+            let dir = members
+                .iter()
+                .find_map(|c| c.request.labels.get(COMPOSE_DIR))
+                .map(|d| format!(" · {}", tilde(d, home)))
+                .unwrap_or_default();
+            (
+                project.clone(),
+                format!("compose{dir}"),
+                count(members.len(), "container", "containers"),
+            )
+        }
+        (_, [one]) => (one.name.clone(), "on its own".to_owned(), one.image.clone()),
+        _ => (
+            kind.label().to_owned(),
+            String::new(),
+            count(members.len(), "container", "containers"),
+        ),
+    };
+    HomeRow {
+        kind,
+        name,
+        sub,
+        mark: mark(members),
+        running: running(members),
+        memory: memory(members),
+        made_of,
+        addresses: members.iter().flat_map(|c| local(c)).collect(),
+        last: last(members, now_ms),
+    }
+}
+
+/// Whether a container is outside every stack: what Home's Containers section lists.
+#[must_use]
+pub fn outside(c: &ContainerView) -> bool {
+    !matches!(GroupKind::of(c), GroupKind::Stack(_))
+}
+
+/// The section's rows: each Compose project by name, then each container on its own by name. `home` is the
+/// person's home folder, written `~` in a project's path.
+#[must_use]
+pub fn rows(items: &[ContainerView], now_ms: u64, home: Option<&str>) -> Vec<HomeRow> {
+    let mut out = Vec::new();
+    let mut alone: Vec<&ContainerView> = Vec::new();
+    for (kind, members) in container::groups(items) {
+        match kind {
+            GroupKind::Stack(_) => {}
+            GroupKind::OnTheirOwn => alone = members,
+            GroupKind::Compose(_) => out.push(row(kind, &members, now_ms, home)),
+        }
+    }
+    alone.sort_by(|a, b| a.name.cmp(&b.name));
+    out.extend(
+        alone
+            .into_iter()
+            .map(|c| row(GroupKind::OnTheirOwn, &[c], now_ms, home)),
+    );
+    out
+}
+
+/// Home's count of them, beside the stacks' (`4 containers outside stacks · 3 awake`, `… · none awake`); nothing
+/// when there are none.
+#[must_use]
+pub fn counts(items: &[ContainerView]) -> Option<String> {
+    let ours: Vec<&ContainerView> = items.iter().filter(|c| outside(c)).collect();
+    if ours.is_empty() {
+        return None;
+    }
+    let awake = n(&ours, ContainerPhase::Running);
+    Some(format!(
+        "{} outside stacks · {} awake",
+        count(ours.len(), "container", "containers"),
+        if awake == 0 {
+            "none".to_owned()
+        } else {
+            awake.to_string()
+        }
+    ))
+}
+
+/// What a stack's "Made of" says of its containers, after its modules and apps: `1 container`; nothing for none.
+#[must_use]
+pub fn made_of(items: &[ContainerView], stack: &str) -> Option<String> {
+    let k = items
+        .iter()
+        .filter(|c| GroupKind::of(c) == GroupKind::Stack(stack.to_owned()))
+        .count();
+    (k > 0).then(|| count(k, "container", "containers"))
+}
+
+#[cfg(test)]
+#[path = "home_tests.rs"]
+mod tests;

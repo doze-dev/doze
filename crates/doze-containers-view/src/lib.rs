@@ -26,6 +26,7 @@ pub mod doctor;
 pub mod engine;
 pub mod format;
 pub mod help;
+pub mod home;
 pub mod install;
 mod invocation;
 pub mod needs;
