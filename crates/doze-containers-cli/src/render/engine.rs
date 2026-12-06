@@ -82,7 +82,7 @@ fn wake_doc(shown: &wake::Shown<'_>, containers: &[ContainerView], inv: &Invocat
         "for": wake::cause(&w.cause, woken, containers, inv),
         "container": woken.map(|c| c.name.clone()),
         "tookMs": w.took_ms,
-        "engineMs": shown.engine_ms,
+        "engineMs": shown.engine_ms(),
         "containerMs": shown.container_ms(),
         "stages": stages,
     }))

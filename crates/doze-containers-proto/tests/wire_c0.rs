@@ -226,3 +226,38 @@ fn a_notice_carries_its_kind_and_subject_and_an_older_line_still_reads() {
     let none: EngineView = decode(OLD_ENGINE.as_bytes()).unwrap();
     assert!(none.needs_you.is_empty());
 }
+
+/// The engine's own lines. The first is copied from its tests (doze-containers `src/tests/ports.rs`): a wake of
+/// the VM, its stages named by what was done. The second is a container's wake in the shape doze-containers #15
+/// sends and its `tests/whole.rs` asserts field by field (`engine`, the VM's stages, `container`, the start's;
+/// `took_ms` the whole wait); that test builds no literal line, so this one is written from it.
+#[test]
+fn the_engines_wake_lines_read_and_write_back_the_same() {
+    let vm = r#"{"seq":7,"at_ms":1000,"event":"wake","cause":"docker: POST /containers/create","took_ms":612,"stages":[["kernel booted, agent ready",258]]}"#;
+    let event: Event = decode(vm.as_bytes()).unwrap();
+    let EventKind::Wake {
+        stages, container, ..
+    } = &event.kind
+    else {
+        panic!("not a wake: {event:?}");
+    };
+    assert_eq!(stages, &[("kernel booted, agent ready".to_owned(), 258)]);
+    assert_eq!(container, &None);
+    assert_eq!(line(&event), vm);
+    let whole = r#"{"seq":9,"at_ms":2000,"event":"wake","cause":"published port 5432","took_ms":702,"stages":[["engine",431],["helper started, sockets bound",431],["kernel booted, agent ready",0],["clock set, agent's list reconciled",0],["container",271],["process started",271]],"container":"1a2b3c4d5e6f"}"#;
+    let event: Event = decode(whole.as_bytes()).unwrap();
+    let EventKind::Wake {
+        took_ms,
+        stages,
+        container,
+        ..
+    } = &event.kind
+    else {
+        panic!("not a wake: {event:?}");
+    };
+    assert_eq!(*took_ms, 702);
+    let part = |name: &str| stages.iter().find(|(n, _)| n == name).map(|(_, ms)| *ms);
+    assert_eq!((part("engine"), part("container")), (Some(431), Some(271)));
+    assert_eq!(container.as_deref(), Some("1a2b3c4d5e6f"));
+    assert_eq!(line(&event), whole);
+}

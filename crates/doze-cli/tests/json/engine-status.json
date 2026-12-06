@@ -22,15 +22,15 @@
     "stages": [
       {
         "ms": 210,
-        "name": "boot"
+        "name": "helper started, sockets bound"
       },
       {
         "ms": 120,
-        "name": "agent"
+        "name": "kernel booted, agent ready"
       },
       {
         "ms": 101,
-        "name": "mounts"
+        "name": "clock set, agent's list reconciled"
       }
     ],
     "tookMs": 431
