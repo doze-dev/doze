@@ -105,20 +105,23 @@ impl EngineState {
                 stages,
                 container,
             } => self.woke(cause, *took_ms, stages, container.as_deref(), event.at_ms),
-            EventKind::Stats(sample) => {
-                let mut changed = false;
-                for s in &sample.containers {
-                    if let Some(c) = self.containers.iter_mut().find(|c| c.id == s.id)
-                        && c.memory_bytes != Some(s.memory_bytes)
-                    {
-                        c.memory_bytes = Some(s.memory_bytes);
-                        changed = true;
-                    }
-                }
-                changed
-            }
+            EventKind::Stats(sample) => self.measured(sample),
             EventKind::ExecExited { .. } => false,
         }
+    }
+
+    /// A sample of the meters: what each running container holds now. Says whether a figure moved.
+    pub fn measured(&mut self, sample: &doze_containers_client::control::StatsView) -> bool {
+        let mut changed = false;
+        for s in &sample.containers {
+            if let Some(c) = self.containers.iter_mut().find(|c| c.id == s.id)
+                && c.memory_bytes != Some(s.memory_bytes)
+            {
+                c.memory_bytes = Some(s.memory_bytes);
+                changed = true;
+            }
+        }
+        changed
     }
 
     /// A wake seen go by: kept where the engine keeps it (on the container it woke, or on the engine), so that
