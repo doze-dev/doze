@@ -40,6 +40,10 @@ fn the_machine_line_says_what_the_engine_costs_now() {
     assert_eq!(said(&evening), "asleep 5h · 7.9 MB · wakes in about 0.4 s");
     assert_eq!(pill(&evening, NOW).text, "asleep 5h");
     assert_eq!(pill(&v, NOW).text, "awake 41m");
+    assert_eq!(menu_line(&v), "Engine awake · 1.1 GB");
+    assert_eq!(menu_line(&evening), "Engine asleep · 7.9 MB");
+    assert_eq!(menu_line(&engine("waking")), "Engine waking");
+    assert_eq!(menu_line(&engine("failed")), "Engine could not wake");
 }
 
 /// Storyboard moves-03 and moves-08: a wake's steps, its time, its failure.
