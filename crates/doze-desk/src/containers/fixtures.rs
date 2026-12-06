@@ -2,7 +2,7 @@
 //! view-models' tests here and for the app's shots (`doze-app shot --engine <name>`), so both show one world.
 
 use super::state::{EngineState, Reach};
-use doze_containers_client::control::{ContainerView, EngineView};
+use doze_containers_client::control::{ContainerPhase, ContainerView, EngineView, VmPhase};
 use serde_json::{Value, json};
 
 /// The boards' "now": 7 December 2026, 14:20 UTC.
@@ -22,7 +22,7 @@ fn read<T: serde::de::DeserializeOwned>(v: Value) -> Option<T> {
 struct C {
     name: &'static str,
     image: (&'static str, u8),
-    phase: &'static str,
+    phase: ContainerPhase,
     port: u16,
     mem_mb: u64,
     project: Option<&'static str>,
@@ -30,7 +30,7 @@ struct C {
 }
 
 fn container(c: &C) -> Option<ContainerView> {
-    let asleep = c.phase == "asleep";
+    let asleep = c.phase == ContainerPhase::Asleep;
     let mut labels = serde_json::Map::new();
     if let Some(p) = c.project {
         labels.insert("com.docker.compose.project".into(), json!(p));
@@ -56,7 +56,7 @@ fn container(c: &C) -> Option<ContainerView> {
     if asleep {
         view.slept_at_ms = Some(NOW - 125 * MIN);
         view.last_memory_bytes = Some(c.mem_mb * MB);
-    } else if c.phase == "running" {
+    } else if c.phase == ContainerPhase::Running {
         view.memory_bytes = Some(c.mem_mb * MB);
     }
     if let Some(s) = c.stack {
@@ -71,7 +71,7 @@ const BOARD: [C; 5] = [
     C {
         name: "blog-web-1",
         image: ("node:22-alpine", 1),
-        phase: "running",
+        phase: ContainerPhase::Running,
         port: 3000,
         mem_mb: 118,
         project: Some("blog"),
@@ -80,7 +80,7 @@ const BOARD: [C; 5] = [
     C {
         name: "blog-api-1",
         image: ("blog-api", 7),
-        phase: "running",
+        phase: ContainerPhase::Running,
         port: 8081,
         mem_mb: 60,
         project: Some("blog"),
@@ -89,7 +89,7 @@ const BOARD: [C; 5] = [
     C {
         name: "blog-db-1",
         image: ("postgres:17", 2),
-        phase: "asleep",
+        phase: ContainerPhase::Asleep,
         port: 5432,
         mem_mb: 64,
         project: Some("blog"),
@@ -98,7 +98,7 @@ const BOARD: [C; 5] = [
     C {
         name: "search",
         image: ("getmeili/meilisearch:v1.11", 3),
-        phase: "running",
+        phase: ContainerPhase::Running,
         port: 7700,
         mem_mb: 9,
         project: None,
@@ -107,7 +107,7 @@ const BOARD: [C; 5] = [
     C {
         name: "happy_kare",
         image: ("nginx", 4),
-        phase: "running",
+        phase: ContainerPhase::Running,
         port: 8080,
         mem_mb: 9,
         project: None,
@@ -125,7 +125,7 @@ pub fn day() -> EngineState {
     EngineState {
         reach: Reach::Connected,
         engine: engine(json!({
-            "vm": "awake", "running": 4, "version": "0.1.2", "footprint_bytes": 1_181_116_006u64,
+            "vm": VmPhase::Awake, "running": 4, "version": "0.1.2", "footprint_bytes": 1_181_116_006u64,
             "since_ms": NOW - 41 * MIN, "wakes_in_ms": 431, "warm_bytes": 140 * MB,
             "daemon_bytes": 8_283_750, "connect_wakes_in_ms": 702, "warm_secs": 1800,
         })),
@@ -142,7 +142,7 @@ pub fn evening() -> EngineState {
         .filter(|c| c.project.is_some())
         .filter_map(|c| {
             container(&C {
-                phase: "asleep",
+                phase: ContainerPhase::Asleep,
                 name: c.name,
                 image: c.image,
                 port: c.port,
@@ -155,7 +155,7 @@ pub fn evening() -> EngineState {
     EngineState {
         reach: Reach::Connected,
         engine: engine(json!({
-            "vm": "asleep", "running": 0, "version": "0.1.2", "since_ms": NOW - 300 * MIN,
+            "vm": VmPhase::Asleep, "running": 0, "version": "0.1.2", "since_ms": NOW - 300 * MIN,
             "wakes_in_ms": 431, "daemon_bytes": 8_283_750, "connect_wakes_in_ms": 702,
         })),
         containers,

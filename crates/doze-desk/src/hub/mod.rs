@@ -3,11 +3,13 @@
 
 mod acting;
 mod blocks;
+mod engine;
 mod refresh;
 mod verbs;
 mod watch;
 
 pub use blocks::{BlockAsk, FormOutcome};
+pub use engine::EngineSource;
 pub use verbs::VERB_TIMEOUT;
 pub use watch::{ConsoleWatch, Watch};
 
@@ -44,6 +46,8 @@ pub struct Options {
     pub backoff: Backoff,
     /// How often the UI hears of changes.
     pub policy: Policy,
+    /// Where the containers engine is heard from.
+    pub engine: EngineSource,
 }
 
 impl fmt::Debug for Options {
@@ -68,6 +72,7 @@ impl Options {
             clock: Clock::system(),
             backoff: Backoff::default(),
             policy: Policy::default(),
+            engine: EngineSource::Off,
         }
     }
 }
@@ -82,6 +87,8 @@ pub struct Hub {
 struct Shared {
     o: Options,
     inner: Mutex<Inner>,
+    /// The containers engine as last heard (`hub::engine`).
+    engine: Mutex<crate::containers::EngineState>,
     input: Sender<Input>,
     updates: Receiver<Batch>,
     /// Closed when the hub goes, which ends the discovery thread.
@@ -117,16 +124,19 @@ impl Hub {
             .name("doze-desk coalesce".into())
             .spawn(move || coalesce::run(Coalescer::new(policy), &rx, &out));
         let (alive_tx, alive) = async_channel::bounded(1);
-        Hub {
+        let hub = Hub {
             shared: Arc::new(Shared {
                 o,
                 inner: Mutex::new(Inner::default()),
+                engine: Mutex::new(crate::containers::EngineState::default()),
                 input,
                 updates,
                 _alive: alive_tx,
                 alive,
             }),
-        }
+        };
+        engine::start(&hub.shared);
+        hub
     }
 
     /// A hub that looks for stacks now and then every [`Options::every`], until it is dropped.

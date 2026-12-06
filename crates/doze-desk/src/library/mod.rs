@@ -91,7 +91,8 @@ pub struct LibStack {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub last_set: Vec<String>,
     /// What it is made of: `4 modules · 9 apps · 1 service · 1 container`; for a container on its own, its image.
-    #[serde(skip_serializing_if = "String::is_empty")]
+    /// The app's own column: Go's library had none, so it is not on the wire the goldens compare.
+    #[serde(skip)]
     pub made: String,
     /// What it holds, in bytes: the instances' resident memory (the head's total adds these up).
     #[serde(skip)]
