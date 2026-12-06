@@ -33,8 +33,8 @@ fn the_tab_lists_containers_as_list_rows_by_group() {
             "blog | ● blog-api-1 | awake | sleeps after 5m idle | blog-api | localhost:8081 | 60 MB",
             "blog | · blog-db-1 | asleep | wakes on a connection | postgres:17 | localhost:5432 | [64 MB]",
             "blog | ● blog-web-1 | awake | sleeps after 5m idle | node:22-alpine | localhost:3000 | 118 MB",
-            "market | ● search | awake | sleeps in 4:12 | getmeili/meilisearch:v1.11 | search.market.doze | 9.0 MB",
-            "On their own | ● happy_kare | awake |  | nginx | localhost:8080 | 9.0 MB",
+            "market | ● search | awake | sleeps in 4:12 | getmeili/meilisearch:v1.11 | search.market.doze | 9 MB",
+            "On their own | ● happy_kare | awake |  | nginx | localhost:8080 | 9 MB",
         ]
     );
     let db = &page.groups[0].rows[1];

@@ -152,6 +152,11 @@ pub fn fill(lib: &mut Library, e: &EngineState, now_ms: u64) {
         String::new()
     };
     lib.containers_day_one = home::day_one(e.engine.as_ref());
+    if lib.stacks.is_empty() && lib.containers.is_empty() {
+        // Day one draws two equal cards; the getting-started steps speak of a stack alone, so they wait until
+        // a stack is opened.
+        lib.steps.clear();
+    }
     for st in &mut lib.stacks {
         if let Some(n) = home::made_of(&e.containers, &st.name) {
             st.made = if st.made.is_empty() {
