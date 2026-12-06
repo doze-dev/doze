@@ -1,4 +1,4 @@
-# doze-rs tasks. `just` lists them. Each recipe is a name for a command this repo already runs (cargo xtask, the CI
+# doze's tasks. `just` lists them. Each recipe is a name for a command this repo already runs (cargo xtask, the CI
 # scripts in .github/ci, the bun workspaces); the commands stay the source of truth, so CI and `just` cannot drift.
 
 set shell := ["bash", "-euo", "pipefail", "-c"]
@@ -9,7 +9,8 @@ default:
 
 # ── Everyday ────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-# The pre-push checks (fmt, clippy, themes, lint-size, fuzz-check, tests). Push only when this exits 0.
+# The pre-push checks (fmt, clippy, lint-size, fuzz-check, tests). Push only when this exits 0. A full pass stamps the
+# tree it checked, which the pre-push hook looks for (`just hooks`).
 gates *args:
     cargo xtask gates {{ args }}
 
@@ -20,6 +21,12 @@ quick:
 # Format everything.
 fmt:
     cargo fmt
+
+# Opt in to the committed git hooks (.githooks): pre-commit checks the format and the CI planner's guard; pre-push
+# refuses a tree the gates have not passed (`DOZE_SKIP_GATES=1 git push` bypasses it).
+# `git config --unset core.hooksPath` opts out.
+hooks:
+    git config core.hooksPath .githooks
 
 # Clippy as CI runs it (the desktop app has its own recipe: `just app-lint`).
 lint:
@@ -141,7 +148,7 @@ ci-status branch=`git branch --show-current`:
 
 # What is in the merge queue.
 queue:
-    gh api graphql -f query='{repository(owner:"doze-dev",name:"doze-rs"){mergeQueue(branch:"main"){entries(first:20){nodes{position state pullRequest{number title}}}}}}' \
+    gh api graphql -f query='{repository(owner:"doze-dev",name:"doze"){mergeQueue(branch:"main"){entries(first:20){nodes{position state pullRequest{number title}}}}}}' \
       --jq '.data.repository.mergeQueue.entries.nodes[] | "\(.position)  #\(.pullRequest.number)  \(.state)  \(.pullRequest.title)"'
 
 # Each module's newest published tag.

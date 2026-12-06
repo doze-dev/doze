@@ -5,13 +5,14 @@
 //!   the soft limit are listed, so they get split before they hurt).
 //! - `weight`: release size, package count and idle memory against `xtask/weight-limits.txt`.
 //! - `themes`: converts the Go app's design tokens into the desktop app's themes (`--check` fails if they are stale).
-//! - `gates`: the pre-commit checks, in order.
+//! - `gates`: the checks before a push, in order; a full pass stamps the tree for `.githooks/pre-push` (`stamp.rs`).
 //! - `app-bundle`: Doze.app around the desktop app, signed ad hoc (or with `DOZE_SIGN_ID`).
 
 mod app_bundle;
 mod fuzz_check;
 mod gates;
 mod lint_size;
+mod stamp;
 mod themes;
 mod weight;
 
