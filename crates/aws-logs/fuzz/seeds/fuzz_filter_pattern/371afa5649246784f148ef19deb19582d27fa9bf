@@ -1,2 +1,0 @@
-{ ($.code >= 500 && $.level = "err*") || $.tags[*] IS NULL }
-{"code":507,"level":"ezror","tags":[null]f}

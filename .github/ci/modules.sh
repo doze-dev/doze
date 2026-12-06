@@ -3,7 +3,7 @@
 # every target the module declares (ci.yml `modules` on Linux, `macos-modules` on macOS). DOZE_ACCEPTANCE turns
 # a missing build into a failure, so a skip cannot pass for a pass; a release's `--accepted` may only come from here.
 # Usage: modules.sh <target triple>. Needs GH_TOKEN for the downloads. CI_MODULE_PARTS (space-separated: valkey kvrocks
-# temporal mariadb ferret postgres names hcl kafka aws) narrows it to the parts a change reaches (tools/ci-plan).
+# temporal mariadb ferret postgres names hcl) narrows it to the parts a change reaches (tools/ci-plan).
 set -euo pipefail
 TARGET=${1:?usage: modules.sh <target triple>}
 step() { echo "::endgroup::"; echo "::group::$*"; "$@"; }
@@ -30,7 +30,7 @@ fetch() {
   export "${var?}"
 }
 # The parts to run (CI's plan narrows them: tools/ci-plan): every one by default.
-parts=" ${CI_MODULE_PARTS:-valkey kvrocks temporal mariadb ferret postgres names hcl kafka aws} "
+parts=" ${CI_MODULE_PARTS:-valkey kvrocks temporal mariadb ferret postgres names hcl} "
 part() { [[ "$parts" == *" $1 "* ]]; }
 echo "parts:$parts"
 
@@ -69,29 +69,4 @@ if part postgres; then
   DOZE_POSTGRES_BINDIR=$POSTGRES17_BINDIR step cargo test "${pg[@]}"
 fi
 
-if ! part kafka && ! part aws; then echo "::endgroup::"; exit 0; fi
-
-# The kafka and aws module faces (core plan M3) against real clients: kcat through the granted address, and the aws CLI.
-echo "::endgroup::"; echo "::group::kcat and the aws CLI"
-if [ "$(uname -s)" = Linux ]; then
-  if ! command -v kcat >/dev/null; then
-    # The runner image's Microsoft repository went unsigned (403, "no longer signed") and failed the whole update, so
-    # kcat never installed and its tests failed far from the cause. kcat comes from Ubuntu's own archive: drop the
-    # third-party lists first so none of them can block it.
-    sudo rm -f /etc/apt/sources.list.d/microsoft*
-    grep -l packages.microsoft.com /etc/apt/sources.list.d/* 2>/dev/null | xargs -r sudo rm -f || true
-    sudo apt-get update -qq
-    sudo apt-get install -y -qq kcat
-  fi
-  command -v kcat >/dev/null || { echo "kcat did not install"; exit 1; }
-  if ! command -v aws >/dev/null; then
-    curl -fsSL "https://awscli.amazonaws.com/awscli-exe-linux-$(uname -m).zip" -o "$engines/awscli.zip"
-    unzip -q -o "$engines/awscli.zip" -d "$engines" && sudo "$engines/aws/install" >/dev/null
-  fi
-else
-  command -v kcat >/dev/null || brew install kcat >/dev/null
-  command -v aws >/dev/null || brew install awscli >/dev/null
-fi
-if part kafka; then step cargo test -p doze-kafka --test module_kcat --no-fail-fast -- --nocapture; fi
-if part aws; then step cargo test -p doze-aws --test module_boot --test module_godata --no-fail-fast -- --nocapture; fi
 echo "::endgroup::"

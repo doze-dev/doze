@@ -1,3 +1,0 @@
-# `bun test` runs the unit tests of src/ only (the Playwright specs in e2e/ run under Playwright).
-[test]
-root = "src"

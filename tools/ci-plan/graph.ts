@@ -24,7 +24,7 @@ export function parseLock(text: string): Lock {
 }
 
 export type Workspace = {
-  /** member name -> its folder, relative to the root (`crates/kafka-wire`). */
+  /** member name -> its folder, relative to the root (`crates/doze-names`). */
   dirs: Map<string, string>;
   /** member name -> the members it depends on (any kind). */
   deps: Map<string, Set<string>>;

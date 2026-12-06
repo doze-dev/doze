@@ -5,7 +5,7 @@
 //! `apps/doze-app/themes/doze.json`, a gpui-component theme set with one theme per mode (`doze dark`, `doze light`): the
 //! component colors mapped from the tokens (docs/port/app/PLAN.md §4.6), and doze's own tokens kept whole under `doze`
 //! (gpui-component ignores keys it does not know), so the app paints with the names the React app used.
-//! `--check` fails when the JSON is not what the CSS gives (CI runs it, as it runs `codegen --check`).
+//! `--check` fails when the JSON is not what the CSS gives (CI runs it).
 
 use std::fmt::Write as _;
 use std::fs;

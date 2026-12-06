@@ -2351,3 +2351,9 @@ The DNS-rebinding guard on the consoles' Host header (`kafka_auth::hostguard`, s
 `doze-hostguard`, in the module SDK, so the aws console no longer links all of kafka-auth for it. doze-kafka links the same
 code as before, now as one more package: CI counts 143 (bytes 13,849,504 B and idle 11,264 KB, both unchanged within noise).
 The lean build does not link it (105 packages). The line moves by that one package and nothing else.
+
+## The repository split (2026-12-06): the kafka and aws lines moved out
+
+doze-kafka's and doze-aws's lines (and their history) are in `xtask/weight-limits.txt` of doze-broker and doze-cloud,
+weighed by their own `weight-kafka` and `weight-aws` jobs; the containers engine's line is in doze-containers. This
+repository weighs doze (doze-cli) and the app. The sections above about kafka and aws are their history here.

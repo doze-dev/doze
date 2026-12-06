@@ -1,3 +1,0 @@
-{ ($.code >= 500 &&$.level = "err*") || $.tags[*] IS NULL }
-
-{":[nul l]}

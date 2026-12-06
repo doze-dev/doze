@@ -5,7 +5,7 @@
 //   bun tools/ci-plan/plan.ts --full "reason"     everything
 //
 // In CI it also writes the plan to $GITHUB_OUTPUT (`plan`, and one output a matrix) and a table to $GITHUB_STEP_SUMMARY.
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { type Change, decide, type Plan } from "./decide";
 import { lockChanges, parseLock, workspace } from "./graph";
@@ -38,21 +38,30 @@ export function memberDirs(rev: string): Map<string, string> {
   return out;
 }
 
+/** The files a change touches. `--no-renames`: a moved file is both its old path and its new one, so the readers of the old
+ * path run too (with renames detected, a fixture moved under docs/ planned nothing). */
+export const DIFF = ["diff", "--name-only", "--no-renames"];
+
+/** The release profiles a job is built in (decide.ts PROFILE_JOBS); a change to any other part of the root manifest,
+ * [workspace.dependencies] included (a feature or default-features there changes every user), runs everything. */
+const RELEASE_PROFILES = ["release", "release-doze", "release-app"];
+
 /** What changed in the root Cargo.toml between two revisions. */
 export function rootManifestChange(base: string, head: string): Change["rootManifest"] {
-  const a = Bun.TOML.parse(at(base, "Cargo.toml") ?? "") as Record<string, unknown>;
-  const b = Bun.TOML.parse(at(head, "Cargo.toml") ?? "") as Record<string, unknown>;
+  return classifyRootManifest(at(base, "Cargo.toml") ?? "", at(head, "Cargo.toml") ?? "");
+}
+
+/** What changed between two texts of the root Cargo.toml (pure, for the tests). */
+export function classifyRootManifest(before: string, after: string): Change["rootManifest"] {
+  const a = Bun.TOML.parse(before) as Record<string, unknown>;
+  const b = Bun.TOML.parse(after) as Record<string, unknown>;
   const same = (x: unknown, y: unknown) => JSON.stringify(x) === JSON.stringify(y);
   if (same(a, b)) return { kind: "none" };
-  const ws = (t: Record<string, unknown>) => (t.workspace ?? {}) as Record<string, unknown>;
   const prof = (t: Record<string, unknown>) => (t.profile ?? {}) as Record<string, unknown>;
-  const rest = (t: Record<string, unknown>) => ({ ...t, workspace: { ...ws(t), dependencies: undefined }, profile: { ...prof(t), release: undefined, "release-aws": undefined, "release-doze": undefined, "release-app": undefined } });
+  const rest = (t: Record<string, unknown>) => ({ ...t, profile: { ...prof(t), ...Object.fromEntries(RELEASE_PROFILES.map((p) => [p, undefined])) } });
   if (!same(rest(a), rest(b))) return { kind: "other" };
-  const da = (ws(a).dependencies ?? {}) as Record<string, unknown>;
-  const db = (ws(b).dependencies ?? {}) as Record<string, unknown>;
-  const deps = [...new Set([...Object.keys(da), ...Object.keys(db)])].filter((k) => !same(da[k], db[k]));
-  if (deps.length) return { kind: "deps", deps };
-  return { kind: "profile" };
+  const profiles = RELEASE_PROFILES.filter((p) => !same(prof(a)[p], prof(b)[p]));
+  return { kind: "profile", profiles };
 }
 
 /** The crates with a fuzz workspace (crates/<name>/fuzz). */
@@ -60,15 +69,26 @@ export function fuzzCrates(): string[] {
   return readdirSync(join(root, "crates")).filter((c) => existsSync(join(root, "crates", c, "fuzz", "Cargo.toml"))).sort();
 }
 
+/** Each fuzz workspace's members by path (`name = { path = "../../other" }`), from its own fuzz/Cargo.toml. */
+export function fuzzDeps(crates: string[]): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  for (const c of crates) {
+    const text = readFileSync(join(root, "crates", c, "fuzz", "Cargo.toml"), "utf8");
+    out[c] = [...text.matchAll(/^([A-Za-z0-9_-]+)\s*=\s*\{[^}\n]*path\s*=\s*"([^"]+)"/gm)].map((m) => m[1]);
+  }
+  return out;
+}
+
 export function planFor(base: string, head: string, full?: string): Plan {
-  const files = base === head ? [] : git("diff", "--name-only", `${base}...${head}`).split("\n").filter(Boolean);
+  const files = base === head ? [] : git(...DIFF, `${base}...${head}`).split("\n").filter(Boolean);
   const headLock = parseLock(at(head, "Cargo.lock") ?? "");
   const ws = workspace(headLock, memberDirs(head));
   const baseLockText = at(base, "Cargo.lock");
   const lockChanged = files.includes("Cargo.lock");
   const lc = lockChanged && baseLockText ? lockChanges(parseLock(baseLockText), headLock) : { packages: [], members: new Set<string>() };
   const rootManifest = files.includes("Cargo.toml") ? rootManifestChange(base, head) : { kind: "none" as const };
-  return decide(ws, fuzzCrates(), { files, lockMembers: lc.members, lockChanged, rootManifest, full });
+  const fz = fuzzCrates();
+  return decide(ws, fz, { files, lockMembers: lc.members, lockChanged, rootManifest, full, fuzzDeps: fuzzDeps(fz) });
 }
 
 /** The fuzz crates in `n` shards of about equal target count (each crate whole, so its build is shared). */
@@ -114,7 +134,6 @@ if (import.meta.main) {
     const lines = [
       `plan=${JSON.stringify(p)}`,
       `crates=${p.crates.filter((c) => c !== "doze-app").map((c) => `-p ${c}`).join(" ")}`,
-      `windows_kafka=${JSON.stringify({ include: p.windowsKafka })}`,
       `modules=${p.modules.join(" ")}`,
       `fuzz_matrix=${JSON.stringify({ include: shards(p.fuzz, p.full ? 3 : 1) })}`,
       `os_pkgs=${p.osPkgs.join(" ")}`,

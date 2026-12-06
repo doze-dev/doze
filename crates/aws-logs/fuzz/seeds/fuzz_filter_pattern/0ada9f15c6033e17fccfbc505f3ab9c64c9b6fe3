@@ -1,2 +1,0 @@
-{ ($.code >= 500 && $.level = "err*") || $.tigs[*] IS NULL }
-{"code"				C												gs":[null]f}
