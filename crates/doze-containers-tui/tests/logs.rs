@@ -226,3 +226,31 @@ fn the_feed_turns_a_streams_bytes_into_lines() {
     // Bytes that are not UTF-8 do not stop it.
     assert_eq!(Feed::new(false).push(b"caf\xff\n"), ["caf\u{fffd}"]);
 }
+
+/// Board tui-06: a shell. The key asks for the terminal to be handed over (the edge does that, and is held by the
+/// real binary on a pseudo-terminal); a sleeper's key says it wakes, and a stopped container has no such key.
+#[test]
+fn board_06_a_shell_is_a_key_that_says_when_it_wakes() {
+    let mut run = Run::opened(awake(), containers());
+    assert!(run.text(100, 13).contains(" l logs  s shell  / filter"));
+    run.keys("s");
+    assert_eq!(run.asked, [Cmd::Shell(id("shop-api-1"))]);
+    run.keys("j");
+    assert!(run.text(100, 13).contains(" s shell (wakes it)  "));
+    run.keys("s");
+    assert_eq!(run.asked[1], Cmd::Shell(id("shop-db-1")));
+    assert!(
+        run.asked[1].wakes(),
+        "a shell in a sleeper wakes it: it counts as a waking command"
+    );
+    run.asked.clear();
+    run.keys("jjs");
+    assert_eq!(run.model.selected, Some(id("build-tmp")));
+    assert!(run.asked.is_empty() && !run.text(100, 13).contains("s shell"));
+    // What could not be done is said in the view once it is back.
+    run.send(Msg::Refused("build-tmp has no sh to open".into()));
+    assert!(
+        run.text(100, 13)
+            .contains("\n build-tmp has no sh to open\n")
+    );
+}

@@ -92,6 +92,8 @@ pub enum Cmd {
         /// Its output is framed.
         framed: bool,
     },
+    /// Hand the terminal to a shell in container `id` (`container.exec` with a terminal; it wakes a sleeper).
+    Shell(String),
     /// Stop reading the log.
     LogsStop,
     /// Write `lines` to `file` in the folder the program was started in.
@@ -109,6 +111,6 @@ impl Cmd {
     /// Whether doing it can wake the engine or a container.
     #[must_use]
     pub fn wakes(&self) -> bool {
-        matches!(self, Cmd::WakeEngine | Cmd::Start(_))
+        matches!(self, Cmd::WakeEngine | Cmd::Start(_) | Cmd::Shell(_))
     }
 }

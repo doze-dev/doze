@@ -132,7 +132,8 @@ fn work(reach: &Reach, asked: &mpsc::Receiver<Cmd>) {
                 let (reach, cmd) = (reach.clone(), cmd.clone());
                 std::thread::spawn(move || reach.act(&cmd));
             }
-            Cmd::Load | Cmd::Status | Cmd::Reconnect => {}
+            // The loop hands the terminal over itself.
+            Cmd::Shell(_) | Cmd::Load | Cmd::Status | Cmd::Reconnect => {}
         }
         if !matches!(cmd, Cmd::Load | Cmd::Status | Cmd::Reconnect) {
             continue;
@@ -191,6 +192,7 @@ impl Reach {
 #[derive(Debug)]
 pub(super) struct Engine {
     asks: Sender<Cmd>,
+    reach: Reach,
 }
 
 impl Engine {
@@ -205,8 +207,14 @@ impl Engine {
         let (asks, asked) = mpsc::channel();
         reach.streams();
         let _ = asks.send(Cmd::Load);
-        std::thread::spawn(move || work(&reach, &asked));
-        Engine { asks }
+        let worker = reach.clone();
+        std::thread::spawn(move || work(&worker, &asked));
+        Engine { asks, reach }
+    }
+
+    /// A connection of the caller's own.
+    pub(super) fn connect(&self) -> Result<Client, String> {
+        self.reach.connect()
     }
 
     /// Hands the model's request to the worker.

@@ -335,6 +335,7 @@ fn the_legend_shows_only_what_is_possible() {
             "w wake the engine",
             "⏎ wake shop-db-1",
             "l logs",
+            "s shell (wakes it)",
             "/ filter",
             "1…8 sort",
             "q quit"

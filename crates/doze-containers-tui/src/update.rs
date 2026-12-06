@@ -7,7 +7,7 @@ use doze_containers_client::control::{
     ContainerPhase, ContainerView, EngineView, Event, EventKind, VmPhase,
 };
 use doze_containers_view::top::{self, Column};
-use doze_containers_view::{container, needs, wake};
+use doze_containers_view::{container, needs, shell, wake};
 
 /// How long a refusal stays on screen, in milliseconds.
 const REFUSAL_SHOWN_MS: u64 = 5000;
@@ -220,6 +220,12 @@ fn on_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
         Key::Home | Key::Char('g') => step(m, isize::MIN),
         Key::End | Key::Char('G') => step(m, isize::MAX),
         Key::Enter => on_enter(m, cmds),
+        // A shell is the person's choice, and the legend says when it wakes: never offered for a stopped one.
+        Key::Char('s') if m.link == Link::Up => {
+            if let Some(c) = m.selected().filter(|c| shell::key(c).is_some()) {
+                cmds.push(Cmd::Shell(c.id.clone()));
+            }
+        }
         Key::Char('l') if m.link == Link::Up => {
             if let Some(id) = m.selected.clone() {
                 cmds.push(logs::read(m, &id));

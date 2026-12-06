@@ -108,7 +108,8 @@ pub fn header(
 
 /// A wake just seen on the stream, said as every surface says a wake: the whole wait, what it was for, and its
 /// parts when the engine woke too. The container's view may not carry the wake yet, so it is given it here.
-fn woke_line(
+#[must_use]
+pub fn woke_line(
     v: &EngineView,
     w: &WakeView,
     woken: Option<&ContainerView>,
@@ -259,6 +260,9 @@ pub fn legend(
     if selected.is_some() && answering {
         // The kept log is read without waking anything, so it is offered for a sleeper too.
         keys.push(key("l", "logs"));
+        if let Some(does) = selected.and_then(crate::shell::key) {
+            keys.push(key("s", does));
+        }
     }
     keys.push(key("/", "filter"));
     keys.push(key("1…8", "sort"));

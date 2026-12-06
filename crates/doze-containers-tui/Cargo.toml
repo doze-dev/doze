@@ -25,3 +25,8 @@ ratatui-crossterm = { version = "0.1.2", default-features = false, features = ["
 
 [dev-dependencies]
 serde_json = "1"
+
+[target.'cfg(unix)'.dependencies]
+# A shell handed the terminal waits on the keyboard and the engine's stream at once (`poll`). Already in the tree
+# of every program that links this: doze-containers-client waits the same way.
+rustix = { version = "1.1.6", default-features = false, features = ["std", "event"] }
