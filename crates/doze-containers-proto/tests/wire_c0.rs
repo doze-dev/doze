@@ -5,7 +5,8 @@
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 
 use doze_containers_proto::control::{
-    ContainerPhase, ContainerView, DiskReclaimView, EngineView, VolumeGone, WakeView,
+    ContainerPhase, ContainerView, DiskReclaimView, EngineView, Event, EventKind, VolumeGone,
+    WakeView,
 };
 use doze_containers_proto::wire::{decode, encode};
 
@@ -58,12 +59,11 @@ fn an_older_engines_lines_read_with_none_of_the_new_fields_and_write_back_the_sa
 
 #[test]
 fn the_last_wake_is_kept_on_the_engine_view() {
-    let new = r#"{"vm":"awake","footprint_bytes":7,"running":1,"version":"0.1.0","last_wake":{"at_ms":1796374800000,"cause":"docker: POST /containers/create","took_ms":431,"stages":[["boot",210],["agent",120],["mounts",101]]}}"#;
+    let new = r#"{"vm":"awake","footprint_bytes":7,"running":1,"version":"0.1.0","last_wake":{"cause":"docker: POST /containers/create","took_ms":431,"stages":[["boot",210],["agent",120],["mounts",101]],"at_ms":1796374800000}}"#;
     let engine: EngineView = decode(new.as_bytes()).unwrap();
     assert_eq!(
-        engine.last_wake.as_deref().cloned(),
+        engine.last_wake,
         Some(WakeView {
-            at_ms: 1_796_374_800_000,
             cause: "docker: POST /containers/create".into(),
             took_ms: 431,
             stages: vec![
@@ -71,17 +71,61 @@ fn the_last_wake_is_kept_on_the_engine_view() {
                 ("agent".into(), 120),
                 ("mounts".into(), 101)
             ],
+            at_ms: 1_796_374_800_000,
         })
     );
     assert_eq!(line(&engine), new);
     // No stages measured: the list is left out.
     let bare: WakeView =
-        decode(br#"{"at_ms":1,"cause":"control: engine.wake","took_ms":9}"#).unwrap();
+        decode(br#"{"cause":"control: engine.wake","took_ms":9,"at_ms":1}"#).unwrap();
     assert!(bare.stages.is_empty());
     assert_eq!(
         line(&bare),
-        r#"{"at_ms":1,"cause":"control: engine.wake","took_ms":9}"#
+        r#"{"cause":"control: engine.wake","took_ms":9,"at_ms":1}"#
     );
+}
+
+#[test]
+fn a_container_keeps_its_last_wake_and_the_wake_event_names_it() {
+    let old = old_container();
+    let new = old.replace(
+        r#""sleep":{"rule":"default"}}"#,
+        r#""sleep":{"rule":"default"},"last_wake":{"cause":"published port 5432","took_ms":702,"at_ms":7}}"#,
+    );
+    let view: ContainerView = decode(new.as_bytes()).unwrap();
+    assert_eq!(
+        view.last_wake,
+        Some(WakeView {
+            cause: "published port 5432".into(),
+            took_ms: 702,
+            stages: Vec::new(),
+            at_ms: 7,
+        })
+    );
+    assert!(
+        line(&view)
+            .ends_with(r#""last_wake":{"cause":"published port 5432","took_ms":702,"at_ms":7}}"#)
+    );
+    assert_eq!(
+        decode::<ContainerView>(old.as_bytes()).unwrap().last_wake,
+        None
+    );
+    // The event: a VM wake as an older engine writes it reads with no container and writes back the same.
+    let vm = r#"{"seq":1,"at_ms":2,"event":"wake","cause":"control: engine.wake","took_ms":431}"#;
+    let event: Event = decode(vm.as_bytes()).unwrap();
+    assert!(matches!(
+        &event.kind,
+        EventKind::Wake {
+            container: None,
+            ..
+        }
+    ));
+    assert_eq!(line(&event), vm);
+    let woken =
+        r#"{"seq":2,"at_ms":3,"event":"wake","cause":"exec","took_ms":80,"container":"pg"}"#;
+    let event: Event = decode(woken.as_bytes()).unwrap();
+    assert!(matches!(&event.kind, EventKind::Wake { container: Some(c), .. } if c == "pg"));
+    assert_eq!(line(&event), woken);
 }
 
 #[test]

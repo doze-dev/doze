@@ -68,7 +68,7 @@ pub enum EventKind {
     Pull(PullProgress),
     /// Something needs the person: a port is taken, the disk is nearly full, a start failed.
     NeedsYou(Fault),
-    /// The VM was woken (decision D20: the wait is said where it can be, as an event): why, how long the VM took
+    /// The VM, or a container from sleep, was woken (decision D20: the wait is said where it can be, as an event): why, how long the VM took
     /// to be ready, and where that time went.
     Wake {
         /// What asked for it: `published port 8080`, `docker: POST /containers/create`, `control: engine.wake`.
@@ -78,6 +78,9 @@ pub enum EventKind {
         /// The stages in order, each with its milliseconds.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         stages: Vec<(String, u64)>,
+        /// The container that was woken from sleep; absent for a wake of the VM.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        container: Option<String>,
     },
     /// A sample of the running containers, on a `stats` stream only (never on `events`).
     Stats(StatsView),

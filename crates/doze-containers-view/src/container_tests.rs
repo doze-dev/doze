@@ -26,6 +26,7 @@ pub(crate) fn container(name: &str, phase: ContainerPhase) -> ContainerView {
         last_memory_bytes: None,
         wakes: 0,
         memory_bytes: None,
+        last_wake: None,
     }
 }
 
@@ -263,13 +264,20 @@ fn everything_asleep_says_what_is_still_held() {
 fn a_fresh_wake_is_said_under_the_list() {
     let mut pg = pg_asleep();
     pg.phase = ContainerPhase::Running;
+    // The VM slept too: it keeps its own wake (shorter, and named after the container); the container's is said.
     let mut e = engine(VmPhase::Awake);
-    e.last_wake = Some(Box::new(WakeView {
-        at_ms: NOW - 3000,
-        cause: format!("a connection to published port 5432 of {}", &pg.id[..12]),
-        took_ms: 702,
+    e.last_wake = Some(WakeView {
+        cause: format!("published port 5432 of {}", &pg.id[..12]),
+        took_ms: 431,
         stages: vec![("boot".into(), 400)],
-    }));
+        at_ms: NOW - 3200,
+    });
+    pg.last_wake = Some(WakeView {
+        cause: "published port 5432".into(),
+        took_ms: 702,
+        stages: Vec::new(),
+        at_ms: NOW - 3000,
+    });
     let items = [pg];
     assert_eq!(
         plain(&under(&items, &under_of(Some(&e), None, 0, Os::Mac))),

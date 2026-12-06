@@ -291,6 +291,9 @@ pub enum FrameBody {
 /// The payload of an `ok`. Which one a request gets is in the request's documentation.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
+#[allow(clippy::large_enum_variant)]
+// WHY: the engine view grew by its kept last wake; boxing it here would change what every caller of
+// `Answer::Engine` writes, for an answer that is made once per request and never stored
 pub enum Answer {
     /// Nothing to say beyond "done".
     Done {},

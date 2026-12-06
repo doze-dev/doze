@@ -66,7 +66,7 @@ fn status_after_a_cold_wake() {
         now_ms: NOW,
         disk: Some(&disk),
         docker: Some(&d),
-        last: Some(&last),
+        last: Some((&last, None)),
         containers: &[],
         os: Os::Mac,
         inv: &Invocation::DZC,

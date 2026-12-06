@@ -411,17 +411,24 @@ pub fn under(items: &[ContainerView], u: &Under<'_>) -> Vec<Line> {
     if e.vm == VmPhase::Asleep && items.iter().any(|c| c.phase == ContainerPhase::Asleep) {
         out.push(asleep_line(items, e));
     }
-    if let Some(w) = e.last_wake.as_deref().filter(|w| wake::fresh(w, u.now_ms)) {
-        out.push(last_line(w, items, u.inv));
+    if let Some((w, woken)) =
+        wake::latest(e.last_wake.as_ref(), items).filter(|(w, _)| wake::fresh(w, u.now_ms))
+    {
+        out.push(last_line(w, woken, items, u.inv));
     }
     out
 }
 
-fn last_line(w: &WakeView, items: &[ContainerView], inv: &Invocation) -> Line {
+fn last_line(
+    w: &WakeView,
+    woken: Option<&ContainerView>,
+    items: &[ContainerView],
+    inv: &Invocation,
+) -> Line {
     let mut l = Line::new()
         .dim("last   ")
-        .then(wake::line(w, items, inv, false));
-    if let Some(again) = wake::sleeps_again(w, items) {
+        .then(wake::line(w, woken, items, inv, false));
+    if let Some(again) = wake::sleeps_again(w, woken, items) {
         l = l.dim(format!(" · {again}"));
     }
     l

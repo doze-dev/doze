@@ -93,8 +93,9 @@ pub struct Status<'a> {
     pub disk: Option<&'a DiskView>,
     /// Docker's side, when it was looked at.
     pub docker: Option<&'a Docker>,
-    /// The last wake: the one seen go by on the stream, else the engine's kept one.
-    pub last: Option<&'a WakeView>,
+    /// The last wake (the one seen go by on the stream, else the VM's kept one), and the container it is the
+    /// wake of when it is a container's own.
+    pub last: Option<(&'a WakeView, Option<&'a ContainerView>)>,
     /// The containers, to name the one a wake was for.
     pub containers: &'a [ContainerView],
     /// The system.
@@ -126,8 +127,8 @@ pub fn status(s: &Status<'_>) -> Vec<(&'static str, Line)> {
             None => "no wake measured yet".to_owned(),
         }),
     ));
-    if let Some(w) = s.last {
-        out.push(("last", wake::line(w, s.containers, s.inv, true)));
+    if let Some((w, woken)) = s.last {
+        out.push(("last", wake::line(w, woken, s.containers, s.inv, true)));
     }
     if let Some(d) = s.disk {
         out.push(("disk", Line::of(disk::summary(d))));
