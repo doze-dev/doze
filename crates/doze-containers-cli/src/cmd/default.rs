@@ -2,11 +2,12 @@
 //! engine's, behind one administrator prompt; `--undo` puts back exactly what was there.
 //!
 //! Safety, in order:
-//! 1. **Never take it from another engine.** What is there is read first (`docker::holder`): a link to Docker
-//!    Desktop, OrbStack, Colima, Rancher Desktop, Podman or Lima, a Docker Engine's socket, or anything that cannot
-//!    be named is refused, naming the holder, and nothing changes; a dead link to another engine too (that engine
-//!    puts it back when it starts, and the two would take turns). On Linux a `docker.socket` unit is refused the
-//!    same way. Only an empty path is taken.
+//! 1. **Never take it from another engine.** What is there is read first (`docker::holder`), and what is done is
+//!    the view's table (`doze_containers_view::default::decide`): a path something answers on is refused; a dead
+//!    link to a runtime that is installed, or may be, is refused (it puts it back when it starts, and the two
+//!    would take turns); a real socket file or a link of unknown origin is refused. On Linux a `docker.socket`
+//!    unit is refused the same way. Only an empty path is taken, or a dead link whose runtime is no longer
+//!    installed (`docker::installed`): a leftover, recorded so `--undo` puts it back exactly. There is no force.
 //! 2. **Record before changing.** What was there is written to `<home>/containers/default-socket.json` before the
 //!    script runs; the record goes again if the prompt is refused.
 //! 3. **The script checks again as root**, right before it acts: if the path is no longer as it was seen, it stops
@@ -23,7 +24,7 @@ use crate::place::{self, Place};
 use crate::render::socket::Changed;
 use doze_containers_view::Problem;
 use doze_containers_view::context::unwritable;
-use doze_containers_view::default::{self as words, DefaultDid};
+use doze_containers_view::default::{self as words, Decision, DefaultDid};
 use doze_containers_view::docker::{DEFAULT_SOCKET, Holder};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -99,9 +100,30 @@ fn done(x: &Run<'_, '_>, did: &DefaultDid, socket: &str, ours: &str, script: Opt
         DefaultDid::GaveBack { was } => was.clone(),
         _ => None,
     };
-    let dry_run = matches!(did, DefaultDid::WouldTake | DefaultDid::WouldGiveBack);
+    done_with(x, did, socket, ours, script, was.as_deref())
+}
+
+/// [`done`], with the link that was (or is) there.
+fn done_with(
+    x: &Run<'_, '_>,
+    did: &DefaultDid,
+    socket: &str,
+    ours: &str,
+    script: Option<&str>,
+    was: Option<&str>,
+) -> Done {
+    let dry_run = matches!(
+        did,
+        DefaultDid::WouldTake { .. } | DefaultDid::WouldGiveBack
+    );
+    let leftover = match did {
+        DefaultDid::WouldTake { leftover } | DefaultDid::Took { leftover } => {
+            leftover.map(|h| h.word())
+        }
+        _ => None,
+    };
     let fields = serde_json::json!({"path": socket, "ours": ours, "was": was, "did": did.word(),
-        "dryRun": dry_run, "script": script});
+        "dryRun": dry_run, "script": script, "leftover": leftover});
     Done::ok(Changed {
         kind: "DefaultSocket",
         said: did.lines(socket, ours, x.person_home().as_deref(), x.inv),
@@ -121,11 +143,14 @@ pub(crate) fn run(x: &mut Run<'_, '_>, a: &Args) -> Outcome {
     let (at, to) = (socket.display().to_string(), ours.display().to_string());
     unit_holds(x, &at)?;
     let now = docker::holder(&socket, &ours);
-    match now.holder {
-        Holder::Doze => return Ok(done(x, &DefaultDid::AlreadyOurs, &at, &to, None)),
-        Holder::None => {}
-        _ => return Err(words::held(&now, x.inv)),
-    }
+    let leftover = match words::decide(&now, docker::installed(x, now.holder)) {
+        Decision::AlreadyOurs => return Ok(done(x, &DefaultDid::AlreadyOurs, &at, &to, None)),
+        Decision::Refuse(why) => return Err(words::held(&now, why, x.inv)),
+        Decision::Take { leftover } => leftover,
+    };
+    // What is there now (nothing, or the leftover's link): the script checks it again as root, and the record
+    // keeps it for --undo.
+    let was = leftover.and(now.target.clone());
     if std::fs::symlink_metadata(&ours).is_err() {
         return Err(place::down(
             x,
@@ -133,13 +158,14 @@ pub(crate) fn run(x: &mut Run<'_, '_>, a: &Args) -> Outcome {
             &std::io::Error::from(std::io::ErrorKind::NotFound),
         ));
     }
-    let script = take_script(&at, None, &to);
+    let script = take_script(&at, was.as_deref(), &to);
     if a.dry_run {
-        return Ok(done(x, &DefaultDid::WouldTake, &at, &to, Some(&script)));
+        let did = DefaultDid::WouldTake { leftover };
+        return Ok(done_with(x, &did, &at, &to, Some(&script), was.as_deref()));
     }
     let r = Record {
         socket: at.clone(),
-        was: None,
+        was: was.clone(),
         ours: to.clone(),
     };
     write_record(&record, &r)?;
@@ -150,7 +176,8 @@ pub(crate) fn run(x: &mut Run<'_, '_>, a: &Args) -> Outcome {
         let _ = std::fs::remove_file(&record);
         return Err(d);
     }
-    Ok(done(x, &DefaultDid::Took, &at, &to, None))
+    let did = DefaultDid::Took { leftover };
+    Ok(done_with(x, &did, &at, &to, None, was.as_deref()))
 }
 
 /// On Linux, a `docker.socket` unit means a Docker Engine owns the default socket, running or not.
@@ -269,6 +296,14 @@ mod tests {
             ours: ours.clone(),
         };
         assert!(sh(&take_script(&socket, r.was.as_deref(), &ours)).0);
+        // The take run a second time finds the path is no longer the leftover it saw: it stops, and the link
+        // stays ours (taking twice is taking once).
+        let (ok, said) = sh(&take_script(&socket, r.was.as_deref(), &ours));
+        assert!(!ok && said.contains("changed since doze looked"), "{said}");
+        assert_eq!(
+            std::fs::read_link(&socket).unwrap().display().to_string(),
+            ours
+        );
         assert!(sh(&undo_script(&r)).0);
         assert_eq!(
             std::fs::read_link(&socket).unwrap(),

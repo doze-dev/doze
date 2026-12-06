@@ -1,9 +1,12 @@
-# The default socket held by Docker Desktop (a link to ~/.docker/run/docker.sock, not answering now): refused, named,
-# nothing changed, and the way that needs no default socket offered. Nothing to give back without a record.
+# The default socket held by Docker Desktop (a link to ~/.docker/run/docker.sock, not answering now) while Docker
+# Desktop is still installed (its app on a Mac, /opt/docker-desktop on Linux): refused, named, nothing changed, with
+# what stops it claiming the socket and the way that needs no default socket. Nothing to give back without a record.
 @ unix
 @ engine asleep
 @ now 2026-12-04T09:00:00Z
 @ link system/var/run/docker.sock /Users/me/.docker/run/docker.sock
+@ file system/Applications/Docker.app/Contents/Info.plist <plist/>
+@ file system/opt/docker-desktop/bin/docker-desktop x
 @ no-json
 
 $ doze containers default
@@ -11,8 +14,8 @@ exit 10
 stderr:
 | error[DZ0412]: {sandbox}/system/var/run/docker.sock belongs to Docker Desktop (a link to /Users/me/.docker/run/docker.sock)
 |   nothing answers on it now, but Docker Desktop would put it back when it starts, and the two would take turns
-|   turn off Docker Desktop's Settings › Advanced › "Allow the default Docker socket to be used", or quit it for good
-|   fix: use this shell only: eval "$(doze containers shell-init)"
+|   fix: turn off Docker Desktop's Settings › Advanced › "Allow the default Docker socket to be used"
+|        or use this shell only: eval "$(doze containers shell-init)"
 
 $ doze containers default --undo
 exit 1

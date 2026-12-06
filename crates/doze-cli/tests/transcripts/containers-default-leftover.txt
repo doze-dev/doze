@@ -1,0 +1,64 @@
+# The default socket is a link Docker Desktop left behind: nothing answers on it and Docker Desktop is no longer
+# installed (nothing of it under the system root, the home or the PATH). It is taken, and said so, the dry run first;
+# a second take changes nothing; --undo puts the old link back exactly, so the dry run after it reads as the first;
+# a second --undo has nothing to give back.
+@ unix
+@ engine asleep
+@ now 2026-12-04T09:00:00Z
+@ env HOME={sandbox}/person
+@ env PATH={sandbox}/bin
+@ link system/var/run/docker.sock /Users/me/.docker/run/docker.sock
+@ privileged-runs
+@ no-json
+
+$ doze containers default --dry-run
+exit 0
+stdout:
+|   would point {sandbox}/system/var/run/docker.sock at {sandbox}/run/docker.sock (one password)
+|   the link was left behind by Docker Desktop, which is no longer installed
+|   undo: doze containers default --undo
+
+$ doze containers default
+exit 0
+stdout:
+|   ✓  {sandbox}/system/var/run/docker.sock → {sandbox}/run/docker.sock
+|   the link was left behind by Docker Desktop, which is no longer installed
+|   undo: doze containers default --undo
+
+$ doze containers default
+exit 0
+stdout:
+|   ✓  {sandbox}/system/var/run/docker.sock already points at this engine
+
+$ doze containers default --undo
+exit 0
+stdout:
+|   ✓  {sandbox}/system/var/run/docker.sock: points at /Users/me/.docker/run/docker.sock again
+
+$ doze containers default --dry-run
+exit 0
+stdout:
+|   would point {sandbox}/system/var/run/docker.sock at {sandbox}/run/docker.sock (one password)
+|   the link was left behind by Docker Desktop, which is no longer installed
+|   undo: doze containers default --undo
+
+$ doze containers default --undo
+exit 1
+stderr:
+| error[DZ0709]: doze has no record of taking {sandbox}/system/var/run/docker.sock: nothing to give back
+|   fix: doze containers status   (says who holds it now)
+
+$ doze containers default --dry-run -o json
+exit 0
+stdout:
+| {
+|   "did": "take",
+|   "dryRun": true,
+|   "kind": "DefaultSocket",
+|   "leftover": "docker-desktop",
+|   "ours": "{sandbox}/run/docker.sock",
+|   "path": "{sandbox}/system/var/run/docker.sock",
+|   "schema": "doze/v2",
+|   "script": "set -e/nif [ /"$(readlink '{sandbox}/system/var/run/docker.sock')/" != '/Users/me/.docker/run/docker.sock' ]; then echo /"{sandbox}/system/var/run/docker.sock changed since doze looked; nothing changed/" >&2; exit 3; fi/nmkdir -p '{sandbox}/system/var/run'/nln -sfn '{sandbox}/run/docker.sock' '{sandbox}/system/var/run/docker.sock'/n",
+|   "was": "/Users/me/.docker/run/docker.sock"
+| }
