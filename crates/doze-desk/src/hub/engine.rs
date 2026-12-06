@@ -150,13 +150,34 @@ fn follow(weak: &Weak<Shared>, socket: &Path) -> bool {
     true
 }
 
+/// Whether the engine's daemon runs: it holds `daemon.lock` beside its socket for as long as it lives (the test
+/// the engine's own doctor makes). A shared lock that cannot be had means a daemon has it; one that can is let go
+/// at once, and a daemon starting at that instant tries again.
+fn daemon_runs(socket: &Path) -> bool {
+    let Some(file) = socket
+        .parent()
+        .and_then(|run| std::fs::File::open(run.join("daemon.lock")).ok())
+    else {
+        return false;
+    };
+    match file.try_lock_shared() {
+        Ok(()) => {
+            let _ = file.unlock();
+            false
+        }
+        Err(std::fs::TryLockError::WouldBlock) => true,
+        Err(std::fs::TryLockError::Error(_)) => false,
+    }
+}
+
 /// Follows the engine until the hub goes: dials, follows, and dials again after a wait that grows while nothing
-/// answers. Dialling starts no VM; where the engine's daemon is started by its socket, it starts that (a few
-/// megabytes), which is what "the engine asleep" costs.
+/// answers. The hub never starts the daemon: where launchd holds the engine's socket a `connect` would start
+/// it, so the hub dials only while a daemon already runs ([`daemon_runs`]) and otherwise looks again later. A
+/// connection held keeps a running daemon up (a few megabytes: what "the engine asleep" costs); it starts no VM.
 fn run(weak: &Weak<Shared>, socket: &Path) {
     let mut wait = REDIAL;
     loop {
-        let connected = follow(weak, socket);
+        let connected = daemon_runs(socket) && follow(weak, socket);
         let Some(shared) = weak.upgrade() else {
             return;
         };
@@ -190,6 +211,7 @@ fn meter(weak: &Weak<Shared>, socket: &Path) {
             return;
         };
         let alive = shared.alive.clone();
+        // Connected means a daemon answered the events thread: the meters never dial one that does not run.
         let watching =
             !lock(&shared.inner).hidden && lock(&shared.engine).reach == Reach::Connected;
         drop(shared);
@@ -333,6 +355,39 @@ mod tests {
         );
         h.engine_hint();
         assert_eq!(hub(EngineSource::Off).engine(), EngineState::default());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_hub_dials_only_a_daemon_that_already_runs() {
+        let run = std::env::temp_dir().join(format!("doze-desk-lock-{}", std::process::id()));
+        std::fs::create_dir_all(&run).unwrap();
+        let socket = run.join("engine.sock");
+        assert!(!daemon_runs(&socket), "no lock file: no daemon");
+        let held = std::fs::File::create(run.join("daemon.lock")).unwrap();
+        assert!(
+            !daemon_runs(&socket),
+            "a lock nobody holds is a daemon that went"
+        );
+        held.try_lock().unwrap();
+        assert!(daemon_runs(&socket));
+        assert!(daemon_runs(&socket), "looking does not take the lock");
+        held.unlock().unwrap();
+        assert!(!daemon_runs(&socket));
+        // A socket with a listener and no daemon behind it (launchd's) is never connected to.
+        let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let mut o = Options::new(run.join("home"));
+        o.engine = EngineSource::Socket(socket.clone());
+        let h = Hub::start(o);
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(
+            listener.accept().is_err(),
+            "the hub connected to a socket no daemon serves"
+        );
+        assert_eq!(h.engine().reach, Reach::NoEngine);
+        drop(h);
+        let _ = std::fs::remove_dir_all(&run);
     }
 
     #[test]

@@ -61,8 +61,8 @@ fn home_lists_containers_as_peers_of_stacks_and_says_what_each_is_made_of() {
     assert_eq!(
         rows,
         [
-            "blog | compose · /Users/you/code/blog | 2 awake · 1 asleep | 178 MB | 3 containers | localhost:3000 +2 | up 41m | g",
-            "happy_kare | on its own | awake | 9.0 MB | nginx | localhost:8080 +0 | up 2m | g",
+            "blog | compose · ~/code/blog | 2 awake · 1 asleep | 178 MB | 3 containers | localhost:3000 +2 | up 41m | g",
+            "happy_kare | on its own | awake | 9 MB | nginx | localhost:8080 +0 | up 2m | g",
         ]
     );
     assert_eq!(lib.containers[0].fig[0].tone, "ok");
@@ -111,6 +111,27 @@ fn the_unused_side_is_one_quiet_line_and_the_used_side_comes_first() {
         )
     );
     assert_eq!(only_containers.total, "8 MB");
+}
+
+/// Storyboard app-02: two equal cards and nothing above them that speaks of a stack alone.
+#[test]
+fn day_one_has_no_stack_only_steps_and_they_come_back_with_a_stack() {
+    let now = UNIX_EPOCH + Duration::from_millis(NOW);
+    assert_eq!(
+        library(&[], &|_| None, Hints::default(), now).steps.len(),
+        3
+    );
+    let day_one = lib(&[], &crate::containers::fixtures::day_one());
+    assert!(day_one.steps.is_empty());
+    assert!(day_one.containers_day_one.contains("costs 7.9 MB"));
+    let mut stopped = market();
+    stopped.running = false;
+    assert_eq!(
+        lib(&[stopped], &crate::containers::fixtures::day_one())
+            .steps
+            .len(),
+        3
+    );
 }
 
 #[test]

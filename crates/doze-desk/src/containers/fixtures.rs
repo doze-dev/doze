@@ -11,6 +11,11 @@ pub const NOW: u64 = 1_791_727_480_000;
 const MIN: u64 = 60_000;
 const MB: u64 = 1 << 20;
 
+/// The person's home, so a project's folder is under it and reads `~/code/blog` as a stack's does.
+fn home() -> String {
+    doze_display::home().unwrap_or_else(|| "/Users/you".to_owned())
+}
+
 fn digest(n: u8) -> String {
     format!("sha256:{}", format!("{n:02x}").repeat(32))
 }
@@ -37,7 +42,7 @@ fn container(c: &C) -> Option<ContainerView> {
         labels.insert("com.docker.compose.project".into(), json!(p));
         labels.insert(
             "com.docker.compose.project.working_dir".into(),
-            json!(format!("/Users/you/code/{p}")),
+            json!(format!("{}/code/{p}", home())),
         );
         let service = c.name.trim_start_matches(&format!("{p}-"));
         labels.insert(
