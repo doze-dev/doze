@@ -3,7 +3,8 @@
 Distilled from Go `cmd/doze/{tree,tree_render,verbs,logs,task,output,exitcode}.go` and their tests at doze 23b73d6.
 Each item names the Rust test or oracle that holds it. "Go oracle" is `scripts/c1-oracle-go.sh` (the Rust CLI beside the
 Go CLI against a running Go daemon: 32 of 32 commands identical on stdout and exit code, plus one
-listed improvement, 2026-11-14, after the audit's fixes).
+listed improvement, 2026-11-14, after the audit's fixes). The script was retired in 2026-12 with the Go doze itself; that
+result stands as recorded, and the Rust tests named below hold each behaviour.
 
 | # | Behaviour | Held by |
 |---|---|---|
