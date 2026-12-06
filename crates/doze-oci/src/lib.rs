@@ -16,6 +16,9 @@
 //! - [`write_erofs`]: a layer converted to an EROFS image for the guest to mount, written in one pass.
 //! - [`Puller`]: an image pulled from a registry into the store, every byte checked against its digest, over an HTTP
 //!   transport the caller supplies.
+//! - [`Challenge`], [`parse_challenge`], [`token_url`]: a registry's `WWW-Authenticate` challenge and the token
+//!   request it asks for, as the pull client reads them. The engine's registry session uses them, so there is one
+//!   parser.
 //!
 //! The registry server is a crate of its own (`doze-registry`).
 //!
@@ -54,7 +57,8 @@ pub use manifest::{
 pub use platform::Platform;
 #[cfg(feature = "store")]
 pub use pull::{
-    Credentials, HttpRequest, HttpResponse, LayerTap, Progress, Pulled, Puller, TapSink, Transport,
+    Challenge, Credentials, HttpRequest, HttpResponse, LayerTap, Progress, Pulled, Puller, TapSink,
+    Transport, parse_challenge, token_url,
 };
 pub use reference::Reference;
 #[cfg(feature = "store")]

@@ -1,16 +1,22 @@
 //! Registry authentication: the `WWW-Authenticate` challenge, the token request it asks for, and the token.
+//!
+//! The challenge and the token URL are public: the engine's registry session (`docker login`, a push) answers the
+//! same challenge the pull client does, with this one parser.
 
 use serde::Deserialize;
 
 use crate::error::Error;
 
 /// What a registry asks for when it answers 401.
-#[derive(Debug, PartialEq, Eq)]
-pub(super) enum Challenge {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Challenge {
     /// Get a token from `realm` for `service` and `scope`, and send it as `Bearer`.
     Bearer {
+        /// The token service's URL.
         realm: String,
+        /// The registry the token is for, as it names itself.
         service: Option<String>,
+        /// What the token must allow (`repository:library/alpine:pull`).
         scope: Option<String>,
     },
     /// Send the user name and password with every request.
@@ -18,8 +24,25 @@ pub(super) enum Challenge {
 }
 
 /// Reads a `WWW-Authenticate` value: a scheme, then `key="value"` pairs separated by commas (a quoted value may hold
-/// commas, and a scope does).
-pub(super) fn parse_challenge(header: &str) -> Option<Challenge> {
+/// commas, and a scope does). Nothing for a scheme that is neither `Bearer` nor `Basic`, and for a `Bearer` with no
+/// realm.
+///
+/// ```
+/// use doze_oci::{Challenge, parse_challenge, token_url};
+///
+/// let header = r#"Bearer realm="https://auth.docker.io/token",service="registry.docker.io",scope="repository:library/alpine:pull,push""#;
+/// let Some(Challenge::Bearer { realm, service, scope }) = parse_challenge(header) else {
+///     panic!("a bearer challenge");
+/// };
+/// assert_eq!(
+///     token_url(&realm, service.as_deref(), scope.as_deref()),
+///     "https://auth.docker.io/token?service=registry.docker.io&scope=repository%3Alibrary%2Falpine%3Apull%2Cpush"
+/// );
+/// assert_eq!(parse_challenge("Basic realm=\"x\""), Some(Challenge::Basic));
+/// assert_eq!(parse_challenge("Negotiate"), None);
+/// ```
+#[must_use]
+pub fn parse_challenge(header: &str) -> Option<Challenge> {
     let (scheme, rest) = header.trim().split_once(' ').unwrap_or((header.trim(), ""));
     if scheme.eq_ignore_ascii_case("basic") {
         return Some(Challenge::Basic);
@@ -77,8 +100,9 @@ fn percent_encode(s: &str) -> String {
     out
 }
 
-/// The URL that gives a token for a challenge.
-pub(super) fn token_url(realm: &str, service: Option<&str>, scope: Option<&str>) -> String {
+/// The URL that gives a token for a challenge: its realm, with the service and the scope as query values.
+#[must_use]
+pub fn token_url(realm: &str, service: Option<&str>, scope: Option<&str>) -> String {
     let mut url = realm.to_owned();
     let mut sep = if realm.contains('?') { '&' } else { '?' };
     for (key, value) in [("service", service), ("scope", scope)] {
