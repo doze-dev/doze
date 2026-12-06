@@ -6,7 +6,7 @@ use std::borrow::Cow;
 
 use crate::format::{plural, tilde};
 use crate::look::Tone;
-use crate::model::Instance;
+use crate::model::{Instance, Snapshot};
 use crate::note::dependant;
 use crate::reach::connections;
 
@@ -14,6 +14,51 @@ use crate::reach::connections;
 #[must_use]
 pub fn dependants(v: &Instance) -> Vec<&str> {
     v.holders.iter().filter_map(dependant).collect()
+}
+
+/// What sleeps with `v`, and what stays: everything that needs `v`, and everything that needs one of those, to the end of
+/// the chain, in the order to stop them (a dependant before what it needs). Left awake, the last link would wake the
+/// chain again with its next call: sleeping catalog took orders but left fulfilment, which calls orders. A pinned
+/// instance stays up by the person's word: it is returned apart (`pinned`) and what needs only it is not followed.
+#[must_use]
+pub fn sleep_chain<'a>(v: &'a Instance, snap: &'a Snapshot) -> SleepChain<'a> {
+    let mut chain = SleepChain::default();
+    let mut seen = vec![v.name.as_str()];
+    follow(v, snap, &mut seen, &mut chain);
+    chain
+}
+
+/// Depth first: everything that needs `of` is placed (after what needs it in turn) before `of`'s caller places `of`.
+fn follow<'a>(
+    of: &'a Instance,
+    snap: &'a Snapshot,
+    seen: &mut Vec<&'a str>,
+    chain: &mut SleepChain<'a>,
+) {
+    for name in dependants(of) {
+        if seen.contains(&name) {
+            continue;
+        }
+        seen.push(name);
+        match snap.find(name) {
+            Some(d) if d.keep_awake => chain.pinned.push(name),
+            Some(d) => {
+                follow(d, snap, seen, chain);
+                chain.dependants.push(name);
+            }
+            // Named as a holder but not in the snapshot: stopped with the rest, nothing further known of it.
+            None => chain.dependants.push(name),
+        }
+    }
+}
+
+/// [`sleep_chain`]'s answer.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct SleepChain<'a> {
+    /// What sleeps with the instance, furthest dependant first.
+    pub dependants: Vec<&'a str>,
+    /// What needs it (or one of its dependants) and is pinned awake, so stays up.
+    pub pinned: Vec<&'a str>,
 }
 
 /// The choices of the sleep question, in order, the first being the default: with what depends on it, or without.
@@ -198,5 +243,92 @@ mod tests {
             let said: String = held_sentence(&v).iter().map(|s| s.text.as_ref()).collect();
             assert_eq!(said, want);
         }
+    }
+}
+
+#[cfg(test)]
+mod chain_tests {
+    use super::{Instance, Snapshot, sleep_chain};
+    use crate::model::Holder;
+
+    fn inst(name: &str, held_by: &[&str]) -> Instance {
+        Instance {
+            name: name.to_owned(),
+            holders: held_by
+                .iter()
+                .map(|h| Holder::Dependant((*h).to_owned()))
+                .collect(),
+            ..Instance::default()
+        }
+    }
+
+    // Market, 2026-12-06: catalog asleep took orders and recommendations with it and left fulfilment, which calls
+    // orders, awake.
+    #[test]
+    fn what_needs_a_dependant_sleeps_too_furthest_first() {
+        let snap = Snapshot {
+            instances: vec![
+                inst("catalog", &["orders", "recommendations", "gateway"]),
+                inst("orders", &["fulfilment", "gateway"]),
+                inst("recommendations", &["gateway"]),
+                inst("fulfilment", &["gateway"]),
+                inst("gateway", &["storefront"]),
+                inst("storefront", &[]),
+            ],
+            ..Snapshot::default()
+        };
+        let chain = sleep_chain(&snap.instances[0], &snap);
+        assert_eq!(
+            chain.dependants,
+            [
+                "storefront",
+                "gateway",
+                "fulfilment",
+                "orders",
+                "recommendations"
+            ]
+        );
+        assert!(chain.pinned.is_empty());
+        // Each is stopped before anything it needs.
+        let at = |n: &str| chain.dependants.iter().position(|d| *d == n).unwrap();
+        for i in &snap.instances[1..] {
+            for needs_it in super::dependants(i) {
+                assert!(
+                    at(needs_it) < at(&i.name),
+                    "{needs_it} needs {}, so it stops first",
+                    i.name
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_pinned_dependant_stays_and_what_needs_only_it_is_left() {
+        let mut orders = inst("orders", &["fulfilment"]);
+        orders.keep_awake = true;
+        let snap = Snapshot {
+            instances: vec![
+                inst("catalog", &["orders", "recommendations"]),
+                orders,
+                inst("recommendations", &[]),
+                inst("fulfilment", &[]),
+            ],
+            ..Snapshot::default()
+        };
+        let chain = sleep_chain(&snap.instances[0], &snap);
+        assert_eq!(chain.dependants, ["recommendations"]);
+        assert_eq!(chain.pinned, ["orders"]);
+    }
+
+    #[test]
+    fn nothing_needing_it_is_an_empty_chain() {
+        let snap = Snapshot {
+            instances: vec![inst("web", &[])],
+            ..Snapshot::default()
+        };
+        assert_eq!(
+            sleep_chain(&snap.instances[0], &snap).dependants,
+            Vec::<&str>::new()
+        );
     }
 }

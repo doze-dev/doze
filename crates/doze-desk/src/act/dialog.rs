@@ -205,16 +205,18 @@ fn sleep_dialog(v: &Instance, snap: &Snapshot) -> Dialog {
         ),
         kv("Data", KEPT),
     ];
-    // What uses it, less what is pinned awake: a pin is the person's word that it stays up.
-    let (pinned, deps): (Vec<&str>, Vec<&str>) = words::dependants(v)
-        .into_iter()
-        .partition(|n| snap.find(n).is_some_and(|o| o.keep_awake));
+    // What uses it, and what uses those, to the end of the chain (left awake, the last link wakes it all again), less
+    // what is pinned awake: a pin is the person's word that it stays up.
+    let words::SleepChain {
+        dependants: deps,
+        pinned,
+    } = words::sleep_chain(v, snap);
     if !pinned.is_empty() {
         d.rows.push(kv("Pinned", format!("{} stays up, pinned awake, and wakes {n} again when it connects. Turn {n} off to keep it down.", and_words(&pinned), n = v.name)));
     }
     let n = v.name.as_str();
     if !deps.is_empty() {
-        // Dependants first, then the target, as the dash's sleepKey did.
+        // Dependants first (the furthest first), then the target, as the dash's sleepKey did.
         let mut targets = deps.clone();
         targets.push(n);
         d.buttons.push(
