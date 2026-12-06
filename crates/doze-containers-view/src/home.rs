@@ -11,7 +11,7 @@ use doze_display::{Look, Tone};
 
 /// Docker Compose's label for the folder a project was brought up from.
 pub const COMPOSE_DIR: &str = "com.docker.compose.project.working_dir";
-/// What a row says when everything in it sleeps: the words a sleeping stack's row says.
+/// What a row says when everything in it sleeps: the words a sleeping stack's row says, in its tone (cool).
 pub const ALL_ASLEEP: &str = "asleep · wakes on use";
 
 /// One row of Home's Containers section.
@@ -85,7 +85,7 @@ fn running(members: &[&ContainerView]) -> Line {
         && n(members, ContainerPhase::Asleep) > 0
         && stopped == 0
     {
-        return Line::new().dim(ALL_ASLEEP);
+        return Line::new().span(Tone::Cool, ALL_ASLEEP);
     }
     if let [one] = members {
         let m = container::mark(one);

@@ -97,7 +97,7 @@ fn a_project_that_sleeps_says_what_it_held_and_that_use_wakes_it() {
     let got = rows(&all, NOW, None);
     let b = &got[0];
     assert_eq!(b.running.plain(), ALL_ASLEEP);
-    assert_eq!(b.running.0[0].tone, Tone::Dim);
+    assert_eq!(b.running.0[0].tone, Tone::Cool);
     assert_eq!(b.memory, "0 MB now · 178 MB last time");
     assert_eq!(b.mark.glyph, "·");
     assert_eq!(b.sub, "compose · /Users/you/code/blog");
