@@ -36,6 +36,24 @@ pub struct Library {
     /// Services other doze programs run here.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub others: Vec<Other>,
+    /// The Containers section: the containers outside every stack, in a stack row's shape (`containers::fill`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub containers: Vec<LibStack>,
+    /// The head's line for them: `4 containers outside stacks · 3 awake`.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub containers_counts: String,
+    /// What Home says in place of the Containers section while there are none: one quiet line.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub containers_quiet: String,
+    /// The containers engine on the machine line, when one answers.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub engine: Option<crate::containers::EngineLine>,
+    /// Everything doze runs, resident: `505 MB`. Empty until something is measured.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub total: String,
+    /// Which section comes first: the used one.
+    #[serde(skip_serializing_if = "is_stacks")]
+    pub first: crate::containers::Section,
 }
 
 /// One row.
@@ -72,6 +90,17 @@ pub struct LibStack {
     pub when: String,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub last_set: Vec<String>,
+    /// What it is made of: `4 modules · 9 apps · 1 service · 1 container`; for a container on its own, its image.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub made: String,
+    /// What it holds, in bytes: the instances' resident memory (the head's total adds these up).
+    #[serde(skip)]
+    pub ram: u64,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)] // WHY: serde's skip_serializing_if passes a reference
+fn is_stacks(s: &crate::containers::Section) -> bool {
+    *s == crate::containers::Section::Stacks
 }
 
 #[allow(clippy::trivially_copy_pass_by_ref)] // WHY: serde's skip_serializing_if passes a reference
@@ -226,6 +255,8 @@ fn row(st: &StackView, shape: Option<&Shape>, now: SystemTime) -> LibStack {
         ..LibStack::default()
     };
     row.need = need(st, &snap, now);
+    row.made = crate::containers::made_of(snap.instances.iter().map(|i| &i.kind));
+    row.ram = t.ram;
     if st.running {
         row.fig = if st.all_asleep() {
             vec![Bit {
@@ -271,6 +302,12 @@ fn stopped_row(row: &mut LibStack, st: &StackView, shape: Option<&Shape>, now: S
     }];
     if let Some(s) = shape {
         row.declared = s.decls.iter().filter(|d| d.kind != "task").count();
+        let kinds: Vec<words::Kind> = s
+            .decls
+            .iter()
+            .map(|d| words::Kind::parse(&d.kind))
+            .collect();
+        row.made = crate::containers::made_of(kinds.iter());
         if let Some(err) = &s.error {
             let ce =
                 crate::overview::config_error(&Path::new(&st.dir).join("doze.hcl"), err, None, now);

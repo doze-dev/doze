@@ -22,6 +22,7 @@ mod clock;
 mod coalesce;
 mod conn;
 mod console;
+pub mod containers;
 pub mod convert;
 pub mod copied;
 mod error;
