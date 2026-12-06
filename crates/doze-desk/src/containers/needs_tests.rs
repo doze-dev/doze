@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 #[test]
 fn the_engines_notices_are_bell_items_with_the_engines_fixes() {
     let e = broken();
-    let a = attention_of(items(&e, NOW), &BTreeMap::new());
+    let a = attention_of(items_on(&e, "arm64", Os::Mac, NOW), &BTreeMap::new());
     assert_eq!((a.red, a.yellow), (4, 1));
     let said: Vec<String> = a
         .items
