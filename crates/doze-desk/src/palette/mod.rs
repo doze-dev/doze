@@ -172,6 +172,9 @@ pub enum DoKind {
     Terminal,
     /// One of the app's own commands, by id in `text` (`home`, `bell`, `mode:dark`, …).
     App,
+    /// Asks the containers engine: `verb` is a `containers::Ask`'s word, `target` the container; through its
+    /// question when `ask`.
+    Engine,
 }
 
 /// Where tab narrowed the palette: a stack, or a service in it.

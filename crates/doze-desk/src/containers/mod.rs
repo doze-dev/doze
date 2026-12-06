@@ -12,8 +12,10 @@ mod ask;
 pub mod fixtures;
 mod home;
 mod needs;
+pub mod palette;
 mod state;
 mod tab;
+pub mod tray;
 
 pub use ask::{Ask, KEY};
 pub use home::{EngineLine, Section, fill, made_of};
