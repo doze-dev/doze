@@ -60,6 +60,62 @@ pub struct EngineView {
     /// Absent until this daemon has seen it do either (a daemon that took a running VM over counts from then).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub since_ms: Option<u64>,
+    /// The VM's last wake, kept so that a client that was not connected when the `wake` event went by can still
+    /// say it (`last  woke in 431 ms for docker run`). Absent until there has been one, and from an engine that
+    /// does not send it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_wake: Option<WakeView>,
+    /// What needs the person now, for a client that connects after the `needs-you` events.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub needs_you: Vec<NeedsYouView>,
+    /// The daemon's own resident memory in bytes, as it last measured itself: what the engine costs while the VM
+    /// sleeps (`asleep · 7.9 MB`). Absent from an engine that does not measure it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub daemon_bytes: Option<u64>,
+    /// How long a first connection to a sleeping container's published port waits while the VM is asleep too, in
+    /// milliseconds: the median of the last real ones (the VM's wake and the container's start together). Absent
+    /// until there has been one, and from an engine that does not measure it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connect_wakes_in_ms: Option<u64>,
+}
+
+/// Something needs the person, or no longer does.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NeedsYouView {
+    /// The sentence, what to do, and a code. Kept flat, as today's line has it.
+    #[serde(flatten)]
+    pub fault: Fault,
+    /// Which condition: `container-keeps-exiting`, `port-taken`, `pull-failed`, `wake-failed`.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub kind: String,
+    /// What it is about: a container's id, an image reference, empty for the engine.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub subject: String,
+    /// The condition has ended: take the notice for (kind, subject) back.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cleared: bool,
+    /// When it began: milliseconds since the Unix epoch.
+    #[serde(default)]
+    pub since_ms: u64,
+    /// The facts the sentence was made from: `port`, `protocol`, `holder_pid`, `holder_name`,
+    /// `holder_container`, `exit_code`, `times`, `within_ms`, `image`, `reason`, `wants_login`, `step`, `problem`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub details: BTreeMap<String, String>,
+}
+
+/// One wake, as kept: of the VM or of a container from sleep.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WakeView {
+    /// What asked for it, in the engine's words: for a container `published port 5432`, `published port 5353/udp`,
+    /// `exec`, `start` or `attach`; for the VM the same with ` of <id>` after them, or the call that woke it.
+    pub cause: String,
+    /// Milliseconds from the request until it was ready.
+    pub took_ms: u64,
+    /// The stages in order, each with its milliseconds.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stages: Vec<(String, u64)>,
+    /// When it was ready: milliseconds since the Unix epoch.
+    pub at_ms: u64,
 }
 
 /// One reclaim: the balloon inflated and let go, so that pages the guest freed return to the host.
@@ -92,6 +148,10 @@ pub enum ContainerPhase {
     Waking,
     /// Exited.
     Exited,
+    /// Frozen: idle long enough that its processes are stopped in place, and not yet put to sleep (the stretch the
+    /// app calls dozing). It still holds its memory; a connection thaws it at once. To Docker clients it reads as
+    /// running. Added after the first engines: one that does not freeze before sleep never reports it.
+    Dozing,
 }
 
 /// A container, from stored state.
@@ -137,6 +197,14 @@ pub struct ContainerView {
     /// How many times it was woken from sleep, since it was created.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub wakes: u32,
+    /// Its memory in bytes as last sampled, while it runs (or is frozen): what the list shows beside an awake
+    /// container without opening a `stats` stream. Absent from an engine that does not keep it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory_bytes: Option<u64>,
+    /// Its last wake from sleep: what woke it, how long that took and when. Absent until it has been woken, and
+    /// from an engine that does not send it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_wake: Option<WakeView>,
 }
 
 #[allow(clippy::trivially_copy_pass_by_ref)] // WHY: serde's skip_serializing_if passes a reference

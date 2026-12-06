@@ -1,0 +1,23 @@
+[package]
+name = "doze-containers-view"
+version = "0.0.0"
+description = "What Doze Containers says, once: a container's row, the engine's lines, the wake line, disk and clean previews, doctor's checks, the Docker pointers and every refusal, as plain structs and strings for the CLI, the terminal UI and the app"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# What is said is said about the protocol's views and events; nothing here talks to an engine.
+doze-containers-proto = { path = "../doze-containers-proto" }
+# The published ports a container's request carries.
+doze-runspec = { path = "../doze-runspec" }
+# The marks, state words and tones every doze surface uses, so a container reads like a module. No dependencies.
+doze-display = { path = "../doze-display" }
+
+[dev-dependencies]
+serde_json = "1"

@@ -1,0 +1,357 @@
+#![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
+use super::*;
+use crate::docker::tests::docker;
+use doze_containers_proto::control::Sleep;
+use doze_runspec::{ContainerRequest, PortMapping, Protocol};
+
+const NOW: u64 = 1_796_374_800_000;
+
+/// A container in `phase`, started 41 minutes before [`NOW`].
+pub(crate) fn container(name: &str, phase: ContainerPhase) -> ContainerView {
+    ContainerView {
+        id: format!("{name:0<64}"),
+        name: name.to_owned(),
+        image: "nginx".into(),
+        image_digest: format!("sha256:{}", "ab".repeat(32)).parse().unwrap(),
+        phase,
+        exit_code: None,
+        health: None,
+        stack: None,
+        hostname: None,
+        created_ms: NOW - 86_400_000,
+        started_ms: Some(NOW - 41 * 60_000),
+        request: ContainerRequest::default(),
+        sleep: Sleep::Default,
+        slept_at_ms: None,
+        last_memory_bytes: None,
+        wakes: 0,
+        memory_bytes: None,
+        last_wake: None,
+    }
+}
+
+fn publish(c: &mut ContainerView, host: u16, inside: u16) {
+    c.request.ports.push(PortMapping {
+        host_ip: None,
+        host_port: HostPort::Fixed(host),
+        container_port: inside,
+        protocol: Protocol::Tcp,
+    });
+}
+
+fn engine(vm: VmPhase) -> EngineView {
+    EngineView {
+        vm,
+        step: None,
+        problem: None,
+        footprint_bytes: 0,
+        running: 0,
+        sleeps_at_ms: None,
+        version: "0.1.0".into(),
+        wakes_in_ms: Some(410),
+        warm_bytes: None,
+        last_reclaim: None,
+        since_ms: None,
+        last_wake: None,
+        needs_you: Vec::new(),
+        daemon_bytes: None,
+        connect_wakes_in_ms: None,
+    }
+}
+
+fn pg_asleep() -> ContainerView {
+    let mut pg = container("pg", ContainerPhase::Asleep);
+    pg.image = "postgres:17".into();
+    pg.slept_at_ms = Some(NOW - 125 * 60_000);
+    pg.last_memory_bytes = Some(64 << 20);
+    pg.sleep = Sleep::After(300);
+    publish(&mut pg, 5432, 5432);
+    pg
+}
+
+fn plain(lines: &[Line]) -> Vec<String> {
+    lines.iter().map(Line::plain).collect()
+}
+
+fn under_of<'a>(
+    e: Option<&'a EngineView>,
+    d: Option<&'a Docker>,
+    hidden: usize,
+    os: Os,
+) -> Under<'a> {
+    Under {
+        engine: e,
+        docker: d,
+        hidden,
+        now_ms: NOW,
+        os,
+        inv: &Invocation::DZC,
+    }
+}
+
+/// Board cli-05: the three rows, cell by cell.
+#[test]
+fn the_list_rows_read_as_the_board_draws_them() {
+    let mut kare = container("happy_kare", ContainerPhase::Running);
+    kare.started_ms = Some(NOW - 2 * 60_000);
+    kare.memory_bytes = Some(9_856_614);
+    publish(&mut kare, 8080, 80);
+    let mut web = container("shop-web-1", ContainerPhase::Running);
+    web.image = "node:22-alpine".into();
+    web.stack = Some("shop".into());
+    web.memory_bytes = Some(118 << 20);
+    publish(&mut web, 3000, 3000);
+    let (items, hidden) = listed(vec![web, pg_asleep(), kare], false);
+    assert_eq!(hidden, 0);
+    let rows: Vec<Vec<String>> = items
+        .iter()
+        .map(|c| Row::of(c, NOW).cells().iter().map(Line::plain).collect())
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            [
+                "●",
+                "happy_kare",
+                "awake",
+                "nginx",
+                "8080→80",
+                "9.4 MB",
+                "2m",
+                "-"
+            ],
+            [
+                "·",
+                "pg",
+                "asleep",
+                "postgres:17",
+                "5432→5432",
+                "[64 MB]",
+                "2h5m",
+                "-"
+            ],
+            [
+                "●",
+                "shop-web-1",
+                "awake",
+                "node:22-alpine",
+                "3000→3000",
+                "118 MB",
+                "41m",
+                "shop"
+            ],
+        ]
+    );
+    // The marks and the state words take doze-display's tones, as a module's do.
+    let pg = Row::of(&items[1], NOW);
+    assert_eq!(
+        (pg.mark.tone, pg.tone, pg.memory.tone()),
+        (Tone::Dim, Tone::Dim, Tone::Dim)
+    );
+    assert_eq!(Row::of(&items[0], NOW).tone, Tone::Good);
+}
+
+#[test]
+fn every_phase_has_its_word_mark_and_dockers_word() {
+    let cases = [
+        (ContainerPhase::Created, "created", "○", "created"),
+        (ContainerPhase::Running, "awake", "●", "running"),
+        (ContainerPhase::Dozing, "dozing", "◐", "running"),
+        (ContainerPhase::Asleep, "asleep", "·", "running"),
+        (ContainerPhase::Waking, "waking", "◌", "running"),
+        (ContainerPhase::Exited, "exited", "○", "exited"),
+    ];
+    for (phase, word, glyph, docker) in cases {
+        let c = container("x", phase);
+        assert_eq!(state_word(phase), word);
+        assert_eq!(mark(&c).glyph, glyph, "{word}");
+        assert_eq!(docker_state(phase), docker, "{word}");
+    }
+    let mut failed = container("cron", ContainerPhase::Exited);
+    failed.exit_code = Some(1);
+    assert_eq!(mark(&failed), Mark::CROSS);
+    assert_eq!(Row::of(&failed, NOW).state, "exited (1)");
+    assert!(is_awake(&container("d", ContainerPhase::Dozing)));
+    assert!(!is_awake(&container("a", ContainerPhase::Asleep)));
+}
+
+/// The address is ports for a container outside a stack, even one that has a name; inside a stack, its name.
+#[test]
+fn the_address_is_ports_outside_a_stack_and_the_name_inside_one() {
+    let mut c = container("web", ContainerPhase::Running);
+    assert_eq!(address(&c), "-");
+    publish(&mut c, 8080, 80);
+    c.request.ports.push(PortMapping {
+        host_ip: None,
+        host_port: HostPort::Any,
+        container_port: 443,
+        protocol: Protocol::Tcp,
+    });
+    c.hostname = Some("web.shop.doze".into());
+    assert_eq!(address(&c), "8080→80, →443");
+    c.stack = Some("shop".into());
+    assert_eq!(address(&c), "web.shop.doze");
+}
+
+#[test]
+fn memory_is_now_for_what_runs_and_in_brackets_for_what_sleeps() {
+    let mut c = container("x", ContainerPhase::Running);
+    assert_eq!(Memory::of(&c).text(), "-");
+    c.memory_bytes = Some(61 << 20);
+    c.last_memory_bytes = Some(64 << 20);
+    assert_eq!(Memory::of(&c).text(), "61 MB");
+    c.phase = ContainerPhase::Dozing;
+    assert_eq!(Memory::of(&c).text(), "61 MB");
+    c.phase = ContainerPhase::Asleep;
+    assert_eq!(Memory::of(&c).text(), "[64 MB]");
+    c.phase = ContainerPhase::Exited;
+    assert_eq!(Memory::of(&c), Memory::Unknown);
+}
+
+/// Boards cli-05 and docker-02: the counts, and the stopped ones left out.
+#[test]
+fn the_counts_always_say_how_many_are_awake() {
+    let awake = container("a", ContainerPhase::Running);
+    let mut stopped = container("cron", ContainerPhase::Exited);
+    stopped.exit_code = Some(0);
+    let (items, hidden) = listed(vec![awake.clone(), pg_asleep(), stopped, awake], false);
+    let e = engine(VmPhase::Awake);
+    assert_eq!(
+        plain(&under(&items, &under_of(Some(&e), None, hidden, Os::Mac))),
+        [
+            "3 containers · 2 awake · 1 asleep",
+            "1 stopped container not shown: dzc -a",
+        ]
+    );
+    let all = [container("a", ContainerPhase::Running)];
+    assert_eq!(
+        plain(&under(&all, &under_of(Some(&e), None, 0, Os::Mac))),
+        ["1 container · 1 awake"]
+    );
+}
+
+/// Board cli-07: everything asleep, what the engine costs, and what wakes it.
+#[test]
+fn everything_asleep_says_what_is_still_held() {
+    let mut e = engine(VmPhase::Asleep);
+    e.daemon_bytes = Some(8_283_750);
+    e.connect_wakes_in_ms = Some(700);
+    let items = [pg_asleep()];
+    assert_eq!(
+        plain(&under(&items, &under_of(Some(&e), None, 0, Os::Mac))),
+        [
+            "1 container · 0 awake · 1 asleep",
+            "engine · asleep · 7.9 MB · port 5432 is still held: a connection wakes pg (usually 0.7 s)",
+        ]
+    );
+    // An engine that reports neither figure says what it can.
+    let bare = engine(VmPhase::Asleep);
+    assert_eq!(
+        under(&items, &under_of(Some(&bare), None, 0, Os::Mac))[1].plain(),
+        "engine · asleep · port 5432 is still held: a connection wakes pg"
+    );
+    let mut redis = pg_asleep();
+    redis.name = "redis".into();
+    let two = [pg_asleep(), redis];
+    assert!(
+        under(&two, &under_of(Some(&bare), None, 0, Os::Mac))[1]
+            .plain()
+            .ends_with("2 ports are still held: a connection wakes its container")
+    );
+}
+
+/// Board cli-08: the wake that just happened, under the list; a minute later it is not said.
+#[test]
+fn a_fresh_wake_is_said_under_the_list() {
+    let mut pg = pg_asleep();
+    pg.phase = ContainerPhase::Running;
+    // The VM slept too: it keeps its own wake (shorter, and named after the container); the container's is said.
+    let mut e = engine(VmPhase::Awake);
+    e.last_wake = Some(WakeView {
+        cause: format!("published port 5432 of {}", &pg.id[..12]),
+        took_ms: 431,
+        stages: vec![("boot".into(), 400)],
+        at_ms: NOW - 3200,
+    });
+    pg.last_wake = Some(WakeView {
+        cause: "published port 5432".into(),
+        took_ms: 702,
+        stages: Vec::new(),
+        at_ms: NOW - 3000,
+    });
+    let items = [pg];
+    assert_eq!(
+        plain(&under(&items, &under_of(Some(&e), None, 0, Os::Mac))),
+        [
+            "1 container · 1 awake",
+            "last   woke in 702 ms for a connection to :5432 · sleeps again after 5m idle",
+        ]
+    );
+    let mut later = under_of(Some(&e), None, 0, Os::Mac);
+    later.now_ms = NOW + 120_000;
+    assert_eq!(under(&items, &later).len(), 1);
+}
+
+/// Boards cli-01 and cli-02: an empty list says the engine's state, where docker is, and what to do next.
+#[test]
+fn an_empty_list_says_the_engine_and_the_next_step() {
+    let e = engine(VmPhase::Asleep);
+    let d = docker();
+    assert_eq!(
+        plain(&under(&[], &under_of(Some(&e), Some(&d), 0, Os::Mac))),
+        [
+            "0 containers · engine · asleep",
+            "docker   /opt/homebrew/bin/docker · not pointed here yet",
+            "Next: eval \"$(dzc shell-init)\"    this shell",
+            "      dzc default                 every tool on this Mac (one password)",
+        ]
+    );
+    let awake = engine(VmPhase::Awake);
+    let mut pointed = docker();
+    pointed.env_host = Some(pointed.host.clone());
+    assert_eq!(
+        plain(&under(
+            &[],
+            &under_of(Some(&awake), Some(&pointed), 0, Os::Linux)
+        )),
+        [
+            "0 containers · engine ● awake (Linux runs containers directly: no VM, nothing to wake)",
+            "Next: docker run --rm hello-world",
+        ]
+    );
+}
+
+#[test]
+fn groups_are_on_their_own_then_compose_projects_and_stacks() {
+    let own = container("happy_kare", ContainerPhase::Running);
+    let mut blog = container("blog-db-1", ContainerPhase::Running);
+    blog.stack = Some("blog".into());
+    blog.request
+        .labels
+        .insert(COMPOSE_PROJECT.into(), "blog".into());
+    let mut shop = container("web", ContainerPhase::Running);
+    shop.stack = Some("shop".into());
+    let all = [shop, blog, own];
+    let got: Vec<(String, Vec<&str>)> = groups(&all)
+        .into_iter()
+        .map(|(k, cs)| {
+            let kind = match &k {
+                GroupKind::OnTheirOwn => "own",
+                GroupKind::Compose(_) => "compose",
+                GroupKind::Stack(_) => "stack",
+            };
+            (
+                format!("{kind}:{}", k.label()),
+                cs.iter().map(|c| c.name.as_str()).collect(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("own:on their own".to_owned(), vec!["happy_kare"]),
+            ("compose:blog".to_owned(), vec!["blog-db-1"]),
+            ("stack:shop".to_owned(), vec!["web"]),
+        ]
+    );
+}

@@ -1,0 +1,40 @@
+//! What Doze Containers says, once (briefs: "every behaviour has one home"; this is the home of the words).
+//!
+//! The CLI (`doze-containers-cli`, behind `dzc` and `doze containers`), the terminal UI and the app each draw in
+//! their own way; what they draw comes from here, so no two of them can disagree about a container's state word,
+//! how a wake reads or what a refusal says. Everything is a pure function of the control protocol's views and
+//! events (`doze-containers-proto`) and of plain facts the caller gathered (who holds the default socket, which
+//! `docker` is on the PATH): no I/O, no terminal codes, no clap, no GPUI.
+//!
+//! - [`text`]: a [`Line`] is spans of text, each with a [`Tone`] (doze-display's classes, not colours).
+//! - [`container`]: the list's rows (mark, state word, memory with the `[64 MB]` bracket, address, age, project),
+//!   its summary lines and its groups.
+//! - [`engine`]: the engine line, `status`'s lines, what a verb did; [`wake`]: `woke in 431 ms for docker run`.
+//! - [`disk`]: `disk`'s lines, `clean`'s preview, question and result; [`stock`]: image and volume rows.
+//! - [`docker`]: the Docker pointers (env line, shell-init per shell, the context, the default socket and its
+//!   refusals); [`doctor`]: the checks and their fixes.
+//! - [`needs`]: the engine's notices ("Needs you") as items with what a person can do.
+//! - [`problem`]: every refusal, with its code and exit class; [`Invocation`]: how the program was typed (`dzc` or
+//!   `doze containers`), so each "fix:" and "Next:" names the command the person can run.
+
+pub mod container;
+pub mod context;
+pub mod default;
+pub mod disk;
+pub mod docker;
+pub mod doctor;
+pub mod engine;
+pub mod format;
+pub mod help;
+pub mod install;
+mod invocation;
+pub mod needs;
+pub mod problem;
+pub mod stock;
+pub mod text;
+pub mod wake;
+
+pub use doze_display::{Look, Tone};
+pub use invocation::{Invocation, Os};
+pub use problem::{Code, Exit, Problem};
+pub use text::{Line, Span};
