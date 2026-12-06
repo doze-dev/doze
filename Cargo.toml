@@ -23,7 +23,7 @@ hcl-edit = { path = "vendor/hcl-edit" }
 [workspace.package]
 edition = "2024"
 license = "Apache-2.0"
-repository = "https://github.com/doze-dev/doze-rs"
+repository = "https://github.com/doze-dev/doze"
 rust-version = "1.99"
 publish = false
 
