@@ -1,6 +1,7 @@
 //! The Library's table (`.lib`, `.lrow`): a row a stack, its dot, name and folder, its figures, its addresses, when it
 //! was last up, its switch and its menu.
 
+use doze_desk::containers::Section;
 use doze_desk::library::LibStack;
 use gpui::{AnyElement, Context, IntoElement, div, prelude::*, px};
 
@@ -10,27 +11,34 @@ use crate::outward::Probe as _;
 use crate::theme::{Tokens, ty};
 use crate::widgets::{Mono as _, dot, sel_bar, switch};
 
-/// The columns' widths: the dot, then name / running / addresses share the rest, then last and the controls.
+/// The columns' widths: the dot, then name / running / made of / addresses share the rest, then last and the
+/// controls.
 const DOT_W: f32 = 10.;
 const WHEN_W: f32 = 96.;
 const ACT_W: f32 = 118.;
 
-fn cols<E: ParentElement>(row: E, cells: [AnyElement; 6]) -> E {
-    let [d, name, fig, pills, when, act] = cells;
+fn cols<E: ParentElement>(row: E, cells: [AnyElement; 7]) -> E {
+    let [d, name, fig, made, pills, when, act] = cells;
     row.child(div().w(px(DOT_W)).flex_none().child(d))
         .child(div().flex_1().min_w(px(150.)).child(name))
-        .child(div().flex_1().min_w(px(200.)).child(fig))
+        .child(div().flex_1().min_w(px(170.)).child(fig))
+        .child(div().flex_1().min_w(px(120.)).child(made))
         .child(div().flex_1().min_w(px(120.)).child(pills))
         .child(div().w(px(WHEN_W)).flex_none().child(when))
         .child(div().w(px(ACT_W)).flex_none().child(act))
 }
 
-/// The whole table.
+/// One section's table: the stacks, or the containers outside them, in the same columns.
 pub(super) fn table(
     t: &Tokens,
     v: &LibraryView,
+    section: Section,
     cx: &mut Context<LibraryView>,
 ) -> impl IntoElement {
+    let (rows, first) = match section {
+        Section::Stacks => (&v.lib.stacks, "Stack"),
+        Section::Containers => (&v.lib.containers, "Project"),
+    };
     let head = |text: &str| heading(text, t.dim, ty::SEMIBOLD, 0.55).into_any_element();
     let header = cols(
         div()
@@ -44,8 +52,9 @@ pub(super) fn table(
             .rounded_t(px(10.)),
         [
             div().into_any_element(),
-            head("Stack"),
+            head(first),
             head("Running"),
+            head("Made of"),
             head("Addresses"),
             div()
                 .flex()
@@ -66,9 +75,9 @@ pub(super) fn table(
         .bg(t.panel)
         .shadow(t.lift())
         .child(header);
-    let n = v.lib.stacks.len();
-    for (i, st) in v.lib.stacks.iter().enumerate() {
-        table = table.child(row(t, v, st, i + 1 == n, cx));
+    let n = rows.len();
+    for (i, st) in rows.iter().enumerate() {
+        table = table.child(row(t, v, st, (section, i + 1 == n), cx));
     }
     table
 }
@@ -77,9 +86,10 @@ fn row(
     t: &Tokens,
     v: &LibraryView,
     st: &LibStack,
-    last: bool,
+    (section, last): (Section, bool),
     cx: &mut Context<LibraryView>,
 ) -> impl IntoElement {
+    let stack = section == Section::Stacks;
     let selected = v.selected.as_deref() == Some(st.key.as_str());
     let busy = super::act::busy(&st.key, cx);
     let (shown, sleeping) = super::act::busy_shown(&st.key, cx);
@@ -87,12 +97,7 @@ fn row(
     let pad = v.density.pad();
     let key = st.key.clone();
     let (k1, k2) = (key.clone(), key.clone());
-    let dot_c = match st.dot {
-        "g" => t.good,
-        "r" => t.bad,
-        "y" => t.warn,
-        _ => t.dim,
-    };
+    let dot_c = crate::kit::dot_tone(t, st.dot);
     // `.lrow`: selected is `sel` with the accent bar at its left edge, hovered `sel` alone, easing over 120 ms.
     let hid = format!("lrow/{key}");
     let row_bg = if selected || crate::motion::hovered(&hid) {
@@ -118,7 +123,10 @@ fn row(
         .children(bar)
         .child(crate::motion::tick(bg_moving))
         .on_click(cx.listener(move |this, e: &gpui::ClickEvent, _, cx| {
-            if e.click_count() >= 2 {
+            if !stack {
+                // A project's or a container's row opens the Containers tab: there is one place they are listed.
+                this.open_containers(cx);
+            } else if e.click_count() >= 2 {
                 this.open(&k1, cx);
             } else {
                 this.select(&k1, cx);
@@ -127,8 +135,9 @@ fn row(
     let base = crate::motion::track(base, &hid);
     let cells = [
         dot(dot_c).into_any_element(),
-        name(t, st, v.density.pad() < 8.).into_any_element(),
+        name(t, st, (v.density.pad() < 8., stack)).into_any_element(),
         fig(t, st).into_any_element(),
+        made(t, st).into_any_element(),
         pills(t, st, cx).into_any_element(),
         div()
             .flex()
@@ -138,7 +147,11 @@ fn row(
             .whitespace_nowrap()
             .child(shown.map_or_else(|| st.when.clone(), |b| format!("{}…", b.word())))
             .into_any_element(),
-        act(t, st, (menu, busy, sleeping), &k2, cx).into_any_element(),
+        if stack {
+            act(t, st, (menu, busy, sleeping), &k2, cx).into_any_element()
+        } else {
+            div().into_any_element()
+        },
     ];
     let mut r = cols(base, cells);
     if menu {
@@ -147,8 +160,22 @@ fn row(
     r
 }
 
-fn name(t: &Tokens, st: &LibStack, tight: bool) -> impl IntoElement {
-    let dir = if st.dir.is_empty() {
+/// What it is made of: `4 modules · 9 apps · 1 container`, `3 containers`, an image.
+fn made(t: &Tokens, st: &LibStack) -> impl IntoElement {
+    div()
+        .min_w_0()
+        .text_size(px(ty::SM))
+        .line_height(px(ty::LH_18))
+        .text_color(t.text)
+        .max_h(px(36.))
+        .overflow_hidden()
+        .child(s(&st.made))
+}
+
+fn name(t: &Tokens, st: &LibStack, (tight, stack): (bool, bool)) -> impl IntoElement {
+    let dir = if !stack {
+        div().child(s(&st.dir))
+    } else if st.dir.is_empty() {
         div().child("run by an older doze")
     } else {
         div()

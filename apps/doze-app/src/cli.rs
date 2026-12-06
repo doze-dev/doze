@@ -33,6 +33,8 @@ use crate::theme::Mode;
 pub(crate) struct From {
     pub(crate) fixture: Option<String>,
     pub(crate) synth: Option<usize>,
+    /// The containers engine's state, by the name of a desk fixture (`--engine day`): with `--fixture` only.
+    pub(crate) engine: Option<String>,
 }
 
 /// `doze-app [...]`.
@@ -219,6 +221,7 @@ fn source(
     match a {
         "--fixture" => from.fixture = Some(value(args, a)?),
         "--synth" => from.synth = Some(number(&value(args, a)?, a)?),
+        "--engine" => from.engine = Some(value(args, a)?),
         _ => return Ok(false),
     }
     Ok(true)

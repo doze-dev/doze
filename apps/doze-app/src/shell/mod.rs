@@ -115,6 +115,7 @@ impl Root {
             |this, _, ev: &LibraryEvent, window, cx| match ev {
                 LibraryEvent::Open(k) => this.go(Screen::Stack(k.clone()), window, cx),
                 LibraryEvent::Say(s) => this.say(s.clone(), cx),
+                LibraryEvent::Containers => this.open_containers(window, cx),
             },
         )
         .detach();

@@ -13,21 +13,55 @@ use crate::widgets::{Mono as _, dot, tip};
 /// `.head.brandhead`: the mark (32 px), `doze` at a page title's 20 px, then the tagline and the counts on the same
 /// line, as every page's head has its title and a dim line; density, Open folder, Settings. (Go's was a 40 px wordmark
 /// beside a 64 px mark: a marketing header on a tool page, the design pass of 2026-11-19 found.)
-pub(super) fn head(t: &Tokens, v: &LibraryView, cx: &mut Context<LibraryView>) -> impl IntoElement {
+/// The tagline, the counts after it, and everything doze runs as one figure.
+fn said(t: &Tokens, v: &LibraryView) -> (gpui::Div, Option<gpui::Div>) {
+    // The counts are what the line is for: the tagline before them is cut first where the window is narrow.
     let tagline = div()
         .flex()
         .flex_1()
         .min_w_0()
-        .overflow_hidden()
-        .text_ellipsis()
         .whitespace_nowrap()
         .text_color(t.dim)
-        .child("starts a service when something connects, and puts it to sleep when nothing does")
         .child(
             div()
-                .text_color(t.text)
-                .child(s(&format!(" · {}", v.lib.counts))),
-        );
+                .flex_shrink(1.)
+                .min_w_0()
+                .overflow_hidden()
+                .text_ellipsis()
+                .child("starts a service when something connects, and puts it to sleep when nothing does"),
+        )
+        .child(div().flex_none().text_color(t.text).child(s(&format!(
+            " · {}",
+            if v.lib.containers_counts.is_empty() {
+                v.lib.counts.clone()
+            } else {
+                format!("{} · {}", v.lib.counts, v.lib.containers_counts)
+            }
+        ))));
+    // Everything doze runs, as one figure (the calm state is the product).
+    let total = (!v.lib.total.is_empty()).then(|| {
+        div()
+            .flex()
+            .flex_none()
+            .items_baseline()
+            .gap(px(6.))
+            .child(
+                mono(s(&v.lib.total), ty::LG, t.bright)
+                    .font_weight(ty::SEMIBOLD)
+                    .font_features(ty::tabular()),
+            )
+            .child(
+                div()
+                    .text_size(px(ty::XS))
+                    .text_color(t.dim)
+                    .child("resident, everything doze runs"),
+            )
+    });
+    (tagline, total)
+}
+
+pub(super) fn head(t: &Tokens, v: &LibraryView, cx: &mut Context<LibraryView>) -> impl IntoElement {
+    let (tagline, total) = said(t, v);
     let brand = div()
         .flex_none()
         .text_size(px(ty::XL))
@@ -44,7 +78,8 @@ pub(super) fn head(t: &Tokens, v: &LibraryView, cx: &mut Context<LibraryView>) -
         .pb(px(18.))
         .child(img("brand/doze.svg").size(px(32.)).flex_none())
         .child(brand)
-        .child(tagline);
+        .child(tagline)
+        .children(total);
     if !v.lib.stacks.is_empty() {
         let pick = |d| -> crate::kit::Click {
             let e = cx.entity();
@@ -77,7 +112,6 @@ pub(super) fn head(t: &Tokens, v: &LibraryView, cx: &mut Context<LibraryView>) -
 }
 
 /// The few lines the empty library shows (library.tsx).
-const EXAMPLE: &str = "stack = \"shop\"\n\napp \"web\" {\n  run  = \"pnpm dev\"\n  port = 3000\n}\n\nmodule postgres \"db\" { version = 17 }";
 /// A click that does what the action table's row does (Open folder ⌘O, New stack ⌘N).
 fn dispatch(a: &dyn gpui::Action) -> crate::kit::Click {
     let a = a.boxed_clone();
@@ -177,75 +211,6 @@ pub(super) fn steps(t: &Tokens, steps: &[Step], cx: &mut Context<LibraryView>) -
         .child(got_it)
 }
 
-/// The LibraryEmpty board: two ways in, and the one idea.
-pub(super) fn empty(t: &Tokens, _cx: &mut Context<LibraryView>) -> impl IntoElement {
-    let way = || {
-        div()
-            .flex()
-            .flex_col()
-            .flex_1()
-            .min_w_0()
-            .gap(px(8.))
-            .p(px(20.))
-            .rounded(px(10.))
-            .border_1()
-            .bg(t.panel)
-    };
-    let h3 = |text: &'static str| {
-        div()
-            .text_size(px(ty::MD_UP))
-            .font_weight(ty::HEADING)
-            .text_color(t.bright)
-            .child(text)
-    };
-    let p = |text: &'static str| {
-        div()
-            .text_size(px(ty::SM))
-            .line_height(px(ty::LH_18))
-            .text_color(t.dim)
-            .child(text)
-    };
-    let drop = way()
-        .border_dashed()
-        .border_color(t.line2)
-        .items_center()
-        .text_center()
-        .child(h3("Drop a project folder here"))
-        .child(p("doze reads what is in it: go.mod, package.json, a compose file, a Makefile. It says what it found before anything starts."))
-        .child(div().flex_1().min_h(px(150.)))
-        .child(btn(t, "drop-open", "Open folder…", &chip_of("Open folder…"), Btn::Primary, Some(dispatch(&crate::actions::OpenFolder))));
-    let example = div()
-        .my(px(4.))
-        .px(px(10.))
-        .py(px(8.))
-        .rounded(px(7.))
-        .border_1()
-        .border_color(t.line)
-        .bg(t.well)
-        .children(EXAMPLE.lines().map(|l| {
-            mono(s(if l.is_empty() { " " } else { l }), ty::XS_UP, t.dim).line_height(px(ty::LH_18))
-        }));
-    let start = way()
-        .border_color(t.line)
-        .child(h3("Or start empty"))
-        .child(p("A new folder with a doze.hcl of a few lines. Add one thing at a time: postgres, valkey, kafka, an app of your own."))
-        .child(example)
-        .child(div().flex().child(btn(t, "new-stack", "New stack…", &chip_of("New stack…"), Btn::Plain, Some(dispatch(&crate::actions::NewStack)))));
-    div()
-        .flex()
-        .flex_col()
-        .flex_none()
-        .child(div().flex().gap(px(14.)).mx(px(28.)).mb(px(14.)).child(drop).child(start))
-        .child(
-            div()
-                .mx(px(28.))
-                .text_size(px(ty::SM_UP))
-                .line_height(px(ty::LH_18))
-                .text_color(t.dim)
-                .child("The one idea behind everything here: doze starts a service when something connects to it, and puts it to sleep when nothing does. A row saying dozing is counting down; asleep wakes on the next connection; pinned never sleeps. Data stays through all of it."),
-        )
-}
-
 /// `.model`: the line under the table.
 pub(super) fn model(t: &Tokens) -> impl IntoElement {
     div()
@@ -317,9 +282,30 @@ pub(super) fn others(t: &Tokens, others: &[Other]) -> impl IntoElement {
 /// `.machine`: each part of the setup and whether it is in place; what stacks left behind (Clean up… opens Settings ›
 /// Machine); Set up (one password) when Repair has something to do and the app can ask; Machine… opens Settings ›
 /// Machine.
+/// The containers engine, as one more part of the machine: its mark and what it costs now.
+fn engine_check(t: &Tokens, e: &doze_desk::containers::EngineLine) -> impl IntoElement {
+    div()
+        .id("check-engine")
+        .flex()
+        .flex_shrink(1.)
+        .min_w_0()
+        .items_center()
+        .gap(px(5.))
+        .overflow_hidden()
+        .child(dot(crate::kit::dot_tone(t, e.dot)))
+        .child(
+            div()
+                .min_w_0()
+                .overflow_hidden()
+                .text_ellipsis()
+                .text_color(mix(t.text, t.dim, 50.))
+                .child(s(&e.text)),
+        )
+}
+
 pub(super) fn machine_line(
     t: &Tokens,
-    checks: &[Check],
+    (checks, engine): (&[Check], Option<&doze_desk::containers::EngineLine>),
     (left, repairable, repairing): (usize, bool, bool),
     _cx: &mut Context<LibraryView>,
 ) -> impl IntoElement {
@@ -381,6 +367,7 @@ pub(super) fn machine_line(
         }
         line = line.child(it);
     }
+    let line = line.children(engine.map(|e| engine_check(t, e)));
     machine_buttons(t, line.child(div().flex_1()), (left, repairable, repairing))
 }
 

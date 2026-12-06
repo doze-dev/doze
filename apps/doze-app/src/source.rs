@@ -47,6 +47,7 @@ impl Source {
     pub(crate) fn live(home: PathBuf) -> Source {
         let mut o = Options::new(home);
         o.policy = policy();
+        o.engine = doze_desk::EngineSource::under(&o.home);
         Source {
             hub: Hub::start(o),
             first: None,
@@ -57,11 +58,21 @@ impl Source {
     }
 
     /// One of the Go fixture hubs (`market`, `shop`, `crash`, …), or a synthetic stack of `synth` instances.
+    /// `engine` names the containers engine's state (a desk fixture); without it there is no engine.
     #[cfg(feature = "fixtures")]
-    pub(crate) fn fixture(name: &str, synth: Option<usize>) -> anyhow::Result<Source> {
+    pub(crate) fn fixture(
+        name: &str,
+        synth: Option<usize>,
+        engine: Option<&str>,
+    ) -> anyhow::Result<Source> {
         let f = crate::fixture::Fixture::start(name, synth)?;
         let mut o = f.options();
         o.policy = policy();
+        if let Some(name) = engine {
+            let state = doze_desk::containers::fixtures::named(name)
+                .ok_or_else(|| anyhow::anyhow!("--engine: no fixture named {name}"))?;
+            o.engine = doze_desk::EngineSource::Fixed(Box::new(state));
+        }
         let first = f.key.clone();
         Ok(Source {
             hub: Hub::start(o),

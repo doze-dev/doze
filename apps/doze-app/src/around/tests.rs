@@ -23,7 +23,7 @@ fn until(cx: &mut TestAppContext, what: &str, mut ok: impl FnMut(&mut TestAppCon
 
 /// The shop fixture, live, with the app's round-the-clock state started and primed.
 fn started(cx: &mut TestAppContext) -> Source {
-    let src = Source::fixture("shop", None).unwrap();
+    let src = Source::fixture("shop", None, None).unwrap();
     let key = src.first.clone().unwrap();
     let start = Instant::now();
     // Live and with its first snapshot in: the link goes live before the instances arrive, and `crash` reads api.
