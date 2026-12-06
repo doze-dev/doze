@@ -96,20 +96,21 @@ fn worth_doing(w: &worth::Item) -> Item {
 /// The containers' items as of `now_ms`: what the engine says is broken (red), then what is worth doing.
 #[must_use]
 pub fn items(e: &EngineState, now_ms: u64) -> Vec<Item> {
+    items_on(e, host_arch(), Os::here(), now_ms)
+}
+
+/// [`items`] as a machine of `arch` running `os` would list them (an image built for another architecture
+/// "runs translated" there).
+#[must_use]
+pub(super) fn items_on(e: &EngineState, arch: &str, os: Os, now_ms: u64) -> Vec<Item> {
     let mut out: Vec<Item> = needs::items(&e.standing, &e.containers)
         .iter()
         .map(|i| broken(i, e))
         .collect();
     out.extend(
-        worth::items(
-            &e.images,
-            e.dry_run.as_ref(),
-            host_arch(),
-            Os::here(),
-            now_ms,
-        )
-        .iter()
-        .map(worth_doing),
+        worth::items(&e.images, e.dry_run.as_ref(), arch, os, now_ms)
+            .iter()
+            .map(worth_doing),
     );
     out
 }
