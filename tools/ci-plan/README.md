@@ -47,7 +47,9 @@ bun test tools/ci-plan                        # the rules' tests
 
 - **`guard.ts`**, which `check.sh` runs on every change, fails CI when:
   - a `tests.rs` module is not behind `#[cfg(test)]` (the test-only rule would be unsound);
-  - a crate reads a path outside its folder that no rule ties back to it (a change there would skip that crate).
+  - a crate reads a path outside its folder that no rule ties back to it (a change there would skip that crate);
+  - a core crate depends on a kafka or aws crate, or one of those depends on core outside the SDK list (`SDK` in
+    guard.ts): the boundary the repository split (2026-12) cuts along.
 - **The tests** pin each rule with a small made-up workspace.
 - **The nightly run** (02:00 in India, on main) runs every job over every crate, fuzzes every target for a minute and
   checks today's advisories. It finds what a planned run can miss: an edge no rule knows, a new advisory, a fuzz crash.
