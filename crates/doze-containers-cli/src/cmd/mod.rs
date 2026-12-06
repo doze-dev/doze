@@ -13,6 +13,7 @@ mod live;
 mod logs;
 mod power;
 mod status;
+mod top;
 mod uninstall;
 
 use crate::Io;
@@ -46,7 +47,7 @@ pub(crate) fn dispatch(x: &mut Run<'_, '_>, c: &Containers) -> Outcome {
         Some(ContainersCmd::Default(d)) => default::run(x, d),
         Some(ContainersCmd::Install(i)) => install::install(x, i),
         Some(ContainersCmd::Uninstall(u)) => uninstall::uninstall(x, u),
-        Some(ContainersCmd::Top) => Err(problem::top_not_built(x.inv)),
+        Some(ContainersCmd::Top) => top::run(x),
     }
 }
 

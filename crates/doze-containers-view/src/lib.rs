@@ -13,6 +13,8 @@
 //! - [`disk`]: `disk`'s lines, `clean`'s preview, question and result; [`stock`]: image and volume rows.
 //! - [`docker`]: the Docker pointers (env line, shell-init per shell, the context, the default socket and its
 //!   refusals); [`doctor`]: the checks and their fixes.
+//! - [`top`]: the live view's header, counts, table (columns, their order of leaving a narrow window, sort, filter)
+//!   and legend.
 //! - [`needs`]: the engine's notices ("Needs you") as items with what a person can do.
 //! - [`problem`]: every refusal, with its code and exit class; [`Invocation`]: how the program was typed (`dzc` or
 //!   `doze containers`), so each "fix:" and "Next:" names the command the person can run.
@@ -39,6 +41,7 @@ pub mod pull;
 pub mod shelf;
 pub mod stock;
 pub mod text;
+pub mod top;
 pub mod wake;
 pub mod worth;
 

@@ -1,5 +1,5 @@
-# Storyboard cli-17: the whole command on one screen. `top` (the live view) and `--query` are not built, so neither
-# is listed; `top` says so.
+# Storyboard cli-17: the whole command on one screen. `top` (the live view) takes a terminal: piped, it says so and
+# names what works there.
 @ unix
 @ no-json
 
@@ -9,6 +9,7 @@ stdout:
 | A container engine that sleeps when idle. Use your own docker CLI with it.
 | 
 |   doze containers            the list (-a includes stopped)
+|   doze containers top        the live view (full screen)
 |   status [-w]                engine, last wake, disk, docker
 |   wake · sleep · stop        the engine (sleep and stop ask while containers run)
 |   doctor [--quick]           checks, with the fix for each
@@ -23,8 +24,8 @@ stdout:
 $ doze containers top
 exit 2
 stderr:
-| error[DZ0101]: the live view is not built yet
-|   fix: doze containers status -w   (the engine, redrawn as it changes)
+| error[DZ0101]: the live view needs a terminal: it draws the whole screen and reads keys
+|   fix: doze containers status -w   (the engine, redrawn as it changes; -o json for a program)
 
 $ doze containers status --help
 exit 0

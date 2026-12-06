@@ -1,0 +1,267 @@
+//! The live view (`top`): what its header, its line of counts, its table and its legend say. The terminal UI draws
+//! these and adds no word of its own, so the live view, the list and the app cannot disagree about a container.
+//!
+//! The table is the list's row ([`container::Row`]) with what only a live view has: CPU and memory from the
+//! `stats` stream, how often a container was woken and by what. A narrow window drops columns in one fixed order
+//! ([`shape`]) and never wraps.
+
+use crate::container;
+use crate::format::{bytes, seconds, span};
+use crate::invocation::{Invocation, Os};
+use crate::text::Line;
+use crate::{disk, engine, wake};
+use doze_containers_proto::control::{
+    ContainerPhase, ContainerStatsView, ContainerView, DiskView, EngineView, VmPhase, WakeView,
+};
+use doze_display::Tone;
+
+/// How long a finished wake stays in the header, in milliseconds.
+#[path = "top_row.rs"]
+mod row;
+#[path = "top_table.rs"]
+mod table;
+
+pub use row::{Column, TopRow};
+pub use table::{Group, Shape, Sort, Table, groups, shape};
+
+pub const WOKE_SHOWN_MS: u64 = 5000;
+/// The ring that turns in the header while something is on its way: one frame each [`RING_MS`].
+pub const RING: [&str; 4] = ["◜", "◝", "◞", "◟"];
+/// How long one frame of [`RING`] stays, in milliseconds.
+pub const RING_MS: u64 = 100;
+/// The columns before the first title: the selection's margin, the mark and a space.
+pub const MARGIN: usize = 5;
+
+/// The ring's frame `elapsed_ms` after it began to turn.
+#[must_use]
+pub fn ring(elapsed_ms: u64) -> &'static str {
+    let n = usize::try_from(elapsed_ms / RING_MS).unwrap_or(0) % RING.len();
+    RING.get(n).copied().unwrap_or("◌")
+}
+
+/// A countdown as a clock: `30:00`, `4:12`, `1:02:03`.
+#[must_use]
+pub fn clock(ms: u64) -> String {
+    let s = ms / 1000;
+    match (s / 3600, s % 3600 / 60, s % 60) {
+        (0, m, s) => format!("{m}:{s:02}"),
+        (h, m, s) => format!("{h}:{m:02}:{s:02}"),
+    }
+}
+
+/// The header's left side: the program and the engine in one line. `woke` is a wake seen less than
+/// [`WOKE_SHOWN_MS`] ago, with the container it was of; `turning_ms` is how long the ring has turned.
+#[must_use]
+pub fn header(
+    v: &EngineView,
+    woke: Option<(&WakeView, Option<&ContainerView>)>,
+    containers: &[ContainerView],
+    inv: &Invocation,
+    (now_ms, turning_ms): (u64, u64),
+) -> Line {
+    let l = Line::of(format!(" {}   ", inv.program()));
+    let since = v
+        .since_ms
+        .map(|at| format!(" {}", span(now_ms.saturating_sub(at))));
+    match v.vm {
+        VmPhase::Waking | VmPhase::Stopping => {
+            let step = v.step.as_ref().map(|s| format!(" · {s}"));
+            l.cool(format!(
+                "{} {}{}",
+                ring(turning_ms),
+                engine::state_word(v.vm),
+                step.unwrap_or_default()
+            ))
+        }
+        VmPhase::Failed => l.then(engine::line(v, now_ms)),
+        VmPhase::Asleep => {
+            let held = v.daemon_bytes.map(|b| format!(" · {}", bytes(b)));
+            l.dim(format!(
+                "{}{}{}",
+                engine::state(v.vm).plain(),
+                since.unwrap_or_default(),
+                held.unwrap_or_default()
+            ))
+        }
+        VmPhase::Awake => {
+            let mut l = l.then(engine::state(v.vm));
+            if let Some(s) = since {
+                l = l.span(
+                    if woke.is_some() {
+                        Tone::Good
+                    } else {
+                        Tone::Text
+                    },
+                    s,
+                );
+            }
+            if v.footprint_bytes > 0 {
+                l = l.text(format!(" · VM {}", bytes(v.footprint_bytes)));
+            }
+            match woke {
+                Some((w, woken)) => l.text(" · ").then(woke_line(v, w, woken, containers, inv)),
+                None => l,
+            }
+        }
+    }
+}
+
+/// A wake just seen on the stream, said as every surface says a wake: the whole wait, what it was for, and its
+/// parts when the engine woke too. The container's view may not carry the wake yet, so it is given it here.
+fn woke_line(
+    v: &EngineView,
+    w: &WakeView,
+    woken: Option<&ContainerView>,
+    containers: &[ContainerView],
+    inv: &Invocation,
+) -> Line {
+    let own = woken.map(|c| ContainerView {
+        last_wake: Some(w.clone()),
+        ..c.clone()
+    });
+    let shown = match &own {
+        Some(c) => wake::latest(
+            v.last_wake.as_ref().filter(|vm| vm.at_ms <= w.at_ms),
+            std::slice::from_ref(c),
+        ),
+        None => wake::latest(Some(w), &[]),
+    };
+    shown.map_or_else(Line::new, |s| wake::line(&s, containers, inv, false))
+}
+
+/// The header when nothing answers at the engine's socket: what is wrong, and under it what to type.
+#[must_use]
+pub fn not_answering(why: &str, inv: &Invocation) -> (Line, Line) {
+    (
+        Line::of(format!(" {}   ", inv.program()))
+            .span(Tone::Warn, "! not answering")
+            .text(format!(" · {why}")),
+        Line::new().dim(format!(
+            " start it: {} · or check: {}",
+            inv.cmd("wake"),
+            inv.cmd("doctor")
+        )),
+    )
+}
+
+/// The line under the header: how many are awake, asleep and stopped, then what matters in the engine's state:
+/// asleep, how long a wake takes; awake with nothing running, when it sleeps; otherwise memory and disk.
+#[must_use]
+pub fn summary(
+    containers: &[ContainerView],
+    stats: &[ContainerStatsView],
+    engine: Option<&EngineView>,
+    disk: Option<&DiskView>,
+    (os, now_ms): (Os, u64),
+) -> Line {
+    let n = |phases: &[ContainerPhase]| {
+        containers
+            .iter()
+            .filter(|c| phases.contains(&c.phase))
+            .count()
+    };
+    let mut counts = vec![format!("{} awake", n(&[ContainerPhase::Running]))];
+    for (phases, word) in [
+        (&[ContainerPhase::Waking][..], "waking"),
+        (&[ContainerPhase::Dozing][..], "dozing"),
+        (&[ContainerPhase::Asleep][..], "asleep"),
+        (
+            &[ContainerPhase::Exited, ContainerPhase::Created][..],
+            "stopped",
+        ),
+    ] {
+        if n(phases) > 0 {
+            counts.push(format!("{} {word}", n(phases)));
+        }
+    }
+    let l = Line::of(format!(" {}", counts.join(" · ")));
+    let gap = "     ";
+    let Some(e) = engine else { return l };
+    match (e.vm, e.wakes_in_ms, e.sleeps_at_ms) {
+        (VmPhase::Asleep, Some(ms), _) => l.text(format!(
+            "{gap}wakes in about {} on {}",
+            seconds(ms),
+            os.this_machine()
+        )),
+        (VmPhase::Awake, _, Some(at)) if e.running == 0 => l.text(format!(
+            "{gap}sleeps in {} unless something runs",
+            clock(at.saturating_sub(now_ms))
+        )),
+        (VmPhase::Awake, _, _) => {
+            let held: u64 = stats.iter().map(|s| s.memory_bytes).sum();
+            let l = if held > 0 {
+                l.text(format!("{gap}memory {}", bytes(held)))
+            } else {
+                l
+            };
+            match disk {
+                Some(d) => l
+                    .text(format!("{gap}disk {} ", bytes(disk::total(d))))
+                    .dim(format!("({} reclaimable)", bytes(d.reclaimable_bytes))),
+                None => l,
+            }
+        }
+        _ => l,
+    }
+}
+
+/// The filter's line: what is typed, and at its right how much it leaves.
+#[must_use]
+pub fn filter_count(shown: usize, of: usize) -> String {
+    format!("{shown} of {of} · esc clears")
+}
+
+/// A key and what it does, as the legend says it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Key {
+    /// The key as it is written: `w`, `⏎`, `/`.
+    pub key: &'static str,
+    /// What it does now.
+    pub does: String,
+}
+
+fn key(key: &'static str, does: impl Into<String>) -> Key {
+    Key {
+        key,
+        does: does.into(),
+    }
+}
+
+/// The legend under the table: only the keys that can do something now. With the engine asleep, waking it is
+/// offered in words and nothing that would wake it by accident; with nothing answering (`answering` is false),
+/// trying again; ⏎ on a sleeping container wakes it, by name; on
+/// one that is awake and publishes a port it opens the port.
+#[must_use]
+pub fn legend(
+    engine: Option<&EngineView>,
+    selected: Option<&ContainerView>,
+    answering: bool,
+) -> Vec<Key> {
+    let mut keys = Vec::new();
+    let vm = engine.map(|e| e.vm);
+    if matches!(vm, Some(VmPhase::Asleep)) {
+        keys.push(key("w", "wake the engine"));
+    }
+    if matches!(vm, Some(VmPhase::Failed)) || !answering {
+        keys.push(key("r", "try again"));
+    }
+    if let (Some(c), Some(_), true) = (selected, engine, answering) {
+        match c.phase {
+            ContainerPhase::Asleep => keys.push(key("⏎", format!("wake {}", c.name))),
+            ContainerPhase::Running | ContainerPhase::Dozing
+                if container::ports(c).iter().any(|p| p.host.is_some()) =>
+            {
+                keys.push(key("⏎", "open port"));
+            }
+            _ => {}
+        }
+    }
+    keys.push(key("/", "filter"));
+    keys.push(key("1…8", "sort"));
+    keys.push(key("q", "quit"));
+    keys
+}
+
+#[cfg(test)]
+#[path = "top_tests.rs"]
+mod tests;

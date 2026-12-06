@@ -1604,3 +1604,34 @@ packages on main (pull request 232), **17,889,040 B** and **668** packages with 
 The line moves by the rule used each time before, the measure plus 5%: **18,784,000 B**, under the owner's 20 MB
 ceiling; packages to at most **670**. Nothing new is drawn by this: the app's own containers pages (track A1) are
 weighed when they are built, and they read `doze-containers-view`, which is in this figure already.
+
+## The live view, `doze containers top` (2026-12-07, branch `containers-c1`, track C1), release-doze, darwin/arm64
+
+`doze-containers-cli` calls the terminal UI's library (`doze-containers-tui`) for `top`, so `doze` carries it, and
+`dzc` will. It draws with ratatui through crossterm and nothing else: no async runtime, no effects, spinner or input
+crate (the spike in `briefs/containers-build.md`, "Measured: the terminal UI's stack", set that and a line for it: at
+most +500 KB of file and +400 KB of `__text` on the binary that carries it). Its core and its crossterm backend are
+taken directly (`ratatui-core`, `ratatui-crossterm`): the view writes its own lines and uses no widget, so the
+`ratatui` crate over them, with `ratatui-widgets`, was three packages for nothing (the bytes were the same under
+LTO). Measured with `cargo xtask weight doze-cli` on this branch and on the commit it starts from (`origin/main`
+e74a9260f), judged by `size -m`:
+
+| | main | with the live view (screens 1 to 4) | |
+|---|---|---|---|
+| file | 6,254,928 B | 6,371,776 B | +116,848 B |
+| `__TEXT,__text` | 4,509,332 B | 4,604,060 B | +94,728 B |
+| `__TEXT,__const` | 1,026,376 B | 1,038,664 B | +12,288 B |
+| packages | 190 | 225 | +35: `doze-containers-tui`, `ratatui-core`, `ratatui-crossterm`, `crossterm` and what they bring |
+
+Both figures are under the live view's own line, and `doze`'s line holds (9,800,000 B and 240 packages; the Linux
+figure is CI's `weight-doze` to record on this pull request). The packages are the stack the spike counted (41 at run
+time with the whole `ratatui`); about a third are build-time only (derive and attribute macros: `darling`, `strum`'s,
+`derive_more`'s, `instability`, `indoc`), which the count includes. What is left of this track adds screens over the
+same stack, not packages; the run-time figures (idle memory, idle CPU, first frame) are measured when the last screens
+land.
+
+**The app's package line moves from 670 to 700** (`.github/workflows/ci.yml`, the `macos-app` job). The app carries
+the doze CLI for its own `doze` (one binary), so it carries `doze containers top` too: 668 packages before, **696**
+with it, by CI's own count (`cargo tree -p doze-app --prefix none --edges normal --target aarch64-apple-darwin`).
+The line is the measure and a little room, as it was at 670 over 668. The app's byte line does not move: 18,784,000 B
+has 894,960 B of room over the 17,889,040 B measured, several times what the live view adds at any profile.

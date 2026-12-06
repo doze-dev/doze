@@ -208,7 +208,7 @@ mod engine_ops {
             "context",
             "install",
             "uninstall",
-            // The live view (track C1) reads `stats`; until it is built the word answers that it is not.
+            // The live view (doze-containers-tui) reads `stats` and `events`; its keys ask for the verbs above.
             "top",
         ];
         let containers = root.find_subcommand("containers").unwrap();

@@ -1,5 +1,5 @@
 //! The whole command on one screen (board 17). The list is about the engine; containers themselves are docker's.
-//! A word is listed here once it exists: `top` (the live view) is not built yet.
+//! A word is listed here once it exists.
 
 use crate::invocation::Invocation;
 
@@ -28,13 +28,17 @@ const WORDS: [(&str, &str); 7] = [
 /// The root help.
 #[must_use]
 pub fn root(inv: &Invocation) -> String {
-    let width = 27.max(inv.program().chars().count() + 3);
+    let width = 27.max(inv.cmd("top").chars().count() + 3);
     let mut out = String::from(
         "A container engine that sleeps when idle. Use your own docker CLI with it.\n\n",
     );
     out.push_str(&format!(
         "  {:<width$}the list (-a includes stopped)\n",
         inv.program()
+    ));
+    out.push_str(&format!(
+        "  {:<width$}the live view (full screen)\n",
+        inv.cmd("top")
     ));
     for (word, what) in WORDS {
         if word.chars().count() + 3 > width {
@@ -52,7 +56,7 @@ pub fn root(inv: &Invocation) -> String {
 mod tests {
     use super::*;
 
-    /// Board cli-17, less the word that is not built yet (`top`).
+    /// Board cli-17.
     #[test]
     fn the_whole_command_fits_one_screen() {
         assert_eq!(
@@ -60,6 +64,7 @@ mod tests {
             "A container engine that sleeps when idle. Use your own docker CLI with it.
 
   dzc                        the list (-a includes stopped)
+  dzc top                    the live view (full screen)
   status [-w]                engine, last wake, disk, docker
   wake · sleep · stop        the engine (sleep and stop ask while containers run)
   doctor [--quick]           checks, with the fix for each
@@ -74,6 +79,6 @@ mod tests {
         );
         let doze = root(&Invocation::doze());
         assert!(doze.contains("  doze containers            the list (-a includes stopped)\n"));
-        assert!(!doze.contains(" top "));
+        assert!(doze.contains("  doze containers top        the live view (full screen)\n"));
     }
 }

@@ -75,8 +75,8 @@ pub enum ContainersCmd {
     Install(InstallEngine),
     /// Linux: remove the engine, keeping its images and volumes unless --delete-data
     Uninstall(UninstallEngine),
-    /// The live view (not built yet)
-    #[command(hide = true)]
+    /// The live view: every container as it changes, full screen, with keys for what can be done (looking
+    /// never wakes the engine)
     Top,
 }
 

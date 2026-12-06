@@ -16,6 +16,8 @@
 # engine's light client). The owner raised the line to this figure for these commands on 2026-12-04 (the archived
 # containers branch); main never took it, and x86_64 Linux stands at 8,900,640 B before them (CI, pull request 232),
 # 99,360 B under the old line (weight.md, "`doze containers …` through doze-containers-cli").
+# 2026-12-07, track C1: the live view (`doze containers top`, doze-containers-tui on ratatui-core and crossterm):
+# 6,371,776 B (+116,848 B) and 225 packages (+35) on darwin/arm64. The line holds (weight.md, "The live view").
 doze-cli 9800000 240 0
 
 # doze-kafka and doze-aws: their lines and their history moved with them to doze-broker and doze-cloud (2026-12, the

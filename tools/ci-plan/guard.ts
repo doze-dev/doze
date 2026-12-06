@@ -131,6 +131,8 @@ export const SDK = new Set([
   "doze-containers-view", "doze-display",
   // The commands of Doze Containers as a library: `dzc` in doze-containers is a main of a few lines over it.
   "doze-containers-cli",
+  // The live view (`top`) as a library, on ratatui and crossterm: the commands call it once, so `dzc` carries it too.
+  "doze-containers-tui",
 ]);
 const groupOf = (n: string) => Object.keys(GROUPS).find((g) => GROUPS[g](n));
 for (const [n, ds] of ws.deps) {

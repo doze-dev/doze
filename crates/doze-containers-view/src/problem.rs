@@ -293,10 +293,28 @@ pub fn all_with_a_verb(verb: &str, inv: &Invocation) -> Problem {
     .fix(inv.cmd("-a"))
 }
 
-/// `top`, until the terminal UI lands.
+/// `top` where it cannot draw: it takes the whole terminal and reads keys, so both must be one. `status -w` is
+/// the same engine, redrawn as it changes, for a pipe or a program.
 #[must_use]
-pub fn top_not_built(inv: &Invocation) -> Problem {
-    Problem::new(codes::USAGE, "the live view is not built yet").fix(format!(
+pub fn top_needs_terminal(inv: &Invocation) -> Problem {
+    Problem::new(
+        codes::USAGE,
+        "the live view needs a terminal: it draws the whole screen and reads keys",
+    )
+    .fix(format!(
+        "{}   (the engine, redrawn as it changes; -o json for a program)",
+        inv.cmd("status -w")
+    ))
+}
+
+/// `top` could not put the terminal into its mode, or draw in it.
+#[must_use]
+pub fn top_terminal_failed(why: &str, inv: &Invocation) -> Problem {
+    Problem::new(
+        codes::ENGINE_MACHINE,
+        format!("the live view could not use this terminal: {why}"),
+    )
+    .fix(format!(
         "{}   (the engine, redrawn as it changes)",
         inv.cmd("status -w")
     ))
