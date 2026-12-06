@@ -134,3 +134,27 @@ fn a_stopped_container_is_not_asleep_and_a_failed_one_is_marked() {
     });
     assert!(local(&any).is_empty());
 }
+
+/// Storyboard app-02 and app-03: the day-one card and the quiet line.
+#[test]
+fn an_unused_side_is_one_quiet_line_that_says_what_the_engine_costs() {
+    let mut e: EngineView = serde_json::from_value(
+        serde_json::json!({"vm": "asleep", "running": 0, "version": "0.1.2"}),
+    )
+    .unwrap();
+    assert_eq!(quiet(Some(&e)), "none yet · the engine is asleep");
+    e.daemon_bytes = Some(8_283_750);
+    assert_eq!(quiet(Some(&e)), "none yet · the engine is asleep, 7.9 MB");
+    assert_eq!(
+        day_one(Some(&e)),
+        "Any image, with the docker CLI you already have. The engine is asleep and costs 7.9 MB until you run one."
+    );
+    e.vm = VmPhase::Awake;
+    assert_eq!(quiet(Some(&e)), "none yet · the engine is awake");
+    assert_eq!(
+        quiet(None),
+        "none yet · the engine sleeps until you run one"
+    );
+    assert!(day_one(None).ends_with("The engine sleeps until you run one."));
+    assert!(FIRST_COMMAND.starts_with("docker run --rm"));
+}

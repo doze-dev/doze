@@ -6,7 +6,7 @@
 use crate::container::{self, GroupKind};
 use crate::format::{bytes, count, span, tilde};
 use crate::text::{Line, Mark};
-use doze_containers_proto::control::{ContainerPhase, ContainerView};
+use doze_containers_proto::control::{ContainerPhase, ContainerView, EngineView, VmPhase};
 use doze_display::{Look, Tone};
 
 /// Docker Compose's label for the folder a project was brought up from.
@@ -240,6 +240,46 @@ pub fn made_of(items: &[ContainerView], stack: &str) -> Option<String> {
         .filter(|c| GroupKind::of(c) == GroupKind::Stack(stack.to_owned()))
         .count();
     (k > 0).then(|| count(k, "container", "containers"))
+}
+
+/// The command the day-one card offers to copy: one container, removed when it stops.
+pub const FIRST_COMMAND: &str = "docker run --rm -p 8080:80 nginx";
+
+/// What the engine costs while nothing runs: `the engine is asleep, 7.9 MB`. Without an engine that answers,
+/// only that it sleeps until used.
+fn resting(engine: Option<&EngineView>) -> String {
+    match engine {
+        Some(e) if e.vm == VmPhase::Asleep => match e.daemon_bytes {
+            Some(b) => format!("the engine is asleep, {}", bytes(b)),
+            None => "the engine is asleep".to_owned(),
+        },
+        Some(e) => format!("the engine is {}", crate::engine::state_word(e.vm)),
+        None => "the engine sleeps until you run one".to_owned(),
+    }
+}
+
+/// The one quiet line Home shows in place of the section while no container exists outside a stack: `none yet ·
+/// the engine is asleep, 7.9 MB`. Never greyed out, never "create your first".
+#[must_use]
+pub fn quiet(engine: Option<&EngineView>) -> String {
+    format!("none yet · {}", resting(engine))
+}
+
+/// The sentence of the day-one card: `Any image, with the docker CLI you already have. The engine is asleep and
+/// costs 7.9 MB until you run one.`
+#[must_use]
+pub fn day_one(engine: Option<&EngineView>) -> String {
+    let cost = match engine {
+        Some(e) if e.vm == VmPhase::Asleep => match e.daemon_bytes {
+            Some(b) => format!(
+                "The engine is asleep and costs {} until you run one.",
+                bytes(b)
+            ),
+            None => "The engine is asleep until you run one.".to_owned(),
+        },
+        _ => "The engine sleeps until you run one.".to_owned(),
+    };
+    format!("Any image, with the docker CLI you already have. {cost}")
 }
 
 #[cfg(test)]
