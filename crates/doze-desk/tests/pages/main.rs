@@ -3,7 +3,7 @@
 //!
 //! - `testdata/go/view`: Go's own view goldens (`internal/desk/view/testdata`, doze 23b73d6): the fixture hubs run
 //!   through a hub, rendered at Go's epoch.
-//! - `testdata/go/serve`: what Go's app served for the same fixtures (`doze open --serve --fixture shop|larder|crash`
+//! - `testdata/go/serve`: what Go's app served for the same fixtures (`doze open --serve --fixture shop|market|crash`
 //!   on a stopped clock, `DOZE_FIXTURE_NOW=2026-10-11T14:04:40Z`, captured with `POST /api/home` and `/api/library`):
 //!   the Library, and a stopped stack's page, which have no view golden. Paths under the fixture's folder read
 //!   `$WORK`; `map` and `side` (another step's) were dropped when they were captured.
@@ -167,14 +167,14 @@ fn crash_home_is_gos() {
 }
 
 #[test]
-fn larder_grid_is_gos() {
-    let Some((_h, _d, hub, key)) = following("larder") else {
+fn market_grid_is_gos() {
+    let Some((_h, _d, hub, key)) = following("market") else {
         return;
     };
     let st = hub.stack(&key).unwrap();
     let mut g = home(&st, epoch()).grid;
-    g.refer(&scan(&testdata("go/hcl/larder.hcl")).refs);
-    check(&g, &json("go/view/larder-grid.json", ""), &[]);
+    g.refer(&scan(&testdata("go/hcl/market.hcl")).refs);
+    check(&g, &json("go/view/market-grid.json", ""), &[]);
     // Go's own assertions on the board.
     let rows: Vec<&str> = g.rows.iter().map(|r| r.name.as_str()).collect();
     assert_eq!(
@@ -198,19 +198,19 @@ fn larder_grid_is_gos() {
 }
 
 #[test]
-fn larder_home_as_go_served_it() {
-    let Some((_h, _d, hub, key)) = following("larder") else {
+fn market_home_as_go_served_it() {
+    let Some((_h, _d, hub, key)) = following("market") else {
         return;
     };
     let st = until(&hub, &key, "described", |s| !s.dir.is_empty());
     let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join("doze.hcl"), testdata("go/hcl/larder.hcl")).unwrap();
+    std::fs::write(dir.path().join("doze.hcl"), testdata("go/hcl/market.hcl")).unwrap();
     let mut h = home(&st, epoch());
     h.grid.refer(&refs_in(dir.path()).unwrap());
     // The served page's figures are the meters' last second; without stats watched, the strip is the snapshot's.
     check(
         &h.grid,
-        &json("go/serve/larder-home-larder.json", "")["grid"],
+        &json("go/serve/market-home-market.json", "")["grid"],
         &[],
     );
     let groups = norm(
@@ -218,7 +218,7 @@ fn larder_home_as_go_served_it() {
         &["up", "mem", "cpu", "conns"],
     );
     let want = norm(
-        &json("go/serve/larder-home-larder.json", "")["groups"],
+        &json("go/serve/market-home-market.json", "")["groups"],
         &["up", "mem", "cpu", "conns"],
     );
     same(&groups, &want, "/groups");

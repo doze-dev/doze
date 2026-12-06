@@ -55,7 +55,7 @@ pub(crate) fn parse_name(q: &[u8], off: usize) -> Option<(String, usize)> {
 /// an answer that says no (NXDOMAIN, or NOERROR with nothing in it) carries the zone's SOA, whose TTL and MINIMUM
 /// bound how long it may be cached (`NEGATIVE_TTL`, RFC 2308 §5). Go sent neither: a negative answer said nothing
 /// of how long it held, and a cache was free to keep it as long as it liked, so a name asked for in the moment before
-/// its stack came up could stay "not found" after it had (ENOTFOUND for `kafka.larder.doze` after a `doze down` and
+/// its stack came up could stay "not found" after it had (ENOTFOUND for `kafka.market.doze` after a `doze down` and
 /// `up`, 2026-11-25).
 pub fn answer(q: &[u8], resolve: &dyn Fn(&str) -> Option<Ipv4Addr>) -> Option<(Vec<u8>, bool)> {
     if q.len() < 12 || u16_at(q, 4)? != 1 {

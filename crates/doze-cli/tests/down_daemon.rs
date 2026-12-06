@@ -1,5 +1,5 @@
 //! `doze down` with the real daemon: every service gets to finish what it does on its way out, what others need is
-//! stopped after them, and a service that had to be killed is said to have been (the 2026-11-28 larder `down`).
+//! stopped after them, and a service that had to be killed is said to have been (the 2026-11-28 market `down`).
 #![cfg(unix)]
 #![allow(
     clippy::unwrap_used,
@@ -28,7 +28,7 @@ impl Drop for Reap {
 
 /// `down` lets each service finish what it does on its way out, and stops what others need last. `worker` needs
 /// `broker` (`after`); on SIGTERM it takes 1.5 s, then notes whether `broker` is still up (its file is there) and only
-/// then exits. The 2026-11-28 larder `down` stopped a consumer together with its broker: the consumer waited on its
+/// then exits. The 2026-11-28 market `down` stopped a consumer together with its broker: the consumer waited on its
 /// goodbye to the broker for its whole grace and was killed.
 #[test]
 fn down_waits_for_a_slow_stop_and_stops_dependants_first() {
@@ -85,7 +85,7 @@ app "worker" {{
 }
 
 /// A service that will not stop is killed after its grace, and that is said: a warning naming it in the daemon's log
-/// and the journal's sleep says it was killed. The larder valkey killed this way on 2026-11-28 lost its snapshot, and
+/// and the journal's sleep says it was killed. The market valkey killed this way on 2026-11-28 lost its snapshot, and
 /// nothing anywhere said it had been killed.
 #[test]
 fn a_kill_at_the_end_of_the_grace_is_said() {

@@ -186,8 +186,8 @@ func TestCaptureScripts(t *testing.T) {
 	}
 	hubs := map[string]*fakedaemon.Fake{
 		"shop": fixture.Shop(epoch), "crash": fixture.Crash(epoch), "modules": fixture.Modules(epoch),
-		"larder": fixture.Larder(epoch), "larder-crash": fixture.LarderCrash(epoch),
-		"larder-portclash": fixture.LarderPortClash(epoch), "larder-domains": fixture.LarderDomains(epoch),
+		"market": fixture.Market(epoch), "market-crash": fixture.MarketCrash(epoch),
+		"market-portclash": fixture.MarketPortClash(epoch), "market-domains": fixture.MarketDomains(epoch),
 		"mess": fixture.Mess(epoch), "states": fixture.States(epoch), "long": fixture.Long(epoch), "empty": {},
 	}
 	out := filepath.Join(dir, "scripts")

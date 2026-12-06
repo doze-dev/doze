@@ -9,7 +9,7 @@
 # asking the resolver every ~10 ms (tools/machine-test/dns-probe.ts); lsof only names who holds the port.
 # Part B, one password: installs this build as the real network daemon (doze dns-setup) and checks what only launchd
 # shows: KeepAlive after a stop, the restart throttle, and kick-netd. It refuses to start while any stack daemon that
-# is not this build is up (larder, shop): stop them first, or run after they restart on this build.
+# is not this build is up (market, shop): stop them first, or run after they restart on this build.
 #
 # --part-a runs Part A alone (no password, any checkout: nothing it does leaves the temp folder); --doze PATH uses
 # that doze instead of a release build (Part A only).
@@ -154,7 +154,7 @@ others=$(ps -axo pid=,command= | awk -v d="$D" '$0 ~ / __daemon( |$)/ && index($
 if [ -n "$others" ] && [ $ONLY_A = 0 ]; then
   say "refusing: stack daemons from another doze build are up:"
   say "$others"
-  say "stop larder and shop first (doze down in each), or run after they restart on this build"
+  say "stop market and shop first (doze down in each), or run after they restart on this build"
   if [ $DRY = 0 ]; then
     trap - EXIT
     rm -rf "$WORK"

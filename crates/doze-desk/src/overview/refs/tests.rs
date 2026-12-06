@@ -1,7 +1,7 @@
 use super::{one_line, scan, shorten};
 
 const ACME: &str = include_str!("../../../testdata/go/hcl/acme.hcl");
-const LARDER: &str = include_str!("../../../testdata/go/hcl/larder.hcl");
+const MARKET: &str = include_str!("../../../testdata/go/hcl/market.hcl");
 
 #[test]
 fn reads_the_blocks_of_a_stack() {
@@ -37,7 +37,7 @@ fn reads_the_blocks_of_a_stack() {
 
 #[test]
 fn quotes_the_file_for_the_grid() {
-    let f = scan(LARDER);
+    let f = scan(MARKET);
     assert_eq!(f.refs["orders"]["catalog"], "CATALOG_URL = app.catalog.url");
     assert_eq!(
         f.refs["storefront"]["after"],
@@ -69,7 +69,7 @@ fn lines_read_as_a_tooltip_shows_them() {
 
 #[test]
 fn long_lines_keep_the_reference() {
-    let long = r#"DATABASE_URL = "postgres://orders:orders@${module.postgres.address}/larder?search_path=orders&sslmode=disable""#;
+    let long = r#"DATABASE_URL = "postgres://orders:orders@${module.postgres.address}/market?search_path=orders&sslmode=disable""#;
     assert_eq!(
         shorten(long, "module.postgres"),
         r#"DATABASE_URL = "…${module.postgres.address}…""#

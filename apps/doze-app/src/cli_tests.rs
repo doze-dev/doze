@@ -10,11 +10,11 @@ fn args(s: &str) -> Vec<String> {
 #[test]
 fn a_shot_reads_every_flag() {
     let Ok(Cmd::Shot(s)) = parse(args(
-        "shot --fixture larder --screen help --mode light --size 900x620 --out /tmp/x.png --select api --zoom 0.25 --at 10,20",
+        "shot --fixture market --screen help --mode light --size 900x620 --out /tmp/x.png --select api --zoom 0.25 --at 10,20",
     )) else {
         panic!("a shot")
     };
-    assert_eq!(s.from.fixture.as_deref(), Some("larder"));
+    assert_eq!(s.from.fixture.as_deref(), Some("market"));
     assert_eq!(
         (s.screen, s.mode, s.size),
         (Screen::Help, Mode::Light, (900., 620.))

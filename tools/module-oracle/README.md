@@ -40,7 +40,7 @@ bun tools/module-oracle/corpus.ts /tmp/describe.jsonl > tools/module-oracle/corp
 The Go kafka module lives beside its broker in `doze-kafka/module` and needs SDK v0.12 (granted listeners) and the broker it embeds,
 so its oracle is a Go module of its own: `kafka/main.go`, the same answer shape plus each case's `network`, against an instance
 granted as a v0.12 doze grants it. 43 cases: 23 from `corpus.ts` and 20 from `kafka/extra.ts` (what the generated values cannot
-reach: real topic configs, names and counts Kafka refuses, versions, durations, the Larder block). Compared in
+reach: real topic configs, names and counts Kafka refuses, versions, durations, the Market block). Compared in
 `crates/doze-kafka/tests/module_oracle.rs`. Regenerate (needs `../../../doze-kafka` and Go):
 
 ```

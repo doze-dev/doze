@@ -301,20 +301,20 @@ jobs:
           mkdir -p shots
           app=target/debug/doze-app
           for mode in dark light; do
-            $app shot --fixture larder --screen map --mode $mode --size 1280x800 --out shots/map-larder-$mode.png
-            $app shot --fixture larder --screen palette --mode $mode --size 1280x800 --out shots/palette-$mode.png
-            $app shot --fixture larder --screen help --mode $mode --size 1280x800 --out shots/help-$mode.png
-            for fx in shop crash larder none; do
+            $app shot --fixture market --screen map --mode $mode --size 1280x800 --out shots/map-market-$mode.png
+            $app shot --fixture market --screen palette --mode $mode --size 1280x800 --out shots/palette-$mode.png
+            $app shot --fixture market --screen help --mode $mode --size 1280x800 --out shots/help-$mode.png
+            for fx in shop crash market none; do
               $app shot --fixture $fx --screen library --mode $mode --out shots/library-$fx-$mode.png
             done
             for sc in tiles list grid; do
               $app shot --fixture shop --screen $sc --mode $mode --out shots/$sc-shop-$mode.png
               $app shot --fixture shop --stack acme --screen $sc --mode $mode --out shots/$sc-stopped-$mode.png
             done
-            $app shot --fixture larder --screen grid --hover orders/catalog --mode $mode --out shots/grid-larder-tip-$mode.png
+            $app shot --fixture market --screen grid --hover orders/catalog --mode $mode --out shots/grid-market-tip-$mode.png
           done
-          $app shot --fixture larder --screen map --select gateway --size 1280x800 --out shots/map-larder-selected.png
-          $app shot --fixture larder --screen map --size 900x620 --out shots/map-larder-small.png
+          $app shot --fixture market --screen map --select gateway --size 1280x800 --out shots/map-market-selected.png
+          $app shot --fixture market --screen map --size 900x620 --out shots/map-market-small.png
           $app shot --synth 2000 --screen map --size 2560x1440 --out shots/map-2k-fit.png
           $app shot --synth 2000 --screen map --size 2560x1440 --zoom 1 --at 3000,3000 --out shots/map-2k-100.png
           $app shot --synth 2000 --screen map --size 2560x1440 --zoom 1 --select data0-session-48 --out shots/map-2k-selected.png
@@ -342,8 +342,8 @@ jobs:
       # the runner's input (crate::handsoff: exit 3 if the window took the focus).
       - name: An idle window draws (almost) nothing
         run: |
-          target/debug/doze-app bench --fixture larder --idle 15 --closed 1 --check --per-minute 2
-          target/debug/doze-app bench --fixture larder --idle 15 --closed 1 --check --hidden
+          target/debug/doze-app bench --fixture market --idle 15 --closed 1 --check --per-minute 2
+          target/debug/doze-app bench --fixture market --idle 15 --closed 1 --check --hidden
           # A console tab left open with a busy stream: its lines are measured once, then it draws no more than any page.
           target/debug/doze-app bench --fixture consoles --screen service --select store --tab console:_ --idle 15 --closed 1 --check --per-minute 2
       - name: Screens inside a stack (instance, logs, consoles)
@@ -368,7 +368,7 @@ jobs:
             $app shot --fixture consoles --screen instance --select gauge --tab console:$t --out shots/console-gauge-$t.png
           done
           $app shot --fixture consoles --screen instance --select gauge --tab console:overview --sort 2:down --filter profile:with --out shots/console-gauge-sorted.png
-          $app shot --fixture larder-portclash --screen instance --select gateway --hold 8000 --out shots/instance-portclash.png
+          $app shot --fixture market-portclash --screen instance --select gateway --hold 8000 --out shots/instance-portclash.png
           ls -la shots
       - uses: actions/upload-artifact@v4
         if: always()

@@ -1,6 +1,6 @@
 //! A module declares how long each process gets to stop (`Process::stop_grace_ms`, module protocol 2.3): a data store
 //! that writes its data on the way out is given that long, not the 8 s an app gets, and one that never exits is still
-//! killed at the end of it, and that is said. The 2026-11-28 larder valkey was killed at 8 s and lost its snapshot.
+//! killed at the end of it, and that is said. The 2026-11-28 market valkey was killed at 8 s and lost its snapshot.
 //!
 //! Unix only. WHY: these tests run the stop on a paused clock, and on Windows (CI, 2026-11-30) the paused clock did
 //! not move while the process tree waited for its leader to exit: the 20 s and 120 s graces took about an hour each and

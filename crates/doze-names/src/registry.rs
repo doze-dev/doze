@@ -238,7 +238,7 @@ impl Registry {
     ///
     /// Why: between a stack's `down` and its next `up` its names used to be NXDOMAIN, and a client that asked in that
     /// moment (an app retrying, a browser tab) was told the name does not exist. A cache may keep that answer (Go's
-    /// carried no SOA to bound it), and so `kafka.larder.doze` failed after the stack was back. A parked name answers
+    /// carried no SOA to bound it), and so `kafka.market.doze` failed after the stack was back. A parked name answers
     /// with the address it will have again (addresses are hashed from the name), so a connection meanwhile is refused,
     /// like any stopped service's port, and the next one after `up` works with nothing to forget.
     ///

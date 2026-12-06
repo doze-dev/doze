@@ -36,7 +36,7 @@ struct HubState {
 }
 
 /// Every watcher of one engine, looked at by one task: one wakeup, one blocking look and one stat per file a gap, however
-/// many apps watch (larder's seven Go and Python apps all watch `platform/**/*.go`: seven pollers stat'ed it seven
+/// many apps watch (market's seven Go and Python apps all watch `platform/**/*.go`: seven pollers stat'ed it seven
 /// times, each on a timer and a blocking thread of its own). Each watcher keeps its own settling and quiet stride; the
 /// hub looks at the shortest gap any of them wants, on the engine's grid ([`aligned`]). With no watcher there is no task
 /// and no timer.
@@ -275,7 +275,7 @@ mod tests {
         drop(wc);
     }
 
-    /// A glob two watchers share is looked at once: larder's apps all watch `platform/**/*.go` beside globs of their own.
+    /// A glob two watchers share is looked at once: market's apps all watch `platform/**/*.go` beside globs of their own.
     #[tokio::test]
     async fn a_shared_glob_is_walked_once() {
         let hub = Hub::new();

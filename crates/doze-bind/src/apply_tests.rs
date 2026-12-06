@@ -137,7 +137,7 @@ fn syn(from: [u8; 4], to: SocketAddrV4) -> Vec<u8> {
 
 /// Whoever holds the front door dials a route's target from this machine, so where addresses are translated the
 /// packet goes to the network daemon, which must turn it into the listener's socket. Routed to the socket itself (the
-/// daemon's own address and a private port) it was dropped, and `http://catalog.larder.doze` through :80 hung while
+/// daemon's own address and a private port) it was dropped, and `http://catalog.market.doze` through :80 hung while
 /// `:8002` answered.
 #[test]
 fn a_route_dialled_through_the_network_daemon_reaches_its_listener() {

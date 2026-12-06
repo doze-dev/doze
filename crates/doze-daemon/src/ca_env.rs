@@ -5,7 +5,7 @@
 //! client's store rather than add to it, so they get the bundle (the machine's roots and the doze root), never the doze
 //! root alone, and public https keeps working; with no system roots to bundle they are left unset. A variable the block
 //! sets itself wins, and one naming a file that is gone when a process starts is not given (`doze_engine::process::
-//! with_extra`; doze-config's larder test runs it end to end).
+//! with_extra`; doze-config's market test runs it end to end).
 
 use std::collections::BTreeMap;
 use std::path::Path;

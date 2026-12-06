@@ -27,6 +27,6 @@ psl = "=2.1.254"
 serde_json = "1"
 # The real domain checks, for the oracle's host.
 doze-names = { path = "../doze-names" }
-# The larder test runs the stack: a module stand-in's plan, and the engine on tokio.
+# The market test runs the stack: a module stand-in's plan, and the engine on tokio.
 doze-module-proto = { path = "../doze-module-proto" }
 tokio = { version = "1.54", features = ["rt", "rt-multi-thread", "macros", "time"] }

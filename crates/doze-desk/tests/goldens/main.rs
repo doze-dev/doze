@@ -180,12 +180,12 @@ fn modules() {
 }
 
 #[test]
-fn larder() {
-    let Some((_home, _d, hub, key)) = following("larder") else {
+fn market() {
+    let Some((_home, _d, hub, key)) = following("market") else {
         return;
     };
     let st = hub.stack(&key).unwrap();
-    let map = golden("larder-map");
+    let map = golden("market-map");
     for n in g(&map, "/nodes").as_array().unwrap() {
         assert!(st.instance(s(g(n, "/name"))).is_some(), "{}", g(n, "/name"));
     }
@@ -198,7 +198,7 @@ fn larder() {
             g(e, "/to")
         );
     }
-    for r in g(&golden("larder-grid"), "/rows").as_array().unwrap() {
+    for r in g(&golden("market-grid"), "/rows").as_array().unwrap() {
         assert!(st.instance(s(g(r, "/name"))).is_some(), "{}", g(r, "/name"));
     }
 }

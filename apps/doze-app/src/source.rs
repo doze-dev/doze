@@ -56,7 +56,7 @@ impl Source {
         }
     }
 
-    /// One of the Go fixture hubs (`larder`, `shop`, `crash`, …), or a synthetic stack of `synth` instances.
+    /// One of the Go fixture hubs (`market`, `shop`, `crash`, …), or a synthetic stack of `synth` instances.
     #[cfg(feature = "fixtures")]
     pub(crate) fn fixture(name: &str, synth: Option<usize>) -> anyhow::Result<Source> {
         let f = crate::fixture::Fixture::start(name, synth)?;

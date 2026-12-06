@@ -4,6 +4,6 @@ app "catalog" {
   ready = http("/healthz")
 
   env = {
-    DATABASE_URL = "postgres://catalog@db.dev.internal:5432/larder"
+    DATABASE_URL = "postgres://catalog@db.dev.internal:5432/market"
   }
 }

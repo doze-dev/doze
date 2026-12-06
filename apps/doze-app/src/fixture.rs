@@ -110,9 +110,9 @@ impl Fixture {
                 s.verb_delay = std::time::Duration::from_millis(700);
                 // Keep streams open, as a daemon does: the page stays live.
                 s.hold = true;
-                if name.starts_with("larder") {
-                    // The Grid quotes the file: put larder's doze.hcl where the stack says it runs from.
-                    s.status.dir = seed_larder(&work, s.status.loaded.to_system_time())?;
+                if name.starts_with("market") {
+                    // The Grid quotes the file: put market's doze.hcl where the stack says it runs from.
+                    s.status.dir = seed_market(&work, s.status.loaded.to_system_time())?;
                 }
                 s
             }
@@ -269,13 +269,13 @@ echo "{\"schema\":\"doze/v1\",\"command\":\"doze up\",\"ok\":false,\"error\":{\"
 exit 1
 "#;
 
-/// larder's doze.hcl in `work`; its folder.
-fn seed_larder(work: &Path, loaded: Option<std::time::SystemTime>) -> anyhow::Result<String> {
-    let dir = work.join("larder");
-    std::fs::create_dir_all(&dir).context("larder")?;
+/// market's doze.hcl in `work`; its folder.
+fn seed_market(work: &Path, loaded: Option<std::time::SystemTime>) -> anyhow::Result<String> {
+    let dir = work.join("market");
+    std::fs::create_dir_all(&dir).context("market")?;
     let src = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../crates/doze-desk/testdata/go/hcl/larder.hcl");
-    std::fs::copy(src, dir.join("doze.hcl")).context("larder's doze.hcl")?;
+        .join("../../crates/doze-desk/testdata/go/hcl/market.hcl");
+    std::fs::copy(src, dir.join("doze.hcl")).context("market's doze.hcl")?;
     // Saved a minute before the stack read it, as Go's fixture does: not "doze.hcl changed".
     if let Some(t) = loaded.and_then(|l| l.checked_sub(std::time::Duration::from_secs(60))) {
         let f = std::fs::OpenOptions::new()
@@ -286,7 +286,7 @@ fn seed_larder(work: &Path, loaded: Option<std::time::SystemTime>) -> anyhow::Re
     // `$DOZE_APP_FIXTURE_BROKEN`: its doze.hcl does not load (line 9), as the CLI would say, for the banners' shots.
     if std::env::var_os("DOZE_APP_FIXTURE_BROKEN").is_some() {
         let said = r#"{"ok":false,"error":{"code":"config_invalid","message":"the stack's config has a mistake —\n\nError: Unsuitable value type\n\n  on doze.hcl line 9, in app \"orders\":\n   9:   port = \"eighty\"\n\nUnsuitable value: a number is required"}}"#;
-        std::fs::write(dir.join("status.json"), said).context("larder's status")?;
+        std::fs::write(dir.join("status.json"), said).context("market's status")?;
     }
     Ok(dir.display().to_string())
 }

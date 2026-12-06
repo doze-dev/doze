@@ -111,7 +111,7 @@ fn the_ring_holds_at_most_its_text_budget() {
 
 /// Lines like the ones the fixture stacks print, numbered so each is new: what "typical" means here.
 fn typical() -> Vec<LogFrame> {
-    let mut lines: Vec<LogFrame> = ["shop", "larder", "crash", "mess"]
+    let mut lines: Vec<LogFrame> = ["shop", "market", "crash", "mess"]
         .iter()
         .flat_map(|h| script(h).logs)
         .collect();
