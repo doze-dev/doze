@@ -17,6 +17,7 @@
 //! - [`problem`]: every refusal, with its code and exit class; [`Invocation`]: how the program was typed (`dzc` or
 //!   `doze containers`), so each "fix:" and "Next:" names the command the person can run.
 
+pub mod commands;
 pub mod container;
 pub mod context;
 pub mod default;
@@ -38,6 +39,7 @@ pub mod shelf;
 pub mod stock;
 pub mod text;
 pub mod wake;
+pub mod worth;
 
 pub use doze_display::{Look, Tone};
 pub use invocation::{Invocation, Os};
