@@ -224,9 +224,9 @@ pub fn engine(e: &EngineState, now_ms: u64) -> Option<EnginePage> {
     let v = e.engine.as_ref()?;
     let pill = machine::pill(v, now_ms);
     let mut detail = format!("{} running", v.running);
-    if let Some((w, woken)) = wake::latest(v.last_wake.as_ref(), &e.containers) {
+    if let Some(shown) = wake::latest(v.last_wake.as_ref(), &e.containers) {
         detail.push_str(" · ");
-        detail.push_str(&wake::line(w, woken, &e.containers, &Invocation::DOZE, false).plain());
+        detail.push_str(&wake::line(&shown, &e.containers, &Invocation::DOZE, false).plain());
     }
     Some(EnginePage {
         pill: EngineLine {
