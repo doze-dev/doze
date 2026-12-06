@@ -256,6 +256,20 @@ mod tests {
         s.parse().unwrap()
     }
 
+    /// How often a test picks another freed port before giving up.
+    const TRIES: usize = 5;
+
+    /// A loopback port that was just freed, so a connection to it is refused. Nothing holds it: a test or program
+    /// running beside this one can be handed the same port and listen on it before the connection is tried (seen once
+    /// on CI as "connected to nothing"), so the tests that use it pick another when it answers. (A socket bound and
+    /// never listening would hold the port, but macOS drops a SYN to one instead of refusing it.)
+    fn freed_port() -> SocketAddr {
+        TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+    }
+
     /// Stands in for a network: `[2001:db8::dead]` is black-holed (the attempt hangs until its time is up, as a SYN
     /// to a dropped address does), `[2001:db8::1]:P` is a working IPv6 path to the local listener on port P, and
     /// anything else is dialled for real (loopback only, in these tests). Documentation addresses (RFC 3849), so
@@ -335,45 +349,50 @@ mod tests {
     /// refused loopback connect, well inside 10 s.)
     #[test]
     fn a_refusal_starts_the_next_attempt_at_once() {
-        let closed = TcpListener::bind("127.0.0.1:0")
-            .unwrap()
-            .local_addr()
-            .unwrap();
         let six = TcpListener::bind("127.0.0.1:0").unwrap();
         let v6 = a(&format!(
             "[2001:db8::1]:{}",
             six.local_addr().unwrap().port()
         ));
-        let s = race(
-            &[closed, v6],
-            Duration::from_secs(10),
-            Duration::from_secs(30),
-            net,
-        )
-        .unwrap();
-        assert_eq!(s.peer_addr().unwrap(), six.local_addr().unwrap());
+        for _ in 0..TRIES {
+            let closed = freed_port();
+            let s = race(
+                &[closed, v6],
+                Duration::from_secs(10),
+                Duration::from_secs(30),
+                net,
+            )
+            .unwrap();
+            if s.peer_addr().unwrap() == closed {
+                continue; // the freed port was handed to something else meanwhile: not a refusal, try another
+            }
+            assert_eq!(s.peer_addr().unwrap(), six.local_addr().unwrap());
+            return;
+        }
+        panic!("no freed port stayed closed in {TRIES} tries");
     }
 
     /// Both families down: the error names each address and how it ended, in the order tried. 5 s, not less: Windows
     /// retries a SYN that met a reset and takes 1-2 s to say "refused", which a shorter budget would read as silence.
     #[test]
     fn both_families_down_names_every_attempt() {
-        let closed = TcpListener::bind("127.0.0.1:0")
-            .unwrap()
-            .local_addr()
-            .unwrap();
-        let Err(tried) = race(
-            &[a("[2001:db8::dead]:443"), closed],
-            Duration::from_secs(5),
-            Duration::from_millis(50),
-            net,
-        ) else {
-            panic!("connected to nothing")
-        };
-        assert_eq!(
-            tried.to_string(),
-            format!("IPv6 [2001:db8::dead]:443 did not answer, IPv4 {closed} refused")
-        );
+        for _ in 0..TRIES {
+            let closed = freed_port();
+            let Err(tried) = race(
+                &[a("[2001:db8::dead]:443"), closed],
+                Duration::from_secs(5),
+                Duration::from_millis(50),
+                net,
+            ) else {
+                continue; // the freed port was handed to something else meanwhile and answered: try another
+            };
+            assert_eq!(
+                tried.to_string(),
+                format!("IPv6 [2001:db8::dead]:443 did not answer, IPv4 {closed} refused")
+            );
+            return;
+        }
+        panic!("no freed port stayed closed in {TRIES} tries");
     }
 
     #[test]
