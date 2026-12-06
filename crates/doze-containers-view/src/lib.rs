@@ -35,6 +35,7 @@ pub mod machine;
 pub mod needs;
 pub mod page;
 pub mod problem;
+pub mod pull;
 pub mod shelf;
 pub mod stock;
 pub mod text;
