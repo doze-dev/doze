@@ -13,16 +13,16 @@ exit 10
 stderr:
 | error[DZ0412]: {sandbox}/system/var/run/docker.sock belongs to Docker Desktop, which is running
 |   taking it would break Docker Desktop for every tool that uses it
-|   fix: quit Docker Desktop first, or use this shell only:
-|        eval "$(doze containers shell-init)"
+|   fix: turn off Docker Desktop's Settings › Advanced › "Allow the default Docker socket to be used"
+|        or use this shell only: eval "$(doze containers shell-init)"
 
 $ doze containers default --dry-run
 exit 10
 stderr:
 | error[DZ0412]: {sandbox}/system/var/run/docker.sock belongs to Docker Desktop, which is running
 |   taking it would break Docker Desktop for every tool that uses it
-|   fix: quit Docker Desktop first, or use this shell only:
-|        eval "$(doze containers shell-init)"
+|   fix: turn off Docker Desktop's Settings › Advanced › "Allow the default Docker socket to be used"
+|        or use this shell only: eval "$(doze containers shell-init)"
 
 $ doze containers doctor --quick
 exit 0

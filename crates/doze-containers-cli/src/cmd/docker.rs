@@ -7,6 +7,7 @@
 use super::Run;
 use crate::place::Place;
 use doze_containers_view::Os;
+use doze_containers_view::default::{self, Evidence, Installed};
 use doze_containers_view::docker::{
     self, CONTEXT, CONTEXT_DESCRIPTION, ContextState, DEFAULT_SOCKET, DefaultSocket, Docker, Holder,
 };
@@ -129,6 +130,31 @@ pub(crate) fn holder(path: &Path, ours: &Path) -> DefaultSocket {
         target: None,
         live,
     }
+}
+
+/// Whether `holder`'s runtime is still installed here: each thing its presence would show
+/// (`doze_containers_view::default::evidence`) is looked for, a system path through the host (a test's root), a
+/// home path under `HOME`, a command on `PATH`. A place that cannot be looked at (no `HOME`, no `PATH`) is said
+/// as not known, which counts as installed.
+pub(crate) fn installed(x: &Run<'_, '_>, holder: Holder) -> Installed {
+    let home = x.io.var("HOME").map(PathBuf::from);
+    let path = x.io.var("PATH");
+    let found: Vec<Option<bool>> = default::evidence(holder, Os::here())
+        .iter()
+        .map(|e| match e {
+            Evidence::System(p) => Some(exists(&x.io.host.system_file(p))),
+            Evidence::Home(p) => home.as_ref().map(|h| exists(&h.join(p))),
+            Evidence::Command(c) => path
+                .as_ref()
+                .map(|dirs| std::env::split_paths(dirs).any(|d| exists(&d.join(c)))),
+        })
+        .collect();
+    default::installed(&found)
+}
+
+/// Whether anything is at `p`, a dangling link included (a link left in a bin folder is still a trace).
+fn exists(p: &Path) -> bool {
+    std::fs::symlink_metadata(p).is_ok()
 }
 
 /// Everything said about Docker. `ask_version` runs `docker --version` (doctor's row), which nothing else needs.

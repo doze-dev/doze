@@ -1,9 +1,23 @@
 //! Becoming the machine's default Docker socket (`default`, `default --undo`): what is said before, after, and when
-//! it is refused. The socket is taken only when it is free; it never wrestles another runtime for it.
+//! it is refused. The socket is taken only when it is free or a leftover: it never wrestles another runtime for it.
+//!
+//! What is done is a table over three facts ([`decide`]): who the path names ([`Holder`], by where a link points),
+//! whether something answers on it, and whether that runtime is still installed ([`installed`]).
+//!
+//! | the default socket is | do |
+//! |---|---|
+//! | absent | take |
+//! | ours | nothing: it already points at this engine |
+//! | another runtime's, something answers | refuse, naming what stops that runtime claiming it |
+//! | another runtime's link, nothing answers, the runtime installed (or not known) | refuse: it would put it back |
+//! | another runtime's link, nothing answers, the runtime not installed | take the leftover, recording the link |
+//! | a real socket file, or a link of unknown origin, nothing answers | refuse: never guess |
+//!
+//! There is no force: a socket is never taken from an installed runtime.
 
 use crate::docker::{DefaultSocket, Holder};
 use crate::format::tilde;
-use crate::invocation::Invocation;
+use crate::invocation::{Invocation, Os};
 use crate::problem::{Problem, codes};
 use crate::text::{Line, Mark};
 
@@ -12,10 +26,16 @@ use crate::text::{Line, Mark};
 pub enum DefaultDid {
     /// It already points at this engine.
     AlreadyOurs,
-    /// It would be pointed here (`--dry-run`).
-    WouldTake,
+    /// It would be pointed here (`--dry-run`); `leftover` is the runtime whose dead link is there, if one is.
+    WouldTake {
+        /// The runtime, no longer installed, that left its link behind.
+        leftover: Option<Holder>,
+    },
     /// It was pointed here.
-    Took,
+    Took {
+        /// The runtime, no longer installed, that left its link behind.
+        leftover: Option<Holder>,
+    },
     /// It would be given back (`--undo --dry-run`).
     WouldGiveBack,
     /// It was given back; `was` is the link that was there before, if one was.
@@ -31,8 +51,8 @@ impl DefaultDid {
     pub const fn word(&self) -> &'static str {
         match self {
             DefaultDid::AlreadyOurs => "none",
-            DefaultDid::WouldTake => "take",
-            DefaultDid::Took => "took",
+            DefaultDid::WouldTake { .. } => "take",
+            DefaultDid::Took { .. } => "took",
             DefaultDid::WouldGiveBack => "give-back",
             DefaultDid::GaveBack { .. } => "gave-back",
         }
@@ -49,20 +69,34 @@ impl DefaultDid {
     ) -> Vec<Line> {
         let ours = tilde(ours, home);
         let undo = || Line::of("undo: ").cool(inv.cmd("default --undo"));
+        let left = |leftover: &Option<Holder>| {
+            leftover.map(|h| {
+                Line::new().dim(format!(
+                    "the link was left behind by {}, which is no longer installed",
+                    h.name()
+                ))
+            })
+        };
         match self {
             DefaultDid::AlreadyOurs => vec![
                 Mark::TICK
                     .line()
                     .text(format!("  {socket} already points at this engine")),
             ],
-            DefaultDid::WouldTake => vec![
-                Line::of(format!("would point {socket} at {ours}")).dim(" (one password)"),
-                undo(),
-            ],
-            DefaultDid::Took => vec![
-                Mark::TICK.line().text(format!("  {socket} → {ours}")),
-                undo(),
-            ],
+            DefaultDid::WouldTake { leftover } => {
+                let mut out = vec![
+                    Line::of(format!("would point {socket} at {ours}")).dim(" (one password)"),
+                ];
+                out.extend(left(leftover));
+                out.push(undo());
+                out
+            }
+            DefaultDid::Took { leftover } => {
+                let mut out = vec![Mark::TICK.line().text(format!("  {socket} → {ours}"))];
+                out.extend(left(leftover));
+                out.push(undo());
+                out
+            }
             DefaultDid::WouldGiveBack => {
                 vec![Line::of(format!("would give {socket} back as it was")).dim(" (one password)")]
             }
@@ -78,48 +112,184 @@ impl DefaultDid {
     }
 }
 
-/// Another runtime holds the default socket: refused, named, nothing changed.
+/// Whether a runtime is still installed on this machine, from what was looked for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Installed {
+    /// Something of it was found.
+    Yes,
+    /// Everything that would be there was looked for and none of it is.
+    No,
+    /// It could not be told (nothing is known to look for, or a place could not be looked at). Treated as
+    /// installed: when unsure, refuse.
+    Unknown,
+}
+
+/// One thing whose presence means a runtime is installed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Evidence {
+    /// A file or folder of the system (`/Applications/Docker.app`, a systemd unit).
+    System(&'static str),
+    /// A file or folder under the person's home (`Applications/Docker.app`, `.colima`).
+    Home(&'static str),
+    /// A program on the PATH (`colima`).
+    Command(&'static str),
+}
+
+/// What to look for to tell whether `holder` is installed. Empty for a holder that is not a runtime doze can name.
 #[must_use]
-pub fn held(s: &DefaultSocket, inv: &Invocation) -> Problem {
+pub fn evidence(holder: Holder, os: Os) -> &'static [Evidence] {
+    use Evidence::{Command, Home, System};
+    match (holder, os) {
+        (Holder::DockerDesktop, Os::Mac) => &[
+            System("/Applications/Docker.app"),
+            Home("Applications/Docker.app"),
+        ],
+        (Holder::DockerDesktop, Os::Linux) => &[
+            System("/opt/docker-desktop"),
+            System("/usr/lib/systemd/user/docker-desktop.service"),
+            Command("docker-desktop"),
+        ],
+        (Holder::OrbStack, _) => &[
+            System("/Applications/OrbStack.app"),
+            Home("Applications/OrbStack.app"),
+            Command("orbctl"),
+        ],
+        (Holder::Colima, _) => &[Command("colima"), Home(".colima")],
+        (Holder::RancherDesktop, Os::Mac) => &[
+            System("/Applications/Rancher Desktop.app"),
+            Home("Applications/Rancher Desktop.app"),
+            Command("rdctl"),
+        ],
+        (Holder::RancherDesktop, Os::Linux) => &[System("/opt/rancher-desktop"), Command("rdctl")],
+        (Holder::Podman, _) => &[
+            Command("podman"),
+            System("/Applications/Podman Desktop.app"),
+        ],
+        (Holder::Lima, _) => &[Command("limactl"), Home(".lima")],
+        (Holder::DockerEngine, _) => &[
+            System("/etc/systemd/system/docker.socket"),
+            System("/usr/lib/systemd/system/docker.socket"),
+            System("/lib/systemd/system/docker.socket"),
+            System("/usr/lib/systemd/system/docker.service"),
+            System("/lib/systemd/system/docker.service"),
+            Command("dockerd"),
+        ],
+        (Holder::None | Holder::Doze | Holder::Unknown, _) => &[],
+    }
+}
+
+/// Whether a runtime is installed, from what was found of its [`evidence`], in order: `Some(true)` found,
+/// `Some(false)` looked for and not there, `None` could not be looked at (no home, no PATH). Anything found
+/// means installed; only a full list of things not there means not installed.
+#[must_use]
+pub fn installed(found: &[Option<bool>]) -> Installed {
+    if found.contains(&Some(true)) {
+        Installed::Yes
+    } else if found.is_empty() || found.contains(&None) {
+        Installed::Unknown
+    } else {
+        Installed::No
+    }
+}
+
+/// Why the default socket is not taken.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refusal {
+    /// Something answers on it: a runtime is using it now.
+    Live,
+    /// Nothing answers, but the runtime it links to is installed (or cannot be told not to be): it would put the
+    /// link back when it starts, and the two would take turns.
+    WouldComeBack,
+    /// A real socket file, or a link doze cannot name the maker of, that nothing answers on: never guessed at.
+    UnknownOrigin,
+}
+
+/// What `default` does about the default socket as it stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Decision {
+    /// Point it here. `leftover` is the runtime whose dead link is replaced (and recorded, so `--undo` puts it
+    /// back exactly).
+    Take {
+        /// The runtime that left the link behind, when the path is not empty.
+        leftover: Option<Holder>,
+    },
+    /// Nothing: it already points at this engine.
+    AlreadyOurs,
+    /// Leave it as it is.
+    Refuse(Refusal),
+}
+
+/// The table: what to do, from who the path names, whether it is a link, whether something answers, and whether
+/// that runtime is installed. Deciding twice from the same facts decides the same.
+#[must_use]
+pub fn decide(s: &DefaultSocket, installed: Installed) -> Decision {
+    match s.holder {
+        Holder::None => Decision::Take { leftover: None },
+        Holder::Doze => Decision::AlreadyOurs,
+        _ if s.live => Decision::Refuse(Refusal::Live),
+        Holder::Unknown => Decision::Refuse(Refusal::UnknownOrigin),
+        // A real socket file names no one by where it points: its maker is a guess.
+        _ if s.target.is_none() => Decision::Refuse(Refusal::UnknownOrigin),
+        holder => match installed {
+            Installed::No => Decision::Take {
+                leftover: Some(holder),
+            },
+            Installed::Yes | Installed::Unknown => Decision::Refuse(Refusal::WouldComeBack),
+        },
+    }
+}
+
+/// What stops a runtime claiming the default socket: the real remedy (quitting it leaves its link, and the next
+/// try is refused again).
+#[must_use]
+pub fn remedy(holder: Holder) -> String {
+    match holder {
+        Holder::DockerDesktop => "turn off Docker Desktop's Settings › Advanced › \"Allow the default Docker socket to be used\"".to_owned(),
+        Holder::DockerEngine => "sudo systemctl disable --now docker.socket".to_owned(),
+        Holder::Unknown => "stop the program that made it from claiming the socket".to_owned(),
+        h => format!("stop {} from claiming the socket", h.name()),
+    }
+}
+
+/// The default socket is left as it is: refused, named, nothing changed, the remedy and the shell way offered.
+#[must_use]
+pub fn held(s: &DefaultSocket, why: Refusal, inv: &Invocation) -> Problem {
     let name = s.holder.name();
-    let shell = format!("eval \"$({})\"", inv.cmd("shell-init"));
-    if s.live {
-        return Problem::new(
+    let shell = format!(
+        "or use this shell only: eval \"$({})\"",
+        inv.cmd("shell-init")
+    );
+    let link = s
+        .target
+        .as_ref()
+        .map(|t| format!(" (a link to {t})"))
+        .unwrap_or_default();
+    match why {
+        Refusal::Live => Problem::new(
             codes::SOCKET_HELD,
             format!("{} belongs to {name}, which is running", s.path),
         )
         .note(format!(
             "taking it would break {name} for every tool that uses it"
         ))
+        .fix(format!("{}\n{shell}", remedy(s.holder))),
+        Refusal::WouldComeBack => Problem::new(
+            codes::SOCKET_HELD,
+            format!("{} belongs to {name}{link}", s.path),
+        )
+        .note(format!(
+            "nothing answers on it now, but {name} would put it back when it starts, and the two would take turns"
+        ))
+        .fix(format!("{}\n{shell}", remedy(s.holder))),
+        Refusal::UnknownOrigin => Problem::new(
+            codes::SOCKET_HELD,
+            format!("{} belongs to {name}{link}", s.path),
+        )
+        .note("nothing answers on it now, and doze cannot tell what made it")
         .fix(format!(
-            "quit {name} first, or use this shell only:\n{shell}"
-        ));
+            "stop the program that made it, or remove it yourself once you are sure nothing uses it\n{shell}"
+        )),
     }
-    let link = s
-        .target
-        .as_ref()
-        .map(|t| format!(" (a link to {t})"))
-        .unwrap_or_default();
-    let how = match s.holder {
-        Holder::DockerDesktop => {
-            "turn off Docker Desktop's Settings › Advanced › \"Allow the default Docker socket to be used\", or quit it for good"
-        }
-        Holder::DockerEngine => {
-            "stop and disable Docker Engine's socket: sudo systemctl disable --now docker.socket"
-        }
-        _ => {
-            "stop the program that made it, or remove the link yourself once you are sure nothing uses it"
-        }
-    };
-    Problem::new(
-        codes::SOCKET_HELD,
-        format!("{} belongs to {name}{link}", s.path),
-    )
-    .note(format!(
-        "nothing answers on it now, but {name} would put it back when it starts, and the two would take turns"
-    ))
-    .note(how)
-    .fix(format!("use this shell only: {shell}"))
 }
 
 /// On Linux a `docker.socket` unit means a Docker Engine owns the default socket, running or not.
@@ -129,9 +299,9 @@ pub fn unit_holds(unit: &str, socket: &str, inv: &Invocation) -> Problem {
         codes::SOCKET_HELD,
         format!("{socket} belongs to Docker Engine: its socket unit ({unit}) owns it"),
     )
-    .note("stop and disable it first: sudo systemctl disable --now docker.socket")
     .fix(format!(
-        "use this shell only: eval \"$({})\"",
+        "{}\nor use this shell only: eval \"$({})\"",
+        remedy(Holder::DockerEngine),
         inv.cmd("shell-init")
     ))
 }
@@ -166,89 +336,5 @@ pub fn no_longer_ours(now: &DefaultSocket, record: &str) -> Problem {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::docker::DEFAULT_SOCKET;
-
-    fn plain(lines: &[Line]) -> Vec<String> {
-        lines.iter().map(Line::plain).collect()
-    }
-
-    /// Board cli-13 (the dry run) and docker-05 (the take).
-    #[test]
-    fn the_dry_run_and_the_take_say_where_it_points_and_how_to_undo() {
-        let ours = "/Users/you/.doze/containers/run/docker.sock";
-        let home = Some("/Users/you");
-        let inv = Invocation::dzc();
-        assert_eq!(
-            plain(&DefaultDid::WouldTake.lines(DEFAULT_SOCKET, ours, home, &inv)),
-            [
-                "would point /var/run/docker.sock at ~/.doze/containers/run/docker.sock (one password)",
-                "undo: dzc default --undo",
-            ]
-        );
-        assert_eq!(
-            plain(&DefaultDid::Took.lines(DEFAULT_SOCKET, ours, home, &inv)),
-            [
-                "✓  /var/run/docker.sock → ~/.doze/containers/run/docker.sock",
-                "undo: dzc default --undo",
-            ]
-        );
-        assert_eq!(
-            plain(&DefaultDid::GaveBack { was: None }.lines(DEFAULT_SOCKET, ours, home, &inv)),
-            ["✓  /var/run/docker.sock: removed the link (nothing was there before)"]
-        );
-        assert_eq!(DefaultDid::WouldGiveBack.word(), "give-back");
-    }
-
-    /// Board cli-13: Docker Desktop holds it and is running.
-    #[test]
-    fn a_running_holder_is_named_and_the_shell_way_offered() {
-        let s = DefaultSocket {
-            path: DEFAULT_SOCKET.into(),
-            holder: Holder::DockerDesktop,
-            target: Some("/Users/you/.docker/run/docker.sock".into()),
-            live: true,
-        };
-        let p = held(&s, &Invocation::dzc());
-        assert_eq!(p.code.exit, 10);
-        assert_eq!(
-            p.message,
-            "/var/run/docker.sock belongs to Docker Desktop, which is running"
-        );
-        assert_eq!(
-            p.notes,
-            ["taking it would break Docker Desktop for every tool that uses it"]
-        );
-        assert_eq!(
-            p.fix.as_deref(),
-            Some("quit Docker Desktop first, or use this shell only:\neval \"$(dzc shell-init)\"")
-        );
-    }
-
-    /// A holder that is not answering is still not taken from: it would put the link back when it starts.
-    #[test]
-    fn a_holder_that_is_not_running_is_still_left_alone() {
-        let s = DefaultSocket {
-            path: DEFAULT_SOCKET.into(),
-            holder: Holder::DockerDesktop,
-            target: Some("/Users/me/.docker/run/docker.sock".into()),
-            live: false,
-        };
-        let p = held(&s, &Invocation::doze());
-        assert_eq!(
-            p.message,
-            "/var/run/docker.sock belongs to Docker Desktop (a link to /Users/me/.docker/run/docker.sock)"
-        );
-        assert!(p.notes[0].contains("the two would take turns"));
-        assert_eq!(
-            p.fix.as_deref(),
-            Some("use this shell only: eval \"$(doze containers shell-init)\"")
-        );
-        let gone = nothing_to_give_back(DEFAULT_SOCKET, &Invocation::dzc());
-        assert_eq!(
-            gone.fix.as_deref(),
-            Some("dzc status   (says who holds it now)")
-        );
-    }
-}
+#[path = "default_tests.rs"]
+mod tests;
