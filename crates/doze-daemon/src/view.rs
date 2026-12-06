@@ -25,8 +25,9 @@ pub struct Labels {
     pub env: std::collections::BTreeMap<String, String>,
     /// The client program its module declares (additive).
     pub client: String,
-    /// The client command, rendered for this instance (additive).
-    pub connect: Option<doze_control::ClientView>,
+    /// The client command, rendered for this instance at [`Labels::endpoint`] when the view is made (additive): binding
+    /// sets the endpoint after the labels are made, and the client dials where the view says it is.
+    pub connect: Option<ClientTemplate>,
     /// Where it really listens (its own address, or 127.0.0.1), when doze fronts it.
     pub bind: String,
     /// An app's own domains, and the https URL of the first (names on).
@@ -46,6 +47,23 @@ pub struct Labels {
     pub group: String,
 }
 
+/// A module's client for one instance, all but its address: its command, the connection URL (`{url}`, `{password}`)
+/// and the module's text attributes (`{region}`). `{host}` and `{port}` are filled from the endpoint the view says.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ClientTemplate {
+    pub cmd: doze_module_proto::msg::hints::ClientCommand,
+    pub url: String,
+    pub extras: std::collections::BTreeMap<String, String>,
+}
+
+/// The client `doze connect` runs on `l`'s instance, at the address the view says (`endpoint`), never the one the
+/// config declared before binding placed it.
+pub(crate) fn connect(l: &Labels) -> Option<doze_control::ClientView> {
+    l.connect
+        .as_ref()
+        .map(|t| crate::client::render(t, &l.endpoint))
+}
+
 /// Every declared instance, in the engine's (name) order.
 pub(crate) fn snapshot(
     e: &Engine,
@@ -60,6 +78,7 @@ pub(crate) fn snapshot(
 /// One instance.
 pub(crate) fn view(e: &Engine, i: &Instance, l: Option<&Labels>) -> InstanceView {
     let l = l.cloned().unwrap_or_default();
+    let connect = connect(&l);
     let task = e.is_task(&i.name).then(|| e.task_record(&i.name)).flatten();
     let disabled = i.off || l.paused;
     InstanceView {
@@ -96,7 +115,7 @@ pub(crate) fn view(e: &Engine, i: &Instance, l: Option<&Labels>) -> InstanceView
         env_var: l.env_var,
         env: l.env,
         client: l.client,
-        connect: l.connect,
+        connect,
         data_dir: e
             .stack()
             .cluster_dir(&i.name)
