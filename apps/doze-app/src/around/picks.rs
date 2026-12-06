@@ -61,6 +61,11 @@ pub(super) fn run(cx: &mut App, cmd: Cmd) {
             }
         }
         Cmd::Show(it) => show(cx, &it),
+        Cmd::Container(_) | Cmd::Engine => {
+            if let Some(h) = crate::app::open(cx) {
+                let _ = h.update(cx, |root, window, cx| root.open_containers(window, cx));
+            }
+        }
         Cmd::Bell => {
             if let Some(h) = crate::app::open(cx) {
                 let _ = h.update(cx, |root, window, cx| root.on_bell(&OpenBell, window, cx));

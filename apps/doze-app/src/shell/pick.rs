@@ -53,6 +53,7 @@ impl Root {
             }
             DoKind::Folder => self.pick_folder(false, cx),
             DoKind::App => self.app_command(&d.text, window, cx),
+            DoKind::Engine => self.engine_ask(&d.verb, &d.target, cx),
         }
     }
 
