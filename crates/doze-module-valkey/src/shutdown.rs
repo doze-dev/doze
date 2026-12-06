@@ -1,7 +1,7 @@
 //! How doze stops a valkey that keeps its data: `SHUTDOWN SAVE` over the server's own address, authenticated when it
 //! has a password, rather than SIGTERM alone. The server says no when it cannot save (a full disk, a folder it cannot
 //! write), so the failure is in the log with valkey's words, and the stop falls back to SIGTERM (which, with
-//! `--shutdown-on-sigterm save`, tries to save again) within the same grace. The 2026-11-28 larder valkey got SIGTERM,
+//! `--shutdown-on-sigterm save`, tries to save again) within the same grace. The 2026-11-28 market valkey got SIGTERM,
 //! had not saved 8 s later, and was killed with its keys.
 //!
 //! It runs as the module's own program (`<module> __shutdown-save <address> [<auth file>]`), the stop command of the

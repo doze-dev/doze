@@ -50,8 +50,8 @@ fn settled<'a>(
     (src, root, vcx)
 }
 
-fn larder(cx: &mut TestAppContext) -> (Source, Entity<Root>, &mut VisualTestContext) {
-    settled(cx, "larder")
+fn market(cx: &mut TestAppContext) -> (Source, Entity<Root>, &mut VisualTestContext) {
+    settled(cx, "market")
 }
 
 /// The dozing instance (a countdown that moves with time alone, else these tests prove nothing): its name, and what
@@ -66,7 +66,7 @@ fn dozing(root: &Entity<Root>, vcx: &mut VisualTestContext) -> (String, String) 
             .instances
             .iter()
             .find(|v| v.state == doze_display::State::Idle && v.idle_since.is_some())
-            .expect("larder has a dozing instance");
+            .expect("market has a dozing instance");
         let (said, _) = doze_display::coarse(|| doze_display::because(v, &snap, r.hub.now()));
         (v.name.clone(), said)
     })
@@ -118,7 +118,7 @@ fn watched(
 
 #[gpui::test]
 fn a_window_glanced_at_draws_only_when_its_words_change(cx: &mut TestAppContext) {
-    let (src, root, vcx) = larder(cx);
+    let (src, root, vcx) = market(cx);
     assert!(
         !vcx.update(|w, _| w.is_window_active()),
         "not the key window"
@@ -148,7 +148,7 @@ fn a_window_glanced_at_draws_only_when_its_words_change(cx: &mut TestAppContext)
 
 #[gpui::test]
 fn a_hidden_window_draws_nothing_and_catches_up_when_shown(cx: &mut TestAppContext) {
-    let (src, root, vcx) = larder(cx);
+    let (src, root, vcx) = market(cx);
     let before = dozing(&root, vcx).1;
     vcx.simulate_visibility_change(WindowVisibility::Hidden);
     vcx.run_until_parked();
@@ -172,7 +172,7 @@ fn a_hidden_window_draws_nothing_and_catches_up_when_shown(cx: &mut TestAppConte
 
 #[gpui::test]
 fn a_frozen_daemon_says_so_on_a_window_glanced_at_in_one_frame(cx: &mut TestAppContext) {
-    let (src, root, vcx) = settled(cx, "larder-stale");
+    let (src, root, vcx) = settled(cx, "market-stale");
     // The daemon went quiet when its script ended, two seconds ago: not old yet.
     assert_eq!(banner(&root, vcx), "", "fresh at first");
     let drawn = pass(&src, vcx, 10_000);
@@ -193,7 +193,7 @@ fn a_frozen_daemon_says_so_on_a_window_glanced_at_in_one_frame(cx: &mut TestAppC
 
 #[gpui::test]
 fn a_window_in_use_counts_down_to_the_second_and_to_the_minute_when_left(cx: &mut TestAppContext) {
-    let (src, root, vcx) = larder(cx);
+    let (src, root, vcx) = market(cx);
     // Glanced at: "sleeps in <1m" holds for the rest of the countdown.
     assert_eq!(pass(&src, vcx, 3_000), 0, "frames while glanced at");
     // A touch: the countdown to the second at once, then every second.
@@ -237,7 +237,7 @@ fn a_window_in_use_counts_down_to_the_second_and_to_the_minute_when_left(cx: &mu
 
 #[gpui::test]
 fn an_instance_page_reads_its_countdown_once_a_second_not_more(cx: &mut TestAppContext) {
-    let (src, root, vcx) = larder(cx);
+    let (src, root, vcx) = market(cx);
     let name = dozing(&root, vcx).0;
     vcx.update(|w, _| w.activate_window());
     vcx.update(|window, cx| root.update(cx, |r, cx| r.open_instance(&name, window, cx)));
@@ -252,7 +252,7 @@ fn an_instance_page_reads_its_countdown_once_a_second_not_more(cx: &mut TestAppC
 
 #[gpui::test]
 fn hands_off_keeps_a_persons_keys_and_pointer_out(cx: &mut TestAppContext) {
-    let (src, root, vcx) = larder(cx);
+    let (src, root, vcx) = market(cx);
     crate::handsoff::set();
     vcx.update(|_, cx| crate::handsoff::guard_keys(cx));
     vcx.update(|w, _| w.refresh());
@@ -282,7 +282,7 @@ fn hands_off_keeps_a_persons_keys_and_pointer_out(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn the_pointer_over_a_window_that_is_not_key_draws_nothing(cx: &mut TestAppContext) {
-    let (_src, root, vcx) = larder(cx);
+    let (_src, root, vcx) = market(cx);
     dozing(&root, vcx);
     let before = renders();
     for i in 0..20 {
@@ -301,7 +301,7 @@ fn the_pointer_over_a_window_that_is_not_key_draws_nothing(cx: &mut TestAppConte
 
 #[gpui::test]
 fn the_meters_stream_while_the_window_shows(cx: &mut TestAppContext) {
-    let (src, _root, vcx) = larder(cx);
+    let (src, _root, vcx) = market(cx);
     assert!(src.hub.visible(), "on screen, untouched: the meters come");
     vcx.update(|w, _| w.activate_window());
     vcx.run_until_parked();

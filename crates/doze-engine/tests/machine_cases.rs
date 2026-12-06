@@ -188,7 +188,7 @@ fn stops(fx: &[Effect]) -> Vec<String> {
         .collect()
 }
 
-/// The shutdown stops a consumer before its broker: the 2026-11-28 larder `down` stopped kafka with its consumers, and
+/// The shutdown stops a consumer before its broker: the 2026-11-28 market `down` stopped kafka with its consumers, and
 /// one of them waited on its goodbye to kafka for its whole grace, then was killed. What it needs goes once it is gone.
 #[test]
 fn the_shutdown_stops_dependants_before_what_they_need() {

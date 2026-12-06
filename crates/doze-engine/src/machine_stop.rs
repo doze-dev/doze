@@ -170,7 +170,7 @@ impl Machine {
     /// Stops everything, cancelling starts and restarts, dependants before what they need: an instance another one still
     /// holds (running, starting, or being stopped) is left for a later pass, made once that one is gone (the shutdown
     /// makes it itself; [`crate::Engine::stop_all`] calls again until quiet). A consumer that says goodbye to its broker
-    /// on SIGTERM must find the broker still there: stopped together, the 2026-11-28 larder `down` left one waiting out
+    /// on SIGTERM must find the broker still there: stopped together, the 2026-11-28 market `down` left one waiting out
     /// its whole grace, then killed. Needs that form a cycle (nothing free, nothing on its way out) are all stopped.
     pub fn stop_all(&mut self, cause: Cause) -> Vec<Effect> {
         // A start already being cancelled is on its way out: asking again would only cancel it twice.

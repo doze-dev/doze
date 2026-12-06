@@ -1,4 +1,4 @@
-stack = "larder"                          # root fields
+stack = "market"                          # root fields
 defaults { names = true }
 
 module postgres "db" { version = 18 }     # an engine from the doze registry

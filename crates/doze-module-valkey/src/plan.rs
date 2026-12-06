@@ -29,7 +29,7 @@ pub(crate) fn auth_conf(password: &str) -> String {
 }
 
 /// How long the server gets to exit once asked (module protocol 2.3): a snapshot of a large cache takes seconds, and
-/// the host's 8 s for an app killed larder's valkey before it had saved (2026-11-28).
+/// the host's 8 s for an app killed market's valkey before it had saved (2026-11-28).
 pub(crate) const STOP_GRACE_MS: u32 = 30_000;
 
 /// How doze asks it to stop: `SHUTDOWN SAVE` through this module's own program when it keeps its data

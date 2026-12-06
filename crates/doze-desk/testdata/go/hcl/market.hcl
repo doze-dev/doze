@@ -1,4 +1,4 @@
-# Larder — groceries at your door within the hour.
+# Market — groceries at your door within the hour.
 #
 # Seven services in Go, Python and TypeScript, a gateway and a web shop, on
 # Postgres, Redis, Kafka and AWS, all from this one file: no Docker, no
@@ -8,12 +8,12 @@
 #   doze task seed-catalog          once, to stock the shelves
 #   doze up --var names=false       on a machine without `doze dns-setup`
 
-stack = "larder"
+stack = "market"
 
 variable "names" {
   type        = bool
   default     = true
-  description = "Publish <service>.larder.doze names. Off binds everything on 127.0.0.1."
+  description = "Publish <service>.market.doze names. Off binds everything on 127.0.0.1."
 }
 
 defaults {
@@ -249,8 +249,8 @@ app "fulfilment" {
     ORDERS_URL       = app.orders.url
 
     # boto3 takes its credentials from the environment; doze's AWS accepts any.
-    AWS_ACCESS_KEY_ID     = "larder"
-    AWS_SECRET_ACCESS_KEY = "larder"
+    AWS_ACCESS_KEY_ID     = "market"
+    AWS_SECRET_ACCESS_KEY = "market"
     AWS_DEFAULT_REGION    = "eu-west-2"
   }
 }

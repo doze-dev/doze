@@ -4,7 +4,7 @@
 //! doze-app [FOLDER | doze://…] [--show NAME] [--menu-bar]      the app (a second launch hands these to the first)
 //! doze-app open [FOLDER | doze://…] [--show NAME]               hand over to the running app, or start it on its own
 //!          [--fixture NAME | --synth N]                         a fixture stack instead of the doze home (dev builds)
-//! doze-app shot --fixture larder --screen map --mode light --size 1280x800 --out x.png
+//! doze-app shot --fixture market --screen map --mode light --size 1280x800 --out x.png
 //!          [--select NAME] [--hover NAME] [--zoom Z] [--at X,Y] [--find TEXT] [--synth N] [--reduce-motion] [--wait MS]
 //!          --screen instance --select api [--tab logs|console:ID|last run] [--hold PORT]
 //!          --screen logs [--filter TEXT] [--find-mode] [--level 0-3]

@@ -323,7 +323,7 @@ fn removed_from_the_role_is_cleared(b: &Booted) {
     }
 }
 
-/// Larder's block: an instance named after the server's own database, its tables in a schema per service.
+/// Market's block: an instance named after the server's own database, its tables in a schema per service.
 const ADMIN: &str = r#"postgres "postgres" {
   version = 17
   role "identity" { password = "identity" }
@@ -355,7 +355,7 @@ async fn an_instance_named_postgres_converges_in_the_servers_own_database() {
             )),
             svc
         );
-        // Larder's migrations: the service's own role, on database postgres, an unqualified table.
+        // Market's migrations: the service's own role, on database postgres, an unqualified table.
         let made = format!("CREATE TABLE {svc}_t (v int); INSERT INTO {svc}_t VALUES (1)");
         sql(&b, svc, "postgres", &made).unwrap();
         assert_eq!(
@@ -389,11 +389,11 @@ async fn an_instance_named_postgres_converges_in_the_servers_own_database() {
     // Its owner and comment follow the block.
     let owned = ADMIN.replacen(
         "version = 17\n",
-        "version = 17\n  owner = \"identity\"\n  comment = \"larder\"\n",
+        "version = 17\n  owner = \"identity\"\n  comment = \"market\"\n",
         1,
     );
     assert!(reconverge(&b, &on_build(&h, &owned)).await.is_empty());
-    assert_eq!(q(STATE), "identity|true|larder");
+    assert_eq!(q(STATE), "identity|true|market");
     assert_eq!(q("SELECT count(*) FROM identity.identity_t"), "1");
     destroyed_gives_the_database_back(&b, &on_build(&h, &owned)).await;
     graceful(&b.stop(Duration::from_secs(20)).await);

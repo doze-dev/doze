@@ -172,12 +172,12 @@ fn a_stack_holding_it_is_named() {
     let home = tempfile::tempdir().unwrap();
     record(home.path(), netd.pid(), netd.start_secs(), UP);
     stack(home.path(), "shop", "/w/shop/doze.hcl", me + 1);
-    stack(home.path(), "larder", "/w/larder/doze.hcl", me);
+    stack(home.path(), "market", "/w/market/doze.hcl", me);
     let c = resolver(home.path(), &holder("doze", me));
     assert_eq!(c.state, State::Warn, "{}", c.detail);
     assert!(
         c.detail
-            .contains("restart the stack larder (/w/larder/doze.hcl) (doze down, then doze up)"),
+            .contains("restart the stack market (/w/market/doze.hcl) (doze down, then doze up)"),
         "{}",
         c.detail
     );

@@ -1,4 +1,4 @@
-//! The oracle: the Go map (`internal/desk/view/flow.go`) laid out the Larder and shop fixtures and
+//! The oracle: the Go map (`internal/desk/view/flow.go`) laid out the Market and shop fixtures and
 //! two hundred generated stacks (cycles, failed and running tasks, long names, wide bands), and
 //! wrote what it placed to `data/go-flow.json`. Small stacks must come out the same here, card for
 //! card and line for line: positions, chips, captions, every path's SVG data, the detail's place.
@@ -265,17 +265,17 @@ fn small_stacks_come_out_as_the_go_map_draws_them() {
     );
 }
 
-/// TestLarderMap's own checks, kept readable: the board's places and the counts.
+/// TestMarketMap's own checks, kept readable: the board's places and the counts.
 #[test]
-fn larder_matches_the_board() {
+fn market_matches_the_board() {
     let raw = std::fs::read_to_string(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/tests/data/go-flow.json"
     ))
     .unwrap();
     let cases: Vec<Case> = serde_json::from_str(&raw).unwrap();
-    let larder = cases.iter().find(|c| c.name == "larder").unwrap();
-    let l = layout(&instances(larder), &Options::default());
+    let market = cases.iter().find(|c| c.name == "market").unwrap();
+    let l = layout(&instances(market), &Options::default());
     let at = |n: &str| l.card(l.card_named(n).unwrap()).unwrap().rect;
     for (n, x, y, w) in [
         ("storefront", 24., 192., 214.),

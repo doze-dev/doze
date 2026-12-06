@@ -169,6 +169,6 @@ async fn refused_at_their_line() {
         .unwrap();
     // Named after the server's own database, as Go allowed: roles, schemas, its owner and comment, and the encoding it
     // has.
-    let larder = "  encoding = \"UTF8\"\n  owner = \"identity\"\n  comment = \"c\"\n  role \"identity\" { password = \"identity\" }\n  schema \"identity\" { owner = \"identity\" }\n";
-    m.decode(&decode("postgres", larder)).await.unwrap();
+    let market = "  encoding = \"UTF8\"\n  owner = \"identity\"\n  comment = \"c\"\n  role \"identity\" { password = \"identity\" }\n  schema \"identity\" { owner = \"identity\" }\n";
+    m.decode(&decode("postgres", market)).await.unwrap();
 }

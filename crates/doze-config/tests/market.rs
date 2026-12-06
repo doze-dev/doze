@@ -1,8 +1,8 @@
-//! doze-examples/larder's doze.hcl (the oracle corpus holds it as `875f9a5b61.hcl`) loaded into a
+//! doze-examples/market's doze.hcl (the oracle corpus holds it as `875f9a5b61.hcl`) loaded into a
 //! running engine under a temporary home, and woken.
 //!
-//! Larder's apps run `go run`, `uv` and `bun`, and its tasks wait for engine phase E2; so a probe
-//! app is added beside it (a sibling `*.doze.hcl`, merged as doze merges them) that needs larder's
+//! Market's apps run `go run`, `uv` and `bun`, and its tasks wait for engine phase E2; so a probe
+//! app is added beside it (a sibling `*.doze.hcl`, merged as doze merges them) that needs market's
 //! Redis. Waking the probe wakes Redis first, through a module stand-in's plan, and the probe's
 //! environment shows what the config wired: Redis's address and doze's CA variables.
 
@@ -72,7 +72,7 @@ impl Planner for StandIn {
     }
 }
 
-fn larder_source() -> String {
+fn market_source() -> String {
     let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata/oracle/files/875f9a5b61.hcl");
     std::fs::read_to_string(p).unwrap()
 }
@@ -97,13 +97,13 @@ async fn eventually(limit: Duration, f: impl Fn() -> bool) -> bool {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn larder_runs_in_the_engine() {
+async fn market_runs_in_the_engine() {
     let root =
-        Temp(std::env::temp_dir().join(format!("doze-config-larder-{}", std::process::id())));
-    let (project, home) = (root.0.join("larder"), root.0.join("home"));
+        Temp(std::env::temp_dir().join(format!("doze-config-market-{}", std::process::id())));
+    let (project, home) = (root.0.join("market"), root.0.join("home"));
     std::fs::create_dir_all(&project).unwrap();
     std::fs::create_dir_all(&home).unwrap();
-    std::fs::write(project.join("doze.hcl"), larder_source()).unwrap();
+    std::fs::write(project.join("doze.hcl"), market_source()).unwrap();
     std::fs::write(project.join("probe.doze.hcl"), PROBE).unwrap();
 
     let host = OracleHost {
@@ -119,7 +119,7 @@ async fn larder_runs_in_the_engine() {
         version: "dev".into(),
     };
     let cfg = load("doze.hcl", &opts).unwrap();
-    assert_eq!(cfg.stack(), "larder");
+    assert_eq!(cfg.stack(), "market");
     assert!(cfg.data_dir.starts_with(home.to_string_lossy().as_ref()));
 
     let planner = |i: &Instance| -> Arc<dyn Planner> { Arc::new(StandIn { port: i.port }) };
@@ -188,7 +188,7 @@ async fn larder_runs_in_the_engine() {
     e.shutdown().await;
 }
 
-/// Every enabled block is an engine service, larder's tasks as tasks.
+/// Every enabled block is an engine service, market's tasks as tasks.
 fn every_block_runs(cfg: &doze_config::model::Config, stack: &doze_engine::stack::Stack) {
     let enabled = cfg.instances.iter().filter(|i| i.enabled).count();
     assert_eq!(
@@ -201,5 +201,5 @@ fn every_block_runs(cfg: &doze_config::model::Config, stack: &doze_engine::stack
         .iter()
         .filter(|s| matches!(s.kind, doze_engine::stack::Kind::Task(_)))
         .count();
-    assert_eq!(tasks, cfg.tasks.len(), "larder's tasks are tasks");
+    assert_eq!(tasks, cfg.tasks.len(), "market's tasks are tasks");
 }

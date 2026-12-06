@@ -114,7 +114,7 @@ func TestZZOracleDump(t *testing.T) {
 	add := func(name string, rows []display.Row) {
 		cases = append(cases, oracleCase{Name: name, In: toOracle(rows), Map: mapOf(rows, epoch)})
 	}
-	add("larder", larderRows())
+	add("market", marketRows())
 	add("shop", display.Rows(control.Snapshot{Instances: fixture.Shop(epoch).Snap.Instances}))
 	rng := rand.New(rand.NewSource(7))
 	for i := 0; i < 400; i++ {
@@ -187,7 +187,7 @@ func TestZZOracleSlim(t *testing.T) {
 	add := func(name string, rows []display.Row) {
 		cases = append(cases, slimCase{Name: name, In: toOracle(rows), Map: slim(mapOf(rows, epoch))})
 	}
-	add("larder", larderRows())
+	add("market", marketRows())
 	add("shop", display.Rows(control.Snapshot{Instances: fixture.Shop(epoch).Snap.Instances}))
 	rng := rand.New(rand.NewSource(7))
 	for i := 0; i < 200; i++ {

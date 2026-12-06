@@ -377,13 +377,13 @@ mod tests {
             Some("COMMENT ON DATABASE \"app\" IS NULL")
         );
         s.owner = Some("identity".into());
-        s.comment = Some("larder".into());
+        s.comment = Some("market".into());
         assert_eq!(
             alter_database(ADMIN, &s),
             [
                 "ALTER DATABASE \"postgres\" OWNER TO \"identity\"",
                 "ALTER DATABASE \"postgres\" WITH ALLOW_CONNECTIONS true CONNECTION LIMIT -1 IS_TEMPLATE false",
-                "COMMENT ON DATABASE \"postgres\" IS 'larder'",
+                "COMMENT ON DATABASE \"postgres\" IS 'market'",
             ]
         );
         s.allow_connections = false;

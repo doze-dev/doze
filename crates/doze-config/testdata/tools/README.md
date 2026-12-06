@@ -7,7 +7,7 @@
 - doze's `examples/*/doze.hcl` (1);
 - Go raw strings from every other `*_test.go` in the doze checkout (root package, `cmd/doze`, `internal/*`, `engine/*`, `test/*`; 32, `from` = `doze/<path>`). These pass a stricter filter that drops Go code, JSON, shell and prose. Some are Go format templates (`port = %d`) and are kept as written; Go refuses them;
 - every `hcl`/`terraform` fence in doze-website's `src` content files (`from` = `doze-website/<path>`). All of them are already in doze's in-repo website copy, so this source adds no new files today;
-- every `doze.hcl` and `*.doze.hcl` under doze-examples (`from` = `doze-examples/larder`; 1).
+- every `doze.hcl` and `*.doze.hcl` under doze-examples (`from` = `doze-examples/market`; 1).
 
 All sources must mention `module`, `app`, `service`, `task`, `stack`, `variable` or `locals`. The first 224 entries are the original corpus with the same ids and `from`.
 

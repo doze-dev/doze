@@ -2,7 +2,7 @@
 //! this test program run as `doze __daemon` (and its downloads as `doze __fetch`), the valkey module comes from a
 //! registry signed here, valkey itself (`DOZE_VALKEY_BINDIR`, from doze-binaries) from a mirror on disk. The server's
 //! log says it saved on its way out because doze asked it to (`SHUTDOWN SAVE`), and nothing was killed. The
-//! 2026-11-28 larder valkey got SIGTERM at `down`, had not saved 8 s later, and was killed with its keys.
+//! 2026-11-28 market valkey got SIGTERM at `down`, had not saved 8 s later, and was killed with its keys.
 //!
 //! A test of its own (`harness = false`): the program must answer `__daemon` and `__fetch` as `doze` does. Without the
 //! valkey build it skips, unless `DOZE_ACCEPTANCE=1` says a skip is a failure (as the module's acceptance tests do).

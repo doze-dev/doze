@@ -13,7 +13,7 @@
 //! {"answer":{"op":"value","instance":"db","panel":"t","key":"orders","response":{…}}}  a canned answer (blocks)
 //! ```
 //!
-//! The scripts of the Go fixture hubs (shop, crash, modules, larder, …) were captured from Go's own
+//! The scripts of the Go fixture hubs (shop, crash, modules, market, …) were captured from Go's own
 //! `internal/control/fixture` and are in `testdata/go/scripts`.
 
 use crate::{ChangeView, Frame, LogFrame, Response, codec};

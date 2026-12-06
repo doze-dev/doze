@@ -1,4 +1,4 @@
-stack = "larder"
+stack = "market"
 
 app "catalog" {                        # your code
   run   = "go run ./services/catalog"

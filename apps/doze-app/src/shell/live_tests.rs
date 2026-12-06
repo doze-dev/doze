@@ -42,7 +42,7 @@ fn vitals(root: &Entity<Root>, vcx: &mut VisualTestContext) -> String {
 fn a_window_glanced_at_on_a_live_stack_draws_twice_a_minute_and_still_moves(
     cx: &mut TestAppContext,
 ) {
-    let (src, root, vcx) = window(cx, "larder");
+    let (src, root, vcx) = window(cx, "market");
     live(&src, vcx, 0, 5);
     let start = vitals(&root, vcx);
     // Three minutes of a stack that never sits still.
@@ -61,7 +61,7 @@ fn a_window_glanced_at_on_a_live_stack_draws_twice_a_minute_and_still_moves(
 
 #[gpui::test]
 fn a_service_page_on_a_live_stack_draws_twice_a_minute(cx: &mut TestAppContext) {
-    let (src, root, vcx) = window(cx, "larder");
+    let (src, root, vcx) = window(cx, "market");
     vcx.update(|window, cx| {
         root.update(cx, |r, cx| {
             let name = r.hub.stack(r.key().unwrap()).unwrap().instances[0]
@@ -79,7 +79,7 @@ fn a_service_page_on_a_live_stack_draws_twice_a_minute(cx: &mut TestAppContext) 
 
 #[gpui::test]
 fn a_hidden_window_on_a_live_stack_draws_nothing(cx: &mut TestAppContext) {
-    let (src, _root, vcx) = window(cx, "larder");
+    let (src, _root, vcx) = window(cx, "market");
     live(&src, vcx, 0, 5);
     vcx.simulate_visibility_change(gpui::WindowVisibility::Hidden);
     vcx.run_until_parked();

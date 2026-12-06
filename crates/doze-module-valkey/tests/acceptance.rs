@@ -56,7 +56,7 @@ fn graceful(stops: &Stops) {
 }
 
 /// Stops it the way doze does and checks it saved on its way out because doze asked it to (`SHUTDOWN SAVE`, the
-/// module's stop command), not because of SIGTERM: the 2026-11-28 larder valkey got SIGTERM and was killed unsaved.
+/// module's stop command), not because of SIGTERM: the 2026-11-28 market valkey got SIGTERM and was killed unsaved.
 async fn saved_on_its_way_out(b: Booted) {
     let (stops, log) = b.stop_logged(Duration::from_secs(30)).await;
     graceful(&stops);
