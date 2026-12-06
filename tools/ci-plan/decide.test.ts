@@ -1,8 +1,10 @@
-// The planner's rules, on a small made-up workspace: core <- kafka-wire <- doze-kafka, core <- aws-core <- doze-aws, an app
-// on core, doze-cli on core, and kafka-console with a dev-dependency on doze-cli.
+// The planner's rules, on a small made-up workspace: doze-core under everything; doze-hcl <- doze-config <- doze-cli <- the
+// app; doze-names <- doze-cli; doze-desk on core with a dev-dependency on doze-cli. Fuzzed: doze-hcl, doze-config, and
+// doze-names, whose fuzz manifest also names doze-hcl (a crate doze-names itself does not reach).
 import { describe, expect, test } from "bun:test";
-import { type Change, decide, testOnly } from "./decide";
+import { type Change, cfgIsTest, decide, testOnly } from "./decide";
 import { lockChanges, parseLock, workspace } from "./graph";
+import { classifyRootManifest, DIFF } from "./plan";
 
 const LOCK = `
 version = 4
@@ -11,29 +13,25 @@ name = "doze-core"
 version = "0.0.0"
 dependencies = ["serde"]
 [[package]]
-name = "kafka-wire"
+name = "doze-hcl"
+version = "0.0.0"
+dependencies = ["doze-core"]
+[[package]]
+name = "doze-config"
+version = "0.0.0"
+dependencies = ["doze-hcl"]
+[[package]]
+name = "doze-names"
 version = "0.0.0"
 dependencies = ["doze-core", "bytes"]
 [[package]]
-name = "kafka-console"
-version = "0.0.0"
-dependencies = ["kafka-wire", "doze-cli"]
-[[package]]
-name = "doze-kafka"
-version = "0.0.0"
-dependencies = ["kafka-wire", "kafka-console"]
-[[package]]
-name = "aws-core"
-version = "0.0.0"
-dependencies = ["doze-core"]
-[[package]]
-name = "doze-aws"
-version = "0.0.0"
-dependencies = ["aws-core"]
-[[package]]
 name = "doze-cli"
 version = "0.0.0"
-dependencies = ["doze-core"]
+dependencies = ["doze-config", "doze-names"]
+[[package]]
+name = "doze-desk"
+version = "0.0.0"
+dependencies = ["doze-core", "doze-cli"]
 [[package]]
 name = "doze-app"
 version = "0.0.0"
@@ -53,31 +51,32 @@ const manifest = (name: string, deps: string[] = [], dev: string[] = []) =>
   `[package]\nname = "${name}"\n[dependencies]\n${deps.map((d) => `${d} = { path = "../${d}" }`).join("\n")}\n[dev-dependencies]\n${dev.map((d) => `${d} = { path = "../${d}" }`).join("\n")}\n`;
 const MANIFESTS = new Map([
   ["crates/doze-core", manifest("doze-core")],
-  ["crates/kafka-wire", manifest("kafka-wire", ["doze-core"])],
-  ["crates/kafka-console", manifest("kafka-console", ["kafka-wire"], ["doze-cli"])],
-  ["crates/doze-kafka", manifest("doze-kafka", ["kafka-wire", "kafka-console"])],
-  ["crates/aws-core", manifest("aws-core", ["doze-core"])],
-  ["crates/doze-aws", manifest("doze-aws", ["aws-core"])],
-  ["crates/doze-cli", manifest("doze-cli", ["doze-core"])],
+  ["crates/doze-hcl", manifest("doze-hcl", ["doze-core"])],
+  ["crates/doze-config", manifest("doze-config", ["doze-hcl"])],
+  ["crates/doze-names", manifest("doze-names", ["doze-core"])],
+  ["crates/doze-cli", manifest("doze-cli", ["doze-config", "doze-names"])],
+  ["crates/doze-desk", manifest("doze-desk", ["doze-core"], ["doze-cli"])],
   ["apps/doze-app", manifest("doze-app", ["doze-cli"])],
 ]);
 const ws = workspace(parseLock(LOCK), MANIFESTS);
+const FUZZ = ["doze-config", "doze-hcl", "doze-names"];
+const FUZZ_DEPS = { "doze-config": ["doze-config", "doze-hcl"], "doze-hcl": ["doze-hcl"], "doze-names": ["doze-names", "doze-hcl"] };
 const plan = (files: string[], more: Partial<Change> = {}) =>
-  decide(ws, ["kafka-wire", "doze-cli"], { files, lockMembers: new Set(), lockChanged: false, rootManifest: { kind: "none" }, ...more });
+  decide(ws, FUZZ, { files, lockMembers: new Set(), lockChanged: false, rootManifest: { kind: "none" }, ...more });
 const ran = (p: ReturnType<typeof plan>) => Object.entries(p.jobs).filter(([, j]) => j.run).map(([n]) => n).sort();
 
 describe("the graph", () => {
   test("reverse dependencies include dev-dependencies, transitively", () => {
-    expect([...(ws.rdeps.get("doze-cli") ?? [])].sort()).toEqual(["doze-app", "doze-kafka", "kafka-console"]);
+    expect([...(ws.rdeps.get("doze-cli") ?? [])].sort()).toEqual(["doze-app", "doze-desk"]);
   });
   test("the shipped build leaves dev-dependencies out", () => {
-    expect([...(ws.builds.get("kafka-console") ?? [])]).toEqual(["kafka-wire"]);
+    expect([...(ws.builds.get("doze-desk") ?? [])]).toEqual(["doze-core"]);
   });
 });
 
 describe("what runs", () => {
   test("docs alone run nothing", () => {
-    const p = plan(["docs/kafka/lab.md", "README.md"]);
+    const p = plan(["docs/port/core/PLAN.md", "README.md"]);
     expect(p.full).toBe(false);
     expect(ran(p)).toEqual([]);
   });
@@ -95,51 +94,22 @@ describe("what runs", () => {
 
   test("a core source change reaches every dependent", () => {
     const p = plan(["crates/doze-core/src/lib.rs"]);
-    expect(p.crates).toEqual(["aws-core", "doze-app", "doze-aws", "doze-cli", "doze-core", "doze-kafka", "kafka-console", "kafka-wire"]);
+    expect(p.crates).toEqual(["doze-app", "doze-cli", "doze-config", "doze-core", "doze-desk", "doze-hcl", "doze-names"]);
     expect(p.jobs["macos-app"].run).toBe(true);
-    expect(p.jobs["weight-kafka"].run).toBe(true);
+    expect(p.jobs["weight-doze"].run).toBe(true);
   });
 
   test("a test-only change retests its crate alone", () => {
     const p = plan(["crates/doze-core/tests/it.rs", "crates/doze-core/src/x/tests.rs"]);
     expect(p.crates).toEqual(["doze-core"]);
-    expect(p.jobs["weight-kafka"].run).toBe(false);
+    expect(p.jobs["weight-doze"].run).toBe(false);
     expect(p.jobs["macos-app"].run).toBe(false);
   });
 
-  test("doze-cli reaches kafka-console's tests but not doze-kafka's shipped build", () => {
-    const p = plan(["crates/doze-cli/src/lib.rs"]);
-    expect(p.crates).toContain("kafka-console");
-    expect(p.jobs["weight-doze"].run).toBe(true);
-    expect(p.jobs["weight-kafka"].run).toBe(false);
-  });
-
-  test("a kafka change runs the kafka jobs, not the app, aws or the browser tests", () => {
-    const p = plan(["crates/kafka-wire/src/lib.rs"]);
-    expect(p.crates).toEqual(["doze-kafka", "kafka-console", "kafka-wire"]);
-    expect(p.jobs["macos-app"].run).toBe(false);
-    expect(p.jobs["weight-aws"].run).toBe(false);
-    expect(p.jobs["console-e2e"].run).toBe(false);
-    expect(p.jobs["weight-kafka"].run).toBe(true);
-    expect(p.fuzz).toEqual(["kafka-wire"]);
-  });
-
-  test("web/ reaches kafka-console and the web job", () => {
-    const p = plan(["web/src/pages/lab/rule-sheet.tsx"]);
-    expect(p.jobs.web.run).toBe(true);
-    expect(p.crates).toEqual(["doze-kafka", "kafka-console"]);
-    expect(p.jobs["console-check"].run).toBe(false);
-  });
-
-  test("an aws crate runs the browser tests; core alone does not", () => {
-    expect(plan(["crates/aws-core/src/lib.rs"]).jobs["console-e2e"].run).toBe(true);
-    expect(plan(["crates/doze-core/src/lib.rs"]).jobs["console-e2e"].run).toBe(false);
-  });
-
-  test("a fuzz target's change runs that crate's fuzzing, not its tests", () => {
-    const p = plan(["crates/kafka-wire/fuzz/fuzz_targets/frame.rs"]);
-    expect(p.fuzz).toEqual(["kafka-wire"]);
-    expect(p.crates).toEqual([]);
+  test("doze-desk reaches its own tests, not doze-cli's shipped build", () => {
+    const p = plan(["crates/doze-desk/src/lib.rs"]);
+    expect(p.crates).toEqual(["doze-desk"]);
+    expect(p.jobs["weight-doze"].run).toBe(false);
   });
 
   test("a CI script runs its own jobs over every crate, not everything", () => {
@@ -147,13 +117,12 @@ describe("what runs", () => {
     expect(p.full).toBe(false);
     expect(p.wide).toEqual(["check", "macos-check"]);
     expect(p.jobs.check.run).toBe(true);
-    expect(p.check.sim && p.check.codegen).toBe(true);
+    expect(p.check.themes && p.check.tools).toBe(true);
     expect(p.jobs["macos-app"].run).toBe(false);
   });
 
-  test("the weight limits run the weight jobs only", () => {
-    const p = plan(["xtask/weight-limits.txt"]);
-    expect(ran(p)).toEqual(["weight-aws", "weight-doze", "weight-kafka"]);
+  test("the weight limits run the weight job only", () => {
+    expect(ran(plan(["xtask/weight-limits.txt"]))).toEqual(["weight-doze"]);
   });
 
   test("a third-party package update reaches the members that use it", () => {
@@ -161,21 +130,78 @@ describe("what runs", () => {
     const head = parseLock(LOCK.replace('checksum = "bb"', 'checksum = "bc"'));
     const lc = lockChanges(base, head);
     expect(lc.packages).toEqual(["bytes@1.0.0"]);
-    expect([...lc.members].sort()).toEqual(["doze-kafka", "kafka-console", "kafka-wire"]);
+    expect([...lc.members].sort()).toEqual(["doze-app", "doze-cli", "doze-desk", "doze-names"]);
     const p = plan(["Cargo.lock"], { lockMembers: lc.members, lockChanged: true });
     expect(p.jobs["supply-chain"].run).toBe(true);
-    expect(p.jobs["macos-app"].run).toBe(false);
+    expect(p.crates).toContain("doze-names");
   });
 
-  test("the root manifest beyond dependencies and release profiles runs everything", () => {
+  test("a crate's testdata reaches doze-config's scan of every testdata folder", () => {
+    expect(plan(["crates/doze-names/testdata/x.json"]).crates).toContain("doze-config");
+  });
+
+  test("machine scripts and install.sh run nothing", () => {
+    const p = plan(["scripts/names-e2e-darwin.sh", "scripts/install.sh"]);
+    expect(p.full).toBe(false);
+    expect(ran(p)).toEqual([]);
+  });
+});
+
+describe("the root manifest", () => {
+  const base = `[workspace]\nmembers = ["crates/*"]\n[profile.release]\nlto = "fat"\n[profile.release-doze]\ninherits = "release"\nopt-level = "z"\n[profile.release-app]\ninherits = "release"\nopt-level = "z"\n`;
+  test("beyond its release profiles it runs everything", () => {
     expect(plan(["Cargo.toml"], { rootManifest: { kind: "other" } }).full).toBe(true);
-    expect(plan(["Cargo.toml"], { rootManifest: { kind: "profile" } }).jobs["weight-kafka"].run).toBe(true);
+    expect(classifyRootManifest(base, base.replace('members = ["crates/*"]', 'members = ["crates/*", "xtask"]')).kind).toBe("other");
   });
+  test("a [workspace.dependencies] edit runs everything (a feature there changes every user)", () => {
+    const a = `${base}[workspace.dependencies]\ntokio = { version = "1", features = ["rt"] }\n`;
+    const b = `${base}[workspace.dependencies]\ntokio = { version = "1" }\n`;
+    expect(classifyRootManifest(a, b).kind).toBe("other");
+  });
+  test("each release profile reaches the jobs built in it (and supply-chain, as every Cargo.toml change does), no more", () => {
+    const jobs = (p: ReturnType<typeof plan>) => ran(p).filter((n) => n !== "supply-chain");
+    expect(classifyRootManifest(base, base.replace('[profile.release-app]\ninherits = "release"\nopt-level = "z"', '[profile.release-app]\ninherits = "release"\nopt-level = "s"'))).toEqual({ kind: "profile", profiles: ["release-app"] });
+    expect(jobs(plan(["Cargo.toml"], { rootManifest: { kind: "profile", profiles: ["release-app"] } }))).toEqual(["macos-app"]);
+    expect(jobs(plan(["Cargo.toml"], { rootManifest: { kind: "profile", profiles: ["release-doze"] } }))).toEqual(["weight-doze"]);
+    expect(jobs(plan(["Cargo.toml"], { rootManifest: { kind: "profile", profiles: ["release"] } }))).toEqual(["macos-app", "weight-doze"]);
+  });
+  test("a profile it does not know is not a release profile it can place", () => {
+    expect(classifyRootManifest(base, `${base}[profile.release-new]\ninherits = "release"\n`).kind).toBe("other");
+  });
+});
 
-  test("a crate's testdata reaches doze-config's scan of every testdata folder (when it exists)", () => {
-    // doze-config is not in this small workspace: the rule names a member that is absent, and nothing breaks.
-    expect(plan(["crates/kafka-wire/testdata/x.json"]).crates).toEqual(["kafka-wire"]);
+describe("fuzzing", () => {
+  test("a change only inside a fuzz folder runs that crate's fuzzing, and check with no crate", () => {
+    const p = plan(["crates/doze-hcl/fuzz/fuzz_targets/parse.rs"]);
+    expect(p.fuzz).toEqual(["doze-hcl"]);
+    expect(p.crates).toEqual([]);
+    expect(p.jobs.check.run).toBe(true);
+    expect(p.checkScope).toBe("none");
   });
+  test("a crate a fuzz manifest names runs that fuzzing, though the fuzzed crate does not depend on it", () => {
+    const p = plan(["crates/doze-hcl/src/lib.rs"], { fuzzDeps: FUZZ_DEPS });
+    expect(p.crates).not.toContain("doze-names");
+    expect(p.fuzz).toEqual(["doze-config", "doze-hcl", "doze-names"]);
+  });
+});
+
+describe("renames", () => {
+  test("the diff lists a moved file at both paths", () => {
+    expect(DIFF).toContain("--no-renames");
+  });
+});
+
+describe("cfgIsTest", () => {
+  for (const [attrs, want] of [
+    ["#[cfg(test)]", true],
+    ["#[cfg(all(test, unix))]", true],
+    ['#[cfg(test)]\n#[path = "x_tests.rs"]', true],
+    ['#[cfg(feature = "test-support")]', false],
+    ["#[cfg(not(test))]", false],
+    ['#[cfg(any(test, feature = "x"))]', false],
+    ["", false],
+  ] as const)
+    test(`${JSON.stringify(attrs)}: ${want}`, () => expect(cfgIsTest(attrs)).toBe(want));
 });
 
 describe("testOnly", () => {

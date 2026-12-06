@@ -1,6 +1,6 @@
 # ci-plan: what CI runs for a change
 
-CI does not run the same 27 jobs for every change. The `plan` job in `.github/workflows/ci.yml` reads what the change
+CI does not run every job for every change. The `plan` job in `.github/workflows/ci.yml` reads what the change
 touches and runs the jobs that change can reach. The job's summary shows a table of every job and why it runs or not.
 
 ```sh
@@ -14,42 +14,45 @@ bun test tools/ci-plan                        # the rules' tests
 ## How a change becomes a plan
 
 1. **Files to crates.** A file inside a crate's folder changes that crate. `rules.ts` places everything else:
-   - `EXTRA`: files outside a crate that crates read, such as `web/` (kafka-console's bundle), `tools/module-oracle`
-     (the modules' goldens) or `apps/doze-app/src` (a doze-desk test scans it);
+   - `EXTRA`: files outside a crate that crates read, such as `tools/module-oracle` (the modules' goldens) or `apps/doze-app/src` (a doze-desk test scans it);
    - `SCOPED`: a job's own script or command, such as `.github/ci/check.sh` or `xtask/src/weight.rs`; that job runs over
      every crate;
    - `EVERYTHING`: `ci.yml`, the toolchain, lints, vendored crates, the planner itself;
-   - `INERT`: docs, notes, tools CI never runs.
+   - `INERT`: docs, notes, tools CI never runs, and the machine scripts in `scripts/`.
 
    **A file no rule places runs everything**, so a new top-level folder is never silently skipped.
 2. **Crates to affected crates.** A source change reaches every crate that depends on it, through the graph in
    `Cargo.lock` (normal, dev and build edges, every target). A change only to what a crate's own tests compile reaches
-   that crate alone: `tests/`, `benches/`, `examples/`, `testdata/`, a `#[cfg(test)]` `tests.rs`, or its notes.
+   that crate alone: `tests/`, `benches/`, `examples/`, `testdata/`, a `#[cfg(test)]` `tests.rs` or `tests/`, or its
+   notes.
    - `Cargo.lock`: the third-party packages that changed reach the crates that use them.
-   - The root `Cargo.toml`: dependency entries reach their users; release profiles reach the weight jobs; anything else
-     runs everything.
+   - The root `Cargo.toml`: each release profile reaches the jobs built in it (`release-app` macos-app, `release-doze`
+     weight-doze, `release`, which both inherit, both); anything else (members, lints, patches,
+     `[workspace.dependencies]`) runs everything.
+   - The diff is taken with `--no-renames`: a moved file counts at its old path too, so the old path's readers run.
 3. **Affected crates to jobs:**
 
    | Job | Runs when |
    |---|---|
    | check, macos-check, windows | any crate is affected; they lint and test those crates |
    | os, macos-os | one of `os.sh`'s packages is affected; only those run |
-   | modules, macos-modules | a module, doze-names, doze-hcl, doze-kafka or doze-aws is affected; only those modules, and only their engines are downloaded |
-   | windows-kafka | one group's crates are affected; only that group |
-   | macos-app | doze-app is affected |
-   | weight-kafka, weight-aws, weight-doze | something the binary is *built* from changed (normal and build dependencies only: a test change never reaches a binary) |
-   | web / console-check | `web/` or `console/` (or their committed bundles) changed |
-   | console-e2e | `console/` or an aws crate changed; a core crate that reaches doze-aws only through its dependencies is covered by doze-aws's own tests |
+   | modules, macos-modules | a module, doze-names or doze-hcl is affected; only those modules, and only their engines are downloaded |
+   | macos-app | doze-app is affected, or a release profile it is built in changed |
+   | weight-doze | something doze is *built* from changed (normal and build dependencies only: a test change never reaches a binary) |
    | supply-chain | `Cargo.lock`, a `Cargo.toml` or `deny.toml` changed |
-   | fuzz | a fuzzed crate is affected; its targets, found on disk |
+   | fuzz | a fuzzed crate, or a crate its fuzz manifest names, is affected; its targets, found on disk |
+
+   A change only inside a fuzz folder runs that fuzzing and `check` with no crate (its lint-size and fuzz-check read fuzz
+   targets). kafka's and aws's jobs left with them for doze-broker and doze-cloud (2026-12).
 
 ## What keeps it honest
 
 - **`guard.ts`**, which `check.sh` runs on every change, fails CI when:
-  - a `tests.rs` module is not behind `#[cfg(test)]` (the test-only rule would be unsound);
+  - a `tests.rs` or `tests/` module is not behind exactly `#[cfg(test)]` or `#[cfg(all(test, …))]` (a
+    `cfg(feature = "test-support")` module reaches other crates, so the test-only rule would be unsound);
   - a crate reads a path outside its folder that no rule ties back to it (a change there would skip that crate);
-  - a core crate depends on a kafka or aws crate, or one of those depends on core outside the SDK list (`SDK` in
-    guard.ts): the boundary the repository split (2026-12) cuts along.
+  - a core crate depends on a kafka, aws or containers-engine crate (should one come back), or one of those depends on
+    core outside the SDK list (`SDK` in guard.ts): the boundary the repository split (2026-12) cut along.
 - **The tests** pin each rule with a small made-up workspace.
 - **The nightly run** (02:00 in India, on main) runs every job over every crate, fuzzes every target for a minute and
   checks today's advisories. It finds what a planned run can miss: an edge no rule knows, a new advisory, a fuzz crash.

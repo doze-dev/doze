@@ -11,7 +11,7 @@
 //   bun tools/ci-plan/guard.ts        exit 1 with every problem listed
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, normalize, relative, resolve } from "node:path";
-import { testOnly } from "./decide";
+import { cfgIsTest, testOnly } from "./decide";
 import { closure, parseLock, workspace } from "./graph";
 import { memberDirs } from "./plan";
 import { EVERYTHING, EXTRA } from "./rules";
@@ -31,14 +31,23 @@ function rsFiles(dir: string, out: string[] = []): string[] {
 
 const ws = workspace(parseLock(readFileSync(join(root, "Cargo.lock"), "utf8")), memberDirs("HEAD"));
 
-// 1. tests modules are #[cfg(test)]
+// 1. tests modules are #[cfg(test)]: every src/**/tests.rs, and every src/**/tests/ folder (its mod.rs, or the module that
+// names it), the two shapes decide.ts's testOnly treats as private to the crate.
+const testsDirs = (dir: string, out: string[] = []): string[] => {
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
+    if (!e.isDirectory()) continue;
+    const p = join(dir, e.name);
+    if (e.name === "tests") out.push(p);
+    testsDirs(p, out);
+  }
+  return out;
+};
 for (const [, dir] of ws.dirs) {
   const src = join(root, dir, "src");
   if (!existsSync(src)) continue;
-  for (const f of rsFiles(src)) {
-    const rel = relative(src, f);
-    if (!/(^|\/)tests\.rs$/.test(rel)) continue;
-    const parentDir = dirname(f);
+  const modules = [...rsFiles(src).filter((f) => /(^|\/)tests\.rs$/.test(relative(src, f))), ...testsDirs(src).map((d) => join(d, "mod.rs"))];
+  for (const f of modules) {
+    const parentDir = dirname(f.endsWith("/mod.rs") ? dirname(f) : f);
     const parent = [`${parentDir}.rs`, join(parentDir, "mod.rs"), join(parentDir, "lib.rs"), join(parentDir, "main.rs")].find(existsSync);
     if (!parent) {
       problems.push(`${relative(root, f)}: no parent module found`);
@@ -46,7 +55,7 @@ for (const [, dir] of ws.dirs) {
     }
     const text = readFileSync(parent, "utf8");
     const m = text.match(/((?:#\[[^\]]*\]\s*)*)(?:pub(?:\([a-z]+\))?\s+)?mod tests\s*;/);
-    if (m && !/cfg\(([a-z]+\()?[^\]]*\btest\b/.test(m[1])) problems.push(`${relative(root, f)}: \`mod tests;\` in ${relative(root, parent)} is not under #[cfg(test)]`);
+    if (m && !cfgIsTest(m[1])) problems.push(`${relative(root, f)}: \`mod tests;\` in ${relative(root, parent)} is not under #[cfg(test)]`);
   }
 }
 
