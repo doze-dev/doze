@@ -123,10 +123,15 @@ stops with "could not find the latest release".
 
 ## Modules
 
-`.github/workflows/modules-release.yml` releases one module: postgres, mariadb, ferret, valkey, kvrocks, temporal, and
-kafka and aws, which are the module faces of the doze-kafka and doze-aws binaries (their acceptance is the binary's unit
-tests and `tests/module_boot.rs`; they need no engine from doze-binaries, and answer `--describe` under their plugin
-name):
+`.github/workflows/modules-release.yml` releases one module: postgres, mariadb, ferret, valkey, kvrocks or temporal.
+
+**kafka and aws release from their own repositories** since the repository split (2026-12): doze-broker and
+doze-cloud each carry a `modules-release.yml` of their own (and doze-broker the standalone download, now named
+doze-broker). Their earlier releases here, the bare-name `kafka` and `aws` releases and the `module/kafka/v*` and
+`module/aws/v*` tags, **stay forever**: doze.lock files and the signed registry index name their URLs. doze-registry's
+`registry/doze/<name>/source` says which repository it reads a module from.
+
+For the six engine modules here:
 
 - trigger: a tag `module/<name>/v<X.Y.Z>`, or a manual run with `module`, `version` and `dry_run` (default true);
 - on each target (x86_64 and aarch64 Linux on 22.04, aarch64 macOS) it downloads the engine builds from
@@ -151,44 +156,20 @@ The commented dispatch step at the end of the `publish` job is the faster path; 
 (owner), which does not exist.
 
 Versions: each Rust module starts above every withdrawn Go-built version of that module: **0.3.0** for postgres,
-valkey, kvrocks, temporal, mariadb, ferret and aws (Go reached postgres 0.2.4, aws 0.2.0), **0.2.0** for kafka (Go reached
-0.1.2). Those Go versions are withdrawn (doze-registry `withdrawn.yaml`, which now names versions) and may never be
+valkey, kvrocks, temporal, mariadb and ferret (Go reached postgres 0.2.4); kafka and aws did the same in what are now
+their own repositories. Those Go versions are withdrawn (doze-registry `withdrawn.yaml`, which now names versions) and may never be
 published again. Every Rust release is protocol 2; the Go doze takes only protocol-1 releases, so it never selects one.
 
 ### The standalone kafka download
 
-The owner's decision (2026-11-25): kafka also ships as a standalone download, for people who want a Kafka broker without
-doze. It is the lean build (`cargo build --release -p doze-kafka --no-default-features`): the whole broker, with no web
-console, schema registry, TLS or module face. CI's `weight-kafka` job holds it to its size, package and idle lines on
-every pull request. It is about 5.3 MB on darwin/arm64 and rests at about 4.3 MB there (the 0.2.5 benchmark, `bench/kafka` in doze-website); CI's `weight-kafka` job measures about 7.8 MB idle on ubuntu x86_64.
-
-A kafka run of `modules-release.yml` builds it on each target after the module (job `build`, step "The standalone
-broker"). That step checks `--version` says the release's version, that the broker starts and takes a connection, and
-that it serves no console or schema registry. Windows (x86_64) has a job of its own, `standalone-windows`, since there is
-no doze module build for Windows: it builds the same lean broker and runs a Kafka client's smoke test
-(`crates/doze-kafka/examples/smoke.rs`): a topic made and a record written with acks=all, the broker killed and started
-again, the record still there. Job `standalone` then packages them:
-
-- `doze-kafka_<v>_darwin_arm64.tar.gz`, `doze-kafka_<v>_linux_amd64.tar.gz` and `doze-kafka_<v>_linux_arm64.tar.gz`.
-  Each holds `doze-kafka`, `LICENSE`, `NOTICE` and `README.md` (`packaging/kafka/README.md`).
-- `doze-kafka_<v>_windows_amd64.zip`, holding `doze-kafka.exe` and the same three files.
-- `checksums.txt`, the SHA-256 of each archive.
-
-A real run from a tag uploads them to that tag's GitHub release: `module/kafka/v<v>`, titled `doze-kafka <v>`, not
-marked latest. That release is not the bare-name `kafka` release doze-registry reads, so the registry never sees these
-files. A manual real run has no tag and publishes no standalone download. A dry run keeps them as the run's artifact
-`doze-kafka-standalone-<v>`.
-
-Not done: the macOS binary is signed ad hoc (the linker's), not with a Developer ID, and not notarised. A copy
-downloaded with a browser is refused until its quarantine flag is cleared; the README says how. The Windows binary is not
-code-signed either: SmartScreen warns the first time, and the README says how to go on.
+Moved to doze-broker with the broker (2026-12), as the doze-broker download. Its old releases here (`module/kafka/v*`)
+stay.
 
 ## Testing the pipeline
 
 GitHub starts a manual run only of a workflow that is already on main, so a change to either workflow is tried on its
 pull request with a label: `release-dry-run` runs `release.yml` as a dry run of the pull request's code, and
-`modules-release-dry-run` runs `modules-release.yml` as a dry run of valkey (`modules-release-dry-run-kafka`: of kafka,
-with the standalone download). (Like any label, each also starts ci.yml
+`modules-release-dry-run` runs `modules-release.yml` as a dry run of valkey. (Like any label, each also starts ci.yml
 with nothing to do; put `ci` on last.) Once on main:
 
 - `gh workflow run release --ref <branch> -f dry_run=true` builds every file and keeps it as the run's artifacts; with

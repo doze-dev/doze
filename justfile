@@ -9,7 +9,7 @@ default:
 
 # ── Everyday ────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-# The pre-push checks (fmt, clippy, codegen, themes, lint-size, fuzz-check, tests). Push only when this exits 0.
+# The pre-push checks (fmt, clippy, themes, lint-size, fuzz-check, tests). Push only when this exits 0.
 gates *args:
     cargo xtask gates {{ args }}
 
@@ -35,7 +35,7 @@ check crate="":
 
 # ── CI, locally ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
-# CI's `check` job: fmt, clippy, tests, the kafka feature builds, the storage simulation, codegen, themes, sizes.
+# CI's `check` job: fmt, clippy, tests, themes, sizes.
 ci-check:
     .github/ci/check.sh
 
@@ -51,14 +51,12 @@ ci-modules target=`rustc -vV | sed -n 's/^host: //p'`:
 weight *packages:
     cargo xtask weight {{ packages }}
 
-# Regenerate what is generated: the aws-model crates and the app's themes.
+# Regenerate what is generated: the app's themes.
 generate:
-    cargo xtask codegen
     cargo xtask themes
 
 # Fail if anything generated is stale (CI's check).
 generate-check:
-    cargo xtask codegen --check
     cargo xtask themes --check
 
 # ── Fuzzing (nightly, cargo-fuzz) ───────────────────────────────────────────────────────────────────────────────────
@@ -67,7 +65,7 @@ generate-check:
 fuzz-list:
     for d in crates/*/fuzz; do c=${d#crates/}; echo "${c%/fuzz}: $(ls $d/fuzz_targets | sed 's/\.rs$//' | tr '\n' ' ')"; done
 
-# Fuzz one target for a while, from its seeds (`just fuzz kafka-wire fuzz_frame 60`).
+# Fuzz one target for a while, from its seeds (`just fuzz doze-module-proto fuzz_frame 60`).
 fuzz crate target seconds="30":
     cd crates/{{ crate }}/fuzz && mkdir -p corpus/{{ target }} && \
       seeds=$([ -d seeds/{{ target }} ] && echo seeds/{{ target }} || true) && \
@@ -82,14 +80,6 @@ fuzz-check:
 # doze, the CLI alone (the size-built `release-doze` profile CI weighs).
 build-doze:
     cargo build --locked --profile release-doze -p doze-cli
-
-# doze-kafka as the registry ships it.
-build-kafka:
-    cargo build --locked --release -p doze-kafka
-
-# doze-aws as the registry ships it (its own size profile; the version it prints comes from DOZE_AWS_VERSION).
-build-aws version="":
-    DOZE_AWS_VERSION="{{ version }}" cargo build --locked --profile release-aws -p doze-aws
 
 # ── Desktop app (macOS) ─────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -139,30 +129,6 @@ netd-prefer-check *args:
 route-diag *args:
     bun tools/route-diag/run.ts {{ args }}
 
-# ── Consoles (bun) ──────────────────────────────────────────────────────────────────────────────────────────────────
-
-# Install both consoles' packages as CI does.
-web-install:
-    cd web && bun install --frozen-lockfile
-    cd console && bun install --frozen-lockfile
-
-# The kafka console (web/): build the embedded bundle, then typecheck, lint, test.
-kafka-web:
-    cd web && bun run build && bun run typecheck && bun run lint && bun test
-
-# The aws console and the shared UI (console/): build the embedded bundle, then lint and test.
-aws-web:
-    cd console && bun run build && bun run lint && bun run test
-
-# The aws console's browser tests (Firefox, WebKit, Chromium) against a debug doze-aws.
-aws-e2e:
-    cargo build -p doze-aws
-    cd console && bun run e2e
-
-# A console's dev server with hot reload: `just web-dev kafka` or `just web-dev aws`.
-web-dev which:
-    case "{{ which }}" in kafka) cd web && bun run dev ;; aws) cd console/apps/aws && bun run dev ;; *) echo "kafka or aws"; exit 2 ;; esac
-
 # ── GitHub ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 # Start CI on a branch (CI is manual: main is protected and every job must be green).
@@ -189,23 +155,20 @@ module-tags:
 
 # What the cleanup recipes would free, biggest first (deletes nothing).
 clean-sizes:
-    @for p in target target-* spikes/*/target crates/*/fuzz/target crates/*/fuzz/corpus crates/*/fuzz/artifacts web/node_modules web/e2e/node_modules console/node_modules console/*/*/node_modules shots-*; do \
+    @for p in target target-* spikes/*/target crates/*/fuzz/target crates/*/fuzz/corpus crates/*/fuzz/artifacts shots-*; do \
       if [ -e "$p" ]; then du -sh "$p" 2>/dev/null; fi; done | sort -rh | head -25
 
 # The workspace's build output (target/).
 clean yes="": (_clean yes "target")
 
-# Test leftovers: Playwright results and reports, the consoles' .tmp, screenshot folders, TypeScript build info.
-clean-tests yes="": (_clean yes "console/*test-results" "console/*playwright-report" "console/*.tmp" "console/*.tsbuildinfo" "web/*test-results" "web/*.tmp" "web/*.tsbuildinfo" "shots-*")
+# Test leftovers: screenshot folders.
+clean-tests yes="": (_clean yes "shots-*")
 
 # The fuzz targets' builds, grown corpora and crash artifacts (the committed seeds stay).
 clean-fuzz yes="": (_clean yes "crates/*/fuzz/target" "crates/*/fuzz/corpus" "crates/*/fuzz/artifacts")
 
 # Other build folders: the spikes' own targets and any target-<name> beside target/.
 clean-extra yes="": (_clean yes "spikes/*/target" "target-*")
-
-# The consoles' installed packages (`just web-install` brings them back).
-clean-node yes="": (_clean yes "web/*node_modules" "console/*node_modules")
 
 # Everything git ignores in this checkout, all of the above at once (`git clean -X`).
 clean-all yes="":

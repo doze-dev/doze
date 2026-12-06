@@ -8,12 +8,12 @@
 import { planFor } from "./plan";
 
 const MEDIAN: Record<string, number> = {
-  check: 35, windows: 5.5, os: 10.7 + 9.8 + 12.8 + 16.3, modules: 11, "windows-kafka": 26,
+  check: 35, windows: 5.5, os: 10.7 + 9.8 + 12.8 + 16.3, modules: 11,
   "macos-app": 30, "macos-check": 45, "macos-os": 10, "macos-modules": 6.5,
-  "weight-kafka": 9, "weight-aws": 5, "weight-doze": 2.5, web: 1.3, "console-check": 1.3, "console-e2e": 96, "supply-chain": 1, fuzz: 60,
+  "weight-doze": 2.5, "supply-chain": 1, fuzz: 60,
 };
-/** Today's run: every job, every time (27 jobs). */
-const TODAY = 394.5;
+/** Every job, every time, from the medians above (kafka's and aws's jobs left with them for doze-broker and doze-cloud). */
+const TODAY = Object.values(MEDIAN).reduce((a, b) => a + b, 0);
 const SCALED = new Set(["check", "windows", "macos-check"]);
 
 const count = Number(process.argv[2] ?? 60);
@@ -42,7 +42,6 @@ for (const line of merges) {
     }
     let m = MEDIAN[name] ?? 0;
     if (SCALED.has(name)) m = m * (0.25 + 0.75 * share);
-    if (name === "windows-kafka") m = m * (p.windowsKafka.length / 5);
     if (name === "fuzz") m = p.full ? 60 : 3 + 1.2 * p.fuzz.length;
     mins += m;
   }

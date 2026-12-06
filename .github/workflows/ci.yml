@@ -63,28 +63,18 @@ jobs:
       check_scope: ${{ steps.plan.outputs.check_scope }}
       os_pkgs: ${{ steps.plan.outputs.os_pkgs }}
       modules: ${{ steps.plan.outputs.modules }}
-      windows_kafka: ${{ steps.plan.outputs.windows_kafka }}
       fuzz_matrix: ${{ steps.plan.outputs.fuzz_matrix }}
-      check_sim: ${{ steps.plan.outputs.check_sim }}
-      check_kafka: ${{ steps.plan.outputs.check_kafka }}
-      check_codegen: ${{ steps.plan.outputs.check_codegen }}
       check_themes: ${{ steps.plan.outputs.check_themes }}
       check_tools: ${{ steps.plan.outputs.check_tools }}
       run_check: ${{ steps.plan.outputs.run_check }}
       run_windows: ${{ steps.plan.outputs.run_windows }}
       run_os: ${{ steps.plan.outputs.run_os }}
       run_modules: ${{ steps.plan.outputs.run_modules }}
-      run_windows_kafka: ${{ steps.plan.outputs.run_windows_kafka }}
       run_macos_app: ${{ steps.plan.outputs.run_macos_app }}
       run_macos_check: ${{ steps.plan.outputs.run_macos_check }}
       run_macos_os: ${{ steps.plan.outputs.run_macos_os }}
       run_macos_modules: ${{ steps.plan.outputs.run_macos_modules }}
-      run_weight_kafka: ${{ steps.plan.outputs.run_weight_kafka }}
-      run_weight_aws: ${{ steps.plan.outputs.run_weight_aws }}
       run_weight_doze: ${{ steps.plan.outputs.run_weight_doze }}
-      run_web: ${{ steps.plan.outputs.run_web }}
-      run_console_check: ${{ steps.plan.outputs.run_console_check }}
-      run_console_e2e: ${{ steps.plan.outputs.run_console_e2e }}
       run_supply_chain: ${{ steps.plan.outputs.run_supply_chain }}
       run_fuzz: ${{ steps.plan.outputs.run_fuzz }}
     steps:
@@ -137,9 +127,6 @@ jobs:
         env:
           CI_SCOPE: ${{ needs.plan.outputs.check_scope }}
           CI_CRATES: ${{ needs.plan.outputs.crates }}
-          CI_SIM: ${{ needs.plan.outputs.check_sim }}
-          CI_KAFKA: ${{ needs.plan.outputs.check_kafka }}
-          CI_CODEGEN: ${{ needs.plan.outputs.check_codegen }}
           CI_THEMES: ${{ needs.plan.outputs.check_themes }}
           CI_TOOLS: ${{ needs.plan.outputs.check_tools }}
 
@@ -209,8 +196,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           CI_MODULE_PARTS: ${{ needs.plan.outputs.modules }}
 
-  # Windows: every crate the change reaches must at least compile there, aws's included (a Windows-only lint in aws-lambda
-  # was once caught here alone).
+  # Windows: every crate the change reaches must at least compile there (a Windows-only lint was once caught here alone).
   windows:
     needs: plan
     if: needs.plan.outputs.run_windows == 'true'
@@ -231,27 +217,6 @@ jobs:
         run: |
           if [ "$SCOPE" = all ]; then cargo check --workspace --exclude doze-app --all-targets
           else cargo check $CRATES --all-targets; fi
-
-  # doze Kafka's own tests on Windows (PR #197): the groups the change reaches, side by side.
-  windows-kafka:
-    needs: plan
-    if: needs.plan.outputs.run_windows_kafka == 'true'
-    strategy:
-      fail-fast: false
-      matrix: ${{ fromJSON(needs.plan.outputs.windows_kafka) }}
-    name: windows-kafka (${{ matrix.group }})
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions-rust-lang/setup-rust-toolchain@v1
-        with:
-          cache: false
-      - uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: windows-kafka-${{ matrix.group }}
-          save-if: ${{ github.event_name == 'schedule' }}
-      - run: cargo test ${{ matrix.pkgs }} --no-fail-fast
-        shell: bash
 
   # The desktop app (apps/doze-app, docs/port/app/PLAN.md step 0.1): GPUI pulls in a few hundred crates and its macOS
   # renderer compiles Metal shaders, so the app is not a default member and has this job of its own. It lints and tests the
@@ -436,8 +401,6 @@ jobs:
           CI_PLATFORM_ONLY: true
           CI_SCOPE: ${{ needs.plan.outputs.check_scope }}
           CI_CRATES: ${{ needs.plan.outputs.crates }}
-          CI_SIM: ${{ needs.plan.outputs.check_sim }}
-          CI_KAFKA: ${{ needs.plan.outputs.check_kafka }}
 
   macos-os:
     needs: plan
@@ -476,97 +439,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           CI_MODULE_PARTS: ${{ needs.plan.outputs.modules }}
 
-  # Weight is a feature (docs/port/weight.md): numbers may only rise with a written reason, so the limits
-  # (xtask/weight-limits.txt) sit a little above the measured values. One job a binary, each only when something the binary
-  # is built from changed (its normal and build dependencies: a test-only change never reaches a binary).
-  #
-  # doze-kafka: the default build's size, packages and idle memory (xtask), that it contains the console (decision D1),
-  # idle memory with TLS configured, and the lean build (`--no-default-features`, the standalone download), from one
-  # release build where there used to be three jobs building it three times.
-  weight-kafka:
-    needs: plan
-    if: needs.plan.outputs.run_weight_kafka == 'true'
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions-rust-lang/setup-rust-toolchain@v1
-        with:
-          cache: false
-      - uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: linux-release-kafka
-          save-if: ${{ github.event_name == 'schedule' }}
-      - run: cargo xtask weight doze-kafka
-      - name: The default build contains the console
-        run: |
-          tree=$(cargo tree -p doze-kafka --prefix none --edges normal)
-          for name in axum hyper kafka-console; do
-            echo "$tree" | grep -q "^$name " || { echo "the default build lacks $name: the console is not in it"; exit 1; }
-          done
-      # TLS is in the default build since 2026-11-14 (the owner: one build); this measures idle memory with a certificate
-      # loaded, from the release binary xtask just built.
-      - name: Idle memory with TLS configured
-        run: |
-          dir=$(mktemp -d)
-          openssl ecparam -name prime256v1 -genkey -noout -out "$dir/key.pem"
-          openssl req -x509 -new -sha256 -key "$dir/key.pem" -out "$dir/cert.pem" -days 2 -subj "/CN=localhost" -addext "subjectAltName=DNS:localhost,IP:127.0.0.1"
-          # Idle memory is the median of three fresh starts (weight.md, 2026-11-14).
-          samples=""
-          for i in 1 2 3; do
-            target/release/doze-kafka --listen 127.0.0.1:19092 --data-dir "$dir/data$i" --tls-cert "$dir/cert.pem" --tls-key "$dir/key.pem" &
-            pid=$!
-            sleep 3
-            samples="$samples $(awk '/VmRSS/ {print $2}' /proc/$pid/status)"
-            kill $pid; wait $pid || true
-          done
-          echo "idle samples:$samples KB"
-          rss=$(echo $samples | tr ' ' '\n' | sort -n | sed -n 2p)
-          echo "idle $rss KB with TLS configured"
-          # CI's measurement with TLS configured on 2026-11-14 (median 10,104 KB) plus 5%; 2026-11-20, with the admin
-          # APIs, the wire tail and the old profiles: median 11,516 KB (run 44602805454). Line: that plus 5%.
-          [ "$rss" -le 12092 ] || { echo "idle resident memory over 12,092 KB with TLS configured"; exit 1; }
-      # The broker without the console: the lean line (weight.md, "The lean idle line and runner noise", and the history of
-      # each rise there). This build replaces the default binary above, so it comes last.
-      - run: cargo build --release -p doze-kafka --no-default-features
-      - name: Binary size, crates, idle memory (no console)
-        run: |
-          size=$(stat -c %s target/release/doze-kafka)
-          crates=$(cargo tree -p doze-kafka --no-default-features --prefix none --edges normal | sort -u | wc -l)
-          dir=$(mktemp -d)
-          samples=""
-          for i in 1 2 3; do
-            target/release/doze-kafka --listen 127.0.0.1:19092 --data-dir "$dir/$i" &
-            pid=$!
-            sleep 3
-            samples="$samples $(awk '/VmRSS/ {print $2}' /proc/$pid/status)"
-            kill $pid; wait $pid || true
-          done
-          echo "idle samples:$samples KB"
-          rss=$(echo $samples | tr ' ' '\n' | sort -n | sed -n 2p)
-          echo "binary $size B, $crates packages, idle $rss KB"
-          # 2026-11-20 (the old profiles, the admin APIs and the wire tail): CI measured 7,096,312 B (run 44591856919).
-          # Line: that plus 5%. Idle: one binary idled at medians of 7,104 to 7,832 KB over 35 runs; the line is the median
-          # plus 5% plus that spread (weight.md).
-          [ "$size" -le 7451128 ] || { echo "lean binary over 7,451,128 B"; exit 1; }
-          [ "$crates" -le 130 ] || { echo "more than 130 packages in the lean build"; exit 1; }
-          [ "$rss" -le 8502 ] || { echo "idle resident memory over 8,502 KB in the lean build"; exit 1; }
-          ! cargo tree -p doze-kafka --no-default-features --prefix none --edges normal | grep -E "^(axum|hyper|tower|kafka-console) " || { echo "the lean build contains the console"; exit 1; }
-
-  weight-aws:
-    needs: plan
-    if: needs.plan.outputs.run_weight_aws == 'true'
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions-rust-lang/setup-rust-toolchain@v1
-        with:
-          cache: false
-      - uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: linux-release-aws
-          save-if: ${{ github.event_name == 'schedule' }}
-      - run: cargo xtask weight doze-aws
-
   # doze (the CLI): its line (9 MB, 240 packages; core plan §6.3, weight.md) is xtask's, built with its own profile,
   # release-doze. The warm `doze status` time is reported, not gated (a shared runner is too noisy for a line).
   weight-doze:
@@ -593,95 +465,6 @@ jobs:
             s=$(date +%s%N); DOZE_HOME=$home NO_COLOR=1 "$bin" status > /dev/null; e=$(date +%s%N)
             echo $(( (e - s) / 1000 ))
           done | sort -n | sed -n '25p' | awk '{ printf "doze status warm: median %.2f ms\n", $1 / 1000 }'
-
-  # The kafka console (web/): its built bundle is committed in crates/kafka-console/web-dist so that `cargo build` needs no
-  # bun. This rebuilds it from the locked dependencies and fails if the result differs from what is committed, then runs
-  # the type check, the lint and the unit tests. Its Playwright gate (web/e2e) is a local one (web/README.md).
-  web:
-    needs: plan
-    if: needs.plan.outputs.run_web == 'true'
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.4.0
-      - run: bun install --frozen-lockfile
-        working-directory: web
-      - run: bun run build
-        working-directory: web
-      - name: The committed bundle is the one the sources build
-        run: git diff --exit-code --stat -- crates/kafka-console/web-dist web/src/api/types
-      - run: bun run typecheck && bun run lint && bun test
-        working-directory: web
-
-  # The console workspace (console/: @doze/ui, the gallery, the doze-aws console). The doze-aws bundle is committed in
-  # crates/aws-console/web-dist; this rebuilds it and fails if it differs, then lints and unit-tests.
-  console-check:
-    needs: plan
-    if: needs.plan.outputs.run_console_check == 'true'
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.4.0
-      - run: bun install --frozen-lockfile
-        working-directory: console
-      - run: bun run build
-        working-directory: console
-      - name: The committed bundle and types are the ones the sources build
-        run: git diff --exit-code --stat -- crates/aws-console/web-dist console/apps/aws/src/api/types
-      - run: bun run lint && bun run test
-        working-directory: console
-
-  # The Playwright gate, one job a browser: the gallery, and the doze-aws console against a real doze-aws (a debug build)
-  # called with the real AWS CLI. It runs when the console or an aws crate changed (tools/ci-plan: a core crate that
-  # reaches doze-aws only through its dependencies is held by doze-aws's own tests in check).
-  console-e2e:
-    needs: plan
-    if: needs.plan.outputs.run_console_e2e == 'true'
-    runs-on: ubuntu-24.04
-    strategy:
-      fail-fast: false
-      matrix:
-        browser: [firefox, webkit, chromium]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions-rust-lang/setup-rust-toolchain@v1
-        with:
-          cache: false
-      - uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: linux-debug-aws
-          save-if: ${{ github.event_name == 'schedule' && matrix.browser == 'chromium' }}
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.4.0
-      - run: bun install --frozen-lockfile
-        working-directory: console
-      # The gallery is served from its build; the doze-aws console from the bundle committed (console-check says it is
-      # current).
-      - run: bun run build
-        working-directory: console
-      - name: doze-aws for the browser tests (debug)
-        run: cargo build -p doze-aws
-      - name: The Playwright version (the browsers' cache key)
-        id: playwright
-        working-directory: console/apps/aws
-        run: echo "version=$(bun -e 'console.log(require("@playwright/test/package.json").version)')" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ matrix.browser }}-${{ steps.playwright.outputs.version }}
-      # The browser comes from the cache when it hit; its system libraries are installed every time (apt, not cached).
-      - run: bunx --bun playwright install --with-deps ${{ matrix.browser }}
-        working-directory: console/apps/aws
-      - run: aws --version
-      - run: bun run --cwd apps/gallery e2e --project=${{ matrix.browser }}
-        working-directory: console
-      - run: bun run --cwd apps/aws e2e --project=${{ matrix.browser }}
-        working-directory: console
 
   # deny.toml sets `all-features = true`, so this checks the `tls` feature's crates too. It runs when dependencies change;
   # an advisory published against an unchanged tree is the nightly run's to find (in November one stopped every pull
@@ -731,7 +514,7 @@ jobs:
   # a plan that never ran (a label other than `ci`).
   all-green:
     if: always()
-    needs: [gate, plan, check, os, modules, windows, windows-kafka, macos-app, macos-check, macos-os, macos-modules, weight-kafka, weight-aws, weight-doze, web, console-check, console-e2e, supply-chain, fuzz]
+    needs: [gate, plan, check, os, modules, windows, macos-app, macos-check, macos-os, macos-modules, weight-doze, supply-chain, fuzz]
     runs-on: ubuntu-24.04
     steps:
       - name: Every planned job passed
