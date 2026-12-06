@@ -32,6 +32,7 @@ mod invocation;
 pub mod list;
 pub mod machine;
 pub mod needs;
+pub mod page;
 pub mod problem;
 pub mod shelf;
 pub mod stock;

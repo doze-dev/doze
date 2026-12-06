@@ -1,0 +1,366 @@
+//! One container's page (storyboard app-07), in the shape of a service's page: the head, then Reach it, the
+//! state card, Vitals, and the Shell tab's two commands. Everything is from the engine's container view, its
+//! volumes and its images; nothing is offered that the engine has no operation for (no Pin awake, no Sleep now).
+
+use crate::container::{self, Memory};
+use crate::format::{ago, bytes, count, seconds, span};
+use crate::home;
+use crate::invocation::{Invocation, Os};
+use crate::list;
+use crate::text::Mark;
+use crate::wake;
+use doze_containers_proto::control::{
+    ContainerPhase, ContainerView, EngineView, ImageView, Sleep, VolumeView,
+};
+use doze_runspec::{Mount, NetworkMode};
+
+/// Docker Compose's label for a container's service.
+pub const COMPOSE_SERVICE: &str = "com.docker.compose.service";
+
+/// What a person can do to a container from its page. Each is one engine operation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Verb {
+    /// `container.start` on a sleeping container.
+    Wake,
+    /// `container.start` on a stopped one.
+    Start,
+    /// `container.stop`.
+    Stop,
+    /// `container.remove`, after asking.
+    Remove,
+}
+
+impl Verb {
+    /// The word on its button; one that asks first ends in `…`.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Verb::Wake => "Wake",
+            Verb::Start => "Start",
+            Verb::Stop => "Stop",
+            Verb::Remove => "Remove…",
+        }
+    }
+}
+
+/// One fact of a card: its key, its value, and a quiet note after it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Fact {
+    /// `Address`.
+    pub k: &'static str,
+    /// `localhost:5432`.
+    pub v: String,
+    /// `held while asleep`.
+    pub note: String,
+    /// Whether the value is something to copy (an address, a name).
+    pub mono: bool,
+}
+
+fn fact(k: &'static str, v: impl Into<String>, note: impl Into<String>, mono: bool) -> Fact {
+    Fact {
+        k,
+        v: v.into(),
+        note: note.into(),
+        mono,
+    }
+}
+
+/// A command a person can copy, with what running it does.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Command {
+    /// What it does: `Opens a shell in it.`
+    pub says: String,
+    /// `docker exec -it blog-db-1 sh`.
+    pub line: String,
+}
+
+/// One container's page.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Page {
+    /// Its name.
+    pub name: String,
+    /// The mark and state word of its pill.
+    pub mark: Mark,
+    /// `asleep`, `awake`, `exited (1)`.
+    pub state: String,
+    /// `postgres:17 · compose project blog, service db · created 2 days ago`.
+    pub sub: String,
+    /// The head's buttons.
+    pub verbs: Vec<Verb>,
+    /// Reach it.
+    pub reach: Vec<Fact>,
+    /// The state card's title: `Asleep`, `Awake`, `Stopped`.
+    pub card: String,
+    /// The state card's sentence.
+    pub sentence: String,
+    /// The state card's facts: `Sleeps`, `Woken`, `Last woken by`.
+    pub sleep: Vec<Fact>,
+    /// Vitals: `Memory`, `Image`, `Health`.
+    pub vitals: Vec<Fact>,
+    /// The Shell tab: what to type in a terminal (the app has no terminal of its own).
+    pub shell: Vec<Command>,
+}
+
+/// What the page is said from.
+#[derive(Debug, Clone, Copy)]
+pub struct About<'a> {
+    /// Every container (to name the one a wake was for).
+    pub containers: &'a [ContainerView],
+    /// The engine, when it answered.
+    pub engine: Option<&'a EngineView>,
+    /// The volumes, for their sizes.
+    pub volumes: &'a [VolumeView],
+    /// The images, for the image's size and platform.
+    pub images: &'a [ImageView],
+    /// Now, in milliseconds since the epoch.
+    pub now_ms: u64,
+    /// The system.
+    pub os: Os,
+}
+
+fn verbs(c: &ContainerView) -> Vec<Verb> {
+    match c.phase {
+        ContainerPhase::Asleep => vec![Verb::Wake, Verb::Stop, Verb::Remove],
+        ContainerPhase::Running | ContainerPhase::Dozing | ContainerPhase::Waking => {
+            vec![Verb::Stop, Verb::Remove]
+        }
+        ContainerPhase::Created | ContainerPhase::Exited => vec![Verb::Start, Verb::Remove],
+    }
+}
+
+fn sub(c: &ContainerView, now_ms: u64) -> String {
+    let mut parts = vec![c.image.clone()];
+    let labels = &c.request.labels;
+    match (labels.get(container::COMPOSE_PROJECT), &c.stack) {
+        (Some(project), _) => parts.push(match labels.get(COMPOSE_SERVICE) {
+            Some(service) => format!("compose project {project}, service {service}"),
+            None => format!("compose project {project}"),
+        }),
+        (None, Some(stack)) => parts.push(format!("stack {stack}")),
+        (None, None) => {}
+    }
+    parts.push(format!(
+        "created {}",
+        ago(now_ms.saturating_sub(c.created_ms))
+    ));
+    parts.join(" · ")
+}
+
+fn reach(c: &ContainerView, volumes: &[VolumeView]) -> Vec<Fact> {
+    let mut out = Vec::new();
+    let held = if c.phase == ContainerPhase::Asleep {
+        "held while asleep"
+    } else {
+        ""
+    };
+    if let (Some(_), Some(name)) = (&c.stack, &c.hostname) {
+        out.push(fact("Address", name.clone(), held, true));
+    }
+    for a in home::local(c) {
+        out.push(fact("Address", a, held, true));
+    }
+    if let NetworkMode::Named(network) = &c.request.network_mode {
+        let host = c
+            .request
+            .labels
+            .get(COMPOSE_SERVICE)
+            .unwrap_or(&c.name)
+            .clone();
+        for p in container::ports(c) {
+            out.push(fact(
+                "From containers",
+                format!("{host}:{}", p.container),
+                format!("on network {network}"),
+                true,
+            ));
+        }
+    }
+    for m in &c.request.mounts {
+        if let Mount::Volume {
+            name: Some(name),
+            target,
+            ..
+        } = m
+        {
+            let size = volumes
+                .iter()
+                .find(|v| &v.name == name)
+                .map(|v| bytes(v.bytes))
+                .unwrap_or_default();
+            out.push(fact("Volume", format!("{name} → {target}"), size, true));
+        }
+    }
+    out
+}
+
+fn usually(a: &About<'_>) -> String {
+    a.engine
+        .and_then(|e| e.connect_wakes_in_ms)
+        .map(|ms| format!(": usually {} on {}", seconds(ms), a.os.this_machine()))
+        .unwrap_or_default()
+}
+
+fn sentence(c: &ContainerView, a: &About<'_>) -> String {
+    match c.phase {
+        ContainerPhase::Asleep => {
+            let mut s = match c.slept_at_ms {
+                Some(t) => format!("Fell asleep {} ago", span(a.now_ms.saturating_sub(t))),
+                None => "Asleep".to_owned(),
+            };
+            if let Sleep::After(secs) = c.sleep {
+                s.push_str(&format!(
+                    ", after {} with no connection",
+                    span(u64::from(secs) * 1000)
+                ));
+            }
+            s.push('.');
+            if !home::local(c).is_empty() {
+                s.push_str(&format!(" A connection to its port wakes it{}.", usually(a)));
+            }
+            s
+        }
+        ContainerPhase::Exited => match c.exit_code {
+            Some(code) => format!("It exited with code {code}. Nothing wakes a stopped container."),
+            None => "It is stopped. Nothing wakes a stopped container.".to_owned(),
+        },
+        ContainerPhase::Created => "Made, and never started.".to_owned(),
+        ContainerPhase::Waking => "Waking from sleep.".to_owned(),
+        ContainerPhase::Dozing => {
+            "Frozen in place while idle: it still holds its memory, and a connection thaws it at once."
+                .to_owned()
+        }
+        ContainerPhase::Running => {
+            let up = c
+                .started_ms
+                .map(|t| format!("Awake for {}.", span(a.now_ms.saturating_sub(t))))
+                .unwrap_or_else(|| "Awake.".to_owned());
+            match list::reason(c, a.engine, a.now_ms) {
+                Some(r) => format!("{up} {}.", capital(&r)),
+                None => up,
+            }
+        }
+    }
+}
+
+fn capital(word: &str) -> String {
+    let mut chars = word.chars();
+    chars
+        .next()
+        .map(|f| f.to_ascii_uppercase().to_string() + chars.as_str())
+        .unwrap_or_default()
+}
+
+fn sleep_facts(c: &ContainerView, a: &About<'_>) -> Vec<Fact> {
+    let mut out = vec![fact(
+        "Sleeps",
+        match c.sleep {
+            Sleep::After(secs) => format!("after {} idle", span(u64::from(secs) * 1000)),
+            Sleep::Never => "never".to_owned(),
+            Sleep::Default => "as the engine's setting says".to_owned(),
+        },
+        "",
+        false,
+    )];
+    if c.wakes > 0 {
+        out.push(fact(
+            "Woken",
+            format!("{} since created", count(c.wakes as usize, "time", "times")),
+            "",
+            false,
+        ));
+    }
+    if let Some(w) = &c.last_wake {
+        out.push(fact(
+            "Last woken by",
+            format!(
+                "{}, in {}",
+                wake::cause(&w.cause, Some(c), a.containers, &Invocation::DOZE),
+                crate::format::took(w.took_ms)
+            ),
+            "",
+            false,
+        ));
+    }
+    out
+}
+
+fn vitals(c: &ContainerView, images: &[ImageView]) -> Vec<Fact> {
+    let memory = match Memory::of(c) {
+        Memory::Now(b) => bytes(b),
+        Memory::Slept(b) => format!("0 now · {} when it last ran", bytes(b)),
+        Memory::Unknown => "-".to_owned(),
+    };
+    let image_note = images
+        .iter()
+        .find(|i| i.digest == c.image_digest)
+        .map(|i| {
+            format!(
+                "{} · {}",
+                i.platform,
+                bytes(i.unique_bytes + i.shared_bytes)
+            )
+        })
+        .unwrap_or_default();
+    let mut out = vec![
+        fact("Memory", memory, "", false),
+        fact("Image", c.image.clone(), image_note, false),
+    ];
+    if let Some(h) = &c.health {
+        let said = if container::is_awake(c) {
+            h.clone()
+        } else {
+            format!("{h} at last check")
+        };
+        out.push(fact("Health", said, "", false));
+    }
+    out
+}
+
+fn shell(c: &ContainerView, a: &About<'_>) -> Vec<Command> {
+    let exec = format!("docker exec -it {} sh", c.name);
+    match c.phase {
+        ContainerPhase::Created | ContainerPhase::Exited => vec![Command {
+            says: "It is stopped, and a shell needs it running. Start it first.".to_owned(),
+            line: format!("docker start {}", c.name),
+        }],
+        ContainerPhase::Asleep => vec![Command {
+            says: format!(
+                "Opens a shell in it. Running this wakes {}{}.",
+                c.name,
+                usually(a)
+            ),
+            line: exec,
+        }],
+        _ => vec![Command {
+            says: "Opens a shell in it.".to_owned(),
+            line: exec,
+        }],
+    }
+}
+
+/// The page of `c`.
+#[must_use]
+pub fn page(c: &ContainerView, a: &About<'_>) -> Page {
+    let row = container::Row::of(c, a.now_ms);
+    let card = match c.phase {
+        ContainerPhase::Exited | ContainerPhase::Created => "Stopped".to_owned(),
+        phase => capital(container::state_word(phase)),
+    };
+    Page {
+        name: c.name.clone(),
+        mark: row.mark,
+        state: row.state,
+        sub: sub(c, a.now_ms),
+        verbs: verbs(c),
+        reach: reach(c, a.volumes),
+        card,
+        sentence: sentence(c, a),
+        sleep: sleep_facts(c, a),
+        vitals: vitals(c, a.images),
+        shell: shell(c, a),
+    }
+}
+
+#[cfg(test)]
+#[path = "page_tests.rs"]
+mod tests;
