@@ -4,7 +4,7 @@
 
 use crate::docker::Docker;
 use crate::engine;
-use crate::format::{bytes, count, seconds, span};
+use crate::format::{bytes, count, held, seconds, span};
 use crate::invocation::{Invocation, Os};
 use crate::text::{Line, Mark};
 use crate::wake;
@@ -145,8 +145,8 @@ impl Memory {
     pub fn text(self) -> String {
         match self {
             Memory::Unknown => "-".into(),
-            Memory::Now(b) => bytes(b),
-            Memory::Slept(b) => format!("[{}]", bytes(b)),
+            Memory::Now(b) => held(b),
+            Memory::Slept(b) => format!("[{}]", held(b)),
         }
     }
 

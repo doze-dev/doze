@@ -21,6 +21,7 @@ use crate::platform::Platform;
 use crate::reference::Reference;
 use crate::store::BlobStore;
 
+pub use auth::{Challenge, parse_challenge, token_url};
 pub use fetch::{LayerTap, TapSink};
 pub use http::{HttpRequest, HttpResponse, Transport};
 

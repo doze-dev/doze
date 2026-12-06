@@ -17,6 +17,10 @@ pub enum PullProgress {
         layers: u32,
         /// Bytes to fetch in all.
         bytes: u64,
+        /// The image as it was asked for (`redis:8`), so a pull in flight can be named. Absent from an engine
+        /// that does not say; the image is then named only once it is ready.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reference: Option<String>,
     },
     /// A layer is being fetched, or converted.
     Layer {
@@ -47,6 +51,9 @@ pub struct Event {
 /// What happened.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", tag = "event")]
+#[allow(clippy::large_enum_variant)]
+// WHY: the engine view grew by its warm window; boxing it here would change what every reader of an `engine`
+// event writes (the SDK's users among them), for an event that is folded once and not stored
 pub enum EventKind {
     /// The engine's state changed.
     Engine(EngineView),

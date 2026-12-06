@@ -23,6 +23,8 @@ fn engine(vm: VmPhase) -> EngineView {
         needs_you: Vec::new(),
         daemon_bytes: None,
         connect_wakes_in_ms: None,
+        warm_secs: None,
+        slept_because: None,
     }
 }
 

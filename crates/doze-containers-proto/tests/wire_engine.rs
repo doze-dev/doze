@@ -184,6 +184,8 @@ fn the_views_new_fields_are_absent_when_unknown_and_read_back() {
         needs_you: Vec::new(),
         daemon_bytes: None,
         connect_wakes_in_ms: None,
+        warm_secs: None,
+        slept_because: None,
     };
     let before = r#"{"vm":"asleep","footprint_bytes":0,"running":0,"version":"0.0.0"}"#;
     assert_eq!(line(&engine), before);

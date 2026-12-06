@@ -77,6 +77,14 @@ pub struct EngineView {
     /// until there has been one, and from an engine that does not measure it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub connect_wakes_in_ms: Option<u64>,
+    /// The warm window in force, in seconds: how long the VM stays up after its last container stops, before it
+    /// sleeps (0: it sleeps at once). Absent from an engine that does not say, and when it never sleeps by itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub warm_secs: Option<u64>,
+    /// Why the VM went to sleep before its warm window ran out, in the engine's words (`memory was short`), while
+    /// it is asleep. Absent when it slept on schedule, and from an engine that does not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slept_because: Option<String>,
 }
 
 /// Something needs the person, or no longer does.
@@ -205,6 +213,23 @@ pub struct ContainerView {
     /// from an engine that does not send it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_wake: Option<WakeView>,
+    /// When it last had a connection or a request that counts against its sleep rule (milliseconds since the Unix
+    /// epoch), while it runs: its sleep rule's clock runs from here, so `sleeps in 4:12` can be said. Absent when it
+    /// has no sleep rule, while something holds it awake, and from an engine that cannot know.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub idle_since_ms: Option<u64>,
+    /// Open connections on its published ports that the engine relays. Absent when the engine does not know (a
+    /// port it does not relay, or an engine that does not count).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connections: Option<u32>,
+    /// While it wakes: what the wake is for, in the words a finished wake's cause is written in (`connect :5432`,
+    /// `exec`, `start`). Absent in every other phase, and from an engine that does not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waking_for: Option<String>,
+    /// While it is stopped: who stopped it (`docker stop`, `doze`, `compose down`). Absent when it exited by
+    /// itself, and from an engine that does not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stopped_by: Option<String>,
 }
 
 #[allow(clippy::trivially_copy_pass_by_ref)] // WHY: serde's skip_serializing_if passes a reference
