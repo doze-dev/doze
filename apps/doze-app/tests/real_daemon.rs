@@ -234,6 +234,22 @@ fn sleep_all(s: &Stack, hub: &Hub) -> u32 {
         s.view(hub).is_some_and(|v| !v.all_asleep())
     });
 
+    // And the way back, as the switch's Wake all does it: asleep again, then one wake with no name wakes every
+    // service, also api, which nothing connected to.
+    hub.verb(&key, Verb::Sleep, "").unwrap();
+    until("all asleep again", 20, || {
+        s.view(hub).is_some_and(|v| v.all_asleep())
+    });
+    hub.verb(&key, Verb::Wake, "").unwrap();
+    until("web and api woken by Wake all", 20, || {
+        s.view(hub).is_some_and(|v| {
+            ["web", "api"]
+                .iter()
+                .all(|n| v.instance(n).is_some_and(|i| i.pid > 0))
+        })
+    });
+    assert_eq!(s.pid(), Some(pid), "the same daemon after Wake all");
+
     pid
 }
 
