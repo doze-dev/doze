@@ -5,8 +5,8 @@
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 
 use doze_containers_proto::control::{
-    ContainerPhase, ContainerView, DiskReclaimView, EngineView, Event, EventKind, VolumeGone,
-    WakeView,
+    ContainerPhase, ContainerView, DiskReclaimView, EngineView, Event, EventKind, NeedsYouView,
+    VolumeGone, WakeView,
 };
 use doze_containers_proto::wire::{decode, encode};
 
@@ -184,4 +184,45 @@ fn a_volume_that_goes_says_when_it_was_last_used() {
     let text = r#"{"name":"old_pgdata","bytes":5,"last_used_ms":1794000000000}"#;
     assert_eq!(line(&gone), text);
     assert_eq!(decode::<VolumeGone>(text.as_bytes()).unwrap(), gone);
+}
+
+#[test]
+fn a_notice_carries_its_kind_and_subject_and_an_older_line_still_reads() {
+    // As an engine before the notice had a kind wrote it: the fault's fields alone.
+    let old = r#"{"seq":1,"at_ms":2,"event":"needs-you","code":"host","message":"port 7700 is taken","hint":"free it"}"#;
+    let event: Event = decode(old.as_bytes()).unwrap();
+    let EventKind::NeedsYou(n) = &event.kind else {
+        panic!("not a notice: {event:?}");
+    };
+    assert_eq!(
+        (n.fault.message.as_str(), n.fault.hint.as_deref()),
+        ("port 7700 is taken", Some("free it"))
+    );
+    assert_eq!(
+        (n.kind.as_str(), n.subject.as_str(), n.cleared, n.since_ms),
+        ("", "", false, 0)
+    );
+    assert!(n.details.is_empty());
+    let new = r#"{"seq":3,"at_ms":4,"event":"needs-you","code":"host","message":"search did not start: port 7700 is taken by pid 812 (meilisearch)","kind":"port-taken","subject":"abc","since_ms":4,"details":{"holder_pid":"812","port":"7700"}}"#;
+    let event: Event = decode(new.as_bytes()).unwrap();
+    let EventKind::NeedsYou(n) = &event.kind else {
+        panic!("not a notice: {event:?}");
+    };
+    assert_eq!((n.kind.as_str(), n.subject.as_str()), ("port-taken", "abc"));
+    assert_eq!(n.details.get("holder_pid").map(String::as_str), Some("812"));
+    assert_eq!(line(&event), new);
+    let cleared: NeedsYouView = decode(
+        br#"{"code":"host","message":"x","kind":"port-taken","subject":"abc","cleared":true,"since_ms":4}"#,
+    )
+    .unwrap();
+    assert!(cleared.cleared);
+    // What stands now rides on the engine view; none is left out.
+    let engine: EngineView = decode(
+        br#"{"vm":"failed","footprint_bytes":0,"running":0,"version":"0.1.0","needs_you":[{"code":"wake-failed","message":"The containers engine could not wake, at boot: no APFS","kind":"wake-failed","since_ms":9}]}"#,
+    )
+    .unwrap();
+    assert_eq!(engine.needs_you.len(), 1);
+    assert_eq!(engine.needs_you[0].kind, "wake-failed");
+    let none: EngineView = decode(OLD_ENGINE.as_bytes()).unwrap();
+    assert!(none.needs_you.is_empty());
 }

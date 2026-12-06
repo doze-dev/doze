@@ -13,6 +13,7 @@
 //! - [`disk`]: `disk`'s lines, `clean`'s preview, question and result; [`stock`]: image and volume rows.
 //! - [`docker`]: the Docker pointers (env line, shell-init per shell, the context, the default socket and its
 //!   refusals); [`doctor`]: the checks and their fixes.
+//! - [`needs`]: the engine's notices ("Needs you") as items with what a person can do.
 //! - [`problem`]: every refusal, with its code and exit class; [`Invocation`]: how the program was typed (`dzc` or
 //!   `doze containers`), so each "fix:" and "Next:" names the command the person can run.
 
@@ -27,6 +28,7 @@ pub mod format;
 pub mod help;
 pub mod install;
 mod invocation;
+pub mod needs;
 pub mod problem;
 pub mod stock;
 pub mod text;

@@ -19,6 +19,7 @@ fn engine(vm: VmPhase) -> EngineView {
         last_reclaim: None,
         since_ms: None,
         last_wake: None,
+        needs_you: Vec::new(),
         daemon_bytes: None,
         connect_wakes_in_ms: None,
     }

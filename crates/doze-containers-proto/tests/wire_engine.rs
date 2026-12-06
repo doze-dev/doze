@@ -181,6 +181,7 @@ fn the_views_new_fields_are_absent_when_unknown_and_read_back() {
         last_reclaim: None,
         since_ms: None,
         last_wake: None,
+        needs_you: Vec::new(),
         daemon_bytes: None,
         connect_wakes_in_ms: None,
     };

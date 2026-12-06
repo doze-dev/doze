@@ -3,9 +3,9 @@
 use doze_oci::Digest;
 use serde::{Deserialize, Serialize};
 
-use crate::common::{Fault, StreamTicket};
+use crate::common::StreamTicket;
 use crate::control_meters::StatsView;
-use crate::control_views::{ContainerView, EngineView, ImageView};
+use crate::control_views::{ContainerView, EngineView, ImageView, NeedsYouView};
 
 /// A step of a pull.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -66,8 +66,9 @@ pub enum EventKind {
     },
     /// A pull moved on.
     Pull(PullProgress),
-    /// Something needs the person: a port is taken, the disk is nearly full, a start failed.
-    NeedsYou(Fault),
+    /// Something needs the person (a container keeps exiting, a port is taken, a pull or a wake failed), or no
+    /// longer does. A line written before the notice had a kind (the fault's fields alone) still reads.
+    NeedsYou(NeedsYouView),
     /// The VM, or a container from sleep, was woken (decision D20: the wait is said where it can be, as an event): why, how long the VM took
     /// to be ready, and where that time went.
     Wake {

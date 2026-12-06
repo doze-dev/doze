@@ -65,6 +65,9 @@ pub struct EngineView {
     /// does not send it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_wake: Option<WakeView>,
+    /// What needs the person now, for a client that connects after the `needs-you` events.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub needs_you: Vec<NeedsYouView>,
     /// The daemon's own resident memory in bytes, as it last measured itself: what the engine costs while the VM
     /// sleeps (`asleep · 7.9 MB`). Absent from an engine that does not measure it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -74,6 +77,30 @@ pub struct EngineView {
     /// until there has been one, and from an engine that does not measure it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub connect_wakes_in_ms: Option<u64>,
+}
+
+/// Something needs the person, or no longer does.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NeedsYouView {
+    /// The sentence, what to do, and a code. Kept flat, as today's line has it.
+    #[serde(flatten)]
+    pub fault: Fault,
+    /// Which condition: `container-keeps-exiting`, `port-taken`, `pull-failed`, `wake-failed`.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub kind: String,
+    /// What it is about: a container's id, an image reference, empty for the engine.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub subject: String,
+    /// The condition has ended: take the notice for (kind, subject) back.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cleared: bool,
+    /// When it began: milliseconds since the Unix epoch.
+    #[serde(default)]
+    pub since_ms: u64,
+    /// The facts the sentence was made from: `port`, `protocol`, `holder_pid`, `holder_name`,
+    /// `holder_container`, `exit_code`, `times`, `within_ms`, `image`, `reason`, `wants_login`, `step`, `problem`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub details: BTreeMap<String, String>,
 }
 
 /// One wake, as kept: of the VM or of a container from sleep.
