@@ -188,7 +188,7 @@ impl Api {
     /// before anything else is looked at).
     #[must_use]
     pub fn admits_host(&self, host: &str) -> bool {
-        kafka_auth::hostguard::allowed(host, &self.options.allowed_hosts)
+        doze_hostguard::allowed(host, &self.options.allowed_hosts)
     }
 
     /// The registry behind the API.

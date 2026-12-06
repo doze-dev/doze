@@ -22,6 +22,8 @@ tls = ["dep:tokio-rustls"]
 kafka-meta = { path = "../kafka-meta" }
 # The allowed-hosts guard the console uses too.
 kafka-auth = { path = "../kafka-auth" }
+# The DNS-rebinding guard on the Host header, shared by every module console.
+doze-hostguard = { path = "../doze-hostguard" }
 serde = { version = "1", default-features = false, features = ["std", "derive"] }
 serde_json = "1"
 # The stored records: a version byte and postcard, as the broker's own metadata.

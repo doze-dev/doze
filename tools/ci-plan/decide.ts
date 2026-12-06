@@ -109,7 +109,7 @@ export function decide(ws: Workspace, fuzzCrates: string[], c: Change): Plan {
     if (/^web\//.test(f) || /^crates\/kafka-console\/web-dist\//.test(f)) web = true;
     if (/^console\//.test(f) || /^crates\/aws-console\/web-dist\//.test(f)) consoleSrc = true;
     if (/^tools\/(machine-test|route-diag)\//.test(f)) tools = true;
-    if (/^themes\//.test(f)) themes = true;
+    if (/^apps\/doze-app\/themes\//.test(f)) themes = true;
     if (/^models\//.test(f)) models = true;
     const fz = f.match(/^crates\/([^/]+)\/fuzz\//);
     if (fz) fuzzTouched.add(fz[1]);

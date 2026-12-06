@@ -16,7 +16,9 @@ doze-module-proto = { path = "../doze-module-proto" }
 doze-engine = { path = "../doze-engine" }
 doze-module-host = { path = "../doze-module-host" }
 doze-os = { path = "../doze-os" }
-hcl-edit = "0.10"
+# By path, not the crates.io name: a module repository that depends on this crate by git then gets the vendored copy
+# (vendor/hcl-edit/PATCHES.md) without a [patch] of its own; here it is the same package the root patch names.
+hcl-edit = { path = "../../vendor/hcl-edit" }
 serde_json = "1"
 tokio = { version = "1.54", features = ["rt", "time", "process", "net", "io-util", "sync", "fs"] }
 

@@ -68,7 +68,7 @@ export const EXTRA: { path: RegExp; members: string[]; why: string }[] = [
   { path: /^web\//, members: ["kafka-console"], why: "kafka-console's bundle is built from web/ (its source-hash test)" },
   { path: /^console\//, members: ["aws-console"], why: "aws-console's bundle is built from console/ (its source-hash test)" },
   { path: /^models\//, members: ["aws-apigateway", "aws-model-api-gateway", "aws-model-apigatewayv2", "aws-modelcheck"], why: "the AWS models" },
-  { path: /^themes\//, members: ["doze-app"], why: "the app's tokens" },
+  { path: /^apps\/doze-app\/themes\//, members: ["xtask"], why: "`xtask themes --check` reads the app's tokens (the app itself is their crate)" },
   { path: /^tools\/(machine-test|route-diag)\//, members: [], why: "their bun tests run in check" },
   { path: /^tools\/check-kafka-trees\.ts$/, members: ["doze-kafka"], why: "run by check" },
   { path: /^testdata\//, members: [], why: "root testdata (none today)" },
