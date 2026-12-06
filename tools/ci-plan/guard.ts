@@ -97,6 +97,9 @@ for (const [name, dir] of ws.dirs) {
           : [rel];
         for (const p of paths) {
           if (!p || p.startsWith("..") || p === dir || p.startsWith(`${dir}/`)) continue;
+          // A folder that holds the crate (the root, crates/) is where a path starts, not what is read: test inputs
+          // such as "a/../.." (doze-oci's and doze-runspec's path-cleaning cases) normalise to one.
+          if (p === "." || `${dir}/`.startsWith(`${p}/`)) continue;
           const pExists = existsSync(join(root, p)) && (statSync(join(root, p)).isFile() || statSync(join(root, p)).isDirectory());
           if (!pExists) continue;
           if (!covered(name, p) && !covered(name, `${p}/x`)) problems.push(`${relative(root, f)}:${i + 1}: ${name} reads ${p}, which no rule ties to it (rules.ts EXTRA)`);
