@@ -1,11 +1,21 @@
 //! Everything the screen is drawn from. Plain data: the engine's views as they last came, and what the person
 //! has chosen (the row, the filter, the order).
 
+use crate::screens::{Ask, Pulling, Screen, Shelf};
 use doze_containers_client::control::{
     ContainerPhase, ContainerStatsView, ContainerView, DiskView, EngineView, VmPhase, WakeView,
 };
 use doze_containers_view::top::{self, Group, Sort, Table};
 use doze_containers_view::{Invocation, Os};
+
+/// This machine's architecture, in the names images carry.
+fn arch() -> &'static str {
+    match std::env::consts::ARCH {
+        "aarch64" => "arm64",
+        "x86_64" => "amd64",
+        other => other,
+    }
+}
 
 /// Whether the engine answers.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -73,6 +83,23 @@ pub struct Model {
     pub logs: Option<crate::logs::Logs>,
     /// The order inside a group.
     pub sort: Sort,
+    /// This machine's architecture in the engine's names (`arm64`, `amd64`): an image built for another runs
+    /// translated.
+    pub arch: String,
+    /// The screen the person is on.
+    pub screen: Screen,
+    /// The images, the volumes and what a clean-up would remove, as last read.
+    pub shelf: Shelf,
+    /// The `:` line, while it is typed.
+    pub go_to: Option<String>,
+    /// The question on screen, until it is answered.
+    pub ask: Option<Ask>,
+    /// A pull seen on the stream.
+    pub pull: Option<Pulling>,
+    /// What the engine held when the clean-up in flight was asked for.
+    pub cleaning_from: Option<u64>,
+    /// What a key did (something removed), and when, while it is said.
+    pub said: Option<(String, u64)>,
     /// What the engine refused, and when, while it is said.
     pub refused: Option<(String, u64)>,
     /// The person asked to leave.
@@ -102,6 +129,14 @@ impl Model {
             filter: Filter::default(),
             logs: None,
             sort: Sort::default(),
+            arch: arch().to_owned(),
+            screen: Screen::default(),
+            shelf: Shelf::default(),
+            go_to: None,
+            ask: None,
+            pull: None,
+            cleaning_from: None,
+            said: None,
             refused: None,
             quit: false,
         }
@@ -162,6 +197,8 @@ impl Model {
         let engine = self.engine.as_ref();
         self.woke.is_some()
             || self.refused.is_some()
+            || self.said.is_some()
+            || self.pull.as_ref().is_some_and(|p| p.ready_ms.is_some())
             || engine.is_some_and(|e| {
                 young(e.since_ms)
                     || (e.vm == VmPhase::Awake && e.running == 0 && e.sleeps_at_ms.is_some())

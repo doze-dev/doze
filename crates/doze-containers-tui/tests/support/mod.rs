@@ -7,6 +7,10 @@
     clippy::indexing_slicing
 )]
 
+mod shelf;
+#[allow(unused_imports)]
+pub(crate) use shelf::*;
+
 use doze_containers_client::control::{
     ContainerStatsView, ContainerView, DiskView, EngineView, Event, EventKind, StatsView,
 };
@@ -163,8 +167,12 @@ pub(crate) struct Run {
 
 impl Run {
     pub(crate) fn new() -> Run {
+        let mut model = Model::new(Invocation::DZC, Os::Mac, "0.1.0", false, NOW);
+        // The boards are drawn on an arm64 machine, whatever machine runs the tests: an image built for another
+        // architecture is marked, and which one that is must not depend on the host.
+        model.arch = "arm64".into();
         Run {
-            model: Model::new(Invocation::DZC, Os::Mac, "0.1.0", false, NOW),
+            model,
             asked: Vec::new(),
             now: NOW,
         }

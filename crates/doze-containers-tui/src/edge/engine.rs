@@ -132,10 +132,15 @@ fn work(reach: &Reach, asked: &mpsc::Receiver<Cmd>) {
                 let (reach, cmd) = (reach.clone(), cmd.clone());
                 std::thread::spawn(move || reach.act(&cmd));
             }
+            // A removal may wait for the engine to wake: on a thread of its own too.
+            Cmd::RemoveImage(_) | Cmd::RemoveVolume(_) | Cmd::Clean { .. } => {
+                let (reach, cmd) = (reach.clone(), cmd.clone());
+                std::thread::spawn(move || reach.change(&cmd));
+            }
             // The loop hands the terminal over itself.
-            Cmd::Shell(_) | Cmd::Load | Cmd::Status | Cmd::Reconnect => {}
+            Cmd::Shell(_) | Cmd::Load | Cmd::Status | Cmd::Reconnect | Cmd::Shelf => {}
         }
-        if !matches!(cmd, Cmd::Load | Cmd::Status | Cmd::Reconnect) {
+        if !matches!(cmd, Cmd::Load | Cmd::Status | Cmd::Reconnect | Cmd::Shelf) {
             continue;
         }
         if cmd == Cmd::Reconnect {
@@ -151,6 +156,7 @@ fn work(reach: &Reach, asked: &mpsc::Receiver<Cmd>) {
         };
         let answer = match &cmd {
             Cmd::Load | Cmd::Reconnect => load(c),
+            Cmd::Shelf => super::shelf::read(c),
             Cmd::Status => c.call(Op::EngineStatus).map(|a| match a {
                 Answer::Engine(e) => Msg::Status(e),
                 _ => Msg::Resize,

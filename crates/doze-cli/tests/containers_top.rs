@@ -12,6 +12,8 @@
 
 #[path = "support/fixture.rs"]
 mod fixture;
+#[path = "support/vt.rs"]
+mod vt;
 
 use doze_containers_client::fake::FakeEngine;
 use fixture::Sandbox;
@@ -107,6 +109,16 @@ impl Top {
         self.screen().contains(word)
     }
 
+    /// The screen as a person sees it now (the view redraws only the cells that changed).
+    fn sees(&self) -> String {
+        vt::screen(&self.drawn.lock().unwrap(), 100, 14)
+    }
+
+    /// Whether `words` stand on the screen now.
+    fn shows(&self, words: &str) -> bool {
+        self.sees().contains(words)
+    }
+
     fn press(&mut self, keys: &[u8]) {
         self.keys.write_all(keys).unwrap();
     }
@@ -114,9 +126,21 @@ impl Top {
     /// Waits for it to end; its exit code and everything it drew.
     fn ended(mut self) -> (Option<i32>, String) {
         let status = self.child.wait().unwrap();
-        self.reader.join().unwrap();
+        // The terminal closes with the program; give the reader a moment to take in the last of it.
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !self.reader.is_finished() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
         let drawn = String::from_utf8_lossy(&self.drawn.lock().unwrap()).into_owned();
         (status.code(), drawn)
+    }
+}
+
+/// A test that fails must not leave the view running: it would stand on its terminal for ever.
+impl Drop for Top {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
     }
 }
 
@@ -138,6 +162,59 @@ fn read_the_log(top: &mut Top, engine: &FakeEngine) {
     );
     top.press(b"\x1b");
     std::thread::sleep(Duration::from_millis(300));
+}
+
+/// To look at the screens: DOZE_TOP_FRAMES=<file> gets each one appended as it stood, under its name.
+fn frame(top: &Top, name: &str) {
+    if let Ok(path) = std::env::var("DOZE_TOP_FRAMES") {
+        let mut file = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+            .unwrap();
+        writeln!(file, "=== {name}\n{}\n", top.sees()).unwrap();
+    }
+}
+
+/// The other screens (storyboard tui-07 to tui-10), each reached by its key and left by esc: details, images,
+/// volumes, the disk with what a clean-up would remove, the engine. Every one is drawn from reads.
+fn walk_the_screens(top: &mut Top, engine: &engine::FixtureEngine) {
+    top.press(b"d");
+    until("d opens the details", || {
+        top.shows("localhost:5432 held while asleep") && top.shows("7 times since created")
+    });
+    frame(top, "details");
+    top.press(b"\x1b");
+    std::thread::sleep(Duration::from_millis(300));
+    for (go, shown) in [
+        (&b":images\r"[..], "runs translated"),
+        (b":volumes\r", "old_pgdata"),
+        (
+            b":disk\r",
+            "Clean would remove 1 image, 1.2 GB. Volumes are kept.",
+        ),
+        (b":engine\r", "usually 0.4 s on this"),
+    ] {
+        top.press(go);
+        until(shown, || top.shows(shown));
+        frame(top, shown);
+    }
+    top.press(b":containers\r");
+    std::thread::sleep(Duration::from_millis(300));
+    let asked = ops(engine);
+    for read in ["image.list", "volume.list", "disk.reclaim"] {
+        assert!(
+            asked.iter().any(|o| o == read),
+            "{read} was not asked: {asked:?}"
+        );
+    }
+    let dry = engine
+        .seen
+        .lock()
+        .unwrap()
+        .iter()
+        .all(|l| !l.contains("disk.reclaim") || l.contains("\"dry_run\":true"));
+    assert!(dry, "looking at the disk only ever asks for a dry run");
 }
 
 /// `s` on the sleeper hands the terminal to a shell: the view leaves its screen, the wait is named, the exec has a
@@ -186,6 +263,7 @@ fn top_draws_stored_state_wakes_only_on_w_and_gives_the_terminal_back() {
             .iter()
             .all(|w| top.has(w))
     });
+    frame(&top, "the table, engine asleep");
     assert!(top.has("\x1b[?1049h"), "it takes the alternate screen");
     until("both streams are open", || {
         let ops = ops(&engine);
@@ -200,6 +278,7 @@ fn top_draws_stored_state_wakes_only_on_w_and_gives_the_terminal_back() {
     top.press(b"3");
     std::thread::sleep(Duration::from_millis(300));
     read_the_log(&mut top, &engine);
+    walk_the_screens(&mut top, &engine);
     let reads = [
         "engine.status",
         "container.list",
@@ -207,6 +286,9 @@ fn top_draws_stored_state_wakes_only_on_w_and_gives_the_terminal_back() {
         "events",
         "stats",
         "container.logs",
+        "image.list",
+        "volume.list",
+        "disk.reclaim",
     ];
     let asked = ops(&engine);
     assert!(

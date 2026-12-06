@@ -3,7 +3,8 @@
 
 use crate::model::{Link, Model};
 use crate::paint::Paint;
-use doze_containers_view::top::{self, Group, Shape, TopRow};
+use crate::screens::Screen;
+use doze_containers_view::top::{self, Group, Key, Shape, TopRow};
 use doze_containers_view::{Line, Tone};
 use ratatui_core::buffer::Buffer;
 use ratatui_core::layout::Rect;
@@ -27,6 +28,33 @@ impl Pen<'_> {
             self.buf
                 .set_line(self.area.x, self.area.y + y, &drawn, self.area.width);
         }
+    }
+
+    /// Writes `line` so that it ends one column before the window's right edge, if there is room after `used`.
+    pub(crate) fn put_right_line(&mut self, y: u16, used: usize, line: &Line) {
+        let width = usize::from(self.area.width);
+        if y >= self.area.height || used + 2 + line.width() + 1 > width {
+            return;
+        }
+        let x = u16::try_from(width - line.width() - 1).unwrap_or(0);
+        let drawn = self.paint.line(line);
+        self.buf.set_line(
+            self.area.x + x,
+            self.area.y + y,
+            &drawn,
+            self.area.width - x,
+        );
+    }
+
+    /// Writes `line` on row `y` as the selected row: its words on a band the window's whole width.
+    pub(crate) fn put_selected(&mut self, y: u16, line: &Line) {
+        if y >= self.area.height {
+            return;
+        }
+        let width = usize::from(self.area.width);
+        self.put(y, &Line::of(pad(Line::of(line.plain()), width).plain()));
+        let band = Rect::new(self.area.x, self.area.y + y, self.area.width, 1);
+        self.buf.set_style(band, self.paint.selected());
     }
 
     /// Writes `text` so that it ends one column before the window's right edge, if there is room after `used`.
@@ -77,6 +105,10 @@ fn header(m: &Model, pen: &mut Pen<'_>) {
 
 /// The second row: the filter while there is one, else what the engine refused, else the counts.
 fn second(m: &Model, groups: &[Group], pen: &mut Pen<'_>) {
+    if let Some(typed) = &m.go_to {
+        pen.put(1, &top::shelf_view::go_to(typed));
+        return;
+    }
     if m.filter.typing || !m.filter.text.is_empty() {
         let cursor = if m.filter.typing { "▏" } else { "" };
         let l = Line::of(" ")
@@ -92,15 +124,25 @@ fn second(m: &Model, groups: &[Group], pen: &mut Pen<'_>) {
     let l = match (&m.link, &m.refused) {
         (Link::Down(why), _) => top::not_answering(why, &m.inv).1,
         (Link::Up, Some((why, _))) => Line::of(" ").span(Tone::Bad, why.clone()),
-        (Link::Up, None) => top::summary(
+        (Link::Up, None) => summary(m),
+    };
+    pen.put(1, &l);
+}
+
+/// The counts, with a pull seen on the stream after them in place of memory and disk.
+fn summary(m: &Model) -> Line {
+    match &m.pull {
+        Some(p) => top::summary(&m.containers, &[], None, None, (m.os, m.now_ms))
+            .text("     ")
+            .then(top::pull_line(&p.pull)),
+        None => top::summary(
             &m.containers,
             &m.stats,
             m.engine.as_ref(),
             m.disk.as_ref(),
             (m.os, m.now_ms),
         ),
-    };
-    pen.put(1, &l);
+    }
 }
 
 fn titles(shape: &Shape) -> Line {
@@ -147,22 +189,49 @@ fn table(m: &Model, groups: &[Group], pen: &mut Pen<'_>) {
         match entry {
             Entry::Heading(h) => pen.put(y, &Line::new().dim(format!(" {h}"))),
             Entry::Row(r) if Some(&r.id) == m.selected.as_ref() => {
-                let width = usize::from(pen.area.width);
-                pen.put(y, &Line::of(pad(row(r, &shape), width).plain()));
-                let band = Rect::new(pen.area.x, pen.area.y + y, pen.area.width, 1);
-                pen.buf.set_style(band, pen.paint.selected());
+                pen.put_selected(y, &row(r, &shape));
             }
             Entry::Row(r) => pen.put(y, &row(r, &shape)),
         }
     }
 }
 
-fn legend(m: &Model, pen: &mut Pen<'_>) {
-    let mut l = Line::new();
-    for k in top::legend(m.engine.as_ref(), m.selected(), m.link == Link::Up) {
-        l = l.text(" ").bright(k.key).text(format!(" {} ", k.does));
+/// The keys as one line. In a window too narrow for all of them, the ones a person finds without being told go
+/// first ([`top::LEGEND_GIVES_UP`]); nothing wraps.
+pub(crate) fn keys_line(keys: &[Key], width: usize) -> Line {
+    let line = |keys: &[&Key]| {
+        let mut l = Line::new();
+        for k in keys {
+            l = l.text(" ").bright(k.key).text(format!(" {} ", k.does));
+        }
+        l
+    };
+    let mut shown: Vec<&Key> = keys.iter().collect();
+    for gone in top::LEGEND_GIVES_UP {
+        if line(&shown).width() <= width + 1 {
+            break;
+        }
+        shown.retain(|k| k.key != gone);
     }
+    line(&shown)
+}
+
+fn legend(m: &Model, pen: &mut Pen<'_>) {
+    let mut keys = top::legend(m.engine.as_ref(), m.selected(), m.link == Link::Up);
+    if let Some(p) = &m.pull {
+        keys.insert(keys.len().saturating_sub(1), top::pull_key(p.open));
+    }
+    let l = keys_line(&keys, usize::from(pen.area.width));
     pen.put(pen.area.height.saturating_sub(1), &l);
+}
+
+/// The layers of the pull on screen, in place of the table (storyboard tui-11).
+fn layers(pull: &doze_containers_view::pull::Pull, pen: &mut Pen<'_>) {
+    let room = usize::from(pen.area.height.saturating_sub(ABOVE + 2));
+    for (n, layer) in pull.layers().iter().take(room).enumerate() {
+        let y = ABOVE + u16::try_from(n).unwrap_or(u16::MAX - ABOVE);
+        pen.put(y, &top::pull_layer(layer));
+    }
 }
 
 /// Draws the model.
@@ -177,11 +246,18 @@ pub fn view(m: &Model, frame: &mut Frame<'_>) {
         crate::draw_logs::draw(m, logs, &mut pen);
         return;
     }
+    if m.screen != Screen::Containers {
+        crate::draw_screens::draw(m, &mut pen);
+        return;
+    }
     let groups = m.groups();
     header(m, &mut pen);
     second(m, &groups, &mut pen);
     if area.height > ABOVE + 2 {
-        table(m, &groups, &mut pen);
+        match m.pull.as_ref().filter(|p| p.open) {
+            Some(p) => layers(&p.pull, &mut pen),
+            None => table(m, &groups, &mut pen),
+        }
         legend(m, &mut pen);
     }
 }

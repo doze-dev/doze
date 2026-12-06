@@ -3,9 +3,12 @@
 use crate::logs;
 use crate::model::{Filter, Link, Model, Woke};
 use crate::msg::{Cmd, Key, Msg};
+use crate::screens::{self, Pulling, Screen};
 use doze_containers_client::control::{
-    ContainerPhase, ContainerView, EngineView, Event, EventKind, VmPhase,
+    ContainerPhase, ContainerView, EngineView, Event, EventKind, PullProgress, VmPhase,
 };
+use doze_containers_view::pull::Pull;
+use doze_containers_view::top::details::Pane;
 use doze_containers_view::top::{self, Column};
 use doze_containers_view::{container, needs, shell, wake};
 
@@ -47,9 +50,36 @@ pub fn update(mut m: Model, msg: Msg, now_ms: u64) -> (Model, Vec<Cmd>) {
         }
         Msg::Said(what) => match &mut m.logs {
             Some(logs) => logs.said = Some(what),
-            None => m.refused = None,
+            None => {
+                m.refused = None;
+                m.said = Some((what, now_ms));
+            }
         },
-        Msg::Refused(why) => m.refused = Some((why, now_ms)),
+        Msg::Shelf {
+            images,
+            volumes,
+            disk,
+            would,
+            would_all,
+        } => {
+            m.shelf.read = true;
+            m.shelf.images = images;
+            m.shelf.volumes = volumes;
+            m.shelf.would = would;
+            m.shelf.would_all = would_all;
+            m.disk = disk.or(m.disk);
+            let last = match m.screen {
+                Screen::Images => m.image_lines().len(),
+                Screen::Volumes => m.volume_lines().len(),
+                _ => 0,
+            };
+            m.shelf.row = m.shelf.row.min(last.saturating_sub(1));
+        }
+        Msg::Cleaned(went) => m.shelf.cleaned = Some((went, m.cleaning_from.take())),
+        Msg::Refused(why) => {
+            m.said = None;
+            m.refused = Some((why, now_ms));
+        }
         Msg::Lost(why) => {
             m.link = Link::Down(why);
             m.stats.clear();
@@ -86,6 +116,19 @@ fn on_tick(m: &mut Model, cmds: &mut Vec<Cmd>) {
         .is_some_and(|w| now.saturating_sub(w.wake.at_ms) >= top::WOKE_SHOWN_MS)
     {
         m.woke = None;
+    }
+    if m.said
+        .as_ref()
+        .is_some_and(|(_, at)| now.saturating_sub(*at) >= REFUSAL_SHOWN_MS)
+    {
+        m.said = None;
+    }
+    if m.pull
+        .as_ref()
+        .and_then(|p| p.ready_ms)
+        .is_some_and(|at| now.saturating_sub(at) >= top::WOKE_SHOWN_MS)
+    {
+        m.pull = None;
     }
     if m.refused
         .as_ref()
@@ -140,13 +183,35 @@ fn on_event(m: &mut Model, event: Event, cmds: &mut Vec<Cmd>) {
             m.containers.retain(|c| c.id != id);
             m.stats.retain(|s| s.id != id);
         }
+        EventKind::Pull(step) => on_pull(m, &step),
         EventKind::NeedsYou(n) => {
+            // A pull that failed is no longer on its way: its notice says so where notices are said.
+            if needs::Kind::of(&n.kind) == needs::Kind::PullFailed && !n.cleared {
+                m.pull = None;
+            }
             if let Some(e) = &mut m.engine {
                 needs::apply(&mut e.needs_you, n);
             }
         }
         EventKind::Stats(sample) => m.stats = sample.containers,
-        EventKind::ExecExited { .. } | EventKind::Pull(_) | EventKind::Wake { .. } => {}
+        EventKind::ExecExited { .. } | EventKind::Wake { .. } => {}
+    }
+}
+
+/// A step of a pull, whoever started it (storyboard tui-11). The engine tells only the client that asked today;
+/// when it tells everyone, the line appears here with no other change.
+fn on_pull(m: &mut Model, step: &PullProgress) {
+    let seen = m.pull.get_or_insert_with(|| Pulling {
+        pull: Pull::default(),
+        ready_ms: None,
+        open: false,
+    });
+    if matches!(step, PullProgress::Resolved { .. }) {
+        seen.ready_ms = None;
+    }
+    seen.pull.apply(step);
+    if seen.pull.is_ready() {
+        seen.ready_ms = Some(m.now_ms);
     }
 }
 
@@ -171,7 +236,7 @@ fn step(m: &mut Model, by: isize) {
     m.selected = shown.get(to).cloned();
 }
 
-fn typing(filter: &mut Filter, key: Key) {
+pub(crate) fn typing(filter: &mut Filter, key: Key) {
     match key {
         Key::Char(c) => filter.text.push(c),
         Key::Backspace => {
@@ -207,6 +272,18 @@ fn on_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
         logs::on_key(m, key, cmds);
         return;
     }
+    if m.ask.is_some() {
+        screens::on_ask(m, key, cmds);
+        return;
+    }
+    if m.go_to.is_some() {
+        screens::on_go_to(m, key, cmds);
+        return;
+    }
+    if m.screen != Screen::Containers {
+        screens::on_key(m, key, cmds);
+        return;
+    }
     if m.filter.typing {
         typing(&mut m.filter, key);
         return;
@@ -214,6 +291,23 @@ fn on_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
     match key {
         Key::Char('q') => m.quit = true,
         Key::Char('/') => m.filter.typing = true,
+        Key::Char(':') => m.go_to = Some(String::new()),
+        Key::Char('d') => {
+            if let Some(id) = m.selected.clone() {
+                m.screen = Screen::Details {
+                    id,
+                    pane: Pane::Facts,
+                    down: 0,
+                };
+                // The page says a volume's size and the image's platform: read them (it wakes nothing).
+                cmds.push(Cmd::Shelf);
+            }
+        }
+        Key::Char('p') => {
+            if let Some(p) = &mut m.pull {
+                p.open = !p.open;
+            }
+        }
         Key::Esc => m.filter = Filter::default(),
         Key::Down | Key::Char('j') => step(m, 1),
         Key::Up | Key::Char('k') => step(m, -1),

@@ -6,6 +6,7 @@
 
 mod engine;
 mod logs;
+mod shelf;
 mod shell;
 
 use crate::model::Model;

@@ -105,7 +105,7 @@ fn volume_bytes(r: &DiskReclaimView) -> u64 {
     r.volumes.iter().map(|v| v.bytes).sum()
 }
 
-fn images_said(r: &DiskReclaimView) -> String {
+pub(crate) fn images_said(r: &DiskReclaimView) -> String {
     format!(
         "{}, {}",
         count(r.images.len(), "image", "images"),
@@ -113,7 +113,7 @@ fn images_said(r: &DiskReclaimView) -> String {
     )
 }
 
-fn volumes_said(r: &DiskReclaimView) -> String {
+pub(crate) fn volumes_said(r: &DiskReclaimView) -> String {
     format!(
         "{}, {}",
         count(r.volumes.len(), "volume", "volumes"),

@@ -37,7 +37,7 @@ fn board_01_the_live_view() {
    ✗ build-tmp      exited (1)  -      -         -            -      -                    3h
    ● happy_kare     awake       0.0%   9 MB      8080→80      -      -                    2m
 
- ⏎ open port  l logs  s shell  / filter  1…8 sort  q quit",
+ ⏎ open port  l logs  s shell  d details  / filter  : go to  1…8 sort  q quit",
     );
     // Opening read stored state and asked for nothing: looking never wakes the engine.
     assert_eq!(run.asked, []);
@@ -119,7 +119,7 @@ fn board_02_opened_while_the_engine_sleeps() {
    ✗ build-tmp      exited (1)  -      -         -            -      -                    9h
 
 
- w wake the engine  ⏎ wake shop-db-1  l logs  s shell (wakes it)  / filter  1…8 sort  q quit",
+ w wake the engine  ⏎ wake shop-db-1  l logs  s shell (wakes it)  d details  : go to  q quit",
     );
     // An hour of looking, moving and filtering asks the engine for nothing.
     for _ in 0..60 {
@@ -304,7 +304,7 @@ fn board_04_filter_and_sort() {
  shop · compose
    · shop-db-1      asleep      -      [64 MB]   5432→5432    7      a connection 0.7 s   2h5m
 
- ⏎ wake shop-db-1  l logs  s shell (wakes it)  / filter  1…8 sort  q quit",
+ ⏎ wake shop-db-1  l logs  s shell (wakes it)  d details  / filter  : go to  1…8 sort  q quit",
     );
     assert_eq!(
         run.model.selected,
@@ -385,7 +385,7 @@ fn the_view_follows_the_engines_events() {
     );
     assert!(
         run.text(100, 13)
-            .ends_with(" r try again  / filter  1…8 sort  q quit\n")
+            .ends_with(" r try again  / filter  : go to  1…8 sort  q quit\n")
     );
     assert!(
         run.text(100, 13).contains("shop-web-1"),

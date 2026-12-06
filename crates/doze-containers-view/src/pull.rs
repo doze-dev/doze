@@ -6,7 +6,7 @@
 use crate::format::bytes;
 use crate::text::Mark;
 use doze_containers_proto::control::PullProgress;
-use doze_display::Look;
+use doze_display::{Look, Tone};
 
 /// A pull in flight, folded from its events.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -21,6 +21,20 @@ pub struct Pull {
     pub converting: Vec<String>,
     /// The image, once ready: its first name and what it holds.
     pub ready: Option<(String, u64)>,
+    /// Every layer the engine has spoken of, in the order it first did, with its last state (`cached`,
+    /// `fetching`, `converting`, `done`): the list a surface with room shows under the line.
+    pub seen: Vec<(String, String)>,
+}
+
+/// One layer of a pull, as the list under its line says it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LayerRow {
+    /// The digest's first twelve digits, or how many layers have not been spoken of yet (`2 more`).
+    pub what: String,
+    /// `cached`, `fetching`, `converting`, `done`, `waiting`.
+    pub state: String,
+    /// Nothing is happening to it (cached or waiting), it is on its way, or it is done.
+    pub tone: Tone,
 }
 
 impl Pull {
@@ -38,6 +52,10 @@ impl Pull {
             }
             PullProgress::Layer { digest, state, .. } => {
                 let d = digest.to_string();
+                match self.seen.iter_mut().find(|(seen, _)| *seen == d) {
+                    Some(known) => known.1.clone_from(state),
+                    None => self.seen.push((d.clone(), state.clone())),
+                }
                 self.converting.retain(|x| *x != d);
                 match state.as_str() {
                     "cached" | "done" => {
@@ -78,6 +96,39 @@ impl Pull {
             glyph: look.glyph(),
             tone: look.tone(),
         }
+    }
+
+    /// The layers, one a row: each the engine has spoken of with its state, then how many it has not yet.
+    #[must_use]
+    pub fn layers(&self) -> Vec<LayerRow> {
+        let mut out: Vec<LayerRow> = self
+            .seen
+            .iter()
+            .map(|(digest, state)| LayerRow {
+                what: digest
+                    .split_once(':')
+                    .map_or(digest.as_str(), |(_, hex)| hex)
+                    .chars()
+                    .take(12)
+                    .collect(),
+                state: state.clone(),
+                tone: match state.as_str() {
+                    "done" => Tone::Good,
+                    "cached" => Tone::Dim,
+                    _ => Tone::Cool,
+                },
+            })
+            .collect();
+        let known = u32::try_from(self.seen.len()).unwrap_or(u32::MAX);
+        let waiting = self.layers.saturating_sub(known);
+        if waiting > 0 {
+            out.push(LayerRow {
+                what: format!("{waiting} more"),
+                state: "waiting".to_owned(),
+                tone: Tone::Dim,
+            });
+        }
+        out
     }
 
     /// `pulling an image · finding it`, `pulling an image · 2 of 6 layers`, `pulling an image · 6 of 6,
@@ -135,6 +186,23 @@ mod tests {
         p.apply(&layer(2, "done"));
         p.apply(&layer(2, "done"));
         assert_eq!(p.line(), "pulling an image · 2 of 6 layers");
+        p.apply(&layer(3, "fetching"));
+        // The list under the line (storyboard tui-11): each layer spoken of, then the ones still to come.
+        let rows: Vec<(String, String, Tone)> = p
+            .layers()
+            .into_iter()
+            .map(|r| (r.what, r.state, r.tone))
+            .collect();
+        let row = |what: &str, state: &str, tone| (what.to_owned(), state.to_owned(), tone);
+        assert_eq!(
+            rows,
+            [
+                row("010101010101", "cached", Tone::Dim),
+                row("020202020202", "done", Tone::Good),
+                row("030303030303", "fetching", Tone::Cool),
+                row("3 more", "waiting", Tone::Dim),
+            ]
+        );
         for n in 3..=5 {
             p.apply(&layer(n, "done"));
         }
