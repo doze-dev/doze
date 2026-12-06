@@ -5,8 +5,9 @@ use super::state::{EngineState, Reach};
 use doze_containers_client::control::{ContainerPhase, ContainerView, EngineView, VmPhase};
 use serde_json::{Value, json};
 
-/// The boards' "now": 7 December 2026, 14:20 UTC.
-pub const NOW: u64 = 1_796_653_200_000;
+/// The fixtures' "now": 11 October 2026, 14:04:40 UTC, the moment the app's fixture clock starts from, so a shot
+/// reads `up 41m` as a test does.
+pub const NOW: u64 = 1_791_727_480_000;
 const MIN: u64 = 60_000;
 const MB: u64 = 1 << 20;
 
@@ -199,4 +200,28 @@ pub fn broken() -> EngineState {
         "images": [{"digest": digest(20), "bytes": 2_738_000_000u64}, {"digest": digest(21), "bytes": 2_738_000_000u64}],
     }));
     e
+}
+
+/// Storyboard app-02: day one. The engine is installed and asleep, and holds nothing.
+#[must_use]
+pub fn day_one() -> EngineState {
+    EngineState {
+        reach: Reach::Connected,
+        engine: engine(json!({
+            "vm": VmPhase::Asleep, "running": 0, "version": "0.1.2", "daemon_bytes": 8_283_750,
+        })),
+        ..EngineState::default()
+    }
+}
+
+/// The fixture a shot names (`doze-app shot --engine NAME`).
+#[must_use]
+pub fn named(name: &str) -> Option<EngineState> {
+    match name {
+        "day" => Some(day()),
+        "evening" => Some(evening()),
+        "broken" => Some(broken()),
+        "day-one" => Some(day_one()),
+        _ => None,
+    }
 }

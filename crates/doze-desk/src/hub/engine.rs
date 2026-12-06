@@ -33,6 +33,15 @@ pub enum EngineSource {
     Socket(PathBuf),
 }
 
+impl EngineSource {
+    /// The engine's control socket under the doze home `home`, where its daemon listens.
+    #[must_use]
+    pub fn under(home: &Path) -> EngineSource {
+        let dirs = doze_containers_client::dirs::Dirs::under(home, &std::env::temp_dir());
+        EngineSource::Socket(doze_containers_client::socket(&dirs.run))
+    }
+}
+
 /// The wait before the first redial, doubled up to [`REDIAL_MAX`].
 const REDIAL: Duration = Duration::from_secs(1);
 /// The longest wait between redials: an engine that is not installed costs one failed `connect` this often.
@@ -242,6 +251,12 @@ fn op(ask: Ask, target: &str, force: bool) -> Op {
 }
 
 impl Hub {
+    /// Now, in milliseconds since the epoch: the clock the engine's times are read against.
+    #[must_use]
+    pub fn now_ms(&self) -> u64 {
+        now_ms(&self.shared)
+    }
+
     /// The engine as last heard.
     #[must_use]
     pub fn engine(&self) -> EngineState {
