@@ -144,7 +144,7 @@ impl Render for Engine {
             "Engine",
             object(json!({
                 "state": engine::state_word(v.vm),
-                "step": v.step,
+                "step": engine::failed_step(v).or(v.step.as_deref()),
                 "problem": problem,
                 "footprintBytes": v.footprint_bytes,
                 "warmBytes": v.warm_bytes,
