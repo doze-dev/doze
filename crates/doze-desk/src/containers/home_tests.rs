@@ -111,6 +111,17 @@ fn the_unused_side_is_one_quiet_line_and_the_used_side_comes_first() {
         )
     );
     assert_eq!(only_containers.total, "8 MB");
+    // Late evening: a stack that is up with everything in it asleep counts as the containers do.
+    let mut asleep = market();
+    asleep.instances = Arc::new(
+        serde_json::from_value(serde_json::json!([
+            {"name": "postgres", "kind": "module", "state": "reaped"},
+            {"name": "storefront", "kind": "app", "state": "reaped"},
+        ]))
+        .unwrap(),
+    );
+    assert_eq!(lib(&[market()], &evening()).counts, "1 stack · 1 up");
+    assert_eq!(lib(&[asleep], &evening()).counts, "1 stack · none awake");
 }
 
 /// Storyboard app-02: two equal cards and nothing above them that speaks of a stack alone.
