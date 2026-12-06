@@ -145,18 +145,21 @@ pub fn library(
     now: SystemTime,
 ) -> Library {
     let mut lib = Library::default();
-    let (mut up, mut any_up, mut any_conn) = (0, false, hints.connected);
+    let (mut up, mut awake, mut any_up, mut any_conn) = (0, 0, false, hints.connected);
     for st in stacks {
         lib.stacks.push(row(st, shapes(st).as_ref(), now));
         up += usize::from(st.running);
+        awake += usize::from(st.running && !st.all_asleep());
         any_up |= st.running || st.last_up.is_some();
         any_conn |= st.instances.iter().any(|v| v.conns > 0);
     }
     let n = stacks.len();
-    lib.counts = match (n, up) {
-        (0, _) => "no stacks yet".to_owned(),
-        (n, 0) => format!("{n} stack{} · none up", words::plural(n as u64)),
-        (n, up) => format!("{n} stack{} · {up} up", words::plural(n as u64)),
+    // Up with everything in it asleep is the calm state: said as the containers' side says it.
+    lib.counts = match (n, up, awake) {
+        (0, _, _) => "no stacks yet".to_owned(),
+        (n, 0, _) => format!("{n} stack{} · none up", words::plural(n as u64)),
+        (n, _, 0) => format!("{n} stack{} · none awake", words::plural(n as u64)),
+        (n, up, _) => format!("{n} stack{} · {up} up", words::plural(n as u64)),
     };
     if !hints.dismissed && (n == 0 || !any_up || !any_conn) {
         lib.steps = steps(stacks.first(), any_up, any_conn);
