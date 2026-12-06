@@ -1,0 +1,59 @@
+# doze containers without an engine: every command that needs one exits 10 with the fix; --json (the v1 envelope) is
+# refused on the new commands, which speak -o json (doze/v2); `doze engine` was never shipped and says what it is now.
+@ unix
+@ no-json
+
+$ doze containers
+exit 10
+stderr:
+| error[DZ0409]: no containers engine answers at {sandbox}/run/engine.sock
+|   the engine is not installed on this Mac, or not activated for this Doze home
+|   fix: doze containers install
+
+$ doze containers status
+exit 10
+stderr:
+| error[DZ0409]: no containers engine answers at {sandbox}/run/engine.sock
+|   the engine is not installed on this Mac, or not activated for this Doze home
+|   fix: doze containers install
+
+$ doze cs disk
+exit 10
+stderr:
+| error[DZ0409]: no containers engine answers at {sandbox}/run/engine.sock
+|   the engine is not installed on this Mac, or not activated for this Doze home
+|   fix: doze containers install
+
+$ doze containers --json
+exit 2
+stdout:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze containers",
+|   "ok": false,
+|   "error": {
+|     "code": "usage",
+|     "message": "doze containers prints the doze/v2 contract, not the --json (doze/v1) envelope",
+|     "exit": 2,
+|     "id": "DZ0103",
+|     "fix": "use -o json"
+|   }
+| }
+
+$ doze containers status -o json -q
+exit 2
+stderr:
+| error[DZ0102]: -o json and -q ask for opposite things
+|   fix: pick one: -o json for a program, -q for the exit code alone
+
+$ doze engine status
+exit 2
+stderr:
+| error[DZ0105]: there is no `doze engine`: the containers engine's commands are `doze containers …`
+|   fix: doze containers status
+
+$ doze containers -a status
+exit 2
+stderr:
+| error[DZ0101]: -a goes with the list, not with `status`
+|   fix: doze containers -a

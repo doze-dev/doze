@@ -71,6 +71,11 @@ fn normalize(text: &str, sb: &Sandbox) -> String {
         .replace(&os_arch, "{os}/{arch}")
         .replace(&format!("\"os\": \"{os}\""), "\"os\": \"{os}\"")
         .replace(&format!("\"arch\": \"{arch}\""), "\"arch\": \"{arch}\"")
+        .replace(&docker_hint(), "{docker-install}")
+        .replace(" s on this machine", " s on this Mac")
+        .replace("not installed on this machine", "not installed on this Mac")
+        .replace("every tool on this machine", "every tool on this Mac")
+        .replace(LINUX_HAS_NO_VM, "")
         .replace("\x1b[", "⟨")
         .replace('\r', "⟨cr⟩");
     // Windows paths under the sandbox read as Unix ones.
@@ -95,7 +100,54 @@ fn normalize(text: &str, sb: &Sandbox) -> String {
         )
         .collect::<Vec<_>>()
         .join("\n");
+    let t = measured(&t);
     if text.ends_with('\n') { t + "\n" } else { t }
+}
+
+/// What doctor measured or was handed by the system, said the same on every run: how long the pull took, the free
+/// port, the length of the socket's path.
+fn measured(t: &str) -> String {
+    t.lines()
+        .map(|l| {
+            let l = match l.split_once(" from Docker Hub in ") {
+                Some((head, _)) => format!("{head} from Docker Hub in {{time}}"),
+                None => l.to_owned(),
+            };
+            // The socket's path is as long as the sandbox's: its length is said as {n}.
+            let l = match l.split_once(" characters (the limit is ") {
+                Some((head, rest)) => format!(
+                    "{}{{n}} characters (the limit is {rest}",
+                    head.trim_end_matches(|c: char| c.is_ascii_digit())
+                ),
+                None => l,
+            };
+            match l
+                .split_once("127.0.0.1:")
+                .filter(|_| l.contains("published port"))
+            {
+                Some((head, rest)) => format!(
+                    "{head}127.0.0.1:{{port}}{}",
+                    rest.trim_start_matches(|c: char| c.is_ascii_digit())
+                ),
+                None => l,
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// What an empty list adds on Linux, where there is no VM to say asleep or awake of: left out, so one text serves
+/// every system (doze-containers-view's tests hold both).
+const LINUX_HAS_NO_VM: &str = " (Linux runs containers directly: no VM, nothing to wake)";
+
+/// The line that installs a docker CLI on this system (no os-release in the sandbox), which transcripts say as
+/// `{docker-install}`.
+fn docker_hint() -> String {
+    if cfg!(target_os = "macos") {
+        "brew install docker".to_owned()
+    } else {
+        "install your distribution's docker CLI package (often docker-cli)".to_owned()
+    }
 }
 
 /// `@ untimed`: what the CLI timed with its own stopwatch (a task's run, "✓ migrate done in 1ms") said without the
@@ -239,6 +291,10 @@ fn transcripts() {
         if !daemons && want.lines().any(|l| l.starts_with("@ daemon")) {
             continue;
         }
+        // `@ unix`: `doze containers` against an engine is Unix's: on Windows it runs inside WSL.
+        if cfg!(not(unix)) && want.lines().any(|l| l == "@ unix") {
+            continue;
+        }
         let got = transcript(&parse(&want));
         if got != want {
             if bless {
@@ -254,6 +310,81 @@ fn transcripts() {
         failed.join("\n")
     );
     assert!(files.len() >= 20, "the transcripts are missing");
+}
+
+/// What `doze containers …` printed, as `dzc …` must print it: the same words with the program's name swapped. The
+/// context's description is the one text that names `doze containers` whichever door wrote it (it is how a context
+/// is known to be doze's own).
+#[cfg(unix)]
+fn as_dzc(text: &str) -> String {
+    const DESCRIPTION: &str = "(made by doze containers context)";
+    text.replace(DESCRIPTION, "\u{0}")
+        .replace("doze containers", "dzc")
+        .replace('\u{0}', DESCRIPTION)
+}
+
+/// Both front doors, held to the same words: every command of every `containers*.txt` scenario is run a second time
+/// through the standalone door (`dzc …`, `Invocation::dzc()`) in a sandbox of its own, piped and at a terminal, and
+/// must exit with the same code and print what `doze containers …` printed with the program's name swapped. What
+/// only the doze CLI has (`--json`'s refusal, `doze engine`) has no second run.
+#[cfg(unix)]
+#[test]
+fn dzc_says_what_doze_containers_says() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/transcripts");
+    let mut files: Vec<_> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|f| {
+            let name = f.file_name().unwrap().to_string_lossy().into_owned();
+            name.starts_with("containers") && name.ends_with(".txt")
+        })
+        .collect();
+    files.sort();
+    assert!(files.len() >= 6, "the containers transcripts are missing");
+    let mut ran = 0;
+    for f in &files {
+        let s = parse(&std::fs::read_to_string(f).unwrap());
+        let piped = Terminals::default();
+        let tty = Terminals {
+            stdin: true,
+            stdout: true,
+            stderr: true,
+        };
+        for term in [piped, tty] {
+            let (doze_sb, doze_host, _a) = setup::prepare(&s.setup);
+            let (dzc_sb, dzc_host, _b) = setup::prepare(&s.setup);
+            for c in &s.commands {
+                let args: Vec<&str> = c.split_whitespace().collect();
+                // The root help is drawn to the program name's width: each door's is held by its own test.
+                let only_doze = args.contains(&"--json") || args.contains(&"--help");
+                let (Some(&("containers" | "cs")), false) = (args.first(), only_doze) else {
+                    continue;
+                };
+                let doze = fixture::run(&doze_sb, &doze_host, term, false, &args);
+                let dzc = fixture::run_dzc(&dzc_sb, &dzc_host, term, &args[1..]);
+                let want = (
+                    doze.code,
+                    as_dzc(&normalize(&doze.stdout, &doze_sb)),
+                    as_dzc(&normalize(&doze.stderr, &doze_sb)),
+                );
+                let got = (
+                    dzc.code,
+                    normalize(&dzc.stdout, &dzc_sb),
+                    normalize(&dzc.stderr, &dzc_sb),
+                );
+                assert_eq!(
+                    got,
+                    want,
+                    "{}: dzc {} (terminal: {})",
+                    f.display(),
+                    args[1..].join(" "),
+                    term.stdout
+                );
+                ran += 1;
+            }
+        }
+    }
+    assert!(ran >= 80, "only {ran} commands ran through both doors");
 }
 
 /// The first lines that differ, enough to see what moved.

@@ -1,0 +1,146 @@
+# doze containers against a scripted engine (tests/fixtures/engine/awake.ndjson): the list (asleep, exited with -a),
+# status, disk, stop refused while containers run (exit 9 without a terminal; "no" on one) and with --force, clean.
+@ unix
+@ engine awake
+@ now 2026-12-04T09:00:00Z
+@ env PATH={sandbox}/bin
+@ exe bin/docker
+@ tty
+@ no-json
+
+$ doze containers
+exit 0
+stdout:
+|       NAME            STATE    IMAGE            ADDRESS         MEM       FOR    PROJECT
+|   ·   pg              asleep   postgres:17      5432→5432       [64 MB]   2h5m   -
+|   ●   shop-web-1      awake    node:22-alpine   web.shop.doze   118 MB    41m    shop
+|   ●   shop-worker-1   awake    node:22-alpine   -               45 MB     41m    shop
+stderr:
+|   3 containers · 2 awake · 1 asleep
+|   1 stopped container not shown: doze containers -a
+tty exit 0
+tty stdout:
+|       ⟨1mNAME⟨0m            ⟨1mSTATE⟨0m    ⟨1mIMAGE⟨0m            ⟨1mADDRESS⟨0m         ⟨1mMEM⟨0m       ⟨1mFOR⟨0m    ⟨1mPROJECT⟨0m
+|   ⟨2m·⟨0m   pg              ⟨2masleep⟨0m   postgres:17      5432→5432       ⟨2m[64 MB]⟨0m   2h5m   -
+|   ⟨32m●⟨0m   shop-web-1      ⟨32mawake⟨0m    node:22-alpine   web.shop.doze   118 MB    41m    shop
+|   ⟨32m●⟨0m   shop-worker-1   ⟨32mawake⟨0m    node:22-alpine   -               45 MB     41m    shop
+tty stderr:
+|   3 containers · 2 awake · 1 asleep
+|   1 stopped container not shown: ⟨36mdoze containers -a⟨0m
+tty spawned:
+| __refresh --latest
+
+$ doze cs -a
+exit 0
+stdout:
+|       NAME            STATE        IMAGE            ADDRESS         MEM       FOR    PROJECT
+|   ✗   cron            exited (1)   alpine:3.20      -               -         3h     -
+|   ·   pg              asleep       postgres:17      5432→5432       [64 MB]   2h5m   -
+|   ●   shop-web-1      awake        node:22-alpine   web.shop.doze   118 MB    41m    shop
+|   ●   shop-worker-1   awake        node:22-alpine   -               45 MB     41m    shop
+stderr:
+|   4 containers · 2 awake · 1 asleep · 1 exited
+tty exit 0
+tty stdout:
+|       ⟨1mNAME⟨0m            ⟨1mSTATE⟨0m        ⟨1mIMAGE⟨0m            ⟨1mADDRESS⟨0m         ⟨1mMEM⟨0m       ⟨1mFOR⟨0m    ⟨1mPROJECT⟨0m
+|   ⟨1;31m✗⟨0m   cron            ⟨1;31mexited (1)⟨0m   alpine:3.20      -               -         3h     -
+|   ⟨2m·⟨0m   pg              ⟨2masleep⟨0m       postgres:17      5432→5432       ⟨2m[64 MB]⟨0m   2h5m   -
+|   ⟨32m●⟨0m   shop-web-1      ⟨32mawake⟨0m        node:22-alpine   web.shop.doze   118 MB    41m    shop
+|   ⟨32m●⟨0m   shop-worker-1   ⟨32mawake⟨0m        node:22-alpine   -               45 MB     41m    shop
+tty stderr:
+|   4 containers · 2 awake · 1 asleep · 1 exited
+
+$ doze containers status
+exit 0
+stdout:
+|   engine   ● awake 41m · VM 1.1 GB (warm 140 MB) · 2 running
+|   wakes    usually 0.4 s on this Mac
+|   last     woke in 431 ms for docker run · boot 210 · agent 120 · mounts 101
+|   disk     14 GB in use · 5.7 GB reclaimable
+|   docker   not pointed here yet · default socket free
+|   version  0.1.0
+tty exit 0
+tty stdout:
+|   ⟨2mengine  ⟨0m ⟨32m● awake⟨0m 41m · VM 1.1 GB (warm 140 MB) · 2 running
+|   ⟨2mwakes   ⟨0m usually 0.4 s on this Mac
+|   ⟨2mlast    ⟨0m woke in 431 ms for ⟨1mdocker run⟨0m⟨2m · boot 210 · agent 120 · mounts 101⟨0m
+|   ⟨2mdisk    ⟨0m 14 GB in use · 5.7 GB reclaimable
+|   ⟨2mdocker  ⟨0m not pointed here yet · default socket free
+|   ⟨2mversion ⟨0m 0.1.0
+
+$ doze containers disk
+exit 0
+stdout:
+|   images       9.6 GB   5 images · 141 MB not used by any container
+|   containers   500 MB
+|   volumes      3.5 GB   2 volumes · 1 not used by any container
+|   build cache  0 B
+|   logs         12 MB
+|   total        14 GB in use · 5.7 GB reclaimable
+tty exit 0
+tty stdout:
+|   images       9.6 GB⟨2m   5 images · 141 MB not used by any container⟨0m
+|   containers   500 MB
+|   volumes      3.5 GB⟨2m   2 volumes · 1 not used by any container⟨0m
+|   build cache  0 B
+|   logs         12 MB
+|   total        14 GB in use · 5.7 GB reclaimable
+
+$ doze containers stop
+exit 9
+stderr:
+| error[DZ0714]: 2 containers are awake; stopping the engine would stop them
+|   fix: doze containers stop --force
+tty exit 1
+tty stderr:
+|   2 containers are awake: shop-web-1, shop-worker-1
+|   Stopping the engine stops them. Volumes and images stay.
+|   Stop anyway? [y/N]   nothing changed
+
+$ doze containers stop --force
+exit 0
+stdout:
+|   · the engine stopped (it starts again with the next docker command) · stopped shop-web-1, shop-worker-1
+|   engine   · asleep 0s · 0 running
+|   version  0.1.0
+tty exit 0
+tty stdout:
+|   ⟨2m·⟨0m the engine stopped (it starts again with the next docker command) · stopped shop-web-1, shop-worker-1
+|   ⟨2mengine  ⟨0m ⟨2m· asleep⟨0m 0s · 0 running
+|   ⟨2mversion ⟨0m 0.1.0
+
+$ doze containers clean --dry-run
+exit 0
+stdout:
+|   would remove 2 images, 141 MB
+|     node:20-alpine                   135 MB
+|     sha256:ffffffffffff (untagged)   5.6 MB
+|   would keep every volume (add --volumes to include the 1 unused)
+|   nothing removed
+tty exit 0
+tty stdout:
+|   would remove 2 images, 141 MB
+|     node:20-alpine                   135 MB
+|     sha256:ffffffffffff (untagged)   5.6 MB
+|   would keep every volume⟨2m (add --volumes to include the 1 unused)⟨0m
+|   nothing removed
+
+$ doze containers clean
+exit 9
+stderr:
+| error[DZ0705]: removing 2 images, 141 MB needs a yes
+|   fix: doze containers clean -y
+tty exit 1
+tty stderr:
+|   will remove 2 images, 141 MB
+|     node:20-alpine                   135 MB
+|     sha256:ffffffffffff (untagged)   5.6 MB
+|   Remove them? [y/N]   nothing removed
+
+$ doze containers clean -y
+exit 0
+stdout:
+|   ✓  removed 2 images · 141 MB back
+tty exit 0
+tty stdout:
+|   ⟨32m✓⟨0m  removed 2 images · 141 MB back

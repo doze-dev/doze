@@ -12,16 +12,15 @@ pub(crate) fn prepare(setup: &[String]) -> (Sandbox, FakeHost, Option<FixtureDae
     fixture::write_registry(&sb.registry());
     // The machine's files under the sandbox, and the zone off: what the machine's setup checks differs by system, so
     // transcripts (one text for every system) leave it out; tests/privileged.rs covers it, system by system.
-    let mut host = FakeHost {
-        system: Some(sb.root.join("system")),
-        ..FakeHost::default()
-    };
-    host.env.insert("DOZE_ZONE".into(), "off".into());
+    let mut host = host_for(&sb);
     let mut daemon = None;
     for d in setup {
         let (verb, arg) = d.split_once(' ').unwrap_or((d, ""));
         match verb {
-            "registry" | "tty" | "no-json" | "untimed" => {}
+            "registry" | "tty" | "no-json" | "untimed" | "unix" => {}
+            "privileged-runs" | "engine" | "link" => containers(&sb, &mut host, verb, arg),
+            // `@ types volumes`: what the person types at the next question that wants a word.
+            "types" => host.answers.borrow_mut().push_back(arg.to_owned()),
             "env" => {
                 let (k, v) = arg.split_once('=').unwrap();
                 let v = v.replace("{sandbox}", &sb.root.display().to_string());
@@ -223,3 +222,53 @@ app "web" {
   port = 8090
 }
 "#;
+
+/// The machine's files under the sandbox, and the zone off: what the machine's setup checks differs by system, so
+/// transcripts (one text for every system) leave it out; tests/privileged.rs covers it, system by system. The
+/// containers engine is looked for under the sandbox too (a scripted one with `@ engine`), never the machine's.
+fn host_for(sb: &Sandbox) -> FakeHost {
+    let mut host = FakeHost {
+        system: Some(sb.root.join("system")),
+        ..FakeHost::default()
+    };
+    host.env.insert("DOZE_ZONE".into(), "off".into());
+    host.env.insert(
+        "DOZE_CONTAINERS_RUN".into(),
+        sb.root.join("run").display().to_string(),
+    );
+    host
+}
+
+#[cfg(unix)]
+#[path = "engine.rs"]
+mod engine;
+
+/// The containers engine's lines: `@ engine awake` (a scripted engine, tests/fixtures/engine/awake.ndjson, at
+/// {sandbox}/run), `@ link system/var/run/docker.sock /Users/me/.docker/run/docker.sock` (a symbolic link in the
+/// sandbox), `@ privileged-runs` (root's scripts run on the sandbox's files).
+#[cfg(unix)]
+fn containers(sb: &Sandbox, host: &mut FakeHost, verb: &str, arg: &str) {
+    match verb {
+        "privileged-runs" => host.run_scripts = true,
+        "engine" => host
+            .keep
+            .borrow_mut()
+            .push(Box::new(engine::FixtureEngine::start(
+                &sb.root.join("run"),
+                arg,
+            ))),
+        _ => {
+            let (path, target) = arg.split_once(' ').unwrap();
+            let at = sb.root.join(path);
+            std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+            std::os::unix::fs::symlink(
+                target.replace("{sandbox}", &sb.root.display().to_string()),
+                at,
+            )
+            .unwrap();
+        }
+    }
+}
+
+#[cfg(not(unix))]
+fn containers(_sb: &Sandbox, _host: &mut FakeHost, _verb: &str, _arg: &str) {}

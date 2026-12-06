@@ -1,0 +1,24 @@
+# Storyboard cli-14 (tests/fixtures/engine/failed.ndjson): an engine that cannot wake says the step it failed at, the
+# reason, the fix and where its log is.
+@ unix
+@ engine failed
+@ now 2026-12-04T09:00:00Z
+@ env PATH={sandbox}/bin
+@ exe bin/docker
+@ no-json
+
+$ doze containers status
+exit 0
+stdout:
+|   engine   ✗ failed at boot · the data folder is not on an APFS disk
+|            ~/.doze/containers/data is on "Backup" (exFAT); the engine needs APFS for its disk file
+|   fix      move the data folder to an APFS disk, then wake the engine again
+|   log      doze containers logs -n 40
+
+$ doze containers
+exit 0
+stderr:
+|   0 containers · engine ✗ failed
+|   docker   {sandbox}/bin/docker · not pointed here yet
+|   Next: eval "$(doze containers shell-init)"    this shell
+|         doze containers default                 every tool on this Mac (one password)

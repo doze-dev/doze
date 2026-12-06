@@ -1,0 +1,70 @@
+# Storyboard cli-12 and cli-11 (tests/fixtures/engine/volumes.ndjson): volumes go only when named, and only on their
+# word typed at a terminal; without one it is exit 9 naming the flags. The dry run names what would go.
+@ unix
+@ engine volumes
+@ now 2026-12-04T09:00:00Z
+@ types volumes
+@ tty
+@ no-json
+
+$ doze containers clean --volumes --dry-run
+exit 0
+stdout:
+|   would remove 2 images, 141 MB
+|     node:20-alpine                   135 MB
+|     sha256:ffffffffffff (untagged)   5.6 MB
+|   would remove 2 volumes, 400 MB
+|     shop_pgdata   400 MB   last used 23 days ago
+|     scratch       0 B
+|   nothing removed
+tty exit 0
+tty stdout:
+|   would remove 2 images, 141 MB
+|     node:20-alpine                   135 MB
+|     sha256:ffffffffffff (untagged)   5.6 MB
+|   would remove 2 volumes, 400 MB
+|     shop_pgdata   400 MB⟨2m   last used 23 days ago⟨0m
+|     scratch       0 B
+|   nothing removed
+tty spawned:
+| __refresh --latest
+
+$ doze containers clean --volumes
+exit 9
+stderr:
+| error[DZ0705]: removing 2 volumes needs the word volumes typed at a terminal
+|   2 volumes (shop_pgdata, scratch): a volume is data, and this cannot be undone
+|   fix: doze containers clean --volumes -y --force
+tty exit 0
+tty stdout:
+|   ⟨32m✓⟨0m  removed 2 images and 2 volumes · 541 MB back
+tty stderr:
+|   will remove 2 images, 141 MB
+|   will remove 2 volumes, 400 MB
+|     shop_pgdata   400 MB⟨2m   last used 23 days ago⟨0m
+|     scratch       0 B
+|   A volume is data. This cannot be undone.
+|   Type the word ⟨1mvolumes⟨0m to go on: 
+
+$ doze containers clean --volumes -y
+exit 9
+stderr:
+| error[DZ0705]: removing 2 volumes needs the word volumes typed at a terminal
+|   2 volumes (shop_pgdata, scratch): a volume is data, and this cannot be undone
+|   fix: doze containers clean --volumes -y --force
+tty exit 1
+tty stderr:
+|   will remove 2 images, 141 MB
+|   will remove 2 volumes, 400 MB
+|     shop_pgdata   400 MB⟨2m   last used 23 days ago⟨0m
+|     scratch       0 B
+|   A volume is data. This cannot be undone.
+|   Type the word ⟨1mvolumes⟨0m to go on:   nothing removed
+
+$ doze containers clean --volumes -y --force
+exit 0
+stdout:
+|   ✓  removed 2 images and 2 volumes · 541 MB back
+tty exit 0
+tty stdout:
+|   ⟨32m✓⟨0m  removed 2 images and 2 volumes · 541 MB back

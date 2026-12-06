@@ -1,0 +1,102 @@
+# Docker's side (W8): env and shell-init print and change nothing; with no docker on the PATH they say how to get one.
+# context adds a context named doze only when asked, never the current one; default takes /var/run/docker.sock only
+# when nothing holds it (behind one prompt; here its script runs on the sandbox's files) and --undo gives it back;
+# a second --undo has nothing to give back.
+@ unix
+@ engine asleep
+@ now 2026-12-04T09:00:00Z
+@ env DOCKER_CONFIG={sandbox}/docker
+@ privileged-runs
+@ no-json
+
+$ doze containers env
+exit 0
+stdout:
+| DOCKER_HOST=unix://{sandbox}/run/docker.sock
+stderr:
+| ! there is no docker on your PATH (Doze brings none): {docker-install}
+
+$ doze containers env --host
+exit 0
+stdout:
+| unix://{sandbox}/run/docker.sock
+stderr:
+| ! there is no docker on your PATH (Doze brings none): {docker-install}
+
+$ doze containers shell-init --shell fish
+exit 0
+stdout:
+| set -gx DOCKER_HOST 'unix://{sandbox}/run/docker.sock'
+| set -e DOCKER_CONTEXT
+
+$ doze containers shell-init
+exit 0
+stdout:
+| export DOCKER_HOST='unix://{sandbox}/run/docker.sock'
+| unset DOCKER_CONTEXT
+
+$ doze containers context --dry-run
+exit 0
+stdout:
+|   would write {sandbox}/docker/contexts/meta/c0d83d75603db30f99e103c5c1ac4ee50cc242aeae5fdd0cc2399c7721d6858b/meta.json:
+|     {"Endpoints":{"docker":{"Host":"unix://{sandbox}/run/docker.sock","SkipTLSVerify":false}},"Metadata":{"Description":"Doze Containers (made by doze containers context)"},"Name":"doze"}
+
+$ doze containers context
+exit 0
+stdout:
+|   ✓  added the Docker context "doze" (unix://{sandbox}/run/docker.sock); your current context is unchanged: docker --context doze …, or docker context use doze
+
+$ doze containers context
+exit 0
+stdout:
+|   ✓  the doze context points at this engine (unix://{sandbox}/run/docker.sock)
+
+$ doze containers status
+exit 0
+stdout:
+|   engine   · asleep 2h5m · 0 running
+|   wakes    usually 0.4 s on this Mac
+|   disk     14 GB in use · 0 B reclaimable
+|   docker   default socket free · no docker on PATH
+|   version  0.1.0
+stderr:
+|   Next: {docker-install}        (there is no docker on your PATH)
+
+$ doze containers context --remove
+exit 0
+stdout:
+|   ✓  removed the doze context (your current context is unchanged)
+
+$ doze containers default --dry-run
+exit 0
+stdout:
+|   would point {sandbox}/system/var/run/docker.sock at {sandbox}/run/docker.sock (one password)
+|   undo: doze containers default --undo
+
+$ doze containers default
+exit 0
+stdout:
+|   ✓  {sandbox}/system/var/run/docker.sock → {sandbox}/run/docker.sock
+|   undo: doze containers default --undo
+
+$ doze containers status
+exit 0
+stdout:
+|   engine   · asleep 2h5m · 0 running
+|   wakes    usually 0.4 s on this Mac
+|   disk     14 GB in use · 0 B reclaimable
+|   docker   default socket → doze · no docker on PATH
+|   version  0.1.0
+stderr:
+|   Next: {docker-install}        (there is no docker on your PATH)
+
+$ doze containers default --undo
+exit 0
+stdout:
+|   ✓  {sandbox}/system/var/run/docker.sock: removed the link (nothing was there before)
+
+$ doze containers default --undo
+exit 1
+stderr:
+| error[DZ0709]: doze has no record of taking {sandbox}/system/var/run/docker.sock: nothing to give back
+|   fix: doze containers status   (says who holds it now)

@@ -46,6 +46,15 @@ impl Host for Process {
             .and_then(|p| p.canonicalize().ok())
     }
 
+    fn output(&self, program: &std::path::Path, args: &[String]) -> io::Result<(i32, Vec<u8>)> {
+        let out = std::process::Command::new(program)
+            .args(args)
+            .stdin(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .output()?;
+        Ok((out.status.code().unwrap_or(-1), out.stdout))
+    }
+
     fn watch_interrupt(&self) -> Interrupt {
         Interrupt::watch().unwrap_or_else(|_| Interrupt::never())
     }

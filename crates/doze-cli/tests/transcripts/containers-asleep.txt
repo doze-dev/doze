@@ -1,0 +1,56 @@
+# The engine asleep: the list is empty and says how to start one; wake; status -w redraws on the engine's events
+# (waking, then awake; the repeat changes nothing and draws nothing); sleep when asleep already; nothing to clean.
+@ unix
+@ engine asleep
+@ now 2026-12-04T09:00:00Z
+@ env PATH={sandbox}/bin
+@ exe bin/docker
+@ no-json
+
+$ doze containers
+exit 0
+stderr:
+|   0 containers · engine · asleep
+|   docker   {sandbox}/bin/docker · not pointed here yet
+|   Next: eval "$(doze containers shell-init)"    this shell
+|         doze containers default                 every tool on this Mac (one password)
+
+$ doze containers wake
+exit 0
+stdout:
+|   ● the engine woke
+|   engine   ● awake 0s · VM 140 MB (warm 140 MB) · 0 running
+|   version  0.1.0
+
+$ doze containers status -w
+exit 0
+stdout:
+|   engine   · asleep 2h5m · 0 running
+|   wakes    usually 0.4 s on this Mac
+|   disk     14 GB in use · 0 B reclaimable
+|   docker   not pointed here yet · default socket free
+|   version  0.1.0
+| 
+|   engine   ◌ waking 0s (boot)
+|   wakes    usually 0.4 s on this Mac
+|   disk     14 GB in use · 0 B reclaimable
+|   docker   not pointed here yet · default socket free
+|   version  0.1.0
+| 
+|   engine   ● awake 0s · VM 140 MB (warm 140 MB) · 0 running
+|   wakes    usually 0.4 s on this Mac
+|   disk     14 GB in use · 0 B reclaimable
+|   docker   not pointed here yet · default socket free
+|   version  0.1.0
+
+$ doze containers sleep
+exit 0
+stdout:
+|   · the engine was already asleep
+|   engine   · asleep 2h5m · 0 running
+|   version  0.1.0
+
+$ doze containers clean
+exit 0
+stdout:
+|   ✓  nothing to give back

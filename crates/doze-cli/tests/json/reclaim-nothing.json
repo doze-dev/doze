@@ -1,0 +1,8 @@
+{
+  "bytes": 0,
+  "dryRun": true,
+  "images": [],
+  "kind": "Reclaim",
+  "schema": "doze/v2",
+  "volumes": []
+}

@@ -1,0 +1,207 @@
+//! The command line: the engine's noun group, the same under `dzc` and under `doze containers`. Its output is chosen
+//! with `-o` (table, plain, json), the `doze/v2` contract.
+
+use clap::{Args, Subcommand, ValueEnum};
+
+/// How a command prints.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum Output {
+    /// For a person: aligned, coloured on a terminal (the default on one)
+    Table,
+    /// The same words without colour (the default when piped)
+    Plain,
+    /// One doze/v2 document on stdout (NDJSON for streams); errors as a document on stderr
+    Json,
+}
+
+/// The shells `shell-init` writes for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum ShellKind {
+    Sh,
+    Bash,
+    Zsh,
+    Fish,
+}
+
+/// The list, or one of the engine's verbs.
+#[derive(Debug, Args)]
+pub struct Containers {
+    /// How to print: table, plain or json (doze/v2)
+    #[arg(
+        short = 'o',
+        long = "output",
+        global = true,
+        value_name = "format",
+        value_enum
+    )]
+    pub output: Option<Output>,
+    /// Exited containers too (the list)
+    #[arg(short, long)]
+    pub all: bool,
+    #[command(subcommand)]
+    pub command: Option<ContainersCmd>,
+}
+
+/// The engine's verbs. Docker's own (`run`, `ps`, `exec`, `rm`, `pull`) stay Docker's.
+#[derive(Debug, Subcommand)]
+pub enum ContainersCmd {
+    /// The engine: its state, the last wake, its disk, the Docker socket (never wakes it)
+    Status(Watch),
+    /// Wake the engine's VM now, so the next container starts at once
+    Start,
+    /// Stop the engine: the VM, then the daemon (asks while containers are awake, unless --force)
+    Stop(Force),
+    /// Put the VM to sleep, keeping the daemon (asks while containers are awake, unless --force)
+    Sleep(Force),
+    /// Wake the VM now (the same as start)
+    Wake,
+    /// Check the engine and this machine for it, then run the real tests: a pull, a name lookup, a published port
+    Doctor(ContainersDoctor),
+    /// The engine's own log: the daemon, the VM's boot, the agent (not containers' output)
+    Logs(EngineLogs),
+    /// What the engine holds on disk, and what a clean would give back
+    Disk,
+    /// Give disk back: images no container uses, and volumes when named (--volumes)
+    Clean(Clean),
+    /// DOCKER_HOST for this engine, as lines for a .env (--host: the address alone)
+    Env(EngineEnv),
+    /// The line to eval in a shell's startup file so docker talks to this engine
+    ShellInit(ShellInit),
+    /// Make this engine the machine's default Docker socket, /var/run/docker.sock (--undo gives it back)
+    Default(DefaultSocket),
+    /// Add (or --remove) a Docker context named doze for this engine; the current context is never changed
+    Context(DockerContext),
+    /// Linux: install the engine this release carries (its package, or under /usr/local), one password
+    Install(InstallEngine),
+    /// Linux: remove the engine, keeping its images and volumes unless --delete-data
+    Uninstall(UninstallEngine),
+    /// The live view (not built yet)
+    #[command(hide = true)]
+    Top,
+}
+
+impl ContainersCmd {
+    /// The word typed.
+    #[must_use]
+    pub fn name(&self) -> &'static str {
+        match self {
+            ContainersCmd::Status(_) => "status",
+            ContainersCmd::Start => "start",
+            ContainersCmd::Stop(_) => "stop",
+            ContainersCmd::Sleep(_) => "sleep",
+            ContainersCmd::Wake => "wake",
+            ContainersCmd::Doctor(_) => "doctor",
+            ContainersCmd::Logs(_) => "logs",
+            ContainersCmd::Disk => "disk",
+            ContainersCmd::Clean(_) => "clean",
+            ContainersCmd::Env(_) => "env",
+            ContainersCmd::ShellInit(_) => "shell-init",
+            ContainersCmd::Default(_) => "default",
+            ContainersCmd::Context(_) => "context",
+            ContainersCmd::Install(_) => "install",
+            ContainersCmd::Uninstall(_) => "uninstall",
+            ContainersCmd::Top => "top",
+        }
+    }
+}
+
+#[derive(Debug, Args)]
+pub struct InstallEngine {
+    /// Show what would be downloaded and the script root would run; change nothing
+    #[arg(long)]
+    pub dry_run: bool,
+    /// Install from a release file already here (.tar.gz, .deb or .rpm) instead of downloading it
+    #[arg(long, value_name = "FILE")]
+    pub from: Option<std::path::PathBuf>,
+}
+
+#[derive(Debug, Args)]
+pub struct UninstallEngine {
+    /// Delete the engine's data too: every image, volume and container (asks for the word typed)
+    #[arg(long)]
+    pub delete_data: bool,
+    /// Stop running containers without asking; with -y and --delete-data, delete without the typed word
+    #[arg(long)]
+    pub force: bool,
+    /// Show what would be removed and what would stay; change nothing
+    #[arg(long)]
+    pub dry_run: bool,
+}
+
+#[derive(Debug, Args)]
+pub struct Watch {
+    /// Keep it on screen and redraw it as the engine changes (Ctrl-C to stop)
+    #[arg(short, long)]
+    pub watch: bool,
+}
+
+#[derive(Debug, Args)]
+pub struct Force {
+    /// Stop the containers that are awake first instead of asking
+    #[arg(long)]
+    pub force: bool,
+}
+
+#[derive(Debug, Args)]
+pub struct ContainersDoctor {
+    /// Only the checks that start nothing (no VM, no pull, no container)
+    #[arg(long)]
+    pub quick: bool,
+}
+
+#[derive(Debug, Args)]
+pub struct EngineLogs {
+    /// Keep printing as lines are written, across the log's rotation (Ctrl-C to stop)
+    #[arg(short, long)]
+    pub follow: bool,
+    /// How many lines from the end (default 200)
+    #[arg(short = 'n', long, value_name = "n")]
+    pub tail: Option<usize>,
+}
+
+#[derive(Debug, Args)]
+pub struct Clean {
+    /// Show what would go; remove nothing
+    #[arg(long)]
+    pub dry_run: bool,
+    /// Volumes no container mounts go too (asks for the word typed; -y alone never deletes them)
+    #[arg(long)]
+    pub volumes: bool,
+    /// With -y and --volumes: delete the volumes without the typed confirmation
+    #[arg(long)]
+    pub force: bool,
+}
+
+#[derive(Debug, Args)]
+pub struct EngineEnv {
+    /// Only the address (unix://…), for a script
+    #[arg(long)]
+    pub host: bool,
+}
+
+#[derive(Debug, Args)]
+pub struct ShellInit {
+    /// The shell to write for (default: from $SHELL)
+    #[arg(long, value_enum)]
+    pub shell: Option<ShellKind>,
+}
+
+#[derive(Debug, Args)]
+pub struct DefaultSocket {
+    /// Give /var/run/docker.sock back as it was before
+    #[arg(long)]
+    pub undo: bool,
+    /// Say what would change; change nothing
+    #[arg(long)]
+    pub dry_run: bool,
+}
+
+#[derive(Debug, Args)]
+pub struct DockerContext {
+    /// Remove the doze context (only the one doze made)
+    #[arg(long)]
+    pub remove: bool,
+    /// Show what would be written; write nothing
+    #[arg(long)]
+    pub dry_run: bool,
+}

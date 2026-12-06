@@ -1,0 +1,191 @@
+//! The commands of Doze Containers, as a library with two front doors: `dzc …` (doze-containers on its own) and
+//! `doze containers …` (inside the doze CLI). One command tree, one set of words (`doze-containers-view`), one
+//! `doze/v2` contract and one table of exit codes; the [`Invocation`] says which door was used, so every "fix:" and
+//! "Next:" line names a command the person can type.
+//!
+//! Everything a run touches outside itself is passed in ([`Io`]): the two output streams and whether each is a
+//! terminal, the environment, the Doze home the engine's socket is under, the clock, and the few things a command
+//! may ask of the machine ([`Host`]: a privileged script, a download, another program's output). A test fills it
+//! with buffers, a temporary home and a scripted engine; nothing here reads the process on its own.
+//!
+//! - [`run`]: one parsed command ([`args::Containers`]), for a program that parses it as part of its own command
+//!   line (the doze CLI).
+//! - [`main`]: a whole command line (`dzc status -w`), parsed here; [`command`] is its `clap` command.
+//!
+//! Reads (`the list`, `status`, `disk`, `doctor --quick`) never wake the engine. Without an engine every command
+//! that needs one exits 10 naming the fix. On Windows the engine runs inside WSL (a later track): every command says
+//! so.
+
+pub mod args;
+#[cfg(unix)]
+mod cmd;
+mod out;
+mod paint;
+#[cfg(unix)]
+mod place;
+#[cfg(unix)]
+mod render;
+mod standalone;
+#[cfg(unix)]
+mod table;
+
+pub use doze_containers_view::{Invocation, Problem, problem::Code};
+pub use standalone::{command, main};
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+
+/// What a command may ask of the machine it runs on. The defaults do nothing and ask no one, so a test's host
+/// answers only what it means to.
+pub trait Host {
+    /// An environment variable (unset and empty are the same to the commands).
+    fn var(&self, name: &str) -> Option<String>;
+    /// The time now. A test's clock stands still.
+    fn now(&self) -> SystemTime {
+        SystemTime::now()
+    }
+    /// This program's own path: where the engine's program is looked for beside it.
+    fn exe(&self) -> Option<PathBuf> {
+        None
+    }
+    /// A system file's path (`/var/run/docker.sock`, a systemd unit): the real one, or under a test's root.
+    fn system_file(&self, path: &str) -> PathBuf {
+        PathBuf::from(path)
+    }
+    /// Runs `program` with `args` to its end and gives its exit code and standard output.
+    fn output(&self, program: &Path, args: &[String]) -> io::Result<(i32, Vec<u8>)> {
+        let _ = (program, args);
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "nothing is run here",
+        ))
+    }
+    /// Asks the person a yes-or-no question (it is already on stderr); `None` when there is no one to ask.
+    fn ask(&self) -> Option<bool> {
+        None
+    }
+    /// Reads one line the person types, without its newline; `None` when there is no one to ask.
+    fn read_line(&self) -> Option<String> {
+        None
+    }
+    /// Takes Ctrl-C over for a command that follows something until stopped (`status -w`, `logs -f`), so it ends
+    /// cleanly: the answer says whether it was pressed.
+    fn interrupt(&self) -> Box<dyn Fn() -> bool> {
+        Box::new(|| false)
+    }
+    /// Runs one script as root behind one prompt; `what` says what it is for. The refusal is the host's to word
+    /// (a cancelled prompt, no way to ask, the script's own failure).
+    fn privileged(&self, what: &str, script: &str) -> Result<(), Problem> {
+        let _ = (what, script);
+        Err(Problem::new(
+            doze_containers_view::problem::codes::ENGINE_MACHINE,
+            "no way to ask for an administrator's password here: run the command in a terminal",
+        ))
+    }
+    /// Downloads `url` (at most `limit` bytes); the failure in words.
+    fn fetch(&self, url: &str, limit: u64) -> Result<Vec<u8>, String> {
+        let _ = (url, limit);
+        Err("this program does not download".to_owned())
+    }
+    /// Where the engine's releases are downloaded from, for `version` (`install`).
+    fn releases(&self, version: &str) -> String {
+        format!("https://github.com/doze-dev/doze/releases/download/v{version}")
+    }
+}
+
+/// Which standard streams are terminals.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Terminals {
+    /// Standard input.
+    pub stdin: bool,
+    /// Standard output.
+    pub stdout: bool,
+    /// Standard error.
+    pub stderr: bool,
+}
+
+/// One run's surroundings.
+pub struct Io<'a> {
+    /// The machine.
+    pub host: &'a dyn Host,
+    /// Standard output: what the command produced.
+    pub out: &'a mut dyn Write,
+    /// Standard error: questions, notes and errors.
+    pub err: &'a mut dyn Write,
+    /// Which streams are terminals.
+    pub term: Terminals,
+    /// The Doze home (`~/.doze`): the engine's socket, data and log are under it on a Mac.
+    pub home: PathBuf,
+    /// This program's version, for the hello and for `install`.
+    pub version: &'a str,
+}
+
+impl std::fmt::Debug for Io<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Io")
+            .field("term", &self.term)
+            .field("home", &self.home)
+            .field("version", &self.version)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Io<'_> {
+    /// A variable that is set to something.
+    #[must_use]
+    pub fn var(&self, name: &str) -> Option<String> {
+        self.host.var(name).filter(|v| !v.is_empty())
+    }
+}
+
+/// The flags a front door has for every command.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Globals {
+    /// `-y`: answer yes (never to a typed word).
+    pub yes: bool,
+    /// `-q`: nothing on stdout; the exit code is the answer.
+    pub quiet: bool,
+    /// `--no-color`.
+    pub no_color: bool,
+}
+
+/// Runs one parsed command and gives the process exit code. Everything is printed here: the result on stdout, in
+/// the mode `-o` chose; questions, notes and errors on stderr.
+pub fn run(c: &args::Containers, globals: &Globals, inv: &Invocation, io: &mut Io<'_>) -> u8 {
+    let mode = out::Mode::new(c.output, globals, io);
+    if mode.v2 && mode.quiet {
+        return out::finish(
+            io,
+            &out::Mode { v2: false, ..mode },
+            Err(doze_containers_view::problem::json_and_quiet()),
+        );
+    }
+    let outcome = dispatch(c, &mode, inv, io);
+    out::finish(io, &mode, outcome)
+}
+
+#[cfg(unix)]
+fn dispatch(
+    c: &args::Containers,
+    mode: &out::Mode,
+    inv: &Invocation,
+    io: &mut Io<'_>,
+) -> out::Outcome {
+    cmd::dispatch(&mut cmd::Run { io, mode, inv }, c)
+}
+
+#[cfg(not(unix))]
+fn dispatch(
+    _c: &args::Containers,
+    _mode: &out::Mode,
+    inv: &Invocation,
+    _io: &mut Io<'_>,
+) -> out::Outcome {
+    Err(doze_containers_view::problem::windows(inv))
+}
+
+/// The help of the whole command (board 17): what each word does, in one screen.
+#[must_use]
+pub fn help(inv: &Invocation) -> String {
+    doze_containers_view::help::root(inv)
+}

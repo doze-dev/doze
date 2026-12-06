@@ -1,0 +1,8 @@
+{
+  "dockerHost": "unix://{sandbox}/run/docker.sock",
+  "kind": "DockerEnv",
+  "schema": "doze/v2",
+  "unset": [
+    "DOCKER_CONTEXT"
+  ]
+}

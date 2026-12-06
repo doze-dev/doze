@@ -1,0 +1,103 @@
+//! The commands, one file per verb. Reads (the list, `status`, `disk`, `doctor --quick`) never wake the VM: they
+//! answer from the engine's stored state. Without an engine every command that needs one exits 10 with the fix.
+
+mod clean;
+mod default;
+mod docker;
+mod doctor;
+mod env;
+mod install;
+mod install_plan;
+mod list;
+mod live;
+mod logs;
+mod power;
+mod status;
+mod uninstall;
+
+use crate::Io;
+use crate::args::{Containers, ContainersCmd};
+use crate::out::{Mode, Outcome};
+use doze_containers_view::engine::StopVerb;
+use doze_containers_view::{Invocation, Line, problem};
+
+/// One run: its surroundings, how it prints, and the front door it came through.
+pub(crate) struct Run<'a, 'b> {
+    pub io: &'a mut Io<'b>,
+    pub mode: &'a Mode,
+    pub inv: &'a Invocation,
+}
+
+pub(crate) fn dispatch(x: &mut Run<'_, '_>, c: &Containers) -> Outcome {
+    match &c.command {
+        None => list::run(x, c.all),
+        Some(cmd) if c.all => Err(problem::all_with_a_verb(cmd.name(), x.inv)),
+        Some(ContainersCmd::Status(w)) => status::run(x, w.watch),
+        Some(ContainersCmd::Start | ContainersCmd::Wake) => power::wake(x),
+        Some(ContainersCmd::Stop(f)) => power::stop(x, f.force, StopVerb::Stop),
+        Some(ContainersCmd::Sleep(f)) => power::stop(x, f.force, StopVerb::Sleep),
+        Some(ContainersCmd::Doctor(d)) => doctor::run(x, d.quick),
+        Some(ContainersCmd::Logs(l)) => logs::run(x, l),
+        Some(ContainersCmd::Disk) => clean::disk(x),
+        Some(ContainersCmd::Clean(cl)) => clean::clean(x, cl),
+        Some(ContainersCmd::Env(e)) => env::env(x, e.host),
+        Some(ContainersCmd::ShellInit(s)) => env::shell_init(x, s.shell),
+        Some(ContainersCmd::Context(a)) => env::context(x, a),
+        Some(ContainersCmd::Default(d)) => default::run(x, d),
+        Some(ContainersCmd::Install(i)) => install::install(x, i),
+        Some(ContainersCmd::Uninstall(u)) => uninstall::uninstall(x, u),
+        Some(ContainersCmd::Top) => Err(problem::top_not_built(x.inv)),
+    }
+}
+
+impl Run<'_, '_> {
+    /// Whether a person can be asked: input and stderr are terminals, no `CI`, no `DOZE_NO_INPUT`, a person's
+    /// output mode, not `-q`. No prompt ever appears otherwise.
+    pub(crate) fn can_ask(&self) -> bool {
+        self.io.term.stdin
+            && self.io.term.stderr
+            && self.io.var("CI").is_none()
+            && self.io.var("DOZE_NO_INPUT").is_none()
+            && !self.mode.v2
+            && !self.mode.quiet
+    }
+
+    fn say(&mut self, lines: &[Line], question: &str) {
+        let p = self.mode.err();
+        let _ = write!(self.io.err, "{}  {question}", p.block(lines));
+        let _ = self.io.err.flush();
+    }
+
+    /// Says `lines`, then asks `question` (default No); `None` when no one can be asked.
+    pub(crate) fn confirm(&mut self, lines: &[Line], question: &str) -> Option<bool> {
+        if !self.can_ask() {
+            return None;
+        }
+        self.say(lines, &format!("{question} [y/N] "));
+        Some(self.io.host.ask().unwrap_or(false))
+    }
+
+    /// Says `lines`, then asks for `word` typed (for what cannot be got back); `None` when no one can be asked.
+    pub(crate) fn typed(&mut self, lines: &[Line], question: &Line, word: &str) -> Option<bool> {
+        if !self.can_ask() {
+            return None;
+        }
+        let question = self.mode.err().line(question);
+        self.say(lines, &question);
+        Some(self.io.host.read_line().is_some_and(|l| l.trim() == word))
+    }
+
+    /// Now, in milliseconds since the epoch, from the run's clock (a test's stands still).
+    pub(crate) fn now_ms(&self) -> u64 {
+        self.io
+            .host
+            .now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
+    }
+
+    /// The person's home directory, for paths said with `~`.
+    pub(crate) fn person_home(&self) -> Option<String> {
+        self.io.var("HOME")
+    }
+}

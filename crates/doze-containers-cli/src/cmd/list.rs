@@ -1,0 +1,26 @@
+//! The list: the containers with what Doze adds (asleep, the memory sleeping saves, the project), from the engine's
+//! stored state: `container.list` never wakes the VM. `-a` adds the stopped ones. Under it: the counts, the engine
+//! while everything sleeps, the last wake while it is fresh; under an empty one, what to do next.
+
+use super::{Run, docker};
+use crate::out::{Done, Outcome};
+use crate::place::{Conn, Place};
+use crate::render::container::Listing;
+use doze_containers_view::container;
+
+pub(crate) fn run(x: &mut Run<'_, '_>, all: bool) -> Outcome {
+    let place = Place::of(x.io);
+    let mut conn = Conn::open(x, &place)?;
+    let (items, hidden) = container::listed(conn.containers()?, all);
+    let engine = conn.status().ok();
+    // Docker's side is said only under an empty list: it is not looked at otherwise.
+    let docker = (items.is_empty() && hidden == 0).then(|| docker::facts(x, &place, false));
+    Ok(Done::ok(Listing {
+        items,
+        hidden,
+        now_ms: x.now_ms(),
+        engine,
+        docker,
+        inv: *x.inv,
+    }))
+}

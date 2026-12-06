@@ -1,0 +1,112 @@
+# Storyboard cli-07 and cli-06 (tests/fixtures/engine/all-asleep.ndjson): everything asleep says what the engine costs
+# and what wakes it; status watched through a wake draws each step, then the wake it saw go by on the stream.
+@ unix
+@ engine all-asleep
+@ now 2026-12-04T09:00:00Z
+@ env PATH={sandbox}/bin
+@ exe bin/docker
+@ tty
+@ no-json
+
+$ doze containers
+exit 0
+stdout:
+|       NAME   STATE    IMAGE         ADDRESS     MEM       FOR     PROJECT
+|   ·   pg     asleep   postgres:17   5432→5432   [64 MB]   6h40m   -
+stderr:
+|   1 container · 0 awake · 1 asleep
+|   engine · asleep · 7.9 MB · port 5432 is still held: a connection wakes pg (usually 0.7 s)
+tty exit 0
+tty stdout:
+|       ⟨1mNAME⟨0m   ⟨1mSTATE⟨0m    ⟨1mIMAGE⟨0m         ⟨1mADDRESS⟨0m     ⟨1mMEM⟨0m       ⟨1mFOR⟨0m     ⟨1mPROJECT⟨0m
+|   ⟨2m·⟨0m   pg     ⟨2masleep⟨0m   postgres:17   5432→5432   ⟨2m[64 MB]⟨0m   6h40m   -
+tty stderr:
+|   1 container · 0 awake · 1 asleep
+|   engine ⟨2m· asleep⟨0m · 7.9 MB · port 5432 is still held: a connection wakes pg (usually 0.7 s)
+tty spawned:
+| __refresh --latest
+
+$ doze containers status -w
+exit 0
+stdout:
+|   engine   · asleep 6h40m · 7.9 MB · 0 running
+|   wakes    usually 0.4 s on this Mac
+|   disk     14 GB in use · 5.7 GB reclaimable
+|   docker   not pointed here yet · default socket free
+|   version  0.1.0
+| 
+|   engine   ◌ waking 0s (boot)
+|   wakes    usually 0.4 s on this Mac
+|   disk     14 GB in use · 5.7 GB reclaimable
+|   docker   not pointed here yet · default socket free
+|   version  0.1.0
+| 
+|   engine   ◌ waking 0s (agent)
+|   wakes    usually 0.4 s on this Mac
+|   disk     14 GB in use · 5.7 GB reclaimable
+|   docker   not pointed here yet · default socket free
+|   version  0.1.0
+| 
+|   engine   ◌ waking 0s (mounts)
+|   wakes    usually 0.4 s on this Mac
+|   disk     14 GB in use · 5.7 GB reclaimable
+|   docker   not pointed here yet · default socket free
+|   version  0.1.0
+| 
+|   engine   ● awake 0s · VM 196 MB (warm 140 MB) · 1 running
+|   wakes    usually 0.4 s on this Mac
+|   disk     14 GB in use · 5.7 GB reclaimable
+|   docker   not pointed here yet · default socket free
+|   version  0.1.0
+| 
+|   engine   ● awake 0s · VM 196 MB (warm 140 MB) · 1 running
+|   wakes    usually 0.4 s on this Mac
+|   last     woke in 447 ms for docker start pg · boot 230 · agent 120 · mounts 97
+|   disk     14 GB in use · 5.7 GB reclaimable
+|   docker   not pointed here yet · default socket free
+|   version  0.1.0
+tty exit 0
+tty stdout:
+| ⟨H⟨2J  ⟨2mwatching · Ctrl-C to stop⟨0m
+| 
+|   ⟨2mengine  ⟨0m ⟨2m· asleep⟨0m 6h40m · 7.9 MB · 0 running
+|   ⟨2mwakes   ⟨0m usually 0.4 s on this Mac
+|   ⟨2mdisk    ⟨0m 14 GB in use · 5.7 GB reclaimable
+|   ⟨2mdocker  ⟨0m not pointed here yet · default socket free
+|   ⟨2mversion ⟨0m 0.1.0
+| ⟨H⟨2J  ⟨2mwatching · Ctrl-C to stop⟨0m
+| 
+|   ⟨2mengine  ⟨0m ⟨36m◌ waking⟨0m 0s⟨2m (boot)⟨0m
+|   ⟨2mwakes   ⟨0m usually 0.4 s on this Mac
+|   ⟨2mdisk    ⟨0m 14 GB in use · 5.7 GB reclaimable
+|   ⟨2mdocker  ⟨0m not pointed here yet · default socket free
+|   ⟨2mversion ⟨0m 0.1.0
+| ⟨H⟨2J  ⟨2mwatching · Ctrl-C to stop⟨0m
+| 
+|   ⟨2mengine  ⟨0m ⟨36m◌ waking⟨0m 0s⟨2m (agent)⟨0m
+|   ⟨2mwakes   ⟨0m usually 0.4 s on this Mac
+|   ⟨2mdisk    ⟨0m 14 GB in use · 5.7 GB reclaimable
+|   ⟨2mdocker  ⟨0m not pointed here yet · default socket free
+|   ⟨2mversion ⟨0m 0.1.0
+| ⟨H⟨2J  ⟨2mwatching · Ctrl-C to stop⟨0m
+| 
+|   ⟨2mengine  ⟨0m ⟨36m◌ waking⟨0m 0s⟨2m (mounts)⟨0m
+|   ⟨2mwakes   ⟨0m usually 0.4 s on this Mac
+|   ⟨2mdisk    ⟨0m 14 GB in use · 5.7 GB reclaimable
+|   ⟨2mdocker  ⟨0m not pointed here yet · default socket free
+|   ⟨2mversion ⟨0m 0.1.0
+| ⟨H⟨2J  ⟨2mwatching · Ctrl-C to stop⟨0m
+| 
+|   ⟨2mengine  ⟨0m ⟨32m● awake⟨0m 0s · VM 196 MB (warm 140 MB) · 1 running
+|   ⟨2mwakes   ⟨0m usually 0.4 s on this Mac
+|   ⟨2mdisk    ⟨0m 14 GB in use · 5.7 GB reclaimable
+|   ⟨2mdocker  ⟨0m not pointed here yet · default socket free
+|   ⟨2mversion ⟨0m 0.1.0
+| ⟨H⟨2J  ⟨2mwatching · Ctrl-C to stop⟨0m
+| 
+|   ⟨2mengine  ⟨0m ⟨32m● awake⟨0m 0s · VM 196 MB (warm 140 MB) · 1 running
+|   ⟨2mwakes   ⟨0m usually 0.4 s on this Mac
+|   ⟨2mlast    ⟨0m woke in 447 ms for ⟨1mdocker start pg⟨0m⟨2m · boot 230 · agent 120 · mounts 97⟨0m
+|   ⟨2mdisk    ⟨0m 14 GB in use · 5.7 GB reclaimable
+|   ⟨2mdocker  ⟨0m not pointed here yet · default socket free
+|   ⟨2mversion ⟨0m 0.1.0

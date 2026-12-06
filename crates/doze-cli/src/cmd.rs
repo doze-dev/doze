@@ -6,6 +6,7 @@ mod ask;
 pub(crate) mod bug;
 pub(crate) mod connect;
 pub(crate) mod console;
+pub(crate) mod containers;
 pub(crate) mod decl;
 pub(crate) mod declared;
 pub(crate) mod docs;
@@ -66,6 +67,8 @@ pub(crate) fn dispatch(
         return open::bare(ctx, mode, notices);
     };
     match cmd {
+        Cmd::Containers(c) => Ok(containers::run(ctx, mode, &c)),
+        Cmd::Engine(w) => containers::engine_word(&w),
         Cmd::Version => version::run(),
         Cmd::Completion(c) => Ok(Done::ok(View::Raw(crate::complete::registration(c.shell)))),
         Cmd::Doctor(d) if d.dry_run && !d.fix && !d.print_fix => Err(crate::diag::Diagnostic::new(

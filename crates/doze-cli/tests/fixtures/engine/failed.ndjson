@@ -1,0 +1,4 @@
+{"hello": {"proto": 1, "version": "0.1.0"}}
+{"on": "engine.status", "frames": [{"ok": {"engine": {"vm": "failed", "footprint_bytes": 0, "running": 0, "version": "0.1.0", "step": "boot", "problem": {"code": "host", "message": "the data folder is not on an APFS disk\n~/.doze/containers/data is on \"Backup\" (exFAT); the engine needs APFS for its disk file", "hint": "move the data folder to an APFS disk, then wake the engine again"}}}}], "repeat": true}
+{"on": "container.list", "frames": [{"ok": {"containers": []}}], "repeat": true}
+{"on": "disk.usage", "frames": [{"ok": {"disk": {"images_bytes": 10307921510, "containers_bytes": 524288000, "volumes_bytes": 3758096384, "build_cache_bytes": 0, "logs_bytes": 12582912, "reclaimable_bytes": 6120328397}}}], "repeat": true}

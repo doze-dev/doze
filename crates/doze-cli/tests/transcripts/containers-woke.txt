@@ -1,0 +1,143 @@
+# Storyboard cli-08 and cli-04 (tests/fixtures/engine/woke.ndjson): a connection woke pg three seconds ago. The list says
+# the wake while it is fresh; status says it with its stages, from what the engine keeps (this CLI was not connected
+# when it happened), and that this shell's docker points here.
+@ unix
+@ engine woke
+@ now 2026-12-04T09:00:00Z
+@ env PATH={sandbox}/bin
+@ env DOCKER_HOST=unix://{sandbox}/run/docker.sock
+@ exe bin/docker
+@ tty
+@ no-json
+
+$ doze containers
+exit 0
+stdout:
+|       NAME   STATE   IMAGE         ADDRESS     MEM     FOR   PROJECT
+|   ●   pg     awake   postgres:17   5432→5432   61 MB   3s    -
+stderr:
+|   1 container · 1 awake
+|   last   woke in 702 ms for a connection to :5432 · sleeps again after 5m idle
+tty exit 0
+tty stdout:
+|       ⟨1mNAME⟨0m   ⟨1mSTATE⟨0m   ⟨1mIMAGE⟨0m         ⟨1mADDRESS⟨0m     ⟨1mMEM⟨0m     ⟨1mFOR⟨0m   ⟨1mPROJECT⟨0m
+|   ⟨32m●⟨0m   pg     ⟨32mawake⟨0m   postgres:17   5432→5432   61 MB   3s    -
+tty stderr:
+|   1 container · 1 awake
+|   ⟨2mlast   ⟨0mwoke in 702 ms for ⟨1ma connection to :5432⟨0m⟨2m · sleeps again after 5m idle⟨0m
+tty spawned:
+| __refresh --latest
+
+$ doze containers status
+exit 0
+stdout:
+|   engine   ● awake 3s · VM 196 MB (warm 140 MB) · 1 running
+|   wakes    usually 0.4 s on this Mac
+|   last     woke in 431 ms for a connection to :5432 · boot 210 · agent 120 · mounts 101
+|   disk     14 GB in use · 5.7 GB reclaimable
+|   docker   this shell → doze · default socket free
+|   version  0.1.0
+tty exit 0
+tty stdout:
+|   ⟨2mengine  ⟨0m ⟨32m● awake⟨0m 3s · VM 196 MB (warm 140 MB) · 1 running
+|   ⟨2mwakes   ⟨0m usually 0.4 s on this Mac
+|   ⟨2mlast    ⟨0m woke in 431 ms for ⟨1ma connection to :5432⟨0m⟨2m · boot 210 · agent 120 · mounts 101⟨0m
+|   ⟨2mdisk    ⟨0m 14 GB in use · 5.7 GB reclaimable
+|   ⟨2mdocker  ⟨0m this shell → doze · default socket free
+|   ⟨2mversion ⟨0m 0.1.0
+
+$ doze containers status -o json
+exit 0
+stdout:
+| {
+|   "disk": {
+|     "reclaimableBytes": 6120328397,
+|     "totalBytes": 14602888806
+|   },
+|   "docker": {
+|     "cli": "{sandbox}/bin/docker",
+|     "context": "absent",
+|     "defaultSocket": {
+|       "holder": "none",
+|       "live": false,
+|       "path": "{sandbox}/system/var/run/docker.sock"
+|     },
+|     "host": "unix://{sandbox}/run/docker.sock"
+|   },
+|   "footprintBytes": 205520896,
+|   "kind": "Engine",
+|   "lastWake": {
+|     "at": "2026-12-04T08:59:56Z",
+|     "cause": "published port 5432 of 706700000000",
+|     "for": "a connection to :5432",
+|     "stages": [
+|       {
+|         "ms": 210,
+|         "name": "boot"
+|       },
+|       {
+|         "ms": 120,
+|         "name": "agent"
+|       },
+|       {
+|         "ms": 101,
+|         "name": "mounts"
+|       }
+|     ],
+|     "tookMs": 431
+|   },
+|   "running": 1,
+|   "schema": "doze/v2",
+|   "state": "awake",
+|   "stateSince": "2026-12-04T08:59:57Z",
+|   "version": "0.1.0",
+|   "wakesInMs": 410,
+|   "warmBytes": 146800640
+| }
+tty exit 0
+tty stdout:
+| {
+|   "disk": {
+|     "reclaimableBytes": 6120328397,
+|     "totalBytes": 14602888806
+|   },
+|   "docker": {
+|     "cli": "{sandbox}/bin/docker",
+|     "context": "absent",
+|     "defaultSocket": {
+|       "holder": "none",
+|       "live": false,
+|       "path": "{sandbox}/system/var/run/docker.sock"
+|     },
+|     "host": "unix://{sandbox}/run/docker.sock"
+|   },
+|   "footprintBytes": 205520896,
+|   "kind": "Engine",
+|   "lastWake": {
+|     "at": "2026-12-04T08:59:56Z",
+|     "cause": "published port 5432 of 706700000000",
+|     "for": "a connection to :5432",
+|     "stages": [
+|       {
+|         "ms": 210,
+|         "name": "boot"
+|       },
+|       {
+|         "ms": 120,
+|         "name": "agent"
+|       },
+|       {
+|         "ms": 101,
+|         "name": "mounts"
+|       }
+|     ],
+|     "tookMs": 431
+|   },
+|   "running": 1,
+|   "schema": "doze/v2",
+|   "state": "awake",
+|   "stateSince": "2026-12-04T08:59:57Z",
+|   "version": "0.1.0",
+|   "wakesInMs": 410,
+|   "warmBytes": 146800640
+| }

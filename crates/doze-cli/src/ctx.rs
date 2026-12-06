@@ -105,6 +105,19 @@ pub trait Host {
         let _ = (plan, prompt);
         Err(Refused::Unsupported)
     }
+    /// A system file's path (`/var/run/docker.sock`, a systemd unit): the real one, or under a test's temporary root.
+    fn system_file(&self, path: &str) -> PathBuf {
+        PathBuf::from(path)
+    }
+    /// Runs `program` with `args` to its end and gives its exit code and standard output (`doze-containersd --doctor
+    /// --json`, `docker --version`). Nothing is run by default: only the real process does.
+    fn output(&self, program: &std::path::Path, args: &[String]) -> io::Result<(i32, Vec<u8>)> {
+        let _ = (program, args);
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "nothing is run here",
+        ))
+    }
     /// How long a repair waits for the network daemon launchd starts a beat after the script returns.
     fn settle(&self) -> std::time::Duration {
         std::time::Duration::from_secs(6)

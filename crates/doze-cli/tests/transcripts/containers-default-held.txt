@@ -1,0 +1,32 @@
+# The default socket held by Docker Desktop (a link to ~/.docker/run/docker.sock, not answering now): refused, named,
+# nothing changed, and the way that needs no default socket offered. Nothing to give back without a record.
+@ unix
+@ engine asleep
+@ now 2026-12-04T09:00:00Z
+@ link system/var/run/docker.sock /Users/me/.docker/run/docker.sock
+@ no-json
+
+$ doze containers default
+exit 10
+stderr:
+| error[DZ0412]: {sandbox}/system/var/run/docker.sock belongs to Docker Desktop (a link to /Users/me/.docker/run/docker.sock)
+|   nothing answers on it now, but Docker Desktop would put it back when it starts, and the two would take turns
+|   turn off Docker Desktop's Settings › Advanced › "Allow the default Docker socket to be used", or quit it for good
+|   fix: use this shell only: eval "$(doze containers shell-init)"
+
+$ doze containers default --undo
+exit 1
+stderr:
+| error[DZ0709]: doze has no record of taking {sandbox}/system/var/run/docker.sock: nothing to give back
+|   fix: doze containers status   (says who holds it now)
+
+$ doze containers status
+exit 0
+stdout:
+|   engine   · asleep 2h5m · 0 running
+|   wakes    usually 0.4 s on this Mac
+|   disk     14 GB in use · 0 B reclaimable
+|   docker   default socket held by Docker Desktop · no docker on PATH
+|   version  0.1.0
+stderr:
+|   Next: {docker-install}        (there is no docker on your PATH)

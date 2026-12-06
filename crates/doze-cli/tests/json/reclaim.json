@@ -1,0 +1,21 @@
+{
+  "bytes": 147429785,
+  "dryRun": false,
+  "images": [
+    {
+      "bytes": 141557760,
+      "digest": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "references": [
+        "node:20-alpine"
+      ]
+    },
+    {
+      "bytes": 5872025,
+      "digest": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "references": []
+    }
+  ],
+  "kind": "Reclaim",
+  "schema": "doze/v2",
+  "volumes": []
+}

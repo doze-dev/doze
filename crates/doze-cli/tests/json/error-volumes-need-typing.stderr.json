@@ -1,0 +1,14 @@
+{
+  "error": {
+    "code": "needs_confirmation",
+    "exit": 9,
+    "fix": "doze containers clean --volumes -y --force",
+    "id": "DZ0705",
+    "message": "removing 2 volumes needs the word volumes typed at a terminal",
+    "notes": [
+      "2 volumes (shop_pgdata, scratch): a volume is data, and this cannot be undone"
+    ]
+  },
+  "kind": "Error",
+  "schema": "doze/v2"
+}

@@ -94,6 +94,13 @@ pub fn run(argv: Vec<OsString>, ctx: &mut Ctx<'_>) -> Exit {
     exit
 }
 
+/// The standalone front door of Doze Containers over this CLI's surroundings: `dzc …`, the same library
+/// `doze containers …` calls, with `Invocation::dzc()`. The `dzc` program itself is doze-containers'; this is how
+/// the tests here hold the two doors to the same words.
+pub fn dzc(argv: Vec<OsString>, ctx: &mut Ctx<'_>) -> u8 {
+    cmd::containers::dzc(argv, ctx)
+}
+
 /// `doze modules docs`, from the parsed command line (aliases come back as the command's own name).
 fn command_path(m: &ArgMatches) -> String {
     let mut path = String::from("doze");

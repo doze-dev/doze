@@ -4,9 +4,10 @@
 $ doze --help
 exit 0
 stdout:
-| doze runs real local services without Docker: Postgres, MariaDB, Valkey, Kvrocks,
-| FerretDB, Temporal, Kafka and the whole local AWS. Each wakes on its first
-| connection and sleeps when it is idle.
+| doze runs real local services and your containers, side by side: stacks of
+| Postgres, MariaDB, Valkey, Kvrocks, FerretDB, Temporal, Kafka and the whole local
+| AWS, and the containers any docker client starts on its engine. Each wakes on its
+| first connection and sleeps when it is idle.
 | 
 | `doze` alone opens the app; over SSH it is the dash, and piped it prints the
 | status table. Everything the app does is also a command here, for scripts,
@@ -45,6 +46,9 @@ stdout:
 |   doctor                    Check this machine and project for what would stop doze, and say how to fix it
 |   dns-setup                 One-time machine setup for .doze names (the same as doze doctor --fix)
 |   trust                     Set this machine up for the stack's own domains: routes and https (one sudo)
+| 
+| Containers:
+|   containers (cs)           Containers and the engine that runs them: the list, its state, the Docker socket (alias cs)
 | 
 | The app:
 |   open                      Open the doze app at this project, or a module's web console (--console)

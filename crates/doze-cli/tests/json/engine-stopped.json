@@ -1,0 +1,15 @@
+{
+  "did": "stopped (it starts again with the next docker command)",
+  "footprintBytes": 0,
+  "kind": "Engine",
+  "running": 0,
+  "schema": "doze/v2",
+  "state": "asleep",
+  "stateSince": "2026-12-04T09:00:00Z",
+  "stopped": [
+    "shop-web-1",
+    "shop-worker-1"
+  ],
+  "version": "0.1.0",
+  "wakesInMs": 410
+}

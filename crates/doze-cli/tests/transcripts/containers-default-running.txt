@@ -1,0 +1,37 @@
+# Storyboard cli-13: the default socket belongs to Docker Desktop and it is running (the link leads to a socket that
+# answers; here the scripted engine stands in for it): refused, named, nothing changed, the shell way offered. The
+# dry run is refused the same way: it would not be taken.
+@ unix
+@ engine asleep
+@ now 2026-12-04T09:00:00Z
+@ link desktop/.docker/run/docker.sock {sandbox}/run/engine.sock
+@ link system/var/run/docker.sock {sandbox}/desktop/.docker/run/docker.sock
+@ no-json
+
+$ doze containers default
+exit 10
+stderr:
+| error[DZ0412]: {sandbox}/system/var/run/docker.sock belongs to Docker Desktop, which is running
+|   taking it would break Docker Desktop for every tool that uses it
+|   fix: quit Docker Desktop first, or use this shell only:
+|        eval "$(doze containers shell-init)"
+
+$ doze containers default --dry-run
+exit 10
+stderr:
+| error[DZ0412]: {sandbox}/system/var/run/docker.sock belongs to Docker Desktop, which is running
+|   taking it would break Docker Desktop for every tool that uses it
+|   fix: quit Docker Desktop first, or use this shell only:
+|        eval "$(doze containers shell-init)"
+
+$ doze containers doctor --quick
+exit 0
+stdout:
+|   ✓  engine          answers at {sandbox}/run/engine.sock · asleep
+|   !  program         doze-containersd is not beside this program (Doze.app's Resources, or libexec/doze-containers)
+|                      the host's checks were not made
+|   ✓  socket path     {n} characters (the limit is 103)
+|   !  docker          no docker on your PATH (Doze brings none)
+|                      {docker-install}
+|   !  default socket  {sandbox}/system/var/run/docker.sock belongs to Docker Desktop
+|                      tools that ignore DOCKER_HOST still talk to it · doze containers default

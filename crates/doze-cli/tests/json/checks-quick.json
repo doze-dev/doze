@@ -1,0 +1,39 @@
+{
+  "checks": [
+    {
+      "detail": "answers at {sandbox}/run/engine.sock · awake · 2 running",
+      "name": "engine",
+      "ok": true,
+      "state": "ok"
+    },
+    {
+      "detail": "doze-containersd is not beside this program (Doze.app's Resources, or libexec/doze-containers): the host's checks were not made",
+      "fix": "doze containers install",
+      "name": "program",
+      "ok": true,
+      "state": "warn"
+    },
+    {
+      "detail": "{n} characters (the limit is 103)",
+      "name": "socket path",
+      "ok": true,
+      "state": "ok"
+    },
+    {
+      "detail": "{sandbox}/bin/docker · not pointed here yet",
+      "name": "docker",
+      "ok": true,
+      "state": "ok"
+    },
+    {
+      "detail": "{sandbox}/system/var/run/docker.sock is free: IDEs and test libraries look there · doze containers default",
+      "fix": "doze containers default",
+      "name": "default socket",
+      "ok": true,
+      "state": "warn"
+    }
+  ],
+  "kind": "Checks",
+  "ok": true,
+  "schema": "doze/v2"
+}
