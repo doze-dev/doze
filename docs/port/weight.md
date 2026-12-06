@@ -2344,3 +2344,10 @@ lld's identical code folding, on release-aws doze-aws on Linux (Lima `doze-ubunt
 distinct immutable statics may share an address, against Rust's guarantee; tests cannot show that nothing relies on it. Decision
 (review of #212): not `--icf=all`; `--icf=safe` gains nothing; the hand-written helpers are not worth the churn while doze-aws sits
 about 5 MB under its 20 MB line. Re-measure `--icf=safe` if rustc starts emitting address-significance tables.
+
+## The repository split: doze-kafka's package line 142 → 143 (2026-12-06, #222)
+
+The DNS-rebinding guard on the consoles' Host header (`kafka_auth::hostguard`, std only) moved to a crate of its own,
+`doze-hostguard`, in the module SDK, so the aws console no longer links all of kafka-auth for it. doze-kafka links the same
+code as before, now as one more package: CI counts 143 (bytes 13,849,504 B and idle 11,264 KB, both unchanged within noise).
+The lean build does not link it (105 packages). The line moves by that one package and nothing else.
