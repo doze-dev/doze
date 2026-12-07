@@ -45,9 +45,9 @@ pub(crate) fn stage(root: &mut Root, window: &mut Window, cx: &mut Context<Root>
     }
     match s.over.as_deref() {
         Some("bell") => root.on_bell(&crate::actions::OpenBell, window, cx),
-        Some(w @ ("undo" | "adopt" | "default-docker" | "sleep-engine")) => {
-            containers(root, w, window, cx)
-        }
+        Some(
+            w @ ("checks" | "engine-log" | "undo" | "adopt" | "default-docker" | "sleep-engine"),
+        ) => containers(root, w, window, cx),
         // The help sheet over whatever page the shot is on; `help-words` on its glossary; `--query` typed in.
         Some(w @ ("help" | "help-words")) => {
             help(root, w == "help-words", s.query.as_deref(), window, cx)
@@ -175,6 +175,15 @@ fn scope_of(stacks: &[doze_desk::StackView], sc: &str) -> Option<doze_desk::pale
 /// or a remove waiting behind its Undo bar.
 fn containers(root: &mut Root, what: &str, window: &mut Window, cx: &mut Context<Root>) {
     use doze_desk::containers::sheets;
+    if what == "checks" || what == "engine-log" {
+        let tool = if what == "checks" {
+            doze_desk::containers::tools::Tool::Checks
+        } else {
+            doze_desk::containers::tools::Tool::EngineLog
+        };
+        root.containers.update(cx, |c, cx| c.run_tool(tool, cx));
+        return;
+    }
     if what == "undo" {
         root.containers
             .update(cx, |c, cx| c.remove_later(vec!["happy_kare".into()], cx));
