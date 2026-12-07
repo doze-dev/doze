@@ -85,6 +85,11 @@ pub enum Ask {
         /// Its id.
         id: String,
     },
+    /// Remove these exited containers (their ids, as they were when asked)? A yes is enough.
+    ClearExited {
+        /// Their ids.
+        ids: Vec<String>,
+    },
     /// Put the engine to sleep while containers are awake? A yes is enough.
     SleepEngine,
     /// Clean the images no container uses? A yes is enough.
@@ -225,7 +230,10 @@ fn typed_word(typed: &mut String, key: Key) {
 
 /// A key while a question stands: it is answered or taken back, and nothing else happens.
 pub(crate) fn on_ask(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
-    if matches!(m.ask, Some(Ask::Container { .. } | Ask::SleepEngine)) {
+    if matches!(
+        m.ask,
+        Some(Ask::Container { .. } | Ask::ClearExited { .. } | Ask::SleepEngine)
+    ) {
         crate::actions::on_ask(m, key, cmds);
         return;
     }
@@ -234,7 +242,11 @@ pub(crate) fn on_ask(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
     let done = match ask {
         Ask::Image { id, .. } if yes => Some(Cmd::RemoveImage(id.clone())),
         Ask::Clean if yes => Some(Cmd::Clean { volumes: false }),
-        Ask::Image { .. } | Ask::Clean | Ask::Container { .. } | Ask::SleepEngine => None,
+        Ask::Image { .. }
+        | Ask::Clean
+        | Ask::Container { .. }
+        | Ask::ClearExited { .. }
+        | Ask::SleepEngine => None,
         Ask::Volume { full, word, typed } => {
             if key == Key::Enter && typed == word {
                 Some(Cmd::RemoveVolume(full.clone()))

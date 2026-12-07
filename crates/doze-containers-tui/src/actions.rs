@@ -1,5 +1,5 @@
 //! What a person does from the table of containers (storyboard tui-12 to tui-14): stop one, remove a stopped one
-//! after its question, put the engine to sleep, read the engine's own log, open the sheet of keys. State and keys
+//! after its question, clear every exited one after one question naming them, put the engine to sleep, read the engine's own log, open the sheet of keys. State and keys
 //! only: the words are the view crate's.
 
 use crate::logs::{ENGINE, Logs};
@@ -23,8 +23,18 @@ fn awake(m: &Model) -> Vec<String> {
         .collect()
 }
 
+/// `x`: stops the selected container, or with nothing there to stop asks before clearing the exited ones.
 fn stop(m: &mut Model, cmds: &mut Vec<Cmd>) {
     let Some(c) = m.selected().filter(|c| actions::can_stop(c)) else {
+        let ids: Vec<String> = m
+            .containers
+            .iter()
+            .filter(|c| c.phase == ContainerPhase::Exited)
+            .map(|c| c.id.clone())
+            .collect();
+        if !ids.is_empty() {
+            m.ask = Some(Ask::ClearExited { ids });
+        }
         return;
     };
     let id = c.id.clone();
@@ -90,6 +100,9 @@ pub(crate) fn on_ask(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
                 cmds.push(Cmd::Remove { id, volumes: true });
             }
         }
+        (Ask::ClearExited { ids }, Key::Char('y' | 'Y')) => {
+            cmds.extend(ids.into_iter().map(|id| Cmd::Remove { id, volumes: false }));
+        }
         (Ask::SleepEngine, Key::Char('y' | 'Y')) => cmds.push(Cmd::SleepEngine { force: true }),
         // Any other key takes the question back.
         _ => {}
@@ -104,6 +117,14 @@ pub(crate) fn question(
         Ask::Container { id } => {
             let c = m.containers.iter().find(|c| c.id == *id)?;
             Some(actions::remove_question(c, &m.shelf.volumes))
+        }
+        Ask::ClearExited { ids } => {
+            let names: Vec<String> = ids
+                .iter()
+                .filter_map(|id| m.containers.iter().find(|c| c.id == *id))
+                .map(|c| c.name.clone())
+                .collect();
+            Some(actions::clear_question(&names))
         }
         Ask::SleepEngine => Some(actions::sleep_question(&awake(m))),
         _ => None,

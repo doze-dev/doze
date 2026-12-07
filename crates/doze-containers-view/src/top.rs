@@ -220,12 +220,14 @@ fn key(key: &'static str, does: impl Into<String>) -> Key {
 /// The legend under the table: only the keys that can do something now. With the engine asleep, waking it is
 /// offered in words and nothing that would wake it by accident; with nothing answering (`answering` is false),
 /// trying again; ⏎ on a sleeping container wakes it, by name; on
-/// one that is awake and publishes a port it opens the port.
+/// one that is awake and publishes a port it opens the port. `x` clears the `exited` containers when there are
+/// any and the selected one has nothing to stop.
 #[must_use]
 pub fn legend(
     engine: Option<&EngineView>,
     selected: Option<&ContainerView>,
     answering: bool,
+    exited: usize,
 ) -> Vec<Key> {
     let mut keys = Vec::new();
     let vm = engine.map(|e| e.vm);
@@ -261,6 +263,10 @@ pub fn legend(
             Some(_) => keys.push(key("⌫", "remove")),
             None => {}
         }
+    }
+    // `x` clears the exited ones when the selected one has nothing to stop, and only when there is something to clear.
+    if answering && exited > 0 && !selected.is_some_and(actions::can_stop) {
+        keys.push(key("x", format!("clear {exited} exited")));
     }
     if matches!(vm, Some(VmPhase::Failed)) || !answering {
         keys.push(key("L", "engine log"));

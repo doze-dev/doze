@@ -57,7 +57,12 @@ fn board_12_stop_keeps_the_row_in_place() {
         ),
         "the same row, with its new word"
     );
-    assert!(after.ends_with(" l logs  d details  ⌫ remove  / filter  : go to  ? keys  q quit\n"));
+    assert!(
+        after.ends_with(
+            " l logs  d details  ⌫ remove  x clear 2 exited  / filter  : go to  ? keys  q quit\n"
+        ),
+        "{after}"
+    );
     assert!(run.model.stopping.is_empty());
     // A stop the engine refuses leaves no row saying that it stops.
     run.keys("gx");
@@ -246,7 +251,7 @@ fn board_14_the_keys() {
   ↑ ↓ j k  move                /        filter              :        go to a view
   ⏎        open, or wake       esc      back                ?        this
   l        logs                s        shell               d        details
-  x        stop                ⌫        remove
+  x        stop, clear exited  ⌫        remove
   w        wake the engine     Z        sleep the engine (asks while containers run)
   1…8      sort by column      L        the engine's log    q        quit
 
@@ -315,4 +320,59 @@ fn board_14_eighty_columns() {
 
  ⏎ open port  l logs  s shell  x stop  q quit",
     );
+}
+
+/// `x clear N exited`: offered only when something exited and the selected one has nothing to stop; the question
+/// names them, a yes removes each (their volumes kept), anything else takes it back. An exit is said by how it
+/// ended.
+#[test]
+fn x_clears_the_exited_after_naming_them() {
+    let mut run = opened();
+    let mut killed = world()[3].clone();
+    killed.phase = ContainerPhase::Exited;
+    killed.exit_code = Some(137);
+    run.send(event(EventKind::Container(Box::new(killed))));
+    assert!(row(&run, "happy_kare").contains("killed (137)"));
+    // On a running row, x stops it, and clearing is not offered.
+    run.keys("g");
+    assert!(!run.text(100, 13).contains("clear"));
+    run.keys("G");
+    assert!(run.text(100, 13).contains("x clear 2 exited"));
+    run.keys("x");
+    assert!(matches!(run.model.ask, Some(Ask::ClearExited { .. })));
+    let asked = run.text(100, 13);
+    let question = asked.lines().rev().nth(1).unwrap();
+    assert!(
+        question.starts_with(" Remove 2 exited containers: ")
+            && question.contains("happy_kare")
+            && question.contains("build-tmp")
+            && question.ends_with("? Their volumes are kept."),
+        "{asked}"
+    );
+    assert!(asked.ends_with("\n   y remove them    n no\n"), "{asked}");
+    run.keys("n");
+    assert_eq!((run.model.ask.clone(), run.asked.len()), (None, 0));
+    run.keys("xy");
+    let mut removed: Vec<Cmd> = run.asked.clone();
+    removed.sort_by_key(|c| format!("{c:?}"));
+    assert_eq!(
+        removed,
+        [
+            Cmd::Remove {
+                id: id("build-tmp"),
+                volumes: false
+            },
+            Cmd::Remove {
+                id: id("happy_kare"),
+                volumes: false
+            }
+        ]
+    );
+    assert!(run.asked.iter().all(|c| !c.wakes()));
+    // Nothing exited: not offered, and x asks nothing.
+    for name in ["happy_kare", "build-tmp"] {
+        run.send(event(EventKind::ContainerRemoved { id: id(name) }));
+    }
+    run.after(5000).keys("G");
+    assert!(!run.text(100, 13).contains("clear"));
 }

@@ -254,7 +254,8 @@ pub(crate) fn keys_line(keys: &[Key], width: usize) -> Line {
 }
 
 fn legend(m: &Model, pen: &mut Pen<'_>) {
-    let mut keys = top::legend(m.engine.as_ref(), m.selected(), m.link == Link::Up);
+    let exited = top::actions::exited(&m.containers).len();
+    let mut keys = top::legend(m.engine.as_ref(), m.selected(), m.link == Link::Up, exited);
     if let Some(p) = &m.pull {
         keys.insert(keys.len().saturating_sub(1), top::pull_key(p.open));
     }

@@ -324,7 +324,7 @@ fn the_header_and_the_counts_follow_the_engine() {
 fn the_legend_shows_only_what_is_possible() {
     let all = world();
     let said = |e: Option<&EngineView>, c: Option<&ContainerView>| -> Vec<String> {
-        legend(e, c, e.is_some())
+        legend(e, c, e.is_some(), 0)
             .iter()
             .map(|k| format!("{} {}", k.key, k.does))
             .collect()

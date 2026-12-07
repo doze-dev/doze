@@ -220,7 +220,10 @@ fn sentence(c: &ContainerView, a: &About<'_>) -> String {
             s
         }
         ContainerPhase::Exited => match c.exit_code {
-            Some(code) => format!("It exited with code {code}. Nothing wakes a stopped container."),
+            Some(_) => format!(
+                "{}. Nothing wakes a stopped container.",
+                crate::ending::sentence(c).unwrap_or_default()
+            ),
             None => "It is stopped. Nothing wakes a stopped container.".to_owned(),
         },
         ContainerPhase::Created => "Made, and never started.".to_owned(),

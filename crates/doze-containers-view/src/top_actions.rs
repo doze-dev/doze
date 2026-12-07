@@ -77,6 +77,44 @@ pub fn remove_question(c: &ContainerView, volumes: &[VolumeView]) -> (Line, Line
     (Line::of(said), keys)
 }
 
+/// The containers that exited, by name in the order given: what `x clear` removes, all of them after one question.
+#[must_use]
+pub fn exited(containers: &[ContainerView]) -> Vec<String> {
+    containers
+        .iter()
+        .filter(|c| c.phase == ContainerPhase::Exited)
+        .map(|c| c.name.clone())
+        .collect()
+}
+
+/// How many names the question before a clear-up lists before it says how many more.
+const LISTED: usize = 4;
+
+/// The question before the exited containers are removed, naming them: `Remove 3 exited containers: build-tmp,
+/// job, old-web? Their volumes are kept.`, and under it its keys.
+#[must_use]
+pub fn clear_question(names: &[String]) -> (Line, Line) {
+    let mut listed = names
+        .iter()
+        .take(LISTED)
+        .cloned()
+        .collect::<Vec<_>>()
+        .join(", ");
+    if names.len() > LISTED {
+        listed.push_str(&format!(" and {} more", names.len() - LISTED));
+    }
+    let said = match names.len() {
+        1 => format!(" Remove 1 exited container: {listed}? Its volumes are kept."),
+        n => format!(" Remove {n} exited containers: {listed}? Their volumes are kept."),
+    };
+    let keys = Line::of("   ")
+        .bright("y")
+        .text(" remove them    ")
+        .bright("n")
+        .text(" no");
+    (Line::of(said), keys)
+}
+
 /// The line under the header of an engine that could not wake: the rest of its problem, or what to do about it.
 /// The step and the first line of the reason are in the header itself ([`engine::line`]).
 #[must_use]
@@ -139,7 +177,7 @@ pub fn keys_sheet(inv: &Invocation) -> Vec<Line> {
         row(&[("↑ ↓ j k", "move"), ("/", "filter"), (":", "go to a view")]),
         row(&[("⏎", "open, or wake"), ("esc", "back"), ("?", "this")]),
         row(&[("l", "logs"), ("s", "shell"), ("d", "details")]),
-        row(&[("x", "stop"), ("⌫", "remove")]),
+        row(&[("x", "stop, clear exited"), ("⌫", "remove")]),
         row(&[
             ("w", "wake the engine"),
             ("Z", "sleep the engine (asks while containers run)"),
