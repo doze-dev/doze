@@ -1,0 +1,335 @@
+//! A scripted containers engine on a real Unix socket (control protocol 1), for tests: the one fake every client
+//! is tested against (`doze containers`, the app's hub), behind the `test-support` feature.
+//!
+//! A script is lines of JSON: the engine's hello first, then one line per answer,
+//! `{"on": "<op>", "when": {<field>: <value>}, "frames": [<frame without its id>, …]}`. A request takes the first
+//! unused line for its op whose `when` fields it has (`null`: it has not); a line with `"repeat": true` is never
+//! used up; each frame is sent with the request's id. A request with no line gets `internal`. Blank lines and
+//! lines that start `//` are skipped. Every connection is served (a watch opens a second; doctor several).
+//!
+//! A stream that a line leaves open (its frames do not finish with `end`) can be written to afterwards:
+//! [`FakeEngine::push`] sends a frame to every open stream of an op, as an engine sends an event when something
+//! happens. Like a real daemon, the fake holds `daemon.lock` in its run directory for as long as it lives.
+
+use serde_json::Value;
+use std::fs::File;
+use std::io::{self, BufRead, BufReader, Write};
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard};
+
+struct Line {
+    on: String,
+    /// Fields the request must have (`null`: must not have).
+    when: serde_json::Map<String, Value>,
+    frames: Vec<Value>,
+    repeat: bool,
+    used: bool,
+}
+
+/// A stream a request left open.
+struct Open {
+    op: String,
+    id: Value,
+    out: UnixStream,
+}
+
+#[derive(Default)]
+struct Shared {
+    script: Vec<Line>,
+    seen: Vec<String>,
+    open: Vec<Open>,
+    /// Every connection, to hang up on when the engine goes.
+    conns: Vec<UnixStream>,
+    gone: bool,
+}
+
+fn lock(m: &Mutex<Shared>) -> MutexGuard<'_, Shared> {
+    m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+fn bad(why: String) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, why)
+}
+
+fn parse(text: &str) -> io::Result<(String, Vec<Line>)> {
+    let mut lines = text
+        .lines()
+        .filter(|l| !l.trim().is_empty() && !l.starts_with("//"));
+    let hello = lines
+        .next()
+        .ok_or_else(|| bad("the script has no hello".to_owned()))?
+        .to_owned();
+    let mut script = Vec::new();
+    for l in lines {
+        script.push(line(l)?);
+    }
+    Ok((hello, script))
+}
+
+fn line(l: &str) -> io::Result<Line> {
+    let v: Value = serde_json::from_str(l).map_err(|e| bad(format!("{e}: {l}")))?;
+    let on = v
+        .get("on")
+        .and_then(Value::as_str)
+        .ok_or_else(|| bad(format!("a line names no op: {l}")))?;
+    Ok(Line {
+        on: on.to_owned(),
+        when: v
+            .get("when")
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default(),
+        frames: v
+            .get("frames")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default(),
+        repeat: v.get("repeat").and_then(Value::as_bool).unwrap_or(false),
+        used: false,
+    })
+}
+
+/// The engine, serving until dropped: then its socket goes and every connection is hung up on.
+pub struct FakeEngine {
+    shared: Arc<Mutex<Shared>>,
+    socket: PathBuf,
+    /// Held as a daemon holds it.
+    _lock: File,
+}
+
+impl std::fmt::Debug for FakeEngine {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("FakeEngine")
+            .field("socket", &self.socket)
+            .finish_non_exhaustive()
+    }
+}
+
+impl FakeEngine {
+    /// Serves `script` at `run/engine.sock`, with `run/docker.sock` a second name for it.
+    ///
+    /// # Errors
+    /// A script that does not read, or a socket that cannot be made.
+    pub fn start(run: &Path, script: &str) -> io::Result<FakeEngine> {
+        let (hello, script) = parse(script)?;
+        std::fs::create_dir_all(run)?;
+        let lock_file = File::create(run.join("daemon.lock"))?;
+        lock_file
+            .try_lock()
+            .map_err(|_| bad("another engine holds this run directory".to_owned()))?;
+        let socket = run.join("engine.sock");
+        let _ = std::fs::remove_file(&socket);
+        let listener = UnixListener::bind(&socket)?;
+        let _ = std::fs::remove_file(run.join("docker.sock"));
+        std::os::unix::fs::symlink("engine.sock", run.join("docker.sock"))?;
+        let shared = Arc::new(Mutex::new(Shared {
+            script,
+            ..Shared::default()
+        }));
+        let accepting = Arc::clone(&shared);
+        std::thread::Builder::new()
+            .name("fake-engine".into())
+            .spawn(move || {
+                for conn in listener.incoming() {
+                    let Ok(conn) = conn else { return };
+                    if lock(&accepting).gone {
+                        return;
+                    }
+                    if let Ok(kept) = conn.try_clone() {
+                        lock(&accepting).conns.push(kept);
+                    }
+                    let (shared, hello) = (Arc::clone(&accepting), hello.clone());
+                    let _ = std::thread::Builder::new()
+                        .name("fake-engine conn".into())
+                        .spawn(move || {
+                            // A connection served to its end is closed, as a real engine closes it: a stream whose
+                            // peer sent what is not a request (bytes typed into a shell) ends there.
+                            let closer = conn.try_clone().ok();
+                            serve(conn, &shared, &hello);
+                            if let Some(c) = closer {
+                                let _ = c.shutdown(std::net::Shutdown::Both);
+                            }
+                        });
+                }
+            })?;
+        Ok(FakeEngine {
+            shared,
+            socket,
+            _lock: lock_file,
+        })
+    }
+
+    /// [`FakeEngine::start`] with the script in `file`.
+    ///
+    /// # Errors
+    /// As [`FakeEngine::start`], and a file that cannot be read.
+    pub fn from_file(run: &Path, file: &Path) -> io::Result<FakeEngine> {
+        let text = std::fs::read_to_string(file)
+            .map_err(|e| io::Error::new(e.kind(), format!("{}: {e}", file.display())))?;
+        FakeEngine::start(run, &text)
+    }
+
+    /// The socket it serves.
+    #[must_use]
+    pub fn socket(&self) -> &Path {
+        &self.socket
+    }
+
+    /// Each request line received, in order.
+    #[must_use]
+    pub fn seen(&self) -> Vec<String> {
+        lock(&self.shared).seen.clone()
+    }
+
+    /// The ops asked for, in order (`engine.status`, `events`, …).
+    #[must_use]
+    pub fn ops(&self) -> Vec<String> {
+        lock(&self.shared)
+            .seen
+            .iter()
+            .filter_map(|l| {
+                serde_json::from_str::<Value>(l)
+                    .ok()?
+                    .get("op")?
+                    .as_str()
+                    .map(str::to_owned)
+            })
+            .collect()
+    }
+
+    /// How many streams of `op` are open.
+    #[must_use]
+    pub fn open(&self, op: &str) -> usize {
+        lock(&self.shared)
+            .open
+            .iter()
+            .filter(|o| o.op == op)
+            .count()
+    }
+
+    /// Sends `frame` (without its id) to every open stream of `op`, as an engine does when something happens;
+    /// how many streams took it. A stream whose client has gone is forgotten.
+    pub fn push(&self, op: &str, frame: &Value) -> usize {
+        let mut shared = lock(&self.shared);
+        let mut sent = 0;
+        shared.open.retain_mut(|o| {
+            if o.op != op {
+                return true;
+            }
+            let mut f = frame.clone();
+            if let Some(map) = f.as_object_mut() {
+                map.insert("id".to_owned(), o.id.clone());
+            }
+            let ok = writeln!(o.out, "{f}").is_ok();
+            sent += usize::from(ok);
+            ok
+        });
+        sent
+    }
+
+    /// Puts a script line before the others, so the next request for its op gets this answer: what the engine
+    /// holds has changed.
+    ///
+    /// # Errors
+    /// A line that does not read.
+    pub fn answer(&self, script_line: &str) -> io::Result<()> {
+        let l = line(script_line)?;
+        lock(&self.shared).script.insert(0, l);
+        Ok(())
+    }
+}
+
+impl Drop for FakeEngine {
+    fn drop(&mut self) {
+        let mut shared = lock(&self.shared);
+        shared.gone = true;
+        for c in shared.conns.drain(..) {
+            let _ = c.shutdown(std::net::Shutdown::Both);
+        }
+        shared.open.clear();
+        drop(shared);
+        let _ = std::fs::remove_file(&self.socket);
+        // Wake the accept loop so it sees the engine has gone.
+        let _ = UnixStream::connect(&self.socket);
+    }
+}
+
+fn fits(l: &Line, req: &Value) -> bool {
+    l.when
+        .iter()
+        .all(|(k, want)| req.get(k).unwrap_or(&Value::Null) == want)
+}
+
+/// The frames the script has for `req`, used up unless they repeat.
+fn answer(shared: &Mutex<Shared>, op: &str, req: &Value) -> Vec<Value> {
+    let mut s = lock(shared);
+    match s
+        .script
+        .iter_mut()
+        .find(|l| l.on == op && (l.repeat || !l.used) && fits(l, req))
+    {
+        Some(l) => {
+            l.used = true;
+            l.frames.clone()
+        }
+        None => vec![serde_json::json!({"err": {
+            "code": "internal", "message": format!("the fixture has no answer for {op}"),
+        }})],
+    }
+}
+
+fn serve(conn: UnixStream, shared: &Mutex<Shared>, hello: &str) {
+    let Ok(mut out) = conn.try_clone() else {
+        return;
+    };
+    let mut reader = BufReader::new(conn);
+    let mut text = String::new();
+    if reader.read_line(&mut text).unwrap_or(0) == 0 || writeln!(out, "{hello}").is_err() {
+        return;
+    }
+    loop {
+        text.clear();
+        if reader.read_line(&mut text).unwrap_or(0) == 0 {
+            return;
+        }
+        lock(shared).seen.push(text.trim_end().to_owned());
+        let Ok(req) = serde_json::from_str::<Value>(&text) else {
+            return;
+        };
+        let id = req.get("id").cloned().unwrap_or(Value::Null);
+        let op = req
+            .get("op")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned();
+        if op == "cancel" {
+            let of = req.get("target").cloned().unwrap_or(Value::Null);
+            lock(shared).open.retain(|o| o.id != of);
+            continue;
+        }
+        let frames = answer(shared, &op, &req);
+        // A stream begins with `ok`; it stays open unless its frames end it.
+        let begins = frames.first().is_some_and(|f| f.get("ok").is_some());
+        let over = frames
+            .last()
+            .is_some_and(|f| f.get("end").is_some() || f.get("err").is_some());
+        let streams = begins && !over && is_stream(&op);
+        for mut f in frames {
+            if let Some(map) = f.as_object_mut() {
+                map.insert("id".to_owned(), id.clone());
+            }
+            if writeln!(out, "{f}").is_err() {
+                return;
+            }
+        }
+        if streams && let Ok(kept) = out.try_clone() {
+            lock(shared).open.push(Open { op, id, out: kept });
+        }
+    }
+}
+
+/// The ops that answer with a stream.
+fn is_stream(op: &str) -> bool {
+    matches!(op, "events" | "stats" | "container.logs" | "image.pull")
+}
