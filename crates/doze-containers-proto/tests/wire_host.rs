@@ -3,7 +3,7 @@
 
 use doze_containers_proto::StreamTicket;
 use doze_containers_proto::guest::{
-    Answer, Event, Frame, Op, Raised, Request, ShareListing, ShareSpec,
+    Answer, EnginePort, Event, Frame, Op, Raised, Request, ShareListing, ShareSpec,
 };
 use doze_containers_proto::wire::{decode, encode};
 
@@ -142,4 +142,54 @@ fn file_events_on_the_wire() {
         r#"{"ok":{"id":45,"answer":{"raised":{"files":1,"directories":0,"skipped":0}}}}"#
     );
     assert_eq!(decode::<Frame>(line(&raised).as_bytes()).unwrap(), raised);
+}
+
+#[test]
+fn engine_ports_on_the_wire() {
+    let ports = Request {
+        id: 46,
+        op: Op::EnginePorts {
+            container: "builder".into(),
+            ports: vec![EnginePort {
+                port: 5000,
+                name: "registry".into(),
+            }],
+        },
+    };
+    let golden = r#"{"id":46,"op":"engine-ports","container":"builder","ports":[{"port":5000,"name":"registry"}]}"#;
+    assert_eq!(line(&ports), golden);
+    assert_eq!(decode::<Request>(golden.as_bytes()).unwrap(), ports);
+    // An empty list closes the container's listeners: it is sent, not left out.
+    let none = Request {
+        id: 47,
+        op: Op::EnginePorts {
+            container: "builder".into(),
+            ports: Vec::new(),
+        },
+    };
+    assert_eq!(
+        line(&none),
+        r#"{"id":47,"op":"engine-ports","container":"builder","ports":[]}"#
+    );
+    // A connection to one is the event an engine socket's connection is, named by the port's name.
+    let arrived: Frame = decode(
+        br#"{"event":{"event":"socket-connection","socket":"registry","stdio":"engine-socket.9","container":"builder"}}"#,
+    )
+    .unwrap();
+    assert!(matches!(
+        arrived,
+        Frame::Event(Event::SocketConnection { ref socket, .. }) if socket == "registry"
+    ));
+}
+
+#[test]
+fn an_op_a_side_does_not_know_is_an_error_to_decode_never_a_panic() {
+    // What an agent built before `engine-ports` sees of it, put the other way round: a decoder meets an op it
+    // has no variant for. It is a decoding error, which the agent answers as a fault for that request's id.
+    let later = br#"{"id":48,"op":"engine-ports-later","container":"builder","ports":[]}"#;
+    assert!(decode::<Request>(later).is_err());
+    // A port without its name is not a port.
+    let nameless =
+        br#"{"id":49,"op":"engine-ports","container":"builder","ports":[{"port":5000}]}"#;
+    assert!(decode::<Request>(nameless).is_err());
 }

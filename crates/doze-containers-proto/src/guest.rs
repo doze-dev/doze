@@ -7,7 +7,7 @@ use doze_runspec::RunPlan;
 use doze_runspec::net::{DnsView, Interface, Policy, Route};
 
 pub use crate::guest_dial::{DIAL_CONNECTED, PortDial};
-pub use crate::guest_host::{Raised, ShareListing, ShareSpec};
+pub use crate::guest_host::{EnginePort, Raised, ShareListing, ShareSpec};
 pub use crate::guest_net::{NetworkListing, NetworkSpec, UplinkInfo};
 pub use crate::guest_ops::{Change, ChangeKind, PathStat, ProcessInfo};
 pub use crate::guest_replies::{
@@ -292,6 +292,25 @@ pub enum Op {
     EngineSockets {
         /// The socket paths on the host.
         paths: Vec<String>,
+    },
+    /// Gives a running container TCP ports that lead to the engine: for each, the agent listens on
+    /// `127.0.0.1:<port>` inside that container's network namespace (never on another address, never in the
+    /// guest's own namespace), and each connection made to it is announced with [`Event::SocketConnection`]
+    /// whose `socket` is the port's `name`, and handed to the engine as a stream, exactly as a connection to an
+    /// engine socket is. This is how a program in a container that speaks only TCP (BuildKit pushing to the
+    /// engine's registry) reaches the engine with no listener on the host and none on any network.
+    ///
+    /// The list replaces the container's list before it; an empty list closes its listeners. A listener lives
+    /// no longer than the container's process: it is closed when the process exits, when the container is
+    /// released, and with everything else when the agent ends (the VM sleeps). A container started again is
+    /// given its ports again; none is restored by the agent. Refused with `not-found` for a container that is
+    /// not running, and `host` for a port that cannot be bound there (the container listens on it itself).
+    /// Answers `done`.
+    EnginePorts {
+        /// The container.
+        container: String,
+        /// The ports, and the name each connection is announced under.
+        ports: Vec<EnginePort>,
     },
     /// Files changed on the host. The guest's kernel is not told when a shared file changes under it, so a
     /// program in a container that watches files (inotify) would hear nothing: for each path the agent

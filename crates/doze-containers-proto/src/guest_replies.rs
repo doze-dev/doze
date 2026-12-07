@@ -227,12 +227,13 @@ pub enum Event {
         level: String,
     },
     /// A program in a container connected to the engine's socket (a path named by `engine-sockets` that the
-    /// container's plan bound in). The connection waits, untouched, for the engine to open a stream
-    /// connection with this ticket; from then on that stream is the connection's bytes both ways, with
-    /// half-close, exactly as for `dial` in the other direction. One that nobody comes for is closed after
-    /// 30 seconds.
+    /// container's plan bound in), or to one of its `engine-ports`. The connection waits, untouched, for the
+    /// engine to open a stream connection with this ticket; from then on that stream is the connection's bytes
+    /// both ways, with half-close, exactly as for `dial` in the other direction. One that nobody comes for is
+    /// closed after 30 seconds.
     SocketConnection {
-        /// The socket's path on the host, as `engine-sockets` named it.
+        /// The socket's path on the host, as `engine-sockets` named it; for a connection to an `engine-ports`
+        /// port, that port's `name`.
         socket: String,
         /// The ticket to connect to the stream port with. The agent makes it; it begins `engine-socket.`.
         stdio: StreamTicket,
