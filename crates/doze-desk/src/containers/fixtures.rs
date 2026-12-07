@@ -306,6 +306,11 @@ fn shelf() -> EngineState {
             "images_bytes": images_mb * MB, "containers_bytes": 310 * MB, "volumes_bytes": 2650 * MB,
             "build_cache_bytes": 1200 * MB, "logs_bytes": 40 * MB, "reclaimable_bytes": 1667 * MB,
         })),
+        meters: read(json!([
+            {"id": format!("{:0<64}", "happykare"), "memory_bytes": 9 * MB, "cpu_usec": 0, "cpu_percent": 0.4, "pids": 3},
+            {"id": format!("{:0<64}", "blogweb1"), "memory_bytes": 118 * MB, "cpu_usec": 0, "cpu_percent": 3.2, "pids": 12},
+        ]))
+        .unwrap_or_default(),
         dry_run: read(json!({
             "dry_run": true, "bytes": 1667 * MB,
             "images": unused.map(|(n, mb)| json!({"digest": digest(n), "bytes": mb * MB})),

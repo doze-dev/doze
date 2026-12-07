@@ -11,6 +11,7 @@
 mod ask;
 pub mod fixtures;
 mod home;
+pub mod live;
 pub mod logs;
 pub mod moves;
 mod needs;

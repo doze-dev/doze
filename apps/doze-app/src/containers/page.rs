@@ -106,7 +106,7 @@ fn overview(
         .gap(px(14.))
         .child(col(
             parts::facts(t, "Reach it", &p.reach, cx),
-            parts::facts(t, "Vitals", &p.vitals, cx),
+            parts::facts(t, "Vitals", &p.vitals, cx).children(live(t, v)),
         ))
         .child(col(state, said))
 }
@@ -206,4 +206,36 @@ pub(super) fn page(
         .child(mono(p.page.sub.clone(), ty::SM, t.dim).mt(px(-8.)))
         .child(tabs(t, v.tab, cx))
         .child(body)
+}
+
+/// The live tiles (memory, CPU, processes) with their peaks, from the meters sampled while the window shows.
+fn live(t: &Tokens, v: &ContainersView) -> Option<gpui::Div> {
+    if v.live.is_empty() {
+        return None;
+    }
+    Some(
+        div()
+            .flex()
+            .gap(px(10.))
+            .mt(px(4.))
+            .children(v.live.iter().map(|tile| {
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .gap(px(2.))
+                    .px(px(12.))
+                    .py(px(8.))
+                    .rounded(px(8.))
+                    .bg(t.well)
+                    .child(div().text_size(px(ty::XS)).text_color(t.dim).child(tile.k))
+                    .child(mono(tile.now.clone(), ty::MD, t.bright))
+                    .child(
+                        div()
+                            .text_size(px(ty::XS))
+                            .text_color(t.dim)
+                            .child(s(&tile.peak)),
+                    )
+            })),
+    )
 }

@@ -112,6 +112,9 @@ pub(crate) struct ContainersView {
     /// The Logs tab's find box (made when the tab first shows) and its level filter.
     pub(crate) log_find: Option<gpui::Entity<gpui_component::input::InputState>>,
     pub(crate) log_level: doze_desk::containers::logs::Level,
+    /// The open container's live tiles and the peaks they are said against.
+    pub(crate) live: Vec<doze_desk::containers::live::Tile>,
+    peaks: doze_desk::containers::live::Peaks,
     pub(crate) focus: FocusHandle,
 }
 
@@ -141,6 +144,8 @@ impl ContainersView {
             pending: None,
             log_find: None,
             log_level: doze_desk::containers::logs::Level::All,
+            live: Vec::new(),
+            peaks: doze_desk::containers::live::Peaks::default(),
             focus: cx.focus_handle(),
         };
         v.refresh(cx);
@@ -179,8 +184,17 @@ impl ContainersView {
         let side = words::side(&state);
         let changed = state != self.state;
         self.state = state;
+        let live = match self.open.clone() {
+            Some(name) => {
+                self.peaks.observe(&self.state, &name);
+                doze_desk::containers::live::tiles(&self.state, &name, &self.peaks)
+            }
+            None => Vec::new(),
+        };
+        let moved = live != self.live;
+        self.live = live;
         let shown = self.model();
-        if changed || shown != self.shown || side != self.side {
+        if changed || moved || shown != self.shown || side != self.side {
             self.shown = shown;
             self.side = side;
             cx.notify();
