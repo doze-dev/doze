@@ -178,7 +178,7 @@ fn frame(top: &Top, name: &str) {
 
 /// The other screens (storyboard tui-07 to tui-10), each reached by its key and left by esc: details, images,
 /// volumes, the disk with what a clean-up would remove, the engine. Every one is drawn from reads.
-fn walk_the_screens(top: &mut Top, engine: &engine::FixtureEngine) {
+fn walk_the_screens(top: &mut Top, engine: &FakeEngine) {
     top.press(b"d");
     until("d opens the details", || {
         top.shows("localhost:5432 held while asleep") && top.shows("7 times since created")
@@ -209,9 +209,7 @@ fn walk_the_screens(top: &mut Top, engine: &engine::FixtureEngine) {
         );
     }
     let dry = engine
-        .seen
-        .lock()
-        .unwrap()
+        .seen()
         .iter()
         .all(|l| !l.contains("disk.reclaim") || l.contains("\"dry_run\":true"));
     assert!(dry, "looking at the disk only ever asks for a dry run");

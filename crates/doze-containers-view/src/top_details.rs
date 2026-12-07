@@ -1,6 +1,7 @@
-//! One container in the live view (storyboard tui-07): the container page's facts ([`page`]) as rows under their
-//! keys, with its state at the right of the first line. Nothing is said here that the page does not say; what the
-//! board drew and the engine has no source for (who started it, a docker command to copy) is not shown.
+//! One container in the live view (storyboard tui-07): the container page's facts ([`crate::page`]) as rows
+//! under their keys, with its state at the right of the first line. Nothing is said here that the page does not
+//! say; what the board drew and the engine has no source for (who started it, a docker command to copy) is not
+//! shown.
 
 use super::Key;
 use crate::container::Row;
