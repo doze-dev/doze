@@ -260,7 +260,7 @@ const HEADER: &str = "# doze.hcl — declarative local services, no Docker.\n\
 # Each instance pins its own port; doze boots it on first connect, reaps when idle.\n\
 # Edit freely, then: doze lint · doze up · doze status\n\n";
 
-const DEFAULTS: &str = "defaults {\n  sleep = \"2m\"\n  names = true # DNS names per service: <name>.<stack>.doze, e.g. app.myproject.doze:5432\n}\n";
+const DEFAULTS: &str = "defaults {\n  sleep = \"1m\"\n  names = true # DNS names per service: <name>.<stack>.doze, e.g. app.myproject.doze:5432\n}\n";
 
 /// The line a new doze.hcl starts with: the oldest doze the stack needs (this one's major and minor); none for a
 /// development build (Go's `dozeversion.Marker`).
