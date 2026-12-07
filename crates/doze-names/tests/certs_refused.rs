@@ -1,6 +1,7 @@
 //! Why a handshake gets no certificate, said (the client sees only an alert, so the front door's log must say it), and
 //! the first handshake that needs the authority making it: a routed name then gets a leaf a client can name the issuer
 //! of, rather than a bare alert.
+#![cfg(feature = "serve")]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use doze_names::certs::{CaSource, Certs, Refused};

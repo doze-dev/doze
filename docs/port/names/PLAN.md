@@ -80,6 +80,13 @@ Rust crate read and write one file in turn.
   stack claim (`claim_stack`, refusing a stack name another project holds), its own live resolver consulted before
   the registry (Go `ServeResolveIn`: a name answers the moment a service is added), the front door, recorded domains
   for `trust`, the CA, and `pool_usable` to decide addresses or 127.0.0.1.
+- **The containers engine** (doze-containers, 2026-12-08; its INTEGRATION-PLAN W10, D1) claims
+  `<container>.containers.doze` for each container with a published port, itself: its daemon lives exactly as long
+  as a port is published, so pid liveness fits it with no new process. It has no async runtime (its decision 0002),
+  so it takes this crate with `default-features = false, features = ["claim"]`: registry, claims, routes, ports and
+  listeners on std, serde and doze-os. The default feature `serve` adds the resolver, the front door, the CA and the
+  trust store (tokio, hyper, rustls, p256). CI's check builds, lints and tests `claim` alone and checks its tree
+  (`.github/ci/check.sh`).
 
 ## Root: what needs it, and when (owner, 2026-11-13)
 

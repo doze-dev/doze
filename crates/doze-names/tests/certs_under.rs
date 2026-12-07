@@ -1,6 +1,7 @@
 //! Certificates for names under a registered one (`abc.execute-api.us-east-1.files.shop.doze` under
 //! `files.shop.doze`): a leaf for exactly the name asked, the owner's own leaf for the owner, nothing for a name nobody
 //! registered or nobody fronts, at most `UNDER_CAP` of them kept in memory and on disk, and none surviving a rotation.
+#![cfg(feature = "serve")]
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,

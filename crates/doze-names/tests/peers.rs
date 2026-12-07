@@ -2,6 +2,7 @@
 //! processes with one home. Each peer is this test binary run again with `DOZE_NAMES_TEST_PEER` set: it claims its
 //! names, routes them to a server that says who it is, joins the resolver and the front door, and runs until its stdin
 //! closes. Go: peers_test.go.
+#![cfg(feature = "serve")]
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,

@@ -47,6 +47,7 @@ fn host_only(host: &str) -> &str {
 
 impl Registry {
     /// Records this process as the holder of a shared socket (`_resolver`, `_ingress`, `_ingress_tls`).
+    #[cfg(any(test, feature = "serve"))]
     pub(crate) fn claim_holder(&self, key: &str, addr: &str) -> Result<(), Error> {
         let entry = Entry {
             pid: i64::from(self.pid),
@@ -64,6 +65,7 @@ impl Registry {
     /// this pid, this owner, this address. A pid alone does not say whose record it is when two peers share a process
     /// (the tests run doze-kafka and doze-aws in one; an app that hosts more than one program would too): matched by
     /// pid only, a holder letting go could erase the record its successor had just written.
+    #[cfg(feature = "serve")]
     pub(crate) fn release_holder(&self, key: &str, addr: &str) -> Result<(), Error> {
         let pid = i64::from(self.pid);
         self.update(|m| {

@@ -1,6 +1,7 @@
 //! The authority: made once, read back, leaves minted and kept, rotation, a broken root never silently replaced; and,
 //! since Go and Rust programs share `<home>/ca`, each reading what the other made (via tools/names-oracle; that half
 //! needs Go and ../doze-names and says it skipped without them).
+#![cfg(feature = "serve")]
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
