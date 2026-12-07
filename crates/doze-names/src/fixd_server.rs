@@ -243,19 +243,16 @@ mod tests {
             "{:?}",
             String::from_utf8_lossy(&got)
         );
-        // Why it used to be lost, and why the log said pid=?: on macOS a socket whose peer has closed refuses socket
-        // options and the peer's pid; its uid (kept from the connect) is still known, so the gate still holds.
+        // Why it used to be lost, and why the log said pid=?: on macOS a socket whose peer has closed may refuse
+        // socket options (EINVAL) and the peer's pid, depending on whether the close has reached the kernel by the
+        // accept, so neither is asserted (CI saw the options accepted once in 40 runs). What the gate relies on is
+        // asserted: the uid, kept from the connect, is known either way.
         #[cfg(target_os = "macos")]
         {
             let mut c2 = UnixStream::connect(dir.join("s")).unwrap();
             c2.write_all(b"x").unwrap();
             drop(c2);
             let (s2, _) = l.accept().unwrap();
-            assert!(
-                s2.set_read_timeout(Some(Duration::from_secs(1))).is_err(),
-                "EINVAL on a closed peer"
-            );
-            assert!(doze_os::launchd::peer_pid(&s2).is_err());
             assert!(doze_os::launchd::peer_uid(&s2).is_ok());
         }
         let _ = std::fs::remove_dir_all(&dir);
