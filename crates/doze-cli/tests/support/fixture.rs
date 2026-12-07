@@ -388,4 +388,4 @@ impl Host for FakeHost {
 #[path = "fixture_run.rs"]
 mod fixture_run;
 #[allow(unused_imports)] // WHY: each test binary uses some of them
-pub(crate) use fixture_run::{Ran, run, run_dzc, run_in};
+pub(crate) use fixture_run::{Printed, Ran, run, run_dzc, run_in, run_printing};
