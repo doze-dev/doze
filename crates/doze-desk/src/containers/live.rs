@@ -117,6 +117,8 @@ mod tests {
             cpu_usec: 0,
             cpu_percent: Some(cpu),
             pids,
+            net_rx_bytes: None,
+            net_tx_bytes: None,
         });
     }
 
