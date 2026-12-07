@@ -18,7 +18,7 @@ mod kv;
 mod list;
 mod pane;
 mod strip;
-mod tiles;
+pub(crate) mod tiles;
 mod toolbar;
 
 use std::collections::HashMap;

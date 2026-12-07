@@ -1,0 +1,205 @@
+//! Storyboard app-06: the containers by group (Compose projects, stacks, the rest), each a stack List view's row:
+//! mark, name, the state word and why, image, address, memory, switch. The switch is start and stop; a sleeping
+//! container's switch stays on, because asleep is not off.
+
+use doze_desk::containers::{Ask, ListGroup, ListPage};
+use doze_desk::overview::Row;
+use gpui::{AnyElement, Context, IntoElement, SharedString, div, prelude::*, px};
+
+use super::{ContainersView, PageTab, parts};
+use crate::kit::{Btn, btn, s};
+use crate::overview::tiles::{row_dot, word_tone};
+use crate::theme::{Tokens, ty};
+use crate::widgets::{Mono as _, switch};
+
+/// The state word in its tone, and why.
+fn state(t: &Tokens, r: &Row) -> gpui::Div {
+    let why = if r.because.is_empty() {
+        String::new()
+    } else {
+        format!(" · {}", r.because)
+    };
+    div()
+        .w(px(240.))
+        .flex_none()
+        .flex()
+        .whitespace_nowrap()
+        .overflow_hidden()
+        .child(
+            div()
+                .flex_none()
+                .font_weight(ty::SEMIBOLD)
+                .text_color(word_tone(t, r))
+                .child(r.look.word),
+        )
+        .child(
+            div()
+                .min_w_0()
+                .overflow_hidden()
+                .text_ellipsis()
+                .text_color(if r.trouble { t.bad } else { t.dim })
+                .child(s(&why)),
+        )
+}
+
+fn row(t: &Tokens, r: &Row, cx: &mut Context<ContainersView>) -> AnyElement {
+    let (open, flip) = (r.name.clone(), r.name.clone());
+    let ask = if r.on { Ask::Stop } else { Ask::Start };
+    div()
+        .id(SharedString::from(format!("ct-row-{}", r.name)))
+        .flex()
+        .items_center()
+        .gap(px(14.))
+        .h(px(40.))
+        .px(px(16.))
+        .border_t_1()
+        .border_color(t.line)
+        .cursor_pointer()
+        .hover(|d| d.bg(t.sel))
+        .on_click(cx.listener(move |v, _, _, cx| v.open(&open, PageTab::Overview, cx)))
+        .child(div().w(px(10.)).flex_none().child(row_dot(t, r)))
+        .child(
+            div()
+                .w(px(170.))
+                .flex_none()
+                .text_size(px(ty::MD))
+                .font_weight(ty::SEMIBOLD)
+                .text_color(t.bright)
+                .whitespace_nowrap()
+                .overflow_hidden()
+                .text_ellipsis()
+                .child(s(&r.name)),
+        )
+        .child(state(t, r))
+        .child(cell(&r.engine, None, t.dim))
+        .child(cell(&r.address, Some(170.), t.text))
+        .child(
+            div()
+                .w(px(70.))
+                .flex_none()
+                .flex()
+                .justify_end()
+                .text_size(px(ty::SM_UP))
+                .font_features(ty::tabular())
+                .text_color(t.dim)
+                .child(s(&r.mem)),
+        )
+        .child(
+            div()
+                .id(SharedString::from(format!("ct-sw-{}", r.name)))
+                .w(px(34.))
+                .flex_none()
+                .on_click(cx.listener(move |v, _, _, cx| {
+                    cx.stop_propagation();
+                    v.ask(ask, &flip, false, cx);
+                }))
+                .child(switch(
+                    t,
+                    &format!("containers/{}", r.name),
+                    r.on,
+                    false,
+                    false,
+                )),
+        )
+        .into_any_element()
+}
+
+fn cell(text: &str, w: Option<f32>, color: gpui::Hsla) -> gpui::Div {
+    let d = div()
+        .min_w_0()
+        .mono_face()
+        .text_size(px(ty::SM))
+        .text_color(color)
+        .whitespace_nowrap()
+        .overflow_hidden()
+        .text_ellipsis()
+        .child(s(text));
+    match w {
+        Some(w) => d.w(px(w)).flex_none(),
+        None => d.flex_1(),
+    }
+}
+
+fn group(t: &Tokens, g: &ListGroup, cx: &mut Context<ContainersView>) -> gpui::Div {
+    div()
+        .flex()
+        .flex_col()
+        .flex_none()
+        .rounded(px(10.))
+        .border_1()
+        .border_color(t.line)
+        .bg(t.panel)
+        .child(
+            div()
+                .flex()
+                .items_baseline()
+                .gap(px(10.))
+                .px(px(16.))
+                .py(px(10.))
+                .child(
+                    div()
+                        .text_size(px(ty::MD_UP))
+                        .font_weight(ty::HEADING)
+                        .text_color(t.bright)
+                        .child(s(&g.title)),
+                )
+                .child(
+                    div()
+                        .text_size(px(ty::SM))
+                        .text_color(t.dim)
+                        .child(s(&g.sub)),
+                ),
+        )
+        .children(g.rows.iter().map(|r| row(t, r, cx)))
+}
+
+/// The page.
+pub(super) fn page(
+    t: &Tokens,
+    v: &ContainersView,
+    p: &ListPage,
+    cx: &mut Context<ContainersView>,
+) -> impl IntoElement {
+    let label = if v.all {
+        "Hide stopped"
+    } else {
+        "Show stopped"
+    };
+    let toggle = btn(
+        t,
+        "ct-show-stopped",
+        label,
+        "",
+        Btn::Plain,
+        Some(Box::new({
+            let e = cx.entity();
+            move |_, _, cx| {
+                e.update(cx, |v, cx| {
+                    v.all = !v.all;
+                    v.refresh(cx);
+                });
+            }
+        })),
+    );
+    let mut right = Vec::new();
+    if v.all || p.hidden > 0 {
+        right.push(toggle.into_any_element());
+    }
+    let mut out =
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(14.))
+            .child(parts::head(t, "Containers", &p.summary, right));
+    if p.groups.is_empty() {
+        let said = doze_containers_view::home::day_one(v.state.engine.as_ref());
+        out = out
+            .child(div().text_color(t.text).child(s(&said)))
+            .child(crate::kit::mono(
+                doze_desk::containers::FIRST_COMMAND,
+                ty::SM,
+                t.dim,
+            ));
+    }
+    out.children(p.groups.iter().map(|g| group(t, g, cx)))
+}

@@ -181,6 +181,15 @@ pub(crate) fn facts(x: &Run<'_, '_>, place: &Place, ask_version: bool) -> Docker
     }
 }
 
+/// Docker's side as `status` and `doctor` say it, with `docker --version` asked, and what `default` would decide about
+/// the default socket as it stands.
+pub(crate) fn side(x: &Run<'_, '_>) -> (Docker, default::Decision) {
+    let place = Place::of(x.io);
+    let d = facts(x, &place, true);
+    let decision = default::decide(&d.default_socket, installed(x, d.default_socket.holder));
+    (d, decision)
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]

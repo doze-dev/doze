@@ -1,5 +1,5 @@
 //! `bench --screen`: the page the idle window is left on, so each page's own redraws are counted: Home (the Library),
-//! a stack's page in one of its views, a service's page, All logs. The stack is the one shown, else the
+//! a stack's page in one of its views, a service's page, All logs, the Containers tab. The stack is the one shown, else the
 //! first running one.
 
 use gpui::{Context, Window};
@@ -21,6 +21,8 @@ pub(crate) enum Screen {
     /// A service's page (`--select NAME`, else the stack's first service).
     Service,
     Logs,
+    /// The Containers tab.
+    Containers,
 }
 
 impl Screen {
@@ -33,6 +35,7 @@ impl Screen {
             "grid" => Screen::Grid,
             "service" | "instance" => Screen::Service,
             "logs" => Screen::Logs,
+            "containers" => Screen::Containers,
             _ => return None,
         })
     }
@@ -62,6 +65,10 @@ pub(crate) fn go(
     }
     if screen == Screen::Home {
         root.go(Page::Library, window, cx);
+        return;
+    }
+    if screen == Screen::Containers {
+        root.go(Page::Containers, window, cx);
         return;
     }
     let key = root.key().cloned().or_else(|| {

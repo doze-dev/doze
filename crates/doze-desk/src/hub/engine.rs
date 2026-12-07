@@ -124,6 +124,66 @@ impl Hub {
         }
     }
 
+    /// The last `tail` lines the container `name` wrote, from the log the engine keeps (it wakes nothing): call it
+    /// off the UI thread. A fixed state answers with the boards' lines.
+    ///
+    /// # Errors
+    /// No engine, or its refusal in its own words.
+    pub fn container_log(&self, name: &str, tail: u64) -> Result<Vec<String>, String> {
+        match &self.shared.o.engine {
+            EngineSource::Fixed(_) => Ok(crate::containers::fixtures::log(name)),
+            EngineSource::Off => Err("no containers engine is connected".to_owned()),
+            #[cfg(unix)]
+            EngineSource::Socket(s) => {
+                let framed = !lock(&self.shared.engine)
+                    .containers
+                    .iter()
+                    .find(|c| c.name == name)
+                    .is_some_and(|c| c.request.tty);
+                socket::log(s, name, tail, framed)
+            }
+            #[cfg(not(unix))]
+            EngineSource::Socket(_) => {
+                let _ = tail;
+                Err("the containers engine does not run on this system".to_owned())
+            }
+        }
+    }
+
+    /// The Engine page's Docker card, read from this machine (it runs `docker --version`): call it off the UI
+    /// thread. A fixed state answers with the board's.
+    #[cfg(unix)]
+    #[must_use]
+    pub fn docker_card(&self) -> crate::containers::tools::DockerCard {
+        match &self.shared.o.engine {
+            EngineSource::Fixed(_) => crate::containers::fixtures::docker(),
+            EngineSource::Off | EngineSource::Socket(_) => {
+                crate::containers::tools::read_docker(&self.shared.o.home)
+            }
+        }
+    }
+
+    /// Runs one of the Engine page's tools (`doze containers doctor`, `doze containers logs`) as the CLI would,
+    /// for this program at `version`: call it off the UI thread. A fixed state runs nothing and says so.
+    #[cfg(unix)]
+    #[must_use]
+    pub fn engine_tool(
+        &self,
+        tool: crate::containers::tools::Tool,
+        version: &str,
+    ) -> crate::containers::tools::Said {
+        match &self.shared.o.engine {
+            EngineSource::Fixed(_) => crate::containers::tools::Said {
+                tool,
+                ok: true,
+                text: format!("(a fixture: `doze containers {}` was not run)", tool.word()),
+            },
+            EngineSource::Off | EngineSource::Socket(_) => {
+                crate::containers::tools::run(tool, &self.shared.o.home, version)
+            }
+        }
+    }
+
     /// The Containers tab was opened: wake the engine early if it sleeps and holds containers, so that it is
     /// ready by the time a person clicks. A hint: it waits for nothing and says nothing if it fails.
     pub fn engine_hint(&self) {

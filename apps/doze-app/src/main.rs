@@ -18,6 +18,7 @@ mod assets;
 mod bench;
 mod cli;
 mod console;
+mod containers;
 #[cfg(feature = "fixtures")]
 mod driver;
 mod empty;

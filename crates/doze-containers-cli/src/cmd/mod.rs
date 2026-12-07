@@ -29,6 +29,9 @@ pub(crate) struct Run<'a, 'b> {
     pub inv: &'a Invocation,
 }
 
+/// Docker's side of this machine and what `default` would do (`crate::docker_side`).
+pub(crate) use docker::side as docker_side;
+
 pub(crate) fn dispatch(x: &mut Run<'_, '_>, c: &Containers) -> Outcome {
     match &c.command {
         None => list::run(x, c.all),

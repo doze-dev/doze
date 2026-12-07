@@ -4,13 +4,12 @@
 use doze_desk::containers::Ask;
 use gpui::{Context, Window};
 
-use super::Root;
+use super::{Root, Screen};
 
 impl Root {
     /// The Containers tab. Opening it is a hint to the engine that it may be needed soon.
-    pub(crate) fn open_containers(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
-        self.hub.engine_hint();
-        self.say("the Containers tab is not built yet", cx);
+    pub(crate) fn open_containers(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.go(Screen::Containers, window, cx);
     }
 
     /// Asks the engine for what `verb` names (a `containers::Ask`'s word) on `target`, off the UI thread, and
@@ -31,5 +30,24 @@ impl Root {
             }
         })
         .detach();
+    }
+}
+
+impl Root {
+    /// The Containers tab's view, its words said at the foot.
+    pub(super) fn containers_view(
+        hub: &doze_desk::Hub,
+        cx: &mut Context<Self>,
+    ) -> gpui::Entity<crate::containers::ContainersView> {
+        use gpui::AppContext as _;
+        let view = cx.new(|cx| crate::containers::ContainersView::new(hub.clone(), cx));
+        cx.subscribe(
+            &view,
+            |this, _, ev: &crate::containers::ContainersEvent, cx| match ev {
+                crate::containers::ContainersEvent::Say(s) => this.say(s.clone(), cx),
+            },
+        )
+        .detach();
+        view
     }
 }

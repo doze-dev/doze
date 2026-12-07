@@ -189,3 +189,33 @@ fn dispatch(
 pub fn help(inv: &Invocation) -> String {
     doze_containers_view::help::root(inv)
 }
+
+/// Docker's side of this machine, read without changing anything (the `docker` on the PATH and its version, the
+/// `doze` context, who holds the default socket), and what `default` would do about that socket: what `status` and
+/// `doctor` say of Docker, for a front door that draws it (the app's Engine page). It runs `docker --version`
+/// through `host`; it never connects to the engine.
+#[cfg(unix)]
+#[must_use]
+pub fn docker_side(
+    host: &dyn Host,
+    home: &Path,
+) -> (
+    doze_containers_view::docker::Docker,
+    doze_containers_view::default::Decision,
+) {
+    let (mut out, mut err) = (io::sink(), io::sink());
+    let mut io = Io {
+        host,
+        out: &mut out,
+        err: &mut err,
+        term: Terminals::default(),
+        home: home.to_path_buf(),
+        version: "",
+    };
+    let mode = out::Mode::new(None, &Globals::default(), &io);
+    cmd::docker_side(&cmd::Run {
+        io: &mut io,
+        mode: &mode,
+        inv: &Invocation::DOZE,
+    })
+}

@@ -10,6 +10,8 @@ pub(crate) mod attn;
 mod clock;
 mod containers;
 #[cfg(all(test, feature = "capture"))]
+mod containers_tests;
+#[cfg(all(test, feature = "capture"))]
 mod help_tests;
 mod history;
 #[cfg(all(test, feature = "capture"))]
@@ -59,6 +61,8 @@ pub(crate) struct Root {
     hub: Hub,
     pub(crate) screen: Screen,
     pub(crate) library: Entity<LibraryView>,
+    /// The Containers tab.
+    pub(crate) containers: Entity<crate::containers::ContainersView>,
     pub(crate) overview: Entity<OverviewView>,
     /// The stack page's Map (the overview's own), for links and shots that select a card.
     pub(crate) map: Entity<MapView>,
@@ -104,6 +108,7 @@ impl Root {
         let toasts = cx.new(|cx| crate::overlays::toasts::ToastsView::new(acts.clone(), cx));
         let facts = cx.new(|_| Facts::new(mode));
         let library = cx.new(|cx| LibraryView::new(hub.clone(), facts.clone(), cx));
+        let containers = Root::containers_view(&hub, cx);
         Root::hear_facts(&facts, cx);
         cx.observe(&acts, |this: &mut Root, _, cx| this.acting_moved(cx))
             .detach();
@@ -131,17 +136,12 @@ impl Root {
             },
         )
         .detach();
-        let map = overview.read(cx).map.clone();
-        cx.subscribe_in(&map, window, |this, _, ev: &MapEvent, window, cx| {
-            if let MapEvent::Open(name) = ev {
-                this.open_instance(name, window, cx);
-            }
-        })
-        .detach();
+        let map = Root::hear_map(&overview, window, cx);
         let mut root = Root {
             hub,
             screen: Screen::Library,
             library,
+            containers,
             overview,
             map,
             tabs: Vec::new(),
@@ -173,6 +173,22 @@ impl Root {
         root
     }
 
+    /// The stack page's Map: a card opened opens its instance.
+    fn hear_map(
+        overview: &Entity<OverviewView>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<MapView> {
+        let map = overview.read(cx).map.clone();
+        cx.subscribe_in(&map, window, |this, _, ev: &MapEvent, window, cx| {
+            if let MapEvent::Open(name) = ev {
+                this.open_instance(name, window, cx);
+            }
+        })
+        .detach();
+        map
+    }
+
     /// A batch taken in (see `clock` for when): re-read what is shown if the batch touches it; the tabs when the list or
     /// a stack moved.
     pub(crate) fn apply_now(&mut self, batch: &Batch, cx: &mut Context<Self>) {
@@ -183,6 +199,11 @@ impl Root {
             Screen::Library => {
                 if !batch.hub.is_empty() || !batch.stacks.is_empty() {
                     self.library.update(cx, |l, cx| l.refresh(cx));
+                }
+            }
+            Screen::Containers => {
+                if !batch.hub.is_empty() {
+                    self.containers.update(cx, |c, cx| c.refresh(cx));
                 }
             }
             Screen::Empty(_) => {}
@@ -212,6 +233,7 @@ impl Root {
         match &self.screen {
             Screen::Library => self.library.update(cx, |l, cx| l.refresh(cx)),
             Screen::Empty(_) => cx.notify(),
+            Screen::Containers => self.containers.update(cx, |c, cx| c.refresh(cx)),
             // Settings reads the hub itself; the root draws nothing of its own from it there.
             Screen::Settings => {}
             Screen::Stack(_) => self.overview.update(cx, |o, cx| o.refresh(cx)),
@@ -365,6 +387,7 @@ impl Render for Root {
             Screen::Instance(..) | Screen::Logs(_) => self
                 .inside_el(&t, cx)
                 .unwrap_or_else(|| div().into_any_element()),
+            Screen::Containers => self.containers.clone().into_any_element(),
             Screen::Settings => self.pages_el().unwrap_or_else(|| div().into_any_element()),
         };
         let page = div()

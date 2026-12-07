@@ -9,6 +9,7 @@
 //!          --screen instance --select api [--tab logs|console:ID|last run] [--hold PORT]
 //!          --screen logs [--filter TEXT] [--find-mode] [--level 0-3]
 //!          --screen instance --tab console:ID [--filter TEXT] [--sort N[:down]]   a console's focused table
+//!          --screen containers [--tab images|volumes|engine] [--select NAME [--tab logs|shell|inspect]]
 //!          --screen map [--map lines,tile,trouble,hood:N,fly:P,region:NAME]
 //!          --act sleep|restart|reset|reset-typed|stop|remove|action|action-typed|copy|toast-fail|recent|preflight|start
 //!                |busy|failed|library-busy|verb-busy|empty|empty-found|add     (M2: done before the shot)
@@ -17,7 +18,7 @@
 //! doze-app bench --fixture medium-150 --map                         the Map: frames while it pans, zooms and hovers
 //! doze-app bench [--idle S] [--closed S]                         with no fixture: $DOZE_HOME (a fixture served apart)
 //!          [--display N] [--in-use | --hidden] [--at 12,30,60] [--check [--budget MB] [--per-minute N]]
-//!          [--real [N]] [--screen home|tiles|list|map|grid|service|logs] [--select NAME] [--tab ID] [--on-top]
+//!          [--real [N]] [--screen home|tiles|list|map|grid|service|logs|containers] [--select NAME] [--tab ID] [--on-top]
 //!          [--settled MB] [--closed-budget MB]      a real stack of N services under its own daemon (bench/real.rs)
 //!          [--churn]                                maximise, resize, minimise, hide and bring back (bench/churn.rs)
 //! doze-app fixture-serve NAME ROOT                               a fixture daemon alone, on its own socket under ROOT/home
@@ -68,6 +69,8 @@ pub(crate) enum Screen {
     General,
     Machine,
     About,
+    /// The Containers tab: `--tab images|volumes|engine`, or a container's page `--select NAME [--tab logs|shell|inspect]`.
+    Containers,
 }
 
 /// `doze-app shot ...`.
@@ -144,7 +147,7 @@ pub(crate) struct Bench {
     pub(crate) hidden: bool,
     /// Footprint readings this many seconds after the window opens (`--at 12,30,60`), as `footprint_at_s S MB`.
     pub(crate) at: Vec<u64>,
-    /// The page the idle window is left on (`--screen home|tiles|list|map|grid|service|logs`), and the
+    /// The page the idle window is left on (`--screen home|tiles|list|map|grid|service|logs|containers`), and the
     /// service a service's page shows (`--select NAME`).
     pub(crate) screen: crate::bench::stage::Screen,
     pub(crate) select: Option<String>,
@@ -295,9 +298,10 @@ fn shot(mut args: impl Iterator<Item = String>) -> Result<Shot, String> {
                     "general" | "settings" => Screen::General,
                     "machine" => Screen::Machine,
                     "about" => Screen::About,
+                    "containers" => Screen::Containers,
                     _ => {
                         return Err(format!(
-                            "--screen: no screen {v} (library, tiles, list, map, grid, palette, help, instance, logs, general, machine, about)"
+                            "--screen: no screen {v} (library, tiles, list, map, grid, palette, help, instance, logs, general, machine, about, containers)"
                         ));
                     }
                 }
