@@ -259,7 +259,7 @@ pub fn named(name: &str) -> Option<EngineState> {
         "broken" => Some(broken()),
         "day-one" => Some(day_one()),
         "exited" => Some(stopped()),
-        _ => None,
+        other => super::moves::named_frame(other, NOW),
     }
 }
 
