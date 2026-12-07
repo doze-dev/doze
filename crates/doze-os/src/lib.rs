@@ -1,8 +1,9 @@
 //! Every operating-system difference doze has, behind one portable API (docs/port/modules/PLAN.md D11, `p1.md`).
 //!
 //! No other crate in the workspace contains `#[cfg(unix)]` or `#[cfg(windows)]`, and this is the only crate allowed
-//! `unsafe`: Win32 calls and one async-signal-safe fork hook. Each `unsafe` block does one thing and says why it is
-//! sound, and each is wrapped in a safe function.
+//! `unsafe`: Win32 calls, the async-signal-safe fork hooks and signal handling, launchd's socket calls, libproc and
+//! sysctl reads of processes ([`meters`]), and this process's own footprint (`proc_pid_rusage`, [`usage`]). Each
+//! `unsafe` block does one thing and says why it is sound, and each is wrapped in a safe function.
 //!
 //! - [`autostart`]: open the desktop app at login (a LaunchAgent, an XDG entry), in a folder the caller names.
 //! - [`channel`]: the control channel to a module process, including handing it a client connection.
@@ -23,6 +24,7 @@
 //! - [`pty`]: a pseudo-terminal, for tests that must see what a person sees.
 //! - [`interrupt`]: Ctrl-C and SIGTERM as a flag a blocking command checks, so a follow ends cleanly.
 //! - [`meters`]: what a process and the ones under it cost (resident memory, CPU).
+//! - [`usage`]: what this process costs (its memory footprint, its CPU time), for the app's status line.
 
 pub mod autostart;
 pub mod browse;
@@ -46,6 +48,7 @@ pub mod signal;
 pub mod tree;
 #[cfg(feature = "ui")]
 pub mod ui;
+pub mod usage;
 pub mod which;
 
 #[cfg(windows)]
