@@ -99,7 +99,7 @@ impl Root {
             },
             Screen::Logs(_) => Scope::Logs,
             Screen::Settings => Scope::Settings,
-            Screen::Empty(_) => Scope::Global,
+            Screen::Empty(_) | Screen::Containers => Scope::Global,
         }
     }
 
@@ -154,6 +154,7 @@ impl Root {
             Screen::Stack(_) if on_map => self.map.read(cx).focus.clone(),
             Screen::Stack(_) => self.overview.read(cx).focus.clone(),
             Screen::Settings => self.pages_focus(cx),
+            Screen::Containers => self.containers.read(cx).focus.clone(),
             Screen::Library | Screen::Empty(_) | Screen::Instance(..) | Screen::Logs(_) => {
                 self.library.read(cx).focus.clone()
             }

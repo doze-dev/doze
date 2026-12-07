@@ -60,6 +60,7 @@ impl Root {
             Screen::Instance(k, n) => last(k, "instance", n),
             Screen::Logs(k) => last(k, "logs", ""),
             Screen::Settings => crate::prefs::recall::save_last(Some(("", "settings", ""))),
+            Screen::Containers => crate::prefs::recall::save_last(Some(("", "containers", ""))),
             Screen::Library => crate::prefs::recall::save_last(None),
             Screen::Empty(_) => {}
         }
@@ -76,6 +77,9 @@ impl Root {
         };
         if page == "settings" {
             return Screen::Settings;
+        }
+        if page == "containers" {
+            return Screen::Containers;
         }
         let key = doze_desk::StackKey::new(&key);
         if self.hub.stack(&key).is_none() {

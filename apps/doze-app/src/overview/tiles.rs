@@ -28,7 +28,7 @@ pub(super) fn per_row(v: &OverviewView) -> usize {
 /// The row's mark: the same as the sidebar's and the instance head's (`ui::state_mark`), from the words' look. Go's rows
 /// drew one dot for off, paused, failed and crashing alike where its sidebar drew ○, ⊘ and ✗; here every surface draws
 /// the one vocabulary.
-pub(super) fn row_dot(t: &Tokens, r: &Row) -> AnyElement {
+pub(crate) fn row_dot(t: &Tokens, r: &Row) -> AnyElement {
     let trouble = r.trouble && r.kind != "task";
     match Look::of_word(r.look.word) {
         Some(l) => state_mark(t, Some(l), trouble, 8.),
@@ -37,7 +37,7 @@ pub(super) fn row_dot(t: &Tokens, r: &Row) -> AnyElement {
 }
 
 /// The word's tone (`wordTone`): the look's own, as every surface draws it; red in trouble; a verb in flight cool.
-pub(super) fn word_tone(t: &Tokens, r: &Row) -> gpui::Hsla {
+pub(crate) fn word_tone(t: &Tokens, r: &Row) -> gpui::Hsla {
     if r.trouble {
         return t.bad;
     }

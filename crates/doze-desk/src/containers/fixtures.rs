@@ -70,6 +70,23 @@ fn container(c: &C) -> Option<ContainerView> {
         view.hostname = Some(format!("{}.{s}.doze", c.name));
         view.idle_since_ms = Some(NOW - 48_000);
     }
+    if let Some(p) = c.project
+        && let Some(n) = read(json!({"Named": format!("{p}_default")}))
+    {
+        view.request.network_mode = n;
+    }
+    if let Some((name, target)) = volume_of(c.name) {
+        view.request
+            .mounts
+            .extend(read(json!({"Volume": {"name": name, "target": target,
+            "read_only": false, "nocopy": false, "subpath": null}})));
+    }
+    if c.name == "blog-db-1" {
+        view.wakes = 7;
+        view.health = Some("healthy".to_owned());
+        view.last_wake = read(json!({"cause": "published port 5432", "took_ms": 702,
+            "stages": [["engine", 431], ["container", 271]], "at_ms": NOW - 170 * MIN}));
+    }
     Some(view)
 }
 
@@ -134,9 +151,11 @@ pub fn day() -> EngineState {
             "vm": VmPhase::Awake, "running": 4, "version": "0.1.2", "footprint_bytes": 1_181_116_006u64,
             "since_ms": NOW - 41 * MIN, "wakes_in_ms": 431, "warm_bytes": 140 * MB,
             "daemon_bytes": 8_283_750, "connect_wakes_in_ms": 702, "warm_secs": 1800,
+            "last_wake": {"cause": format!("start of {:0<64}", "blogweb1"), "took_ms": 431,
+                "stages": [["boot", 210], ["agent", 120], ["mounts", 101]], "at_ms": NOW - 41 * MIN},
         })),
         containers: BOARD.iter().filter_map(container).collect(),
-        ..EngineState::default()
+        ..shelf()
     }
 }
 
@@ -229,4 +248,97 @@ pub fn named(name: &str) -> Option<EngineState> {
         "day-one" => Some(day_one()),
         _ => None,
     }
+}
+
+/// The volume a container of the boards mounts, and where.
+fn volume_of(name: &str) -> Option<(&'static str, &'static str)> {
+    match name {
+        "blog-db-1" => Some(("blog_pgdata", "/var/lib/postgresql/data")),
+        "blog-web-1" => Some(("blog_uploads", "/app/uploads")),
+        "search" => Some(("search-data", "/meili_data")),
+        _ => None,
+    }
+}
+
+/// Storyboard app-08's shelf: the images (two used by nothing, one built for another architecture), the volumes,
+/// what the engine holds on disk, and what a clean-up would take (a dry run).
+fn shelf() -> EngineState {
+    let image = |n: u8, name: &str, arch: &str, own_mb: u64, shared_mb: u64, pulled_min: u64| {
+        json!({"digest": digest(n), "references": [name], "platform": {"os": "linux", "architecture": arch},
+               "unique_bytes": own_mb * MB, "shared_bytes": shared_mb * MB, "pulled_ms": NOW - pulled_min * MIN})
+    };
+    let day = 1440;
+    let images = json!([
+        image(1, "node:22-alpine", "arm64", 61, 96, 2 * day),
+        image(7, "blog-api", "arm64", 212, 96, 2 * day),
+        image(2, "postgres:17", "arm64", 438, 0, 2 * day),
+        image(3, "getmeili/meilisearch:v1.11", "arm64", 148, 0, 5 * day),
+        image(4, "nginx", "arm64", 192, 0, 41),
+        image(5, "legacy/billing:4", "amd64", 1229, 0, 9 * day),
+        image(6, "postgres:16", "arm64", 438, 0, 23 * day),
+    ]);
+    let volume = |name: &str, mb: u64, used: &[&str]| json!({"name": name, "bytes": mb * MB, "used_by": used, "anonymous": false, "labels": {}});
+    let volumes = json!([
+        volume("blog_pgdata", 2048, &["blog-db-1"]),
+        volume("blog_uploads", 180, &["blog-web-1"]),
+        volume("search-data", 410, &["search"]),
+        volume("scratch", 12, &[]),
+    ]);
+    let images_mb = 61 + 212 + 96 + 438 + 148 + 192 + 1229 + 438;
+    let unused = [(5, 1229), (6, 438)];
+    EngineState {
+        images: read(images).unwrap_or_default(),
+        volumes: read(volumes).unwrap_or_default(),
+        disk: read(json!({
+            "images_bytes": images_mb * MB, "containers_bytes": 310 * MB, "volumes_bytes": 2650 * MB,
+            "build_cache_bytes": 1200 * MB, "logs_bytes": 40 * MB, "reclaimable_bytes": 1667 * MB,
+        })),
+        dry_run: read(json!({
+            "dry_run": true, "bytes": 1667 * MB,
+            "images": unused.map(|(n, mb)| json!({"digest": digest(n), "bytes": mb * MB})),
+        })),
+        ..EngineState::default()
+    }
+}
+
+/// The last lines a container of the boards wrote (its kept log), for its page's "What it said" and Logs tab.
+#[must_use]
+pub fn log(name: &str) -> Vec<String> {
+    let lines: &[&str] = match name {
+        "blog-db-1" => &[
+            "2026-10-11 11:15:02 UTC [1] LOG:  database system is ready to accept connections",
+            "2026-10-11 11:20:44 UTC [27] LOG:  checkpoint complete",
+            "2026-10-11 11:59:44 UTC [1] LOG:  received fast shutdown request",
+        ],
+        "happy_kare" => &[
+            "/docker-entrypoint.sh: Configuration complete; ready for start up",
+            "172.17.0.1 - - [11/Oct/2026:14:03:12 +0000] \"GET / HTTP/1.1\" 200 615",
+        ],
+        _ => &["listening on :3000"],
+    };
+    lines.iter().map(|l| (*l).to_owned()).collect()
+}
+
+/// Storyboard app-09's Docker card: a docker CLI from Homebrew, not pointed here, the default socket free.
+#[cfg(unix)]
+#[must_use]
+pub fn docker() -> super::tools::DockerCard {
+    use doze_containers_view::default::Decision;
+    use doze_containers_view::docker::{ContextState, DefaultSocket, Docker, Holder};
+    let d = Docker {
+        host: "unix:///Users/you/.doze/containers/run/docker.sock".into(),
+        context: ContextState::Absent,
+        default_socket: DefaultSocket {
+            path: "/var/run/docker.sock".into(),
+            holder: Holder::None,
+            target: None,
+            live: false,
+        },
+        cli: Some("/opt/homebrew/bin/docker".into()),
+        cli_version: Some("29.1".into()),
+        install_cli: None,
+        env_host: None,
+        current_context: None,
+    };
+    super::tools::docker_card(&d, Decision::Take { leftover: None })
 }

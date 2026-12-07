@@ -251,6 +251,8 @@ pub fn engine(e: &EngineState, now_ms: u64) -> Option<EnginePage> {
 pub struct ContainerPage {
     /// The page as the view says it.
     pub page: page::Page,
+    /// The pill's words: how it stands, or how it ended (the ending seam below).
+    pub pill: String,
     /// The pill's dot.
     pub dot: &'static str,
     /// Reach it.
@@ -279,6 +281,14 @@ fn kvs(facts: &[page::Fact]) -> Vec<Kv> {
         .collect()
 }
 
+/// THE ENDING SEAM. How a stopped container ended, said by name (`killed (137)`, `crashed (139)`, `out of memory`
+/// only when the engine says so): those words have ONE home, the function the terminal-UI track is adding to
+/// `doze-containers-view` with `ContainerView.oom`. Until it lands this says nothing of its own, and the pill keeps
+/// the view's state word (`exited (137)`): a code is never guessed into a cause here.
+fn ending(_c: &ContainerView) -> Option<String> {
+    None
+}
+
 /// The page of the container named `name`, as of `now_ms`; nothing when the engine has no such container.
 #[must_use]
 pub fn container_page(e: &EngineState, name: &str, now_ms: u64) -> Option<ContainerPage> {
@@ -295,6 +305,7 @@ pub fn container_page(e: &EngineState, name: &str, now_ms: u64) -> Option<Contai
         },
     );
     Some(ContainerPage {
+        pill: ending(c).unwrap_or_else(|| p.state.clone()),
         dot: dot(p.mark.tone),
         reach: kvs(&p.reach),
         sleep: kvs(&p.sleep),

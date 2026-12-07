@@ -249,6 +249,16 @@ fn tabs(t: &Tokens, root: &Root, cx: &mut Context<Root>) -> impl IntoElement {
     .occlude()
     .tooltip(tip("Home  ⌘0"))
     .on_click(cx.listener(|this, _, window, cx| this.go(Screen::Library, window, cx)));
+    // Containers: always there, right after Home (storyboard app-06).
+    let containers_on = root.screen == Screen::Containers;
+    let containers = tab(
+        t,
+        containers_on,
+        "tab-containers",
+        vec![div().child("Containers").into_any_element()],
+    )
+    .occlude()
+    .on_click(cx.listener(|this, _, window, cx| this.go(Screen::Containers, window, cx)));
     div()
         .flex()
         .flex_1()
@@ -256,6 +266,7 @@ fn tabs(t: &Tokens, root: &Root, cx: &mut Context<Root>) -> impl IntoElement {
         .items_end()
         .gap(px(2.))
         .child(home)
+        .child(containers)
         .children(
             root.tabs
                 .iter()

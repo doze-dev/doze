@@ -165,6 +165,7 @@ fn ready(
     }
     match s.screen {
         Screen::Library => s.from.fixture.as_deref() == Some("none") || stacks > 1,
+        Screen::Containers => root.hub().engine().reach != doze_desk::containers::Reach::Unknown,
         Screen::Map | Screen::Palette | Screen::Help if s.stack.is_none() => {
             let m = root.map.read(cx);
             root.key().is_some() && m.cam.fitted && !m.layout.cards.is_empty()
@@ -240,6 +241,7 @@ fn stage(root: &mut Root, window: &mut gpui::Window, cx: &mut gpui::Context<Root
             }
         }
         Screen::Logs => root.open_logs(window, cx),
+        Screen::Containers => containers_stage(root, window, cx, s),
         Screen::General | Screen::Machine | Screen::About => {
             let at = match s.screen {
                 Screen::Machine => crate::settings::Section::Machine,
@@ -332,5 +334,32 @@ fn inside(root: &mut Root, window: &mut gpui::Window, cx: &mut gpui::Context<Roo
     };
     l.update(cx, |l, cx| {
         l.stage(s.level, s.filter.as_deref(), s.find_mode, window, cx)
+    });
+}
+
+/// The Containers tab at the page the shot names: `--tab images|volumes|engine`, or a container's page
+/// (`--select NAME`) at `--tab overview|logs|shell|inspect`.
+fn containers_stage(
+    root: &mut Root,
+    window: &mut gpui::Window,
+    cx: &mut gpui::Context<Root>,
+    s: &Shot,
+) {
+    use doze_desk::containers::Pane;
+    root.go(Page::Containers, window, cx);
+    let tab = s.tab.as_deref().unwrap_or("");
+    root.containers.update(cx, |c, cx| match &s.select {
+        Some(name) => c.open(
+            name,
+            crate::containers::PageTab::parse(tab).unwrap_or_default(),
+            cx,
+        ),
+        None => {
+            let pane = Pane::ALL
+                .into_iter()
+                .find(|p| p.title().eq_ignore_ascii_case(tab))
+                .unwrap_or(Pane::Containers);
+            c.show(pane, cx);
+        }
     });
 }

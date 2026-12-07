@@ -15,6 +15,8 @@ mod needs;
 pub mod palette;
 mod state;
 mod tab;
+#[cfg(unix)]
+pub mod tools;
 pub mod tray;
 
 pub use ask::{Ask, KEY};

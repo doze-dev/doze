@@ -21,6 +21,12 @@ doze-display = { path = "../doze-display" }
 # comes from doze-containers-view, the one home of them.
 doze-containers-client = { path = "../doze-containers-client" }
 doze-containers-view = { path = "../doze-containers-view" }
+# The Engine page's Docker card, "Run the checks" and "Engine log": the commands' own library, called as
+# `doze containers …` is (already in the app: its CLI carries the same commands).
+doze-containers-cli = { path = "../doze-containers-cli" }
+# A container's kept log turned into lines safe to draw: the terminal UI's `Feed`, the one home of that (already in
+# the app through the commands' `top`).
+doze-containers-tui = { path = "../doze-containers-tui" }
 doze-projects = { path = "../doze-projects" }
 # The Grid's rows read in the Map's order (`overview::grid`).
 doze-map = { path = "../doze-map" }

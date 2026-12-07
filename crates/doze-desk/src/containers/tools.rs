@@ -1,0 +1,223 @@
+//! The Engine page's Docker card, "Run the checks" and "Engine log" (storyboard app-09): the commands' own library
+//! (`doze-containers-cli`), called as `doze containers …` is, so the app says what the CLI says. Each reads the
+//! machine or waits on the engine: call them off the UI thread.
+
+use std::ffi::OsString;
+use std::io;
+use std::path::Path;
+use std::process::{Command, Stdio};
+
+use doze_containers_cli::{Host, Invocation, Io, Terminals};
+use doze_containers_view::default::Decision;
+use doze_containers_view::docker::Docker;
+use doze_containers_view::doctor;
+
+use crate::page::parts::Kv;
+
+/// This machine, as the commands ask it: its environment, and a program run to its end (`docker --version`).
+struct Here;
+
+impl Host for Here {
+    fn var(&self, name: &str) -> Option<String> {
+        std::env::var(name).ok()
+    }
+
+    fn output(&self, program: &Path, args: &[String]) -> io::Result<(i32, Vec<u8>)> {
+        let out = Command::new(program)
+            .args(args)
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .output()?;
+        Ok((out.status.code().unwrap_or(-1), out.stdout))
+    }
+}
+
+/// The Docker card.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct DockerCard {
+    /// `docker`, `Default socket`, and the `doze` context when there is something to say of it.
+    pub rows: Vec<Kv>,
+    /// "Make Doze the default Docker…" is offered: only when the default socket would be taken (free, or a link
+    /// left by a Docker that is gone), never when it would be refused.
+    pub offer_default: bool,
+    /// The line "Copy the shell line" copies: `eval "$(doze containers shell-init)"`.
+    pub shell_line: String,
+}
+
+fn row(c: &doctor::Check, k: &str) -> Kv {
+    Kv {
+        k: k.to_owned(),
+        v: c.detail.clone(),
+        note: c.more.clone().unwrap_or_default(),
+        ..Kv::default()
+    }
+}
+
+/// The card, from what was found of Docker on this machine and what `default` would do about its socket.
+#[must_use]
+pub fn docker_card(d: &Docker, decision: Decision) -> DockerCard {
+    let inv = Invocation::DOZE;
+    let mut rows = vec![
+        row(&doctor::docker_row(d), "docker"),
+        row(&doctor::default_socket(d, &inv), "Default socket"),
+    ];
+    if let Some(c) = doctor::context(d, &inv) {
+        rows.push(row(&c, "Context"));
+    }
+    DockerCard {
+        rows,
+        offer_default: matches!(decision, Decision::Take { .. }),
+        shell_line: format!("eval \"$({})\"", inv.cmd("shell-init")),
+    }
+}
+
+/// The card for the engine under the doze home `home`, read from this machine (it runs `docker --version`).
+#[must_use]
+pub fn read_docker(home: &Path) -> DockerCard {
+    let (d, decision) = doze_containers_cli::docker_side(&Here, home);
+    docker_card(&d, decision)
+}
+
+/// What a button on the Engine page runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tool {
+    /// `doze containers doctor`: the checks, then the real tests (it wakes the engine: a person asked).
+    Checks,
+    /// `doze containers logs`: the engine's own log, read from its file (wakes nothing).
+    EngineLog,
+}
+
+impl Tool {
+    /// Its title over what it said.
+    #[must_use]
+    pub const fn title(self) -> &'static str {
+        match self {
+            Tool::Checks => "Checks",
+            Tool::EngineLog => "Engine log",
+        }
+    }
+
+    /// The command it runs, after `doze containers`.
+    #[must_use]
+    pub const fn word(self) -> &'static str {
+        match self {
+            Tool::Checks => "doctor",
+            Tool::EngineLog => "logs",
+        }
+    }
+
+    fn args(self) -> &'static [&'static str] {
+        match self {
+            Tool::Checks => &["doctor"],
+            Tool::EngineLog => &["logs", "-n", "200"],
+        }
+    }
+}
+
+/// What a tool said.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Said {
+    /// Which.
+    pub tool: Tool,
+    /// It exited 0.
+    pub ok: bool,
+    /// Its output and its errors, as a person reads them in a terminal (no colour).
+    pub text: String,
+}
+
+/// Runs `tool` for the engine under `home`, as `doze containers` would, and gives what it printed.
+#[must_use]
+pub fn run(tool: Tool, home: &Path, version: &str) -> Said {
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let code = {
+        let mut io = Io {
+            host: &Here,
+            out: &mut out,
+            err: &mut err,
+            term: Terminals::default(),
+            home: home.to_path_buf(),
+            version,
+        };
+        let mut argv: Vec<OsString> = vec!["doze".into()];
+        argv.extend(tool.args().iter().map(OsString::from));
+        argv.extend(["-o", "plain"].map(OsString::from));
+        doze_containers_cli::main(argv, &Invocation::DOZE, &mut io)
+    };
+    let mut text = String::from_utf8_lossy(&out).into_owned();
+    text.push_str(&String::from_utf8_lossy(&err));
+    Said {
+        tool,
+        ok: code == 0,
+        text: text.trim_end().to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+    use super::*;
+    use doze_containers_view::docker::{ContextState, DefaultSocket, Holder};
+
+    fn docker(holder: Holder) -> Docker {
+        Docker {
+            host: "unix:///h/containers/run/docker.sock".into(),
+            context: ContextState::Absent,
+            default_socket: DefaultSocket {
+                path: "/var/run/docker.sock".into(),
+                holder,
+                target: None,
+                live: false,
+            },
+            cli: Some("/opt/homebrew/bin/docker".into()),
+            cli_version: Some("29.1".into()),
+            install_cli: None,
+            env_host: None,
+            current_context: None,
+        }
+    }
+
+    /// Storyboard app-09's Docker card, in the words `doze containers doctor` uses.
+    #[test]
+    fn the_docker_card_says_what_doctor_says_and_offers_the_default_only_when_it_would_be_taken() {
+        let card = docker_card(&docker(Holder::None), Decision::Take { leftover: None });
+        let said: Vec<(&str, &str, &str)> = card
+            .rows
+            .iter()
+            .map(|r| (r.k.as_str(), r.v.as_str(), r.note.as_str()))
+            .collect();
+        assert_eq!(
+            said,
+            [
+                (
+                    "docker",
+                    "/opt/homebrew/bin/docker 29.1 · not pointed here yet",
+                    ""
+                ),
+                (
+                    "Default socket",
+                    "/var/run/docker.sock is free",
+                    "IDEs and test libraries look there · doze containers default"
+                ),
+            ]
+        );
+        assert!(card.offer_default);
+        assert_eq!(card.shell_line, "eval \"$(doze containers shell-init)\"");
+        let held = docker_card(
+            &docker(Holder::DockerDesktop),
+            Decision::Refuse(doze_containers_view::default::Refusal::Live),
+        );
+        assert!(
+            !held.offer_default,
+            "never offered when it would be refused"
+        );
+        assert!(!docker_card(&docker(Holder::Doze), Decision::AlreadyOurs).offer_default);
+    }
+
+    #[test]
+    fn the_engine_log_of_a_home_with_no_engine_says_so_and_wakes_nothing() {
+        let home = tempfile::tempdir().unwrap();
+        let said = run(Tool::EngineLog, home.path(), "0.0.0");
+        assert_eq!(said.tool.title(), "Engine log");
+        assert!(!said.text.is_empty(), "it says something: {said:?}");
+    }
+}

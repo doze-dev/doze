@@ -233,7 +233,10 @@ async fn open(
     }
     hub.set_visible(true);
     // A page inside a stack waits for a running stack (a live hub reads its daemons after it starts).
-    let wants_stack = !matches!(w.screen, stage::Screen::Opened | stage::Screen::Home);
+    let wants_stack = !matches!(
+        w.screen,
+        stage::Screen::Opened | stage::Screen::Home | stage::Screen::Containers
+    );
     loop {
         let has = h.update(cx, |root, _, cx| {
             root.refresh(cx);

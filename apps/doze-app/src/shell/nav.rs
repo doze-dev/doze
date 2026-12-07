@@ -23,13 +23,15 @@ pub(crate) enum Screen {
     Empty(std::path::PathBuf),
     /// Settings: General, Machine, About.
     Settings,
+    /// The Containers tab: containers, images, volumes, the engine (always there, right after Home).
+    Containers,
 }
 
 impl Screen {
     /// The stack the screen is in, if any.
     pub(crate) fn key(&self) -> Option<&StackKey> {
         match self {
-            Screen::Library | Screen::Empty(_) | Screen::Settings => None,
+            Screen::Library | Screen::Empty(_) | Screen::Settings | Screen::Containers => None,
             Screen::Stack(k) | Screen::Instance(k, _) | Screen::Logs(k) => Some(k),
         }
     }
@@ -59,6 +61,7 @@ pub(crate) fn title(screen: &Screen, stack: &str, logs: bool) -> String {
     match screen {
         Screen::Library => "Home · doze".into(),
         Screen::Settings => "Settings · doze".into(),
+        Screen::Containers => "Containers · doze".into(),
         Screen::Instance(_, name) if logs => format!("{name} logs · {stack} · doze"),
         Screen::Instance(_, name) => format!("{name} · {stack} · doze"),
         Screen::Logs(_) => format!("All logs · {stack} · doze"),
@@ -133,6 +136,13 @@ impl Root {
                 self.inside = None;
                 self.overview.update(cx, |o, _| o.hide());
                 self.enter_settings(window, cx);
+            }
+            Screen::Containers => {
+                self.inside = None;
+                self.overview.update(cx, |o, _| o.hide());
+                self.containers.update(cx, |c, cx| c.entered(cx));
+                let f = self.containers.focus_handle(cx);
+                window.focus(&f, cx);
             }
         }
         self.moved(&screen);
@@ -265,6 +275,7 @@ mod tests {
         let k = StackKey::new("/code/shop");
         assert_eq!(title(&Screen::Library, "", false), "Home · doze");
         assert_eq!(title(&Screen::Settings, "", false), "Settings · doze");
+        assert_eq!(title(&Screen::Containers, "", false), "Containers · doze");
         assert_eq!(
             title(&Screen::Stack(k.clone()), "shop", false),
             "shop · doze"

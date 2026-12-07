@@ -217,3 +217,38 @@ pub(super) fn ask(socket: &Path, op: Op) -> Result<(), String> {
     let mut c = Client::connect_as(socket, name, version).map_err(|e| e.to_string())?;
     c.call(op).map(|_| ()).map_err(|f| f.message)
 }
+
+/// The last `tail` lines `container` wrote, from the log the engine keeps (`container.logs` without follow: it
+/// wakes nothing), as lines safe to draw. A daemon that does not run is never started for it.
+pub(super) fn log(
+    socket: &Path,
+    container: &str,
+    tail: u64,
+    framed: bool,
+) -> Result<Vec<String>, String> {
+    use std::io::Read as _;
+    if !daemon_runs(socket) {
+        return Err("the containers engine is not running".to_owned());
+    }
+    let (name, version) = who();
+    let mut c = Client::connect_as(socket, name, version).map_err(|e| e.to_string())?;
+    let op = Op::ContainerLogs {
+        container: container.to_owned(),
+        follow: false,
+        tail: Some(tail),
+    };
+    let Answer::Stream(ticket) = c.call(op).map_err(|f| f.message)? else {
+        return Err("container.logs answered something else".to_owned());
+    };
+    let mut stream = c.open(&ticket).map_err(|e| e.to_string())?;
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+    let mut feed = doze_containers_tui::Feed::new(framed);
+    let (mut lines, mut buf) = (Vec::new(), vec![0u8; 16 << 10]);
+    while let Ok(n) = stream.read(&mut buf) {
+        if n == 0 {
+            break;
+        }
+        lines.extend(feed.push(buf.get(..n).unwrap_or_default()));
+    }
+    Ok(lines)
+}

@@ -29,8 +29,17 @@ pub(super) fn window<'a>(
     cx: &'a mut TestAppContext,
     name: &str,
 ) -> (Source, Entity<Root>, &'a mut VisualTestContext) {
+    window_with(cx, name, None)
+}
+
+/// [`window`], with the containers engine in the desk fixture `engine`.
+pub(super) fn window_with<'a>(
+    cx: &'a mut TestAppContext,
+    name: &str,
+    engine: Option<&str>,
+) -> (Source, Entity<Root>, &'a mut VisualTestContext) {
     boot(cx);
-    let src = Source::fixture(name, None, None).unwrap();
+    let src = Source::fixture(name, None, engine).unwrap();
     src.hub.set_visible(true);
     let key = src.first.clone().unwrap();
     let start = Instant::now();
