@@ -16,6 +16,8 @@ workspace = true
 doze-containers-view = { path = "../doze-containers-view" }
 # The engine over its control protocol; never the engine itself.
 doze-containers-client = { path = "../doze-containers-client" }
+# The live view (`top`): one call into the terminal UI's library.
+doze-containers-tui = { path = "../doze-containers-tui" }
 # doctor's real tests make a container: its request and port mapping.
 doze-runspec = { path = "../doze-runspec" }
 # The same clap, with the same features, as the doze CLI that embeds these commands.

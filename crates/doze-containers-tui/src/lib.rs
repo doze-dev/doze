@@ -1,0 +1,29 @@
+//! The live view of Doze Containers: `dzc top`, and the same view as `doze containers top`.
+//!
+//! The core is pure: a [`Model`], the [`Msg`]s that reach it, [`update`] (which answers with the next model and
+//! the [`Cmd`]s it asks for) and [`view`] (which draws a model into a `ratatui` frame). Time is a number passed
+//! in, so every frame of a transition is a test. Every word, mark and figure comes from `doze-containers-view`
+//! (its `top` module holds the table, header, counts and legend); this crate lays them out and colours them.
+//!
+//! The edge ([`run`], Unix) owns the terminal and the engine: one thread reads keys, one the `events` stream, one
+//! the `stats` stream, and each sends `Msg`s over one channel; ticks come from the channel's timeout. The screen
+//! is redrawn only when the model changed.
+//!
+//! Looking never wakes anything: opening reads stored state (`engine.status`, `container.list`, `disk.usage`) and
+//! the two streams, none of which wakes the engine or keeps its VM up (an open `events` stream does keep the
+//! daemon itself from its idle exit). Only a key the legend names asks for an operation that wakes.
+
+mod draw;
+#[cfg(unix)]
+mod edge;
+mod model;
+mod msg;
+mod paint;
+mod update;
+
+pub use draw::view;
+#[cfg(unix)]
+pub use edge::{Options, run};
+pub use model::{Filter, Link, Model};
+pub use msg::{Cmd, Key, Msg};
+pub use update::update;

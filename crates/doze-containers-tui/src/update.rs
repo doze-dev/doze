@@ -1,0 +1,196 @@
+//! The one place the model changes: a message in, the next model and what it asks for out. Pure.
+
+use crate::model::{Filter, Link, Model, Woke};
+use crate::msg::{Cmd, Key, Msg};
+use doze_containers_client::control::{
+    ContainerPhase, ContainerView, EngineView, Event, EventKind, VmPhase,
+};
+use doze_containers_view::top::{self, Column};
+use doze_containers_view::{container, needs, wake};
+
+/// How long a refusal stays on screen, in milliseconds.
+const REFUSAL_SHOWN_MS: u64 = 5000;
+
+/// The next model after `msg` at `now_ms`, and what it asks the edge to do.
+#[must_use]
+pub fn update(mut m: Model, msg: Msg, now_ms: u64) -> (Model, Vec<Cmd>) {
+    m.now_ms = now_ms;
+    let mut cmds = Vec::new();
+    match msg {
+        Msg::Key(key) => on_key(&mut m, key, &mut cmds),
+        Msg::Resize => {}
+        Msg::Tick => on_tick(&mut m, &mut cmds),
+        Msg::Loaded {
+            engine,
+            containers,
+            disk,
+        } => {
+            m.link = Link::Up;
+            m.containers = containers;
+            m.disk = disk;
+            m.stats.clear();
+            set_engine(&mut m, engine, false);
+        }
+        Msg::Status(engine) => set_engine(&mut m, engine, false),
+        Msg::Event(event) => on_event(&mut m, event),
+        Msg::Stats(sample) => m.stats = sample.containers,
+        Msg::Refused(why) => m.refused = Some((why, now_ms)),
+        Msg::Lost(why) => {
+            m.link = Link::Down(why);
+            m.stats.clear();
+            m.waking_since_ms = None;
+        }
+    }
+    keep_selection(&mut m);
+    (m, cmds)
+}
+
+/// The engine's view as it now is. `by_event` says the stream brought it: a step told by an event means the
+/// stream tells the steps, and nothing needs asking for the rest of this wake.
+fn set_engine(m: &mut Model, mut v: EngineView, by_event: bool) {
+    if v.vm == VmPhase::Waking {
+        m.waking_since_ms.get_or_insert(m.now_ms);
+        if by_event && v.step.as_deref().is_some_and(|s| s != "boot") {
+            m.steps_by_event = true;
+        }
+        // An answer that is older than what an event already said never takes the step back.
+        if !by_event && m.steps_by_event {
+            v.step = m.engine.as_ref().and_then(|e| e.step.clone()).or(v.step);
+        }
+    } else {
+        m.waking_since_ms = None;
+        m.steps_by_event = false;
+    }
+    m.engine = Some(v);
+}
+
+fn on_tick(m: &mut Model, cmds: &mut Vec<Cmd>) {
+    let now = m.now_ms;
+    if m.woke
+        .as_ref()
+        .is_some_and(|w| now.saturating_sub(w.wake.at_ms) >= top::WOKE_SHOWN_MS)
+    {
+        m.woke = None;
+    }
+    if m.refused
+        .as_ref()
+        .is_some_and(|(_, at)| now.saturating_sub(*at) >= REFUSAL_SHOWN_MS)
+    {
+        m.refused = None;
+    }
+    // While the engine wakes, and only then, its step is read with `engine.status` (which wakes nothing): the
+    // stream says `boot` and not the steps after it. Once an event has told a later step, the stream is enough.
+    let waking = m.vm() == Some(VmPhase::Waking);
+    if waking && !m.steps_by_event && now.saturating_sub(m.asked_ms) >= top::RING_MS {
+        m.asked_ms = now;
+        cmds.push(Cmd::Status);
+    }
+}
+
+fn upsert(containers: &mut Vec<ContainerView>, c: ContainerView) {
+    match containers.iter_mut().find(|old| old.id == c.id) {
+        Some(old) => *old = c,
+        None => containers.push(c),
+    }
+}
+
+fn on_event(m: &mut Model, event: Event) {
+    if let Some((w, container)) = wake::of_event(&event.kind, m.now_ms) {
+        m.woke = Some(Woke { wake: w, container });
+        return;
+    }
+    match event.kind {
+        EventKind::Engine(v) => set_engine(m, v, true),
+        EventKind::Container(c) => upsert(&mut m.containers, *c),
+        EventKind::ContainerRemoved { id } => {
+            m.containers.retain(|c| c.id != id);
+            m.stats.retain(|s| s.id != id);
+        }
+        EventKind::NeedsYou(n) => {
+            if let Some(e) = &mut m.engine {
+                needs::apply(&mut e.needs_you, n);
+            }
+        }
+        EventKind::Stats(sample) => m.stats = sample.containers,
+        EventKind::ExecExited { .. } | EventKind::Pull(_) | EventKind::Wake { .. } => {}
+    }
+}
+
+/// The selection stays on its container while that is shown; otherwise it goes to the first row.
+fn keep_selection(m: &mut Model) {
+    let shown = m.shown();
+    if !m.selected.as_ref().is_some_and(|id| shown.contains(id)) {
+        m.selected = shown.into_iter().next();
+    }
+}
+
+fn step(m: &mut Model, by: isize) {
+    let shown = m.shown();
+    let at = m
+        .selected
+        .as_ref()
+        .and_then(|id| shown.iter().position(|s| s == id))
+        .unwrap_or(0);
+    let to = at
+        .saturating_add_signed(by)
+        .min(shown.len().saturating_sub(1));
+    m.selected = shown.get(to).cloned();
+}
+
+fn typing(filter: &mut Filter, key: Key) {
+    match key {
+        Key::Char(c) => filter.text.push(c),
+        Key::Backspace => {
+            filter.text.pop();
+        }
+        Key::Enter => filter.typing = false,
+        Key::Esc => *filter = Filter::default(),
+        _ => {}
+    }
+}
+
+fn on_enter(m: &Model, cmds: &mut Vec<Cmd>) {
+    let (Some(c), Some(_)) = (m.selected(), m.vm()) else {
+        return;
+    };
+    match c.phase {
+        ContainerPhase::Asleep => cmds.push(Cmd::Start(c.id.clone())),
+        ContainerPhase::Running | ContainerPhase::Dozing => {
+            if let Some(port) = container::ports(c).iter().find_map(|p| p.host) {
+                cmds.push(Cmd::OpenPort(port));
+            }
+        }
+        _ => {}
+    }
+}
+
+fn on_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
+    if key == Key::Interrupt {
+        m.quit = true;
+        return;
+    }
+    if m.filter.typing {
+        typing(&mut m.filter, key);
+        return;
+    }
+    match key {
+        Key::Char('q') => m.quit = true,
+        Key::Char('/') => m.filter.typing = true,
+        Key::Esc => m.filter = Filter::default(),
+        Key::Down | Key::Char('j') => step(m, 1),
+        Key::Up | Key::Char('k') => step(m, -1),
+        Key::Home | Key::Char('g') => step(m, isize::MIN),
+        Key::End | Key::Char('G') => step(m, isize::MAX),
+        Key::Enter => on_enter(m, cmds),
+        // Waking is a person's choice: `w` while it sleeps, `r` after a wake failed. Nothing wakes by itself.
+        Key::Char('w') if m.vm() == Some(VmPhase::Asleep) => cmds.push(Cmd::WakeEngine),
+        Key::Char('r') if m.vm() == Some(VmPhase::Failed) => cmds.push(Cmd::WakeEngine),
+        Key::Char('r') if matches!(m.link, Link::Down(_)) => cmds.push(Cmd::Reconnect),
+        Key::Char(d) => {
+            if let Some(column) = Column::of_key(d) {
+                m.sort = m.sort.pressed(column);
+            }
+        }
+        _ => {}
+    }
+}

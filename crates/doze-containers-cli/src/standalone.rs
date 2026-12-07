@@ -146,6 +146,7 @@ mod tests {
         assert_eq!((code, err.as_str()), (0, ""));
         assert_eq!(out, crate::help(&Invocation::dzc()));
         assert!(out.contains("  dzc                        the list (-a includes stopped)\n"));
+        assert!(out.contains("  dzc top                    the live view (full screen)\n"));
         let (code, out, _) = dzc(&["--version"]);
         assert_eq!((code, out.as_str()), (0, "dzc 0.1.0\n"));
     }
@@ -164,12 +165,12 @@ mod tests {
         let (code, _, err) = dzc(&["frobnicate"]);
         assert_eq!(code, 2);
         assert!(err.ends_with("  fix: dzc --help\n"), "{err}");
-        // The live view is not built yet: it says so, and is not in the help.
-        let (code, _, err) = dzc(&["top"]);
-        assert_eq!(code, 2);
+        // The live view takes a terminal: piped, it refuses before it looks for an engine, naming what works there.
+        let (code, out, err) = dzc(&["top"]);
+        assert_eq!((code, out.as_str()), (2, ""));
         assert_eq!(
             err,
-            "error[DZ0101]: the live view is not built yet\n  fix: dzc status -w   (the engine, redrawn as it changes)\n"
+            "error[DZ0101]: the live view needs a terminal: it draws the whole screen and reads keys\n  fix: dzc status -w   (the engine, redrawn as it changes; -o json for a program)\n"
         );
         let (code, _, err) = dzc(&["-a", "status"]);
         assert_eq!(code, 2);

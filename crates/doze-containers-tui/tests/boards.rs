@@ -1,0 +1,407 @@
+//! Storyboard page 3, boards 1 to 4: one snapshot per screen and per frame of a transition. Time is a number the
+//! test moves; the engine is the messages it would send.
+mod support;
+
+use doze_containers_client::control::EventKind;
+use doze_containers_tui::{Cmd, Key, Link, Msg};
+use ratatui_core::style::{Color, Modifier};
+use serde_json::json;
+use support::*;
+
+/// The first two rows: the header and the line under it.
+fn head(run: &Run) -> String {
+    run.text(100, 8)
+        .lines()
+        .take(2)
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Board tui-01: the live view.
+#[test]
+fn board_01_the_live_view() {
+    let mut run = Run::opened(awake(), containers());
+    run.send(Msg::Stats(stats()));
+    run.assert_screen(
+        100,
+        "
+ dzc   ● awake 41m · VM 1.1 GB                                                                0.1.0
+ 3 awake · 1 asleep · 1 stopped     memory 187 MB     disk 14 GB (5.7 GB reclaimable)
+
+     NAME           STATE       CPU    MEM       PORTS        WAKES  LAST WOKE BY         FOR
+ shop · compose
+   ● shop-api-1     awake       0.4%   60 MB     8081→8080    -      -                    41m
+   · shop-db-1      asleep      -      [64 MB]   5432→5432    7      a connection 0.7 s   2h5m
+   ● shop-web-1     awake       2.1%   118 MB    3000→3000    -      -                    41m
+ on their own
+   ✗ build-tmp      exited (1)  -      -         -            -      -                    3h
+   ● happy_kare     awake       0.0%   9 MB      8080→80      -      -                    2m
+
+ ⏎ open port  / filter  1…8 sort  q quit",
+    );
+    // Opening read stored state and asked for nothing: looking never wakes the engine.
+    assert_eq!(run.asked, []);
+    // Nothing moves and nothing counts in seconds: the next redraw by time alone is the next whole minute.
+    assert_eq!(run.model.tick_after_ms(), 60_000);
+}
+
+/// Board tui-01's colours, and the row the keys act on: a band with colour, reversed without.
+#[test]
+fn board_01_tones_and_the_selected_row() {
+    let mut run = Run::opened(awake(), containers());
+    run.send(Msg::Stats(stats())).keys("j");
+    assert_eq!(run.model.selected, Some(id("shop-db-1")));
+    let plain = run.terminal(100, 13);
+    let cell = |t: &ratatui_core::terminal::Terminal<ratatui_core::backend::TestBackend>,
+                x: u16,
+                y: u16| {
+        let c = &t.backend().buffer()[(x, y)];
+        (c.symbol().to_owned(), c.fg, c.bg, c.modifier)
+    };
+    // Without colour the selected row is reversed and nothing else carries a style.
+    assert_eq!(
+        cell(&plain, 3, 6),
+        ("·".into(), Color::Reset, Color::Reset, Modifier::REVERSED)
+    );
+    assert_eq!(cell(&plain, 99, 6).3, Modifier::REVERSED);
+    assert_eq!(
+        cell(&plain, 3, 5),
+        ("●".into(), Color::Reset, Color::Reset, Modifier::empty())
+    );
+    run.model.color = true;
+    let colour = run.terminal(100, 13);
+    assert_eq!(
+        cell(&colour, 7, 0),
+        ("●".into(), Color::Green, Color::Reset, Modifier::empty())
+    );
+    assert_eq!(cell(&colour, 3, 5).1, Color::Green);
+    assert_eq!(
+        cell(&colour, 20, 5),
+        ("a".into(), Color::Green, Color::Reset, Modifier::empty())
+    );
+    assert_eq!(
+        cell(&colour, 3, 6),
+        (
+            "·".into(),
+            Color::Reset,
+            Color::Indexed(237),
+            Modifier::BOLD
+        )
+    );
+    assert_eq!(cell(&colour, 5, 3).3, Modifier::DIM, "the titles are dim");
+    assert_eq!(
+        cell(&colour, 3, 9).3,
+        Modifier::DIM,
+        "a stopped row is dim, mark and all"
+    );
+    assert_eq!(
+        cell(&colour, 1, 12).3,
+        Modifier::BOLD,
+        "a key in the legend is bright"
+    );
+}
+
+/// Board tui-02: opened while the engine sleeps. The screen is full from stored state; the legend offers waking
+/// in words, and nothing that would wake by accident.
+#[test]
+fn board_02_opened_while_the_engine_sleeps() {
+    let mut run = Run::opened(asleep(), vec![db(360 * MIN), tmp(540 * MIN)]);
+    run.assert_screen(
+        100,
+        "
+ dzc   · asleep 3h12m · 7.9 MB                                                                0.1.0
+ 0 awake · 1 asleep · 1 stopped     wakes in about 0.4 s on this Mac
+
+     NAME           STATE       CPU    MEM       PORTS        WAKES  LAST WOKE BY         FOR
+ shop · compose
+   · shop-db-1      asleep      -      [64 MB]   5432→5432    7      a connection 0.7 s   6h
+ on their own
+   ✗ build-tmp      exited (1)  -      -         -            -      -                    9h
+
+
+ w wake the engine  ⏎ wake shop-db-1  / filter  1…8 sort  q quit",
+    );
+    // An hour of looking, moving and filtering asks the engine for nothing.
+    for _ in 0..60 {
+        run.after(MIN);
+    }
+    run.keys("jkgG/db\n\x1b3").send(Msg::Resize);
+    assert_eq!(run.asked, []);
+    // Only the keys the legend names wake: ⏎ on the sleeper, w for the engine.
+    run.keys("\n");
+    assert_eq!(run.asked, [Cmd::Start(id("shop-db-1"))]);
+    run.keys("w");
+    assert_eq!(run.asked.last(), Some(&Cmd::WakeEngine));
+    assert!(run.asked.iter().all(Cmd::wakes));
+    // ⏎ on a stopped container does nothing: the legend does not offer it.
+    run.asked.clear();
+    run.keys("j\n");
+    assert_eq!(
+        (run.model.selected.clone(), run.asked.len()),
+        (Some(id("build-tmp")), 0)
+    );
+}
+
+/// The table's five rows, without the header above and the legend below.
+fn table(run: &Run) -> String {
+    run.text(100, 10)
+        .lines()
+        .skip(3)
+        .take(5)
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Board tui-03: waking, frame by frame. Only the header moves: the ring turns, the step word changes, then the
+/// measured wake stays for five seconds and the countdown to sleep begins.
+#[test]
+fn board_03_waking_frame_by_frame() {
+    let mut run = Run::opened(asleep(), vec![db(360 * MIN), tmp(540 * MIN)]);
+    let still = table(&run);
+    run.keys("w");
+    assert_eq!(run.asked, [Cmd::WakeEngine]);
+    run.asked.clear();
+    let waking = |step: &str| {
+        engine(json!({"vm": "waking", "running": 0, "step": step, "since_ms": NOW - 192 * MIN}))
+    };
+    run.send(event(EventKind::Engine(waking("boot"))));
+    assert_eq!(
+        run.model.tick_after_ms(),
+        100,
+        "the ring turns ten times a second"
+    );
+    assert!(
+        head(&run).starts_with(" dzc   ◜ waking · boot  "),
+        "{}",
+        head(&run)
+    );
+    // The stream says `boot` and not the steps after it: while it wakes, and only then, the step is read with
+    // engine.status, which wakes nothing.
+    run.after(100).after(110);
+    assert_eq!(run.asked, [Cmd::Status, Cmd::Status]);
+    assert!(
+        head(&run).starts_with(" dzc   ◞ waking · boot  "),
+        "+210 ms: {}",
+        head(&run)
+    );
+    run.send(Msg::Status(waking("agent"))).after(120);
+    assert!(
+        head(&run).starts_with(" dzc   ◟ waking · agent  "),
+        "+330 ms: {}",
+        head(&run)
+    );
+    run.send(Msg::Status(waking("mounts"))).after(100);
+    assert!(
+        head(&run).starts_with(" dzc   ◜ waking · mounts  "),
+        "+430 ms: {}",
+        head(&run)
+    );
+    assert_eq!(table(&run), still, "the table does not flash or reorder");
+    assert!(
+        run.asked.iter().all(|c| *c == Cmd::Status),
+        "{:?}",
+        run.asked
+    );
+}
+
+/// Board tui-03, its last frame: awake. The wake is said as every surface says it, for five seconds, and with
+/// nothing running the header counts down to sleep.
+#[test]
+fn board_03_awake_says_the_wake_then_counts_down() {
+    let mut run = Run::opened(asleep(), vec![db(360 * MIN), tmp(540 * MIN)]);
+    let still = table(&run);
+    let waking = engine(json!({"vm": "waking", "running": 0, "step": "mounts"}));
+    run.send(event(EventKind::Engine(waking)));
+    run.now = NOW + 431;
+    run.send(event(EventKind::Wake {
+        cause: "control: engine.wake".into(),
+        took_ms: 431,
+        stages: Vec::new(),
+        container: None,
+    }));
+    let up = json!({"since_ms": NOW + 431, "running": 0, "footprint_bytes": 196 << 20, "sleeps_at_ms": NOW + 431 + 30 * MIN});
+    run.send(event(EventKind::Engine(engine(up))));
+    assert_eq!(
+        head(&run),
+        format!(
+            " dzc   ● awake 0s · VM 196 MB · woke in 431 ms for dzc wake{:>40}\n 0 awake · 1 asleep · 1 stopped     sleeps in 30:00 unless something runs",
+            "0.1.0"
+        )
+    );
+    assert_eq!(table(&run), still);
+    // Once it is awake nothing asks again, and the screen moves once a second, for the countdown.
+    let asked = run.asked.len();
+    assert_eq!(run.model.tick_after_ms(), 1000);
+    run.after(1000).after(1000).after(1000).after(1000);
+    assert!(
+        head(&run).contains("● awake 4s · VM 196 MB · woke in 431 ms"),
+        "{}",
+        head(&run)
+    );
+    run.after(1000);
+    assert!(
+        head(&run).starts_with(" dzc   ● awake 5s · VM 196 MB  "),
+        "{}",
+        head(&run)
+    );
+    assert!(
+        head(&run).ends_with("sleeps in 29:55 unless something runs"),
+        "{}",
+        head(&run)
+    );
+    assert_eq!(run.asked.len(), asked);
+}
+
+/// Board tui-03, when the engine tells each step itself: the stream wins and nothing is asked.
+#[test]
+fn board_03_steps_told_by_events_are_not_asked_for() {
+    let mut run = Run::opened(asleep(), vec![db(360 * MIN)]);
+    let waking = |step: &str| engine(json!({"vm": "waking", "running": 0, "step": step}));
+    run.send(event(EventKind::Engine(waking("boot"))))
+        .after(100);
+    assert_eq!(run.asked, [Cmd::Status]);
+    run.send(event(EventKind::Engine(waking("agent"))));
+    // An answer that was on its way does not take the step back.
+    run.send(Msg::Status(waking("boot")));
+    assert!(head(&run).contains("waking · agent"), "{}", head(&run));
+    run.after(100).after(100).after(100);
+    assert_eq!(
+        run.asked,
+        [Cmd::Status],
+        "no more asking once an event told a step"
+    );
+    // A wake that fails stops the asking too, and nothing tries again by itself.
+    let failed = json!({"vm": "failed", "running": 0, "problem": {"code": "wake-failed", "message": "the VM did not start"}});
+    run.send(event(EventKind::Engine(engine(failed))))
+        .after(100)
+        .after(5000);
+    assert_eq!(run.asked, [Cmd::Status]);
+    assert!(
+        head(&run).contains("✗ failed · the VM did not start"),
+        "{}",
+        head(&run)
+    );
+    run.keys("r");
+    assert_eq!(
+        run.asked.last(),
+        Some(&Cmd::WakeEngine),
+        "r is a person choosing to try again"
+    );
+}
+
+/// Board tui-04: the filter narrows by every word at once and says how much it leaves; number keys sort.
+#[test]
+fn board_04_filter_and_sort() {
+    let mut run = Run::opened(awake(), containers());
+    run.send(Msg::Stats(stats())).keys("/asleep shop");
+    run.assert_screen(
+        100,
+        "
+ dzc   ● awake 41m · VM 1.1 GB                                                                0.1.0
+ /asleep shop▏                                                                  1 of 5 · esc clears
+
+     NAME           STATE       CPU    MEM       PORTS        WAKES  LAST WOKE BY         FOR
+ shop · compose
+   · shop-db-1      asleep      -      [64 MB]   5432→5432    7      a connection 0.7 s   2h5m
+
+ ⏎ wake shop-db-1  / filter  1…8 sort  q quit",
+    );
+    assert_eq!(
+        run.model.selected,
+        Some(id("shop-db-1")),
+        "the selection follows what is shown"
+    );
+    // ⏎ keeps the filter and gives the keys back; q then leaves (while typing, q is a letter).
+    run.send(Msg::Key(Key::Backspace)).keys("q");
+    assert!(!run.model.quit && run.model.filter.text == "asleep shoq");
+    run.keys("\n");
+    assert!(
+        run.text(100, 8).contains(" /asleep shoq   "),
+        "no cursor once typed"
+    );
+    assert!(run.text(100, 8).contains("0 of 5 · esc clears"));
+    run.keys("\x1b");
+    assert!(run.model.filter.text.is_empty());
+
+    // 3 sorts by CPU, largest first, inside each group; 3 again turns it round.
+    let names = |run: &Run| -> Vec<String> {
+        run.model
+            .groups()
+            .iter()
+            .flat_map(|g| g.rows.iter().map(|r| r.row.name.clone()))
+            .collect()
+    };
+    run.keys("3");
+    assert_eq!(
+        names(&run),
+        [
+            "shop-web-1",
+            "shop-api-1",
+            "shop-db-1",
+            "happy_kare",
+            "build-tmp"
+        ]
+    );
+    run.keys("3");
+    assert_eq!(names(&run)[..3], ["shop-db-1", "shop-api-1", "shop-web-1"]);
+    run.keys("1q");
+    assert!(run.model.quit);
+}
+
+/// The streams keep the view true: a container made, changed and removed; a refusal said for five seconds; the
+/// engine gone, and coming back only when the person asks.
+#[test]
+fn the_view_follows_the_engines_events() {
+    let mut run = Run::opened(awake(), containers());
+    run.send(Msg::Stats(stats()));
+    let mut woken = db(0);
+    woken.phase = doze_containers_client::control::ContainerPhase::Waking;
+    run.send(event(EventKind::Container(Box::new(woken))));
+    assert!(run.text(100, 13).contains("◌ shop-db-1      waking"));
+    assert_eq!(run.model.tick_after_ms(), 100);
+    run.send(event(EventKind::ContainerRemoved {
+        id: id("shop-db-1"),
+    }));
+    assert!(!run.text(100, 13).contains("shop-db-1"));
+    run.send(event(EventKind::Container(Box::new(tmp(0)))));
+    assert_eq!(
+        run.model.containers.len(),
+        4,
+        "an event for a known container replaces it"
+    );
+
+    run.send(Msg::Refused("the port 5432 is taken".into()));
+    assert_eq!(head(&run).lines().nth(1), Some(" the port 5432 is taken"));
+    run.after(5000);
+    assert!(head(&run).contains("3 awake · 1 stopped"), "{}", head(&run));
+
+    run.send(Msg::Lost("the engine closed the stream".into()));
+    assert_eq!(
+        head(&run),
+        format!(
+            " dzc   ! not answering · the engine closed the stream{:>46}\n start it: dzc wake · or check: dzc doctor",
+            "0.1.0"
+        )
+    );
+    assert!(
+        run.text(100, 13)
+            .ends_with(" r try again  / filter  1…8 sort  q quit\n")
+    );
+    assert!(
+        run.text(100, 13).contains("shop-web-1"),
+        "what was last known stays on screen"
+    );
+    run.after(60_000).keys("w\n");
+    assert_eq!(run.asked, [], "nothing reconnects or wakes by itself");
+    run.keys("r");
+    assert_eq!(run.asked, [Cmd::Reconnect]);
+    run.send(Msg::Loaded {
+        engine: asleep(),
+        containers: vec![db(MIN)],
+        disk: None,
+    });
+    assert_eq!(run.model.link, Link::Up);
+    assert!(head(&run).contains("· asleep"));
+    run.send(Msg::Key(Key::Interrupt));
+    assert!(run.model.quit);
+}

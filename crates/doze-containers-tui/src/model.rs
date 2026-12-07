@@ -1,0 +1,185 @@
+//! Everything the screen is drawn from. Plain data: the engine's views as they last came, and what the person
+//! has chosen (the row, the filter, the order).
+
+use doze_containers_client::control::{
+    ContainerPhase, ContainerStatsView, ContainerView, DiskView, EngineView, VmPhase, WakeView,
+};
+use doze_containers_view::top::{self, Group, Sort, Table};
+use doze_containers_view::{Invocation, Os};
+
+/// Whether the engine answers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Link {
+    /// Connected (or about to be: the first answer has not come yet).
+    Up,
+    /// Nothing answers: why.
+    Down(String),
+}
+
+/// The filter (`/`).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Filter {
+    /// Its words.
+    pub text: String,
+    /// It is being typed: keys go to it.
+    pub typing: bool,
+}
+
+/// A wake seen go by on the stream, kept while the header says it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Woke {
+    /// The wake.
+    pub wake: WakeView,
+    /// The id of the container it was of, when it was one's own.
+    pub container: Option<String>,
+}
+
+/// The state of the live view.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Model {
+    /// How the program was typed.
+    pub inv: Invocation,
+    /// The system, for the words that differ.
+    pub os: Os,
+    /// This program's version, shown until the engine says its own.
+    pub version: String,
+    /// Colour is used (a terminal, no `NO_COLOR`, no `--no-color`).
+    pub color: bool,
+    /// Now, in milliseconds since the epoch, as of the last message.
+    pub now_ms: u64,
+    /// Whether the engine answers.
+    pub link: Link,
+    /// The engine, once it has answered.
+    pub engine: Option<EngineView>,
+    /// Every container it holds.
+    pub containers: Vec<ContainerView>,
+    /// The last sample of each running one.
+    pub stats: Vec<ContainerStatsView>,
+    /// What it holds on disk.
+    pub disk: Option<DiskView>,
+    /// The last wake seen, while it is fresh.
+    pub woke: Option<Woke>,
+    /// Since when the engine has been waking (the ring turns from here).
+    pub waking_since_ms: Option<u64>,
+    /// The wake in flight has had its step told by an event: the stream says the steps, so nothing asks.
+    pub steps_by_event: bool,
+    /// When `engine.status` was last asked for the step.
+    pub asked_ms: u64,
+    /// The selected container's id.
+    pub selected: Option<String>,
+    /// The filter.
+    pub filter: Filter,
+    /// The order inside a group.
+    pub sort: Sort,
+    /// What the engine refused, and when, while it is said.
+    pub refused: Option<(String, u64)>,
+    /// The person asked to leave.
+    pub quit: bool,
+}
+
+impl Model {
+    /// The view before anything has answered.
+    #[must_use]
+    pub fn new(inv: Invocation, os: Os, version: &str, color: bool, now_ms: u64) -> Model {
+        Model {
+            inv,
+            os,
+            version: version.to_owned(),
+            color,
+            now_ms,
+            link: Link::Up,
+            engine: None,
+            containers: Vec::new(),
+            stats: Vec::new(),
+            disk: None,
+            woke: None,
+            waking_since_ms: None,
+            steps_by_event: false,
+            asked_ms: 0,
+            selected: None,
+            filter: Filter::default(),
+            sort: Sort::default(),
+            refused: None,
+            quit: false,
+        }
+    }
+
+    /// The table as it is shown: grouped, filtered, ordered.
+    #[must_use]
+    pub fn groups(&self) -> Vec<Group> {
+        top::groups(&Table {
+            containers: &self.containers,
+            stats: &self.stats,
+            filter: &self.filter.text,
+            sort: self.sort,
+            inv: &self.inv,
+            now_ms: self.now_ms,
+        })
+    }
+
+    /// The ids of the rows shown, top to bottom.
+    #[must_use]
+    pub fn shown(&self) -> Vec<String> {
+        self.groups()
+            .into_iter()
+            .flat_map(|g| g.rows.into_iter().map(|r| r.id))
+            .collect()
+    }
+
+    /// The selected container.
+    #[must_use]
+    pub fn selected(&self) -> Option<&ContainerView> {
+        let id = self.selected.as_ref()?;
+        self.containers.iter().find(|c| c.id == *id)
+    }
+
+    /// The engine's VM phase, when it has answered and still does.
+    #[must_use]
+    pub fn vm(&self) -> Option<VmPhase> {
+        match self.link {
+            Link::Up => self.engine.as_ref().map(|e| e.vm),
+            Link::Down(_) => None,
+        }
+    }
+
+    /// Whether something on screen is on its way (the ring turns, a row says waking).
+    #[must_use]
+    pub fn moving(&self) -> bool {
+        matches!(self.vm(), Some(VmPhase::Waking | VmPhase::Stopping))
+            || self
+                .containers
+                .iter()
+                .any(|c| c.phase == ContainerPhase::Waking)
+    }
+
+    /// Whether a figure in seconds is on screen: a fresh wake, a refusal that will go, the countdown to sleep, an
+    /// age under a minute.
+    fn counting(&self) -> bool {
+        let young = |at: Option<u64>| at.is_some_and(|at| self.now_ms.saturating_sub(at) < 60_000);
+        let engine = self.engine.as_ref();
+        self.woke.is_some()
+            || self.refused.is_some()
+            || engine.is_some_and(|e| {
+                young(e.since_ms)
+                    || (e.vm == VmPhase::Awake && e.running == 0 && e.sleeps_at_ms.is_some())
+            })
+            || self.containers.iter().any(|c| match c.phase {
+                ContainerPhase::Asleep => young(c.slept_at_ms),
+                ContainerPhase::Created | ContainerPhase::Exited => false,
+                _ => young(c.started_ms),
+            })
+    }
+
+    /// How long until the screen would change by time alone, in milliseconds: a tenth of a second while something
+    /// moves, a second while a figure counts in seconds, otherwise the next whole minute (an age turns over).
+    #[must_use]
+    pub fn tick_after_ms(&self) -> u64 {
+        if self.moving() {
+            top::RING_MS
+        } else if self.counting() {
+            1000
+        } else {
+            60_000 - self.now_ms % 60_000
+        }
+    }
+}
