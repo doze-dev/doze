@@ -1,0 +1,92 @@
+//! Drawing a log (storyboard tui-05): its first line, the lines that fit above the keys, the keys.
+
+use crate::draw::Pen;
+use crate::logs::Logs;
+use crate::model::Model;
+use doze_containers_view::logs::{self as words, Showing};
+use doze_containers_view::{Line, Tone};
+
+/// The rows a line takes: itself, cut at the window's edge, or its pieces when lines are wrapped.
+fn rows(line: &str, width: usize, wrapped: bool) -> Vec<String> {
+    let chars: Vec<char> = line.chars().collect();
+    if !wrapped || chars.len() <= width || width == 0 {
+        return vec![chars.into_iter().take(width.max(1)).collect()];
+    }
+    chars.chunks(width).map(|c| c.iter().collect()).collect()
+}
+
+pub(crate) fn draw(m: &Model, logs: &Logs, pen: &mut Pen<'_>) {
+    let container = m.containers.iter().find(|c| c.id == logs.id);
+    let name = container.map_or("(removed)", |c| c.name.as_str());
+    let head = words::crumbs(&m.inv, &[name, "logs"]);
+    pen.put(0, &head);
+    let found = logs.found();
+    if let Some(c) = container {
+        let showing = Showing {
+            following: logs.following,
+            open: logs.open,
+            kept: logs.lines.len(),
+            found: (!logs.search.text.is_empty()).then_some(found.len()),
+        };
+        // What a key just did (a file saved) is said here until the next key; otherwise the log's state.
+        let state = match &logs.said {
+            Some(said) => Line::new().span(Tone::Good, said.clone()),
+            None => words::state(c, &showing),
+        };
+        let width = usize::from(pen.area.width);
+        if head.width() + 2 + state.width() < width {
+            let x = u16::try_from(width - state.width() - 1).unwrap_or(0);
+            let drawn = pen.paint.line(&state);
+            pen.buf
+                .set_line(pen.area.x + x, pen.area.y, &drawn, pen.area.width - x);
+        }
+    }
+    let height = pen.area.height;
+    let room = usize::from(height.saturating_sub(2));
+    let width = usize::from(pen.area.width.saturating_sub(2));
+    // The window ends `up` lines above the end; it is filled from there back.
+    let end = found.len().saturating_sub(logs.up);
+    let mut shown: Vec<String> = Vec::new();
+    for line in found.iter().take(end).rev() {
+        let mut piece = rows(line, width, logs.wrapped);
+        piece.reverse();
+        shown.extend(piece);
+        if shown.len() >= room {
+            break;
+        }
+    }
+    // While following, the row after the last line is where the next one will appear.
+    let cursor = usize::from(logs.following && logs.up == 0);
+    shown.truncate(room.saturating_sub(cursor));
+    shown.reverse();
+    let mut y = 1;
+    for text in &shown {
+        pen.put(y, &Line::of(format!(" {text}")));
+        y += 1;
+    }
+    if cursor == 1 && y < height.saturating_sub(1) {
+        pen.put(y, &Line::of(" ").bright("▏"));
+    }
+    legend(logs, pen);
+}
+
+fn legend(logs: &Logs, pen: &mut Pen<'_>) {
+    let last = pen.area.height.saturating_sub(1);
+    if last == 0 {
+        return;
+    }
+    let mut l = Line::new();
+    if logs.search.typing || !logs.search.text.is_empty() {
+        let cursor = if logs.search.typing { "▏" } else { "" };
+        l = l
+            .text(" ")
+            .bright("/")
+            .span(Tone::Warn, logs.search.text.clone())
+            .bright(cursor)
+            .text("  ");
+    }
+    for k in words::legend(logs.following, logs.wrapped) {
+        l = l.text(" ").bright(k.key).text(format!(" {} ", k.does));
+    }
+    pen.put(last, &l);
+}

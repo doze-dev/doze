@@ -5,9 +5,11 @@
 //! nothing would change by time alone, so an idle view costs a wake-up a minute and the key reader's polls.
 
 mod engine;
+mod logs;
+mod shell;
 
 use crate::model::Model;
-use crate::msg::{Key, Msg};
+use crate::msg::{Cmd, Key, Msg};
 use crate::{update, view};
 use doze_containers_view::{Invocation, Os};
 use ratatui_core::terminal::Terminal;
@@ -114,10 +116,11 @@ pub fn run(o: &Options) -> io::Result<()> {
     let stop = Arc::new(AtomicBool::new(false));
     let screen = Screen::enter()?;
     let mut terminal = Terminal::new(CrosstermBackend::new(io::stdout()))?;
-    let keys = {
-        let stop = Arc::clone(&stop);
+    let read = |stop: &Arc<AtomicBool>| {
+        let (tx, stop) = (tx.clone(), Arc::clone(stop));
         std::thread::spawn(move || read_keys(&tx, &stop))
     };
+    let mut keys = read(&stop);
     let mut model = Model::new(o.inv, Os::here(), &o.version, o.color, now_ms());
     let mut drawn: Option<Model> = None;
     let result = loop {
@@ -137,7 +140,26 @@ pub fn run(o: &Options) -> io::Result<()> {
         while let Some(msg) = next {
             let (after, cmds) = update(model, msg, now_ms());
             model = after;
-            cmds.into_iter().for_each(|c| engine.ask(c));
+            for cmd in cmds {
+                let Cmd::Shell(id) = cmd else {
+                    engine.ask(cmd);
+                    continue;
+                };
+                // The terminal goes to the shell: the key reader stops, the view leaves its screen (the terminal
+                // stays raw), and both come back when the shell ends.
+                stop.store(true, Ordering::Relaxed);
+                let _ = keys.join();
+                let _ = execute!(io::stdout(), cursor::Show, LeaveAlternateScreen);
+                if let Err(why) = shell::open(&engine, &mut model, &rx, &id) {
+                    let (after, _) = update(model, Msg::Refused(why), now_ms());
+                    model = after;
+                }
+                let _ = execute!(io::stdout(), EnterAlternateScreen, cursor::Hide);
+                let _ = terminal.clear();
+                stop.store(false, Ordering::Relaxed);
+                keys = read(&stop);
+                drawn = None;
+            }
             next = rx.try_recv().ok();
         }
         if model.quit {

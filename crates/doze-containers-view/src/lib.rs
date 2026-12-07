@@ -15,6 +15,8 @@
 //!   refusals); [`doctor`]: the checks and their fixes.
 //! - [`top`]: the live view's header, counts, table (columns, their order of leaving a narrow window, sort, filter)
 //!   and legend.
+//! - [`logs`]: a container's log in the live view: its first line, its keys, and output made safe to draw.
+//! - [`shell`]: a shell opened in a container from the live view: the wait named, how to leave.
 //! - [`needs`]: the engine's notices ("Needs you") as items with what a person can do.
 //! - [`problem`]: every refusal, with its code and exit class; [`Invocation`]: how the program was typed (`dzc` or
 //!   `doze containers`), so each "fix:" and "Next:" names the command the person can run.
@@ -33,12 +35,14 @@ pub mod home;
 pub mod install;
 mod invocation;
 pub mod list;
+pub mod logs;
 pub mod machine;
 pub mod needs;
 pub mod page;
 pub mod problem;
 pub mod pull;
 pub mod shelf;
+pub mod shell;
 pub mod stock;
 pub mod text;
 pub mod top;

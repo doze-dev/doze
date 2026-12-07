@@ -1,0 +1,5 @@
+// A wake that failed, as the engine says it today (storyboard cli-14, tui-13): the failed view keeps no `step`; the step is in the standing wake-failed notice's facts.
+{"hello": {"proto": 1, "version": "0.1.0"}}
+{"on":"engine.status","frames":[{"ok":{"engine":{"vm":"failed","footprint_bytes":0,"running":0,"version":"0.1.0","problem":{"code":"wake-failed","message":"the kernel is missing","hint":"reinstall the engine: its kernel was removed"},"needs_you":[{"code":"wake-failed","message":"The containers engine could not wake, at boot: the kernel is missing","kind":"wake-failed","since_ms":1796374700000,"details":{"step":"boot","problem":"the kernel is missing"}}]}}}],"repeat":true}
+{"on": "container.list", "frames": [{"ok": {"containers": []}}], "repeat": true}
+{"on": "disk.usage", "frames": [{"ok": {"disk": {"images_bytes": 0, "containers_bytes": 0, "volumes_bytes": 0, "build_cache_bytes": 0, "logs_bytes": 0, "reclaimable_bytes": 0}}}], "repeat": true}

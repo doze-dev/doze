@@ -1,0 +1,103 @@
+//! Reading one container's log at the edge: `container.logs` with follow (it reads the kept log and wakes
+//! nothing), the stream's bytes through [`Feed`] to the loop as lines. One log is read at a time; starting
+//! another, or leaving the screen, closes the stream that was open.
+
+use super::engine::Reach;
+use crate::logs::Feed;
+use crate::msg::Msg;
+use doze_containers_client::control::{Answer, Op};
+use doze_containers_view::logs as words;
+use std::io::{ErrorKind, Read as _};
+use std::net::Shutdown;
+use std::os::unix::net::UnixStream;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+/// How long one read waits before it looks whether it should stop (and so never waits for ever on a close it was
+/// not told of).
+const BOUND: Duration = Duration::from_secs(1);
+
+/// The log being read, if one is.
+#[derive(Debug, Clone, Default)]
+pub(super) struct Reading {
+    round: Arc<AtomicU64>,
+    stream: Arc<Mutex<Option<UnixStream>>>,
+}
+
+impl Reading {
+    /// Closes the stream that is open; its thread ends without a word.
+    pub(super) fn stop(&self) {
+        self.round.fetch_add(1, Ordering::Relaxed);
+        if let Some(open) = self.stream.lock().ok().and_then(|mut s| s.take()) {
+            let _ = open.shutdown(Shutdown::Both);
+        }
+    }
+
+    /// Reads `id`'s log from now on, on a thread of its own.
+    pub(super) fn start(&self, reach: &Reach, id: String, framed: bool) {
+        self.stop();
+        let round = self.round.load(Ordering::Relaxed);
+        let (me, reach) = (self.clone(), reach.clone());
+        std::thread::spawn(move || {
+            if let Err(why) = me.read(&reach, &id, framed, round) {
+                let _ = reach.tx.send(Msg::Refused(why));
+            }
+            if me.round.load(Ordering::Relaxed) == round {
+                let _ = reach.tx.send(Msg::LogEnded { id });
+            }
+        });
+    }
+
+    fn read(&self, reach: &Reach, id: &str, framed: bool, round: u64) -> Result<(), String> {
+        let mut client = reach.connect()?;
+        let op = Op::ContainerLogs {
+            container: id.to_owned(),
+            follow: true,
+            tail: Some(u64::try_from(words::KEPT).unwrap_or(u64::MAX)),
+        };
+        let Answer::Stream(ticket) = client.call(op).map_err(|f| f.message)? else {
+            return Err("container.logs answered something else".into());
+        };
+        let mut stream = client.open(&ticket).map_err(|e| e.to_string())?;
+        stream
+            .set_read_timeout(Some(BOUND))
+            .map_err(|e| e.to_string())?;
+        if let (Ok(mut held), Ok(copy)) = (self.stream.lock(), stream.try_clone()) {
+            *held = Some(copy);
+        }
+        let mut feed = Feed::new(framed);
+        let mut buf = vec![0u8; 16 << 10];
+        while self.round.load(Ordering::Relaxed) == round {
+            let n = match stream.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => n,
+                Err(e)
+                    if matches!(
+                        e.kind(),
+                        ErrorKind::WouldBlock | ErrorKind::TimedOut | ErrorKind::Interrupted
+                    ) =>
+                {
+                    continue;
+                }
+                Err(_) => break,
+            };
+            let lines = feed.push(buf.get(..n).unwrap_or_default());
+            let id = id.to_owned();
+            if !lines.is_empty() && reach.tx.send(Msg::LogLines { id, lines }).is_err() {
+                break;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Writes `lines` to `file` in the folder the program was started in; what to say of it.
+pub(super) fn save(file: &str, lines: &[String]) -> Msg {
+    let mut text = lines.join("\n");
+    text.push('\n');
+    match std::fs::write(file, text) {
+        Ok(()) => Msg::Said(words::saved(lines.len(), file)),
+        Err(e) => Msg::Refused(format!("{file} could not be written: {e}")),
+    }
+}

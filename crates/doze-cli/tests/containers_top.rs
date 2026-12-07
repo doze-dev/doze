@@ -38,11 +38,10 @@ fn ops(engine: &engine::FixtureEngine) -> Vec<String> {
         .lock()
         .unwrap()
         .iter()
-        .map(|l| {
-            serde_json::from_str::<serde_json::Value>(l).unwrap()["op"]
-                .as_str()
-                .unwrap()
-                .to_owned()
+        // What is not a request (the bytes typed into a shell's stream) is not an op.
+        .filter_map(|l| {
+            let v = serde_json::from_str::<serde_json::Value>(l).ok()?;
+            Some(v.get("op")?.as_str()?.to_owned())
         })
         .collect()
 }
@@ -124,6 +123,61 @@ impl Top {
     }
 }
 
+/// `l` opens the sleeping container's kept log (`container.logs`, which wakes nothing); esc goes back.
+fn read_the_log(top: &mut Top, engine: &engine::FixtureEngine) {
+    top.press(b"l");
+    until("l asks for the kept log", || {
+        ops(engine).iter().any(|o| o == "container.logs") && top.has("logs")
+    });
+    let asked = engine
+        .seen
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|l| l.contains("container.logs"))
+        .cloned()
+        .unwrap();
+    assert!(
+        asked.contains("\"follow\":true") && asked.contains("\"tail\":2000"),
+        "{asked}"
+    );
+    top.press(b"\x1b");
+    std::thread::sleep(Duration::from_millis(300));
+}
+
+/// `s` on the sleeper hands the terminal to a shell: the view leaves its screen, the wait is named, the exec has a
+/// terminal; when the engine closes the stream the view takes the screen back.
+fn open_a_shell(top: &mut Top, engine: &engine::FixtureEngine) {
+    let screens = |top: &Top, code: &str| top.screen().matches(code).count();
+    top.press(b"s");
+    until("s asks for an exec with a terminal", || {
+        ops(engine).iter().any(|o| o == "container.exec")
+    });
+    let asked = engine
+        .seen
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|l| l.contains("container.exec"))
+        .cloned()
+        .unwrap();
+    assert!(
+        asked.contains("\"tty\":true") && asked.contains("\"argv\":[\"sh\"]"),
+        "{asked}"
+    );
+    until("the wait and the way out are said outside the view", || {
+        screens(top, "\x1b[?1049l") == 1
+            && top.has("waking shop-db-1")
+            && top.has("ctrl-d leaves the shell")
+    });
+    // The scripted engine closes a stream at the first bytes it is sent: the shell ends.
+    std::thread::sleep(Duration::from_millis(300));
+    top.press(b"exit\n");
+    until("the view takes the screen back", || {
+        screens(top, "\x1b[?1049h") == 2
+    });
+}
+
 #[test]
 fn top_draws_stored_state_wakes_only_on_w_and_gives_the_terminal_back() {
     let sb = Sandbox::new("top");
@@ -148,12 +202,14 @@ fn top_draws_stored_state_wakes_only_on_w_and_gives_the_terminal_back() {
     std::thread::sleep(Duration::from_millis(300));
     top.press(b"3");
     std::thread::sleep(Duration::from_millis(300));
+    read_the_log(&mut top, &engine);
     let reads = [
         "engine.status",
         "container.list",
         "disk.usage",
         "events",
         "stats",
+        "container.logs",
     ];
     let asked = ops(&engine);
     assert!(
@@ -165,6 +221,7 @@ fn top_draws_stored_state_wakes_only_on_w_and_gives_the_terminal_back() {
     until("w asks for engine.wake", || {
         ops(&engine).iter().any(|o| o == "engine.wake")
     });
+    open_a_shell(&mut top, &engine);
     top.press(b"q");
     let (code, drawn) = top.ended();
     // To look at it: DOZE_TOP_DUMP=<file> keeps the bytes the terminal received.

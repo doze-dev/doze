@@ -3,6 +3,7 @@
 //! `engine.wake` and `container.start` are sent only for the [`Cmd`]s a key made.
 
 use super::Options;
+use super::logs::Reading;
 use crate::msg::{Cmd, Msg};
 use doze_containers_client::control::{Answer, Op};
 use doze_containers_client::{Client, Fault};
@@ -18,16 +19,16 @@ const STATS_MS: u32 = 2000;
 
 /// What every thread needs to reach the engine and the loop.
 #[derive(Debug, Clone)]
-struct Reach {
+pub(super) struct Reach {
     socket: PathBuf,
     version: String,
-    tx: Sender<Msg>,
+    pub(super) tx: Sender<Msg>,
     /// Which connection the streams belong to: a reconnect moves it on, and the old streams' threads end.
     round: Arc<AtomicU64>,
 }
 
 impl Reach {
-    fn connect(&self) -> Result<Client, String> {
+    pub(super) fn connect(&self) -> Result<Client, String> {
         Client::connect_as(&self.socket, WHO, &self.version).map_err(|e| e.to_string())
     }
 
@@ -111,7 +112,32 @@ fn open_port(port: u16) -> Result<(), String> {
 /// The thread that answers the model's quick questions, on one connection kept between them.
 fn work(reach: &Reach, asked: &mpsc::Receiver<Cmd>) {
     let mut client: Option<Client> = None;
+    let reading = Reading::default();
     for cmd in asked {
+        // What needs no connection of the worker's own.
+        match &cmd {
+            Cmd::Logs { id, framed } => reading.start(reach, id.clone(), *framed),
+            Cmd::LogsStop => reading.stop(),
+            Cmd::SaveLog { file, lines } => {
+                let _ = reach.tx.send(super::logs::save(file, lines));
+            }
+            Cmd::OpenPort(port) => {
+                if let Err(why) = open_port(*port) {
+                    let _ = reach.tx.send(Msg::Refused(why));
+                }
+            }
+            // These wait for the engine (a wake takes as long as it takes): each on a thread of its own, so the
+            // step can be read meanwhile. What they did arrives as events; only a refusal is said.
+            Cmd::WakeEngine | Cmd::Start(_) => {
+                let (reach, cmd) = (reach.clone(), cmd.clone());
+                std::thread::spawn(move || reach.act(&cmd));
+            }
+            // The loop hands the terminal over itself.
+            Cmd::Shell(_) | Cmd::Load | Cmd::Status | Cmd::Reconnect => {}
+        }
+        if !matches!(cmd, Cmd::Load | Cmd::Status | Cmd::Reconnect) {
+            continue;
+        }
         if cmd == Cmd::Reconnect {
             client = None;
             reach.streams();
@@ -129,19 +155,7 @@ fn work(reach: &Reach, asked: &mpsc::Receiver<Cmd>) {
                 Answer::Engine(e) => Msg::Status(e),
                 _ => Msg::Resize,
             }),
-            // These wait for the engine (a wake takes as long as it takes): each on a thread of its own, so the
-            // step can be read meanwhile. What they did arrives as events; only a refusal is said.
-            Cmd::WakeEngine | Cmd::Start(_) => {
-                let (reach, cmd) = (reach.clone(), cmd.clone());
-                std::thread::spawn(move || reach.act(&cmd));
-                continue;
-            }
-            Cmd::OpenPort(port) => {
-                if let Err(why) = open_port(*port) {
-                    let _ = reach.tx.send(Msg::Refused(why));
-                }
-                continue;
-            }
+            _ => continue,
         };
         match answer {
             Ok(msg) => {
@@ -178,6 +192,7 @@ impl Reach {
 #[derive(Debug)]
 pub(super) struct Engine {
     asks: Sender<Cmd>,
+    reach: Reach,
 }
 
 impl Engine {
@@ -192,8 +207,14 @@ impl Engine {
         let (asks, asked) = mpsc::channel();
         reach.streams();
         let _ = asks.send(Cmd::Load);
-        std::thread::spawn(move || work(&reach, &asked));
-        Engine { asks }
+        let worker = reach.clone();
+        std::thread::spawn(move || work(&worker, &asked));
+        Engine { asks, reach }
+    }
+
+    /// A connection of the caller's own.
+    pub(super) fn connect(&self) -> Result<Client, String> {
+        self.reach.connect()
     }
 
     /// Hands the model's request to the worker.

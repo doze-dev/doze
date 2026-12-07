@@ -1,0 +1,48 @@
+# Storyboard cli-14, as the engine sends a failed wake today (tests/fixtures/engine/failed-notice.ndjson): its failed
+# view keeps no step, so "at boot" is read from the standing wake-failed notice's facts (the view crate's
+# engine::failed_step, which the live view's header reads too).
+@ unix
+@ engine failed-notice
+@ now 2026-12-04T09:00:00Z
+@ env PATH={sandbox}/bin
+@ exe bin/docker
+@ no-json
+
+$ doze containers status
+exit 0
+stdout:
+|   engine   ✗ failed at boot · the kernel is missing
+|   fix      reinstall the engine: its kernel was removed
+|   log      doze containers logs -n 40
+
+$ doze containers status -o json
+exit 0
+stdout:
+| {
+|   "disk": {
+|     "reclaimableBytes": 0,
+|     "totalBytes": 0
+|   },
+|   "docker": {
+|     "cli": "{sandbox}/bin/docker",
+|     "context": "absent",
+|     "defaultSocket": {
+|       "holder": "none",
+|       "live": false,
+|       "path": "{sandbox}/system/var/run/docker.sock"
+|     },
+|     "host": "unix://{sandbox}/run/docker.sock"
+|   },
+|   "footprintBytes": 0,
+|   "kind": "Engine",
+|   "problem": {
+|     "code": "wake-failed",
+|     "fix": "reinstall the engine: its kernel was removed",
+|     "message": "the kernel is missing"
+|   },
+|   "running": 0,
+|   "schema": "doze/v2",
+|   "state": "failed",
+|   "step": "boot",
+|   "version": "0.1.0"
+| }

@@ -1,8 +1,9 @@
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 use super::*;
 use crate::docker::tests::docker;
-use doze_containers_proto::control::WakeView;
+use doze_containers_proto::control::{NeedsYouView, WakeView};
 use doze_containers_proto::{ErrorCode, Fault};
+use std::collections::BTreeMap;
 
 const NOW: u64 = 1_796_374_800_000;
 
@@ -170,6 +171,52 @@ fn a_failed_engine_says_why_and_what_to_do() {
             "log      dzc logs -n 40",
         ]
     );
+}
+
+/// The engine drops `step` from a failed view; the step is then the standing wake-failed notice's (its facts),
+/// and a notice taken back, or one of another kind, says nothing.
+#[test]
+fn a_failed_wakes_step_is_read_from_the_notice_when_the_view_has_none() {
+    let notice = |kind: &str, step: &str, cleared: bool| NeedsYouView {
+        fault: Fault::new(
+            ErrorCode::WakeFailed,
+            "The containers engine could not wake, at boot: no kernel",
+        ),
+        kind: kind.into(),
+        subject: String::new(),
+        cleared,
+        since_ms: NOW,
+        details: BTreeMap::from([("step".to_owned(), step.to_owned())]),
+    };
+    let failed = |needs_you: Vec<NeedsYouView>| EngineView {
+        problem: Some(Fault::new(ErrorCode::WakeFailed, "no kernel")),
+        needs_you,
+        ..engine(VmPhase::Failed)
+    };
+    let v = failed(vec![notice("wake-failed", "boot", false)]);
+    assert_eq!(failed_step(&v), Some("boot"));
+    assert_eq!(line(&v, NOW).plain(), "✗ failed at boot · no kernel");
+    // The view's own word wins while the engine keeps one.
+    let own = EngineView {
+        step: Some("agent".into()),
+        ..v.clone()
+    };
+    assert_eq!(failed_step(&own), Some("agent"));
+    for none in [
+        failed(vec![]),
+        failed(vec![notice("wake-failed", "boot", true)]),
+        failed(vec![notice("pull-failed", "boot", false)]),
+        failed(vec![notice("wake-failed", "", false)]),
+    ] {
+        assert_eq!(failed_step(&none), None);
+        assert_eq!(line(&none, NOW).plain(), "✗ failed · no kernel");
+    }
+    // Only a failed engine has a failed step.
+    let awake = EngineView {
+        vm: VmPhase::Awake,
+        ..v
+    };
+    assert_eq!(failed_step(&awake), None);
 }
 
 /// Board cli-09: sleep and stop ask first, and refuse with the flag named when there is no one to ask.

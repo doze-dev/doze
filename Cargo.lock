@@ -1803,6 +1803,7 @@ dependencies = [
  "doze-containers-view",
  "ratatui-core",
  "ratatui-crossterm",
+ "rustix",
  "serde_json",
 ]
 

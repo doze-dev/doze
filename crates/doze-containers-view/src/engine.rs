@@ -7,7 +7,7 @@ use crate::format::{bytes, count, seconds, span};
 use crate::invocation::{Invocation, Os};
 use crate::problem::{Problem, codes};
 use crate::text::Line;
-use crate::wake;
+use crate::{needs, wake};
 use doze_containers_proto::control::{ContainerView, DiskView, EngineView, VmPhase};
 use doze_display::{Look, Tone};
 
@@ -42,13 +42,35 @@ pub fn state(p: VmPhase) -> Line {
     Line::new().span(tone, format!("{g} {}", state_word(p)))
 }
 
+/// The step a wake failed at: the engine's own word for it while its view keeps one, otherwise the step the
+/// standing `wake-failed` notice was made from (the engine drops `step` from a failed view and keeps it in the
+/// notice's facts). Every surface that says "failed at boot" reads it here.
+#[must_use]
+pub fn failed_step(v: &EngineView) -> Option<&str> {
+    if v.vm != VmPhase::Failed {
+        return None;
+    }
+    let noticed = || {
+        v.needs_you
+            .iter()
+            .rev()
+            .filter(|n| !n.cleared && needs::Kind::of(&n.kind) == needs::Kind::WakeFailed)
+            .find_map(|n| n.details.get("step"))
+            .map(String::as_str)
+    };
+    v.step
+        .as_deref()
+        .or_else(noticed)
+        .filter(|step| !step.is_empty())
+}
+
 /// The engine line: `● awake 41m · VM 1.1 GB (warm 140 MB) · 4 running · sleeps in 3m`,
 /// `· asleep 3h12m · 7.9 MB · 0 running`, `◌ waking 0s (boot)`, `✗ failed at boot · why`.
 #[must_use]
 pub fn line(v: &EngineView, now_ms: u64) -> Line {
     let mut l = state(v.vm);
     if v.vm == VmPhase::Failed {
-        if let Some(step) = &v.step {
+        if let Some(step) = failed_step(v) {
             l = l.text(format!(" at {step}"));
         }
         if let Some(first) = v.problem.as_ref().and_then(|p| p.message.lines().next()) {

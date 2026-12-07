@@ -69,6 +69,8 @@ pub struct Model {
     pub selected: Option<String>,
     /// The filter.
     pub filter: Filter,
+    /// The log being read, while its screen is open.
+    pub logs: Option<crate::logs::Logs>,
     /// The order inside a group.
     pub sort: Sort,
     /// What the engine refused, and when, while it is said.
@@ -98,6 +100,7 @@ impl Model {
             asked_ms: 0,
             selected: None,
             filter: Filter::default(),
+            logs: None,
             sort: Sort::default(),
             refused: None,
             quit: false,
