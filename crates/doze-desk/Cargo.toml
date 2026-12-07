@@ -34,6 +34,8 @@ serde_json = "1"
 thiserror = "2"
 
 [dev-dependencies]
+# The scripted engine the hub is tested against (tests/engine_hub.rs).
+doze-containers-client = { path = "../doze-containers-client", features = ["test-support"] }
 # The words a dry run marks the person's part with (`settings::cli::AS_YOU_MARK`), checked against the source.
 doze-names = { path = "../doze-names", features = ["setup"] }
 doze-control = { path = "../doze-control", features = ["test-support"] }
