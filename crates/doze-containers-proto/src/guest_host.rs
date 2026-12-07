@@ -52,3 +52,13 @@ pub struct Raised {
     #[serde(default)]
     pub skipped: u32,
 }
+
+/// A TCP port inside a container that leads to the engine (`engine-ports`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EnginePort {
+    /// The port, on `127.0.0.1` in the container's network namespace.
+    pub port: u16,
+    /// What each connection to it is announced as (`socket` of [`crate::guest::Event::SocketConnection`]):
+    /// the engine's own name for the service behind it, never a path of the host.
+    pub name: String,
+}

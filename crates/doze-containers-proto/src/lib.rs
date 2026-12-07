@@ -86,7 +86,8 @@
 //!   becomes a Unix socket in the container, and each connection to it is announced by the new event
 //!   `socket-connection`, which carries a ticket the engine connects to the stream port with. `file-events`
 //!   (answered by `raised`) passes on that files changed on the host, so that inotify watchers in containers
-//!   hear of it.
+//!   hear of it. `engine-ports` gives a running container ports on its own `127.0.0.1` that lead to the engine:
+//!   each connection is announced by `socket-connection` with the port's name.
 //!
 //! - What the engine asks of a running container, all additions: `top` (answered by `processes`: each
 //!   process with its id in the guest's numbering and in the container's, its user, state, CPU time and
