@@ -252,6 +252,38 @@ fn board_03_awake_says_the_wake_then_counts_down() {
     assert_eq!(run.asked.len(), asked);
 }
 
+/// A container's wake said in the header: its parts when the window has room, and given up whole when it has not
+/// (found on a real engine: `· engine 221 ms,` was cut there, and the version pushed off).
+#[test]
+fn a_wakes_parts_are_given_up_whole_in_a_narrow_header() {
+    let mut run = Run::opened(asleep(), vec![db(360 * MIN)]);
+    run.now = NOW + 702;
+    run.send(event(EventKind::Wake {
+        cause: "published port 5432".into(),
+        took_ms: 702,
+        stages: vec![("engine".into(), 431), ("container".into(), 271)],
+        container: Some(id("shop-db-1")),
+    }));
+    let up = json!({"since_ms": NOW + 702, "running": 1, "footprint_bytes": 196 << 20});
+    run.send(event(EventKind::Engine(engine(up))));
+    let wide = run.text(140, 2);
+    assert!(
+        wide.lines()
+            .next()
+            .unwrap()
+            .contains("woke in 702 ms for a connection to :5432 · engine 431 ms, shop-db-1 271 ms"),
+        "{wide}"
+    );
+    let narrow = head(&run);
+    let first = narrow.lines().next().unwrap();
+    assert!(
+        first.contains("woke in 702 ms for a connection to :5432")
+            && !first.contains("engine 431")
+            && first.ends_with("0.1.0"),
+        "{narrow}"
+    );
+}
+
 /// Board tui-03, when the engine tells each step itself: the stream wins and nothing is asked.
 #[test]
 fn board_03_steps_told_by_events_are_not_asked_for() {

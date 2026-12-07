@@ -17,7 +17,7 @@ use ratatui_core::terminal::Terminal;
 use ratatui_crossterm::CrosstermBackend;
 use ratatui_crossterm::crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
 use ratatui_crossterm::crossterm::terminal::{
-    EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
+    Clear, ClearType, EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
 };
 use ratatui_crossterm::crossterm::{cursor, execute};
 use std::io;
@@ -157,8 +157,18 @@ pub fn run(o: &Options) -> io::Result<()> {
                     let (after, _) = update(model, Msg::Refused(why), now_ms());
                     model = after;
                 }
-                let _ = execute!(io::stdout(), EnterAlternateScreen, cursor::Hide);
-                let _ = terminal.clear();
+                // Cleared here, and a new terminal draws every cell: `Terminal::clear` first asks the terminal
+                // where its cursor is, and on one that does not answer it gave up before clearing, leaving the
+                // shell's lines under the view.
+                let _ = execute!(
+                    io::stdout(),
+                    EnterAlternateScreen,
+                    Clear(ClearType::All),
+                    cursor::Hide
+                );
+                if let Ok(fresh) = Terminal::new(CrosstermBackend::new(io::stdout())) {
+                    terminal = fresh;
+                }
                 stop.store(false, Ordering::Relaxed);
                 keys = read(&stop);
                 drawn = None;

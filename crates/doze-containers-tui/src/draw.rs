@@ -85,7 +85,7 @@ fn header(m: &Model, pen: &mut Pen<'_>) {
         .engine
         .as_ref()
         .map_or(m.version.as_str(), |e| e.version.as_str());
-    let left = match (&m.link, &m.engine) {
+    let mut left = match (&m.link, &m.engine) {
         (Link::Down(why), _) => top::not_answering(why, &m.inv).0,
         (Link::Up, None) => Line::of(format!(" {}", m.inv.program())),
         (Link::Up, Some(e)) => {
@@ -100,10 +100,17 @@ fn header(m: &Model, pen: &mut Pen<'_>) {
             top::header(e, woke, &m.containers, &m.inv, (m.now_ms, turning))
         }
     };
+    let width = usize::from(pen.area.width);
+    // A wake's parts (`· engine 221 ms, web 9 ms`) are the figures a narrow window gives up first: the whole wait
+    // stays, and nothing is cut halfway or pushes the version off.
+    let room = width.saturating_sub(version.chars().count() + 3);
+    if m.woke.is_some() && left.width() > room && left.0.last().is_some_and(|s| s.tone == Tone::Dim)
+    {
+        left.0.pop();
+    }
     pen.put(0, &left);
     pen.put_right(0, left.width(), Tone::Text, version);
     // What the window cut off a failed engine's reason is not lost: it goes on, on the row under it.
-    let width = usize::from(pen.area.width);
     let cut: String = left.plain().chars().skip(width).collect();
     if m.vm() == Some(VmPhase::Failed) && !cut.is_empty() && !noticed(m) {
         pen.put(1, &Line::new().dim(format!(" …{cut}")));
