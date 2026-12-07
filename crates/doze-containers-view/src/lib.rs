@@ -42,6 +42,7 @@ pub mod needs;
 pub mod page;
 pub mod problem;
 pub mod pull;
+pub mod root;
 pub mod shelf;
 pub mod shell;
 pub mod stock;

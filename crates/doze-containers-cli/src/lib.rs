@@ -26,6 +26,7 @@ mod place;
 #[cfg(unix)]
 mod render;
 mod standalone;
+mod system;
 #[cfg(unix)]
 mod table;
 
@@ -34,6 +35,7 @@ pub use standalone::{command, main};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
+pub use system::{RELEASES, System, home, process};
 
 /// What a command may ask of the machine it runs on. The defaults do nothing and ask no one, so a test's host
 /// answers only what it means to.
