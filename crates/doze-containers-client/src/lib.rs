@@ -15,6 +15,8 @@ mod error;
 
 #[cfg(unix)]
 mod client;
+#[cfg(all(unix, feature = "test-support"))]
+pub mod fake;
 #[cfg(unix)]
 mod polled;
 

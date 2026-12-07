@@ -10,8 +10,6 @@
     clippy::panic
 )]
 
-#[path = "support/engine.rs"]
-mod engine;
 #[path = "support/fixture.rs"]
 mod fixture;
 
@@ -83,6 +81,13 @@ const CASES: &[(&str, Option<&str>, &str, u8)] = &[
     ),
 ];
 
+/// The scripted engine `name` (tests/fixtures/engine), serving in `run`.
+fn engine(run: &std::path::Path, name: &str) -> doze_containers_client::fake::FakeEngine {
+    let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join(format!("tests/fixtures/engine/{name}.ndjson"));
+    doze_containers_client::fake::FakeEngine::from_file(run, &file).unwrap()
+}
+
 #[test]
 fn every_document_is_as_written() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/json");
@@ -105,7 +110,7 @@ fn every_document_is_as_written() {
         std::fs::write(&docker, "").unwrap();
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&docker, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let _engine = script.map(|s| engine::FixtureEngine::start(&run, s));
+        let _engine = script.map(|s| engine(&run, s));
         let args: Vec<&str> = line.split(' ').collect();
         let ran = fixture::run(&sb, &host, Terminals::default(), false, &args);
         let root = sb.root.display().to_string();

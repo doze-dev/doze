@@ -70,7 +70,7 @@ base64ct = { version = "1", features = ["alloc"] }
 doze-names = { path = "../doze-names", features = ["setup", "fake-store"] }
 # tests/parity.rs holds every op of the engine's control protocol to a `doze containers` command (or a reason it has
 # none). Already in the tree: doze-containers-cli links it.
-doze-containers-client = { path = "../doze-containers-client" }
+doze-containers-client = { path = "../doze-containers-client", features = ["test-support"] }
 # The app's model of a repair (its steps, what each asks), held to what the CLI says (tests/trust_table.rs).
 doze-desk = { path = "../doze-desk" }
 ed25519-dalek = { version = "3", default-features = false, features = [] }
