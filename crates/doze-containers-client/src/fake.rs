@@ -142,7 +142,15 @@ impl FakeEngine {
                     let (shared, hello) = (Arc::clone(&accepting), hello.clone());
                     let _ = std::thread::Builder::new()
                         .name("fake-engine conn".into())
-                        .spawn(move || serve(conn, &shared, &hello));
+                        .spawn(move || {
+                            // A connection served to its end is closed, as a real engine closes it: a stream whose
+                            // peer sent what is not a request (bytes typed into a shell) ends there.
+                            let closer = conn.try_clone().ok();
+                            serve(conn, &shared, &hello);
+                            if let Some(c) = closer {
+                                let _ = c.shutdown(std::net::Shutdown::Both);
+                            }
+                        });
                 }
             })?;
         Ok(FakeEngine {

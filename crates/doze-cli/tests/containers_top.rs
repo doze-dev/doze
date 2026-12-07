@@ -1,5 +1,5 @@
 //! `doze containers top`, the real binary on a pseudo-terminal against the scripted engine (the one protocol fake,
-//! tests/support/engine.rs): it draws the stored state, looking and filtering send the engine nothing that wakes
+//! doze_containers_client::fake): it draws the stored state, looking and filtering send the engine nothing that wakes
 //! it, `w` sends `engine.wake`, and `q` gives the terminal back. What each screen says is held by
 //! doze-containers-tui's own snapshot tests; this holds the edge: the terminal, the threads and the wire.
 #![cfg(unix)]
@@ -10,11 +10,10 @@
     clippy::panic
 )]
 
-#[path = "support/engine.rs"]
-mod engine;
 #[path = "support/fixture.rs"]
 mod fixture;
 
+use doze_containers_client::fake::FakeEngine;
 use fixture::Sandbox;
 use std::io::{Read as _, Write as _};
 use std::process::Command;
@@ -32,11 +31,9 @@ fn until(what: &str, seen: impl Fn() -> bool) {
     }
 }
 
-fn ops(engine: &engine::FixtureEngine) -> Vec<String> {
+fn ops(engine: &FakeEngine) -> Vec<String> {
     engine
-        .seen
-        .lock()
-        .unwrap()
+        .seen()
         .iter()
         // What is not a request (the bytes typed into a shell's stream) is not an op.
         .filter_map(|l| {
@@ -124,15 +121,13 @@ impl Top {
 }
 
 /// `l` opens the sleeping container's kept log (`container.logs`, which wakes nothing); esc goes back.
-fn read_the_log(top: &mut Top, engine: &engine::FixtureEngine) {
+fn read_the_log(top: &mut Top, engine: &FakeEngine) {
     top.press(b"l");
     until("l asks for the kept log", || {
         ops(engine).iter().any(|o| o == "container.logs") && top.has("logs")
     });
     let asked = engine
-        .seen
-        .lock()
-        .unwrap()
+        .seen()
         .iter()
         .find(|l| l.contains("container.logs"))
         .cloned()
@@ -147,16 +142,14 @@ fn read_the_log(top: &mut Top, engine: &engine::FixtureEngine) {
 
 /// `s` on the sleeper hands the terminal to a shell: the view leaves its screen, the wait is named, the exec has a
 /// terminal; when the engine closes the stream the view takes the screen back.
-fn open_a_shell(top: &mut Top, engine: &engine::FixtureEngine) {
+fn open_a_shell(top: &mut Top, engine: &FakeEngine) {
     let screens = |top: &Top, code: &str| top.screen().matches(code).count();
     top.press(b"s");
     until("s asks for an exec with a terminal", || {
         ops(engine).iter().any(|o| o == "container.exec")
     });
     let asked = engine
-        .seen
-        .lock()
-        .unwrap()
+        .seen()
         .iter()
         .find(|l| l.contains("container.exec"))
         .cloned()
@@ -182,7 +175,11 @@ fn open_a_shell(top: &mut Top, engine: &engine::FixtureEngine) {
 fn top_draws_stored_state_wakes_only_on_w_and_gives_the_terminal_back() {
     let sb = Sandbox::new("top");
     let run = sb.root.join("run");
-    let engine = engine::FixtureEngine::start(&run, "top");
+    let engine = FakeEngine::from_file(
+        &run,
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/engine/top.ndjson"),
+    )
+    .unwrap();
     let mut top = Top::open(&sb, &run);
     until("the stored state is drawn", || {
         ["shop-db-1", "asleep", "build-tmp", "exited", "[64"]
