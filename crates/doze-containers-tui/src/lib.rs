@@ -9,18 +9,24 @@
 //! the `stats` stream, and each sends `Msg`s over one channel; ticks come from the channel's timeout. The screen
 //! is redrawn only when the model changed.
 //!
+//! Beside the table of containers there is one container's details, the images, the volumes, the disk with what a
+//! clean-up would remove, and the engine (`:` goes to them). Nothing is removed before its question is answered.
+//!
 //! Looking never wakes anything: opening reads stored state (`engine.status`, `container.list`, `disk.usage`) and
 //! the two streams, none of which wakes the engine or keeps its VM up (an open `events` stream does keep the
 //! daemon itself from its idle exit). Only a key the legend names asks for an operation that wakes.
 
+mod actions;
 mod draw;
 mod draw_logs;
+mod draw_screens;
 #[cfg(unix)]
 mod edge;
 mod logs;
 mod model;
 mod msg;
 mod paint;
+mod screens;
 mod update;
 
 pub use draw::view;
@@ -29,4 +35,5 @@ pub use edge::{Options, run};
 pub use logs::{Feed, Logs};
 pub use model::{Filter, Link, Model};
 pub use msg::{Cmd, Key, Msg};
+pub use screens::{Ask, Pulling, Screen, Shelf};
 pub use update::update;

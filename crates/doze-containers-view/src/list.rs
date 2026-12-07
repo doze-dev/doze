@@ -152,9 +152,10 @@ pub fn groups(
     out
 }
 
-/// `4 awake · 1 asleep · 1 stopped · 196 MB`: every container, with what the awake ones hold.
+/// `4 awake`, `1 asleep`, `1 stopped`: how many containers are in each state, the states with none left out
+/// (awake is always said). The list's summary and the live view's line of counts are both made of these.
 #[must_use]
-pub fn summary(items: &[ContainerView]) -> Line {
+pub fn counts(items: &[ContainerView]) -> Vec<String> {
     let n = |f: &dyn Fn(ContainerPhase) -> bool| items.iter().filter(|c| f(c.phase)).count();
     let stopped = n(&|p| matches!(p, ContainerPhase::Exited | ContainerPhase::Created));
     let mut parts = vec![format!("{} awake", n(&|p| p == ContainerPhase::Running))];
@@ -171,6 +172,13 @@ pub fn summary(items: &[ContainerView]) -> Line {
     if stopped > 0 {
         parts.push(format!("{stopped} stopped"));
     }
+    parts
+}
+
+/// `4 awake · 1 asleep · 1 stopped · 196 MB`: every container, with what the awake ones hold.
+#[must_use]
+pub fn summary(items: &[ContainerView]) -> Line {
+    let mut parts = counts(items);
     let held: u64 = items
         .iter()
         .filter(|c| container::is_awake(c))

@@ -28,6 +28,7 @@ pub mod default;
 pub mod disk;
 pub mod docker;
 pub mod doctor;
+pub mod ending;
 pub mod engine;
 pub mod format;
 pub mod help;

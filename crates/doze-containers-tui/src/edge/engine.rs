@@ -21,6 +21,8 @@ const STATS_MS: u32 = 2000;
 #[derive(Debug, Clone)]
 pub(super) struct Reach {
     socket: PathBuf,
+    /// The engine's own log.
+    log: PathBuf,
     version: String,
     pub(super) tx: Sender<Msg>,
     /// Which connection the streams belong to: a reconnect moves it on, and the old streams' threads end.
@@ -128,14 +130,24 @@ fn work(reach: &Reach, asked: &mpsc::Receiver<Cmd>) {
             }
             // These wait for the engine (a wake takes as long as it takes): each on a thread of its own, so the
             // step can be read meanwhile. What they did arrives as events; only a refusal is said.
-            Cmd::WakeEngine | Cmd::Start(_) => {
+            Cmd::EngineLog => reading.engine_log(reach, reach.log.clone()),
+            Cmd::WakeEngine
+            | Cmd::Start(_)
+            | Cmd::Stop(_)
+            | Cmd::Remove { .. }
+            | Cmd::SleepEngine { .. } => {
                 let (reach, cmd) = (reach.clone(), cmd.clone());
                 std::thread::spawn(move || reach.act(&cmd));
             }
+            // A removal may wait for the engine to wake: on a thread of its own too.
+            Cmd::RemoveImage(_) | Cmd::RemoveVolume(_) | Cmd::Clean { .. } => {
+                let (reach, cmd) = (reach.clone(), cmd.clone());
+                std::thread::spawn(move || reach.change(&cmd));
+            }
             // The loop hands the terminal over itself.
-            Cmd::Shell(_) | Cmd::Load | Cmd::Status | Cmd::Reconnect => {}
+            Cmd::Shell(_) | Cmd::Load | Cmd::Status | Cmd::Reconnect | Cmd::Shelf => {}
         }
-        if !matches!(cmd, Cmd::Load | Cmd::Status | Cmd::Reconnect) {
+        if !matches!(cmd, Cmd::Load | Cmd::Status | Cmd::Reconnect | Cmd::Shelf) {
             continue;
         }
         if cmd == Cmd::Reconnect {
@@ -151,6 +163,7 @@ fn work(reach: &Reach, asked: &mpsc::Receiver<Cmd>) {
         };
         let answer = match &cmd {
             Cmd::Load | Cmd::Reconnect => load(c),
+            Cmd::Shelf => super::shelf::read(c),
             Cmd::Status => c.call(Op::EngineStatus).map(|a| match a {
                 Answer::Engine(e) => Msg::Status(e),
                 _ => Msg::Resize,
@@ -177,11 +190,28 @@ impl Reach {
             Cmd::Start(id) => Op::ContainerStart {
                 container: id.clone(),
             },
+            // Its own stop signal and grace: the engine knows them.
+            Cmd::Stop(id) => Op::ContainerStop {
+                container: id.clone(),
+                grace_secs: None,
+            },
+            Cmd::Remove { id, volumes } => Op::ContainerRemove {
+                container: id.clone(),
+                force: false,
+                volumes: *volumes,
+            },
+            Cmd::SleepEngine { force } => Op::EngineStop {
+                force: *force,
+                exit: false,
+            },
             _ => return,
         };
         let done = self
             .connect()
             .and_then(|mut c| c.call(op).map_err(|f| f.message));
+        if let Cmd::Stop(id) = cmd {
+            let _ = self.tx.send(Msg::StopAnswered { id: id.clone() });
+        }
         if let Err(why) = done {
             let _ = self.tx.send(Msg::Refused(why));
         }
@@ -200,6 +230,7 @@ impl Engine {
     pub(super) fn start(o: &Options, tx: Sender<Msg>) -> Engine {
         let reach = Reach {
             socket: o.socket.clone(),
+            log: o.log.clone(),
             version: o.version.clone(),
             tx,
             round: Arc::new(AtomicU64::new(0)),

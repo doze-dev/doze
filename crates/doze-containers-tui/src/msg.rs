@@ -1,7 +1,9 @@
 //! What reaches the model, and what the model asks for. Both are plain data: the edge turns keys and the engine's
 //! streams into [`Msg`]s and carries [`Cmd`]s out, so the core never touches a terminal or a socket.
 
-use doze_containers_client::control::{ContainerView, DiskView, EngineView, Event, StatsView};
+use doze_containers_client::control::{
+    ContainerView, DiskReclaimView, DiskView, EngineView, Event, ImageView, StatsView, VolumeView,
+};
 
 /// A key, as the model knows it (the edge maps the terminal's own).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -62,6 +64,28 @@ pub enum Msg {
         /// The container.
         id: String,
     },
+    /// What the engine keeps beside containers, read for the images, volumes and disk screens (`image.list`,
+    /// `volume.list`, `disk.usage` and the two dry runs of `disk.reclaim`): none of it wakes anything.
+    Shelf {
+        /// `image.list`.
+        images: Vec<ImageView>,
+        /// `volume.list`.
+        volumes: Vec<VolumeView>,
+        /// `disk.usage`, when it answered.
+        disk: Option<DiskView>,
+        /// `disk.reclaim` as a dry run, volumes kept.
+        would: Option<DiskReclaimView>,
+        /// The same with volumes.
+        would_all: Option<DiskReclaimView>,
+    },
+    /// The engine answered a stop of container `id` (it stopped, or was refused): its row no longer says that it
+    /// stops, whether or not an event said so first.
+    StopAnswered {
+        /// The container.
+        id: String,
+    },
+    /// A clean-up was done: what went.
+    Cleaned(DiskReclaimView),
     /// Something a key asked for was done: the words to say.
     Said(String),
     /// The engine refused something a key asked for: its words.
@@ -70,8 +94,8 @@ pub enum Msg {
     Lost(String),
 }
 
-/// Something the model asks the edge to do. Only [`Cmd::WakeEngine`] and [`Cmd::Start`] wake anything, and only
-/// a key asks for them.
+/// Something the model asks the edge to do. Only the ones [`Cmd::wakes`] names wake anything, and only a key (or
+/// an answered question) asks for them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Cmd {
     /// Read the stored state: `engine.status`, `container.list`, `disk.usage`.
@@ -103,6 +127,33 @@ pub enum Cmd {
         /// The lines.
         lines: Vec<String>,
     },
+    /// `container.stop` with the container's own grace: the person pressed `x`. A sleeper is stopped as it is.
+    Stop(String),
+    /// `container.remove` of a stopped container: the person answered its question.
+    Remove {
+        /// The container.
+        id: String,
+        /// Its unnamed volumes go with it.
+        volumes: bool,
+    },
+    /// `engine.stop` without exit: the engine sleeps. `force` is the yes to stopping what is awake.
+    SleepEngine {
+        /// Containers are awake, and the person said yes.
+        force: bool,
+    },
+    /// Read the engine's own log from its file, and follow it. Wakes nothing: it needs no engine at all.
+    EngineLog,
+    /// Read what the engine keeps beside containers ([`Msg::Shelf`]): wakes nothing.
+    Shelf,
+    /// `image.remove`: the person said yes to the question.
+    RemoveImage(String),
+    /// `volume.remove`: the person typed the volume's name. The engine wakes for a volume its VM holds.
+    RemoveVolume(String),
+    /// `disk.reclaim`: the person said yes, or typed the word for volumes.
+    Clean {
+        /// Volumes too.
+        volumes: bool,
+    },
     /// Connect again and read the stored state: the person pressed `r` while nothing answered.
     Reconnect,
 }
@@ -111,6 +162,13 @@ impl Cmd {
     /// Whether doing it can wake the engine or a container.
     #[must_use]
     pub fn wakes(&self) -> bool {
-        matches!(self, Cmd::WakeEngine | Cmd::Start(_) | Cmd::Shell(_))
+        matches!(
+            self,
+            Cmd::WakeEngine
+                | Cmd::Start(_)
+                | Cmd::Shell(_)
+                | Cmd::RemoveVolume(_)
+                | Cmd::Clean { volumes: true }
+        )
     }
 }

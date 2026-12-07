@@ -16,6 +16,7 @@ pub(crate) fn run(x: &mut Run<'_, '_>) -> Outcome {
     drop(Conn::open(x, &place)?);
     let options = doze_containers_tui::Options {
         socket: place.socket(),
+        log: place.log.clone(),
         inv: *x.inv,
         version: x.io.version.to_owned(),
         color: x.mode.color_out,

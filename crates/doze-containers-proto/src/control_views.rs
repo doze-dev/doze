@@ -178,6 +178,10 @@ pub struct ContainerView {
     /// Its exit code, once exited.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exit_code: Option<i32>,
+    /// Once exited: whether the kernel killed it for want of memory (`true`), or not (`false`). Absent from an
+    /// engine that does not say; an exit code of 137 alone does not mean it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub oom: Option<bool>,
     /// `healthy`, `unhealthy` or `starting`, if it has a health check.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub health: Option<String>,

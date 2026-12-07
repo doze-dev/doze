@@ -1,0 +1,248 @@
+//! The live view's other tables (storyboard tui-08, tui-09): images and volumes, each the Containers tab's own
+//! lines ([`shelf`]) under its titles, the views `:` goes to, and the questions before something is removed. An
+//! image goes on a yes; a volume is data, so its name is typed.
+
+use super::Key;
+use crate::format::ago;
+use crate::shelf::{self, ImageLine, VolumeLine};
+use crate::text::Line;
+use doze_containers_proto::control::DiskReclaimView;
+use doze_display::Tone;
+
+/// A view `:` goes to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum View {
+    /// The table of containers: where the live view opens.
+    Containers,
+    /// Images.
+    Images,
+    /// Volumes.
+    Volumes,
+    /// What the engine holds on disk, and cleaning.
+    Disk,
+    /// The engine: `status`'s lines.
+    Engine,
+}
+
+impl View {
+    /// Every view, in the order the `:` line lists them.
+    pub const ALL: [View; 5] = [
+        View::Containers,
+        View::Images,
+        View::Volumes,
+        View::Disk,
+        View::Engine,
+    ];
+
+    /// Its name, as it is typed after `:`.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            View::Containers => "containers",
+            View::Images => "images",
+            View::Volumes => "volumes",
+            View::Disk => "disk",
+            View::Engine => "engine",
+        }
+    }
+
+    /// The view `typed` names: the first whose name begins with it. Nothing typed names none.
+    #[must_use]
+    pub fn typed(typed: &str) -> Option<View> {
+        let want = typed.trim().to_lowercase();
+        if want.is_empty() {
+            return None;
+        }
+        View::ALL.into_iter().find(|v| v.name().starts_with(&want))
+    }
+}
+
+/// The `:` line: what is typed, then every view, the one it names bright.
+#[must_use]
+pub fn go_to(typed: &str) -> Line {
+    let named = View::typed(typed);
+    let mut l = Line::of(" ")
+        .bright(":")
+        .span(Tone::Warn, typed.to_owned())
+        .bright("▏")
+        .text("    ");
+    for (n, v) in View::ALL.into_iter().enumerate() {
+        if n > 0 {
+            l = l.dim(" · ");
+        }
+        l = if named == Some(v) {
+            l.bright(v.name())
+        } else {
+            l.dim(v.name())
+        };
+    }
+    l
+}
+
+/// A table of the shelf: its titles and its rows, cell by cell.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Table {
+    /// The titles, in capitals as the containers' are.
+    pub titles: Vec<String>,
+    /// Each row's cells, under the titles.
+    pub rows: Vec<Vec<Line>>,
+}
+
+impl Table {
+    /// How wide each column is, with the gap after it.
+    #[must_use]
+    pub fn widths(&self) -> Vec<usize> {
+        self.titles
+            .iter()
+            .enumerate()
+            .map(|(n, title)| {
+                let widest = self
+                    .rows
+                    .iter()
+                    .filter_map(|r| r.get(n))
+                    .map(Line::width)
+                    .max()
+                    .unwrap_or(0);
+                widest.max(title.chars().count()) + 3
+            })
+            .collect()
+    }
+}
+
+fn titles(header: &[&str]) -> Vec<String> {
+    header.iter().map(|t| t.to_uppercase()).collect()
+}
+
+fn used_by(names: &[String]) -> Line {
+    if names.is_empty() {
+        Line::new().dim(shelf::NOTHING)
+    } else {
+        Line::of(names.join(", "))
+    }
+}
+
+/// The images' table. An image built for another machine is marked: it runs translated, and slower.
+#[must_use]
+pub fn images(lines: &[ImageLine]) -> Table {
+    Table {
+        titles: titles(&shelf::IMAGE_HEADER),
+        rows: lines
+            .iter()
+            .map(|i| {
+                let built = if i.translated { Tone::Warn } else { Tone::Text };
+                vec![
+                    Line::of(i.name.clone()),
+                    Line::new().span(built, i.built_for.clone()),
+                    Line::of(i.own.clone()),
+                    Line::of(i.shared.clone()),
+                    Line::of(i.pulled.clone()),
+                    used_by(&i.used_by),
+                ]
+            })
+            .collect(),
+    }
+}
+
+/// The volumes' table. One that nothing mounts says when it was last used, when the engine's dry run of a
+/// clean-up with volumes (`would`) knows.
+#[must_use]
+pub fn volumes(lines: &[VolumeLine], would: Option<&DiskReclaimView>, now_ms: u64) -> Table {
+    let last_used = |name: &str| {
+        would?
+            .volumes
+            .iter()
+            .find(|v| v.name == name)?
+            .last_used_ms
+            .map(|at| format!(" · last used {}", ago(now_ms.saturating_sub(at))))
+    };
+    Table {
+        titles: titles(&shelf::VOLUME_HEADER),
+        rows: lines
+            .iter()
+            .map(|v| {
+                let by = used_by(&v.used_by);
+                vec![
+                    Line::of(v.name.clone()),
+                    Line::of(v.size.clone()),
+                    match last_used(&v.full).filter(|_| v.used_by.is_empty()) {
+                        Some(when) => by.dim(when),
+                        None => by,
+                    },
+                ]
+            })
+            .collect(),
+    }
+}
+
+/// `14 images · 9.8 GB · 5.1 GB used by nothing`: the summary of [`shelf::images_summary`] with its noun.
+#[must_use]
+pub fn counted(summary: &str, one: &str, many: &str) -> String {
+    match summary.split_once(" · ") {
+        Some(("1", rest)) => format!("1 {one} · {rest}"),
+        Some((n, rest)) => format!("{n} {many} · {rest}"),
+        None => summary.to_owned(),
+    }
+}
+
+/// The keys under a table of the shelf.
+#[must_use]
+pub fn legend(has_rows: bool) -> Vec<Key> {
+    let key = |key, does: &str| Key {
+        key,
+        does: does.to_owned(),
+    };
+    let mut keys = Vec::new();
+    if has_rows {
+        keys.push(key("⌫", "remove"));
+    }
+    keys.extend([key("/", "filter"), key(":", "go to"), key("esc", "back")]);
+    keys
+}
+
+/// The keys of a screen with nothing to move in.
+#[must_use]
+pub fn plain_legend() -> Vec<Key> {
+    legend(false).into_iter().filter(|k| k.key != "/").collect()
+}
+
+/// The question before an image goes: `Remove postgres:16?` and its two keys.
+#[must_use]
+pub fn remove_image(name: &str) -> Line {
+    Line::of(format!(" Remove {name}?   "))
+        .bright("y")
+        .text(" remove    ")
+        .bright("n")
+        .text(" no")
+}
+
+/// What is said before a removal that needs the VM while the engine sleeps: nothing wakes without a word.
+pub const WAKES: &str = "The engine wakes to do it. ";
+
+/// The question before a volume goes: its name, typed. `typed` is what has been typed so far; `wakes` says the
+/// engine sleeps and is woken by the removal.
+#[must_use]
+pub fn remove_volume(name: &str, typed: &str, wakes: bool) -> Line {
+    Line::of(" A volume is data. This cannot be undone. ")
+        .text(if wakes { WAKES } else { "" })
+        .text("Type ")
+        .bright(name.to_owned())
+        .text(" to remove it: ")
+        .span(Tone::Warn, typed.to_owned())
+        .bright("▏")
+}
+
+/// A volume that containers mount is not asked about: the engine would refuse, so it is said at once.
+#[must_use]
+pub fn volume_in_use(name: &str, by: &[String]) -> String {
+    format!(
+        "{name} is mounted by {}: remove {} first",
+        by.join(", "),
+        if by.len() == 1 { "it" } else { "them" }
+    )
+}
+
+/// What is said once something of the shelf is gone.
+#[must_use]
+pub fn removed(name: &str) -> String {
+    format!("removed {name}")
+}

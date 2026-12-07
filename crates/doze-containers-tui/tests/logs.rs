@@ -232,7 +232,10 @@ fn the_feed_turns_a_streams_bytes_into_lines() {
 #[test]
 fn board_06_a_shell_is_a_key_that_says_when_it_wakes() {
     let mut run = Run::opened(awake(), containers());
-    assert!(run.text(100, 13).contains(" l logs  s shell  / filter"));
+    assert!(
+        run.text(100, 13)
+            .contains(" l logs  s shell  d details  x stop  / filter")
+    );
     run.keys("s");
     assert_eq!(run.asked, [Cmd::Shell(id("shop-api-1"))]);
     run.keys("j");

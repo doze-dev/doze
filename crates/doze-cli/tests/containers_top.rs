@@ -12,6 +12,8 @@
 
 #[path = "support/fixture.rs"]
 mod fixture;
+#[path = "support/vt.rs"]
+mod vt;
 
 use doze_containers_client::fake::FakeEngine;
 use fixture::Sandbox;
@@ -53,6 +55,11 @@ struct Top {
 
 impl Top {
     fn open(sb: &Sandbox, run: &std::path::Path) -> Top {
+        Top::at(&sb.home(), &sb.project(), Some(run))
+    }
+
+    /// The live view for the engine of `home`; `run` moves its run directory (the scripted engine's).
+    fn at(home: &std::path::Path, dir: &std::path::Path, run: Option<&std::path::Path>) -> Top {
         let pty = match doze_os::pty::open() {
             Ok(p) => p,
             Err(e) => panic!("no pseudo-terminal: {e}"),
@@ -62,11 +69,11 @@ impl Top {
         cmd.args([
             "-c",
             "stty rows 14 cols 100 && exec \"$0\" containers top",
-            DOZE,
+            // By hand, another build can be looked at (the weight run takes the release one).
+            &std::env::var("DOZE_TOP_BIN").unwrap_or_else(|_| DOZE.to_owned()),
         ])
-        .current_dir(sb.project())
-        .env("DOZE_HOME", sb.home())
-        .env("DOZE_CONTAINERS_RUN", run)
+        .current_dir(dir)
+        .env("DOZE_HOME", home)
         .env("DOZE_NO_UPDATE_NOTIFIER", "1")
         .env("TERM", "xterm-256color")
         .env_remove("NO_COLOR")
@@ -74,6 +81,9 @@ impl Top {
         .stdin(pty.terminal.try_clone().unwrap())
         .stdout(pty.terminal.try_clone().unwrap())
         .stderr(pty.terminal.try_clone().unwrap());
+        if let Some(run) = run {
+            cmd.env("DOZE_CONTAINERS_RUN", run);
+        }
         let child = cmd.spawn().unwrap();
         drop(cmd);
         drop(pty.terminal);
@@ -107,6 +117,16 @@ impl Top {
         self.screen().contains(word)
     }
 
+    /// The screen as a person sees it now (the view redraws only the cells that changed).
+    fn sees(&self) -> String {
+        vt::screen(&self.drawn.lock().unwrap(), 100, 14)
+    }
+
+    /// Whether `words` stand on the screen now.
+    fn shows(&self, words: &str) -> bool {
+        self.sees().contains(words)
+    }
+
     fn press(&mut self, keys: &[u8]) {
         self.keys.write_all(keys).unwrap();
     }
@@ -114,9 +134,21 @@ impl Top {
     /// Waits for it to end; its exit code and everything it drew.
     fn ended(mut self) -> (Option<i32>, String) {
         let status = self.child.wait().unwrap();
-        self.reader.join().unwrap();
+        // The terminal closes with the program; give the reader a moment to take in the last of it.
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !self.reader.is_finished() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
         let drawn = String::from_utf8_lossy(&self.drawn.lock().unwrap()).into_owned();
         (status.code(), drawn)
+    }
+}
+
+/// A test that fails must not leave the view running: it would stand on its terminal for ever.
+impl Drop for Top {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
     }
 }
 
@@ -138,6 +170,93 @@ fn read_the_log(top: &mut Top, engine: &FakeEngine) {
     );
     top.press(b"\x1b");
     std::thread::sleep(Duration::from_millis(300));
+}
+
+/// To look at the screens: DOZE_TOP_FRAMES=<file> gets each one appended as it stood, under its name.
+fn frame(top: &Top, name: &str) {
+    if let Ok(path) = std::env::var("DOZE_TOP_FRAMES") {
+        let mut file = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+            .unwrap();
+        writeln!(file, "=== {name}\n{}\n", top.sees()).unwrap();
+    }
+}
+
+/// The other screens (storyboard tui-07 to tui-10), each reached by its key and left by esc: details, images,
+/// volumes, the disk with what a clean-up would remove, the engine. Every one is drawn from reads.
+fn walk_the_screens(top: &mut Top, engine: &FakeEngine) {
+    top.press(b"d");
+    until("d opens the details", || {
+        top.shows("localhost:5432 held while asleep") && top.shows("7 times since created")
+    });
+    frame(top, "details");
+    top.press(b"\x1b");
+    std::thread::sleep(Duration::from_millis(300));
+    for (go, shown) in [
+        (&b":images\r"[..], "runs translated"),
+        (b":volumes\r", "old_pgdata"),
+        (
+            b":disk\r",
+            "Clean would remove 1 image, 1.2 GB. Volumes are kept.",
+        ),
+        (b":engine\r", "usually 0.4 s on this"),
+    ] {
+        top.press(go);
+        until(shown, || top.shows(shown));
+        frame(top, shown);
+    }
+    top.press(b":containers\r");
+    std::thread::sleep(Duration::from_millis(300));
+    let asked = ops(engine);
+    for read in ["image.list", "volume.list", "disk.reclaim"] {
+        assert!(
+            asked.iter().any(|o| o == read),
+            "{read} was not asked: {asked:?}"
+        );
+    }
+    let dry = engine
+        .seen()
+        .iter()
+        .all(|l| !l.contains("disk.reclaim") || l.contains("\"dry_run\":true"));
+    assert!(dry, "looking at the disk only ever asks for a dry run");
+}
+
+/// The keys that act (storyboard tui-12 to tui-14): the sheet of keys, the engine's own log read from its file,
+/// the question before a removal (answered no), and a stop.
+fn act(top: &mut Top, engine: &FakeEngine) {
+    top.press(b"?");
+    until("? opens the sheet of keys", || {
+        top.shows("the same in every view") && top.shows("sleep the engine")
+    });
+    frame(top, "keys");
+    top.press(b" L");
+    until("L reads the engine's log from its file", || {
+        top.shows("engine › log") && top.shows("boot: kernel loaded")
+    });
+    frame(top, "the engine's log");
+    top.press(b"\x1b");
+    std::thread::sleep(Duration::from_millis(300));
+    // build-tmp is stopped: ⌫ asks, and n takes the question back.
+    top.press(b"G\x7f");
+    until("⌫ asks before it removes", || {
+        top.shows("Remove build-tmp?")
+    });
+    frame(top, "remove?");
+    top.press(b"n");
+    until("n takes the question back", || {
+        !top.shows("Remove build-tmp?")
+    });
+    // x stops the sleeper as it is.
+    top.press(b"gx");
+    until("x asks for container.stop", || {
+        ops(engine).iter().any(|o| o == "container.stop")
+    });
+    assert!(
+        !ops(engine).iter().any(|o| o == "container.remove"),
+        "a question answered no removes nothing"
+    );
 }
 
 /// `s` on the sleeper hands the terminal to a shell: the view leaves its screen, the wait is named, the exec has a
@@ -180,12 +299,21 @@ fn top_draws_stored_state_wakes_only_on_w_and_gives_the_terminal_back() {
         &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/engine/top.ndjson"),
     )
     .unwrap();
+    // The engine's own log, where the daemon keeps it under this home.
+    let logs = sb.home().join("containers/logs");
+    std::fs::create_dir_all(&logs).unwrap();
+    std::fs::write(
+        logs.join("engine.log"),
+        "2026-12-04T09:00:00.000Z boot: kernel loaded\n",
+    )
+    .unwrap();
     let mut top = Top::open(&sb, &run);
     until("the stored state is drawn", || {
         ["shop-db-1", "asleep", "build-tmp", "exited", "[64"]
             .iter()
             .all(|w| top.has(w))
     });
+    frame(&top, "the table, engine asleep");
     assert!(top.has("\x1b[?1049h"), "it takes the alternate screen");
     until("both streams are open", || {
         let ops = ops(&engine);
@@ -200,6 +328,7 @@ fn top_draws_stored_state_wakes_only_on_w_and_gives_the_terminal_back() {
     top.press(b"3");
     std::thread::sleep(Duration::from_millis(300));
     read_the_log(&mut top, &engine);
+    walk_the_screens(&mut top, &engine);
     let reads = [
         "engine.status",
         "container.list",
@@ -207,6 +336,9 @@ fn top_draws_stored_state_wakes_only_on_w_and_gives_the_terminal_back() {
         "events",
         "stats",
         "container.logs",
+        "image.list",
+        "volume.list",
+        "disk.reclaim",
     ];
     let asked = ops(&engine);
     assert!(
@@ -218,6 +350,7 @@ fn top_draws_stored_state_wakes_only_on_w_and_gives_the_terminal_back() {
     until("w asks for engine.wake", || {
         ops(&engine).iter().any(|o| o == "engine.wake")
     });
+    act(&mut top, &engine);
     open_a_shell(&mut top, &engine);
     top.press(b"q");
     let (code, drawn) = top.ended();
@@ -252,3 +385,6 @@ fn top_in_a_pipe_refuses_and_names_status_w() {
         "error[DZ0101]: the live view needs a terminal: it draws the whole screen and reads keys\n  fix: doze containers status -w   (the engine, redrawn as it changes; -o json for a program)\n"
     );
 }
+
+#[path = "support/top_by_hand.rs"]
+mod by_hand;

@@ -56,10 +56,7 @@ pub struct Showing {
 #[must_use]
 pub fn state(c: &ContainerView, s: &Showing) -> Line {
     let mark = container::mark(c);
-    let word = match (c.phase, c.exit_code) {
-        (ContainerPhase::Exited, Some(code)) => format!("exited ({code})"),
-        _ => container::state_word(c.phase).to_owned(),
-    };
+    let word = crate::ending::state(c);
     let l = Line::new().span(mark.tone, format!("{} {word}", mark.glyph));
     let kept = match s.found {
         Some(n) => format!("{} of {}", thousands(n), count_lines(s.kept)),

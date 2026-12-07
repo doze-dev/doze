@@ -7,9 +7,12 @@ use crate::logs::Feed;
 use crate::msg::Msg;
 use doze_containers_client::control::{Answer, Op};
 use doze_containers_view::logs as words;
-use std::io::{ErrorKind, Read as _};
+use doze_containers_view::top::actions;
+use std::fs::File;
+use std::io::{ErrorKind, Read as _, Seek as _, SeekFrom};
 use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -89,6 +92,55 @@ impl Reading {
             }
         }
         Ok(())
+    }
+}
+
+/// How much of the end of the engine's log is read when it is opened.
+const ENGINE_TAIL: u64 = 256 << 10;
+/// How often the engine's log is looked at for more, while its screen is open.
+const LOOK: Duration = Duration::from_millis(500);
+
+impl Reading {
+    /// Reads the end of the engine's own log from its file and follows it, on a thread of its own, until the
+    /// screen is left. It asks the engine for nothing, so it reads with the engine asleep, failed or gone.
+    pub(super) fn engine_log(&self, reach: &Reach, path: PathBuf) {
+        self.stop();
+        let round = self.round.load(Ordering::Relaxed);
+        let (me, tx) = (self.clone(), reach.tx.clone());
+        std::thread::spawn(move || {
+            let id = crate::logs::ENGINE.to_owned();
+            let mut file = match File::open(&path) {
+                Ok(f) => f,
+                Err(e) => {
+                    let why = actions::no_engine_log(&path.display().to_string(), &e.to_string());
+                    let _ = tx.send(Msg::Refused(why));
+                    return;
+                }
+            };
+            let len = file.metadata().map_or(0, |m| m.len());
+            let from = len.saturating_sub(ENGINE_TAIL);
+            let _ = file.seek(SeekFrom::Start(from));
+            let mut feed = Feed::new(false);
+            // Opened in the middle of a line: what is left of that line is not shown.
+            let mut skip = usize::from(from > 0);
+            let mut buf = vec![0u8; 16 << 10];
+            while me.round.load(Ordering::Relaxed) == round {
+                match file.read(&mut buf) {
+                    Ok(0) => std::thread::sleep(LOOK),
+                    Ok(n) => {
+                        let mut lines = feed.push(buf.get(..n).unwrap_or_default());
+                        let gone = skip.min(lines.len());
+                        lines.drain(..gone);
+                        skip -= gone;
+                        let id = id.clone();
+                        if !lines.is_empty() && tx.send(Msg::LogLines { id, lines }).is_err() {
+                            return;
+                        }
+                    }
+                    Err(_) => return,
+                }
+            }
+        });
     }
 }
 

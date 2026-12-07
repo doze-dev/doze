@@ -4,6 +4,7 @@ use crate::draw::Pen;
 use crate::logs::Logs;
 use crate::model::Model;
 use doze_containers_view::logs::{self as words, Showing};
+use doze_containers_view::top::actions;
 use doze_containers_view::{Line, Tone};
 
 /// The rows a line takes: itself, cut at the window's edge, or its pieces when lines are wrapped.
@@ -18,8 +19,19 @@ fn rows(line: &str, width: usize, wrapped: bool) -> Vec<String> {
 pub(crate) fn draw(m: &Model, logs: &Logs, pen: &mut Pen<'_>) {
     let container = m.containers.iter().find(|c| c.id == logs.id);
     let name = container.map_or("(removed)", |c| c.name.as_str());
-    let head = words::crumbs(&m.inv, &[name, "logs"]);
+    let head = if logs.id == crate::logs::ENGINE {
+        words::crumbs(&m.inv, &actions::engine_log_steps())
+    } else {
+        words::crumbs(&m.inv, &[name, "logs"])
+    };
     pen.put(0, &head);
+    if let (true, Some(e)) = (logs.id == crate::logs::ENGINE, &m.engine) {
+        let state = match &logs.said {
+            Some(said) => Line::new().span(Tone::Good, said.clone()),
+            None => doze_containers_view::engine::state(e.vm),
+        };
+        pen.put_right_line(0, head.width(), &state);
+    }
     let found = logs.found();
     if let Some(c) = container {
         let showing = Showing {

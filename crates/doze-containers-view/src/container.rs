@@ -207,10 +207,7 @@ impl Row {
         Row {
             mark,
             name: c.name.clone(),
-            state: match (c.phase, c.exit_code) {
-                (ContainerPhase::Exited, Some(code)) => format!("exited ({code})"),
-                _ => state_word(c.phase).to_owned(),
-            },
+            state: crate::ending::state(c),
             tone: mark.tone,
             image: c.image.clone(),
             address: address(c),

@@ -9,3 +9,7 @@
 {"on": "container.logs", "frames": [{"ok": {"stream": "log-1"}}], "repeat": true}
 {"on": "container.exec", "frames": [{"ok": {"stream": "x-1"}}], "repeat": true}
 {"on": "stream.resize", "frames": [{"ok": {"done": {}}}], "repeat": true}
+{"on":"image.list","frames":[{"ok":{"images":[{"digest":"sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","references":["postgres:17"],"platform":{"os":"linux","architecture":"arm64"},"unique_bytes":459276288,"shared_bytes":0,"pulled_ms":1796350800000},{"digest":"sha256:0404040404040404040404040404040404040404040404040404040404040404","references":["legacy/billing:4"],"platform":{"os":"linux","architecture":"amd64"},"unique_bytes":1288699904,"shared_bytes":0,"pulled_ms":1796350800000}]}}],"repeat":true}
+{"on":"volume.list","frames":[{"ok":{"volumes":[{"name":"shop_pgdata","bytes":2147483648,"used_by":["shop-db-1"],"anonymous":false},{"name":"old_pgdata","bytes":643825664,"used_by":[],"anonymous":false}]}}],"repeat":true}
+{"on":"disk.reclaim","when":{"dry_run":true},"frames":[{"ok":{"reclaimed":{"dry_run":true,"images":[{"digest":"sha256:0404040404040404040404040404040404040404040404040404040404040404","references":["legacy/billing:4"],"bytes":1288699904}],"volumes":[],"bytes":1288699904}}}],"repeat":true}
+{"on":"container.stop","frames":[{"ok":{"done":{}}}],"repeat":true}

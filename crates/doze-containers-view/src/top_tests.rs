@@ -94,6 +94,7 @@ fn table<'a>(
     groups(&Table {
         containers: all,
         stats,
+        stopping: &[],
         filter,
         sort,
         inv: &DZC,
@@ -323,7 +324,7 @@ fn the_header_and_the_counts_follow_the_engine() {
 fn the_legend_shows_only_what_is_possible() {
     let all = world();
     let said = |e: Option<&EngineView>, c: Option<&ContainerView>| -> Vec<String> {
-        legend(e, c, e.is_some())
+        legend(e, c, e.is_some(), 0)
             .iter()
             .map(|k| format!("{} {}", k.key, k.does))
             .collect()
@@ -336,8 +337,11 @@ fn the_legend_shows_only_what_is_possible() {
             "⏎ wake shop-db-1",
             "l logs",
             "s shell (wakes it)",
+            "d details",
+            "x stop",
             "/ filter",
-            "1…8 sort",
+            ": go to",
+            "? keys",
             "q quit"
         ]
     );
@@ -345,7 +349,15 @@ fn the_legend_shows_only_what_is_possible() {
     assert_eq!(said(Some(&awake), Some(&all[3]))[0], "⏎ open port");
     assert_eq!(
         said(Some(&awake), Some(&all[1])),
-        ["l logs", "/ filter", "1…8 sort", "q quit"]
+        [
+            "l logs",
+            "d details",
+            "⌫ remove",
+            "/ filter",
+            ": go to",
+            "? keys",
+            "q quit"
+        ]
     );
     assert_eq!(said(None, Some(&all[2]))[0], "r try again");
     assert_eq!(said(Some(&engine(VmPhase::Failed)), None)[0], "r try again");

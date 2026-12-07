@@ -21,6 +21,8 @@ pub const NOTHING: &str = "nothing";
 pub struct ImageLine {
     /// Its first name, or its digest cut short.
     pub name: String,
+    /// What a removal names: its first name whole, or its digest when nothing names it.
+    pub id: String,
     /// `arm64`, or `amd64 · runs translated` for an image built for another architecture than this machine's.
     pub built_for: String,
     /// Whether it runs translated: slower, and worth knowing before blaming the engine.
@@ -63,6 +65,11 @@ impl ImageLine {
         let translated = translated(&i.platform.arch, host_arch);
         ImageLine {
             name: row.name,
+            id: i
+                .references
+                .first()
+                .cloned()
+                .unwrap_or_else(|| i.digest.to_string()),
             built_for: if translated {
                 format!("{} · runs translated", i.platform.arch)
             } else {
@@ -140,8 +147,10 @@ pub fn clean_up(dry_run: &DiskReclaimView) -> Option<(String, String)> {
 /// One volume of the Volumes table.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VolumeLine {
-    /// Its name.
+    /// Its name; an unnamed one's is cut short.
     pub name: String,
+    /// Its whole name: what a removal names.
+    pub full: String,
     /// What it holds.
     pub size: String,
     /// The containers that mount it. Empty: nothing does.
@@ -157,6 +166,7 @@ pub fn volumes(items: &[VolumeView]) -> Vec<VolumeLine> {
             let row = VolumeRow::of(v);
             VolumeLine {
                 name: row.name,
+                full: v.name.clone(),
                 size: row.size,
                 used_by: v.used_by.clone(),
             }
@@ -257,6 +267,14 @@ mod tests {
             ]
         );
         assert!(got[2].translated && !got[0].translated);
+        // What a removal names: the name whole, or the digest of an image nothing names.
+        assert_eq!(got[2].id, "legacy/billing:4");
+        let mut unnamed = all[0].clone();
+        unnamed.references.clear();
+        assert_eq!(
+            ImageLine::of(&unnamed, &users, "arm64", NOW).id,
+            unnamed.digest.to_string()
+        );
         assert!(!translated("amd64", "amd64") && !translated("unknown", "arm64"));
     }
 
@@ -311,6 +329,14 @@ mod tests {
             ("blog_pgdata", "2.0 GB", 1)
         );
         assert!(got[1].used_by.is_empty());
+        // An unnamed volume is shown cut short, and removed by its whole name.
+        let mut unnamed = v("0123456789abcdef0123456789abcdef", 1, &[]);
+        unnamed.anonymous = true;
+        let line = &volumes(&[unnamed])[0];
+        assert_eq!(
+            (line.name.as_str(), line.full.as_str()),
+            ("0123456789ab (unnamed)", "0123456789abcdef0123456789abcdef")
+        );
         assert_eq!(volumes_summary(&all), "2 · 2.6 GB");
     }
 }

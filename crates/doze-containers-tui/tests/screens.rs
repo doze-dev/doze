@@ -1,0 +1,243 @@
+//! Storyboard page 3, boards 7 to 9: details, images and volumes.
+#![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
+mod support;
+
+use doze_containers_client::control::EventKind;
+use doze_containers_tui::{Ask, Cmd, Msg, Screen};
+use ratatui_core::style::Color;
+use support::*;
+
+/// Board tui-07: details. Every row is the container page's fact; what the engine has no source for (who started
+/// it, a docker command to copy) is not drawn, and ages are relative.
+#[test]
+fn board_07_details() {
+    let mut run = opened(awake());
+    run.keys("jd");
+    // Opening it reads the volumes and images for their sizes: stored state, nothing that wakes.
+    assert_eq!(run.asked, [Cmd::Shelf]);
+    run.send(shelf());
+    run.assert_screen(
+        100,
+        "
+ dzc › shop-db-1                                                                      · asleep 2h5m
+ postgres:17 · compose project shop, service db · created 1 day ago
+ Fell asleep 2h5m ago, after 5m with no connection. A connection to its port wakes it.
+
+ address        localhost:5432 held while asleep
+ volume         shop_pgdata → /var/lib/postgresql/data 2.0 GB
+ sleeps         after 5m idle
+ woken          7 times since created
+ last woken by  a connection to :5432, in 702 ms
+ memory         0 now · 64 MB when it last ran
+ image          postgres:17 linux/arm64 · 438 MB
+ health         healthy at last check
+
+ l logs  s shell (wakes it)  e env  i full inspect (json)  esc back",
+    );
+    run.keys("e");
+    run.assert_screen(
+        100,
+        "
+ dzc › shop-db-1                                                                      · asleep 2h5m
+ postgres:17 · compose project shop, service db · created 1 day ago
+
+ POSTGRES_PASSWORD=example
+ PGDATA=/var/lib/postgresql/data
+
+ l logs  s shell (wakes it)  e facts  i full inspect (json)  esc back",
+    );
+    run.keys("i");
+    let json = run.text(100, 12);
+    assert!(json.contains(" {\n   \"id\": \"shop0db01") && json.contains("\"phase\": \"asleep\""));
+    assert!(json.ends_with(" e env  i facts  esc back\n"), "{json}");
+    // j moves down in it; esc goes back to the facts, then to the table.
+    run.keys("jj");
+    assert!(
+        run.text(100, 9)
+            .contains("\n   \"name\": \"shop-db-1\",\n   \"image\"")
+    );
+    run.keys("\x1b");
+    assert!(run.text(100, 9).contains(" address "));
+    // The log opens over it and esc comes back to it; a shell is the same key as in the table.
+    run.keys("l");
+    assert!(run.model.logs.is_some());
+    run.keys("\x1b");
+    assert!(matches!(run.model.screen, Screen::Details { .. }));
+    run.keys("s");
+    assert_eq!(run.asked.last(), Some(&Cmd::Shell(id("shop-db-1"))));
+    run.keys("\x1b");
+    assert_eq!(run.model.screen, Screen::Containers);
+    // A container removed while its details are open: the next key is back at the table.
+    run.keys("d").send(event(EventKind::ContainerRemoved {
+        id: id("shop-db-1"),
+    }));
+    run.keys("e");
+    assert_eq!(run.model.screen, Screen::Containers);
+}
+
+/// Board tui-08: images, reached by `:`. An image built for another machine is marked.
+#[test]
+fn board_08_images_by_colon() {
+    let mut run = opened(awake());
+    run.keys(":im");
+    assert_eq!(
+        run.text(100, 4).lines().nth(1),
+        Some(" :im▏    containers · images · volumes · disk · engine")
+    );
+    run.keys("\n");
+    assert_eq!(run.asked, [Cmd::Shelf]);
+    run.send(shelf());
+    run.assert_screen(
+        100,
+        "
+ dzc › images                                            5 images · 9.8 GB · 1.6 GB used by nothing
+
+   IMAGE              BUILT FOR                 OWN      SHARED   PULLED           USED BY
+   nginx              arm64                     192 MB   0        41 minutes ago   build-tmp, happy_
+   node:22-alpine     arm64                     61 MB    96 MB    2 days ago       shop-web-1
+   postgres:17        arm64                     438 MB   0        2 days ago       shop-db-1
+   legacy/billing:4   amd64 · runs translated   1.2 GB   0        9 days ago       nothing
+   postgres:16        arm64                     438 MB   0        23 days ago      nothing
+
+ ⌫ remove  / filter  : go to  esc back",
+    );
+    run.model.color = true;
+    let t = run.terminal(100, 10);
+    assert_eq!(
+        t.backend().buffer()[(22, 6)].fg,
+        Color::Yellow,
+        "translated is marked"
+    );
+    assert_eq!(t.backend().buffer()[(22, 5)].fg, Color::Reset);
+    run.model.color = false;
+    // The filter narrows by name, platform or user; esc clears it, then leaves.
+    run.keys("/postgres");
+    run.assert_screen(
+        100,
+        "
+ dzc › images                                            5 images · 9.8 GB · 1.6 GB used by nothing
+ /postgres▏                                                                     2 of 5 · esc clears
+   IMAGE         BUILT FOR   OWN      SHARED   PULLED        USED BY
+   postgres:17   arm64       438 MB   0        2 days ago    shop-db-1
+   postgres:16   arm64       438 MB   0        23 days ago   nothing
+
+ ⌫ remove  / filter  : go to  esc back",
+    );
+    run.keys("\x1b\x1b");
+    assert_eq!(run.model.screen, Screen::Containers);
+}
+
+/// Board tui-08's key: ⌫ asks first; anything but y takes the question back and asks the engine for nothing.
+#[test]
+fn board_08_removing_an_image_asks_first() {
+    let mut run = opened(awake());
+    run.keys(":images\n").send(shelf()).keys("G\x7f");
+    assert_eq!(
+        run.model.ask,
+        Some(Ask::Image {
+            id: "postgres:16".into(),
+            name: "postgres:16".into()
+        })
+    );
+    assert!(
+        run.text(100, 6)
+            .ends_with(" Remove postgres:16?   y remove    n no\n")
+    );
+    run.keys("n");
+    assert_eq!((run.model.ask.clone(), run.asked.len()), (None, 1));
+    run.keys("\x7fy");
+    assert_eq!(
+        run.asked.last(),
+        Some(&Cmd::RemoveImage("postgres:16".into()))
+    );
+    assert!(!Cmd::RemoveImage(String::new()).wakes());
+    run.send(Msg::Said("removed postgres:16".into()));
+    assert_eq!(
+        run.text(100, 6).lines().nth(1),
+        Some(" removed postgres:16")
+    );
+    // What the engine refuses is said in the same place, in its words.
+    run.send(Msg::Refused(
+        "conflict: image is being used by running container".into(),
+    ));
+    assert_eq!(
+        run.text(100, 6).lines().nth(1),
+        Some(" conflict: image is being used by running container")
+    );
+}
+
+/// Board tui-09: volumes. One that containers mount is not asked about; an unused one asks for its name, typed.
+#[test]
+fn board_09_volumes() {
+    let mut run = opened(awake());
+    run.keys(":vol\n").send(shelf());
+    run.assert_screen(
+        100,
+        "
+ dzc › volumes                                                                   4 volumes · 2.6 GB
+
+   VOLUME                   SIZE     USED BY
+   a81f00000000 (unnamed)   12 MB    happy_kare
+   cache                    4.0 MB   shop-web-1
+   old_pgdata               614 MB   nothing · last used 23 days ago
+   shop_pgdata              2.0 GB   shop-db-1
+
+ ⌫ remove  / filter  : go to  esc back",
+    );
+    run.asked.clear();
+    run.keys("G\x7f");
+    assert_eq!(run.model.ask, None);
+    assert_eq!(
+        run.text(100, 9).lines().nth(1),
+        Some(" shop_pgdata is mounted by shop-db-1: remove it first")
+    );
+    run.keys("k\x7fold");
+    assert!(
+        run.text(100, 9).ends_with(
+            " A volume is data. This cannot be undone. Type old_pgdata to remove it: old▏\n"
+        ),
+        "{}",
+        run.text(100, 9)
+    );
+    // ⏎ with the wrong word takes the question back; nothing was asked of the engine.
+    run.keys("\n");
+    assert_eq!((run.model.ask.clone(), run.asked.len()), (None, 0));
+    run.keys("\x7fold_pgdatx\x7fa\n");
+    assert_eq!(run.asked, [Cmd::RemoveVolume("old_pgdata".into())]);
+    // Removing a volume needs the VM: while the engine sleeps the question says that it wakes.
+    assert!(run.asked[0].wakes());
+    let mut asleep = opened(asleep());
+    asleep.keys(":volumes\n").send(shelf()).keys("jj\x7f");
+    assert!(asleep.text(120, 9).ends_with(
+        " A volume is data. This cannot be undone. The engine wakes to do it. Type old_pgdata to remove it: ▏\n"
+    ));
+    // An unnamed volume's word is its name as shown.
+    asleep.keys("\x1bg\x7f");
+    assert_eq!(asleep.model.ask, None, "it is mounted: not asked about");
+}
+
+/// Board tui-08's mark, on either machine: the image that runs translated is the one built for the other
+/// architecture, so the words do not depend on where the tests run.
+#[test]
+fn board_08_translated_is_the_other_architecture() {
+    let built_for = |arch: &str| -> Vec<String> {
+        let mut run = opened(awake());
+        run.model.arch = arch.into();
+        run.keys(":images\n").send(shelf());
+        let screen = run.text(100, 10);
+        ["postgres:17", "legacy/billing:4"]
+            .iter()
+            .map(|name| {
+                let row = screen.lines().find(|l| l.contains(name)).unwrap();
+                row.split("   ")
+                    .filter(|w| !w.is_empty())
+                    .nth(1)
+                    .unwrap()
+                    .trim()
+                    .to_owned()
+            })
+            .collect()
+    };
+    assert_eq!(built_for("arm64"), ["arm64", "amd64 · runs translated"]);
+    assert_eq!(built_for("amd64"), ["arm64 · runs translated", "amd64"]);
+}

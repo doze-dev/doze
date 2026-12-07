@@ -9,15 +9,23 @@ use crate::container;
 use crate::format::{bytes, seconds, span};
 use crate::invocation::{Invocation, Os};
 use crate::text::Line;
-use crate::{disk, engine, wake};
+use crate::{disk, engine, list, wake};
 use doze_containers_proto::control::{
     ContainerPhase, ContainerStatsView, ContainerView, DiskView, EngineView, VmPhase, WakeView,
 };
 use doze_display::Tone;
 
 /// How long a finished wake stays in the header, in milliseconds.
+#[path = "top_actions.rs"]
+pub mod actions;
+#[path = "top_details.rs"]
+pub mod details;
+#[path = "top_disk.rs"]
+pub mod disk_view;
 #[path = "top_row.rs"]
 mod row;
+#[path = "top_shelf.rs"]
+pub mod shelf_view;
 #[path = "top_table.rs"]
 mod table;
 
@@ -155,26 +163,7 @@ pub fn summary(
     disk: Option<&DiskView>,
     (os, now_ms): (Os, u64),
 ) -> Line {
-    let n = |phases: &[ContainerPhase]| {
-        containers
-            .iter()
-            .filter(|c| phases.contains(&c.phase))
-            .count()
-    };
-    let mut counts = vec![format!("{} awake", n(&[ContainerPhase::Running]))];
-    for (phases, word) in [
-        (&[ContainerPhase::Waking][..], "waking"),
-        (&[ContainerPhase::Dozing][..], "dozing"),
-        (&[ContainerPhase::Asleep][..], "asleep"),
-        (
-            &[ContainerPhase::Exited, ContainerPhase::Created][..],
-            "stopped",
-        ),
-    ] {
-        if n(phases) > 0 {
-            counts.push(format!("{} {word}", n(phases)));
-        }
-    }
+    let counts = list::counts(containers);
     let l = Line::of(format!(" {}", counts.join(" · ")));
     let gap = "     ";
     let Some(e) = engine else { return l };
@@ -231,12 +220,14 @@ fn key(key: &'static str, does: impl Into<String>) -> Key {
 /// The legend under the table: only the keys that can do something now. With the engine asleep, waking it is
 /// offered in words and nothing that would wake it by accident; with nothing answering (`answering` is false),
 /// trying again; ⏎ on a sleeping container wakes it, by name; on
-/// one that is awake and publishes a port it opens the port.
+/// one that is awake and publishes a port it opens the port. `x` clears the `exited` containers when there are
+/// any and the selected one has nothing to stop.
 #[must_use]
 pub fn legend(
     engine: Option<&EngineView>,
     selected: Option<&ContainerView>,
     answering: bool,
+    exited: usize,
 ) -> Vec<Key> {
     let mut keys = Vec::new();
     let vm = engine.map(|e| e.vm);
@@ -248,7 +239,10 @@ pub fn legend(
     }
     if let (Some(c), Some(_), true) = (selected, engine, answering) {
         match c.phase {
-            ContainerPhase::Asleep => keys.push(key("⏎", format!("wake {}", c.name))),
+            // A sleeper cannot be woken into an engine that could not wake: the key is not offered.
+            ContainerPhase::Asleep if vm != Some(VmPhase::Failed) => {
+                keys.push(key("⏎", format!("wake {}", c.name)));
+            }
             ContainerPhase::Running | ContainerPhase::Dozing
                 if container::ports(c).iter().any(|p| p.host.is_some()) =>
             {
@@ -260,16 +254,64 @@ pub fn legend(
     if selected.is_some() && answering {
         // The kept log is read without waking anything, so it is offered for a sleeper too.
         keys.push(key("l", "logs"));
-        if let Some(does) = selected.and_then(crate::shell::key) {
+        if let Some(does) = selected.and_then(|c| shell_key(c, vm)) {
             keys.push(key("s", does));
         }
+        keys.push(key("d", "details"));
+        match selected {
+            Some(c) if actions::can_stop(c) => keys.push(key("x", "stop")),
+            Some(_) => keys.push(key("⌫", "remove")),
+            None => {}
+        }
+    }
+    // `x` clears the exited ones when the selected one has nothing to stop, and only when there is something to clear.
+    if answering && exited > 0 && !selected.is_some_and(actions::can_stop) {
+        keys.push(key("x", format!("clear {exited} exited")));
+    }
+    if matches!(vm, Some(VmPhase::Failed)) || !answering {
+        keys.push(key("L", "engine log"));
     }
     keys.push(key("/", "filter"));
-    keys.push(key("1…8", "sort"));
+    keys.push(key(":", "go to"));
+    keys.push(key("?", "keys"));
     keys.push(key("q", "quit"));
     keys
 }
 
+/// What `s` does for `c` under an engine in state `vm`: [`crate::shell::key`], but a sleeper has no shell while the
+/// engine could not wake.
+#[must_use]
+pub fn shell_key(c: &ContainerView, vm: Option<VmPhase>) -> Option<String> {
+    let cannot = c.phase == ContainerPhase::Asleep && vm == Some(VmPhase::Failed);
+    crate::shell::key(c).filter(|_| !cannot)
+}
+
+/// The keys a legend gives up, first to last, when the window is too narrow for all of them: the ones a person
+/// finds without being told.
+pub const LEGEND_GIVES_UP: [&str; 4] = ["/", ":", "d", "?"];
+
+/// The key that opens and closes the list of a pull's layers, while a pull is on screen.
+#[must_use]
+pub fn pull_key(open: bool) -> Key {
+    key("p", if open { "hide layers" } else { "pull layers" })
+}
+
+/// A pull seen on the stream, as the line of counts says it after them: its mark and [`crate::pull::Pull::line`].
+#[must_use]
+pub fn pull_line(pull: &crate::pull::Pull) -> Line {
+    let mark = pull.mark();
+    Line::new().span(mark.tone, format!("{} {}", mark.glyph, pull.line()))
+}
+
+/// One layer of a pull, in the list that opens under the line.
+#[must_use]
+pub fn pull_layer(row: &crate::pull::LayerRow) -> Line {
+    Line::new().span(row.tone, format!("   {:<14}{}", row.what, row.state))
+}
+
+#[cfg(test)]
+#[path = "top_screens_tests.rs"]
+mod screens_tests;
 #[cfg(test)]
 #[path = "top_tests.rs"]
 mod tests;

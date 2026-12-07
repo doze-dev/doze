@@ -6,6 +6,9 @@ use crate::msg::{Cmd, Key};
 use doze_containers_view::logs as words;
 use std::collections::VecDeque;
 
+/// The id the engine's own log is read under: no container has it.
+pub(crate) const ENGINE: &str = "";
+
 /// The log screen's state.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Logs {
@@ -123,8 +126,13 @@ pub(crate) fn on_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
         Key::Char('w') => logs.wrapped = !logs.wrapped,
         Key::Char('s') => {
             let name = m.containers.iter().find(|c| c.id == logs.id);
+            let of = if logs.id == ENGINE {
+                "engine"
+            } else {
+                logs.id.as_str()
+            };
             cmds.push(Cmd::SaveLog {
-                file: words::file_name(name.map_or(logs.id.as_str(), |c| c.name.as_str())),
+                file: words::file_name(name.map_or(of, |c| c.name.as_str())),
                 lines: logs.lines.iter().cloned().collect(),
             });
         }

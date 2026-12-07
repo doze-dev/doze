@@ -1,0 +1,132 @@
+//! What a person does from the table of containers (storyboard tui-12 to tui-14): stop one, remove a stopped one
+//! after its question, clear every exited one after one question naming them, put the engine to sleep, read the engine's own log, open the sheet of keys. State and keys
+//! only: the words are the view crate's.
+
+use crate::logs::{ENGINE, Logs};
+use crate::model::{Link, Model};
+use crate::msg::{Cmd, Key};
+use crate::screens::Ask;
+use doze_containers_client::control::{ContainerPhase, VmPhase};
+use doze_containers_view::top::actions;
+
+/// The containers that hold something now, by name: what putting the engine to sleep would stop.
+fn awake(m: &Model) -> Vec<String> {
+    m.containers
+        .iter()
+        .filter(|c| {
+            matches!(
+                c.phase,
+                ContainerPhase::Running | ContainerPhase::Dozing | ContainerPhase::Waking
+            )
+        })
+        .map(|c| c.name.clone())
+        .collect()
+}
+
+/// `x`: stops the selected container, or with nothing there to stop asks before clearing the exited ones.
+fn stop(m: &mut Model, cmds: &mut Vec<Cmd>) {
+    let Some(c) = m.selected().filter(|c| actions::can_stop(c)) else {
+        let ids: Vec<String> = m
+            .containers
+            .iter()
+            .filter(|c| c.phase == ContainerPhase::Exited)
+            .map(|c| c.id.clone())
+            .collect();
+        if !ids.is_empty() {
+            m.ask = Some(Ask::ClearExited { ids });
+        }
+        return;
+    };
+    let id = c.id.clone();
+    if !m.stopping.contains(&id) {
+        m.stopping.push(id.clone());
+        cmds.push(Cmd::Stop(id));
+    }
+}
+
+fn remove(m: &mut Model, cmds: &mut Vec<Cmd>) {
+    let Some(c) = m.selected() else { return };
+    if actions::can_stop(c) {
+        m.refused = Some((actions::stop_first(c), m.now_ms));
+        return;
+    }
+    m.ask = Some(Ask::Container { id: c.id.clone() });
+    // The question says what unnamed volume goes with it: read the volumes (stored state) if they are not known.
+    if !m.shelf.read {
+        cmds.push(Cmd::Shelf);
+    }
+}
+
+/// A key of the table of containers that acts on a container or the engine. Whether it was one.
+pub(crate) fn on_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) -> bool {
+    let answering = m.link == Link::Up;
+    match key {
+        Key::Char('x') if answering => stop(m, cmds),
+        Key::Backspace if answering => remove(m, cmds),
+        // Sleeping the engine stops what is awake: asked first, while anything is.
+        Key::Char('Z') if m.vm() == Some(VmPhase::Awake) => {
+            if awake(m).is_empty() {
+                cmds.push(Cmd::SleepEngine { force: false });
+            } else {
+                m.ask = Some(Ask::SleepEngine);
+            }
+        }
+        // The engine's own log is a file: it reads with the engine asleep, failed or gone.
+        Key::Char('L') => {
+            m.logs = Some(Logs::new(ENGINE));
+            cmds.push(Cmd::EngineLog);
+        }
+        Key::Char('?') => m.sheet = true,
+        _ => return false,
+    }
+    true
+}
+
+/// A key while a question about a container or the engine stands.
+pub(crate) fn on_ask(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
+    let Some(ask) = m.ask.take() else { return };
+    match (ask, key) {
+        (Ask::Container { id }, Key::Char('y' | 'Y')) => {
+            cmds.push(Cmd::Remove { id, volumes: false })
+        }
+        (Ask::Container { id }, Key::Char('v' | 'V')) => {
+            // `v` is a key only when the question offered it: the container has an unnamed volume of its own.
+            let has = m
+                .containers
+                .iter()
+                .find(|c| c.id == id)
+                .is_some_and(|c| actions::own_volumes(c, &m.shelf.volumes).0 > 0);
+            if has {
+                cmds.push(Cmd::Remove { id, volumes: true });
+            }
+        }
+        (Ask::ClearExited { ids }, Key::Char('y' | 'Y')) => {
+            cmds.extend(ids.into_iter().map(|id| Cmd::Remove { id, volumes: false }));
+        }
+        (Ask::SleepEngine, Key::Char('y' | 'Y')) => cmds.push(Cmd::SleepEngine { force: true }),
+        // Any other key takes the question back.
+        _ => {}
+    }
+}
+
+/// The question that stands about a container or the engine, as the last row says it.
+pub(crate) fn question(
+    m: &Model,
+) -> Option<(doze_containers_view::Line, doze_containers_view::Line)> {
+    match m.ask.as_ref()? {
+        Ask::Container { id } => {
+            let c = m.containers.iter().find(|c| c.id == *id)?;
+            Some(actions::remove_question(c, &m.shelf.volumes))
+        }
+        Ask::ClearExited { ids } => {
+            let names: Vec<String> = ids
+                .iter()
+                .filter_map(|id| m.containers.iter().find(|c| c.id == *id))
+                .map(|c| c.name.clone())
+                .collect();
+            Some(actions::clear_question(&names))
+        }
+        Ask::SleepEngine => Some(actions::sleep_question(&awake(m))),
+        _ => None,
+    }
+}
