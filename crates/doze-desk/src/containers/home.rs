@@ -152,9 +152,9 @@ pub fn fill(lib: &mut Library, e: &EngineState, now_ms: u64) {
         String::new()
     };
     lib.containers_day_one = home::day_one(e.engine.as_ref());
-    if lib.stacks.is_empty() && lib.containers.is_empty() {
-        // Day one draws two equal cards; the getting-started steps speak of a stack alone, so they wait until
-        // a stack is opened.
+    if lib.stacks.is_empty() {
+        // The getting-started steps speak of a stack alone. With no stack, Home is two equal cards (day one) or
+        // the containers' side first with the stacks' quiet line under it: the steps wait until a stack is opened.
         lib.steps.clear();
     }
     for st in &mut lib.stacks {

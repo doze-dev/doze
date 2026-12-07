@@ -135,6 +135,10 @@ fn day_one_has_no_stack_only_steps_and_they_come_back_with_a_stack() {
     let day_one = lib(&[], &crate::containers::fixtures::day_one());
     assert!(day_one.steps.is_empty());
     assert!(day_one.containers_day_one.contains("costs 7.9 MB"));
+    assert!(
+        lib(&[], &day()).steps.is_empty(),
+        "a person who only runs containers is not told to open a project"
+    );
     let mut stopped = market();
     stopped.running = false;
     assert_eq!(
