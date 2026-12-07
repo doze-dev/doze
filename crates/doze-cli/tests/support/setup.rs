@@ -239,10 +239,6 @@ fn host_for(sb: &Sandbox) -> FakeHost {
     host
 }
 
-#[cfg(unix)]
-#[path = "engine.rs"]
-mod engine;
-
 /// The containers engine's lines: `@ engine awake` (a scripted engine, tests/fixtures/engine/awake.ndjson, at
 /// {sandbox}/run), `@ link system/var/run/docker.sock /Users/me/.docker/run/docker.sock` (a symbolic link in the
 /// sandbox), `@ privileged-runs` (root's scripts run on the sandbox's files).
@@ -250,13 +246,14 @@ mod engine;
 fn containers(sb: &Sandbox, host: &mut FakeHost, verb: &str, arg: &str) {
     match verb {
         "privileged-runs" => host.run_scripts = true,
-        "engine" => host
-            .keep
-            .borrow_mut()
-            .push(Box::new(engine::FixtureEngine::start(
+        "engine" => host.keep.borrow_mut().push(Box::new(
+            doze_containers_client::fake::FakeEngine::from_file(
                 &sb.root.join("run"),
-                arg,
-            ))),
+                &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join(format!("tests/fixtures/engine/{arg}.ndjson")),
+            )
+            .unwrap(),
+        )),
         _ => {
             let (path, target) = arg.split_once(' ').unwrap();
             let at = sb.root.join(path);
