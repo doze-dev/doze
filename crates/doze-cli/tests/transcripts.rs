@@ -100,8 +100,34 @@ fn normalize(text: &str, sb: &Sandbox) -> String {
         )
         .collect::<Vec<_>>()
         .join("\n");
-    let t = measured(&t);
+    let t = no_engine(&measured(&t));
     if text.ends_with('\n') { t + "\n" } else { t }
+}
+
+/// How an engine that does not answer is started differs by system (Linux installs it; a Mac starts the daemon by
+/// hand, from a path of this machine): its notes and fix read as one fix, `{how the engine is started here}`, so one
+/// text serves both (doze-containers-view's tests hold each system's words).
+fn no_engine(t: &str) -> String {
+    const SAID: &str = "  fix: {how the engine is started here}";
+    let mut out: Vec<&str> = Vec::new();
+    let mut lines = t.lines().peekable();
+    while let Some(l) = lines.next() {
+        let body = l.strip_prefix("  ").unwrap_or("");
+        if body == "the engine is not installed on this Mac, or not activated for this Doze home"
+            && lines.peek().is_some_and(|n| n.ends_with(" install"))
+        {
+            lines.next();
+            out.push(SAID);
+        } else if body == "the engine is not running for this Doze home" {
+            while lines.peek().is_some_and(|n| n.starts_with("  ")) {
+                lines.next();
+            }
+            out.push(SAID);
+        } else {
+            out.push(l);
+        }
+    }
+    out.join("\n")
 }
 
 /// What doctor measured or was handed by the system, said the same on every run: how long the pull took, the free

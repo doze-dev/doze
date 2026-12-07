@@ -81,7 +81,20 @@ pub(crate) fn down(x: &Run<'_, '_>, socket: &std::path::Path, why: &std::io::Err
     } else {
         Down::Missing
     };
-    problem::engine_down(&socket.display().to_string(), &found, Os::here(), x.inv)
+    let daemon = crate::cmd::engine_program(x).map(|p| p.display().to_string());
+    let start = problem::start_engine(
+        Os::here(),
+        daemon.as_deref(),
+        &x.io.home.display().to_string(),
+        x.inv,
+    );
+    problem::engine_down(
+        &socket.display().to_string(),
+        &found,
+        Os::here(),
+        &start,
+        daemon.is_some(),
+    )
 }
 
 /// One connection to the engine.
@@ -97,8 +110,12 @@ impl Conn {
             .map(Conn)
             .map_err(|e| match e {
                 ConnectError::NoEngine { socket, why } => down(x, &socket, &why),
-                ConnectError::Protocol { message, .. } => problem::other_protocol(message, x.inv),
-                e @ ConnectError::Broken(_) => problem::other_protocol(e.to_string(), x.inv),
+                ConnectError::Protocol { message, .. } => {
+                    problem::other_protocol(message, Os::here(), x.inv)
+                }
+                e @ ConnectError::Broken(_) => {
+                    problem::other_protocol(e.to_string(), Os::here(), x.inv)
+                }
             })
     }
 

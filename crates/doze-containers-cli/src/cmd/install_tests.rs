@@ -7,35 +7,68 @@ use doze_containers_view::Invocation;
 use doze_containers_view::problem::codes;
 use std::process::Command;
 
+/// The engine's release as doze-containers' engine-release.yml lists it in its run summary (engine/v0.1.0's names,
+/// PACKAGING.md §11): every file `install` may fetch is one of these, and the sums are `sha256sum`'s lines.
+const RELEASE: [&str; 8] = [
+    "doze-containers-0.1.0-darwin-arm64.tar.gz",
+    "doze-containers-0.1.0-linux-x86_64.tar.gz",
+    "doze-containers-0.1.0-linux-arm64.tar.gz",
+    "doze-containers_0.1.0_amd64.deb",
+    "doze-containers_0.1.0_arm64.deb",
+    "doze-containers-0.1.0-1.x86_64.rpm",
+    "doze-containers-0.1.0-1.aarch64.rpm",
+    "doze-containers.rb",
+];
+
 #[test]
-fn the_release_names_match_what_the_release_job_publishes() {
+fn the_release_names_are_the_engine_releases_own() {
+    let kinds = [
+        Kind::Tarball,
+        Kind::Package(Pm::Deb),
+        Kind::Package(Pm::Rpm),
+    ];
+    for machine in ["x86_64", "aarch64"] {
+        for kind in &kinds {
+            let name = asset(kind, "0.1.0", machine).unwrap();
+            assert!(
+                RELEASE.contains(&name.as_str()),
+                "{name} is not a file of the release"
+            );
+            assert_eq!(kind_of_file(&name).as_ref(), Some(kind), "{name}");
+        }
+    }
     assert_eq!(
-        asset(&Kind::Tarball, "0.4.0", "x86_64").unwrap(),
-        "doze-containers_0.4.0_linux_amd64.tar.gz"
+        asset(&Kind::Tarball, "0.1.0", "x86_64").unwrap(),
+        "doze-containers-0.1.0-linux-x86_64.tar.gz"
     );
     assert_eq!(
-        asset(&Kind::Package(Pm::Deb), "0.4.0", "aarch64").unwrap(),
-        "doze-containers_0.4.0_arm64.deb"
+        asset(&Kind::Tarball, "0.1.0", "aarch64").unwrap(),
+        "doze-containers-0.1.0-linux-arm64.tar.gz"
     );
-    assert_eq!(
-        asset(&Kind::Package(Pm::Rpm), "0.4.0", "aarch64").unwrap(),
-        "doze-containers-0.4.0-1.aarch64.rpm"
-    );
-    assert!(asset(&Kind::Tarball, "0.4.0", "riscv64").is_none());
+    assert_eq!(SUMS, "SHA256SUMS");
+    assert!(asset(&Kind::Tarball, "0.1.0", "riscv64").is_none());
 }
 
 #[test]
 fn a_checksum_line_is_found_by_its_exact_name_in_either_mode() {
-    let a = "a".repeat(64);
+    // SHA256SUMS as the release writes it (`sha256sum -- *`), one line per file, and one in binary mode.
+    let mut sums = String::new();
+    for (i, name) in RELEASE.iter().enumerate() {
+        sums.push_str(&format!("{}  {name}\n", format!("{i:x}").repeat(64)));
+    }
     let b = "B".repeat(64);
-    let sums = format!(
-        "{a}  doze_0.4.0_linux_amd64.tar.gz\n{b} *doze-containers_0.4.0_linux_amd64.tar.gz\nnot a line\n"
+    sums.push_str(&format!(
+        "{b} *other-0.1.0-linux-arm64.tar.gz\nnot a line\n"
+    ));
+    assert_eq!(
+        checksum_for(&sums, "doze-containers-0.1.0-linux-arm64.tar.gz").unwrap(),
+        "2".repeat(64)
     );
     assert_eq!(
-        checksum_for(&sums, "doze-containers_0.4.0_linux_amd64.tar.gz").unwrap(),
+        checksum_for(&sums, "other-0.1.0-linux-arm64.tar.gz").unwrap(),
         "b".repeat(64)
     );
-    assert!(checksum_for(&sums, "linux_amd64.tar.gz").is_none());
+    assert!(checksum_for(&sums, "linux-arm64.tar.gz").is_none());
     assert!(checksum_for("abc  f\n", "f").is_none(), "not a sha256");
 }
 

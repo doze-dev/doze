@@ -86,10 +86,6 @@ impl Host for System {
             Err(root::failed(what, status.code()))
         }
     }
-
-    fn releases(&self, version: &str) -> String {
-        format!("{RELEASES}/engine/v{version}")
-    }
 }
 
 /// Ctrl-C and SIGTERM, from now on: the first raises the flag (the follow ends itself, its last line written), a

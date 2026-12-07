@@ -1,0 +1,13 @@
+{
+  "error": {
+    "code": "machine",
+    "exit": 10,
+    "id": "DZ0410",
+    "message": "the engine at {sandbox}/run/engine.sock speaks control protocol 2 and this client 1: they come from different versions of Doze",
+    "notes": [
+      "start the engine that came with doze containers (on a Mac nothing installs it yet)"
+    ]
+  },
+  "kind": "Error",
+  "schema": "doze/v2"
+}

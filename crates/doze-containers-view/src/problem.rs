@@ -206,9 +206,37 @@ pub enum Down {
     Denied,
 }
 
-/// Nothing answers at `socket`: what was found there and the one fix.
+/// How an engine that does not answer is started, as the fix line says it. On Linux: its install (the socket unit
+/// then starts it on the first connection). On a Mac nothing starts it yet: its activation (launchd) is the adoption
+/// track's, so the fix is the daemon started by hand, from where packaging put it (`daemon`, when it was found
+/// beside this program or in Doze.app), for this Doze home, kept running while idle (by itself it exits after 30 s).
 #[must_use]
-pub fn engine_down(socket: &str, found: &Down, os: Os, inv: &Invocation) -> Problem {
+pub fn start_engine(os: Os, daemon: Option<&str>, home: &str, inv: &Invocation) -> String {
+    match os {
+        Os::Linux => inv.cmd("install"),
+        Os::Mac => format!(
+            "{} --home {home} --idle-exit-secs never &",
+            daemon.unwrap_or("doze-containersd")
+        ),
+    }
+}
+
+/// What is said on a Mac beside the fix: why it is by hand, and where the program is when it was not found.
+fn by_hand(p: Problem, os: Os, daemon_found: bool) -> Problem {
+    if os != Os::Mac {
+        return p;
+    }
+    let p = p.note("nothing starts the engine on a Mac yet (its launchd activation is not built): start it by hand");
+    if daemon_found {
+        p
+    } else {
+        p.note("doze-containersd is in libexec/doze-containers of the download (Homebrew: its keg), or in Doze.app")
+    }
+}
+
+/// Nothing answers at `socket`: what was found there and the one fix (`start`, from [`start_engine`]).
+#[must_use]
+pub fn engine_down(socket: &str, found: &Down, os: Os, start: &str, daemon_found: bool) -> Problem {
     match found {
         Down::Denied => Problem::new(
             codes::ENGINE_DOWN,
@@ -220,30 +248,54 @@ pub fn engine_down(socket: &str, found: &Down, os: Os, inv: &Invocation) -> Prob
         .fix(format!(
             "sudo usermod -aG {SOCKET_GROUP} $USER   then log in again"
         )),
-        Down::Dead(why) => Problem::new(
-            codes::ENGINE_DOWN,
-            format!("no containers engine answers at {socket}"),
+        Down::Dead(why) => by_hand(
+            Problem::new(
+                codes::ENGINE_DOWN,
+                format!("no containers engine answers at {socket}"),
+            )
+            .note(match os {
+                Os::Linux => format!(
+                    "the socket is there but nothing takes the connection ({why}): the engine's activation is not loaded"
+                ),
+                Os::Mac => format!(
+                    "the socket is there but nothing takes the connection ({why}): the engine is not running"
+                ),
+            }),
+            os,
+            daemon_found,
         )
-        .note(format!(
-            "the socket is there but nothing takes the connection ({why}): the engine's activation is not loaded"
-        ))
-        .fix(inv.cmd("install")),
-        Down::Missing => Problem::new(
-            codes::ENGINE_DOWN,
-            format!("no containers engine answers at {socket}"),
+        .fix(start),
+        Down::Missing => by_hand(
+            Problem::new(
+                codes::ENGINE_DOWN,
+                format!("no containers engine answers at {socket}"),
+            )
+            .note(match os {
+                Os::Linux => format!(
+                    "the engine is not installed on {}, or not activated for this Doze home",
+                    os.this_machine()
+                ),
+                Os::Mac => "the engine is not running for this Doze home".to_owned(),
+            }),
+            os,
+            daemon_found,
         )
-        .note(format!(
-            "the engine is not installed on {}, or not activated for this Doze home",
-            os.this_machine()
-        ))
-        .fix(inv.cmd("install")),
+        .fix(start),
     }
 }
 
-/// What answers on the socket is not this protocol: `message` is the client's sentence.
+/// What answers on the socket is not this protocol: `message` is the client's sentence. On Linux the fix is the
+/// install of this program's engine; a Mac has no install command yet, so it is said in words.
 #[must_use]
-pub fn other_protocol(message: impl Into<String>, inv: &Invocation) -> Problem {
-    Problem::new(codes::ENGINE_PROTOCOL, message).fix(inv.cmd("install"))
+pub fn other_protocol(message: impl Into<String>, os: Os, inv: &Invocation) -> Problem {
+    let p = Problem::new(codes::ENGINE_PROTOCOL, message);
+    match os {
+        Os::Linux => p.fix(inv.cmd("install")),
+        Os::Mac => p.note(format!(
+            "start the engine that came with {} (on a Mac nothing installs it yet)",
+            inv.program()
+        )),
+    }
 }
 
 /// The engine answered `op` with a payload of another kind.
@@ -334,98 +386,5 @@ pub fn windows(inv: &Invocation) -> Problem {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_published_numbers_never_move() {
-        let got: Vec<(u8, &str)> = [
-            Exit::Failed,
-            Exit::Usage,
-            Exit::NotFound,
-            Exit::NeedsConfirmation,
-            Exit::Machine,
-            Exit::Partial,
-            Exit::Interrupted,
-        ]
-        .iter()
-        .map(|e| (e.code(), e.kind()))
-        .collect();
-        assert_eq!(
-            got,
-            [
-                (1, "failed"),
-                (2, "usage"),
-                (4, "not_found"),
-                (9, "needs_confirmation"),
-                (10, "machine"),
-                (11, "partial"),
-                (130, "interrupted"),
-            ]
-        );
-        assert_eq!(
-            (codes::ENGINE_DOWN.id, codes::ENGINE_DOWN.exit),
-            ("DZ0409", 10)
-        );
-        assert_eq!(codes::CONTAINERS_RUNNING.exit, 9);
-        assert!(codes::NOT_ALL_CHECKED.partial());
-    }
-
-    /// Board cli-02: the one first-run trap on Linux names its fix.
-    #[test]
-    fn a_socket_that_is_not_yours_names_the_group_and_the_fix() {
-        let p = engine_down(
-            "/run/doze-containers/docker.sock",
-            &Down::Denied,
-            Os::Linux,
-            &Invocation::dzc(),
-        );
-        assert_eq!(p.code.id, "DZ0409");
-        assert_eq!(
-            p.message,
-            "the engine's socket is not yours to open: /run/doze-containers/docker.sock"
-        );
-        assert_eq!(
-            p.notes,
-            ["it belongs to the group doze-containers, and you are not in it yet"]
-        );
-        assert_eq!(
-            p.fix.as_deref(),
-            Some("sudo usermod -aG doze-containers $USER   then log in again")
-        );
-    }
-
-    #[test]
-    fn no_engine_names_the_install_of_the_door_that_was_used() {
-        let p = engine_down(
-            "/x/engine.sock",
-            &Down::Missing,
-            Os::Mac,
-            &Invocation::dzc(),
-        );
-        assert_eq!(p.fix.as_deref(), Some("dzc install"));
-        assert!(p.notes[0].contains("this Mac"));
-        let p = engine_down(
-            "/x/engine.sock",
-            &Down::Dead("connection refused".into()),
-            Os::Linux,
-            &Invocation::doze(),
-        );
-        assert_eq!(p.fix.as_deref(), Some("doze containers install"));
-        assert!(p.notes[0].contains("connection refused"));
-    }
-
-    #[test]
-    fn a_fault_keeps_the_engines_words_and_takes_the_cli_class() {
-        let mut f = Fault::new(ErrorCode::NotFound, "no such volume: x");
-        assert_eq!(fault(&f).code.exit, 4);
-        f.code = ErrorCode::WakeFailed;
-        f.hint = Some("free some disk".into());
-        let p = fault(&f);
-        assert_eq!(
-            (p.code.exit, p.fix.as_deref()),
-            (10, Some("free some disk"))
-        );
-        assert_eq!(Problem::declined("nothing changed").code.exit, 1);
-    }
-}
+#[path = "problem_tests.rs"]
+mod tests;

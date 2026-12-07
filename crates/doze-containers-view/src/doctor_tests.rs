@@ -121,8 +121,9 @@ fn what_is_missing_says_its_fix() {
     let down = crate::problem::engine_down(
         "/x/engine.sock",
         &crate::problem::Down::Missing,
-        crate::Os::Mac,
-        &inv,
+        crate::Os::Linux,
+        &crate::problem::start_engine(crate::Os::Linux, None, "/h", &inv),
+        true,
     );
     let row = engine_row(Err(&down), "/x/engine.sock", None, &inv);
     assert_eq!(

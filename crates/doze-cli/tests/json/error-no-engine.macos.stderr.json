@@ -1,0 +1,16 @@
+{
+  "error": {
+    "code": "machine",
+    "exit": 10,
+    "fix": "doze-containersd --home {sandbox}/home --idle-exit-secs never &",
+    "id": "DZ0409",
+    "message": "no containers engine answers at {sandbox}/run/engine.sock",
+    "notes": [
+      "the engine is not running for this Doze home",
+      "nothing starts the engine on a Mac yet (its launchd activation is not built): start it by hand",
+      "doze-containersd is in libexec/doze-containers of the download (Homebrew: its keg), or in Doze.app"
+    ]
+  },
+  "kind": "Error",
+  "schema": "doze/v2"
+}

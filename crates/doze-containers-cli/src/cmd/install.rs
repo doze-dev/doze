@@ -1,6 +1,6 @@
 //! `install [--dry-run] [--from FILE]` and `uninstall` (uninstall.rs) on Linux: the engine this program's release
 //! carries, through the channel the program came by (its package when a package owns it, else the tarball under
-//! /usr/local), checked against the release's `checksums.txt`, installed by one privileged script, with the person
+//! /usr/local), checked against the release's `SHA256SUMS`, installed by one privileged script, with the person
 //! added to the socket's group.
 //!
 //! On macOS the engine comes inside Doze.app or beside the CLI, and its activation (launchd) is not built yet:
@@ -18,7 +18,7 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 
-/// The most `checksums.txt` may be.
+/// The most `SHA256SUMS` may be.
 const SUMS_LIMIT: u64 = 1 << 20;
 /// The most an engine's release file may be.
 const ARCHIVE_LIMIT: u64 = 512 << 20;
@@ -81,16 +81,25 @@ fn in_group(x: &Run<'_, '_>, user: &str) -> bool {
     ask(x, "id", &["-nG", user]).is_some_and(|g| g.split_whitespace().any(|w| w == GROUP))
 }
 
-pub(super) fn not_linux(verb: &str, inv: &Invocation) -> Problem {
+pub(super) fn not_linux(x: &Run<'_, '_>, verb: &str) -> Problem {
+    let daemon = super::doctor::program(x).map(|p| p.display().to_string());
     Problem::new(
         codes::NOT_BUILT,
         format!(
-            "`{}` is for Linux: on a Mac the engine comes with Doze.app or beside doze, and its activation \
-             (launchd) is not built yet",
-            inv.cmd(verb)
+            "`{}` is for Linux: on a Mac the engine comes in doze-containers' download (Homebrew, the tarball) or in \
+             Doze.app, and nothing activates it yet (its launchd activation is not built)",
+            x.inv.cmd(verb)
         ),
     )
-    .fix("until then, start the engine by hand: doze-containersd --home ~/.doze")
+    .fix(format!(
+        "start it by hand: {}",
+        doze_containers_view::problem::start_engine(
+            doze_containers_view::Os::Mac,
+            daemon.as_deref(),
+            &x.io.home.display().to_string(),
+            x.inv,
+        )
+    ))
 }
 
 pub(super) fn done(said: String, shown: Option<String>, fields: serde_json::Value) -> Done {
@@ -155,7 +164,7 @@ fn private_dir() -> Result<PathBuf, Problem> {
 
 pub(crate) fn install(x: &mut Run<'_, '_>, a: &InstallEngine) -> Outcome {
     if !cfg!(target_os = "linux") {
-        return Err(not_linux("install", x.inv));
+        return Err(not_linux(x, "install"));
     }
     let version = x.io.version;
     let now = present(x);
@@ -216,7 +225,7 @@ pub(crate) fn install(x: &mut Run<'_, '_>, a: &InstallEngine) -> Outcome {
     ))
 }
 
-/// The release's file for this machine, downloaded into a private directory and checked against `checksums.txt`.
+/// The release's file for this machine, downloaded into a private directory and checked against `SHA256SUMS`.
 fn fetched(
     x: &Run<'_, '_>,
     a: &InstallEngine,
@@ -244,12 +253,15 @@ fn fetched(
     };
     let base = base(x, version);
     let url = format!("{base}/{name}");
-    let sums = fetch(x, &format!("{base}/checksums.txt"), SUMS_LIMIT)?;
+    let sums = fetch(x, &format!("{base}/{}", plan::SUMS), SUMS_LIMIT)?;
     let sums = String::from_utf8_lossy(&sums);
     let want = plan::checksum_for(&sums, &name).ok_or_else(|| {
         Problem::new(
             codes::ENGINE_CHECKSUM,
-            format!("{base}/checksums.txt does not list {name}: nothing was installed"),
+            format!(
+                "{base}/{} does not list {name}: nothing was installed",
+                plan::SUMS
+            ),
         )
     })?;
     if a.dry_run {
@@ -265,7 +277,8 @@ fn fetched(
         return Err(Problem::new(
             codes::ENGINE_CHECKSUM,
             format!(
-                "{name} does not match checksums.txt (expected {want}, got {got}): nothing was installed"
+                "{name} does not match {} (expected {want}, got {got}): nothing was installed",
+                plan::SUMS
             ),
         ));
     }

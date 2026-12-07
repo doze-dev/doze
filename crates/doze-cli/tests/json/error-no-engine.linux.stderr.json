@@ -6,7 +6,7 @@
     "id": "DZ0409",
     "message": "no containers engine answers at {sandbox}/run/engine.sock",
     "notes": [
-      "the engine is not installed on this Mac, or not activated for this Doze home"
+      "the engine is not installed on this machine, or not activated for this Doze home"
     ]
   },
   "kind": "Error",
