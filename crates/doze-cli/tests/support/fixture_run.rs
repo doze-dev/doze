@@ -5,8 +5,10 @@ use super::{FakeHost, Sandbox, test_key};
 use base64ct::Encoding as _;
 use doze_cli::registry::{self, Base, signed};
 use doze_cli::{Ctx, Host as _, Terminals};
+use std::io::Write;
 use std::path::Path;
-use std::time::Duration;
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::{Duration, Instant};
 
 /// What one in-process run printed and how it ended.
 pub(crate) struct Ran {
@@ -36,7 +38,83 @@ pub(crate) fn run_in(
     cwd: &Path,
     args: &[&str],
 ) -> Ran {
-    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let mut out = Vec::new();
+    let (code, stderr) = run_to(sb, host, term, online, (cwd, args), &mut out);
+    Ran {
+        code,
+        stdout: String::from_utf8_lossy(&out).into_owned(),
+        stderr,
+    }
+}
+
+/// [`run`], printing into `printed` as it goes, so another thread can wait for what it prints
+/// ([`Printed::wait_lines`]); `Ran::stdout` is all of it.
+#[allow(dead_code)]
+pub(crate) fn run_printing(
+    sb: &Sandbox,
+    host: &FakeHost,
+    term: Terminals,
+    online: bool,
+    args: &[&str],
+    printed: &Printed,
+) -> Ran {
+    let mut out = printed.clone();
+    let (code, stderr) = run_to(sb, host, term, online, (&sb.project(), args), &mut out);
+    Ran {
+        code,
+        stdout: printed.text(),
+        stderr,
+    }
+}
+
+/// What a run prints, shared with the threads that wait for it.
+#[derive(Clone, Default)]
+pub(crate) struct Printed(Arc<(Mutex<Vec<u8>>, Condvar)>);
+
+impl Printed {
+    /// Waits until `n` whole lines have been printed, at most `limit`; whether they were.
+    #[allow(dead_code)]
+    pub(crate) fn wait_lines(&self, n: usize, limit: Duration) -> bool {
+        let (buf, printed) = &*self.0;
+        let deadline = Instant::now() + limit;
+        let mut b = buf.lock().unwrap();
+        while b.iter().filter(|c| **c == b'\n').count() < n {
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return false;
+            }
+            b = printed.wait_timeout(b, left).unwrap().0;
+        }
+        true
+    }
+
+    fn text(&self) -> String {
+        String::from_utf8_lossy(&self.0.0.lock().unwrap()).into_owned()
+    }
+}
+
+impl Write for Printed {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        let (buf, printed) = &*self.0;
+        buf.lock().unwrap().extend_from_slice(bytes);
+        printed.notify_all();
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// One in-process run of `args` in the folder `cwd`, printing to `out`: its exit code and what it wrote to stderr.
+fn run_to(
+    sb: &Sandbox,
+    host: &FakeHost,
+    term: Terminals,
+    online: bool,
+    (cwd, args): (&Path, &[&str]),
+    out: &mut dyn Write,
+) -> (u8, String) {
+    let mut err = Vec::new();
     let bases = if online {
         vec![Base::Dir(sb.registry())]
     } else {
@@ -48,7 +126,7 @@ pub(crate) fn run_in(
     .unwrap();
     let mut ctx = Ctx {
         host,
-        out: &mut out,
+        out,
         err: &mut err,
         term,
         home: sb.home(),
@@ -73,11 +151,7 @@ pub(crate) fn run_in(
     if stand_in {
         doze_names::trust_store::fake::take();
     }
-    Ran {
-        code,
-        stdout: String::from_utf8_lossy(&out).into_owned(),
-        stderr: String::from_utf8_lossy(&err).into_owned(),
-    }
+    (code, String::from_utf8_lossy(&err).into_owned())
 }
 
 /// The same sandbox and host through the standalone front door: `dzc <args>` (`doze_containers_cli::main` with

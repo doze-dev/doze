@@ -111,7 +111,8 @@ fn ctrl_c_during_a_verb_exits_130_at_once() {
 }
 
 /// A follow on a stream that never ends stops on Ctrl-C the way a follow is meant to stop: its lines, the end line,
-/// exit 0.
+/// exit 0. Ctrl-C is pressed once the follow has printed its first line, not on a clock: a press that beats the
+/// line (a slow runner) would end the follow before it has anything to show.
 #[test]
 fn ctrl_c_ends_a_follow_cleanly() {
     if !setup::sockets() {
@@ -119,18 +120,22 @@ fn ctrl_c_ends_a_follow_cleanly() {
     }
     let (sb, host, _d) = setup("held");
     let press = host.interrupt.clone();
+    let printed = fixture::Printed::default();
+    let watched = printed.clone();
     let t = std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(300));
+        let seen = watched.wait_lines(1, Duration::from_secs(30));
         press.raise();
+        seen
     });
-    let ran = fixture::run(
+    let ran = fixture::run_printing(
         &sb,
         &host,
         Terminals::default(),
         false,
         &["--json", "logs", "-f", "api"],
+        &printed,
     );
-    t.join().unwrap();
+    assert!(t.join().unwrap(), "no line within 30 s: {}", ran.stdout);
     assert_eq!(ran.code, 0, "{}", ran.stderr);
     let lines: Vec<&str> = ran.stdout.lines().collect();
     assert_eq!(lines.len(), 2, "{}", ran.stdout);
