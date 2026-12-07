@@ -48,6 +48,8 @@ pub(crate) fn stage(root: &mut Root, window: &mut Window, cx: &mut Context<Root>
         Some(
             w @ ("checks" | "engine-log" | "undo" | "adopt" | "default-docker" | "sleep-engine"),
         ) => containers(root, w, window, cx),
+        Some(w) if w.starts_with("remove-volume=") => containers(root, w, window, cx),
+        Some("first-run") => root.first_run_shot(cx),
         // The help sheet over whatever page the shot is on; `help-words` on its glossary; `--query` typed in.
         Some(w @ ("help" | "help-words")) => {
             help(root, w == "help-words", s.query.as_deref(), window, cx)
@@ -198,6 +200,9 @@ fn containers(root: &mut Root, what: &str, window: &mut Window, cx: &mut Context
     let d = match what {
         "adopt" => Some(sheets::adopted(&e, &version)),
         "default-docker" => Some(sheets::default_docker()),
+        w if w.starts_with("remove-volume=") => {
+            sheets::remove_volume(&e, w.trim_start_matches("remove-volume="))
+        }
         _ => sheets::sleep_engine(&e),
     };
     if let Some(d) = d {

@@ -11,6 +11,7 @@ mod clock;
 mod containers;
 #[cfg(all(test, feature = "capture"))]
 mod containers_tests;
+mod first_run;
 #[cfg(all(test, feature = "capture"))]
 mod help_tests;
 mod history;
@@ -28,6 +29,7 @@ mod pages_tests;
 mod pick;
 #[cfg(all(test, feature = "capture"))]
 mod reopen_tests;
+mod status;
 mod tasks;
 #[cfg(all(test, feature = "capture"))]
 mod tests;
@@ -92,6 +94,8 @@ pub(crate) struct Root {
     pub(crate) pages: pages::Pages,
     /// The sidebar and foot the root drew beside a page inside a stack (see `inside::chrome`).
     chrome: Option<(Vec<doze_desk::page::side::Side>, String)>,
+    /// The status line at the foot of every page.
+    status: status::Status,
 }
 
 impl Root {
@@ -159,8 +163,10 @@ impl Root {
             tasks: tasks::Tasks::default(),
             pages: pages::Pages::new(facts.clone(), fixture),
             chrome: None,
+            status: status::Status::default(),
         };
         root.rebuild_attention(cx);
+        root.status_tick(cx);
         root.follow_use(window, cx);
         root.hear(&acts, window, cx);
         // A fixture or a link names the stack; else the page the window last showed, when Settings › General's
@@ -220,6 +226,7 @@ impl Root {
                 }
             }
         }
+        self.status_tick(cx);
         self.wind(cx);
     }
 
@@ -230,6 +237,7 @@ impl Root {
 
     pub(super) fn refresh_shown(&mut self, cx: &mut Context<Self>) {
         self.refresh_tabs(cx);
+        self.status_tick(cx);
         match &self.screen {
             Screen::Library => self.library.update(cx, |l, cx| l.refresh(cx)),
             Screen::Empty(_) => cx.notify(),
@@ -397,7 +405,9 @@ impl Render for Root {
             .size_full()
             .child(titlebar::titlebar(&t, self, cx))
             .children(self.away_el(cx))
-            .child(div().flex().flex_1().min_h_0().child(page));
+            .children(self.first_run_el(cx))
+            .child(div().flex().flex_1().min_h_0().child(page))
+            .child(self.status_el(cx));
         div()
             .relative()
             .size_full()

@@ -211,11 +211,24 @@ pub(super) fn start(shared: &Arc<Shared>, socket: &Path) {
     }
 }
 
-/// One operation on a connection of its own.
-pub(super) fn ask(socket: &Path, op: Op) -> Result<(), String> {
+/// One operation on a connection of its own. A volume removed sends no event: what the engine keeps is read
+/// again on the same connection, so the Volumes page and the disk figures follow.
+pub(super) fn ask(shared: &Shared, socket: &Path, op: Op) -> Result<(), String> {
     let (name, version) = who();
+    let restock = matches!(op, Op::VolumeRemove { .. });
     let mut c = Client::connect_as(socket, name, version).map_err(|e| e.to_string())?;
-    c.call(op).map(|_| ()).map_err(|f| f.message)
+    c.call(op).map_err(|f| f.message)?;
+    let mut fresh = EngineState::default();
+    if restock && stock(&mut c, &mut fresh).is_ok() {
+        let mut state = lock(&shared.engine);
+        state.images = fresh.images;
+        state.volumes = fresh.volumes;
+        state.disk = fresh.disk;
+        state.dry_run = fresh.dry_run;
+        drop(state);
+        tell(shared);
+    }
+    Ok(())
 }
 
 /// The last `tail` lines `container` wrote, from the log the engine keeps (`container.logs` without follow: it

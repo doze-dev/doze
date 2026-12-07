@@ -113,6 +113,9 @@ impl Root {
                 sheets::VERB_CLEAR | sheets::VERB_REMOVE => this.containers.update(cx, |c, cx| {
                     c.ask_each(doze_desk::containers::Ask::Remove, &targets, cx);
                 }),
+                sheets::VERB_REMOVE_VOLUME => this.containers.update(cx, |c, cx| {
+                    c.ask_each(doze_desk::containers::Ask::RemoveVolume, &targets, cx);
+                }),
                 _ => {}
             }
         })

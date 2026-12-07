@@ -9,6 +9,7 @@
 //! `events` and `stats` streams), none of which wakes anything.
 
 mod ask;
+pub mod first_run;
 pub mod fixtures;
 mod home;
 pub mod live;
@@ -18,6 +19,7 @@ mod needs;
 pub mod palette;
 pub mod sheets;
 mod state;
+pub mod status;
 mod tab;
 #[cfg(unix)]
 pub mod tools;

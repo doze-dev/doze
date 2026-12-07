@@ -342,8 +342,14 @@ pub fn log(name: &str) -> Vec<String> {
 #[must_use]
 pub fn docker() -> super::tools::DockerCard {
     use doze_containers_view::default::Decision;
+    super::tools::docker_card(&docker_facts(), Decision::Take { leftover: None })
+}
+
+/// The facts behind the board's Docker card.
+#[must_use]
+pub fn docker_facts() -> doze_containers_view::docker::Docker {
     use doze_containers_view::docker::{ContextState, DefaultSocket, Docker, Holder};
-    let d = Docker {
+    Docker {
         host: "unix:///Users/you/.doze/containers/run/docker.sock".into(),
         context: ContextState::Absent,
         default_socket: DefaultSocket {
@@ -357,6 +363,5 @@ pub fn docker() -> super::tools::DockerCard {
         install_cli: None,
         env_host: None,
         current_context: None,
-    };
-    super::tools::docker_card(&d, Decision::Take { leftover: None })
+    }
 }

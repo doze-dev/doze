@@ -101,14 +101,39 @@ pub(super) fn images(
     out
 }
 
-const VOLUME_COLS: [(&str, Option<f32>); 3] = [
+const VOLUME_COLS: [(&str, Option<f32>); 4] = [
     ("Volume", None),
     ("Size", Some(100.)),
     ("Used by", Some(220.)),
+    ("", Some(96.)),
 ];
 
-/// The Volumes page: the same table, name, size and what uses it.
-pub(super) fn volumes(t: &Tokens, summary: &str, rows: &[VolumeLine]) -> impl IntoElement {
+/// "Remove…" on a volume's row: the question that asks for its name, typed.
+fn remove(t: &Tokens, name: &str, cx: &mut Context<ContainersView>) -> AnyElement {
+    let who = name.to_owned();
+    div()
+        .id(gpui::SharedString::from(format!("ct-vol-{name}")))
+        .flex()
+        .justify_end()
+        .child(
+            button(t, "ct-vol-remove", "Remove…", "", false).on_click(cx.listener(
+                move |v, _, _, cx| {
+                    if let Some(d) = doze_desk::containers::sheets::remove_volume(&v.state, &who) {
+                        cx.emit(super::ContainersEvent::Ask(Box::new(d)));
+                    }
+                },
+            )),
+        )
+        .into_any_element()
+}
+
+/// The Volumes page: the same table, name, size and what uses it, and "Remove…" on each row.
+pub(super) fn volumes(
+    t: &Tokens,
+    summary: &str,
+    rows: &[VolumeLine],
+    cx: &mut Context<ContainersView>,
+) -> impl IntoElement {
     let widths: Vec<Option<f32>> = VOLUME_COLS.iter().map(|c| c.1).collect();
     let rows = rows
         .iter()
@@ -117,6 +142,7 @@ pub(super) fn volumes(t: &Tokens, summary: &str, rows: &[VolumeLine]) -> impl In
                 mono(r.name.clone(), ty::SM_UP, t.bright).into_any_element(),
                 figure(t, &r.size, false),
                 used_by(t, &r.used_by),
+                remove(t, &r.name, cx),
             ];
             parts::table_row(t, cells.into_iter().zip(widths.iter().copied()).collect())
         })

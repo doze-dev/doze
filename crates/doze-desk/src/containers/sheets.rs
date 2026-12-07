@@ -7,7 +7,7 @@ use doze_containers_view::engine::{StopVerb, stop_ask};
 use doze_containers_view::{container, format};
 
 use super::state::EngineState;
-use crate::act::{Button, Dialog, Kv, Span};
+use crate::act::{Button, Dialog, Fact, Kv, Span};
 
 /// "Use Doze": point the machine's default Docker socket here (track P1 builds what it does).
 pub const VERB_DEFAULT: &str = "containers-default";
@@ -19,6 +19,71 @@ pub const VERB_REMOVE: &str = "containers-remove";
 pub const VERB_CLEAR: &str = "containers-clear";
 /// "Show them": the Containers tab.
 pub const VERB_SHOW: &str = "containers-show";
+/// "Remove `<volume>`": `volume.remove` on the one target, after its name was typed.
+pub const VERB_REMOVE_VOLUME: &str = "containers-remove-volume";
+
+/// "Remove…" on a Volumes row: a volume is data, so its name is typed first (as a reset asks), and Cancel is the
+/// default. One that a container mounts is not offered for removal: the dialog says which and closes. Nothing
+/// when the engine holds no such volume.
+#[must_use]
+pub fn remove_volume(e: &EngineState, name: &str) -> Option<Dialog> {
+    let v = e.volumes.iter().find(|v| v.name == name)?;
+    let size = format::bytes(v.bytes);
+    if !v.used_by.is_empty() {
+        let mut d = dialog(
+            "containers-volume-used",
+            &format!("{name} is in use"),
+            &format!(
+                "{} mounts it, and it holds {size}. Remove {} first; the volume stays until then.",
+                v.used_by.join(", "),
+                if v.used_by.len() == 1 { "it" } else { "them" }
+            ),
+            Vec::new(),
+            Button::cancel(),
+        );
+        d.buttons = vec![Button {
+            label: "Close".to_owned(),
+            ..Button::cancel()
+        }];
+        d.default = 0;
+        return Some(d);
+    }
+    Some(Dialog {
+        kind: "containers-volume".to_owned(),
+        needed: true,
+        danger: true,
+        title: format!("remove {name} · this deletes data"),
+        sentence: vec![Span::plain(format!(
+            "The volume and the {size} in it go for good. No container mounts it now."
+        ))],
+        facts: vec![Fact {
+            k: "deletes".to_owned(),
+            spans: vec![
+                Span {
+                    text: name.to_owned(),
+                    strong: true,
+                    mono: true,
+                },
+                Span::plain(format!(" · {size}")),
+            ],
+            tone: "text".to_owned(),
+        }],
+        type_name: name.to_owned(),
+        buttons: vec![
+            Button {
+                danger: true,
+                ..Button::run(format!("Remove {name}"), VERB_REMOVE_VOLUME, &[name])
+            },
+            Button::cancel(),
+        ],
+        default: 1,
+        foot: vec![
+            "Type the volume's name to remove it. Cancel is the default button.".to_owned(),
+            format!("From a terminal: docker volume rm {name}"),
+        ],
+        ..Dialog::default()
+    })
+}
 
 fn kv(k: &str, v: impl Into<String>, mono: bool) -> Kv {
     Kv {
@@ -206,6 +271,32 @@ mod tests {
         assert_eq!(clear_label(&e).as_deref(), Some("Clear 1 exited"));
         assert_eq!(d.buttons[1].targets, [e.containers[0].name.clone()]);
         assert_eq!(d.rows[0].v, e.containers[0].name);
+    }
+
+    #[test]
+    fn removing_a_volume_asks_for_its_name_and_one_in_use_is_not_offered() {
+        let e = day();
+        let d = remove_volume(&e, "scratch").unwrap();
+        assert_eq!(d.type_name, "scratch");
+        assert!(d.danger);
+        assert_eq!(d.default, 1, "Cancel is the default");
+        assert_eq!(d.buttons[0].verb, VERB_REMOVE_VOLUME);
+        assert_eq!(d.buttons[0].targets, ["scratch"]);
+        assert_eq!(d.facts[0].k, "deletes");
+        assert_eq!(d.facts[0].spans[1].text, " · 12 MB");
+        let used = remove_volume(&e, "blog_pgdata").unwrap();
+        assert!(used.type_name.is_empty());
+        assert_eq!(used.title, "blog_pgdata is in use");
+        assert!(
+            used.sentence[0]
+                .text
+                .starts_with("blog-db-1 mounts it, and it holds 2.0 GB.")
+        );
+        assert!(
+            used.buttons.iter().all(|b| b.verb.is_empty()),
+            "nothing to run"
+        );
+        assert_eq!(remove_volume(&e, "nope"), None);
     }
 
     #[test]

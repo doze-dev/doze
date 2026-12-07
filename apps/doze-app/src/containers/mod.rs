@@ -333,7 +333,7 @@ impl Render for ContainersView {
             Shown::List(p) => list::page(&t, self, &p, cx).into_any_element(),
             Shown::Page(p) => page::page(&t, self, &p, cx).into_any_element(),
             Shown::Images(p) => shelf::images(&t, &p, cx).into_any_element(),
-            Shown::Volumes(s, rows) => shelf::volumes(&t, &s, &rows).into_any_element(),
+            Shown::Volumes(s, rows) => shelf::volumes(&t, &s, &rows, cx).into_any_element(),
             Shown::Engine(p) => engine::page(&t, self, p.as_deref(), cx).into_any_element(),
         };
         div()
