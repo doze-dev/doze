@@ -125,6 +125,7 @@ impl Root {
                 LibraryEvent::Open(k) => this.go(Screen::Stack(k.clone()), window, cx),
                 LibraryEvent::Say(s) => this.say(s.clone(), cx),
                 LibraryEvent::Containers => this.open_containers(window, cx),
+                LibraryEvent::FirstRun(a) => this.first_act(*a, window, cx),
             },
         )
         .detach();
@@ -405,7 +406,6 @@ impl Render for Root {
             .size_full()
             .child(titlebar::titlebar(&t, self, cx))
             .children(self.away_el(cx))
-            .children(self.first_run_el(cx))
             .child(div().flex().flex_1().min_h_0().child(page))
             .child(self.status_el(cx));
         div()

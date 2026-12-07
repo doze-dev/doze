@@ -82,8 +82,16 @@ fn step(title: &'static str, state: State, detail: impl Into<String>) -> Step {
 
 fn cli(cli: Option<&Path>) -> Step {
     let title = "Find Doze's command line";
+    // The app itself is not the command line a terminal types: only a `doze` (Doze.app's link beside the app,
+    // or a stand-in named so) counts as found.
+    let named = |p: &&Path| p.file_stem().is_some_and(|s| s == "doze");
     match cli {
-        Some(p) => step(title, State::Done, p.display().to_string()),
+        Some(p) if named(&p) => step(title, State::Done, p.display().to_string()),
+        Some(_) => step(
+            title,
+            State::Failed,
+            "no doze beside the app: Doze.app carries one, this build does not",
+        ),
         None => step(
             title,
             State::Failed,
@@ -179,6 +187,17 @@ mod tests {
         use State::{Done, NotBuilt, Working};
         assert_eq!(states(&v), [Done, Working, Working, NotBuilt, NotBuilt]);
         assert_eq!(v[3].detail, "not built yet");
+        let app = steps(Seen {
+            cli: Some(Path::new("/x/target/debug/doze-app")),
+            engine: &e,
+            docker: None,
+        });
+        assert_eq!(
+            app[0].state,
+            State::Failed,
+            "the app's own binary is not the CLI"
+        );
+        assert!(app[0].detail.starts_with("no doze beside the app"));
         assert!(v.iter().all(|s| s.offer.is_none()));
         assert!(!finished(&v));
     }
@@ -205,6 +224,7 @@ mod tests {
             engine: &e,
             docker: Some(&d),
         });
+        assert_eq!(v[0].detail, "/x/doze");
         assert_eq!(v[1].state, State::Done);
         assert!(v[1].detail.contains("was not woken"), "{}", v[1].detail);
         assert_eq!(v[2].state, State::Failed);

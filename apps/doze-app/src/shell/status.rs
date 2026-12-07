@@ -2,8 +2,9 @@
 //! containers engine, how many containers run, and where docker points, calm or amber with one thing to do.
 //!
 //! It costs nothing a window at rest would notice. The app's figures are read (`doze_os::usage`, a syscall or two)
-//! at the line's refresh, and only while the window is in use and [`OWN_EVERY`] has passed: a window glanced at
-//! keeps its last figures, so its own CPU never draws a frame. Where docker points is read off the UI thread, when
+//! when the window opens and again a second later (a rate needs two readings), then at the line's refresh only
+//! while the window is in use and [`OWN_EVERY`] has passed: a window glanced at keeps its last figures, so its own
+//! CPU never draws a frame. Where docker points is read off the UI thread, when
 //! the window opens and then at most once per [`DOCKER_EVERY`] of use; it runs no program.
 
 use std::time::{Duration, Instant};
@@ -19,6 +20,9 @@ use crate::theme::{tokens, ty};
 
 /// The least time between two readings of the app's own figures.
 const OWN_EVERY: Duration = Duration::from_secs(5);
+/// The second reading after the first, so the line says the CPU soon after the window opens (one reading has no
+/// rate).
+const SECOND_LOOK: Duration = Duration::from_secs(1);
 /// The least time between two readings of where docker points.
 const DOCKER_EVERY: Duration = Duration::from_secs(60);
 
@@ -39,11 +43,12 @@ pub(crate) struct Status {
 
 impl Status {
     /// Reads the app's figures again if it is time.
-    fn sample(&mut self) {
+    fn sample(&mut self, force: bool) {
         let now = Instant::now();
-        if self
-            .last
-            .is_some_and(|(at, _)| now.duration_since(at) < OWN_EVERY)
+        if !force
+            && self
+                .last
+                .is_some_and(|(at, _)| now.duration_since(at) < OWN_EVERY)
         {
             return;
         }
@@ -66,8 +71,11 @@ impl Root {
         if self.status.last.is_none() && crate::prefs::first_run_due() {
             self.status.first = Some(super::first_run::First::look());
         }
-        if in_use || self.status.last.is_none() {
-            self.status.sample();
+        if self.status.last.is_none() {
+            self.status.sample(true);
+            self.second_look(cx);
+        } else if in_use {
+            self.status.sample(false);
         }
         let due = self
             .status
@@ -83,11 +91,26 @@ impl Root {
             self.status.docker.as_ref(),
             self.hub.now_ms(),
         );
-        let steps = self.first_steps();
-        if line != self.status.line || steps {
+        self.first_steps(cx);
+        if line != self.status.line {
             self.status.line = line;
             cx.notify();
         }
+    }
+
+    /// The CPU's first rate, a moment after the first reading. Not under test: a test's clock is not the CPU's.
+    fn second_look(&mut self, cx: &mut Context<Self>) {
+        if cfg!(test) {
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(SECOND_LOOK).await;
+            let _ = this.update(cx, |r, cx| {
+                r.status.sample(true);
+                r.status_tick(cx);
+            });
+        })
+        .detach();
     }
 
     #[cfg(unix)]

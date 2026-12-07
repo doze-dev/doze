@@ -52,7 +52,7 @@ pub fn remove_volume(e: &EngineState, name: &str) -> Option<Dialog> {
         kind: "containers-volume".to_owned(),
         needed: true,
         danger: true,
-        title: format!("remove {name} · this deletes data"),
+        title: format!("Remove {name}? This deletes data"),
         sentence: vec![Span::plain(format!(
             "The volume and the {size} in it go for good. No container mounts it now."
         ))],
@@ -77,10 +77,7 @@ pub fn remove_volume(e: &EngineState, name: &str) -> Option<Dialog> {
             Button::cancel(),
         ],
         default: 1,
-        foot: vec![
-            "Type the volume's name to remove it. Cancel is the default button.".to_owned(),
-            format!("From a terminal: docker volume rm {name}"),
-        ],
+        foot: vec![format!("From a terminal: docker volume rm {name}")],
         ..Dialog::default()
     })
 }
@@ -278,6 +275,8 @@ mod tests {
         let e = day();
         let d = remove_volume(&e, "scratch").unwrap();
         assert_eq!(d.type_name, "scratch");
+        assert_eq!(d.title, "Remove scratch? This deletes data");
+        assert_eq!(d.foot, ["From a terminal: docker volume rm scratch"]);
         assert!(d.danger);
         assert_eq!(d.default, 1, "Cancel is the default");
         assert_eq!(d.buttons[0].verb, VERB_REMOVE_VOLUME);
