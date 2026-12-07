@@ -16,8 +16,8 @@
 //! Not covered: the separate A and AAAA queries of RFC 8305 section 3 (getaddrinfo answers once, with both), and a
 //! path that connects and then drops large packets (an MTU black hole), which only the request's own timeout catches.
 //!
-//! Built in both clients, so its tests run in every build; only the in-process one (`tls`) dials with it (curl races
-//! the families itself).
+//! No dependencies and no network in its tests: the dial is a parameter, and the tests pass one that stands in for a
+//! network. It began in doze-fetch (`http/eyeballs.rs`) and moved here whole when the container engine needed it too.
 
 use std::fmt;
 use std::io;
@@ -26,23 +26,23 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 /// How long one attempt has before the next starts beside it: RFC 8305's recommended Connection Attempt Delay.
-pub(super) const ATTEMPT_DELAY: Duration = Duration::from_millis(250);
+pub const ATTEMPT_DELAY: Duration = Duration::from_millis(250);
 
 /// Opens one connection to an address within a time; the tests swap it for one that stands in for a network.
-pub(super) type Dial = fn(SocketAddr, Duration) -> io::Result<TcpStream>;
+pub type Dial = fn(SocketAddr, Duration) -> io::Result<TcpStream>;
 
 /// The real dial.
-pub(super) fn dial(addr: SocketAddr, within: Duration) -> io::Result<TcpStream> {
+pub fn dial(addr: SocketAddr, within: Duration) -> io::Result<TcpStream> {
     TcpStream::connect_timeout(&addr, within)
 }
 
 /// Every address tried, in the order tried, and how each ended: what a person reads when none connected.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct Tried(pub(super) Vec<(SocketAddr, Ended)>);
+pub struct Tried(pub Vec<(SocketAddr, Ended)>);
 
 /// How one attempt ended, short of connecting.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum Ended {
+pub enum Ended {
     /// Nothing came back before the deadline (the packets were dropped).
     Silent,
     /// The host said no.
@@ -92,7 +92,7 @@ impl std::error::Error for Tried {}
 
 /// The order to try `addrs` in (RFC 8305 section 4): the families alternate, starting with the first address's,
 /// each family keeping the system's order.
-pub(super) fn interleave(addrs: &[SocketAddr]) -> Vec<SocketAddr> {
+pub fn interleave(addrs: &[SocketAddr]) -> Vec<SocketAddr> {
     let first_v6 = addrs.first().is_some_and(SocketAddr::is_ipv6);
     let (mut first, mut second): (Vec<SocketAddr>, Vec<SocketAddr>) =
         addrs.iter().partition(|a| a.is_ipv6() == first_v6);
@@ -155,7 +155,7 @@ impl Board {
 
 /// Races connections to `addrs` (see the module), starting one every `delay`, all done by `within`; the first to
 /// open, or every address and how it ended.
-pub(super) fn race(
+pub fn race(
     addrs: &[SocketAddr],
     within: Duration,
     delay: Duration,
