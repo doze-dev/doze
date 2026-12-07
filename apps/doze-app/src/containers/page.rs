@@ -194,13 +194,7 @@ pub(super) fn page(
         .children(right);
     let body = match v.tab {
         PageTab::Overview => overview(t, v, p, cx),
-        PageTab::Logs => card(t)
-            .child(heading(
-                t,
-                "Logs",
-                Some("the log the engine keeps · reading it wakes nothing"),
-            ))
-            .child(log_lines(t, v, &name, None)),
+        PageTab::Logs => super::logs::tab(t, v, &name, cx),
         PageTab::Shell => shell(t, p, cx),
         PageTab::Inspect => inspect(t, v, &name),
     };

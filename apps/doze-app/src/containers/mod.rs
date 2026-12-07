@@ -8,6 +8,7 @@
 
 mod engine;
 mod list;
+mod logs;
 mod page;
 mod parts;
 mod shelf;
@@ -108,6 +109,9 @@ pub(crate) struct ContainersView {
     pub(crate) log: Option<(String, Result<Vec<String>, String>)>,
     /// Containers to remove once the Undo bar has gone, and which round of it this is.
     pub(crate) pending: Option<(u64, Vec<String>)>,
+    /// The Logs tab's find box (made when the tab first shows) and its level filter.
+    pub(crate) log_find: Option<gpui::Entity<gpui_component::input::InputState>>,
+    pub(crate) log_level: doze_desk::containers::logs::Level,
     pub(crate) focus: FocusHandle,
 }
 
@@ -135,6 +139,8 @@ impl ContainersView {
             running: None,
             log: None,
             pending: None,
+            log_find: None,
+            log_level: doze_desk::containers::logs::Level::All,
             focus: cx.focus_handle(),
         };
         v.refresh(cx);
@@ -304,7 +310,10 @@ impl ContainersView {
 }
 
 impl Render for ContainersView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.tab == PageTab::Logs && self.open.is_some() {
+            self.ensure_find(window, cx);
+        }
         let t = tokens(cx);
         let body = match self.shown.clone() {
             Shown::List(p) => list::page(&t, self, &p, cx).into_any_element(),
