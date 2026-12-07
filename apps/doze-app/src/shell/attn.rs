@@ -133,6 +133,8 @@ pub(crate) struct Machine {
     pub(crate) left: (usize, usize),
     /// This app can ask for the administrator's password, so a part not in place offers Set up (Repair).
     pub(crate) repairable: bool,
+    /// The containers engine's items (broken, then worth doing), in the same words a stack's get.
+    pub(crate) containers: Vec<Item>,
 }
 
 pub(crate) fn items_now(
@@ -175,6 +177,7 @@ pub(crate) fn items_now(
         m.left.0,
         m.left.1,
     ));
+    out.extend(m.containers.iter().cloned());
     out
 }
 
@@ -246,6 +249,7 @@ impl Root {
             checking,
             left,
             repairable: doze_os::privilege::admin_supported(),
+            containers: doze_desk::containers::items(&self.hub.engine(), self.hub.now_ms()),
         };
         self.build_items(stacks, failed, machine, now, cx);
     }

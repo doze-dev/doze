@@ -301,7 +301,10 @@ impl DialogView {
         let at = i == self.c.at;
         let on = self.c.enabled(i);
         let focus = self.focus(t);
-        let (bg, border, fg) = if b.danger {
+        // A button that waits for the typed name is drawn as an outline in the dim ink: a faded red read as enabled.
+        let (bg, border, fg) = if !on {
+            (t.panel, t.line2, t.dim)
+        } else if b.danger {
             (t.bad, t.bad, t.ink)
         } else if b.primary {
             (t.accent, t.accent, t.ink)
@@ -315,7 +318,7 @@ impl DialogView {
         } else {
             ""
         };
-        let key_c = if b.danger || b.primary {
+        let key_c = if on && (b.danger || b.primary) {
             alpha(t.ink, 0.7)
         } else {
             t.dim
@@ -349,7 +352,6 @@ impl DialogView {
                     focus
                 })])
             })
-            .when(!on, |d| d.opacity(0.6))
             .when(on, |d| d.cursor_pointer())
             .child(s(&b.label))
             .when(!key.is_empty(), |d| {

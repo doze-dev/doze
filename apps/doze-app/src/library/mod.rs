@@ -5,6 +5,7 @@
 //! The switch, the menu and the keys act through `crate::act` (M2): a busy row says what it is doing.
 
 mod act;
+pub(crate) mod first;
 pub(crate) mod menu;
 mod parts;
 mod rows;
@@ -39,6 +40,8 @@ pub(crate) enum LibraryEvent {
     Containers,
     /// Say this at the foot for a moment.
     Say(String),
+    /// A button on the first-run checklist.
+    FirstRun(first::Act),
 }
 
 /// The Library page.
@@ -61,6 +64,8 @@ pub(crate) struct LibraryView {
     pub(crate) repairing: bool,
     /// Where doze is, for the PATH part (read once).
     at: Option<doze_desk::settings::DozeAt>,
+    /// The first-run checklist's steps, while it shows (the window keeps it; see `shell::first_run`).
+    pub(crate) first: Vec<doze_desk::containers::first_run::Step>,
     pub(crate) focus: FocusHandle,
 }
 
@@ -97,6 +102,7 @@ impl LibraryView {
             repairable: false,
             repairing: false,
             at: None,
+            first: Vec::new(),
             focus: cx.focus_handle(),
         };
         v.refresh(cx);
@@ -249,9 +255,14 @@ impl LibraryView {
     }
 }
 
-impl Render for LibraryView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let t = tokens(cx);
+impl LibraryView {
+    /// The page's scroll: the first-run checklist, the getting-started steps, the sections, what else runs.
+    fn body(
+        &mut self,
+        t: &crate::theme::Tokens,
+        cx: &mut Context<Self>,
+    ) -> gpui::Stateful<gpui::Div> {
+        let t = *t;
         let empty = self.lib.stacks.is_empty() && self.lib.containers.is_empty();
         let mut body = div()
             .id("library-scroll")
@@ -261,6 +272,9 @@ impl Render for LibraryView {
             .min_h_0()
             .overflow_y_scroll()
             .pb(px(16.));
+        if !self.first.is_empty() {
+            body = body.child(first::card(&t, &self.first, cx));
+        }
         if !self.lib.steps.is_empty() {
             body = body.child(parts::steps(&t, &self.lib.steps, cx));
         }
@@ -273,6 +287,14 @@ impl Render for LibraryView {
         if !self.lib.others.is_empty() {
             body = body.child(parts::others(&t, &self.lib.others));
         }
+        body
+    }
+}
+
+impl Render for LibraryView {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = tokens(cx);
+        let body = self.body(&t, cx);
         let keys = [
             (
                 format!("{}{}", chip_of("Stack above"), chip_of("Stack below")),

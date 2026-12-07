@@ -2,12 +2,12 @@
 //! engine has no operation to set its window yet); Disk; Docker (what `doze containers doctor` says of it, and
 //! the two ways to point docker here); its version, and the checks and its log through the commands' library.
 
-use doze_containers_view::engine::{StopVerb, stop_ask};
+use doze_desk::containers::sheets;
 use doze_desk::containers::tools::Tool;
 use doze_desk::containers::{Ask, EnginePage};
 use gpui::{AnyElement, Context, IntoElement, div, prelude::*, px};
 
-use super::{Confirm, ContainersView, parts};
+use super::{ContainersEvent, ContainersView, parts};
 use crate::instance::ui::{button, card, heading, pill};
 use crate::kit::{dot_tone, flip_copied, mono, s, says_copied};
 use crate::theme::{Tokens, ty};
@@ -113,7 +113,9 @@ fn docker(t: &Tokens, v: &ContainersView, cx: &mut Context<ContainersView>) -> g
     if d.offer_default {
         buttons = buttons.child(
             button(t, "ct-default", "Make Doze the default Docker…", "", false).on_click(
-                cx.listener(|v, _, _, cx| v.say("the default-Docker sheet is not built yet", cx)),
+                cx.listener(|_, _, _, cx| {
+                    cx.emit(ContainersEvent::Ask(Box::new(sheets::default_docker())))
+                }),
             ),
         );
     }
@@ -202,46 +204,6 @@ fn tools(
     out
 }
 
-fn asking(t: &Tokens, v: &ContainersView, cx: &mut Context<ContainersView>) -> gpui::Div {
-    let awake: Vec<String> = v
-        .state
-        .containers
-        .iter()
-        .filter(|c| doze_containers_view::container::is_awake(c))
-        .map(|c| c.name.clone())
-        .collect();
-    let (lines, _) = stop_ask(StopVerb::Sleep, &awake);
-    card(t)
-        .child(
-            div()
-                .font_weight(ty::SEMIBOLD)
-                .text_color(t.bright)
-                .child("Sleep the engine?"),
-        )
-        .children(
-            lines
-                .iter()
-                .map(|l| div().text_size(px(ty::SM_UP)).child(s(&l.plain()))),
-        )
-        .child(
-            div()
-                .flex()
-                .gap(px(8.))
-                .child(
-                    button(t, "ct-sleep-no", "Cancel", "", false).on_click(cx.listener(
-                        |v, _, _, cx| {
-                            v.confirm = None;
-                            cx.notify();
-                        },
-                    )),
-                )
-                .child(
-                    button(t, "ct-sleep-yes", "Stop them and sleep", "", true)
-                        .on_click(cx.listener(|v, _, _, cx| v.ask(Ask::SleepEngine, "", true, cx))),
-                ),
-        )
-}
-
 /// The page; nothing but a line when no engine has answered.
 pub(super) fn page(
     t: &Tokens,
@@ -266,10 +228,10 @@ pub(super) fn page(
         right.push(
             button(t, "ct-engine-verb", word, "", false)
                 .on_click(cx.listener(move |v, _, _, cx| match word {
-                    "Sleep now…" => {
-                        v.confirm = Some(Confirm::Sleep);
-                        cx.notify();
-                    }
+                    "Sleep now…" => match sheets::sleep_engine(&v.state) {
+                        Some(d) => cx.emit(ContainersEvent::Ask(Box::new(d))),
+                        None => v.ask(Ask::SleepEngine, "", false, cx),
+                    },
                     "Sleep now" => v.ask(Ask::SleepEngine, "", false, cx),
                     _ => v.ask(Ask::WakeEngine, "", false, cx),
                 }))
@@ -303,7 +265,6 @@ pub(super) fn page(
         .flex_col()
         .gap(px(14.))
         .child(head)
-        .children((v.confirm == Some(Confirm::Sleep)).then(|| asking(t, v, cx)))
         .child(row(memory(t, p), warm(t, p)))
         .child(row(disk(t, p), docker(t, v, cx)))
         .children(tools(t, v, p, cx))

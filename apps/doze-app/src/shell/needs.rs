@@ -147,6 +147,10 @@ impl Root {
         self.shut_bell(window, cx);
         self.close_alert(&it.id, cx);
         let Some(p) = &it.show else { return };
+        if p.key == doze_desk::containers::KEY {
+            self.show_containers(p.section, &p.instance, window, cx);
+            return;
+        }
         let key = StackKey::new(&p.key);
         match p.page {
             "instance" => self.go(Screen::Instance(key, p.instance.clone()), window, cx),

@@ -78,6 +78,26 @@ pub fn read_docker(home: &Path) -> DockerCard {
     docker_card(&d, decision)
 }
 
+/// This machine, as the status line asks it: its environment, and no program run (no `docker --version`).
+struct Quiet;
+
+impl Host for Quiet {
+    fn var(&self, name: &str) -> Option<String> {
+        std::env::var(name).ok()
+    }
+
+    fn output(&self, _: &Path, _: &[String]) -> io::Result<(i32, Vec<u8>)> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+}
+
+/// Where docker points for the engine under the doze home `home`: what the status line says. It runs no program;
+/// it reads a few files and knocks once on the default socket.
+#[must_use]
+pub fn read_pointing(home: &Path) -> Docker {
+    doze_containers_cli::docker_side(&Quiet, home).0
+}
+
 /// What a button on the Engine page runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tool {

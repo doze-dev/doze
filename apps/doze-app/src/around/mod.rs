@@ -277,7 +277,8 @@ fn follow(cx: &mut App) {
             a.names = (changed, doze_desk::library::Names::read(a.hub.home()));
         }
         let names = &a.names.1;
-        m.follow(&stacks, &a.list, now, &|h| names.url_for(h));
+        let containers = doze_desk::containers::tray::entries(&a.hub.engine(), a.hub.now_ms());
+        m.follow(&stacks, &a.list, now, (&|h| names.url_for(h), containers));
     }
     if a.badge != Some(red) {
         a.badge = Some(red);

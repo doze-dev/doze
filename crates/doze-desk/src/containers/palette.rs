@@ -74,7 +74,13 @@ pub fn rows(e: &EngineState) -> Vec<Row> {
             let tone = container::mark(c).tone;
             commands::of_container(c, e.engine.as_ref())
                 .into_iter()
-                .map(move |cmd| row(&cmd, tone))
+                .map(move |cmd| {
+                    let mut r = row(&cmd, tone);
+                    if cmd.what == What::Open {
+                        r.ports = container::ports(c).iter().filter_map(|p| p.host).collect();
+                    }
+                    r
+                })
         })
         .collect();
     out.extend(
@@ -144,6 +150,22 @@ mod tests {
             (copy.doing.kind, copy.doing.text.as_str()),
             (DoKind::Copy, "localhost:5432")
         );
+        let by_port = filter_rows(all.clone(), "5432");
+        assert_eq!(by_port.len(), 1, "a port finds what publishes it");
+        assert_eq!(by_port[0].label, "Open blog-db-1");
+        // Typed as a verb, the way board 13 types it, the container answers first.
+        let asked = crate::palette::Ask {
+            current: "",
+            inst: "",
+            scope: None,
+            recent: &[],
+            cmds: &[],
+            query: "logs blog-db",
+            now: std::time::UNIX_EPOCH,
+            extra: &all,
+        };
+        let p = crate::palette::palette(&[], &asked);
+        assert_eq!(p.sections[0].rows[0].label, "Logs of blog-db-1");
         let open = filter_rows(all, "open happy").remove(0);
         assert_eq!((open.glyph, open.tone), ("dot", "g"));
         assert!(rows(&EngineState::default()).is_empty());

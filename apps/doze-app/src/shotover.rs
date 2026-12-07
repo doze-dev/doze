@@ -45,6 +45,11 @@ pub(crate) fn stage(root: &mut Root, window: &mut Window, cx: &mut Context<Root>
     }
     match s.over.as_deref() {
         Some("bell") => root.on_bell(&crate::actions::OpenBell, window, cx),
+        Some(
+            w @ ("checks" | "engine-log" | "undo" | "adopt" | "default-docker" | "sleep-engine"),
+        ) => containers(root, w, window, cx),
+        Some(w) if w.starts_with("remove-volume=") => containers(root, w, window, cx),
+        Some("first-run") => root.first_run_shot(cx),
         // The help sheet over whatever page the shot is on; `help-words` on its glossary; `--query` typed in.
         Some(w @ ("help" | "help-words")) => {
             help(root, w == "help-words", s.query.as_deref(), window, cx)
@@ -166,4 +171,41 @@ fn scope_of(stacks: &[doze_desk::StackView], sc: &str) -> Option<doze_desk::pale
         key: st.key.dir().to_string_lossy().into_owned(),
         name,
     })
+}
+
+/// The Containers tab's questions (storyboard app-05, app-14 right, moves 7) over whatever page the shot is on,
+/// or a remove waiting behind its Undo bar.
+fn containers(root: &mut Root, what: &str, window: &mut Window, cx: &mut Context<Root>) {
+    use doze_desk::containers::sheets;
+    if what == "checks" || what == "engine-log" {
+        let tool = if what == "checks" {
+            doze_desk::containers::tools::Tool::Checks
+        } else {
+            doze_desk::containers::tools::Tool::EngineLog
+        };
+        root.containers.update(cx, |c, cx| c.run_tool(tool, cx));
+        return;
+    }
+    if what == "undo" {
+        root.containers
+            .update(cx, |c, cx| c.remove_later(vec!["happy_kare".into()], cx));
+        return;
+    }
+    let e = root.hub().engine();
+    let version = e
+        .engine
+        .as_ref()
+        .map(|v| v.version.clone())
+        .unwrap_or_default();
+    let d = match what {
+        "adopt" => Some(sheets::adopted(&e, &version)),
+        "default-docker" => Some(sheets::default_docker()),
+        w if w.starts_with("remove-volume=") => {
+            sheets::remove_volume(&e, w.trim_start_matches("remove-volume="))
+        }
+        _ => sheets::sleep_engine(&e),
+    };
+    if let Some(d) = d {
+        root.containers_dialog(d, window, cx);
+    }
 }

@@ -48,6 +48,8 @@ pub struct EngineState {
     pub waking_since_ms: Option<u64>,
     /// The last event's number: where a new connection asks to be told from.
     pub seq: Option<u64>,
+    /// Each container's last meters sample (CPU, processes, memory), kept after it sleeps: its last figures.
+    pub meters: Vec<doze_containers_client::control::ContainerStatsView>,
 }
 
 impl EngineState {
@@ -113,6 +115,19 @@ impl EngineState {
     /// A sample of the meters: what each running container holds now. Says whether a figure moved.
     pub fn measured(&mut self, sample: &doze_containers_client::control::StatsView) -> bool {
         let mut changed = false;
+        for s in &sample.containers {
+            match self.meters.iter_mut().find(|m| m.id == s.id) {
+                Some(m) if m != s => {
+                    *m = s.clone();
+                    changed = true;
+                }
+                Some(_) => {}
+                None => {
+                    self.meters.push(s.clone());
+                    changed = true;
+                }
+            }
+        }
         for s in &sample.containers {
             if let Some(c) = self.containers.iter_mut().find(|c| c.id == s.id)
                 && c.memory_bytes != Some(s.memory_bytes)

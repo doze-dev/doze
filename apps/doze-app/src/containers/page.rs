@@ -6,7 +6,7 @@ use doze_containers_view::page::Verb;
 use doze_desk::containers::{Ask, ContainerPage};
 use gpui::{AnyElement, Context, IntoElement, SharedString, div, prelude::*, px};
 
-use super::{Confirm, ContainersView, PageTab, parts};
+use super::{ContainersView, PageTab, parts};
 use crate::instance::ui::{button, card, copy_link, heading, pill};
 use crate::kit::{dot_tone, flip_copied, mono, s, says_copied};
 use crate::theme::{Tokens, ty};
@@ -25,10 +25,7 @@ fn verb(t: &Tokens, v: Verb, name: &str, cx: &mut Context<ContainersView>) -> An
         .on_click(cx.listener(move |c, _, _, cx| match v {
             Verb::Wake | Verb::Start => c.ask(Ask::Start, &name, false, cx),
             Verb::Stop => c.ask(Ask::Stop, &name, false, cx),
-            Verb::Remove => {
-                c.confirm = Some(Confirm::Remove(name.clone()));
-                cx.notify();
-            }
+            Verb::Remove => c.remove_later(vec![name.clone()], cx),
         }))
         .into_any_element()
 }
@@ -109,7 +106,7 @@ fn overview(
         .gap(px(14.))
         .child(col(
             parts::facts(t, "Reach it", &p.reach, cx),
-            parts::facts(t, "Vitals", &p.vitals, cx),
+            parts::facts(t, "Vitals", &p.vitals, cx).children(live(t, v)),
         ))
         .child(col(state, said))
 }
@@ -171,29 +168,6 @@ fn inspect(t: &Tokens, v: &ContainersView, name: &str) -> gpui::Div {
         )
 }
 
-fn asking(t: &Tokens, name: &str, cx: &mut Context<ContainersView>) -> gpui::Div {
-    let (yes, no) = (name.to_owned(), cx.entity().downgrade());
-    card(t)
-        .flex_row()
-        .items_center()
-        .gap(px(12.))
-        .child(div().flex_1().child(s(&format!(
-            "Remove {name}? The container goes; its volumes and image stay."
-        ))))
-        .child(
-            button(t, "ct-remove-no", "Cancel", "", false).on_click(move |_, _, cx| {
-                let _ = no.update(cx, |v, cx| {
-                    v.confirm = None;
-                    cx.notify();
-                });
-            }),
-        )
-        .child(
-            button(t, "ct-remove-yes", "Remove", "", true)
-                .on_click(cx.listener(move |v, _, _, cx| v.ask(Ask::Remove, &yes, true, cx))),
-        )
-}
-
 /// The page.
 pub(super) fn page(
     t: &Tokens,
@@ -220,13 +194,7 @@ pub(super) fn page(
         .children(right);
     let body = match v.tab {
         PageTab::Overview => overview(t, v, p, cx),
-        PageTab::Logs => card(t)
-            .child(heading(
-                t,
-                "Logs",
-                Some("the log the engine keeps · reading it wakes nothing"),
-            ))
-            .child(log_lines(t, v, &name, None)),
+        PageTab::Logs => super::logs::tab(t, v, &name, cx),
         PageTab::Shell => shell(t, p, cx),
         PageTab::Inspect => inspect(t, v, &name),
     };
@@ -236,10 +204,38 @@ pub(super) fn page(
         .gap(px(14.))
         .child(head)
         .child(mono(p.page.sub.clone(), ty::SM, t.dim).mt(px(-8.)))
-        .children(match &v.confirm {
-            Some(Confirm::Remove(n)) if *n == name => Some(asking(t, n, cx)),
-            _ => None,
-        })
         .child(tabs(t, v.tab, cx))
         .child(body)
+}
+
+/// The live tiles (memory, CPU, processes) with their peaks, from the meters sampled while the window shows.
+fn live(t: &Tokens, v: &ContainersView) -> Option<gpui::Div> {
+    if v.live.is_empty() {
+        return None;
+    }
+    Some(
+        div()
+            .flex()
+            .gap(px(10.))
+            .mt(px(4.))
+            .children(v.live.iter().map(|tile| {
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .gap(px(2.))
+                    .px(px(12.))
+                    .py(px(8.))
+                    .rounded(px(8.))
+                    .bg(t.well)
+                    .child(div().text_size(px(ty::XS)).text_color(t.dim).child(tile.k))
+                    .child(mono(tile.now.clone(), ty::MD, t.bright))
+                    .child(
+                        div()
+                            .text_size(px(ty::XS))
+                            .text_color(t.dim)
+                            .child(s(&tile.peak)),
+                    )
+            })),
+    )
 }

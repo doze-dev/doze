@@ -183,6 +183,17 @@ pub(crate) fn hints() -> (bool, bool) {
     (b("dismissed"), b("connected"))
 }
 
+/// The first-run checklist is due: this run has a home (a shot or a bench has none) and it was never put away
+/// (`hints.first_run`).
+pub(crate) fn first_run_due() -> bool {
+    path().is_some()
+        && !load()
+            .get("hints")
+            .and_then(|h| h.get("first_run"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+}
+
 /// Puts the strip away for good (`hints.dismissed`), or notes the first connection seen (`hints.connected`).
 pub(crate) fn save_hint(key: &str) {
     save(|m| {

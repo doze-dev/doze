@@ -238,6 +238,18 @@ pub fn day_one() -> EngineState {
     }
 }
 
+/// The day, with blog-api-1 exited (code 1) and shown with the stopped: "Clear 1 exited", a stopped row.
+#[must_use]
+pub fn stopped() -> EngineState {
+    let mut e = day();
+    if let Some(c) = e.containers.iter_mut().find(|c| c.name == "blog-api-1") {
+        c.phase = ContainerPhase::Exited;
+        c.exit_code = Some(1);
+        c.memory_bytes = None;
+    }
+    e
+}
+
 /// The fixture a shot names (`doze-app shot --engine NAME`).
 #[must_use]
 pub fn named(name: &str) -> Option<EngineState> {
@@ -246,7 +258,8 @@ pub fn named(name: &str) -> Option<EngineState> {
         "evening" => Some(evening()),
         "broken" => Some(broken()),
         "day-one" => Some(day_one()),
-        _ => None,
+        "exited" => Some(stopped()),
+        other => super::moves::named_frame(other, NOW),
     }
 }
 
@@ -293,6 +306,11 @@ fn shelf() -> EngineState {
             "images_bytes": images_mb * MB, "containers_bytes": 310 * MB, "volumes_bytes": 2650 * MB,
             "build_cache_bytes": 1200 * MB, "logs_bytes": 40 * MB, "reclaimable_bytes": 1667 * MB,
         })),
+        meters: read(json!([
+            {"id": format!("{:0<64}", "happykare"), "memory_bytes": 9 * MB, "cpu_usec": 0, "cpu_percent": 0.4, "pids": 3},
+            {"id": format!("{:0<64}", "blogweb1"), "memory_bytes": 118 * MB, "cpu_usec": 0, "cpu_percent": 3.2, "pids": 12},
+        ]))
+        .unwrap_or_default(),
         dry_run: read(json!({
             "dry_run": true, "bytes": 1667 * MB,
             "images": unused.map(|(n, mb)| json!({"digest": digest(n), "bytes": mb * MB})),
@@ -324,8 +342,14 @@ pub fn log(name: &str) -> Vec<String> {
 #[must_use]
 pub fn docker() -> super::tools::DockerCard {
     use doze_containers_view::default::Decision;
+    super::tools::docker_card(&docker_facts(), Decision::Take { leftover: None })
+}
+
+/// The facts behind the board's Docker card.
+#[must_use]
+pub fn docker_facts() -> doze_containers_view::docker::Docker {
     use doze_containers_view::docker::{ContextState, DefaultSocket, Docker, Holder};
-    let d = Docker {
+    Docker {
         host: "unix:///Users/you/.doze/containers/run/docker.sock".into(),
         context: ContextState::Absent,
         default_socket: DefaultSocket {
@@ -339,6 +363,5 @@ pub fn docker() -> super::tools::DockerCard {
         install_cli: None,
         env_host: None,
         current_context: None,
-    };
-    super::tools::docker_card(&d, Decision::Take { leftover: None })
+    }
 }

@@ -60,7 +60,7 @@ pub(super) fn window_with<'a>(
 }
 
 /// What is open over the page.
-fn over(root: &Entity<Root>, vcx: &mut VisualTestContext) -> &'static str {
+pub(super) fn over(root: &Entity<Root>, vcx: &mut VisualTestContext) -> &'static str {
     vcx.update(|_, cx| match &root.read(cx).overlay {
         Some(Overlay::Palette(_)) => "palette",
         Some(Overlay::Help(_)) => "help",

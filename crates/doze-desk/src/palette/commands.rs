@@ -83,10 +83,19 @@ pub fn filter_rows(rows: Vec<Row>, query: &str) -> Vec<Row> {
             hits.push((score, i, r));
         } else if !r.also.is_empty() && words_match(query, r.also) {
             hits.push((1 << 20, i, r));
+        } else if by_port(query, &r.ports) {
+            hits.push((1 << 21, i, r));
         }
     }
     hits.sort_by_key(|h| (h.0, h.1));
     hits.into_iter().map(|h| h.2).collect()
+}
+
+/// The query is a port (or its first digits) that the row publishes.
+pub(crate) fn by_port(query: &str, ports: &[u16]) -> bool {
+    !query.is_empty()
+        && query.bytes().all(|b| b.is_ascii_digit())
+        && ports.iter().any(|p| p.to_string().starts_with(query))
 }
 
 /// Every word of the query starts a word of `also`.

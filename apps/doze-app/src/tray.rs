@@ -87,11 +87,12 @@ fn native(entries: &[Entry], generation: u16, cmds: &mut Vec<Cmd>) -> Vec<MenuEn
 }
 
 /// The menu as data, for the stacks and the list at `now`; with the alert mark and the hover line.
+/// `containers` is the Containers section (`doze_desk::containers::tray::entries`), spliced in after the stacks.
 pub(crate) fn model(
     stacks: &[StackView],
     list: &Attention,
     now: SystemTime,
-    names: &tray::Urls<'_>,
+    (names, containers): (&tray::Urls<'_>, Vec<Entry>),
 ) -> (Vec<Entry>, TrayIcon, String) {
     let mut m = tray::build(stacks, now);
     // The mark is what is red and not put aside, as the bell counts it.
@@ -101,14 +102,16 @@ pub(crate) fn model(
     } else {
         TrayIcon::Calm
     };
-    (tray::menu(&m, list, stacks, names), icon, m.tooltip)
+    let menu = doze_desk::containers::tray::splice(tray::menu(&m, list, stacks, names), containers);
+    (menu, icon, m.tooltip)
 }
 
 impl Menu {
     /// Puts the item in the menu bar. `None` where there is no menu-bar item (Linux, until its milestone).
     pub(crate) fn install(stacks: &[StackView], now: SystemTime) -> Option<(Menu, Receiver<u32>)> {
         let (tx, rx) = async_channel::unbounded();
-        let (entries, icon, tooltip) = model(stacks, &Attention::default(), now, &|_| None);
+        let (entries, icon, tooltip) =
+            model(stacks, &Attention::default(), now, (&|_| None, Vec::new()));
         let mut picks = Picks::default();
         let mut cmds = Vec::new();
         let shown = native(&entries, picks.next(), &mut cmds);
@@ -141,7 +144,7 @@ impl Menu {
         stacks: &[StackView],
         list: &Attention,
         now: SystemTime,
-        names: &tray::Urls<'_>,
+        names: (&tray::Urls<'_>, Vec<Entry>),
     ) {
         let (entries, icon, tooltip) = model(stacks, list, now, names);
         let sig = tray::signature(&entries);
@@ -285,5 +288,30 @@ mod tests {
             _ => None,
         };
         assert_eq!(inner, Some(MenuEntry::item(id_of(3, 1), "Quit", "")));
+    }
+
+    /// Storyboard app-14 (left): the menu gains a Containers section in the stacks' shape, then the engine's line.
+    #[test]
+    fn the_menu_has_a_containers_section_after_the_stacks() {
+        use doze_desk::containers::fixtures::{NOW, day};
+        let section = doze_desk::containers::tray::entries(&day(), NOW);
+        let at = std::time::UNIX_EPOCH + std::time::Duration::from_millis(NOW);
+        let (entries, _, _) = super::model(
+            &[],
+            &doze_desk::attention::Attention::default(),
+            at,
+            (&|_| None, section),
+        );
+        let text = doze_desk::tray::text(&entries);
+        let (h, blog, engine) = (
+            text.find("Containers").unwrap_or(usize::MAX),
+            text.find("blog").unwrap_or(usize::MAX),
+            text.find("Engine awake").unwrap_or(usize::MAX),
+        );
+        assert!(h < blog && blog < engine && engine < usize::MAX, "{text}");
+        assert!(
+            text.find("Quit").unwrap_or(0) > engine,
+            "the menu's own commands stay last: {text}"
+        );
     }
 }

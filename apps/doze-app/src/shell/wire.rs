@@ -40,11 +40,13 @@ impl Root {
         use gpui::{ParentElement as _, Styled as _, div, px};
         let list = matches!(self.screen, super::Screen::Stack(_))
             && self.overview.read(cx).view == crate::overview::View::List;
-        let bottom = match self.screen {
-            super::Screen::Library => 96.,
-            _ if list => 104.,
-            _ => 46.,
-        };
+        // Over the page's own foot, and the status line under it (26 high).
+        let bottom = 26.
+            + match self.screen {
+                super::Screen::Library => 96.,
+                _ if list => 104.,
+                _ => 46.,
+            };
         // Recent opens at the top of the column: the alerts step aside while it is open.
         let alerts = if self.acts.read(cx).recent {
             Vec::new()

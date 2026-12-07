@@ -182,6 +182,26 @@ pub(super) fn page(
         })),
     );
     let mut right = Vec::new();
+    if let Some(label) = doze_desk::containers::sheets::clear_label(&v.state) {
+        let e = cx.entity();
+        right.push(
+            btn(
+                t,
+                "ct-clear-exited",
+                &label,
+                "",
+                Btn::Plain,
+                Some(Box::new(move |_, _, cx| {
+                    e.update(cx, |v, cx| {
+                        if let Some(d) = doze_desk::containers::sheets::clear_exited(&v.state) {
+                            cx.emit(super::ContainersEvent::Ask(Box::new(d)));
+                        }
+                    });
+                })),
+            )
+            .into_any_element(),
+        );
+    }
     if v.all || p.hidden > 0 {
         right.push(toggle.into_any_element());
     }

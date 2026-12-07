@@ -1,0 +1,157 @@
+//! The status line at the foot of every page (owner, 2026-12-07, after Kiri): what the app itself costs, the
+//! containers engine's state, how many containers run, and where `docker` points. Calm when docker reaches Doze;
+//! amber, with the reason and one thing to do, when it does not.
+//!
+//! The app's own figures are read by the caller (`doze_os::usage`) at the line's refresh and never faster; the
+//! Docker facts are read off the UI thread (`tools::read_pointing`), rarely: they change when a person changes
+//! them. Nothing here wakes the engine.
+
+use doze_containers_client::control::ContainerPhase;
+use doze_containers_view::docker::{Docker, Holder, Pointed};
+use doze_containers_view::machine;
+use doze_display as words;
+
+use super::home::dot;
+use super::state::{EngineState, Reach};
+
+/// What the app costs now.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Own {
+    /// Its memory footprint, when the system says.
+    pub bytes: Option<u64>,
+    /// Its CPU since the last reading, in percent of one core; nothing on the first reading.
+    pub cpu: Option<f64>,
+}
+
+/// The one thing the amber part offers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fix {
+    /// The Engine page, whose Docker card points docker here (the shell line, the default socket).
+    PointHere,
+}
+
+impl Fix {
+    /// Its label.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Fix::PointHere => "Show how",
+        }
+    }
+}
+
+/// Where docker points, said.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DockerSaid {
+    /// It reaches Doze: drawn calm. Otherwise amber.
+    pub calm: bool,
+    /// `docker → Doze`, `docker points at Colima`.
+    pub text: String,
+    /// What to do, when amber.
+    pub fix: Option<Fix>,
+}
+
+/// The line.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct StatusLine {
+    /// `Doze 142 MB · 0.3% CPU`.
+    pub own: String,
+    /// The engine's dot (`g`, `z`, `b`, `r`) and words (`engine awake 41m`); nothing before it was looked for.
+    pub engine: Option<(&'static str, String)>,
+    /// `3 of 5 running`; nothing when the engine holds no container.
+    pub running: String,
+    /// Where docker points; nothing when no engine answers (there is nothing to point at) or before it was read.
+    pub docker: Option<DockerSaid>,
+}
+
+/// A share of a core as the line writes it: `0.3%` under ten, `14%` above.
+fn cpu(p: f64) -> String {
+    let p = if p.is_finite() { p.max(0.0) } else { 0.0 };
+    if p < 10.0 {
+        format!("{p:.1}%")
+    } else {
+        format!("{p:.0}%")
+    }
+}
+
+fn own(o: Own) -> String {
+    let mut parts = vec!["Doze".to_owned()];
+    if let Some(b) = o.bytes {
+        parts.push(words::mb(i64::try_from(b).unwrap_or(i64::MAX)));
+    }
+    let mut out = parts.join(" ");
+    if let Some(p) = o.cpu {
+        out.push_str(&format!(" · {} CPU", cpu(p)));
+    }
+    out
+}
+
+fn engine(e: &EngineState, now_ms: u64) -> Option<(&'static str, String)> {
+    if let Some(v) = &e.engine {
+        let said = machine::pill(v, now_ms);
+        let lost = if e.reach == Reach::Lost {
+            " · not answering"
+        } else {
+            ""
+        };
+        return Some((dot(said.mark.tone), format!("engine {}{lost}", said.text)));
+    }
+    match e.reach {
+        Reach::NoEngine | Reach::Lost => Some(("z", "no containers engine running".to_owned())),
+        Reach::Unknown | Reach::Connected => None,
+    }
+}
+
+fn running(e: &EngineState) -> String {
+    let all = e.containers.len();
+    if all == 0 {
+        return String::new();
+    }
+    let up = e
+        .containers
+        .iter()
+        .filter(|c| !matches!(c.phase, ContainerPhase::Exited | ContainerPhase::Created))
+        .count();
+    format!("{up} of {all} running")
+}
+
+/// Where docker points, in the line's words.
+#[must_use]
+pub fn docker(d: &Docker) -> DockerSaid {
+    let calm = |text: &str| DockerSaid {
+        calm: true,
+        text: text.to_owned(),
+        fix: None,
+    };
+    let amber = |text: String| DockerSaid {
+        calm: false,
+        text,
+        fix: Some(Fix::PointHere),
+    };
+    if d.cli.is_none() {
+        return amber("no docker on your PATH (Doze brings none)".to_owned());
+    }
+    match d.pointed() {
+        Pointed::Shell | Pointed::Context | Pointed::DefaultSocket => calm("docker → Doze"),
+        Pointed::No => match d.default_socket.holder {
+            Holder::None | Holder::Doze => amber("docker is not pointed at Doze".to_owned()),
+            h => amber(format!("docker points at {}", h.name())),
+        },
+    }
+}
+
+/// The line, as of `now_ms`.
+#[must_use]
+pub fn line(o: Own, e: &EngineState, d: Option<&Docker>, now_ms: u64) -> StatusLine {
+    let answers = e.engine.is_some();
+    StatusLine {
+        own: own(o),
+        engine: engine(e, now_ms),
+        running: running(e),
+        docker: d.filter(|_| answers).map(docker),
+    }
+}
+
+#[cfg(test)]
+#[path = "status_tests.rs"]
+mod tests;

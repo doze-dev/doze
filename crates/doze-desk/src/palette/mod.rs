@@ -91,6 +91,9 @@ pub struct Row {
     /// The words a row is found by besides its label.
     #[serde(skip)]
     pub also: &'static str,
+    /// The ports it publishes or listens on: typing a port finds it (`5432`).
+    #[serde(skip)]
+    pub ports: Vec<u16>,
 }
 
 impl Row {
@@ -264,10 +267,12 @@ pub fn palette(stacks: &[StackView], ask: &Ask<'_>) -> Palette {
     let verb = verbs::alias(first);
     if let Some(s) = find::by_object(&ordered, ask.current, verb, rest.trim(), ask.now) {
         p.sections = s;
+        with_containers(&mut p, ask, query);
         return p;
     }
     if VERBS.contains(&verb) {
         p.sections = verbs::for_verb(&ordered, verb, rest.trim(), ask.now);
+        with_containers(&mut p, ask, query);
         if p.sections.is_empty() {
             p.nothing = Some(verbs::nothing(&ordered, verb, rest.trim(), ask.now));
         }
@@ -285,6 +290,31 @@ pub fn palette(stacks: &[StackView], ask: &Ask<'_>) -> Palette {
         p.nothing = Some(verbs::nothing(&ordered, "", query, ask.now));
     }
     p
+}
+
+/// A verb typed (`logs blog-db`) answers for containers too: their rows that match go first in the first section,
+/// so a container answers the verbs a module does.
+fn with_containers(p: &mut Palette, ask: &Ask<'_>, query: &str) {
+    let rows: Vec<Row> = ask
+        .extra
+        .iter()
+        .filter(|r| r.doing.stack_key == crate::containers::KEY)
+        .cloned()
+        .collect();
+    let hits = filter_rows(rows, query);
+    if hits.is_empty() {
+        return;
+    }
+    match p.sections.first_mut() {
+        Some(s) => {
+            let rest = std::mem::take(&mut s.rows);
+            s.rows = hits.into_iter().chain(rest).collect();
+        }
+        None => p.sections.push(Section {
+            title: "Containers".into(),
+            rows: hits,
+        }),
+    }
 }
 
 /// A service as the palette reads it: the words' instance, and the two wire fields the words leave out.

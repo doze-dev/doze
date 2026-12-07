@@ -81,6 +81,7 @@ fn op(ask: Ask, target: &str, force: bool) -> Op {
             dry_run: false,
             volumes: false,
         },
+        Ask::RemoveVolume => Op::VolumeRemove { name: container },
     }
 }
 
@@ -116,7 +117,7 @@ impl Hub {
         let socket = self.engine_socket()?;
         let op = op(ask, target, force);
         #[cfg(unix)]
-        return socket::ask(socket, op);
+        return socket::ask(&self.shared, socket, op);
         #[cfg(not(unix))]
         {
             let _ = (socket, op);
@@ -159,6 +160,20 @@ impl Hub {
             EngineSource::Fixed(_) => crate::containers::fixtures::docker(),
             EngineSource::Off | EngineSource::Socket(_) => {
                 crate::containers::tools::read_docker(&self.shared.o.home)
+            }
+        }
+    }
+
+    /// Where docker points, for the status line: read from this machine without running a program (call it off
+    /// the UI thread). A fixed state answers with the board's; no engine source, with nothing.
+    #[cfg(unix)]
+    #[must_use]
+    pub fn docker_pointing(&self) -> Option<doze_containers_view::docker::Docker> {
+        match &self.shared.o.engine {
+            EngineSource::Fixed(_) => Some(crate::containers::fixtures::docker_facts()),
+            EngineSource::Off => None,
+            EngineSource::Socket(_) => {
+                Some(crate::containers::tools::read_pointing(&self.shared.o.home))
             }
         }
     }

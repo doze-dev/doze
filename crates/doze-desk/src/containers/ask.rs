@@ -16,17 +16,20 @@ pub enum Ask {
     SleepEngine,
     /// `disk.reclaim`: remove the images nothing uses.
     Clean,
+    /// `volume.remove`: a volume's data goes, once its name was typed.
+    RemoveVolume,
 }
 
 impl Ask {
     /// Every ask.
-    pub const ALL: [Ask; 6] = [
+    pub const ALL: [Ask; 7] = [
         Ask::Start,
         Ask::Stop,
         Ask::Remove,
         Ask::WakeEngine,
         Ask::SleepEngine,
         Ask::Clean,
+        Ask::RemoveVolume,
     ];
 
     /// Its word.
@@ -39,6 +42,7 @@ impl Ask {
             Ask::WakeEngine => "wake-engine",
             Ask::SleepEngine => "sleep-engine",
             Ask::Clean => "clean",
+            Ask::RemoveVolume => "remove-volume",
         }
     }
 
