@@ -182,9 +182,9 @@ fn every_phase_has_its_word_mark_and_dockers_word() {
     assert!(!is_awake(&container("a", ContainerPhase::Asleep)));
 }
 
-/// The address is ports for a container outside a stack, even one that has a name; inside a stack, its name.
+/// The address is the container's `.doze` name when it has one, in a stack or not; else its ports.
 #[test]
-fn the_address_is_ports_outside_a_stack_and_the_name_inside_one() {
+fn the_address_is_the_name_when_there_is_one_and_else_the_ports() {
     let mut c = container("web", ContainerPhase::Running);
     assert_eq!(address(&c), "-");
     publish(&mut c, 8080, 80);
@@ -194,8 +194,10 @@ fn the_address_is_ports_outside_a_stack_and_the_name_inside_one() {
         container_port: 443,
         protocol: Protocol::Tcp,
     });
-    c.hostname = Some("web.shop.doze".into());
     assert_eq!(address(&c), "8080→80, →443");
+    c.hostname = Some("web.containers.doze".into());
+    assert_eq!(address(&c), "web.containers.doze");
+    c.hostname = Some("web.shop.doze".into());
     c.stack = Some("shop".into());
     assert_eq!(address(&c), "web.shop.doze");
 }
