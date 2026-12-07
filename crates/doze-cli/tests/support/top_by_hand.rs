@@ -7,7 +7,8 @@ use std::time::{Duration, Instant};
 /// DOZE_TOP_FRAMES=<file> cargo test -p doze-cli --test containers_top real -- --ignored`. It opens the view,
 /// keeps each screen as it stood, presses `w` (the person choosing to wake; without the engine's kernel that
 /// fails, honestly), reads the engine's log and the engine screen, and leaves. `DOZE_TOP_REAL_KEYS` replaces the
-/// keys pressed after the first screen: each word is typed, then a second passes and the screen is kept.
+/// keys pressed after the first screen: each word is typed, then for a second (four after `w`)
+/// every screen that stands is kept; a word `WAIT<n>` presses nothing for n seconds.
 #[test]
 #[ignore = "needs a running engine: see the comment"]
 fn real_engine_by_hand() {
@@ -21,13 +22,31 @@ fn real_engine_by_hand() {
     let keys = std::env::var("DOZE_TOP_REAL_KEYS")
         .unwrap_or_else(|_| "w L ESC :engineRET :diskRET :imagesRET :volumesRET ? ESC".into());
     for word in keys.split_whitespace() {
-        let typed = word
-            .replace("ESC", "\x1b")
-            .replace("RET", "\r")
-            .replace("DEL", "\x7f");
+        // `WAIT<n>`: n seconds with no key (to watch the engine go to sleep on its own).
+        let (typed, secs) = match word.strip_prefix("WAIT") {
+            Some(secs) => (String::new(), secs.parse().unwrap()),
+            None => (
+                word.replace("ESC", "\x1b")
+                    .replace("RET", "\r")
+                    .replace("DEL", "\x7f"),
+                if word == "w" { 4 } else { 1 },
+            ),
+        };
+        let pressed = Instant::now();
         top.press(typed.as_bytes());
-        std::thread::sleep(Duration::from_secs(if word == "w" { 4 } else { 1 }));
-        frame(&top, word);
+        // Every screen that stood while it waited, so a wake is kept frame by frame.
+        let mut last = String::new();
+        while pressed.elapsed() < Duration::from_secs(secs) {
+            let now = top.sees();
+            if now != last {
+                frame(
+                    &top,
+                    &format!("{word} +{} ms", pressed.elapsed().as_millis()),
+                );
+                last = now;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
     }
     top.press(b"\x1b\x1bq");
     let (code, _) = top.ended();
