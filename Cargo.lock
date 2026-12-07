@@ -2197,6 +2197,7 @@ name = "doze-names"
 version = "0.0.0"
 dependencies = [
  "bytes",
+ "doze-containers-proto",
  "doze-os",
  "getrandom 0.3.4",
  "hex",

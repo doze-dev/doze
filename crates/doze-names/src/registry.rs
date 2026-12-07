@@ -53,6 +53,11 @@ pub struct Entry {
     /// address, though nothing holds it. 0 for a held name.
     #[serde(default, skip_serializing_if = "is_zero_u64")]
     pub parked: u64,
+    /// A unix socket that wakes what serves this name (the containers engine's control socket). Whoever answers a
+    /// lookup of the name says so on it, without waiting ([`crate::prewake`]), so a sleeping VM starts booting while
+    /// the client is still to connect. Empty: nothing to wake.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub wake: String,
     /// Fields this build does not know, written by a newer program of the same format, kept and written back. Go
     /// dropped them on every rewrite; that is how an older doze-aws once erased `ports` and every connection to the
     /// name was refused (`heal` in Go exists to repair it).
@@ -224,13 +229,17 @@ impl Registry {
     /// The address a host resolves to on this machine, or `None`. Answers for every peer's names, not only this
     /// process's: that is what lets any program serve the whole zone. A parked name resolves too.
     pub fn resolve(&self, host: &str) -> Option<Ipv4Addr> {
+        self.resolve_entry(host).and_then(|e| e.addr())
+    }
+
+    /// The entry a lookup of `host` answers from ([`Registry::resolve`]'s), parked names included.
+    pub fn resolve_entry(&self, host: &str) -> Option<Entry> {
         let m = self.entries();
-        let e = if in_zone(host) {
+        if in_zone(host) {
             zone_owner(&m, host).map(|(e, _)| e)
         } else {
             crate::domains::lookup_domain(&m, host).map(|(e, _)| e)
-        };
-        e.and_then(|e| e.addr())
+        }
     }
 
     /// Parks this process's names in the zone, for a stack that is stopping: each keeps resolving to its address for

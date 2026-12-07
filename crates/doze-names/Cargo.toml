@@ -75,6 +75,8 @@ setup = ["netd", "dep:privesc"]
 fake-store = ["serve"]
 
 [dev-dependencies]
+# The pre-wake hello is the containers control protocol's first line (`prewake.rs`): its test reads it with that protocol.
+doze-containers-proto = { path = "../doze-containers-proto" }
 tokio = { version = "1.54", features = ["net", "rt", "rt-multi-thread", "time", "sync", "macros", "test-util"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["tls12"] }
 rustls = { version = "0.23", default-features = false, features = ["std", "tls12", "ring"] }
