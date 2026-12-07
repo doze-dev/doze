@@ -1,0 +1,58 @@
+#![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
+use super::*;
+use crate::attention::attention_of;
+use crate::containers::fixtures::{NOW, broken};
+use std::collections::BTreeMap;
+
+/// Storyboard app-12.
+#[test]
+fn the_engines_notices_are_bell_items_with_the_engines_fixes() {
+    let e = broken();
+    let a = attention_of(items_on(&e, "arm64", Os::Mac, NOW), &BTreeMap::new());
+    assert_eq!((a.red, a.yellow), (4, 1));
+    let said: Vec<String> = a
+        .items
+        .iter()
+        .map(|i| {
+            let fixes: Vec<&str> = i.fixes.iter().map(|f| f.label.as_str()).collect();
+            let stack = if i.stack.is_empty() {
+                String::new()
+            } else {
+                format!(" · {}", i.stack)
+            };
+            format!("{}{stack} | {} | {}", i.title, i.detail, fixes.join(", "))
+        })
+        .collect();
+    assert_eq!(
+        said,
+        [
+            "Pulling legacy/billing:5 failed | the registry wants a login; the engine only pulls public images | Dismiss",
+            "The containers engine could not wake | at boot: the data folder is not on an APFS disk | Engine log, Try again",
+            "search did not start · market | port 7700 is taken by pid 812 (meilisearch, started outside doze) | Start",
+            "blog-api-1 keeps exiting | exit code 1, 3 times in 40 s · last line: \"DATABASE_URL is not set\" | Logs, Stop",
+            "5.1 GB of images nothing uses | 2 images, the oldest pulled 23 days ago | See the list, Clean up",
+        ]
+    );
+    let exiting = &a.items[3];
+    assert_eq!(exiting.instance, "blog-api-1");
+    let stop = &exiting.fixes[1];
+    assert_eq!(
+        (stop.kind, stop.verb, stop.text.as_str()),
+        (FixKind::Engine, "stop", "blog-api-1")
+    );
+    assert_eq!(Ask::of(stop.verb), Some(Ask::Stop));
+    assert_eq!(exiting.show.as_ref().unwrap().section, "logs");
+    let again = &a.items[1].fixes[1];
+    assert_eq!((again.verb, again.primary), ("wake-engine", true));
+    assert_eq!(a.items[4].fixes[1].verb, "clean");
+    assert!(!a.items[4].red);
+}
+
+#[test]
+fn every_ask_has_a_word_that_reads_back() {
+    for a in Ask::ALL {
+        assert_eq!(Ask::of(a.word()), Some(a));
+    }
+    assert_eq!(Ask::of("sleep"), None);
+    assert!(items(&EngineState::default(), NOW).is_empty());
+}

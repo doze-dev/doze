@@ -1,0 +1,219 @@
+//! The engine hub's socket side (Unix: the engine's control socket is a Unix socket): following its events,
+//! sampling its meters, and one ask on a connection of its own.
+
+use std::path::Path;
+use std::sync::{Arc, Weak};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use doze_containers_client::control::{Answer, Event, EventKind, Op, PullProgress};
+use doze_containers_client::{Client, Fault};
+
+use super::now_ms;
+use crate::changed::{Changed, Parts};
+use crate::coalesce::Input;
+use crate::containers::{EngineState, Reach};
+use crate::hub::Shared;
+use crate::stack::lock;
+
+/// The wait before the first redial, doubled up to [`REDIAL_MAX`].
+const REDIAL: Duration = Duration::from_secs(1);
+/// The longest wait between redials: an engine that is not installed costs one failed `connect` this often.
+const REDIAL_MAX: Duration = Duration::from_secs(30);
+/// How often the meters are sampled while a window shows, in milliseconds.
+const STATS_EVERY_MS: u32 = 2000;
+
+fn who() -> (&'static str, &'static str) {
+    ("app", env!("CARGO_PKG_VERSION"))
+}
+
+fn connect(socket: &Path) -> Option<Client> {
+    let (name, version) = who();
+    Client::connect_as(socket, name, version).ok()
+}
+
+/// What the engine keeps, read whole: the lists a new connection starts from. None of these wakes anything.
+fn snapshot(c: &mut Client, state: &mut EngineState, now_ms: u64) -> Result<(), Fault> {
+    if let Answer::Engine(v) = c.call(Op::EngineStatus)? {
+        state.engine = None;
+        state.set_engine(v, now_ms);
+    }
+    if let Answer::Containers(list) = c.call(Op::ContainerList)? {
+        state.containers = list;
+    }
+    stock(c, state)
+}
+
+/// The images, the volumes and the disk: read again when a pull ends or a container goes.
+fn stock(c: &mut Client, state: &mut EngineState) -> Result<(), Fault> {
+    if let Answer::Images(list) = c.call(Op::ImageList)? {
+        state.images = list;
+    }
+    if let Answer::Volumes(list) = c.call(Op::VolumeList)? {
+        state.volumes = list;
+    }
+    if let Answer::Disk(d) = c.call(Op::DiskUsage)? {
+        state.disk = Some(d);
+    }
+    let dry = Op::DiskReclaim {
+        dry_run: true,
+        volumes: false,
+    };
+    if let Answer::Reclaimed(r) = c.call(dry)? {
+        state.dry_run = Some(r);
+    }
+    Ok(())
+}
+
+fn changes_stock(e: &Event) -> bool {
+    matches!(
+        e.kind,
+        EventKind::Pull(PullProgress::Ready(_)) | EventKind::ContainerRemoved { .. }
+    )
+}
+
+/// One connection's life: the lists, then every event until the engine goes or the hub does.
+fn follow(weak: &Weak<Shared>, socket: &Path) -> bool {
+    let (Some(mut events), Some(mut asks)) = (connect(socket), connect(socket)) else {
+        return false;
+    };
+    {
+        let Some(shared) = weak.upgrade() else {
+            return true;
+        };
+        let mut state = lock(&shared.engine);
+        let at = now_ms(&shared);
+        if snapshot(&mut asks, &mut state, at).is_err() {
+            return false;
+        }
+        state.reach = Reach::Connected;
+        drop(state);
+        tell(&shared);
+    }
+    let _ = events.events(None, |event| {
+        let Some(shared) = weak.upgrade() else {
+            return false;
+        };
+        let mut state = lock(&shared.engine);
+        let mut changed = state.apply(&event);
+        if changes_stock(&event) {
+            changed |= stock(&mut asks, &mut state).is_ok();
+        }
+        drop(state);
+        if changed {
+            tell(&shared);
+        }
+        true
+    });
+    true
+}
+
+/// Whether the engine's daemon runs: it holds `daemon.lock` beside its socket for as long as it lives (the test
+/// the engine's own doctor makes). A shared lock that cannot be had means a daemon has it; one that can is let go
+/// at once, and a daemon starting at that instant tries again.
+pub(super) fn daemon_runs(socket: &Path) -> bool {
+    let Some(file) = socket
+        .parent()
+        .and_then(|run| std::fs::File::open(run.join("daemon.lock")).ok())
+    else {
+        return false;
+    };
+    match file.try_lock_shared() {
+        Ok(()) => {
+            let _ = file.unlock();
+            false
+        }
+        Err(std::fs::TryLockError::WouldBlock) => true,
+        Err(std::fs::TryLockError::Error(_)) => false,
+    }
+}
+
+/// Follows the engine until the hub goes: dials, follows, and dials again after a wait that grows while nothing
+/// answers. The hub never starts the daemon: where launchd holds the engine's socket a `connect` would start
+/// it, so the hub dials only while a daemon already runs ([`daemon_runs`]) and otherwise looks again later. A
+/// connection held keeps a running daemon up (a few megabytes: what "the engine asleep" costs); it starts no VM.
+fn run(weak: &Weak<Shared>, socket: &Path) {
+    let mut wait = REDIAL;
+    loop {
+        let connected = daemon_runs(socket) && follow(weak, socket);
+        let Some(shared) = weak.upgrade() else {
+            return;
+        };
+        {
+            let mut state = lock(&shared.engine);
+            let before = state.reach;
+            if connected {
+                state.lost();
+                wait = REDIAL;
+            } else if state.reach != Reach::Lost {
+                state.reach = Reach::NoEngine;
+            }
+            if state.reach != before {
+                tell(&shared);
+            }
+        }
+        let alive = shared.alive.clone();
+        drop(shared);
+        if crate::select::block_on(alive.recv(), Some(Instant::now() + wait)).is_some() {
+            return;
+        }
+        wait = (wait * 2).min(REDIAL_MAX);
+    }
+}
+
+/// Samples the meters while a window shows. `stats` keeps neither the VM nor the daemon up, and says nothing
+/// while the VM sleeps.
+fn meter(weak: &Weak<Shared>, socket: &Path) {
+    loop {
+        let Some(shared) = weak.upgrade() else {
+            return;
+        };
+        let alive = shared.alive.clone();
+        // Connected means a daemon answered the events thread: the meters never dial one that does not run.
+        let watching =
+            !lock(&shared.inner).hidden && lock(&shared.engine).reach == Reach::Connected;
+        drop(shared);
+        if watching && let Some(mut c) = connect(socket) {
+            let _ = c.stats(Some(STATS_EVERY_MS), |_, sample| {
+                let Some(shared) = weak.upgrade() else {
+                    return false;
+                };
+                if lock(&shared.engine).measured(&sample) {
+                    tell(&shared);
+                }
+                !lock(&shared.inner).hidden
+            });
+        }
+        if crate::select::block_on(alive.recv(), Some(Instant::now() + REDIAL)).is_some() {
+            return;
+        }
+    }
+}
+
+/// Tells the hub's loop that the engine's state changed.
+fn tell(shared: &Shared) {
+    let _ = shared.input.try_send(Input::Changed(Changed {
+        key: None,
+        parts: Parts::ENGINE,
+    }));
+}
+
+/// Starts the two threads that follow the engine at `socket`.
+pub(super) fn start(shared: &Arc<Shared>, socket: &Path) {
+    for (name, f) in [
+        ("doze-desk engine", run as fn(&Weak<Shared>, &Path)),
+        ("doze-desk engine meters", meter),
+    ] {
+        let (weak, socket) = (Arc::downgrade(shared), socket.to_owned());
+        let _ = thread::Builder::new()
+            .name(name.into())
+            .spawn(move || f(&weak, &socket));
+    }
+}
+
+/// One operation on a connection of its own.
+pub(super) fn ask(socket: &Path, op: Op) -> Result<(), String> {
+    let (name, version) = who();
+    let mut c = Client::connect_as(socket, name, version).map_err(|e| e.to_string())?;
+    c.call(op).map(|_| ()).map_err(|f| f.message)
+}

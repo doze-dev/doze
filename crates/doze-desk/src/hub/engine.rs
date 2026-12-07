@@ -1,0 +1,236 @@
+//! The engine hub: the app's one view of the containers engine. A thread follows the engine's `events` and
+//! folds them into an [`EngineState`]; a second samples `stats` while a window shows; a person's asks go on a
+//! short-lived connection of their own.
+//!
+//! The app never wakes the engine by looking. Everything read here is from what the engine keeps
+//! (`engine.status`, `container.list`, `image.list`, `volume.list`, `disk.usage`, a dry `disk.reclaim`, `events`,
+//! `stats`), none of which wakes the VM. Only [`Hub::engine_ask`] (a person asked) and [`Hub::engine_hint`] (the
+//! Containers tab was opened: a hint) send anything that does.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::thread;
+
+use doze_containers_client::control::Op;
+
+use super::{Hub, Shared};
+use crate::containers::{Ask, EngineState};
+use crate::stack::lock;
+
+#[cfg(unix)]
+mod socket;
+
+/// Where the hub hears the engine from.
+#[derive(Debug, Clone, Default)]
+pub enum EngineSource {
+    /// Nowhere: the app shows no engine.
+    #[default]
+    Off,
+    /// A state given whole (a shot's fixture, a test).
+    Fixed(Box<EngineState>),
+    /// The engine's control socket.
+    Socket(PathBuf),
+}
+
+impl EngineSource {
+    /// The engine's control socket under the doze home `home`, where its daemon listens.
+    #[must_use]
+    pub fn under(home: &Path) -> EngineSource {
+        let dirs = doze_containers_client::dirs::Dirs::under(home, &std::env::temp_dir());
+        EngineSource::Socket(doze_containers_client::socket(&dirs.run))
+    }
+}
+
+pub(super) fn now_ms(shared: &Shared) -> u64 {
+    shared
+        .o
+        .clock
+        .now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
+}
+
+pub(super) fn start(shared: &Arc<Shared>) {
+    match &shared.o.engine {
+        EngineSource::Off => {}
+        EngineSource::Fixed(state) => *lock(&shared.engine) = state.as_ref().clone(),
+        #[cfg(unix)]
+        EngineSource::Socket(socket) => socket::start(shared, socket),
+        // The engine's control socket is a Unix socket: elsewhere there is no engine to hear.
+        #[cfg(not(unix))]
+        EngineSource::Socket(_) => lock(&shared.engine).reach = crate::containers::Reach::NoEngine,
+    }
+}
+
+fn op(ask: Ask, target: &str, force: bool) -> Op {
+    let container = target.to_owned();
+    match ask {
+        Ask::Start => Op::ContainerStart { container },
+        Ask::Stop => Op::ContainerStop {
+            container,
+            grace_secs: None,
+        },
+        Ask::Remove => Op::ContainerRemove {
+            container,
+            force,
+            volumes: false,
+        },
+        Ask::WakeEngine => Op::EngineWake,
+        Ask::SleepEngine => Op::EngineStop { force, exit: false },
+        Ask::Clean => Op::DiskReclaim {
+            dry_run: false,
+            volumes: false,
+        },
+    }
+}
+
+impl Hub {
+    /// Now, in milliseconds since the epoch: the clock the engine's times are read against.
+    #[must_use]
+    pub fn now_ms(&self) -> u64 {
+        now_ms(&self.shared)
+    }
+
+    /// The engine as last heard.
+    #[must_use]
+    pub fn engine(&self) -> EngineState {
+        lock(&self.shared.engine).clone()
+    }
+
+    fn engine_socket(&self) -> Result<&Path, String> {
+        match &self.shared.o.engine {
+            EngineSource::Socket(s) => Ok(s),
+            EngineSource::Off | EngineSource::Fixed(_) => {
+                Err("no containers engine is connected".to_owned())
+            }
+        }
+    }
+
+    /// Asks the engine for `ask` on `target` (a container's name; empty for the engine), on a connection of its
+    /// own, and waits for its answer: call it off the UI thread. `force` is the person's yes to what the ask
+    /// would stop. The answer's own changes arrive as events.
+    ///
+    /// # Errors
+    /// The engine's refusal in its own words, or that nothing answers.
+    pub fn engine_ask(&self, ask: Ask, target: &str, force: bool) -> Result<(), String> {
+        let socket = self.engine_socket()?;
+        let op = op(ask, target, force);
+        #[cfg(unix)]
+        return socket::ask(socket, op);
+        #[cfg(not(unix))]
+        {
+            let _ = (socket, op);
+            Err("the containers engine does not run on this system".to_owned())
+        }
+    }
+
+    /// The Containers tab was opened: wake the engine early if it sleeps and holds containers, so that it is
+    /// ready by the time a person clicks. A hint: it waits for nothing and says nothing if it fails.
+    pub fn engine_hint(&self) {
+        let asleep_with_containers = {
+            let state = lock(&self.shared.engine);
+            !state.containers.is_empty()
+                && state
+                    .engine
+                    .as_ref()
+                    .is_some_and(|v| v.vm == doze_containers_client::control::VmPhase::Asleep)
+        };
+        if !asleep_with_containers {
+            return;
+        }
+        let hub = self.clone();
+        let _ = thread::Builder::new()
+            .name("doze-desk engine hint".into())
+            .spawn(move || {
+                let _ = hub.engine_ask(Ask::WakeEngine, "", false);
+            });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::panic)]
+    use super::*;
+    use crate::containers::fixtures::{day, evening};
+    use crate::hub::Options;
+
+    fn hub(engine: EngineSource) -> Hub {
+        let mut o = Options::new(std::env::temp_dir().join("doze-desk-no-home"));
+        o.engine = engine;
+        Hub::new(o)
+    }
+
+    #[test]
+    fn a_fixed_state_is_what_pages_read_and_nothing_is_asked_of_it() {
+        let h = hub(EngineSource::Fixed(Box::new(day())));
+        assert_eq!(h.engine(), day());
+        assert_eq!(
+            h.engine_ask(Ask::Stop, "blog-db-1", false).unwrap_err(),
+            "no containers engine is connected"
+        );
+        h.engine_hint();
+        assert_eq!(hub(EngineSource::Off).engine(), EngineState::default());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_hub_dials_only_a_daemon_that_already_runs() {
+        let run = std::env::temp_dir().join(format!("doze-desk-lock-{}", std::process::id()));
+        std::fs::create_dir_all(&run).unwrap();
+        let socket = run.join("engine.sock");
+        use super::socket::daemon_runs;
+        use crate::containers::Reach;
+        assert!(!daemon_runs(&socket), "no lock file: no daemon");
+        let held = std::fs::File::create(run.join("daemon.lock")).unwrap();
+        assert!(
+            !daemon_runs(&socket),
+            "a lock nobody holds is a daemon that went"
+        );
+        held.try_lock().unwrap();
+        assert!(daemon_runs(&socket));
+        assert!(daemon_runs(&socket), "looking does not take the lock");
+        held.unlock().unwrap();
+        assert!(!daemon_runs(&socket));
+        // A socket with a listener and no daemon behind it (launchd's) is never connected to.
+        let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let mut o = Options::new(run.join("home"));
+        o.engine = EngineSource::Socket(socket.clone());
+        let h = Hub::start(o);
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        assert!(
+            listener.accept().is_err(),
+            "the hub connected to a socket no daemon serves"
+        );
+        assert_eq!(h.engine().reach, Reach::NoEngine);
+        drop(h);
+        let _ = std::fs::remove_dir_all(&run);
+    }
+
+    #[test]
+    fn each_ask_is_one_operation_and_none_of_the_reads_is_a_wake() {
+        assert_eq!(
+            op(Ask::Start, "pg", false),
+            Op::ContainerStart {
+                container: "pg".into()
+            }
+        );
+        assert_eq!(
+            op(Ask::SleepEngine, "", true),
+            Op::EngineStop {
+                force: true,
+                exit: false
+            }
+        );
+        assert_eq!(
+            op(Ask::Clean, "", false),
+            Op::DiskReclaim {
+                dry_run: false,
+                volumes: false
+            }
+        );
+        assert_eq!(op(Ask::WakeEngine, "", false), Op::EngineWake);
+        let evening = evening();
+        assert!(evening.engine.is_some());
+    }
+}

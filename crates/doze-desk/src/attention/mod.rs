@@ -155,6 +155,8 @@ pub enum FixKind {
     Copy,
     /// Go to the page that explains it.
     Show,
+    /// Ask the containers engine: `verb` is a `containers::Ask`'s word, `text` the container it is about.
+    Engine,
 }
 
 impl Fix {

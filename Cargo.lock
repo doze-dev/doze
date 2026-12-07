@@ -1864,6 +1864,8 @@ name = "doze-desk"
 version = "0.0.0"
 dependencies = [
  "async-channel",
+ "doze-containers-client",
+ "doze-containers-view",
  "doze-control",
  "doze-display",
  "doze-map",

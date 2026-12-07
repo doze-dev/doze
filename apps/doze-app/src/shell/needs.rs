@@ -89,6 +89,10 @@ impl Root {
                 self.shut_bell(window, cx);
                 self.do_verb(&v, cx);
             }
+            FixKind::Engine => {
+                self.shut_bell(window, cx);
+                self.engine_ask(f.verb, &f.text, cx);
+            }
             FixKind::Stack | FixKind::Holder | FixKind::Dismiss => {
                 let verb = match f.kind {
                     FixKind::Holder => format!("holder:{}", f.pid),

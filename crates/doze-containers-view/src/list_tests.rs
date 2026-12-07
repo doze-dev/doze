@@ -114,6 +114,12 @@ fn the_tab_groups_projects_then_stacks_then_the_rest_and_says_why_each_is_so() {
     let all = groups(&tab(), None, true, NOW, None);
     assert_eq!(all[2].rows.len(), 2);
     assert!(!all[2].rows[1].on, "a stopped container's switch is off");
+    assert_eq!(all[2].rows[1].reason, None, "it ended well: nothing to add");
+    let mut failed = container("job", ContainerPhase::Exited);
+    failed.exit_code = Some(1);
+    assert_eq!(reason(&failed, None, NOW).as_deref(), Some("exit code 1"));
+    failed.phase = ContainerPhase::Created;
+    assert_eq!(reason(&failed, None, NOW).as_deref(), Some("never started"));
 }
 
 #[test]

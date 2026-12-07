@@ -130,6 +130,24 @@ pub fn pill(v: &EngineView, now_ms: u64) -> Said {
     }
 }
 
+/// The engine's line in the menu bar: `Engine awake · 1.1 GB`, `Engine asleep · 7.9 MB`, `Engine waking`.
+#[must_use]
+pub fn menu_line(v: &EngineView) -> String {
+    let word = match v.vm {
+        VmPhase::Failed => "could not wake",
+        other => engine::state_word(other),
+    };
+    let held = match v.vm {
+        VmPhase::Awake if v.footprint_bytes > 0 => Some(v.footprint_bytes),
+        VmPhase::Asleep => v.daemon_bytes,
+        _ => None,
+    };
+    match held {
+        Some(b) => format!("Engine {word} · {}", bytes(b)),
+        None => format!("Engine {word}"),
+    }
+}
+
 /// The Engine page's Memory card.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Memory {

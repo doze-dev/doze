@@ -30,7 +30,10 @@ impl Parts {
     /// A module console.
     pub const CONSOLE: Parts = Parts(1 << 7);
 
-    const NAMES: [(Parts, &'static str); 8] = [
+    /// The containers engine: its state, its containers, images, volumes and notices (on [`Changed::key`] `None`).
+    pub const ENGINE: Parts = Parts(1 << 8);
+
+    const NAMES: [(Parts, &'static str); 9] = [
         (Parts::LIST, "list"),
         (Parts::META, "meta"),
         (Parts::CONN, "conn"),
@@ -39,6 +42,7 @@ impl Parts {
         (Parts::STATS, "stats"),
         (Parts::LOGS, "logs"),
         (Parts::CONSOLE, "console"),
+        (Parts::ENGINE, "engine"),
     ];
 
     /// Both sets of flags (`|`, in a `const`).

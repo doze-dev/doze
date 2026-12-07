@@ -8,6 +8,7 @@ mod admin;
 pub(crate) mod attention;
 pub(crate) mod attn;
 mod clock;
+mod containers;
 #[cfg(all(test, feature = "capture"))]
 mod help_tests;
 mod history;

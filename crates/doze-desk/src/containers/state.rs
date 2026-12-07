@@ -1,0 +1,176 @@
+//! What the engine has said, folded: its view, its containers, what it keeps, its notices, a pull in flight.
+//! [`EngineState::apply`] is pure (the event carries its own time), so every in-between of a transition can be
+//! tested frame by frame.
+
+use doze_containers_client::control::{
+    ContainerView, DiskReclaimView, DiskView, EngineView, Event, EventKind, ImageView,
+    NeedsYouView, VmPhase, VolumeView,
+};
+use doze_containers_view::{needs, pull::Pull};
+
+/// Whether the engine answers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Reach {
+    /// Not looked for yet.
+    #[default]
+    Unknown,
+    /// Nothing answers at its socket: no engine is installed, or its daemon is not running (which costs
+    /// nothing; connecting would start an activated one, so the app does not keep trying in a loop).
+    NoEngine,
+    /// It answers.
+    Connected,
+    /// It answered, and the connection went away.
+    Lost,
+}
+
+/// The engine as the app last heard it.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct EngineState {
+    /// Whether it answers.
+    pub reach: Reach,
+    /// Its view.
+    pub engine: Option<EngineView>,
+    /// Every container, in the engine's order.
+    pub containers: Vec<ContainerView>,
+    /// Every image.
+    pub images: Vec<ImageView>,
+    /// Every volume.
+    pub volumes: Vec<VolumeView>,
+    /// What it holds on disk.
+    pub disk: Option<DiskView>,
+    /// What a clean-up would remove (a dry run: nothing goes).
+    pub dry_run: Option<DiskReclaimView>,
+    /// The notices that stand.
+    pub standing: Vec<NeedsYouView>,
+    /// A pull in flight, or the one that just ended.
+    pub pull: Option<Pull>,
+    /// When the engine was seen to begin waking (the event's time), while it wakes.
+    pub waking_since_ms: Option<u64>,
+    /// The last event's number: where a new connection asks to be told from.
+    pub seq: Option<u64>,
+}
+
+impl EngineState {
+    /// The engine's view, with its standing notices: what a new connection reads first.
+    pub fn set_engine(&mut self, v: EngineView, at_ms: u64) {
+        match (v.vm, self.engine.as_ref().map(|e| e.vm)) {
+            (VmPhase::Waking, Some(VmPhase::Waking)) => {}
+            (VmPhase::Waking, _) => self.waking_since_ms = Some(at_ms),
+            _ => self.waking_since_ms = None,
+        }
+        if self.engine.is_none() {
+            self.standing.clone_from(&v.needs_you);
+        }
+        self.engine = Some(v);
+    }
+
+    fn put(&mut self, c: ContainerView) {
+        match self.containers.iter_mut().find(|x| x.id == c.id) {
+            Some(slot) => *slot = c,
+            None => self.containers.push(c),
+        }
+    }
+
+    /// Folds one event in. Says whether anything a page shows changed.
+    pub fn apply(&mut self, event: &Event) -> bool {
+        self.seq = Some(self.seq.map_or(event.seq, |s| s.max(event.seq)));
+        match &event.kind {
+            EventKind::Engine(v) => {
+                let before = self.engine.clone();
+                self.set_engine(v.clone(), event.at_ms);
+                before != self.engine
+            }
+            EventKind::Container(c) => {
+                let before = self.containers.iter().find(|x| x.id == c.id) == Some(c.as_ref());
+                self.put(c.as_ref().clone());
+                !before
+            }
+            EventKind::ContainerRemoved { id } => {
+                let n = self.containers.len();
+                self.containers.retain(|c| &c.id != id);
+                n != self.containers.len()
+            }
+            EventKind::Pull(step) => {
+                self.pull.get_or_insert_with(Pull::default).apply(step);
+                true
+            }
+            EventKind::NeedsYou(n) => {
+                let before = self.standing.clone();
+                needs::apply(&mut self.standing, n.clone());
+                before != self.standing
+            }
+            EventKind::Wake {
+                cause,
+                took_ms,
+                stages,
+                container,
+            } => self.woke(cause, *took_ms, stages, container.as_deref(), event.at_ms),
+            EventKind::Stats(sample) => self.measured(sample),
+            EventKind::ExecExited { .. } => false,
+        }
+    }
+
+    /// A sample of the meters: what each running container holds now. Says whether a figure moved.
+    pub fn measured(&mut self, sample: &doze_containers_client::control::StatsView) -> bool {
+        let mut changed = false;
+        for s in &sample.containers {
+            if let Some(c) = self.containers.iter_mut().find(|c| c.id == s.id)
+                && c.memory_bytes != Some(s.memory_bytes)
+            {
+                c.memory_bytes = Some(s.memory_bytes);
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    /// A wake seen go by: kept where the engine keeps it (on the container it woke, or on the engine), so that
+    /// a view that has not yet been sent again says the same wake.
+    fn woke(
+        &mut self,
+        cause: &str,
+        took_ms: u64,
+        stages: &[(String, u64)],
+        container: Option<&str>,
+        at_ms: u64,
+    ) -> bool {
+        let wake = doze_containers_client::control::WakeView {
+            cause: cause.to_owned(),
+            took_ms,
+            stages: stages.to_vec(),
+            at_ms,
+        };
+        let slot = match container {
+            Some(who) => self
+                .containers
+                .iter_mut()
+                .find(|c| c.id == who || c.name == who || c.id.starts_with(who))
+                .map(|c| &mut c.last_wake),
+            None => self.engine.as_mut().map(|e| &mut e.last_wake),
+        };
+        match slot {
+            Some(slot) if slot.as_ref() != Some(&wake) => {
+                *slot = Some(wake);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// The connection went away: what was known stays on the page, marked lost.
+    pub fn lost(&mut self) {
+        if self.reach == Reach::Connected {
+            self.reach = Reach::Lost;
+        }
+    }
+
+    /// Whether there is nothing of containers to show: no engine, or one that holds no container.
+    #[must_use]
+    pub fn unused(&self) -> bool {
+        self.containers.is_empty()
+    }
+}
+
+#[cfg(test)]
+#[path = "state_tests.rs"]
+mod tests;
