@@ -26,7 +26,7 @@ pub struct Facts<'a> {
     pub passwd_group: Option<(&'a [u8], &'a [u8])>,
 }
 
-/// The three generated files, as text.
+/// The generated files, as text.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct EtcFiles {
     /// `/etc/hosts`
@@ -35,6 +35,9 @@ pub struct EtcFiles {
     pub hostname: String,
     /// `/etc/resolv.conf`
     pub resolv_conf: String,
+    /// The doze root certificate (PEM) the container trusts ([`RunPlan::trusting`]); empty: none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub ca: String,
 }
 
 /// Whether a device rule is for character or block devices.
@@ -214,6 +217,7 @@ impl RunPlan {
                 hosts: text(hosts),
                 hostname: text(hostname_file(&process.hostname)),
                 resolv_conf: text(resolv_conf_file(facts.resolv_conf, dns, false)?),
+                ca: String::new(),
             },
             net: None,
             process,

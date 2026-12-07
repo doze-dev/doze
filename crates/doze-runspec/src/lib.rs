@@ -48,6 +48,7 @@ mod security;
 mod signal;
 mod sysctl;
 mod tmpfs;
+pub mod trust;
 mod ulimit;
 mod user;
 

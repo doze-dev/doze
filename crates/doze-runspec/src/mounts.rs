@@ -16,6 +16,11 @@ pub enum GeneratedFile {
     Hostname,
     /// `/etc/hosts`
     Hosts,
+    /// The doze root certificate alone ([`crate::trust::ROOT_FILE`]), from [`crate::EtcFiles::ca`].
+    DozeCa,
+    /// The system bundle with the doze root after the image's own roots ([`crate::trust::BUNDLE_FILE`]): the agent
+    /// reads the image's file and adds [`crate::EtcFiles::ca`].
+    CaBundle,
 }
 
 /// Where a mount's content comes from.
