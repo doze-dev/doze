@@ -249,6 +249,7 @@ pub(super) fn log(
         container: container.to_owned(),
         follow: false,
         tail: Some(tail),
+        timestamps: false,
     };
     let Answer::Stream(ticket) = c.call(op).map_err(|f| f.message)? else {
         return Err("container.logs answered something else".to_owned());
