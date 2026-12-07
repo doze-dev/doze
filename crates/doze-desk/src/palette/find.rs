@@ -249,6 +249,9 @@ pub(crate) fn rank(rows: Vec<Row>, query: &str) -> Vec<Row> {
         .into_iter()
         .enumerate()
         .filter_map(|(i, mut r)| {
+            if super::commands::by_port(query, &r.ports) {
+                return Some((1 << 21, i, r));
+            }
             let at = words::fuzzy_match(query, &r.label)?;
             let score = words::fuzzy_score(&at);
             r.at = at;
@@ -326,6 +329,11 @@ pub(crate) fn instance_row(
             parts.push(b);
         }
     }
+    row.ports = [&v.endpoint, &v.bind]
+        .iter()
+        .filter_map(|a| a.rsplit_once(':')?.1.parse().ok())
+        .collect();
+    row.ports.dedup();
     row.note = parts.join(" · ");
     row.acts = acts_of(st, Svc::of(st, v), &k);
     if v.kind != Kind::Task && words::troubled(v) {

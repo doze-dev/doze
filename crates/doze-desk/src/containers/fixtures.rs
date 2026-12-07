@@ -238,6 +238,18 @@ pub fn day_one() -> EngineState {
     }
 }
 
+/// The day, with blog-api-1 exited (code 1) and shown with the stopped: "Clear 1 exited", a stopped row.
+#[must_use]
+pub fn stopped() -> EngineState {
+    let mut e = day();
+    if let Some(c) = e.containers.iter_mut().find(|c| c.name == "blog-api-1") {
+        c.phase = ContainerPhase::Exited;
+        c.exit_code = Some(1);
+        c.memory_bytes = None;
+    }
+    e
+}
+
 /// The fixture a shot names (`doze-app shot --engine NAME`).
 #[must_use]
 pub fn named(name: &str) -> Option<EngineState> {
@@ -246,6 +258,7 @@ pub fn named(name: &str) -> Option<EngineState> {
         "evening" => Some(evening()),
         "broken" => Some(broken()),
         "day-one" => Some(day_one()),
+        "exited" => Some(stopped()),
         _ => None,
     }
 }

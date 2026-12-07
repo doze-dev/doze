@@ -90,3 +90,67 @@ fn without_an_engine_the_tab_is_there_and_says_so(cx: &mut TestAppContext) {
         vcx.update(|_, cx| matches!(&c.read(cx).shown, Shown::List(p) if p.groups.is_empty()));
     assert!(empty);
 }
+
+fn said(root: &Entity<Root>, vcx: &mut VisualTestContext) -> Vec<String> {
+    vcx.update(|_, cx| {
+        root.read(cx)
+            .acts
+            .read(cx)
+            .notices
+            .recent()
+            .map(|n| n.text.clone())
+            .collect()
+    })
+}
+
+/// Storyboard app-14 (right): the sheet asks once and changes nothing yet: "Use Doze" is track P1's, and says so.
+#[gpui::test]
+fn use_doze_on_the_default_docker_sheet_says_it_is_not_built_and_changes_nothing(
+    cx: &mut TestAppContext,
+) {
+    let (_src, root, vcx) = window_with(cx, "market", Some("day"));
+    vcx.update(|window, cx| {
+        root.update(cx, |r, cx| {
+            r.containers_dialog(doze_desk::containers::sheets::default_docker(), window, cx);
+        })
+    });
+    vcx.run_until_parked();
+    assert_eq!(super::tests::over(&root, vcx), "dialog");
+    vcx.simulate_keystrokes("enter");
+    vcx.run_until_parked();
+    assert_eq!(super::tests::over(&root, vcx), "");
+    assert!(
+        said(&root, vcx)
+            .iter()
+            .any(|s| s == super::containers::DEFAULT_NOT_BUILT),
+        "{:?}",
+        said(&root, vcx)
+    );
+}
+
+/// Removing goes behind Undo: the container leaves the list at once, and Undo brings it back with nothing sent.
+#[gpui::test]
+fn undo_keeps_a_container_that_was_about_to_be_removed(cx: &mut TestAppContext) {
+    let (_src, root, vcx) = window_with(cx, "market", Some("day"));
+    vcx.update(|window, cx| root.update(cx, |r, cx| r.go(Screen::Containers, window, cx)));
+    let c = tab(&root, vcx);
+    let rows = |vcx: &mut VisualTestContext| {
+        vcx.update(|_, cx| match &c.read(cx).shown {
+            Shown::List(p) => p.groups.iter().map(|g| g.rows.len()).sum::<usize>(),
+            _ => 0,
+        })
+    };
+    vcx.update(|_, cx| c.update(cx, |v, cx| v.remove_later(vec!["happy_kare".into()], cx)));
+    vcx.run_until_parked();
+    assert_eq!(rows(vcx), 4, "it leaves the list while Undo shows");
+    vcx.update(|_, cx| c.update(cx, |v, cx| v.undo(cx)));
+    vcx.update(|_, cx| c.update(cx, |v, cx| v.refresh(cx)));
+    vcx.run_until_parked();
+    assert_eq!(rows(vcx), 5);
+    assert!(
+        !said(&root, vcx)
+            .iter()
+            .any(|s| s.contains("no containers engine")),
+        "nothing was asked of the engine"
+    );
+}

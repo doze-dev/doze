@@ -108,7 +108,7 @@ impl Root {
         let toasts = cx.new(|cx| crate::overlays::toasts::ToastsView::new(acts.clone(), cx));
         let facts = cx.new(|_| Facts::new(mode));
         let library = cx.new(|cx| LibraryView::new(hub.clone(), facts.clone(), cx));
-        let containers = Root::containers_view(&hub, cx);
+        let containers = Root::containers_view(&hub, window, cx);
         Root::hear_facts(&facts, cx);
         cx.observe(&acts, |this: &mut Root, _, cx| this.acting_moved(cx))
             .detach();

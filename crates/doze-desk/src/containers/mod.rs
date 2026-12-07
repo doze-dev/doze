@@ -13,6 +13,7 @@ pub mod fixtures;
 mod home;
 mod needs;
 pub mod palette;
+pub mod sheets;
 mod state;
 mod tab;
 #[cfg(unix)]

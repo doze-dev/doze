@@ -11,6 +11,7 @@ mod list;
 mod page;
 mod parts;
 mod shelf;
+mod undo;
 
 use doze_containers_view::shelf::VolumeLine;
 use doze_desk::Hub;
@@ -32,6 +33,8 @@ use crate::theme::tokens;
 pub(crate) enum ContainersEvent {
     /// Say this at the foot for a moment.
     Say(String),
+    /// Ask this question over the window (the app's own confirmation).
+    Ask(Box<doze_desk::act::Dialog>),
 }
 
 /// A container page's tabs.
@@ -74,15 +77,6 @@ impl PageTab {
     }
 }
 
-/// Something the person must say yes to first.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Confirm {
-    /// Sleep the engine while containers run: it stops them.
-    Sleep,
-    /// Remove this container.
-    Remove(String),
-}
-
 /// What the page shows, as models: compared on each look, so an idle tab draws nothing.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Shown {
@@ -112,7 +106,8 @@ pub(crate) struct ContainersView {
     pub(crate) running: Option<Tool>,
     /// The open container's kept log: whose, and its last lines (an error in words when it could not be read).
     pub(crate) log: Option<(String, Result<Vec<String>, String>)>,
-    pub(crate) confirm: Option<Confirm>,
+    /// Containers to remove once the Undo bar has gone, and which round of it this is.
+    pub(crate) pending: Option<(u64, Vec<String>)>,
     pub(crate) focus: FocusHandle,
 }
 
@@ -139,7 +134,7 @@ impl ContainersView {
             said: None,
             running: None,
             log: None,
-            confirm: None,
+            pending: None,
             focus: cx.focus_handle(),
         };
         v.refresh(cx);
@@ -154,7 +149,15 @@ impl ContainersView {
             return Shown::Page(Box::new(p));
         }
         match self.pane {
-            Pane::Containers => Shown::List(words::containers(e, self.all, now)),
+            Pane::Containers => {
+                let mut p = words::containers(e, self.all, now);
+                let gone = self.removing();
+                for g in &mut p.groups {
+                    g.rows.retain(|r| !gone.contains(&r.name));
+                }
+                p.groups.retain(|g| !g.rows.is_empty());
+                Shown::List(p)
+            }
             Pane::Images => Shown::Images(words::images(e, now)),
             Pane::Volumes => {
                 let (summary, rows) = words::volumes(e);
@@ -190,7 +193,6 @@ impl ContainersView {
     pub(crate) fn show(&mut self, pane: Pane, cx: &mut Context<Self>) {
         self.pane = pane;
         self.open = None;
-        self.confirm = None;
         self.refresh(cx);
         self.fetch(cx);
         cx.notify();
@@ -201,7 +203,6 @@ impl ContainersView {
         self.pane = Pane::Containers;
         self.open = Some(name.to_owned());
         self.tab = tab;
-        self.confirm = None;
         self.refresh(cx);
         self.fetch(cx);
         cx.notify();
@@ -257,7 +258,6 @@ impl ContainersView {
 
     /// Asks the engine for `ask` on `target` (`force`: the person said yes to what it stops), off the UI thread.
     pub(crate) fn ask(&mut self, ask: Ask, target: &str, force: bool, cx: &mut Context<Self>) {
-        self.confirm = None;
         let (hub, target) = (self.hub.clone(), target.to_owned());
         cx.spawn(async move |this, cx| {
             let asked = cx
@@ -296,8 +296,7 @@ impl ContainersView {
 
     /// Esc: a question first, then a container's page back to the list.
     fn back(&mut self, cx: &mut Context<Self>) {
-        if self.confirm.take().is_some() || self.said.take().is_some() || self.open.take().is_some()
-        {
+        if self.said.take().is_some() || self.open.take().is_some() {
             self.refresh(cx);
             cx.notify();
         }
@@ -334,6 +333,7 @@ impl Render for ContainersView {
                     .px(px(32.))
                     .py(px(24.))
                     .gap(px(14.))
+                    .children(undo::bar(&t, self, cx))
                     .child(body),
             )
     }

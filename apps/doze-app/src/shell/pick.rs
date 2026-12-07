@@ -59,6 +59,10 @@ impl Root {
 
     /// A page: a stack's overview, a service's page, logs (filtered), Settings.
     fn open_page(&mut self, d: &Doing, window: &mut Window, cx: &mut Context<Self>) {
+        if d.stack_key == doze_desk::containers::KEY {
+            self.show_containers(&d.page, &d.target, window, cx);
+            return;
+        }
         let key = StackKey::new(&d.stack_key);
         match (d.page.as_str(), d.target.is_empty()) {
             ("home", _) => self.go(Screen::Stack(key), window, cx),

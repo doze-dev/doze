@@ -95,6 +95,7 @@ impl Palette {
             }
         })
         .detach();
+        let hub_engine = hub.engine();
         input.update(cx, |i, cx| i.focus(window, cx));
         let mut p = Palette {
             input,
@@ -109,7 +110,10 @@ impl Palette {
             copied: None,
             scroll: ScrollHandle::new(),
             hint: String::new(),
-            extra: table_rows(),
+            extra: table_rows()
+                .into_iter()
+                .chain(doze_desk::containers::palette::rows(&hub_engine))
+                .collect(),
             told,
         };
         p.compute(cx);
