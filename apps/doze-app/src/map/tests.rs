@@ -31,7 +31,7 @@ fn map<'a>(
     fixture: &str,
 ) -> (Source, Entity<MapView>, &'a mut VisualTestContext) {
     boot(cx);
-    let src = Source::fixture(fixture, None).unwrap();
+    let src = Source::fixture(fixture, None, None).unwrap();
     src.hub.set_visible(true);
     let key = src.first.clone().unwrap();
     let start = Instant::now();
@@ -235,7 +235,7 @@ fn l_draws_every_line_and_t_shows_only_trouble(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_switch_to_the_map_draws_its_cards_as_soon_as_its_size_is_known(cx: &mut TestAppContext) {
     boot(cx);
-    let src = Source::fixture("shop", None).unwrap();
+    let src = Source::fixture("shop", None, None).unwrap();
     src.hub.set_visible(true);
     let key = src.first.clone().unwrap();
     let start = Instant::now();

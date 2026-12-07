@@ -272,6 +272,18 @@ pub(crate) fn tone(t: &Tokens, tone: &str) -> Hsla {
 }
 
 /// `SharedString` from a `&str`.
+/// A status dot's colour from the model's letter: `g` well, `r` broken, `y` not answering, `b` on its way,
+/// anything else at rest.
+pub(crate) fn dot_tone(t: &Tokens, dot: &str) -> Hsla {
+    match dot {
+        "g" => t.good,
+        "r" => t.bad,
+        "y" => t.warn,
+        "b" => t.cool,
+        _ => t.dim,
+    }
+}
+
 pub(crate) fn s(text: &str) -> SharedString {
     SharedString::from(text.to_owned())
 }

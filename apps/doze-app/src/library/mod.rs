@@ -8,6 +8,7 @@ mod act;
 pub(crate) mod menu;
 mod parts;
 mod rows;
+mod sections;
 
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -34,6 +35,8 @@ const OTHERS_EVERY: Duration = Duration::from_secs(5);
 pub(crate) enum LibraryEvent {
     /// Show this stack's page.
     Open(StackKey),
+    /// Show the Containers tab.
+    Containers,
     /// Say this at the foot for a moment.
     Say(String),
 }
@@ -176,6 +179,7 @@ impl LibraryView {
         {
             self.selected = lib.stacks.first().map(|s| s.key.clone());
         }
+        doze_desk::containers::fill(&mut lib, &self.hub.engine(), self.hub.now_ms());
         if lib != self.lib {
             self.lib = lib;
             cx.notify();
@@ -208,6 +212,11 @@ impl LibraryView {
         if let Some(k) = at.and_then(|i| self.keys.get(i)) {
             cx.emit(LibraryEvent::Open(k.clone()));
         }
+    }
+
+    /// Opens the Containers tab.
+    pub(crate) fn open_containers(&mut self, cx: &mut Context<Self>) {
+        cx.emit(LibraryEvent::Containers);
     }
 
     pub(crate) fn say(&mut self, words: &str, cx: &mut Context<Self>) {
@@ -243,7 +252,7 @@ impl LibraryView {
 impl Render for LibraryView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = tokens(cx);
-        let empty = self.lib.stacks.is_empty();
+        let empty = self.lib.stacks.is_empty() && self.lib.containers.is_empty();
         let mut body = div()
             .id("library-scroll")
             .flex()
@@ -256,9 +265,9 @@ impl Render for LibraryView {
             body = body.child(parts::steps(&t, &self.lib.steps, cx));
         }
         body = if empty {
-            body.child(parts::empty(&t, cx))
+            body.child(sections::day_one(&t, &self.lib, cx))
         } else {
-            body.child(rows::table(&t, self, cx))
+            body.children(sections::sections(&t, self, cx))
                 .child(parts::model(&t))
         };
         if !self.lib.others.is_empty() {
@@ -303,7 +312,7 @@ impl Render for LibraryView {
             .child(body)
             .child(parts::machine_line(
                 &t,
-                &self.lib.machine,
+                (&self.lib.machine, self.lib.engine.as_ref()),
                 (self.left, self.repairable, self.repairing),
                 cx,
             ))

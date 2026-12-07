@@ -77,7 +77,11 @@ fn source_for(from: &cli::From, home: PathBuf) -> anyhow::Result<Source> {
     match (&from.fixture, from.synth) {
         (None, None) => Ok(Source::live(home)),
         #[cfg(feature = "fixtures")]
-        (name, synth) => Source::fixture(name.as_deref().unwrap_or("synthetic"), synth),
+        (name, synth) => Source::fixture(
+            name.as_deref().unwrap_or("synthetic"),
+            synth,
+            from.engine.as_deref(),
+        ),
         #[cfg(not(feature = "fixtures"))]
         _ => anyhow::bail!("--fixture and --synth need a build with the `fixtures` feature"),
     }
