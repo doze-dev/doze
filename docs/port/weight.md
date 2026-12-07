@@ -1635,3 +1635,29 @@ the doze CLI for its own `doze` (one binary), so it carries `doze containers top
 with it, by CI's own count (`cargo tree -p doze-app --prefix none --edges normal --target aarch64-apple-darwin`).
 The line is the measure and a little room, as it was at 670 over 668. The app's byte line does not move: 18,784,000 B
 has 894,960 B of room over the 17,889,040 B measured, several times what the live view adds at any profile.
+
+### The whole live view, and what it costs while it runs (2026-12-07, branch `containers-c1-keys`)
+
+All fourteen screens, against the main it will land on (`origin/main` a85bd453c), release-doze, darwin/arm64,
+`size -m`:
+
+| | main | with the whole live view | |
+|---|---|---|---|
+| file | 6,271,504 B | 6,471,632 B | +200,128 B |
+| `__TEXT,__text` | 4,516,280 B | 4,683,680 B | +167,400 B |
+
+Under the live view's line (+500 KB of file, +400 KB of `__text`), with no package added since its first part
+(`serde_json` and `rustix`, which later parts name, were in the tree already).
+
+At run time, the release `doze` on a pseudo-terminal of 100 by 14 against a real `doze-containersd` (asleep, a
+throwaway home), measured from outside with `ps` by `weight_by_hand` in `crates/doze-cli/tests/support/top_by_hand.rs`:
+
+| | measured | the line | |
+|---|---|---|---|
+| idle CPU | 0 ms in 60 s (`ps` counts in hundredths of a second) | 10 ms per 10 s | holds: an idle view redraws once a minute |
+| idle resident | 10,048 KiB, 10,112 KiB a minute later | 5 MB for the standalone program | not comparable: this is `doze`, whose own floor is 9,904 KiB (the same binary idle in `containers status -w`); the live view adds 144 KiB over that. The line is `dzc`'s to hold, measured there |
+| first frame | 11.0 ms from the program's start to the first whole screen | 5 ms | not the same measure: the spike timed the draw alone (0.5 ms). Of the 11.0 ms, starting `doze` at all is 3.9 ms (`doze version`); the rest is the `sh` and `stty` the harness runs first, the connection, and three answers from the engine |
+
+Two of the three lines were set on a bare program that only drew, so they cannot be read off `doze`. What can be
+said here: the live view adds 144 KiB of resident memory and no measurable idle CPU to the binary that carries it.
+The standalone figures belong to `dzc` in doze-containers, with the same by-hand run.

@@ -35,6 +35,8 @@ const KEY_POLL: Duration = Duration::from_millis(250);
 pub struct Options {
     /// The engine's control socket.
     pub socket: PathBuf,
+    /// The engine's own log (`L`): a file, read as it is.
+    pub log: PathBuf,
     /// How the program was typed.
     pub inv: Invocation,
     /// This program's version, for the hello.

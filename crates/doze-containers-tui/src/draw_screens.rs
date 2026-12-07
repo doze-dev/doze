@@ -40,10 +40,16 @@ fn notice(m: &Model, shown: Option<(usize, usize)>, pen: &mut Pen<'_>) {
 }
 
 /// The last row: the question that stands, or the keys.
-fn foot(m: &Model, keys: &[Key], pen: &mut Pen<'_>) {
+pub(crate) fn foot(m: &Model, keys: &[Key], pen: &mut Pen<'_>) {
     let last = pen.area.height.saturating_sub(1);
     let wakes = m.engine_sleeps();
     let l = match &m.ask {
+        Some(Ask::Container { .. } | Ask::SleepEngine) => {
+            // The question stands on the row above its keys.
+            let (asked, keys) = crate::actions::question(m).unwrap_or_default();
+            pen.put(last.saturating_sub(1), &asked);
+            keys
+        }
         Some(Ask::Image { name, .. }) => shelf_view::remove_image(name),
         Some(Ask::Volume { word, typed, .. }) => shelf_view::remove_volume(word, typed, wakes),
         Some(Ask::Clean) => disk_view::yes_question(),
@@ -51,6 +57,15 @@ fn foot(m: &Model, keys: &[Key], pen: &mut Pen<'_>) {
         None => keys_line(keys, usize::from(pen.area.width)),
     };
     pen.put(last, &l);
+}
+
+/// The sheet of keys (storyboard tui-14), over whatever screen it was opened from.
+pub(crate) fn sheet(m: &Model, pen: &mut Pen<'_>) {
+    for (n, line) in top::actions::keys_sheet(&m.inv).iter().enumerate() {
+        pen.put(u16::try_from(n).unwrap_or(u16::MAX), line);
+    }
+    let keys = keys_line(&top::actions::sheet_legend(), usize::from(pen.area.width));
+    pen.put(pen.area.height.saturating_sub(1), &keys);
 }
 
 /// The first row: the crumbs, and at the right what is there.
@@ -199,7 +214,7 @@ fn details_screen(m: &Model, pane: Pane, down: usize, pen: &mut Pen<'_>) {
             text_pane(&lines, down, pen);
         }
     }
-    foot(m, &details::legend(c, pane), pen);
+    foot(m, &details::legend(c, m.vm(), pane), pen);
 }
 
 /// Draws the screen the person is on, when it is not the table of containers.

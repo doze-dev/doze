@@ -4,6 +4,7 @@
 use crate::model::{Link, Model};
 use crate::paint::Paint;
 use crate::screens::Screen;
+use doze_containers_client::control::VmPhase;
 use doze_containers_view::top::{self, Group, Key, Shape, TopRow};
 use doze_containers_view::{Line, Tone};
 use ratatui_core::buffer::Buffer;
@@ -101,6 +102,17 @@ fn header(m: &Model, pen: &mut Pen<'_>) {
     };
     pen.put(0, &left);
     pen.put_right(0, left.width(), Tone::Text, version);
+    // What the window cut off a failed engine's reason is not lost: it goes on, on the row under it.
+    let width = usize::from(pen.area.width);
+    let cut: String = left.plain().chars().skip(width).collect();
+    if m.vm() == Some(VmPhase::Failed) && !cut.is_empty() && !noticed(m) {
+        pen.put(1, &Line::new().dim(format!(" …{cut}")));
+    }
+}
+
+/// Whether the second row is taken by something typed or just said.
+fn noticed(m: &Model) -> bool {
+    m.go_to.is_some() || m.filter.typing || !m.filter.text.is_empty() || m.refused.is_some()
 }
 
 /// The second row: the filter while there is one, else what the engine refused, else the counts.
@@ -124,24 +136,42 @@ fn second(m: &Model, groups: &[Group], pen: &mut Pen<'_>) {
     let l = match (&m.link, &m.refused) {
         (Link::Down(why), _) => top::not_answering(why, &m.inv).1,
         (Link::Up, Some((why, _))) => Line::of(" ").span(Tone::Bad, why.clone()),
-        (Link::Up, None) => summary(m),
+        (Link::Up, None) => summary(m, usize::from(pen.area.width)),
     };
     pen.put(1, &l);
 }
 
-/// The counts, with a pull seen on the stream after them in place of memory and disk.
-fn summary(m: &Model) -> Line {
+/// The counts and what matters beside them; under a failed engine, the rest of its problem (storyboard tui-13).
+/// In a window too narrow for all of it the disk goes first, then the memory: nothing wraps.
+fn summary(m: &Model, width: usize) -> Line {
+    if m.vm() == Some(VmPhase::Failed) {
+        return m
+            .engine
+            .as_ref()
+            .map(top::actions::trouble)
+            .unwrap_or_default();
+    }
+    let said = |stats, disk| {
+        top::summary(
+            &m.containers,
+            stats,
+            m.engine.as_ref(),
+            disk,
+            (m.os, m.now_ms),
+        )
+    };
     match &m.pull {
         Some(p) => top::summary(&m.containers, &[], None, None, (m.os, m.now_ms))
             .text("     ")
             .then(top::pull_line(&p.pull)),
-        None => top::summary(
-            &m.containers,
-            &m.stats,
-            m.engine.as_ref(),
-            m.disk.as_ref(),
-            (m.os, m.now_ms),
-        ),
+        None => [
+            said(&m.stats[..], m.disk.as_ref()),
+            said(&m.stats[..], None),
+            said(&[], None),
+        ]
+        .into_iter()
+        .find(|l| l.width() <= width)
+        .unwrap_or_else(|| said(&[], None)),
     }
 }
 
@@ -221,8 +251,7 @@ fn legend(m: &Model, pen: &mut Pen<'_>) {
     if let Some(p) = &m.pull {
         keys.insert(keys.len().saturating_sub(1), top::pull_key(p.open));
     }
-    let l = keys_line(&keys, usize::from(pen.area.width));
-    pen.put(pen.area.height.saturating_sub(1), &l);
+    crate::draw_screens::foot(m, &keys, pen);
 }
 
 /// The layers of the pull on screen, in place of the table (storyboard tui-11).
@@ -242,6 +271,10 @@ pub fn view(m: &Model, frame: &mut Frame<'_>) {
         area,
         paint: Paint { color: m.color },
     };
+    if m.sheet {
+        crate::draw_screens::sheet(m, &mut pen);
+        return;
+    }
     if let Some(logs) = &m.logs {
         crate::draw_logs::draw(m, logs, &mut pen);
         return;

@@ -108,9 +108,9 @@ pub fn preview(would: &DiskReclaimView, volumes: bool) -> Vec<Line> {
     let takes_volumes = volumes && !would.volumes.is_empty();
     if would.images.is_empty() && !takes_volumes {
         return vec![Line::of(if volumes {
-            " Clean would remove nothing: every image and every volume is in use."
+            " Clean would remove nothing: no image and no volume is unused."
         } else {
-            " Clean would remove nothing: every image is in use. Volumes are kept."
+            " Clean would remove nothing: no image is unused. Volumes are kept."
         })];
     }
     let mut out = Vec::new();

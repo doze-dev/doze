@@ -16,6 +16,8 @@ use doze_containers_proto::control::{
 use doze_display::Tone;
 
 /// How long a finished wake stays in the header, in milliseconds.
+#[path = "top_actions.rs"]
+pub mod actions;
 #[path = "top_details.rs"]
 pub mod details;
 #[path = "top_disk.rs"]
@@ -235,7 +237,10 @@ pub fn legend(
     }
     if let (Some(c), Some(_), true) = (selected, engine, answering) {
         match c.phase {
-            ContainerPhase::Asleep => keys.push(key("⏎", format!("wake {}", c.name))),
+            // A sleeper cannot be woken into an engine that could not wake: the key is not offered.
+            ContainerPhase::Asleep if vm != Some(VmPhase::Failed) => {
+                keys.push(key("⏎", format!("wake {}", c.name)));
+            }
             ContainerPhase::Running | ContainerPhase::Dozing
                 if container::ports(c).iter().any(|p| p.host.is_some()) =>
             {
@@ -247,21 +252,37 @@ pub fn legend(
     if selected.is_some() && answering {
         // The kept log is read without waking anything, so it is offered for a sleeper too.
         keys.push(key("l", "logs"));
-        if let Some(does) = selected.and_then(crate::shell::key) {
+        if let Some(does) = selected.and_then(|c| shell_key(c, vm)) {
             keys.push(key("s", does));
         }
         keys.push(key("d", "details"));
+        match selected {
+            Some(c) if actions::can_stop(c) => keys.push(key("x", "stop")),
+            Some(_) => keys.push(key("⌫", "remove")),
+            None => {}
+        }
+    }
+    if matches!(vm, Some(VmPhase::Failed)) || !answering {
+        keys.push(key("L", "engine log"));
     }
     keys.push(key("/", "filter"));
     keys.push(key(":", "go to"));
-    keys.push(key("1…8", "sort"));
+    keys.push(key("?", "keys"));
     keys.push(key("q", "quit"));
     keys
 }
 
+/// What `s` does for `c` under an engine in state `vm`: [`crate::shell::key`], but a sleeper has no shell while the
+/// engine could not wake.
+#[must_use]
+pub fn shell_key(c: &ContainerView, vm: Option<VmPhase>) -> Option<String> {
+    let cannot = c.phase == ContainerPhase::Asleep && vm == Some(VmPhase::Failed);
+    crate::shell::key(c).filter(|_| !cannot)
+}
+
 /// The keys a legend gives up, first to last, when the window is too narrow for all of them: the ones a person
 /// finds without being told.
-pub const LEGEND_GIVES_UP: [&str; 3] = ["1…8", "/", ":"];
+pub const LEGEND_GIVES_UP: [&str; 4] = ["/", ":", "d", "?"];
 
 /// The key that opens and closes the list of a pull's layers, while a pull is on screen.
 #[must_use]

@@ -16,6 +16,7 @@
 //! the two streams, none of which wakes the engine or keeps its VM up (an open `events` stream does keep the
 //! daemon itself from its idle exit). Only a key the legend names asks for an operation that wakes.
 
+mod actions;
 mod draw;
 mod draw_logs;
 mod draw_screens;

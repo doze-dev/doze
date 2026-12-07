@@ -119,7 +119,7 @@ fn the_preview_stands_before_the_key_that_cleans() {
     );
     assert_eq!(
         said(&would(0, 1), false),
-        [" Clean would remove nothing: every image is in use. Volumes are kept."]
+        [" Clean would remove nothing: no image is unused. Volumes are kept."]
     );
     let keys = |r: Option<&DiskReclaimView>, volumes| -> Vec<&'static str> {
         legend(r, volumes).iter().map(|k| k.key).collect()

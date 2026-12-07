@@ -90,6 +90,8 @@ pub struct Table<'a> {
     pub containers: &'a [ContainerView],
     /// The last sample of each running one.
     pub stats: &'a [ContainerStatsView],
+    /// The ids of the containers asked to stop and not yet said to have: their state says so, in place.
+    pub stopping: &'a [String],
     /// The filter's words; empty shows all.
     pub filter: &'a str,
     /// The order inside a group.
@@ -118,7 +120,12 @@ pub fn groups(t: &Table<'_>) -> Vec<Group> {
                 .into_iter()
                 .map(|c| {
                     let live = t.stats.iter().find(|s| s.id == c.id);
-                    TopRow::of(c, live, t.containers, t.inv, t.now_ms)
+                    let mut row = TopRow::of(c, live, t.containers, t.inv, t.now_ms);
+                    if t.stopping.contains(&c.id) && super::actions::can_stop(c) {
+                        row.row.state = super::actions::STOPPING.to_owned();
+                        row.row.tone = super::actions::STOPPING_TONE;
+                    }
+                    row
                 })
                 .filter(|r| r.matches(t.filter))
                 .collect();

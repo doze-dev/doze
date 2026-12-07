@@ -94,6 +94,7 @@ fn table<'a>(
     groups(&Table {
         containers: all,
         stats,
+        stopping: &[],
         filter,
         sort,
         inv: &DZC,
@@ -337,9 +338,10 @@ fn the_legend_shows_only_what_is_possible() {
             "l logs",
             "s shell (wakes it)",
             "d details",
+            "x stop",
             "/ filter",
             ": go to",
-            "1…8 sort",
+            "? keys",
             "q quit"
         ]
     );
@@ -350,9 +352,10 @@ fn the_legend_shows_only_what_is_possible() {
         [
             "l logs",
             "d details",
+            "⌫ remove",
             "/ filter",
             ": go to",
-            "1…8 sort",
+            "? keys",
             "q quit"
         ]
     );

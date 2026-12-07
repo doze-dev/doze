@@ -6,9 +6,8 @@
 use super::Key;
 use crate::container::Row;
 use crate::page::{self, About, Fact};
-use crate::shell;
 use crate::text::Line;
-use doze_containers_proto::control::ContainerView;
+use doze_containers_proto::control::{ContainerView, VmPhase};
 
 /// What the details screen says of one container.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -81,13 +80,13 @@ pub fn env(c: &ContainerView) -> Vec<String> {
 
 /// The screen's keys: the log and a shell as the table offers them, then its own panes.
 #[must_use]
-pub fn legend(c: &ContainerView, pane: Pane) -> Vec<Key> {
+pub fn legend(c: &ContainerView, vm: Option<VmPhase>, pane: Pane) -> Vec<Key> {
     let key = |key, does: &str| Key {
         key,
         does: does.to_owned(),
     };
     let mut keys = vec![key("l", "logs")];
-    if let Some(does) = shell::key(c) {
+    if let Some(does) = super::shell_key(c, vm) {
         keys.push(key("s", &does));
     }
     keys.push(key("e", if pane == Pane::Env { "facts" } else { "env" }));

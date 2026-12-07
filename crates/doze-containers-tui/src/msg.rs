@@ -78,6 +78,12 @@ pub enum Msg {
         /// The same with volumes.
         would_all: Option<DiskReclaimView>,
     },
+    /// The engine answered a stop of container `id` (it stopped, or was refused): its row no longer says that it
+    /// stops, whether or not an event said so first.
+    StopAnswered {
+        /// The container.
+        id: String,
+    },
     /// A clean-up was done: what went.
     Cleaned(DiskReclaimView),
     /// Something a key asked for was done: the words to say.
@@ -121,6 +127,22 @@ pub enum Cmd {
         /// The lines.
         lines: Vec<String>,
     },
+    /// `container.stop` with the container's own grace: the person pressed `x`. A sleeper is stopped as it is.
+    Stop(String),
+    /// `container.remove` of a stopped container: the person answered its question.
+    Remove {
+        /// The container.
+        id: String,
+        /// Its unnamed volumes go with it.
+        volumes: bool,
+    },
+    /// `engine.stop` without exit: the engine sleeps. `force` is the yes to stopping what is awake.
+    SleepEngine {
+        /// Containers are awake, and the person said yes.
+        force: bool,
+    },
+    /// Read the engine's own log from its file, and follow it. Wakes nothing: it needs no engine at all.
+    EngineLog,
     /// Read what the engine keeps beside containers ([`Msg::Shelf`]): wakes nothing.
     Shelf,
     /// `image.remove`: the person said yes to the question.

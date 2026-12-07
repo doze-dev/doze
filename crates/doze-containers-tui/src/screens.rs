@@ -80,6 +80,13 @@ pub enum Ask {
         /// What has been typed.
         typed: String,
     },
+    /// Remove a stopped container? A yes, or `v` to take its unnamed volume with it.
+    Container {
+        /// Its id.
+        id: String,
+    },
+    /// Put the engine to sleep while containers are awake? A yes is enough.
+    SleepEngine,
     /// Clean the images no container uses? A yes is enough.
     Clean,
     /// Clean with volumes? Their word, typed.
@@ -218,12 +225,16 @@ fn typed_word(typed: &mut String, key: Key) {
 
 /// A key while a question stands: it is answered or taken back, and nothing else happens.
 pub(crate) fn on_ask(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
+    if matches!(m.ask, Some(Ask::Container { .. } | Ask::SleepEngine)) {
+        crate::actions::on_ask(m, key, cmds);
+        return;
+    }
     let Some(ask) = &mut m.ask else { return };
     let yes = matches!(key, Key::Char('y' | 'Y'));
     let done = match ask {
         Ask::Image { id, .. } if yes => Some(Cmd::RemoveImage(id.clone())),
         Ask::Clean if yes => Some(Cmd::Clean { volumes: false }),
-        Ask::Image { .. } | Ask::Clean => None,
+        Ask::Image { .. } | Ask::Clean | Ask::Container { .. } | Ask::SleepEngine => None,
         Ask::Volume { full, word, typed } => {
             if key == Key::Enter && typed == word {
                 Some(Cmd::RemoveVolume(full.clone()))
@@ -297,6 +308,7 @@ fn on_details(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
         m.screen = Screen::Containers;
         return;
     };
+    let vm = m.vm();
     let Screen::Details { pane, down, .. } = &mut m.screen else {
         return;
     };
@@ -319,7 +331,7 @@ fn on_details(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
             cmds.push(crate::logs::read(m, &c.id));
             m.logs = Some(crate::logs::Logs::new(&c.id));
         }
-        Key::Char('s') if doze_containers_view::shell::key(&c).is_some() => {
+        Key::Char('s') if doze_containers_view::top::shell_key(&c, vm).is_some() => {
             cmds.push(Cmd::Shell(c.id.clone()));
         }
         _ => {}
@@ -373,6 +385,10 @@ pub(crate) fn on_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
         }
         Key::Char(':') if !filtering => {
             m.go_to = Some(String::new());
+            return;
+        }
+        Key::Char('?') if !filtering => {
+            m.sheet = true;
             return;
         }
         _ => {}

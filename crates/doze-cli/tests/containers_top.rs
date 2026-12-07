@@ -55,6 +55,11 @@ struct Top {
 
 impl Top {
     fn open(sb: &Sandbox, run: &std::path::Path) -> Top {
+        Top::at(&sb.home(), &sb.project(), Some(run))
+    }
+
+    /// The live view for the engine of `home`; `run` moves its run directory (the scripted engine's).
+    fn at(home: &std::path::Path, dir: &std::path::Path, run: Option<&std::path::Path>) -> Top {
         let pty = match doze_os::pty::open() {
             Ok(p) => p,
             Err(e) => panic!("no pseudo-terminal: {e}"),
@@ -64,11 +69,11 @@ impl Top {
         cmd.args([
             "-c",
             "stty rows 14 cols 100 && exec \"$0\" containers top",
-            DOZE,
+            // By hand, another build can be looked at (the weight run takes the release one).
+            &std::env::var("DOZE_TOP_BIN").unwrap_or_else(|_| DOZE.to_owned()),
         ])
-        .current_dir(sb.project())
-        .env("DOZE_HOME", sb.home())
-        .env("DOZE_CONTAINERS_RUN", run)
+        .current_dir(dir)
+        .env("DOZE_HOME", home)
         .env("DOZE_NO_UPDATE_NOTIFIER", "1")
         .env("TERM", "xterm-256color")
         .env_remove("NO_COLOR")
@@ -76,6 +81,9 @@ impl Top {
         .stdin(pty.terminal.try_clone().unwrap())
         .stdout(pty.terminal.try_clone().unwrap())
         .stderr(pty.terminal.try_clone().unwrap());
+        if let Some(run) = run {
+            cmd.env("DOZE_CONTAINERS_RUN", run);
+        }
         let child = cmd.spawn().unwrap();
         drop(cmd);
         drop(pty.terminal);
@@ -215,6 +223,42 @@ fn walk_the_screens(top: &mut Top, engine: &FakeEngine) {
     assert!(dry, "looking at the disk only ever asks for a dry run");
 }
 
+/// The keys that act (storyboard tui-12 to tui-14): the sheet of keys, the engine's own log read from its file,
+/// the question before a removal (answered no), and a stop.
+fn act(top: &mut Top, engine: &FakeEngine) {
+    top.press(b"?");
+    until("? opens the sheet of keys", || {
+        top.shows("the same in every view") && top.shows("sleep the engine")
+    });
+    frame(top, "keys");
+    top.press(b" L");
+    until("L reads the engine's log from its file", || {
+        top.shows("engine › log") && top.shows("boot: kernel loaded")
+    });
+    frame(top, "the engine's log");
+    top.press(b"\x1b");
+    std::thread::sleep(Duration::from_millis(300));
+    // build-tmp is stopped: ⌫ asks, and n takes the question back.
+    top.press(b"G\x7f");
+    until("⌫ asks before it removes", || {
+        top.shows("Remove build-tmp?")
+    });
+    frame(top, "remove?");
+    top.press(b"n");
+    until("n takes the question back", || {
+        !top.shows("Remove build-tmp?")
+    });
+    // x stops the sleeper as it is.
+    top.press(b"gx");
+    until("x asks for container.stop", || {
+        ops(engine).iter().any(|o| o == "container.stop")
+    });
+    assert!(
+        !ops(engine).iter().any(|o| o == "container.remove"),
+        "a question answered no removes nothing"
+    );
+}
+
 /// `s` on the sleeper hands the terminal to a shell: the view leaves its screen, the wait is named, the exec has a
 /// terminal; when the engine closes the stream the view takes the screen back.
 fn open_a_shell(top: &mut Top, engine: &FakeEngine) {
@@ -253,6 +297,14 @@ fn top_draws_stored_state_wakes_only_on_w_and_gives_the_terminal_back() {
     let engine = FakeEngine::from_file(
         &run,
         &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/engine/top.ndjson"),
+    )
+    .unwrap();
+    // The engine's own log, where the daemon keeps it under this home.
+    let logs = sb.home().join("containers/logs");
+    std::fs::create_dir_all(&logs).unwrap();
+    std::fs::write(
+        logs.join("engine.log"),
+        "2026-12-04T09:00:00.000Z boot: kernel loaded\n",
     )
     .unwrap();
     let mut top = Top::open(&sb, &run);
@@ -298,6 +350,7 @@ fn top_draws_stored_state_wakes_only_on_w_and_gives_the_terminal_back() {
     until("w asks for engine.wake", || {
         ops(&engine).iter().any(|o| o == "engine.wake")
     });
+    act(&mut top, &engine);
     open_a_shell(&mut top, &engine);
     top.press(b"q");
     let (code, drawn) = top.ended();
@@ -332,3 +385,6 @@ fn top_in_a_pipe_refuses_and_names_status_w() {
         "error[DZ0101]: the live view needs a terminal: it draws the whole screen and reads keys\n  fix: doze containers status -w   (the engine, redrawn as it changes; -o json for a program)\n"
     );
 }
+
+#[path = "support/top_by_hand.rs"]
+mod by_hand;

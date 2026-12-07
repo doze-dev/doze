@@ -1,0 +1,170 @@
+//! What a person does to a container or the engine from the live view (storyboard tui-12 to tui-14): stopping
+//! and removing a container, with the question before a removal; the line under a failed engine; sleeping the
+//! engine; the engine's own log; and the sheet of keys.
+
+use super::Key;
+use crate::container::{self, COMPOSE_PROJECT};
+use crate::engine::{self, StopVerb};
+use crate::format::bytes;
+use crate::invocation::Invocation;
+use crate::text::Line;
+use doze_containers_proto::control::{
+    ContainerPhase, ContainerView, EngineView, VmPhase, VolumeView,
+};
+use doze_display::Tone;
+
+/// What the state column says of a container that was asked to stop, until the engine says it has.
+pub const STOPPING: &str = "stopping…";
+
+/// Whether `x` can stop `c`: it runs, or sleeps (a sleeper is stopped without being woken).
+#[must_use]
+pub fn can_stop(c: &ContainerView) -> bool {
+    !matches!(c.phase, ContainerPhase::Created | ContainerPhase::Exited)
+}
+
+/// A container that is not stopped is not removed from here: said at once, with the key that stops it.
+#[must_use]
+pub fn stop_first(c: &ContainerView) -> String {
+    format!(
+        "{} is {}: stop it first (x)",
+        c.name,
+        container::state_word(c.phase)
+    )
+}
+
+/// The unnamed volumes that only `c` mounts, with what they hold: what `v` would remove with it.
+#[must_use]
+pub fn own_volumes(c: &ContainerView, volumes: &[VolumeView]) -> (usize, u64) {
+    let own: Vec<&VolumeView> = volumes
+        .iter()
+        .filter(|v| v.anonymous && v.used_by.len() == 1 && v.used_by.contains(&c.name))
+        .collect();
+    (own.len(), own.iter().map(|v| v.bytes).sum())
+}
+
+/// The question before a container is removed, `Remove happy_kare? It has an unnamed volume (12 MB).`, and under
+/// it its keys. A Compose service says that compose brings it back.
+#[must_use]
+pub fn remove_question(c: &ContainerView, volumes: &[VolumeView]) -> (Line, Line) {
+    let (n, held) = own_volumes(c, volumes);
+    let mut said = format!(" Remove {}?", c.name);
+    match n {
+        0 => {}
+        1 => said.push_str(&format!(" It has an unnamed volume ({}).", bytes(held))),
+        n => said.push_str(&format!(" It has {n} unnamed volumes ({}).", bytes(held))),
+    }
+    if c.request.labels.contains_key(COMPOSE_PROJECT) {
+        said.push_str(" Compose will bring it back on its next up.");
+    }
+    let l = Line::of("   ").bright("y");
+    let keys = if n == 0 {
+        l.text(" remove    ").bright("n").text(" no")
+    } else {
+        l.text(if n == 1 {
+            " remove, keep the volume    "
+        } else {
+            " remove, keep the volumes    "
+        })
+        .bright("v")
+        .text(if n == 1 {
+            " remove with its volume    "
+        } else {
+            " remove with its volumes    "
+        })
+        .bright("n")
+        .text(" no")
+    };
+    (Line::of(said), keys)
+}
+
+/// The line under the header of an engine that could not wake: the rest of its problem, or what to do about it.
+/// The step and the first line of the reason are in the header itself ([`engine::line`]).
+#[must_use]
+pub fn trouble(v: &EngineView) -> Line {
+    let Some(p) = v.problem.as_ref().filter(|_| v.vm == VmPhase::Failed) else {
+        return Line::new();
+    };
+    match p.message.lines().nth(1).or(p.hint.as_deref()) {
+        Some(more) => Line::new().dim(format!(" {more}")),
+        None => Line::new(),
+    }
+}
+
+/// The question before the engine is put to sleep while containers are awake: who they are and what happens to
+/// them, and under it the two keys.
+#[must_use]
+pub fn sleep_question(awake: &[String]) -> (Line, Line) {
+    let (lines, prompt) = engine::stop_ask(StopVerb::Sleep, awake);
+    let said: Vec<String> = lines.iter().map(Line::plain).collect();
+    (
+        Line::of(format!(" {}", said.join(". "))),
+        Line::of(format!(" {prompt}   "))
+            .bright("y")
+            .text(" sleep    ")
+            .bright("n")
+            .text(" no"),
+    )
+}
+
+/// The first line of the engine's own log: where the person is, and the engine's state at the right.
+#[must_use]
+pub fn engine_log_steps() -> [&'static str; 2] {
+    ["engine", "log"]
+}
+
+/// What the engine's log says when its file cannot be read.
+#[must_use]
+pub fn no_engine_log(path: &str, why: &str) -> String {
+    format!("the engine's log could not be read ({path}): {why}")
+}
+
+fn row(keys: &[(&str, &str)]) -> Line {
+    let mut l = Line::of("  ");
+    let last = keys.len().saturating_sub(1);
+    for (n, (key, does)) in keys.iter().enumerate() {
+        l = l.bright(format!("{key:<9}")).text(if n == last {
+            (*does).to_owned()
+        } else {
+            format!("{does:<20}")
+        });
+    }
+    l
+}
+
+/// The sheet of keys (`?`): every key of the live view, the same in every view.
+#[must_use]
+pub fn keys_sheet(inv: &Invocation) -> Vec<Line> {
+    vec![
+        Line::of(" Keys").dim("     the same in every view"),
+        row(&[("↑ ↓ j k", "move"), ("/", "filter"), (":", "go to a view")]),
+        row(&[("⏎", "open, or wake"), ("esc", "back"), ("?", "this")]),
+        row(&[("l", "logs"), ("s", "shell"), ("d", "details")]),
+        row(&[("x", "stop"), ("⌫", "remove")]),
+        row(&[
+            ("w", "wake the engine"),
+            ("Z", "sleep the engine (asks while containers run)"),
+        ]),
+        row(&[
+            ("1…8", "sort by column"),
+            ("L", "the engine's log"),
+            ("q", "quit"),
+        ]),
+        Line::new(),
+        Line::new().dim(format!(
+            " Looking wakes nothing. In a pipe: {}",
+            inv.cmd("status -w")
+        )),
+    ]
+}
+
+/// The keys under the sheet.
+#[must_use]
+pub fn sheet_legend() -> Vec<Key> {
+    vec![Key {
+        key: "esc",
+        does: "back".to_owned(),
+    }]
+}
+
+/// The tone of a row that was asked to stop: on its way.
+pub const STOPPING_TONE: Tone = Tone::Cool;

@@ -113,7 +113,7 @@ fn board_10_cleaning_with_volumes_takes_the_word() {
  build cache  █                               410 MB
  logs         █                               88 MB
 
- Clean would remove nothing: every image and every volume is in use.
+ Clean would remove nothing: no image and no volume is unused.
 
  ✓  removed 2 images and 1 volume · 2.2 GB back · 14 GB before, 12 GB now
 
@@ -167,7 +167,7 @@ fn board_11_a_pull_elsewhere() {
    ✗ build-tmp      exited (1)  -      -         -            -      -                    3h
    ● happy_kare     awake       0.0%   9 MB      8080→80      -      -                    2m
 
- ⏎ open port  l logs  s shell  d details  / filter  : go to  1…8 sort  p pull layers  q quit",
+ ⏎ open port  l logs  s shell  d details  x stop  / filter  : go to  ? keys  p pull layers  q quit",
     );
     run.keys("p");
     run.assert_screen(
@@ -183,7 +183,7 @@ fn board_11_a_pull_elsewhere() {
    050505050505  fetching
    1 more        waiting
 
- ⏎ open port  l logs  s shell  d details  / filter  : go to  1…8 sort  p hide layers  q quit",
+ ⏎ open port  l logs  s shell  d details  x stop  / filter  : go to  ? keys  p hide layers  q quit",
     );
     run.send(pull(
         json!({"step": "ready", "digest": digest(9), "references": ["redis:8"],

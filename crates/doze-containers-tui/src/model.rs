@@ -98,6 +98,10 @@ pub struct Model {
     pub pull: Option<Pulling>,
     /// What the engine held when the clean-up in flight was asked for.
     pub cleaning_from: Option<u64>,
+    /// The containers asked to stop and not yet said to have, by id: their rows say so, in place.
+    pub stopping: Vec<String>,
+    /// The sheet of keys is open (`?`).
+    pub sheet: bool,
     /// What a key did (something removed), and when, while it is said.
     pub said: Option<(String, u64)>,
     /// What the engine refused, and when, while it is said.
@@ -136,6 +140,8 @@ impl Model {
             ask: None,
             pull: None,
             cleaning_from: None,
+            stopping: Vec::new(),
+            sheet: false,
             said: None,
             refused: None,
             quit: false,
@@ -148,6 +154,7 @@ impl Model {
         top::groups(&Table {
             containers: &self.containers,
             stats: &self.stats,
+            stopping: &self.stopping,
             filter: &self.filter.text,
             sort: self.sort,
             inv: &self.inv,
@@ -183,7 +190,8 @@ impl Model {
     /// Whether something on screen is on its way (the ring turns, a row says waking).
     #[must_use]
     pub fn moving(&self) -> bool {
-        matches!(self.vm(), Some(VmPhase::Waking | VmPhase::Stopping))
+        !self.stopping.is_empty()
+            || matches!(self.vm(), Some(VmPhase::Waking | VmPhase::Stopping))
             || self
                 .containers
                 .iter()
