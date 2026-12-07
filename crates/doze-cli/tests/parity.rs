@@ -82,6 +82,9 @@ mod engine_ops {
             Op::ContainerList => Ok(&["containers"]),
             Op::DiskUsage => Ok(&["containers disk"]),
             Op::DiskReclaim { .. } => Ok(&["containers clean"]),
+            Op::EngineWarm { .. } => {
+                Err("the app's Staying warm card sets it (track E1c); no command yet")
+            }
             Op::Stats { .. } => Err("read by the live view (`top`, track C1); not a verb"),
             Op::Cancel { .. } | Op::StreamResize { .. } => Err("protocol plumbing"),
             Op::ImagePull { .. }
@@ -115,6 +118,7 @@ mod engine_ops {
                 force: false,
                 exit: false,
             },
+            Op::EngineWarm { secs: Some(300) },
             Op::Stats { interval_ms: None },
             Op::Events { since: None },
             Op::ImagePull {
@@ -151,6 +155,7 @@ mod engine_ops {
                 container: c(),
                 follow: false,
                 tail: None,
+                timestamps: false,
             },
             Op::ContainerExec(Box::new(Exec {
                 container: c(),

@@ -19,12 +19,14 @@ pub fn of_event(kind: &EventKind, at_ms: u64) -> Option<(WakeView, Option<String
             took_ms,
             stages,
             container,
+            client,
         } => Some((
             WakeView {
                 cause: cause.clone(),
                 took_ms: *took_ms,
                 stages: stages.clone(),
                 at_ms,
+                client: client.clone(),
             },
             container.clone(),
         )),

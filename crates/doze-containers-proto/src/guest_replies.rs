@@ -199,6 +199,14 @@ pub struct ContainerStats {
     pub cpu_usec: u64,
     /// Processes (`pids.current`).
     pub pids: u32,
+    /// Bytes received over the container's own interfaces (each veth's other end, counted by the guest's
+    /// kernel), since it started. Absent for a container in the guest's namespace or in none, and from an agent
+    /// that does not count.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rx_bytes: Option<u64>,
+    /// Bytes sent, as `rx_bytes`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tx_bytes: Option<u64>,
 }
 
 /// What the agent reports unasked.

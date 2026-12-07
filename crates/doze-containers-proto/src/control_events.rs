@@ -5,6 +5,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::common::StreamTicket;
 use crate::control_meters::StatsView;
+#[cfg(doc)]
+use crate::control_views::WakeView;
 use crate::control_views::{ContainerView, EngineView, ImageView, NeedsYouView};
 
 /// A step of a pull.
@@ -31,6 +33,10 @@ pub enum PullProgress {
         /// Bytes so far.
         #[serde(default)]
         done_bytes: u64,
+        /// The image as it was asked for, as in `resolved`: on `events`, where every client sees every pull,
+        /// it tells one pull's layers from another's. Absent from an engine that does not say.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reference: Option<String>,
     },
     /// The image is ready.
     Ready(ImageView),
@@ -89,6 +95,9 @@ pub enum EventKind {
         /// The container that was woken from sleep; absent for a wake of the VM.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         container: Option<String>,
+        /// Who asked, when the cause came over the control protocol (as [`WakeView::client`]).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        client: Option<String>,
     },
     /// A sample of the running containers, on a `stats` stream only (never on `events`).
     Stats(StatsView),

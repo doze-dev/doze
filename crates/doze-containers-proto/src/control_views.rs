@@ -124,6 +124,11 @@ pub struct WakeView {
     pub stages: Vec<(String, u64)>,
     /// When it was ready: milliseconds since the Unix epoch.
     pub at_ms: u64,
+    /// Who asked, when the cause came over the control protocol: the client's name from its hello (`cli`,
+    /// `app`, `top`), so a wake the live view asked for is not said as the command line's. Absent for a cause
+    /// that is no client's (a published port, a Docker call), and from an engine that does not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client: Option<String>,
 }
 
 /// One reclaim: the balloon inflated and let go, so that pages the guest freed return to the host.
@@ -254,8 +259,13 @@ pub struct ImageView {
     pub unique_bytes: u64,
     /// Bytes it shares with other images.
     pub shared_bytes: u64,
-    /// Pulled at: milliseconds since the Unix epoch.
+    /// Pulled at: milliseconds since the Unix epoch. For an image that came another way ([`ImageView::origin`]),
+    /// when it came.
     pub pulled_ms: u64,
+    /// How it came, when not by a pull: `loaded` (`docker load`), `built`, `committed`, or `pushed` (to the
+    /// engine's own registry). Absent for a pulled image, and from an engine that does not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<String>,
 }
 
 /// A volume.

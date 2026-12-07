@@ -140,6 +140,8 @@ pub(crate) fn stats() -> StatsView {
         cpu_usec: 0,
         cpu_percent: Some(cpu),
         pids: 1,
+        net_rx_bytes: None,
+        net_tx_bytes: None,
     };
     StatsView {
         containers: vec![

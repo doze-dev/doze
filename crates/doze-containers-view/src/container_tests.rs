@@ -286,12 +286,14 @@ fn a_fresh_wake_is_said_under_the_list() {
         took_ms: 702,
         stages: stages.clone(),
         at_ms: NOW - 3000,
+        client: None,
     });
     pg.last_wake = Some(WakeView {
         cause: "published port 5432".into(),
         took_ms: 702,
         stages,
         at_ms: NOW - 3000,
+        client: None,
     });
     let items = [pg];
     assert_eq!(

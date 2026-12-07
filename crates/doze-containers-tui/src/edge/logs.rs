@@ -58,6 +58,7 @@ impl Reading {
             container: id.to_owned(),
             follow: true,
             tail: Some(u64::try_from(words::KEPT).unwrap_or(u64::MAX)),
+            timestamps: false,
         };
         let Answer::Stream(ticket) = client.call(op).map_err(|f| f.message)? else {
             return Err("container.logs answered something else".into());

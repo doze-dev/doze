@@ -56,6 +56,16 @@ pub enum Op {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         exit: bool,
     },
+    /// Sets the warm window, and keeps it across restarts of the engine: how long the VM stays up after its
+    /// last container stops. Takes effect at once (a VM idle longer than the new window goes to sleep now).
+    /// Answers [`EngineView`], whose `warm_secs` is the new window. Never wakes anything. An engine without it
+    /// refuses the request as one it does not know.
+    #[serde(rename = "engine.warm")]
+    EngineWarm {
+        /// Seconds; 0 sleeps at once. Absent: the VM never sleeps by itself.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        secs: Option<u64>,
+    },
     /// What each running container uses, pushed: [`EventKind::Stats`] every `interval_ms` while the VM is awake,
     /// nothing while it sleeps. Never wakes anything, and is not a use: it keeps neither the VM nor the daemon
     /// up (a daemon that exits idle ends the stream with its connection).
@@ -150,6 +160,10 @@ pub enum Op {
         /// Only this many lines from the end.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tail: Option<u64>,
+        /// Put the time each line was written in front of it, as `docker logs -t` does: RFC 3339 in UTC with
+        /// nanoseconds, then a space. An engine that does not know the field sends the lines bare.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        timestamps: bool,
     },
     /// Runs a command in a running container. Answers a [`StreamTicket`] for its input and output; a
     /// [`EventKind::ExecExited`] says how it ended.

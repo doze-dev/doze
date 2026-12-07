@@ -43,6 +43,7 @@ fn db() -> ContainerView {
         took_ms: 702,
         stages: Vec::new(),
         at_ms: NOW - 200 * MIN,
+        client: None,
     });
     c
 }
