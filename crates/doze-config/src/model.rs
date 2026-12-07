@@ -7,7 +7,7 @@ use std::time::Duration;
 /// The default client-facing address (Go's `DefaultListen`).
 pub const DEFAULT_LISTEN: &str = "127.0.0.1:6432";
 /// How long an instance sits idle before it sleeps, unless the stack says otherwise.
-pub const DEFAULT_IDLE: Duration = Duration::from_secs(120);
+pub const DEFAULT_IDLE: Duration = Duration::from_secs(60);
 /// How long a command gets to become ready when nothing says.
 pub const DEFAULT_READY_TIMEOUT: Duration = Duration::from_secs(60);
 /// The engine every `app`, `service` and `task` runs on.
