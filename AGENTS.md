@@ -99,7 +99,8 @@ writes the tree's hash to `<git-dir>/doze-gates-ok`, and the hook compares each 
 
 Open a pull request. Nothing runs until it has the `ci` label; after each push take the label off and put it back
 (`gh pr edit <n> --remove-label ci && gh pr edit <n> --add-label ci`). A pull request runs the jobs its changes can
-reach; the merge queue and the nightly run run every job. `main` changes only through the merge queue, and
+reach; the merge queue runs the same plan for main plus the queued changes, without fuzzing (the pull request
+fuzzed them); the nightly run runs every job. `main` changes only through the merge queue, and
 `all-green` is the one required check. Never merge red.
 
 ## Releases
