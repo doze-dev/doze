@@ -37,6 +37,7 @@ mod topics;
 mod unary;
 pub mod view;
 mod wire;
+pub mod zone_peer;
 
 pub use view::Labels;
 

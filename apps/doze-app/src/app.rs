@@ -239,6 +239,11 @@ pub(crate) fn run(mut a: cli::App) -> ExitCode {
         }
     };
     prefs::set_home(&home);
+    // The zone's resolver and front door, standing by as a peer: with no stack up, nothing else serves
+    // `http://web.containers.doze` port-less. Not for a fixture's run.
+    if a.from.fixture.is_none() && a.from.synth.is_none() {
+        doze_daemon::zone_peer::stand_by(&home, "doze-app");
+    }
     let source = match crate::source_for(&a.from, home) {
         Ok(s) => Rc::new(s),
         Err(e) => {

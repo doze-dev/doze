@@ -52,6 +52,8 @@ pub mod front;
 pub mod front_door;
 #[cfg(feature = "serve")]
 pub mod helper_build;
+#[cfg(feature = "serve")]
+mod index;
 pub mod labels;
 pub mod listen;
 pub mod nat;
@@ -77,6 +79,8 @@ pub mod setup;
 #[cfg(feature = "serve")]
 mod standby;
 pub mod table;
+#[cfg(feature = "serve")]
+mod tls_unchecked;
 #[cfg(feature = "serve")]
 pub mod trust_store;
 #[cfg(feature = "serve")]

@@ -45,6 +45,8 @@ pub struct Zone {
     /// Per instance, which of its names another program holds (`"<host> is held by <owner> (pid <n>)"`).
     held: Mutex<BTreeMap<String, String>>,
     serving: Mutex<Option<Serving>>,
+    /// `<stack>.doze`, exact, while this daemon serves: the front door's page of the stack's names.
+    index: Mutex<Option<Lease>>,
 }
 
 impl std::fmt::Debug for Zone {
@@ -147,6 +149,7 @@ impl Zone {
             lease,
             held: Mutex::default(),
             serving: Mutex::default(),
+            index: Mutex::default(),
         }
     }
 
@@ -327,6 +330,7 @@ impl Zone {
         fc.log = log;
         let door = doze_names::front_door::serve(fc);
         crate::settle::serving(&self.reg);
+        self.hold_index();
         say!(
             "names: *.{}.{} (zone on {addr})",
             doze_names::label(&self.stack),
@@ -335,12 +339,32 @@ impl Zone {
         *crate::lock(&self.serving) = Some(Serving { resolver, door });
     }
 
+    /// Holds `<stack>.doze`, exact: the front door answers it with a page of this stack's names, and a name nobody
+    /// holds under it stays unknown.
+    fn hold_index(&self) {
+        let name = Name {
+            host: format!("{}.{}", doze_names::label(&self.stack), doze_names::SUFFIX),
+            tier: doze_names::Tier::Qualified,
+        };
+        let lease = match self.addressing {
+            Addressing::Own => self.reg.claim(&name),
+            _ => self.reg.claim_at(&name, std::net::Ipv4Addr::LOCALHOST),
+        };
+        match lease.and_then(|l| l.exact().map(|()| l)) {
+            Ok(l) => *crate::lock(&self.index) = Some(l),
+            Err(e) => say!("names: {}: {e}", name.host),
+        }
+    }
+
     /// Leaves the stack's names resolving while it is down (`Registry::park`), so a client that asks between a
     /// `doze down` and the next `up` gets the address the name will have again (its connection refused meanwhile),
     /// never a "no such name" a cache may hold on to. Called as the daemon stops, before its names are released.
     pub fn park(&self) {
         if !self.addressing.named() {
             return;
+        }
+        if let Some(index) = crate::lock(&self.index).take() {
+            let _ = index.release();
         }
         match self.reg.park() {
             Ok(0) => {}

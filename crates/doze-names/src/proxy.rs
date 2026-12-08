@@ -18,6 +18,10 @@ use tokio::net::TcpStream;
 
 pub(crate) type Body = BoxBody<Bytes, hyper::Error>;
 
+/// A backend connection: plain TCP, or TLS over it.
+trait Io: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static {}
+impl<T: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static> Io for T {}
+
 /// Headers that belong to one hop, never forwarded (RFC 9110 7.6.1), as Go's ReverseProxy drops them.
 const HOP: &[&str] = &[
     "connection",
@@ -100,11 +104,7 @@ pub(crate) async fn handle(
         }
     }
     let Some(target) = reg.front_target(&host) else {
-        let body = format!(
-            "no doze service is fronting {name}\n\nfronted here:\n{}\n",
-            routed(&reg)
-        );
-        return text(StatusCode::NOT_FOUND, body);
+        return no_route(&reg, &req, &name);
     };
     match forward(req, &target, &host, peer, tls).await {
         Ok(r) => r,
@@ -124,9 +124,15 @@ async fn forward(
 ) -> Result<Response<Body>, String> {
     let upgrade = req.headers().get(UPGRADE).cloned();
     let client_side = upgrade.is_some().then(|| hyper::upgrade::on(&mut req));
-    let stream = TcpStream::connect(target)
-        .await
-        .map_err(|e| e.to_string())?;
+    // A backend that speaks only TLS (a container's https port) is spoken to over TLS, its certificate unchecked.
+    let stream: Box<dyn Io> = match target.strip_prefix(crate::front::TLS_UNCHECKED) {
+        Some(addr) => Box::new(crate::tls_unchecked::connect(addr, host_only(host)).await?),
+        None => Box::new(
+            TcpStream::connect(target)
+                .await
+                .map_err(|e| e.to_string())?,
+        ),
+    };
     let (mut sender, conn) = hyper::client::conn::http1::handshake(TokioIo::new(stream))
         .await
         .map_err(|e| e.to_string())?;
@@ -178,4 +184,38 @@ async fn forward(
         });
     }
     Ok(resp.map(BodyExt::boxed))
+}
+
+/// The answer for a name with no route: a page listing what is fronted (an index's own name, `containers.doze` or a
+/// stack's `market.doze`, answers 200 with what runs under it), or the same as text for a client that does not ask
+/// for HTML.
+fn no_route(reg: &Registry, req: &Request<Incoming>, name: &str) -> Response<Body> {
+    let snap = reg.snapshot();
+    let index = snap
+        .get(name)
+        .is_some_and(|e| e.exact && e.target.is_empty());
+    let html = req
+        .headers()
+        .get(http::header::ACCEPT)
+        .and_then(|a| a.to_str().ok())
+        .is_some_and(|a| a.contains("text/html"));
+    let status = if index {
+        StatusCode::OK
+    } else {
+        StatusCode::NOT_FOUND
+    };
+    if !html {
+        let body = format!(
+            "no doze service is fronting {name}\n\nfronted here:\n{}\n",
+            routed(reg)
+        );
+        return text(status, body);
+    }
+    let rows = crate::index::listed(&snap, name);
+    let mut r = text(status, crate::index::page(name, index, &rows));
+    r.headers_mut().insert(
+        http::header::CONTENT_TYPE,
+        HeaderValue::from_static("text/html; charset=utf-8"),
+    );
+    r
 }
