@@ -531,7 +531,7 @@ jobs:
           jq -n -e --argjson r "$RESULTS" --argjson p "$PLAN" --arg ev "$EVENT" '
             ($r.gate.result == "success") and ($r.plan.result == "success") and
             all($r | to_entries[] | select(.key != "gate" and .key != "plan");
-              if $p.jobs[.key].run and not (.key == "fuzz" and $ev == "merge_group")
+              if $p.jobs[.key].run and ((.key == "fuzz" and $ev == "merge_group") | not)
               then .value.result == "success" else .value.result == "skipped" end)
           ' > /dev/null || {
             echo "planned jobs:"; echo "$PLAN" | jq -r '.jobs | to_entries[] | "  \(.key): \(if .value.run then "run" else "skip" end) (\(.value.why))"'
