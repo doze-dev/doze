@@ -69,6 +69,14 @@ impl Host for Stand {
                     std::collections::btree_map::Entry::Vacant(v) => {
                         let text =
                             std::fs::read_to_string(plist).expect("launchd reads the job's file");
+                        // launchd makes the socket (a file stands for it here) and leaves it at bootout.
+                        let socket = text
+                            .split_once("<key>SockPathName</key>")
+                            .and_then(|(_, r)| r.split_once("<string>"))
+                            .and_then(|(_, r)| r.split_once("</string>"))
+                            .map(|(s, _)| PathBuf::from(s))
+                            .unwrap();
+                        std::fs::write(socket, "").unwrap();
                         v.insert(text);
                         (0, Vec::new())
                     }

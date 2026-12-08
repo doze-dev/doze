@@ -30,12 +30,20 @@ fn states() -> Vec<Machine> {
                 (true, Link::Right),
                 (true, Link::Other),
             ] {
-                all.push(Machine {
-                    file,
-                    loaded,
-                    run_dir,
-                    docker_link,
-                });
+                // launchd makes the socket of a loaded job (someone may have removed it since), and leaves it behind
+                // at bootout; there is none without its folder.
+                for socket in [false, true] {
+                    if !run_dir && socket {
+                        continue;
+                    }
+                    all.push(Machine {
+                        file,
+                        loaded,
+                        run_dir,
+                        docker_link,
+                        socket,
+                    });
+                }
             }
         }
     }
@@ -77,7 +85,13 @@ fn carried_out(mut machine: Machine, steps: &[Step], job: &Job) -> Machine {
             Step::Bootstrap {
                 domain,
                 plist: file,
+                socket,
             } => {
+                assert_eq!(*socket, job.socket, "{at}");
+                assert!(
+                    !machine.socket,
+                    "{at}: a bootstrap onto a taken socket path fails"
+                );
                 assert_eq!((domain.as_str(), file), ("gui/501", &plist), "{at}");
                 assert!(!machine.loaded, "{at}: bootstrap of a loaded job fails");
                 assert_eq!(
@@ -90,6 +104,7 @@ fn carried_out(mut machine: Machine, steps: &[Step], job: &Job) -> Machine {
                     "{at}: launchd does not make the socket's directory"
                 );
                 machine.loaded = true;
+                machine.socket = true;
             }
             Step::Link { link, target } => {
                 assert_eq!(
@@ -105,6 +120,11 @@ fn carried_out(mut machine: Machine, steps: &[Step], job: &Job) -> Machine {
                 assert_ne!(machine.file, File::Absent, "{at}: nothing to remove");
                 assert!(!machine.loaded, "{at}: the job is still loaded");
                 machine.file = File::Absent;
+            }
+            Step::Remove(path) if *path == job.socket => {
+                assert!(machine.socket, "{at}: nothing to remove");
+                assert!(!machine.loaded, "{at}: launchd still holds it");
+                machine.socket = false;
             }
             Step::Remove(path) => {
                 assert_eq!(*path, job.docker_link(), "{at}");
@@ -136,11 +156,15 @@ fn kinds(steps: &[Step]) -> Vec<&'static str> {
 fn install_by_the_file_and_whether_it_is_loaded() {
     let table: [(File, bool, &[&str]); 6] = [
         (File::Absent, false, &["write", "bootstrap"]),
-        (File::Absent, true, &["bootout", "write", "bootstrap"]),
+        (File::Absent, true, &["bootout", "write", "rm", "bootstrap"]),
         (File::Same, false, &["bootstrap"]),
         (File::Same, true, &[]),
         (File::Different, false, &["write", "bootstrap"]),
-        (File::Different, true, &["bootout", "write", "bootstrap"]),
+        (
+            File::Different,
+            true,
+            &["bootout", "write", "rm", "bootstrap"],
+        ),
     ];
     for (file, loaded, expected) in table {
         let machine = Machine {
@@ -148,6 +172,7 @@ fn install_by_the_file_and_whether_it_is_loaded() {
             loaded,
             run_dir: true,
             docker_link: Link::Right,
+            socket: loaded,
         };
         let steps = install(&job(), UID, Path::new(USER), machine);
         assert_eq!(kinds(&steps), expected, "{machine:?}");
@@ -159,7 +184,11 @@ fn install_by_the_file_and_whether_it_is_loaded() {
 #[test]
 fn install_by_the_run_directory_and_the_docker_link() {
     let table: [(bool, Link, &[&str]); 4] = [
-        (false, Link::Absent, &["mkdir", "link"]),
+        (
+            false,
+            Link::Absent,
+            &["bootout", "mkdir", "link", "bootstrap"],
+        ),
         (true, Link::Absent, &["link"]),
         (true, Link::Right, &[]),
         (true, Link::Other, &["rm", "link"]),
@@ -170,6 +199,7 @@ fn install_by_the_run_directory_and_the_docker_link() {
             loaded: true,
             run_dir,
             docker_link,
+            socket: run_dir,
         };
         let steps = install(&job(), UID, Path::new(USER), machine);
         assert_eq!(kinds(&steps), expected, "{machine:?}");
@@ -180,11 +210,21 @@ fn install_by_the_run_directory_and_the_docker_link() {
 fn remove_by_the_file_and_whether_it_is_loaded() {
     let table: [(File, bool, Link, &[&str]); 7] = [
         (File::Absent, false, Link::Absent, &[]),
-        (File::Absent, true, Link::Absent, &["bootout"]),
+        (File::Absent, true, Link::Absent, &["bootout", "rm"]),
         (File::Same, false, Link::Absent, &["rm"]),
-        (File::Same, true, Link::Right, &["bootout", "rm", "rm"]),
+        (
+            File::Same,
+            true,
+            Link::Right,
+            &["bootout", "rm", "rm", "rm"],
+        ),
         (File::Different, false, Link::Right, &["rm", "rm"]),
-        (File::Different, true, Link::Absent, &["bootout", "rm"]),
+        (
+            File::Different,
+            true,
+            Link::Absent,
+            &["bootout", "rm", "rm"],
+        ),
         // A Docker socket that is not our link is somebody else's: left alone.
         (File::Absent, false, Link::Other, &[]),
     ];
@@ -194,19 +234,20 @@ fn remove_by_the_file_and_whether_it_is_loaded() {
             loaded,
             run_dir: true,
             docker_link,
+            socket: loaded,
         };
         let steps = remove(&job(), UID, Path::new(USER), machine);
         assert_eq!(kinds(&steps), expected, "{machine:?}");
     }
 }
 
-/// Every starting state (24): the install plan can be carried out step by step, ends with the job in place, and
+/// Every starting state (42): the install plan can be carried out step by step, ends with the job in place, and
 /// asked again has nothing to do. Likewise the removal.
 #[test]
 fn from_every_state_a_plan_carried_out_ends_settled_and_is_then_empty() {
     let (job, user) = (job(), Path::new(USER));
     let all = states();
-    assert_eq!(all.len(), 24);
+    assert_eq!(all.len(), 42);
     for start in all {
         let after = carried_out(start, &install(&job, UID, user, start), &job);
         let installed = Machine {
@@ -214,6 +255,7 @@ fn from_every_state_a_plan_carried_out_ends_settled_and_is_then_empty() {
             loaded: true,
             run_dir: true,
             docker_link: Link::Right,
+            socket: true,
         };
         assert_eq!(after, installed, "installed from {start:?}");
         assert_eq!(
@@ -263,6 +305,7 @@ fn a_plan_reads_as_command_lines() {
         loaded: false,
         run_dir: false,
         docker_link: Link::Absent,
+        socket: false,
     };
     let lines: Vec<String> = install(&job(), UID, Path::new(USER), nothing)
         .iter()
@@ -286,6 +329,7 @@ fn a_plan_reads_as_command_lines() {
         loaded: true,
         run_dir: true,
         docker_link: Link::Right,
+        socket: true,
     };
     let lines: Vec<String> = remove(&job(), UID, Path::new(USER), everything)
         .iter()
@@ -297,6 +341,7 @@ fn a_plan_reads_as_command_lines() {
             "launchctl bootout gui/501/dev.doze.containers",
             "rm /Users/me/Library/LaunchAgents/dev.doze.containers.plist",
             "rm /Users/me/.doze/containers/run/docker.sock",
+            "rm /Users/me/.doze/containers/run/engine.sock",
         ]
     );
 }

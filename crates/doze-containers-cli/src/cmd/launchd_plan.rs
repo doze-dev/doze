@@ -41,6 +41,10 @@ pub(crate) struct Machine {
     pub(crate) run_dir: bool,
     /// The Docker socket's name.
     pub(crate) docker_link: Link,
+    /// Whether something is at the job's socket path. launchd makes the socket at bootstrap and leaves it at bootout;
+    /// a bootstrap onto a path that is taken fails (launchctl's error 5, seen on a Mac 2026-12-08), so a leftover is
+    /// removed first.
+    pub(crate) socket: bool,
 }
 
 /// One step of a plan. Its `Display` is the line a person would type.
@@ -67,6 +71,8 @@ pub(crate) enum Step {
         domain: String,
         /// The job's file.
         plist: PathBuf,
+        /// The socket launchd makes for it: waited for, since launchd makes it a moment after it answers.
+        socket: PathBuf,
     },
     /// Make a symbolic link.
     Link {
@@ -87,7 +93,7 @@ impl fmt::Display for Step {
                 write!(f, "write {} ({} bytes)", path.display(), contents.len())
             }
             Self::Bootout { target } => write!(f, "launchctl bootout {target}"),
-            Self::Bootstrap { domain, plist } => {
+            Self::Bootstrap { domain, plist, .. } => {
                 write!(f, "launchctl bootstrap {domain} {}", plist.display())
             }
             Self::Link { link, target } => write!(f, "ln -s {target} {}", link.display()),
@@ -112,8 +118,10 @@ pub(crate) fn install(
 ) -> Vec<Step> {
     let plist = agent_file(user_home, &job.label);
     let rewrite = machine.file != File::Same;
+    // A job launchd holds whose socket is gone (its file or its folder removed) answers no one: loaded again.
+    let reload = rewrite || (machine.loaded && !machine.socket);
     let mut steps = Vec::new();
-    if machine.loaded && rewrite {
+    if machine.loaded && reload {
         steps.push(Step::Bootout {
             target: format!("{}/{}", domain(uid), job.label),
         });
@@ -135,10 +143,14 @@ pub(crate) fn install(
             contents: job.plist(),
         });
     }
-    if rewrite || !machine.loaded {
+    if reload || !machine.loaded {
+        if machine.socket {
+            steps.push(Step::Remove(job.socket.clone()));
+        }
         steps.push(Step::Bootstrap {
             domain: domain(uid),
             plist,
+            socket: job.socket.clone(),
         });
     }
     steps
@@ -152,8 +164,8 @@ fn docker_link(job: &Job) -> Step {
 }
 
 /// What removing the job does on `machine`: launchd forgets it, its file goes, and so does the Docker link if
-/// it is ours. Empty when there is nothing of it. The run directory, the data and the engine copy are not
-/// touched: removing those is the caller's, with the person's word.
+/// it is ours, and the socket launchd leaves behind. Empty when there is nothing of it. The run directory, the
+/// data and the engine copy are not touched: removing those is the caller's, with the person's word.
 #[must_use]
 pub(crate) fn remove(
     job: &Job,
@@ -172,6 +184,9 @@ pub(crate) fn remove(
     }
     if machine.docker_link == Link::Right {
         steps.push(Step::Remove(job.docker_link()));
+    }
+    if machine.socket {
+        steps.push(Step::Remove(job.socket.clone()));
     }
     steps
 }

@@ -103,6 +103,7 @@ pub(crate) fn observe(x: &Run<'_, '_>, m: &Mac, job: &Job) -> Machine {
         loaded,
         run_dir: job.run_dir().is_dir(),
         docker_link,
+        socket: std::fs::symlink_metadata(&job.socket).is_ok(),
     }
 }
 
@@ -124,10 +125,20 @@ pub(crate) fn apply(x: &Run<'_, '_>, steps: &[Step]) -> Result<(), Problem> {
                 }
                 _ => {}
             },
-            Step::Bootout { target } => launchctl(x, &["bootout", target]).map_err(failed)?,
-            Step::Bootstrap { domain, plist } => {
+            Step::Bootout { target } => bootout(x, target).map_err(failed)?,
+            Step::Bootstrap {
+                domain,
+                plist,
+                socket,
+            } => {
                 let plist = plist.display().to_string();
                 launchctl(x, &["bootstrap", domain, &plist]).map_err(failed)?;
+                waited(|| std::fs::symlink_metadata(socket).is_ok()).map_err(|()| {
+                    failed(format!(
+                        "launchd made no socket at {} within 5 s",
+                        socket.display()
+                    ))
+                })?;
             }
         }
     }
@@ -146,6 +157,29 @@ fn write_whole(path: &Path, contents: &str) -> Result<(), String> {
     std::fs::write(&tmp, contents)
         .and_then(|()| std::fs::rename(&tmp, path))
         .map_err(|e| e.to_string())
+}
+
+/// `launchctl bootout`, and then until launchd has let go of the job: launchctl answers before it has (a bootstrap
+/// of the same label straight after fails, seen on a Mac 2026-12-08). A job that is already gone (`3`, no such
+/// process) is what was wanted.
+fn bootout(x: &Run<'_, '_>, target: &str) -> Result<(), String> {
+    match launchctl(x, &["bootout", target]) {
+        Err(why) if !why.starts_with("launchctl exited 3:") => return Err(why),
+        _ => {}
+    }
+    waited(|| install::ask(x, "launchctl", &["print", target]).is_none())
+        .map_err(|()| format!("launchd still holds {target} 5 s after it was booted out"))
+}
+
+/// Waits up to 5 s for `done`, looking every 20 ms.
+fn waited(done: impl Fn() -> bool) -> Result<(), ()> {
+    for _ in 0..250 {
+        if done() {
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    if done() { Ok(()) } else { Err(()) }
 }
 
 fn launchctl(x: &Run<'_, '_>, args: &[&str]) -> Result<(), String> {
