@@ -74,6 +74,13 @@ Rust crate read and write one file in turn.
   `containers.doze` and a stack's index `<stack>.doze` are exact, so a typo (`dbb.containers.doze`) stays unknown
   to psql and friends while each container's own name still owns its subtree. A build from before the field walks up
   to it as to any name (the network daemon takes the new rule when setup installs it again).
+- **The index page and TLS routes (2026-12-08, N2).** A name with no route answers a browser with a page of what is
+  fronted (`index.rs`; 200 at an exact index's own name, with the names under it; 404 elsewhere, with everything);
+  other clients get the same list as text. A route spelt `https+insecure://` is reached over TLS, the backend's
+  certificate not checked (its handshake signatures are): a container whose only web port speaks TLS. The desktop
+  app serves the resolver and the front door as a standing-by peer (`doze_daemon::zone_peer`) where the zone is set
+  up, so `http://web.containers.doze` works with no stack up; a CLI-only install gets the name with its port until a
+  stack or the app runs.
 - **Modules (protocol 2).** A module declares listeners with routes (`@`, a label, `prefix-@`); the core claims a
   qualified name per granted host (`Granted.hosts`, already in the protocol), routes it at the listener's backend for
   the front door, and twins the extra hosts (Go's `Lease.Twin`, e.g. `sync-aws.shop.doze`, and declared domains).
