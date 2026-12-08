@@ -8,8 +8,11 @@
 #   keeps it as this run's artifacts only: nothing is uploaded anywhere else. `dry_run` defaults to true.
 #
 # What is built:
-# - doze_<v>_{darwin_arm64,linux_amd64,linux_arm64}.tar.gz: the CLI-only doze (profile release-doze), Go's names;
-# - Doze-<v>.dmg and Doze.app.zip: Doze.app with doze-app and doze inside, signed with the Developer ID and notarised;
+# - doze_<v>_{darwin_arm64,linux_amd64,linux_arm64}.tar.gz: the CLI-only doze (profile release-doze), Go's names; the
+#   macOS one also carries the containers engine as libexec/doze-containers;
+# - Doze-<v>.dmg and Doze.app.zip: Doze.app with doze-app, doze and the containers engine inside, signed with the
+#   Developer ID and notarised. The engine is the doze-containers release packaging/containers-engine.pin names,
+#   fetched and checked against it (`cargo xtask engine-pin`); a pin that names no macOS engine fails the release;
 # - doze_<v>_<arch>.deb/.rpm (the CLI) and, behind the `linux_app` gate, doze-app_<v>_<arch>.deb/.rpm (the app);
 # - checksums.txt over all of them (sha256sum's format, which install.sh reads);
 # - Formula/doze.rb and Casks/doze.rb for doze-dev/homebrew-tap, rendered; a real release opens a pull request there.
@@ -148,13 +151,23 @@ jobs:
       - name: The newest glibc symbol it needs
         if: runner.os == 'Linux'
         run: objdump -T target/release-doze/doze | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1
-      - name: The tarball
+      - name: The tarball (on macOS with the pinned containers engine beside doze, as libexec/doze-containers)
         run: |
           mkdir -p dist/tar
           cp target/release-doze/doze dist/tar/doze
           cp LICENSE NOTICE dist/tar/
+          parts="doze LICENSE NOTICE"
+          if [ "$RUNNER_OS" = macOS ]; then
+            # Fetched from doze-containers' engine/vX.Y.Z and checked against packaging/containers-engine.pin; the
+            # task fails, and with it the release, when the pin names no macOS engine.
+            set_dir=$(cargo xtask engine-pin)
+            mkdir -p dist/tar/libexec
+            cp -R "$set_dir" dist/tar/libexec/doze-containers
+            parts="$parts libexec"
+          fi
           name="doze_${VERSION}_${{ matrix.platform }}.tar.gz"
-          tar -C dist/tar -czf "dist/$name" doze LICENSE NOTICE
+          tar -C dist/tar -czf "dist/$name" $parts
+          tar -tzvf "dist/$name"
           cp target/release-doze/doze "dist/doze-${{ matrix.platform }}"
           ls -l dist
       - uses: actions/upload-artifact@v4
@@ -219,7 +232,10 @@ jobs:
           if [ "$HAS_NOTARY" = true ]; then export NOTARY_KEY_PATH="$RUNNER_TEMP/notary.p8"; fi
           chmod 0755 dist/cli/doze-darwin_arm64
           mkdir -p dist/app
-          cargo xtask app-bundle --no-build --id dev.doze.app --version "$VERSION" --cli dist/cli/doze-darwin_arm64 --out dist/app
+          # The containers engine of the pinned release (packaging/containers-engine.pin), checked and bundled.
+          cargo xtask app-bundle --no-build --id dev.doze.app --version "$VERSION" --cli dist/cli/doze-darwin_arm64 --engine-pin --out dist/app
+          codesign --verify --deep --strict dist/app/Doze.app
+          sh packaging/darwin/engine-smoke.sh dist/app/Doze.app
           plutil -p dist/app/Doze.app/Contents/Info.plist
           codesign -dv dist/app/Doze.app
           codesign -dv dist/app/Doze.app/Contents/MacOS/doze

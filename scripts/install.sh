@@ -133,6 +133,19 @@ cp "$tmp/doze" "$dir/.doze.new"
 chmod 0755 "$dir/.doze.new"
 mv -f "$dir/.doze.new" "$dir/doze"
 echo "installed $dir/doze"
+# On a Mac the tarball carries the containers engine too (libexec/doze-containers): beside doze, where `doze
+# containers install` looks for it, whole or not at all (staged, then renamed). A running engine is never touched: it
+# runs from its own copy under ~/.doze.
+if [ "$os" = darwin ] && tar -xzf "$tmp/$asset" -C "$tmp" libexec/doze-containers 2>/dev/null; then
+	engine="$dir/../libexec/doze-containers"
+	mkdir -p "$dir/../libexec" || die "cannot write to $dir/../libexec"
+	rm -rf "$engine.new" "$engine.old"
+	cp -R "$tmp/libexec/doze-containers" "$engine.new"
+	[ ! -e "$engine" ] || mv "$engine" "$engine.old"
+	mv "$engine.new" "$engine"
+	rm -rf "$engine.old"
+	echo "installed the containers engine in $engine (doze containers install starts it)"
+fi
 "$dir/doze" version || echo "install.sh: warning: $dir/doze did not run; is this the right build for this machine?" >&2
 
 case ":${PATH:-}:" in

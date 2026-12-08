@@ -27,9 +27,13 @@ class Doze < Formula
 
   def install
     bin.install "doze"
+    # On a Mac the tarball carries the containers engine beside doze (PACKAGING.md in doze-containers):
+    # `doze containers install` copies it from here and runs it from that copy.
+    libexec.install "libexec/doze-containers" if OS.mac?
   end
 
   test do
     assert_match "doze #{version}", shell_output("#{bin}/doze version")
+    assert_path_exists libexec/"doze-containers/manifest.json" if OS.mac?
   end
 end

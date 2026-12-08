@@ -17,11 +17,16 @@ cask "doze" do
   app "Doze.app"
   binary "#{appdir}/Doze.app/Contents/MacOS/doze"
 
+  # The containers engine's job (dev.doze.containers) is left: it runs from its own copy under ~/.doze, and it may
+  # serve doze-containers (dzc) too. `zap` removes it.
   uninstall quit: "dev.doze.app",
             launchctl: "dev.doze.app"
 
-  zap trash: [
-    "~/.doze/desk",
-    "~/Library/LaunchAgents/dev.doze.app.plist",
-  ]
+  zap launchctl: "dev.doze.containers",
+      trash: [
+        "~/.doze/desk",
+        "~/.doze/containers",
+        "~/Library/LaunchAgents/dev.doze.app.plist",
+        "~/Library/LaunchAgents/dev.doze.containers.plist",
+      ]
 end

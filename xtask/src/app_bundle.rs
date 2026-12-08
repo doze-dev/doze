@@ -3,7 +3,7 @@
 //!
 //! ```text
 //! cargo xtask app-bundle [--profile release-app] [--out DIR] [--version V] [--id ID] [--name NAME] [--no-scheme]
-//!                        [--no-build] [--features F] [--cli PATH]
+//!                        [--no-build] [--features F] [--cli PATH] [--engine-pin | --containers DIR]
 //! ```
 //!
 //! - The binary is `doze-app`, built with `--profile` (default `release-app`) unless `--no-build`; `doze` beside it is
@@ -11,6 +11,10 @@
 //! - `--cli PATH` puts that `doze` (the CLI-only binary, `release-doze`) there instead of the link, signed first and
 //!   the same way, so the cask can link it onto the PATH (core PLAN.md §3.2: "Doze.app bundles the Rust `doze` and
 //!   `doze-app`"; the release workflow passes it).
+//! - `--engine-pin` bundles the containers engine of the release `packaging/containers-engine.pin` names (fetched,
+//!   checked against the pinned sha256 and every file against its manifest: `engine_pin.rs`, `app_containers.rs`);
+//!   `--containers DIR` bundles a set built by doze-containers' `cargo xtask containers-assets`. A release passes
+//!   `--engine-pin`; without either the bundle has no engine.
 //! - `Info.plist` comes from `apps/doze-app/bundle/` (LSUIElement: a menu-bar app until a window opens; the `doze://`
 //!   scheme unless `--no-scheme`); the icon is the doze mark (`apps/doze-app/assets/brand/doze.svg`) rendered by `sips`
 //!   at every size `iconutil` wants.
@@ -36,6 +40,9 @@ struct Opts {
     build: bool,
     features: Option<String>,
     cli: Option<PathBuf>,
+    /// An engine set to bundle (`--containers DIR`), or the pinned release's (`--engine-pin`).
+    containers: Option<PathBuf>,
+    engine_pin: bool,
 }
 
 fn parse(args: &[String]) -> Result<Opts, String> {
@@ -51,6 +58,8 @@ fn parse(args: &[String]) -> Result<Opts, String> {
         build: true,
         features: None,
         cli: None,
+        containers: None,
+        engine_pin: false,
     };
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -79,8 +88,13 @@ fn parse(args: &[String]) -> Result<Opts, String> {
             "--no-build" => o.build = false,
             "--features" => o.features = Some(value()?),
             "--cli" => o.cli = Some(PathBuf::from(value()?)),
+            "--containers" => o.containers = Some(PathBuf::from(value()?)),
+            "--engine-pin" => o.engine_pin = true,
             other => return Err(format!("unknown flag {other}")),
         }
+    }
+    if o.engine_pin && o.containers.is_some() {
+        return Err("--engine-pin and --containers each name the engine: give one".into());
     }
     Ok(o)
 }
@@ -99,7 +113,7 @@ pub(crate) fn run(args: &[String]) -> ExitCode {
 }
 
 /// Runs `cmd`, failing with what it printed when it fails.
-fn sh(cmd: &mut Command) -> Result<(), String> {
+pub(crate) fn sh(cmd: &mut Command) -> Result<(), String> {
     let out = cmd.output().map_err(|e| format!("{cmd:?}: {e}"))?;
     if out.status.success() {
         return Ok(());
@@ -167,8 +181,27 @@ fn make(o: &Opts) -> Result<PathBuf, String> {
     sh(Command::new("plutil")
         .arg("-lint")
         .arg(app.join("Contents/Info.plist")))?;
+    if let Some(set) = engine_set(o)? {
+        crate::app_containers::add(&app, &set, std::env::var_os("DOZE_SIGN_ID").is_some())?;
+    }
     sign(&app)?;
+    crate::app_containers::check_signed(&app)?;
     Ok(app)
+}
+
+/// The engine set to bundle: `--containers DIR` as given, or the pinned release's, fetched and checked into
+/// `<target>/engine-pin`. `None`: a bundle without the engine (a developer's).
+fn engine_set(o: &Opts) -> Result<Option<PathBuf>, String> {
+    if o.engine_pin {
+        let pin = crate::engine_pin::read(&root())?;
+        return crate::engine_pin::fetch(
+            &pin,
+            &target_dir().join("engine-pin"),
+            &crate::engine_pin::releases(),
+        )
+        .map(Some);
+    }
+    Ok(o.containers.clone())
 }
 
 /// `Contents/MacOS/doze`, a relative link to `doze-app` beside it.
