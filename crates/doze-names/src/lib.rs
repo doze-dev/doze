@@ -227,6 +227,13 @@ pub fn home() -> PathBuf {
     doze_os::home::doze_home().unwrap_or_else(|_| PathBuf::from(format!(".{SUFFIX}")))
 }
 
+/// The doze root certificate's file under a doze home (`<home>/ca/root.crt`), made or not: for a program that only
+/// claims names and hands the root on, as the containers engine does into a container that asks to trust it. The
+/// authority itself is [`ca`] (feature `serve`), which writes the file there.
+pub fn ca_root_file(home: &std::path::Path) -> PathBuf {
+    home.join("ca").join("root.crt")
+}
+
 /// Whether the zone has been switched off with [`ENV_ZONE`].
 pub fn disabled() -> bool {
     let v = std::env::var(ENV_ZONE).unwrap_or_default();
@@ -271,6 +278,13 @@ mod tests {
         assert!(in_zone("doze"));
         assert!(!in_zone("aws.doze.evil.com"));
         assert!(!in_zone("dozer"));
+    }
+
+    #[cfg(feature = "serve")]
+    #[test]
+    fn the_root_file_is_the_authoritys() {
+        let home = std::path::Path::new("/h");
+        assert_eq!(ca_root_file(home), ca::root_file(&ca::ca_dir(home)));
     }
 }
 
