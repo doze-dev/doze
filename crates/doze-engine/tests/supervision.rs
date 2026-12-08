@@ -199,19 +199,43 @@ async fn a_log_check_waits_for_this_runs_line() {
 
 /// Audit 4, N1: the process crashes while the first start's `on_ready` runs. The waiter hears the crash, not a stop
 /// nobody asked for, at once rather than when the step ends; with a policy the restart still comes.
+///
+/// Timed from the crash, not from the wake: how soon the process gets to its exit is the machine's speed (on a slow
+/// windows-11-arm runner the wake took 7.6 s where green runs take under one, CI run 48076242426), while hearing the
+/// crash at once is the engine's. The step outlasts any slow start, so a wake that waited for it cannot pass.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_crash_during_the_first_on_ready_is_reported_as_the_crash() {
     let d = Dir::new("firstready");
-    let mut spec = ProcessSpec::new(run(&["exit", "3", "800"]), d.path()).restart(quick_restart(1));
-    spec.on_ready = vec![Step::argv(["sleep", "5"])];
+    // Alive past the 750 ms liveness check with room for a late timer (as in the crash loop above), then exits 3.
+    let mut spec =
+        ProcessSpec::new(run(&["exit", "3", "1500"]), d.path()).restart(quick_restart(1));
+    spec.on_ready = vec![Step::argv(["sleep", "60"])];
     let e = Engine::builder("t", d.path())
         .service(svc("w", spec))
         .build()
         .unwrap();
+    let mut events = e.events();
+    let crashed = tokio::spawn(async move {
+        loop {
+            match events.recv().await {
+                Ok(ev) if ev.kind == Kind::Crash => return Some(std::time::Instant::now()),
+                Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
+                Err(_) => return None,
+            }
+        }
+    });
     let t = std::time::Instant::now();
     let err = e.wake("w", Cause::Command).await.unwrap_err().to_string();
+    let answered = std::time::Instant::now();
     assert_eq!(err, "w exited while it was getting ready");
-    assert!(t.elapsed() < Duration::from_secs(4), "{:?}", t.elapsed());
+    assert!(
+        t.elapsed() < Duration::from_secs(40),
+        "waited for the step: {:?}",
+        t.elapsed()
+    );
+    let crashed = crashed.await.unwrap().expect("the crash was journalled");
+    let after = answered.saturating_duration_since(crashed);
+    assert!(after < Duration::from_secs(2), "{after:?} after the crash");
     let restarted = eventually(Duration::from_secs(20), || {
         e.get("w").is_some_and(|i| i.restart_count >= 1)
     })

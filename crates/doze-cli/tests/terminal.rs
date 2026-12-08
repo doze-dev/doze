@@ -155,7 +155,7 @@ fn a_script_gets_plain_text_and_no_update_line() {
 
 /// Rule 5's budget for read commands, on what they do warm: the proposal sets 15 ms for status, env and url (Go
 /// takes 27 to 54 ms); those need the core, so the read commands that exist carry it now. A debug build gets more
-/// room; the numbers are printed either way.
+/// room; the numbers are printed either way. On Windows it holds what doze adds to starting a process (below).
 #[test]
 fn read_commands_answer_within_the_budget() {
     let sb = sandbox("budget");
@@ -174,31 +174,65 @@ fn read_commands_answer_within_the_budget() {
         &[]
     };
     for args in std::iter::once(&["version"][..]).chain(registry.iter().copied()) {
-        let mut times: Vec<Duration> = (0..15)
-            .map(|_| {
-                let t = Instant::now();
-                let out = doze(&sb, args).stdin(Stdio::null()).output().unwrap();
-                let took = t.elapsed();
-                assert!(
-                    out.status.success(),
-                    "{args:?}: {}",
-                    String::from_utf8_lossy(&out.stderr)
-                );
-                took
-            })
-            .collect();
-        times.sort();
-        let median = times[times.len() / 2];
+        // Each doze run is paired with a run of a process that does nothing, started the same way just before it, so
+        // both see the machine as it is at that moment.
+        let (mut times, mut bases, mut over) = (Vec::new(), Vec::new(), Vec::new());
+        for _ in 0..15 {
+            let base = timed(&mut idle_process(&sb));
+            let took = timed(doze(&sb, args).stdin(Stdio::null()));
+            times.push(took);
+            bases.push(base);
+            over.push(took.saturating_sub(base));
+        }
+        let mid = |v: &mut Vec<Duration>| {
+            v.sort();
+            v[v.len() / 2]
+        };
+        let (median, base, over) = (mid(&mut times), mid(&mut bases), mid(&mut over));
         eprintln!(
-            "doze {}: median {median:?} (budget {budget:?})",
+            "doze {}: median {median:?}, {over:?} over a process that does nothing ({base:?}) (budget {budget:?})",
             args.join(" ")
         );
+        // What the budget guards is doze's own work before it answers (no network, nothing heavy at startup). On macOS
+        // and Linux starting a process costs a millisecond or two, so the wall time is that work and is held to the
+        // budget as it stands. On Windows starting one costs tens of milliseconds (a job object, console setup, the
+        // virus scanner) and swings with the runner: on windows-11-arm `doze version` took 13 to 20 ms on green runs
+        // and 85.7 ms on one where every test that starts processes ran 3 to 18 times slower (CI run 48076242426).
+        // There the budget holds what doze adds on top of starting a process.
+        let (took, what) = if cfg!(windows) {
+            (over, "over a process that does nothing")
+        } else {
+            (median, "")
+        };
         assert!(
-            median < budget,
-            "doze {} took {median:?}, over {budget:?}",
+            took < budget,
+            "doze {} took {took:?} {what}, over {budget:?}",
             args.join(" ")
         );
     }
+}
+
+/// How long `c` takes to run to its end, which must be a success.
+fn timed(c: &mut Command) -> Duration {
+    let t = Instant::now();
+    let out = c.output().unwrap();
+    let took = t.elapsed();
+    assert!(
+        out.status.success(),
+        "{c:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    took
+}
+
+/// A process that starts and exits doing nothing, started as [`doze`] is: this test binary, asked to list the tests
+/// matching a name none has.
+fn idle_process(sb: &Sandbox) -> Command {
+    let mut c = Command::new(std::env::current_exe().unwrap());
+    c.args(["--list", "--exact", "no test has this name"])
+        .current_dir(sb.project())
+        .stdin(Stdio::null());
+    c
 }
 
 /// Only a debug binary reads DOZE_TEST_REGISTRY_KEY. Run as `cargo test --release`, the same command with the
