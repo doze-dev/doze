@@ -65,6 +65,7 @@ fn status_after_a_cold_wake() {
             ("agent".into(), 120),
             ("mounts".into(), 101),
         ],
+        client: None,
     };
     let s = Status {
         view: &v,

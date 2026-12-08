@@ -72,6 +72,7 @@ fn the_last_wake_is_kept_on_the_engine_view() {
                 ("mounts".into(), 101)
             ],
             at_ms: 1_796_374_800_000,
+            client: None,
         })
     );
     assert_eq!(line(&engine), new);
@@ -100,6 +101,7 @@ fn a_container_keeps_its_last_wake_and_the_wake_event_names_it() {
             took_ms: 702,
             stages: Vec::new(),
             at_ms: 7,
+            client: None,
         })
     );
     assert!(

@@ -68,6 +68,7 @@ fn a_wake_says_its_step_then_its_time_and_words_only_past_a_second() {
         took_ms: 431,
         stages: Vec::new(),
         at_ms: NOW - 2000,
+        client: None,
     });
     assert_eq!(said(&up), "awake · woke in 431 ms");
     let mut failed = engine("failed");

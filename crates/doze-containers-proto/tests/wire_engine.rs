@@ -99,6 +99,8 @@ fn stats_is_a_stream_of_samples() {
                         cpu_usec: 120_000,
                         cpu_percent: None,
                         pids: 3,
+                        net_rx_bytes: None,
+                        net_tx_bytes: None,
                     },
                     ContainerStatsView {
                         id: "def".into(),
@@ -106,6 +108,8 @@ fn stats_is_a_stream_of_samples() {
                         cpu_usec: 5,
                         cpu_percent: Some(12.5),
                         pids: 1,
+                        net_rx_bytes: None,
+                        net_tx_bytes: None,
                     },
                 ],
             }),

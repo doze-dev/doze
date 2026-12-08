@@ -106,6 +106,7 @@ impl EngineState {
                 took_ms,
                 stages,
                 container,
+                ..
             } => self.woke(cause, *took_ms, stages, container.as_deref(), event.at_ms),
             EventKind::Stats(sample) => self.measured(sample),
             EventKind::ExecExited { .. } => false,
@@ -154,6 +155,7 @@ impl EngineState {
             took_ms,
             stages: stages.to_vec(),
             at_ms,
+            client: None,
         };
         let slot = match container {
             Some(who) => self

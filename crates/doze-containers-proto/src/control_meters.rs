@@ -26,6 +26,13 @@ pub struct ContainerStatsView {
     pub cpu_percent: Option<f64>,
     /// Processes.
     pub pids: u32,
+    /// Bytes it has received over its network interfaces since it started, all of them together. Absent for a
+    /// container with no network of its own (`--network host` or `none`), and from an engine that does not count.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub net_rx_bytes: Option<u64>,
+    /// Bytes it has sent, as [`ContainerStatsView::net_rx_bytes`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub net_tx_bytes: Option<u64>,
 }
 
 /// What `disk.reclaim` removed, or with `dry_run` would remove, item by item: exactly what goes.

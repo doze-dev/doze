@@ -30,12 +30,7 @@ fn db() -> ContainerView {
     db.last_memory_bytes = Some(64 << 20);
     db.sleep = Sleep::After(300);
     db.wakes = 7;
-    db.last_wake = Some(WakeView {
-        cause: "published port 5432".into(),
-        took_ms: 702,
-        stages: Vec::new(),
-        at_ms: NOW - 130 * 60_000,
-    });
+    db.last_wake = Some(wake("published port 5432", 702, NOW - 130 * 60_000));
     publish(db, 5432, 5432)
 }
 
@@ -60,6 +55,8 @@ fn sample(c: &ContainerView, cpu: f64, mb: u64) -> ContainerStatsView {
         cpu_usec: 0,
         cpu_percent: Some(cpu),
         pids: 1,
+        net_rx_bytes: None,
+        net_tx_bytes: None,
     }
 }
 
@@ -284,12 +281,7 @@ fn the_header_and_the_counts_follow_the_engine() {
     waking.since_ms = Some(NOW - 430);
     assert_eq!(head(&waking, None), " dzc   ◜ waking · mounts");
 
-    let woke = WakeView {
-        cause: "control: engine.wake".into(),
-        took_ms: 431,
-        stages: Vec::new(),
-        at_ms: NOW,
-    };
+    let woke = wake("control: engine.wake", 431, NOW);
     let mut fresh = engine(VmPhase::Awake);
     fresh.since_ms = Some(NOW);
     fresh.footprint_bytes = 196 << 20;
@@ -361,4 +353,15 @@ fn the_legend_shows_only_what_is_possible() {
     );
     assert_eq!(said(None, Some(&all[2]))[0], "r try again");
     assert_eq!(said(Some(&engine(VmPhase::Failed)), None)[0], "r try again");
+}
+
+/// A kept wake with no stages and no client.
+fn wake(cause: &str, took_ms: u64, at_ms: u64) -> WakeView {
+    WakeView {
+        cause: cause.into(),
+        took_ms,
+        stages: Vec::new(),
+        at_ms,
+        client: None,
+    }
 }

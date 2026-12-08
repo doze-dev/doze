@@ -218,6 +218,7 @@ fn board_03_awake_says_the_wake_then_counts_down() {
         took_ms: 431,
         stages: Vec::new(),
         container: None,
+        client: None,
     }));
     let up = json!({"since_ms": NOW + 431, "running": 0, "footprint_bytes": 196 << 20, "sleeps_at_ms": NOW + 431 + 30 * MIN});
     run.send(event(EventKind::Engine(engine(up))));
@@ -263,6 +264,7 @@ fn a_wakes_parts_are_given_up_whole_in_a_narrow_header() {
         took_ms: 702,
         stages: vec![("engine".into(), 431), ("container".into(), 271)],
         container: Some(id("shop-db-1")),
+        client: None,
     }));
     let up = json!({"since_ms": NOW + 702, "running": 1, "footprint_bytes": 196 << 20});
     run.send(event(EventKind::Engine(engine(up))));

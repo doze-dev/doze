@@ -16,6 +16,7 @@ fn wake(cause: &str, took_ms: u64, at_ms: u64) -> WakeView {
             ("mounts".into(), 101),
         ],
         at_ms,
+        client: None,
     }
 }
 
@@ -56,6 +57,7 @@ fn cold(cause: &str, at_ms: u64) -> WakeView {
             ("process started".into(), 271),
         ],
         at_ms,
+        client: None,
     }
 }
 
@@ -105,6 +107,7 @@ fn a_container_woken_with_the_engine_awake_says_one_figure() {
         took_ms: 271,
         stages: vec![("container".into(), 271), ("process started".into(), 271)],
         at_ms: NOW,
+        client: None,
     });
     let all = [c];
     assert_eq!(
@@ -133,6 +136,7 @@ fn the_vms_stages_read_by_their_short_words() {
             ("clock set, agent's list reconciled".into(), 5),
         ],
         at_ms: NOW,
+        client: None,
     };
     assert_eq!(
         said(Some(&w), &[], true),
@@ -217,6 +221,7 @@ fn the_freshest_wake_is_the_one_shown_and_it_goes_stale_after_a_minute() {
         took_ms: 9,
         stages: Vec::new(),
         container: Some("pg".into()),
+        client: None,
     };
     let (seen, who) = of_event(&kind, 77).unwrap();
     assert_eq!(
