@@ -12,7 +12,13 @@
 //!
 //! Every name resolves to an address of its own ([`pool`]), which is what lets each service hold its canonical port:
 //! every Kafka on 9092, every local AWS on 80.
+//!
+//! Two halves, by feature. `claim` is what a program that only holds names needs (the registry, claims, routes,
+//! translated ports and listeners): std, serde and doze-os, no async runtime, so the containers engine (threads and
+//! blocking I/O) can claim its containers' names. `serve`, the default, adds what serves the zone: the resolver, the
+//! front door, the certificate authority and the trust store, on tokio, hyper, rustls and p256.
 
+#[cfg(feature = "serve")]
 mod bundle;
 // The stand-in keychain answers every trust question it is asked: a build that ships must never carry it.
 #[cfg(all(feature = "fake-store", not(debug_assertions)))]
@@ -20,20 +26,31 @@ compile_error!(
     "doze-names: feature `fake-store` is for tests only and must never be in a release build"
 );
 
+#[cfg(feature = "serve")]
 pub mod ca;
+#[cfg(feature = "serve")]
 mod ca_cert;
+#[cfg(feature = "serve")]
 pub mod ca_history;
+#[cfg(feature = "serve")]
 mod ca_leaf;
+#[cfg(feature = "serve")]
 mod ca_under;
+#[cfg(feature = "serve")]
 pub mod certs;
 pub mod claims;
 pub mod domains;
 pub mod error;
+#[cfg(feature = "serve")]
 pub mod fixd;
+#[cfg(feature = "serve")]
 pub mod fixd_client;
+#[cfg(feature = "serve")]
 pub mod fixed;
 pub mod front;
+#[cfg(feature = "serve")]
 pub mod front_door;
+#[cfg(feature = "serve")]
 pub mod helper_build;
 pub mod listen;
 pub mod nat;
@@ -41,18 +58,26 @@ pub mod nat;
 pub mod netd;
 pub mod pool;
 pub mod ports;
+#[cfg(feature = "serve")]
 pub mod prefer;
+#[cfg(feature = "serve")]
 mod proxy;
 pub mod registry;
 pub mod resolvconf;
+#[cfg(feature = "serve")]
 pub mod resolver;
+#[cfg(feature = "serve")]
 pub mod routes;
+#[cfg(feature = "serve")]
 pub mod settle;
 #[cfg(feature = "setup")]
 pub mod setup;
+#[cfg(feature = "serve")]
 mod standby;
 pub mod table;
+#[cfg(feature = "serve")]
 pub mod trust_store;
+#[cfg(feature = "serve")]
 pub mod upstream;
 pub(crate) mod wire;
 
@@ -251,11 +276,14 @@ mod tests {
 /// The parsers, for the fuzz targets (crates/doze-names/fuzz); not an API.
 #[doc(hidden)]
 pub mod fuzzing {
+    #[cfg(feature = "serve")]
     pub use crate::bundle::pem_blocks;
     pub use crate::resolvconf::detect_from;
     #[cfg(feature = "setup")]
     pub use crate::setup::{hosts::replace_block, netd_serves};
+    #[cfg(feature = "serve")]
     pub use crate::trust_store::{link_domains, nrpt_rules, sha256_lines};
+    #[cfg(feature = "serve")]
     pub use crate::upstream::{resolv_conf_servers, scutil_servers};
     pub use crate::wire::{answer, cap_ttl};
 }

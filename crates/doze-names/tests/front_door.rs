@@ -3,6 +3,7 @@
 //! authority or the person's own files, https for a name under an instance with a certificate for that name, the
 //! redirect from http, following a rotation, and a WebSocket carried through.
 //! Go: ingress_test.go, ca_test.go.
+#![cfg(feature = "serve")]
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,

@@ -35,6 +35,18 @@ elif [ "$scope" = crates ]; then
   step cargo test ${crates[@]+"${crates[@]}"}
 fi
 
+# doze-names alone with its `claim` feature, as the containers engine takes it: std, serde and doze-os, no async
+# runtime of its own; and none of the serving half's crates in its tree (tokio comes through doze-os).
+names_claim=(-p doze-names --no-default-features --features claim)
+claim_tree() {
+  ! cargo tree "${names_claim[@]}" -e normal --prefix none | grep -E '^(hyper|hyper-util|rustls|tokio-rustls|p256|x509-cert) '
+}
+if [ "$platform_only" != true ] && { [ "$scope" = all ] || [[ " ${CI_CRATES:-} " == *" doze-names "* ]]; }; then
+  step cargo clippy "${names_claim[@]}" --all-targets -- -D warnings
+  step cargo test "${names_claim[@]}" --lib
+  step claim_tree
+fi
+
 if [ "$platform_only" != true ]; then
   # The desktop app's look (Graphite, dark and light) is what its own tokens.css gives (apps/doze-app/themes).
   if on CI_THEMES; then step cargo xtask themes --check; fi

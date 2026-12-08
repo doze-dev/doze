@@ -13,6 +13,7 @@ pub(crate) const TYPE_A: u16 = 1;
 const ANSWER_TTL: u32 = 10;
 /// A relayed answer's cap: the moment a stack claims the domain the answer must change, and an hour-long upstream TTL
 /// would keep the browser on the internet.
+#[cfg(any(test, feature = "serve"))]
 pub(crate) const RELAY_TTL: u32 = 10;
 
 fn u16_at(b: &[u8], at: usize) -> Option<u16> {
