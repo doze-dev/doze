@@ -1682,7 +1682,11 @@ stack runs for each awake one. The engine is spoken to through `doze-containers-
 | `__TEXT,__text` | 4,692,328 B | 4,737,576 B | +45,248 B |
 | packages | 226 | 226 | 0 |
 
-`doze`'s line (9,800,000 B, 240 packages) holds.
+On x86_64 Linux (CI's `weight-doze`, the whole S1 stack through #272): 9,868,608 B against main's 9,768,592 B,
++100,016 B (+1.0%), 225 packages (unchanged): over the line of 9,800,000 B by 68,608 B. Work that ships (the block's
+decoder, the daemon driving the engine, names and the sleep chain across kinds, the Containers group), no package
+added. The line moves to 9,950,000 B (240 packages), about 1.5% over the measured size, kept tight on purpose; the
+coordinator approved it 2026-12-08.
 
 What a container costs while it is awake, measured against a real engine (the 0.1.0 dry-run release set, a throwaway
 home) with a busybox httpd container: the `doze __container` process is **2,288 KB** phys footprint (`footprint -p`;
