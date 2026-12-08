@@ -25,7 +25,9 @@ mod state;
 mod wire;
 
 pub use cidr::Cidr;
-pub use firewall::{NetworkPolicy, Origin, Packet, Policy, Transport, Verdict, allowed, policy};
+pub use firewall::{
+    Named, NetworkPolicy, Origin, Packet, Policy, Transport, Verdict, allowed, policy,
+};
 pub use ipam::{IpamState, NetworkRequest, Pool, allocate_address, create_network, default_pools};
 pub use model::{
     Driver, Endpoint, Link, Mac, Network, OPT_BRIDGE_NAME, OPT_DEFAULT_BRIDGE, OPT_ICC,

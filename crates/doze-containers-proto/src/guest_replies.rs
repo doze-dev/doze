@@ -97,6 +97,8 @@ pub enum Answer {
     Raised(Raised),
     /// A container's processes.
     Processes(Vec<ProcessInfo>),
+    /// A container's listening TCP ports, lowest first.
+    Listening(Vec<u16>),
     /// The cgroup files an `update` wrote, in the order it wrote them.
     Updated(Vec<String>),
     /// What is at a path inside a container.

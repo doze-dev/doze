@@ -42,13 +42,13 @@ pub struct ShareListing {
 /// What a `file-events` request did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Raised {
-    /// Paths that were there: each got a modify event.
+    /// Names the guest's kernel was told are there (each raised a create, move or modify as it found them).
     #[serde(default)]
     pub files: u32,
-    /// Paths that were gone: the nearest directory above each that is still there got the modify event.
+    /// Names it was told are gone (each raised a delete, or the delete half of a move).
     #[serde(default)]
     pub directories: u32,
-    /// Paths that are in no share, or that could not be reached.
+    /// Paths that raised nothing: in no share, the share itself, or not reached.
     #[serde(default)]
     pub skipped: u32,
 }

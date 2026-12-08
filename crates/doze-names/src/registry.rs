@@ -58,6 +58,11 @@ pub struct Entry {
     /// the client is still to connect. Empty: nothing to wake.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub wake: String,
+    /// Answers for this name alone, never for the names under it ([`crate::Lease::exact`]): an index such as
+    /// `containers.doze` must not turn a typo (`dbb.containers.doze`) into an address. A build that does not know the
+    /// field walks up to it as to any name.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub exact: bool,
     /// Fields this build does not know, written by a newer program of the same format, kept and written back. Go
     /// dropped them on every rewrite; that is how an older doze-aws once erased `ports` and every connection to the
     /// name was refused (`heal` in Go exists to repair it).
@@ -71,6 +76,11 @@ fn is_zero(n: &u32) -> bool {
 
 fn is_zero_u64(n: &u64) -> bool {
     *n == 0
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)] // WHY: the signature serde's `skip_serializing_if` calls
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 /// How long a parked name keeps resolving after its stack stopped: across a `doze down` and the next `up`, and a
@@ -295,9 +305,11 @@ impl Registry {
 
 /// The entry owning a name in the zone and the registered name it was found under: [`Registry::lookup`]'s walk.
 pub(crate) fn zone_owner(m: &BTreeMap<String, Entry>, host: &str) -> Option<(Entry, String)> {
-    let mut h = normalize(host);
+    let asked = normalize(host);
+    let mut h = asked.clone();
     while h != crate::SUFFIX {
-        if let Some(e) = m.get(&h) {
+        // An exact name answers for itself only; the walk goes on past it.
+        if let Some(e) = m.get(&h).filter(|e| !e.exact || h == asked) {
             return Some((e.clone(), h));
         }
         let (_, rest) = h.split_once('.')?;

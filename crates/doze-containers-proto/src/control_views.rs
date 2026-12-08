@@ -193,9 +193,13 @@ pub struct ContainerView {
     /// The stack it belongs to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stack: Option<String>,
-    /// Its `.doze` name, if it has one.
+    /// Its `.doze` name, if it has one: the first of [`ContainerView::names`] that it holds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hostname: Option<String>,
+    /// Every `.doze` name it has or asked for: its own, then those its `dev.doze.domains` label asks for, each with
+    /// the port it is fronted to and, for one refused, why. Empty from an engine that does not say.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub names: Vec<NameView>,
     /// Created at: milliseconds since the Unix epoch.
     pub created_ms: u64,
     /// Last started at.
@@ -241,9 +245,32 @@ pub struct ContainerView {
     pub stopped_by: Option<String>,
 }
 
+/// One `.doze` name of a container.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NameView {
+    /// The name (`web.containers.doze`).
+    pub host: String,
+    /// The container port `http://<host>` goes to through the front door, once known: fixed by a label
+    /// (`api.containers.doze@8080`, `dev.doze.http-port`) or found at the first connection. Absent while unknown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub port: Option<u16>,
+    /// Whether that port speaks https (the front door then speaks TLS to it).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub https: bool,
+    /// Why the container does not have this name, in words (`api.shop.doze: a label may name only names under
+    /// containers.doze or under the container's own name`). Absent for a name it holds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refused: Option<String>,
+}
+
 #[allow(clippy::trivially_copy_pass_by_ref)] // WHY: serde's skip_serializing_if passes a reference
 fn is_zero(n: &u32) -> bool {
     *n == 0
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)] // WHY: serde's skip_serializing_if passes a reference
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 /// An image in the store.

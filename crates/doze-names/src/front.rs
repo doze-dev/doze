@@ -14,6 +14,11 @@ pub const INGRESS_BIND: &str = "0.0.0.0:80";
 /// The https front door.
 pub const INGRESS_TLS_BIND: &str = "0.0.0.0:443";
 
+/// How a route target that speaks TLS begins (`https+insecure://198.19.0.1:52011`): the front door reaches it over
+/// TLS and does not check its certificate, which is the backend's own (a container's self-signed one, on this
+/// machine). A front door from before it was known fails such a route with 502, saying it did not answer.
+pub const TLS_UNCHECKED: &str = "https+insecure://";
+
 /// The bookkeeping keys: not valid in-zone names, so they never collide with one.
 pub(crate) const RESOLVER_KEY: &str = "_resolver";
 pub(crate) const INGRESS_KEY: &str = "_ingress";
@@ -145,6 +150,19 @@ impl Lease {
         self.reg.update(|m| match m.get_mut(&host) {
             Some(e) if e.pid == pid => {
                 e.wake = socket.to_string();
+                Ok(())
+            }
+            _ => Err(Error::NotHeld(host.clone())),
+        })
+    }
+
+    /// Has this name answer for itself alone, not for the names under it ([`crate::registry::Entry::exact`]): an
+    /// index page's name (`containers.doze`), where a name nobody claimed below it must stay unknown.
+    pub fn exact(&self) -> Result<(), Error> {
+        let (host, pid) = (self.name.host.clone(), i64::from(self.reg.pid));
+        self.reg.update(|m| match m.get_mut(&host) {
+            Some(e) if e.pid == pid => {
+                e.exact = true;
                 Ok(())
             }
             _ => Err(Error::NotHeld(host.clone())),
