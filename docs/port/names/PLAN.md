@@ -87,6 +87,12 @@ Rust crate read and write one file in turn.
   listeners on std, serde and doze-os. The default feature `serve` adds the resolver, the front door, the CA and the
   trust store (tokio, hyper, rustls, p256). CI's check builds, lints and tests `claim` alone and checks its tree
   (`.github/ci/check.sh`).
+- **Pre-wake on lookup** (2026-12-08, W10's D20 point 3): an entry may carry `wake`, a unix socket. Whoever answers a
+  lookup of the name (the network daemon, or the program holding the resolver: both go through
+  `ResolverConfig::from_registry`) sends it one line from a thread of its own, the containers control protocol's
+  hello as client `dns`, at most once per socket every 2 s (`prewake.rs`, std only, in `claim`). The engine takes it
+  as "start the VM now"; the connection that follows wakes the container, as any connection does. The answer never
+  waits for it. Older builds keep the field (unknown fields are written back) and do not poke.
 
 ## Root: what needs it, and when (owner, 2026-11-13)
 

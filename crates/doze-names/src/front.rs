@@ -139,6 +139,18 @@ impl Registry {
 }
 
 impl Lease {
+    /// Records the unix socket that wakes what serves this name ([`crate::registry::Entry::wake`]); empty: none.
+    pub fn wake_by(&self, socket: &str) -> Result<(), Error> {
+        let (host, pid) = (self.name.host.clone(), i64::from(self.reg.pid));
+        self.reg.update(|m| match m.get_mut(&host) {
+            Some(e) if e.pid == pid => {
+                e.wake = socket.to_string();
+                Ok(())
+            }
+            _ => Err(Error::NotHeld(host.clone())),
+        })
+    }
+
     /// Publishes where this name's traffic goes ("127.0.0.2:4566"). Until it has a route the front door does not
     /// answer for the name, so a service that wants only DNS leaves it unset.
     pub fn route(&self, target: &str) -> Result<(), Error> {

@@ -47,7 +47,13 @@ impl ResolverConfig {
         let r = reg.clone();
         ResolverConfig {
             addr: crate::resolver_addr(),
-            resolve: Arc::new(move |host| r.resolve(host)),
+            resolve: Arc::new(move |host| {
+                let e = r.resolve_entry(host)?;
+                if !e.wake.is_empty() && !e.is_parked() {
+                    crate::prewake::poke(&e.wake);
+                }
+                e.addr()
+            }),
             registry: Some(reg.clone()),
             upstreams: Arc::new(Upstreams::system()),
             log: Arc::new(|_| {}),

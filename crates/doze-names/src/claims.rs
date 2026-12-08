@@ -115,6 +115,7 @@ impl Registry {
             };
             if let Some(cur) = m.get(&name.host).filter(|c| c.pid == pid) {
                 entry.target = cur.target.clone();
+                entry.wake = cur.wake.clone();
                 entry.cert = cur.cert.clone();
                 entry.key = cur.key.clone();
                 if cur.ip == entry.ip {

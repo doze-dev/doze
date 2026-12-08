@@ -60,6 +60,7 @@ pub mod pool;
 pub mod ports;
 #[cfg(feature = "serve")]
 pub mod prefer;
+pub mod prewake;
 #[cfg(feature = "serve")]
 mod proxy;
 pub mod registry;
