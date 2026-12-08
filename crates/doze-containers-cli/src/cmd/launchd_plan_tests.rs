@@ -116,24 +116,27 @@ fn carried_out(mut machine: Machine, steps: &[Step], job: &Job) -> Machine {
                 assert_eq!(machine.docker_link, Link::Absent, "{at}: the name is taken");
                 machine.docker_link = Link::Right;
             }
-            Step::Remove(path) if *path == plist => {
-                assert_ne!(machine.file, File::Absent, "{at}: nothing to remove");
-                assert!(!machine.loaded, "{at}: the job is still loaded");
-                machine.file = File::Absent;
-            }
-            Step::Remove(path) if *path == job.socket => {
-                assert!(machine.socket, "{at}: nothing to remove");
-                assert!(!machine.loaded, "{at}: launchd still holds it");
-                machine.socket = false;
-            }
-            Step::Remove(path) => {
-                assert_eq!(*path, job.docker_link(), "{at}");
-                assert_ne!(machine.docker_link, Link::Absent, "{at}: nothing to remove");
-                machine.docker_link = Link::Absent;
-            }
+            Step::Remove(path) => removed(&mut machine, path, job, &plist, &at),
         }
     }
     machine
+}
+
+/// A `rm` on the model: of the job's file, its socket or the Docker link.
+fn removed(machine: &mut Machine, path: &Path, job: &Job, plist: &Path, at: &str) {
+    if path == plist {
+        assert_ne!(machine.file, File::Absent, "{at}: nothing to remove");
+        assert!(!machine.loaded, "{at}: the job is still loaded");
+        machine.file = File::Absent;
+    } else if path == job.socket {
+        assert!(machine.socket, "{at}: nothing to remove");
+        assert!(!machine.loaded, "{at}: launchd still holds it");
+        machine.socket = false;
+    } else {
+        assert_eq!(*path, job.docker_link(), "{at}");
+        assert_ne!(machine.docker_link, Link::Absent, "{at}: nothing to remove");
+        machine.docker_link = Link::Absent;
+    }
 }
 
 fn kinds(steps: &[Step]) -> Vec<&'static str> {
