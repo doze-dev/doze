@@ -23,9 +23,10 @@ export const SCOPED: { path: RegExp; jobs: string[]; why: string }[] = [
   { path: /^\.github\/ci\/modules\.sh$/, jobs: ["modules", "macos-modules"], why: "the module acceptance script" },
   { path: /^\.github\/ci\/fuzz\.sh$/, jobs: ["fuzz"], why: "the fuzz script" },
   { path: /^xtask\/src\/weight[^/]*\.rs$/, jobs: ["weight-doze"], why: "`cargo xtask weight`" },
-  { path: /^xtask\/src\/app_bundle\.rs$/, jobs: ["macos-app"], why: "`cargo xtask app-bundle`" },
+  { path: /^xtask\/src\/(app_bundle|app_containers|engine_pin|engine_manifest)\.rs$/, jobs: ["macos-app"], why: "`cargo xtask app-bundle` and the engine it bundles" },
+  { path: /^packaging\/(containers-engine\.pin|darwin\/engine-smoke\.sh)$/, jobs: ["macos-app"], why: "the engine Doze.app bundles, and its smoke test" },
   // Every other xtask file: the commands check runs (themes, lint-size, fuzz-check) over everything.
-  { path: /^xtask\/(?!src\/weight|src\/app_bundle|weight-limits)/, jobs: ["check"], why: "an xtask command check runs" },
+  { path: /^xtask\/(?!src\/weight|src\/(app_bundle|app_containers|engine_pin|engine_manifest)\.rs|weight-limits)/, jobs: ["check"], why: "an xtask command check runs" },
 ];
 
 /** Paths no build, test or check reads: docs, notes, other languages' tools CI does not run. */
@@ -35,7 +36,7 @@ export const INERT: RegExp[] = [
   /^LICENSE$/,
   /^NOTICE$/,
   /^spikes\//,
-  /^packaging\/(?!containers-engine\.pin$)/, // read by the release workflows only (the engine pin is read by doze-cli)
+  /^packaging\/(?!containers-engine\.pin$|darwin\/engine-smoke\.sh$)/, // read by the release workflows only (the engine pin is read by doze-cli)
   /^\.gitignore$/,
   /^justfile$/, // a person's shortcuts; CI never runs `just`
   /^\.github\/ISSUE_TEMPLATE\//,
@@ -53,7 +54,7 @@ export const EXTRA: { path: RegExp; members: string[]; why: string }[] = [
   { path: /^tools\/names-oracle\//, members: ["doze-names"], why: "the names oracle" },
   { path: /^tools\/doze-oracle\//, members: ["doze-journal", "doze-projects"], why: "the Go doze oracle" },
   { path: /^\.github\/workflows\/release\.yml$/, members: ["doze-cli", "doze-desk"], why: "both include_str! the release workflow" },
-  { path: /^packaging\/containers-engine\.pin$/, members: ["doze-cli"], why: "doze-cli include_str!s the engine release it is pinned to" },
+  { path: /^packaging\/containers-engine\.pin$/, members: ["doze-cli", "xtask"], why: "doze-cli include_str!s the engine release it is pinned to; xtask's engine-pin reads it" },
   { path: /^\.github\/workflows\/modules-release\.yml$/, members: [], why: "the module release workflow; no crate reads it" },
   { path: /^crates\/[^/]+\/testdata\//, members: ["doze-config"], why: "doze-config's no_local_paths reads every crate's testdata" },
   { path: /^apps\/doze-app\/fixtures\//, members: ["doze-desk"], why: "doze-desk's console tests read the app's fixtures" },

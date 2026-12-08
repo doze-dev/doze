@@ -26,9 +26,9 @@ Modules are different: each goes to its own rolling release **in this repository
 
 | File | Built by | Notes |
 |---|---|---|
-| `doze_<v>_darwin_arm64.tar.gz` | job `cli`, macos-latest | `doze` (profile `release-doze`), `LICENSE`, `NOTICE` |
+| `doze_<v>_darwin_arm64.tar.gz` | job `cli`, macos-latest | `doze` (profile `release-doze`), `LICENSE`, `NOTICE`, and the pinned containers engine as `libexec/doze-containers` (the formula and install.sh put it beside `doze`) |
 | `doze_<v>_linux_amd64.tar.gz`, `_linux_arm64` | job `cli`, ubuntu-22.04 and ubuntu-22.04-arm | built on 22.04 so the glibc it asks for stays old; the job prints the newest `GLIBC_` symbol |
-| `Doze-<v>.dmg`, `Doze.app.zip` | job `app-macos` | Doze.app from `cargo xtask app-bundle --id dev.doze.app --cli <doze>`: `Contents/MacOS/doze-app` (the GUI and the whole CLI, O1) and `Contents/MacOS/doze` (the CLI-only binary, identifier `dev.doze.cli`, which the cask links onto the PATH), each signed with the hardened runtime; the bundle and the image are notarised and stapled |
+| `Doze-<v>.dmg`, `Doze.app.zip` | job `app-macos` | Doze.app from `cargo xtask app-bundle --id dev.doze.app --cli <doze> --engine-pin`: `Contents/MacOS/doze-app` (the GUI and the whole CLI, O1) and `Contents/MacOS/doze` (the CLI-only binary, identifier `dev.doze.cli`, which the cask links onto the PATH), each signed with the hardened runtime, and the pinned containers engine (`Contents/Helpers`, `Contents/Resources/containers`, checked by `codesign --verify --deep --strict` and `packaging/darwin/engine-smoke.sh`); the bundle and the image are notarised and stapled |
 | `doze_<v>_amd64.deb`, `doze-<v>-1.x86_64.rpm` (and arm64) | job `linux-packages`, nfpm | `/usr/bin/doze`; config `packaging/linux/nfpm-doze.yaml` |
 | `doze-app_<v>_amd64.deb`, `doze-app-<v>-1.x86_64.rpm` (and arm64) | job `linux-packages`, **gated** | `/usr/bin/doze-app`, `doze.desktop` (the `doze://` scheme), the icon; depends on `doze` and GPUI's libraries; config `packaging/linux/nfpm-doze-app.yaml` |
 | `checksums.txt` | job `assemble` | `sha256sum` over every file above; `install.sh` checks against it |
@@ -176,3 +176,21 @@ with nothing to do; put `ci` on last.) Once on main:
   no signing secrets on the branch it signs ad hoc and says so.
 - `gh workflow run modules-release --ref <branch> -f module=valkey -f version=0.0.1 -f dry_run=true` likewise.
 - Never push a `v*` or `module/*` tag to try something: tags are real releases.
+
+## The containers engine: the pin
+
+doze does not build the containers engine; it carries a release of doze-containers (`engine/vX.Y.Z` on
+doze-dev/doze-containers), named in `packaging/containers-engine.pin`: `engine X.Y.Z`, then that release's own
+`SHA256SUMS` lines, unchanged. Three readers:
+
+- `cargo xtask engine-pin` and `cargo xtask app-bundle --engine-pin` fetch the release's macOS tarball, check it against
+  the pinned sha256, check every file of the set against its manifest (version the pin's, `"dirty": false`) and bundle
+  it (Doze.app) or put it in the macOS CLI tarball. A pin that names no macOS tarball fails the release.
+- `doze containers install` on Linux compiles the pin in and fetches `engine/vX.Y.Z`'s package or tarball, checked
+  against the pinned sums (on a Mac it copies the set the install carries).
+- ci.yml's `macos-app` bundles it and runs `engine-smoke.sh` against the bundle's files.
+
+To move the pin, after the engine release is published: `bun tools/engine-pin/engine-pin.ts X.Y.Z`, in a pull request
+of its own. Signing: the engine's programs are signed by its own release (ad hoc today); once Doze is signed with a
+Developer ID, the engine's release must be signed with the same one, or `app-bundle` refuses the set (its programs must
+be the app's team).
