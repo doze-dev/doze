@@ -68,6 +68,35 @@ pub(crate) fn program() -> Option<PathBuf> {
     Some(linked(&exe).unwrap_or(exe))
 }
 
+/// The containers engine's launchd job, installed at the app's start (owner, D6, 2026-12-04: silently, at first
+/// launch; Docker's defaults stay behind consent): `doze -q containers install` run by the app's own CLI on a thread of
+/// its own, so the window never waits for it. Already installed, it reads two files and asks launchd once; a newer
+/// engine in this bundle is switched to when no container runs (doze-containers-cli's `mac.rs`). A failure is
+/// written to the app's log, never shown: `doze containers doctor` says what is wrong and the fix.
+pub(crate) fn install_engine() {
+    if !cfg!(target_os = "macos") {
+        return;
+    }
+    let Some(program) = program() else {
+        return;
+    };
+    let _ = std::thread::Builder::new()
+        .name("engine-install".into())
+        .spawn(move || {
+            match std::process::Command::new(&program)
+                .args(["-q", "containers", "install"])
+                .output()
+            {
+                Ok(o) if o.status.success() => {}
+                Ok(o) => eprintln!(
+                    "doze-app: the containers engine's job was not installed: {}",
+                    String::from_utf8_lossy(&o.stderr).trim()
+                ),
+                Err(e) => eprintln!("doze-app: {}: {e}", program.display()),
+            }
+        });
+}
+
 /// The `doze` beside `exe` when it is `exe` itself (a link to it).
 fn linked(exe: &Path) -> Option<PathBuf> {
     let link = exe.with_file_name(format!("{CLI_NAME}{}", std::env::consts::EXE_SUFFIX));
