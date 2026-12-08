@@ -8,30 +8,39 @@ use crate::look::{Look, awake_now, look};
 use crate::model::{Instance, Kind, Snapshot};
 use crate::reach::connections;
 
-/// A heading over part of the stack, in the order they are drawn.
+/// A heading over part of the stack, in the order they are drawn ([`Group::SHOWN`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Group {
     /// Your code.
     Apps,
+    /// Any image, run by the containers engine (after Apps, as the storyboard's stack page shows it).
+    Containers,
     /// From the doze registry (and what declared no kind).
     Modules,
     /// Brought in by you.
     Outside,
     /// Run once, then out of the way.
     Tasks,
-    /// Any image, run by the containers engine.
-    Containers,
 }
 
 impl Group {
-    /// The groups, in the order they are drawn.
-    /// Go's four in Go's order, then what Go had no group for (its index is past theirs, so theirs are unchanged).
+    /// Every group: Go's four in Go's order (the display oracle numbers groups by it), then what Go had no group for.
     pub const ALL: [Self; 5] = [
         Self::Apps,
         Self::Modules,
         Self::Outside,
         Self::Tasks,
         Self::Containers,
+    ];
+
+    /// The order the groups are drawn in, and `rows` lists them in: Containers after Apps (the storyboard's stack
+    /// page); the rest as Go had them.
+    pub const SHOWN: [Self; 5] = [
+        Self::Apps,
+        Self::Containers,
+        Self::Modules,
+        Self::Outside,
+        Self::Tasks,
     ];
 
     /// The heading.
@@ -211,4 +220,25 @@ pub fn tally<'a>(vs: impl IntoIterator<Item = &'a Instance>) -> Tally {
         }
     }
     t
+}
+
+#[cfg(test)]
+mod shown_tests {
+    use super::Group;
+
+    #[test]
+    fn containers_are_drawn_after_apps_and_rows_list_them_so() {
+        assert_eq!(Group::SHOWN[1], Group::Containers);
+        let mut sorted = Group::SHOWN;
+        sorted.sort();
+        assert_eq!(
+            sorted,
+            Group::SHOWN,
+            "rows sort by the same order the groups are drawn in"
+        );
+        // Every group is drawn once.
+        for g in Group::ALL {
+            assert_eq!(Group::SHOWN.iter().filter(|s| **s == g).count(), 1);
+        }
+    }
 }
