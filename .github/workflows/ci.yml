@@ -479,9 +479,11 @@ jobs:
 
   # Fuzzing (.github/ci/fuzz.sh): every target of the crates the change reaches for 30 seconds each, found on disk. The
   # nightly run fuzzes every crate for a minute a target, in three shards. All targets build into one cached folder.
+  # Not in the merge queue: the pull request's own run fuzzed the same targets, and fuzzing was the queue's longest job
+  # (24 of a run's minutes, 2026-12-07); the nightly run fuzzes main after the merge.
   fuzz:
     needs: plan
-    if: needs.plan.outputs.run_fuzz == 'true'
+    if: needs.plan.outputs.run_fuzz == 'true' && github.event_name != 'merge_group'
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -521,13 +523,16 @@ jobs:
         env:
           RESULTS: ${{ toJSON(needs) }}
           PLAN: ${{ needs.plan.outputs.plan }}
+          EVENT: ${{ github.event_name }}
         run: |
           echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
           [ -n "$PLAN" ] || { echo "no plan: CI did not run (a label other than ci?)"; exit 1; }
-          jq -n -e --argjson r "$RESULTS" --argjson p "$PLAN" '
+          # The merge queue does not fuzz (see the fuzz job): a planned fuzz is skipped there.
+          jq -n -e --argjson r "$RESULTS" --argjson p "$PLAN" --arg ev "$EVENT" '
             ($r.gate.result == "success") and ($r.plan.result == "success") and
             all($r | to_entries[] | select(.key != "gate" and .key != "plan");
-              if $p.jobs[.key].run then .value.result == "success" else .value.result == "skipped" end)
+              if $p.jobs[.key].run and not (.key == "fuzz" and $ev == "merge_group")
+              then .value.result == "success" else .value.result == "skipped" end)
           ' > /dev/null || {
             echo "planned jobs:"; echo "$PLAN" | jq -r '.jobs | to_entries[] | "  \(.key): \(if .value.run then "run" else "skip" end) (\(.value.why))"'
             exit 1
