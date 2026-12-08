@@ -51,6 +51,11 @@ impl doze_containers_cli::Host for Machine<'_> {
     fn exe(&self) -> Option<PathBuf> {
         self.host.exe()
     }
+    fn utc_offset(&self) -> Option<i32> {
+        let zone = crate::clock::zone(self.host.var("TZ").as_deref());
+        let now = jiff::Timestamp::try_from(self.host.now()).ok()?;
+        Some(zone.to_offset(now).seconds())
+    }
     fn system_file(&self, path: &str) -> PathBuf {
         self.host.system_file(path)
     }

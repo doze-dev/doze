@@ -16,6 +16,35 @@ fn rows(line: &str, width: usize, wrapped: bool) -> Vec<String> {
     chars.chunks(width).map(|c| c.iter().collect()).collect()
 }
 
+/// The rows of a kept line: its time dim in front (`17:20:01`, when the engine stamped it), then the text; a
+/// wrapped line's further rows stand under the text, not under the time. `zone` is `None` for the engine's own log,
+/// drawn as written; `Some(None)` says the times in UTC.
+fn stamped_rows(line: &str, zone: Option<Option<i32>>, width: usize, wrapped: bool) -> Vec<Line> {
+    let (time, text) = match zone {
+        Some(zone) => words::stamped(line, zone),
+        None => (None, line),
+    };
+    let Some(time) = time else {
+        return rows(line, width, wrapped)
+            .into_iter()
+            .map(|r| Line::of(format!(" {r}")))
+            .collect();
+    };
+    let gap = time.chars().count() + 1;
+    rows(text, width.saturating_sub(gap), wrapped)
+        .into_iter()
+        .enumerate()
+        .map(|(i, r)| {
+            let front = if i == 0 {
+                time.clone()
+            } else {
+                " ".repeat(gap - 1)
+            };
+            Line::of(" ").dim(front).text(format!(" {r}"))
+        })
+        .collect()
+}
+
 pub(crate) fn draw(m: &Model, logs: &Logs, pen: &mut Pen<'_>) {
     let container = m.containers.iter().find(|c| c.id == logs.id);
     let name = container.map_or("(removed)", |c| c.name.as_str());
@@ -58,9 +87,10 @@ pub(crate) fn draw(m: &Model, logs: &Logs, pen: &mut Pen<'_>) {
     let width = usize::from(pen.area.width.saturating_sub(2));
     // The window ends `up` lines above the end; it is filled from there back.
     let end = found.len().saturating_sub(logs.up);
-    let mut shown: Vec<String> = Vec::new();
+    let mut shown: Vec<Line> = Vec::new();
     for line in found.iter().take(end).rev() {
-        let mut piece = rows(line, width, logs.wrapped);
+        let zone = (logs.id != crate::logs::ENGINE).then_some(m.zone);
+        let mut piece = stamped_rows(line, zone, width, logs.wrapped);
         piece.reverse();
         shown.extend(piece);
         if shown.len() >= room {
@@ -72,8 +102,8 @@ pub(crate) fn draw(m: &Model, logs: &Logs, pen: &mut Pen<'_>) {
     shown.truncate(room.saturating_sub(cursor));
     shown.reverse();
     let mut y = 1;
-    for text in &shown {
-        pen.put(y, &Line::of(format!(" {text}")));
+    for line in &shown {
+        pen.put(y, line);
         y += 1;
     }
     if cursor == 1 && y < height.saturating_sub(1) {

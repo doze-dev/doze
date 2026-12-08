@@ -114,6 +114,46 @@ pub fn saved(lines: usize, file: &str) -> String {
     format!("saved {} to {file}", count_lines(lines))
 }
 
+/// A line of a container's log asked for with `timestamps`, taken apart: the time of day it was written in the zone
+/// `offset_secs` east of UTC (`17:20:01`), or in UTC marked so (`11:50:01Z`) when the zone is not known, and the
+/// line as the container wrote it. The engine puts RFC 3339 in UTC
+/// and a space in front (`2026-12-07T17:20:01.535296000Z GET /orders`); a line without that (an engine that does
+/// not stamp) is given back whole, with no time.
+#[must_use]
+pub fn stamped(raw: &str, offset_secs: Option<i32>) -> (Option<String>, &str) {
+    let Some((stamp, rest)) = raw.split_once(' ') else {
+        return (None, raw);
+    };
+    let b = stamp.as_bytes();
+    let two = |at: usize| -> Option<i64> {
+        let d = stamp.get(at..at + 2)?;
+        d.bytes()
+            .all(|c| c.is_ascii_digit())
+            .then(|| d.parse().ok())
+            .flatten()
+    };
+    let shaped = b.len() >= 20
+        && b.get(10) == Some(&b'T')
+        && b.get(13) == Some(&b':')
+        && b.get(16) == Some(&b':')
+        && b.last() == Some(&b'Z');
+    match (shaped, two(11), two(14), two(17)) {
+        (true, Some(h), Some(m), Some(sec)) if h < 24 && m < 60 && sec < 61 => {
+            let offset = i64::from(offset_secs.unwrap_or(0));
+            let local = (h * 3600 + m * 60 + sec.min(59) + offset).rem_euclid(86_400);
+            let time = format!(
+                "{:02}:{:02}:{:02}{}",
+                local / 3600,
+                local / 60 % 60,
+                local % 60,
+                if offset_secs.is_some() { "" } else { "Z" }
+            );
+            (Some(time), rest)
+        }
+        _ => (None, raw),
+    }
+}
+
 /// A line of a container's output as it can be drawn: escape sequences (colours, cursor moves) and control
 /// characters are taken out, a tab is four spaces. What a program wrote for its own terminal must not move this
 /// one's cursor.
@@ -157,6 +197,48 @@ pub fn clean(raw: &str) -> String {
 mod tests {
     use super::*;
     use crate::container::tests::container;
+
+    #[test]
+    fn a_stamped_line_gives_its_time_of_day_in_the_persons_zone() {
+        let raw = "2026-12-07T11:50:01.535296000Z GET /orders 200 12ms";
+        assert_eq!(
+            stamped(raw, Some(0)),
+            (Some("11:50:01".into()), "GET /orders 200 12ms")
+        );
+        assert_eq!(
+            stamped(raw, Some(19_800)).0.as_deref(),
+            Some("17:20:01"),
+            "+05:30"
+        );
+        assert_eq!(
+            stamped(raw, Some(-12 * 3600)).0.as_deref(),
+            Some("23:50:01"),
+            "the day before"
+        );
+        assert_eq!(
+            stamped("2026-12-07T23:59:59Z x", Some(3600)).0.as_deref(),
+            Some("00:59:59")
+        );
+        for bare in [
+            "GET /orders 200",
+            "no-space-at-all",
+            "2026-12-07 11:50:01 a date of its own",
+            "2026-12-07T1x:50:01Z x",
+            "2026-12-07T25:50:01Z x",
+            "",
+        ] {
+            assert_eq!(stamped(bare, Some(0)), (None, bare), "{bare}");
+        }
+        assert_eq!(
+            stamped("2026-12-07T11:50:01Z ", Some(0)),
+            (Some("11:50:01".into()), "")
+        );
+        assert_eq!(
+            stamped(raw, None).0.as_deref(),
+            Some("11:50:01Z"),
+            "zone not known"
+        );
+    }
 
     #[test]
     fn output_is_made_safe_to_draw() {

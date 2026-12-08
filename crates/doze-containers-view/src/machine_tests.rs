@@ -177,3 +177,17 @@ fn the_disk_card_has_three_parts_that_share_the_bar() {
     assert!((parts.iter().map(|p| p.share).sum::<f64>() - 1.0).abs() < 1e-9);
     assert!(disk(&DiskView::default()).iter().all(|p| p.share == 0.0));
 }
+
+/// Board moves-06's last frame: an early sleep says why, in place of the figures.
+#[test]
+fn an_engine_that_slept_early_says_why() {
+    let mut v = engine("asleep");
+    v.daemon_bytes = Some(8_283_750);
+    v.since_ms = Some(NOW - 2 * MIN);
+    v.slept_because = Some("memory was short".into());
+    assert_eq!(said(&v), "asleep 2m · the Mac was short of memory");
+    v.slept_because = Some("asked by app".into());
+    assert_eq!(said(&v), "asleep 2m · put to sleep by the app");
+    v.slept_because = None;
+    assert_eq!(said(&v), "asleep 2m · 7.9 MB");
+}

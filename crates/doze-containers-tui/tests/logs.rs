@@ -13,18 +13,20 @@ fn lines(id_of: &str, text: &[&str]) -> Msg {
     }
 }
 
+/// As the engine sends them when asked for `timestamps`: RFC 3339 in UTC, then the line.
 const API: [&str; 5] = [
-    "GET /orders 200 12ms",
-    "GET /orders/118 200 9ms",
-    "ERROR upstream catalog: connection refused",
-    "POST /orders 502 31ms",
-    "GET /healthz 200 1ms",
+    "2026-12-07T11:50:01.535296000Z GET /orders 200 12ms",
+    "2026-12-07T11:50:03.100000000Z GET /orders/118 200 9ms",
+    "2026-12-07T11:50:09.000000000Z ERROR upstream catalog: connection refused",
+    "2026-12-07T11:50:09.400000000Z POST /orders 502 31ms",
+    "2026-12-07T11:50:14.000000000Z GET /healthz 200 1ms",
 ];
 
-/// Board tui-05: logs, following. (No time column: `container.logs` carries no timestamps yet.)
+/// Board tui-05: logs, following, each line's time in the person's zone (here +05:30) before it.
 #[test]
 fn board_05_logs() {
     let mut run = Run::opened(awake(), containers());
+    run.model.zone = Some(19_800);
     run.keys("l");
     assert_eq!(
         run.asked,
@@ -40,11 +42,11 @@ fn board_05_logs() {
         100,
         "
  dzc › shop-api-1 › logs                                         ● awake · following · 5 lines kept
- GET /orders 200 12ms
- GET /orders/118 200 9ms
- ERROR upstream catalog: connection refused
- POST /orders 502 31ms
- GET /healthz 200 1ms
+ 17:20:01 GET /orders 200 12ms
+ 17:20:03 GET /orders/118 200 9ms
+ 17:20:09 ERROR upstream catalog: connection refused
+ 17:20:09 POST /orders 502 31ms
+ 17:20:14 GET /healthz 200 1ms
  ▏
 
  f follow off  / search  w wrap  s save to file  g G top bottom  esc back",
@@ -62,6 +64,14 @@ fn board_05_logs() {
     );
     run.keys("\x1b");
     assert!(run.text(100, 9).contains("healthz"));
+    // The search looks in what the container wrote, not in the engine's stamp.
+    run.keys("/T11\n");
+    assert!(
+        run.text(100, 9).contains("0 of 5 lines"),
+        "{}",
+        run.text(100, 9)
+    );
+    run.keys("\x1b");
     run.keys("s");
     assert_eq!(
         run.asked.last(),
@@ -256,4 +266,18 @@ fn board_06_a_shell_is_a_key_that_says_when_it_wakes() {
         run.text(100, 13)
             .contains("\n build-tmp has no sh to open\n")
     );
+}
+
+/// A zone that is not known says the times in UTC, marked so; a line the engine did not stamp has no time.
+#[test]
+fn board_05_a_zone_not_known_says_utc() {
+    let mut run = Run::opened(awake(), containers());
+    run.keys("l");
+    run.send(lines("shop-api-1", &[API[0], "no stamp here"]));
+    let text = run.text(100, 9);
+    assert!(
+        text.contains("\n 11:50:01Z GET /orders 200 12ms\n"),
+        "{text}"
+    );
+    assert!(text.contains("\n no stamp here\n"), "{text}");
 }

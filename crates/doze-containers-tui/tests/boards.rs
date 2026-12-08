@@ -205,7 +205,8 @@ fn board_03_waking_frame_by_frame() {
 }
 
 /// Board tui-03, its last frame: awake. The wake is said as every surface says it, for five seconds, and with
-/// nothing running the header counts down to sleep.
+/// nothing running the header counts down to sleep. The live view's own `w` is said as its (the engine names the
+/// client that asked), never as the command line's `dzc wake`.
 #[test]
 fn board_03_awake_says_the_wake_then_counts_down() {
     let mut run = Run::opened(asleep(), vec![db(360 * MIN), tmp(540 * MIN)]);
@@ -218,14 +219,14 @@ fn board_03_awake_says_the_wake_then_counts_down() {
         took_ms: 431,
         stages: Vec::new(),
         container: None,
-        client: None,
+        client: Some("top".into()),
     }));
     let up = json!({"since_ms": NOW + 431, "running": 0, "footprint_bytes": 196 << 20, "sleeps_at_ms": NOW + 431 + 30 * MIN});
     run.send(event(EventKind::Engine(engine(up))));
     assert_eq!(
         head(&run),
         format!(
-            " dzc   ● awake 0s · VM 196 MB · woke in 431 ms for dzc wake{:>40}\n 0 awake · 1 asleep · 1 stopped     sleeps in 30:00 unless something runs",
+            " dzc   ● awake 0s · VM 196 MB · woke in 431 ms for the live view{:>35}\n 0 awake · 1 asleep · 1 stopped     sleeps in 30:00 unless something runs",
             "0.1.0"
         )
     );

@@ -222,7 +222,7 @@ fn sentence(c: &ContainerView, a: &About<'_>) -> String {
         ContainerPhase::Exited => match c.exit_code {
             Some(_) => format!(
                 "{}. Nothing wakes a stopped container.",
-                crate::ending::sentence(c).unwrap_or_default()
+                crate::ending::sentence(c, &Invocation::DOZE).unwrap_or_default()
             ),
             None => "It is stopped. Nothing wakes a stopped container.".to_owned(),
         },
@@ -277,7 +277,7 @@ fn sleep_facts(c: &ContainerView, a: &About<'_>) -> Vec<Fact> {
             "Last woken by",
             format!(
                 "{}, in {}",
-                wake::cause(&w.cause, Some(c), a.containers, &Invocation::DOZE),
+                wake::said(w, Some(c), a.containers, &Invocation::DOZE),
                 crate::format::took(w.took_ms)
             ),
             "",

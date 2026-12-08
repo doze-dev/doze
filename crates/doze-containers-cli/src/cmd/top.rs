@@ -20,6 +20,7 @@ pub(crate) fn run(x: &mut Run<'_, '_>) -> Outcome {
         inv: *x.inv,
         version: x.io.version.to_owned(),
         color: x.mode.color_out,
+        zone: x.io.host.utc_offset(),
     };
     doze_containers_tui::run(&options)
         .map_err(|e| problem::top_terminal_failed(&e.to_string(), x.inv))?;

@@ -1,8 +1,9 @@
 //! A container page's live tiles (the owner's addition 8): memory, CPU and processes from the meters sampled while
 //! a window shows, each with the peak seen since the page opened. A sleeping container shows its last figures and
-//! is never woken for them. There is no network tile: the engine sends no network bytes.
+//! is never woken for them. The network tile says what it has received and sent since it started, when the engine
+//! counts (a container with no network of its own has none); it has no peak, since the figures only grow.
 
-use doze_containers_view::format::bytes;
+use doze_containers_view::format::{bytes, traffic};
 
 use super::state::EngineState;
 
@@ -76,7 +77,12 @@ pub fn tiles(e: &EngineState, name: &str, peaks: &Peaks) -> Vec<Tile> {
         }
     };
     let cpu = m.cpu_percent.unwrap_or(0.);
-    vec![
+    let network = traffic(m.net_rx_bytes, m.net_tx_bytes).map(|now| Tile {
+        k: "Network",
+        now,
+        peak: String::new(),
+    });
+    let mut out = vec![
         Tile {
             k: "Memory",
             now: bytes(m.memory_bytes),
@@ -92,7 +98,9 @@ pub fn tiles(e: &EngineState, name: &str, peaks: &Peaks) -> Vec<Tile> {
             now: m.pids.to_string(),
             peak: peak(peaks.pids > m.pids, peaks.pids.to_string()),
         },
-    ]
+    ];
+    out.extend(network);
+    out
 }
 
 #[cfg(test)]
@@ -103,6 +111,10 @@ mod tests {
     use doze_containers_client::control::ContainerStatsView;
 
     fn sample(e: &mut EngineState, mb: u64, cpu: f64, pids: u32) {
+        sample_net(e, mb, cpu, pids, None);
+    }
+
+    fn sample_net(e: &mut EngineState, mb: u64, cpu: f64, pids: u32, net: Option<(u64, u64)>) {
         let id = e
             .containers
             .iter()
@@ -117,9 +129,23 @@ mod tests {
             cpu_usec: 0,
             cpu_percent: Some(cpu),
             pids,
-            net_rx_bytes: None,
-            net_tx_bytes: None,
+            net_rx_bytes: net.map(|n| n.0),
+            net_tx_bytes: net.map(|n| n.1),
         });
+    }
+
+    #[test]
+    fn the_network_tile_is_there_only_when_the_engine_counts() {
+        let mut e = day();
+        let p = Peaks::default();
+        sample(&mut e, 11, 3.2, 4);
+        assert!(tiles(&e, "happy_kare", &p).iter().all(|t| t.k != "Network"));
+        sample_net(&mut e, 11, 3.2, 4, Some((5440, 9286)));
+        let net = tiles(&e, "happy_kare", &p).pop().unwrap();
+        assert_eq!(
+            (net.k, net.now.as_str(), net.peak.as_str()),
+            ("Network", "5.3 KB in · 9.1 KB out", "")
+        );
     }
 
     #[test]

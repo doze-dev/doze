@@ -230,3 +230,42 @@ fn the_freshest_wake_is_the_one_shown_and_it_goes_stale_after_a_minute() {
     );
     assert!(of_event(&EventKind::ContainerRemoved { id: "x".into() }, 1).is_none());
 }
+
+/// A wake a control client asked for is said by that client: the live view's `w` is not the command line's.
+#[test]
+fn a_wake_is_said_by_the_client_that_asked() {
+    let mut w = wake("control: engine.wake", 431, NOW);
+    let pg = pg();
+    let by = |w: &WakeView, inv: &Invocation| said_by(w, inv, &pg);
+    assert_eq!(by(&w, &DZC), "dzc wake", "no client named: as before");
+    for (client, dzc, doze) in [
+        ("cli", "dzc wake", "doze containers wake"),
+        ("top", "the live view", "the live view"),
+        ("app", "the app", "the app"),
+    ] {
+        w.client = Some(client.into());
+        assert_eq!(by(&w, &DZC), dzc, "{client}");
+        assert_eq!(by(&w, &Invocation::DOZE), doze, "{client}");
+    }
+    w.client = Some("top".into());
+    assert_eq!(
+        line(&of_vm(&w), &[], &DZC, false).plain(),
+        "woke in 431 ms for the live view"
+    );
+    let mut start = wake("start", 80, NOW);
+    assert_eq!(by(&start, &DZC), "docker start pg");
+    start.client = Some("app".into());
+    assert_eq!(by(&start, &DZC), "the app");
+    assert_eq!(short(&start, &pg, &[], &DZC), "the app");
+    let mut port = wake("published port 5432", 271, NOW);
+    port.client = Some("app".into());
+    assert_eq!(
+        short(&port, &pg, &[], &DZC),
+        "a connection",
+        "a cause that is no client's keeps its words"
+    );
+}
+
+fn said_by(w: &WakeView, inv: &Invocation, c: &ContainerView) -> String {
+    super::said(w, Some(c), &[], inv)
+}

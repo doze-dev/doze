@@ -51,6 +51,8 @@ pub struct Model {
     pub inv: Invocation,
     /// The system, for the words that differ.
     pub os: Os,
+    /// The person's zone, in seconds east of UTC, for the times of log lines; `None`: not known (said in UTC).
+    pub zone: Option<i32>,
     /// This program's version, shown until the engine says its own.
     pub version: String,
     /// Colour is used (a terminal, no `NO_COLOR`, no `--no-color`).
@@ -117,6 +119,7 @@ impl Model {
         Model {
             inv,
             os,
+            zone: None,
             version: version.to_owned(),
             color,
             now_ms,
