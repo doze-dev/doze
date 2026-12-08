@@ -44,6 +44,11 @@ pub trait Host {
     fn now(&self) -> SystemTime {
         SystemTime::now()
     }
+    /// The person's zone now, in seconds east of UTC: the live view writes a log line's time in it. `None` when
+    /// it is not known; the times are then said in UTC, marked `Z`.
+    fn utc_offset(&self) -> Option<i32> {
+        None
+    }
     /// This program's own path: where the engine's program is looked for beside it.
     fn exe(&self) -> Option<PathBuf> {
         None

@@ -4,6 +4,21 @@
 use crate::format::{bytes, span};
 use doze_containers_proto::control::{ImageView, VolumeView};
 
+/// When an image came, said with how when it was not by a pull (`ImageView::origin`): `2 days ago` for a pulled
+/// one, `loaded 2 days ago`, `built 41m ago`, `committed …`, `pushed …`. `when` is the time already written in the
+/// surface's own way. A `docker load` is never said to be pulled.
+#[must_use]
+pub fn came(i: &ImageView, when: String) -> String {
+    match i
+        .origin
+        .as_deref()
+        .filter(|o| !o.is_empty() && *o != "pulled")
+    {
+        Some(how) => format!("{how} {when}"),
+        None => when,
+    }
+}
+
 /// One image.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ImageRow {
@@ -15,7 +30,7 @@ pub struct ImageRow {
     pub size: String,
     /// What it shares with other images, when it shares anything.
     pub shared: Option<String>,
-    /// How long ago it was pulled (`3d4h`).
+    /// How long ago it came (`3d4h`), with how when not by a pull (`loaded 3d4h`).
     pub pulled: String,
     /// `linux/arm64`.
     pub platform: String,
@@ -33,7 +48,7 @@ impl ImageRow {
             more_names: i.references.len().saturating_sub(1),
             size: bytes(i.unique_bytes),
             shared: (i.shared_bytes > 0).then(|| bytes(i.shared_bytes)),
-            pulled: span(now_ms.saturating_sub(i.pulled_ms)),
+            pulled: came(i, span(now_ms.saturating_sub(i.pulled_ms))),
             platform: i.platform.to_string(),
         }
     }
@@ -125,6 +140,17 @@ mod tests {
             ("postgres:17", 1, "439 MB", "2h")
         );
         assert_eq!(row.shared, None);
+        for (origin, said) in [
+            (Some("loaded"), "loaded 2h"),
+            (Some("built"), "built 2h"),
+            (Some("committed"), "committed 2h"),
+            (Some("pushed"), "pushed 2h"),
+            (Some("pulled"), "2h"),
+            (None, "2h"),
+        ] {
+            i.origin = origin.map(str::to_owned);
+            assert_eq!(ImageRow::of(&i, 1000 + 7_200_000).pulled, said);
+        }
         i.references.clear();
         assert_eq!(ImageRow::of(&i, 0).name, "sha256:abababababab (untagged)");
     }

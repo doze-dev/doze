@@ -109,6 +109,42 @@ pub fn cause(
     }
 }
 
+/// What asked for wake `w`, as [`cause`] says it, and by the control client that asked when the engine names one
+/// (`client`): the live view's wake is `the live view`, the app's `the app`, never the command line's words; the
+/// command line's own engine wake is its command (`dzc wake`).
+#[must_use]
+pub fn said(
+    w: &WakeView,
+    woken: Option<&ContainerView>,
+    containers: &[ContainerView],
+    inv: &Invocation,
+) -> String {
+    let (what, _) = parts(&w.cause);
+    match (w.client.as_deref().filter(|c| !c.is_empty()), what) {
+        (Some("cli"), "control: engine.wake") | (None, _) => {
+            cause(&w.cause, woken, containers, inv)
+        }
+        (Some(client), "control: engine.wake" | "start" | "attach") => {
+            crate::who::client(client, inv)
+        }
+        (Some(_), _) => cause(&w.cause, woken, containers, inv),
+    }
+}
+
+/// What woke a container, cut short for a column or a tile: `a connection`, `docker start pg`, `the app`.
+#[must_use]
+pub fn short(w: &WakeView, c: &ContainerView, all: &[ContainerView], inv: &Invocation) -> String {
+    let said = said(w, Some(c), all, inv);
+    match said.split_once(" to :") {
+        Some((what, _)) => what.to_owned(),
+        None => said,
+    }
+}
+
+/// A container's wake is said as the reason beside its state word for this long after it, in milliseconds
+/// (`woken by a connection · 702 ms`); then the reason is the present again.
+pub const JUST_WOKE_MS: u64 = 5_000;
+
 /// The stage that is the engine's part of a container's wake (the VM waking), as the engine names it. It is
 /// there only when the VM slept too.
 pub const ENGINE_STAGE: &str = "engine";
@@ -209,8 +245,8 @@ pub fn line(
     stages: bool,
 ) -> Line {
     let w = shown.wake;
-    let l = Line::of(format!("woke in {} for ", took(w.took_ms))).bright(cause(
-        &w.cause,
+    let l = Line::of(format!("woke in {} for ", took(w.took_ms))).bright(said(
+        w,
         shown.woken,
         containers,
         inv,

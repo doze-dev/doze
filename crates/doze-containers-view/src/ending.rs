@@ -3,6 +3,7 @@
 //! `out of memory (137)` only when the engine says the kernel killed it for memory. An exit code above 128 is
 //! the shell's way of saying a signal ended the process; the code is always kept beside the word.
 
+use crate::invocation::Invocation;
 use doze_containers_proto::control::{ContainerPhase, ContainerView};
 
 /// How a process's end is named.
@@ -51,6 +52,18 @@ impl Ending {
         }
     }
 
+    /// The ending of `c`, once exited with a code: as [`Ending::of`], and an exit someone asked for
+    /// (`ContainerView::stopped_by`) that the code alone would call `exited` is `stopped`.
+    #[must_use]
+    pub fn of_container(c: &ContainerView, code: i32) -> Ending {
+        match Ending::of(code, c.oom) {
+            Ending::Exited if c.stopped_by.as_deref().is_some_and(|b| !b.is_empty()) => {
+                Ending::Stopped
+            }
+            e => e,
+        }
+    }
+
     /// Whether it ended well: only an exit by itself with code 0.
     #[must_use]
     pub const fn clean(self, code: i32) -> bool {
@@ -63,25 +76,39 @@ impl Ending {
 pub fn ending(c: &ContainerView) -> Option<String> {
     match (c.phase, c.exit_code) {
         (ContainerPhase::Exited, Some(code)) => {
-            Some(format!("{} ({code})", Ending::of(code, c.oom).word()))
+            Some(format!("{} ({code})", Ending::of_container(c, code).word()))
         }
         _ => None,
     }
 }
 
 /// How `c` ended, as a sentence for its page, without the stop: `It exited with code 1`, `It was killed (137)`,
-/// `It crashed (139)`, `It ran out of memory and was killed (137)`; `None` unless it is exited with a code.
+/// `It crashed (139)`, `It ran out of memory and was killed (137)`, and who stopped it when the engine says (`It
+/// was stopped by docker stop (0)`); `None` unless it is exited with a code.
 #[must_use]
-pub fn sentence(c: &ContainerView) -> Option<String> {
+pub fn sentence(c: &ContainerView, inv: &Invocation) -> Option<String> {
     let (ContainerPhase::Exited, Some(code)) = (c.phase, c.exit_code) else {
         return None;
     };
-    Some(match Ending::of(code, c.oom) {
+    let by = crate::who::stopped_by(c, inv)
+        .map(|b| format!(" {b}"))
+        .unwrap_or_default();
+    Some(match Ending::of_container(c, code) {
         Ending::Exited => format!("It exited with code {code}"),
         Ending::OutOfMemory => format!("It ran out of memory and was killed ({code})"),
         Ending::Crashed => format!("It crashed ({code})"),
-        e => format!("It was {} ({code})", e.word()),
+        e => format!("It was {}{by} ({code})", e.word()),
     })
+}
+
+/// The state word of `c` alone, for a tile or a row with no room for the code: `stopped`, `killed`, `crashed`,
+/// `out of memory` once it is exited with a code, else [`crate::container::state_word`].
+#[must_use]
+pub fn word(c: &ContainerView) -> &'static str {
+    match (c.phase, c.exit_code) {
+        (ContainerPhase::Exited, Some(code)) => Ending::of_container(c, code).word(),
+        (phase, _) => crate::container::state_word(phase),
+    }
 }
 
 /// The state word of `c` where an exit is said by how it ended: [`ending`], else [`crate::container::state_word`].
@@ -145,13 +172,37 @@ mod tests {
         assert_eq!(state(&gone), "exited");
         gone.exit_code = Some(139);
         assert_eq!(state(&gone), "crashed (139)");
-        assert_eq!(sentence(&gone).as_deref(), Some("It crashed (139)"));
+        let said = |c: &ContainerView| sentence(c, &Invocation::DZC);
+        assert_eq!(said(&gone).as_deref(), Some("It crashed (139)"));
         gone.exit_code = Some(137);
-        assert_eq!(sentence(&gone).as_deref(), Some("It was killed (137)"));
+        assert_eq!(said(&gone).as_deref(), Some("It was killed (137)"));
         gone.oom = Some(true);
         assert_eq!(
-            sentence(&gone).as_deref(),
+            said(&gone).as_deref(),
             Some("It ran out of memory and was killed (137)")
         );
+        assert_eq!(word(&gone), "out of memory");
+    }
+
+    #[test]
+    fn an_exit_someone_asked_for_reads_stopped_and_names_who() {
+        let mut c = container("happy_kare", ContainerPhase::Exited);
+        c.exit_code = Some(0);
+        assert_eq!((state(&c), word(&c)), ("exited (0)".to_owned(), "exited"));
+        c.stopped_by = Some("app".into());
+        assert_eq!((state(&c), word(&c)), ("stopped (0)".to_owned(), "stopped"));
+        assert_eq!(
+            sentence(&c, &Invocation::DZC).as_deref(),
+            Some("It was stopped by the app (0)")
+        );
+        c.exit_code = Some(137);
+        c.stopped_by = Some("docker kill".into());
+        assert_eq!(state(&c), "killed (137)", "the code's own word stays");
+        assert_eq!(
+            sentence(&c, &Invocation::DZC).as_deref(),
+            Some("It was killed by docker kill (137)")
+        );
+        c.phase = ContainerPhase::Running;
+        assert_eq!(word(&c), "awake");
     }
 }

@@ -46,15 +46,25 @@ impl Logs {
         }
     }
 
-    /// The lines the search leaves (all of them without one).
+    /// The lines the search leaves (all of them without one), as kept: with the time the engine put in front of
+    /// each, which the search does not look in.
     #[must_use]
     pub fn found(&self) -> Vec<&str> {
         let want = self.search.text.to_lowercase();
         self.lines
             .iter()
             .map(String::as_str)
-            .filter(|l| want.is_empty() || l.to_lowercase().contains(&want))
+            .filter(|l| want.is_empty() || self.text(l).to_lowercase().contains(&want))
             .collect()
+    }
+
+    /// A kept line without the time the engine put in front of a container's (the engine's own log is as written).
+    fn text<'a>(&self, line: &'a str) -> &'a str {
+        if self.id == ENGINE {
+            line
+        } else {
+            words::stamped(line, None).1
+        }
     }
 
     /// New lines from the stream. While the person reads further up, the window stays on what they read.

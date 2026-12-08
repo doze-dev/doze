@@ -138,10 +138,10 @@ fn a_containers_page_has_a_service_pages_cards() {
     assert!(["arm64", "amd64"].contains(&host_arch()) || !host_arch().is_empty());
 }
 
-/// The ending seam: until doze-containers-view says how a container ended, the pill keeps the view's own words, and
-/// an exit code is never read as a cause (137 is not "out of memory").
+/// How a container ended is said by name on its pill, from doze-containers-view: 137 alone is `killed`, never "out
+/// of memory"; that is said only when the engine says the kernel killed it for memory (`oom`).
 #[test]
-fn an_ended_containers_pill_keeps_the_views_words_until_the_ending_function_lands() {
+fn an_ended_containers_pill_names_how_it_ended() {
     let mut e = day();
     let c = e
         .containers
@@ -151,10 +151,39 @@ fn an_ended_containers_pill_keeps_the_views_words_until_the_ending_function_land
     c.phase = ContainerPhase::Exited;
     c.exit_code = Some(137);
     let p = container_page(&e, "happy_kare", NOW).unwrap();
+    assert_eq!(p.pill, "killed (137)");
     assert_eq!(p.pill, p.page.state);
-    assert!(
-        p.pill.contains("137") && !p.pill.contains("memory"),
-        "{}",
-        p.pill
+    let row = |e: &EngineState| {
+        containers(e, true, NOW)
+            .groups
+            .iter()
+            .flat_map(|g| g.rows.clone())
+            .find(|r| r.name == "happy_kare")
+            .unwrap()
+    };
+    assert_eq!(row(&e).look.word, "killed");
+    let c = e
+        .containers
+        .iter_mut()
+        .find(|c| c.name == "happy_kare")
+        .unwrap();
+    c.oom = Some(true);
+    let p = container_page(&e, "happy_kare", NOW).unwrap();
+    assert_eq!(p.pill, "out of memory (137)");
+    assert_eq!(
+        p.page.sentence,
+        "It ran out of memory and was killed (137). Nothing wakes a stopped container."
+    );
+    let c = e
+        .containers
+        .iter_mut()
+        .find(|c| c.name == "happy_kare")
+        .unwrap();
+    (c.oom, c.exit_code, c.stopped_by) = (Some(false), Some(0), Some("docker stop".into()));
+    let p = container_page(&e, "happy_kare", NOW).unwrap();
+    assert_eq!(p.pill, "stopped (0)");
+    assert_eq!(
+        (row(&e).look.word, row(&e).because.as_str()),
+        ("stopped", "by docker stop")
     );
 }

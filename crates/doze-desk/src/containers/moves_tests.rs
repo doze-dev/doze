@@ -51,11 +51,10 @@ fn move_1_a_sleeping_container_is_woken_by_a_connection() {
         said,
         [
             "asleep · wakes on a connection",
-            // The engine sends no cause with the waking phase yet (`waking_for`): only the word, never a guess.
-            "waking",
+            "waking · a connection is waiting",
+            "awake · woken by a connection · 702 ms",
             "awake · 1 connection",
-            "awake · 1 connection",
-            "awake · sleeps after 5m idle",
+            "awake · sleeps in 4:59",
         ]
     );
     // The wake itself is kept on the container: its page says "a connection to :5432, in 702 ms".
@@ -110,6 +109,7 @@ fn move_6_the_engine_goes_back_to_sleep_after_its_warm_window() {
             "awake · empty · sleeps in 0:01",
             "stopping",
             "asleep 0s · 7.9 MB · wakes in about 0.4 s",
+            "asleep 0s · the Mac was short of memory",
         ]
     );
 }
@@ -117,9 +117,9 @@ fn move_6_the_engine_goes_back_to_sleep_after_its_warm_window() {
 #[test]
 fn move_7_sleep_now_stops_what_runs_and_says_stopped_not_asleep() {
     assert_eq!(line(7, 1), "stopping · 4 containers");
-    assert!(line(7, 2).starts_with("asleep"), "{}", line(7, 2));
-    // Stopped by Sleep now: exited, so nothing wakes it; the engine sends no `stopped_by` yet, so no "by Sleep now".
-    assert_eq!(tile(7, 2, "happy_kare"), "exited");
+    assert_eq!(line(7, 2), "asleep 0s · put to sleep by the app");
+    // Stopped, so nothing wakes it, and by whom as the engine says it: the app (it does not tell Sleep now apart).
+    assert_eq!(tile(7, 2, "happy_kare"), "stopped · by the app");
     assert_eq!(tile(7, 2, "blog-db-1"), "asleep · wakes on a connection");
 }
 

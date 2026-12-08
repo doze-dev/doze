@@ -170,3 +170,38 @@ fn a_sleeping_container_says_what_wakes_it_or_that_nothing_can() {
         "localhost:5432 +1"
     );
 }
+
+/// Board moves-01 and moves-07: what the engine now sends beside a state word.
+#[test]
+fn a_row_says_what_a_wake_is_for_the_wake_just_done_and_who_stopped_it() {
+    let now = 50_000_000;
+    let mut c = container("blog-db-1", ContainerPhase::Waking);
+    c.waking_for = Some("published port 5432".into());
+    assert_eq!(
+        reason(&c, None, now).as_deref(),
+        Some("a connection is waiting")
+    );
+    c.phase = ContainerPhase::Running;
+    c.connections = Some(1);
+    c.last_wake = Some(doze_containers_proto::control::WakeView {
+        cause: "published port 5432".into(),
+        took_ms: 702,
+        stages: Vec::new(),
+        at_ms: now - 1_000,
+        client: None,
+    });
+    assert_eq!(
+        reason(&c, None, now).as_deref(),
+        Some("woken by a connection · 702 ms")
+    );
+    assert_eq!(
+        reason(&c, None, now + crate::wake::JUST_WOKE_MS).as_deref(),
+        Some("1 connection"),
+        "then the present"
+    );
+    let mut gone = container("happy_kare", ContainerPhase::Exited);
+    gone.exit_code = Some(0);
+    assert_eq!(reason(&gone, None, now), None);
+    gone.stopped_by = Some("app".into());
+    assert_eq!(reason(&gone, None, now).as_deref(), Some("by the app"));
+}

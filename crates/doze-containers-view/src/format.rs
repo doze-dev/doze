@@ -95,6 +95,14 @@ pub fn ago(ms: u64) -> String {
     )
 }
 
+/// What a container has received and sent over its network since it started, from a stats sample:
+/// `5.3 KB in · 9.1 KB out`. Nothing when the engine does not count (a container with no network of its own).
+#[must_use]
+pub fn traffic(rx: Option<u64>, tx: Option<u64>) -> Option<String> {
+    let (rx, tx) = (rx?, tx?);
+    Some(format!("{} in · {} out", bytes(rx), bytes(tx)))
+}
+
 /// `n thing` / `n things`.
 #[must_use]
 pub fn count(n: usize, one: &str, many: &str) -> String {
@@ -137,6 +145,15 @@ mod tests {
         assert_eq!(count(1, "image", "images"), "1 image");
         assert_eq!(clock(252_999), "4:12");
         assert_eq!(clock(1_800_000), "30:00");
+        assert_eq!(
+            traffic(Some(5440), Some(9286)).as_deref(),
+            Some("5.3 KB in · 9.1 KB out")
+        );
+        assert_eq!(
+            traffic(None, Some(1)),
+            None,
+            "a container with no network of its own"
+        );
     }
 
     #[test]

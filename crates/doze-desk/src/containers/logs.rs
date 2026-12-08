@@ -1,5 +1,15 @@
 //! A container's Logs tab: find, a level filter and copy. A container's log carries no level of its own, so the level
-//! is guessed from the words in each line, and the tab says so.
+//! is guessed from the words in each line, and the tab says so. Lines come with the time the engine stamped on each
+//! (doze-containers-view's `logs::stamped` takes it apart); find, the level and Copy look only at what the container
+//! wrote.
+
+use doze_containers_view::logs::stamped;
+
+/// What the container wrote of a kept line, without the engine's stamp.
+#[must_use]
+pub fn text(line: &str) -> &str {
+    stamped(line, None).1
+}
 
 /// Which lines the level filter keeps.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -67,27 +77,23 @@ pub fn shown<'a>(lines: &'a [String], find: &str, level: Level) -> Vec<&'a Strin
     let needle = find.trim().to_lowercase();
     lines
         .iter()
-        .filter(|l| needle.is_empty() || l.to_lowercase().contains(&needle))
+        .filter(|l| needle.is_empty() || text(l).to_lowercase().contains(&needle))
         .filter(|l| match level {
             Level::All => true,
-            Level::Warnings => reads(l) >= Reads::Warning,
-            Level::Errors => reads(l) == Reads::Error,
+            Level::Warnings => reads(text(l)) >= Reads::Warning,
+            Level::Errors => reads(text(l)) == Reads::Error,
         })
         .collect()
 }
 
-/// What Copy puts on the clipboard: the lines shown, as written, one per line, nothing added.
+/// What Copy puts on the clipboard: the lines shown, as the container wrote them, one per line, nothing added.
 #[must_use]
 pub fn copied(lines: &[&String]) -> String {
-    let mut text = lines
-        .iter()
-        .map(|l| l.as_str())
-        .collect::<Vec<_>>()
-        .join("\n");
-    if !text.is_empty() {
-        text.push('\n');
+    let mut out = lines.iter().map(|l| text(l)).collect::<Vec<_>>().join("\n");
+    if !out.is_empty() {
+        out.push('\n');
     }
-    text
+    out
 }
 
 #[cfg(test)]
@@ -127,5 +133,19 @@ mod tests {
             "LOG:  database system is ready\n"
         );
         assert_eq!(copied(&[]), "");
+    }
+
+    #[test]
+    fn the_engines_stamp_is_not_found_filtered_or_copied() {
+        let l: Vec<String> = vec![
+            "2026-12-07T11:50:01.5Z LOG:  ready".into(),
+            "2026-12-07T11:50:09.0Z ERROR:  no".into(),
+        ];
+        assert_eq!(shown(&l, "11:50", Level::All).len(), 0);
+        assert_eq!(shown(&l, "", Level::Errors).len(), 1);
+        assert_eq!(
+            copied(&shown(&l, "", Level::All)),
+            "LOG:  ready\nERROR:  no\n"
+        );
     }
 }

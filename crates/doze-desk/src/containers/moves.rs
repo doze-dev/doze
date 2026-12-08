@@ -48,12 +48,14 @@ fn named(e: &EngineState, name: &str) -> Option<ContainerView> {
     e.containers.iter().find(|c| c.name == name).cloned()
 }
 
-/// Move 1: blog-db-1, asleep, is woken by a connection; 5 s later the reason is the present, then the countdown.
+/// Move 1: blog-db-1, asleep, is woken by a connection: while it wakes the engine says what for (`waking_for`); the
+/// whole wait is said for 5 s, then the reason is the present, then the countdown from the engine's idle clock.
 fn wake_by_connection() -> Option<(EngineState, Vec<Frame>)> {
     let before = day();
     let db = named(&before, "blog-db-1")?;
     let waking = ContainerView {
         phase: ContainerPhase::Waking,
+        waking_for: Some("published port 5432".into()),
         ..db.clone()
     };
     let awake = ContainerView {
@@ -62,9 +64,10 @@ fn wake_by_connection() -> Option<(EngineState, Vec<Frame>)> {
         connections: Some(1),
         ..db.clone()
     };
+    // Its last connection closed a second before the frame (set from the move's start when folded).
     let idle = ContainerView {
         connections: Some(0),
-        idle_since_ms: None,
+        idle_since_ms: Some(5_703),
         ..awake.clone()
     };
     let woke = json!({"event": "wake", "cause": "published port 5432", "took_ms": 702,
@@ -168,6 +171,11 @@ fn engine_sleeps() -> Option<(EngineState, Vec<Frame>)> {
         since_ms: Some(0),
         ..v.clone()
     };
+    // Under memory pressure it sleeps before its window ran out, and says why.
+    let early = EngineView {
+        slept_because: Some("memory was short".into()),
+        ..asleep.clone()
+    };
     // The sleeping time is absolute: set from the move's start when folded (see `at`).
     Some((
         before,
@@ -176,11 +184,13 @@ fn engine_sleeps() -> Option<(EngineState, Vec<Frame>)> {
             frame("29:59", 1_799_000, Vec::new()),
             frame("30:00", 1_800_000, vec![engine(&stopping)]),
             frame("30:01", 1_801_000, vec![engine(&asleep)]),
+            frame("any time", 1_801_000, vec![engine(&early)]),
         ],
     ))
 }
 
-/// Move 7: Sleep now pressed while four containers run: they are stopped, not put to sleep.
+/// Move 7: Sleep now pressed while four containers run: they are stopped, not put to sleep. The engine says the app
+/// stopped them and put it to sleep (the client's name; it does not tell Sleep now from Stop).
 fn sleep_by_hand() -> Option<(EngineState, Vec<Frame>)> {
     let before = day();
     let v = before.engine.clone()?;
@@ -195,6 +205,7 @@ fn sleep_by_hand() -> Option<(EngineState, Vec<Frame>)> {
         // Set to the frame's time when folded.
         since_ms: Some(0),
         last_wake: None,
+        slept_because: Some("asked by app".into()),
         ..v.clone()
     };
     let mut gone: Vec<Value> = before
@@ -206,6 +217,9 @@ fn sleep_by_hand() -> Option<(EngineState, Vec<Frame>)> {
                 phase: ContainerPhase::Exited,
                 exit_code: Some(0),
                 memory_bytes: None,
+                stopped_by: Some("app".into()),
+                connections: None,
+                idle_since_ms: None,
                 ..c.clone()
             })
         })
@@ -276,6 +290,9 @@ pub fn at(n: u8, k: usize, now_ms: u64) -> Option<EngineState> {
                 m.insert("at_ms".into(), json!(at_ms));
                 if let Some(left) = m.get("sleeps_at_ms").and_then(Value::as_u64) {
                     m.insert("sleeps_at_ms".into(), json!(start + left));
+                }
+                if let Some(idle) = m.get("idle_since_ms").and_then(Value::as_u64) {
+                    m.insert("idle_since_ms".into(), json!(start + idle));
                 }
                 if m.get("since_ms").and_then(Value::as_u64) == Some(0) {
                     m.insert("since_ms".into(), json!(at_ms));

@@ -2,16 +2,19 @@
 //! groups with what each is, the summary over the list, and whether a container's switch is on.
 
 use crate::container::{self, GroupKind, Row};
-use crate::format::{clock, count, held, span, tilde};
+use crate::format::{clock, count, held, span, tilde, took};
 use crate::home::{self, COMPOSE_DIR};
+use crate::invocation::Invocation;
 use crate::text::Line;
+use crate::{wake, who};
 use doze_containers_proto::control::{ContainerPhase, ContainerView, EngineView, Sleep, VmPhase};
 use doze_display::Tone;
 
 /// Why a container is in its state, or what changes it: `sleeps in 4:12`, `2 connections`, `wakes on a
-/// connection`, `frozen · wakes at once`, `cannot wake: the engine is down`, `exit code 1`. Nothing when there is nothing true
-/// to say. A countdown is said only from the engine's own `idle_since_ms`; without it the rule is said
-/// (`sleeps after 5m idle`), and a connection count only when the engine counts them.
+/// connection`, `frozen · wakes at once`, `a connection is waiting`, `woken by a connection · 702 ms` (for
+/// [`wake::JUST_WOKE_MS`] after it), `cannot wake: the engine is down`, `by docker stop`, `exit code 1`. Nothing
+/// when there is nothing true to say. A countdown is said only from the engine's own `idle_since_ms`; without it
+/// the rule is said (`sleeps after 5m idle`), and a connection count only when the engine counts them.
 #[must_use]
 pub fn reason(c: &ContainerView, engine: Option<&EngineView>, now_ms: u64) -> Option<String> {
     match c.phase {
@@ -26,14 +29,28 @@ pub fn reason(c: &ContainerView, engine: Option<&EngineView>, now_ms: u64) -> Op
             .to_owned(),
         ),
         ContainerPhase::Dozing => Some("frozen · wakes at once".to_owned()),
-        ContainerPhase::Running => awake_reason(c, now_ms),
-        ContainerPhase::Exited => c
-            .exit_code
-            .filter(|code| *code != 0)
-            .map(|code| format!("exit code {code}")),
+        ContainerPhase::Running => just_woke(c, now_ms).or_else(|| awake_reason(c, now_ms)),
+        ContainerPhase::Exited => who::stopped_by(c, &Invocation::DOZE).or_else(|| {
+            c.exit_code
+                .filter(|code| *code != 0)
+                .map(|code| format!("exit code {code}"))
+        }),
         ContainerPhase::Created => Some("never started".to_owned()),
-        ContainerPhase::Waking => None,
+        ContainerPhase::Waking => who::waking_for(c),
     }
+}
+
+/// `woken by a connection · 702 ms`: the whole wait of its last wake, for a few seconds after it.
+fn just_woke(c: &ContainerView, now_ms: u64) -> Option<String> {
+    let w = c.last_wake.as_ref()?;
+    if now_ms.saturating_sub(w.at_ms) >= wake::JUST_WOKE_MS {
+        return None;
+    }
+    Some(format!(
+        "woken by {} · {}",
+        wake::short(w, c, &[], &Invocation::DOZE),
+        took(w.took_ms)
+    ))
 }
 
 fn awake_reason(c: &ContainerView, now_ms: u64) -> Option<String> {

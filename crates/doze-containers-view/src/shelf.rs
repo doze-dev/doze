@@ -31,7 +31,7 @@ pub struct ImageLine {
     pub own: String,
     /// What it shares with other images (`96 MB`), `0` when nothing.
     pub shared: String,
-    /// `2 days ago`.
+    /// `2 days ago`; `loaded 2 days ago` for an image that was not pulled.
     pub pulled: String,
     /// The containers made from it, a stack's with its stack (`search · market`). Empty: nothing uses it.
     pub used_by: Vec<String>,
@@ -78,7 +78,7 @@ impl ImageLine {
             translated,
             own: row.size,
             shared: row.shared.unwrap_or_else(|| "0".to_owned()),
-            pulled: ago(now_ms.saturating_sub(i.pulled_ms)),
+            pulled: crate::stock::came(i, ago(now_ms.saturating_sub(i.pulled_ms))),
             used_by: users(i, containers),
         }
     }

@@ -43,6 +43,8 @@ pub struct Options {
     pub version: String,
     /// Whether to colour (a terminal, no `NO_COLOR`, no `--no-color`).
     pub color: bool,
+    /// The person's zone in seconds east of UTC, for the times of log lines; `None` says them in UTC.
+    pub zone: Option<i32>,
 }
 
 fn now_ms() -> u64 {
@@ -125,6 +127,7 @@ pub fn run(o: &Options) -> io::Result<()> {
     };
     let mut keys = read(&stop);
     let mut model = Model::new(o.inv, Os::here(), &o.version, o.color, now_ms());
+    model.zone = o.zone;
     let mut drawn: Option<Model> = None;
     let result = loop {
         if drawn.as_ref() != Some(&model) {

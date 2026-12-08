@@ -5,7 +5,7 @@ use crate::format::seconds;
 use crate::invocation::Invocation;
 use crate::text::{Line, Mark};
 use crate::wake;
-use doze_containers_proto::control::{ContainerPhase, ContainerStatsView, ContainerView, WakeView};
+use doze_containers_proto::control::{ContainerPhase, ContainerStatsView, ContainerView};
 use doze_display::Tone;
 
 /// A column of the table, in the order they stand; the number keys `1` to `8` sort by them.
@@ -100,15 +100,6 @@ pub struct TopRow {
     pub stopped: bool,
 }
 
-/// What woke a container, cut short for a column: `a connection`, `docker start pg`.
-fn short_cause(w: &WakeView, c: &ContainerView, all: &[ContainerView], inv: &Invocation) -> String {
-    let said = wake::cause(&w.cause, Some(c), all, inv);
-    match said.split_once(" to :") {
-        Some((what, _)) => what.to_owned(),
-        None => said,
-    }
-}
-
 impl TopRow {
     /// The row of `c` with its last sample, as of `now_ms`.
     #[must_use]
@@ -147,7 +138,7 @@ impl TopRow {
             woke_by: c
                 .last_wake
                 .as_ref()
-                .map(|w| format!("{} {}", short_cause(w, c, all, inv), seconds(w.took_ms))),
+                .map(|w| format!("{} {}", wake::short(w, c, all, inv), seconds(w.took_ms))),
             woke_at_ms: c.last_wake.as_ref().map_or(0, |w| w.at_ms),
             since_ms: since.unwrap_or(0),
             stopped: matches!(c.phase, ContainerPhase::Exited | ContainerPhase::Created),

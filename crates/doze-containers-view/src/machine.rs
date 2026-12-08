@@ -5,7 +5,7 @@
 
 use crate::engine;
 use crate::format::{bytes, clock, count, seconds, span};
-use crate::invocation::Os;
+use crate::invocation::{Invocation, Os};
 use crate::text::Mark;
 use crate::wake;
 use doze_containers_proto::control::{DiskView, EngineView, VmPhase};
@@ -35,10 +35,17 @@ pub struct Said {
     pub text: String,
 }
 
-fn asleep(v: &EngineView, now_ms: u64) -> String {
+/// `asleep 5h · 7.9 MB · wakes in about 0.4 s`; one that slept before its window ran out says why in place of its
+/// figures (`asleep 2m · the Mac was short of memory`, moves-06).
+fn asleep(v: &EngineView, seen: &Seen) -> String {
+    let now_ms = seen.now_ms;
     let mut s = engine::state_word(v.vm).to_owned();
     if let Some(since) = v.since_ms {
         s.push_str(&format!(" {}", span(now_ms.saturating_sub(since))));
+    }
+    if let Some(why) = crate::who::slept_because(v, &Invocation::DOZE, seen.os) {
+        s.push_str(&format!(" · {why}"));
+        return s;
     }
     if let Some(b) = v.daemon_bytes {
         s.push_str(&format!(" · {}", bytes(b)));
@@ -91,7 +98,7 @@ fn awake(v: &EngineView, now_ms: u64) -> String {
 pub fn line(v: &EngineView, seen: &Seen) -> Said {
     let (glyph, tone) = engine::glyph(v.vm);
     let text = match v.vm {
-        VmPhase::Asleep => asleep(v, seen.now_ms),
+        VmPhase::Asleep => asleep(v, seen),
         VmPhase::Waking => waking(v, seen),
         VmPhase::Awake => awake(v, seen.now_ms),
         VmPhase::Stopping if v.running > 0 => format!(

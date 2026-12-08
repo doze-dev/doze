@@ -79,7 +79,7 @@ fn wake_doc(shown: &wake::Shown<'_>, containers: &[ContainerView], inv: &Invocat
     object(json!({
         "at": rfc3339(w.at_ms),
         "cause": w.cause,
-        "for": wake::cause(&w.cause, woken, containers, inv),
+        "for": wake::said(w, woken, containers, inv),
         "container": woken.map(|c| c.name.clone()),
         "tookMs": w.took_ms,
         "engineMs": shown.engine_ms(),
