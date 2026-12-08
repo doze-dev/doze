@@ -95,11 +95,11 @@ pub fn ports(c: &ContainerView) -> Vec<Port> {
         .collect()
 }
 
-/// Where it is reached: its published ports (`8080→80`). A container of a stack that has a name shows the name;
-/// one outside a stack shows ports only.
+/// Where it is reached: its `.doze` name when it has one (a stack's container, or one the engine named for its
+/// published ports, `web.containers.doze`), else its published ports (`8080→80`).
 #[must_use]
 pub fn address(c: &ContainerView) -> String {
-    if let (Some(_), Some(h)) = (&c.stack, &c.hostname) {
+    if let Some(h) = &c.hostname {
         return h.clone();
     }
     let ps: Vec<String> = ports(c)

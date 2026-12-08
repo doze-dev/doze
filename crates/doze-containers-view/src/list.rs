@@ -85,7 +85,7 @@ pub struct Group {
 }
 
 fn address(c: &ContainerView) -> String {
-    if c.stack.is_some() && c.hostname.is_some() {
+    if c.hostname.is_some() {
         return container::address(c);
     }
     match home::local(c).as_slice() {

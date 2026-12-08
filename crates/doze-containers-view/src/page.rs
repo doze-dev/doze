@@ -153,7 +153,7 @@ fn reach(c: &ContainerView, volumes: &[VolumeView]) -> Vec<Fact> {
     } else {
         ""
     };
-    if let (Some(_), Some(name)) = (&c.stack, &c.hostname) {
+    if let Some(name) = &c.hostname {
         out.push(fact("Address", name.clone(), held, true));
     }
     for a in home::local(c) {

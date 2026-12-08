@@ -138,9 +138,9 @@ pub fn of_container(c: &ContainerView, engine: Option<&EngineView>) -> Vec<Comma
             format!("docker exec -it {name} sh"),
         ));
     }
-    let address = match (&c.stack, &c.hostname) {
-        (Some(_), Some(h)) => Some(h.clone()),
-        _ => home::local(c).into_iter().next(),
+    let address = match &c.hostname {
+        Some(h) => Some(h.clone()),
+        None => home::local(c).into_iter().next(),
     };
     if let Some(a) = address {
         out.push(cmd(

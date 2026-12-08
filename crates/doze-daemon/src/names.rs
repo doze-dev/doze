@@ -103,8 +103,8 @@ impl Zone {
         }
         if doze_names::pool::reserved_stack(&stack) {
             return Err(format!(
-                "a stack cannot be called {stack:?}: {stack}.doze is the machine-wide name of a standalone tool, and \
-                 this stack's services would sit under it — set another `stack = \"…\"`"
+                "a stack cannot be called {stack:?}: {stack}.doze is the machine-wide name of a standalone tool or \
+                 the containers engine's, and this stack's services would sit under it — set another `stack = \"…\"`"
             ));
         }
         let lease = reg.claim_stack(&stack, &project).map_err(|e| match e {
