@@ -35,6 +35,20 @@ pub struct Policy {
     pub published: Vec<Published>,
     /// The engine host's own addresses other than the bridges' (its uplink).
     pub host_addresses: Vec<IpAddr>,
+    /// Containers whose every TCP port the engine may reach through the agent's dial port, published or not: those
+    /// with a `.doze` name, which reaches the container's own ports (doze-containers, names for every container). No
+    /// firewall rule comes of it: the dial port is the engine's alone. Empty from an engine that names none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub named: Vec<Named>,
+}
+
+/// A container the engine reaches on any of its TCP ports ([`Policy::named`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Named {
+    /// The container.
+    pub container: String,
+    /// Its address the dial port connects to.
+    pub container_ip: IpAddr,
 }
 
 /// Where a packet starts.
@@ -112,6 +126,7 @@ pub fn policy(state: &NetState, host_addresses: &[IpAddr]) -> Policy {
             .collect(),
         published: state.published.clone(),
         host_addresses: host_addresses.to_vec(),
+        named: Vec::new(),
     }
 }
 

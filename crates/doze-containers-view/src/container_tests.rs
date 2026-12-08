@@ -18,6 +18,7 @@ pub(crate) fn container(name: &str, phase: ContainerPhase) -> ContainerView {
         health: None,
         stack: None,
         hostname: None,
+        names: Vec::new(),
         created_ms: NOW - 86_400_000,
         started_ms: Some(NOW - 41 * 60_000),
         request: ContainerRequest::default(),

@@ -69,6 +69,11 @@ Rust crate read and write one file in turn.
   before `.doze`). doze-aws holds `aws.harbour.doze` and so answers `sqs.ap-south-1.aws.harbour.doze` and API Gateway
   ids minted at runtime, with no claim per service. The rule is the registry's, not doze-aws's: every name has it
   (ported and tested in N1, `a_registered_name_owns_its_subtree`).
+- **Exact names (2026-12-08, containers track N2).** A name marked exact (`Lease::exact`, the entry's `exact`) answers
+  for itself and never for the names under it; the walk goes on past it. The containers engine's index
+  `containers.doze` and a stack's index `<stack>.doze` are exact, so a typo (`dbb.containers.doze`) stays unknown
+  to psql and friends while each container's own name still owns its subtree. A build from before the field walks up
+  to it as to any name (the network daemon takes the new rule when setup installs it again).
 - **Modules (protocol 2).** A module declares listeners with routes (`@`, a label, `prefix-@`); the core claims a
   qualified name per granted host (`Granted.hosts`, already in the protocol), routes it at the listener's backend for
   the front door, and twins the extra hosts (Go's `Lease.Twin`, e.g. `sync-aws.shop.doze`, and declared domains).

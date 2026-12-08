@@ -8,8 +8,9 @@ use doze_runspec::net::{DnsView, Interface, Policy, Route};
 
 pub use crate::guest_dial::{DIAL_CONNECTED, PortDial};
 pub use crate::guest_host::{EnginePort, Raised, ShareListing, ShareSpec};
+pub use crate::guest_listen::{LISTENING_FEATURE, LISTENING_MOST};
 pub use crate::guest_net::{NetworkListing, NetworkSpec, UplinkInfo};
-pub use crate::guest_ops::{Change, ChangeKind, PathStat, ProcessInfo};
+pub use crate::guest_ops::{Change, ChangeKind, LayerSource, PathStat, ProcessInfo};
 pub use crate::guest_replies::{
     Answer, Capabilities, ContainerState, ContainerStats, Event, Frame, Listing, ProcessListing,
     VolumeListing,
@@ -26,22 +27,6 @@ pub struct Request {
     /// What is asked.
     #[serde(flatten)]
     pub op: Op,
-}
-
-/// Where a layer's file system comes from.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case", tag = "kind")]
-pub enum LayerSource {
-    /// A block device in the guest: an EROFS image attached by the host (`/dev/vdb`, or a virtio serial number).
-    Device {
-        /// The device, or the serial to find it by.
-        device: String,
-    },
-    /// A file the agent can see (Linux, where there is no VM).
-    File {
-        /// Its path.
-        path: String,
-    },
 }
 
 /// Everything the agent can be asked.
@@ -319,6 +304,13 @@ pub enum Op {
     FileEvents {
         /// The paths on the host that changed.
         paths: Vec<String>,
+    },
+    /// A running container's listening TCP ports, from its own network namespace: those on every address or on
+    /// one of its interfaces', not those on its loopback alone, lowest first, at most [`LISTENING_MOST`]. Answers
+    /// [`Answer::Listening`]; asked only of an agent with [`LISTENING_FEATURE`].
+    Listening {
+        /// The container.
+        container: String,
     },
     /// The processes of a running container, for `docker top`: every process in its cgroup that it can see
     /// itself. Answers [`Answer::Processes`].

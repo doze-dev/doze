@@ -114,3 +114,19 @@ pub struct Change {
     /// What happened to it.
     pub kind: ChangeKind,
 }
+
+/// Where a layer's file system comes from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", tag = "kind")]
+pub enum LayerSource {
+    /// A block device in the guest: an EROFS image attached by the host (`/dev/vdb`, or a virtio serial number).
+    Device {
+        /// The device, or the serial to find it by.
+        device: String,
+    },
+    /// A file the agent can see (Linux, where there is no VM).
+    File {
+        /// Its path.
+        path: String,
+    },
+}

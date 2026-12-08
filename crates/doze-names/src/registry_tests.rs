@@ -253,3 +253,27 @@ fn a_program_may_share_an_address_between_its_own_names() {
         Err(Error::AddrTaken { .. })
     ));
 }
+
+#[test]
+fn an_exact_name_answers_for_itself_and_a_typo_under_it_stays_unknown() {
+    // The containers index (`containers.doze`) is claimed exact: `dbb.containers.doze` must stay NXDOMAIN for psql,
+    // while a container's own name keeps the names under it.
+    let r = reg(&home(), "doze-containers");
+    let index = Name {
+        host: "containers.doze".into(),
+        tier: Tier::Qualified,
+    };
+    let lease = r.claim(&index).unwrap();
+    lease.exact().unwrap();
+    let web = r.claim(&Name::qualified("web", "containers")).unwrap().ip;
+    assert_eq!(r.resolve("containers.doze"), Some(lease.ip));
+    assert_eq!(r.resolve("CONTAINERS.doze."), Some(lease.ip));
+    assert_eq!(r.resolve("dbb.containers.doze"), None);
+    assert_eq!(r.resolve("x.dbb.containers.doze"), None);
+    assert_eq!(r.resolve("api.web.containers.doze"), Some(web));
+    assert!(r.lookup("dbb.containers.doze").is_none());
+    // Claiming again (every start) keeps the mark.
+    r.claim(&index).unwrap();
+    assert!(r.snapshot()["containers.doze"].exact);
+    assert_eq!(r.resolve("dbb.containers.doze"), None);
+}

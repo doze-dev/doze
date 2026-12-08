@@ -52,6 +52,7 @@ pub mod front;
 pub mod front_door;
 #[cfg(feature = "serve")]
 pub mod helper_build;
+pub mod labels;
 pub mod listen;
 pub mod nat;
 #[cfg(feature = "netd")]

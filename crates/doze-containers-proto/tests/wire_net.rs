@@ -189,6 +189,7 @@ fn the_firewall_is_the_policy_and_nothing_else() {
             container_port: 80,
         }],
         host_addresses: vec!["192.168.64.3".parse().unwrap()],
+        named: Vec::new(),
     };
     let firewall = Request {
         id: 26,
