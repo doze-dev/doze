@@ -306,11 +306,11 @@ fn put(
     let name = own.name();
     let job = m.job(&copy);
     hand_started(x, m, &job)?;
-    if in_use.is_some() {
-        if let Err(running) = quiesce_now(x) {
-            state.pending = Some(name);
-            return Ok(words::pending(&own.said(), running, x.inv));
-        }
+    if in_use.is_some()
+        && let Err(running) = quiesce_now(x)
+    {
+        state.pending = Some(name);
+        return Ok(words::pending(&own.said(), running, x.inv));
     }
     point(x, m, &copy)?;
     state.switched(&name);

@@ -43,19 +43,19 @@ pub(crate) fn dispatch(x: &mut Run<'_, '_>, c: &Containers) -> Outcome {
         c.command,
         Some(ContainersCmd::Install(_) | ContainersCmd::Uninstall(_))
     );
-    if cfg!(target_os = "macos") && !installing {
-        if let Some(note) = mac::repair(x) {
-            let _ = writeln!(x.io.err, "{note}");
-        }
+    if cfg!(target_os = "macos")
+        && !installing
+        && let Some(note) = mac::repair(x)
+    {
+        let _ = writeln!(x.io.err, "{note}");
     }
     let outcome = verb(x, c);
     if cfg!(target_os = "macos")
         && matches!(c.command, Some(ContainersCmd::Stop(_)))
         && outcome.is_ok()
+        && let Some(said) = mac::settle(x)
     {
-        if let Some(said) = mac::settle(x) {
-            let _ = writeln!(x.io.err, "{said}");
-        }
+        let _ = writeln!(x.io.err, "{said}");
     }
     outcome
 }

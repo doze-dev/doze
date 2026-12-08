@@ -62,13 +62,16 @@ impl Host for Stand {
                     .unwrap()
                     .to_string_lossy()
                     .into_owned();
-                if loaded.contains_key(&name) {
-                    (5, b"Bootstrap failed: 5: Input/output error".to_vec())
-                } else {
-                    let text =
-                        std::fs::read_to_string(plist).expect("launchd reads the job's file");
-                    loaded.insert(name, text);
-                    (0, Vec::new())
+                match loaded.entry(name) {
+                    std::collections::btree_map::Entry::Occupied(_) => {
+                        (5, b"Bootstrap failed: 5: Input/output error".to_vec())
+                    }
+                    std::collections::btree_map::Entry::Vacant(v) => {
+                        let text =
+                            std::fs::read_to_string(plist).expect("launchd reads the job's file");
+                        v.insert(text);
+                        (0, Vec::new())
+                    }
                 }
             }
             _ => panic!("not asked of a Mac here: {program} {words:?}"),
