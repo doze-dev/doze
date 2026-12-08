@@ -1669,3 +1669,25 @@ DOZE_TOP_BIN=<a release doze> cargo test -p doze-cli --test containers_top weigh
 the first frame's time beside `version`'s, then the resident memory and the CPU used over a minute idle; `ps -o rss=`
 of the same binary in `containers status -w` gives the floor. The four lines are to be measured again on `dzc` in
 doze-containers, with the same run, when the view ships there.
+
+## A stack's `container` blocks (2026-12-08, branch `s1-container-daemon`, track S1), release-doze, darwin/arm64
+
+The stack daemon now drives the containers engine for `container` blocks, and `doze __container` is the process the
+stack runs for each awake one. The engine is spoken to through `doze-containers-client`, already in `doze` through
+`doze containers`, so no package is added (signal-hook, sha2, hex, regex-lite and the client were all in the tree).
+
+| | main `77bc87c89` | this branch | change |
+|---|---|---|---|
+| file | 6,488,208 B | 6,521,680 B | +33,472 B |
+| `__TEXT,__text` | 4,692,328 B | 4,737,576 B | +45,248 B |
+| packages | 226 | 226 | 0 |
+
+`doze`'s line (9,800,000 B, 240 packages) holds.
+
+What a container costs while it is awake, measured against a real engine (the 0.1.0 dry-run release set, a throwaway
+home) with a busybox httpd container: the `doze __container` process is **2,288 KB** phys footprint (`footprint -p`;
+RSS 7.0 MB) and makes **0 idle wakeups** (`top -l 3 -s 30`: 0, 0, 0 over 60 s, CPU 0.0). The same binary doing nothing
+(`doze __fetch` waiting on stdin) is 2,224 KB, so the process adds 64 KB over the floor of any `doze` process. It has no
+async runtime: dropping tokio for a signal-hook pipe saved about 110 KB. It exists only while its container is awake;
+asleep, nothing of the container's runs on the Mac. Accepted by the coordinator 2026-12-08. Later weight item: a
+container kind inside the stack daemon (no process at all), est. 4-6 days in doze-engine's supervision code.

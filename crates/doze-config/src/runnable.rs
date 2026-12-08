@@ -113,8 +113,11 @@ impl<'a> Loader<'a, '_> {
                     ..TaskDecl::default()
                 }),
                 Kind::Container => {
-                    let port = self.service_port(&body, &run, &name)?;
-                    cfg.containers.push(ContainerDecl { name, port });
+                    let w = crate::container::words::HOST_PORT;
+                    let inside = self.service_port(&body, &run, &name)?;
+                    let host = self.port_attr(&body, &run, &name, w)?;
+                    let port = if host > 0 { host } else { inside };
+                    cfg.containers.push(ContainerDecl { name, port, inside });
                 }
                 _ => {
                     let port = self.service_port(&body, &run, &name)?;
@@ -131,8 +134,19 @@ impl<'a> Loader<'a, '_> {
     }
 
     fn service_port(&self, body: &Body<'a>, run: &Runnable<'a>, name: &str) -> Result<u16> {
-        let (head, _, _) = body.partial_content(&attrs_schema(&["port"]));
-        let Some(a) = head.attr("port") else {
+        self.port_attr(body, run, name, "port")
+    }
+
+    /// A port argument (`port`, a container's `host_port`): 0 when unset.
+    fn port_attr(
+        &self,
+        body: &Body<'a>,
+        run: &Runnable<'a>,
+        name: &str,
+        attr: &str,
+    ) -> Result<u16> {
+        let (head, _, _) = body.partial_content(&attrs_schema(&[attr]));
+        let Some(a) = head.attr(attr) else {
             return Ok(0);
         };
         let p = self
@@ -142,7 +156,7 @@ impl<'a> Loader<'a, '_> {
             pos_err(
                 self.files,
                 &At::new(a.file, a.range),
-                format!("{}: port {p} is out of range", title(run.kind, "", name)),
+                format!("{}: {attr} {p} is out of range", title(run.kind, "", name)),
                 "a port must be between 1 and 65535",
             )
         })

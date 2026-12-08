@@ -1,0 +1,154 @@
+//! What a `container` block asks the engine for: its name, its image, its request, its volumes, and a fingerprint
+//! of all of it, so a container made from an older block is made again.
+
+use doze_config::model::{Container, Probe};
+use doze_config::{Config, Instance};
+use doze_runspec::{ContainerRequest, HostPort, Mount, PortMapping, Protocol};
+use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
+use std::net::{IpAddr, Ipv4Addr};
+use std::time::Duration;
+
+/// The label naming the stack a container (or volume) belongs to.
+pub const STACK_LABEL: &str = "dev.doze.stack";
+/// The label naming the block a container was made from.
+pub const BLOCK_LABEL: &str = "dev.doze.block";
+/// The label holding the fingerprint of what it was made from.
+pub const SPEC_LABEL: &str = "dev.doze.spec";
+/// The engine's label for trusting the doze root (doze-containers `engine/names.rs`).
+pub const TRUST_LABEL: &str = "dev.doze.ca";
+
+/// One container as the engine is asked for it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Want {
+    pub stack: String,
+    /// The block's name.
+    pub block: String,
+    /// `<stack>-<block>`: what `docker ps` shows.
+    pub container: String,
+    pub image: String,
+    /// The port in the container doze fronts; `None`: none.
+    pub port: Option<u16>,
+    /// Everything but the published port, which is picked when it is made.
+    pub request: ContainerRequest,
+    /// The engine's volumes it mounts, by their full name (`<stack>-<block>-<name>`).
+    pub volumes: Vec<String>,
+    pub ready: Option<Probe>,
+    pub ready_timeout: Duration,
+}
+
+impl Want {
+    pub fn new(cfg: &Config, i: &Instance, c: &Container) -> Want {
+        let stack = cfg.stack();
+        let container = format!("{stack}-{}", label(&i.name));
+        let volumes: Vec<String> = c
+            .volumes
+            .iter()
+            .map(|v| format!("{container}-{}", v.name))
+            .collect();
+        let mut mounts: Vec<Mount> = c
+            .volumes
+            .iter()
+            .zip(&volumes)
+            .map(|(v, name)| Mount::Volume {
+                name: Some(name.clone()),
+                target: v.path.clone(),
+                read_only: v.read_only,
+                nocopy: false,
+                subpath: None,
+            })
+            .collect();
+        mounts.extend(c.mounts.iter().map(|m| Mount::Bind {
+            source: m.source.clone(),
+            target: m.path.clone(),
+            read_only: m.read_only,
+            propagation: None,
+        }));
+        let request = ContainerRequest {
+            command: c.command.clone(),
+            entrypoint: c.entrypoint.clone(),
+            env: env(c),
+            user: (!c.user.is_empty()).then(|| c.user.clone()),
+            working_dir: (!c.workdir.is_empty()).then(|| c.workdir.clone()),
+            labels: labels(&stack, &i.name, c.trust_doze_ca),
+            mounts,
+            platform: c.platform.parse().ok(),
+            init: Some(c.init),
+            ..ContainerRequest::default()
+        };
+        Want {
+            stack,
+            block: i.name.clone(),
+            container,
+            image: c.image.clone(),
+            port: (c.port > 0).then_some(c.port),
+            request,
+            volumes,
+            ready: c.ready.clone(),
+            ready_timeout: c.ready_timeout,
+        }
+    }
+
+    /// A hash of what it is made from: the image and the request (its own label left out).
+    pub fn fingerprint(&self) -> String {
+        let mut r = self.request.clone();
+        r.labels.remove(SPEC_LABEL);
+        let mut h = Sha256::new();
+        h.update(format!("{}\n{:?}\n{r:?}", self.image, self.port));
+        hex::encode(h.finalize())
+            .get(..16)
+            .unwrap_or_default()
+            .to_owned()
+    }
+
+    /// The request to create it with, its port published on 127.0.0.1 at `private`.
+    pub fn request(&self, private: Option<u16>) -> ContainerRequest {
+        let mut r = self.request.clone();
+        r.labels.insert(SPEC_LABEL.into(), self.fingerprint());
+        if let (Some(inside), Some(host)) = (self.port, private) {
+            r.ports = vec![PortMapping {
+                host_ip: Some(IpAddr::V4(Ipv4Addr::LOCALHOST)),
+                host_port: HostPort::Fixed(host),
+                container_port: inside,
+                protocol: Protocol::Tcp,
+            }];
+        }
+        r
+    }
+}
+
+/// `env_file`'s variables, then the block's `env` over them, as `KEY=VALUE`.
+fn env(c: &Container) -> Vec<String> {
+    let mut all: BTreeMap<String, String> = if c.env_file.is_empty() {
+        BTreeMap::new()
+    } else {
+        doze_engine::process::parse_env_file(std::path::Path::new(&c.env_file))
+    };
+    all.extend(c.env.clone());
+    all.into_iter().map(|(k, v)| format!("{k}={v}")).collect()
+}
+
+fn labels(stack: &str, block: &str, trust: bool) -> BTreeMap<String, String> {
+    let mut l = BTreeMap::from([
+        (STACK_LABEL.to_owned(), stack.to_owned()),
+        (BLOCK_LABEL.to_owned(), block.to_owned()),
+    ]);
+    if trust {
+        l.insert(TRUST_LABEL.to_owned(), "true".to_owned());
+    }
+    l
+}
+
+/// A block's name as part of a container's name (`[a-zA-Z0-9][a-zA-Z0-9_.-]*`): a stamp's `x_1` stays, anything
+/// else becomes `-`.
+fn label(name: &str) -> String {
+    name.chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-') {
+                c
+            } else {
+                '-'
+            }
+        })
+        .collect()
+}

@@ -13,6 +13,15 @@ workspace = true
 
 [dependencies]
 doze-config = { path = "../doze-config" }
+# A stack's `container` blocks: the engine is spoken to over its control protocol, never linked (already in the
+# `doze` binary through `doze containers`).
+doze-containers-client = { path = "../doze-containers-client" }
+doze-containers-proto = { path = "../doze-containers-proto" }
+doze-oci = { path = "../doze-oci", default-features = false }
+doze-runspec = { path = "../doze-runspec" }
+hex = "0.4"
+regex-lite = "0.1"
+sha2 = "0.11"
 doze-control = { path = "../doze-control" }
 doze-engine = { path = "../doze-engine" }
 # The module catalog: builds found through F1 (a `__fetch` child, doze.lock), run in the module pool.
@@ -37,6 +46,7 @@ tracing = "0.1"
 
 [dev-dependencies]
 doze-control = { path = "../doze-control", features = ["test-support"] }
+doze-containers-client = { path = "../doze-containers-client", features = ["test-support"] }
 tokio = { version = "1.54", features = ["rt-multi-thread", "time", "sync", "macros"] }
 # The client TLS tests: certificates to plant and replace, and a handshake that verifies what is served.
 p256 = { version = "0.14", default-features = false, features = ["pkcs8", "pem", "std", "getrandom"] }
@@ -45,6 +55,9 @@ time = "0.3"
 tokio-rustls = { version = "0.26", default-features = false, features = ["tls12"] }
 
 [target.'cfg(unix)'.dependencies]
+# `doze __container`'s stop: a handler that writes to a socket pair, no runtime (already in `doze` through
+# doze-containers-cli).
+signal-hook = { version = "0.3", default-features = false }
 # The daemon raises its soft limit on open files at start (entry.rs), as kafka and aws do; limits.rs also holds 128
 # sockets and the daemon's ends of them in one process.
 rlimit = "0.11"

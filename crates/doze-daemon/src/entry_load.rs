@@ -12,21 +12,19 @@ pub(super) fn load(
     modules: &dyn doze_config::modules::Modules,
     env: BTreeMap<String, String>,
 ) -> Result<doze_config::Config, String> {
-    let cfg = with_options(version, modules, env, |opts| doze_config::load(path, opts))?;
-    not_run_yet(&cfg)?;
-    Ok(cfg)
+    with_options(version, modules, env, |opts| doze_config::load(path, opts))
 }
 
-/// A `container` block loads, but this daemon does not drive the containers engine yet (track S1, its second pull
-/// request): refused by name rather than handed to the module pool as if it were a module.
-fn not_run_yet(cfg: &doze_config::Config) -> Result<(), String> {
+/// A `container` block is not added to a running stack: its engine work (a pull, the container made) is done at
+/// `up`. Refused by name rather than handed to the module pool as if it were a module.
+fn not_live_yet(cfg: &doze_config::Config) -> Result<(), String> {
     match cfg
         .instances
         .iter()
         .find(|i| i.enabled && i.kind() == doze_config::Kind::Container)
     {
         Some(i) => Err(format!(
-            "{}: this doze reads container blocks but does not run them yet; set enabled = false on it for now",
+            "{}: a container is not added to a running stack yet; write it into doze.hcl and run `doze up`",
             i.title()
         )),
         None => Ok(()),
@@ -68,7 +66,7 @@ pub(crate) fn parse_block(
     let cfg = with_options(version, modules, env, |opts| {
         doze_config::parse(block, path, opts, false)
     })?;
-    not_run_yet(&cfg)?;
+    not_live_yet(&cfg)?;
     Ok(cfg)
 }
 
@@ -145,7 +143,7 @@ mod tests {
     #![allow(clippy::unwrap_used)]
 
     #[test]
-    fn a_container_block_is_refused_by_name_until_the_daemon_drives_the_engine() {
+    fn a_container_block_is_not_added_to_a_running_stack() {
         let dir =
             std::env::temp_dir().join(format!("doze-daemon-container-{}", std::process::id()));
         let path = dir.join("doze.hcl").to_string_lossy().into_owned();
@@ -157,9 +155,7 @@ mod tests {
         let e = super::parse_block(block, &path, "0.0.0", &doze_config::NoModules, env.clone())
             .unwrap_err();
         assert!(
-            e.contains(
-                "container \"search\": this doze reads container blocks but does not run them yet"
-            ),
+            e.contains("container \"search\": a container is not added to a running stack yet"),
             "{e}"
         );
         let off = "container \"search\" {\n  image = \"m:1\"\n  enabled = false\n}\n";

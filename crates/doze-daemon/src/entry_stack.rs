@@ -1,0 +1,52 @@
+//! The engine's stack from a loaded config: each module instance planned through the catalog, each container block
+//! through the containers engine.
+
+use super::Modules;
+use crate::catalog::Catalog;
+use crate::planners::Grant;
+use doze_config::Instance;
+use doze_engine::stack::Planner;
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+/// The engine's stack, each module instance planned through the catalog (which asks its module: a blocking thread's)
+/// with what the zone granted it.
+pub(super) fn stack(
+    cfg: &doze_config::Config,
+    catalog: &Arc<Catalog>,
+    grants: &BTreeMap<String, Grant>,
+) -> (
+    doze_engine::stack::Stack,
+    Modules,
+    Vec<Arc<crate::container::ContainerPlanner>>,
+) {
+    let target = doze_fetch::triple();
+    let modules = std::sync::Mutex::new(Modules::new());
+    let containers = std::sync::Mutex::new(Vec::new());
+    let program = std::env::current_exe().unwrap_or_else(|_| "doze".into());
+    let planner = |i: &Instance| -> Arc<dyn Planner> {
+        if let Some(c) = crate::container::ContainerPlanner::new(cfg, i, program.clone()) {
+            let c = Arc::new(c);
+            crate::lock(&containers).push(c.clone());
+            return c;
+        }
+        let (p, mi) = crate::planners::module(catalog, i, &target, grants.get(&i.name));
+        if let Some(mi) = mi {
+            crate::lock(&modules).insert(i.name.clone(), mi);
+        }
+        p
+    };
+    let wiring = doze_config::stack::Wiring {
+        planner: &planner,
+        extra_env: crate::ca_env::ca_env(cfg),
+        fetch: catalog.service_downloads(),
+    };
+    let stack = doze_config::stack::to_stack(cfg, &wiring);
+    let modules = modules
+        .into_inner()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let containers = containers
+        .into_inner()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    (stack, modules, containers)
+}

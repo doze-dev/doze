@@ -1,6 +1,6 @@
 # The `container` block: containers in a stack (track S1)
 
-Status: **accepted** (coordinator, 2026-12-08); the attribute names `port`, `volume` and `mount` are with the owner
+Status: **accepted** (coordinator, 2026-12-08); the names approved by the owner the same day, with `host_port` added
 (all of the block's words live in `doze_config::container::words`, so a rename is one line each). Sources: briefs/containers-build.md (S1, container
 names), doze-containers INTEGRATION-PLAN §3 (M2) and INTEGRATION-MAP §3.1-3.2, storyboard app1 board 6, app2 boards
 10-11, edit boards 2-6.
@@ -29,7 +29,8 @@ app "catalog" {
 | Attribute | Type | Meaning |
 |---|---|---|
 | `image` | string, required | pulled on `doze up` if missing |
-| `port` | number | the container's own port; doze's front door holds it on the host (as an app's `port`); none: nothing fronted |
+| `port` | number | the container's own port (the one the image listens on); doze fronts it on the host at the same number; none: nothing fronted |
+| `host_port` | number | where doze fronts it on the host instead (names off, or a number that is taken or below 1024); needs `port` |
 | `sleep` | `"never"` / duration | as every block (`model::Sleep`); the stack daemon owns it (§3) |
 | `env`, `env_file` | map / path | as an app's; references are rendered as the container sees them (§4) |
 | `command`, `entrypoint` | list of strings | replace the image's; no shell |
@@ -38,9 +39,11 @@ app "catalog" {
 | `mount { source, path, read_only }` | nested block | a folder of the project (engine share roots: `/Users`, `/Volumes`, `/tmp`, `/var/folders`) |
 | `ready_timeout` | duration | as an app's |
 | `platform`, `user`, `workdir` | string | `linux/amd64` or `linux/arm64`; the user; an absolute folder inside it |
+| `init` | bool, default **true** | the engine's small init as its first process, so a stop (every sleep) ends it cleanly; a program run as PID 1 otherwise ignores SIGTERM and is killed after the grace (busybox httpd: "killed (137)" after 10 s) |
 | `trust_doze_ca` | bool, default **true** | the doze root in the container's store and `SSL_CERT_FILE`, `NODE_EXTRA_CA_CERTS`, `REQUESTS_CA_BUNDLE` (engine label `dev.doze.ca=true`, `RunPlan::trusting`) |
 
-References out: `container.<n>.address`, `.host`, `.port`, `.url` (`http://address`), as an app's. Names are unique
+References out: `container.<n>.address`, `.host`, `.port`, `.url` (`http://address`), as an app's: the host side
+(`host_port` when set). Names are unique
 across kinds, as today. `override` files may set `port`, `enabled` and `sleep`, as on every block (not `image`: the
 override rule's words are Go's and name the same four arguments for every kind). Refused with their own words: `run`,
 `dir`, `domains`, `cert`, `key`, `depends_on` ("is now `after`", as a service's).
@@ -54,7 +57,8 @@ One engine per machine, owned by the engine (the VM, its sleep, its activation).
   it, removes a stale container whose spec fingerprint label differs, and `container.create`s
   `<stack>-<name>` (what `docker ps` shows) with `stack = <stack>`, `Sleep::Never`, labels `dev.doze.stack`,
   `dev.doze.block`, `dev.doze.spec` (fingerprint), `dev.doze.ca`, and its port published on `127.0.0.1:<private>`
-  (picked once at create, read back from the view after). It starts nothing: a container with a port sleeps until used.
+  (picked once at create, read back from the view after). `doze up` then wakes it as it wakes every block it starts
+  (the CLI's rule, the same for apps), and it sleeps after its idle time.
 - Wake: a `Planner` (`ContainerPlanner`) whose plan is one process, `doze __container <socket> <id>`: it
   `container.start`s, follows `container.logs` into the stack's log for that instance, and on the engine's stop
   signal calls `container.stop` (grace from the block or 10 s) and exits with the container's code. The engine's
@@ -69,9 +73,10 @@ One engine per machine, owned by the engine (the VM, its sleep, its activation).
 Why a small process and not a new engine kind: `doze-engine` supervises pids (`supervise::Handle`, `Unit.pids`); a
 pid-less kind touches the machine, reaper, stop and restart paths (est. +4-6 days and the riskiest code). The cost is
 one `doze` process per awake container; measured in PR 2 (phys footprint and idle wakeups), and if it is not small
-the in-daemon kind replaces it behind the same `Planner`. **Gate (coordinator):** more than about 2 MB phys footprint
-per process, or more than a few wakeups a minute while its container is idle, stops the track before PR 3 for that
-decision.
+the in-daemon kind replaces it behind the same `Planner`. **Measured** (2026-12-08, release, real engine): 2,288 KB
+phys footprint and 0 idle wakeups over 60 s, 64 KB over the 2,224 KB floor of any `doze` process; no async runtime
+(signal-hook writes to a socket pair). Accepted by the coordinator; the in-daemon kind is a later weight item
+(docs/port/weight.md).
 
 ## 3. Sleep chain across kinds
 
@@ -87,6 +92,8 @@ database first; "sleep catalog's needs" puts to sleep a container only a sleepin
   stack's claim path (`doze-bind`, `names.rs`, `front.rs`), the one every instance uses; nothing new in doze-names.
 - Every connection goes through the front door (wakes, counts as a holder), so there is no per-stack network:
   container-to-container traffic also goes by the `.doze` name or the host port.
+- Every surface shows a stack container's name first (`search.market.doze`), with copy and open, as for any instance;
+  with names off the same words fall back to `127.0.0.1:<host_port or port>` (owner, 2026-12-08).
 - From inside a container (X1): a reference renders as the container reaches it: the `.doze` name when names are on,
   else `host.docker.internal:<port>`. Unproven over raw TCP; PR 3 proves Postgres and HTTP both ways on a real engine.
 - The engine also names any published container `<name>.containers.doze`. For a stack's container that is a second,

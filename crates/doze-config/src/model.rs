@@ -205,6 +205,8 @@ pub enum Spec {
 pub struct Container {
     /// A reference or a digest, as written.
     pub image: String,
+    /// Its own port, the one the image listens on (`port`); 0: none. Doze fronts it at the instance's port.
+    pub port: u16,
     pub env: BTreeMap<String, String>,
     /// Absolute, empty if none.
     pub env_file: String,
@@ -224,6 +226,8 @@ pub struct Container {
     pub workdir: String,
     /// The doze root in its store and the variables clients read (on unless the block says `false`).
     pub trust_doze_ca: bool,
+    /// The engine's init as its first process (on unless the block says `false`).
+    pub init: bool,
 }
 
 /// `volume "<name>" { path = … }`: a volume of the engine's, kept by `doze down`.
@@ -245,12 +249,14 @@ pub struct Mount {
     pub read_only: bool,
 }
 
-/// A `container` block's name and port, known before any block is decoded (its references need them).
+/// A `container` block's name and ports, known before any block is decoded (its references need them).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ContainerDecl {
     pub name: String,
-    /// The container's port doze fronts; 0: none.
+    /// The port doze fronts it on, on this machine: `host_port`, else `port`; 0: none.
     pub port: u16,
+    /// Its own port, inside the container (`port`); 0: none.
+    pub inside: u16,
 }
 
 /// One declared instance: a module, an app, a service or a task.

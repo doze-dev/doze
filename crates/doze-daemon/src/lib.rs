@@ -18,6 +18,7 @@ mod ca_env;
 pub mod catalog;
 mod client;
 mod console;
+pub mod container;
 pub mod ctl;
 pub mod downloads;
 pub mod entry;

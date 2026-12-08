@@ -191,6 +191,18 @@ pub fn main(argv: Vec<OsString>) -> u8 {
             _ => 1,
         };
     }
+    // One awake container of a stack: the process the stack's engine runs for it (doze-daemon `container::run`).
+    if argv
+        .get(1)
+        .is_some_and(|a| a == doze_daemon::container::ARG)
+    {
+        let args: Vec<String> = argv
+            .iter()
+            .skip(2)
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        return doze_daemon::container::run::main(&args);
+    }
     // One download for the daemon, in a process of its own (core plan F1): stdin to stdout, nothing else.
     if argv.get(1).is_some_and(|a| a == crate::fetch_child::ARG) {
         return match surroundings() {

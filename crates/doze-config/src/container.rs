@@ -22,6 +22,8 @@ pub mod words {
     pub const BLOCK: &str = "container";
     pub const IMAGE: &str = "image";
     pub const PORT: &str = "port";
+    /// Where doze fronts it on this machine when that is not `port` (names off, a taken or privileged number).
+    pub const HOST_PORT: &str = "host_port";
     pub const ENV: &str = "env";
     pub const ENV_FILE: &str = "env_file";
     pub const COMMAND: &str = "command";
@@ -33,6 +35,8 @@ pub mod words {
     pub const USER: &str = "user";
     pub const WORKDIR: &str = "workdir";
     pub const TRUST_DOZE_CA: &str = "trust_doze_ca";
+    /// A small init as the container's first process, so a stop (each sleep) ends it cleanly.
+    pub const INIT: &str = "init";
     /// `volume "<name>" { path = … }`.
     pub const VOLUME: &str = "volume";
     /// `mount { source = …, path = … }`.
@@ -51,6 +55,7 @@ static CONTAINER: Spec = Spec {
     attrs: &[
         req(w::IMAGE, Ty::Str),
         opt(w::PORT, Ty::Int),
+        opt(w::HOST_PORT, Ty::Int),
         opt(w::ENV, Ty::StrMap),
         opt(w::ENV_FILE, Ty::Str),
         opt(w::COMMAND, Ty::StrList),
@@ -62,6 +67,7 @@ static CONTAINER: Spec = Spec {
         opt(w::USER, Ty::Str),
         opt(w::WORKDIR, Ty::Str),
         opt(w::TRUST_DOZE_CA, Ty::Bool),
+        opt(w::INIT, Ty::Bool),
     ],
     blocks: &[],
     remain: false,
@@ -120,8 +126,16 @@ impl<'a> Loader<'a, '_> {
         }
         let base = self.base_dir(&r.def);
         let fail = |e: String| pos_err(self.files, &r.def, format!("{what}: {e}"), "");
-        let port = cfg.declared_container(&r.name).map_or(0, |c| c.port);
+        let (port, inside) = cfg
+            .declared_container(&r.name)
+            .map_or((0, 0), |c| (c.port, c.inside));
+        if inside == 0 && port > 0 {
+            return Err(fail(
+                "host_port is where doze fronts the container's `port`: give it a port too".into(),
+            ));
+        }
         let mut c = settings(&raw, &base, port).map_err(fail)?;
+        c.port = inside;
         for b in &inner.blocks {
             self.nested(r, b, &base, &mut c, &what)?;
         }
@@ -229,12 +243,16 @@ fn settings(raw: &Decoded<'_>, base: &str, port: u16) -> std::result::Result<Con
         ));
     }
     let ready = runspec::parse_ready(&raw.any(w::READY))?;
+    if ready.as_ref().is_some_and(|p| p.kind == "exec") {
+        return Err("ready = exec(…) is not run inside a container yet: use tcp(), http(\"/path\") or log(\"text\")".into());
+    }
     if let Some(p) = ready.as_ref().filter(|p| p.needs_port() && port == 0) {
         return Err(format!("ready = {}(…) needs a `port` to probe", p.kind));
     }
     let env_file = raw.str(w::ENV_FILE);
     Ok(Container {
         image,
+        port: 0,
         env: raw.map(w::ENV),
         env_file: if env_file.is_empty() {
             String::new()
@@ -251,6 +269,9 @@ fn settings(raw: &Decoded<'_>, base: &str, port: u16) -> std::result::Result<Con
         workdir: workdir(&raw.str(w::WORKDIR))?,
         // On unless the block says otherwise (the brief: stack containers trust doze's root by default).
         trust_doze_ca: !raw.fields.contains_key(w::TRUST_DOZE_CA) || raw.bool(w::TRUST_DOZE_CA),
+        // On unless the block says otherwise: a program run as the first process ignores SIGTERM, so every sleep
+        // would wait out the grace and kill it (busybox httpd: "killed (137)" after 10 s).
+        init: !raw.fields.contains_key(w::INIT) || raw.bool(w::INIT),
         volumes: Vec::new(),
         mounts: Vec::new(),
     })

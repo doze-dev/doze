@@ -1,0 +1,249 @@
+//! A container block against the scripted engine (`doze-containers-client`'s fake): what is asked for at `up`, in
+//! what order, and what is left alone. The real engine is the proof script's (docs/port/containers/stack-block.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
+
+use super::engine::{Prepared, ensure};
+use super::{ContainerPlanner, Want};
+use doze_containers_client::fake::FakeEngine;
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+
+const HELLO: &str = r#"{"hello": {"proto": 1, "version": "0.1.0"}}"#;
+const NOT_THERE: &str = r#"{"on": "container.inspect", "frames": [{"err": {"code": "not-found", "message": "no such container: shop-search"}}]}"#;
+const NO_IMAGES: &str = r#"{"on": "image.list", "frames": [{"ok": {"images": []}}]}"#;
+const PULLED: &str = r#"{"on": "image.pull", "frames": [{"ok": {"done": {}}}, {"event": {"seq": 1, "at_ms": 1, "event": "pull", "step": "ready", "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "references": ["getmeili/meilisearch:v1.11"], "platform": {"os": "linux", "architecture": "arm64"}, "unique_bytes": 1, "shared_bytes": 0, "pulled_ms": 1}}, {"end": {}}]}"#;
+const NO_VOLUMES: &str = r#"{"on": "volume.list", "frames": [{"ok": {"volumes": []}}]}"#;
+const VOLUME_MADE: &str = r#"{"on": "volume.create", "frames": [{"ok": {"volume": {"name": "shop-search-data", "bytes": 0, "used_by": [], "anonymous": false}}}]}"#;
+const CREATED: &str = r#"{"on": "container.create", "frames": [{"ok": {"container": {"id": "5ea7000000000000000000000000000000000000000000000000000000000000", "name": "shop-search", "image": "getmeili/meilisearch:v1.11", "image_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "phase": "created", "created_ms": 1, "request": {}, "sleep": {"rule": "never"}}}}]}"#;
+
+const BLOCK: &str = r#"
+stack = "shop"
+container "search" {
+  image = "getmeili/meilisearch:v1.11"
+  port  = 7700
+  env   = { MEILI_ENV = "development" }
+  volume "data" { path = "/meili_data" }
+}
+"#;
+
+/// A scratch folder, removed when dropped (short: the engine's socket path is held to 103 bytes on macOS).
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new(tag: &str) -> Scratch {
+        let d = std::env::temp_dir().join(format!("dzs1-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        Scratch(d)
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn want(dir: &std::path::Path, src: &str) -> Want {
+    let path = dir.join("doze.hcl").to_string_lossy().into_owned();
+    let env = BTreeMap::from([(
+        "DOZE_HOME".to_owned(),
+        dir.join("home").to_string_lossy().into_owned(),
+    )]);
+    let cfg = crate::entry::with_options("0.0.0", &doze_config::NoModules, env, |o| {
+        doze_config::parse(src, &path, o, false)
+    })
+    .unwrap();
+    let i = cfg.instance("search").unwrap().clone();
+    ContainerPlanner::new(&cfg, &i, "doze".into())
+        .unwrap()
+        .want()
+        .clone()
+}
+
+fn script(lines: &[&str]) -> String {
+    let mut all = vec![HELLO];
+    all.extend_from_slice(lines);
+    all.join("\n")
+}
+
+#[test]
+fn up_pulls_the_missing_image_makes_the_volume_and_creates_without_starting() {
+    let s = Scratch::new("new");
+    let w = want(&s.0, BLOCK);
+    assert_eq!(w.container, "shop-search");
+    assert_eq!(w.volumes, ["shop-search-data"]);
+    let fake = FakeEngine::start(
+        &s.0.join("run"),
+        &script(&[
+            NOT_THERE,
+            NO_IMAGES,
+            PULLED,
+            NO_VOLUMES,
+            VOLUME_MADE,
+            CREATED,
+        ]),
+    )
+    .unwrap();
+    let p: Prepared = ensure(fake.socket(), &w).unwrap();
+    assert_eq!(
+        fake.ops(),
+        [
+            "container.inspect",
+            "image.list",
+            "image.pull",
+            "volume.list",
+            "volume.create",
+            "container.create"
+        ]
+    );
+    assert!(p.private_port.is_some_and(|p| p > 0));
+    let create = fake
+        .seen()
+        .into_iter()
+        .find(|l| l.contains("container.create"))
+        .unwrap();
+    for part in [
+        r#""name":"shop-search""#,
+        r#""stack":"shop""#,
+        r#""dev.doze.stack":"shop""#,
+        r#""dev.doze.block":"search""#,
+        r#""dev.doze.ca":"true""#,
+        r#""MEILI_ENV=development""#,
+        r#""container_port":7700"#,
+        r#""host_ip":"127.0.0.1""#,
+        r#""rule":"never""#,
+        r#""init":true"#,
+    ] {
+        assert!(create.contains(part), "{part} not in {create}");
+    }
+    assert!(
+        !fake.ops().contains(&"container.start".to_owned()),
+        "up starts nothing"
+    );
+}
+
+#[test]
+fn a_container_made_from_the_same_block_is_kept_and_its_port_read_back() {
+    let s = Scratch::new("same");
+    let w = want(&s.0, BLOCK);
+    let request = serde_json::to_value(w.request(Some(41234))).unwrap();
+    let view = serde_json::json!({"on": "container.inspect", "frames": [{"ok": {"container": {
+        "id": "5ea7000000000000000000000000000000000000000000000000000000000000", "name": "shop-search",
+        "image": "getmeili/meilisearch:v1.11",
+        "image_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "phase": "exited", "created_ms": 1, "request": request, "sleep": {"rule": "never"}}}}]});
+    let fake = FakeEngine::start(&s.0.join("run"), &script(&[&view.to_string()])).unwrap();
+    let p = ensure(fake.socket(), &w).unwrap();
+    assert_eq!(p.private_port, Some(41234));
+    assert_eq!(
+        fake.ops(),
+        ["container.inspect"],
+        "nothing pulled, made or removed"
+    );
+}
+
+#[test]
+fn a_container_from_an_older_block_is_made_again_and_its_volume_kept() {
+    let s = Scratch::new("older");
+    let w = want(&s.0, BLOCK);
+    let older = want(&s.0, &BLOCK.replace("development", "production"));
+    assert_ne!(w.fingerprint(), older.fingerprint());
+    let request = serde_json::to_value(older.request(Some(41234))).unwrap();
+    let view = serde_json::json!({"on": "container.inspect", "frames": [{"ok": {"container": {
+        "id": "01d0000000000000000000000000000000000000000000000000000000000000", "name": "shop-search",
+        "image": "getmeili/meilisearch:v1.11",
+        "image_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "phase": "exited", "created_ms": 1, "request": request, "sleep": {"rule": "never"}}}}]});
+    let have_image = r#"{"on": "image.list", "frames": [{"ok": {"images": [{"digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "references": ["docker.io/getmeili/meilisearch:v1.11"], "platform": {"os": "linux", "architecture": "arm64"}, "unique_bytes": 1, "shared_bytes": 0, "pulled_ms": 1}]}}]}"#;
+    let have_volume = r#"{"on": "volume.list", "frames": [{"ok": {"volumes": [{"name": "shop-search-data", "bytes": 9, "used_by": [], "anonymous": false}]}}]}"#;
+    let stopped = r#"{"on": "container.stop", "frames": [{"err": {"code": "unchanged", "message": "not running"}}]}"#;
+    let removed = r#"{"on": "container.remove", "frames": [{"ok": {"done": {}}}]}"#;
+    let fake = FakeEngine::start(
+        &s.0.join("run"),
+        &script(&[
+            &view.to_string(),
+            stopped,
+            removed,
+            have_image,
+            have_volume,
+            CREATED,
+        ]),
+    )
+    .unwrap();
+    ensure(fake.socket(), &w).unwrap();
+    assert_eq!(
+        fake.ops(),
+        [
+            "container.inspect",
+            "container.stop",
+            "container.remove",
+            "image.list",
+            "volume.list",
+            "container.create"
+        ]
+    );
+    let remove = fake
+        .seen()
+        .into_iter()
+        .find(|l| l.contains("container.remove"))
+        .unwrap();
+    assert!(remove.contains(r#""volumes":false"#), "{remove}");
+}
+
+#[test]
+fn no_engine_is_said_with_where_it_was_looked_for() {
+    let s = Scratch::new("none");
+    let w = want(&s.0, BLOCK);
+    let e = ensure(&s.0.join("run").join("engine.sock"), &w).unwrap_err();
+    assert!(
+        e.contains("the containers engine does not answer at"),
+        "{e}"
+    );
+}
+
+#[test]
+fn a_container_without_a_port_stays_on_and_one_with_a_port_sleeps_behind_doze() {
+    let s = Scratch::new("plan");
+    let w = want(&s.0, BLOCK);
+    let p = ContainerPlanner {
+        want: w,
+        socket: "/x/engine.sock".into(),
+        program: "/bin/doze".into(),
+        ready: Default::default(),
+    };
+    let fronted = p.planned(&Prepared {
+        id: "i".into(),
+        private_port: Some(40001),
+    });
+    assert!(!fronted.supervised);
+    assert_eq!(fronted.endpoint.backend, "127.0.0.1:40001");
+    let proc = &fronted.plan.processes[0];
+    assert_eq!(proc.program, "/bin/doze");
+    assert_eq!(
+        proc.args[..3],
+        ["__container", "--socket", "/x/engine.sock"]
+    );
+    assert!(
+        matches!(&proc.ready, Some(doze_module_proto::msg::run::Ready::Tcp(a)) if a == "127.0.0.1:40001")
+    );
+    let alone = p.planned(&Prepared {
+        id: "i".into(),
+        private_port: None,
+    });
+    assert!(alone.supervised && alone.plan.processes[0].ready.is_none());
+}
+
+#[test]
+fn host_port_moves_doze_and_leaves_the_containers_own_port() {
+    let s = Scratch::new("host");
+    let src = BLOCK.replace("port  = 7700", "port  = 80\n  host_port = 8088");
+    let w = want(&s.0, &src);
+    assert_eq!(
+        w.port,
+        Some(80),
+        "the engine publishes the image's own port"
+    );
+    let r = serde_json::to_string(&w.request(Some(40002))).unwrap();
+    assert!(r.contains(r#""container_port":80"#), "{r}");
+}

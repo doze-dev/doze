@@ -1,0 +1,164 @@
+//! A stack's `container` blocks, driven through the containers engine (docs/port/containers/stack-block.md).
+//!
+//! The engine owns the VM and its sleep; this daemon is one of its clients. At `doze up` each container is made
+//! ready (its image pulled, its volumes and the container created, nothing started: [`engine::ensure`]). A wake
+//! is a plan of one process, `doze __container` ([`run`]): it starts the container, carries its output into the
+//! stack's log, and stops it when the engine stops the process (sleep, `down`). To the engine it is a process like
+//! any other, so readiness, the reaper, the journal and "why awake" apply unchanged. The engine is told the
+//! container never sleeps on its own: this daemon decides, so two owners never fight.
+
+#[cfg(unix)]
+pub mod engine;
+#[cfg(not(unix))]
+#[path = "engine_off.rs"]
+pub mod engine;
+mod request;
+#[cfg(unix)]
+pub mod run;
+#[cfg(not(unix))]
+#[path = "run_off.rs"]
+pub mod run;
+#[cfg(all(test, unix))]
+mod tests;
+
+use doze_config::model::Container;
+use doze_config::{Config, Instance};
+use doze_engine::stack::{BoxFuture, Endpoint, PlanCtx, Planned, Planner};
+use doze_module_proto::msg::run::{Plan, Process, Ready, StopHow};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+
+pub use request::{BLOCK_LABEL, SPEC_LABEL, STACK_LABEL, TRUST_LABEL, Want};
+
+/// The word the daemon runs a container's process with: `<this program> __container …`.
+pub const ARG: &str = run::ARG;
+
+/// How long a container is given to stop when its process is asked to (Docker's default).
+pub const STOP_GRACE_SECS: u32 = 10;
+
+/// Plans a `container` block: makes it ready if `up` has not yet, then one `doze __container` process.
+#[derive(Debug)]
+pub struct ContainerPlanner {
+    want: Want,
+    /// The engine's control socket.
+    socket: PathBuf,
+    /// This program, which runs the container's process.
+    program: PathBuf,
+    /// What [`engine::ensure`] found or made, once it has.
+    ready: Arc<Mutex<Option<engine::Prepared>>>,
+}
+
+impl ContainerPlanner {
+    /// The planner of container `i` of `cfg`; `None` for an instance that is no container.
+    pub fn new(cfg: &Config, i: &Instance, program: PathBuf) -> Option<Self> {
+        let c: &Container = i.container()?;
+        Some(Self {
+            want: Want::new(cfg, i, c),
+            socket: engine::socket(std::path::Path::new(&cfg.home)),
+            program,
+            ready: Arc::new(Mutex::new(None)),
+        })
+    }
+
+    /// What it asks the engine for.
+    pub fn want(&self) -> &Want {
+        &self.want
+    }
+
+    /// Makes the container ready (blocking: on a thread of its own). Once it is, later calls answer at once.
+    pub fn prepare(&self) -> Result<engine::Prepared, String> {
+        let mut held = crate::lock(&self.ready);
+        if let Some(p) = held.as_ref() {
+            return Ok(p.clone());
+        }
+        let p = engine::ensure(&self.socket, &self.want)?;
+        *held = Some(p.clone());
+        Ok(p)
+    }
+
+    fn planned(&self, p: &engine::Prepared) -> Planned {
+        let backend = p
+            .private_port
+            .map(|port| format!("{}:{port}", doze_engine::process::PRIVATE_HOST))
+            .unwrap_or_default();
+        let process = Process {
+            name: self.want.block.clone(),
+            program: self.program.to_string_lossy().into_owned(),
+            args: run::args(&self.socket, &self.want.container, STOP_GRACE_SECS),
+            env: Default::default(),
+            dir: None,
+            after: Vec::new(),
+            ready: self.ready_check(p),
+            hooks: Vec::new(),
+            stop: Some(StopHow::Terminate),
+            // The container's own grace, and a little for the engine to answer.
+            stop_grace_ms: Some((STOP_GRACE_SECS + 5) * 1000),
+        };
+        Planned {
+            plan: Plan {
+                processes: vec![process],
+            },
+            endpoint: Endpoint { backend },
+            restart: None,
+            // With a port doze fronts it and it sleeps after the stack's time; without one nothing could wake it,
+            // so it stays on (as an app without a port), unless its own `sleep` says otherwise.
+            supervised: p.private_port.is_none(),
+            ready_within: self.want.ready_timeout,
+        }
+    }
+
+    /// Its probe, against the private port the engine publishes it on; `log` reads the process's output, which is
+    /// the container's. With a port and no probe: the port answering.
+    fn ready_check(&self, p: &engine::Prepared) -> Option<Ready> {
+        let at = |port: u16| format!("{}:{port}", doze_engine::process::PRIVATE_HOST);
+        match (&self.want.ready, p.private_port) {
+            (Some(r), _) if r.kind == "log" => Some(Ready::LogLine(regex_lite::escape(&r.arg))),
+            (Some(r), Some(port)) if r.kind == "http" => {
+                Some(Ready::Http(format!("http://{}{}", at(port), r.arg)))
+            }
+            (_, Some(port)) => Some(Ready::Tcp(at(port))),
+            (_, None) => None,
+        }
+    }
+}
+
+impl Planner for ContainerPlanner {
+    fn plan<'a>(&'a self, _ctx: &'a PlanCtx) -> BoxFuture<'a, Result<Planned, String>> {
+        Box::pin(async move {
+            let me = ContainerPlanner {
+                want: self.want.clone(),
+                socket: self.socket.clone(),
+                program: self.program.clone(),
+                ready: self.ready.clone(),
+            };
+            let p = tokio::task::spawn_blocking(move || me.prepare())
+                .await
+                .map_err(|e| e.to_string())??;
+            Ok(self.planned(&p))
+        })
+    }
+
+    fn endpoint(&self, _ctx: &PlanCtx) -> Option<Endpoint> {
+        let held = crate::lock(&self.ready);
+        let port = held.as_ref()?.private_port?;
+        Some(Endpoint {
+            backend: format!("{}:{port}", doze_engine::process::PRIVATE_HOST),
+        })
+    }
+}
+
+/// Makes every container ready in the background (`doze up`: pulls and creates, starts nothing). A wake meanwhile
+/// waits for its own container's turn; one that fails here is said in the daemon's log and tried again at its wake.
+pub fn prepare_all(all: &[Arc<ContainerPlanner>]) {
+    for p in all {
+        let p = p.clone();
+        tokio::task::spawn_blocking(move || {
+            if let Err(e) = p.prepare() {
+                #[allow(clippy::print_stderr)] // WHY: the daemon's log is its stderr
+                {
+                    eprintln!("doze daemon: container {}: {e}", p.want.block);
+                }
+            }
+        });
+    }
+}

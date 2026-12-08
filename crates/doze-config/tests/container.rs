@@ -126,6 +126,7 @@ fn the_storyboards_block_loads() {
         c.trust_doze_ca,
         "a stack's container trusts doze's root unless it says not to"
     );
+    assert!(c.init, "and has an init, so a sleep stops it cleanly");
     assert_eq!(c.command, None);
     // The app's reference is the container's address, and the app needs it.
     let app = cfg.instance("catalog").unwrap().command().unwrap();
@@ -152,6 +153,7 @@ container "worker" {
   command = ["worker", "--once"]
   after   = [started(app.api)]
   trust_doze_ca = false
+  init = false
 }
 "#;
     let cfg = load_src("refs", src).unwrap();
@@ -169,6 +171,7 @@ container "worker" {
         Some(&["worker".to_owned(), "--once".to_owned()][..])
     );
     assert!(!c.trust_doze_ca);
+    assert!(!c.init);
     assert_eq!(i.port, 0);
 }
 
@@ -181,6 +184,10 @@ fn with_names_a_container_is_reached_by_its_doze_name() {
 
 /// A block, and what its refusal says.
 const REFUSED: &[(&str, &str)] = &[
+    (
+        "container \"x\" {\n  image = \"a\"\n  ready = exec(\"true\")\n}\n",
+        "exec(…) is not run inside a container yet",
+    ),
     (
         "container \"x\" {\n  port = 80\n}\n",
         "Missing required argument",
@@ -326,4 +333,47 @@ fn a_misspelt_block_is_pointed_at_container() {
         "{}",
         said(&e)
     );
+}
+
+#[test]
+fn host_port_moves_where_doze_fronts_it_and_not_its_own_port() {
+    let src = "container \"web\" {\n  image = \"nginx:1.27-alpine\"\n  port = 80\n  host_port = 8088\n}\noutput \"u\" {\n  value = container.web.url\n}\n";
+    let cfg = load_src("host-port", src).unwrap();
+    assert_eq!(
+        cfg.instance("web").unwrap().port,
+        8088,
+        "doze fronts it here"
+    );
+    assert_eq!(
+        container(&cfg, "web").port,
+        80,
+        "the image still listens on its own port"
+    );
+    assert_eq!(cfg.outputs["u"].value, "http://127.0.0.1:8088");
+    // Without host_port the two are one.
+    let cfg = load_src(
+        "one-port",
+        "container \"web\" {\n  image = \"m\"\n  port = 7700\n}\n",
+    )
+    .unwrap();
+    assert_eq!(
+        (
+            cfg.instance("web").unwrap().port,
+            container(&cfg, "web").port
+        ),
+        (7700, 7700)
+    );
+    for (src, want) in [
+        (
+            "container \"web\" {\n  image = \"m\"\n  host_port = 8088\n}\n",
+            "give it a port too",
+        ),
+        (
+            "container \"web\" {\n  image = \"m\"\n  port = 80\n  host_port = 0\n}\n",
+            "host_port 0 is out of range",
+        ),
+    ] {
+        let e = load_src("host-port-bad", src).unwrap_err();
+        assert!(said(&e).contains(want), "{src}: {}", said(&e));
+    }
 }
