@@ -38,6 +38,10 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
     let cfg = stack.loader.shape(&stack.project)?;
     let asked = stack::unique(&a.services);
     check(&cfg, &asked, a)?;
+    // A container that cannot reach what it reads is said before anything starts (doze lint says it too).
+    for w in doze_config::container_vm::warnings(&cfg) {
+        notices.add(w);
+    }
     let conn = stack.open(mode.timeout)?;
     // A snapshot that cannot be had is no snapshot (Go's `running = nil`): it only adds to what is remembered.
     let snap = conn.as_ref().and_then(|c| stack::snapshot(c).ok());

@@ -162,10 +162,21 @@ container "worker" {
     assert_eq!(names, ["db", "api"]);
     assert_eq!(i.deps[1].condition, Condition::Started);
     let c = container(&cfg, "worker");
-    assert_eq!(c.env["API"], "http://127.0.0.1:8080");
-    // The same value an app is given (rendered from inside the VM comes with the daemon, track S1's third PR).
+    // As the container reaches them: from inside the engine's VM, this machine is host.docker.internal.
+    assert_eq!(c.env["API"], "http://host.docker.internal:8080");
     let api = cfg.instance("api").unwrap().command().unwrap();
-    assert_eq!(c.env["DATABASE_URL"], api.env["DATABASE_URL"]);
+    assert_eq!(
+        c.env["DATABASE_URL"],
+        doze_config::container_vm::from_vm(&api.env["DATABASE_URL"])
+    );
+    // With names off that address is refused by the engine today: said, with the fix.
+    assert!(
+        cfg.warnings.iter().any(|w| w
+            .starts_with("container \"worker\" reads module postgres \"db\"'s address")
+            && w.contains("names = true")),
+        "{:?}",
+        cfg.warnings
+    );
     assert_eq!(
         c.command.as_deref(),
         Some(&["worker".to_owned(), "--once".to_owned()][..])
@@ -376,4 +387,14 @@ fn host_port_moves_where_doze_fronts_it_and_not_its_own_port() {
         let e = load_src("host-port-bad", src).unwrap_err();
         assert!(said(&e).contains(want), "{src}: {}", said(&e));
     }
+}
+
+#[test]
+fn with_names_a_container_reads_the_stacks_doze_names() {
+    let src = "stack = \"market\"\ndefaults {\n  names = true\n}\napp \"api\" {\n  run = \"api\"\n  port = 8080\n}\ncontainer \"c\" {\n  image = \"m\"\n  env = { API = app.api.url }\n}\n";
+    let cfg = load_src("vm-names", src).unwrap();
+    assert_eq!(
+        container(&cfg, "c").env["API"],
+        "http://api.market.doze:8080"
+    );
 }

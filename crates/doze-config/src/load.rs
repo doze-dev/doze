@@ -402,6 +402,7 @@ impl<'a> Loader<'a, '_> {
         })?;
         (cfg.outputs, cfg.output_order) = (outs, order);
         cfg.warnings = crate::lint::warnings(files, cfg, &c.variables, &self.runnables);
+        cfg.warnings.extend(crate::container_vm::warnings(cfg));
         Ok(())
     }
 

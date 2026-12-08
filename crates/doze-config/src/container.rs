@@ -119,7 +119,9 @@ impl<'a> Loader<'a, '_> {
             return Err(diag_error(self.files, ds));
         }
         let (raw, ds) = self.in_ctx(r.stamp.as_ref(), Probes::Outer, |ctx| {
-            decode_body(&body, ctx, &CONTAINER)
+            // References read as the container reaches them, from inside the engine's VM.
+            let vm = crate::container_vm::seen_from_vm(ctx);
+            decode_body(&body, &ctx.child(vm), &CONTAINER)
         });
         if ds.has_errors() {
             return Err(diag_error(self.files, ds));

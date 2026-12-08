@@ -94,8 +94,19 @@ database first; "sleep catalog's needs" puts to sleep a container only a sleepin
   container-to-container traffic also goes by the `.doze` name or the host port.
 - Every surface shows a stack container's name first (`search.market.doze`), with copy and open, as for any instance;
   with names off the same words fall back to `127.0.0.1:<host_port or port>` (owner, 2026-12-08).
-- From inside a container (X1): a reference renders as the container reaches it: the `.doze` name when names are on,
-  else `host.docker.internal:<port>`. Unproven over raw TCP; PR 3 proves Postgres and HTTP both ways on a real engine.
+- From inside a container (X1): a reference renders as the container reaches it: each loopback host (`127.0.0.1`,
+  `[::1]`, `localhost`) becomes `host.docker.internal`, the engine's name for this machine; a `.doze` name stays as
+  it is (`doze_config::container_vm`).
+  - Measured on a real engine with names off (2026-12-08): a container reading `app.api.url` got
+    `http://host.docker.internal:47781` and was refused: the engine's `host.docker.internal` is the VM's router
+    (192.168.64.1), and doze's front door listens on 127.0.0.1. Docker Desktop and OrbStack carry it to this machine's
+    loopback; the engine is to do the same (an engine item, started by the coordinator). Until then `doze lint` and
+    `doze up` say it in words, with the fix: turn names on so the container reaches the instance by name. Never a
+    second listener of doze's on the VM's network.
+  - With names on, the owner's names-e2e-darwin.sh run showed a container reaching a stack's `.doze` name; a
+    throwaway home cannot (the resolver and netd are the machine's).
+  - The sleep chain across kinds, on the same engine: an app reading a container's address holds it awake ("held by
+    caller"), a container reading an app's holds the app ("held by client"), and `doze up` wakes them in order.
 - The engine also names any published container `<name>.containers.doze`. For a stack's container that is a second,
   wrong name: a small doze-containers PR beside PR 3 gives no `containers.doze` name to a container labelled
   `dev.doze.stack` (until then harmless).
