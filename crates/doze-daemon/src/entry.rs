@@ -13,9 +13,8 @@ use crate::front::{Front, Fronted};
 use crate::names::{BindError, Zone};
 use crate::planners::Grant;
 use crate::{Daemon, Labels, StackInfo};
-use doze_config::{Instance, Kind};
+use doze_config::Kind;
 use doze_engine::modules::Pinned;
-use doze_engine::stack::Planner;
 use doze_fetch::child::ChildDownloads;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -85,6 +84,8 @@ pub struct Assembled {
     pub zone: Arc<Zone>,
     /// Client TLS for modules that take their own connections (the `tls` block).
     pub tls: Option<crate::tls::WireTls>,
+    /// The stack's containers, made ready at `up` ([`crate::container::prepare_all`]).
+    pub containers: Vec<Arc<crate::container::ContainerPlanner>>,
     bound: BTreeMap<String, doze_bind::Bound>,
 }
 
@@ -151,8 +152,16 @@ pub async fn assemble(
     })
     .await
     .map_err(|e| e.to_string())??;
-    let (cfg, labels, (stack, modules), supervised, fronted, zone, tls, (bound, unreachable)) =
-        placed;
+    let (
+        cfg,
+        labels,
+        (stack, modules, containers),
+        supervised,
+        fronted,
+        zone,
+        tls,
+        (bound, unreachable),
+    ) = placed;
     let engine = doze_engine::Engine::new(stack).map_err(|e| e.to_string())?;
     for (name, why) in &unreachable {
         engine
@@ -168,6 +177,7 @@ pub async fn assemble(
         fronted,
         zone,
         tls,
+        containers,
         bound,
     })
 }
@@ -245,34 +255,6 @@ fn bound_labels(l: &mut Labels, b: Option<&doze_bind::BoundInstance>, zone: &Zon
     }
 }
 
-/// The engine's stack, each module instance planned through the catalog (which asks its module: a blocking thread's)
-/// with what the zone granted it.
-fn stack(
-    cfg: &doze_config::Config,
-    catalog: &Arc<Catalog>,
-    grants: &BTreeMap<String, Grant>,
-) -> (doze_engine::stack::Stack, Modules) {
-    let target = doze_fetch::triple();
-    let modules = std::sync::Mutex::new(Modules::new());
-    let planner = |i: &Instance| -> Arc<dyn Planner> {
-        let (p, mi) = crate::planners::module(catalog, i, &target, grants.get(&i.name));
-        if let Some(mi) = mi {
-            crate::lock(&modules).insert(i.name.clone(), mi);
-        }
-        p
-    };
-    let wiring = doze_config::stack::Wiring {
-        planner: &planner,
-        extra_env: crate::ca_env::ca_env(cfg),
-        fetch: catalog.service_downloads(),
-    };
-    let stack = doze_config::stack::to_stack(cfg, &wiring);
-    let modules = modules
-        .into_inner()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    (stack, modules)
-}
-
 async fn run(config: &Path, version: &str) -> Result<(), String> {
     // The stop handlers first: once the socket or the pid file exists, a stop must be a graceful one, not the
     // default SIGTERM that ends the process mid-way (embed.rs on macOS: stopped by the signal, not after it).
@@ -291,8 +273,10 @@ async fn run(config: &Path, version: &str) -> Result<(), String> {
         modules: instances,
         zone,
         tls,
+        containers,
         ..
     } = assembled;
+    crate::container::prepare_all(&containers);
     for (name, l) in &mut labels {
         l.name_only = front.name_only(name);
     }
@@ -436,6 +420,10 @@ pub use slow_start::SLOW_START_VAR;
 
 #[path = "entry_running.rs"]
 mod running;
+
+#[path = "entry_stack.rs"]
+mod stacked;
+use stacked::stack;
 
 #[path = "entry_labels.rs"]
 mod labels;

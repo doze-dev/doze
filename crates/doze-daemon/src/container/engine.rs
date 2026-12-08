@@ -1,0 +1,191 @@
+//! The engine's side of a container block, as blocking calls over its control protocol: where it answers, and
+//! [`ensure`], which makes a container ready to start (image, volumes, the container) without starting it.
+
+use super::request::{SPEC_LABEL, STACK_LABEL, Want};
+use doze_containers_client::{Client, ConnectError};
+use doze_containers_proto::control::{
+    Answer, ContainerView, Create, Event, EventKind, Op, PullProgress, Sleep,
+};
+use doze_containers_proto::{ErrorCode, Fault};
+use doze_runspec::HostPort;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+/// The name this daemon gives itself in the engine's hello (the engine's log and `who` say it).
+pub const CLIENT: &str = "doze stack";
+
+/// What a ready container is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Prepared {
+    pub id: String,
+    /// The port on 127.0.0.1 its port is published on, where doze's front door sends connections.
+    pub private_port: Option<u16>,
+}
+
+/// The engine's control socket under doze's home (the engine's own rule: `doze-containers-client::dirs`).
+pub fn socket(home: &Path) -> PathBuf {
+    let dirs = doze_containers_client::dirs::Dirs::under(home, &std::env::temp_dir());
+    doze_containers_client::socket(&dirs.run)
+}
+
+/// Connects, saying who asks.
+pub fn connect(socket: &Path) -> Result<Client, String> {
+    Client::connect_as(socket, CLIENT, env!("CARGO_PKG_VERSION")).map_err(|e| match e {
+        ConnectError::NoEngine { socket, why } => format!(
+            "the containers engine does not answer at {} ({why}): start it with `doze containers start`",
+            socket.display()
+        ),
+        e => format!("the containers engine: {e}"),
+    })
+}
+
+/// The container `want` describes, ready to start: the one there if it was made from the same block, else made
+/// again (its volumes are kept). The image is pulled only when it is missing.
+pub fn ensure(socket: &Path, want: &Want) -> Result<Prepared, String> {
+    let mut c = connect(socket)?;
+    if let Some(v) = inspect(&mut c, &want.container)? {
+        if v.request.labels.get(SPEC_LABEL) == Some(&want.fingerprint()) {
+            return Ok(Prepared {
+                private_port: published(&v),
+                id: v.id,
+            });
+        }
+        let _ = c.call(Op::ContainerStop {
+            container: v.id.clone(),
+            grace_secs: Some(super::STOP_GRACE_SECS),
+        });
+        c.call(Op::ContainerRemove {
+            container: v.id,
+            force: true,
+            volumes: false,
+        })
+        .map_err(|f| said("removing the container made from an older block", &f))?;
+    }
+    if !has_image(&mut c, &want.image)? {
+        pull(&mut c, &want.image)?;
+    }
+    volumes(&mut c, want)?;
+    let private = match want.port {
+        Some(_) => Some(free_port()?),
+        None => None,
+    };
+    let made = c
+        .call(Op::ContainerCreate(Box::new(Create {
+            name: Some(want.container.clone()),
+            image: want.image.clone(),
+            request: want.request(private),
+            // doze's daemon decides when it sleeps (it stops it); the engine never does on its own.
+            sleep: Sleep::Never,
+            stack: Some(want.stack.clone()),
+            auto_remove: false,
+        })))
+        .map_err(|f| said("creating it", &f))?;
+    let Answer::Container(v) = made else {
+        return Err("the engine answered container.create with something else".into());
+    };
+    Ok(Prepared {
+        id: v.id,
+        private_port: private,
+    })
+}
+
+/// The container named `name`, if there is one.
+pub fn inspect(c: &mut Client, name: &str) -> Result<Option<ContainerView>, String> {
+    match c.call(Op::ContainerInspect {
+        container: name.to_owned(),
+    }) {
+        Ok(Answer::Container(v)) => Ok(Some(*v)),
+        Ok(_) => Err("the engine answered container.inspect with something else".into()),
+        Err(f) if f.code == ErrorCode::NotFound => Ok(None),
+        Err(f) => Err(said("looking for it", &f)),
+    }
+}
+
+/// The host port its published port is on, as it was made.
+fn published(v: &ContainerView) -> Option<u16> {
+    v.request.ports.iter().find_map(|p| match p.host_port {
+        HostPort::Fixed(port) => Some(port),
+        _ => None,
+    })
+}
+
+/// Whether the engine has `image`, compared as Docker does (`alpine` is `docker.io/library/alpine:latest`).
+fn has_image(c: &mut Client, image: &str) -> Result<bool, String> {
+    let want: Option<doze_oci::Reference> = image.parse().ok();
+    let Answer::Images(all) = c
+        .call(Op::ImageList)
+        .map_err(|f| said("listing images", &f))?
+    else {
+        return Err("the engine answered image.list with something else".into());
+    };
+    Ok(all
+        .iter()
+        .flat_map(|i| &i.references)
+        .any(|r| r == image || (want.is_some() && r.parse::<doze_oci::Reference>().ok() == want)))
+}
+
+fn pull(c: &mut Client, image: &str) -> Result<(), String> {
+    let mut ready = false;
+    c.stream(
+        Op::ImagePull {
+            reference: image.to_owned(),
+            platform: None,
+        },
+        |e: Event| {
+            if let EventKind::Pull(PullProgress::Ready(_)) = e.kind {
+                ready = true;
+            }
+            true
+        },
+    )
+    .map_err(|f| said(&format!("pulling {image}"), &f))?;
+    if ready {
+        Ok(())
+    } else {
+        Err(format!("pulling {image} ended without the image"))
+    }
+}
+
+/// Its volumes, made when missing, labelled with the stack.
+fn volumes(c: &mut Client, want: &Want) -> Result<(), String> {
+    if want.volumes.is_empty() {
+        return Ok(());
+    }
+    let Answer::Volumes(have) = c
+        .call(Op::VolumeList)
+        .map_err(|f| said("listing volumes", &f))?
+    else {
+        return Err("the engine answered volume.list with something else".into());
+    };
+    for name in &want.volumes {
+        if have.iter().any(|v| &v.name == name) {
+            continue;
+        }
+        let labels = BTreeMap::from([(STACK_LABEL.to_owned(), want.stack.clone())]);
+        match c.call(Op::VolumeCreate {
+            name: name.clone(),
+            labels,
+        }) {
+            Ok(_) => {}
+            Err(f) if f.code == ErrorCode::Conflict => {}
+            Err(f) => return Err(said(&format!("creating volume {name}"), &f)),
+        }
+    }
+    Ok(())
+}
+
+/// A port on 127.0.0.1 nothing holds now.
+fn free_port() -> Result<u16, String> {
+    std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
+        .and_then(|l| l.local_addr())
+        .map(|a| a.port())
+        .map_err(|e| format!("a free port: {e}"))
+}
+
+/// The engine's refusal, with what was being done and its hint.
+pub fn said(doing: &str, f: &Fault) -> String {
+    match &f.hint {
+        Some(h) if !h.is_empty() => format!("{doing}: {} ({h})", f.message),
+        _ => format!("{doing}: {}", f.message),
+    }
+}

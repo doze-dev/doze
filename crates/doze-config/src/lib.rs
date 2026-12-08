@@ -15,6 +15,8 @@
 mod attrs;
 mod body;
 pub mod command;
+pub mod container;
+pub mod container_vm;
 mod cycles;
 mod defaults;
 mod deps;

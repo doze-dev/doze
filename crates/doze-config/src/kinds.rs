@@ -161,7 +161,7 @@ fn old_block(files: &Files, def: &At, ty: &str, labels: &[String]) -> Error {
     } else {
         (
             format!("unknown block {}", go_quote(ty)),
-            "a stack declares module, app, service and task blocks".to_owned(),
+            "a stack declares module, app, service, task and container blocks".to_owned(),
         )
     };
     pos_err(files, def, summary, detail)

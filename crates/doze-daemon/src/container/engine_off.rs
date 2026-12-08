@@ -1,0 +1,25 @@
+//! Where the containers engine's client does not build (Windows): a container block is said to need macOS or Linux.
+
+use super::request::Want;
+use std::path::{Path, PathBuf};
+
+/// What a ready container is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Prepared {
+    pub id: String,
+    pub private_port: Option<u16>,
+}
+
+/// The engine's control socket under doze's home.
+pub fn socket(home: &Path) -> PathBuf {
+    let dirs = doze_containers_client::dirs::Dirs::under(home, &std::env::temp_dir());
+    doze_containers_client::socket(&dirs.run)
+}
+
+/// Refused: the engine runs on macOS and Linux.
+pub fn ensure(_socket: &Path, want: &Want) -> Result<Prepared, String> {
+    Err(format!(
+        "container {}: containers run on macOS and Linux; on Windows set enabled = false on it",
+        want.block
+    ))
+}

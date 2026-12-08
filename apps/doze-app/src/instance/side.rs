@@ -134,7 +134,7 @@ fn instances<T: 'static>(
     cx: &mut Context<T>,
     pick: fn(&mut T, Pick, &mut Window, &mut Context<T>),
 ) -> Div {
-    for g in Group::ALL {
+    for g in Group::SHOWN {
         let rows: Vec<&Side> = sides.iter().filter(|x| x.group == g).collect();
         if rows.is_empty() {
             continue;

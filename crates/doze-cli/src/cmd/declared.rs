@@ -39,6 +39,8 @@ fn view(cfg: &Config, i: &Instance) -> InstanceView {
         needs: i.deps.iter().map(|d| d.name.clone()).collect(),
         declared: true,
         paused: !i.enabled,
+        // A container's image, where the daemon puts it too (what the engine column shows).
+        run: i.container().map_or_else(String::new, |c| c.image.clone()),
         ..InstanceView::default()
     }
 }
@@ -59,8 +61,9 @@ fn address(cfg: &Config, i: &Instance) -> (String, String) {
     (endpoint, domain)
 }
 
-/// An app (or service, or task) that declares a port and is not `direct`: doze serves it on port 80 of its name
-/// (Go's `ForwardPort`).
+/// An app (or service, or task) that declares a port and is not `direct`, or a container with a port: doze serves it
+/// on port 80 of its name (Go's `ForwardPort`), as the daemon fronts it.
 fn forwarded(i: &Instance) -> bool {
-    matches!(&i.spec, Spec::Command(c) if c.proxied()) && i.kind() != Kind::Module
+    let command = matches!(&i.spec, Spec::Command(c) if c.proxied()) && i.kind() != Kind::Module;
+    command || (i.kind() == Kind::Container && i.port > 0)
 }

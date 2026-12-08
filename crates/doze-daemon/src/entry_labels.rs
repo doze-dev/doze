@@ -26,6 +26,7 @@ pub(super) fn labels(
 pub(crate) fn label(i: &Instance, cat: &Catalog, grant: Option<&Grant>) -> Labels {
     let run = match &i.spec {
         Spec::Command(c) => c.run.clone(),
+        Spec::Container(c) => c.image.clone(),
         _ => String::new(),
     };
     let host = grant.map(|g| g.host.clone()).unwrap_or_default();
@@ -171,7 +172,8 @@ pub(crate) fn fronted_one(
     supervised: bool,
     run_dir: &Path,
 ) -> Option<Fronted> {
-    let app = matches!(&i.spec, Spec::Command(c) if i.port > 0 && !c.direct);
+    let app = matches!(&i.spec, Spec::Command(c) if i.port > 0 && !c.direct)
+        || matches!(&i.spec, Spec::Container(_) if i.port > 0);
     let module = i.kind() == Kind::Module && !supervised;
     if !i.enabled || !(app || module) {
         return None;

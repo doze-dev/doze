@@ -53,6 +53,7 @@ pub fn instance_addr(inst: &Instance, modules: &dyn Modules) -> Result<String, S
         return Ok(join_host_port("127.0.0.1", &inst.port.to_string()));
     }
     let supervised = inst.ty == COMMAND_ENGINE
+        || inst.kind() == crate::model::Kind::Container
         || modules
             .cached(&inst.ty)
             .or_else(|| modules.lookup(&inst.ty, &inst.version))

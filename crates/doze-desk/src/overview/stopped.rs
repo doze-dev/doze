@@ -96,7 +96,7 @@ fn down_groups(h: &mut Home, st: &StackView, shape: &Shape, now: SystemTime) {
         .map(|(d, v)| (d.name.as_str(), (d, v)))
         .collect();
     let mut ordered = Vec::new();
-    for g in words::Group::ALL {
+    for g in words::Group::SHOWN {
         let mut grp = Group {
             title: g.title(),
             what: g.what(),

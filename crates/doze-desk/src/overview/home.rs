@@ -138,7 +138,7 @@ pub fn home(st: &StackView, now: SystemTime) -> Home {
     let frozen = st.daemon_lost(now);
     let mut h = head(st, now);
     let mut ordered: Vec<(&InstanceView, &words::Instance)> = Vec::new();
-    for g in words::Group::ALL {
+    for g in words::Group::SHOWN {
         let mut grp = Group {
             title: g.title(),
             what: g.what(),

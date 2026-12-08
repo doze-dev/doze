@@ -1,0 +1,84 @@
+# A stack's container block with doze not running: listed under Containers with its image in the engine column, at
+# the host port doze fronts it on (host_port), as declared (docs/port/containers/stack-block.md). Lint says when one
+# reads another instance's address with names off. (Transcripts run with names off; with names on a container is shown
+# by its name first, as an app is: `forwarded` in cmd/declared.rs.)
+@ project bare
+@ file project/doze.hcl app "api" {\n  run  = "api"\n  port = 8080\n}\n\ncontainer "search" {\n  image     = "getmeili/meilisearch:v1.11"\n  port      = 7700\n  host_port = 7701\n  env       = { API = app.api.url }\n}\n
+
+$ doze status
+exit 0
+stdout:
+| doze is not running — showing declared services
+| 
+|       NAME     ENGINE                       STATE    ENDPOINT         CONNS   MEM   CPU   NOTE
+| Apps
+|   ·   api      app                          asleep   127.0.0.1:8080   -       -     -
+| Containers
+|   ·   search   getmeili/meilisearch:v1.11   asleep   127.0.0.1:7701   -       -     -
+json exit 0
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze status",
+|   "ok": true,
+|   "data": {
+|     "daemon": {
+|       "running": false
+|     },
+|     "services": [
+|       {
+|         "conns": 0,
+|         "cpuPercent": 0,
+|         "enabled": true,
+|         "endpoint": "127.0.0.1:8080",
+|         "engine": "process",
+|         "group": "app",
+|         "memBytes": 0,
+|         "name": "api",
+|         "state": "asleep",
+|         "version": "builtin"
+|       },
+|       {
+|         "conns": 0,
+|         "cpuPercent": 0,
+|         "dependsOn": [
+|           "api"
+|         ],
+|         "enabled": true,
+|         "endpoint": "127.0.0.1:7701",
+|         "engine": "containers",
+|         "group": "container",
+|         "memBytes": 0,
+|         "name": "search",
+|         "state": "asleep"
+|       }
+|     ]
+|   }
+| }
+
+$ doze lint
+exit 0
+stdout:
+| ✓ doze.hcl is valid: 1 app, 1 container
+|   ! container "search" reads app "api"'s address, which a container cannot reach on this machine while names are off: turn them on (defaults { names = true }) so it reaches api by name
+json exit 0
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze lint",
+|   "ok": true,
+|   "data": {
+|     "config": "doze.hcl",
+|     "declared": {
+|       "app": 1,
+|       "container": 1,
+|       "service": 0,
+|       "task": 0
+|     },
+|     "disabled": 0,
+|     "unchecked": [],
+|     "warnings": [
+|       "container \"search\" reads app \"api\"'s address, which a container cannot reach on this machine while names are off: turn them on (defaults { names = true }) so it reaches api by name"
+|     ]
+|   }
+| }

@@ -15,6 +15,22 @@ pub(super) fn load(
     with_options(version, modules, env, |opts| doze_config::load(path, opts))
 }
 
+/// A `container` block is not added to a running stack: its engine work (a pull, the container made) is done at
+/// `up`. Refused by name rather than handed to the module pool as if it were a module.
+fn not_live_yet(cfg: &doze_config::Config) -> Result<(), String> {
+    match cfg
+        .instances
+        .iter()
+        .find(|i| i.enabled && i.kind() == doze_config::Kind::Container)
+    {
+        Some(i) => Err(format!(
+            "{}: a container is not added to a running stack yet; write it into doze.hcl and run `doze up`",
+            i.title()
+        )),
+        None => Ok(()),
+    }
+}
+
 /// The daemon's half of #186: a stack whose state folder is the default place (`<home>/projects/<slug>`, no
 /// `data_dir`) and does not exist yet takes over the folder an older doze named another way, when that folder's
 /// record names this project and nothing runs from it. Called before the run folder is made (`no_daemon_yet`), so
@@ -47,9 +63,11 @@ pub(crate) fn parse_block(
     modules: &dyn doze_config::modules::Modules,
     env: BTreeMap<String, String>,
 ) -> Result<doze_config::Config, String> {
-    with_options(version, modules, env, |opts| {
+    let cfg = with_options(version, modules, env, |opts| {
         doze_config::parse(block, path, opts, false)
-    })
+    })?;
+    not_live_yet(&cfg)?;
+    Ok(cfg)
 }
 
 pub(crate) fn with_options(
@@ -117,5 +135,30 @@ impl doze_config::host::DomainChecks for Domains {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    #[test]
+    fn a_container_block_is_not_added_to_a_running_stack() {
+        let dir =
+            std::env::temp_dir().join(format!("doze-daemon-container-{}", std::process::id()));
+        let path = dir.join("doze.hcl").to_string_lossy().into_owned();
+        let env = std::collections::BTreeMap::from([(
+            "DOZE_HOME".to_owned(),
+            dir.join("home").to_string_lossy().into_owned(),
+        )]);
+        let block = "container \"search\" {\n  image = \"m:1\"\n  port = 7700\n}\n";
+        let e = super::parse_block(block, &path, "0.0.0", &doze_config::NoModules, env.clone())
+            .unwrap_err();
+        assert!(
+            e.contains("container \"search\": a container is not added to a running stack yet"),
+            "{e}"
+        );
+        let off = "container \"search\" {\n  image = \"m:1\"\n  enabled = false\n}\n";
+        assert!(super::parse_block(off, &path, "0.0.0", &doze_config::NoModules, env).is_ok());
     }
 }

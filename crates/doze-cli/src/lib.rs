@@ -177,6 +177,7 @@ fn clap_error(ctx: &mut Ctx<'_>, e: &clap::Error, typed: &str, json: bool) -> Ex
 pub const HIDDEN_WORDS: &[&str] = &[
     doze_names::HELPER_ARG,
     doze_daemon::ctl::ARG,
+    doze_daemon::container::ARG,
     fetch_child::ARG,
 ];
 

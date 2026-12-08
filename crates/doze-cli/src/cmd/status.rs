@@ -197,10 +197,11 @@ impl Report {
 }
 
 /// The groups, in the order the table shows them.
-const CATEGORIES: [(Category, &str); 4] = [
+const CATEGORIES: [(Category, &str); 5] = [
     (Category::Module, "Modules"),
     (Category::Service, "Services"),
     (Category::App, "Apps"),
+    (Category::Container, "Containers"),
     (Category::Task, "Tasks"),
 ];
 
@@ -210,6 +211,7 @@ enum Category {
     Service,
     App,
     Task,
+    Container,
 }
 
 /// A `service` is a service, a `task` a task, an `app` (the process engine) an app, everything else a module.
@@ -217,6 +219,7 @@ fn category(v: &InstanceView) -> Category {
     match v.kind.as_str() {
         "service" => Category::Service,
         "task" => Category::Task,
+        "container" => Category::Container,
         _ if v.kind == "app" || v.engine == "process" => Category::App,
         _ => Category::Module,
     }
@@ -290,6 +293,8 @@ pub(crate) fn engine_cell(v: &InstanceView) -> String {
         Category::Service => "service".into(),
         Category::Task => "task".into(),
         Category::App => "app".into(),
+        // Its image: what it is, as a module's engine and version are.
+        Category::Container => v.run.clone(),
         Category::Module if matches!(v.version.as_str(), "" | "builtin" | "0") => v.engine.clone(),
         Category::Module => format!("{} {}", v.engine, v.version),
     }
@@ -376,6 +381,7 @@ fn service(v: &InstanceView, running: bool) -> Service<'_> {
             Category::Service => "service",
             Category::App => "app",
             Category::Task => "task",
+            Category::Container => "container",
         },
         state: plain_state(v),
         enabled: !v.paused,

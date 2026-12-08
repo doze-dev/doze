@@ -42,6 +42,7 @@ impl Instance {
             Spec::None => h.update(&self.body_print),
             Spec::Command(c) => h.update(format!("{c:?}")),
             Spec::Module(b) => h.update(format!("{b:?}")),
+            Spec::Container(c) => h.update(format!("{c:?}")),
         }
         hex::encode(h.finalize())
     }
