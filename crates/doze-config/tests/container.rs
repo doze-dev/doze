@@ -114,8 +114,10 @@ fn the_storyboards_block_loads() {
         (c.volumes[0].name.as_str(), c.volumes[0].path.as_str()),
         ("data", "/meili_data")
     );
+    // Compared as a path: on Windows the folder is `…\stack\seed`.
     assert!(
-        c.mounts[0].source.ends_with("/stack/seed"),
+        std::path::Path::new(&c.mounts[0].source)
+            .ends_with(std::path::Path::new("stack").join("seed")),
         "{}",
         c.mounts[0].source
     );
