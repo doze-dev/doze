@@ -21,7 +21,10 @@ use doze_projects::StackKey;
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::time::{Duration, Instant};
 
-const HELD: Duration = Duration::from_millis(600);
+/// Long enough that the command under test reaches the lock while it is still held, even on a slow CI runner: at
+/// 600 ms a macOS runner once started `doze up` too late, found the lock free and never said it was waiting
+/// (2026-12-08, on #264).
+const HELD: Duration = Duration::from_millis(2500);
 
 fn key(sb: &fixture::Sandbox) -> StackKey {
     StackKey::for_config(&sb.home(), &sb.project().join("doze.hcl"))
