@@ -94,6 +94,12 @@ pub trait Host {
         let _ = (url, limit);
         Err("this program does not download".to_owned())
     }
+    /// The engine release this program is pinned to: the text of doze's `packaging/containers-engine.pin` (`engine
+    /// X.Y.Z`, then that release's `SHA256SUMS` lines). `install` on Linux then fetches that version, checked against
+    /// these sums. `None` (dzc, a test): the program's own version, checked against the release's `SHA256SUMS`.
+    fn engine_pin(&self) -> Option<String> {
+        None
+    }
     /// Where the engine's release `version` is downloaded from (`install`): by default the engine's own release,
     /// `engine/v<version>` on doze-dev/doze-containers, whose file names `install` asks for.
     fn releases(&self, version: &str) -> String {

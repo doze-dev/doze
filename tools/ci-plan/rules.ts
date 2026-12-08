@@ -35,12 +35,12 @@ export const INERT: RegExp[] = [
   /^LICENSE$/,
   /^NOTICE$/,
   /^spikes\//,
-  /^packaging\//, // read by the release workflows only
+  /^packaging\/(?!containers-engine\.pin$)/, // read by the release workflows only (the engine pin is read by doze-cli)
   /^\.gitignore$/,
   /^justfile$/, // a person's shortcuts; CI never runs `just`
   /^\.github\/ISSUE_TEMPLATE\//,
   // tools CI does not run (Go oracles and one-off generators); the ones crates read are in EXTRA below
-  /^tools\/(display-oracle|map-oracle|module-release|tray-icons)\//,
+  /^tools\/(display-oracle|map-oracle|module-release|tray-icons|engine-pin)\//,
   // Shell scripts a person runs on a real machine (the privileged and names end-to-end checks), and install.sh, which
   // release.yml publishes as is: no CI job runs any of them, and no crate reads them.
   /^scripts\/[^/]+\.sh$/,
@@ -53,6 +53,7 @@ export const EXTRA: { path: RegExp; members: string[]; why: string }[] = [
   { path: /^tools\/names-oracle\//, members: ["doze-names"], why: "the names oracle" },
   { path: /^tools\/doze-oracle\//, members: ["doze-journal", "doze-projects"], why: "the Go doze oracle" },
   { path: /^\.github\/workflows\/release\.yml$/, members: ["doze-cli", "doze-desk"], why: "both include_str! the release workflow" },
+  { path: /^packaging\/containers-engine\.pin$/, members: ["doze-cli"], why: "doze-cli include_str!s the engine release it is pinned to" },
   { path: /^\.github\/workflows\/modules-release\.yml$/, members: [], why: "the module release workflow; no crate reads it" },
   { path: /^crates\/[^/]+\/testdata\//, members: ["doze-config"], why: "doze-config's no_local_paths reads every crate's testdata" },
   { path: /^apps\/doze-app\/fixtures\//, members: ["doze-desk"], why: "doze-desk's console tests read the app's fixtures" },
