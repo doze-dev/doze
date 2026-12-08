@@ -4,9 +4,9 @@
 
 use crate::logs::{ENGINE, Logs};
 use crate::model::{Link, Model};
-use crate::msg::{Cmd, Key};
+use crate::msg::{Address, Cmd, Key};
 use crate::screens::Ask;
-use doze_containers_client::control::{ContainerPhase, VmPhase};
+use doze_containers_client::control::{ContainerPhase, ContainerView, VmPhase};
 use doze_containers_view::top::actions;
 
 /// The containers that hold something now, by name: what putting the engine to sleep would stop.
@@ -21,6 +21,22 @@ fn awake(m: &Model) -> Vec<String> {
         })
         .map(|c| c.name.clone())
         .collect()
+}
+
+/// A container's address, by its `.doze` name; the edge adds the port only when nothing holds doze's front door.
+/// `None`: it has neither a name nor a published port.
+pub(crate) fn address(c: &ContainerView) -> Option<Address> {
+    let name = doze_containers_view::names::name_of(c).map(str::to_owned);
+    let port = doze_containers_view::container::ports(c)
+        .iter()
+        .find(|p| p.proto == "tcp")
+        .and_then(|p| p.host);
+    (name.is_some() || port.is_some()).then(|| Address {
+        container: c.name.clone(),
+        https: c.names.first().is_some_and(|n| n.https),
+        name,
+        port,
+    })
 }
 
 /// `x`: stops the selected container, or with nothing there to stop asks before clearing the exited ones.
@@ -75,6 +91,12 @@ pub(crate) fn on_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) -> bool {
         Key::Char('L') => {
             m.logs = Some(Logs::new(ENGINE));
             cmds.push(Cmd::EngineLog);
+        }
+        // Copying wakes nothing: a sleeper's address is the same.
+        Key::Char('c') => {
+            if let Some(a) = m.selected().and_then(address) {
+                cmds.push(Cmd::Copy(a));
+            }
         }
         Key::Char('?') => m.sheet = true,
         _ => return false,

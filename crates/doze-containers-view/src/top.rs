@@ -243,10 +243,13 @@ pub fn legend(
             ContainerPhase::Asleep if vm != Some(VmPhase::Failed) => {
                 keys.push(key("⏎", format!("wake {}", c.name)));
             }
-            ContainerPhase::Running | ContainerPhase::Dozing
-                if container::ports(c).iter().any(|p| p.host.is_some()) =>
-            {
-                keys.push(key("⏎", "open port"));
+            // By name first: the port only for a container with no name.
+            ContainerPhase::Running | ContainerPhase::Dozing => {
+                if let Some(name) = crate::names::name_of(c) {
+                    keys.push(key("⏎", format!("open {name}")));
+                } else if container::ports(c).iter().any(|p| p.host.is_some()) {
+                    keys.push(key("⏎", "open port"));
+                }
             }
             _ => {}
         }

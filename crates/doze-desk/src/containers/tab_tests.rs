@@ -93,7 +93,7 @@ fn the_engine_page_says_its_state_and_offers_the_verb_that_fits() {
 #[test]
 fn a_containers_page_has_a_service_pages_cards() {
     let e = day();
-    let p = container_page(&e, "blog-db-1", NOW).unwrap();
+    let p = container_page(&e, "blog-db-1", NOW, true).unwrap();
     assert_eq!((p.page.state.as_str(), p.dot), ("asleep", "z"));
     assert_eq!(
         (
@@ -112,7 +112,7 @@ fn a_containers_page_has_a_service_pages_cards() {
     assert_eq!(p.sleep[0].v, "after 5m idle");
     assert_eq!(p.vitals[0].v, "0 now · 64 MB when it last ran");
     assert!(p.vitals[0].copy.is_empty());
-    assert_eq!(container_page(&e, "nobody", NOW), None);
+    assert_eq!(container_page(&e, "nobody", NOW, true), None);
     let reach: Vec<(&str, &str)> = p
         .reach
         .iter()
@@ -150,7 +150,7 @@ fn an_ended_containers_pill_names_how_it_ended() {
         .unwrap();
     c.phase = ContainerPhase::Exited;
     c.exit_code = Some(137);
-    let p = container_page(&e, "happy_kare", NOW).unwrap();
+    let p = container_page(&e, "happy_kare", NOW, true).unwrap();
     assert_eq!(p.pill, "killed (137)");
     assert_eq!(p.pill, p.page.state);
     let row = |e: &EngineState| {
@@ -168,7 +168,7 @@ fn an_ended_containers_pill_names_how_it_ended() {
         .find(|c| c.name == "happy_kare")
         .unwrap();
     c.oom = Some(true);
-    let p = container_page(&e, "happy_kare", NOW).unwrap();
+    let p = container_page(&e, "happy_kare", NOW, true).unwrap();
     assert_eq!(p.pill, "out of memory (137)");
     assert_eq!(
         p.page.sentence,
@@ -180,7 +180,7 @@ fn an_ended_containers_pill_names_how_it_ended() {
         .find(|c| c.name == "happy_kare")
         .unwrap();
     (c.oom, c.exit_code, c.stopped_by) = (Some(false), Some(0), Some("docker stop".into()));
-    let p = container_page(&e, "happy_kare", NOW).unwrap();
+    let p = container_page(&e, "happy_kare", NOW, true).unwrap();
     assert_eq!(p.pill, "stopped (0)");
     assert_eq!(
         (row(&e).look.word, row(&e).because.as_str()),

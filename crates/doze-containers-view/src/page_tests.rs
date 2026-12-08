@@ -60,6 +60,7 @@ fn about<'a>(
         images,
         now_ms: NOW,
         os: Os::Mac,
+        fronted: true,
     }
 }
 

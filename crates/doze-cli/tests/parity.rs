@@ -215,6 +215,8 @@ mod engine_ops {
             "uninstall",
             // The live view (doze-containers-tui) reads `stats` and `events`; its keys ask for the verbs above.
             "top",
+            // A container by its .doze name in the browser: reads `container.list`, which every list does.
+            "open",
         ];
         let containers = root.find_subcommand("containers").unwrap();
         for sub in containers.get_subcommands() {

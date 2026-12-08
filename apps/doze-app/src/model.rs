@@ -126,6 +126,7 @@ fn map_instance(v: &doze_control::InstanceView) -> doze_map::Instance {
         "app" => doze_map::Kind::App,
         "task" => doze_map::Kind::Task,
         "service" => doze_map::Kind::Service,
+        "container" => doze_map::Kind::Container,
         _ => doze_map::Kind::Module,
     };
     let mut i = doze_map::Instance::new(&v.name, kind, &[]);

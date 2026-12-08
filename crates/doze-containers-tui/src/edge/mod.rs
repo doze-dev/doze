@@ -4,6 +4,7 @@
 //! worker answers what the model asks ([`Cmd`]). The loop waits on the channel for as long as the model says
 //! nothing would change by time alone, so an idle view costs a wake-up a minute and the key reader's polls.
 
+mod clip;
 mod engine;
 mod logs;
 mod shelf;
@@ -147,6 +148,10 @@ pub fn run(o: &Options) -> io::Result<()> {
             let (after, cmds) = update(model, msg, now_ms());
             model = after;
             for cmd in cmds {
+                if let Cmd::Copy(a) = &cmd {
+                    model = copy(model, a);
+                    continue;
+                }
                 let Cmd::Shell(id) = cmd else {
                     engine.ask(cmd);
                     continue;
@@ -186,4 +191,10 @@ pub fn run(o: &Options) -> io::Result<()> {
     let _ = keys.join();
     drop(screen);
     result.map_err(io::Error::other)
+}
+
+/// Copies `a`'s address to the terminal's clipboard here, where the terminal is written, and says so.
+fn copy(model: Model, a: &crate::msg::Address) -> Model {
+    let said = clip::copy(a).map_or_else(Msg::Refused, Msg::Said);
+    update(model, said, now_ms()).0
 }

@@ -76,6 +76,9 @@ pub enum ContainersCmd {
     Install(InstallEngine),
     /// Remove the engine, keeping its images and volumes unless --delete-data
     Uninstall(UninstallEngine),
+    /// Open a container by its .doze name in the browser (--url prints the address); the port only when nothing
+    /// holds doze's front door
+    Open(OpenContainer),
     /// The live view: every container as it changes, full screen, with keys for what can be done (looking
     /// never wakes the engine)
     Top,
@@ -102,6 +105,7 @@ impl ContainersCmd {
             ContainersCmd::Install(_) => "install",
             ContainersCmd::Uninstall(_) => "uninstall",
             ContainersCmd::Top => "top",
+            ContainersCmd::Open(_) => "open",
         }
     }
 }
@@ -137,6 +141,15 @@ pub struct Watch {
     /// Keep it on screen and redraw it as the engine changes (Ctrl-C to stop)
     #[arg(short, long)]
     pub watch: bool,
+}
+
+#[derive(Debug, Args)]
+pub struct OpenContainer {
+    /// The container: its name, its .doze name, or the start of its id
+    pub container: String,
+    /// Print the address instead of opening it
+    #[arg(long)]
+    pub url: bool,
 }
 
 #[derive(Debug, Args)]

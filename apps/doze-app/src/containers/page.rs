@@ -106,7 +106,7 @@ fn overview(
         .flex()
         .gap(px(14.))
         .child(col(
-            parts::facts(t, "Reach it", &p.reach, cx),
+            reach(t, p, cx),
             parts::facts(t, "Vitals", &p.vitals, cx).children(live(t, v)),
         ))
         .child(col(state, said))
@@ -239,4 +239,23 @@ fn live(t: &Tokens, v: &ContainersView) -> Option<gpui::Div> {
                     )
             })),
     )
+}
+
+/// Reach it: its name first, each row with its Copy, and Open in browser when it has an address to open (its name,
+/// with its port only when no doze program holds the front door).
+fn reach(t: &Tokens, p: &ContainerPage, cx: &mut Context<ContainersView>) -> gpui::Div {
+    let open = p.page.open.clone().map(|url| {
+        let said = url.clone();
+        div()
+            .flex()
+            .items_center()
+            .gap(px(12.))
+            .pt(px(4.))
+            .child(
+                copy_link(t, SharedString::from("ct-open"), "Open in browser")
+                    .on_click(move |_, _, cx| crate::outward::open_url(cx, &url)),
+            )
+            .child(mono(said, ty::SM, t.dim))
+    });
+    parts::facts(t, "Reach it", &p.reach, cx).children(open)
 }

@@ -94,6 +94,19 @@ pub enum Msg {
     Lost(String),
 }
 
+/// A container's address, as opening or copying it needs it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Address {
+    /// The container's name, for a refusal's words.
+    pub container: String,
+    /// Its `.doze` name, if it has one.
+    pub name: Option<String>,
+    /// Whether its web port speaks only TLS.
+    pub https: bool,
+    /// A published host port, for when nothing holds the front door.
+    pub port: Option<u16>,
+}
+
 /// Something the model asks the edge to do. Only the ones [`Cmd::wakes`] names wake anything, and only a key (or
 /// an answered question) asks for them.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -106,8 +119,10 @@ pub enum Cmd {
     WakeEngine,
     /// `container.start` of a sleeping container (its id): the person pressed ⏎ on it.
     Start(String),
-    /// Open `http://localhost:<port>` with the system's opener.
-    OpenPort(u16),
+    /// Open a container by its `.doze` name (or `http://localhost:<port>` without one) with the system's opener.
+    Open(Address),
+    /// Put a container's address on the clipboard of the terminal (OSC 52), as `Open` would open it.
+    Copy(Address),
     /// Read container `id`'s kept log and follow it (`container.logs`: wakes nothing). `framed` says its
     /// output comes in frames.
     Logs {

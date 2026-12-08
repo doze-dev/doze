@@ -63,6 +63,8 @@ pub(crate) fn said_of(snap: &words::Snapshot, now: SystemTime) -> HashMap<String
         // A band card says what it is first (Go `share`): "brought in by you", else its engine ("postgres 16").
         match v.kind {
             Kind::Service => head.push("brought in by you".to_owned()),
+            // A container block: its own word, never a module's engine.
+            Kind::Container => head.push("container".to_owned()),
             Kind::App | Kind::Task => {}
             _ => {
                 let e = crate::model::engine_version(v);

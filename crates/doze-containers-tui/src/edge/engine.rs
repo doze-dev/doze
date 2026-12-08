@@ -4,7 +4,7 @@
 
 use super::Options;
 use super::logs::Reading;
-use crate::msg::{Cmd, Msg};
+use crate::msg::{Address, Cmd, Msg};
 use doze_containers_client::control::{Answer, Op};
 use doze_containers_client::{Client, Fault};
 use std::path::PathBuf;
@@ -94,15 +94,17 @@ fn load(c: &mut Client) -> Result<Msg, Fault> {
     })
 }
 
-/// Opens `http://localhost:<port>` with the system's opener.
-fn open_port(port: u16) -> Result<(), String> {
+/// Opens a container's address with the system's opener: its name, with its port only when nothing holds doze's front
+/// door here.
+fn open(a: &Address) -> Result<(), String> {
+    let url = super::clip::url(a)?;
     let opener = if cfg!(target_os = "macos") {
         "open"
     } else {
         "xdg-open"
     };
     std::process::Command::new(opener)
-        .arg(format!("http://localhost:{port}"))
+        .arg(url)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
@@ -123,11 +125,13 @@ fn work(reach: &Reach, asked: &mpsc::Receiver<Cmd>) {
             Cmd::SaveLog { file, lines } => {
                 let _ = reach.tx.send(super::logs::save(file, lines));
             }
-            Cmd::OpenPort(port) => {
-                if let Err(why) = open_port(*port) {
+            Cmd::Open(a) => {
+                if let Err(why) = open(a) {
                     let _ = reach.tx.send(Msg::Refused(why));
                 }
             }
+            // The edge's own loop copies (it owns the terminal): never sent here.
+            Cmd::Copy(_) => {}
             // These wait for the engine (a wake takes as long as it takes): each on a thread of its own, so the
             // step can be read meanwhile. What they did arrives as events; only a refusal is said.
             Cmd::EngineLog => reading.engine_log(reach, reach.log.clone()),
