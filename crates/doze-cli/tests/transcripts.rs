@@ -75,6 +75,8 @@ fn normalize(text: &str, sb: &Sandbox) -> String {
         .replace(" s on this machine", " s on this Mac")
         .replace("not installed on this machine", "not installed on this Mac")
         .replace("every tool on this machine", "every tool on this Mac")
+        // A Mac says where the engine's program comes from (it has no install command): one text for both.
+        .replace(MAC_PROGRAM, "")
         .replace(LINUX_HAS_NO_VM, "")
         .replace("\x1b[", "⟨")
         .replace('\r', "⟨cr⟩");
@@ -165,6 +167,10 @@ fn measured(t: &str) -> String {
 /// What an empty list adds on Linux, where there is no VM to say asleep or awake of: left out, so one text serves
 /// every system (doze-containers-view's tests hold both).
 const LINUX_HAS_NO_VM: &str = " (Linux runs containers directly: no VM, nothing to wake)";
+
+/// What a Mac adds to the doctor's row when the engine's program is not beside the CLI.
+const MAC_PROGRAM: &str =
+    "; the program comes in doze-containers' download (Homebrew, the tarball) or in Doze.app";
 
 /// The line that installs a docker CLI on this system (no os-release in the sandbox), which transcripts say as
 /// `{docker-install}`.

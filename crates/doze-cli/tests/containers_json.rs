@@ -81,16 +81,16 @@ const CASES: &[(&str, Option<&str>, &str, u8)] = &[
     ),
 ];
 
-/// Cases whose words differ by system (no engine: Linux installs it, a Mac starts it by hand): their stderr is
-/// `<case>.<os>.stderr.json`, `os` as `std::env::consts::OS` says it.
-const PER_OS: &[&str] = &["error-no-engine", "error-other-protocol"];
+/// Cases whose words differ by system (no engine: Linux installs it, a Mac starts it by hand): their documents are
+/// `<case>.<os>.json` and `<case>.<os>.stderr.json`, `os` as `std::env::consts::OS` says it.
+const PER_OS: &[&str] = &["error-no-engine", "error-other-protocol", "checks-quick"];
 
-/// Where `case`'s stderr document is written.
-fn stderr_file(dir: &Path, case: &str) -> std::path::PathBuf {
+/// Where `case`'s document is written (`ext`: `json` for stdout, `stderr.json`).
+fn doc_file(dir: &Path, case: &str, ext: &str) -> std::path::PathBuf {
     if PER_OS.contains(&case) {
-        dir.join(format!("{case}.{}.stderr.json", std::env::consts::OS))
+        dir.join(format!("{case}.{}.{ext}", std::env::consts::OS))
     } else {
-        dir.join(format!("{case}.stderr.json"))
+        dir.join(format!("{case}.{ext}"))
     }
 }
 
@@ -143,8 +143,8 @@ fn every_document_is_as_written() {
             }
         }
         for (file, got) in [
-            (dir.join(format!("{case}.json")), &out),
-            (stderr_file(&dir, case), &err),
+            (doc_file(&dir, case, "json"), &out),
+            (doc_file(&dir, case, "stderr.json"), &err),
         ] {
             let want = std::fs::read_to_string(&file).unwrap_or_default();
             if &want == got {

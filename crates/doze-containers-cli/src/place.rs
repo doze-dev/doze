@@ -81,6 +81,18 @@ pub(crate) fn down(x: &Run<'_, '_>, socket: &std::path::Path, why: &std::io::Err
     } else {
         Down::Missing
     };
+    let (start, found_daemon) = start(x);
+    problem::engine_down(
+        &socket.display().to_string(),
+        &found,
+        Os::here(),
+        &start,
+        found_daemon,
+    )
+}
+
+/// How the engine is started on this system (`problem::start_engine`), and whether its program was found.
+pub(crate) fn start(x: &Run<'_, '_>) -> (String, bool) {
     let daemon = crate::cmd::engine_program(x).map(|p| p.display().to_string());
     let start = problem::start_engine(
         Os::here(),
@@ -88,13 +100,7 @@ pub(crate) fn down(x: &Run<'_, '_>, socket: &std::path::Path, why: &std::io::Err
         &x.io.home.display().to_string(),
         x.inv,
     );
-    problem::engine_down(
-        &socket.display().to_string(),
-        &found,
-        Os::here(),
-        &start,
-        daemon.is_some(),
-    )
+    (start, daemon.is_some())
 }
 
 /// One connection to the engine.

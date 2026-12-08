@@ -90,7 +90,7 @@ pub(crate) fn run(x: &mut Run<'_, '_>, a: &EngineLogs) -> Outcome {
                 .fix("journalctl -u doze-containers")
         } else {
             d.note("the engine has not run under this Doze home yet")
-                .fix(x.inv.cmd("install"))
+                .fix(crate::place::start(x).0)
         });
     }
     for line in last_lines(&log, a.tail.unwrap_or(TAIL)) {
