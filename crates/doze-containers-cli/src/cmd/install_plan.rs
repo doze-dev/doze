@@ -1,5 +1,5 @@
 //! What `install` and `uninstall` decide, apart from asking the machine: which file a release
-//! offers for this machine, its line in `checksums.txt`, whether an install is refused, and root's one script
+//! offers for this machine, its line in `SHA256SUMS`, whether an install is refused, and root's one script
 //!. Pure, so it is tested on any machine.
 
 use doze_containers_view::Invocation;
@@ -70,24 +70,29 @@ impl Present {
     }
 }
 
-/// The release's names for this machine's architecture (`uname -m`): the deb's, then the rpm's and the tarball's.
-pub(crate) fn arch(machine: &str) -> Option<(&'static str, &'static str)> {
+/// The release's names for this machine's architecture (`uname -m`): the deb's, the rpm's and the tarball's.
+pub(crate) fn arch(machine: &str) -> Option<(&'static str, &'static str, &'static str)> {
     match machine {
-        "x86_64" => Some(("amd64", "x86_64")),
-        "aarch64" => Some(("arm64", "aarch64")),
+        "x86_64" => Some(("amd64", "x86_64", "x86_64")),
+        "aarch64" => Some(("arm64", "aarch64", "arm64")),
         _ => None,
     }
 }
 
-/// The file a release names for `kind`, as `.github/workflows/release.yml` publishes it.
+/// The file the engine's release names for `kind`, as doze-containers' `engine-release.yml` publishes it on the tag
+/// `engine/v<version>` (its PACKAGING.md §11): `doze-containers_<v>_<amd64|arm64>.deb`,
+/// `doze-containers-<v>-1.<x86_64|aarch64>.rpm`, `doze-containers-<v>-linux-<x86_64|arm64>.tar.gz`.
 pub(crate) fn asset(kind: &Kind, version: &str, machine: &str) -> Option<String> {
-    let (deb, rpm) = arch(machine)?;
+    let (deb, rpm, tar) = arch(machine)?;
     Some(match kind {
         Kind::Package(Pm::Deb) => format!("{PACKAGE}_{version}_{deb}.deb"),
         Kind::Package(Pm::Rpm) => format!("{PACKAGE}-{version}-1.{rpm}.rpm"),
-        Kind::Tarball => format!("{PACKAGE}_{version}_linux_{deb}.tar.gz"),
+        Kind::Tarball => format!("{PACKAGE}-{version}-linux-{tar}.tar.gz"),
     })
 }
+
+/// The release's list of checksums: one `sha256sum` line per file.
+pub(crate) const SUMS: &str = "SHA256SUMS";
 
 /// The kind a file given with `--from` is, by its name.
 pub(crate) fn kind_of_file(name: &str) -> Option<Kind> {
@@ -102,7 +107,7 @@ pub(crate) fn kind_of_file(name: &str) -> Option<Kind> {
     }
 }
 
-/// The sha256 `checksums.txt` gives `file` (`<hex>  <name>`, or `<hex> *<name>` in binary mode).
+/// The sha256 [`SUMS`] gives `file` (`<hex>  <name>`, or `<hex> *<name>` in binary mode).
 pub(crate) fn checksum_for(checksums: &str, file: &str) -> Option<String> {
     checksums.lines().find_map(|l| {
         let mut parts = l.split_whitespace();

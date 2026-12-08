@@ -17,7 +17,7 @@ use serde_json::json;
 
 pub(crate) fn uninstall(x: &mut Run<'_, '_>, a: &UninstallEngine) -> Outcome {
     if !cfg!(target_os = "linux") {
-        return Err(not_linux("uninstall", x.inv));
+        return Err(not_linux(x, "uninstall"));
     }
     let now = present(x);
     if now.none() {

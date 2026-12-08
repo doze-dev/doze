@@ -39,6 +39,7 @@ fn doctor_draws_its_rows_and_says_how_many_passed() {
             Ok(&e),
             "/Users/you/.doze/containers/run/engine.sock",
             Some("/Users/you"),
+            crate::Os::Mac,
             &inv,
         ),
         host_row(
@@ -86,7 +87,7 @@ fn doctor_draws_its_rows_and_says_how_many_passed() {
 fn the_quick_rows_pass_with_the_engine_asleep() {
     let inv = Invocation::DZC;
     let e = engine(VmPhase::Asleep, 0);
-    let row = engine_row(Ok(&e), "/run/x/engine.sock", None, &inv);
+    let row = engine_row(Ok(&e), "/run/x/engine.sock", None, crate::Os::Linux, &inv);
     assert_eq!(
         (row.state, row.detail.as_str()),
         (State::Ok, "answers at /run/x/engine.sock · asleep")
@@ -121,10 +122,11 @@ fn what_is_missing_says_its_fix() {
     let down = crate::problem::engine_down(
         "/x/engine.sock",
         &crate::problem::Down::Missing,
-        crate::Os::Mac,
-        &inv,
+        crate::Os::Linux,
+        &crate::problem::start_engine(crate::Os::Linux, None, "/h", &inv),
+        true,
     );
-    let row = engine_row(Err(&down), "/x/engine.sock", None, &inv);
+    let row = engine_row(Err(&down), "/x/engine.sock", None, crate::Os::Linux, &inv);
     assert_eq!(
         row.state,
         State::Warn,
@@ -153,9 +155,15 @@ fn what_is_missing_says_its_fix() {
         Some("doze containers context")
     );
     assert_eq!(
-        program_missing(&inv).fix.as_deref(),
+        program_missing(crate::Os::Linux, &inv).fix.as_deref(),
         Some("doze containers install")
     );
+    let mac = program_missing(crate::Os::Mac, &inv);
+    assert_eq!(mac.fix, None, "a Mac has no install command");
+    assert!(mac.whole().contains("Homebrew, the tarball"));
+    let refused = crate::problem::other_protocol("another protocol", crate::Os::Mac, &inv);
+    let row = engine_row(Err(&refused), "/x/engine.sock", None, crate::Os::Mac, &inv);
+    assert_eq!((row.state, row.fix), (State::Fail, None));
     assert_eq!(socket_path(120, 103).state, State::Fail);
     assert_eq!(host_row("kvm", Some("no"), false, "x").state, State::Warn);
     assert_eq!(host_row("kvm", Some("no"), true, "x").state, State::Fail);

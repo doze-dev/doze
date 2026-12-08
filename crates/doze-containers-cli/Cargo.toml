@@ -24,6 +24,11 @@ doze-runspec = { path = "../doze-runspec" }
 clap = { version = "4", default-features = false, features = ["std", "derive", "help", "usage", "error-context", "suggestions", "string"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-# The Docker context's folder is the sha256 of its name; an engine download is checked against checksums.txt.
+# The Docker context's folder is the sha256 of its name; an engine download is checked against SHA256SUMS.
 sha2 = "0.11"
 hex = "0.4"
+
+[target.'cfg(unix)'.dependencies]
+# The standalone program's Ctrl-C during a follow (`System`): a flag, no handler code of ours and no runtime. Already in
+# the tree through the terminal UI's crossterm, so it adds nothing.
+signal-hook = { version = "0.3", default-features = false }

@@ -82,6 +82,12 @@ fn clap_error(io: &mut Io<'_>, e: &clap::Error, typed: &str) -> u8 {
     out::finish(io, &mode, Err(d.fix(format!("{typed} --help"))))
 }
 
+/// A refusal before any command is read (no home to find the engine under), said as every refusal is.
+pub(crate) fn refuse(io: &mut Io<'_>, problem: Problem) -> u8 {
+    let mode = Mode::new(None, &Globals::default(), io);
+    out::finish(io, &mode, Err(problem))
+}
+
 /// Runs one whole command line (`argv[0]` is the program) and gives the process exit code.
 pub fn main(argv: Vec<OsString>, inv: &Invocation, io: &mut Io<'_>) -> u8 {
     let mut root = command(inv);

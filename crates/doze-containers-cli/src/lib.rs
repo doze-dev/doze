@@ -26,6 +26,7 @@ mod place;
 #[cfg(unix)]
 mod render;
 mod standalone;
+mod system;
 #[cfg(unix)]
 mod table;
 
@@ -34,6 +35,7 @@ pub use standalone::{command, main};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
+pub use system::{RELEASES, System, home, process};
 
 /// What a command may ask of the machine it runs on. The defaults do nothing and ask no one, so a test's host
 /// answers only what it means to.
@@ -87,9 +89,10 @@ pub trait Host {
         let _ = (url, limit);
         Err("this program does not download".to_owned())
     }
-    /// Where the engine's releases are downloaded from, for `version` (`install`).
+    /// Where the engine's release `version` is downloaded from (`install`): by default the engine's own release,
+    /// `engine/v<version>` on doze-dev/doze-containers, whose file names `install` asks for.
     fn releases(&self, version: &str) -> String {
-        format!("https://github.com/doze-dev/doze/releases/download/v{version}")
+        format!("{}/engine/v{version}", system::RELEASES)
     }
 }
 

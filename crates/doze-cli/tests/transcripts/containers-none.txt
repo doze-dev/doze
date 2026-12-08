@@ -7,22 +7,19 @@ $ doze containers
 exit 10
 stderr:
 | error[DZ0409]: no containers engine answers at {sandbox}/run/engine.sock
-|   the engine is not installed on this Mac, or not activated for this Doze home
-|   fix: doze containers install
+|   fix: {how the engine is started here}
 
 $ doze containers status
 exit 10
 stderr:
 | error[DZ0409]: no containers engine answers at {sandbox}/run/engine.sock
-|   the engine is not installed on this Mac, or not activated for this Doze home
-|   fix: doze containers install
+|   fix: {how the engine is started here}
 
 $ doze cs disk
 exit 10
 stderr:
 | error[DZ0409]: no containers engine answers at {sandbox}/run/engine.sock
-|   the engine is not installed on this Mac, or not activated for this Doze home
-|   fix: doze containers install
+|   fix: {how the engine is started here}
 
 $ doze containers --json
 exit 2

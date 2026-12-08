@@ -31,6 +31,8 @@ pub(crate) struct Run<'a, 'b> {
 
 /// Docker's side of this machine and what `default` would do (`crate::docker_side`).
 pub(crate) use docker::side as docker_side;
+/// Where the engine's program is (`place::down` names it in the fix on a Mac).
+pub(crate) use doctor::program as engine_program;
 
 pub(crate) fn dispatch(x: &mut Run<'_, '_>, c: &Containers) -> Outcome {
     match &c.command {

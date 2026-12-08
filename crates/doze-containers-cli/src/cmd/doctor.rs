@@ -55,6 +55,7 @@ pub(crate) fn rows(x: &Run<'_, '_>) -> Vec<Check> {
         answer.as_ref(),
         &socket.display().to_string(),
         x.person_home().as_deref(),
+        doze_containers_view::Os::here(),
         x.inv,
     )];
     out.extend(host_rows(x, &place));
@@ -72,7 +73,10 @@ pub(crate) fn rows(x: &Run<'_, '_>) -> Vec<Check> {
 /// The host as the engine sees it, from `doze-containersd --doctor --json` (its own `socket path` row is ours).
 fn host_rows(x: &Run<'_, '_>, place: &Place) -> Vec<Check> {
     let Some(program) = program(x) else {
-        return vec![doctor::program_missing(x.inv)];
+        return vec![doctor::program_missing(
+            doze_containers_view::Os::here(),
+            x.inv,
+        )];
     };
     let assets = program
         .parent()

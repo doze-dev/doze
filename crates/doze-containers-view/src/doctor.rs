@@ -5,7 +5,7 @@
 use crate::docker::{ContextState, Docker, Holder, Pointed};
 use crate::engine;
 use crate::format::{seconds, tilde};
-use crate::invocation::Invocation;
+use crate::invocation::{Invocation, Os};
 use crate::problem::{Problem, codes};
 use crate::text::{Line, Mark};
 use doze_containers_proto::control::{EngineView, VmPhase};
@@ -106,12 +106,14 @@ impl Check {
 }
 
 /// The engine answers (never wakes it): where, its state, what runs. No engine is a warning: it is installed
-/// separately.
+/// separately. Any other failure takes the problem's own fix; on Linux, without one, the install (a Mac has no
+/// install command yet).
 #[must_use]
 pub fn engine_row(
     answer: Result<&EngineView, &Problem>,
     socket: &str,
     home: Option<&str>,
+    os: Os,
     inv: &Invocation,
 ) -> Check {
     match answer {
@@ -142,20 +144,33 @@ pub fn engine_row(
                 None => c,
             }
         }
-        Err(p) => Check::new("engine", State::Fail, p.message.clone()).fix(inv.cmd("install")),
+        Err(p) => {
+            let c = Check::new("engine", State::Fail, p.message.clone());
+            match (&p.fix, os) {
+                (Some(f), _) => c.fix(f.clone()),
+                (None, Os::Linux) => c.fix(inv.cmd("install")),
+                (None, Os::Mac) => c,
+            }
+        }
     }
 }
 
-/// The engine's program is not where packaging puts it: the host's checks were not made.
+/// The engine's program is not where packaging puts it: the host's checks were not made. On Linux the fix is the
+/// install; a Mac has no install command yet, so the row says where the program comes from.
 #[must_use]
-pub fn program_missing(inv: &Invocation) -> Check {
-    Check::new(
+pub fn program_missing(os: Os, inv: &Invocation) -> Check {
+    let c = Check::new(
         "program",
         State::Warn,
         "doze-containersd is not beside this program (Doze.app's Resources, or libexec/doze-containers)",
-    )
-    .more("the host's checks were not made")
-    .fix(inv.cmd("install"))
+    );
+    match os {
+        Os::Linux => c.more("the host's checks were not made").fix(inv.cmd("install")),
+        Os::Mac => c.more(
+            "the host's checks were not made; the program comes in doze-containers' download (Homebrew, the tarball) \
+             or in Doze.app",
+        ),
+    }
 }
 
 /// The engine's own doctor did not answer.
