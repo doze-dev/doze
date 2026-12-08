@@ -283,9 +283,15 @@ fn kvs(facts: &[page::Fact]) -> Vec<Kv> {
         .collect()
 }
 
-/// The page of the container named `name`, as of `now_ms`; nothing when the engine has no such container.
+/// The page of the container named `name`, as of `now_ms`; nothing when the engine has no such container. `fronted`:
+/// a doze program holds the front door here (`crate::machine_names::front_door_port`), so its name needs no port.
 #[must_use]
-pub fn container_page(e: &EngineState, name: &str, now_ms: u64) -> Option<ContainerPage> {
+pub fn container_page(
+    e: &EngineState,
+    name: &str,
+    now_ms: u64,
+    fronted: bool,
+) -> Option<ContainerPage> {
     let c = e.containers.iter().find(|c| c.name == name)?;
     let p = page::page(
         c,
@@ -296,6 +302,7 @@ pub fn container_page(e: &EngineState, name: &str, now_ms: u64) -> Option<Contai
             images: &e.images,
             now_ms,
             os: Os::here(),
+            fronted,
         },
     );
     Some(ContainerPage {

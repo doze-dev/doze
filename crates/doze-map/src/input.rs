@@ -18,11 +18,13 @@ pub enum Kind {
     Module,
     /// Brought in by you: a card in the shared band.
     Service,
+    /// A `container` block: an image run by doze's containers engine, a card in the shared band (not a module's).
+    Container,
 }
 
 impl Kind {
     pub(crate) fn shared(self) -> bool {
-        matches!(self, Kind::Module | Kind::Service)
+        matches!(self, Kind::Module | Kind::Service | Kind::Container)
     }
 }
 

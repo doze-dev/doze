@@ -34,6 +34,6 @@ pub use draw::view;
 pub use edge::{Options, run};
 pub use logs::{Feed, Logs};
 pub use model::{Filter, Link, Model};
-pub use msg::{Cmd, Key, Msg};
+pub use msg::{Address, Cmd, Key, Msg};
 pub use screens::{Ask, Pulling, Screen, Shelf};
 pub use update::update;

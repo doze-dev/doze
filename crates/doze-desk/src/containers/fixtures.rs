@@ -81,6 +81,12 @@ fn container(c: &C) -> Option<ContainerView> {
             .extend(read(json!({"Volume": {"name": name, "target": target,
             "read_only": false, "nocopy": false, "subpath": null}})));
     }
+    // A container on its own is named by the engine (`<name>.containers.doze`); a stack's by its stack (above).
+    if c.name == "happy_kare" {
+        view.names =
+            read(json!([{"host": "happy-kare.containers.doze", "port": 80, "https": false}]))
+                .unwrap_or_default();
+    }
     if c.name == "blog-db-1" {
         view.wakes = 7;
         view.health = Some("healthy".to_owned());

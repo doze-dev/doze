@@ -89,6 +89,9 @@ pub struct Page {
     pub verbs: Vec<Verb>,
     /// Reach it.
     pub reach: Vec<Fact>,
+    /// What Open in the browser opens, for a container whose web port the engine found: its name, with its port only
+    /// when nothing holds doze's front door. `None`: nothing a browser opens.
+    pub open: Option<String>,
     /// The state card's title: `Asleep`, `Awake`, `Stopped`.
     pub card: String,
     /// The state card's sentence.
@@ -116,6 +119,8 @@ pub struct About<'a> {
     pub now_ms: u64,
     /// The system.
     pub os: Os,
+    /// A doze program holds the front door here (the Doze app, or a stack that is up): a name needs no port.
+    pub fronted: bool,
 }
 
 fn verbs(c: &ContainerView) -> Vec<Verb> {
@@ -153,8 +158,9 @@ fn reach(c: &ContainerView, volumes: &[VolumeView]) -> Vec<Fact> {
     } else {
         ""
     };
-    if let Some(name) = &c.hostname {
-        out.push(fact("Address", name.clone(), held, true));
+    // Its name first: what every surface says it by.
+    if let Some(name) = crate::names::name_of(c) {
+        out.push(fact("Name", name, held, true));
     }
     for a in home::local(c) {
         out.push(fact("Address", a, held, true));
@@ -356,6 +362,7 @@ pub fn page(c: &ContainerView, a: &About<'_>) -> Page {
         sub: sub(c, a.now_ms),
         verbs: verbs(c),
         reach: reach(c, a.volumes),
+        open: crate::names::web_url(c, a.fronted),
         card,
         sentence: sentence(c, a),
         sleep: sleep_facts(c, a),

@@ -155,7 +155,13 @@ impl ContainersView {
     fn model(&self) -> Shown {
         let (e, now) = (&self.state, self.hub.now_ms());
         if let Some(name) = &self.open
-            && let Some(p) = words::container_page(e, name, now)
+            // Read only while a page is open: whether a doze program holds the front door, so its name needs no port.
+            && let Some(p) = words::container_page(
+                e,
+                name,
+                now,
+                doze_desk::machine_names::front_door_port(self.hub.home()).is_some(),
+            )
         {
             return Shown::Page(Box::new(p));
         }

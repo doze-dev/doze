@@ -177,7 +177,11 @@ pub fn keys_sheet(inv: &Invocation) -> Vec<Line> {
         row(&[("↑ ↓ j k", "move"), ("/", "filter"), (":", "go to a view")]),
         row(&[("⏎", "open, or wake"), ("esc", "back"), ("?", "this")]),
         row(&[("l", "logs"), ("s", "shell"), ("d", "details")]),
-        row(&[("x", "stop, clear exited"), ("⌫", "remove")]),
+        row(&[
+            ("x", "stop, clear exited"),
+            ("⌫", "remove"),
+            ("c", "copy its address"),
+        ]),
         row(&[
             ("w", "wake the engine"),
             ("Z", "sleep the engine (asks while containers run)"),

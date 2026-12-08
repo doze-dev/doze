@@ -330,6 +330,8 @@ fn shared_card(t: &Tokens, z: Z, m: &MapView, c: &Card, at: (f32, f32), mark: Ma
     };
     let what = match (c.kind, r.map(|r| r.engine.clone())) {
         (Kind::Service, _) => "brought in by you".to_string(),
+        // A container block: its own word, never a module's engine (the engine there is the containers engine).
+        (Kind::Container, _) => "container".to_string(),
         (_, Some(e)) if !e.is_empty() => e,
         _ => "module".to_string(),
     };

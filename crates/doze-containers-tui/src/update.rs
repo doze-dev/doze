@@ -10,7 +10,7 @@ use doze_containers_client::control::{
 use doze_containers_view::pull::Pull;
 use doze_containers_view::top::details::Pane;
 use doze_containers_view::top::{self, Column};
-use doze_containers_view::{container, needs, wake};
+use doze_containers_view::{needs, wake};
 
 /// How long a refusal stays on screen, in milliseconds.
 const REFUSAL_SHOWN_MS: u64 = 5000;
@@ -289,9 +289,7 @@ fn on_enter(m: &Model, cmds: &mut Vec<Cmd>) {
             cmds.push(Cmd::Start(c.id.clone()));
         }
         ContainerPhase::Running | ContainerPhase::Dozing => {
-            if let Some(port) = container::ports(c).iter().find_map(|p| p.host) {
-                cmds.push(Cmd::OpenPort(port));
-            }
+            cmds.extend(crate::actions::address(c).map(Cmd::Open));
         }
         _ => {}
     }

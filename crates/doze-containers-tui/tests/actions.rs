@@ -251,7 +251,7 @@ fn board_14_the_keys() {
   ↑ ↓ j k  move                /        filter              :        go to a view
   ⏎        open, or wake       esc      back                ?        this
   l        logs                s        shell               d        details
-  x        stop, clear exited  ⌫        remove
+  x        stop, clear exited  ⌫        remove              c        copy its address
   w        wake the engine     Z        sleep the engine (asks while containers run)
   1…8      sort by column      L        the engine's log    q        quit
 
@@ -375,4 +375,34 @@ fn x_clears_the_exited_after_naming_them() {
     }
     run.after(5000).keys("G");
     assert!(!run.text(100, 13).contains("clear"));
+}
+
+/// Names first: a named container opens and copies by its name, and the keys say the name; the port goes along only
+/// for the edge to use when nothing holds doze's front door. `c` asks the engine for nothing.
+#[test]
+fn a_named_container_opens_and_copies_by_its_name() {
+    let web = container(
+        "web",
+        "running",
+        &[(8080, 80)],
+        json!({"names": [{"host": "web.containers.doze", "port": 80, "https": false}]}),
+    );
+    let mut run = Run::opened(awake(), vec![web]);
+    run.asked.clear();
+    assert!(
+        run.text(100, 8).contains("⏎ open web.containers.doze"),
+        "{}",
+        run.text(100, 8)
+    );
+    let address = doze_containers_tui::Address {
+        container: "web".into(),
+        name: Some("web.containers.doze".into()),
+        https: false,
+        port: Some(8080),
+    };
+    run.keys("c");
+    assert_eq!(run.asked, [Cmd::Copy(address.clone())]);
+    assert!(!run.asked.iter().any(Cmd::wakes));
+    run.keys("\n");
+    assert_eq!(run.asked.last(), Some(&Cmd::Open(address)));
 }

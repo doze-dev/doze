@@ -15,6 +15,7 @@ mod live;
 mod logs;
 mod mac;
 mod mac_back;
+mod open;
 mod pin;
 mod power;
 mod status;
@@ -80,6 +81,7 @@ fn verb(x: &mut Run<'_, '_>, c: &Containers) -> Outcome {
         Some(ContainersCmd::Install(i)) => install::install(x, i),
         Some(ContainersCmd::Uninstall(u)) => uninstall::uninstall(x, u),
         Some(ContainersCmd::Top) => top::run(x),
+        Some(ContainersCmd::Open(o)) => open::run(x, &o.container, o.url),
     }
 }
 
