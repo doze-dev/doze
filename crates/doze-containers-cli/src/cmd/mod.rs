@@ -15,6 +15,7 @@ mod live;
 mod logs;
 mod mac;
 mod mac_back;
+mod pin;
 mod power;
 mod status;
 mod top;

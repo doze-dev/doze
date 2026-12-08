@@ -3,7 +3,7 @@
 
 use crate::invocation::Invocation;
 
-const WORDS: [(&str, &str); 7] = [
+const WORDS: [(&str, &str); 8] = [
     ("status [-w]", "engine, last wake, disk, docker"),
     (
         "wake · sleep · stop",
@@ -18,6 +18,10 @@ const WORDS: [(&str, &str); 7] = [
     (
         "env · shell-init · context · default",
         "pointing docker here",
+    ),
+    (
+        "install [--previous]",
+        "set the engine up here (newer replaces older, one back kept)",
     ),
     (
         "uninstall",
@@ -71,6 +75,7 @@ mod tests {
   logs [-f] [-n N]           the engine's own log
   disk · clean [--dry-run]   what the disk holds, and reclaiming it
   env · shell-init · context · default    pointing docker here
+  install [--previous]       set the engine up here (newer replaces older, one back kept)
   uninstall                  remove the engine; your data stays unless you say
 
   -o table|plain|json   --no-color

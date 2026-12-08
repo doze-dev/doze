@@ -8,6 +8,7 @@
 
 use super::Run;
 use super::install_plan::{self as plan, GROUP, Kind, PACKAGE, PREFIX, Pm, Present, decide};
+use super::pin::Pin;
 use crate::args::InstallEngine;
 use crate::out::{Done, Outcome};
 use crate::render::socket::Changed;
@@ -158,7 +159,8 @@ pub(crate) fn install(x: &mut Run<'_, '_>, a: &InstallEngine) -> Outcome {
     if !cfg!(target_os = "linux") {
         return Err(not_linux(x, "install"));
     }
-    let version = x.io.version;
+    let pin = pinned(x);
+    let version = pin.as_ref().map_or(x.io.version, |p| p.version.as_str());
     let now = present(x);
     let from_name = a
         .from
@@ -181,7 +183,7 @@ pub(crate) fn install(x: &mut Run<'_, '_>, a: &InstallEngine) -> Outcome {
             })?;
             (path.clone(), sha256(&bytes), path.display().to_string())
         }
-        None => fetched(x, a, &kind, version)?,
+        None => fetched(x, a, &kind, version, pin.as_ref())?,
     };
     let fields = |did: &str| {
         json!({"version": version, "kind": kind_word(&kind), "from": shown_from, "sha256": sha,
@@ -217,12 +219,18 @@ pub(crate) fn install(x: &mut Run<'_, '_>, a: &InstallEngine) -> Outcome {
     ))
 }
 
+/// The engine release this program is pinned to (`Host::engine_pin`: doze's), if any.
+fn pinned(x: &Run<'_, '_>) -> Option<Pin> {
+    x.io.host.engine_pin().as_deref().and_then(Pin::parse)
+}
+
 /// The release's file for this machine, downloaded into a private directory and checked against `SHA256SUMS`.
 fn fetched(
     x: &Run<'_, '_>,
     a: &InstallEngine,
     kind: &Kind,
     version: &str,
+    pin: Option<&Pin>,
 ) -> Result<(PathBuf, String, String), Problem> {
     if version == "dev" {
         return Err(Problem::new(
@@ -245,9 +253,19 @@ fn fetched(
     };
     let base = base(x, version);
     let url = format!("{base}/{name}");
+    let want = match pin.and_then(|p| p.sha256(&name)) {
+        Some(pinned) => pinned,
+        None => listed(x, &base, &name)?,
+    };
+    finish_fetch(x, a, name, url, want)
+}
+
+/// The sha256 the release's `SHA256SUMS` lists for `name` (a program with no pinned checksum: `dzc`, or a pin that
+/// does not list the file).
+fn listed(x: &Run<'_, '_>, base: &str, name: &str) -> Result<String, Problem> {
     let sums = fetch(x, &format!("{base}/{}", plan::SUMS), SUMS_LIMIT)?;
     let sums = String::from_utf8_lossy(&sums);
-    let want = plan::checksum_for(&sums, &name).ok_or_else(|| {
+    plan::checksum_for(&sums, name).ok_or_else(|| {
         Problem::new(
             codes::ENGINE_CHECKSUM,
             format!(
@@ -255,7 +273,17 @@ fn fetched(
                 plan::SUMS
             ),
         )
-    })?;
+    })
+}
+
+/// The file downloaded into a private directory and checked against `want`; on a dry run, only where it would be.
+fn finish_fetch(
+    x: &Run<'_, '_>,
+    a: &InstallEngine,
+    name: String,
+    url: String,
+    want: String,
+) -> Result<(PathBuf, String, String), Problem> {
     if a.dry_run {
         // Where the download would be: the script names that file, not the address.
         let would = std::env::temp_dir()
@@ -269,8 +297,7 @@ fn fetched(
         return Err(Problem::new(
             codes::ENGINE_CHECKSUM,
             format!(
-                "{name} does not match {} (expected {want}, got {got}): nothing was installed",
-                plan::SUMS
+                "{name} does not match its checksum (expected {want}, got {got}): nothing was installed"
             ),
         ));
     }

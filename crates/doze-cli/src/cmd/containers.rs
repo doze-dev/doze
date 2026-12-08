@@ -15,6 +15,11 @@ use doze_names::setup::{Plan, Shell};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+/// The engine release this doze is pinned to: `engine X.Y.Z`, then that release's `SHA256SUMS` lines
+/// (`tools/engine-pin.ts` writes it). `doze containers install` fetches that release on Linux, checked against these
+/// sums, from doze-containers' own release (`engine/vX.Y.Z`), never doze's.
+pub(crate) const ENGINE_PIN: &str = include_str!("../../../../packaging/containers-engine.pin");
+
 /// How long the engine's download may take in all (it is tens of MB).
 const DOWNLOAD: Duration = Duration::from_secs(600);
 
@@ -91,11 +96,8 @@ impl doze_containers_cli::Host for Machine<'_> {
             crate::http::Failure::Status(s) => format!("it answered {s}"),
         })
     }
-    fn releases(&self, version: &str) -> String {
-        format!(
-            "https://github.com/{}/releases/download/v{version}",
-            crate::install::REPO
-        )
+    fn engine_pin(&self) -> Option<String> {
+        Some(ENGINE_PIN.to_owned())
     }
 }
 
@@ -136,4 +138,33 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, c: &Containers) -> Done {
     };
     let code = doze_containers_cli::run(c, &globals, &Invocation::doze(), &mut io(ctx, &machine));
     Done::ok(View::Exited(code))
+}
+
+#[cfg(test)]
+mod tests {
+    /// The pin is a published engine release: its version, then a checksum for every file `install` and the app's
+    /// bundle take from it, under that version's names.
+    #[test]
+    fn the_engine_pin_names_a_release_and_every_file_doze_takes_from_it() {
+        let mut lines = super::ENGINE_PIN.lines();
+        let version = lines
+            .next()
+            .and_then(|l| l.strip_prefix("engine "))
+            .unwrap_or_default();
+        assert!(!version.is_empty(), "{}", super::ENGINE_PIN);
+        let names: Vec<&str> = lines
+            .filter_map(|l| l.split_once("  ").map(|(_, n)| n))
+            .collect();
+        for file in [
+            format!("doze-containers-{version}-darwin-arm64.tar.gz"),
+            format!("doze-containers-{version}-linux-x86_64.tar.gz"),
+            format!("doze-containers-{version}-linux-arm64.tar.gz"),
+            format!("doze-containers_{version}_amd64.deb"),
+            format!("doze-containers_{version}_arm64.deb"),
+            format!("doze-containers-{version}-1.x86_64.rpm"),
+            format!("doze-containers-{version}-1.aarch64.rpm"),
+        ] {
+            assert!(names.contains(&file.as_str()), "the pin lists no {file}");
+        }
+    }
 }
