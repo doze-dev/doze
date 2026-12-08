@@ -78,6 +78,8 @@ pub enum Kind {
     Service,
     /// `task`: runs once, then gets out of the way.
     Task,
+    /// `container`: an image the containers engine runs, declared in the stack.
+    Container,
     /// No kind given; listed with the modules.
     #[default]
     Unspecified,
@@ -94,6 +96,7 @@ impl Kind {
             "app" => Self::App,
             "service" => Self::Service,
             "task" => Self::Task,
+            "container" => Self::Container,
             "" => Self::Unspecified,
             _ => Self::Other,
         }

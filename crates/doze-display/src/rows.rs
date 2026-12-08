@@ -19,11 +19,20 @@ pub enum Group {
     Outside,
     /// Run once, then out of the way.
     Tasks,
+    /// Any image, run by the containers engine.
+    Containers,
 }
 
 impl Group {
     /// The groups, in the order they are drawn.
-    pub const ALL: [Self; 4] = [Self::Apps, Self::Modules, Self::Outside, Self::Tasks];
+    /// Go's four in Go's order, then what Go had no group for (its index is past theirs, so theirs are unchanged).
+    pub const ALL: [Self; 5] = [
+        Self::Apps,
+        Self::Modules,
+        Self::Outside,
+        Self::Tasks,
+        Self::Containers,
+    ];
 
     /// The heading.
     #[must_use]
@@ -33,6 +42,7 @@ impl Group {
             Self::Modules => "MODULES",
             Self::Outside => "OUTSIDE",
             Self::Tasks => "TASKS",
+            Self::Containers => "CONTAINERS",
         }
     }
 
@@ -44,6 +54,7 @@ impl Group {
             Self::Modules => "from the doze registry",
             Self::Outside => "brought in by you",
             Self::Tasks => "run once, then out of the way",
+            Self::Containers => "any image · run by the containers engine",
         }
     }
 
@@ -55,6 +66,7 @@ impl Group {
             Kind::Module | Kind::Unspecified => Some(Self::Modules),
             Kind::Service => Some(Self::Outside),
             Kind::Task => Some(Self::Tasks),
+            Kind::Container => Some(Self::Containers),
             Kind::Other => None,
         }
     }

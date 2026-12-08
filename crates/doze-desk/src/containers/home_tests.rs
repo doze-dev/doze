@@ -154,4 +154,16 @@ fn made_of_counts_kinds_and_leaves_tasks_out() {
     use words::Kind;
     assert_eq!(made_of([Kind::Module, Kind::Task].iter()), "1 module");
     assert_eq!(made_of([].iter()), "");
+    // The storyboard's market: a stack's own containers are counted as such.
+    let market = [
+        Kind::Module,
+        Kind::App,
+        Kind::App,
+        Kind::Service,
+        Kind::Container,
+    ];
+    assert_eq!(
+        made_of(market.iter()),
+        "1 module · 2 apps · 1 service · 1 container"
+    );
 }

@@ -62,14 +62,15 @@ pub(crate) fn bits(line: &Line) -> Vec<Bit> {
         .collect()
 }
 
-/// What a stack is made of, from its instances' kinds: `4 modules · 9 apps · 1 service` (tasks aside).
+/// What a stack is made of, from its instances' kinds: `4 modules · 9 apps · 1 service · 1 container` (tasks aside).
 pub fn made_of<'a>(kinds: impl Iterator<Item = &'a words::Kind>) -> String {
-    let (mut modules, mut apps, mut services) = (0usize, 0usize, 0usize);
+    let (mut modules, mut apps, mut services, mut containers) = (0usize, 0usize, 0usize, 0usize);
     for k in kinds {
         match k {
             words::Kind::Module | words::Kind::Unspecified => modules += 1,
             words::Kind::App => apps += 1,
             words::Kind::Service | words::Kind::Other => services += 1,
+            words::Kind::Container => containers += 1,
             words::Kind::Task => {}
         }
     }
@@ -80,6 +81,7 @@ pub fn made_of<'a>(kinds: impl Iterator<Item = &'a words::Kind>) -> String {
         part(modules, "module", "modules"),
         part(apps, "app", "apps"),
         part(services, "service", "services"),
+        part(containers, "container", "containers"),
     ]
     .into_iter()
     .flatten()
