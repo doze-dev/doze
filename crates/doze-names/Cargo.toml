@@ -47,6 +47,11 @@ required-features = ["setup"]
 test = false
 doc = false
 
+[[example]]
+# A throwaway home's resolver and front door on given ports, for the containers engine's measurements.
+name = "zone"
+required-features = ["serve"]
+
 [[bench]]
 # The macOS daemon's per-packet translation, unprivileged (packets per second at 64 B, 1500 B and 16 KB).
 name = "translate"
