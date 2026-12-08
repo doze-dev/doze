@@ -81,7 +81,7 @@ const CASES: &[(&str, Option<&str>, &str, u8)] = &[
     ),
 ];
 
-/// Cases whose words differ by system (no engine: Linux installs it, a Mac starts it by hand): their documents are
+/// Cases whose words differ by system (no engine: the notes say what starts it on each): their documents are
 /// `<case>.<os>.json` and `<case>.<os>.stderr.json`, `os` as `std::env::consts::OS` says it.
 const PER_OS: &[&str] = &["error-no-engine", "error-other-protocol", "checks-quick"];
 

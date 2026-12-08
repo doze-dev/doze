@@ -59,7 +59,7 @@ impl Dirs {
 
 /// FNV-1a over the path's bytes: short, stable from build to build and machine to machine (std's hasher is not
 /// promised to be).
-fn fnv1a(path: &Path) -> u64 {
+pub(crate) fn fnv1a(path: &Path) -> u64 {
     path.as_os_str()
         .as_encoded_bytes()
         .iter()

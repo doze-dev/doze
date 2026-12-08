@@ -71,9 +71,10 @@ pub enum ContainersCmd {
     Default(DefaultSocket),
     /// Add (or --remove) a Docker context named doze for this engine; the current context is never changed
     Context(DockerContext),
-    /// Linux: install the engine this release carries (its package, or under /usr/local), one password
+    /// Install the engine: on a Mac a launchd job that starts it on the first docker command (no password); on
+    /// Linux its package, or under /usr/local (one password)
     Install(InstallEngine),
-    /// Linux: remove the engine, keeping its images and volumes unless --delete-data
+    /// Remove the engine, keeping its images and volumes unless --delete-data
     Uninstall(UninstallEngine),
     /// The live view: every container as it changes, full screen, with keys for what can be done (looking
     /// never wakes the engine)
@@ -110,9 +111,12 @@ pub struct InstallEngine {
     /// Show what would be downloaded and the script root would run; change nothing
     #[arg(long)]
     pub dry_run: bool,
-    /// Install from a release file already here (.tar.gz, .deb or .rpm) instead of downloading it
+    /// Install from a release file already here (Linux: .tar.gz, .deb or .rpm) or an engine set's folder (macOS)
     #[arg(long, value_name = "FILE")]
     pub from: Option<std::path::PathBuf>,
+    /// macOS: go back to the engine before this one (one step back is kept after an update)
+    #[arg(long, conflicts_with = "from")]
+    pub previous: bool,
 }
 
 #[derive(Debug, Args)]

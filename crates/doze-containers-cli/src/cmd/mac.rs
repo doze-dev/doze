@@ -1,0 +1,384 @@
+//! `install`, `install --previous` and `uninstall` on a Mac: the engine as a per-user launchd job, run from a
+//! versioned copy under `<home>/containers/engine/` (doze-containers' `docs/port/containers/PACKAGING.md`, sections
+//! 4 and 10). The same code behind `dzc install` and `doze containers install`, so either front door installs the
+//! one engine of this home and adopts the one the other installed.
+//!
+//! - The newer set provides the engine (`engine_set::adopt`); the copy in use and the one before stay.
+//! - A newer engine is switched to only when no container runs: the engine is asked to stop and exit, and refuses
+//!   while containers run; the copy then waits (`pending`) and the next `install` or `stop` switches.
+//! - launchd is asked only through `launchctl` (`Host::output`), the job's file and links are written here; a
+//!   test's host answers for launchd and its home is a temporary folder.
+
+use super::engine_set::{self as set, Adopt, Set, State, Why};
+use super::launchd_plan::{self as plan, File, Link, Machine, Step};
+use super::{Run, install};
+use crate::args::{InstallEngine, UninstallEngine};
+use crate::out::Outcome;
+use crate::place::{Conn, Place};
+use doze_containers_client::control::Op;
+use doze_containers_client::launchd::{Job, agent_file, domain};
+use doze_containers_client::{ErrorCode, dirs};
+use doze_containers_view::Problem;
+use doze_containers_view::activation::{self as words, Kept};
+use doze_containers_view::problem::codes;
+use serde_json::json;
+use std::path::{Path, PathBuf};
+
+/// This home's engine on this Mac: who the user is and where everything goes.
+pub(crate) struct Mac {
+    pub uid: u32,
+    pub user_home: PathBuf,
+    pub home: PathBuf,
+    pub tmp: PathBuf,
+    pub engines: PathBuf,
+}
+
+impl Mac {
+    pub(crate) fn of(x: &Run<'_, '_>) -> Result<Mac, Problem> {
+        let uid = install::ask(x, "id", &["-u"])
+            .and_then(|u| u.parse().ok())
+            .ok_or_else(|| machine("this user's id could not be read (`id -u`)"))?;
+        let user_home = x
+            .person_home()
+            .map(PathBuf::from)
+            .ok_or_else(|| machine("HOME is not set"))?;
+        let tmp =
+            x.io.var("TMPDIR")
+                .map_or_else(std::env::temp_dir, PathBuf::from);
+        Ok(Mac {
+            uid,
+            user_home,
+            engines: set::engines(&x.io.home),
+            home: x.io.home.clone(),
+            tmp,
+        })
+    }
+
+    pub(crate) fn job(&self, copy: &Path) -> Job {
+        Job::engine(&self.home, &self.user_home, &self.tmp, copy)
+    }
+
+    /// The copy the installed job runs, read from its plist (the program's folder).
+    pub(crate) fn in_use(&self) -> Option<Set> {
+        let label = self.job(Path::new("/")).label;
+        let text = std::fs::read_to_string(agent_file(&self.user_home, &label)).ok()?;
+        let program = program_of(&text)?;
+        Set::read(program.parent()?).ok()
+    }
+}
+
+fn machine(why: &str) -> Problem {
+    Problem::new(codes::ENGINE_MACHINE, why.to_owned())
+}
+
+/// The first `<string>` of `ProgramArguments` in a plist this module wrote: the daemon's path.
+pub(crate) fn program_of(plist: &str) -> Option<PathBuf> {
+    let (_, rest) = plist.split_once("<key>ProgramArguments</key>")?;
+    let (_, rest) = rest.split_once("<string>")?;
+    let (text, _) = rest.split_once("</string>")?;
+    let text = text
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&amp;", "&");
+    Some(PathBuf::from(text))
+}
+
+/// What the machine has of `job`, as the plans need it.
+pub(crate) fn observe(x: &Run<'_, '_>, m: &Mac, job: &Job) -> Machine {
+    let file = match std::fs::read_to_string(agent_file(&m.user_home, &job.label)) {
+        Ok(text) if text == job.plist() => File::Same,
+        Ok(_) => File::Different,
+        Err(_) => File::Absent,
+    };
+    let target = format!("{}/{}", domain(m.uid), job.label);
+    let loaded = install::ask(x, "launchctl", &["print", &target]).is_some();
+    let link = job.docker_link();
+    let docker_link = match std::fs::read_link(&link) {
+        Ok(to) if to == Path::new(dirs::CONTROL_SOCKET) => Link::Right,
+        _ if std::fs::symlink_metadata(&link).is_ok() => Link::Other,
+        _ => Link::Absent,
+    };
+    Machine {
+        file,
+        loaded,
+        run_dir: job.run_dir().is_dir(),
+        docker_link,
+    }
+}
+
+/// Carries `steps` out, in order; the first that fails stops it, in words.
+pub(crate) fn apply(x: &Run<'_, '_>, steps: &[Step]) -> Result<(), Problem> {
+    for step in steps {
+        let failed = |why: String| machine(&format!("`{step}` failed: {why}"));
+        match step {
+            Step::MakeDir(path) => {
+                std::fs::create_dir_all(path).map_err(|e| failed(e.to_string()))?
+            }
+            Step::WriteFile { path, contents } => write_whole(path, contents).map_err(failed)?,
+            Step::Link { link, target } => {
+                std::os::unix::fs::symlink(target, link).map_err(|e| failed(e.to_string()))?;
+            }
+            Step::Remove(path) => match std::fs::remove_file(path) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                    return Err(failed(e.to_string()));
+                }
+                _ => {}
+            },
+            Step::Bootout { target } => launchctl(x, &["bootout", target]).map_err(failed)?,
+            Step::Bootstrap { domain, plist } => {
+                let plist = plist.display().to_string();
+                launchctl(x, &["bootstrap", domain, &plist]).map_err(failed)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn write_whole(path: &Path, contents: &str) -> Result<(), String> {
+    let dir = path.parent().ok_or("no folder")?;
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let tmp = dir.join(format!(
+        ".{}.new",
+        path.file_name()
+            .map(|n| n.to_string_lossy())
+            .unwrap_or_default()
+    ));
+    std::fs::write(&tmp, contents)
+        .and_then(|()| std::fs::rename(&tmp, path))
+        .map_err(|e| e.to_string())
+}
+
+fn launchctl(x: &Run<'_, '_>, args: &[&str]) -> Result<(), String> {
+    let args: Vec<String> = args.iter().map(|a| (*a).to_owned()).collect();
+    match x.io.host.output(Path::new("launchctl"), &args) {
+        Ok((0, _)) => Ok(()),
+        Ok((code, out)) => Err(format!(
+            "launchctl exited {code}: {}",
+            String::from_utf8_lossy(&out).trim()
+        )),
+        Err(e) => Err(format!("launchctl: {e}")),
+    }
+}
+
+/// Whether the engine may be changed now: it is asked to stop and exit, which it refuses while containers run.
+/// `Err(n)`: `n` containers run. An engine that does not answer is idle.
+pub(crate) fn quiesce_now(x: &Run<'_, '_>) -> Result<(), usize> {
+    let place = Place::of(x.io);
+    let Ok(mut conn) = Conn::open(x, &place) else {
+        return Ok(());
+    };
+    match conn.try_call(Op::EngineStop {
+        force: false,
+        exit: true,
+    }) {
+        Err(f) if f.code == ErrorCode::Conflict => Err(conn
+            .containers()
+            .map(|cs| {
+                cs.iter()
+                    .filter(|c| doze_containers_view::container::is_awake(c))
+                    .count()
+            })
+            .unwrap_or(1)
+            .max(1)),
+        _ => Ok(()),
+    }
+}
+
+/// Stops every container and the engine, which then exits: before its job is removed.
+pub(crate) fn stop_all(x: &Run<'_, '_>) {
+    let place = Place::of(x.io);
+    if let Ok(mut conn) = Conn::open(x, &place) {
+        let _ = conn.try_call(Op::EngineStop {
+            force: true,
+            exit: true,
+        });
+    }
+}
+
+/// Points the job at `copy`, with whatever the machine needs for it.
+fn point(x: &Run<'_, '_>, m: &Mac, copy: &Path) -> Result<bool, Problem> {
+    let job = m.job(copy);
+    let steps = plan::install(&job, m.uid, &m.user_home, observe(x, m, &job));
+    apply(x, &steps)?;
+    Ok(!steps.is_empty())
+}
+
+/// An engine that answers on the job's socket while no job is loaded was started by hand.
+fn hand_started(x: &Run<'_, '_>, m: &Mac, job: &Job) -> Result<(), Problem> {
+    let now = observe(x, m, job);
+    if !now.loaded && std::os::unix::net::UnixStream::connect(&job.socket).is_ok() {
+        return Err(words::started_by_hand(
+            &job.socket.display().to_string(),
+            x.inv,
+        ));
+    }
+    Ok(())
+}
+
+/// Holds the installs of this home off each other (the app at its start and a command typed at the same moment).
+fn lock(engines: &Path) -> Result<std::fs::File, Problem> {
+    std::fs::create_dir_all(engines).map_err(|e| {
+        doze_containers_view::context::unwritable(&engines.display().to_string(), &e.to_string())
+    })?;
+    let file = std::fs::File::create(engines.join(".install.lock"))
+        .map_err(|e| machine(&format!("{}: {e}", engines.display())))?;
+    file.lock()
+        .map_err(|e| machine(&format!("{}: {e}", engines.display())))?;
+    Ok(file)
+}
+
+/// The set this program carries (or `--from DIR`).
+fn own_set(x: &Run<'_, '_>, a: &InstallEngine) -> Result<Set, Problem> {
+    let dir = match &a.from {
+        Some(dir) => dir.clone(),
+        None => super::doctor::set_dirs(x)
+            .into_iter()
+            .find(|d| d.join(set::MANIFEST).is_file())
+            .ok_or_else(|| words::no_set(x.inv))?,
+    };
+    let dir = dir.canonicalize().unwrap_or(dir);
+    Set::read(&dir).map_err(|why| words::bad_set(&why))
+}
+
+fn kept_word(why: Why) -> Kept {
+    match why {
+        Why::NewerThere => Kept::NewerThere,
+        Why::SameVersion => Kept::SameVersion,
+        Why::DirtyOverClean => Kept::DirtyOverClean,
+        Why::Unknown => Kept::Unknown,
+    }
+}
+
+pub(crate) fn install(x: &mut Run<'_, '_>, a: &InstallEngine) -> Outcome {
+    let m = Mac::of(x)?;
+    let _held = lock(&m.engines)?;
+    let mut state = State::read(&m.engines);
+    let in_use = m.in_use();
+    if a.previous {
+        return super::mac_back::previous(x, &m, &mut state, in_use.as_ref(), a.dry_run);
+    }
+    let own = own_set(x, a)?;
+    let decided = adopt_now(&own, in_use.as_ref(), &state);
+    if a.dry_run {
+        return super::mac_back::dry_run(x, &m, &own, in_use.as_ref(), decided);
+    }
+    let said = match (decided, in_use.as_ref()) {
+        (Adopt::Fresh | Adopt::Newer, _) => put(x, &m, &own, in_use.as_ref(), &mut state)?,
+        (Adopt::Already, Some(used)) => words::already(&used.said(), point(x, &m, &used.dir)?),
+        (Adopt::Keep(why), Some(used)) => {
+            let repaired = point(x, &m, &used.dir)?;
+            let mut said = words::kept(kept_word(why), &own.said(), &used.said());
+            if repaired {
+                said.push_str("; its launchd job was put right");
+            }
+            said
+        }
+        (Adopt::Already | Adopt::Keep(_), None) => put(x, &m, &own, None, &mut state)?,
+    };
+    if a.from.is_none() {
+        state.door(x.inv.program(), &own.dir);
+    }
+    state.write(&m.engines).map_err(|why| machine(&why))?;
+    let fields = json!({"engine": own.manifest.engine, "name": own.name(), "decided": format!("{decided:?}"),
+        "inUse": state.in_use, "previous": state.previous, "pending": state.pending});
+    Ok(install::done(said, None, fields))
+}
+
+/// Which way: a copy waiting for the engine to be idle is this set's, so it is installed now if it can be.
+fn adopt_now(own: &Set, in_use: Option<&Set>, state: &State) -> Adopt {
+    let decided = set::adopt(own, in_use);
+    if state.pending.as_deref() == Some(own.name().as_str()) && decided != Adopt::Already {
+        return Adopt::Newer;
+    }
+    decided
+}
+
+/// Copies `own` in and points the job at it, now if the engine is idle, else when it next is.
+fn put(
+    x: &Run<'_, '_>,
+    m: &Mac,
+    own: &Set,
+    in_use: Option<&Set>,
+    state: &mut State,
+) -> Result<String, Problem> {
+    let copy = set::copy(own, &m.engines).map_err(|why| words::bad_set(&why))?;
+    clear_quarantine(x, &copy);
+    let name = own.name();
+    let job = m.job(&copy);
+    hand_started(x, m, &job)?;
+    if in_use.is_some() {
+        if let Err(running) = quiesce_now(x) {
+            state.pending = Some(name);
+            return Ok(words::pending(&own.said(), running, x.inv));
+        }
+    }
+    point(x, m, &copy)?;
+    state.switched(&name);
+    keep_two(m, state);
+    Ok(match in_use {
+        Some(was) => words::switched(&own.said(), &was.said(), x.inv),
+        None => words::installed(&own.said(), x.inv),
+    })
+}
+
+/// The copy in use, the one before it, and one waiting; nothing else.
+pub(crate) fn keep_two(m: &Mac, state: &State) {
+    let keep: Vec<&str> = [&state.in_use, &state.previous, &state.pending]
+        .into_iter()
+        .filter_map(|n| n.as_deref())
+        .collect();
+    set::prune(&m.engines, &keep);
+}
+
+/// A copy of an app opened from a downloaded disk image carries the download's quarantine mark; launchd's start of
+/// a bare program with it would be assessed again. The copies were checked against the manifest first.
+fn clear_quarantine(x: &Run<'_, '_>, copy: &Path) {
+    let dir = copy.display().to_string();
+    let _ = install::ask(x, "xattr", &["-dr", "com.apple.quarantine", &dir]);
+}
+
+/// After `stop`: a copy that waited for the engine to be idle is switched to now. Says what it did, if anything.
+pub(crate) fn settle(x: &Run<'_, '_>) -> Option<String> {
+    let m = Mac::of(x).ok()?;
+    let _held = lock(&m.engines).ok()?;
+    let mut state = State::read(&m.engines);
+    let waiting = state.pending.clone()?;
+    let copy = Set::read(&m.engines.join(&waiting)).ok()?;
+    let was = m.in_use();
+    point(x, &m, &copy.dir).ok()?;
+    state.switched(&waiting);
+    keep_two(&m, &state);
+    state.write(&m.engines).ok()?;
+    Some(match was {
+        Some(was) => words::switched(&copy.said(), &was.said(), x.inv),
+        None => words::installed(&copy.said(), x.inv),
+    })
+}
+
+/// Before a command: a job this home installed that no longer matches its copy is put right (a file edited, the
+/// docker link gone). Only files are looked at, so a command pays no process for it.
+pub(crate) fn repair(x: &Run<'_, '_>) -> Option<String> {
+    let engines = set::engines(&x.io.home);
+    let name = State::read(&engines).in_use?;
+    let copy = Set::read(&engines.join(&name)).ok()?;
+    let m = Mac::of(x).ok()?;
+    let job = m.job(&copy.dir);
+    let plist = std::fs::read_to_string(agent_file(&m.user_home, &job.label)).ok();
+    let link_right =
+        std::fs::read_link(job.docker_link()).is_ok_and(|t| t == Path::new(dirs::CONTROL_SOCKET));
+    if plist.as_deref() == Some(job.plist().as_str()) && link_right {
+        return None;
+    }
+    let _held = lock(&m.engines).ok()?;
+    point(x, &m, &copy.dir)
+        .ok()?
+        .then(|| words::repaired(&copy.said()))
+}
+
+pub(crate) fn uninstall(x: &mut Run<'_, '_>, a: &UninstallEngine) -> Outcome {
+    super::mac_back::uninstall(x, a)
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[path = "mac_tests.rs"]
+mod tests;

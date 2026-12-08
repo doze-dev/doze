@@ -3,8 +3,8 @@
 //! /usr/local), checked against the release's `SHA256SUMS`, installed by one privileged script, with the person
 //! added to the socket's group.
 //!
-//! On macOS the engine comes inside Doze.app or beside the CLI, and its activation (launchd) is not built yet:
-//! both verbs say so.
+//! On macOS both verbs are `mac.rs`'s: the engine as a per-user launchd job, run from a copy of the set this
+//! program carries.
 
 use super::Run;
 use super::install_plan::{self as plan, GROUP, Kind, PACKAGE, PREFIX, Pm, Present, decide};
@@ -24,7 +24,7 @@ const SUMS_LIMIT: u64 = 1 << 20;
 const ARCHIVE_LIMIT: u64 = 512 << 20;
 
 /// Runs `program args`, its standard output when it exits 0.
-fn ask(x: &Run<'_, '_>, program: &str, args: &[&str]) -> Option<String> {
+pub(super) fn ask(x: &Run<'_, '_>, program: &str, args: &[&str]) -> Option<String> {
     let args: Vec<String> = args.iter().map(|a| (*a).to_owned()).collect();
     match x.io.host.output(Path::new(program), &args) {
         Ok((0, out)) => Some(String::from_utf8_lossy(&out).trim().to_owned()),
@@ -82,24 +82,13 @@ fn in_group(x: &Run<'_, '_>, user: &str) -> bool {
 }
 
 pub(super) fn not_linux(x: &Run<'_, '_>, verb: &str) -> Problem {
-    let daemon = super::doctor::program(x).map(|p| p.display().to_string());
     Problem::new(
         codes::NOT_BUILT,
         format!(
-            "`{}` is for Linux: on a Mac the engine comes in doze-containers' download (Homebrew, the tarball) or in \
-             Doze.app, and nothing activates it yet (its launchd activation is not built)",
+            "`{}` is for macOS and Linux: the engine has no build for this system",
             x.inv.cmd(verb)
         ),
     )
-    .fix(format!(
-        "start it by hand: {}",
-        doze_containers_view::problem::start_engine(
-            doze_containers_view::Os::Mac,
-            daemon.as_deref(),
-            &x.io.home.display().to_string(),
-            x.inv,
-        )
-    ))
 }
 
 pub(super) fn done(said: String, shown: Option<String>, fields: serde_json::Value) -> Done {
@@ -163,6 +152,9 @@ fn private_dir() -> Result<PathBuf, Problem> {
 }
 
 pub(crate) fn install(x: &mut Run<'_, '_>, a: &InstallEngine) -> Outcome {
+    if cfg!(target_os = "macos") {
+        return super::mac::install(x, a);
+    }
     if !cfg!(target_os = "linux") {
         return Err(not_linux(x, "install"));
     }
