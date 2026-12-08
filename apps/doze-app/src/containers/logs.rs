@@ -1,6 +1,7 @@
 //! A container's Logs tab: the log the engine keeps (read without waking it), with find, a level filter that says it
 //! is a guess, and Copy of the lines shown as written.
 
+use doze_containers_view::logs::stamped;
 use doze_desk::containers::logs::{GUESSED, Level, copied, shown};
 use gpui::{AppContext as _, Context, IntoElement, Window, div, prelude::*, px};
 use gpui_component::input::{Input, InputEvent, InputState};
@@ -54,6 +55,25 @@ fn levels(t: &Tokens, on: Level, cx: &mut Context<ContainersView>) -> impl IntoE
         })
         .collect();
     seg(t, "ct-log-level", 10., items)
+}
+
+/// A kept line as drawn: the time the engine stamped on it, in the person's zone (`zone`, seconds east of UTC),
+/// dim, then what the container wrote; a line with no stamp is drawn whole.
+pub(super) fn stamped_line(
+    t: &Tokens,
+    raw: &str,
+    zone: i32,
+    color: gpui::Hsla,
+) -> gpui::AnyElement {
+    match stamped(raw, Some(zone)) {
+        (Some(time), text) => div()
+            .flex()
+            .gap(px(10.))
+            .child(mono(time, ty::SM, t.dim).flex_none())
+            .child(mono(text.to_owned(), ty::SM, color).min_w_0())
+            .into_any_element(),
+        (None, text) => mono(text.to_owned(), ty::SM, color).into_any_element(),
+    }
 }
 
 /// The tab.
@@ -111,11 +131,14 @@ pub(super) fn tab(
                 "No line matches."
             })
         }
-        Some((who, _)) if who == name => div().flex().flex_col().gap(px(4.)).children(
-            showing
-                .iter()
-                .map(|l| mono((*l).clone(), ty::SM, t.text).into_any_element()),
-        ),
+        Some((who, _)) if who == name => {
+            let zone = crate::instance::ui::zone().0;
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(4.))
+                .children(showing.iter().map(|l| stamped_line(t, l, zone, t.text)))
+        }
         _ => div().text_color(t.dim).child("reading…"),
     };
     card(t)

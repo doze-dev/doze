@@ -12,7 +12,8 @@ use crate::overview::tiles::{row_dot, word_tone};
 use crate::theme::{Tokens, ty};
 use crate::widgets::{Mono as _, switch};
 
-/// The state word in its tone, and why.
+/// The state word in its tone, and why: wide enough for the longest the view says with its figure whole
+/// (`awake · woken by a connection · 702 ms`, moves-01); the image's column gives way.
 fn state(t: &Tokens, r: &Row) -> gpui::Div {
     let why = if r.because.is_empty() {
         String::new()
@@ -20,7 +21,7 @@ fn state(t: &Tokens, r: &Row) -> gpui::Div {
         format!(" · {}", r.because)
     };
     div()
-        .w(px(240.))
+        .w(px(300.))
         .flex_none()
         .flex()
         .whitespace_nowrap()

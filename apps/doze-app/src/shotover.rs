@@ -46,7 +46,8 @@ pub(crate) fn stage(root: &mut Root, window: &mut Window, cx: &mut Context<Root>
     match s.over.as_deref() {
         Some("bell") => root.on_bell(&crate::actions::OpenBell, window, cx),
         Some(
-            w @ ("checks" | "engine-log" | "undo" | "adopt" | "default-docker" | "sleep-engine"),
+            w @ ("checks" | "engine-log" | "undo" | "show-stopped" | "adopt" | "default-docker"
+            | "sleep-engine"),
         ) => containers(root, w, window, cx),
         Some(w) if w.starts_with("remove-volume=") => containers(root, w, window, cx),
         Some("first-run") => root.first_run_shot(cx),
@@ -184,6 +185,13 @@ fn containers(root: &mut Root, what: &str, window: &mut Window, cx: &mut Context
             doze_desk::containers::tools::Tool::EngineLog
         };
         root.containers.update(cx, |c, cx| c.run_tool(tool, cx));
+        return;
+    }
+    if what == "show-stopped" {
+        root.containers.update(cx, |c, cx| {
+            c.all = true;
+            cx.notify();
+        });
         return;
     }
     if what == "undo" {
