@@ -84,7 +84,7 @@ pub struct Assembled {
     pub zone: Arc<Zone>,
     /// Client TLS for modules that take their own connections (the `tls` block).
     pub tls: Option<crate::tls::WireTls>,
-    /// The stack's containers, made ready at `up` ([`Assembled::prepare_containers`]).
+    /// The stack's containers, made ready at `up` ([`crate::container::prepare_all`]).
     pub containers: Vec<Arc<crate::container::ContainerPlanner>>,
     bound: BTreeMap<String, doze_bind::Bound>,
 }
