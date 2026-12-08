@@ -107,7 +107,8 @@ pub(crate) struct Shot {
     pub(crate) query: Option<String>,
     pub(crate) scope: Option<String>,
     pub(crate) enter: bool,
-    /// Needs you's surface over the page: `bell`, `alerts`, `away`; or `note`, a notification said in the app (M3).
+    /// Needs you's surface over the page: `bell`, `alerts`, `away`; or `note`, a notification said in the app (M3);
+    /// on the Containers tab `show-stopped` lists the stopped ones too.
     pub(crate) over: Option<String>,
     /// Needs you sees this machine not set up (names and a domain), as Go's fixture server did.
     pub(crate) machine_unset: bool,

@@ -307,7 +307,8 @@ fn shelf() -> EngineState {
             "build_cache_bytes": 1200 * MB, "logs_bytes": 40 * MB, "reclaimable_bytes": 1667 * MB,
         })),
         meters: read(json!([
-            {"id": format!("{:0<64}", "happykare"), "memory_bytes": 9 * MB, "cpu_usec": 0, "cpu_percent": 0.4, "pids": 3},
+            {"id": format!("{:0<64}", "happykare"), "memory_bytes": 9 * MB, "cpu_usec": 0, "cpu_percent": 0.4, "pids": 3,
+                "net_rx_bytes": 5440, "net_tx_bytes": 9286},
             {"id": format!("{:0<64}", "blogweb1"), "memory_bytes": 118 * MB, "cpu_usec": 0, "cpu_percent": 3.2, "pids": 12},
         ]))
         .unwrap_or_default(),
@@ -319,20 +320,21 @@ fn shelf() -> EngineState {
     }
 }
 
-/// The last lines a container of the boards wrote (its kept log), for its page's "What it said" and Logs tab.
+/// The last lines a container of the boards wrote (its kept log), for its page's "What it said" and Logs tab, as the
+/// engine sends them: each with its time in UTC in front (board app-07 reads them at +05:30: 14:15:02).
 #[must_use]
 pub fn log(name: &str) -> Vec<String> {
     let lines: &[&str] = match name {
         "blog-db-1" => &[
-            "2026-10-11 11:15:02 UTC [1] LOG:  database system is ready to accept connections",
-            "2026-10-11 11:20:44 UTC [27] LOG:  checkpoint complete",
-            "2026-10-11 11:59:44 UTC [1] LOG:  received fast shutdown request",
+            "2026-10-11T08:45:02.118000000Z database system is ready to accept connections",
+            "2026-10-11T09:40:44.502000000Z checkpoint complete",
+            "2026-10-11T09:45:44.007000000Z received fast shutdown request",
         ],
         "happy_kare" => &[
-            "/docker-entrypoint.sh: Configuration complete; ready for start up",
-            "172.17.0.1 - - [11/Oct/2026:14:03:12 +0000] \"GET / HTTP/1.1\" 200 615",
+            "2026-10-11T14:03:10.000000000Z /docker-entrypoint.sh: Configuration complete; ready for start up",
+            "2026-10-11T14:03:12.000000000Z 172.17.0.1 - - [11/Oct/2026:14:03:12 +0000] \"GET / HTTP/1.1\" 200 615",
         ],
-        _ => &["listening on :3000"],
+        _ => &["2026-10-11T14:03:12.000000000Z listening on :3000"],
     };
     lines.iter().map(|l| (*l).to_owned()).collect()
 }

@@ -68,9 +68,10 @@ fn log_lines(t: &Tokens, v: &ContainersView, name: &str, last: Option<usize>) ->
             if shown.is_empty() {
                 return div().text_color(t.dim).child("Nothing written yet.");
             }
+            let zone = crate::instance::ui::zone().0;
             shown
                 .into_iter()
-                .map(|l| mono(l.clone(), ty::SM, t.dim).into_any_element())
+                .map(|l| super::logs::stamped_line(t, l, zone, t.dim))
                 .collect::<Vec<_>>()
         }
         Some((who, Err(why))) if who == name => {

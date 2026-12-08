@@ -232,7 +232,8 @@ pub(super) fn ask(shared: &Shared, socket: &Path, op: Op) -> Result<(), String> 
 }
 
 /// The last `tail` lines `container` wrote, from the log the engine keeps (`container.logs` without follow: it
-/// wakes nothing), as lines safe to draw. A daemon that does not run is never started for it.
+/// wakes nothing), as lines safe to draw, each with the time the engine stamped on it in front
+/// (`doze_containers_view::logs::stamped` takes it apart). A daemon that does not run is never started for it.
 pub(super) fn log(
     socket: &Path,
     container: &str,
@@ -249,7 +250,7 @@ pub(super) fn log(
         container: container.to_owned(),
         follow: false,
         tail: Some(tail),
-        timestamps: false,
+        timestamps: true,
     };
     let Answer::Stream(ticket) = c.call(op).map_err(|f| f.message)? else {
         return Err("container.logs answered something else".to_owned());
