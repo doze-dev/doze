@@ -103,12 +103,15 @@ pub(crate) fn portless_url(
     r: &Ref,
     t: &Traversal,
 ) -> Result<()> {
-    if t.steps.len() < 2 || !matches!(r.kind, Kind::App | Kind::Service) || t.attr() != Some("url")
+    if t.steps.len() < 2
+        || !matches!(r.kind, Kind::App | Kind::Service | Kind::Container)
+        || t.attr() != Some("url")
     {
         return Ok(());
     }
     let port = match r.kind {
         Kind::Service => cfg.service(&r.name).map_or(0, |s| s.port),
+        Kind::Container => cfg.declared_container(&r.name).map_or(0, |c| c.port),
         _ => cfg.instance(&r.name).map_or(0, |i| i.port),
     };
     if port != 0 {

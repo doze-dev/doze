@@ -189,6 +189,8 @@ fn instance(i: &Instance) -> Json {
         Spec::None => Json::Null,
         Spec::Command(c) => command(c),
         Spec::Module(b) => module(b),
+        // Go had no container block: nothing of Go's to compare it with.
+        Spec::Container(c) => json!(format!("{c:?}")),
     };
     json!({
         "Kind": i.kind().as_str(), "Type": i.ty, "Name": i.name, "Version": i.version, "Listen": i.listen,

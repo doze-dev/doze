@@ -188,6 +188,7 @@ fn root_schema() -> Schema {
         .block("app", &["name"])
         .block("service", &["name"])
         .block("task", &["name"])
+        .block(crate::container::words::BLOCK, &["name"])
 }
 
 /// Loads the stack at `path` (a doze.hcl, or a folder of `.hcl` files) and validates it.
@@ -330,7 +331,7 @@ fn classify<'a>(files: &Files, blocks: Vec<Block<'a>>) -> Result<Classified<'a>>
             "variable" => c.variables.push(b),
             "locals" => c.locals.push(b),
             "output" => c.outputs.push(b),
-            "service" | "task" => c.runnables.push(b),
+            "service" | "task" | crate::container::words::BLOCK => c.runnables.push(b),
             _ => c.instances.push(b),
         }
     }
@@ -433,6 +434,9 @@ pub(crate) fn declared(cfg: &Config) -> Declared {
     }
     for t in &cfg.tasks {
         d.kind.insert(t.name.clone(), Kind::Task);
+    }
+    for c in &cfg.containers {
+        d.kind.insert(c.name.clone(), Kind::Container);
     }
     d
 }

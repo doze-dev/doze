@@ -12,7 +12,8 @@ use crate::foreach::stamps;
 use crate::gohcl::{Decoded, Spec, Ty, decode_body, opt, req};
 use crate::load::{Declared, Loader, Probes, Runnable};
 use crate::model::{
-    Command, Condition, Config, Instance, Kind, Ref, ServiceDecl, Spec as RunSpec, TaskDecl, title,
+    Command, Condition, Config, ContainerDecl, Instance, Kind, Ref, ServiceDecl, Spec as RunSpec,
+    TaskDecl, title,
 };
 use crate::refs::referenced;
 use crate::runcmd::{boot_edges, command_instance, parse_download, task};
@@ -63,10 +64,10 @@ impl<'a> Loader<'a, '_> {
     pub(crate) fn declare_runnable(&mut self, cfg: &mut Config, block: &Block<'a>) -> Result<()> {
         let files = self.files;
         let label = block.label(0);
-        let kind = if block.ty == "task" {
-            Kind::Task
-        } else {
-            Kind::Service
+        let kind = match block.ty {
+            "task" => Kind::Task,
+            crate::container::words::BLOCK => Kind::Container,
+            _ => Kind::Service,
         };
         let meta = attrs_schema(&["count", "for_each", "enabled", "depends_on"]);
         let (m, body, ds) = block.body.partial_content(&meta);
@@ -106,18 +107,23 @@ impl<'a> Loader<'a, '_> {
                 enabled,
                 waits: BTreeMap::new(),
             };
-            if kind == Kind::Task {
-                cfg.tasks.push(TaskDecl {
+            match kind {
+                Kind::Task => cfg.tasks.push(TaskDecl {
                     name,
                     ..TaskDecl::default()
-                });
-            } else {
-                let port = self.service_port(&body, &run, &name)?;
-                cfg.services.push(ServiceDecl {
-                    name,
-                    port,
-                    ..ServiceDecl::default()
-                });
+                }),
+                Kind::Container => {
+                    let port = self.service_port(&body, &run, &name)?;
+                    cfg.containers.push(ContainerDecl { name, port });
+                }
+                _ => {
+                    let port = self.service_port(&body, &run, &name)?;
+                    cfg.services.push(ServiceDecl {
+                        name,
+                        port,
+                        ..ServiceDecl::default()
+                    });
+                }
             }
             self.runnables.push(run);
         }
@@ -136,10 +142,7 @@ impl<'a> Loader<'a, '_> {
             pos_err(
                 self.files,
                 &At::new(a.file, a.range),
-                format!(
-                    "{}: port {p} is out of range",
-                    title(Kind::Service, "", name)
-                ),
+                format!("{}: port {p} is out of range", title(run.kind, "", name)),
                 "a port must be between 1 and 65535",
             )
         })
@@ -182,11 +185,15 @@ impl<'a> Loader<'a, '_> {
             })
             .collect();
         self.set_var("service", Value::Object(services));
+        self.set_var(
+            crate::container::words::BLOCK,
+            Value::Object(crate::container::published(cfg)),
+        );
         self.set_var("task", Value::Object(tasks));
     }
 
     pub(crate) fn decode_runnables(&mut self, cfg: &mut Config, known: &Declared) -> Result<()> {
-        for kind in [Kind::Service, Kind::Task] {
+        for kind in [Kind::Service, Kind::Task, Kind::Container] {
             for i in 0..self.runnables.len() {
                 if self.runnables.get(i).is_some_and(|r| r.kind == kind) {
                     self.decode_runnable(cfg, i, known)?;
@@ -249,10 +256,10 @@ impl<'a> Loader<'a, '_> {
         let (own, _, _) = rest.partial_content(&attrs_schema(&["domains", "cert", "key"]));
         for arg in ["domains", "cert", "key"] {
             if let Some(a) = own.attr(arg) {
-                let why = if kind == Kind::Service {
-                    "a service is reached by its doze name"
-                } else {
-                    "a task runs to an end and serves nothing"
+                let why = match kind {
+                    Kind::Service => "a service is reached by its doze name",
+                    Kind::Container => "a container is reached by its doze name",
+                    _ => "a task runs to an end and serves nothing",
                 };
                 return Err(pos_err(
                     self.files,
@@ -272,6 +279,17 @@ impl<'a> Loader<'a, '_> {
         let (rest, after, refs, waits) = self.split_after(cfg, r, known)?;
         let what = title(r.kind, "", &r.name);
         self.refuse_args(r.kind, &what, &rest)?;
+        if r.kind == Kind::Container {
+            let mut inst = self.container(cfg, r, &rest)?;
+            inst.deps = boot_edges(&r.name, &refs, &after, &waits);
+            (inst.enabled, inst.after, inst.refs, inst.index) =
+                (r.enabled, after, refs, cfg.instances.len());
+            if let Some(r) = self.runnables.get_mut(i) {
+                r.waits = waits;
+            }
+            cfg.instances.push(inst);
+            return Ok(());
+        }
         let spec = if r.kind == Kind::Service {
             &SERVICE
         } else {

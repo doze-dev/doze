@@ -12,7 +12,25 @@ pub(super) fn load(
     modules: &dyn doze_config::modules::Modules,
     env: BTreeMap<String, String>,
 ) -> Result<doze_config::Config, String> {
-    with_options(version, modules, env, |opts| doze_config::load(path, opts))
+    let cfg = with_options(version, modules, env, |opts| doze_config::load(path, opts))?;
+    not_run_yet(&cfg)?;
+    Ok(cfg)
+}
+
+/// A `container` block loads, but this daemon does not drive the containers engine yet (track S1, its second pull
+/// request): refused by name rather than handed to the module pool as if it were a module.
+fn not_run_yet(cfg: &doze_config::Config) -> Result<(), String> {
+    match cfg
+        .instances
+        .iter()
+        .find(|i| i.enabled && i.kind() == doze_config::Kind::Container)
+    {
+        Some(i) => Err(format!(
+            "{}: this doze reads container blocks but does not run them yet; set enabled = false on it for now",
+            i.title()
+        )),
+        None => Ok(()),
+    }
 }
 
 /// The daemon's half of #186: a stack whose state folder is the default place (`<home>/projects/<slug>`, no
@@ -47,9 +65,11 @@ pub(crate) fn parse_block(
     modules: &dyn doze_config::modules::Modules,
     env: BTreeMap<String, String>,
 ) -> Result<doze_config::Config, String> {
-    with_options(version, modules, env, |opts| {
+    let cfg = with_options(version, modules, env, |opts| {
         doze_config::parse(block, path, opts, false)
-    })
+    })?;
+    not_run_yet(&cfg)?;
+    Ok(cfg)
 }
 
 pub(crate) fn with_options(
@@ -117,5 +137,32 @@ impl doze_config::host::DomainChecks for Domains {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    #[test]
+    fn a_container_block_is_refused_by_name_until_the_daemon_drives_the_engine() {
+        let dir =
+            std::env::temp_dir().join(format!("doze-daemon-container-{}", std::process::id()));
+        let path = dir.join("doze.hcl").to_string_lossy().into_owned();
+        let env = std::collections::BTreeMap::from([(
+            "DOZE_HOME".to_owned(),
+            dir.join("home").to_string_lossy().into_owned(),
+        )]);
+        let block = "container \"search\" {\n  image = \"m:1\"\n  port = 7700\n}\n";
+        let e = super::parse_block(block, &path, "0.0.0", &doze_config::NoModules, env.clone())
+            .unwrap_err();
+        assert!(
+            e.contains(
+                "container \"search\": this doze reads container blocks but does not run them yet"
+            ),
+            "{e}"
+        );
+        let off = "container \"search\" {\n  image = \"m:1\"\n  enabled = false\n}\n";
+        assert!(super::parse_block(off, &path, "0.0.0", &doze_config::NoModules, env).is_ok());
     }
 }

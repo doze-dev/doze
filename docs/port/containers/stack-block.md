@@ -1,0 +1,136 @@
+# The `container` block: containers in a stack (track S1)
+
+Status: **accepted** (coordinator, 2026-12-08); the attribute names `port`, `volume` and `mount` are with the owner
+(all of the block's words live in `doze_config::container::words`, so a rename is one line each). Sources: briefs/containers-build.md (S1, container
+names), doze-containers INTEGRATION-PLAN §3 (M2) and INTEGRATION-MAP §3.1-3.2, storyboard app1 board 6, app2 boards
+10-11, edit boards 2-6.
+
+## 1. The block
+
+```hcl
+container "search" {
+  image   = "getmeili/meilisearch:v1.11"   # required: a reference or a digest
+  port    = 7700                           # the container's port; doze fronts it as search.market.doze:7700
+  sleep   = "5m"                           # or "never"; unset: the stack's idle time (a port) / stays on (no port)
+  env     = { MEILI_ENV = "development", DATABASE_URL = module.db.url }
+  command = ["meilisearch", "--no-analytics"]   # optional: replaces the image's CMD
+  ready   = http("/health")                # optional: default tcp on `port`
+  volume "data" { path = "/meili_data" }   # an engine volume, kept by `doze down`, removed by `doze reset`
+  mount { source = "./seed", path = "/seed", read_only = true }   # a project folder (relative to the file)
+  after   = [module.db]                    # as a service's: after, enabled, count, for_each
+}
+
+app "catalog" {
+  run = ".doze/bin/catalog"
+  env = { SEARCH_URL = "http://${container.search.address}" }
+}
+```
+
+| Attribute | Type | Meaning |
+|---|---|---|
+| `image` | string, required | pulled on `doze up` if missing |
+| `port` | number | the container's own port; doze's front door holds it on the host (as an app's `port`); none: nothing fronted |
+| `sleep` | `"never"` / duration | as every block (`model::Sleep`); the stack daemon owns it (§3) |
+| `env`, `env_file` | map / path | as an app's; references are rendered as the container sees them (§4) |
+| `command`, `entrypoint` | list of strings | replace the image's; no shell |
+| `ready` | `tcp()` / `http()` / `exec()` | the probe functions apps use; `exec` runs inside the container |
+| `volume "<name>" { path }` | nested block | engine volume `<stack>-<block>-<name>`, labelled with the stack |
+| `mount { source, path, read_only }` | nested block | a folder of the project (engine share roots: `/Users`, `/Volumes`, `/tmp`, `/var/folders`) |
+| `ready_timeout` | duration | as an app's |
+| `platform`, `user`, `workdir` | string | `linux/amd64` or `linux/arm64`; the user; an absolute folder inside it |
+| `trust_doze_ca` | bool, default **true** | the doze root in the container's store and `SSL_CERT_FILE`, `NODE_EXTRA_CA_CERTS`, `REQUESTS_CA_BUNDLE` (engine label `dev.doze.ca=true`, `RunPlan::trusting`) |
+
+References out: `container.<n>.address`, `.host`, `.port`, `.url` (`http://address`), as an app's. Names are unique
+across kinds, as today. `override` files may set `port`, `enabled` and `sleep`, as on every block (not `image`: the
+override rule's words are Go's and name the same four arguments for every kind). Refused with their own words: `run`,
+`dir`, `domains`, `cert`, `key`, `depends_on` ("is now `after`", as a service's).
+
+## 2. How it maps to the engine
+
+One engine per machine, owned by the engine (the VM, its sleep, its activation). The stack daemon is a client over
+`doze-containers-client`; core never links the engine.
+
+- `doze up`: the daemon connects (`connect_run`, client name `doze <stack>`), pulls the image if `image.list` lacks
+  it, removes a stale container whose spec fingerprint label differs, and `container.create`s
+  `<stack>-<name>` (what `docker ps` shows) with `stack = <stack>`, `Sleep::Never`, labels `dev.doze.stack`,
+  `dev.doze.block`, `dev.doze.spec` (fingerprint), `dev.doze.ca`, and its port published on `127.0.0.1:<private>`
+  (picked once at create, read back from the view after). It starts nothing: a container with a port sleeps until used.
+- Wake: a `Planner` (`ContainerPlanner`) whose plan is one process, `doze __container <socket> <id>`: it
+  `container.start`s, follows `container.logs` into the stack's log for that instance, and on the engine's stop
+  signal calls `container.stop` (grace from the block or 10 s) and exits with the container's code. The engine's
+  machine (readiness, restart, reaper, journal, "why awake") applies unchanged, because to it this is a process.
+- Sleep: the reaper stops that process, which stops the container. With no container running the engine sleeps its
+  VM on its own warm window.
+- `doze down`: stops; the container and its volumes stay. `doze reset <n>` asks, then removes the container and its
+  volumes.
+- No engine: the container's start fails with doze-containers-view's `engine_down` words and fix (one home); modules
+  and apps come up as usual. `doze up` exits 10 only when the person named the container.
+
+Why a small process and not a new engine kind: `doze-engine` supervises pids (`supervise::Handle`, `Unit.pids`); a
+pid-less kind touches the machine, reaper, stop and restart paths (est. +4-6 days and the riskiest code). The cost is
+one `doze` process per awake container; measured in PR 2 (phys footprint and idle wakeups), and if it is not small
+the in-daemon kind replaces it behind the same `Planner`. **Gate (coordinator):** more than about 2 MB phys footprint
+per process, or more than a few wakeups a minute while its container is idle, stops the track before PR 3 for that
+decision.
+
+## 3. Sleep chain across kinds
+
+A container is an ordinary `Service` in the engine's graph, so `depends_on` / references give `Need`s both ways:
+an app needing `container.search` wakes it (and the engine's VM) first; a container needing `module.db` wakes the
+database first; "sleep catalog's needs" puts to sleep a container only a sleeping app used. The engine is told
+`Sleep::Never` so two owners never fight; it keeps sleeping plain `docker run` containers by its own rule.
+
+## 4. Names and addresses
+
+- From the host: the front door fronts `port` like an app's, so with `defaults { names = true }` the container is
+  `search.market.doze:7700` (its own address, the stack's certificate), otherwise `127.0.0.1:7700`. This is the
+  stack's claim path (`doze-bind`, `names.rs`, `front.rs`), the one every instance uses; nothing new in doze-names.
+- Every connection goes through the front door (wakes, counts as a holder), so there is no per-stack network:
+  container-to-container traffic also goes by the `.doze` name or the host port.
+- From inside a container (X1): a reference renders as the container reaches it: the `.doze` name when names are on,
+  else `host.docker.internal:<port>`. Unproven over raw TCP; PR 3 proves Postgres and HTTP both ways on a real engine.
+- The engine also names any published container `<name>.containers.doze`. For a stack's container that is a second,
+  wrong name: a small doze-containers PR beside PR 3 gives no `containers.doze` name to a container labelled
+  `dev.doze.stack` (until then harmless).
+
+A second fronted port (MinIO's 9000 and 9001) is the likely next addition, not built: a nested
+`listener "console" { port = 9001 }` beside `port`, which becomes a doze-bind extra listener with its route name
+(`console.search.market.doze`), the shape a module's extra listeners already have. The model keeps `port` as the
+main one, so the addition is a list beside it, not a change to it.
+
+## 5. What people see
+
+- `doze status`: container rows in the stack's table with the image in the "what" column; `logs`, `why`, `wake`,
+  `sleep`, `pin`, `url`, `open` take a container's name. Control protocol: `kind = "container"` (additive, protocol
+  stays 2).
+- The app (doze-desk): the stack page's Containers group ("any image · run by the containers engine"), the tile as
+  built (mark, state and reason, image, memory, `search.market.doze`); Home's "Made of" counts containers; the
+  Containers tab lists the stack's group (already grouped by stack from the engine's view).
+
+## 6. Oracle and compatibility
+
+Go's loader had no container block: it refused `container "x" {}` with "a module block starts with `module`". No
+oracle source holds one, so the oracle run is unchanged; the block is difference 15 in `tests/differences.rs`, with
+its own tests (decode, refusals with positions, references, overrides, shape pass). A doze.hcl with a container block
+needs a doze that reads it: older doze refuses it with that message.
+
+## 7. Left out on purpose
+
+Builds (`build = "./Dockerfile"`), several fronted ports (`ports`), healthchecks from the image, resource limits,
+networks and aliases, Compose import (E4c), editing from the app (H1: `doze add --as container` keeps writing a
+`service` with `docker run` until H1's edit library writes this block), freezing in place of stopping on sleep (a
+follow-up: it needs an engine operation to freeze and thaw a container the stack owns; wakes would then be the
+engine's thaw, not a container start), Linux names, and adding a container to `market` or `shop` (a separate
+doze-examples PR, approved first).
+
+## 8. Pull requests
+
+1. **Config** (doze-config, doze-hcl untouched): `Kind::Container`, the decl and spec, validation with positions,
+   references, overrides, lint, shape pass, difference 15. About 3 days.
+2. **The daemon drives the engine** (doze-daemon, doze-cli `__container`): prepare on up, the planner and its
+   process, down and reset, no-engine words; tests against the client's `FakeEngine`, then a real engine in a
+   throwaway home with a stack under /tmp. About 5-6 days.
+3. **Names, addresses, sleep chain** (doze-config rendering, doze-daemon): VM-side references, the CA default, the
+   chain both ways; real-engine proof. About 3-4 days.
+4. **CLI and app**: status rows and verbs, doze-desk's Containers group, Home counts; transcripts and an app shot
+   against a real daemon. About 3-4 days.

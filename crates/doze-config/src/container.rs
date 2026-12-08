@@ -1,0 +1,362 @@
+//! `container` blocks: an image the containers engine runs, declared beside modules and apps (docs/port/containers/
+//! stack-block.md). Go had no such block. A container is declared by name first, like a service (its port is in its
+//! references before any block is decoded), then decoded here.
+//!
+//! Every word of the block is in [`words`], once, so renaming one is a change of one line.
+
+use crate::attrs::join_host_port;
+use crate::body::{Block, Body, attrs_schema};
+use crate::command::resolve_dir;
+use crate::error::{At, Result, diag_error, pos_err};
+use crate::gohcl::{Decoded, Spec, Ty, decode_body, opt, req};
+use crate::load::{Loader, Probes, Runnable};
+use crate::model::{Config, Container, Instance, Kind, Mount, Spec as RunSpec, Volume};
+use crate::runspec;
+use doze_hcl::Value;
+use doze_hcl::decode::Schema;
+use doze_hcl::value::quote::go_quote;
+use std::collections::BTreeMap;
+
+/// The block's words.
+pub mod words {
+    pub const BLOCK: &str = "container";
+    pub const IMAGE: &str = "image";
+    pub const PORT: &str = "port";
+    pub const ENV: &str = "env";
+    pub const ENV_FILE: &str = "env_file";
+    pub const COMMAND: &str = "command";
+    pub const ENTRYPOINT: &str = "entrypoint";
+    pub const READY: &str = "ready";
+    pub const READY_TIMEOUT: &str = "ready_timeout";
+    pub const SLEEP: &str = "sleep";
+    pub const PLATFORM: &str = "platform";
+    pub const USER: &str = "user";
+    pub const WORKDIR: &str = "workdir";
+    pub const TRUST_DOZE_CA: &str = "trust_doze_ca";
+    /// `volume "<name>" { path = … }`.
+    pub const VOLUME: &str = "volume";
+    /// `mount { source = …, path = … }`.
+    pub const MOUNT: &str = "mount";
+    pub const PATH: &str = "path";
+    pub const SOURCE: &str = "source";
+    pub const READ_ONLY: &str = "read_only";
+}
+
+use words as w;
+
+/// The engine type a container instance has (a module's is its module's, an app's `process`).
+pub const CONTAINER_ENGINE: &str = "containers";
+
+static CONTAINER: Spec = Spec {
+    attrs: &[
+        req(w::IMAGE, Ty::Str),
+        opt(w::PORT, Ty::Int),
+        opt(w::ENV, Ty::StrMap),
+        opt(w::ENV_FILE, Ty::Str),
+        opt(w::COMMAND, Ty::StrList),
+        opt(w::ENTRYPOINT, Ty::StrList),
+        opt(w::READY, Ty::Any),
+        opt(w::READY_TIMEOUT, Ty::Str),
+        opt(w::SLEEP, Ty::Str),
+        opt(w::PLATFORM, Ty::Str),
+        opt(w::USER, Ty::Str),
+        opt(w::WORKDIR, Ty::Str),
+        opt(w::TRUST_DOZE_CA, Ty::Bool),
+    ],
+    blocks: &[],
+    remain: false,
+};
+
+static VOLUME: Spec = Spec {
+    attrs: &[req(w::PATH, Ty::Str), opt(w::READ_ONLY, Ty::Bool)],
+    blocks: &[],
+    remain: false,
+};
+
+static MOUNT: Spec = Spec {
+    attrs: &[
+        req(w::SOURCE, Ty::Str),
+        req(w::PATH, Ty::Str),
+        opt(w::READ_ONLY, Ty::Bool),
+    ],
+    blocks: &[],
+    remain: false,
+};
+
+/// What a person may write that a container does not take, and why.
+const NOT_HERE: [(&str, &str); 2] = [
+    (
+        "run",
+        "a container runs its image: write image = \"…\" (and command = [\"…\"] to change what it runs)",
+    ),
+    (
+        "dir",
+        "a container has no folder on this machine: set workdir for the folder inside it",
+    ),
+];
+
+impl<'a> Loader<'a, '_> {
+    /// The container `r` declared, as an instance; `rest` is its body without `after`.
+    pub(crate) fn container(
+        &self,
+        cfg: &Config,
+        r: &Runnable<'a>,
+        rest: &Body<'a>,
+    ) -> Result<Instance> {
+        let what = crate::model::title(Kind::Container, "", &r.name);
+        self.refuse_container_args(&what, rest)?;
+        let nested = Schema::default()
+            .block(w::VOLUME, &["name"])
+            .block(w::MOUNT, &[]);
+        let (inner, body, ds) = rest.partial_content(&nested);
+        if ds.has_errors() {
+            return Err(diag_error(self.files, ds));
+        }
+        let (raw, ds) = self.in_ctx(r.stamp.as_ref(), Probes::Outer, |ctx| {
+            decode_body(&body, ctx, &CONTAINER)
+        });
+        if ds.has_errors() {
+            return Err(diag_error(self.files, ds));
+        }
+        let base = self.base_dir(&r.def);
+        let fail = |e: String| pos_err(self.files, &r.def, format!("{what}: {e}"), "");
+        let port = cfg.declared_container(&r.name).map_or(0, |c| c.port);
+        let mut c = settings(&raw, &base, port).map_err(fail)?;
+        for b in &inner.blocks {
+            self.nested(r, b, &base, &mut c, &what)?;
+        }
+        Ok(Instance {
+            kind: Some(Kind::Container),
+            ty: CONTAINER_ENGINE.into(),
+            name: r.name.clone(),
+            port,
+            sleep: c.sleep,
+            spec: RunSpec::Container(Box::new(c)),
+            ..Instance::default()
+        })
+    }
+
+    fn refuse_container_args(&self, what: &str, rest: &Body<'a>) -> Result<()> {
+        let names: Vec<&str> = NOT_HERE.iter().map(|(n, _)| *n).collect();
+        let (gone, _, _) = rest.partial_content(&attrs_schema(&names));
+        for (arg, why) in NOT_HERE {
+            if let Some(a) = gone.attr(arg) {
+                return Err(pos_err(
+                    self.files,
+                    &At::new(a.file, a.name_range),
+                    format!("{what}: `{arg}` is not an argument of a container"),
+                    why,
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// One `volume` or `mount` block, added to `c`.
+    fn nested(
+        &self,
+        r: &Runnable<'a>,
+        b: &Block<'a>,
+        base: &str,
+        c: &mut Container,
+        what: &str,
+    ) -> Result<()> {
+        let spec = if b.ty == w::VOLUME { &VOLUME } else { &MOUNT };
+        let (raw, ds) = self.in_ctx(r.stamp.as_ref(), Probes::No, |ctx| {
+            decode_body(&b.body, ctx, spec)
+        });
+        if ds.has_errors() {
+            return Err(diag_error(self.files, ds));
+        }
+        let fail = |e: String| pos_err(self.files, &b.def, format!("{what}: {e}"), "");
+        let path = raw.str(w::PATH);
+        if !path.starts_with('/') {
+            return Err(pos_err(
+                self.files,
+                &b.def,
+                format!(
+                    "{what}: path = {} is not a path inside the container",
+                    go_quote(&path)
+                ),
+                "write the folder as the image sees it, from the root: path = \"/data\"",
+            ));
+        }
+        if let Some(seen) = taken(c, &path) {
+            return Err(fail(format!("{path} is already {seen}")));
+        }
+        let read_only = raw.bool(w::READ_ONLY);
+        if b.ty == w::VOLUME {
+            let name = b.label(0).to_owned();
+            if !volume_name(&name) {
+                return Err(fail(format!(
+                    "volume {}: a volume's name is letters, digits, `-`, `_` and `.`, starting with a letter or digit",
+                    go_quote(&name)
+                )));
+            }
+            if c.volumes.iter().any(|v| v.name == name) {
+                return Err(fail(format!(
+                    "volume {} is declared twice",
+                    go_quote(&name)
+                )));
+            }
+            c.volumes.push(Volume {
+                name,
+                path,
+                read_only,
+            });
+        } else {
+            let source = raw.str(w::SOURCE);
+            if source.trim().is_empty() {
+                return Err(fail("mount: source must not be empty".into()));
+            }
+            c.mounts.push(Mount {
+                source: resolve_dir(base, &source),
+                path,
+                read_only,
+            });
+        }
+        Ok(())
+    }
+}
+
+/// The block's own arguments.
+fn settings(raw: &Decoded<'_>, base: &str, port: u16) -> std::result::Result<Container, String> {
+    let image = raw.str(w::IMAGE);
+    if image.trim().is_empty() || image.chars().any(char::is_whitespace) {
+        return Err(format!(
+            "image = {}: want an image such as \"postgres:17\" or \"ghcr.io/org/app@sha256:…\"",
+            go_quote(&image)
+        ));
+    }
+    let ready = runspec::parse_ready(&raw.any(w::READY))?;
+    if let Some(p) = ready.as_ref().filter(|p| p.needs_port() && port == 0) {
+        return Err(format!("ready = {}(…) needs a `port` to probe", p.kind));
+    }
+    let env_file = raw.str(w::ENV_FILE);
+    Ok(Container {
+        image,
+        env: raw.map(w::ENV),
+        env_file: if env_file.is_empty() {
+            String::new()
+        } else {
+            resolve_dir(base, &env_file)
+        },
+        command: argv(raw, w::COMMAND)?,
+        entrypoint: argv(raw, w::ENTRYPOINT)?,
+        ready,
+        ready_timeout: runspec::parse_ready_timeout(&raw.str(w::READY_TIMEOUT))?,
+        sleep: runspec::parse_sleep(&raw.str(w::SLEEP))?,
+        platform: platform(&raw.str(w::PLATFORM))?,
+        user: raw.str(w::USER),
+        workdir: workdir(&raw.str(w::WORKDIR))?,
+        // On unless the block says otherwise (the brief: stack containers trust doze's root by default).
+        trust_doze_ca: !raw.fields.contains_key(w::TRUST_DOZE_CA) || raw.bool(w::TRUST_DOZE_CA),
+        volumes: Vec::new(),
+        mounts: Vec::new(),
+    })
+}
+
+/// A program and its arguments, no shell: unset is the image's, an empty list is refused.
+fn argv(raw: &Decoded<'_>, name: &str) -> std::result::Result<Option<Vec<String>>, String> {
+    if !raw.fields.contains_key(name) {
+        return Ok(None);
+    }
+    let l = raw.list(name);
+    if l.is_empty() {
+        return Err(format!(
+            "{name} = []: leave {name} out to keep the image's, or give the program and its arguments"
+        ));
+    }
+    Ok(Some(l))
+}
+
+fn platform(s: &str) -> std::result::Result<String, String> {
+    match s {
+        "" | "linux/amd64" | "linux/arm64" => Ok(s.to_owned()),
+        _ => Err(format!(
+            "platform = {}: want \"linux/amd64\" or \"linux/arm64\"",
+            go_quote(s)
+        )),
+    }
+}
+
+fn workdir(s: &str) -> std::result::Result<String, String> {
+    if s.is_empty() || s.starts_with('/') {
+        return Ok(s.to_owned());
+    }
+    Err(format!(
+        "workdir = {}: want a folder inside the container, from the root (\"/app\")",
+        go_quote(s)
+    ))
+}
+
+/// What already holds `path` in the container, if something does.
+fn taken(c: &Container, path: &str) -> Option<String> {
+    let same = |p: &str| p.trim_end_matches('/') == path.trim_end_matches('/');
+    c.volumes
+        .iter()
+        .find(|v| same(&v.path))
+        .map(|v| format!("volume {}'s path", go_quote(&v.name)))
+        .or_else(|| {
+            c.mounts
+                .iter()
+                .find(|m| same(&m.path))
+                .map(|m| format!("where {} is mounted", m.source))
+        })
+}
+
+/// The engine's rule for a volume's name: `[a-zA-Z0-9][a-zA-Z0-9_.-]*`.
+fn volume_name(s: &str) -> bool {
+    let mut cs = s.chars();
+    cs.next().is_some_and(|c| c.is_ascii_alphanumeric())
+        && cs.all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
+}
+
+/// `container.<name>.*` for every other block: as a service's, and its `url` when it has a port.
+pub(crate) fn published(cfg: &Config) -> BTreeMap<String, Value> {
+    let s = Value::string;
+    cfg.containers
+        .iter()
+        .map(|c| {
+            let host = if cfg.defaults.names {
+                cfg.domain_for(&c.name)
+            } else {
+                "127.0.0.1".into()
+            };
+            let address = if c.port == 0 {
+                String::new()
+            } else {
+                join_host_port(&host, &c.port.to_string())
+            };
+            let url = if c.port == 0 {
+                String::new()
+            } else {
+                format!("http://{address}")
+            };
+            let attrs = BTreeMap::from([
+                ("name".to_owned(), s(&c.name)),
+                ("address".to_owned(), s(&address)),
+                ("host".to_owned(), s(&host)),
+                ("port".to_owned(), Value::int(i64::from(c.port))),
+                ("url".to_owned(), s(&url)),
+                ("data".to_owned(), s(&cfg.cluster_dir(&c.name))),
+            ]);
+            (c.name.clone(), Value::Object(attrs))
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::volume_name;
+
+    #[test]
+    fn a_volume_name_is_what_the_engine_takes() {
+        for ok in ["data", "meili_data", "a.b-c", "0x"] {
+            assert!(volume_name(ok), "{ok}");
+        }
+        for bad in ["", "-x", "_x", "a b", "a/b", "é"] {
+            assert!(!volume_name(bad), "{bad}");
+        }
+    }
+}

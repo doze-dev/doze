@@ -3,9 +3,8 @@
 //!
 //! 1. `count` is capped at [`doze_config::MAX_COUNT`]; Go has no cap, and a typo of a few digits
 //!    builds blocks until memory runs out.
-//! 2. Where Go's choice follows a map's order (which reference, which argument is reported first,
-//!    which "did you mean" when two names are as near), doze-config takes source (or name) order,
-//!    so a load always says the same.
+//! 2. Where Go's choice follows a map's order (which reference, which argument is reported first, which "did you
+//!    mean" when two names are as near), doze-config takes source (or name) order, so a load always says the same.
 //! 3. A block's fingerprint hashes the spec's own canonical text, not Go's JSON (fingerprints are
 //!    only compared within one build).
 //! 4. Route names: Go refuses a module listener whose route name is another block's doze name.
@@ -37,6 +36,7 @@
 //! 14. The state slug hashes the project folder (`-c <dir>` itself, else the file's folder), its real path on Unix;
 //!     Go hashed the parent of the path as spelled (#186; old folders adopted by `doze_projects::legacy`; Windows
 //!     stays lexical). The oracle's `multi` corpus compares each case's own slug.
+//! 15. The `container` block (Go refused it as a module without `module`): its own tests are in `container.rs`.
 
 #![allow(
     clippy::unwrap_used,
