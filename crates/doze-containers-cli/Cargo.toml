@@ -32,3 +32,7 @@ hex = "0.4"
 # The standalone program's Ctrl-C during a follow (`System`): a flag, no handler code of ours and no runtime. Already in
 # the tree through the terminal UI's crossterm, so it adds nothing.
 signal-hook = { version = "0.3", default-features = false }
+
+[dev-dependencies]
+# The scripted engine on a real socket, for install's tests of a busy engine.
+doze-containers-client = { path = "../doze-containers-client", features = ["test-support"] }

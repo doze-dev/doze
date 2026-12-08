@@ -206,31 +206,25 @@ pub enum Down {
     Denied,
 }
 
-/// How an engine that does not answer is started, as the fix line says it. On Linux: its install (the socket unit
-/// then starts it on the first connection). On a Mac nothing starts it yet: its activation (launchd) is the adoption
-/// track's, so the fix is the daemon started by hand, from where packaging put it (`daemon`, when it was found
-/// beside this program or in Doze.app), for this Doze home, kept running while idle (by itself it exits after 30 s).
+/// How an engine that does not answer is started, as the fix line says it: its install, on either system. On Linux
+/// the socket unit then starts it on the first connection; on a Mac the per-user launchd job does. `daemon` and
+/// `home` are where the program was found and the Doze home, for a front door that shows them.
 #[must_use]
 pub fn start_engine(os: Os, daemon: Option<&str>, home: &str, inv: &Invocation) -> String {
-    match os {
-        Os::Linux => inv.cmd("install"),
-        Os::Mac => format!(
-            "{} --home {home} --idle-exit-secs never &",
-            daemon.unwrap_or("doze-containersd")
-        ),
-    }
+    let _ = (os, daemon, home);
+    inv.cmd("install")
 }
 
-/// What is said on a Mac beside the fix: why it is by hand, and where the program is when it was not found.
+/// What is said on a Mac beside the fix: what starts the engine, and that this program has none when it was not found.
 fn by_hand(p: Problem, os: Os, daemon_found: bool) -> Problem {
     if os != Os::Mac {
         return p;
     }
-    let p = p.note("nothing starts the engine on a Mac yet (its launchd activation is not built): start it by hand");
+    let p = p.note("launchd starts the engine on a Mac once it is installed for this Doze home");
     if daemon_found {
         p
     } else {
-        p.note("doze-containersd is in libexec/doze-containers of the download (Homebrew: its keg), or in Doze.app")
+        p.note("this program carries no engine: it comes with doze-containers (Homebrew: its keg) or Doze.app")
     }
 }
 

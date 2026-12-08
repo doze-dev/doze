@@ -5,12 +5,16 @@ mod clean;
 mod default;
 mod docker;
 mod doctor;
+mod engine_set;
 mod env;
 mod install;
 mod install_plan;
+mod launchd_plan;
 mod list;
 mod live;
 mod logs;
+mod mac;
+mod mac_back;
 mod power;
 mod status;
 mod top;
@@ -35,6 +39,28 @@ pub(crate) use docker::side as docker_side;
 pub(crate) use doctor::program as engine_program;
 
 pub(crate) fn dispatch(x: &mut Run<'_, '_>, c: &Containers) -> Outcome {
+    let installing = matches!(
+        c.command,
+        Some(ContainersCmd::Install(_) | ContainersCmd::Uninstall(_))
+    );
+    if cfg!(target_os = "macos")
+        && !installing
+        && let Some(note) = mac::repair(x)
+    {
+        let _ = writeln!(x.io.err, "{note}");
+    }
+    let outcome = verb(x, c);
+    if cfg!(target_os = "macos")
+        && matches!(c.command, Some(ContainersCmd::Stop(_)))
+        && outcome.is_ok()
+        && let Some(said) = mac::settle(x)
+    {
+        let _ = writeln!(x.io.err, "{said}");
+    }
+    outcome
+}
+
+fn verb(x: &mut Run<'_, '_>, c: &Containers) -> Outcome {
     match &c.command {
         None => list::run(x, c.all),
         Some(cmd) if c.all => Err(problem::all_with_a_verb(cmd.name(), x.inv)),

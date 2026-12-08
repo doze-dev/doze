@@ -79,44 +79,31 @@ fn no_engine_on_linux_names_the_install_of_the_door_that_was_used() {
     );
 }
 
-/// A Mac has no install command and no activation yet: never a Linux-only fix, but the daemon by hand.
+/// A Mac's engine is started by its launchd job once installed: the fix is the front door's own `install`, and a
+/// program that carries no engine says where one comes from.
 #[test]
-fn no_engine_on_a_mac_is_started_by_hand_never_installed() {
+fn no_engine_on_a_mac_is_installed_by_its_own_front_door() {
     for inv in [Invocation::dzc(), Invocation::doze()] {
         let daemon = "/opt/homebrew/opt/doze-containers/libexec/doze-containers/doze-containersd";
         let start = start_engine(Os::Mac, Some(daemon), "/Users/a/.doze", &inv);
-        assert_eq!(
-            start,
-            format!("{daemon} --home /Users/a/.doze --idle-exit-secs never &")
-        );
+        assert_eq!(start, inv.cmd("install"));
         let p = engine_down("/x/engine.sock", &Down::Missing, Os::Mac, &start, true);
         assert_eq!(p.fix.as_deref(), Some(start.as_str()));
         assert_eq!(
             p.notes,
             [
                 "the engine is not running for this Doze home",
-                "nothing starts the engine on a Mac yet (its launchd activation is not built): start it by hand"
+                "launchd starts the engine on a Mac once it is installed for this Doze home"
             ]
-        );
-        let unknown = start_engine(Os::Mac, None, "/d", &inv);
-        assert_eq!(
-            unknown,
-            "doze-containersd --home /d --idle-exit-secs never &"
         );
         let p = engine_down(
             "/x/engine.sock",
             &Down::Dead("refused".into()),
             Os::Mac,
-            &unknown,
+            &start,
             false,
         );
-        assert!(
-            p.notes[2].contains("libexec/doze-containers"),
-            "{:?}",
-            p.notes
-        );
-        let said = format!("{:?}", (&p.notes, &p.fix));
-        assert!(!said.contains("install"), "{said}");
+        assert!(p.notes[2].contains("carries no engine"), "{:?}", p.notes);
         let p = other_protocol("another protocol", Os::Mac, &inv);
         assert_eq!(p.fix, None);
         assert!(!format!("{:?}", p.notes).contains(&inv.cmd("install")));

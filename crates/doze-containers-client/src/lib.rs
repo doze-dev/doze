@@ -12,6 +12,7 @@
 
 pub mod dirs;
 mod error;
+pub mod launchd;
 
 #[cfg(unix)]
 mod client;

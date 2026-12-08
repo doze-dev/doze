@@ -16,6 +16,9 @@ use doze_containers_view::{Os, container, disk};
 use serde_json::json;
 
 pub(crate) fn uninstall(x: &mut Run<'_, '_>, a: &UninstallEngine) -> Outcome {
+    if cfg!(target_os = "macos") {
+        return super::mac::uninstall(x, a);
+    }
     if !cfg!(target_os = "linux") {
         return Err(not_linux(x, "uninstall"));
     }
@@ -51,7 +54,7 @@ pub(crate) fn uninstall(x: &mut Run<'_, '_>, a: &UninstallEngine) -> Outcome {
         let lines = words::uninstall_preview(awake.len(), &kept, a.delete_data, Os::here(), x.inv);
         return Ok(done_lines(lines, crate::out::object(fields("uninstall"))));
     }
-    agreed(x, a, &awake)?;
+    agreed(x, a, &awake, DATA)?;
     x.io.host.privileged("remove Doze Containers", &script)?;
     let mut said = if a.delete_data {
         format!("removed Doze Containers; its data and the {GROUP} group are gone")
@@ -72,7 +75,12 @@ pub(crate) fn uninstall(x: &mut Run<'_, '_>, a: &UninstallEngine) -> Outcome {
 
 /// The two questions: stopping the containers that are awake, then deleting the data. `Ok` when both are answered
 /// yes (or not needed).
-fn agreed(x: &mut Run<'_, '_>, a: &UninstallEngine, awake: &[String]) -> Result<(), Problem> {
+pub(super) fn agreed(
+    x: &mut Run<'_, '_>,
+    a: &UninstallEngine,
+    awake: &[String],
+    data: &str,
+) -> Result<(), Problem> {
     if !awake.is_empty() && !(a.force || x.mode.yes) {
         let (lines, question) = words::stop_ask(awake);
         match x.confirm(&lines, &question) {
@@ -84,7 +92,7 @@ fn agreed(x: &mut Run<'_, '_>, a: &UninstallEngine, awake: &[String]) -> Result<
     if !a.delete_data || (x.mode.yes && a.force) {
         return Ok(());
     }
-    let (lines, question) = words::delete_ask(DATA);
+    let (lines, question) = words::delete_ask(data);
     match x.typed(&lines, &question, words::DELETE_WORD) {
         Some(true) => Ok(()),
         Some(false) => Err(Problem::declined("nothing removed")),
@@ -95,7 +103,7 @@ fn agreed(x: &mut Run<'_, '_>, a: &UninstallEngine, awake: &[String]) -> Result<
 /// The containers awake now, by name, and what the data holds; nothing when no engine answers. Asked even when no
 /// daemon runs (the socket then starts one, which the uninstall stops a moment later): on Linux the agent keeps
 /// containers running after an idle daemon exits, so no daemon does not mean no containers.
-fn engine_now(x: &Run<'_, '_>) -> (Vec<String>, Kept) {
+pub(super) fn engine_now(x: &Run<'_, '_>) -> (Vec<String>, Kept) {
     let place = Place::of(x.io);
     let mut kept = Kept {
         data: DATA.to_owned(),

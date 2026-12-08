@@ -21,6 +21,14 @@ use std::path::PathBuf;
 /// the Linux package's `/usr/libexec/doze-containers`, a script install's `/usr/local/lib/doze-containers`. The
 /// first that has it.
 pub(crate) fn program(x: &Run<'_, '_>) -> Option<PathBuf> {
+    set_dirs(x)
+        .iter()
+        .map(|d| d.join("doze-containersd"))
+        .find(|p| p.is_file())
+}
+
+/// Where an engine set may be, in the order [`program`] looks.
+pub(crate) fn set_dirs(x: &Run<'_, '_>) -> Vec<PathBuf> {
     let mut dirs = Vec::new();
     if let Some(a) = x.io.var("DOZE_CONTAINERS_ASSETS") {
         dirs.push(PathBuf::from(a));
@@ -41,9 +49,7 @@ pub(crate) fn program(x: &Run<'_, '_>) -> Option<PathBuf> {
         dirs.push(x.io.host.system_file("/usr/libexec/doze-containers"));
         dirs.push(x.io.host.system_file("/usr/local/lib/doze-containers"));
     }
-    dirs.iter()
-        .map(|d| d.join("doze-containersd"))
-        .find(|p| p.is_file())
+    dirs
 }
 
 /// The rows that start nothing.

@@ -22,6 +22,7 @@
 //! - [`problem`]: every refusal, with its code and exit class; [`Invocation`]: how the program was typed (`dzc` or
 //!   `doze containers`), so each "fix:" and "Next:" names the command the person can run.
 
+pub mod activation;
 pub mod commands;
 pub mod container;
 pub mod context;
