@@ -196,15 +196,18 @@ fn the_table_follows_a_service_that_restarted() {
 
 #[test]
 fn a_new_connection_to_a_service_that_died_without_writing_is_refused() {
-    // The service's process, as another process: it registers a port and is killed (nothing written).
-    let mut child = std::process::Command::new(if cfg!(windows) { "ping" } else { "sleep" })
-        .args(if cfg!(windows) {
-            vec!["-n", "60", "127.0.0.1"]
-        } else {
-            vec!["60"]
-        })
-        .spawn()
-        .unwrap();
+    // The service's process, as another process: it registers a port and is killed (nothing written). Started apart
+    // from a free port's socket, which it would otherwise keep (macOS).
+    let mut child = crate::resolver::apart_from_free_ports(|| {
+        std::process::Command::new(if cfg!(windows) { "ping" } else { "sleep" })
+            .args(if cfg!(windows) {
+                vec!["-n", "60", "127.0.0.1"]
+            } else {
+                vec!["60"]
+            })
+            .spawn()
+    })
+    .unwrap();
     let mut r = reg(TRANSLATED);
     r.pid = child.id();
     let lease = r.claim(&Name::qualified("db", "shop")).unwrap();

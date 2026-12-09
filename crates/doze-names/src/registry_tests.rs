@@ -32,14 +32,17 @@ pub(super) struct Other(pub(super) Child);
 
 impl Other {
     pub(super) fn spawn() -> Other {
-        let child = if cfg!(windows) {
-            Command::new("ping")
-                .args(["-n", "60", "127.0.0.1"])
-                .stdout(Stdio::null())
-                .spawn()
-        } else {
-            Command::new("sleep").arg("60").spawn()
-        };
+        // Apart from a free port's socket, which it would otherwise keep for its minute (macOS).
+        let child = crate::resolver::apart_from_free_ports(|| {
+            if cfg!(windows) {
+                Command::new("ping")
+                    .args(["-n", "60", "127.0.0.1"])
+                    .stdout(Stdio::null())
+                    .spawn()
+            } else {
+                Command::new("sleep").arg("60").spawn()
+            }
+        });
         Other(child.unwrap())
     }
     pub(super) fn pid(&self) -> u32 {
