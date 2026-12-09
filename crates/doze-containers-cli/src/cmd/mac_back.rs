@@ -179,3 +179,38 @@ pub(crate) fn uninstall(x: &mut Run<'_, '_>, a: &UninstallEngine) -> Outcome {
         crate::out::object(fields("removed")),
     ))
 }
+
+/// `doctor`'s row for the launchd job on a Mac: loaded, its file the one its copy wants, a copy waiting. None when
+/// nothing of it is installed: the engine's own row then says whether an engine answers, and its fix is `install`.
+pub(crate) fn job_row(x: &Run<'_, '_>) -> Option<doze_containers_view::doctor::Check> {
+    use doze_containers_view::activation::{Job, doctor_row};
+    let job = match Mac::of(x) {
+        Err(_) if !set::engines(&x.io.home).exists() => Job::Missing,
+        Err(_) => Job::Stale,
+        Ok(m) => match m.in_use() {
+            None if !m.engines.exists() => Job::Missing,
+            None => Job::Stale,
+            Some(used) => {
+                let job = m.job(&used.dir);
+                let now = observe(x, &m, &job);
+                let waiting = State::read(&m.engines)
+                    .pending
+                    .and_then(|name| Set::read(&m.engines.join(name)).ok());
+                match (
+                    plan::install(&job, m.uid, &m.user_home, now).is_empty(),
+                    waiting,
+                ) {
+                    (false, _) => Job::Stale,
+                    (true, Some(w)) => Job::Waiting {
+                        engine: used.said(),
+                        waiting: w.said(),
+                    },
+                    (true, None) => Job::Installed {
+                        engine: used.said(),
+                    },
+                }
+            }
+        },
+    };
+    (job != Job::Missing).then(|| doctor_row(&job, x.inv))
+}

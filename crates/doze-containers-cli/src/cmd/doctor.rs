@@ -64,6 +64,11 @@ pub(crate) fn rows(x: &Run<'_, '_>) -> Vec<Check> {
         doze_containers_view::Os::here(),
         x.inv,
     )];
+    if cfg!(target_os = "macos")
+        && let Some(row) = super::mac_back::job_row(x)
+    {
+        out.push(row);
+    }
     out.extend(host_rows(x, &place));
     out.push(doctor::socket_path(
         socket.as_os_str().len(),

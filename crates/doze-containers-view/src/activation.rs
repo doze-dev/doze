@@ -192,6 +192,58 @@ pub fn removed(data: &str, deleted: bool, others: &[String], inv: &Invocation) -
     said
 }
 
+/// The engine's launchd job as `doctor` found it on a Mac.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Job {
+    /// Loaded, its file the one the copy in use wants.
+    Installed {
+        /// The engine it runs, in a few words.
+        engine: String,
+    },
+    /// Installed, with a newer copy waiting for no container to run.
+    Waiting {
+        /// The engine it runs.
+        engine: String,
+        /// The one that waits.
+        waiting: String,
+    },
+    /// No job for this Doze home.
+    Missing,
+    /// The job's file is there (or launchd holds it) but the two do not agree, or its engine copy is gone.
+    Stale,
+}
+
+/// `doctor`'s row for the launchd job.
+#[must_use]
+pub fn doctor_row(job: &Job, inv: &Invocation) -> crate::doctor::Check {
+    use crate::doctor::{Check, State};
+    match job {
+        Job::Installed { engine } => Check::new(
+            "launchd job",
+            State::Ok,
+            format!("engine {engine}, started on the first connection"),
+        ),
+        Job::Waiting { engine, waiting } => Check::new(
+            "launchd job",
+            State::Warn,
+            format!("engine {engine}; {waiting} waits until no container runs"),
+        )
+        .fix(format!("{}   then {}", inv.cmd("stop"), inv.cmd("install"))),
+        Job::Missing => Check::new(
+            "launchd job",
+            State::Warn,
+            "not installed for this Doze home: nothing starts the engine",
+        )
+        .fix(inv.cmd("install")),
+        Job::Stale => Check::new(
+            "launchd job",
+            State::Warn,
+            "out of date: its file, launchd and the engine copy do not agree",
+        )
+        .fix(inv.cmd("install")),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -226,5 +278,38 @@ mod tests {
             both.contains("dzc uninstall --delete-data")
                 && both.contains("Doze is installed here too")
         );
+    }
+}
+
+#[cfg(test)]
+mod doctor_tests {
+    use super::*;
+    use crate::doctor::State;
+
+    #[test]
+    fn the_job_row_says_what_starts_the_engine_and_the_fix() {
+        let inv = Invocation::dzc();
+        let ok = doctor_row(
+            &Job::Installed {
+                engine: "0.1.0 (abc)".into(),
+            },
+            &inv,
+        );
+        assert_eq!((ok.state, ok.fix), (State::Ok, None));
+        let waiting = doctor_row(
+            &Job::Waiting {
+                engine: "0.1.0".into(),
+                waiting: "0.2.0".into(),
+            },
+            &inv,
+        );
+        assert_eq!(waiting.state, State::Warn);
+        assert_eq!(waiting.fix.as_deref(), Some("dzc stop   then dzc install"));
+        for job in [Job::Missing, Job::Stale] {
+            let row = doctor_row(&job, &Invocation::doze());
+            // A warning: the engine row fails on its own when nothing answers.
+            assert_eq!(row.state, State::Warn);
+            assert_eq!(row.fix.as_deref(), Some("doze containers install"));
+        }
     }
 }
