@@ -151,60 +151,6 @@ fn rust_side(
     serde_json::from_str(&mask(&text.to_string(), home, dir, slug)).unwrap_or(Json::Null)
 }
 
-/// Go's default sleep was 2 minutes; doze's is 1 minute (`DEFAULT_IDLE`, the owner's call on 2026-12-07). A Go answer
-/// for a case whose sources set no `sleep` in `defaults` carries Go's default, and is read here as carrying ours; a case
-/// that sets one (two of the corpus say "2m") is compared as it is.
-fn our_default_sleep(theirs: &mut Json, sources: &Path) {
-    const GO_DEFAULT_NS: u64 = 120_000_000_000;
-    if sets_default_sleep(sources) {
-        return;
-    }
-    if let Some(v) = theirs.pointer_mut("/config/Defaults/IdleTimeout")
-        && v.as_u64() == Some(GO_DEFAULT_NS)
-    {
-        *v = json!(u64::try_from(doze_config::model::DEFAULT_IDLE.as_nanos()).unwrap());
-    }
-}
-
-/// Whether a case's sources (one `.hcl` file, or a folder's) set `sleep` or `idle_timeout` in a `defaults` block.
-fn sets_default_sleep(path: &Path) -> bool {
-    let texts: Vec<String> = if path.is_dir() {
-        std::fs::read_dir(path)
-            .unwrap()
-            .filter_map(|e| {
-                let p = e.ok()?.path();
-                if p.extension()? == "hcl" {
-                    std::fs::read_to_string(p).ok()
-                } else {
-                    None
-                }
-            })
-            .collect()
-    } else {
-        std::fs::read_to_string(path).into_iter().collect()
-    };
-    texts.iter().any(|t| {
-        let (mut depth, mut in_defaults) = (0usize, false);
-        for line in t.lines() {
-            let l = line.trim();
-            if depth == 0 && l.starts_with("defaults") && l.contains('{') {
-                in_defaults = true;
-            } else if in_defaults
-                && depth == 1
-                && (l.starts_with("sleep") || l.starts_with("idle_timeout"))
-                && l.contains('=')
-            {
-                return true;
-            }
-            depth = (depth + l.matches('{').count()).saturating_sub(l.matches('}').count());
-            if depth == 0 {
-                in_defaults = false;
-            }
-        }
-        false
-    })
-}
-
 /// One corpus: its folder of sources, Go's answers, and the slug prefix of its data folder.
 struct Corpus {
     folder: &'static str,
@@ -255,7 +201,6 @@ fn run(mode: &str, shape: bool, c: &Corpus) -> (usize, Vec<(String, Json, Json)>
         };
         let ours = rust_side(r, &h, &d, &slug);
         let mut theirs = go_side(g);
-        our_default_sleep(&mut theirs, &files.join(&id));
         if c.folder == "multi" {
             let text = theirs
                 .to_string()
