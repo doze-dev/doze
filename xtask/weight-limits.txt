@@ -20,7 +20,9 @@
 # 6,371,776 B (+116,848 B) and 225 packages (+35) on darwin/arm64. The line holds (weight.md, "The live view").
 # 2026-12-08, track S1: a stack's `container` blocks put x86_64 Linux at 9,868,608 B (+100,016 B over main's
 # 9,768,592 B, CI), 225 packages; the line moves to 9,950,000 B (weight.md, "A stack's `container` blocks").
-doze-cli 9950000 240 0
+# 2026-12-09, one password heals everything (#294): x86_64 Linux at 9,957,216 B (CI), 7,216 B over; darwin/arm64 +16,624 B
+# file, +8,804 B __text over main, packages unchanged; the line moves to 9,970,000 B (weight.md, "One password heals").
+doze-cli 9970000 240 0
 
 # doze-kafka and doze-aws: their lines and their history moved with them to doze-broker and doze-cloud (2026-12, the
 # repository split). The containers engine's, doze-containers, is in doze-containers.
