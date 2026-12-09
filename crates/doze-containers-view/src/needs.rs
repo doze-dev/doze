@@ -59,7 +59,7 @@ impl Action {
             Action::Logs(name) => Some(format!("docker logs {name}")),
             Action::Stop(name) => Some(format!("docker stop {name}")),
             Action::Start(name) => Some(format!("docker start {name}")),
-            Action::EngineLog => Some(inv.cmd("logs -n 40")),
+            Action::EngineLog => Some(inv.cmd("engine logs -n 40")),
             Action::TryAgain => Some(inv.cmd("wake")),
             Action::Dismiss => None,
         }
@@ -270,7 +270,7 @@ mod tests {
         assert_eq!(Action::TryAgain.command(&dzc).as_deref(), Some("dzc wake"));
         assert_eq!(
             Action::EngineLog.command(&Invocation::DOZE).as_deref(),
-            Some("doze containers logs -n 40")
+            Some("doze containers engine logs -n 40")
         );
         assert_eq!(Action::Dismiss.command(&dzc), None);
     }

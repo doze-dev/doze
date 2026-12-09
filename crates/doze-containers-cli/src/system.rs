@@ -70,6 +70,23 @@ impl Host for System {
         Box::new(move || flag.load(std::sync::atomic::Ordering::SeqCst))
     }
 
+    fn stdin(&self) -> Option<Box<dyn io::Read + Send>> {
+        Some(Box::new(io::stdin()))
+    }
+
+    #[cfg(unix)]
+    fn raw_terminal(&self) -> Option<Box<dyn Send>> {
+        if !self.asks {
+            return None;
+        }
+        crate::terminal::raw().map(|r| Box::new(r) as Box<dyn Send>)
+    }
+
+    #[cfg(unix)]
+    fn terminal_size(&self) -> Option<(u16, u16)> {
+        crate::terminal::size()
+    }
+
     fn privileged(&self, what: &str, script: &str) -> Result<(), Problem> {
         if !self.asks {
             return Err(root::no_terminal(what));

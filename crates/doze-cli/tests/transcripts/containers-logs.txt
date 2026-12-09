@@ -4,7 +4,7 @@
 @ file home/containers/logs/engine.log 2026-12-04T08:30:00.000Z the VM is asleep (warm window over)\n2026-12-04T08:30:30.000Z idle: exiting\n
 @ no-json
 
-$ doze containers logs
+$ doze containers engine logs
 exit 0
 stdout:
 | 2026-12-04T08:00:00.001Z doze-containersd 0.1.0: starting, pid 4100
@@ -12,12 +12,12 @@ stdout:
 | 2026-12-04T08:30:00.000Z the VM is asleep (warm window over)
 | 2026-12-04T08:30:30.000Z idle: exiting
 
-$ doze containers logs -n 1
+$ doze containers engine logs -n 1
 exit 0
 stdout:
 | 2026-12-04T08:30:30.000Z idle: exiting
 
-$ doze containers logs -o json -n 2
+$ doze containers engine logs -o json -n 2
 exit 0
 stdout:
 | {"at":"2026-12-04T08:30:00.000Z","kind":"LogLine","schema":"doze/v2","source":"engine","text":"the VM is asleep (warm window over)"}

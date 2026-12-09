@@ -1,0 +1,186 @@
+//! The containers' own verbs, as Docker's CLI spells them, so a person with only Doze (or only doze-containers) runs
+//! containers without installing Docker's: `run`, `ps`, `logs`, `exec`, `start`, `stop`, `restart`, `rm`, `pull`,
+//! `images`, `inspect`. Only the common flags; everything else is still Docker's, through its own CLI.
+
+use clap::Args;
+
+/// `run [flags] IMAGE [COMMAND…]`.
+#[derive(Debug, Args)]
+pub struct RunArgs {
+    /// Start it and print its name; do not wait for it
+    #[arg(short, long)]
+    pub detach: bool,
+    /// Keep standard input open and send it to the container
+    #[arg(short, long)]
+    pub interactive: bool,
+    /// Give it a terminal
+    #[arg(short, long)]
+    pub tty: bool,
+    /// Remove it once it exits
+    #[arg(long)]
+    pub rm: bool,
+    /// Its name (the engine picks one otherwise)
+    #[arg(long, value_name = "name")]
+    pub name: Option<String>,
+    /// Publish a port: [ip:]host:container[/udp]
+    #[arg(short, long = "publish", value_name = "port")]
+    pub publish: Vec<String>,
+    /// Set a variable: NAME=value, or NAME to pass this shell's
+    #[arg(short, long = "env", value_name = "var")]
+    pub env: Vec<String>,
+    /// Mount a volume or a folder: name:/path, /host/path:/path, or /path (add :ro to make it read-only)
+    #[arg(short, long = "volume", value_name = "mount")]
+    pub volume: Vec<String>,
+    /// A label: key=value
+    #[arg(short, long = "label", value_name = "label")]
+    pub label: Vec<String>,
+    /// The working directory inside it
+    #[arg(short, long = "workdir", value_name = "dir")]
+    pub workdir: Option<String>,
+    /// The user to run as: name, uid, or uid:gid
+    #[arg(short, long, value_name = "user")]
+    pub user: Option<String>,
+    /// Run this instead of the image's entrypoint
+    #[arg(long, value_name = "program")]
+    pub entrypoint: Option<String>,
+    /// The image
+    pub image: String,
+    /// The command and its arguments (the image's when none)
+    #[arg(
+        trailing_var_arg = true,
+        allow_hyphen_values = true,
+        value_name = "command"
+    )]
+    pub command: Vec<String>,
+}
+
+/// `ps [-a]`.
+#[derive(Debug, Args)]
+pub struct Ps {
+    /// Stopped containers too
+    #[arg(short, long)]
+    pub all: bool,
+}
+
+/// `logs [-f] [-n N] NAME`; with no name, what the engine's log was before (`engine logs`).
+#[derive(Debug, Args)]
+pub struct Logs {
+    /// Keep printing as it writes (Ctrl-C to stop)
+    #[arg(short, long)]
+    pub follow: bool,
+    /// How many lines from the end
+    #[arg(short = 'n', long, value_name = "n")]
+    pub tail: Option<usize>,
+    /// The time each line was written, in front of it
+    #[arg(short, long)]
+    pub timestamps: bool,
+    /// The container: its name, or the start of its id
+    pub container: Option<String>,
+}
+
+/// `exec [-it] NAME COMMAND…`.
+#[derive(Debug, Args)]
+pub struct ExecArgs {
+    /// Keep standard input open and send it to the command
+    #[arg(short, long)]
+    pub interactive: bool,
+    /// Give it a terminal
+    #[arg(short, long)]
+    pub tty: bool,
+    /// Set a variable: NAME=value, or NAME to pass this shell's
+    #[arg(short, long = "env", value_name = "var")]
+    pub env: Vec<String>,
+    /// The working directory inside it
+    #[arg(short, long = "workdir", value_name = "dir")]
+    pub workdir: Option<String>,
+    /// The user to run as
+    #[arg(short, long, value_name = "user")]
+    pub user: Option<String>,
+    /// The container
+    pub container: String,
+    /// The command and its arguments
+    #[arg(
+        required = true,
+        trailing_var_arg = true,
+        allow_hyphen_values = true,
+        value_name = "command"
+    )]
+    pub command: Vec<String>,
+}
+
+/// `start NAME…`; with none, what `start` was before (`engine start`).
+#[derive(Debug, Args)]
+pub struct Names {
+    /// The containers: names, or the starts of ids
+    #[arg(value_name = "container")]
+    pub names: Vec<String>,
+}
+
+/// `stop NAME…` and `restart NAME…`.
+#[derive(Debug, Args)]
+pub struct StopArgs {
+    /// Seconds to wait for it to stop before it is killed (its own setting otherwise)
+    #[arg(short = 't', long = "time", value_name = "seconds")]
+    pub time: Option<u32>,
+    /// The engine's flag, from before `stop` stopped containers: said, with `engine stop --force`
+    #[arg(long, hide = true)]
+    pub force: bool,
+    /// The containers
+    #[arg(value_name = "container")]
+    pub names: Vec<String>,
+}
+
+/// `rm [-f] [-v] NAME…`.
+#[derive(Debug, Args)]
+pub struct RmArgs {
+    /// Stop it first if it runs
+    #[arg(short, long)]
+    pub force: bool,
+    /// Its unnamed volumes go too
+    #[arg(short, long)]
+    pub volumes: bool,
+    /// The containers
+    #[arg(required = true, value_name = "container")]
+    pub names: Vec<String>,
+}
+
+/// `pull IMAGE`.
+#[derive(Debug, Args)]
+pub struct PullArgs {
+    /// The image: `nginx`, `redis:8`, `ghcr.io/owner/name:tag`
+    pub image: String,
+}
+
+/// `inspect NAME…`.
+#[derive(Debug, Args)]
+pub struct InspectArgs {
+    /// The containers
+    #[arg(required = true, value_name = "container")]
+    pub names: Vec<String>,
+}
+
+/// `engine start|stop|logs|status`: the engine itself.
+#[derive(Debug, clap::Subcommand)]
+pub enum EngineCmd {
+    /// The engine: its state, the last wake, its disk, the Docker socket (never wakes it)
+    Status(super::Watch),
+    /// Wake the engine's VM now, so the next container starts at once
+    Start,
+    /// Stop the engine: the VM, then the daemon (asks while containers are awake, unless --force)
+    Stop(super::Force),
+    /// The engine's own log: the daemon, the VM's boot, the agent (not containers' output)
+    Logs(super::EngineLogs),
+}
+
+impl EngineCmd {
+    /// The word typed after `engine`.
+    #[must_use]
+    pub fn name(&self) -> &'static str {
+        match self {
+            EngineCmd::Status(_) => "engine status",
+            EngineCmd::Start => "engine start",
+            EngineCmd::Stop(_) => "engine stop",
+            EngineCmd::Logs(_) => "engine logs",
+        }
+    }
+}

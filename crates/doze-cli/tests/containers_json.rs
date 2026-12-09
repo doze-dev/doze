@@ -29,13 +29,13 @@ const CASES: &[(&str, Option<&str>, &str, u8)] = &[
     (
         "engine-stopped",
         Some("awake"),
-        "containers stop --force -o json",
+        "containers engine stop --force -o json",
         0,
     ),
     (
         "error-containers-running",
         Some("awake"),
-        "containers stop -o json",
+        "containers engine stop -o json",
         9,
     ),
     ("disk", Some("awake"), "containers disk -o json", 0),

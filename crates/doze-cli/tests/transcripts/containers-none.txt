@@ -46,8 +46,8 @@ stderr:
 $ doze engine status
 exit 2
 stderr:
-| error[DZ0105]: there is no `doze engine`: the containers engine's commands are `doze containers …`
-|   fix: doze containers status
+| error[DZ0105]: there is no `doze engine`: the containers engine's commands are `doze containers engine …`
+|   fix: doze containers engine status
 
 $ doze containers -a status
 exit 2

@@ -169,7 +169,7 @@ fn a_failed_engine_says_why_and_what_to_do() {
             "engine   ✗ failed at boot · the data folder is not on an APFS disk",
             "         ~/.doze/containers/data is on \"Backup\" (exFAT); the engine needs APFS for its disk file",
             "fix      move it: dzc stop, move the folder, start again",
-            "log      dzc logs -n 40",
+            "log      dzc engine logs -n 40",
         ]
     );
 }
@@ -249,7 +249,7 @@ fn sleep_and_stop_ask_before_stopping_containers() {
         (p.message.as_str(), p.fix.as_deref()),
         (
             "1 container is awake; stopping the engine would stop it",
-            Some("dzc stop --force")
+            Some("dzc engine stop --force")
         )
     );
     let (lines, question) = stop_ask(StopVerb::Stop, &awake[..1]);
@@ -262,7 +262,7 @@ fn sleep_and_stop_ask_before_stopping_containers() {
         containers_awake(StopVerb::Stop, 2, &Invocation::DOZE)
             .fix
             .as_deref(),
-        Some("doze containers stop --force")
+        Some("doze containers engine stop --force")
     );
 }
 
@@ -276,7 +276,7 @@ fn a_verb_says_what_it_did() {
     let asleep = engine(VmPhase::Asleep);
     assert_eq!(
         did_line(&asleep, Did::Stopped, None, &["a".into(), "b".into()]).plain(),
-        "· the engine stopped (it starts again with the next docker command) · stopped a, b"
+        "· the engine stopped (it starts again when a container needs it) · stopped a, b"
     );
     assert_eq!(
         waking_notice(Some(410), Os::Mac),

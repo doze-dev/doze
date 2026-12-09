@@ -29,6 +29,8 @@ mod standalone;
 mod system;
 #[cfg(unix)]
 mod table;
+#[cfg(unix)]
+pub mod terminal;
 
 pub use doze_containers_view::{Invocation, Problem, problem::Code};
 pub use standalone::{command, main};
@@ -79,6 +81,19 @@ pub trait Host {
     /// cleanly: the answer says whether it was pressed.
     fn interrupt(&self) -> Box<dyn Fn() -> bool> {
         Box::new(|| false)
+    }
+    /// Standard input as bytes, for `run -i` and `exec -i`: `None` when it is not this host's to hand over.
+    fn stdin(&self) -> Option<Box<dyn io::Read + Send>> {
+        None
+    }
+    /// Puts the terminal in raw mode for `run -it` and `exec -it` (keys go to the container as typed, Ctrl-C
+    /// among them); dropping what is given back restores it. `None` when there is no terminal to change.
+    fn raw_terminal(&self) -> Option<Box<dyn Send>> {
+        None
+    }
+    /// The terminal's size, columns then rows, for a container's own terminal.
+    fn terminal_size(&self) -> Option<(u16, u16)> {
+        None
     }
     /// Runs one script as root behind one prompt; `what` says what it is for. The refusal is the host's to word
     /// (a cancelled prompt, no way to ask, the script's own failure).

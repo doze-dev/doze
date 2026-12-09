@@ -1,7 +1,12 @@
-//! The command line: the engine's noun group, the same under `dzc` and under `doze containers`. Its output is chosen
-//! with `-o` (table, plain, json), the `doze/v2` contract.
+//! The command line, the same under `dzc` and under `doze containers`: the containers' verbs (Docker's words, in
+//! [`verbs`]) and the engine's. Its output is chosen with `-o` (table, plain, json), the `doze/v2` contract.
+
+mod verbs;
 
 use clap::{Args, Subcommand, ValueEnum};
+pub use verbs::{
+    EngineCmd, ExecArgs, InspectArgs, Logs, Names, Ps, PullArgs, RmArgs, RunArgs, StopArgs,
+};
 
 /// How a command prints.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -23,7 +28,7 @@ pub enum ShellKind {
     Fish,
 }
 
-/// The list, or one of the engine's verbs.
+/// The list, or one of the verbs.
 #[derive(Debug, Args)]
 pub struct Containers {
     /// How to print: table, plain or json (doze/v2)
@@ -42,23 +47,42 @@ pub struct Containers {
     pub command: Option<ContainersCmd>,
 }
 
-/// The engine's verbs. Docker's own (`run`, `ps`, `exec`, `rm`, `pull`) stay Docker's.
+/// The verbs: the containers' own (Docker's words, so nothing else need be installed), then the engine's.
 #[derive(Debug, Subcommand)]
 pub enum ContainersCmd {
+    /// Make a container from an image and start it: attached, or with -d in the background
+    Run(Box<RunArgs>),
+    /// The list (the same as the bare command; -a includes stopped)
+    Ps(Ps),
+    /// A container's output, from its kept log (never wakes it); -f follows
+    Logs(Logs),
+    /// Run a command in a running container (a sleeping one is woken)
+    Exec(ExecArgs),
+    /// Start stopped containers, or wake sleeping ones
+    Start(Names),
+    /// Stop containers (they do not wake on a connection until started again)
+    Stop(StopArgs),
+    /// Stop containers, then start them again
+    Restart(StopArgs),
+    /// Remove containers (-f stops a running one first)
+    Rm(RmArgs),
+    /// Fetch an image, so the next run starts at once
+    Pull(PullArgs),
+    /// The images the engine holds
+    Images,
+    /// A container as the engine keeps it, as JSON
+    Inspect(InspectArgs),
+    /// The engine itself: `engine status`, `engine start`, `engine stop`, `engine logs`
+    #[command(subcommand)]
+    Engine(EngineCmd),
     /// The engine: its state, the last wake, its disk, the Docker socket (never wakes it)
     Status(Watch),
-    /// Wake the engine's VM now, so the next container starts at once
-    Start,
-    /// Stop the engine: the VM, then the daemon (asks while containers are awake, unless --force)
-    Stop(Force),
     /// Put the VM to sleep, keeping the daemon (asks while containers are awake, unless --force)
     Sleep(Force),
-    /// Wake the VM now (the same as start)
+    /// Wake the VM now, so the next container starts at once (the same as engine start)
     Wake,
     /// Check the engine and this machine for it, then run the real tests: a pull, a name lookup, a published port
     Doctor(ContainersDoctor),
-    /// The engine's own log: the daemon, the VM's boot, the agent (not containers' output)
-    Logs(EngineLogs),
     /// What the engine holds on disk, and what a clean would give back
     Disk,
     /// Give disk back: images no container uses, and volumes when named (--volumes)
@@ -71,8 +95,8 @@ pub enum ContainersCmd {
     Default(DefaultSocket),
     /// Add (or --remove) a Docker context named doze for this engine; the current context is never changed
     Context(DockerContext),
-    /// Install the engine: on a Mac a launchd job that starts it on the first docker command (no password); on
-    /// Linux its package, or under /usr/local (one password)
+    /// Install the engine: on a Mac a launchd job that starts it on first use (no password); on Linux its
+    /// package, or under /usr/local (one password)
     Install(InstallEngine),
     /// Remove the engine, keeping its images and volumes unless --delete-data
     Uninstall(UninstallEngine),
@@ -89,13 +113,22 @@ impl ContainersCmd {
     #[must_use]
     pub fn name(&self) -> &'static str {
         match self {
-            ContainersCmd::Status(_) => "status",
-            ContainersCmd::Start => "start",
+            ContainersCmd::Run(_) => "run",
+            ContainersCmd::Ps(_) => "ps",
+            ContainersCmd::Logs(_) => "logs",
+            ContainersCmd::Exec(_) => "exec",
+            ContainersCmd::Start(_) => "start",
             ContainersCmd::Stop(_) => "stop",
+            ContainersCmd::Restart(_) => "restart",
+            ContainersCmd::Rm(_) => "rm",
+            ContainersCmd::Pull(_) => "pull",
+            ContainersCmd::Images => "images",
+            ContainersCmd::Inspect(_) => "inspect",
+            ContainersCmd::Engine(e) => e.name(),
+            ContainersCmd::Status(_) => "status",
             ContainersCmd::Sleep(_) => "sleep",
             ContainersCmd::Wake => "wake",
             ContainersCmd::Doctor(_) => "doctor",
-            ContainersCmd::Logs(_) => "logs",
             ContainersCmd::Disk => "disk",
             ContainersCmd::Clean(_) => "clean",
             ContainersCmd::Env(_) => "env",

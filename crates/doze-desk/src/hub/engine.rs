@@ -189,7 +189,7 @@ impl Hub {
         }
     }
 
-    /// Runs one of the Engine page's tools (`doze containers doctor`, `doze containers logs`) as the CLI would,
+    /// Runs one of the Engine page's tools (`doze containers doctor`, `doze containers engine logs`) as the CLI would,
     /// for this program at `version`: call it off the UI thread. A fixed state runs nothing and says so.
     #[cfg(unix)]
     #[must_use]

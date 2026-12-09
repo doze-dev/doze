@@ -12,7 +12,7 @@ use std::ffi::OsString;
 #[derive(Debug, Parser)]
 #[command(
     name = "dzc",
-    about = "A container engine that sleeps when idle. Use your own docker CLI with it.",
+    about = "A container engine that sleeps when idle.",
     disable_help_subcommand = true
 )]
 struct Standalone {

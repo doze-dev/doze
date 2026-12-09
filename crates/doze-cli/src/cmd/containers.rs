@@ -31,10 +31,12 @@ pub(crate) fn help() -> String {
 /// `doze engine …`: the proposal's word, never shipped. Exit 2 with the command it is now.
 pub(crate) fn engine_word(w: &EngineWord) -> Outcome {
     let rest = w.rest.join(" ");
-    let now = format!("doze containers {rest}").trim_end().to_owned();
+    let now = format!("doze containers engine {rest}")
+        .trim_end()
+        .to_owned();
     Err(Diagnostic::new(
         ids::ENGINE_WORD,
-        "there is no `doze engine`: the containers engine's commands are `doze containers …`",
+        "there is no `doze engine`: the containers engine's commands are `doze containers engine …`",
     )
     .fix(now))
 }
@@ -98,6 +100,25 @@ impl doze_containers_cli::Host for Machine<'_> {
     }
     fn engine_pin(&self) -> Option<String> {
         Some(ENGINE_PIN.to_owned())
+    }
+    fn stdin(&self) -> Option<Box<dyn std::io::Read + Send>> {
+        self.host
+            .hands_terminal()
+            .then(|| Box::new(std::io::stdin()) as Box<dyn std::io::Read + Send>)
+    }
+    #[cfg(unix)]
+    fn raw_terminal(&self) -> Option<Box<dyn Send>> {
+        if !self.host.hands_terminal() {
+            return None;
+        }
+        doze_containers_cli::terminal::raw().map(|r| Box::new(r) as Box<dyn Send>)
+    }
+    #[cfg(unix)]
+    fn terminal_size(&self) -> Option<(u16, u16)> {
+        self.host
+            .hands_terminal()
+            .then(doze_containers_cli::terminal::size)
+            .flatten()
     }
 }
 

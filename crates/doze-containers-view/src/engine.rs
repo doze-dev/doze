@@ -138,7 +138,7 @@ pub fn status(s: &Status<'_>) -> Vec<(&'static str, Line)> {
                 out.push(("fix", Line::of(hint.clone())));
             }
         }
-        out.push(("log", Line::new().cool(s.inv.cmd("logs -n 40"))));
+        out.push(("log", Line::new().cool(s.inv.cmd("engine logs -n 40"))));
         return out;
     }
     out.push((
@@ -191,6 +191,15 @@ impl StopVerb {
         }
     }
 
+    /// As it is typed after the program: `sleep`, `engine stop`.
+    #[must_use]
+    pub const fn typed(self) -> &'static str {
+        match self {
+            StopVerb::Sleep => "sleep",
+            StopVerb::Stop => "engine stop",
+        }
+    }
+
     const fn ing(self) -> &'static str {
         match self {
             StopVerb::Sleep => "sleeping",
@@ -222,7 +231,7 @@ impl Did {
             Did::WasAwake => "was already awake",
             Did::Woke => "woke",
             Did::WasAsleep => "was already asleep",
-            Did::Stopped => "stopped (it starts again with the next docker command)",
+            Did::Stopped => "stopped (it starts again when a container needs it)",
             Did::Slept => "is asleep",
         }
     }
@@ -298,14 +307,14 @@ pub fn containers_awake(verb: StopVerb, awake: usize, inv: &Invocation) -> Probl
             them(awake)
         ),
     )
-    .fix(inv.cmd(&format!("{} --force", verb.word())))
+    .fix(inv.cmd(&format!("{} --force", verb.typed())))
 }
 
 /// The engine's own refusal of a stop (containers started meanwhile).
 #[must_use]
 pub fn stop_refused(verb: StopVerb, message: &str, inv: &Invocation) -> Problem {
     Problem::new(codes::CONTAINERS_RUNNING, message)
-        .fix(inv.cmd(&format!("{} --force", verb.word())))
+        .fix(inv.cmd(&format!("{} --force", verb.typed())))
 }
 
 /// The engine went away under a watch.

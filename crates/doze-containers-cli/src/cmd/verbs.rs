@@ -1,0 +1,302 @@
+//! The containers' verbs that answer at once: `start`, `stop`, `restart`, `rm`, `pull`, `images`, `inspect`. Each
+//! named container is acted on in turn; one that fails is said and the others still go, as Docker's do, and the run
+//! exits with the first failure's code. Starting wakes what needs waking, said as every wake is.
+
+use super::Run;
+use super::wait::{self, NOTICEABLE, millis};
+use crate::args::{Names, PullArgs, RmArgs, StopArgs};
+use crate::out::{Done, Outcome};
+use crate::place::{Conn, Place};
+use crate::render::verbs::{Acted, Images, Inspected, Pulled, Verbed};
+use doze_containers_client::control::{
+    Answer, ContainerPhase, ContainerView, EventKind, ImageView, Op, PullProgress, VmPhase,
+};
+use doze_containers_client::{ErrorCode, Fault};
+use doze_containers_view::problem::{self, Problem};
+use doze_containers_view::pull::Pull;
+use doze_containers_view::verbs::{self, Did};
+use doze_containers_view::{Invocation, Line};
+
+/// The engine's refusal of something done to `name`, said with what to do about it.
+pub(crate) fn refused(f: &Fault, name: &str, inv: &Invocation) -> Problem {
+    match f.code {
+        ErrorCode::NotFound => verbs::no_such(&f.message, inv),
+        ErrorCode::Conflict if f.message.contains("running") => {
+            verbs::rm_running(&f.message, name, inv)
+        }
+        _ => problem::fault(f),
+    }
+}
+
+fn container_of(a: Answer, op: &str) -> Result<ContainerView, Problem> {
+    match a {
+        Answer::Container(c) => Ok(*c),
+        _ => Err(problem::unexpected(op)),
+    }
+}
+
+/// One container, as the engine keeps it (never wakes anything).
+pub(crate) fn find(
+    conn: &mut Conn,
+    name: &str,
+    inv: &Invocation,
+) -> Result<ContainerView, Problem> {
+    let op = Op::ContainerInspect {
+        container: name.to_owned(),
+    };
+    match conn.try_call(op) {
+        Ok(a) => container_of(a, "container.inspect"),
+        Err(f) => Err(refused(&f, name, inv)),
+    }
+}
+
+/// Each name in turn: what was done, the notes, and the first refusal.
+struct Each {
+    acted: Vec<Acted>,
+    notes: Vec<Line>,
+    problem: Option<Problem>,
+}
+
+impl Each {
+    fn new() -> Each {
+        Each {
+            acted: Vec::new(),
+            notes: Vec::new(),
+            problem: None,
+        }
+    }
+
+    fn take(&mut self, x: &mut Run<'_, '_>, r: Result<Acted, Problem>) {
+        match r {
+            Ok(a) => self.acted.push(a),
+            Err(p) if self.problem.is_none() => self.problem = Some(p),
+            // Every refusal after the first is said as it happens; the first ends the run.
+            Err(p) => {
+                let _ = write!(x.io.err, "{}", crate::out::problem(&p, x.mode.err()));
+            }
+        }
+    }
+
+    fn done(self) -> Outcome {
+        if self.acted.is_empty() {
+            return Err(self
+                .problem
+                .unwrap_or_else(|| problem::unexpected("nothing named")));
+        }
+        Ok(Done {
+            view: crate::out::View::of(Verbed {
+                acted: self.acted,
+                notes: self.notes,
+            }),
+            problem: self.problem,
+        })
+    }
+}
+
+/// Starts (or wakes) one container, saying the wait when the VM or the container sleeps.
+fn start_one(x: &mut Run<'_, '_>, place: &Place, name: &str) -> Result<Acted, Problem> {
+    let mut conn = Conn::open(x, place)?;
+    let before = find(&mut conn, name, x.inv)?;
+    let engine = conn.status()?;
+    let asleep = before.phase == ContainerPhase::Asleep;
+    let wakes = asleep || engine.vm != VmPhase::Awake;
+    let op = Op::ContainerStart {
+        container: before.id.clone(),
+    };
+    let (answer, took) = wait::said(x, wakes, engine.wakes_in_ms, move || conn.try_call(op))?;
+    let (view, did) = match answer {
+        Ok(a) => (
+            container_of(a, "container.start")?,
+            if asleep { Did::Woke } else { Did::Started },
+        ),
+        Err(f) if f.code == ErrorCode::Unchanged => (before, Did::WasRunning),
+        Err(f) => return Err(refused(&f, name, x.inv)),
+    };
+    let took_ms = (wakes && took >= NOTICEABLE).then_some(millis(took));
+    Ok(Acted { view, did, took_ms })
+}
+
+/// `start NAME…`.
+pub(crate) fn start(x: &mut Run<'_, '_>, n: &Names) -> Outcome {
+    if n.names.is_empty() {
+        return Err(verbs::engine_verb("start", "", x.inv));
+    }
+    let place = Place::of(x.io);
+    let mut each = Each::new();
+    for name in &n.names {
+        let r = start_one(x, &place, name);
+        each.take(x, r);
+    }
+    each.done()
+}
+
+fn stop_one(
+    conn: &mut Conn,
+    name: &str,
+    time: Option<u32>,
+    inv: &Invocation,
+) -> Result<Acted, Problem> {
+    let before = find(conn, name, inv)?;
+    let op = Op::ContainerStop {
+        container: before.id.clone(),
+        grace_secs: time,
+    };
+    let (view, did) = match conn.try_call(op) {
+        Ok(a) => (container_of(a, "container.stop")?, Did::Stopped),
+        Err(f) if f.code == ErrorCode::Unchanged => (before, Did::WasStopped),
+        Err(f) => return Err(refused(&f, name, inv)),
+    };
+    Ok(Acted {
+        view,
+        did,
+        took_ms: None,
+    })
+}
+
+/// The names of `stop` and `restart`, or the engine's verb it used to be.
+fn named<'a>(verb: &str, s: &'a StopArgs, inv: &Invocation) -> Result<&'a [String], Problem> {
+    match (s.names.is_empty(), s.force) {
+        (true, force) => Err(verbs::engine_verb(
+            verb,
+            if force { " --force" } else { "" },
+            inv,
+        )),
+        (false, true) => Err(verbs::engine_flag(verb, "--force", inv)),
+        (false, false) => Ok(&s.names),
+    }
+}
+
+/// `stop NAME…`: a container a doze stack owns is stopped too, and what its stack will do is said.
+pub(crate) fn stop(x: &mut Run<'_, '_>, s: &StopArgs) -> Outcome {
+    let names = named("stop", s, x.inv)?;
+    let place = Place::of(x.io);
+    let mut conn = Conn::open(x, &place)?;
+    let mut each = Each::new();
+    for name in names {
+        let r = stop_one(&mut conn, name, s.time, x.inv);
+        if let Ok(a) = &r
+            && a.did == Did::Stopped
+            && let Some(lines) = verbs::stack_stop(&a.view)
+        {
+            each.notes.extend(lines);
+        }
+        each.take(x, r);
+    }
+    each.done()
+}
+
+/// `restart NAME…`: stopped, then started.
+pub(crate) fn restart(x: &mut Run<'_, '_>, s: &StopArgs) -> Outcome {
+    let names = named("restart", s, x.inv)?;
+    let place = Place::of(x.io);
+    let mut each = Each::new();
+    for name in names {
+        let r = Conn::open(x, &place)
+            .and_then(|mut conn| stop_one(&mut conn, name, s.time, x.inv))
+            .and_then(|_| start_one(x, &place, name))
+            .map(|mut a| {
+                a.did = Did::Restarted;
+                a
+            });
+        each.take(x, r);
+    }
+    each.done()
+}
+
+/// `rm NAME…`.
+pub(crate) fn rm(x: &mut Run<'_, '_>, r: &RmArgs) -> Outcome {
+    let place = Place::of(x.io);
+    let mut conn = Conn::open(x, &place)?;
+    let mut each = Each::new();
+    for name in &r.names {
+        let gone = find(&mut conn, name, x.inv).and_then(|view| {
+            let op = Op::ContainerRemove {
+                container: view.id.clone(),
+                force: r.force,
+                volumes: r.volumes,
+            };
+            conn.try_call(op).map_err(|f| refused(&f, name, x.inv))?;
+            Ok(view)
+        });
+        if let Ok(view) = &gone
+            && let Some(lines) = verbs::stack_rm(view)
+        {
+            each.notes.extend(lines);
+        }
+        let acted = gone.map(|view| Acted {
+            view,
+            did: Did::Removed,
+            took_ms: None,
+        });
+        each.take(x, acted);
+    }
+    each.done()
+}
+
+/// Pulls `image` on `conn`, saying how it goes on stderr (redrawn on a terminal, the last line piped).
+pub(crate) fn pull_image(
+    x: &mut Run<'_, '_>,
+    conn: &mut Conn,
+    image: &str,
+) -> Result<ImageView, Problem> {
+    let op = Op::ImagePull {
+        reference: image.to_owned(),
+        platform: None,
+    };
+    let tty = x.io.term.stderr && !x.mode.v2 && !x.mode.quiet;
+    let (mut pull, mut ready) = (Pull::default(), None);
+    let p = x.mode.err();
+    let err = &mut *x.io.err;
+    conn.0
+        .stream(op, |e| {
+            if let EventKind::Pull(step) = &e.kind {
+                pull.apply(step);
+                if tty {
+                    let _ = write!(err, "\r\x1b[K  {}", p.cmd(&pull.line()));
+                    let _ = err.flush();
+                }
+                if let PullProgress::Ready(i) = step {
+                    ready = Some(i.clone());
+                }
+            }
+            true
+        })
+        .map_err(|f| problem::fault(&f))?;
+    if tty {
+        let _ = write!(x.io.err, "\r\x1b[K");
+    }
+    ready.ok_or_else(|| problem::unexpected("image.pull"))
+}
+
+/// `pull IMAGE`.
+pub(crate) fn pull(x: &mut Run<'_, '_>, a: &PullArgs) -> Outcome {
+    let place = Place::of(x.io);
+    let mut conn = Conn::open(x, &place)?;
+    let image = pull_image(x, &mut conn, &a.image)?;
+    Ok(Done::ok(Pulled(image)))
+}
+
+/// `images`: never wakes anything.
+pub(crate) fn images(x: &mut Run<'_, '_>) -> Outcome {
+    let place = Place::of(x.io);
+    let mut conn = Conn::open(x, &place)?;
+    let items = match conn.call(Op::ImageList)? {
+        Answer::Images(i) => i,
+        _ => return Err(problem::unexpected("image.list")),
+    };
+    Ok(Done::ok(Images {
+        items,
+        now_ms: x.now_ms(),
+    }))
+}
+
+/// `inspect NAME…`: never wakes anything.
+pub(crate) fn inspect(x: &mut Run<'_, '_>, names: &[String]) -> Outcome {
+    let place = Place::of(x.io);
+    let mut conn = Conn::open(x, &place)?;
+    let mut all = Vec::new();
+    for name in names {
+        all.push(find(&mut conn, name, x.inv)?);
+    }
+    Ok(Done::ok(Inspected(all)))
+}

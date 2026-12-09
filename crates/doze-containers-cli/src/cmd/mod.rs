@@ -1,6 +1,7 @@
 //! The commands, one file per verb. Reads (the list, `status`, `disk`, `doctor --quick`) never wake the VM: they
 //! answer from the engine's stored state. Without an engine every command that needs one exits 10 with the fix.
 
+mod carry;
 mod clean;
 mod default;
 mod docker;
@@ -19,12 +20,17 @@ mod mac_first;
 mod open;
 mod pin;
 mod power;
+mod request;
+mod run;
 mod status;
+mod stream;
 mod top;
 mod uninstall;
+mod verbs;
+mod wait;
 
 use crate::Io;
-use crate::args::{Containers, ContainersCmd};
+use crate::args::{Containers, ContainersCmd, EngineCmd};
 use crate::out::{self, Mode, Outcome};
 use doze_containers_view::engine::StopVerb;
 use doze_containers_view::{Invocation, Line, problem};
@@ -86,7 +92,7 @@ pub(crate) fn dispatch(x: &mut Run<'_, '_>, c: &Containers) -> Outcome {
     }
     let outcome = verb(x, c);
     if cfg!(target_os = "macos")
-        && matches!(c.command, Some(ContainersCmd::Stop(_)))
+        && matches!(c.command, Some(ContainersCmd::Engine(EngineCmd::Stop(_))))
         && outcome.is_ok()
         && let Some(said) = mac::settle(x)
     {
@@ -99,15 +105,25 @@ fn verb(x: &mut Run<'_, '_>, c: &Containers) -> Outcome {
     match &c.command {
         None => list::run(x, c.all),
         Some(cmd) if c.all => Err(problem::all_with_a_verb(cmd.name(), x.inv)),
+        Some(ContainersCmd::Run(r)) => run::run(x, r),
+        Some(ContainersCmd::Ps(p)) => list::run(x, p.all),
+        Some(ContainersCmd::Logs(l)) => stream::logs(x, l),
+        Some(ContainersCmd::Exec(e)) => stream::exec(x, e),
+        Some(ContainersCmd::Start(n)) => verbs::start(x, n),
+        Some(ContainersCmd::Stop(s)) => verbs::stop(x, s),
+        Some(ContainersCmd::Restart(s)) => verbs::restart(x, s),
+        Some(ContainersCmd::Rm(r)) => verbs::rm(x, r),
+        Some(ContainersCmd::Pull(p)) => verbs::pull(x, p),
+        Some(ContainersCmd::Images) => verbs::images(x),
+        Some(ContainersCmd::Inspect(i)) => verbs::inspect(x, &i.names),
+        Some(ContainersCmd::Engine(e)) => engine(x, e),
         Some(ContainersCmd::Status(w)) => status::run(x, w.watch),
-        Some(ContainersCmd::Start | ContainersCmd::Wake) => power::wake(x),
-        Some(ContainersCmd::Stop(f)) => power::stop(x, f.force, StopVerb::Stop),
+        Some(ContainersCmd::Wake) => power::wake(x),
         Some(ContainersCmd::Sleep(f)) => power::stop(x, f.force, StopVerb::Sleep),
         Some(ContainersCmd::Doctor(d)) if d.docker => {
             Ok(out::Done::ok(crate::render::checks::Matrix))
         }
         Some(ContainersCmd::Doctor(d)) => doctor::run(x, d.quick),
-        Some(ContainersCmd::Logs(l)) => logs::run(x, l),
         Some(ContainersCmd::Disk) => clean::disk(x),
         Some(ContainersCmd::Clean(cl)) => clean::clean(x, cl),
         Some(ContainersCmd::Env(e)) => env::env(x, e.host),
@@ -118,6 +134,16 @@ fn verb(x: &mut Run<'_, '_>, c: &Containers) -> Outcome {
         Some(ContainersCmd::Uninstall(u)) => uninstall::uninstall(x, u),
         Some(ContainersCmd::Top) => top::run(x),
         Some(ContainersCmd::Open(o)) => open::run(x, &o.container, o.url),
+    }
+}
+
+/// `engine status|start|stop|logs`: the engine itself.
+fn engine(x: &mut Run<'_, '_>, e: &EngineCmd) -> Outcome {
+    match e {
+        EngineCmd::Status(w) => status::run(x, w.watch),
+        EngineCmd::Start => power::wake(x),
+        EngineCmd::Stop(f) => power::stop(x, f.force, StopVerb::Stop),
+        EngineCmd::Logs(l) => logs::run(x, l),
     }
 }
 

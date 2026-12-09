@@ -76,8 +76,8 @@ mod engine_ops {
     fn command_for(op: &Op) -> Result<&'static [&'static str], &'static str> {
         match op {
             Op::EngineStatus => Ok(&["containers status"]),
-            Op::EngineWake => Ok(&["containers wake", "containers start"]),
-            Op::EngineStop { .. } => Ok(&["containers stop", "containers sleep"]),
+            Op::EngineWake => Ok(&["containers wake", "containers engine start"]),
+            Op::EngineStop { .. } => Ok(&["containers engine stop", "containers sleep"]),
             Op::Events { .. } => Ok(&["containers status"]),
             Op::ContainerList => Ok(&["containers"]),
             Op::DiskUsage => Ok(&["containers disk"]),
@@ -90,23 +90,22 @@ mod engine_ops {
             }
             Op::Stats { .. } => Err("read by the live view (`top`, track C1); not a verb"),
             Op::Cancel { .. } | Op::StreamResize { .. } => Err("protocol plumbing"),
-            Op::ImagePull { .. }
-            | Op::ImageList
-            | Op::ImageRemove { .. }
-            | Op::ContainerCreate(_)
-            | Op::ContainerStart { .. }
-            | Op::ContainerStop { .. }
-            | Op::ContainerSignal { .. }
-            | Op::ContainerRemove { .. }
-            | Op::ContainerInspect { .. }
-            | Op::ContainerLogs { .. }
-            | Op::ContainerExec(_)
-            | Op::ContainerAttach { .. }
+            Op::ImagePull { .. } => Ok(&["containers pull", "containers run"]),
+            Op::ImageList => Ok(&["containers images"]),
+            Op::ContainerCreate(_) | Op::ContainerAttach { .. } => Ok(&["containers run"]),
+            Op::ContainerStart { .. } => Ok(&["containers start", "containers restart"]),
+            Op::ContainerStop { .. } => Ok(&["containers stop", "containers restart"]),
+            Op::ContainerSignal { .. } => Err("Ctrl-C during `containers run`; no verb of its own"),
+            Op::ContainerRemove { .. } => Ok(&["containers rm"]),
+            Op::ContainerInspect { .. } => Ok(&["containers inspect"]),
+            Op::ContainerLogs { .. } => Ok(&["containers logs"]),
+            Op::ContainerExec(_) => Ok(&["containers exec"]),
+            Op::ImageRemove { .. }
             | Op::VolumeCreate { .. }
             | Op::VolumeList
-            | Op::VolumeRemove { .. } => {
-                Err("Docker's verbs stay Docker's (`docker run/ps/rm/pull/…`, DESIGN §2)")
-            }
+            | Op::VolumeRemove { .. } => Err(
+                "images and volumes beyond pull and clean stay Docker's (`docker rmi`, `docker volume …`)",
+            ),
         }
     }
 
@@ -210,7 +209,9 @@ mod engine_ops {
         // And back: every `doze containers` verb is one of those, or says what it is instead.
         let extra = [
             "doctor",
-            "logs",
+            // `ps` is the list by its Docker name; `engine` is a group, whose words are checked above.
+            "ps",
+            "engine",
             "env",
             "shell-init",
             "default",
