@@ -9,6 +9,7 @@
 //! `events` and `stats` streams), none of which wakes anything.
 
 mod ask;
+pub mod filter;
 pub mod first_run;
 pub mod fixtures;
 mod home;

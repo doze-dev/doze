@@ -99,7 +99,8 @@ impl Root {
             },
             Screen::Logs(_) => Scope::Logs,
             Screen::Settings => Scope::Settings,
-            Screen::Empty(_) | Screen::Containers => Scope::Global,
+            Screen::Containers => Scope::Containers,
+            Screen::Empty(_) => Scope::Global,
         }
     }
 

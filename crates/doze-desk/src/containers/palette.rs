@@ -99,12 +99,46 @@ mod tests {
     use crate::containers::fixtures::day;
     use crate::palette::filter_rows;
 
-    /// Storyboard app-13. The board types "logs db"; the palette matches each word typed against the start of a
-    /// word of the label, and a word is what a space begins, so "db" inside "blog-db-1" is not found today.
+    /// Storyboard app-13. The board types "logs db": each word typed starts a word of the label, and a part of a
+    /// name (`db` in `blog-db-1`) counts as a word.
+    #[test]
+    fn a_container_is_found_by_a_part_of_its_name() {
+        let all = rows(&day());
+        let db = filter_rows(all.clone(), "logs db");
+        assert_eq!(db[0].label, "Logs of blog-db-1");
+        let mut by_part: Vec<String> = filter_rows(all.clone(), "db")
+            .into_iter()
+            .map(|r| r.label)
+            .collect();
+        by_part.sort();
+        assert_eq!(
+            by_part,
+            [
+                "Copy the address of blog-db-1",
+                "Logs of blog-db-1",
+                "Open blog-db-1",
+                "Shell in blog-db-1",
+                "Wake blog-db-1"
+            ]
+        );
+        // Typed as a verb, the way board 13 types it, the container answers first.
+        let asked = crate::palette::Ask {
+            current: "",
+            inst: "",
+            scope: None,
+            recent: &[],
+            cmds: &[],
+            query: "logs db",
+            now: std::time::UNIX_EPOCH,
+            extra: &all,
+        };
+        let p = crate::palette::palette(&[], &asked);
+        assert_eq!(p.sections[0].rows[0].label, "Logs of blog-db-1");
+    }
+
     #[test]
     fn a_container_is_found_by_the_verbs_a_module_answers() {
         let all = rows(&day());
-        assert!(filter_rows(all.clone(), "logs db").is_empty());
         let logs = filter_rows(all.clone(), "logs blog-db");
         assert_eq!(logs[0].label, "Logs of blog-db-1");
         assert_eq!(logs[0].note, "container · blog · asleep");
@@ -153,19 +187,6 @@ mod tests {
         let by_port = filter_rows(all.clone(), "5432");
         assert_eq!(by_port.len(), 1, "a port finds what publishes it");
         assert_eq!(by_port[0].label, "Open blog-db-1");
-        // Typed as a verb, the way board 13 types it, the container answers first.
-        let asked = crate::palette::Ask {
-            current: "",
-            inst: "",
-            scope: None,
-            recent: &[],
-            cmds: &[],
-            query: "logs blog-db",
-            now: std::time::UNIX_EPOCH,
-            extra: &all,
-        };
-        let p = crate::palette::palette(&[], &asked);
-        assert_eq!(p.sections[0].rows[0].label, "Logs of blog-db-1");
         let open = filter_rows(all, "open happy").remove(0);
         assert_eq!((open.glyph, open.tone), ("dot", "g"));
         assert!(rows(&EngineState::default()).is_empty());

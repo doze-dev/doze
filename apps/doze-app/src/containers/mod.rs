@@ -8,6 +8,7 @@
 
 mod corner;
 mod engine;
+mod keys;
 mod list;
 mod logs;
 mod page;
@@ -27,7 +28,9 @@ use gpui::{
     prelude::*, px,
 };
 
-use crate::actions::CloseOverlay;
+use crate::actions::{
+    CloseOverlay, CopyAddress, FilterRows, MoveDown, MoveUp, OpenService, RowLogs, ToggleService,
+};
 use crate::theme::tokens;
 
 /// What the tab asks of the window.
@@ -118,6 +121,10 @@ pub(crate) struct ContainersView {
     peaks: doze_desk::containers::live::Peaks,
     /// The engine's corner at the foot of the side list.
     pub(crate) vitals: doze_desk::containers::vitals::Vitals,
+    /// The list's Filter box (made when the list first shows), what is typed in it, and the row the keys are on.
+    pub(crate) filter: Option<gpui::Entity<gpui_component::input::InputState>>,
+    pub(crate) query: String,
+    pub(crate) selected: Option<String>,
     pub(crate) focus: FocusHandle,
 }
 
@@ -150,6 +157,9 @@ impl ContainersView {
             live: Vec::new(),
             peaks: doze_desk::containers::live::Peaks::default(),
             vitals: doze_desk::containers::vitals::of(&EngineState::default(), 0),
+            filter: None,
+            query: String::new(),
+            selected: None,
             focus: cx.focus_handle(),
         };
         v.refresh(cx);
@@ -177,7 +187,7 @@ impl ContainersView {
                     g.rows.retain(|r| !gone.contains(&r.name));
                 }
                 p.groups.retain(|g| !g.rows.is_empty());
-                Shown::List(p)
+                Shown::List(doze_desk::containers::filter::filtered(&p, &self.query))
             }
             Pane::Images => Shown::Images(words::images(e, now)),
             Pane::Volumes => {
@@ -235,6 +245,8 @@ impl ContainersView {
     pub(crate) fn open(&mut self, name: &str, tab: PageTab, cx: &mut Context<Self>) {
         self.pane = Pane::Containers;
         self.open = Some(name.to_owned());
+        // Back on the list, the keys are where the person left.
+        self.selected = Some(name.to_owned());
         self.tab = tab;
         self.refresh(cx);
         self.fetch(cx);
@@ -327,11 +339,13 @@ impl ContainersView {
         cx.notify();
     }
 
-    /// Esc: a question first, then a container's page back to the list.
-    fn back(&mut self, cx: &mut Context<Self>) {
+    /// Esc: a question first, then a container's page back to the list, then the list's filter.
+    fn back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.said.take().is_some() || self.open.take().is_some() {
             self.refresh(cx);
             cx.notify();
+        } else {
+            self.clear_filter(window, cx);
         }
     }
 }
@@ -341,9 +355,17 @@ impl Render for ContainersView {
         if self.tab == PageTab::Logs && self.open.is_some() {
             self.ensure_find(window, cx);
         }
+        let listing = matches!(self.shown, Shown::List(_)) && self.open.is_none();
+        if listing {
+            self.ensure_filter(window, cx);
+        }
+        let filter_on = self
+            .filter
+            .as_ref()
+            .is_some_and(|f| f.read(cx).focus_handle(cx).is_focused(window));
         let t = tokens(cx);
         let body = match self.shown.clone() {
-            Shown::List(p) => list::page(&t, self, &p, cx).into_any_element(),
+            Shown::List(p) => list::page(&t, self, &p, filter_on, cx).into_any_element(),
             Shown::Page(p) => page::page(&t, self, &p, cx).into_any_element(),
             Shown::Images(p) => shelf::images(&t, &p, cx).into_any_element(),
             Shown::Volumes(s, rows) => shelf::volumes(&t, &s, &rows, cx).into_any_element(),
@@ -356,21 +378,36 @@ impl Render for ContainersView {
             .flex()
             .size_full()
             .min_h_0()
-            .on_action(cx.listener(|v, _: &CloseOverlay, _, cx| v.back(cx)))
+            .on_action(cx.listener(|v, _: &CloseOverlay, window, cx| v.back(window, cx)))
+            .on_action(cx.listener(|v, _: &MoveUp, _, cx| v.step(-1, cx)))
+            .on_action(cx.listener(|v, _: &MoveDown, _, cx| v.step(1, cx)))
+            .on_action(cx.listener(|v, _: &FilterRows, window, cx| v.focus_filter(window, cx)))
+            .on_action(cx.listener(|v, _: &OpenService, _, cx| v.open_selected(cx)))
+            .on_action(cx.listener(|v, _: &ToggleService, _, cx| v.toggle_selected(cx)))
+            .on_action(cx.listener(|v, _: &RowLogs, _, cx| v.logs_selected(cx)))
+            .on_action(cx.listener(|v, _: &CopyAddress, _, cx| v.copy_selected(cx)))
             .child(parts::side(&t, self, cx))
             .child(
                 div()
-                    .id("containers-body")
                     .flex()
                     .flex_col()
                     .flex_1()
                     .min_w_0()
-                    .overflow_y_scroll()
-                    .px(px(32.))
-                    .py(px(24.))
-                    .gap(px(14.))
-                    .children(undo::bar(&t, self, cx))
-                    .child(body),
+                    .child(
+                        div()
+                            .id("containers-body")
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .px(px(32.))
+                            .py(px(24.))
+                            .gap(px(14.))
+                            .children(undo::bar(&t, self, cx))
+                            .child(body),
+                    )
+                    .when(listing, |d| d.child(keys::keys(&t))),
             )
     }
 }

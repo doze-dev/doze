@@ -43,7 +43,13 @@ fn state(t: &Tokens, r: &Row) -> gpui::Div {
         )
 }
 
-fn row(t: &Tokens, r: &Row, addr_w: f32, cx: &mut Context<ContainersView>) -> AnyElement {
+fn row(
+    t: &Tokens,
+    r: &Row,
+    addr_w: f32,
+    selected: bool,
+    cx: &mut Context<ContainersView>,
+) -> AnyElement {
     let (open, flip) = (r.name.clone(), r.name.clone());
     let ask = if r.on { Ask::Stop } else { Ask::Start };
     div()
@@ -56,6 +62,7 @@ fn row(t: &Tokens, r: &Row, addr_w: f32, cx: &mut Context<ContainersView>) -> An
         .border_t_1()
         .border_color(t.line)
         .cursor_pointer()
+        .when(selected, |d| d.bg(t.sel))
         .hover(|d| d.bg(t.sel))
         .on_click(cx.listener(move |v, _, _, cx| v.open(&open, PageTab::Overview, cx)))
         .child(div().w(px(10.)).flex_none().child(row_dot(t, r)))
@@ -137,7 +144,13 @@ fn cell(text: &str, w: Option<f32>, color: gpui::Hsla) -> gpui::Div {
     }
 }
 
-fn group(t: &Tokens, g: &ListGroup, addr_w: f32, cx: &mut Context<ContainersView>) -> gpui::Div {
+fn group(
+    t: &Tokens,
+    g: &ListGroup,
+    addr_w: f32,
+    selected: Option<&str>,
+    cx: &mut Context<ContainersView>,
+) -> gpui::Div {
     div()
         .flex()
         .flex_col()
@@ -167,7 +180,11 @@ fn group(t: &Tokens, g: &ListGroup, addr_w: f32, cx: &mut Context<ContainersView
                         .child(s(&g.sub)),
                 ),
         )
-        .children(g.rows.iter().map(|r| row(t, r, addr_w, cx)))
+        .children(
+            g.rows
+                .iter()
+                .map(|r| row(t, r, addr_w, selected == Some(r.name.as_str()), cx)),
+        )
 }
 
 /// The page.
@@ -175,30 +192,60 @@ pub(super) fn page(
     t: &Tokens,
     v: &ContainersView,
     p: &ListPage,
+    filter_on: bool,
     cx: &mut Context<ContainersView>,
 ) -> impl IntoElement {
+    let toggle = show_stopped(t, v, p, cx);
+    let mut right: Vec<AnyElement> = super::keys::filter_box(t, v, filter_on)
+        .filter(|_| !v.state.containers.is_empty())
+        .map(IntoElement::into_any_element)
+        .into_iter()
+        .collect();
+    page_rest(t, v, p, toggle, &mut right, cx)
+}
+
+/// Show stopped: always in its place (board app-06), so the head does not shift when something stops; quiet, and
+/// asking nothing, while there is nothing stopped to show.
+fn show_stopped(
+    t: &Tokens,
+    v: &ContainersView,
+    p: &ListPage,
+    cx: &mut Context<ContainersView>,
+) -> gpui::Stateful<gpui::Div> {
     let label = if v.all {
         "Hide stopped"
     } else {
         "Show stopped"
     };
-    let toggle = btn(
+    let any = v.all || p.hidden > 0;
+    btn(
         t,
         "ct-show-stopped",
         label,
         "",
-        Btn::Plain,
-        Some(Box::new({
+        if any { Btn::Plain } else { Btn::Quiet },
+        any.then(|| -> crate::kit::Click {
             let e = cx.entity();
-            move |_, _, cx| {
+            Box::new(move |_, _, cx| {
                 e.update(cx, |v, cx| {
                     v.all = !v.all;
                     v.refresh(cx);
                 });
-            }
-        })),
-    );
-    let mut right = Vec::new();
+            })
+        }),
+    )
+    .when(!any, |b| b.cursor_default())
+}
+
+/// The page after its head's first parts: Clear exited and Show stopped, then the groups.
+fn page_rest(
+    t: &Tokens,
+    v: &ContainersView,
+    p: &ListPage,
+    toggle: gpui::Stateful<gpui::Div>,
+    right: &mut Vec<AnyElement>,
+    cx: &mut Context<ContainersView>,
+) -> gpui::Div {
     if let Some(label) = doze_desk::containers::sheets::clear_label(&v.state) {
         let e = cx.entity();
         right.push(
@@ -219,16 +266,22 @@ pub(super) fn page(
             .into_any_element(),
         );
     }
-    if v.all || p.hidden > 0 {
+    if !v.state.containers.is_empty() {
         right.push(toggle.into_any_element());
     }
-    let mut out =
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(14.))
-            .child(parts::head(t, "Containers", &p.summary, right));
-    if p.groups.is_empty() {
+    let mut out = div().flex().flex_col().gap(px(14.)).child(parts::head(
+        t,
+        "Containers",
+        &p.summary,
+        std::mem::take(right),
+    ));
+    if p.groups.is_empty() && !v.query.trim().is_empty() {
+        out = out.child(
+            div()
+                .text_color(t.dim)
+                .child(s(&doze_desk::containers::filter::nothing(&v.query))),
+        );
+    } else if p.groups.is_empty() {
         let said = doze_containers_view::home::day_one(v.state.engine.as_ref());
         out = out
             .child(div().text_color(t.text).child(s(&said)))
@@ -238,6 +291,6 @@ pub(super) fn page(
                 t.dim,
             ));
     }
-    let addr_w = address_width(p);
-    out.children(p.groups.iter().map(|g| group(t, g, addr_w, cx)))
+    let (addr_w, selected) = (address_width(p), v.selected.as_deref());
+    out.children(p.groups.iter().map(|g| group(t, g, addr_w, selected, cx)))
 }

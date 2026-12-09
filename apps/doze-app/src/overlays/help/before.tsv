@@ -148,3 +148,12 @@ Words		not run
 Words		stopped
 Words		the switch
 Words		calls
+Containers	/	Filter
+Containers	down	Container below
+Containers	enter	Open the container
+Containers	j	Container below
+Containers	k	Container above
+Containers	l	Its logs
+Containers	space	Start or stop
+Containers	up	Container above
+Containers	y	Copy the address

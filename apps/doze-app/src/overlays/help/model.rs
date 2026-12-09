@@ -41,7 +41,7 @@ pub(crate) enum Section {
 }
 
 /// The rail, in its order: everywhere, then the pages as a person meets them, then the words.
-pub(crate) const RAIL: [Section; 12] = [
+pub(crate) const RAIL: [Section; 13] = [
     Section::Keys(Scope::Global),
     Section::Keys(Scope::Library),
     Section::Keys(Scope::Overview),
@@ -49,6 +49,7 @@ pub(crate) const RAIL: [Section; 12] = [
     Section::Keys(Scope::Logs),
     Section::Keys(Scope::Map),
     Section::Keys(Scope::Grid),
+    Section::Keys(Scope::Containers),
     Section::Keys(Scope::Console),
     Section::Keys(Scope::Settings),
     Section::Keys(Scope::Palette),
@@ -69,6 +70,7 @@ impl Section {
                 Scope::Logs => "Logs",
                 Scope::Map => "Map",
                 Scope::Grid => "Grid",
+                Scope::Containers => "Containers",
                 Scope::Console => "A module's console",
                 Scope::Settings => "Settings",
                 Scope::Palette => "⌘K",

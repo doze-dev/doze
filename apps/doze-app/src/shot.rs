@@ -360,6 +360,8 @@ fn containers_stage(
                 .find(|p| p.title().eq_ignore_ascii_case(tab))
                 .unwrap_or(Pane::Containers);
             c.show(pane, cx);
+            // The list's Filter typed (`--filter`), and the row the keys are on (`--hover NAME`).
+            c.stage_list(s.filter.as_deref(), s.hover.as_deref(), window, cx);
         }
     });
 }
