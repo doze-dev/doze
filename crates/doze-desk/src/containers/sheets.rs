@@ -152,12 +152,23 @@ pub fn sleep_engine(e: &EngineState) -> Option<Dialog> {
     ))
 }
 
-/// The exited containers, by name.
+/// The label doze's stack daemon puts on each container of a `doze.hcl` stack.
+const STACK_LABEL: &str = "dev.doze.stack";
+
+/// The stopped containers "Clear" may remove, by name: exited or made, and none of a doze stack's. A stack owns its
+/// containers (it makes each once, keeps its data beside it and wakes it), so a clean-up never takes one; removing
+/// one by name still can (2026-12-09: Clear removed shop's and post's stopped containers as leftovers).
 #[must_use]
 pub fn exited(e: &EngineState) -> Vec<String> {
+    stopped(e, false)
+}
+
+/// The stopped containers of a stack, or (`false`) of none, by name.
+fn stopped(e: &EngineState, of_a_stack: bool) -> Vec<String> {
     e.containers
         .iter()
         .filter(|c| matches!(c.phase, ContainerPhase::Exited | ContainerPhase::Created))
+        .filter(|c| c.request.labels.contains_key(STACK_LABEL) == of_a_stack)
         .map(|c| c.name.clone())
         .collect()
 }
@@ -182,9 +193,22 @@ pub fn clear_exited(e: &EngineState) -> Option<Dialog> {
             format::count(names.len(), "exited container", "exited containers")
         ),
         "They are stopped and nothing wakes them. Their volumes and images stay.",
-        vec![kv("Removes", names.join(", "), true)],
+        clear_rows(&names, &stopped(e, true)),
         Button::run(label, VERB_CLEAR, &targets),
     ))
+}
+
+/// What Clear removes, by name, and the stacks' stopped containers it leaves, so that neither is a surprise.
+fn clear_rows(removes: &[String], keeps: &[String]) -> Vec<Kv> {
+    let mut rows = vec![kv("Removes", removes.join(", "), true)];
+    if !keeps.is_empty() {
+        rows.push(kv(
+            "Keeps",
+            format!("{} (their stacks')", keeps.join(", ")),
+            true,
+        ));
+    }
+    rows
 }
 
 /// The notice for an engine at `version`, as the engine holds things now. Finding it and taking it over is track
@@ -268,6 +292,34 @@ mod tests {
         assert_eq!(clear_label(&e).as_deref(), Some("Clear 1 exited"));
         assert_eq!(d.buttons[1].targets, [e.containers[0].name.clone()]);
         assert_eq!(d.rows[0].v, e.containers[0].name);
+    }
+
+    /// The incident of 2026-12-09: a stack's stopped containers were offered as leftovers and removed.
+    #[test]
+    fn clear_never_offers_a_stack_container_and_says_it_keeps_them() {
+        let mut e = day();
+        let stack = |c: &mut doze_containers_client::control::ContainerView, s: &str| {
+            c.phase = ContainerPhase::Exited;
+            c.stack = Some(s.into());
+            c.request.labels.insert(STACK_LABEL.into(), s.into());
+        };
+        stack(&mut e.containers[1], "post");
+        assert_eq!(
+            clear_label(&e),
+            None,
+            "only a stack's are stopped: nothing to clear"
+        );
+        assert_eq!(clear_exited(&e), None);
+        e.containers[0].phase = ContainerPhase::Exited;
+        let d = clear_exited(&e).unwrap();
+        assert_eq!(clear_label(&e).as_deref(), Some("Clear 1 exited"));
+        assert_eq!(d.buttons[1].targets, [e.containers[0].name.clone()]);
+        assert_eq!(d.rows[0].v, e.containers[0].name);
+        assert_eq!(d.rows[1].k, "Keeps");
+        assert_eq!(
+            d.rows[1].v,
+            format!("{} (their stacks')", e.containers[1].name)
+        );
     }
 
     #[test]

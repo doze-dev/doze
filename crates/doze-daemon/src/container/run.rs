@@ -1,6 +1,8 @@
 //! `doze __container --socket S --container NAME --grace N`: one awake container of a stack, as the process the
 //! stack's engine runs for it. It starts the container, writes its output (stdout to stdout, stderr to stderr, so
-//! the stack's log holds it), and when asked to stop (SIGTERM) stops the container within the grace and exits 0.
+//! the stack's log holds it), and when asked to stop (SIGTERM) puts the container to sleep in the engine and exits 0:
+//! it then reads `asleep` in every list (`running` to Docker clients), as the stack says it, not `exited`. An engine
+//! older than `container.sleep` has it stopped instead, within the grace.
 //! When the container ends by itself it exits with the container's code, so the engine sees a crash as a crash.
 //!
 //! It holds one connection for its output and makes a call only at start and stop: idle, it waits in a read.
@@ -109,7 +111,7 @@ fn run(a: Args) -> Result<u8, String> {
     match rx.try_recv() {
         Ok(ended) => ended,
         Err(_) => {
-            stop_it(&a.socket, &a.container, a.grace)?;
+            sleep_it(&a.socket, &a.container, a.grace)?;
             Ok(0)
         }
     }
@@ -124,6 +126,32 @@ fn start(socket: &Path, name: &str) -> Result<(), String> {
         Err(f) if f.code == ErrorCode::Unchanged => Ok(()),
         Err(f) => Err(engine::said(&format!("starting {name}"), &f)),
     }
+}
+
+/// Asleep in the engine: its process ended, its ports kept, the next start wakes it. One asleep already, or no
+/// longer running, is left as it is; an engine that does not know the op has it stopped.
+pub(super) fn sleep_it(socket: &Path, name: &str, grace: u32) -> Result<(), String> {
+    let mut c = engine::connect(socket)?;
+    match c.call(Op::ContainerSleep {
+        container: name.to_owned(),
+    }) {
+        Ok(_) => Ok(()),
+        Err(f) if unknown_op(&f) => stop_it(socket, name, grace),
+        Err(f)
+            if matches!(
+                f.code,
+                ErrorCode::Unchanged | ErrorCode::NotFound | ErrorCode::Conflict
+            ) =>
+        {
+            Ok(())
+        }
+        Err(f) => Err(engine::said(&format!("putting {name} to sleep"), &f)),
+    }
+}
+
+/// An engine's refusal of `container.sleep` as an op it cannot read (one from before it).
+fn unknown_op(f: &doze_containers_proto::Fault) -> bool {
+    f.code == ErrorCode::Invalid && f.message.contains("container.sleep")
 }
 
 fn stop_it(socket: &Path, name: &str, grace: u32) -> Result<(), String> {
@@ -223,6 +251,30 @@ mod tests {
         );
         assert!(parse(&["--socket".into()]).is_err());
         assert!(parse(&[]).is_err());
+    }
+
+    #[test]
+    fn only_an_engine_that_cannot_read_the_op_is_asked_to_stop_instead() {
+        use doze_containers_proto::Fault;
+        let old: Result<doze_containers_proto::control::Request, Fault> =
+            doze_containers_proto::wire::decode(
+                br#"{"id":1,"op":"container.sleep","container":"c"}"#,
+            );
+        // What an engine from before the op answers, as its own decoder would have it.
+        let said = Fault::new(
+            ErrorCode::Invalid,
+            "a frame that does not parse: unknown variant `container.sleep`, expected one of …",
+        );
+        assert!(old.is_ok(), "this side reads it");
+        assert!(unknown_op(&said));
+        assert!(!unknown_op(&Fault::new(
+            ErrorCode::Invalid,
+            "the grace is too long"
+        )));
+        assert!(!unknown_op(&Fault::new(
+            ErrorCode::Conflict,
+            "container.sleep: not running"
+        )));
     }
 
     #[test]

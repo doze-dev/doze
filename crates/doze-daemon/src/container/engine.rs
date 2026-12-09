@@ -4,7 +4,7 @@
 use super::request::{SPEC_LABEL, STACK_LABEL, Want};
 use doze_containers_client::{Client, ConnectError};
 use doze_containers_proto::control::{
-    Answer, ContainerView, Create, Event, EventKind, Op, PullProgress, Sleep,
+    Answer, ContainerPhase, ContainerView, Create, Event, EventKind, Op, PullProgress, Sleep,
 };
 use doze_containers_proto::{ErrorCode, Fault};
 use doze_runspec::HostPort;
@@ -74,7 +74,7 @@ pub fn ensure(socket: &Path, want: &Want) -> Result<Prepared, String> {
             name: Some(want.container.clone()),
             image: want.image.clone(),
             request: want.request(private),
-            // doze's daemon decides when it sleeps (it stops it); the engine never does on its own.
+            // doze's daemon decides when it sleeps (`container.sleep`); the engine never does on its own.
             sleep: Sleep::Never,
             stack: Some(want.stack.clone()),
             auto_remove: false,
@@ -98,6 +98,24 @@ pub fn inspect(c: &mut Client, name: &str) -> Result<Option<ContainerView>, Stri
         Ok(_) => Err("the engine answered container.inspect with something else".into()),
         Err(f) if f.code == ErrorCode::NotFound => Ok(None),
         Err(f) => Err(said("looking for it", &f)),
+    }
+}
+
+/// Container `name` stopped if the engine has it asleep (its daemon took it out of the run, or is going): a stop
+/// of a sleeper ends nothing, it only says it is stopped and lets its ports go. One awake, stopped or gone is left.
+pub fn stop_asleep(socket: &Path, name: &str) -> Result<(), String> {
+    let mut c = connect(socket)?;
+    match inspect(&mut c, name)? {
+        Some(v) if v.phase == ContainerPhase::Asleep => {}
+        _ => return Ok(()),
+    }
+    match c.call(Op::ContainerStop {
+        container: name.to_owned(),
+        grace_secs: Some(super::STOP_GRACE_SECS),
+    }) {
+        Ok(_) => Ok(()),
+        Err(f) if matches!(f.code, ErrorCode::Unchanged | ErrorCode::NotFound) => Ok(()),
+        Err(f) => Err(said(&format!("stopping {name}"), &f)),
     }
 }
 

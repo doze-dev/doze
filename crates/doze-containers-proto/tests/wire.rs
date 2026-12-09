@@ -123,6 +123,19 @@ fn what_a_newer_peer_adds_is_ignored_and_what_is_unknown_is_refused() {
 }
 
 #[test]
+fn container_sleep_reads_as_documented() {
+    let sleep = Request {
+        id: 6,
+        op: Op::ContainerSleep {
+            container: "post-mail".into(),
+        },
+    };
+    let text = r#"{"id":6,"op":"container.sleep","container":"post-mail"}"#;
+    assert_eq!(line(&sleep), text);
+    assert_eq!(decode::<Request>(text.as_bytes()).unwrap(), sleep);
+}
+
+#[test]
 fn the_guest_protocol_reads_as_documented() {
     let freeze = guest::Request {
         id: 3,

@@ -76,11 +76,7 @@ pub struct Group {
 }
 
 fn heading(kind: &GroupKind) -> String {
-    match kind {
-        GroupKind::OnTheirOwn => kind.label().to_owned(),
-        GroupKind::Compose(n) => format!("{n} · compose"),
-        GroupKind::Stack(n) => format!("{n} · stack"),
-    }
+    kind.tag().unwrap_or_else(|| kind.label().to_owned())
 }
 
 /// What the table is made from.

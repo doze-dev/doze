@@ -119,6 +119,18 @@ pub enum Op {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         grace_secs: Option<u32>,
     },
+    /// Puts a running container to sleep now, as its sleep rule would once it was idle: its process is asked to
+    /// end (SIGTERM, then SIGKILL after 10 s), it reads `asleep` (`running` to Docker clients), its published ports
+    /// stay open, and the next use wakes it (a connection to one, `start`, `exec`, `attach`). For a client that
+    /// decides on its own when a container sleeps (doze's stack daemon, whose containers are made with
+    /// [`Sleep::Never`]). Answers [`ContainerView`] once its process has ended. `unchanged` if it is asleep
+    /// already, `conflict` if it does not run. Added to protocol 1: an older engine refuses it as an op it does
+    /// not know (`invalid`).
+    #[serde(rename = "container.sleep")]
+    ContainerSleep {
+        /// A name or an id.
+        container: String,
+    },
     /// Sends a signal. Answers nothing.
     #[serde(rename = "container.signal")]
     ContainerSignal {

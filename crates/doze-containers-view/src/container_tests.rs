@@ -146,7 +146,7 @@ fn the_list_rows_read_as_the_board_draws_them() {
                 "3000→3000",
                 "118 MB",
                 "41m",
-                "shop"
+                "shop · stack"
             ],
         ]
     );
@@ -374,4 +374,22 @@ fn groups_are_on_their_own_then_compose_projects_and_stacks() {
             ("stack:shop".to_owned(), vec!["web"]),
         ]
     );
+}
+
+/// The PROJECT cell says what a container is part of, as the live view's headings do: a doze stack and a Compose
+/// project are told apart (a Compose container also carries its project as its stack), one on its own is `-`.
+#[test]
+fn the_project_cell_tells_a_stack_from_a_compose_project() {
+    let own = container("happy_kare", ContainerPhase::Running);
+    let mut blog = container("blog-db-1", ContainerPhase::Running);
+    blog.stack = Some("blog".into());
+    blog.request
+        .labels
+        .insert(COMPOSE_PROJECT.into(), "blog".into());
+    let mut mail = container("post-mail", ContainerPhase::Asleep);
+    mail.stack = Some("post".into());
+    let cell = |c: &ContainerView| Row::of(c, NOW).cells()[7].plain();
+    assert_eq!(cell(&own), "-");
+    assert_eq!(cell(&blog), "blog · compose");
+    assert_eq!(cell(&mail), "post · stack");
 }
