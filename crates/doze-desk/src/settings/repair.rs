@@ -108,14 +108,6 @@ impl Outcome {
     }
 }
 
-fn names_step() -> Step {
-    doze_step(
-        "the .doze names, https and earlier certificates".into(),
-        None,
-        cli::words(Verb::Names),
-    )
-}
-
 fn doze_step(what: String, dir: Option<PathBuf>, args: &[&str]) -> Step {
     Step {
         what,
@@ -129,63 +121,94 @@ fn doze_step(what: String, dir: Option<PathBuf>, args: &[&str]) -> Step {
 /// The steps that put the failing parts in place (Go `repairSteps`). `link` is the `doze` to put on the `PATH`, when
 /// a terminal does not find the app's own (`DozeAt::own`).
 pub fn steps(stacks: &[StackView], parts: &[Part], link: Option<&std::path::Path>) -> Vec<Step> {
+    steps_with(stacks, parts, link, crate::library::zone_off())
+}
+
+/// [`steps`], told whether the `.doze` names are switched off.
+///
+/// One password heals everything: with the names on, every part is one `doze dns-setup`, told each stack that declares
+/// domains (`--stack`) and, when the app's doze is not on the PATH, the program to link (`--link-path`). With the names
+/// off there is no zone to set up: each stack's domains are its own `doze trust`, and the link the app's own script.
+pub fn steps_with(
+    stacks: &[StackView],
+    parts: &[Part],
+    link: Option<&std::path::Path>,
+    zone_off: bool,
+) -> Vec<Step> {
     let need = |s: &str| {
         parts
             .iter()
             .any(|p| p.section == s && (!p.ok || p.attention) && !p.fix.is_empty())
     };
+    let declaring: Vec<&StackView> = stacks
+        .iter()
+        .filter(|st| !st.dir.is_empty() && st.instances.iter().any(|v| !v.domains.is_empty()))
+        .collect();
+    let link = link.filter(|_| need("app"));
+    let domains = need("domains") && !declaring.is_empty();
     let mut out = Vec::new();
-    // One password heals everything: `doze trust` in a stack runs the whole repair with that stack's domains, and
-    // `doze dns-setup` the whole repair without; so the names are their own step only when no stack's domains are.
-    let names = need("names");
-    if need("domains") {
-        let mut any = false;
-        for st in stacks {
-            let declares = st.instances.iter().any(|v| !v.domains.is_empty());
-            if declares && !st.dir.is_empty() {
-                any = true;
-                let what = format!("{}'s domains", st.name);
-                out.push(doze_step(
-                    what,
-                    Some(PathBuf::from(&st.dir)),
-                    cli::words(Verb::Trust),
-                ));
-            }
+    if !zone_off && (need("names") || domains || link.is_some()) {
+        let mut args: Vec<String> = cli::words(Verb::Names)
+            .iter()
+            .map(|w| (*w).to_owned())
+            .collect();
+        for st in declaring.iter().filter(|_| domains) {
+            args.extend(["--stack".to_owned(), st.dir.clone()]);
         }
-        if names && !any {
-            out.push(names_step());
+        if let Some(l) = link {
+            args.extend(["--link-path".to_owned(), l.to_string_lossy().into_owned()]);
         }
-        // doze trust prunes stale routes in the same prompt; with no stack to run it in, the app prunes them itself.
-        if !any
-            && parts
-                .iter()
-                .any(|p| !p.ok && p.name.starts_with("stale route "))
-        {
-            out.push(Step {
-                what: "remove stale routes".into(),
-                dir: None,
-                args: Vec::new(),
-                script: String::new(),
-                prune: true,
-            });
-        }
-    }
-    if names && !need("domains") {
-        out.insert(0, names_step());
-    }
-    if let (true, Some(link)) = (need("app"), link) {
         out.push(Step {
-            what: "put doze on your PATH".into(),
+            what: EVERYTHING.into(),
+            dir: None,
+            args,
+            script: String::new(),
+            prune: false,
+        });
+    } else {
+        for st in declaring.iter().filter(|_| domains) {
+            out.push(doze_step(
+                format!("{}'s domains", st.name),
+                Some(PathBuf::from(&st.dir)),
+                cli::words(Verb::Trust),
+            ));
+        }
+        if let Some(l) = link {
+            out.push(link_step(l));
+        }
+    }
+    // doze trust prunes stale routes in the same prompt; with no stack to run it in, the app prunes them itself.
+    if need("domains")
+        && declaring.is_empty()
+        && parts
+            .iter()
+            .any(|p| !p.ok && p.name.starts_with("stale route "))
+    {
+        out.push(Step {
+            what: "remove stale routes".into(),
             dir: None,
             args: Vec::new(),
-            script: format!(
-                "mkdir -p /usr/local/bin\nln -sf {} {PATH_LINK}",
-                super::quote(&link.to_string_lossy())
-            ),
-            prune: false,
+            script: String::new(),
+            prune: true,
         });
     }
     out
+}
+
+/// What the one step that heals everything is called on the plan sheet.
+pub const EVERYTHING: &str = "everything doze sets up on this Mac, under one password";
+
+fn link_step(link: &std::path::Path) -> Step {
+    Step {
+        what: "put doze on your PATH".into(),
+        dir: None,
+        args: Vec::new(),
+        script: format!(
+            "mkdir -p /usr/local/bin\nln -sf {} {PATH_LINK}",
+            super::quote(&link.to_string_lossy())
+        ),
+        prune: false,
+    }
 }
 
 /// Runs the steps in order, stopping at the first that fails or is cancelled (Go `repair`). `prune` removes the stale

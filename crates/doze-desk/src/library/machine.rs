@@ -20,6 +20,9 @@ pub struct Check {
     /// What doctor puts under the line: fingerprints, dates, where. Shown under Details.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub more: Vec<String>,
+    /// Switched off on purpose (the `.doze` names with `DOZE_ZONE=off`): nothing to do and nothing working, a neutral dot.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub off: bool,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub text: String,
     /// `names`, `domains` or `app`: how Settings groups them.
@@ -86,6 +89,7 @@ pub fn parse_doctor(json: &str) -> Option<Doctor> {
                 attention,
                 fix: l.fix.filter(|_| attention).unwrap_or_default(),
                 more: l.more,
+                off: false,
                 text: l.detail,
                 section,
             })
@@ -114,7 +118,8 @@ pub fn names_off(d: &mut Doctor) {
         0,
         Check {
             name: "names".into(),
-            ok: false,
+            ok: true,
+            off: true,
             text: "switched off (DOZE_ZONE)".into(),
             section: "names",
             ..Check::default()

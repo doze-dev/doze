@@ -346,14 +346,17 @@ pub(super) fn machine_line(
             .items_center()
             .gap(px(5.))
             .overflow_hidden()
-            .child(dot(if c.ok { t.good } else { t.warn }))
+            .child(dot(crate::settings::machine::tone_of(
+                t,
+                doze_desk::settings::machine::tone(c.ok, c.attention, c.off),
+            )))
             .child(
                 div()
                     .flex_none()
                     .text_color(mix(t.text, t.dim, 50.))
                     .child(s(&c.name)),
             );
-        if !c.ok && !c.text.is_empty() {
+        if (!c.ok || c.attention) && !c.text.is_empty() {
             it = it.child(
                 div()
                     .min_w_0()

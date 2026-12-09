@@ -17,6 +17,8 @@ pub mod https;
 pub mod leftovers;
 pub mod names;
 pub mod repair;
+mod repair_parts;
+pub use repair_parts::PATH_LINK;
 
 use doze_names::setup::{Paths, Setup};
 use serde::Serialize;

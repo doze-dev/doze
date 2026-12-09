@@ -47,7 +47,7 @@ pub(crate) fn with_rest(own: Option<Plan>, rest: &Repair) -> Option<Plan> {
 
 /// The rest's lines after a run: how each of its parts came out.
 pub(crate) fn rest_said(r: &Repair, m: &Machine, ran: bool) -> Vec<String> {
-    doze_doctor::heal::report(r, m, None, ran)
+    doze_doctor::heal::report(r, m, &[], ran)
         .iter()
         .map(doze_doctor::heal::Item::line)
         .collect()

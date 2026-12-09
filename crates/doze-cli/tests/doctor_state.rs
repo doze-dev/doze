@@ -39,12 +39,17 @@ fn doctor_lists_a_set_aside_folder_look_only() {
         .filter(|c| c["name"] == "leftovers: set aside")
         .collect();
     assert_eq!(said.len(), 1, "{}", ran.stdout);
+    // The line says what it is; the folder and when it was set aside are its details.
     let detail = said[0]["detail"].as_str().unwrap();
+    let more = said[0]["more"].to_string();
+    assert!(detail.contains("safe to delete once checked"), "{detail}");
     assert!(
-        detail.contains(&aside.display().to_string())
-            && detail.contains("20261129T141500Z")
-            && detail.contains("safe to delete once checked"),
-        "{detail}"
+        !detail.contains(&aside.display().to_string()),
+        "no path in the line: {detail}"
+    );
+    assert!(
+        more.contains(&aside.display().to_string()) && more.contains("20261129T141500Z"),
+        "{more}"
     );
     assert!(
         !checks.iter().any(|c| c["name"] == "leftovers: state"),

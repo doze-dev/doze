@@ -55,14 +55,25 @@ fn in_deps(exe: &Path) -> bool {
         && in_target(exe, std::env::var_os("CARGO_TARGET_DIR"))
 }
 
-/// Whether `exe` is inside a cargo target folder: one named `target` (or `target-<something>`), or `CARGO_TARGET_DIR`.
+/// Whether `exe` is inside a cargo target folder: one named `target`, `target-<something>` or `.target` (any
+/// `.target…`), one cargo marked as its own (`CACHEDIR.TAG`, which cargo writes in every target folder whatever its
+/// name), or `CARGO_TARGET_DIR`.
+///
+/// Not by `CARGO_TARGET_DIR` alone: cargo resolves a relative one against the folder it was started in, and a test
+/// runs in its package's folder, so the same words name another place there (2026-12-09: gates run with
+/// `CARGO_TARGET_DIR=../.target/x` took every test for the real machine, and tests wrote their homes into the owner's
+/// `~/.doze/homes`).
 fn in_target(exe: &Path, target_dir: Option<std::ffi::OsString>) -> bool {
     let named = exe.components().any(|c| {
         c.as_os_str()
             .to_str()
-            .is_some_and(|s| s == "target" || s.starts_with("target-"))
+            .is_some_and(|s| s == "target" || s.starts_with("target-") || s.starts_with(".target"))
     });
     named
+        || exe
+            .ancestors()
+            .skip(1)
+            .any(|a| a.join("CACHEDIR.TAG").is_file())
         || target_dir
             .filter(|d| !d.is_empty())
             .is_some_and(|d| canonical(exe).starts_with(canonical(Path::new(&d))))
@@ -167,6 +178,27 @@ mod tests {
             Path::new("/usr/local/bin/doze"),
             Some("".into())
         ));
+    }
+
+    /// A target folder of any name is one: `.target/<name>` (a relative `CARGO_TARGET_DIR`, which the test's own folder
+    /// cannot resolve), or any folder cargo tagged. Before 2026-12-09 both read as "not a test".
+    #[test]
+    fn a_target_folder_of_any_name_is_one() {
+        let exe = Path::new("/w/.target/machine-page/debug/deps/doze_daemon-0123");
+        assert!(in_deps(exe) || in_target(exe, Some("../.target/machine-page".into())));
+        assert!(in_target(exe, Some("../.target/machine-page".into())));
+        let base = std::env::temp_dir().join(format!("doze-guard-tag-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(base.join("builds/debug/deps")).unwrap();
+        std::fs::write(
+            base.join("builds/CACHEDIR.TAG"),
+            "Signature: 8a477f597d28d172789f06886806bc55",
+        )
+        .unwrap();
+        assert!(in_target(&base.join("builds/debug/deps/x-1"), None));
+        assert!(in_target(&base.join("builds/debug/doze"), None));
+        assert!(!in_target(&base.join("elsewhere/doze"), None));
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]

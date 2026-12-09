@@ -20,21 +20,24 @@ pub fn checks(home: &Path) -> Vec<Check> {
             "leftovers: names",
             State::Warn,
             format!(
-                "{n} name{} held for processes that are gone ({}); the next doze program to start clears them",
+                "{n} name{} held for processes that are gone; the next doze program to start clears them",
                 if n == 1 { "" } else { "s" },
-                dead.join(", ")
             ),
-        ));
+        )
+        .more(dead));
     }
     for (domain, dir) in Routes::open(home).temporary() {
-        out.push(Check::new(
-            format!("leftovers: route {domain}"),
-            State::Warn,
-            format!(
-                "recorded for {dir}, a project in the temporary folder (a test or a fixture run against this home); \
-                 cd {dir} && doze trust --remove takes it away"
-            ),
-        ));
+        out.push(
+            Check::new(
+                format!("leftovers: route {domain}"),
+                State::Warn,
+                "recorded for a project in the temporary folder (a test or a fixture run against this home)",
+            )
+            .more(vec![
+                format!("project: {dir}"),
+                format!("cd {dir} && doze trust --remove takes it away"),
+            ]),
+        );
     }
     out
 }

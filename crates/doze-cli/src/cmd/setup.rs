@@ -130,8 +130,22 @@ pub(crate) fn dns_setup(ctx: &mut Ctx<'_>, a: &crate::cli::setup::DnsSetup) -> O
         )
         .fix("unset DOZE_ZONE to use .doze names, then run it again"));
     }
-    let r = repair::plan(&m, None);
-    finish(ctx, &m, r, a.dry_run, "doze dns-setup", None)
+    // The app's Fix everything names every stack whose domains want setting up, and its own doze to put on the PATH,
+    // so one password does all of it.
+    let stacks: Vec<StackDomains> = a
+        .stack
+        .iter()
+        .map(|d| StackDomains::recorded(m.home(), d))
+        .collect();
+    let stacks: Vec<&StackDomains> = stacks.iter().collect();
+    let r = repair::plan_with(
+        &m,
+        &repair::With {
+            stacks: stacks.clone(),
+            link: a.link_path.as_deref(),
+        },
+    );
+    finish(ctx, &m, r, a.dry_run, "doze dns-setup", &stacks)
 }
 
 /// `doze doctor --fix`: the names and this stack's domains, in one prompt.
@@ -140,7 +154,8 @@ pub(crate) fn fix(ctx: &mut Ctx<'_>, mode: &Mode, dry_run: bool) -> Outcome {
     let stack = project::find(&ctx.cwd, mode.config.as_deref())
         .map(|p| StackDomains::recorded(m.home(), &p.dir));
     let r = repair::plan(&m, stack.as_ref());
-    finish(ctx, &m, r, dry_run, "doze doctor --fix", stack.as_ref())
+    let stacks: Vec<&StackDomains> = stack.iter().collect();
+    finish(ctx, &m, r, dry_run, "doze doctor --fix", &stacks)
 }
 
 /// A repair with nothing to run: what was said, "nothing to do" unless a part cannot be repaired (then that is the
@@ -175,8 +190,8 @@ fn before(r: &Repair) -> (Vec<String>, Option<Diagnostic>) {
 }
 
 /// How each part came out, as lines.
-fn lines(r: &Repair, m: &Machine, stack: Option<&StackDomains>, ran: bool) -> Vec<String> {
-    heal::report(r, m, stack, ran)
+fn lines(r: &Repair, m: &Machine, stacks: &[&StackDomains], ran: bool) -> Vec<String> {
+    heal::report(r, m, stacks, ran)
         .iter()
         .map(heal::Item::line)
         .collect()
@@ -189,7 +204,7 @@ fn finish(
     mut r: Repair,
     dry_run: bool,
     applies_with: &str,
-    stack: Option<&StackDomains>,
+    stack: &[&StackDomains],
 ) -> Outcome {
     let (mut said, cannot) = before(&r);
     let Some(plan) = r.one() else {
@@ -223,20 +238,24 @@ fn finish(
         .map_err(|e| machine::failed(&e))?;
     // Routes the script wrote (the zone's included): whether the system has taken them up, and answers the stack's
     // domains now (what doze trust says after its run).
-    let domains = stack
-        .filter(|_| r.parts.iter().any(|p| p.kind == Kind::Domains))
-        .map(|s| s.domains.as_slice())
-        .unwrap_or_default();
+    let domains: Vec<String> = if r.parts.iter().any(|p| p.kind == Kind::Domains) {
+        stack
+            .iter()
+            .flat_map(|s| s.domains.iter().cloned())
+            .collect()
+    } else {
+        Vec::new()
+    };
     said.extend(crate::cmd::trust::resolved(
         ctx,
         m.home(),
-        domains,
+        &domains,
         &plan.script,
     ));
     said.extend(lines(&r, m, stack, true));
     let mut checks = doze_doctor::names::checks(m);
-    if stack.is_some() {
-        checks.extend(doze_doctor::domains::checks(m, stack));
+    for s in stack {
+        checks.extend(doze_doctor::domains::checks(m, Some(s)));
     }
     // A tick only for what is in place: a part still missing after the script is the run's problem, names or domains.
     let problem = still
