@@ -11,6 +11,15 @@ use crate::view::StackView;
 pub struct Check {
     pub name: String,
     pub ok: bool,
+    /// It works and wants a look (doctor's `warn`): an amber dot, never green, with its fix when it has one.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub attention: bool,
+    /// The command doctor names for it (a warning's tidy-up; a failure's is [`fix_of`]).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub fix: String,
+    /// What doctor puts under the line: fingerprints, dates, where. Shown under Details.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub more: Vec<String>,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub text: String,
     /// `names`, `domains` or `app`: how Settings groups them.
@@ -43,6 +52,12 @@ struct Line {
     detail: String,
     #[serde(default)]
     ok: bool,
+    #[serde(default)]
+    state: String,
+    #[serde(default)]
+    fix: Option<String>,
+    #[serde(default)]
+    more: Vec<String>,
 }
 
 // fuzz:parser fuzz_doctor
@@ -64,9 +79,13 @@ pub fn parse_doctor(json: &str) -> Option<Doctor> {
             } else {
                 return None;
             };
+            let attention = l.ok && l.state == "warn";
             Some(Check {
                 name,
                 ok: l.ok,
+                attention,
+                fix: l.fix.filter(|_| attention).unwrap_or_default(),
+                more: l.more,
                 text: l.detail,
                 section,
             })
@@ -98,6 +117,7 @@ pub fn names_off(d: &mut Doctor) {
             ok: false,
             text: "switched off (DOZE_ZONE)".into(),
             section: "names",
+            ..Check::default()
         },
     );
 }
@@ -159,6 +179,7 @@ pub fn machine(doctor: &Doctor, stacks: &[StackView]) -> Vec<Check> {
             ok: domains_ok,
             text,
             section: "",
+            ..Check::default()
         });
     }
     if !stale.is_empty() {
@@ -167,6 +188,7 @@ pub fn machine(doctor: &Doctor, stacks: &[StackView]) -> Vec<Check> {
             ok: false,
             text: format!("{} · no stack declares them", stale.join(", ")),
             section: "",
+            ..Check::default()
         });
     }
     out
@@ -186,6 +208,17 @@ mod tests {
         let d = parse_doctor(json).unwrap();
         assert_eq!(d.checks.len(), 3);
         assert_eq!(d.checks[0].section, "names");
+        let warn = r#"{"data":{"checks":[{"name":"names: earlier certificate","detail":"x","ok":true,
+            "state":"warn","fix":"doze trust --forget ab","more":["SHA-256 ab"]}]}}"#;
+        let c = &parse_doctor(warn).unwrap().checks[0];
+        assert!(
+            c.ok && c.attention,
+            "a warning wants a look and is never a green dot"
+        );
+        assert_eq!(
+            (c.fix.as_str(), c.more.len()),
+            ("doze trust --forget ab", 1)
+        );
         let line = machine(&d, &[]);
         let names: Vec<&str> = line.iter().map(|c| c.name.as_str()).collect();
         assert_eq!(names, ["network", "resolver route", "domains"]);

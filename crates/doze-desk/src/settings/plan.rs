@@ -127,7 +127,7 @@ impl Job {
     /// The sheet's title.
     pub fn title(&self) -> String {
         match self {
-            Job::Repair(_) => "Set up this machine".into(),
+            Job::Repair(_) => "Fix everything on this Mac".into(),
             Job::Clear(id) if id == "all" => "Clean up what stacks left behind".into(),
             Job::Clear(_) => "Clear a leftover".into(),
             Job::Doctor(_) => "Run doze doctor".into(),
@@ -307,7 +307,7 @@ mod tests {
                 script: "ln -sf a b".into()
             }
         );
-        assert_eq!(job.title(), "Set up this machine");
+        assert_eq!(job.title(), "Fix everything on this Mac");
         let (doctor, _) = Job::Doctor(None).plan(&cli, dir.path(), &[], true);
         assert_eq!(doctor[0].command(&cli), "doze doctor");
         assert!(!doctor[0].asks(&cli));

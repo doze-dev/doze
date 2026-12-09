@@ -25,6 +25,10 @@ pub(crate) fn start(
             admin: true,
             ..Staged::default()
         },
+        "stale-cert" | "stale-cert-details" => stale_cert(),
+        "heal-sheet" | "heal-done" => {
+            return Some(heal_sheet(root, act == "heal-done", window, cx));
+        }
         "update-new" => update("0.3.0", ""),
         "update-none" => update(crate::VERSION.trim_start_matches('v'), ""),
         "update-offline" => update("", "could not reach GitHub to check"),
@@ -41,6 +45,9 @@ pub(crate) fn start(
         s.check(true, cx);
         if act == "repairing" {
             s.repairing = true;
+        }
+        if act == "stale-cert-details" {
+            s.details = vec!["https".into(), "earlier certificate".into()];
         }
         if matches!(act, "left" | "danger" | "left-many") {
             s.scroll
@@ -66,6 +73,7 @@ fn unset(admin: bool) -> Staged {
         ok,
         text: text.into(),
         section,
+        ..Check::default()
     };
     Staged {
         doctor: Some(Doctor {
@@ -117,6 +125,106 @@ fn unset(admin: bool) -> Staged {
         ..Staged::default()
     }
 }
+
+/// A machine set up in full that still trusts an earlier doze certificate whose key is gone (the owner's Mac on
+/// 2026-12-09), as `doze --json doctor` says it; `open`: the certificates' Details shown.
+pub(crate) fn stale_cert() -> Staged {
+    let fp = "7c2742e4a8c7d1f09b3e5a6c2d8f4e1b0a9c7d5e3f2a1b0c9d8e7f6a5b4c3d2e";
+    let check = |name: &str, text: &str| Check {
+        name: name.into(),
+        ok: true,
+        text: text.into(),
+        section: "names",
+        ..Check::default()
+    };
+    Staged {
+        doctor: Some(Doctor {
+            checks: vec![
+                check("network", "the doze network daemon is running (pid 812)"),
+                check("resolver route", "/etc/resolver/doze → 127.0.0.1:5323"),
+                Check {
+                    more: vec![
+                        "certificate in use: doze local CA · Srini-MBP · 2026-11-28".into(),
+                        "valid from 2026-11-28 13:47 UTC, expires 2036-11-25".into(),
+                        "SHA-256 1f6e0c9a2b7d4e83a5c1f0d9e8b7a6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9"
+                            .into(),
+                        "trusted in the System keychain".into(),
+                    ],
+                    ..check("https", "https:// names are trusted on this machine")
+                },
+                Check {
+                    attention: true,
+                    fix: format!("doze trust --forget {fp}"),
+                    more: vec![
+                        "earlier certificate: doze local CA · Srini-MBP · 2026-11-28".into(),
+                        "valid from 2026-11-28 08:12 UTC".into(),
+                        format!("SHA-256 {fp}"),
+                        "trusted in the System keychain; no doze home on this Mac has its key"
+                            .into(),
+                    ],
+                    ..check(
+                        "earlier certificate",
+                        "An earlier doze certificate is still trusted. Its key is gone from this Mac, so nothing \
+                         uses it; remove it to tidy up.",
+                    )
+                },
+            ],
+        }),
+        at: Some(DozeAt {
+            on_path: Some("/Users/you/.local/bin/doze".into()),
+            own: None,
+        }),
+        admin: true,
+        ..Staged::default()
+    }
+}
+
+/// Fix everything's sheet for the stale-certificate machine: the plan before it runs (the whole repair `doze dns-setup
+/// --dry-run` prints, made up here), or the run's report, part by part (`done`). A shot runs nothing.
+fn heal_sheet(root: &mut Root, done: bool, window: &mut Window, cx: &mut Context<Root>) -> u64 {
+    use doze_desk::settings::Said;
+    let st = stale_cert();
+    let (Some(d), Some(at)) = (st.doctor, st.at) else {
+        return 0;
+    };
+    let parts = doze_desk::settings::machine::parts(&d, &at, crate::version());
+    let steps = doze_desk::settings::repair::steps(&[], &parts, None);
+    // The page under the sheet is the same machine's.
+    if let Some(s) = root.pages.settings.clone() {
+        s.update(cx, |s, cx| {
+            s.staged = stale_cert();
+            let at = s.section;
+            s.show(at, false, cx);
+        });
+    }
+    root.open_admin(doze_desk::settings::Job::Repair(steps), window, cx);
+    let Some(a) = root.pages.admin.clone() else {
+        return 0;
+    };
+    a.update(cx, |v, cx| {
+        crate::overlays::admin::stage(v, false, cx);
+        for s in &mut v.steps {
+            s.root = Some(HEAL_SCRIPT.into());
+        }
+        if done {
+            v.lines = vec![
+                Said::Run("doze dns-setup".into()),
+                Said::Note("waiting for the administrator's password…".into()),
+                Said::Note("macOS asks for your password in its own dialog: removing a certificate's trust".into()),
+                Said::Line("· already fine: the .doze names (network daemon, repair helper, resolver route)".into()),
+                Said::Line("· already fine: https:// for the names (the certificate in use, trusted)".into()),
+                Said::Line("✓ fixed: earlier doze certificates whose key is gone".into()),
+            ];
+            v.phase = crate::overlays::admin::Phase::Done("this machine is set up".into(), false);
+        }
+    });
+    300
+}
+
+/// What `doze dns-setup --dry-run` prints for that machine (the fingerprint shortened for the shot).
+const HEAL_SCRIPT: &str = "# remove an earlier doze certificate whose key is gone from every doze home here (doze local CA · \
+Srini-MBP · 2026-11-28, valid from 2026-11-28 08:12 UTC): stop trusting it and delete it from the System keychain
+security delete-certificate -Z '7c2742e4a8c7…' /Library/Keychains/System.keychain 2>/dev/null || true";
 
 /// What a made-up machine left behind: a daemon for a deleted folder, an orphaned engine (nine of them when `many`),
 /// a state folder, a stale route, the authority still trusted.

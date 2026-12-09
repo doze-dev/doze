@@ -3,7 +3,7 @@
 //! left behind.
 
 use doze_desk::settings::leftovers::counts;
-use doze_desk::settings::machine::{Part, banner_with, fixable, sections, to_do};
+use doze_desk::settings::machine::{banner_with, fixable, sections, to_fix};
 use gpui::{AnyElement, Context, IntoElement, div, prelude::*, px};
 
 use super::general::part_head;
@@ -56,7 +56,7 @@ pub(super) fn page(
         } else {
             repair_banner(t, v, cx)
         })
-        .child(table(t, &v.parts, cx))
+        .child(table(t, v, cx))
         .child(super::left::section(t, v, cx))
         .child(
             div()
@@ -70,10 +70,10 @@ pub(super) fn page(
 
 /// `.banner`: a dot, the line and the line under it; Repair when the app can ask for the password.
 fn repair_banner(t: &Tokens, v: &SettingsView, cx: &mut Context<SettingsView>) -> AnyElement {
-    let n = to_do(&v.parts);
     let can = v.can_admin() && fixable(&v.parts);
     let (safe, data) = v.left.as_deref().map(counts).unwrap_or_default();
     let (line, sub, warn) = banner_with(&v.parts, can || v.repairing, safe + data, safe);
+    let n = to_fix(&v.parts);
     let tone = if warn { t.warn } else { t.good };
     let mut b = div()
         .flex()
@@ -120,9 +120,9 @@ fn repair_banner(t: &Tokens, v: &SettingsView, cx: &mut Context<SettingsView>) -
         );
     if n > 0 && (can || v.repairing) {
         let label = if v.repairing {
-            "Repairing…"
+            "Fixing…"
         } else {
-            "Repair"
+            "Fix everything"
         };
         let mut r = btn(t, "repair", label, "", Btn::Primary, None);
         if !v.repairing {
@@ -143,7 +143,9 @@ fn repair_banner(t: &Tokens, v: &SettingsView, cx: &mut Context<SettingsView>) -
 }
 
 /// `.chk`: the parts by section, each with its dot, its name, what it says and, when it is not in place, Copy fix.
-fn table(t: &Tokens, parts: &[Part], cx: &mut Context<SettingsView>) -> impl IntoElement {
+fn table(t: &Tokens, v: &SettingsView, cx: &mut Context<SettingsView>) -> impl IntoElement {
+    let parts = &v.parts;
+    let can = v.can_admin();
     let mut c = chk(t);
     for (k, (section, title, note)) in sections(parts).into_iter().enumerate() {
         c = c.child(sec_row(t, title, note, k == 0));
@@ -153,7 +155,13 @@ fn table(t: &Tokens, parts: &[Part], cx: &mut Context<SettingsView>) -> impl Int
             .filter(|(_, p)| p.section == section)
         {
             let fix = p.fix.clone();
-            let el = if !p.ok && !p.fix.is_empty() {
+            let open = v.details.contains(&p.name);
+            let el = if p.attention && !p.fix.is_empty() && can {
+                // Remove is Fix everything: one password, and the sheet shows the whole plan first.
+                btn(t, ("remove", i), "Remove", "", Btn::Plain, None)
+                    .on_click(cx.listener(|v: &mut SettingsView, _, _, cx| v.repair(cx)))
+                    .into_any_element()
+            } else if (!p.ok || p.attention) && !p.fix.is_empty() {
                 copy_link(t, ("fix", i), "Copy fix")
                     .on_click(cx.listener(move |_, _, _, cx| {
                         cx.write_to_clipboard(gpui::ClipboardItem::new_string(fix.clone()));
@@ -166,16 +174,55 @@ fn table(t: &Tokens, parts: &[Part], cx: &mut Context<SettingsView>) -> impl Int
             } else {
                 div().into_any_element()
             };
-            c = c.child(row(
-                t,
-                (if p.ok { t.good } else { t.warn }, false),
-                &p.name,
-                &p.text,
-                el,
-            ));
+            // A green dot means there is nothing to do; a part that wants a look is amber; a missing one red.
+            let tone = match (p.ok, p.attention) {
+                (true, false) => t.good,
+                (true, true) => t.warn,
+                (false, _) => t.bad,
+            };
+            let mut r = row(t, (tone, false), &p.name, &p.text, el);
+            if !p.more.is_empty() {
+                let name = p.name.clone();
+                r = r.child(
+                    copy_link(
+                        t,
+                        ("details", i),
+                        if open { "Hide details" } else { "Details" },
+                    )
+                    .on_click(cx.listener(
+                        move |v: &mut SettingsView, _, _, cx| {
+                            if let Some(at) = v.details.iter().position(|d| *d == name) {
+                                v.details.remove(at);
+                            } else {
+                                v.details.push(name.clone());
+                            }
+                            cx.notify();
+                        },
+                    )),
+                );
+            }
+            c = c.child(r);
+            if open {
+                c = c.child(details(t, &p.more));
+            }
         }
     }
     c
+}
+
+/// A row's details, under it: one line each, small and in the mono face, where fingerprints and dates belong.
+fn details(t: &Tokens, more: &[String]) -> impl IntoElement {
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(2.))
+        .pl(px(14. + 22. + 12. + 170. + 12.))
+        .pr(px(14.))
+        .pb(px(8.))
+        .mono_face()
+        .text_size(px(ty::XS))
+        .text_color(t.dim)
+        .children(more.iter().map(|l| div().child(text(l))))
 }
 
 /// `.chk`: the bordered table.

@@ -308,7 +308,7 @@ impl AdminView {
         };
         self.waiting = None;
         let at = crate::settings::doze_at(self.fixture);
-        let (said, bad) = out.words(&parts(&d, &at, crate::VERSION));
+        let (said, bad) = out.words(&parts(&d, &at, crate::version()));
         self.done(said, bad, cx);
     }
 

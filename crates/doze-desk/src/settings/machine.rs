@@ -15,9 +15,15 @@ pub struct Part {
     pub section: &'static str,
     pub name: String,
     pub ok: bool,
+    /// It works and wants a look: an amber dot, and its fix is part of Fix everything.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub attention: bool,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub text: String,
-    /// The command that puts it in place in a terminal; Repair does the same from the app.
+    /// Under Details: fingerprints, dates, where (never in the line).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub more: Vec<String>,
+    /// The command that puts it in place in a terminal; Fix everything does the same from the app.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub fix: String,
 }
@@ -75,8 +81,11 @@ pub fn parts(doctor: &Doctor, at: &DozeAt, version: &str) -> Vec<Part> {
             section: c.section,
             name: c.name.clone(),
             ok: c.ok,
+            attention: c.attention,
             text: c.text.clone(),
+            more: c.more.clone(),
             fix: match (c.ok, c.section) {
+                (true, _) if c.attention => c.fix.clone(),
                 (true, _) => String::new(),
                 (false, "names") if c.name == crate::library::HTTPS => {
                     crate::library::fix_of(c).into()
@@ -105,12 +114,23 @@ pub fn attention_parts(
             ok,
             text: text.into(),
             fix: fix.into(),
+            attention: false,
         }
     };
     let mut out: Vec<_> = doctor
         .checks
         .iter()
-        .map(|c| part(c.section, &c.name, c.ok, &c.text, crate::library::fix_of(c)))
+        .map(|c| {
+            let fix = if c.attention {
+                c.fix.as_str()
+            } else {
+                crate::library::fix_of(c)
+            };
+            crate::attention::MachinePart {
+                attention: c.attention && !c.fix.is_empty(),
+                ..part(c.section, &c.name, c.ok, &c.text, fix)
+            }
+        })
         .collect();
     let app = app_part(at, version);
     out.push(part(app.section, &app.name, app.ok, &app.text, &app.fix));
@@ -125,7 +145,9 @@ fn app_part(at: &DozeAt, version: &str) -> Part {
         ..Part::default()
     };
     match (&at.on_path, &at.own) {
-        (Some(path), None) => p.text = format!("{} · {version}", path.display()),
+        (Some(path), None) => {
+            p.text = format!("{}, the app's own doze ({version})", path.display());
+        }
         (Some(other), Some(own)) => {
             p.ok = false;
             p.text = if other == Path::new(PATH_LINK) {
@@ -157,7 +179,7 @@ pub fn sections(parts: &[Part]) -> Vec<(&'static str, &'static str, &'static str
     for p in parts {
         if !out.iter().any(|(s, _, _)| *s == p.section) {
             let (title, note) = match p.section {
-                "names" => ("names", "shared with doze-aws and doze-kafka"),
+                "names" => (".doze names", "shared with doze-cloud and doze-broker"),
                 "domains" => ("domains", "declared by stacks on this Mac"),
                 "app" => ("the app", ""),
                 other => (other, ""),
@@ -173,14 +195,31 @@ pub fn to_do(parts: &[Part]) -> usize {
     parts.iter().filter(|p| !p.ok).count()
 }
 
-/// Some part is missing and has a fix (Go `fixable`).
-pub fn fixable(parts: &[Part]) -> bool {
-    parts.iter().any(|p| !p.ok && !p.fix.is_empty())
+/// How many parts work and want a look that Fix everything tidies (an earlier certificate still trusted).
+pub fn to_tidy(parts: &[Part]) -> usize {
+    parts
+        .iter()
+        .filter(|p| p.ok && p.attention && !p.fix.is_empty())
+        .count()
 }
 
-/// The sidebar's word for Machine: "2 to do", "all good".
+/// What Fix everything puts right: the parts missing and the ones to tidy, each with a fix.
+pub fn to_fix(parts: &[Part]) -> usize {
+    parts
+        .iter()
+        .filter(|p| (!p.ok || p.attention) && !p.fix.is_empty())
+        .count()
+}
+
+/// Some part is missing or wants tidying and has a fix (Go `fixable`).
+pub fn fixable(parts: &[Part]) -> bool {
+    to_fix(parts) > 0
+}
+
+/// The sidebar's word for Machine: "2 to do", "1 to tidy", "all good".
 pub fn side_word(parts: &[Part], left: usize) -> String {
     match to_do(parts) {
+        0 if to_tidy(parts) > 0 => format!("{} to look at", to_tidy(parts)),
         0 if left > 0 => format!("{left} left behind"),
         0 => "all good".into(),
         n => format!("{n} to do"),
@@ -190,6 +229,21 @@ pub fn side_word(parts: &[Part], left: usize) -> String {
 /// The banner over the table: its line and the line under it (Go `settings.tsx`).
 pub fn banner(parts: &[Part], can_repair: bool) -> (String, String) {
     match to_do(parts) {
+        0 if to_tidy(parts) > 0 => {
+            let n = to_tidy(parts);
+            (
+                format!(
+                    "Nothing is failing. {n} thing{} a look.",
+                    if n == 1 { " wants" } else { "s want" }
+                ),
+                if can_repair {
+                    "Fix everything puts it right with anything else pending, behind one password: the same as doze doctor --fix."
+                } else {
+                    "From a terminal: doze doctor --fix, one sudo, puts it right with anything else pending."
+                }
+                .into(),
+            )
+        }
         0 => (
             "Everything is in place.".into(),
             "The same report as doze doctor.".into(),
@@ -200,7 +254,7 @@ pub fn banner(parts: &[Part], can_repair: bool) -> (String, String) {
                 if n == 1 { " is" } else { "s are" }
             ),
             if can_repair {
-                "Repair runs the same setup as doze doctor --fix, behind the system's password prompt."
+                "Fix everything runs the same setup as doze doctor --fix, behind one password, and says how each part came out."
             } else {
                 "From a terminal: doze doctor --fix, one sudo; each row's fix is the command."
             }
@@ -219,7 +273,7 @@ pub fn banner_with(
     left: usize,
     safe: usize,
 ) -> (String, String, bool) {
-    let n = to_do(parts);
+    let n = to_do(parts) + to_tidy(parts);
     if n > 0 || left == 0 {
         let (a, b) = banner(parts, can_repair);
         return (a, b, n > 0);
@@ -242,7 +296,12 @@ pub fn report(parts: &[Part]) -> String {
     parts
         .iter()
         .map(|c| {
-            let mut line = format!("{} ", if c.ok { "✓" } else { "✗" });
+            let mark = match (c.ok, c.attention) {
+                (true, false) => "✓",
+                (true, true) => "!",
+                (false, _) => "✗",
+            };
+            let mut line = format!("{mark} ");
             if !c.section.is_empty() {
                 line.push_str(&format!("{} · ", c.section));
             }
@@ -250,7 +309,7 @@ pub fn report(parts: &[Part]) -> String {
             if !c.text.is_empty() {
                 line.push_str(&format!(" · {}", c.text));
             }
-            if !c.ok && !c.fix.is_empty() {
+            if (!c.ok || c.attention) && !c.fix.is_empty() {
                 line.push_str(&format!("   fix: {}", c.fix));
             }
             line
@@ -260,170 +319,5 @@ pub fn report(parts: &[Part]) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::library::{Check, Doctor};
-
-    #[test]
-    fn needs_you_gets_the_app_part_with_its_link_command() {
-        let d = Doctor {
-            checks: vec![
-                check("names", "network", false),
-                check("domains", "route a.example", false),
-            ],
-        };
-        let at = DozeAt {
-            on_path: None,
-            own: Some(PathBuf::from("/Applications/Doze.app/Contents/MacOS/doze")),
-        };
-        let p = attention_parts(&d, &at, "v0.2.0");
-        let fixes: Vec<(&str, &str)> = p
-            .iter()
-            .map(|p| (p.section.as_str(), p.fix.as_str()))
-            .collect();
-        assert_eq!(
-            fixes,
-            [
-                ("names", "doze dns-setup"),
-                ("domains", "doze trust"),
-                (
-                    "app",
-                    "ln -sf /Applications/Doze.app/Contents/MacOS/doze /usr/local/bin/doze"
-                ),
-            ]
-        );
-        assert_eq!(
-            p[2].text,
-            "not on your PATH: a terminal and scripts cannot find doze"
-        );
-        let found = DozeAt {
-            on_path: Some(PathBuf::from(PATH_LINK)),
-            own: None,
-        };
-        let app = attention_parts(&Doctor::default(), &found, "v0.2.0");
-        assert!(app[0].ok && app[0].fix.is_empty());
-    }
-
-    /// A terminal's `doze` that is not the app's (an older one, the Go doze) is not in place: the app's is linked over
-    /// it, and nothing found on the `PATH` counts as the app's.
-    #[test]
-    fn another_doze_on_the_path_is_not_the_apps() {
-        let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-        let (bin, app) = (dir.path().join("bin"), dir.path().join("app"));
-        for d in [&bin, &app] {
-            std::fs::create_dir_all(d).unwrap_or_else(|e| panic!("{e}"));
-        }
-        std::fs::write(bin.join("doze"), "old").unwrap_or_else(|e| panic!("{e}"));
-        std::fs::write(app.join("doze-app"), "new").unwrap_or_else(|e| panic!("{e}"));
-        let own = app.join("doze-app");
-        let at = DozeAt::find(Some(bin.as_os_str()), Some(&own));
-        assert_eq!(at.on_path, Some(bin.join("doze")));
-        assert_eq!(at.own.as_deref(), Some(own.as_path()));
-        let p = app_part(&at, "v0.3.0");
-        assert!(!p.ok);
-        assert!(p.text.contains("another, older doze"), "{}", p.text);
-        assert_eq!(p.fix, format!("ln -sf {} {PATH_LINK}", own.display()));
-        #[cfg(unix)]
-        {
-            std::fs::remove_file(bin.join("doze")).unwrap_or_else(|e| panic!("{e}"));
-            std::os::unix::fs::symlink(&own, bin.join("doze")).unwrap_or_else(|e| panic!("{e}"));
-            let at = DozeAt::find(Some(bin.as_os_str()), Some(&own));
-            assert_eq!(at.own, None, "the app's own link is in place");
-            assert!(app_part(&at, "v0.3.0").ok);
-        }
-        let none = app_part(&DozeAt::default(), "v0.3.0");
-        assert!(
-            !none.ok && none.fix.is_empty(),
-            "nothing to install from elsewhere"
-        );
-    }
-
-    fn check(section: &'static str, name: &str, ok: bool) -> Check {
-        Check {
-            name: name.into(),
-            ok,
-            text: format!("{name} text"),
-            section,
-        }
-    }
-
-    #[test]
-    fn the_https_row_names_the_same_command_as_doctor() {
-        let d = Doctor {
-            checks: vec![
-                check("names", "https", false),
-                check("names", "network", false),
-            ],
-        };
-        let at = DozeAt {
-            on_path: Some(PathBuf::from(PATH_LINK)),
-            own: None,
-        };
-        let p = parts(&d, &at, "v0.2.0");
-        assert_eq!(
-            (p[0].fix.as_str(), p[1].fix.as_str()),
-            ("doze doctor --fix", "doze dns-setup")
-        );
-        let a = attention_parts(&d, &at, "v0.2.0");
-        assert_eq!(a[0].fix, "doze doctor --fix");
-    }
-
-    #[test]
-    fn each_failing_part_has_its_fix_and_the_report_says_it() {
-        let d = Doctor {
-            checks: vec![
-                check("names", "network", false),
-                check("names", "resolver route", true),
-                check("domains", "route shop.test", false),
-            ],
-        };
-        let at = DozeAt {
-            on_path: None,
-            own: Some("/x/Doze.app/Contents/MacOS/doze".into()),
-        };
-        let p = parts(&d, &at, "v0.2.0");
-        assert_eq!(p.len(), 4);
-        assert_eq!(p[0].fix, "doze dns-setup");
-        assert_eq!(p[1].fix, "");
-        assert_eq!(p[2].fix, "doze trust");
-        assert_eq!(
-            p[3].fix,
-            "ln -sf /x/Doze.app/Contents/MacOS/doze /usr/local/bin/doze"
-        );
-        assert_eq!(to_do(&p), 3);
-        assert_eq!(side_word(&p, 0), "3 to do");
-        assert!(fixable(&p));
-        assert_eq!(
-            banner(&p, true).0,
-            "3 parts are not in place. Each row below says what puts it there."
-        );
-        let r = report(&p);
-        assert!(r.starts_with(
-            "✗ names · network · network text   fix: doze dns-setup\n✓ names · resolver route"
-        ));
-        assert_eq!(
-            sections(&p).iter().map(|s| s.1).collect::<Vec<_>>(),
-            ["names", "domains", "the app"]
-        );
-    }
-
-    #[test]
-    fn all_good() {
-        let at = DozeAt {
-            on_path: Some(PATH_LINK.into()),
-            own: None,
-        };
-        let p = parts(&Doctor::default(), &at, "v0.2.0");
-        assert_eq!(p[0].text, "/usr/local/bin/doze · v0.2.0");
-        assert_eq!(side_word(&p, 0), "all good");
-        assert_eq!(side_word(&p, 3), "3 left behind");
-        assert_eq!(banner(&p, false).0, "Everything is in place.");
-        let (line, _, warn) = banner_with(&p, false, 2, 1);
-        assert_eq!(
-            line,
-            "Every part is in place, but stacks left 2 things behind."
-        );
-        assert!(warn);
-        assert_eq!(banner_with(&p, false, 0, 0).0, "Everything is in place.");
-    }
-}
+#[path = "machine_tests.rs"]
+mod tests;

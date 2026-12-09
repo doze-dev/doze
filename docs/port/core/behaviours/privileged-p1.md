@@ -57,3 +57,39 @@ More differences from Go, by design:
   `dns-setup` is not broken. Inside a project the parts fail, until doze.hcl is read (H3) and they can be limited to a
   stack that uses names, as Go did.
 - **`--rotate` with `--check` or `--dry-run`** is a usage error (Go rotated before looking).
+
+## One password heals everything (owner, 2026-12-09)
+
+The owner gave his password to `doze doctor --fix`; it updated the network helper and left a stale certificate behind,
+with a doctor line saying its removal was "coming; not in this version". Decision: **one privileged moment heals
+everything machine-level doze can see**, and no doctor line ever promises a fix that is not in the plan.
+
+- **One plan, every door.** `doze doctor --fix`, `doze dns-setup`, `doze trust` (plain and `--rotate`), `doze trust
+  --forget <sha256>` and the app's Fix everything all run `doze_doctor::repair::plan`: the `.doze` names (the network
+  daemon and repair helper, installed or updated, and the resolver route), https for the names (the certificate in use
+  made and trusted), the stack's domains when there is a stack, and **earlier certificates** (below). `--dry-run` shows
+  the whole script; the run is one script under one prompt (plus macOS's own dialog for each trust setting changed).
+  `doze trust` adds its domains part and folds the rest in (`doze-cli` `cmd/heal.rs`). The removals (`--remove`,
+  `--uninstall`) are not repairs and stay as they were.
+- **Each part says how it came out** (`doze_doctor::heal`): `✓ fixed`, `· already fine`, `– skipped (why)`, `✗ failed —
+  the one next step`. A second run plans nothing and says every part is already fine.
+- **Earlier certificates** (`doze_names::setup::forget`). A root doze made (self-issued authority, common name `doze local
+  CA …`), trusted in the System keychain, that no doze home here stands for (this home's current and rotated-out
+  roots, the person's own `~/.doze`, every home recorded in `~/.doze/homes`): its key is gone, nothing uses it. Doctor
+  says it as a warning (`names: earlier certificate`, amber, never green and never failing), the line plain and the
+  name, valid-from time and SHA-256 under Details, beside the certificate in use (`names: https` details), so the two
+  never read the same. The repair removes it: its admin and the person's trust settings by file (written under
+  `<home>/forget`, checked by its bytes, removed after the run), as the person, then the certificate by SHA-256 as
+  root. `doze trust --forget <sha256|8+ hex prefix>` refuses a root a home uses ("doze never removes it"), a
+  certificate doze did not make, and a prefix naming two; an unknown fingerprint is "nothing of it to remove" and the
+  rest of the repair runs. State table: `doze-names` `setup/forget_tests.rs` (in use kept, stale removed admin- or
+  user-trusted, none stale, several stale, a lookalike refused, idempotent), `doze-doctor` `trust_table_tests.rs` and
+  `doze-cli` `tests/trust_table.rs` (every combination of this root and another, removed once by the repair).
+- **The app.** Needs you shows one quiet item, "Doze needs to fix N things on this Mac", with Fix (one password),
+  where the app can ask; never one item or prompt per row. Settings › Machine: a green dot means nothing to do, amber
+  wants a look, red is missing; the banner's Fix everything (and a row's Remove) opens the plan sheet, which shows the
+  whole plan before anything runs and the report after. `doze trust` in a stack that declares domains heals everything
+  with them, so the names are a step of their own only when no stack's domains need setting up.
+- **Not yet in the one moment**, said so rather than promised: the app's own `PATH` link (`/usr/local/bin/doze`) is
+  the app's script under its own prompt; a second stack's domains need that stack's `doze trust`; `leftovers: …`
+  lines need no password and are cleared by Clean up or the next doze program.

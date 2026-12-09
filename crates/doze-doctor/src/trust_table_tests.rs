@@ -3,7 +3,8 @@
 //! (`doze_names::trust_store::fake`), never the real one. For each: doctor, the repair's plan and the https plan agree
 //! on whether there is work; applying the plan reaches "trusted"; planning again finds nothing (nothing is done twice:
 //! no second authority, no second add, no second dialog); no plan names another home's root; an authority is made only
-//! when there was none; and a root no home stands for is warned about, never touched.
+//! when there was none; and a root no home stands for (doze made it, its key is gone) is a warning, never a failure, which the repair
+//! removes once, while every root a home stands for is kept.
 
 use super::*;
 use crate::{Check, State, https, names};
@@ -208,7 +209,7 @@ fn https_check(m: &Machine) -> Check {
 fn orphan_checks(m: &Machine) -> Vec<Check> {
     names::checks(m)
         .into_iter()
-        .filter(|c| c.name.starts_with("names: old certificate "))
+        .filter(|c| c.name.starts_with("names: earlier certificate"))
         .collect()
 }
 
@@ -260,24 +261,33 @@ fn agree(m: &Machine, c: Case, r: &Repair, other_fp: Option<&str>) {
     );
     for o in &orphans {
         let f = other_fp.unwrap();
-        assert_eq!(o.state, State::Warn, "{label}");
-        assert!(o.ok && o.fix.is_none(), "{label}: a warning asks no repair");
+        assert_eq!(
+            o.state,
+            State::Warn,
+            "{label}: attention, never green, never failing"
+        );
+        assert!(o.ok, "{label}");
+        assert_eq!(o.fix, Some(format!("{} {f}", https::FORGET)), "{label}");
+        assert_eq!(
+            o.detail,
+            https::ORPHAN,
+            "{label}: the line carries no fingerprint"
+        );
+        let more = o.more.join("\n");
         assert!(
-            o.detail.contains(https::ORPHAN)
-                && o.detail.contains(f)
-                && o.detail.contains("doze local CA")
-                && o.detail.contains(https::FORGET),
-            "{label}: {}",
-            o.detail
+            more.contains(f) && more.contains("doze local CA") && more.contains("valid from"),
+            "{label}: {more}"
         );
     }
     if let Some(f) = other_fp {
         for p in &r.parts {
             let names_it = all_text(&p.plan).contains(f);
             // Only this home's rotated-out root, only to stop trusting it (a plan made before the authority is
-            // made cannot name it yet; the one run after does).
+            // made cannot name it yet; the one run after does), and a leftover only to remove it.
             assert!(
-                !names_it || (c.untrusts_previous() && p.kind == Kind::Https),
+                !names_it
+                    || (c.untrusts_previous() && p.kind == Kind::Https)
+                    || (c.orphan() && p.kind == Kind::Forget),
                 "{label}: {:?}",
                 p.kind
             );
@@ -316,12 +326,19 @@ fn applied(m: &Machine, c: Case, mut r: Repair, other_fp: Option<&str>) {
     if c.files != Files::Corrupt {
         assert_eq!(https_check(m).state, State::Ok, "{label}: {:?}", ran.ran);
     }
-    assert_eq!(
-        orphan_checks(m).len(),
-        usize::from(c.orphan()),
-        "{label}: never removed here"
+    assert!(
+        orphan_checks(m).is_empty(),
+        "{label}: a leftover is removed"
     );
-    if let Some(f) = other_fp.filter(|_| !c.untrusts_previous()) {
+    assert!(
+        !doze_names::setup::forget::files_dir(m.home()).exists(),
+        "{label}: the files written for the removal are gone"
+    );
+    if let Some(f) = other_fp.filter(|_| c.orphan()) {
+        let held = ran.held().iter().any(|h| h == f);
+        assert!(!ran.trusted(f) && !held, "{label}: {:?}", ran.ran);
+    }
+    if let Some(f) = other_fp.filter(|_| !c.untrusts_previous() && !c.orphan()) {
         let held = |s: &Store| s.held().iter().any(|h| h == f);
         assert_eq!(held(&ran), held(&before), "{label}");
         assert_eq!(ran.trusted(f), before.trusted(f), "{label}: {:?}", ran.ran);
@@ -330,7 +347,14 @@ fn applied(m: &Machine, c: Case, mut r: Repair, other_fp: Option<&str>) {
     assert_eq!(ran.adds, usize::from(needs_add), "{label}: {:?}", ran.ran);
     assert_eq!(
         ran.dialogs,
-        usize::from(c.https_work()) + usize::from(c.untrusts_previous()),
+        usize::from(c.https_work())
+            + usize::from(c.untrusts_previous())
+            + match c.other {
+                Other::Orphan => 1,
+                // Its admin setting is asked about first (the stand-in counts that dialog), then the person's own.
+                Other::UserOrphan => 2,
+                _ => 0,
+            },
         "{label}: {:?}",
         ran.ran
     );
@@ -347,7 +371,7 @@ fn creates(m: &Machine) -> usize {
 fn nothing_twice(m: &Machine, c: Case, was: Option<Vec<u8>>, made_before: usize) {
     let again = plan(m, None);
     assert!(
-        part(&again, Kind::Https).is_none(),
+        part(&again, Kind::Https).is_none() && part(&again, Kind::Forget).is_none(),
         "{c:?}: {:?}",
         again.parts
     );

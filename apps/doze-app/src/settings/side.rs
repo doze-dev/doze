@@ -54,7 +54,7 @@ pub(super) fn side(
         .child(item(
             t,
             on(Section::About),
-            (Section::About, crate::VERSION.to_owned(), false),
+            (Section::About, crate::version().to_owned(), false),
             cx,
         ))
         .child(div().flex_1())
@@ -66,7 +66,7 @@ pub(super) fn side(
                 .p(px(8.))
                 .text_size(px(ty::SM))
                 .text_color(t.dim)
-                .child(text(&format!("doze {}", crate::VERSION))),
+                .child(text(&format!("doze {}", crate::version()))),
         )
 }
 

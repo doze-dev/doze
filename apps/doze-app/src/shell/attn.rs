@@ -239,7 +239,9 @@ impl Root {
                     .cloned()
                     .unwrap_or_default();
                 doctor
-                    .map(|d| doze_desk::settings::machine::attention_parts(&d, &at, crate::VERSION))
+                    .map(|d| {
+                        doze_desk::settings::machine::attention_parts(&d, &at, crate::version())
+                    })
                     .unwrap_or_default()
             }
         };

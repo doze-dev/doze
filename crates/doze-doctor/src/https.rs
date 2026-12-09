@@ -17,8 +17,8 @@ pub const NAME: &str = "names: https";
 /// Where the authority stands for https.
 #[derive(Debug)]
 pub enum Https {
-    /// Trusted here: says where.
-    Trusted(String),
+    /// Trusted here: says where, and which certificate is in use.
+    Trusted(String, Box<Ca>),
     /// Made, and not trusted here.
     Untrusted(Box<Ca>),
     /// Not made yet.
@@ -34,7 +34,7 @@ impl Https {
             Err(e) => Https::Broken(e.to_string()),
             Ok(None) => Https::Missing,
             Ok(Some(ca)) => match ca_trusted(&ca) {
-                (true, where_) => Https::Trusted(where_),
+                (true, where_) => Https::Trusted(where_, Box::new(ca)),
                 (false, _) => Https::Untrusted(Box::new(ca)),
             },
         }
@@ -52,16 +52,18 @@ pub fn check(m: &Machine) -> Option<Check> {
         return None;
     }
     Some(match Https::probe(m) {
-        Https::Trusted(where_) => Check::new(NAME, State::Ok, format!("https:// names are trusted ({where_})")),
+        Https::Trusted(where_, ca) => Check::new(NAME, State::Ok, "https:// names are trusted on this machine")
+            .more(in_use(&ca, &where_)),
         Https::Untrusted(ca) => Check::new(
             NAME,
             State::Fail,
             format!(
-                "{} is not trusted here, so clients refuse https:// names — run {FIX_HTTPS} (one password)",
-                ca.common_name()
+                "the certificate in use is not trusted here, so clients refuse https:// names — run {FIX_HTTPS} \
+                 (one password)"
             ),
         )
-        .fix(FIX_HTTPS),
+        .fix(FIX_HTTPS)
+        .more(in_use(&ca, "not trusted on this machine")),
         Https::Missing => Check::new(
             NAME,
             State::Fail,
@@ -80,6 +82,17 @@ pub fn check(m: &Machine) -> Option<Check> {
     })
 }
 
+/// The details of the certificate in use: its name, when it became valid (two made the same day share a name), its
+/// fingerprint and where it is trusted.
+fn in_use(ca: &Ca, where_: &str) -> Vec<String> {
+    vec![
+        format!("certificate in use: {}", ca.common_name()),
+        format!("valid from {}, expires {}", ca.valid_from(), ca.expires()),
+        format!("SHA-256 {}", ca.fingerprint()),
+        where_.to_owned(),
+    ]
+}
+
 /// The doze roots macOS trusts that no home here stands for (macOS only; none where https does not apply).
 pub fn orphans(m: &Machine) -> Vec<doze_names::trust_store::Orphan> {
     if !applies(m) || m.setup.os != Os::Mac {
@@ -88,38 +101,51 @@ pub fn orphans(m: &Machine) -> Vec<doze_names::trust_store::Orphan> {
     doze_names::trust_store::orphaned_roots(&m.live_roots())
 }
 
-/// Doctor's line for each leftover root: a warning, not a fix. Nothing here removes one yet: a removal by hand is
-/// planned (`doze trust --forget <fingerprint>`), and until it can be proved never to touch a root a home uses, no
-/// repair does it. Anyone with its lost key could sign any name for this machine, so it is said.
+/// Doctor's line for each leftover root: a warning (works, and wants a look), never a failure, with the removal as
+/// its action: `doze trust --forget <fingerprint>` for this one, or `doze doctor --fix` for every one, which the app's
+/// Remove runs. The line says what it means; which certificate it is (its name, when it became valid, its
+/// fingerprint) is in the details, beside the one in use, so the two never read the same.
 pub fn orphan_checks(m: &Machine) -> Vec<Check> {
-    orphans(m)
+    let found = orphans(m);
+    let many = found.len() > 1;
+    found
         .iter()
-        .map(|o| {
-            let short = o.fingerprint.get(..12).unwrap_or(&o.fingerprint);
-            let cn = if o.common_name.is_empty() {
-                "a doze root".to_owned()
+        .enumerate()
+        .map(|(i, o)| {
+            let name = if many {
+                format!("{EARLIER} {}", i + 1)
             } else {
-                format!("\"{}\"", o.common_name)
+                EARLIER.to_owned()
             };
-            Check::new(
-                format!("names: old certificate {short}"),
-                State::Warn,
-                format!(
-                    "{ORPHAN}: {cn}, SHA-256 {fp}, is trusted in the System keychain and no doze home here has it — \
-                     {FORGET} {fp} will remove it (coming; not in this version); until then Keychain Access › \
-                     System can delete it",
-                    fp = o.fingerprint
-                ),
-            )
+            Check::new(format!("names: {name}"), State::Warn, ORPHAN)
+                .action(&format!("{FORGET} {}", o.fingerprint))
+                .more(vec![
+                    format!("{EARLIER}: {}", or_unnamed(&o.common_name)),
+                    format!("valid from {}", o.valid_from),
+                    format!("SHA-256 {}", o.fingerprint),
+                    "trusted in the System keychain; no doze home on this Mac has its key".into(),
+                ])
         })
         .collect()
 }
 
-/// The command that will remove a leftover root by hand (not in this version).
+fn or_unnamed(cn: &str) -> String {
+    if cn.is_empty() {
+        "a doze root".into()
+    } else {
+        cn.to_owned()
+    }
+}
+
+/// What doctor calls a leftover root.
+pub const EARLIER: &str = "earlier certificate";
+
+/// The command that removes a leftover root by hand (`doze doctor --fix` removes every one).
 pub const FORGET: &str = "doze trust --forget";
 
 /// What doctor says of a leftover root.
-pub const ORPHAN: &str = "an old doze certificate is still trusted; its key is gone";
+pub const ORPHAN: &str = "An earlier doze certificate is still trusted. Its key is gone from this Mac, so nothing \
+     uses it; remove it to tidy up.";
 
 /// The repair's part for https: the script, and whether the authority must be made before it runs. `None` when there
 /// is nothing to do or it cannot be done here (a broken authority is said by the domains' part and by the check).
@@ -129,7 +155,7 @@ pub fn plan(m: &Machine) -> Option<(Plan, bool)> {
     }
     let os = m.setup.os;
     match Https::probe(m) {
-        Https::Trusted(_) | Https::Broken(_) => None,
+        Https::Trusted(..) | Https::Broken(_) => None,
         Https::Untrusted(ca) => {
             doze_names::setup::trust::https_plan(os, m.home(), Some(&ca)).map(|p| (p, false))
         }

@@ -33,7 +33,10 @@ impl Info {
     pub(crate) fn human(&self) -> String {
         format!(
             "doze {} ({}/{}, module protocol {})\n",
-            self.version, self.os, self.arch, self.protocol
+            crate::ctx::shown_version(),
+            self.os,
+            self.arch,
+            self.protocol
         )
     }
 }

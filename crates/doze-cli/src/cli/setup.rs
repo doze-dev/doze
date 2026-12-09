@@ -96,6 +96,10 @@ pub struct Trust {
     /// Make a new certificate authority and trust it
     #[arg(long)]
     pub rotate: bool,
+    /// Remove an earlier doze certificate whose key is gone (its SHA-256, or the first 8+ characters), with the rest of
+    /// the machine's repair, under one password
+    #[arg(long, value_name = "sha256", conflicts_with_all = ["check", "remove", "rotate"])]
+    pub forget: Option<String>,
     /// Show the privileged script instead of running it
     #[arg(long, alias = "print")]
     pub dry_run: bool,

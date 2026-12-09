@@ -48,6 +48,9 @@ fn flags(a: &Trust) -> Result<(), Diagnostic> {
 /// `doze trust`.
 pub(crate) fn run_trust(ctx: &mut Ctx<'_>, mode: &Mode, a: &Trust) -> Outcome {
     flags(a)?;
+    if let Some(fp) = &a.forget {
+        return crate::cmd::heal::forget(ctx, mode, fp, a.dry_run);
+    }
     let project = crate::cmd::modules::find(ctx, mode)?;
     let m = machine::machine(ctx);
     let home = m.home().to_path_buf();
@@ -83,7 +86,9 @@ pub(crate) fn run_trust(ctx: &mut Ctx<'_>, mode: &Mode, a: &Trust) -> Outcome {
         )
         .fix(doze_doctor::FIX_ROTATE));
     }
-    let (plan, foreign) = trust_plan(m.setup.os, &req);
+    let (own, foreign) = trust_plan(m.setup.os, &req);
+    let mut rest = crate::cmd::heal::rest(&m, req.ca.is_some(), a.dry_run)?;
+    let plan = crate::cmd::heal::with_rest(own, &rest);
     said.extend(
         foreign
             .iter()
@@ -102,6 +107,7 @@ pub(crate) fn run_trust(ctx: &mut Ctx<'_>, mode: &Mode, a: &Trust) -> Outcome {
             run_then(ctx, &plan, || drop(settle(&home, &mut req)))?;
             trusted_as_you = wait_for_trust(ctx, &plan, &req);
             settle(&home, &mut req).map_err(|e| machine::failed(&e))?;
+            said.extend(crate::cmd::heal::rest_after(ctx, &mut rest, &m)?);
             said.extend(resolved(ctx, &home, &stack.domains, &plan.script));
         }
     }

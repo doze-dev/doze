@@ -116,6 +116,8 @@ pub(crate) struct SettingsView {
     pub(crate) asking: String,
     /// The kinds shown whole.
     pub(crate) whole: Vec<&'static str>,
+    /// The Machine rows whose Details are open, by name.
+    pub(crate) details: Vec<String>,
     pub(crate) update: Option<Update>,
     pub(crate) checking: bool,
     pub(crate) kept: Kept,
@@ -156,6 +158,7 @@ impl SettingsView {
             busy: String::new(),
             asking: String::new(),
             whole: Vec::new(),
+            details: Vec::new(),
             update: None,
             checking: false,
             kept: Kept::default(),
@@ -177,7 +180,7 @@ impl SettingsView {
         };
         let at = self.staged.at.clone().unwrap_or_else(|| self.at.clone());
         let next = doctor
-            .map(|d| parts(&d, &at, crate::VERSION))
+            .map(|d| parts(&d, &at, crate::version()))
             .unwrap_or_default();
         if next != self.parts {
             self.parts = next;

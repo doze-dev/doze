@@ -17,9 +17,9 @@ const IMAGE: &str = "busybox:1.37";
 /// The name a container looks up: the registry every pull needs.
 const LOOKUP: &str = "registry-1.docker.io";
 
-/// The real tests, on one connection, which names itself `doctor`: the wake they cause is said as the doctor's.
+/// The real tests, on one connection.
 pub(crate) fn live(x: &Run<'_, '_>, place: &Place) -> Vec<Check> {
-    let mut conn = match Conn::open_as(x, place, "doctor") {
+    let mut conn = match Conn::open(x, place) {
         Ok(c) => c,
         Err(d) => return vec![doctor::wake_failed(&d.message)],
     };

@@ -120,7 +120,7 @@ impl LibraryView {
                 doze_desk::settings::machine::fixable(&doze_desk::settings::machine::parts(
                     &d,
                     &at,
-                    crate::VERSION,
+                    crate::version(),
                 ))
             })
     }

@@ -125,6 +125,23 @@ pub(crate) fn sh(cmd: &mut Command) -> Result<(), String> {
     ))
 }
 
+/// The commit the workspace is at (short), with `-dirty` when its tree has changes; `None` outside a git checkout.
+fn commit() -> Option<String> {
+    let git = |args: &[&str]| {
+        Command::new("git")
+            .args(args)
+            .current_dir(root())
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
+    };
+    let sha = git(&["rev-parse", "--short=9", "HEAD"]).filter(|s| !s.is_empty())?;
+    let dirty =
+        git(&["status", "--porcelain", "--untracked-files=no"]).is_some_and(|s| !s.is_empty());
+    Some(if dirty { format!("{sha}-dirty") } else { sha })
+}
+
 /// The workspace root, wherever the task is run from.
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
@@ -142,7 +159,9 @@ fn make(o: &Opts) -> Result<PathBuf, String> {
         sh(
             Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()))
                 .args(["build", "-p", "doze-app", "--profile", &o.profile])
-                .args(o.features.iter().flat_map(|f| ["--features", f.as_str()])),
+                .args(o.features.iter().flat_map(|f| ["--features", f.as_str()]))
+                // A build that is not a release says which commit it is (`preview · <commit>`), never 0.0.0.
+                .envs(commit().map(|c| ("DOZE_COMMIT", c))),
         )?;
     }
     // Cargo's `dev` profile builds into `debug`.

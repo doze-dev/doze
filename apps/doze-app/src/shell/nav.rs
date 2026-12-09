@@ -76,7 +76,7 @@ pub(super) fn foot(hub: &doze_desk::Hub) -> String {
     let stacks = hub.stacks().len();
     format!(
         "doze {} · {stacks} {}",
-        crate::VERSION,
+        crate::version(),
         if stacks == 1 { "stack" } else { "stacks" }
     )
 }

@@ -20,7 +20,7 @@ pub(super) fn page(
     div()
         .flex()
         .flex_col()
-        .child(part_head(t, "About", &format!("doze {}", crate::VERSION)))
+        .child(part_head(t, "About", &format!("doze {}", crate::version())))
         .child(set_row(
             t,
             "doze",
@@ -29,7 +29,12 @@ pub(super) fn page(
                 .flex()
                 .flex_col()
                 .gap(px(8.))
-                .child(div().mono_face().text_color(t.bright).child(crate::VERSION))
+                .child(
+                    div()
+                        .mono_face()
+                        .text_color(t.bright)
+                        .child(crate::version()),
+                )
                 .child(update_line(t, v, cx))
                 .child(div().flex().child(btn(
                     t,

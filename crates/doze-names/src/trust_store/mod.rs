@@ -193,45 +193,75 @@ pub fn pem_fingerprint(pem: &str) -> Option<String> {
 }
 
 /// A doze root macOS trusts that no doze home here stands for (`live`: every home's [`crate::ca::home_fingerprints`]):
-/// its key went with a home that is gone, so nothing will ever use it, and while it is trusted anyone who has that key
-/// can sign any name for this machine.
+/// its key went with a home that is gone, so nothing here will ever use it, and while it is trusted anyone who has that
+/// key can sign any name for this machine.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Orphan {
     pub fingerprint: String,
     /// Its common name, which says the machine and the day it was made (`doze local CA · <host> · <date>`).
     pub common_name: String,
+    /// When it became valid, to the minute ([`crate::ca::valid_from`]): what tells two of one day apart.
+    pub valid_from: String,
     pub pem: String,
+}
+
+/// Whether a certificate is one doze made: a self-issued authority whose common name starts with doze's. Only these
+/// are ever offered for removal; a certificate that only borrows the name is never touched.
+pub fn doze_made(cert: &x509_cert::Certificate) -> bool {
+    use x509_cert::ext::pkix::BasicConstraints;
+    let tbs = cert.tbs_certificate();
+    let ca = matches!(tbs.get_extension::<BasicConstraints>(), Ok(Some((_, bc))) if bc.ca);
+    ca && tbs.subject() == tbs.issuer()
+        && crate::bundle::common_name(cert).is_some_and(|cn| cn.starts_with(CA_COMMON_NAME))
 }
 
 /// The trusted doze roots in the System keychain that no live home stands for, each once (macOS; none elsewhere).
 pub fn orphaned_roots(live: &[String]) -> Vec<Orphan> {
+    survey(live).0
+}
+
+/// The System keychain's certificates listed under doze's name that doze did not make ([`doze_made`]), by fingerprint:
+/// what `doze trust --forget` refuses.
+pub fn lookalike_roots() -> Vec<String> {
+    survey(&[]).1
+}
+
+/// The leftovers among the keychain's doze-named roots, and the fingerprints of those doze did not make.
+fn survey(live: &[String]) -> (Vec<Orphan>, Vec<String>) {
+    let (mut out, mut lookalikes): (Vec<Orphan>, Vec<String>) = (Vec::new(), Vec::new());
     if !mac_store() {
-        return Vec::new();
+        return (out, lookalikes);
     }
-    let mut out: Vec<Orphan> = Vec::new();
     for pem in mac::doze_root_pems() {
         let Some(fp) = pem_fingerprint(&pem) else {
             continue;
         };
+        let Ok(cert) =
+            <x509_cert::Certificate as x509_cert::der::DecodePem>::from_pem(pem.as_bytes())
+        else {
+            continue;
+        };
+        if !doze_made(&cert) {
+            if !lookalikes.contains(&fp) {
+                lookalikes.push(fp);
+            }
+            continue;
+        }
         if live.iter().any(|l| l.eq_ignore_ascii_case(&fp))
             || out.iter().any(|o| o.fingerprint == fp)
         {
             continue;
         }
         if mac::pem_trusted(&pem) {
-            let common_name =
-                <x509_cert::Certificate as x509_cert::der::DecodePem>::from_pem(pem.as_bytes())
-                    .ok()
-                    .and_then(|c| crate::bundle::common_name(&c))
-                    .unwrap_or_default();
             out.push(Orphan {
                 fingerprint: fp,
-                common_name,
+                common_name: crate::bundle::common_name(&cert).unwrap_or_default(),
+                valid_from: crate::ca::valid_from(&cert),
                 pem,
             });
         }
     }
-    out
+    (out, lookalikes)
 }
 
 /// A program's standard output when it succeeded.

@@ -71,7 +71,7 @@ fn doctor(sb: &Sandbox, host: &FakeHost) -> (bool, usize, String) {
     let orphans = d
         .checks
         .iter()
-        .filter(|c| c.name.starts_with("old certificate "))
+        .filter(|c| c.name.starts_with("earlier certificate"))
         .count();
     // The app's model of the repair: the names step is there whenever a names part fails.
     let at = doze_desk::settings::DozeAt::find(None, None);
@@ -81,15 +81,25 @@ fn doctor(sb: &Sandbox, host: &FakeHost) -> (bool, usize, String) {
         .iter()
         .any(|p| p.name == doze_desk::library::HTTPS && !p.ok);
     assert_eq!(failing_https, !https_ok);
-    // A leftover root is a warning: the app shows it and its Repair never acts on it.
+    // A leftover root wants a look (never a green dot), with its removal as the fix the app's Fix everything runs.
+    let earlier: Vec<_> = parts
+        .iter()
+        .filter(|p| p.name.starts_with("earlier certificate"))
+        .collect();
     assert!(
-        parts
+        earlier
             .iter()
-            .filter(|p| p.name.starts_with("old certificate "))
-            .all(|p| p.ok && p.fix.is_empty()),
+            .all(|p| p.ok && p.attention && p.fix.starts_with("doze trust --forget ")),
         "{}",
         ran.stdout
     );
+    if !earlier.is_empty() {
+        assert!(
+            steps
+                .iter()
+                .any(|s| s.args.first().is_some_and(|a| a == "dns-setup"))
+        );
+    }
     if !https_ok {
         assert!(
             steps
@@ -218,11 +228,16 @@ fn agree(c: Case, sb: &Sandbox, host: &FakeHost, other_fp: Option<&str>) {
         c.https_work(),
         "{c:?}: {dry}"
     );
-    assert!(!what.contains("old doze certificate"), "{c:?}: {what}");
+    assert_eq!(
+        what.contains("earlier doze certificate"),
+        c.orphan(),
+        "{c:?}: {what}"
+    );
     if let Some(f) = other_fp {
-        assert!(
-            !dry.to_string().contains(f),
-            "{c:?}: another root is never in a plan"
+        assert_eq!(
+            dry.to_string().contains(f),
+            c.orphan(),
+            "{c:?}: another live root is never in a plan; a leftover only to remove it"
         );
     }
 }
@@ -238,22 +253,20 @@ fn run_reaches_trusted(c: Case, sb: &Sandbox, host: &FakeHost, other_fp: Option<
         "{c:?}: {}\n{report}",
         ran.stderr
     );
-    assert_eq!(
-        orphans,
-        usize::from(c.orphan()),
-        "{c:?}: {}\n{:?}",
-        ran.stderr,
-        store.ran
-    );
+    assert_eq!(orphans, 0, "{c:?}: {}\n{:?}", ran.stderr, store.ran);
     if let Some(f) = other_fp {
-        assert!(
-            store.trusted(f) && store.held().iter().any(|h| h == f),
-            "{c:?}"
-        );
+        let kept = store.trusted(f) && store.held().iter().any(|h| h == f);
+        assert_eq!(kept, !c.orphan(), "{c:?}: {:?}", store.ran);
     }
+    assert!(
+        ran.stdout
+            .contains("earlier doze certificates whose key is gone"),
+        "{c:?}: the run says how each part came out:\n{}",
+        ran.stdout
+    );
     let needs_add = c.files == Files::None || (c.https_work() && !c.in_keychain);
     assert_eq!(store.adds, usize::from(needs_add), "{c:?}: {:?}", store.ran);
-    let dialogs = usize::from(c.https_work());
+    let dialogs = usize::from(c.https_work()) + usize::from(c.orphan());
     assert_eq!(store.dialogs, dialogs, "{c:?}: {:?}", store.ran);
     // A trust that took is never called "still not in place".
     assert!(

@@ -149,7 +149,7 @@ fn a_script_gets_plain_text_and_no_update_line() {
         .stdin(Stdio::null())
         .output()
         .unwrap();
-    assert!(String::from_utf8_lossy(&out.stdout).starts_with("doze dev ("));
+    assert!(String::from_utf8_lossy(&out.stdout).starts_with("doze preview ("));
     assert!(out.stderr.is_empty());
 }
 

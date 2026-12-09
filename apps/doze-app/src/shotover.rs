@@ -30,18 +30,7 @@ pub(crate) fn stage(root: &mut Root, window: &mut Window, cx: &mut Context<Root>
         });
     }
     if s.machine_unset {
-        let part = |section: &str, name: &str, fix: &str| doze_desk::attention::MachinePart {
-            section: section.into(),
-            name: name.into(),
-            ok: false,
-            text: String::new(),
-            fix: fix.into(),
-        };
-        root.attn.parts = Some(vec![
-            part("names", "network", "doze dns-setup"),
-            part("domains", "route dev.shop.example", "doze trust"),
-        ]);
-        root.rebuild_attention(cx);
+        machine_unset(root, cx);
     }
     match s.over.as_deref() {
         Some("bell") => root.on_bell(&crate::actions::OpenBell, window, cx),
@@ -216,4 +205,31 @@ fn containers(root: &mut Root, what: &str, window: &mut Window, cx: &mut Context
     if let Some(d) = d {
         root.containers_dialog(d, window, cx);
     }
+}
+
+/// A machine with its names and a domain not in place and an earlier certificate to tidy: Needs you's one item.
+fn machine_unset(root: &mut Root, cx: &mut Context<Root>) {
+    let part = |section: &str, name: &str, fix: &str| doze_desk::attention::MachinePart {
+        section: section.into(),
+        name: name.into(),
+        ok: false,
+        text: String::new(),
+        fix: fix.into(),
+        attention: false,
+    };
+    root.attn.parts = Some(vec![
+        part("names", "network", "doze dns-setup"),
+        part("domains", "route dev.shop.example", "doze trust"),
+        // Works and wants tidying: counted into the one notice, never a row of its own.
+        doze_desk::attention::MachinePart {
+            ok: true,
+            attention: true,
+            ..part(
+                "names",
+                "earlier certificate",
+                "doze trust --forget 7c2742e4a8c7",
+            )
+        },
+    ]);
+    root.rebuild_attention(cx);
 }

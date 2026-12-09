@@ -65,6 +65,9 @@ json:
 $ doze doctor --fix
 exit 0
 stdout:
+| – skipped: the .doze names (network daemon, repair helper, resolver route): the .doze names are switched off: DOZE_ZONE=off
+| – skipped: https:// for the names (the certificate in use, trusted): the .doze names are switched off: DOZE_ZONE=off
+| – skipped: earlier doze certificates whose key is gone: the .doze names are switched off: DOZE_ZONE=off
 | ✓ already set up — nothing to do
 json exit 0
 json:
@@ -75,6 +78,9 @@ json:
 |   "data": {
 |     "checks": [],
 |     "said": [
+|       "– skipped: the .doze names (network daemon, repair helper, resolver route): the .doze names are switched off: DOZE_ZONE=off",
+|       "– skipped: https:// for the names (the certificate in use, trusted): the .doze names are switched off: DOZE_ZONE=off",
+|       "– skipped: earlier doze certificates whose key is gone: the .doze names are switched off: DOZE_ZONE=off",
 |       "✓ already set up — nothing to do"
 |     ]
 |   }

@@ -14,6 +14,8 @@ pub struct MachinePart {
     pub text: String,
     /// The command that sets it up, when doctor names one.
     pub fix: String,
+    /// It works and wants tidying (an earlier certificate still trusted): part of the fix too.
+    pub attention: bool,
 }
 
 /// The machine's parts not in place, one item per section, and what stacks left behind (Go `MachineItems`).
@@ -41,10 +43,14 @@ pub fn machine_items(
             ..Place::default()
         })
     };
-    let mut out: Vec<Item> = sections
-        .into_iter()
-        .filter_map(|(sec, cs)| section_item(sec, &cs, repairable, machine()))
-        .collect();
+    let mut out: Vec<Item> = if repairable {
+        one_fix(parts, machine()).into_iter().collect()
+    } else {
+        sections
+            .into_iter()
+            .filter_map(|(sec, cs)| section_item(sec, &cs, repairable, machine()))
+            .collect()
+    };
     if leftovers > 0 {
         out.push(Item {
             id: "leftovers".into(),
@@ -76,6 +82,37 @@ pub fn machine_items(
         });
     }
     out
+}
+
+/// Where the app can ask for the password: one quiet item for everything there is to fix on this Mac, missing or to
+/// tidy, with one Fix (one password), never one prompt per row.
+fn one_fix(parts: &[MachinePart], show: Option<Place>) -> Option<Item> {
+    let need: Vec<&MachinePart> = parts
+        .iter()
+        .filter(|p| (!p.ok && !p.name.starts_with("stale route ")) || p.attention)
+        .collect();
+    let n = need.len();
+    (n > 0).then(|| Item {
+        id: "machine".into(),
+        print: need
+            .iter()
+            .map(|p| p.name.as_str())
+            .collect::<Vec<_>>()
+            .join(","),
+        kind: "machine",
+        title: format!(
+            "Doze needs to fix {n} thing{} on this Mac",
+            words::plural(n as u64)
+        ),
+        detail: need
+            .iter()
+            .map(|p| p.name.as_str())
+            .collect::<Vec<_>>()
+            .join(", "),
+        fixes: vec![Fix::new("Fix (one password)", FixKind::Repair).primary()],
+        show,
+        ..Item::default()
+    })
 }
 
 fn section_item(
@@ -122,3 +159,7 @@ fn section_item(
     }
     Some(it)
 }
+
+#[cfg(test)]
+#[path = "machine_tests.rs"]
+mod tests;

@@ -231,6 +231,18 @@ pub const VERSION: &str = match option_env!("DOZE_VERSION") {
     None => "dev",
 };
 
+/// The version every surface shows: the release, or `preview · <commit>` (`preview` when the build named no commit)
+/// for a build that is not a release, never a made-up number such as the crate's 0.0.0.
+pub fn shown_version() -> String {
+    match (option_env!("DOZE_VERSION"), COMMIT) {
+        (Some(v), _) => v.to_owned(),
+        // A full hash is cut to nine characters; a short one (with `-dirty`, say) is kept whole.
+        (None, Some(c)) if c.len() > 16 => format!("preview · {}", c.get(..9).unwrap_or(c)),
+        (None, Some(c)) => format!("preview · {c}"),
+        (None, None) => "preview".to_owned(),
+    }
+}
+
 /// The source commit this doze was built from: set by the release build (`DOZE_COMMIT`), `None` otherwise.
 pub const COMMIT: Option<&str> = match option_env!("DOZE_COMMIT") {
     Some(c) if !c.is_empty() => Some(c),

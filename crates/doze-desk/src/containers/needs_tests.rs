@@ -26,7 +26,7 @@ fn the_engines_notices_are_bell_items_with_the_engines_fixes() {
     assert_eq!(
         said,
         [
-            "Pulling legacy/billing:5 failed | docker.io wants a login, or has no such repository · run `docker login`, then try again | Dismiss",
+            "Pulling legacy/billing:5 failed | the registry wants a login; the engine only pulls public images | Dismiss",
             "The containers engine could not wake | at boot: the data folder is not on an APFS disk | Engine log, Try again",
             "search did not start · market | port 7700 is taken by pid 812 (meilisearch, started outside doze) | Start",
             "blog-api-1 keeps exiting | exit code 1, 3 times in 40 s · last line: \"DATABASE_URL is not set\" | Logs, Stop",

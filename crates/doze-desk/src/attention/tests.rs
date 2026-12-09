@@ -241,37 +241,6 @@ fn attention_sorts_counts_and_hides() {
 }
 
 #[test]
-fn machine_items_group_by_section() {
-    let part = |sec: &str, name: &str, ok, fix: &str| MachinePart {
-        section: sec.into(),
-        name: name.into(),
-        ok,
-        text: String::new(),
-        fix: fix.into(),
-    };
-    let parts = [
-        part("names", "resolver route", true, ""),
-        part("names", "network", false, "doze dns-setup"),
-        part("domains", "route dev.acme.com", false, "doze trust"),
-    ];
-    let items = machine_items(&parts, false, 3, 0);
-    assert_eq!(items.len(), 3);
-    assert_eq!(
-        (items[0].fixes[0].kind, items[0].fixes[0].text.as_str()),
-        (FixKind::Copy, "doze dns-setup")
-    );
-    assert_eq!(
-        (items[2].title.as_str(), items[2].fixes[0].kind),
-        ("3 things left behind", FixKind::Clean)
-    );
-    let got = machine_items(&parts, true, 0, 2);
-    assert_eq!(
-        (got[0].fixes[0].kind, got.last().unwrap().id.as_str()),
-        (FixKind::Repair, "leftdata")
-    );
-}
-
-#[test]
 fn away_says_what_happened_while_the_window_was_closed() {
     let closed = t0() - Duration::from_secs(3 * 3600 + 12 * 60);
     let mut st = running(json!([

@@ -138,7 +138,7 @@ fn the_table_groups_projects_then_the_rest_and_a_row_says_why_it_last_woke() {
             "[64 MB]",
             "5432→5432",
             "7",
-            "a connection 702 ms",
+            "a connection 0.7 s",
             "2h5m"
         ]
     );
