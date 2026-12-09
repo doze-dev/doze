@@ -140,7 +140,7 @@ fn disk_screen(m: &Model, pen: &mut Pen<'_>) {
     }
     put(&Line::new(), pen);
     if let Some(would) = m.would() {
-        for l in disk_view::preview(would, m.shelf.with_volumes) {
+        for l in disk_view::preview(would, m.shelf.with_volumes, usize::from(pen.area.width)) {
             put(&l, pen);
         }
     }
@@ -202,10 +202,19 @@ fn details_screen(m: &Model, pane: Pane, down: usize, pen: &mut Pen<'_>) {
     match pane {
         Pane::Facts => {
             pen.put(ABOVE, &Line::of(format!(" {}", d.sentence)));
+            // The keys' column is as wide as the longest key and a space (`from containers` is fifteen).
+            let w = d
+                .rows
+                .iter()
+                .map(|(k, _)| k.chars().count())
+                .max()
+                .unwrap_or(0)
+                .max(14)
+                + 1;
             for (n, (key, value)) in d.rows.into_iter().enumerate() {
                 let y = ABOVE + 2 + u16::try_from(n).unwrap_or(u16::MAX - ABOVE - 2);
                 if y + 2 < pen.area.height {
-                    pen.put(y, &Line::new().dim(format!(" {key:<15}")).then(value));
+                    pen.put(y, &Line::new().dim(format!(" {key:<w$}")).then(value));
                 }
             }
         }

@@ -157,7 +157,7 @@ pub fn day() -> EngineState {
             "vm": VmPhase::Awake, "running": 4, "version": "0.1.2", "footprint_bytes": 1_181_116_006u64,
             "since_ms": NOW - 41 * MIN, "wakes_in_ms": 431, "warm_bytes": 140 * MB,
             "daemon_bytes": 8_283_750, "connect_wakes_in_ms": 702, "warm_secs": 1800,
-            "last_wake": {"cause": format!("start of {:0<64}", "blogweb1"), "took_ms": 431,
+            "last_wake": {"cause": format!("docker: POST /containers/{:0<64}/start", "blogweb1"), "took_ms": 431,
                 "stages": [["boot", 210], ["agent", 120], ["mounts", 101]], "at_ms": NOW - 41 * MIN},
         })),
         containers: BOARD.iter().filter_map(container).collect(),
@@ -232,7 +232,7 @@ pub fn broken() -> EngineState {
         {"code": "host", "kind": "wake-failed", "since_ms": NOW - 20_000,
          "message": "The containers engine could not wake, at boot: the data folder is not on an APFS disk"},
         {"code": "host", "kind": "pull-failed", "subject": "legacy/billing:5", "since_ms": NOW - 10_000,
-         "message": "Pulling legacy/billing:5 failed: the registry wants a login; the engine only pulls public images"},
+         "message": "Pulling legacy/billing:5 failed: docker.io wants a login, or has no such repository", "hint": "run `docker login`, then try again"},
     ]);
     e.standing = read(notices).unwrap_or_default();
     let image = |n: u8, name: &str, arch: &str, days: u64| {

@@ -101,7 +101,7 @@ fn the_bars_are_drawn_against_the_largest_kind() {
 #[test]
 fn the_preview_stands_before_the_key_that_cleans() {
     let said = |r: &DiskReclaimView, volumes| -> Vec<String> {
-        preview(r, volumes).iter().map(|l| l.plain()).collect()
+        preview(r, volumes, 120).iter().map(|l| l.plain()).collect()
     };
     assert_eq!(
         said(&would(5, 1), false),
@@ -121,6 +121,24 @@ fn the_preview_stands_before_the_key_that_cleans() {
         said(&would(0, 1), false),
         [" Clean would remove nothing: no image is unused. Volumes are kept."]
     );
+    // Audit 2026-12-09: long names were cut at the screen's edge. As many as fit are named, the rest counted.
+    let mut long = would(3, 0);
+    for i in &mut long.images {
+        i.references = i
+            .references
+            .iter()
+            .map(|r| format!("docker.io/library/{r}-alpine-with-a-long-tag"))
+            .collect();
+    }
+    let narrow: Vec<String> = preview(&long, false, 80)
+        .iter()
+        .map(|l| l.plain())
+        .collect();
+    assert_eq!(
+        narrow[1],
+        "   docker.io/library/img:0-alpine-with-a-long-tag 100 MB · 2 more"
+    );
+    assert!(narrow.iter().all(|l| l.chars().count() <= 80));
     let keys = |r: Option<&DiskReclaimView>, volumes| -> Vec<&'static str> {
         legend(r, volumes).iter().map(|k| k.key).collect()
     };

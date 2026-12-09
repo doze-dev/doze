@@ -153,13 +153,29 @@ pub struct VolumeLine {
     pub full: String,
     /// What it holds.
     pub size: String,
-    /// The containers that mount it. Empty: nothing does.
+    /// The containers that mount it, by name. Empty: nothing does.
     pub used_by: Vec<String>,
 }
 
-/// The Volumes table, by name. Removing one asks for its name, typed: a volume is data.
+/// The containers a volume's `used_by` names, by their names: the engine says them by id. One not in
+/// `containers` is said by its id cut short, as a container with no name is.
 #[must_use]
-pub fn volumes(items: &[VolumeView]) -> Vec<VolumeLine> {
+pub fn mounted_by(used_by: &[String], containers: &[ContainerView]) -> Vec<String> {
+    used_by
+        .iter()
+        .map(|id| {
+            containers
+                .iter()
+                .find(|c| c.id == *id || c.name == *id)
+                .map_or_else(|| id.chars().take(12).collect(), |c| c.name.clone())
+        })
+        .collect()
+}
+
+/// The Volumes table, by name, each with the containers that mount it by name. Removing one asks for its name,
+/// typed: a volume is data.
+#[must_use]
+pub fn volumes(items: &[VolumeView], containers: &[ContainerView]) -> Vec<VolumeLine> {
     let mut out: Vec<VolumeLine> = items
         .iter()
         .map(|v| {
@@ -168,7 +184,7 @@ pub fn volumes(items: &[VolumeView]) -> Vec<VolumeLine> {
                 name: row.name,
                 full: v.name.clone(),
                 size: row.size,
-                used_by: v.used_by.clone(),
+                used_by: mounted_by(&v.used_by, containers),
             }
         })
         .collect();
@@ -319,7 +335,7 @@ mod tests {
             v("uploads", 600 << 20, &[]),
             v("blog_pgdata", 2 << 30, &["blog-db-1"]),
         ];
-        let got = volumes(&all);
+        let got = volumes(&all, &[]);
         assert_eq!(
             (
                 got[0].name.as_str(),
@@ -332,7 +348,7 @@ mod tests {
         // An unnamed volume is shown cut short, and removed by its whole name.
         let mut unnamed = v("0123456789abcdef0123456789abcdef", 1, &[]);
         unnamed.anonymous = true;
-        let line = &volumes(&[unnamed])[0];
+        let line = &volumes(&[unnamed], &[])[0];
         assert_eq!(
             (line.name.as_str(), line.full.as_str()),
             ("0123456789ab (unnamed)", "0123456789abcdef0123456789abcdef")

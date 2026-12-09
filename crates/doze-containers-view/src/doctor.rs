@@ -4,7 +4,7 @@
 
 use crate::docker::{ContextState, Docker, Holder, Pointed};
 use crate::engine;
-use crate::format::{seconds, tilde};
+use crate::format::{tilde, took};
 use crate::invocation::{Invocation, Os};
 use crate::problem::{Problem, codes};
 use crate::text::{Line, Mark};
@@ -305,7 +305,7 @@ pub fn pull(image: &str, outcome: Result<u64, &str>) -> Check {
         Ok(ms) => Check::new(
             "pull",
             State::Ok,
-            format!("{image} from Docker Hub in {}", seconds(ms)),
+            format!("{image} from Docker Hub in {}", took(ms)),
         ),
         Err(why) => Check::new("pull", State::Fail, format!("could not pull {image}")).more(why),
     }
@@ -337,7 +337,8 @@ pub fn name_lookup(name: &str, outcome: Result<i32, &str>) -> Check {
     }
 }
 
-/// The published port: a container's server answered on this machine in `ms`, or why not.
+/// The published port: a container's server answered on this machine in `ms` (said as every figure is: `21 ms`,
+/// never `0.0 s`), or why not.
 #[must_use]
 pub fn published_port(port: Option<u16>, outcome: Result<u64, &str>) -> Check {
     let at = port.map_or_else(|| "127.0.0.1".to_owned(), |p| format!("127.0.0.1:{p}"));
@@ -345,7 +346,7 @@ pub fn published_port(port: Option<u16>, outcome: Result<u64, &str>) -> Check {
         Ok(ms) => Check::new(
             "published port",
             State::Ok,
-            format!("{at} reached a container in {}", seconds(ms)),
+            format!("{at} reached a container in {}", took(ms)),
         ),
         Err(why) => Check::new(
             "published port",

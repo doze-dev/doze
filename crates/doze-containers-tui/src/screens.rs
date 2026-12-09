@@ -136,7 +136,7 @@ impl Model {
     #[must_use]
     pub fn volume_lines(&self) -> Vec<VolumeLine> {
         let want = self.shelf.filter.text.to_lowercase();
-        shelf::volumes(&self.shelf.volumes)
+        shelf::volumes(&self.shelf.volumes, &self.containers)
             .into_iter()
             .filter(|v| {
                 let hay = format!("{} {}", v.name, v.used_by.join(" "));
@@ -283,11 +283,17 @@ fn remove_selected(m: &mut Model) {
     let row = m.shelf.row;
     match m.screen {
         Screen::Images => {
-            if let Some(i) = m.image_lines().get(row) {
+            let Some(i) = m.image_lines().get(row).cloned() else {
+                return;
+            };
+            if i.used_by.is_empty() {
                 m.ask = Some(Ask::Image {
-                    id: i.id.clone(),
-                    name: i.name.clone(),
+                    id: i.id,
+                    name: i.name,
                 });
+            } else {
+                let why = doze_containers_view::top::shelf_view::image_in_use(&i.name, &i.used_by);
+                m.refused = Some((why, m.now_ms));
             }
         }
         Screen::Volumes => {
