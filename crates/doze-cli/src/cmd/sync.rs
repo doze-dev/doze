@@ -10,7 +10,7 @@
 //!
 //! First of all, as Go's `renderBlocks`: which blocks of doze.hcl differ from what the running daemon started with
 //! (its `run/blocks.json`), and what applying them does. The daemon reads doze.hcl once, when it starts, so a changed
-//! block takes `doze down && doze up`; sync applies structure, not blocks. Not against a Go daemon (its prints are
+//! block takes a restart, which `doze up` does (`reread.rs`); sync applies structure, not blocks. Not against a Go daemon (its prints are
 //! made another way, so every block would read as changed).
 
 use crate::cli::args::Sync;
@@ -133,6 +133,27 @@ impl Drift {
         d
     }
 
+    /// Why a running daemon must read doze.hcl again, said in a line (`search is new in doze.hcl`); `None` when nothing
+    /// differs.
+    pub(crate) fn reason(&self) -> Option<String> {
+        let word = |what: &str| match what {
+            "new" => "is new in doze.hcl",
+            "removed" => "was taken out of doze.hcl",
+            _ => "changed in doze.hcl",
+        };
+        match self.changes.as_slice() {
+            [] => None,
+            [(name, _, what)] => Some(format!("{name} {}", word(what))),
+            all => Some(format!(
+                "doze.hcl changed since it started ({})",
+                all.iter()
+                    .map(|(n, _, w)| format!("{n} {w}"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )),
+        }
+    }
+
     /// Whether `name`'s block differs from the one the daemon started with.
     pub(crate) fn differs(&self, name: &str) -> bool {
         self.changes.iter().any(|(n, _, _)| n == name)
@@ -167,8 +188,8 @@ impl Drift {
         out.push_str(&format!(
             "\n{}{}{}\n\n",
             p.dim("  the daemon reads doze.hcl when it starts: "),
-            p.cmd("doze down && doze up"),
-            p.dim(" applies this (data is kept)")
+            p.cmd("doze up"),
+            p.dim(" restarts it to apply this (data is kept)")
         ));
         out
     }
@@ -318,7 +339,7 @@ mod tests {
              + mail           service   new      starts when something uses it\n  \
              - old            app       removed  stops; its data is kept\n\n  \
              1 block unchanged\n\n  \
-             the daemon reads doze.hcl when it starts: doze down && doze up applies this (data is kept)\n\n"
+             the daemon reads doze.hcl when it starts: doze up restarts it to apply this (data is kept)\n\n"
         );
         assert_eq!(
             Drift::between(&then, &then).human(crate::paint::Paint::new(false)),

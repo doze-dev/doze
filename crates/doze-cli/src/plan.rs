@@ -65,6 +65,30 @@ impl Plan {
         }
     }
 
+    /// Adds a step under `title` before everything else: its group first, the step first in it.
+    pub fn step_first(
+        &mut self,
+        title: &str,
+        op: Op,
+        subject: impl Into<String>,
+        detail: impl Into<String>,
+    ) {
+        let change = Change {
+            op,
+            subject: subject.into(),
+            detail: detail.into(),
+        };
+        let mut group = match self.groups.iter().position(|g| g.title == title) {
+            Some(at) => self.groups.remove(at),
+            None => Group {
+                title: title.to_string(),
+                changes: Vec::new(),
+            },
+        };
+        group.changes.insert(0, change);
+        self.groups.insert(0, group);
+    }
+
     /// Adds a step under `title`, opening the group the first time.
     pub fn step(
         &mut self,

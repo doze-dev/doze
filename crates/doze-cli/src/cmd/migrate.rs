@@ -11,7 +11,7 @@ use crate::cli::args::OneName;
 use crate::cmd::ask::{Asker, Stop};
 use crate::cmd::progress::Boot;
 use crate::cmd::sync::Drift;
-use crate::cmd::{down, up};
+use crate::cmd::{reread, up};
 use crate::ctx::Ctx;
 use crate::diag::{Diagnostic, ids};
 use crate::output::{Done, Mode, Outcome};
@@ -212,8 +212,9 @@ fn plan(name: &str, (ty, version): (&str, &str), before: Before) -> Plan {
     plan
 }
 
-/// Stops the stack's daemon and starts it again from doze.hcl as it is now, under the stack lock; the new connection
-/// and what was awake (but `name`), for waking again after the move. What a restart does not carry over is said.
+/// Stops the stack's daemon and starts it again from doze.hcl as it is now, under the stack lock ([`reread`]); the
+/// new connection and what was awake (but `name`), for waking again after the move. What a restart does not carry
+/// over is said.
 fn restart(
     ctx: &mut Ctx<'_>,
     mode: &Mode,
@@ -222,53 +223,14 @@ fn restart(
     name: &str,
 ) -> Result<(Connection, Vec<String>), Diagnostic> {
     let _lock = stack::lock(ctx, stack)?;
-    let snap = stack::snapshot(&conn)?;
-    let awake: Vec<String> = snap
-        .instances
-        .iter()
-        .filter(|v| v.declared && v.name != name && crate::cmd::status::awake(&v.state))
-        .map(|v| v.name.clone())
-        .collect();
-    let lost: Vec<String> = snap
-        .instances
-        .iter()
-        .filter_map(|v| match () {
-            () if !v.declared => Some(format!("{} (added with doze add)", v.name)),
-            () if v.keep_awake => Some(format!("{}'s pin", v.name)),
-            () if v.state == "off" => Some(format!("{} being off", v.name)),
-            () => None,
-        })
-        .collect();
-    drop(conn);
-    let pid = down::identify(&stack.key).ok_or_else(|| {
-        Diagnostic::new(
-            ids::DAEMON_REFUSED,
-            format!("{name}'s block changed since the daemon started, and its pid file names no daemon doze started"),
-        )
-        .note("the daemon reads doze.hcl when it starts")
-        .fix("doze down && doze up, then doze migrate again")
-    })?;
-    if !down::stop(pid)? {
-        return Err(Diagnostic::new(
-            ids::DAEMON_REFUSED,
-            "the daemon could not be restarted (it is another user's)",
-        )
-        .fix("doze down && doze up, then doze migrate again"));
-    }
-    down::clear(&down::leftovers(&stack.key));
-    let conn = up::start(ctx, mode, stack).map_err(|d| {
-        d.note("the old daemon was stopped: the stack is down now")
-            .fix("doze up")
-    })?;
+    let why = format!("{name}'s block changed since it started");
+    let r = reread::restart(ctx, mode, stack, conn, (&why, "doze migrate again"))?;
     if !mode.quiet {
-        let mut line =
-            format!("restarted the doze daemon: {name}'s block changed since it started");
-        if !lost.is_empty() {
-            line.push_str(&format!("; not carried over: {}", lost.join(", ")));
-        }
+        let line = reread::said(&why, &r.lost);
         let _ = writeln!(ctx.err, "{}", mode.err().dim(&line));
     }
-    Ok((conn, awake))
+    let awake = r.awake.into_iter().filter(|n| n != name).collect();
+    Ok((r.conn, awake))
 }
 
 /// A daemon without the `migrate` call (Go's: its migrate was the CLI's own, with the stack down).

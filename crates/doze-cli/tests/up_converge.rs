@@ -1,0 +1,166 @@
+//! `doze up` converges a running stack with doze.hcl (owner, 9 Dec: a `container` block merged into a running stack
+//! was refused as "not declared" until `doze down && doze up`). The daemon reads doze.hcl when it starts, so `up`
+//! restarts it when the file's blocks differ from the ones it started with, and brings back what was awake.
+//!
+//! A state table over what changed in the file, each row against the running daemon: the daemon restarted or not,
+//! what is awake after, what was said. Then idempotence: an `up` with nothing changed restarts nothing. App blocks
+//! stand for every kind: the restart is the same whatever the block (a container block needs the engine, which CI has
+//! not got).
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic
+)]
+
+#[path = "support/fixture.rs"]
+mod fixture;
+#[path = "support/setup.rs"]
+mod setup;
+
+use doze_cli::Terminals;
+use std::path::{Path, PathBuf};
+
+/// Stops the stack's daemon whatever the test did.
+struct Reap(PathBuf, PathBuf);
+
+impl Drop for Reap {
+    fn drop(&mut self) {
+        if let Some(pid) = daemon(&self.0, &self.1).filter(|p| doze_os::process::alive(*p)) {
+            let _ = doze_os::process::terminate(pid);
+        }
+    }
+}
+
+fn daemon(home: &Path, config: &Path) -> Option<u32> {
+    let key = doze_projects::StackKey::for_config(home, config);
+    doze_projects::daemon_pid(&key).map(|p| p.pid)
+}
+
+/// An app block that writes `marker` with `word` and stays up.
+fn app(name: &str, marker: &Path, word: &str) -> String {
+    format!(
+        "app \"{name}\" {{\n  run = \"echo {word} > {} && exec sleep 600\"\n}}\n",
+        marker.display()
+    )
+}
+
+/// A stack in a sandbox, its doze.hcl rewritten between runs of the real `doze`.
+struct Stack {
+    sb: fixture::Sandbox,
+    host: fixture::FakeHost,
+    config: PathBuf,
+    head: String,
+}
+
+impl Stack {
+    fn new() -> Stack {
+        let (sb, mut host, _) = setup::prepare(&["project bare".to_owned()]);
+        host.daemon_exe = Some(PathBuf::from(env!("CARGO_BIN_EXE_doze")));
+        let config = sb.project().join("doze.hcl");
+        let head = format!("stack = \"shop\"\nhome = \"{}\"\n\n", sb.home().display());
+        Stack {
+            sb,
+            host,
+            config,
+            head,
+        }
+    }
+
+    fn write(&self, blocks: &[String]) {
+        std::fs::write(&self.config, format!("{}{}", self.head, blocks.concat())).unwrap();
+    }
+
+    /// `doze up --all` and `args`, which must exit 0.
+    fn up(&self, args: &[&str]) -> fixture::Ran {
+        let mut all = vec!["up", "--all"];
+        all.extend_from_slice(args);
+        let r = fixture::run(&self.sb, &self.host, Terminals::default(), false, &all);
+        assert_eq!(r.code, 0, "doze {all:?}\n{}\n{}", r.stdout, r.stderr);
+        r
+    }
+
+    fn daemon(&self) -> Option<u32> {
+        daemon(&self.sb.home(), &self.config)
+    }
+
+    fn marker(&self, name: &str) -> PathBuf {
+        self.sb.root.join(format!("{name}.ran"))
+    }
+
+    fn read(&self, name: &str) -> String {
+        std::fs::read_to_string(self.marker(name))
+            .unwrap_or_default()
+            .trim()
+            .to_owned()
+    }
+
+    /// An `up` that must leave the daemon as it is: nothing changed in the file.
+    fn up_unchanged(&self) {
+        let before = self.daemon();
+        let r = self.up(&[]);
+        assert_eq!(self.daemon(), before, "restarted with nothing changed");
+        assert!(
+            !r.stderr.contains("restarted the doze daemon"),
+            "{}",
+            r.stderr
+        );
+    }
+
+    /// An `up` that must restart the daemon, saying `why`.
+    fn up_restarted(&self, why: &str) -> fixture::Ran {
+        let before = self.daemon();
+        let r = self.up(&[]);
+        assert!(r.stderr.contains(why), "{}", r.stderr);
+        assert_ne!(self.daemon(), before, "not restarted");
+        r
+    }
+}
+
+#[test]
+fn up_restarts_the_daemon_only_when_doze_hcl_changed_and_brings_back_what_was_awake() {
+    if !Path::new("/bin/sh").exists() || !setup::sockets() {
+        return; // the apps' run lines go through `sh -c`; Windows runs commands its own way (W)
+    }
+    let s = Stack::new();
+    let _reap = Reap(s.sb.home(), s.config.clone());
+    let (web, search) = (s.marker("web"), s.marker("search"));
+    s.write(&[app("web", &web, "one")]);
+    s.up(&[]);
+    // Row: nothing changed (idempotence).
+    s.up_unchanged();
+    // Row: a block added. A dry run says the restart and does nothing; then up restarts and both are awake.
+    s.write(&[app("web", &web, "one"), app("search", &search, "new")]);
+    let before = s.daemon();
+    let dry = s.up(&["--dry-run"]);
+    assert!(dry.stdout.contains("restart the daemon"), "{}", dry.stdout);
+    assert!(
+        dry.stdout.contains("search is new in doze.hcl"),
+        "{}",
+        dry.stdout
+    );
+    assert_eq!(s.daemon(), before, "a dry run restarted");
+    let r = s.up_restarted("restarted the doze daemon: search is new in doze.hcl");
+    assert!(
+        r.stdout.contains("✓ search awake") && r.stdout.contains("✓ web awake"),
+        "{}",
+        r.stdout
+    );
+    assert_eq!(s.read("search"), "new");
+    // Row: a block changed. Its new run line runs.
+    s.write(&[app("web", &web, "two"), app("search", &search, "new")]);
+    s.up_restarted("web changed in doze.hcl");
+    assert_eq!(s.read("web"), "two");
+    // Row: a block taken out. The rest comes back; the one taken out is not asked for.
+    s.write(&[app("web", &web, "two")]);
+    let r = s.up_restarted("search was taken out of doze.hcl");
+    assert!(
+        r.stdout.contains("✓ web awake") && !r.stdout.contains("search"),
+        "{}",
+        r.stdout
+    );
+    // Converged: another up changes nothing.
+    s.up_unchanged();
+    let down = fixture::run(&s.sb, &s.host, Terminals::default(), false, &["down"]);
+    assert_eq!(down.code, 0, "{}", down.stderr);
+}
