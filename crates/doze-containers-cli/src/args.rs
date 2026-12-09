@@ -164,6 +164,9 @@ pub struct ContainersDoctor {
     /// Only the checks that start nothing (no VM, no pull, no container)
     #[arg(long)]
     pub quick: bool,
+    /// What works with a stock docker CLI, what is not checked yet and what is refused; starts nothing
+    #[arg(long, conflicts_with = "quick")]
+    pub docker: bool,
 }
 
 #[derive(Debug, Args)]

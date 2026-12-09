@@ -12,7 +12,7 @@ stdout:
 |   doze containers top        the live view (full screen)
 |   status [-w]                engine, last wake, disk, docker
 |   wake · sleep · stop        the engine (sleep and stop ask while containers run)
-|   doctor [--quick]           checks, with the fix for each
+|   doctor [--quick]           checks, with the fix for each; --docker: what works with docker
 |   logs [-f] [-n N]           the engine's own log
 |   disk · clean [--dry-run]   what the disk holds, and reclaiming it
 |   env · shell-init · context · default    pointing docker here

@@ -3,6 +3,7 @@
 use crate::out::{Render, doc, object};
 use crate::paint::Paint;
 use doze_containers_view::doctor::{self, Check};
+use doze_containers_view::matrix;
 use serde_json::{Value, json};
 
 pub(crate) struct Checks(pub Vec<Check>);
@@ -34,5 +35,29 @@ impl Render for Checks {
             "Checks",
             json!({"ok": self.0.iter().all(Check::ok), "checks": items}),
         )
+    }
+}
+
+/// `doctor --docker` (storyboard docker-01): what works with a stock docker CLI, as the docs' table says it.
+pub(crate) struct Matrix;
+
+impl Render for Matrix {
+    fn human(&self, p: Paint) -> String {
+        p.block(&matrix::lines())
+    }
+
+    fn doc(&self) -> Value {
+        let rows: Vec<Value> = matrix::ROWS
+            .iter()
+            .map(|r| {
+                let mark = match r.mark {
+                    matrix::Mark::Works => "works",
+                    matrix::Mark::NotChecked => "not-checked",
+                    matrix::Mark::Refused => "refused",
+                };
+                json!({"what": r.what, "mark": mark, "checked": r.note})
+            })
+            .collect();
+        doc("DockerMatrix", json!({"rows": rows}))
     }
 }

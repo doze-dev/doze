@@ -23,6 +23,24 @@ fn shell(inv: &Invocation) -> String {
     format!("eval \"$({})\"", inv.cmd("shell-init"))
 }
 
+/// The first `dzc` on a Mac set the engine up by itself (storyboard cli-01: no init step): said once, above what
+/// was asked.
+#[must_use]
+pub fn set_up() -> crate::text::Line {
+    crate::text::Line::new()
+        .span(doze_display::Tone::Good, "✓")
+        .text("  set up for you · the engine starts when something connects and leaves when idle")
+}
+
+/// The first `dzc` could not set the engine up: why, and the command that does it by hand.
+#[must_use]
+pub fn not_set_up(why: &str, inv: &Invocation) -> String {
+    format!(
+        "note: the containers engine could not be set up: {why}\n  fix: {}",
+        inv.cmd("install")
+    )
+}
+
 /// A first install: what now listens, and how docker finds it.
 #[must_use]
 pub fn installed(engine: &str, inv: &Invocation) -> String {
