@@ -10,9 +10,13 @@ use std::path::PathBuf;
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let [home, dns, front] = args.as_slice() else {
-        eprintln!("usage: zone HOME RESOLVER_ADDR FRONT_DOOR_ADDR");
-        std::process::exit(2);
+    let (home, dns, front, tls) = match args.as_slice() {
+        [home, dns, front] => (home, dns, front, "127.0.0.1:0".to_owned()),
+        [home, dns, front, tls] => (home, dns, front, tls.clone()),
+        _ => {
+            eprintln!("usage: zone HOME RESOLVER_ADDR FRONT_DOOR_ADDR [TLS_ADDR]");
+            std::process::exit(2);
+        }
     };
     let home = PathBuf::from(home);
     let reg = doze_names::Registry::open(&home, "zone");
@@ -23,7 +27,7 @@ async fn main() {
     let _resolver = doze_names::resolver::serve(rc);
     let mut fc = doze_names::front_door::FrontConfig::for_zone(&reg, &home.join("ca"));
     fc.plain = front.clone();
-    fc.tls = "127.0.0.1:0".into();
+    fc.tls = tls;
     fc.log = log;
     let _door = doze_names::front_door::serve(fc);
     eprintln!("zone: {} on {dns} and {front}", home.display());

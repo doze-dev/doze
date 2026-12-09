@@ -127,6 +127,35 @@ fn a_routed_name_is_served_by_the_front_door_unless_it_took_the_port() {
 }
 
 /// TestRegistryListenFindsTheNameByItsAddress
+/// An index (`containers.doze`, `shop.doze`) is held exact with no route; the front door serves its page, so the
+/// network daemon must carry 80 and 443 at its address to the front door as for a routed name.
+#[test]
+fn an_index_is_served_by_the_front_door_though_it_has_no_route() {
+    let r = reg(TRANSLATED);
+    let index = r
+        .claim(&Name {
+            host: "shop.doze".into(),
+            tier: crate::Tier::Qualified,
+        })
+        .unwrap();
+    let plain = r.claim(&Name::qualified("db", "shop")).unwrap();
+    r.claim_holder(INGRESS_KEY, INGRESS_BIND).unwrap();
+    r.claim_holder(INGRESS_TLS_KEY, INGRESS_TLS_BIND).unwrap();
+    assert_eq!(
+        private(&r, index.ip, 80),
+        None,
+        "not yet exact: a name like any other"
+    );
+    index.exact().unwrap();
+    assert_eq!(private(&r, index.ip, 80), Some(80));
+    assert_eq!(private(&r, index.ip, 443), Some(443));
+    assert_eq!(
+        private(&r, plain.ip, 80),
+        None,
+        "a name with no route and no index"
+    );
+}
+
 #[test]
 fn a_caller_with_only_an_address_gets_the_same_listener() {
     let r = reg(TRANSLATED);
