@@ -1,5 +1,5 @@
 //! The command line, the same under `dzc` and under `doze containers`: the containers' verbs (Docker's words, in
-//! [`verbs`]) and the engine's. Its output is chosen with `-o` (table, plain, json), the `doze/v2` contract.
+//! `args/verbs.rs`) and the engine's. Its output is chosen with `-o` (table, plain, json), the `doze/v2` contract.
 
 mod verbs;
 

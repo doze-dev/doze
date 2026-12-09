@@ -22,7 +22,7 @@ pub struct RunArgs {
     /// Its name (the engine picks one otherwise)
     #[arg(long, value_name = "name")]
     pub name: Option<String>,
-    /// Publish a port: [ip:]host:container[/udp]
+    /// Publish a port: host:container, or ip:host:container, with /udp for UDP
     #[arg(short, long = "publish", value_name = "port")]
     pub publish: Vec<String>,
     /// Set a variable: NAME=value, or NAME to pass this shell's
