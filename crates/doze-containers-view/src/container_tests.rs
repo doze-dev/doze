@@ -312,7 +312,7 @@ fn a_fresh_wake_is_said_under_the_list() {
     assert_eq!(under(&items, &later).len(), 1);
 }
 
-/// Boards cli-01 and cli-02: an empty list says the engine's state, where docker is, and what to do next.
+/// Boards cli-01 and cli-02: an empty list says the engine's state and what to do next.
 #[test]
 fn an_empty_list_says_the_engine_and_the_next_step() {
     let e = engine(VmPhase::Asleep);
@@ -321,9 +321,8 @@ fn an_empty_list_says_the_engine_and_the_next_step() {
         plain(&under(&[], &under_of(Some(&e), Some(&d), 0, Os::Mac))),
         [
             "0 containers · engine · asleep",
-            "docker   /opt/homebrew/bin/docker · not pointed here yet",
-            "Next: eval \"$(dzc shell-init)\"    this shell",
-            "      dzc default                 every tool on this Mac (one password)",
+            "Next: dzc run --rm -p 8080:80 nginx",
+            "      Docker's CLI works too: eval \"$(dzc shell-init)\"",
         ]
     );
     let awake = engine(VmPhase::Awake);
@@ -336,7 +335,7 @@ fn an_empty_list_says_the_engine_and_the_next_step() {
         )),
         [
             "0 containers · engine ● awake (Linux runs containers directly: no VM, nothing to wake)",
-            "Next: docker run --rm hello-world",
+            "Next: dzc run --rm -p 8080:80 nginx",
         ]
     );
 }

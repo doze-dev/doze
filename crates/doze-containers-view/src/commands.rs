@@ -1,5 +1,6 @@
 //! What a person can ask of a container or of the engine from a search box (storyboard app-13): the verb, its
-//! label, a note, and the terminal's way of doing the same, which for a container is honestly docker's command.
+//! label, a note, and the terminal's way of doing the same, typed through the front door in use (`doze containers
+//! logs blog-db-1` in the app; `dzc …` alone).
 
 use crate::container::{self, GroupKind};
 use crate::format::{count, seconds};
@@ -43,7 +44,7 @@ pub struct Command {
     pub label: String,
     /// `container · blog · asleep`, `usually 0.7 s`, `wakes it`.
     pub note: String,
-    /// `docker logs blog-db-1`; empty when the terminal has no one line for it.
+    /// `doze containers logs blog-db-1`; empty when the terminal has no one line for it.
     pub cli: String,
     /// Whether it asks before it acts.
     pub asks: bool,
@@ -80,9 +81,9 @@ fn cmd(name: &str, what: What, glyph: &'static str, parts: [String; 3]) -> Comma
 }
 
 /// Its state's verb: wake a sleeping one, start a stopped one, stop one that is up.
-fn power(c: &ContainerView, engine: Option<&EngineView>) -> Command {
+fn power(c: &ContainerView, engine: Option<&EngineView>, inv: &Invocation) -> Command {
     let name = &c.name;
-    let start = format!("docker start {name}");
+    let start = inv.cmd(&format!("start {name}"));
     match c.phase {
         ContainerPhase::Asleep => cmd(
             name,
@@ -103,26 +104,30 @@ fn power(c: &ContainerView, engine: Option<&EngineView>) -> Command {
             [
                 format!("Stop {name}"),
                 "stopped, it does not wake on a connection".to_owned(),
-                format!("docker stop {name}"),
+                inv.cmd(&format!("stop {name}")),
             ],
         ),
     }
 }
 
-/// The commands of one container, the likeliest first.
+/// The commands of one container, the likeliest first; `inv` is how the terminal's command is typed.
 #[must_use]
-pub fn of_container(c: &ContainerView, engine: Option<&EngineView>) -> Vec<Command> {
+pub fn of_container(
+    c: &ContainerView,
+    engine: Option<&EngineView>,
+    inv: &Invocation,
+) -> Vec<Command> {
     let name = &c.name;
     let cmd = |what, glyph, label: String, note: String, cli: String| {
         cmd(name, what, glyph, [label, note, cli])
     };
-    let mut out = vec![power(c, engine)];
+    let mut out = vec![power(c, engine, inv)];
     out.push(cmd(
         What::Logs,
         "≡",
         format!("Logs of {name}"),
         about(c),
-        format!("docker logs {name}"),
+        inv.cmd(&format!("logs {name}")),
     ));
     if !matches!(c.phase, ContainerPhase::Created | ContainerPhase::Exited) {
         let note = if c.phase == ContainerPhase::Asleep {
@@ -135,7 +140,7 @@ pub fn of_container(c: &ContainerView, engine: Option<&EngineView>) -> Vec<Comma
             "›",
             format!("Shell in {name}"),
             note.to_owned(),
-            format!("docker exec -it {name} sh"),
+            inv.cmd(&format!("exec -it {name} sh")),
         ));
     }
     let address = match &c.hostname {
@@ -223,7 +228,7 @@ mod tests {
 
     /// Storyboard app-13.
     #[test]
-    fn a_sleeping_container_answers_the_verbs_a_module_does_with_dockers_commands() {
+    fn a_sleeping_container_answers_the_verbs_a_module_does_with_its_own_commands() {
         let mut db = container("blog-db-1", ContainerPhase::Asleep);
         db.request
             .labels
@@ -235,21 +240,25 @@ mod tests {
             protocol: Protocol::Tcp,
         });
         let e = engine("asleep", 0);
-        let got: Vec<(String, String, String)> = of_container(&db, Some(&e))
+        let got: Vec<(String, String, String)> = of_container(&db, Some(&e), &Invocation::DOZE)
             .into_iter()
             .map(|c| (c.label, c.note, c.cli))
             .collect();
         let want = [
-            ("Wake blog-db-1", "usually 0.7 s", "docker start blog-db-1"),
+            (
+                "Wake blog-db-1",
+                "usually 0.7 s",
+                "doze containers start blog-db-1",
+            ),
             (
                 "Logs of blog-db-1",
                 "container · blog · asleep",
-                "docker logs blog-db-1",
+                "doze containers logs blog-db-1",
             ),
             (
                 "Shell in blog-db-1",
                 "wakes it",
-                "docker exec -it blog-db-1 sh",
+                "doze containers exec -it blog-db-1 sh",
             ),
             ("Copy the address of blog-db-1", "localhost:5432", ""),
             ("Open blog-db-1", "container · blog · asleep", ""),
@@ -263,7 +272,7 @@ mod tests {
     #[test]
     fn an_awake_one_can_be_stopped_and_a_stopped_one_started() {
         let up = container("happy_kare", ContainerPhase::Running);
-        let got = of_container(&up, None);
+        let got = of_container(&up, None, &Invocation::DZC);
         assert_eq!(got[0].what, What::Stop);
         assert_eq!(got[1].note, "container · awake");
         assert_eq!(
@@ -271,7 +280,7 @@ mod tests {
             "a shell in an awake container wakes nothing"
         );
         let down = container("job", ContainerPhase::Exited);
-        let got = of_container(&down, None);
+        let got = of_container(&down, None, &Invocation::DZC);
         assert_eq!(
             (got[0].what.clone(), got[0].label.as_str()),
             (What::Start, "Start job")

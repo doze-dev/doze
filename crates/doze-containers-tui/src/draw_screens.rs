@@ -194,6 +194,7 @@ fn details_screen(m: &Model, pane: Pane, down: usize, pen: &mut Pen<'_>) {
         os: m.os,
         // The details draw no address to open: the edge works that out when ⏎ or c asks (it reads the registry).
         fronted: false,
+        inv: m.inv,
     };
     let d = details::details(c, &about);
     head(m, &[&c.name], &d.state, pen);

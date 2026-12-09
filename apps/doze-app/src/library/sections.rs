@@ -209,7 +209,7 @@ fn containers_card(t: &Tokens, lib: &Library, cx: &mut Context<LibraryView>) -> 
     let point = btn(
         t,
         "point-docker",
-        "Point docker at Doze…",
+        "Docker's CLI too…",
         "",
         Btn::Plain,
         Some(Box::new(move |_, _, cx| {

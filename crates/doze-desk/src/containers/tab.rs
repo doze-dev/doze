@@ -306,6 +306,7 @@ pub fn container_page(
             now_ms,
             os: Os::here(),
             fronted,
+            inv: doze_containers_view::Invocation::DOZE,
         },
     );
     Some(ContainerPage {

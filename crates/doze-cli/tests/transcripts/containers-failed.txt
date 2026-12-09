@@ -19,6 +19,5 @@ $ doze containers
 exit 0
 stderr:
 |   0 containers · engine ✗ failed
-|   docker   {sandbox}/bin/docker · not pointed here yet
-|   Next: eval "$(doze containers shell-init)"    this shell
-|         doze containers default                 every tool on this Mac (one password)
+|   Next: doze containers run --rm -p 8080:80 nginx
+|         Docker's CLI works too: eval "$(doze containers shell-init)"

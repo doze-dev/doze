@@ -72,7 +72,7 @@ pub fn rows(e: &EngineState) -> Vec<Row> {
         .iter()
         .flat_map(|c| {
             let tone = container::mark(c).tone;
-            commands::of_container(c, e.engine.as_ref())
+            commands::of_container(c, e.engine.as_ref(), &Invocation::DOZE)
                 .into_iter()
                 .map(move |cmd| {
                     let mut r = row(&cmd, tone);
@@ -142,7 +142,7 @@ mod tests {
         let logs = filter_rows(all.clone(), "logs blog-db");
         assert_eq!(logs[0].label, "Logs of blog-db-1");
         assert_eq!(logs[0].note, "container · blog · asleep");
-        assert_eq!(logs[0].cli, "docker logs blog-db-1");
+        assert_eq!(logs[0].cli, "doze containers logs blog-db-1");
         assert_eq!(
             (
                 logs[0].doing.kind,
