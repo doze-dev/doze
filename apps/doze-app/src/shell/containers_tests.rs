@@ -103,15 +103,19 @@ fn said(root: &Entity<Root>, vcx: &mut VisualTestContext) -> Vec<String> {
     })
 }
 
-/// Storyboard app-14 (right): the sheet asks once and changes nothing yet: "Use Doze" is track P1's, and says so.
+/// Storyboard app-14 (right): "Use Doze" runs `doze containers default` through the commands' library (a fixed
+/// state runs nothing and says so), says what it said at the foot, and the Engine page shows it whole.
 #[gpui::test]
-fn use_doze_on_the_default_docker_sheet_says_it_is_not_built_and_changes_nothing(
-    cx: &mut TestAppContext,
-) {
+fn use_doze_on_the_default_docker_sheet_runs_the_default_command(cx: &mut TestAppContext) {
+    use doze_desk::containers::tools::Tool;
     let (_src, root, vcx) = window_with(cx, "market", Some("day"));
     vcx.update(|window, cx| {
         root.update(cx, |r, cx| {
-            r.containers_dialog(doze_desk::containers::sheets::default_docker(), window, cx);
+            r.containers_dialog(
+                doze_desk::containers::sheets::default_docker(None),
+                window,
+                cx,
+            );
         })
     });
     vcx.run_until_parked();
@@ -119,13 +123,24 @@ fn use_doze_on_the_default_docker_sheet_says_it_is_not_built_and_changes_nothing
     vcx.simulate_keystrokes("enter");
     vcx.run_until_parked();
     assert_eq!(super::tests::over(&root, vcx), "");
+    let ran = "(a fixture: `doze containers default` was not run)";
     assert!(
-        said(&root, vcx)
-            .iter()
-            .any(|s| s == super::containers::DEFAULT_NOT_BUILT),
+        said(&root, vcx).iter().any(|s| s == ran),
         "{:?}",
         said(&root, vcx)
     );
+    let c = tab(&root, vcx);
+    let tool = vcx.update(|_, cx| c.read(cx).said.as_ref().map(|s| s.tool));
+    assert_eq!(tool, Some(Tool::MakeDefault));
+}
+
+/// Storyboard app-05: a test (no preferences) never shows the adoption notice, whatever the engine holds.
+#[gpui::test]
+fn the_adoption_notice_never_shows_without_preferences(cx: &mut TestAppContext) {
+    let (_src, root, vcx) = window_with(cx, "market", Some("day"));
+    vcx.update(|_, cx| root.update(cx, |r, cx| r.status_tick(cx)));
+    vcx.run_until_parked();
+    assert_eq!(super::tests::over(&root, vcx), "");
 }
 
 /// Removing goes behind Undo: the container leaves the list at once, and Undo brings it back with nothing sent.

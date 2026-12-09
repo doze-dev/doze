@@ -9,8 +9,10 @@ use std::process::{Command, Stdio};
 
 use doze_containers_cli::{Host, Invocation, Io, Terminals};
 use doze_containers_view::default::Decision;
-use doze_containers_view::docker::Docker;
+use doze_containers_view::docker::{Docker, Holder, Pointed};
 use doze_containers_view::doctor;
+use doze_containers_view::problem::{Problem, codes};
+use doze_os::privilege::AdminError;
 
 use crate::page::parts::Kv;
 
@@ -30,6 +32,20 @@ impl Host for Here {
             .output()?;
         Ok((out.status.code().unwrap_or(-1), out.stdout))
     }
+
+    /// The system's own administrator prompt (`doze_os::privilege`): the password goes into macOS's dialog, never
+    /// into doze. Only "Make Doze the default Docker" and its undo ask for it here.
+    fn privileged(&self, what: &str, script: &str) -> Result<(), Problem> {
+        doze_os::privilege::admin(what, script).map_err(|e| {
+            let why = match e {
+                AdminError::Cancelled => {
+                    "the administrator prompt was cancelled: nothing changed".to_owned()
+                }
+                other => other.to_string(),
+            };
+            Problem::new(codes::ENGINE_MACHINE, why)
+        })
+    }
 }
 
 /// The Docker card.
@@ -42,6 +58,11 @@ pub struct DockerCard {
     pub offer_default: bool,
     /// The line "Copy the shell line" copies: `eval "$(doze containers shell-init)"`.
     pub shell_line: String,
+    /// "Give the default back…" is offered: the default socket is this engine's because `default` took it, and its
+    /// record says what to put back (the sheet's promised undo).
+    pub give_back: bool,
+    /// How a `docker` typed in a terminal reaches this engine: what the sheet's first sentence may say.
+    pub pointed: Option<Pointed>,
 }
 
 fn row(c: &doctor::Check, k: &str) -> Kv {
@@ -53,9 +74,10 @@ fn row(c: &doctor::Check, k: &str) -> Kv {
     }
 }
 
-/// The card, from what was found of Docker on this machine and what `default` would do about its socket.
+/// The card, from what was found of Docker on this machine, what `default` would do about its socket, and whether
+/// `default` took it (`taken`: its record is kept, so it can be given back).
 #[must_use]
-pub fn docker_card(d: &Docker, decision: Decision) -> DockerCard {
+pub fn docker_card(d: &Docker, decision: Decision, taken: bool) -> DockerCard {
     let inv = Invocation::DOZE;
     let mut rows = vec![
         row(&doctor::docker_row(d), "docker"),
@@ -68,6 +90,8 @@ pub fn docker_card(d: &Docker, decision: Decision) -> DockerCard {
         rows,
         offer_default: matches!(decision, Decision::Take { .. }),
         shell_line: format!("eval \"$({})\"", inv.cmd("shell-init")),
+        give_back: taken && d.default_socket.holder == Holder::Doze,
+        pointed: Some(d.pointed()),
     }
 }
 
@@ -75,7 +99,7 @@ pub fn docker_card(d: &Docker, decision: Decision) -> DockerCard {
 #[must_use]
 pub fn read_docker(home: &Path) -> DockerCard {
     let (d, decision) = doze_containers_cli::docker_side(&Here, home);
-    docker_card(&d, decision)
+    docker_card(&d, decision, doze_containers_cli::default_taken(home))
 }
 
 /// This machine, as the status line asks it: its environment, and no program run (no `docker --version`).
@@ -105,6 +129,11 @@ pub enum Tool {
     Checks,
     /// `doze containers logs`: the engine's own log, read from its file (wakes nothing).
     EngineLog,
+    /// `doze containers default`: the machine's default Docker socket pointed at this engine, behind the system's
+    /// administrator prompt, refused as the command refuses (storyboard app-14, "Use Doze").
+    MakeDefault,
+    /// `doze containers default --undo`: what was there before is put back (the Docker card's undo).
+    GiveBackDefault,
 }
 
 impl Tool {
@@ -114,6 +143,7 @@ impl Tool {
         match self {
             Tool::Checks => "Checks",
             Tool::EngineLog => "Engine log",
+            Tool::MakeDefault | Tool::GiveBackDefault => "Default Docker",
         }
     }
 
@@ -123,6 +153,8 @@ impl Tool {
         match self {
             Tool::Checks => "doctor",
             Tool::EngineLog => "logs",
+            Tool::MakeDefault => "default",
+            Tool::GiveBackDefault => "default --undo",
         }
     }
 
@@ -130,6 +162,8 @@ impl Tool {
         match self {
             Tool::Checks => &["doctor"],
             Tool::EngineLog => &["logs", "-n", "200"],
+            Tool::MakeDefault => &["default"],
+            Tool::GiveBackDefault => &["default", "--undo"],
         }
     }
 }
@@ -199,7 +233,11 @@ mod tests {
     /// Storyboard app-09's Docker card, in the words `doze containers doctor` uses.
     #[test]
     fn the_docker_card_says_what_doctor_says_and_offers_the_default_only_when_it_would_be_taken() {
-        let card = docker_card(&docker(Holder::None), Decision::Take { leftover: None });
+        let card = docker_card(
+            &docker(Holder::None),
+            Decision::Take { leftover: None },
+            false,
+        );
         let said: Vec<(&str, &str, &str)> = card
             .rows
             .iter()
@@ -225,12 +263,21 @@ mod tests {
         let held = docker_card(
             &docker(Holder::DockerDesktop),
             Decision::Refuse(doze_containers_view::default::Refusal::Live),
+            false,
         );
         assert!(
             !held.offer_default,
             "never offered when it would be refused"
         );
-        assert!(!docker_card(&docker(Holder::Doze), Decision::AlreadyOurs).offer_default);
+        let ours = docker_card(&docker(Holder::Doze), Decision::AlreadyOurs, true);
+        assert!(!ours.offer_default);
+        assert!(ours.give_back, "taken by `default`: its undo is offered");
+        assert!(
+            !docker_card(&docker(Holder::Doze), Decision::AlreadyOurs, false).give_back,
+            "ours, but not by `default` (no record): nothing to give back"
+        );
+        assert!(!held.give_back);
+        assert_eq!(card.pointed, Some(Pointed::No));
     }
 
     #[test]

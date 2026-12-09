@@ -277,3 +277,19 @@ fn a_holder_that_would_come_back_and_a_path_of_unknown_origin_are_left_alone() {
             .starts_with("sudo systemctl disable --now docker.socket\n")
     );
 }
+
+/// The app's question says the terminal already talks to Doze only when it does (the audit found it said so while
+/// the same page said docker was not pointed here).
+#[test]
+fn the_sheet_says_the_terminal_talks_to_doze_only_when_it_does() {
+    for p in [Pointed::Shell, Pointed::Context] {
+        assert!(sheet_sentence(p).starts_with("Your terminal already talks to Doze."));
+    }
+    for p in [Pointed::No, Pointed::DefaultSocket] {
+        assert!(
+            !sheet_sentence(p).contains("already talks to Doze"),
+            "{p:?}"
+        );
+    }
+    assert!(sheet_sentence(Pointed::No).contains("the shell line does"));
+}

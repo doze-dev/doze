@@ -8,6 +8,7 @@
 //! (`container.list`, `engine.status`, `image.list`, `volume.list`, `disk.usage`, a dry `disk.reclaim`, and the
 //! `events` and `stats` streams), none of which wakes anything.
 
+pub mod adopt;
 mod ask;
 pub mod first_run;
 pub mod fixtures;

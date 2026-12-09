@@ -15,7 +15,7 @@
 //!
 //! There is no force: a socket is never taken from an installed runtime.
 
-use crate::docker::{DefaultSocket, Holder};
+use crate::docker::{DefaultSocket, Holder, Pointed};
 use crate::format::tilde;
 use crate::invocation::{Invocation, Os};
 use crate::problem::{Problem, codes};
@@ -333,6 +333,23 @@ pub fn no_longer_ours(now: &DefaultSocket, record: &str) -> Problem {
     .note(format!(
         "the record of what was there before stays in {record}"
     ))
+}
+
+/// The first sentence of the app's question "Use Doze for every Docker tool?" (storyboard app-14), true to where
+/// `docker` points now: it says the terminal already talks to Doze only when it does.
+#[must_use]
+pub fn sheet_sentence(pointed: Pointed) -> &'static str {
+    match pointed {
+        Pointed::Shell | Pointed::Context => {
+            "Your terminal already talks to Doze. Some tools (IDEs, Testcontainers, scripts) ignore that and look \
+             for Docker at one fixed place. Doze can answer there too."
+        }
+        Pointed::DefaultSocket => "Every Docker tool already finds Doze at the fixed place.",
+        Pointed::No => {
+            "Some tools (IDEs, Testcontainers, scripts) look for Docker at one fixed place, whatever your terminal \
+             uses. Doze can answer there. This does not point your terminal's docker here: the shell line does."
+        }
+    }
 }
 
 #[cfg(test)]

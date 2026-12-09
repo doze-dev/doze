@@ -3,13 +3,14 @@
 //! [`VERB_SLEEP`], [`VERB_REMOVE`], [`VERB_CLEAR`]; its targets are the containers it acts on.
 
 use doze_containers_client::control::ContainerPhase;
+use doze_containers_view::docker::Pointed;
 use doze_containers_view::engine::{StopVerb, stop_ask};
-use doze_containers_view::{container, format};
+use doze_containers_view::{container, default, format};
 
 use super::state::EngineState;
 use crate::act::{Button, Dialog, Fact, Kv, Span};
 
-/// "Use Doze": point the machine's default Docker socket here (track P1 builds what it does).
+/// "Use Doze": point the machine's default Docker socket here (`doze containers default`, behind the password).
 pub const VERB_DEFAULT: &str = "containers-default";
 /// "Stop them and sleep": `engine.stop` with the person's yes.
 pub const VERB_SLEEP: &str = "containers-sleep";
@@ -82,7 +83,7 @@ pub fn remove_volume(e: &EngineState, name: &str) -> Option<Dialog> {
     })
 }
 
-fn kv(k: &str, v: impl Into<String>, mono: bool) -> Kv {
+pub(super) fn kv(k: &str, v: impl Into<String>, mono: bool) -> Kv {
     Kv {
         k: k.to_owned(),
         v: v.into(),
@@ -104,14 +105,14 @@ fn dialog(kind: &str, title: &str, sentence: &str, rows: Vec<Kv>, yes: Button) -
 }
 
 /// Storyboard app-14 (right): becoming the default Docker. Offered only where the default-socket rule would take
-/// the socket (the Engine page's Docker card says when); reversible from the same card.
+/// the socket (the Engine page's Docker card says when); reversible from the same card. `pointed`: how a `docker`
+/// typed in a terminal reaches this engine, so the first sentence is true (nothing known: it claims nothing).
 #[must_use]
-pub fn default_docker() -> Dialog {
+pub fn default_docker(pointed: Option<Pointed>) -> Dialog {
     let mut d = dialog(
         "containers-default",
         "Use Doze for every Docker tool?",
-        "Your terminal already talks to Doze. Some tools (IDEs, Testcontainers, scripts) ignore that and look for \
-         Docker at one fixed place. Doze can answer there too.",
+        default::sheet_sentence(pointed.unwrap_or(Pointed::No)),
         vec![
             kv("Changes", "/var/run/docker.sock points at Doze", false),
             kv("Needs", "your password, once", false),
@@ -211,48 +212,6 @@ fn clear_rows(removes: &[String], keeps: &[String]) -> Vec<Kv> {
     rows
 }
 
-/// The notice for an engine at `version`, as the engine holds things now. Finding it and taking it over is track
-/// P1's; this is only what the notice says.
-#[must_use]
-pub fn adopted(e: &EngineState, version: &str) -> Dialog {
-    let awake = e
-        .containers
-        .iter()
-        .filter(|c| container::is_awake(c))
-        .count();
-    // Shared layers once: what the engine says it holds, else what each image holds alone.
-    let images: u64 = e.disk.as_ref().map_or_else(
-        || e.images.iter().map(|i| i.unique_bytes).sum(),
-        |d| d.images_bytes,
-    );
-    let volumes: u64 = e.volumes.iter().map(|v| v.bytes).sum();
-    let count = |n: usize, b: u64| format!("{n} · {}", format::bytes(b));
-    Dialog {
-        kind: "containers-adopted".to_owned(),
-        needed: true,
-        title: "Your containers are already here".to_owned(),
-        sentence: vec![Span::plain(format!(
-            "Doze found doze-containers {version} on this Mac and uses the same engine. Nothing was restarted."
-        ))],
-        rows: vec![
-            kv(
-                "Containers",
-                format!("{} · {awake} awake", e.containers.len()),
-                true,
-            ),
-            kv("Images", count(e.images.len(), images), true),
-            kv("Volumes", count(e.volumes.len(), volumes), true),
-            kv("docker points at", "the same socket", true),
-        ],
-        buttons: vec![Button::run("Show them", VERB_SHOW, &[]).primary(true)],
-        foot: vec![
-            "The dzc command keeps working. From now on Doze keeps the engine up to date."
-                .to_owned(),
-        ],
-        ..Dialog::default()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
@@ -261,12 +220,22 @@ mod tests {
 
     #[test]
     fn the_default_docker_sheet_says_what_changes_and_how_to_undo_it() {
-        let d = default_docker();
+        let d = default_docker(Some(Pointed::Context));
         assert_eq!(d.title, "Use Doze for every Docker tool?");
         let labels: Vec<&str> = d.buttons.iter().map(|b| b.label.as_str()).collect();
         assert_eq!(labels, ["Not now", "Use Doze"]);
         assert_eq!(d.buttons[1].verb, VERB_DEFAULT);
         assert_eq!(d.rows[0].v, "/var/run/docker.sock points at Doze");
+        assert!(
+            d.sentence[0]
+                .text
+                .starts_with("Your terminal already talks to Doze.")
+        );
+        // Not pointed here (or not known): the sheet does not claim the terminal talks to Doze.
+        for p in [Some(Pointed::No), None] {
+            let d = default_docker(p);
+            assert!(!d.sentence[0].text.contains("already talks"), "{p:?}");
+        }
     }
 
     #[test]
@@ -348,18 +317,5 @@ mod tests {
             "nothing to run"
         );
         assert_eq!(remove_volume(&e, "nope"), None);
-    }
-
-    #[test]
-    fn the_adoption_notice_counts_what_the_engine_holds() {
-        let a = adopted(&day(), "0.1.0");
-        assert_eq!(a.rows[0].v, "5 · 4 awake");
-        assert!(
-            a.rows[1].v.starts_with("7 · ") && a.rows[1].v.ends_with(" GB"),
-            "{:?}",
-            a.rows[1]
-        );
-        assert!(a.sentence[0].text.contains("doze-containers 0.1.0"));
-        assert_eq!(a.buttons[0].verb, VERB_SHOW);
     }
 }

@@ -41,6 +41,21 @@ pub(crate) use docker::side as docker_side;
 /// Where the engine's program is (`place::down` names it in the fix on a Mac).
 pub(crate) use doctor::program as engine_program;
 
+/// Whether `default` took the default socket for the engine under `home`: its record is there, so `default --undo`
+/// has something to give back (`crate::default_taken`).
+pub(crate) fn default_taken(home: &std::path::Path) -> bool {
+    default::record_path(home).exists()
+}
+
+/// The front doors that installed the engine under `home` (`dzc`, `doze`), the latest last (`crate::engine_doors`).
+pub(crate) fn engine_doors(home: &std::path::Path) -> Vec<String> {
+    engine_set::State::read(&engine_set::engines(home))
+        .doors
+        .into_iter()
+        .map(|d| d.program)
+        .collect()
+}
+
 pub(crate) fn dispatch(x: &mut Run<'_, '_>, c: &Containers) -> Outcome {
     let installing = matches!(
         c.command,
