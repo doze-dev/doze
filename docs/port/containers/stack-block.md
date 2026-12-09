@@ -60,12 +60,17 @@ One engine per machine, owned by the engine (the VM, its sleep, its activation).
   (picked once at create, read back from the view after). `doze up` then wakes it as it wakes every block it starts
   (the CLI's rule, the same for apps), and it sleeps after its idle time.
 - Wake: a `Planner` (`ContainerPlanner`) whose plan is one process, `doze __container <socket> <id>`: it
-  `container.start`s, follows `container.logs` into the stack's log for that instance, and on the engine's stop
-  signal calls `container.stop` (grace from the block or 10 s) and exits with the container's code. The engine's
+  `container.start`s (which also wakes one asleep), follows `container.logs` into the stack's log for that instance,
+  and on the engine's stop signal calls `container.sleep` and exits 0; an engine older than that op gets
+  `container.stop` (grace 10 s). When the container ends by itself it exits with the container's code. The engine's
   machine (readiness, restart, reaper, journal, "why awake") applies unchanged, because to it this is a process.
-- Sleep: the reaper stops that process, which stops the container. With no container running the engine sleeps its
-  VM on its own warm window.
-- `doze down`: stops; the container and its volumes stay. `doze reset <n>` asks, then removes the container and its
+- Sleep: the reaper stops that process, which puts the container to sleep in the engine (2026-12-09, the owner: a
+  stack's container must not vanish from the Containers lists when it sleeps). It reads `asleep` in every list
+  (`running` with `dev.doze.state=sleeping` to Docker clients) and keeps its ports; the next start wakes it. With no
+  container running the engine sleeps its VM on its own warm window. A container whose instance is taken out of the
+  run (`off`, a disabled block) is stopped instead, and so is every sleeper at the stack daemon's end
+  (`container/settle.rs` has the table).
+- `doze down`: stops (the daemon's end); the container and its volumes stay. `doze reset <n>` asks, then removes the container and its
   volumes.
 - No engine: the container's start fails with doze-containers-view's `engine_down` words and fix (one home); modules
   and apps come up as usual. `doze up` exits 10 only when the person named the container.

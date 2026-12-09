@@ -43,6 +43,18 @@ pub(super) async fn shut_down(engine: &doze_engine::Engine, mut stop: doze_os::s
     shutdown.await;
 }
 
+/// After the engine's shutdown: no instance is taken out of the run any more, and every container the engine still has
+/// asleep is stopped, since no front door is left to wake it (`crate::container`'s settle table).
+pub(super) async fn settle_containers(
+    watching: Option<tokio::task::JoinHandle<()>>,
+    containers: &[Arc<crate::container::ContainerPlanner>],
+) {
+    if let Some(w) = watching {
+        w.abort();
+    }
+    crate::container::stop_all_asleep(containers).await;
+}
+
 /// The soft limit on open files the daemon asks for (at most the hard limit; macOS caps it at 10,240 anyway).
 #[cfg(unix)]
 const OPEN_FILES: u64 = 8192;

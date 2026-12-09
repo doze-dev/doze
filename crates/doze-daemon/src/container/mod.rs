@@ -3,7 +3,8 @@
 //! The engine owns the VM and its sleep; this daemon is one of its clients. At `doze up` each container is made
 //! ready (its image pulled, its volumes and the container created, nothing started: [`engine::ensure`]). A wake
 //! is a plan of one process, `doze __container` ([`run`]): it starts the container, carries its output into the
-//! stack's log, and stops it when the engine stops the process (sleep, `down`). To the engine it is a process like
+//! stack's log, and puts it to sleep in the engine when the stack stops the process, so it reads `asleep` there too
+//! ([`settle`] says when it is stopped instead). To the engine it is a process like
 //! any other, so readiness, the reaper, the journal and "why awake" apply unchanged. The engine is told the
 //! container never sleeps on its own: this daemon decides, so two owners never fight.
 
@@ -18,6 +19,9 @@ pub mod run;
 #[cfg(not(unix))]
 #[path = "run_off.rs"]
 pub mod run;
+mod settle;
+#[cfg(all(test, unix))]
+mod settle_tests;
 #[cfg(all(test, unix))]
 mod tests;
 
@@ -29,6 +33,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 pub use request::{BLOCK_LABEL, SPEC_LABEL, STACK_LABEL, TRUST_LABEL, Want};
+pub use settle::{keep_off_stopped, stop_all_asleep};
 
 /// The word the daemon runs a container's process with: `<this program> __container …`.
 pub const ARG: &str = run::ARG;

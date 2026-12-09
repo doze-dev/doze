@@ -85,6 +85,9 @@ mod engine_ops {
             Op::EngineWarm { .. } => {
                 Err("the app's Staying warm card sets it (track E1c); no command yet")
             }
+            Op::ContainerSleep { .. } => {
+                Err("the stack daemon's own: it decides when a stack's container sleeps")
+            }
             Op::Stats { .. } => Err("read by the live view (`top`, track C1); not a verb"),
             Op::Cancel { .. } | Op::StreamResize { .. } => Err("protocol plumbing"),
             Op::ImagePull { .. }
@@ -140,6 +143,7 @@ mod engine_ops {
                 container: c(),
                 grace_secs: None,
             },
+            Op::ContainerSleep { container: c() },
             Op::ContainerSignal {
                 container: c(),
                 signal: c(),

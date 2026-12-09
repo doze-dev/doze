@@ -190,7 +190,8 @@ pub struct Row {
     pub memory: Memory,
     /// How long it has been so.
     pub age: String,
-    /// Its project (a Compose project or a stack), if it has one.
+    /// What it is part of, said as the live view's headings say it (`shop · compose`, `post · stack`); `None` for
+    /// one on its own.
     pub project: Option<String>,
 }
 
@@ -213,7 +214,7 @@ impl Row {
             address: address(c),
             memory: Memory::of(c),
             age: age(c, now_ms),
-            project: c.stack.clone(),
+            project: GroupKind::of(c).tag(),
         }
     }
 
@@ -254,6 +255,16 @@ impl GroupKind {
         match &c.stack {
             Some(s) => GroupKind::Stack(s.clone()),
             None => GroupKind::OnTheirOwn,
+        }
+    }
+
+    /// What a container of it is part of, in a word or two: `shop · compose`, `post · stack`; `None` on its own.
+    #[must_use]
+    pub fn tag(&self) -> Option<String> {
+        match self {
+            GroupKind::OnTheirOwn => None,
+            GroupKind::Compose(n) => Some(format!("{n} · compose")),
+            GroupKind::Stack(n) => Some(format!("{n} · stack")),
         }
     }
 

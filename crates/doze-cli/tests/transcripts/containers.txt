@@ -13,8 +13,8 @@ exit 0
 stdout:
 |       NAME            STATE    IMAGE            ADDRESS         MEM       FOR    PROJECT
 |   ·   pg              asleep   postgres:17      5432→5432       [64 MB]   2h5m   -
-|   ●   shop-web-1      awake    node:22-alpine   web.shop.doze   118 MB    41m    shop
-|   ●   shop-worker-1   awake    node:22-alpine   -               45 MB     41m    shop
+|   ●   shop-web-1      awake    node:22-alpine   web.shop.doze   118 MB    41m    shop · stack
+|   ●   shop-worker-1   awake    node:22-alpine   -               45 MB     41m    shop · stack
 stderr:
 |   3 containers · 2 awake · 1 asleep
 |   1 stopped container not shown: doze containers -a
@@ -22,8 +22,8 @@ tty exit 0
 tty stdout:
 |       ⟨1mNAME⟨0m            ⟨1mSTATE⟨0m    ⟨1mIMAGE⟨0m            ⟨1mADDRESS⟨0m         ⟨1mMEM⟨0m       ⟨1mFOR⟨0m    ⟨1mPROJECT⟨0m
 |   ⟨2m·⟨0m   pg              ⟨2masleep⟨0m   postgres:17      5432→5432       ⟨2m[64 MB]⟨0m   2h5m   -
-|   ⟨32m●⟨0m   shop-web-1      ⟨32mawake⟨0m    node:22-alpine   web.shop.doze   118 MB    41m    shop
-|   ⟨32m●⟨0m   shop-worker-1   ⟨32mawake⟨0m    node:22-alpine   -               45 MB     41m    shop
+|   ⟨32m●⟨0m   shop-web-1      ⟨32mawake⟨0m    node:22-alpine   web.shop.doze   118 MB    41m    shop · stack
+|   ⟨32m●⟨0m   shop-worker-1   ⟨32mawake⟨0m    node:22-alpine   -               45 MB     41m    shop · stack
 tty stderr:
 |   3 containers · 2 awake · 1 asleep
 |   1 stopped container not shown: ⟨36mdoze containers -a⟨0m
@@ -36,8 +36,8 @@ stdout:
 |       NAME            STATE        IMAGE            ADDRESS         MEM       FOR    PROJECT
 |   ✗   cron            exited (1)   alpine:3.20      -               -         3h     -
 |   ·   pg              asleep       postgres:17      5432→5432       [64 MB]   2h5m   -
-|   ●   shop-web-1      awake        node:22-alpine   web.shop.doze   118 MB    41m    shop
-|   ●   shop-worker-1   awake        node:22-alpine   -               45 MB     41m    shop
+|   ●   shop-web-1      awake        node:22-alpine   web.shop.doze   118 MB    41m    shop · stack
+|   ●   shop-worker-1   awake        node:22-alpine   -               45 MB     41m    shop · stack
 stderr:
 |   4 containers · 2 awake · 1 asleep · 1 exited
 tty exit 0
@@ -45,8 +45,8 @@ tty stdout:
 |       ⟨1mNAME⟨0m            ⟨1mSTATE⟨0m        ⟨1mIMAGE⟨0m            ⟨1mADDRESS⟨0m         ⟨1mMEM⟨0m       ⟨1mFOR⟨0m    ⟨1mPROJECT⟨0m
 |   ⟨1;31m✗⟨0m   cron            ⟨1;31mexited (1)⟨0m   alpine:3.20      -               -         3h     -
 |   ⟨2m·⟨0m   pg              ⟨2masleep⟨0m       postgres:17      5432→5432       ⟨2m[64 MB]⟨0m   2h5m   -
-|   ⟨32m●⟨0m   shop-web-1      ⟨32mawake⟨0m        node:22-alpine   web.shop.doze   118 MB    41m    shop
-|   ⟨32m●⟨0m   shop-worker-1   ⟨32mawake⟨0m        node:22-alpine   -               45 MB     41m    shop
+|   ⟨32m●⟨0m   shop-web-1      ⟨32mawake⟨0m        node:22-alpine   web.shop.doze   118 MB    41m    shop · stack
+|   ⟨32m●⟨0m   shop-worker-1   ⟨32mawake⟨0m        node:22-alpine   -               45 MB     41m    shop · stack
 tty stderr:
 |   4 containers · 2 awake · 1 asleep · 1 exited
 

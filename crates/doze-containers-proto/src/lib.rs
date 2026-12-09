@@ -50,6 +50,8 @@
 //! `wake` event gained `client`; a pull's `layer` step gained `reference`; [`control::ImageView`] gained
 //! `origin`; and each container of a `stats` sample gained `net_rx_bytes` and `net_tx_bytes`, from the guest's
 //! `stats`, whose [`guest::ContainerStats`] gained `rx_bytes` and `tx_bytes`.
+//! Later still: `container.sleep`, which puts a running container to sleep now, as its sleep rule would (doze's
+//! stack daemon sleeps its containers with it, so that one it put to sleep reads `asleep`, not `exited`).
 //!
 //! Additions to guest protocol 1 under the rules above (new ops, new answers, new optional fields; no line that
 //! parsed before reads differently):

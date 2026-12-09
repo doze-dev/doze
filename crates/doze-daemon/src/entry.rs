@@ -277,6 +277,7 @@ async fn run(config: &Path, version: &str) -> Result<(), String> {
         ..
     } = assembled;
     crate::container::prepare_all(&containers);
+    let settling = crate::container::keep_off_stopped(&engine, &containers);
     for (name, l) in &mut labels {
         l.name_only = front.name_only(name);
     }
@@ -324,6 +325,7 @@ async fn run(config: &Path, version: &str) -> Result<(), String> {
     meters.abort();
     drop(background);
     running::shut_down(&engine, stop).await;
+    running::settle_containers(settling, &containers).await;
     front.close();
     zone.close().await;
     let _ = std::fs::remove_file(run.pid_file());
