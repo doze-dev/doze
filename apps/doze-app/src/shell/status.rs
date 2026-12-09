@@ -35,6 +35,8 @@ pub(crate) struct Status {
     pub(super) docker: Option<Docker>,
     /// When docker was last asked about (also while the read is in flight).
     pub(super) docker_at: Option<Instant>,
+    /// The app looked, this run, for an engine `dzc` installed (`Root::adoption_tick`).
+    pub(super) adopt_looked: bool,
     /// The first-run checklist, while it shows.
     pub(super) first: Option<super::first_run::First>,
     /// What the line says.
@@ -92,6 +94,7 @@ impl Root {
             self.hub.now_ms(),
         );
         self.first_steps(cx);
+        self.adoption_tick(cx);
         if line != self.status.line {
             self.status.line = line;
             cx.notify();

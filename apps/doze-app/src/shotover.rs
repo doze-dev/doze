@@ -189,14 +189,10 @@ fn containers(root: &mut Root, what: &str, window: &mut Window, cx: &mut Context
         return;
     }
     let e = root.hub().engine();
-    let version = e
-        .engine
-        .as_ref()
-        .map(|v| v.version.clone())
-        .unwrap_or_default();
+    let facts = doze_desk::containers::fixtures::docker_facts();
     let d = match what {
-        "adopt" => Some(sheets::adopted(&e, &version)),
-        "default-docker" => Some(sheets::default_docker()),
+        "adopt" => Some(doze_desk::containers::adopt::notice(&e, Some(&facts))),
+        "default-docker" => Some(sheets::default_docker(Some(facts.pointed()))),
         w if w.starts_with("remove-volume=") => {
             sheets::remove_volume(&e, w.trim_start_matches("remove-volume="))
         }

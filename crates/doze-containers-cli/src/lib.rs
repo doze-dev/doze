@@ -233,3 +233,19 @@ pub fn docker_side(
         inv: &Invocation::DOZE,
     })
 }
+
+/// Whether `default` took the machine's default Docker socket for the engine under `home` (its record of what was
+/// there is kept): what `default --undo` would give back. Reads one file.
+#[cfg(unix)]
+#[must_use]
+pub fn default_taken(home: &Path) -> bool {
+    cmd::default_taken(home)
+}
+
+/// The front doors that installed the engine under `home` (`dzc`, `doze`), the latest last; empty when neither did
+/// (or on a system where the engine is not installed per home). Reads one file.
+#[cfg(unix)]
+#[must_use]
+pub fn engine_doors(home: &Path) -> Vec<String> {
+    cmd::engine_doors(home)
+}

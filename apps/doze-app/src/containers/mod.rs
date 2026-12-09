@@ -7,6 +7,7 @@
 //! Wake are one engine operation each, asked off the UI thread; what changed arrives as the engine's events.
 
 mod corner;
+mod default;
 mod engine;
 mod list;
 mod logs;
@@ -297,9 +298,12 @@ impl ContainersView {
                 .background_executor()
                 .spawn(async move { hub.engine_ask(ask, &target, force) })
                 .await;
-            if let Err(why) = asked {
-                let _ = this.update(cx, |v, cx| v.say(why, cx));
-            }
+            let _ = this.update(cx, |v, cx| match asked {
+                Err(why) => v.say(why, cx),
+                // A container started from the app: the moment the board offers the default-Docker question, once.
+                Ok(()) if ask == Ask::Start => v.offer_default_once(cx),
+                Ok(()) => {}
+            });
         })
         .detach();
         cx.notify();
@@ -319,6 +323,7 @@ impl ContainersView {
                 .await;
             let _ = this.update(cx, |v, cx| {
                 v.running = None;
+                v.after_default(&said, cx);
                 v.said = Some(said);
                 cx.notify();
             });

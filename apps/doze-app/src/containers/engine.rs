@@ -111,12 +111,33 @@ fn docker(t: &Tokens, v: &ContainersView, cx: &mut Context<ContainersView>) -> g
     }
     let mut buttons = div().flex().gap(px(8.)).mt(px(4.));
     if d.offer_default {
+        let pointed = d.pointed;
         buttons = buttons.child(
             button(t, "ct-default", "Make Doze the default Docker…", "", false).on_click(
-                cx.listener(|_, _, _, cx| {
-                    cx.emit(ContainersEvent::Ask(Box::new(sheets::default_docker())))
+                cx.listener(move |_, _, _, cx| {
+                    cx.emit(ContainersEvent::Ask(Box::new(sheets::default_docker(
+                        pointed,
+                    ))))
                 }),
             ),
+        );
+    }
+    // The sheet's promised undo: `doze containers default --undo`, behind the same password prompt.
+    if d.give_back {
+        let busy = v.running == Some(Tool::GiveBackDefault);
+        buttons = buttons.child(
+            button(
+                t,
+                "ct-give-back",
+                if busy {
+                    "giving back…"
+                } else {
+                    "Give the default socket back"
+                },
+                "",
+                false,
+            )
+            .on_click(cx.listener(|v, _, _, cx| v.run_tool(Tool::GiveBackDefault, cx))),
         );
     }
     let copied = says_copied("ct-shell-line", cx);

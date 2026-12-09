@@ -369,7 +369,7 @@ pub fn log(name: &str) -> Vec<String> {
 #[must_use]
 pub fn docker() -> super::tools::DockerCard {
     use doze_containers_view::default::Decision;
-    super::tools::docker_card(&docker_facts(), Decision::Take { leftover: None })
+    super::tools::docker_card(&docker_facts(), Decision::Take { leftover: None }, false)
 }
 
 /// The facts behind the board's Docker card.
