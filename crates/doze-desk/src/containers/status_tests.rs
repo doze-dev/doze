@@ -35,11 +35,9 @@ fn the_engine_and_the_count_come_from_what_the_engine_said() {
     let (dot, words) = l.engine.unwrap();
     assert_eq!(dot, "g");
     assert!(words.starts_with("engine awake"), "{words}");
-    let all = e.containers.len();
-    assert!(
-        l.running.ends_with(&format!(" of {all} running")),
-        "{}",
-        l.running
+    assert_eq!(
+        l.running, "4 awake · 1 asleep",
+        "the Containers tab's own counts: an asleep container is not called running"
     );
     let mut none = EngineState::default();
     assert_eq!(

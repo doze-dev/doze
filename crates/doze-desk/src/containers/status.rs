@@ -6,7 +6,6 @@
 //! Docker facts are read off the UI thread (`tools::read_pointing`), rarely: they change when a person changes
 //! them. Nothing here wakes the engine.
 
-use doze_containers_client::control::ContainerPhase;
 use doze_containers_view::docker::{Docker, Holder, Pointed};
 use doze_containers_view::machine;
 use doze_display as words;
@@ -58,7 +57,7 @@ pub struct StatusLine {
     pub own: String,
     /// The engine's dot (`g`, `z`, `b`, `r`) and words (`engine awake 41m`); nothing before it was looked for.
     pub engine: Option<(&'static str, String)>,
-    /// `3 of 5 running`; nothing when the engine holds no container.
+    /// `3 awake · 1 asleep`, in the Containers tab's words; nothing when the engine holds no container.
     pub running: String,
     /// Where docker points; nothing when no engine answers (there is nothing to point at) or before it was read.
     pub docker: Option<DockerSaid>,
@@ -103,16 +102,7 @@ fn engine(e: &EngineState, now_ms: u64) -> Option<(&'static str, String)> {
 }
 
 fn running(e: &EngineState) -> String {
-    let all = e.containers.len();
-    if all == 0 {
-        return String::new();
-    }
-    let up = e
-        .containers
-        .iter()
-        .filter(|c| !matches!(c.phase, ContainerPhase::Exited | ContainerPhase::Created))
-        .count();
-    format!("{up} of {all} running")
+    super::vitals::counts(e)
 }
 
 /// Where docker points, in the line's words.

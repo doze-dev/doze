@@ -72,6 +72,14 @@ impl Source {
             let state = doze_desk::containers::fixtures::named(name)
                 .ok_or_else(|| anyhow::anyhow!("--engine: no fixture named {name}"))?;
             o.engine = doze_desk::EngineSource::Fixed(Box::new(state));
+            // A move's frame is drawn at its own moment: the clock stands still, or the seconds the app takes to
+            // start would be read as a wait (a frame 210 ms into a wake would say "usually 0.4 s").
+            if name.starts_with("move-") {
+                o.clock = doze_desk::Clock::fixed(
+                    std::time::UNIX_EPOCH
+                        + std::time::Duration::from_millis(doze_desk::containers::fixtures::NOW),
+                );
+            }
         }
         let first = f.key.clone();
         Ok(Source {

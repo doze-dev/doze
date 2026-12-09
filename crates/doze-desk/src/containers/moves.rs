@@ -131,6 +131,8 @@ fn engine_wakes() -> Option<(EngineState, Vec<Frame>)> {
         vm: VmPhase::Awake,
         step: None,
         footprint_bytes: 140 << 20,
+        // Awake from this frame: 0 is set to the frame's time when folded.
+        since_ms: Some(0),
         ..v.clone()
     };
     let woke = json!({"event": "wake", "cause": "control: engine.wake", "took_ms": 431,
@@ -260,6 +262,43 @@ fn wake_fails() -> Option<(EngineState, Vec<Frame>)> {
     ))
 }
 
+/// Move 5: `docker compose up` pulls redis:8: found, its layers arrive, converted, ready.
+fn pull_arrives() -> Option<(EngineState, Vec<Frame>)> {
+    let layer = |n: u8, state: &str| {
+        json!({"event": "pull", "step": "layer", "digest": format!("sha256:{}", format!("{n:02x}").repeat(32)),
+               "state": state, "reference": "redis:8"})
+    };
+    let ready = json!({"event": "pull", "step": "ready", "digest": format!("sha256:{}", "e1".repeat(32)),
+        "references": ["redis:8"], "platform": {"os": "linux", "architecture": "arm64"},
+        "unique_bytes": 41u64 << 20, "shared_bytes": 0, "pulled_ms": 0});
+    Some((
+        day(),
+        vec![
+            frame(
+                "0 s",
+                0,
+                vec![
+                    json!({"event": "pull", "step": "resolved", "layers": 6, "bytes": 43_000_000u64, "reference": "redis:8"}),
+                ],
+            ),
+            frame(
+                "1 s",
+                1000,
+                vec![layer(1, "cached"), layer(2, "done"), layer(3, "fetching")],
+            ),
+            frame(
+                "4 s",
+                4000,
+                (3..=5)
+                    .map(|n| layer(n, "done"))
+                    .chain([layer(6, "converting")])
+                    .collect(),
+            ),
+            frame("5 s", 5000, vec![layer(6, "done"), ready]),
+        ],
+    ))
+}
+
 /// The script of move `n`: the state it starts from and its frames.
 #[must_use]
 pub fn script(n: u8) -> Option<(EngineState, Vec<Frame>)> {
@@ -267,6 +306,7 @@ pub fn script(n: u8) -> Option<(EngineState, Vec<Frame>)> {
         1 => wake_by_connection(),
         2 => fall_asleep(),
         3 => engine_wakes(),
+        5 => pull_arrives(),
         6 => engine_sleeps(),
         7 => sleep_by_hand(),
         8 => wake_fails(),

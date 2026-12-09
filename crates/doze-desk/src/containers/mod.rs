@@ -24,6 +24,7 @@ mod tab;
 #[cfg(unix)]
 pub mod tools;
 pub mod tray;
+pub mod vitals;
 
 pub use ask::{Ask, KEY};
 /// The command the day-one card offers to copy.

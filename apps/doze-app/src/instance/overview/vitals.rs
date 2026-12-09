@@ -180,12 +180,28 @@ const VIEW_W: f32 = 400.;
 /// The area as Go's chart drew it: a 2px line over a fill of the same colour, a little in from the top and bottom.
 /// (gpui-component's area chart strokes 1px, too faint in the light themes; it is laid over this for its hover.)
 fn area(points: std::rc::Rc<Vec<f64>>, lo: f64, hi: f64, color: Hsla) -> AnyElement {
+    area_in(points, lo, hi, color, Some(VIEW_W))
+}
+
+/// A small area filling its whole box, for a figure in a narrow column (the Containers tab's engine corner).
+pub(crate) fn spark(points: std::rc::Rc<Vec<f64>>, lo: f64, hi: f64, color: Hsla) -> AnyElement {
+    area_in(points, lo, hi, color, None)
+}
+
+/// [`area`], fitted into `view_w` as Go's chart was, or filling the box when there is none.
+fn area_in(
+    points: std::rc::Rc<Vec<f64>>,
+    lo: f64,
+    hi: f64,
+    color: Hsla,
+    view_w: Option<f32>,
+) -> AnyElement {
     gpui::canvas(
         |_, _, _| (),
         move |b, _, window, _| {
             let (bw, bh) = (f32::from(b.size.width), f32::from(b.size.height));
-            let scale = (bw / VIEW_W).min(1.);
-            let (w, h) = (VIEW_W * scale, bh * scale);
+            let scale = view_w.map_or(1., |vw| (bw / vw).min(1.));
+            let (w, h) = (view_w.map_or(bw, |vw| vw * scale), bh * scale);
             let (ox, oy) = ((bw - w) / 2., (bh - h) / 2.);
             let span = (hi - lo).max(f64::EPSILON);
             let last = points.len().saturating_sub(1).max(1) as f32;

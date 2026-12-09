@@ -50,6 +50,10 @@ pub struct EngineState {
     pub seq: Option<u64>,
     /// Each container's last meters sample (CPU, processes, memory), kept after it sleeps: its last figures.
     pub meters: Vec<doze_containers_client::control::ContainerStatsView>,
+    /// The VM's memory and its containers' CPU over the last minutes, for the side list's corner.
+    pub vm: super::vitals::VmSeries,
+    /// When the pull last moved (the event's time): a finished pull's line goes a few seconds later.
+    pub pull_at_ms: Option<u64>,
 }
 
 impl EngineState {
@@ -94,6 +98,7 @@ impl EngineState {
             }
             EventKind::Pull(step) => {
                 self.pull.get_or_insert_with(Pull::default).apply(step);
+                self.pull_at_ms = Some(event.at_ms);
                 true
             }
             EventKind::NeedsYou(n) => {
@@ -136,6 +141,12 @@ impl EngineState {
                 c.memory_bytes = Some(s.memory_bytes);
                 changed = true;
             }
+        }
+        if let Some(v) = self.engine.as_ref().filter(|v| v.vm == VmPhase::Awake) {
+            let cpu: f64 = sample.containers.iter().filter_map(|s| s.cpu_percent).sum();
+            #[allow(clippy::cast_precision_loss)] // WHY: bytes on a chart; f64 holds 2^53 exactly
+            self.vm.push(v.footprint_bytes as f64, cpu);
+            changed = true;
         }
         changed
     }
