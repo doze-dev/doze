@@ -58,6 +58,16 @@ fn doctor_lists_a_set_aside_folder_look_only() {
         "{more:?}"
     );
     assert!(more.iter().all(|m| !m.contains(r"\\?\")), "{more:?}");
+    // The whole report, JSON and text, as a person gets it: no path anywhere shows a verbatim prefix (on Windows the
+    // folders here are canonical, so this is where one would show).
+    assert!(!ran.stdout.contains(r"\\\\?\\"), "{}", ran.stdout);
+    let text = fixture::run(&sb, &host, Terminals::default(), false, &["doctor"]);
+    assert!(
+        !text.stdout.contains(r"\\?\") && !text.stderr.contains(r"\\?\"),
+        "{}{}",
+        text.stdout,
+        text.stderr
+    );
     assert!(
         !checks.iter().any(|c| c["name"] == "leftovers: state"),
         "not an orphan: {}",

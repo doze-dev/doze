@@ -73,7 +73,10 @@ pub(crate) fn link(os: Os, own: &Path) -> Option<Part> {
     Some(Part {
         kind: Kind::Link,
         plan: Plan::root(
-            format!("put doze on your PATH ({PATH_LINK} → {})", own.display()),
+            format!(
+                "put doze on your PATH ({PATH_LINK} → {})",
+                crate::shown(own)
+            ),
             Shell::Sh,
             script,
         ),

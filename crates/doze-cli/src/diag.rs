@@ -27,7 +27,8 @@ impl Diagnostic {
     pub fn new(id: Id, message: impl Into<String>) -> Diagnostic {
         Diagnostic {
             id,
-            message: message.into(),
+            // A path a message quotes never shows Windows' verbatim prefix.
+            message: doze_os::fs::shown_text(&message.into()),
             span: None,
             notes: Vec::new(),
             fix: None,
@@ -36,7 +37,7 @@ impl Diagnostic {
     }
 
     pub fn fix(mut self, fix: impl Into<String>) -> Diagnostic {
-        self.fix = Some(fix.into());
+        self.fix = Some(doze_os::fs::shown_text(&fix.into()));
         self
     }
 

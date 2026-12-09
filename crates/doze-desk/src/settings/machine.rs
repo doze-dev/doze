@@ -150,7 +150,10 @@ fn app_part(at: &DozeAt, version: &str) -> Part {
     };
     match (&at.on_path, &at.own) {
         (Some(path), None) => {
-            p.text = format!("{}, the app's own doze ({version})", path.display());
+            p.text = format!(
+                "{}, the app's own doze ({version})",
+                doze_os::fs::shown(path)
+            );
         }
         (Some(other), Some(own)) => {
             p.ok = false;
@@ -159,7 +162,7 @@ fn app_part(at: &DozeAt, version: &str) -> Part {
             } else {
                 format!(
                     "a terminal runs {}, another, older doze: remove it, then link the app's",
-                    other.display()
+                    doze_os::fs::shown(other)
                 )
             };
             p.fix = format!("ln -sf {} {PATH_LINK}", own.display());

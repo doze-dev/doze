@@ -5,7 +5,9 @@ use std::fs::{File, OpenOptions, TryLockError};
 use std::io;
 use std::path::Path;
 
+mod shown;
 mod watch;
+pub use shown::{shown, shown_text};
 pub use watch::Watch;
 
 #[cfg(unix)]

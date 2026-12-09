@@ -84,15 +84,21 @@ impl Serialize for Script {
 /// What a privileged run did: what it said, then each part as it stands now.
 #[derive(Debug, Clone, Serialize)]
 pub struct Ran {
+    /// Said as a person reads it: no path in a line shows Windows' verbatim prefix.
+    #[serde(serialize_with = "shown_lines")]
     pub said: Vec<String>,
     pub checks: Vec<Check>,
+}
+
+fn shown_lines<S: serde::Serializer>(said: &[String], s: S) -> Result<S::Ok, S::Error> {
+    s.collect_seq(said.iter().map(|l| doze_os::fs::shown_text(l)))
 }
 
 impl Ran {
     pub(crate) fn human(&self, p: Paint) -> String {
         let mut out = String::new();
         for line in &self.said {
-            out.push_str(line);
+            out.push_str(&doze_os::fs::shown_text(line));
             out.push('\n');
         }
         for c in &self.checks {
@@ -274,6 +280,10 @@ fn finish(
         problem,
     })
 }
+
+#[cfg(test)]
+#[path = "shown_tests.rs"]
+mod shown_tests;
 
 /// Runs `plan` as root through the host: one prompt. Always the host, even when this process is root already (the
 /// real host runs it by its own shell then): a test's recorder must never be bypassed.

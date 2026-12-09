@@ -121,7 +121,7 @@ fn stack_of(home: &Path, pid: i64) -> Option<String> {
         (Some(n), Some(c)) => format!("{n} ({c})"),
         (Some(n), None) => n,
         (None, Some(c)) => c,
-        (None, None) => dir.display().to_string(),
+        (None, None) => crate::shown(&dir),
     })
 }
 

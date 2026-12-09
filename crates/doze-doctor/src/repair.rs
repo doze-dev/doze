@@ -222,7 +222,7 @@ impl Repair {
         if names && !names::set_up(m) {
             missing.push(format!(
                 "the .doze names are not in place: the network daemon did not come up (see {})",
-                m.paths().helper_log.display()
+                crate::shown(&m.paths().helper_log)
             ));
         }
         Ok(missing)
@@ -238,7 +238,7 @@ pub fn trust_not_taken(ca: &doze_names::ca::Ca) -> String {
          Trust to Always Trust, or run doze doctor --fix again",
         ca.common_name(),
         ca.fingerprint().get(..12).unwrap_or_default(),
-        ca.root_path().display()
+        crate::shown(&ca.root_path())
     )
 }
 

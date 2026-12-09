@@ -196,17 +196,20 @@ fn home(ctx: &Ctx<'_>) -> Check {
     let h = &ctx.home;
     match std::fs::metadata(h) {
         Ok(m) if m.is_dir() && !m.permissions().readonly() => {
-            Check::new("home", State::Ok, h.display().to_string())
+            Check::new("home", State::Ok, doze_doctor::shown(h))
         }
         Ok(_) => Check::new(
             "home",
             State::Fail,
-            format!("{} is not a directory doze can write to", h.display()),
+            format!(
+                "{} is not a directory doze can write to",
+                doze_doctor::shown(h)
+            ),
         ),
         Err(_) => Check::new(
             "home",
             State::Ok,
-            format!("{} (made on first use)", h.display()),
+            format!("{} (made on first use)", doze_doctor::shown(h)),
         ),
     }
 }
@@ -224,7 +227,7 @@ fn config(found: Option<&project::Project>) -> Vec<Check> {
         State::NotChecked,
         format!(
             "{} found; what is in it is checked by doze lint, which needs the core",
-            p.config.display()
+            doze_doctor::shown(&p.config)
         ),
     )];
     let lock = match std::fs::read_to_string(p.lock()) {
