@@ -6,14 +6,16 @@
 use crate::invocation::{Invocation, Os};
 use doze_containers_proto::control::{ContainerPhase, ContainerView, EngineView, VmPhase};
 
-/// A control client by the name in its hello: `the app`, `the live view`, or the command as it was typed (`dzc`,
-/// `doze containers`) for the command line.
+/// A control client by the name in its hello: `the app`, `the live view`, the command as it was typed (`dzc`,
+/// `doze containers`) for the command line, and `dzc doctor` for the doctor's real tests (their wake is not a
+/// `dzc wake` anybody typed).
 #[must_use]
 pub fn client(name: &str, inv: &Invocation) -> String {
     match name {
         "app" => "the app".to_owned(),
         "top" => "the live view".to_owned(),
         "cli" => inv.program().to_owned(),
+        "doctor" => inv.cmd("doctor"),
         other => other.to_owned(),
     }
 }
