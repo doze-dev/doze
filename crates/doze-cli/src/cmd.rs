@@ -31,6 +31,7 @@ mod ready;
 mod remember;
 pub(crate) mod repair;
 pub(crate) mod report;
+mod reread;
 mod run;
 pub(crate) mod setup;
 pub(crate) mod status;

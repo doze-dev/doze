@@ -4,6 +4,10 @@
 //! then wake), needs first, a line for each as it is ready. Then it returns: the daemon supervises the stack in the
 //! background. `-f` then streams the process logs until Ctrl-C, which only detaches.
 //!
+//! A running daemon whose doze.hcl changed since it started (a block added, taken out or changed: `run/blocks.json`
+//! against the file) is restarted first, under the stack lock, so `up` converges the stack with the file; what was
+//! awake wakes again (`reread.rs`). Before, it kept the old file, and a new block's name was refused as undeclared.
+//!
 //! Better than Go: `-f` with `--json` is refused before anything is asked or remembered (Go remembered the run, then
 //! refused it); two `up`s at once start one daemon (the stack lock; Go had none); `--dry-run` shows the start.
 
@@ -43,6 +47,10 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
         notices.add(w);
     }
     let conn = stack.open(mode.timeout)?;
+    // What a running daemon would have to read again: doze.hcl changed since it started.
+    let drift = conn
+        .as_ref()
+        .and_then(|_| crate::cmd::sync::Drift::of(&stack, &cfg).reason());
     // A snapshot that cannot be had is no snapshot (Go's `running = nil`): it only adds to what is remembered.
     let snap = conn.as_ref().and_then(|c| stack::snapshot(c).ok());
     let dir = remember::record_dir(&cfg, stack.key.dir());
@@ -63,19 +71,56 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
             ..Snapshot::default()
         });
         let starts = conn.is_none();
-        let plan = dry::wake_as("doze up", &shown, &closure, (&targets, &asked), starts);
+        let mut plan = dry::wake_as("doze up", &shown, &closure, (&targets, &asked), starts);
+        if let Some(why) = &drift {
+            plan.step_first(
+                "doze",
+                crate::plan::Op::Do,
+                "restart the daemon",
+                format!("{why}; what is awake wakes again"),
+            );
+        }
         return Ok(Done::ok(View::Plan(plan)));
     }
     // The stack lock, held while the daemon starts and the stack boots, so a `down` never stops it half-way; taken
     // after the question, so a `down` elsewhere does not wait on someone's answer.
     let lock = stack::lock(ctx, &stack)?;
     remember::remember_up(ctx, notices, (&cfg, &dir), &targets, snap.as_ref());
-    let conn = match conn {
-        Some(c) => c,
-        None => start(ctx, mode, &stack)?,
+    let (conn, again) = match conn {
+        Some(c) => converge(ctx, mode, &stack, c, drift.as_deref())?,
+        None => (start(ctx, mode, &stack)?, Vec::new()),
+    };
+    // What was awake before a restart comes up again with what was asked, if doze.hcl still declares it.
+    let closure = if again.is_empty() {
+        closure
+    } else {
+        let declared = crate::cmd::declared::names(&cfg);
+        let mut all = targets.clone();
+        all.extend(again.into_iter().filter(|n| declared.contains(n)));
+        remember::closure(&cfg, &stack::unique(&all))
     };
     let lock = Some(lock);
     boot(ctx, mode, (&stack, &cfg), conn, (&closure, a.follow), lock)
+}
+
+/// The running daemon, restarted first when doze.hcl changed since it started (`why`): the connection and what was
+/// awake, to bring up again. The caller holds the stack lock.
+fn converge(
+    ctx: &mut Ctx<'_>,
+    mode: &Mode,
+    stack: &Stack,
+    conn: Connection,
+    why: Option<&str>,
+) -> Result<(Connection, Vec<String>), Diagnostic> {
+    let Some(why) = why else {
+        return Ok((conn, Vec::new()));
+    };
+    let r = crate::cmd::reread::restart(ctx, mode, stack, conn, (why, "doze up"))?;
+    if !mode.quiet {
+        let line = crate::cmd::reread::said(why, &r.lost);
+        let _ = writeln!(ctx.err, "{}", mode.err().dim(&line));
+    }
+    Ok((r.conn, r.awake))
 }
 
 /// Starts the stack's daemon (Go `startDaemon`), the caller holding the stack lock ([`stack::lock`]), unless another
