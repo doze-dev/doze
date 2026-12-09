@@ -231,11 +231,30 @@ pub fn remove_volume(name: &str, typed: &str, wakes: bool) -> Line {
         .bright("▏")
 }
 
-/// A volume that containers mount is not asked about: the engine would refuse, so it is said at once.
+/// A volume that containers mount is not asked about: the engine would refuse, so it is said at once, naming
+/// them as the table does.
 #[must_use]
 pub fn volume_in_use(name: &str, by: &[String]) -> String {
+    in_use(name, "mounted", by)
+}
+
+/// An image that containers were made from is not asked about either: the engine would refuse (Docker's words,
+/// `conflict: unable to remove repository reference … (must force)`), so it is said at once in ours.
+#[must_use]
+pub fn image_in_use(name: &str, by: &[String]) -> String {
+    in_use(name, "used", by)
+}
+
+/// What is said when the engine refuses to remove an image a container uses that the table did not know of (one
+/// made a moment ago): the engine's own words name the container by id, cut off at the screen's edge.
+#[must_use]
+pub fn image_in_use_unknown(name: &str) -> String {
+    format!("{name} is used by a container: remove it first")
+}
+
+fn in_use(name: &str, how: &str, by: &[String]) -> String {
     format!(
-        "{name} is mounted by {}: remove {} first",
+        "{name} is {how} by {}: remove {} first",
         by.join(", "),
         if by.len() == 1 { "it" } else { "them" }
     )

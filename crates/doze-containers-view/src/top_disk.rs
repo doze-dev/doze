@@ -87,24 +87,33 @@ pub fn bars(d: &DiskView, would: Option<&DiskReclaimView>) -> Vec<Bar> {
         .collect()
 }
 
-/// The names of what would go, the first few with their sizes and the rest counted.
-fn named(items: Vec<(String, u64)>) -> Line {
-    let more = items.len().saturating_sub(NAMED);
-    let mut said: Vec<String> = items
+/// The names of what would go, the first few with their sizes and the rest counted, in `width` columns: as
+/// many names as fit with the count after them (at least one, at most [`NAMED`]).
+fn named(items: Vec<(String, u64)>, width: usize) -> Line {
+    let all: Vec<String> = items
         .into_iter()
-        .take(NAMED)
         .map(|(name, b)| format!("{name} {}", bytes(b)))
         .collect();
-    if more > 0 {
-        said.push(format!("{more} more"));
-    }
-    Line::new().dim(format!("   {}", said.join(" · ")))
+    let line = |shown: usize| {
+        let mut said: Vec<String> = all.iter().take(shown).cloned().collect();
+        let more = all.len().saturating_sub(shown);
+        if more > 0 {
+            said.push(format!("{more} more"));
+        }
+        format!("   {}", said.join(" · "))
+    };
+    let most = all.len().min(NAMED);
+    let fits = (1..=most)
+        .rev()
+        .map(line)
+        .find(|l| l.chars().count() <= width);
+    Line::new().dim(fits.unwrap_or_else(|| line(1)))
 }
 
-/// What a clean-up would remove, before the key that does it. `would` is the engine's dry run for what is asked
-/// (`volumes`: with volumes).
+/// What a clean-up would remove, before the key that does it, in `width` columns. `would` is the engine's dry
+/// run for what is asked (`volumes`: with volumes).
 #[must_use]
-pub fn preview(would: &DiskReclaimView, volumes: bool) -> Vec<Line> {
+pub fn preview(would: &DiskReclaimView, volumes: bool, width: usize) -> Vec<Line> {
     let takes_volumes = volumes && !would.volumes.is_empty();
     if would.images.is_empty() && !takes_volumes {
         return vec![Line::of(if volumes {
@@ -126,6 +135,7 @@ pub fn preview(would: &DiskReclaimView, volumes: bool) -> Vec<Line> {
                 .iter()
                 .map(|i| (image_name(i), i.bytes))
                 .collect(),
+            width,
         ));
     }
     if takes_volumes {
@@ -139,6 +149,7 @@ pub fn preview(would: &DiskReclaimView, volumes: bool) -> Vec<Line> {
                 .iter()
                 .map(|v| (v.name.clone(), v.bytes))
                 .collect(),
+            width,
         ));
     }
     out

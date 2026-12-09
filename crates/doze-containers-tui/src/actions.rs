@@ -67,10 +67,9 @@ fn remove(m: &mut Model, cmds: &mut Vec<Cmd>) {
         return;
     }
     m.ask = Some(Ask::Container { id: c.id.clone() });
-    // The question says what unnamed volume goes with it: read the volumes (stored state) if they are not known.
-    if !m.shelf.read {
-        cmds.push(Cmd::Shelf);
-    }
+    // The question says what unnamed volume goes with it: the volumes are read again (stored state, nothing
+    // wakes), as one made since they were last read is the one most likely to go with it.
+    cmds.push(Cmd::Shelf);
 }
 
 /// A key of the table of containers that acts on a container or the engine. Whether it was one.

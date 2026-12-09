@@ -32,12 +32,15 @@ pub fn stop_first(c: &ContainerView) -> String {
     )
 }
 
-/// The unnamed volumes that only `c` mounts, with what they hold: what `v` would remove with it.
+/// The unnamed volumes that only `c` mounts, with what they hold: what `v` would remove with it. The engine says
+/// who mounts a volume by id (a fixture by name): either is `c`.
 #[must_use]
 pub fn own_volumes(c: &ContainerView, volumes: &[VolumeView]) -> (usize, u64) {
     let own: Vec<&VolumeView> = volumes
         .iter()
-        .filter(|v| v.anonymous && v.used_by.len() == 1 && v.used_by.contains(&c.name))
+        .filter(|v| {
+            v.anonymous && matches!(v.used_by.as_slice(), [one] if *one == c.id || *one == c.name)
+        })
         .collect();
     (own.len(), own.iter().map(|v| v.bytes).sum())
 }

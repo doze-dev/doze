@@ -197,7 +197,10 @@ fn follow_again(m: &mut Model, c: &ContainerView, cmds: &mut Vec<Cmd>) {
 
 fn on_event(m: &mut Model, event: Event, cmds: &mut Vec<Cmd>) {
     if let Some((w, container)) = wake::of_event(&event.kind, m.now_ms) {
-        m.woke = Some(Woke { wake: w, container });
+        // The VM's part of a container's wake is not said: the whole wait follows as soon as the container runs.
+        if !wake::pending(&w) {
+            m.woke = Some(Woke { wake: w, container });
+        }
         return;
     }
     match event.kind {

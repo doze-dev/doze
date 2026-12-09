@@ -161,7 +161,7 @@ fn board_11_a_pull_elsewhere() {
      NAME           STATE       CPU    MEM       PORTS        WAKES  LAST WOKE BY         FOR
  shop · compose
    ● shop-api-1     awake       0.4%   60 MB     8081→8080    -      -                    41m
-   · shop-db-1      asleep      -      [64 MB]   5432→5432    7      a connection 0.7 s   2h5m
+   · shop-db-1      asleep      -      [64 MB]   5432→5432    7      a connection 702 ms  2h5m
    ● shop-web-1     awake       2.1%   118 MB    3000→3000    -      -                    41m
  on their own
    ✗ build-tmp      exited (1)  -      -         -            -      -                    3h

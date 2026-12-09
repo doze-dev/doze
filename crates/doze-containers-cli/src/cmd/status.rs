@@ -44,7 +44,12 @@ pub(crate) fn run(x: &mut Run<'_, '_>, watch: bool) -> Outcome {
         match rx.recv_timeout(Duration::from_millis(100)) {
             Ok(ev) => {
                 let changed = match ev.kind {
-                    EventKind::Engine(v) => {
+                    EventKind::Engine(mut v) => {
+                        // The VM's part of a container's wake is not said: the wake before it stays until the
+                        // whole one comes.
+                        if v.last_wake.as_ref().is_some_and(wake::pending) {
+                            v.last_wake = e.view.last_wake.take();
+                        }
                         e.view = v;
                         true
                     }
