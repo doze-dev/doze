@@ -226,9 +226,12 @@ jobs:
   # macOS used to be one job that ran the app and then check.sh, os.sh and modules.sh one after another (about 89 minutes,
   # the end of almost every run). They are four jobs side by side now, each only when the change reaches it; four is still
   # under the five macOS runners an account gets at once.
+  # The four macOS jobs are not in the merge queue (owner 2026-12-10): the pull request's own run passed them on the
+  # same code, GitHub's macOS runners were the queue's bottleneck (runs cancelled unstarted, five queue tries for one
+  # PR), and the nightly run still covers main on macOS. Like fuzz, a planned macOS job is skipped there.
   macos-app:
     needs: plan
-    if: needs.plan.outputs.run_macos_app == 'true'
+    if: needs.plan.outputs.run_macos_app == 'true' && github.event_name != 'merge_group'
     runs-on: macos-latest
     timeout-minutes: 120
     env:
@@ -384,7 +387,7 @@ jobs:
   # change reaches. The platform-free checks (fmt, generated files, docs…) are Linux's.
   macos-check:
     needs: plan
-    if: needs.plan.outputs.run_macos_check == 'true'
+    if: needs.plan.outputs.run_macos_check == 'true' && github.event_name != 'merge_group'
     runs-on: macos-latest
     timeout-minutes: 120
     steps:
@@ -407,7 +410,7 @@ jobs:
 
   macos-os:
     needs: plan
-    if: needs.plan.outputs.run_macos_os == 'true'
+    if: needs.plan.outputs.run_macos_os == 'true' && github.event_name != 'merge_group'
     runs-on: macos-latest
     timeout-minutes: 90
     steps:
@@ -425,7 +428,7 @@ jobs:
 
   macos-modules:
     needs: plan
-    if: needs.plan.outputs.run_macos_modules == 'true'
+    if: needs.plan.outputs.run_macos_modules == 'true' && github.event_name != 'merge_group'
     runs-on: macos-latest
     timeout-minutes: 90
     steps:
@@ -530,11 +533,11 @@ jobs:
         run: |
           echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
           [ -n "$PLAN" ] || { echo "no plan: CI did not run (a label other than ci?)"; exit 1; }
-          # The merge queue does not fuzz (see the fuzz job): a planned fuzz is skipped there.
+          # The merge queue does not fuzz or run the macOS jobs (see those jobs): planned, they are skipped there.
           jq -n -e --argjson r "$RESULTS" --argjson p "$PLAN" --arg ev "$EVENT" '
             ($r.gate.result == "success") and ($r.plan.result == "success") and
             all($r | to_entries[] | select(.key != "gate" and .key != "plan");
-              if $p.jobs[.key].run and ((.key == "fuzz" and $ev == "merge_group") | not)
+              if $p.jobs[.key].run and (((.key == "fuzz" or (.key | startswith("macos-"))) and $ev == "merge_group") | not)
               then .value.result == "success" else .value.result == "skipped" end)
           ' > /dev/null || {
             echo "planned jobs:"; echo "$PLAN" | jq -r '.jobs | to_entries[] | "  \(.key): \(if .value.run then "run" else "skip" end) (\(.value.why))"'
