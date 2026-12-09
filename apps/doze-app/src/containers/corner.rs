@@ -1,0 +1,111 @@
+//! The engine's corner at the foot of the side list (`doze_desk::containers::vitals`): its state and clock, the
+//! VM's memory and its containers' CPU with the last two minutes under each, the disk, and a pull in
+//! flight. A click opens the Engine page. Drawn from what the hub folded; it reads nothing itself.
+
+use std::rc::Rc;
+
+use doze_desk::containers::Pane;
+use doze_desk::containers::vitals::{Meter, Vitals};
+use gpui::{Context, Hsla, IntoElement, div, prelude::*, px};
+
+use super::ContainersView;
+use crate::kit::{dot_tone, s};
+use crate::theme::{Tokens, ty};
+use crate::widgets::tracked;
+
+/// The height of a chart under its figure.
+const CHART_H: f32 = 22.;
+
+fn mark(t: &Tokens, dot: &str) -> gpui::Div {
+    div()
+        .size(px(6.))
+        .flex_none()
+        .rounded_full()
+        .bg(dot_tone(t, dot))
+}
+
+/// One figure: its name and value on a line, and its chart under it when it has one.
+fn meter(t: &Tokens, m: &Meter, color: Hsla) -> gpui::Div {
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(3.))
+        .child(
+            div()
+                .flex()
+                .items_baseline()
+                .child(div().flex_1().text_color(t.dim).child(m.k))
+                .child(
+                    div()
+                        .text_color(t.bright)
+                        .font_features(ty::tabular())
+                        .child(s(&m.v)),
+                ),
+        )
+        .when(m.points.len() > 1, |d| {
+            d.child(
+                div()
+                    .relative()
+                    .h(px(CHART_H))
+                    .w_full()
+                    .child(crate::instance::spark(
+                        Rc::new(m.points.clone()),
+                        m.lo,
+                        m.hi.max(m.lo + 1.0),
+                        color,
+                    )),
+            )
+        })
+}
+
+/// The corner.
+pub(super) fn corner(t: &Tokens, v: &Vitals, cx: &mut Context<ContainersView>) -> impl IntoElement {
+    div()
+        .id("engine-corner")
+        .flex()
+        .flex_col()
+        .flex_none()
+        .gap(px(8.))
+        .mx(px(2.))
+        .px(px(8.))
+        .pt(px(10.))
+        .pb(px(8.))
+        .rounded(px(8.))
+        .text_size(px(ty::XS_UP))
+        .cursor_pointer()
+        .hover(|d| d.bg(t.sel))
+        .on_click(cx.listener(|v, _, _, cx| v.show(Pane::Engine, cx)))
+        .child(tracked("ENGINE", ty::XS, ty::SEMIBOLD, t.dim, 0.88))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(1.))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(6.))
+                        .text_color(t.bright)
+                        .child(mark(t, v.dot))
+                        .child(div().min_w_0().child(s(&v.state))),
+                )
+                .when(!v.note.is_empty(), |d| {
+                    d.child(div().pl(px(12.)).text_color(t.dim).child(s(&v.note)))
+                }),
+        )
+        .children(v.pull.as_ref().map(|(dot, line)| {
+            div()
+                .flex()
+                .items_start()
+                .gap(px(6.))
+                .child(div().pt(px(5.)).child(mark(t, dot)))
+                .child(div().min_w_0().text_color(t.text).child(s(line)))
+        }))
+        .children(
+            v.meters
+                .iter()
+                .enumerate()
+                .map(|(i, m)| meter(t, m, t.cat(i))),
+        )
+}

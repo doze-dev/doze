@@ -174,11 +174,25 @@ fn meter(weak: &Weak<Shared>, socket: &Path) {
             !lock(&shared.inner).hidden && lock(&shared.engine).reach == Reach::Connected;
         drop(shared);
         if watching && let Some(mut c) = connect(socket) {
+            // The VM's footprint is in the engine's view, which its events send only when its phase moves: read
+            // beside each sample (a sample comes only while the VM is awake; reading it wakes nothing).
+            let mut viewer = connect(socket);
             let _ = c.stats(Some(STATS_EVERY_MS), |_, sample| {
                 let Some(shared) = weak.upgrade() else {
                     return false;
                 };
-                if lock(&shared.engine).measured(&sample) {
+                let view = match viewer.as_mut().map(|v| v.call(Op::EngineStatus)) {
+                    Some(Ok(Answer::Engine(v))) => Some(v),
+                    _ => None,
+                };
+                let at = now_ms(&shared);
+                let mut state = lock(&shared.engine);
+                if let Some(v) = view {
+                    state.set_engine(v, at);
+                }
+                let changed = state.measured(&sample);
+                drop(state);
+                if changed {
                     tell(&shared);
                 }
                 !lock(&shared.inner).hidden

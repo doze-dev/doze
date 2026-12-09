@@ -66,6 +66,9 @@ pub(super) fn side(
                         .child(item.count.map(|n| n.to_string()).unwrap_or_default()),
                 )
         }))
+        .child(div().flex_1())
+        .child(div().h(px(1.)).mx(px(8.)).mb(px(6.)).bg(t.line))
+        .child(super::corner::corner(t, &v.vitals, cx))
 }
 
 /// A page's head: its title, a dim line beside it, and what goes at the right.

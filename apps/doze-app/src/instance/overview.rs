@@ -7,6 +7,7 @@ use doze_desk::page::parts::Countdown;
 use doze_display::Look;
 use gpui::{AnyElement, Context, IntoElement, Window, div, prelude::*, px, relative};
 use vitals::charts;
+pub(crate) use vitals::spark;
 
 use super::InstanceView;
 pub(crate) use super::asleep::{asleep, web_console};

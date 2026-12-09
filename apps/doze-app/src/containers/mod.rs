@@ -6,6 +6,7 @@
 //! Looking wakes nothing: the pages read what the hub folded. A switch, a page's button or the engine's Sleep and
 //! Wake are one engine operation each, asked off the UI thread; what changed arrives as the engine's events.
 
+mod corner;
 mod engine;
 mod list;
 mod logs;
@@ -115,6 +116,8 @@ pub(crate) struct ContainersView {
     /// The open container's live tiles and the peaks they are said against.
     pub(crate) live: Vec<doze_desk::containers::live::Tile>,
     peaks: doze_desk::containers::live::Peaks,
+    /// The engine's corner at the foot of the side list.
+    pub(crate) vitals: doze_desk::containers::vitals::Vitals,
     pub(crate) focus: FocusHandle,
 }
 
@@ -146,6 +149,7 @@ impl ContainersView {
             log_level: doze_desk::containers::logs::Level::All,
             live: Vec::new(),
             peaks: doze_desk::containers::live::Peaks::default(),
+            vitals: doze_desk::containers::vitals::of(&EngineState::default(), 0),
             focus: cx.focus_handle(),
         };
         v.refresh(cx);
@@ -200,7 +204,10 @@ impl ContainersView {
         let moved = live != self.live;
         self.live = live;
         let shown = self.model();
-        if changed || moved || shown != self.shown || side != self.side {
+        let vitals = doze_desk::containers::vitals::of(&self.state, self.hub.now_ms());
+        let corner = vitals != self.vitals;
+        self.vitals = vitals;
+        if changed || moved || corner || shown != self.shown || side != self.side {
             self.shown = shown;
             self.side = side;
             cx.notify();

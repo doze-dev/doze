@@ -224,11 +224,14 @@ pub struct EnginePage {
 pub fn engine(e: &EngineState, now_ms: u64) -> Option<EnginePage> {
     let v = e.engine.as_ref()?;
     let pill = machine::pill(v, now_ms);
-    let mut detail = format!("{} running", v.running);
+    // The containers' own counts, as the tab's head and the status line say them: the engine's `running` is sent
+    // only when its phase moves, so it can be behind the list.
+    let mut parts = vec![super::vitals::counts(e)];
     if let Some(shown) = wake::latest(v.last_wake.as_ref(), &e.containers) {
-        detail.push_str(" · ");
-        detail.push_str(&wake::line(&shown, &e.containers, &Invocation::DOZE, false).plain());
+        parts.push(wake::line(&shown, &e.containers, &Invocation::DOZE, false).plain());
     }
+    parts.retain(|p| !p.is_empty());
+    let detail = parts.join(" · ");
     Some(EnginePage {
         pill: EngineLine {
             dot: dot(pill.mark.tone),

@@ -14,6 +14,7 @@ pub(crate) mod tick;
 pub(crate) mod ui;
 mod verbs;
 
+pub(crate) use overview::spark;
 pub(crate) use ui::zone;
 
 use std::time::{Duration, Instant};

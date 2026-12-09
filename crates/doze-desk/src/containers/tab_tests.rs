@@ -61,7 +61,7 @@ fn the_engine_page_says_its_state_and_offers_the_verb_that_fits() {
     assert_eq!(
         (up.detail.as_str(), up.verb),
         (
-            "4 running · woke in 431 ms for docker start blog-web-1",
+            "4 awake · 1 asleep · woke in 431 ms for docker start blog-web-1",
             Some("Sleep now…")
         )
     );
