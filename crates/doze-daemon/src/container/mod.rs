@@ -4,7 +4,7 @@
 //! ready (its image pulled, its volumes and the container created, nothing started: [`engine::ensure`]). A wake
 //! is a plan of one process, `doze __container` ([`run`]): it starts the container, carries its output into the
 //! stack's log, and puts it to sleep in the engine when the stack stops the process, so it reads `asleep` there too
-//! ([`settle`] says when it is stopped instead). To the engine it is a process like
+//! (`settle.rs` says when it is stopped instead). To the engine it is a process like
 //! any other, so readiness, the reaper, the journal and "why awake" apply unchanged. The engine is told the
 //! container never sleeps on its own: this daemon decides, so two owners never fight.
 
