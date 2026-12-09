@@ -317,6 +317,12 @@ impl Ca {
         format!("{:04}-{:02}-{:02}", t.year(), t.month(), t.day())
     }
 
+    /// When the root became valid, to the minute (UTC): two roots made the same day share a common name, and this
+    /// tells them apart.
+    pub fn valid_from(&self) -> String {
+        valid_from(&self.root)
+    }
+
     /// Drops the rotated-out roots the machine no longer trusts, and their files: after a prompt removed them.
     pub fn forget_untrusted_previous(&mut self) -> Result<(), Error> {
         let (keep, gone): (Vec<String>, Vec<String>) = std::mem::take(&mut self.previous)
@@ -368,6 +374,19 @@ pub fn home_fingerprints(home: &Path) -> Vec<String> {
         }
     }
     out
+}
+
+/// When a certificate became valid, to the minute: `2026-11-28 13:02 UTC`.
+pub fn valid_from(cert: &Certificate) -> String {
+    let t = cert.tbs_certificate().validity().not_before.to_date_time();
+    format!(
+        "{:04}-{:02}-{:02} {:02}:{:02} UTC",
+        t.year(),
+        t.month(),
+        t.day(),
+        t.hour(),
+        t.minutes()
+    )
 }
 
 /// A leaf's certificate in DER, from PEM (for the front door's own-files case and tests).

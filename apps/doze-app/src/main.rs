@@ -61,11 +61,19 @@ mod theme;
 mod tray;
 mod widgets;
 
-/// doze's version as the app shows it ("v0.1.2"): `DOZE_VERSION` when the release build sets it, else the crate's.
+/// doze's release version (`DOZE_VERSION`), or the crate's: for comparing versions, never for showing (a preview
+/// build's crate version is 0.0.0, which is no version at all).
 pub(crate) const VERSION: &str = match option_env!("DOZE_VERSION") {
     Some(v) => v,
     None => concat!("v", env!("CARGO_PKG_VERSION")),
 };
+
+/// doze's version as every surface shows it: the release (`0.3.0`), or `preview · <commit>` for a build that is not
+/// one (doze-cli's [`doze_cli::ctx::shown_version`], so the app and `doze version` say the same).
+pub(crate) fn version() -> &'static str {
+    static SHOWN: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    SHOWN.get_or_init(doze_cli::ctx::shown_version)
+}
 
 use std::path::PathBuf;
 use std::process::ExitCode;

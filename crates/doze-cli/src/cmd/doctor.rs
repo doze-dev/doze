@@ -340,6 +340,22 @@ impl Report {
             for l in lines {
                 out.push_str(&format!("     {}{l}\n", " ".repeat(width)));
             }
+            // A row that wants a look: its details, dim, then what tidies it (a failure's words name their own fix).
+            if c.state == State::Ok {
+                continue;
+            }
+            for l in &c.more {
+                out.push_str(&format!("     {}{}\n", " ".repeat(width), p.dim(l)));
+            }
+            if let Some(f) = c.fix.as_ref().filter(|_| c.state == State::Warn) {
+                let all = doze_doctor::FIX_HTTPS;
+                let line = if f == all {
+                    format!("→ {all} (one password, everything at once)")
+                } else {
+                    format!("→ {f}, or {all} for everything at once (one password)")
+                };
+                out.push_str(&format!("     {}{line}\n", " ".repeat(width)));
+            }
         }
         out
     }

@@ -43,8 +43,6 @@ impl Engine {
     /// view, a container's on its view), so it is shown by the same rule as one read later.
     pub(crate) fn saw(&mut self, w: WakeView, container: Option<&str>) {
         match container {
-            // The VM's part of a container's wake: the whole wait follows, and is the one said.
-            None if wake::pending(&w) => {}
             None => self.view.last_wake = Some(w),
             Some(id) => {
                 if let Some(c) = self

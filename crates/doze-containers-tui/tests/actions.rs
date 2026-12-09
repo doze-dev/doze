@@ -104,13 +104,9 @@ fn board_12_remove_asks_and_names_the_volume() {
         ),
         "{asked}"
     );
-    // The question read the volumes again (stored state: nothing wakes), for one made since they were read.
-    assert_eq!(run.asked, [Cmd::Shelf]);
-    run.asked.clear();
     run.keys("n");
     assert_eq!((run.model.ask.clone(), run.asked.len()), (None, 0));
     run.keys("\x7fv");
-    run.asked.retain(|c| *c != Cmd::Shelf);
     assert_eq!(
         run.asked,
         [Cmd::Remove {
@@ -132,10 +128,8 @@ fn board_12_remove_asks_and_names_the_volume() {
             .ends_with("\n Remove build-tmp?\n   y remove    n no\n")
     );
     run.keys("v");
-    run.asked.retain(|c| *c != Cmd::Shelf);
     assert_eq!((run.model.ask.clone(), run.asked.len()), (None, 1));
     run.keys("\x7fy");
-    run.asked.retain(|c| *c != Cmd::Shelf);
     assert_eq!(
         run.asked[1],
         Cmd::Remove {
@@ -177,7 +171,7 @@ fn board_13_a_failed_wake_in_the_header() {
 
      NAME           STATE       CPU    MEM       PORTS        WAKES  LAST WOKE BY         FOR
  shop · compose
-   · shop-db-1      asleep      -      [64 MB]   5432→5432    7      a connection 702 ms  6h
+   · shop-db-1      asleep      -      [64 MB]   5432→5432    7      a connection 0.7 s   6h
 
  r try again  l logs  d details  x stop  L engine log  / filter  : go to  ? keys  q quit",
     );
@@ -301,7 +295,7 @@ fn board_14_eighty_columns() {
      NAME           STATE       MEM       PORTS        LAST WOKE BY
  shop · compose
    ● shop-api-1     awake       60 MB     8081→8080    -
-   · shop-db-1      asleep      [64 MB]   5432→5432    a connection 702 ms
+   · shop-db-1      asleep      [64 MB]   5432→5432    a connection 0.7 s
    ● shop-web-1     awake       118 MB    3000→3000    -
  on their own
    ✗ build-tmp      exited (1)  -         -            -

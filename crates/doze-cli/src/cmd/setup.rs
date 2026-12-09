@@ -15,6 +15,7 @@ use crate::paint::Paint;
 use crate::project;
 use crate::view::View;
 use doze_doctor::domains::StackDomains;
+use doze_doctor::heal;
 use doze_doctor::repair::{self, Kind, Repair};
 use doze_doctor::{Check, Machine, State};
 use doze_names::setup::{Plan, Shell, pasteable};
@@ -96,7 +97,9 @@ impl Ran {
         }
         for c in &self.checks {
             let mark = match c.state {
-                State::Ok | State::Warn => p.ok("✓"),
+                State::Ok => p.ok("✓"),
+                // Works and wants a look: never a tick, which says there is nothing to do.
+                State::Warn => p.warn("!"),
                 State::Fail => p.fail("✗"),
                 State::NotChecked => p.dim("·"),
             };
@@ -155,15 +158,9 @@ fn nothing_to_do(mut said: Vec<String>, cannot: Option<Diagnostic>) -> Done {
     }
 }
 
-/// Shows the repair's script, or runs it and says what stands after.
-fn finish(
-    ctx: &mut Ctx<'_>,
-    m: &Machine,
-    mut r: Repair,
-    dry_run: bool,
-    applies_with: &str,
-    stack: Option<&StackDomains>,
-) -> Outcome {
+/// What is said before the repair runs: routes another program owns, and what cannot be repaired (the first is the
+/// run's problem).
+fn before(r: &Repair) -> (Vec<String>, Option<Diagnostic>) {
     let mut said: Vec<String> = r
         .foreign
         .iter()
@@ -174,6 +171,27 @@ fn finish(
         .cannot
         .first()
         .map(|w| Diagnostic::new(ids::SETUP_FAILED, format!("cannot repair {w}")));
+    (said, cannot)
+}
+
+/// How each part came out, as lines.
+fn lines(r: &Repair, m: &Machine, stack: Option<&StackDomains>, ran: bool) -> Vec<String> {
+    heal::report(r, m, stack, ran)
+        .iter()
+        .map(heal::Item::line)
+        .collect()
+}
+
+/// Shows the repair's script, or runs it and says what stands after.
+fn finish(
+    ctx: &mut Ctx<'_>,
+    m: &Machine,
+    mut r: Repair,
+    dry_run: bool,
+    applies_with: &str,
+    stack: Option<&StackDomains>,
+) -> Outcome {
+    let (mut said, cannot) = before(&r);
     let Some(plan) = r.one() else {
         if dry_run {
             return Ok(Done::ok(View::Script(Script {
@@ -181,6 +199,7 @@ fn finish(
                 plan: None,
             })));
         }
+        said.extend(lines(&r, m, stack, false));
         return Ok(nothing_to_do(said, cannot));
     };
     if dry_run {
@@ -195,6 +214,7 @@ fn finish(
     // Planned again, nothing is left to do (the authority just made is trusted already): said, and the plan made before
     // it, which no longer holds, is never run.
     let Some(plan) = r.one() else {
+        said.extend(lines(&r, m, stack, false));
         return Ok(nothing_to_do(said, cannot));
     };
     run_then(ctx, &plan, || drop(r.after_cancelled(m, ctx.host.settle())))?;
@@ -213,6 +233,7 @@ fn finish(
         domains,
         &plan.script,
     ));
+    said.extend(lines(&r, m, stack, true));
     let mut checks = doze_doctor::names::checks(m);
     if stack.is_some() {
         checks.extend(doze_doctor::domains::checks(m, stack));

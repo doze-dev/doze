@@ -362,6 +362,7 @@ pub(crate) fn set_up_machine(domains: &[&str]) -> Doctor {
         ok: true,
         text: text.to_owned(),
         section,
+        ..Check::default()
     };
     let mut checks = vec![
         check(

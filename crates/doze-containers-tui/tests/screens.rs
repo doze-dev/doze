@@ -34,19 +34,6 @@ fn board_07_details() {
 
  l logs  s shell (wakes it)  e env  i full inspect (json)  esc back",
     );
-    // On a network of its own, other containers reach it by name: the longest key, which ran into its value
-    // (audit 2026-12-09: `from containersdb:6379`). The keys' column is as wide as the longest key and a space.
-    let mut db = world()[2].clone();
-    db.request.network_mode =
-        serde_json::from_value(serde_json::json!({"Named": "shop_default"})).unwrap();
-    run.send(event(EventKind::Container(Box::new(db))));
-    let facts = run.text(100, 16);
-    assert!(
-        facts.contains("\n from containers db:5432 on network shop_default\n")
-            && facts.contains("\n address         localhost:5432"),
-        "{facts}"
-    );
-    run.send(event(EventKind::Container(Box::new(world()[2].clone()))));
     run.keys("e");
     run.assert_screen(
         100,
@@ -168,15 +155,6 @@ fn board_08_removing_an_image_asks_first() {
     assert_eq!(
         run.text(100, 6).lines().nth(1),
         Some(" removed postgres:16")
-    );
-    // One a container was made from is not asked about: it is said at once, naming the container (audit
-    // 2026-12-09: Docker's conflict text, by id, cut at the screen's edge).
-    run.asked.clear();
-    run.keys("gj\x7f");
-    assert_eq!((run.model.ask.clone(), run.asked.len()), (None, 0));
-    assert_eq!(
-        run.text(100, 6).lines().nth(1),
-        Some(" node:22-alpine is used by shop-web-1: remove it first")
     );
     // What the engine refuses is said in the same place, in its words.
     run.send(Msg::Refused(

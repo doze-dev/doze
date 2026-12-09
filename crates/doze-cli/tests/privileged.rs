@@ -332,8 +332,9 @@ fn rotate_never_runs_with_check_or_dry_run() {
     assert!(handed(&host).is_empty());
 }
 
-/// The authority is trusted only when a domain is served from it: with the stack down nothing says so, and the
-/// script routes the domain alone, even with an authority on disk.
+/// The domains' part trusts the authority only when a domain is served from it: with the stack down it routes the
+/// domain alone, even with an authority on disk. The rest of the repair (one password heals everything) still trusts
+/// it for the .doze names, as its own part, when the names are on; with them off, nothing trusts it.
 #[test]
 fn an_authority_no_domain_uses_is_not_trusted() {
     let (sb, host) = machine();
@@ -342,6 +343,15 @@ fn an_authority_no_domain_uses_is_not_trusted() {
     let ran = doze(&sb, &host, &["trust", "--dry-run"]);
     assert_eq!(ran.code, 0, "{}", ran.stderr);
     assert!(ran.stdout.contains(DOMAIN), "{}", ran.stdout);
+    assert!(
+        !ran.stdout
+            .contains(&format!("route {DOMAIN} to doze; trust")),
+        "{}",
+        ran.stdout
+    );
+    let mut off = host;
+    off.env.insert("DOZE_ZONE".into(), "off".into());
+    let ran = doze(&sb, &off, &["trust", "--dry-run"]);
     assert!(
         !ran.stdout.contains("certificate authority"),
         "{}",

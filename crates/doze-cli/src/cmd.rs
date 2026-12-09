@@ -19,6 +19,7 @@ pub(crate) mod fetch;
 pub(crate) mod format;
 mod graph;
 mod handover;
+mod heal;
 pub(crate) mod init;
 pub(crate) mod lint;
 pub(crate) mod logs;

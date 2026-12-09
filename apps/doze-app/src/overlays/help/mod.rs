@@ -169,7 +169,7 @@ impl Render for HelpView {
                             .child(body),
                     ),
             )
-            .child(chrome::foot(&t, crate::VERSION, filtering));
+            .child(chrome::foot(&t, crate::version(), filtering));
         // Inset below the title bar (its tabs stay in sight) and off the window's edges.
         div()
             .absolute()

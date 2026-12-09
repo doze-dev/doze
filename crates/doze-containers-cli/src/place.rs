@@ -111,14 +111,8 @@ impl Conn {
     /// Connects and exchanges hellos (naming itself `cli`). Connecting starts a socket-activated daemon, never the
     /// VM.
     pub(crate) fn open(x: &Run<'_, '_>, place: &Place) -> Result<Conn, Problem> {
-        Self::open_as(x, place, "cli")
-    }
-
-    /// Connects naming itself `who` in its hello: what the engine then says asked (a wake, a stop). The doctor's
-    /// real tests are `doctor`, so their wake is not said as a `dzc wake` nobody typed.
-    pub(crate) fn open_as(x: &Run<'_, '_>, place: &Place, who: &str) -> Result<Conn, Problem> {
         let socket = place.socket();
-        Client::connect_as(&socket, who, x.io.version)
+        Client::connect_as(&socket, "cli", x.io.version)
             .map(Conn)
             .map_err(|e| match e {
                 ConnectError::NoEngine { socket, why } => down(x, &socket, &why),

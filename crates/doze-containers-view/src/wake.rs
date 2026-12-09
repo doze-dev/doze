@@ -91,11 +91,8 @@ pub fn cause(
     let Some(call) = what.strip_prefix("docker: ") else {
         return what.to_owned();
     };
-    match call {
-        "POST /containers/create" => return "docker run".to_owned(),
-        // A pull that woke the engine (a `docker run` wakes it at its create, before it pulls).
-        "POST /images/create" => return "docker pull".to_owned(),
-        _ => {}
+    if call == "POST /containers/create" {
+        return "docker run".to_owned();
     }
     match call
         .strip_prefix("POST /containers/")
@@ -200,28 +197,12 @@ impl Shown<'_> {
     }
 }
 
-/// Whether `w` is the VM's part of a container's wake, told before the container's own: its cause names the
-/// container a use woke (`published port 5432 of 1a2b3c4d5e6f`, `exec tty of …`, `start of …`) and it has no
-/// `container` stage. The whole wait, with this as its `engine` part, follows as soon as the container runs, so
-/// this is never said on its own: one wake, one figure, wherever it is shown. A cause that names a container and
-/// wakes none (`files of …`, `docker cp`) is a wake of its own.
-#[must_use]
-pub fn pending(w: &WakeView) -> bool {
-    let (what, id) = parts(&w.cause);
-    let rouses = what.starts_with("published port ")
-        || matches!(what, "exec" | "exec tty" | "start" | "attach");
-    rouses && !id.is_empty() && stage(w, CONTAINER_STAGE).is_none()
-}
-
 /// The wake to show, the same wherever it is shown (`status`, under the list, a container's page): the freshest
 /// of the containers' own (each kept on its view) and the engine's. After a container was woken while the engine
 /// slept, the engine keeps that same wait (same time, same stages, the cause naming the container), so either
-/// reads the same; the container's own is taken, which knows its container without a look-up. The VM's part of a
-/// container's wake that has not ended yet ([`pending`]) is not shown: the wake before it is, until the whole
-/// one arrives.
+/// reads the same; the container's own is taken, which knows its container without a look-up.
 #[must_use]
 pub fn latest<'a>(vm: Option<&'a WakeView>, containers: &'a [ContainerView]) -> Option<Shown<'a>> {
-    let vm = vm.filter(|v| !pending(v));
     let own = containers
         .iter()
         .filter_map(|c| c.last_wake.as_ref().map(|w| (w, c)))

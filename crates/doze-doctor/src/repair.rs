@@ -26,6 +26,8 @@ pub enum Kind {
     Https,
     /// The stack's domains and the authority (what `doze trust` does).
     Domains,
+    /// Earlier doze certificates still trusted whose key is gone (what `doze trust --forget` does).
+    Forget,
 }
 
 /// One part of the repair.
@@ -47,6 +49,8 @@ pub struct Repair {
     request: Option<TrustRequest>,
     /// The authority's folder, when the script trusts an authority not made yet: [`Repair::prepare`] makes it.
     make_ca: Option<std::path::PathBuf>,
+    /// The earlier certificates the forget part removes: their files are written by [`Repair::prepare`].
+    forget: Vec<doze_names::trust_store::Orphan>,
 }
 
 /// The repair for what is missing on `m` for `stack`: nothing when everything is in place. A part that cannot be
@@ -102,12 +106,21 @@ pub fn plan(m: &Machine, stack: Option<&StackDomains>) -> Repair {
             plan,
         });
     }
+    let mut forget = crate::https::orphans(m);
+    match doze_names::setup::forget::plan(m.setup.os, m.home(), &forget) {
+        Some(plan) => parts.push(Part {
+            kind: Kind::Forget,
+            plan,
+        }),
+        None => forget.clear(),
+    }
     Repair {
         parts,
         foreign,
         cannot,
         request,
         make_ca,
+        forget,
     }
 }
 
@@ -122,6 +135,9 @@ impl Repair {
     /// root's bytes before each step that uses it, which a plan made before the root existed could not. A dry run
     /// skips this and changes nothing.
     pub fn prepare(&mut self, m: &Machine) -> Result<(), Error> {
+        if !self.forget.is_empty() {
+            doze_names::setup::forget::write_files(m.home(), &self.forget)?;
+        }
         if let Some(dir) = self.make_ca.take() {
             doze_names::ca::Ca::load_or_create(&dir)?;
             let again = crate::https::plan(m).map(|(plan, _)| plan);
@@ -161,6 +177,9 @@ impl Repair {
         trust_ran: bool,
     ) -> Result<Vec<String>, Error> {
         let mut missing = Vec::new();
+        if !self.forget.is_empty() {
+            doze_names::setup::forget::remove_files(m.home());
+        }
         // A trust set as the person: macOS answers for it a moment late, so it is asked again before it is called
         // missing (and before rotated-out roots are judged), and when it still is not trusted the words say that the
         // dialog was answered and macOS still refuses.

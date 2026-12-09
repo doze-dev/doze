@@ -138,7 +138,7 @@ impl Root {
             "help" => window.dispatch_action(Box::new(ShowHelp), cx),
             "new" => self.pick_folder(true, cx),
             "version" => {
-                crate::outward::copy(cx, crate::VERSION);
+                crate::outward::copy(cx, crate::version());
                 self.say(doze_desk::copied::copied(doze_desk::copied::VERSION), cx);
             }
             "mode" => {

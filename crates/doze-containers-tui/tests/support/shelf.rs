@@ -34,12 +34,11 @@ pub(crate) fn shelf() -> Msg {
         image(4, "legacy/billing:4", "amd64", 1229, 0, 9 * DAY),
         image(5, "postgres:16", "arm64", 438, 0, 23 * DAY),
     ]);
-    // Who mounts a volume, by id, as the engine says it (audit 2026-12-09: the screens said the ids).
     let volumes = json!([
-        {"name": "shop_pgdata", "bytes": 2u64 << 30, "used_by": [id("shop-db-1")], "anonymous": false},
+        {"name": "shop_pgdata", "bytes": 2u64 << 30, "used_by": ["shop-db-1"], "anonymous": false},
         {"name": "old_pgdata", "bytes": 614u64 << 20, "used_by": [], "anonymous": false},
-        {"name": format!("a81f{}", "0".repeat(60)), "bytes": 12u64 << 20, "used_by": [id("happy_kare")], "anonymous": true},
-        {"name": "cache", "bytes": 4u64 << 20, "used_by": [id("shop-web-1")], "anonymous": false},
+        {"name": format!("a81f{}", "0".repeat(60)), "bytes": 12u64 << 20, "used_by": ["happy_kare"], "anonymous": true},
+        {"name": "cache", "bytes": 4u64 << 20, "used_by": ["shop-web-1"], "anonymous": false},
     ]);
     let gone = json!([
         {"digest": digest(4), "references": ["legacy/billing:4"], "bytes": 1229u64 << 20},

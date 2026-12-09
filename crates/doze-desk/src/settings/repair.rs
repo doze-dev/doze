@@ -89,7 +89,7 @@ impl Outcome {
             Outcome::Done => {
                 let still: Vec<&str> = after
                     .iter()
-                    .filter(|p| !p.ok && !p.fix.is_empty())
+                    .filter(|p| (!p.ok || p.attention) && !p.fix.is_empty())
                     .map(|p| p.name.as_str())
                     .collect();
                 if still.is_empty() {
@@ -108,6 +108,14 @@ impl Outcome {
     }
 }
 
+fn names_step() -> Step {
+    doze_step(
+        "the .doze names, https and earlier certificates".into(),
+        None,
+        cli::words(Verb::Names),
+    )
+}
+
 fn doze_step(what: String, dir: Option<PathBuf>, args: &[&str]) -> Step {
     Step {
         what,
@@ -124,16 +132,12 @@ pub fn steps(stacks: &[StackView], parts: &[Part], link: Option<&std::path::Path
     let need = |s: &str| {
         parts
             .iter()
-            .any(|p| p.section == s && !p.ok && !p.fix.is_empty())
+            .any(|p| p.section == s && (!p.ok || p.attention) && !p.fix.is_empty())
     };
     let mut out = Vec::new();
-    if need("names") {
-        out.push(doze_step(
-            "the .doze names".into(),
-            None,
-            cli::words(Verb::Names),
-        ));
-    }
+    // One password heals everything: `doze trust` in a stack runs the whole repair with that stack's domains, and
+    // `doze dns-setup` the whole repair without; so the names are their own step only when no stack's domains are.
+    let names = need("names");
     if need("domains") {
         let mut any = false;
         for st in stacks {
@@ -147,6 +151,9 @@ pub fn steps(stacks: &[StackView], parts: &[Part], link: Option<&std::path::Path
                     cli::words(Verb::Trust),
                 ));
             }
+        }
+        if names && !any {
+            out.push(names_step());
         }
         // doze trust prunes stale routes in the same prompt; with no stack to run it in, the app prunes them itself.
         if !any
@@ -162,6 +169,9 @@ pub fn steps(stacks: &[StackView], parts: &[Part], link: Option<&std::path::Path
                 prune: true,
             });
         }
+    }
+    if names && !need("domains") {
+        out.insert(0, names_step());
     }
     if let (true, Some(link)) = (need("app"), link) {
         out.push(Step {

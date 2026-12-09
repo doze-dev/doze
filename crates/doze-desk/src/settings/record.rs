@@ -93,7 +93,7 @@ mod repair_tests {
     }
 
     #[test]
-    fn each_failing_section_is_one_step() {
+    fn one_step_heals_everything_it_can() {
         let parts = [
             part("names", "network", false),
             part("domains", "route shop.test", false),
@@ -105,13 +105,11 @@ mod repair_tests {
             Some(std::path::Path::new("/x/Doze.app/Contents/MacOS/doze")),
         );
         let what: Vec<&str> = s.iter().map(|s| s.what.as_str()).collect();
+        // doze trust in the stack runs the whole repair (the names with it): no second password for them.
+        assert_eq!(what, ["shop's domains", "put doze on your PATH"]);
+        assert_eq!(s[0].args, ["trust"]);
         assert_eq!(
-            what,
-            ["the .doze names", "shop's domains", "put doze on your PATH"]
-        );
-        assert_eq!(s[1].args, ["trust"]);
-        assert_eq!(
-            s[2].script,
+            s[1].script,
             format!(
                 "mkdir -p /usr/local/bin\nln -sf '/x/Doze.app/Contents/MacOS/doze' {PATH_LINK}"
             )
@@ -121,6 +119,18 @@ mod repair_tests {
         let s = steps(&[], &stale, None);
         assert!(s.len() == 1 && s[0].prune);
         assert!(steps(&[], &[part("names", "network", true)], None).is_empty());
+        // The names alone, or an earlier certificate to tidy: doze dns-setup, the whole repair with no stack.
+        let s = steps(&[], &[part("names", "network", false)], None);
+        assert_eq!(
+            s.iter().map(|s| s.args.clone()).collect::<Vec<_>>(),
+            [["dns-setup"]]
+        );
+        let tidy = Part {
+            attention: true,
+            fix: "doze trust --forget ab".into(),
+            ..part("names", "earlier certificate", true)
+        };
+        assert_eq!(steps(&[], &[tidy], None)[0].args, ["dns-setup"]);
     }
 
     #[test]
@@ -129,7 +139,8 @@ mod repair_tests {
             part("names", "network", false),
             part("domains", "route shop.test", false),
         ];
-        let s = steps(&[shop()], &parts, None);
+        let mut s = steps(&[shop()], &parts, None);
+        s.insert(0, steps(&[], &parts[..1], None).remove(0));
         let mut hands = Record::default();
         let out = run(&s, &mut hands, &mut |_| Ok(()));
         assert_eq!(out, Outcome::Done);
@@ -141,7 +152,7 @@ mod repair_tests {
         let out = run(&s, &mut failing, &mut |_| Ok(()));
         assert_eq!(
             out.words(&[]).0,
-            "setting up the .doze names failed: no network"
+            "setting up the .doze names, https and earlier certificates failed: no network"
         );
         assert_eq!(failing.asked.len(), 1);
         assert_eq!(run(&[], &mut hands, &mut |_| Ok(())), Outcome::Nothing);

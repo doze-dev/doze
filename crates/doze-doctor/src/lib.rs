@@ -12,6 +12,7 @@
 //! - [`repair`]: the failing parts as one script under one prompt.
 
 pub mod domains;
+pub mod heal;
 pub mod https;
 pub mod leftovers;
 pub mod names;
@@ -46,6 +47,10 @@ pub struct Check {
     /// The command that puts it right, when one does.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fix: Option<String>,
+    /// What a person may want to look at and need not read: fingerprints, dates, where a thing lives. The app shows
+    /// these under Details, the CLI under the line; the line itself never carries them.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub more: Vec<String>,
 }
 
 impl Check {
@@ -56,12 +61,28 @@ impl Check {
             ok: matches!(state, State::Ok | State::Warn),
             detail: detail.into(),
             fix: None,
+            more: Vec::new(),
         }
     }
 
     /// A check from a step that is either done or not.
     pub fn step(name: impl Into<String>, done: bool, detail: impl Into<String>) -> Check {
         Check::new(name, if done { State::Ok } else { State::Fail }, detail)
+    }
+
+    /// The command that tidies what a warning names (a check that works and wants a look): kept for a warning, as
+    /// [`Check::fix`] keeps one for a failure.
+    pub fn action(mut self, fix: &str) -> Check {
+        if matches!(self.state, State::Warn | State::Fail) {
+            self.fix = Some(fix.to_owned());
+        }
+        self
+    }
+
+    /// The details under the line.
+    pub fn more(mut self, more: Vec<String>) -> Check {
+        self.more = more;
+        self
     }
 
     /// The command that puts it right, kept only while it is failing.

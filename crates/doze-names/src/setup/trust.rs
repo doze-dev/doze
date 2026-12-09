@@ -249,7 +249,7 @@ pub(crate) fn split(lines: Vec<scripts::Lines>) -> (String, String, String) {
     (join(before), join(root), join(user))
 }
 
-fn plan(os: Os, what: &[String], lines: Vec<scripts::Lines>) -> Option<Plan> {
+pub(crate) fn plan(os: Os, what: &[String], lines: Vec<scripts::Lines>) -> Option<Plan> {
     let (as_user_before, mut script, as_user) = split(lines);
     if script.is_empty() && as_user.is_empty() && as_user_before.is_empty() {
         return None;

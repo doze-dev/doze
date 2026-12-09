@@ -14,6 +14,7 @@
 //!   systemd unit, the marked `/etc/hosts` block and the privileged-port sysctl.
 //! - Windows (`windows.rs`): a Name Resolution Policy Table rule sending `.doze` to the resolver.
 
+pub mod forget;
 pub mod hosts;
 mod linux;
 mod linux_units;
