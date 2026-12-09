@@ -1745,3 +1745,8 @@ Over the line of 9,950,000 B by 91,840 B: eleven verbs with their flags, the str
 resize, Ctrl-C passed on), the request built from `run`'s flags, and their words, all work that ships; nothing was
 found to trim that is not the feature itself. The line moves to 10,200,000 B, about 1.5% over the measured size, kept
 tight; the hints PR stacked on it (#291) only changes words. Nothing runs while idle: the verbs are one-shot commands.
+
+The app carries the same CLI: on CI's `macos-app` the release-app build is 18,817,856 B (700 packages) against main's
+18,668,880 B (699, at `b84f3fe1d`), +148,976 B (+0.8%), over its line of 18,784,000 B by 33,856 B. That line moves to
+19,000,000 B (about 1% over the measure, under the owner's 20 MB ceiling), in `.github/workflows/ci.yml`; packages stay
+at most 700.
