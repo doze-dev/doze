@@ -191,21 +191,7 @@ stdout:
 |   "ports": [],
 |   "request": {
 |     "network_mode": "Bridge",
-|     "open_stdin": false,
-|     "privileged": false,
-|     "read_only_rootfs": false,
-|     "resources": {
-|       "cpu_shares": 0,
-|       "cpuset_cpus": "",
-|       "memory": 0,
-|       "memory_reservation": 0,
-|       "memory_swap": 0,
-|       "nano_cpus": 0,
-|       "oom_kill_disable": false,
-|       "oom_score_adj": 0
-|     },
-|     "restart": "No",
-|     "tty": false
+|     "restart": "No"
 |   },
 |   "schema": "doze/v2",
 |   "sleep": {
@@ -229,21 +215,7 @@ tty stdout:
 |   "ports": [],
 |   "request": {
 |     "network_mode": "Bridge",
-|     "open_stdin": false,
-|     "privileged": false,
-|     "read_only_rootfs": false,
-|     "resources": {
-|       "cpu_shares": 0,
-|       "cpuset_cpus": "",
-|       "memory": 0,
-|       "memory_reservation": 0,
-|       "memory_swap": 0,
-|       "nano_cpus": 0,
-|       "oom_kill_disable": false,
-|       "oom_score_adj": 0
-|     },
-|     "restart": "No",
-|     "tty": false
+|     "restart": "No"
 |   },
 |   "schema": "doze/v2",
 |   "sleep": {

@@ -154,7 +154,6 @@ fn pruned(v: Value) -> Value {
                     Value::String(s) => !s.is_empty(),
                     Value::Array(a) => !a.is_empty(),
                     Value::Object(o) => !o.is_empty(),
-                    _ => true,
                 })
                 .collect(),
         ),
