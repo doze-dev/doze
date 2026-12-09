@@ -43,7 +43,7 @@ fn state(t: &Tokens, r: &Row) -> gpui::Div {
         )
 }
 
-fn row(t: &Tokens, r: &Row, cx: &mut Context<ContainersView>) -> AnyElement {
+fn row(t: &Tokens, r: &Row, addr_w: f32, cx: &mut Context<ContainersView>) -> AnyElement {
     let (open, flip) = (r.name.clone(), r.name.clone());
     let ask = if r.on { Ask::Stop } else { Ask::Start };
     div()
@@ -73,7 +73,7 @@ fn row(t: &Tokens, r: &Row, cx: &mut Context<ContainersView>) -> AnyElement {
         )
         .child(state(t, r))
         .child(cell(&r.engine, None, t.dim))
-        .child(cell(&r.address, Some(170.), t.text))
+        .child(cell(&r.address, Some(addr_w), t.text))
         .child(
             div()
                 .w(px(70.))
@@ -105,6 +105,22 @@ fn row(t: &Tokens, r: &Row, cx: &mut Context<ContainersView>) -> AnyElement {
         .into_any_element()
 }
 
+/// The address column, as wide as the longest address on the page so that none is cut: an address is what a person
+/// copies, so the image's column gives way instead. A monospace cell's advance at its size is 0.6 em; the bounds keep
+/// a page of short `localhost:` ports from squeezing the column and a freak name from taking the row.
+fn address_width(p: &ListPage) -> f32 {
+    let longest = p
+        .groups
+        .iter()
+        .flat_map(|g| g.rows.iter())
+        .map(|r| r.address.chars().count())
+        .max()
+        .unwrap_or(0);
+    #[allow(clippy::cast_precision_loss)] // WHY: a character count, far under 2^24
+    let w = longest as f32 * ty::SM * 0.6 + 12.;
+    w.clamp(140., 360.)
+}
+
 fn cell(text: &str, w: Option<f32>, color: gpui::Hsla) -> gpui::Div {
     let d = div()
         .min_w_0()
@@ -121,7 +137,7 @@ fn cell(text: &str, w: Option<f32>, color: gpui::Hsla) -> gpui::Div {
     }
 }
 
-fn group(t: &Tokens, g: &ListGroup, cx: &mut Context<ContainersView>) -> gpui::Div {
+fn group(t: &Tokens, g: &ListGroup, addr_w: f32, cx: &mut Context<ContainersView>) -> gpui::Div {
     div()
         .flex()
         .flex_col()
@@ -151,7 +167,7 @@ fn group(t: &Tokens, g: &ListGroup, cx: &mut Context<ContainersView>) -> gpui::D
                         .child(s(&g.sub)),
                 ),
         )
-        .children(g.rows.iter().map(|r| row(t, r, cx)))
+        .children(g.rows.iter().map(|r| row(t, r, addr_w, cx)))
 }
 
 /// The page.
@@ -222,5 +238,6 @@ pub(super) fn page(
                 t.dim,
             ));
     }
-    out.children(p.groups.iter().map(|g| group(t, g, cx)))
+    let addr_w = address_width(p);
+    out.children(p.groups.iter().map(|g| group(t, g, addr_w, cx)))
 }

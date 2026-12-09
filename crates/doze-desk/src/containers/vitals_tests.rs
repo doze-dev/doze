@@ -30,7 +30,7 @@ fn an_awake_engine_says_its_memory_its_containers_cpu_and_its_disk() {
     assert_eq!((v.dot, v.state.as_str()), ("g", "awake 41m"));
     assert_eq!(v.note, "sleeps when idle");
     let names: Vec<&str> = v.meters.iter().map(|m| m.k).collect();
-    assert_eq!(names, ["Memory", "CPU", "Disk"]);
+    assert_eq!(names, ["VM memory", "Containers' CPU", "Disk"]);
     assert_eq!(v.meters[0].v, "1.1 GB");
     assert_eq!(v.meters[1].v, "12%", "the containers' CPU together");
     assert_eq!(
@@ -60,9 +60,12 @@ fn an_asleep_engine_says_what_it_costs_asleep_and_how_long_a_wake_takes() {
     let v = of(&e, NOW);
     assert_eq!((v.dot, v.state.as_str()), ("z", "asleep 5h"));
     assert_eq!(v.note, "wakes in about 0.4 s");
-    assert_eq!(v.meters[0].k, "Memory");
+    assert_eq!(v.meters[0].k, "Engine asleep");
     assert_eq!(v.meters[0].v, "7.9 MB");
-    assert!(v.meters.iter().all(|m| m.k != "CPU"), "no CPU while asleep");
+    assert!(
+        v.meters.iter().all(|m| m.k != "Containers' CPU"),
+        "no CPU while asleep"
+    );
     assert!(
         v.meters.iter().all(|m| m.points.is_empty()),
         "the daemon's bytes are not charted against the VM's"

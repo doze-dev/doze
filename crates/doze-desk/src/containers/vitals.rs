@@ -145,17 +145,20 @@ fn meters(e: &EngineState) -> Vec<Meter> {
     let awake = e.engine.as_ref().is_some_and(|v| v.vm == VmPhase::Awake);
     let s = &e.vm;
     if let Some(v) = &e.engine {
-        let held = if awake {
-            Some(v.footprint_bytes).filter(|b| *b > 0)
-        } else {
-            v.daemon_bytes
+        // Two different figures, named apart: the VM's footprint while it runs, the daemon alone while it sleeps.
+        let held = match v.vm {
+            VmPhase::Awake => Some(v.footprint_bytes)
+                .filter(|b| *b > 0)
+                .map(|b| ("VM memory", b)),
+            VmPhase::Asleep => v.daemon_bytes.map(|b| ("Engine asleep", b)),
+            _ => None,
         };
-        if let Some(b) = held {
+        if let Some((k, b)) = held {
             let mem = if awake { s.mem.clone() } else { Vec::new() };
             let top = mem.iter().copied().fold(b as f64, f64::max);
             let floor = mem.iter().copied().fold(b as f64, f64::min);
             out.push(Meter {
-                k: "Memory",
+                k,
                 v: bytes(b),
                 points: mem,
                 // A VM holds most of its memory all along: the chart is of how it moves, from a little under its least.
@@ -166,7 +169,7 @@ fn meters(e: &EngineState) -> Vec<Meter> {
         if awake && let Some(now) = s.cpu.last() {
             let hi = s.cpu.iter().copied().fold(10.0, f64::max) * 1.2;
             out.push(Meter {
-                k: "CPU",
+                k: "Containers' CPU",
                 v: pct(*now),
                 points: s.cpu.clone(),
                 lo: 0.0,
