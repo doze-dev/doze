@@ -96,3 +96,34 @@ macOS's own cache:
 - A name looked up before its container existed stays unknown for about 75 s after it starts. The zone answers at
   once, and its "no such name" may be kept for only 1 s, but macOS keeps it longer. Look the name up after
   `docker run`, not before.
+
+## Open questions (for the owner)
+
+### Should a stack's names be on when doze.hcl does not say?
+
+Today a stack gets `.doze` names only with `defaults { names = true }`. Without it, every instance listens on
+`127.0.0.1` at its own port. Two stacks up at once then share one address. Found 9 Dec: the `post` example stack (no
+`names` setting) clashed with shop's Mailpit on 8025, and could not take port 80. A container block that reads another
+instance's address only reaches it by name, so `doze lint` and `doze up` warn about it with names off. Containers in
+the engine are named whatever the stack says.
+
+What the others do by default:
+
+- **OrbStack:** every container has `<name>.orb.local` with no setting and no published port; its own CA serves
+  https. Domains can be switched off in its settings, but on is the default.
+- **Kiri:** every container has `<name>.kiri.local`, and a Compose service `<svc>.<project>.kiri.local`, with no
+  setting (its README; it documents no way to turn them off).
+- **Docker Desktop and Colima:** no names; published ports on `localhost` only, so two projects clash on a port
+  exactly as two doze stacks do today.
+
+Recommendation: **names on by default where doze's network is set up** (`doze dns-setup` has run), and `127.0.0.1`
+with ports only where it is not, or with `names = false`.
+
+- Each stack's instances get addresses of their own, so two stacks never clash on a port, and `:80`/`:443` are the
+  front door's.
+- It matches OrbStack and Kiri, and what a container in the stack already needs to reach the others.
+- Costs:
+  - A stack whose code or notes use `localhost:<port>` may need its addresses changed: with names on, an instance is
+    reached at its name. Whether `localhost:<port>` also keeps answering was not checked for this note.
+  - A machine without the network setup behaves as today.
+  - Who decides: the owner. It changes what `doze init` writes and what a stack with no setting does.
