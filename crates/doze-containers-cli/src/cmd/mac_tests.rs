@@ -23,6 +23,8 @@ struct Stand {
     /// Loaded jobs: label → the plist they were bootstrapped from, as it was then.
     loaded: RefCell<BTreeMap<String, String>>,
     calls: RefCell<Vec<String>>,
+    /// `DOZE_CONTAINERS_ASSETS`: the set this program carries, as Homebrew's libexec would.
+    assets: RefCell<Option<String>>,
 }
 
 impl Host for Stand {
@@ -30,6 +32,7 @@ impl Host for Stand {
         match name {
             "HOME" => Some(self.user_home.display().to_string()),
             "TMPDIR" => Some(self.tmp.display().to_string()),
+            "DOZE_CONTAINERS_ASSETS" => self.assets.borrow().clone(),
             _ => None,
         }
     }
@@ -130,6 +133,7 @@ impl Mac {
                 tmp,
                 loaded: RefCell::default(),
                 calls: RefCell::default(),
+                assets: RefCell::default(),
             },
             _dir: dir,
             _tmp: short,
@@ -143,6 +147,10 @@ impl Mac {
     }
 
     fn dzc(&self, args: &[&str]) -> (u8, String, String) {
+        self.typed(&Invocation::dzc(), args)
+    }
+
+    fn typed(&self, inv: &Invocation, args: &[&str]) -> (u8, String, String) {
         let (mut out, mut err) = (Vec::new(), Vec::new());
         let mut io = Io {
             host: &self.stand,
@@ -156,7 +164,7 @@ impl Mac {
             .chain(args.iter().copied())
             .map(Into::into)
             .collect();
-        let code = crate::main(argv, &Invocation::dzc(), &mut io);
+        let code = crate::main(argv, inv, &mut io);
         (
             code,
             String::from_utf8_lossy(&out).into_owned(),
@@ -420,3 +428,6 @@ fn the_program_is_read_back_from_a_plist_with_markup_in_its_path() {
         Path::new("/U/R&D <x>/.doze/containers/engine/0.1.0-a/doze-containersd")
     );
 }
+
+#[path = "mac_first_tests.rs"]
+mod first;

@@ -40,6 +40,7 @@ mod invocation;
 pub mod list;
 pub mod logs;
 pub mod machine;
+pub mod matrix;
 pub mod names;
 pub mod needs;
 pub mod page;

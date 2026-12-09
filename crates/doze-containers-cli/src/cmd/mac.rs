@@ -67,7 +67,7 @@ impl Mac {
     }
 }
 
-fn machine(why: &str) -> Problem {
+pub(super) fn machine(why: &str) -> Problem {
     Problem::new(codes::ENGINE_MACHINE, why.to_owned())
 }
 
@@ -250,7 +250,7 @@ fn hand_started(x: &Run<'_, '_>, m: &Mac, job: &Job) -> Result<(), Problem> {
 }
 
 /// Holds the installs of this home off each other (the app at its start and a command typed at the same moment).
-fn lock(engines: &Path) -> Result<std::fs::File, Problem> {
+pub(super) fn lock(engines: &Path) -> Result<std::fs::File, Problem> {
     std::fs::create_dir_all(engines).map_err(|e| {
         doze_containers_view::context::unwritable(&engines.display().to_string(), &e.to_string())
     })?;
@@ -262,7 +262,7 @@ fn lock(engines: &Path) -> Result<std::fs::File, Problem> {
 }
 
 /// The set this program carries (or `--from DIR`).
-fn own_set(x: &Run<'_, '_>, a: &InstallEngine) -> Result<Set, Problem> {
+pub(super) fn own_set(x: &Run<'_, '_>, a: &InstallEngine) -> Result<Set, Problem> {
     let dir = match &a.from {
         Some(dir) => dir.clone(),
         None => super::doctor::set_dirs(x)
@@ -328,7 +328,7 @@ fn adopt_now(own: &Set, in_use: Option<&Set>, state: &State) -> Adopt {
 }
 
 /// Copies `own` in and points the job at it, now if the engine is idle, else when it next is.
-fn put(
+pub(super) fn put(
     x: &Run<'_, '_>,
     m: &Mac,
     own: &Set,

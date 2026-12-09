@@ -15,6 +15,7 @@ mod live;
 mod logs;
 mod mac;
 mod mac_back;
+mod mac_first;
 mod open;
 mod pin;
 mod power;
@@ -24,7 +25,7 @@ mod uninstall;
 
 use crate::Io;
 use crate::args::{Containers, ContainersCmd};
-use crate::out::{Mode, Outcome};
+use crate::out::{self, Mode, Outcome};
 use doze_containers_view::engine::StopVerb;
 use doze_containers_view::{Invocation, Line, problem};
 
@@ -45,11 +46,28 @@ pub(crate) fn dispatch(x: &mut Run<'_, '_>, c: &Containers) -> Outcome {
         c.command,
         Some(ContainersCmd::Install(_) | ContainersCmd::Uninstall(_))
     );
-    if cfg!(target_os = "macos")
-        && !installing
-        && let Some(note) = mac::repair(x)
-    {
-        let _ = writeln!(x.io.err, "{note}");
+    if cfg!(target_os = "macos") && !installing {
+        match mac_first::first_run(x) {
+            Some(Ok(())) => {
+                let said = x
+                    .mode
+                    .err()
+                    .line(&doze_containers_view::activation::set_up());
+                let _ = writeln!(x.io.err, "  {said}\n");
+            }
+            Some(Err(why)) => {
+                let _ = writeln!(
+                    x.io.err,
+                    "{}",
+                    doze_containers_view::activation::not_set_up(&why, x.inv)
+                );
+            }
+            None => {
+                if let Some(note) = mac::repair(x) {
+                    let _ = writeln!(x.io.err, "{note}");
+                }
+            }
+        }
     }
     let outcome = verb(x, c);
     if cfg!(target_os = "macos")
@@ -70,6 +88,9 @@ fn verb(x: &mut Run<'_, '_>, c: &Containers) -> Outcome {
         Some(ContainersCmd::Start | ContainersCmd::Wake) => power::wake(x),
         Some(ContainersCmd::Stop(f)) => power::stop(x, f.force, StopVerb::Stop),
         Some(ContainersCmd::Sleep(f)) => power::stop(x, f.force, StopVerb::Sleep),
+        Some(ContainersCmd::Doctor(d)) if d.docker => {
+            Ok(out::Done::ok(crate::render::checks::Matrix))
+        }
         Some(ContainersCmd::Doctor(d)) => doctor::run(x, d.quick),
         Some(ContainersCmd::Logs(l)) => logs::run(x, l),
         Some(ContainersCmd::Disk) => clean::disk(x),
