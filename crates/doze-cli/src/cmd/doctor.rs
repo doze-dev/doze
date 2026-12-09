@@ -134,7 +134,7 @@ fn orphaned_state(home: &std::path::Path) -> Vec<Check> {
                          look inside and move what is {}'s by hand",
                         o.config, o.config
                     ),
-                    vec![format!("kept as the folder of {}", owner.display())],
+                    vec![format!("kept as the folder of {}", doze_doctor::shown(owner))],
                 ),
                 None => (
                     format!(
@@ -144,8 +144,8 @@ fn orphaned_state(home: &std::path::Path) -> Vec<Check> {
                     Vec::new(),
                 ),
             };
-            more.insert(0, format!("folder: {}", o.dir.display()));
-            more.push(format!("now looked for in {}", o.now.display()));
+            more.insert(0, format!("folder: {}", doze_doctor::shown(&o.dir)));
+            more.push(format!("now looked for in {}", doze_doctor::shown(&o.now)));
             Check::new("leftovers: state", State::Warn, said).more(more)
         })
         .collect()
@@ -163,7 +163,7 @@ fn set_aside(home: &std::path::Path) -> Vec<Check> {
                 "a folder was set aside when an old state folder was moved in its place: safe to delete once checked",
             )
             .more(vec![
-                format!("folder: {}", a.dir.display()),
+                format!("folder: {}", doze_doctor::shown(&a.dir)),
                 format!("set aside on {}", a.when),
             ])
         })

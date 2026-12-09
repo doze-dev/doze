@@ -104,3 +104,15 @@ fn the_link_is_planned_only_for_a_program_that_can_be_linked() {
     );
     doze_names::trust_store::fake::take();
 }
+
+/// A path doctor shows never carries Windows' verbatim prefix; any other path is shown as it is.
+#[test]
+fn a_path_is_shown_without_its_verbatim_prefix() {
+    assert_eq!(crate::shown_str(r"\\?\C:\Users\me\x"), r"C:\Users\me\x");
+    assert_eq!(
+        crate::shown_str(r"\\?\UNC\server\share\x"),
+        r"\\server\share\x"
+    );
+    assert_eq!(crate::shown_str("/Users/me/.doze"), "/Users/me/.doze");
+    assert_eq!(crate::shown(Path::new("/tmp/x")), "/tmp/x");
+}

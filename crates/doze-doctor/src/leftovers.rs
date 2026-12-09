@@ -34,8 +34,8 @@ pub fn checks(home: &Path) -> Vec<Check> {
                 "recorded for a project in the temporary folder (a test or a fixture run against this home)",
             )
             .more(vec![
-                format!("project: {dir}"),
-                format!("cd {dir} && doze trust --remove takes it away"),
+                format!("project: {}", crate::shown_str(&dir)),
+                format!("cd {} && doze trust --remove takes it away", crate::shown_str(&dir)),
             ]),
         );
     }

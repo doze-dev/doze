@@ -41,16 +41,23 @@ fn doctor_lists_a_set_aside_folder_look_only() {
     assert_eq!(said.len(), 1, "{}", ran.stdout);
     // The line says what it is; the folder and when it was set aside are its details.
     let detail = said[0]["detail"].as_str().unwrap();
-    let more = said[0]["more"].to_string();
+    // Each detail as the person reads it (the JSON array's strings, never its escaped text: a Windows path's
+    // backslashes are doubled there), and the path as doctor shows one: no verbatim `\\?\` prefix.
+    let more: Vec<&str> = said[0]["more"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|m| m.as_str())
+        .collect();
+    let folder = doze_doctor::shown(&aside);
     assert!(detail.contains("safe to delete once checked"), "{detail}");
+    assert!(!detail.contains(&folder), "no path in the line: {detail}");
     assert!(
-        !detail.contains(&aside.display().to_string()),
-        "no path in the line: {detail}"
+        more.iter().any(|m| m.ends_with(&folder))
+            && more.iter().any(|m| m.contains("20261129T141500Z")),
+        "{more:?}"
     );
-    assert!(
-        more.contains(&aside.display().to_string()) && more.contains("20261129T141500Z"),
-        "{more}"
-    );
+    assert!(more.iter().all(|m| !m.contains(r"\\?\")), "{more:?}");
     assert!(
         !checks.iter().any(|c| c["name"] == "leftovers: state"),
         "not an orphan: {}",

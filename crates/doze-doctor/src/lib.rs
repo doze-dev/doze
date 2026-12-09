@@ -137,6 +137,20 @@ impl Machine {
     }
 }
 
+/// A path as a person reads it: on Windows a verbatim path (`\\?\C:\…`, what canonicalising gives) loses its
+/// `\\?\` (and `\\?\UNC\` becomes `\\`), which means nothing to a person; elsewhere the path as it is.
+pub fn shown(p: &std::path::Path) -> String {
+    shown_str(&p.display().to_string())
+}
+
+/// [`shown`] for a path already in a string.
+pub fn shown_str(p: &str) -> String {
+    if let Some(rest) = p.strip_prefix(r"\\?\UNC\") {
+        return format!(r"\\{rest}");
+    }
+    p.strip_prefix(r"\\?\").unwrap_or(p).to_owned()
+}
+
 /// Whether a `DOZE_ZONE` value switches the zone off (Go `names.Disabled`).
 pub fn zone_off(value: Option<&str>) -> bool {
     value.is_some_and(|v| {
