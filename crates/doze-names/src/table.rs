@@ -68,8 +68,10 @@ pub fn read_port_table(path: &Path, net: Net) -> PortTable {
                 t.add(v, public, *private);
             }
         }
-        // A routed name is answered by the front door, unless the service took the port for itself.
-        if !e.target.is_empty() {
+        // A routed name is answered by the front door, unless the service took the port for itself; so is an index
+        // (`containers.doze`, a stack's `shop.doze`: held exact, with no route), whose page the front door serves.
+        // Without it the index's address refused port 80 and 443 on a Mac (found 9 Dec).
+        if !e.target.is_empty() || e.exact {
             for port in &doors {
                 if !ports.contains_key(&port.to_string()) {
                     t.add(v, *port, *port);
