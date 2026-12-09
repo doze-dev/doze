@@ -17,17 +17,28 @@ pub fn checks(m: &Machine) -> Vec<Check> {
             ),
         )];
     }
-    let mut out: Vec<Check> = m
-        .setup
-        .check()
-        .steps
-        .into_iter()
-        .map(|s| Check::step(format!("names: {}", s.name), s.done, s.detail).fix(FIX_NAMES))
-        .collect();
+    let mut out: Vec<Check> = m.setup.check().steps.into_iter().map(step_check).collect();
     out.extend(crate::https::check(m));
     out.extend(crate::https::orphan_checks(m));
     out.extend(holders(m));
     out
+}
+
+/// A setup step as doctor says it: a step in place in plain words, what the system shows of it (the address block,
+/// the route file and where it points) under details; a missing one with what is missing, which is the point.
+fn step_check(s: doze_names::setup::Step) -> Check {
+    let plain = match s.name.as_str() {
+        "network" | "network daemon" => Some("the doze network daemon is running"),
+        "resolver route" => Some(".doze names are sent to doze's resolver"),
+        "hosts block" => Some("apex .doze names are in the hosts file"),
+        "unprivileged ports" => Some("services can listen on low ports without root"),
+        _ => None,
+    };
+    let name = format!("names: {}", s.name);
+    match plain.filter(|_| s.done) {
+        Some(line) => Check::step(name, true, line).more(vec![s.detail]),
+        None => Check::step(name, s.done, s.detail).fix(FIX_NAMES),
+    }
 }
 
 /// Whether every part of the zone's setup is in place (nothing to repair).
@@ -110,7 +121,7 @@ fn stack_of(home: &Path, pid: i64) -> Option<String> {
         (Some(n), Some(c)) => format!("{n} ({c})"),
         (Some(n), None) => n,
         (None, Some(c)) => c,
-        (None, None) => dir.display().to_string(),
+        (None, None) => crate::shown(&dir),
     })
 }
 

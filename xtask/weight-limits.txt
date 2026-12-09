@@ -22,7 +22,10 @@
 # 9,768,592 B, CI), 225 packages; the line moves to 9,950,000 B (weight.md, "A stack's `container` blocks").
 # 2026-12-09, one password heals everything (#294): x86_64 Linux at 9,957,216 B (CI), 7,216 B over; darwin/arm64 +16,624 B
 # file, +8,804 B __text over main, packages unchanged; the line moves to 9,970,000 B (weight.md, "One password heals").
-doze-cli 9970000 240 0
+# 2026-12-10, #295 (tests never reach the real home; every stack and the PATH link under one password): CI's x86_64
+# Linux 9,976,880 B on main + #294 + #295, 6,880 B over; darwin/arm64 +3,904 B __text over #294 (file +32 B), the rest
+# main's own since #294 was measured. The line moves to 9,990,000 B (weight.md, "Every stack and the PATH link").
+doze-cli 9990000 240 0
 
 # doze-kafka and doze-aws: their lines and their history moved with them to doze-broker and doze-cloud (2026-12, the
 # repository split). The containers engine's, doze-containers, is in doze-containers.

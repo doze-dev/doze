@@ -5,17 +5,17 @@
 //! The parts are the same plans `doze dns-setup` and `doze trust` run on their own, so the words, the script and the
 //! report come from one place. The caller runs [`Repair::one`] its own way and then calls [`Repair::after`].
 
-use crate::domains::{self, Authority, StackDomains};
+use crate::domains::StackDomains;
 use crate::{Machine, names};
 use doze_names::Error;
 use doze_names::routes::Routes;
-use doze_names::setup::trust::{TrustRequest, trust_plan};
+use doze_names::setup::trust::TrustRequest;
 use doze_names::setup::{Plan, Shell};
 use doze_names::trust_store::domain_routed;
 use std::time::Duration;
 
 /// How the repair names the authority in what it cannot do.
-const AUTHORITY: &str = "the certificate authority";
+pub(crate) const AUTHORITY: &str = "the certificate authority";
 
 /// Which part of the machine a part of the repair sets up.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -28,6 +28,8 @@ pub enum Kind {
     Domains,
     /// Earlier doze certificates still trusted whose key is gone (what `doze trust --forget` does).
     Forget,
+    /// The app's own doze put on the `PATH` (`/usr/local/bin/doze`), when the app asks for it.
+    Link,
 }
 
 /// One part of the repair.
@@ -46,16 +48,37 @@ pub struct Repair {
     /// What cannot be repaired here and why (the zone cannot be set up on this system, the authority is broken): said,
     /// and the rest is still repaired.
     pub cannot: Vec<String>,
-    request: Option<TrustRequest>,
+    requests: Vec<TrustRequest>,
+    /// The program the link puts on the `PATH`, when the caller asked for one.
+    pub link: Option<std::path::PathBuf>,
     /// The authority's folder, when the script trusts an authority not made yet: [`Repair::prepare`] makes it.
     make_ca: Option<std::path::PathBuf>,
     /// The earlier certificates the forget part removes: their files are written by [`Repair::prepare`].
     forget: Vec<doze_names::trust_store::Orphan>,
 }
 
-/// The repair for what is missing on `m` for `stack`: nothing when everything is in place. A part that cannot be
-/// planned does not stop the others.
+/// What the repair is planned for beyond the machine: the stacks whose domains it sets up, and the program it puts on
+/// the `PATH`.
+#[derive(Debug, Default)]
+pub struct With<'a> {
+    pub stacks: Vec<&'a StackDomains>,
+    pub link: Option<&'a std::path::Path>,
+}
+
+/// The repair for what is missing on `m` for `stack`: nothing when everything is in place.
 pub fn plan(m: &Machine, stack: Option<&StackDomains>) -> Repair {
+    plan_with(
+        m,
+        &With {
+            stacks: stack.into_iter().collect(),
+            link: None,
+        },
+    )
+}
+
+/// The repair for what is missing on `m` for every stack in `w`, and the link it asks for: nothing when everything
+/// is in place. A part that cannot be planned does not stop the others.
+pub fn plan_with(m: &Machine, w: &With<'_>) -> Repair {
     let (mut parts, mut cannot) = (Vec::new(), Vec::new());
     if !m.zone_off && !names::set_up(m) {
         match m.setup.install_plan() {
@@ -67,28 +90,10 @@ pub fn plan(m: &Machine, stack: Option<&StackDomains>) -> Repair {
             Err(e) => cannot.push(format!("the .doze names: {e}")),
         }
     }
-    let (mut foreign, mut request) = (Vec::new(), None);
-    if let Some(stack) = stack.filter(|s| !s.domains.is_empty()) {
-        let auth = Authority::probe(m.home());
-        if let Some(why) = &auth.broken {
-            cannot.push(format!("{AUTHORITY}: {why} (doze trust --rotate)"));
-        }
-        let ca = auth
-            .ca
-            .filter(|_| domains::uses_doze_ca(m.home(), stack) == Some(true));
-        let req = domains::request(m.home(), stack, ca);
-        let (plan, theirs) = trust_plan(m.setup.os, &req);
-        foreign = theirs;
-        if let Some(plan) = plan {
-            parts.push(Part {
-                kind: Kind::Domains,
-                plan,
-            });
-            request = Some(req);
-        }
-    }
-    // https for the zone, unless the domains' part trusts the authority already (the same root, one line).
-    let domains_trust = request.as_ref().is_some_and(|r| r.ca.is_some());
+    let crate::repair_parts::Domains { foreign, requests } =
+        crate::repair_parts::domains(m, &w.stacks, (&mut parts, &mut cannot));
+    // https for the zone, unless a domains' part trusts the authority already (the same root, one line).
+    let domains_trust = requests.iter().any(|r| r.ca.is_some());
     let mut make_ca = None;
     // A broken authority serves no name, domain or not: said even for a stack without domains, never "nothing to do".
     if !m.zone_off
@@ -114,11 +119,16 @@ pub fn plan(m: &Machine, stack: Option<&StackDomains>) -> Repair {
         }),
         None => forget.clear(),
     }
+    parts.extend(
+        w.link
+            .and_then(|own| crate::repair_parts::link(m.setup.os, own)),
+    );
     Repair {
         parts,
         foreign,
         cannot,
-        request,
+        requests,
+        link: w.link.map(std::path::Path::to_path_buf),
         make_ca,
         forget,
     }
@@ -193,7 +203,7 @@ impl Repair {
         {
             missing.push(format!("{}: {}", crate::https::NAME, trust_not_taken(&ca)));
         }
-        if let Some(req) = &mut self.request {
+        for req in &mut self.requests {
             if let Some(home) = &req.home {
                 let routes = Routes::open(home);
                 for d in req.prune.iter().filter(|d| !domain_routed(d).0) {
@@ -212,7 +222,7 @@ impl Repair {
         if names && !names::set_up(m) {
             missing.push(format!(
                 "the .doze names are not in place: the network daemon did not come up (see {})",
-                m.paths().helper_log.display()
+                crate::shown(&m.paths().helper_log)
             ));
         }
         Ok(missing)
@@ -228,7 +238,7 @@ pub fn trust_not_taken(ca: &doze_names::ca::Ca) -> String {
          Trust to Always Trust, or run doze doctor --fix again",
         ca.common_name(),
         ca.fingerprint().get(..12).unwrap_or_default(),
-        ca.root_path().display()
+        crate::shown(&ca.root_path())
     )
 }
 

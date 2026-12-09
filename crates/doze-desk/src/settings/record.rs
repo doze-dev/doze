@@ -67,7 +67,7 @@ mod repair_tests {
 
     use super::Record;
     use crate::settings::machine::{PATH_LINK, Part};
-    use crate::settings::repair::{Fail, Outcome, doze_outcome, run, steps};
+    use crate::settings::repair::{Fail, Outcome, doze_outcome, run, steps, steps_with};
     use crate::view::StackView;
 
     fn part(section: &'static str, name: &str, ok: bool) -> Part {
@@ -99,13 +99,23 @@ mod repair_tests {
             part("domains", "route shop.test", false),
             part("app", "doze on PATH", false),
         ];
-        let s = steps(
-            &[shop()],
-            &parts,
-            Some(std::path::Path::new("/x/Doze.app/Contents/MacOS/doze")),
+        let own = std::path::Path::new("/x/Doze.app/Contents/MacOS/doze");
+        // One step, one password: the names, every stack's domains and the PATH link in one doze dns-setup.
+        let s = steps_with(&[shop()], &parts, Some(own), false);
+        assert_eq!(s.len(), 1);
+        assert_eq!(
+            s[0].args,
+            [
+                "dns-setup",
+                "--stack",
+                "/work/shop",
+                "--link-path",
+                "/x/Doze.app/Contents/MacOS/doze"
+            ]
         );
+        // With the names switched off there is no zone to set up: each stack's doze trust, and the app's own link.
+        let s = steps_with(&[shop()], &parts, Some(own), true);
         let what: Vec<&str> = s.iter().map(|s| s.what.as_str()).collect();
-        // doze trust in the stack runs the whole repair (the names with it): no second password for them.
         assert_eq!(what, ["shop's domains", "put doze on your PATH"]);
         assert_eq!(s[0].args, ["trust"]);
         assert_eq!(
@@ -120,7 +130,7 @@ mod repair_tests {
         assert!(s.len() == 1 && s[0].prune);
         assert!(steps(&[], &[part("names", "network", true)], None).is_empty());
         // The names alone, or an earlier certificate to tidy: doze dns-setup, the whole repair with no stack.
-        let s = steps(&[], &[part("names", "network", false)], None);
+        let s = steps_with(&[], &[part("names", "network", false)], None, false);
         assert_eq!(
             s.iter().map(|s| s.args.clone()).collect::<Vec<_>>(),
             [["dns-setup"]]
@@ -130,7 +140,7 @@ mod repair_tests {
             fix: "doze trust --forget ab".into(),
             ..part("names", "earlier certificate", true)
         };
-        assert_eq!(steps(&[], &[tidy], None)[0].args, ["dns-setup"]);
+        assert_eq!(steps_with(&[], &[tidy], None, false)[0].args, ["dns-setup"]);
     }
 
     #[test]
@@ -139,8 +149,8 @@ mod repair_tests {
             part("names", "network", false),
             part("domains", "route shop.test", false),
         ];
-        let mut s = steps(&[shop()], &parts, None);
-        s.insert(0, steps(&[], &parts[..1], None).remove(0));
+        let mut s = steps_with(&[shop()], &parts, None, true);
+        s.insert(0, steps_with(&[], &parts[..1], None, false).remove(0));
         let mut hands = Record::default();
         let out = run(&s, &mut hands, &mut |_| Ok(()));
         assert_eq!(out, Outcome::Done);
@@ -152,7 +162,7 @@ mod repair_tests {
         let out = run(&s, &mut failing, &mut |_| Ok(()));
         assert_eq!(
             out.words(&[]).0,
-            "setting up the .doze names, https and earlier certificates failed: no network"
+            "setting up everything doze sets up on this Mac, under one password failed: no network"
         );
         assert_eq!(failing.asked.len(), 1);
         assert_eq!(run(&[], &mut hands, &mut |_| Ok(())), Outcome::Nothing);

@@ -15,7 +15,7 @@
 mod about;
 mod general;
 mod left;
-mod machine;
+pub(crate) mod machine;
 mod side;
 mod work;
 

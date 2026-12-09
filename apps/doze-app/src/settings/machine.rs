@@ -175,11 +175,10 @@ fn table(t: &Tokens, v: &SettingsView, cx: &mut Context<SettingsView>) -> impl I
                 div().into_any_element()
             };
             // A green dot means there is nothing to do; a part that wants a look is amber; a missing one red.
-            let tone = match (p.ok, p.attention) {
-                (true, false) => t.good,
-                (true, true) => t.warn,
-                (false, _) => t.bad,
-            };
+            let tone = tone_of(
+                t,
+                doze_desk::settings::machine::tone(p.ok, p.attention, p.off),
+            );
             let mut r = row(t, (tone, false), &p.name, &p.text, el);
             if !p.more.is_empty() {
                 let name = p.name.clone();
@@ -208,6 +207,17 @@ fn table(t: &Tokens, v: &SettingsView, cx: &mut Context<SettingsView>) -> impl I
         }
     }
     c
+}
+
+/// A part's dot: green fine, amber a look, red missing, dim switched off.
+pub(crate) fn tone_of(t: &Tokens, tone: doze_desk::settings::machine::Tone) -> gpui::Hsla {
+    use doze_desk::settings::machine::Tone;
+    match tone {
+        Tone::Fine => t.good,
+        Tone::Look => t.warn,
+        Tone::Missing => t.bad,
+        Tone::Off => t.dim,
+    }
 }
 
 /// A row's details, under it: one line each, small and in the mono face, where fingerprints and dates belong.

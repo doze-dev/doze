@@ -90,6 +90,18 @@ everything machine-level doze can see**, and no doctor line ever promises a fix 
   wants a look, red is missing; the banner's Fix everything (and a row's Remove) opens the plan sheet, which shows the
   whole plan before anything runs and the report after. `doze trust` in a stack that declares domains heals everything
   with them, so the names are a step of their own only when no stack's domains need setting up.
-- **Not yet in the one moment**, said so rather than promised: the app's own `PATH` link (`/usr/local/bin/doze`) is
-  the app's script under its own prompt; a second stack's domains need that stack's `doze trust`; `leftovers: …`
-  lines need no password and are cleared by Clean up or the next doze program.
+- **Every stack and the PATH link in the same moment** (2026-12-09, follow-up). The app's Fix everything is one
+  `doze dns-setup --stack <dir>… --link-path <its doze>`: the names, https, earlier certificates, every stack that
+  declares domains (one trust part each, the authority trusted once between them; `doze_doctor::repair::plan_with`)
+  and `/usr/local/bin/doze` linked to the app's own program, under one password. With the names switched off there
+  is no zone to set up: each stack is its own `doze trust` and the link the app's own script. `leftovers: …` lines
+  need no password and are cleared by Clean up or the next doze program.
+- **What doctor's words promise** (follow-up): a part in place says so in plain words, with what the system shows of it
+  (the address block, the route file, a folder) under details; a part missing is missing in a project or not
+  (it was a warning outside one, so the app showed an unset machine as wanting only a look); the names switched off
+  are a neutral dot, never red; a run that ends in warnings only says so on its last line, with `doze doctor --fix`.
+  The app's Home Machine line uses the same dots as Settings › Machine.
+- **Tests never reach the real home**: `doze_os::guard::under_test` takes any cargo target folder for a test's —
+  `target`, `target-*`, `.target*`, any folder cargo tagged (`CACHEDIR.TAG`) — not only `CARGO_TARGET_DIR`, which a
+  relative value names wrongly from a test's own folder (2026-12-09: gates run with `CARGO_TARGET_DIR=../.target/x`
+  wrote test homes into the owner's `~/.doze/homes`).

@@ -17,6 +17,8 @@ pub mod https;
 pub mod leftovers;
 pub mod names;
 pub mod repair;
+mod repair_parts;
+pub use repair_parts::PATH_LINK;
 
 use doze_names::setup::{Paths, Setup};
 use serde::Serialize;
@@ -59,7 +61,8 @@ impl Check {
             name: name.into(),
             state,
             ok: matches!(state, State::Ok | State::Warn),
-            detail: detail.into(),
+            // Whatever a check quotes (a path, a system's error), no path in it shows a verbatim prefix.
+            detail: shown_str(&detail.into()),
             fix: None,
             more: Vec::new(),
         }
@@ -81,7 +84,7 @@ impl Check {
 
     /// The details under the line.
     pub fn more(mut self, more: Vec<String>) -> Check {
-        self.more = more;
+        self.more = more.iter().map(|m| shown_str(m)).collect();
         self
     }
 
@@ -134,6 +137,9 @@ impl Machine {
         &self.setup.paths
     }
 }
+
+/// Paths as a person reads them, never with Windows' verbatim `\\?\` (`doze_os::fs`'s, the one home).
+pub use doze_os::fs::{shown, shown_text as shown_str};
 
 /// Whether a `DOZE_ZONE` value switches the zone off (Go `names.Disabled`).
 pub fn zone_off(value: Option<&str>) -> bool {

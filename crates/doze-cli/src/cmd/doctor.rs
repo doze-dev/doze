@@ -68,19 +68,9 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, verbose: bool, repair: bool) -
     checks.extend(config(found.as_ref()));
     checks.push(registry(ctx));
     let m = machine::machine(ctx);
-    // Outside a project the zone is only worth knowing about: a machine that never ran dns-setup is not broken (Go
-    // listed these only for a stack using names). Inside one, until doze.hcl is read (H3), a missing part fails.
-    checks.extend(doze_doctor::names::checks(&m).into_iter().map(|c| {
-        if found.is_none() && c.state == State::Fail {
-            Check {
-                state: State::Warn,
-                ok: true,
-                ..c
-            }
-        } else {
-            c
-        }
-    }));
+    // A missing part is missing, in a project or not (owner, 2026-12-09): Go called it a warning outside a project,
+    // and the app then showed a machine that was not set up as one that only wanted a look.
+    checks.extend(doze_doctor::names::checks(&m));
     if let Some(p) = &found {
         checks.push(daemon(ctx, mode, p));
         let stack = StackDomains::recorded(m.home(), &p.dir);
@@ -136,26 +126,27 @@ fn orphaned_state(home: &std::path::Path) -> Vec<Check> {
     doze_projects::legacy::orphans(home)
         .into_iter()
         .map(|o| {
-            let said = match &o.owner {
+            let (said, mut more) = match &o.owner {
                 // Refused as the parent's folder, though its record names the child: neither moves it.
-                Some(owner) => format!(
-                    "{} is kept as {}'s folder (its doze.hcl is there), but its record names {}; doze moves \
-                     neither: look inside, and move what is {}'s to {} by hand",
-                    o.dir.display(),
-                    owner.display(),
-                    o.config,
-                    o.config,
-                    o.now.display()
+                Some(owner) => (
+                    format!(
+                        "a state folder is kept as another project's, but its record names {}; doze moves neither: \
+                         look inside and move what is {}'s by hand",
+                        o.config, o.config
+                    ),
+                    vec![format!("kept as the folder of {}", doze_doctor::shown(owner))],
                 ),
-                None => format!(
-                    "{} holds state for {}, now looked for in {}; its next doze up moves it if it is that \
-                     project's",
-                    o.dir.display(),
-                    o.config,
-                    o.now.display()
+                None => (
+                    format!(
+                        "a state folder holds state for {}; its next doze up moves it if it is that project's",
+                        o.config
+                    ),
+                    Vec::new(),
                 ),
             };
-            Check::new("leftovers: state", State::Warn, said)
+            more.insert(0, format!("folder: {}", doze_doctor::shown(&o.dir)));
+            more.push(format!("now looked for in {}", doze_doctor::shown(&o.now)));
+            Check::new("leftovers: state", State::Warn, said).more(more)
         })
         .collect()
 }
@@ -169,13 +160,12 @@ fn set_aside(home: &std::path::Path) -> Vec<Check> {
             Check::new(
                 "leftovers: set aside",
                 State::Warn,
-                format!(
-                    "{} was set aside on {} when an old state folder was moved in its place: safe to delete \
-                     once checked",
-                    a.dir.display(),
-                    a.when
-                ),
+                "a folder was set aside when an old state folder was moved in its place: safe to delete once checked",
             )
+            .more(vec![
+                format!("folder: {}", doze_doctor::shown(&a.dir)),
+                format!("set aside on {}", a.when),
+            ])
         })
         .collect()
 }
@@ -206,17 +196,20 @@ fn home(ctx: &Ctx<'_>) -> Check {
     let h = &ctx.home;
     match std::fs::metadata(h) {
         Ok(m) if m.is_dir() && !m.permissions().readonly() => {
-            Check::new("home", State::Ok, h.display().to_string())
+            Check::new("home", State::Ok, doze_doctor::shown(h))
         }
         Ok(_) => Check::new(
             "home",
             State::Fail,
-            format!("{} is not a directory doze can write to", h.display()),
+            format!(
+                "{} is not a directory doze can write to",
+                doze_doctor::shown(h)
+            ),
         ),
         Err(_) => Check::new(
             "home",
             State::Ok,
-            format!("{} (made on first use)", h.display()),
+            format!("{} (made on first use)", doze_doctor::shown(h)),
         ),
     }
 }
@@ -234,7 +227,7 @@ fn config(found: Option<&project::Project>) -> Vec<Check> {
         State::NotChecked,
         format!(
             "{} found; what is in it is checked by doze lint, which needs the core",
-            p.config.display()
+            doze_doctor::shown(&p.config)
         ),
     )];
     let lock = match std::fs::read_to_string(p.lock()) {
@@ -327,6 +320,33 @@ impl Report {
             .unwrap_or(0)
             .max(11);
         let mut out = String::new();
+        self.rows(p, width, &mut out);
+        out.push_str(&self.summary());
+        out
+    }
+
+    /// A last line when nothing failed and something wants a look, so a run that ends in warnings never reads as
+    /// all clear; nothing otherwise (a failure says its own, as the run's problem).
+    fn summary(&self) -> String {
+        let count = |s: State| self.checks.iter().filter(|c| c.state == s).count();
+        let look = self
+            .checks
+            .iter()
+            .filter(|c| c.state == State::Warn && c.fix.is_some())
+            .count();
+        if count(State::Fail) > 0 || look == 0 {
+            return String::new();
+        }
+        format!(
+            "\n  nothing failed; {look} thing{} {} a look: {} puts {} right (one password)\n",
+            if look == 1 { "" } else { "s" },
+            if look == 1 { "wants" } else { "want" },
+            doze_doctor::FIX_HTTPS,
+            if look == 1 { "it" } else { "them" },
+        )
+    }
+
+    fn rows(&self, p: Paint, width: usize, out: &mut String) {
         for c in &self.checks {
             let mark = match c.state {
                 State::Ok => p.ok("✓"),
@@ -357,6 +377,5 @@ impl Report {
                 out.push_str(&format!("     {}{line}\n", " ".repeat(width)));
             }
         }
-        out
     }
 }

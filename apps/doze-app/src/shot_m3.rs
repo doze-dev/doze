@@ -26,6 +26,7 @@ pub(crate) fn start(
             ..Staged::default()
         },
         "stale-cert" | "stale-cert-details" => stale_cert(),
+        "names-off" => names_off(),
         "heal-sheet" | "heal-done" => {
             return Some(heal_sheet(root, act == "heal-done", window, cx));
         }
@@ -140,8 +141,14 @@ pub(crate) fn stale_cert() -> Staged {
     Staged {
         doctor: Some(Doctor {
             checks: vec![
-                check("network", "the doze network daemon is running (pid 812)"),
-                check("resolver route", "/etc/resolver/doze → 127.0.0.1:5323"),
+                Check {
+                    more: vec!["198.19.0.0/17 served by the doze network daemon".into()],
+                    ..check("network", "the doze network daemon is running")
+                },
+                Check {
+                    more: vec!["/etc/resolver/doze → 127.0.0.1:5323".into()],
+                    ..check("resolver route", ".doze names are sent to doze's resolver")
+                },
                 Check {
                     more: vec![
                         "certificate in use: doze local CA · Srini-MBP · 2026-11-28".into(),
@@ -184,11 +191,37 @@ pub(crate) fn stale_cert() -> Staged {
 fn heal_sheet(root: &mut Root, done: bool, window: &mut Window, cx: &mut Context<Root>) -> u64 {
     use doze_desk::settings::Said;
     let st = stale_cert();
-    let (Some(d), Some(at)) = (st.doctor, st.at) else {
+    let Some(d) = st.doctor else {
         return 0;
     };
+    // Also a stack's domain not routed and the app's doze not on the PATH: all of it is one step, one password.
+    let mut d = d;
+    d.checks.push(Check {
+        name: "route dev.market.example".into(),
+        text: "/etc/resolver/dev.market.example missing".into(),
+        section: "domains",
+        ..Check::default()
+    });
+    let at = DozeAt {
+        on_path: None,
+        own: Some("/Applications/Doze.app/Contents/MacOS/doze".into()),
+    };
     let parts = doze_desk::settings::machine::parts(&d, &at, crate::version());
-    let steps = doze_desk::settings::repair::steps(&[], &parts, None);
+    let mut stacks = root.hub_stacks();
+    if let Some(s) = stacks.first_mut() {
+        let mut inst: Vec<doze_control::InstanceView> = s.instances.as_ref().clone();
+        if let Some(i) = inst.first_mut() {
+            i.domains = vec!["dev.market.example".into()];
+        }
+        s.instances = std::sync::Arc::new(inst);
+        s.dir = "/Users/you/work/market".into();
+    }
+    let steps = doze_desk::settings::repair::steps_with(
+        stacks.get(..1).unwrap_or(&[]),
+        &parts,
+        at.own.as_deref(),
+        false,
+    );
     // The page under the sheet is the same machine's.
     if let Some(s) = root.pages.settings.clone() {
         s.update(cx, |s, cx| {
@@ -213,7 +246,9 @@ fn heal_sheet(root: &mut Root, done: bool, window: &mut Window, cx: &mut Context
                 Said::Note("macOS asks for your password in its own dialog: removing a certificate's trust".into()),
                 Said::Line("· already fine: the .doze names (network daemon, repair helper, resolver route)".into()),
                 Said::Line("· already fine: https:// for the names (the certificate in use, trusted)".into()),
+                Said::Line("✓ fixed: the stacks' domains".into()),
                 Said::Line("✓ fixed: earlier doze certificates whose key is gone".into()),
+                Said::Line("✓ fixed: doze on your PATH (/usr/local/bin/doze)".into()),
             ];
             v.phase = crate::overlays::admin::Phase::Done("this machine is set up".into(), false);
         }
@@ -224,7 +259,26 @@ fn heal_sheet(root: &mut Root, done: bool, window: &mut Window, cx: &mut Context
 /// What `doze dns-setup --dry-run` prints for that machine (the fingerprint shortened for the shot).
 const HEAL_SCRIPT: &str = "# remove an earlier doze certificate whose key is gone from every doze home here (doze local CA · \
 Srini-MBP · 2026-11-28, valid from 2026-11-28 08:12 UTC): stop trusting it and delete it from the System keychain
-security delete-certificate -Z '7c2742e4a8c7…' /Library/Keychains/System.keychain 2>/dev/null || true";
+security delete-certificate -Z '7c2742e4a8c7…' /Library/Keychains/System.keychain 2>/dev/null || true
+# route dev.market.example to doze
+mv -f '/etc/.doze-resolver-dev.market.example.tmp' '/etc/resolver/dev.market.example'
+# put doze on your PATH
+ln -sf '/Applications/Doze.app/Contents/MacOS/doze' /usr/local/bin/doze";
+
+/// A machine with the `.doze` names switched off (`DOZE_ZONE=off`): a neutral dot, nothing to do.
+fn names_off() -> Staged {
+    let mut d = Doctor::default();
+    doze_desk::library::names_off(&mut d);
+    Staged {
+        doctor: Some(d),
+        at: Some(DozeAt {
+            on_path: Some("/Users/you/.local/bin/doze".into()),
+            own: None,
+        }),
+        admin: true,
+        ..Staged::default()
+    }
+}
 
 /// What a made-up machine left behind: a daemon for a deleted folder, an orphaned engine (nine of them when `many`),
 /// a state folder, a stale route, the authority still trusted.

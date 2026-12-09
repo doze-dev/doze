@@ -20,6 +20,9 @@ pub struct Part {
     pub attention: bool,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub text: String,
+    /// Switched off on purpose: a neutral dot, nothing to do.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub off: bool,
     /// Under Details: fingerprints, dates, where (never in the line).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub more: Vec<String>,
@@ -82,6 +85,7 @@ pub fn parts(doctor: &Doctor, at: &DozeAt, version: &str) -> Vec<Part> {
             name: c.name.clone(),
             ok: c.ok,
             attention: c.attention,
+            off: c.off,
             text: c.text.clone(),
             more: c.more.clone(),
             fix: match (c.ok, c.section) {
@@ -146,7 +150,10 @@ fn app_part(at: &DozeAt, version: &str) -> Part {
     };
     match (&at.on_path, &at.own) {
         (Some(path), None) => {
-            p.text = format!("{}, the app's own doze ({version})", path.display());
+            p.text = format!(
+                "{}, the app's own doze ({version})",
+                doze_os::fs::shown(path)
+            );
         }
         (Some(other), Some(own)) => {
             p.ok = false;
@@ -155,7 +162,7 @@ fn app_part(at: &DozeAt, version: &str) -> Part {
             } else {
                 format!(
                     "a terminal runs {}, another, older doze: remove it, then link the app's",
-                    other.display()
+                    doze_os::fs::shown(other)
                 )
             };
             p.fix = format!("ln -sf {} {PATH_LINK}", own.display());
@@ -188,6 +195,27 @@ pub fn sections(parts: &[Part]) -> Vec<(&'static str, &'static str, &'static str
         }
     }
     out
+}
+
+/// What a part's dot says, everywhere the machine is shown (Settings › Machine, Home's Machine line): fine (nothing
+/// to do), a look (works, and something wants tidying), missing, or off (switched off on purpose).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tone {
+    Fine,
+    Look,
+    Missing,
+    Off,
+}
+
+/// The tone of a part from what doctor said of it.
+#[must_use]
+pub fn tone(ok: bool, attention: bool, off: bool) -> Tone {
+    match (off, ok, attention) {
+        (true, _, _) => Tone::Off,
+        (_, false, _) => Tone::Missing,
+        (_, true, true) => Tone::Look,
+        (_, true, false) => Tone::Fine,
+    }
 }
 
 /// How many parts are not in place.

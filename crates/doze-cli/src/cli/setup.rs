@@ -83,6 +83,12 @@ pub struct DnsSetup {
     /// Show the privileged script instead of running it
     #[arg(long, alias = "print")]
     pub dry_run: bool,
+    /// Also set up this stack's domains in the same run (the app names each stack; repeatable)
+    #[arg(long, value_name = "dir", hide = true)]
+    pub stack: Vec<std::path::PathBuf>,
+    /// Also put this doze on the PATH (/usr/local/bin/doze) in the same run (the app names its own)
+    #[arg(long, value_name = "program", hide = true)]
+    pub link_path: Option<std::path::PathBuf>,
 }
 
 #[derive(Debug, Args)]

@@ -38,7 +38,7 @@ impl Item {
 }
 
 /// The parts, by the kind of repair that sets each up, and what a person calls them.
-const PARTS: [(Kind, &str); 4] = [
+const PARTS: [(Kind, &str); 5] = [
     (
         Kind::Names,
         "the .doze names (network daemon, repair helper, resolver route)",
@@ -47,31 +47,31 @@ const PARTS: [(Kind, &str); 4] = [
         Kind::Https,
         "https:// for the names (the certificate in use, trusted)",
     ),
-    (Kind::Domains, "this stack's domains"),
+    (Kind::Domains, "the stacks' domains"),
     (Kind::Forget, "earlier doze certificates whose key is gone"),
+    (Kind::Link, "doze on your PATH (/usr/local/bin/doze)"),
 ];
 
 /// Whether a part is in place now.
-fn fine(kind: Kind, m: &Machine, stack: Option<&domains::StackDomains>) -> bool {
+fn fine(kind: Kind, r: &Repair, m: &Machine, stacks: &[&domains::StackDomains]) -> bool {
     match kind {
         Kind::Names => names::set_up(m),
         Kind::Https => https::set_up(m),
-        Kind::Domains => domains::set_up(m, stack),
+        Kind::Domains => stacks.iter().all(|s| domains::set_up(m, Some(s))),
         Kind::Forget => https::orphans(m).is_empty(),
+        Kind::Link => r.link.as_deref().is_none_or(crate::repair_parts::linked),
     }
 }
 
 /// Each part as it came out of a run of `r` (`ran`: the script ran; false for a dry run or nothing to run). The
-/// domains are left out with no stack to look at; a part `r` could not plan is skipped with its reason.
-pub fn report(
-    r: &Repair,
-    m: &Machine,
-    stack: Option<&domains::StackDomains>,
-    ran: bool,
-) -> Vec<Item> {
+/// domains are left out with no stack to look at, and the link when none was asked for; a part `r` could not plan is
+/// skipped with its reason.
+pub fn report(r: &Repair, m: &Machine, stacks: &[&domains::StackDomains], ran: bool) -> Vec<Item> {
+    let stack = stacks;
     PARTS
         .iter()
-        .filter(|(k, _)| *k != Kind::Domains || stack.is_some_and(|s| !s.domains.is_empty()))
+        .filter(|(k, _)| *k != Kind::Domains || stacks.iter().any(|s| !s.domains.is_empty()))
+        .filter(|(k, _)| *k != Kind::Link || r.link.is_some())
         .map(|&(kind, part)| {
             let planned = r.parts.iter().any(|p| p.kind == kind);
             let came = if m.zone_off && matches!(kind, Kind::Names | Kind::Https | Kind::Forget) {
@@ -82,14 +82,14 @@ pub fn report(
             } else if let Some(why) = cannot(r, kind) {
                 Came::Skipped(why)
             } else if !planned {
-                if fine(kind, m, stack) {
+                if fine(kind, r, m, stack) {
                     Came::AlreadyFine
                 } else {
                     Came::Skipped("doze cannot set it up on this system".into())
                 }
             } else if !ran {
                 Came::Skipped("nothing ran".into())
-            } else if fine(kind, m, stack) {
+            } else if fine(kind, r, m, stack) {
                 Came::Fixed
             } else {
                 Came::Failed(format!("still not in place: {}", next_step(kind)))
@@ -104,7 +104,7 @@ fn cannot(r: &Repair, kind: Kind) -> Option<String> {
     let key = match kind {
         Kind::Names => "the .doze names",
         Kind::Https | Kind::Domains => "the certificate authority",
-        Kind::Forget => return None,
+        Kind::Forget | Kind::Link => return None,
     };
     r.cannot.iter().find(|c| c.starts_with(key)).cloned()
 }
@@ -118,5 +118,6 @@ fn next_step(kind: Kind) -> &'static str {
         }
         Kind::Domains => "doze trust --check says which route, and doze trust tries again",
         Kind::Forget => "Keychain Access › System can delete the certificate doze doctor -v names",
+        Kind::Link => "link it by hand: sudo ln -sf <the app's doze> /usr/local/bin/doze",
     }
 }

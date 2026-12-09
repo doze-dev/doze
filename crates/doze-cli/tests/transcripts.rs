@@ -44,6 +44,10 @@ fn parse(text: &str) -> Scenario {
     s
 }
 
+#[path = "support/sandboxed.rs"]
+mod sandboxed;
+use sandboxed::sandboxed;
+
 fn has(s: &Scenario, d: &str) -> bool {
     s.setup.iter().any(|x| x == d)
 }
@@ -59,14 +63,7 @@ fn normalize(text: &str, sb: &Sandbox) -> String {
         .canonicalize()
         .map(|p| p.display().to_string())
         .unwrap_or_else(|_| root.clone());
-    let text = if canon == root {
-        text.to_owned()
-    } else {
-        text.replace(&canon, "{sandbox}")
-    };
-    let mut t = text
-        .replace(&root.replace('\\', "\\\\"), "{sandbox}")
-        .replace(&root, "{sandbox}")
+    let mut t = sandboxed(text, &root, &canon)
         .replace(&doze_cli::platform::triple(), "{triple}")
         .replace(&os_arch, "{os}/{arch}")
         .replace(&format!("\"os\": \"{os}\""), "\"os\": \"{os}\"")
