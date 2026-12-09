@@ -1,7 +1,7 @@
 //! The live table's columns and one row of it: the list's row with what only a live view has.
 
 use crate::container::{self, GroupKind, Memory, Row};
-use crate::format::seconds;
+use crate::format::took;
 use crate::invocation::Invocation;
 use crate::text::{Line, Mark};
 use crate::wake;
@@ -88,7 +88,7 @@ pub struct TopRow {
     pub host_port: Option<u16>,
     /// Times it was woken from sleep.
     pub wakes: u32,
-    /// What last woke it and how long that took: `a connection 0.7 s`.
+    /// What last woke it and how long that took, as every wake figure is said: `a connection 702 ms`.
     pub woke_by: Option<String>,
     /// When it was last woken, and since when it is in its state: what the sort keys read.
     pub woke_at_ms: u64,
@@ -138,7 +138,7 @@ impl TopRow {
             woke_by: c
                 .last_wake
                 .as_ref()
-                .map(|w| format!("{} {}", wake::short(w, c, all, inv), seconds(w.took_ms))),
+                .map(|w| format!("{} {}", wake::short(w, c, all, inv), took(w.took_ms))),
             woke_at_ms: c.last_wake.as_ref().map_or(0, |w| w.at_ms),
             since_ms: since.unwrap_or(0),
             stopped: matches!(c.phase, ContainerPhase::Exited | ContainerPhase::Created),

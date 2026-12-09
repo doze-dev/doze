@@ -196,7 +196,7 @@ pub fn images(e: &EngineState, now_ms: u64) -> ImagesPage {
 pub fn volumes(e: &EngineState) -> (String, Vec<VolumeLine>) {
     (
         shelf::volumes_summary(&e.volumes),
-        shelf::volumes(&e.volumes),
+        shelf::volumes(&e.volumes, &e.containers),
     )
 }
 

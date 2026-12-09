@@ -59,20 +59,35 @@ fn catch_up(model: &mut Model, rx: &Receiver<Msg>) {
     }
 }
 
-/// The wake the shell caused, as every surface says a wake.
-fn woke(model: &Model, c: &ContainerView) -> Option<Line> {
-    let seen = model.woke.as_ref()?;
-    if seen.container.as_deref() != Some(c.id.as_str()) {
-        return None;
-    }
+/// The wake the shell caused, as every surface says a wake: the one the view saw go by, else the one the engine
+/// keeps on the container. The engine keeps it there before it answers the exec, while its event comes on the
+/// view's other connection and may not have arrived yet; `before` is the wake the container had until now.
+fn woke(
+    client: &mut Client,
+    model: &Model,
+    c: &ContainerView,
+    before: Option<u64>,
+) -> Option<Line> {
     let engine = model.engine.as_ref()?;
-    Some(top::woke_line(
-        engine,
-        &seen.wake,
-        Some(c),
-        &model.containers,
-        &model.inv,
-    ))
+    if let Some(seen) = model
+        .woke
+        .as_ref()
+        .filter(|w| w.container.as_deref() == Some(c.id.as_str()) && Some(w.wake.at_ms) != before)
+    {
+        return Some(top::woke_line(
+            engine,
+            &seen.wake,
+            Some(c),
+            &model.containers,
+            &model.inv,
+        ));
+    }
+    let Ok(Answer::Containers(all)) = client.call(Op::ContainerList) else {
+        return None;
+    };
+    let now = all.iter().find(|n| n.id == c.id)?;
+    let w = now.last_wake.as_ref().filter(|w| Some(w.at_ms) != before)?;
+    Some(top::woke_line(engine, w, Some(now), &all, &model.inv))
 }
 
 /// Carries keys to the shell and its output to the terminal until the engine closes the stream. Gives the first
@@ -144,6 +159,7 @@ pub(super) fn open(
     };
     let head = crumbs(&model.inv, &[&c.name, "shell"]).text("   ");
     let asleep = c.phase == ContainerPhase::Asleep;
+    let before = c.last_wake.as_ref().map(|w| w.at_ms);
     if asleep {
         say(model.color, &head.clone().then(words::waking(&c)));
     }
@@ -164,7 +180,11 @@ pub(super) fn open(
         Err(f) => return Err(f.message),
     };
     catch_up(model, rx);
-    let said = if asleep { woke(model, &c) } else { None };
+    let said = if asleep {
+        woke(&mut client, model, &c, before)
+    } else {
+        None
+    };
     say(model.color, &head.then(words::awake(said)));
     say(model.color, &words::leaving(&c));
     let stream = client.open(&ticket).map_err(|e| e.to_string())?;

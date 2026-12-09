@@ -181,7 +181,12 @@ fn the_real_tests_say_what_failed() {
     assert!(lookup.whole().contains("nslookup exited 1"));
     assert_eq!(
         published_port(Some(49152), Ok(210)).detail,
-        "127.0.0.1:49152 reached a container in 0.2 s"
+        "127.0.0.1:49152 reached a container in 210 ms"
+    );
+    // Audit 2026-12-09: a fast answer read "in 0.0 s".
+    assert_eq!(
+        published_port(Some(49152), Ok(21)).detail,
+        "127.0.0.1:49152 reached a container in 21 ms"
     );
     assert_eq!(wake_failed("no hypervisor").state, State::Fail);
     // A check that could not be made is a note, exit 11.
