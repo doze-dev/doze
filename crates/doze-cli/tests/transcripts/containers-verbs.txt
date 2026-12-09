@@ -92,17 +92,17 @@ $ doze containers images
 exit 0
 stdout:
 |   IMAGE          SIZE     SHARED   ADDED   PLATFORM
-|   nginx:latest   67 MB    -        2d      linux/arm64
-|   alpine:3 +1    8.5 MB   -        2d      linux/arm64
-|   postgres:17    432 MB   -        2d      linux/arm64
+|   nginx:latest   67 MB    -        2d      linux/riscv64
+|   alpine:3 +1    8.5 MB   -        2d      linux/riscv64
+|   postgres:17    432 MB   -        2d      linux/riscv64
 stderr:
 |   3 images
 tty exit 0
 tty stdout:
 |   ⟨1mIMAGE⟨0m          ⟨1mSIZE⟨0m     ⟨1mSHARED⟨0m   ⟨1mADDED⟨0m   ⟨1mPLATFORM⟨0m
-|   nginx:latest   67 MB    ⟨2m-⟨0m        2d      ⟨2mlinux/arm64⟨0m
-|   alpine:3⟨2m +1⟨0m    8.5 MB   ⟨2m-⟨0m        2d      ⟨2mlinux/arm64⟨0m
-|   postgres:17    432 MB   ⟨2m-⟨0m        2d      ⟨2mlinux/arm64⟨0m
+|   nginx:latest   67 MB    ⟨2m-⟨0m        2d      ⟨2mlinux/riscv64⟨0m
+|   alpine:3⟨2m +1⟨0m    8.5 MB   ⟨2m-⟨0m        2d      ⟨2mlinux/riscv64⟨0m
+|   postgres:17    432 MB   ⟨2m-⟨0m        2d      ⟨2mlinux/riscv64⟨0m
 tty stderr:
 |   3 images
 
