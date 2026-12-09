@@ -120,6 +120,25 @@ async fn a_peer_takes_over_when_the_holder_exits() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_address_held_a_moment_by_no_peer_is_taken_soon() {
+    // As a socket just closed and still held by a child being started, for a moment: nobody is recorded holding it.
+    // Without the quick tries the bind waited `RETRY` (Linux) or `STANDBY` (macOS) and the prefer table timed out.
+    let h = home();
+    let r = reg(&h, "doze");
+    let addr = free_udp_addr().unwrap();
+    let held = std::net::UdpSocket::bind(addr).unwrap();
+    let mut peer = serve(config(&r, addr, Upstreams::fixed(vec![])));
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    assert!(!peer.holding(), "bound while another socket held it");
+    drop(held);
+    assert!(
+        peer.bound(Duration::from_secs(1)).await,
+        "the address let go was not taken within a second"
+    );
+    peer.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_holder_letting_go_leaves_its_successors_record() {
     // The crossing behind the take-over test's failures on windows-11-arm, made to happen every time instead of once
     // in a few hundred runs: the successor's record is written while the holder still serves (as when a peer binds

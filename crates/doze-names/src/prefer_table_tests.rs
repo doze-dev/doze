@@ -104,15 +104,15 @@ impl Netd {
     }
 
     /// Asked to stop (launchd's SIGTERM): it removes its record, then exits, writing nothing else.
-    fn term(self) {
+    async fn term(self) {
         std::fs::remove_file(&self.file).unwrap();
-        self.peer.kill();
+        self.peer.kill().await;
         drop(self.process);
     }
 
     /// `kill -9`: nothing written, the record stays naming a dead process.
-    fn kill9(self) {
-        self.peer.kill();
+    async fn kill9(self) {
+        self.peer.kill().await;
         drop(self.process);
     }
 }
@@ -227,7 +227,7 @@ async fn netd_alive_daemon_starts(p: &Place) {
         "the daemon took it from the network daemon"
     );
     d.close().await;
-    netd.term();
+    netd.term().await;
 }
 row!(
     netd_alive_a_daemon_that_starts_stands_back,
@@ -238,7 +238,7 @@ async fn netd_dead_daemon_starts(p: &Place) {
     for stale in [false, true] {
         if stale {
             // A daemon killed with -9 left its record behind.
-            Netd::start(p).kill9();
+            Netd::start(p).kill9().await;
         }
         let d = p.daemon();
         until(None, &d, Duration::from_secs(2), false).await;
@@ -260,7 +260,7 @@ async fn daemon_holds_netd_starts(p: &Place) {
         "dark for {dark:?} during the handback (took {took:?})"
     );
     d.close().await;
-    netd.term();
+    netd.term().await;
 }
 // Without folder events (Linux) the handback is the serving daemon's slow timer: `handback_on_the_timer_alone`.
 row!(
@@ -274,7 +274,7 @@ async fn netd_stops(p: &Place) {
     let d = p.daemon();
     tokio::time::sleep(Duration::from_millis(200)).await;
     let probe = Probe::start(p);
-    netd.term();
+    netd.term().await;
     let took = until(None, &d, takeover_limit(), false).await;
     let (dark, _) = probe.end().await;
     assert!(
@@ -285,25 +285,29 @@ async fn netd_stops(p: &Place) {
 }
 row!(netd_stops_the_daemon_takes_over, netd_stops);
 
-async fn netd_restarts(p: &Place, how: fn(Netd)) {
+async fn netd_restarts(p: &Place, killed: bool) {
     let netd = netd_up(p).await;
     let d = p.daemon();
     tokio::time::sleep(Duration::from_millis(200)).await;
     let probe = Probe::start(p);
-    how(netd);
+    if killed {
+        netd.kill9().await;
+    } else {
+        netd.term().await;
+    }
     let again = Netd::start(p);
     until(Some(&again.peer), &d, WINDOW, true).await;
     let (dark, _) = probe.end().await;
     assert!(dark <= WINDOW, "dark for {dark:?} across the restart");
     d.close().await;
-    again.term();
+    again.term().await;
 }
 
 async fn netd_restarts_both_ways(p: &Place) {
     // Stopped and started again at once (setup, kick-netd), and killed with -9 then started by launchd: either way the
     // new daemon ends with the socket.
-    netd_restarts(p, Netd::term).await;
-    netd_restarts(p, Netd::kill9).await;
+    netd_restarts(p, false).await;
+    netd_restarts(p, true).await;
 }
 // Without folder events a daemon that took the socket between is handed back only at its slow timer.
 row!(
@@ -318,7 +322,7 @@ async fn daemon_killed(p: &Place) {
     tokio::time::sleep(Duration::from_millis(100)).await;
     let probe = Probe::start(p);
     tokio::time::sleep(Duration::from_millis(100)).await;
-    d.kill();
+    d.kill().await;
     tokio::time::sleep(Duration::from_millis(300)).await;
     let (_, missed) = probe.end().await;
     assert_eq!(
@@ -326,7 +330,7 @@ async fn daemon_killed(p: &Place) {
         "a question went unanswered when a stack's daemon was killed"
     );
     assert!(netd.peer.holding());
-    netd.term();
+    netd.term().await;
 }
 row!(a_daemon_killed_with_9_leaves_no_dark_window, daemon_killed);
 
@@ -334,7 +338,7 @@ async fn netd_gone_for_good(p: &Place) {
     let netd = netd_up(p).await;
     let d = p.daemon();
     tokio::time::sleep(Duration::from_millis(100)).await;
-    netd.kill9();
+    netd.kill9().await;
     // Nothing was written; the next change in the folder (any program's) is when the daemon looks, and the dead pid
     // does not hold it back. (With nothing written at all, `standby::STANDBY`.)
     p.poke();
@@ -364,7 +368,7 @@ async fn netd_alive_not_serving(p: &Place) {
         until(Some(&netd.peer), &d, WINDOW, true).await;
     }
     d.close().await;
-    netd.term();
+    netd.term().await;
     drop(process);
 }
 row!(

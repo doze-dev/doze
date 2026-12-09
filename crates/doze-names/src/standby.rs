@@ -34,6 +34,8 @@ pub(crate) const YIELDED: Duration = Duration::from_secs(30);
 pub(crate) struct Standby {
     changes: Option<watch::Receiver<u64>>,
     soon: u32,
+    /// A failed bind was put down to a socket let go a moment ago ([`Standby::doubt`]) since the last one that held.
+    doubted: bool,
 }
 
 impl Standby {
@@ -42,7 +44,27 @@ impl Standby {
         Standby {
             changes: registry.and_then(Path::parent).and_then(changes),
             soon: 0,
+            doubted: false,
         }
+    }
+
+    /// A bind failed and nothing says who holds the address: tries again soon, a few times, the first time since the
+    /// last bind that held (`true`); `false` after that. A socket closed a moment ago can still be bound in a child
+    /// another thread is starting: the child holds a copy until its exec closes it. On Linux, with four threads
+    /// starting processes, 1 in 160 binds of a port closed just before found it so; on macOS 2 in 5. (A macOS child
+    /// started between a socket's making and its close-on-exec mark keeps it for life, which no retry outwaits: see
+    /// `resolver::free_udp_addr`.)
+    pub(crate) fn doubt(&mut self) -> bool {
+        if self.doubted {
+            return false;
+        }
+        (self.doubted, self.soon) = (true, SOON_TRIES);
+        true
+    }
+
+    /// The bind held: a later failure is doubted afresh.
+    pub(crate) fn held(&mut self) {
+        self.doubted = false;
     }
 
     /// Stood back on purpose: no quick tries after a change (nothing is about to be let go).
@@ -187,6 +209,7 @@ mod tests {
             let mut s = Standby {
                 changes: Some(seen),
                 soon: 0,
+                doubted: false,
             };
             let end = tokio::time::Instant::now() + Duration::from_secs(600);
             let mut wakes = 0;
@@ -246,6 +269,7 @@ mod tests {
         let mut s = Standby {
             changes: Some(rx),
             soon: 0,
+            doubted: false,
         };
         let (_tx, mut stop) = watch::channel(false);
         let t = std::time::Instant::now();

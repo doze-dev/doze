@@ -93,9 +93,16 @@ impl Resolver {
     }
 
     /// Ends like a `kill -9`: the socket closes with the task, and nothing is written (the holder record stays).
+    ///
+    /// Returns once the task has ended, as a killed process's sockets are closed by the time it is seen gone. An
+    /// abort alone only asks: the task drops its socket when a worker next polls it, and a resolver started at once
+    /// on the same address found it still bound and, on Linux, waited `standby::RETRY` (2 s), the whole of the
+    /// prefer table's window (3 to 4 in 30 runs in a Linux VM, the holder's task ending a millisecond after the new
+    /// bind failed).
     #[cfg(all(test, unix))]
-    pub(crate) fn kill(self) {
+    pub(crate) async fn kill(self) {
         self.task.abort();
+        let _ = self.task.await;
     }
 
     /// Stops serving and releases the socket, letting a peer take over.
@@ -126,6 +133,7 @@ async fn run(cfg: ResolverConfig, mut stop: watch::Receiver<bool>, bound: watch:
         match UdpSocket::bind(&cfg.addr).await {
             Ok(sock) => {
                 yielded = false;
+                standby.held();
                 if netd == Netd::Up {
                     not_answering(&cfg);
                 }
@@ -164,6 +172,9 @@ async fn run(cfg: ResolverConfig, mut stop: watch::Receiver<bool>, bound: watch:
             Err(e) if netd == Netd::Up && e.kind() == std::io::ErrorKind::AddrInUse => {
                 stand_back(&cfg, &mut yielded, &mut announced, &mut standby);
             }
+            // Nothing says who holds it: likely a socket let go a moment ago (a peer's, or this program's own), so
+            // try again soon before naming a stranger.
+            Err(e) if !announced && unclaimed(&cfg, &e) && standby.doubt() => {}
             Err(e) if !announced => {
                 (yielded, announced) = (false, true);
                 (cfg.log)(why_not(&cfg, &e));
@@ -232,6 +243,16 @@ pub(crate) async fn handback(prefer: Option<&Prefer>, standby: &mut Standby) {
             return;
         }
     }
+}
+
+/// The bind failed for want of the address and no doze peer is recorded holding it.
+fn unclaimed(cfg: &ResolverConfig, e: &std::io::Error) -> bool {
+    e.kind() == std::io::ErrorKind::AddrInUse
+        && cfg
+            .registry
+            .as_ref()
+            .and_then(Registry::resolver_holder)
+            .is_none()
 }
 
 /// Why this process is not serving, naming who is when the registry knows.

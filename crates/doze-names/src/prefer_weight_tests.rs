@@ -25,7 +25,7 @@ async fn looks(stood_back: bool, writes: u32) -> u32 {
     let n = prefer.looks() - start;
     assert!(!d.holding());
     d.close().await;
-    netd.term();
+    netd.term().await;
     n
 }
 
