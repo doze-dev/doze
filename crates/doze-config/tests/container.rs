@@ -361,7 +361,11 @@ fn host_port_moves_where_doze_fronts_it_and_not_its_own_port() {
         "the image still listens on its own port"
     );
     assert_eq!(cfg.outputs["u"].value, "http://127.0.0.1:8088");
-    // Without host_port the two are one.
+    assert!(
+        container(&cfg, "web").host_port,
+        "it asked for a 127.0.0.1 port"
+    );
+    // Without host_port the two are one, and it asked for no 127.0.0.1 port of its own.
     let cfg = load_src(
         "one-port",
         "container \"web\" {\n  image = \"m\"\n  port = 7700\n}\n",
@@ -374,6 +378,7 @@ fn host_port_moves_where_doze_fronts_it_and_not_its_own_port() {
         ),
         (7700, 7700)
     );
+    assert!(!container(&cfg, "web").host_port);
     for (src, want) in [
         (
             "container \"web\" {\n  image = \"m\"\n  host_port = 8088\n}\n",

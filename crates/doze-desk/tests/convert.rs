@@ -67,6 +67,7 @@ fn wire_instance() -> wire::InstanceView {
         domains: vec!["dev.shop.example".into()],
         https: "https://dev.shop.example".into(),
         name_only: true,
+        localhost: String::new(),
         console: "http://console".into(),
         has_console: true,
         console_front: "web".into(),

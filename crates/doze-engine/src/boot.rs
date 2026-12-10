@@ -97,8 +97,13 @@ async fn start(e: &Engine, name: &str, boot: u64, when: When) -> Result<Endpoint
     let svc = e.service(name)?.clone();
     tracing::info!("waking \"{name}\"…");
     let started = Instant::now();
+    let budget = crate::restart::start_budget(match &svc.kind {
+        SvcKind::Process(p) => Some(p.restart),
+        _ => None,
+    });
     let fail = |err: Error| {
         let fx = e.update(|c| {
+            c.m.set_start_budget(name, budget);
             c.m.boot_failed(
                 name,
                 boot,
@@ -117,7 +122,10 @@ async fn start(e: &Engine, name: &str, boot: u64, when: When) -> Result<Endpoint
         run_dir: e.stack().run_dir().join(name),
         needs,
     };
-    let (planned, log, pids, started_unit) = launch::launch(e, &svc, &ctx).await.map_err(fail)?;
+    let (planned, log, pids, started_unit) = match launch::launch(e, &svc, &ctx).await {
+        Ok(l) => l,
+        Err(err) => return Err(fail(e.explained(err).await)),
+    };
     let unit = match crate::converge::after_ready(e, &svc, &ctx, started_unit).await {
         Ok(u) => u,
         Err(err) => {

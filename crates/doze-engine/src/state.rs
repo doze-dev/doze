@@ -65,9 +65,10 @@ pub struct Instance {
     pub keep_awake: bool,
     /// Taken out of this run (`doze off`): stopped, and every start is refused until `on`.
     pub off: bool,
-    /// Restarts after an unexpected exit since the last intentional stop.
+    /// Failures in a row (crashes and failed starts close together) since it last stayed up or was stopped on purpose.
     pub restart_count: u32,
-    /// The restart budget and when the next attempt is due, while crashing.
+    /// While it is failing: the budget, and when the next try is due (a crash's restart) or allowed (an automatic wake
+    /// after a failed start). Past the budget it gave up ([`Instance::gave_up`]).
     pub restart_max: u32,
     pub next_restart: Option<SystemTime>,
     /// Never put to sleep for being idle (a portless app, `sleep = "never"`): with nothing holding it, it is active.
@@ -97,6 +98,14 @@ impl Holder {
             Holder::Pin => "pin",
             Holder::Connections(_) => "connection",
         }
+    }
+}
+
+impl Instance {
+    /// It failed more times in a row than its budget allows, and doze stopped trying: nothing automatic (a connection,
+    /// a dependant, a crash restart) starts it again until a person does or its config changes.
+    pub fn gave_up(&self) -> bool {
+        self.state == State::Failed && self.restart_max > 0 && self.restart_count > self.restart_max
     }
 }
 

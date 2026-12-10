@@ -226,9 +226,9 @@ pub struct Instance {
     pub paused: bool,
     /// `keep_awake`: pinned.
     pub keep_awake: bool,
-    /// `restart_count`.
+    /// `restart_count`: failures in a row (see [`crate::in_streak`]).
     pub restart_count: u32,
-    /// `restart_max`: the restart budget, set while crashing.
+    /// `restart_max`: the budget of failures in a row, set while it is failing (past it: [`crate::gave_up`]).
     pub restart_max: u32,
     /// `next_restart`: when the next attempt is due.
     pub next_restart: Option<SystemTime>,

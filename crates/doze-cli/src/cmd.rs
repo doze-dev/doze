@@ -4,6 +4,7 @@
 pub(crate) mod add;
 mod ask;
 pub(crate) mod bug;
+pub(crate) mod clashes;
 pub(crate) mod connect;
 pub(crate) mod console;
 pub(crate) mod containers;

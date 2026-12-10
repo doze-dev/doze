@@ -64,7 +64,7 @@ pub(crate) fn clash(
         2,
         "Use another port",
         &format!(
-            "Change port = {} in doze.hcl; {name}'s name keeps working on whatever you pick.",
+            "Change {} in doze.hcl, wherever {name}'s block names it (its port, its command, its console); its name keeps working on whatever you pick.",
             h.port
         ),
         button(t, "clash-edit", "Edit doze.hcl", "", false)
@@ -142,6 +142,12 @@ impl InstanceView {
                             .map(move |v| (s.name.as_str(), v.name.as_str(), v.pid))
                     });
                     ports::owned_by(&mut h, pids);
+                    let listeners = stacks.iter().flat_map(|s| {
+                        s.instances
+                            .iter()
+                            .map(move |v| (s.name.as_str(), v.name.as_str(), v.localhost.as_str()))
+                    });
+                    ports::fronted_by(&mut h, listeners);
                     Some(h)
                 })
                 .await;

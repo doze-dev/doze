@@ -87,6 +87,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, verbose: bool, repair: bool) -
         ctx.unix_now(),
         made,
     ));
+    checks.extend(crate::cmd::clashes::checks(&ctx.home));
     checks.extend(doze_doctor::leftovers::checks(m.home()));
     checks.extend(orphaned_state(&ctx.home));
     checks.extend(set_aside(&ctx.home));

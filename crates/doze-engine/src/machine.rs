@@ -100,6 +100,8 @@ struct Ctl {
     ready_pending: bool,
     restart: Option<Restart>,
     supervised: bool,
+    /// Its budget of failed starts in a row (`None`: the default).
+    budget: Option<Restart>,
     /// How many times a task's run decided to run (`run_task` waits for it to move, whatever the state file says).
     runs: u64,
 }
@@ -198,8 +200,14 @@ impl Machine {
         })
     }
 
-    /// A wake of `name` for `cause`.
+    /// A wake of `name` for `cause`, now.
     pub fn wake(&mut self, name: &str, cause: Cause) -> (Decision, Vec<Effect>) {
+        self.wake_at(name, cause, Now::current())
+    }
+
+    /// A wake of `name` for `cause` at `now`. A person's wake (a command, a watched file) lets go of a failure
+    /// streak's brake and backoff; an automatic one (a connection, a dependant) is refused while either holds.
+    pub fn wake_at(&mut self, name: &str, cause: Cause, now: Now) -> (Decision, Vec<Effect>) {
         if let Err(e) = self.declared(name) {
             return (Decision::Refuse(e), Vec::new());
         }
@@ -242,6 +250,9 @@ impl Machine {
         if let Some(why) = self.table.unreachable(name) {
             return (Decision::Refuse(Error::Failed(why.into())), Vec::new());
         }
+        if let Some(why) = self.brakes(name, &cause, now) {
+            return (Decision::Refuse(Error::Failed(why)), Vec::new());
+        }
         let boot = self.id();
         let c = self.ctl(name);
         c.boot = Some(boot);
@@ -270,6 +281,21 @@ impl Machine {
             rerun,
         });
         (Decision::Start(boot), fx)
+    }
+}
+
+impl Machine {
+    /// A person's wake (a command, a watched file) lets go of a failure streak's brake and backoff; an automatic one
+    /// (a connection, a dependant) gets why it is refused while either holds. A crash's own restart is never held.
+    fn brakes(&mut self, name: &str, cause: &Cause, now: Now) -> Option<String> {
+        if matches!(cause, Cause::Command | Cause::Watch(_)) {
+            self.table.let_go(name);
+            return None;
+        }
+        if *cause == Cause::Restart {
+            return None;
+        }
+        self.table.held_back(name, now)
     }
 }
 

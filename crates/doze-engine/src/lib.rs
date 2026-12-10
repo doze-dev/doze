@@ -15,6 +15,7 @@ pub mod applied;
 pub mod error;
 pub mod events;
 pub mod exec;
+pub mod explain;
 pub mod godur;
 pub mod graph;
 pub mod lifecycle;

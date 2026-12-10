@@ -16,6 +16,7 @@ mod admin;
 mod blocks;
 mod ca_env;
 pub mod catalog;
+mod claims;
 mod client;
 mod console;
 pub mod container;
@@ -23,6 +24,7 @@ pub mod ctl;
 pub mod downloads;
 pub mod entry;
 pub mod front;
+mod held;
 pub mod lint;
 pub mod live;
 mod meters;
@@ -214,6 +216,18 @@ impl Daemon {
     /// clients itself (handed them with `tls`, the stack's client TLS).
     pub fn answer_front(&self, front: &front::Front, tls: Option<tls::WireTls>) {
         front.set_targets(std::sync::Arc::new(wire::Targets::new(self, tls)));
+    }
+
+    /// [`Daemon::answer_front`], and a failed start of `stack`'s then says who holds the port it could not have
+    /// (the `held` module).
+    pub fn answer_front_of(
+        &self,
+        front: &Arc<front::Front>,
+        tls: Option<tls::WireTls>,
+        stack: String,
+    ) {
+        self.answer_front(front, tls);
+        held::explain(self.engine(), front.clone(), stack);
     }
 
     /// What the config says of `name`.

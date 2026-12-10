@@ -5,8 +5,7 @@
 //! The async shell ([`crate::Engine`]) holds a [`Table`] under a short lock, never across an await, and does what the
 //! table decides.
 
-use crate::godur::go_duration;
-use crate::restart::{Restart, STABILITY_WINDOW, backoff_for};
+use crate::restart::Restart;
 use crate::state::{Instance, State};
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant, SystemTime};
@@ -81,6 +80,13 @@ struct Slot {
     /// Why it cannot be reached at all (a listener of its that could not be opened): it shows failed with this, and
     /// every start is refused with it, for as long as the stack runs.
     unreachable: Option<String>,
+    /// When the failure streak's last failure was (a crash, a start that failed): `restart_count` counts them.
+    last_fail: Option<Instant>,
+    /// After a failed start, an automatic wake (a connection, a dependant) before this is refused, not started.
+    retry_after: Option<Instant>,
+    /// Too many failures in a row: it stays failed, and only a person (a command, a file it watches changing, a stop)
+    /// lets it start again.
+    braked: bool,
 }
 
 /// What a subscriber of transitions compares (Go's `instSig`): connection churn alone is not a transition.
@@ -251,6 +257,7 @@ impl Table {
         s.view.last_error.clear();
         s.view.restart_max = 0;
         s.next_restart = None;
+        s.retry_after = None;
         if s.view.conns > 0 || s.view.always_on {
             s.view.state = State::Active;
             s.idle_since = None;
@@ -283,9 +290,13 @@ impl Table {
         s.view.last_error.clear();
     }
 
-    /// An intentional stop: the restart budget starts over.
+    /// An intentional stop: the restart budget starts over, and the brake is let go.
     pub fn reset_restart(&mut self, name: &str) {
-        self.slot(name).view.restart_count = 0;
+        let s = self.slot(name);
+        s.view.restart_count = 0;
+        s.last_fail = None;
+        s.retry_after = None;
+        s.braked = false;
     }
 
     /// One more hold (a client connection, or a running dependant). An idle instance becomes active.
@@ -329,70 +340,6 @@ impl Table {
             .values()
             .filter_map(|s| sleeps_at(s, default))
             .min()
-    }
-
-    /// It exited by itself: reaped, then restarted, given up on, or failed, as Go's crash watcher decided.
-    pub fn exited(&mut self, name: &str, exit: Exit<'_>, now: Now) -> AfterExit {
-        let uptime = self
-            .slots
-            .get(name)
-            .and_then(|s| s.started)
-            .map(|t| now.mono.saturating_duration_since(t));
-        self.mark_reaped(name);
-        if exit.shutting_down {
-            return AfterExit::Stays;
-        }
-        if let Some(r) = exit.restart.filter(|r| r.active() && r.wants(exit.success)) {
-            return self.crashed(name, exit.text, r, uptime, now);
-        }
-        if exit.supervised {
-            if exit.success {
-                self.set_error(name, "exited with status 0 and was not restarted");
-            } else {
-                self.mark_failed(name, &format!("{}; not restarted", exit.text));
-            }
-        } else {
-            self.mark_failed(
-                name,
-                "exited unexpectedly; it wakes again on the next connection",
-            );
-        }
-        AfterExit::Stays
-    }
-
-    fn crashed(
-        &mut self,
-        name: &str,
-        text: &str,
-        r: Restart,
-        uptime: Option<Duration>,
-        now: Now,
-    ) -> AfterExit {
-        let s = self.slot(name);
-        if uptime.is_some_and(|u| u >= STABILITY_WINDOW) {
-            s.view.restart_count = 0;
-        }
-        s.view.restart_count = s.view.restart_count.saturating_add(1);
-        let attempt = s.view.restart_count;
-        if attempt > r.max_retries {
-            let msg = format!("{text}; gave up after {} restarts", r.max_retries);
-            self.mark_failed(name, &msg);
-            return AfterExit::GaveUp { max: r.max_retries };
-        }
-        let delay = backoff_for(r.backoff, attempt);
-        s.view.state = State::Crashing;
-        s.view.restart_max = r.max_retries;
-        s.next_restart = Some(now.mono + delay);
-        s.view.last_error = format!(
-            "{text}; restarting ({attempt}/{}) in {}",
-            r.max_retries,
-            go_duration(delay)
-        );
-        AfterExit::Restart {
-            delay,
-            attempt,
-            max: r.max_retries,
-        }
     }
 }
 
@@ -442,6 +389,10 @@ fn sig_of(v: &Instance) -> Sig {
         off: v.off,
     }
 }
+
+#[path = "lifecycle_fail.rs"]
+mod fail;
+pub use fail::{AfterFail, BRAKED};
 
 #[cfg(test)]
 #[path = "lifecycle_tests.rs"]

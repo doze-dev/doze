@@ -171,9 +171,44 @@ pub fn owned_by<'a>(h: &mut Holder, stacks: impl IntoIterator<Item = (&'a str, &
     }
 }
 
+/// Marks a holder that is a stack's daemon listening on 127.0.0.1 for one of its instances (an app's fixed port, a
+/// container's `host_port`, any port with names off): that instance, so the page says "inbox in keeper" rather than
+/// "another doze program". `listeners` are (stack, instance, `localhost`) as the daemons report them.
+pub fn fronted_by<'a>(
+    h: &mut Holder,
+    listeners: impl IntoIterator<Item = (&'a str, &'a str, &'a str)>,
+) {
+    if !h.stack.is_empty() {
+        return;
+    }
+    let want = format!("127.0.0.1:{}", h.port);
+    if let Some((stack, service, _)) = listeners.into_iter().find(|(_, _, l)| *l == want) {
+        h.doze = true;
+        stack.clone_into(&mut h.stack);
+        service.clone_into(&mut h.service);
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{parse_lsof, parse_ss, port_in_use};
+    use super::{fronted_by, parse_lsof, parse_ss, port_in_use};
+
+    #[test]
+    fn a_daemon_holding_a_port_for_an_instance_names_it() {
+        let mut h = parse_lsof(18025, "p47172\ncdoze\n").unwrap();
+        let listeners = [
+            ("keeper", "api", "127.0.0.1:3000"),
+            ("keeper", "inbox", "127.0.0.1:18025"),
+        ];
+        fronted_by(&mut h, listeners);
+        assert_eq!(
+            (h.doze, h.stack.as_str(), h.service.as_str()),
+            (true, "keeper", "inbox")
+        );
+        let mut other = parse_lsof(9, "p1\ncnginx\n").unwrap();
+        fronted_by(&mut other, listeners);
+        assert!(other.stack.is_empty() && !other.doze);
+    }
 
     #[test]
     fn the_port_a_bind_failure_names() {

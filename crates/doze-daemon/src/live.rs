@@ -168,7 +168,7 @@ fn opened_labels(
     {
         (l.web_url, l.console_front) = (url, front);
     }
-    l.name_only = live.front.name_only(name);
+    (l.name_only, l.localhost) = (live.front.name_only(name), live.front.localhost(name));
     l.name_held = live.front.zone().held(name).unwrap_or_default();
 }
 

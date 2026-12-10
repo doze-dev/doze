@@ -97,6 +97,8 @@ fn says_what_go_says() {
 /// - Only a module's page is customised, and only by what it declares: an app, a task, an outside service (or an
 ///   instance of no kind) gets the standard tabs, whatever console or web address it carries. Go gave any non-task
 ///   with a console its console tabs, and any service with a web address a web tab.
+/// - A failed instance past its budget of failures in a row is said to have been given up on ("gave up after 4 in a
+///   row"), not "try 4 of 3" (owner, 2026-12-11: the failure brakes).
 fn owner_rules(kind: &str, input: &Value, mut out: Value) -> Value {
     if kind != "snap" {
         return out;
@@ -108,6 +110,7 @@ fn owner_rules(kind: &str, input: &Value, mut out: Value) -> Value {
         return out;
     };
     for (v, o) in insts.iter().zip(each.iter_mut()) {
+        gave_up(v, o);
         let tabs: &[&str] = match v["kind"].as_str().unwrap_or("") {
             "module" => continue,
             "task" => &["last run", "logs"],
@@ -117,4 +120,26 @@ fn owner_rules(kind: &str, input: &Value, mut out: Value) -> Value {
         o["tabs"] = tabs.iter().map(|t| json!([t, t])).collect();
     }
     out
+}
+
+/// The failure brakes' words over Go's, for an instance doze gave up on.
+fn gave_up(v: &Value, o: &mut Value) {
+    let (count, max) = (
+        v["restart_count"].as_i64().unwrap_or(0),
+        v["restart_max"].as_i64().unwrap_or(0),
+    );
+    if v["state"].as_str() != Some("failed") || max <= 0 || count <= max {
+        return;
+    }
+    let (go, ours) = (
+        format!("try {count} of {max}"),
+        format!("gave up after {count} in a row"),
+    );
+    if let Some(fields) = o.as_object_mut() {
+        for f in fields.values_mut() {
+            if let Some(s) = f.as_str().filter(|s| s.contains(&go)) {
+                *f = Value::String(s.replace(&go, &ours));
+            }
+        }
+    }
 }

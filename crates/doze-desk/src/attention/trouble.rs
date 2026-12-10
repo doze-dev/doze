@@ -59,6 +59,8 @@ pub(crate) fn instance_item(
         return Some(it);
     }
     let err = words::first_line(&v.last_error).to_owned();
+    // What it keeps hitting, without the count: the same words for the whole streak.
+    let cause = words::cause(&v.last_error).to_owned();
     // Since is the last time the journal saw it crash or fail.
     it.since = st
         .events
@@ -66,26 +68,52 @@ pub(crate) fn instance_item(
         .rev()
         .find(|e| e.instance == v.name && matches!(e.kind.as_str(), "crash" | "failed" | "give_up"))
         .and_then(|e| e.time.to_system_time());
-    if v.last_error.contains("not become ready") {
-        it.title = format!("{} did not become ready", v.name);
-        it.detail = "it started but never answered; its logs usually say why".into();
-    } else if v.state == State::Crashing {
-        it.title = format!("{} keeps crashing", v.name);
-        it.detail = crash_detail(&err, v, now);
-    } else {
-        it.title = format!("{} stopped and waits for you", v.name);
-        it.detail.clone_from(&err);
-    }
+    (it.title, it.detail) = said(v, &err, &cause, now);
     it.mono = !err.is_empty() && it.detail == err;
     // The daemon's own word for the state, as Go's print has it, so a choice put aside in either app holds in both.
+    // The cause, not the whole line: a count that moves with each failure would bring a put-aside item back each time.
     let wire = st.instance(&v.name).map_or("", |w| w.state.as_str());
-    it.print = format!("{wire}|{err}");
+    it.print = format!("{wire}|{cause}");
     it.fixes = vec![
         Fix::new("Restart", FixKind::Do).verb("restart").primary(),
         Fix::new("Logs", FixKind::Show),
     ];
     held_port(&mut it, v, f);
     Some(it)
+}
+
+/// The item's title and detail: not ready, gave up, crashing, a failed start in its streak, or stopped.
+fn said(v: &Instance, err: &str, cause: &str, now: SystemTime) -> (String, String) {
+    let name = &v.name;
+    if v.last_error.contains("not become ready") {
+        (
+            format!("{name} did not become ready"),
+            "it started but never answered; its logs usually say why".into(),
+        )
+    } else if words::gave_up(v) {
+        (
+            format!("{name} keeps failing"),
+            format!(
+                "{cause} · {} in a row; doze stopped trying: restart it once that is fixed",
+                v.restart_count
+            ),
+        )
+    } else if v.state == State::Crashing {
+        (
+            format!("{name} keeps crashing"),
+            crash_detail(cause, v, now),
+        )
+    } else if v.restart_max > 0 {
+        // A start that failed: a connection tries again after the backoff, until the budget is spent.
+        let title = if v.restart_count > 1 {
+            format!("{name} keeps failing to start")
+        } else {
+            format!("{name} failed to start")
+        };
+        (title, crash_detail(cause, v, now))
+    } else {
+        (format!("{name} stopped and waits for you"), err.to_owned())
+    }
 }
 
 /// The first error line and the try count: "boom · try 3 of 5, next in 4s".

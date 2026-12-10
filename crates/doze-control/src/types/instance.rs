@@ -64,6 +64,10 @@ pub struct InstanceView {
     /// Reachable at its name but not at `127.0.0.1:<port>`, which something else holds.
     #[serde(skip_serializing_if = "is_false")]
     pub name_only: bool,
+    /// Rust daemon, additive: `127.0.0.1:<port>` when doze listens there for it (its address with names off; its fixed
+    /// port beside its own address with names on), so another stack whose start finds that port taken can say who has it.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub localhost: String,
     /// The URL of the instance's web console, when it has one.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub console: String,
@@ -121,13 +125,14 @@ pub struct InstanceView {
     /// The display heading; empty means "infer from the engine".
     #[serde(skip_serializing_if = "String::is_empty")]
     pub group: String,
-    /// Restarts after an unexpected exit.
+    /// Failures in a row: crashes and failed starts close together, since it last stayed up or was stopped on purpose.
     #[serde(skip_serializing_if = "is_zero_i64")]
     pub restart_count: i64,
-    /// The restart budget, set only while `state` is `crashing`.
+    /// The budget of failures in a row, set while it is failing (`crashing`, or `failed` after a failed start or once
+    /// doze gave up: `restart_count` past it).
     #[serde(skip_serializing_if = "is_zero_i64")]
     pub restart_max: i64,
-    /// When the next restart is due, set only while `state` is `crashing`.
+    /// When the next restart is due (`crashing`), or when an automatic wake may try again after a failed start.
     pub next_restart: Timestamp,
     /// The instance's descendant processes, each with its own meters.
     #[serde(skip_serializing_if = "Vec::is_empty")]

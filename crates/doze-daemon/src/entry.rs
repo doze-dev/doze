@@ -279,7 +279,7 @@ async fn run(config: &Path, version: &str) -> Result<(), String> {
     crate::container::prepare_all(&containers);
     let settling = crate::container::keep_off_stopped(&engine, &containers);
     for (name, l) in &mut labels {
-        l.name_only = front.name_only(name);
+        (l.name_only, l.localhost) = (front.name_only(name), front.localhost(name));
     }
     catalog.attach(&engine);
     // Loading took a while: one started meanwhile still wins.
@@ -302,7 +302,7 @@ async fn run(config: &Path, version: &str) -> Result<(), String> {
     let daemon = Daemon::new(engine.clone(), labels, info)
         .with_modules(instances)
         .with_live(live);
-    daemon.answer_front(&front, tls);
+    daemon.answer_front_of(&front, tls, cfg.stack());
     let meters = daemon.keep_meters();
     let serving = daemon
         .serve()

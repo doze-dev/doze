@@ -40,6 +40,8 @@ pub(crate) struct Inner {
     /// How many times the background loops (reaper, health prober) have woken: what the idle guard counts, so a timer
     /// that ticks with nothing to do is a failing test rather than a slow drain nobody sees.
     background_wakes: std::sync::atomic::AtomicU64,
+    /// What the stack's host says about a failed start's cause (see [`crate::explain`]).
+    pub(crate) explain: crate::explain::Hook,
 }
 
 /// The machine and the I/O resources it refers to, behind one lock.
@@ -182,6 +184,7 @@ impl Engine {
             events: broadcast::channel(1024).0,
             watch_hub: crate::watch::Hub::new(),
             background_wakes: std::sync::atomic::AtomicU64::new(0),
+            explain: crate::explain::Hook::default(),
         };
         Ok(Engine {
             inner: Arc::new(inner),

@@ -1,0 +1,187 @@
+//! Who holds the port a start could not listen on, said first in the failure ("127.0.0.1:8025 is held by post's
+//! mail"): the engine quotes the process's own words ("bind: address already in use"); this daemon knows its own
+//! listeners, and asks the other stacks' daemons about theirs. A port nobody doze knows holds is named by its process
+//! (`lsof`, `ss` on Linux without it).
+
+use crate::front::Front;
+use doze_control::{Client, Snapshot};
+use std::path::PathBuf;
+use std::process::Command;
+use std::sync::Arc;
+use std::time::Duration;
+
+/// How long another stack's daemon is given to say what it runs.
+const ASK_FOR: Duration = Duration::from_secs(1);
+
+/// Has `engine` ask, for each failed start, who holds the port it names.
+pub(crate) fn explain(engine: &doze_engine::Engine, front: Arc<Front>, stack: String) {
+    let home = doze_os::home::doze_home().ok();
+    engine.explain_failures_with(Arc::new(move |text: &str| {
+        let (addr, port) = bind_failure(text)?;
+        let own = front.on_localhost(port);
+        let pid = own.is_none().then(|| listener(port)).flatten();
+        let others = match (&pid, &home) {
+            (Some(_), Some(h)) => stacks(h),
+            _ => Vec::new(),
+        };
+        let who = holder(port, own.as_deref(), &stack, pid.as_ref(), &others)?;
+        Some(format!("{addr} is held by {who}"))
+    }));
+}
+
+/// The address and port a bind failure names, in the words Go, Node, Python and Ruby use for it ("address already in
+/// use", `EADDRINUSE`): `127.0.0.1:8025`, or `port 3000` when it bound every address (`:::3000`, `0.0.0.0:3000`).
+pub(crate) fn bind_failure(text: &str) -> Option<(String, u16)> {
+    text.lines().find_map(|line| {
+        let lower = line.to_ascii_lowercase();
+        if !["address already in use", "eaddrinuse"]
+            .iter()
+            .any(|w| lower.contains(w))
+        {
+            return None;
+        }
+        let (host, port) = last_address(line)?;
+        let any = matches!(host.as_str(), "" | "::" | "[::]" | "0.0.0.0" | "*");
+        Some((
+            if any {
+                format!("port {port}")
+            } else {
+                format!("{host}:{port}")
+            },
+            port,
+        ))
+    })
+}
+
+/// The last `host:port` in `line`: two to five digits after a colon, not followed by a word character.
+fn last_address(line: &str) -> Option<(String, u16)> {
+    let b = line.as_bytes();
+    let mut found = None;
+    for (i, _) in line.match_indices(':') {
+        let rest = b.get(i + 1..).unwrap_or_default();
+        let digits = rest.iter().take_while(|c| c.is_ascii_digit()).count();
+        let after = rest.get(digits).copied();
+        if !(2..=5).contains(&digits)
+            || after.is_some_and(|c| c.is_ascii_alphanumeric() || c == b'_')
+        {
+            continue;
+        }
+        let Some(port) = line
+            .get(i + 1..i + 1 + digits)
+            .and_then(|p| p.parse::<u16>().ok())
+            .filter(|p| *p > 0)
+        else {
+            continue;
+        };
+        let head = line.get(..i).unwrap_or_default();
+        let start = head
+            .rfind(|c: char| {
+                !(c.is_ascii_alphanumeric() || matches!(c, '.' | ':' | '[' | ']' | '-'))
+            })
+            .map_or(0, |p| p + 1);
+        let host = head.get(start..).unwrap_or_default().trim_end_matches(':');
+        found = Some((host.to_owned(), port));
+    }
+    found
+}
+
+/// Who holds `port`, in words: this stack's instance (`own`), another stack's instance or daemon (`others`, each
+/// daemon's pid and what it said), else the listening process itself. `None` when nothing listens there now.
+pub(crate) fn holder(
+    port: u16,
+    own: Option<&str>,
+    stack: &str,
+    pid: Option<&(u32, String)>,
+    others: &[(Option<u32>, Snapshot)],
+) -> Option<String> {
+    if let Some(name) = own {
+        return Some(format!("{stack}'s {name} (this stack)"));
+    }
+    let (pid, command) = pid?;
+    let local = format!("{}:{port}", doze_bind::LOOPBACK);
+    for (daemon, snap) in others {
+        let by_pid = snap
+            .instances
+            .iter()
+            .find(|v| v.pid > 0 && v.pid == i64::from(*pid));
+        let by_port = || {
+            snap.instances
+                .iter()
+                .find(|v| v.localhost == local || port_of(&v.endpoint) == Some(port))
+        };
+        if let Some(v) = by_pid {
+            return Some(format!("{}'s {}", snap.stack, v.name));
+        }
+        if *daemon == Some(*pid) {
+            return Some(match by_port() {
+                Some(v) => format!("{}'s {}", snap.stack, v.name),
+                None => format!("the daemon of stack {}", snap.stack),
+            });
+        }
+    }
+    Some(format!("{command} (pid {pid})"))
+}
+
+fn port_of(endpoint: &str) -> Option<u16> {
+    endpoint.rsplit_once(':')?.1.parse().ok()
+}
+
+/// Every other running stack's daemon pid and what it runs (this daemon's own left out).
+fn stacks(home: &std::path::Path) -> Vec<(Option<u32>, Snapshot)> {
+    let me = std::process::id();
+    doze_projects::running(home)
+        .into_iter()
+        .filter(|r| r.pid != Some(me))
+        .filter_map(|r| {
+            let socket: PathBuf = r.socket;
+            let snap = Client::socket(socket)
+                .with_timeout(Some(ASK_FOR))
+                .dial()
+                .and_then(|c| c.snapshot())
+                .ok()?;
+            Some((r.pid, snap))
+        })
+        .collect()
+}
+
+/// The process listening on TCP `port`: its pid and command.
+fn listener(port: u16) -> Option<(u32, String)> {
+    let lsof = Command::new("lsof")
+        .args(["-nP", &format!("-iTCP:{port}"), "-sTCP:LISTEN", "-Fpc"])
+        .output()
+        .ok()
+        .and_then(|o| parse_lsof(&String::from_utf8_lossy(&o.stdout)));
+    lsof.or_else(|| {
+        let out = Command::new("ss")
+            .args(["-ltnpH", &format!("sport = :{port}")])
+            .output()
+            .ok()?;
+        parse_ss(&String::from_utf8_lossy(&out.stdout))
+    })
+}
+
+/// `lsof -Fpc`: the first `p<pid>` and `c<command>`.
+fn parse_lsof(out: &str) -> Option<(u32, String)> {
+    let pid = out
+        .lines()
+        .find_map(|l| l.strip_prefix('p')?.trim().parse::<u32>().ok())?;
+    let command = out
+        .lines()
+        .find_map(|l| l.strip_prefix('c'))
+        .unwrap_or_default();
+    (pid > 0).then(|| (pid, command.to_owned()))
+}
+
+/// `ss -ltnp`: `… users:(("node",pid=7731,fd=20))`.
+fn parse_ss(out: &str) -> Option<(u32, String)> {
+    let (_, rest) = out.split_once("((\"")?;
+    let (command, rest) = rest.split_once('"')?;
+    let (_, rest) = rest.split_once("pid=")?;
+    let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+    let pid = digits.parse().ok().filter(|p: &u32| *p > 0)?;
+    Some((pid, command.to_owned()))
+}
+
+#[cfg(test)]
+#[path = "held_tests.rs"]
+mod tests;
