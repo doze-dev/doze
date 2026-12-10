@@ -31,7 +31,11 @@ fn key(sb: &fixture::Sandbox) -> StackKey {
 }
 
 /// Holds the stack's lock for [`HELD`] on a thread; returns once it is held.
-fn hold(key: &StackKey) -> std::thread::JoinHandle<()> {
+/// Holds the stack lock for `HELD` on another thread; joining it gives the instant the lock was let go. A test
+/// compares when its command finished with that instant, not a duration from when it started waiting: on a loaded
+/// runner this thread can be scheduled late after `hold` returns, which made a duration read short (2.29 s against a
+/// 2.5 s hold, CI run 48528298287).
+fn hold(key: &StackKey) -> std::thread::JoinHandle<Instant> {
     let run = RunDir::of(key.dir());
     let (tx, rx) = std::sync::mpsc::channel();
     let t = std::thread::spawn(move || {
@@ -39,6 +43,7 @@ fn hold(key: &StackKey) -> std::thread::JoinHandle<()> {
         tx.send(()).unwrap();
         std::thread::sleep(HELD);
         drop(lock);
+        Instant::now()
     });
     rx.recv().unwrap();
     t
@@ -61,14 +66,14 @@ fn down_on_a_stack_that_never_ran_takes_the_lock_in_a_new_run_folder() {
     assert!(key.run_dir().join("doze.ctl.lock").exists());
     // Held by another: down waits for it, and says so.
     let holder = hold(&key);
-    let t = Instant::now();
     let ran = fixture::run(&sb, &host, Terminals::default(), false, &["down"]);
-    holder.join().unwrap();
+    let done = Instant::now();
+    let released = holder.join().unwrap();
     assert_eq!(ran.code, 0, "{}", ran.stderr);
     assert!(
-        t.elapsed() >= HELD - Duration::from_millis(100),
-        "{:?}",
-        t.elapsed()
+        done >= released,
+        "the command finished {:?} before the lock was let go",
+        released.saturating_duration_since(done)
     );
     assert!(
         ran.stderr
@@ -86,14 +91,14 @@ fn up_against_a_running_daemon_waits_for_the_lock() {
     let (sb, host, d) = setup::prepare(&["project shop".to_owned(), "daemon up".to_owned()]);
     let d = d.unwrap();
     let holder = hold(&key(&sb));
-    let t = Instant::now();
     let ran = fixture::run(&sb, &host, Terminals::default(), false, &["up", "db"]);
-    holder.join().unwrap();
+    let done = Instant::now();
+    let released = holder.join().unwrap();
     assert_eq!(ran.code, 0, "{}", ran.stderr);
     assert!(
-        t.elapsed() >= HELD - Duration::from_millis(100),
-        "{:?}",
-        t.elapsed()
+        done >= released,
+        "the command finished {:?} before the lock was let go",
+        released.saturating_duration_since(done)
     );
     assert!(
         ran.stderr
