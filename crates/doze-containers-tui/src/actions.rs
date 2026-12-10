@@ -23,19 +23,13 @@ fn awake(m: &Model) -> Vec<String> {
         .collect()
 }
 
-/// A container's address, by its `.doze` name; the edge adds the port only when nothing holds doze's front door.
-/// `None`: it has neither a name nor a published port.
-pub(crate) fn address(c: &ContainerView) -> Option<Address> {
-    let name = doze_containers_view::names::name_of(c).map(str::to_owned);
-    let port = doze_containers_view::container::ports(c)
-        .iter()
-        .find(|p| p.proto == "tcp")
-        .and_then(|p| p.host);
-    (name.is_some() || port.is_some()).then(|| Address {
+/// A container's address as the table shows it; `None`: it has neither a name nor a published port.
+pub(crate) fn address(c: &ContainerView, fronted: bool) -> Option<Address> {
+    let at = doze_containers_view::address::of(c, fronted)?;
+    Some(Address {
         container: c.name.clone(),
-        https: c.names.first().is_some_and(|n| n.https),
-        name,
-        port,
+        connect: doze_containers_view::address::connect(c, &at),
+        at,
     })
 }
 
@@ -93,7 +87,7 @@ pub(crate) fn on_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) -> bool {
         }
         // Copying wakes nothing: a sleeper's address is the same.
         Key::Char('c') => {
-            if let Some(a) = m.selected().and_then(address) {
+            if let Some(a) = m.selected().and_then(|c| address(c, m.fronted)) {
                 cmds.push(Cmd::Copy(a));
             }
         }

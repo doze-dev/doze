@@ -1,6 +1,6 @@
 //! The live table's columns and one row of it: the list's row with what only a live view has.
 
-use crate::container::{self, GroupKind, Memory, Row};
+use crate::container::{GroupKind, Memory, Row};
 use crate::format::took;
 use crate::invocation::Invocation;
 use crate::text::{Line, Mark};
@@ -15,7 +15,7 @@ pub enum Column {
     State,
     Cpu,
     Mem,
-    Ports,
+    Address,
     Wakes,
     WokeBy,
     For,
@@ -28,12 +28,12 @@ impl Column {
         Column::State,
         Column::Cpu,
         Column::Mem,
-        Column::Ports,
+        Column::Address,
         Column::Wakes,
         Column::WokeBy,
         Column::For,
     ];
-    /// The columns a narrow window gives up, first to last; after them the ports are cut to the host's port.
+    /// The columns a narrow window gives up, first to last; after them each address's zone gives way (`db…:5432`).
     pub const DROPPED: [Column; 4] = [Column::Wakes, Column::Cpu, Column::For, Column::WokeBy];
 
     /// Its title.
@@ -44,7 +44,7 @@ impl Column {
             Column::State => "STATE",
             Column::Cpu => "CPU",
             Column::Mem => "MEM",
-            Column::Ports => "PORTS",
+            Column::Address => "ADDRESS",
             Column::Wakes => "WAKES",
             Column::WokeBy => "LAST WOKE BY",
             Column::For => "FOR",
@@ -59,7 +59,7 @@ impl Column {
             Column::State => 12,
             Column::Cpu | Column::Wakes => 7,
             Column::Mem => 10,
-            Column::Ports => 13,
+            Column::Address => 13,
             Column::WokeBy => 21,
             Column::For => 5,
         }
@@ -84,8 +84,6 @@ pub struct TopRow {
     pub cpu: Option<f64>,
     /// What it holds now (the last sample, else what the engine keeps) or held when it fell asleep.
     pub memory: Memory,
-    /// The host's side of its first published port.
-    pub host_port: Option<u16>,
     /// Times it was woken from sleep.
     pub wakes: u32,
     /// What last woke it and how long that took, as every wake figure is said: `a connection 702 ms`.
@@ -94,7 +92,7 @@ pub struct TopRow {
     pub woke_at_ms: u64,
     /// Since when it has been in its state, in milliseconds since the epoch.
     pub since_ms: u64,
-    /// The words a filter looks in: name, image, group, ports, state.
+    /// The words a filter looks in: name, image, group, address (every port at it), state.
     pub hay: String,
     /// It does not run and will not by itself (exited, or never started): its whole row is dim.
     pub stopped: bool,
@@ -109,8 +107,12 @@ impl TopRow {
         all: &[ContainerView],
         inv: &Invocation,
         now_ms: u64,
+        fronted: bool,
     ) -> TopRow {
-        let row = Row::of(c, now_ms);
+        let row = Row::of(c, now_ms, fronted);
+        let more = crate::address::of(c, fronted)
+            .map(|a| a.more.join(" "))
+            .unwrap_or_default();
         let running = matches!(c.phase, ContainerPhase::Running | ContainerPhase::Dozing);
         let live = live.filter(|_| running);
         let memory = live.map_or_else(|| Memory::of(c), |s| Memory::Now(s.memory_bytes));
@@ -121,7 +123,7 @@ impl TopRow {
         };
         let group = GroupKind::of(c);
         let hay = format!(
-            "{} {} {} {} {}",
+            "{} {} {} {} {more} {}",
             c.name,
             c.image,
             group.label(),
@@ -133,7 +135,6 @@ impl TopRow {
             id: c.id.clone(),
             cpu: live.and_then(|s| s.cpu_percent),
             memory,
-            host_port: container::ports(c).iter().find_map(|p| p.host),
             wakes: c.wakes,
             woke_by: c
                 .last_wake
@@ -147,7 +148,7 @@ impl TopRow {
         }
     }
 
-    /// Whether every word of `filter` is in its name, image, group, ports or state.
+    /// Whether every word of `filter` is in its name, image, group, address or state.
     #[must_use]
     pub fn matches(&self, filter: &str) -> bool {
         filter
@@ -155,9 +156,9 @@ impl TopRow {
             .all(|w| self.hay.contains(&w.to_lowercase()))
     }
 
-    /// What stands under `column`; `host_only` cuts the ports to the host's port.
+    /// What stands under `column`; `narrow` cuts the address's zone (`db…:5432`).
     #[must_use]
-    pub fn cell(&self, column: Column, host_only: bool) -> Line {
+    pub fn cell(&self, column: Column, narrow: bool) -> Line {
         let dash = || "-".to_owned();
         let quiet = self.dim()
             && (self.stopped || matches!(column, Column::Name | Column::Cpu | Column::Mem));
@@ -166,10 +167,8 @@ impl TopRow {
             Column::State => Line::new().span(self.row.tone, self.row.state.clone()),
             Column::Cpu => Line::of(self.cpu.map_or_else(dash, |p| format!("{p:.1}%"))),
             Column::Mem => Line::new().span(self.memory.tone(), self.memory.text()),
-            Column::Ports if host_only => {
-                Line::of(self.host_port.map_or_else(dash, |p| p.to_string()))
-            }
-            Column::Ports => Line::of(self.row.address.clone()),
+            Column::Address if narrow => Line::of(crate::address::narrow(&self.row.address)),
+            Column::Address => Line::of(self.row.address.clone()),
             Column::Wakes if self.wakes == 0 => Line::of("-"),
             Column::Wakes => Line::of(self.wakes.to_string()),
             Column::WokeBy => Line::of(self.woke_by.clone().unwrap_or_else(dash)),

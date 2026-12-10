@@ -53,6 +53,9 @@ pub struct Model {
     pub os: Os,
     /// The person's zone, in seconds east of UTC, for the times of log lines; `None`: not known (said in UTC).
     pub zone: Option<i32>,
+    /// A doze program holds the front door here (the edge reads the names registry): a web container's name needs
+    /// no port.
+    pub fronted: bool,
     /// This program's version, shown until the engine says its own.
     pub version: String,
     /// Colour is used (a terminal, no `NO_COLOR`, no `--no-color`).
@@ -120,6 +123,7 @@ impl Model {
             inv,
             os,
             zone: None,
+            fronted: false,
             version: version.to_owned(),
             color,
             now_ms,
@@ -162,6 +166,7 @@ impl Model {
             sort: self.sort,
             inv: &self.inv,
             now_ms: self.now_ms,
+            fronted: self.fronted,
         })
     }
 

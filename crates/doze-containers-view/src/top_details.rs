@@ -37,7 +37,7 @@ fn row(f: &Fact) -> (String, Line) {
 #[must_use]
 pub fn details(c: &ContainerView, a: &About<'_>) -> Details {
     let p = page::page(c, a);
-    let age = Row::of(c, a.now_ms).age;
+    let age = Row::of(c, a.now_ms, a.fronted).age;
     Details {
         state: Line::new()
             .span(p.mark.tone, format!("{} {}", p.mark.glyph, p.state))

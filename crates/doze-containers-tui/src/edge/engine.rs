@@ -94,10 +94,19 @@ fn load(c: &mut Client) -> Result<Msg, Fault> {
     })
 }
 
-/// Opens a container's address with the system's opener: its name, with its port only when nothing holds doze's front
-/// door here.
-fn open(a: &Address) -> Result<(), String> {
-    let url = super::clip::url(a)?;
+/// Opens a web container's address with the system's opener; for anything else, the words that say how to connect.
+fn open(a: &Address) -> Result<Option<String>, String> {
+    if !a.at.web {
+        let how = a
+            .connect
+            .as_deref()
+            .map_or_else(|| a.at.shown.clone(), str::to_owned);
+        return Ok(Some(format!(
+            "{} is not a web server · connect: {how}",
+            a.container
+        )));
+    }
+    let url = &a.at.copy;
     let opener = if cfg!(target_os = "macos") {
         "open"
     } else {
@@ -109,7 +118,7 @@ fn open(a: &Address) -> Result<(), String> {
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .spawn()
-        .map(|_| ())
+        .map(|_| None)
         .map_err(|e| format!("{opener} could not be run: {e}"))
 }
 
@@ -125,11 +134,15 @@ fn work(reach: &Reach, asked: &mpsc::Receiver<Cmd>) {
             Cmd::SaveLog { file, lines } => {
                 let _ = reach.tx.send(super::logs::save(file, lines));
             }
-            Cmd::Open(a) => {
-                if let Err(why) = open(a) {
+            Cmd::Open(a) => match open(a) {
+                Ok(None) => {}
+                Ok(Some(said)) => {
+                    let _ = reach.tx.send(Msg::Said(said));
+                }
+                Err(why) => {
                     let _ = reach.tx.send(Msg::Refused(why));
                 }
-            }
+            },
             // The edge's own loop copies (it owns the terminal): never sent here.
             Cmd::Copy(_) => {}
             // These wait for the engine (a wake takes as long as it takes): each on a thread of its own, so the

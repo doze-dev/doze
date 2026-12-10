@@ -20,7 +20,7 @@ fn publish(mut c: ContainerView, host: u16, inside: u16) -> ContainerView {
 fn compose(mut c: ContainerView, project: &str) -> ContainerView {
     c.request
         .labels
-        .insert(container::COMPOSE_PROJECT.into(), project.into());
+        .insert(crate::container::COMPOSE_PROJECT.into(), project.into());
     c
 }
 
@@ -30,16 +30,24 @@ fn db() -> ContainerView {
     db.last_memory_bytes = Some(64 << 20);
     db.sleep = Sleep::After(300);
     db.wakes = 7;
+    db.image = "postgres:17".into();
+    db.hostname = Some("db.shop.containers.doze".into());
     db.last_wake = Some(wake("published port 5432", 702, NOW - 130 * 60_000));
     publish(db, 5432, 5432)
 }
 
 fn world() -> Vec<ContainerView> {
-    let web = publish(
+    let mut web = publish(
         compose(container("shop-web-1", ContainerPhase::Running), "shop"),
         3000,
         3000,
     );
+    web.image = "node:22-alpine".into();
+    web.names = vec![doze_containers_proto::control::NameView {
+        host: "web.shop.containers.doze".into(),
+        port: Some(3000),
+        ..Default::default()
+    }];
     let mut tmp = container("build-tmp", ContainerPhase::Exited);
     tmp.exit_code = Some(1);
     tmp.started_ms = Some(NOW - 3 * 3_600_000);
@@ -96,6 +104,7 @@ fn table<'a>(
         sort,
         inv: &DZC,
         now_ms: NOW,
+        fronted: true,
     })
 }
 
@@ -122,7 +131,7 @@ fn the_table_groups_projects_then_the_rest_and_a_row_says_why_it_last_woke() {
             "awake",
             "2.1%",
             "118 MB",
-            "3000→3000",
+            "web.shop.containers.doze",
             "-",
             "-",
             "41m"
@@ -136,7 +145,7 @@ fn the_table_groups_projects_then_the_rest_and_a_row_says_why_it_last_woke() {
             "asleep",
             "-",
             "[64 MB]",
-            "5432→5432",
+            "db.shop.containers.doze:5432",
             "7",
             "a connection 702 ms",
             "2h5m"
@@ -147,7 +156,7 @@ fn the_table_groups_projects_then_the_rest_and_a_row_says_why_it_last_woke() {
         ["build-tmp", "exited (1)", "-", "-", "-", "-", "-", "3h"]
     );
     assert!(g[0].rows[0].dim() && g[1].rows[0].dim() && !g[0].rows[1].dim());
-    assert_eq!(g[0].rows[1].cell(Column::Ports, true).plain(), "3000");
+    assert_eq!(g[0].rows[1].cell(Column::Address, true).plain(), "web…");
 }
 
 /// Board tui-04: words narrow by name, image, project, port or state, all at once; number keys sort.
@@ -189,7 +198,7 @@ fn a_filter_takes_every_word_and_a_number_key_sorts_then_turns_round() {
     assert_eq!(Column::of_key('0'), None);
 }
 
-/// Board tui-14: a narrow window gives columns up in one order and then cuts the ports; it never wraps.
+/// Board tui-14: a narrow window gives columns up in one order and then cuts each address's zone; it never wraps.
 #[test]
 fn a_narrow_window_drops_columns_in_a_fixed_order() {
     let all = world();
@@ -197,44 +206,44 @@ fn a_narrow_window_drops_columns_in_a_fixed_order() {
     let titles = |w: usize| -> (Vec<&str>, bool) {
         let s = shape(&g, w);
         let total = MARGIN + s.columns.iter().map(|c| c.1).sum::<usize>();
-        assert!(total <= w || s.host_only, "{w}: {total}");
-        (s.columns.iter().map(|c| c.0.title()).collect(), s.host_only)
+        assert!(total <= w || s.narrow, "{w}: {total}");
+        (s.columns.iter().map(|c| c.0.title()).collect(), s.narrow)
     };
     let all_of_them = [
         "NAME",
         "STATE",
         "CPU",
         "MEM",
-        "PORTS",
+        "ADDRESS",
         "WAKES",
         "LAST WOKE BY",
         "FOR",
     ];
-    assert_eq!(titles(100), (all_of_them.to_vec(), false));
-    // The widest state here is the view's `exited (1)`: every column takes 96.
-    assert_eq!(titles(96).0.len(), 8);
+    assert_eq!(titles(120), (all_of_them.to_vec(), false));
+    // The widest state here is the view's `exited (1)`: every column takes 113 (the widest address is `db.shop.containers.doze:5432`).
+    assert_eq!(titles(113).0.len(), 8);
     assert_eq!(
-        titles(95).0,
+        titles(112).0,
         [
             "NAME",
             "STATE",
             "CPU",
             "MEM",
-            "PORTS",
+            "ADDRESS",
             "LAST WOKE BY",
             "FOR"
         ]
     );
     assert_eq!(
-        titles(82).0,
-        ["NAME", "STATE", "MEM", "PORTS", "LAST WOKE BY", "FOR"]
+        titles(99).0,
+        ["NAME", "STATE", "MEM", "ADDRESS", "LAST WOKE BY", "FOR"]
     );
     assert_eq!(
-        titles(80).0,
-        ["NAME", "STATE", "MEM", "PORTS", "LAST WOKE BY"]
+        titles(97).0,
+        ["NAME", "STATE", "MEM", "ADDRESS", "LAST WOKE BY"]
     );
-    assert_eq!(titles(60), (vec!["NAME", "STATE", "MEM", "PORTS"], false));
-    assert_eq!(titles(54), (vec!["NAME", "STATE", "MEM", "PORTS"], true));
+    assert_eq!(titles(77), (vec!["NAME", "STATE", "MEM", "ADDRESS"], false));
+    assert_eq!(titles(60), (vec!["NAME", "STATE", "MEM", "ADDRESS"], true));
 }
 
 /// Boards tui-01, 02 and 03: the header and the line under it, through a sleep and a wake.
@@ -338,7 +347,10 @@ fn the_legend_shows_only_what_is_possible() {
         ]
     );
     let awake = engine(VmPhase::Awake);
-    assert_eq!(said(Some(&awake), Some(&all[3]))[0], "⏎ open port");
+    assert_eq!(
+        said(Some(&awake), Some(&all[3]))[0],
+        "⏎ open web.shop.containers.doze"
+    );
     assert_eq!(
         said(Some(&awake), Some(&all[1])),
         [

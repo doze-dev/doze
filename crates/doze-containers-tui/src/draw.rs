@@ -119,10 +119,15 @@ fn header(m: &Model, pen: &mut Pen<'_>) {
 
 /// Whether the second row is taken by something typed or just said.
 fn noticed(m: &Model) -> bool {
-    m.go_to.is_some() || m.filter.typing || !m.filter.text.is_empty() || m.refused.is_some()
+    m.go_to.is_some()
+        || m.filter.typing
+        || !m.filter.text.is_empty()
+        || m.refused.is_some()
+        || m.said.is_some()
 }
 
-/// The second row: the filter while there is one, else what the engine refused, else the counts.
+/// The second row: the filter while there is one, else what the engine refused, else what a key did (`copied
+/// db.containers.doze:5432`, how to connect), else the counts.
 fn second(m: &Model, groups: &[Group], pen: &mut Pen<'_>) {
     if let Some(typed) = &m.go_to {
         pen.put(1, &top::shelf_view::go_to(typed));
@@ -143,7 +148,10 @@ fn second(m: &Model, groups: &[Group], pen: &mut Pen<'_>) {
     let l = match (&m.link, &m.refused) {
         (Link::Down(why), _) => top::not_answering(why, &m.inv).1,
         (Link::Up, Some((why, _))) => Line::of(" ").span(Tone::Bad, why.clone()),
-        (Link::Up, None) => summary(m, usize::from(pen.area.width)),
+        (Link::Up, None) => match &m.said {
+            Some((what, _)) => Line::of(" ").good(what.clone()),
+            None => summary(m, usize::from(pen.area.width)),
+        },
     };
     pen.put(1, &l);
 }
@@ -194,7 +202,7 @@ fn row(r: &TopRow, shape: &Shape) -> Line {
     let mark = if r.dim() { Tone::Dim } else { r.row.mark.tone };
     let mut l = Line::of("   ").span(mark, r.row.mark.glyph).text(" ");
     for (column, width) in &shape.columns {
-        l = l.then(pad(r.cell(*column, shape.host_only), *width));
+        l = l.then(pad(r.cell(*column, shape.narrow), *width));
     }
     l
 }

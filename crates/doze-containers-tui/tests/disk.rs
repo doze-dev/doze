@@ -158,16 +158,16 @@ fn board_11_a_pull_elsewhere() {
  dzc   ● awake 41m · VM 1.1 GB                                                                0.1.0
  3 awake · 1 asleep · 1 stopped     ◌ pulling redis:8 · 4 of 6, converting
 
-     NAME           STATE       CPU    MEM       PORTS        WAKES  LAST WOKE BY         FOR
+     NAME           STATE       MEM       ADDRESS                        LAST WOKE BY         FOR
  shop · compose
-   ● shop-api-1     awake       0.4%   60 MB     8081→8080    -      -                    41m
-   · shop-db-1      asleep      -      [64 MB]   5432→5432    7      a connection 702 ms  2h5m
-   ● shop-web-1     awake       2.1%   118 MB    3000→3000    -      -                    41m
+   ● shop-api-1     awake       60 MB     api.shop.containers.doze:8080  -                    41m
+   · shop-db-1      asleep      [64 MB]   db.shop.containers.doze:5432   a connection 702 ms  2h5m
+   ● shop-web-1     awake       118 MB    web.shop.containers.doze       -                    41m
  on their own
-   ✗ build-tmp      exited (1)  -      -         -            -      -                    3h
-   ● happy_kare     awake       0.0%   9 MB      8080→80      -      -                    2m
+   ✗ build-tmp      exited (1)  -         -                              -                    3h
+   ● happy_kare     awake       9 MB      localhost:8080                 -                    2m
 
- ⏎ open port  l logs  s shell  d details  x stop  / filter  : go to  ? keys  p pull layers  q quit",
+ ⏎ how to connect  l logs  s shell  d details  x stop  : go to  ? keys  p pull layers  q quit",
     );
     run.keys("p");
     run.assert_screen(
@@ -183,7 +183,7 @@ fn board_11_a_pull_elsewhere() {
    050505050505  fetching
    1 more        waiting
 
- ⏎ open port  l logs  s shell  d details  x stop  / filter  : go to  ? keys  p hide layers  q quit",
+ ⏎ how to connect  l logs  s shell  d details  x stop  : go to  ? keys  p hide layers  q quit",
     );
     run.send(pull(
         json!({"step": "ready", "digest": digest(9), "references": ["redis:8"],

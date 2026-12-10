@@ -10,7 +10,14 @@ use crate::tray::{Cmd, Entry};
 /// after the stacks, before the menu's own commands ([`splice`]).
 #[must_use]
 pub fn entries(e: &EngineState, now_ms: u64) -> Vec<Entry> {
-    let rows = home::rows(&e.containers, now_ms, None);
+    let rows = home::rows(
+        &e.containers,
+        now_ms,
+        home::At {
+            home: None,
+            fronted: e.fronted,
+        },
+    );
     if rows.is_empty() && e.engine.is_none() {
         return Vec::new();
     }

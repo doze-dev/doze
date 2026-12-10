@@ -292,7 +292,7 @@ fn on_enter(m: &Model, cmds: &mut Vec<Cmd>) {
             cmds.push(Cmd::Start(c.id.clone()));
         }
         ContainerPhase::Running | ContainerPhase::Dozing => {
-            cmds.extend(crate::actions::address(c).map(Cmd::Open));
+            cmds.extend(crate::actions::address(c, m.fronted).map(Cmd::Open));
         }
         _ => {}
     }

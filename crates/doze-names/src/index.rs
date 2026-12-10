@@ -8,7 +8,8 @@ use std::collections::BTreeMap;
 use crate::registry::Entry;
 
 /// What the page lists for a host: the names under it when it is an index's name (it ends in `.doze` and names under
-/// it are fronted), else every fronted name. `(name, owner, ports)`, sorted.
+/// it are fronted), else every fronted name. `(name, owner, ports)`, sorted; the ports are those the name answers on
+/// (`5432`), never the front door's route port, which is plumbing (docs/containers/addresses.md).
 pub(crate) fn listed(
     snapshot: &BTreeMap<String, Entry>,
     host: &str,
@@ -26,7 +27,13 @@ pub(crate) fn listed(
     };
     rows.into_iter()
         .map(|(h, e)| {
-            let ports = e.ports.keys().cloned().collect();
+            let route = e.target.rsplit_once(':').map(|(_, p)| p);
+            let ports = e
+                .ports
+                .keys()
+                .filter(|p| Some(p.as_str()) != route && !matches!(p.as_str(), "80" | "443"))
+                .cloned()
+                .collect();
             (h.clone(), e.owner.clone(), ports)
         })
         .collect()
@@ -51,11 +58,12 @@ pub(crate) fn page(asked: &str, index: bool, rows: &[(String, String, Vec<String
     let mut items = String::new();
     for (host, owner, ports) in rows {
         let h = escape(host);
-        let ports = if ports.is_empty() {
-            String::new()
-        } else {
-            format!(" <span class=p>:{}</span>", escape(&ports.join(", :")))
-        };
+        // Each port as the address it is (`db.containers.doze:5432`): http by name is the front door's, and a
+        // database is reached at its own port, never 80.
+        let ports: String = ports
+            .iter()
+            .map(|p| format!(" <span class=p>{h}:{}</span>", escape(p)))
+            .collect();
         items.push_str(&format!(
             "<li><a href=\"http://{h}/\">{h}</a>{ports} <a class=s href=\"https://{h}/\">https</a> <span class=o>{}</span></li>\n",
             escape(owner)
@@ -118,7 +126,7 @@ mod tests {
             ),
             (
                 "db.containers.doze".into(),
-                entry("doze-containers", "1.2.3.4:6", &["5432"]),
+                entry("doze-containers", "1.2.3.4:6", &["5432", "6"]),
             ),
             (
                 "postgres.market.doze".into(),
@@ -152,7 +160,15 @@ mod tests {
         let html = page("containers.doze", true, &rows);
         assert!(html.contains("<a href=\"http://web.containers.doze/\">web.containers.doze</a>"));
         assert!(html.contains("https://db.containers.doze/"));
-        assert!(html.contains(":5432"));
+        assert!(html.contains("<span class=p>db.containers.doze:5432</span>"));
+        assert!(
+            !html.contains("db.containers.doze:6<"),
+            "the route port is plumbing"
+        );
+        assert!(
+            !html.contains("web.containers.doze:80"),
+            "80 is the front door's"
+        );
         assert!(!html.contains("<script"));
         let miss = page("<x>.doze", false, &[]);
         assert!(miss.contains("&lt;x&gt;.doze") && !miss.contains("<x>"));

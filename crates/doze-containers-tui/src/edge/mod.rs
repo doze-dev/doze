@@ -129,6 +129,7 @@ pub fn run(o: &Options) -> io::Result<()> {
     let mut keys = read(&stop);
     let mut model = Model::new(o.inv, Os::here(), &o.version, o.color, now_ms());
     model.zone = o.zone;
+    model.fronted = clip::front_door_held();
     let mut drawn: Option<Model> = None;
     let result = loop {
         if drawn.as_ref() != Some(&model) {

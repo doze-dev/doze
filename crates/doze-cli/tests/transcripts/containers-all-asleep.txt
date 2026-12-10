@@ -11,15 +11,15 @@
 $ doze containers
 exit 0
 stdout:
-|       NAME   STATE    IMAGE         ADDRESS     MEM       FOR     PROJECT
-|   ·   pg     asleep   postgres:17   5432→5432   [64 MB]   6h40m   -
+|       NAME   STATE    IMAGE         ADDRESS          MEM       FOR     PART OF
+|   ·   pg     asleep   postgres:17   localhost:5432   [64 MB]   6h40m   -
 stderr:
 |   1 container · 0 awake · 1 asleep
 |   engine · asleep · 7.9 MB · port 5432 is still held: a connection wakes pg (usually 0.7 s)
 tty exit 0
 tty stdout:
-|       ⟨1mNAME⟨0m   ⟨1mSTATE⟨0m    ⟨1mIMAGE⟨0m         ⟨1mADDRESS⟨0m     ⟨1mMEM⟨0m       ⟨1mFOR⟨0m     ⟨1mPROJECT⟨0m
-|   ⟨2m·⟨0m   pg     ⟨2masleep⟨0m   postgres:17   5432→5432   ⟨2m[64 MB]⟨0m   6h40m   -
+|       ⟨1mNAME⟨0m   ⟨1mSTATE⟨0m    ⟨1mIMAGE⟨0m         ⟨1mADDRESS⟨0m          ⟨1mMEM⟨0m       ⟨1mFOR⟨0m     ⟨1mPART OF⟨0m
+|   ⟨2m·⟨0m   pg     ⟨2masleep⟨0m   postgres:17   localhost:5432   ⟨2m[64 MB]⟨0m   6h40m   -
 tty stderr:
 |   1 container · 0 awake · 1 asleep
 |   engine ⟨2m· asleep⟨0m · 7.9 MB · port 5432 is still held: a connection wakes pg (usually 0.7 s)

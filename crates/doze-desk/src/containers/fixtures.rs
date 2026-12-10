@@ -82,6 +82,16 @@ fn container(c: &C) -> Option<ContainerView> {
             "read_only": false, "nocopy": false, "subpath": null}})));
     }
     // A container on its own is named by the engine (`<name>.containers.doze`); a stack's by its stack (above).
+    // A Compose service is named `<service>.<project>.containers.doze`, answering on its own port.
+    if let Some(p) = c.project {
+        let service = c
+            .name
+            .trim_start_matches(&format!("{p}-"))
+            .trim_end_matches("-1");
+        view.names =
+            read(json!([{"host": format!("{service}.{p}.containers.doze"), "ports": [c.port]}]))
+                .unwrap_or_default();
+    }
     if c.name == "happy_kare" {
         view.names =
             read(json!([{"host": "happy-kare.containers.doze", "port": 80, "https": false}]))
@@ -325,6 +335,8 @@ fn shelf() -> EngineState {
     let images_mb = 61 + 212 + 96 + 438 + 148 + 192 + 1229 + 438;
     let unused = [(5, 1229), (6, 438)];
     EngineState {
+        // The Doze app holds the front door, as it does while it runs.
+        fronted: true,
         images: read(images).unwrap_or_default(),
         volumes: read(volumes).unwrap_or_default(),
         disk: read(json!({

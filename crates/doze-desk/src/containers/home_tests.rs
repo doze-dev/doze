@@ -61,8 +61,8 @@ fn home_lists_containers_as_peers_of_stacks_and_says_what_each_is_made_of() {
     assert_eq!(
         rows,
         [
-            "blog | compose · ~/code/blog | 2 awake · 1 asleep | 178 MB | 3 containers | localhost:3000 +2 | up 41m | g",
-            "happy_kare | on its own | awake | 9 MB | nginx | localhost:8080 +0 | up 2m | g",
+            "blog | compose · ~/code/blog | 2 awake · 1 asleep | 178 MB | 3 containers | web.blog.containers.doze:3000 +2 | up 41m | g",
+            "happy_kare | on its own | awake | 9 MB | nginx | happy-kare.containers.doze +0 | up 2m | g",
         ]
     );
     assert_eq!(lib.containers[0].fig[0].tone, "ok");

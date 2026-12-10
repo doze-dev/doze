@@ -108,12 +108,22 @@ fn the_list_rows_read_as_the_board_draws_them() {
     web.image = "node:22-alpine".into();
     web.stack = Some("shop".into());
     web.memory_bytes = Some(118 << 20);
+    web.hostname = Some("web.shop.doze".into());
     publish(&mut web, 3000, 3000);
-    let (items, hidden) = listed(vec![web, pg_asleep(), kare], false);
+    let mut pg = pg_asleep();
+    pg.hostname = Some("pg.containers.doze".into());
+    // happy_kare is no DNS label: it has no name, and is reached by its published port.
+    let (items, hidden) = listed(vec![web, pg, kare], false);
     assert_eq!(hidden, 0);
     let rows: Vec<Vec<String>> = items
         .iter()
-        .map(|c| Row::of(c, NOW).cells().iter().map(Line::plain).collect())
+        .map(|c| {
+            Row::of(c, NOW, true)
+                .cells()
+                .iter()
+                .map(Line::plain)
+                .collect()
+        })
         .collect();
     assert_eq!(
         rows,
@@ -123,7 +133,7 @@ fn the_list_rows_read_as_the_board_draws_them() {
                 "happy_kare",
                 "awake",
                 "nginx",
-                "8080→80",
+                "localhost:8080",
                 "9 MB",
                 "2m",
                 "-"
@@ -133,7 +143,7 @@ fn the_list_rows_read_as_the_board_draws_them() {
                 "pg",
                 "asleep",
                 "postgres:17",
-                "5432→5432",
+                "pg.containers.doze:5432",
                 "[64 MB]",
                 "2h5m",
                 "-"
@@ -143,7 +153,7 @@ fn the_list_rows_read_as_the_board_draws_them() {
                 "shop-web-1",
                 "awake",
                 "node:22-alpine",
-                "3000→3000",
+                "web.shop.doze",
                 "118 MB",
                 "41m",
                 "shop · stack"
@@ -151,12 +161,12 @@ fn the_list_rows_read_as_the_board_draws_them() {
         ]
     );
     // The marks and the state words take doze-display's tones, as a module's do.
-    let pg = Row::of(&items[1], NOW);
+    let pg = Row::of(&items[1], NOW, true);
     assert_eq!(
         (pg.mark.tone, pg.tone, pg.memory.tone()),
         (Tone::Dim, Tone::Dim, Tone::Dim)
     );
-    assert_eq!(Row::of(&items[0], NOW).tone, Tone::Good);
+    assert_eq!(Row::of(&items[0], NOW, true).tone, Tone::Good);
 }
 
 #[test]
@@ -178,24 +188,27 @@ fn every_phase_has_its_word_mark_and_dockers_word() {
     let mut failed = container("cron", ContainerPhase::Exited);
     failed.exit_code = Some(1);
     assert_eq!(mark(&failed), Mark::CROSS);
-    assert_eq!(Row::of(&failed, NOW).state, "exited (1)");
+    assert_eq!(Row::of(&failed, NOW, true).state, "exited (1)");
     assert!(is_awake(&container("d", ContainerPhase::Dozing)));
     assert!(!is_awake(&container("a", ContainerPhase::Asleep)));
 }
 
-/// The address is the container's `.doze` name when it has one, in a stack or not; else its ports.
+/// The address column holds addresses (docs/containers/addresses.md): the `.doze` name, in a stack or not, else the
+/// published host port; never a mapping, never a port the engine picked.
 #[test]
-fn the_address_is_the_name_when_there_is_one_and_else_the_ports() {
+fn the_address_is_the_name_when_there_is_one_and_never_a_mapping() {
+    let address = |c: &ContainerView| Row::of(c, NOW, true).address;
     let mut c = container("web", ContainerPhase::Running);
     assert_eq!(address(&c), "-");
-    publish(&mut c, 8080, 80);
     c.request.ports.push(PortMapping {
         host_ip: None,
         host_port: HostPort::Any,
         container_port: 443,
         protocol: Protocol::Tcp,
     });
-    assert_eq!(address(&c), "8080→80, →443");
+    assert_eq!(address(&c), "-", "a port the engine picked is no address");
+    publish(&mut c, 8080, 80);
+    assert_eq!(address(&c), "localhost:8080");
     c.hostname = Some("web.containers.doze".into());
     assert_eq!(address(&c), "web.containers.doze");
     c.hostname = Some("web.shop.doze".into());
@@ -387,7 +400,7 @@ fn the_project_cell_tells_a_stack_from_a_compose_project() {
         .insert(COMPOSE_PROJECT.into(), "blog".into());
     let mut mail = container("post-mail", ContainerPhase::Asleep);
     mail.stack = Some("post".into());
-    let cell = |c: &ContainerView| Row::of(c, NOW).cells()[7].plain();
+    let cell = |c: &ContainerView| Row::of(c, NOW, true).cells()[7].plain();
     assert_eq!(cell(&own), "-");
     assert_eq!(cell(&blog), "blog · compose");
     assert_eq!(cell(&mail), "post · stack");

@@ -1,17 +1,72 @@
-//! `open <container>`: a container by its `.doze` name, in the browser (`--url`: the address alone, to copy). The name
-//! comes first and its port only when nothing holds doze's front door (a CLI-only install with no stack up). Reads the
-//! engine's stored state: `container.list` never wakes the VM; the browser's connection wakes the container.
+//! `open <container>`: how to reach a container (docs/containers/addresses.md). A web server opens in the browser at
+//! its `.doze` name (`--url`: the address alone, to copy); anything else is not a page, so nothing opens: its address
+//! and how to connect are printed (`psql -h db.containers.doze -p 5432 -U postgres`). Reads the engine's stored state:
+//! `container.list` never wakes the VM; the connection wakes the container.
 
 use super::Run;
-use crate::out::{Done, Outcome};
+use crate::out::{Done, Outcome, Render, doc, object};
+use crate::paint::Paint;
 use crate::place::{Conn, Place};
-use crate::render::socket::Env;
 use doze_containers_client::control::ContainerView;
 use doze_containers_view::problem::codes;
-use doze_containers_view::{Problem, names};
+use doze_containers_view::{Problem, address, names};
+use serde_json::{Value, json};
 
 /// The containers engine's zone.
 const ZONE: &str = "containers.doze";
+
+/// What `open` says: the address (with its scheme for a web server), how to connect to anything else, and notes.
+struct Reached {
+    container: String,
+    address: address::Address,
+    connect: Option<String>,
+    notes: Vec<String>,
+}
+
+impl Render for Reached {
+    fn human(&self, p: Paint) -> String {
+        match &self.connect {
+            Some(line) => format!(
+                "{}
+{} {}
+",
+                self.address.shown,
+                p.dim("connect"),
+                p.cmd(line)
+            ),
+            None => format!(
+                "{}
+",
+                self.address.copy
+            ),
+        }
+    }
+    fn notes(&self, p: Paint) -> String {
+        self.notes
+            .iter()
+            .map(|n| {
+                format!(
+                    "{} {n}
+",
+                    p.warn("!")
+                )
+            })
+            .collect()
+    }
+    fn doc(&self) -> Value {
+        doc(
+            "ContainerAddress",
+            object(json!({
+                "container": self.container,
+                "address": self.address.shown,
+                "url": self.address.web.then(|| self.address.copy.clone()),
+                "web": self.address.web,
+                "connect": self.connect,
+                "addresses": std::iter::once(&self.address.shown).chain(&self.address.more).collect::<Vec<_>>(),
+            })),
+        )
+    }
+}
 
 pub(crate) fn run(x: &mut Run<'_, '_>, asked: &str, url_only: bool) -> Outcome {
     let place = Place::of(x.io);
@@ -22,17 +77,12 @@ pub(crate) fn run(x: &mut Run<'_, '_>, asked: &str, url_only: bool) -> Outcome {
             .fix(format!("{} lists them", x.inv.cmd("")))
     })?;
     let fronted = front_door_held(x);
-    let url = names::url(c, fronted).ok_or_else(|| {
-        Problem::new(
-            codes::NOTHING_TO_DO,
-            names::nothing_to_open(&c.name, fronted),
-        )
-    })?;
+    let a = address::of(c, fronted)
+        .ok_or_else(|| Problem::new(codes::NOTHING_TO_DO, names::nothing_to_open(&c.name)))?;
     let mut notes = names::refused(c);
-    if !fronted && names::name_of(c).is_some() {
-        notes.push(names::NO_FRONT_DOOR.to_owned());
-    }
-    if !url_only {
+    notes.extend(a.note.map(str::to_owned));
+    let connect = address::connect(c, &a);
+    if a.web && !url_only {
         let opener = if cfg!(target_os = "macos") {
             "open"
         } else {
@@ -40,15 +90,24 @@ pub(crate) fn run(x: &mut Run<'_, '_>, asked: &str, url_only: bool) -> Outcome {
         };
         let opened =
             x.io.host
-                .output(std::path::Path::new(opener), std::slice::from_ref(&url));
+                .output(std::path::Path::new(opener), std::slice::from_ref(&a.copy));
         if !matches!(opened, Ok((0, _))) {
-            notes.push(format!("{opener} did not open it: open {url} yourself"));
+            notes.push(format!(
+                "{opener} did not open it: open {} yourself",
+                a.copy
+            ));
         }
+    } else if !a.web && !url_only {
+        notes.push(format!(
+            "{} is not a web server: nothing to open in a browser",
+            c.name
+        ));
     }
-    Ok(Done::ok(Env {
-        host: url.clone(),
-        text: format!("{url}\n"),
-        note: (!notes.is_empty()).then(|| notes.join("\n  ")),
+    Ok(Done::ok(Reached {
+        container: c.name.clone(),
+        address: a,
+        connect: connect.filter(|_| !url_only),
+        notes,
     }))
 }
 
@@ -71,7 +130,7 @@ fn find<'a>(all: &'a [ContainerView], asked: &str) -> Option<&'a ContainerView> 
 }
 
 /// Whether a doze program holds the front door here: the registry under the Doze home names its holder.
-fn front_door_held(x: &Run<'_, '_>) -> bool {
+pub(crate) fn front_door_held(x: &Run<'_, '_>) -> bool {
     let Some(home) = crate::system::home(x.io.host) else {
         return false;
     };

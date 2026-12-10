@@ -30,11 +30,11 @@ fn the_tab_lists_containers_as_list_rows_by_group() {
     assert_eq!(
         said,
         [
-            "blog | ● blog-api-1 | awake | sleeps after 5m idle | blog-api | localhost:8081 | 60 MB",
-            "blog | · blog-db-1 | asleep | wakes on a connection | postgres:17 | localhost:5432 | [64 MB]",
-            "blog | ● blog-web-1 | awake | sleeps after 5m idle | node:22-alpine | localhost:3000 | 118 MB",
+            "blog | ● blog-api-1 | awake | sleeps after 5m idle | blog-api | api.blog.containers.doze:8081 | 60 MB",
+            "blog | · blog-db-1 | asleep | wakes on a connection | postgres:17 | db.blog.containers.doze:5432 | [64 MB]",
+            "blog | ● blog-web-1 | awake | sleeps after 5m idle | node:22-alpine | web.blog.containers.doze:3000 | 118 MB",
             "market | ● search | awake | sleeps in 4:12 | getmeili/meilisearch:v1.11 | search.market.doze | 9 MB",
-            "On their own | ● happy_kare | awake |  | nginx | localhost:8080 | 9 MB",
+            "On their own | ● happy_kare | awake |  | nginx | happy-kare.containers.doze +1 | 9 MB",
         ]
     );
     let db = &page.groups[0].rows[1];
@@ -104,9 +104,9 @@ fn a_containers_page_has_a_service_pages_cards() {
         ),
         (
             "Address",
-            "localhost:5432",
-            "localhost:5432",
-            "held while asleep"
+            "db.blog.containers.doze:5432",
+            "db.blog.containers.doze:5432",
+            "held while asleep: a connection wakes it"
         )
     );
     assert_eq!(p.sleep[0].v, "after 5m idle");
@@ -121,7 +121,12 @@ fn a_containers_page_has_a_service_pages_cards() {
     assert_eq!(
         reach,
         [
-            ("Address", "localhost:5432"),
+            ("Address", "db.blog.containers.doze:5432"),
+            ("Published", "localhost:5432 → 5432"),
+            (
+                "Connect",
+                "psql -h db.blog.containers.doze -p 5432 -U postgres"
+            ),
             ("From containers", "db:5432"),
             ("Volume", "blog_pgdata → /var/lib/postgresql/data"),
         ]

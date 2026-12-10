@@ -142,7 +142,14 @@ fn total(lib: &Library, e: &EngineState) -> String {
 /// and which section comes first (the used one).
 pub fn fill(lib: &mut Library, e: &EngineState, now_ms: u64) {
     let home_dir = words::home();
-    let rows = home::rows(&e.containers, now_ms, home_dir.as_deref());
+    let rows = home::rows(
+        &e.containers,
+        now_ms,
+        home::At {
+            home: home_dir.as_deref(),
+            fronted: e.fronted,
+        },
+    );
     lib.containers = rows
         .iter()
         .map(|r| row(r, r.mark.tone == Tone::Good))

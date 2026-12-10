@@ -20,6 +20,11 @@ fn db() -> ContainerView {
         c.request.labels.insert(k.into(), v.into());
     }
     c.request.network_mode = NetworkMode::Named("blog_default".into());
+    c.names = vec![doze_containers_proto::control::NameView {
+        host: "db.blog.containers.doze".into(),
+        ports: vec![5432],
+        ..Default::default()
+    }];
     c.request.ports.push(PortMapping {
         host_ip: None,
         host_port: HostPort::Fixed(5432),
@@ -72,6 +77,32 @@ fn said(facts: &[Fact]) -> Vec<(&str, &str, &str)> {
         .collect()
 }
 
+/// Reach it for blog-db-1: its address, its published port as a mapping, how to connect, then the rest.
+fn reached_by_its_name(reach: &[Fact]) {
+    assert_eq!(
+        said(reach),
+        [
+            (
+                "Address",
+                "db.blog.containers.doze:5432",
+                "held while asleep: a connection wakes it"
+            ),
+            (
+                "Published",
+                "localhost:5432 → 5432",
+                "this Mac's port → the container's"
+            ),
+            (
+                "Connect",
+                "psql -h db.blog.containers.doze -p 5432 -U postgres",
+                ""
+            ),
+            ("From containers", "db:5432", "on network blog_default"),
+            ("Volume", "blog_pgdata → /var/lib/postgresql/data", "2.0 GB"),
+        ]
+    );
+}
+
 #[test]
 fn a_sleeping_containers_page_says_how_it_is_reached_and_what_wakes_it() {
     let engine: EngineView = serde_json::from_value(
@@ -104,18 +135,11 @@ fn a_sleeping_containers_page_says_how_it_is_reached_and_what_wakes_it() {
     );
     assert_eq!(p.verbs, [Verb::Wake, Verb::Stop, Verb::Remove]);
     assert_eq!(Verb::Remove.label(), "Remove…");
-    assert_eq!(
-        said(&p.reach),
-        [
-            ("Address", "localhost:5432", "held while asleep"),
-            ("From containers", "db:5432", "on network blog_default"),
-            ("Volume", "blog_pgdata → /var/lib/postgresql/data", "2.0 GB"),
-        ]
-    );
+    reached_by_its_name(&p.reach);
     assert_eq!(p.card, "Asleep");
     assert_eq!(
         p.sentence,
-        "Fell asleep 2h5m ago, after 5m with no connection. A connection to its port wakes it: usually 0.7 s on this Mac."
+        "Fell asleep 2h5m ago, after 5m with no connection. A connection to its address wakes it: usually 0.7 s on this Mac."
     );
     assert_eq!(
         said(&p.sleep),

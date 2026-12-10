@@ -3,6 +3,7 @@
 //! memory, what it is made of, where it is reached, since when), so that stacks and containers read as peers.
 //! A container of a stack is the stack's: it is not listed here.
 
+use crate::address;
 use crate::container::{self, GroupKind};
 use crate::format::{bytes, count, held, span, tilde};
 use crate::invocation::Invocation;
@@ -32,21 +33,11 @@ pub struct HomeRow {
     pub memory: String,
     /// `3 containers`, or the image of a container on its own.
     pub made_of: String,
-    /// Every address it is reached at (`localhost:3000`); a surface shows the first and how many more.
+    /// How each of its containers is reached (`db.containers.doze:5432`, [`crate::address`]); a surface shows the
+    /// first and how many more.
     pub addresses: Vec<String>,
     /// `up 41m`, or `never up`.
     pub last: String,
-}
-
-/// Where a container outside a stack is reached from this machine: `localhost:8080` for each published port
-/// with a fixed host side. (No `.doze` name: those are a stack's.)
-#[must_use]
-pub fn local(c: &ContainerView) -> Vec<String> {
-    container::ports(c)
-        .iter()
-        .filter_map(|p| p.host)
-        .map(|p| format!("localhost:{p}"))
-        .collect()
 }
 
 fn n(members: &[&ContainerView], phase: ContainerPhase) -> usize {
@@ -90,7 +81,7 @@ fn running(members: &[&ContainerView]) -> Line {
     }
     if let [one] = members {
         let m = container::mark(one);
-        return Line::new().span(m.tone, container::Row::of(one, 0).state);
+        return Line::new().span(m.tone, crate::ending::state(one));
     }
     let mut parts: Vec<(Tone, String)> = Vec::new();
     for (phase, look) in [
@@ -151,7 +142,8 @@ fn last(members: &[&ContainerView], now_ms: u64) -> String {
         )
 }
 
-fn row(kind: GroupKind, members: &[&ContainerView], now_ms: u64, home: Option<&str>) -> HomeRow {
+fn row(kind: GroupKind, members: &[&ContainerView], now_ms: u64, at: At<'_>) -> HomeRow {
+    let At { home, fronted } = at;
     let (name, sub, made_of) = match (&kind, members) {
         (GroupKind::Compose(project), _) => {
             let dir = members
@@ -180,7 +172,11 @@ fn row(kind: GroupKind, members: &[&ContainerView], now_ms: u64, home: Option<&s
         running: running(members),
         memory: memory(members),
         made_of,
-        addresses: members.iter().flat_map(|c| local(c)).collect(),
+        addresses: members
+            .iter()
+            .filter_map(|c| address::of(c, fronted))
+            .map(|a| a.shown)
+            .collect(),
         last: last(members, now_ms),
     }
 }
@@ -191,24 +187,32 @@ pub fn outside(c: &ContainerView) -> bool {
     !matches!(GroupKind::of(c), GroupKind::Stack(_))
 }
 
-/// The section's rows: each Compose project by name, then each container on its own by name. `home` is the
-/// person's home folder, written `~` in a project's path.
+/// Where Home's rows are said from.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct At<'a> {
+    /// The person's home folder, written `~` in a project's path.
+    pub home: Option<&'a str>,
+    /// A doze program holds the front door here: a web container's name needs no port.
+    pub fronted: bool,
+}
+
+/// The section's rows: each Compose project by name, then each container on its own by name.
 #[must_use]
-pub fn rows(items: &[ContainerView], now_ms: u64, home: Option<&str>) -> Vec<HomeRow> {
+pub fn rows(items: &[ContainerView], now_ms: u64, at: At<'_>) -> Vec<HomeRow> {
     let mut out = Vec::new();
     let mut alone: Vec<&ContainerView> = Vec::new();
     for (kind, members) in container::groups(items) {
         match kind {
             GroupKind::Stack(_) => {}
             GroupKind::OnTheirOwn => alone = members,
-            GroupKind::Compose(_) => out.push(row(kind, &members, now_ms, home)),
+            GroupKind::Compose(_) => out.push(row(kind, &members, now_ms, at)),
         }
     }
     alone.sort_by(|a, b| a.name.cmp(&b.name));
     out.extend(
         alone
             .into_iter()
-            .map(|c| row(GroupKind::OnTheirOwn, &[c], now_ms, home)),
+            .map(|c| row(GroupKind::OnTheirOwn, &[c], now_ms, at)),
     );
     out
 }

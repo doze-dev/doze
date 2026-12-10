@@ -22,6 +22,8 @@ pub(crate) struct Acted {
 pub(crate) struct Verbed {
     pub acted: Vec<Acted>,
     pub notes: Vec<Line>,
+    /// A doze program holds the front door here: a web container's address needs no port.
+    pub fronted: bool,
 }
 
 impl Render for Verbed {
@@ -43,7 +45,7 @@ impl Render for Verbed {
             if a.did == Did::Removed {
                 return doc("Removed", json!({"id": a.view.id, "name": a.view.name}));
             }
-            let mut d = container_doc(&a.view);
+            let mut d = container_doc(&a.view, self.fronted);
             if let Value::Object(m) = &mut d {
                 m.insert("did".into(), a.did.words().into());
                 if let Some(ms) = a.took_ms {
@@ -163,11 +165,15 @@ fn pruned(v: Value) -> Value {
 }
 
 /// `inspect`: each container as the engine keeps it, JSON in every mode.
-pub(crate) struct Inspected(pub Vec<ContainerView>);
+pub(crate) struct Inspected {
+    pub all: Vec<ContainerView>,
+    /// A doze program holds the front door here: a web container's address needs no port.
+    pub fronted: bool,
+}
 
 impl Inspected {
-    fn one(c: &ContainerView) -> Value {
-        let mut d = container_doc(c);
+    fn one(&self, c: &ContainerView) -> Value {
+        let mut d = container_doc(c, self.fronted);
         if let (Value::Object(m), Ok(request)) = (&mut d, serde_json::to_value(&c.request)) {
             m.insert("request".into(), pruned(request));
         }
@@ -181,9 +187,9 @@ impl Render for Inspected {
     }
 
     fn doc(&self) -> Value {
-        match self.0.as_slice() {
-            [c] => Inspected::one(c),
-            all => list(all.iter().map(Inspected::one).collect()),
+        match self.all.as_slice() {
+            [c] => self.one(c),
+            all => list(all.iter().map(|c| self.one(c)).collect()),
         }
     }
 }

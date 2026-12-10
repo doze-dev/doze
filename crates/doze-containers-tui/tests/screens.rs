@@ -21,16 +21,16 @@ fn board_07_details() {
         "
  dzc › shop-db-1                                                                      · asleep 2h5m
  postgres:17 · compose project shop, service db · created 1 day ago
- Fell asleep 2h5m ago, after 5m with no connection. A connection to its port wakes it.
+ Fell asleep 2h5m ago, after 5m with no connection. A connection to its address wakes it.
 
- address        localhost:5432 held while asleep
+ address        db.shop.containers.doze:5432 held while asleep: a connection wakes it
+ published      localhost:5432 → 5432 this Mac's port → the container's
+ connect        psql -h db.shop.containers.doze -p 5432 -U postgres
  volume         shop_pgdata → /var/lib/postgresql/data 2.0 GB
  sleeps         after 5m idle
  woken          7 times since created
  last woken by  a connection to :5432, in 702 ms
  memory         0 now · 64 MB when it last ran
- image          postgres:17 linux/arm64 · 438 MB
- health         healthy at last check
 
  l logs  s shell (wakes it)  e env  i full inspect (json)  esc back",
     );
@@ -43,7 +43,7 @@ fn board_07_details() {
     let facts = run.text(100, 16);
     assert!(
         facts.contains("\n from containers db:5432 on network shop_default\n")
-            && facts.contains("\n address         localhost:5432"),
+            && facts.contains("\n address         db.shop.containers.doze:5432"),
         "{facts}"
     );
     run.send(event(EventKind::Container(Box::new(world()[2].clone()))));

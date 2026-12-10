@@ -72,12 +72,17 @@ pub fn rows(e: &EngineState) -> Vec<Row> {
         .iter()
         .flat_map(|c| {
             let tone = container::mark(c).tone;
-            commands::of_container(c, e.engine.as_ref(), &Invocation::DOZE)
+            commands::of_container(c, e.engine.as_ref(), &Invocation::DOZE, e.fronted)
                 .into_iter()
                 .map(move |cmd| {
                     let mut r = row(&cmd, tone);
                     if cmd.what == What::Open {
-                        r.ports = container::ports(c).iter().filter_map(|p| p.host).collect();
+                        // A port typed finds the container it reaches: its own at its name, or published here.
+                        r.ports = doze_containers_view::address::own_ports(c);
+                        r.ports
+                            .extend(container::ports(c).iter().filter_map(|p| p.host));
+                        r.ports.sort_unstable();
+                        r.ports.dedup();
                     }
                     r
                 })
@@ -182,7 +187,7 @@ mod tests {
         let copy = filter_rows(all.clone(), "copy the address of blog-db").remove(0);
         assert_eq!(
             (copy.doing.kind, copy.doing.text.as_str()),
-            (DoKind::Copy, "localhost:5432")
+            (DoKind::Copy, "db.blog.containers.doze:5432")
         );
         let by_port = filter_rows(all.clone(), "5432");
         assert_eq!(by_port.len(), 1, "a port finds what publishes it");
