@@ -177,7 +177,7 @@ pub struct Row {
 
 /// The list's column titles, in [`Row::cells`]' order.
 pub const HEADER: [&str; 8] = [
-    "", "NAME", "STATE", "IMAGE", "ADDRESS", "MEM", "FOR", "PART OF",
+    "", "NAME", "STATE", "IMAGE", "ADDRESS", "MEM", "IN STATE", "PART OF",
 ];
 
 impl Row {

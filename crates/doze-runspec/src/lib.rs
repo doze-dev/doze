@@ -35,6 +35,7 @@ mod error;
 mod files;
 mod health;
 mod health_state;
+pub mod known;
 mod lookpath;
 mod mounts;
 pub mod net;

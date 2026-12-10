@@ -129,7 +129,7 @@ fn find<'a>(all: &'a [ContainerView], asked: &str) -> Option<&'a ContainerView> 
         })
 }
 
-/// Whether a doze program holds the front door here: the registry under the Doze home names its holder.
+/// Whether a live doze program holds the front door here: the registry under the Doze home names its holder, alive.
 pub(crate) fn front_door_held(x: &Run<'_, '_>) -> bool {
     let Some(home) = crate::system::home(x.io.host) else {
         return false;
@@ -139,6 +139,5 @@ pub(crate) fn front_door_held(x: &Run<'_, '_>) -> bool {
             .system_file(&home.join("names.json").to_string_lossy());
     std::fs::read(file)
         .ok()
-        .and_then(|raw| serde_json::from_slice::<serde_json::Value>(&raw).ok())
-        .is_some_and(|v| v.get("_ingress").is_some())
+        .is_some_and(|raw| doze_containers_client::front_door::held_by(&raw))
 }

@@ -13,16 +13,16 @@
 $ doze containers
 exit 0
 stdout:
-|       NAME   STATE   IMAGE         ADDRESS          MEM     FOR   PART OF
-|   ●   pg     awake   postgres:17   localhost:5432   61 MB   3s    -
+|       NAME   STATE   IMAGE         ADDRESS          MEM     IN STATE   PART OF
+|   ●   pg     awake   postgres:17   localhost:5432   61 MB   3s         -
 stderr:
 |   1 container · 1 awake
 |   last   woke in 702 ms for a connection to :5432 · engine 431 ms, pg 271 ms
 |   pg sleeps again after 5m idle
 tty exit 0
 tty stdout:
-|       ⟨1mNAME⟨0m   ⟨1mSTATE⟨0m   ⟨1mIMAGE⟨0m         ⟨1mADDRESS⟨0m          ⟨1mMEM⟨0m     ⟨1mFOR⟨0m   ⟨1mPART OF⟨0m
-|   ⟨32m●⟨0m   pg     ⟨32mawake⟨0m   postgres:17   localhost:5432   61 MB   3s    -
+|       ⟨1mNAME⟨0m   ⟨1mSTATE⟨0m   ⟨1mIMAGE⟨0m         ⟨1mADDRESS⟨0m          ⟨1mMEM⟨0m     ⟨1mIN STATE⟨0m   ⟨1mPART OF⟨0m
+|   ⟨32m●⟨0m   pg     ⟨32mawake⟨0m   postgres:17   localhost:5432   61 MB   3s         -
 tty stderr:
 |   1 container · 1 awake
 |   ⟨2mlast   ⟨0mwoke in 702 ms for ⟨1ma connection to :5432⟨0m⟨2m · engine 431 ms, pg 271 ms⟨0m

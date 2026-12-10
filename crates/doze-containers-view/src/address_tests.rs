@@ -188,15 +188,3 @@ fn a_narrow_window_cuts_the_zone_never_the_port() {
     assert_eq!(narrow("localhost:15432"), ":15432");
     assert_eq!(narrow("-"), "-");
 }
-
-#[test]
-fn images_are_known_by_their_repository_alone() {
-    assert_eq!(
-        kind("docker.io/library/postgres:17@sha256:ab"),
-        Kind::Client(Client::Psql)
-    );
-    assert_eq!(kind("bitnami/mariadb"), Kind::Client(Client::Mysql));
-    assert_eq!(kind("valkey/valkey:8"), Kind::Client(Client::ValkeyCli));
-    assert_eq!(kind("localhost:5000/nginx"), Kind::Web);
-    assert_eq!(kind("ghcr.io/acme/api:1"), Kind::Other);
-}

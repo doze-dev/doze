@@ -158,14 +158,14 @@ fn board_11_a_pull_elsewhere() {
  dzc   ● awake 41m · VM 1.1 GB                                                                0.1.0
  3 awake · 1 asleep · 1 stopped     ◌ pulling redis:8 · 4 of 6, converting
 
-     NAME           STATE       MEM       ADDRESS                        LAST WOKE BY         FOR
+     NAME           STATE       MEM       ADDRESS                        LAST WOKE BY
  shop · compose
-   ● shop-api-1     awake       60 MB     api.shop.containers.doze:8080  -                    41m
-   · shop-db-1      asleep      [64 MB]   db.shop.containers.doze:5432   a connection 702 ms  2h5m
-   ● shop-web-1     awake       118 MB    web.shop.containers.doze       -                    41m
+   ● shop-api-1     awake       60 MB     api.shop.containers.doze:8080  -
+   · shop-db-1      asleep      [64 MB]   db.shop.containers.doze:5432   a connection 702 ms
+   ● shop-web-1     awake       118 MB    web.shop.containers.doze       -
  on their own
-   ✗ build-tmp      exited (1)  -         -                              -                    3h
-   ● happy_kare     awake       9 MB      localhost:8080                 -                    2m
+   ✗ build-tmp      exited (1)  -         -                              -
+   ● happy_kare     awake       9 MB      localhost:8080                 -
 
  ⏎ how to connect  l logs  s shell  d details  x stop  : go to  ? keys  p pull layers  q quit",
     );

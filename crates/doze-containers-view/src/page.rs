@@ -213,12 +213,17 @@ fn reach(c: &ContainerView, volumes: &[VolumeView], fronted: bool) -> Vec<Fact> 
             ..
         } = m
         {
-            let size = volumes
-                .iter()
-                .find(|v| &v.name == name)
-                .map(|v| bytes(v.bytes))
-                .unwrap_or_default();
-            out.push(fact("Volume", format!("{name} → {target}"), size, true));
+            // An unnamed volume's name is 64 hex digits nobody typed: it is said as the container's own. A size the
+            // engine has not measured (0) is not said as nothing.
+            let v = volumes.iter().find(|v| &v.name == name);
+            let size = v
+                .filter(|v| v.bytes > 0)
+                .map_or_else(|| "-".to_owned(), |v| bytes(v.bytes));
+            if v.is_some_and(|v| v.anonymous) {
+                out.push(fact("Volume", format!("its own → {target}"), size, false));
+            } else {
+                out.push(fact("Volume", format!("{name} → {target}"), size, true));
+            }
         }
     }
     out
@@ -285,16 +290,17 @@ fn capital(word: &str) -> String {
 }
 
 fn sleep_facts(c: &ContainerView, a: &About<'_>) -> Vec<Fact> {
-    let mut out = vec![fact(
-        "Sleeps",
-        match c.sleep {
-            Sleep::After(secs) => format!("after {} idle", span(u64::from(secs) * 1000)),
-            Sleep::Never => "never".to_owned(),
-            Sleep::Default => "as the engine's setting says".to_owned(),
-        },
-        "",
-        false,
-    )];
+    // The engine's default rule is no rule: a container run by hand is never taken from under its user
+    // (doze-containers' `engine/sleep.rs`). Its label gives it one.
+    let (rule, note) = match c.sleep {
+        Sleep::After(secs) => (format!("after {} idle", span(u64::from(secs) * 1000)), ""),
+        Sleep::Never => ("never".to_owned(), "its label says so"),
+        Sleep::Default => (
+            "not by itself".to_owned(),
+            "--label dev.doze.sleep=<seconds> gives it a rule",
+        ),
+    };
+    let mut out = vec![fact("Sleeps", rule, note, false)];
     if c.wakes > 0 {
         out.push(fact(
             "Woken",

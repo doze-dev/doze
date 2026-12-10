@@ -208,7 +208,7 @@ pub fn volumes(e: &EngineState) -> (String, Vec<VolumeLine>) {
 pub struct EnginePage {
     /// The pill beside the title: `awake 41m`.
     pub pill: EngineLine,
-    /// `4 running · woke in 431 ms for docker compose up`.
+    /// `4 awake · woke in 431 ms for docker compose up`.
     pub detail: String,
     /// The head's button: `Sleep now…` (it asks while containers run), `Sleep now`, or `Wake`.
     pub verb: Option<&'static str>,

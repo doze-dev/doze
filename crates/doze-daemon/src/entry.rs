@@ -430,4 +430,6 @@ use stacked::stack;
 #[path = "entry_labels.rs"]
 mod labels;
 use labels::labels;
+#[cfg(test)]
+pub(crate) use labels::speaks_http;
 pub(crate) use labels::{at_ports, bound_ports, console_of, fronted_one, label};

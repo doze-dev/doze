@@ -8,16 +8,14 @@ use std::path::PathBuf;
 use crate::msg::Address;
 use doze_containers_view::names;
 
-/// Whether a doze program holds the front door here: the registry under the Doze home (`DOZE_HOME`, else `~/.doze`)
-/// names its holder.
+/// Whether a live doze program holds the front door here: the registry under the Doze home (`DOZE_HOME`, else `~/.doze`)
+/// names its holder, and it is alive.
 pub(super) fn front_door_held() -> bool {
     let home = std::env::var_os("DOZE_HOME")
         .filter(|h| !h.is_empty())
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".doze")));
-    home.and_then(|h| std::fs::read(h.join("names.json")).ok())
-        .and_then(|raw| serde_json::from_slice::<serde_json::Value>(&raw).ok())
-        .is_some_and(|v| v.get("_ingress").is_some())
+    home.is_some_and(|h| doze_containers_client::front_door::held(&h))
 }
 
 /// Copies `a` to the terminal's clipboard as it is shown (a web address with its scheme); the words that say so, or

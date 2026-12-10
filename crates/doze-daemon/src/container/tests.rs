@@ -247,3 +247,32 @@ fn host_port_moves_doze_and_leaves_the_containers_own_port() {
     let r = serde_json::to_string(&w.request(Some(40002))).unwrap();
     assert!(r.contains(r#""container_port":80"#), "{r}");
 }
+
+/// A stack fronts a container block's port as http by its name (`search.shop.doze`), except a known database or
+/// cache's: that is served as TCP at `pg.shop.doze:5432`, and never becomes `http://pg.shop.doze`.
+#[test]
+fn a_database_block_is_never_fronted_as_http() {
+    let s = Scratch::new("tcp");
+    let src = r#"
+stack = "shop"
+container "pg" {
+  image = "postgres:17"
+  port  = 5432
+}
+container "search" {
+  image = "getmeili/meilisearch:v1.11"
+  port  = 7700
+}
+"#;
+    let path = s.0.join("doze.hcl").to_string_lossy().into_owned();
+    let env = BTreeMap::from([(
+        "DOZE_HOME".to_owned(),
+        s.0.join("home").to_string_lossy().into_owned(),
+    )]);
+    let cfg = crate::entry::with_options("0.0.0", &doze_config::NoModules, env, |o| {
+        doze_config::parse(src, &path, o, false)
+    })
+    .unwrap();
+    assert!(!crate::entry::speaks_http(cfg.instance("pg").unwrap()));
+    assert!(crate::entry::speaks_http(cfg.instance("search").unwrap()));
+}

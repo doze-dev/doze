@@ -242,7 +242,7 @@ fn table(m: &Model, groups: &[Group], pen: &mut Pen<'_>) {
 }
 
 /// The keys as one line. In a window too narrow for all of them, the ones a person finds without being told go
-/// first ([`top::LEGEND_GIVES_UP`]); nothing wraps.
+/// first ([`top::LEGEND_GIVES_UP`]), then the last before `q quit`, which always stays whole; nothing wraps.
 pub(crate) fn keys_line(keys: &[Key], width: usize) -> Line {
     let line = |keys: &[&Key]| {
         let mut l = Line::new();
@@ -257,6 +257,11 @@ pub(crate) fn keys_line(keys: &[Key], width: usize) -> Line {
             break;
         }
         shown.retain(|k| k.key != gone);
+    }
+    // Still too wide: the keys before the last go from the end, so the way out is never cut.
+    while line(&shown).width() > width + 1 && shown.len() > 1 {
+        let at = shown.len().saturating_sub(2);
+        shown.remove(at);
     }
     line(&shown)
 }
