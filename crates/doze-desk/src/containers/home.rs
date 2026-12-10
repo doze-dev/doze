@@ -122,19 +122,25 @@ fn awake_bytes(containers: &[ContainerView]) -> u64 {
     containers.iter().filter_map(|c| c.memory_bytes).sum()
 }
 
+/// What the engine holds now: its VM while awake (which holds its containers), its daemon alone otherwise.
+pub(crate) fn engine_bytes(e: &EngineState) -> u64 {
+    e.engine.as_ref().map_or(0, |v| match v.vm {
+        VmPhase::Awake if v.footprint_bytes > 0 => v.footprint_bytes,
+        VmPhase::Awake => awake_bytes(&e.containers),
+        _ => v.daemon_bytes.unwrap_or(0),
+    })
+}
+
 /// Everything doze runs, resident: the stacks' instances and the engine (its VM while awake, which holds its
 /// containers; its daemon alone while asleep).
 fn total(lib: &Library, e: &EngineState) -> String {
     let stacks: u64 = lib.stacks.iter().map(|s| s.ram).sum();
-    let engine = e.engine.as_ref().map_or(0, |v| match v.vm {
-        VmPhase::Awake if v.footprint_bytes > 0 => v.footprint_bytes,
-        VmPhase::Awake => awake_bytes(&e.containers),
-        _ => v.daemon_bytes.unwrap_or(0),
-    });
+    let engine = engine_bytes(e);
     if stacks + engine == 0 {
         return String::new();
     }
-    words::mb(i64::try_from(stacks + engine).unwrap_or(i64::MAX))
+    // The engine's words for bytes, as the doors and the engine's corner say them (7.9 MB, not 8 MB).
+    doze_containers_view::format::bytes(stacks + engine)
 }
 
 /// Fills the Library's containers side from the engine's state, as of `now_ms`: the section's rows (or its

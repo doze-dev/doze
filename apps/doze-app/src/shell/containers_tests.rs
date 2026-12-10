@@ -169,3 +169,45 @@ fn undo_keeps_a_container_that_was_about_to_be_removed(cx: &mut TestAppContext) 
         "nothing was asked of the engine"
     );
 }
+
+/// Home's two doors: each key opens its door, the Containers door is the Containers screen drawn under Home, and
+/// with it open the stacks' keys do not reach a stack.
+#[gpui::test]
+fn the_door_keys_open_each_door_and_the_containers_door_keeps_its_own_keys(
+    cx: &mut TestAppContext,
+) {
+    use doze_desk::containers::doors::Door;
+    let (_src, root, vcx) = window_with(cx, "market", Some("day"));
+    let at = |root: &Entity<Root>, vcx: &mut VisualTestContext| {
+        vcx.update(|_, cx| {
+            let r = root.read(cx);
+            (r.screen.clone(), r.library.read(cx).door)
+        })
+    };
+    vcx.simulate_keystrokes("cmd-shift-c");
+    vcx.run_until_parked();
+    assert_eq!(at(&root, vcx), (Screen::Containers, Door::Containers));
+    let c = tab(&root, vcx);
+    assert!(
+        vcx.update(|window, cx| c.read(cx).focus.is_focused(window)),
+        "the list has the keys"
+    );
+    // `s` sleeps every stack on the Stacks door; behind the Containers door it is not a stack's key.
+    vcx.simulate_keystrokes("s");
+    vcx.run_until_parked();
+    let sleeping = vcx.update(|_, cx| {
+        let key = root.read(cx).library.read(cx).selected.clone().unwrap();
+        crate::act::acts(cx)
+            .unwrap()
+            .read(cx)
+            .sleeping_all(&doze_desk::StackKey::new(&key))
+    });
+    assert!(!sleeping, "s reached a stack from the Containers door");
+    vcx.simulate_keystrokes("cmd-shift-s");
+    vcx.run_until_parked();
+    assert_eq!(at(&root, vcx), (Screen::Library, Door::Stacks));
+    // ⌘0 is Home at the door it was left on: a test keeps no preferences, so the first door (stacks here).
+    vcx.simulate_keystrokes("cmd-shift-c cmd-0");
+    vcx.run_until_parked();
+    assert_eq!(at(&root, vcx).1, Door::Stacks);
+}

@@ -15,6 +15,8 @@ pub(crate) const GROUPS: &[(Scope, &[Named])] = &[
                 "Go to",
                 &[
                     "Home",
+                    "Stacks door",
+                    "Containers door",
                     "A stack's tab",
                     "Back",
                     "Forward",

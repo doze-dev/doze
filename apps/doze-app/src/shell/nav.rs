@@ -2,8 +2,9 @@
 //! stopped ones opened this session, as the Go app kept them).
 
 use doze_desk::StackKey;
+use doze_desk::containers::doors::Door;
 use doze_display as words;
-use gpui::{Context, Focusable, Window};
+use gpui::{Context, Window};
 
 use super::Root;
 use crate::overview::View;
@@ -11,7 +12,7 @@ use crate::overview::View;
 /// The page shown.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Screen {
-    /// The first tab: every stack.
+    /// Home at its Stacks door: every stack.
     Library,
     /// A stack's page.
     Stack(StackKey),
@@ -23,7 +24,7 @@ pub(crate) enum Screen {
     Empty(std::path::PathBuf),
     /// Settings: General, Machine, About.
     Settings,
-    /// The Containers tab: containers, images, volumes, the engine (always there, right after Home).
+    /// Home at its Containers door: containers, images, volumes, the engine.
     Containers,
 }
 
@@ -125,25 +126,13 @@ impl Root {
                     window.focus(&f, cx);
                 }
             }
-            Screen::Library => {
-                self.inside = None;
-                self.overview.update(cx, |o, _| o.hide());
-                self.library.update(cx, |l, cx| l.refresh(cx));
-                let f = self.library.focus_handle(cx);
-                window.focus(&f, cx);
-            }
+            Screen::Library => self.enter_door(Door::Stacks, window, cx),
             Screen::Settings => {
                 self.inside = None;
                 self.overview.update(cx, |o, _| o.hide());
                 self.enter_settings(window, cx);
             }
-            Screen::Containers => {
-                self.inside = None;
-                self.overview.update(cx, |o, _| o.hide());
-                self.containers.update(cx, |c, cx| c.entered(cx));
-                let f = self.containers.focus_handle(cx);
-                window.focus(&f, cx);
-            }
+            Screen::Containers => self.enter_door(Door::Containers, window, cx),
         }
         self.moved(&screen);
         self.retitle(&screen, window, cx);
@@ -171,7 +160,7 @@ impl Root {
         if self.key() == Some(key) {
             match next {
                 Some(k) => self.go(Screen::Stack(k), window, cx),
-                None => self.go(Screen::Library, window, cx),
+                None => self.go_home(window, cx),
             }
         } else {
             self.refresh_tabs(cx);

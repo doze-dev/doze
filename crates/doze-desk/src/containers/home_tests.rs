@@ -110,7 +110,8 @@ fn the_unused_side_is_one_quiet_line_and_the_used_side_comes_first() {
             "containers engine asleep 5h · 7.9 MB · wakes in about 0.4 s"
         )
     );
-    assert_eq!(only_containers.total, "8 MB");
+    // The same bytes as the machine line says them.
+    assert_eq!(only_containers.total, "7.9 MB");
     // Late evening: a stack that is up with everything in it asleep counts as the containers do.
     let mut asleep = market();
     asleep.instances = Arc::new(

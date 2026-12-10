@@ -5,8 +5,10 @@
 //! The switch, the menu and the keys act through `crate::act` (M2): a busy row says what it is doing.
 
 mod act;
+mod doors;
 pub(crate) mod first;
 pub(crate) mod menu;
+mod page;
 mod parts;
 mod rows;
 mod sections;
@@ -16,17 +18,10 @@ use std::time::{Duration, Instant};
 
 use doze_desk::library::{Hints, Library, Other, library, machine, others};
 use doze_desk::{Hub, StackKey, StackView};
-use gpui::{
-    App, Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement, Render, Window, div,
-    prelude::*, px,
-};
+use gpui::{App, Context, Entity, EventEmitter, FocusHandle, Focusable};
 
-use crate::actions::{
-    CloseOverlay, MoveDown, MoveUp, OpenStack, RemoveStack, SleepStack, ToggleStack,
-};
 use crate::facts::Facts;
-use crate::kit::{chip_of, keys_bar};
-use crate::theme::{Density, tokens};
+use crate::theme::Density;
 
 /// How often the names other programs hold are read again.
 const OTHERS_EVERY: Duration = Duration::from_secs(5);
@@ -36,8 +31,10 @@ const OTHERS_EVERY: Duration = Duration::from_secs(5);
 pub(crate) enum LibraryEvent {
     /// Show this stack's page.
     Open(StackKey),
-    /// Show the Containers tab.
+    /// Open Home's Containers door.
     Containers,
+    /// Open one of Home's doors (a click on it).
+    Door(doze_desk::containers::doors::Door),
     /// Say this at the foot for a moment.
     Say(String),
     /// A button on the first-run checklist.
@@ -66,6 +63,13 @@ pub(crate) struct LibraryView {
     at: Option<doze_desk::settings::DozeAt>,
     /// The first-run checklist's steps, while it shows (the window keeps it; see `shell::first_run`).
     pub(crate) first: Vec<doze_desk::containers::first_run::Step>,
+    /// The door Home shows, what the two doors say, and how many containers the engine holds (for the Stacks
+    /// door's day one).
+    pub(crate) door: doze_desk::containers::doors::Door,
+    pub(crate) doors: doze_desk::containers::doors::Doors,
+    pub(crate) held: usize,
+    /// The Containers screen, drawn behind the Containers door (the window makes it and hands it over).
+    pub(crate) containers: Option<Entity<crate::containers::ContainersView>>,
     pub(crate) focus: FocusHandle,
 }
 
@@ -103,6 +107,10 @@ impl LibraryView {
             repairing: false,
             at: None,
             first: Vec::new(),
+            door: doze_desk::containers::doors::Door::default(),
+            doors: doze_desk::containers::doors::Doors::default(),
+            held: 0,
+            containers: None,
             focus: cx.focus_handle(),
         };
         v.refresh(cx);
@@ -185,7 +193,13 @@ impl LibraryView {
         {
             self.selected = lib.stacks.first().map(|s| s.key.clone());
         }
-        doze_desk::containers::fill(&mut lib, &self.hub.engine(), self.hub.now_ms());
+        let engine = self.hub.engine();
+        doze_desk::containers::fill(&mut lib, &engine, self.hub.now_ms());
+        let doors = doze_desk::containers::doors::doors(&lib, &engine);
+        if (&doors, engine.containers.len()) != (&self.doors, self.held) {
+            (self.doors, self.held) = (doors, engine.containers.len());
+            cx.notify();
+        }
         if lib != self.lib {
             self.lib = lib;
             cx.notify();
@@ -252,96 +266,5 @@ impl LibraryView {
             crate::outward::reveal(cx, dir);
         }
         cx.notify();
-    }
-}
-
-impl LibraryView {
-    /// The page's scroll: the first-run checklist, the getting-started steps, the sections, what else runs.
-    fn body(
-        &mut self,
-        t: &crate::theme::Tokens,
-        cx: &mut Context<Self>,
-    ) -> gpui::Stateful<gpui::Div> {
-        let t = *t;
-        let empty = self.lib.stacks.is_empty() && self.lib.containers.is_empty();
-        let mut body = div()
-            .id("library-scroll")
-            .flex()
-            .flex_col()
-            .flex_1()
-            .min_h_0()
-            .overflow_y_scroll()
-            .pb(px(16.));
-        if !self.first.is_empty() {
-            body = body.child(first::card(&t, &self.first, cx));
-        }
-        if !self.lib.steps.is_empty() {
-            body = body.child(parts::steps(&t, &self.lib.steps, cx));
-        }
-        body = if empty {
-            body.child(sections::day_one(&t, &self.lib, cx))
-        } else {
-            body.children(sections::sections(&t, self, cx))
-                .child(parts::model(&t))
-        };
-        if !self.lib.others.is_empty() {
-            body = body.child(parts::others(&t, &self.lib.others));
-        }
-        body
-    }
-}
-
-impl Render for LibraryView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let t = tokens(cx);
-        let body = self.body(&t, cx);
-        let keys = [
-            (
-                format!("{}{}", chip_of("Stack above"), chip_of("Stack below")),
-                "move",
-            ),
-            (chip_of("Up or down"), "up / down"),
-            (chip_of("Sleep everything"), "sleep all"),
-            (chip_of("Open the stack"), "open"),
-            (chip_of("Open folder…"), "open folder"),
-            (chip_of("Remove from doze…"), "remove"),
-        ];
-        div()
-            .key_context("Library")
-            .track_focus(&self.focus)
-            .flex()
-            .flex_col()
-            .size_full()
-            // Esc closes an open ⋯ menu and nothing else (Go: the menu owns the keyboard while open).
-            .on_action(cx.listener(|this, _: &CloseOverlay, _, cx| {
-                if this.menu.take().is_some() {
-                    cx.notify();
-                } else {
-                    cx.propagate();
-                }
-            }))
-            .on_action(cx.listener(|this, _: &MoveUp, _, cx| this.step(-1, cx)))
-            .on_action(cx.listener(|this, _: &MoveDown, _, cx| this.step(1, cx)))
-            .on_action(cx.listener(|this, _: &OpenStack, _, cx| {
-                if let Some(k) = this.selected.clone() {
-                    this.open(&k, cx);
-                }
-            }))
-            .on_action(cx.listener(|this, _: &ToggleStack, _, cx| this.toggle_selected(cx)))
-            .on_action(cx.listener(|this, _: &SleepStack, _, cx| this.sleep_selected(cx)))
-            .on_action(cx.listener(|this, _: &RemoveStack, _, cx| this.remove_selected(cx)))
-            .child(parts::head(&t, self, cx))
-            .child(body)
-            .child(parts::machine_line(
-                &t,
-                (&self.lib.machine, self.lib.engine.as_ref()),
-                (self.left, self.repairable, self.repairing),
-                cx,
-            ))
-            .child(keys_bar(
-                &t,
-                &keys,
-                "Home is the first tab; it never closes",
-            ))
     }
 }

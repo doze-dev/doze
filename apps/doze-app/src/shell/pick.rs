@@ -128,7 +128,7 @@ impl Root {
     fn app_command(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         let (what, arg) = id.split_once(':').unwrap_or((id, ""));
         match what {
-            "home" => self.go(Screen::Library, window, cx),
+            "home" => self.go_home(window, cx),
             "do" => {
                 if let Some(s) = crate::actions::all().find(|s| s.label == arg) {
                     window.dispatch_action((s.make)(), cx);

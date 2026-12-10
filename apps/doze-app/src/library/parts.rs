@@ -10,34 +10,21 @@ use crate::kit::{Btn, btn, btn_led, chip_of, density, heading, mono, s};
 use crate::theme::{Tokens, mix, ty};
 use crate::widgets::{Mono as _, dot, tip};
 
-/// `.head.brandhead`: the mark (32 px), `doze` at a page title's 20 px, then the tagline and the counts on the same
+/// `.head.brandhead`: the mark (32 px), `doze` at a page title's 20 px, then the tagline on the same
 /// line, as every page's head has its title and a dim line; density, Open folder, Settings. (Go's was a 40 px wordmark
 /// beside a 64 px mark: a marketing header on a tool page, the design pass of 2026-11-19 found.)
-/// The tagline, the counts after it, and everything doze runs as one figure.
+/// The tagline, and everything doze runs as one figure.
 fn said(t: &Tokens, v: &LibraryView) -> (gpui::Div, Option<gpui::Div>) {
-    // The counts are what the line is for: the tagline before them is cut first where the window is narrow.
+    // The counts are the doors' (each says what it holds), so the line is the tagline alone, cut where the window
+    // is narrow. (It once carried both sides' counts too, which at 900 px ran under the figure.)
     let tagline = div()
-        .flex()
         .flex_1()
         .min_w_0()
+        .overflow_hidden()
         .whitespace_nowrap()
+        .text_ellipsis()
         .text_color(t.dim)
-        .child(
-            div()
-                .flex_shrink(1.)
-                .min_w_0()
-                .overflow_hidden()
-                .text_ellipsis()
-                .child("starts a service when something connects, and puts it to sleep when nothing does"),
-        )
-        .child(div().flex_none().text_color(t.text).child(s(&format!(
-            " · {}",
-            if v.lib.containers_counts.is_empty() {
-                v.lib.counts.clone()
-            } else {
-                format!("{} · {}", v.lib.counts, v.lib.containers_counts)
-            }
-        ))));
+        .child("starts a service when something connects, and puts it to sleep when nothing does");
     // Everything doze runs, as one figure (the calm state is the product).
     let total = (!v.lib.total.is_empty()).then(|| {
         div()
@@ -80,7 +67,8 @@ pub(super) fn head(t: &Tokens, v: &LibraryView, cx: &mut Context<LibraryView>) -
         .child(brand)
         .child(tagline)
         .children(total);
-    if !v.lib.stacks.is_empty() {
+    // The rows' height is the stacks' list's: the Containers door has none to set.
+    if !v.lib.stacks.is_empty() && v.door == doze_desk::containers::doors::Door::Stacks {
         let pick = |d| -> crate::kit::Click {
             let e = cx.entity();
             Box::new(move |_, _, cx| e.update(cx, |this, cx| this.set_density(d, cx)))
