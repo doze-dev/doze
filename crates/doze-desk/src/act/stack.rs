@@ -182,7 +182,8 @@ struct EnvelopeError {
 impl Cli {
     /// Runs `doze <args>` in `dir` and waits.
     pub fn run(&self, dir: &Path, args: &[String]) -> Ran {
-        let out = Command::new(&self.program)
+        let mut cmd = Command::new(&self.program);
+        let out = doze_os::shell_env::give(&mut cmd)
             .args(args)
             .current_dir(dir)
             .env("NO_COLOR", "1")

@@ -120,7 +120,8 @@ fn each_failing_part_has_its_fix_and_the_report_says_it() {
         own: Some("/x/Doze.app/Contents/MacOS/doze".into()),
     };
     let p = parts(&d, &at, "v0.2.0");
-    assert_eq!(p.len(), 4);
+    assert_eq!(p.len(), 5);
+    assert_eq!(p[4].name, SHELL_PART);
     assert_eq!(p[0].fix, "doze dns-setup");
     assert_eq!(p[1].fix, "");
     assert_eq!(p[2].fix, "doze trust");
@@ -166,4 +167,38 @@ fn all_good() {
     );
     assert!(warn);
     assert_eq!(banner_with(&p, false, 0, 0).0, "Everything is in place.");
+}
+
+#[test]
+fn the_shell_path_row_says_where_the_path_came_from_and_never_asks_for_a_fix() {
+    use doze_os::shell_env::{Found, Why};
+    use std::collections::BTreeMap;
+    let coming = shell_part(None);
+    assert!(coming.ok && !coming.attention && coming.text.contains("asking"));
+    let term = shell_part(Some(&Found::Inherited));
+    assert!(term.ok && !term.attention && term.text.contains("terminal"));
+    let vars = BTreeMap::from([("PATH".to_owned(), "/a:/b".to_owned())]);
+    let shell = shell_part(Some(&Found::Shell {
+        shell: "/bin/zsh".into(),
+        vars: vars.clone(),
+    }));
+    assert!(shell.ok && !shell.attention, "{shell:?}");
+    assert_eq!(
+        shell.text,
+        "from your login shell (/bin/zsh): 2 folders on PATH"
+    );
+    assert_eq!(shell.more, ["PATH=/a:/b"]);
+    let slow = shell_part(Some(&Found::Fallback {
+        shell: "/bin/zsh".into(),
+        why: Why::Slow(std::time::Duration::from_secs(3)),
+        vars,
+    }));
+    assert!(slow.ok && slow.attention && slow.fix.is_empty());
+    assert!(
+        slow.text.contains("did not answer within 3 s"),
+        "{}",
+        slow.text
+    );
+    // Amber, with nothing for Fix everything to run.
+    assert_eq!(to_fix(&[slow]), 0);
 }

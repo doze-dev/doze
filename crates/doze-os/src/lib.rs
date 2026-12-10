@@ -12,6 +12,7 @@
 //! - [`process`]: whether a process is still there, killing a recorded one, how one ended.
 //! - [`signal`]: being asked to stop (SIGTERM, CTRL_BREAK).
 //! - [`which`]: find a program on `PATH` without a shell.
+//! - [`shell_env`]: the person's `PATH` from their login shell, when doze was started without it (at login).
 //! - [`fs`]: locks between processes, owner-only directories, cloning a data directory.
 //! - [`home`]: where doze keeps its state.
 //! - [`net`]: dial an engine's backend, a Unix socket or loopback TCP, as one stream type.
@@ -44,6 +45,7 @@ pub mod net;
 pub mod privilege;
 pub mod process;
 pub mod pty;
+pub mod shell_env;
 pub mod signal;
 pub mod tree;
 #[cfg(feature = "ui")]

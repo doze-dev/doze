@@ -251,7 +251,8 @@ impl Hands for SystemHands {
         let at = dir.unwrap_or(&self.home);
         self.say(Said::Run(self.cli.line(args)));
         let mut c = Command::new(&self.cli.program);
-        c.args(args)
+        doze_os::shell_env::give(&mut c)
+            .args(args)
             .current_dir(at)
             .envs(self.cli.env())
             .env_remove("DOZE_APP_CHILD");
