@@ -77,6 +77,18 @@ pub const MAX_BACKOFF: Duration = Duration::from_secs(30);
 /// budget bounds rapid crash loops, not crashes over a long life.
 pub const STABILITY_WINDOW: Duration = Duration::from_secs(60);
 
+/// A failure longer than this after the one before it starts a new streak: the brake is for failures that come close
+/// together (a crash loop, a start that keeps failing), not for every failure over a long life.
+pub const STREAK_GAP: Duration = Duration::from_secs(10 * 60);
+
+/// What happens after a start that failed (it never became ready): the next automatic try (a connection, a dependant)
+/// waits out `backoff_for(policy's backoff, failures in a row)`, and after more failures in a row than the policy's
+/// budget nothing but a person starts it again. A policy that never restarts still gets the default budget: it says
+/// what happens after an exit, not how often a failed start may be tried.
+pub fn start_budget(r: Option<Restart>) -> Restart {
+    r.filter(Restart::active).unwrap_or_default()
+}
+
 /// The delay before attempt `attempt` (1-based): `base` doubled per earlier attempt, capped at [`MAX_BACKOFF`].
 pub fn backoff_for(base: Duration, attempt: u32) -> Duration {
     let mut d = if base.is_zero() {

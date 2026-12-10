@@ -3,7 +3,8 @@
 
 use super::{Effect, Machine, Unit};
 use crate::events::{Cause, Event, Kind};
-use crate::lifecycle::Now;
+use crate::lifecycle::{AfterFail, Now};
+use crate::restart::Restart;
 use std::time::Duration;
 
 impl Machine {
@@ -60,8 +61,15 @@ impl Machine {
         }
     }
 
-    /// Start `boot` of `name` failed before its processes ran: the needs it held are released, it is failed. A start
-    /// already cancelled (it failed because of the stop) is cancelled, not failed.
+    /// How many failed starts in a row `name` is allowed, and their backoff ([`crate::restart::start_budget`]; the
+    /// default until this is said).
+    pub fn set_start_budget(&mut self, name: &str, budget: Restart) {
+        self.ctl(name).budget = Some(budget);
+    }
+
+    /// Start `boot` of `name` failed before its processes ran: the needs it held are released, it is failed, one more
+    /// in its failure streak; past its budget ([`Machine::set_start_budget`]) it is braked, and the journal says it
+    /// gave up. A start already cancelled (it failed because of the stop) is cancelled, not failed.
     pub fn boot_failed(
         &mut self,
         name: &str,
@@ -78,14 +86,20 @@ impl Machine {
         }
         let c = self.ctl(name);
         c.boot = None;
+        let budget = c.budget.unwrap_or_default();
         let held = std::mem::take(&mut c.held);
         for h in &held {
             self.table.release(h, now);
         }
-        self.table.mark_failed(name, msg);
+        let after = self.table.start_failed(name, msg, budget, now);
         let mut fx = vec![Effect::Journal(
             Event::new(Kind::Failed, name).took(took).detail(msg),
         )];
+        if let AfterFail::Braked { max } = after {
+            let ev =
+                Event::new(Kind::GiveUp, name).detail(format!("after {} failed starts", max + 1));
+            fx.push(Effect::Journal(ev));
+        }
         fx.extend(self.shutdown_next());
         fx
     }

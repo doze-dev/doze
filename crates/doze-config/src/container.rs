@@ -274,6 +274,7 @@ fn settings(raw: &Decoded<'_>, base: &str, port: u16) -> std::result::Result<Con
         // On unless the block says otherwise: a program run as the first process ignores SIGTERM, so every sleep
         // would wait out the grace and kill it (busybox httpd: "killed (137)" after 10 s).
         init: !raw.fields.contains_key(w::INIT) || raw.bool(w::INIT),
+        host_port: raw.fields.contains_key(w::HOST_PORT),
         volumes: Vec::new(),
         mounts: Vec::new(),
     })

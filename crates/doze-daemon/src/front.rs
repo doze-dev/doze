@@ -37,9 +37,13 @@ pub struct Fronted {
     pub name: String,
     /// Its listeners and port, for [`doze_bind::plan`].
     pub decl: Decl,
-    /// An app or service: with an address of its own it is also on 127.0.0.1 at its port, from habit
-    /// (`localhost:3000`), when nothing else has that.
+    /// An app, a service or a container doze fronts (not a module).
     pub app: bool,
+    /// doze.hcl fixes a 127.0.0.1 port for it: an app's or a service's `port` (`localhost:3000`, from habit), a
+    /// container's `host_port`. With an address of its own it is then also on 127.0.0.1 at that port, when nothing
+    /// else has it. A container without `host_port` is reached by its name only: a stack never takes a 127.0.0.1 port
+    /// its doze.hcl did not ask for, so which stack starts first decides nothing (docs/containers/addresses.md).
+    pub localhost: bool,
     /// Its own domains (`dev.acme.com`), and the certificate the person brought for them.
     pub domains: Vec<String>,
     pub cert: String,
@@ -95,6 +99,9 @@ struct Opened {
     endpoint: String,
     /// An app with an address of its own that could not also have 127.0.0.1 at its port.
     name_only: bool,
+    /// `127.0.0.1:<port>` when doze listens there for it (its address with names off, or its fixed port beside its
+    /// own address); empty otherwise.
+    localhost: String,
     /// The public port each of its listeners was bound to (it may not be the planned one).
     ports: BTreeMap<String, u16>,
 }
@@ -168,7 +175,14 @@ impl Front {
             }
         }
         let mut name_only = false;
+        let mut localhost = inst
+            .listeners
+            .get(MAIN)
+            .map(|m| m.public)
+            .filter(|a| a.ip() == std::net::IpAddr::from(doze_bind::LOOPBACK))
+            .map_or_else(String::new, |a| a.to_string());
         if f.app
+            && f.localhost
             && self.zone.addressing() == doze_bind::Addressing::Own
             && let Some(main) = inst.listeners.get(MAIN)
         {
@@ -177,7 +191,10 @@ impl Front {
                 l.set_nonblocking(true)?;
                 TcpListener::from_std(l)
             }) {
-                Ok(t) => tasks.push(self.accept(&f.name, MAIN, t)),
+                Ok(t) => {
+                    tasks.push(self.accept(&f.name, MAIN, t));
+                    localhost = local.to_string();
+                }
                 Err(_) => {
                     name_only = true;
                     say!(
@@ -195,6 +212,7 @@ impl Front {
             _bound: bound,
             endpoint,
             name_only,
+            localhost,
             ports,
         };
         crate::lock(&self.open).insert(f.name.clone(), opened);
@@ -257,6 +275,23 @@ impl Front {
             .get(name)
             .map(|o| o.ports.clone())
             .unwrap_or_default()
+    }
+
+    /// `127.0.0.1:<port>` when doze listens there for `name`; empty when it does not.
+    pub fn localhost(&self, name: &str) -> String {
+        crate::lock(&self.open)
+            .get(name)
+            .map(|o| o.localhost.clone())
+            .unwrap_or_default()
+    }
+
+    /// Which instance doze listens for on 127.0.0.1 at `port`, if one.
+    pub fn on_localhost(&self, port: u16) -> Option<String> {
+        let want = format!("{}:{port}", doze_bind::LOOPBACK);
+        crate::lock(&self.open)
+            .iter()
+            .find(|(_, o)| o.localhost == want)
+            .map(|(n, _)| n.clone())
     }
 
     /// Whether `name` could be given only its name, not also 127.0.0.1.

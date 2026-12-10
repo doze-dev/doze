@@ -5,6 +5,7 @@ mod common;
 
 use common::*;
 use doze_engine::events::Kind;
+use doze_engine::lifecycle::BRAKED;
 use doze_engine::{Cause, Engine, ProcessSpec, State, Step};
 use std::time::Duration;
 
@@ -52,8 +53,9 @@ async fn a_crash_loop_restarts_then_gives_up_and_leaves_nothing() {
     let w = e.get("worker").unwrap();
     assert_eq!(
         w.last_error,
-        "exited with status 3; gave up after 2 restarts"
+        format!("exited with status 3; gave up after 2 restarts; {BRAKED}")
     );
+    assert!(w.gave_up());
     // The state can read failed before the last events are sent: wait for them (three crashes and the give-up) rather
     // than draining what has arrived, which once saw 2 crashes on macOS CI.
     let mut kinds = Vec::new();
@@ -242,4 +244,55 @@ async fn a_crash_during_the_first_on_ready_is_reported_as_the_crash() {
     .await;
     assert!(restarted, "{:?}", e.get("w"));
     e.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_start_that_keeps_failing_backs_off_is_braked_and_says_the_cause() {
+    let d = Dir::new("brake");
+    let bind = "listen tcp 127.0.0.1:8025: bind: address already in use";
+    let spec = ProcessSpec::new(run(&["partial", bind, "1"]), d.path()).restart(quick_restart(2));
+    let e = Engine::builder("t", d.path())
+        .service(svc("mail", spec))
+        .build()
+        .unwrap();
+    e.explain_failures_with(std::sync::Arc::new(|t: &str| {
+        t.contains("address already in use")
+            .then(|| "127.0.0.1:8025 is held by post's mail".to_owned())
+    }));
+    let (mut tries, mut refused) = (0, 0);
+    let deadline = std::time::Instant::now() + Duration::from_secs(20);
+    while !e.get("mail").unwrap().gave_up() && std::time::Instant::now() < deadline {
+        // What a client retrying every 20 ms does to it: most of its wakes are refused while the backoff runs.
+        match e.wake("mail", Cause::Connection).await {
+            Err(err) if err.to_string().contains("the next try is in") => refused += 1,
+            Err(_) => tries += 1,
+            Ok(_) => unreachable!("it never starts"),
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let w = e.get("mail").unwrap();
+    assert!(w.gave_up(), "{w:?}");
+    assert_eq!(tries, 3, "a budget of 2 brakes the third failure in a row");
+    assert!(refused > 0, "the backoff refused the wakes in between");
+    assert_eq!(
+        w.last_error.lines().next().unwrap_or_default(),
+        format!(
+            "127.0.0.1:8025 is held by post's mail; failed to start 3 times in a row; {BRAKED}"
+        )
+    );
+    assert!(w.last_error.contains(bind), "the log line stays below");
+    let err = e
+        .wake("mail", Cause::Connection)
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(
+        err.starts_with(
+            "mail is not started again by itself: 127.0.0.1:8025 is held by post's mail"
+        ),
+        "{err}"
+    );
+    // A person's wake tries once more; it fails again, and is braked again at once.
+    assert!(e.wake("mail", Cause::Command).await.is_err());
+    assert!(e.get("mail").unwrap().gave_up());
 }

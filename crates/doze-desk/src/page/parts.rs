@@ -394,9 +394,10 @@ pub fn crash(v: &words::Instance, now: SystemTime, last_run: Vec<Line>) -> Crash
         last_run,
     };
     if v.restart_max > 0 {
-        c.tries = format!("try {} of {}", v.restart_count, v.restart_max);
+        c.tries = words::tries(v);
         c.last_try = ordinal(v.restart_max);
-        c.fraction = part(f64::from(v.restart_count), f64::from(v.restart_max));
+        // Past the budget once doze gave up: the bar is full, not past its end.
+        c.fraction = part(f64::from(v.restart_count), f64::from(v.restart_max)).min(1.0);
     }
     // Under half a second it is a moment, not "0 s".
     if let Some(left) = v.next_restart.and_then(|n| n.duration_since(now).ok())

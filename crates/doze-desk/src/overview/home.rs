@@ -256,7 +256,8 @@ fn row(v: &InstanceView, i: &words::Instance, snap: &words::Snapshot, now: Syste
         }
     }
     if row.trouble && !v.last_error.is_empty() {
-        row.err = words::first_line(&v.last_error).to_owned();
+        // The cause alone: the count is said beside it, and the daemon's own count after the cause would say it twice.
+        row.err = words::cause(&v.last_error).to_owned();
     }
     row
 }

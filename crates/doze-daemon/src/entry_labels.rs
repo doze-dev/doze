@@ -216,6 +216,7 @@ pub(crate) fn fronted_one(
             default_port,
         },
         app,
+        localhost: crate::claims::fixes_localhost(i),
         domains: i.domains.clone(),
         cert: i.cert.clone(),
         key: i.key.clone(),

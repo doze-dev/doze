@@ -264,6 +264,7 @@ pub(crate) async fn watch(e: Engine, name: String, generation: u64, handle: Hand
     let Ended::Exited { success, text } = handle.ended().await else {
         return;
     };
+    let text = e.explained_exit(&name, success, text).await;
     let fx = e.update(|c| {
         unwatch(c, &name);
         let fx =

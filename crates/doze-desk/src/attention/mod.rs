@@ -240,4 +240,6 @@ pub fn not_now(map: &mut BTreeMap<String, String>, id: &str, print: Option<&str>
 }
 
 #[cfg(test)]
+mod streak_tests;
+#[cfg(test)]
 mod tests;

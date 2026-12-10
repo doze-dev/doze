@@ -1,7 +1,8 @@
 //! Go's `registry_test.go` and `subscribe_test.go`, and the exit decisions of `runtime.watch`, as table tests.
 
 use super::*;
-use crate::restart::Policy;
+use crate::godur::go_duration;
+use crate::restart::{Policy, STABILITY_WINDOW, backoff_for};
 
 fn t0() -> Now {
     Now::current()
@@ -218,8 +219,9 @@ fn a_crash_loop_is_crashing_then_failed() {
     assert_eq!(v.state, State::Failed);
     assert_eq!(
         v.last_error,
-        "exited with status 1; gave up after 2 restarts"
+        format!("exited with status 1; gave up after 2 restarts; {BRAKED}")
     );
+    assert!(t.braked("api"), "nothing automatic starts it again");
 }
 
 #[test]

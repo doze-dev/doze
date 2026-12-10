@@ -34,6 +34,38 @@ container's address is then its name with its published host port (`web.containe
 still carries), else its name alone with that said beside it. Other containers are unchanged: their ports never
 needed the front door.
 
+## Which 127.0.0.1 ports a stack takes
+
+A stack takes a port on 127.0.0.1 only when its doze.hcl fixes that port for 127.0.0.1. Which stack starts first
+never decides who has a port.
+
+| The block | With names on | With names off |
+|---|---|---|
+| `app`, `service` with `port = 3000` | its name, and also `127.0.0.1:3000` (from habit: `localhost:3000`) when nothing else holds it | `127.0.0.1:3000` |
+| `container` with `port = 8025` | its name only (`mail.post.doze`): `8025` is the image's own port, not a port on this Mac | `127.0.0.1:8025`, its address |
+| `container` with `host_port = 18025` | its name, and also `127.0.0.1:18025` | `127.0.0.1:18025` |
+| `module` | its name and its port | `127.0.0.1` at its port |
+
+"With names on" is a Mac (or Linux) where each name has an address of its own. Where it cannot (the network daemon is
+not set up), names share `127.0.0.1`, and every block is at `127.0.0.1` at its port, as with names off.
+
+Before this rule a stack container also took `127.0.0.1` at its `port` whenever that was free. After a restart
+the `post` stack came up before `market`, its `mail` container took `127.0.0.1:8025`, and market's `mailpit`
+service (`--listen 127.0.0.1:8025`) then failed at every start. Now a container takes no `127.0.0.1` port unless
+its block gives `host_port`.
+
+Two stacks can still fix the same port: two apps with `port = 3000`, or a `host_port` and another stack's
+`console = "http://127.0.0.1:8025"`. Then the stack that starts second cannot have it. This is not settled by start
+order in silence:
+
+- `doze doctor` lists every port two stacks fix on this Mac (`ports: 127.0.0.1:8025`), with both blocks and how to
+  move one.
+- A start that fails on "address already in use" says who holds the port, first in its error:
+  `127.0.0.1:8025 is held by post's mail`. That is another stack's instance (asked of that stack's daemon), this
+  stack's own, or the process that listens there (`nginx (pid 77)`).
+- The daemon's log says when an app could not also have `127.0.0.1` at its port, and status shows it as
+  `by name only: 127.0.0.1 has this port taken`.
+
 ## What is not the address
 
 - **A published port** is a door on this Mac, not the address. It is shown on its own, as `localhost:18480 → 80`

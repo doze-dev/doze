@@ -35,6 +35,8 @@ pub struct Labels {
     pub https: String,
     /// An app with an address of its own that could not also have 127.0.0.1 at its port.
     pub name_only: bool,
+    /// `127.0.0.1:<port>` when doze listens there for it (additive).
+    pub localhost: String,
     /// Which of its names another program holds, said for status and doctor.
     pub name_held: String,
     /// Where its module serves a web console, its address filled in; the tab the console asks to open on.
@@ -110,6 +112,7 @@ pub(crate) fn view(e: &Engine, i: &Instance, l: Option<&Labels>) -> InstanceView
         domains: l.domains,
         https: l.https,
         name_only: l.name_only,
+        localhost: l.localhost,
         name_held: l.name_held,
         url: l.url,
         env_var: l.env_var,

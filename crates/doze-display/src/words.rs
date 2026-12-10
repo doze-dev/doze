@@ -34,10 +34,9 @@ pub fn what(v: &Instance, snap: &Snapshot, now: SystemTime) -> String {
         // What went wrong is the long part, so it goes last and is the part that gets cut.
         base = first_line(&v.last_error).to_owned();
         if v.restart_max > 0 {
-            extra = std::mem::replace(
-                &mut base,
-                format!("try {} of {}", v.restart_count, v.restart_max),
-            );
+            // The count goes in its own words beside it; the daemon's own count after the cause would say it twice.
+            base = crate::streak::cause(&v.last_error).to_owned();
+            extra = std::mem::replace(&mut base, crate::streak::tries(v));
         }
     } else if v.state == State::Booting {
         if let Some(n) = first_unmet(v, snap) {
@@ -128,7 +127,7 @@ fn trouble_because(v: &Instance, now: SystemTime) -> String {
     if v.restart_max == 0 {
         return first_line(&v.last_error).to_owned();
     }
-    let mut out = format!("try {} of {}", v.restart_count, v.restart_max);
+    let mut out = crate::streak::tries(v);
     let raw = gotime::until(v.next_restart, now);
     if gotime::round(raw, SECOND) > 0 {
         out.push_str(&format!(" · next in {}", crate::grain::seconds_left(raw)));
