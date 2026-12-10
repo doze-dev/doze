@@ -241,8 +241,8 @@ fn live(t: &Tokens, v: &ContainersView) -> Option<gpui::Div> {
     )
 }
 
-/// Reach it: its name first, each row with its Copy, and Open in browser when it has an address to open (its name,
-/// with its port only when no doze program holds the front door).
+/// Reach it: its address first (docs/containers/addresses.md), each row with its Copy, and Open in browser for a web
+/// server alone (its name, with its port only when no doze program holds the front door).
 fn reach(t: &Tokens, p: &ContainerPage, cx: &mut Context<ContainersView>) -> gpui::Div {
     let open = p.page.open.clone().map(|url| {
         let said = url.clone();

@@ -1,6 +1,10 @@
 {
   "items": [
     {
+      "address": "localhost:5432",
+      "addresses": [
+        "localhost:5432"
+      ],
       "createdAt": "2026-12-04T04:00:00Z",
       "dockerState": "running",
       "id": "7067000000000000000000000000000000000000000000000000000000000000",
@@ -9,7 +13,7 @@
       "kind": "Container",
       "lastMemoryBytes": 67108864,
       "name": "pg",
-      "ports": [
+      "published": [
         {
           "container": 5432,
           "host": 5432,
@@ -26,6 +30,7 @@
       "wakes": 3
     },
     {
+      "addresses": [],
       "createdAt": "2026-12-04T04:00:00Z",
       "dockerState": "running",
       "hostname": "web.shop.doze",
@@ -35,14 +40,14 @@
       "kind": "Container",
       "memoryBytes": 123731968,
       "name": "shop-web-1",
-      "ports": [
+      "project": "shop",
+      "published": [
         {
           "container": 3000,
           "host": 3000,
           "proto": "tcp"
         }
       ],
-      "project": "shop",
       "sleep": {
         "mode": "default"
       },
@@ -51,6 +56,7 @@
       "wakes": 0
     },
     {
+      "addresses": [],
       "createdAt": "2026-12-04T04:00:00Z",
       "dockerState": "running",
       "id": "73686f702d776f726b65722d3100000000000000000000000000000000000000",
@@ -59,8 +65,8 @@
       "kind": "Container",
       "memoryBytes": 47185920,
       "name": "shop-worker-1",
-      "ports": [],
       "project": "shop",
+      "published": [],
       "sleep": {
         "mode": "default"
       },

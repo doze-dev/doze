@@ -55,6 +55,8 @@ struct Each {
     acted: Vec<Acted>,
     notes: Vec<Line>,
     problem: Option<Problem>,
+    /// Whether the front door is held, read with the first answer.
+    fronted: bool,
 }
 
 impl Each {
@@ -63,10 +65,14 @@ impl Each {
             acted: Vec::new(),
             notes: Vec::new(),
             problem: None,
+            fronted: false,
         }
     }
 
     fn take(&mut self, x: &mut Run<'_, '_>, r: Result<Acted, Problem>) {
+        if self.acted.is_empty() {
+            self.fronted = super::open::front_door_held(x);
+        }
         match r {
             Ok(a) => self.acted.push(a),
             Err(p) if self.problem.is_none() => self.problem = Some(p),
@@ -87,6 +93,7 @@ impl Each {
             view: crate::out::View::of(Verbed {
                 acted: self.acted,
                 notes: self.notes,
+                fronted: self.fronted,
             }),
             problem: self.problem,
         })
@@ -298,5 +305,8 @@ pub(crate) fn inspect(x: &mut Run<'_, '_>, names: &[String]) -> Outcome {
     for name in names {
         all.push(find(&mut conn, name, x.inv)?);
     }
-    Ok(Done::ok(Inspected(all)))
+    Ok(Done::ok(Inspected {
+        all,
+        fronted: super::open::front_door_held(x),
+    }))
 }

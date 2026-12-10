@@ -3,7 +3,7 @@
 
 use crate::container::{self, GroupKind, Row};
 use crate::format::{clock, count, held, span, tilde, took};
-use crate::home::{self, COMPOSE_DIR};
+use crate::home::COMPOSE_DIR;
 use crate::invocation::Invocation;
 use crate::text::Line;
 use crate::{wake, who};
@@ -21,7 +21,7 @@ pub fn reason(c: &ContainerView, engine: Option<&EngineView>, now_ms: u64) -> Op
         ContainerPhase::Asleep => Some(
             if engine.is_some_and(|e| e.vm == VmPhase::Failed) {
                 "cannot wake: the engine is down"
-            } else if home::local(c).is_empty() {
+            } else if crate::address::of(c, true).is_none() {
                 "wakes on use"
             } else {
                 "wakes on a connection"
@@ -79,8 +79,7 @@ pub fn switch_on(c: &ContainerView) -> bool {
 /// One row of the tab's list.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ListRow {
-    /// The list's row, as every surface has it. Its address is the one a person on this machine uses
-    /// (`localhost:5432`), or its name in a stack.
+    /// The list's row, as every surface has it, with its address ([`crate::address`]).
     pub row: Row,
     /// What stands beside the state word, if anything.
     pub reason: Option<String>,
@@ -101,37 +100,25 @@ pub struct Group {
     pub rows: Vec<ListRow>,
 }
 
-fn address(c: &ContainerView) -> String {
-    if c.hostname.is_some() {
-        return container::address(c);
-    }
-    match home::local(c).as_slice() {
-        [] => "-".to_owned(),
-        [first] => first.clone(),
-        [first, rest @ ..] => format!("{first} +{}", rest.len()),
-    }
-}
-
-fn list_row(c: &ContainerView, engine: Option<&EngineView>, now_ms: u64) -> ListRow {
-    let mut row = Row::of(c, now_ms);
-    row.address = address(c);
+fn list_row(c: &ContainerView, engine: Option<&EngineView>, now_ms: u64, fronted: bool) -> ListRow {
     ListRow {
-        row,
+        row: Row::of(c, now_ms, fronted),
         reason: reason(c, engine, now_ms),
         on: switch_on(c),
     }
 }
 
 /// The list's groups: Compose projects by name, then stacks by name, then the containers on their own. Stopped
-/// containers are left out unless `all`. `home` is the person's home folder.
+/// containers are left out unless `all`. `at` is the person's home folder and whether the front door is held.
 #[must_use]
 pub fn groups(
     items: &[ContainerView],
     engine: Option<&EngineView>,
     all: bool,
     now_ms: u64,
-    home: Option<&str>,
+    at: crate::home::At<'_>,
 ) -> Vec<Group> {
+    let home = at.home;
     let (shown, _) = container::listed(items.to_vec(), all);
     let mut out: Vec<Group> = container::groups(&shown)
         .into_iter()
@@ -159,7 +146,7 @@ pub fn groups(
                 sub,
                 rows: members
                     .iter()
-                    .map(|c| list_row(c, engine, now_ms))
+                    .map(|c| list_row(c, engine, now_ms, at.fronted))
                     .collect(),
             }
         })

@@ -52,10 +52,7 @@ impl Sort {
                     .partial_cmp(&a.cpu.unwrap_or(-1.0))
                     .unwrap_or(Ordering::Equal),
                 Column::Mem => memory(b).cmp(&memory(a)),
-                Column::Ports => a
-                    .host_port
-                    .unwrap_or(u16::MAX)
-                    .cmp(&b.host_port.unwrap_or(u16::MAX)),
+                Column::Address => a.row.address.cmp(&b.row.address),
                 Column::Wakes => b.wakes.cmp(&a.wakes),
                 Column::WokeBy => b.woke_at_ms.cmp(&a.woke_at_ms),
                 Column::For => b.since_ms.cmp(&a.since_ms),
@@ -96,6 +93,8 @@ pub struct Table<'a> {
     pub inv: &'a Invocation,
     /// Now, in milliseconds since the epoch.
     pub now_ms: u64,
+    /// A doze program holds the front door here: a web container's name needs no port.
+    pub fronted: bool,
 }
 
 /// The table's groups: projects and stacks by name, the containers on their own last; a group the filter empties
@@ -116,7 +115,7 @@ pub fn groups(t: &Table<'_>) -> Vec<Group> {
                 .into_iter()
                 .map(|c| {
                     let live = t.stats.iter().find(|s| s.id == c.id);
-                    let mut row = TopRow::of(c, live, t.containers, t.inv, t.now_ms);
+                    let mut row = TopRow::of(c, live, t.containers, t.inv, t.now_ms, t.fronted);
                     if t.stopping.contains(&c.id) && super::actions::can_stop(c) {
                         row.row.state = super::actions::STOPPING.to_owned();
                         row.row.tone = super::actions::STOPPING_TONE;
@@ -139,22 +138,22 @@ pub fn groups(t: &Table<'_>) -> Vec<Group> {
 pub struct Shape {
     /// Each column shown with its width (the gap after it included).
     pub columns: Vec<(Column, usize)>,
-    /// Ports are cut to the host's port alone.
-    pub host_only: bool,
+    /// Each address's zone gives way (`db…:5432`).
+    pub narrow: bool,
 }
 
-fn widths(groups: &[Group], columns: &[Column], host_only: bool) -> Vec<(Column, usize)> {
+fn widths(groups: &[Group], columns: &[Column], narrow: bool) -> Vec<(Column, usize)> {
     columns
         .iter()
         .map(|&col| {
             let widest = groups
                 .iter()
                 .flat_map(|g| &g.rows)
-                .map(|r| r.cell(col, host_only).width() + 2)
+                .map(|r| r.cell(col, narrow).width() + 2)
                 .max()
                 .unwrap_or(0);
-            let floor = match (col, host_only) {
-                (Column::Ports, true) => 7,
+            let floor = match (col, narrow) {
+                (Column::Address, true) => 9,
                 _ => col.floor(),
             };
             (col, widest.max(floor))
@@ -163,7 +162,8 @@ fn widths(groups: &[Group], columns: &[Column], host_only: bool) -> Vec<(Column,
 }
 
 /// The table's shape in a window `width` columns wide: every column when they fit; otherwise columns go in a
-/// fixed order (wakes, cpu, for, last woke by), then the ports are cut to the host's port. Nothing wraps.
+/// fixed order (wakes, cpu, for, last woke by), then each address's zone gives way (`db…:5432`), and last the memory,
+/// so that an address is never cut. Nothing wraps.
 #[must_use]
 pub fn shape(groups: &[Group], width: usize) -> Shape {
     let fits = |cols: &[(Column, usize)]| MARGIN + cols.iter().map(|c| c.1).sum::<usize>() <= width;
@@ -173,7 +173,7 @@ pub fn shape(groups: &[Group], width: usize) -> Shape {
         if fits(&columns) {
             return Shape {
                 columns,
-                host_only: false,
+                narrow: false,
             };
         }
         shown.retain(|c| *c != gone);
@@ -182,11 +182,16 @@ pub fn shape(groups: &[Group], width: usize) -> Shape {
     if fits(&columns) {
         return Shape {
             columns,
-            host_only: false,
+            narrow: false,
         };
     }
+    columns = widths(groups, &shown, true);
+    if !fits(&columns) {
+        shown.retain(|c| *c != Column::Mem);
+        columns = widths(groups, &shown, true);
+    }
     Shape {
-        columns: widths(groups, &shown, true),
-        host_only: true,
+        columns,
+        narrow: true,
     }
 }

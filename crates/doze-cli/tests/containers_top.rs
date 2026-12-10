@@ -189,7 +189,7 @@ fn frame(top: &Top, name: &str) {
 fn walk_the_screens(top: &mut Top, engine: &FakeEngine) {
     top.press(b"d");
     until("d opens the details", || {
-        top.shows("localhost:5432 held while asleep") && top.shows("7 times since created")
+        top.shows("localhost:5432 no .doze name") && top.shows("7 times since created")
     });
     frame(top, "details");
     top.press(b"\x1b");

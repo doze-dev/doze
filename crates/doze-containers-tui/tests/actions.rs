@@ -38,7 +38,7 @@ fn board_12_stop_keeps_the_row_in_place() {
     assert!(!run.asked[0].wakes());
     assert_eq!(
         row(&run, "happy_kare"),
-        "   ● happy_kare     stopping…   0.0%   9 MB      8080→80      -      -                    2m"
+        "   ● happy_kare     stopping…   9 MB      localhost:8080                 -                    2m"
     );
     // The mark turns while it stops; a second x asks for nothing more.
     assert_eq!(run.model.tick_after_ms(), 100);
@@ -53,7 +53,7 @@ fn board_12_stop_keeps_the_row_in_place() {
     assert_eq!(
         after.lines().nth(at),
         Some(
-            "   ○ happy_kare     exited (0)  -      -         8080→80      -      -                    0s"
+            "   ○ happy_kare     exited (0)  -         localhost:8080                 -                    0s"
         ),
         "the same row, with its new word"
     );
@@ -175,9 +175,9 @@ fn board_13_a_failed_wake_in_the_header() {
  dzc   ✗ failed at boot · the data folder is not on an APFS disk                              0.1.0
  ~/.doze/containers/data is on \"Backup\" (exFAT)
 
-     NAME           STATE       CPU    MEM       PORTS        WAKES  LAST WOKE BY         FOR
+     NAME           STATE       MEM       ADDRESS                       LAST WOKE BY         FOR
  shop · compose
-   · shop-db-1      asleep      -      [64 MB]   5432→5432    7      a connection 702 ms  6h
+   · shop-db-1      asleep      [64 MB]   db.shop.containers.doze:5432  a connection 702 ms  6h
 
  r try again  l logs  d details  x stop  L engine log  / filter  : go to  ? keys  q quit",
     );
@@ -287,8 +287,8 @@ fn board_14_the_keys() {
     assert_eq!(run.asked.last(), Some(&Cmd::SleepEngine { force: true }));
 }
 
-/// Board tui-14: at 80 columns the table gives up columns in a fixed order (wakes, cpu, for), the line of counts
-/// its disk figure, and nothing wraps; narrower still, the ports become the host's port.
+/// Board tui-14: at 80 columns the table gives up columns in a fixed order (wakes, cpu, for, last woke by), the counts
+/// its disk figure, and nothing wraps; narrower still, each address's zone gives way (`db…:5432`), then the memory.
 #[test]
 fn board_14_eighty_columns() {
     let run = opened();
@@ -298,16 +298,16 @@ fn board_14_eighty_columns() {
  dzc   ● awake 41m · VM 1.1 GB                                            0.1.0
  3 awake · 1 asleep · 1 stopped     memory 187 MB
 
-     NAME           STATE       MEM       PORTS        LAST WOKE BY
+     NAME           STATE       MEM       ADDRESS
  shop · compose
-   ● shop-api-1     awake       60 MB     8081→8080    -
-   · shop-db-1      asleep      [64 MB]   5432→5432    a connection 702 ms
-   ● shop-web-1     awake       118 MB    3000→3000    -
+   ● shop-api-1     awake       60 MB     api.shop.containers.doze:8080
+   · shop-db-1      asleep      [64 MB]   db.shop.containers.doze:5432
+   ● shop-web-1     awake       118 MB    web.shop.containers.doze
  on their own
-   ✗ build-tmp      exited (1)  -         -            -
-   ● happy_kare     awake       9 MB      8080→80      -
+   ✗ build-tmp      exited (1)  -         -
+   ● happy_kare     awake       9 MB      localhost:8080
 
- ⏎ open port  l logs  s shell  d details  x stop  : go to  ? keys  q quit",
+ ⏎ how to connect  l logs  s shell  d details  x stop  : go to  ? keys  q quit",
     );
     run.assert_screen(
         48,
@@ -315,16 +315,16 @@ fn board_14_eighty_columns() {
  dzc   ● awake 41m · VM 1.1 GB            0.1.0
  3 awake · 1 asleep · 1 stopped
 
-     NAME           STATE       MEM       PORTS
+     NAME           STATE       ADDRESS
  shop · compose
-   ● shop-api-1     awake       60 MB     8081
-   · shop-db-1      asleep      [64 MB]   5432
-   ● shop-web-1     awake       118 MB    3000
+   ● shop-api-1     awake       api…:8080
+   · shop-db-1      asleep      db…:5432
+   ● shop-web-1     awake       web…
  on their own
-   ✗ build-tmp      exited (1)  -         -
-   ● happy_kare     awake       9 MB      8080
+   ✗ build-tmp      exited (1)  -
+   ● happy_kare     awake       :8080
 
- ⏎ open port  l logs  s shell  x stop  q quit",
+ ⏎ how to connect  l logs  s shell  x stop  q qu",
     );
 }
 
@@ -383,8 +383,9 @@ fn x_clears_the_exited_after_naming_them() {
     assert!(!run.text(100, 13).contains("clear"));
 }
 
-/// Names first: a named container opens and copies by its name, and the keys say the name; the port goes along only
-/// for the edge to use when nothing holds doze's front door. `c` asks the engine for nothing.
+/// The address as every surface says it (docs/containers/addresses.md): a web server opens and copies by its name,
+/// with its scheme, and with its published port only while nothing holds doze's front door; a database is reached at
+/// its own port, and ⏎ says how to connect instead of opening a browser. `c` asks the engine for nothing.
 #[test]
 fn a_named_container_opens_and_copies_by_its_name() {
     let web = container(
@@ -393,22 +394,54 @@ fn a_named_container_opens_and_copies_by_its_name() {
         &[(8080, 80)],
         json!({"names": [{"host": "web.containers.doze", "port": 80, "https": false}]}),
     );
-    let mut run = Run::opened(awake(), vec![web]);
+    let mut db = container(
+        "db",
+        "running",
+        &[],
+        json!({"names": [{"host": "db.containers.doze", "ports": [5432]}]}),
+    );
+    db.image = "postgres:17".into();
+    let mut run = Run::opened(awake(), vec![web.clone(), db.clone()]);
+    run.model.fronted = true;
     run.asked.clear();
+    run.keys("j");
     assert!(
         run.text(100, 8).contains("⏎ open web.containers.doze"),
         "{}",
         run.text(100, 8)
     );
+    let at = |c, fronted| doze_containers_view::address::of(c, fronted).unwrap();
     let address = doze_containers_tui::Address {
         container: "web".into(),
-        name: Some("web.containers.doze".into()),
-        https: false,
-        port: Some(8080),
+        at: at(&web, true),
+        connect: None,
     };
+    assert_eq!(address.at.copy, "http://web.containers.doze");
     run.keys("c");
     assert_eq!(run.asked, [Cmd::Copy(address.clone())]);
     assert!(!run.asked.iter().any(Cmd::wakes));
     run.keys("\n");
     assert_eq!(run.asked.last(), Some(&Cmd::Open(address)));
+    // Nothing holds the front door: the name takes its published port.
+    run.model.fronted = false;
+    run.keys("c");
+    assert!(
+        matches!(run.asked.last(), Some(Cmd::Copy(a)) if a.at.copy == "http://web.containers.doze:8080")
+    );
+    run.model.fronted = true;
+    run.keys("k");
+    let text = run.text(100, 8);
+    assert!(
+        text.contains("db.containers.doze:5432") && text.contains("⏎ how to connect"),
+        "{text}"
+    );
+    run.keys("\n");
+    assert_eq!(
+        run.asked.last(),
+        Some(&Cmd::Open(doze_containers_tui::Address {
+            container: "db".into(),
+            at: at(&db, true),
+            connect: Some("psql -h db.containers.doze -p 5432 -U postgres".into()),
+        }))
+    );
 }

@@ -50,6 +50,8 @@ pub fn others(home: &Path) -> Vec<Other> {
             !host.starts_with('_')
                 && !e.owner.is_empty()
                 && e.owner != "doze"
+                // The containers engine's names are Home's Containers section's, with their addresses there.
+                && e.owner != "doze-containers"
                 && (host.as_str() == "doze" || host.ends_with(".doze"))
                 && !e.target.is_empty()
                 && alive(e)
@@ -132,6 +134,7 @@ mod tests {
             r#"{{"_format":{{"pid":{me},"owner":"doze","format":2}},
                "aws.harbour.doze":{{"ip":"127.0.0.2","pid":{me},"owner":"doze-aws","target":"127.0.0.2:4566"}},
                "api.shop.doze":{{"ip":"127.0.0.3","pid":{me},"owner":"doze","target":"127.0.0.3:8080"}},
+               "api.shop.containers.doze":{{"ip":"198.19.0.9","pid":{me},"owner":"doze-containers","target":"198.19.0.9:65535"}},
                "dead.doze":{{"pid":999999999,"owner":"doze-kafka","target":"127.0.0.4:9092"}}}}"#
         );
         std::fs::write(dir.path().join("names.json"), json).unwrap();

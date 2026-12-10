@@ -23,6 +23,7 @@
 //!   `doze containers`), so each "fix:" and "Next:" names the command the person can run.
 
 pub mod activation;
+pub mod address;
 pub mod commands;
 pub mod container;
 pub mod context;

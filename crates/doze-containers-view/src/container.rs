@@ -95,27 +95,6 @@ pub fn ports(c: &ContainerView) -> Vec<Port> {
         .collect()
 }
 
-/// Where it is reached: its `.doze` name when it has one (a stack's container, or one the engine named for its
-/// published ports, `web.containers.doze`), else its published ports (`8080→80`).
-#[must_use]
-pub fn address(c: &ContainerView) -> String {
-    if let Some(h) = &c.hostname {
-        return h.clone();
-    }
-    let ps: Vec<String> = ports(c)
-        .iter()
-        .map(|p| match p.host {
-            Some(h) => format!("{h}→{}", p.container),
-            None => format!("→{}", p.container),
-        })
-        .collect();
-    if ps.is_empty() {
-        "-".into()
-    } else {
-        ps.join(", ")
-    }
-}
-
 /// What a container holds, or held.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Memory {
@@ -184,7 +163,8 @@ pub struct Row {
     pub tone: Tone,
     /// The image as it was named.
     pub image: String,
-    /// Ports, or its name in a stack.
+    /// How it is reached (`db.containers.doze:5432`, `web.containers.doze`, `+1` for each other port), `-` when
+    /// nothing on this machine reaches it ([`crate::address`]).
     pub address: String,
     /// What it holds or held.
     pub memory: Memory,
@@ -197,13 +177,13 @@ pub struct Row {
 
 /// The list's column titles, in [`Row::cells`]' order.
 pub const HEADER: [&str; 8] = [
-    "", "NAME", "STATE", "IMAGE", "ADDRESS", "MEM", "FOR", "PROJECT",
+    "", "NAME", "STATE", "IMAGE", "ADDRESS", "MEM", "FOR", "PART OF",
 ];
 
 impl Row {
-    /// The row of `c`, as of `now_ms`.
+    /// The row of `c`, as of `now_ms`; `fronted`: a doze program holds the front door here.
     #[must_use]
-    pub fn of(c: &ContainerView, now_ms: u64) -> Row {
+    pub fn of(c: &ContainerView, now_ms: u64, fronted: bool) -> Row {
         let mark = mark(c);
         Row {
             mark,
@@ -211,7 +191,7 @@ impl Row {
             state: crate::ending::state(c),
             tone: mark.tone,
             image: c.image.clone(),
-            address: address(c),
+            address: crate::address::cell(crate::address::of(c, fronted).as_ref()),
             memory: Memory::of(c),
             age: age(c, now_ms),
             project: GroupKind::of(c).tag(),

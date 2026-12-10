@@ -61,9 +61,15 @@ fn tab() -> Vec<ContainerView> {
     ]
 }
 
+/// The person's home, with the front door held.
+const AT_HOME: crate::home::At<'static> = crate::home::At {
+    home: Some("/Users/you"),
+    fronted: true,
+};
+
 #[test]
 fn the_tab_groups_projects_then_stacks_then_the_rest_and_says_why_each_is_so() {
-    let got = groups(&tab(), None, false, NOW, Some("/Users/you"));
+    let got = groups(&tab(), None, false, NOW, AT_HOME);
     let heads: Vec<(&str, &str)> = got
         .iter()
         .map(|g| (g.title.as_str(), g.sub.as_str()))
@@ -111,7 +117,16 @@ fn the_tab_groups_projects_then_stacks_then_the_rest_and_says_why_each_is_so() {
         summary(&tab()).plain(),
         "4 awake · 1 asleep · 1 stopped · 196 MB"
     );
-    let all = groups(&tab(), None, true, NOW, None);
+    let all = groups(
+        &tab(),
+        None,
+        true,
+        NOW,
+        crate::home::At {
+            home: None,
+            fronted: true,
+        },
+    );
     assert_eq!(all[2].rows.len(), 2);
     assert!(!all[2].rows[1].on, "a stopped container's switch is off");
     assert_eq!(all[2].rows[1].reason, None, "it ended well: nothing to add");
@@ -164,7 +179,17 @@ fn a_sleeping_container_says_what_wakes_it_or_that_nothing_can() {
     );
     let two = publish(pg, 5433);
     assert_eq!(
-        groups(&[two], None, false, NOW, None)[0].rows[0]
+        groups(
+            &[two],
+            None,
+            false,
+            NOW,
+            crate::home::At {
+                home: None,
+                fronted: true
+            }
+        )[0]
+        .rows[0]
             .row
             .address,
         "localhost:5432 +1"

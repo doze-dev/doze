@@ -2,9 +2,8 @@
 //! label, a note, and the terminal's way of doing the same, typed through the front door in use (`doze containers
 //! logs blog-db-1` in the app; `dzc …` alone).
 
-use crate::container::{self, GroupKind};
+use crate::container::GroupKind;
 use crate::format::{count, seconds};
-use crate::home;
 use crate::invocation::Invocation;
 use doze_containers_proto::control::{ContainerPhase, ContainerView, EngineView, VmPhase};
 
@@ -23,7 +22,7 @@ pub enum What {
     Stop,
     /// Open its page's Shell tab.
     Shell,
-    /// Copy this address.
+    /// Copy this: the address as shown, a web address with its scheme.
     CopyAddress(String),
     /// `engine.wake`.
     WakeEngine,
@@ -53,7 +52,7 @@ pub struct Command {
 /// `container · blog · asleep`: what it is, where it belongs, how it is.
 #[must_use]
 pub fn about(c: &ContainerView) -> String {
-    let state = container::Row::of(c, 0).state;
+    let state = crate::ending::state(c);
     match GroupKind::of(c) {
         GroupKind::OnTheirOwn => format!("container · {state}"),
         GroupKind::Compose(n) | GroupKind::Stack(n) => format!("container · {n} · {state}"),
@@ -110,12 +109,14 @@ fn power(c: &ContainerView, engine: Option<&EngineView>, inv: &Invocation) -> Co
     }
 }
 
-/// The commands of one container, the likeliest first; `inv` is how the terminal's command is typed.
+/// The commands of one container, the likeliest first; `inv` is how the terminal's command is typed, `fronted`: a doze
+/// program holds the front door here.
 #[must_use]
 pub fn of_container(
     c: &ContainerView,
     engine: Option<&EngineView>,
     inv: &Invocation,
+    fronted: bool,
 ) -> Vec<Command> {
     let name = &c.name;
     let cmd = |what, glyph, label: String, note: String, cli: String| {
@@ -143,16 +144,12 @@ pub fn of_container(
             inv.cmd(&format!("exec -it {name} sh")),
         ));
     }
-    let address = match &c.hostname {
-        Some(h) => Some(h.clone()),
-        None => home::local(c).into_iter().next(),
-    };
-    if let Some(a) = address {
+    if let Some(a) = crate::address::of(c, fronted) {
         out.push(cmd(
-            What::CopyAddress(a.clone()),
+            What::CopyAddress(a.copy.clone()),
             "⎘",
             format!("Copy the address of {name}"),
-            a,
+            a.shown,
             String::new(),
         ));
     }
@@ -230,6 +227,7 @@ mod tests {
     #[test]
     fn a_sleeping_container_answers_the_verbs_a_module_does_with_its_own_commands() {
         let mut db = container("blog-db-1", ContainerPhase::Asleep);
+        db.image = "postgres:17".into();
         db.request
             .labels
             .insert(COMPOSE_PROJECT.into(), "blog".into());
@@ -240,10 +238,11 @@ mod tests {
             protocol: Protocol::Tcp,
         });
         let e = engine("asleep", 0);
-        let got: Vec<(String, String, String)> = of_container(&db, Some(&e), &Invocation::DOZE)
-            .into_iter()
-            .map(|c| (c.label, c.note, c.cli))
-            .collect();
+        let got: Vec<(String, String, String)> =
+            of_container(&db, Some(&e), &Invocation::DOZE, true)
+                .into_iter()
+                .map(|c| (c.label, c.note, c.cli))
+                .collect();
         let want = [
             (
                 "Wake blog-db-1",
@@ -272,7 +271,7 @@ mod tests {
     #[test]
     fn an_awake_one_can_be_stopped_and_a_stopped_one_started() {
         let up = container("happy_kare", ContainerPhase::Running);
-        let got = of_container(&up, None, &Invocation::DZC);
+        let got = of_container(&up, None, &Invocation::DZC, true);
         assert_eq!(got[0].what, What::Stop);
         assert_eq!(got[1].note, "container · awake");
         assert_eq!(
@@ -280,7 +279,7 @@ mod tests {
             "a shell in an awake container wakes nothing"
         );
         let down = container("job", ContainerPhase::Exited);
-        let got = of_container(&down, None, &Invocation::DZC);
+        let got = of_container(&down, None, &Invocation::DZC, true);
         assert_eq!(
             (got[0].what.clone(), got[0].label.as_str()),
             (What::Start, "Start job")

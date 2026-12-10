@@ -66,6 +66,7 @@ pub(crate) fn db(slept_ago_ms: u64) -> ContainerView {
         &[(5432, 5432)],
         json!({
             "project": "shop", "image": "postgres:17", "sleep": {"rule": "after", "idle_secs": 300},
+            "names": [{"host": "db.shop.containers.doze", "ports": [5432]}],
             "slept_at_ms": NOW - slept_ago_ms, "last_memory_bytes": 64 << 20, "wakes": 7,
             "last_wake": {"cause": "published port 5432", "took_ms": 702, "at_ms": NOW - slept_ago_ms - 5 * MIN},
         }),
@@ -88,13 +89,15 @@ pub(crate) fn containers() -> Vec<ContainerView> {
             "shop-web-1",
             "running",
             &[(3000, 3000)],
-            json!({"project": "shop", "image": "node:22-alpine"}),
+            json!({"project": "shop", "image": "node:22-alpine",
+                "names": [{"host": "web.shop.containers.doze", "port": 3000, "ports": [3000]}]}),
         ),
         container(
             "shop-api-1",
             "running",
             &[(8081, 8080)],
-            json!({"project": "shop"}),
+            json!({"project": "shop", "image": "acme/api:1",
+                "names": [{"host": "api.shop.containers.doze", "ports": [8080]}]}),
         ),
         db(125 * MIN),
         container(
@@ -173,6 +176,8 @@ impl Run {
         // The boards are drawn on an arm64 machine, whatever machine runs the tests: an image built for another
         // architecture is marked, and which one that is must not depend on the host.
         model.arch = "arm64".into();
+        // The Doze app holds the front door, as on most machines: a web container is its name alone.
+        model.fronted = true;
         Run {
             model,
             asked: Vec::new(),

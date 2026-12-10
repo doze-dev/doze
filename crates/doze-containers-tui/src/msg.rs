@@ -94,17 +94,15 @@ pub enum Msg {
     Lost(String),
 }
 
-/// A container's address, as opening or copying it needs it.
+/// A container's address, as opening or copying it needs it (docs/containers/addresses.md).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Address {
-    /// The container's name, for a refusal's words.
+    /// The container's name.
     pub container: String,
-    /// Its `.doze` name, if it has one.
-    pub name: Option<String>,
-    /// Whether its web port speaks only TLS.
-    pub https: bool,
-    /// A published host port, for when nothing holds the front door.
-    pub port: Option<u16>,
+    /// How it is reached: what is shown, what is copied and opened.
+    pub at: doze_containers_view::address::Address,
+    /// How to connect to it when it is not a web server (`psql -h db.containers.doze -p 5432 -U postgres`).
+    pub connect: Option<String>,
 }
 
 /// Something the model asks the edge to do. Only the ones [`Cmd::wakes`] names wake anything, and only a key (or
@@ -119,9 +117,10 @@ pub enum Cmd {
     WakeEngine,
     /// `container.start` of a sleeping container (its id): the person pressed ⏎ on it.
     Start(String),
-    /// Open a container by its `.doze` name (or `http://localhost:<port>` without one) with the system's opener.
+    /// Open a web container's address with the system's opener; for anything else, say how to connect.
     Open(Address),
-    /// Put a container's address on the clipboard of the terminal (OSC 52), as `Open` would open it.
+    /// Put a container's address on the clipboard of the terminal (OSC 52), as it is shown (a web one with its
+    /// scheme).
     Copy(Address),
     /// Read container `id`'s kept log and follow it (`container.logs`: wakes nothing). `framed` says its
     /// output comes in frames.

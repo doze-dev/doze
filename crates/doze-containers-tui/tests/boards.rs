@@ -28,16 +28,16 @@ fn board_01_the_live_view() {
  dzc   ● awake 41m · VM 1.1 GB                                                                0.1.0
  3 awake · 1 asleep · 1 stopped     memory 187 MB     disk 14 GB (5.7 GB reclaimable)
 
-     NAME           STATE       CPU    MEM       PORTS        WAKES  LAST WOKE BY         FOR
+     NAME           STATE       MEM       ADDRESS                        LAST WOKE BY         FOR
  shop · compose
-   ● shop-api-1     awake       0.4%   60 MB     8081→8080    -      -                    41m
-   · shop-db-1      asleep      -      [64 MB]   5432→5432    7      a connection 702 ms  2h5m
-   ● shop-web-1     awake       2.1%   118 MB    3000→3000    -      -                    41m
+   ● shop-api-1     awake       60 MB     api.shop.containers.doze:8080  -                    41m
+   · shop-db-1      asleep      [64 MB]   db.shop.containers.doze:5432   a connection 702 ms  2h5m
+   ● shop-web-1     awake       118 MB    web.shop.containers.doze       -                    41m
  on their own
-   ✗ build-tmp      exited (1)  -      -         -            -      -                    3h
-   ● happy_kare     awake       0.0%   9 MB      8080→80      -      -                    2m
+   ✗ build-tmp      exited (1)  -         -                              -                    3h
+   ● happy_kare     awake       9 MB      localhost:8080                 -                    2m
 
- ⏎ open port  l logs  s shell  d details  x stop  / filter  : go to  ? keys  q quit",
+ ⏎ how to connect  l logs  s shell  d details  x stop  / filter  : go to  ? keys  q quit",
     );
     // Opening read stored state and asked for nothing: looking never wakes the engine.
     assert_eq!(run.asked, []);
@@ -112,11 +112,11 @@ fn board_02_opened_while_the_engine_sleeps() {
  dzc   · asleep 3h12m · 7.9 MB                                                                0.1.0
  0 awake · 1 asleep · 1 stopped     wakes in about 0.4 s on this Mac
 
-     NAME           STATE       CPU    MEM       PORTS        WAKES  LAST WOKE BY         FOR
+     NAME           STATE       MEM       ADDRESS                       LAST WOKE BY         FOR
  shop · compose
-   · shop-db-1      asleep      -      [64 MB]   5432→5432    7      a connection 702 ms  6h
+   · shop-db-1      asleep      [64 MB]   db.shop.containers.doze:5432  a connection 702 ms  6h
  on their own
-   ✗ build-tmp      exited (1)  -      -         -            -      -                    9h
+   ✗ build-tmp      exited (1)  -         -                             -                    9h
 
 
  w wake the engine  ⏎ wake shop-db-1  l logs  s shell (wakes it)  d details  x stop  ? keys  q quit",
@@ -335,9 +335,9 @@ fn board_04_filter_and_sort() {
  dzc   ● awake 41m · VM 1.1 GB                                                                0.1.0
  /asleep shop▏                                                                  1 of 5 · esc clears
 
-     NAME           STATE       CPU    MEM       PORTS        WAKES  LAST WOKE BY         FOR
+     NAME           STATE       MEM       ADDRESS                       LAST WOKE BY         FOR
  shop · compose
-   · shop-db-1      asleep      -      [64 MB]   5432→5432    7      a connection 702 ms  2h5m
+   · shop-db-1      asleep      [64 MB]   db.shop.containers.doze:5432  a connection 702 ms  2h5m
 
  ⏎ wake shop-db-1  l logs  s shell (wakes it)  d details  x stop  / filter  : go to  ? keys  q quit",
     );

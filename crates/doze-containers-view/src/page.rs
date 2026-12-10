@@ -2,9 +2,9 @@
 //! state card, Vitals, and the Shell tab's two commands. Everything is from the engine's container view, its
 //! volumes and its images; nothing is offered that the engine has no operation for (no Pin awake, no Sleep now).
 
+use crate::address;
 use crate::container::{self, Memory};
 use crate::format::{ago, bytes, count, held, seconds, span};
-use crate::home;
 use crate::invocation::{Invocation, Os};
 use crate::list;
 use crate::text::Mark;
@@ -54,6 +54,9 @@ pub struct Fact {
     pub note: String,
     /// Whether the value is something to copy (an address, a name).
     pub mono: bool,
+    /// What Copy puts on the clipboard when it is not the value: a web address with its scheme
+    /// (`http://web.containers.doze`). Empty: the value.
+    pub copy: String,
 }
 
 fn fact(k: &'static str, v: impl Into<String>, note: impl Into<String>, mono: bool) -> Fact {
@@ -62,6 +65,7 @@ fn fact(k: &'static str, v: impl Into<String>, note: impl Into<String>, mono: bo
         v: v.into(),
         note: note.into(),
         mono,
+        copy: String::new(),
     }
 }
 
@@ -87,7 +91,7 @@ pub struct Page {
     pub sub: String,
     /// The head's buttons.
     pub verbs: Vec<Verb>,
-    /// Reach it.
+    /// Reach it: Address, Also at, Published, Connect, From containers, Volume.
     pub reach: Vec<Fact>,
     /// What Open in the browser opens, for a container whose web port the engine found: its name, with its port only
     /// when nothing holds doze's front door. `None`: nothing a browser opens.
@@ -153,20 +157,39 @@ fn sub(c: &ContainerView, now_ms: u64) -> String {
     parts.join(" · ")
 }
 
-fn reach(c: &ContainerView, volumes: &[VolumeView]) -> Vec<Fact> {
-    let mut out = Vec::new();
-    let held = if c.phase == ContainerPhase::Asleep {
-        "held while asleep"
-    } else {
-        ""
+/// How it is reached (`docs/containers/addresses.md`): its address first, then its other ports at the name, its
+/// published ports as mappings, and how to connect to what is not a web server.
+fn addresses(c: &ContainerView, fronted: bool) -> Vec<Fact> {
+    let Some(a) = address::of(c, fronted) else {
+        return vec![fact(
+            "Address",
+            "-",
+            "no .doze name and no published port: nothing on this machine reaches it",
+            false,
+        )];
     };
-    // Its name first: what every surface says it by.
-    if let Some(name) = crate::names::name_of(c) {
-        out.push(fact("Name", name, held, true));
+    let mut note: Vec<&str> = a.note.into_iter().collect();
+    if c.phase == ContainerPhase::Asleep {
+        note.push("held while asleep: a connection wakes it");
     }
-    for a in home::local(c) {
-        out.push(fact("Address", a, held, true));
+    let mut out = vec![Fact {
+        copy: a.copy.clone(),
+        ..fact("Address", a.shown.clone(), note.join(" · "), true)
+    }];
+    out.extend(a.more.iter().map(|m| fact("Also at", m.clone(), "", true)));
+    out.extend(
+        address::published(c)
+            .into_iter()
+            .map(|p| fact("Published", p, "this Mac's port → the container's", true)),
+    );
+    if let Some(line) = address::connect(c, &a) {
+        out.push(fact("Connect", line, "", true));
     }
+    out
+}
+
+fn reach(c: &ContainerView, volumes: &[VolumeView], fronted: bool) -> Vec<Fact> {
+    let mut out = addresses(c, fronted);
     if let NetworkMode::Named(network) = &c.request.network_mode {
         let host = c
             .request
@@ -222,8 +245,8 @@ fn sentence(c: &ContainerView, a: &About<'_>) -> String {
                 ));
             }
             s.push('.');
-            if !home::local(c).is_empty() {
-                s.push_str(&format!(" A connection to its port wakes it{}.", usually(a)));
+            if address::of(c, a.fronted).is_some() {
+                s.push_str(&format!(" A connection to its address wakes it{}.", usually(a)));
             }
             s
         }
@@ -352,7 +375,8 @@ fn shell(c: &ContainerView, a: &About<'_>) -> Vec<Command> {
 /// The page of `c`.
 #[must_use]
 pub fn page(c: &ContainerView, a: &About<'_>) -> Page {
-    let row = container::Row::of(c, a.now_ms);
+    let row = container::Row::of(c, a.now_ms, a.fronted);
+    let open = address::of(c, a.fronted).filter(|x| x.web).map(|x| x.copy);
     let card = match c.phase {
         ContainerPhase::Exited | ContainerPhase::Created => "Stopped".to_owned(),
         phase => capital(container::state_word(phase)),
@@ -363,8 +387,8 @@ pub fn page(c: &ContainerView, a: &About<'_>) -> Page {
         state: row.state,
         sub: sub(c, a.now_ms),
         verbs: verbs(c),
-        reach: reach(c, a.volumes),
-        open: crate::names::web_url(c, a.fronted),
+        reach: reach(c, a.volumes, a.fronted),
+        open,
         card,
         sentence: sentence(c, a),
         sleep: sleep_facts(c, a),

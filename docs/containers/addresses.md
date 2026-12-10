@@ -1,0 +1,85 @@
+# How a container is reached, as every surface says it
+
+Every surface that shows a container says how to reach it the same way, from one place in the code
+(`doze-containers-view`'s `address` module). This page is the rule; the code and its tests hold to it.
+
+## The address
+
+A container's address is its `.doze` name, with the port a person would type after it.
+
+| The container | Its address | Why |
+|---|---|---|
+| A web server (nginx; the engine found its web port, or it serves 80 or 443) | `web.containers.doze` | http and https by name go through doze's front door, which finds the web port: no port to type |
+| Anything else (postgres, redis, mysql, mongo, an API on 3000) | `db.containers.doze:5432` | the container's **own** port, the one its image is known by: 5432, 6379, 3306, 27017. Never 80 |
+| A Compose service | `api.shop.containers.doze:8080` | the same rules |
+| A stack's container | `mail.post.doze` | the stack fronts its block's port as http through the front door, by the stack's name. The port the engine publishes for it is the stack's plumbing on 127.0.0.1, picked at random: never shown, not even under Published. With the stack's names off, `-` (its address is the stack's own 127.0.0.1 port, which the engine does not know) |
+| No name (names are off for it, or doze is not installed) | `localhost:15432` | the published host port, the only way in; said as "no .doze name" where there is room |
+| No name and nothing published | `-` | nothing on this Mac reaches it |
+
+Every port in the address answers at the name. The engine listens at the name on each TCP port the container
+exposes (its image's `EXPOSE`, `--expose`) or publishes, except 80 and 443, which are the front door's (decision
+0023 in doze-containers, amended 9 Dec). `nc -z db.containers.doze 5432` with no `-p` is the e2e's check 8d.
+
+A container with several ports shows one, its primary: a published one first (the person asked for it), else the
+lowest it exposes. The rest are listed where there is room (`+1` in a table, each on its own line on a page, all in
+JSON).
+
+Which container is a web server is not guessed from its port number (an API on 3000 is reached at `:3000` until the
+front door has found it serves http). It is web when the engine found or was told its web port
+(`names[].port`), when it serves 80 or 443, or when its image is a known web server (nginx, httpd, caddy, traefik). A
+known database is never web, whatever port it has.
+
+**When nothing holds the front door** (no Doze app open and no stack up), http by name has nowhere to go. A web
+container's address is then its name with its published host port (`web.containers.doze:18480`, which the network
+still carries), else its name alone with that said beside it. Other containers are unchanged: their ports never
+needed the front door.
+
+## What is not the address
+
+- **A published port** is a door on this Mac, not the address. It is shown on its own, as `localhost:18480 → 80`
+  (this Mac's port, then the container's), under **Published**, never under an address heading. Lists leave it out;
+  the container's page, the live view's details and JSON have it.
+- **A port the engine picked** (`-p 80` with no host side) is never shown: it changes at every start.
+- **The front door's route port** (the high port a name's http route listens on) is the engine's plumbing: never
+  shown, not even on the names index page.
+
+## Headings and words
+
+- A column of addresses is headed **ADDRESS** (CLI, live view) or **Address** (pages). **PORTS** is not used: it held
+  names.
+- **Published** heads `localhost:18480 → 80` mappings and nothing else.
+- **Connect** heads a command that connects (`psql -h db.containers.doze -p 5432 -U postgres`); the live view's key for it is `⏎ how to connect`.
+- The list's last column is **PART OF** (`shop · compose`, `market · stack`): it held stacks as well as Compose projects under PROJECT.
+- Home's "Also on this machine" lists other doze programs' names; the containers engine's are in the Containers section with their addresses, not repeated there.
+
+## Every surface
+
+| Surface | What it shows |
+|---|---|
+| `doze containers` / `dzc ps` | ADDRESS: the address, `+N` for its other ports |
+| `--json` / `-o json` | `address` (as shown), `url` (web only, with its scheme), `addresses` (every port at the name), `published` (`{host, container, proto}`, fixed host ports only) |
+| Live view (`top`) | ADDRESS column, sorted as words; a narrow window first gives up other columns, then cuts the zone (`db…:5432`; a container with no name keeps `:15432`), then drops MEM, so an address is never cut mid-port; ⏎ on a web server opens it, on anything else says how to connect |
+| Live view, details | `address`, `also at` (each other port), `published`, `connect` rows; `c` and ⏎ say what they did on the second row |
+| `c` (copy) in the live view, Copy in the app, ⌘K "Copy the address" | exactly what is shown; a web address with its scheme (`http://web.containers.doze`) so it pastes into a browser |
+| `open` (CLI), ⏎ in the live view | web: the browser, at the URL. Anything else: no browser; prints the address and how to connect, fitting the image when known (`psql`, `redis-cli`, `valkey-cli`, `mysql`, `mongosh`), else `nc -vz host port` |
+| The app's Containers list and Home | the address |
+| The app's container page, Reach it | Address (copy), Also at, Published, Connect, From containers, Volume |
+| ⌘K | "Copy the address of db" copies the address; typing a port (`5432`) finds the container it belongs to |
+| The names index (`http://containers.doze`) | each name with its ports as addresses (`db.containers.doze:5432`), its http and https links; the route port left out |
+
+## Prior art
+
+- OrbStack names every container `name.orb.local` (`service.project.orb.local` for Compose); "port numbers are not
+  needed for web services", found at the first connection; "you can still use ports when referring to other
+  services, e.g. `database.stack.orb.local:5432` for Postgres". Its `orb.local` page links what runs.
+  (docs.orbstack.dev/docker/domains)
+- Kiri names every container `name.kiri.local` with a reverse proxy for http, and opens `http://web.kiri.local` after
+  `-p 8080:80`.
+- Docker's `PORTS` column holds `0.0.0.0:8080->80/tcp`: mappings, which is what the word means. doze keeps that
+  meaning for **Published** and does not use the word for names.
+
+## Not done
+
+- UDP by name (the network carries TCP): a UDP-only container shows its published host port.
+- An engine older than the one that reports `names[].ports` says only the ports in the request (`-p`, `--expose`);
+  an image's own `EXPOSE` (postgres's 5432 with no `-p`) is then unknown, and the address is the name alone.

@@ -1,5 +1,4 @@
-//! A container's address as the edge resolves it (its name, with its port only when nothing holds doze's front door
-//! here), and copying it to the terminal's clipboard with OSC 52: the terminal, not this program, holds the
+//! Whether doze's front door is held here, and copying a container's address to the terminal's clipboard with OSC 52: the terminal, not this program, holds the
 //! clipboard, so it works over ssh. Terminals that refuse OSC 52 (some ask first, or turn it off) copy nothing and
 //! say nothing; tmux passes it on only inside its own wrapping, which is added when `TMUX` is set.
 
@@ -9,16 +8,9 @@ use std::path::PathBuf;
 use crate::msg::Address;
 use doze_containers_view::names;
 
-/// The URL a container is opened and copied by, or why there is none.
-pub(super) fn url(a: &Address) -> Result<String, String> {
-    let fronted = front_door_held();
-    names::url_of(a.name.as_deref(), a.https, a.port, fronted)
-        .ok_or_else(|| names::nothing_to_open(&a.container, fronted))
-}
-
 /// Whether a doze program holds the front door here: the registry under the Doze home (`DOZE_HOME`, else `~/.doze`)
 /// names its holder.
-fn front_door_held() -> bool {
+pub(super) fn front_door_held() -> bool {
     let home = std::env::var_os("DOZE_HOME")
         .filter(|h| !h.is_empty())
         .map(PathBuf::from)
@@ -28,15 +20,16 @@ fn front_door_held() -> bool {
         .is_some_and(|v| v.get("_ingress").is_some())
 }
 
-/// Copies `a`'s URL to the terminal's clipboard; the words that say so, or why not.
+/// Copies `a` to the terminal's clipboard as it is shown (a web address with its scheme); the words that say so, or
+/// why not.
 pub(super) fn copy(a: &Address) -> Result<String, String> {
-    let url = url(a)?;
+    let url = &a.at.copy;
     let tmux = std::env::var_os("TMUX").is_some_and(|t| !t.is_empty());
     let mut out = std::io::stdout();
-    out.write_all(osc52(&url, tmux).as_bytes())
+    out.write_all(osc52(url, tmux).as_bytes())
         .and_then(|()| out.flush())
         .map_err(|e| format!("the terminal could not be written: {e}"))?;
-    Ok(names::copied(&url))
+    Ok(names::copied(url))
 }
 
 /// The OSC 52 sequence that sets the clipboard to `text`, wrapped for tmux when `tmux`.

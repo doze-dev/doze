@@ -192,8 +192,7 @@ fn details_screen(m: &Model, pane: Pane, down: usize, pen: &mut Pen<'_>) {
         images: &m.shelf.images,
         now_ms: m.now_ms,
         os: m.os,
-        // The details draw no address to open: the edge works that out when ⏎ or c asks (it reads the registry).
-        fronted: false,
+        fronted: m.fronted,
         inv: m.inv,
     };
     let d = details::details(c, &about);

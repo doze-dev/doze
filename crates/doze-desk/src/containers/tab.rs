@@ -136,7 +136,10 @@ pub fn containers(e: &EngineState, all: bool, now_ms: u64) -> ListPage {
         e.engine.as_ref(),
         all,
         now_ms,
-        home.as_deref(),
+        doze_containers_view::home::At {
+            home: home.as_deref(),
+            fronted: e.fronted,
+        },
     );
     let shown: usize = groups.iter().map(|g| g.rows.len()).sum();
     ListPage {
@@ -274,10 +277,11 @@ fn kvs(facts: &[page::Fact]) -> Vec<Kv> {
         .map(|f| Kv {
             k: f.k.to_owned(),
             v: f.v.clone(),
-            copy: if f.mono {
-                f.v.split(" → ").next().unwrap_or(&f.v).to_owned()
-            } else {
-                String::new()
+            // What Copy takes: a web address with its scheme, the host side of a published port, else the value.
+            copy: match (f.mono, f.copy.is_empty()) {
+                (true, false) => f.copy.clone(),
+                (true, true) => f.v.split(" → ").next().unwrap_or(&f.v).to_owned(),
+                (false, _) => String::new(),
             },
             mono: f.mono,
             dim: false,

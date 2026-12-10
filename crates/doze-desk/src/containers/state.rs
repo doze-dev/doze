@@ -54,6 +54,9 @@ pub struct EngineState {
     pub vm: super::vitals::VmSeries,
     /// When the pull last moved (the event's time): a finished pull's line goes a few seconds later.
     pub pull_at_ms: Option<u64>,
+    /// A doze program holds the front door here (the names registry says so, read with the lists): a web
+    /// container's name needs no port (docs/containers/addresses.md).
+    pub fronted: bool,
 }
 
 impl EngineState {

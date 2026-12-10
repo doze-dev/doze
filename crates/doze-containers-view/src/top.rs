@@ -1,11 +1,10 @@
 //! The live view (`top`): what its header, its line of counts, its table and its legend say. The terminal UI draws
 //! these and adds no word of its own, so the live view, the list and the app cannot disagree about a container.
 //!
-//! The table is the list's row ([`container::Row`]) with what only a live view has: CPU and memory from the
+//! The table is the list's row ([`crate::container::Row`]) with what only a live view has: CPU and memory from the
 //! `stats` stream, how often a container was woken and by what. A narrow window drops columns in one fixed order
 //! ([`shape`]) and never wraps.
 
-use crate::container;
 use crate::format::{bytes, seconds, span};
 use crate::invocation::{Invocation, Os};
 use crate::text::Line;
@@ -243,14 +242,12 @@ pub fn legend(
             ContainerPhase::Asleep if vm != Some(VmPhase::Failed) => {
                 keys.push(key("⏎", format!("wake {}", c.name)));
             }
-            // By name first: the port only for a container with no name.
-            ContainerPhase::Running | ContainerPhase::Dozing => {
-                if let Some(name) = crate::names::name_of(c) {
-                    keys.push(key("⏎", format!("open {name}")));
-                } else if container::ports(c).iter().any(|p| p.host.is_some()) {
-                    keys.push(key("⏎", "open port"));
-                }
-            }
+            // A web server opens in the browser; anything else says how to connect to it.
+            ContainerPhase::Running | ContainerPhase::Dozing => match crate::address::of(c, true) {
+                Some(a) if a.web => keys.push(key("⏎", format!("open {}", a.shown))),
+                Some(_) => keys.push(key("⏎", "how to connect")),
+                None => {}
+            },
             _ => {}
         }
     }

@@ -22,5 +22,6 @@ pub(crate) fn run(x: &mut Run<'_, '_>, all: bool) -> Outcome {
         engine,
         docker,
         inv: *x.inv,
+        fronted: super::open::front_door_held(x),
     }))
 }

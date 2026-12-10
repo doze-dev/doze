@@ -246,10 +246,15 @@ pub struct ContainerView {
 }
 
 /// One `.doze` name of a container.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NameView {
     /// The name (`web.containers.doze`).
     pub host: String,
+    /// The container's own TCP ports this name answers on, ascending: those it exposes (its image's `EXPOSE`,
+    /// `--expose`) and publishes, never the front door's 80 and 443 (`db.containers.doze:5432`, with no `-p`).
+    /// Empty for a label's name and from an engine that does not say (a client then has only the request's ports).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ports: Vec<u16>,
     /// The container port `http://<host>` goes to through the front door, once known: fixed by a label
     /// (`api.containers.doze@8080`, `dev.doze.http-port`) or found at the first connection. Absent while unknown.
     #[serde(default, skip_serializing_if = "Option::is_none")]

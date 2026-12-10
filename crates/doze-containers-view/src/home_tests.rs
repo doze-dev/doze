@@ -52,7 +52,14 @@ fn day() -> Vec<ContainerView> {
 
 #[test]
 fn a_compose_project_and_a_lone_container_each_read_as_a_stacks_row_does() {
-    let got = rows(&day(), NOW, Some("/Users/you"));
+    let got = rows(
+        &day(),
+        NOW,
+        At {
+            home: Some("/Users/you"),
+            fronted: true,
+        },
+    );
     assert_eq!(got.len(), 2, "the stack's container is the stack's");
     let b = &got[0];
     assert_eq!(
@@ -94,7 +101,14 @@ fn a_project_that_sleeps_says_what_it_held_and_that_use_wakes_it() {
         .iter()
         .map(|(name, mb)| blog(name, ContainerPhase::Asleep, 3000, mb * MB))
         .collect();
-    let got = rows(&all, NOW, None);
+    let got = rows(
+        &all,
+        NOW,
+        At {
+            home: None,
+            fronted: true,
+        },
+    );
     let b = &got[0];
     assert_eq!(b.running.plain(), ALL_ASLEEP);
     assert_eq!(b.running.0[0].tone, Tone::Cool);
@@ -112,7 +126,14 @@ fn a_project_that_sleeps_says_what_it_held_and_that_use_wakes_it() {
 fn a_stopped_container_is_not_asleep_and_a_failed_one_is_marked() {
     let mut gone = container("job", ContainerPhase::Exited);
     gone.exit_code = Some(1);
-    let got = rows(&[gone.clone()], NOW, None);
+    let got = rows(
+        &[gone.clone()],
+        NOW,
+        At {
+            home: None,
+            fronted: true,
+        },
+    );
     assert_eq!(got[0].running.plain(), "exited (1)");
     assert_eq!((got[0].mark.glyph, got[0].last.as_str()), ("✗", "never up"));
     assert_eq!(got[0].memory, "");
@@ -121,7 +142,16 @@ fn a_stopped_container_is_not_asleep_and_a_failed_one_is_marked() {
         blog("b", ContainerPhase::Exited, 2, 0),
     ];
     assert_eq!(
-        rows(&mixed, NOW, None)[0].running.plain(),
+        rows(
+            &mixed,
+            NOW,
+            At {
+                home: None,
+                fronted: true
+            }
+        )[0]
+        .running
+        .plain(),
         "1 asleep · 1 stopped"
     );
     // A port the engine picks has no fixed address to show.
@@ -132,7 +162,7 @@ fn a_stopped_container_is_not_asleep_and_a_failed_one_is_marked() {
         container_port: 80,
         protocol: Protocol::Tcp,
     });
-    assert!(local(&any).is_empty());
+    assert!(crate::address::of(&any, true).is_none());
 }
 
 /// Storyboard app-02 and app-03: the day-one card and the quiet line.

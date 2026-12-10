@@ -6,14 +6,22 @@ use crate::table;
 use doze_containers_client::control::{ContainerPhase, ContainerView, EngineView, Sleep};
 use doze_containers_view::container::{self, HEADER, Row, Under};
 use doze_containers_view::docker::Docker;
-use doze_containers_view::{Invocation, Os};
+use doze_containers_view::{Invocation, Os, address};
 use serde_json::{Value, json};
 
-/// One container as a `Container` document.
-pub(crate) fn container_doc(c: &ContainerView) -> Value {
-    let ports: Vec<Value> = container::ports(c)
+/// One container as a `Container` document; `fronted`: a doze program holds the front door here. `address` is what
+/// the list shows (docs/containers/addresses.md), `url` the web address with its scheme, `addresses` every port at
+/// its name, `published` each published port with a fixed host side (a port the engine picked is left out).
+pub(crate) fn container_doc(c: &ContainerView, fronted: bool) -> Value {
+    let published: Vec<Value> = container::ports(c)
         .iter()
+        .filter(|p| p.host.is_some())
         .map(|p| object(json!({"host": p.host, "container": p.container, "proto": p.proto})))
+        .collect();
+    let reached = address::of(c, fronted);
+    let addresses: Vec<String> = reached
+        .iter()
+        .flat_map(|a| std::iter::once(a.shown.clone()).chain(a.more.iter().cloned()))
         .collect();
     let sleep = match c.sleep {
         Sleep::Default => json!({"mode": "default"}),
@@ -33,7 +41,10 @@ pub(crate) fn container_doc(c: &ContainerView) -> Value {
             "health": c.health,
             "project": c.stack,
             "hostname": c.hostname,
-            "ports": ports,
+            "address": reached.as_ref().map(|a| a.shown.clone()),
+            "url": reached.as_ref().filter(|a| a.web).map(|a| a.copy.clone()),
+            "addresses": addresses,
+            "published": published,
             "sleep": sleep,
             "createdAt": rfc3339(c.created_ms),
             "startedAt": c.started_ms.map(rfc3339),
@@ -59,6 +70,8 @@ pub(crate) struct Listing {
     pub engine: Option<EngineView>,
     pub docker: Option<Docker>,
     pub inv: Invocation,
+    /// A doze program holds the front door here: a web container's name needs no port.
+    pub fronted: bool,
 }
 
 impl Render for Listing {
@@ -69,7 +82,7 @@ impl Render for Listing {
         let rows: Vec<_> = self
             .items
             .iter()
-            .map(|c| Row::of(c, self.now_ms).cells())
+            .map(|c| Row::of(c, self.now_ms, self.fronted).cells())
             .collect();
         format!("{}\n", table::draw(&HEADER, &rows, p))
     }
@@ -87,6 +100,11 @@ impl Render for Listing {
     }
 
     fn doc(&self) -> Value {
-        list(self.items.iter().map(container_doc).collect())
+        list(
+            self.items
+                .iter()
+                .map(|c| container_doc(c, self.fronted))
+                .collect(),
+        )
     }
 }
