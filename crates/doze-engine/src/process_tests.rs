@@ -251,3 +251,19 @@ fn a_chosen_variable_wins_over_dozes_and_an_inherited_one_does_not() {
         ]
     );
 }
+
+#[test]
+fn a_blocks_own_path_wins_over_the_login_shells() {
+    // The daemon adds the login shell's PATH (doze_os::shell_env) as an extra; a block that sets PATH keeps its own.
+    let extra = BTreeMap::from([
+        (
+            "PATH".to_string(),
+            "/Users/p/.proto/shims:/usr/bin".to_string(),
+        ),
+        ("PROTO_HOME".to_string(), "/Users/p/.proto".to_string()),
+    ]);
+    let mut env = BTreeMap::from([("PATH".to_string(), "/my/bin".to_string())]);
+    with_extra(&mut env, &extra);
+    assert_eq!(env["PATH"], "/my/bin");
+    assert_eq!(env["PROTO_HOME"], "/Users/p/.proto");
+}

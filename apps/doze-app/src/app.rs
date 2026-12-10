@@ -212,6 +212,11 @@ pub(crate) fn take(batch: &doze_desk::Batch, window: Option<WindowHandle<Root>>,
 /// Runs the app until it quits.
 pub(crate) fn run(mut a: cli::App) -> ExitCode {
     crate::handsoff::from_env();
+    // Started at login or from the Finder, the app has launchd's PATH: the login shell is asked once, off the main
+    // thread, before the first Up needs it (doze_os::shell_env).
+    let _ = std::thread::Builder::new()
+        .name("shell-env".into())
+        .spawn(doze_os::shell_env::once);
     // A hands-off run on the owner's home would hand its arguments to his running app, which would come forward.
     if crate::handsoff::on() && std::env::var_os("DOZE_HOME").is_none() {
         eprintln!("doze-app: a hands-off or scripted run needs its own DOZE_HOME");

@@ -100,6 +100,7 @@ pub fn parts(doctor: &Doctor, at: &DozeAt, version: &str) -> Vec<Part> {
         })
         .collect();
     out.push(app_part(at, version));
+    out.push(shell_part(doze_os::shell_env::known()));
     out
 }
 
@@ -140,6 +141,31 @@ pub fn attention_parts(
     out.push(part(app.section, &app.name, app.ok, &app.text, &app.fix));
     out
 }
+
+/// The row "apps get your shell's PATH": where the PATH that the app's stacks start with came from
+/// (`doze_os::shell_env`). The shell's answer is never waited for here: while it is coming the row says so.
+pub fn shell_part(found: Option<&doze_os::shell_env::Found>) -> Part {
+    let mut p = Part {
+        section: "app",
+        name: SHELL_PART.into(),
+        ok: true,
+        ..Part::default()
+    };
+    match found {
+        None => p.text = "asking your login shell for its PATH…".into(),
+        Some(f) => {
+            p.attention = !f.ok();
+            p.text = f.said();
+            if let Some(path) = f.vars().get("PATH") {
+                p.more.push(format!("PATH={path}"));
+            }
+        }
+    }
+    p
+}
+
+/// The name of [`shell_part`]'s row.
+pub const SHELL_PART: &str = "apps get your shell's PATH";
 
 fn app_part(at: &DozeAt, version: &str) -> Part {
     let mut p = Part {

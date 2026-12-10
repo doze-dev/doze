@@ -132,7 +132,8 @@ const CONFIG_LOOK: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// Runs `doze --json <args>` in `dir`, for its envelope. The app's own marker is not passed on.
 pub(crate) fn run(doze: &Path, dir: &Path, args: &[&str]) -> Option<String> {
-    let out = Command::new(doze)
+    let mut cmd = Command::new(doze);
+    let out = doze_os::shell_env::give(&mut cmd)
         .arg("--json")
         .args(args)
         .current_dir(dir)

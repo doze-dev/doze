@@ -67,6 +67,10 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, verbose: bool, repair: bool) -
     let found = project::find(&ctx.cwd, mode.config.as_deref());
     checks.extend(config(found.as_ref()));
     checks.push(registry(ctx));
+    checks.extend(shell_path(
+        ctx.var(doze_os::shell_env::NOTE_ENV).as_deref(),
+        || ctx.host.shell_env(),
+    ));
     let m = machine::machine(ctx);
     // A missing part is missing, in a project or not (owner, 2026-12-09): Go called it a warning outside a project,
     // and the app then showed a machine that was not set up as one that only wanted a look.
@@ -118,6 +122,30 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, verbose: bool, repair: bool) -
         view: View::Doctor(Report::new(checks)),
         problem,
     })
+}
+
+/// Whether the apps and tasks the Doze app starts get the person's `PATH`: what the app found, when it ran this doctor
+/// (`note`, so the shell is not asked on every look), else the login shell asked now (`look`, never in a test).
+fn shell_path(
+    note: Option<&str>,
+    look: impl FnOnce() -> Option<doze_os::shell_env::Found>,
+) -> Option<Check> {
+    let (state, said) = match note {
+        Some(n) => match n.split_once(": ") {
+            Some(("ok", said)) => (State::Ok, said.to_owned()),
+            Some((_, said)) => (State::Warn, said.to_owned()),
+            None => (State::Warn, n.to_owned()),
+        },
+        None => {
+            let found = look()?;
+            let state = if found.ok() { State::Ok } else { State::Warn };
+            (
+                state,
+                format!("apps the Doze app starts get PATH {}", found.said()),
+            )
+        }
+    };
+    Some(Check::new("shell PATH", state, said))
 }
 
 /// State folders an older doze named another way (#186) whose project now has another slug: said, never moved (the
@@ -379,3 +407,7 @@ impl Report {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "doctor_shell_tests.rs"]
+mod shell_tests;

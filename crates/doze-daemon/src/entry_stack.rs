@@ -38,7 +38,7 @@ pub(super) fn stack(
     };
     let wiring = doze_config::stack::Wiring {
         planner: &planner,
-        extra_env: crate::ca_env::ca_env(cfg),
+        extra_env: extra_env(cfg),
         fetch: catalog.service_downloads(),
     };
     let stack = doze_config::stack::to_stack(cfg, &wiring);
@@ -49,4 +49,20 @@ pub(super) fn stack(
         .into_inner()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     (stack, modules, containers)
+}
+
+/// What every process the stack starts gets on top of the daemon's environment: the doze authority's variables, and,
+/// when the daemon was started without a person's `PATH` (by the app at login), the login shell's `PATH` and tool
+/// variables (`doze_os::shell_env`). A block's own `env` wins over both (`doze_engine::process::with_extra`).
+fn extra_env(cfg: &doze_config::Config) -> BTreeMap<String, String> {
+    static SAID: std::sync::Once = std::sync::Once::new();
+    let found = doze_os::shell_env::once();
+    SAID.call_once(|| {
+        if !matches!(found, doze_os::shell_env::Found::Inherited) {
+            super::running::say(&format!("doze daemon: PATH {}", found.said()));
+        }
+    });
+    let mut env = found.vars().clone();
+    env.extend(crate::ca_env::ca_env(cfg));
+    env
 }

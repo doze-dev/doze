@@ -86,6 +86,12 @@ pub trait Host {
             "nothing is run here",
         ))
     }
+    /// What the Doze app's stacks would get as their `PATH` when the app runs without a person's (started at login):
+    /// the login shell asked now (`doze_os::shell_env::look`). `None` asks nothing: a test's host, whose doctor says
+    /// nothing of it.
+    fn shell_env(&self) -> Option<doze_os::shell_env::Found> {
+        None
+    }
     /// The folders an installed Doze.app is looked for in: on a Mac `~/Applications` and `/Applications`.
     fn applications(&self) -> Vec<PathBuf> {
         if !crate::platform::os_arch().starts_with("darwin") {

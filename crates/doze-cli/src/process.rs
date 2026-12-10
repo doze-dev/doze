@@ -27,6 +27,10 @@ impl Host for Process {
         true
     }
 
+    fn shell_env(&self) -> Option<doze_os::shell_env::Found> {
+        Some(doze_os::shell_env::look(true))
+    }
+
     fn env_lookup(&self) -> doze_hcl::funcs::EnvLookup {
         crate::ctx::process_env()
     }

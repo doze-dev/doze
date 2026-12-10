@@ -28,6 +28,8 @@ pub(crate) fn run(s: Shot) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    // Settings › Machine's PATH row shows what the shell answered, not that it is still being asked.
+    let _ = doze_os::shell_env::once();
     // A port held for the shot: a port clash names this process as its holder.
     let _held = s
         .hold
