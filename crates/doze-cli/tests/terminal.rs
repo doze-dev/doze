@@ -199,14 +199,26 @@ fn read_commands_answer_within_the_budget() {
         // virus scanner) and swings with the runner: on windows-11-arm `doze version` took 13 to 20 ms on green runs
         // and 85.7 ms on one where every test that starts processes ran 3 to 18 times slower (CI run 48076242426).
         // There the budget holds what doze adds on top of starting a process.
-        let (took, what) = if cfg!(windows) {
-            (over, "over a process that does nothing")
+        //
+        // Subtracting the start is not enough when the runner is loaded: starting doze then costs more as well (a
+        // larger binary to map and scan), so what it adds grows with the load. On PR #299's windows-11-arm run
+        // (48391872821) the process that does nothing took 131 ms, about seven times its usual, and doze 158.9 ms more
+        // than that. So on Windows the room over the start is the budget or twice the start, whichever is more: on a
+        // calm runner (a start under 30 ms) it is the budget as it was, and on a loaded one doze may take three times
+        // what doing nothing takes. That still fails a doze that does real work before answering: 60 ms of it on a
+        // calm runner, or a slowdown out of proportion to the machine's on a loaded one.
+        let (took, room, what) = if cfg!(windows) {
+            (
+                over,
+                budget.max(base * 2),
+                "over a process that does nothing",
+            )
         } else {
-            (median, "")
+            (median, budget, "")
         };
         assert!(
-            took < budget,
-            "doze {} took {took:?} {what}, over {budget:?}",
+            took < room,
+            "doze {} took {took:?} {what}, over {room:?} (budget {budget:?}; doing nothing took {base:?})",
             args.join(" ")
         );
     }

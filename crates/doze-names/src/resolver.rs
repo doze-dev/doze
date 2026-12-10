@@ -93,9 +93,16 @@ impl Resolver {
     }
 
     /// Ends like a `kill -9`: the socket closes with the task, and nothing is written (the holder record stays).
+    ///
+    /// Returns once the task has ended, as a killed process's sockets are closed by the time it is seen gone. An
+    /// abort alone only asks: the task drops its socket when a worker next polls it, and a resolver started at once
+    /// on the same address found it still bound and, on Linux, waited `standby::RETRY` (2 s), the whole of the
+    /// prefer table's window (3 to 4 in 30 runs in a Linux VM, the holder's task ending a millisecond after the new
+    /// bind failed).
     #[cfg(all(test, unix))]
-    pub(crate) fn kill(self) {
+    pub(crate) async fn kill(self) {
         self.task.abort();
+        let _ = self.task.await;
     }
 
     /// Stops serving and releases the socket, letting a peer take over.
@@ -126,6 +133,7 @@ async fn run(cfg: ResolverConfig, mut stop: watch::Receiver<bool>, bound: watch:
         match UdpSocket::bind(&cfg.addr).await {
             Ok(sock) => {
                 yielded = false;
+                standby.held();
                 if netd == Netd::Up {
                     not_answering(&cfg);
                 }
@@ -164,6 +172,9 @@ async fn run(cfg: ResolverConfig, mut stop: watch::Receiver<bool>, bound: watch:
             Err(e) if netd == Netd::Up && e.kind() == std::io::ErrorKind::AddrInUse => {
                 stand_back(&cfg, &mut yielded, &mut announced, &mut standby);
             }
+            // Nothing says who holds it: likely a socket let go a moment ago (a peer's, or this program's own), so
+            // try again soon before naming a stranger.
+            Err(e) if !announced && unclaimed(&cfg, &e) && standby.doubt() => {}
             Err(e) if !announced => {
                 (yielded, announced) = (false, true);
                 (cfg.log)(why_not(&cfg, &e));
@@ -232,6 +243,16 @@ pub(crate) async fn handback(prefer: Option<&Prefer>, standby: &mut Standby) {
             return;
         }
     }
+}
+
+/// The bind failed for want of the address and no doze peer is recorded holding it.
+fn unclaimed(cfg: &ResolverConfig, e: &std::io::Error) -> bool {
+    e.kind() == std::io::ErrorKind::AddrInUse
+        && cfg
+            .registry
+            .as_ref()
+            .and_then(Registry::resolver_holder)
+            .is_none()
 }
 
 /// Why this process is not serving, naming who is when the registry knows.
@@ -307,9 +328,15 @@ fn asked_from_here(ip: IpAddr) -> bool {
 /// handed out and this function released is the next one it hands to someone else's `bind(":0")`: a test asking the
 /// resolver from an ephemeral client socket could take the very port the resolver was about to bind, and the
 /// take-over test failed that way under a parallel run.
+///
+/// The port is found with a socket bound and closed here, so no process this one starts may be started while that
+/// socket is open: see [`apart_from_free_ports`].
 pub fn free_udp_addr() -> std::io::Result<SocketAddr> {
     static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let seed = std::process::id().wrapping_mul(7919);
+    let _apart = FINDING_PORTS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     for _ in 0..512 {
         let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let port =
@@ -319,6 +346,25 @@ pub fn free_udp_addr() -> std::io::Result<SocketAddr> {
         }
     }
     std::net::UdpSocket::bind("127.0.0.1:0")?.local_addr()
+}
+
+/// Held while [`free_udp_addr`] has a socket open.
+static FINDING_PORTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Runs `start` (a test starting a process) while no [`free_udp_addr`] has a socket open.
+///
+/// macOS has no `SOCK_CLOEXEC`: Rust makes a socket and marks it close-on-exec in a second call, so a process started
+/// from another thread between the two keeps the socket, still bound after this process closes its copy. A `sleep`
+/// a test started (or the `ps` that reads its start) took the port that way, and the resolver meant to bind it found
+/// it held by something other than doze and stood by for `standby::STANDBY` (10 s): the prefer table's "not settled
+/// within 2s (netd false, daemon false)" on macOS CI (run 48391365941). On a loaded Mac 11 of 15 runs of the table
+/// failed so, and 1 of 75 once the tests started their processes through here (the product's own `ps`, in
+/// `Prefer::check`, is not). Linux makes the socket close-on-exec in one call, and Windows makes it not inheritable.
+pub fn apart_from_free_ports<T>(start: impl FnOnce() -> T) -> T {
+    let _apart = FINDING_PORTS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    start()
 }
 
 #[cfg(test)]

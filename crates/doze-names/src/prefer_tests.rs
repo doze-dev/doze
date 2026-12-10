@@ -10,8 +10,11 @@ use std::process::{Child, Command};
 pub(crate) struct FakeProcess(Child);
 
 impl FakeProcess {
+    /// Started apart from [`crate::resolver::free_udp_addr`]'s socket, which it would otherwise keep (macOS).
     pub(crate) fn start() -> FakeProcess {
-        FakeProcess(Command::new("sleep").arg("300").spawn().unwrap())
+        crate::resolver::apart_from_free_ports(|| {
+            FakeProcess(Command::new("sleep").arg("300").spawn().unwrap())
+        })
     }
 
     pub(crate) fn pid(&self) -> u32 {
@@ -30,8 +33,9 @@ const ADDR: &str = "127.0.0.1:5323";
 
 /// Writes `file` as the daemon `pid` would, its start as the system says it (or `start` when given).
 pub(crate) fn record(file: &Path, pid: u32, addr: &str, start: Option<u64>) {
+    // On macOS the start is read with a `ps`, started apart from a free port's socket as [`FakeProcess`] is.
     let start = start.unwrap_or_else(|| {
-        doze_os::process::started_at(pid)
+        crate::resolver::apart_from_free_ports(|| doze_os::process::started_at(pid))
             .unwrap()
             .duration_since(UNIX_EPOCH)
             .unwrap()
