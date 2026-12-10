@@ -10,6 +10,7 @@
 
 pub mod adopt;
 mod ask;
+pub mod filter;
 pub mod first_run;
 pub mod fixtures;
 mod home;

@@ -77,7 +77,7 @@ pub fn filter_rows(rows: Vec<Row>, query: &str) -> Vec<Row> {
     }
     let mut hits: Vec<(usize, usize, Row)> = Vec::new();
     for (i, mut r) in rows.into_iter().enumerate() {
-        if let Some(at) = words::fuzzy_match(query, &r.label) {
+        if let Some(at) = label_match(query, &r.label) {
             let score = words::fuzzy_score(&at);
             r.at = at;
             hits.push((score, i, r));
@@ -89,6 +89,20 @@ pub fn filter_rows(rows: Vec<Row>, query: &str) -> Vec<Row> {
     }
     hits.sort_by_key(|h| (h.0, h.1));
     hits.into_iter().map(|h| h.2).collect()
+}
+
+/// The label's characters a query matches: each word typed starts a word of the label, and a part of a name
+/// counts as a word (`db` finds `Logs of blog-db-1`, storyboard app-13), so a container or a service named
+/// `blog-db-1` is found by any of its parts. Whole words are tried first, so their ranking is unchanged.
+pub(crate) fn label_match(query: &str, label: &str) -> Option<Vec<usize>> {
+    words::fuzzy_match(query, label).or_else(|| {
+        // One character for one, so the matched positions are the label's own.
+        let parts: String = label
+            .chars()
+            .map(|c| if matches!(c, '-' | '_') { ' ' } else { c })
+            .collect();
+        words::fuzzy_match(query, &parts)
+    })
 }
 
 /// The query is a port (or its first digits) that the row publishes.

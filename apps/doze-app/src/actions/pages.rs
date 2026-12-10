@@ -47,4 +47,12 @@ pub(crate) const PAGES: &[Spec] = &[
     row!("Open what the cell names", "the service it needs", OpenService, ["enter"], Grid, None, false, true),
     row!("Open the row", "the service on the left", OpenRowService, ["o"], Grid, None, false, true),
     row!("Filter rows", "the services", FilterRows, ["/"], Grid, None, false, true),
+    // The Containers tab's rows are the stack List's rows (storyboard app-06), so they answer the List's keys.
+    row!("Container above", "move", MoveUp, ["up", "k"], Containers, None, false, true),
+    row!("Container below", "move", MoveDown, ["down", "j"], Containers, None, false, true),
+    row!("Filter", "the containers", FilterRows, ["/"], Containers, None, false, true),
+    row!("Open the container", "its page", OpenService, ["enter"], Containers, None, false, true),
+    row!("Start or stop", "its switch", ToggleService, ["space"], Containers, None, false, true),
+    row!("Its logs", "the selected container's", super::RowLogs, ["l"], Containers, None, false, true),
+    row!("Copy the address", "of the one selected", CopyAddress, ["y"], Containers, None, false, true),
 ];

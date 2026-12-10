@@ -69,6 +69,8 @@ pub(crate) enum Scope {
     Overview,
     /// The Grid view.
     Grid,
+    /// The Containers tab's list.
+    Containers,
     /// An instance's page.
     Instance,
     /// A logs page, or the logs tab.
@@ -99,6 +101,7 @@ impl Scope {
             Scope::Library => "In the Library",
             Scope::Overview => "On a stack's page",
             Scope::Grid => "In the Grid",
+            Scope::Containers => "On the Containers tab",
             Scope::Instance => "On a service's page",
             Scope::Logs => "In the logs",
             Scope::Console => "In a module's console",
@@ -126,6 +129,9 @@ impl Scope {
             // into a box there is text, not a verb (`s` would sleep the selected service).
             Scope::Overview if typed(key) => Some("Overview && !Input"),
             Scope::Overview => Some("Overview"),
+            // As a stack's page: a letter typed into the Filter box is text.
+            Scope::Containers if typed(key) => Some("Containers && !Input"),
+            Scope::Containers => Some("Containers"),
             Scope::Grid => Some("Grid"),
             Scope::Instance => Some("Instance && !Input"),
             Scope::Logs => Some("Logs && !Input"),
@@ -265,6 +271,7 @@ pub(crate) fn help() -> Vec<(Scope, Vec<&'static Spec>)> {
         Scope::Library,
         Scope::Overview,
         Scope::Grid,
+        Scope::Containers,
         Scope::Instance,
         Scope::Logs,
         Scope::Map,
