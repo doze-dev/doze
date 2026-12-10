@@ -198,7 +198,7 @@ fn the_table_follows_a_service_that_restarted() {
 fn a_new_connection_to_a_service_that_died_without_writing_is_refused() {
     // The service's process, as another process: it registers a port and is killed (nothing written). Started apart
     // from a free port's socket, which it would otherwise keep (macOS).
-    let mut child = crate::resolver::apart_from_free_ports(|| {
+    let mut child = crate::registry::tests::apart(|| {
         std::process::Command::new(if cfg!(windows) { "ping" } else { "sleep" })
             .args(if cfg!(windows) {
                 vec!["-n", "60", "127.0.0.1"]

@@ -27,13 +27,26 @@ pub(super) fn reg(home: &Path, owner: &str) -> Registry {
     r
 }
 
+/// Runs `start` (a test starting a process) apart from a free port's socket, where the resolver is built
+/// ([`crate::resolver::apart_from_free_ports`]); with `claim` alone no test opens one.
+pub(crate) fn apart<T>(start: impl FnOnce() -> T) -> T {
+    #[cfg(feature = "serve")]
+    {
+        crate::resolver::apart_from_free_ports(start)
+    }
+    #[cfg(not(feature = "serve"))]
+    {
+        start()
+    }
+}
+
 /// A living process that is not this one, killed when dropped.
 pub(super) struct Other(pub(super) Child);
 
 impl Other {
     pub(super) fn spawn() -> Other {
         // Apart from a free port's socket, which it would otherwise keep for its minute (macOS).
-        let child = crate::resolver::apart_from_free_ports(|| {
+        let child = apart(|| {
             if cfg!(windows) {
                 Command::new("ping")
                     .args(["-n", "60", "127.0.0.1"])
