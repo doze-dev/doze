@@ -136,6 +136,7 @@ jobs:
     env:
       VERSION: ${{ needs.plan.outputs.version }}
       DOZE_VERSION: ${{ needs.plan.outputs.version }}
+      DOZE_COMMIT: ${{ github.sha }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions-rust-lang/setup-rust-toolchain@v1
@@ -186,6 +187,7 @@ jobs:
     env:
       VERSION: ${{ needs.plan.outputs.version }}
       DOZE_VERSION: ${{ needs.plan.outputs.version }}
+      DOZE_COMMIT: ${{ github.sha }}
       HAS_CERT: ${{ secrets.MACOS_CERT_P12 != '' }}
       HAS_NOTARY: ${{ secrets.NOTARY_KEY_P8 != '' }}
     steps:
@@ -269,6 +271,7 @@ jobs:
     env:
       VERSION: ${{ needs.plan.outputs.version }}
       DOZE_VERSION: ${{ needs.plan.outputs.version }}
+      DOZE_COMMIT: ${{ github.sha }}
       ARCH: ${{ matrix.arch }}
       LINUX_APP: ${{ needs.plan.outputs.linux_app }}
       NFPM: "2.49.0"
