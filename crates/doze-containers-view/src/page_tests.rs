@@ -207,7 +207,7 @@ fn an_awake_and_a_stopped_container_offer_what_the_engine_can_do() {
     let p = page(&stack, &about(None, &[], &[]));
     assert!(p.sub.contains(" · stack market · "));
     assert_eq!(p.reach[0].v, "search.market.doze");
-    assert_eq!(p.sleep[0].v, "as the engine's setting says");
+    assert_eq!(p.sleep[0].v, "not by itself");
     // A container on its own that the engine named for its published ports: the name first, then the ports.
     let mut web = container("web", ContainerPhase::Running);
     web.hostname = Some("web.containers.doze".into());

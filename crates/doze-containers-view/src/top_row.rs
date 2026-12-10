@@ -47,7 +47,7 @@ impl Column {
             Column::Address => "ADDRESS",
             Column::Wakes => "WAKES",
             Column::WokeBy => "LAST WOKE BY",
-            Column::For => "FOR",
+            Column::For => "IN STATE",
         }
     }
 
@@ -61,7 +61,7 @@ impl Column {
             Column::Mem => 10,
             Column::Address => 13,
             Column::WokeBy => 21,
-            Column::For => 5,
+            Column::For => 10,
         }
     }
 

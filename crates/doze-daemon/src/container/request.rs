@@ -15,6 +15,10 @@ pub const STACK_LABEL: &str = "dev.doze.stack";
 pub const BLOCK_LABEL: &str = "dev.doze.block";
 /// The label holding the fingerprint of what it was made from.
 pub const SPEC_LABEL: &str = "dev.doze.spec";
+/// The label holding the port the stack serves the container on (its block's `port`): where a person reaches it on
+/// this machine with the stack's names off (`localhost:8025`), and the port at its name for a database
+/// (docs/containers/addresses.md). Left out of the fingerprint: adding it makes nothing again.
+pub(crate) const PORT_LABEL: &str = "dev.doze.port";
 /// The engine's label for trusting the doze root (doze-containers `engine/names.rs`).
 pub const TRUST_LABEL: &str = "dev.doze.ca";
 
@@ -70,7 +74,7 @@ impl Want {
             env: env(c),
             user: (!c.user.is_empty()).then(|| c.user.clone()),
             working_dir: (!c.workdir.is_empty()).then(|| c.workdir.clone()),
-            labels: labels(&stack, &i.name, c.trust_doze_ca),
+            labels: labels(&stack, &i.name, c.trust_doze_ca, i.port),
             mounts,
             platform: c.platform.parse().ok(),
             init: Some(c.init),
@@ -89,10 +93,11 @@ impl Want {
         }
     }
 
-    /// A hash of what it is made from: the image and the request (its own label left out).
+    /// A hash of what it is made from: the image and the request (its own label and the port label left out).
     pub fn fingerprint(&self) -> String {
         let mut r = self.request.clone();
         r.labels.remove(SPEC_LABEL);
+        r.labels.remove(PORT_LABEL);
         let mut h = Sha256::new();
         h.update(format!("{}\n{:?}\n{r:?}", self.image, self.port));
         hex::encode(h.finalize())
@@ -128,13 +133,16 @@ fn env(c: &Container) -> Vec<String> {
     all.into_iter().map(|(k, v)| format!("{k}={v}")).collect()
 }
 
-fn labels(stack: &str, block: &str, trust: bool) -> BTreeMap<String, String> {
+fn labels(stack: &str, block: &str, trust: bool, port: u16) -> BTreeMap<String, String> {
     let mut l = BTreeMap::from([
         (STACK_LABEL.to_owned(), stack.to_owned()),
         (BLOCK_LABEL.to_owned(), block.to_owned()),
     ]);
     if trust {
         l.insert(TRUST_LABEL.to_owned(), "true".to_owned());
+    }
+    if port > 0 {
+        l.insert(PORT_LABEL.to_owned(), port.to_string());
     }
     l
 }

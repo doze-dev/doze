@@ -32,64 +32,7 @@ pub struct Address {
     pub note: Option<&'static str>,
 }
 
-/// What an image is known to be, by its name.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Kind {
-    /// A web server: http by name.
-    Web,
-    /// A database or cache with a client of its own, and that client's line.
-    Client(Client),
-    /// Not known.
-    Other,
-}
-
-/// A command-line client a known image is reached with.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Client {
-    Psql,
-    Mysql,
-    RedisCli,
-    ValkeyCli,
-    Mongosh,
-}
-
-impl Client {
-    /// The line that connects to `host`:`port`.
-    #[must_use]
-    pub fn line(self, host: &str, port: u16) -> String {
-        match self {
-            Client::Psql => format!("psql -h {host} -p {port} -U postgres"),
-            Client::Mysql => format!("mysql -h {host} -P {port} -u root -p"),
-            Client::RedisCli => format!("redis-cli -h {host} -p {port}"),
-            Client::ValkeyCli => format!("valkey-cli -h {host} -p {port}"),
-            Client::Mongosh => format!("mongosh --host {host} --port {port}"),
-        }
-    }
-}
-
-/// What `image` is known to be: its repository's last part, without registry, tag or digest (`postgres:17`,
-/// `docker.io/library/redis`, `bitnami/postgresql@sha256:…`).
-#[must_use]
-pub fn kind(image: &str) -> Kind {
-    let name = image.split('@').next().unwrap_or(image);
-    let last = name.rsplit('/').next().unwrap_or(name);
-    let repo = last.split(':').next().unwrap_or(last).to_ascii_lowercase();
-    match repo.as_str() {
-        "nginx" | "httpd" | "caddy" | "traefik" | "apache" | "nginx-unprivileged" | "openresty" => {
-            Kind::Web
-        }
-        "postgres" | "postgresql" | "postgis" | "timescaledb" | "pgvector" => {
-            Kind::Client(Client::Psql)
-        }
-        "mysql" | "mariadb" | "percona" | "percona-server" => Kind::Client(Client::Mysql),
-        "redis" | "redis-stack-server" | "keydb" | "kvrocks" | "dragonfly" => {
-            Kind::Client(Client::RedisCli)
-        }
-        "valkey" => Kind::Client(Client::ValkeyCli),
-        "mongo" | "mongodb" | "mongodb-community-server" => Kind::Client(Client::Mongosh),
-        _ => Kind::Other,
-    }
-}
+pub use doze_runspec::known::{Client, Kind, kind};
 
 /// The container's own TCP ports its name answers on, ascending: what the engine says (`names[].ports`) and the
 /// request's (`--expose`, each published port's container side), never the front door's 80 and 443.
@@ -167,6 +110,8 @@ fn host_port(c: &ContainerView, want: &[u16]) -> Option<u16> {
 /// The labels a doze stack puts on the containers it makes (doze-daemon's `container::request`).
 const STACK_LABEL: &str = "dev.doze.stack";
 const BLOCK_LABEL: &str = "dev.doze.block";
+/// The port the stack serves it on (doze-daemon's `PORT_LABEL`); absent on a container made before the label.
+const PORT_LABEL: &str = "dev.doze.port";
 
 /// A stack's container and the name its stack fronts it by (`mail.post.doze`): the stack fronts its port as http
 /// through the front door, and the port it publishes is the stack's own plumbing on 127.0.0.1 (picked at random),
@@ -187,20 +132,51 @@ pub fn is_stacks(c: &ContainerView) -> bool {
     c.stack.is_some() || c.request.labels.contains_key(STACK_LABEL)
 }
 
-/// A stack's container: its stack's name while its stack fronts it (it has a port or a name the engine reports, and
-/// the front door is held), else
-/// nothing (names off: the stack's own port on 127.0.0.1, which the engine does not know).
+/// A stack's container: its stack's name, alone for http (the stack fronts it through the front door), with the
+/// stack's port for a known database or cache (served as TCP: `pg.shop.doze:5432`). With the front door not held
+/// (the stack's names off), the stack's port on this machine (`localhost:8025`) when its label says it, else nothing:
+/// the port the engine publishes is the stack's plumbing.
 fn stacks(c: &ContainerView, fronted: bool) -> Option<Address> {
-    let fronts = c.hostname.is_some() || !c.request.ports.is_empty();
-    let host = c.hostname.clone().or_else(|| of_stack(c))?;
-    (fronted && fronts).then(|| Address {
-        copy: format!("http://{host}"),
-        web: true,
-        at: None,
-        more: Vec::new(),
-        note: None,
-        shown: host,
+    let label = c
+        .request
+        .labels
+        .get(PORT_LABEL)
+        .and_then(|p| p.parse::<u16>().ok());
+    let port = label.or_else(|| container::ports(c).first().map(|p| p.container));
+    let web = !matches!(kind(&c.image), Kind::Client(_));
+    let named = c.hostname.clone().or_else(|| of_stack(c));
+    let host = match named {
+        Some(h) if fronted && (c.hostname.is_some() || port.is_some()) => h,
+        _ => return label.map(|p| at_port("localhost", p, web, Some(NO_NAME))),
+    };
+    Some(match (web, port) {
+        (false, Some(p)) => at_port(&host, p, false, None),
+        _ => Address {
+            copy: format!("http://{host}"),
+            web: true,
+            at: None,
+            more: Vec::new(),
+            note: None,
+            shown: host,
+        },
     })
+}
+
+/// The address `host`:`port`, copied with its scheme when it is web.
+fn at_port(host: &str, port: u16, web: bool, note: Option<&'static str>) -> Address {
+    let shown = format!("{host}:{port}");
+    Address {
+        copy: if web {
+            format!("http://{shown}")
+        } else {
+            shown.clone()
+        },
+        web,
+        at: (!web).then(|| (host.to_owned(), port)),
+        more: Vec::new(),
+        note,
+        shown,
+    }
 }
 
 /// How `c` is reached; `fronted`: a doze program holds the front door here (the Doze app, or a stack that is up).

@@ -189,12 +189,14 @@ pub(crate) fn fronted_one(
     let any =
         doze_module_proto::msg::instance::Address::Tcp(doze_engine::modules::ANY_LOOPBACK.into());
     let (listeners, default_port, main_backend) = if app {
+        let http = speaks_http(i);
         let main = doze_module_proto::msg::instance::Listener {
             name: doze_module_proto::network::MAIN.into(),
             port: 0,
-            http: true,
-            routes: vec!["@".into()],
-            tcp: false,
+            http,
+            // A database is reached at `name.stack.doze:port`, never through the front door as http.
+            routes: if http { vec!["@".into()] } else { Vec::new() },
+            tcp: !http,
         };
         (vec![main], 0, any)
     } else {
@@ -219,6 +221,13 @@ pub(crate) fn fronted_one(
         key: i.key.clone(),
         main_backend,
     })
+}
+
+/// Whether an app's port speaks http: a command's does; a container's does unless its image is a known database or
+/// cache (postgres, redis, mysql, mongo…), which the stack serves as TCP at its name and port (docs/containers/addresses.md).
+pub(crate) fn speaks_http(i: &Instance) -> bool {
+    !matches!(&i.spec, Spec::Container(c)
+        if matches!(doze_runspec::known::kind(&c.image), doze_runspec::known::Kind::Client(_)))
 }
 
 #[cfg(test)]

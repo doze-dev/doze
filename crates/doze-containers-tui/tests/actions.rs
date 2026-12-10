@@ -38,7 +38,7 @@ fn board_12_stop_keeps_the_row_in_place() {
     assert!(!run.asked[0].wakes());
     assert_eq!(
         row(&run, "happy_kare"),
-        "   ● happy_kare     stopping…   9 MB      localhost:8080                 -                    2m"
+        "   ● happy_kare     stopping…   9 MB      localhost:8080                 -"
     );
     // The mark turns while it stops; a second x asks for nothing more.
     assert_eq!(run.model.tick_after_ms(), 100);
@@ -52,9 +52,7 @@ fn board_12_stop_keeps_the_row_in_place() {
     let after = run.text(100, 13);
     assert_eq!(
         after.lines().nth(at),
-        Some(
-            "   ○ happy_kare     exited (0)  -         localhost:8080                 -                    0s"
-        ),
+        Some("   ○ happy_kare     exited (0)  -         localhost:8080                 -"),
         "the same row, with its new word"
     );
     assert!(
@@ -175,9 +173,9 @@ fn board_13_a_failed_wake_in_the_header() {
  dzc   ✗ failed at boot · the data folder is not on an APFS disk                              0.1.0
  ~/.doze/containers/data is on \"Backup\" (exFAT)
 
-     NAME           STATE       MEM       ADDRESS                       LAST WOKE BY         FOR
+     NAME           STATE       MEM       ADDRESS                       LAST WOKE BY
  shop · compose
-   · shop-db-1      asleep      [64 MB]   db.shop.containers.doze:5432  a connection 702 ms  6h
+   · shop-db-1      asleep      [64 MB]   db.shop.containers.doze:5432  a connection 702 ms
 
  r try again  l logs  d details  x stop  L engine log  / filter  : go to  ? keys  q quit",
     );
@@ -324,7 +322,7 @@ fn board_14_eighty_columns() {
    ✗ build-tmp      exited (1)  -
    ● happy_kare     awake       :8080
 
- ⏎ how to connect  l logs  s shell  x stop  q qu",
+ ⏎ how to connect  l logs  s shell  q quit",
     );
 }
 

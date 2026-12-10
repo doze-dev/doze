@@ -279,19 +279,19 @@ tty stderr:
 $ doze containers ps
 exit 0
 stdout:
-|       NAME       STATE    IMAGE            ADDRESS          MEM   FOR   PART OF
-|   ·   pg         asleep   postgres:17      localhost:5432   -     10m   -
-|   ●   web        awake    nginx:latest     localhost:8080   -     41m   -
-|   ●   shop-api   awake    node:22-alpine   -                -     41m   shop · stack
+|       NAME       STATE    IMAGE            ADDRESS          MEM   IN STATE   PART OF
+|   ·   pg         asleep   postgres:17      localhost:5432   -     10m        -
+|   ●   web        awake    nginx:latest     localhost:8080   -     41m        -
+|   ●   shop-api   awake    node:22-alpine   -                -     41m        shop · stack
 stderr:
 |   3 containers · 2 awake · 1 asleep
 |   1 stopped container not shown: doze containers -a
 tty exit 0
 tty stdout:
-|       ⟨1mNAME⟨0m       ⟨1mSTATE⟨0m    ⟨1mIMAGE⟨0m            ⟨1mADDRESS⟨0m          ⟨1mMEM⟨0m   ⟨1mFOR⟨0m   ⟨1mPART OF⟨0m
-|   ⟨2m·⟨0m   pg         ⟨2masleep⟨0m   postgres:17      localhost:5432   -     10m   -
-|   ⟨32m●⟨0m   web        ⟨32mawake⟨0m    nginx:latest     localhost:8080   -     41m   -
-|   ⟨32m●⟨0m   shop-api   ⟨32mawake⟨0m    node:22-alpine   -                -     41m   shop · stack
+|       ⟨1mNAME⟨0m       ⟨1mSTATE⟨0m    ⟨1mIMAGE⟨0m            ⟨1mADDRESS⟨0m          ⟨1mMEM⟨0m   ⟨1mIN STATE⟨0m   ⟨1mPART OF⟨0m
+|   ⟨2m·⟨0m   pg         ⟨2masleep⟨0m   postgres:17      localhost:5432   -     10m        -
+|   ⟨32m●⟨0m   web        ⟨32mawake⟨0m    nginx:latest     localhost:8080   -     41m        -
+|   ⟨32m●⟨0m   shop-api   ⟨32mawake⟨0m    node:22-alpine   -                -     41m        shop · stack
 tty stderr:
 |   3 containers · 2 awake · 1 asleep
 |   1 stopped container not shown: ⟨36mdoze containers -a⟨0m

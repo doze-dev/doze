@@ -217,13 +217,13 @@ fn a_narrow_window_drops_columns_in_a_fixed_order() {
         "ADDRESS",
         "WAKES",
         "LAST WOKE BY",
-        "FOR",
+        "IN STATE",
     ];
     assert_eq!(titles(120), (all_of_them.to_vec(), false));
-    // The widest state here is the view's `exited (1)`: every column takes 113 (the widest address is `db.shop.containers.doze:5432`).
-    assert_eq!(titles(113).0.len(), 8);
+    // The widest state here is the view's `exited (1)`: every column takes 117 (the widest address is `db.shop.containers.doze:5432`).
+    assert_eq!(titles(117).0.len(), 8);
     assert_eq!(
-        titles(112).0,
+        titles(116).0,
         [
             "NAME",
             "STATE",
@@ -231,15 +231,22 @@ fn a_narrow_window_drops_columns_in_a_fixed_order() {
             "MEM",
             "ADDRESS",
             "LAST WOKE BY",
-            "FOR"
+            "IN STATE"
         ]
     );
     assert_eq!(
-        titles(99).0,
-        ["NAME", "STATE", "MEM", "ADDRESS", "LAST WOKE BY", "FOR"]
+        titles(103).0,
+        [
+            "NAME",
+            "STATE",
+            "MEM",
+            "ADDRESS",
+            "LAST WOKE BY",
+            "IN STATE"
+        ]
     );
     assert_eq!(
-        titles(97).0,
+        titles(101).0,
         ["NAME", "STATE", "MEM", "ADDRESS", "LAST WOKE BY"]
     );
     assert_eq!(titles(77), (vec!["NAME", "STATE", "MEM", "ADDRESS"], false));

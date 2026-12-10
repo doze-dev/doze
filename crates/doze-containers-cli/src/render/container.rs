@@ -39,6 +39,9 @@ pub(crate) fn container_doc(c: &ContainerView, fronted: bool) -> Value {
             "dockerState": container::docker_state(c.phase),
             "exitCode": (c.phase == ContainerPhase::Exited).then_some(c.exit_code).flatten(),
             "health": c.health,
+            // What it is part of, a Compose project or a stack. `project` held the stack alone; it stays for one
+            // release for whatever reads it.
+            "partOf": part_of(c),
             "project": c.stack,
             "hostname": c.hostname,
             "address": reached.as_ref().map(|a| a.shown.clone()),
@@ -59,6 +62,15 @@ pub(crate) fn container_doc(c: &ContainerView, fronted: bool) -> Value {
             "wakes": c.wakes,
         })),
     )
+}
+
+/// `{"kind": "compose", "name": "shop"}`, `{"kind": "stack", …}`; nothing for a container on its own.
+fn part_of(c: &ContainerView) -> Option<Value> {
+    match container::GroupKind::of(c) {
+        container::GroupKind::OnTheirOwn => None,
+        container::GroupKind::Compose(name) => Some(json!({"kind": "compose", "name": name})),
+        container::GroupKind::Stack(name) => Some(json!({"kind": "stack", "name": name})),
+    }
 }
 
 /// The list.

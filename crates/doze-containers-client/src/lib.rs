@@ -12,6 +12,7 @@
 
 pub mod dirs;
 mod error;
+pub mod front_door;
 pub mod launchd;
 
 #[cfg(unix)]

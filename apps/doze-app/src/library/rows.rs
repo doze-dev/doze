@@ -37,7 +37,8 @@ pub(super) fn table(
 ) -> impl IntoElement {
     let (rows, first) = match section {
         Section::Stacks => (&v.lib.stacks, "Stack"),
-        Section::Containers => (&v.lib.containers, "Project"),
+        // A row is a Compose project or a container on its own: its name, not "Project".
+        Section::Containers => (&v.lib.containers, "Name"),
     };
     let head = |text: &str| heading(text, t.dim, ty::SEMIBOLD, 0.55).into_any_element();
     let header = cols(
@@ -53,13 +54,14 @@ pub(super) fn table(
         [
             div().into_any_element(),
             head(first),
-            head("Running"),
+            // What each row holds is its state (`2 awake · 1 asleep`, `asleep · wakes on use`), not what runs.
+            head("State"),
             head("Made of"),
             head("Addresses"),
             div()
                 .flex()
                 .justify_end()
-                .child(head("Last"))
+                .child(head("Up"))
                 .into_any_element(),
             div().into_any_element(),
         ],
