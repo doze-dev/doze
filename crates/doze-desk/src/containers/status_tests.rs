@@ -56,11 +56,15 @@ fn the_engine_and_the_count_come_from_what_the_engine_said() {
 }
 
 #[test]
-fn docker_is_calm_when_it_reaches_doze_and_amber_with_one_fix_otherwise() {
+fn docker_is_amber_only_when_it_points_at_another_engine() {
     let mut d = docker_facts();
     let said = docker(&d);
-    assert!(!said.calm);
-    assert_eq!(said.text, "docker is not pointed at Doze");
+    assert!(
+        said.calm,
+        "Doze runs containers itself: not pointed is no warning"
+    );
+    assert!(!docker_matters(&d), "and the line leaves it out");
+    assert_eq!(said.text, "docker is not pointed here; none is needed");
     assert_eq!(said.fix, Some(Fix::PointHere));
     assert_eq!(said.fix.unwrap().label(), "Show how");
     d.default_socket = DefaultSocket {
@@ -81,5 +85,9 @@ fn docker_is_calm_when_it_reaches_doze_and_amber_with_one_fix_otherwise() {
         }
     );
     d.cli = None;
-    assert_eq!(docker(&d).text, "no docker on your PATH (Doze brings none)");
+    assert_eq!(
+        docker(&d).text,
+        "none needed: doze containers run works without docker"
+    );
+    assert!(!docker_matters(&d));
 }

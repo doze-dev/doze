@@ -5,6 +5,7 @@
 
 use crate::container::{self, GroupKind};
 use crate::format::{bytes, count, held, span, tilde};
+use crate::invocation::Invocation;
 use crate::text::{Line, Mark};
 use doze_containers_proto::control::{ContainerPhase, ContainerView, EngineView, VmPhase};
 use doze_display::{Look, Tone};
@@ -242,8 +243,19 @@ pub fn made_of(items: &[ContainerView], stack: &str) -> Option<String> {
     (k > 0).then(|| count(k, "container", "containers"))
 }
 
-/// The command the day-one card offers to copy: one container, removed when it stops.
-pub const FIRST_COMMAND: &str = "docker run --rm -p 8080:80 nginx";
+/// The first container a person is offered to run, after the program (`dzc run …`, `doze containers run …`): one
+/// container, removed when it stops.
+pub const FIRST_RUN: &str = "run --rm -p 8080:80 nginx";
+
+/// The command the day-one card offers to copy, as typed through `inv`'s front door: nothing but Doze (or
+/// doze-containers) is needed for it.
+#[must_use]
+pub fn first_command(inv: &Invocation) -> String {
+    inv.cmd(FIRST_RUN)
+}
+
+/// [`first_command`] inside Doze, for the app's day-one card.
+pub const FIRST_COMMAND: &str = "doze containers run --rm -p 8080:80 nginx";
 
 /// What the engine costs while nothing runs: `the engine is asleep, 7.9 MB`. Without an engine that answers,
 /// only that it sleeps until used.
@@ -265,7 +277,7 @@ pub fn quiet(engine: Option<&EngineView>) -> String {
     format!("none yet · {}", resting(engine))
 }
 
-/// The sentence of the day-one card: `Any image, with the docker CLI you already have. The engine is asleep and
+/// The sentence of the day-one card: `Any image, with nothing else to install. The engine is asleep and
 /// costs 7.9 MB until you run one.`
 #[must_use]
 pub fn day_one(engine: Option<&EngineView>) -> String {
@@ -279,7 +291,7 @@ pub fn day_one(engine: Option<&EngineView>) -> String {
         },
         _ => "The engine sleeps until you run one.".to_owned(),
     };
-    format!("Any image, with the docker CLI you already have. {cost}")
+    format!("Any image, with nothing else to install. {cost}")
 }
 
 #[cfg(test)]

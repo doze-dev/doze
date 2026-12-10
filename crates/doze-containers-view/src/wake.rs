@@ -86,6 +86,10 @@ pub fn cause(
         "start" => return docker("start"),
         "attach" => return docker("attach"),
         "control: engine.wake" => return inv.cmd("wake"),
+        // The containers' own verbs, over the control protocol (`run`, `start`, `exec`).
+        "control: container.create" => return inv.cmd("run"),
+        "control: container.start" => return inv.cmd(&format!("start {}", who())),
+        "control: container.exec" => return inv.cmd(&format!("exec {}", who())),
         _ => {}
     }
     let Some(call) = what.strip_prefix("docker: ") else {
@@ -127,6 +131,13 @@ pub fn said(
         (Some("cli"), "control: engine.wake") | (None, _) => {
             cause(&w.cause, woken, containers, inv)
         }
+        // The command line's own container verbs: its command, as typed (`dzc start pg`, `dzc run`).
+        (Some("cli"), "start" | "exec" | "exec tty") => {
+            let verb = if what == "start" { "start" } else { "exec" };
+            let name = woken.map_or_else(String::new, |c| c.name.clone());
+            inv.cmd(format!("{verb} {name}").trim_end())
+        }
+        (Some("cli"), "attach") => inv.cmd("run"),
         (Some(client), "control: engine.wake" | "start" | "attach") => {
             crate::who::client(client, inv)
         }

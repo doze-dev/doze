@@ -82,9 +82,11 @@ fn the_status_line_says_how_docker_reaches_the_engine_and_who_has_the_default_so
     assert_eq!(d.pointed(), Pointed::Context);
 }
 
-/// Board cli-01: under an empty list, the docker line and the two ways to point it here.
+/// Board cli-01, as of the owner's call (2026-12-09): under an empty list, a container to run with this program
+/// alone, and one quiet line that a docker CLI here works too; nothing about docker when there is none, or when it
+/// already points here.
 #[test]
-fn an_empty_list_says_where_docker_is_and_how_to_point_it_here() {
+fn an_empty_list_says_what_to_run_and_that_docker_works_too() {
     let d = docker();
     assert_eq!(
         d.first_line(),
@@ -98,25 +100,26 @@ fn an_empty_list_says_where_docker_is_and_how_to_point_it_here() {
     assert_eq!(
         next,
         [
-            "Next: eval \"$(dzc shell-init)\"    this shell",
-            "      dzc default                 every tool on this Mac (one password)",
+            "Next: dzc run --rm -p 8080:80 nginx",
+            "      Docker's CLI works too: eval \"$(dzc shell-init)\"",
         ]
     );
-    // Pointed already: run something (board cli-02's last line).
     let mut pointed = docker();
     pointed.default_socket.holder = Holder::Doze;
     assert_eq!(
-        pointed.first_steps(Os::Linux, &Invocation::dzc())[0].plain(),
-        "Next: docker run --rm hello-world"
+        pointed.first_steps(Os::Linux, &Invocation::doze()).len(),
+        1,
+        "pointed already: nothing to say of docker"
     );
-    // No docker at all: how to get one.
     let mut none = docker();
     none.cli = None;
     none.install_cli = Some("brew install docker".into());
-    assert_eq!(none.first_line(), "none on your PATH (Doze brings none)");
     assert_eq!(
-        none.first_steps(Os::Mac, &Invocation::doze())[0].plain(),
-        "Next: brew install docker"
+        none.first_steps(Os::Mac, &Invocation::doze())
+            .iter()
+            .map(Line::plain)
+            .collect::<Vec<_>>(),
+        ["Next: doze containers run --rm -p 8080:80 nginx"]
     );
 }
 

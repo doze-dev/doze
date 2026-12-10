@@ -377,7 +377,7 @@ fn asleep_line(items: &[ContainerView], e: &EngineView) -> Line {
 }
 
 /// The lines under the list: the counts, the stopped ones left out, the engine while everything sleeps, the last
-/// wake while it is fresh; under an empty list, the engine, docker and what to do next.
+/// wake while it is fresh; under an empty list, the engine and what to do next.
 #[must_use]
 pub fn under(items: &[ContainerView], u: &Under<'_>) -> Vec<Line> {
     let mut out = Vec::new();
@@ -404,9 +404,6 @@ pub fn under(items: &[ContainerView], u: &Under<'_>) -> Vec<Line> {
     }
     if items.is_empty() && u.hidden == 0 {
         if let Some(d) = u.docker {
-            if d.cli.is_none() || d.pointed() == crate::docker::Pointed::No {
-                out.push(Line::new().dim("docker   ").text(d.first_line()));
-            }
             out.extend(d.first_steps(u.os, u.inv));
         }
         return out;

@@ -70,7 +70,7 @@ fn fact(k: &'static str, v: impl Into<String>, note: impl Into<String>, mono: bo
 pub struct Command {
     /// What it does: `Opens a shell in it.`
     pub says: String,
-    /// `docker exec -it blog-db-1 sh`.
+    /// `doze containers exec -it blog-db-1 sh`.
     pub line: String,
 }
 
@@ -121,6 +121,8 @@ pub struct About<'a> {
     pub os: Os,
     /// A doze program holds the front door here (the Doze app, or a stack that is up): a name needs no port.
     pub fronted: bool,
+    /// The front door the commands it offers are typed through (`doze containers` in the app, `dzc` alone).
+    pub inv: crate::invocation::Invocation,
 }
 
 fn verbs(c: &ContainerView) -> Vec<Verb> {
@@ -326,11 +328,11 @@ fn vitals(c: &ContainerView, images: &[ImageView]) -> Vec<Fact> {
 }
 
 fn shell(c: &ContainerView, a: &About<'_>) -> Vec<Command> {
-    let exec = format!("docker exec -it {} sh", c.name);
+    let exec = a.inv.cmd(&format!("exec -it {} sh", c.name));
     match c.phase {
         ContainerPhase::Created | ContainerPhase::Exited => vec![Command {
             says: "It is stopped, and a shell needs it running. Start it first.".to_owned(),
-            line: format!("docker start {}", c.name),
+            line: a.inv.cmd(&format!("start {}", c.name)),
         }],
         ContainerPhase::Asleep => vec![Command {
             says: format!(

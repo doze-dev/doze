@@ -321,3 +321,21 @@ fn a_pull_and_the_doctor_are_said_in_words() {
         "doze containers doctor"
     );
 }
+
+/// The containers' own verbs woke it: said as the command that was typed, through the door in use.
+#[test]
+fn a_wake_the_command_line_asked_for_is_its_own_command() {
+    let pg = crate::container::tests::container("pg", ContainerPhase::Running);
+    assert_eq!(
+        cause("control: container.create", None, &[], &DZC),
+        "dzc run"
+    );
+    let mut w = wake("start", 431, NOW);
+    w.client = Some("cli".into());
+    assert_eq!(
+        said_by(&w, &Invocation::DOZE, &pg),
+        "doze containers start pg"
+    );
+    w.cause = "attach".into();
+    assert_eq!(said_by(&w, &DZC, &pg), "dzc run");
+}

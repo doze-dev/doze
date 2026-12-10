@@ -7,7 +7,7 @@ use clap::Args;
 /// `run [flags] IMAGE [COMMAND…]`.
 #[derive(Debug, Args)]
 pub struct RunArgs {
-    /// Start it and print its name; do not wait for it
+    /// Start it in the background and say so; do not wait for it
     #[arg(short, long)]
     pub detach: bool,
     /// Keep standard input open and send it to the container

@@ -61,6 +61,7 @@ fn about<'a>(
         now_ms: NOW,
         os: Os::Mac,
         fronted: true,
+        inv: crate::invocation::Invocation::DOZE,
     }
 }
 
@@ -137,7 +138,7 @@ fn a_sleeping_containers_page_says_how_it_is_reached_and_what_wakes_it() {
         [Command {
             says: "Opens a shell in it. Running this wakes blog-db-1: usually 0.7 s on this Mac."
                 .into(),
-            line: "docker exec -it blog-db-1 sh".into()
+            line: "doze containers exec -it blog-db-1 sh".into()
         }]
     );
 }
@@ -175,7 +176,7 @@ fn an_awake_and_a_stopped_container_offer_what_the_engine_can_do() {
         p.sentence,
         "It exited with code 1. Nothing wakes a stopped container."
     );
-    assert_eq!(p.shell[0].line, "docker start blog-db-1");
+    assert_eq!(p.shell[0].line, "doze containers start blog-db-1");
     let mut stack = container("search", ContainerPhase::Running);
     stack.stack = Some("market".into());
     stack.hostname = Some("search.market.doze".into());

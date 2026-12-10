@@ -147,7 +147,7 @@ fn an_unused_side_is_one_quiet_line_that_says_what_the_engine_costs() {
     assert_eq!(quiet(Some(&e)), "none yet · the engine is asleep, 7.9 MB");
     assert_eq!(
         day_one(Some(&e)),
-        "Any image, with the docker CLI you already have. The engine is asleep and costs 7.9 MB until you run one."
+        "Any image, with nothing else to install. The engine is asleep and costs 7.9 MB until you run one."
     );
     e.vm = VmPhase::Awake;
     assert_eq!(quiet(Some(&e)), "none yet · the engine is awake");
@@ -156,5 +156,9 @@ fn an_unused_side_is_one_quiet_line_that_says_what_the_engine_costs() {
         "none yet · the engine sleeps until you run one"
     );
     assert!(day_one(None).ends_with("The engine sleeps until you run one."));
-    assert!(FIRST_COMMAND.starts_with("docker run --rm"));
+    assert_eq!(FIRST_COMMAND, first_command(&Invocation::DOZE));
+    assert_eq!(
+        first_command(&Invocation::DZC),
+        "dzc run --rm -p 8080:80 nginx"
+    );
 }

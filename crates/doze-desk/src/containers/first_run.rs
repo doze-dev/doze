@@ -203,7 +203,7 @@ mod tests {
     }
 
     #[test]
-    fn a_failed_step_waits_with_try_again_and_docker_elsewhere_shows_how() {
+    fn a_failed_step_waits_with_try_again_and_docker_not_pointed_is_no_failure() {
         let mut e = EngineState {
             reach: Reach::NoEngine,
             ..EngineState::default()
@@ -227,10 +227,11 @@ mod tests {
         assert_eq!(v[0].detail, "/x/doze");
         assert_eq!(v[1].state, State::Done);
         assert!(v[1].detail.contains("was not woken"), "{}", v[1].detail);
-        assert_eq!(v[2].state, State::Failed);
-        assert_eq!(v[2].detail, "docker is not pointed at Doze");
-        assert_eq!(v[2].offer, Some(Offer::ShowHow));
-        assert!(!finished(&v));
+        // Docker not pointed here is no failure: Doze runs containers itself (owner, 2026-12-09).
+        assert_eq!(v[2].state, State::Done);
+        assert_eq!(v[2].detail, "docker is not pointed here; none is needed");
+        assert_eq!(v[2].offer, None);
+        assert!(finished(&v), "nothing left that can be done");
     }
 
     #[test]

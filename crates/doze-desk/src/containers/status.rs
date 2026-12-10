@@ -105,6 +105,15 @@ fn running(e: &EngineState) -> String {
     super::vitals::counts(e)
 }
 
+/// Whether docker's side is worth the line at all: Doze runs containers itself (`doze containers run`), so a docker
+/// CLI that is missing, or here and pointed nowhere, is nothing to warn about (owner, 2026-12-09).
+#[must_use]
+pub fn docker_matters(d: &Docker) -> bool {
+    d.cli.is_some()
+        && (d.pointed() != Pointed::No
+            || !matches!(d.default_socket.holder, Holder::None | Holder::Doze))
+}
+
 /// Where docker points, in the line's words.
 #[must_use]
 pub fn docker(d: &Docker) -> DockerSaid {
@@ -119,12 +128,15 @@ pub fn docker(d: &Docker) -> DockerSaid {
         fix: Some(Fix::PointHere),
     };
     if d.cli.is_none() {
-        return amber("no docker on your PATH (Doze brings none)".to_owned());
+        return calm("none needed: doze containers run works without docker");
     }
     match d.pointed() {
         Pointed::Shell | Pointed::Context | Pointed::DefaultSocket => calm("docker → Doze"),
         Pointed::No => match d.default_socket.holder {
-            Holder::None | Holder::Doze => amber("docker is not pointed at Doze".to_owned()),
+            Holder::None | Holder::Doze => DockerSaid {
+                fix: Some(Fix::PointHere),
+                ..calm("docker is not pointed here; none is needed")
+            },
             h => amber(format!("docker points at {}", h.name())),
         },
     }
@@ -138,7 +150,7 @@ pub fn line(o: Own, e: &EngineState, d: Option<&Docker>, now_ms: u64) -> StatusL
         own: own(o),
         engine: engine(e, now_ms),
         running: running(e),
-        docker: d.filter(|_| answers).map(docker),
+        docker: d.filter(|d| answers && docker_matters(d)).map(docker),
     }
 }
 

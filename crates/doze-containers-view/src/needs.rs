@@ -37,11 +37,11 @@ impl Kind {
 /// What a person can do about an item. A surface draws each as a button, a key or a command.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
-    /// The container's output (`docker logs <name>`).
+    /// The container's output (`logs <name>`).
     Logs(String),
-    /// Stop the container (`docker stop <name>`).
+    /// Stop the container (`stop <name>`).
     Stop(String),
-    /// Start the container again, once the port is free (`docker start <name>`).
+    /// Start the container again, once the port is free (`start <name>`).
     Start(String),
     /// The engine's own log.
     EngineLog,
@@ -56,9 +56,9 @@ impl Action {
     #[must_use]
     pub fn command(&self, inv: &Invocation) -> Option<String> {
         match self {
-            Action::Logs(name) => Some(format!("docker logs {name}")),
-            Action::Stop(name) => Some(format!("docker stop {name}")),
-            Action::Start(name) => Some(format!("docker start {name}")),
+            Action::Logs(name) => Some(inv.cmd(&format!("logs {name}"))),
+            Action::Stop(name) => Some(inv.cmd(&format!("stop {name}"))),
+            Action::Start(name) => Some(inv.cmd(&format!("start {name}"))),
             Action::EngineLog => Some(inv.cmd("engine logs -n 40")),
             Action::TryAgain => Some(inv.cmd("wake")),
             Action::Dismiss => None,
@@ -265,7 +265,7 @@ mod tests {
         let dzc = Invocation::DZC;
         assert_eq!(
             first.actions[0].command(&dzc).as_deref(),
-            Some("docker logs blog-api-1")
+            Some("dzc logs blog-api-1")
         );
         assert_eq!(Action::TryAgain.command(&dzc).as_deref(), Some("dzc wake"));
         assert_eq!(

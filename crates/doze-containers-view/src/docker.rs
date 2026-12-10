@@ -240,25 +240,15 @@ impl Docker {
         }
     }
 
-    /// What to do next under an empty list: get a docker, point it here, or run something.
+    /// What to do next under an empty list: run something, with this program (nothing else need be installed); and,
+    /// when a docker CLI is here and not pointed at this engine, the one quiet line that it works too. `os` is kept
+    /// for the callers; the words no longer differ by system.
     #[must_use]
     pub fn first_steps(&self, os: Os, inv: &Invocation) -> Vec<Line> {
-        if let Some(install) = &self.install_cli {
-            return vec![Line::of("Next: ").cool(install.clone())];
-        }
-        if self.pointed() != Pointed::No {
-            return vec![Line::of("Next: ").cool("docker run --rm hello-world")];
-        }
-        let shell = format!("eval \"$({})\"", inv.cmd("shell-init"));
-        let default = inv.cmd("default");
-        let width = shell.chars().count().max(default.chars().count()) + 4;
-        let pad = |s: &str| format!("{s:<width$}");
-        let mut out = vec![Line::of("Next: ").cool(pad(&shell)).dim("this shell")];
-        if self.default_socket.holder == Holder::None {
-            out.push(Line::of("      ").cool(pad(&default)).dim(format!(
-                "every tool on {} (one password)",
-                os.this_machine()
-            )));
+        let _ = os;
+        let mut out = vec![Line::of("Next: ").cool(inv.cmd(crate::home::FIRST_RUN))];
+        if self.cli.is_some() && self.pointed() == Pointed::No {
+            out.push(Line::of("      ").then(crate::verbs::docker_too(inv)));
         }
         out
     }
