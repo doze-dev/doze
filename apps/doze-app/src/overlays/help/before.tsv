@@ -3,6 +3,8 @@ Global	?	Keys and words
 Global	cmd-/	Keys and words
 Global	escape	Close
 Global	cmd-0	Home
+Global	cmd-shift-s	Stacks door
+Global	cmd-shift-c	Containers door
 Global	cmd-o	Open folder…
 Global	cmd-l	All logs
 Global	shift-l	All logs

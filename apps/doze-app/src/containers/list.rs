@@ -22,7 +22,9 @@ fn state(t: &Tokens, r: &Row) -> gpui::Div {
     };
     div()
         .w(px(300.))
-        .flex_none()
+        // It gives way in a narrow window (Home's Containers door at 900 px), so the address stays whole.
+        .min_w(px(90.))
+        .flex_shrink(1.)
         .flex()
         .whitespace_nowrap()
         .overflow_hidden()
@@ -69,7 +71,8 @@ fn row(
         .child(
             div()
                 .w(px(170.))
-                .flex_none()
+                .min_w(px(90.))
+                .flex_shrink(1.)
                 .text_size(px(ty::MD))
                 .font_weight(ty::SEMIBOLD)
                 .text_color(t.bright)
@@ -282,15 +285,51 @@ fn page_rest(
                 .child(s(&doze_desk::containers::filter::nothing(&v.query))),
         );
     } else if p.groups.is_empty() {
-        let said = doze_containers_view::home::day_one(v.state.engine.as_ref());
-        out = out
-            .child(div().text_color(t.text).child(s(&said)))
-            .child(crate::kit::mono(
-                doze_desk::containers::FIRST_COMMAND,
-                ty::SM,
-                t.dim,
-            ));
+        out = out.child(day_one(t, v, cx));
     }
     let (addr_w, selected) = (address_width(p), v.selected.as_deref());
     out.children(p.groups.iter().map(|g| group(t, g, addr_w, selected, cx)))
+}
+
+/// Nothing run yet: what the engine is and costs, the command to run a first container, and the two things to do
+/// with it (Home's day-one card, which this door now is): copy it, or see how Docker's CLI is pointed here too.
+fn day_one(t: &Tokens, v: &ContainersView, cx: &mut Context<ContainersView>) -> gpui::Div {
+    use doze_desk::containers::{FIRST_COMMAND, Pane};
+    let said = doze_containers_view::home::day_one(v.state.engine.as_ref());
+    let (copy, docker) = (cx.entity(), cx.entity());
+    let copy = btn(
+        t,
+        "copy-first-command",
+        "Copy the command",
+        "",
+        Btn::Plain,
+        Some(Box::new(move |_, _, cx| {
+            crate::outward::copy(cx, FIRST_COMMAND);
+            copy.update(cx, |v, cx| v.say("copied the command to the clipboard", cx));
+        })),
+    );
+    let docker = btn(
+        t,
+        "docker-cli-too",
+        "Docker's CLI too…",
+        "",
+        Btn::Plain,
+        Some(Box::new(move |_, _, cx| {
+            docker.update(cx, |v, cx| v.show(Pane::Engine, cx));
+        })),
+    );
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(10.))
+        .child(div().text_color(t.text).child(s(&said)))
+        .child(crate::kit::mono(FIRST_COMMAND, ty::SM, t.dim))
+        .child(
+            div()
+                .flex()
+                .gap(px(8.))
+                .mt(px(4.))
+                .child(copy)
+                .child(docker),
+        )
 }

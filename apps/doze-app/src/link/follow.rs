@@ -62,7 +62,7 @@ pub(crate) fn follow_args(cx: &mut App, args: &[String]) {
         Some(Ok(Link::Open { dir, show: s })) => {
             root.open_dir(&dir, s.or(show).as_deref(), window, cx);
         }
-        Some(Ok(Link::Library)) => root.go(crate::shell::Screen::Library, window, cx),
+        Some(Ok(Link::Library)) => root.go_home(window, cx),
         Some(Ok(Link::Settings(part))) => {
             let part = part.unwrap_or_default();
             let at = crate::settings::Section::parse(&part);

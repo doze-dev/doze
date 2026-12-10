@@ -61,6 +61,24 @@ pub(crate) fn save_closed_tabs(keys: &[String]) {
     });
 }
 
+/// The door Home was last left on (`homeDoor`: `stacks` or `containers`), so a new launch opens Home there.
+pub(crate) fn door() -> Option<String> {
+    load()
+        .get("homeDoor")
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+}
+
+/// Keeps Home's door.
+pub(crate) fn save_door(word: &str) {
+    if door().as_deref() == Some(word) {
+        return;
+    }
+    save(|m| {
+        m.insert("homeDoor".into(), Value::String(word.into()));
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::closed_of;

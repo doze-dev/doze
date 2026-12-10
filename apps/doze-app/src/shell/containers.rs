@@ -2,14 +2,61 @@
 //! button), and the way to the Containers tab.
 
 use doze_desk::containers::Ask;
+use doze_desk::containers::doors::Door;
 use gpui::{Context, Window};
 
 use super::{Root, Screen};
 
 impl Root {
-    /// The Containers tab. Opening it is a hint to the engine that it may be needed soon.
+    /// Home's Containers door (the Containers screen). Opening it is a hint to the engine that it may be needed soon.
     pub(crate) fn open_containers(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.go(Screen::Containers, window, cx);
+    }
+
+    /// One of Home's doors.
+    pub(crate) fn go_door(&mut self, door: Door, window: &mut Window, cx: &mut Context<Self>) {
+        let screen = match door {
+            Door::Stacks => Screen::Library,
+            Door::Containers => Screen::Containers,
+        };
+        self.go(screen, window, cx);
+    }
+
+    /// Home (⌘0, its tab, a link): at the door it was last left on, across launches; with none remembered, Stacks,
+    /// unless there is no stack and there are containers.
+    pub(crate) fn go_home(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let door = self.home_door(cx);
+        self.go_door(door, window, cx);
+    }
+
+    /// The door Home opens on.
+    pub(crate) fn home_door(&self, cx: &gpui::App) -> Door {
+        crate::prefs::page::door()
+            .and_then(|w| Door::parse(&w))
+            .unwrap_or_else(|| {
+                doze_desk::containers::doors::first(&self.library.read(cx).lib, &self.hub.engine())
+            })
+    }
+
+    /// A batch while the Containers door is open: the screen, and the doors over it (they say what the stacks hold
+    /// too).
+    pub(super) fn apply_containers_door(
+        &mut self,
+        batch: &doze_desk::Batch,
+        cx: &mut Context<Self>,
+    ) {
+        if !batch.hub.is_empty() {
+            self.containers.update(cx, |c, cx| c.refresh(cx));
+        }
+        if !batch.hub.is_empty() || !batch.stacks.is_empty() {
+            self.library.update(cx, |l, cx| l.refresh(cx));
+        }
+    }
+
+    /// The Containers door read again, with the doors over it.
+    pub(super) fn refresh_containers_door(&mut self, cx: &mut Context<Self>) {
+        self.containers.update(cx, |c, cx| c.refresh(cx));
+        self.library.update(cx, |l, cx| l.refresh(cx));
     }
 
     /// Asks the engine for what `verb` names (a `containers::Ask`'s word) on `target`, off the UI thread, and
@@ -176,4 +223,57 @@ impl Root {
 
     #[cfg(not(unix))]
     pub(super) fn adoption_tick(&mut self, _: &mut Context<Self>) {}
+}
+
+impl Root {
+    /// Home's door keys (⌘⇧S, ⌘⇧C), from anywhere in the window.
+    pub(super) fn on_doors(d: gpui::Div, cx: &mut Context<Self>) -> gpui::Div {
+        use crate::actions::{ContainersDoor, StacksDoor};
+        use gpui::InteractiveElement as _;
+        d.on_action(cx.listener(|this, _: &StacksDoor, window, cx| {
+            this.go_door(Door::Stacks, window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &ContainersDoor, window, cx| {
+            this.go_door(Door::Containers, window, cx);
+        }))
+    }
+}
+
+impl Root {
+    /// Home shows `door`: the Library draws it, the door is remembered, and the door's own list takes the keys.
+    pub(super) fn enter_door(&mut self, door: Door, window: &mut Window, cx: &mut Context<Self>) {
+        use gpui::Focusable as _;
+        self.inside = None;
+        self.overview.update(cx, |o, _| o.hide());
+        self.library.update(cx, |l, cx| {
+            l.door = door;
+            l.refresh(cx);
+        });
+        crate::prefs::page::save_door(door.word());
+        let f = match door {
+            Door::Stacks => self.library.focus_handle(cx),
+            Door::Containers => {
+                self.containers.update(cx, |c, cx| c.entered(cx));
+                self.containers.focus_handle(cx)
+            }
+        };
+        window.focus(&f, cx);
+    }
+
+    /// The window's first page: Home at its remembered door, or the page `screen` names.
+    pub(super) fn open_first(
+        &mut self,
+        screen: Screen,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // The Containers screen is Home's Containers door: the Library draws it there.
+        let c = self.containers.clone();
+        self.library.update(cx, |l, _| l.containers = Some(c));
+        if screen == Screen::Library {
+            self.go_home(window, cx);
+        } else {
+            self.go(screen, window, cx);
+        }
+    }
 }

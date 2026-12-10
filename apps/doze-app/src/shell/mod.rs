@@ -125,6 +125,7 @@ impl Root {
                 LibraryEvent::Open(k) => this.go(Screen::Stack(k.clone()), window, cx),
                 LibraryEvent::Say(s) => this.say(s.clone(), cx),
                 LibraryEvent::Containers => this.open_containers(window, cx),
+                LibraryEvent::Door(d) => this.go_door(*d, window, cx),
                 LibraryEvent::FirstRun(a) => this.first_act(*a, window, cx),
             },
         )
@@ -176,7 +177,7 @@ impl Root {
             Some(k) => Screen::Stack(k),
             None => root.reopened(),
         };
-        root.go(screen, window, cx);
+        root.open_first(screen, window, cx);
         root
     }
 
@@ -208,11 +209,7 @@ impl Root {
                     self.library.update(cx, |l, cx| l.refresh(cx));
                 }
             }
-            Screen::Containers => {
-                if !batch.hub.is_empty() {
-                    self.containers.update(cx, |c, cx| c.refresh(cx));
-                }
-            }
+            Screen::Containers => self.apply_containers_door(batch, cx),
             Screen::Empty(_) => {}
             Screen::Settings => self.apply_pages(batch, cx),
             Screen::Stack(k) => {
@@ -242,7 +239,7 @@ impl Root {
         match &self.screen {
             Screen::Library => self.library.update(cx, |l, cx| l.refresh(cx)),
             Screen::Empty(_) => cx.notify(),
-            Screen::Containers => self.containers.update(cx, |c, cx| c.refresh(cx)),
+            Screen::Containers => self.refresh_containers_door(cx),
             // Settings reads the hub itself; the root draws nothing of its own from it there.
             Screen::Settings => {}
             Screen::Stack(_) => self.overview.update(cx, |o, cx| o.refresh(cx)),
@@ -387,7 +384,7 @@ impl Render for Root {
         self.follow_system(window, cx);
         let t = tokens(cx);
         let page = match &self.screen {
-            Screen::Library => self.library.clone().into_any_element(),
+            Screen::Library | Screen::Containers => self.library.clone().into_any_element(),
             Screen::Empty(_) => self
                 .empty
                 .clone()
@@ -396,7 +393,6 @@ impl Render for Root {
             Screen::Instance(..) | Screen::Logs(_) => self
                 .inside_el(&t, cx)
                 .unwrap_or_else(|| div().into_any_element()),
-            Screen::Containers => self.containers.clone().into_any_element(),
             Screen::Settings => self.pages_el().unwrap_or_else(|| div().into_any_element()),
         };
         let page = div()
@@ -423,9 +419,7 @@ impl Render for Root {
             .on_action(cx.listener(Self::on_bell))
             .map(|d| self.on_history(d, cx))
             .on_action(cx.listener(|this, _: &CloseOverlay, window, cx| this.close(window, cx)))
-            .on_action(
-                cx.listener(|this, _: &GoHome, window, cx| this.go(Screen::Library, window, cx)),
-            )
+            .on_action(cx.listener(|this, _: &GoHome, window, cx| this.go_home(window, cx)))
             .on_action(cx.listener(|this, _: &CycleMode, window, cx| this.cycle_mode(window, cx)))
             .on_action(cx.listener(|this, _: &CycleDensity, _, cx| this.cycle_density(cx)))
             .on_action(cx.listener(|this, _: &AllLogs, window, cx| this.open_logs(window, cx)))
@@ -433,6 +427,7 @@ impl Render for Root {
             .on_action(cx.listener(|_, _: &Quit, _, cx| cx.quit()))
             .map(|d| self.on_acting(d, cx))
             .map(|d| self.on_pages(d, cx))
+            .map(|d| Self::on_doors(d, cx))
             .on_action(cx.listener(|this, _: &MoveDown, _, cx| this.palette_step(1, cx)))
             .on_action(cx.listener(|this, _: &MoveUp, _, cx| this.palette_step(-1, cx)))
             .on_action(cx.listener(|this, _: &Confirm, window, cx| this.palette_choose(window, cx)))

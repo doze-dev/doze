@@ -20,10 +20,11 @@ const ACT_W: f32 = 118.;
 fn cols<E: ParentElement>(row: E, cells: [AnyElement; 7]) -> E {
     let [d, name, fig, made, pills, when, act] = cells;
     row.child(div().w(px(DOT_W)).flex_none().child(d))
-        .child(div().flex_1().min_w(px(150.)).child(name))
-        .child(div().flex_1().min_w(px(170.)).child(fig))
-        .child(div().flex_1().min_w(px(120.)).child(made))
-        .child(div().flex_1().min_w(px(120.)).child(pills))
+        // The least each column takes fits Home at the narrowest window (760 px), switch and menu included.
+        .child(div().flex_1().min_w(px(120.)).child(name))
+        .child(div().flex_1().min_w(px(130.)).child(fig))
+        .child(div().flex_1().min_w(px(100.)).child(made))
+        .child(div().flex_1().min_w(px(100.)).child(pills))
         .child(div().w(px(WHEN_W)).flex_none().child(when))
         .child(div().w(px(ACT_W)).flex_none().child(act))
 }
