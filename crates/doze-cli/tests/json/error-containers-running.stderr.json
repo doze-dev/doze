@@ -2,7 +2,7 @@
   "error": {
     "code": "needs_confirmation",
     "exit": 9,
-    "fix": "doze containers stop --force",
+    "fix": "doze containers engine stop --force",
     "id": "DZ0714",
     "message": "2 containers are awake; stopping the engine would stop them"
   },

@@ -32,6 +32,8 @@ hex = "0.4"
 # The standalone program's Ctrl-C during a follow (`System`): a flag, no handler code of ours and no runtime. Already in
 # the tree through the terminal UI's crossterm, so it adds nothing.
 signal-hook = { version = "0.3", default-features = false }
+# `run -it` and `exec -it`: the terminal in raw mode and its size. The live view's own crossterm, so it adds nothing.
+ratatui-crossterm = { version = "0.1.2", default-features = false, features = ["crossterm_0_29"] }
 
 [dev-dependencies]
 # The scripted engine on a real socket, for install's tests of a busy engine.

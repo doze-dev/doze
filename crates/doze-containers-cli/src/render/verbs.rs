@@ -1,0 +1,189 @@
+//! The containers' verbs: what `start`, `stop`, `restart`, `rm` and `run -d` did (`Container` documents, or `Removed`
+//! for `rm`), `images` (`Image` documents) and `inspect` (the container as the engine keeps it).
+
+use super::container::container_doc;
+use crate::out::{Render, doc, list, object, rfc3339};
+use crate::paint::Paint;
+use crate::table;
+use doze_containers_client::control::{ContainerView, ImageView};
+use doze_containers_view::stock::ImageRow;
+use doze_containers_view::verbs::{self, Did};
+use doze_containers_view::{Line, Tone};
+use serde_json::{Value, json};
+
+/// One container a verb acted on, as it was left.
+pub(crate) struct Acted {
+    pub view: ContainerView,
+    pub did: Did,
+    pub took_ms: Option<u64>,
+}
+
+/// What a verb did to each container named, and what is said about them after (a stack's note, what to type next).
+pub(crate) struct Verbed {
+    pub acted: Vec<Acted>,
+    pub notes: Vec<Line>,
+}
+
+impl Render for Verbed {
+    fn human(&self, p: Paint) -> String {
+        let lines: Vec<Line> = self
+            .acted
+            .iter()
+            .map(|a| verbs::did_line(&a.view.name, a.did, a.took_ms))
+            .collect();
+        p.block(&lines)
+    }
+
+    fn notes(&self, p: Paint) -> String {
+        p.block(&self.notes)
+    }
+
+    fn doc(&self) -> Value {
+        let one = |a: &Acted| {
+            if a.did == Did::Removed {
+                return doc("Removed", json!({"id": a.view.id, "name": a.view.name}));
+            }
+            let mut d = container_doc(&a.view);
+            if let Value::Object(m) = &mut d {
+                m.insert("did".into(), a.did.words().into());
+                if let Some(ms) = a.took_ms {
+                    m.insert("tookMs".into(), ms.into());
+                }
+            }
+            d
+        };
+        match self.acted.as_slice() {
+            [a] => one(a),
+            all => list(all.iter().map(one).collect()),
+        }
+    }
+}
+
+/// `pull`: the image, ready.
+pub(crate) struct Pulled(pub ImageView);
+
+fn image_doc(i: &ImageView) -> Value {
+    doc(
+        "Image",
+        object(json!({
+            "digest": i.digest.to_string(),
+            "references": i.references,
+            "platform": i.platform.to_string(),
+            "uniqueBytes": i.unique_bytes,
+            "sharedBytes": i.shared_bytes,
+            "pulledAt": rfc3339(i.pulled_ms),
+            "origin": i.origin,
+        })),
+    )
+}
+
+impl Render for Pulled {
+    fn human(&self, p: Paint) -> String {
+        let row = ImageRow::of(&self.0, self.0.pulled_ms);
+        let line = Line::new()
+            .good("●")
+            .text(format!(" {} ", row.name))
+            .dim(format!("ready · {}", row.size));
+        p.block(&[line])
+    }
+
+    fn doc(&self) -> Value {
+        image_doc(&self.0)
+    }
+}
+
+/// `images`: the images the engine holds.
+pub(crate) struct Images {
+    pub items: Vec<ImageView>,
+    pub now_ms: u64,
+}
+
+const IMAGES: [&str; 5] = ["IMAGE", "SIZE", "SHARED", "ADDED", "PLATFORM"];
+
+impl Render for Images {
+    fn human(&self, p: Paint) -> String {
+        if self.items.is_empty() {
+            return String::new();
+        }
+        let rows: Vec<Vec<Line>> = self
+            .items
+            .iter()
+            .map(|i| {
+                let r = ImageRow::of(i, self.now_ms);
+                let name = match r.more_names {
+                    0 => Line::of(r.name),
+                    n => Line::of(r.name).dim(format!(" +{n}")),
+                };
+                vec![
+                    name,
+                    Line::of(r.size),
+                    Line::new().span(Tone::Dim, r.shared.unwrap_or_else(|| "-".into())),
+                    Line::of(r.pulled),
+                    Line::new().dim(r.platform),
+                ]
+            })
+            .collect();
+        format!("{}\n", table::draw(&IMAGES, &rows, p))
+    }
+
+    fn notes(&self, p: Paint) -> String {
+        let said = match self.items.len() {
+            0 => "no images yet".to_owned(),
+            1 => "1 image".to_owned(),
+            n => format!("{n} images"),
+        };
+        p.block(&[Line::of(said)])
+    }
+
+    fn doc(&self) -> Value {
+        list(self.items.iter().map(image_doc).collect())
+    }
+}
+
+/// What was asked for at create, as the engine keeps it, with what was not set left out (absent rather than `null`
+/// or empty).
+fn pruned(v: Value) -> Value {
+    match v {
+        Value::Object(m) => Value::Object(
+            m.into_iter()
+                .map(|(k, v)| (k, pruned(v)))
+                .filter(|(_, v)| match v {
+                    Value::Null => false,
+                    Value::Bool(b) => *b,
+                    Value::Number(n) => n.as_f64() != Some(0.0),
+                    Value::String(s) => !s.is_empty(),
+                    Value::Array(a) => !a.is_empty(),
+                    Value::Object(o) => !o.is_empty(),
+                })
+                .collect(),
+        ),
+        Value::Array(a) => Value::Array(a.into_iter().map(pruned).collect()),
+        other => other,
+    }
+}
+
+/// `inspect`: each container as the engine keeps it, JSON in every mode.
+pub(crate) struct Inspected(pub Vec<ContainerView>);
+
+impl Inspected {
+    fn one(c: &ContainerView) -> Value {
+        let mut d = container_doc(c);
+        if let (Value::Object(m), Ok(request)) = (&mut d, serde_json::to_value(&c.request)) {
+            m.insert("request".into(), pruned(request));
+        }
+        d
+    }
+}
+
+impl Render for Inspected {
+    fn human(&self, _p: Paint) -> String {
+        format!("{}\n", crate::out::text(self.doc(), true))
+    }
+
+    fn doc(&self) -> Value {
+        match self.0.as_slice() {
+            [c] => Inspected::one(c),
+            all => list(all.iter().map(Inspected::one).collect()),
+        }
+    }
+}

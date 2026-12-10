@@ -127,7 +127,7 @@ pub fn read_pointing(home: &Path) -> Docker {
 pub enum Tool {
     /// `doze containers doctor`: the checks, then the real tests (it wakes the engine: a person asked).
     Checks,
-    /// `doze containers logs`: the engine's own log, read from its file (wakes nothing).
+    /// `doze containers engine logs`: the engine's own log, read from its file (wakes nothing).
     EngineLog,
     /// `doze containers default`: the machine's default Docker socket pointed at this engine, behind the system's
     /// administrator prompt, refused as the command refuses (storyboard app-14, "Use Doze").
@@ -152,7 +152,7 @@ impl Tool {
     pub const fn word(self) -> &'static str {
         match self {
             Tool::Checks => "doctor",
-            Tool::EngineLog => "logs",
+            Tool::EngineLog => "engine logs",
             Tool::MakeDefault => "default",
             Tool::GiveBackDefault => "default --undo",
         }
@@ -161,7 +161,7 @@ impl Tool {
     fn args(self) -> &'static [&'static str] {
         match self {
             Tool::Checks => &["doctor"],
-            Tool::EngineLog => &["logs", "-n", "200"],
+            Tool::EngineLog => &["engine", "logs", "-n", "200"],
             Tool::MakeDefault => &["default"],
             Tool::GiveBackDefault => &["default", "--undo"],
         }

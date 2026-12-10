@@ -1,5 +1,5 @@
 {
-  "did": "stopped (it starts again with the next docker command)",
+  "did": "stopped (it starts again when a container needs it)",
   "footprintBytes": 0,
   "kind": "Engine",
   "running": 0,

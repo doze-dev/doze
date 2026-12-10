@@ -23,6 +23,10 @@ impl Host for Process {
         std::env::var(name).ok()
     }
 
+    fn hands_terminal(&self) -> bool {
+        true
+    }
+
     fn env_lookup(&self) -> doze_hcl::funcs::EnvLookup {
         crate::ctx::process_env()
     }

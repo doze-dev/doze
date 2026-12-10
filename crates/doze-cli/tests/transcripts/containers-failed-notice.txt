@@ -13,7 +13,7 @@ exit 0
 stdout:
 |   engine   ✗ failed at boot · the kernel is missing
 |   fix      reinstall the engine: its kernel was removed
-|   log      doze containers logs -n 40
+|   log      doze containers engine logs -n 40
 
 $ doze containers status -o json
 exit 0

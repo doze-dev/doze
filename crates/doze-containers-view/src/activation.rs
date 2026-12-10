@@ -102,7 +102,7 @@ pub fn pending(engine: &str, running: usize, inv: &Invocation) -> String {
     format!(
         "the containers engine {engine} is ready: {them}, so the engine in use stays until none is (or until `{}`); \
          {} then switches",
-        inv.cmd("stop"),
+        inv.cmd("engine stop"),
         inv.cmd("install")
     )
 }
@@ -168,7 +168,7 @@ pub fn busy(running: usize, inv: &Invocation) -> Problem {
         codes::CONTAINERS_RUNNING,
         format!("{them}: the engine is changed only when none is"),
     )
-    .fix(format!("{}   then try again", inv.cmd("stop")))
+    .fix(format!("{}   then try again", inv.cmd("engine stop")))
 }
 
 /// An engine started by hand answers on the socket the job would hold.
@@ -179,7 +179,11 @@ pub fn started_by_hand(socket: &str, inv: &Invocation) -> Problem {
         format!("an engine started by hand answers at {socket}: two engines cannot share one home"),
     )
     .note("the launchd job starts the engine itself from now on")
-    .fix(format!("{}   then {}", inv.cmd("stop"), inv.cmd("install")))
+    .fix(format!(
+        "{}   then {}",
+        inv.cmd("engine stop"),
+        inv.cmd("install")
+    ))
 }
 
 /// Nothing of the engine is installed for this home.
@@ -246,7 +250,11 @@ pub fn doctor_row(job: &Job, inv: &Invocation) -> crate::doctor::Check {
             State::Warn,
             format!("engine {engine}; {waiting} waits until no container runs"),
         )
-        .fix(format!("{}   then {}", inv.cmd("stop"), inv.cmd("install"))),
+        .fix(format!(
+            "{}   then {}",
+            inv.cmd("engine stop"),
+            inv.cmd("install")
+        )),
         Job::Missing => Check::new(
             "launchd job",
             State::Warn,
@@ -277,7 +285,7 @@ mod tests {
             let p = started_by_hand("/s", &inv);
             assert_eq!(
                 p.fix.as_deref(),
-                Some(format!("{}   then {}", inv.cmd("stop"), inv.cmd("install")).as_str())
+                Some(format!("{}   then {}", inv.cmd("engine stop"), inv.cmd("install")).as_str())
             );
         }
         assert!(no_set(&Invocation::dzc()).message.contains("this dzc"));
@@ -322,7 +330,10 @@ mod doctor_tests {
             &inv,
         );
         assert_eq!(waiting.state, State::Warn);
-        assert_eq!(waiting.fix.as_deref(), Some("dzc stop   then dzc install"));
+        assert_eq!(
+            waiting.fix.as_deref(),
+            Some("dzc engine stop   then dzc install")
+        );
         for job in [Job::Missing, Job::Stale] {
             let row = doctor_row(&job, &Invocation::doze());
             // A warning: the engine row fails on its own when nothing answers.

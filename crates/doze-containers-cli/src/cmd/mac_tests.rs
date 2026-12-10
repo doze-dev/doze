@@ -360,7 +360,7 @@ fn an_engine_started_by_hand_is_not_doubled() {
     let (code, _, err) = mac.install(&set);
     assert_eq!(code, 10, "{err}");
     assert!(err.contains("an engine started by hand answers"), "{err}");
-    assert!(err.contains("dzc stop   then dzc install"), "{err}");
+    assert!(err.contains("dzc engine stop   then dzc install"), "{err}");
     assert!(mac.plist().is_none());
     assert_eq!(mac.calls(), Vec::<String>::new());
     drop(engine);

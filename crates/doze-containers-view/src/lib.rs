@@ -52,6 +52,7 @@ pub mod shell;
 pub mod stock;
 pub mod text;
 pub mod top;
+pub mod verbs;
 pub mod wake;
 pub mod who;
 pub mod worth;

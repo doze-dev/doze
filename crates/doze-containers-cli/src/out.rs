@@ -70,6 +70,8 @@ pub(crate) enum View {
     Streamed,
     /// Drawn by its [`Render`].
     Result(Box<dyn Render>),
+    /// Already written, and the process ends with this code: a container's or a command's own (`run`, `exec`).
+    Exited(u8),
 }
 
 impl View {
@@ -215,7 +217,11 @@ pub(crate) fn finish(io: &mut Io<'_>, mode: &Mode, outcome: Outcome) -> u8 {
         Ok(d) => (Some(d.view), d.problem),
         Err(d) => (None, Some(d)),
     };
-    let exit = problem_.as_ref().map_or(0, |p| p.code.exit);
+    let own = match &view {
+        Some(View::Exited(code)) => *code,
+        _ => 0,
+    };
+    let exit = problem_.as_ref().map_or(own, |p| p.code.exit);
     if mode.v2 {
         if let Some(View::Result(r)) = &view {
             let _ = writeln!(io.out, "{}", text(r.doc(), true));

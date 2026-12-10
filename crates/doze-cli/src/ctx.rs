@@ -46,6 +46,11 @@ pub trait Host {
     fn watch_interrupt(&self) -> Interrupt {
         Interrupt::never()
     }
+    /// Whether this process's own standard input and terminal may be handed to a container (`doze containers run
+    /// -it`, `exec -it`): only the real process's; a test's host has none to give.
+    fn hands_terminal(&self) -> bool {
+        false
+    }
     /// Asks the person at the terminal a yes-or-no question (the question is already on stderr); `None` when there
     /// is no one to ask.
     fn ask(&self) -> Option<bool> {

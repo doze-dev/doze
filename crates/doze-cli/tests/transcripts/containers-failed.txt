@@ -13,7 +13,7 @@ stdout:
 |   engine   ✗ failed at boot · the data folder is not on an APFS disk
 |            ~/.doze/containers/data is on "Backup" (exFAT); the engine needs APFS for its disk file
 |   fix      move the data folder to an APFS disk, then wake the engine again
-|   log      doze containers logs -n 40
+|   log      doze containers engine logs -n 40
 
 $ doze containers
 exit 0

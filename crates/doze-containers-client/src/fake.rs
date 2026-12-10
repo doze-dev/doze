@@ -23,6 +23,8 @@ struct Line {
     /// Fields the request must have (`null`: must not have).
     when: serde_json::Map<String, Value>,
     frames: Vec<Value>,
+    /// A stream connection's bytes, as they are (`"raw"`).
+    raw: Option<String>,
     repeat: bool,
     used: bool,
 }
@@ -85,6 +87,7 @@ fn line(l: &str) -> io::Result<Line> {
             .and_then(Value::as_array)
             .cloned()
             .unwrap_or_default(),
+        raw: v.get("raw").and_then(Value::as_str).map(str::to_owned),
         repeat: v.get("repeat").and_then(Value::as_bool).unwrap_or(false),
         used: false,
     })
@@ -288,6 +291,10 @@ fn serve(conn: UnixStream, shared: &Mutex<Shared>, hello: &str) {
     if reader.read_line(&mut text).unwrap_or(0) == 0 || writeln!(out, "{hello}").is_err() {
         return;
     }
+    if let Some(bytes) = stream_bytes(shared, &text) {
+        let _ = out.write_all(&bytes);
+        return;
+    }
     loop {
         text.clear();
         if reader.read_line(&mut text).unwrap_or(0) == 0 {
@@ -327,6 +334,34 @@ fn serve(conn: UnixStream, shared: &Mutex<Shared>, hello: &str) {
             lock(shared).open.push(Open { op, id, out: kept });
         }
     }
+}
+
+/// What a stream connection carries, when its hello names a ticket a script line has bytes for:
+/// `{"on": "stream", "when": {"stream": "T1"}, "raw": "text"}` as it is, or `"frames": [[1, "out\n"], [2, "err\n"]]`
+/// in Docker's frames (a byte for which, three zeros, a big-endian length). The connection is closed after them.
+fn stream_bytes(shared: &Mutex<Shared>, hello: &str) -> Option<Vec<u8>> {
+    let hello: Value = serde_json::from_str(hello).ok()?;
+    let req = hello.get("hello")?;
+    req.get("stream")?;
+    let mut s = lock(shared);
+    let l = s
+        .script
+        .iter_mut()
+        .find(|l| l.on == "stream" && (l.repeat || !l.used) && fits(l, req))?;
+    l.used = true;
+    let mut out = Vec::new();
+    if let Some(raw) = l.raw.as_deref() {
+        out.extend_from_slice(raw.as_bytes());
+    }
+    for f in &l.frames {
+        let which = f.get(0).and_then(Value::as_u64).unwrap_or(1);
+        let body = f.get(1).and_then(Value::as_str).unwrap_or_default();
+        out.push(u8::try_from(which).unwrap_or(1));
+        out.extend_from_slice(&[0, 0, 0]);
+        out.extend_from_slice(&u32::try_from(body.len()).unwrap_or(0).to_be_bytes());
+        out.extend_from_slice(body.as_bytes());
+    }
+    Some(out)
 }
 
 /// The ops that answer with a stream.

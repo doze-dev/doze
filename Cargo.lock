@@ -1769,6 +1769,7 @@ dependencies = [
  "doze-containers-view",
  "doze-runspec",
  "hex",
+ "ratatui-crossterm",
  "serde",
  "serde_json",
  "sha2 0.11.1",

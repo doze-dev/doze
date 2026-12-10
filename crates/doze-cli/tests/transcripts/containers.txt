@@ -86,26 +86,26 @@ tty stdout:
 |   logs         12 MB
 |   total        14 GB in use · 5.7 GB reclaimable
 
-$ doze containers stop
+$ doze containers engine stop
 exit 9
 stderr:
 | error[DZ0714]: 2 containers are awake; stopping the engine would stop them
-|   fix: doze containers stop --force
+|   fix: doze containers engine stop --force
 tty exit 1
 tty stderr:
 |   2 containers are awake: shop-web-1, shop-worker-1
 |   Stopping the engine stops them. Volumes and images stay.
 |   Stop anyway? [y/N]   nothing changed
 
-$ doze containers stop --force
+$ doze containers engine stop --force
 exit 0
 stdout:
-|   · the engine stopped (it starts again with the next docker command) · stopped shop-web-1, shop-worker-1
+|   · the engine stopped (it starts again when a container needs it) · stopped shop-web-1, shop-worker-1
 |   engine   · asleep 0s · 0 running
 |   version  0.1.0
 tty exit 0
 tty stdout:
-|   ⟨2m·⟨0m the engine stopped (it starts again with the next docker command) · stopped shop-web-1, shop-worker-1
+|   ⟨2m·⟨0m the engine stopped (it starts again when a container needs it) · stopped shop-web-1, shop-worker-1
 |   ⟨2mengine  ⟨0m ⟨2m· asleep⟨0m 0s · 0 running
 |   ⟨2mversion ⟨0m 0.1.0
 
