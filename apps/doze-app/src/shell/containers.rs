@@ -8,7 +8,7 @@ use gpui::{Context, Window};
 use super::{Root, Screen};
 
 impl Root {
-    /// Home's Containers door (the Containers screen). Opening it is a hint to the engine that it may be needed soon.
+    /// Home's Containers tab (the Containers screen). Opening it is a hint to the engine that it may be needed soon.
     pub(crate) fn open_containers(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.go(Screen::Containers, window, cx);
     }
@@ -38,7 +38,7 @@ impl Root {
             })
     }
 
-    /// A batch while the Containers door is open: the screen, and the doors over it (they say what the stacks hold
+    /// A batch while the Containers tab is open: the screen, and the doors over it (they say what the stacks hold
     /// too).
     pub(super) fn apply_containers_door(
         &mut self,
@@ -53,7 +53,7 @@ impl Root {
         }
     }
 
-    /// The Containers door read again, with the doors over it.
+    /// The Containers tab read again, with the doors over it.
     pub(super) fn refresh_containers_door(&mut self, cx: &mut Context<Self>) {
         self.containers.update(cx, |c, cx| c.refresh(cx));
         self.library.update(cx, |l, cx| l.refresh(cx));
@@ -267,7 +267,7 @@ impl Root {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // The Containers screen is Home's Containers door: the Library draws it there.
+        // The Containers screen is Home's Containers tab: the Library draws it there.
         let c = self.containers.clone();
         self.library.update(cx, |l, _| l.containers = Some(c));
         if screen == Screen::Library {

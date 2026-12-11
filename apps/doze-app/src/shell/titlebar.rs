@@ -1,7 +1,8 @@
 //! The client-drawn title bar: Home and a tab per stack (its dot, its name, × on a stopped one), the bell, help and
 //! ⌘K, with room for the traffic lights.
 
-use gpui::{AnyElement, Context, IntoElement, div, prelude::*, px};
+use doze_desk::containers::doors::Door;
+use gpui::{AnyElement, Context, IntoElement, SharedString, div, prelude::*, px};
 
 use super::{Root, Screen, Tab};
 use crate::actions::{OpenBell, OpenPalette, ShowHelp};
@@ -189,6 +190,7 @@ pub(crate) fn titlebar(t: &Tokens, root: &Root, cx: &mut Context<Root>) -> impl 
         .border_b_1()
         .border_color(t.line)
         .child(tabs(t, root, cx))
+        .children(total(t, root, cx))
         // The count sits over the bell's corner, outside its square (a child would be clipped to it).
         .child(div().relative().flex_none().child(bell).when(red > 0, |d| {
             d.child(badge(t, red).absolute().top(px(-4.)).right(px(-7.)))
@@ -229,34 +231,55 @@ fn search(t: &Tokens, cx: &mut Context<Root>) -> impl IntoElement {
         .child("Search or do")
 }
 
-/// Home and each stack's tab.
-fn tabs(t: &Tokens, root: &Root, cx: &mut Context<Root>) -> impl IntoElement {
-    // Home holds both doors: Stacks and Containers (the Containers screen has no tab of its own).
-    let home_on = matches!(root.screen, Screen::Library | Screen::Containers);
-    let home = tab(
+/// One of the two fixed tabs (direction D): Stacks or Containers, its mark, its word, its key.
+fn fixed_tab(
+    t: &Tokens,
+    on: bool,
+    (door, mark, word, key): (Door, &'static str, &'static str, &'static str),
+    cx: &mut Context<Root>,
+) -> gpui::Stateful<gpui::Div> {
+    tab(
         t,
-        home_on,
-        "tab-home",
+        on,
+        SharedString::from(format!("tab-{}", door.word())),
         vec![
-            icon(
-                "icons/home.svg",
-                15.,
-                if home_on { t.bright } else { t.dim },
-            )
-            .into_any_element(),
-            div().child("Home").into_any_element(),
+            icon(mark, 15., if on { t.bright } else { t.dim }).into_any_element(),
+            div().child(word).into_any_element(),
         ],
     )
     .occlude()
-    .tooltip(tip("Home  ⌘0"))
-    .on_click(cx.listener(|this, _, window, cx| this.go_home(window, cx)));
+    .tooltip(tip(format!("{word}  {}", chip_of(key))))
+    .on_click(cx.listener(move |this, _, window, cx| this.go_door(door, window, cx)))
+}
+
+/// Stacks, Containers and each stack's tab.
+fn tabs(t: &Tokens, root: &Root, cx: &mut Context<Root>) -> impl IntoElement {
+    // Home is two tabs (direction D): each owns the whole window under the title bar.
+    let stacks = fixed_tab(
+        t,
+        root.screen == Screen::Library,
+        (Door::Stacks, "icons/home.svg", "Home", "Home tab"),
+        cx,
+    );
+    let containers = fixed_tab(
+        t,
+        root.screen == Screen::Containers,
+        (
+            Door::Containers,
+            "icons/box.svg",
+            "Containers",
+            "Containers tab",
+        ),
+        cx,
+    );
     div()
         .flex()
         .flex_1()
         .min_w_0()
         .items_end()
         .gap(px(2.))
-        .child(home)
+        .child(stacks)
+        .child(containers)
         .children(
             root.tabs
                 .iter()
@@ -386,4 +409,40 @@ fn close_x(t: &Tokens, (i, tb): (usize, &Tab), shown: bool, cx: &mut Context<Roo
             this.close_tab(&k, window, cx);
         }))
         .into_any_element()
+}
+
+/// Everything doze runs, as one figure (the calm state is the product), on both tabs; its tooltip splits it between
+/// the stacks and the containers (direction D). Nothing while nothing is held.
+fn total(t: &Tokens, root: &Root, cx: &mut Context<Root>) -> Option<impl IntoElement> {
+    let lib = root.library.read(cx);
+    if lib.lib.total.is_empty() {
+        return None;
+    }
+    let split = doze_desk::containers::doors::split(&lib.doors);
+    Some(
+        div()
+            .id("total")
+            .mb(px(12.))
+            .flex()
+            .flex_none()
+            .items_baseline()
+            .gap(px(5.))
+            .whitespace_nowrap()
+            .occlude()
+            .tooltip(tip(split))
+            .child(
+                div()
+                    .text_size(px(ty::SM_UP))
+                    .font_weight(ty::SEMIBOLD)
+                    .font_features(ty::tabular())
+                    .text_color(t.bright)
+                    .child(s(&lib.lib.total)),
+            )
+            .child(
+                div()
+                    .text_size(px(ty::XS))
+                    .text_color(t.dim)
+                    .child("resident"),
+            ),
+    )
 }

@@ -1,5 +1,5 @@
-//! What the Stacks door holds: the stacks' table, or, with no stack yet, the card that says what a stack is and how
-//! to add one. The containers are the Containers door's (Home's other door), not listed here again.
+//! What the Home tab holds: the stacks' table, or, with no stack yet, the card that says what a stack is and how
+//! to add one. The containers are the Containers tab's, not listed here again.
 
 use doze_desk::containers::Section;
 use gpui::{Context, IntoElement, div, prelude::*, px};
@@ -53,7 +53,7 @@ pub(super) fn day_one(
             .text_color(t.cool)
             .cursor_pointer()
             .child(format!(
-                "{containers} container{} run without a stack: they are behind the Containers door",
+                "{containers} container{} run without a stack: they are in the Containers tab",
                 if containers == 1 { "" } else { "s" }
             ))
             .on_click(move |_, _, cx| e.update(cx, |this, cx| this.open_containers(cx)))

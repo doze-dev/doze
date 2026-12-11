@@ -16,6 +16,8 @@ mod first_run;
 mod help_tests;
 mod history;
 #[cfg(all(test, feature = "capture"))]
+mod home_tests;
+#[cfg(all(test, feature = "capture"))]
 mod idle_tests;
 mod inside;
 #[cfg(all(test, feature = "capture"))]
@@ -124,8 +126,8 @@ impl Root {
             |this, _, ev: &LibraryEvent, window, cx| match ev {
                 LibraryEvent::Open(k) => this.go(Screen::Stack(k.clone()), window, cx),
                 LibraryEvent::Say(s) => this.say(s.clone(), cx),
-                LibraryEvent::Containers => this.open_containers(window, cx),
                 LibraryEvent::Door(d) => this.go_door(*d, window, cx),
+                LibraryEvent::Container(n) => this.show_containers("", n, window, cx),
                 LibraryEvent::FirstRun(a) => this.first_act(*a, window, cx),
             },
         )

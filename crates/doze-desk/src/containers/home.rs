@@ -33,6 +33,15 @@ pub struct EngineLine {
     pub text: String,
 }
 
+impl EngineLine {
+    /// Whether Home's Machine line says it: only when something is wrong (it could not wake, or it warns). Awake,
+    /// asleep or on its way, Home's Containers section and the status line already say it.
+    #[must_use]
+    pub fn on_machine_line(&self) -> bool {
+        matches!(self.dot, "r" | "y")
+    }
+}
+
 /// A tone as a Library row's dot.
 pub(crate) fn dot(tone: Tone) -> &'static str {
     match tone {

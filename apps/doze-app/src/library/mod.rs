@@ -5,8 +5,8 @@
 //! The switch, the menu and the keys act through `crate::act` (M2): a busy row says what it is doing.
 
 mod act;
-mod doors;
 pub(crate) mod first;
+mod glance;
 pub(crate) mod menu;
 mod page;
 mod parts;
@@ -31,10 +31,10 @@ const OTHERS_EVERY: Duration = Duration::from_secs(5);
 pub(crate) enum LibraryEvent {
     /// Show this stack's page.
     Open(StackKey),
-    /// Open Home's Containers door.
-    Containers,
-    /// Open one of Home's doors (a click on it).
+    /// Show the Home or the Containers tab.
     Door(doze_desk::containers::doors::Door),
+    /// Open this container's page in the Containers tab.
+    Container(String),
     /// Say this at the foot for a moment.
     Say(String),
     /// A button on the first-run checklist.
@@ -68,7 +68,9 @@ pub(crate) struct LibraryView {
     pub(crate) door: doze_desk::containers::doors::Door,
     pub(crate) doors: doze_desk::containers::doors::Doors,
     pub(crate) held: usize,
-    /// The Containers screen, drawn behind the Containers door (the window makes it and hands it over).
+    /// Home's Containers section (direction D).
+    pub(crate) glance: doze_desk::containers::glance::Glance,
+    /// The Containers screen, drawn behind the Containers tab (the window makes it and hands it over).
     pub(crate) containers: Option<Entity<crate::containers::ContainersView>>,
     pub(crate) focus: FocusHandle,
 }
@@ -110,6 +112,10 @@ impl LibraryView {
             door: doze_desk::containers::doors::Door::default(),
             doors: doze_desk::containers::doors::Doors::default(),
             held: 0,
+            glance: doze_desk::containers::glance::glance(
+                &doze_desk::containers::EngineState::default(),
+                0,
+            ),
             containers: None,
             focus: cx.focus_handle(),
         };
@@ -186,29 +192,26 @@ impl LibraryView {
             crate::prefs::save_hint("connected");
         }
         self.keys = stacks.into_iter().map(|s| s.key).collect();
-        if self
-            .selected
-            .as_ref()
-            .is_none_or(|k| !lib.stacks.iter().any(|s| &s.key == k))
-        {
-            self.selected = lib.stacks.first().map(|s| s.key.clone());
-        }
         let engine = self.hub.engine();
         doze_desk::containers::fill(&mut lib, &engine, self.hub.now_ms());
         let doors = doze_desk::containers::doors::doors(&lib, &engine);
-        if (&doors, engine.containers.len()) != (&self.doors, self.held) {
-            (self.doors, self.held) = (doors, engine.containers.len());
+        let glance = doze_desk::containers::glance::glance(&engine, self.hub.now_ms());
+        if (&doors, engine.containers.len(), &glance) != (&self.doors, self.held, &self.glance) {
+            (self.doors, self.held, self.glance) = (doors, engine.containers.len(), glance);
             cx.notify();
+        }
+        // The selection walks the stacks, then Home's containers; one that went away falls back to the first row.
+        let rows = doze_desk::containers::glance::keys(
+            lib.stacks.iter().map(|s| s.key.as_str()),
+            &self.glance,
+        );
+        if self.selected.as_ref().is_none_or(|k| !rows.contains(k)) {
+            self.selected = rows.first().cloned();
         }
         if lib != self.lib {
             self.lib = lib;
             cx.notify();
         }
-    }
-
-    fn index(&self) -> Option<usize> {
-        let k = self.selected.as_ref()?;
-        self.lib.stacks.iter().position(|s| &s.key == k)
     }
 
     pub(crate) fn select(&mut self, key: &str, cx: &mut Context<Self>) {
@@ -217,12 +220,25 @@ impl LibraryView {
     }
 
     fn step(&mut self, by: isize, cx: &mut Context<Self>) {
-        let n = self.lib.stacks.len();
-        let Some(i) = self.index() else { return };
-        let j = i.saturating_add_signed(by).min(n.saturating_sub(1));
-        if let Some(s) = self.lib.stacks.get(j) {
-            self.selected = Some(s.key.clone());
+        let rows = doze_desk::containers::glance::keys(
+            self.lib.stacks.iter().map(|s| s.key.as_str()),
+            &self.glance,
+        );
+        let to = doze_desk::containers::glance::step(&rows, self.selected.as_deref(), by);
+        if to.is_some() && to != self.selected {
+            self.selected = to;
             cx.notify();
+        }
+    }
+
+    /// Enter: the selected stack's page, or the selected container's page in the Containers tab.
+    pub(super) fn open_selected(&mut self, cx: &mut Context<Self>) {
+        let Some(k) = self.selected.clone() else {
+            return;
+        };
+        match doze_desk::containers::glance::container(&k) {
+            Some(name) => cx.emit(LibraryEvent::Container(name.to_owned())),
+            None => self.open(&k, cx),
         }
     }
 
@@ -236,7 +252,9 @@ impl LibraryView {
 
     /// Opens the Containers tab.
     pub(crate) fn open_containers(&mut self, cx: &mut Context<Self>) {
-        cx.emit(LibraryEvent::Containers);
+        cx.emit(LibraryEvent::Door(
+            doze_desk::containers::doors::Door::Containers,
+        ));
     }
 
     pub(crate) fn say(&mut self, words: &str, cx: &mut Context<Self>) {

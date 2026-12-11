@@ -12,7 +12,7 @@ use crate::overview::View;
 /// The page shown.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Screen {
-    /// Home at its Stacks door: every stack.
+    /// Home at its Home tab: every stack.
     Library,
     /// A stack's page.
     Stack(StackKey),
@@ -24,7 +24,7 @@ pub(crate) enum Screen {
     Empty(std::path::PathBuf),
     /// Settings: General, Machine, About.
     Settings,
-    /// Home at its Containers door: containers, images, volumes, the engine.
+    /// Home at its Containers tab: containers, images, volumes, the engine.
     Containers,
 }
 
