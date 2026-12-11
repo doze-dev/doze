@@ -99,7 +99,10 @@ fn containers_line(e: &EngineState) -> String {
 /// What the engine's figure is, and the figure.
 fn engine_says(e: &EngineState) -> (String, String) {
     let Some(v) = &e.engine else {
-        return ("engine not running".to_owned(), String::new());
+        return (
+            format!("engine {}", super::vitals::absent(e).0),
+            String::new(),
+        );
     };
     let what = format!("engine {}", doze_containers_view::engine::state_word(v.vm));
     let bytes = super::home::engine_bytes(e);

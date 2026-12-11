@@ -14,9 +14,11 @@ pub enum Reach {
     /// Not looked for yet.
     #[default]
     Unknown,
-    /// Nothing answers at its socket: no engine is installed, or its daemon is not running (which costs
-    /// nothing; connecting would start an activated one, so the app does not keep trying in a loop).
+    /// Nothing answers, and there is no socket: no engine is set up for this Doze home.
     NoEngine,
+    /// Nothing answers at its socket: the engine is set up and its daemon is not running (which costs nothing;
+    /// connecting would start an activated one, so the app does not keep trying in a loop).
+    Stopped,
     /// It answers.
     Connected,
     /// It answered, and the connection went away.

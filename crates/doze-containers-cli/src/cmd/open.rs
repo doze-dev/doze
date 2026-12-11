@@ -12,9 +12,6 @@ use doze_containers_view::problem::codes;
 use doze_containers_view::{Problem, address, names};
 use serde_json::{Value, json};
 
-/// The containers engine's zone.
-const ZONE: &str = "containers.doze";
-
 /// What `open` says: the address (with its scheme for a web server), how to connect to anything else, and notes.
 struct Reached {
     container: String,
@@ -119,8 +116,9 @@ fn find<'a>(all: &'a [ContainerView], asked: &str) -> Option<&'a ContainerView> 
     all.iter()
         .find(|c| c.name.to_ascii_lowercase() == asked)
         .or_else(|| {
-            all.iter()
-                .find(|c| host(c).is_some_and(|h| h == asked || h == format!("{asked}.{ZONE}")))
+            all.iter().find(|c| {
+                host(c).is_some_and(|h| h == asked || h == format!("{asked}.{}", names::ZONE))
+            })
         })
         .or_else(|| {
             (asked.len() >= 4)

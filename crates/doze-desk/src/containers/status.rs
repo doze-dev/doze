@@ -96,7 +96,9 @@ fn engine(e: &EngineState, now_ms: u64) -> Option<(&'static str, String)> {
         return Some((dot(said.mark.tone), format!("engine {}{lost}", said.text)));
     }
     match e.reach {
-        Reach::NoEngine | Reach::Lost => Some(("z", "no containers engine running".to_owned())),
+        Reach::NoEngine | Reach::Stopped | Reach::Lost => {
+            Some(("z", "no containers engine running".to_owned()))
+        }
         Reach::Unknown | Reach::Connected => None,
     }
 }

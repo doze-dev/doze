@@ -273,6 +273,29 @@ pub fn day_one() -> EngineState {
     }
 }
 
+/// The engine awake and holding nothing: the minutes after its last container was removed.
+#[must_use]
+pub fn awake_empty() -> EngineState {
+    EngineState {
+        reach: Reach::Connected,
+        engine: engine(json!({
+            "vm": VmPhase::Awake, "running": 0, "version": "0.1.2", "footprint_bytes": 214 * MB,
+            "since_ms": NOW - 3 * MIN, "sleeps_at_ms": NOW + 27 * MIN, "daemon_bytes": 8_283_750,
+        })),
+        ..EngineState::default()
+    }
+}
+
+/// Nothing answers at the engine's socket: `Reach::NoEngine` (no engine set up) or `Reach::Stopped` (set up, its
+/// daemon not running).
+#[must_use]
+pub fn absent(reach: Reach) -> EngineState {
+    EngineState {
+        reach,
+        ..EngineState::default()
+    }
+}
+
 /// The day, with blog-api-1 exited (code 1) and shown with the stopped: "Clear 1 exited", a stopped row.
 #[must_use]
 pub fn stopped() -> EngineState {
@@ -294,6 +317,9 @@ pub fn named(name: &str) -> Option<EngineState> {
         "broken" => Some(broken()),
         "day-one" => Some(day_one()),
         "exited" => Some(stopped()),
+        "awake-empty" => Some(awake_empty()),
+        "no-engine" => Some(absent(Reach::NoEngine)),
+        "engine-stopped" => Some(absent(Reach::Stopped)),
         other => super::moves::named_frame(other, NOW),
     }
 }

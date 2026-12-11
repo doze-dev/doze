@@ -288,6 +288,16 @@ mod tests {
             listener.accept().is_err(),
             "the hub connected to a socket no daemon serves"
         );
+        // Set up (a socket there) and not running.
+        assert_eq!(h.engine().reach, Reach::Stopped);
+        drop(h);
+        // No socket at all: no engine is set up.
+        drop(listener);
+        std::fs::remove_file(&socket).unwrap();
+        let mut o = Options::new(run.join("home"));
+        o.engine = EngineSource::Socket(socket.clone());
+        let h = Hub::start(o);
+        std::thread::sleep(std::time::Duration::from_millis(300));
         assert_eq!(h.engine().reach, Reach::NoEngine);
         drop(h);
         let _ = std::fs::remove_dir_all(&run);

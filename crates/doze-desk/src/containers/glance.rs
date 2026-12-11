@@ -2,10 +2,12 @@
 //! home of stacks, and a place to make sure containers get their due"): under the stacks, the engine's pulse, the
 //! way to every container, and a few of them, awake first, each with the address a person copies and what it is
 //! part of. Every word is the Containers screen's own (`containers`, `vitals::of`); this only picks and orders.
+//! While there is no container, the rows' place holds one invitation (the command to run and the address it gets),
+//! so the section keeps its height when the first container comes; with no engine answering, the header says why.
 
 use serde::Serialize;
 
-use super::state::EngineState;
+use super::state::{EngineState, Reach};
 use super::vitals::{self, Vitals};
 use crate::overview::Row;
 
@@ -20,11 +22,50 @@ pub struct GlanceRow {
     pub part: String,
 }
 
+/// The row Home shows while no container exists: the invitation, the command it offers to copy, and the address
+/// the container it makes will have.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Invite {
+    /// `None yet. Run any image and it gets a name:`
+    pub words: &'static str,
+    /// `doze containers run --name nginx nginx`: what Copy takes.
+    pub command: String,
+    /// `nginx.containers.doze`, as the listing will show it.
+    pub address: String,
+}
+
+/// What the header offers while no engine answers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Offer {
+    /// No engine is set up: set it up (what the app does at its start).
+    SetUp,
+    /// It is set up, not running: the Containers tab (running a container starts it).
+    Open,
+}
+
+/// The invitation, as of what the engine is (`fronted`: a doze program holds the front door here).
+#[must_use]
+pub fn invite(fronted: bool) -> Invite {
+    use doze_containers_view::home;
+    Invite {
+        words: home::INVITE,
+        command: home::invite_command(&doze_containers_view::Invocation::DOZE),
+        address: home::invite_address(fronted).unwrap_or_default(),
+    }
+}
+
 /// Home's Containers section.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Glance {
-    /// No engine answers (not installed, or its daemon not running): one line of invitation.
-    Invite(String),
+    /// No engine answers: why, in the Containers screen's words, what is offered, and the invitation.
+    Absent {
+        /// `not set up`, `not running`.
+        state: &'static str,
+        /// `starts when a container is run`; empty when nothing is to be said.
+        note: &'static str,
+        offer: Offer,
+        invite: Invite,
+    },
     /// The engine, its pulse and a few of its containers.
     Engine {
         /// The engine corner's words and meters (state and clock, VM memory, CPU).
@@ -35,6 +76,8 @@ pub enum Glance {
         all: usize,
         /// Up to [`SHOWN`], awake first, in the Containers screen's order otherwise.
         rows: Vec<GlanceRow>,
+        /// While it holds no container: the invitation, in the rows' place.
+        invite: Option<Invite>,
     },
 }
 
@@ -97,7 +140,17 @@ pub fn step(keys: &[String], at: Option<&str>, by: isize) -> Option<String> {
 #[must_use]
 pub fn glance(e: &EngineState, now_ms: u64) -> Glance {
     let Some(v) = &e.engine else {
-        return Glance::Invite(doze_containers_view::home::day_one(None));
+        let (state, note) = vitals::absent(e);
+        return Glance::Absent {
+            state,
+            note,
+            offer: if e.reach == Reach::NoEngine {
+                Offer::SetUp
+            } else {
+                Offer::Open
+            },
+            invite: invite(e.fronted),
+        };
     };
     let page = super::containers(e, false, now_ms);
     let mut rows: Vec<GlanceRow> = page
@@ -116,6 +169,7 @@ pub fn glance(e: &EngineState, now_ms: u64) -> Glance {
         asleep: v.vm != doze_containers_client::control::VmPhase::Awake,
         all: e.containers.len(),
         rows,
+        invite: e.containers.is_empty().then(|| invite(e.fronted)),
     }
 }
 

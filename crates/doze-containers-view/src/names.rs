@@ -3,6 +3,15 @@
 
 use doze_containers_proto::control::ContainerView;
 
+/// The containers engine's zone: a container's own name is under it.
+pub const ZONE: &str = "containers.doze";
+
+/// The `.doze` name the engine gives a container named `name`: `happy_kare` is `happy-kare.containers.doze`.
+#[must_use]
+pub fn own(name: &str) -> String {
+    format!("{}.{ZONE}", name.to_ascii_lowercase().replace('_', "-"))
+}
+
 /// The name it is reached by: the first it holds (its own, then its label's), else the one the engine reported.
 #[must_use]
 pub fn name_of(c: &ContainerView) -> Option<&str> {

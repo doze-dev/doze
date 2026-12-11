@@ -14,7 +14,7 @@ use doze_containers_view::machine::{self, Seen};
 use doze_containers_view::{Invocation, Os, list, wake, who};
 
 use super::home::dot;
-use super::state::EngineState;
+use super::state::{EngineState, Reach};
 
 /// How many readings a chart keeps: two minutes at the meters' two seconds.
 pub const KEPT: usize = 60;
@@ -81,9 +81,22 @@ fn pct(p: f64) -> String {
     }
 }
 
+/// With no engine's view: its state and what starts it, in doze-containers-view's words.
+#[must_use]
+pub fn absent(e: &EngineState) -> (&'static str, &'static str) {
+    use doze_containers_view::home::{NOT_RUNNING, NOT_SET_UP, STARTS_ON_RUN};
+    // Before the first look (an instant) it is said as it was: not running.
+    match e.reach {
+        Reach::NoEngine => (NOT_SET_UP, ""),
+        Reach::Unknown | Reach::Connected | Reach::Stopped | Reach::Lost => {
+            (NOT_RUNNING, STARTS_ON_RUN)
+        }
+    }
+}
+
 fn state(e: &EngineState, now_ms: u64) -> (&'static str, String) {
     let Some(v) = &e.engine else {
-        return ("z", "not running".to_owned());
+        return ("z", absent(e).0.to_owned());
     };
     let pill = machine::pill(v, now_ms);
     let text = match v.vm {
@@ -109,7 +122,7 @@ fn state(e: &EngineState, now_ms: u64) -> (&'static str, String) {
 
 fn note(e: &EngineState, now_ms: u64) -> String {
     let Some(v) = &e.engine else {
-        return "starts when a container is run".to_owned();
+        return absent(e).1.to_owned();
     };
     match v.vm {
         VmPhase::Awake => {
