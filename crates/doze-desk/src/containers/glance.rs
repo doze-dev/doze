@@ -7,7 +7,7 @@
 
 use serde::Serialize;
 
-use super::state::{EngineState, Reach};
+use super::state::EngineState;
 use super::vitals::{self, Vitals};
 use crate::overview::Row;
 
@@ -37,7 +37,8 @@ pub struct Invite {
 /// What the header offers while no engine answers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Offer {
-    /// No engine is set up: set it up (what the app does at its start).
+    /// No engine is set up, or it was uninstalled on purpose: set it up (what the app does at its start; it clears
+    /// the note).
     SetUp,
     /// It is set up, not running: the Containers tab (running a container starts it).
     Open,
@@ -59,10 +60,10 @@ pub fn invite(fronted: bool) -> Invite {
 pub enum Glance {
     /// No engine answers: why, in the Containers screen's words, what is offered, and the invitation.
     Absent {
-        /// `not set up`, `not running`.
+        /// `not set up`, `not running`, `uninstalled`.
         state: &'static str,
-        /// `starts when a container is run`; empty when nothing is to be said.
-        note: &'static str,
+        /// `starts when a container is run`, `you removed it on 2026-12-11`; empty when nothing is to be said.
+        note: String,
         offer: Offer,
         invite: Invite,
     },
@@ -144,7 +145,7 @@ pub fn glance(e: &EngineState, now_ms: u64) -> Glance {
         return Glance::Absent {
             state,
             note,
-            offer: if e.reach == Reach::NoEngine {
+            offer: if vitals::needs_set_up(e) {
                 Offer::SetUp
             } else {
                 Offer::Open

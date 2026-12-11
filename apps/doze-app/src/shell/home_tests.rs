@@ -145,16 +145,20 @@ fn the_invitations_copy_takes_the_command_and_open_opens_the_tab(cx: &mut TestAp
 /// No engine set up: the header offers Set up (on a Mac) in place of All N, and the invitation still shows.
 #[gpui::test]
 fn no_engine_offers_set_up_and_still_invites(cx: &mut TestAppContext) {
-    let (_src, root, vcx) = window_with(cx, "market", Some("no-engine"));
-    vcx.update(|window, cx| root.update(cx, |r, cx| r.go(Screen::Library, window, cx)));
-    laid_out(vcx, (1280., 800.));
-    assert!(vcx.debug_bounds("home-invite").is_some());
-    assert!(vcx.debug_bounds("glance-set-up").is_some());
-    assert!(vcx.debug_bounds("glance-all").is_none());
-    click(vcx, "glance-set-up");
-    assert!(
-        said(&root, vcx)
-            .iter()
-            .any(|s| s == doze_containers_view::home::SETTING_UP)
-    );
+    // Nothing set up, and uninstalled on purpose: both offer Set up (which clears the note) and invite.
+    for engine in ["no-engine", "engine-uninstalled"] {
+        let (_src, root, vcx) = window_with(cx, "market", Some(engine));
+        vcx.update(|window, cx| root.update(cx, |r, cx| r.go(Screen::Library, window, cx)));
+        laid_out(vcx, (1280., 800.));
+        assert!(vcx.debug_bounds("home-invite").is_some(), "{engine}");
+        assert!(vcx.debug_bounds("glance-set-up").is_some(), "{engine}");
+        assert!(vcx.debug_bounds("glance-all").is_none(), "{engine}");
+        click(vcx, "glance-set-up");
+        assert!(
+            said(&root, vcx)
+                .iter()
+                .any(|s| s == doze_containers_view::home::SETTING_UP),
+            "{engine}"
+        );
+    }
 }

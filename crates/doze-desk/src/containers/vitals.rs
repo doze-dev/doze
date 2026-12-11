@@ -81,17 +81,30 @@ fn pct(p: f64) -> String {
     }
 }
 
-/// With no engine's view: its state and what starts it, in doze-containers-view's words.
+/// With no engine's view: its state and what starts it (or when it was removed), in doze-containers-view's words.
 #[must_use]
-pub fn absent(e: &EngineState) -> (&'static str, &'static str) {
-    use doze_containers_view::home::{NOT_RUNNING, NOT_SET_UP, STARTS_ON_RUN};
+pub fn absent(e: &EngineState) -> (&'static str, String) {
+    use doze_containers_view::home::{
+        NOT_RUNNING, NOT_SET_UP, STARTS_ON_RUN, UNINSTALLED, removed_on,
+    };
+    // Uninstalled on purpose: said so, with the day, whatever is left of it.
+    if let Some(gone) = &e.uninstalled {
+        return (UNINSTALLED, removed_on(&gone.day()));
+    }
     // Before the first look (an instant) it is said as it was: not running.
     match e.reach {
-        Reach::NoEngine => (NOT_SET_UP, ""),
+        Reach::NoEngine => (NOT_SET_UP, String::new()),
         Reach::Unknown | Reach::Connected | Reach::Stopped | Reach::Lost => {
-            (NOT_RUNNING, STARTS_ON_RUN)
+            (NOT_RUNNING, STARTS_ON_RUN.to_owned())
         }
     }
+}
+
+/// With no engine's view, whether the way on is Set up (nothing set up, or uninstalled on purpose) rather than the
+/// Containers tab.
+#[must_use]
+pub fn needs_set_up(e: &EngineState) -> bool {
+    e.reach == Reach::NoEngine || e.uninstalled.is_some()
 }
 
 fn state(e: &EngineState, now_ms: u64) -> (&'static str, String) {
@@ -122,7 +135,7 @@ fn state(e: &EngineState, now_ms: u64) -> (&'static str, String) {
 
 fn note(e: &EngineState, now_ms: u64) -> String {
     let Some(v) = &e.engine else {
-        return absent(e).1.to_owned();
+        return absent(e).1;
     };
     match v.vm {
         VmPhase::Awake => {

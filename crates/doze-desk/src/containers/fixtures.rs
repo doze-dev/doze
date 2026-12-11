@@ -296,6 +296,19 @@ pub fn absent(reach: Reach) -> EngineState {
     }
 }
 
+/// The engine uninstalled on purpose (`doze containers uninstall`) on 2026-12-11: nothing answers, no socket, and the
+/// note in its install record.
+#[must_use]
+pub fn uninstalled() -> EngineState {
+    EngineState {
+        uninstalled: Some(doze_containers_client::uninstalled::Uninstalled {
+            at_ms: 1_796_947_200_000,
+            by: "doze".to_owned(),
+        }),
+        ..absent(Reach::NoEngine)
+    }
+}
+
 /// The day, with blog-api-1 exited (code 1) and shown with the stopped: "Clear 1 exited", a stopped row.
 #[must_use]
 pub fn stopped() -> EngineState {
@@ -320,6 +333,7 @@ pub fn named(name: &str) -> Option<EngineState> {
         "awake-empty" => Some(awake_empty()),
         "no-engine" => Some(absent(Reach::NoEngine)),
         "engine-stopped" => Some(absent(Reach::Stopped)),
+        "engine-uninstalled" => Some(uninstalled()),
         other => super::moves::named_frame(other, NOW),
     }
 }
