@@ -1,0 +1,222 @@
+//! `truth.rs`'s tables, carried out: a thread that follows the engine's events for the stack's containers (and looks
+//! at each one whenever it connects), a task that brings each one's two pictures together, and the look after a
+//! sleep or an off.
+//!
+//! The thread dials only while the engine's daemon runs (`doze_containers_client::daemon_runs`): where launchd holds
+//! the engine's socket a `connect` would start it. While the engine does not run, one lock file is looked at, every
+//! 1 s at first and then up to every 30 s; nothing else wakes. A connection held keeps a running engine daemon up, as
+//! the app's own and the stack's asleep containers (whose ports it listens on) already do; it starts no VM.
+
+use super::ContainerPlanner;
+use super::truth::{self, Asked, Fix, Seen};
+use doze_containers_proto::control::EventKind;
+use doze_engine::events::Cause;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
+
+/// The wait before the first redial, doubled up to [`REDIAL_MAX`].
+const REDIAL: Duration = Duration::from_secs(1);
+/// The longest wait between looks while the engine does not run.
+const REDIAL_MAX: Duration = Duration::from_secs(30);
+
+/// Follows the engine for every container of `all` while the daemon runs. `None` when the stack has none.
+pub fn follow(
+    engine: &doze_engine::Engine,
+    all: &[Arc<ContainerPlanner>],
+) -> Option<tokio::task::JoinHandle<()>> {
+    let socket = all.first()?.socket.clone();
+    let planners: BTreeMap<String, Arc<ContainerPlanner>> = all
+        .iter()
+        .map(|p| (p.want.container.clone(), p.clone()))
+        .collect();
+    let names: BTreeSet<String> = planners.keys().cloned().collect();
+    let (tx, mut rx) = unbounded_channel::<String>();
+    std::thread::Builder::new()
+        .name("engine-truth".into())
+        .stack_size(256 * 1024)
+        .spawn(move || watch(&socket, &names, &tx))
+        .ok()?;
+    let engine = engine.clone();
+    Some(tokio::spawn(async move {
+        while let Some(first) = rx.recv().await {
+            // A burst of events is one look each.
+            let mut due = BTreeSet::from([first]);
+            while let Ok(n) = rx.try_recv() {
+                due.insert(n);
+            }
+            for n in due {
+                if let Some(p) = planners.get(&n) {
+                    settle(&engine, p).await;
+                }
+            }
+        }
+    }))
+}
+
+/// Dials, follows, and dials again after a wait that grows while the engine does not run, until the task is gone.
+fn watch(socket: &Path, names: &BTreeSet<String>, tx: &UnboundedSender<String>) {
+    let mut wait = REDIAL;
+    loop {
+        if tx.is_closed() {
+            return;
+        }
+        if doze_containers_client::daemon_runs(socket) && follow_once(socket, names, tx) {
+            wait = REDIAL;
+        }
+        std::thread::sleep(wait);
+        wait = (wait * 2).min(REDIAL_MAX);
+    }
+}
+
+/// One connection's life: every container looked at once, then each one an event names. `false`: it did not connect.
+pub(super) fn follow_once(
+    socket: &Path,
+    names: &BTreeSet<String>,
+    tx: &UnboundedSender<String>,
+) -> bool {
+    let Ok(mut c) = super::engine::connect(socket) else {
+        return false;
+    };
+    for n in names {
+        if tx.send(n.clone()).is_err() {
+            return true;
+        }
+    }
+    let _ = c.events(None, |e| match e.kind {
+        EventKind::Container(v) if names.contains(&v.name) => tx.send(v.name.clone()).is_ok(),
+        _ => !tx.is_closed(),
+    });
+    true
+}
+
+/// What the engine has `p`'s container doing now.
+async fn look(p: &ContainerPlanner) -> Result<Seen, String> {
+    let (socket, name) = (p.socket.clone(), p.want.container.clone());
+    tokio::task::spawn_blocking(move || super::engine::look(&socket, &name))
+        .await
+        .map_err(|e| e.to_string())?
+        .map(Seen::of)
+}
+
+/// One container's two pictures brought together (`truth::reconcile`), looked at afresh: the event only says when.
+async fn settle(engine: &doze_engine::Engine, p: &ContainerPlanner) {
+    let block = &p.want.block;
+    let Some(inst) = engine.get(block) else {
+        return;
+    };
+    let Ok(seen) = look(p).await else {
+        return;
+    };
+    let fix = truth::reconcile(inst.state, inst.off, seen);
+    if fix == Fix::Nothing {
+        return;
+    }
+    say(&format!(
+        "container {block}: the stack has it {}, the engine {seen:?}: {fix:?}",
+        inst.state.as_str()
+    ));
+    if let Err(e) = apply(engine, p, fix).await {
+        say(&format!("container {block}: {e}"));
+    }
+}
+
+/// Does `fix`. An adoption that fails puts the container to sleep in the engine instead.
+pub(super) async fn apply(
+    engine: &doze_engine::Engine,
+    p: &ContainerPlanner,
+    fix: Fix,
+) -> Result<(), String> {
+    let (socket, name) = (p.socket.clone(), p.want.container.clone());
+    let there = |f: fn(&Path, &str) -> Result<(), String>| async move {
+        tokio::task::spawn_blocking(move || f(&socket, &name))
+            .await
+            .map_err(|e| e.to_string())?
+    };
+    match fix {
+        Fix::Nothing => Ok(()),
+        // Most often a connection to the port the engine publishes it on woke it.
+        Fix::Adopt => match engine.wake(&p.want.block, Cause::Connection).await {
+            Ok(_) => Ok(()),
+            Err(e) => {
+                there(sleep_there).await?;
+                Err(format!(
+                    "the stack could not take it up ({e}); it was put to sleep in the engine"
+                ))
+            }
+        },
+        Fix::SleepThere => there(sleep_there).await,
+        Fix::StopThere => there(super::engine::stop_if_up).await,
+        Fix::SleepHere => engine
+            .stop(&p.want.block, Cause::None)
+            .await
+            .map_err(|e| e.to_string()),
+    }
+}
+
+fn sleep_there(socket: &Path, name: &str) -> Result<(), String> {
+    super::run::sleep_it(socket, name, super::STOP_GRACE_SECS)
+}
+
+/// Once the stack has done `asked` to `block`: the engine is looked at, told what it must still be (the container
+/// asleep, or stopped), and looked at again. Why it is not, when it is not. With no engine running nothing of it
+/// runs, and nothing is asked (a dial would start the engine).
+pub async fn after_verb(
+    all: &[Arc<ContainerPlanner>],
+    block: &str,
+    asked: Asked,
+) -> Result<(), String> {
+    let Some(p) = all.iter().find(|p| p.want.block == block) else {
+        return Ok(());
+    };
+    if !doze_containers_client::daemon_runs(&p.socket) {
+        return Ok(());
+    }
+    after_look(p, asked).await
+}
+
+/// [`after_verb`] past its look at whether the engine runs (the tests' seam: the scripted engine holds no lock).
+pub(super) async fn after_look(p: &ContainerPlanner, asked: Asked) -> Result<(), String> {
+    let name = &p.want.container;
+    let fix = truth::after(asked, look(p).await?);
+    if fix == Fix::Nothing {
+        return Ok(());
+    }
+    let (socket, n) = (p.socket.clone(), name.clone());
+    let done = tokio::task::spawn_blocking(move || match fix {
+        Fix::StopThere => super::engine::stop_if_up(&socket, &n),
+        _ => sleep_there(&socket, &n),
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    let seen = look(p).await?;
+    match (done, truth::after(asked, seen)) {
+        (Ok(()), Fix::Nothing) => Ok(()),
+        (Err(e), _) => Err(format!(
+            "{name} is still {} in the containers engine: {e}",
+            word(seen)
+        )),
+        (Ok(()), _) => Err(format!(
+            "{name} is still {} in the containers engine after {}",
+            word(seen),
+            asked.doing()
+        )),
+    }
+}
+
+fn word(seen: Seen) -> &'static str {
+    match seen {
+        Seen::Awake => "awake",
+        Seen::Asleep => "asleep",
+        Seen::Stopped | Seen::Gone => "stopped",
+    }
+}
+
+fn say(line: &str) {
+    #[allow(clippy::print_stderr)] // WHY: the daemon's log is its stderr
+    {
+        eprintln!("doze daemon: {line}");
+    }
+}

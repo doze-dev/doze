@@ -25,6 +25,6 @@ pub fn ensure(_socket: &Path, want: &Want) -> Result<Prepared, String> {
 }
 
 /// Nothing to stop: no container runs here.
-pub fn stop_asleep(_socket: &Path, _name: &str) -> Result<(), String> {
+pub fn stop_if_up(_socket: &Path, _name: &str) -> Result<(), String> {
     Ok(())
 }

@@ -6,7 +6,9 @@
 //! stack's log, and puts it to sleep in the engine when the stack stops the process, so it reads `asleep` there too
 //! (`settle.rs` says when it is stopped instead). To the engine it is a process like
 //! any other, so readiness, the reaper, the journal and "why awake" apply unchanged. The engine is told the
-//! container never sleeps on its own: this daemon decides, so two owners never fight.
+//! container never sleeps on its own: this daemon decides, so two owners never fight. What the engine still does on
+//! its own (a connection to the published port wakes a sleeper, another client starts it) the daemon follows and
+//! takes up (`truth.rs`), and every sleep and off is checked in the engine afterwards.
 
 #[cfg(unix)]
 pub mod engine;
@@ -25,6 +27,11 @@ mod settle;
 mod settle_tests;
 #[cfg(all(test, unix))]
 mod tests;
+pub mod truth;
+#[cfg(unix)]
+mod truth_run;
+#[cfg(all(test, unix))]
+mod truth_run_tests;
 
 use doze_config::model::Container;
 use doze_config::{Config, Instance};
@@ -34,7 +41,29 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 pub use request::{BLOCK_LABEL, SPEC_LABEL, STACK_LABEL, TRUST_LABEL, Want};
-pub use settle::{keep_off_stopped, stop_all_asleep};
+pub use settle::{keep_off_stopped, stop_all_left};
+pub use truth::Asked;
+#[cfg(unix)]
+pub use truth_run::{after_verb, follow as follow_engine};
+
+/// Where the containers engine's client does not build: nothing to follow.
+#[cfg(not(unix))]
+pub fn follow_engine(
+    _engine: &doze_engine::Engine,
+    _all: &[Arc<ContainerPlanner>],
+) -> Option<tokio::task::JoinHandle<()>> {
+    None
+}
+
+/// Where the containers engine's client does not build: no container runs, so a verb leaves none awake.
+#[cfg(not(unix))]
+pub async fn after_verb(
+    _all: &[Arc<ContainerPlanner>],
+    _block: &str,
+    _asked: Asked,
+) -> Result<(), String> {
+    Ok(())
+}
 
 /// The word the daemon runs a container's process with: `<this program> __container …`.
 pub const ARG: &str = run::ARG;

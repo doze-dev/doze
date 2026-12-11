@@ -14,9 +14,13 @@ pub const VERB_TIMEOUT: Duration = Duration::from_secs(30);
 impl Hub {
     /// Runs a verb on one running stack and waits for it. While the daemon is not answering it refuses at once, as
     /// the dash did: dialling would hang and then say something worse (Go `Do`).
+    ///
+    /// A sleep or an off of one of the stack's containers is done when the engine says so: it is read again after
+    /// the daemon answered ([`Hub::stack_followed`]), and one still awake is said, never shown as done.
     pub fn verb(&self, key: &StackKey, verb: Verb, target: &str) -> Result<(), Error> {
         self.live_client(key)?.dial()?.run_verb(verb, target)?;
-        Ok(())
+        self.stack_followed(key, verb, target)
+            .map_err(Error::NotDone)
     }
 
     /// Runs a module's action on an instance (cancel a query, produce a message) and returns what it said (Go

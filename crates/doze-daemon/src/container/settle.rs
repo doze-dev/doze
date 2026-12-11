@@ -8,6 +8,9 @@
 //! | taken out of the run (`off`, a disabled block) | stopped (nothing wakes it)            |
 //! | its daemon has stopped                         | stopped (no front door is left)       |
 //!
+//! The last two stop it whether it is asleep or awake: one the engine has awake with no process of the stack's (it
+//! was woken behind the stack's back, `truth.rs`) must not run on with nothing to put it to sleep.
+//!
 //! A stop of a sleeper ends nothing (its process ended when it went to sleep): the engine only calls it stopped and
 //! lets its ports go. Each step is idempotent: a container already stopped, awake or gone is left as it is.
 
@@ -20,7 +23,7 @@ use tokio::sync::broadcast::error::RecvError;
 
 /// While the daemon runs: each container whose instance is taken out of the run is stopped once its process is
 /// gone. `None` when the stack has no container. A reader that falls behind the engine's events misses the ones it
-/// skipped; the daemon's end stops every sleeper anyway ([`stop_all_asleep`]).
+/// skipped; the daemon's end stops every one left up anyway ([`stop_all_left`]).
 pub fn keep_off_stopped(
     engine: &doze_engine::Engine,
     all: &[Arc<ContainerPlanner>],
@@ -47,9 +50,9 @@ pub fn keep_off_stopped(
     }))
 }
 
-/// At the daemon's end, once nothing of the stack runs: every one of its containers the engine has asleep is
-/// stopped, since no front door is left to wake it.
-pub async fn stop_all_asleep(all: &[Arc<ContainerPlanner>]) {
+/// At the daemon's end, once nothing of the stack runs: every one of its containers the engine still has up (asleep,
+/// or awake behind the stack's back) is stopped, since no front door is left to wake it and no daemon to sleep it.
+pub async fn stop_all_left(all: &[Arc<ContainerPlanner>]) {
     for p in all {
         stop(p.socket.clone(), p.want.container.clone()).await;
     }
@@ -57,7 +60,7 @@ pub async fn stop_all_asleep(all: &[Arc<ContainerPlanner>]) {
 
 async fn stop(socket: PathBuf, name: String) {
     let done = tokio::task::spawn_blocking(move || {
-        super::engine::stop_asleep(&socket, &name).map_err(|e| format!("container {name}: {e}"))
+        super::engine::stop_if_up(&socket, &name).map_err(|e| format!("container {name}: {e}"))
     })
     .await;
     if let Ok(Err(e)) = done {

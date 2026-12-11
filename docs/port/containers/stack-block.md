@@ -68,8 +68,22 @@ One engine per machine, owned by the engine (the VM, its sleep, its activation).
   stack's container must not vanish from the Containers lists when it sleeps). It reads `asleep` in every list
   (`running` with `dev.doze.state=sleeping` to Docker clients) and keeps its ports; the next start wakes it. With no
   container running the engine sleeps its VM on its own warm window. A container whose instance is taken out of the
-  run (`off`, a disabled block) is stopped instead, and so is every sleeper at the stack daemon's end
+  run (`off`, a disabled block) is stopped instead, and so is every one left up at the stack daemon's end
   (`container/settle.rs` has the table).
+- The daemon's picture is held to the engine's (`container/truth.rs` has the tables). The daemon owns a stack
+  container's wake and sleep, but the engine can change it on its own: a connection to the published private port
+  wakes a sleeper (the engine keeps listening while it sleeps, `Sleep::Never` notwithstanding), another client may
+  start it, an engine restart keeps the VM's containers running while `doze __container` lost its connection, and a
+  process killed outright puts nothing to sleep. Each left the instance `reaped` while the engine ran the container,
+  and the stack's `sleep` then did nothing (post-mail, 2026-12-12). So the daemon follows the engine's `events` for its
+  containers (dialling only while the engine's daemon runs, never starting it) and looks at each one when it
+  connects: one awake behind an instance that is not running is adopted (woken in the stack: its process attaches,
+  the start is `unchanged`, and it sleeps after the stack's idle time), or put to sleep there when it cannot be; one
+  asleep behind a running instance stops the instance; one up while its block is off is stopped. `sleep` and `off`
+  of a container block are checked in the engine afterwards and fail, saying so, when it is still awake; `doze
+  containers sleep|stop` and the app read the engine again after the routed verb too (DZ0715), so an older daemon's
+  wrong "done" is never shown as done. `doze __container` waits up to 120 s for an engine that went away to come back
+  before it gives up on its container.
 - `doze down`: stops (the daemon's end); the container and its volumes stay. `doze reset <n>` asks, then removes the container and its
   volumes.
 - No engine: the container's start fails with doze-containers-view's `engine_down` words and fix (one home); modules

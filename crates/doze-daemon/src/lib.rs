@@ -143,6 +143,8 @@ pub(crate) struct Inner {
     pub(crate) live: Option<live::Live>,
     /// Instances an add, remove or migrate is changing now: one at a time per name.
     pub(crate) busy: Mutex<std::collections::BTreeSet<String>>,
+    /// The stack's container blocks, whose sleep and off are checked in the engine afterwards.
+    pub(crate) containers: Vec<Arc<container::ContainerPlanner>>,
 }
 
 /// A running server; dropping it does not stop it, [`Serving::stop`] does.
@@ -180,6 +182,7 @@ impl Daemon {
             modules: RwLock::default(),
             live: None,
             busy: Mutex::default(),
+            containers: Vec::new(),
         };
         Daemon {
             inner: Arc::new(inner),
@@ -192,6 +195,15 @@ impl Daemon {
     pub fn with_modules(mut self, modules: entry::Modules) -> Daemon {
         if let Some(inner) = Arc::get_mut(&mut self.inner) {
             inner.modules = RwLock::new(modules);
+        }
+        self
+    }
+
+    /// The stack's container blocks. Before [`Daemon::serve`] and before it is cloned.
+    #[must_use]
+    pub fn with_containers(mut self, containers: Vec<Arc<container::ContainerPlanner>>) -> Daemon {
+        if let Some(inner) = Arc::get_mut(&mut self.inner) {
+            inner.containers = containers;
         }
         self
     }

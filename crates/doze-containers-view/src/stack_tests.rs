@@ -186,3 +186,54 @@ fn off_and_on_are_said_in_the_stacks_words() {
         "its stack post woke post-mail, as `doze wake mail` does in its folder"
     );
 }
+
+/// A daemon that said done while the engine kept the container awake (post's: `mail` reaped in the stack, post-mail
+/// running in the engine) is not believed: the sleep or off is said as not done, with the commands that take the
+/// container up again and then do it for real. Asleep or stopped is done; a wake or an on is never second-guessed.
+#[test]
+fn a_verb_the_engine_did_not_follow_is_said_as_not_done() {
+    use ContainerPhase::{Asleep, Dozing, Exited, Running, Waking};
+    let routed = |verb| route(&post_mail(Running), verb).unwrap();
+    let table: [(StackVerb, ContainerPhase, bool); 10] = [
+        (StackVerb::Sleep, Running, true),
+        (StackVerb::Sleep, Dozing, true),
+        (StackVerb::Sleep, Waking, true),
+        (StackVerb::Sleep, Asleep, false),
+        (StackVerb::Sleep, Exited, false),
+        (StackVerb::Off, Running, true),
+        (StackVerb::Off, Asleep, false),
+        (StackVerb::Off, Exited, false),
+        (StackVerb::On, Running, false),
+        (StackVerb::On, Exited, false),
+    ];
+    for (verb, phase, refused) in table {
+        assert_eq!(
+            routed(verb).not_done(&post_mail(phase)).is_some(),
+            refused,
+            "{verb:?} then {phase:?}"
+        );
+    }
+    let p = routed(StackVerb::Sleep)
+        .not_done(&post_mail(Running))
+        .unwrap();
+    assert_eq!((p.code.id, p.code.exit), ("DZ0715", 1));
+    assert_eq!(p.message, "post-mail is still awake");
+    assert_eq!(
+        p.fix.as_deref(),
+        Some("doze wake mail && doze sleep mail   (in post)")
+    );
+    let off = routed(StackVerb::Off)
+        .not_done(&post_mail(Running))
+        .unwrap();
+    assert_eq!(
+        off.fix.as_deref(),
+        Some("doze on mail && doze wake mail && doze off mail   (in post)")
+    );
+    assert_eq!(
+        routed(StackVerb::Sleep)
+            .not_done_said(&post_mail(Running))
+            .unwrap(),
+        "post-mail is still awake: its stack post said it was done, but the containers engine still runs it. In \
+         post's folder: doze wake mail && doze sleep mail"
+    );
+}

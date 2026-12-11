@@ -101,12 +101,19 @@ pub fn inspect(c: &mut Client, name: &str) -> Result<Option<ContainerView>, Stri
     }
 }
 
-/// Container `name` stopped if the engine has it asleep (its daemon took it out of the run, or is going): a stop
-/// of a sleeper ends nothing, it only says it is stopped and lets its ports go. One awake, stopped or gone is left.
-pub fn stop_asleep(socket: &Path, name: &str) -> Result<(), String> {
+/// What the engine has container `name` doing now: `None` when it has no such container.
+pub fn look(socket: &Path, name: &str) -> Result<Option<ContainerPhase>, String> {
+    let mut c = connect(socket)?;
+    Ok(inspect(&mut c, name)?.map(|v| v.phase))
+}
+
+/// Container `name` stopped if the engine has it up, awake or asleep (its daemon took it out of the run, or is
+/// going): a stop of a sleeper ends nothing, it only says it is stopped and lets its ports go, so no connection to
+/// them wakes it behind the stack's back. One stopped or gone is left.
+pub fn stop_if_up(socket: &Path, name: &str) -> Result<(), String> {
     let mut c = connect(socket)?;
     match inspect(&mut c, name)? {
-        Some(v) if v.phase == ContainerPhase::Asleep => {}
+        Some(v) if !matches!(v.phase, ContainerPhase::Created | ContainerPhase::Exited) => {}
         _ => return Ok(()),
     }
     match c.call(Op::ContainerStop {

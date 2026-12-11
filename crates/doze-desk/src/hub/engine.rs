@@ -42,6 +42,21 @@ impl EngineSource {
     }
 }
 
+/// Why the stack's `verb` of its block (`stack`, `block`) is not done, by the container among `known` and as
+/// `read` has it afresh; `None` when it is, or when there is no such container or nothing to read.
+fn not_followed(
+    known: &[ContainerView],
+    (stack, block): (&str, &str),
+    verb: doze_containers_view::stack::StackVerb,
+    read: impl FnOnce(&str) -> Option<ContainerView>,
+) -> Option<String> {
+    let c = known.iter().find(|c| {
+        doze_containers_view::verbs::stack_of(c).is_some_and(|(s, b)| s == stack && b == block)
+    })?;
+    let r = doze_containers_view::stack::route(c, verb)?;
+    r.not_done_said(&read(&c.name)?)
+}
+
 pub(super) fn now_ms(shared: &Shared) -> u64 {
     shared
         .o
@@ -193,6 +208,45 @@ impl Hub {
             Some(key) => Ok((key, routed)),
             None => Err(routed.down_said()),
         })
+    }
+
+    /// Once the daemon of stack `key` said it did `verb` to its block `block`: a sleep or an off of one of its
+    /// containers, read again in the engine (on a connection of its own; call it off the UI thread), and why it is not
+    /// done when the engine still has it awake (`doze_containers_view::stack::Routed::not_done_said`). Anything
+    /// else, or an engine that does not answer, is taken as done.
+    ///
+    /// # Errors
+    /// What the app says of a sleep or an off the engine did not follow.
+    pub fn stack_followed(
+        &self,
+        key: &StackKey,
+        verb: doze_control::Verb,
+        block: &str,
+    ) -> Result<(), String> {
+        use doze_containers_view::stack::StackVerb;
+        let verb = match verb {
+            doze_control::Verb::Sleep => StackVerb::Sleep,
+            doze_control::Verb::Off => StackVerb::Off,
+            _ => return Ok(()),
+        };
+        let Some(stack) = self.stack(key).map(|s| s.name) else {
+            return Ok(());
+        };
+        let known = lock(&self.shared.engine).containers.clone();
+        let Ok(socket) = self.engine_socket() else {
+            return Ok(());
+        };
+        #[cfg(unix)]
+        let read = |name: &str| socket::inspect(socket, name);
+        #[cfg(not(unix))]
+        let read = |_: &str| -> Option<ContainerView> {
+            let _ = socket;
+            None
+        };
+        match not_followed(&known, (&stack, block), verb, read) {
+            Some(said) => Err(said),
+            None => Ok(()),
+        }
     }
 
     /// The running stack its daemon names `name`.

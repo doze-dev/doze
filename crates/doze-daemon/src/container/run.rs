@@ -19,6 +19,10 @@ pub const ARG: &str = "__container";
 
 /// What the engine does when the output ends but the container still runs (the engine went away): look again.
 const AGAIN: Duration = Duration::from_secs(1);
+/// How long an engine that went away (restarted: it takes its running VM and containers up again) is waited for before
+/// this process gives up on its container. Giving up left the container running with no process of the stack's, so
+/// the stack read it asleep while the engine had it awake; the stack's daemon now takes such a one up again too.
+const PATIENCE: Duration = Duration::from_secs(120);
 
 /// The arguments after the program for container `name`.
 pub fn args(socket: &Path, name: &str, grace: u32) -> Vec<String> {
@@ -169,7 +173,7 @@ fn stop_it(socket: &Path, name: &str, grace: u32) -> Result<(), String> {
 /// Its output, until it ends; then its exit code (a code past 255 is 1, as a shell has it).
 fn follow(socket: &Path, name: &str) -> Result<u8, String> {
     loop {
-        let mut c = engine::connect(socket)?;
+        let mut c = patiently(socket)?;
         let tty = match engine::inspect(&mut c, name)? {
             Some(v) => v.request.tty,
             None => return Err(format!("{name} is gone")),
@@ -191,6 +195,18 @@ fn follow(socket: &Path, name: &str) -> Result<u8, String> {
             }
             Some(v) => return Ok(v.exit_code.and_then(|c| u8::try_from(c).ok()).unwrap_or(1)),
             None => return Err(format!("{name} is gone")),
+        }
+    }
+}
+
+/// A connection to the engine, waiting up to [`PATIENCE`] for one that went away to come back.
+fn patiently(socket: &Path) -> Result<doze_containers_client::Client, String> {
+    let until = std::time::Instant::now() + PATIENCE;
+    loop {
+        match engine::connect(socket) {
+            Ok(c) => return Ok(c),
+            Err(e) if std::time::Instant::now() >= until => return Err(e),
+            Err(_) => std::thread::sleep(AGAIN),
         }
     }
 }

@@ -27,6 +27,23 @@ pub(crate) fn ask(host: &dyn Host, r: &Routed, inv: &Invocation) -> Result<(), P
     }
 }
 
+/// The container as the engine keeps it once its stack said it did `r` (what it was when the read fails): refused
+/// when a sleep or an off left it awake, so a stack's daemon that was wrong about it is never reported as done.
+pub(crate) fn checked(
+    conn: &mut Conn,
+    r: &Routed,
+    before: ContainerView,
+    inv: &Invocation,
+) -> Result<ContainerView, Problem> {
+    let Ok(now) = find(conn, &before.name, inv) else {
+        return Ok(before);
+    };
+    match r.not_done(&now) {
+        Some(p) => Err(p),
+        None => Ok(now),
+    }
+}
+
 /// The line said once its stack did `r`.
 pub(crate) fn said(r: &Routed) -> Line {
     Line::new().dim(r.done())
@@ -40,15 +57,14 @@ pub(crate) fn off(
     inv: &Invocation,
 ) -> Option<Result<Turned, Problem>> {
     let r = route(&before, StackVerb::Off)?;
-    Some(ask(host, &r, inv).map(|()| {
-        // As the engine keeps it now; what it was when the read fails.
-        let view = find(conn, &before.name, inv).unwrap_or(before);
+    Some(ask(host, &r, inv).and_then(|()| {
+        let view = checked(conn, &r, before, inv)?;
         let acted = Acted {
             view,
             did: Did::TurnedOff,
             took_ms: None,
         };
-        (acted, vec![said(&r)])
+        Ok((acted, vec![said(&r)]))
     }))
 }
 

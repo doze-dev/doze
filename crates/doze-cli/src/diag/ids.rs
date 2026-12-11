@@ -124,7 +124,7 @@ pub const fn command_exit(code: u8) -> Id {
     id("DZ0710", Exit::Child(code))
 }
 
-// The containers engine (`doze containers …`). Its own codes (`DZ0409`-`DZ0416`, `DZ0712`-`DZ0714`, `DZ0106`) are
+// The containers engine (`doze containers …`). Its own codes (`DZ0409`-`DZ0416`, `DZ0712`-`DZ0715`, `DZ0106`) are
 // in doze-containers-view, with the words they go with, so `dzc` answers with the same ones.
 
 /// `doze engine …`: the noun is `doze containers`.

@@ -276,8 +276,7 @@ async fn run(config: &Path, version: &str) -> Result<(), String> {
         containers,
         ..
     } = assembled;
-    crate::container::prepare_all(&containers);
-    let settling = crate::container::keep_off_stopped(&engine, &containers);
+    let settling = running::start_containers(&engine, &containers);
     for (name, l) in &mut labels {
         (l.name_only, l.localhost) = (front.name_only(name), front.localhost(name));
     }
@@ -301,6 +300,7 @@ async fn run(config: &Path, version: &str) -> Result<(), String> {
     );
     let daemon = Daemon::new(engine.clone(), labels, info)
         .with_modules(instances)
+        .with_containers(containers.clone())
         .with_live(live);
     daemon.answer_front_of(&front, tls, cfg.stack());
     let (meters, owned) = running::watch(&daemon);

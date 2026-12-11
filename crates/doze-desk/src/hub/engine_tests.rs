@@ -161,3 +161,52 @@ fn a_stacks_sleep_and_wake_are_routed_to_its_stack_and_the_rest_to_the_engine() 
         assert_eq!(h.stack_route(ask, name), None, "{ask:?} {name}");
     }
 }
+
+/// The app's sleep or off of a stack's container is read again in the engine: one the engine still has awake is said
+/// as not done, in doze-containers-view's words; asleep (or turned off and stopped) is done, as is a block that is no
+/// container, another stack's, or one the engine cannot be read for.
+#[test]
+fn a_sleep_the_engine_did_not_follow_is_said() {
+    use doze_containers_view::stack::StackVerb;
+    let awake = crate::containers::fixtures::stack::post_mail(false).unwrap();
+    let asleep = crate::containers::fixtures::stack::post_mail(true).unwrap();
+    let known = [awake.clone()];
+    let said = not_followed(&known, ("post", "mail"), StackVerb::Sleep, |_| {
+        Some(awake.clone())
+    });
+    assert_eq!(
+        said.as_deref(),
+        Some(
+            "post-mail is still awake: its stack post said it was done, but the containers engine still runs it. \
+             In post's folder: doze wake mail && doze sleep mail"
+        )
+    );
+    assert!(
+        not_followed(&known, ("post", "mail"), StackVerb::Off, |_| Some(
+            awake.clone()
+        ))
+        .is_some()
+    );
+    assert_eq!(
+        not_followed(&known, ("post", "mail"), StackVerb::Sleep, |_| Some(
+            asleep.clone()
+        )),
+        None
+    );
+    assert_eq!(
+        not_followed(&known, ("post", "mail"), StackVerb::Sleep, |_| None),
+        None
+    );
+    assert_eq!(
+        not_followed(&known, ("post", "push"), StackVerb::Sleep, |_| Some(
+            awake.clone()
+        )),
+        None
+    );
+    assert_eq!(
+        not_followed(&known, ("shop", "mail"), StackVerb::Sleep, |_| Some(
+            awake.clone()
+        )),
+        None
+    );
+}
