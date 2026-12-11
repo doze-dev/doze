@@ -256,14 +256,14 @@ jobs:
       - run: cargo clippy -p doze-app --all-targets -- -D warnings
       - run: cargo clippy -p doze-os --features ui --all-targets -- -D warnings
       - run: cargo test -p doze-app --features capture
-      - name: The app's weight line (binary at most 22,000,000 B (2026-12-11, owner ceiling raised to 30 MB), owner ceiling 30 MB; packages at most 760 with the CLI, its live view and the core inside, weight.md; the release-app build has no capture)
+      - name: The app's weight line (binary at most 22,000,000 B (2026-12-11, owner ceiling raised to 30 MB), owner ceiling 30 MB; packages at most 760 with the CLI, its live view and the core inside, docs/port/weight/; the release-app build has no capture)
         run: |
           cargo build --profile release-app -p doze-app
           size=$(stat -f %z target/release-app/doze-app)
           crates=$(cargo tree -p doze-app --prefix none --edges normal --target aarch64-apple-darwin | sort -u | wc -l | tr -d ' ')
           echo "doze-app: $size bytes, $crates packages"
-          [ "$size" -le 22000000 ] || { echo "doze-app over its line, 22,000,000 B (docs/port/weight.md, \"The app ceiling at 30 MB\"; ceiling 30 MB)"; exit 1; }
-          [ "$crates" -le 760 ] || { echo "doze-app over 760 packages (docs/port/weight.md, \"The live view\")"; exit 1; }
+          [ "$size" -le 22000000 ] || { echo "doze-app over its line, 22,000,000 B (docs/port/weight/2026-12-11-app-ceiling-30mb.md; ceiling 30 MB)"; exit 1; }
+          [ "$crates" -le 760 ] || { echo "doze-app over 760 packages (docs/port/weight/2026-12-11-app-ceiling-30mb.md)"; exit 1; }
       # Doze.app (PLAN.md step 3.5): signed ad hoc, or with a Developer ID and notarised when the secrets exist. With no
       # secrets (forks, and until the owner adds them) the import is skipped and the bundle is signed ad hoc.
       - name: Signing identity (only when the secrets exist)
@@ -348,7 +348,7 @@ jobs:
           $app shot --synth 2000 --screen grid --at 3000,20000 --out shots/grid-2k-scrolled.png
           ls -la shots
       # A window left alone draws only when a word to the minute changes (at most 2 frames a minute), a hidden one
-      # nothing (each frame keeps ~150 MB of GPU memory; docs/port/weight.md), and every run here keeps its hands off
+      # nothing (each frame keeps ~150 MB of GPU memory; docs/port/weight/2026-11-21-live-idle-window.md), and every run here keeps its hands off
       # the runner's input (crate::handsoff: exit 3 if the window took the focus).
       - name: An idle window draws (almost) nothing
         run: |
@@ -449,7 +449,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           CI_MODULE_PARTS: ${{ needs.plan.outputs.modules }}
 
-  # doze (the CLI): its line (9 MB, 240 packages; core plan §6.3, weight.md) is xtask's, built with its own profile,
+  # doze (the CLI): its line (9 MB, 240 packages; core plan §6.3, docs/port/weight/2026-11-15-core-c2c.md) is xtask's, built with its own profile,
   # release-doze. The warm `doze status` time is reported, not gated (a shared runner is too noisy for a line).
   weight-doze:
     needs: plan

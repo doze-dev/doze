@@ -8,7 +8,7 @@
 //! taken in on a grid of [`SLOT`] (30 s), so a window left alone on a live stack draws at most two frames a minute
 //! for them, all of them together. Without the grid a real daemon's instance frames (every three seconds) and each
 //! row's "up Nm" turning at its own second drew a frame every one to three seconds, which kept the GPU driver's
-//! ~150 MB for good (docs/port/weight.md, "A live stack's idle window").
+//! ~150 MB for good (docs/port/weight/2026-11-21-live-idle-window.md).
 
 use std::hash::{Hash as _, Hasher as _};
 

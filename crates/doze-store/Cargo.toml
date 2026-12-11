@@ -15,7 +15,7 @@ workspace = true
 doze-fs = { path = "../doze-fs" }
 # `heavy`: a compaction takes a turn of the blocking pool's heavy jobs. A workspace crate every service already links.
 doze-runtime = { path = "../doze-runtime" }
-# Pinned to the minor: the file format is redb's, and a new version is a decision (docs/port/weight.md).
+# Pinned to the minor: the file format is redb's, and a new version is a decision (an entry in docs/port/weight/).
 redb = "=4.5.0"
 serde = "1"
 postcard = { version = "1", default-features = false, features = ["alloc"] }

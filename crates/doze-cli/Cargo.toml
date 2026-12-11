@@ -15,7 +15,7 @@ workspace = true
 default = ["tls"]
 # doze's HTTPS client in the process (doze-fetch's `http`, re-exported as `doze_cli::http`): ureq over rustls, for the
 # `doze` binary, which must work where nothing else is installed. Without it requests go through the system's curl
-# (the desktop app; docs/port/weight.md, "One HTTP stack").
+# (the desktop app; docs/port/weight/2026-11-14-one-http-stack.md).
 tls = ["doze-fetch/tls"]
 
 [[bin]]
@@ -54,7 +54,7 @@ doze-detect = { path = "../doze-detect" }
 # `doze __daemon`: the daemon is this binary, as Go's was.
 doze-daemon = { path = "../doze-daemon" }
 # `doze containers …`: the commands of Doze Containers, the same library `dzc` is built from. It speaks to the engine
-# over its control protocol (doze-containers-client) and never links it (weighed in docs/port/weight.md).
+# over its control protocol (doze-containers-client) and never links it (weighed in docs/port/weight/2026-12-07-containers-c0.md).
 doze-containers-cli = { path = "../doze-containers-cli" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

@@ -27,6 +27,6 @@ regex = { version = "1", default-features = false, features = ["std", "unicode"]
 serde_json = "1"
 # The tests run with regex's `perf` engines on, as every workspace build has them (doze-desk and others enable them): the
 # Go oracle's verdicts then do not depend on which crates share the build. The shipped `doze` builds without them
-# (docs/port/weight.md, "Session 11"), where fn2.regex3.07 matches Go too.
+# (docs/port/weight/2026-11-15-core-c2c.md, "Session 11"), where fn2.regex3.07 matches Go too.
 regex = { version = "1", features = ["perf"] }
 proptest = "1"

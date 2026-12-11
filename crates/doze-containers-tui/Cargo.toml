@@ -17,7 +17,7 @@ doze-containers-view = { path = "../doze-containers-view" }
 # The engine over its control protocol: the views and events the model is made of, and (on Unix) the connection.
 doze-containers-client = { path = "../doze-containers-client" }
 # The terminal: ratatui drawing through crossterm, and nothing else (no async runtime, no effects or input crate:
-# measured in docs/port/weight.md, "The live view"). Its core and its crossterm backend are taken directly: the
+# measured in docs/port/weight/2026-12-07-containers-c1.md). Its core and its crossterm backend are taken directly: the
 # view draws its own lines and uses no widget, so the `ratatui` crate over them (with ratatui-widgets and what that
 # brings) would only be packages to carry.
 ratatui-core = { version = "0.1.2", default-features = false, features = ["std"] }

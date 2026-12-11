@@ -81,7 +81,7 @@ one `doze` process per awake container; measured in PR 2 (phys footprint and idl
 the in-daemon kind replaces it behind the same `Planner`. **Measured** (2026-12-08, release, real engine): 2,288 KB
 phys footprint and 0 idle wakeups over 60 s, 64 KB over the 2,224 KB floor of any `doze` process; no async runtime
 (signal-hook writes to a socket pair). Accepted by the coordinator; the in-daemon kind is a later weight item
-(docs/port/weight.md).
+(docs/port/weight/).
 
 ## 3. Sleep chain across kinds
 
