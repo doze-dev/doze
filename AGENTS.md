@@ -32,6 +32,7 @@ doors: inside doze it is "Containers"; on its own it ships as doze-containers (a
 | `crates/doze-module-{postgres,valkey,kvrocks,mariadb,ferret,temporal}` | the engine modules |
 | `crates/doze-module*`, `doze-os`, `doze-runtime`, `doze-store`, `doze-fs`, … | the SDK (`SDK` in `guard.ts`) |
 | `crates/doze-containers-{proto,client}`, `doze-oci`, `doze-runspec` | the containers protocol and client |
+| `crates/doze-oci-registry` | the server side of the OCI Distribution API over doze-oci's store, as request handling. SDK: the engine's registry and doze-cloud's ECR |
 | `crates/doze-containers-view` | what Doze Containers says, once: for `doze containers`, `dzc`, the terminal UI and the app |
 | `crates/doze-containers-cli` | its commands as a library: behind `doze containers` here and `dzc` in doze-containers |
 | `crates/doze-containers-tui` | its live view (`top`) as a library: a pure model, update and draw; the terminal at the edge |

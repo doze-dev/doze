@@ -2241,6 +2241,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "doze-oci-registry"
+version = "0.0.0"
+dependencies = [
+ "doze-fs",
+ "doze-oci",
+ "doze-oci-registry",
+ "proptest",
+ "rustls",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "doze-os"
 version = "0.0.0"
 dependencies = [
