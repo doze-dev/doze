@@ -195,6 +195,14 @@ impl Fixture {
         }
     }
 
+    /// Whether every stream the hub opened has played its script to the end (and is held open, or ended).
+    #[cfg(all(test, feature = "capture"))]
+    pub(crate) fn played(&self) -> bool {
+        self.daemon
+            .as_ref()
+            .is_some_and(|d| d.streams() > 0 && d.held() == d.streams())
+    }
+
     /// What the daemon was asked, in order.
     #[cfg(all(test, feature = "capture"))]
     pub(crate) fn requests(&self) -> Vec<doze_control::Request> {

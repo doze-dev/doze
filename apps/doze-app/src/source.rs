@@ -150,6 +150,29 @@ impl Source {
         true
     }
 
+    /// Waits (a few seconds of the wall clock at most) until the fixture daemon has played every stream's script and
+    /// the hub has taken its last frame. The script plays in the wall clock's time and a test's runs on ahead: on a
+    /// slow machine the script's tail reached the hub in the middle of a test's ten seconds, and a daemon meant to have
+    /// gone quiet two seconds before had spoken a moment ago (CI, 2026-12-11).
+    #[cfg(all(test, feature = "capture"))]
+    pub(crate) fn played(&self) {
+        let (Some(fx), Some(key)) = (&self._fixture, &self.first) else {
+            return;
+        };
+        let last = || self.hub.stack(key).and_then(|s| s.link.last_frame);
+        let start = std::time::Instant::now();
+        let (mut seen, mut since) = (last(), std::time::Instant::now());
+        while start.elapsed() < Duration::from_secs(5) {
+            std::thread::sleep(Duration::from_millis(5));
+            let now = last();
+            if now != seen {
+                (seen, since) = (now, std::time::Instant::now());
+            } else if fx.played() && since.elapsed() >= Duration::from_millis(100) {
+                return;
+            }
+        }
+    }
+
     /// One second of a live stack from the fixture daemon (`Fixture::live`), waiting (a moment of the wall clock at
     /// most) until the hub has it.
     #[cfg(all(test, feature = "capture"))]

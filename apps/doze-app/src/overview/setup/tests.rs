@@ -3,7 +3,7 @@
 //! block's name opens that instance's page.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext, px, size};
@@ -33,7 +33,12 @@ fn setup(cx: &mut TestAppContext) -> (Source, Entity<Root>, &mut VisualTestConte
     src.hub.set_visible(true);
     let key = src.first.clone().unwrap();
     let start = Instant::now();
-    while !src.hub.stack(&key).is_some_and(|s| s.link.is_live()) {
+    // Live, and its status in: the folder it runs from (a slow machine sees the link before the status).
+    while !src
+        .hub
+        .stack(&key)
+        .is_some_and(|s| s.link.is_live() && Path::new(&s.dir).join("doze.hcl").is_file())
+    {
         assert!(start.elapsed() < Duration::from_secs(10), "no stack");
         std::thread::sleep(Duration::from_millis(20));
     }
