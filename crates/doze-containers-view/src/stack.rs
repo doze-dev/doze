@@ -112,6 +112,14 @@ pub fn turned_off(p: &mut Page, c: &ContainerView) {
     p.sentence = format!(
         "Its stack {stack} turned it off: nothing wakes it until it is turned on, here or with doze on {block}."
     );
+    // Its sleep rule is the block's, and applies once it is on again: said so, not as if it ran now.
+    for f in p
+        .sleep
+        .iter_mut()
+        .filter(|f| f.k == "Sleeps" && f.v.starts_with("after"))
+    {
+        f.v = format!("once on, {}", f.v);
+    }
     // Its address is held, but a connection does not wake it.
     for f in p.reach.iter_mut().filter(|f| f.k == "Address") {
         f.note = f

@@ -1,6 +1,6 @@
 //! The few questions the Containers tab asks, as the app's own confirmations (`act::Dialog`), and the adoption
 //! notice (storyboard app-05, app-14 right, moves 7). Each button's verb is one of [`VERB_DEFAULT`],
-//! [`VERB_SLEEP`], [`VERB_REMOVE`], [`VERB_CLEAR`]; its targets are the containers it acts on.
+//! [`VERB_SLEEP`], [`VERB_REMOVE`], [`VERB_TURN_OFF`], [`VERB_CLEAR`]; its targets are the containers it acts on.
 
 use doze_containers_client::control::ContainerPhase;
 use doze_containers_view::docker::Pointed;
@@ -14,8 +14,11 @@ use crate::act::{Button, Dialog, Fact, Kv, Span};
 pub const VERB_DEFAULT: &str = "containers-default";
 /// "Stop them and sleep": `engine.stop` with the person's yes.
 pub const VERB_SLEEP: &str = "containers-sleep";
-/// "Remove": `container.remove` on the targets.
+/// "Remove": `container.remove` on the targets, behind the Undo bar (a stack's container's Remove…:
+/// `remove::stack_remove`).
 pub const VERB_REMOVE: &str = "containers-remove";
+/// "Turn off": a doze stack's container out of its stack's run, asked of the stack's daemon (`doze off <block>`).
+pub const VERB_TURN_OFF: &str = "containers-turn-off";
 /// "Clear N exited": `container.remove` on each exited container.
 pub const VERB_CLEAR: &str = "containers-clear";
 /// "Show them": the Containers tab.

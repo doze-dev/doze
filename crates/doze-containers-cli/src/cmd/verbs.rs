@@ -235,7 +235,7 @@ pub(crate) fn rm(x: &mut Run<'_, '_>, r: &RmArgs) -> Outcome {
             Ok(view)
         });
         if let Ok(view) = &gone
-            && let Some(lines) = verbs::stack_rm(view)
+            && let Some(lines) = doze_containers_view::stack_remove::rm_note(view)
         {
             each.notes.extend(lines);
         }

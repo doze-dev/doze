@@ -72,12 +72,13 @@ fn script(state: &EngineState) -> String {
         line("events", done.clone()),
         line("stats", done),
         line("container.sleep", json!([{"ok": {"container": kare}}])),
+        line("container.remove", json!([{"ok": {"done": {}}}])),
     ]
     .join("\n")
 }
 
-struct Engine {
-    fake: FakeEngine,
+pub(super) struct Engine {
+    pub(super) fake: FakeEngine,
     run: PathBuf,
 }
 
@@ -87,7 +88,7 @@ impl Drop for Engine {
     }
 }
 
-fn until(what: &str, mut ok: impl FnMut() -> bool) {
+pub(super) fn until(what: &str, mut ok: impl FnMut() -> bool) {
     let start = Instant::now();
     while !ok() {
         assert!(start.elapsed() < Duration::from_secs(10), "never: {what}");
@@ -96,7 +97,7 @@ fn until(what: &str, mut ok: impl FnMut() -> bool) {
 }
 
 /// A window on the market fixture whose containers engine is the scripted one, opened at the Containers tab.
-fn window<'a>(
+pub(super) fn window<'a>(
     cx: &'a mut TestAppContext,
     tag: &str,
 ) -> (
@@ -123,7 +124,7 @@ fn window<'a>(
     (Engine { fake, run }, src, root, c, vcx)
 }
 
-fn open(c: &Entity<ContainersView>, name: &str, vcx: &mut VisualTestContext) {
+pub(super) fn open(c: &Entity<ContainersView>, name: &str, vcx: &mut VisualTestContext) {
     vcx.update(|_, cx| c.update(cx, |v, cx| v.open(name, PageTab::Overview, cx)));
     vcx.run_until_parked();
     let shown =
@@ -131,7 +132,7 @@ fn open(c: &Entity<ContainersView>, name: &str, vcx: &mut VisualTestContext) {
     assert!(shown, "{name}'s page");
 }
 
-fn click(selector: &'static str, vcx: &mut VisualTestContext) {
+pub(super) fn click(selector: &'static str, vcx: &mut VisualTestContext) {
     let at = vcx
         .debug_bounds(selector)
         .unwrap_or_else(|| panic!("{selector} is not drawn"));

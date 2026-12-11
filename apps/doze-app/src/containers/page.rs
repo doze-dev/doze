@@ -45,7 +45,7 @@ fn verb(t: &Tokens, v: Verb, name: &str, cx: &mut Context<ContainersView>) -> An
             Verb::Wake | Verb::Start | Verb::TurnOn => c.ask(Ask::Start, &name, false, cx),
             Verb::Sleep => c.ask(Ask::Sleep, &name, false, cx),
             Verb::Stop | Verb::TurnOff => c.ask(Ask::Stop, &name, false, cx),
-            Verb::Remove => c.remove_later(vec![name.clone()], cx),
+            Verb::Remove => c.ask_remove(&name, cx),
         }))
         .into_any_element()
 }

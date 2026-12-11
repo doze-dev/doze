@@ -301,9 +301,11 @@ impl DialogView {
         let at = i == self.c.at;
         let on = self.c.enabled(i);
         let focus = self.focus(t);
-        // A button that waits for the typed name is drawn as an outline in the dim ink: a faded red read as enabled.
+        // Waiting for the typed name: a dim outline (a faded red read as enabled); red beside a primary: outlined.
         let (bg, border, fg) = if !on {
             (t.panel, t.line2, t.dim)
+        } else if b.danger && self.c.dialog.buttons.iter().any(|x| x.primary) {
+            (t.panel, t.bad, t.bad)
         } else if b.danger {
             (t.bad, t.bad, t.ink)
         } else if b.primary {
@@ -318,7 +320,7 @@ impl DialogView {
         } else {
             ""
         };
-        let key_c = if on && (b.danger || b.primary) {
+        let key_c = if on && fg == t.ink {
             alpha(t.ink, 0.7)
         } else {
             t.dim

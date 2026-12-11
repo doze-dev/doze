@@ -24,6 +24,9 @@ pub enum What {
     Stop,
     /// Open its page's Shell tab.
     Shell,
+    /// The Remove… dialog of a doze stack's container: its stack makes it again at the next `doze up`, and Turn off
+    /// keeps it gone ([`crate::stack_remove`]). One of the person's own has no row for it.
+    Remove,
     /// Copy this: the address as shown, a web address with its scheme.
     CopyAddress(String),
     /// `engine.wake`.
@@ -204,6 +207,18 @@ pub fn of_container(
             a.shown,
             String::new(),
         ));
+    }
+    if let Some((label, note)) = crate::stack_remove::palette(c) {
+        out.push(Command {
+            asks: true,
+            ..cmd(
+                What::Remove,
+                "×",
+                label,
+                note,
+                inv.cmd(&format!("rm {name}")),
+            )
+        });
     }
     out.push(cmd(
         What::Open,

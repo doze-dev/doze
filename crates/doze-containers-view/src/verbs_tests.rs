@@ -22,19 +22,9 @@ fn each_verb_says_what_it_did_to_the_container_by_name() {
     );
 }
 
-/// Removing a doze stack's container says what its stack will do; one run by hand or by Compose says nothing more.
-/// Its stop is not said here: it is turned off by its stack's daemon (`crate::stack`).
+/// A doze stack's container turned off is said so (its note after `rm` is `crate::stack_remove`'s).
 #[test]
-fn a_stack_container_is_said_honestly_and_one_run_by_hand_or_compose_is_not() {
-    let mut c = container("shop-api", ContainerPhase::Running);
-    assert!(stack_rm(&c).is_none());
-    c.stack = Some("shop".into());
-    c.request.labels.insert(BLOCK_LABEL.into(), "api".into());
-    assert!(text(&stack_rm(&c).unwrap()[0]).contains("cannot wake until the stack makes it again"));
-    c.request
-        .labels
-        .insert(COMPOSE_PROJECT.into(), "shop".into());
-    assert!(stack_rm(&c).is_none(), "a Compose project's");
+fn a_stack_container_turned_off_is_said_so() {
     assert_eq!(
         text(&did_line("shop-api", Did::TurnedOff, None)),
         "○ shop-api turned off"

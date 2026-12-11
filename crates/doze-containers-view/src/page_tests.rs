@@ -378,4 +378,7 @@ fn an_off_page_says_its_stack_turned_it_off() {
         "off: no connection wakes it, whatever its address: {:?}",
         p.reach
     );
+    // Its block's sleep rule applies once it is on again, and says so.
+    let sleeps = p.sleep.iter().find(|f| f.k == "Sleeps").unwrap();
+    assert_eq!(sleeps.v, "once on, after 5m idle");
 }

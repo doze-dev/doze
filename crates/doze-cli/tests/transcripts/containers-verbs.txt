@@ -78,14 +78,14 @@ exit 0
 stdout:
 |   ○ shop-api removed
 stderr:
-|   shop-api belongs to the stack shop: it cannot wake until the stack makes it again
-|   make it again: doze up   or take the stack down: doze down   (in shop)
+|   shop-api belongs to the stack shop, which makes it again at the next doze up
+|   keep it gone: doze off api   (in shop)
 tty exit 0
 tty stdout:
 |   ⟨2m○⟨0m shop-api ⟨2mremoved⟨0m
 tty stderr:
-|   shop-api belongs to the stack shop: it cannot wake until the stack makes it again
-|   make it again: ⟨36mdoze up⟨0m⟨2m   or take the stack down: doze down   (in shop)⟨0m
+|   shop-api belongs to the stack shop, which makes it again at the next doze up
+|   keep it gone: ⟨36mdoze off api⟨0m⟨2m   (in shop)⟨0m
 
 $ doze containers images
 exit 0

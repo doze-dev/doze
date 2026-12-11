@@ -96,7 +96,7 @@ fn asked(src: &Source, vcx: &mut VisualTestContext, verb: &str) {
     }
 }
 
-fn palette(root: &Entity<Root>, vcx: &mut VisualTestContext, words: &str) {
+pub(super) fn palette(root: &Entity<Root>, vcx: &mut VisualTestContext, words: &str) {
     vcx.update(|window, cx| root.update(cx, |r, cx| r.on_palette(&OpenPalette, window, cx)));
     vcx.run_until_parked();
     vcx.simulate_input(words);

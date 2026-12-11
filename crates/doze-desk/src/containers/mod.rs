@@ -21,6 +21,7 @@ pub mod logs;
 pub mod moves;
 mod needs;
 pub mod palette;
+pub mod remove;
 pub mod sheets;
 mod state;
 pub mod status;
