@@ -1,5 +1,5 @@
 //! The kvrocks module (docs/port/modules/PLAN.md step 7): one kvrocks server reading a config file doze writes on
-//! every boot, gated on its backend accepting connections. Like valkey it rides the core's generic accept, boot, splice
+//! every boot, gated on the server saying it has finished starting ([`ready`]). Like valkey it rides the core's generic accept, boot, splice
 //! path.
 //!
 //! Better than the Go module, each tested (docs/port/modules/PLAN.md, "better than Go"):
@@ -15,13 +15,14 @@ mod admin;
 mod browse;
 mod check;
 mod conf;
+mod ready;
 
 use doze_module::caps::{Admin, Console, Rows};
 use doze_module::proto::msg::console::Resource;
 use doze_module::proto::msg::error::Diagnostic;
 use doze_module::proto::msg::hello::{ClientCommand, Detect};
 use doze_module::proto::msg::instance::{Connection, Instance, Toolchain};
-use doze_module::proto::msg::run::{Pin, Plan, Process, Provisioned, Resolved, StopHow};
+use doze_module::proto::msg::run::{Pin, Plan, Process, Provisioned, Ready, Resolved, StopHow};
 use doze_module::{About, Cx, Module, Result, Spec, help, serve};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -171,14 +172,27 @@ impl Module for Kvrocks {
                 env: BTreeMap::new(),
                 dir: None,
                 after: vec![],
-                ready: Some(ready),
+                ready: Some(ready_when_started(ready, &path)),
                 hooks: vec![],
                 stop: Some(StopHow::Terminate),
-                // 30 s, not an app's 8, to close its RocksDB cleanly on the way out. A kvrocks that misses the stop
-                // (upstream's loop-break race: asked before its event loop runs) is killed at the end of it, and that is said.
+                // 30 s, not an app's 8, to close its RocksDB cleanly on the way out.
                 stop_grace_ms: Some(30_000),
             }],
         })
+    }
+}
+
+/// The readiness check: this program asking the server whether it has finished starting ([`ready`]), not its socket
+/// accepting, which kvrocks does before it can take a stop. The socket check if the module cannot name itself.
+fn ready_when_started(accepts: Ready, conf: &Path) -> Ready {
+    let addr = match &accepts {
+        Ready::Socket(p) => format!("unix:{p}"),
+        Ready::Tcp(a) => format!("tcp:{a}"),
+        _ => return accepts,
+    };
+    match std::env::current_exe() {
+        Ok(exe) => Ready::Exec(ready::argv(&exe, &addr, conf)),
+        Err(_) => accepts,
     }
 }
 
@@ -222,6 +236,11 @@ impl Console for Kvrocks {
 }
 
 fn main() -> std::process::ExitCode {
+    // The plan's readiness command: this program, asked whether a server has finished starting (ready.rs).
+    let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    if args.first().is_some_and(|a| a == ready::ARG) {
+        return ready::main(args.get(1..).unwrap_or_default());
+    }
     serve(Kvrocks)
         .release(env!("CARGO_PKG_VERSION"))
         .admin()
