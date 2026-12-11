@@ -52,6 +52,41 @@ impl ContainersView {
         true
     }
 
+    /// Back to the list from a container's page (its breadcrumb): the whole list, or with `group` the list filtered
+    /// to that group by the list's own Filter. The selection stays on the container that was open.
+    pub(crate) fn back_to_list(
+        &mut self,
+        group: Option<&str>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open = None;
+        self.pane = Pane::Containers;
+        let q = group.unwrap_or_default().to_owned();
+        self.ensure_filter(window, cx);
+        if let Some(f) = self.filter.clone() {
+            f.update(cx, |i, cx| i.set_value(q.clone(), window, cx));
+        }
+        self.query = q;
+        window.focus(&self.focus, cx);
+        self.refresh(cx);
+        cx.notify();
+    }
+
+    /// `z`: the open container, else the selected row, to sleep now, where Sleep now is offered; else says why not.
+    pub(super) fn sleep_selected(&mut self, cx: &mut Context<Self>) {
+        let Some(name) = self.open.clone().or_else(|| self.chosen().map(|r| r.name)) else {
+            return;
+        };
+        let Some(c) = self.state.containers.iter().find(|c| c.name == name) else {
+            return;
+        };
+        match doze_containers_view::page::sleep_refused(c, self.state.fronted) {
+            None => self.ask(Ask::Sleep, &name, false, cx),
+            Some(why) => self.say(format!("{name} {why}."), cx),
+        }
+    }
+
     /// A shot's list: the Filter typed and focused, and a row selected.
     #[cfg(feature = "capture")]
     pub(crate) fn stage_list(
@@ -195,6 +230,7 @@ pub(super) fn keys(t: &Tokens) -> impl IntoElement {
             "move",
         ),
         (chip_of("Start or stop"), "start / stop"),
+        (chip_of("Sleep now"), "sleep"),
         (chip_of("Open the container"), "open"),
         (chip_of("Its logs"), "logs"),
         (chip_of("Copy the address"), "copy address"),
@@ -205,4 +241,13 @@ pub(super) fn keys(t: &Tokens) -> impl IntoElement {
         &keys,
         "a sleeping container's switch stays on: asleep is not off",
     )
+}
+
+/// The keys bar under a container's page: the way back, and its sleep when it is offered.
+pub(super) fn page_keys(t: &Tokens, sleeps: bool) -> impl IntoElement {
+    let mut keys = vec![(chip_of("Close"), "back")];
+    if sleeps {
+        keys.push((chip_of("Sleep now"), "sleep now"));
+    }
+    keys_bar(t, &keys, "asleep is not off: a connection wakes it")
 }

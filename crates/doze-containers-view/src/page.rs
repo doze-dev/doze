@@ -1,6 +1,7 @@
 //! One container's page (storyboard app-07), in the shape of a service's page: the head, then Reach it, the
 //! state card, Vitals, and the Shell tab's two commands. Everything is from the engine's container view, its
-//! volumes and its images; nothing is offered that the engine has no operation for (no Pin awake, no Sleep now).
+//! volumes and its images; nothing is offered that the engine has no operation for (no Pin awake). Sleep now is
+//! `container.sleep`, offered only where something wakes it again.
 
 use crate::address;
 use crate::container::{self, Memory};
@@ -24,6 +25,8 @@ pub enum Verb {
     Wake,
     /// `container.start` on a stopped one.
     Start,
+    /// `container.sleep` on an awake one that a connection wakes again ([`can_sleep`]).
+    Sleep,
     /// `container.stop`.
     Stop,
     /// `container.remove`, after asking.
@@ -37,6 +40,7 @@ impl Verb {
         match self {
             Verb::Wake => "Wake",
             Verb::Start => "Start",
+            Verb::Sleep => "Sleep now",
             Verb::Stop => "Stop",
             Verb::Remove => "Remove…",
         }
@@ -129,9 +133,36 @@ pub struct About<'a> {
     pub inv: crate::invocation::Invocation,
 }
 
-fn verbs(c: &ContainerView) -> Vec<Verb> {
+/// Why `c` cannot be put to sleep now, said after its name; `None` when it can: it is awake, something wakes it
+/// again (an address: its name or a published port, which the engine keeps open while it sleeps), and no doze stack
+/// owns it (its daemon sleeps it with the stack, and would not know of a sleep asked behind its back).
+#[must_use]
+pub fn sleep_refused(c: &ContainerView, fronted: bool) -> Option<&'static str> {
+    match c.phase {
+        ContainerPhase::Asleep => Some("is asleep already"),
+        ContainerPhase::Exited | ContainerPhase::Created => {
+            Some("is stopped, and a stopped container does not sleep")
+        }
+        ContainerPhase::Waking => Some("is waking"),
+        ContainerPhase::Running | ContainerPhase::Dozing if c.stack.is_some() => {
+            Some("belongs to a stack: it sleeps with its stack")
+        }
+        ContainerPhase::Running | ContainerPhase::Dozing => address::of(c, fronted)
+            .is_none()
+            .then_some("has no address, so nothing would wake it again: Stop it instead"),
+    }
+}
+
+/// Whether `c` can be put to sleep now ([`sleep_refused`] says why not).
+#[must_use]
+pub fn can_sleep(c: &ContainerView, fronted: bool) -> bool {
+    sleep_refused(c, fronted).is_none()
+}
+
+fn verbs(c: &ContainerView, fronted: bool) -> Vec<Verb> {
     match c.phase {
         ContainerPhase::Asleep => vec![Verb::Wake, Verb::Stop, Verb::Remove],
+        _ if can_sleep(c, fronted) => vec![Verb::Sleep, Verb::Stop, Verb::Remove],
         ContainerPhase::Running | ContainerPhase::Dozing | ContainerPhase::Waking => {
             vec![Verb::Stop, Verb::Remove]
         }
@@ -392,7 +423,7 @@ pub fn page(c: &ContainerView, a: &About<'_>) -> Page {
         mark: row.mark,
         state: row.state,
         sub: sub(c, a.now_ms),
-        verbs: verbs(c),
+        verbs: verbs(c, a.fronted),
         reach: reach(c, a.volumes, a.fronted),
         open,
         card,

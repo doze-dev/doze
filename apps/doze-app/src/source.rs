@@ -93,6 +93,25 @@ impl Source {
 
 #[cfg(feature = "fixtures")]
 impl Source {
+    /// [`Source::fixture`] `name`, its containers engine `engine` (a test's scripted engine on a real socket).
+    #[cfg(all(test, feature = "capture"))]
+    pub(crate) fn fixture_on(
+        name: &str,
+        engine: doze_desk::EngineSource,
+    ) -> anyhow::Result<Source> {
+        let f = crate::fixture::Fixture::start(name, None)?;
+        let mut o = f.options();
+        o.policy = policy();
+        o.engine = engine;
+        let first = f.key.clone();
+        Ok(Source {
+            hub: Hub::start(o),
+            first,
+            facts: crate::facts::Mode::Fixture,
+            _fixture: Some(f),
+        })
+    }
+
     /// Has the fixture daemon send a frame, as a daemon does when something happens (`bench --logs`).
     pub(crate) fn push(&self, f: &doze_control::Frame) {
         if let Some(fx) = &self._fixture {

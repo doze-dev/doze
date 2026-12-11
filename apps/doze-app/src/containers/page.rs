@@ -1,33 +1,93 @@
-//! Storyboard app-07: one container's page in a service page's skeleton: the head (name, state, the verbs the
-//! engine has), its line, the tabs, then Reach it, the state card, Vitals and What it said. The Shell tab is the
-//! commands to copy: the app has no terminal, and nothing here pretends to be one.
+//! Storyboard app-07: one container's page in a service page's skeleton: the way back (Containers › its group › it),
+//! the head (name, state, the verbs the engine has), its line, the tabs, then Reach it, the state card, Vitals and
+//! What it said. The Shell tab is the commands to copy: the app has no terminal, and nothing here pretends to be one.
 
 use doze_containers_view::page::Verb;
 use doze_desk::containers::{Ask, ContainerPage};
 use gpui::{AnyElement, Context, IntoElement, SharedString, div, prelude::*, px};
 
 use super::{ContainersView, PageTab, parts};
-use crate::instance::ui::{button, card, copy_link, heading, pill};
-use crate::kit::{dot_tone, flip_copied, mono, s, says_copied};
+use crate::instance::ui::{card, copy_link, heading, pill};
+use crate::kit::{Btn, btn_led, chip_of, dot_tone, flip_copied, mono, s, says_copied};
 use crate::theme::{Tokens, ty};
 
 const SAID_LINES: usize = 3;
 
+/// One of the head's buttons. Wake is the primary one of a sleeping container; Sleep now carries the moon the stacks'
+/// Sleep has, and its key.
 fn verb(t: &Tokens, v: Verb, name: &str, cx: &mut Context<ContainersView>) -> AnyElement {
     let id: &'static str = match v {
         Verb::Wake => "ct-wake",
         Verb::Start => "ct-start",
+        Verb::Sleep => "ct-sleep",
         Verb::Stop => "ct-stop",
         Verb::Remove => "ct-remove",
     };
+    let (lead, key) = match v {
+        Verb::Sleep => (
+            Some(crate::widgets::icon("icons/moon.svg", 13., t.dim).into_any_element()),
+            chip_of("Sleep now"),
+        ),
+        _ => (None, String::new()),
+    };
+    let kind = if v == Verb::Wake {
+        Btn::Primary
+    } else {
+        Btn::Plain
+    };
     let name = name.to_owned();
-    button(t, id, v.label(), "", false)
+    btn_led(t, id, (lead, v.label()), &key, kind, None)
+        .debug_selector(move || id.to_owned())
         .on_click(cx.listener(move |c, _, _, cx| match v {
             Verb::Wake | Verb::Start => c.ask(Ask::Start, &name, false, cx),
+            Verb::Sleep => c.ask(Ask::Sleep, &name, false, cx),
             Verb::Stop => c.ask(Ask::Stop, &name, false, cx),
             Verb::Remove => c.remove_later(vec![name.clone()], cx),
         }))
         .into_any_element()
+}
+
+/// The way back: `Containers › its group › it`. Containers is the whole list; the group is the list filtered to it
+/// (the list's own Filter, typed for the person), the container still selected.
+fn crumbs(t: &Tokens, p: &ContainerPage, cx: &mut Context<ContainersView>) -> gpui::Div {
+    let link = |label: SharedString, id: &'static str| {
+        div()
+            .id(id)
+            .debug_selector(move || id.to_owned())
+            .text_color(t.text)
+            .cursor_pointer()
+            .hover(|s| s.text_color(t.accent))
+            .child(label)
+    };
+    let sep = || div().text_color(t.dim).child("›");
+    let group = p.group.clone();
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(7.))
+        .text_size(px(ty::SM))
+        .whitespace_nowrap()
+        .child(
+            link("Containers".into(), "ct-crumb-list")
+                .on_click(cx.listener(|c, _, window, cx| c.back_to_list(None, window, cx))),
+        )
+        .child(sep())
+        .child(link(s(&p.group), "ct-crumb-group").on_click(cx.listener(
+            move |c, _, window, cx| {
+                c.back_to_list(Some(&group), window, cx);
+            },
+        )))
+        .child(sep())
+        .child(
+            div()
+                .min_w_0()
+                .overflow_hidden()
+                .text_ellipsis()
+                .text_color(t.bright)
+                .font_weight(ty::MEDIUM)
+                .child(s(&p.page.name)),
+        )
 }
 
 fn tabs(t: &Tokens, on: PageTab, cx: &mut Context<ContainersView>) -> impl IntoElement {
@@ -203,6 +263,7 @@ pub(super) fn page(
         .flex()
         .flex_col()
         .gap(px(14.))
+        .child(crumbs(t, p, cx))
         .child(head)
         .child(mono(p.page.sub.clone(), ty::SM, t.dim).mt(px(-8.)))
         .child(tabs(t, v.tab, cx))

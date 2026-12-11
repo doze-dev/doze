@@ -18,6 +18,8 @@ pub enum What {
     Wake,
     /// `container.start` on a stopped one.
     Start,
+    /// `container.sleep`: an awake one a connection wakes again (`page::can_sleep`).
+    Sleep,
     /// `container.stop`.
     Stop,
     /// Open its page's Shell tab.
@@ -123,6 +125,16 @@ pub fn of_container(
         cmd(name, what, glyph, [label, note, cli])
     };
     let mut out = vec![power(c, engine, inv)];
+    if crate::page::can_sleep(c, fronted) {
+        // The terminal has no one line for it: `sleep` is the engine's, and a container sleeps by its rule.
+        out.push(cmd(
+            What::Sleep,
+            "↓",
+            format!("Sleep {name}"),
+            "frees its memory; a connection wakes it".to_owned(),
+            String::new(),
+        ));
+    }
     out.push(cmd(
         What::Logs,
         "≡",
@@ -278,6 +290,10 @@ mod tests {
             got[2].note, "",
             "a shell in an awake container wakes nothing"
         );
+        assert!(
+            got.iter().all(|c| c.what != What::Sleep),
+            "nothing would wake it: no Sleep"
+        );
         let down = container("job", ContainerPhase::Exited);
         let got = of_container(&down, None, &Invocation::DZC, true);
         assert_eq!(
@@ -285,6 +301,30 @@ mod tests {
             (What::Start, "Start job")
         );
         assert!(got.iter().all(|c| c.what != What::Shell));
+    }
+
+    #[test]
+    fn an_awake_one_a_connection_wakes_can_be_put_to_sleep_unless_a_stack_owns_it() {
+        let mut up = container("web", ContainerPhase::Running);
+        up.request.ports.push(PortMapping {
+            host_ip: None,
+            host_port: HostPort::Fixed(8080),
+            container_port: 80,
+            protocol: Protocol::Tcp,
+        });
+        let got = of_container(&up, None, &Invocation::DOZE, true);
+        assert_eq!(
+            (got[0].what.clone(), got[1].what.clone()),
+            (What::Stop, What::Sleep)
+        );
+        assert_eq!(
+            (got[1].label.as_str(), got[1].cli.as_str()),
+            ("Sleep web", ""),
+            "no terminal command puts one container to sleep"
+        );
+        up.stack = Some("shop".into());
+        let got = of_container(&up, None, &Invocation::DOZE, true);
+        assert!(got.iter().all(|c| c.what != What::Sleep), "a stack's own");
     }
 
     #[test]

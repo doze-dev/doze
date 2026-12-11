@@ -53,6 +53,7 @@ pub(crate) const PAGES: &[Spec] = &[
     row!("Filter", "the containers", FilterRows, ["/"], Containers, None, false, true),
     row!("Open the container", "its page", OpenService, ["enter"], Containers, None, false, true),
     row!("Start or stop", "its switch", ToggleService, ["space"], Containers, None, false, true),
+    row!("Sleep now", "the selected or open container; a connection wakes it", super::SleepIt, ["z"], Containers, None, false, true),
     row!("Its logs", "the selected container's", super::RowLogs, ["l"], Containers, None, false, true),
     row!("Copy the address", "of the one selected", CopyAddress, ["y"], Containers, None, false, true),
 ];

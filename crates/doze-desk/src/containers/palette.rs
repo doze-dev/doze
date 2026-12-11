@@ -28,6 +28,7 @@ fn doing(c: &Command) -> Doing {
     };
     match &c.what {
         What::Wake | What::Start => engine(Ask::Start),
+        What::Sleep => engine(Ask::Sleep),
         What::Stop => engine(Ask::Stop),
         What::WakeEngine => engine(Ask::WakeEngine),
         What::SleepEngine => engine(Ask::SleepEngine),

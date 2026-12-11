@@ -53,6 +53,7 @@ fn every_ask_has_a_word_that_reads_back() {
     for a in Ask::ALL {
         assert_eq!(Ask::of(a.word()), Some(a));
     }
+    // A bare `sleep` is the engine's in the terminal (`doze containers sleep`): no ask answers to it.
     assert_eq!(Ask::of("sleep"), None);
     assert!(items(&EngineState::default(), NOW).is_empty());
 }
