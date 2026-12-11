@@ -68,3 +68,17 @@ pub(super) fn tick(p: doze_control::fixture::Pusher, meters: Option<Frame>) {
             }
         });
 }
+
+/// The lines a ring holds once it has taken the script's log frames, as the hub's does (a ring drops repeats).
+#[cfg(all(test, feature = "capture"))]
+pub(super) fn script_lines(s: &Script) -> usize {
+    let mut ring = doze_desk::LogRing::new();
+    for step in &s.steps {
+        if let Step::Frame(f) = step
+            && let Some(l) = &f.log
+        {
+            ring.push(l);
+        }
+    }
+    ring.len()
+}

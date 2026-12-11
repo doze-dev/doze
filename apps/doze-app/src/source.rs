@@ -119,6 +119,33 @@ impl Source {
         }
     }
 
+    /// Waits (a moment of the wall clock at most) until a push of `f` reaches the hub: the daemon has a stream that
+    /// asked for it and has played that stream its script. A page that starts watching a topic has the hub open a new
+    /// stream on its own threads, and a frame pushed before that stream is held is dropped by the daemon, never
+    /// late; so a test pushes only after this says yes. Whether it does within ten seconds.
+    #[cfg(all(test, feature = "capture"))]
+    pub(crate) fn ready_for(&self, f: &doze_control::Frame) -> bool {
+        let Some(fx) = &self._fixture else {
+            return false;
+        };
+        let start = std::time::Instant::now();
+        while fx.takes(f) == 0 {
+            if start.elapsed() > Duration::from_secs(10) {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        true
+    }
+
+    /// How many lines the hub's ring holds once its logs stream has played the fixture's script (0 without one).
+    #[cfg(all(test, feature = "capture"))]
+    pub(crate) fn script_lines(&self) -> usize {
+        self._fixture
+            .as_ref()
+            .map_or(0, crate::fixture::Fixture::lines)
+    }
+
     /// What the fixture daemon was asked, in order (none without one).
     #[cfg(all(test, feature = "capture"))]
     pub(crate) fn requests(&self) -> Vec<doze_control::Request> {
