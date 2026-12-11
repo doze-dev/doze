@@ -203,13 +203,12 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, c: &Containers) -> Done {
 
 #[cfg(test)]
 mod tests {
-    use doze_containers_cli::{StackRefused, StackVerb};
-
     /// A stack's container's sleep goes to the daemon whose stack has that name, as `doze sleep <block>` sends it
     /// there; with no stack of that name running, nothing is sent and it is Down.
     #[cfg(unix)]
     #[test]
     fn a_stack_verb_goes_to_the_daemon_of_the_stack_named_and_only_there() {
+        use doze_containers_cli::{StackRefused, StackVerb};
         use doze_control::fixture::{FixtureDaemon, Script};
         let home = std::env::temp_dir().join(format!("dz-stv-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);
