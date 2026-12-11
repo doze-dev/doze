@@ -45,8 +45,10 @@ docs.orbstack.dev/docker/domains.
 - **Sleep.** A container that sleeps keeps its name. The lookup starts its VM early, and the connection wakes it.
   `doze containers sleep web` (`dzc sleep web`) puts one to sleep now instead of when it is next idle. Sleep is not
   stop: a stopped container loses its name and stays off until it is started again. Only a container something can
-  wake is put to sleep: one with a name or a published port, and not one a doze stack runs (`doze sleep` in the
-  stack's folder sleeps those). With no name, `sleep` puts the whole engine to sleep.
+  wake is put to sleep: one with a name or a published port. One a doze stack runs is put to sleep by its stack's
+  daemon, as `doze sleep <block>` in the stack's folder does, never by the engine behind the stack's back; with doze not
+  running that stack it is refused (exit 7, `doze up` there). `dzc` on its own reaches no stack and says what to
+  type. With no name, `sleep` puts the whole engine to sleep.
 - **From another container.** A container reaches any `.doze` name (another container's, a stack's service, the front
   door's `https://`) as a program on this Mac does: the engine carries the connection out to the Mac. Add the label
   `dev.doze.ca=true` to trust `https://`.

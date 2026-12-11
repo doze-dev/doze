@@ -129,13 +129,8 @@ fn a_container_that_cannot_sleep_is_refused_with_the_apps_words_and_a_fix() {
                 "doze containers stop bare",
             )),
         ),
-        (
-            stack,
-            Some((
-                "shop-api belongs to a stack: it sleeps with its stack",
-                "doze sleep api   (in shop)",
-            )),
-        ),
+        // A stack's is not refused: its sleep is asked of its stack's daemon (crate::stack).
+        (stack, None),
     ];
     for (c, want) in table {
         let got = sleep_refusal(&c, true, &Invocation::DOZE);

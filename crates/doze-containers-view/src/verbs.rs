@@ -131,7 +131,8 @@ pub fn stack_rm(c: &ContainerView) -> Option<Vec<Line>> {
 }
 
 /// `sleep NAME` refused: [`crate::page::sleep_refused`]'s words after its name (the app's), and what to do instead.
-/// `None` when it can be put to sleep, or is asleep already (said, not refused).
+/// `None` when it can be put to sleep, or is asleep already (said, not refused). A doze stack's container is not
+/// refused: its sleep is asked of its stack's daemon ([`crate::stack`]).
 #[must_use]
 pub fn sleep_refusal(c: &ContainerView, fronted: bool, inv: &Invocation) -> Option<Problem> {
     if c.phase == ContainerPhase::Asleep {
@@ -140,20 +141,13 @@ pub fn sleep_refusal(c: &ContainerView, fronted: bool, inv: &Invocation) -> Opti
     let why = crate::page::sleep_refused(c, fronted)?;
     let name = &c.name;
     let p = Problem::new(codes::ENGINE_REFUSED, format!("{name} {why}"));
-    Some(match (&c.phase, &c.stack) {
-        (ContainerPhase::Exited | ContainerPhase::Created, _) => {
+    Some(match c.phase {
+        ContainerPhase::Exited | ContainerPhase::Created => {
             p.fix(inv.cmd(&format!("start {name}")))
         }
-        (ContainerPhase::Waking, _) => p
+        ContainerPhase::Waking => p
             .note("it can be put to sleep once it is awake")
             .fix(inv.cmd(&format!("sleep {name}"))),
-        (_, Some(stack)) => {
-            let (stack, block) = stack_of(c).unwrap_or_else(|| (stack.clone(), name.clone()));
-            p.note(format!(
-                "the stack {stack} would not know of a sleep asked behind its back"
-            ))
-            .fix(format!("doze sleep {block}   (in {stack})"))
-        }
         _ => p.fix(inv.cmd(&format!("stop {name}"))),
     })
 }

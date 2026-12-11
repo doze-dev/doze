@@ -120,6 +120,26 @@ pub trait Host {
     fn releases(&self, version: &str) -> String {
         format!("{}/engine/v{version}", system::RELEASES)
     }
+    /// Asks the daemon of the doze stack `stack` to put its block `block` to sleep or wake it (`doze sleep mail` in
+    /// the stack's folder): a container a doze stack owns is never slept behind its daemon's back. By default no stack
+    /// is reached (`dzc` on its own), and the command says what to type instead.
+    fn stack_verb(&self, stack: &str, block: &str, verb: StackVerb) -> Result<(), StackRefused> {
+        let _ = (stack, block, verb);
+        Err(StackRefused::Unreached)
+    }
+}
+
+pub use doze_containers_view::stack::StackVerb;
+
+/// Why a stack's daemon did not do what [`Host::stack_verb`] asked.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StackRefused {
+    /// This program reaches no doze stack.
+    Unreached,
+    /// Doze is not running that stack.
+    Down,
+    /// The daemon refused, in the host's words.
+    Said(Problem),
 }
 
 /// Which standard streams are terminals.

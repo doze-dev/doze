@@ -193,8 +193,8 @@ fn an_ended_containers_pill_names_how_it_ended() {
     );
 }
 
-/// A container's page names the group the list shows it under (its breadcrumb), and offers Sleep now only to an
-/// awake one a connection wakes again that no stack owns; a sleeping one is Wake first, never "stopped".
+/// A container's page names the group the list shows it under (its breadcrumb), and offers Sleep now to an awake one
+/// a connection wakes again, a stack's too (its stack's daemon is asked); a sleeping one is Wake first, never "stopped".
 #[test]
 fn a_containers_page_names_its_group_and_the_verbs_its_state_allows() {
     use doze_containers_view::page::Verb;
@@ -211,7 +211,7 @@ fn a_containers_page_names_its_group_and_the_verbs_its_state_allows() {
             "On their own",
             &[Verb::Sleep, Verb::Stop, Verb::Remove],
         ),
-        ("search", "market", &[Verb::Stop, Verb::Remove]),
+        ("search", "market", &[Verb::Sleep, Verb::Stop, Verb::Remove]),
         ("blog-db-1", "blog", &[Verb::Wake, Verb::Stop, Verb::Remove]),
     ];
     for (name, group, verbs) in table {

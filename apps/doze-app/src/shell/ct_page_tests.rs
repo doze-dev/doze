@@ -1,6 +1,7 @@
 //! A container's page against the scripted engine on a real socket (the one every client is tested against): its
 //! breadcrumb goes back to the list, whole or filtered to its group; Esc and ⌘[ go back with the selection kept on it;
-//! and Sleep now, its button and `z`, send `container.sleep` for that container and nothing for one that cannot sleep.
+//! and Sleep now, its button and `z`, send `container.sleep` for that container and nothing for one that cannot sleep;
+//! a doze stack's container's Sleep now, `z` and Wake go to its stack's daemon, never to the engine.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
 use std::path::PathBuf;
@@ -19,6 +20,29 @@ use crate::source::Source;
 
 fn line(on: &str, frames: Value) -> String {
     json!({"on": on, "frames": frames, "repeat": true}).to_string()
+}
+
+/// A container the market fixture's stack made from its block `block`, awake or asleep.
+fn markets(block: &str, phase: &str) -> doze_containers_client::control::ContainerView {
+    serde_json::from_value(json!({
+        "id": format!("{:0<64}", hex(block)), "name": format!("market-{block}"), "image": "node:22",
+        "image_digest": format!("sha256:{}", "a".repeat(64)), "phase": phase, "created_ms": 0,
+        "request": {"labels": {"dev.doze.stack": "market", "dev.doze.block": block, "dev.doze.port": "5173"}},
+        "sleep": {"rule": "default"}, "stack": "market", "hostname": format!("{block}.market.doze"),
+    }))
+    .unwrap()
+}
+
+fn hex(s: &str) -> String {
+    s.bytes().map(|b| format!("{b:02x}")).collect()
+}
+
+/// The storyboard's day with two of market's own containers: storefront awake, gateway asleep.
+fn with_stacks() -> EngineState {
+    let mut day = day();
+    day.containers.push(markets("storefront", "running"));
+    day.containers.push(markets("gateway", "asleep"));
+    day
 }
 
 /// Answers what the hub reads with the storyboard's day, leaves its streams open, and puts a container to sleep.
@@ -83,7 +107,7 @@ fn window<'a>(
     // Short: a Unix socket's path has little room.
     let run = std::env::temp_dir().join(format!("dzp-{}-{tag}", std::process::id()));
     let _ = std::fs::remove_dir_all(&run);
-    let fake = FakeEngine::start(&run, &script(&day())).unwrap();
+    let fake = FakeEngine::start(&run, &script(&with_stacks())).unwrap();
     let engine = doze_desk::EngineSource::Socket(fake.socket().to_owned());
     let src = Source::fixture_on("market", engine).unwrap();
     let hub = src.hub.clone();
@@ -219,4 +243,52 @@ fn sleep_now_sends_container_sleep_for_that_container_and_nothing_for_one_asleep
         "Sleep now on a sleeping container"
     );
     assert!(vcx.debug_bounds("ct-wake").is_some());
+}
+
+/// A stack's container (market's storefront, market's gateway): Sleep now and `z` send the stack's daemon `sleep`
+/// for its block, Wake sends it `wake`, as the moon on the stack's own page does; the engine is asked nothing.
+#[gpui::test]
+fn a_stacks_container_sleeps_and_wakes_through_its_stacks_daemon(cx: &mut TestAppContext) {
+    let (engine, src, _root, c, vcx) = window(cx, "stack");
+    let verbs = |src: &Source| -> Vec<(String, String)> {
+        src.requests()
+            .into_iter()
+            .filter(|r| matches!(r.op.as_str(), "sleep" | "wake"))
+            .map(|r| (r.op, r.db))
+            .collect()
+    };
+    let to_engine = |e: &Engine| -> Vec<String> {
+        e.fake
+            .seen()
+            .into_iter()
+            .filter(|l| l.contains("container.sleep") || l.contains("container.start"))
+            .collect()
+    };
+    open(&c, "market-storefront", vcx);
+    assert!(
+        vcx.debug_bounds("ct-sleep").is_some(),
+        "a stack's container offers Sleep now"
+    );
+    click("ct-sleep", vcx);
+    until("the stack's sleep", || !verbs(&src).is_empty());
+    assert_eq!(verbs(&src), [("sleep".to_owned(), "storefront".to_owned())]);
+    // `z` on the list: the row selected, the same way.
+    vcx.simulate_keystrokes("escape");
+    vcx.run_until_parked();
+    vcx.update(|_, cx| c.update(cx, |v, _| v.selected = Some("market-storefront".into())));
+    vcx.simulate_keystrokes("z");
+    vcx.run_until_parked();
+    until("z's sleep", || verbs(&src).len() == 2);
+    // Asleep: Wake, its stack's.
+    open(&c, "market-gateway", vcx);
+    assert!(vcx.debug_bounds("ct-sleep").is_none());
+    click("ct-wake", vcx);
+    until("the stack's wake", || verbs(&src).len() == 3);
+    assert_eq!(verbs(&src)[2], ("wake".to_owned(), "gateway".to_owned()));
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(
+        to_engine(&engine).is_empty(),
+        "asked behind the stack's back: {:?}",
+        to_engine(&engine)
+    );
 }

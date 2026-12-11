@@ -1,6 +1,7 @@
 //! Every refusal: a stable code, the exit class a script branches on, one sentence, notes, and the fix (the command
 //! or change that solves it). The codes and classes are the doze CLI's published ones (`DZ…`; exit 2 usage, 4 not
-//! found, 9 needs a yes, 10 the machine's problem, 11 partial), so `dzc` and `doze containers` answer alike.
+//! found, 7 the stack is not running, 9 needs a yes, 10 the machine's problem, 11 partial), so `dzc` and
+//! `doze containers` answer alike.
 
 use crate::invocation::{Invocation, Os};
 use doze_containers_proto::{ErrorCode, Fault};
@@ -17,6 +18,8 @@ pub enum Exit {
     NotFound,
     /// It needs a yes and there is no terminal to ask.
     NeedsConfirmation,
+    /// It needs a doze stack running, and doze is not running it.
+    DaemonDown,
     /// The machine's problem: a socket, a permission, the network.
     Machine,
     /// Done, but not all of it could be checked.
@@ -33,6 +36,7 @@ impl Exit {
             Exit::Failed => 1,
             Exit::Usage => 2,
             Exit::NotFound => 4,
+            Exit::DaemonDown => 7,
             Exit::NeedsConfirmation => 9,
             Exit::Machine => 10,
             Exit::Partial => 11,
@@ -47,6 +51,7 @@ impl Exit {
             Exit::Failed => "failed",
             Exit::Usage => "usage",
             Exit::NotFound => "not_found",
+            Exit::DaemonDown => "daemon_down",
             Exit::NeedsConfirmation => "needs_confirmation",
             Exit::Machine => "machine",
             Exit::Partial => "partial",
@@ -127,6 +132,9 @@ pub mod codes {
     pub const NOT_ALL_CHECKED: Code = Code::new("DZ0503", Exit::Partial);
     /// It needs a yes and there is no terminal to ask.
     pub const NEEDS_YES: Code = Code::new("DZ0705", Exit::NeedsConfirmation);
+    /// A doze stack's container asked to sleep or wake, and doze is not running the stack (the doze CLI's own
+    /// `DZ0701`: it is the same refusal).
+    pub const STACK_DOWN: Code = Code::new("DZ0701", Exit::DaemonDown);
     /// Interrupted.
     pub const INTERRUPTED: Code = Code::new("DZ0707", Exit::Interrupted);
     /// There was nothing to do, or the person said no.

@@ -10,7 +10,9 @@ use crate::machine;
 use crate::output::{Done, Mode, Outcome};
 use crate::view::View;
 use doze_containers_cli::args::Containers;
-use doze_containers_cli::{Code, Globals, Invocation, Io, Problem, Terminals};
+use doze_containers_cli::{
+    Code, Globals, Invocation, Io, Problem, StackRefused, StackVerb, Terminals,
+};
 use doze_names::setup::{Plan, Shell};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -22,6 +24,9 @@ pub(crate) const ENGINE_PIN: &str = include_str!("../../../../packaging/containe
 
 /// How long the engine's download may take in all (it is tens of MB).
 const DOWNLOAD: Duration = Duration::from_secs(600);
+
+/// How long a stack's daemon may take to put one of its containers to sleep or wake it (the app's verb timeout).
+const STACK_VERB: Duration = Duration::from_secs(30);
 
 /// The help of `doze containers`: the whole command on one screen.
 pub(crate) fn help() -> String {
@@ -44,6 +49,8 @@ pub(crate) fn engine_word(w: &EngineWord) -> Outcome {
 /// What the library asks of the machine, answered by this CLI's host.
 struct Machine<'a> {
     host: &'a dyn Host,
+    /// The doze home, where the running stacks' control sockets are.
+    home: PathBuf,
     /// The privileged step asks with the system's prompt (the app set it) instead of sudo.
     prompt: bool,
 }
@@ -81,16 +88,12 @@ impl doze_containers_cli::Host for Machine<'_> {
     }
     fn privileged(&self, what: &str, script: &str) -> Result<(), Problem> {
         let plan = Plan::root(what, Shell::Sh, script);
-        self.host.privileged(&plan, self.prompt).map_err(|r| {
-            let d = machine::refused(&r, &plan);
-            Problem {
-                code: Code::of(d.id.code, d.id.exit.code(), d.id.exit.kind()),
-                message: d.message,
-                notes: d.notes,
-                fix: d.fix,
-                plain: false,
-            }
-        })
+        self.host
+            .privileged(&plan, self.prompt)
+            .map_err(|r| problem_of(machine::refused(&r, &plan)))
+    }
+    fn stack_verb(&self, stack: &str, block: &str, verb: StackVerb) -> Result<(), StackRefused> {
+        stack_verb(&self.home, stack, block, verb)
     }
     fn fetch(&self, url: &str, limit: u64) -> Result<Vec<u8>, String> {
         crate::http::get_up_to(url, DOWNLOAD, limit).map_err(|f| match f {
@@ -122,6 +125,41 @@ impl doze_containers_cli::Host for Machine<'_> {
     }
 }
 
+/// A doze diagnostic as the library's problem: its code, words and fix.
+fn problem_of(d: Diagnostic) -> Problem {
+    Problem {
+        code: Code::of(d.id.code, d.id.exit.code(), d.id.exit.kind()),
+        message: d.message,
+        notes: d.notes,
+        fix: d.fix,
+        plain: false,
+    }
+}
+
+/// Asks the running stack named `stack` (the name its daemon gives) to sleep or wake its block `block`, as
+/// `doze sleep <block>` in its folder does; a daemon that does not answer is passed over. `Down`: doze runs no stack
+/// by that name.
+fn stack_verb(home: &Path, stack: &str, block: &str, verb: StackVerb) -> Result<(), StackRefused> {
+    let verb = match verb {
+        StackVerb::Sleep => doze_control::Verb::Sleep,
+        StackVerb::Wake => doze_control::Verb::Wake,
+    };
+    for r in doze_projects::running(home) {
+        let client = doze_control::Client::socket(r.socket)
+            .named("cli")
+            .with_timeout(Some(STACK_VERB));
+        let Ok(conn) = client.dial() else {
+            continue;
+        };
+        if conn.snapshot().is_ok_and(|s| s.stack == stack) {
+            return conn.run_verb(verb, block).map_err(|e| {
+                StackRefused::Said(problem_of(crate::stack::daemon_error(&e, Some(block))))
+            });
+        }
+    }
+    Err(StackRefused::Down)
+}
+
 fn io<'a>(ctx: &'a mut Ctx<'_>, machine: &'a Machine<'_>) -> Io<'a> {
     Io {
         host: machine,
@@ -141,6 +179,7 @@ fn io<'a>(ctx: &'a mut Ctx<'_>, machine: &'a Machine<'_>) -> Io<'a> {
 pub(crate) fn dzc(argv: Vec<std::ffi::OsString>, ctx: &mut Ctx<'_>) -> u8 {
     let machine = Machine {
         host: ctx.host,
+        home: ctx.home.clone(),
         prompt: machine::prompt(ctx),
     };
     doze_containers_cli::main(argv, &Invocation::dzc(), &mut io(ctx, &machine))
@@ -150,6 +189,7 @@ pub(crate) fn dzc(argv: Vec<std::ffi::OsString>, ctx: &mut Ctx<'_>) -> u8 {
 pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, c: &Containers) -> Done {
     let machine = Machine {
         host: ctx.host,
+        home: ctx.home.clone(),
         prompt: machine::prompt(ctx),
     };
     let globals = Globals {
@@ -163,6 +203,59 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, c: &Containers) -> Done {
 
 #[cfg(test)]
 mod tests {
+    /// A stack's container's sleep goes to the daemon whose stack has that name, as `doze sleep <block>` sends it
+    /// there; with no stack of that name running, nothing is sent and it is Down.
+    #[cfg(unix)]
+    #[test]
+    fn a_stack_verb_goes_to_the_daemon_of_the_stack_named_and_only_there() {
+        use doze_containers_cli::{StackRefused, StackVerb};
+        use doze_control::fixture::{FixtureDaemon, Script};
+        let home = std::env::temp_dir().join(format!("dz-stv-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        assert_eq!(
+            super::stack_verb(&home, "post", "mail", StackVerb::Sleep),
+            Err(StackRefused::Down),
+            "no stack runs"
+        );
+        let start = |slug: &str, stack: &str| {
+            let key = doze_projects::StackKey::new(home.join("projects").join(slug));
+            std::fs::create_dir_all(key.run_dir()).unwrap();
+            let text = format!(r#"{{"status":{{"ok":true,"stack":"{stack}"}}}}"#);
+            FixtureDaemon::start(&key.socket(), Script::parse(slug, &text).unwrap()).unwrap()
+        };
+        let (shop, post) = (start("a", "shop"), start("b", "post"));
+        let verbs = |d: &FixtureDaemon| -> Vec<(String, String)> {
+            d.requests()
+                .into_iter()
+                .filter(|r| !r.op.is_empty() && r.op != "status")
+                .map(|r| (r.op, r.db))
+                .collect()
+        };
+        assert_eq!(
+            super::stack_verb(&home, "post", "mail", StackVerb::Sleep),
+            Ok(())
+        );
+        assert_eq!(
+            super::stack_verb(&home, "post", "mail", StackVerb::Wake),
+            Ok(())
+        );
+        assert_eq!(
+            verbs(&post),
+            [
+                ("sleep".to_owned(), "mail".to_owned()),
+                ("wake".to_owned(), "mail".to_owned())
+            ]
+        );
+        assert!(verbs(&shop).is_empty(), "another stack was asked");
+        assert_eq!(
+            super::stack_verb(&home, "market", "search", StackVerb::Sleep),
+            Err(StackRefused::Down)
+        );
+        shop.stop();
+        post.stop();
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
     /// The pin is a published engine release: its version, then a checksum for every file `install` and the app's
     /// bundle take from it, under that version's names.
     #[test]

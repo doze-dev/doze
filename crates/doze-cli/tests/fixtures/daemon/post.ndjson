@@ -1,0 +1,1 @@
+{"status":{"ok":true,"idle_timeout":300000000000,"stack":"post","instances":[{"name":"mail","kind":"container","engine":"container","state":"active","pid":4301,"conns":0,"declared":true,"endpoint":"127.0.0.1:8025","ram":20971520,"cpu":0.1,"started_at":"2026-12-04T08:19:00Z","idle_since":"0001-01-01T00:00:00Z","next_restart":"0001-01-01T00:00:00Z"}]}}

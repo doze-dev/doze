@@ -6,6 +6,7 @@ use doze_containers_client::control::{ContainerPhase, ContainerView, EngineView,
 use serde_json::{Value, json};
 
 pub mod long_log;
+pub mod stack;
 
 /// The fixtures' "now": 11 October 2026, 14:04:40 UTC, the moment the app's fixture clock starts from, so a shot
 /// reads `up 41m` as a test does.
@@ -336,7 +337,7 @@ pub fn named(name: &str) -> Option<EngineState> {
         "no-engine" => Some(absent(Reach::NoEngine)),
         "engine-stopped" => Some(absent(Reach::Stopped)),
         "engine-uninstalled" => Some(uninstalled()),
-        other => super::moves::named_frame(other, NOW),
+        other => stack::named(other).or_else(|| super::moves::named_frame(other, NOW)),
     }
 }
 

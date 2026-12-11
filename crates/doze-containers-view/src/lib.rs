@@ -50,6 +50,7 @@ pub mod pull;
 pub mod root;
 pub mod shelf;
 pub mod shell;
+pub mod stack;
 pub mod stock;
 pub mod text;
 pub mod top;

@@ -86,12 +86,17 @@ fn power(c: &ContainerView, engine: Option<&EngineView>, inv: &Invocation) -> Co
     let name = &c.name;
     let start = inv.cmd(&format!("start {name}"));
     match c.phase {
-        ContainerPhase::Asleep => cmd(
-            name,
-            What::Wake,
-            "↑",
-            [format!("Wake {name}"), usually(engine), start],
-        ),
+        ContainerPhase::Asleep => {
+            // A stack's is woken by its stack's daemon: the terminal's way is the stack's own.
+            let wake =
+                crate::stack::route(c, crate::stack::StackVerb::Wake).map_or(start, |r| r.cmd());
+            cmd(
+                name,
+                What::Wake,
+                "↑",
+                [format!("Wake {name}"), usually(engine), wake],
+            )
+        }
         ContainerPhase::Created | ContainerPhase::Exited => cmd(
             name,
             What::Start,
@@ -131,7 +136,8 @@ pub fn of_container(
             "↓",
             format!("Sleep {name}"),
             "frees its memory; a connection wakes it".to_owned(),
-            inv.cmd(&format!("sleep {name}")),
+            crate::stack::route(c, crate::stack::StackVerb::Sleep)
+                .map_or_else(|| inv.cmd(&format!("sleep {name}")), |r| r.cmd()),
         ));
     }
     out.push(cmd(
@@ -303,7 +309,7 @@ mod tests {
     }
 
     #[test]
-    fn an_awake_one_a_connection_wakes_can_be_put_to_sleep_unless_a_stack_owns_it() {
+    fn an_awake_one_a_connection_wakes_can_be_put_to_sleep_a_stacks_the_stacks_way() {
         let mut up = container("web", ContainerPhase::Running);
         up.request.ports.push(PortMapping {
             host_ip: None,
@@ -322,8 +328,21 @@ mod tests {
             "the terminal's own line beside it"
         );
         up.stack = Some("shop".into());
+        up.request
+            .labels
+            .insert(crate::verbs::BLOCK_LABEL.into(), "web".into());
         let got = of_container(&up, None, &Invocation::DOZE, true);
-        assert!(got.iter().all(|c| c.what != What::Sleep), "a stack's own");
+        assert_eq!(
+            (got[1].what.clone(), got[1].cli.as_str()),
+            (What::Sleep, "doze sleep web   (in shop)"),
+            "a stack's: asked of its stack, so the stack's command"
+        );
+        up.phase = ContainerPhase::Asleep;
+        let got = of_container(&up, None, &Invocation::DOZE, true);
+        assert_eq!(
+            (got[0].what.clone(), got[0].cli.as_str()),
+            (What::Wake, "doze wake web   (in shop)")
+        );
     }
 
     #[test]

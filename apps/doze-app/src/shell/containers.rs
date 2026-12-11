@@ -66,6 +66,10 @@ impl Root {
             self.say(format!("containers: nothing is called {verb}"), cx);
             return;
         };
+        // A doze stack's Sleep and Wake are its stack's daemon's to do.
+        if crate::containers::routed::to_stack(&self.hub, ask, target, cx) {
+            return;
+        }
         let (hub, target) = (self.hub.clone(), target.to_owned());
         let asked = cx
             .background_executor()
