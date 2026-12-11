@@ -2,24 +2,31 @@ use crate::{
     AssetSource, DevicePixels, IsZero, RenderImage, Result, SharedString, Size,
     swap_rgba_pa_to_bgra,
 };
-use gpui_util::collections::FxHashMap;
 use image::Frame;
-use parking_lot::Mutex;
 use resvg::tiny_skia::Pixmap;
 use smallvec::SmallVec;
+use std::{hash::Hash, sync::Arc};
+// PATCH(doze): what only the font code uses (PATCHES.md §5).
+#[cfg(feature = "svg-text")]
+use gpui_util::collections::FxHashMap;
+#[cfg(feature = "svg-text")]
+use parking_lot::Mutex;
+#[cfg(feature = "svg-text")]
 use std::{
-    hash::Hash,
     path::Path,
-    sync::{Arc, LazyLock, OnceLock},
+    sync::{LazyLock, OnceLock},
 };
 
 #[cfg(target_os = "macos")]
+#[cfg(feature = "svg-text")]
 const EMOJI_FONT_FAMILIES: &[&str] = &["Apple Color Emoji", ".AppleColorEmojiUI"];
 
 #[cfg(target_os = "windows")]
+#[cfg(feature = "svg-text")]
 const EMOJI_FONT_FAMILIES: &[&str] = &["Segoe UI Emoji", "Segoe UI Symbol"];
 
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+#[cfg(feature = "svg-text")]
 const EMOJI_FONT_FAMILIES: &[&str] = &[
     "Noto Color Emoji",
     "Emoji One",
@@ -33,8 +40,10 @@ const EMOJI_FONT_FAMILIES: &[&str] = &[
     target_os = "linux",
     target_os = "freebsd",
 )))]
+#[cfg(feature = "svg-text")]
 const EMOJI_FONT_FAMILIES: &[&str] = &[];
 
+#[cfg(feature = "svg-text")] // PATCH(doze): SVG text is opt-in (PATCHES.md §5)
 fn is_emoji_presentation(c: char) -> bool {
     static EMOJI_PRESENTATION_REGEX: LazyLock<regex::Regex> =
         LazyLock::new(|| regex::Regex::new("\\p{Emoji_Presentation}").unwrap());
@@ -42,6 +51,7 @@ fn is_emoji_presentation(c: char) -> bool {
     EMOJI_PRESENTATION_REGEX.is_match(c.encode_utf8(&mut buf))
 }
 
+#[cfg(feature = "svg-text")] // PATCH(doze): SVG text is opt-in (PATCHES.md §5)
 fn font_has_char(db: &usvg::fontdb::Database, id: usvg::fontdb::ID, ch: char) -> bool {
     db.with_face_data(id, |font_data, face_index| {
         ttf_parser::Face::parse(font_data, face_index)
@@ -52,6 +62,7 @@ fn font_has_char(db: &usvg::fontdb::Database, id: usvg::fontdb::ID, ch: char) ->
     .unwrap_or(false)
 }
 
+#[cfg(feature = "svg-text")] // PATCH(doze): SVG text is opt-in (PATCHES.md §5)
 fn select_emoji_font(
     ch: char,
     fonts: &[usvg::fontdb::ID],
@@ -138,6 +149,22 @@ impl From<f32> for SvgSize {
 impl SvgRenderer {
     /// Creates a new SVG renderer with the provided asset source.
     pub fn new(asset_source: Arc<dyn AssetSource>) -> Self {
+        let options = Self::usvg_options(&asset_source);
+        Self {
+            asset_source,
+            usvg_options: Arc::new(options),
+        }
+    }
+
+    // PATCH(doze): without `svg-text`, usvg has no fonts: an SVG's `<text>` draws nothing (PATCHES.md §5).
+    #[cfg(not(feature = "svg-text"))]
+    fn usvg_options(_asset_source: &Arc<dyn AssetSource>) -> usvg::Options<'static> {
+        usvg::Options::default()
+    }
+
+    // PATCH(doze): upstream's `new`, its font set-up moved here unchanged (PATCHES.md §5).
+    #[cfg(feature = "svg-text")]
+    fn usvg_options(asset_source: &Arc<dyn AssetSource>) -> usvg::Options<'static> {
         static SYSTEM_FONT_DB: LazyLock<Arc<usvg::fontdb::Database>> = LazyLock::new(|| {
             let mut db = usvg::fontdb::Database::new();
             db.load_system_fonts();
@@ -208,16 +235,12 @@ impl SvgRenderer {
                 })
             },
         );
-        let options = usvg::Options {
+        usvg::Options {
             font_resolver: usvg::FontResolver {
                 select_font: font_resolver,
                 select_fallback: fallback_selection,
             },
             ..Default::default()
-        };
-        Self {
-            asset_source,
-            usvg_options: Arc::new(options),
         }
     }
 
@@ -227,6 +250,15 @@ impl SvgRenderer {
     }
 
     /// Returns the advance of `text` drawn by this renderer as a single line of SVG `<text>`.
+    ///
+    /// PATCH(doze): without `svg-text` the renderer draws no SVG text, so the advance is 0 (PATCHES.md §5).
+    #[cfg(not(feature = "svg-text"))]
+    pub fn measure_text_width(&self, _text: &str, _font: &SvgTextFont<'_>) -> Result<f32, usvg::Error> {
+        Ok(0.0)
+    }
+
+    /// Returns the advance of `text` drawn by this renderer as a single line of SVG `<text>`.
+    #[cfg(feature = "svg-text")]
     pub fn measure_text_width(
         &self,
         text: &str,
@@ -364,8 +396,10 @@ fn rasterize_tree(tree: &usvg::Tree, size: SvgSize) -> Result<Pixmap, usvg::Erro
     Ok(pixmap)
 }
 
+#[cfg(feature = "svg-text")] // PATCH(doze): SVG text is opt-in (PATCHES.md §5)
 const MAX_OWNED_FONT_BYTES: u64 = 64 * 1024 * 1024;
 
+#[cfg(feature = "svg-text")] // PATCH(doze): SVG text is opt-in (PATCHES.md §5)
 struct FontDatabase {
     database: Arc<usvg::fontdb::Database>,
     owned_faces: FxHashMap<usvg::fontdb::ID, usvg::fontdb::ID>,
@@ -373,6 +407,7 @@ struct FontDatabase {
     fallback_faces: FxHashMap<(usvg::fontdb::ID, char), Option<usvg::fontdb::ID>>,
 }
 
+#[cfg(feature = "svg-text")] // PATCH(doze): SVG text is opt-in (PATCHES.md §5)
 impl FontDatabase {
     fn owned_face(
         &mut self,
@@ -436,8 +471,10 @@ impl FontDatabase {
     }
 }
 
+#[cfg(feature = "svg-text")] // PATCH(doze): SVG text is opt-in (PATCHES.md §5)
 const MAX_CACHED_FALLBACK_FACES: usize = 16 * 1024;
 
+#[cfg(feature = "svg-text")] // PATCH(doze): SVG text is opt-in (PATCHES.md §5)
 fn cached_fallback_face(
     fontdb: &Mutex<FontDatabase>,
     ch: char,
@@ -466,6 +503,7 @@ fn cached_fallback_face(
     }
 }
 
+#[cfg(feature = "svg-text")] // PATCH(doze): SVG text is opt-in (PATCHES.md §5)
 fn underline_width(group: &usvg::Group) -> f32 {
     group.children().iter().fold(0., |width, node| {
         width
@@ -483,6 +521,7 @@ fn underline_width(group: &usvg::Group) -> f32 {
     })
 }
 
+#[cfg(feature = "svg-text")] // PATCH(doze): SVG text is opt-in (PATCHES.md §5)
 fn push_xml_escaped(xml: &mut String, text: &str) {
     for character in text.chars() {
         match character {
@@ -497,6 +536,7 @@ fn push_xml_escaped(xml: &mut String, text: &str) {
     }
 }
 
+#[cfg(feature = "svg-text")] // PATCH(doze): SVG text is opt-in (PATCHES.md §5)
 fn load_bundled_fonts(asset_source: &dyn AssetSource, db: &mut usvg::fontdb::Database) {
     let font_paths = [
         "fonts/ibm-plex-sans/IBMPlexSans-Regular.ttf",
@@ -514,6 +554,7 @@ fn load_bundled_fonts(asset_source: &dyn AssetSource, db: &mut usvg::fontdb::Dat
 // fontdb defaults generic families to Microsoft fonts ("Arial", "Times New Roman")
 // which aren't installed on most Linux systems. fontconfig normally overrides these,
 // but when it fails the defaults remain and all generic family queries return None.
+#[cfg(feature = "svg-text")] // PATCH(doze): SVG text is opt-in (PATCHES.md §5)
 fn fix_generic_font_families(db: &mut usvg::fontdb::Database) {
     use usvg::fontdb::{Family, Query};
 
@@ -544,7 +585,7 @@ fn fix_generic_font_families(db: &mut usvg::fontdb::Database) {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "svg-text"))] // PATCH(doze): PATCHES.md §5
 mod tests {
     use super::*;
     use std::{borrow::Cow, cell::Cell};

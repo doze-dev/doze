@@ -14,8 +14,8 @@ exclude = ["vendor"]
 # GPUI's macOS renderer without font smoothing, with a count of frames drawn, PNG only
 # (vendor/gpui-pre-apple/PATCHES.md). Only the app links it.
 gpui-pre-apple = { path = "vendor/gpui-pre-apple" }
-# GPUI with the image crate built for PNG only (vendor/gpui-pre/PATCHES.md): the app ships PNG and SVG, never decodes
-# the other formats upstream turns on. Only the app links these.
+# GPUI with the image crate built for PNG only, and SVG without text (vendor/gpui-pre/PATCHES.md): the app ships PNG
+# and SVG icons, never decodes the other formats upstream turns on, and draws no SVG text. Only the app links these.
 gpui-pre = { path = "vendor/gpui-pre" }
 gpui-pre-macos = { path = "vendor/gpui-pre-macos" }
 hcl-edit = { path = "vendor/hcl-edit" }
