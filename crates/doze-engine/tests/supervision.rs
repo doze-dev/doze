@@ -33,60 +33,100 @@ async fn a_stop_takes_the_whole_tree() {
     assert!(!d.path().join("run/backend-web.pid").exists());
 }
 
+/// How long one step of a real process may take before a test calls it stuck: a guard against a hang, not a budget. A
+/// step is one start (the spawn and the 750 ms liveness check) or one exit heard. Green windows-11-arm runs take well
+/// under a second for either; on a slow one the first tests in this file took 18 s where they take 1 (CI run
+/// 48856539772).
+const STEP: Duration = Duration::from_secs(60);
+
+type Seen = Vec<(Kind, Cause, String)>;
+
+/// Receives events into `seen` until `done` holds of them; whether it did before one event took longer than [`STEP`].
+async fn until_seen(
+    events: &mut tokio::sync::broadcast::Receiver<doze_engine::Event>,
+    seen: &mut Seen,
+    done: impl Fn(&Seen) -> bool,
+) -> bool {
+    while !done(seen) {
+        match tokio::time::timeout(STEP, events.recv()).await {
+            Ok(Ok(ev)) => seen.push((ev.kind, ev.cause, ev.detail)),
+            _ => return false,
+        }
+    }
+    true
+}
+
+/// How many of `kind` are in `seen`.
+fn count(seen: &Seen, kind: Kind) -> usize {
+    seen.iter().filter(|(k, ..)| *k == kind).count()
+}
+
+/// Run `n` of an `exitwhen` helper in `d` is ready: it exits now.
+fn let_exit(d: &Dir, n: usize) {
+    let go = d.file(&format!("exit-{n}"));
+    assert!(std::fs::write(&go, "").is_ok(), "{go:?}");
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_crash_loop_restarts_then_gives_up_and_leaves_nothing() {
     let d = Dir::new("crash");
-    // Alive past the 750 ms liveness check, then exits 3. At 1000 ms a start slowed 250 ms by a loaded machine saw the
-    // exit inside its liveness window, a failed start rather than a crash (2 crashes, not 3, once in a gate run).
-    let spec = ProcessSpec::new(run(&["exit", "3", "1500"]), d.path()).restart(quick_restart(2));
+    // Each run exits 3 only once the engine has said it is ready (past its liveness check) and the test lets it, so
+    // every exit is a crash, never a failed start, and each step waits on what the engine did. It used to live 1500 ms
+    // by its own timer, three runs inside one 15 s deadline: a windows-11-arm runner whose process starts ran 7 times
+    // slower than usual missed it (CI run 48856539772).
+    let dir = d.path().to_string_lossy().into_owned();
+    let spec = ProcessSpec::new(run(&["exitwhen", &dir, "3"]), d.path()).restart(quick_restart(2));
     let e = Engine::builder("t", d.path())
         .service(svc("worker", spec))
         .build()
         .unwrap();
     let mut events = e.events();
     e.wake("worker", Cause::Command).await.unwrap();
-    let gave_up = eventually(Duration::from_secs(15), || {
+    let mut seen = Seen::new();
+    for n in 1..=3 {
+        let ready = until_seen(&mut events, &mut seen, |s| count(s, Kind::Ready) >= n).await;
+        assert!(ready, "run {n} did not get ready: {seen:?}");
+        let_exit(&d, n);
+        let heard = until_seen(&mut events, &mut seen, |s| count(s, Kind::Crash) >= n).await;
+        assert!(heard, "run {n}'s exit was not heard: {seen:?}");
+    }
+    let gave_up = until_seen(&mut events, &mut seen, |s| count(s, Kind::GiveUp) > 0).await;
+    assert!(gave_up, "{seen:?}");
+    let failed = eventually(STEP, || {
         e.get("worker").is_some_and(|i| i.state == State::Failed)
     })
     .await;
-    assert!(gave_up);
+    assert!(failed, "{:?}", e.get("worker"));
     let w = e.get("worker").unwrap();
     assert_eq!(
         w.last_error,
         format!("exited with status 3; gave up after 2 restarts; {BRAKED}")
     );
     assert!(w.gave_up());
-    // The state can read failed before the last events are sent: wait for them (three crashes and the give-up) rather
-    // than draining what has arrived, which once saw 2 crashes on macOS CI.
-    let mut kinds = Vec::new();
-    let all_in = |kinds: &[(Kind, Cause, String)]| {
-        kinds.iter().filter(|(k, ..)| *k == Kind::Crash).count() >= 3
-            && kinds.iter().any(|(k, ..)| *k == Kind::GiveUp)
-    };
-    while !all_in(&kinds) {
-        match tokio::time::timeout(Duration::from_secs(10), events.recv()).await {
-            Ok(Ok(ev)) => kinds.push((ev.kind, ev.cause, ev.detail)),
-            _ => break,
-        }
-    }
-    let crashes = kinds.iter().filter(|(k, ..)| *k == Kind::Crash).count();
-    assert_eq!(crashes, 3);
+    assert_eq!(
+        (count(&seen, Kind::Crash), count(&seen, Kind::Ready)),
+        (3, 3)
+    );
     assert!(
-        kinds
-            .iter()
+        seen.iter()
             .any(|(k, c, _)| *k == Kind::Wake && *c == Cause::Restart)
     );
     assert!(
-        kinds
-            .iter()
+        seen.iter()
             .any(|(k, _, d)| *k == Kind::GiveUp && d == "after 2 restarts")
     );
     assert!(
-        kinds
-            .iter()
+        seen.iter()
             .any(|(k, _, d)| *k == Kind::Crash && d == "exited with status 3")
     );
     assert!(!d.path().join("run/backend-worker.pid").exists());
+    let pids: Vec<u32> = std::fs::read_to_string(d.file("runs"))
+        .unwrap()
+        .lines()
+        .filter_map(|l| l.trim().parse().ok())
+        .collect();
+    assert_eq!(pids.len(), 3, "three runs, no fourth");
+    assert!(all_gone(&pids).await);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -94,14 +134,18 @@ async fn a_stop_cancels_a_pending_restart() {
     let d = Dir::new("cancel");
     let mut r = quick_restart(5);
     r.backoff = Duration::from_millis(800);
-    let spec = ProcessSpec::new(run(&["exit", "1", "900"]), d.path()).restart(r);
+    // It exits once ready and let go (as in the crash loop above): at 900 ms by its own timer, a liveness check 150 ms
+    // late on a slow runner would have seen a failed start, not a crash.
+    let dir = d.path().to_string_lossy().into_owned();
+    let spec = ProcessSpec::new(run(&["exitwhen", &dir, "1"]), d.path()).restart(r);
     let e = Engine::builder("t", d.path())
         .service(svc("w", spec))
         .build()
         .unwrap();
     e.wake("w", Cause::Command).await.unwrap();
+    let_exit(&d, 1);
     assert!(
-        eventually(Duration::from_secs(5), || e
+        eventually(STEP, || e
             .get("w")
             .is_some_and(|i| i.state == State::Crashing))
         .await

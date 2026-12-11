@@ -4,6 +4,8 @@
 //!   then exits 0 (after `$LINGER_MS`, when asked). Each start appends a line to `$STARTS` when set, and writes the
 //!   `$PORT` it was given to `$PORT_FILE` (before the delay) when set.
 //! - `exit <code> [after_ms]`: exits with the code.
+//! - `exitwhen <dir> <code>`: run `n` of this folder (its pid is line `n` of `<dir>/runs`) exits with the code once
+//!   `<dir>/exit-<n>` exists: a test says when, rather than a timer racing the engine's checks.
 //! - `grandchild <file>`: starts a child of its own (same tree), writes the child's pid to the file, then serves.
 //! - `forklisten`: starts a child that serves (and prints its port); the parent itself listens on nothing.
 //! - `ignore`: ignores being asked to stop.
@@ -38,6 +40,7 @@ fn main() {
             std::thread::sleep(ms(2));
             std::process::exit(arg(1).parse().unwrap_or(1));
         }
+        "exitwhen" => exit_when(&arg(1), arg(2).parse().unwrap_or(1)),
         "grandchild" => rt.block_on(grandchild(&arg(1))),
         "ignore" => rt.block_on(ignore()),
         "slowchild" => rt.block_on(slowchild(&arg(1))),
@@ -218,6 +221,19 @@ async fn slowchild(file: &str) -> std::io::Result<()> {
     start_ignoring_child(file, false)?;
     tokio::time::sleep(Duration::from_secs(3600)).await;
     Ok(())
+}
+
+/// `exitwhen <dir> <code>`: records this run in `<dir>/runs`, then exits with `code` once `<dir>/exit-<run>` exists.
+fn exit_when(dir: &str, code: i32) -> std::io::Result<()> {
+    let dir = std::path::Path::new(dir);
+    let runs = dir.join("runs");
+    append_line(&runs.to_string_lossy(), &std::process::id().to_string())?;
+    let n = std::fs::read_to_string(&runs)?.lines().count();
+    let go = dir.join(format!("exit-{n}"));
+    while !go.exists() {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    std::process::exit(code);
 }
 
 fn append_line(file: &str, line: &str) -> std::io::Result<()> {
