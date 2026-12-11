@@ -95,12 +95,12 @@ jobs:
           MG_HEAD: ${{ github.event.merge_group.head_sha }}
         run: |
           case "$EVENT" in
-            pull_request) bun tools/ci-plan/plan.ts --base "$PR_BASE" --head "$PR_HEAD" ;;
-            merge_group) bun tools/ci-plan/plan.ts --base "$MG_BASE" --head "$MG_HEAD" ;;
-            schedule) bun tools/ci-plan/plan.ts --full "the nightly run" ;;
+            pull_request) bun tools/ci-plan/plan.ts --event "$EVENT" --base "$PR_BASE" --head "$PR_HEAD" ;;
+            merge_group) bun tools/ci-plan/plan.ts --event "$EVENT" --base "$MG_BASE" --head "$MG_HEAD" ;;
+            schedule) bun tools/ci-plan/plan.ts --event "$EVENT" --full "the nightly run" ;;
             *)
-              if [ "$FULL" = false ]; then bun tools/ci-plan/plan.ts --base "${BASE:-$(git merge-base origin/main HEAD)}" --head HEAD
-              else bun tools/ci-plan/plan.ts --full "a run started by hand"; fi ;;
+              if [ "$FULL" = false ]; then bun tools/ci-plan/plan.ts --event "$EVENT" --base "${BASE:-$(git merge-base origin/main HEAD)}" --head HEAD
+              else bun tools/ci-plan/plan.ts --event "$EVENT" --full "a run started by hand"; fi ;;
           esac
 
   # The workspace check on Linux (.github/ci/check.sh), over the crates the change reaches.
@@ -226,9 +226,13 @@ jobs:
   # macOS used to be one job that ran the app and then check.sh, os.sh and modules.sh one after another (about 89 minutes,
   # the end of almost every run). They are four jobs side by side now, each only when the change reaches it; four is still
   # under the five macOS runners an account gets at once.
-  # The four macOS jobs are not in the merge queue (owner 2026-12-10): the pull request's own run passed them on the
-  # same code, GitHub's macOS runners were the queue's bottleneck (runs cancelled unstarted, five queue tries for one
-  # PR), and the nightly run still covers main on macOS. Like fuzz, a planned macOS job is skipped there.
+  # The four macOS jobs run in the nightly run, a run by hand and the releases, not on pull requests or in the merge
+  # queue (owner 2026-12-11): GitHub's free macOS runners kept pull requests waiting 20+ minutes or cancelled them unstarted,
+  # and development happens on a Mac. The planner's switch MACOS_ON_PRS (tools/ci-plan/decide.ts, off) plans them as
+  # skipped on pull_request and merge_group, and .githooks/pre-push asks for `just app-lint`'s stamp instead.
+  # docs/port/ci-health.md, "macOS on pull requests", says how to turn them back on before a release. Turned on, they run
+  # on pull requests but still not in the merge queue (owner 2026-12-10: the queue's bottleneck; like fuzz, a planned
+  # macOS job is skipped there, by its `if:` below and in all-green).
   macos-app:
     needs: plan
     if: needs.plan.outputs.run_macos_app == 'true' && github.event_name != 'merge_group'

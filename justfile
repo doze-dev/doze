@@ -94,12 +94,10 @@ build-doze:
 app *args:
     cargo run -p doze-app -- {{ args }}
 
-# Lint and test the app as CI's macos job does.
+# Lint and test the app as CI's macos-app job does; on macOS a pass stamps the tree for .githooks/pre-push (CI's pull
+# requests skip the macOS jobs: MACOS_ON_PRS in tools/ci-plan/decide.ts).
 app-lint:
-    cargo clippy -p doze-app --all-targets --features capture -- -D warnings
-    cargo clippy -p doze-app --all-targets -- -D warnings
-    cargo clippy -p doze-os --features ui --all-targets -- -D warnings
-    cargo test -p doze-app --features capture
+    cargo xtask mac-check
 
 # Doze.app, signed ad hoc (or with DOZE_SIGN_ID), into target/bundle unless --out says otherwise.
 app-bundle *args:

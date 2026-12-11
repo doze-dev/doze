@@ -6,6 +6,8 @@ touches and runs the jobs that change can reach. The job's summary shows a table
 ```sh
 bun tools/ci-plan/plan.ts                     # what CI will run for this branch (against origin/main)
 bun tools/ci-plan/plan.ts --base A --head B   # between two commits
+bun tools/ci-plan/plan.ts --event schedule    # as the nightly run plans it (default: as a pull request does)
+bun tools/ci-plan/plan.ts --mac-jobs          # the macOS jobs a pull request leaves to the Mac (.githooks/pre-push)
 bun tools/ci-plan/replay.ts 60                # what it would have run for the last 60 merged pull requests
 bun tools/ci-plan/guard.ts                    # the assumptions below, checked against the code
 bun test tools/ci-plan                        # the rules' tests
@@ -42,6 +44,11 @@ bun test tools/ci-plan                        # the rules' tests
    | weight-doze | something doze is *built* from changed (normal and build dependencies only: a test change never reaches a binary) |
    | supply-chain | `Cargo.lock`, a `Cargo.toml` or `deny.toml` changed |
    | fuzz | a fuzzed crate, or a crate its fuzz manifest names, is affected; its targets, found on disk |
+
+   **macOS on pull requests:** off (`MACOS_ON_PRS` in `decide.ts`, owner 2026-12-11). On `pull_request` and
+   `merge_group` the four macOS jobs the change would run are planned as skipped, with that reason, and listed in the
+   plan's `macosHeld`, which `.githooks/pre-push` asks a Mac's `just app-lint` stamp for. The nightly run and a run
+   by hand run them. `docs/port/ci-health.md` says how to turn them back on.
 
    A change only inside a fuzz folder runs that fuzzing and `check` with no crate (its lint-size and fuzz-check read fuzz
    targets). kafka's and aws's jobs left with them for doze-broker and doze-cloud, and the containers engine's for

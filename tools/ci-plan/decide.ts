@@ -16,6 +16,10 @@ export type Change = {
   fuzzDeps?: Record<string, string[]>;
   /** Run everything whatever changed (the nightly run, a manual run, a change to CI itself). */
   full?: string;
+  /** The event CI runs for (`pull_request`, `merge_group`, `schedule`, `workflow_dispatch`); none plans as by hand. */
+  event?: string;
+  /** Whether pull requests and the merge queue run the macOS jobs (default MACOS_ON_PRS; the tests set it). */
+  macosOnPrs?: boolean;
 };
 
 export type JobPlan = { run: boolean; why: string };
@@ -40,7 +44,23 @@ export type Plan = {
   unplaced: string[];
   /** Jobs that run over every crate whatever the crates say (a change to their own script or command). */
   wide: string[];
+  /** The macOS jobs this change would run that MACOS_ON_PRS holds back on a pull request or in the merge queue: what
+   * `.githooks/pre-push` asks a Mac's local checks for (`plan.ts --mac-jobs`). */
+  macosHeld: string[];
 };
+
+/** Whether pull requests and the merge queue run the four macOS jobs. Off since 2026-12-11 (the owner's call): GitHub's
+ * free macOS runners kept pull requests waiting 20 minutes or more, or cancelled them, and development happens on a Mac.
+ * Off, a pull request and the merge queue plan them as skipped, `.githooks/pre-push` asks for `just app-lint`'s stamp
+ * instead, and the nightly run and the releases still run them on macOS. Turn it back on (`true`) before a release:
+ * docs/port/ci-health.md, "macOS on pull requests". */
+export const MACOS_ON_PRS = false;
+
+/** The jobs MACOS_ON_PRS holds back. */
+export const MACOS_JOBS = ["macos-app", "macos-check", "macos-os", "macos-modules"] as const;
+
+/** Why a held macOS job is skipped. */
+export const MACOS_OFF = "macOS runs nightly; checked locally before push (owner 2026-12-11)";
 
 /** doze-os and the module protocol: .github/ci/os.sh's packages. */
 export const OS_PKGS = ["doze-os", "doze-module-proto", "doze-module", "doze-module-host", "doze-module-test", "doze-module-release", "doze-resp", "doze-module-valkey", "doze-module-kvrocks", "doze-module-temporal", "doze-module-mariadb", "doze-names", "doze-control", "doze-projects", "doze-journal", "doze-display", "doze-desk", "doze-cli", "doze-doctor", "doze-logstore", "doze-bind", "doze-dial", "doze-fetch", "doze-detect", "doze-hcl", "doze-config", "doze-engine", "doze-daemon", "doze-module-derive"];
@@ -184,6 +204,10 @@ export function decide(ws: Workspace, fuzzCrates: string[], c: Change): Plan {
   j.fuzz = job(fuzz.length > 0, `targets of ${fuzz.length} crates`, "no fuzzed crate affected (the nightly run fuzzes everything)");
 
   for (const w of wide) if (j[w] && !j[w].run) j[w] = { run: true, why: "its script or command changed: it runs over every crate" };
+  // The macOS policy comes last: it holds back what the change would run, and says what that was.
+  const held = !(c.macosOnPrs ?? MACOS_ON_PRS) && (c.event === "pull_request" || c.event === "merge_group");
+  const macosHeld = held ? MACOS_JOBS.filter((n) => j[n].run) : [];
+  for (const n of macosHeld) j[n] = { run: false, why: `${MACOS_OFF}; it would run: ${j[n].why}` };
   const checkWide = isFull || wide.has("check");
   return {
     full: isFull,
@@ -201,5 +225,6 @@ export function decide(ws: Workspace, fuzzCrates: string[], c: Change): Plan {
     },
     unplaced,
     wide: isFull ? Object.keys(j) : [...wide].sort(),
+    macosHeld,
   };
 }
