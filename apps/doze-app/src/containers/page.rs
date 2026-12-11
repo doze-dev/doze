@@ -259,13 +259,19 @@ pub(super) fn page(
         PageTab::Shell => shell(t, p, cx),
         PageTab::Inspect => inspect(t, v, &name),
     };
+    // On Logs the page fills the height and keeps its head; the tab's card takes what is left.
     div()
         .flex()
         .flex_col()
         .gap(px(14.))
+        .when(v.tab == PageTab::Logs, |d| d.flex_1().min_h_0())
         .child(crumbs(t, p, cx))
-        .child(head)
-        .child(mono(p.page.sub.clone(), ty::SM, t.dim).mt(px(-8.)))
+        .child(head.flex_none())
+        .child(
+            mono(p.page.sub.clone(), ty::SM, t.dim)
+                .mt(px(-8.))
+                .flex_none(),
+        )
         .child(tabs(t, v.tab, cx))
         .child(body)
 }

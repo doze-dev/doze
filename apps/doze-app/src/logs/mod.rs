@@ -9,6 +9,7 @@
 
 mod act;
 mod list;
+pub(crate) mod tail;
 mod toolbar;
 
 use std::collections::BTreeSet;

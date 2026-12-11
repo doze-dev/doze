@@ -7,7 +7,7 @@
 //! doze-app shot --fixture market --screen map --mode light --size 1280x800 --out x.png
 //!          [--select NAME] [--hover NAME] [--zoom Z] [--at X,Y] [--find TEXT] [--synth N] [--reduce-motion] [--wait MS]
 //!          --screen instance --select api [--tab logs|console:ID|last run] [--hold PORT]
-//!          --screen logs [--filter TEXT] [--find-mode] [--level 0-3]
+//!          --screen logs [--filter TEXT] [--find-mode] [--level 0-3] [--at 0,N] [--lines N]   a log: line N at the top
 //!          --screen instance --tab console:ID [--filter TEXT] [--sort N[:down]]   a console's focused table
 //!          --screen containers [--tab images|volumes|engine] [--select NAME [--tab logs|shell|inspect]]
 //!          --screen map [--map lines,tile,trouble,hood:N,fly:P,region:NAME]
@@ -115,6 +115,8 @@ pub(crate) struct Shot {
     pub(crate) machine_unset: bool,
     /// How long to wait before the shot, in ms (`--wait`): for what only time shows, a daemon gone quiet.
     pub(crate) wait: u64,
+    /// Lines the fixture daemon prints for the instance `--select` names before the shot (`--lines N`): a long log.
+    pub(crate) lines: usize,
     /// The Map's state for the shot, comma-separated: `lines`, `tile`, `trouble`, `hood:N` (on the selection),
     /// `fly:P` (find's flight to the selection, held at share P of the way), `region:NAME` (opened).
     pub(crate) map: Option<String>,
@@ -270,6 +272,12 @@ fn switch(a: &str, s: &mut Shot) -> bool {
     true
 }
 
+/// `--at X,Y`.
+fn at(v: &str) -> Result<(f64, f64), String> {
+    let (x, y) = v.split_once(',').ok_or("--at is X,Y")?;
+    Ok((number(x, "--at")?, number(y, "--at")?))
+}
+
 fn shot(mut args: impl Iterator<Item = String>) -> Result<Shot, String> {
     let mut s = Shot {
         size: (1280., 800.),
@@ -331,12 +339,10 @@ fn shot(mut args: impl Iterator<Item = String>) -> Result<Shot, String> {
             "--scope" => s.scope = Some(v),
             "--over" => s.over = Some(v),
             "--wait" => s.wait = number(&v, "--wait")?,
+            "--lines" => s.lines = number(&v, "--lines")?,
             "--map" => s.map = Some(v),
             "--home" => s.home = Some(PathBuf::from(v)),
-            "--at" => {
-                let (x, y) = v.split_once(',').ok_or("--at is X,Y")?;
-                s.at = Some((number(x, "--at")?, number(y, "--at")?));
-            }
+            "--at" => s.at = Some(at(&v)?),
             _ => return Err(format!("shot: unknown flag {a}")),
         }
     }

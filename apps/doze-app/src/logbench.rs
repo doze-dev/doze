@@ -33,6 +33,11 @@ fn line(i: usize) -> Frame {
         .get(i % 5)
         .copied()
         .unwrap_or("api");
+    line_of(inst, i)
+}
+
+/// The `i`-th line `inst` prints: mostly requests, with the odd debug line, warning and error.
+pub(crate) fn line_of(inst: &str, i: usize) -> Frame {
     let text = match i % 50 {
         0 => format!("ERROR upstream timed out after 5s request={i}"),
         1..=4 => format!(
