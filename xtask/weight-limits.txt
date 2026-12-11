@@ -32,7 +32,9 @@
 # 2026-12-11, one container to sleep (`doze containers sleep <name>`): +10,400 B on an x86_64 Linux cross build over
 # main with #313 (CI weighed #313 at 10,190,552 B on an older main); about 5.4 KB over, so the line moves to
 # 10,215,000 B (weight.md, "One container to sleep from the terminal").
-doze-cli 10215000 240 0
+# 2026-12-11, Rust 1.100.1: the same code compiles 21,512 B larger on x86_64 Linux (10,195,088 B on main
+# `1a1f9e3f0` to 10,216,600 B), no package added; the line moves to 10,240,000 B (weight.md, "Rust 1.100.1").
+doze-cli 10240000 240 0
 
 # doze-kafka and doze-aws: their lines and their history moved with them to doze-broker and doze-cloud (2026-12, the
 # repository split). The containers engine's, doze-containers, is in doze-containers.

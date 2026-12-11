@@ -16,10 +16,13 @@ mod windows;
 /// Whether a test's stand-in keychain answers on this thread (`fake`): it is macOS's, on every system.
 pub(crate) fn faked() -> bool {
     #[cfg(any(test, feature = "fake-store"))]
-    if fake::active() {
-        return true;
+    {
+        fake::active()
     }
-    false
+    #[cfg(not(any(test, feature = "fake-store")))]
+    {
+        false
+    }
 }
 
 /// macOS's questions: on a Mac, or wherever a stand-in keychain answers.
