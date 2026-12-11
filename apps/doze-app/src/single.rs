@@ -95,14 +95,24 @@ pub(crate) fn hand_over(home: &Path, args: &[String]) -> std::io::Result<bool> {
     if !lock.exists() || doze_os::fs::try_lock(&lock)?.is_some() {
         return Ok(false);
     }
-    // Held, not listening yet: an app that is starting. It binds the socket just after it takes the lock.
+    // Held, not listening: an app that is starting (it binds the socket just after it takes the lock), or one that is
+    // quitting (its socket gone, its lock not yet). A lock is also held a moment longer than its app holds it when a
+    // process the app forked has not yet replaced itself: the child shares the lock until its exec closes it. So the
+    // lock is tried again too, and when it comes free nobody holds the home. A starting app that finds the lock taken
+    // by this probe tries again itself (`claim`).
     let start = std::time::Instant::now();
     loop {
-        match send(&sock, args) {
+        let e = match send(&sock, args) {
             Ok(()) => return Ok(true),
-            Err(e) if start.elapsed() > std::time::Duration::from_secs(1) => return Err(e),
-            Err(_) => std::thread::sleep(std::time::Duration::from_millis(50)),
+            Err(e) => e,
+        };
+        if doze_os::fs::try_lock(&lock)?.is_some() {
+            return Ok(false);
         }
+        if start.elapsed() > std::time::Duration::from_secs(1) {
+            return Err(e);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
     }
 }
 
@@ -161,6 +171,26 @@ mod hand_over_tests {
             !hand_over(&home, &none).unwrap(),
             "the app quit: its lock is free"
         );
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn a_lock_freed_while_open_waits_means_no_app() {
+        // The app has quit, but its lock is still held a moment: as a process it forked holds it until its exec. Here
+        // a second hold stands in for that child's; `open` must then see the lock come free, not wait out the socket.
+        let home =
+            std::env::temp_dir().join(format!("doze-app-handover-late-{}", std::process::id()));
+        std::fs::create_dir_all(home.join("desk")).unwrap();
+        let held = doze_os::fs::try_lock(&home.join("desk/app.lock"))
+            .unwrap()
+            .unwrap();
+        let free = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(150));
+            drop(held);
+        });
+        let said = hand_over(&home, &["/code/shop".to_string()]);
+        free.join().unwrap();
+        assert!(!said.unwrap(), "the lock came free: no app holds the home");
         let _ = std::fs::remove_dir_all(&home);
     }
 }
