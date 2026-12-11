@@ -12,6 +12,9 @@ use doze_desk::{Options, StackKey};
 
 mod live;
 mod seed;
+mod time;
+
+use time::epoch;
 
 /// The Go fixture hubs' scripts (`crates/doze-control/testdata/go/scripts`), or `$DOZE_FIXTURES`.
 fn scripts() -> PathBuf {
@@ -22,12 +25,6 @@ fn scripts() -> PathBuf {
         },
         PathBuf::from,
     )
-}
-
-/// When the Go fixture hubs were captured (Go's view tests' `epoch`): a fixture's clock starts here and runs, so "up 14m" and
-/// "last up 3d ago" read as they did in Go's goldens whenever the shot is taken.
-fn epoch() -> std::time::SystemTime {
-    std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_791_727_480)
 }
 
 /// The app's own fixture folders (`fixtures/`): the stopped stack every fixture home carries.
@@ -42,8 +39,8 @@ pub(crate) struct Fixture {
     root: PathBuf,
     home: PathBuf,
     daemon: Option<FixtureDaemon>,
-    /// Milliseconds the hub's clock runs ahead of the wall clock (a test moves time on with [`Fixture::skew`]).
-    skew: Arc<std::sync::atomic::AtomicU64>,
+    /// The hub's time (a test moves it on with [`Fixture::skew`], and holds it with [`Fixture::hold`]).
+    time: time::Time,
     /// The meters frame the daemon goes on sending (none from a `-stale` daemon), for a test to send one now.
     #[cfg_attr(not(all(test, feature = "capture")), allow(dead_code))]
     beat: Option<doze_control::Frame>,
@@ -86,7 +83,7 @@ impl Fixture {
                 root,
                 home,
                 daemon: None,
-                skew: Arc::default(),
+                time: time::Time::default(),
                 beat: None,
                 pulse: None,
                 #[cfg(all(test, feature = "capture"))]
@@ -121,7 +118,7 @@ impl Fixture {
             root,
             home,
             daemon: Some(daemon),
-            skew: Arc::default(),
+            time: time::Time::default(),
             beat,
             pulse,
             #[cfg(all(test, feature = "capture"))]
@@ -173,12 +170,7 @@ impl Fixture {
             .map(|d| d.path().to_path_buf())
             .unwrap_or_default();
         let mut o = Options::new(self.home.clone());
-        let start = std::time::Instant::now();
-        let skew = self.skew.clone();
-        o.clock = doze_desk::Clock::from_fn(move || {
-            let ahead = skew.load(std::sync::atomic::Ordering::Relaxed);
-            epoch() + start.elapsed() + std::time::Duration::from_millis(ahead)
-        });
+        o.clock = self.time.clock();
         o.dial = Arc::new(move |_, _| Client::socket(sock.clone()).named("app"));
         o
     }
@@ -208,8 +200,14 @@ impl Fixture {
     /// Moves the hub's clock on by `ms` (a test's time, which the wall clock does not follow).
     #[cfg(all(test, feature = "capture"))]
     pub(crate) fn skew(&self, ms: u64) {
-        self.skew
-            .fetch_add(ms, std::sync::atomic::Ordering::Relaxed);
+        self.time.skew(ms);
+    }
+
+    /// Stops the hub's clock at `at` (a moment it has passed): from here it moves only as the test moves it
+    /// ([`Fixture::skew`]), not with the wall clock, which a test's time does not follow and a loaded machine stretches.
+    #[cfg(all(test, feature = "capture"))]
+    pub(crate) fn hold(&self, at: std::time::SystemTime) {
+        self.time.hold(at);
     }
 
     /// Has the daemon send its meters now, as it does every second of the wall clock (which a test's time outruns);
