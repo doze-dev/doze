@@ -24,6 +24,7 @@ fn instance(name: &str) -> Instance {
         deps: vec![],
         toolchain: None,
         dir: String::new(),
+        containers: None,
     }
 }
 

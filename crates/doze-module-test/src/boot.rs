@@ -333,6 +333,7 @@ fn new_instance(parsed: crate::hcl::Parsed, sandbox: &Sandbox) -> Result<Instanc
         engine: parsed.engine,
         version: parsed.version,
         spec: parsed.spec,
+        containers: None,
         listeners: BTreeMap::new(),
         deps: vec![],
         toolchain: None,

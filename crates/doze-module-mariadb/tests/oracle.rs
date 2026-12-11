@@ -145,6 +145,7 @@ async fn a_user_on_two_hosts_is_two_accounts() {
             deps: vec![],
             toolchain: None,
             dir: String::new(),
+            containers: None,
         }
     };
     let two = decode(

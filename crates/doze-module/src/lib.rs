@@ -2,9 +2,11 @@
 //!
 //! A module is a type implementing [`Module`] with a config type deriving [`Spec`]; its binary's `main` is
 //! `doze_module::serve(MyModule).release(env!("CARGO_PKG_VERSION")).run()`, adding capability registrations
-//! (`.converge()`, `.admin()` …) for the [`caps`] traits it implements.
+//! (`.converge()`, `.admin()` …) for the [`caps`] traits it implements, and `.containers()` for a module that runs
+//! containers ([`containers`]).
 
 pub mod caps;
+pub mod containers;
 pub mod fetch;
 mod fields;
 pub mod forms;

@@ -37,6 +37,10 @@ pub struct Catalog {
     wire: Arc<WireHost>,
     /// What fetches a service's `download` (none: a block with one says nothing fetches it).
     service_downloads: Option<Arc<dyn doze_engine::Fetch>>,
+    /// The built-in container engine, for a module that asks for one (found the first time one starts).
+    pub(crate) containers: Arc<crate::container::for_modules::BuiltIn>,
+    /// The stack's name, once its config is read: part of each module instance's container owner label.
+    stack: std::sync::OnceLock<String>,
 }
 
 /// The host's side of `wire.accept` (D2): a module handed a client connection asks the engine to boot the instance
@@ -97,6 +101,7 @@ impl Catalog {
         let found = exes.clone();
         let locate: Locate = Arc::new(move |engine| crate::lock(&found).get(engine).cloned());
         let wire = Arc::new(WireHost::default());
+        let containers = Arc::new(crate::container::for_modules::BuiltIn::new(home.clone()));
         let services = Services {
             downloads,
             backends: Some(wire.clone()),
@@ -111,8 +116,10 @@ impl Catalog {
             exes,
             manifests: Mutex::default(),
             failed: Mutex::default(),
+            containers,
             wire,
             service_downloads: None,
+            stack: std::sync::OnceLock::new(),
         }
     }
 
@@ -121,6 +128,16 @@ impl Catalog {
     pub fn with_service_downloads(mut self, f: Arc<dyn doze_engine::Fetch>) -> Catalog {
         self.service_downloads = Some(f);
         self
+    }
+
+    /// The stack's name, from its config (kept from the first time it is said).
+    pub fn set_stack(&self, name: &str) {
+        let _ = self.stack.set(name.to_owned());
+    }
+
+    /// The stack's name, empty before its config was read.
+    pub fn stack(&self) -> &str {
+        self.stack.get().map_or("", String::as_str)
     }
 
     /// What fetches a service's `download`.

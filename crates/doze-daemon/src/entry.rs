@@ -303,7 +303,7 @@ async fn run(config: &Path, version: &str) -> Result<(), String> {
         .with_modules(instances)
         .with_live(live);
     daemon.answer_front_of(&front, tls, cfg.stack());
-    let meters = daemon.keep_meters();
+    let (meters, owned) = running::watch(&daemon);
     let serving = daemon
         .serve()
         .map_err(|e| format!("serving {}: {e}", run.socket().display()))?;
@@ -325,7 +325,7 @@ async fn run(config: &Path, version: &str) -> Result<(), String> {
     meters.abort();
     drop(background);
     running::shut_down(&engine, stop).await;
-    running::settle_containers(settling, &containers).await;
+    running::settle_containers(settling, &containers, &daemon, owned).await;
     front.close();
     zone.close().await;
     let _ = std::fs::remove_file(run.pid_file());

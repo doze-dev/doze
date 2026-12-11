@@ -20,6 +20,7 @@ pub(super) fn stack(
     Modules,
     Vec<Arc<crate::container::ContainerPlanner>>,
 ) {
+    catalog.set_stack(&cfg.stack());
     let target = doze_fetch::triple();
     let modules = std::sync::Mutex::new(Modules::new());
     let containers = std::sync::Mutex::new(Vec::new());

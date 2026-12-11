@@ -44,6 +44,7 @@ pub fn instance(version: &str, spec: Node, data: &str) -> Instance {
         deps: vec![],
         toolchain: None,
         dir: String::new(),
+        containers: None,
     }
 }
 

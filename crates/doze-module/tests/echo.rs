@@ -13,7 +13,9 @@ use doze_module_proto::method::Method;
 use doze_module_proto::msg::calls::Unit;
 use doze_module_proto::msg::error::ErrorKind;
 use doze_module_proto::msg::hello::caps;
-use doze_module_proto::msg::instance::{Connection, Listener, Object, Toolchain};
+use doze_module_proto::msg::instance::{
+    Address, Connection, ContainerEngine, Listener, Object, Toolchain,
+};
 use doze_module_proto::msg::run::{
     Pin, Plan, Provisioned, Ready, ResolveArgs, Resolved, WithToolchain,
 };
@@ -53,7 +55,8 @@ async fn the_manifest_comes_from_the_derive_and_the_registrations() {
             | caps::CONSOLE
             | caps::MIGRATE
             | caps::VALUE
-            | caps::TREE,
+            | caps::TREE
+            | caps::CONTAINERS,
         "capabilities must be exactly what was registered"
     );
     // The module powers a block on the app's overview page, and picks the tab its console opens on.
@@ -140,6 +143,27 @@ async fn the_required_calls_and_a_fetch_callback() {
         ("ECHO_URL", "echo:///e")
     );
     assert_eq!(c.env.get("ECHO_TOKEN").map(String::as_str), Some("doze"));
+    assert_eq!(
+        c.env.get("DOCKER_HOST"),
+        None,
+        "no engine handed (a 2.3 host)"
+    );
+    let mut handed = inst.clone();
+    handed.containers = Some(ContainerEngine {
+        socket: Address::Unix("/h/containers/run/docker.sock".into()),
+        api: "docker".into(),
+        host_name: "e.shop.doze".into(),
+        owner: "echo/e.shop".into(),
+    });
+    let c: Connection = p
+        .call(Method::Connection, &handed, CallOpts::default())
+        .await
+        .unwrap();
+    assert_eq!(
+        c.env.get("DOCKER_HOST").map(String::as_str),
+        Some("unix:///h/containers/run/docker.sock"),
+        "the module reads the engine the host handed it"
+    );
     let args = ResolveArgs {
         instance: inst.clone(),
         target: "t".into(),

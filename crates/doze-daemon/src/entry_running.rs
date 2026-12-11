@@ -43,16 +43,31 @@ pub(super) async fn shut_down(engine: &doze_engine::Engine, mut stop: doze_os::s
     shutdown.await;
 }
 
+/// What the daemon keeps doing while it serves: recent meter readings, and stopping a module instance's containers
+/// when the instance stops (`crate::container::for_modules`).
+pub(super) fn watch(
+    d: &crate::Daemon,
+) -> (tokio::task::JoinHandle<()>, tokio::task::JoinHandle<()>) {
+    (
+        d.keep_meters(),
+        crate::container::for_modules::stop_with_instances(d),
+    )
+}
+
 /// After the engine's shutdown: no instance is taken out of the run any more, and every container the engine still has
-/// asleep is stopped, since no front door is left to wake it (`crate::container`'s settle table).
+/// asleep is stopped, since no front door is left to wake it (`crate::container`'s settle table); so is every container
+/// a module instance started on the built-in engine.
 pub(super) async fn settle_containers(
     watching: Option<tokio::task::JoinHandle<()>>,
     containers: &[Arc<crate::container::ContainerPlanner>],
+    d: &crate::Daemon,
+    owned: tokio::task::JoinHandle<()>,
 ) {
     if let Some(w) = watching {
         w.abort();
     }
     crate::container::stop_all_asleep(containers).await;
+    crate::container::for_modules::stop_all(d, owned).await;
 }
 
 /// The soft limit on open files the daemon asks for (at most the hard limit; macOS caps it at 10,240 anyway).

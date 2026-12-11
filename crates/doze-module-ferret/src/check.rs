@@ -343,6 +343,7 @@ mod tests {
             deps: vec![],
             toolchain: None,
             dir: String::new(),
+            containers: None,
         };
         check(s, &inst).into_iter().map(|d| d.message).collect()
     }

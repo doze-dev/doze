@@ -134,6 +134,7 @@ pub(crate) fn instance() -> Instance {
         deps: vec![],
         toolchain: None,
         dir: String::new(),
+        containers: None,
     }
 }
 

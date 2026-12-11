@@ -200,6 +200,15 @@ impl<M: Module> Server<M> {
         self
     }
 
+    /// Asks the host for a container engine (capability `CONTAINERS`, protocol minor 4): each instance the module is
+    /// given then carries the built-in engine in `Instance::containers`, read with [`crate::Cx::containers`]. The
+    /// host stops the containers labelled with the instance's owner when the instance stops, and removes them with its
+    /// data. A module that runs no containers never sets it.
+    pub fn containers(mut self) -> Self {
+        self.caps |= doze_module_proto::msg::hello::caps::CONTAINERS;
+        self
+    }
+
     /// What a module run by hand (no channel from doze) prints.
     fn not_started_by_doze(&self) -> String {
         let engine = self.module.about().engine;
