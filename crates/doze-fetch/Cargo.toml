@@ -14,8 +14,7 @@ workspace = true
 [features]
 default = ["tls"]
 # The HTTPS client in the process (src/http.rs): ureq over rustls, for the `doze` binary, which must work where nothing
-# else is installed. Without it requests go through the system's curl (the desktop app; docs/port/weight.md, "One HTTP
-# stack").
+# else is installed. Without it requests go through the system's curl (the desktop app; docs/port/weight/2026-11-14-one-http-stack.md).
 tls = ["dep:doze-dial", "dep:rustls", "dep:rustls-native-certs"]
 
 [dependencies]

@@ -156,6 +156,27 @@ fn events_and_logs_follow_are_streams_too() {
 }
 
 #[test]
+fn takes_counts_the_held_streams_a_push_would_reach() {
+    let Some(d) = start("shop") else { return };
+    let line = |instance: &str| Frame {
+        topic: "logs".into(),
+        log: Some(LogFrame {
+            instance: instance.into(),
+            line: "hello".into(),
+            ..LogFrame::default()
+        }),
+        ..Frame::default()
+    };
+    assert_eq!(d.takes(&line("api")), 0, "no stream yet: a push is lost");
+    let conn = d.client().dial().unwrap();
+    let _logs = conn.follow_logs(&["api".to_owned()]).unwrap();
+    let _events = conn.events().unwrap();
+    until("both are held", || d.held() == 2);
+    assert_eq!(d.takes(&line("api")), 1, "the api follow takes api's lines");
+    assert_eq!(d.takes(&line("web")), 0, "nobody asked for web's lines");
+}
+
+#[test]
 fn a_daemon_that_goes_away_ends_its_streams() {
     let Some(d) = start("shop") else { return };
     let conn = d.client().dial().unwrap();

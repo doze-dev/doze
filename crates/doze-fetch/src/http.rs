@@ -3,7 +3,7 @@
 //! check), engine and module archives and the desktop app's update check all go through it, so a binary carries one
 //! HTTP stack, not two. `doze-cli` re-exports it as `doze_cli::http`.
 //!
-//! Two ways to make the request, chosen when the binary is built (docs/port/weight.md, "One HTTP stack"):
+//! Two ways to make the request, chosen when the binary is built (docs/port/weight/2026-11-14-one-http-stack.md):
 //! - feature `tls` (the `doze` binary, the default): in the process, `ureq` over `rustls` with this machine's trust
 //!   store, so `doze` needs nothing installed beside it, on a server or in a container;
 //! - without it (the desktop app): the system's `curl`, which macOS and Windows ship with the OS, saving the

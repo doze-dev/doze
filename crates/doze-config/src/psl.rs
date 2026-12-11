@@ -52,9 +52,9 @@ type Table = BTreeMap<Box<str>, Node>;
 /// The nodes under each top-level label looked up so far (`jp`: `jp`, `kawasaki.jp`, `city.kawasaki.jp`, ...), each
 /// decoded on its label's first lookup. Every node Go's walk visits for a name ends in that name's last label, and only
 /// rules that start with it (reversed) touch those nodes, so a label's own table answers exactly as the whole list's
-/// would. Decoding all of it took about 5 ms of a warm `doze status` with one app domain (docs/port/weight.md,
-/// "Headroom for doze"); one label's rules are read from where [`RUNS`] says they are. Only labels the list knows are
-/// kept (about 1,500), so arbitrary input cannot grow the map.
+/// would. Decoding all of it took about 5 ms of a warm `doze status` with one app domain
+/// (docs/port/weight/2026-11-26-doze-trim.md); one label's rules are read from where [`RUNS`] says they are. Only
+/// labels the list knows are kept (about 1,500), so arbitrary input cannot grow the map.
 static TABLES: Mutex<BTreeMap<Box<str>, Arc<Table>>> = Mutex::new(BTreeMap::new());
 
 /// Where the rules under each top-level label are in the list: the byte offset of the first line of each run of rules

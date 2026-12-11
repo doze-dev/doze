@@ -1,49 +1,50 @@
-//! The window closed lets the hub's log ring go (docs/port/weight.md, "A live stack's idle window": the closed app
+//! The window closed lets the hub's log ring go (docs/port/weight/2026-11-21-live-idle-window.md: the closed app
 //! holds no lines nobody can see); opened again, a page with logs reads the daemon's backlog and shows it.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::time::{Duration, Instant};
 
-use doze_desk::Hub;
+use doze_desk::page::logindex::LogIndex;
+use doze_desk::{Hub, StackKey};
 use gpui::{Entity, TestAppContext, VisualTestContext};
 
 use super::inside::Inside;
 use super::tests::window;
 use super::{Root, Screen};
+use crate::logs::LogsView;
 
-/// The lines All logs shows once they have stopped coming: some, then the same count for a quarter of a second
-/// (the backlog may come in more than one batch).
-fn settled(hub: &Hub, root: &Entity<Root>, vcx: &mut VisualTestContext) -> usize {
-    let (start, mut last, mut since) = (Instant::now(), 0, Instant::now());
-    loop {
-        let n = shown(hub, root, vcx, 1);
-        if n != last {
-            (last, since) = (n, Instant::now());
-        } else if n > 0 && since.elapsed() > Duration::from_millis(250) {
-            return n;
-        }
-        if start.elapsed() > Duration::from_secs(5) {
-            return n;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
+/// Whether the logs page `l` has taken in every line the hub's ring holds for its question: as many as a fresh pass
+/// over the ring finds. Lines the ring has and the page has not yet taken, or a line taken twice, say no.
+pub(super) fn caught_up(l: &Entity<LogsView>, vcx: &mut VisualTestContext) -> bool {
+    vcx.update(|_, cx| {
+        let v = l.read(cx);
+        let events = v.hub.stack(&v.key).map(|s| s.events).unwrap_or_default();
+        let mut fresh = LogIndex::new(v.index.query().clone());
+        v.hub.with_logs(&v.key, |r| fresh.update(r, &events));
+        fresh.len() == v.index.len()
+    })
 }
 
-/// The lines All logs shows, once at least `want` have come (a moment of the wall clock at most: the hub's threads
-/// read the fixture daemon, and the backlog may come in more than one batch). More than `want` returns at once, so a
-/// line shown twice is still seen.
-fn shown(hub: &Hub, root: &Entity<Root>, vcx: &mut VisualTestContext, want: usize) -> usize {
+/// The lines All logs shows once the hub's ring holds the daemon's whole backlog (`lines`, the fixture script's) and
+/// the page has taken all of it in; or, after ten seconds of the wall clock, what it shows then. The hub's threads
+/// read the daemon, so the wait is on the wall clock, but for a state that must come (nothing is lost on the way),
+/// not for a quiet spell: a loaded machine can pause longer than any quiet spell between two batches.
+fn shown(key: &StackKey, root: &Entity<Root>, vcx: &mut VisualTestContext, lines: usize) -> usize {
+    let hub = vcx.update(|_, cx| root.read(cx).hub.clone());
     let start = Instant::now();
     loop {
-        take(hub, root, vcx);
-        let n = vcx.update(|_, cx| match &root.read(cx).inside {
-            Some(Inside::Logs(l)) => l.read(cx).index.len(),
-            _ => 0,
+        take(&hub, root, vcx);
+        let page = vcx.update(|_, cx| match &root.read(cx).inside {
+            Some(Inside::Logs(l)) => Some(l.clone()),
+            _ => None,
         });
-        if n >= want || start.elapsed() > Duration::from_secs(5) {
+        let Some(l) = page else { return 0 };
+        let full = hub.with_logs(key, |r| r.len()) == Some(lines);
+        let n = vcx.update(|_, cx| l.read(cx).index.len());
+        if (full && caught_up(&l, vcx)) || start.elapsed() > Duration::from_secs(10) {
             return n;
         }
-        std::thread::sleep(Duration::from_millis(20));
+        std::thread::sleep(Duration::from_millis(5));
     }
 }
 
@@ -51,7 +52,7 @@ fn shown(hub: &Hub, root: &Entity<Root>, vcx: &mut VisualTestContext, want: usiz
 /// once when it opens and then only as batches say lines came, so without this a test sees only the lines that
 /// landed before the page opened (the backlog races the page: a loaded machine loses). The page takes lines in at
 /// most four times a second on the app's timer, so the test's clock is moved on past that.
-fn take(hub: &Hub, root: &Entity<Root>, vcx: &mut VisualTestContext) {
+pub(super) fn take(hub: &Hub, root: &Entity<Root>, vcx: &mut VisualTestContext) {
     while let Ok(batch) = hub.updates().try_recv() {
         vcx.update(|_, cx| root.update(cx, |r, cx| r.apply_now(&batch, cx)));
     }
@@ -64,9 +65,10 @@ fn reopened_after_a_close_all_logs_shows_the_lines_again(cx: &mut TestAppContext
     let (src, root, vcx) = window(cx, "shop");
     vcx.update(|window, cx| root.update(cx, |r, cx| r.open_logs(window, cx)));
     assert!(vcx.update(|_, cx| matches!(root.read(cx).screen, Screen::Logs(_))));
-    let before = settled(&src.hub, &root, vcx);
+    let (key, lines) = (src.first.clone().unwrap(), src.script_lines());
+    assert!(lines > 0, "the fixture's script prints lines");
+    let before = shown(&key, &root, vcx, lines);
     assert!(before > 0, "All logs shows the fixture's lines");
-    let key = src.first.clone().unwrap();
 
     // Closed, as the app closes it (`app::run`'s window-closed hook): the window's pages go, the hub hides.
     vcx.update(|window, _| window.remove_window());
@@ -94,7 +96,7 @@ fn reopened_after_a_close_all_logs_shows_the_lines_again(cx: &mut TestAppContext
     src.hub.set_visible(true);
     vcx.update(|window, cx| root.update(cx, |r, cx| r.open_logs(window, cx)));
     assert_eq!(
-        shown(&src.hub, &root, vcx, before),
+        shown(&key, &root, vcx, lines),
         before,
         "the same lines, once each"
     );

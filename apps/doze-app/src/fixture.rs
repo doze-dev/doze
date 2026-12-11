@@ -51,6 +51,9 @@ pub(crate) struct Fixture {
     /// (`Fixture::live`).
     #[cfg_attr(not(all(test, feature = "capture")), allow(dead_code))]
     pulse: Option<doze_control::Frame>,
+    /// How many lines the hub's ring holds once a stream has played the script's log lines (a ring drops repeats).
+    #[cfg(all(test, feature = "capture"))]
+    lines: usize,
 }
 
 impl Fixture {
@@ -86,37 +89,11 @@ impl Fixture {
                 skew: Arc::default(),
                 beat: None,
                 pulse: None,
+                #[cfg(all(test, feature = "capture"))]
+                lines: 0,
             });
         }
-        // `medium-150`, or `medium-150x500` for 500 calls rather than two an app.
-        let medium = name.strip_prefix("medium-").and_then(|n| {
-            let (n, calls) = n.split_once('x').unwrap_or((n, ""));
-            let n = n.parse::<usize>().ok()?;
-            Some((n, calls.parse::<usize>().unwrap_or(n * 2)))
-        });
-        let script = match (synth, medium) {
-            (Some(n), _) => synthetic(n),
-            (None, Some((n, calls))) => medium_stack(n, calls),
-            (None, None) => {
-                let file = script_name(name);
-                // The Go hubs' captures, then the app's own (`fixtures/scripts`: `consoles`, built by consoles.ts).
-                let path = [scripts(), own().join("scripts")]
-                    .into_iter()
-                    .map(|d| d.join(format!("{file}.ndjson")))
-                    .find(|p| p.exists())
-                    .unwrap_or_else(|| scripts().join(format!("{file}.ndjson")));
-                let mut s = Script::load(&path).with_context(|| format!("fixture {name}"))?;
-                // A verb takes a moment, as a real one does, so a page shows it in flight.
-                s.verb_delay = std::time::Duration::from_millis(700);
-                // Keep streams open, as a daemon does: the page stays live.
-                s.hold = true;
-                if name.ends_with("-asleep") {
-                    all_asleep(&mut s);
-                }
-                seed::seed_config(name, &work, &mut s)?;
-                s
-            }
-        };
+        let script = script_for(name, synth, &work)?;
         seed::seed_stopped(&home, &work)?;
         seed_doze(&home)?;
         let key = StackKey::new(home.join("projects").join(format!("{name}-fixture")));
@@ -128,6 +105,8 @@ impl Fixture {
             std::fs::write(key.socket(), "").context("fixture socket marker")?;
             temp_socket("app")
         };
+        #[cfg(all(test, feature = "capture"))]
+        let lines = live::script_lines(&script);
         let meters = live::last_meters(&script);
         let pulse = live::last_instances(&script);
         let daemon = FixtureDaemon::start(&sock, script).context("fixture daemon")?;
@@ -145,9 +124,47 @@ impl Fixture {
             skew: Arc::default(),
             beat,
             pulse,
+            #[cfg(all(test, feature = "capture"))]
+            lines,
         })
     }
+}
 
+/// What `name` plays: a synthetic stack of `synth` instances, a `medium-N` stack, or a script from the Go fixture hubs'
+/// captures (or the app's own), seeded with its config under `work`.
+fn script_for(name: &str, synth: Option<usize>, work: &Path) -> anyhow::Result<Script> {
+    // `medium-150`, or `medium-150x500` for 500 calls rather than two an app.
+    let medium = name.strip_prefix("medium-").and_then(|n| {
+        let (n, calls) = n.split_once('x').unwrap_or((n, ""));
+        let n = n.parse::<usize>().ok()?;
+        Some((n, calls.parse::<usize>().unwrap_or(n * 2)))
+    });
+    Ok(match (synth, medium) {
+        (Some(n), _) => synthetic(n),
+        (None, Some((n, calls))) => medium_stack(n, calls),
+        (None, None) => {
+            let file = script_name(name);
+            // The Go hubs' captures, then the app's own (`fixtures/scripts`: `consoles`, built by consoles.ts).
+            let path = [scripts(), own().join("scripts")]
+                .into_iter()
+                .map(|d| d.join(format!("{file}.ndjson")))
+                .find(|p| p.exists())
+                .unwrap_or_else(|| scripts().join(format!("{file}.ndjson")));
+            let mut s = Script::load(&path).with_context(|| format!("fixture {name}"))?;
+            // A verb takes a moment, as a real one does, so a page shows it in flight.
+            s.verb_delay = std::time::Duration::from_millis(700);
+            // Keep streams open, as a daemon does: the page stays live.
+            s.hold = true;
+            if name.ends_with("-asleep") {
+                all_asleep(&mut s);
+            }
+            seed::seed_config(name, work, &mut s)?;
+            s
+        }
+    })
+}
+
+impl Fixture {
     /// A hub's options on the fixture home, dialling the fixture daemon for its stack.
     pub(crate) fn options(&self) -> Options {
         let sock = self
@@ -173,6 +190,19 @@ impl Fixture {
         if let Some(d) = &self.daemon {
             d.push(f);
         }
+    }
+
+    /// How many of the daemon's streams a push of `f` would reach now (none while the stream that asked for it is
+    /// still being opened or played its script: a push then is lost).
+    #[cfg(all(test, feature = "capture"))]
+    pub(crate) fn takes(&self, f: &doze_control::Frame) -> usize {
+        self.daemon.as_ref().map_or(0, |d| d.takes(f))
+    }
+
+    /// How many lines the hub's ring holds once a logs stream has played the whole script.
+    #[cfg(all(test, feature = "capture"))]
+    pub(crate) fn lines(&self) -> usize {
+        self.lines
     }
 
     /// Moves the hub's clock on by `ms` (a test's time, which the wall clock does not follow).

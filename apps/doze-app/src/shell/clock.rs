@@ -1,7 +1,7 @@
 //! The window's clock. A page re-reads the hub when a batch arrives; but a countdown (a dozing row's "sleeps in 3:10",
 //! a crashing one's "next in 4s") and a daemon gone quiet ("last update 5s ago") change with time alone. How often
 //! they are read again follows how the window is looked at (`attention`), because every frame keeps the GPU driver's
-//! ~150 MB (docs/port/weight.md, "the idle window"):
+//! ~150 MB (docs/port/weight/2026-11-14-idle-window.md):
 //! - **in use**: once a second, to the second, and every batch as it comes;
 //! - **glanced at**: the words are written to the minute (`doze_display::coarse`: "sleeps in 4m", "<1m ago"), and the
 //!   page wakes once, when the first of them would read differently, rather than every second. A change of state is

@@ -7,7 +7,7 @@
 //!   requests, streams (`events {since}`, `stats`, a pull), and the byte streams that tickets stand for.
 //! - [`dirs`]: where the engine keeps things under Doze's home, computed the same way on both sides.
 //!
-//! What it costs a program that links it is measured in `docs/port/weight.md` ("doze-containers-client"). Its
+//! What it costs a program that links it is measured in `docs/port/weight/2026-12-07-containers-c0.md`. Its
 //! API is blocking; from an async runtime call it on a blocking thread.
 
 pub mod dirs;

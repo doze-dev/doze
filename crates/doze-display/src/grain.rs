@@ -2,7 +2,7 @@
 //! "last update 5s ago"). Fine is Go's, to the second, and the default everywhere. Coarse is to the minute ("sleeps in
 //! 4m", "sleeps in <1m", "up <1m"), for a window someone can see but is not using: its words then change at most once
 //! a minute each, so it draws a frame at most that often (each frame keeps the GPU driver's ~150 MB, see the app's
-//! docs/port/weight.md, "the idle window").
+//! docs/port/weight/2026-11-14-idle-window.md).
 //!
 //! Coarse words also say when they will next read differently: [`coarse`] returns the soonest such moment among the
 //! words written inside it, so a window can wake once, then, instead of reading its words again every second.

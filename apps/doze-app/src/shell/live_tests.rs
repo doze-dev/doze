@@ -1,4 +1,4 @@
-//! A window left alone on a LIVE stack (docs/port/weight.md, "A live stack's idle window"): a real daemon's meters move
+//! A window left alone on a LIVE stack (docs/port/weight/2026-11-21-live-idle-window.md): a real daemon's meters move
 //! every second and it sends its instances again every few seconds with nothing changed, so a window that took each of
 //! those in drew a frame every one to three seconds and kept the GPU driver's ~150 MB for good. Glanced at, it now
 //! takes a change of state at once and the rest on a 30 s grid (`clock::glance`), so it draws at most about two

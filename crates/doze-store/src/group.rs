@@ -21,8 +21,8 @@
 //!
 //! One thread, not one per database: seventeen services each held a writer thread (and on Linux a malloc arena each, about 210 KB)
 //! while open. The thread starts with the directory's first database and ends when its last one closes, so a process whose services
-//! are all idle holds none (weight.md, "Workstream 2"). Per data directory, not per process, so a test that runs many servers at
-//! once does not queue one server's flushes behind another's.
+//! are all idle holds none (docs/port/weight/2026-11-27-perf-runtime.md). Per data directory, not per process, so
+//! a test that runs many servers at once does not queue one server's flushes behind another's.
 
 use std::future::Future;
 use std::pin::Pin;

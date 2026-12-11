@@ -87,14 +87,14 @@ opt-level = "z"
 opt-level = "z"
 [profile.release.package.regex-syntax]
 opt-level = "z"
-# The desktop app (apps/doze-app) is held to its line (docs/port/weight.md; ceiling 30 MB). M1 took the release build to 16.38 MB; optimised
-# for size with fat LTO it is back under the line (see weight.md, "After M1 combined", for the binary, first frame and
+# The desktop app (apps/doze-app) is held to its line (docs/port/weight/2026-12-11-app-ceiling-30mb.md; ceiling 30 MB). M1 took the release build to 16.38 MB; optimised
+# for size with fat LTO it is back under the line (see docs/port/weight/2026-11-13-desktop-app.md, "After M1 combined", for the binary, first frame and
 # idle memory each way). CI's weight line builds it with this profile.
 [profile.release-app]
 inherits = "release"
 opt-level = "s"
 lto = "fat"
-# Small core, fast GUI (weight.md, "The app's size profile"): what the app carries but does not draw with is built for
+# Small core, fast GUI (docs/port/weight/2026-11-15-app-size-profile.md): what the app carries but does not draw with is built for
 # size ("z"); GPUI, gpui-component, the app, doze-desk and doze-map, and the text, layout and path crates stay at "s",
 # as before. 15,240,704 B against 16,102,720 B with everything at "s" (14,526,560 B with the PNG-only image patch,
 # vendor/gpui-pre/PATCHES.md); frame, layout and first-frame times unchanged, `doze-app status` within noise. GPUI at
@@ -366,20 +366,20 @@ opt-level = "z"
 
 # doze, the CLI-only binary (and the daemon it will carry): optimised for size, as the app is. Per-package "s"/"z" on doze's own crates
 # shrank the x86_64 Linux build by 1.66 MB but grew the darwin one by 0.3 MB; the whole build at "s" shrinks both (8,924,224 to 7,123,432 B
-# on x86_64 Linux, 6,802,944 to 5,531,712 B on darwin/arm64) for about 0.3 ms on a warm `doze status` (docs/port/weight.md, "doze's profile").
+# on x86_64 Linux, 6,802,944 to 5,531,712 B on darwin/arm64) for about 0.3 ms on a warm `doze status` (docs/port/weight/2026-11-15-daemon-profile.md).
 # CI's weight-doze job and `cargo xtask weight` build it with this profile; the release (`--release`) profile is the base the others inherit.
 #
 # 2026-11-19 (core D2: names, the front door, the resolver, TLS and the download fetch in the daemon): "z". At "s" D2 took x86_64
 # Linux from 8,652,824 to 9,192,984 B (zig cross build; CI measured the base at 8,607,968), over the 9 MB line. The whole build
 # at "z" is 8,754,344 B on Linux and 6,031,248 B on darwin/arm64 (7,171,888 B at "s"); a warm `doze status` moved by about
 # 0.4 ms (within noise). Per-package "z" on doze's own crates shrank Linux to 8,729,016 B but grew darwin to 9,009,552 B (fat
-# LTO with mixed levels, as C2b found), so the whole build moves (docs/port/weight.md, "D2").
+# LTO with mixed levels, as C2b found), so the whole build moves (docs/port/weight/2026-11-19-core-d2.md).
 #
 # 2026-11-26 (headroom for doze): a custom profile inherits its parent's package overrides, so doze-hcl, doze-config and
 # hcl-edit were still at the "s" `release` gives them. At "z" like the rest: 9,022,944 to 8,822,832 B on x86_64 Linux (zig
 # cross build), 6,181,536 to 5,853,712 B on darwin/arm64. doze-config at "z" made the public suffix list's decode 2 ms
 # slower on a warm `doze status`; the list is now decoded one top-level label at a time, which is faster than before at
-# either level (docs/port/weight.md, "Headroom for doze").
+# either level (docs/port/weight/2026-11-26-doze-trim.md).
 [profile.release-doze]
 inherits = "release"
 opt-level = "z"

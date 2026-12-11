@@ -6,7 +6,7 @@
 //!   occlusion state).
 //!
 //! Why it matters: while frames keep coming, even one a second, the GPU driver holds about 150 MB for the process
-//! (docs/port/weight.md, "the idle window"). Text that changes with time alone (a dozing row's "sleeps in 0:48", a
+//! (docs/port/weight/2026-11-14-idle-window.md). Text that changes with time alone (a dozing row's "sleeps in 0:48", a
 //! crash's "next in 4s", "last update 5s ago") read again every second is a frame every second. So it is read every
 //! second only in use; glanced at, it is written to the minute and read again only when its words would change
 //! (`shell::clock`); hidden, nothing is drawn, and what changed is drawn when the window shows again.

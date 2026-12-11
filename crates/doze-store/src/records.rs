@@ -6,7 +6,7 @@
 //! the one that notes the key.
 //!
 //! What was last written is kept as its length and a 64-bit hash (`Seen`), not as the bytes: the bytes doubled every table's
-//! memory (weight.md, "Workstream 7a").
+//! memory (docs/port/weight/2026-11-28-perf-w7a.md).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::Hasher;
