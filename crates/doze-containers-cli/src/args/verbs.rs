@@ -130,6 +130,17 @@ pub struct StopArgs {
     pub names: Vec<String>,
 }
 
+/// `sleep [NAME…]`: containers put to sleep now; with none, the engine.
+#[derive(Debug, Args)]
+pub struct SleepArgs {
+    /// With no container: stop the containers that are awake first instead of asking
+    #[arg(long)]
+    pub force: bool,
+    /// The containers: names, .doze names, or the starts of ids (none: the engine)
+    #[arg(value_name = "container")]
+    pub names: Vec<String>,
+}
+
 /// `rm [-f] [-v] NAME…`.
 #[derive(Debug, Args)]
 pub struct RmArgs {

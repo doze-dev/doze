@@ -94,6 +94,7 @@ pub(crate) fn run(x: &mut Run<'_, '_>, a: &RunArgs) -> Outcome {
             }],
             notes: vec![next],
             fronted: super::open::front_door_held(x),
+            refused: Vec::new(),
         }));
     }
     let attach = Op::ContainerAttach {

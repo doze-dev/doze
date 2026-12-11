@@ -1758,3 +1758,22 @@ The owner raised the app's ceiling from 20 MB to 30 MB: "The app size can go as 
 16 KB and 0 packages under its lines. The lines move to **22,000,000 B** and **760 packages**: room for the next few
 screens, not the whole ceiling. The rule is unchanged: a change that moves a number writes its reason here, and the
 ceiling is for features, not for a dependency that could be avoided.
+
+## One container to sleep from the terminal (2026-12-11, branch `ct-sleep`), release-doze
+
+`doze containers sleep <name>` (and `dzc sleep <name>`, the same library) puts one container to sleep with the
+engine's `container.sleep`, by the app's rule (`page::sleep_refused`), and reports each name in JSON; bare `sleep` is
+still the engine's. No package is added. Measured on main `7e95d936d` with #313, which it stacks on:
+
+| | main + #313 | this branch | change |
+|---|---|---|---|
+| file, x86_64 Linux (zig cross build, `release-doze`) | 10,223,656 B | 10,234,056 B | +10,400 B |
+| file, darwin/arm64 (`cargo xtask weight doze-cli`, on #313 alone) | 6,772,112 B | 6,772,144 B | +32 B |
+| `__TEXT,__text`, darwin/arm64 (on #313 alone) | 4,943,884 B | 4,947,760 B | +3,876 B |
+| packages | 225 / 226 | 225 / 226 | 0 |
+
+CI's `weight-doze` put #313 at 10,190,552 B, on an older main; main since adds about 4.5 KB (#311, #312, on the same
+cross build), and this branch's +10,400 B brings it to about 10,205,400 B, about 5.4 KB over the line of 10,200,000 B. The rise is the verb itself: its argument (names beside `--force`), the
+loop that resolves each name (as `stop` does, then by `.doze` name as `open` does), the refusals in the app's words,
+and the error documents per name; the result reuses `Verbed` rather than a render of its own (that saved 800 B). The
+line moves to 10,215,000 B (240 packages). Nothing runs while idle: it is a one-shot command.
