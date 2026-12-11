@@ -32,9 +32,6 @@ pub(crate) fn follow_later(cx: &mut App, args: Vec<String>) {
 
 /// Goes where a launch's arguments (or a `doze://` link) say: a stack, a service in it, a folder.
 pub(crate) fn follow_args(cx: &mut App, args: &[String]) {
-    let Some(h) = crate::app::open(cx) else {
-        return;
-    };
     let mut it = args.iter();
     let mut show: Option<String> = None;
     let mut target: Option<Result<Link, String>> = None;
@@ -52,6 +49,16 @@ pub(crate) fn follow_args(cx: &mut App, args: &[String]) {
             }));
         }
     }
+    crate::app::with_window(cx, move |h, cx| follow(h, target, show, cx));
+}
+
+/// Goes where `follow_args` read, in the window.
+fn follow(
+    h: WindowHandle<Root>,
+    target: Option<Result<Link, String>>,
+    show: Option<String>,
+    cx: &mut App,
+) {
     let _ = h.update(cx, |root, window, cx| match target {
         Some(Ok(Link::Stack { stack, show: s })) => {
             let show = s.or(show);

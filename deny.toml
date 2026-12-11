@@ -7,14 +7,13 @@ all-features = true
 # Known vulnerabilities and unmaintained crates fail the build. An accepted advisory goes in
 # `ignore` with the reason and the date to revisit it.
 ignore = [
-    # The desktop app (apps/doze-app) only, through GPUI (gpui-pre 0.3.12) and gpui-component 0.9.1, which pin these;
+    # The desktop app (apps/doze-app) only, through GPUI (gpui-pre 0.3.16) and gpui-component 0.13.0, which pin these;
     # nothing else in the workspace links them. Each is "unmaintained", none a vulnerability. They go when gpui-pre
     # replaces them; revisit at every gpui-pre upgrade (docs/port/app/PLAN.md §8), and no later than 2027-02-13.
     "RUSTSEC-2024-0384", # instant (gpui-base)
     "RUSTSEC-2024-0436", # paste (gpui-component, a proc macro)
     "RUSTSEC-2025-0134", # rustls-pemfile (gpui-pre-reqwest, under gpui-kit-assets)
     "RUSTSEC-2026-0192", # ttf-parser (gpui text shaping, usvg)
-    "RUSTSEC-2026-0206", # rustybuzz (usvg, for SVG icons)
     "RUSTSEC-2026-0370", # zvariant (zbus: the Linux backend's D-Bus)
     "RUSTSEC-2026-0371", # zbus_names
     "RUSTSEC-2026-0372", # zvariant_derive
@@ -59,6 +58,11 @@ allow = ["0BSD"]
 [[licenses.exceptions]]
 crate = "notify" # gpui-component's theme hot reload
 allow = ["CC0-1.0"]
+# notify 9 (gpui-component 0.13) hashes with it. The Boost Software License 1.0 is permissive and OSI-approved, with
+# no notice required in binaries.
+[[licenses.exceptions]]
+crate = "xxhash-rust"
+allow = ["BSL-1.0"]
 
 [bans]
 # Duplicate versions cost binary size; they are reviewed, not forbidden.

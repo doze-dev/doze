@@ -29,6 +29,8 @@ pub(crate) struct State {
     /// Where stopped stacks' shapes and the machine's report come from.
     pub(crate) facts: crate::facts::Mode,
     pub(crate) window: Option<WindowHandle<Root>>,
+    /// What waits for a window being made (`with_window`); `None` while none is.
+    opening: Option<Vec<Then>>,
     _source: Rc<Source>,
 }
 
@@ -52,18 +54,18 @@ pub(crate) fn boot_core(cx: &mut App) {
     cx.on_action(|_: &Quit, cx| cx.quit());
     // About from the menu with no window open: the window first, on Settings › About (Go opened it for every item).
     cx.on_action(|_: &actions::AboutDoze, cx| {
-        if let Some(h) = open(cx) {
+        with_window(cx, |h, cx| {
             let _ = h.update(cx, |root, window, cx| {
                 root.open_settings(Some(crate::settings::Section::About), false, window, cx);
             });
-        }
+        });
     });
     cx.on_action(|_: &OpenPalette, cx| {
-        if let Some(h) = open(cx) {
+        with_window(cx, |h, cx| {
             let _ = h.update(cx, |root, window, cx| {
                 root.on_palette(&OpenPalette, window, cx)
             });
-        }
+        });
     });
 }
 
@@ -122,51 +124,82 @@ pub(crate) fn options(bounds: Bounds<gpui::Pixels>, show: bool) -> WindowOptions
     }
 }
 
+/// What waits for the window: done once it is open, at once when it already is.
+type Then = Box<dyn FnOnce(WindowHandle<Root>, &mut App)>;
+
 /// Opens the window, or brings it forward.
-pub(crate) fn open(cx: &mut App) -> Option<WindowHandle<Root>> {
-    let (hub, first, existing, facts) = {
-        let s = cx.try_global::<State>()?;
-        (s.hub.clone(), s.first.clone(), s.window, s.facts.clone())
+pub(crate) fn open(cx: &mut App) {
+    with_window(cx, |_, _| {});
+}
+
+/// Opens the window, or brings it forward, then does `then` with it. GPUI makes a window on the next turn of the loop
+/// (`App::open_window` is a task), so a window asked for again before it is there waits for the same one.
+pub(crate) fn with_window(cx: &mut App, then: impl FnOnce(WindowHandle<Root>, &mut App) + 'static) {
+    let Some(s) = cx.try_global::<State>() else {
+        return;
     };
-    if let Some(h) = existing {
+    if let Some(h) = s.window {
         if !crate::handsoff::on() {
             let _ = h.update(cx, |_, w, _| w.activate_window());
             cx.activate(true);
         }
-        return Some(h);
+        then(h, cx);
+        return;
     }
+    let s = cx.global_mut::<State>();
+    if let Some(waiting) = &mut s.opening {
+        waiting.push(Box::new(then));
+        return;
+    }
+    s.opening = Some(vec![Box::new(then)]);
+    let (hub, first, facts) = (s.hub.clone(), s.first.clone(), s.facts.clone());
     boot_ui(cx, prefs::theme());
     if !crate::handsoff::on() {
         cx.set_activation_policy(ActivationPolicy::Regular);
     }
     let opts = options(first_bounds(cx), true);
-    let h = cx
-        .open_window(opts, |window, cx| {
-            window.on_window_should_close(cx, |window, _| {
-                let b = window.window_bounds().get_bounds();
-                let n = |p: gpui::Pixels| f32::from(p).round() as i64;
-                prefs::save_frame(Frame {
-                    x: n(b.origin.x),
-                    y: n(b.origin.y),
-                    w: n(b.size.width),
-                    h: n(b.size.height),
-                });
-                true
+    let made = cx.open_window(opts, move |window, cx| {
+        window.on_window_should_close(cx, |window, _| {
+            let b = window.window_bounds().get_bounds();
+            let n = |p: gpui::Pixels| f32::from(p).round() as i64;
+            prefs::save_frame(Frame {
+                x: n(b.origin.x),
+                y: n(b.origin.y),
+                w: n(b.size.width),
+                h: n(b.size.height),
             });
-            cx.new(|cx| Root::new(hub.clone(), first, facts, window, cx))
-        })
-        .ok()?;
+            true
+        });
+        cx.new(|cx| Root::new(hub, first, facts, window, cx))
+    });
+    cx.spawn(async move |cx: &mut AsyncApp| {
+        let made = made.await;
+        cx.update(|cx| opened(made.ok(), cx));
+    })
+    .detach();
+}
+
+/// The window is made (or could not be): it is the app's from now on, and what waited for it is done.
+fn opened(made: Option<WindowHandle<Root>>, cx: &mut App) {
+    if !cx.has_global::<State>() {
+        return;
+    }
+    let s = cx.global_mut::<State>();
+    let waiting = s.opening.take().unwrap_or_default();
+    let Some(h) = made else {
+        return;
+    };
+    s.window = Some(h);
     // The meters follow the window's use (`Root::sync_hub`); a hands-off run streams them while the window lives.
     if crate::handsoff::on() {
-        hub.set_visible(true);
-    }
-    cx.global_mut::<State>().window = Some(h);
-    if crate::handsoff::on() {
+        s.hub.set_visible(true);
         crate::handsoff::after_open(h.into(), cx);
     } else {
         cx.activate(true);
     }
-    Some(h)
+    for then in waiting {
+        then(h, cx);
+    }
 }
 
 /// A batch from the hub: the menu-bar item and the notifications always (`crate::around`); the window only while it
@@ -288,6 +321,7 @@ fn started(
         first: source.first.clone(),
         facts: source.facts.clone(),
         window: None,
+        opening: None,
         _source: source,
     });
     cx.on_window_closed(|cx, _| {

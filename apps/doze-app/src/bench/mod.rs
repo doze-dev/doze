@@ -208,6 +208,13 @@ async fn time_open(
     }
 }
 
+/// A running stack with its instances is in the hub.
+fn has_stack(hub: &doze_desk::Hub) -> bool {
+    hub.stacks()
+        .iter()
+        .any(|s| s.running && !s.instances.is_empty())
+}
+
 /// Opens the window, waits for what its page shows, and leaves it on `--screen`.
 async fn open(
     cx: &mut AsyncApp,
@@ -216,16 +223,27 @@ async fn open(
     w: &Watch,
     t: Instant,
 ) -> Option<gpui::WindowHandle<Root>> {
+    let root_hub = hub.clone();
+    // The window draws its first frame as it opens (`open_window` is a task since gpui-pre 0.3.16): when the stack is
+    // in that frame already, it is the first frame with the stack.
+    let (seen, first_hub) = (Rc::new(Cell::new(false)), hub.clone());
+    let seen_first = seen.clone();
     let opened = cx.update(|cx| {
         let on = w.display.and_then(|i| cx.displays().get(i).map(|d| d.id()));
         let bounds = gpui::Bounds::centered(on, gpui::size(gpui::px(1280.), gpui::px(800.)), cx);
-        cx.open_window(crate::app::options(bounds, true), |window, cx| {
-            window
-                .on_next_frame(move |_, _| println!("first_frame_ms {}", t.elapsed().as_millis()));
-            cx.new(|cx| Root::new(hub.clone(), first.clone(), facts.clone(), window, cx))
+        cx.open_window(crate::app::options(bounds, true), move |window, cx| {
+            window.on_next_frame(move |_, _| {
+                let ms = t.elapsed().as_millis();
+                println!("first_frame_ms {ms}");
+                if has_stack(&first_hub) {
+                    seen_first.set(true);
+                    println!("first_frame_with_stack_ms {ms}");
+                }
+            });
+            cx.new(|cx| Root::new(root_hub, first, facts, window, cx))
         })
     });
-    let Ok(h) = opened else { return None };
+    let Ok(h) = opened.await else { return None };
     WINDOW.with(|w| w.set(Some(h)));
     cx.update(|cx| crate::handsoff::after_open(h.into(), cx));
     if w.on_top {
@@ -242,11 +260,7 @@ async fn open(
             root.refresh(cx);
             // The page it opens on has what it shows: a stack's page its stack, the Library (no stack named) at once.
             (root.key().is_some() || root.screen == crate::shell::Screen::Library)
-                && (!wants_stack
-                    || hub
-                        .stacks()
-                        .iter()
-                        .any(|s| s.running && !s.instances.is_empty()))
+                && (!wants_stack || has_stack(hub))
         });
         if has.unwrap_or(true) || t.elapsed() > Duration::from_secs(10) {
             break;
@@ -258,7 +272,9 @@ async fn open(
     let _ = h.update(cx, |_, w, _| {
         let t2 = t;
         w.on_next_frame(move |_, _| {
-            println!("first_frame_with_stack_ms {}", t2.elapsed().as_millis())
+            if !seen.get() {
+                println!("first_frame_with_stack_ms {}", t2.elapsed().as_millis());
+            }
         });
         w.refresh();
     });

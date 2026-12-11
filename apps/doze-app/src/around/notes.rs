@@ -192,10 +192,8 @@ fn record_click(r: &gpui::SystemNotificationResponse) {
 
 /// The window, on an instance's page (Go `OpenAt`).
 pub(super) fn show_instance(cx: &mut App, key: &str, instance: &str) {
-    let Some(h) = crate::app::open(cx) else {
-        return;
-    };
     if key.is_empty() {
+        crate::app::open(cx);
         return;
     }
     let screen = if instance.is_empty() {
@@ -203,7 +201,9 @@ pub(super) fn show_instance(cx: &mut App, key: &str, instance: &str) {
     } else {
         Screen::Instance(StackKey::new(key), instance.to_owned())
     };
-    let _ = h.update(cx, |root, window, cx| root.go(screen, window, cx));
+    crate::app::with_window(cx, |h, cx| {
+        let _ = h.update(cx, |root, window, cx| root.go(screen, window, cx));
+    });
 }
 
 /// Acting said something went wrong while no window is open (a fix pressed from the menu bar or a notification that
@@ -264,7 +264,7 @@ fn withdraw(cx: &mut App) {
     // Every ended note, not only the ones this launch posted: one shown before a relaunch, or past the ones kept, goes
     // too (taking away one that is not there does nothing).
     for tag in ended {
-        cx.dismiss_system_notification(&tag);
+        cx.dismiss_system_notification(&tag).detach();
     }
 }
 

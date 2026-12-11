@@ -1,10 +1,19 @@
-# Patches to gpui-pre 0.3.12 and gpui-pre-macos 0.3.12
+# Patches to gpui-pre 0.3.16 and gpui-pre-macos 0.3.16
 
-These are `gpui-pre` and `gpui-pre-macos` 0.3.12 from crates.io (Zed's `gpui` and `gpui_macos`, the gpui-pre snapshot
-of zed@d2a4fb6), vendored with the changes below. Each change is marked `PATCH` in the source. The vendored copies
-leave out upstream's `examples/`, `benches/` and `tests/`, and the manifest's `[[example]]` and `[[test]]` targets.
-Only the desktop app (`apps/doze-app`) links them. The root `Cargo.toml` points `[patch.crates-io]` here (and at
-`vendor/gpui-pre-macos`). `vendor/gpui-pre-apple` carries the same manifest change (its PATCHES.md §5).
+These are `gpui-pre` and `gpui-pre-macos` 0.3.16 from crates.io (Zed's `gpui` and `gpui_macos`, the gpui-pre snapshot
+of zed@344bcda), vendored with the changes below. Each change is marked `PATCH` in the source. The vendored copies
+leave out upstream's `docs/`, `examples/`, `benches/`, `tests/` and `test_fonts/`, and the manifest's `[[example]]` and
+`[[test]]` targets. Only the desktop app (`apps/doze-app`) links them. The root `Cargo.toml` points `[patch.crates-io]`
+here (and at `vendor/gpui-pre-macos`). `vendor/gpui-pre-apple` carries the same manifest change (its PATCHES.md §5).
+
+gpui-pre-macos has no change of its own beyond the manifest; it is vendored only for §1.
+
+## History
+
+- 0.3.12 (zed@d2a4fb6), vendored 2026-11-15.
+- 0.3.16 (zed@344bcda), 2026-12-11, with gpui-component 0.13.0, which pins it. §1 applied again unchanged: upstream's
+  `decode_gif_image` and `decode_webp_image` are the same code as in 0.3.12, and still the only users of the dropped
+  codecs.
 
 ## 1. The image crate with PNG only (`Cargo.toml` in all three crates, `src/platform.rs`)
 
@@ -37,6 +46,27 @@ last commit, which the comparison build predates.
 **Upgrading gpui-pre**: re-apply the manifest change to the three crates, and check that `decode_gif_image` and
 `decode_webp_image` are still the only users of the dropped codecs (`rg 'image::codecs'`).
 
-## 2. Lints
+## 2. `std::mem::DropGuard` (dropped)
+
+0.3.16's `GpuiBorrow` holds its lease in `std::mem::DropGuard`, and gpui-pre-macros 0.3.16 strips doc comments with
+`str::trim_prefix`. Neither was stable on Rust 1.99.1, so the first cut of this upgrade carried a private `DropGuard`
+in `src/app.rs` and vendored gpui-pre-macros only to replace `trim_prefix` with `strip_prefix`. The workspace's
+toolchain moved to Rust 1.100.1 (#317), where both are stable, so both shims are dropped: `src/app.rs` is upstream's
+again, and gpui-pre-macros comes from crates.io unchanged (no `vendor/gpui-pre-macros`, no `[patch.crates-io]` line).
+The number is kept so §3 and later keep theirs.
+
+## 3. A built path, scaled and moved (`src/path_builder.rs`: `Path::scaled_and_moved`, since 0.3.16)
+
+0.3.16 draws paths differently (zed #66809: closed contours of monotone quadratic curves binned into tiles, no
+tessellated triangles and no intermediate texture), and its `Path` keeps its curves private. 0.3.12's `Path<Pixels>`
+had public vertices and bounds. The app's Map builds each line and arrowhead once per zoom level and draws it at
+every zoom near that level, scaled and offset (`apps/doze-app/src/map/cache.rs`, `place`), so it needs to move a
+built path. The patch adds `Path::scaled_and_moved(scale, offset)`: each curve's ends are scaled and moved, its
+quadratic terms (`a` and `b`, differences of points) only scaled; a positive scale keeps every curve monotone and
+its winding sign. No other code changes.
+
+**Upgrading**: keep it while `Path` has no public transform; if upstream adds one, use that and drop this.
+
+## 4. Lints
 
 None changed: `vendor/` is outside the workspace.

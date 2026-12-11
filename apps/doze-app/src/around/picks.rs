@@ -47,12 +47,12 @@ pub(super) fn run(cx: &mut App, cmd: Cmd) {
         Cmd::Instance(k, name) => notes::show_instance(cx, &key_str(&k), &name),
         Cmd::Logs(k, None) => go(cx, Screen::Logs(k)),
         Cmd::Logs(k, Some(name)) => {
-            if let Some(h) = crate::app::open(cx) {
+            crate::app::with_window(cx, |h, cx| {
                 let _ = h.update(cx, |root, window, cx| {
                     root.go(Screen::Instance(k, name), window, cx);
                     root.open_tab(Some("logs"), window, cx);
                 });
-            }
+            });
         }
         Cmd::Fix(fix) => {
             let (it, f) = *fix;
@@ -62,14 +62,14 @@ pub(super) fn run(cx: &mut App, cmd: Cmd) {
         }
         Cmd::Show(it) => show(cx, &it),
         Cmd::Container(_) | Cmd::Engine => {
-            if let Some(h) = crate::app::open(cx) {
+            crate::app::with_window(cx, |h, cx| {
                 let _ = h.update(cx, |root, window, cx| root.open_containers(window, cx));
-            }
+            });
         }
         Cmd::Bell => {
-            if let Some(h) = crate::app::open(cx) {
+            crate::app::with_window(cx, |h, cx| {
                 let _ = h.update(cx, |root, window, cx| root.on_bell(&OpenBell, window, cx));
-            }
+            });
         }
     }
 }
@@ -104,9 +104,9 @@ fn acts(cx: &mut App, f: impl FnOnce(&mut crate::act::Acts, &mut gpui::Context<c
 }
 
 fn go(cx: &mut App, screen: Screen) {
-    if let Some(h) = crate::app::open(cx) {
+    crate::app::with_window(cx, |h, cx| {
         let _ = h.update(cx, |root, window, cx| root.go(screen, window, cx));
-    }
+    });
 }
 
 /// The page that explains an item: its instance, its stack, or Needs you itself.
@@ -124,14 +124,14 @@ pub(super) fn press(cx: &mut App, it: &Item, f: &Fix) -> bool {
     match outside(it, f) {
         Outside::Page => return false,
         Outside::Clean => {
-            if let Some(h) = crate::app::open(cx) {
+            crate::app::with_window(cx, |h, cx| {
                 let _ = h.update(cx, |root, window, cx| {
                     root.open_settings(Some(crate::settings::Section::Machine), false, window, cx);
                     if let Some(s) = root.pages.settings.clone() {
                         s.update(cx, |s, cx| s.clear("all", cx));
                     }
                 });
-            }
+            });
         }
         Outside::Verb(k, name, v) => acts(cx, |a, cx| a.run_verbs(&k, v, vec![name], cx)),
         Outside::Holder(k, name, pid) => acts(cx, |a, cx| a.stop_holder_for(&k, &name, pid, cx)),
