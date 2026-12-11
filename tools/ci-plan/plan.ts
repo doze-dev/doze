@@ -3,6 +3,8 @@
 //   bun tools/ci-plan/plan.ts                     what this branch changes against origin/main
 //   bun tools/ci-plan/plan.ts --base A --head B   between two commits
 //   bun tools/ci-plan/plan.ts --full "reason"     everything
+//   bun tools/ci-plan/plan.ts --event schedule    as that event plans it (default pull_request: macOS held, MACOS_ON_PRS)
+//   bun tools/ci-plan/plan.ts --mac-jobs          only the macOS jobs a pull request holds back, one a line (pre-push)
 //
 // In CI it also writes the plan to $GITHUB_OUTPUT (`plan`, and one output a matrix) and a table to $GITHUB_STEP_SUMMARY.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -79,7 +81,7 @@ export function fuzzDeps(crates: string[]): Record<string, string[]> {
   return out;
 }
 
-export function planFor(base: string, head: string, full?: string): Plan {
+export function planFor(base: string, head: string, full?: string, event?: string): Plan {
   const files = base === head ? [] : git(...DIFF, `${base}...${head}`).split("\n").filter(Boolean);
   const headLock = parseLock(at(head, "Cargo.lock") ?? "");
   const ws = workspace(headLock, memberDirs(head));
@@ -88,7 +90,7 @@ export function planFor(base: string, head: string, full?: string): Plan {
   const lc = lockChanged && baseLockText ? lockChanges(parseLock(baseLockText), headLock) : { packages: [], members: new Set<string>() };
   const rootManifest = files.includes("Cargo.toml") ? rootManifestChange(base, head) : { kind: "none" as const };
   const fz = fuzzCrates();
-  return decide(ws, fz, { files, lockMembers: lc.members, lockChanged, rootManifest, full, fuzzDeps: fuzzDeps(fz) });
+  return decide(ws, fz, { files, lockMembers: lc.members, lockChanged, rootManifest, full, fuzzDeps: fuzzDeps(fz), event });
 }
 
 /** The fuzz crates in `n` shards of about equal target count (each crate whole, so its build is shared). */
@@ -139,7 +141,12 @@ if (import.meta.main) {
   };
   const head = opt("--head") ?? "HEAD";
   const base = opt("--base") ?? git("merge-base", "origin/main", head).trim();
-  const p = planFor(base, head, opt("--full"));
+  // .githooks/pre-push: the macOS jobs this change would run in CI that a pull request skips, for a Mac to check instead.
+  if (args.includes("--mac-jobs")) {
+    for (const n of planFor(base, head, undefined, "pull_request").macosHeld) console.log(n);
+    process.exit(0);
+  }
+  const p = planFor(base, head, opt("--full"), opt("--event") ?? "pull_request");
   const out = process.env.GITHUB_OUTPUT;
   if (out) {
     const lines = [

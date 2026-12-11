@@ -4,7 +4,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { type Change, cfgIsTest, decide, OS_PKGS, testOnly } from "./decide";
+import { type Change, cfgIsTest, decide, MACOS_JOBS, MACOS_OFF, MACOS_ON_PRS, OS_PKGS, testOnly } from "./decide";
 import { lockChanges, parseLock, workspace } from "./graph";
 import { classifyRootManifest, DIFF } from "./plan";
 
@@ -306,6 +306,55 @@ describe("testOnly", () => {
     ["crates/a/Cargo.toml", false],
   ] as const)
     test(`${f}: ${want}`, () => expect(testOnly("crates/a", f)).toBe(want));
+});
+
+describe("macOS on pull requests (MACOS_ON_PRS)", () => {
+  const app = ["apps/doze-app/src/main.rs", "crates/doze-names/src/lib.rs"];
+  const macos = (p: ReturnType<typeof plan>) => MACOS_JOBS.filter((n) => p.jobs[n].run);
+
+  test("is off: the owner's call of 2026-12-11", () => {
+    expect(MACOS_ON_PRS).toBe(false);
+  });
+
+  for (const event of ["pull_request", "merge_group"])
+    test(`off, ${event} holds back the macOS jobs the change would run, and says why`, () => {
+      const p = plan(app, { event });
+      expect(macos(p)).toEqual([]);
+      expect(p.macosHeld).toEqual([...MACOS_JOBS]);
+      for (const n of MACOS_JOBS) expect(p.jobs[n].why).toStartWith(MACOS_OFF);
+      expect(p.jobs["macos-app"].why).toContain("it would run: the app or a crate it uses changed");
+      // Linux and Windows are not held.
+      expect(p.jobs.check.run && p.jobs.os.run && p.jobs.modules.run && p.jobs.windows.run).toBe(true);
+    });
+
+  test("off, a pull request that runs everything still holds them back", () => {
+    const p = plan([".github/workflows/ci.yml"], { event: "pull_request" });
+    expect(p.full).toBe(true);
+    expect(macos(p)).toEqual([]);
+    expect(p.macosHeld).toEqual([...MACOS_JOBS]);
+  });
+
+  test("off, only what the change reaches is held: a docs change holds nothing", () => {
+    expect(plan(["docs/port/core/PLAN.md"], { event: "pull_request" }).macosHeld).toEqual([]);
+    expect(plan(["crates/doze-core/tests/it.rs"], { event: "pull_request" }).macosHeld).toEqual(["macos-check"]);
+  });
+
+  for (const event of ["schedule", "workflow_dispatch", undefined])
+    test(`off, ${event ?? "no event"} runs them as planned`, () => {
+      const p = plan(app, { event, full: event === "schedule" ? "the nightly run" : undefined });
+      expect(macos(p)).toEqual([...MACOS_JOBS]);
+      expect(p.macosHeld).toEqual([]);
+    });
+
+  test("on, a pull request and the merge queue plan them as the change needs", () => {
+    for (const event of ["pull_request", "merge_group"]) {
+      const p = plan(app, { event, macosOnPrs: true });
+      expect(macos(p)).toEqual([...MACOS_JOBS]);
+      expect(p.macosHeld).toEqual([]);
+      expect(p.jobs["macos-app"].why).toBe("the app or a crate it uses changed");
+    }
+    expect(macos(plan(["crates/doze-core/tests/it.rs"], { event: "pull_request", macosOnPrs: true }))).toEqual(["macos-check"]);
+  });
 });
 
 describe("the plan CI passes on", () => {

@@ -15,6 +15,30 @@ everything. The jobs below were also reorganised:
 
 The table keeps the old names for its history.
 
+## macOS on pull requests (off since 2026-12-11)
+
+The owner's call: GitHub's free macOS runners kept pull requests waiting 20 minutes or more, or cancelled their macOS
+jobs unstarted, development happens on a Mac, and paid runners are not wanted. So:
+
+- **Pull requests and the merge queue** plan `macos-app`, `macos-check`, `macos-os` and `macos-modules` as skipped,
+  with the reason "macOS runs nightly; checked locally before push (owner 2026-12-11); it would run: …". `all-green`
+  wants a skipped job to be skipped, so it passes; the ruleset is unchanged.
+- **The nightly run** (schedule), **a run by hand** (`gh workflow run ci`) and **the releases** (`release.yml`,
+  `modules-release.yml`, which do not use the planner) run them as before. The nightly run is now the Mac safety net;
+  when it is red it opens "Nightly CI is red". It fires every day (each night from 12-06 to 12-11, all four macOS jobs
+  in each), but GitHub starts it late: the cron is 20:30 UTC, the runs started 5 to 14 hours after that.
+- **Locally**, `.githooks/pre-push` stands in for them. When the planner says the change would have run a macOS job
+  (`bun tools/ci-plan/plan.ts --mac-jobs`), the pushed tree must be in `<git-dir>/doze-mac-ok`, which `just app-lint`
+  (`cargo xtask mac-check`) writes when it passes on macOS. The stamp covers the app's lint and tests; macos-check's
+  and macos-os's lint and tests are the gates' on a Mac, less os.sh's feature builds (doze-names `netd` and `setup`,
+  doze-control `test-support`) and the engine downloads of modules.sh, which the nightly run covers. Off a Mac,
+  `DOZE_SKIP_MAC=1 git push` bypasses it, and the nightly run is the first to check the change on macOS.
+
+**Turning them back on** (before a release, or if the runners improve): set `MACOS_ON_PRS = true` in
+`tools/ci-plan/decide.ts` and update its test "is off: the owner's call of 2026-12-11". Pull requests then run the
+macOS jobs the change reaches, and the hook stops asking for the stamp (`--mac-jobs` prints nothing). The merge queue
+still skips them, by the owner's call of 2026-12-10 (their `if:` in ci.yml, and all-green).
+
 | job | guards | owner | red on main (of runs it ran in) | causes, and what fixed them |
 |---|---|---|---|---|
 | `check (ubuntu-24.04)` | fmt, clippy `-D warnings`, the workspace tests, the lean and TLS variants, the storage simulation, codegen, themes, size, fuzz-check, the catalogues, rustdoc | core (each failing test: its crate's session) | 32 of 40 | 11-12 to 11-13: kafka process tests (`console::unprotected_starts…`, `users::…`), not seen after 11-13 08:00; 11-13 to 11-14: rustdoc broken links (6 runs); 11-14: a port taken between probe and bind (`module_boot`, fixed in 10a6aa36 by handing out ports below the ephemeral range); 11-15: **`live_words` test ran `/bin/sh`, which is dash on Ubuntu and has no `$'…'`** (kafka, e2a4b289) — fixed here, the test runs bash |

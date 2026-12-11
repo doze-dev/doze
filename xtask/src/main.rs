@@ -6,6 +6,7 @@
 //! - `weight`: release size, package count and idle memory against `xtask/weight-limits.txt`.
 //! - `themes`: converts the Go app's design tokens into the desktop app's themes (`--check` fails if they are stale).
 //! - `gates`: the checks before a push, in order; a full pass stamps the tree for `.githooks/pre-push` (`stamp.rs`).
+//! - `mac-check`: the desktop app as CI's macos-app job checks it; on macOS a pass stamps the tree (`mac_check.rs`).
 //! - `app-bundle`: Doze.app around the desktop app, signed ad hoc (or with `DOZE_SIGN_ID`).
 //! - `engine-pin`: the containers engine release `packaging/containers-engine.pin` names, fetched and checked.
 
@@ -16,6 +17,7 @@ mod engine_pin;
 mod fuzz_check;
 mod gates;
 mod lint_size;
+mod mac_check;
 mod stamp;
 mod themes;
 mod weight;
@@ -30,6 +32,7 @@ fn main() -> ExitCode {
         Some("weight") => weight::run(&args.collect::<Vec<_>>()),
         Some("themes") => themes::run(&args.collect::<Vec<_>>()),
         Some("gates") => gates::run(&args.collect::<Vec<_>>()),
+        Some("mac-check") => mac_check::run(&args.collect::<Vec<_>>()),
         Some("app-bundle") => app_bundle::run(&args.collect::<Vec<_>>()),
         Some("engine-pin") => engine_pin::run(),
         Some(other) => usage(&format!("unknown task `{other}`")),
@@ -45,6 +48,7 @@ fn usage(problem: &str) -> ExitCode {
          weight [package ...]              binary size, packages, idle memory against the limits file\n  \
          themes [--check]                  the desktop app's look from its tokens.css (or fail if stale)
          gates [--quick] [--keep-going]    fmt, clippy, lint-size, fuzz-check, tests
+         mac-check                         the desktop app's lint and tests; on macOS a pass stamps the tree
          app-bundle [--profile P] [--out DIR] [--id ID] [--name N] [--no-scheme] [--engine-pin]   Doze.app, signed
          engine-pin                        the pinned containers engine for macOS, fetched and checked"
     );
