@@ -258,6 +258,8 @@ pub fn engine(e: &EngineState, now_ms: u64) -> Option<EnginePage> {
 pub struct ContainerPage {
     /// The page as the view says it.
     pub page: page::Page,
+    /// The title of the group the list shows it under (`blog`, `On their own`): its page's breadcrumb.
+    pub group: String,
     /// The pill's words: how it stands, or how it ended (`killed (137)`, `out of memory (137)` only when the engine
     /// says so), as doze-containers-view says it.
     pub pill: String,
@@ -315,6 +317,7 @@ pub fn container_page(
     );
     Some(ContainerPage {
         pill: ending::ending(c).unwrap_or_else(|| p.state.clone()),
+        group: list::group_title(&container::GroupKind::of(c)),
         dot: dot(p.mark.tone),
         reach: kvs(&p.reach),
         sleep: kvs(&p.sleep),

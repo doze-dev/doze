@@ -174,7 +174,7 @@ fn an_awake_and_a_stopped_container_offer_what_the_engine_can_do() {
     c.memory_bytes = Some(61 << 20);
     c.idle_since_ms = Some(NOW - 48_000);
     let p = page(&c, &about(None, &[], &[]));
-    assert_eq!(p.verbs, [Verb::Stop, Verb::Remove]);
+    assert_eq!(p.verbs, [Verb::Sleep, Verb::Stop, Verb::Remove]);
     assert_eq!(
         (p.card.as_str(), p.sentence.as_str()),
         ("Awake", "Awake for 41m. Sleeps in 4:12.")
@@ -213,4 +213,69 @@ fn an_awake_and_a_stopped_container_offer_what_the_engine_can_do() {
     web.hostname = Some("web.containers.doze".into());
     let p = page(&web, &about(None, &[], &[]));
     assert_eq!(p.reach[0].v, "web.containers.doze");
+}
+
+/// Which verbs a page offers, by how the container stands: Sleep now only where a connection wakes it again and no
+/// stack owns it; asleep, Wake first; a sleeping container is never said as stopped.
+#[test]
+fn the_verbs_by_state() {
+    let bare = |phase| container("bare", phase);
+    let awake = || {
+        let mut c = db();
+        c.phase = ContainerPhase::Running;
+        c
+    };
+    let mut stack = awake();
+    stack.request.labels.clear();
+    stack.stack = Some("market".into());
+    let mut dozing = awake();
+    dozing.phase = ContainerPhase::Dozing;
+    let mut stopped = db();
+    stopped.phase = ContainerPhase::Exited;
+    let table: [(&str, ContainerView, &[Verb]); 8] = [
+        (
+            "awake, a connection wakes it",
+            awake(),
+            &[Verb::Sleep, Verb::Stop, Verb::Remove],
+        ),
+        (
+            "dozing, a connection wakes it",
+            dozing,
+            &[Verb::Sleep, Verb::Stop, Verb::Remove],
+        ),
+        (
+            "awake, nothing reaches it",
+            bare(ContainerPhase::Running),
+            &[Verb::Stop, Verb::Remove],
+        ),
+        (
+            "waking",
+            bare(ContainerPhase::Waking),
+            &[Verb::Stop, Verb::Remove],
+        ),
+        ("asleep", db(), &[Verb::Wake, Verb::Stop, Verb::Remove]),
+        ("stopped", stopped, &[Verb::Start, Verb::Remove]),
+        (
+            "made, never started",
+            bare(ContainerPhase::Created),
+            &[Verb::Start, Verb::Remove],
+        ),
+        ("a stack's, awake", stack, &[Verb::Stop, Verb::Remove]),
+    ];
+    for (what, c, want) in table {
+        let p = page(&c, &about(None, &[], &[]));
+        assert_eq!(p.verbs, want, "{what}");
+        assert_eq!(can_sleep(&c, true), want.contains(&Verb::Sleep), "{what}");
+        if c.phase == ContainerPhase::Asleep {
+            assert_eq!((p.card.as_str(), p.state.as_str()), ("Asleep", "asleep"));
+            assert!(!p.sentence.starts_with("It is stopped"), "{}", p.sentence);
+        }
+    }
+    assert_eq!(Verb::Sleep.label(), "Sleep now");
+    let said = |c: &ContainerView| sleep_refused(c, true);
+    assert_eq!(said(&db()), Some("is asleep already"));
+    assert_eq!(
+        said(&bare(ContainerPhase::Running)),
+        Some("has no address, so nothing would wake it again: Stop it instead")
+    );
 }

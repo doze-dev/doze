@@ -192,3 +192,45 @@ fn an_ended_containers_pill_names_how_it_ended() {
         ("stopped", "by docker stop")
     );
 }
+
+/// A container's page names the group the list shows it under (its breadcrumb), and offers Sleep now only to an
+/// awake one a connection wakes again that no stack owns; a sleeping one is Wake first, never "stopped".
+#[test]
+fn a_containers_page_names_its_group_and_the_verbs_its_state_allows() {
+    use doze_containers_view::page::Verb;
+    let e = day();
+    let at = |name: &str| container_page(&e, name, NOW, true).unwrap();
+    let table: [(&str, &str, &[Verb]); 4] = [
+        (
+            "blog-web-1",
+            "blog",
+            &[Verb::Sleep, Verb::Stop, Verb::Remove],
+        ),
+        (
+            "happy_kare",
+            "On their own",
+            &[Verb::Sleep, Verb::Stop, Verb::Remove],
+        ),
+        ("search", "market", &[Verb::Stop, Verb::Remove]),
+        ("blog-db-1", "blog", &[Verb::Wake, Verb::Stop, Verb::Remove]),
+    ];
+    for (name, group, verbs) in table {
+        let p = at(name);
+        assert_eq!(
+            (p.group.as_str(), p.page.verbs.as_slice()),
+            (group, verbs),
+            "{name}"
+        );
+    }
+    let asleep = at("blog-db-1");
+    assert_eq!(
+        (asleep.page.card.as_str(), asleep.pill.as_str()),
+        ("Asleep", "asleep")
+    );
+    let listed = containers(&e, false, NOW);
+    let row = crate::containers::filter::row(&listed, "blog-db-1").unwrap();
+    assert!(
+        row.on,
+        "a sleeping container's switch stays on: asleep is not off"
+    );
+}

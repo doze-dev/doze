@@ -11,6 +11,8 @@ mod clock;
 mod containers;
 #[cfg(all(test, feature = "capture"))]
 mod containers_tests;
+#[cfg(all(test, feature = "capture", unix))]
+mod ct_page_tests;
 mod first_run;
 #[cfg(all(test, feature = "capture"))]
 mod help_tests;

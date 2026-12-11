@@ -6,6 +6,8 @@
 pub enum Ask {
     /// `container.start`: wake a sleeping container, or start a stopped one.
     Start,
+    /// `container.sleep`: put an awake container to sleep now; a connection wakes it.
+    Sleep,
     /// `container.stop`.
     Stop,
     /// `container.remove`.
@@ -22,8 +24,9 @@ pub enum Ask {
 
 impl Ask {
     /// Every ask.
-    pub const ALL: [Ask; 7] = [
+    pub const ALL: [Ask; 8] = [
         Ask::Start,
+        Ask::Sleep,
         Ask::Stop,
         Ask::Remove,
         Ask::WakeEngine,
@@ -37,6 +40,7 @@ impl Ask {
     pub const fn word(self) -> &'static str {
         match self {
             Ask::Start => "start",
+            Ask::Sleep => "sleep-container",
             Ask::Stop => "stop",
             Ask::Remove => "remove",
             Ask::WakeEngine => "wake-engine",

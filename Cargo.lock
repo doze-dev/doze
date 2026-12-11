@@ -1675,6 +1675,7 @@ dependencies = [
  "async-channel",
  "chrono",
  "doze-cli",
+ "doze-containers-client",
  "doze-containers-view",
  "doze-control",
  "doze-daemon",

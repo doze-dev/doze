@@ -108,6 +108,16 @@ fn list_row(c: &ContainerView, engine: Option<&EngineView>, now_ms: u64, fronted
     }
 }
 
+/// A group's title in the list: its project's or stack's name, `On their own` for the rest. A container's page names
+/// the group it is listed under with it.
+#[must_use]
+pub fn group_title(kind: &GroupKind) -> String {
+    match kind {
+        GroupKind::OnTheirOwn => "On their own".to_owned(),
+        GroupKind::Stack(name) | GroupKind::Compose(name) => name.clone(),
+    }
+}
+
 /// The list's groups: Compose projects by name, then stacks by name, then the containers on their own. Stopped
 /// containers are left out unless `all`. `at` is the person's home folder and whether the front door is held.
 #[must_use]
@@ -124,21 +134,17 @@ pub fn groups(
         .into_iter()
         .map(|(kind, mut members)| {
             members.sort_by(|a, b| a.name.cmp(&b.name));
-            let (title, sub) = match &kind {
-                GroupKind::OnTheirOwn => ("On their own".to_owned(), String::new()),
-                GroupKind::Stack(name) => {
-                    (name.clone(), "a stack · also on its own tab".to_owned())
-                }
-                GroupKind::Compose(name) => (
-                    name.clone(),
-                    members
-                        .iter()
-                        .find_map(|c| c.request.labels.get(COMPOSE_DIR))
-                        .map_or_else(
-                            || "compose".to_owned(),
-                            |d| format!("compose · {}", tilde(d, home)),
-                        ),
-                ),
+            let title = group_title(&kind);
+            let sub = match &kind {
+                GroupKind::OnTheirOwn => String::new(),
+                GroupKind::Stack(_) => "a stack · also on its own tab".to_owned(),
+                GroupKind::Compose(_) => members
+                    .iter()
+                    .find_map(|c| c.request.labels.get(COMPOSE_DIR))
+                    .map_or_else(
+                        || "compose".to_owned(),
+                        |d| format!("compose · {}", tilde(d, home)),
+                    ),
             };
             Group {
                 kind,

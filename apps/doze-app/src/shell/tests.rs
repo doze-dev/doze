@@ -38,8 +38,15 @@ pub(super) fn window_with<'a>(
     name: &str,
     engine: Option<&str>,
 ) -> (Source, Entity<Root>, &'a mut VisualTestContext) {
+    window_from(cx, Source::fixture(name, None, engine).unwrap())
+}
+
+/// A window on the source `src` (a fixture's), once the hub has its stack live and the acme stack beside it.
+pub(super) fn window_from(
+    cx: &mut TestAppContext,
+    src: Source,
+) -> (Source, Entity<Root>, &mut VisualTestContext) {
     boot(cx);
-    let src = Source::fixture(name, None, engine).unwrap();
     src.hub.set_visible(true);
     let key = src.first.clone().unwrap();
     let start = Instant::now();
@@ -48,7 +55,8 @@ pub(super) fn window_with<'a>(
     {
         assert!(
             start.elapsed() < Duration::from_secs(10),
-            "{name}: no stack"
+            "{}: no stack",
+            key.dir().display()
         );
         std::thread::sleep(Duration::from_millis(20));
     }

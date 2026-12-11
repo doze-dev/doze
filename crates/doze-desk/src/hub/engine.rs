@@ -66,6 +66,7 @@ fn op(ask: Ask, target: &str, force: bool) -> Op {
     let container = target.to_owned();
     match ask {
         Ask::Start => Op::ContainerStart { container },
+        Ask::Sleep => Op::ContainerSleep { container },
         Ask::Stop => Op::ContainerStop {
             container,
             grace_secs: None,
@@ -326,6 +327,12 @@ mod tests {
             }
         );
         assert_eq!(op(Ask::WakeEngine, "", false), Op::EngineWake);
+        assert_eq!(
+            op(Ask::Sleep, "web", false),
+            Op::ContainerSleep {
+                container: "web".into()
+            }
+        );
         let evening = evening();
         assert!(evening.engine.is_some());
     }

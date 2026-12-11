@@ -55,8 +55,9 @@ fn every_key_and_word_from_before_is_still_on_the_sheet() {
     assert!(lost.is_empty(), "gone from the sheet: {lost:?}");
     assert!(new.is_empty(), "on the sheet but not before: {new:?}");
     // 160 before Activity went (2026-11-28) with its ten lines: ⇧A, ⇧T and the page's own eight; 159 since the
-    // Containers tab took the List's nine keys (2026-12-10); 161 since Home's two doors have a key each (2026-12-10).
-    assert_eq!(before.len(), 161);
+    // Containers tab took the List's nine keys (2026-12-10); 161 since Home's two doors have a key each (2026-12-10);
+    // 162 since a container sleeps on `z` (2026-12-11).
+    assert_eq!(before.len(), 162);
 }
 
 #[test]

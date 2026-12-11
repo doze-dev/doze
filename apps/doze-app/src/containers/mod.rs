@@ -17,6 +17,7 @@ mod parts;
 mod shelf;
 mod undo;
 
+use doze_containers_view::page::Verb;
 use doze_containers_view::shelf::VolumeLine;
 use doze_desk::Hub;
 use doze_desk::containers::tools::{DockerCard, Said, Tool};
@@ -30,7 +31,8 @@ use gpui::{
 };
 
 use crate::actions::{
-    CloseOverlay, CopyAddress, FilterRows, MoveDown, MoveUp, OpenService, RowLogs, ToggleService,
+    Back, CloseOverlay, CopyAddress, FilterRows, MoveDown, MoveUp, OpenService, RowLogs, SleepIt,
+    ToggleService,
 };
 use crate::theme::tokens;
 
@@ -344,6 +346,17 @@ impl ContainersView {
         cx.notify();
     }
 
+    /// ⌘[ (Back): a container's page back to the list, the selection kept on it; anywhere else, the window's own
+    /// history.
+    fn step_back(&mut self, cx: &mut Context<Self>) {
+        if self.open.take().is_some() {
+            self.refresh(cx);
+            cx.notify();
+        } else {
+            cx.propagate();
+        }
+    }
+
     /// Esc: a question first, then a container's page back to the list, then the list's filter.
     fn back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.said.take().is_some() || self.open.take().is_some() {
@@ -361,6 +374,10 @@ impl Render for ContainersView {
             self.ensure_find(window, cx);
         }
         let listing = matches!(self.shown, Shown::List(_)) && self.open.is_none();
+        let paged = match &self.shown {
+            Shown::Page(p) if self.open.is_some() => Some(p.page.verbs.contains(&Verb::Sleep)),
+            _ => None,
+        };
         if listing {
             self.ensure_filter(window, cx);
         }
@@ -384,6 +401,8 @@ impl Render for ContainersView {
             .size_full()
             .min_h_0()
             .on_action(cx.listener(|v, _: &CloseOverlay, window, cx| v.back(window, cx)))
+            .on_action(cx.listener(|v, _: &Back, _, cx| v.step_back(cx)))
+            .on_action(cx.listener(|v, _: &SleepIt, _, cx| v.sleep_selected(cx)))
             .on_action(cx.listener(|v, _: &MoveUp, _, cx| v.step(-1, cx)))
             .on_action(cx.listener(|v, _: &MoveDown, _, cx| v.step(1, cx)))
             .on_action(cx.listener(|v, _: &FilterRows, window, cx| v.focus_filter(window, cx)))
@@ -412,7 +431,8 @@ impl Render for ContainersView {
                             .children(undo::bar(&t, self, cx))
                             .child(body),
                     )
-                    .when(listing, |d| d.child(keys::keys(&t))),
+                    .when(listing, |d| d.child(keys::keys(&t)))
+                    .when_some(paged, |d, sleeps| d.child(keys::page_keys(&t, sleeps))),
             )
     }
 }
