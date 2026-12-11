@@ -16,6 +16,7 @@ use doze_containers_client::control::Op;
 use super::{Hub, Shared};
 use crate::containers::{Ask, EngineState};
 use crate::stack::lock;
+use doze_projects::StackKey;
 
 #[cfg(unix)]
 mod socket;
@@ -124,6 +125,37 @@ impl Hub {
             let _ = (socket, op);
             Err("the containers engine does not run on this system".to_owned())
         }
+    }
+
+    /// Where `ask` on the container `target` goes when a doze stack owns it: `None` when it is the engine's to do;
+    /// else the running stack whose daemon is asked, with the block and the verb, as the stack's own page asks it
+    /// (`doze sleep <block>` in its folder), or, when doze is not running that stack, what to say (nothing is sent,
+    /// and never to the engine behind the stack's back).
+    #[must_use]
+    pub fn stack_route(
+        &self,
+        ask: Ask,
+        target: &str,
+    ) -> Option<Result<(StackKey, doze_containers_view::stack::Routed), String>> {
+        let verb = ask.stack_verb()?;
+        let routed = lock(&self.shared.engine)
+            .containers
+            .iter()
+            .find(|c| c.name == target)
+            .and_then(|c| doze_containers_view::stack::route(c, verb))?;
+        Some(match self.stack_named(&routed.stack) {
+            Some(key) => Ok((key, routed)),
+            None => Err(routed.down_said()),
+        })
+    }
+
+    /// The running stack its daemon names `name`.
+    #[must_use]
+    pub fn stack_named(&self, name: &str) -> Option<StackKey> {
+        self.stacks()
+            .into_iter()
+            .find(|s| s.running && s.name == name)
+            .map(|s| s.key)
     }
 
     /// The last `tail` lines the container `name` wrote, from the log the engine keeps (it wakes nothing): call it
@@ -335,5 +367,43 @@ mod tests {
         );
         let evening = evening();
         assert!(evening.engine.is_some());
+    }
+
+    /// A stack's container's Sleep and Wake are its stack's: with doze not running the stack, said and not sent; a
+    /// container of its own, a Compose one, and a stack's Stop are the engine's.
+    #[test]
+    fn a_stacks_sleep_and_wake_are_routed_to_its_stack_and_the_rest_to_the_engine() {
+        let mut state = day();
+        let mut asleep = crate::containers::fixtures::post_mail(true).unwrap();
+        asleep.name = "post-mail-asleep".into();
+        state
+            .containers
+            .push(crate::containers::fixtures::post_mail(false).unwrap());
+        state.containers.push(asleep);
+        let h = hub(EngineSource::Fixed(Box::new(state)));
+        let down = "post-mail belongs to the stack post, and doze is not running it: nothing was sent. In post's folder: doze up";
+        assert_eq!(
+            h.stack_route(Ask::Sleep, "post-mail"),
+            Some(Err(down.to_owned()))
+        );
+        assert_eq!(
+            h.stack_route(Ask::Start, "post-mail"),
+            None,
+            "awake: no wake to route"
+        );
+        assert!(matches!(
+            h.stack_route(Ask::Start, "post-mail-asleep"),
+            Some(Err(_))
+        ));
+        for (ask, name) in [
+            (Ask::Stop, "post-mail"),
+            (Ask::Remove, "post-mail"),
+            (Ask::Sleep, "happy_kare"),
+            (Ask::Sleep, "blog-web-1"),
+            (Ask::Start, "blog-db-1"),
+            (Ask::Sleep, "nobody"),
+        ] {
+            assert_eq!(h.stack_route(ask, name), None, "{ask:?} {name}");
+        }
     }
 }

@@ -133,9 +133,10 @@ pub struct About<'a> {
     pub inv: crate::invocation::Invocation,
 }
 
-/// Why `c` cannot be put to sleep now, said after its name; `None` when it can: it is awake, something wakes it
-/// again (an address: its name or a published port, which the engine keeps open while it sleeps), and no doze stack
-/// owns it (its daemon sleeps it with the stack, and would not know of a sleep asked behind its back).
+/// Why `c` cannot be put to sleep now, said after its name; `None` when it can: it is awake, and something wakes it
+/// again (an address: its name or a published port, which the engine keeps open while it sleeps). A doze stack's
+/// container can: its sleep is asked of the stack's daemon, as `doze sleep <block>` asks it (`verbs::stack_of`),
+/// never of the engine behind the stack's back.
 #[must_use]
 pub fn sleep_refused(c: &ContainerView, fronted: bool) -> Option<&'static str> {
     match c.phase {
@@ -144,9 +145,6 @@ pub fn sleep_refused(c: &ContainerView, fronted: bool) -> Option<&'static str> {
             Some("is stopped, and a stopped container does not sleep")
         }
         ContainerPhase::Waking => Some("is waking"),
-        ContainerPhase::Running | ContainerPhase::Dozing if c.stack.is_some() => {
-            Some("belongs to a stack: it sleeps with its stack")
-        }
         ContainerPhase::Running | ContainerPhase::Dozing => address::of(c, fronted)
             .is_none()
             .then_some("has no address, so nothing would wake it again: Stop it instead"),

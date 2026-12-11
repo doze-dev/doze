@@ -14,6 +14,7 @@ pub(crate) mod list;
 mod logs;
 mod page;
 mod parts;
+pub(crate) mod routed;
 mod shelf;
 mod undo;
 
@@ -302,8 +303,12 @@ impl ContainersView {
         .detach();
     }
 
-    /// Asks the engine for `ask` on `target` (`force`: the person said yes to what it stops), off the UI thread.
+    /// Asks the engine for `ask` on `target` (`force`: the person said yes to what it stops), off the UI thread; a
+    /// doze stack's Sleep and Wake go to its stack's daemon instead ([`routed`]).
     pub(crate) fn ask(&mut self, ask: Ask, target: &str, force: bool, cx: &mut Context<Self>) {
+        if routed::to_stack(&self.hub, ask, target, cx) {
+            return;
+        }
         let (hub, target) = (self.hub.clone(), target.to_owned());
         cx.spawn(async move |this, cx| {
             let asked = cx

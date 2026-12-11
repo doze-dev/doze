@@ -7,6 +7,7 @@ fn the_published_numbers_never_move() {
         Exit::Failed,
         Exit::Usage,
         Exit::NotFound,
+        Exit::DaemonDown,
         Exit::NeedsConfirmation,
         Exit::Machine,
         Exit::Partial,
@@ -21,6 +22,7 @@ fn the_published_numbers_never_move() {
             (1, "failed"),
             (2, "usage"),
             (4, "not_found"),
+            (7, "daemon_down"),
             (9, "needs_confirmation"),
             (10, "machine"),
             (11, "partial"),
@@ -32,6 +34,15 @@ fn the_published_numbers_never_move() {
         ("DZ0409", 10)
     );
     assert_eq!(codes::CONTAINERS_RUNNING.exit, 9);
+    // The doze CLI's own "doze is not running it", the same code and class.
+    assert_eq!(
+        (
+            codes::STACK_DOWN.id,
+            codes::STACK_DOWN.exit,
+            codes::STACK_DOWN.kind
+        ),
+        ("DZ0701", 7, "daemon_down")
+    );
     assert!(codes::NOT_ALL_CHECKED.partial());
 }
 

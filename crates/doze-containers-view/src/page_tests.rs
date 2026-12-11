@@ -215,8 +215,8 @@ fn an_awake_and_a_stopped_container_offer_what_the_engine_can_do() {
     assert_eq!(p.reach[0].v, "web.containers.doze");
 }
 
-/// Which verbs a page offers, by how the container stands: Sleep now only where a connection wakes it again and no
-/// stack owns it; asleep, Wake first; a sleeping container is never said as stopped.
+/// Which verbs a page offers, by how the container stands: Sleep now where a connection wakes it again, a stack's too
+/// (its stack's daemon is asked); asleep, Wake first; a sleeping container is never said as stopped.
 #[test]
 fn the_verbs_by_state() {
     let bare = |phase| container("bare", phase);
@@ -225,14 +225,11 @@ fn the_verbs_by_state() {
         c.phase = ContainerPhase::Running;
         c
     };
-    let mut stack = awake();
-    stack.request.labels.clear();
-    stack.stack = Some("market".into());
     let mut dozing = awake();
     dozing.phase = ContainerPhase::Dozing;
     let mut stopped = db();
     stopped.phase = ContainerPhase::Exited;
-    let table: [(&str, ContainerView, &[Verb]); 8] = [
+    let table: [(&str, ContainerView, &[Verb]); 7] = [
         (
             "awake, a connection wakes it",
             awake(),
@@ -260,7 +257,6 @@ fn the_verbs_by_state() {
             bare(ContainerPhase::Created),
             &[Verb::Start, Verb::Remove],
         ),
-        ("a stack's, awake", stack, &[Verb::Stop, Verb::Remove]),
     ];
     for (what, c, want) in table {
         let p = page(&c, &about(None, &[], &[]));
@@ -278,4 +274,31 @@ fn the_verbs_by_state() {
         said(&bare(ContainerPhase::Running)),
         Some("has no address, so nothing would wake it again: Stop it instead")
     );
+}
+
+/// A doze stack's container offers Sleep now and Wake as one of its own does (its stack's daemon is asked); one with
+/// no address is still refused, as any is.
+#[test]
+fn a_stacks_container_offers_sleep_now_and_wake() {
+    let mut stack = db();
+    stack.phase = ContainerPhase::Running;
+    stack.request.labels.clear();
+    stack.stack = Some("market".into());
+    stack
+        .request
+        .labels
+        .insert(crate::verbs::BLOCK_LABEL.into(), "db".into());
+    let mut asleep = stack.clone();
+    asleep.phase = ContainerPhase::Asleep;
+    let mut bare = container("bare", ContainerPhase::Running);
+    bare.stack = Some("market".into());
+    let table: [(&str, ContainerView, &[Verb]); 3] = [
+        ("awake", stack, &[Verb::Sleep, Verb::Stop, Verb::Remove]),
+        ("asleep", asleep, &[Verb::Wake, Verb::Stop, Verb::Remove]),
+        ("nothing reaches it", bare, &[Verb::Stop, Verb::Remove]),
+    ];
+    for (what, c, want) in table {
+        assert_eq!(page(&c, &about(None, &[], &[])).verbs, want, "{what}");
+        assert_eq!(can_sleep(&c, true), want.contains(&Verb::Sleep), "{what}");
+    }
 }

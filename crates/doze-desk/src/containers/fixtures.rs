@@ -22,6 +22,10 @@ fn digest(n: u8) -> String {
     format!("sha256:{}", format!("{n:02x}").repeat(32))
 }
 
+#[path = "fixtures_stack.rs"]
+mod stack;
+pub use stack::post_mail;
+
 fn read<T: serde::de::DeserializeOwned>(v: Value) -> Option<T> {
     serde_json::from_value(v).ok()
 }
@@ -336,7 +340,7 @@ pub fn named(name: &str) -> Option<EngineState> {
         "no-engine" => Some(absent(Reach::NoEngine)),
         "engine-stopped" => Some(absent(Reach::Stopped)),
         "engine-uninstalled" => Some(uninstalled()),
-        other => super::moves::named_frame(other, NOW),
+        other => stack::named(other).or_else(|| super::moves::named_frame(other, NOW)),
     }
 }
 

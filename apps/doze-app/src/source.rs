@@ -119,6 +119,15 @@ impl Source {
         }
     }
 
+    /// What the fixture daemon was asked, in order (none without one).
+    #[cfg(all(test, feature = "capture"))]
+    pub(crate) fn requests(&self) -> Vec<doze_control::Request> {
+        self._fixture
+            .as_ref()
+            .map(crate::fixture::Fixture::requests)
+            .unwrap_or_default()
+    }
+
     /// Moves the hub's clock on by `ms`, as the app's own (faked) time moves in a test.
     #[cfg(all(test, feature = "capture"))]
     pub(crate) fn skew(&self, ms: u64) {

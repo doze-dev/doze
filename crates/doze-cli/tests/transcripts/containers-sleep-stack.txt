@@ -1,0 +1,101 @@
+# `sleep` of a container a doze stack owns asks the stack's daemon, as `doze sleep <block>` does in its folder
+# (tests/fixtures/daemon/post.ndjson), never the engine behind the stack's back: the engine's script has no
+# container.sleep to answer. With doze not running the stack it is refused, exit 7 (containers-sleep.txt).
+@ unix
+@ engine sleep-stack
+@ daemon post
+@ now 2026-12-04T09:00:00Z
+@ tty
+@ no-json
+
+$ doze containers sleep post-mail
+exit 0
+stdout:
+|   · post-mail went to sleep
+stderr:
+|   its stack post put post-mail to sleep, as `doze sleep mail` does in its folder
+|   asleep is not off: a connection wakes it
+tty exit 0
+tty stdout:
+|   ⟨2m·⟨0m post-mail ⟨2mwent to sleep⟨0m
+tty stderr:
+|   ⟨2mits stack post put post-mail to sleep, as `doze sleep mail` does in its folder⟨0m
+|   ⟨2masleep is not off: a connection wakes it⟨0m
+tty spawned:
+| __refresh --latest
+
+$ doze containers sleep -o json post-mail
+exit 0
+stdout:
+| {
+|   "address": "localhost:8025",
+|   "addresses": [
+|     "localhost:8025"
+|   ],
+|   "createdAt": "2026-12-04T08:00:00Z",
+|   "did": "went to sleep",
+|   "dockerState": "running",
+|   "id": "706f73742d6d61696c0000000000000000000000000000000000000000000000",
+|   "image": "axllent/mailpit",
+|   "imageDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+|   "kind": "Container",
+|   "name": "post-mail",
+|   "partOf": {
+|     "kind": "stack",
+|     "name": "post"
+|   },
+|   "project": "post",
+|   "published": [
+|     {
+|       "container": 1025,
+|       "host": 1025,
+|       "proto": "tcp"
+|     }
+|   ],
+|   "schema": "doze/v2",
+|   "sleep": {
+|     "mode": "default"
+|   },
+|   "sleptAt": "2026-12-04T09:00:00Z",
+|   "startedAt": "2026-12-04T08:19:00Z",
+|   "state": "asleep",
+|   "url": "http://localhost:8025",
+|   "wakes": 0
+| }
+tty exit 0
+tty stdout:
+| {
+|   "address": "localhost:8025",
+|   "addresses": [
+|     "localhost:8025"
+|   ],
+|   "createdAt": "2026-12-04T08:00:00Z",
+|   "did": "went to sleep",
+|   "dockerState": "running",
+|   "id": "706f73742d6d61696c0000000000000000000000000000000000000000000000",
+|   "image": "axllent/mailpit",
+|   "imageDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+|   "kind": "Container",
+|   "name": "post-mail",
+|   "partOf": {
+|     "kind": "stack",
+|     "name": "post"
+|   },
+|   "project": "post",
+|   "published": [
+|     {
+|       "container": 1025,
+|       "host": 1025,
+|       "proto": "tcp"
+|     }
+|   ],
+|   "schema": "doze/v2",
+|   "sleep": {
+|     "mode": "default"
+|   },
+|   "sleptAt": "2026-12-04T09:00:00Z",
+|   "startedAt": "2026-12-04T08:19:00Z",
+|   "state": "asleep",
+|   "url": "http://localhost:8025",
+|   "wakes": 0
+| }

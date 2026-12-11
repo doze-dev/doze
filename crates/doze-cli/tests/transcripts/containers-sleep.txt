@@ -1,8 +1,9 @@
 # `sleep` with names puts each container to sleep now (tests/fixtures/engine/sleep.ndjson), by the app's rule: an
 # awake one and a dozing one go to sleep; one asleep already is said, exit 0; one that went to sleep between the look
-# and the ask is the same; a stopped one, a waking one, one with no address and a stack's are refused with what to do
-# instead; a .doze name finds its container; several names mixed exit with the first refusal's code, and JSON reports
-# each. Bare `sleep` is still the engine's.
+# and the ask is the same; a stopped one, a waking one and one with no address are refused with what to do
+# instead; a stack's (post-mail) is its stack's daemon's to sleep, and with doze not running the stack it is refused,
+# exit 7 (containers-sleep-stack.txt has it running); a .doze name finds its container; several names mixed exit
+# with the first refusal's code, and JSON reports each. Bare `sleep` is still the engine's.
 @ unix
 @ engine sleep
 @ now 2026-12-04T09:00:00Z
@@ -84,16 +85,16 @@ tty stderr:
 |   ⟨2mfix:⟨0m ⟨36mdoze containers stop bare⟨0m
 
 $ doze containers sleep post-mail
-exit 1
+exit 7
 stderr:
-| error[DZ0712]: post-mail belongs to a stack: it sleeps with its stack
-|   the stack post would not know of a sleep asked behind its back
-|   fix: doze sleep mail   (in post)
-tty exit 1
+| error[DZ0701]: post-mail belongs to the stack post, and doze is not running it
+|   its sleep is the stack's to do: nothing was asked of the engine behind its back
+|   fix: doze up   (in post)
+tty exit 7
 tty stderr:
-| ⟨1;31merror[DZ0712]:⟨0m ⟨1mpost-mail belongs to a stack: it sleeps with its stack⟨0m
-|   the stack post would not know of a sleep asked behind its back
-|   ⟨2mfix:⟨0m ⟨36mdoze sleep mail   (in post)⟨0m
+| ⟨1;31merror[DZ0701]:⟨0m ⟨1mpost-mail belongs to the stack post, and doze is not running it⟨0m
+|   its sleep is the stack's to do: nothing was asked of the engine behind its back
+|   ⟨2mfix:⟨0m ⟨36mdoze up   (in post)⟨0m
 
 $ doze containers sleep inbox
 exit 0
@@ -118,31 +119,31 @@ tty stderr:
 |   ⟨2mfix:⟨0m ⟨36mdoze containers ps -a⟨0m
 
 $ doze containers sleep web pg post-mail nope
-exit 1
+exit 7
 stdout:
 |   · web went to sleep
 |   · pg was already asleep
 stderr:
-| error[DZ0712]: post-mail belongs to a stack: it sleeps with its stack
-|   the stack post would not know of a sleep asked behind its back
-|   fix: doze sleep mail   (in post)
+| error[DZ0701]: post-mail belongs to the stack post, and doze is not running it
+|   its sleep is the stack's to do: nothing was asked of the engine behind its back
+|   fix: doze up   (in post)
 | error[DZ0713]: No such container: nope
 |   fix: doze containers ps -a
 |   asleep is not off: a connection wakes it
-tty exit 1
+tty exit 7
 tty stdout:
 |   ⟨2m·⟨0m web ⟨2mwent to sleep⟨0m
 |   ⟨2m·⟨0m pg ⟨2mwas already asleep⟨0m
 tty stderr:
-| ⟨1;31merror[DZ0712]:⟨0m ⟨1mpost-mail belongs to a stack: it sleeps with its stack⟨0m
-|   the stack post would not know of a sleep asked behind its back
-|   ⟨2mfix:⟨0m ⟨36mdoze sleep mail   (in post)⟨0m
+| ⟨1;31merror[DZ0701]:⟨0m ⟨1mpost-mail belongs to the stack post, and doze is not running it⟨0m
+|   its sleep is the stack's to do: nothing was asked of the engine behind its back
+|   ⟨2mfix:⟨0m ⟨36mdoze up   (in post)⟨0m
 | ⟨1;31merror[DZ0713]:⟨0m ⟨1mNo such container: nope⟨0m
 |   ⟨2mfix:⟨0m ⟨36mdoze containers ps -a⟨0m
 |   ⟨2masleep is not off: a connection wakes it⟨0m
 
 $ doze containers sleep -o json web pg post-mail
-exit 1
+exit 7
 stdout:
 | {
 |   "items": [
@@ -206,13 +207,13 @@ stdout:
 |     {
 |       "container": "post-mail",
 |       "error": {
-|         "code": "failed",
-|         "exit": 1,
-|         "fix": "doze sleep mail   (in post)",
-|         "id": "DZ0712",
-|         "message": "post-mail belongs to a stack: it sleeps with its stack",
+|         "code": "daemon_down",
+|         "exit": 7,
+|         "fix": "doze up   (in post)",
+|         "id": "DZ0701",
+|         "message": "post-mail belongs to the stack post, and doze is not running it",
 |         "notes": [
-|           "the stack post would not know of a sleep asked behind its back"
+|           "its sleep is the stack's to do: nothing was asked of the engine behind its back"
 |         ]
 |       },
 |       "kind": "Error"
@@ -224,19 +225,19 @@ stdout:
 stderr:
 | {
 |   "error": {
-|     "code": "failed",
-|     "exit": 1,
-|     "fix": "doze sleep mail   (in post)",
-|     "id": "DZ0712",
-|     "message": "post-mail belongs to a stack: it sleeps with its stack",
+|     "code": "daemon_down",
+|     "exit": 7,
+|     "fix": "doze up   (in post)",
+|     "id": "DZ0701",
+|     "message": "post-mail belongs to the stack post, and doze is not running it",
 |     "notes": [
-|       "the stack post would not know of a sleep asked behind its back"
+|       "its sleep is the stack's to do: nothing was asked of the engine behind its back"
 |     ]
 |   },
 |   "kind": "Error",
 |   "schema": "doze/v2"
 | }
-tty exit 1
+tty exit 7
 tty stdout:
 | {
 |   "items": [
@@ -300,13 +301,13 @@ tty stdout:
 |     {
 |       "container": "post-mail",
 |       "error": {
-|         "code": "failed",
-|         "exit": 1,
-|         "fix": "doze sleep mail   (in post)",
-|         "id": "DZ0712",
-|         "message": "post-mail belongs to a stack: it sleeps with its stack",
+|         "code": "daemon_down",
+|         "exit": 7,
+|         "fix": "doze up   (in post)",
+|         "id": "DZ0701",
+|         "message": "post-mail belongs to the stack post, and doze is not running it",
 |         "notes": [
-|           "the stack post would not know of a sleep asked behind its back"
+|           "its sleep is the stack's to do: nothing was asked of the engine behind its back"
 |         ]
 |       },
 |       "kind": "Error"
@@ -318,13 +319,13 @@ tty stdout:
 tty stderr:
 | {
 |   "error": {
-|     "code": "failed",
-|     "exit": 1,
-|     "fix": "doze sleep mail   (in post)",
-|     "id": "DZ0712",
-|     "message": "post-mail belongs to a stack: it sleeps with its stack",
+|     "code": "daemon_down",
+|     "exit": 7,
+|     "fix": "doze up   (in post)",
+|     "id": "DZ0701",
+|     "message": "post-mail belongs to the stack post, and doze is not running it",
 |     "notes": [
-|       "the stack post would not know of a sleep asked behind its back"
+|       "its sleep is the stack's to do: nothing was asked of the engine behind its back"
 |     ]
 |   },
 |   "kind": "Error",
@@ -332,33 +333,33 @@ tty stderr:
 | }
 
 $ doze containers sleep -o json post-mail
-exit 1
+exit 7
 stderr:
 | {
 |   "error": {
-|     "code": "failed",
-|     "exit": 1,
-|     "fix": "doze sleep mail   (in post)",
-|     "id": "DZ0712",
-|     "message": "post-mail belongs to a stack: it sleeps with its stack",
+|     "code": "daemon_down",
+|     "exit": 7,
+|     "fix": "doze up   (in post)",
+|     "id": "DZ0701",
+|     "message": "post-mail belongs to the stack post, and doze is not running it",
 |     "notes": [
-|       "the stack post would not know of a sleep asked behind its back"
+|       "its sleep is the stack's to do: nothing was asked of the engine behind its back"
 |     ]
 |   },
 |   "kind": "Error",
 |   "schema": "doze/v2"
 | }
-tty exit 1
+tty exit 7
 tty stderr:
 | {
 |   "error": {
-|     "code": "failed",
-|     "exit": 1,
-|     "fix": "doze sleep mail   (in post)",
-|     "id": "DZ0712",
-|     "message": "post-mail belongs to a stack: it sleeps with its stack",
+|     "code": "daemon_down",
+|     "exit": 7,
+|     "fix": "doze up   (in post)",
+|     "id": "DZ0701",
+|     "message": "post-mail belongs to the stack post, and doze is not running it",
 |     "notes": [
-|       "the stack post would not know of a sleep asked behind its back"
+|       "its sleep is the stack's to do: nothing was asked of the engine behind its back"
 |     ]
 |   },
 |   "kind": "Error",
