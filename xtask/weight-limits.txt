@@ -29,7 +29,9 @@
 # added; the line moves to 10,200,000 B (weight.md, "The containers' own verbs"; owner approved).
 # 2026-12-09, the containers' own verbs (#290): x86_64 Linux +122,608 B over main then (9,919,232 B), no package
 # added; the line moves to 10,200,000 B (weight.md, "The containers' own verbs"; owner approved).
-doze-cli 10200000 240 0
+# 2026-12-11, Rust 1.100.1: the same code compiles 21,512 B larger on x86_64 Linux (10,195,088 B on main to
+# 10,216,600 B), no package added; the line moves to 10,240,000 B (weight.md, "Rust 1.100.1").
+doze-cli 10240000 240 0
 
 # doze-kafka and doze-aws: their lines and their history moved with them to doze-broker and doze-cloud (2026-12, the
 # repository split). The containers engine's, doze-containers, is in doze-containers.

@@ -1758,3 +1758,16 @@ The owner raised the app's ceiling from 20 MB to 30 MB: "The app size can go as 
 16 KB and 0 packages under its lines. The lines move to **22,000,000 B** and **760 packages**: room for the next few
 screens, not the whole ceiling. The rule is unchanged: a change that moves a number writes its reason here, and the
 ceiling is for features, not for a dependency that could be avoided.
+
+## Rust 1.100.1 (2026-12-11, branch `rust-1.100`, #317), release-doze
+
+The toolchain moves from Rust 1.99.1 to 1.100.1, the latest stable release. The branch changes no shipped code beyond
+one clippy rewrite (`doze-names`' `faked()`, the same expression per cfg), so the change below is the compiler's.
+
+| | main `1a1f9e3f0` | this branch | change |
+|---|---|---|---|
+| file, x86_64 Linux (CI's `weight-doze`) | 10,195,088 B | 10,216,600 B | +21,512 B (+0.2%) |
+| packages | 225 | 225 | 0 |
+
+Over the line of 10,200,000 B by 16,600 B. Nothing to trim: no code or dependency was added. The line moves to
+10,240,000 B, about 0.2% over the measured size, kept tight.
