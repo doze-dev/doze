@@ -12,6 +12,7 @@ use gpui::{
     point, px,
 };
 
+use super::reopen_tests::{caught_up, take};
 use super::tests::{window, window_with};
 use super::{Root, Screen};
 use crate::containers::{ContainersView, PageTab};
@@ -229,12 +230,23 @@ fn instance_logs(
     &mut VisualTestContext,
 ) {
     let (src, root, vcx) = window(cx, "market");
-    let name = vcx.update(|_, cx| {
-        let r = root.read(cx);
-        r.hub.stack(r.key().unwrap()).unwrap().instances[0]
-            .name
-            .clone()
-    });
+    // Live is the stream's acknowledgement; its snapshot of the instances comes after it, on the hub's thread.
+    let key = src.first.clone().unwrap();
+    let start = Instant::now();
+    let name = loop {
+        if let Some(i) = src
+            .hub
+            .stack(&key)
+            .and_then(|s| s.instances.first().cloned())
+        {
+            break i.name;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "no instances came"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    };
     vcx.update(|window, cx| root.update(cx, |r, cx| r.open_instance(&name, window, cx)));
     settle(vcx);
     let page = vcx.update(|_, cx| root.read(cx).inside_instance().unwrap());
@@ -246,30 +258,46 @@ fn instance_logs(
 }
 
 /// Has the daemon print lines `range`, and waits for the page to take them in: the hub's batches handed to the
-/// window as the app's pump does (see `reopen_tests::take`), the clock moved past the page's pace.
+/// window as the app's pump does (`reopen_tests::take`), the clock moved past the page's pace.
+///
+/// The lines go from the fixture daemon over a real socket to the hub's threads, so both waits here are on the wall
+/// clock, and both are for a state that must come rather than for time to pass. The first is why this was flaky: the
+/// page asked the hub for logs a moment ago, and the hub opens that stream on its own thread; the daemon drops a push
+/// that no held stream asked for, so lines pushed before the stream had played its script never came at all (CI,
+/// 2026-12-11, and 8 runs in 30 here under load). Once the stream is there nothing on the way drops a line.
 fn print(
     (src, root, l): (&Source, &Entity<Root>, &Entity<LogsView>),
     name: &str,
     range: std::ops::Range<usize>,
     vcx: &mut VisualTestContext,
 ) {
-    let count = range.len();
-    let before = vcx.update(|_, cx| l.read(cx).index.len());
+    let last = printed(name, range.end - 1).log.unwrap().line;
+    assert!(
+        src.ready_for(&printed(name, range.start)),
+        "the hub never asked the daemon for {name}'s lines"
+    );
     for i in range {
         src.push(&printed(name, i));
     }
+    let key = vcx.update(|_, cx| l.read(cx).key.clone());
     let start = Instant::now();
-    while vcx.update(|_, cx| l.read(cx).index.len()) < before + count {
+    loop {
+        take(&src.hub, root, vcx);
+        // The socket keeps order: with the last line in the ring, every line before it is there too.
+        let came = src
+            .hub
+            .with_logs(&key, |r| {
+                r.of(name).next_back().is_some_and(|x| x.line == last)
+            })
+            .unwrap_or(false);
+        if came && caught_up(l, vcx) {
+            break;
+        }
         assert!(
             start.elapsed() < Duration::from_secs(10),
             "the lines never came"
         );
-        std::thread::sleep(Duration::from_millis(10));
-        while let Ok(batch) = src.hub.updates().try_recv() {
-            vcx.update(|_, cx| root.update(cx, |r, cx| r.apply_now(&batch, cx)));
-        }
-        vcx.executor().advance_clock(Duration::from_millis(300));
-        vcx.run_until_parked();
+        std::thread::sleep(Duration::from_millis(5));
     }
     settle(vcx);
 }

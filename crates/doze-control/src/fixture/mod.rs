@@ -114,6 +114,16 @@ impl FixtureDaemon {
         self.state.push(frame);
     }
 
+    /// How many streams [`FixtureDaemon::push`] would send `frame` to now. A stream still playing its script, or one
+    /// that did not ask for the frame, is not sent it, and a push it misses is lost; so a test that pushes to a stream
+    /// the client has only just asked for waits for this first.
+    pub fn takes(&self, frame: &Frame) -> usize {
+        lock(&self.state.streams)
+            .values()
+            .filter(|l| l.held && l.filter.accepts(frame))
+            .count()
+    }
+
     /// A handle that pushes as [`FixtureDaemon::push`] does, from another thread; it stops reaching anything once the
     /// daemon has stopped.
     pub fn pusher(&self) -> Pusher {
