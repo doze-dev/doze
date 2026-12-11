@@ -173,6 +173,16 @@ pub(crate) const TABLE: &[Spec] = &[
         true
     ),
     spec!(
+        "Show setup",
+        "the stack's doze.hcl as written",
+        ViewSetup,
+        ["5"],
+        Global,
+        Some(View),
+        true,
+        true
+    ),
+    spec!(
         "Dark, light or system",
         "the mode",
         CycleMode,

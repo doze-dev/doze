@@ -133,7 +133,13 @@ pub(super) fn banners(
     cx: &mut Context<OverviewView>,
 ) -> Vec<AnyElement> {
     let mut out = Vec::new();
-    if let Some(c) = &v.home.config {
+    // The Setup tab shows the mistake over the file itself.
+    if let Some(c) = v
+        .home
+        .config
+        .as_ref()
+        .filter(|_| v.view != super::View::Setup)
+    {
         let name = std::path::Path::new(&c.file).file_name().map_or_else(
             || "doze.hcl".to_owned(),
             |n| n.to_string_lossy().into_owned(),

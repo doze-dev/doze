@@ -27,6 +27,7 @@ actions!(
         ViewList,
         ViewMap,
         ViewGrid,
+        ViewSetup,
         FindCard,
         FitMap,
         ZoomIn,

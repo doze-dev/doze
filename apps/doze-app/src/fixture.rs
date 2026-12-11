@@ -113,10 +113,7 @@ impl Fixture {
                 if name.ends_with("-asleep") {
                     all_asleep(&mut s);
                 }
-                if name.starts_with("market") {
-                    // The Grid quotes the file: put market's doze.hcl where the stack says it runs from.
-                    s.status.dir = seed_market(&work, s.status.loaded.to_system_time())?;
-                }
+                seed::seed_config(name, &work, &mut s)?;
                 s
             }
         };
@@ -198,6 +195,14 @@ impl Fixture {
         }
     }
 
+    /// Whether every stream the hub opened has played its script to the end (and is held open, or ended).
+    #[cfg(all(test, feature = "capture"))]
+    pub(crate) fn played(&self) -> bool {
+        self.daemon
+            .as_ref()
+            .is_some_and(|d| d.streams() > 0 && d.held() == d.streams())
+    }
+
     /// What the daemon was asked, in order.
     #[cfg(all(test, feature = "capture"))]
     pub(crate) fn requests(&self) -> Vec<doze_control::Request> {
@@ -262,28 +267,6 @@ echo "starting ${name}…" >&2
 echo "{\"schema\":\"doze/v1\",\"command\":\"doze up\",\"ok\":false,\"error\":{\"code\":\"failed\",\"message\":\"this is a fixture; $name cannot really start here\",\"exit\":1}}"
 exit 1
 "#;
-
-/// market's doze.hcl in `work`; its folder.
-fn seed_market(work: &Path, loaded: Option<std::time::SystemTime>) -> anyhow::Result<String> {
-    let dir = work.join("market");
-    std::fs::create_dir_all(&dir).context("market")?;
-    let src = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../crates/doze-desk/testdata/go/hcl/market.hcl");
-    std::fs::copy(src, dir.join("doze.hcl")).context("market's doze.hcl")?;
-    // Saved a minute before the stack read it, as Go's fixture does: not "doze.hcl changed".
-    if let Some(t) = loaded.and_then(|l| l.checked_sub(std::time::Duration::from_secs(60))) {
-        let f = std::fs::OpenOptions::new()
-            .write(true)
-            .open(dir.join("doze.hcl"))?;
-        f.set_modified(t)?;
-    }
-    // `$DOZE_APP_FIXTURE_BROKEN`: its doze.hcl does not load (line 9), as the CLI would say, for the banners' shots.
-    if std::env::var_os("DOZE_APP_FIXTURE_BROKEN").is_some() {
-        let said = r#"{"ok":false,"error":{"code":"config_invalid","message":"the stack's config has a mistake —\n\nError: Unsuitable value type\n\n  on doze.hcl line 9, in app \"orders\":\n   9:   port = \"eighty\"\n\nUnsuitable value: a number is required"}}"#;
-        std::fs::write(dir.join("status.json"), said).context("market's status")?;
-    }
-    Ok(dir.display().to_string())
-}
 
 /// `medium-N` (or `medium-NxCALLS`): a medium stack of about `n` instances shaped like a real one (doze-map's `synth::medium`: a few teams'
 /// services named for the team, a gateway, postgres, redis and kafka, apps nothing calls, a failed migration), with

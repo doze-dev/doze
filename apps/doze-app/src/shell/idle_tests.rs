@@ -47,6 +47,9 @@ fn settled<'a>(
 ) -> (Source, Entity<Root>, &'a mut VisualTestContext) {
     let (src, root, vcx) = window(cx, name);
     pass(&src, vcx, 2_000);
+    // Every script played and taken in, so what the test's time does next is all that moves.
+    src.played();
+    step(&src, vcx, 0);
     (src, root, vcx)
 }
 

@@ -40,6 +40,7 @@ mod ring;
 mod select;
 mod series;
 pub mod settings;
+pub mod setup;
 pub mod skew;
 mod stack;
 pub mod titles;

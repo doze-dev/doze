@@ -17,9 +17,11 @@ mod keys;
 mod kv;
 mod list;
 mod pane;
+mod setup;
 mod strip;
 pub(crate) mod tiles;
 mod toolbar;
+mod views;
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -36,44 +38,18 @@ use gpui_component::input::{InputEvent, InputState};
 
 pub(crate) use banners::{broken_banner, stale_banner};
 pub(crate) use tiles::lock;
+pub(crate) use views::View;
 
 use crate::actions::{
     ChooseStart, CloseOverlay, CopyAddress, DismissFailure, FilterRows, MoveDown, MoveLeft,
     MoveRight, MoveUp, OpenRowService, OpenService, PinIt, RestartIt, SleepIt, ToggleService,
-    TryAgain, UpAsLastTime, ViewGrid, ViewList, ViewMap, ViewTiles, WakeIt,
+    TryAgain, UpAsLastTime, WakeIt,
 };
 use crate::facts::Facts;
 use crate::map::MapView;
 use crate::model::{self, Page};
 use crate::theme::{Density, tokens};
 use doze_control::Verb;
-
-/// The overview's views, in the switch's order.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(crate) enum View {
-    #[default]
-    Tiles,
-    List,
-    Map,
-    Grid,
-}
-
-impl View {
-    pub(crate) const ALL: [View; 4] = [View::Tiles, View::List, View::Map, View::Grid];
-
-    pub(crate) fn word(self) -> &'static str {
-        match self {
-            View::Tiles => "tiles",
-            View::List => "list",
-            View::Map => "map",
-            View::Grid => "grid",
-        }
-    }
-
-    pub(crate) fn parse(w: &str) -> Option<View> {
-        View::ALL.into_iter().find(|v| v.word() == w)
-    }
-}
 
 /// What the page asks of the window.
 #[derive(Debug, Clone)]
@@ -125,6 +101,8 @@ pub(crate) struct OverviewView {
     /// The List's lines, and its virtual list.
     items: std::rc::Rc<Vec<list::Item>>,
     list: gpui::ListState,
+    /// The Setup tab: the files as read, where it is scrolled, the lines picked.
+    pub(crate) setup: setup::State,
     pub(crate) focus: FocusHandle,
 }
 
@@ -193,6 +171,7 @@ impl OverviewView {
             tiles_scroll: gpui::ScrollHandle::new(),
             items: std::rc::Rc::default(),
             list: gpui::ListState::new(0, gpui::ListAlignment::Top, px(200.)),
+            setup: setup::State::default(),
             focus: cx.focus_handle(),
         }
     }
@@ -220,6 +199,7 @@ impl OverviewView {
         self.cur = None;
         (self.grid.x, self.grid.y) = (0., 0.);
         self.refresh(cx);
+        self.setup_shown(cx);
     }
 
     /// Stops watching the stack's meters (the page is not shown).
@@ -293,6 +273,7 @@ impl OverviewView {
         }
         self.view = v;
         self.cur = None;
+        self.setup_shown(cx);
         if let Some(k) = &self.key {
             crate::prefs::save_view(&k.dir().display().to_string(), v.word());
         }
@@ -395,6 +376,7 @@ impl Render for OverviewView {
                 .child(self.map.clone())
                 .into_any_element(),
             View::Grid => grid::view(&t, self, window, cx).into_any_element(),
+            View::Setup => setup::view(&t, self, cx),
         };
         let lit = self.map.read(cx).lit.is_some();
         let lens = self.map.read(cx).lens.is_some();
@@ -403,6 +385,7 @@ impl Render for OverviewView {
             .key_context("Overview")
             .track_focus(&self.focus)
             .on_key_down(choose::tab)
+            .on_key_down(cx.listener(setup::key))
             .flex()
             .flex_col()
             .size_full()
@@ -412,10 +395,7 @@ impl Render for OverviewView {
                     cx.notify();
                 }))
             })
-            .on_action(cx.listener(|this, _: &ViewTiles, _, cx| this.set_view(View::Tiles, cx)))
-            .on_action(cx.listener(|this, _: &ViewList, _, cx| this.set_view(View::List, cx)))
-            .on_action(cx.listener(|this, _: &ViewMap, _, cx| this.set_view(View::Map, cx)))
-            .on_action(cx.listener(|this, _: &ViewGrid, _, cx| this.set_view(View::Grid, cx)))
+            .map(|d| views::keys(d, cx))
             .on_action(cx.listener(|this, _: &MoveUp, _, cx| this.arrow(0, -1, cx)))
             .on_action(cx.listener(|this, _: &MoveDown, _, cx| this.arrow(0, 1, cx)))
             .on_action(cx.listener(|this, _: &MoveLeft, _, cx| this.arrow(-1, 0, cx)))
@@ -442,7 +422,9 @@ impl Render for OverviewView {
             .child(head::head(&t, self, cx))
             .children(act::banners(&t, self, cx))
             .children(banners::banners(&t, self, cx))
-            .child(strip::strip(&t, self, width))
+            .when(self.view != View::Setup, |d| {
+                d.child(strip::strip(&t, self, width))
+            })
             .child(body)
             .child(keys::keys(&t, self, (lit, lens, small)))
     }

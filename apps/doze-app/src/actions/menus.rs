@@ -88,6 +88,7 @@ const BAR: [(MenuName, &str, &[Place]); 6] = [
             Row("List"),
             Row("Map"),
             Row("Grid"),
+            Row("Show setup"),
             Sep,
             Row("Find a card"),
             Row("Fit the map"),
