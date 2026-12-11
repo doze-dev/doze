@@ -14,6 +14,7 @@ pub mod dirs;
 mod error;
 pub mod front_door;
 pub mod launchd;
+pub mod uninstalled;
 
 #[cfg(unix)]
 mod client;

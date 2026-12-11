@@ -209,6 +209,7 @@ fn a_container_without_a_port_stays_on_and_one_with_a_port_sleeps_behind_doze() 
     let p = ContainerPlanner {
         want: w,
         socket: "/x/engine.sock".into(),
+        home: s.0.join("home"),
         program: "/bin/doze".into(),
         ready: Default::default(),
     };
@@ -232,6 +233,49 @@ fn a_container_without_a_port_stays_on_and_one_with_a_port_sleeps_behind_doze() 
         private_port: None,
     });
     assert!(alone.supervised && alone.plan.processes[0].ready.is_none());
+}
+
+/// The containers engine uninstalled on purpose (its note in the install record) blocks a container block: the reason
+/// and the fix, and the engine is not asked (there is none). A fresh machine and an installed engine block nothing.
+#[test]
+fn an_engine_uninstalled_on_purpose_blocks_the_block_and_asks_nothing() {
+    use doze_engine::Planner;
+    let s = Scratch::new("gone");
+    let home = s.0.join("home");
+    let planner = |port: Option<u16>| {
+        let mut w = want(&s.0, BLOCK);
+        w.port = port;
+        ContainerPlanner {
+            want: w,
+            socket: s.0.join("run").join("engine.sock"),
+            home: home.clone(),
+            program: "/bin/doze".into(),
+            ready: Default::default(),
+        }
+    };
+    let record = home.join("containers/engine/state.json");
+    assert_eq!(planner(Some(7700)).blocked(), None, "a fresh machine");
+    std::fs::create_dir_all(record.parent().unwrap()).unwrap();
+    std::fs::write(&record, r#"{"in_use": "0.3.0-aaaaaaaaaaaa"}"#).unwrap();
+    assert_eq!(planner(Some(7700)).blocked(), None, "installed");
+    std::fs::write(
+        &record,
+        r#"{"uninstalled": {"at_ms": 1796947200000, "by": "doze"}}"#,
+    )
+    .unwrap();
+    let fronted = planner(Some(7700));
+    let why = fronted.blocked().unwrap();
+    assert_eq!(
+        why,
+        "the containers engine is uninstalled (removed on 2026-12-11): `doze containers install` puts it back"
+    );
+    assert_eq!(fronted.prepare().unwrap_err(), why, "nothing dialled");
+    assert!(
+        planner(None)
+            .blocked()
+            .unwrap()
+            .ends_with("puts it back, then `doze restart search`")
+    );
 }
 
 #[test]

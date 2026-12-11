@@ -115,6 +115,9 @@ async fn start(e: &Engine, name: &str, boot: u64, when: When) -> Result<Endpoint
         e.run(fx);
         err
     };
+    if let Some(err) = launch::blocked(e, &svc, boot) {
+        return Err(err);
+    }
     let needs = wake_needs(e, &svc, boot).await.map_err(fail)?;
     let ctx = PlanCtx {
         name: name.into(),

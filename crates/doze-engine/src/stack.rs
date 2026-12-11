@@ -180,6 +180,14 @@ pub trait Planner: Send + Sync + Debug {
         None
     }
 
+    /// Why it cannot start now, when something outside doze it needs is missing (the containers engine uninstalled on
+    /// purpose): the reason and its fix. Asked before each start, so it is cheap (a file read at most). A blocked start
+    /// is failed with these words but is not one more failure in a row: nothing ran, so there is nothing to brake.
+    /// `None`: it may start.
+    fn blocked(&self) -> Option<String> {
+        None
+    }
+
     /// Its structural objects (roles, databases, queues), when its module manages any: what `sync` creates, updates
     /// and prunes (Go's `engine.Inventory` and `engine.Pruner`). `None`: it has none, and `sync` skips it.
     fn structure(&self) -> Option<&dyn Structure> {

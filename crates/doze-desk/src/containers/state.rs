@@ -57,6 +57,9 @@ pub struct EngineState {
     /// A doze program holds the front door here (the names registry says so, read with the lists): a web
     /// container's name needs no port (docs/containers/addresses.md).
     pub fronted: bool,
+    /// The engine was uninstalled on purpose (its note in the install record), read while nothing answers: what tells
+    /// "you removed it" from "not set up" (both offer Set up, which clears it). `None` while it answers.
+    pub uninstalled: Option<doze_containers_client::uninstalled::Uninstalled>,
 }
 
 impl EngineState {

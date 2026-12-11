@@ -143,6 +143,9 @@ fn run(weak: &Weak<Shared>, socket: &Path) {
         let Some(shared) = weak.upgrade() else {
             return;
         };
+        if note_uninstalled(&shared, connected) {
+            tell(&shared);
+        }
         {
             let mut state = lock(&shared.engine);
             let before = state.reach;
@@ -163,6 +166,20 @@ fn run(weak: &Weak<Shared>, socket: &Path) {
         }
         wait = (wait * 2).min(REDIAL_MAX);
     }
+}
+
+/// While nothing answers, the note that the engine was uninstalled on purpose (one file read per redial); none
+/// while it answers. Whether it moved.
+fn note_uninstalled(shared: &Shared, connected: bool) -> bool {
+    let note = if connected {
+        None
+    } else {
+        doze_containers_client::uninstalled::read(&shared.o.home)
+    };
+    let mut state = lock(&shared.engine);
+    let moved = state.uninstalled != note;
+    state.uninstalled = note;
+    moved
 }
 
 /// Samples the meters while a window shows. `stats` keeps neither the VM nor the daemon up, and says nothing
@@ -284,4 +301,45 @@ pub(super) fn log(
         lines.extend(feed.push(buf.get(..n).unwrap_or_default()));
     }
     Ok(lines)
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use crate::containers::Reach;
+    use crate::hub::{EngineSource, Hub, Options};
+
+    /// With nothing answering, the hub reads the note that the engine was uninstalled on purpose (what tells "you
+    /// removed it" from "not set up"); a fresh home has none.
+    #[test]
+    fn the_hub_tells_uninstalled_on_purpose_from_not_set_up() {
+        let dir = std::env::temp_dir().join(format!("doze-desk-gone-{}", std::process::id()));
+        let home = dir.join("home");
+        let record = doze_containers_client::uninstalled::record(&home);
+        std::fs::create_dir_all(record.parent().unwrap()).unwrap();
+        let start = || {
+            let mut o = Options::new(home.clone());
+            o.engine = EngineSource::Socket(dir.join("engine.sock"));
+            let h = Hub::start(o);
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            h
+        };
+        let h = start();
+        assert_eq!(h.engine().reach, Reach::NoEngine);
+        assert_eq!(h.engine().uninstalled, None, "not set up");
+        drop(h);
+        std::fs::write(
+            &record,
+            r#"{"uninstalled": {"at_ms": 1796947200000, "by": "dzc"}}"#,
+        )
+        .unwrap();
+        let h = start();
+        let gone = h.engine().uninstalled.unwrap();
+        assert_eq!(
+            (gone.day().as_str(), gone.by.as_str()),
+            ("2026-12-11", "dzc")
+        );
+        drop(h);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

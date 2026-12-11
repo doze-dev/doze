@@ -288,6 +288,17 @@ pub(crate) struct State {
     /// The front doors that installed the engine here (`dzc`, `doze`), each with the set it carries.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub doors: Vec<Door>,
+    /// Uninstalled on purpose: nothing sets the engine up again by itself (the app's start, `dzc`'s first run, a
+    /// stack's container) until `install` clears it. Read by every front door (`doze_containers_client::uninstalled`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub uninstalled: Option<Gone>,
+}
+
+/// When the engine was uninstalled, and through which front door (`doze`, `dzc`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Gone {
+    pub at_ms: u64,
+    pub by: String,
 }
 
 /// A front door that installed the engine.

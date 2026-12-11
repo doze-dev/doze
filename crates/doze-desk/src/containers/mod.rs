@@ -31,6 +31,9 @@ pub mod tray;
 pub mod vitals;
 
 pub use ask::{Ask, KEY};
+/// The note that the engine was uninstalled on purpose (`doze containers uninstall`, `dzc uninstall`), read from its
+/// install record under a doze home: one file read. `None` on a fresh machine and once `install` (or Set up) ran.
+pub use doze_containers_client::uninstalled::{Uninstalled, read as uninstalled};
 /// The command the day-one card offers to copy.
 pub use doze_containers_view::home::FIRST_COMMAND;
 pub use home::{EngineLine, Section, fill, made_of};

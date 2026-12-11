@@ -390,10 +390,15 @@ fn a_stale_job_is_put_right_by_the_next_command_and_uninstall_leaves_the_data() 
     );
     assert!(mac.plist().is_none());
     assert!(mac.stand.loaded.borrow().is_empty());
-    assert!(!mac.home.join("containers/engine").exists());
+    assert!(mac.copies().is_empty());
     assert!(data.is_dir());
     assert!(!mac.run_dir().join("docker.sock").exists());
     let (code, _, err) = mac.dzc(&["uninstall"]);
+    assert_eq!(code, 1, "{err}");
+    assert!(err.contains("already uninstalled"), "{err}");
+    // A home where nothing was ever installed: not installed.
+    let fresh = Mac::new("never");
+    let (code, _, err) = fresh.dzc(&["uninstall"]);
     assert_eq!(code, 1, "{err}");
     assert!(err.contains("not installed for this Doze home"), "{err}");
 }
@@ -431,3 +436,6 @@ fn the_program_is_read_back_from_a_plist_with_markup_in_its_path() {
 
 #[path = "mac_first_tests.rs"]
 mod first;
+
+#[path = "mac_gone_tests.rs"]
+mod gone;
