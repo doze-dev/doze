@@ -29,7 +29,10 @@
 # added; the line moves to 10,200,000 B (weight.md, "The containers' own verbs"; owner approved).
 # 2026-12-09, the containers' own verbs (#290): x86_64 Linux +122,608 B over main then (9,919,232 B), no package
 # added; the line moves to 10,200,000 B (weight.md, "The containers' own verbs"; owner approved).
-doze-cli 10200000 240 0
+# 2026-12-11, one container to sleep (`doze containers sleep <name>`): +10,400 B on an x86_64 Linux cross build over
+# main with #313 (CI weighed #313 at 10,190,552 B on an older main); about 5.4 KB over, so the line moves to
+# 10,215,000 B (weight.md, "One container to sleep from the terminal").
+doze-cli 10215000 240 0
 
 # doze-kafka and doze-aws: their lines and their history moved with them to doze-broker and doze-cloud (2026-12, the
 # repository split). The containers engine's, doze-containers, is in doze-containers.

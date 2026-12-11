@@ -110,7 +110,7 @@ pub(crate) fn run(x: &mut Run<'_, '_>, asked: &str, url_only: bool) -> Outcome {
 
 /// The container `asked` names: its name, its `.doze` name (with or without `.containers.doze`), or the start of its
 /// id.
-fn find<'a>(all: &'a [ContainerView], asked: &str) -> Option<&'a ContainerView> {
+pub(crate) fn find<'a>(all: &'a [ContainerView], asked: &str) -> Option<&'a ContainerView> {
     let asked = asked.trim().trim_end_matches('.').to_ascii_lowercase();
     let host = |c: &ContainerView| names::name_of(c).map(str::to_owned);
     all.iter()

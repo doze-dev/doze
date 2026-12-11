@@ -5,7 +5,8 @@ mod verbs;
 
 use clap::{Args, Subcommand, ValueEnum};
 pub use verbs::{
-    EngineCmd, ExecArgs, InspectArgs, Logs, Names, Ps, PullArgs, RmArgs, RunArgs, StopArgs,
+    EngineCmd, ExecArgs, InspectArgs, Logs, Names, Ps, PullArgs, RmArgs, RunArgs, SleepArgs,
+    StopArgs,
 };
 
 /// How a command prints.
@@ -77,8 +78,9 @@ pub enum ContainersCmd {
     Engine(EngineCmd),
     /// The engine: its state, the last wake, its disk, the Docker socket (never wakes it)
     Status(Watch),
-    /// Put the VM to sleep, keeping the daemon (asks while containers are awake, unless --force)
-    Sleep(Force),
+    /// Put containers to sleep now: each wakes on its next connection (a stopped one stays off). With none, the
+    /// engine's VM sleeps, keeping the daemon (asks while containers are awake, unless --force)
+    Sleep(SleepArgs),
     /// Wake the VM now, so the next container starts at once (the same as engine start)
     Wake,
     /// Check the engine and this machine for it, then run the real tests: a pull, a name lookup, a published port

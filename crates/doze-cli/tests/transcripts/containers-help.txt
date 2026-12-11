@@ -1,5 +1,5 @@
 # Storyboard cli-17: the whole command on one screen. `top` (the live view) takes a terminal: piped, it says so and
-# names what works there.
+# names what works there. `sleep --help` tells a container's sleep from the engine's.
 @ unix
 @ no-json
 
@@ -13,12 +13,13 @@ stdout:
 |   run IMAGE [CMD]            a new container (-d, -it, --rm, -p, -e, -v, --name)
 |   ps · logs · exec           the list, a container's output, a command in it
 |   start · stop · restart     containers, by name
+|   sleep NAME                 asleep now: a connection wakes it (a stopped one stays off)
 |   rm · inspect               remove one (-f if it runs), or see it as JSON
 |   pull · images              fetch an image, and what is here
 | 
 |   engine start|stop|logs     the engine itself (and engine status)
 |   status [-w]                engine, last wake, disk, docker
-|   wake · sleep               the engine (sleep asks while containers run)
+|   wake · sleep               the engine (sleep with no name; it asks while containers run)
 |   doctor [--quick]           checks, with the fix for each; --docker: what works with docker
 |   disk · clean [--dry-run]   what the disk holds, and reclaiming it
 |   env · shell-init · context · default    pointing docker here
@@ -33,6 +34,56 @@ exit 2
 stderr:
 | error[DZ0101]: the live view needs a terminal: it draws the whole screen and reads keys
 |   fix: doze containers status -w   (the engine, redrawn as it changes; -o json for a program)
+
+$ doze containers sleep --help
+exit 0
+stdout:
+| Put containers to sleep now: each wakes on its next connection (a stopped one stays off). With none, the engine's VM sleeps, keeping the daemon (asks while containers are awake, unless --force)
+| 
+| Usage: doze containers sleep [OPTIONS] [container]...
+| 
+| Arguments:
+|   [container]...
+|           The containers: names, .doze names, or the starts of ids (none: the engine)
+| 
+| Options:
+|       --force
+|           With no container: stop the containers that are awake first instead of asking
+| 
+|   -o, --output <format>
+|           How to print: table, plain or json (doze/v2)
+| 
+|           Possible values:
+|           - table: For a person: aligned, coloured on a terminal (the default on one)
+|           - plain: The same words without colour (the default when piped)
+|           - json:  One doze/v2 document on stdout (NDJSON for streams); errors as a document on stderr
+| 
+|   -h, --help
+|           Print help (see a summary with '-h')
+| 
+| Flags for every command:
+|   -c, --config <path>
+|           Path to doze.hcl (a directory: all its *.hcl together); found here or in a parent when not given
+| 
+|       --var <name=value>
+|           Set a config variable (repeatable)
+| 
+|       --json
+|           Print the result as one JSON envelope, doze/v1 (DOZE_JSON=1)
+| 
+|   -q, --quiet
+|           Print nothing on stdout: the exit code is the answer
+| 
+|   -y, --yes
+|           Answer yes to every question (DOZE_YES=1)
+| 
+|       --timeout <duration>
+|           How long to wait for one service to become ready
+|           
+|           [default: 5m]
+| 
+|       --no-color
+|           No colour (NO_COLOR=1)
 
 $ doze containers status --help
 exit 0

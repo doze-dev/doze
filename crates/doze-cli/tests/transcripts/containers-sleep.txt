@@ -1,0 +1,399 @@
+# `sleep` with names puts each container to sleep now (tests/fixtures/engine/sleep.ndjson), by the app's rule: an
+# awake one and a dozing one go to sleep; one asleep already is said, exit 0; one that went to sleep between the look
+# and the ask is the same; a stopped one, a waking one, one with no address and a stack's are refused with what to do
+# instead; a .doze name finds its container; several names mixed exit with the first refusal's code, and JSON reports
+# each. Bare `sleep` is still the engine's.
+@ unix
+@ engine sleep
+@ now 2026-12-04T09:00:00Z
+@ tty
+@ no-json
+
+$ doze containers sleep web
+exit 0
+stdout:
+|   · web went to sleep
+stderr:
+|   asleep is not off: a connection wakes it
+tty exit 0
+tty stdout:
+|   ⟨2m·⟨0m web ⟨2mwent to sleep⟨0m
+tty stderr:
+|   ⟨2masleep is not off: a connection wakes it⟨0m
+tty spawned:
+| __refresh --latest
+
+$ doze containers sleep cache
+exit 0
+stdout:
+|   · cache went to sleep
+stderr:
+|   asleep is not off: a connection wakes it
+tty exit 0
+tty stdout:
+|   ⟨2m·⟨0m cache ⟨2mwent to sleep⟨0m
+tty stderr:
+|   ⟨2masleep is not off: a connection wakes it⟨0m
+
+$ doze containers sleep pg
+exit 0
+stdout:
+|   · pg was already asleep
+tty exit 0
+tty stdout:
+|   ⟨2m·⟨0m pg ⟨2mwas already asleep⟨0m
+
+$ doze containers sleep late
+exit 0
+stdout:
+|   · late was already asleep
+tty exit 0
+tty stdout:
+|   ⟨2m·⟨0m late ⟨2mwas already asleep⟨0m
+
+$ doze containers sleep job
+exit 1
+stderr:
+| error[DZ0712]: job is stopped, and a stopped container does not sleep
+|   fix: doze containers start job
+tty exit 1
+tty stderr:
+| ⟨1;31merror[DZ0712]:⟨0m ⟨1mjob is stopped, and a stopped container does not sleep⟨0m
+|   ⟨2mfix:⟨0m ⟨36mdoze containers start job⟨0m
+
+$ doze containers sleep boot
+exit 1
+stderr:
+| error[DZ0712]: boot is waking
+|   it can be put to sleep once it is awake
+|   fix: doze containers sleep boot
+tty exit 1
+tty stderr:
+| ⟨1;31merror[DZ0712]:⟨0m ⟨1mboot is waking⟨0m
+|   it can be put to sleep once it is awake
+|   ⟨2mfix:⟨0m ⟨36mdoze containers sleep boot⟨0m
+
+$ doze containers sleep bare
+exit 1
+stderr:
+| error[DZ0712]: bare has no address, so nothing would wake it again: Stop it instead
+|   fix: doze containers stop bare
+tty exit 1
+tty stderr:
+| ⟨1;31merror[DZ0712]:⟨0m ⟨1mbare has no address, so nothing would wake it again: Stop it instead⟨0m
+|   ⟨2mfix:⟨0m ⟨36mdoze containers stop bare⟨0m
+
+$ doze containers sleep post-mail
+exit 1
+stderr:
+| error[DZ0712]: post-mail belongs to a stack: it sleeps with its stack
+|   the stack post would not know of a sleep asked behind its back
+|   fix: doze sleep mail   (in post)
+tty exit 1
+tty stderr:
+| ⟨1;31merror[DZ0712]:⟨0m ⟨1mpost-mail belongs to a stack: it sleeps with its stack⟨0m
+|   the stack post would not know of a sleep asked behind its back
+|   ⟨2mfix:⟨0m ⟨36mdoze sleep mail   (in post)⟨0m
+
+$ doze containers sleep inbox
+exit 0
+stdout:
+|   · mailbox went to sleep
+stderr:
+|   asleep is not off: a connection wakes it
+tty exit 0
+tty stdout:
+|   ⟨2m·⟨0m mailbox ⟨2mwent to sleep⟨0m
+tty stderr:
+|   ⟨2masleep is not off: a connection wakes it⟨0m
+
+$ doze containers sleep nope
+exit 4
+stderr:
+| error[DZ0713]: No such container: nope
+|   fix: doze containers ps -a
+tty exit 4
+tty stderr:
+| ⟨1;31merror[DZ0713]:⟨0m ⟨1mNo such container: nope⟨0m
+|   ⟨2mfix:⟨0m ⟨36mdoze containers ps -a⟨0m
+
+$ doze containers sleep web pg post-mail nope
+exit 1
+stdout:
+|   · web went to sleep
+|   · pg was already asleep
+stderr:
+| error[DZ0712]: post-mail belongs to a stack: it sleeps with its stack
+|   the stack post would not know of a sleep asked behind its back
+|   fix: doze sleep mail   (in post)
+| error[DZ0713]: No such container: nope
+|   fix: doze containers ps -a
+|   asleep is not off: a connection wakes it
+tty exit 1
+tty stdout:
+|   ⟨2m·⟨0m web ⟨2mwent to sleep⟨0m
+|   ⟨2m·⟨0m pg ⟨2mwas already asleep⟨0m
+tty stderr:
+| ⟨1;31merror[DZ0712]:⟨0m ⟨1mpost-mail belongs to a stack: it sleeps with its stack⟨0m
+|   the stack post would not know of a sleep asked behind its back
+|   ⟨2mfix:⟨0m ⟨36mdoze sleep mail   (in post)⟨0m
+| ⟨1;31merror[DZ0713]:⟨0m ⟨1mNo such container: nope⟨0m
+|   ⟨2mfix:⟨0m ⟨36mdoze containers ps -a⟨0m
+|   ⟨2masleep is not off: a connection wakes it⟨0m
+
+$ doze containers sleep -o json web pg post-mail
+exit 1
+stdout:
+| {
+|   "items": [
+|     {
+|       "address": "localhost:8080",
+|       "addresses": [
+|         "localhost:8080"
+|       ],
+|       "createdAt": "2026-12-04T08:00:00Z",
+|       "did": "went to sleep",
+|       "dockerState": "running",
+|       "id": "7765620000000000000000000000000000000000000000000000000000000000",
+|       "image": "nginx:latest",
+|       "imageDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+|       "kind": "Container",
+|       "name": "web",
+|       "published": [
+|         {
+|           "container": 80,
+|           "host": 8080,
+|           "proto": "tcp"
+|         }
+|       ],
+|       "sleep": {
+|         "mode": "default"
+|       },
+|       "sleptAt": "2026-12-04T09:00:00Z",
+|       "startedAt": "2026-12-04T08:19:00Z",
+|       "state": "asleep",
+|       "url": "http://localhost:8080",
+|       "wakes": 0
+|     },
+|     {
+|       "address": "localhost:5432",
+|       "addresses": [
+|         "localhost:5432"
+|       ],
+|       "createdAt": "2026-12-04T08:00:00Z",
+|       "did": "was already asleep",
+|       "dockerState": "running",
+|       "id": "7067000000000000000000000000000000000000000000000000000000000000",
+|       "image": "postgres:17",
+|       "imageDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+|       "kind": "Container",
+|       "name": "pg",
+|       "published": [
+|         {
+|           "container": 5432,
+|           "host": 5432,
+|           "proto": "tcp"
+|         }
+|       ],
+|       "sleep": {
+|         "mode": "default"
+|       },
+|       "sleptAt": "2026-12-04T08:50:00Z",
+|       "startedAt": "2026-12-04T08:19:00Z",
+|       "state": "asleep",
+|       "wakes": 0
+|     },
+|     {
+|       "container": "post-mail",
+|       "error": {
+|         "code": "failed",
+|         "exit": 1,
+|         "fix": "doze sleep mail   (in post)",
+|         "id": "DZ0712",
+|         "message": "post-mail belongs to a stack: it sleeps with its stack",
+|         "notes": [
+|           "the stack post would not know of a sleep asked behind its back"
+|         ]
+|       },
+|       "kind": "Error"
+|     }
+|   ],
+|   "kind": "List",
+|   "schema": "doze/v2"
+| }
+stderr:
+| {
+|   "error": {
+|     "code": "failed",
+|     "exit": 1,
+|     "fix": "doze sleep mail   (in post)",
+|     "id": "DZ0712",
+|     "message": "post-mail belongs to a stack: it sleeps with its stack",
+|     "notes": [
+|       "the stack post would not know of a sleep asked behind its back"
+|     ]
+|   },
+|   "kind": "Error",
+|   "schema": "doze/v2"
+| }
+tty exit 1
+tty stdout:
+| {
+|   "items": [
+|     {
+|       "address": "localhost:8080",
+|       "addresses": [
+|         "localhost:8080"
+|       ],
+|       "createdAt": "2026-12-04T08:00:00Z",
+|       "did": "went to sleep",
+|       "dockerState": "running",
+|       "id": "7765620000000000000000000000000000000000000000000000000000000000",
+|       "image": "nginx:latest",
+|       "imageDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+|       "kind": "Container",
+|       "name": "web",
+|       "published": [
+|         {
+|           "container": 80,
+|           "host": 8080,
+|           "proto": "tcp"
+|         }
+|       ],
+|       "sleep": {
+|         "mode": "default"
+|       },
+|       "sleptAt": "2026-12-04T09:00:00Z",
+|       "startedAt": "2026-12-04T08:19:00Z",
+|       "state": "asleep",
+|       "url": "http://localhost:8080",
+|       "wakes": 0
+|     },
+|     {
+|       "address": "localhost:5432",
+|       "addresses": [
+|         "localhost:5432"
+|       ],
+|       "createdAt": "2026-12-04T08:00:00Z",
+|       "did": "was already asleep",
+|       "dockerState": "running",
+|       "id": "7067000000000000000000000000000000000000000000000000000000000000",
+|       "image": "postgres:17",
+|       "imageDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+|       "kind": "Container",
+|       "name": "pg",
+|       "published": [
+|         {
+|           "container": 5432,
+|           "host": 5432,
+|           "proto": "tcp"
+|         }
+|       ],
+|       "sleep": {
+|         "mode": "default"
+|       },
+|       "sleptAt": "2026-12-04T08:50:00Z",
+|       "startedAt": "2026-12-04T08:19:00Z",
+|       "state": "asleep",
+|       "wakes": 0
+|     },
+|     {
+|       "container": "post-mail",
+|       "error": {
+|         "code": "failed",
+|         "exit": 1,
+|         "fix": "doze sleep mail   (in post)",
+|         "id": "DZ0712",
+|         "message": "post-mail belongs to a stack: it sleeps with its stack",
+|         "notes": [
+|           "the stack post would not know of a sleep asked behind its back"
+|         ]
+|       },
+|       "kind": "Error"
+|     }
+|   ],
+|   "kind": "List",
+|   "schema": "doze/v2"
+| }
+tty stderr:
+| {
+|   "error": {
+|     "code": "failed",
+|     "exit": 1,
+|     "fix": "doze sleep mail   (in post)",
+|     "id": "DZ0712",
+|     "message": "post-mail belongs to a stack: it sleeps with its stack",
+|     "notes": [
+|       "the stack post would not know of a sleep asked behind its back"
+|     ]
+|   },
+|   "kind": "Error",
+|   "schema": "doze/v2"
+| }
+
+$ doze containers sleep -o json post-mail
+exit 1
+stderr:
+| {
+|   "error": {
+|     "code": "failed",
+|     "exit": 1,
+|     "fix": "doze sleep mail   (in post)",
+|     "id": "DZ0712",
+|     "message": "post-mail belongs to a stack: it sleeps with its stack",
+|     "notes": [
+|       "the stack post would not know of a sleep asked behind its back"
+|     ]
+|   },
+|   "kind": "Error",
+|   "schema": "doze/v2"
+| }
+tty exit 1
+tty stderr:
+| {
+|   "error": {
+|     "code": "failed",
+|     "exit": 1,
+|     "fix": "doze sleep mail   (in post)",
+|     "id": "DZ0712",
+|     "message": "post-mail belongs to a stack: it sleeps with its stack",
+|     "notes": [
+|       "the stack post would not know of a sleep asked behind its back"
+|     ]
+|   },
+|   "kind": "Error",
+|   "schema": "doze/v2"
+| }
+
+$ doze containers sleep --force web
+exit 2
+stderr:
+| error[DZ0101]: --force is the engine's: `sleep` with a container takes no --force
+|   fix: doze containers sleep --force
+tty exit 2
+tty stderr:
+| ⟨1;31merror[DZ0101]:⟨0m ⟨1m--force is the engine's: `sleep` with a container takes no --force⟨0m
+|   ⟨2mfix:⟨0m ⟨36mdoze containers sleep --force⟨0m
+
+$ doze containers sleep
+exit 9
+stderr:
+| error[DZ0714]: 7 containers are awake; sleeping the engine would stop them
+|   fix: doze containers sleep --force
+tty exit 1
+tty stderr:
+|   7 containers are awake: web, cache, bare, boot, post-mail, mailbox, late
+|   Sleeping the engine stops them. Volumes and images stay.
+|   Sleep anyway? [y/N]   nothing changed
+
+$ doze containers sleep --force
+exit 0
+stdout:
+|   · the engine is asleep · stopped web, cache, bare, boot, post-mail, mailbox, late
+|   engine   · asleep 0s · 0 running
+|   version  0.1.0
+tty exit 0
+tty stdout:
+|   ⟨2m·⟨0m the engine is asleep · stopped web, cache, bare, boot, post-mail, mailbox, late
+|   ⟨2mengine  ⟨0m ⟨2m· asleep⟨0m 0s · 0 running
+|   ⟨2mversion ⟨0m 0.1.0

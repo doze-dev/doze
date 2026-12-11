@@ -86,3 +86,64 @@ fn the_docker_line_names_the_shell_init_of_the_door_used() {
         "Docker's CLI works too: eval \"$(dzc shell-init)\""
     );
 }
+
+/// `sleep NAME`'s refusals are the app's rule in its words, each with what to do instead; asleep already is not one.
+#[test]
+fn a_container_that_cannot_sleep_is_refused_with_the_apps_words_and_a_fix() {
+    let port = PortMapping {
+        host_ip: None,
+        host_port: HostPort::Fixed(8080),
+        container_port: 80,
+        protocol: Protocol::Tcp,
+    };
+    let with = |name: &str, phase| {
+        let mut c = container(name, phase);
+        c.request.ports.push(port.clone());
+        c
+    };
+    let mut stack = with("shop-api", ContainerPhase::Running);
+    stack.stack = Some("shop".into());
+    stack
+        .request
+        .labels
+        .insert(BLOCK_LABEL.into(), "api".into());
+    let table: [(ContainerView, Option<(&str, &str)>); 7] = [
+        (with("web", ContainerPhase::Running), None),
+        (with("web", ContainerPhase::Dozing), None),
+        (with("pg", ContainerPhase::Asleep), None),
+        (
+            with("job", ContainerPhase::Exited),
+            Some((
+                "job is stopped, and a stopped container does not sleep",
+                "doze containers start job",
+            )),
+        ),
+        (
+            with("web", ContainerPhase::Waking),
+            Some(("web is waking", "doze containers sleep web")),
+        ),
+        (
+            container("bare", ContainerPhase::Running),
+            Some((
+                "bare has no address, so nothing would wake it again: Stop it instead",
+                "doze containers stop bare",
+            )),
+        ),
+        (
+            stack,
+            Some((
+                "shop-api belongs to a stack: it sleeps with its stack",
+                "doze sleep api   (in shop)",
+            )),
+        ),
+    ];
+    for (c, want) in table {
+        let got = sleep_refusal(&c, true, &Invocation::DOZE);
+        let got = got
+            .as_ref()
+            .map(|p| (p.message.as_str(), p.fix.as_deref().unwrap_or("")));
+        assert_eq!(got, want, "{} {:?}", c.name, c.phase);
+    }
+    let p = sleep_force_named(&Invocation::dzc());
+    assert_eq!(p.fix.as_deref(), Some("dzc sleep --force"));
+}
