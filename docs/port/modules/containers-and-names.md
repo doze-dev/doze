@@ -1,6 +1,6 @@
 # Containers and names for modules
 
-Status: proposed 2026-12-11, for the owner's review. Nothing here is built yet.
+Status: accepted 2026-12-12. Steps 4 and 4a are done; the rest is not built yet.
 
 doze-cloud is the first module that needs to run containers: container-image Lambda functions, ECS tasks, and images
 pushed to ECR. Today an image function is stored and listed, and invoking it says "Container-image functions cannot
@@ -123,8 +123,8 @@ admin password. Proposal, in two steps:
 | 1 | doze-cloud | `aws-containers` (Docker API client, finding the engine, labels, host address) and image Lambda functions (Runtime API inside the container) | nothing: works standalone and, by finding doze-containers' socket, inside doze already |
 | 2 | doze | The container capability: manifest bit, `Instance.containers`, waking the engine, stopping labelled containers, SDK release | step 1 to prove the shape |
 | 3 | doze-cloud | Adopt the capability (the SDK tag), drop finding the socket inside doze | step 2 |
-| 4 | doze | Move `doze-oci-registry` into the SDK, then an SDK tag | approved 2026-12-11 |
-| 4a | doze-containers | Use the SDK's copy and delete its own; its Mac-side registry listener (`--registry-port`) is removed | step 4's tag |
+| 4 | doze | Move `doze-oci-registry` into the SDK, then an SDK tag | done: #326, `sdk-v0.12.0` |
+| 4a | doze-containers | Use the SDK's copy and delete its own; its Mac-side registry listener (`--registry-port`) is removed | done: doze-containers #81, #82 |
 | 4b | doze-cloud | ECR's registry, on the SDK crate (below) | step 4's tag |
 | 5 | doze-cloud | ECS: task definitions, RunTask, services, discovery by aliases | steps 1 and 4 |
 | 6 | doze | `names.request`, if step 1 of custom domains is not enough | owner |
