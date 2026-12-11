@@ -119,11 +119,13 @@ admin password. Proposal, in two steps:
 
 | Step | Repository | What | Needs |
 |---|---|---|---|
+| 0 | doze-cloud | Move the SDK pin from `sdk-v0.1.0` to the latest tag (doze-containers is on `sdk-v0.11.0`) | nothing; every later doze-cloud step needs it |
 | 1 | doze-cloud | `aws-containers` (Docker API client, finding the engine, labels, host address) and image Lambda functions (Runtime API inside the container) | nothing: works standalone and, by finding doze-containers' socket, inside doze already |
 | 2 | doze | The container capability: manifest bit, `Instance.containers`, waking the engine, stopping labelled containers, SDK release | step 1 to prove the shape |
 | 3 | doze-cloud | Adopt the capability (the SDK tag), drop finding the socket inside doze | step 2 |
-| 4 | doze | Move `doze-oci-registry` into the SDK | the owner's call |
-| 4a | doze-cloud | ECR's registry, on the SDK crate (below) | step 4 |
+| 4 | doze | Move `doze-oci-registry` into the SDK, then an SDK tag | approved 2026-12-11 |
+| 4a | doze-containers | Use the SDK's copy and delete its own; its Mac-side registry listener (`--registry-port`) is removed | step 4's tag |
+| 4b | doze-cloud | ECR's registry, on the SDK crate (below) | step 4's tag |
 | 5 | doze-cloud | ECS: task definitions, RunTask, services, discovery by aliases | steps 1 and 4 |
 | 6 | doze | `names.request`, if step 1 of custom domains is not enough | owner |
 
@@ -177,9 +179,30 @@ How others do it:
    - doze-containers, doze-cloud, and later modules for other clouds (their own container registries) all use it.
    - Each serves it under its own name, with its own cloud's login, listing and lifecycle on top. One shared registry
      server is not proposed: each cloud's API has to own its images.
+   - doze-containers keeps serving the crate inside the engine: every `docker build` goes through it. BuildKit pushes
+     each finished build to `127.0.0.1:15000` in the VM, relayed by the agent; nothing listens on the Mac for that.
+     Only the engine's Mac-side listener (`--registry-port`) goes. It was off by default and kept only for ECR
+     (`INTEGRATION-PLAN.md`).
 
-## Open questions for the owner
+## What can go wrong
 
-1. Move `doze-oci-registry` into the SDK (adding a crate to `SDK` in `guard.ts` is a decision).
+| Case | What happens | Answer |
+|---|---|---|
+| Docker Desktop, Colima, OrbStack or Podman, image built locally, `CreateFunction` with its URI | the image is in the engine | runs; no registry involved |
+| The same engines, `cdk deploy` or `sam deploy` (they `docker push`) | the engine's VM cannot reach doze-cloud's registry over plain HTTP (checked on Colima) | the one-time trust step; a failed push names it. The same limit holds for any emulator that runs natively on the Mac. Floci avoids it only by running inside the engine |
+| Pushed image, engine does not have it (after `docker rmi`, or a fresh engine) | — | doze-cloud loads it over the engine's API from its own store, picking the engine's platform from a pushed index. `docker load` of an OCI archive is checked on each engine in step 4b |
+| A real AWS URI in the template (`123.dkr.ecr.us-east-1.amazonaws.com/app`) | — | mapped to doze-cloud's repository of that name, as Floci does |
+| Inside doze with names off (no machine setup) | `.doze` names do not resolve on the Mac | the repository URI falls back to `localhost:<port>/<acct>/<region>/<repo>` over plain HTTP, which doze-containers allows to localhost |
+| Inside doze, the user pointed the stack at another engine | as standalone with that engine | the same trust step |
+| Large images inside doze | stored twice: in doze-cloud's registry and in the engine | accepted; ECR lifecycle rules and removing the repository free doze-cloud's copy |
+| `amazon-ecr-credential-helper` configured | it matches `*.amazonaws.com` only | doze-cloud's host does not match it, so `docker login`'s credentials are used |
+| A registry fix after the move | it needs a core PR and an SDK tag | as `doze-oci` already does; the store format and the server now change in one PR instead of two repositories |
+| Between the move and doze-containers' switch | two copies of the crate | doze-containers' copy is frozen; the switch follows the tag |
+| doze-cloud's weight | gains the registry and `doze-oci` | measured at step 4b against the 20 MB line (today about 12.5 MB) |
+| Something passes `--registry-port` | an unknown flag | only spike scripts did; they are updated in the same change |
 
-Answered: Windows (Docker Desktop's named pipe) comes after macOS and Linux (owner, 2026-12-11).
+## Decided
+
+- Windows (Docker Desktop's named pipe) comes after macOS and Linux (owner, 2026-12-11).
+- `doze-oci-registry` moves into the SDK, and doze-containers' Mac-side registry listener is removed (owner,
+  2026-12-11, after the table above).
