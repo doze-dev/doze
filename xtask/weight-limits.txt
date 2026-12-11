@@ -45,7 +45,11 @@
 # instance's labelled containers): +28,112 B on the same x86_64 Linux cross build over main `3cf652b76` (10,245,328 to
 # 10,273,440 B), no package added; 23,440 B over, so the line moves to 10,275,000 B
 # (weight/2026-12-12-module-containers.md).
-doze-cli 10275000 240 0
+# 2026-12-12, a stack's daemon holds its picture of its containers to the engine's (follows the engine's events, checks
+# each sleep and off there; `doze containers sleep|stop` read the engine again after): +34,368 B on CI's x86_64 Linux
+# build over main `b8bfcfed6` (10,231,016 to 10,265,384 B), no package added; on main `4af3904b9` (CI: 10,255,160 B)
+# that is about 10,289,500 B, so the line moves to 10,295,000 B (weight/2026-12-12-stack-sleep-truth.md).
+doze-cli 10295000 240 0
 
 # doze-kafka and doze-aws: their lines and their history moved with them to doze-broker and doze-cloud (2026-12, the
 # repository split). The containers engine's, doze-containers, is in doze-containers.
