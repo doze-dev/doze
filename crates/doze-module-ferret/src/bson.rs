@@ -1,6 +1,6 @@
 //! The BSON the module speaks to FerretDB: commands out, replies in. Written here rather than taken from the `bson`
-//! crate (PLAN.md D6, measured 2026-11-14 in docs/port/weight.md): a module needs seven element types to write and must
-//! only step over the rest when it reads, and the crate cost 447 KB and 42 packages for that.
+//! crate (PLAN.md D6, measured in docs/port/weight/2026-11-14-core-m1-ferret.md): a module needs seven element
+//! types to write and must only step over the rest when it reads, and the crate cost 447 KB and 42 packages for that.
 //!
 //! No dependencies, so the fuzz target includes this file by path. Reading never panics, never allocates more than the
 //! input's length, and stops at `MAX_DEPTH` nested documents.

@@ -1,4 +1,4 @@
-//! The window closed lets the hub's log ring go (docs/port/weight.md, "A live stack's idle window": the closed app
+//! The window closed lets the hub's log ring go (docs/port/weight/2026-11-21-live-idle-window.md: the closed app
 //! holds no lines nobody can see); opened again, a page with logs reads the daemon's backlog and shows it.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 

@@ -106,7 +106,7 @@ Where the M0 build differs from this plan:
   accent collided with a status colour, and one look can be tuned and audited in two modes instead of ten
   (proof/design-pass-2026-11-19, proof/graphite-2026-11-19).
 - doze-map gained `Layout::overview` (regions and weighted bundles) for the whole-map view.
-- Measurements against §6 are in `docs/port/weight.md`, "The desktop app".
+- Measurements against §6 are in `docs/port/weight/2026-11-13-desktop-app.md`.
 - M1 steps 1.1 (Library), 1.2 (overview: head, strip, Tiles, List and pane, density, the stopped page) and 1.4 (Grid)
   are built on branch `app-m1-overview`, read-only (a switch or a verb says it comes with M2). Their view models are
   in `doze-desk` (`library`, `overview`), held field for field to Go's view JSON (`crates/doze-desk/tests/pages`):
@@ -163,7 +163,7 @@ This plan covers four things:
 - **GPUI spike.** `~/Code/doze-dev/doze-gpui-spike`: about 2,700 lines of Rust, using `gpui-pre` 0.3.12 and `gpui-component` 0.9.1.
 - **Component library sources.** The registry sources of gpui-component 0.9.1, gpui-base 0.9.1 and gpui-pre 0.3.12.
 - **doze-rs.** Read at `origin/main` `996c30b5`:
-  - `README.md`, `docs/port/**`, `modules/{PLAN,compat,protocol}.md`, `names/PLAN.md`, `weight.md`;
+  - `README.md`, `docs/port/**`, `modules/{PLAN,compat,protocol}.md`, `names/PLAN.md`, `weight.md`, `weight/`;
   - the `cli-design` branch's `docs/port/cli/proposal.md`.
 - **Memory notes.** The desktop app and GPUI spike notes, and the owner's bar for the console experience: overlays, not pages; gentle motion; "stunning". That last note also says the boards are the floor, not the ceiling.
 
@@ -755,7 +755,7 @@ boards (11 of them, on real doze-map output), the call made and built:
   { transition: stroke .2s }`); the pointer's card lights over 120 ms easing out, its calls fading in as the last
   card's fade out; a region's frame and pill light with its card; a focus view fades in; zoom (buttons, keys), the arrow
   keys walking off the edge, Fit, find and regions all ease the camera (180 / 280 ms). Reduced motion: none of it, and
-  no frame is asked for. Go frames vs ours: `scratchpad/goframes/` in the PR description; frame times in weight.md.
+  no frame is asked for. Go frames vs ours: `scratchpad/goframes/` in the PR description; frame times in docs/port/weight/2026-11-13-desktop-app.md.
 - **Region zoom-in, lite** (idea C without its cost): double-click a frame (or click its pill, or its breadcrumb) and
   the camera flies to fit it. **Not built, by decision**: a separate per-region layout (level 2) and the collapsed
   region boxes (level 1) of boards 2–3 and 9. At 150 services the whole map at fit already reads by region, so they add
@@ -824,8 +824,8 @@ These are measured by `xtask app-bench` (a port of deskbench) on a macOS CI runn
 | CPU, window open, static | — | ~0 % | **≤ 0.3 %** |
 | Frames > 16 ms while scrolling 100k log lines | — | — | **0** in a 5 s scroll |
 | 100k log lines held | — | — | **≤ 25 MB** |
-| App binary (macOS arm64, stripped, fonts included) | Go binary + webview assets | 12 MB | **≤ 20 MB** ceiling for `doze-app` (owner, 2026-11-15: it carries the GUI, the full CLI and the daemon; CI line 17,491,000 B since the app runs its stacks' daemons, 2026-11-19, weight.md) |
-| Crate count | — | — | recorded in `weight.md`; gpui pulls in a few hundred crates, so the app gets **its own** limit line and does not move the kafka/aws gates |
+| App binary (macOS arm64, stripped, fonts included) | Go binary + webview assets | 12 MB | **≤ 20 MB** ceiling for `doze-app` (owner, 2026-11-15: it carries the GUI, the full CLI and the daemon; CI line 17,491,000 B since the app runs its stacks' daemons, 2026-11-19, docs/port/weight/2026-11-19-app-next.md) |
+| Crate count | — | — | recorded in `docs/port/weight/`; gpui pulls in a few hundred crates, so the app gets **its own** limit line and does not move the kafka/aws gates |
 
 The 216 MB redraw peak is the OS compositor floor (a bare Metal view costs 168 MB), so the rules are:
 - coalesce updates;
@@ -905,7 +905,7 @@ M4 items can move earlier when the owner wants a showpiece; the log viewer is th
 
 ## 8. Risks
 
-- **gpui-pre is a pre-release fork-rename of Zed's gpui.** It is pinned with `=`, and gpui-component pins it exactly. Upgrades are planned events. The first, gpui-pre 0.3.12 to 0.3.16 with gpui-component 0.9.1 to 0.13.0 (2026-12-11), is written up in docs/port/weight.md and the vendored crates' PATCHES.md.
+- **gpui-pre is a pre-release fork-rename of Zed's gpui.** It is pinned with `=`, and gpui-component pins it exactly. Upgrades are planned events. The first, gpui-pre 0.3.12 to 0.3.16 with gpui-component 0.9.1 to 0.13.0 (2026-12-11), is written up in docs/port/weight/2026-12-11-gpui-016.md and the vendored crates' PATCHES.md.
   - Mitigation: keep GPUI use behind `doze-app` only, and keep the brain GPUI-free.
 - **No WebView**: the kafka/aws/temporal web consoles (Go: an iframe tab). See Q1.
 - **The `unsafe` rule**: tray, Dock badge and URL events need objc2. This plan puts them in `doze-os` (already the one exempt crate, D11). The alternative, the `tray-icon` crate, needs no exemption but runs its own event-loop assumptions and adds weight. Q4.
@@ -931,7 +931,7 @@ M4 items can move earlier when the owner wants a showpiece; the log viewer is th
    **Decided in M3 (2026-11-13, agent, for the owner to confirm): the system's `curl`.** Measured on a small binary (opt "s", fat LTO,
    stripped): `ureq` 3 with rustls and the platform verifier +0.93 MB and +32 crates; `minreq` with rustls +0.58 MB and +13 crates;
    `curl` 0 bytes, 0 crates. curl ships with macOS and Windows 10+ and nearly every Linux desktop; with none, About says it could not
-   reach GitHub. When the Rust CLI has `doze version --check`, the app can ask it instead (docs/port/weight.md).
+   reach GitHub. When the Rust CLI has `doze version --check`, the app can ask it instead (docs/port/weight/2026-11-14-one-http-stack.md).
 7. **Q7: Recent notices as a popover** instead of a page (the overlay rule), and the Grid view: is it still wanted? It is tagged "new" on the boards.
 8. **Q8: boards for the beyond items.** Should the beyond items get boards first (the log viewer's search and selection, the inspector sheet, the Sankey, the doze.hcl viewer and diff, the tray quick look)? The memory rule says boards are grounded first. Recommendation: draw them during M1, and build them in M4.
 9. **Q9: Linux timing.** Does Linux ship with the macOS release, or after it (as the Go app decided)?
@@ -951,7 +951,7 @@ M4 items can move earlier when the owner wants a showpiece; the log viewer is th
 - Tooling:
   - `xtask` subcommands `app-shots`, `app-bench`, `themes`;
   - `xtask/weight-limits.txt`, with an app line;
-  - `docs/port/weight.md`, with the reason.
+  - a new entry in `docs/port/weight/`, with the reason.
 - Reference sources (Go, `origin/main`):
   - `internal/desk/**`
   - `internal/control/{types,server,client}.go`

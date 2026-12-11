@@ -3,8 +3,8 @@
 //! background. An answer is kept six hours, or until a check is forced.
 //!
 //! The request itself is the app's to make, through doze's one HTTP client (`doze_cli::http`, the system's `curl` in the
-//! app: docs/port/weight.md, "One HTTP stack"); this module only reads the answer. No `curl`, or no network, reads as
-//! "could not reach GitHub".
+//! app: docs/port/weight/2026-11-14-one-http-stack.md); this module only reads the answer. No `curl`, or no
+//! network, reads as "could not reach GitHub".
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 

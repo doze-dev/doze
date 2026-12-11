@@ -87,6 +87,11 @@ describe("what runs", () => {
     expect(ran(p)).toEqual([]);
   });
 
+  test("a weight log entry plans as the weight doc does: nothing", () => {
+    expect(ran(plan(["docs/port/weight/2026-12-11-gpui-016.md"]))).toEqual(ran(plan(["docs/port/weight.md"])));
+    expect(ran(plan(["docs/port/weight/2026-12-11-gpui-016.md"]))).toEqual([]);
+  });
+
   test("a file no rule places runs everything", () => {
     const p = plan(["newthing/x.txt"]);
     expect(p.full).toBe(true);

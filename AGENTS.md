@@ -84,8 +84,8 @@ a Mac, `DOZE_SKIP_MAC=1 git push` bypasses it, and the nightly run is the first 
   300).
 - Production code does not panic: `unwrap`, `expect`, indexing, `panic!`, `todo!` and `dbg!` are denied by clippy
   outside tests, `unsafe` is forbidden, and functions stay under 70 lines (`Cargo.toml` lints, `clippy.toml`).
-- Weight is a feature. The line in `xtask/weight-limits.txt` moves only with a written reason in
-  `docs/port/weight.md`.
+- Weight is a feature. The line in `xtask/weight-limits.txt` moves only with a new entry in
+  `docs/port/weight/`.
 - A parser marked `// fuzz:parser <target>` needs `crates/<crate>/fuzz/fuzz_targets/<target>.rs`
   (`cargo xtask fuzz-check`).
 - `bun tools/ci-plan/guard.ts` and `bun test tools/ci-plan` must pass. A crate that reads a file outside its own
@@ -127,5 +127,6 @@ queue, and `all-green` is the one required check. Never merge red.
 - `docs/port/core/PLAN.md`, `docs/port/core/behaviours/`: the CLI and daemon, and the behaviours they are held to.
 - `docs/port/modules/PLAN.md`, `protocol.md`, `sdk.md`: the module protocol and the SDK.
 - `docs/port/app/PLAN.md`, `docs/port/names/PLAN.md`, `docs/port/cli/proposal.md`: the app, names, the CLI's design.
-- `docs/port/core/RELEASE.md`: releases; `docs/port/weight.md`: every weight number and why it moved.
+- `docs/port/core/RELEASE.md`: releases; `docs/port/weight.md`: how weight is measured; `docs/port/weight/`: every
+  weight number and why it moved, one file per change.
 - `tools/ci-plan/README.md`: CI's plan and its rules; `docs/port/ci-health.md`: each job and what it guards.

@@ -1,5 +1,5 @@
 //! A window draws only what someone could see change. While frames keep coming, even one a second, the GPU driver
-//! keeps about 150 MB for the process (docs/port/weight.md, "the idle window"): a dozing row's countdown read again
+//! keeps about 150 MB for the process (docs/port/weight/2026-11-14-idle-window.md): a dozing row's countdown read again
 //! every second held an open, untouched window at 225 MB. So a window in use counts down to the second; one on screen
 //! but untouched writes its words to the minute and draws when they change; a hidden one draws nothing. These run the
 //! app's time and the hub's clock on together, so a countdown counts down here as it does on screen, and the fixture

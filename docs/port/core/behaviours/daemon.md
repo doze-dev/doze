@@ -232,7 +232,7 @@ kafka modules built from this branch), `DOZE_ZONE_INGRESS_TLS` moved for the nam
 | `TestMariaDBConverge` | fail | not run | the test declares `version = 11`; the Rust mariadb module serves 11.4, 11.8, 12.2 (M1's, not the daemon's) |
 | `TestFerretConvergeAndSeed`, `TestTemporalNamespace` | skip | not run | no `mongosh`, no `temporal` CLI on this Mac |
 
-Wake latency and weight: docs/port/weight.md, "D2".
+Wake latency and weight: docs/port/weight/2026-11-19-core-d2.md.
 
 Open after D2:
 - *Fixed 2026-11-30:* a module's own `wire.release` callback counted by name, so a hand-off that outlived a remove and a re-add of the

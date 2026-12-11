@@ -27,7 +27,7 @@ pub fn zone(tz: Option<&str>) -> TimeZone {
 /// `15:04:05` in `zone`; `--:--:--` for a time that is not one.
 ///
 /// The time of day is the floored second plus the zone's offset, written by hand: jiff's `strftime` was about 20 KB of
-/// `doze` for three fields (docs/port/weight.md, "Headroom for doze").
+/// `doze` for three fields (docs/port/weight/2026-11-26-doze-trim.md).
 pub fn wall(t: &Timestamp, zone: &TimeZone) -> String {
     let Some((n, ts)) = t
         .unix_nanos()
