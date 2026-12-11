@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use gpui::{Entity, TestAppContext, VisualTestContext, WindowVisibility, point, px};
 
-use super::tests::window;
+use super::tests::{settle, window};
 use super::{RENDERS, Root, attention};
 use crate::source::Source;
 
@@ -46,10 +46,10 @@ fn settled<'a>(
     name: &str,
 ) -> (Source, Entity<Root>, &'a mut VisualTestContext) {
     let (src, root, vcx) = window(cx, name);
+    // Every script played and taken in, the page read again, and the hub's clock held: what the test's time does
+    // next is all that moves.
+    settle(&src, &root, vcx);
     pass(&src, vcx, 2_000);
-    // Every script played and taken in, so what the test's time does next is all that moves.
-    src.played();
-    step(&src, vcx, 0);
     (src, root, vcx)
 }
 

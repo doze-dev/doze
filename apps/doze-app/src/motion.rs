@@ -8,7 +8,6 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use gpui::{Animation, AnimationExt as _, AnyElement, Hsla, IntoElement, Styled, px};
@@ -26,21 +25,23 @@ pub(crate) fn ease_out(x: f32) -> f32 {
 /// Go's colour transitions (`.btn`, `.tile`, `.lrow`, `.si`, `.bell`, `.stab`): 120 ms ease-out.
 pub(crate) const COLOUR: Duration = Duration::from_millis(120);
 
-static REDUCED: AtomicBool = AtomicBool::new(false);
+thread_local! {
+    /// Per thread, as [`STILL`] is: the window renders on the main thread, and each test thread keeps its own. One for
+    /// the whole process let a test's window in use turn a glanced window's motion back on in the middle of its frame,
+    /// and its stale banner came in with an entrance: two frames where one was due (2026-12-12).
+    static REDUCED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Per thread: the window renders on the main thread, and each test thread keeps its own.
+    static STILL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
 
-/// Says, once a frame, whether the system asks to reduce motion.
+/// Says, once a frame, whether the system asks to reduce motion (or the window is only glanced at).
 pub(crate) fn set_reduced(reduced: bool) {
-    REDUCED.store(reduced, Ordering::Relaxed);
+    REDUCED.with(|r| r.set(reduced));
 }
 
 /// Whether keyframe animations are off.
 pub(crate) fn reduced() -> bool {
-    REDUCED.load(Ordering::Relaxed)
-}
-
-thread_local! {
-    /// Per thread: the window renders on the main thread, and each test thread keeps its own.
-    static STILL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    REDUCED.with(std::cell::Cell::get)
 }
 
 /// Says, once a frame, whether the window is only glanced at (`shell::attention`): then a colour or a knob that moves

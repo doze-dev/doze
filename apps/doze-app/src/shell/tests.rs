@@ -67,6 +67,15 @@ pub(super) fn window_from(
     (src, root, vcx)
 }
 
+/// Waits for the window's stack to settle ([`Source::settled`]: metered, its scripts played, the hub's clock held),
+/// then has the window read it again, as the app's next batch would (a test has none): what came after the window's
+/// first read, and the wakes that follow from it (the daemon going quiet), are the page's before the test's time moves.
+pub(super) fn settle(src: &Source, root: &Entity<Root>, vcx: &mut VisualTestContext) {
+    assert!(src.settled(), "the fixture stack never settled");
+    vcx.update(|_, cx| root.update(cx, |r, cx| r.keep_time(cx)));
+    vcx.run_until_parked();
+}
+
 /// What is open over the page.
 pub(super) fn over(root: &Entity<Root>, vcx: &mut VisualTestContext) -> &'static str {
     vcx.update(|_, cx| match &root.read(cx).overlay {

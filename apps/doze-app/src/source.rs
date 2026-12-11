@@ -186,27 +186,44 @@ impl Source {
         true
     }
 
-    /// Waits (a few seconds of the wall clock at most) until the fixture daemon has played every stream's script and
-    /// the hub has taken its last frame. The script plays in the wall clock's time and a test's runs on ahead: on a
-    /// slow machine the script's tail reached the hub in the middle of a test's ten seconds, and a daemon meant to have
-    /// gone quiet two seconds before had spoken a moment ago (CI, 2026-12-11).
+    /// Waits (a few seconds of the wall clock at most) until the stack is settled: metered (the window's meters
+    /// subscription taken up by the stack's thread, and its stream's first meters in, so the daemon is playing to it),
+    /// every stream's script played by the fixture daemon, and its last frame taken in by the hub. Then holds the hub's clock at that frame, so from here it moves with the test's time
+    /// alone; whether it settled.
+    ///
+    /// A window opened on a fixture reads it at once, and on a loaded machine that read raced the stack (CI and local
+    /// runs, 2026-12-11/12): the hub not yet metered, so no wake was set for the daemon going quiet; or the script's
+    /// tail not yet in, so the page changed under a test that counted its frames; and the hub's clock ran on with the
+    /// wall clock, which a test's time does not follow. A test has no batches to read the window again (the app's
+    /// `app::take`), so it reads it once this returns (`shell::tests::settle`).
     #[cfg(all(test, feature = "capture"))]
-    pub(crate) fn played(&self) {
+    pub(crate) fn settled(&self) -> bool {
         let (Some(fx), Some(key)) = (&self._fixture, &self.first) else {
-            return;
+            return false;
         };
         let last = || self.hub.stack(key).and_then(|s| s.link.last_frame);
+        let metered = || {
+            self.hub
+                .stack(key)
+                .is_some_and(|s| s.metered && !s.series.is_empty())
+        };
         let start = std::time::Instant::now();
         let (mut seen, mut since) = (last(), std::time::Instant::now());
-        while start.elapsed() < Duration::from_secs(5) {
+        while start.elapsed() < Duration::from_secs(10) {
             std::thread::sleep(Duration::from_millis(5));
             let now = last();
             if now != seen {
                 (seen, since) = (now, std::time::Instant::now());
-            } else if fx.played() && since.elapsed() >= Duration::from_millis(100) {
-                return;
+            } else if metered()
+                && fx.played()
+                && since.elapsed() >= Duration::from_millis(100)
+                && let Some(at) = now
+            {
+                fx.hold(at);
+                return true;
             }
         }
+        false
     }
 
     /// One second of a live stack from the fixture daemon (`Fixture::live`), waiting (a moment of the wall clock at
