@@ -58,9 +58,9 @@ fn draw(vcx: &mut VisualTestContext) {
 }
 
 fn centre(vcx: &mut VisualTestContext, selector: &'static str) -> gpui::Point<gpui::Pixels> {
-    vcx.debug_bounds(selector)
-        .unwrap_or_else(|| panic!("{selector} is not drawn"))
-        .center()
+    let b = vcx.debug_bounds(selector);
+    assert!(b.is_some(), "{selector} is not drawn");
+    b.unwrap().center()
 }
 
 /// The key 5 opens the tab, which shows doze.hcl as written, every line of it, in the list.
