@@ -11,7 +11,7 @@ gpui-pre-macos has no change of its own beyond the manifest; it is vendored only
 ## History
 
 - 0.3.12 (zed@d2a4fb6), vendored 2026-11-15.
-- 0.3.16 (zed@344bcda), 2026-12-11, with gpui-component 0.13.0, which pins it. §1 applied again unchanged: upstream's
+- 0.3.16 (zed@344bcda), 2026-12-11, with gpui-component 0.13.0, which pins it. §5 was added the same day, in its own change. §1 applied again unchanged: upstream's
   `decode_gif_image` and `decode_webp_image` are the same code as in 0.3.12, and still the only users of the dropped
   codecs.
 
@@ -70,3 +70,30 @@ its winding sign. No other code changes.
 ## 4. Lints
 
 None changed: `vendor/` is outside the workspace.
+
+## 5. SVG text is opt-in (`Cargo.toml`, `src/svg_renderer.rs`, since 0.3.16)
+
+Upstream builds resvg with `text`, `system-fonts` and `memmap-fonts`, so every SVG can draw `<text>` with a system or
+bundled font. That brings a font database, a shaper and a font reader (in 0.49: fontdb, harfrust, skrifa, read-fonts,
+and ttf-parser for upstream's emoji fallback), hard-coded in `[dependencies.resvg]`, which a dependant cannot turn off.
+
+What the app draws as SVG: its icons and the bat mark (`apps/doze-app/assets`, and the inline icons in
+`apps/doze-app/src/assets.rs`); none has a `<text>` element (`rg "<text" apps/doze-app` finds only a doc comment in
+`driver.rs`). gpui-component 0.13's charts measure labels with GPUI's own text system
+(`gpui_base::plot::label::measure_text_width`), not with the SVG renderer.
+
+The patch adds a feature, `svg-text`, off by default, that turns on resvg's three text features and `ttf-parser`. With
+it off:
+- `SvgRenderer::new` builds usvg's default options, with no font resolver: an SVG's `<text>` parses and draws nothing;
+- `SvgRenderer::measure_text_width` keeps its signature and returns `Ok(0.0)`; nothing the app links calls it;
+- upstream's font code (the font database, the fallback cache, the emoji fallback, the bundled and generic fonts) is
+  unchanged behind `#[cfg(feature = "svg-text")]`; upstream's `new` is `usvg_options` under that feature, word for
+  word. The in-file tests, which read fonts the vendored copy leaves out, compile only with it.
+
+With `svg-text` on, the code is upstream's: `cargo check -p doze-app --features gpui/svg-text` builds without a warning.
+
+**Measured**: docs/port/weight.md, "SVG without text".
+
+**Upgrading gpui-pre**: re-apply the manifest change and the attributes (`rg "svg-text" src/svg_renderer.rs` lists
+them), and check that the app's SVGs still have no text and that gpui-component still measures labels with GPUI's text
+system.
