@@ -5,6 +5,8 @@ use super::state::{EngineState, Reach};
 use doze_containers_client::control::{ContainerPhase, ContainerView, EngineView, VmPhase};
 use serde_json::{Value, json};
 
+pub mod long_log;
+
 /// The fixtures' "now": 11 October 2026, 14:04:40 UTC, the moment the app's fixture clock starts from, so a shot
 /// reads `up 41m` as a test does.
 pub const NOW: u64 = 1_791_727_480_000;
@@ -402,6 +404,7 @@ fn shelf() -> EngineState {
 #[must_use]
 pub fn log(name: &str) -> Vec<String> {
     let lines: &[&str] = match name {
+        "blog-api-1" => return long_log::lines(),
         "blog-db-1" => &[
             "2026-10-11T08:45:02.118000000Z database system is ready to accept connections",
             "2026-10-11T09:40:44.502000000Z checkpoint complete",

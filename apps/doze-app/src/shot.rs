@@ -73,8 +73,7 @@ pub(crate) fn run(s: Shot) -> ExitCode {
             .detach();
             let keep = source.clone();
             cx.spawn(async move |cx: &mut AsyncApp| {
-                let _keep = keep;
-                take(cx, h, &s).await;
+                take(cx, h, &s, &keep).await;
                 cx.update(|cx| cx.quit());
             })
             .detach();
@@ -99,7 +98,7 @@ async fn pause(cx: &mut AsyncApp, ms: u64) {
 }
 
 /// Waits for the stack and the first fit, sets the scene up, renders, saves.
-async fn take(cx: &mut AsyncApp, h: WindowHandle<Root>, s: &Shot) {
+async fn take(cx: &mut AsyncApp, h: WindowHandle<Root>, s: &Shot, src: &crate::source::Source) {
     let start = Instant::now();
     loop {
         let ready = h.update(cx, |root, window, cx| {
@@ -116,6 +115,12 @@ async fn take(cx: &mut AsyncApp, h: WindowHandle<Root>, s: &Shot) {
     pause(cx, 300).await;
     let _ = h.update(cx, |root, window, cx| map_stage(root, window, cx, s));
     if matches!(s.screen, Screen::Instance | Screen::Logs) {
+        // A long log for the instance the shot selects (`--lines`), printed once the stack's page watches its logs.
+        if let Some(inst) = s.select.as_deref().filter(|_| s.lines > 0) {
+            for i in 0..s.lines {
+                src.push(&crate::logbench::line_of(inst, i));
+            }
+        }
         // The meters and the logs stream once a page watches them.
         pause(cx, 1500).await;
         let _ = h.update(cx, |root, window, cx| inside(root, window, cx, s));
@@ -124,7 +129,8 @@ async fn take(cx: &mut AsyncApp, h: WindowHandle<Root>, s: &Shot) {
     // Let the entrance motion finish (280 ms at most), the CLI's answers land, and the cache refine.
     pause(cx, 700).await;
     let _ = h.update(cx, |root, window, cx| {
-        crate::shotover::stage(root, window, cx, s)
+        crate::shotover::stage(root, window, cx, s);
+        logs_at(root, cx, s);
     });
     pause(cx, 500).await;
     let _ = h.update(cx, |root, _, cx| {
@@ -345,6 +351,29 @@ fn inside(root: &mut Root, window: &mut gpui::Window, cx: &mut gpui::Context<Roo
     l.update(cx, |l, cx| {
         l.stage(s.level, s.filter.as_deref(), s.find_mode, window, cx)
     });
+}
+
+/// `--at 0,N` on a log (an instance's, All logs, a container's Logs tab): line N at the top, the end out of view.
+fn logs_at(root: &mut Root, cx: &mut gpui::Context<Root>, s: &Shot) {
+    let Some((_, y)) = s.at else { return };
+    let row = y.max(0.) as usize;
+    if let Some(l) = root.inside_logs(cx) {
+        l.update(cx, |l, cx| {
+            l.follow = false;
+            l.scroll
+                .scroll_to_item_strict(row, gpui::ScrollStrategy::Top);
+            cx.notify();
+        });
+    }
+    if s.screen == Screen::Containers {
+        root.containers.update(cx, |c, cx| {
+            c.logs.list.scroll_to(gpui::ListOffset {
+                item_ix: row,
+                offset_in_item: px(0.),
+            });
+            cx.notify();
+        });
+    }
 }
 
 /// The Containers tab at the page the shot names: `--tab images|volumes|engine`, or a container's page

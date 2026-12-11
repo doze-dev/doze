@@ -74,6 +74,7 @@ pub(crate) fn toolbar(
         .px(px(28.))
         .pt(px(if v.mode == LogsMode::All { 0. } else { 12. }))
         .pb(px(12.))
+        .debug_selector(|| super::tail::TOOLBAR.to_owned())
         .child(filter)
         .child(levels);
     if let Some(runs) = runs_seg(t, v, cx) {
@@ -270,31 +271,13 @@ fn counts(t: &Tokens, v: &LogsView) -> impl IntoElement {
     )))
 }
 
-/// The dock: the lines, and the cap line under them.
+/// The dock: the lines, and the cap line under them (the same one a container's log has, [`super::tail`]).
 pub(crate) fn dock(t: &Tokens, v: &mut LogsView, cx: &mut Context<LogsView>) -> impl IntoElement {
-    let cap = div()
-        .flex()
-        .flex_none()
-        .items_center()
-        .gap(px(10.))
-        .h(px(32.))
-        .px(px(12.))
-        .border_t_1()
-        .border_color(t.line)
-        .text_size(px(ty::SM))
-        .text_color(t.dim)
-        .child(text(if v.follow {
-            "▼ following · new lines appear at the end"
-        } else {
-            "paused · scrolled away from the end"
-        }))
-        .child(div().flex_1())
-        .when(!v.follow, |d| {
-            d.child(
-                crate::instance::ui::copy_link(t, "follow-again", "Follow again")
-                    .on_click(cx.listener(|v, _, _, cx| v.set_follow(true, cx))),
-            )
-        });
+    let cap = super::tail::cap(
+        t,
+        (v.follow, true),
+        cx.listener(|v, _, _, cx| v.set_follow(true, cx)),
+    );
     div()
         .flex()
         .flex_col()

@@ -116,9 +116,8 @@ pub(crate) struct ContainersView {
     pub(crate) log: Option<(String, Result<Vec<String>, String>)>,
     /// Containers to remove once the Undo bar has gone, and which round of it this is.
     pub(crate) pending: Option<(u64, Vec<String>)>,
-    /// The Logs tab's find box (made when the tab first shows) and its level filter.
-    pub(crate) log_find: Option<gpui::Entity<gpui_component::input::InputState>>,
-    pub(crate) log_level: doze_desk::containers::logs::Level,
+    /// The Logs tab's find box (made when the tab first shows), its level filter and its lines.
+    pub(crate) logs: logs::LogPane,
     /// The open container's live tiles and the peaks they are said against.
     pub(crate) live: Vec<doze_desk::containers::live::Tile>,
     peaks: doze_desk::containers::live::Peaks,
@@ -155,8 +154,7 @@ impl ContainersView {
             running: None,
             log: None,
             pending: None,
-            log_find: None,
-            log_level: doze_desk::containers::logs::Level::All,
+            logs: logs::LogPane::default(),
             live: Vec::new(),
             peaks: doze_desk::containers::live::Peaks::default(),
             vitals: doze_desk::containers::vitals::of(&EngineState::default(), 0),
@@ -370,8 +368,10 @@ impl ContainersView {
 
 impl Render for ContainersView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if self.tab == PageTab::Logs && self.open.is_some() {
-            self.ensure_find(window, cx);
+        // On a container's Logs tab only the lines scroll (in their card), never the page.
+        let logs_tab = self.tab == PageTab::Logs && self.open.is_some();
+        if logs_tab {
+            self.ready_logs(window, cx);
         }
         let listing = matches!(self.shown, Shown::List(_)) && self.open.is_none();
         let paged = match &self.shown {
@@ -424,7 +424,7 @@ impl Render for ContainersView {
                             .flex_col()
                             .flex_1()
                             .min_h_0()
-                            .overflow_y_scroll()
+                            .when(!logs_tab, |d| d.overflow_y_scroll())
                             .px(px(32.))
                             .py(px(24.))
                             .gap(px(14.))
