@@ -113,6 +113,24 @@ a few runs fill the table and every later PostgreSQL fails to start. Found with 
 paths now stop the started processes the way the module declared (30 s grace) before returning the error. A test that
 panics while its instance runs still kills on drop.
 
+## kvrocks stopped as it started (2026-12-11)
+
+`modules` failed three times in a day, and once on 2026-12-08 (arm64, run 48056245955), on a kvrocks acceptance test
+(`a_bare_block_answers_without_a_password`, `a_store_that_sleeps_wakes_with_every_namespace_intact`): kvrocks 2.16.0
+got the test's SIGTERM 0.4 to 2 ms after its socket accepted, never exited, and was killed at the end of the grace.
+The SIGTERM was the test's own graceful stop; the fault was that doze had called kvrocks ready too early. kvrocks
+listens in its constructor and serves on its first worker before `Server::Start` has started the others, and upstream
+loses a stop in that window: the signal handler logs and locks while the main thread may be holding the logger (a
+local run hung with no "Signal received" line at all), a worker whose event loop has not run yet clears the
+loop-break it was sent (libevent resets it when the loop starts), and the task runner refuses to start once asked to
+stop ("Task runner is expected to stop before starting"). None of the recent engine changes (#305, #307, #311) is
+involved.
+
+The kvrocks module's readiness check is now its own program (`__ready`, src/ready.rs): ready once `INFO` shows
+`used_memory_startup` set (Start is done) and every `worker_cpu_time` entry above zero (each worker thread has run).
+This was a product bug, not only a test one: a script that runs `doze up` and then `doze down` straight away could
+leave kvrocks hung for its 30 s grace and then killed.
+
 ## Open items
 
 | item | owner | evidence |

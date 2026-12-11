@@ -15,6 +15,8 @@ workspace = true
 doze-module = { path = "../doze-module" }
 doze-os = { path = "../doze-os" }
 doze-resp = { path = "../doze-resp" }
+# The readiness command (src/ready.rs) runs on a runtime of its own.
+tokio = { version = "1.54", features = ["rt"] }
 
 [dev-dependencies]
 doze-module-test = { path = "../doze-module-test" }
