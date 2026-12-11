@@ -167,22 +167,21 @@ fn asked(acts: gpui::Entity<Acts>, ev: &ActsEvent, cx: &mut App) {
         // The window raised it and hears it itself; the focus stays where the person left it.
         return;
     }
-    let Some(h) = crate::app::open(cx) else {
-        return;
-    };
-    // From the menu bar or a notification, the window shows the stack's page and asks there, open already or not (Go
-    // `AskUp` then `open(dir)`).
-    if let Some(k) = key {
-        let _ = h.update(cx, |root, window, cx| {
-            root.show_key_under_ask(k, window, cx)
-        });
-    }
-    if had {
-        return;
-    }
-    // The window is new: its root hears acting from now on, so it is told again.
     let ev = ev.clone();
-    acts.update(cx, |_, cx| cx.emit(ev));
+    crate::app::with_window(cx, move |h, cx| {
+        // From the menu bar or a notification, the window shows the stack's page and asks there, open already or not
+        // (Go `AskUp` then `open(dir)`).
+        if let Some(k) = key {
+            let _ = h.update(cx, |root, window, cx| {
+                root.show_key_under_ask(k, window, cx)
+            });
+        }
+        if had {
+            return;
+        }
+        // The window is new: its root hears acting from now on, so it is told again.
+        acts.update(cx, |_, cx| cx.emit(ev));
+    });
 }
 
 /// The hub moved: what to say outside, the list while no window builds it, and the menu.

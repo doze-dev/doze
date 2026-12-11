@@ -55,24 +55,25 @@ pub(crate) fn run(s: Shot) -> ExitCode {
             };
             let first = source.first.clone();
             let facts = source.facts.clone();
-            let Ok(h) = cx.open_window(crate::app::options(bounds, true), |window, cx| {
-                cx.new(|cx| Root::new(hub.clone(), first, facts.clone(), window, cx))
-            }) else {
-                eprintln!("doze-app shot: no window");
-                cx.quit();
-                return;
-            };
-            crate::handsoff::after_open(h.into(), cx);
-            let pumped = hub.clone();
-            cx.spawn(async move |cx: &mut AsyncApp| {
-                // The window hears the hub's batches, as the app's pump has it.
-                while let Ok(batch) = pumped.updates().recv().await {
-                    let _ = h.update(cx, |root, _, cx| root.apply(&batch, cx));
-                }
-            })
-            .detach();
+            let root_hub = hub.clone();
+            let made = cx.open_window(crate::app::options(bounds, true), move |window, cx| {
+                cx.new(|cx| Root::new(root_hub, first, facts, window, cx))
+            });
             let keep = source.clone();
             cx.spawn(async move |cx: &mut AsyncApp| {
+                let Ok(h) = made.await else {
+                    eprintln!("doze-app shot: no window");
+                    cx.update(|cx| cx.quit());
+                    return;
+                };
+                cx.update(|cx| crate::handsoff::after_open(h.into(), cx));
+                cx.spawn(async move |cx: &mut AsyncApp| {
+                    // The window hears the hub's batches, as the app's pump has it.
+                    while let Ok(batch) = hub.updates().recv().await {
+                        let _ = h.update(cx, |root, _, cx| root.apply(&batch, cx));
+                    }
+                })
+                .detach();
                 take(cx, h, &s, &keep).await;
                 cx.update(|cx| cx.quit());
             })

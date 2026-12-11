@@ -1,11 +1,26 @@
-# Patches to gpui-pre-apple 0.3.12
+# Patches to gpui-pre-apple 0.3.16
 
-This is `gpui-pre-apple` 0.3.12 from crates.io (Zed's `gpui_apple`, the gpui-pre snapshot of zed@d2a4fb6), vendored,
+This is `gpui-pre-apple` 0.3.16 from crates.io (Zed's `gpui_apple`, the gpui-pre snapshot of zed@344bcda), vendored,
 with the changes below, marked `PATCH` in the source. Only the desktop app (`apps/doze-app`) links it; the root
-`Cargo.toml` points `[patch.crates-io]` here. The GPUI spike (`~/Code/doze-dev/doze-gpui-spike`) carried the same
-change; its other edits there (`SPIKE_*` environment knobs for measuring) are not kept.
+`Cargo.toml` points `[patch.crates-io]` here.
 
-## 1. No MSAA for paths (`src/metal_renderer.rs`, `PATH_SAMPLE_COUNT`)
+## Upgrades
+
+- 0.3.12 (zed@d2a4fb6): §1 to §7 below.
+- **0.3.16 (zed@344bcda), 2026-12-11**, with gpui-component 0.13.0. Kept and applied again: §2 (font smoothing; the
+  rasteriser and `glyph_dilation_for_color` are unchanged upstream), §3 (the frame count, in `MetalRenderer::draw`,
+  which still commits one frame per drawable), §5 (PNG only). **Dropped, because upstream no longer has what they
+  patched**: §1 and §6 (upstream draws paths without MSAA and without any path texture now; zed #66809), and §7
+  (upstream replaced `CAMetalDisplayLink` with one `CADisplayLink` per window, kept and paused when idle; zed
+  #67486, #67878). Each section says what took its place and what was measured. The numbers are in
+  docs/port/weight.md, "gpui-pre 0.3.16 and gpui-component 0.13.0".
+
+## 1. No MSAA for paths (dropped in 0.3.16)
+
+**0.3.16**: no longer needed. Upstream now bins each path's monotone curves into tiles and computes coverage in the
+fragment shader (`path_tiles`, zed #66809): no multisampling and no intermediate texture at all; the only window-sized
+extra is a depth texture, `Memoryless` on Apple GPUs (no backing store). The Map's curves are now antialiased
+analytically, on 1× displays as well; the shots compared draw the same lines, slightly smoother. What 0.3.12 had:
 
 Upstream rasterises paths (the Map's curves and arrowheads, every `PathBuilder` shape) into a 4-sample intermediate
 texture the size of the window, kept for as long as anything draws a path. One sample drops that texture's extra
@@ -61,7 +76,10 @@ None changed: `vendor/` is excluded from the workspace, so its own `[lints]` tab
 The same change as `vendor/gpui-pre/PATCHES.md` §1: `[dependencies.image]` lists `png` only. gpui-pre-apple has no code
 that uses another format.
 
-## 6. The path texture's pages go back between frames (`src/metal_renderer.rs`: `path_frames`, `render_frame`)
+## 6. The path texture's pages go back between frames (dropped in 0.3.16)
+
+**0.3.16**: no longer needed: there is no path texture (§1). Measured with the same bench on the fixture (release-app,
+2026-12-11): the window open and idle 75 MB before, 70 MB after; closed 38 MB before, 35 MB after. What 0.3.12 had:
 
 Upstream keeps the window-sized path intermediate texture (2560 × 1602 BGRA on a 1280 × 800 window at 2×, 16 MB,
 private storage) resident from the first frame that draws a path for as long as the window lives. A page that draws
@@ -79,7 +97,14 @@ Measured (release-app, `doze-app bench --screen service --select api --on-top` o
 2026-11-21): the idle service page 98 MB settled before, 84 MB after (Owned physical footprint (unmapped) (graphics):
 22 MB → 6 MB).
 
-## 7. A display link gives back its drawable before it ends (`src/display_link.rs`: `Drop for MetalFrameSource`)
+## 7. A display link gives back its drawable before it ends (dropped in 0.3.16)
+
+**0.3.16**: no longer needed. Upstream replaced `CAMetalDisplayLink` with `CADisplayLink` (zed #67486): the link only
+paces frames, the renderer takes a drawable from the layer and presents it at once, so a link never holds one. Each
+window keeps one link for its life, paused when a tick neither drew nor asked for another frame, and rebuilt only when
+the window moves to another display (#67878). `doze-app bench --fixture market --on-top --churn` (release-app,
+2026-12-11): every step held **2** drawables (32 MB; 44 MB maximised) against 3 or 4 (32 to 67 MB) with 0.3.12 and
+this patch; after ten rounds 74 MB against 91 MB. What 0.3.12 had:
 
 On macOS 14+ each window draws through a `CAMetalDisplayLink`. gpui-pre-macos invalidates the window's link and makes
 a new one every time it stops and starts the link: the window covered and shown, minimised and brought back, a

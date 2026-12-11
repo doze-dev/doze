@@ -206,11 +206,12 @@ pub(crate) async fn run(
     let opened = cx.update(|cx| {
         let on = display.and_then(|i| cx.displays().get(i).map(|d| d.id()));
         let bounds = gpui::Bounds::centered(on, gpui::size(gpui::px(1280.), gpui::px(800.)), cx);
-        cx.open_window(crate::app::options(bounds, true), |window, cx| {
-            cx.new(|cx| Root::new(hub.clone(), first.clone(), facts.clone(), window, cx))
+        let root_hub = hub.clone();
+        cx.open_window(crate::app::options(bounds, true), move |window, cx| {
+            cx.new(|cx| Root::new(root_hub, first, facts, window, cx))
         })
     });
-    let Ok(h) = opened else { return };
+    let Ok(h) = opened.await else { return };
     cx.update(|cx| crate::handsoff::after_open(h.into(), cx));
     if on_top {
         println!("on_top {}", doze_os::ui::float_over());

@@ -11,7 +11,8 @@ default-members = ["crates/*", "xtask"]
 exclude = ["vendor"]
 
 [patch.crates-io]
-# GPUI's macOS renderer without MSAA for paths (vendor/gpui-pre-apple/PATCHES.md). Only the app links it.
+# GPUI's macOS renderer without font smoothing, with a count of frames drawn, PNG only
+# (vendor/gpui-pre-apple/PATCHES.md). Only the app links it.
 gpui-pre-apple = { path = "vendor/gpui-pre-apple" }
 # GPUI with the image crate built for PNG only (vendor/gpui-pre/PATCHES.md): the app ships PNG and SVG, never decodes
 # the other formats upstream turns on. Only the app links these.

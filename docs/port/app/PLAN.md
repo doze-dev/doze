@@ -905,7 +905,7 @@ M4 items can move earlier when the owner wants a showpiece; the log viewer is th
 
 ## 8. Risks
 
-- **gpui-pre is a pre-release fork-rename of Zed's gpui.** It is pinned with `=`, and gpui-component pins it exactly. Upgrades are planned events.
+- **gpui-pre is a pre-release fork-rename of Zed's gpui.** It is pinned with `=`, and gpui-component pins it exactly. Upgrades are planned events. The first, gpui-pre 0.3.12 to 0.3.16 with gpui-component 0.9.1 to 0.13.0 (2026-12-11), is written up in docs/port/weight.md and the vendored crates' PATCHES.md.
   - Mitigation: keep GPUI use behind `doze-app` only, and keep the brain GPUI-free.
 - **No WebView**: the kafka/aws/temporal web consoles (Go: an iframe tab). See Q1.
 - **The `unsafe` rule**: tray, Dock badge and URL events need objc2. This plan puts them in `doze-os` (already the one exempt crate, D11). The alternative, the `tray-icon` crate, needs no exemption but runs its own event-loop assumptions and adds weight. Q4.

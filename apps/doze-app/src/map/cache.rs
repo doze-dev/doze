@@ -10,11 +10,11 @@ use std::ops::Range;
 use std::time::{Duration, Instant};
 
 use doze_map::{Layout, Overview, Path as MapPath, Rect, Role, Seg};
-use gpui::{Bounds, PathBuilder, Pixels, Point, point, px, size};
+use gpui::{PathBuilder, Pixels, Point, point, px};
 
 use super::DETAIL_ZOOM;
 
-pub(crate) type GPath = gpui::Path<Pixels>;
+pub(crate) type GPath = gpui::Path;
 
 /// Tessellation a frame may spend on pieces it could draw scaled from another level.
 /// A call's line, map pixels wide (Go `.map .edge { stroke-width: 1.6 }`).
@@ -341,10 +341,12 @@ pub(crate) fn build(path: &MapPath, lv: f32, width: f32, head: f64) -> Vec<GPath
         return out;
     }
     let w = width * lv;
-    let opts = gpui::StrokeOptions::default()
-        .with_line_width(w)
-        .with_line_cap(lyon::tessellation::LineCap::Round)
-        .with_line_join(lyon::tessellation::LineJoin::Round);
+    let opts = gpui::StrokeOptions {
+        line_width: w,
+        line_cap: gpui::LineCap::Round,
+        line_join: gpui::LineJoin::Round,
+        ..Default::default()
+    };
     let mut b = PathBuilder::stroke(px(w)).with_style(gpui::PathStyle::Stroke(opts));
     for s in &path.segs {
         match *s {
@@ -377,14 +379,5 @@ pub(crate) fn build(path: &MapPath, lv: f32, width: f32, head: f64) -> Vec<GPath
 
 /// A cached path moved to the screen: scaled from its level to the zoom, then offset.
 pub(crate) fn place(p: &GPath, s: f32, o: Point<Pixels>) -> GPath {
-    let mut q = p.clone();
-    let tr = |v: Point<Pixels>| point(px(f32::from(v.x) * s) + o.x, px(f32::from(v.y) * s) + o.y);
-    for v in &mut q.vertices {
-        v.xy_position = tr(v.xy_position);
-    }
-    q.bounds = Bounds {
-        origin: tr(q.bounds.origin),
-        size: size(q.bounds.size.width * s, q.bounds.size.height * s),
-    };
-    q
+    p.scaled_and_moved(s, o)
 }
