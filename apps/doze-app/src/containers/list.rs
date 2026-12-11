@@ -375,7 +375,9 @@ fn day_one(t: &Tokens, v: &ContainersView, cx: &mut Context<ContainersView>) -> 
         Btn::Plain,
         Some(Box::new(move |_, _, cx| {
             crate::outward::copy(cx, FIRST_COMMAND);
-            copy.update(cx, |v, cx| v.say("copied the command to the clipboard", cx));
+            copy.update(cx, |v, cx| {
+                v.say(doze_containers_view::home::COPIED_COMMAND, cx)
+            });
         })),
     );
     let docker = btn(

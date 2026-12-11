@@ -150,7 +150,11 @@ fn run(weak: &Weak<Shared>, socket: &Path) {
                 state.lost();
                 wait = REDIAL;
             } else if state.reach != Reach::Lost {
-                state.reach = Reach::NoEngine;
+                state.reach = if socket.exists() {
+                    Reach::Stopped
+                } else {
+                    Reach::NoEngine
+                };
             }
             if state.reach != before {
                 tell(&shared);

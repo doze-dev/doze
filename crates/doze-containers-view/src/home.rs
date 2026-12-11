@@ -298,6 +298,66 @@ pub fn day_one(engine: Option<&EngineView>) -> String {
     format!("Any image, with nothing else to install. {cost}")
 }
 
+/// The image Home's invitation runs. It is named after itself: a container run without `--name` gets a made-up
+/// one (`happy_kare`), and the invitation promises the address it will have.
+pub const INVITE_IMAGE: &str = "nginx";
+
+/// Home's invitation while no container exists, before the command it offers and the address that gets.
+pub const INVITE: &str = "None yet. Run any image and it gets a name:";
+
+/// Said at the foot when a command was copied (Home's invitation, the Containers screen's day-one card).
+pub const COPIED_COMMAND: &str = "copied the command to the clipboard";
+
+/// Said at the foot when Set up was pressed: the engine's job is being installed, as at the app's start.
+pub const SETTING_UP: &str = "setting the engine up for this Doze home";
+
+/// The engine's state (Home's header, the Containers screen's corner) while nothing answers and there is no socket: no
+/// engine is set up for this Doze home.
+pub const NOT_SET_UP: &str = "not set up";
+/// The engine's state while it is set up and its daemon is not running (which costs nothing).
+pub const NOT_RUNNING: &str = "not running";
+/// Beside [`NOT_RUNNING`], and under the Containers screen's corner: what starts it.
+pub const STARTS_ON_RUN: &str = "starts when a container is run";
+
+/// The command Home's invitation offers to copy, through `inv`'s front door: `doze containers run --name nginx nginx`.
+#[must_use]
+pub fn invite_command(inv: &Invocation) -> String {
+    inv.cmd(&format!("run --name {INVITE_IMAGE} {INVITE_IMAGE}"))
+}
+
+/// The address [`invite_command`]'s container will have, as the listing will show it (`nginx.containers.doze`):
+/// [`address::of`] over the container it makes. `fronted`: a doze program holds the front door here.
+#[must_use]
+pub fn invite_address(fronted: bool) -> Option<String> {
+    let c = ContainerView {
+        id: String::new(),
+        name: INVITE_IMAGE.to_owned(),
+        image: INVITE_IMAGE.to_owned(),
+        image_digest: format!("sha256:{}", "0".repeat(64)).parse().ok()?,
+        phase: ContainerPhase::Created,
+        exit_code: None,
+        oom: None,
+        health: None,
+        stack: None,
+        hostname: Some(crate::names::own(INVITE_IMAGE)),
+        names: Vec::new(),
+        created_ms: 0,
+        started_ms: None,
+        request: doze_runspec::ContainerRequest::default(),
+        sleep: doze_containers_proto::control::Sleep::Default,
+        slept_at_ms: None,
+        last_memory_bytes: None,
+        wakes: 0,
+        memory_bytes: None,
+        last_wake: None,
+        idle_since_ms: None,
+        connections: None,
+        waking_for: None,
+        stopped_by: None,
+    };
+    address::of(&c, fronted).map(|a| a.shown)
+}
+
 #[cfg(test)]
 #[path = "home_tests.rs"]
 mod tests;

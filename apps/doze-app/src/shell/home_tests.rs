@@ -96,3 +96,65 @@ fn the_arrow_keys_reach_homes_containers_and_enter_opens_one(cx: &mut TestAppCon
     assert_eq!(screen, Screen::Containers);
     assert_eq!(open.as_deref(), Some("blog-api-1"));
 }
+
+fn said(root: &Entity<Root>, vcx: &mut VisualTestContext) -> Vec<String> {
+    vcx.update(|_, cx| {
+        root.read(cx)
+            .acts
+            .read(cx)
+            .notices
+            .recent()
+            .map(|n| n.text.clone())
+            .collect()
+    })
+}
+
+fn click(vcx: &mut VisualTestContext, selector: &'static str) {
+    let at = vcx.debug_bounds(selector).unwrap().center();
+    vcx.simulate_click(at, gpui::Modifiers::default());
+    vcx.run_until_parked();
+}
+
+/// With no container, the section's one row is the invitation: Copy puts the command on the clipboard and says so
+/// at the foot, and Open (where All N would be) opens the Containers tab. Its card is a header and a row high, as
+/// with one container.
+#[gpui::test]
+fn the_invitations_copy_takes_the_command_and_open_opens_the_tab(cx: &mut TestAppContext) {
+    use doze_containers_view::home::{COPIED_COMMAND, INVITE_IMAGE, invite_command};
+    let (_src, root, vcx) = window_with(cx, "market", Some("day-one"));
+    vcx.update(|window, cx| root.update(cx, |r, cx| r.go(Screen::Library, window, cx)));
+    let (_, card, _) = laid_out(vcx, (1280., 800.));
+    let row = vcx.debug_bounds("home-invite").unwrap();
+    assert!(
+        (f32::from(card.size.height) - f32::from(row.size.height) * 2.).abs() < 12.,
+        "the card is {:?} high, the row {:?}",
+        card.size.height,
+        row.size.height
+    );
+    click(vcx, "glance-copy");
+    let command = invite_command(&doze_containers_view::Invocation::DOZE);
+    assert!(command.ends_with(INVITE_IMAGE));
+    let copied = vcx.update(|_, cx| cx.read_from_clipboard().and_then(|c| c.text()));
+    assert_eq!(copied.as_deref(), Some(command.as_str()));
+    assert!(said(&root, vcx).iter().any(|s| s == COPIED_COMMAND));
+    click(vcx, "glance-all");
+    let screen = vcx.update(|_, cx| root.read(cx).screen.clone());
+    assert_eq!(screen, Screen::Containers);
+}
+
+/// No engine set up: the header offers Set up (on a Mac) in place of All N, and the invitation still shows.
+#[gpui::test]
+fn no_engine_offers_set_up_and_still_invites(cx: &mut TestAppContext) {
+    let (_src, root, vcx) = window_with(cx, "market", Some("no-engine"));
+    vcx.update(|window, cx| root.update(cx, |r, cx| r.go(Screen::Library, window, cx)));
+    laid_out(vcx, (1280., 800.));
+    assert!(vcx.debug_bounds("home-invite").is_some());
+    assert!(vcx.debug_bounds("glance-set-up").is_some());
+    assert!(vcx.debug_bounds("glance-all").is_none());
+    click(vcx, "glance-set-up");
+    assert!(
+        said(&root, vcx)
+            .iter()
+            .any(|s| s == doze_containers_view::home::SETTING_UP)
+    );
+}

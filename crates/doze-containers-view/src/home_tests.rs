@@ -192,3 +192,28 @@ fn an_unused_side_is_one_quiet_line_that_says_what_the_engine_costs() {
         "dzc run --rm -p 8080:80 nginx"
     );
 }
+
+/// The invitation's address is what the listing will show for the container its command makes: the name it asks
+/// for, alone (a web server), with or without the front door held.
+#[test]
+fn the_invitation_promises_the_address_the_listing_will_show() {
+    assert_eq!(
+        invite_command(&Invocation::DOZE),
+        "doze containers run --name nginx nginx"
+    );
+    assert_eq!(
+        invite_command(&Invocation::dzc()),
+        "dzc run --name nginx nginx"
+    );
+    for fronted in [true, false] {
+        assert_eq!(
+            invite_address(fronted).as_deref(),
+            Some("nginx.containers.doze"),
+            "fronted {fronted}"
+        );
+    }
+    assert_eq!(
+        crate::names::own("happy_kare"),
+        "happy-kare.containers.doze"
+    );
+}

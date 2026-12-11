@@ -111,11 +111,36 @@ fn a_pull_is_said_while_it_runs_and_for_a_moment_after() {
 
 #[test]
 fn no_engine_says_so_and_counts_nothing() {
-    let e = EngineState::default();
-    let v = of(&e, NOW);
-    assert_eq!(v.state, "not running");
-    assert!(v.meters.is_empty());
-    assert_eq!(counts(&e), "");
+    use crate::containers::Reach;
+    // (reach, state, note)
+    let table = [
+        (
+            Reach::Unknown,
+            "not running",
+            "starts when a container is run",
+        ),
+        (Reach::NoEngine, "not set up", ""),
+        (
+            Reach::Stopped,
+            "not running",
+            "starts when a container is run",
+        ),
+        (Reach::Lost, "not running", "starts when a container is run"),
+    ];
+    for (reach, state, note) in table {
+        let e = EngineState {
+            reach,
+            ..EngineState::default()
+        };
+        let v = of(&e, NOW);
+        assert_eq!(
+            (v.state.as_str(), v.note.as_str()),
+            (state, note),
+            "{reach:?}"
+        );
+        assert!(v.meters.is_empty());
+        assert_eq!(counts(&e), "");
+    }
 }
 
 #[test]

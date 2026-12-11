@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 use super::*;
-use crate::containers::fixtures::{NOW, day, evening};
+use crate::containers::fixtures::{NOW, absent, awake_empty, day, day_one, evening};
 
 fn engine(g: Glance) -> (Vitals, bool, usize, Vec<GlanceRow>) {
     match g {
@@ -9,8 +9,124 @@ fn engine(g: Glance) -> (Vitals, bool, usize, Vec<GlanceRow>) {
             asleep,
             all,
             rows,
+            ..
         } => (pulse, asleep, all, rows),
-        Glance::Invite(s) => panic!("an invitation: {s}"),
+        Glance::Absent { state, .. } => panic!("no engine: {state}"),
+    }
+}
+
+/// What the section says, flat, for the table: the header's state, its note, what it offers (`All N`, `Open`,
+/// `Set up`), how many rows, and the invitation's command and address when it shows.
+type Said = (
+    String,
+    &'static str,
+    String,
+    usize,
+    Option<(String, String)>,
+);
+
+fn said(g: &Glance) -> Said {
+    let inv = |i: &Invite| {
+        assert_eq!(i.words, "None yet. Run any image and it gets a name:");
+        (i.command.clone(), i.address.clone())
+    };
+    match g {
+        Glance::Absent {
+            state,
+            note,
+            offer,
+            invite,
+        } => (
+            format!("engine {state}"),
+            note,
+            match offer {
+                Offer::SetUp => "Set up".to_owned(),
+                Offer::Open => "Open".to_owned(),
+            },
+            0,
+            Some(inv(invite)),
+        ),
+        Glance::Engine {
+            pulse,
+            all,
+            rows,
+            invite,
+            ..
+        } => (
+            format!("engine {}", pulse.state),
+            "",
+            if *all == 0 {
+                "Open".to_owned()
+            } else {
+                format!("All {all}")
+            },
+            rows.len(),
+            invite.as_ref().map(inv),
+        ),
+    }
+}
+
+/// The section in each state of the engine, as a table: no engine set up, set up and not running, asleep with no
+/// container, awake with no container, and with containers. Every empty state shows the one invitation (so the
+/// section keeps a row's height), and only an engine holding containers says `All N`.
+#[test]
+fn every_empty_state_says_why_and_invites_and_only_containers_say_all() {
+    let run = Some((
+        "doze containers run --name nginx nginx".to_owned(),
+        "nginx.containers.doze".to_owned(),
+    ));
+    let table: [(&str, EngineState, &str, &str, &str, usize, bool); 5] = [
+        (
+            "absent",
+            absent(Reach::NoEngine),
+            "engine not set up",
+            "",
+            "Set up",
+            0,
+            true,
+        ),
+        (
+            "not running",
+            absent(Reach::Stopped),
+            "engine not running",
+            "starts when a container is run",
+            "Open",
+            0,
+            true,
+        ),
+        (
+            "asleep, none",
+            day_one(),
+            "engine asleep",
+            "",
+            "Open",
+            0,
+            true,
+        ),
+        (
+            "awake, none",
+            awake_empty(),
+            "engine awake",
+            "",
+            "Open",
+            0,
+            true,
+        ),
+        (
+            "containers",
+            day(),
+            "engine awake",
+            "",
+            "All 5",
+            SHOWN,
+            false,
+        ),
+    ];
+    for (case, e, state, note, offer, rows, invited) in table {
+        let (s, n, o, r, i) = said(&glance(&e, NOW));
+        assert!(s.starts_with(state), "{case}: {s}");
+        assert_eq!((n, o.as_str(), r), (note, offer, rows), "{case}");
+        assert_eq!(i, if invited { run.clone() } else { None }, "{case}");
     }
 }
 
@@ -35,10 +151,10 @@ fn an_asleep_engine_still_shows_its_containers_and_no_engine_is_an_invitation() 
     assert!(pulse.state.starts_with("asleep"), "{}", pulse.state);
     assert_eq!(all, rows.len());
     assert!(!rows.is_empty());
-    match glance(&EngineState::default(), NOW) {
-        Glance::Invite(s) => assert!(s.starts_with("Any image"), "{s}"),
-        Glance::Engine { .. } => panic!("no engine, yet an engine section"),
-    }
+    assert!(matches!(
+        glance(&EngineState::default(), NOW),
+        Glance::Absent { .. }
+    ));
 }
 
 fn r(name: &str, awake: bool) -> GlanceRow {

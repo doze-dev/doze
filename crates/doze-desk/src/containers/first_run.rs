@@ -114,6 +114,11 @@ fn engine(e: &EngineState) -> Step {
             State::Failed,
             "no containers engine runs on this Mac; Doze does not install one yet",
         ),
+        (Reach::Stopped, _) => step(
+            title,
+            State::Failed,
+            "it is set up and not running; it starts when a container is run",
+        ),
         (Reach::Lost, _) => step(title, State::Failed, "it answered, then stopped answering"),
     }
 }
