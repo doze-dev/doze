@@ -104,6 +104,30 @@ impl Machine {
         fx
     }
 
+    /// Start `boot` of `name` could not begin: something outside doze it needs is missing (`msg`: what, and the fix;
+    /// [`crate::Planner::blocked`]). It is failed with that, never braked: nothing ran, so it is not one more failure
+    /// in its streak. The journal says it once while the words stay the same. A cancelled start is cancelled.
+    pub fn boot_blocked(&mut self, name: &str, boot: u64, msg: &str, now: Now) -> Vec<Effect> {
+        if !self.current_boot(name, boot) {
+            return Vec::new();
+        }
+        if self.ctl(name).cancel_boot {
+            return self.boot_cancelled(name, boot, now);
+        }
+        let c = self.ctl(name);
+        c.boot = None;
+        let held = std::mem::take(&mut c.held);
+        for h in &held {
+            self.table.release(h, now);
+        }
+        let mut fx = Vec::new();
+        if self.table.blocked(name, msg, now) {
+            fx.push(Effect::Journal(Event::new(Kind::Failed, name).detail(msg)));
+        }
+        fx.extend(self.shutdown_next());
+        fx
+    }
+
     /// Start `boot`'s processes run, as unit `generation` (returned). `false`, with a `StopUnit` effect, when the start
     /// was cancelled meanwhile (a stop, `off`, the shutdown): the unit is stopped at once and the start fails.
     pub fn register(

@@ -195,6 +195,28 @@ pub fn not_installed() -> Problem {
     )
 }
 
+/// The engine was uninstalled on purpose (on the day `on`): what every command that needs it says, with the one fix.
+/// Nothing sets it up again by itself meanwhile, so the fix is the person's.
+#[must_use]
+pub fn uninstalled(on: &str, inv: &Invocation) -> Problem {
+    Problem::new(
+        codes::ENGINE_DOWN,
+        format!("the engine is uninstalled (you removed it on {on})"),
+    )
+    .note("nothing sets it up again by itself: not Doze at its start, not dzc, not a stack's container")
+    .fix(inv.cmd("install"))
+}
+
+/// `uninstall` again, with the engine already uninstalled on purpose (on the day `on`): nothing to do.
+#[must_use]
+pub fn already_uninstalled(on: &str, inv: &Invocation) -> Problem {
+    Problem::new(
+        codes::NOTHING_TO_DO,
+        format!("the containers engine is already uninstalled (you removed it on {on})"),
+    )
+    .note(format!("{} puts it back", inv.cmd("install")))
+}
+
 /// `uninstall` done on a Mac.
 #[must_use]
 pub fn removed(data: &str, deleted: bool, others: &[String], inv: &Invocation) -> String {
@@ -206,9 +228,11 @@ pub fn removed(data: &str, deleted: bool, others: &[String], inv: &Invocation) -
             inv.cmd("uninstall --delete-data")
         )
     };
-    for other in others {
+    if !others.is_empty() {
         said.push_str(&format!(
-            "; {other} is installed here too and sets the engine up again when it next starts"
+            "; it stays uninstalled for {} too, until {}",
+            others.join(" and "),
+            inv.cmd("install")
         ));
     }
     said
@@ -302,7 +326,8 @@ mod tests {
         let both = removed("/d", false, &["Doze".to_owned()], &Invocation::dzc());
         assert!(
             both.contains("dzc uninstall --delete-data")
-                && both.contains("Doze is installed here too")
+                && both.contains("it stays uninstalled for Doze too, until dzc install"),
+            "{both}"
         );
     }
 }

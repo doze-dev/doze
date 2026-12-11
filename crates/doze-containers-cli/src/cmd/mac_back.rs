@@ -108,15 +108,20 @@ pub(crate) fn dry_run(
 }
 
 /// `uninstall` on a Mac: the containers that run are stopped (asked first), the job goes from launchd and its file
-/// with it, the Docker link, and the engine's copies; the data stays unless `--delete-data`.
+/// with it, the Docker link, and the engine's copies; the data stays unless `--delete-data`. The install record is
+/// left holding only the note that it was uninstalled on purpose, so nothing sets it up again by itself (the app's
+/// start, `dzc`'s first run) until `install`. Twice is the same as once: the second says so and keeps the first's day.
 pub(crate) fn uninstall(x: &mut Run<'_, '_>, a: &UninstallEngine) -> Outcome {
     let m = Mac::of(x)?;
     let state = State::read(&m.engines);
     let job = m.job(&m.in_use().map_or_else(|| m.engines.join("none"), |s| s.dir));
     let now = observe(x, &m, &job);
     let steps = plan::remove(&job, m.uid, &m.user_home, now);
-    if steps.is_empty() && !m.engines.exists() {
-        return Err(words::not_installed());
+    if steps.is_empty() && !has_copies(&m.engines) {
+        return Err(match &state.uninstalled {
+            Some(gone) => words::already_uninstalled(&day(gone.at_ms), x.inv),
+            None => words::not_installed(),
+        });
     }
     let place = Place::of(x.io);
     let data = place.data.display().to_string();
@@ -149,24 +154,13 @@ pub(crate) fn uninstall(x: &mut Run<'_, '_>, a: &UninstallEngine) -> Outcome {
     }
     apply(x, &steps)?;
     let _ = std::fs::remove_dir_all(&m.engines);
+    leave_note(x, &m.engines)?;
     if a.delete_data {
         for dir in [&place.data, &x.io.home.join("containers").join("logs")] {
             let _ = std::fs::remove_dir_all(dir);
         }
     }
-    let others: Vec<String> = state
-        .doors
-        .iter()
-        .filter(|d| d.program != x.inv.program() && d.set.join(set::MANIFEST).is_file())
-        .map(|d| {
-            if d.program == "dzc" {
-                "doze-containers (dzc)".to_owned()
-            } else {
-                "Doze".to_owned()
-            }
-        })
-        .collect();
-    let mut said = words::removed(&data, a.delete_data, &others, x.inv);
+    let mut said = words::removed(&data, a.delete_data, &others(&state, x), x.inv);
     if super::default::record_path(&x.io.home).exists() {
         said.push_str(&format!(
             "; /var/run/docker.sock still points at it: {}",
@@ -180,15 +174,56 @@ pub(crate) fn uninstall(x: &mut Run<'_, '_>, a: &UninstallEngine) -> Outcome {
     ))
 }
 
+/// The install record left holding only the note that the engine was uninstalled on purpose: when, and by which
+/// front door.
+fn leave_note(x: &Run<'_, '_>, engines: &std::path::Path) -> Result<(), Problem> {
+    let by = if x.inv.standalone() { "dzc" } else { "doze" };
+    let note = State {
+        uninstalled: Some(set::Gone {
+            at_ms: x.now_ms(),
+            by: by.to_owned(),
+        }),
+        ..State::default()
+    };
+    note.write(engines)
+        .map_err(|why| Problem::new(doze_containers_view::problem::codes::ENGINE_MACHINE, why))
+}
+
+/// The other front doors that installed the engine and still carry a set: they leave it uninstalled too.
+fn others(state: &State, x: &Run<'_, '_>) -> Vec<String> {
+    state
+        .doors
+        .iter()
+        .filter(|d| d.program != x.inv.program() && d.set.join(set::MANIFEST).is_file())
+        .map(|d| {
+            if d.program == "dzc" {
+                "doze-containers (dzc)".to_owned()
+            } else {
+                "Doze".to_owned()
+            }
+        })
+        .collect()
+}
+
+/// Whether any engine copy (a folder) is under `engines`: the install record and its lock alone are none.
+fn has_copies(engines: &std::path::Path) -> bool {
+    std::fs::read_dir(engines).is_ok_and(|d| d.flatten().any(|e| e.path().is_dir()))
+}
+
+/// A day, as the note says it (`2026-12-11`).
+pub(crate) fn day(ms: u64) -> String {
+    doze_containers_client::uninstalled::day(ms)
+}
+
 /// `doctor`'s row for the launchd job on a Mac: loaded, its file the one its copy wants, a copy waiting. None when
 /// nothing of it is installed: the engine's own row then says whether an engine answers, and its fix is `install`.
 pub(crate) fn job_row(x: &Run<'_, '_>) -> Option<doze_containers_view::doctor::Check> {
     use doze_containers_view::activation::{Job, doctor_row};
     let job = match Mac::of(x) {
-        Err(_) if !set::engines(&x.io.home).exists() => Job::Missing,
+        Err(_) if !has_copies(&set::engines(&x.io.home)) => Job::Missing,
         Err(_) => Job::Stale,
         Ok(m) => match m.in_use() {
-            None if !m.engines.exists() => Job::Missing,
+            None if !has_copies(&m.engines) => Job::Missing,
             None => Job::Stale,
             Some(used) => {
                 let job = m.job(&used.dir);

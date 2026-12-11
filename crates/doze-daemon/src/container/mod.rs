@@ -47,6 +47,8 @@ pub struct ContainerPlanner {
     want: Want,
     /// The engine's control socket.
     socket: PathBuf,
+    /// doze's home, where the engine's install record says whether it was uninstalled on purpose.
+    home: PathBuf,
     /// This program, which runs the container's process.
     program: PathBuf,
     /// What [`engine::ensure`] found or made, once it has.
@@ -60,6 +62,7 @@ impl ContainerPlanner {
         Some(Self {
             want: Want::new(cfg, i, c),
             socket: engine::socket(std::path::Path::new(&cfg.home)),
+            home: PathBuf::from(&cfg.home),
             program,
             ready: Arc::new(Mutex::new(None)),
         })
@@ -76,9 +79,28 @@ impl ContainerPlanner {
         if let Some(p) = held.as_ref() {
             return Ok(p.clone());
         }
+        if let Some(why) = self.uninstalled() {
+            return Err(why);
+        }
         let p = engine::ensure(&self.socket, &self.want)?;
         *held = Some(p.clone());
         Ok(p)
+    }
+
+    /// While the containers engine is uninstalled on purpose (`doze containers uninstall`, `dzc uninstall`): why it
+    /// cannot start, and the fix. Nothing is asked of the engine then (there is none to ask).
+    pub fn uninstalled(&self) -> Option<String> {
+        let gone = doze_containers_client::uninstalled::read(&self.home)?;
+        let fix = "`doze containers install` puts it back";
+        Some(match self.want.port {
+            Some(_) => format!("{}: {fix}", gone.said()),
+            // Nothing wakes one without a port: it starts again when asked.
+            None => format!(
+                "{}: {fix}, then `doze restart {}`",
+                gone.said(),
+                self.want.block
+            ),
+        })
     }
 
     fn planned(&self, p: &engine::Prepared) -> Planned {
@@ -128,11 +150,17 @@ impl ContainerPlanner {
 }
 
 impl Planner for ContainerPlanner {
+    /// The containers engine uninstalled on purpose blocks it: failed with why, never counted as a failure in a row.
+    fn blocked(&self) -> Option<String> {
+        self.uninstalled()
+    }
+
     fn plan<'a>(&'a self, _ctx: &'a PlanCtx) -> BoxFuture<'a, Result<Planned, String>> {
         Box::pin(async move {
             let me = ContainerPlanner {
                 want: self.want.clone(),
                 socket: self.socket.clone(),
+                home: self.home.clone(),
                 program: self.program.clone(),
                 ready: self.ready.clone(),
             };

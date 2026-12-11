@@ -68,8 +68,28 @@ pub(crate) fn program() -> Option<PathBuf> {
     Some(linked(&exe).unwrap_or(exe))
 }
 
+/// At the app's start: [`install_engine`], unless the engine under the doze home was uninstalled on purpose
+/// (`doze containers uninstall`, `dzc uninstall`): then nothing is installed, and the app's log says why, once. A
+/// fresh machine (no note) is still set up silently, and a present engine still upgraded.
+pub(crate) fn install_engine_at_start() {
+    let home = doze_os::home::doze_home().ok();
+    match home.as_deref().and_then(doze_desk::containers::uninstalled) {
+        Some(gone) => eprintln!("{}", left_uninstalled(&gone)),
+        None => install_engine(),
+    }
+}
+
+/// The app log's line when the start leaves the engine uninstalled.
+fn left_uninstalled(gone: &doze_desk::containers::Uninstalled) -> String {
+    format!(
+        "doze-app: {} through {}; not set up at the app's start (Set up or `doze containers install` puts it back)",
+        gone.said(),
+        if gone.by == "dzc" { "dzc" } else { "doze" }
+    )
+}
+
 /// The containers engine's launchd job, installed at the app's start (owner, D6, 2026-12-04: silently, at first
-/// launch; Docker's defaults stay behind consent): `doze -q containers install` run by the app's own CLI on a thread of
+/// launch; Docker's defaults stay behind consent) and by Set up: `doze -q containers install` run by the app's own CLI on a thread of
 /// its own, so the window never waits for it. Already installed, it reads two files and asks launchd once; a newer
 /// engine in this bundle is switched to when no container runs (doze-containers-cli's `mac.rs`). A failure is
 /// written to the app's log, never shown: `doze containers doctor` says what is wrong and the fix.
@@ -106,7 +126,21 @@ fn linked(exe: &Path) -> Option<PathBuf> {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_cli, linked};
+    use super::{is_cli, left_uninstalled, linked};
+
+    /// Uninstalled on purpose, the start says so in the log and names the way back.
+    #[test]
+    fn a_start_after_an_uninstall_says_why_it_left_the_engine_alone() {
+        let gone = doze_desk::containers::Uninstalled {
+            at_ms: 1_796_947_200_000,
+            by: "dzc".into(),
+        };
+        assert_eq!(
+            left_uninstalled(&gone),
+            "doze-app: the containers engine is uninstalled (removed on 2026-12-11) through dzc; not set up at the \
+             app's start (Set up or `doze containers install` puts it back)"
+        );
+    }
     use std::ffi::OsString;
 
     fn line(words: &[&str]) -> Vec<OsString> {

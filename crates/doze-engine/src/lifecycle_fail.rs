@@ -23,6 +23,9 @@ pub enum AfterFail {
     Braked { max: u32 },
 }
 
+/// After a blocked start, how long an automatic wake is answered with the reason before the next one looks again.
+pub const BLOCKED_RECHECK: Duration = Duration::from_secs(5);
+
 /// The words that end a braked instance's first line: what doze stopped doing and what lets it go.
 pub const BRAKED: &str = "doze stopped trying; restart it once that is fixed";
 
@@ -111,6 +114,19 @@ impl Table {
             attempt,
             max,
         }
+    }
+
+    /// A start that could not begin: something outside doze it needs is missing (`msg` says what, and the fix). It is
+    /// failed with `msg`, but nothing ran, so nothing is looping: it is not one more in the streak (no count, no brake),
+    /// and an automatic wake within [`BLOCKED_RECHECK`] is answered with the reason before the next one looks again.
+    /// Whether the words are new since it last ran (the journal says them once).
+    pub fn blocked(&mut self, name: &str, msg: &str, now: Now) -> bool {
+        self.mark_failed(name, msg);
+        let s = self.slot(name);
+        s.retry_after = Some(now.mono + BLOCKED_RECHECK);
+        let new = s.blocked.as_deref() != Some(msg);
+        s.blocked = Some(msg.to_owned());
+        new
     }
 
     /// Why an automatic wake of `name` is refused now, if it is: braked, or still waiting out a failed start's backoff.

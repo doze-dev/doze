@@ -1,0 +1,165 @@
+//! `uninstall` that sticks, as a state table: each place the engine can be in (a fresh machine, installed,
+//! uninstalled on purpose, uninstalled then installed again, uninstalled with its data) against the three things
+//! that used to put it back or need it: the app's start (`doze containers install` unless the note says
+//! uninstalled), a command (`dzc ps`, `doze containers ps`, `dzc`'s first run) and a stack's `up` (its container
+//! block reads the same note). Against the same stand-in for launchd as `install`.
+#![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
+
+use super::*;
+use doze_containers_client::uninstalled::{self as note, Uninstalled};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Place {
+    Fresh,
+    Installed,
+    Uninstalled,
+    Reinstalled,
+    DeletedData,
+}
+
+const PLACES: [Place; 5] = [
+    Place::Fresh,
+    Place::Installed,
+    Place::Uninstalled,
+    Place::Reinstalled,
+    Place::DeletedData,
+];
+
+/// A Mac with the engine at `place`, and the set the program carries (Doze.app's, Homebrew's libexec).
+fn at(place: Place) -> Mac {
+    let mac = Mac::new(&format!("gone-{place:?}").to_lowercase());
+    let set = mac.set("0.3.0", "aaaaaaaaaaaaaaaa");
+    *mac.stand.assets.borrow_mut() = Some(set.display().to_string());
+    let run = |inv: &Invocation, args: &[&str]| {
+        let (code, out, err) = mac.typed(inv, args);
+        assert_eq!(code, 0, "{place:?} {args:?}: {out}{err}");
+    };
+    if place != Place::Fresh {
+        run(&Invocation::doze(), &["install"]);
+    }
+    match place {
+        Place::Uninstalled => run(&Invocation::doze(), &["uninstall"]),
+        Place::Reinstalled => {
+            run(&Invocation::dzc(), &["uninstall"]);
+            run(&Invocation::dzc(), &["install"]);
+        }
+        Place::DeletedData => run(
+            &Invocation::dzc(),
+            &["-y", "uninstall", "--delete-data", "--force"],
+        ),
+        Place::Fresh | Place::Installed => {}
+    }
+    mac.calls();
+    mac
+}
+
+fn gone(mac: &Mac) -> Option<Uninstalled> {
+    note::read(&mac.home)
+}
+
+/// The app's start, as `own::install_engine_at_start` decides: installs unless the note says uninstalled.
+fn app_start(mac: &Mac) -> bool {
+    let installs = gone(mac).is_none();
+    if installs {
+        let (code, out, err) = mac.typed(&Invocation::doze(), &["-q", "install"]);
+        assert_eq!(code, 0, "{out}{err}");
+    }
+    installs
+}
+
+#[test]
+fn every_place_against_the_app_start_a_command_and_a_stack() {
+    for place in PLACES {
+        let on_purpose = matches!(place, Place::Uninstalled | Place::DeletedData);
+        let mac = at(place);
+        // A stack's container block reads this note: blocked with why, never a failure in a row.
+        assert_eq!(
+            gone(&mac).is_some(),
+            on_purpose,
+            "{place:?}: the stack's note"
+        );
+        if let Some(g) = gone(&mac) {
+            let by = if place == Place::Uninstalled {
+                "doze"
+            } else {
+                "dzc"
+            };
+            assert_eq!(g.by, by, "{place:?}");
+        }
+        // A command: one clear problem, and `install` the fix, only when it was uninstalled on purpose.
+        for inv in [Invocation::dzc(), Invocation::doze()] {
+            let (code, out, err) = mac.typed(&inv, &["ps"]);
+            let said = err.contains("the engine is uninstalled (you removed it on");
+            assert_eq!(said, on_purpose, "{place:?} {inv:?}: {code} {out}{err}");
+            if on_purpose {
+                assert_eq!(code, 10, "{err}");
+                assert!(err.contains(&format!("{} install", inv.program())), "{err}");
+                assert!(
+                    mac.plist().is_none(),
+                    "{place:?}: dzc's first run set nothing up"
+                );
+            }
+        }
+        // The app's start: it installs on a fresh machine and over a present engine, never over the note.
+        assert_eq!(app_start(&mac), !on_purpose, "{place:?}: the app's start");
+        assert_eq!(
+            mac.plist().is_some(),
+            !on_purpose,
+            "{place:?}: the job after the start"
+        );
+        assert_eq!(
+            gone(&mac).is_some(),
+            on_purpose,
+            "{place:?}: the note after the start"
+        );
+    }
+}
+
+#[test]
+fn uninstall_twice_keeps_the_first_day_and_install_twice_is_one_install() {
+    let mac = at(Place::Uninstalled);
+    let first = gone(&mac).unwrap();
+    let (code, _, err) = mac.dzc(&["uninstall"]);
+    assert_eq!(code, 1, "{err}");
+    assert!(
+        err.contains(&format!(
+            "the containers engine is already uninstalled (you removed it on {})",
+            first.day()
+        )),
+        "{err}"
+    );
+    assert!(err.contains("dzc install puts it back"), "{err}");
+    assert_eq!(gone(&mac), Some(first), "the note as the first left it");
+    assert_eq!(
+        mac.calls(),
+        Vec::<String>::new(),
+        "launchd not asked to change"
+    );
+
+    let set = mac.sets.join("0.3.0-aaaaaaaaaaaaaaaa");
+    assert_eq!(mac.install(&set).0, 0);
+    assert_eq!(gone(&mac), None, "install clears the note");
+    let (code, out, _) = mac.install(&set);
+    assert_eq!(code, 0);
+    assert!(out.contains("is installed"), "{out}");
+    assert_eq!(gone(&mac), None);
+    assert_eq!(mac.calls().len(), 1, "one bootstrap for the two installs");
+}
+
+#[test]
+fn the_record_keeps_only_the_note_and_doctor_reads_it_as_no_job() {
+    let mac = at(Place::Uninstalled);
+    assert!(mac.copies().is_empty(), "the engine's copies are gone");
+    let text = std::fs::read_to_string(note::record(&mac.home)).unwrap();
+    let v: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let keys: Vec<&String> = v.as_object().unwrap().keys().collect();
+    assert_eq!(keys, ["uninstalled"], "{text}");
+    // No set beside the program: the doctor's host rows ask no engine program.
+    *mac.stand.assets.borrow_mut() = None;
+    let (_, out, err) = mac.dzc(&["doctor", "--quick"]);
+    assert!(!out.contains("launchd job"), "no stale job row: {out}{err}");
+    assert!(
+        out.contains("uninstalled") || err.contains("uninstalled"),
+        "{out}{err}"
+    );
+}

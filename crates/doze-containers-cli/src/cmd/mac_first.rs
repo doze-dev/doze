@@ -6,7 +6,8 @@
 //! It is not done when the engine is someone else's to set up: `doze containers` (Doze.app installs the engine at
 //! its start), a run directory named by `DOZE_CONTAINERS_RUN` (an engine started elsewhere), a program with no set
 //! beside it (a build from source), an engine already installed for this home (`install` and the repair before
-//! each command look after it), a job file already there, or an engine already answering.
+//! each command look after it), a job file already there, an engine already answering, or an engine uninstalled on
+//! purpose (the note in its install record).
 
 use super::Run;
 use super::engine_set::State;
@@ -22,7 +23,9 @@ pub(crate) fn first_run(x: &Run<'_, '_>) -> Option<Result<(), String>> {
         return None;
     }
     let engines = super::engine_set::engines(&x.io.home);
-    if State::read(&engines).in_use.is_some() {
+    // Uninstalled on purpose (its note in the record): only `dzc install` puts it back.
+    let state = State::read(&engines);
+    if state.in_use.is_some() || state.uninstalled.is_some() {
         return None;
     }
     let m = Mac::of(x).ok()?;

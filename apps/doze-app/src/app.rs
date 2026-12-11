@@ -305,7 +305,7 @@ fn started(
     crate::around::start(cx, &hub, &facts);
     // The containers engine's job, for this home (not for a fixture or a scripted run, whose home is a throwaway).
     if a.from.fixture.is_none() && a.from.synth.is_none() && !crate::handsoff::on() {
-        crate::own::install_engine();
+        crate::own::install_engine_at_start();
     }
     hub.set_visible(false);
     pump(cx, hub);

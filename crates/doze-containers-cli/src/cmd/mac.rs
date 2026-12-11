@@ -312,6 +312,8 @@ pub(crate) fn install(x: &mut Run<'_, '_>, a: &InstallEngine) -> Outcome {
     if a.from.is_none() {
         state.door(x.inv.program(), &own.dir);
     }
+    // Installed again: the note that it was uninstalled on purpose goes.
+    state.uninstalled = None;
     state.write(&m.engines).map_err(|why| machine(&why))?;
     let fields = json!({"engine": own.manifest.engine, "name": own.name(), "decided": format!("{decided:?}"),
         "inUse": state.in_use, "previous": state.previous, "pending": state.pending});

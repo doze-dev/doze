@@ -73,7 +73,14 @@ impl Place {
 }
 
 /// Nothing answers at `socket`: said with what was found there and the one fix.
+/// An engine uninstalled on purpose (its note in the install record) is said as that, with `install` as the fix,
+/// unless the engine was named elsewhere (`DOZE_CONTAINERS_RUN`).
 pub(crate) fn down(x: &Run<'_, '_>, socket: &std::path::Path, why: &std::io::Error) -> Problem {
+    if x.io.var("DOZE_CONTAINERS_RUN").is_none()
+        && let Some(gone) = doze_containers_client::uninstalled::read(&x.io.home)
+    {
+        return doze_containers_view::activation::uninstalled(&gone.day(), x.inv);
+    }
     let found = if why.kind() == std::io::ErrorKind::PermissionDenied {
         Down::Denied
     } else if socket.exists() {

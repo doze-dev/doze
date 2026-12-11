@@ -87,6 +87,9 @@ struct Slot {
     /// Too many failures in a row: it stays failed, and only a person (a command, a file it watches changing, a stop)
     /// lets it start again.
     braked: bool,
+    /// The words of its last start that was blocked (something outside doze it needs is missing), until it runs:
+    /// the journal says them once.
+    blocked: Option<String>,
 }
 
 /// What a subscriber of transitions compares (Go's `instSig`): connection churn alone is not a transition.
@@ -258,6 +261,7 @@ impl Table {
         s.view.restart_max = 0;
         s.next_restart = None;
         s.retry_after = None;
+        s.blocked = None;
         if s.view.conns > 0 || s.view.always_on {
             s.view.state = State::Active;
             s.idle_since = None;
@@ -392,7 +396,7 @@ fn sig_of(v: &Instance) -> Sig {
 
 #[path = "lifecycle_fail.rs"]
 mod fail;
-pub use fail::{AfterFail, BRAKED};
+pub use fail::{AfterFail, BLOCKED_RECHECK, BRAKED};
 
 #[cfg(test)]
 #[path = "lifecycle_tests.rs"]

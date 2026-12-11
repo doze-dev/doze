@@ -4,8 +4,22 @@
 use super::prepare;
 use crate::engine::Engine;
 use crate::error::Error;
+use crate::lifecycle::Now;
 use crate::logs::RunLog;
-use crate::stack::{PlanCtx, Planned, Service};
+use crate::stack::{Kind, PlanCtx, Planned, Service};
+
+/// Start `boot` of a planned `svc` that its planner says cannot begin ([`crate::Planner::blocked`]): failed with the
+/// reason, not counted toward its brakes. `None`: it may start.
+pub(super) fn blocked(e: &Engine, svc: &Service, boot: u64) -> Option<Error> {
+    let Kind::Planned(p) = &svc.kind else {
+        return None;
+    };
+    let why = p.blocked()?;
+    tracing::info!("\"{}\" cannot start: {why}", svc.name);
+    let fx = e.update(|c| c.m.boot_blocked(&svc.name, boot, &why, Now::current()));
+    e.run(fx);
+    Some(Error::Failed(why))
+}
 
 /// The plan made and its processes started and ready: made again, planned afresh, when the port the engine chose was
 /// taken before the process could bind it. That race is the engine's, not the app's (the failed run stays in the log,
