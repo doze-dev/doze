@@ -7,11 +7,11 @@
 
 use super::Run;
 use super::verbs::{container_of, find, refused};
+use crate::Host;
 use crate::args::SleepArgs;
 use crate::out::{Done, Outcome, error};
 use crate::place::{Conn, Place};
 use crate::render::verbs::{Acted, Verbed};
-use crate::{Host, StackRefused};
 use doze_containers_client::ErrorCode;
 use doze_containers_client::control::{ContainerPhase, ContainerView, Op};
 use doze_containers_view::engine::StopVerb;
@@ -55,16 +55,10 @@ fn sleep_one(
         return Ok((acted(before, Did::WasAsleep), None));
     }
     if let Some(r) = stack::route(&before, StackVerb::Sleep) {
-        return match host.stack_verb(&r.stack, &r.block, r.verb) {
-            // As the engine keeps it now; what it was when the read fails.
-            Ok(()) => {
-                let now = find(conn, &before.name, inv).unwrap_or(before);
-                Ok((acted(now, Did::Slept), Some(r)))
-            }
-            Err(StackRefused::Down) => Err(r.down()),
-            Err(StackRefused::Unreached) => Err(r.unreached(inv)),
-            Err(StackRefused::Said(p)) => Err(p),
-        };
+        super::stacked::ask(host, &r, inv)?;
+        // As the engine keeps it now; what it was when the read fails.
+        let now = find(conn, &before.name, inv).unwrap_or(before);
+        return Ok((acted(now, Did::Slept), Some(r)));
     }
     let op = Op::ContainerSleep {
         container: before.id.clone(),
@@ -135,15 +129,7 @@ pub(crate) fn run(x: &mut Run<'_, '_>, s: &SleepArgs) -> Outcome {
 /// What was done, with a line for each stack whose daemon was asked, and the line that tells sleep from stop once
 /// something went to sleep.
 fn slept(acted: Vec<Acted>, refused: Vec<Value>, fronted: bool, routed: &[Routed]) -> Verbed {
-    let mut notes: Vec<Line> = routed
-        .iter()
-        .map(|r| {
-            Line::new().dim(format!(
-                "its stack {} put {} to sleep, as `doze sleep {}` does in its folder",
-                r.stack, r.name, r.block
-            ))
-        })
-        .collect();
+    let mut notes: Vec<Line> = routed.iter().map(super::stacked::said).collect();
     if acted.iter().any(|a| a.did == Did::Slept) {
         notes.push(Line::new().dim("asleep is not off: a connection wakes it"));
     }

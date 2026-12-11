@@ -1,0 +1,62 @@
+# `stop` and `start` of a container a doze stack owns ask the stack's daemon, as `doze off <block>` and `doze on <block>`
+# then `doze wake <block>` do in its folder (tests/fixtures/daemon/post.ndjson), never the engine behind the stack's
+# back: the engine's script has no container.stop or container.start to answer. `dzc` alone reaches no stack: it sends
+# nothing and says what to type. With doze not running the stack it is refused, exit 7 (containers-verbs.txt).
+@ unix
+@ engine offon-stack
+@ daemon post
+@ now 2026-12-04T09:00:00Z
+@ tty
+@ no-json
+
+$ doze containers stop post-mail
+exit 0
+stdout:
+|   ○ post-mail turned off
+stderr:
+|   its stack post turned post-mail off, as `doze off mail` does in its folder
+tty exit 0
+tty stdout:
+|   ⟨2m○⟨0m post-mail ⟨2mturned off⟨0m
+tty stderr:
+|   ⟨2mits stack post turned post-mail off, as `doze off mail` does in its folder⟨0m
+tty spawned:
+| __refresh --latest
+
+$ doze containers start post-mail
+exit 0
+stdout:
+|   ● post-mail woke
+stderr:
+|   its stack post turned post-mail on, as `doze on mail` does in its folder
+|   its stack post woke post-mail, as `doze wake mail` does in its folder
+tty exit 0
+tty stdout:
+|   ⟨32m●⟨0m post-mail ⟨2mwoke⟨0m
+tty stderr:
+|   ⟨2mits stack post turned post-mail on, as `doze on mail` does in its folder⟨0m
+|   ⟨2mits stack post woke post-mail, as `doze wake mail` does in its folder⟨0m
+
+$ dzc stop post-mail
+exit 1
+stderr:
+| error[DZ0712]: post-mail belongs to the stack post: turning it off is the stack's to do
+|   dzc does not reach doze's stacks
+|   fix: doze off mail   (in post)
+tty exit 1
+tty stderr:
+| ⟨1;31merror[DZ0712]:⟨0m ⟨1mpost-mail belongs to the stack post: turning it off is the stack's to do⟨0m
+|   dzc does not reach doze's stacks
+|   ⟨2mfix:⟨0m ⟨36mdoze off mail   (in post)⟨0m
+
+$ dzc start post-mail
+exit 1
+stderr:
+| error[DZ0712]: post-mail belongs to the stack post: turning it on is the stack's to do
+|   dzc does not reach doze's stacks
+|   fix: doze on mail   (in post)
+tty exit 1
+tty stderr:
+| ⟨1;31merror[DZ0712]:⟨0m ⟨1mpost-mail belongs to the stack post: turning it on is the stack's to do⟨0m
+|   dzc does not reach doze's stacks
+|   ⟨2mfix:⟨0m ⟨36mdoze on mail   (in post)⟨0m

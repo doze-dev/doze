@@ -62,6 +62,9 @@ pub struct EngineState {
     /// The engine was uninstalled on purpose (its note in the install record), read while nothing answers: what tells
     /// "you removed it" from "not set up" (both offer Set up, which clears it). `None` while it answers.
     pub uninstalled: Option<doze_containers_client::uninstalled::Uninstalled>,
+    /// The containers whose doze stack turned them off (`doze off <block>`): the stack's daemon says so, the engine
+    /// keeps them asleep and cannot tell. Filled as the hub reads it (`crate::Hub::engine`).
+    pub stack_off: Vec<String>,
 }
 
 impl EngineState {

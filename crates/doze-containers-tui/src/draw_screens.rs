@@ -194,6 +194,8 @@ fn details_screen(m: &Model, pane: Pane, down: usize, pen: &mut Pen<'_>) {
         os: m.os,
         fronted: m.fronted,
         inv: m.inv,
+        // The terminal UI reads no doze stack: it never says one is off.
+        stack_off: false,
     };
     let d = details::details(c, &about);
     head(m, &[&c.name], &d.state, pen);

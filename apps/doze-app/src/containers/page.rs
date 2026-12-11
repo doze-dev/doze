@@ -22,6 +22,8 @@ fn verb(t: &Tokens, v: Verb, name: &str, cx: &mut Context<ContainersView>) -> An
         Verb::Sleep => "ct-sleep",
         Verb::Stop => "ct-stop",
         Verb::Remove => "ct-remove",
+        Verb::TurnOff => "ct-turn-off",
+        Verb::TurnOn => "ct-turn-on",
     };
     let (lead, key) = match v {
         Verb::Sleep => (
@@ -30,7 +32,7 @@ fn verb(t: &Tokens, v: Verb, name: &str, cx: &mut Context<ContainersView>) -> An
         ),
         _ => (None, String::new()),
     };
-    let kind = if v == Verb::Wake {
+    let kind = if matches!(v, Verb::Wake | Verb::TurnOn) {
         Btn::Primary
     } else {
         Btn::Plain
@@ -39,9 +41,10 @@ fn verb(t: &Tokens, v: Verb, name: &str, cx: &mut Context<ContainersView>) -> An
     btn_led(t, id, (lead, v.label()), &key, kind, None)
         .debug_selector(move || id.to_owned())
         .on_click(cx.listener(move |c, _, _, cx| match v {
-            Verb::Wake | Verb::Start => c.ask(Ask::Start, &name, false, cx),
+            // A stack's Turn on and Turn off: its stack's daemon is asked (`routed`), never the engine.
+            Verb::Wake | Verb::Start | Verb::TurnOn => c.ask(Ask::Start, &name, false, cx),
             Verb::Sleep => c.ask(Ask::Sleep, &name, false, cx),
-            Verb::Stop => c.ask(Ask::Stop, &name, false, cx),
+            Verb::Stop | Verb::TurnOff => c.ask(Ask::Stop, &name, false, cx),
             Verb::Remove => c.remove_later(vec![name.clone()], cx),
         }))
         .into_any_element()

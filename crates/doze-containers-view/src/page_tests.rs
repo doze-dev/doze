@@ -67,6 +67,7 @@ fn about<'a>(
         os: Os::Mac,
         fronted: true,
         inv: crate::invocation::Invocation::DOZE,
+        stack_off: false,
     }
 }
 
@@ -276,29 +277,105 @@ fn the_verbs_by_state() {
     );
 }
 
-/// A doze stack's container offers Sleep now and Wake as one of its own does (its stack's daemon is asked); one with
-/// no address is still refused, as any is.
+/// A doze stack's container, by how it stands and whether its stack turned it off: Sleep now and Wake as one of its
+/// own (its stack's daemon is asked), Turn off where Stop would be, Turn on where Start would be, and once off only
+/// Turn on and Remove…, said as off. Off is the stack's word only: a container of the person's own is never off.
 #[test]
-fn a_stacks_container_offers_sleep_now_and_wake() {
-    let mut stack = db();
-    stack.phase = ContainerPhase::Running;
-    stack.request.labels.clear();
-    stack.stack = Some("market".into());
-    stack
-        .request
+fn a_stacks_container_turns_off_and_on_where_one_of_its_own_stops_and_starts() {
+    use ContainerPhase::{Asleep, Created, Exited, Running, Waking};
+    use Verb::{Remove, Sleep, Start, Stop, TurnOff, TurnOn, Wake};
+    let stacks = |phase| {
+        let mut c = db();
+        c.phase = phase;
+        c.request.labels.clear();
+        c.stack = Some("market".into());
+        c.request
+            .labels
+            .insert(crate::verbs::BLOCK_LABEL.into(), "db".into());
+        c
+    };
+    let bare = |phase| {
+        let mut c = container("bare", phase);
+        c.stack = Some("market".into());
+        c
+    };
+    let own = |phase| {
+        let mut c = db();
+        c.phase = phase;
+        c
+    };
+    let table: [(&str, ContainerView, bool, &[Verb]); 13] = [
+        ("awake", stacks(Running), false, &[Sleep, TurnOff, Remove]),
+        ("asleep", stacks(Asleep), false, &[Wake, TurnOff, Remove]),
+        ("waking", stacks(Waking), false, &[TurnOff, Remove]),
+        (
+            "nothing reaches it",
+            bare(Running),
+            false,
+            &[TurnOff, Remove],
+        ),
+        ("stopped", stacks(Exited), false, &[TurnOn, Remove]),
+        ("made", stacks(Created), false, &[TurnOn, Remove]),
+        ("off (asleep)", stacks(Asleep), true, &[TurnOn, Remove]),
+        ("off (stopped)", stacks(Exited), true, &[TurnOn, Remove]),
+        (
+            "its own, awake",
+            own(Running),
+            false,
+            &[Sleep, Stop, Remove],
+        ),
+        ("its own, asleep", own(Asleep), false, &[Wake, Stop, Remove]),
+        ("its own, stopped", own(Exited), false, &[Start, Remove]),
+        (
+            "its own: never off",
+            own(Asleep),
+            true,
+            &[Wake, Stop, Remove],
+        ),
+        ("its own, made", own(Created), false, &[Start, Remove]),
+    ];
+    for (what, c, off, want) in table {
+        let a = About {
+            stack_off: off,
+            ..about(None, &[], &[])
+        };
+        let p = page(&c, &a);
+        assert_eq!(p.verbs, want, "{what}");
+        let said_off = off && c.stack.is_some();
+        assert_eq!(p.state == "off", said_off, "{what}: {}", p.state);
+        assert_eq!(p.card == "Off", said_off, "{what}: {}", p.card);
+    }
+    assert_eq!((TurnOff.label(), TurnOn.label()), ("Turn off", "Turn on"));
+}
+
+/// An off page says who turned it off and how it comes back, and no longer that a connection wakes it.
+#[test]
+fn an_off_page_says_its_stack_turned_it_off() {
+    let mut c = db();
+    c.request.labels.clear();
+    c.stack = Some("market".into());
+    c.request
         .labels
         .insert(crate::verbs::BLOCK_LABEL.into(), "db".into());
-    let mut asleep = stack.clone();
-    asleep.phase = ContainerPhase::Asleep;
-    let mut bare = container("bare", ContainerPhase::Running);
-    bare.stack = Some("market".into());
-    let table: [(&str, ContainerView, &[Verb]); 3] = [
-        ("awake", stack, &[Verb::Sleep, Verb::Stop, Verb::Remove]),
-        ("asleep", asleep, &[Verb::Wake, Verb::Stop, Verb::Remove]),
-        ("nothing reaches it", bare, &[Verb::Stop, Verb::Remove]),
-    ];
-    for (what, c, want) in table {
-        assert_eq!(page(&c, &about(None, &[], &[])).verbs, want, "{what}");
-        assert_eq!(can_sleep(&c, true), want.contains(&Verb::Sleep), "{what}");
-    }
+    assert_eq!(
+        c.phase,
+        ContainerPhase::Asleep,
+        "the engine keeps an off one asleep"
+    );
+    let p = page(
+        &c,
+        &About {
+            stack_off: true,
+            ..about(None, &[], &[])
+        },
+    );
+    assert_eq!(
+        p.sentence,
+        "Its stack market turned it off: nothing wakes it until it is turned on, here or with doze on db."
+    );
+    assert!(
+        p.reach.iter().all(|f| !f.note.contains("wakes it")),
+        "off: no connection wakes it, whatever its address: {:?}",
+        p.reach
+    );
 }

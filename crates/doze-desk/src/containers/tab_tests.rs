@@ -195,6 +195,7 @@ fn an_ended_containers_pill_names_how_it_ended() {
 
 /// A container's page names the group the list shows it under (its breadcrumb), and offers Sleep now to an awake one
 /// a connection wakes again, a stack's too (its stack's daemon is asked); a sleeping one is Wake first, never "stopped".
+/// A stack's is turned off where one of the person's own is stopped, and once its stack turned it off only turned on.
 #[test]
 fn a_containers_page_names_its_group_and_the_verbs_its_state_allows() {
     use doze_containers_view::page::Verb;
@@ -211,7 +212,11 @@ fn a_containers_page_names_its_group_and_the_verbs_its_state_allows() {
             "On their own",
             &[Verb::Sleep, Verb::Stop, Verb::Remove],
         ),
-        ("search", "market", &[Verb::Sleep, Verb::Stop, Verb::Remove]),
+        (
+            "search",
+            "market",
+            &[Verb::Sleep, Verb::TurnOff, Verb::Remove],
+        ),
         ("blog-db-1", "blog", &[Verb::Wake, Verb::Stop, Verb::Remove]),
     ];
     for (name, group, verbs) in table {
@@ -222,6 +227,17 @@ fn a_containers_page_names_its_group_and_the_verbs_its_state_allows() {
             "{name}"
         );
     }
+    let mut off = day();
+    off.stack_off.push("search".into());
+    let p = container_page(&off, "search", NOW, true).unwrap();
+    assert_eq!(
+        (
+            p.page.verbs.as_slice(),
+            p.page.state.as_str(),
+            p.pill.as_str()
+        ),
+        (&[Verb::TurnOn, Verb::Remove][..], "off", "off")
+    );
     let asleep = at("blog-db-1");
     assert_eq!(
         (asleep.page.card.as_str(), asleep.pill.as_str()),

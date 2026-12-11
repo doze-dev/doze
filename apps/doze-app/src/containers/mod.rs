@@ -380,7 +380,10 @@ impl Render for ContainersView {
         }
         let listing = matches!(self.shown, Shown::List(_)) && self.open.is_none();
         let paged = match &self.shown {
-            Shown::Page(p) if self.open.is_some() => Some(p.page.verbs.contains(&Verb::Sleep)),
+            Shown::Page(p) if self.open.is_some() => Some((
+                p.page.verbs.contains(&Verb::Sleep),
+                p.page.verbs.contains(&Verb::TurnOn),
+            )),
             _ => None,
         };
         if listing {
@@ -437,7 +440,9 @@ impl Render for ContainersView {
                             .child(body),
                     )
                     .when(listing, |d| d.child(keys::keys(&t)))
-                    .when_some(paged, |d, sleeps| d.child(keys::page_keys(&t, sleeps))),
+                    .when_some(paged, |d, (sleeps, on)| {
+                        d.child(keys::page_keys(&t, sleeps, on))
+                    }),
             )
     }
 }

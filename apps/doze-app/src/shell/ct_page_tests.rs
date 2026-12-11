@@ -1,7 +1,8 @@
 //! A container's page against the scripted engine on a real socket (the one every client is tested against): its
 //! breadcrumb goes back to the list, whole or filtered to its group; Esc and ⌘[ go back with the selection kept on it;
 //! and Sleep now, its button and `z`, send `container.sleep` for that container and nothing for one that cannot sleep;
-//! a doze stack's container's Sleep now, `z` and Wake go to its stack's daemon, never to the engine.
+//! a doze stack's container's Sleep now, `z` and Wake go to its stack's daemon, never to the engine, and so do its
+//! Turn off, Turn on and switch, where one of the person's own has Stop and Start.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
 use std::path::PathBuf;
@@ -37,11 +38,12 @@ fn hex(s: &str) -> String {
     s.bytes().map(|b| format!("{b:02x}")).collect()
 }
 
-/// The storyboard's day with two of market's own containers: storefront awake, gateway asleep.
+/// The storyboard's day with three of market's own containers: storefront awake, gateway asleep, catalog stopped.
 fn with_stacks() -> EngineState {
     let mut day = day();
     day.containers.push(markets("storefront", "running"));
     day.containers.push(markets("gateway", "asleep"));
+    day.containers.push(markets("catalog", "exited"));
     day
 }
 
@@ -291,4 +293,68 @@ fn a_stacks_container_sleeps_and_wakes_through_its_stacks_daemon(cx: &mut TestAp
         "asked behind the stack's back: {:?}",
         to_engine(&engine)
     );
+}
+
+/// A stack's container (market's storefront, market's catalog): Turn off, where Stop is on one of the person's own,
+/// sends the stack's daemon `off` for its block, as does its switch (Space); Turn on, where Start is, sends `on` and
+/// then `wake`, as the switch on the stack's own page does. The engine is asked no container.stop or container.start.
+/// One of the person's own (happy_kare) keeps Stop, which is the engine's.
+#[gpui::test]
+fn a_stacks_container_turns_off_and_on_through_its_stacks_daemon(cx: &mut TestAppContext) {
+    let (engine, src, _root, c, vcx) = window(cx, "offon");
+    let verbs = |src: &Source| -> Vec<(String, String)> {
+        src.requests()
+            .into_iter()
+            .filter(|r| matches!(r.op.as_str(), "off" | "on" | "wake"))
+            .map(|r| (r.op, r.db))
+            .collect()
+    };
+    let to_engine = |e: &Engine| -> Vec<String> {
+        e.fake
+            .seen()
+            .into_iter()
+            .filter(|l| l.contains("container.stop") || l.contains("container.start"))
+            .collect()
+    };
+    open(&c, "market-storefront", vcx);
+    assert!(
+        vcx.debug_bounds("ct-stop").is_none(),
+        "no Stop on a stack's"
+    );
+    click("ct-turn-off", vcx);
+    until("the stack's off", || !verbs(&src).is_empty());
+    assert_eq!(verbs(&src), [("off".to_owned(), "storefront".to_owned())]);
+    // Space on the list: its switch, the same way.
+    vcx.simulate_keystrokes("escape");
+    vcx.run_until_parked();
+    vcx.update(|_, cx| c.update(cx, |v, _| v.selected = Some("market-storefront".into())));
+    vcx.simulate_keystrokes("space");
+    vcx.run_until_parked();
+    until("the switch's off", || verbs(&src).len() == 2);
+    assert_eq!(verbs(&src)[1], ("off".to_owned(), "storefront".to_owned()));
+    // Stopped: Turn on, then its wake.
+    open(&c, "market-catalog", vcx);
+    assert!(
+        vcx.debug_bounds("ct-start").is_none(),
+        "no Start on a stack's"
+    );
+    click("ct-turn-on", vcx);
+    until("the stack's on and wake", || verbs(&src).len() == 4);
+    assert_eq!(
+        verbs(&src)[2..],
+        [
+            ("on".to_owned(), "catalog".to_owned()),
+            ("wake".to_owned(), "catalog".to_owned())
+        ]
+    );
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(
+        to_engine(&engine).is_empty(),
+        "asked behind the stack's back: {:?}",
+        to_engine(&engine)
+    );
+    // One of the person's own: Stop, the engine's, as it was.
+    open(&c, "happy_kare", vcx);
+    assert!(vcx.debug_bounds("ct-turn-off").is_none());
+    assert!(vcx.debug_bounds("ct-stop").is_some());
 }

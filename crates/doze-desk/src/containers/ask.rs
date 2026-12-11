@@ -55,18 +55,6 @@ impl Ask {
     pub fn of(word: &str) -> Option<Ask> {
         Ask::ALL.into_iter().find(|a| a.word() == word)
     }
-
-    /// What it is to a doze stack's container, whose sleep and wake its stack's daemon does
-    /// (`doze_containers_view::stack`): Sleep is the stack's sleep, Start its wake; the rest are the engine's.
-    #[must_use]
-    pub const fn stack_verb(self) -> Option<doze_containers_view::stack::StackVerb> {
-        use doze_containers_view::stack::StackVerb;
-        match self {
-            Ask::Sleep => Some(StackVerb::Sleep),
-            Ask::Start => Some(StackVerb::Wake),
-            _ => None,
-        }
-    }
 }
 
 /// The key that stands for the Containers tab where a stack's key stands for a stack: in a Needs you item's

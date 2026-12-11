@@ -158,6 +158,52 @@ fn run_to(
 /// `Invocation::dzc()`), as `doze containers <args>` runs through [`run`].
 #[allow(dead_code)]
 pub(crate) fn run_dzc(sb: &Sandbox, host: &FakeHost, term: Terminals, args: &[&str]) -> Ran {
+    dzc_door(sb, host, term, args, doze_cli::dzc)
+}
+
+/// What starts a transcript's command typed to `dzc` alone (`$ dzc …`: it reaches no doze stack) rather than `doze`.
+#[allow(dead_code)]
+pub(crate) const DZC: &str = "dzc";
+
+/// A transcript's command, through its door: `dzc` alone ([`run_dzc_alone`]) or `doze` ([`run`]).
+#[allow(dead_code)]
+pub(crate) fn run_typed(
+    sb: &Sandbox,
+    host: &FakeHost,
+    term: Terminals,
+    registry: bool,
+    args: &[&str],
+) -> Ran {
+    match args.split_first() {
+        Some((&DZC, rest)) => run_dzc_alone(sb, host, term, rest),
+        _ => run(sb, host, term, registry, args),
+    }
+}
+
+/// A transcript's command as it was typed: `dzc stop web`, `doze containers stop web`.
+#[allow(dead_code)]
+pub(crate) fn typed(c: &str) -> String {
+    let line = if c.starts_with(DZC) {
+        c.to_owned()
+    } else {
+        format!("doze {c}")
+    };
+    line.trim_end().to_owned()
+}
+
+/// [`run_dzc`] as the `dzc` program itself runs: it reaches no doze stack (`doze_cli::dzc_alone`).
+#[allow(dead_code)]
+pub(crate) fn run_dzc_alone(sb: &Sandbox, host: &FakeHost, term: Terminals, args: &[&str]) -> Ran {
+    dzc_door(sb, host, term, args, doze_cli::dzc_alone)
+}
+
+fn dzc_door(
+    sb: &Sandbox,
+    host: &FakeHost,
+    term: Terminals,
+    args: &[&str],
+    door: fn(Vec<std::ffi::OsString>, &mut Ctx<'_>) -> u8,
+) -> Ran {
     let (mut out, mut err) = (Vec::new(), Vec::new());
     let key = signed::parse_key(&base64ct::Base64::encode_string(
         test_key().verifying_key().as_bytes(),
@@ -181,7 +227,7 @@ pub(crate) fn run_dzc(sb: &Sandbox, host: &FakeHost, term: Terminals, args: &[&s
         .chain(args.iter().copied())
         .map(Into::into)
         .collect();
-    let code = doze_cli::dzc(argv, &mut ctx);
+    let code = door(argv, &mut ctx);
     Ran {
         code,
         stdout: String::from_utf8_lossy(&out).into_owned(),

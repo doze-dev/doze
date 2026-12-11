@@ -243,11 +243,17 @@ pub(super) fn keys(t: &Tokens) -> impl IntoElement {
     )
 }
 
-/// The keys bar under a container's page: the way back, and its sleep when it is offered.
-pub(super) fn page_keys(t: &Tokens, sleeps: bool) -> impl IntoElement {
+/// The keys bar under a container's page: the way back, and its sleep when it is offered. A doze stack's that Turn on
+/// brings back (`turns_on`: off, or stopped) is not said to wake on a connection.
+pub(super) fn page_keys(t: &Tokens, sleeps: bool, turns_on: bool) -> impl IntoElement {
     let mut keys = vec![(chip_of("Close"), "back")];
     if sleeps {
         keys.push((chip_of("Sleep now"), "sleep now"));
     }
-    keys_bar(t, &keys, "asleep is not off: a connection wakes it")
+    let note = if turns_on {
+        "off is its stack's: nothing wakes it until it is turned on"
+    } else {
+        "asleep is not off: a connection wakes it"
+    };
+    keys_bar(t, &keys, note)
 }

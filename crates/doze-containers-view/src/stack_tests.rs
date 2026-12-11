@@ -66,6 +66,63 @@ fn the_route_by_owner_and_state() {
     }
 }
 
+/// A stack's off and on go to its daemon whatever the container's state; nothing of one of the person's own, or of
+/// Compose's.
+#[test]
+fn off_and_on_go_to_the_stack_whatever_its_state() {
+    use ContainerPhase::{Asleep, Created, Exited, Running};
+    use StackVerb::{Off, On};
+    let table: [(&str, ContainerView, StackVerb, Option<&str>); 8] = [
+        (
+            "a stack's, awake: off",
+            post_mail(Running),
+            Off,
+            Some("doze off mail   (in post)"),
+        ),
+        (
+            "a stack's, asleep: off",
+            post_mail(Asleep),
+            Off,
+            Some("doze off mail   (in post)"),
+        ),
+        (
+            "a stack's, stopped: on",
+            post_mail(Exited),
+            On,
+            Some("doze on mail   (in post)"),
+        ),
+        (
+            "a stack's, asleep: on",
+            post_mail(Asleep),
+            On,
+            Some("doze on mail   (in post)"),
+        ),
+        (
+            "a stack's, made: on",
+            post_mail(Created),
+            On,
+            Some("doze on mail   (in post)"),
+        ),
+        ("its own: no off", container("web", Running), Off, None),
+        ("its own: no on", container("web", Exited), On, None),
+        (
+            "Compose's: no off",
+            {
+                let mut c = post_mail(Running);
+                c.request
+                    .labels
+                    .insert(crate::container::COMPOSE_PROJECT.into(), "post".into());
+                c
+            },
+            Off,
+            None,
+        ),
+    ];
+    for (what, c, verb, want) in table {
+        assert_eq!(route(&c, verb).map(|r| r.cmd()).as_deref(), want, "{what}");
+    }
+}
+
 #[test]
 fn doze_not_running_the_stack_is_exit_7_with_the_fix_in_its_folder() {
     let r = route(&post_mail(ContainerPhase::Running), StackVerb::Sleep).unwrap();
@@ -91,4 +148,41 @@ fn doze_not_running_the_stack_is_exit_7_with_the_fix_in_its_folder() {
     );
     assert_eq!(p.notes, ["dzc does not reach doze's stacks"]);
     assert_eq!(p.fix.as_deref(), Some("doze sleep mail   (in post)"));
+}
+
+/// What each front door says of a stack's off and on: done, the stack down (exit 7, nothing sent), or `dzc` alone.
+#[test]
+fn off_and_on_are_said_in_the_stacks_words() {
+    let off = route(&post_mail(ContainerPhase::Running), StackVerb::Off).unwrap();
+    assert_eq!(
+        off.done(),
+        "its stack post turned post-mail off, as `doze off mail` does in its folder"
+    );
+    let p = off.down();
+    assert_eq!((p.code.id, p.code.exit), ("DZ0701", 7));
+    assert_eq!(
+        p.notes,
+        ["turning it off is the stack's to do: nothing was asked of the engine behind its back"]
+    );
+    assert_eq!(p.fix.as_deref(), Some("doze up   (in post)"));
+    let p = off.unreached(&Invocation::dzc());
+    assert_eq!(
+        p.message,
+        "post-mail belongs to the stack post: turning it off is the stack's to do"
+    );
+    assert_eq!(p.fix.as_deref(), Some("doze off mail   (in post)"));
+    let on = route(&post_mail(ContainerPhase::Exited), StackVerb::On).unwrap();
+    assert_eq!(
+        on.done(),
+        "its stack post turned post-mail on, as `doze on mail` does in its folder"
+    );
+    assert_eq!(
+        on.unreached(&Invocation::dzc()).fix.as_deref(),
+        Some("doze on mail   (in post)")
+    );
+    let wake = route(&post_mail(ContainerPhase::Asleep), StackVerb::Wake).unwrap();
+    assert_eq!(
+        wake.done(),
+        "its stack post woke post-mail, as `doze wake mail` does in its folder"
+    );
 }
