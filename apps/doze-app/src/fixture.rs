@@ -113,7 +113,7 @@ impl Fixture {
                 if name.ends_with("-asleep") {
                     all_asleep(&mut s);
                 }
-                seed_config(name, &work, &mut s)?;
+                seed::seed_config(name, &work, &mut s)?;
                 s
             }
         };
@@ -259,62 +259,6 @@ echo "starting ${name}…" >&2
 echo "{\"schema\":\"doze/v1\",\"command\":\"doze up\",\"ok\":false,\"error\":{\"code\":\"failed\",\"message\":\"this is a fixture; $name cannot really start here\",\"exit\":1}}"
 exit 1
 "#;
-
-/// The stack's doze.hcl where its script says it runs from: market's (the Grid quotes it), shop's (from
-/// doze-examples); each shown on the Setup tab.
-fn seed_config(name: &str, work: &Path, s: &mut Script) -> anyhow::Result<()> {
-    let loaded = s.status.loaded.to_system_time();
-    if name.starts_with("market") {
-        s.status.dir = seed_market(work, loaded)?;
-    } else if name.starts_with("shop") {
-        let src = own().join("shop").join("doze.hcl");
-        s.status.dir = seed_file(work, "shop", &src, loaded)?;
-    }
-    Ok(())
-}
-
-/// market's doze.hcl in `work`; its folder.
-fn seed_market(work: &Path, loaded: Option<std::time::SystemTime>) -> anyhow::Result<String> {
-    let src = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../crates/doze-desk/testdata/go/hcl/market.hcl");
-    let dir = seed_file(work, "market", &src, loaded)?;
-    // `$DOZE_APP_FIXTURE_BROKEN`: its doze.hcl does not load: orders' port is a word (line 204), and the CLI says so.
-    if std::env::var_os("DOZE_APP_FIXTURE_BROKEN").is_some() {
-        let file = Path::new(&dir).join("doze.hcl");
-        let text = std::fs::read_to_string(&file).context("market's doze.hcl")?;
-        let broken = text.replacen("  port  = 8003\n", "  port  = \"eighty\"\n", 1);
-        std::fs::write(&file, broken).context("market's doze.hcl")?;
-        if let Some(t) = loaded.and_then(|l| l.checked_sub(std::time::Duration::from_secs(60))) {
-            std::fs::OpenOptions::new()
-                .write(true)
-                .open(&file)?
-                .set_modified(t)?;
-        }
-        let said = r#"{"ok":false,"error":{"code":"config_invalid","message":"the stack's config has a mistake —\n\nError: Unsuitable value type\n\n  on doze.hcl line 204, in app \"orders\":\n 204:   port  = \"eighty\"\n\nUnsuitable value: a number is required"}}"#;
-        std::fs::write(Path::new(&dir).join("status.json"), said).context("market's status")?;
-    }
-    Ok(dir)
-}
-
-/// The file `src` as `work/<name>/doze.hcl`, saved a minute before the stack read it, as Go's fixture does (not
-/// "doze.hcl changed"); its folder.
-fn seed_file(
-    work: &Path,
-    name: &str,
-    src: &Path,
-    loaded: Option<std::time::SystemTime>,
-) -> anyhow::Result<String> {
-    let dir = work.join(name);
-    std::fs::create_dir_all(&dir).with_context(|| name.to_owned())?;
-    std::fs::copy(src, dir.join("doze.hcl")).with_context(|| format!("{name}'s doze.hcl"))?;
-    if let Some(t) = loaded.and_then(|l| l.checked_sub(std::time::Duration::from_secs(60))) {
-        let f = std::fs::OpenOptions::new()
-            .write(true)
-            .open(dir.join("doze.hcl"))?;
-        f.set_modified(t)?;
-    }
-    Ok(dir.display().to_string())
-}
 
 /// `medium-N` (or `medium-NxCALLS`): a medium stack of about `n` instances shaped like a real one (doze-map's `synth::medium`: a few teams'
 /// services named for the team, a gateway, postgres, redis and kafka, apps nothing calls, a failed migration), with
