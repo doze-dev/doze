@@ -18,7 +18,7 @@ pub enum What {
     Wake,
     /// `container.start` on a stopped one.
     Start,
-    /// `container.sleep`: an awake one a connection wakes again (`page::can_sleep`).
+    /// `container.sleep`: an awake one a connection wakes again (`page::can_sleep`); `sleep NAME` in the terminal.
     Sleep,
     /// `container.stop`.
     Stop,
@@ -126,13 +126,12 @@ pub fn of_container(
     };
     let mut out = vec![power(c, engine, inv)];
     if crate::page::can_sleep(c, fronted) {
-        // The terminal has no one line for it: `sleep` is the engine's, and a container sleeps by its rule.
         out.push(cmd(
             What::Sleep,
             "↓",
             format!("Sleep {name}"),
             "frees its memory; a connection wakes it".to_owned(),
-            String::new(),
+            inv.cmd(&format!("sleep {name}")),
         ));
     }
     out.push(cmd(
@@ -319,8 +318,8 @@ mod tests {
         );
         assert_eq!(
             (got[1].label.as_str(), got[1].cli.as_str()),
-            ("Sleep web", ""),
-            "no terminal command puts one container to sleep"
+            ("Sleep web", "doze containers sleep web"),
+            "the terminal's own line beside it"
         );
         up.stack = Some("shop".into());
         let got = of_container(&up, None, &Invocation::DOZE, true);

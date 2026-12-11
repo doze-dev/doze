@@ -143,6 +143,26 @@ fn no_engine_says_so_and_counts_nothing() {
     }
 }
 
+/// Uninstalled on purpose, the Containers screen's corner says so in Home's words, with the day, in place of "not set
+/// up"; and Set up is the way on, as with nothing set up.
+#[test]
+fn an_engine_uninstalled_on_purpose_says_when() {
+    let e = crate::containers::fixtures::uninstalled();
+    let v = of(&e, NOW);
+    assert_eq!(
+        (v.state.as_str(), v.note.as_str()),
+        ("uninstalled", "you removed it on 2026-12-11")
+    );
+    assert!(v.meters.is_empty());
+    assert!(super::needs_set_up(&e));
+    assert!(super::needs_set_up(&crate::containers::fixtures::absent(
+        crate::containers::Reach::NoEngine
+    )));
+    assert!(!super::needs_set_up(&crate::containers::fixtures::absent(
+        crate::containers::Reach::Stopped
+    )));
+}
+
 #[test]
 fn a_wake_past_a_second_says_how_long_one_usually_takes() {
     let e = moves::at(3, 1, NOW).unwrap();

@@ -3,7 +3,7 @@
 
 use crate::invocation::Invocation;
 
-const CONTAINERS: [(&str, &str); 5] = [
+const CONTAINERS: [(&str, &str); 6] = [
     (
         "run IMAGE [CMD]",
         "a new container (-d, -it, --rm, -p, -e, -v, --name)",
@@ -13,6 +13,10 @@ const CONTAINERS: [(&str, &str); 5] = [
         "the list, a container's output, a command in it",
     ),
     ("start · stop · restart", "containers, by name"),
+    (
+        "sleep NAME",
+        "asleep now: a connection wakes it (a stopped one stays off)",
+    ),
     (
         "rm · inspect",
         "remove one (-f if it runs), or see it as JSON",
@@ -28,7 +32,7 @@ const ENGINE: [(&str, &str); 8] = [
     ("status [-w]", "engine, last wake, disk, docker"),
     (
         "wake · sleep",
-        "the engine (sleep asks while containers run)",
+        "the engine (sleep with no name; it asks while containers run)",
     ),
     (
         "doctor [--quick]",
@@ -102,12 +106,13 @@ mod tests {
   run IMAGE [CMD]            a new container (-d, -it, --rm, -p, -e, -v, --name)
   ps · logs · exec           the list, a container's output, a command in it
   start · stop · restart     containers, by name
+  sleep NAME                 asleep now: a connection wakes it (a stopped one stays off)
   rm · inspect               remove one (-f if it runs), or see it as JSON
   pull · images              fetch an image, and what is here
 
   engine start|stop|logs     the engine itself (and engine status)
   status [-w]                engine, last wake, disk, docker
-  wake · sleep               the engine (sleep asks while containers run)
+  wake · sleep               the engine (sleep with no name; it asks while containers run)
   doctor [--quick]           checks, with the fix for each; --docker: what works with docker
   disk · clean [--dry-run]   what the disk holds, and reclaiming it
   env · shell-init · context · default    pointing docker here

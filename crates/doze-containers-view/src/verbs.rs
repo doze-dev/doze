@@ -7,7 +7,7 @@ use crate::format::seconds;
 use crate::invocation::Invocation;
 use crate::problem::{Problem, codes};
 use crate::text::Line;
-use doze_containers_proto::control::ContainerView;
+use doze_containers_proto::control::{ContainerPhase, ContainerView};
 use doze_display::Look;
 
 /// The label a doze stack puts on each of its containers: the block in `doze.hcl` it was made from.
@@ -30,6 +30,10 @@ pub enum Did {
     Restarted,
     /// `rm`.
     Removed,
+    /// `sleep NAME`: asleep now; a connection wakes it.
+    Slept,
+    /// `sleep NAME` of one asleep already.
+    WasAsleep,
 }
 
 impl Did {
@@ -44,13 +48,15 @@ impl Did {
             Did::WasStopped => "was already stopped",
             Did::Restarted => "restarted",
             Did::Removed => "removed",
+            Did::Slept => "went to sleep",
+            Did::WasAsleep => "was already asleep",
         }
     }
 
     const fn look(self) -> Look {
         match self {
             Did::Started | Did::Woke | Did::WasRunning | Did::Restarted => Look::Awake,
-            Did::Stopped | Did::WasStopped => Look::Asleep,
+            Did::Stopped | Did::WasStopped | Did::Slept | Did::WasAsleep => Look::Asleep,
             Did::Removed => Look::Off,
         }
     }
@@ -122,6 +128,44 @@ pub fn stack_rm(c: &ContainerView) -> Option<Vec<Line>> {
             "   or take the stack down: doze down   (in {stack})"
         )),
     ])
+}
+
+/// `sleep NAME` refused: [`crate::page::sleep_refused`]'s words after its name (the app's), and what to do instead.
+/// `None` when it can be put to sleep, or is asleep already (said, not refused).
+#[must_use]
+pub fn sleep_refusal(c: &ContainerView, fronted: bool, inv: &Invocation) -> Option<Problem> {
+    if c.phase == ContainerPhase::Asleep {
+        return None;
+    }
+    let why = crate::page::sleep_refused(c, fronted)?;
+    let name = &c.name;
+    let p = Problem::new(codes::ENGINE_REFUSED, format!("{name} {why}"));
+    Some(match (&c.phase, &c.stack) {
+        (ContainerPhase::Exited | ContainerPhase::Created, _) => {
+            p.fix(inv.cmd(&format!("start {name}")))
+        }
+        (ContainerPhase::Waking, _) => p
+            .note("it can be put to sleep once it is awake")
+            .fix(inv.cmd(&format!("sleep {name}"))),
+        (_, Some(stack)) => {
+            let (stack, block) = stack_of(c).unwrap_or_else(|| (stack.clone(), name.clone()));
+            p.note(format!(
+                "the stack {stack} would not know of a sleep asked behind its back"
+            ))
+            .fix(format!("doze sleep {block}   (in {stack})"))
+        }
+        _ => p.fix(inv.cmd(&format!("stop {name}"))),
+    })
+}
+
+/// `sleep` with a container given the engine's `--force`.
+#[must_use]
+pub fn sleep_force_named(inv: &Invocation) -> Problem {
+    Problem::new(
+        codes::USAGE,
+        "--force is the engine's: `sleep` with a container takes no --force",
+    )
+    .fix(inv.cmd("sleep --force"))
 }
 
 /// `start`, `stop` or `logs` with no container: the engine's verbs that used to be (`engine start`, …), named.

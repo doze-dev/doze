@@ -318,6 +318,15 @@ pub const NOT_SET_UP: &str = "not set up";
 pub const NOT_RUNNING: &str = "not running";
 /// Beside [`NOT_RUNNING`], and under the Containers screen's corner: what starts it.
 pub const STARTS_ON_RUN: &str = "starts when a container is run";
+/// The engine's state while nothing answers and it was uninstalled on purpose (`doze containers uninstall`, `dzc
+/// uninstall`): said in place of [`NOT_SET_UP`], with [`removed_on`] beside it. Set up puts it back.
+pub const UNINSTALLED: &str = "uninstalled";
+
+/// Beside [`UNINSTALLED`]: the day it was removed, as the commands say it (`you removed it on 2026-12-11`).
+#[must_use]
+pub fn removed_on(day: &str) -> String {
+    format!("you removed it on {day}")
+}
 
 /// The command Home's invitation offers to copy, through `inv`'s front door: `doze containers run --name nginx nginx`.
 #[must_use]

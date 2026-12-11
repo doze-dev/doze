@@ -153,6 +153,17 @@ mod tests {
         assert_eq!(out, crate::help(&Invocation::dzc()));
         assert!(out.contains("  dzc                        the list (-a includes stopped)\n"));
         assert!(out.contains("  dzc top                    the live view (full screen)\n"));
+        // A container's sleep is told from a stop, and from the engine's sleep (no name).
+        let (code, out, _) = dzc(&["sleep", "--help"]);
+        assert_eq!(code, 0);
+        assert!(
+            out.contains("Usage: dzc sleep [OPTIONS] [container]..."),
+            "{out}"
+        );
+        assert!(
+            out.contains("wakes on its next connection (a stopped one stays off)"),
+            "{out}"
+        );
         let (code, out, _) = dzc(&["--version"]);
         assert_eq!((code, out.as_str()), (0, "dzc 0.1.0\n"));
     }

@@ -28,7 +28,7 @@ pub(crate) fn refused(f: &Fault, name: &str, inv: &Invocation) -> Problem {
     }
 }
 
-fn container_of(a: Answer, op: &str) -> Result<ContainerView, Problem> {
+pub(crate) fn container_of(a: Answer, op: &str) -> Result<ContainerView, Problem> {
     match a {
         Answer::Container(c) => Ok(*c),
         _ => Err(problem::unexpected(op)),
@@ -94,6 +94,7 @@ impl Each {
                 acted: self.acted,
                 notes: self.notes,
                 fronted: self.fronted,
+                refused: Vec::new(),
             }),
             problem: self.problem,
         })

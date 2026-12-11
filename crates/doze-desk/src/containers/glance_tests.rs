@@ -1,6 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 use super::*;
-use crate::containers::fixtures::{NOW, absent, awake_empty, day, day_one, evening};
+use crate::containers::Reach;
+use crate::containers::fixtures::{NOW, absent, awake_empty, day, day_one, evening, uninstalled};
 
 fn engine(g: Glance) -> (Vitals, bool, usize, Vec<GlanceRow>) {
     match g {
@@ -17,13 +18,7 @@ fn engine(g: Glance) -> (Vitals, bool, usize, Vec<GlanceRow>) {
 
 /// What the section says, flat, for the table: the header's state, its note, what it offers (`All N`, `Open`,
 /// `Set up`), how many rows, and the invitation's command and address when it shows.
-type Said = (
-    String,
-    &'static str,
-    String,
-    usize,
-    Option<(String, String)>,
-);
+type Said = (String, String, String, usize, Option<(String, String)>);
 
 fn said(g: &Glance) -> Said {
     let inv = |i: &Invite| {
@@ -38,7 +33,7 @@ fn said(g: &Glance) -> Said {
             invite,
         } => (
             format!("engine {state}"),
-            note,
+            note.clone(),
             match offer {
                 Offer::SetUp => "Set up".to_owned(),
                 Offer::Open => "Open".to_owned(),
@@ -54,7 +49,7 @@ fn said(g: &Glance) -> Said {
             ..
         } => (
             format!("engine {}", pulse.state),
-            "",
+            String::new(),
             if *all == 0 {
                 "Open".to_owned()
             } else {
@@ -66,21 +61,30 @@ fn said(g: &Glance) -> Said {
     }
 }
 
-/// The section in each state of the engine, as a table: no engine set up, set up and not running, asleep with no
-/// container, awake with no container, and with containers. Every empty state shows the one invitation (so the
-/// section keeps a row's height), and only an engine holding containers says `All N`.
+/// The section in each state of the engine, as a table: no engine set up, uninstalled on purpose, set up and not
+/// running, asleep with no container, awake with no container, and with containers. Every empty state shows the one
+/// invitation (so the section keeps a row's height), and only an engine holding containers says `All N`.
 #[test]
 fn every_empty_state_says_why_and_invites_and_only_containers_say_all() {
     let run = Some((
         "doze containers run --name nginx nginx".to_owned(),
         "nginx.containers.doze".to_owned(),
     ));
-    let table: [(&str, EngineState, &str, &str, &str, usize, bool); 5] = [
+    let table: [(&str, EngineState, &str, &str, &str, usize, bool); 6] = [
         (
             "absent",
             absent(Reach::NoEngine),
             "engine not set up",
             "",
+            "Set up",
+            0,
+            true,
+        ),
+        (
+            "uninstalled on purpose",
+            uninstalled(),
+            "engine uninstalled",
+            "you removed it on 2026-12-11",
             "Set up",
             0,
             true,
@@ -125,7 +129,7 @@ fn every_empty_state_says_why_and_invites_and_only_containers_say_all() {
     for (case, e, state, note, offer, rows, invited) in table {
         let (s, n, o, r, i) = said(&glance(&e, NOW));
         assert!(s.starts_with(state), "{case}: {s}");
-        assert_eq!((n, o.as_str(), r), (note, offer, rows), "{case}");
+        assert_eq!((n.as_str(), o.as_str(), r), (note, offer, rows), "{case}");
         assert_eq!(i, if invited { run.clone() } else { None }, "{case}");
     }
 }

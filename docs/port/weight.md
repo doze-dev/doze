@@ -1759,6 +1759,25 @@ The owner raised the app's ceiling from 20 MB to 30 MB: "The app size can go as 
 screens, not the whole ceiling. The rule is unchanged: a change that moves a number writes its reason here, and the
 ceiling is for features, not for a dependency that could be avoided.
 
+## One container to sleep from the terminal (2026-12-11, branch `ct-sleep`), release-doze
+
+`doze containers sleep <name>` (and `dzc sleep <name>`, the same library) puts one container to sleep with the
+engine's `container.sleep`, by the app's rule (`page::sleep_refused`), and reports each name in JSON; bare `sleep` is
+still the engine's. No package is added. Measured on main `7e95d936d` with #313, which it stacks on:
+
+| | main + #313 | this branch | change |
+|---|---|---|---|
+| file, x86_64 Linux (zig cross build, `release-doze`) | 10,223,656 B | 10,234,056 B | +10,400 B |
+| file, darwin/arm64 (`cargo xtask weight doze-cli`, on #313 alone) | 6,772,112 B | 6,772,144 B | +32 B |
+| `__TEXT,__text`, darwin/arm64 (on #313 alone) | 4,943,884 B | 4,947,760 B | +3,876 B |
+| packages | 225 / 226 | 225 / 226 | 0 |
+
+CI's `weight-doze` put #313 at 10,190,552 B, on an older main; main since adds about 4.5 KB (#311, #312, on the same
+cross build), and this branch's +10,400 B brings it to about 10,205,400 B, about 5.4 KB over the line of 10,200,000 B. The rise is the verb itself: its argument (names beside `--force`), the
+loop that resolves each name (as `stop` does, then by `.doze` name as `open` does), the refusals in the app's words,
+and the error documents per name; the result reuses `Verbed` rather than a render of its own (that saved 800 B). The
+line moves to 10,215,000 B (240 packages). Nothing runs while idle: it is a one-shot command.
+
 ## Rust 1.100.1 (2026-12-11, branch `rust-1.100`, #317), release-doze
 
 The toolchain moves from Rust 1.99.1 to 1.100.1, the latest stable release. The branch changes no shipped code beyond
@@ -1769,5 +1788,6 @@ one clippy rewrite (`doze-names`' `faked()`, the same expression per cfg), so th
 | file, x86_64 Linux (CI's `weight-doze`) | 10,195,088 B | 10,216,600 B | +21,512 B (+0.2%) |
 | packages | 225 | 225 | 0 |
 
-Over the line of 10,200,000 B by 16,600 B. Nothing to trim: no code or dependency was added. The line moves to
-10,240,000 B, about 0.2% over the measured size, kept tight.
+Over the line then of 10,200,000 B by 16,600 B. Nothing to trim: no code or dependency was added. Main has since taken
+`doze containers sleep` (about +10 KB, the line at 10,215,000 B), so with both about 10,227,000 B is expected. The line
+moves to 10,240,000 B, about 0.1% over that, kept tight; CI's `weight-doze` on this branch gives the measured figure.

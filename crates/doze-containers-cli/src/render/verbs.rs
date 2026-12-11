@@ -24,6 +24,8 @@ pub(crate) struct Verbed {
     pub notes: Vec<Line>,
     /// A doze program holds the front door here: a web container's address needs no port.
     pub fronted: bool,
+    /// The names it was refused for, as error documents naming the container (`sleep`): after the others in JSON.
+    pub refused: Vec<Value>,
 }
 
 impl Render for Verbed {
@@ -54,9 +56,9 @@ impl Render for Verbed {
             }
             d
         };
-        match self.acted.as_slice() {
-            [a] => one(a),
-            all => list(all.iter().map(one).collect()),
+        match (self.acted.as_slice(), self.refused.is_empty()) {
+            ([a], true) => one(a),
+            (all, _) => list(all.iter().map(one).chain(self.refused.clone()).collect()),
         }
     }
 }
