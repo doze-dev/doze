@@ -15,6 +15,7 @@ Global	1	Tiles
 Global	2	List
 Global	3	Map
 Global	4	Grid
+Global	5	Show setup
 Global	cmd-shift-l	Dark, light or system
 Global	cmd-w	Close the window
 Global	cmd-q	Quit doze

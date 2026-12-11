@@ -78,7 +78,7 @@ pub(super) fn head(
 /// Where the head's menu hangs: 8 px into the head's foot, as Go's `top: calc(100% - 8px)`.
 const MENU_AT: f32 = 70.;
 
-/// The segmented switch: Tiles · List · Map · Grid (no "new" tag: the owner's call, the whole app is new).
+/// The segmented switch: Tiles · List · Map · Grid, then Setup (no "new" tag: the owner's call, the whole app is new).
 fn views(t: &Tokens, v: &OverviewView, cx: &mut Context<OverviewView>) -> impl IntoElement {
     div()
         .flex()
@@ -95,6 +95,7 @@ fn views(t: &Tokens, v: &OverviewView, cx: &mut Context<OverviewView>) -> impl I
                 View::List => "List",
                 View::Map => "Map",
                 View::Grid => "Grid",
+                View::Setup => "Setup",
             };
             div()
                 .id(("view", i))
@@ -108,7 +109,9 @@ fn views(t: &Tokens, v: &OverviewView, cx: &mut Context<OverviewView>) -> impl I
                 .cursor_pointer()
                 .when(on, |d| d.bg(t.sel).text_color(t.bright))
                 .when(!on, |d| d.text_color(t.dim).hover(|d| d.text_color(t.text)))
-                .when(i < 3, |d| d.border_r_1().border_color(t.line))
+                .when(i + 1 < View::ALL.len(), |d| {
+                    d.border_r_1().border_color(t.line)
+                })
                 .child(label)
                 .probe(format!("view-{}", view.word()), label)
                 .on_click(cx.listener(move |this, _, _, cx| this.set_view(view, cx)))

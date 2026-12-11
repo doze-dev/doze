@@ -14,7 +14,9 @@ pub(super) fn keys(
     (lit, lens, small): (bool, bool, bool),
 ) -> impl IntoElement {
     let arrows = |up: &str, down: &str| format!("{}{}", chip_of(up), chip_of(down));
-    let (keys, note): (Vec<(String, &str)>, &str) = if v.home.stopped.is_some() {
+    let (keys, note): (Vec<(String, &str)>, &str) = if v.view == View::Setup {
+        super::setup::keys()
+    } else if v.home.stopped.is_some() {
         (
             vec![
                 (arrows("Service above", "Service below"), "move"),

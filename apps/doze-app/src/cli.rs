@@ -57,10 +57,11 @@ pub(crate) enum Screen {
     Help,
     /// The Library, the first tab.
     Library,
-    /// A stack's page in its Tiles, List or Grid view.
+    /// A stack's page in its Tiles, List or Grid view, or its Setup tab.
     Tiles,
     List,
     Grid,
+    Setup,
     /// An instance's page: `--select NAME`, `--tab ID`.
     Instance,
     /// All logs.
@@ -294,6 +295,7 @@ fn shot(mut args: impl Iterator<Item = String>) -> Result<Shot, String> {
                     "tiles" => Screen::Tiles,
                     "list" => Screen::List,
                     "grid" => Screen::Grid,
+                    "setup" => Screen::Setup,
                     "instance" => Screen::Instance,
                     "logs" => Screen::Logs,
                     "general" | "settings" => Screen::General,
@@ -302,7 +304,7 @@ fn shot(mut args: impl Iterator<Item = String>) -> Result<Shot, String> {
                     "containers" => Screen::Containers,
                     _ => {
                         return Err(format!(
-                            "--screen: no screen {v} (library, tiles, list, map, grid, palette, help, instance, logs, general, machine, about, containers)"
+                            "--screen: no screen {v} (library, tiles, list, map, grid, setup, palette, help, instance, logs, general, machine, about, containers)"
                         ));
                     }
                 }

@@ -213,6 +213,7 @@ fn stage(root: &mut Root, window: &mut gpui::Window, cx: &mut gpui::Context<Root
         Screen::List => Some(View::List),
         Screen::Grid => Some(View::Grid),
         Screen::Map => Some(View::Map),
+        Screen::Setup => Some(View::Setup),
         _ => None,
     };
     match (s.screen, view) {
@@ -229,6 +230,13 @@ fn stage(root: &mut Root, window: &mut gpui::Window, cx: &mut gpui::Context<Root
                 // `--at X,Y` scrolls the Grid there (the sticky head and service column stay).
                 if let (View::Grid, Some((x, y))) = (v, s.at) {
                     (o.grid.x, o.grid.y) = (x as f32, y as f32);
+                }
+                // `--at 0,N` on Setup: row N at the top.
+                if let (View::Setup, Some((_, y))) = (v, s.at) {
+                    let row = y.max(0.) as usize;
+                    o.setup
+                        .scroll
+                        .scroll_to_item_strict(row, gpui::ScrollStrategy::Top);
                 }
             });
         }

@@ -6,7 +6,7 @@ use gpui::{Context, Window};
 use super::{Root, Screen};
 use crate::actions::{
     AboutDoze, Back, EditConfig, Forward, FullScreen, GoTab, HideDoze, HideOthers, Minimize,
-    OpenDocs, RowLogs, ShowAll, Zoom,
+    OpenDocs, RowLogs, ShowAll, ViewSetup, Zoom,
 };
 
 /// How many places back are kept.
@@ -144,6 +144,15 @@ impl Root {
         }
     }
 
+    /// Show setup (5, ⌘K) from a page inside a stack: its page, on the Setup tab. (On the stack's page, the page does it.)
+    fn show_setup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(k) = self.key().cloned() {
+            self.go(Screen::Stack(k), window, cx);
+            self.overview
+                .update(cx, |o, cx| o.set_view(crate::overview::View::Setup, cx));
+        }
+    }
+
     /// The window-wide commands, on the root.
     pub(super) fn on_history(&mut self, d: gpui::Div, cx: &mut Context<Self>) -> gpui::Div {
         use gpui::InteractiveElement as _;
@@ -151,6 +160,7 @@ impl Root {
             .on_action(cx.listener(|this, _: &Forward, window, cx| this.step(false, window, cx)))
             .on_action(cx.listener(|this, a: &GoTab, window, cx| this.tab_n(a.n, window, cx)))
             .on_action(cx.listener(|this, _: &EditConfig, _, cx| this.edit_config(cx)))
+            .on_action(cx.listener(|this, _: &ViewSetup, window, cx| this.show_setup(window, cx)))
             .on_action(cx.listener(|this, _: &RowLogs, window, cx| this.row_logs(window, cx)))
             .on_action(
                 // Go's About is the app's About (TRAY-07): Settings › About, with the version and the update line.
