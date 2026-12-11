@@ -374,11 +374,11 @@ mod tests {
     #[test]
     fn a_stacks_sleep_and_wake_are_routed_to_its_stack_and_the_rest_to_the_engine() {
         let mut state = day();
-        let mut asleep = crate::containers::fixtures::post_mail(true).unwrap();
+        let mut asleep = crate::containers::fixtures::stack::post_mail(true).unwrap();
         asleep.name = "post-mail-asleep".into();
         state
             .containers
-            .push(crate::containers::fixtures::post_mail(false).unwrap());
+            .push(crate::containers::fixtures::stack::post_mail(false).unwrap());
         state.containers.push(asleep);
         let h = hub(EngineSource::Fixed(Box::new(state)));
         let down = "post-mail belongs to the stack post, and doze is not running it: nothing was sent. In post's folder: doze up";

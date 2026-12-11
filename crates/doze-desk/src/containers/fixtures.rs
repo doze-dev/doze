@@ -6,6 +6,7 @@ use doze_containers_client::control::{ContainerPhase, ContainerView, EngineView,
 use serde_json::{Value, json};
 
 pub mod long_log;
+pub mod stack;
 
 /// The fixtures' "now": 11 October 2026, 14:04:40 UTC, the moment the app's fixture clock starts from, so a shot
 /// reads `up 41m` as a test does.
@@ -21,10 +22,6 @@ fn home() -> String {
 fn digest(n: u8) -> String {
     format!("sha256:{}", format!("{n:02x}").repeat(32))
 }
-
-#[path = "fixtures_stack.rs"]
-mod stack;
-pub use stack::post_mail;
 
 fn read<T: serde::de::DeserializeOwned>(v: Value) -> Option<T> {
     serde_json::from_value(v).ok()
