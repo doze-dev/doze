@@ -59,8 +59,8 @@ const BAR: [(MenuName, &str, &[Place]); 6] = [
         "Go",
         &[
             Row("Home"),
-            Row("Stacks door"),
-            Row("Containers door"),
+            Row("Home tab"),
+            Row("Containers tab"),
             Row("Back"),
             Row("Forward"),
             Sep,

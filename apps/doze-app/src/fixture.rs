@@ -11,6 +11,7 @@ use doze_control::{Client, InstanceView, Response};
 use doze_desk::{Options, StackKey};
 
 mod live;
+mod seed;
 
 /// The Go fixture hubs' scripts (`crates/doze-control/testdata/go/scripts`), or `$DOZE_FIXTURES`.
 fn scripts() -> PathBuf {
@@ -119,7 +120,7 @@ impl Fixture {
                 s
             }
         };
-        seed_stopped(&home, &work)?;
+        seed::seed_stopped(&home, &work)?;
         seed_doze(&home)?;
         let key = StackKey::new(home.join("projects").join(format!("{name}-fixture")));
         std::fs::create_dir_all(key.run_dir()).context("fixture home")?;
@@ -233,32 +234,6 @@ fn all_asleep(s: &mut Script) {
         i.holders.clear();
     }
     s.steps.clear();
-}
-
-fn seed_stopped(home: &Path, work: &Path) -> anyhow::Result<()> {
-    let dir = work.join("acme");
-    std::fs::create_dir_all(&dir).context("acme")?;
-    for f in ["doze.hcl", "status.json"] {
-        std::fs::copy(own().join("acme").join(f), dir.join(f)).context("acme files")?;
-    }
-    let then = epoch() - std::time::Duration::from_secs(3 * 24 * 3600);
-    let at = |t| {
-        doze_control::Timestamp::from_system_time(t)
-            .as_str()
-            .to_owned()
-    };
-    let record = serde_json::json!({
-        "schema": 1,
-        "config": dir.join("doze.hcl"),
-        "name": "acme",
-        "last_up": at(then),
-        "last_down": at(then + std::time::Duration::from_secs(6 * 3600)),
-        "last_set": ["api", "web", "db"],
-    });
-    let projects = home.join("projects").join("acme");
-    std::fs::create_dir_all(&projects).context("acme record")?;
-    std::fs::write(projects.join("project.json"), record.to_string()).context("acme record")?;
-    Ok(())
 }
 
 /// A stand-in `doze` in the fixture home (`<home>/bin/doze`), which the app's stack actions run as the real CLI: a

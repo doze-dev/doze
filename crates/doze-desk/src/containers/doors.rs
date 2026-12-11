@@ -1,7 +1,8 @@
-//! Home's two doors (owner, 2026-12-10: direction C, "the two doors"): Stacks and Containers, each saying what it
-//! holds and what that costs, over one bar that splits everything doze holds between them. Every figure is one
-//! the Library or the engine already reports, and each says what it is: the stacks' resident memory; the engine's
-//! VM while it is awake (the containers live in it), or its daemon alone while it sleeps, never called the VM.
+//! The window's two first tabs, Home and Containers (owner, 2026-12-11: direction D, after C's two doors): which
+//! one shows (kept as `homeDoor`), and what each side holds and costs, as the title bar's total says it split.
+//! Every figure is one the Library or the engine already reports, and each says what it is: the stacks' resident
+//! memory; the engine's VM while it is awake (the containers live in it), or its daemon alone while it sleeps,
+//! never called the VM.
 
 use doze_display as words;
 use serde::Serialize;
@@ -157,6 +158,22 @@ pub fn first(lib: &Library, e: &EngineState) -> Door {
     } else {
         Door::Stacks
     }
+}
+
+/// The title bar's total, split: `Stacks 180 MB resident · Containers 1.1 GB, engine awake`.
+#[must_use]
+pub fn split(d: &Doors) -> String {
+    let side = |title: &str, s: &DoorSays| match (s.figure.is_empty(), s.what.is_empty()) {
+        (true, true) => format!("{title} nothing"),
+        (true, false) => format!("{title} nothing, {}", s.what),
+        (false, true) => format!("{title} {}", s.figure),
+        (false, false) => format!("{title} {}, {}", s.figure, s.what),
+    };
+    format!(
+        "{} · {}",
+        side("Stacks", &d.stacks),
+        side("Containers", &d.containers)
+    )
 }
 
 #[cfg(test)]

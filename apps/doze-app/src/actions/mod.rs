@@ -103,7 +103,7 @@ impl Scope {
             Scope::Library => "In the Library",
             Scope::Overview => "On a stack's page",
             Scope::Grid => "In the Grid",
-            Scope::Containers => "Behind the Containers door",
+            Scope::Containers => "Behind the Containers tab",
             Scope::Instance => "On a service's page",
             Scope::Logs => "In the logs",
             Scope::Console => "In a module's console",

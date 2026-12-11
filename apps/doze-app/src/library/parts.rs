@@ -13,42 +13,22 @@ use crate::widgets::{Mono as _, dot, tip};
 /// `.head.brandhead`: the mark (32 px), `doze` at a page title's 20 px, then the tagline on the same
 /// line, as every page's head has its title and a dim line; density, Open folder, Settings. (Go's was a 40 px wordmark
 /// beside a 64 px mark: a marketing header on a tool page, the design pass of 2026-11-19 found.)
-/// The tagline, and everything doze runs as one figure.
-fn said(t: &Tokens, v: &LibraryView) -> (gpui::Div, Option<gpui::Div>) {
-    // The counts are the doors' (each says what it holds), so the line is the tagline alone, cut where the window
-    // is narrow. (It once carried both sides' counts too, which at 900 px ran under the figure.)
-    let tagline = div()
+/// The tagline.
+fn said(t: &Tokens) -> gpui::Div {
+    // The tagline alone, cut where the window is narrow: everything doze runs, as one figure, is the title bar's now
+    // (direction D), so the Containers tab, which has no head, shows it too.
+    div()
         .flex_1()
         .min_w_0()
         .overflow_hidden()
         .whitespace_nowrap()
         .text_ellipsis()
         .text_color(t.dim)
-        .child("starts a service when something connects, and puts it to sleep when nothing does");
-    // Everything doze runs, as one figure (the calm state is the product).
-    let total = (!v.lib.total.is_empty()).then(|| {
-        div()
-            .flex()
-            .flex_none()
-            .items_baseline()
-            .gap(px(6.))
-            .child(
-                mono(s(&v.lib.total), ty::LG, t.bright)
-                    .font_weight(ty::SEMIBOLD)
-                    .font_features(ty::tabular()),
-            )
-            .child(
-                div()
-                    .text_size(px(ty::XS))
-                    .text_color(t.dim)
-                    .child("resident, everything doze runs"),
-            )
-    });
-    (tagline, total)
+        .child("starts a service when something connects, and puts it to sleep when nothing does")
 }
 
 pub(super) fn head(t: &Tokens, v: &LibraryView, cx: &mut Context<LibraryView>) -> impl IntoElement {
-    let (tagline, total) = said(t, v);
+    let tagline = said(t);
     let brand = div()
         .flex_none()
         .text_size(px(ty::XL))
@@ -65,9 +45,8 @@ pub(super) fn head(t: &Tokens, v: &LibraryView, cx: &mut Context<LibraryView>) -
         .pb(px(18.))
         .child(img("brand/doze.svg").size(px(32.)).flex_none())
         .child(brand)
-        .child(tagline)
-        .children(total);
-    // The rows' height is the stacks' list's: the Containers door has none to set.
+        .child(tagline);
+    // The rows' height is the stacks' list's: the Containers tab has none to set.
     if !v.lib.stacks.is_empty() && v.door == doze_desk::containers::doors::Door::Stacks {
         let pick = |d| -> crate::kit::Click {
             let e = cx.entity();
@@ -298,6 +277,7 @@ pub(super) fn machine_line(
     _cx: &mut Context<LibraryView>,
 ) -> impl IntoElement {
     let mut line = div()
+        .debug_selector(|| "home-machine".into())
         .flex()
         .flex_none()
         .items_center()

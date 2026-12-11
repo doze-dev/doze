@@ -86,3 +86,13 @@ fn with_no_stack_and_some_containers_home_opens_on_containers() {
     }
     assert_eq!(Door::parse("home"), None);
 }
+
+#[test]
+fn the_split_says_each_side_and_what_its_figure_is() {
+    let e = day();
+    let d = doors(&lib(&[market()], &e), &e);
+    assert_eq!(
+        split(&d),
+        "Stacks 180 MB, resident · Containers 1.1 GB, engine awake"
+    );
+}

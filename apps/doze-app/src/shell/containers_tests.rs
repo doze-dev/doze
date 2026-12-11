@@ -170,7 +170,7 @@ fn undo_keeps_a_container_that_was_about_to_be_removed(cx: &mut TestAppContext) 
     );
 }
 
-/// Home's two doors: each key opens its door, the Containers door is the Containers screen drawn under Home, and
+/// Home's two doors: each key opens its door, the Containers tab is the Containers screen drawn under Home, and
 /// with it open the stacks' keys do not reach a stack.
 #[gpui::test]
 fn the_door_keys_open_each_door_and_the_containers_door_keeps_its_own_keys(
@@ -192,7 +192,7 @@ fn the_door_keys_open_each_door_and_the_containers_door_keeps_its_own_keys(
         vcx.update(|window, cx| c.read(cx).focus.is_focused(window)),
         "the list has the keys"
     );
-    // `s` sleeps every stack on the Stacks door; behind the Containers door it is not a stack's key.
+    // `s` sleeps every stack on the Home tab; behind the Containers tab it is not a stack's key.
     vcx.simulate_keystrokes("s");
     vcx.run_until_parked();
     let sleeping = vcx.update(|_, cx| {
@@ -202,7 +202,7 @@ fn the_door_keys_open_each_door_and_the_containers_door_keeps_its_own_keys(
             .read(cx)
             .sleeping_all(&doze_desk::StackKey::new(&key))
     });
-    assert!(!sleeping, "s reached a stack from the Containers door");
+    assert!(!sleeping, "s reached a stack from the Containers tab");
     vcx.simulate_keystrokes("cmd-shift-s");
     vcx.run_until_parked();
     assert_eq!(at(&root, vcx), (Screen::Library, Door::Stacks));

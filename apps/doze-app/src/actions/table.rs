@@ -54,7 +54,7 @@ pub(crate) const TABLE: &[Spec] = &[
     ),
     spec!(
         "Home",
-        "at the door it was left on",
+        "Home or Containers, whichever was last",
         GoHome,
         ["cmd-0"],
         Global,
@@ -63,8 +63,8 @@ pub(crate) const TABLE: &[Spec] = &[
         true
     ),
     spec!(
-        "Stacks door",
-        "Home: every stack",
+        "Home tab",
+        "every stack, and a few containers",
         StacksDoor,
         ["cmd-shift-s"],
         Global,
@@ -73,8 +73,8 @@ pub(crate) const TABLE: &[Spec] = &[
         true
     ),
     spec!(
-        "Containers door",
-        "Home: every container, the engine, images, volumes",
+        "Containers tab",
+        "every container, the engine, images, volumes",
         ContainersDoor,
         ["cmd-shift-c"],
         Global,

@@ -22,7 +22,7 @@ fn state(t: &Tokens, r: &Row) -> gpui::Div {
     };
     div()
         .w(px(300.))
-        // It gives way in a narrow window (Home's Containers door at 900 px), so the address stays whole.
+        // It gives way in a narrow window (Home's Containers tab at 900 px), so the address stays whole.
         .min_w(px(90.))
         .flex_shrink(1.)
         .flex()
@@ -45,15 +45,49 @@ fn state(t: &Tokens, r: &Row) -> gpui::Div {
         )
 }
 
-fn row(
+/// How a container's row is drawn: on the Containers screen (its state and image, its switch), or on Home (what it is
+/// part of in their place, no switch, dimmed while the engine sleeps).
+pub(crate) struct Shape<'a> {
+    pub(crate) name_w: f32,
+    pub(crate) addr_w: f32,
+    pub(crate) selected: bool,
+    /// Home: `blog · compose` and its column's width, in place of the state and the image.
+    pub(crate) part: Option<(&'a str, f32)>,
+    pub(crate) dimmed: bool,
+}
+
+/// The row's middle: the state word and why, and the image; or, on Home, what the container is part of.
+fn middle(t: &Tokens, r: &Row, part: Option<(&str, f32)>) -> Vec<AnyElement> {
+    match part {
+        Some((part, w)) => vec![
+            div()
+                .w(px(w))
+                .min_w(px(40.))
+                .flex_shrink(1.)
+                .text_size(px(ty::SM_UP))
+                .text_color(t.dim)
+                .whitespace_nowrap()
+                .overflow_hidden()
+                .text_ellipsis()
+                .child(s(part))
+                .into_any_element(),
+        ],
+        None => vec![
+            state(t, r).into_any_element(),
+            cell(&r.engine, None, t.dim).into_any_element(),
+        ],
+    }
+}
+
+/// A container's row, the one the Containers screen and Home both draw: mark, name, the state word and why (or
+/// what it is part of), image, address (never cut), memory, and the switch when it has one.
+pub(crate) fn row_el(
     t: &Tokens,
     r: &Row,
-    addr_w: f32,
-    selected: bool,
-    cx: &mut Context<ContainersView>,
+    shape: &Shape<'_>,
+    open: crate::kit::Click,
+    flip: Option<crate::kit::Click>,
 ) -> AnyElement {
-    let (open, flip) = (r.name.clone(), r.name.clone());
-    let ask = if r.on { Ask::Stop } else { Ask::Start };
     div()
         .id(SharedString::from(format!("ct-row-{}", r.name)))
         .flex()
@@ -64,14 +98,15 @@ fn row(
         .border_t_1()
         .border_color(t.line)
         .cursor_pointer()
-        .when(selected, |d| d.bg(t.sel))
+        .when(shape.dimmed, |d| d.opacity(0.6))
+        .when(shape.selected, |d| d.bg(t.sel))
         .hover(|d| d.bg(t.sel))
-        .on_click(cx.listener(move |v, _, _, cx| v.open(&open, PageTab::Overview, cx)))
+        .on_click(open)
         .child(div().w(px(10.)).flex_none().child(row_dot(t, r)))
         .child(
             div()
-                .w(px(170.))
-                .min_w(px(90.))
+                .w(px(shape.name_w))
+                .min_w(px(60.))
                 .flex_shrink(1.)
                 .text_size(px(ty::MD))
                 .font_weight(ty::SEMIBOLD)
@@ -81,9 +116,10 @@ fn row(
                 .text_ellipsis()
                 .child(s(&r.name)),
         )
-        .child(state(t, r))
-        .child(cell(&r.engine, None, t.dim))
-        .child(cell(&r.address, Some(addr_w), t.text))
+        .children(middle(t, r, shape.part))
+        .child(cell(&r.address, Some(shape.addr_w), t.text))
+        // On Home the columns are as wide as what they hold, so the slack goes before the memory, at the right.
+        .when(shape.part.is_some(), |d| d.child(div().flex_1()))
         .child(
             div()
                 .w(px(70.))
@@ -95,37 +131,68 @@ fn row(
                 .text_color(t.dim)
                 .child(s(&r.mem)),
         )
-        .child(
+        .children(flip.map(|flip| {
             div()
                 .id(SharedString::from(format!("ct-sw-{}", r.name)))
                 .w(px(34.))
                 .flex_none()
-                .on_click(cx.listener(move |v, _, _, cx| {
-                    cx.stop_propagation();
-                    v.ask(ask, &flip, false, cx);
-                }))
+                .on_click(flip)
                 .child(switch(
                     t,
                     &format!("containers/{}", r.name),
                     r.on,
                     false,
                     false,
-                )),
-        )
+                ))
+        }))
         .into_any_element()
 }
 
-/// The address column, as wide as the longest address on the page so that none is cut: an address is what a person
+fn row(
+    t: &Tokens,
+    r: &Row,
+    addr_w: f32,
+    selected: bool,
+    cx: &mut Context<ContainersView>,
+) -> AnyElement {
+    let (e, name) = (cx.entity(), r.name.clone());
+    let ask = if r.on { Ask::Stop } else { Ask::Start };
+    let open: crate::kit::Click = {
+        let (e, name) = (e.clone(), name.clone());
+        Box::new(move |_, _, cx| e.update(cx, |v, cx| v.open(&name, PageTab::Overview, cx)))
+    };
+    let flip: crate::kit::Click = Box::new(move |_, _, cx| {
+        cx.stop_propagation();
+        e.update(cx, |v, cx| v.ask(ask, &name, false, cx));
+    });
+    let shape = Shape {
+        name_w: 170.,
+        addr_w,
+        selected,
+        part: None,
+        dimmed: false,
+    };
+    row_el(t, r, &shape, open, Some(flip))
+}
+
+/// The address column, as wide as the longest address shown so that none is cut: an address is what a person
 /// copies, so the image's column gives way instead. A monospace cell's advance at its size is 0.6 em; the bounds keep
 /// a page of short `localhost:` ports from squeezing the column and a freak name from taking the row.
-fn address_width(p: &ListPage) -> f32 {
-    let longest = p
-        .groups
-        .iter()
-        .flat_map(|g| g.rows.iter())
-        .map(|r| r.address.chars().count())
-        .max()
-        .unwrap_or(0);
+/// A column as wide as the longest of `texts` at `size`, for a face whose advance averages `em` of it, within
+/// `lo..=hi`: Home's container rows size their name and "part of" to what they hold.
+pub(crate) fn column_width<'a>(
+    texts: impl Iterator<Item = &'a str>,
+    (size, em): (f32, f32),
+    (lo, hi): (f32, f32),
+) -> f32 {
+    let longest = texts.map(|s| s.chars().count()).max().unwrap_or(0);
+    #[allow(clippy::cast_precision_loss)] // WHY: a character count, far under 2^24
+    let w = longest as f32 * size * em + 6.;
+    w.clamp(lo, hi)
+}
+
+pub(crate) fn address_width<'a>(rows: impl Iterator<Item = &'a Row>) -> f32 {
+    let longest = rows.map(|r| r.address.chars().count()).max().unwrap_or(0);
     #[allow(clippy::cast_precision_loss)] // WHY: a character count, far under 2^24
     let w = longest as f32 * ty::SM * 0.6 + 12.;
     w.clamp(140., 360.)
@@ -287,7 +354,10 @@ fn page_rest(
     } else if p.groups.is_empty() {
         out = out.child(day_one(t, v, cx));
     }
-    let (addr_w, selected) = (address_width(p), v.selected.as_deref());
+    let (addr_w, selected) = (
+        address_width(p.groups.iter().flat_map(|g| g.rows.iter())),
+        v.selected.as_deref(),
+    );
     out.children(p.groups.iter().map(|g| group(t, g, addr_w, selected, cx)))
 }
 
