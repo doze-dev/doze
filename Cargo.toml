@@ -86,7 +86,7 @@ opt-level = "z"
 opt-level = "z"
 [profile.release.package.regex-syntax]
 opt-level = "z"
-# The desktop app (apps/doze-app) is held to its line (docs/port/weight.md; ceiling 20 MB). M1 took the release build to 16.38 MB; optimised
+# The desktop app (apps/doze-app) is held to its line (docs/port/weight.md; ceiling 30 MB). M1 took the release build to 16.38 MB; optimised
 # for size with fat LTO it is back under the line (see weight.md, "After M1 combined", for the binary, first frame and
 # idle memory each way). CI's weight line builds it with this profile.
 [profile.release-app]
