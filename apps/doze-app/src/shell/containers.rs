@@ -120,7 +120,8 @@ impl Root {
 
 impl Root {
     /// The Containers tab at a place a palette row or a Needs you item names: a container's page (`container`,
-    /// `logs`, `shell`, or no section), or one of the tab's pages (`engine`, `images`, `volumes`).
+    /// `logs`, `shell`, `remove` with its Remove… dialog over it, or no section), or one of the tab's pages (`engine`,
+    /// `images`, `volumes`).
     pub(crate) fn show_containers(
         &mut self,
         section: &str,
@@ -139,6 +140,11 @@ impl Root {
             _ if name.is_empty() => c.show(Pane::Containers, cx),
             "logs" => c.open(&name, PageTab::Logs, cx),
             "shell" => c.open(&name, PageTab::Shell, cx),
+            // ⌘K's "Remove post-mail…": its page, with the Remove… dialog over it.
+            "remove" => {
+                c.open(&name, PageTab::Overview, cx);
+                c.ask_remove(&name, cx);
+            }
             _ => c.open(&name, PageTab::Overview, cx),
         });
     }
@@ -171,8 +177,18 @@ impl Root {
                 sheets::VERB_SLEEP => this.containers.update(cx, |c, cx| {
                     c.ask(doze_desk::containers::Ask::SleepEngine, "", true, cx);
                 }),
-                sheets::VERB_CLEAR | sheets::VERB_REMOVE => this.containers.update(cx, |c, cx| {
+                sheets::VERB_CLEAR => this.containers.update(cx, |c, cx| {
                     c.ask_each(doze_desk::containers::Ask::Remove, &targets, cx);
+                }),
+                // A stack's container's Remove…: Remove goes behind the Undo bar, as one's own does; Turn off asks
+                // its stack's daemon (`routed`), as its page's Turn off does.
+                sheets::VERB_REMOVE => this
+                    .containers
+                    .update(cx, |c, cx| c.remove_later(targets, cx)),
+                sheets::VERB_TURN_OFF => this.containers.update(cx, |c, cx| {
+                    for t in &targets {
+                        c.ask(doze_desk::containers::Ask::Stop, t, false, cx);
+                    }
                 }),
                 sheets::VERB_REMOVE_VOLUME => this.containers.update(cx, |c, cx| {
                     c.ask_each(doze_desk::containers::Ask::RemoveVolume, &targets, cx);

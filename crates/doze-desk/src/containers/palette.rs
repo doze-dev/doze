@@ -35,6 +35,8 @@ fn doing(c: &Command) -> Doing {
         What::Open => page("container"),
         What::Logs => page("logs"),
         What::Shell => page("shell"),
+        // Its page, with the Remove… dialog over it (`remove::stack_remove`).
+        What::Remove => page("remove"),
         What::CopyAddress(a) => Doing {
             kind: DoKind::Copy,
             stack_key: KEY.to_owned(),
@@ -197,5 +199,40 @@ mod tests {
         let open = filter_rows(all, "open happy").remove(0);
         assert_eq!((open.glyph, open.tone), ("dot", "g"));
         assert!(rows(&EngineState::default()).is_empty());
+    }
+
+    /// "Remove post-mail…" opens post-mail's page with its Remove… dialog over it; the person's own have no such row.
+    #[test]
+    fn a_stacks_container_is_removed_through_its_dialog() {
+        let mut e = day();
+        e.containers
+            .push(crate::containers::fixtures::stack::post_mail(false).unwrap());
+        let all = rows(&e);
+        let r = filter_rows(all.clone(), "remove post-mail").remove(0);
+        assert_eq!(
+            (
+                r.label.as_str(),
+                r.key.as_str(),
+                r.cli.as_str(),
+                r.doing.kind,
+                r.doing.page.as_str(),
+                r.doing.target.as_str()
+            ),
+            (
+                "Remove post-mail…",
+                "⏎ asks first",
+                "doze containers rm post-mail",
+                DoKind::Page,
+                "remove",
+                "post-mail"
+            )
+        );
+        // The day's stacks' containers (market's search, post's mail) have one; blog's (Compose) and happy_kare don't.
+        let removes: Vec<&str> = all
+            .iter()
+            .filter(|r| r.label.starts_with("Remove "))
+            .map(|r| r.label.as_str())
+            .collect();
+        assert_eq!(removes, ["Remove search…", "Remove post-mail…"]);
     }
 }

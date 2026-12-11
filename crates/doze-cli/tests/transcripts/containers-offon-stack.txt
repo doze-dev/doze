@@ -1,7 +1,8 @@
 # `stop` and `start` of a container a doze stack owns ask the stack's daemon, as `doze off <block>` and `doze on <block>`
 # then `doze wake <block>` do in its folder (tests/fixtures/daemon/post.ndjson), never the engine behind the stack's
 # back: the engine's script has no container.stop or container.start to answer. `dzc` alone reaches no stack: it sends
-# nothing and says what to type. With doze not running the stack it is refused, exit 7 (containers-verbs.txt).
+# nothing and says what to type. With doze not running the stack it is refused, exit 7 (containers-verbs.txt). `rm`
+# still removes it (it was asked for by name), and says the stack makes it again and `doze off` keeps it gone.
 @ unix
 @ engine offon-stack
 @ daemon post
@@ -60,3 +61,31 @@ tty stderr:
 | ⟨1;31merror[DZ0712]:⟨0m ⟨1mpost-mail belongs to the stack post: turning it on is the stack's to do⟨0m
 |   dzc does not reach doze's stacks
 |   ⟨2mfix:⟨0m ⟨36mdoze on mail   (in post)⟨0m
+
+$ doze containers rm post-mail
+exit 0
+stdout:
+|   ○ post-mail removed
+stderr:
+|   post-mail belongs to the stack post, which makes it again at the next doze up
+|   keep it gone: doze off mail   (in post)
+tty exit 0
+tty stdout:
+|   ⟨2m○⟨0m post-mail ⟨2mremoved⟨0m
+tty stderr:
+|   post-mail belongs to the stack post, which makes it again at the next doze up
+|   keep it gone: ⟨36mdoze off mail⟨0m⟨2m   (in post)⟨0m
+
+$ dzc rm post-mail
+exit 0
+stdout:
+|   ○ post-mail removed
+stderr:
+|   post-mail belongs to the stack post, which makes it again at the next doze up
+|   keep it gone: doze off mail   (in post)
+tty exit 0
+tty stdout:
+|   ⟨2m○⟨0m post-mail ⟨2mremoved⟨0m
+tty stderr:
+|   post-mail belongs to the stack post, which makes it again at the next doze up
+|   keep it gone: ⟨36mdoze off mail⟨0m⟨2m   (in post)⟨0m

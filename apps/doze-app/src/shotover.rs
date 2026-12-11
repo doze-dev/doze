@@ -38,7 +38,9 @@ pub(crate) fn stage(root: &mut Root, window: &mut Window, cx: &mut Context<Root>
             w @ ("checks" | "engine-log" | "undo" | "show-stopped" | "adopt" | "default-docker"
             | "sleep-engine"),
         ) => containers(root, w, window, cx),
-        Some(w) if w.starts_with("remove-volume=") => containers(root, w, window, cx),
+        Some(w) if w.starts_with("remove-volume=") || w.starts_with("remove=") => {
+            containers(root, w, window, cx)
+        }
         Some("first-run") => root.first_run_shot(cx),
         // The help sheet over whatever page the shot is on; `help-words` on its glossary; `--query` typed in.
         Some(w @ ("help" | "help-words")) => {
@@ -195,6 +197,10 @@ fn containers(root: &mut Root, what: &str, window: &mut Window, cx: &mut Context
         "default-docker" => Some(sheets::default_docker(Some(facts.pointed()))),
         w if w.starts_with("remove-volume=") => {
             sheets::remove_volume(&e, w.trim_start_matches("remove-volume="))
+        }
+        // A stack's container's Remove… (`remove=post-mail`), over its page.
+        w if w.starts_with("remove=") => {
+            doze_desk::containers::remove::stack_remove(&e, w.trim_start_matches("remove="))
         }
         _ => sheets::sleep_engine(&e),
     };

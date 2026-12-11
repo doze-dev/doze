@@ -35,6 +35,16 @@ impl ContainersView {
         cx.notify();
     }
 
+    /// Remove… on `name` (its page's button, ⌘K's row): a doze stack's container asks first, since its stack makes it
+    /// again at the next `doze up` and Turn off is the way to keep it gone (`remove::stack_remove`); one of the
+    /// person's own goes behind the Undo bar at once, as it always has.
+    pub(crate) fn ask_remove(&mut self, name: &str, cx: &mut Context<Self>) {
+        match doze_desk::containers::remove::stack_remove(&self.hub.engine(), name) {
+            Some(d) => cx.emit(super::ContainersEvent::Ask(Box::new(d))),
+            None => self.remove_later(vec![name.to_owned()], cx),
+        }
+    }
+
     /// Sends the removes now (the bar's time is up, or another remove takes its place).
     fn flush(&mut self, cx: &mut Context<Self>) {
         if let Some((_, names)) = self.pending.take() {

@@ -1,7 +1,7 @@
-//! The containers' own verbs (`run`, `start`, `stop`, `restart`, `rm`, `pull`, `exec`): what each did, the note said
-//! after removing a container a doze stack owns (its stop and start are its stack's: [`crate::stack`]), and the
-//! refusal of a verb typed the way the engine's used to be (`stop` with no container was the engine's; it is
-//! `engine stop` now).
+//! The containers' own verbs (`run`, `start`, `stop`, `restart`, `rm`, `pull`, `exec`): what each did (removing a
+//! container a doze stack owns is said by [`crate::stack_remove`]; its stop and start are its stack's:
+//! [`crate::stack`]), and the refusal of a verb typed the way the engine's used to be (`stop` with no container was
+//! the engine's; it is `engine stop` now).
 
 use crate::container::{COMPOSE_PROJECT, GroupKind};
 use crate::format::seconds;
@@ -97,22 +97,6 @@ pub fn stack_of(c: &ContainerView) -> Option<(String, String)> {
         .cloned()
         .unwrap_or_else(|| c.name.clone());
     Some((stack, block))
-}
-
-/// What is said after removing a container a doze stack owns: the stack makes it again at its next `doze up`, and
-/// until then it cannot wake.
-#[must_use]
-pub fn stack_rm(c: &ContainerView) -> Option<Vec<Line>> {
-    let (stack, _) = stack_of(c)?;
-    Some(vec![
-        Line::of(format!(
-            "{} belongs to the stack {stack}: it cannot wake until the stack makes it again",
-            c.name
-        )),
-        Line::of("make it again: ").cool("doze up").dim(format!(
-            "   or take the stack down: doze down   (in {stack})"
-        )),
-    ])
 }
 
 /// `sleep NAME` refused: [`crate::page::sleep_refused`]'s words after its name (the app's), and what to do instead.
