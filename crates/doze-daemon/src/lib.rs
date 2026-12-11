@@ -245,6 +245,11 @@ impl Daemon {
         read(&self.inner.modules).get(name).cloned()
     }
 
+    /// Every module instance it has now.
+    pub(crate) fn modules(&self) -> Vec<Arc<doze_engine::modules::ModuleInstance>> {
+        read(&self.inner.modules).values().cloned().collect()
+    }
+
     /// The engine it serves.
     pub fn engine(&self) -> &Engine {
         &self.inner.engine

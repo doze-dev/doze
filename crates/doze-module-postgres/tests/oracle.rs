@@ -126,6 +126,7 @@ async fn refused_at_their_line() {
             deps: vec![],
             toolchain: None,
             dir: String::new(),
+            containers: None,
         }
     };
     let refused = [

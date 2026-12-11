@@ -83,5 +83,6 @@ pub fn instance() -> doze_module_proto::msg::instance::Instance {
         deps: vec![],
         toolchain: None,
         dir: String::new(),
+        containers: None,
     }
 }

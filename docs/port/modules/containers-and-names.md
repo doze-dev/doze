@@ -92,6 +92,33 @@ resolves between that stack's tasks on any Docker-compatible engine, with no cor
   outlives its stack. A stack's `down -v` removes them with the instance's data.
 - **Opt-out.** If the user gave a socket in doze.hcl, that one is used: the user's choice wins.
 
+**As built (step 2, protocol 2.4).** Where the build differs from the points above, and why:
+
+- **The bit alone.** The manifest gains no `containers: true` field: `caps::CONTAINERS` (bit 15) is the declaration,
+  set by `serve(m).containers()`. A second field saying the same thing could disagree with the bit.
+- **The type is `ContainerEngine`** (`Instance.containers`, field 11), not `Engine`: doze-engine's `Engine` is the
+  stack's engine and `Instance.engine` the module's type. It holds `socket`, `api` (`"docker"`), `host_name`, and one
+  field more: `owner`.
+- **`owner`, and its value `<module>/<instance>.<stack>`** (`aws/aws.shop`). The host says what the label
+  `dev.doze.owner` carries rather than each module deciding: with `aws/<instance>` two stacks that each have an
+  instance `aws` would stop each other's containers. doze-cloud takes the value from `owner` inside doze and keeps
+  `aws/<instance>` standalone.
+- **Found when an instance first starts**, not when the module process connects: a module can run for `decode` or a
+  console read without any instance running, and nothing needs the engine before a start. Finding it is a connection
+  to the engine's control socket and `engine.status`, which starts the engine's daemon if need be and wakes no VM. It is
+  kept for the daemon's life once found; with none it is looked for again at the next start, and the daemon's log says
+  why once.
+- **`host_name`** is the instance's own `.doze` name; with names off, `host.docker.internal`, which the built-in engine
+  serves as the Mac.
+- **Stopping**: when the instance sleeps or is given up on (the engine's `sleep` and `give_up` events), when it is
+  removed, and at the daemon's end; only containers on the engine the host handed it this run. **Removing**, with
+  their anonymous volumes: when its data is removed. doze has no `down -v`; the data is removed by `doze reset` and by
+  removing an instance with its data, and both remove its containers, whether or not this run handed it the engine.
+- **The user's socket** is the module's business: the host cannot read a module's block, so it always hands the
+  built-in engine, and only ever stops or removes containers there. A module on the user's engine finds nothing of its
+  own on the built-in one.
+- No engine on Windows: the field stays empty there.
+
 ### 2. Names: already built for names under the module, one gap left
 
 **Names under the module's own name** need no new work. The core's name registry lets a name own its subtree

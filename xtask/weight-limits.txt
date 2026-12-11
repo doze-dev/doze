@@ -41,7 +41,11 @@
 # post-mail ask post's daemon `off` / `on` then `wake`): +4,608 B on the same x86_64 Linux cross build over #322's head
 # `a3e5834a4` (10,240,720 to 10,245,328 B), no package added; 328 B over, so the line moves to 10,250,000 B (weight.md,
 # "A stack's container turns off and on through its stack").
-doze-cli 10250000 240 0
+# 2026-12-12, a container engine for modules (protocol 2.4, `Instance.containers`, the daemon stopping and removing an
+# instance's labelled containers): +28,112 B on the same x86_64 Linux cross build over main `3cf652b76` (10,245,328 to
+# 10,273,440 B), no package added; 23,440 B over, so the line moves to 10,275,000 B (weight.md, "A container engine for
+# modules").
+doze-cli 10275000 240 0
 
 # doze-kafka and doze-aws: their lines and their history moved with them to doze-broker and doze-cloud (2026-12, the
 # repository split). The containers engine's, doze-containers, is in doze-containers.

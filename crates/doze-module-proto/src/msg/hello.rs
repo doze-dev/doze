@@ -35,6 +35,9 @@ pub mod caps {
     pub const VALUE: u64 = 1 << 13;
     /// The module gives a tree panel's folders as they open (`children`, minor 2).
     pub const TREE: u64 = 1 << 14;
+    /// The module runs containers and asks the host for a container engine: each instance then carries
+    /// `Instance::containers` (minor 4). The six engine modules never set it.
+    pub const CONTAINERS: u64 = 1 << 15;
 }
 
 /// `hello`, module to host, the first frame on the channel.

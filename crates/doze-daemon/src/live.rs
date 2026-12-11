@@ -304,10 +304,17 @@ pub(crate) async fn remove(d: &Daemon, name: &str, wipe: bool) -> Response {
         Ok(c) => c,
         Err(err) => return failed(err, ""),
     };
+    let module = d.module(name);
     if let Err(err) = e.remove(name).await {
         return failed(err.to_string(), "");
     }
     forget(d, name);
+    // Its containers: removed with its data, else stopped (it is gone, so nothing would stop them later).
+    match (wipe, module) {
+        (true, mi) => crate::container::for_modules::remove_owned_by(mi).await,
+        (false, Some(mi)) => crate::container::for_modules::stop_one(&mi).await,
+        (false, None) => {}
+    }
     if wipe {
         // Data folders and logs can be many files: on a blocking thread.
         let (e, name) = (e.clone(), name.to_owned());

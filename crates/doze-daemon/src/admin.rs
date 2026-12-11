@@ -48,6 +48,8 @@ pub(crate) async fn reset(d: &Daemon, name: &str) -> Response {
     if let Err(err) = e.stop(name, Cause::Command).await {
         return failed(format!("stopping {name:?}: {err}"), "");
     }
+    // Its containers go with its data (`crate::container::for_modules`).
+    crate::container::for_modules::remove_owned_by(d.module(name)).await;
     // A data folder can hold many files, and the task record is a file rewritten: on a blocking thread.
     let (owned, name) = (d.clone(), name.to_owned());
     d.heavy(move || wipe(&owned, &name))

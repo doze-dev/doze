@@ -16,7 +16,9 @@ use std::time::Duration;
 
 mod admin;
 mod blocks;
+mod containers;
 pub use blocks::Block;
+pub use containers::{ContainerHost, HOST_GATEWAY, owner};
 
 /// How long a module's processes may take to be ready.
 const READY_WITHIN: Duration = Duration::from_secs(90);
@@ -85,6 +87,8 @@ pub struct ModuleInstance {
     key: String,
     /// The loopback ports chosen at the last start for listeners granted [`ANY_LOOPBACK`], by listener.
     ports: Mutex<std::collections::BTreeMap<String, Address>>,
+    /// Its module runs containers: the engine the host hands it (`containers.rs`).
+    containers: Option<containers::Handed>,
 }
 
 /// A listener backend granted as this: a loopback port is chosen at each start (one chosen once could be taken by the
@@ -120,6 +124,7 @@ impl ModuleInstance {
             structured,
             toolchain: Mutex::new(None),
             ports: Mutex::default(),
+            containers: None,
         }
     }
 
@@ -199,6 +204,7 @@ impl ModuleInstance {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone();
+        self.fill_containers(&mut i);
         i
     }
 
@@ -206,6 +212,7 @@ impl ModuleInstance {
         let m = self.pool.get(&self.key).await.map_err(|e| e.describe())?;
         let mut i = self.instance(ctx);
         self.choose_ports(&mut i)?;
+        self.hand_containers(&mut i).await;
         doze_os::fs::private_dir(&ctx.run_dir).map_err(|e| e.to_string())?;
         m.decode(&i).await.map_err(|e| e.describe())?;
         let args = ResolveArgs {
@@ -394,45 +401,4 @@ impl ModuleInstance {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use doze_module_proto::msg::value::Span;
-
-    fn at(start: u32, value: Value) -> Node {
-        Node {
-            span: Span {
-                file: 0,
-                start,
-                end: start + 1,
-            },
-            value,
-        }
-    }
-
-    #[test]
-    fn where_a_value_was_written_is_not_part_of_the_structure() {
-        let block = |shift: u32, db: &str| {
-            let inner = at(shift + 2, Value::String(db.into()));
-            let list = at(shift + 1, Value::List(vec![inner]));
-            at(shift, Value::Map([("databases".to_string(), list)].into()))
-        };
-        assert_eq!(
-            without_spans(&block(10, "shop")),
-            without_spans(&block(90, "shop"))
-        );
-        assert_ne!(
-            without_spans(&block(10, "shop")),
-            without_spans(&block(10, "orders"))
-        );
-        assert_eq!(
-            without_spans(&block(10, "shop")),
-            Node::bare(Value::Map(
-                [(
-                    "databases".to_string(),
-                    Node::bare(Value::List(vec![Node::bare(Value::String("shop".into()))]))
-                )]
-                .into()
-            ))
-        );
-    }
-}
+mod tests;

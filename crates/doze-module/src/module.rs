@@ -1,6 +1,7 @@
 //! The `Module` trait every module implements, the static facts it states (`About`), and the context its handlers
 //! receive (`Cx`).
 
+use crate::containers;
 use crate::fetch::Fetch;
 use crate::spec::Spec;
 use doze_module_proto::frame::Kind;
@@ -84,6 +85,17 @@ impl<S> Cx<S> {
             what: what.into(),
         };
         let _ = self.peer.notify(Kind::Event, &e);
+    }
+
+    /// The container engine the host handed this instance, if the module asked for one (`Server::containers`) and
+    /// the host had one to give, speaking the Docker Engine API. `None` from an older host, with no engine installed,
+    /// or with an API this SDK does not know: the module then finds an engine itself. A socket the user set in the
+    /// module's own block should win over this one; the host never stops or removes containers on any other engine.
+    ///
+    /// Each container the module starts carries the label [`containers::OWNER_LABEL`] with
+    /// [`ContainerEngine::owner`](containers::ContainerEngine::owner) as its value.
+    pub fn containers(&self) -> Option<&containers::ContainerEngine> {
+        containers::docker(&self.instance)
     }
 
     /// The host's download service; valid while this `resolve` call runs.

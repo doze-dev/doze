@@ -50,6 +50,15 @@ fn main() -> std::process::ExitCode {
   `BackendUrl`, `Health`, `Restart`, `Wire`, and from protocol minor 2 the console blocks `Values` and `Tree`;
   `Admin::run_form` takes a form's values, checked against the action's fields by `forms::check` first). Registering one on the server requires the trait, and the manifest's
   capability bits come from what was registered: a module cannot advertise what it does not implement.
+- **A container engine** (protocol minor 4): `serve(m).containers()` sets the bit `CONTAINERS` and nothing else (there
+  is no trait: the host answers in data, not calls). `cx.containers()` is then the engine the host handed the instance,
+  if it speaks the Docker Engine API: `socket`, `host_name` (what a container reaches the host by) and `owner`, the value
+  of the label `dev.doze.owner` (`containers::OWNER_LABEL`) each container the module starts must carry.
+  `containers::docker_host` gives the socket as a `DOCKER_HOST` value, `containers::owner_label` the label pair. `None`
+  from an older host or with no engine: the module finds one itself, and a socket the user set in its own block wins
+  over the handed one. The host stops the labelled containers when the instance stops and removes them with its data, on
+  the engine it handed only; containers on any other engine are the module's to manage. The echo module asks for one
+  and puts it in its connection's `DOCKER_HOST` (`tests/echo.rs`).
 - **Handlers get a context, `Cx`**, holding the decoded spec, the instance, the call's cancel signal and id, and the
   module's log and progress. It owns the protocol call while the handler runs (protocol.md: a handler holding only the
   cancel signal dropped its responder). Calls are stateless (D2): the spec is decoded from the instance on every call.
@@ -72,6 +81,7 @@ crates/doze-module/
   src/register_blocks.rs  values, tree: the routes, holding a module to the bytes asked (pairs with the first part only) and a
                     tree page to CHILDREN_PAGE (500) nodes, continued under a cursor of the SDK's
   src/server.rs     the builder, dispatch of calls to traits, hello
+  src/containers.rs the engine the host hands (`cx.containers()`), its `DOCKER_HOST` and owner label
   src/fetch.rs      Fetch
   src/help/         resolve_via, settings, run (tools), stale files, template
   tests/echo.rs     the echo module (tests/echo/main.rs as a test binary) driven by a host peer

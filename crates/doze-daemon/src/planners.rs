@@ -58,17 +58,21 @@ pub fn module(
         deps: Vec::new(),
         toolchain: None,
         dir: i.dir.clone(),
+        containers: None,
     };
     let (structured, supervised) = (m.caps & caps::OBJECTS != 0, m.supervised);
     let lock = cat.lock_path().to_path_buf();
     let sink: doze_engine::modules::PinSink =
         Arc::new(move |pins| catalog::record_pins(&lock, pins));
-    let mi = Arc::new(
-        ModuleInstance::new(cat.pool.clone(), base, cat.pins(), target, structured)
-            .supervised(supervised)
-            .pool_key(&cat.key(&i.ty, &i.version))
-            .with_pin_sink(sink),
-    );
+    let mut mi = ModuleInstance::new(cat.pool.clone(), base, cat.pins(), target, structured)
+        .supervised(supervised)
+        .pool_key(&cat.key(&i.ty, &i.version))
+        .with_pin_sink(sink);
+    // A module that runs containers is handed the built-in engine (`crate::container::for_modules`).
+    if m.caps & caps::CONTAINERS != 0 {
+        mi = mi.with_containers(cat.containers.clone(), cat.stack());
+    }
+    let mi = Arc::new(mi);
     (mi.clone(), Some(mi))
 }
 

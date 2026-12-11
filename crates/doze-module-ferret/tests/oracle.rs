@@ -165,6 +165,7 @@ async fn auth_and_users_are_refused_at_their_line() {
         deps: vec![],
         toolchain: None,
         dir: String::new(),
+        containers: None,
     };
     let e = m.decode(&inst).await.unwrap_err();
     let paths: Vec<String> = e

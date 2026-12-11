@@ -122,6 +122,13 @@ impl Module for Echo {
             env: [("ECHO_TOKEN".to_string(), "doze".to_string())]
                 .into_iter()
                 .chain(side::env(&cx.spec.settings, &cx.instance))
+                // The engine the host handed it (minor 4), as a Docker client would be told it.
+                .chain(cx.containers().map(|e| {
+                    (
+                        "DOCKER_HOST".to_string(),
+                        doze_module::containers::docker_host(e),
+                    )
+                }))
                 .collect(),
         })
     }
@@ -307,7 +314,13 @@ fn main() -> std::process::ExitCode {
     let s = serve(Echo).release(env!("CARGO_PKG_VERSION")).objects();
     // A copy named `…-nowire` leaves its clients to the front, as kafka does.
     let s = if side::named("-nowire") { s } else { s.wire() };
-    s.admin().console().migrate().values().tree().run()
+    s.admin()
+        .console()
+        .migrate()
+        .values()
+        .tree()
+        .containers()
+        .run()
 }
 
 impl doze_module::caps::Wire for Echo {

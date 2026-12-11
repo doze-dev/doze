@@ -90,6 +90,39 @@ pub struct Instance {
     #[n(10)]
     #[cbor(default)]
     pub dir: String,
+    /// The container engine the host hands a module that set `caps::CONTAINERS` (minor 4): `None` from an older
+    /// host, for a module that did not ask, and when the host has no engine to give (the module then finds one
+    /// itself). A socket the user gave in the module's own block wins over it.
+    #[n(11)]
+    #[cbor(default)]
+    pub containers: Option<ContainerEngine>,
+}
+
+/// The label every container a module starts carries, so the host can stop and remove an instance's containers
+/// (and only those): its value is [`ContainerEngine::owner`].
+pub const OWNER_LABEL: &str = "dev.doze.owner";
+
+/// The API a [`ContainerEngine`] speaks: the Docker Engine API, the only one today.
+pub const DOCKER_API: &str = "docker";
+
+/// A container engine the host hands an instance (minor 4).
+#[derive(Debug, Clone, PartialEq, Eq, Encode, Decode)]
+pub struct ContainerEngine {
+    /// Where its API answers: the built-in engine's Docker socket.
+    #[n(0)]
+    pub socket: Address,
+    /// The API spoken there: [`DOCKER_API`]. A module that does not know the value finds an engine itself.
+    #[n(1)]
+    pub api: String,
+    /// The name a container uses to reach the host, and so the module (the instance's own `.doze` name when the
+    /// host gives names, else `host.docker.internal`, which the built-in engine serves as the host).
+    #[n(2)]
+    pub host_name: String,
+    /// The value of [`OWNER_LABEL`] on each container the instance starts (`<module>/<instance>.<stack>`): the host
+    /// stops those carrying it when the instance stops, and removes them when its data is removed. Unique on the
+    /// machine, so two stacks' instances of the same name never touch each other's.
+    #[n(3)]
+    pub owner: String,
 }
 
 /// A listener the module wants (protocol 1's `Network`).
