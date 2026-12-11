@@ -98,7 +98,13 @@ pub fn run(argv: Vec<OsString>, ctx: &mut Ctx<'_>) -> Exit {
 /// `doze containers …` calls, with `Invocation::dzc()`. The `dzc` program itself is doze-containers'; this is how
 /// the tests here hold the two doors to the same words.
 pub fn dzc(argv: Vec<OsString>, ctx: &mut Ctx<'_>) -> u8 {
-    cmd::containers::dzc(argv, ctx)
+    cmd::containers::dzc(argv, ctx, true)
+}
+
+/// [`dzc`] as the `dzc` program itself runs: it reaches no doze stack, so a stack's container's sleep, wake, stop and
+/// start are refused with the command to type instead, never asked of the engine behind the stack's back.
+pub fn dzc_alone(argv: Vec<OsString>, ctx: &mut Ctx<'_>) -> u8 {
+    cmd::containers::dzc(argv, ctx, false)
 }
 
 /// `doze modules docs`, from the parsed command line (aliases come back as the command's own name).

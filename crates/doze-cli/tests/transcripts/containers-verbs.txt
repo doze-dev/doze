@@ -1,7 +1,8 @@
 # The containers' own verbs against a scripted engine (tests/fixtures/engine/verbs.ndjson): start (a stopped one, a
-# sleeping one, one already running, one that is not there), stop (by hand, and one a doze stack owns, which says what
-# the stack will do), rm (refused while it runs, then -f), images, pull, run -d, run attached (pulled first, exit code
-# passed through), logs, exec (its code), inspect, and the engine's old verbs typed bare.
+# sleeping one, one already running, one that is not there), stop (by hand, and one a doze stack owns, which its stack
+# turns off: with doze not running it, refused with exit 7 and nothing sent; containers-offon-stack.txt has it
+# running), rm (refused while it runs, then -f), images, pull, run -d, run attached (pulled first, exit code passed
+# through), logs, exec (its code), inspect, and the engine's old verbs typed bare.
 @ unix
 @ engine verbs
 @ now 2026-12-04T09:00:00Z
@@ -43,18 +44,16 @@ tty stdout:
 |   ⟨2m·⟨0m job ⟨2mwas already stopped⟨0m
 
 $ doze containers stop shop-api
-exit 0
-stdout:
-|   · shop-api stopped
+exit 7
 stderr:
-|   shop-api belongs to the stack shop: doze starts it again at the next connection to it
-|   to put it to sleep the stack's way: doze sleep api   (in shop)
-tty exit 0
-tty stdout:
-|   ⟨2m·⟨0m shop-api ⟨2mstopped⟨0m
+| error[DZ0701]: shop-api belongs to the stack shop, and doze is not running it
+|   turning it off is the stack's to do: nothing was asked of the engine behind its back
+|   fix: doze up   (in shop)
+tty exit 7
 tty stderr:
-|   shop-api belongs to the stack shop: doze starts it again at the next connection to it
-|   to put it to sleep the stack's way: ⟨36mdoze sleep api⟨0m⟨2m   (in shop)⟨0m
+| ⟨1;31merror[DZ0701]:⟨0m ⟨1mshop-api belongs to the stack shop, and doze is not running it⟨0m
+|   turning it off is the stack's to do: nothing was asked of the engine behind its back
+|   ⟨2mfix:⟨0m ⟨36mdoze up   (in shop)⟨0m
 
 $ doze containers rm web
 exit 1

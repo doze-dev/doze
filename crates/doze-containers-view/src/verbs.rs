@@ -1,6 +1,7 @@
 //! The containers' own verbs (`run`, `start`, `stop`, `restart`, `rm`, `pull`, `exec`): what each did, the note said
-//! of a container a doze stack owns, and the refusal of a verb typed the way the engine's used to be (`stop` with no
-//! container was the engine's; it is `engine stop` now).
+//! after removing a container a doze stack owns (its stop and start are its stack's: [`crate::stack`]), and the
+//! refusal of a verb typed the way the engine's used to be (`stop` with no container was the engine's; it is
+//! `engine stop` now).
 
 use crate::container::{COMPOSE_PROJECT, GroupKind};
 use crate::format::seconds;
@@ -34,6 +35,8 @@ pub enum Did {
     Slept,
     /// `sleep NAME` of one asleep already.
     WasAsleep,
+    /// `stop NAME` of a doze stack's: its stack's daemon turned it off (`doze off <block>`).
+    TurnedOff,
 }
 
 impl Did {
@@ -50,6 +53,7 @@ impl Did {
             Did::Removed => "removed",
             Did::Slept => "went to sleep",
             Did::WasAsleep => "was already asleep",
+            Did::TurnedOff => "turned off",
         }
     }
 
@@ -57,7 +61,7 @@ impl Did {
         match self {
             Did::Started | Did::Woke | Did::WasRunning | Did::Restarted => Look::Awake,
             Did::Stopped | Did::WasStopped | Did::Slept | Did::WasAsleep => Look::Asleep,
-            Did::Removed => Look::Off,
+            Did::Removed | Did::TurnedOff => Look::Off,
         }
     }
 }
@@ -93,25 +97,6 @@ pub fn stack_of(c: &ContainerView) -> Option<(String, String)> {
         .cloned()
         .unwrap_or_else(|| c.name.clone());
     Some((stack, block))
-}
-
-/// What is said after stopping a container a doze stack owns. Its stack sees the exit as a crash: a container
-/// with a published port is started again at the next connection to it, one without is left stopped and marked
-/// failed. `doze sleep` puts it to sleep the stack's way.
-#[must_use]
-pub fn stack_stop(c: &ContainerView) -> Option<Vec<Line>> {
-    let (stack, block) = stack_of(c)?;
-    let again = if c.request.ports.is_empty() {
-        "doze marks it failed until it is woken again"
-    } else {
-        "doze starts it again at the next connection to it"
-    };
-    Some(vec![
-        Line::of(format!("{} belongs to the stack {stack}: {again}", c.name)),
-        Line::of("to put it to sleep the stack's way: ")
-            .cool(format!("doze sleep {block}"))
-            .dim(format!("   (in {stack})")),
-    ])
 }
 
 /// What is said after removing a container a doze stack owns: the stack makes it again at its next `doze up`, and

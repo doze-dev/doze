@@ -49,6 +49,13 @@ docs.orbstack.dev/docker/domains.
   daemon, as `doze sleep <block>` in the stack's folder does, never by the engine behind the stack's back; with doze not
   running that stack it is refused (exit 7, `doze up` there). `dzc` on its own reaches no stack and says what to
   type. With no name, `sleep` puts the whole engine to sleep.
+- **Stop and start a stack's.** A container a doze stack runs is not stopped behind its stack's back: the stack would
+  read the exit as a crash, start it again at the next connection (or mark it failed without a published port). Its
+  page offers Turn off and Turn on where a container of your own has Stop and Start, and `doze containers stop` and
+  `start` ask the stack's daemon, as `doze off <block>` and `doze on <block>` (then `doze wake <block>`) do in its
+  folder. Off, it stays off until it is turned on. With doze not running that stack nothing is sent (exit 7, `doze up`
+  there); `dzc` on its own reaches no stack and says what to type. Remove… still removes it through the engine: the
+  stack makes it again at its next `doze up`.
 - **From another container.** A container reaches any `.doze` name (another container's, a stack's service, the front
   door's `https://`) as a program on this Mac does: the engine carries the connection out to the Mac. Add the label
   `dev.doze.ca=true` to trust `https://`.

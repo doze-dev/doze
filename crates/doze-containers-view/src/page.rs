@@ -18,7 +18,7 @@ use doze_runspec::{Mount, NetworkMode};
 /// Docker Compose's label for a container's service.
 pub const COMPOSE_SERVICE: &str = "com.docker.compose.service";
 
-/// What a person can do to a container from its page. Each is one engine operation.
+/// What a person can do to a container from its page: an engine operation, or a stack's verb.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Verb {
     /// `container.start` on a sleeping container.
@@ -31,6 +31,10 @@ pub enum Verb {
     Stop,
     /// `container.remove`, after asking.
     Remove,
+    /// A doze stack's container, in Stop's place: its stack's daemon turns it off (`doze off <block>`).
+    TurnOff,
+    /// A doze stack's container, in Start's place: its stack's daemon turns it on (`doze on <block>`).
+    TurnOn,
 }
 
 impl Verb {
@@ -43,6 +47,8 @@ impl Verb {
             Verb::Sleep => "Sleep now",
             Verb::Stop => "Stop",
             Verb::Remove => "Remove…",
+            Verb::TurnOff => "Turn off",
+            Verb::TurnOn => "Turn on",
         }
     }
 }
@@ -131,6 +137,8 @@ pub struct About<'a> {
     pub fronted: bool,
     /// The front door the commands it offers are typed through (`doze containers` in the app, `dzc` alone).
     pub inv: crate::invocation::Invocation,
+    /// Its doze stack turned it off (its daemon says so; the engine keeps it asleep): `crate::stack::turned_off`.
+    pub stack_off: bool,
 }
 
 /// Why `c` cannot be put to sleep now, said after its name; `None` when it can: it is awake, and something wakes it
@@ -416,12 +424,12 @@ pub fn page(c: &ContainerView, a: &About<'_>) -> Page {
         ContainerPhase::Exited | ContainerPhase::Created => "Stopped".to_owned(),
         phase => capital(container::state_word(phase)),
     };
-    Page {
+    let mut p = Page {
         name: c.name.clone(),
         mark: row.mark,
         state: row.state,
         sub: sub(c, a.now_ms),
-        verbs: verbs(c, a.fronted),
+        verbs: crate::stack::page_verbs(c, a.stack_off, verbs(c, a.fronted)),
         reach: reach(c, a.volumes, a.fronted),
         open,
         card,
@@ -429,7 +437,11 @@ pub fn page(c: &ContainerView, a: &About<'_>) -> Page {
         sleep: sleep_facts(c, a),
         vitals: vitals(c, a.images),
         shell: shell(c, a),
+    };
+    if a.stack_off {
+        crate::stack::turned_off(&mut p, c);
     }
+    p
 }
 
 #[cfg(test)]

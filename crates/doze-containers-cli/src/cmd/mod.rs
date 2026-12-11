@@ -23,6 +23,7 @@ mod power;
 mod request;
 mod run;
 mod sleep;
+mod stacked;
 mod status;
 mod stream;
 mod top;

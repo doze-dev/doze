@@ -22,36 +22,22 @@ fn each_verb_says_what_it_did_to_the_container_by_name() {
     );
 }
 
+/// Removing a doze stack's container says what its stack will do; one run by hand or by Compose says nothing more.
+/// Its stop is not said here: it is turned off by its stack's daemon (`crate::stack`).
 #[test]
 fn a_stack_container_is_said_honestly_and_one_run_by_hand_or_compose_is_not() {
     let mut c = container("shop-api", ContainerPhase::Running);
-    assert!(stack_stop(&c).is_none() && stack_rm(&c).is_none());
+    assert!(stack_rm(&c).is_none());
     c.stack = Some("shop".into());
     c.request.labels.insert(BLOCK_LABEL.into(), "api".into());
-    let said: Vec<String> = stack_stop(&c).unwrap().iter().map(text).collect();
-    assert_eq!(
-        said,
-        [
-            "shop-api belongs to the stack shop: doze marks it failed until it is woken again",
-            "to put it to sleep the stack's way: doze sleep api   (in shop)",
-        ]
-    );
-    c.request.ports.push(PortMapping {
-        host_ip: None,
-        host_port: HostPort::Fixed(8080),
-        container_port: 80,
-        protocol: Protocol::Tcp,
-    });
-    assert!(
-        text(&stack_stop(&c).unwrap()[0]).ends_with("starts it again at the next connection to it")
-    );
     assert!(text(&stack_rm(&c).unwrap()[0]).contains("cannot wake until the stack makes it again"));
     c.request
         .labels
         .insert(COMPOSE_PROJECT.into(), "shop".into());
-    assert!(
-        stack_stop(&c).is_none(),
-        "a Compose project restarts nothing"
+    assert!(stack_rm(&c).is_none(), "a Compose project's");
+    assert_eq!(
+        text(&did_line("shop-api", Did::TurnedOff, None)),
+        "○ shop-api turned off"
     );
 }
 

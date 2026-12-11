@@ -25,7 +25,8 @@ pub(crate) const ENGINE_PIN: &str = include_str!("../../../../packaging/containe
 /// How long the engine's download may take in all (it is tens of MB).
 const DOWNLOAD: Duration = Duration::from_secs(600);
 
-/// How long a stack's daemon may take to put one of its containers to sleep or wake it (the app's verb timeout).
+/// How long a stack's daemon may take to put one of its containers to sleep, wake it, or turn it off or on (the app's
+/// verb timeout).
 const STACK_VERB: Duration = Duration::from_secs(30);
 
 /// The help of `doze containers`: the whole command on one screen.
@@ -49,8 +50,9 @@ pub(crate) fn engine_word(w: &EngineWord) -> Outcome {
 /// What the library asks of the machine, answered by this CLI's host.
 struct Machine<'a> {
     host: &'a dyn Host,
-    /// The doze home, where the running stacks' control sockets are.
-    home: PathBuf,
+    /// The doze home, where the running stacks' control sockets are; `None`: no stack is reached, as `dzc` itself
+    /// reaches none.
+    home: Option<PathBuf>,
     /// The privileged step asks with the system's prompt (the app set it) instead of sudo.
     prompt: bool,
 }
@@ -93,7 +95,10 @@ impl doze_containers_cli::Host for Machine<'_> {
             .map_err(|r| problem_of(machine::refused(&r, &plan)))
     }
     fn stack_verb(&self, stack: &str, block: &str, verb: StackVerb) -> Result<(), StackRefused> {
-        stack_verb(&self.home, stack, block, verb)
+        match &self.home {
+            Some(home) => stack_verb(home, stack, block, verb),
+            None => Err(StackRefused::Unreached),
+        }
     }
     fn fetch(&self, url: &str, limit: u64) -> Result<Vec<u8>, String> {
         crate::http::get_up_to(url, DOWNLOAD, limit).map_err(|f| match f {
@@ -136,13 +141,15 @@ fn problem_of(d: Diagnostic) -> Problem {
     }
 }
 
-/// Asks the running stack named `stack` (the name its daemon gives) to sleep or wake its block `block`, as
-/// `doze sleep <block>` in its folder does; a daemon that does not answer is passed over. `Down`: doze runs no stack
+/// Asks the running stack named `stack` (the name its daemon gives) to sleep, wake, turn off or turn on its block
+/// `block`, as `doze sleep <block>` (`wake`, `off`, `on`) in its folder does; a daemon that does not answer is passed over. `Down`: doze runs no stack
 /// by that name.
 fn stack_verb(home: &Path, stack: &str, block: &str, verb: StackVerb) -> Result<(), StackRefused> {
     let verb = match verb {
         StackVerb::Sleep => doze_control::Verb::Sleep,
         StackVerb::Wake => doze_control::Verb::Wake,
+        StackVerb::Off => doze_control::Verb::Off,
+        StackVerb::On => doze_control::Verb::On,
     };
     for r in doze_projects::running(home) {
         let client = doze_control::Client::socket(r.socket)
@@ -176,10 +183,10 @@ fn io<'a>(ctx: &'a mut Ctx<'_>, machine: &'a Machine<'_>) -> Io<'a> {
 }
 
 /// `dzc …` over this CLI's host (see [`crate::dzc`]).
-pub(crate) fn dzc(argv: Vec<std::ffi::OsString>, ctx: &mut Ctx<'_>) -> u8 {
+pub(crate) fn dzc(argv: Vec<std::ffi::OsString>, ctx: &mut Ctx<'_>, stacks: bool) -> u8 {
     let machine = Machine {
         host: ctx.host,
-        home: ctx.home.clone(),
+        home: stacks.then(|| ctx.home.clone()),
         prompt: machine::prompt(ctx),
     };
     doze_containers_cli::main(argv, &Invocation::dzc(), &mut io(ctx, &machine))
@@ -189,7 +196,7 @@ pub(crate) fn dzc(argv: Vec<std::ffi::OsString>, ctx: &mut Ctx<'_>) -> u8 {
 pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, c: &Containers) -> Done {
     let machine = Machine {
         host: ctx.host,
-        home: ctx.home.clone(),
+        home: Some(ctx.home.clone()),
         prompt: machine::prompt(ctx),
     };
     let globals = Globals {
@@ -239,11 +246,16 @@ mod tests {
             super::stack_verb(&home, "post", "mail", StackVerb::Wake),
             Ok(())
         );
+        for verb in [StackVerb::Off, StackVerb::On] {
+            assert_eq!(super::stack_verb(&home, "post", "mail", verb), Ok(()));
+        }
         assert_eq!(
             verbs(&post),
             [
                 ("sleep".to_owned(), "mail".to_owned()),
-                ("wake".to_owned(), "mail".to_owned())
+                ("wake".to_owned(), "mail".to_owned()),
+                ("off".to_owned(), "mail".to_owned()),
+                ("on".to_owned(), "mail".to_owned())
             ]
         );
         assert!(verbs(&shop).is_empty(), "another stack was asked");

@@ -1,8 +1,10 @@
 //! The containers' verbs that answer at once: `start`, `stop`, `restart`, `rm`, `pull`, `images`, `inspect`. Each
 //! named container is acted on in turn; one that fails is said and the others still go, as Docker's do, and the run
-//! exits with the first failure's code. Starting wakes what needs waking, said as every wake is.
+//! exits with the first failure's code. Starting wakes what needs waking, said as every wake is. A doze stack's
+//! container is stopped and started by its stack's daemon ([`super::stacked`]).
 
 use super::Run;
+use super::stacked::{self, Turned};
 use super::wait::{self, NOTICEABLE, millis};
 use crate::args::{Names, PullArgs, RmArgs, StopArgs};
 use crate::out::{Done, Outcome};
@@ -69,12 +71,15 @@ impl Each {
         }
     }
 
-    fn take(&mut self, x: &mut Run<'_, '_>, r: Result<Acted, Problem>) {
+    fn take(&mut self, x: &mut Run<'_, '_>, r: Result<Turned, Problem>) {
         if self.acted.is_empty() {
             self.fronted = super::open::front_door_held(x);
         }
         match r {
-            Ok(a) => self.acted.push(a),
+            Ok((a, notes)) => {
+                self.acted.push(a);
+                self.notes.extend(notes);
+            }
             Err(p) if self.problem.is_none() => self.problem = Some(p),
             // Every refusal after the first is said as it happens; the first ends the run.
             Err(p) => {
@@ -101,10 +106,13 @@ impl Each {
     }
 }
 
-/// Starts (or wakes) one container, saying the wait when the VM or the container sleeps.
-fn start_one(x: &mut Run<'_, '_>, place: &Place, name: &str) -> Result<Acted, Problem> {
+/// Starts (or wakes) one container, saying the wait when the VM or the container sleeps; a stack's is turned on.
+fn start_one(x: &mut Run<'_, '_>, place: &Place, name: &str) -> Result<Turned, Problem> {
     let mut conn = Conn::open(x, place)?;
     let before = find(&mut conn, name, x.inv)?;
+    if let Some(turned) = stacked::on(&mut conn, x.io.host, before.clone(), x.inv) {
+        return turned;
+    }
     let engine = conn.status()?;
     let asleep = before.phase == ContainerPhase::Asleep;
     let wakes = asleep || engine.vm != VmPhase::Awake;
@@ -121,7 +129,7 @@ fn start_one(x: &mut Run<'_, '_>, place: &Place, name: &str) -> Result<Acted, Pr
         Err(f) => return Err(refused(&f, name, x.inv)),
     };
     let took_ms = (wakes && took >= NOTICEABLE).then_some(millis(took));
-    Ok(Acted { view, did, took_ms })
+    Ok((Acted { view, did, took_ms }, Vec::new()))
 }
 
 /// `start NAME…`.
@@ -140,11 +148,14 @@ pub(crate) fn start(x: &mut Run<'_, '_>, n: &Names) -> Outcome {
 
 fn stop_one(
     conn: &mut Conn,
+    host: &dyn crate::Host,
     name: &str,
-    time: Option<u32>,
-    inv: &Invocation,
-) -> Result<Acted, Problem> {
+    (time, inv): (Option<u32>, &Invocation),
+) -> Result<Turned, Problem> {
     let before = find(conn, name, inv)?;
+    if let Some(turned) = stacked::off(conn, host, before.clone(), inv) {
+        return turned;
+    }
     let op = Op::ContainerStop {
         container: before.id.clone(),
         grace_secs: time,
@@ -154,11 +165,12 @@ fn stop_one(
         Err(f) if f.code == ErrorCode::Unchanged => (before, Did::WasStopped),
         Err(f) => return Err(refused(&f, name, inv)),
     };
-    Ok(Acted {
+    let acted = Acted {
         view,
         did,
         took_ms: None,
-    })
+    };
+    Ok((acted, Vec::new()))
 }
 
 /// The names of `stop` and `restart`, or the engine's verb it used to be.
@@ -174,20 +186,14 @@ fn named<'a>(verb: &str, s: &'a StopArgs, inv: &Invocation) -> Result<&'a [Strin
     }
 }
 
-/// `stop NAME…`: a container a doze stack owns is stopped too, and what its stack will do is said.
+/// `stop NAME…`: a container a doze stack owns is turned off by its stack's daemon, and said so.
 pub(crate) fn stop(x: &mut Run<'_, '_>, s: &StopArgs) -> Outcome {
     let names = named("stop", s, x.inv)?;
     let place = Place::of(x.io);
     let mut conn = Conn::open(x, &place)?;
     let mut each = Each::new();
     for name in names {
-        let r = stop_one(&mut conn, name, s.time, x.inv);
-        if let Ok(a) = &r
-            && a.did == Did::Stopped
-            && let Some(lines) = verbs::stack_stop(&a.view)
-        {
-            each.notes.extend(lines);
-        }
+        let r = stop_one(&mut conn, x.io.host, name, (s.time, x.inv));
         each.take(x, r);
     }
     each.done()
@@ -199,12 +205,14 @@ pub(crate) fn restart(x: &mut Run<'_, '_>, s: &StopArgs) -> Outcome {
     let place = Place::of(x.io);
     let mut each = Each::new();
     for name in names {
+        let host = x.io.host;
         let r = Conn::open(x, &place)
-            .and_then(|mut conn| stop_one(&mut conn, name, s.time, x.inv))
-            .and_then(|_| start_one(x, &place, name))
-            .map(|mut a| {
+            .and_then(|mut conn| stop_one(&mut conn, host, name, (s.time, x.inv)))
+            .and_then(|(_, mut said)| {
+                let (mut a, more) = start_one(x, &place, name)?;
                 a.did = Did::Restarted;
-                a
+                said.extend(more);
+                Ok((a, said))
             });
         each.take(x, r);
     }
@@ -231,10 +239,13 @@ pub(crate) fn rm(x: &mut Run<'_, '_>, r: &RmArgs) -> Outcome {
         {
             each.notes.extend(lines);
         }
-        let acted = gone.map(|view| Acted {
-            view,
-            did: Did::Removed,
-            took_ms: None,
+        let acted = gone.map(|view| {
+            let a = Acted {
+                view,
+                did: Did::Removed,
+                took_ms: None,
+            };
+            (a, Vec::new())
         });
         each.take(x, acted);
     }

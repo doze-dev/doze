@@ -45,7 +45,12 @@ impl Root {
         batch: &doze_desk::Batch,
         cx: &mut Context<Self>,
     ) {
-        if !batch.hub.is_empty() {
+        // A stack's instances say which of its containers it turned off (`Hub::stack_off`).
+        let stacks_said = batch
+            .stacks
+            .values()
+            .any(|p| p.intersects(doze_desk::Parts::INSTANCES | doze_desk::Parts::LIST));
+        if !batch.hub.is_empty() || stacks_said {
             self.containers.update(cx, |c, cx| c.refresh(cx));
         }
         if !batch.hub.is_empty() || !batch.stacks.is_empty() {

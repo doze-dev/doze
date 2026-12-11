@@ -37,7 +37,11 @@
 # 2026-12-11, a stack's container slept through its stack's daemon (`doze containers sleep` of post-mail asks post's
 # daemon): +4,016 B on an x86_64 Linux cross build over main `661bf5c29` (10,236,704 to 10,240,720 B), no package added;
 # 720 B over, so the line moves to 10,245,000 B (weight.md, "A stack's container sleeps through its stack").
-doze-cli 10245000 240 0
+# 2026-12-11, a stack's container turned off and on through its stack's daemon (`doze containers stop` and `start` of
+# post-mail ask post's daemon `off` / `on` then `wake`): +4,608 B on the same x86_64 Linux cross build over #322's head
+# `a3e5834a4` (10,240,720 to 10,245,328 B), no package added; 328 B over, so the line moves to 10,250,000 B (weight.md,
+# "A stack's container turns off and on through its stack").
+doze-cli 10250000 240 0
 
 # doze-kafka and doze-aws: their lines and their history moved with them to doze-broker and doze-cloud (2026-12, the
 # repository split). The containers engine's, doze-containers, is in doze-containers.

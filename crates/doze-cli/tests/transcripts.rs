@@ -35,6 +35,8 @@ fn parse(text: &str) -> Scenario {
     for line in text.lines() {
         if let Some(c) = line.strip_prefix("$ doze") {
             s.commands.push(c.trim().to_string());
+        } else if let Some(c) = line.strip_prefix("$ dzc") {
+            s.commands.push(format!("{}{}", fixture::DZC, c.trim_end()));
         } else if let Some(d) = line.strip_prefix("@ ") {
             s.setup.push(d.to_string());
         } else if line.starts_with('#') && s.commands.is_empty() {
@@ -258,7 +260,7 @@ fn transcript(s: &Scenario) -> String {
             if json && !args.contains(&"--json") {
                 args.push("--json");
             }
-            let ran = fixture::run(&sb, &host, term, has(s, "registry"), &args);
+            let ran = fixture::run_typed(&sb, &host, term, has(s, "registry"), &args);
             let mut r = String::new();
             let _ = writeln!(r, "{label}exit {}", ran.code);
             if json {
@@ -293,7 +295,7 @@ fn transcript(s: &Scenario) -> String {
         }
     }
     for (c, r) in s.commands.iter().zip(results) {
-        let _ = writeln!(out, "\n$ {}", format!("doze {c}").trim_end());
+        let _ = writeln!(out, "\n$ {}", fixture::typed(c));
         let r = r.concat();
         out.push_str(&if has(s, "untimed") { untime(&r) } else { r });
     }

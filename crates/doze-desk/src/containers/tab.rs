@@ -313,6 +313,7 @@ pub fn container_page(
             os: Os::here(),
             fronted,
             inv: doze_containers_view::Invocation::DOZE,
+            stack_off: e.stack_off.contains(&c.name),
         },
     );
     Some(ContainerPage {
