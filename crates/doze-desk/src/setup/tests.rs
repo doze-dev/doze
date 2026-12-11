@@ -32,10 +32,11 @@ fn has(src: &str, want: &[(&str, Ink)]) {
     }
 }
 
-#[test]
-fn each_kind_of_token_takes_its_ink() {
+/// HCL snippets and the inks their stretches take (Plain: no colour at all).
+#[rustfmt::skip]
+const TABLE: &[(&str, &[(&str, Ink)])] = {
     use Ink::*;
-    let table: &[(&str, &[(&str, Ink)])] = &[
+    &[
         (
             "stack = \"shop\"",
             &[("stack", Key), ("=", Punct), ("\"", Str), ("shop", Str)],
@@ -108,8 +109,12 @@ fn each_kind_of_token_takes_its_ink() {
             "l = [for s in xs : upper(s)]",
             &[("l", Key), ("for", Plain), ("upper", Plain)],
         ),
-    ];
-    for (src, want) in table {
+    ]
+};
+
+#[test]
+fn each_kind_of_token_takes_its_ink() {
+    for (src, want) in TABLE {
         has(src, want);
     }
 }
