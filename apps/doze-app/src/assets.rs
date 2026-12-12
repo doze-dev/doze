@@ -29,6 +29,10 @@ const CHECK: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 1
 const MOON: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="white" stroke-width="1.5" stroke-linejoin="round"><path d="M13.2 9.6A5.6 5.6 0 0 1 6.4 2.8a5.6 5.6 0 1 0 6.8 6.8z"/></svg>"#;
 /// A quarter of a ring, turned by `widgets::spinner`: an action under way.
 const SPIN: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="white" stroke-width="2" stroke-linecap="round"><circle cx="8" cy="8" r="6" stroke-opacity="0.25"/><path d="M8 2a6 6 0 0 1 6 6"/></svg>"#;
+/// A folder (the Files tab's rows).
+const FOLDER: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="white" stroke-width="1.4" stroke-linejoin="round"><path d="M1.75 4.25a1 1 0 0 1 1-1h3.4l1.5 1.6h5.6a1 1 0 0 1 1 1v6.9a1 1 0 0 1-1 1H2.75a1 1 0 0 1-1-1z"/></svg>"#;
+/// A file, its corner folded (the Files tab's rows).
+const FILE: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="white" stroke-width="1.4" stroke-linejoin="round"><path d="M3.5 2.25a.75.75 0 0 1 .75-.75H9.5l3 3v9.25a.75.75 0 0 1-.75.75h-7.5a.75.75 0 0 1-.75-.75z"/><path d="M9.5 1.5v3h3"/></svg>"#;
 /// The doze mark, whole (website/brand/doze.svg): the Library's head draws it in its own colours.
 const BRAND: &str = include_str!("../assets/brand/doze.svg");
 
@@ -79,6 +83,8 @@ impl AssetSource for Assets {
             "icons/check.svg" => CHECK.into(),
             "icons/moon.svg" => MOON.into(),
             "icons/spin.svg" => SPIN.into(),
+            "icons/folder.svg" => FOLDER.into(),
+            "icons/file.svg" => FILE.into(),
             "brand/doze.svg" => brand().into(),
             _ => return Ok(None),
         };

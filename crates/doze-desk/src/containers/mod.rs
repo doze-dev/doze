@@ -12,6 +12,7 @@ pub mod about;
 pub mod adopt;
 mod ask;
 pub mod doors;
+pub mod files;
 pub mod filter;
 pub mod first_run;
 pub mod fixtures;

@@ -18,6 +18,7 @@ use crate::containers::{Ask, EngineState};
 use crate::stack::lock;
 use doze_projects::StackKey;
 
+mod browse;
 #[cfg(unix)]
 mod socket;
 
