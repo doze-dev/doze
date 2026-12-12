@@ -66,6 +66,8 @@ grep -q translating "$LOG" || { echo "the daemon did not come up:"; cat "$LOG"; 
 cat "$LOG"
 
 echo "==> end-to-end tests"
+# 500 services on one port hold about a thousand files; macOS gives a Terminal 256 (launchctl limit maxfiles).
+ulimit -n 4096 2>/dev/null || ulimit -n "$(ulimit -Hn)"
 DOZE_NAMES_E2E=foreground DOZE_HOME="$HOME_DIR" DOZE_ZONE_RESOLVER="$RESOLVER" \
   cargo test -q -p doze-names --features netd --test e2e_darwin --test e2e_darwin_udp -- --test-threads=1 --nocapture
 echo "==> all passed"
