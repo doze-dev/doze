@@ -24,6 +24,8 @@ pub struct InstanceView {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub needs: Vec<String>,
     pub engine: String,
+    /// The engine's phase (`reaped`, `booting`, `active`, `idle`, `crashing`, `failed`, `done`), never blended with the
+    /// intents below: `doze_display::look` (via `words::look`) is the one place a word is made from them.
     pub state: String,
     pub version: String,
     pub pid: i64,

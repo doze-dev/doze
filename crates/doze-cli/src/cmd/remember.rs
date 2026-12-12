@@ -142,17 +142,13 @@ fn ask_same(ctx: &mut Ctx<'_>, mode: &Mode, prev: &[String]) -> bool {
         .is_some_and(|line| matches!(line.trim().to_lowercase().as_str(), "" | "y" | "yes"))
 }
 
-/// What a snapshot shows running: in any state but asleep.
+/// What a snapshot shows up: awake, dozing or waking (`crate::cmd::status::awake`, the verdict down, restart and
+/// handover use). A failed or crashing one is not, and neither is one turned off.
 pub(crate) fn awake_names(snap: Option<&Snapshot>) -> Vec<String> {
     snap.map(|s| {
         s.instances
             .iter()
-            .filter(|v| {
-                !matches!(
-                    v.state.as_str(),
-                    "" | "reaped" | "asleep" | "disabled" | "done"
-                )
-            })
+            .filter(|v| !v.disabled && crate::cmd::status::awake(&v.state))
             .map(|v| v.name.clone())
             .collect()
     })

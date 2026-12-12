@@ -5,6 +5,9 @@
 //! One difference is by design and is checked as such: Go's goldens capture stdout and stderr together, and a
 //! failure here is a diagnostic on stderr (the `✗ events: …` line of `wake-failed` is `error[DZ0703]: events: …`).
 //! `status-daemon-down` is read from the doze.hcl Go's golden test parses (`shopConfig`).
+//!
+//! A second is the owner's: the status table's glyphs are the app's (`doze_display::Look`, one word and glyph per
+//! state on every surface), so Go's own (`○` dozing, `✕` failed, `↻` crashing) are read as those ([`one_look`]).
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -23,6 +26,20 @@ use std::path::Path;
 fn golden(name: &str) -> String {
     let p = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tests/fixtures/go/{name}.golden"));
     std::fs::read_to_string(p).unwrap()
+}
+
+/// Go's status glyphs as `doze_display::Look` draws the same states (owner, 2026-12-13: one fact, one owner).
+fn one_look(go: &str) -> String {
+    go.lines()
+        .map(|l| {
+            let l = if l.contains(" dozing ") {
+                l.replacen('○', "◐", 1)
+            } else {
+                l.to_owned()
+            };
+            l.replacen('✕', "✗", 1).replacen('↻', "✗", 1) + "\n"
+        })
+        .collect()
 }
 
 /// Runs each command line against a fresh fixture daemon playing `script`, and returns stdout, all of it.
@@ -56,7 +73,7 @@ fn status_is_go_s_table() {
         return;
     }
     // Go's renderTable has no trailing newline after the summary line's own; fmt.Fprintln adds one each.
-    assert_eq!(stdout_of("shop", &["status"]), golden("status"));
+    assert_eq!(stdout_of("shop", &["status"]), one_look(&golden("status")));
 }
 
 #[test]
@@ -64,7 +81,10 @@ fn status_watch_is_go_s_redraws() {
     if !setup::sockets() {
         return;
     }
-    assert_eq!(stdout_of("watch", &["status -w"]), golden("status-watch"));
+    assert_eq!(
+        stdout_of("watch", &["status -w"]),
+        one_look(&golden("status-watch"))
+    );
 }
 
 #[test]

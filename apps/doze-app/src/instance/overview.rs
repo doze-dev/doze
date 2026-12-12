@@ -264,6 +264,7 @@ fn state(t: &Tokens, p: &InstancePage, cx: &mut Context<InstanceView>) -> AnyEle
         Some(Look::Off) => "Turned off",
         Some(Look::Paused) => "Paused in doze.hcl",
         Some(Look::Failed) => "Failed",
+        Some(Look::Tainted) => "Its last sync did not finish",
         Some(l) => l.word(),
         None => "",
     };

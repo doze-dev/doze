@@ -47,6 +47,8 @@ pub struct States {
     /// Failed: doze stopped trying (gave up, or never became ready). Go counted these as crashing; a failed one is
     /// not, and every other surface calls it failed.
     pub failed: usize,
+    /// Tainted: its last sync did not finish.
+    pub tainted: usize,
     /// `sleeps after 5:00 with nothing holding it`.
     pub sleeps: String,
 }
@@ -72,6 +74,7 @@ pub(crate) fn vitals(st: &StackView, snap: &words::Snapshot) -> Vitals4 {
             paused: t.paused,
             crashing: count(&snap.instances, words::Look::Crashing),
             failed: count(&snap.instances, words::Look::Failed),
+            tainted: count(&snap.instances, words::Look::Tainted),
             sleeps: String::new(),
         },
         conns: Conns {

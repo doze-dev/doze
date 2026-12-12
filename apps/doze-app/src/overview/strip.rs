@@ -200,6 +200,7 @@ fn states(t: &Tokens, v: &Vitals4) -> AnyElement {
         (s8.paused, Look::Paused, t.dim),
         (s8.crashing, Look::Crashing, t.bad),
         (s8.failed, Look::Failed, t.bad),
+        (s8.tainted, Look::Tainted, t.bad),
     ];
     for (n, look, c) in all.into_iter().filter(|(n, _, _)| *n > 0) {
         let word = look.word();

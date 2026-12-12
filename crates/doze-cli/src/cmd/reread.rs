@@ -40,16 +40,7 @@ pub(crate) fn restart(
         .filter(|v| v.declared && crate::cmd::status::awake(&v.state))
         .map(|v| v.name.clone())
         .collect();
-    let lost: Vec<String> = snap
-        .instances
-        .iter()
-        .filter_map(|v| match () {
-            () if !v.declared => Some(format!("{} (added with doze add)", v.name)),
-            () if v.keep_awake => Some(format!("{}'s pin", v.name)),
-            () if v.state == "off" => Some(format!("{} being off", v.name)),
-            () => None,
-        })
-        .collect();
+    let lost = lost(&snap);
     drop(conn);
     let fix = format!("doze down && doze up, then {then}");
     let pid = down::identify(&stack.key).ok_or_else(|| {
@@ -73,6 +64,22 @@ pub(crate) fn restart(
             .fix("doze up")
     })?;
     Ok(Restarted { conn, awake, lost })
+}
+
+/// What a restart loses, as the warning names it: what `doze add` added, pins, and what `doze off` turned off (its
+/// look is off: the daemon holds that, not doze.hcl).
+pub(crate) fn lost(snap: &doze_control::Snapshot) -> Vec<String> {
+    snap.instances
+        .iter()
+        .filter_map(|v| match () {
+            () if !v.declared => Some(format!("{} (added with doze add)", v.name)),
+            () if v.keep_awake => Some(format!("{}'s pin", v.name)),
+            () if doze_control::words::look(v) == doze_display::Look::Off => {
+                Some(format!("{} being off", v.name))
+            }
+            () => None,
+        })
+        .collect()
 }
 
 /// The line said after a restart: why, and what was not carried over.

@@ -33,17 +33,9 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Service) -> Outcome {
     }
     let events = history(&stack, &a.name);
     let zone = crate::cmd::logs::zone(ctx);
+    let said = events.iter().map(|(k, e)| Said::of(k, e, &zone)).collect();
     Ok(Done::ok(View::Why(Box::new(
-        Why {
-            name: a.name.clone(),
-            running: live.is_some(),
-            state: live.as_ref().map(|(v, _)| word(v)).unwrap_or_default(),
-            because: live.as_ref().map(|(_, b)| b.clone()).unwrap_or_default(),
-            restarts: live.as_ref().map_or(0, |(v, _)| v.restart_count),
-            events: events.iter().map(|(k, e)| Said::of(k, e, &zone)).collect(),
-            live: live.map(|(v, _)| v),
-        }
-        .trimmed(),
+        Why::of(&a.name, live, said).trimmed(),
     ))))
 }
 
@@ -64,17 +56,6 @@ fn history(stack: &Stack, name: &str) -> Vec<(String, Event)> {
             (e.kind, ev)
         })
         .collect()
-}
-
-/// The state as a person reads it.
-fn word(v: &InstanceView) -> String {
-    if v.paused {
-        return "turned off in doze.hcl".into();
-    }
-    if v.disabled {
-        return "off".into();
-    }
-    doze_display::State::parse(&v.state).word().to_owned()
 }
 
 /// One event, as `why` says it.
@@ -114,6 +95,22 @@ pub struct Why {
 }
 
 impl Why {
+    /// What `why` says of `name`: its look's word (`doze_display::look`) and what holds it, while it runs.
+    pub(crate) fn of(name: &str, live: Option<(InstanceView, String)>, events: Vec<Said>) -> Why {
+        Why {
+            name: name.to_owned(),
+            running: live.is_some(),
+            state: live
+                .as_ref()
+                .map(|(v, _)| words::look(v).word().to_owned())
+                .unwrap_or_default(),
+            because: live.as_ref().map(|(_, b)| b.clone()).unwrap_or_default(),
+            restarts: live.as_ref().map_or(0, |(v, _)| v.restart_count),
+            events,
+            live: live.map(|(v, _)| v),
+        }
+    }
+
     pub(crate) fn human(&self, p: Paint) -> String {
         let mut out = String::new();
         if self.running {

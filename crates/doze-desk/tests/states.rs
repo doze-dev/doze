@@ -49,7 +49,7 @@ fn states() -> StackView {
 }
 
 /// The states the fixture must hold, one each: if one goes missing from the fixture, the matrix has a hole.
-const LOOKS: [Look; 11] = Look::ALL;
+const LOOKS: [Look; 12] = Look::ALL;
 
 #[test]
 fn the_fixture_has_every_look() {
@@ -146,7 +146,15 @@ fn every_surface_says_the_words_state() {
         .filter(|v| v.kind == words::Kind::Task)
         .count();
     assert_eq!(
-        s8.awake + s8.dozing + s8.waking + s8.asleep + s8.off + s8.paused + s8.crashing + s8.failed,
+        s8.awake
+            + s8.dozing
+            + s8.waking
+            + s8.asleep
+            + s8.off
+            + s8.paused
+            + s8.crashing
+            + s8.failed
+            + s8.tainted,
         snap.instances.len() - tasks,
         "the strip's counts cover every service once"
     );
@@ -168,6 +176,7 @@ fn no_screen_writes_a_state_word_by_hand() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let states = [
         "awake", "dozing", "waking", "asleep", "crashing", "paused", "not run", "stopped",
+        "tainted",
     ];
     // file (from the workspace root), literal: why it may stay.
     let allowed: &[(&str, &str)] = &[

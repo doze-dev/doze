@@ -90,11 +90,9 @@ pub(crate) fn view(e: &Engine, i: &Instance, l: Option<&Labels>) -> InstanceView
         run: l.run,
         needs: l.needs,
         engine: l.engine,
-        state: if disabled && !i.state.running() {
-            "disabled".into()
-        } else {
-            i.state.as_str().into()
-        },
+        // The engine's phase alone: the intents (`disabled`, `paused`, `tainted`) travel beside it, and
+        // `doze_display::look` is the one place they are combined into a word.
+        state: i.state.as_str().into(),
         version: l.version,
         pid: i64::from(i.pid),
         conns: i64::from(i.conns),

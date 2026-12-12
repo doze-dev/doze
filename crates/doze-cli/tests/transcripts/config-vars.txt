@@ -33,8 +33,9 @@ json:
 |         "group": "app",
 |         "memBytes": 0,
 |         "name": "web",
-|         "state": "asleep",
-|         "version": "builtin"
+|         "state": "reaped",
+|         "version": "builtin",
+|         "word": "asleep"
 |       }
 |     ]
 |   }
@@ -68,8 +69,9 @@ json:
 |         "group": "app",
 |         "memBytes": 0,
 |         "name": "web",
-|         "state": "asleep",
-|         "version": "builtin"
+|         "state": "reaped",
+|         "version": "builtin",
+|         "word": "asleep"
 |       }
 |     ]
 |   }

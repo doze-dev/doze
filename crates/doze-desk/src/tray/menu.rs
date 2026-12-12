@@ -283,7 +283,7 @@ fn verb_for(v: &words::Instance, look: Look) -> Option<(Verb, &'static str)> {
         Look::Awake | Look::Dozing => Some((Verb::Sleep, "Sleep")),
         Look::Asleep => Some((Verb::Wake, "Wake")),
         Look::Off => Some((Verb::On, "Turn on")),
-        Look::Crashing | Look::Failed => Some((Verb::Restart, "Restart")),
+        Look::Crashing | Look::Failed | Look::Tainted => Some((Verb::Restart, "Restart")),
         Look::Waking | Look::Paused | Look::Running | Look::Done | Look::NotRun => None,
     }
 }

@@ -49,6 +49,11 @@ pub fn instance(v: &wire::InstanceView) -> words::Instance {
     }
 }
 
+/// How an instance reads (`doze_display::look`): the word and glyph every surface shows for it.
+pub fn look(v: &wire::InstanceView) -> words::Look {
+    words::look(&instance(v))
+}
+
 /// A stack's instances and idle time, for the words.
 pub fn snapshot(idle_timeout: Duration, instances: &[wire::InstanceView]) -> words::Snapshot {
     words::Snapshot {

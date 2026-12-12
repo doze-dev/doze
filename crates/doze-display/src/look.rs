@@ -64,19 +64,22 @@ pub enum Look {
     Waking,
     /// Exited by itself; being restarted.
     Crashing,
+    /// Its last sync did not finish: what runs may not be what doze.hcl says.
+    Tainted,
     /// Asleep.
     Asleep,
 }
 
 impl Look {
     /// Every look, in the order the help sheet explains them.
-    pub const ALL: [Look; 11] = [
+    pub const ALL: [Look; 12] = [
         Self::Awake,
         Self::Dozing,
         Self::Waking,
         Self::Asleep,
         Self::Crashing,
         Self::Failed,
+        Self::Tainted,
         Self::Off,
         Self::Paused,
         Self::Running,
@@ -104,6 +107,7 @@ impl Look {
             Self::Dozing => "dozing",
             Self::Waking => "waking",
             Self::Crashing => "crashing",
+            Self::Tainted => "tainted",
             Self::Asleep => "asleep",
         }
     }
@@ -120,6 +124,7 @@ impl Look {
             Self::NotRun => "▸",
             Self::Awake => "●",
             Self::Dozing => "◐",
+            Self::Tainted => "!",
             Self::Asleep => "·",
         }
     }
@@ -130,14 +135,16 @@ impl Look {
         match self {
             Self::Paused | Self::Off | Self::NotRun | Self::Asleep => Tone::Dim,
             Self::Running | Self::Waking => Tone::Cool,
-            Self::Failed | Self::Crashing => Tone::Bad,
+            Self::Failed | Self::Crashing | Self::Tainted => Tone::Bad,
             Self::Done | Self::Awake => Tone::Good,
             Self::Dozing => Tone::Warn,
         }
     }
 }
 
-/// The look of an instance. (Go: `LookOf`.)
+/// The look of an instance: the one place a state word or glyph is chosen. The daemon sends the phase (`state`) and
+/// the intents (`paused`, `disabled`, `tainted`) apart, and this alone combines them, for every surface: the app, the
+/// tray, `doze status` (table, tree and `--json`), `doze why` and the dry runs. (Go: `LookOf`.)
 #[must_use]
 pub fn look(v: &Instance) -> Look {
     let booting = v.state == State::Booting;
@@ -156,12 +163,14 @@ pub fn look(v: &Instance) -> Look {
     } else if v.is_task() {
         Look::NotRun
     } else {
+        // Trouble first, then a sync that did not finish (up or not), then the phase.
         match v.state {
+            State::Crashing => Look::Crashing,
+            State::Failed | State::Error => Look::Failed,
+            _ if v.tainted => Look::Tainted,
             State::Active => Look::Awake,
             State::Idle => Look::Dozing,
             State::Booting => Look::Waking,
-            State::Crashing => Look::Crashing,
-            State::Failed | State::Error => Look::Failed,
             State::Reaped | State::Other(_) => Look::Asleep,
         }
     }

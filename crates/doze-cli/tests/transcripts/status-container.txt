@@ -36,8 +36,9 @@ json:
 |         "group": "app",
 |         "memBytes": 0,
 |         "name": "api",
-|         "state": "asleep",
-|         "version": "builtin"
+|         "state": "reaped",
+|         "version": "builtin",
+|         "word": "asleep"
 |       },
 |       {
 |         "conns": 0,
@@ -48,7 +49,8 @@ json:
 |         "group": "container",
 |         "memBytes": 0,
 |         "name": "search",
-|         "state": "asleep"
+|         "state": "reaped",
+|         "word": "asleep"
 |       }
 |     ]
 |   }

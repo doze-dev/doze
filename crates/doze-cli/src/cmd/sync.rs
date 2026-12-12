@@ -231,7 +231,7 @@ pub(crate) fn plan(snap: &Snapshot, changes: &[ChangeView], target: &str) -> Pla
     }
     let quiet = stack::declared(snap).filter(|v| {
         v.kind == "module"
-            && v.state != "off"
+            && doze_control::words::look(v) != doze_display::Look::Off
             && (target.is_empty() || v.name == target)
             && !changes.iter().any(|c| c.instance == v.name)
     });

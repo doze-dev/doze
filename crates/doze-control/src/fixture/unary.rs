@@ -136,7 +136,7 @@ fn change(state: &State, op: Op, target: &str) {
             },
             Op::Off => |i| {
                 i.disabled = true;
-                (i.state, i.ram, i.cpu, i.conns) = ("disabled".into(), 0, 0.0, 0);
+                (i.state, i.ram, i.cpu, i.conns) = ("reaped".into(), 0, 0.0, 0);
             },
             Op::On => |i| {
                 i.disabled = false;

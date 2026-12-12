@@ -99,10 +99,14 @@ fn says_what_go_says() {
 ///   with a console its console tabs, and any service with a web address a web tab.
 /// - A failed instance past its budget of failures in a row is said to have been given up on ("gave up after 4 in a
 ///   row"), not "try 4 of 3" (owner, 2026-12-11: the failure brakes).
+/// - An instance whose last sync did not finish looks `tainted` (`!`, bad) unless it is crashing or failed, off,
+///   paused or a task, and counts as trouble: one word on every surface (owner, 2026-12-13: one fact, one owner). Go's
+///   `LookOf` had no such look, and its CLI said it apart from the app.
 fn owner_rules(kind: &str, input: &Value, mut out: Value) -> Value {
     if kind != "snap" {
         return out;
     }
+    tainted(input, &mut out);
     let Some(insts) = input["instances"].as_array() else {
         return out;
     };
@@ -140,6 +144,42 @@ fn gave_up(v: &Value, o: &mut Value) {
             if let Some(s) = f.as_str().filter(|s| s.contains(&go)) {
                 *f = Value::String(s.replace(&go, &ours));
             }
+        }
+    }
+}
+
+/// The tainted look over Go's: the instance's own look, each `needs` line that names it, and the tally.
+fn tainted(input: &Value, out: &mut Value) {
+    const LOOK: [&str; 3] = ["tainted", "!", "bad"];
+    let Some(insts) = input["instances"].as_array() else {
+        return;
+    };
+    for (i, v) in insts.iter().enumerate() {
+        let go = out["each"][i]["look"][0].as_str().unwrap_or("").to_owned();
+        // Go's buckets in the tally: awake, dozing, waking, asleep; trouble is the seventh.
+        let bucket = match go.as_str() {
+            "awake" => 0,
+            "dozing" => 1,
+            "waking" => 2,
+            "asleep" => 3,
+            _ => continue,
+        };
+        if v["tainted"] != json!(true) || v["kind"] == json!("task") {
+            continue;
+        }
+        out["each"][i]["look"] = json!(LOOK);
+        let name = v["name"].clone();
+        for each in out["each"].as_array_mut().into_iter().flatten() {
+            for need in each["needs"].as_array_mut().into_iter().flatten() {
+                if need[0] == name && need[1] == json!(true) {
+                    need[2] = json!(LOOK);
+                    need[3] = json!("!");
+                }
+            }
+        }
+        for (k, d) in [(bucket, -1), (6, 1)] {
+            let n = out["tally"][k].as_i64().unwrap_or(0) + d;
+            out["tally"][k] = json!(n);
         }
     }
 }
