@@ -138,7 +138,6 @@ async fn look(p: &ContainerPlanner) -> Result<Seen, String> {
     tokio::task::spawn_blocking(move || super::engine::look(&socket, &name))
         .await
         .map_err(|e| e.to_string())?
-        .map(Seen::of)
 }
 
 /// One container's two pictures brought together (`truth::reconcile`), looked at afresh: the event only says when.
@@ -278,7 +277,7 @@ fn word(seen: Seen) -> &'static str {
     match seen {
         Seen::Awake => "awake",
         Seen::Asleep => "asleep",
-        Seen::Stopped | Seen::Gone => "stopped",
+        Seen::Stopped | Seen::Halted | Seen::Gone => "stopped",
         Seen::Unknown => "unknown",
     }
 }

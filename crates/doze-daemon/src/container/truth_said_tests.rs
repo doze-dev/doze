@@ -119,17 +119,21 @@ enum Action {
     EngineWake,
     /// The engine puts it to sleep behind the stack (`dzc sleep`, an engine restart that lost its process).
     EngineSleep,
+    /// `docker stop` (or kill, or Compose's stop) of the stack's container, straight to the engine: a stop, not a
+    /// crash. Its process waits to be stopped (`run.rs`), which the follower does.
+    DockerStop,
     /// The daemon's connection to the engine drops.
     Disconnect,
     /// It connects again: every container looked at.
     Reconnect,
 }
 
-const ACTIONS: [Action; 6] = [
+const ACTIONS: [Action; 7] = [
     Action::StackSleep,
     Action::StackWake,
     Action::EngineWake,
     Action::EngineSleep,
+    Action::DockerStop,
     Action::Disconnect,
     Action::Reconnect,
 ];
@@ -149,6 +153,7 @@ fn fixed(mut w: World, fix: Fix) -> World {
         Fix::Adopt => w.state = State::Active,
         Fix::SleepThere => w.engine = Seen::Asleep,
         Fix::StopThere => w.engine = Seen::Stopped,
+        // (A woken one is awake again whoever stopped it before.)
         Fix::SleepHere => w.state = State::Reaped,
     }
     w.heard = w.engine;
@@ -191,6 +196,12 @@ fn act(w: World, a: Action) -> World {
             engine: Seen::Asleep,
             ..w
         }),
+        Action::DockerStop if w.engine == Seen::Awake => followed(World {
+            engine: Seen::Halted,
+            ..w
+        }),
+        // A stop of one not running changes nothing of the engine's; the follower still hears it.
+        Action::DockerStop => followed(w),
         Action::Disconnect => World {
             heard: Seen::Unknown,
             ..w
@@ -227,6 +238,8 @@ fn every_surface_says_the_same_after_every_action() {
                     continue;
                 }
                 assert_eq!(awake_word(said), w.engine == Seen::Awake, "{case}");
+                // A stop from outside is never read as a crash or a failure.
+                assert!(!matches!(said, "crashing" | "failed"), "{case}");
                 // Idempotent: the follower hearing it again does nothing.
                 assert_eq!(reconcile(w.state, false, w.heard), Fix::Nothing, "{case}");
             }
@@ -260,4 +273,42 @@ fn the_view_says_the_engines_phase() {
         (off.state.as_str(), off.container.as_str()),
         ("disabled", "asleep")
     );
+}
+
+/// `docker stop` of a stack's running container: said as stopped, never as a crash, and its instance stopped cleanly;
+/// one off, or not running, is left as it is.
+#[test]
+fn a_stop_from_outside_stops_the_instance_and_is_no_crash() {
+    for state in ALL_STATES {
+        for off in [false, true] {
+            let want = if !off && matches!(state, State::Active | State::Idle) {
+                Fix::SleepHere
+            } else {
+                Fix::Nothing
+            };
+            assert_eq!(
+                reconcile(state, off, Seen::Halted),
+                want,
+                "{state:?} off={off}"
+            );
+            // Said as a stop by itself is said.
+            assert_eq!(
+                shown(state, Seen::Halted),
+                shown(state, Seen::Stopped),
+                "{state:?}"
+            );
+        }
+    }
+    assert_eq!(Seen::Halted.word(), "stopped");
+    let view = |by: Option<&str>| -> doze_containers_proto::control::ContainerView {
+        serde_json::from_value(serde_json::json!({"id": "5ea7", "name": "post-mail", "image": "mailpit",
+            "image_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "phase": "exited",
+            "created_ms": 1, "request": {}, "sleep": {"rule": "never"}, "stopped_by": by}))
+        .unwrap_or_else(|e| panic!("{e}"))
+    };
+    let mut v = view(None);
+    assert_eq!(Seen::of_view(Some(&v)), Seen::Stopped, "exited by itself");
+    v.stopped_by = Some("docker stop".into());
+    assert_eq!(Seen::of_view(Some(&v)), Seen::Halted);
+    assert_eq!(Seen::of_view(None), Seen::Gone);
 }

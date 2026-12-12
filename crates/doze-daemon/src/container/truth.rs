@@ -12,7 +12,7 @@
 //! |------------------------------------|------------------------|-----------------------|-----------------|
 //! | not running (reaped, failed, done) | adopt: wake it here    | nothing               | nothing         |
 //! | booting, crashing                  | nothing (a start runs) | nothing               | nothing         |
-//! | active, idle                       | nothing                | sleep it here         | nothing (its process ends) |
+//! | active, idle                       | nothing                | sleep it here         | stopped by someone: stop it here; by itself: nothing (its process ends, a crash) |
 //! | off (and not running)              | stop it there          | stop it there         | nothing         |
 //!
 //! While the daemon is not following the engine (it has not connected, or the connection dropped) the phase is
@@ -35,8 +35,11 @@ pub enum Seen {
     Unknown,
     /// No such container.
     Gone,
-    /// Made and never started, or exited.
+    /// Made and never started, or exited by itself.
     Stopped,
+    /// Stopped by someone (`docker stop`, `dzc stop`: the engine says who): a stop, not a crash. Its stack's
+    /// instance is stopped too, cleanly, and the next connection wakes it.
+    Halted,
     /// Asleep: its process ended, its ports held; a connection to them wakes it.
     Asleep,
     /// Running, waking, or dozing (frozen in place, thawed by a connection).
@@ -57,6 +60,18 @@ impl Seen {
         }
     }
 
+    /// What the engine has the container doing, from its view of it (`None`: no such container).
+    #[must_use]
+    pub fn of_view(v: Option<&doze_containers_proto::control::ContainerView>) -> Seen {
+        match (
+            Seen::of(v.map(|v| v.phase)),
+            v.and_then(|v| v.stopped_by.as_ref()),
+        ) {
+            (Seen::Stopped, Some(_)) => Seen::Halted,
+            (seen, _) => seen,
+        }
+    }
+
     /// The word the daemon's view carries for it (`InstanceView::container`): `awake`, `asleep`, `stopped`, `gone`
     /// or `unknown`. Never empty: an empty word is a daemon that does not follow the engine.
     #[must_use]
@@ -64,7 +79,7 @@ impl Seen {
         match self {
             Seen::Unknown => "unknown",
             Seen::Gone => "gone",
-            Seen::Stopped => "stopped",
+            Seen::Stopped | Seen::Halted => "stopped",
             Seen::Asleep => "asleep",
             Seen::Awake => "awake",
         }
@@ -110,12 +125,15 @@ pub fn reconcile(state: State, off: bool, seen: Seen) -> Fix {
         State::Booting | State::Active | State::Idle | State::Crashing
     );
     match (off, running, seen) {
-        // Not following the engine: nothing is decided on a guess.
+        // Not following the engine: nothing is decided on a guess. Stopped by itself: its process ends (a crash).
         (_, _, Seen::Unknown | Seen::Gone | Seen::Stopped) => Fix::Nothing,
         // Being taken out now: its stop puts the container to sleep, and the daemon then stops it.
         (true, true, _) => Fix::Nothing,
         (true, false, Seen::Awake | Seen::Asleep) => Fix::StopThere,
-        (false, true, Seen::Asleep) if matches!(state, State::Active | State::Idle) => {
+        (true, false, Seen::Halted) => Fix::Nothing,
+        (false, true, Seen::Asleep | Seen::Halted)
+            if matches!(state, State::Active | State::Idle) =>
+        {
             Fix::SleepHere
         }
         (false, false, Seen::Awake) => Fix::Adopt,
