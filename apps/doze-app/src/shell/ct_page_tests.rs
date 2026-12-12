@@ -33,6 +33,7 @@ fn markets(block: &str, phase: &str) -> doze_containers_client::control::Contain
         "image_digest": format!("sha256:{}", "a".repeat(64)), "phase": phase, "created_ms": 0,
         "request": {"labels": {"dev.doze.stack": "market", "dev.doze.block": block, "dev.doze.port": "5173"}},
         "sleep": {"rule": "default"}, "stack": "market", "hostname": format!("{block}.market.doze"),
+        "owner": {"kind": "doze-stack", "stack": "market", "block": block},
     }))
     .unwrap()
 }

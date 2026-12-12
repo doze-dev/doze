@@ -9,18 +9,18 @@ use std::collections::BTreeMap;
 use std::net::{IpAddr, Ipv4Addr};
 use std::time::Duration;
 
-/// The label naming the stack a container (or volume) belongs to.
-pub const STACK_LABEL: &str = "dev.doze.stack";
 /// The label naming the block a container was made from.
-pub const BLOCK_LABEL: &str = "dev.doze.block";
+pub use doze_containers_proto::labels::BLOCK as BLOCK_LABEL;
+/// The label naming the stack a container (or volume) belongs to: the protocol's, which the engine reads.
+pub use doze_containers_proto::labels::STACK as STACK_LABEL;
 /// The label holding the fingerprint of what it was made from.
 pub const SPEC_LABEL: &str = "dev.doze.spec";
+/// The engine's label for trusting the doze root (doze-containers `engine/names.rs`).
+pub use doze_containers_proto::labels::CA as TRUST_LABEL;
 /// The label holding the port the stack serves the container on (its block's `port`): where a person reaches it on
 /// this machine with the stack's names off (`localhost:8025`), and the port at its name for a database
 /// (docs/containers/addresses.md). Left out of the fingerprint: adding it makes nothing again.
-pub(crate) const PORT_LABEL: &str = "dev.doze.port";
-/// The engine's label for trusting the doze root (doze-containers `engine/names.rs`).
-pub const TRUST_LABEL: &str = "dev.doze.ca";
+pub(crate) use doze_containers_proto::labels::PORT as PORT_LABEL;
 
 /// One container as the engine is asked for it.
 #[derive(Debug, Clone, PartialEq)]

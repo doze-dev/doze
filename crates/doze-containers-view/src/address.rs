@@ -107,29 +107,27 @@ fn host_port(c: &ContainerView, want: &[u16]) -> Option<u16> {
         .and_then(|p| p.host)
 }
 
-/// The labels a doze stack puts on the containers it makes (doze-daemon's `container::request`).
-const STACK_LABEL: &str = "dev.doze.stack";
-const BLOCK_LABEL: &str = "dev.doze.block";
-/// The port the stack serves it on (doze-daemon's `PORT_LABEL`); absent on a container made before the label.
-const PORT_LABEL: &str = "dev.doze.port";
+/// The port the stack serves it on; absent on a container made before the label.
+use doze_containers_proto::labels::PORT as PORT_LABEL;
 
 /// A stack's container and the name its stack fronts it by (`mail.post.doze`): the stack fronts its port as http
 /// through the front door, and the port it publishes is the stack's own plumbing on 127.0.0.1 (picked at random),
 /// never an address. `None` for a container no stack made.
 fn of_stack(c: &ContainerView) -> Option<String> {
-    let labels = &c.request.labels;
-    let stack = c
-        .stack
-        .as_deref()
-        .or(labels.get(STACK_LABEL).map(String::as_str))?;
-    let block = labels.get(BLOCK_LABEL)?;
+    let doze_containers_proto::control::Owner::DozeStack {
+        stack,
+        block: Some(block),
+    } = &c.owner
+    else {
+        return None;
+    };
     Some(format!("{}.{stack}.doze", block.to_ascii_lowercase()))
 }
 
 /// Whether a stack made it: its published ports are the stack's plumbing, not the person's.
 #[must_use]
 pub fn is_stacks(c: &ContainerView) -> bool {
-    c.stack.is_some() || c.request.labels.contains_key(STACK_LABEL)
+    c.owner.stack().is_some()
 }
 
 /// A stack's container: its stack's name, alone for http (the stack fronts it through the front door), with the

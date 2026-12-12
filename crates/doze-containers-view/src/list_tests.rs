@@ -1,6 +1,5 @@
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 use super::*;
-use crate::container::COMPOSE_PROJECT;
 use crate::container::tests::container;
 use doze_runspec::{HostPort, PortMapping, Protocol};
 
@@ -28,9 +27,7 @@ fn engine(vm: VmPhase) -> EngineView {
 fn tab() -> Vec<ContainerView> {
     let blog = |name: &str, phase, port, mem: u64| {
         let mut c = publish(container(name, phase), port);
-        c.request
-            .labels
-            .insert(COMPOSE_PROJECT.into(), "blog".into());
+        crate::container::tests::compose(&mut c, "blog");
         c.request
             .labels
             .insert(COMPOSE_DIR.into(), "/Users/you/code/blog".into());
@@ -42,7 +39,7 @@ fn tab() -> Vec<ContainerView> {
         c
     };
     let mut search = container("search", ContainerPhase::Running);
-    search.stack = Some("market".into());
+    crate::container::tests::stack(&mut search, "market");
     search.hostname = Some("search.market.doze".into());
     search.memory_bytes = Some(9 * MB);
     search.sleep = Sleep::After(300);

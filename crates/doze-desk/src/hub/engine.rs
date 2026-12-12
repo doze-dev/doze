@@ -179,9 +179,9 @@ impl Hub {
     }
 
     /// The clean-up the Images page's card and Needs you's "Clean up" ask for: every image no container uses goes,
-    /// every volume stays. The engine does it on the host, with the VM asleep or awake, and wakes nothing; the
-    /// images and the next dry run are read again before this returns, so the card goes once nothing is left. Call
-    /// it off the UI thread.
+    /// every volume stays. The engine does it on the host, with the VM asleep or awake, and wakes nothing; it tells
+    /// the images that went and the next dry run as events, so the card goes once nothing is left. Call it off the
+    /// UI thread.
     ///
     /// # Errors
     /// The engine's refusal in its own words, or that nothing answers.
@@ -195,7 +195,7 @@ impl Hub {
     fn engine_answer(&self, op: Op) -> Result<doze_containers_client::control::Answer, String> {
         let socket = self.engine_socket()?;
         #[cfg(unix)]
-        return socket::ask(&self.shared, socket, op);
+        return socket::ask(socket, op);
         #[cfg(not(unix))]
         {
             let _ = (socket, op);

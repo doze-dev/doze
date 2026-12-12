@@ -109,7 +109,7 @@ fn the_list_rows_read_as_the_board_draws_them() {
     publish(&mut kare, 8080, 80);
     let mut web = container("shop-web-1", ContainerPhase::Running);
     web.image = "node:22-alpine".into();
-    web.stack = Some("shop".into());
+    crate::container::tests::stack(&mut web, "shop");
     web.memory_bytes = Some(118 << 20);
     web.hostname = Some("web.shop.doze".into());
     publish(&mut web, 3000, 3000);
@@ -215,7 +215,7 @@ fn the_address_is_the_name_when_there_is_one_and_never_a_mapping() {
     c.hostname = Some("web.containers.doze".into());
     assert_eq!(address(&c), "web.containers.doze");
     c.hostname = Some("web.shop.doze".into());
-    c.stack = Some("shop".into());
+    crate::container::tests::stack(&mut c, "shop");
     assert_eq!(address(&c), "web.shop.doze");
 }
 
@@ -360,12 +360,10 @@ fn an_empty_list_says_the_engine_and_the_next_step() {
 fn groups_are_on_their_own_then_compose_projects_and_stacks() {
     let own = container("happy_kare", ContainerPhase::Running);
     let mut blog = container("blog-db-1", ContainerPhase::Running);
-    blog.stack = Some("blog".into());
-    blog.request
-        .labels
-        .insert(COMPOSE_PROJECT.into(), "blog".into());
+    crate::container::tests::stack(&mut blog, "blog");
+    crate::container::tests::compose(&mut blog, "blog");
     let mut shop = container("web", ContainerPhase::Running);
-    shop.stack = Some("shop".into());
+    crate::container::tests::stack(&mut shop, "shop");
     let all = [shop, blog, own];
     let got: Vec<(String, Vec<&str>)> = groups(&all)
         .into_iter()
@@ -397,14 +395,36 @@ fn groups_are_on_their_own_then_compose_projects_and_stacks() {
 fn the_project_cell_tells_a_stack_from_a_compose_project() {
     let own = container("happy_kare", ContainerPhase::Running);
     let mut blog = container("blog-db-1", ContainerPhase::Running);
-    blog.stack = Some("blog".into());
-    blog.request
-        .labels
-        .insert(COMPOSE_PROJECT.into(), "blog".into());
+    crate::container::tests::stack(&mut blog, "blog");
+    crate::container::tests::compose(&mut blog, "blog");
     let mut mail = container("post-mail", ContainerPhase::Asleep);
-    mail.stack = Some("post".into());
+    crate::container::tests::stack(&mut mail, "post");
     let cell = |c: &ContainerView| Row::of(c, NOW, true).cells()[7].plain();
     assert_eq!(cell(&own), "-");
     assert_eq!(cell(&blog), "blog · compose");
     assert_eq!(cell(&mail), "post · stack");
+}
+
+/// Makes `c` a container of the doze stack `stack`, as the stack daemon labels it and the engine then says it.
+pub(crate) fn stack(c: &mut ContainerView, stack: &str) {
+    use doze_containers_proto::labels;
+    c.request.labels.insert(labels::STACK.into(), stack.into());
+    c.owner = doze_containers_proto::control::Owner::of(&c.request.labels);
+}
+
+/// Makes `c` a container of the Compose project `project`, as Compose labels it and the engine then says it.
+pub(crate) fn compose(c: &mut ContainerView, project: &str) {
+    use doze_containers_proto::labels;
+    c.request.labels.remove(labels::STACK);
+    c.request
+        .labels
+        .insert(labels::COMPOSE_PROJECT.into(), project.into());
+    c.owner = doze_containers_proto::control::Owner::of(&c.request.labels);
+}
+
+/// Gives `c` the block of its stack's `doze.hcl` it was made from.
+pub(crate) fn block(c: &mut ContainerView, block: &str) {
+    use doze_containers_proto::labels;
+    c.request.labels.insert(labels::BLOCK.into(), block.into());
+    c.owner = doze_containers_proto::control::Owner::of(&c.request.labels);
 }

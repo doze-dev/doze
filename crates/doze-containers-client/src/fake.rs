@@ -117,15 +117,16 @@ impl FakeEngine {
     pub fn start(run: &Path, script: &str) -> io::Result<FakeEngine> {
         let (hello, script) = parse(script)?;
         std::fs::create_dir_all(run)?;
-        let lock_file = File::create(run.join("daemon.lock"))?;
+        let lock_file = File::create(run.join(crate::dirs::DAEMON_LOCK))?;
         lock_file
             .try_lock()
             .map_err(|_| bad("another engine holds this run directory".to_owned()))?;
-        let socket = run.join("engine.sock");
+        let socket = run.join(crate::dirs::CONTROL_SOCKET);
         let _ = std::fs::remove_file(&socket);
         let listener = UnixListener::bind(&socket)?;
-        let _ = std::fs::remove_file(run.join("docker.sock"));
-        std::os::unix::fs::symlink("engine.sock", run.join("docker.sock"))?;
+        let docker = run.join(crate::dirs::DOCKER_SOCKET);
+        let _ = std::fs::remove_file(&docker);
+        std::os::unix::fs::symlink(crate::dirs::CONTROL_SOCKET, docker)?;
         let shared = Arc::new(Mutex::new(Shared {
             script,
             ..Shared::default()

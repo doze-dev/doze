@@ -1,7 +1,7 @@
 //! The Images page's clean-up against the scripted engine on a real socket (owner's report: "Remove 2 images" did
-//! nothing). Its button says "Removing…" while the engine works, the foot says what went, and the page shows the
-//! images read again with the card gone; a refusal says why and leaves the card; Needs you's "Clean up" does the
-//! same; and nothing wakes the engine's sleeping VM for it.
+//! nothing). Its button says "Removing…" while the engine works, the foot says what went, and the page follows what
+//! the engine then tells (the images gone, the disk with nothing to clean) with the card gone; a refusal says why and
+//! leaves the card; Needs you's "Clean up" does the same; and nothing wakes the engine's sleeping VM for it.
 
 use std::time::{Duration, Instant};
 
@@ -20,8 +20,8 @@ fn gone(dry: bool) -> Value {
         "images": [image('1', "old/a:1"), image('2', "old/b:1")]}})
 }
 
-/// The engine asleep with the day's images, two used by nothing; `real` answers the clean-up; once asked, the
-/// lists read again are empty.
+/// The engine asleep with the day's images, two used by nothing; `real` answers the clean-up. Its lists are read
+/// once, on connecting.
 fn script(real: &Value) -> String {
     let line = |on: &str, when: Value, frames: Value, repeat: bool| {
         json!({"on": on, "when": when, "frames": frames, "repeat": repeat}).to_string()
@@ -29,7 +29,6 @@ fn script(real: &Value) -> String {
     let done = json!([{"ok": {"done": {}}}]);
     let disk = json!({"images_bytes": 1, "containers_bytes": 0, "volumes_bytes": 0, "build_cache_bytes": 0,
         "logs_bytes": 0, "reclaimable_bytes": 0});
-    let nothing = json!({"reclaimed": {"dry_run": true, "images": [], "bytes": 0}});
     [
         json!({"hello": {"proto": 1, "version": "0.1.5"}}).to_string(),
         line(
@@ -48,12 +47,6 @@ fn script(real: &Value) -> String {
             "image.list",
             json!({}),
             json!([{"ok": {"images": day().images}}]),
-            false,
-        ),
-        line(
-            "image.list",
-            json!({}),
-            json!([{"ok": {"images": []}}]),
             true,
         ),
         line(
@@ -72,12 +65,6 @@ fn script(real: &Value) -> String {
             "disk.reclaim",
             json!({"dry_run": true}),
             json!([{"ok": gone(true)}]),
-            false,
-        ),
-        line(
-            "disk.reclaim",
-            json!({"dry_run": true}),
-            json!([{"ok": nothing}]),
             true,
         ),
         line(
@@ -127,6 +114,35 @@ fn until_said(root: &Entity<Root>, words: &str, bad: bool, vcx: &mut VisualTestC
     }
 }
 
+/// What the engine tells after a clean-up: every image gone (the day's, so the page has no row left), and the disk
+/// with nothing to clean. Then the app runs until the card goes.
+fn told_gone(engine: &super::Engine, c: &Entity<ContainersView>, vcx: &mut VisualTestContext) {
+    let start = Instant::now();
+    while engine.fake.open("events") == 0 {
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "no events stream"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    for (n, i) in day().images.iter().enumerate() {
+        let e = json!({"event": {"event": "image-removed", "seq": 10 + n, "at_ms": 1, "digest": i.digest}});
+        assert_eq!(engine.fake.push("events", &e), 1);
+    }
+    let disk = json!({"event": {"event": "disk", "seq": 99, "at_ms": 1,
+        "disk": {"images_bytes": 0, "containers_bytes": 0, "volumes_bytes": 0, "build_cache_bytes": 0,
+            "logs_bytes": 0, "reclaimable_bytes": 0},
+        "reclaimable": {"dry_run": true, "images": [], "bytes": 0}}});
+    assert_eq!(engine.fake.push("events", &disk), 1);
+    while card(c, vcx).is_some() {
+        assert!(start.elapsed() < Duration::from_secs(10), "the card stayed");
+        std::thread::sleep(Duration::from_millis(10));
+        // What the hub's batch does when the engine's state moves (`Root::apply_containers_door`).
+        vcx.update(|_, cx| c.update(cx, |v, cx| v.refresh(cx)));
+        vcx.run_until_parked();
+    }
+}
+
 fn images(c: &Entity<ContainersView>, vcx: &mut VisualTestContext) {
     vcx.update(|_, cx| c.update(cx, |v, cx| v.show(Pane::Images, cx)));
     vcx.run_until_parked();
@@ -153,11 +169,7 @@ fn remove_two_images_says_removing_then_what_went_and_the_card_goes(cx: &mut Tes
     });
     assert_eq!(busy, Some(("Removing…".to_owned(), true)));
     until_said(&root, "Removed 2 images, 338 MB", false, vcx);
-    assert_eq!(
-        card(&c, vcx),
-        None,
-        "the images were read again: the card went"
-    );
+    told_gone(&engine, &c, vcx);
     let rows = vcx.update(|_, cx| match &c.read(cx).shown {
         Shown::Images(p) => p.rows.len(),
         _ => usize::MAX,
@@ -166,20 +178,25 @@ fn remove_two_images_says_removing_then_what_went_and_the_card_goes(cx: &mut Tes
     let ops = engine.fake.ops();
     assert_eq!(
         ops.iter().filter(|o| *o == "disk.reclaim").count(),
-        3,
-        "the first dry run, one clean-up, the dry run read after it: {ops:?}"
+        2,
+        "the first dry run and one clean-up; nothing read again: {ops:?}"
+    );
+    assert_eq!(
+        ops.iter().filter(|o| *o == "image.list").count(),
+        1,
+        "{ops:?}"
     );
     assert_eq!(wakes(&engine), hinted, "{ops:?}");
 }
 
 #[gpui::test]
 fn the_cards_button_is_what_a_click_reaches(cx: &mut TestAppContext) {
-    let (_engine, _src, root, c, vcx) =
+    let (engine, _src, root, c, vcx) =
         window_on(cx, "cleanclick", &script(&json!({"ok": gone(false)})));
     images(&c, vcx);
     click("ct-clean", vcx);
     until_said(&root, "Removed 2 images, 338 MB", false, vcx);
-    assert_eq!(card(&c, vcx), None);
+    told_gone(&engine, &c, vcx);
 }
 
 #[gpui::test]
@@ -203,10 +220,10 @@ fn a_refused_clean_up_says_why_and_keeps_the_card(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn needs_yous_clean_up_is_the_same_clean_up(cx: &mut TestAppContext) {
-    let (_engine, _src, root, c, vcx) =
+    let (engine, _src, root, c, vcx) =
         window_on(cx, "cleanneeds", &script(&json!({"ok": gone(false)})));
     images(&c, vcx);
     vcx.update(|_, cx| root.update(cx, |r, cx| r.engine_ask("clean", "", cx)));
     until_said(&root, "Removed 2 images, 338 MB", false, vcx);
-    assert_eq!(card(&c, vcx), None);
+    told_gone(&engine, &c, vcx);
 }

@@ -6,7 +6,7 @@ use doze_containers_client::control::{
     ContainerView, DiskReclaimView, DiskView, EngineView, Event, EventKind, ImageView,
     NeedsYouView, VmPhase, VolumeView,
 };
-use doze_containers_view::{needs, pull::Pull};
+use doze_containers_view::{fold::Fold, pull::Pull};
 
 /// Whether the engine answers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -40,7 +40,8 @@ pub struct EngineState {
     pub volumes: Vec<VolumeView>,
     /// What it holds on disk.
     pub disk: Option<DiskView>,
-    /// What a clean-up would remove (a dry run: nothing goes).
+    /// What a clean-up with volumes would remove (the engine's dry run: nothing goes); its images alone are the
+    /// clean-up the images page offers (`doze_containers_view::fold::images_only`).
     pub dry_run: Option<DiskReclaimView>,
     /// The notices that stand.
     pub standing: Vec<NeedsYouView>,
@@ -84,14 +85,8 @@ impl EngineState {
         self.engine = Some(v);
     }
 
-    fn put(&mut self, c: ContainerView) {
-        match self.containers.iter_mut().find(|x| x.id == c.id) {
-            Some(slot) => *slot = c,
-            None => self.containers.push(c),
-        }
-    }
-
-    /// Folds one event in. Says whether anything a page shows changed.
+    /// Folds one event in (the engine's view, a pull, a wake and the meters here; the rest by the one fold every
+    /// surface shares, `doze_containers_view::fold`). Says whether anything a page shows changed.
     pub fn apply(&mut self, event: &Event) -> bool {
         self.seq = Some(self.seq.map_or(event.seq, |s| s.max(event.seq)));
         match &event.kind {
@@ -100,26 +95,10 @@ impl EngineState {
                 self.set_engine(v.clone(), event.at_ms);
                 before != self.engine
             }
-            EventKind::Container(c) => {
-                let before = self.containers.iter().find(|x| x.id == c.id) == Some(c.as_ref());
-                self.put(c.as_ref().clone());
-                !before
-            }
-            EventKind::ContainerRemoved { id } => {
-                self.history.forget(id);
-                let n = self.containers.len();
-                self.containers.retain(|c| &c.id != id);
-                n != self.containers.len()
-            }
             EventKind::Pull(step) => {
                 self.pull.get_or_insert_with(Pull::default).apply(step);
                 self.pull_at_ms = Some(event.at_ms);
                 true
-            }
-            EventKind::NeedsYou(n) => {
-                let before = self.standing.clone();
-                needs::apply(&mut self.standing, n.clone());
-                before != self.standing
             }
             EventKind::Wake {
                 cause,
@@ -129,14 +108,21 @@ impl EngineState {
                 ..
             } => self.woke(cause, *took_ms, stages, container.as_deref(), event.at_ms),
             EventKind::Stats(sample) => self.measured(sample, event.at_ms),
-            // The stock's events are asked for only by a client that follows them (`events_and_stock`).
-            EventKind::ExecExited { .. }
-            | EventKind::Image(_)
-            | EventKind::ImageRemoved { .. }
-            | EventKind::Volume(_)
-            | EventKind::VolumeRemoved { .. }
-            | EventKind::Disk { .. }
-            | EventKind::Unknown => false,
+            kind => {
+                if let EventKind::ContainerRemoved { id } = kind {
+                    self.history.forget(id);
+                }
+                Fold {
+                    engine: &mut self.engine,
+                    containers: &mut self.containers,
+                    images: &mut self.images,
+                    volumes: &mut self.volumes,
+                    disk: &mut self.disk,
+                    reclaimable: &mut self.dry_run,
+                    notices: Some(&mut self.standing),
+                }
+                .apply(kind)
+            }
         }
     }
 
@@ -168,6 +154,13 @@ impl EngineState {
                 c.memory_bytes = Some(s.memory_bytes);
                 changed = true;
             }
+        }
+        // The VM's footprint, which the engine's view is sent again only when its phase moves, comes in each sample.
+        if let (Some(f), Some(v)) = (sample.footprint_bytes, self.engine.as_mut())
+            && v.footprint_bytes != f
+        {
+            v.footprint_bytes = f;
+            changed = true;
         }
         if let Some(v) = self.engine.as_ref().filter(|v| v.vm == VmPhase::Awake) {
             let cpu: f64 = sample.containers.iter().filter_map(|s| s.cpu_percent).sum();
@@ -225,6 +218,15 @@ impl EngineState {
         if self.reach == Reach::Connected {
             self.reach = Reach::Lost;
         }
+    }
+
+    /// What the Images page's clean-up removes: every image no container uses, every volume kept (the engine's dry
+    /// run's images alone).
+    #[must_use]
+    pub fn clean_up(&self) -> Option<DiskReclaimView> {
+        self.dry_run
+            .as_ref()
+            .map(doze_containers_view::fold::images_only)
     }
 
     /// Whether there is nothing of containers to show: no engine, or one that holds no container.

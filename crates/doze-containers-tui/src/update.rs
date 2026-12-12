@@ -7,6 +7,7 @@ use crate::screens::{self, Pulling, Screen};
 use doze_containers_client::control::{
     ContainerPhase, ContainerView, EngineView, Event, EventKind, PullProgress, VmPhase,
 };
+use doze_containers_view::fold::Fold;
 use doze_containers_view::pull::Pull;
 use doze_containers_view::top::details::Pane;
 use doze_containers_view::top::{self, Column};
@@ -77,14 +78,13 @@ pub fn update(mut m: Model, msg: Msg, now_ms: u64) -> (Model, Vec<Cmd>) {
     (m, cmds)
 }
 
-/// What the engine keeps beside containers, as just read.
+/// What the engine keeps beside containers, as read on connecting.
 fn on_shelf(m: &mut Model, msg: Msg) {
     let Msg::Shelf {
         images,
         volumes,
         disk,
-        would,
-        would_all,
+        reclaimable,
     } = msg
     else {
         return;
@@ -92,9 +92,13 @@ fn on_shelf(m: &mut Model, msg: Msg) {
     m.shelf.read = true;
     m.shelf.images = images;
     m.shelf.volumes = volumes;
-    m.shelf.would = would;
-    m.shelf.would_all = would_all;
+    m.shelf.reclaimable = reclaimable;
     m.disk = disk.or(m.disk);
+    keep_shelf_row(m);
+}
+
+/// The selected row of the table on screen stays in it as rows go.
+fn keep_shelf_row(m: &mut Model) {
     let last = match m.screen {
         Screen::Images => m.image_lines().len(),
         Screen::Volumes => m.volume_lines().len(),
@@ -173,13 +177,6 @@ fn on_tick(m: &mut Model, cmds: &mut Vec<Cmd>) {
     }
 }
 
-fn upsert(containers: &mut Vec<ContainerView>, c: ContainerView) {
-    match containers.iter_mut().find(|old| old.id == c.id) {
-        Some(old) => *old = c,
-        None => containers.push(c),
-    }
-}
-
 /// A log that is followed and whose stream ended is read again when its container runs again: the engine ends the
 /// stream when a container sleeps. Reading wakes nothing; this only follows a wake that happened.
 fn follow_again(m: &mut Model, c: &ContainerView, cmds: &mut Vec<Cmd>) {
@@ -204,41 +201,40 @@ fn on_event(m: &mut Model, event: Event, cmds: &mut Vec<Cmd>) {
         }
         return;
     }
-    match event.kind {
-        EventKind::Engine(v) => set_engine(m, v, true),
+    // What this screen keeps of an event beside the lists; the lists themselves are the one fold's.
+    match &event.kind {
+        EventKind::Engine(v) => return set_engine(m, v.clone(), true),
+        EventKind::Pull(step) => return on_pull(m, step),
+        EventKind::Stats(sample) => return m.stats.clone_from(&sample.containers),
         EventKind::Container(c) => {
             if matches!(c.phase, ContainerPhase::Exited | ContainerPhase::Created) {
                 m.stopping.retain(|id| *id != c.id);
             }
-            follow_again(m, &c, cmds);
-            upsert(&mut m.containers, *c);
+            follow_again(m, c, cmds);
         }
         EventKind::ContainerRemoved { id } => {
-            m.containers.retain(|c| c.id != id);
-            m.stopping.retain(|s| *s != id);
-            m.stats.retain(|s| s.id != id);
+            m.stopping.retain(|s| s != id);
+            m.stats.retain(|s| s.id != *id);
         }
-        EventKind::Pull(step) => on_pull(m, &step),
-        EventKind::NeedsYou(n) => {
-            // A pull that failed is no longer on its way: its notice says so where notices are said.
-            if needs::Kind::of(&n.kind) == needs::Kind::PullFailed && !n.cleared {
-                m.pull = None;
-            }
-            if let Some(e) = &mut m.engine {
-                needs::apply(&mut e.needs_you, n);
-            }
+        // A pull that failed is no longer on its way: its notice says so where notices are said.
+        EventKind::NeedsYou(n)
+            if needs::Kind::of(&n.kind) == needs::Kind::PullFailed && !n.cleared =>
+        {
+            m.pull = None;
         }
-        EventKind::Stats(sample) => m.stats = sample.containers,
-        // The stock's events are asked for only by a client that follows them (`events_and_stock`).
-        EventKind::ExecExited { .. }
-        | EventKind::Wake { .. }
-        | EventKind::Image(_)
-        | EventKind::ImageRemoved { .. }
-        | EventKind::Volume(_)
-        | EventKind::VolumeRemoved { .. }
-        | EventKind::Disk { .. }
-        | EventKind::Unknown => {}
+        _ => {}
     }
+    Fold {
+        engine: &mut m.engine,
+        containers: &mut m.containers,
+        images: &mut m.shelf.images,
+        volumes: &mut m.shelf.volumes,
+        disk: &mut m.disk,
+        reclaimable: &mut m.shelf.reclaimable,
+        notices: None,
+    }
+    .apply(&event.kind);
+    keep_shelf_row(m);
 }
 
 /// A step of a pull, whoever started it (storyboard tui-11). The engine tells only the client that asked today;
@@ -326,7 +322,7 @@ fn on_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
         return;
     }
     if m.go_to.is_some() {
-        screens::on_go_to(m, key, cmds);
+        screens::on_go_to(m, key);
         return;
     }
     if m.screen != Screen::Containers {
@@ -355,8 +351,6 @@ fn on_table_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
                     pane: Pane::Facts,
                     down: 0,
                 };
-                // The page says a volume's size and the image's platform: read them (it wakes nothing).
-                cmds.push(Cmd::Shelf);
                 crate::logs::why(m, cmds);
             }
         }

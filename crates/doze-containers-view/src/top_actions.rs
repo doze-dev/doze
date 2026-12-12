@@ -3,7 +3,7 @@
 //! engine; the engine's own log; and the sheet of keys.
 
 use super::Key;
-use crate::container::{self, COMPOSE_PROJECT};
+use crate::container;
 use crate::engine::{self, StopVerb};
 use crate::format::bytes;
 use crate::invocation::Invocation;
@@ -56,7 +56,10 @@ pub fn remove_question(c: &ContainerView, volumes: &[VolumeView]) -> (Line, Line
         1 => said.push_str(&format!(" It has an unnamed volume ({}).", bytes(held))),
         n => said.push_str(&format!(" It has {n} unnamed volumes ({}).", bytes(held))),
     }
-    if c.request.labels.contains_key(COMPOSE_PROJECT) {
+    if matches!(
+        c.owner,
+        doze_containers_proto::control::Owner::Compose { .. }
+    ) {
         said.push_str(" Compose will bring it back on its next up.");
     }
     let l = Line::of("   ").bright("y");

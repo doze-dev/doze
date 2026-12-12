@@ -11,8 +11,7 @@ use crate::text::{Line, Mark};
 use doze_containers_proto::control::{ContainerPhase, ContainerView, EngineView, VmPhase};
 use doze_display::{Look, Tone};
 
-/// Docker Compose's label for the folder a project was brought up from.
-pub const COMPOSE_DIR: &str = "com.docker.compose.project.working_dir";
+pub use doze_containers_proto::labels::COMPOSE_DIR;
 /// What a row says when everything in it sleeps: the words a sleeping stack's row says, in its tone (cool).
 pub const ALL_ASLEEP: &str = "asleep · wakes on use";
 

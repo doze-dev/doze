@@ -37,8 +37,8 @@ pub enum Screen {
     Engine,
 }
 
-/// What the engine keeps beside containers, as last read (`image.list`, `volume.list` and the dry runs of
-/// `disk.reclaim`: none wakes anything), and where the person is in it.
+/// What the engine keeps beside containers, read once on connecting (`image.list`, `volume.list` and a dry run of
+/// `disk.reclaim`: none wakes anything) and then kept by the engine's events, and where the person is in it.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Shelf {
     /// It has been read at least once.
@@ -47,10 +47,8 @@ pub struct Shelf {
     pub images: Vec<ImageView>,
     /// Every volume.
     pub volumes: Vec<VolumeView>,
-    /// What a clean-up would remove, volumes kept.
-    pub would: Option<DiskReclaimView>,
-    /// What a clean-up with volumes would remove.
-    pub would_all: Option<DiskReclaimView>,
+    /// What a clean-up with volumes would remove (the engine's dry run; its images alone are one without).
+    pub reclaimable: Option<DiskReclaimView>,
     /// The selected row of the table on screen.
     pub row: usize,
     /// The table's filter.
@@ -157,12 +155,13 @@ impl Model {
 
     /// The dry run the disk screen shows: with volumes when `v` asked for them.
     #[must_use]
-    pub fn would(&self) -> Option<&DiskReclaimView> {
-        if self.shelf.with_volumes {
-            self.shelf.would_all.as_ref()
+    pub fn would(&self) -> Option<DiskReclaimView> {
+        let all = self.shelf.reclaimable.as_ref()?;
+        Some(if self.shelf.with_volumes {
+            all.clone()
         } else {
-            self.shelf.would.as_ref()
-        }
+            doze_containers_view::fold::images_only(all)
+        })
     }
 
     /// Whether the engine sleeps: a removal that needs the VM says that it wakes it.
@@ -180,8 +179,8 @@ impl Model {
     }
 }
 
-/// Goes to `view`, reading what it shows.
-pub(crate) fn go(m: &mut Model, view: View, cmds: &mut Vec<Cmd>) {
+/// Goes to `view`: what it shows is kept already (nothing is read for it).
+pub(crate) fn go(m: &mut Model, view: View) {
     m.screen = match view {
         View::Containers => Screen::Containers,
         View::Images => Screen::Images,
@@ -191,13 +190,10 @@ pub(crate) fn go(m: &mut Model, view: View, cmds: &mut Vec<Cmd>) {
     };
     m.shelf.row = 0;
     m.shelf.filter = Filter::default();
-    if matches!(view, View::Images | View::Volumes | View::Disk) {
-        cmds.push(Cmd::Shelf);
-    }
 }
 
 /// A key while the `:` line is typed.
-pub(crate) fn on_go_to(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
+pub(crate) fn on_go_to(m: &mut Model, key: Key) {
     let Some(typed) = &mut m.go_to else { return };
     match key {
         Key::Char(c) => typed.push(c),
@@ -210,7 +206,7 @@ pub(crate) fn on_go_to(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
             let view = View::typed(typed);
             m.go_to = None;
             if let Some(view) = view {
-                go(m, view, cmds);
+                go(m, view);
             }
         }
         Key::Esc => m.go_to = None,

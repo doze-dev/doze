@@ -154,13 +154,8 @@ fn without_a_name_the_published_port_is_the_way_in_and_a_picked_port_is_never_sa
 #[test]
 fn a_stacks_container_is_its_stacks_name_never_its_private_port() {
     let mut mail = one("axllent/mailpit", "post-mail");
-    mail.stack = Some("post".into());
-    mail.request
-        .labels
-        .insert("dev.doze.stack".into(), "post".into());
-    mail.request
-        .labels
-        .insert("dev.doze.block".into(), "mail".into());
+    crate::container::tests::stack(&mut mail, "post");
+    crate::container::tests::block(&mut mail, "mail");
     publish(&mut mail, HostPort::Fixed(49207), 8025, Protocol::Tcp);
     let a = of(&mail, true).unwrap();
     assert_eq!(

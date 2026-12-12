@@ -71,8 +71,9 @@ pub enum Msg {
         /// The container.
         id: String,
     },
-    /// What the engine keeps beside containers, read for the images, volumes and disk screens (`image.list`,
-    /// `volume.list`, `disk.usage` and the two dry runs of `disk.reclaim`): none of it wakes anything.
+    /// What the engine keeps beside containers, read once on connecting (`image.list`, `volume.list`,
+    /// `disk.usage` and a dry run of `disk.reclaim` with volumes): none of it wakes anything. The engine's events
+    /// keep it from then on.
     Shelf {
         /// `image.list`.
         images: Vec<ImageView>,
@@ -80,10 +81,8 @@ pub enum Msg {
         volumes: Vec<VolumeView>,
         /// `disk.usage`, when it answered.
         disk: Option<DiskView>,
-        /// `disk.reclaim` as a dry run, volumes kept.
-        would: Option<DiskReclaimView>,
-        /// The same with volumes.
-        would_all: Option<DiskReclaimView>,
+        /// `disk.reclaim` as a dry run, with volumes.
+        reclaimable: Option<DiskReclaimView>,
     },
     /// The engine answered a stop of container `id` (it stopped, or was refused): its row no longer says that it
     /// stops, whether or not an event said so first.
@@ -116,8 +115,6 @@ pub struct Address {
 /// an answered question) asks for them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Cmd {
-    /// Read the stored state: `engine.status`, `container.list`, `disk.usage`.
-    Load,
     /// Ask `engine.status` (never wakes anything).
     Status,
     /// `engine.wake`: the person pressed `w`, or `r` after a failed wake.
@@ -171,8 +168,6 @@ pub enum Cmd {
     },
     /// Read the engine's own log from its file, and follow it. Wakes nothing: it needs no engine at all.
     EngineLog,
-    /// Read what the engine keeps beside containers ([`Msg::Shelf`]): wakes nothing.
-    Shelf,
     /// `image.remove`: the person said yes to the question.
     RemoveImage(String),
     /// `volume.remove`: the person typed the volume's name. The engine wakes for a volume its VM holds.

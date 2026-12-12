@@ -77,6 +77,8 @@ fn image_doc(i: &ImageView) -> Value {
             "sharedBytes": i.shared_bytes,
             "pulledAt": rfc3339(i.pulled_ms),
             "origin": i.origin,
+            // The containers that use it, by id, as the engine says it: what a clean-up keeps it for.
+            "usedBy": i.used_by,
         })),
     )
 }

@@ -11,12 +11,11 @@ use crate::list;
 use crate::text::Mark;
 use crate::wake;
 use doze_containers_proto::control::{
-    ContainerPhase, ContainerView, EngineView, ImageView, Sleep, VolumeView,
+    ContainerPhase, ContainerView, EngineView, ImageView, Owner, Sleep, VolumeView,
 };
 use doze_runspec::{Mount, NetworkMode};
 
-/// Docker Compose's label for a container's service.
-pub const COMPOSE_SERVICE: &str = "com.docker.compose.service";
+pub use doze_containers_proto::labels::COMPOSE_SERVICE;
 
 /// What a person can do to a container from its page: an engine operation, or a stack's verb.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -178,14 +177,13 @@ fn verbs(c: &ContainerView, fronted: bool) -> Vec<Verb> {
 
 fn sub(c: &ContainerView, now_ms: u64) -> String {
     let mut parts = vec![c.image.clone()];
-    let labels = &c.request.labels;
-    match (labels.get(container::COMPOSE_PROJECT), &c.stack) {
-        (Some(project), _) => parts.push(match labels.get(COMPOSE_SERVICE) {
+    match &c.owner {
+        Owner::Compose { project, service } => parts.push(match service {
             Some(service) => format!("compose project {project}, service {service}"),
             None => format!("compose project {project}"),
         }),
-        (None, Some(stack)) => parts.push(format!("stack {stack}")),
-        (None, None) => {}
+        Owner::DozeStack { stack, .. } => parts.push(format!("stack {stack}")),
+        Owner::None => {}
     }
     parts.push(format!(
         "created {}",

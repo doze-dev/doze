@@ -94,7 +94,11 @@
 # 2026-12-13, a running stack restarts when doze.lock's module pins moved: +20,672 B on CI's x86_64 Linux build over
 # #359 (10,465,560 to 10,486,232 B), no package added. On main after #360 (CI: 10,469,464 B) that is about 10,490,100 B,
 # so the line moves to 10,495,000 B (weight/2026-12-13-up-sees-module-pins.md).
-doze-cli 10495000 240 0
+# 2026-12-13, the engine's stock folded once, owner and used_by on every surface: +4,512 B on an x86_64 Linux build over
+# main `113fddf76` (10,482,304 to 10,486,816 B, zig as the linker), no package added. CI on this branch over main
+# `a978e6de6` (after #361): 10,494,616 to 10,499,496 B (+4,880 B), so the line moves to 10,503,000 B
+# (weight/2026-12-13-one-stock-use.md).
+doze-cli 10503000 240 0
 
 # doze-kafka and doze-aws: their lines and their history moved with them to doze-broker and doze-cloud (2026-12, the
 # repository split). The containers engine's, doze-containers, is in doze-containers.

@@ -102,13 +102,12 @@ fn board_12_remove_asks_and_names_the_volume() {
         ),
         "{asked}"
     );
-    // The question read the volumes again (stored state: nothing wakes), for one made since they were read.
-    assert_eq!(run.asked, [Cmd::Shelf]);
+    // The volumes are kept as the engine tells them: the question reads nothing.
+    assert!(run.asked.is_empty(), "{:?}", run.asked);
     run.asked.clear();
     run.keys("n");
     assert_eq!((run.model.ask.clone(), run.asked.len()), (None, 0));
     run.keys("\x7fv");
-    run.asked.retain(|c| *c != Cmd::Shelf);
     assert_eq!(
         run.asked,
         [Cmd::Remove {
@@ -130,10 +129,8 @@ fn board_12_remove_asks_and_names_the_volume() {
             .ends_with("\n Remove build-tmp?\n   y remove    n no\n")
     );
     run.keys("v");
-    run.asked.retain(|c| *c != Cmd::Shelf);
     assert_eq!((run.model.ask.clone(), run.asked.len()), (None, 1));
     run.keys("\x7fy");
-    run.asked.retain(|c| *c != Cmd::Shelf);
     assert_eq!(
         run.asked[1],
         Cmd::Remove {
@@ -280,7 +277,7 @@ fn board_14_the_keys() {
         "\n 3 containers are awake: shop-web-1, shop-api-1, happy_kare. Sleeping the engine stops them. Volumes and images stay.\n Sleep anyway?   y sleep    n no\n"
     ));
     run.keys("n");
-    assert_eq!(run.asked.iter().filter(|c| **c != Cmd::Shelf).count(), 0);
+    assert_eq!(run.asked.len(), 0);
     run.keys("Zy");
     assert_eq!(run.asked.last(), Some(&Cmd::SleepEngine { force: true }));
 }

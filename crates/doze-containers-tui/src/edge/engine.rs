@@ -38,10 +38,13 @@ impl Reach {
         self.round.load(Ordering::Relaxed) == round
     }
 
-    /// The `events` stream, until it ends: the end is what tells the loop the engine has gone.
+    /// What the engine keeps, read once, then the `events` stream from where it was read (the stock's events too),
+    /// until it ends: the end is what tells the loop the engine has gone. Nothing is read again on this connection;
+    /// a new one (`r`) reads it all once more.
     fn events(&self, round: u64) {
         let ended = self.connect().and_then(|mut c| {
-            c.events(None, |e| {
+            let since = self.load(&mut c).map_err(|f| f.message)?;
+            c.events_and_stock(since, |e| {
                 self.current(round) && self.tx.send(Msg::Event(e)).is_ok()
             })
             .map_err(|f| f.message)
@@ -71,27 +74,34 @@ impl Reach {
     }
 }
 
-/// The stored state: none of the three wakes anything.
-fn load(c: &mut Client) -> Result<Msg, Fault> {
-    let Answer::Engine(engine) = c.call(Op::EngineStatus)? else {
-        return Err(Fault::new(
-            doze_containers_client::ErrorCode::Internal,
-            "engine.status answered something else",
-        ));
-    };
-    let containers = match c.call(Op::ContainerList)? {
-        Answer::Containers(list) => list,
-        _ => Vec::new(),
-    };
-    let disk = match c.call(Op::DiskUsage) {
-        Ok(Answer::Disk(d)) => Some(d),
-        _ => None,
-    };
-    Ok(Msg::Loaded {
-        engine,
-        containers,
-        disk,
-    })
+impl Reach {
+    /// The stored state, sent to the loop: the engine's view, its containers, then what it keeps beside them.
+    /// None of it wakes anything. The number of the event to follow from: the engine's view says it before the
+    /// lists are read, so nothing between the two is missed.
+    fn load(&self, c: &mut Client) -> Result<Option<u64>, Fault> {
+        let Answer::Engine(engine) = c.call(Op::EngineStatus)? else {
+            return Err(Fault::new(
+                doze_containers_client::ErrorCode::Internal,
+                "engine.status answered something else",
+            ));
+        };
+        let since = engine.seq;
+        let containers = match c.call(Op::ContainerList)? {
+            Answer::Containers(list) => list,
+            _ => Vec::new(),
+        };
+        let disk = match c.call(Op::DiskUsage) {
+            Ok(Answer::Disk(d)) => Some(d),
+            _ => None,
+        };
+        let _ = self.tx.send(Msg::Loaded {
+            engine,
+            containers,
+            disk,
+        });
+        let _ = self.tx.send(super::shelf::read(c)?);
+        Ok(since)
+    }
 }
 
 /// Opens a web container's address with the system's opener; for anything else, the words that say how to connect.
@@ -122,7 +132,7 @@ fn open(a: &Address) -> Result<Option<String>, String> {
         .map_err(|e| format!("{opener} could not be run: {e}"))
 }
 
-/// The thread that answers the model's quick questions, on one connection kept between them.
+/// The thread that answers the model's quick questions (the step of a wake), on one connection kept between them.
 fn work(reach: &Reach, asked: &mpsc::Receiver<Cmd>) {
     let mut client: Option<Client> = None;
     let reading = Reading::default();
@@ -163,14 +173,15 @@ fn work(reach: &Reach, asked: &mpsc::Receiver<Cmd>) {
                 std::thread::spawn(move || reach.change(&cmd));
             }
             // The loop hands the terminal over itself.
-            Cmd::Shell(_) | Cmd::Load | Cmd::Status | Cmd::Reconnect | Cmd::Shelf => {}
+            Cmd::Shell(_) | Cmd::Status => {}
+            // A new connection reads what the engine keeps once more, and follows it from there.
+            Cmd::Reconnect => {
+                client = None;
+                reach.streams();
+            }
         }
-        if !matches!(cmd, Cmd::Load | Cmd::Status | Cmd::Reconnect | Cmd::Shelf) {
+        if cmd != Cmd::Status {
             continue;
-        }
-        if cmd == Cmd::Reconnect {
-            client = None;
-            reach.streams();
         }
         let c = match client.take().map_or_else(|| reach.connect(), Ok) {
             Ok(c) => client.insert(c),
@@ -179,15 +190,10 @@ fn work(reach: &Reach, asked: &mpsc::Receiver<Cmd>) {
                 continue;
             }
         };
-        let answer = match &cmd {
-            Cmd::Load | Cmd::Reconnect => load(c),
-            Cmd::Shelf => super::shelf::read(c),
-            Cmd::Status => c.call(Op::EngineStatus).map(|a| match a {
-                Answer::Engine(e) => Msg::Status(e),
-                _ => Msg::Resize,
-            }),
-            _ => continue,
-        };
+        let answer = c.call(Op::EngineStatus).map(|a| match a {
+            Answer::Engine(e) => Msg::Status(e),
+            _ => Msg::Resize,
+        });
         match answer {
             Ok(msg) => {
                 let _ = reach.tx.send(msg);
@@ -244,7 +250,7 @@ pub(super) struct Engine {
 }
 
 impl Engine {
-    /// Opens the streams and reads the stored state.
+    /// Opens the streams; the events' reads the stored state first.
     pub(super) fn start(o: &Options, tx: Sender<Msg>) -> Engine {
         let reach = Reach {
             socket: o.socket.clone(),
@@ -255,7 +261,6 @@ impl Engine {
         };
         let (asks, asked) = mpsc::channel();
         reach.streams();
-        let _ = asks.send(Cmd::Load);
         let worker = reach.clone();
         std::thread::spawn(move || work(&worker, &asked));
         Engine { asks, reach }

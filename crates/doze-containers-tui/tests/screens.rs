@@ -13,8 +13,8 @@ use support::*;
 fn board_07_details() {
     let mut run = opened(awake());
     run.keys("jd");
-    // Opening it reads the volumes and images for their sizes: stored state, nothing that wakes.
-    assert_eq!(run.asked, [Cmd::Shelf]);
+    // Its volumes' sizes and its image's platform are kept already: opening it reads nothing.
+    assert!(run.asked.is_empty(), "{:?}", run.asked);
     run.send(shelf());
     run.assert_screen(
         100,
@@ -98,7 +98,11 @@ fn board_08_images_by_colon() {
         Some(" :im▏    containers · images · volumes · disk · engine")
     );
     run.keys("\n");
-    assert_eq!(run.asked, [Cmd::Shelf]);
+    assert!(
+        run.asked.is_empty(),
+        "nothing is read for it: {:?}",
+        run.asked
+    );
     run.send(shelf());
     run.assert_screen(
         100,
@@ -157,7 +161,7 @@ fn board_08_removing_an_image_asks_first() {
             .ends_with(" Remove postgres:16?   y remove    n no\n")
     );
     run.keys("n");
-    assert_eq!((run.model.ask.clone(), run.asked.len()), (None, 1));
+    assert_eq!((run.model.ask.clone(), run.asked.len()), (None, 0));
     run.keys("\x7fy");
     assert_eq!(
         run.asked.last(),
@@ -278,13 +282,10 @@ fn details_say_why_a_container_stopped() {
     run.keys("d");
     assert_eq!(
         run.asked,
-        [
-            Cmd::Shelf,
-            Cmd::Why {
-                id: id("pg"),
-                framed: true
-            }
-        ]
+        [Cmd::Why {
+            id: id("pg"),
+            framed: true
+        }]
     );
     // Before its lines come: how it ended, and nothing made up.
     let before = run.text(110, 14);

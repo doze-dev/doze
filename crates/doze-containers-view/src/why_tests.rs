@@ -198,10 +198,8 @@ fn mysql_and_mariadb_offer_the_images_other_ways_labelled() {
 #[test]
 fn a_stack_container_is_fixed_in_its_block() {
     let mut c = exited("market-api", 1);
-    c.stack = Some("market".into());
-    c.request
-        .labels
-        .insert("dev.doze.block".into(), "api".into());
+    crate::container::tests::stack(&mut c, "market");
+    crate::container::tests::block(&mut c, "api");
     let lines = owned(&["Error: DATABASE_URL is not set"]);
     let w = why(&c, &facts(&lines, &[])).unwrap();
     assert_eq!(w.title, "market-api needs DATABASE_URL to start");

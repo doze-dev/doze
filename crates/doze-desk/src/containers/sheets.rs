@@ -157,8 +157,6 @@ pub fn sleep_engine(e: &EngineState) -> Option<Dialog> {
 }
 
 /// The label doze's stack daemon puts on each container of a `doze.hcl` stack.
-const STACK_LABEL: &str = "dev.doze.stack";
-
 /// The stopped containers "Clear" may remove, by name: exited or made, and none of a doze stack's. A stack owns its
 /// containers (it makes each once, keeps its data beside it and wakes it), so a clean-up never takes one; removing
 /// one by name still can (2026-12-09: Clear removed shop's and post's stopped containers as leftovers).
@@ -172,7 +170,7 @@ fn stopped(e: &EngineState, of_a_stack: bool) -> Vec<String> {
     e.containers
         .iter()
         .filter(|c| matches!(c.phase, ContainerPhase::Exited | ContainerPhase::Created))
-        .filter(|c| c.request.labels.contains_key(STACK_LABEL) == of_a_stack)
+        .filter(|c| c.owner.stack().is_some() == of_a_stack)
         .map(|c| c.name.clone())
         .collect()
 }
@@ -273,7 +271,10 @@ mod tests {
         let stack = |c: &mut doze_containers_client::control::ContainerView, s: &str| {
             c.phase = ContainerPhase::Exited;
             c.stack = Some(s.into());
-            c.request.labels.insert(STACK_LABEL.into(), s.into());
+            c.request
+                .labels
+                .insert(doze_containers_view::labels::STACK.into(), s.into());
+            c.owner = doze_containers_client::control::Owner::of(&c.request.labels);
         };
         stack(&mut e.containers[1], "post");
         assert_eq!(

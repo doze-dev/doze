@@ -37,14 +37,20 @@ pub struct ImageLine {
     pub used_by: Vec<String>,
 }
 
-/// The containers made from image `i`, by name.
+/// The containers that use image `i`, by name, as the engine said them (`used_by`, its ids): the rule a clean-up
+/// keeps by, so the table and the clean-up card never disagree. A stack's with its stack (`search · market`); one
+/// not in `containers` (the engine's own builder) by its id cut short. Nothing from an engine that does not say.
 fn users(i: &ImageView, containers: &[ContainerView]) -> Vec<String> {
-    let mut out: Vec<String> = containers
+    let mut out: Vec<String> = i
+        .used_by
         .iter()
-        .filter(|c| c.image_digest == i.digest)
-        .map(|c| match GroupKind::of(c) {
-            GroupKind::Stack(stack) => format!("{} · {stack}", c.name),
-            GroupKind::Compose(_) | GroupKind::OnTheirOwn => c.name.clone(),
+        .flatten()
+        .map(|id| match containers.iter().find(|c| c.id == *id) {
+            Some(c) => match GroupKind::of(c) {
+                GroupKind::Stack(stack) => format!("{} · {stack}", c.name),
+                GroupKind::Compose(_) | GroupKind::OnTheirOwn => c.name.clone(),
+            },
+            None => id.chars().take(12).collect(),
         })
         .collect();
     out.sort();
@@ -249,14 +255,18 @@ mod tests {
     }
 
     fn stock() -> (Vec<ImageView>, Vec<ContainerView>) {
-        let node = image(1, "node:22-alpine", "arm64", 61 << 20, 96 << 20, 2);
-        let meili = image(2, "getmeili/meilisearch:v1.11", "arm64", 148 << 20, 0, 5);
-        let billing = image(3, "legacy/billing:4", "amd64", 1200 << 20, 0, 9);
+        let mut node = image(1, "node:22-alpine", "arm64", 61 << 20, 96 << 20, 2);
+        let mut meili = image(2, "getmeili/meilisearch:v1.11", "arm64", 148 << 20, 0, 5);
+        let mut billing = image(3, "legacy/billing:4", "amd64", 1200 << 20, 0, 9);
+        billing.used_by = Some(Vec::new());
         let mut web = container("blog-web-1", ContainerPhase::Running);
         web.image_digest = node.digest.clone();
         let mut search = container("search", ContainerPhase::Running);
         search.image_digest = meili.digest.clone();
-        search.stack = Some("market".into());
+        crate::container::tests::stack(&mut search, "market");
+        // What uses each, as the engine says it.
+        node.used_by = Some(vec![web.id.clone()]);
+        meili.used_by = Some(vec![search.id.clone()]);
         (vec![billing, node, meili], vec![web, search])
     }
 

@@ -8,12 +8,11 @@ use crate::format::{bytes, count, held, seconds, span};
 use crate::invocation::{Invocation, Os};
 use crate::text::{Line, Mark};
 use crate::wake;
-use doze_containers_proto::control::{ContainerPhase, ContainerView, EngineView, VmPhase};
+use doze_containers_proto::control::{ContainerPhase, ContainerView, EngineView, Owner, VmPhase};
 use doze_display::{Look, Tone};
 use doze_runspec::HostPort;
 
-/// Docker Compose's label for a container's project.
-pub const COMPOSE_PROJECT: &str = "com.docker.compose.project";
+pub use doze_containers_proto::labels::COMPOSE_PROJECT;
 
 /// A container's state in Doze's words. An asleep container is `asleep` here though Docker sees it running.
 #[must_use]
@@ -226,15 +225,13 @@ pub enum GroupKind {
 }
 
 impl GroupKind {
-    /// The group a container belongs to.
+    /// The group a container belongs to: its owner, as the engine said it.
     #[must_use]
     pub fn of(c: &ContainerView) -> GroupKind {
-        if let Some(project) = c.request.labels.get(COMPOSE_PROJECT) {
-            return GroupKind::Compose(project.clone());
-        }
-        match &c.stack {
-            Some(s) => GroupKind::Stack(s.clone()),
-            None => GroupKind::OnTheirOwn,
+        match &c.owner {
+            Owner::Compose { project, .. } => GroupKind::Compose(project.clone()),
+            Owner::DozeStack { stack, .. } => GroupKind::Stack(stack.clone()),
+            Owner::None => GroupKind::OnTheirOwn,
         }
     }
 
@@ -258,6 +255,15 @@ impl GroupKind {
     }
 }
 
+/// The name of a container's stack or Compose project, as the engine said it; `None` for one on its own.
+fn owner_name(c: &ContainerView) -> Option<&str> {
+    match &c.owner {
+        Owner::DozeStack { stack, .. } => Some(stack),
+        Owner::Compose { project, .. } => Some(project),
+        Owner::None => None,
+    }
+}
+
 /// The containers in the list's order (by project, then by name), without the stopped ones unless `all`; and how
 /// many were left out.
 #[must_use]
@@ -266,7 +272,11 @@ pub fn listed(mut items: Vec<ContainerView>, all: bool) -> (Vec<ContainerView>, 
     if !all {
         items.retain(|c| !matches!(c.phase, ContainerPhase::Exited | ContainerPhase::Created));
     }
-    items.sort_by(|a, b| a.stack.cmp(&b.stack).then_with(|| a.name.cmp(&b.name)));
+    items.sort_by(|a, b| {
+        owner_name(a)
+            .cmp(&owner_name(b))
+            .then_with(|| a.name.cmp(&b.name))
+    });
     let hidden = before - items.len();
     (items, hidden)
 }

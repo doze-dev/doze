@@ -54,16 +54,13 @@ fn stop(m: &mut Model, cmds: &mut Vec<Cmd>) {
     }
 }
 
-fn remove(m: &mut Model, cmds: &mut Vec<Cmd>) {
+fn remove(m: &mut Model) {
     let Some(c) = m.selected() else { return };
     if actions::can_stop(c) {
         m.refused = Some((actions::stop_first(c), m.now_ms));
         return;
     }
     m.ask = Some(Ask::Container { id: c.id.clone() });
-    // The question says what unnamed volume goes with it: the volumes are read again (stored state, nothing
-    // wakes), as one made since they were last read is the one most likely to go with it.
-    cmds.push(Cmd::Shelf);
 }
 
 /// A key of the table of containers that acts on a container or the engine. Whether it was one.
@@ -71,7 +68,7 @@ pub(crate) fn on_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) -> bool {
     let answering = m.link == Link::Up;
     match key {
         Key::Char('x') if answering => stop(m, cmds),
-        Key::Backspace if answering => remove(m, cmds),
+        Key::Backspace if answering => remove(m),
         // Sleeping the engine stops what is awake: asked first, while anything is.
         Key::Char('Z') if m.vm() == Some(VmPhase::Awake) => {
             if awake(m).is_empty() {

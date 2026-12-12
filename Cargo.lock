@@ -1746,6 +1746,8 @@ dependencies = [
  "doze-config",
  "doze-containers-cli",
  "doze-containers-client",
+ "doze-containers-tui",
+ "doze-containers-view",
  "doze-control",
  "doze-daemon",
  "doze-desk",

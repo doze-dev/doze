@@ -51,6 +51,8 @@ pub(crate) fn container(
         for (k, val) in more {
             if k == "project" {
                 base["request"]["labels"] = json!({"com.docker.compose.project": val});
+                // As the engine says it.
+                base.insert("owner".into(), json!({"kind": "compose", "project": val}));
             } else {
                 base.insert(k.clone(), val.clone());
             }
