@@ -65,7 +65,7 @@ mod tests {
     #[test]
     fn the_card_says_only_what_there_is() {
         let e = day();
-        let api = container_page(&e, "blog-api-1", NOW, true).unwrap();
+        let api = container_page(&e, "blog-api-1", NOW).unwrap();
         let keys = |charted| -> Vec<String> {
             rows(&api.vitals, &api.details, charted)
                 .into_iter()
@@ -85,7 +85,7 @@ mod tests {
             ("node dist/server.js", "node dist/server.js")
         );
         assert_eq!(r[2].v, "always, unless someone stopped it");
-        let db = container_page(&e, "blog-db-1", NOW, true).unwrap();
+        let db = container_page(&e, "blog-db-1", NOW).unwrap();
         let keys: Vec<String> = rows(&db.vitals, &db.details, true)
             .into_iter()
             .map(|r| r.k)
@@ -99,7 +99,7 @@ mod tests {
 
     #[test]
     fn secrets_are_masked_until_shown() {
-        let api = container_page(&day(), "blog-api-1", NOW, true).unwrap();
+        let api = container_page(&day(), "blog-api-1", NOW).unwrap();
         let (hidden, any) = env(&api.details, false);
         assert!(any);
         assert_eq!(
@@ -114,7 +114,7 @@ mod tests {
         );
         let (shown, _) = env(&api.details, true);
         assert_eq!(shown[3], "JWT_SECRET=4f9c1e7a2b");
-        let web = container_page(&day(), "blog-web-1", NOW, true).unwrap();
+        let web = container_page(&day(), "blog-web-1", NOW).unwrap();
         assert_eq!(env(&web.details, false), (Vec::new(), false));
     }
 }

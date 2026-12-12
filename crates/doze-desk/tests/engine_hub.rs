@@ -176,3 +176,101 @@ fn an_engine_with_nothing_in_it_is_not_hinted_and_one_that_goes_is_not_started_a
     drop(h);
     let _ = std::fs::remove_dir_all(&run);
 }
+
+/// What happens to the front door, and when the engine connects.
+#[derive(Debug, Clone, Copy)]
+enum Step {
+    /// A doze program takes the front door (the registry names a live holder).
+    Held,
+    /// It lets it go (its entry is gone).
+    Gone,
+    /// The engine comes up and the hub connects to it.
+    Connect,
+}
+
+/// The front door as the registry under `home` says, and the hub's look at it (its refresh, as its interval does).
+fn front_door(h: &Hub, home: &std::path::Path, held: bool) {
+    std::fs::create_dir_all(home).unwrap();
+    let names = if held {
+        json!({"_ingress": {"pid": std::process::id(), "owner": "doze-app", "target": "0.0.0.0:80"}})
+    } else {
+        json!({})
+    };
+    std::fs::write(home.join("names.json"), names.to_string()).unwrap();
+    h.refresh();
+}
+
+/// happy_kare's address as its list row shows it (less its "+n" of other addresses) and as its page does.
+fn addresses(h: &Hub) -> (String, String) {
+    use doze_desk::containers::{container_page, containers};
+    let e = h.engine();
+    let list = containers(&e, true, NOW)
+        .groups
+        .iter()
+        .flat_map(|g| g.rows.clone())
+        .find(|r| r.name == "happy_kare")
+        .map(|r| r.address.split(" +").next().unwrap_or_default().to_owned())
+        .unwrap_or_default();
+    let page = container_page(&e, "happy_kare", NOW)
+        .and_then(|p| p.page.reach.first().map(|f| f.v.clone()))
+        .unwrap_or_default();
+    (list, page)
+}
+
+/// One row: the steps in order. After each, what the hub holds says the front door as the registry does, connected or
+/// not; once connected, happy_kare's list row and page show the one address it says.
+fn one_row(n: usize, steps: &[Step]) {
+    let run = run_dir(&format!("fd{n}"));
+    let home = run.join("home");
+    let mut o = Options::new(home.clone());
+    o.engine = EngineSource::Socket(run.join("engine.sock"));
+    let h = Hub::start(o);
+    let (mut engine, mut held) = (None, false);
+    for (i, step) in steps.iter().enumerate() {
+        match step {
+            Step::Held | Step::Gone => {
+                held = matches!(step, Step::Held);
+                front_door(&h, &home, held);
+            }
+            Step::Connect => {
+                engine = Some(FakeEngine::start(&run, &script(&day())).unwrap());
+                until("connected", || h.engine().reach == Reach::Connected);
+            }
+        }
+        let at = format!("row {n} {steps:?}, after step {i}");
+        assert_eq!(h.engine().fronted, held, "{at}");
+        if engine.is_some() {
+            let (list, page) = addresses(&h);
+            let want = if held {
+                "happy-kare.containers.doze"
+            } else {
+                "happy-kare.containers.doze:8080"
+            };
+            assert_eq!((list.as_str(), page.as_str()), (want, want), "{at}");
+        }
+    }
+    drop(h);
+    drop(engine);
+    let _ = std::fs::remove_dir_all(&run);
+}
+
+/// The front door coming and going, before and after the engine connects: the list and a container's page read the
+/// one answer the hub keeps, so they agree in every row (they once did not: the list's was read only on connecting).
+#[test]
+fn the_list_and_a_page_agree_on_the_front_door_whenever_it_moves() {
+    use Step::{Connect, Gone, Held};
+    let table: [&[Step]; 7] = [
+        &[Connect],
+        &[Held, Connect],
+        &[Connect, Held],
+        &[Held, Connect, Gone],
+        &[Held, Gone, Connect],
+        &[Connect, Held, Gone, Held],
+        &[Held, Gone, Held, Connect, Gone],
+    ];
+    std::thread::scope(|s| {
+        for (n, steps) in table.iter().enumerate() {
+            s.spawn(move || one_row(n, steps));
+        }
+    });
+}

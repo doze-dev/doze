@@ -93,7 +93,7 @@ fn the_engine_page_says_its_state_and_offers_the_verb_that_fits() {
 #[test]
 fn a_containers_page_has_a_service_pages_cards() {
     let e = day();
-    let p = container_page(&e, "blog-db-1", NOW, true).unwrap();
+    let p = container_page(&e, "blog-db-1", NOW).unwrap();
     assert_eq!((p.page.state.as_str(), p.dot), ("asleep", "z"));
     assert_eq!(
         (
@@ -112,7 +112,7 @@ fn a_containers_page_has_a_service_pages_cards() {
     assert_eq!(p.sleep[0].v, "after 5m idle");
     assert_eq!(p.vitals[0].v, "0 now · 64 MB when it last ran");
     assert!(p.vitals[0].copy.is_empty());
-    assert_eq!(container_page(&e, "nobody", NOW, true), None);
+    assert_eq!(container_page(&e, "nobody", NOW), None);
     let reach: Vec<(&str, &str)> = p
         .reach
         .iter()
@@ -156,7 +156,7 @@ fn an_ended_containers_pill_names_how_it_ended() {
         .unwrap();
     c.phase = ContainerPhase::Exited;
     c.exit_code = Some(137);
-    let p = container_page(&e, "happy_kare", NOW, true).unwrap();
+    let p = container_page(&e, "happy_kare", NOW).unwrap();
     assert_eq!(p.pill, "killed (137)");
     assert_eq!(p.pill, p.page.state);
     let row = |e: &EngineState| {
@@ -174,7 +174,7 @@ fn an_ended_containers_pill_names_how_it_ended() {
         .find(|c| c.name == "happy_kare")
         .unwrap();
     c.oom = Some(true);
-    let p = container_page(&e, "happy_kare", NOW, true).unwrap();
+    let p = container_page(&e, "happy_kare", NOW).unwrap();
     assert_eq!(p.pill, "out of memory (137)");
     assert_eq!(
         p.page.sentence,
@@ -186,7 +186,7 @@ fn an_ended_containers_pill_names_how_it_ended() {
         .find(|c| c.name == "happy_kare")
         .unwrap();
     (c.oom, c.exit_code, c.stopped_by) = (Some(false), Some(0), Some("docker stop".into()));
-    let p = container_page(&e, "happy_kare", NOW, true).unwrap();
+    let p = container_page(&e, "happy_kare", NOW).unwrap();
     assert_eq!(p.pill, "stopped (0)");
     assert_eq!(
         (row(&e).look.word, row(&e).because.as_str()),
@@ -201,7 +201,7 @@ fn an_ended_containers_pill_names_how_it_ended() {
 fn a_containers_page_names_its_group_and_the_verbs_its_state_allows() {
     use doze_containers_view::page::Verb;
     let e = day();
-    let at = |name: &str| container_page(&e, name, NOW, true).unwrap();
+    let at = |name: &str| container_page(&e, name, NOW).unwrap();
     let table: [(&str, &str, &[Verb]); 4] = [
         (
             "blog-web-1",
@@ -230,7 +230,7 @@ fn a_containers_page_names_its_group_and_the_verbs_its_state_allows() {
     }
     let mut off = day();
     off.stack_off.push("search".into());
-    let p = container_page(&off, "search", NOW, true).unwrap();
+    let p = container_page(&off, "search", NOW).unwrap();
     assert_eq!(
         (
             p.page.verbs.as_slice(),

@@ -86,7 +86,6 @@ fn follow(weak: &Weak<Shared>, socket: &Path) -> bool {
         if snapshot(&mut asks, &mut state, at).is_err() {
             return false;
         }
-        state.fronted = crate::machine_names::front_door_port(&shared.o.home).is_some();
         state.reach = Reach::Connected;
         drop(state);
         tell(&shared);
@@ -105,9 +104,6 @@ fn follow(weak: &Weak<Shared>, socket: &Path) -> bool {
         let mut changed = state.apply(&event);
         if changes_stock(&event) {
             changed |= stock(&mut asks, &mut state).is_ok();
-        }
-        if let EventKind::Container(_) = event.kind {
-            state.fronted = crate::machine_names::front_door_port(&shared.o.home).is_some();
         }
         drop(state);
         if changed {
