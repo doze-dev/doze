@@ -42,6 +42,10 @@ Every module that is not supervised and every app or service with a port it does
 
 A connection is counted against one declaration of its instance (`Engine::hold`): one that outlives a remove and an add of the same name gives back nothing of the new one's (D1 audit item 3). Test: `doze-engine tests/live.rs a_connection_to_a_removed_instance_does_not_count_against_one_added_under_its_name`.
 
+### UDP (`front_udp`; reachability note, step 7)
+
+A listener that carries UDP (`protocol = "udp"` or `"both"` on an app, a service or a container; a module listener's `transport`) gets a relay beside, or instead of, the TCP accept loop, on the socket doze-bind bound for it: the private port netd translates on a Mac, the name's own address on Linux and Windows, `127.0.0.1:<port>` with names off. Each client address is a session with a connected socket of its own to the backend (the engine's endpoint, or the module's granted loopback port; a socket file carries no datagrams and is refused). A session's first datagram wakes the instance (cause `connection`); what arrives meanwhile is held, at most 64 datagrams and 256 KiB, for at most 30 s, then passed on in order. A session is a holder while it lives and ends after 60 s with no datagram either way; at most 1,024 per listener, the one longest without a datagram from its client going first. A UDP-only app is ready once it runs unless its block says how (nothing accepts a TCP check). The instance sees the relay's address, not the client's. Not yet: a container's UDP port through the built-in engine (the engine publishes TCP for a stack's container; reachability note, step 8). Tests: `front_udp_tests.rs` (held then passed on in order, a session per client, a large datagram whole, a failed wake tried again, idle ends the hold, the session bound), `process_tests a_udp_only_app_is_ready_when_it_runs`.
+
 ### `wire.accept` and client TLS
 
 | | Go | Rust | Test |

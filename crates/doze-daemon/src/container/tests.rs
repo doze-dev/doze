@@ -320,3 +320,32 @@ container "search" {
     assert!(!crate::entry::speaks_http(cfg.instance("pg").unwrap()));
     assert!(crate::entry::speaks_http(cfg.instance("search").unwrap()));
 }
+
+/// `protocol` publishes the port for what it carries, and a block whose port carries UDP is made again when that
+/// changes (a TCP block hashes as it did before UDP, so the upgrade makes nothing again).
+#[test]
+fn a_udp_port_is_published_as_udp_and_a_tcp_fingerprint_is_unchanged() {
+    use doze_runspec::Protocol;
+    let s = Scratch::new("udp");
+    let tcp = want(&s.0, BLOCK);
+    let both = want(
+        &s.0,
+        &BLOCK.replace("port  = 7700", "port  = 7700\n  protocol = \"both\""),
+    );
+    let udp = want(
+        &s.0,
+        &BLOCK.replace("port  = 7700", "port  = 7700\n  protocol = \"udp\""),
+    );
+    let carried = |w: &Want| -> Vec<Protocol> {
+        w.request(Some(45000))
+            .ports
+            .iter()
+            .map(|p| p.protocol)
+            .collect()
+    };
+    assert_eq!(carried(&tcp), [Protocol::Tcp]);
+    assert_eq!(carried(&both), [Protocol::Tcp, Protocol::Udp]);
+    assert_eq!(carried(&udp), [Protocol::Udp]);
+    assert_ne!(tcp.fingerprint(), udp.fingerprint());
+    assert_ne!(both.fingerprint(), udp.fingerprint());
+}

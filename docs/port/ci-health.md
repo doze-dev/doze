@@ -56,6 +56,21 @@ still skips them, by the owner's call of 2026-12-10 (their `if:` in ci.yml, and 
 | `windows-kafka` (5 groups, since 2026-11-29) | doze Kafka's tests on Windows: storage and its crash tests, wire/auth/registry, broker, server/console, the module | kafka | new | added with #197, whose trial found the broker could neither start nor be stopped cleanly on Windows |
 | `app` | the desktop app's macOS build and size | app session | 0 of 4 | |
 
+## Before a networking change is queued: the real Mac (reachability note, step 10)
+
+CI cannot run the parts that need root and a real Mac: netd, the zone, the engine's VM. A pull request that changes
+`crates/doze-names` (netd, the table, the setup), the daemon's front (`front.rs`, `front_udp.rs`), or the engine's
+rules is marked "[needs Mac run]" and is not queued until the owner has run, on the Mac, from its checkout:
+
+```sh
+./scripts/names-e2e-darwin.sh        # netd end to end, TCP and UDP, for a throwaway home (one sudo)
+just machine-test --with-zone        # setup, trust, the zone, the doctor's repair; what it changes is put back
+just reach --where mac --stack ../doze-examples/shop --with-engine   # the suite's Mac slice against a real stack
+```
+
+and the pull request lists what each printed. The suite reports a gap that now passes as "fixed", so its rows in
+`docs/port/names/reachability.md` are updated in the same pull request.
+
 ## Fixed in main-green-2 (2026-11-15)
 
 | failure | root cause | fix | caused by |

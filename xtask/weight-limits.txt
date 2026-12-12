@@ -69,7 +69,10 @@
 # on CI's x86_64 Linux build (10,304,328 to 10,312,744 B on main `cb40959e9`); macOS `__text` +2,948 B; no package added.
 # Rebased on main `d3c795836` (#347's queue run: 10,372,056 B) that is about 10,380,500 B, so the line moves to
 # 10,386,000 B (weight/2026-12-12-reach-netd-udp.md).
-doze-cli 10386000 240 0
+# 2026-12-12, the stack daemon relays UDP with wake (reachability note step 7: `front_udp.rs`): +32,592 B on CI's
+# x86_64 Linux build; macOS `__text` +14,784 B; no package added. With #340 on main `d3c795836` that is about
+# 10,413,100 B, so the line moves to 10,420,000 B (weight/2026-12-12-udp-relay.md).
+doze-cli 10420000 240 0
 
 # doze-kafka and doze-aws: their lines and their history moved with them to doze-broker and doze-cloud (2026-12, the
 # repository split). The containers engine's, doze-containers, is in doze-containers.

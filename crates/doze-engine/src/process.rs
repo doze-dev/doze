@@ -72,6 +72,9 @@ pub struct ProcessSpec {
     pub service: bool,
     /// Fetched before each start (a `service`'s `download`).
     pub download: Option<Download>,
+    /// Its port carries UDP only (`protocol = "udp"`): with no `ready` of its own it is ready once it runs, as
+    /// nothing accepts a TCP connection to check.
+    pub udp_only: bool,
 }
 
 /// What fetches a command's `download`: the host's (the engine opens no connection of its own).
@@ -128,6 +131,7 @@ impl ProcessSpec {
             stop: Vec::new(),
             service: false,
             download: None,
+            udp_only: false,
         }
     }
 
@@ -184,8 +188,8 @@ impl ProcessSpec {
     fn ready_check(&self, port: Option<u16>) -> Option<Ready> {
         let probe = match (&self.ready, port) {
             (Some(p), _) => p.clone(),
-            (None, Some(_)) => Probe::Tcp,
-            (None, None) => return None,
+            (None, Some(_)) if !self.udp_only => Probe::Tcp,
+            (None, _) => return None,
         };
         let at = format!("{PRIVATE_HOST}:{}", port.unwrap_or(0));
         Some(match probe {
