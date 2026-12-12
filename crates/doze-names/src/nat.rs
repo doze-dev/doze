@@ -8,12 +8,15 @@
 //! V:5432 and the service to a peer called V, and both ends are the kernel's own TCP. Nothing is kept per
 //! connection: a packet is translated from the registered ports alone, so a daemon that restarts picks up where it
 //! was. A port nobody registered gets a reset at once (a closed port's answer, not a hang); a ping is answered.
+//!
+//! UDP goes the same way, and so do the ICMP errors about either protocol (`nat_udp.rs`).
 
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
 
-const ICMP: u8 = 1;
-const TCP: u8 = 6;
+pub(crate) const ICMP: u8 = 1;
+pub(crate) const TCP: u8 = 6;
+pub(crate) const UDP: u8 = 17;
 const FIN: u8 = 0x01;
 const SYN: u8 = 0x02;
 const RST: u8 = 0x04;
@@ -25,6 +28,18 @@ pub trait Forwards {
     fn private(&self, v: [u8; 4], public: u16) -> Option<u16>;
     /// The public port one of `v`'s private ports stands for.
     fn public(&self, v: [u8; 4], private: u16) -> Option<u16>;
+    /// [`Forwards::private`] for a UDP port.
+    fn private_udp(&self, _v: [u8; 4], _public: u16) -> Option<u16> {
+        None
+    }
+    /// [`Forwards::public`] for a UDP port.
+    fn public_udp(&self, _v: [u8; 4], _private: u16) -> Option<u16> {
+        None
+    }
+    /// Whether `v` has any UDP port: a later fragment, which carries no port, is translated for such an address.
+    fn has_udp(&self, _v: [u8; 4]) -> bool {
+        false
+    }
 }
 
 /// The ports as the registry has them: one map each way, keyed by address and port together.
@@ -39,10 +54,17 @@ pub struct PortTable {
     /// The process each address's ports are registered by, so a new connection can be checked against a service
     /// that died without writing (`TableCache::check_connection`).
     owners: HashMap<u64, u32, BuildHasherDefault<KeyHash>>,
+    /// Addresses with a UDP port, for later fragments.
+    udp_hosts: HashMap<u64, (), BuildHasherDefault<KeyHash>>,
 }
 
+/// An address and port, and the protocol in bits 48 to 55 (0 for TCP, as every key was before UDP).
 fn key(v: [u8; 4], port: u16) -> u64 {
     u64::from(u32::from_be_bytes(v)) << 16 | u64::from(port)
+}
+
+fn udp_key(v: [u8; 4], port: u16) -> u64 {
+    u64::from(UDP) << 48 | key(v, port)
 }
 
 impl PortTable {
@@ -50,6 +72,13 @@ impl PortTable {
     pub fn add(&mut self, v: [u8; 4], public: u16, private: u16) {
         self.to_private.insert(key(v, public), private);
         self.to_public.insert(key(v, private), public);
+    }
+
+    /// Adds UDP `public -> private` for address `v`.
+    pub fn add_udp(&mut self, v: [u8; 4], public: u16, private: u16) {
+        self.to_private.insert(udp_key(v, public), private);
+        self.to_public.insert(udp_key(v, private), public);
+        self.udp_hosts.insert(u64::from(u32::from_be_bytes(v)), ());
     }
 
     /// Records that `pid` registered address `v`'s ports.
@@ -80,6 +109,16 @@ impl Forwards for PortTable {
     fn public(&self, v: [u8; 4], private: u16) -> Option<u16> {
         self.to_public.get(&key(v, private)).copied()
     }
+    fn private_udp(&self, v: [u8; 4], public: u16) -> Option<u16> {
+        self.to_private.get(&udp_key(v, public)).copied()
+    }
+    fn public_udp(&self, v: [u8; 4], private: u16) -> Option<u16> {
+        self.to_public.get(&udp_key(v, private)).copied()
+    }
+    fn has_udp(&self, v: [u8; 4]) -> bool {
+        self.udp_hosts
+            .contains_key(&u64::from(u32::from_be_bytes(v)))
+    }
 }
 
 /// The table's hash: a 48-bit key times an odd constant (Fibonacci hashing), its high bits folded down.
@@ -101,20 +140,20 @@ impl Hasher for KeyHash {
     }
 }
 
-fn u16_at(b: &[u8], at: usize) -> Option<u16> {
+pub(crate) fn u16_at(b: &[u8], at: usize) -> Option<u16> {
     Some(u16::from_be_bytes([*b.get(at)?, *b.get(at + 1)?]))
 }
 
-fn u32_at(b: &[u8], at: usize) -> Option<u32> {
+pub(crate) fn u32_at(b: &[u8], at: usize) -> Option<u32> {
     Some(u32::from_be_bytes(b.get(at..at + 4)?.try_into().ok()?))
 }
 
-fn put(b: &mut [u8], at: usize, bytes: &[u8]) -> Option<()> {
+pub(crate) fn put(b: &mut [u8], at: usize, bytes: &[u8]) -> Option<()> {
     b.get_mut(at..at + bytes.len())?.copy_from_slice(bytes);
     Some(())
 }
 
-fn addr(b: &[u8], at: usize) -> Option<[u8; 4]> {
+pub(crate) fn addr(b: &[u8], at: usize) -> Option<[u8; 4]> {
     b.get(at..at + 4)?.try_into().ok()
 }
 
@@ -126,33 +165,50 @@ fn addr(b: &[u8], at: usize) -> Option<[u8; 4]> {
 /// for some packets and not others (large segments, say), which no sample of earlier packets can rule out. A
 /// whole sum is right whatever arrived, and it is not where a packet's time goes (`benches/translate.rs`: the `recv`
 /// and `send` around it are).
-// fuzz:parser fuzz_packet
 pub fn translate(p: &mut [u8], gw: [u8; 4], f: &dyn Forwards) -> bool {
-    translate_inner(p, gw, f).unwrap_or(false)
+    let n = p.len();
+    translate_in(p, n, gw, f)
 }
 
-fn translate_inner(p: &mut [u8], gw: [u8; 4], f: &dyn Forwards) -> Option<bool> {
+/// [`translate`] for the packet in `buf[..n]`, with the rest of `buf` as room for an answer longer than the packet:
+/// an ICMP port unreachable quotes a datagram's header and can be longer than a short datagram. Without the room the
+/// datagram is dropped unanswered.
+// fuzz:parser fuzz_packet
+pub fn translate_in(buf: &mut [u8], n: usize, gw: [u8; 4], f: &dyn Forwards) -> bool {
+    translate_inner(buf, n, gw, f).unwrap_or(false)
+}
+
+/// An IPv4 packet's header length, total length and fragment field, if it is a whole IPv4 packet from the interface's
+/// address `gw` to another (the only packets the daemon handles).
+pub(crate) fn header(p: &[u8], gw: [u8; 4]) -> Option<(usize, usize, u16)> {
     let first = *p.first()?;
-    if first >> 4 != 4 {
-        return Some(false);
-    }
     let ihl = usize::from(first & 0x0f) * 4;
     let total = usize::from(u16_at(p, 2)?);
-    if p.len() < 20 || ihl < 20 || total < ihl || total > p.len() {
-        return Some(false);
-    }
-    if u16_at(p, 6)? & 0x3fff != 0 {
-        return Some(false); // a fragment: nothing local sends one over this interface
-    }
+    let whole = first >> 4 == 4 && p.len() >= 20 && ihl >= 20 && total >= ihl && total <= p.len();
     let (src, dst) = (addr(p, 12)?, addr(p, 16)?);
-    if src != gw || dst == gw {
+    (whole && src == gw && dst != gw).then_some((ihl, total, u16_at(p, 6)? & 0x3fff))
+}
+
+fn translate_inner(buf: &mut [u8], n: usize, gw: [u8; 4], f: &dyn Forwards) -> Option<bool> {
+    let Some((ihl, total, frag)) = header(buf.get(..n)?, gw) else {
         return Some(false);
+    };
+    if *buf.get(9)? == UDP {
+        return crate::nat_udp::udp(buf, n, (ihl, total, frag), f);
     }
+    if frag != 0 {
+        return Some(false); // a fragment of TCP or ICMP: nothing local sends one over this interface
+    }
+    let p = buf.get_mut(..n)?;
+    let (src, dst) = (addr(p, 12)?, addr(p, 16)?);
     match *p.get(9)? {
         ICMP => {
             let body = p.get_mut(ihl..total)?;
+            if body.first().is_some_and(|t| crate::nat_udp::is_error(*t)) {
+                return crate::nat_udp::icmp_error(p, ihl, total, f);
+            }
             if body.len() < 8 || *body.first()? != 8 {
-                return Some(false); // echo requests only
+                return Some(false); // echo requests, and the errors above
             }
             put(body, 0, &[0])?;
             put(body, 2, &[0, 0])?;
@@ -226,7 +282,7 @@ pub fn packet_len(p: &[u8]) -> usize {
     u16_at(p, 2).map_or(0, usize::from)
 }
 
-fn set_addrs(p: &mut [u8], ihl: usize, src: [u8; 4], dst: [u8; 4]) -> Option<()> {
+pub(crate) fn set_addrs(p: &mut [u8], ihl: usize, src: [u8; 4], dst: [u8; 4]) -> Option<()> {
     put(p, 12, &src)?;
     put(p, 16, &dst)?;
     put(p, 10, &[0, 0])?;
@@ -238,12 +294,12 @@ fn set_addrs(p: &mut [u8], ihl: usize, src: [u8; 4], dst: [u8; 4]) -> Option<()>
 /// it left for the hardware to fill in.
 fn tcp_checksum(p: &mut [u8], ihl: usize, total: usize) -> Option<()> {
     put(p, ihl + 16, &[0, 0])?;
-    let sum = checksum(p.get(ihl..total)?, pseudo_header(p, ihl, total)?);
+    let sum = checksum(p.get(ihl..total)?, pseudo_header(p, ihl, total, TCP)?);
     put(p, ihl + 16, &sum.to_be_bytes())
 }
 
-/// TCP's pseudo-header sum: both addresses, the protocol and the segment's length.
-fn pseudo_header(p: &[u8], ihl: usize, total: usize) -> Option<u32> {
+/// The pseudo-header sum of TCP and UDP: both addresses, the protocol and the segment's length.
+pub(crate) fn pseudo_header(p: &[u8], ihl: usize, total: usize, proto: u8) -> Option<u32> {
     let words = [
         u16_at(p, 12)?,
         u16_at(p, 14)?,
@@ -251,7 +307,7 @@ fn pseudo_header(p: &[u8], ihl: usize, total: usize) -> Option<u32> {
         u16_at(p, 18)?,
     ];
     let len = u32::try_from(total.checked_sub(ihl)?).ok()?;
-    Some(words.iter().map(|w| u32::from(*w)).sum::<u32>() + u32::from(TCP) + len)
+    Some(words.iter().map(|w| u32::from(*w)).sum::<u32>() + u32::from(proto) + len)
 }
 
 /// The internet checksum of `b`, continued from `sum`. Eight bytes at a time, as two 32-bit words: a sum of 32-bit

@@ -7,7 +7,8 @@
 #   1. builds doze-netd and the e2e tests as you;
 #   2. if Go's daemon (launchd job dev.doze.netd) holds the 198.19 block, stops it for the duration;
 #   3. starts the Rust doze-netd as root for a private, throwaway DOZE_HOME (never ~/.doze), on a private resolver port;
-#   4. runs crates/doze-names/tests/e2e_darwin.rs against it (real tunnel, real route, real packets);
+#   4. runs crates/doze-names/tests/e2e_darwin.rs and e2e_darwin_udp.rs against it (real tunnel, real route, real
+#      packets: TCP, and UDP with its fragments and unreachables);
 #   5. stops the Rust daemon (its own pid only), removes its route, and starts Go's daemon again if it was running.
 set -euo pipefail
 
@@ -27,7 +28,7 @@ GO_WAS_RUNNING=0
 
 echo "==> building (as $USER)"
 cargo build -q -p doze-names --features netd --bin doze-netd
-cargo test -q -p doze-names --features netd --test e2e_darwin --no-run
+cargo test -q -p doze-names --features netd --test e2e_darwin --test e2e_darwin_udp --no-run
 
 cleanup() {
   set +e
@@ -66,5 +67,5 @@ cat "$LOG"
 
 echo "==> end-to-end tests"
 DOZE_NAMES_E2E=foreground DOZE_HOME="$HOME_DIR" DOZE_ZONE_RESOLVER="$RESOLVER" \
-  cargo test -q -p doze-names --features netd --test e2e_darwin -- --test-threads=1 --nocapture
+  cargo test -q -p doze-names --features netd --test e2e_darwin --test e2e_darwin_udp -- --test-threads=1 --nocapture
 echo "==> all passed"
