@@ -33,7 +33,7 @@ mod truth_run;
 #[cfg(all(test, unix))]
 mod truth_run_tests;
 
-use doze_config::model::Container;
+use doze_config::model::{Container, Transport};
 use doze_config::{Config, Instance};
 use doze_engine::stack::{BoxFuture, Endpoint, PlanCtx, Planned, Planner};
 use doze_module_proto::msg::run::{Plan, Process, Ready, StopHow};
@@ -165,7 +165,8 @@ impl ContainerPlanner {
     }
 
     /// Its probe, against the private port the engine publishes it on; `log` reads the process's output, which is
-    /// the container's. With a port and no probe: the port answering.
+    /// the container's. With a port and no probe: the port answering, unless it carries UDP only (nothing accepts a
+    /// TCP check): then it is ready once it runs.
     fn ready_check(&self, p: &engine::Prepared) -> Option<Ready> {
         let at = |port: u16| format!("{}:{port}", doze_engine::process::PRIVATE_HOST);
         match (&self.want.ready, p.private_port) {
@@ -173,6 +174,7 @@ impl ContainerPlanner {
             (Some(r), Some(port)) if r.kind == "http" => {
                 Some(Ready::Http(format!("http://{}{}", at(port), r.arg)))
             }
+            (_, Some(_)) if self.want.protocol == Transport::Udp => None,
             (_, Some(port)) => Some(Ready::Tcp(at(port))),
             (_, None) => None,
         }

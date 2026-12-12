@@ -24,6 +24,7 @@ pub mod ctl;
 pub mod downloads;
 pub mod entry;
 pub mod front;
+mod front_udp;
 mod held;
 pub mod lint;
 pub mod live;
