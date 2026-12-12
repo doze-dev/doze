@@ -212,6 +212,7 @@ fn a_container_without_a_port_stays_on_and_one_with_a_port_sleeps_behind_doze() 
         home: s.0.join("home"),
         program: "/bin/doze".into(),
         ready: Default::default(),
+        seen: Default::default(),
     };
     let fronted = p.planned(&Prepared {
         id: "i".into(),
@@ -251,6 +252,7 @@ fn an_engine_uninstalled_on_purpose_blocks_the_block_and_asks_nothing() {
             home: home.clone(),
             program: "/bin/doze".into(),
             ready: Default::default(),
+            seen: Default::default(),
         }
     };
     let record = home.join("containers/engine/state.json");

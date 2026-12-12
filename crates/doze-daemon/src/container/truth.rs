@@ -15,6 +15,10 @@
 //! | active, idle                       | nothing                | sleep it here         | nothing (its process ends) |
 //! | off (and not running)              | stop it there          | stop it there         | nothing         |
 //!
+//! While the daemon is not following the engine (it has not connected, or the connection dropped) the phase is
+//! unknown: nothing is done, and the stack says `unknown`, never the last phase it heard. What the stack says of a
+//! container block is the engine's phase ([`shown`]); its own instance state adds only what the engine cannot know.
+//!
 //! Adopted, the container is the stack's again: its process attaches (the start is `unchanged`), its log is the
 //! stack's, and it sleeps after the stack's idle time. One that cannot be adopted (the wake fails) is put to sleep
 //! there instead: nothing of the stack's runs behind its daemon's back.
@@ -23,8 +27,12 @@ use doze_containers_proto::control::ContainerPhase;
 use doze_engine::State;
 
 /// What the engine has a stack's container doing, as far as the stack cares.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Seen {
+    /// Not known: the daemon is not following the engine now (it has not connected, or the connection dropped).
+    /// Said as unknown, never as the last thing heard.
+    #[default]
+    Unknown,
     /// No such container.
     Gone,
     /// Made and never started, or exited.
@@ -47,6 +55,35 @@ impl Seen {
                 Seen::Awake
             }
         }
+    }
+
+    /// The word the daemon's view carries for it (`InstanceView::container`): `awake`, `asleep`, `stopped`, `gone`
+    /// or `unknown`. Never empty: an empty word is a daemon that does not follow the engine.
+    #[must_use]
+    pub const fn word(self) -> &'static str {
+        match self {
+            Seen::Unknown => "unknown",
+            Seen::Gone => "gone",
+            Seen::Stopped => "stopped",
+            Seen::Asleep => "asleep",
+            Seen::Awake => "awake",
+        }
+    }
+}
+
+/// The state word the stack says for a container block: the engine's phase, with what only the stack knows laid over
+/// it (a wake under way, a failure, a crash's restart). The stack keeps no awake or asleep of its own for it: its
+/// instance's state is read only for those. `None`: the instance's own word stands (it is no container).
+#[must_use]
+pub fn shown(state: State, seen: Seen) -> &'static str {
+    match (seen, state) {
+        (Seen::Unknown, _) => "unknown",
+        // Awake in the engine: the stack's word while its process holds it (active, idle), else awake.
+        (Seen::Awake, State::Active | State::Idle | State::Booting) => state.as_str(),
+        (Seen::Awake, _) => State::Active.as_str(),
+        // Not awake in the engine: a wake under way, or why the last one did not take, or asleep.
+        (_, State::Booting | State::Crashing | State::Failed) => state.as_str(),
+        _ => State::Reaped.as_str(),
     }
 }
 
@@ -73,7 +110,8 @@ pub fn reconcile(state: State, off: bool, seen: Seen) -> Fix {
         State::Booting | State::Active | State::Idle | State::Crashing
     );
     match (off, running, seen) {
-        (_, _, Seen::Gone | Seen::Stopped) => Fix::Nothing,
+        // Not following the engine: nothing is decided on a guess.
+        (_, _, Seen::Unknown | Seen::Gone | Seen::Stopped) => Fix::Nothing,
         // Being taken out now: its stop puts the container to sleep, and the daemon then stops it.
         (true, true, _) => Fix::Nothing,
         (true, false, Seen::Awake | Seen::Asleep) => Fix::StopThere,
@@ -118,3 +156,7 @@ pub fn after(asked: Asked, seen: Seen) -> Fix {
 #[cfg(test)]
 #[path = "truth_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "truth_said_tests.rs"]
+mod said_tests;
