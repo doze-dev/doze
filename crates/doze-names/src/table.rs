@@ -60,12 +60,16 @@ pub fn read_port_table(path: &Path, net: Net) -> PortTable {
         if let Ok(pid) = u32::try_from(e.pid) {
             t.set_owner(v, pid);
         }
-        for (public, private) in &ports {
-            if let Ok(public) = public.parse::<u16>()
-                && public != 0
-                && *private != 0
-            {
-                t.add(v, public, *private);
+        for (key, private) in &ports {
+            match crate::ports::parse_port_key(key) {
+                Some((public, udp)) if public != 0 && *private != 0 => {
+                    if udp {
+                        t.add_udp(v, public, *private);
+                    } else {
+                        t.add(v, public, *private);
+                    }
+                }
+                _ => {}
             }
         }
         // A routed name is answered by the front door, unless the service took the port for itself; so is an index

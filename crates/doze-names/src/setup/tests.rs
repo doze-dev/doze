@@ -44,6 +44,40 @@ fn check_sees_a_daemon_from_an_older_setup() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Each daemon version a Mac can have installed, and what the check makes of it, read twice (the check changes
+/// nothing, so a second read agrees): 7 is the last daemon without UDP (reachability note, step 6), so a machine
+/// with it is offered setup again, which one password applies; 8 is this build's.
+#[test]
+fn the_daemon_before_udp_is_offered_the_update_and_the_check_is_idempotent() {
+    let dir = std::env::temp_dir().join(format!("doze-names-job-udp-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("job.plist");
+    let current = mac::launchd_plist(&mac(Path::new("/")), 501, 20);
+    let at = |v: &str| {
+        current.replace(
+            &format!("<string>{}</string></dict>", crate::netd::VERSION_DARWIN),
+            &format!("<string>{v}</string></dict>"),
+        )
+    };
+    for (installed, outdated) in [
+        ("5", true),
+        ("6", true),
+        ("7", true),
+        ("8", false),
+        ("9", true),
+    ] {
+        std::fs::write(&path, at(installed)).unwrap();
+        let first = mac::netd_outdated(&path);
+        assert_eq!(first, outdated, "netd {installed}");
+        assert_eq!(
+            mac::netd_outdated(&path),
+            first,
+            "netd {installed}, read again"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// The macOS job runs the copy with the helper argument, the person's registry and ids; the script stops the job (and
 /// the one from before the daemon) before starting the new copy, so re-running setup restarts it, and routes the zone
 /// with /etc/resolver/doze on the resolver's port.
@@ -130,7 +164,7 @@ fn the_daemon_is_kept_alive_and_the_helper_goes_in_beside_it() {
         plist.contains("<key>KeepAlive</key><true/>") && !plist.contains("SuccessfulExit"),
         "{plist}"
     );
-    assert_eq!(crate::netd::VERSION_DARWIN, "7");
+    assert_eq!(crate::netd::VERSION_DARWIN, "8");
     let fixd = mac::fixd_plist(&s, 501);
     let script = mac::plan_for(&s, &plist, &fixd).script;
     let fixd_job = shell_quote(&s.paths.fixd_job.display().to_string());
