@@ -61,7 +61,11 @@
 # `listening` words on the container page and the live view): +10,128 B on CI's x86_64 Linux build (10,293,256 to
 # 10,303,384 B on main `d21777904`), no package added; on main `ce3468784` (with #339, about 10,349,000 B) that is about
 # 10,359,100 B, so the line moves to 10,365,000 B (weight/2026-12-12-ct-listening.md).
-doze-cli 10365000 240 0
+# 2026-12-12, a container's files read for the app's Files tab (control ops `container.files` and `container.read`,
+# their answers and a hand-written base64 in doze-containers-proto): +20,112 B on CI's x86_64 Linux build over main
+# `dd284ec06` (10,293,576 to 10,313,688 B), no package added; on main `8f42ada2b` (with #339 and #343, CI: 10,354,696 B)
+# that is about 10,374,800 B, so the line moves to 10,380,000 B (weight/2026-12-12-ct-files.md).
+doze-cli 10380000 240 0
 
 # doze-kafka and doze-aws: their lines and their history moved with them to doze-broker and doze-cloud (2026-12, the
 # repository split). The containers engine's, doze-containers, is in doze-containers.
