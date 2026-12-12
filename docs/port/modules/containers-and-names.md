@@ -1,6 +1,7 @@
 # Containers and names for modules
 
-Status: accepted 2026-12-12. Steps 4 and 4a are done; the rest is not built yet.
+Status: accepted 2026-12-12. Steps 0 to 4a are done; 4b (ECR) is built but over doze-aws's weight line (below);
+5 and 6 are not built yet.
 
 doze-cloud is the first module that needs to run containers: container-image Lambda functions, ECS tasks, and images
 pushed to ECR. Today an image function is stored and listed, and invoking it says "Container-image functions cannot
@@ -119,6 +120,22 @@ resolves between that stack's tasks on any Docker-compatible engine, with no cor
   own on the built-in one.
 - No engine on Windows: the field stays empty there.
 
+**As built (step 3, doze-cloud #31).** What doze-cloud does with the handed engine:
+
+- **Order inside doze**: the user's `aws { containers { socket } }`, then the handed socket, and only that one: if it
+  does not answer, the error says so and points to `doze containers status`. `DOCKER_HOST` and the other engines are
+  not tried, because doze stops and removes containers only on the engine it handed; a container on Colima would
+  outlive its stack. With nothing handed (an older host, no engine, Windows), step 1's order is unchanged.
+- **`dev.doze.owner`** takes the handed `owner` on whichever engine is used, and the start-up sweep uses it too.
+- **The Runtime API** stays at `host.docker.internal:<port>`. It listens on 127.0.0.1 at a port per function, and
+  doze's network daemon forwards only registered ports to a `.doze` address, so the name would not reach it.
+- **`AWS_ENDPOINT_URL`** given to the function is the instance's own address (`http://aws.shop.doze:4566`) when the
+  engine is the handed one, the gateway's host is the handed `host_name`, and that name resolves on the Mac to an
+  address that is not loopback; otherwise `host.docker.internal:<port>`, as standalone. With names off, or the
+  machine not set up, the name is 127.0.0.1, which inside a container is the container.
+- Not yet checked on a real doze: an image function on the built-in engine, its endpoint by name, and stopping it on
+  `doze sleep`. The steps are in doze-cloud #31.
+
 ### 2. Names: already built for names under the module, one gap left
 
 **Names under the module's own name** need no new work. The core's name registry lets a name own its subtree
@@ -146,13 +163,13 @@ admin password. Proposal, in two steps:
 
 | Step | Repository | What | Needs |
 |---|---|---|---|
-| 0 | doze-cloud | Move the SDK pin from `sdk-v0.1.0` to the latest tag (doze-containers is on `sdk-v0.11.0`) | nothing; every later doze-cloud step needs it |
-| 1 | doze-cloud | `aws-containers` (Docker API client, finding the engine, labels, host address) and image Lambda functions (Runtime API inside the container) | nothing: works standalone and, by finding doze-containers' socket, inside doze already |
-| 2 | doze | The container capability: manifest bit, `Instance.containers`, waking the engine, stopping labelled containers, SDK release | step 1 to prove the shape |
-| 3 | doze-cloud | Adopt the capability (the SDK tag), drop finding the socket inside doze | step 2 |
+| 0 | doze-cloud | Move the SDK pin from `sdk-v0.1.0` to the latest tag (doze-containers is on `sdk-v0.11.0`) | done: doze-cloud #28, `sdk-v0.12.0` |
+| 1 | doze-cloud | `aws-containers` (Docker API client, finding the engine, labels, host address) and image Lambda functions (Runtime API inside the container) | done: doze-cloud #29 |
+| 2 | doze | The container capability: manifest bit, `Instance.containers`, waking the engine, stopping labelled containers, SDK release | done: #331, `sdk-v0.13.0` |
+| 3 | doze-cloud | Adopt the capability (the SDK tag), drop finding the socket inside doze | done: doze-cloud #31 |
 | 4 | doze | Move `doze-oci-registry` into the SDK, then an SDK tag | done: #326, `sdk-v0.12.0` |
 | 4a | doze-containers | Use the SDK's copy and delete its own; its Mac-side registry listener (`--registry-port`) is removed | done: doze-containers #81, #82 |
-| 4b | doze-cloud | ECR's registry, on the SDK crate (below) | step 4's tag |
+| 4b | doze-cloud | ECR's registry, on the SDK crate (below) | built (doze-cloud #30); waits on the weight line (below) |
 | 5 | doze-cloud | ECS: task definitions, RunTask, services, discovery by aliases | steps 1 and 4 |
 | 6 | doze | `names.request`, if step 1 of custom domains is not enough | owner |
 
@@ -225,7 +242,7 @@ How others do it:
 | `amazon-ecr-credential-helper` configured | it matches `*.amazonaws.com` only | doze-cloud's host does not match it, so `docker login`'s credentials are used |
 | A registry fix after the move | it needs a core PR and an SDK tag | as `doze-oci` already does; the store format and the server now change in one PR instead of two repositories |
 | Between the move and doze-containers' switch | two copies of the crate | doze-containers' copy is frozen; the switch follows the tag |
-| doze-cloud's weight | gains the registry and `doze-oci` | measured at step 4b against the 20 MB line (today about 12.5 MB) |
+| doze-cloud's weight | gains the registry and `doze-oci` | measured at step 4b: on CI's x86_64 Linux build doze-aws goes from 19,891,504 B to 20,430,192 B, over the 20 MB line (macOS: 12.6 MB, +300 KB). Nearly all of it is the registry and ECR's control plane; ECR does nothing at start. Waiting on the owner (doze-cloud #30) |
 | Something passes `--registry-port` | an unknown flag | only spike scripts did; they are updated in the same change |
 
 ## Decided
