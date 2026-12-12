@@ -102,12 +102,18 @@ database first; "sleep catalog's needs" puts to sleep a container only a sleepin
 - From inside a container (X1): a reference renders as the container reaches it: each loopback host (`127.0.0.1`,
   `[::1]`, `localhost`) becomes `host.docker.internal`, the engine's name for this machine; a `.doze` name stays as
   it is (`doze_config::container_vm`).
-  - Measured on a real engine with names off (2026-12-08): a container reading `app.api.url` got
-    `http://host.docker.internal:47781` and was refused: the engine's `host.docker.internal` is the VM's router
-    (192.168.64.1), and doze's front door listens on 127.0.0.1. Docker Desktop and OrbStack carry it to this machine's
-    loopback; the engine is to do the same (an engine item, started by the coordinator). Until then `doze lint` and
-    `doze up` say it in words, with the fix: turn names on so the container reaches the instance by name. Never a
-    second listener of doze's on the VM's network.
+  - Measured on a real engine with names off (2026-12-08, engine 0.1.0): a container reading `app.api.url` got
+    `http://host.docker.internal:47781` and was refused: the engine's `host.docker.internal` was the VM's router
+    (192.168.64.1), and doze's front door listens on 127.0.0.1. Since engine 0.1.1 (doze-containers decision 0022,
+    9 Dec; pinned today: 0.1.4) the engine carries TCP to `host.docker.internal` on to this machine's loopback when
+    nothing answers on the router's address, as Docker Desktop and OrbStack do; its Mac run reached a server on
+    127.0.0.1 by `host.docker.internal` from the default bridge and a user network. So on a Mac `doze lint` and
+    `doze up` no longer warn (`container_vm::warnings_on`, 2026-12-12). The reachability suite's R-2.2 runs it
+    against a stack. It does not carry UDP (reachability.md, row 2.15).
+  - On Linux the engine runs containers directly: `host.docker.internal` is the bridge's gateway, and with names on
+    a `.doze` name is a 127.0.x.y address, which in a container is its own. Neither reaches doze, so there `doze lint`
+    and `doze up` say it whatever the names (reachability.md, rows 9.3, 9.4). Never a second listener of doze's on
+    the engine's network.
   - With names on, the owner's names-e2e-darwin.sh run showed a container reaching a stack's `.doze` name; a
     throwaway home cannot (the resolver and netd are the machine's).
   - The sleep chain across kinds, on the same engine: an app reading a container's address holds it awake ("held by

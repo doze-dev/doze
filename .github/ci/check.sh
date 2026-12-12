@@ -57,6 +57,8 @@ if [ "$platform_only" != true ]; then
     # The machine test's and the route diagnostic's pure parts; the tools themselves run by hand on a real machine.
     step bun test tools/machine-test
     step bun test tools/route-diag
+    # The reachability suite's probe and catalogue (tools/reach); its Mac and VM slices run by hand.
+    step bun test tools/reach
   fi
   # Public docs build without broken links.
   if [ "$scope" = all ]; then

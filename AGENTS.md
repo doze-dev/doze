@@ -40,6 +40,7 @@ doors: inside doze it is "Containers"; on its own it ships as doze-containers (a
 | `xtask/` | `gates`, `mac-check`, `lint-size`, `fuzz-check`, `weight`, `themes`, `app-bundle`; `weight-limits.txt` |
 | `tools/ci-plan` | what CI runs for a change, and the guard on the repository boundary (bun) |
 | `tools/machine-test`, `tools/route-diag`, `scripts/` | checks run by hand on a real machine (some need root) |
+| `tools/reach` | the reachability suite (`docs/port/names/reachability.md`): every path between doze's parts, TCP and UDP; its probe runs in check, its Mac and VM slices by hand (`just reach`) |
 | `tools/*-oracle` | Go oracles: the behaviour the Rust code is held to; run by hand |
 | `vendor/` | vendored third-party crates and their patches (`PATCHES.md`) |
 | `.github/ci`, `.github/workflows` | CI's scripts; `ci.yml`, `release.yml`, `modules-release.yml` |
