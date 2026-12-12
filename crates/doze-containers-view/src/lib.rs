@@ -42,6 +42,7 @@ pub mod home;
 pub mod install;
 mod invocation;
 pub mod list;
+pub mod listening;
 pub mod logs;
 pub mod machine;
 pub mod matrix;

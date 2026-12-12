@@ -2,10 +2,11 @@
 //! view-models' tests here and for the app's shots (`doze-app shot --engine <name>`), so both show one world.
 
 use super::state::{EngineState, Reach};
-use doze_containers_client::control::{ContainerPhase, ContainerView, EngineView, VmPhase};
+use doze_containers_client::control::{ContainerPhase, ContainerView, VmPhase};
 use serde_json::{Value, json};
 
 mod detail;
+mod listen;
 mod log;
 pub mod long_log;
 pub mod why;
@@ -60,7 +61,7 @@ fn container(c: &C) -> Option<ContainerView> {
     let v = json!({
         "id": format!("{:0<64}", c.name.replace(['-', '_'], "")),
         "name": c.name, "image": c.image.0, "image_digest": digest(c.image.1),
-        "phase": c.phase, "created_ms": NOW - 2 * 1440 * MIN,
+        "phase": c.phase, "created_ms": NOW - 2 * 1440 * MIN, "listening": listen::of(c.name),
         "started_ms": NOW - if c.name == "happy_kare" { 2 } else { 41 } * MIN,
         "request": {"labels": labels, "ports": [{"host_ip": null, "host_port": {"Fixed": c.port}, "container_port": c.port, "protocol": "Tcp"}]},
         "sleep": if c.project.is_some() || c.stack.is_some() { json!({"rule": "after", "idle_secs": 300}) } else { json!({"rule": "default"}) },
@@ -161,16 +162,12 @@ const BOARD: [C; 5] = [
     },
 ];
 
-fn engine(v: Value) -> Option<EngineView> {
-    read(v)
-}
-
 /// Storyboard app-01: the engine awake for 41 minutes, blog (two awake, one asleep), market's search, happy_kare.
 #[must_use]
 pub fn day() -> EngineState {
     let mut e = EngineState {
         reach: Reach::Connected,
-        engine: engine(json!({
+        engine: read(json!({
             "vm": VmPhase::Awake, "running": 4, "version": "0.1.2", "footprint_bytes": 1_181_116_006u64,
             "since_ms": NOW - 41 * MIN, "wakes_in_ms": 431, "warm_bytes": 140 * MB,
             "daemon_bytes": 8_283_750, "connect_wakes_in_ms": 702, "warm_secs": 1800,
@@ -205,7 +202,7 @@ pub fn evening() -> EngineState {
         .collect();
     EngineState {
         reach: Reach::Connected,
-        engine: engine(json!({
+        engine: read(json!({
             "vm": VmPhase::Asleep, "running": 0, "version": "0.1.2", "since_ms": NOW - 300 * MIN,
             "wakes_in_ms": 431, "daemon_bytes": 8_283_750, "connect_wakes_in_ms": 702,
         })),
@@ -257,7 +254,7 @@ pub fn broken() -> EngineState {
 pub fn day_one() -> EngineState {
     EngineState {
         reach: Reach::Connected,
-        engine: engine(json!({
+        engine: read(json!({
             "vm": VmPhase::Asleep, "running": 0, "version": "0.1.2", "daemon_bytes": 8_283_750,
         })),
         ..EngineState::default()
@@ -269,7 +266,7 @@ pub fn day_one() -> EngineState {
 pub fn awake_empty() -> EngineState {
     EngineState {
         reach: Reach::Connected,
-        engine: engine(json!({
+        engine: read(json!({
             "vm": VmPhase::Awake, "running": 0, "version": "0.1.2", "footprint_bytes": 214 * MB,
             "since_ms": NOW - 3 * MIN, "sleeps_at_ms": NOW + 27 * MIN, "daemon_bytes": 8_283_750,
         })),

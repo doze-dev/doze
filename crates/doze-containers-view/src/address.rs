@@ -9,7 +9,7 @@ use crate::names::{self, NO_FRONT_DOOR};
 use doze_containers_proto::control::ContainerView;
 
 /// The ports that are the front door's at every name: http and https by name.
-const FRONT_DOOR: [u16; 2] = [80, 443];
+pub(crate) const FRONT_DOOR: [u16; 2] = [80, 443];
 
 /// Said beside an address with no `.doze` name.
 pub const NO_NAME: &str = "no .doze name: reached by its published port";
@@ -142,7 +142,7 @@ fn stacks(c: &ContainerView, fronted: bool) -> Option<Address> {
         .labels
         .get(PORT_LABEL)
         .and_then(|p| p.parse::<u16>().ok());
-    let port = label.or_else(|| container::ports(c).first().map(|p| p.container));
+    let port = stack_port(c);
     let web = !matches!(kind(&c.image), Kind::Client(_));
     let named = c.hostname.clone().or_else(|| of_stack(c));
     let host = match named {
@@ -160,6 +160,15 @@ fn stacks(c: &ContainerView, fronted: bool) -> Option<Address> {
             shown: host,
         },
     })
+}
+
+/// The container port a stack serves its container on: its label's, else the first it publishes.
+pub(crate) fn stack_port(c: &ContainerView) -> Option<u16> {
+    c.request
+        .labels
+        .get(PORT_LABEL)
+        .and_then(|p| p.parse::<u16>().ok())
+        .or_else(|| container::ports(c).first().map(|p| p.container))
 }
 
 /// The address `host`:`port`, copied with its scheme when it is web.
