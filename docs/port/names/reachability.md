@@ -84,6 +84,12 @@ used. With names off, the address is `127.0.0.1:<port>`, and the same must hold.
     from Colima**.
   - UDP to `shop.doze:47999`: silence.
   - DNS over UDP to 1.1.1.1 was answered.
+- **From a container on the built-in engine** (engine 0.1.4, the owner's Mac, names on and set up):
+  - `db.shop.doze` resolved to 198.19.114.116.
+  - `SELECT 1` to it over TCP succeeded: 175 ms the first time, which includes Postgres waking from sleep, then 6 ms.
+    This is row 2.1 by a real client, not only `nc -z`.
+  - `docker build` of a Dockerfile whose `FROM` is a remote image failed: BuildKit's lookups to the embedded DNS at
+    127.0.0.11 timed out, so the base image could not be pulled (row 7.5). A doze-containers agent is fixing it.
 
 ### 1. A program on the Mac (also a stack's `app`, `task`, `service`)
 
@@ -115,7 +121,7 @@ A stack's process is a Mac process. It differs only in what its references rende
 
 | # | To | Status | Evidence / reason / fix |
 |---|---|---|---|
-| 2.1 | engine module by name | works, Mac | dc decision 0024; names-e2e check 5 reached `postgres.market.doze:5432` by connection (STATUS.md:203-225); root test `a_connection_to_the_doze_zone_is_moved_with_its_address_and_one_outside_it_is_not` (dc `crates/doze-guest/src/linux/net/hostloop_tests.rs:129`, VM) |
+| 2.1 | engine module by name | works, Mac | probe of 12 Dec: `SELECT 1` to `db.shop.doze` (198.19.114.116) from a container, 175 ms with the wake, then 6 ms; dc decision 0024; names-e2e check 5 reached `postgres.market.doze:5432` by connection (STATUS.md:203-225); root test `a_connection_to_the_doze_zone_is_moved_with_its_address_and_one_outside_it_is_not` (dc `crates/doze-guest/src/linux/net/hostloop_tests.rs:129`, VM) |
 | 2.2 | engine module, names off (reference rendered `host.docker.internal:5432`) | unknown, likely works | The core still warns that the engine cannot carry this (`doze-config/src/container_vm.rs:58-77`), and `stack-block.md:105-110` records a refusal on 2026-12-08. Since then dc decision 0022 carries TCP for `host.docker.internal` to the Mac's loopback, with a Mac run of 8 Dec (dc STATUS.md:229-251). Prove with R-2.2 on the current engine; if it passes, drop the warning (core, `container_vm.rs`, `stack-block.md`) |
 | 2.3 | engine module by name, `Shared` | **gap** (from code) | `container_vm::from_vm` leaves `.doze` names alone (`container_vm.rs:1-4`). Under `Shared` the name resolves to 127.0.0.1, which inside a container is the container. Fix (doze-containers, the DNS of decision 0017): answer a `.doze` name the Mac resolves to loopback with the router address, so 0022 carries it. This one change covers every container, not only a stack's. Then R-2.3 |
 | 2.4 | doze-cloud gateway by name | works, code (same path as 2.1) | the gateway is a granted 127.0.0.1 backend behind the front, like 2.1. No recorded run from a container |
@@ -180,9 +186,10 @@ Status: n/a until built. Its rows join the suite with step 5.
 | # | To | Status | Evidence / reason / fix |
 |---|---|---|---|
 | 7.1 | `RUN` to a `.doze` name, or to the Mac's loopback | **gap** | no `dns` chain in `RUN`'s namespace; it reaches only the bridge address (dc STATUS.md:253-262; decision 0024:49-50). Fix (doze-containers): install the agent's host rules and the 0017 resolver in the builder's `RUN` namespace (the builder is a container on `doze-builder`, dc `src/build/kit/builder.rs:202`) |
-| 7.2 | `RUN` to the internet (packages) | works, in use | every image build pulls through it; no isolated record |
+| 7.2 | `RUN` to the internet (packages) | works, in use | every image build pulls through it; no isolated record. Engine 0.1.4 fails earlier, at the pull of a remote `FROM` (7.5) |
 | 7.3 | `--network host` to a `.doze` name or the Mac's loopback | **gap** | the VM's own namespace has no DNS server and no host rules (decision 0022:79; STATUS.md:255). Fix (doze-containers): the same rules in the VM's root namespace, for host-network containers only |
 | 7.4 | UDP from either | gap | as 2.14/2.15 |
+| 7.5 | BuildKit pulling a remote `FROM` image | **gap**, Mac (engine 0.1.4) | probe of 12 Dec: `docker build` with a remote `FROM` fails because BuildKit's lookups to the embedded DNS at 127.0.0.11 time out. Fix (doze-containers): in progress by its agent; it lands as an engine release. Prove: R-7.5, `docker build` of `FROM alpine:3` with no local copy |
 
 ### 8. A module process itself, calling out
 
@@ -247,7 +254,7 @@ Every row above that has a status, and the hand-back table, counted once. Rows t
 |---|---|
 | works, Mac (a recorded run or today's probe) | 19 |
 | works, VM, unit or code only | 21 |
-| gap | 20 |
+| gap | 21 |
 | unknown | 4 |
 | n/a | 10 |
 
@@ -258,7 +265,8 @@ Of the gaps:
 
 - 9 are UDP: 1.16, 1.18, 2.14, 2.15, 3.4, 4.4, 6.4, 7.4 and 9.2. UDP by name from the Mac to a container's own port
   (decision 0023:49) is in 1.16.
-- 5 break today's TCP use: 2.3, 2.6, 3.2, 7.1 and 7.3.
+- 6 break today's TCP use: 2.3, 2.6, 3.2, 7.1, 7.3 and 7.5 (7.5 found on the owner's Mac on 12 Dec; a
+  doze-containers agent is on it).
 - 4 are in the hand-back table: Kafka, the URLs built from `Host`, function URLs and `AWS_ENDPOINT_URL`. They come
   from 2.6, 3.2 and 4.2.
 - 2 are accepted: IPv6-only clients, and Linux containers (9.3) for this round.
@@ -276,7 +284,8 @@ Of the gaps:
    `container_vm::warnings` for addresses and fix `stack-block.md:105-110`.
 4. **2.6: Kafka from a container with names off** (core). Add a lint and `up` warning in words, with the fix (names
    on), next to the address warning.
-5. **7.1, 7.3: `RUN` steps and `--network host` reach no `.doze` name and not the Mac's loopback** (doze-containers).
+5. **7.5, then 7.1, 7.3: BuildKit cannot pull a remote `FROM` on engine 0.1.4** (doze-containers, in progress). Then
+   **7.1, 7.3: `RUN` steps and `--network host` reach no `.doze` name and not the Mac's loopback** (doze-containers).
    Install the host rules and resolver in those namespaces.
 6. **4.1, 4.2: container Lambdas inside doze have never run on a real doze.** Run doze-cloud #31's steps as R-4.x.
 7. **UDP** everywhere a name is involved: the design below. No user is blocked today (no module speaks UDP and no
@@ -530,6 +539,7 @@ go-ahead. Until then, the UDP checks run on the throwaway zone only.
 | R-3.2 | invoke a zip function in shop's `cloud` that returns `AWS_ENDPOINT_URL` and `CreateQueue`'s URL | `http://cloud.shop.doze:4566`, after the fix |
 | R-4.1, R-4.2 | doze-cloud #31's image function on the built-in engine, returning its variables and calling SQS | answers; endpoint by name |
 | R-6.1, R-6.2, R-6.3 | the probe of this note (`in-container.sh`) against each installed engine's socket (Colima, Docker Desktop, OrbStack, Podman) | TCP and UDP echo to the loopback; `.doze` by TCP |
+| R-7.5 | `docker build` of `FROM alpine:3` with no local copy | the build succeeds |
 | R-7.1, R-7.3 | `docker build` with `RUN nc -z db.shop.doze 5432`; `docker run --network host alpine nc -z db.shop.doze 5432` | 0 after the engine fix |
 | R-8.1 | an SNS https subscription to `https://api.shop.doze/hook` | delivered |
 
