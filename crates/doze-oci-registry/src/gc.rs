@@ -18,9 +18,11 @@
 //! session are not in the blob store at all until the session is finished, so nothing here can touch them. A finish
 //! that failed half way can leave its blob in the store unlinked; the session records the digest it was finishing as,
 //! and those digests are kept. And the
-//! moment between the store taking a blob and a repository linking it is covered by a lock: a collection holds the
-//! registry's metadata lock from start to end, linking takes the same lock, and a link is only written after checking
-//! under that lock that the blob is still there.
+//! moment between the store taking a blob and a repository linking it is covered twice. A whole-body `POST` holds its
+//! digest in the registry's storing set from before it writes until it has linked, and a collection keeps every digest
+//! there (`storing`); the collection holds that set's lock for its whole run, so an upload either writes after it or is
+//! seen by it. And a collection holds the registry's metadata lock from start to end, linking takes the same lock, and
+//! a link is only written after checking under that lock that the blob is still there.
 //!
 //! Nothing is removed until everything has been read: a disk error during the mark ends the collection with the store
 //! as it was. The sweep removes tags, then manifest links, then blob links, then blobs, each removal flushed, so a
