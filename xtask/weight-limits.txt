@@ -72,7 +72,10 @@
 # 2026-12-12, the stack daemon relays UDP with wake (reachability note step 7: `front_udp.rs`): +32,592 B on CI's
 # x86_64 Linux build; macOS `__text` +14,784 B; no package added. With #340 on main `d3c795836`, #342's CI build is
 # 10,403,464 B (31,408 B over main's 10,372,056 B), so the line moves to 10,409,000 B (weight/2026-12-12-udp-relay.md).
-doze-cli 10409000 240 0
+# 2026-12-13, a stack container's state is the engine's phase (the daemon keeps none of its own; a direct stop is no
+# crash): +15,232 B on CI's x86_64 Linux build over main `729b4b7f9` (10,403,464 to 10,418,696 B), no package added, so
+# the line moves to 10,425,000 B (weight/2026-12-13-ct-shell-stack.md).
+doze-cli 10425000 240 0
 
 # doze-kafka and doze-aws: their lines and their history moved with them to doze-broker and doze-cloud (2026-12, the
 # repository split). The containers engine's, doze-containers, is in doze-containers.

@@ -122,7 +122,9 @@ impl ContainerPlanner {
         *crate::lock(&self.seen)
     }
 
-    /// Hears the engine's phase; `true` when it moved.
+    /// Hears the engine's phase; `true` when it moved. (Only the follower hears it, and it runs where the engine's
+    /// client builds.)
+    #[cfg(unix)]
     pub(crate) fn heard(&self, now: truth::Seen) -> bool {
         let mut held = crate::lock(&self.seen);
         let moved = *held != now;
