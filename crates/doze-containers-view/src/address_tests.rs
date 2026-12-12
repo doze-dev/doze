@@ -188,3 +188,75 @@ fn a_narrow_window_cuts_the_zone_never_the_port() {
     assert_eq!(narrow("localhost:15432"), ":15432");
     assert_eq!(narrow("-"), "-");
 }
+
+/// "Also at" never repeats the address, nor itself: happy_kare (nginx at `-p 8080:8080`, nothing holding the front
+/// door) once showed `happy-kare.containers.doze:8080` as both, and `+1` in the list. Front door held or not ×
+/// published or not × names on or off, for a web server on 8080 and a database.
+#[test]
+fn also_at_never_repeats_the_address() {
+    const HK: &str = "happy-kare.containers.doze";
+    const DB: &str = "db.containers.doze";
+    // (image, its port, published as, names on, fronted) → (shown, also at)
+    type Want = Option<(&'static str, &'static [&'static str])>;
+    type Case = (&'static str, u16, Option<u16>, bool, bool, Want);
+    #[rustfmt::skip]
+    let rows: [Case; 16] = [
+        ("nginx", 8080, Some(8080), true, true, Some((HK, &["happy-kare.containers.doze:8080"]))),
+        ("nginx", 8080, Some(8080), true, false, Some(("happy-kare.containers.doze:8080", &[]))),
+        ("nginx", 8080, None, true, true, Some((HK, &["happy-kare.containers.doze:8080"]))),
+        ("nginx", 8080, None, true, false, Some((HK, &["happy-kare.containers.doze:8080"]))),
+        ("nginx", 8080, Some(18080), true, false, Some(("happy-kare.containers.doze:18080", &["happy-kare.containers.doze:8080"]))),
+        ("nginx", 8080, Some(8080), false, true, Some(("localhost:8080", &[]))),
+        ("nginx", 8080, Some(8080), false, false, Some(("localhost:8080", &[]))),
+        ("nginx", 8080, None, false, true, None),
+        ("nginx", 8080, None, false, false, None),
+        ("postgres", 5432, Some(5432), true, true, Some(("db.containers.doze:5432", &[]))),
+        ("postgres", 5432, Some(5432), true, false, Some(("db.containers.doze:5432", &[]))),
+        ("postgres", 5432, Some(15432), true, false, Some(("db.containers.doze:5432", &[]))),
+        ("postgres", 5432, None, true, true, Some(("db.containers.doze:5432", &[]))),
+        ("postgres", 5432, None, true, false, Some(("db.containers.doze:5432", &[]))),
+        ("postgres", 5432, Some(5432), false, false, Some(("localhost:5432", &[]))),
+        ("postgres", 5432, None, false, false, None),
+    ];
+    for (image, port, host, names_on, fronted, want) in rows {
+        let mut c = one(image, "c");
+        c.request.expose = vec![format!("{port}/tcp")];
+        if names_on {
+            named(&mut c, if image == "nginx" { HK } else { DB }, &[port]);
+        }
+        if let Some(h) = host {
+            publish(&mut c, HostPort::Fixed(h), port, Protocol::Tcp);
+        }
+        let got = of(&c, fronted);
+        let case = format!("{image} {port} published {host:?} names {names_on} fronted {fronted}");
+        assert_eq!(
+            got.as_ref().map(|a| (a.shown.as_str(), a.more.clone())),
+            want.map(|(s, m)| (s, m.iter().map(|x| (*x).to_owned()).collect())),
+            "{case}"
+        );
+        if let Some(a) = got {
+            let mut all: Vec<String> = a.more.iter().map(|m| same(m)).collect();
+            all.push(same(&a.shown));
+            all.sort();
+            all.dedup();
+            assert_eq!(all.len(), a.more.len() + 1, "{case}: distinct");
+            let plus = cell(Some(&a));
+            assert_eq!(plus.contains(" +"), !a.more.is_empty(), "{case}: {plus}");
+        }
+    }
+}
+
+#[test]
+fn addresses_are_compared_without_scheme_root_dot_or_case() {
+    for (a, b) in [
+        ("http://Web.containers.doze", "web.containers.doze"),
+        ("web.containers.doze.:8080", "WEB.containers.doze:8080"),
+        ("https://localhost:15432", "localhost:15432"),
+    ] {
+        assert_eq!(same(a), same(b), "{a} = {b}");
+    }
+    assert_ne!(
+        same("web.containers.doze"),
+        same("web.containers.doze:8080")
+    );
+}

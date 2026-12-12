@@ -189,9 +189,39 @@ fn at_port(host: &str, port: u16, web: bool, note: Option<&'static str>) -> Addr
 }
 
 /// How `c` is reached; `fronted`: a doze program holds the front door here (the Doze app, or a stack that is up).
-/// `None`: it has no name and publishes no fixed port, so nothing on this machine reaches it.
+/// `None`: it has no name and publishes no fixed port, so nothing on this machine reaches it. Its other addresses
+/// (`more`) never repeat the one shown, nor each other: a published host port that is also its own port (nginx at
+/// `-p 8080:8080`, nothing holding the front door) is said once.
 #[must_use]
 pub fn of(c: &ContainerView, fronted: bool) -> Option<Address> {
+    reach(c, fronted).map(|mut a| {
+        let mut seen = vec![same(&a.shown)];
+        a.more.retain(|m| {
+            let key = same(m);
+            let fresh = !seen.contains(&key);
+            seen.push(key);
+            fresh
+        });
+        a
+    })
+}
+
+/// An address as it is compared: no scheme, no root dot after the host, any case (`HTTP://Web.containers.doze.` is
+/// `web.containers.doze`).
+fn same(address: &str) -> String {
+    let bare = address.split_once("://").map_or(address, |(_, rest)| rest);
+    let (host, port) = bare.rsplit_once(':').map_or((bare, ""), |(h, p)| (h, p));
+    let host = host.strip_suffix('.').unwrap_or(host);
+    let port = if port.is_empty() {
+        String::new()
+    } else {
+        format!(":{port}")
+    };
+    format!("{host}{port}").to_ascii_lowercase()
+}
+
+/// [`of`] before its other addresses are made distinct.
+fn reach(c: &ContainerView, fronted: bool) -> Option<Address> {
     if is_stacks(c) {
         return stacks(c, fronted);
     }
