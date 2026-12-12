@@ -199,15 +199,6 @@ impl Daemon {
         self
     }
 
-    /// The stack's container blocks. Before [`Daemon::serve`] and before it is cloned.
-    #[must_use]
-    pub fn with_containers(mut self, containers: Vec<Arc<container::ContainerPlanner>>) -> Daemon {
-        if let Some(inner) = Arc::get_mut(&mut self.inner) {
-            inner.containers = containers;
-        }
-        self
-    }
-
     /// How much its control socket takes on: the server [`Daemon::serve`] starts on this copy uses these.
     #[must_use]
     pub fn with_limits(mut self, limits: Limits) -> Daemon {

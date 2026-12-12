@@ -225,3 +225,15 @@ pub fn prepare_all(all: &[Arc<ContainerPlanner>]) {
         });
     }
 }
+
+impl crate::Daemon {
+    /// The stack's container blocks, whose sleep and off it checks in the engine. Before [`crate::Daemon::serve`] and
+    /// before it is cloned.
+    #[must_use]
+    pub fn with_containers(mut self, containers: Vec<Arc<ContainerPlanner>>) -> crate::Daemon {
+        if let Some(inner) = Arc::get_mut(&mut self.inner) {
+            inner.containers = containers;
+        }
+        self
+    }
+}
