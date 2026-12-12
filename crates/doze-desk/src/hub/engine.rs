@@ -157,8 +157,25 @@ impl Hub {
     /// # Errors
     /// The engine's refusal in its own words, or that nothing answers.
     pub fn engine_ask(&self, ask: Ask, target: &str, force: bool) -> Result<(), String> {
+        self.engine_answer(op(ask, target, force)).map(|_| ())
+    }
+
+    /// The clean-up the Images page's card and Needs you's "Clean up" ask for: every image no container uses goes,
+    /// every volume stays. The engine does it on the host, with the VM asleep or awake, and wakes nothing; the
+    /// images and the next dry run are read again before this returns, so the card goes once nothing is left. Call
+    /// it off the UI thread.
+    ///
+    /// # Errors
+    /// The engine's refusal in its own words, or that nothing answers.
+    pub fn engine_clean(&self) -> Result<doze_containers_client::control::DiskReclaimView, String> {
+        match self.engine_answer(op(Ask::Clean, "", false))? {
+            doze_containers_client::control::Answer::Reclaimed(went) => Ok(went),
+            _ => Err("the engine answered the clean-up with something else".to_owned()),
+        }
+    }
+
+    fn engine_answer(&self, op: Op) -> Result<doze_containers_client::control::Answer, String> {
         let socket = self.engine_socket()?;
-        let op = op(ask, target, force);
         #[cfg(unix)]
         return socket::ask(&self.shared, socket, op);
         #[cfg(not(unix))]

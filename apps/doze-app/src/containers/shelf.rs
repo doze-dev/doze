@@ -2,7 +2,7 @@
 //! another architecture "runs translated"), the clean-up a dry run priced before the button, and the volumes.
 
 use doze_containers_view::shelf::VolumeLine;
-use doze_desk::containers::{Ask, ImagesPage};
+use doze_desk::containers::ImagesPage;
 use gpui::{AnyElement, Context, IntoElement, div, prelude::*, px};
 
 use super::{ContainersView, parts};
@@ -78,7 +78,7 @@ pub(super) fn images(
         .gap(px(14.))
         .child(parts::head(t, "Images", &p.summary, Vec::new()))
         .child(parts::table(t, parts::table_head(t, &IMAGE_COLS), rows));
-    if let Some((sentence, label)) = &p.clean {
+    if let Some(c) = &p.clean {
         out = out.child(
             card(t)
                 .flex_row()
@@ -91,10 +91,12 @@ pub(super) fn images(
                         .text_color(t.bright)
                         .child("Clean up"),
                 )
-                .child(div().flex_1().child(s(sentence)))
+                .child(div().flex_1().child(s(&c.sentence)))
                 .child(
-                    button(t, "ct-clean", label, "", false)
-                        .on_click(cx.listener(|v, _, _, cx| v.ask(Ask::Clean, "", false, cx))),
+                    button(t, "ct-clean", &c.label, "", false)
+                        .debug_selector(|| "ct-clean".into())
+                        .when(c.busy, |b| b.opacity(0.6).cursor_default())
+                        .on_click(cx.listener(|v, _, _, cx| v.clean(cx))),
                 ),
         );
     }

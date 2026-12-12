@@ -170,8 +170,8 @@ pub struct ImagesPage {
     pub summary: String,
     /// The table.
     pub rows: Vec<ImageLine>,
-    /// The clean-up card's sentence and its button's word, when a clean-up would take something.
-    pub clean: Option<(String, String)>,
+    /// The clean-up card, when a clean-up would take something.
+    pub clean: Option<super::clean::CleanCard>,
 }
 
 /// This machine's architecture in the names images use.
@@ -184,13 +184,13 @@ pub fn host_arch() -> &'static str {
     }
 }
 
-/// The Images page as of `now_ms`.
+/// The Images page as of `now_ms`; `cleaning`: a clean-up the person asked for is in flight.
 #[must_use]
-pub fn images(e: &EngineState, now_ms: u64) -> ImagesPage {
+pub fn images(e: &EngineState, now_ms: u64, cleaning: bool) -> ImagesPage {
     ImagesPage {
         summary: shelf::images_summary(&e.images, e.disk.as_ref(), e.dry_run.as_ref()),
         rows: shelf::images(&e.images, &e.containers, host_arch(), now_ms),
-        clean: e.dry_run.as_ref().and_then(shelf::clean_up),
+        clean: super::clean::card(e.dry_run.as_ref(), cleaning),
     }
 }
 

@@ -22,6 +22,28 @@ fn key(root: &Root, name: &str) -> Option<StackKey> {
         .map(|s| s.key)
 }
 
+/// The acts [`start`] does not name: the Images page's clean-up, asked of the engine or caught at work; how long
+/// to wait for it.
+fn others(root: &Root, act: &str, cx: &mut Context<Root>) -> u64 {
+    match act {
+        "clean" => {
+            root.containers.update(cx, |c, cx| c.clean(cx));
+            1500
+        }
+        "clean-busy" => {
+            root.containers.update(cx, |c, cx| {
+                c.cleaning = true;
+                c.refresh(cx);
+            });
+            0
+        }
+        _ => {
+            eprintln!("doze-app shot: no act {act}");
+            300
+        }
+    }
+}
+
 /// The running stack shown.
 fn shown(root: &Root) -> Option<StackKey> {
     root.key().cloned()
@@ -159,7 +181,7 @@ fn start(root: &mut Root, act: &str, window: &mut Window, cx: &mut Context<Root>
         }),
         "empty" | "add" => root.open_dir(&folder(false), None, window, cx),
         "empty-found" => root.open_dir(&folder(true), None, window, cx),
-        _ => eprintln!("doze-app shot: no act {act}"),
+        _ => return others(root, act, cx),
     }
     300
 }

@@ -62,7 +62,7 @@ impl ContainersView {
                 .spawn(async move { hub.engine_ask(ask, &target, force) })
                 .await;
             let _ = this.update(cx, |v, cx| match asked {
-                Err(why) => v.say(why, cx),
+                Err(why) => v.fail(why, cx),
                 // A container started from the app: the moment the board offers the default-Docker question, once.
                 Ok(()) if ask == Ask::Start => v.offer_default_once(cx),
                 Ok(()) => {}
@@ -70,6 +70,35 @@ impl ContainersView {
         })
         .detach();
         cx.notify();
+    }
+
+    /// The clean-up the Images card and Needs you's "Clean up" ask for, off the UI thread: its button says
+    /// "Removing…" until the engine answers, then the foot says what went (or why nothing did) and the page shows
+    /// the images read again, the card gone once nothing is left. A second click while it runs asks nothing.
+    pub(crate) fn clean(&mut self, cx: &mut Context<Self>) {
+        if self.cleaning {
+            return;
+        }
+        self.cleaning = true;
+        self.refresh(cx);
+        let hub = self.hub.clone();
+        cx.spawn(async move |this, cx| {
+            let answer = cx
+                .background_executor()
+                .spawn(async move { hub.engine_clean() })
+                .await;
+            let _ = this.update(cx, |v, cx| {
+                v.cleaning = false;
+                let said = doze_desk::containers::clean::said(&answer);
+                if answer.is_ok() {
+                    v.say(said, cx);
+                } else {
+                    v.fail(said, cx);
+                }
+                v.refresh(cx);
+            });
+        })
+        .detach();
     }
 
     /// Runs "Run the checks" or "Engine log" through the commands' library, off the UI thread.
@@ -109,7 +138,7 @@ impl ContainersView {
                 .await;
             let _ = this.update(cx, |v, cx| {
                 if let Err(why) = asked {
-                    v.say(why, cx);
+                    v.fail(why, cx);
                 }
             });
         })

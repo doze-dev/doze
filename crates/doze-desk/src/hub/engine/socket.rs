@@ -232,13 +232,23 @@ pub(super) fn start(shared: &Arc<Shared>, socket: &Path) {
     }
 }
 
-/// One operation on a connection of its own. A volume removed sends no event: what the engine keeps is read
-/// again on the same connection, so the Volumes page and the disk figures follow.
-pub(super) fn ask(shared: &Shared, socket: &Path, op: Op) -> Result<(), String> {
+/// Whether `op` changes what the engine keeps without an event saying so: a volume removed, and a clean-up (the
+/// images it removes are told on the Docker side only), so the hub reads the lists again itself.
+pub(super) fn restocks(op: &Op) -> bool {
+    matches!(
+        op,
+        Op::VolumeRemove { .. } | Op::DiskReclaim { dry_run: false, .. }
+    )
+}
+
+/// One operation on a connection of its own, and the engine's answer. One that sends no event ([`restocks`]) has
+/// what the engine keeps read again on the same connection, so the pages, the disk figures and the clean-up card
+/// follow.
+pub(super) fn ask(shared: &Shared, socket: &Path, op: Op) -> Result<Answer, String> {
     let (name, version) = who();
-    let restock = matches!(op, Op::VolumeRemove { .. });
+    let restock = restocks(&op);
     let mut c = Client::connect_as(socket, name, version).map_err(|e| e.to_string())?;
-    c.call(op).map_err(|f| f.message)?;
+    let answer = c.call(op).map_err(|f| f.message)?;
     let mut fresh = EngineState::default();
     if restock && stock(&mut c, &mut fresh).is_ok() {
         let mut state = lock(&shared.engine);
@@ -249,7 +259,7 @@ pub(super) fn ask(shared: &Shared, socket: &Path, op: Op) -> Result<(), String> 
         drop(state);
         tell(shared);
     }
-    Ok(())
+    Ok(answer)
 }
 
 /// The container `name` as the engine has it now, on a connection of its own; `None` when no daemon runs (one is

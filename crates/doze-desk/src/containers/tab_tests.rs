@@ -132,10 +132,10 @@ fn a_containers_page_has_a_service_pages_cards() {
             ("Volume", "blog_pgdata → /var/lib/postgresql/data"),
         ]
     );
-    let shelf = images(&e, NOW);
+    let shelf = images(&e, NOW, false);
     assert_eq!(shelf.summary, "7 · 2.7 GB · 1.6 GB used by nothing");
     assert_eq!(
-        shelf.clean.unwrap().1,
+        shelf.clean.unwrap().label,
         "Remove 2 images",
         "the dry run is on the page before the button"
     );
