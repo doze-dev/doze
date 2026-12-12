@@ -127,6 +127,7 @@ fn a_containers_page_has_a_service_pages_cards() {
                 "Connect",
                 "psql -h db.blog.containers.doze -p 5432 -U postgres"
             ),
+            ("Listening on", "5432"),
             ("From containers", "db:5432"),
             ("Volume", "blog_pgdata → /var/lib/postgresql/data"),
         ]

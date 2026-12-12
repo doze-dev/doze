@@ -57,7 +57,11 @@
 # 10,299,560 B), no package added; over main with #341 (its queue run: 10,293,576 B) that was about 10,338,000 B.
 # Rebased on main with #338 (its CI build: 10,304,520 B): about 10,349,000 B, so the line moves to 10,355,000 B
 # (weight/2026-12-12-ct-why-stopped.md).
-doze-cli 10355000 240 0
+# 2026-12-12, a container's listening ports and how each is reached (`ContainerView.listening`, doze-containers-view's
+# `listening` words on the container page and the live view): +10,128 B on CI's x86_64 Linux build (10,293,256 to
+# 10,303,384 B on main `d21777904`), no package added; on main `ce3468784` (with #339, about 10,349,000 B) that is about
+# 10,359,100 B, so the line moves to 10,365,000 B (weight/2026-12-12-ct-listening.md).
+doze-cli 10365000 240 0
 
 # doze-kafka and doze-aws: their lines and their history moved with them to doze-broker and doze-cloud (2026-12, the
 # repository split). The containers engine's, doze-containers, is in doze-containers.
