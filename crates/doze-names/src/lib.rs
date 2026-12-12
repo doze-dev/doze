@@ -57,6 +57,7 @@ mod index;
 pub mod labels;
 pub mod listen;
 pub mod nat;
+pub mod nat_udp;
 #[cfg(feature = "netd")]
 pub mod netd;
 pub mod pool;

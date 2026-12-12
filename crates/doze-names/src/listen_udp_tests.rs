@@ -63,9 +63,14 @@ fn where_it_is_translated_tcp_and_udp_on_one_port_are_registered_apart() {
         ports,
         "the ports file says the same"
     );
-    // Today's table (TCP only) still finds the TCP port under 53, never the UDP one.
+    // The daemon's table finds each under its own protocol, and the address has UDP (its later fragments pass).
     let table = read_port_table(r.path(), TRANSLATED);
-    assert_eq!(table.private(lease.ip.octets(), 53), Some(tcp_private));
+    let v = lease.ip.octets();
+    assert_eq!(table.private(v, 53), Some(tcp_private));
+    assert_eq!(table.private_udp(v, 53), Some(udp_private));
+    assert_eq!(table.public_udp(v, udp_private), Some(53));
+    assert_eq!(table.public_udp(v, tcp_private), None);
+    assert!(table.has_udp(v));
     // The private port is the socket: a datagram sent there arrives.
     let client = UdpSocket::bind((TRANSLATED.gateway(), 0)).unwrap();
     client

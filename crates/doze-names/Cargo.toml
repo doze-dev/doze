@@ -80,6 +80,8 @@ setup = ["netd", "dep:privesc"]
 fake-store = ["serve"]
 
 [dev-dependencies]
+# The UDP end-to-end test raises its sockets' send buffers past macOS's 9,216-byte default to send a 60,000-byte datagram.
+socket2 = "0.6"
 # The pre-wake hello is the containers control protocol's first line (`prewake.rs`): its test reads it with that protocol.
 doze-containers-proto = { path = "../doze-containers-proto" }
 tokio = { version = "1.54", features = ["net", "rt", "rt-multi-thread", "time", "sync", "macros", "test-util"] }

@@ -13,7 +13,7 @@
 //! again (its file, written as it starts, is the signal). On Linux that is all it does: a name's address is local
 //! there, and the daemon runs as the user from the start.
 
-use crate::nat::{packet_len, translate};
+use crate::nat::{packet_len, translate_in};
 use crate::pool::Net;
 use crate::prefer::{NETD_RESOLVER_FILE, remove_resolver_file, write_resolver_file};
 use crate::resolver::{ResolverConfig, serve};
@@ -34,9 +34,11 @@ pub const OWNER: &str = crate::prefer::NETD_OWNER;
 /// program holds is waited out in the process ([`wait_for_block`]), not a failed start launchd repeats every 10 s, and
 /// setup installs the repair helper (`crate::fixd`) beside it. 7 (macOS) and 4 (Linux), 2026-12-05: the daemon is the
 /// preferred holder of the resolver ([`crate::prefer`]): it records itself in [`NETD_RESOLVER_FILE`] and removes it
-/// when asked to stop.
+/// when asked to stop. 8 (macOS), 2026-12-12: UDP is translated as TCP is, a datagram to a port nobody registered
+/// is answered with an ICMP port unreachable, ICMP errors about translated packets are turned round, and UDP fragments
+/// pass (`crate::nat_udp`; docs/port/names/reachability.md).
 pub const VERSION_LINUX: &str = "4";
-pub const VERSION_DARWIN: &str = "7";
+pub const VERSION_DARWIN: &str = "8";
 
 /// The file beside the registry naming the daemon that serves it.
 pub const SERVING_FILE: &str = crate::listen::NETD_SERVING_FILE;
@@ -104,6 +106,7 @@ pub fn run_translating(registry: &Path, uid: u32, gid: u32) -> Result<(), Error>
     // The table is taken again only when it was rebuilt, not per packet.
     let mut seen = cache.generation();
     let mut table = cache.current();
+    let mut unreachables = crate::nat_udp::Unreachables::default();
     loop {
         let n = match dev.recv(&mut buf) {
             Ok(n) => n,
@@ -121,11 +124,14 @@ pub fn run_translating(registry: &Path, uid: u32, gid: u32) -> Result<(), Error>
             seen = cache.generation();
             table = cache.current();
         }
-        if !translate(p, gw.octets(), table.as_ref()) {
+        if !translate_in(&mut buf, n, gw.octets(), table.as_ref()) {
             continue;
         }
-        let len = packet_len(p);
-        if let Some(out) = p.get(..len)
+        let len = packet_len(&buf);
+        if crate::nat_udp::is_unreachable(&buf) && !unreachables.allow(std::time::Instant::now()) {
+            continue;
+        }
+        if let Some(out) = buf.get(..len)
             && let Err(e) = dev.send(out)
             && e.raw_os_error() != Some(NO_BUFFERS)
         {
