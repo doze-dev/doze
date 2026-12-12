@@ -1,7 +1,7 @@
 //! What a `container` block asks the engine for: its name, its image, its request, its volumes, and a fingerprint
 //! of all of it, so a container made from an older block is made again.
 
-use doze_config::model::{Container, Probe};
+use doze_config::model::{Container, Probe, Transport};
 use doze_config::{Config, Instance};
 use doze_runspec::{ContainerRequest, HostPort, Mount, PortMapping, Protocol};
 use sha2::{Digest, Sha256};
@@ -39,6 +39,8 @@ pub struct Want {
     pub volumes: Vec<String>,
     pub ready: Option<Probe>,
     pub ready_timeout: Duration,
+    /// What its port carries (`protocol`): the port is published for each.
+    pub protocol: Transport,
 }
 
 impl Want {
@@ -90,6 +92,7 @@ impl Want {
             volumes,
             ready: c.ready.clone(),
             ready_timeout: c.ready_timeout,
+            protocol: i.protocol,
         }
     }
 
@@ -100,6 +103,10 @@ impl Want {
         r.labels.remove(PORT_LABEL);
         let mut h = Sha256::new();
         h.update(format!("{}\n{:?}\n{r:?}", self.image, self.port));
+        // Only a port that carries UDP says so, so a TCP container's fingerprint is what it was before UDP.
+        if self.protocol.udp() {
+            h.update(format!("\n{}", self.protocol.word()));
+        }
         hex::encode(h.finalize())
             .get(..16)
             .unwrap_or_default()
@@ -111,12 +118,20 @@ impl Want {
         let mut r = self.request.clone();
         r.labels.insert(SPEC_LABEL.into(), self.fingerprint());
         if let (Some(inside), Some(host)) = (self.port, private) {
-            r.ports = vec![PortMapping {
-                host_ip: Some(IpAddr::V4(Ipv4Addr::LOCALHOST)),
-                host_port: HostPort::Fixed(host),
-                container_port: inside,
-                protocol: Protocol::Tcp,
-            }];
+            let carried = [
+                (self.protocol.tcp(), Protocol::Tcp),
+                (self.protocol.udp(), Protocol::Udp),
+            ];
+            r.ports = carried
+                .into_iter()
+                .filter(|(on, _)| *on)
+                .map(|(_, protocol)| PortMapping {
+                    host_ip: Some(IpAddr::V4(Ipv4Addr::LOCALHOST)),
+                    host_port: HostPort::Fixed(host),
+                    container_port: inside,
+                    protocol,
+                })
+                .collect();
         }
         r
     }

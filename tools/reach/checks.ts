@@ -128,7 +128,7 @@ export const CHECKS: Check[] = [
     where: "mac",
     cmd: ["{udp}", "ask", "{stack}.doze", "47999", "--wait", "2000"],
     expect: { exit: 1, match: "^refused \\d+$" },
-    gap: "netd drops UDP without an answer (step 6): silence until then",
+    gap: "netd before 8 drops UDP without an answer: silence until netd 8 (step 6) is installed",
   },
   {
     id: "R-2.1",

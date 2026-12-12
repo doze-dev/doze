@@ -22,7 +22,7 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::task::JoinHandle;
 
 /// A line in the daemon's log (its stderr; no tracing subscriber is installed in `doze`).
-macro_rules! say {
+macro_rules! say_line {
     ($($t:tt)*) => {{
         #[allow(clippy::print_stderr)]
         {
@@ -30,6 +30,7 @@ macro_rules! say {
         }
     }};
 }
+pub(crate) use say_line as say;
 
 /// One instance doze fronts, as the plan needs it.
 #[derive(Debug, Clone)]
@@ -84,9 +85,9 @@ impl std::fmt::Debug for Front {
     }
 }
 
-struct Shared {
-    engine: Engine,
-    targets: OnceLock<Arc<dyn Targets>>,
+pub(crate) struct Shared {
+    pub(crate) engine: Engine,
+    pub(crate) targets: OnceLock<Arc<dyn Targets>>,
 }
 
 /// One instance's listeners while they serve.
@@ -172,6 +173,15 @@ impl Front {
             match b.socket.as_ref().map(tokio_listener) {
                 Some(Ok(t)) => tasks.push(self.accept(&f.name, l, t)),
                 Some(Err(e)) => say!("front {}: {l}: {e}", f.name),
+                None => {}
+            }
+            match b
+                .udp
+                .as_ref()
+                .map(|u| crate::front_udp::serve(&self.shared, &f.name, l, u))
+            {
+                Some(Ok(t)) => tasks.push(t),
+                Some(Err(e)) => say!("front {}: {l} (UDP): {e}", f.name),
                 None => {}
             }
         }
