@@ -17,6 +17,8 @@ use std::path::{Path, PathBuf};
 pub const CONTROL_SOCKET: &str = "engine.sock";
 /// The Docker Engine API's socket in a run directory.
 pub const DOCKER_SOCKET: &str = "docker.sock";
+/// The lock the engine's daemon holds in a run directory for as long as it lives ([`crate::daemon_runs`]).
+pub const DAEMON_LOCK: &str = "daemon.lock";
 /// The longest path a Unix socket may have on macOS (`sun_path` is 104 bytes with its terminating zero).
 pub const MAX_SOCKET_PATH: usize = 103;
 /// A Linux engine's data directory.

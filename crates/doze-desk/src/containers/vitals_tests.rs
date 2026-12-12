@@ -6,6 +6,7 @@ use doze_containers_client::control::{ContainerStatsView, StatsView};
 
 fn sample(cpu: &[f64]) -> StatsView {
     StatsView {
+        footprint_bytes: None,
         containers: cpu
             .iter()
             .enumerate()

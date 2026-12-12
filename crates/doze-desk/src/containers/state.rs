@@ -129,7 +129,14 @@ impl EngineState {
                 ..
             } => self.woke(cause, *took_ms, stages, container.as_deref(), event.at_ms),
             EventKind::Stats(sample) => self.measured(sample, event.at_ms),
-            EventKind::ExecExited { .. } => false,
+            // The stock's events are asked for only by a client that follows them (`events_and_stock`).
+            EventKind::ExecExited { .. }
+            | EventKind::Image(_)
+            | EventKind::ImageRemoved { .. }
+            | EventKind::Volume(_)
+            | EventKind::VolumeRemoved { .. }
+            | EventKind::Disk { .. }
+            | EventKind::Unknown => false,
         }
     }
 

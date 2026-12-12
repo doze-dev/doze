@@ -339,6 +339,7 @@ pub fn invite_command(inv: &Invocation) -> String {
 #[must_use]
 pub fn invite_address(fronted: bool) -> Option<String> {
     let c = ContainerView {
+        owner: Default::default(),
         id: String::new(),
         name: INVITE_IMAGE.to_owned(),
         image: INVITE_IMAGE.to_owned(),

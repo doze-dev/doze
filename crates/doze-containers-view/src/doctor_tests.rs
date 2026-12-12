@@ -4,6 +4,7 @@ use crate::docker::tests::docker;
 
 fn engine(vm: VmPhase, running: u32) -> EngineView {
     EngineView {
+        seq: None,
         vm,
         step: None,
         problem: None,

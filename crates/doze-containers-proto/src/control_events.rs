@@ -4,10 +4,12 @@ use doze_oci::Digest;
 use serde::{Deserialize, Serialize};
 
 use crate::common::StreamTicket;
-use crate::control_meters::StatsView;
+use crate::control_meters::{DiskReclaimView, StatsView};
 #[cfg(doc)]
 use crate::control_views::WakeView;
-use crate::control_views::{ContainerView, EngineView, ImageView, NeedsYouView};
+use crate::control_views::{
+    ContainerView, DiskView, EngineView, ImageView, NeedsYouView, VolumeView,
+};
 
 /// A step of a pull.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -101,4 +103,54 @@ pub enum EventKind {
     },
     /// A sample of the running containers, on a `stats` stream only (never on `events`).
     Stats(StatsView),
+    /// An image came, or changed: a pull, a build, a load, a tag or untag, a commit, or a container made or removed
+    /// that uses it (its `used_by`). Sent on `events` only to a client that asked for `stock`.
+    Image(ImageView),
+    /// An image was removed.
+    ImageRemoved {
+        /// Its manifest digest.
+        digest: Digest,
+    },
+    /// A volume came, or changed: made, measured, or mounted by a container made or removed. As [`Image`], only
+    /// with `stock`. The engine's own volumes are never sent.
+    ///
+    /// [`Image`]: EventKind::Image
+    Volume(VolumeView),
+    /// A volume was removed.
+    VolumeRemoved {
+        /// Its name.
+        name: String,
+    },
+    /// What the engine holds on disk, and what a clean-up would remove now, after any change to the
+    /// images, the volumes, or which containers use them. As [`Image`], only with `stock`; sent when either
+    /// moved, never on a timer (logs growing do not send it).
+    ///
+    /// [`Image`]: EventKind::Image
+    Disk {
+        /// The totals, as `disk.usage` answers them.
+        disk: DiskView,
+        /// What `disk.reclaim {volumes: true}` would remove, as its dry run answers: the images no container
+        /// uses and the volumes no container mounts, item by item. Its `images` alone are what a clean-up without
+        /// `volumes` removes.
+        reclaimable: DiskReclaimView,
+    },
+    /// An event this client does not know (an engine newer than it): read and passed over.
+    #[serde(other)]
+    Unknown,
+}
+
+impl EventKind {
+    /// Whether this is one of the stock's events (images, volumes, the disk), which `events` sends only to a
+    /// client that asked for `stock`.
+    #[must_use]
+    pub fn is_stock(&self) -> bool {
+        matches!(
+            self,
+            Self::Image(_)
+                | Self::ImageRemoved { .. }
+                | Self::Volume(_)
+                | Self::VolumeRemoved { .. }
+                | Self::Disk { .. }
+        )
+    }
 }

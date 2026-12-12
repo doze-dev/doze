@@ -11,7 +11,7 @@ use std::path::Path;
 pub fn daemon_runs(socket: &Path) -> bool {
     let Some(file) = socket
         .parent()
-        .and_then(|run| std::fs::File::open(run.join("daemon.lock")).ok())
+        .and_then(|run| std::fs::File::open(run.join(crate::dirs::DAEMON_LOCK)).ok())
     else {
         return false;
     };

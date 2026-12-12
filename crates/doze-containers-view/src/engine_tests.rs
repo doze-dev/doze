@@ -9,6 +9,7 @@ const NOW: u64 = 1_796_374_800_000;
 
 fn engine(vm: VmPhase) -> EngineView {
     EngineView {
+        seq: None,
         vm,
         step: None,
         problem: None,

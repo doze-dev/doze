@@ -54,6 +54,11 @@
 //! stack daemon sleeps its containers with it, so that one it put to sleep reads `asleep`, not `exited`).
 //! Later: `container.files` and `container.read`, a container's files as a person browses them ([`files`]):
 //! answered by `files` and `chunk`, and refused while the VM sleeps unless they carry `wake`.
+//! Later (one owner for the stock, 2026-12-13): `events` gained `stock`, and with it the events `image`,
+//! `image-removed`, `volume`, `volume-removed` and `disk`, which a client that does not ask is never sent;
+//! [`control::ImageView`] gained `used_by`; [`control::ContainerView`] gained `owner` (`stack` is still sent,
+//! for older clients); [`control::EngineView`] gained `seq` (in `engine.status` only); a `stats` sample gained
+//! `footprint_bytes`. A client reads an event it does not know as [`control::EventKind::Unknown`].
 //!
 //! Additions to guest protocol 1 under the rules above (new ops, new answers, new optional fields; no line that
 //! parsed before reads differently):
@@ -131,6 +136,7 @@ pub mod control;
 mod control_events;
 mod control_hello;
 mod control_meters;
+mod control_owner;
 mod control_views;
 pub mod files;
 pub mod frames;
@@ -141,6 +147,7 @@ mod guest_listen;
 mod guest_net;
 mod guest_ops;
 mod guest_replies;
+pub mod labels;
 pub mod wire;
 
 mod b64;

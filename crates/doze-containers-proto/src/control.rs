@@ -12,6 +12,7 @@ pub use crate::control_hello::{Greeting, Hello};
 pub use crate::control_meters::{
     ContainerStatsView, DiskReclaimView, ImageGone, StatsView, VolumeGone,
 };
+pub use crate::control_owner::Owner;
 pub use crate::control_views::{
     ContainerPhase, ContainerView, DiskView, EngineView, ImageView, NameView, NeedsYouView,
     ReclaimView, VmPhase, VolumeView, WakeView,
@@ -82,6 +83,10 @@ pub enum Op {
         /// Replay from this event number first (0: everything still held); absent: only what happens from now.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         since: Option<u64>,
+        /// Send the stock's events too ([`EventKind::is_stock`]: images, volumes, the disk). Absent: not, so a
+        /// client that does not know them is never sent them. An engine that does not know the field sends none.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        stock: bool,
     },
     /// Pulls an image. A stream of [`PullProgress`], ending with the image. Does not wake the VM: pulling and
     /// converting happen on the host.
@@ -93,7 +98,7 @@ pub enum Op {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         platform: Option<Platform>,
     },
-    /// Every image. Answers a list of [`ImageView`]. Never wakes anything.
+    /// Every image, each with the containers that use it. Answers a list of [`ImageView`]. Never wakes anything.
     #[serde(rename = "image.list")]
     ImageList,
     /// Removes an image nothing uses. Answers nothing.
@@ -140,7 +145,8 @@ pub enum Op {
         /// `SIGTERM`, `TERM` or `15`.
         signal: String,
     },
-    /// Removes a stopped container (`force` stops it first). Answers nothing.
+    /// Removes a stopped container (`force` stops it first). Answers nothing. The engine's own containers (its
+    /// builder, [`crate::labels::MANAGED`]) are refused with `conflict`.
     #[serde(rename = "container.remove")]
     ContainerRemove {
         /// A name or an id.
@@ -152,7 +158,8 @@ pub enum Op {
         #[serde(default)]
         volumes: bool,
     },
-    /// Every container. Answers a list of [`ContainerView`], from stored state. Never wakes anything.
+    /// Every container, less those the engine runs for itself (its builder, [`crate::labels::MANAGED`]), whose
+    /// events are not sent either. Answers a list of [`ContainerView`], from stored state. Never wakes anything.
     #[serde(rename = "container.list")]
     ContainerList,
     /// One container. Answers [`ContainerView`]. Never wakes anything.
@@ -244,10 +251,11 @@ pub enum Op {
         #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
         labels: BTreeMap<String, String>,
     },
-    /// Every volume. Answers a list of [`VolumeView`]. Never wakes anything.
+    /// Every volume, less the engine's own ([`crate::labels::MANAGED`]). Answers a list of [`VolumeView`]. Never
+    /// wakes anything.
     #[serde(rename = "volume.list")]
     VolumeList,
-    /// Removes a volume no container uses. Answers nothing.
+    /// Removes a volume no container uses. Answers nothing. The engine's own are refused with `conflict`.
     #[serde(rename = "volume.remove")]
     VolumeRemove {
         /// Its name.
@@ -257,7 +265,8 @@ pub enum Op {
     /// milliseconds from kept totals (a slow `df` is a hazard: `spikes/S1-issue-mining.md`, G29).
     #[serde(rename = "disk.usage")]
     DiskUsage,
-    /// Gives disk back: every image no container uses, and with `volumes` every volume no container mounts.
+    /// Gives disk back: every image no container uses, and with `volumes` every volume no container mounts, less
+    /// a doze stack's ([`crate::labels::STACK`]) and the engine's own ([`crate::labels::MANAGED`]).
     /// Answers [`DiskReclaimView`], exactly what went (with `dry_run`, what would go, and nothing goes). Does not
     /// wake the VM unless a volume goes while it sleeps.
     #[serde(rename = "disk.reclaim")]
