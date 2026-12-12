@@ -1,7 +1,6 @@
 # Containers and names for modules
 
-Status: accepted 2026-12-12. Steps 0 to 4a are done; 4b (ECR) is built but over doze-aws's weight line (below);
-5 and 6 are not built yet.
+Status: accepted 2026-12-12. Steps 0 to 5 are done; 6 is not built yet.
 
 doze-cloud is the first module that needs to run containers: container-image Lambda functions, ECS tasks, and images
 pushed to ECR. Today an image function is stored and listed, and invoking it says "Container-image functions cannot
@@ -169,11 +168,11 @@ admin password. Proposal, in two steps:
 | 3 | doze-cloud | Adopt the capability (the SDK tag), drop finding the socket inside doze | done: doze-cloud #31 |
 | 4 | doze | Move `doze-oci-registry` into the SDK, then an SDK tag | done: #326, `sdk-v0.12.0` |
 | 4a | doze-containers | Use the SDK's copy and delete its own; its Mac-side registry listener (`--registry-port`) is removed | done: doze-containers #81, #82 |
-| 4b | doze-cloud | ECR's registry, on the SDK crate (below) | built (doze-cloud #30); waits on the weight line (below) |
-| 5 | doze-cloud | ECS: task definitions, RunTask, services, discovery by aliases | steps 1 and 4 |
+| 4b | doze-cloud | ECR's registry, on the SDK crate (below) | done: doze-cloud #30, after the owner moved doze-aws's byte line to 30 MB |
+| 5 | doze-cloud | ECS: task definitions, RunTask, services, discovery by aliases | done: doze-cloud #33 to #36 (clusters and task definitions, tasks on the engine, services, console), landed together through #36 |
 | 6 | doze | `names.request`, if step 1 of custom domains is not enough | owner |
 
-Each step has its own weight measurement against the 20 MB line. The Docker client reuses doze-cloud's own JSON codec
+Each step has its own weight measurement against doze-aws's byte line (20 MB when this was written; 30 MB since 2026-12-12). The Docker client reuses doze-cloud's own JSON codec
 and HTTP stack, so the binary gains no new dependency for it.
 
 ## ECR: proposed
@@ -242,7 +241,7 @@ How others do it:
 | `amazon-ecr-credential-helper` configured | it matches `*.amazonaws.com` only | doze-cloud's host does not match it, so `docker login`'s credentials are used |
 | A registry fix after the move | it needs a core PR and an SDK tag | as `doze-oci` already does; the store format and the server now change in one PR instead of two repositories |
 | Between the move and doze-containers' switch | two copies of the crate | doze-containers' copy is frozen; the switch follows the tag |
-| doze-cloud's weight | gains the registry and `doze-oci` | measured at step 4b: on CI's x86_64 Linux build doze-aws goes from 19,891,504 B to 20,430,192 B, over the 20 MB line (macOS: 12.6 MB, +300 KB). Nearly all of it is the registry and ECR's control plane; ECR does nothing at start. Waiting on the owner (doze-cloud #30) |
+| doze-cloud's weight | gains the registry and `doze-oci` | measured at step 4b: on CI's x86_64 Linux build doze-aws goes from 19,891,504 B to 20,430,192 B, over the 20 MB line (macOS: 12.6 MB, +300 KB). Nearly all of it is the registry and ECR's control plane; ECR does nothing at start. The owner moved the line to 30 MB on 2026-12-12 and #30 merged; ECS added 17,312 B on macOS (doze-cloud #36) |
 | Something passes `--registry-port` | an unknown flag | only spike scripts did; they are updated in the same change |
 
 ## Decided
