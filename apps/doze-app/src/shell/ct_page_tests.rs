@@ -19,6 +19,9 @@ use super::{Root, Screen};
 use crate::containers::{ContainersView, PageTab, Shown};
 use crate::source::Source;
 
+#[path = "ct_clean_tests.rs"]
+mod clean;
+
 fn line(on: &str, frames: Value) -> String {
     json!({"on": on, "frames": frames, "repeat": true}).to_string()
 }
@@ -107,10 +110,25 @@ pub(super) fn window<'a>(
     Entity<ContainersView>,
     &'a mut VisualTestContext,
 ) {
+    window_on(cx, tag, &script(&with_stacks()))
+}
+
+/// [`window`] on an engine that answers as `script` says.
+pub(super) fn window_on<'a>(
+    cx: &'a mut TestAppContext,
+    tag: &str,
+    script: &str,
+) -> (
+    Engine,
+    Source,
+    Entity<Root>,
+    Entity<ContainersView>,
+    &'a mut VisualTestContext,
+) {
     // Short: a Unix socket's path has little room.
     let run = std::env::temp_dir().join(format!("dzp-{}-{tag}", std::process::id()));
     let _ = std::fs::remove_dir_all(&run);
-    let fake = FakeEngine::start(&run, &script(&with_stacks())).unwrap();
+    let fake = FakeEngine::start(&run, script).unwrap();
     let engine = doze_desk::EngineSource::Socket(fake.socket().to_owned());
     let src = Source::fixture_on("market", engine).unwrap();
     let hub = src.hub.clone();

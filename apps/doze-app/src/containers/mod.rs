@@ -47,6 +47,8 @@ use crate::theme::tokens;
 pub(crate) enum ContainersEvent {
     /// Say this at the foot for a moment.
     Say(String),
+    /// Say at the foot that something failed, and why.
+    Fail(String),
     /// Ask this question over the window (the app's own confirmation).
     Ask(Box<doze_desk::act::Dialog>),
 }
@@ -121,6 +123,8 @@ pub(crate) struct ContainersView {
     /// What "Run the checks" or "Engine log" said, and the one running.
     pub(crate) said: Option<Said>,
     pub(crate) running: Option<Tool>,
+    /// A clean-up the person asked for is in flight (its button says so).
+    pub(crate) cleaning: bool,
     /// The open container's kept log: whose, and its last lines (an error in words when it could not be read).
     pub(crate) log: Option<(String, Result<Vec<String>, String>)>,
     /// The last lines read of each container that stopped, for why it did (`why`).
@@ -172,6 +176,7 @@ impl ContainersView {
             docker: None,
             said: None,
             running: None,
+            cleaning: false,
             log: None,
             tails: Default::default(),
             pending: None,
@@ -219,7 +224,7 @@ impl ContainersView {
                 doze_desk::containers::why::mark(&mut p, e, &self.tails);
                 Shown::List(doze_desk::containers::filter::filtered(&p, &self.query))
             }
-            Pane::Images => Shown::Images(words::images(e, now)),
+            Pane::Images => Shown::Images(words::images(e, now, self.cleaning)),
             Pane::Volumes => {
                 let (summary, rows) = words::volumes(e);
                 Shown::Volumes(summary, rows)
@@ -294,6 +299,11 @@ impl ContainersView {
 
     pub(crate) fn say(&mut self, words: impl Into<String>, cx: &mut Context<Self>) {
         cx.emit(ContainersEvent::Say(words.into()));
+    }
+
+    /// Says at the foot, marked as a failure, what the engine refused and why.
+    pub(crate) fn fail(&mut self, words: impl Into<String>, cx: &mut Context<Self>) {
+        cx.emit(ContainersEvent::Fail(words.into()));
     }
 
     /// ⌘[ (Back): a container's page back to the list, the selection kept on it; anywhere else, the window's own

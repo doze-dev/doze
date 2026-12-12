@@ -71,6 +71,11 @@ impl Root {
             self.say(format!("containers: nothing is called {verb}"), cx);
             return;
         };
+        // A clean-up says how it went and its card follows, wherever it was asked from.
+        if ask == Ask::Clean {
+            self.containers.update(cx, |c, cx| c.clean(cx));
+            return;
+        }
         // A doze stack's Sleep and Wake are its stack's daemon's to do.
         if crate::containers::routed::to_stack(&self.hub, ask, target, cx) {
             return;
@@ -108,6 +113,10 @@ impl Root {
             window,
             |this, _, ev: &crate::containers::ContainersEvent, window, cx| match ev {
                 crate::containers::ContainersEvent::Say(s) => this.say(s.clone(), cx),
+                crate::containers::ContainersEvent::Fail(s) => {
+                    let s = s.clone();
+                    this.acts.update(cx, |a, cx| a.say(s, true, cx));
+                }
                 crate::containers::ContainersEvent::Ask(d) => {
                     this.containers_dialog((**d).clone(), window, cx)
                 }

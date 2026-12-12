@@ -11,6 +11,7 @@
 pub mod about;
 pub mod adopt;
 mod ask;
+pub mod clean;
 pub mod doors;
 pub mod files;
 pub mod filter;

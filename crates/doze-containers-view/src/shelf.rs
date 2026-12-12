@@ -144,6 +144,31 @@ pub fn clean_up(dry_run: &DiskReclaimView) -> Option<(String, String)> {
     ))
 }
 
+/// The clean-up card's button while the engine removes what it priced.
+pub const CLEANING: &str = "Removing…";
+
+/// What a clean-up did, once the engine answered: `Removed 2 images, 338 MB`, or that there was nothing to take.
+#[must_use]
+pub fn cleaned(went: &DiskReclaimView) -> String {
+    let mut what = Vec::new();
+    if !went.images.is_empty() {
+        what.push(count(went.images.len(), "image", "images"));
+    }
+    if !went.volumes.is_empty() {
+        what.push(count(went.volumes.len(), "volume", "volumes"));
+    }
+    if what.is_empty() {
+        return "Nothing to remove: every image is in use".to_owned();
+    }
+    format!("Removed {}, {}", what.join(" and "), bytes(went.bytes))
+}
+
+/// What a clean-up the engine refused says: nothing went (images go as one change), and the engine's reason.
+#[must_use]
+pub fn clean_failed(why: &str) -> String {
+    format!("Nothing was removed: {why}")
+}
+
 /// One volume of the Volumes table.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VolumeLine {
@@ -320,6 +345,19 @@ mod tests {
             ))
         );
         assert_eq!(clean_up(&DiskReclaimView::default()), None);
+        let went = DiskReclaimView {
+            dry_run: false,
+            ..dry
+        };
+        assert_eq!(cleaned(&went), "Removed 1 image, 1.2 GB");
+        assert_eq!(
+            cleaned(&DiskReclaimView::default()),
+            "Nothing to remove: every image is in use"
+        );
+        assert_eq!(
+            clean_failed("the blob store is read-only"),
+            "Nothing was removed: the blob store is read-only"
+        );
     }
 
     #[test]
