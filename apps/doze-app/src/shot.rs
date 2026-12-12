@@ -378,7 +378,7 @@ fn logs_at(root: &mut Root, cx: &mut gpui::Context<Root>, s: &Shot) {
 }
 
 /// The Containers tab at the page the shot names: `--tab images|volumes|engine`, or a container's page
-/// (`--select NAME`) at `--tab overview|logs|shell|inspect`.
+/// (`--select NAME`) at `--tab overview|logs|files|shell|inspect`.
 fn containers_stage(
     root: &mut Root,
     window: &mut gpui::Window,
@@ -389,11 +389,17 @@ fn containers_stage(
     root.go(Page::Containers, window, cx);
     let tab = s.tab.as_deref().unwrap_or("");
     root.containers.update(cx, |c, cx| match &s.select {
-        Some(name) => c.open(
-            name,
-            crate::containers::PageTab::parse(tab).unwrap_or_default(),
-            cx,
-        ),
+        Some(name) => {
+            c.open(
+                name,
+                crate::containers::PageTab::parse(tab).unwrap_or_default(),
+                cx,
+            );
+            // The Files tab at a folder (`--find /etc/`) or with a file previewed (`--find /etc/hosts`).
+            if let Some(path) = s.find.as_deref() {
+                c.files_shot(path, cx);
+            }
+        }
         None => {
             let pane = Pane::ALL
                 .into_iter()

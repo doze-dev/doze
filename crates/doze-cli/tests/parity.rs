@@ -100,6 +100,9 @@ mod engine_ops {
             Op::ContainerInspect { .. } => Ok(&["containers inspect"]),
             Op::ContainerLogs { .. } => Ok(&["containers logs"]),
             Op::ContainerExec(_) => Ok(&["containers exec"]),
+            Op::ContainerFiles { .. } | Op::ContainerRead { .. } => Err(
+                "the app's Files tab browses them; in a terminal `containers exec` lists and reads, `docker cp` copies out",
+            ),
             Op::ImageRemove { .. }
             | Op::VolumeCreate { .. }
             | Op::VolumeList
@@ -169,6 +172,19 @@ mod engine_ops {
                 tty: false,
             })),
             Op::ContainerAttach { container: c() },
+            Op::ContainerFiles {
+                container: c(),
+                path: "/".to_owned(),
+                most: None,
+                wake: false,
+            },
+            Op::ContainerRead {
+                container: c(),
+                path: "/".to_owned(),
+                offset: 0,
+                length: 1,
+                wake: false,
+            },
             Op::StreamResize {
                 stream: StreamTicket(c()),
                 cols: 80,

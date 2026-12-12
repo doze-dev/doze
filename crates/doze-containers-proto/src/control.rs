@@ -16,6 +16,7 @@ pub use crate::control_views::{
     ContainerPhase, ContainerView, DiskView, EngineView, ImageView, NameView, NeedsYouView,
     ReclaimView, VmPhase, VolumeView, WakeView,
 };
+pub use crate::files::{DirEntry, DirListing, EntryKind, FileChunk, sort_entries};
 
 /// A request: `{"id":7,"op":"container.start","container":"web"}`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -176,6 +177,43 @@ pub enum Op {
         /// nanoseconds, then a space. An engine that does not know the field sends the lines bare.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         timestamps: bool,
+    },
+    /// The entries of a directory in a container (the app's Files tab), read by the agent from the container's
+    /// root, resolved inside it: a container that runs is seen as it sees itself (its volumes and bind mounts in
+    /// place), one that does not as its root alone. Works for a container in any phase, asleep or exited included,
+    /// without starting it. Answers [`Answer::Files`]. While the VM is not awake it is refused with `conflict`
+    /// unless `wake`, which wakes the VM (never the container). Added to protocol 1: an older engine refuses it as
+    /// an op it does not know (`invalid`).
+    #[serde(rename = "container.files")]
+    ContainerFiles {
+        /// A name or an id.
+        container: String,
+        /// An absolute path inside it; `/` is its root.
+        path: String,
+        /// At most this many entries; absent is [`crate::files::LIST_MOST`], and more than it is that.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        most: Option<u32>,
+        /// Wake the VM if it sleeps, rather than refuse.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        wake: bool,
+    },
+    /// Part of a regular file in a container, found as `container.files` finds a path (a link at its end is
+    /// followed, inside the container). Answers [`Answer::Chunk`]; `invalid` for anything but a regular file. Wakes
+    /// nothing unless `wake`, as `container.files`. Added to protocol 1, as `container.files`.
+    #[serde(rename = "container.read")]
+    ContainerRead {
+        /// A name or an id.
+        container: String,
+        /// An absolute path inside it.
+        path: String,
+        /// Where to start, in bytes.
+        #[serde(default, skip_serializing_if = "is_zero")]
+        offset: u64,
+        /// How many bytes; more than [`crate::files::READ_MOST`] is that.
+        length: u32,
+        /// Wake the VM if it sleeps, rather than refuse.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        wake: bool,
     },
     /// Runs a command in a running container. Answers a [`StreamTicket`] for its input and output; a
     /// [`EventKind::ExecExited`] says how it ended.
@@ -341,4 +379,13 @@ pub enum Answer {
     Stream(StreamTicket),
     /// What `disk.reclaim` removed.
     Reclaimed(DiskReclaimView),
+    /// A directory of a container (`container.files`).
+    Files(DirListing),
+    /// Part of a file of a container (`container.read`).
+    Chunk(FileChunk),
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)] // WHY: serde's skip_serializing_if passes a reference
+fn is_zero(n: &u64) -> bool {
+    *n == 0
 }

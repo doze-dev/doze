@@ -28,6 +28,9 @@ impl ContainersView {
         let Some(name) = self.open.clone() else {
             return;
         };
+        if self.tab == super::PageTab::Files {
+            self.files_fetch(cx);
+        }
         if self.log.as_ref().is_some_and(|(n, _)| *n == name) {
             return;
         }
