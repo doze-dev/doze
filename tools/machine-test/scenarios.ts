@@ -1,6 +1,6 @@
 // The scenarios (numbered as the plan has them; see run.ts for the order and the cleanup).
 
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   Abort,
@@ -259,7 +259,9 @@ async function keepZone(c: Ctx): Promise<void> {
   const keep = c.os === "mac" ? MAC_KEEP : LINUX_KEEP;
   c.zone.existed = keep.filter((f) => existsSync(f));
   if (c.zone.existed.length) {
-    const r = await root(c, ["tar", "-cpf", c.zone.tar, "-C", "/", ...c.zone.existed.map((f) => f.slice(1))]);
+    // By their real paths: on macOS /etc is a link to /private/etc, and tar will not extract through a link.
+    const real = c.zone.existed.map((f) => realpathSync(f).slice(1));
+    const r = await root(c, ["tar", "-cpf", c.zone.tar, "-C", "/", ...real]);
     if (r && r.code !== 0) throw new Abort(`could not keep the zone's files: ${r.err.trim()}`);
   }
   say(`   · kept: ${c.zone.existed.join(", ") || "nothing (no zone was set up)"}`);
@@ -300,6 +302,15 @@ export async function zoneMac(c: Ctx): Promise<void> {
   });
 }
 
+/** Extracts the kept zone files; a failure is said, and the cleanup keeps the copy for the owner. */
+async function untar(c: Ctx): Promise<void> {
+  const r = await root(c, ["tar", "-xpf", c.zone.tar, "-C", "/"]);
+  if (r && r.code !== 0) {
+    c.zone.restoreFailed = true;
+    say(`   ✗ tar could not put the zone files back: ${r.err.trim()}`);
+  }
+}
+
 /** Puts the owner's zone back: the test's job stopped, the kept files restored, their job started again. */
 export async function restoreZone(c: Ctx): Promise<void> {
   if (!c.zone.installed) return;
@@ -307,7 +318,7 @@ export async function restoreZone(c: Ctx): Promise<void> {
   if (c.os === "mac") {
     for (const job of [MAC_JOB, MAC_FIXD_JOB]) await root(c, ["launchctl", "bootout", "system", job]);
     for (const f of MAC_KEEP.filter((f) => !c.zone.existed.includes(f))) await root(c, ["rm", "-f", f]);
-    if (c.zone.existed.length) await root(c, ["tar", "-xpf", c.zone.tar, "-C", "/"]);
+    if (c.zone.existed.length) await untar(c);
     for (const job of [MAC_JOB, MAC_FIXD_JOB]) {
       if (c.zone.existed.includes(job)) await root(c, ["launchctl", "bootstrap", "system", job]);
     }
@@ -318,7 +329,7 @@ export async function restoreZone(c: Ctx): Promise<void> {
       say(`   ✗ doze dns-setup --uninstall: ${(e as Error).message}; putting the kept files back anyway`);
     }
     for (const f of LINUX_KEEP.filter((f) => !c.zone.existed.includes(f))) await root(c, ["rm", "-rf", f]);
-    if (c.zone.existed.length) await root(c, ["tar", "-xpf", c.zone.tar, "-C", "/"]);
+    if (c.zone.existed.length) await untar(c);
     await root(c, ["systemctl", "daemon-reload"]);
     for (const u of ["doze-names.service", "doze-netd.service"]) {
       if (c.zone.existed.includes(`/etc/systemd/system/${u}`)) {

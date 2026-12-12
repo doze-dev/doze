@@ -31,7 +31,7 @@ export type Ctx = {
   /** When scenario 1's `doze trust` finished (performance.now()): scenario 2 times the new route from it. */
   trustedAt: number | null;
   /** --with-zone: the owner's zone files, kept (a tar under work) and which of them existed. */
-  zone: { tar: string; existed: string[]; installed: boolean };
+  zone: { tar: string; existed: string[]; installed: boolean; restoreFailed: boolean };
 };
 
 export class Abort extends Error {}

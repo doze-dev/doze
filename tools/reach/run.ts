@@ -7,7 +7,7 @@
 //
 // --where mac runs against a stack that is already up. It only connects: it changes no file and starts nothing, and
 // wakes what it touches as any client does. --with-engine adds the checks that run a container on this machine's
-// engine (doze containers run, docker --context doze build); they leave nothing behind.
+// engine (doze containers run, docker build on the engine's socket); they leave nothing behind.
 //
 // Each check ends as pass, fail, gap (a gap the note lists, still open), fixed (a listed gap that now works: change
 // the note's row), or skipped (a program it needs is not on PATH). The run exits 1 if any check failed, else 0.

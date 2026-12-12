@@ -56,6 +56,31 @@ still skips them, by the owner's call of 2026-12-10 (their `if:` in ci.yml, and 
 | `windows-kafka` (5 groups, since 2026-11-29) | doze Kafka's tests on Windows: storage and its crash tests, wire/auth/registry, broker, server/console, the module | kafka | new | added with #197, whose trial found the broker could neither start nor be stopped cleanly on Windows |
 | `app` | the desktop app's macOS build and size | app session | 0 of 4 | |
 
+## Before a networking change is queued: the real Mac (reachability note, step 10)
+
+CI cannot run the parts that need root and a real Mac: netd, the zone, the engine's VM. A pull request that changes
+`crates/doze-names` (netd, the table, the setup), the daemon's front (`front.rs`, `front_udp.rs`), or the engine's
+rules is marked "[needs Mac run]" and is not queued until the owner has run, on the Mac, from its checkout:
+
+```sh
+./scripts/names-e2e-darwin.sh        # netd end to end, TCP and UDP, for a throwaway home (one sudo)
+just machine-test --with-zone        # setup, trust, the zone, the doctor's repair; what it changes is put back
+just reach --where mac --stack ../doze-examples/shop --with-engine   # the suite's Mac slice against a real stack
+```
+
+and the pull request lists what each printed. The suite reports a gap that now passes as "fixed", so its rows in
+`docs/port/names/reachability.md` are updated in the same pull request.
+
+**The machine test on macOS cannot pass today (found 2026-12-12).** `doze trust` heals the zone with the rest (one
+password heals everything), so for the test's private home it plans the zone's setup: the network daemon's job and
+copy, the repair helper, `/etc/resolver/doze`. Scenario 1 runs before the zone step, and the scanner refuses that
+script, rightly, since it would write over the owner's zone. Installing the test zone first does not help: the test
+home's network daemon then answers the test domain, so it no longer resolves to 127.0.0.1 with the front door on its
+private port, and scenarios 2 and 5 fail. Until the test is redesigned for a healing `doze trust`, its macOS run proves
+nothing, and `names-e2e-darwin.sh` (netd as root, real packets) and the reach suite are the Mac evidence for a change
+to netd or the front. A change to trust, the CA or the routes still needs the machine test, so that one waits on the
+redesign.
+
 ## Fixed in main-green-2 (2026-11-15)
 
 | failure | root cause | fix | caused by |

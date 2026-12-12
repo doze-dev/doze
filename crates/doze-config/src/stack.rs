@@ -83,6 +83,7 @@ pub fn service(i: &Instance, w: &Wiring<'_>, names: &BTreeSet<&str>) -> Service 
         Spec::Command(c) if i.kind() == Kind::Task => (Service::task(&i.name, task(c)), c.sleep),
         Spec::Command(c) => {
             let mut spec = process(c, i.port);
+            spec.udp_only = i.protocol == crate::model::Transport::Udp;
             spec.download = download(c, w.fetch.as_ref());
             let mut s = Service::process(&i.name, spec);
             if !c.watch.is_empty() {
@@ -224,6 +225,7 @@ fn process(c: &Command, port: u16) -> ProcessSpec {
         stop: steps(&c.stop),
         service: c.service,
         download: None,
+        udp_only: false,
     }
 }
 

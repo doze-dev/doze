@@ -68,6 +68,27 @@ fn a_fronted_app_listens_on_its_private_port_and_a_direct_one_on_its_own() {
     let _ = std::fs::remove_dir_all(&d);
 }
 
+/// A UDP-only app is told `$PORT` as any fronted app is, but nothing accepts a TCP connection to check: ready once it
+/// runs, unless its block says how; one that carries both keeps the TCP check.
+#[test]
+fn a_udp_only_app_is_ready_when_it_runs() {
+    let d = tmp("udp");
+    let mut udp = ProcessSpec::new(["x"], &d).port(8125);
+    udp.udp_only = true;
+    let p = udp.planned(&ctx(&d), Some(45001)).unwrap();
+    assert_eq!(p.endpoint.backend, "127.0.0.1:45001");
+    let proc0 = p.plan.processes.first().cloned().unwrap();
+    assert_eq!(proc0.ready, None);
+    assert_eq!(proc0.env.get("PORT").map(String::as_str), Some("45001"));
+    let checked = udp.ready(Probe::Log("listening".into()));
+    let p = checked.planned(&ctx(&d), Some(45001)).unwrap();
+    assert_eq!(
+        p.plan.processes.first().unwrap().ready,
+        Some(Ready::LogLine("listening".into()))
+    );
+    let _ = std::fs::remove_dir_all(&d);
+}
+
 #[test]
 fn checks_translate_with_the_port() {
     let d = tmp("ready");
