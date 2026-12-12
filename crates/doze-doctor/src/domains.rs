@@ -11,7 +11,7 @@ use doze_names::Registry;
 use doze_names::ca::{Ca, ca_dir};
 use doze_names::routes::Routes;
 use doze_names::setup::trust::{TrustRequest, trust_status};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 /// Where a stack's list of domains was read from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -84,11 +84,16 @@ impl Authority {
 /// The request that sets the stack's domains up: its routes, the authority when there is one, and the stale routes
 /// removed in the same prompt.
 pub fn request(home: &Path, stack: &StackDomains, ca: Option<Ca>) -> TrustRequest {
+    request_with(&Routes::open(home), stack, ca)
+}
+
+/// [`request`], given the routes record: the routes it prunes are the ones doze-names calls left behind.
+pub fn request_with(routes: &Routes, stack: &StackDomains, ca: Option<Ca>) -> TrustRequest {
     TrustRequest {
         domains: stack.domains.clone(),
         ca,
-        prune: Routes::open(home).stale(),
-        home: Some(PathBuf::from(home)),
+        prune: routes.stale(),
+        home: Some(routes.home().to_path_buf()),
     }
 }
 

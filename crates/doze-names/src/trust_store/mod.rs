@@ -279,6 +279,10 @@ pub(crate) fn output(program: &str, args: &[&str]) -> Option<String> {
         .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
+/// Whether a route file's text points at this zone's resolver: doze's route, where a route is a file.
+#[cfg(feature = "serve")]
+pub(crate) use mac::points_here;
+
 #[cfg(feature = "setup")]
 pub(crate) use linux::ca_bundle_path as linux_ca_bundle_path;
 #[cfg(feature = "setup")]

@@ -35,6 +35,9 @@ doze-projects = { path = "../doze-projects" }
 doze-map = { path = "../doze-map" }
 # `pid` liveness of another doze program's names (`library::others`), read-only.
 doze-os = { path = "../doze-os" }
+# Which routes and whether the authority are left behind (`settings::leftovers`): doze-names' one answer, read only.
+# Already in the app through doze-cli.
+doze-names = { path = "../doze-names" }
 regex = "1"
 # The pages' view models serialize to the Go app's view JSON, which is how the goldens compare them; and the CLI's
 # `--json` envelopes (`doze status`, `doze doctor`) are read with them.
@@ -48,4 +51,6 @@ doze-containers-client = { path = "../doze-containers-client", features = ["test
 # The words a dry run marks the person's part with (`settings::cli::AS_YOU_MARK`), checked against the source.
 doze-names = { path = "../doze-names", features = ["setup"] }
 doze-control = { path = "../doze-control", features = ["test-support"] }
+# Doctor and `doze trust` read the same leftovers verdict as Settings › Left behind (settings/leftovers/table_tests.rs).
+doze-doctor = { path = "../doze-doctor" }
 tempfile = "3"

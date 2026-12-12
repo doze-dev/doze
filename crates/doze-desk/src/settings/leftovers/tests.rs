@@ -32,11 +32,7 @@ fn world() -> World {
     let rec = serde_json::json!({"stale.test": ["/nowhere"], "elsewhere.test": ["/nowhere"]});
     std::fs::write(h.join("routes.json"), rec.to_string()).unwrap();
     let resolver = tempfile::tempdir().unwrap();
-    std::fs::write(
-        resolver.path().join("stale.test"),
-        "nameserver 127.0.0.1\nport 5323\n",
-    )
-    .unwrap();
+    std::fs::write(resolver.path().join("stale.test"), ours()).unwrap();
     std::fs::write(
         resolver.path().join("elsewhere.test"),
         "nameserver 10.0.0.1\n",
@@ -49,11 +45,40 @@ fn world() -> World {
     }
 }
 
+/// A route file as doze writes one: to this zone's resolver, on its port.
+pub(super) fn ours() -> String {
+    let addr = doze_names::resolver_addr();
+    let port = addr.rsplit_once(':').map_or("53", |(_, p)| p).to_owned();
+    format!("nameserver 127.0.0.1\nport {port}\n")
+}
+
+/// The record under a test home, its route files in a folder of its own.
+pub(super) fn routes_of(
+    home: &std::path::Path,
+    resolver: &std::path::Path,
+) -> doze_names::routes::Routes {
+    doze_names::routes::Routes::with_resolver_dir(home, resolver)
+}
+
+/// Whether the record still lists a domain.
+fn recorded(home: &std::path::Path, d: &str) -> bool {
+    doze_names::routes::Routes::open(home)
+        .recorded()
+        .iter()
+        .any(|x| x == d)
+}
+
+/// The machine with the `.doze` names off, so an authority no project needs is left behind.
 fn look(w: &World, trusted: bool) -> Machine {
+    look_zone(w, trusted, false)
+}
+
+fn look_zone(w: &World, trusted: bool, zone_on: bool) -> Machine {
     let mut st = StackView::new(crate::StackKey::new(w.home.join("projects/shop")));
     st.dir = "/work/shop".into();
     st.instances = Arc::new(Vec::new());
-    let mut m = gather_with(&w.home, &[st], PS, w.resolver.path(), &|_| trusted);
+    let routes = routes_of(&w.home, w.resolver.path());
+    let mut m = gather_with(&[st], PS, &routes, zone_on, &|_| trusted);
     m.admin = true;
     m
 }
@@ -141,7 +166,7 @@ fn clean_up_leaves_data_and_asks_once_for_the_routes() {
         !hands.asked.iter().any(|a| a.contains("projects/old")),
         "data is never cleaned up"
     );
-    assert!(!read_routes(&w.home).contains_key("stale.test"));
+    assert!(!recorded(&w.home, "stale.test"));
 }
 
 #[test]
@@ -166,7 +191,7 @@ fn one_at_a_time_and_only_while_it_is_still_left_behind() {
     };
     let done = clear("route:stale.test", &m, &mut no);
     assert_eq!(done.said, "cancelled; nothing was removed");
-    assert!(read_routes(&w.home).contains_key("stale.test"));
+    assert!(recorded(&w.home, "stale.test"));
 }
 
 #[test]
@@ -218,8 +243,7 @@ fn a_shown_clean_up_touches_only_what_it_showed() {
 #[test]
 fn the_names_authority_is_never_left_behind() {
     let w = world();
-    let mut m = look(&w, true);
-    m.names_https = true;
+    let m = look_zone(&w, true, true);
     assert!(
         !find(&m).iter().any(|l| l.kind == "authority"),
         "{:?}",

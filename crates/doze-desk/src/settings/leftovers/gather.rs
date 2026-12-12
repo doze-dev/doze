@@ -1,9 +1,12 @@
 //! The look at the machine: only reads. `ps` for this person's processes, the home's state folders and their sizes,
-//! the routes record beside `/etc/resolver`, and whether this machine trusts doze's authority (`security
-//! verify-cert`, which asks the keychain and changes nothing).
+//! doze-names' word on which routes and whether the authority are left behind ([`doze_names::leftovers`], the one
+//! owner of what doze still needs), and whether this machine trusts doze's authority (`security verify-cert`, which
+//! asks the keychain and changes nothing).
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+
+use doze_names::routes::Routes;
 
 use super::{Authority, Machine, Proc, StateDir};
 use crate::view::StackView;
@@ -18,21 +21,23 @@ pub fn gather(home: &Path, stacks: &[StackView], admin: bool) -> Machine {
         .and_then(|o| String::from_utf8(o.stdout).ok())
         .unwrap_or_default();
     let user_home = std::env::var("HOME").ok().filter(|h| !h.is_empty());
-    let mut m = gather_with(home, stacks, &ps, Path::new("/etc/resolver"), &trusted);
+    let routes = Routes::open(home);
+    let mut m = gather_with(stacks, &ps, &routes, !doze_names::disabled(), &trusted);
     m.admin = admin;
-    m.names_https = !crate::library::zone_off();
     m.user_home = user_home;
     m
 }
 
-/// Looks, given what `ps` printed, where the routes live, and how to ask whether a root is trusted.
+/// Looks, given what `ps` printed, the routes record (whose home is looked at), whether the `.doze` zone is on, and
+/// how to ask whether a root is trusted.
 pub fn gather_with(
-    home: &Path,
     stacks: &[StackView],
     ps: &str,
-    resolver: &Path,
+    routes: &Routes,
+    zone_on: bool,
     is_trusted: &dyn Fn(&Path) -> bool,
 ) -> Machine {
+    let home = routes.home();
     let known = stacks
         .iter()
         .filter(|s| !s.dir.is_empty())
@@ -49,27 +54,19 @@ pub fn gather_with(
             p
         })
         .collect();
-    let records = super::read_routes(home);
-    let routes = records
-        .iter()
-        .filter(|(d, dirs)| !declared(dirs) && routed(resolver, d))
-        .map(|(d, _)| d.clone())
-        .collect();
-    let ca = home.join("ca");
-    let authority = ca.join("root.crt").is_file().then(|| Authority {
-        trusted: is_trusted(&ca.join("root.crt")),
-        used: records.values().any(|dirs| declared(dirs)),
-        dir: ca,
+    let left = doze_names::leftovers::of(routes, zone_on);
+    let authority = left.authority.map(|dir| Authority {
+        trusted: is_trusted(&dir.join("root.crt")),
+        dir,
     });
     Machine {
         home: PathBuf::from(canon(home)),
         known,
         procs,
         dirs: state_dirs(home),
-        routes,
+        routes: left.routes,
         authority,
         admin: false,
-        names_https: false,
         user_home: None,
     }
 }
@@ -116,17 +113,6 @@ fn du(dir: &Path) -> u64 {
             _ => 0,
         })
         .sum()
-}
-
-/// One of the folders still has a doze.hcl: a claimant that may still mean it (Go `declared`).
-fn declared(dirs: &[String]) -> bool {
-    dirs.iter().any(|d| Path::new(d).join("doze.hcl").is_file())
-}
-
-/// The domain's resolver file is doze's: it sends the domain to the local resolver.
-fn routed(resolver: &Path, domain: &str) -> bool {
-    std::fs::read_to_string(resolver.join(domain))
-        .is_ok_and(|t| t.lines().any(|l| l.trim() == "nameserver 127.0.0.1"))
 }
 
 /// Whether this Mac trusts the root as an anchor (Go `rootTrusted`). Elsewhere doze trusts nothing in a store the
