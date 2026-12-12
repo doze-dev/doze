@@ -13,4 +13,8 @@ pub enum Error {
     /// The daemon answered with an error, or the connection failed.
     #[error(transparent)]
     Control(#[from] doze_control::Error),
+    /// The daemon said done, and the containers engine says otherwise (a stack's container still awake after its
+    /// sleep or off): what to say, in doze-containers-view's words.
+    #[error("{0}")]
+    NotDone(String),
 }

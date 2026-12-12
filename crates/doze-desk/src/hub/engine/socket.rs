@@ -112,25 +112,7 @@ fn follow(weak: &Weak<Shared>, socket: &Path) -> bool {
     true
 }
 
-/// Whether the engine's daemon runs: it holds `daemon.lock` beside its socket for as long as it lives (the test
-/// the engine's own doctor makes). A shared lock that cannot be had means a daemon has it; one that can is let go
-/// at once, and a daemon starting at that instant tries again.
-pub(super) fn daemon_runs(socket: &Path) -> bool {
-    let Some(file) = socket
-        .parent()
-        .and_then(|run| std::fs::File::open(run.join("daemon.lock")).ok())
-    else {
-        return false;
-    };
-    match file.try_lock_shared() {
-        Ok(()) => {
-            let _ = file.unlock();
-            false
-        }
-        Err(std::fs::TryLockError::WouldBlock) => true,
-        Err(std::fs::TryLockError::Error(_)) => false,
-    }
-}
+pub(super) use doze_containers_client::daemon_runs;
 
 /// Follows the engine until the hub goes: dials, follows, and dials again after a wait that grows while nothing
 /// answers. The hub never starts the daemon: where launchd holds the engine's socket a `connect` would start
@@ -268,6 +250,25 @@ pub(super) fn ask(shared: &Shared, socket: &Path, op: Op) -> Result<(), String> 
         tell(shared);
     }
     Ok(())
+}
+
+/// The container `name` as the engine has it now, on a connection of its own; `None` when no daemon runs (one is
+/// never started for it), nothing answers, or it has none by that name.
+pub(super) fn inspect(
+    socket: &Path,
+    name: &str,
+) -> Option<doze_containers_client::control::ContainerView> {
+    if !daemon_runs(socket) {
+        return None;
+    }
+    let (who, version) = who();
+    let mut c = Client::connect_as(socket, who, version).ok()?;
+    match c.call(Op::ContainerInspect {
+        container: name.to_owned(),
+    }) {
+        Ok(Answer::Container(v)) => Some(*v),
+        _ => None,
+    }
 }
 
 /// The last `tail` lines `container` wrote, from the log the engine keeps (`container.logs` without follow: it

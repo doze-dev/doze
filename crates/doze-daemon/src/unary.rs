@@ -4,6 +4,7 @@
 //! goes to the blocking threads.
 
 use crate::Daemon;
+use crate::container::Asked;
 use crate::view::{self, go_duration};
 use doze_control::{Op, Response, Timestamp, fault};
 use doze_engine::{Cause, Error};
@@ -178,9 +179,21 @@ async fn up(d: &Daemon, name: &str) -> Result<(), Error> {
 async fn down(d: &Daemon, name: &str) -> Result<(), Error> {
     if name.is_empty() {
         d.engine().stop_all(Cause::Command).await;
+        for p in &d.inner.containers {
+            checked(d, &p.want().block, Asked::Sleep).await?;
+        }
         return Ok(());
     }
-    d.engine().stop(name, Cause::Command).await
+    d.engine().stop(name, Cause::Command).await?;
+    checked(d, name, Asked::Sleep).await
+}
+
+/// A container block's sleep or off, checked in the engine: the verb is done when the engine says so, not when the
+/// stack's own picture does (`crate::container::truth`).
+async fn checked(d: &Daemon, name: &str, asked: Asked) -> Result<(), Error> {
+    crate::container::after_verb(&d.inner.containers, name, asked)
+        .await
+        .map_err(Error::Failed)
 }
 
 async fn restart(d: &Daemon, name: &str) -> Result<(), Error> {
@@ -199,7 +212,11 @@ async fn off(d: &Daemon, name: &str, off: bool) -> Result<(), Error> {
     if name.is_empty() {
         return Err(Error::Failed("off and on need an instance name".into()));
     }
-    d.engine().set_off(name, off).await
+    d.engine().set_off(name, off).await?;
+    if off {
+        return checked(d, name, Asked::Off).await;
+    }
+    Ok(())
 }
 
 /// Go's `LogLines`: the last lines of one run (the latest when `run` is 0), as frames and as plain lines.

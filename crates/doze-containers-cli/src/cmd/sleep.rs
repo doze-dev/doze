@@ -56,8 +56,7 @@ fn sleep_one(
     }
     if let Some(r) = stack::route(&before, StackVerb::Sleep) {
         super::stacked::ask(host, &r, inv)?;
-        // As the engine keeps it now; what it was when the read fails.
-        let now = find(conn, &before.name, inv).unwrap_or(before);
+        let now = super::stacked::checked(conn, &r, before, inv)?;
         return Ok((acted(now, Did::Slept), Some(r)));
     }
     let op = Op::ContainerSleep {

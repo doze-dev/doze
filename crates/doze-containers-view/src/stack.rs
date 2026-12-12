@@ -195,6 +195,53 @@ impl Routed {
         .fix(self.cmd())
     }
 
+    /// Looked at again once its stack's daemon said it was done (`now`, as the engine has it then): why it is not,
+    /// when a sleep or an off left it awake. A daemon from before doze checked its verbs in the engine said done when
+    /// its own picture had the container asleep while the engine ran it; waking it there takes it up again, and the
+    /// sleep or off that follows is a real one. `None` when it is as asked, and for a wake or an on.
+    #[must_use]
+    pub fn not_done(&self, now: &ContainerView) -> Option<Problem> {
+        let awake = matches!(
+            now.phase,
+            ContainerPhase::Running | ContainerPhase::Waking | ContainerPhase::Dozing
+        );
+        let (did, fix) = match self.verb {
+            StackVerb::Sleep if awake => (
+                format!("put {} to sleep", self.name),
+                format!("doze wake {0} && doze sleep {0}", self.block),
+            ),
+            StackVerb::Off if awake => (
+                format!("turned {} off", self.name),
+                format!("doze on {0} && doze wake {0} && doze off {0}", self.block),
+            ),
+            _ => return None,
+        };
+        Some(
+            Problem::new(
+                codes::STACK_NOT_DONE,
+                format!("{} is still awake", self.name),
+            )
+            .note(format!(
+                "its stack {} said it {did}, but the containers engine still runs it: the stack's daemon and the \
+                 engine disagree about it",
+                self.stack
+            ))
+            .fix(format!("{fix}   (in {})", self.stack)),
+        )
+    }
+
+    /// [`Routed::not_done`] as the app says it: the sentence and its fix on one line.
+    #[must_use]
+    pub fn not_done_said(&self, now: &ContainerView) -> Option<String> {
+        let p = self.not_done(now)?;
+        let fix = p.fix.as_deref().unwrap_or_default();
+        let fix = fix.split("   (in ").next().unwrap_or(fix);
+        Some(format!(
+            "{}: its stack {} said it was done, but the containers engine still runs it. In {}'s folder: {fix}",
+            p.message, self.stack, self.stack
+        ))
+    }
+
     /// What the app says when doze is not running the stack: the sentence and its fix on one line.
     #[must_use]
     pub fn down_said(&self) -> String {

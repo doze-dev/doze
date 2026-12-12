@@ -1,0 +1,69 @@
+# A doze stack's daemon that says it put its container to sleep, or turned it off, while the engine still has it
+# awake is not believed: the engine is read again afterwards, and the sleep or off is refused as not done (DZ0715),
+# with the commands that take the container up again in its stack and then do it for real. Never "went to sleep".
+@ unix
+@ engine sleep-stack-awake
+@ daemon post
+@ now 2026-12-04T09:00:00Z
+@ tty
+@ no-json
+
+$ doze containers sleep post-mail
+exit 1
+stderr:
+| error[DZ0715]: post-mail is still awake
+|   its stack post said it put post-mail to sleep, but the containers engine still runs it: the stack's daemon and the engine disagree about it
+|   fix: doze wake mail && doze sleep mail   (in post)
+tty exit 1
+tty stderr:
+| ⟨1;31merror[DZ0715]:⟨0m ⟨1mpost-mail is still awake⟨0m
+|   its stack post said it put post-mail to sleep, but the containers engine still runs it: the stack's daemon and the engine disagree about it
+|   ⟨2mfix:⟨0m ⟨36mdoze wake mail && doze sleep mail   (in post)⟨0m
+tty spawned:
+| __refresh --latest
+
+$ doze containers sleep -o json post-mail
+exit 1
+stderr:
+| {
+|   "error": {
+|     "code": "failed",
+|     "exit": 1,
+|     "fix": "doze wake mail && doze sleep mail   (in post)",
+|     "id": "DZ0715",
+|     "message": "post-mail is still awake",
+|     "notes": [
+|       "its stack post said it put post-mail to sleep, but the containers engine still runs it: the stack's daemon and the engine disagree about it"
+|     ]
+|   },
+|   "kind": "Error",
+|   "schema": "doze/v2"
+| }
+tty exit 1
+tty stderr:
+| {
+|   "error": {
+|     "code": "failed",
+|     "exit": 1,
+|     "fix": "doze wake mail && doze sleep mail   (in post)",
+|     "id": "DZ0715",
+|     "message": "post-mail is still awake",
+|     "notes": [
+|       "its stack post said it put post-mail to sleep, but the containers engine still runs it: the stack's daemon and the engine disagree about it"
+|     ]
+|   },
+|   "kind": "Error",
+|   "schema": "doze/v2"
+| }
+
+$ doze containers stop post-mail
+exit 1
+stderr:
+| error[DZ0715]: post-mail is still awake
+|   its stack post said it turned post-mail off, but the containers engine still runs it: the stack's daemon and the engine disagree about it
+|   fix: doze on mail && doze wake mail && doze off mail   (in post)
+tty exit 1
+tty stderr:
+| ⟨1;31merror[DZ0715]:⟨0m ⟨1mpost-mail is still awake⟨0m
+|   its stack post said it turned post-mail off, but the containers engine still runs it: the stack's daemon and the engine disagree about it
+|   ⟨2mfix:⟨0m ⟨36mdoze on mail && doze wake mail && doze off mail   (in post)⟨0m

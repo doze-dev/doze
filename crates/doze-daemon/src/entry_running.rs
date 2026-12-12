@@ -54,19 +54,32 @@ pub(super) fn watch(
     )
 }
 
+/// The stack's containers made ready in the background, and followed while the daemon runs: those its stack takes out
+/// of the run stopped, and its picture of each held to the engine's (`crate::container::truth`).
+pub(super) fn start_containers(
+    engine: &doze_engine::Engine,
+    containers: &[Arc<crate::container::ContainerPlanner>],
+) -> [Option<tokio::task::JoinHandle<()>>; 2] {
+    crate::container::prepare_all(containers);
+    [
+        crate::container::keep_off_stopped(engine, containers),
+        crate::container::follow_engine(engine, containers),
+    ]
+}
+
 /// After the engine's shutdown: no instance is taken out of the run any more, and every container the engine still has
-/// asleep is stopped, since no front door is left to wake it (`crate::container`'s settle table); so is every container
-/// a module instance started on the built-in engine.
+/// up is stopped, since no front door is left to wake it (`crate::container`'s settle table); so is every container a
+/// module instance started on the built-in engine.
 pub(super) async fn settle_containers(
-    watching: Option<tokio::task::JoinHandle<()>>,
+    watching: [Option<tokio::task::JoinHandle<()>>; 2],
     containers: &[Arc<crate::container::ContainerPlanner>],
     d: &crate::Daemon,
     owned: tokio::task::JoinHandle<()>,
 ) {
-    if let Some(w) = watching {
+    for w in watching.into_iter().flatten() {
         w.abort();
     }
-    crate::container::stop_all_asleep(containers).await;
+    crate::container::stop_all_left(containers).await;
     crate::container::for_modules::stop_all(d, owned).await;
 }
 

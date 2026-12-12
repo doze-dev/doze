@@ -3,7 +3,7 @@
 //! says, and each is asked twice: the second time changes nothing.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
-use super::engine::stop_asleep;
+use super::engine::stop_if_up;
 use super::run::sleep_it;
 use doze_containers_client::fake::FakeEngine;
 use std::path::PathBuf;
@@ -96,14 +96,15 @@ fn a_stopped_process_puts_its_container_to_sleep() {
     );
 }
 
-/// The daemon's end (or an instance taken out of the run): only a sleeper is stopped; asked again, nothing more.
+/// The daemon's end (or an instance taken out of the run): one up, asleep or awake, is stopped (awake with no process
+/// of the stack's, it was woken behind its back); asked again, nothing more.
 #[test]
-fn only_a_sleeper_is_stopped_and_only_once() {
+fn one_up_is_stopped_and_only_once() {
     let table = [
         ("asleep", true),
-        ("running", false),
-        ("waking", false),
-        ("dozing", false),
+        ("running", true),
+        ("waking", true),
+        ("dozing", true),
         ("exited", false),
         ("created", false),
     ];
@@ -121,8 +122,8 @@ fn only_a_sleeper_is_stopped_and_only_once() {
             vec![first, again]
         };
         let fake = engine(&s, &lines);
-        stop_asleep(fake.socket(), NAME).unwrap();
-        stop_asleep(fake.socket(), NAME).unwrap();
+        stop_if_up(fake.socket(), NAME).unwrap();
+        stop_if_up(fake.socket(), NAME).unwrap();
         let mut want = vec!["container.inspect"];
         if stops {
             want.push("container.stop");
@@ -133,6 +134,6 @@ fn only_a_sleeper_is_stopped_and_only_once() {
     let s = Scratch::new("stop-gone");
     let gone = answer("container.inspect", &err("not-found", "no such container"));
     let fake = engine(&s, &[gone]);
-    stop_asleep(fake.socket(), NAME).unwrap();
+    stop_if_up(fake.socket(), NAME).unwrap();
     assert_eq!(fake.ops(), ["container.inspect"]);
 }

@@ -5,6 +5,7 @@
 //!   from `doze-containers-proto` (one set of wire types, held to the protocol's golden tests there).
 //! - [`Client`] (Unix): one blocking connection; the hello and its protocol check ([`ConnectError`]), unary
 //!   requests, streams (`events {since}`, `stats`, a pull), and the byte streams that tickets stand for.
+//! - [`daemon_runs`]: whether the engine's daemon runs, asked without starting it.
 //! - [`dirs`]: where the engine keeps things under Doze's home, computed the same way on both sides.
 //!
 //! What it costs a program that links it is measured in `docs/port/weight/2026-12-07-containers-c0.md`. Its
@@ -14,6 +15,7 @@ pub mod dirs;
 mod error;
 pub mod front_door;
 pub mod launchd;
+mod running;
 pub mod uninstalled;
 
 #[cfg(unix)]
@@ -27,6 +29,7 @@ mod polled;
 pub use client::Client;
 pub use doze_containers_proto::{CONTROL_PROTO, ErrorCode, Fault, StreamTicket, control, wire};
 pub use error::ConnectError;
+pub use running::daemon_runs;
 
 /// The control socket in a run directory.
 #[must_use]

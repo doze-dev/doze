@@ -145,6 +145,8 @@ pub mod codes {
     pub const ENGINE_NO_SUCH: Code = Code::new("DZ0713", Exit::NotFound);
     /// Containers are awake and the command would stop them.
     pub const CONTAINERS_RUNNING: Code = Code::new("DZ0714", Exit::NeedsConfirmation);
+    /// A doze stack's daemon said it put its container to sleep or turned it off, and the engine still has it awake.
+    pub const STACK_NOT_DONE: Code = Code::new("DZ0715", Exit::Failed);
 }
 
 /// One problem, in the reader's words.
