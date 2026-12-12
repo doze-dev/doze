@@ -85,12 +85,11 @@ pub(crate) fn snapshot(
         .collect()
 }
 
-/// A container block's view said from the engine's phase `seen` (`truth::shown`); one turned off stays `disabled`.
+/// A container block's view said from the engine's phase `seen` (`truth::shown`); its intents (`disabled`, `paused`)
+/// travel beside it, as every instance's do.
 pub(crate) fn followed(v: &mut InstanceView, i: &Instance, seen: crate::container::Seen) {
     v.container = seen.word().into();
-    if v.state != "disabled" {
-        v.state = crate::container::truth::shown(i.state, seen).into();
-    }
+    v.state = crate::container::truth::shown(i.state, seen).into();
 }
 
 /// One instance.

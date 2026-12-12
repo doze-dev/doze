@@ -247,7 +247,7 @@ fn every_surface_says_the_same_after_every_action() {
     }
 }
 
-/// The view carries the phase it was said from, and one turned off stays disabled whatever the engine says.
+/// The view carries the phase it was said from; one turned off says the engine's phase, its off beside it.
 #[test]
 fn the_view_says_the_engines_phase() {
     let i = doze_engine::Instance {
@@ -265,13 +265,13 @@ fn the_view_says_the_engines_phase() {
         ("active", "awake")
     );
     let mut off = doze_control::InstanceView {
-        state: "disabled".into(),
+        disabled: true,
         ..Default::default()
     };
-    crate::view::followed(&mut off, &i, Seen::Asleep);
+    crate::view::followed(&mut off, &i, Seen::Stopped);
     assert_eq!(
-        (off.state.as_str(), off.container.as_str()),
-        ("disabled", "asleep")
+        (off.state.as_str(), off.container.as_str(), off.disabled),
+        ("reaped", "stopped", true)
     );
 }
 
