@@ -211,3 +211,7 @@ fn the_door_keys_open_each_door_and_the_containers_door_keeps_its_own_keys(
     vcx.run_until_parked();
     assert_eq!(at(&root, vcx).1, Door::Stacks);
 }
+
+/// A container's Shell tab.
+#[path = "ct_shell_tests.rs"]
+mod shell_tab;

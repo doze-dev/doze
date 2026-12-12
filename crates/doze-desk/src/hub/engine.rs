@@ -19,6 +19,7 @@ use crate::stack::lock;
 use doze_projects::StackKey;
 
 mod browse;
+mod shell;
 #[cfg(unix)]
 mod socket;
 

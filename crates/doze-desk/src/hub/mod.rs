@@ -89,11 +89,25 @@ struct Shared {
     inner: Mutex<Inner>,
     /// The containers engine as last heard (`hub::engine`).
     engine: Mutex<crate::containers::EngineState>,
+    /// The shells open in containers, by their stream ticket: what to do with the engine's word of how each ended.
+    #[cfg_attr(not(unix), allow(dead_code))]
+    // WHY: only the engine's socket, unix only, carries shells
+    shells: Mutex<Shells>,
     input: Sender<Input>,
     updates: Receiver<Batch>,
     /// Closed when the hub goes, which ends the discovery thread.
     _alive: Sender<()>,
     alive: Receiver<()>,
+}
+
+/// What to do with the engine's word of how each open shell ended, by its stream ticket.
+#[derive(Default)]
+struct Shells(HashMap<String, Box<dyn FnOnce(i32) + Send>>);
+
+impl std::fmt::Debug for Shells {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_set().entries(self.0.keys()).finish()
+    }
 }
 
 #[derive(Debug, Default)]
@@ -129,6 +143,7 @@ impl Hub {
                 o,
                 inner: Mutex::new(Inner::default()),
                 engine: Mutex::new(crate::containers::EngineState::default()),
+                shells: Mutex::new(Shells::default()),
                 input,
                 updates,
                 _alive: alive_tx,

@@ -22,6 +22,7 @@ mod parts;
 pub(crate) mod routed;
 pub(crate) mod row_menu;
 mod shelf;
+mod shell;
 mod undo;
 mod why;
 
@@ -60,7 +61,7 @@ pub(crate) enum PageTab {
     Logs,
     /// Its folders and files, read from the container itself; view-only.
     Files,
-    /// What to type in a terminal: the app has no terminal of its own.
+    /// A terminal into the container (one session while its page is open).
     Shell,
     /// The engine's view of it, whole.
     Inspect,
@@ -85,8 +86,7 @@ impl PageTab {
         }
     }
 
-    /// The tab a shot names (`--tab logs`).
-    #[cfg(feature = "capture")]
+    /// The tab a shot or the bench names (`--tab logs`).
     pub(crate) fn parse(s: &str) -> Option<PageTab> {
         PageTab::ALL
             .into_iter()
@@ -131,6 +131,8 @@ pub(crate) struct ContainersView {
     pub(crate) logs: logs::LogPane,
     /// The Files tab: whose files, the folder shown, the file picked.
     pub(crate) files: files::FilesPane,
+    /// The Shell tab: its session, its screen.
+    pub(crate) shell: shell::ShellPane,
     /// The open container's live charts (`doze_desk::containers::live`), and whose secrets are shown.
     pub(crate) charts: Vec<(&'static str, doze_desk::page::parts::Chart)>,
     pub(crate) revealed: Option<String>,
@@ -175,6 +177,7 @@ impl ContainersView {
             pending: None,
             logs: logs::LogPane::default(),
             files: files::FilesPane::default(),
+            shell: shell::ShellPane::default(),
             charts: Vec::new(),
             revealed: None,
             arranged: (None, Sort::default()),
@@ -249,6 +252,7 @@ impl ContainersView {
             self.side = side;
             cx.notify();
         }
+        self.shell_follow(cx);
     }
 
     /// The tab was opened: a hint to the engine that it may be needed soon (the one thing that may wake it), and
@@ -282,6 +286,8 @@ impl ContainersView {
 
     pub(crate) fn set_tab(&mut self, tab: PageTab, cx: &mut Context<Self>) {
         self.tab = tab;
+        self.shell.focus_next = tab == PageTab::Shell;
+        self.shell_follow(cx);
         self.fetch(cx);
         cx.notify();
     }
@@ -314,12 +320,18 @@ impl ContainersView {
 
 impl Render for ContainersView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // On Logs and Files only the tab's card scrolls, never the page.
-        let logs_tab = matches!(self.tab, PageTab::Logs | PageTab::Files) && self.open.is_some();
+        // On Logs, Files and Shell only the tab's card scrolls, never the page.
+        let logs_tab = matches!(self.tab, PageTab::Logs | PageTab::Files | PageTab::Shell)
+            && self.open.is_some();
+        self.shell_focus(window, cx);
         if self.tab == PageTab::Logs && self.open.is_some() {
             self.ready_logs(window, cx);
         }
         let listing = matches!(self.shown, Shown::List(_)) && self.open.is_none();
+        // The shell's keys in the bar only while its terminal is drawn (it takes them then).
+        let shell_tab = self.tab == PageTab::Shell
+            && self.shell.session.shown(self.shell_room()).screen
+            && self.shell.focus.is_some();
         self.wide = window.viewport_size().width >= px(list::WIDE);
         let paged = match &self.shown {
             Shown::Page(p) if self.open.is_some() => Some((
@@ -377,7 +389,7 @@ impl Render for ContainersView {
                     )
                     .when(listing, |d| d.child(keys::keys(&t)))
                     .when_some(paged, |d, (sleeps, on)| {
-                        d.child(keys::page_keys(&t, sleeps, on))
+                        d.child(keys::page_keys(&t, sleeps, on, shell_tab))
                     }),
             )
     }

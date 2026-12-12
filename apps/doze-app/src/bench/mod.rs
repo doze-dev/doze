@@ -279,7 +279,14 @@ async fn open(
         w.refresh();
     });
     let _ = h.update(cx, |root, window, cx| {
-        stage::go(root, hub, w.screen, w.select.as_deref(), window, cx);
+        stage::go(
+            root,
+            hub,
+            w.screen,
+            (w.select.as_deref(), w.tab.as_deref()),
+            window,
+            cx,
+        );
         if let (Some(tab), Some(v)) = (&w.tab, root.inside_instance()) {
             v.update(cx, |v, cx| v.set_tab(tab, window, cx));
         }

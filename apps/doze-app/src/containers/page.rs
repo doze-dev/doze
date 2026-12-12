@@ -1,14 +1,14 @@
 //! Storyboard app-07: one container's page in a service page's skeleton: the way back (Containers › its group › it),
 //! the head (name, state, the verbs the engine has), its line, the tabs, then the tab (the Overview is
-//! `overview`'s). The Shell tab is the commands to copy: the app has no terminal, and nothing here pretends to be one.
+//! `overview`'s). The Shell tab is a terminal into the container (`shell`).
 
 use doze_containers_view::page::Verb;
 use doze_desk::containers::{Ask, ContainerPage};
 use gpui::{AnyElement, Context, IntoElement, SharedString, div, prelude::*, px};
 
 use super::{ContainersView, PageTab};
-use crate::instance::ui::{card, copy_link, heading, pill};
-use crate::kit::{Btn, btn_led, chip_of, dot_tone, flip_copied, mono, s, says_copied};
+use crate::instance::ui::{card, heading, pill};
+use crate::kit::{Btn, btn_led, chip_of, dot_tone, mono, s};
 use crate::theme::{Tokens, ty};
 
 /// One of the head's buttons. Wake is the primary one of a sleeping container; Sleep now carries the moon the stacks'
@@ -120,41 +120,6 @@ fn tabs(t: &Tokens, on: PageTab, cx: &mut Context<ContainersView>) -> impl IntoE
         }))
 }
 
-fn shell(t: &Tokens, p: &ContainerPage, cx: &mut Context<ContainersView>) -> gpui::Div {
-    let mut c = card(t).child(heading(
-        t,
-        "Shell",
-        Some("in your terminal: the app has no terminal of its own"),
-    ));
-    for (i, cmd) in p.page.shell.iter().enumerate() {
-        let id = format!("ct-shell-{i}");
-        let copied = says_copied(&id, cx);
-        let (line, weak) = (cmd.line.clone(), cx.entity().downgrade());
-        c = c
-            .child(div().text_size(px(ty::SM_UP)).child(s(&cmd.says)))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(12.))
-                    .child(mono(cmd.line.clone(), ty::SM_UP, t.bright).flex_1())
-                    .child(
-                        copy_link(
-                            t,
-                            SharedString::from(id.clone()),
-                            if copied { "Copied" } else { "Copy" },
-                        )
-                        .on_click(move |_, _, cx| {
-                            crate::outward::copy(cx, &line);
-                            let id = id.clone();
-                            let _ = weak.update(cx, |_, cx| flip_copied(id, cx));
-                        }),
-                    ),
-            );
-    }
-    c
-}
-
 fn inspect(t: &Tokens, v: &ContainersView, name: &str) -> gpui::Div {
     let text = v
         .state
@@ -210,17 +175,18 @@ pub(super) fn page(
             .child(super::overview::overview(t, v, p, cx)),
         PageTab::Logs => super::logs::tab(t, v, &name, cx),
         PageTab::Files => super::files::tab(t, v, cx),
-        PageTab::Shell => shell(t, p, cx),
+        PageTab::Shell => super::shell::tab(t, v, p, cx),
         PageTab::Inspect => inspect(t, v, &name),
     };
-    // On Logs and Files the page fills the height and keeps its head; the tab's card takes what is left.
+    // On Logs, Files and Shell the page fills the height and keeps its head; the tab's card takes what is left.
     div()
         .flex()
         .flex_col()
         .gap(px(14.))
-        .when(matches!(v.tab, PageTab::Logs | PageTab::Files), |d| {
-            d.flex_1().min_h_0()
-        })
+        .when(
+            matches!(v.tab, PageTab::Logs | PageTab::Files | PageTab::Shell),
+            |d| d.flex_1().min_h_0(),
+        )
         .child(crumbs(t, p, cx))
         .child(head.flex_none())
         .child(

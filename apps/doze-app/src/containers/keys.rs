@@ -297,7 +297,17 @@ pub(super) fn keys(t: &Tokens) -> impl IntoElement {
 
 /// The keys bar under a container's page: the way back, and its sleep when it is offered. A doze stack's that Turn on
 /// brings back (`turns_on`: off, or stopped) is not said to wake on a connection.
-pub(super) fn page_keys(t: &Tokens, sleeps: bool, turns_on: bool) -> impl IntoElement {
+pub(super) fn page_keys(t: &Tokens, sleeps: bool, turns_on: bool, shell: bool) -> impl IntoElement {
+    // On the Shell tab the terminal takes Escape and every bare key: only the ⌘ keys are the app's.
+    if shell {
+        let keys = [
+            (chip_of("Back"), "back"),
+            (chip_of("Copy"), "copy"),
+            (chip_of("Paste"), "paste"),
+            (chip_of("Clear"), "clear"),
+        ];
+        return keys_bar(t, &keys, "every other key goes to the shell");
+    }
     let mut keys = vec![(chip_of("Close"), "back")];
     if sleeps {
         keys.push((chip_of("Sleep now"), "sleep now"));

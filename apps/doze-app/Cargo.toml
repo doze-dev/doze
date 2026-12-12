@@ -45,6 +45,9 @@ doze-control = { path = "../../crates/doze-control" }
 # The stacks' daemons the app's CLI starts are this program too (`doze-app __daemon`, main.rs). In the tree already, through the CLI.
 doze-daemon = { path = "../../crates/doze-daemon" }
 doze-desk = { path = "../../crates/doze-desk" }
+# A container's Shell tab: the terminal's screen and keys (alacritty_terminal's grid; weighed in
+# docs/port/weight/2026-12-12-ct-shell.md).
+doze-term = { path = "../../crates/doze-term" }
 doze-display = { path = "../../crates/doze-display" }
 # The Containers tab draws the view's own models (a volume's row, the engine's stop question); in the tree through
 # doze-desk.
