@@ -1,57 +1,90 @@
-//! A container page's live tiles (the owner's addition 8): memory, CPU and processes from the meters sampled while
-//! a window shows, each with the peak seen since the page opened. A sleeping container shows its last figures and
-//! is never woken for them. The network tile says what it has received and sent since it started, when the engine
-//! counts (a container with no network of its own has none); it has no peak, since the figures only grow.
+//! A container page's live charts (owner, 2026-12-12): its memory, CPU and network over the last minute, from the
+//! meters the engine samples while a window shows (`stats`), each with its figure now, its peak over the minute
+//! and when each reading was taken, for the hover (`12% · 5s ago`). Nothing is read for them: the readings are
+//! kept as the samples go by ([`History`], in [`super::EngineState`]). A container that sleeps or stops is absent
+//! from the samples, so its charts are its last minute awake, said so; nothing here ever wakes it.
+//!
+//! The network is the engine's count of bytes in and out since the container started; the chart is its rate
+//! between two readings, so it needs two.
 
-use doze_containers_view::format::{bytes, traffic};
+use doze_containers_client::control::ContainerStatsView;
+use doze_containers_view::container::is_awake;
+use doze_containers_view::format::{bytes, span};
 
 use super::state::EngineState;
+use crate::page::parts::Chart;
 
-/// The peaks seen since a container's page opened.
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct Peaks {
-    /// Whose.
-    pub id: String,
-    /// The most memory seen, in bytes.
+/// How far back the charts go.
+pub const SPAN_MS: u64 = 60_000;
+/// The most readings kept for one container, whatever the sampling's pace.
+const KEEP: usize = 64;
+
+/// One sample of one container, when it was taken.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Reading {
+    /// When it was taken (milliseconds since the epoch).
+    pub at_ms: u64,
+    /// Its memory, bytes.
     pub memory: u64,
-    /// The most CPU seen, in percent of one CPU.
-    pub cpu: f64,
-    /// The most processes seen.
-    pub pids: u32,
+    /// Its CPU since the sample before, percent of one CPU; absent in its first sample.
+    pub cpu: Option<f64>,
+    /// Bytes received and sent since it started, when the engine counts them.
+    pub net: Option<(u64, u64)>,
 }
 
-impl Peaks {
-    /// Takes in the latest sample of the container `name`; a new container starts the peaks again.
-    pub fn observe(&mut self, e: &EngineState, name: &str) {
-        let Some(c) = e.containers.iter().find(|c| c.name == name) else {
+/// Each container's readings over the last minute it was sampled, oldest first, by its id.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct History {
+    by: Vec<(String, Vec<Reading>)>,
+}
+
+impl History {
+    /// Takes in the sample `s` taken at `at_ms`, dropping what is older than [`SPAN_MS`] before it (one reading
+    /// further back is kept, for the network's rate at the minute's start).
+    pub fn push(&mut self, s: &ContainerStatsView, at_ms: u64) {
+        let r = Reading {
+            at_ms,
+            memory: s.memory_bytes,
+            cpu: s.cpu_percent,
+            net: s.net_rx_bytes.zip(s.net_tx_bytes),
+        };
+        let slot = match self.by.iter().position(|(id, _)| *id == s.id) {
+            Some(i) => self.by.get_mut(i),
+            None => {
+                self.by.push((s.id.clone(), Vec::new()));
+                self.by.last_mut()
+            }
+        };
+        let Some((_, rs)) = slot else {
             return;
         };
-        if self.id != c.id {
-            *self = Peaks {
-                id: c.id.clone(),
-                ..Peaks::default()
-            };
+        rs.retain(|x| x.at_ms < at_ms);
+        rs.push(r);
+        let from = at_ms.saturating_sub(SPAN_MS);
+        while rs.len() > KEEP || rs.get(1).is_some_and(|x| x.at_ms <= from) {
+            rs.remove(0);
         }
-        if let Some(m) = e.meters.iter().find(|m| m.id == c.id) {
-            self.memory = self.memory.max(m.memory_bytes);
-            self.cpu = self.cpu.max(m.cpu_percent.unwrap_or(0.));
-            self.pids = self.pids.max(m.pids);
-        }
+    }
+
+    /// The readings of the container `id`, oldest first.
+    #[must_use]
+    pub fn of(&self, id: &str) -> &[Reading] {
+        self.by
+            .iter()
+            .find(|(x, _)| x == id)
+            .map_or(&[], |(_, rs)| rs.as_slice())
+    }
+
+    /// Forgets the container `id` (it was removed).
+    pub fn forget(&mut self, id: &str) {
+        self.by.retain(|(x, _)| x != id);
     }
 }
 
-/// One tile: `Memory`, `11 MB`, `peak 12.8 MB`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Tile {
-    /// Its name.
-    pub k: &'static str,
-    /// The figure now, or the last one.
-    pub now: String,
-    /// The peak since the page opened; empty when there is nothing beyond now.
-    pub peak: String,
-}
-
-fn percent(p: f64) -> String {
+/// A share of one CPU as the charts write it: `0.4%` under ten, `14%` above.
+#[must_use]
+pub fn percent(p: f64) -> String {
+    let p = if p.is_finite() { p.max(0.) } else { 0. };
     if p < 10. {
         format!("{p:.1}%")
     } else {
@@ -59,131 +92,113 @@ fn percent(p: f64) -> String {
     }
 }
 
-/// The tiles of the container `name`; nothing before its first sample.
+/// Bytes a second: `0 B/s`, `5.3 KB/s`.
 #[must_use]
-pub fn tiles(e: &EngineState, name: &str, peaks: &Peaks) -> Vec<Tile> {
+pub fn rate(v: f64) -> String {
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    // WHY: a non-negative rate, far under 2^64
+    let b = if v.is_finite() {
+        v.max(0.).round() as u64
+    } else {
+        0
+    };
+    format!("{}/s", bytes(b))
+}
+
+/// A reading's age at `now_ms`: `now`, `5s ago`, `2h ago`.
+fn ago(now_ms: u64, at_ms: u64) -> String {
+    let ms = now_ms.saturating_sub(at_ms);
+    if ms < 1_000 {
+        "now".to_owned()
+    } else {
+        format!("{} ago", span(ms))
+    }
+}
+
+#[allow(clippy::cast_precision_loss)] // WHY: bytes on a chart; f64 holds 2^53 exactly
+fn mb(b: u64) -> f64 {
+    b as f64
+}
+
+/// One chart of `points` (each with when it was read), its figure the last, its peak the highest.
+fn chart(points: &[(u64, f64)], label: fn(f64) -> String, extra: &str, s: &Said) -> Chart {
+    let vs: Vec<f64> = points.iter().map(|(_, v)| *v).collect();
+    let peak = vs.iter().copied().fold(0., f64::max);
+    let (lo, hi) = doze_display::scale(&vs, 0., false);
+    let mut sub = vec![format!("peak {}", label(peak))];
+    if !extra.is_empty() {
+        sub.push(extra.to_owned());
+    }
+    Chart {
+        now: vs.last().map(|v| label(*v)).unwrap_or_default(),
+        sub: sub.join(" · "),
+        peak: label(peak),
+        points: vs,
+        lo,
+        hi,
+        span: s.span.clone(),
+        ago: points.iter().map(|(at, _)| ago(s.now_ms, *at)).collect(),
+        ..Chart::default()
+    }
+}
+
+struct Said {
+    now_ms: u64,
+    span: String,
+}
+
+/// The charts of the container `name` as of `now_ms`: Memory, CPU and, when the engine counts it, Network, each
+/// `(its key, its chart)`. Nothing before two readings: one point is not a line.
+#[must_use]
+pub fn charts(e: &EngineState, name: &str, now_ms: u64) -> Vec<(&'static str, Chart)> {
     let Some(c) = e.containers.iter().find(|c| c.name == name) else {
         return Vec::new();
     };
-    let Some(m) = e.meters.iter().find(|m| m.id == c.id) else {
+    let rs = e.history.of(&c.id);
+    let from = rs.last().map_or(0, |r| r.at_ms.saturating_sub(SPAN_MS));
+    let shown: Vec<&Reading> = rs.iter().filter(|r| r.at_ms >= from).collect();
+    if shown.len() < 2 {
         return Vec::new();
-    };
-    let ours = peaks.id == c.id;
-    let peak = |show: bool, s: String| {
-        if ours && show {
-            format!("peak {s}")
+    }
+    let s = Said {
+        now_ms,
+        span: if is_awake(c) {
+            "minute".to_owned()
         } else {
-            String::new()
-        }
+            "minute it was awake".to_owned()
+        },
     };
-    let cpu = m.cpu_percent.unwrap_or(0.);
-    let network = traffic(m.net_rx_bytes, m.net_tx_bytes).map(|now| Tile {
-        k: "Network",
-        now,
-        peak: String::new(),
-    });
+    let memory: Vec<(u64, f64)> = shown.iter().map(|r| (r.at_ms, mb(r.memory))).collect();
+    let cpu: Vec<(u64, f64)> = shown
+        .iter()
+        .map(|r| (r.at_ms, r.cpu.unwrap_or(0.)))
+        .collect();
     let mut out = vec![
-        Tile {
-            k: "Memory",
-            now: bytes(m.memory_bytes),
-            peak: peak(peaks.memory > m.memory_bytes, bytes(peaks.memory)),
-        },
-        Tile {
-            k: "CPU",
-            now: m.cpu_percent.map_or_else(|| "-".to_owned(), percent),
-            peak: peak(peaks.cpu > cpu, percent(peaks.cpu)),
-        },
-        Tile {
-            k: "Processes",
-            now: m.pids.to_string(),
-            peak: peak(peaks.pids > m.pids, peaks.pids.to_string()),
-        },
+        ("Memory", chart(&memory, bytes_label, "", &s)),
+        ("CPU", chart(&cpu, percent, "of one CPU", &s)),
     ];
-    out.extend(network);
+    let net: Vec<(u64, f64)> = rs
+        .windows(2)
+        .filter_map(|w| {
+            let (a, b) = (w.first()?, w.get(1)?);
+            let ((ai, ao), (bi, bo)) = (a.net?, b.net?);
+            let moved = bi.saturating_sub(ai) + bo.saturating_sub(ao);
+            let secs = mb(b.at_ms.saturating_sub(a.at_ms).max(1)) / 1000.;
+            (b.at_ms >= from).then(|| (b.at_ms, mb(moved) / secs))
+        })
+        .collect();
+    if net.len() >= 2 {
+        out.push(("Network", chart(&net, rate, "in and out", &s)));
+    }
     out
 }
 
-#[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
-    use super::*;
-    use crate::containers::fixtures::day;
-    use doze_containers_client::control::ContainerStatsView;
-
-    fn sample(e: &mut EngineState, mb: u64, cpu: f64, pids: u32) {
-        sample_net(e, mb, cpu, pids, None);
-    }
-
-    fn sample_net(e: &mut EngineState, mb: u64, cpu: f64, pids: u32, net: Option<(u64, u64)>) {
-        let id = e
-            .containers
-            .iter()
-            .find(|c| c.name == "happy_kare")
-            .unwrap()
-            .id
-            .clone();
-        e.meters.retain(|m| m.id != id);
-        e.meters.push(ContainerStatsView {
-            id,
-            memory_bytes: mb << 20,
-            cpu_usec: 0,
-            cpu_percent: Some(cpu),
-            pids,
-            net_rx_bytes: net.map(|n| n.0),
-            net_tx_bytes: net.map(|n| n.1),
-        });
-    }
-
-    #[test]
-    fn the_network_tile_is_there_only_when_the_engine_counts() {
-        let mut e = day();
-        let p = Peaks::default();
-        sample(&mut e, 11, 3.2, 4);
-        assert!(tiles(&e, "happy_kare", &p).iter().all(|t| t.k != "Network"));
-        sample_net(&mut e, 11, 3.2, 4, Some((5440, 9286)));
-        let net = tiles(&e, "happy_kare", &p).pop().unwrap();
-        assert_eq!(
-            (net.k, net.now.as_str(), net.peak.as_str()),
-            ("Network", "5.3 KB in · 9.1 KB out", "")
-        );
-    }
-
-    #[test]
-    fn each_tile_says_now_and_the_peak_since_the_page_opened() {
-        let mut e = day();
-        let mut p = Peaks::default();
-        sample(&mut e, 13, 9.0, 5);
-        p.observe(&e, "happy_kare");
-        sample(&mut e, 11, 3.2, 4);
-        p.observe(&e, "happy_kare");
-        let said: Vec<(&str, String, String)> = tiles(&e, "happy_kare", &p)
-            .into_iter()
-            .map(|t| (t.k, t.now, t.peak))
-            .collect();
-        assert_eq!(
-            said,
-            [
-                ("Memory", "11 MB".into(), "peak 13 MB".into()),
-                ("CPU", "3.2%".into(), "peak 9.0%".into()),
-                ("Processes", "4".into(), "peak 5".into()),
-            ]
-        );
-    }
-
-    #[test]
-    fn no_sample_no_tiles_and_a_new_page_starts_its_peaks_again() {
-        let mut e = day();
-        e.meters.clear();
-        assert!(tiles(&e, "happy_kare", &Peaks::default()).is_empty());
-        let mut p = Peaks {
-            id: "someone else".into(),
-            memory: 1 << 30,
-            ..Peaks::default()
-        };
-        p.observe(&e, "happy_kare");
-        assert_eq!(p.memory, 0, "no sample yet");
-        e = day();
-        p.observe(&e, "happy_kare");
-        assert_eq!(p.memory, 9 << 20);
-    }
+fn bytes_label(v: f64) -> String {
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    // WHY: a non-negative byte count
+    bytes(if v.is_finite() { v.max(0.) as u64 } else { 0 })
 }
+
+#[cfg(test)]
+#[path = "live_tests.rs"]
+mod tests;

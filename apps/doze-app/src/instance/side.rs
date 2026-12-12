@@ -10,7 +10,7 @@ use gpui::{Context, Div, IntoElement, Window, div, prelude::*, px};
 
 use super::ui::{state_mark, text};
 use crate::theme::{Tokens, ty};
-use crate::widgets::tracked;
+use crate::widgets::small_heading;
 
 /// What the sidebar shows besides the instances.
 pub(crate) enum Mode<'a> {
@@ -71,12 +71,11 @@ fn item(t: &Tokens, on: bool, id: impl Into<gpui::ElementId>) -> gpui::Stateful<
 }
 
 fn group_head(t: &Tokens, g: Group) -> Div {
-    div().mx(px(8.)).mt(px(10.)).mb(px(4.)).child(tracked(
+    div().mx(px(8.)).mt(px(10.)).mb(px(4.)).child(small_heading(
         g.title(),
         ty::XS,
         ty::SEMIBOLD,
         t.dim,
-        0.88,
     ))
 }
 
@@ -189,12 +188,11 @@ fn show_list<T: 'static>(
     s = s.child(
         item(t, true, "side-all-logs").child(div().font_weight(ty::SEMIBOLD).child("All logs")),
     );
-    s = s.child(div().mx(px(8.)).mt(px(10.)).mb(px(4.)).child(tracked(
+    s = s.child(div().mx(px(8.)).mt(px(10.)).mb(px(4.)).child(small_heading(
         "Show",
         ty::XS,
         ty::SEMIBOLD,
         t.dim,
-        0.88,
     )));
     let on = |n: &str| show.as_ref().is_none_or(|s| s.contains(n));
     for (i, x) in sides.iter().enumerate() {

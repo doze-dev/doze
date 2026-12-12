@@ -152,11 +152,14 @@ Words		stopped
 Words		the switch
 Words		calls
 Containers	/	Filter
+Containers	backspace	Remove it…
 Containers	down	Container below
 Containers	enter	Open the container
 Containers	j	Container below
 Containers	k	Container above
 Containers	l	Its logs
+Containers	o	Open in the browser
+Containers	r	Restart it
 Containers	space	Start or stop
 Containers	up	Container above
 Containers	y	Copy the address

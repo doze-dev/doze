@@ -5,6 +5,7 @@ use super::state::{EngineState, Reach};
 use doze_containers_client::control::{ContainerPhase, ContainerView, EngineView, VmPhase};
 use serde_json::{Value, json};
 
+mod detail;
 pub mod long_log;
 pub mod stack;
 
@@ -164,7 +165,7 @@ fn engine(v: Value) -> Option<EngineView> {
 /// Storyboard app-01: the engine awake for 41 minutes, blog (two awake, one asleep), market's search, happy_kare.
 #[must_use]
 pub fn day() -> EngineState {
-    EngineState {
+    let mut e = EngineState {
         reach: Reach::Connected,
         engine: engine(json!({
             "vm": VmPhase::Awake, "running": 4, "version": "0.1.2", "footprint_bytes": 1_181_116_006u64,
@@ -174,27 +175,11 @@ pub fn day() -> EngineState {
                 "stages": [["boot", 210], ["agent", 120], ["mounts", 101]], "at_ms": NOW - 41 * MIN},
         })),
         containers: BOARD.iter().filter_map(container).collect(),
-        vm: board_minutes(),
+        vm: detail::board_minutes(),
         ..shelf()
-    }
-}
-
-/// The corner's last two minutes on the board's day: memory near 1.1 GB, the containers' CPU in short bursts.
-fn board_minutes() -> super::vitals::VmSeries {
-    let mut s = super::vitals::VmSeries::default();
-    for i in 0..(super::vitals::KEPT - 1) {
-        let wave = [0.0, 0.4, 1.0, 0.7, 0.2, 0.0, 0.1, 0.3]
-            .get(i % 8)
-            .copied()
-            .unwrap_or(0.0);
-        let burst = if i % 13 < 3 { 24.0 } else { 0.0 };
-        #[allow(clippy::cast_precision_loss)] // WHY: a fixture's figures, far under 2^53
-        s.push(
-            1_120.0 * MB as f64 + wave * 60.0 * MB as f64,
-            4.0 + wave * 6.0 + burst,
-        );
-    }
-    s
+    };
+    detail::dress(&mut e);
+    e
 }
 
 /// Storyboard app-04: late evening, the engine asleep for five hours and every container outside a stack asleep.

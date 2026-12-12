@@ -19,7 +19,7 @@ use super::OverviewView;
 use super::tiles::filter;
 use crate::kit::s;
 use crate::theme::{Tokens, ty};
-use crate::widgets::tracked;
+use crate::widgets::small_heading;
 
 const HEAD_W: f32 = 300.;
 pub(super) const ROW_H: f32 = 42.;
@@ -254,7 +254,7 @@ fn head(t: &Tokens, v: &OverviewView, e: &[f32], cols: Range<usize>) -> impl Int
                 .overflow_hidden()
                 .pl(px(if sep { 10. } else { 4. }))
                 .when(sep, |d| d.border_l_1().border_color(t.line2))
-                .child(tracked(h.text, ty::XS, ty::BOLD, t.dim, 1.1)),
+                .child(small_heading(h.text, ty::XS, ty::BOLD, t.dim)),
         );
     }
     let mut col_heads = div().flex().ml(px(left));

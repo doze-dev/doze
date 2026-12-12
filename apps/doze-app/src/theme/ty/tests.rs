@@ -8,7 +8,7 @@ const TYPED: &[(&str, &[usize])] = &[
     (".text_size(", &[0]),
     (".line_height(", &[0]),
     (".font_weight(", &[0]),
-    ("tracked(", &[1, 2]),
+    ("small_heading(", &[1, 2]),
     ("kbd_plain(", &[1, 3]),
     ("kbd_chip(", &[2, 3]),
     ("mono(", &[1]),

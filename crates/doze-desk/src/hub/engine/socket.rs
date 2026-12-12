@@ -197,7 +197,7 @@ fn meter(weak: &Weak<Shared>, socket: &Path) {
                 if let Some(v) = view {
                     state.set_engine(v, at);
                 }
-                let changed = state.measured(&sample);
+                let changed = state.measured(&sample, at);
                 drop(state);
                 if changed {
                     tell(&shared);

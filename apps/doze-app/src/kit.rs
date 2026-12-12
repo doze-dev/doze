@@ -5,7 +5,7 @@ use gpui::{AnyElement, ClickEvent, Hsla, IntoElement, SharedString, Window, div,
 
 use crate::actions;
 use crate::theme::{Density, Tokens, mix, ty};
-use crate::widgets::{Mono as _, icon, kbd_chip, kbd_plain, tracked};
+use crate::widgets::{Mono as _, icon, kbd_chip, kbd_plain, small_heading};
 
 /// A click handler.
 pub(crate) type Click = Box<dyn Fn(&ClickEvent, &mut Window, &mut gpui::App) + 'static>;
@@ -238,14 +238,9 @@ pub(crate) fn keys_bar(t: &Tokens, keys: &[(String, &str)], note: &str) -> gpui:
         )
 }
 
-/// An uppercase heading with tracking (`.gl`, `.qh`, `.insp .sec h3`).
-pub(crate) fn heading(
-    text: &str,
-    color: Hsla,
-    weight: gpui::FontWeight,
-    tracking: f32,
-) -> impl IntoElement {
-    tracked(text, ty::XS, weight, color, tracking)
+/// A small heading in sentence case (`.gl`, `.qh`, `.insp .sec h3`).
+pub(crate) fn heading(text: &str, color: Hsla, weight: gpui::FontWeight) -> impl IntoElement {
+    small_heading(text, ty::XS, weight, color)
 }
 
 /// Text in the mono face.

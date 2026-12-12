@@ -21,7 +21,7 @@ fn state(t: &Tokens, r: &Row) -> gpui::Div {
         format!(" · {}", r.because)
     };
     div()
-        .w(px(300.))
+        .w(px(STATE_W))
         // It gives way in a narrow window (Home's Containers tab at 900 px), so the address stays whole.
         .min_w(px(90.))
         .flex_shrink(1.)
@@ -45,6 +45,15 @@ fn state(t: &Tokens, r: &Row) -> gpui::Div {
         )
 }
 
+/// The Containers screen's fixed columns: the name, the image's least, Created, the switch and the ⋯. In a window
+/// narrower than [`WIDE`] the image's column gives way first and Created goes (as `top`'s columns leave).
+pub(super) const WIDE: f32 = 1180.;
+pub(super) const NAME_W: f32 = 170.;
+pub(super) const IMAGE_MIN: f32 = 90.;
+pub(super) const CREATED_W: f32 = 56.;
+pub(super) const SWITCH_W: f32 = 34.;
+pub(super) const STATE_W: f32 = 300.;
+
 /// How a container's row is drawn: on the Containers screen (its state and image, its switch), or on Home (what it is
 /// part of in their place, no switch, dimmed while the engine sleeps).
 pub(crate) struct Shape<'a> {
@@ -54,10 +63,12 @@ pub(crate) struct Shape<'a> {
     /// Home: `blog · compose` and its column's width, in place of the state and the image.
     pub(crate) part: Option<(&'a str, f32)>,
     pub(crate) dimmed: bool,
+    /// The least the image's column takes: 0 lets it give way first (a narrow window, Home).
+    pub(crate) image_min: f32,
 }
 
 /// The row's middle: the state word and why, and the image; or, on Home, what the container is part of.
-fn middle(t: &Tokens, r: &Row, part: Option<(&str, f32)>) -> Vec<AnyElement> {
+fn middle(t: &Tokens, r: &Row, (part, image_min): (Option<(&str, f32)>, f32)) -> Vec<AnyElement> {
     match part {
         Some((part, w)) => vec![
             div()
@@ -74,22 +85,36 @@ fn middle(t: &Tokens, r: &Row, part: Option<(&str, f32)>) -> Vec<AnyElement> {
         ],
         None => vec![
             state(t, r).into_any_element(),
-            cell(&r.engine, None, t.dim).into_any_element(),
+            cell(&r.engine, None, t.dim)
+                .min_w(px(image_min))
+                .into_any_element(),
         ],
     }
 }
 
+/// What the Containers screen puts in a row beyond Home's: its address as a door (row_menu), and the cells after
+/// the memory (created, the switch, the ⋯).
+#[derive(Default)]
+pub(crate) struct Cells {
+    pub(crate) addr: Option<AnyElement>,
+    pub(crate) tail: Vec<AnyElement>,
+}
+
 /// A container's row, the one the Containers screen and Home both draw: mark, name, the state word and why (or
-/// what it is part of), image, address (never cut), memory, and the switch when it has one.
+/// what it is part of), image, address (never cut), memory, and what the screen adds after it.
 pub(crate) fn row_el(
     t: &Tokens,
     r: &Row,
     shape: &Shape<'_>,
     open: crate::kit::Click,
-    flip: Option<crate::kit::Click>,
+    cells: Cells,
 ) -> AnyElement {
+    let addr = cells
+        .addr
+        .unwrap_or_else(|| cell(&r.address, Some(shape.addr_w), t.text).into_any_element());
     div()
         .id(SharedString::from(format!("ct-row-{}", r.name)))
+        .relative()
         .flex()
         .items_center()
         .gap(px(14.))
@@ -116,8 +141,8 @@ pub(crate) fn row_el(
                 .text_ellipsis()
                 .child(s(&r.name)),
         )
-        .children(middle(t, r, shape.part))
-        .child(cell(&r.address, Some(shape.addr_w), t.text))
+        .children(middle(t, r, (shape.part, shape.image_min)))
+        .child(addr)
         // On Home the columns are as wide as what they hold, so the slack goes before the memory, at the right.
         .when(shape.part.is_some(), |d| d.child(div().flex_1()))
         .child(
@@ -131,28 +156,15 @@ pub(crate) fn row_el(
                 .text_color(t.dim)
                 .child(s(&r.mem)),
         )
-        .children(flip.map(|flip| {
-            div()
-                .id(SharedString::from(format!("ct-sw-{}", r.name)))
-                .w(px(34.))
-                .flex_none()
-                .on_click(flip)
-                .child(switch(
-                    t,
-                    &format!("containers/{}", r.name),
-                    r.on,
-                    false,
-                    false,
-                ))
-        }))
+        .children(cells.tail)
         .into_any_element()
 }
 
 fn row(
     t: &Tokens,
+    v: &ContainersView,
     r: &Row,
     addr_w: f32,
-    selected: bool,
     cx: &mut Context<ContainersView>,
 ) -> AnyElement {
     let (e, name) = (cx.entity(), r.name.clone());
@@ -161,18 +173,47 @@ fn row(
         let (e, name) = (e.clone(), name.clone());
         Box::new(move |_, _, cx| e.update(cx, |v, cx| v.open(&name, PageTab::Overview, cx)))
     };
-    let flip: crate::kit::Click = Box::new(move |_, _, cx| {
-        cx.stop_propagation();
-        e.update(cx, |v, cx| v.ask(ask, &name, false, cx));
-    });
+    let flip = div()
+        .id(SharedString::from(format!("ct-sw-{name}")))
+        .w(px(SWITCH_W))
+        .flex_none()
+        .on_click(move |_, _, cx| {
+            cx.stop_propagation();
+            e.update(cx, |v, cx| v.ask(ask, &name, false, cx));
+        })
+        .child(switch(
+            t,
+            &format!("containers/{}", r.name),
+            r.on,
+            false,
+            false,
+        ));
+    let created = div()
+        .w(px(CREATED_W))
+        .flex_none()
+        .flex()
+        .justify_end()
+        .text_size(px(ty::SM_UP))
+        .font_features(ty::tabular())
+        .text_color(t.dim)
+        .child(s(&r.up));
     let shape = Shape {
-        name_w: 170.,
+        name_w: NAME_W,
         addr_w,
-        selected,
+        selected: v.selected.as_deref() == Some(r.name.as_str()),
         part: None,
         dimmed: false,
+        image_min: if v.wide { IMAGE_MIN } else { 0. },
     };
-    row_el(t, r, &shape, open, Some(flip))
+    let cells = Cells {
+        addr: Some(super::row_menu::address_cell(t, v, r, addr_w, cx)),
+        tail: vec![created.into_any_element(), flip.into_any_element()]
+            .into_iter()
+            .skip(usize::from(!v.wide))
+            .chain([super::row_menu::menu_button(t, v, r, cx)])
+            .collect(),
+    };
+    row_el(t, r, &shape, open, cells)
 }
 
 /// The address column, as wide as the longest address shown so that none is cut: an address is what a person
@@ -216,9 +257,9 @@ fn cell(text: &str, w: Option<f32>, color: gpui::Hsla) -> gpui::Div {
 
 fn group(
     t: &Tokens,
+    v: &ContainersView,
     g: &ListGroup,
     addr_w: f32,
-    selected: Option<&str>,
     cx: &mut Context<ContainersView>,
 ) -> gpui::Div {
     div()
@@ -250,11 +291,7 @@ fn group(
                         .child(s(&g.sub)),
                 ),
         )
-        .children(
-            g.rows
-                .iter()
-                .map(|r| row(t, r, addr_w, selected == Some(r.name.as_str()), cx)),
-        )
+        .children(g.rows.iter().map(|r| row(t, v, r, addr_w, cx)))
 }
 
 /// The page.
@@ -316,26 +353,6 @@ fn page_rest(
     right: &mut Vec<AnyElement>,
     cx: &mut Context<ContainersView>,
 ) -> gpui::Div {
-    if let Some(label) = doze_desk::containers::sheets::clear_label(&v.state) {
-        let e = cx.entity();
-        right.push(
-            btn(
-                t,
-                "ct-clear-exited",
-                &label,
-                "",
-                Btn::Plain,
-                Some(Box::new(move |_, _, cx| {
-                    e.update(cx, |v, cx| {
-                        if let Some(d) = doze_desk::containers::sheets::clear_exited(&v.state) {
-                            cx.emit(super::ContainersEvent::Ask(Box::new(d)));
-                        }
-                    });
-                })),
-            )
-            .into_any_element(),
-        );
-    }
     if !v.state.containers.is_empty() {
         right.push(toggle.into_any_element());
     }
@@ -354,11 +371,12 @@ fn page_rest(
     } else if p.groups.is_empty() {
         out = out.child(day_one(t, v, cx));
     }
-    let (addr_w, selected) = (
-        address_width(p.groups.iter().flat_map(|g| g.rows.iter())),
-        v.selected.as_deref(),
-    );
-    out.children(p.groups.iter().map(|g| group(t, g, addr_w, selected, cx)))
+    let addr_w = address_width(p.groups.iter().flat_map(|g| g.rows.iter()));
+    out = out.children(super::list_head::toolbar(t, v, cx));
+    if !p.groups.is_empty() {
+        out = out.child(super::list_head::columns(t, v, addr_w, cx));
+    }
+    out.children(p.groups.iter().map(|g| group(t, v, g, addr_w, cx)))
 }
 
 /// Nothing run yet: what the engine is and costs, the command to run a first container, and the two things to do

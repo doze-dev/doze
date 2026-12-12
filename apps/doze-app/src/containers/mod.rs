@@ -8,33 +8,35 @@
 
 mod corner;
 mod default;
+mod details;
 mod engine;
+mod fetch;
 mod keys;
 pub(crate) mod list;
+mod list_head;
 mod logs;
+mod overview;
 mod page;
 mod parts;
 pub(crate) mod routed;
+pub(crate) mod row_menu;
 mod shelf;
 mod undo;
 
 use doze_containers_view::page::Verb;
 use doze_containers_view::shelf::VolumeLine;
 use doze_desk::Hub;
+use doze_desk::containers::order::{Sort, Status};
 use doze_desk::containers::tools::{DockerCard, Said, Tool};
 use doze_desk::containers::{
-    self as words, Ask, ContainerPage, EnginePage, EngineState, ImagesPage, ListPage, Pane,
-    SideItem,
+    self as words, ContainerPage, EnginePage, EngineState, ImagesPage, ListPage, Pane, SideItem,
 };
 use gpui::{
     App, Context, EventEmitter, FocusHandle, Focusable, IntoElement, Render, Window, div,
     prelude::*, px,
 };
 
-use crate::actions::{
-    Back, CloseOverlay, CopyAddress, FilterRows, MoveDown, MoveUp, OpenService, RowLogs, SleepIt,
-    ToggleService,
-};
+use crate::actions::{Back, CloseOverlay, SleepIt};
 use crate::theme::tokens;
 
 /// What the tab asks of the window.
@@ -49,7 +51,7 @@ pub(crate) enum ContainersEvent {
 /// A container page's tabs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) enum PageTab {
-    /// Reach it, the state card, Vitals, What it said.
+    /// Its live charts, Reach it, How it runs, the state card, What it said.
     #[default]
     Overview,
     /// The log the engine keeps (read without waking it).
@@ -119,9 +121,14 @@ pub(crate) struct ContainersView {
     pub(crate) pending: Option<(u64, Vec<String>)>,
     /// The Logs tab's find box (made when the tab first shows), its level filter and its lines.
     pub(crate) logs: logs::LogPane,
-    /// The open container's live tiles and the peaks they are said against.
-    pub(crate) live: Vec<doze_desk::containers::live::Tile>,
-    peaks: doze_desk::containers::live::Peaks,
+    /// The open container's live charts (`doze_desk::containers::live`), and whose secrets are shown.
+    pub(crate) charts: Vec<(&'static str, doze_desk::page::parts::Chart)>,
+    pub(crate) revealed: Option<String>,
+    /// The list as the person arranged it: its status filter, its order, the row whose ⋯ menu or ports are open.
+    pub(crate) arranged: (Option<Status>, Sort),
+    pub(crate) menu: Option<(String, row_menu::Pop)>,
+    /// The window is wide enough for every column of the list (`list::WIDE`).
+    pub(crate) wide: bool,
     /// The engine's corner at the foot of the side list.
     pub(crate) vitals: doze_desk::containers::vitals::Vitals,
     /// The list's Filter box (made when the list first shows), what is typed in it, and the row the keys are on.
@@ -156,8 +163,11 @@ impl ContainersView {
             log: None,
             pending: None,
             logs: logs::LogPane::default(),
-            live: Vec::new(),
-            peaks: doze_desk::containers::live::Peaks::default(),
+            charts: Vec::new(),
+            revealed: None,
+            arranged: (None, Sort::default()),
+            menu: None,
+            wide: true,
             vitals: doze_desk::containers::vitals::of(&EngineState::default(), 0),
             filter: None,
             query: String::new(),
@@ -183,7 +193,9 @@ impl ContainersView {
         }
         match self.pane {
             Pane::Containers => {
-                let mut p = words::containers(e, self.all, now);
+                use doze_desk::containers::order;
+                let all = order::with_stopped(e, self.all, self.arranged.0);
+                let mut p = order::arrange(words::containers(e, all, now), e, self.arranged, now);
                 let gone = self.removing();
                 for g in &mut p.groups {
                     g.rows.retain(|r| !gone.contains(&r.name));
@@ -206,15 +218,11 @@ impl ContainersView {
         let side = words::side(&state);
         let changed = state != self.state;
         self.state = state;
-        let live = match self.open.clone() {
-            Some(name) => {
-                self.peaks.observe(&self.state, &name);
-                doze_desk::containers::live::tiles(&self.state, &name, &self.peaks)
-            }
-            None => Vec::new(),
-        };
-        let moved = live != self.live;
-        self.live = live;
+        let charts = self.open.as_deref().map_or_else(Vec::new, |name| {
+            doze_desk::containers::live::charts(&self.state, name, self.hub.now_ms())
+        });
+        let moved = charts != self.charts;
+        self.charts = charts;
         let shown = self.model();
         let vitals = doze_desk::containers::vitals::of(&self.state, self.hub.now_ms());
         let corner = vitals != self.vitals;
@@ -265,90 +273,6 @@ impl ContainersView {
         cx.emit(ContainersEvent::Say(words.into()));
     }
 
-    /// What the page needs that the engine's events do not bring: Docker's side on the Engine page, the open
-    /// container's log. Each is read once per visit, off the UI thread.
-    fn fetch(&mut self, cx: &mut Context<Self>) {
-        if self.pane == Pane::Engine && self.docker.is_none() {
-            let hub = self.hub.clone();
-            cx.spawn(async move |this, cx| {
-                let card = cx
-                    .background_executor()
-                    .spawn(async move { hub.docker_card() })
-                    .await;
-                let _ = this.update(cx, |v, cx| {
-                    v.docker = Some(card);
-                    cx.notify();
-                });
-            })
-            .detach();
-        }
-        let Some(name) = self.open.clone() else {
-            return;
-        };
-        if self.log.as_ref().is_some_and(|(n, _)| *n == name) {
-            return;
-        }
-        let hub = self.hub.clone();
-        cx.spawn(async move |this, cx| {
-            let who = name.clone();
-            let lines = cx
-                .background_executor()
-                .spawn(async move { hub.container_log(&who, 200) })
-                .await;
-            let _ = this.update(cx, |v, cx| {
-                v.log = Some((name, lines));
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
-    /// Asks the engine for `ask` on `target` (`force`: the person said yes to what it stops), off the UI thread; a
-    /// doze stack's Sleep and Wake go to its stack's daemon instead ([`routed`]).
-    pub(crate) fn ask(&mut self, ask: Ask, target: &str, force: bool, cx: &mut Context<Self>) {
-        if routed::to_stack(&self.hub, ask, target, cx) {
-            return;
-        }
-        let (hub, target) = (self.hub.clone(), target.to_owned());
-        cx.spawn(async move |this, cx| {
-            let asked = cx
-                .background_executor()
-                .spawn(async move { hub.engine_ask(ask, &target, force) })
-                .await;
-            let _ = this.update(cx, |v, cx| match asked {
-                Err(why) => v.say(why, cx),
-                // A container started from the app: the moment the board offers the default-Docker question, once.
-                Ok(()) if ask == Ask::Start => v.offer_default_once(cx),
-                Ok(()) => {}
-            });
-        })
-        .detach();
-        cx.notify();
-    }
-
-    /// Runs "Run the checks" or "Engine log" through the commands' library, off the UI thread.
-    pub(crate) fn run_tool(&mut self, tool: Tool, cx: &mut Context<Self>) {
-        if self.running.is_some() {
-            return;
-        }
-        self.running = Some(tool);
-        let hub = self.hub.clone();
-        cx.spawn(async move |this, cx| {
-            let said = cx
-                .background_executor()
-                .spawn(async move { hub.engine_tool(tool, crate::VERSION.trim_start_matches('v')) })
-                .await;
-            let _ = this.update(cx, |v, cx| {
-                v.running = None;
-                v.after_default(&said, cx);
-                v.said = Some(said);
-                cx.notify();
-            });
-        })
-        .detach();
-        cx.notify();
-    }
-
     /// ⌘[ (Back): a container's page back to the list, the selection kept on it; anywhere else, the window's own
     /// history.
     fn step_back(&mut self, cx: &mut Context<Self>) {
@@ -362,7 +286,7 @@ impl ContainersView {
 
     /// Esc: a question first, then a container's page back to the list, then the list's filter.
     fn back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.said.take().is_some() || self.open.take().is_some() {
+        if self.menu.take().is_some() || self.said.take().is_some() || self.open.take().is_some() {
             self.refresh(cx);
             cx.notify();
         } else {
@@ -379,6 +303,7 @@ impl Render for ContainersView {
             self.ready_logs(window, cx);
         }
         let listing = matches!(self.shown, Shown::List(_)) && self.open.is_none();
+        self.wide = window.viewport_size().width >= px(list::WIDE);
         let paged = match &self.shown {
             Shown::Page(p) if self.open.is_some() => Some((
                 p.page.verbs.contains(&Verb::Sleep),
@@ -411,13 +336,7 @@ impl Render for ContainersView {
             .on_action(cx.listener(|v, _: &CloseOverlay, window, cx| v.back(window, cx)))
             .on_action(cx.listener(|v, _: &Back, _, cx| v.step_back(cx)))
             .on_action(cx.listener(|v, _: &SleepIt, _, cx| v.sleep_selected(cx)))
-            .on_action(cx.listener(|v, _: &MoveUp, _, cx| v.step(-1, cx)))
-            .on_action(cx.listener(|v, _: &MoveDown, _, cx| v.step(1, cx)))
-            .on_action(cx.listener(|v, _: &FilterRows, window, cx| v.focus_filter(window, cx)))
-            .on_action(cx.listener(|v, _: &OpenService, _, cx| v.open_selected(cx)))
-            .on_action(cx.listener(|v, _: &ToggleService, _, cx| v.toggle_selected(cx)))
-            .on_action(cx.listener(|v, _: &RowLogs, _, cx| v.logs_selected(cx)))
-            .on_action(cx.listener(|v, _: &CopyAddress, _, cx| v.copy_selected(cx)))
+            .map(|d| keys::row_actions(d, cx))
             .child(parts::side(&t, self, cx))
             .child(
                 div()

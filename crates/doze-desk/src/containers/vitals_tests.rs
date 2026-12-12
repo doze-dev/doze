@@ -25,7 +25,7 @@ fn sample(cpu: &[f64]) -> StatsView {
 #[test]
 fn an_awake_engine_says_its_memory_its_containers_cpu_and_its_disk() {
     let mut e = day();
-    assert!(e.measured(&sample(&[4.0, 8.5])));
+    assert!(e.measured(&sample(&[4.0, 8.5]), 0));
     let v = of(&e, NOW);
     assert_eq!((v.dot, v.state.as_str()), ("g", "awake 41m"));
     assert_eq!(v.note, "sleeps when idle");
@@ -44,7 +44,7 @@ fn an_awake_engine_says_its_memory_its_containers_cpu_and_its_disk() {
 fn the_charts_keep_two_minutes_and_no_more() {
     let mut e = day();
     for _ in 0..(KEPT + 7) {
-        e.measured(&sample(&[1.0]));
+        e.measured(&sample(&[1.0]), 0);
     }
     assert_eq!(e.vm.mem.len(), KEPT);
     assert_eq!(e.vm.cpu.len(), KEPT);
@@ -54,7 +54,7 @@ fn the_charts_keep_two_minutes_and_no_more() {
 fn an_asleep_engine_says_what_it_costs_asleep_and_how_long_a_wake_takes() {
     let mut e = evening();
     assert!(
-        !e.measured(&sample(&[])),
+        !e.measured(&sample(&[]), 0),
         "no sample is charted while it sleeps"
     );
     let v = of(&e, NOW);

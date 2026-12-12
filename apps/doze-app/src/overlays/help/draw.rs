@@ -9,7 +9,7 @@ use gpui::{
 use super::model::{self, Found, Group, Line, Section, Word};
 use crate::actions::Scope;
 use crate::theme::{Tokens, ty};
-use crate::widgets::{kbd_chip, tracked};
+use crate::widgets::{kbd_chip, small_heading};
 
 /// The keys' column, wide enough for two chips side by side (`↑↓←→ hjkl`); more wrap under.
 const KEYS_W: f32 = 92.;
@@ -86,7 +86,7 @@ fn small_head(t: &Tokens, title: &str) -> impl IntoElement {
     div()
         .pt(px(2.))
         .pb(px(3.))
-        .child(tracked(title, ty::XS, ty::HEADING, t.dim, 0.66))
+        .child(small_heading(title, ty::XS, ty::HEADING, t.dim))
 }
 
 fn group(t: &Tokens, g: &Group, small: bool) -> AnyElement {

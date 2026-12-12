@@ -51,6 +51,20 @@ pub(crate) const GROUPS: &[(Scope, &[Named])] = &[
         ],
     ),
     (
+        Scope::Containers,
+        &[
+            (
+                "Move and open",
+                &["Move", "Filter", "Open the container", "Its logs"],
+            ),
+            (
+                "Act on it",
+                &["Start or stop", "Sleep now", "Restart it", "Remove it…"],
+            ),
+            ("Its address", &["Copy the address", "Open in the browser"]),
+        ],
+    ),
+    (
         Scope::Overview,
         &[
             (

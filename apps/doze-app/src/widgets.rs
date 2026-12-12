@@ -50,32 +50,21 @@ pub(crate) fn icon(path: &'static str, size: f32, color: Hsla) -> impl IntoEleme
         .text_color(color)
 }
 
-/// Uppercase small headings carry `letter-spacing`; GPUI has no tracking, so each
-/// letter is its own box with the gap after it.
-pub(crate) fn tracked(
+/// A small heading (Go's `.gl`, `.qh`, a card's `h3`): in sentence case as it is written, never in capitals (owner
+/// rule: no all-caps eyebrows), so it carries no letter-spacing either.
+pub(crate) fn small_heading(
     text: &str,
     size: f32,
     weight: FontWeight,
     color: Hsla,
-    tracking: f32,
 ) -> impl IntoElement {
     div()
-        .flex()
         .flex_none()
-        .items_center()
+        .whitespace_nowrap()
         .text_size(px(size))
         .font_weight(weight)
         .text_color(color)
-        .children(
-            text.to_uppercase()
-                .chars()
-                .map(|ch| {
-                    div()
-                        .mr(px((tracking - 0.5).max(0.)))
-                        .child(SharedString::from(ch.to_string()))
-                })
-                .collect::<Vec<_>>(),
-        )
+        .child(SharedString::from(text.to_owned()))
 }
 
 /// A hover title (Go's `title=`): a tooltip with `words`, for `.tooltip(tip(...))` on an element with an id. GPUI has

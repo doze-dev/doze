@@ -14,7 +14,7 @@ use super::OverviewView;
 use super::tiles::{filter, row_dot, row_switch, word_tone};
 use crate::kit::s;
 use crate::theme::{Density, Tokens, ty};
-use crate::widgets::tracked;
+use crate::widgets::small_heading;
 
 /// One line of the list.
 #[derive(Debug, Clone, PartialEq)]
@@ -53,7 +53,7 @@ fn head(t: &Tokens, title: &str) -> AnyElement {
         .pt(px(18.))
         .px(px(14.))
         .pb(px(8.))
-        .child(tracked(&title, ty::XS, ty::BOLD, t.dim, 1.1))
+        .child(small_heading(&title, ty::XS, ty::BOLD, t.dim))
         .into_any_element()
 }
 

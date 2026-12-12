@@ -13,7 +13,7 @@ use gpui::{
 use crate::actions::{Confirm, MoveDown, MoveUp, StartEverything, ToggleTick};
 use crate::kit::{Btn, btn, s};
 use crate::theme::{Tokens, tokens, ty};
-use crate::widgets::{icon, kbd_plain, tracked};
+use crate::widgets::{icon, kbd_plain, small_heading};
 
 /// What the sheet ends with.
 #[derive(Debug, Clone)]
@@ -110,7 +110,7 @@ impl StartView {
                         .px(px(5.))
                         .rounded(px(3.))
                         .bg(crate::theme::mix(t.accent, t.panel, 30.))
-                        .child(tracked("last time", ty::TAG, ty::BOLD, t.accent, 0.5)),
+                        .child(small_heading("last time", ty::TAG, ty::BOLD, t.accent)),
                 )
             })
             .on_mouse_move(cx.listener(move |this, _, _, cx| {

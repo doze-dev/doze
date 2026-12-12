@@ -161,8 +161,15 @@ fn rows(
                     == Some(doze_desk::containers::glance::key(&g.row.name).as_str()),
                 part: Some((&g.part, part_w)),
                 dimmed: asleep,
+                image_min: 0.,
             };
-            row_el(t, &g.row, &shape, open, None)
+            row_el(
+                t,
+                &g.row,
+                &shape,
+                open,
+                crate::containers::list::Cells::default(),
+            )
         })
         .collect()
 }

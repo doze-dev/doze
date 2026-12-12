@@ -15,7 +15,7 @@ use crate::actions::{BellFix, BellNotNow, BellShow, MoveDown, MoveUp};
 use crate::kit::{Btn, btn};
 use crate::outward::Probe as _;
 use crate::theme::{Tokens, tokens, ty};
-use crate::widgets::{Mono as _, UI_FAMILY, kbd_chip, tracked};
+use crate::widgets::{Mono as _, UI_FAMILY, kbd_chip, small_heading};
 
 /// What the panel asks its owner to do.
 pub(crate) enum BellEvent {
@@ -262,7 +262,7 @@ impl Bell {
             .pb(px(6.))
             .border_b_1()
             .border_color(t.line)
-            .child(tracked(title, ty::XS, ty::HEADING, c, 0.66))
+            .child(small_heading(title, ty::XS, ty::HEADING, c))
             .child(div().text_size(px(ty::XS_UP)).text_color(t.dim).child(why))
             .into_any_element()
     }

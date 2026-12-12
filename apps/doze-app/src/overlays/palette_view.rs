@@ -11,7 +11,7 @@ use gpui_component::input::Input;
 use super::palette::Palette;
 use crate::actions::{BackOut, Confirm, FirstAct, MoveDown, MoveUp, ScopeIn, ScopeOut};
 use crate::theme::{Tokens, tokens, ty};
-use crate::widgets::{Mono as _, UI_FAMILY, icon, kbd_chip, kbd_plain, tracked};
+use crate::widgets::{Mono as _, UI_FAMILY, icon, kbd_chip, kbd_plain, small_heading};
 
 /// A palette tone's colour (Go's dot classes `g y r b`, and `dim`, `acc`).
 fn ink(t: &Tokens, tone: &str) -> Hsla {
@@ -255,12 +255,11 @@ impl Palette {
             .track_scroll(&self.scroll);
         let mut i = 0;
         for s in &self.model.sections {
-            body = body.child(div().px(px(16.)).pt(px(8.)).pb(px(2.)).child(tracked(
+            body = body.child(div().px(px(16.)).pt(px(8.)).pb(px(2.)).child(small_heading(
                 &s.title,
                 ty::XS,
                 ty::SEMIBOLD,
                 t.dim,
-                0.66,
             )));
             for r in &s.rows {
                 body = body.child(item(t, self, r, i, cx));

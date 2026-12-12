@@ -1,17 +1,15 @@
 //! Storyboard app-07: one container's page in a service page's skeleton: the way back (Containers › its group › it),
-//! the head (name, state, the verbs the engine has), its line, the tabs, then Reach it, the state card, Vitals and
-//! What it said. The Shell tab is the commands to copy: the app has no terminal, and nothing here pretends to be one.
+//! the head (name, state, the verbs the engine has), its line, the tabs, then the tab (the Overview is
+//! `overview`'s). The Shell tab is the commands to copy: the app has no terminal, and nothing here pretends to be one.
 
 use doze_containers_view::page::Verb;
 use doze_desk::containers::{Ask, ContainerPage};
 use gpui::{AnyElement, Context, IntoElement, SharedString, div, prelude::*, px};
 
-use super::{ContainersView, PageTab, parts};
+use super::{ContainersView, PageTab};
 use crate::instance::ui::{card, copy_link, heading, pill};
 use crate::kit::{Btn, btn_led, chip_of, dot_tone, flip_copied, mono, s, says_copied};
 use crate::theme::{Tokens, ty};
-
-const SAID_LINES: usize = 3;
 
 /// One of the head's buttons. Wake is the primary one of a sleeping container; Sleep now carries the moon the stacks'
 /// Sleep has, and its key.
@@ -122,59 +120,6 @@ fn tabs(t: &Tokens, on: PageTab, cx: &mut Context<ContainersView>) -> impl IntoE
         }))
 }
 
-/// What it said: the last lines of its kept log, or why they could not be read.
-fn log_lines(t: &Tokens, v: &ContainersView, name: &str, last: Option<usize>) -> gpui::Div {
-    let body = match &v.log {
-        Some((who, Ok(lines))) if who == name => {
-            let from = last.map_or(0, |n| lines.len().saturating_sub(n));
-            let shown: Vec<&String> = lines.iter().skip(from).collect();
-            if shown.is_empty() {
-                return div().text_color(t.dim).child("Nothing written yet.");
-            }
-            let zone = crate::instance::ui::zone().0;
-            shown
-                .into_iter()
-                .map(|l| super::logs::stamped_line(t, l, zone, t.dim))
-                .collect::<Vec<_>>()
-        }
-        Some((who, Err(why))) if who == name => {
-            vec![div().text_color(t.dim).child(s(why)).into_any_element()]
-        }
-        _ => vec![div().text_color(t.dim).child("reading…").into_any_element()],
-    };
-    div().flex().flex_col().gap(px(4.)).children(body)
-}
-
-fn overview(
-    t: &Tokens,
-    v: &ContainersView,
-    p: &ContainerPage,
-    cx: &mut Context<ContainersView>,
-) -> gpui::Div {
-    let state = parts::facts_after(t, &p.page.card, Some(&p.page.sentence), &p.sleep, cx);
-    let said = card(t)
-        .child(heading(t, "What it said", None))
-        .child(log_lines(t, v, &p.page.name, Some(SAID_LINES)));
-    let col = |a: gpui::Div, b: gpui::Div| {
-        div()
-            .flex()
-            .flex_col()
-            .flex_1()
-            .min_w_0()
-            .gap(px(14.))
-            .child(a)
-            .child(b)
-    };
-    div()
-        .flex()
-        .gap(px(14.))
-        .child(col(
-            reach(t, p, cx),
-            parts::facts(t, "Vitals", &p.vitals, cx).children(live(t, v)),
-        ))
-        .child(col(state, said))
-}
-
 fn shell(t: &Tokens, p: &ContainerPage, cx: &mut Context<ContainersView>) -> gpui::Div {
     let mut c = card(t).child(heading(
         t,
@@ -257,7 +202,7 @@ pub(super) fn page(
         )
         .children(right);
     let body = match v.tab {
-        PageTab::Overview => overview(t, v, p, cx),
+        PageTab::Overview => super::overview::overview(t, v, p, cx),
         PageTab::Logs => super::logs::tab(t, v, &name, cx),
         PageTab::Shell => shell(t, p, cx),
         PageTab::Inspect => inspect(t, v, &name),
@@ -277,55 +222,4 @@ pub(super) fn page(
         )
         .child(tabs(t, v.tab, cx))
         .child(body)
-}
-
-/// The live tiles (memory, CPU, processes) with their peaks, from the meters sampled while the window shows.
-fn live(t: &Tokens, v: &ContainersView) -> Option<gpui::Div> {
-    if v.live.is_empty() {
-        return None;
-    }
-    Some(
-        div()
-            .flex()
-            .gap(px(10.))
-            .mt(px(4.))
-            .children(v.live.iter().map(|tile| {
-                div()
-                    .flex()
-                    .flex_col()
-                    .flex_1()
-                    .gap(px(2.))
-                    .px(px(12.))
-                    .py(px(8.))
-                    .rounded(px(8.))
-                    .bg(t.well)
-                    .child(div().text_size(px(ty::XS)).text_color(t.dim).child(tile.k))
-                    .child(mono(tile.now.clone(), ty::MD, t.bright))
-                    .child(
-                        div()
-                            .text_size(px(ty::XS))
-                            .text_color(t.dim)
-                            .child(s(&tile.peak)),
-                    )
-            })),
-    )
-}
-
-/// Reach it: its address first (docs/containers/addresses.md), each row with its Copy, and Open in browser for a web
-/// server alone (its name, with its port only when no doze program holds the front door).
-fn reach(t: &Tokens, p: &ContainerPage, cx: &mut Context<ContainersView>) -> gpui::Div {
-    let open = p.page.open.clone().map(|url| {
-        let said = url.clone();
-        div()
-            .flex()
-            .items_center()
-            .gap(px(12.))
-            .pt(px(4.))
-            .child(
-                copy_link(t, SharedString::from("ct-open"), "Open in browser")
-                    .on_click(move |_, _, cx| crate::outward::open_url(cx, &url)),
-            )
-            .child(mono(said, ty::SM, t.dim))
-    });
-    parts::facts(t, "Reach it", &p.reach, cx).children(open)
 }

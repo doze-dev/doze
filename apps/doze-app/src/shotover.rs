@@ -36,7 +36,7 @@ pub(crate) fn stage(root: &mut Root, window: &mut Window, cx: &mut Context<Root>
         Some("bell") => root.on_bell(&crate::actions::OpenBell, window, cx),
         Some(
             w @ ("checks" | "engine-log" | "undo" | "show-stopped" | "adopt" | "default-docker"
-            | "sleep-engine"),
+            | "sleep-engine" | "row-menu" | "row-ports"),
         ) => containers(root, w, window, cx),
         Some(w) if w.starts_with("remove-volume=") || w.starts_with("remove=") => {
             containers(root, w, window, cx)
@@ -176,6 +176,19 @@ fn containers(root: &mut Root, what: &str, window: &mut Window, cx: &mut Context
             doze_desk::containers::tools::Tool::EngineLog
         };
         root.containers.update(cx, |c, cx| c.run_tool(tool, cx));
+        return;
+    }
+    // A row's ⋯ menu (`row-menu`) or its other ports (`row-ports`): blog-api-1's, and happy_kare's ports.
+    if let Some(pop) = match what {
+        "row-menu" => Some(("blog-api-1", crate::containers::row_menu::Pop::Menu)),
+        "row-ports" => Some(("happy_kare", crate::containers::row_menu::Pop::Ports)),
+        _ => None,
+    } {
+        crate::library::menu::opened();
+        root.containers.update(cx, |c, cx| {
+            c.menu = Some((pop.0.to_owned(), pop.1));
+            cx.notify();
+        });
         return;
     }
     if what == "show-stopped" {

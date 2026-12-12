@@ -7,7 +7,7 @@ use gpui::{AnyElement, Hsla, IntoElement, SharedString, Styled, div, prelude::*,
 use super::MapView;
 use super::cards::Z;
 use crate::theme::{Tokens, alpha, mix, ty};
-use crate::widgets::tracked;
+use crate::widgets::small_heading;
 
 /// The captions.
 pub(crate) fn captions(t: &Tokens, m: &MapView) -> Vec<AnyElement> {
@@ -40,7 +40,7 @@ pub(crate) fn captions(t: &Tokens, m: &MapView) -> Vec<AnyElement> {
                     t.well
                 })
                 .whitespace_nowrap()
-                .child(tracked(&c.text, ty::XS * z.0, ty::BOLD, t.dim, 1.1 * z.0))
+                .child(small_heading(&c.text, ty::XS * z.0, ty::BOLD, t.dim))
                 .child(
                     div()
                         .ml(z.p(6.))

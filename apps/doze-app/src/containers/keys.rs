@@ -164,19 +164,71 @@ impl ContainersView {
 
     /// `y`: its address, as the stack List copies one.
     pub(super) fn copy_selected(&mut self, cx: &mut Context<Self>) {
+        if let Some(r) = self.chosen() {
+            self.copy_named(&r.name, cx);
+        }
+    }
+
+    /// Copies the address of the container `name` (`y`, its ⋯ menu's Copy address).
+    pub(crate) fn copy_named(&mut self, name: &str, cx: &mut Context<Self>) {
+        match self.address_of(name) {
+            None => self.say(format!("{name} has no address to copy."), cx),
+            Some(a) => {
+                crate::outward::copy(cx, &a.copy);
+                self.say(format!("copied the address of {name} to the clipboard"), cx);
+            }
+        }
+    }
+
+    /// `o`: the selected container's address, opened (or copied when it is not a web server's).
+    pub(super) fn open_selected_address(&mut self, cx: &mut Context<Self>) {
+        if let Some(r) = self.chosen() {
+            self.open_address(&r.name, cx);
+        }
+    }
+
+    /// `r`: the selected container, restarted where Restart is offered; else says why not.
+    pub(super) fn restart_selected(&mut self, cx: &mut Context<Self>) {
         let Some(r) = self.chosen() else {
             return;
         };
-        if r.address.is_empty() {
-            self.say(format!("{} has no address to copy.", r.name), cx);
+        if self.can_restart(&r.name) {
+            self.restart(&r.name, cx);
         } else {
-            crate::outward::copy(cx, &r.address);
             self.say(
-                format!("copied the address of {} to the clipboard", r.name),
+                format!("{} is not awake, or its stack restarts it.", r.name),
                 cx,
             );
         }
     }
+
+    /// ⌫: the selected container, removed behind the Undo bar (a doze stack's asks first).
+    pub(super) fn remove_selected(&mut self, cx: &mut Context<Self>) {
+        if let Some(r) = self.chosen() {
+            self.ask_remove(&r.name, cx);
+        }
+    }
+}
+
+/// The list's row keys on the tab's root: each asks of the selected row (keys bar, ⌘/ help).
+pub(super) fn row_actions(
+    d: gpui::Stateful<gpui::Div>,
+    cx: &mut Context<ContainersView>,
+) -> gpui::Stateful<gpui::Div> {
+    use crate::actions::{
+        CopyAddress, FilterRows, MoveDown, MoveUp, OpenAddress, OpenService, RemoveStack,
+        RestartIt, RowLogs, ToggleService,
+    };
+    d.on_action(cx.listener(|v, _: &MoveUp, _, cx| v.step(-1, cx)))
+        .on_action(cx.listener(|v, _: &MoveDown, _, cx| v.step(1, cx)))
+        .on_action(cx.listener(|v, _: &FilterRows, window, cx| v.focus_filter(window, cx)))
+        .on_action(cx.listener(|v, _: &OpenService, _, cx| v.open_selected(cx)))
+        .on_action(cx.listener(|v, _: &ToggleService, _, cx| v.toggle_selected(cx)))
+        .on_action(cx.listener(|v, _: &RowLogs, _, cx| v.logs_selected(cx)))
+        .on_action(cx.listener(|v, _: &CopyAddress, _, cx| v.copy_selected(cx)))
+        .on_action(cx.listener(|v, _: &OpenAddress, _, cx| v.open_selected_address(cx)))
+        .on_action(cx.listener(|v, _: &RestartIt, _, cx| v.restart_selected(cx)))
+        .on_action(cx.listener(|v, _: &RemoveStack, _, cx| v.remove_selected(cx)))
 }
 
 /// The Filter box in the list's head: the stack List's box, its key in a quiet chip.

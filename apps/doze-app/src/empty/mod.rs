@@ -15,7 +15,7 @@ use crate::act::{Acts, Ask};
 use crate::actions::{Confirm, MoveLeft, MoveRight, Way1, Way2, Way3};
 use crate::kit::{keys_bar, mono, s};
 use crate::theme::{Tokens, mix, tokens, ty};
-use crate::widgets::{Mono as _, tracked};
+use crate::widgets::{Mono as _, small_heading};
 
 /// The page.
 pub(crate) struct EmptyView {
@@ -122,9 +122,9 @@ fn found(t: &Tokens, e: &Empty) -> Option<AnyElement> {
             .child(div().w(px(180.)).flex_none().overflow_hidden().child(c))
     };
     let head = cols(
-        tracked("Found", ty::XS, ty::SEMIBOLD, t.dim, 0.66).into_any_element(),
-        tracked("Where", ty::XS, ty::SEMIBOLD, t.dim, 0.66).into_any_element(),
-        tracked("Becomes", ty::XS, ty::SEMIBOLD, t.dim, 0.66).into_any_element(),
+        small_heading("Found", ty::XS, ty::SEMIBOLD, t.dim).into_any_element(),
+        small_heading("Where", ty::XS, ty::SEMIBOLD, t.dim).into_any_element(),
+        small_heading("Becomes", ty::XS, ty::SEMIBOLD, t.dim).into_any_element(),
     )
     .h(px(34.))
     .bg(t.well);

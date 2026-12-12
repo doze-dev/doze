@@ -8,7 +8,7 @@ use super::ContainersView;
 use crate::instance::ui::{card, heading, kv_row};
 use crate::kit::{flip_copied, s, says_copied};
 use crate::theme::{Tokens, ty};
-use crate::widgets::tracked;
+use crate::widgets::small_heading;
 
 /// The side list: each page with its count.
 pub(super) fn side(
@@ -27,12 +27,11 @@ pub(super) fn side(
         .bg(t.side)
         .border_r_1()
         .border_color(t.line)
-        .child(div().mx(px(8.)).mt(px(6.)).mb(px(8.)).child(tracked(
-            "CONTAINERS",
+        .child(div().mx(px(8.)).mt(px(6.)).mb(px(8.)).child(small_heading(
+            "Containers",
             ty::XS,
             ty::SEMIBOLD,
             t.dim,
-            0.88,
         )))
         .children(v.side.iter().map(|item| {
             let (pane, on) = (item.pane, item.pane == v.pane);
@@ -129,7 +128,7 @@ pub(super) fn facts_after(
     c
 }
 
-/// A table's head row: tracked capitals in fixed widths (`None`: the rest of the row).
+/// A table's head row: its headings in sentence case, in fixed widths (`None`: the rest of the row).
 pub(super) fn table_head(t: &Tokens, cols: &[(&str, Option<f32>)]) -> gpui::Div {
     let mut row = div()
         .flex()
@@ -139,13 +138,7 @@ pub(super) fn table_head(t: &Tokens, cols: &[(&str, Option<f32>)]) -> gpui::Div 
         .pt(px(10.))
         .pb(px(8.));
     for (name, w) in cols {
-        row = row.child(width(div(), *w).child(tracked(
-            &name.to_uppercase(),
-            ty::XS,
-            ty::SEMIBOLD,
-            t.dim,
-            0.88,
-        )));
+        row = row.child(width(div(), *w).child(small_heading(name, ty::XS, ty::SEMIBOLD, t.dim)));
     }
     row
 }

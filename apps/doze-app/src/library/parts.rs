@@ -210,7 +210,7 @@ pub(super) fn others(t: &Tokens, others: &[Other]) -> impl IntoElement {
                 .items_center()
                 .gap(px(6.))
                 .mb(px(4.))
-                .child(heading("Also on this machine", t.dim, ty::SEMIBOLD, 0.66))
+                .child(heading("Also on this machine", t.dim, ty::SEMIBOLD))
                 .child(
                     div()
                         .text_size(px(ty::XS))
