@@ -145,7 +145,9 @@ pub(crate) fn attributes_for(cfg: &Config, modules: &dyn Modules, idx: usize) ->
     }
     where_attrs(&mut m, &ep);
     if inst.ty == COMMAND_ENGINE {
+        // A UDP port speaks no http: its `url` stays empty.
         if let Endpoint::Tcp(a) = &ep
+            && !inst.protocol.udp()
             && let Some((host, port)) = split_host_port(a)
         {
             m.insert("url".into(), s(&format!("http://{host}:{port}")));

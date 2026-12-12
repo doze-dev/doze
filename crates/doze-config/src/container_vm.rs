@@ -88,15 +88,18 @@ pub fn warnings(cfg: &crate::Config) -> Vec<String> {
 
 /// [`warnings`] for an engine on `host`.
 ///
-/// On a Mac there are none. The warning said that with names off a container could not reach `127.0.0.1` (the
-/// reference read `host.docker.internal:<port>`, and the engine took that to its VM's router); a real run refused it
-/// on 2026-12-08. Decision 0022 (engine 0.1.1, 9 Dec; the pinned engine is 0.1.4) carries that TCP on to this
-/// machine's loopback when nothing answers on the router's address, which is where doze's front door listens with
-/// names off. It does not carry UDP, which no reference names yet (docs/port/names/reachability.md, rows 2.2, 2.15).
+/// On a Mac only `handed_back`'s warning is said. The warning said that with names off a container could not reach
+/// `127.0.0.1` (the reference read `host.docker.internal:<port>`, and the engine took that to its VM's router); a real
+/// run refused it on 2026-12-08. Decision 0022 (engine 0.1.1, 9 Dec; the pinned engine is 0.1.4) carries that TCP on
+/// to this machine's loopback when nothing answers on the router's address, which is where doze's front door listens
+/// with names off. It does not carry UDP, which no reference names yet (docs/port/names/reachability.md, rows 2.2, 2.15).
 ///
 /// On Linux the engine runs containers directly, and neither address reaches this machine: loopback with names off,
 /// a 127.0.x.y name with names on (reachability.md, rows 9.3, 9.4). So it is said whatever the names.
 pub fn warnings_on(cfg: &crate::Config, host: EngineHost) -> Vec<String> {
+    if host == EngineHost::Mac {
+        return handed_back(cfg);
+    }
     if host != EngineHost::Linux {
         return Vec::new();
     }
@@ -110,6 +113,32 @@ pub fn warnings_on(cfg: &crate::Config, host: EngineHost) -> Vec<String> {
                 i.title(),
                 cfg.instance(&r.name).map_or_else(|| r.to_string(), crate::Instance::title),
                 r.name
+            ))
+        })
+        .collect()
+}
+
+/// A container that reads, with names off, an instance that hands its address back to clients (a Kafka-compatible
+/// broker's advertised listener; module protocol minor 5): the container reaches it at `host.docker.internal` but is
+/// then told `127.0.0.1`, which inside the container is the container. With names on it is told the `.doze` name,
+/// which the engine carries (doze-containers decision 0024). docs/port/names/reachability.md, row 2.6.
+fn handed_back(cfg: &crate::Config) -> Vec<String> {
+    if cfg.defaults.names {
+        return Vec::new();
+    }
+    cfg.instances
+        .iter()
+        .filter(|i| i.enabled && i.kind() == crate::Kind::Container)
+        .filter_map(|i| {
+            let target = i
+                .refs
+                .iter()
+                .filter(|r| r.name != i.name)
+                .find_map(|r| cfg.instance(&r.name).filter(|t| t.hands_back))?;
+            Some(format!(
+                "{} reads {}'s address, which it hands back to its clients as 127.0.0.1 while names are off, and inside a container that is the container: turn names on (defaults {{ names = true }}) so it is handed the name",
+                i.title(),
+                target.title(),
             ))
         })
         .collect()

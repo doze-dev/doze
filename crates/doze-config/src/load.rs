@@ -395,6 +395,10 @@ impl<'a> Loader<'a, '_> {
                     .modules
                     .check_support(&inst.ty, &inst.version)
                     .map_err(|e| pos_err(files, &p.def, e, ""))?;
+                let back = crate::validate::hands_back(inst, self.opts.modules);
+                if let Some(i) = cfg.instances.get_mut(p.idx) {
+                    i.hands_back = back;
+                }
             }
         }
         let (outs, order) = self.in_ctx(None, Probes::No, |ctx| {

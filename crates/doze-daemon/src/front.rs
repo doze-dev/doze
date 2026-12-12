@@ -169,9 +169,10 @@ impl Front {
             if l == MAIN {
                 endpoint = b.public.to_string();
             }
-            match tokio_listener(&b.socket) {
-                Ok(t) => tasks.push(self.accept(&f.name, l, t)),
-                Err(e) => say!("front {}: {l}: {e}", f.name),
+            match b.socket.as_ref().map(tokio_listener) {
+                Some(Ok(t)) => tasks.push(self.accept(&f.name, l, t)),
+                Some(Err(e)) => say!("front {}: {l}: {e}", f.name),
+                None => {}
             }
         }
         let mut name_only = false;

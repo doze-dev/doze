@@ -15,6 +15,7 @@ pub(crate) fn listener(name: &str, port: u16, http: bool, routes: &[&str]) -> Li
         http,
         routes: routes.iter().map(|r| (*r).to_string()).collect(),
         tcp: false,
+        ..Default::default()
     }
 }
 

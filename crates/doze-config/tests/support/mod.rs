@@ -81,6 +81,10 @@ impl Modules for Fixtures {
     fn names(&self) -> Vec<String> {
         TYPES.iter().map(|(t, ..)| (*t).to_owned()).collect()
     }
+    /// As doze-broker declares its broker's listener (module protocol minor 5).
+    fn hands_back(&self, call: &doze_config::modules::Call<'_>) -> bool {
+        call.ty == "kafka"
+    }
 }
 
 fn ns(d: std::time::Duration) -> Json {

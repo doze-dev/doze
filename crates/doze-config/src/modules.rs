@@ -76,6 +76,10 @@ pub trait Modules {
     fn listeners(&self, _call: &Call<'_>, _port: u16) -> Vec<Listener> {
         Vec::new()
     }
+    /// Whether one of the instance's listeners hands its address back to clients (module protocol minor 5).
+    fn hands_back(&self, _call: &Call<'_>) -> bool {
+        false
+    }
 }
 
 /// No modules at all: every module block is refused (`Parse` with no catalog).

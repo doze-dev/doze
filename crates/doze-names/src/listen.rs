@@ -8,7 +8,7 @@
 use crate::ports::write_ports;
 use crate::{Error, Lease, Registry, in_zone};
 use std::collections::BTreeMap;
-use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpListener};
+use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpListener, UdpSocket};
 
 impl Lease {
     /// Whether this name's address is one the daemon translates rather than one that can be bound.
@@ -34,7 +34,15 @@ impl Lease {
         if !self.translated() {
             return Ok(());
         }
-        self.set_port(public, Some(private))
+        self.set_port(public, Some(private), false)
+    }
+
+    /// [`Lease::forward`] for a UDP port: registered as `"<public>/udp"`, which a network daemon from before UDP skips.
+    pub fn forward_udp(&self, public: u16, private: u16) -> Result<(), Error> {
+        if !self.translated() {
+            return Ok(());
+        }
+        self.set_port(public, Some(private), true)
     }
 
     /// Drops a port registered with [`Lease::forward`].
@@ -42,7 +50,45 @@ impl Lease {
         if !self.translated() {
             return Ok(());
         }
-        self.set_port(public, None)
+        self.set_port(public, None, false)
+    }
+
+    /// Drops a port registered with [`Lease::forward_udp`].
+    pub fn unforward_udp(&self, public: u16) -> Result<(), Error> {
+        if !self.translated() {
+            return Ok(());
+        }
+        self.set_port(public, None, true)
+    }
+
+    /// A UDP socket for one of this name's ports, as [`Lease::listen`] is for TCP: clients send to the name's address
+    /// on `port`; dropping it unregisters the port. TCP and UDP on one port number are two calls and two sockets.
+    pub fn listen_udp(&self, port: u16) -> Result<UdpListener, Error> {
+        let public = SocketAddr::V4(SocketAddrV4::new(self.ip, port));
+        if !self.translated() {
+            let socket = UdpSocket::bind(public)?;
+            return Ok(UdpListener {
+                socket,
+                addr: public,
+                forwarding: None,
+            });
+        }
+        let socket = UdpSocket::bind((self.reg.net.gateway(), 0)).map_err(|why| {
+            let host = self.name.host.clone();
+            Error::NetworkDown { host, why }
+        })?;
+        let private = socket.local_addr()?.port();
+        self.forward_udp(port, private)?;
+        let forwarding = Some(Forwarding {
+            lease: self.clone(),
+            port,
+            udp: true,
+        });
+        Ok(UdpListener {
+            socket,
+            addr: public,
+            forwarding,
+        })
     }
 
     /// A TCP listener for one of this name's ports: clients reach it at the name's address on `port`. The listener's
@@ -66,6 +112,7 @@ impl Lease {
         let forwarding = Some(Forwarding {
             lease: self.clone(),
             port,
+            udp: false,
         });
         Ok(Listener {
             socket,
@@ -93,7 +140,7 @@ impl Lease {
         })
     }
 
-    fn set_port(&self, public: u16, private: Option<u16>) -> Result<(), Error> {
+    fn set_port(&self, public: u16, private: Option<u16>, udp: bool) -> Result<(), Error> {
         if public == 0 || private == Some(0) {
             let host = &self.name.host;
             return Err(std::io::Error::other(format!("{host}: port 0 is not a port")).into());
@@ -104,9 +151,10 @@ impl Lease {
                 .get_mut(&host)
                 .filter(|e| e.pid == pid)
                 .ok_or_else(|| Error::NotHeld(host.clone()))?;
+            let key = crate::ports::port_key(public, udp);
             match private {
-                Some(p) => e.ports.insert(public.to_string(), p),
-                None => e.ports.remove(&public.to_string()),
+                Some(p) => e.ports.insert(key, p),
+                None => e.ports.remove(&key),
             };
             Ok(e.ports.clone())
         })?;
@@ -148,16 +196,42 @@ impl Listener {
     }
 }
 
+/// A UDP socket on one of a name's ports ([`Lease::listen_udp`]). Answers for the public address; a translated one
+/// takes its registration with it when dropped.
+#[derive(Debug)]
+pub struct UdpListener {
+    pub socket: UdpSocket,
+    addr: SocketAddr,
+    forwarding: Option<Forwarding>,
+}
+
+impl UdpListener {
+    /// The address clients send to: the name's, on the public port.
+    pub fn addr(&self) -> SocketAddr {
+        self.addr
+    }
+
+    /// The socket and the registration apart (keep the [`Forwarding`] as long as the socket serves).
+    pub fn into_parts(self) -> (UdpSocket, Option<Forwarding>) {
+        (self.socket, self.forwarding)
+    }
+}
+
 /// A registered translated port, unregistered when dropped.
 #[derive(Debug)]
 pub struct Forwarding {
     lease: Lease,
     port: u16,
+    udp: bool,
 }
 
 impl Drop for Forwarding {
     fn drop(&mut self) {
-        let _ = self.lease.unforward(self.port);
+        let _ = if self.udp {
+            self.lease.unforward_udp(self.port)
+        } else {
+            self.lease.unforward(self.port)
+        };
     }
 }
 
@@ -227,3 +301,7 @@ impl Registry {
 #[cfg(test)]
 #[path = "listen_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "listen_udp_tests.rs"]
+mod udp_tests;

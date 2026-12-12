@@ -4,7 +4,7 @@ use crate::plan::{Addressing, InstancePlan, ListenerPlan, Plan};
 use doze_module_proto::msg::instance::{Address, Granted};
 use doze_names::{Forwarding, Lease, Name, Registry, Tier};
 use std::collections::BTreeMap;
-use std::net::{SocketAddrV4, TcpListener};
+use std::net::{SocketAddrV4, TcpListener, UdpSocket};
 
 /// What went wrong binding one instance, and which.
 #[derive(Debug)]
@@ -63,15 +63,18 @@ impl std::fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-/// One listener, bound: the socket the core's proxy accepts on, and what the module is told.
+/// One listener, bound: the sockets the core's front serves, and what the module is told.
 #[derive(Debug)]
 pub struct BoundListener {
-    pub socket: TcpListener,
+    /// Where TCP is accepted; `None` for a UDP-only listener.
+    pub socket: Option<TcpListener>,
+    /// Where UDP arrives, for a listener that carries it (doze.hcl `protocol = "udp"` or `"both"`).
+    pub udp: Option<UdpSocket>,
     /// Where clients reach it: the name's address and the public port (the socket itself may be a private port of
     /// the network daemon's interface, where addresses are translated).
     pub public: std::net::SocketAddr,
     pub granted: Granted,
-    _forwarding: Option<Forwarding>,
+    _forwarding: Vec<Forwarding>,
 }
 
 /// One instance, bound.
@@ -161,13 +164,31 @@ fn bind_loopback(
     let mut listeners = BTreeMap::new();
     for l in &i.listeners {
         let at = SocketAddrV4::new(crate::LOOPBACK, l.port);
-        let socket = listening(TcpListener::bind(at), at.to_string())?;
+        let socket = match l.transport.tcp() {
+            true => Some(listening(TcpListener::bind(at), at.to_string())?),
+            false => None,
+        };
+        // UDP on the port TCP got (the same number, when the plan said 0), or the planned one.
+        let udp_at = match &socket {
+            Some(t) => SocketAddrV4::new(crate::LOOPBACK, t.local_addr()?.port()),
+            None => at,
+        };
+        let udp = match l.transport.udp() {
+            true => Some(listening(UdpSocket::bind(udp_at), at.to_string())?),
+            false => None,
+        };
+        let public = match (&socket, &udp) {
+            (Some(t), _) => t.local_addr()?,
+            (None, Some(u)) => u.local_addr()?,
+            (None, None) => std::net::SocketAddr::V4(at),
+        };
         let granted = granted(i, l, backend(&i.name, l));
         let bl = BoundListener {
-            public: socket.local_addr()?,
+            public,
             socket,
+            udp,
             granted,
-            _forwarding: None,
+            _forwarding: Vec::new(),
         };
         listeners.insert(l.name.clone(), bl);
     }
@@ -203,6 +224,10 @@ fn bind_named(
     let mut held = Vec::new();
     let mut moved = Vec::new();
     for l in &i.listeners {
+        if !l.transport.tcp() {
+            listeners.insert(l.name.clone(), bind_udp(i, l, &lease, backend)?);
+            continue;
+        }
         let opened = match lease.listen(l.port) {
             // Shared address, a routed listener, its port taken: listen anywhere, the route still finds it.
             Err(doze_names::Error::Io(e))
@@ -226,29 +251,19 @@ fn bind_named(
         // machine routes into the daemon's tunnel, and the daemon only turns a name's address into a private port:
         // a dial to the socket itself is dropped, and a request through the front door hangs.
         let target = public.to_string();
-        for r in &l.routes {
-            if r.twin {
-                match lease.twin(&qualified(&r.host)) {
-                    Ok(twin) => {
-                        twin.route(&target)?;
-                        leases.push(twin);
-                    }
-                    Err(doze_names::Error::Held { host, pid, owner }) => {
-                        held.push(format!("{host} is held by {owner} (pid {pid})"));
-                    }
-                    Err(e) => return Err(e.into()),
-                }
-            } else {
-                lease.route(&target)?;
-            }
-        }
-        let granted = granted(i, l, backend(&i.name, l));
-        let bl = BoundListener {
-            socket,
+        route(&lease, l, &target, leases, &mut held)?;
+        let mut bl = BoundListener {
+            socket: Some(socket),
+            udp: None,
             public,
-            granted,
-            _forwarding: forwarding,
+            granted: granted(i, l, backend(&i.name, l)),
+            _forwarding: forwarding.into_iter().collect(),
         };
+        if l.transport.udp() {
+            let (u, f) = lease_udp(&lease, public.port(), i, l)?;
+            bl.udp = Some(u);
+            bl._forwarding.extend(f);
+        }
         listeners.insert(l.name.clone(), bl);
     }
     let host = host.to_string();
@@ -261,6 +276,71 @@ fn bind_named(
     })
 }
 
+/// A listener's routes to `target`: on the name itself, or on a twin name claimed beside it (one held elsewhere is
+/// noted in `held`, not failed).
+fn route(
+    lease: &Lease,
+    l: &ListenerPlan,
+    target: &str,
+    leases: &mut Vec<Lease>,
+    held: &mut Vec<String>,
+) -> Result<(), Failed> {
+    for r in &l.routes {
+        if !r.twin {
+            lease.route(target)?;
+            continue;
+        }
+        let twin = Name {
+            host: r.host.clone(),
+            tier: Tier::Qualified,
+        };
+        match lease.twin(&twin) {
+            Ok(twin) => {
+                twin.route(target)?;
+                leases.push(twin);
+            }
+            Err(doze_names::Error::Held { host, pid, owner }) => {
+                held.push(format!("{host} is held by {owner} (pid {pid})"));
+            }
+            Err(e) => return Err(e.into()),
+        }
+    }
+    Ok(())
+}
+
+/// A UDP-only listener on a name: its socket, and what the module is told.
+fn bind_udp(
+    i: &InstancePlan,
+    l: &ListenerPlan,
+    lease: &Lease,
+    backend: &dyn Fn(&str, &ListenerPlan) -> Address,
+) -> Result<BoundListener, Failed> {
+    let (udp, forwarding) = lease_udp(lease, l.port, i, l)?;
+    let bl = BoundListener {
+        socket: None,
+        public: std::net::SocketAddr::V4(SocketAddrV4::new(lease.ip, l.port)),
+        udp: Some(udp),
+        granted: granted(i, l, backend(&i.name, l)),
+        _forwarding: forwarding.into_iter().collect(),
+    };
+    Ok(bl)
+}
+
+/// A UDP socket on `lease`'s `port`, and its registration where the address is translated.
+fn lease_udp(
+    lease: &Lease,
+    port: u16,
+    i: &InstancePlan,
+    l: &ListenerPlan,
+) -> Result<(UdpSocket, Option<Forwarding>), Failed> {
+    let opened = listening(lease.listen_udp(port), format!("{}/udp", i.addr(l)))?;
+    Ok(opened.into_parts())
+}
+
 #[cfg(test)]
 #[path = "apply_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "udp_tests.rs"]
+mod udp_tests;

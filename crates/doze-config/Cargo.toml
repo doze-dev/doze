@@ -20,6 +20,9 @@ sha2 = "0.11"
 hex = "0.4"
 # The engine's stack, which a loaded config becomes (src/stack.rs).
 doze-engine = { path = "../doze-engine" }
+# What a port carries (`protocol = "udp"`) is the protocol's `Transport`, one type from doze.hcl to the listener
+# (already beneath doze-engine, so no new package).
+doze-module-proto = { path = "../doze-module-proto" }
 
 [dev-dependencies]
 # The oracle for src/psl.rs (tests/psl.rs): a release built from the same list revision.

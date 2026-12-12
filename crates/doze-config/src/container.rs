@@ -56,6 +56,7 @@ static CONTAINER: Spec = Spec {
         req(w::IMAGE, Ty::Str),
         opt(w::PORT, Ty::Int),
         opt(w::HOST_PORT, Ty::Int),
+        opt(crate::protocol::WORD, Ty::Str),
         opt(w::ENV, Ty::StrMap),
         opt(w::ENV_FILE, Ty::Str),
         opt(w::COMMAND, Ty::StrList),
@@ -128,9 +129,11 @@ impl<'a> Loader<'a, '_> {
         }
         let base = self.base_dir(&r.def);
         let fail = |e: String| pos_err(self.files, &r.def, format!("{what}: {e}"), "");
-        let (port, inside) = cfg
+        let (port, inside, protocol) = cfg
             .declared_container(&r.name)
-            .map_or((0, 0), |c| (c.port, c.inside));
+            .map_or((0, 0, Default::default()), |c| {
+                (c.port, c.inside, c.protocol)
+            });
         if inside == 0 && port > 0 {
             return Err(fail(
                 "host_port is where doze fronts the container's `port`: give it a port too".into(),
@@ -146,6 +149,7 @@ impl<'a> Loader<'a, '_> {
             ty: CONTAINER_ENGINE.into(),
             name: r.name.clone(),
             port,
+            protocol,
             sleep: c.sleep,
             spec: RunSpec::Container(Box::new(c)),
             ..Instance::default()
@@ -352,7 +356,8 @@ pub(crate) fn published(cfg: &Config) -> BTreeMap<String, Value> {
             } else {
                 join_host_port(&host, &c.port.to_string())
             };
-            let url = if c.port == 0 {
+            // A UDP port speaks no http: its `url` is empty, as for any port that is not http.
+            let url = if c.port == 0 || c.protocol.udp() {
                 String::new()
             } else {
                 format!("http://{address}")

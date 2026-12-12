@@ -5,7 +5,7 @@
 //! A route is `@` (the instance's own name), a DNS label such as `registry` (a child: `registry.events.shop.doze`), or
 //! a prefix followed by `@` such as `sync-@` (a sibling: `sync-aws.shop.doze`). Only HTTP listeners have routes.
 
-use crate::msg::instance::Listener;
+use crate::msg::instance::{Listener, Transport};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The listener the host's proxy serves; every module has one.
@@ -64,7 +64,7 @@ pub fn route_host(route: &str, host: &str) -> Result<String, String> {
 pub fn validate(listeners: &[Listener]) -> Vec<String> {
     let mut errs = Vec::new();
     let mut names = BTreeSet::new();
-    let mut ports: BTreeMap<u16, &str> = BTreeMap::new();
+    let mut ports: BTreeMap<u16, Vec<(&str, Transport)>> = BTreeMap::new();
     let mut routes = BTreeSet::new();
     for l in listeners {
         if !is_label(&l.name) {
@@ -81,12 +81,21 @@ pub fn validate(listeners: &[Listener]) -> Vec<String> {
                 "listener {:?}: port 0 is not a port (1 to 65535)",
                 l.name
             ));
-        } else if l.port != 0
-            && let Some(other) = ports.insert(l.port, &l.name)
-        {
+        } else if l.port != 0 {
+            // One port number may carry TCP for one listener and UDP for another (minor 5).
+            let on = ports.entry(l.port).or_default();
+            if let Some((other, _)) = on.iter().find(|(_, t)| t.overlaps(l.transport)) {
+                errs.push(format!(
+                    "listeners {other:?} and {:?} both use port {}",
+                    l.name, l.port
+                ));
+            }
+            on.push((&l.name, l.transport));
+        }
+        if l.transport.udp() && l.http {
             errs.push(format!(
-                "listeners {other:?} and {:?} both use port {}",
-                l.name, l.port
+                "listener {:?} carries UDP: http is TCP only",
+                l.name
             ));
         }
         if !l.http && !l.routes.is_empty() {
@@ -119,6 +128,7 @@ mod tests {
             http,
             routes: routes.iter().map(|r| r.to_string()).collect(),
             tcp: false,
+            ..Default::default()
         }
     }
 
@@ -223,6 +233,81 @@ mod tests {
                 assert!(errs.contains(want), "{what}: got {errs:?}, want {want:?}");
             }
         }
+    }
+
+    /// Minor 5: one port number may carry TCP for one listener and UDP for another (a DNS server), never the same
+    /// protocol twice; a UDP listener has no http and so no routes.
+    #[test]
+    fn a_port_number_is_shared_across_protocols_only() {
+        let on = |n: &str, port: u16, transport: Transport| Listener {
+            transport,
+            ..l(n, port, false, &[])
+        };
+        let main = l(MAIN, 0, false, &[]);
+        let ok = [
+            vec![
+                main.clone(),
+                on("dns", 53, Transport::Udp),
+                on("dns-tcp", 53, Transport::Tcp),
+            ],
+            vec![main.clone(), on("dns", 53, Transport::Both)],
+            vec![on(MAIN, 0, Transport::Udp)],
+        ];
+        for ls in ok {
+            assert_eq!(validate(&ls), Vec::<String>::new(), "{ls:?}");
+        }
+        let refused = [
+            (
+                vec![
+                    main.clone(),
+                    on("a", 53, Transport::Udp),
+                    on("b", 53, Transport::Both),
+                ],
+                "both use port 53",
+            ),
+            (
+                vec![
+                    main.clone(),
+                    on("a", 53, Transport::Both),
+                    on("b", 53, Transport::Tcp),
+                ],
+                "both use port 53",
+            ),
+            (
+                vec![
+                    main.clone(),
+                    on("a", 53, Transport::Udp),
+                    on("b", 53, Transport::Udp),
+                ],
+                "both use port 53",
+            ),
+            (
+                vec![
+                    main.clone(),
+                    Listener {
+                        transport: Transport::Udp,
+                        ..l("ui", 80, true, &[])
+                    },
+                ],
+                "http is TCP only",
+            ),
+        ];
+        for (ls, want) in refused {
+            let errs = validate(&ls).join("; ");
+            assert!(errs.contains(want), "{ls:?}: {errs}");
+        }
+    }
+
+    #[test]
+    fn transport_words_round_trip() {
+        for t in [Transport::Tcp, Transport::Udp, Transport::Both] {
+            assert_eq!(Transport::from_word(t.word()), Some(t));
+        }
+        assert_eq!(Transport::from_word("sctp"), None);
+        assert_eq!(Transport::default(), Transport::Tcp);
+        assert!(
+            Transport::Both.overlaps(Transport::Udp) && !Transport::Tcp.overlaps(Transport::Udp)
+        );
     }
 
     #[test]

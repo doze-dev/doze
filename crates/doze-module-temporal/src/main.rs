@@ -169,6 +169,7 @@ impl Module for Temporal {
             http: false,
             routes: vec![],
             tcp: true,
+            ..Default::default()
         }];
         if !cx.spec.headless {
             let ui = Listener {
@@ -177,6 +178,7 @@ impl Module for Temporal {
                 http: true,
                 routes: vec!["ui-@".into()],
                 tcp: true,
+                ..Default::default()
             };
             out.push(ui);
         }

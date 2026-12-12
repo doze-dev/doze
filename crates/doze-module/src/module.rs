@@ -127,6 +127,7 @@ pub trait Module: Send + Sync + 'static {
             http: false,
             routes: Vec::new(),
             tcp: false,
+            ..Default::default()
         }]
     }
 
