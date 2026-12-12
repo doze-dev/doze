@@ -52,6 +52,8 @@
 //! `stats`, whose [`guest::ContainerStats`] gained `rx_bytes` and `tx_bytes`.
 //! Later still: `container.sleep`, which puts a running container to sleep now, as its sleep rule would (doze's
 //! stack daemon sleeps its containers with it, so that one it put to sleep reads `asleep`, not `exited`).
+//! Later: `container.files` and `container.read`, a container's files as a person browses them ([`files`]):
+//! answered by `files` and `chunk`, and refused while the VM sleeps unless they carry `wake`.
 //!
 //! Additions to guest protocol 1 under the rules above (new ops, new answers, new optional fields; no line that
 //! parsed before reads differently):
@@ -104,6 +106,9 @@
 //!   one `ok` or `err` line read back from it), and `changes` (answered by `changes`, or sent on a stream
 //!   when the request carries a ticket). Every path is resolved inside the container's root.
 //!
+//! - A container's files as a person browses them, additions: `list-dir` (answered by `files`) and `read-file`
+//!   (answered by `chunk`), read from the container's root as `archive-stat` reads it ([`files`]).
+//!
 //! How a stream connection goes on the guest side, which the types here do not show: the engine connects to the
 //! agent's stream port and sends a [`Hello`] line whose `ticket` is the `stdio` of a `start` or `exec` it has
 //! made. The agent answers with one line: its own [`Hello`], after which the connection is the process's bytes
@@ -127,6 +132,7 @@ mod control_events;
 mod control_hello;
 mod control_meters;
 mod control_views;
+pub mod files;
 pub mod frames;
 pub mod guest;
 mod guest_dial;
@@ -137,6 +143,7 @@ mod guest_ops;
 mod guest_replies;
 pub mod wire;
 
+mod b64;
 mod common;
 
 pub use common::{ErrorCode, Fault, Hello, StreamTicket};

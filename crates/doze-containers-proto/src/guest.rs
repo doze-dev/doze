@@ -18,6 +18,7 @@ pub use crate::guest_replies::{
 use serde::{Deserialize, Serialize};
 
 use crate::common::StreamTicket;
+pub use crate::files::{DirListing, FileChunk, ListDir, ReadFile};
 
 /// A request to the agent.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -413,6 +414,11 @@ pub enum Op {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         stdio: Option<StreamTicket>,
     },
+    /// The entries of a directory of a held container, running or not ([`crate::files`]). Answers
+    /// [`Answer::Files`]; `not-found` as `archive-stat`, `invalid` for what is not a directory.
+    ListDir(ListDir),
+    /// Part of a regular file of a held container. Answers [`Answer::Chunk`]; `invalid` for anything else.
+    ReadFile(ReadFile),
     /// Flushes disks and stops; the VM is about to be shut down. Answers `done` as its last frame.
     Shutdown,
 }
