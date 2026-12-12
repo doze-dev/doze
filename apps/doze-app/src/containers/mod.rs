@@ -11,6 +11,7 @@ mod default;
 mod details;
 mod engine;
 mod fetch;
+mod files;
 mod keys;
 pub(crate) mod list;
 mod list_head;
@@ -56,6 +57,8 @@ pub(crate) enum PageTab {
     Overview,
     /// The log the engine keeps (read without waking it).
     Logs,
+    /// Its folders and files, read from the container itself; view-only.
+    Files,
     /// What to type in a terminal: the app has no terminal of its own.
     Shell,
     /// The engine's view of it, whole.
@@ -63,9 +66,10 @@ pub(crate) enum PageTab {
 }
 
 impl PageTab {
-    pub(crate) const ALL: [PageTab; 4] = [
+    pub(crate) const ALL: [PageTab; 5] = [
         PageTab::Overview,
         PageTab::Logs,
+        PageTab::Files,
         PageTab::Shell,
         PageTab::Inspect,
     ];
@@ -74,6 +78,7 @@ impl PageTab {
         match self {
             PageTab::Overview => "Overview",
             PageTab::Logs => "Logs",
+            PageTab::Files => "Files",
             PageTab::Shell => "Shell",
             PageTab::Inspect => "Inspect",
         }
@@ -121,6 +126,8 @@ pub(crate) struct ContainersView {
     pub(crate) pending: Option<(u64, Vec<String>)>,
     /// The Logs tab's find box (made when the tab first shows), its level filter and its lines.
     pub(crate) logs: logs::LogPane,
+    /// The Files tab: whose files, the folder shown, the file picked.
+    pub(crate) files: files::FilesPane,
     /// The open container's live charts (`doze_desk::containers::live`), and whose secrets are shown.
     pub(crate) charts: Vec<(&'static str, doze_desk::page::parts::Chart)>,
     pub(crate) revealed: Option<String>,
@@ -163,6 +170,7 @@ impl ContainersView {
             log: None,
             pending: None,
             logs: logs::LogPane::default(),
+            files: files::FilesPane::default(),
             charts: Vec::new(),
             revealed: None,
             arranged: (None, Sort::default()),
@@ -218,6 +226,9 @@ impl ContainersView {
         let side = words::side(&state);
         let changed = state != self.state;
         self.state = state;
+        if changed {
+            self.files_woke(cx);
+        }
         let charts = self.open.as_deref().map_or_else(Vec::new, |name| {
             doze_desk::containers::live::charts(&self.state, name, self.hub.now_ms())
         });
@@ -297,9 +308,9 @@ impl ContainersView {
 
 impl Render for ContainersView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // On a container's Logs tab only the lines scroll (in their card), never the page.
-        let logs_tab = self.tab == PageTab::Logs && self.open.is_some();
-        if logs_tab {
+        // On Logs and Files only the tab's card scrolls, never the page.
+        let logs_tab = matches!(self.tab, PageTab::Logs | PageTab::Files) && self.open.is_some();
+        if self.tab == PageTab::Logs && self.open.is_some() {
             self.ready_logs(window, cx);
         }
         let listing = matches!(self.shown, Shown::List(_)) && self.open.is_none();

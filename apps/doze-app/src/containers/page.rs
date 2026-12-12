@@ -204,15 +204,18 @@ pub(super) fn page(
     let body = match v.tab {
         PageTab::Overview => super::overview::overview(t, v, p, cx),
         PageTab::Logs => super::logs::tab(t, v, &name, cx),
+        PageTab::Files => super::files::tab(t, v, cx),
         PageTab::Shell => shell(t, p, cx),
         PageTab::Inspect => inspect(t, v, &name),
     };
-    // On Logs the page fills the height and keeps its head; the tab's card takes what is left.
+    // On Logs and Files the page fills the height and keeps its head; the tab's card takes what is left.
     div()
         .flex()
         .flex_col()
         .gap(px(14.))
-        .when(v.tab == PageTab::Logs, |d| d.flex_1().min_h_0())
+        .when(matches!(v.tab, PageTab::Logs | PageTab::Files), |d| {
+            d.flex_1().min_h_0()
+        })
         .child(crumbs(t, p, cx))
         .child(head.flex_none())
         .child(
