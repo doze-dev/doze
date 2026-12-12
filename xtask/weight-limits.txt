@@ -49,7 +49,11 @@
 # each sleep and off there; `doze containers sleep|stop` read the engine again after): +34,368 B on CI's x86_64 Linux
 # build over main `b8bfcfed6` (10,231,016 to 10,265,384 B), no package added; on main `4af3904b9` (CI: 10,255,160 B)
 # that is about 10,289,500 B, so the line moves to 10,295,000 B (weight/2026-12-12-stack-sleep-truth.md).
-doze-cli 10295000 240 0
+# 2026-12-12, a container's files read for the app's Files tab (control ops `container.files` and `container.read`,
+# their answers and a hand-written base64 in doze-containers-proto): +20,112 B on CI's x86_64 Linux build over main
+# `dd284ec06` (10,293,576 to 10,313,688 B), no package added; the line moves to 10,315,000 B
+# (weight/2026-12-12-ct-files.md).
+doze-cli 10315000 240 0
 
 # doze-kafka and doze-aws: their lines and their history moved with them to doze-broker and doze-cloud (2026-12, the
 # repository split). The containers engine's, doze-containers, is in doze-containers.

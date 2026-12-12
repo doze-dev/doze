@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::common::{Fault, StreamTicket};
+use crate::files::{DirListing, FileChunk};
 use crate::guest_host::{Raised, ShareListing};
 use crate::guest_net::{NetworkListing, UplinkInfo};
 use crate::guest_ops::{Change, PathStat, ProcessInfo};
@@ -105,6 +106,10 @@ pub enum Answer {
     Path(PathStat),
     /// How a container differs from its image.
     Changes(Vec<Change>),
+    /// A directory of a container (`list-dir`).
+    Files(DirListing),
+    /// Part of a file of a container (`read-file`).
+    Chunk(FileChunk),
 }
 
 fn yes() -> bool {
