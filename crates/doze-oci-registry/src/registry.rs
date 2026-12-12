@@ -15,6 +15,7 @@ use crate::http::{Body, Headers, Method, Request, Response};
 use crate::layout::Repos;
 use crate::route::{Query, Route, percent_decode, route};
 use crate::session::Sessions;
+use crate::storing::Storing;
 
 /// Where the registry reads the time, so that a test can move it.
 pub trait Clock: Send + Sync {
@@ -108,6 +109,8 @@ pub struct Registry<F: Fs> {
     pub(crate) blobs: BlobStore<F>,
     pub(crate) repos: Repos<F>,
     pub(crate) sessions: Sessions<F>,
+    /// Digests whole-body uploads are taking into the store, kept by garbage collection (`storing`).
+    pub(crate) storing: Storing,
     pub(crate) config: Config,
     clock: Box<dyn Clock>,
     /// Held for every change to links, tags and the number of sessions, and for all of a garbage collection.
@@ -143,6 +146,7 @@ impl<F: Fs> Registry<F> {
             blobs,
             repos,
             sessions,
+            storing: Storing::default(),
             config,
             clock: Box::new(clock),
             meta: Mutex::new(()),
@@ -179,10 +183,13 @@ impl<F: Fs> Registry<F> {
     /// The disk refuses. Nothing is removed unless everything could be read first.
     pub fn collect_garbage(&self) -> Result<GcReport, Error> {
         let _meta = self.lock();
+        // Held to the end: a whole-body upload that starts now waits, so it either writes after this or is seen here.
+        let storing = self.storing.lock();
         let now = self.now();
-        let finishing = self.sessions.all()?.into_iter().filter_map(|s| s.finishing);
+        let sessions = self.sessions.all()?.into_iter().filter_map(|s| s.finishing);
+        let finishing = sessions.chain(storing.keys().cloned()).collect();
         let stores = (&self.repos, &self.blobs);
-        let mut report = gc::collect(stores, finishing.collect(), now, self.config.gc_grace_ms)?;
+        let mut report = gc::collect(stores, finishing, now, self.config.gc_grace_ms)?;
         report.sessions = self.sessions.purge(now, self.config.session_max_age_ms)?;
         Ok(report)
     }

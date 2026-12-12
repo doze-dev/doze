@@ -238,3 +238,38 @@ fn pushes_from_many_threads_and_a_collector_leave_the_registry_whole() {
         }
     }
 }
+
+/// A whole-body `POST` races garbage collection: the blob is in the store before it is linked, and a collection in that
+/// moment used to remove it and fail the push with a 500 ("collected as garbage while it was being stored"). doze-cloud's
+/// ECR met it on macOS CI, where a lifecycle rule collects while the next layer uploads.
+#[test]
+fn whole_blob_pushes_racing_collections_all_succeed() {
+    let w = World::new();
+    std::thread::scope(|scope| {
+        for client in 0..4u8 {
+            let w = &w;
+            scope.spawn(move || {
+                for round in 0..60u8 {
+                    let bytes = body(512, client.wrapping_mul(61).wrapping_add(round));
+                    let bytes = [bytes.as_slice(), &[client, round]].concat();
+                    let digest = Digest::of(&bytes);
+                    let target = format!("/v2/whole/{client}/blobs/uploads/?digest={digest}");
+                    let got = w.send("POST", &target, &[], &bytes);
+                    assert_eq!(
+                        got.status,
+                        201,
+                        "{client}/{round}: {}",
+                        String::from_utf8_lossy(&got.body)
+                    );
+                }
+            });
+        }
+        let w = &w;
+        scope.spawn(move || {
+            for _ in 0..400 {
+                w.reg.collect_garbage().unwrap();
+                std::thread::yield_now();
+            }
+        });
+    });
+}

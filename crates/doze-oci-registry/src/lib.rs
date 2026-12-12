@@ -30,6 +30,7 @@ mod range;
 mod registry;
 mod route;
 mod session;
+mod storing;
 #[cfg(feature = "test-auth")]
 pub mod testauth;
 mod uploads;

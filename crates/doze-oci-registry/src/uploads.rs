@@ -59,6 +59,8 @@ impl<F: Fs> Registry<F> {
         if ctx.content_length().is_some_and(|len| len > max) {
             return Err(ApiError::too_large("the blob", max));
         }
+        // Kept from garbage collection until it is linked below (`storing`).
+        let _storing = self.storing.hold(digest);
         match self.blobs.put_from(&mut *ctx.body, Some(digest), Some(max)) {
             Ok(_) => {}
             Err(doze_oci::Error::DigestMismatch { actual, .. }) => {
