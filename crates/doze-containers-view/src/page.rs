@@ -114,7 +114,7 @@ pub struct Page {
     pub sleep: Vec<Fact>,
     /// Vitals: `Memory`, `Image`, `Health`.
     pub vitals: Vec<Fact>,
-    /// The Shell tab: what to type in a terminal (the app has no terminal of its own).
+    /// The commands that open a shell in it from a terminal of the person's own (the app's Shell tab offers the first to copy).
     pub shell: Vec<Command>,
 }
 

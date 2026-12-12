@@ -77,6 +77,49 @@ pub fn is_missing(engine_said: &str) -> bool {
     engine_said.contains("executable file not found") || engine_said.contains("no such file")
 }
 
+/// The programs the app's Shell tab opens, in the order tried: bash where the image has it, else sh.
+pub const PROGRAMS: [&str; 2] = ["bash", "sh"];
+
+/// The app's Shell tab: what it says above (or in place of) the terminal.
+pub mod tab {
+    /// The container is asleep: a shell would wake it, so the tab waits to be asked.
+    pub const ASLEEP: &str = "Asleep — a shell wakes it.";
+    /// The container is stopped (or was made and never started).
+    pub const STOPPED: &str = "Stopped — start it to open a shell.";
+    /// The engine no longer has it.
+    pub const GONE: &str = "The engine no longer has this container.";
+    /// While the shell opens.
+    pub const OPENING: &str = "opening a shell…";
+    /// While the shell opens in a sleeping container.
+    pub const WAKING: &str = "waking it for a shell…";
+    /// The button that opens a shell in a sleeping container.
+    pub const START_SHELL: &str = "Start shell";
+    /// The button that starts a stopped container.
+    pub const START: &str = "Start";
+    /// The button that opens a new shell after one ended.
+    pub const START_AGAIN: &str = "Start again";
+
+    /// `exited 0`; `ended` when the engine did not say how.
+    #[must_use]
+    pub fn exited(code: Option<i32>) -> String {
+        match code {
+            Some(c) => format!("exited {c}"),
+            None => "ended".to_owned(),
+        }
+    }
+
+    /// The image has no shell, in the tab's words: the engine's after.
+    #[must_use]
+    pub fn no_shell(engine_said: &str) -> String {
+        format!(
+            "Its image has no shell (no {} or {}): {}",
+            super::PROGRAMS[0],
+            super::PROGRAMS[1],
+            engine_said.trim()
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -108,6 +151,13 @@ mod tests {
         let said =
             "unable to start container process: exec: \"sh\": executable file not found in $PATH\n";
         assert!(is_missing(said) && !is_missing("# "));
+        assert_eq!(tab::exited(Some(0)), "exited 0");
+        assert_eq!(tab::exited(Some(1)), "exited 1");
+        assert_eq!(tab::exited(None), "ended");
+        assert_eq!(
+            tab::no_shell(said),
+            "Its image has no shell (no bash or sh): unable to start container process: exec: \"sh\": executable file not found in $PATH"
+        );
         assert_eq!(
             none(&db, said),
             "shop-db-1 has no sh to open (its image carries no shell): unable to start container process: exec: \"sh\": executable file not found in $PATH"

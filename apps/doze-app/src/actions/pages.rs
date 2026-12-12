@@ -20,6 +20,20 @@ macro_rules! row {
 
 use MenuName::View;
 
+gpui::actions!(
+    doze,
+    [
+        /// A container's shell: copy the selection.
+        ShellCopy,
+        /// A container's shell: paste (bracketed when the program asked).
+        ShellPaste,
+        /// A container's shell: forget the scrollback and clear the screen above the prompt.
+        ShellClear,
+        /// A container's shell: Escape goes to the shell, not back to the list.
+        ShellEscape,
+    ]
+);
+
 /// The pages' rows.
 #[rustfmt::skip]
 pub(crate) const PAGES: &[Spec] = &[
@@ -59,4 +73,9 @@ pub(crate) const PAGES: &[Spec] = &[
     row!("Open in the browser", "the selected container's address; any other is copied", super::OpenAddress, ["o"], Containers, None, false, true),
     row!("Restart it", "the selected container, when it is awake", super::RestartIt, ["r"], Containers, None, false, true),
     row!("Remove it…", "the selected container, with a moment to undo", RemoveStack, ["backspace"], Containers, None, false, true),
+    // A container's Shell tab: every other key goes to the shell as a terminal sends it.
+    row!("Copy", "the selection", ShellCopy, ["cmd-c"], Shell, None, false, true),
+    row!("Paste", "into the shell", ShellPaste, ["cmd-v"], Shell, None, false, true),
+    row!("Clear", "the scrollback, and the screen above the prompt", ShellClear, ["cmd-k"], Shell, None, false, true),
+    row!("Escape", "goes to the shell", ShellEscape, ["escape"], Shell, None, false, true),
 ];

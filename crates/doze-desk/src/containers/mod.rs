@@ -26,6 +26,7 @@ pub mod order;
 pub mod palette;
 pub mod remove;
 pub mod sheets;
+pub mod shell;
 mod state;
 pub mod status;
 mod tab;

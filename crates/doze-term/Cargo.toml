@@ -1,0 +1,18 @@
+[package]
+name = "doze-term"
+version = "0.0.0"
+description = "A terminal's screen with no UI: what a shell wrote, the keys it is sent, the text a person copies"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# The terminal's state (the grid, its scrollback, the escape sequences, selection): Alacritty's, Apache-2.0, without
+# serde. Its pty and event loop are not used (the app's shell is a stream from the containers engine); the linker
+# drops them. docs/port/weight/2026-12-12-ct-shell.md weighs it.
+alacritty_terminal = { version = "0.26", default-features = false }

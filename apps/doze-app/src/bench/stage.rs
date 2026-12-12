@@ -56,7 +56,7 @@ pub(crate) fn go(
     root: &mut Root,
     hub: &doze_desk::Hub,
     screen: Screen,
-    select: Option<&str>,
+    (select, tab): (Option<&str>, Option<&str>),
     window: &mut Window,
     cx: &mut Context<Root>,
 ) {
@@ -69,6 +69,13 @@ pub(crate) fn go(
     }
     if screen == Screen::Containers {
         root.go(Page::Containers, window, cx);
+        // A container's page (`--select NAME --tab shell`): its idle redraws are counted with it open.
+        if let Some(name) = select {
+            let tab = tab
+                .and_then(crate::containers::PageTab::parse)
+                .unwrap_or_default();
+            root.containers.update(cx, |c, cx| c.open(name, tab, cx));
+        }
         return;
     }
     let key = root.key().cloned().or_else(|| {

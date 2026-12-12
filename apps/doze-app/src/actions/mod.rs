@@ -92,6 +92,8 @@ pub(crate) enum Scope {
     Bell,
     /// Settings: General, Machine, About.
     Settings,
+    /// A container's Shell tab, its terminal focused.
+    Shell,
 }
 
 impl Scope {
@@ -114,6 +116,7 @@ impl Scope {
             Scope::Palette => "In ⌘K",
             Scope::Bell => "In Needs you",
             Scope::Settings => "In Settings",
+            Scope::Shell => "In a container's shell",
         }
     }
 
@@ -123,7 +126,8 @@ impl Scope {
     fn context(self, key: &str) -> Option<&'static str> {
         let bare = !["cmd-", "ctrl-", "alt-"].iter().any(|m| key.contains(m)) && key != "escape";
         match self {
-            Scope::Global if bare => Some("Page && !Input"),
+            // A container's shell takes every bare key as typed, so none binds over its terminal.
+            Scope::Global if bare => Some("Page && !Input && !Terminal"),
             Scope::Global => None,
             Scope::Map => Some("Map"),
             Scope::Overlay => Some("Input"),
@@ -133,8 +137,8 @@ impl Scope {
             Scope::Overview if typed(key) => Some("Overview && !Input"),
             Scope::Overview => Some("Overview"),
             // As a stack's page: a letter typed into the Filter box is text.
-            Scope::Containers if typed(key) => Some("Containers && !Input"),
-            Scope::Containers => Some("Containers"),
+            Scope::Containers if typed(key) => Some("Containers && !Input && !Terminal"),
+            Scope::Containers => Some("Containers && !Terminal"),
             Scope::Grid => Some("Grid"),
             Scope::Instance => Some("Instance && !Input"),
             Scope::Logs => Some("Logs && !Input"),
@@ -147,6 +151,7 @@ impl Scope {
             Scope::Palette => Some("Palette > Input"),
             Scope::Bell => Some("Bell"),
             Scope::Settings => Some("Settings && !Input"),
+            Scope::Shell => Some("Terminal"),
         }
     }
 }
@@ -196,6 +201,7 @@ mod verbs;
 pub(crate) use attn::*;
 pub(crate) use inside::*;
 pub(crate) use m3::*;
+pub(crate) use pages::{ShellClear, ShellCopy, ShellEscape, ShellPaste};
 pub(crate) use table::TABLE;
 pub(crate) use verbs::*;
 
