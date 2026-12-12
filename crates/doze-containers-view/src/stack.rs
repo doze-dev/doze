@@ -196,50 +196,57 @@ impl Routed {
     }
 
     /// Looked at again once its stack's daemon said it was done (`now`, as the engine has it then): why it is not,
-    /// when a sleep or an off left it awake. A daemon from before doze checked its verbs in the engine said done when
-    /// its own picture had the container asleep while the engine ran it; waking it there takes it up again, and the
-    /// sleep or off that follows is a real one. `None` when it is as asked, and for a wake or an on.
+    /// when a sleep or an off left it awake. `None` when it is as asked, and for a wake or an on.
+    ///
+    /// `older`: the daemon is from before doze followed the containers engine (its view of the block carries no engine
+    /// phase). Such a daemon keeps its own awake or asleep, so a container woken in the engine behind it (a
+    /// connection to its published port, an exec) stays asleep to it and its sleep does nothing: only a daemon from
+    /// this doze sees it, so the fix is to bring the stack down and up. A daemon that follows the engine checks its
+    /// own sleep there and says so itself; if the engine still runs it after that, it refused, and that is said.
     #[must_use]
-    pub fn not_done(&self, now: &ContainerView) -> Option<Problem> {
+    pub fn not_done(&self, now: &ContainerView, older: bool) -> Option<Problem> {
         let awake = matches!(
             now.phase,
             ContainerPhase::Running | ContainerPhase::Waking | ContainerPhase::Dozing
         );
-        let (did, fix) = match self.verb {
-            StackVerb::Sleep if awake => (
-                format!("put {} to sleep", self.name),
-                format!("doze wake {0} && doze sleep {0}", self.block),
-            ),
-            StackVerb::Off if awake => (
-                format!("turned {} off", self.name),
-                format!("doze on {0} && doze wake {0} && doze off {0}", self.block),
-            ),
+        let did = match self.verb {
+            StackVerb::Sleep if awake => format!("put {} to sleep", self.name),
+            StackVerb::Off if awake => format!("turned {} off", self.name),
             _ => return None,
         };
-        Some(
-            Problem::new(
-                codes::STACK_NOT_DONE,
-                format!("{} is still awake", self.name),
-            )
-            .note(format!(
-                "its stack {} said it {did}, but the containers engine still runs it: the stack's daemon and the \
-                 engine disagree about it",
+        let p = Problem::new(
+            codes::STACK_NOT_DONE,
+            format!("{} is still awake", self.name),
+        );
+        Some(if older {
+            p.note(self.older_said())
+                .fix(format!("doze down && doze up   (in {})", self.stack))
+        } else {
+            p.note(format!(
+                "its stack {} said it {did}, but the containers engine still runs it",
                 self.stack
             ))
-            .fix(format!("{fix}   (in {})", self.stack)),
+        })
+    }
+
+    /// `post's daemon is from an older doze and didn't see this container wake`.
+    fn older_said(&self) -> String {
+        format!(
+            "{}'s daemon is from an older doze and didn't see this container wake",
+            self.stack
         )
     }
 
-    /// [`Routed::not_done`] as the app says it: the sentence and its fix on one line.
+    /// [`Routed::not_done`] as the app says it, whole, in one sentence a toast shows: what is wrong and what to do.
     #[must_use]
-    pub fn not_done_said(&self, now: &ContainerView) -> Option<String> {
-        let p = self.not_done(now)?;
-        let fix = p.fix.as_deref().unwrap_or_default();
-        let fix = fix.split("   (in ").next().unwrap_or(fix);
-        Some(format!(
-            "{}: its stack {} said it was done, but the containers engine still runs it. In {}'s folder: {fix}",
-            p.message, self.stack, self.stack
-        ))
+    pub fn not_done_said(&self, now: &ContainerView, older: bool) -> Option<String> {
+        let p = self.not_done(now, older)?;
+        let why = p.notes.first().cloned().unwrap_or_default();
+        Some(if older {
+            format!("{}: {why}: bring {} down and up", p.message, self.stack)
+        } else {
+            format!("{}: {why}", p.message)
+        })
     }
 
     /// What the app says when doze is not running the stack: the sentence and its fix on one line.

@@ -45,10 +45,11 @@ impl EngineSource {
 }
 
 /// Why the stack's `verb` of its block (`stack`, `block`) is not done, by the container among `known` and as
-/// `read` has it afresh; `None` when it is, or when there is no such container or nothing to read.
+/// `read` has it afresh; `None` when it is, or when there is no such container or nothing to read. `older`: the
+/// stack's daemon does not follow the engine (`Routed::not_done`).
 fn not_followed(
     known: &[ContainerView],
-    (stack, block): (&str, &str),
+    (stack, block, older): (&str, &str, bool),
     verb: doze_containers_view::stack::StackVerb,
     read: impl FnOnce(&str) -> Option<ContainerView>,
 ) -> Option<String> {
@@ -56,7 +57,7 @@ fn not_followed(
         doze_containers_view::verbs::stack_of(c).is_some_and(|(s, b)| s == stack && b == block)
     })?;
     let r = doze_containers_view::stack::route(c, verb)?;
-    r.not_done_said(&read(&c.name)?)
+    r.not_done_said(&read(&c.name)?, older)
 }
 
 pub(super) fn now_ms(shared: &Shared) -> u64 {
@@ -264,9 +265,15 @@ impl Hub {
             doze_control::Verb::Off => StackVerb::Off,
             _ => return Ok(()),
         };
-        let Some(stack) = self.stack(key).map(|s| s.name) else {
+        let Some(view) = self.stack(key) else {
             return Ok(());
         };
+        // A daemon that follows the engine says each container block's phase; one from before it says none.
+        let older = view
+            .instances
+            .iter()
+            .any(|i| i.name == block && i.kind == "container" && i.container.is_empty());
+        let stack = view.name;
         let known = lock(&self.shared.engine).containers.clone();
         let Ok(socket) = self.engine_socket() else {
             return Ok(());
@@ -278,7 +285,7 @@ impl Hub {
             let _ = socket;
             None
         };
-        match not_followed(&known, (&stack, block), verb, read) {
+        match not_followed(&known, (&stack, block, older), verb, read) {
             Some(said) => Err(said),
             None => Ok(()),
         }

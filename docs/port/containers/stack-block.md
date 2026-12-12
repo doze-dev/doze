@@ -84,6 +84,19 @@ One engine per machine, owned by the engine (the VM, its sleep, its activation).
   containers sleep|stop` and the app read the engine again after the routed verb too (DZ0715), so an older daemon's
   wrong "done" is never shown as done. `doze __container` waits up to 120 s for an engine that went away to come back
   before it gives up on its container.
+- One state (2026-12-13, the owner's "multiple commands, multiple states"): a container block's awake or asleep is the
+  engine's phase, and the daemon keeps none of its own. It keeps only intent (off, the sleep rule, a wake under way).
+  What it says of the block (`state`, and the additive `container` field: `awake`, `asleep`, `stopped`, `gone`,
+  `unknown`) is the phase it follows (`truth::shown`): unknown while the engine runs and it is not connected, asleep
+  while no engine runs (nothing of it runs). So `doze status`, the app's stack page and its switch say what `doze
+  containers`, the Containers page and `dzc` say. Every decision reads that phase: a verb aligns the instance on a
+  fresh look first, a connection at the front on the phase last heard, a sleep or an off on the engine's answer after
+  it. A stop from outside (`docker stop`: the engine's `stopped_by`) is a stop, not a crash: `doze __container` waits,
+  and the follower stops the instance cleanly. Off is intent: the daemon is its only owner, and the app lays it over
+  the engine's phase (`Hub::stack_off`), never keeping a copy of either. A daemon from before this says no
+  `container` for its blocks: the app and `doze containers` name it as the cause (DZ0715: bring the stack down and
+  up). The app's Shell wakes a stack's asleep container through its stack and only then sends the exec; a container
+  that goes to sleep under a shell ends it.
 - `doze down`: stops (the daemon's end); the container and its volumes stay. `doze reset <n>` asks, then removes the container and its
   volumes.
 - No engine: the container's start fails with doze-containers-view's `engine_down` words and fix (one home); modules

@@ -10,6 +10,8 @@ fn sessions() -> Vec<Session> {
         Session::Ended(Some(1)),
         Session::Ended(None),
         Session::Failed("no".into()),
+        Session::Waking,
+        Session::Slept,
     ]
 }
 
@@ -34,6 +36,8 @@ fn name(s: &Session) -> &'static str {
         Session::Live => "live",
         Session::Ended(_) => "ended",
         Session::Failed(_) => "failed",
+        Session::Waking => "waking",
+        Session::Slept => "slept",
     }
 }
 
@@ -43,9 +47,38 @@ fn expected(s: &Session, room: Room, ev: &Ev) -> (String, Do) {
     let running = matches!(s, Session::Opening | Session::Live);
     let can_shell = matches!(room, Room::Runs | Room::Asleep);
     let same = (name(s).to_owned(), Do::Nothing);
+    match (s, ev) {
+        (Session::Idle | Session::Waking, Ev::Shown) if room == Room::Runs => {
+            ("opening".into(), Do::Open)
+        }
+        // Gone to sleep or stopped under a live shell; under one opening, unless it is the exec's own wake of a
+        // container no stack owns.
+        (Session::Live, Ev::Shown) if room != Room::Runs => ("slept".into(), Do::End),
+        (Session::Opening, Ev::Shown)
+            if matches!(room, Room::StackAsleep | Room::Stopped | Room::Gone) =>
+        {
+            ("slept".into(), Do::End)
+        }
+        (Session::Waking, Ev::Shown) if room != Room::StackAsleep => ("idle".into(), Do::Nothing),
+        (Session::Waking, Ev::Closed) => ("idle".into(), Do::Nothing),
+        _ => expected_rest(s, room, ev, running, can_shell, same),
+    }
+}
+
+fn expected_rest(
+    s: &Session,
+    room: Room,
+    ev: &Ev,
+    running: bool,
+    can_shell: bool,
+    same: (String, Do),
+) -> (String, Do) {
     match ev {
-        Ev::Shown if *s == Session::Idle && room == Room::Runs => ("opening".into(), Do::Open),
         Ev::Shown => same,
+        // A doze stack's asleep container: its stack wakes it, never the shell's exec.
+        Ev::Pressed(Press::Shell) if !running && room == Room::StackAsleep => {
+            ("waking".into(), Do::WakeContainer)
+        }
         Ev::Pressed(Press::Shell) if !running && can_shell => ("opening".into(), Do::Open),
         Ev::Pressed(Press::Shell) => same,
         Ev::Pressed(Press::Container) if !running && room == Room::Stopped => {
@@ -75,14 +108,18 @@ fn every_session_room_and_event_steps_as_the_table_says() {
                     "{s:?} in {room:?} on {ev:?}"
                 );
                 // A step that does nothing changes nothing.
-                if what == Do::Nothing && !matches!(ev, Ev::Began | Ev::Closed) {
+                // (A wait for its stack's wake ends when the container is no longer its stack's asleep one.)
+                if what == Do::Nothing
+                    && !matches!(ev, Ev::Began | Ev::Closed)
+                    && s != Session::Waking
+                {
                     assert_eq!(after, s, "{s:?} in {room:?} on {ev:?}");
                 }
                 cells += 1;
             }
         }
     }
-    assert_eq!(cells, 7 * 4 * 8);
+    assert_eq!(cells, 9 * 5 * 8);
 }
 
 #[test]
@@ -150,22 +187,37 @@ fn said() -> Vec<Said> {
     vec![
         (Session::Idle, Room::Runs, false, Some(tab::OPENING), None),
         (Session::Idle, Room::Asleep, false, Some(tab::ASLEEP), Some((Press::Shell, tab::START_SHELL))),
+        (Session::Idle, Room::StackAsleep, false, Some(tab::ASLEEP_STACK), Some((Press::Shell, tab::START_SHELL))),
         (Session::Idle, Room::Stopped, false, Some(tab::STOPPED), start),
         (Session::Idle, Room::Gone, false, Some(tab::GONE), None),
         (Session::Opening, Room::Runs, true, Some(tab::OPENING), None),
         (Session::Opening, Room::Asleep, true, Some(tab::WAKING), None),
+        (Session::Opening, Room::StackAsleep, true, Some(tab::OPENING), None),
         (Session::Opening, Room::Stopped, true, Some(tab::OPENING), None),
         (Session::Opening, Room::Gone, true, Some(tab::OPENING), None),
         (Session::Live, Room::Runs, true, None, None),
         (Session::Live, Room::Asleep, true, None, None),
+        (Session::Live, Room::StackAsleep, true, None, None),
         (Session::Live, Room::Stopped, true, None, None),
         (Session::Live, Room::Gone, true, None, None),
         (Session::Ended(Some(0)), Room::Runs, true, Some("exited 0"), again),
         (Session::Ended(Some(1)), Room::Asleep, true, Some("exited 1"), again),
+        (Session::Ended(Some(1)), Room::StackAsleep, true, Some("exited 1"), again),
         (Session::Ended(None), Room::Stopped, true, Some("ended"), start),
         (Session::Ended(Some(0)), Room::Gone, true, Some("exited 0"), None),
         (fail(), Room::Runs, false, Some("why"), again),
         (fail(), Room::Asleep, false, Some("why"), again),
+        (fail(), Room::StackAsleep, false, Some("why"), again),
+        (Session::Waking, Room::Runs, false, Some(tab::WAKING_STACK), None),
+        (Session::Waking, Room::Asleep, false, Some(tab::WAKING_STACK), None),
+        (Session::Waking, Room::StackAsleep, false, Some(tab::WAKING_STACK), None),
+        (Session::Waking, Room::Stopped, false, Some(tab::WAKING_STACK), None),
+        (Session::Waking, Room::Gone, false, Some(tab::WAKING_STACK), None),
+        (Session::Slept, Room::Runs, true, Some(tab::SLEPT), again),
+        (Session::Slept, Room::Asleep, true, Some(tab::SLEPT), again),
+        (Session::Slept, Room::StackAsleep, true, Some(tab::SLEPT), again),
+        (Session::Slept, Room::Stopped, true, Some(tab::SLEPT), start),
+        (Session::Slept, Room::Gone, true, Some(tab::SLEPT), None),
         (fail(), Room::Stopped, false, Some("why"), start),
         (fail(), Room::Gone, false, Some("why"), None),
     ]
@@ -175,7 +227,7 @@ fn said() -> Vec<Said> {
 #[test]
 fn what_the_tab_shows_for_every_session_and_room() {
     let rows = said();
-    assert_eq!(rows.len(), 5 * Room::ALL.len());
+    assert_eq!(rows.len(), 7 * Room::ALL.len());
     for (s, room, screen, line, button) in rows {
         let shown = s.shown(room);
         assert_eq!(
@@ -184,4 +236,113 @@ fn what_the_tab_shows_for_every_session_and_room() {
             "{s:?} in {room:?}"
         );
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Stage {
+    Started,
+    Open,
+    Ended,
+}
+
+/// One row's container: owned by a stack or not, awake in the engine or not, and whether an exec ever woke it.
+struct Row {
+    owned: bool,
+    awake: bool,
+    woke_behind: bool,
+    case: String,
+}
+
+impl Row {
+    fn room(&self) -> Room {
+        match (self.awake, self.owned) {
+            (true, _) => Room::Runs,
+            (false, true) => Room::StackAsleep,
+            (false, false) => Room::Asleep,
+        }
+    }
+
+    /// One step of the tab's session; an exec into an asleep container is noted (and refused for a stack's).
+    fn step(&mut self, s: &mut Session, ev: &Ev) -> Do {
+        let (next, what) = s.step(self.room(), ev);
+        if what == Do::Open && !self.awake {
+            assert!(
+                !self.owned,
+                "{}: an exec sent to a stack's asleep container",
+                self.case
+            );
+            self.woke_behind = true;
+            self.awake = true; // the exec's own wake, of a container no stack owns
+        }
+        *s = next;
+        what
+    }
+}
+
+/// The owner's case, as a table: owned by a doze stack or not × asleep or awake × the shell started, open or ended ×
+/// Sleep asked. A shell never sends an exec to a stack's asleep container (the engine would wake it behind the stack,
+/// and the stack would go on saying asleep); its stack wakes it. At the end of every row the container is asleep in
+/// the engine, the stack (which says the engine's phase) agrees, and no shell session is left running.
+#[test]
+fn a_shell_and_a_sleep_leave_the_stack_and_the_engine_agreeing() {
+    for owned in [true, false] {
+        for awake in [false, true] {
+            for stage in [Stage::Started, Stage::Open, Stage::Ended] {
+                let case = format!("owned={owned} awake={awake} {stage:?}");
+                let mut r = Row {
+                    owned,
+                    awake,
+                    woke_behind: false,
+                    case: case.clone(),
+                };
+                let mut s = Session::Idle;
+                // Start shell (an awake one opens when shown).
+                let ev = if awake {
+                    Ev::Shown
+                } else {
+                    Ev::Pressed(Press::Shell)
+                };
+                if r.step(&mut s, &ev) == Do::WakeContainer {
+                    // Routed to the stack's daemon: it wakes the container; the tab follows the engine.
+                    r.awake = true;
+                    assert_eq!(r.step(&mut s, &Ev::Shown), Do::Open, "{case}");
+                }
+                assert_eq!(s, Session::Opening, "{case}");
+                if stage != Stage::Started {
+                    r.step(&mut s, &Ev::Began);
+                    assert_eq!(s, Session::Live, "{case}");
+                }
+                if stage == Stage::Ended {
+                    r.step(&mut s, &Ev::Ended(Some(0)));
+                }
+                // Sleep asked: the stack's sleep (it reads the engine's phase) or the engine's own.
+                r.awake = false;
+                let what = r.step(&mut s, &Ev::Shown);
+                slept(&mut r, &mut s, what, stage);
+            }
+        }
+    }
+}
+
+/// After the sleep: nothing runs, the session is over, and showing it again does nothing.
+fn slept(r: &mut Row, s: &mut Session, what: Do, stage: Stage) {
+    let case = r.case.clone();
+    if !r.owned && *s == Session::Opening {
+        // An exec still waking one no stack owns cannot tell this sleep from its own wait: the engine ends the
+        // exec, and the hub says so.
+        let what = r.step(s, &Ev::Ended(None));
+        assert_eq!((s.clone(), what), (Session::Ended(None), Do::End), "{case}");
+        return;
+    }
+    assert!(!r.awake, "{case}");
+    assert!(!s.running(), "{case}: {s:?} left running");
+    if stage != Stage::Ended {
+        assert_eq!((s.clone(), what), (Session::Slept, Do::End), "{case}");
+    }
+    assert!(!(r.owned && r.woke_behind), "{case}");
+    assert_eq!(
+        s.step(r.room(), &Ev::Shown),
+        (s.clone(), Do::Nothing),
+        "{case}"
+    );
 }

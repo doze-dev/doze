@@ -82,6 +82,11 @@ impl Acts {
                         }
                         for v in verbs {
                             if let Err(e) = hub.verb(&k, v, t) {
+                                // A sleep the engine did not follow says what is wrong and what to do on its own,
+                                // whole: no "sleep mail failed:" before it to push the fix out of the toast.
+                                if let doze_desk::Error::NotDone(said) = &e {
+                                    return Some(said.clone());
+                                }
                                 let what = format!("{} {t}", v.as_str());
                                 return Some(format!(
                                     "{} failed: {}",

@@ -188,8 +188,9 @@ fn off_and_on_are_said_in_the_stacks_words() {
 }
 
 /// A daemon that said done while the engine kept the container awake (post's: `mail` reaped in the stack, post-mail
-/// running in the engine) is not believed: the sleep or off is said as not done, with the commands that take the
-/// container up again and then do it for real. Asleep or stopped is done; a wake or an on is never second-guessed.
+/// running in the engine) is not believed: the sleep or off is said as not done. Asleep or stopped is done; a wake or
+/// an on is never second-guessed. A daemon from before doze followed the engine is named as the cause, with the one
+/// fix that works (bring the stack down and up), never a wake to undo a sleep.
 #[test]
 fn a_verb_the_engine_did_not_follow_is_said_as_not_done() {
     use ContainerPhase::{Asleep, Dozing, Exited, Running, Waking};
@@ -207,33 +208,46 @@ fn a_verb_the_engine_did_not_follow_is_said_as_not_done() {
         (StackVerb::On, Exited, false),
     ];
     for (verb, phase, refused) in table {
-        assert_eq!(
-            routed(verb).not_done(&post_mail(phase)).is_some(),
-            refused,
-            "{verb:?} then {phase:?}"
-        );
+        for older in [false, true] {
+            assert_eq!(
+                routed(verb).not_done(&post_mail(phase), older).is_some(),
+                refused,
+                "{verb:?} then {phase:?}, older={older}"
+            );
+        }
     }
     let p = routed(StackVerb::Sleep)
-        .not_done(&post_mail(Running))
+        .not_done(&post_mail(Running), true)
         .unwrap();
     assert_eq!((p.code.id, p.code.exit), ("DZ0715", 1));
     assert_eq!(p.message, "post-mail is still awake");
+    assert_eq!(p.fix.as_deref(), Some("doze down && doze up   (in post)"));
     assert_eq!(
-        p.fix.as_deref(),
-        Some("doze wake mail && doze sleep mail   (in post)")
+        routed(StackVerb::Sleep)
+            .not_done_said(&post_mail(Running), true)
+            .unwrap(),
+        "post-mail is still awake: post's daemon is from an older doze and didn't see this container wake: bring post \
+         down and up"
     );
-    let off = routed(StackVerb::Off)
-        .not_done(&post_mail(Running))
+    let now = routed(StackVerb::Off)
+        .not_done(&post_mail(Running), false)
         .unwrap();
     assert_eq!(
-        off.fix.as_deref(),
-        Some("doze on mail && doze wake mail && doze off mail   (in post)")
+        now.fix, None,
+        "a daemon of this doze checked it: nothing to type"
     );
     assert_eq!(
         routed(StackVerb::Sleep)
-            .not_done_said(&post_mail(Running))
+            .not_done_said(&post_mail(Running), false)
             .unwrap(),
-        "post-mail is still awake: its stack post said it was done, but the containers engine still runs it. In \
-         post's folder: doze wake mail && doze sleep mail"
+        "post-mail is still awake: its stack post said it put post-mail to sleep, but the containers engine still runs \
+         it"
     );
+    // Never a wake suggested for a sleep that did not take.
+    for older in [false, true] {
+        let said = routed(StackVerb::Sleep)
+            .not_done_said(&post_mail(Running), older)
+            .unwrap();
+        assert!(!said.contains("doze wake"), "{said}");
+    }
 }

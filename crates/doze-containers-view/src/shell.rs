@@ -92,6 +92,12 @@ pub mod tab {
     pub const OPENING: &str = "opening a shell…";
     /// While the shell opens in a sleeping container.
     pub const WAKING: &str = "waking it for a shell…";
+    /// While a doze stack's asleep container is woken by its stack, before a shell opens in it.
+    pub const WAKING_STACK: &str = "waking it through its stack for a shell…";
+    /// A doze stack's container asleep: its stack wakes it, then a shell opens.
+    pub const ASLEEP_STACK: &str = "Asleep — Start shell wakes it through its stack.";
+    /// The container went to sleep (or stopped) while a shell ran in it.
+    pub const SLEPT: &str = "it went to sleep, and the shell ended";
     /// The button that opens a shell in a sleeping container.
     pub const START_SHELL: &str = "Start shell";
     /// The button that starts a stopped container.

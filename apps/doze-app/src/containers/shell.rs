@@ -71,16 +71,10 @@ const FIRST: Size = Size {
 };
 
 impl ContainersView {
-    /// Where the open container is, as a shell sees it.
+    /// Where the open container is, as a shell sees it: a doze stack's asleep one is its stack's to wake.
     pub(crate) fn shell_room(&self) -> Room {
         let name = self.open.as_deref().unwrap_or_default();
-        Room::of(
-            self.state
-                .containers
-                .iter()
-                .find(|c| c.name == name)
-                .map(|c| c.phase),
-        )
+        Room::of_container(self.state.containers.iter().find(|c| c.name == name))
     }
 
     /// Steps the session and does what it says.
@@ -92,7 +86,8 @@ impl ContainersView {
             Do::Nothing => {}
             Do::Open => self.shell_open(cx),
             Do::End => self.shell.to = None,
-            Do::StartContainer => {
+            // A stopped one started; a doze stack's asleep one woken by its stack (`ask` routes it there).
+            Do::StartContainer | Do::WakeContainer => {
                 let name = self.shell.who.clone();
                 self.ask(doze_desk::containers::Ask::Start, &name, false, cx);
             }
@@ -110,7 +105,14 @@ impl ContainersView {
             self.shell_step(&Ev::Closed, cx);
             self.shell = ShellPane::default();
         }
-        if open.is_empty() || self.tab != PageTab::Shell {
+        if open.is_empty() {
+            return;
+        }
+        if self.tab != PageTab::Shell {
+            // A shell kept under another tab still ends when its container goes to sleep under it.
+            if self.shell.who == open && self.shell.session.running() {
+                self.shell_step(&Ev::Shown, cx);
+            }
             return;
         }
         self.shell.who = open;

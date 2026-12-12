@@ -31,6 +31,7 @@ pub(crate) fn ask(host: &dyn Host, r: &Routed, inv: &Invocation) -> Result<(), P
 /// when a sleep or an off left it awake, so a stack's daemon that was wrong about it is never reported as done.
 pub(crate) fn checked(
     conn: &mut Conn,
+    host: &dyn Host,
     r: &Routed,
     before: ContainerView,
     inv: &Invocation,
@@ -38,7 +39,7 @@ pub(crate) fn checked(
     let Ok(now) = find(conn, &before.name, inv) else {
         return Ok(before);
     };
-    match r.not_done(&now) {
+    match r.not_done(&now, !host.stack_follows_engine(&r.stack, &r.block)) {
         Some(p) => Err(p),
         None => Ok(now),
     }
@@ -58,7 +59,7 @@ pub(crate) fn off(
 ) -> Option<Result<Turned, Problem>> {
     let r = route(&before, StackVerb::Off)?;
     Some(ask(host, &r, inv).and_then(|()| {
-        let view = checked(conn, &r, before, inv)?;
+        let view = checked(conn, host, &r, before, inv)?;
         let acted = Acted {
             view,
             did: Did::TurnedOff,
