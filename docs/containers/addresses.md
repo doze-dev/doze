@@ -75,6 +75,25 @@ order in silence:
 - **The front door's route port** (the high port a name's http route listens on) is the engine's plumbing: never
   shown, not even on the names index page.
 
+## The ports it listens on
+
+An engine that learns which TCP ports a container listens on (`listening` in its view: those on every address or one
+of its interfaces, not its loopback alone) has them said on the container's page and in the live view's details,
+each with where it is reached (`doze-containers-view`'s `listening` module), under **Listening on**:
+
+| The port | Said |
+|---|---|
+| one its name answers on (`names[].ports`, or exposed, or published) | `reach it at api.blog.containers.doze:3000` |
+| the web port the front door found, or a web server's 80 or 443, while a doze program holds the front door | `reach it at http://web.containers.doze` |
+| published with a fixed host port, no name | `reach it at localhost:15432` |
+| a stack's container's port it serves | its stack's address; any other port is the stack's own business |
+| the web port, or a web server's 80, while nothing holds the front door | `not reached now: http by name needs doze's front door (the Doze app, or a stack that is up)` |
+| anything else | `not reached from this machine`, and what would: `--expose 9229`, or `-p 9229` without a name |
+
+A sleeping container shows the list from before it slept (nothing is woken to ask), and says so. An engine that does
+not send the list shows nothing: no port is guessed. Nothing offers to publish a port: the engine has no operation that
+publishes one on a running container.
+
 ## Headings and words
 
 - A column of addresses is headed **ADDRESS** (CLI, live view) or **Address** (pages). **PORTS** is not used: it held
@@ -91,11 +110,11 @@ order in silence:
 | `doze containers` / `dzc ps` | ADDRESS: the address, `+N` for its other ports |
 | `--json` / `-o json` | `address` (as shown), `url` (web only, with its scheme), `addresses` (every port at the name), `published` (`{host, container, proto}`, fixed host ports only) |
 | Live view (`top`) | ADDRESS column, sorted as words; a narrow window first gives up other columns, then cuts the zone (`db…:5432`; a container with no name keeps `:15432`), then drops MEM, so an address is never cut mid-port; ⏎ on a web server opens it, on anything else says how to connect |
-| Live view, details | `address`, `also at` (each other port), `published`, `connect` rows; `c` and ⏎ say what they did on the second row |
+| Live view, details | `address`, `also at` (each other port), `published`, `connect`, `listening on` rows; `c` and ⏎ say what they did on the second row |
 | `c` (copy) in the live view, Copy in the app, ⌘K "Copy the address" | exactly what is shown; a web address with its scheme (`http://web.containers.doze`) so it pastes into a browser |
 | `open` (CLI), ⏎ in the live view | web: the browser, at the URL. Anything else: no browser; prints the address and how to connect, fitting the image when known (`psql`, `redis-cli`, `valkey-cli`, `mysql`, `mongosh`), else `nc -vz host port` |
 | The app's Containers list and Home | the address |
-| The app's container page, Reach it | Address (copy), Also at, Published, Connect, From containers, Volume |
+| The app's container page, Reach it | Address (copy), Also at, Published, Connect, Listening on, From containers, Volume |
 | ⌘K | "Copy the address of db" copies the address; typing a port (`5432`) finds the container it belongs to |
 | The names index (`http://containers.doze`) | each name with its ports as addresses (`db.containers.doze:5432`), its http and https links; the route port left out |
 

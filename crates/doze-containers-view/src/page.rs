@@ -226,7 +226,7 @@ fn addresses(c: &ContainerView, fronted: bool) -> Vec<Fact> {
 }
 
 fn reach(c: &ContainerView, volumes: &[VolumeView], fronted: bool) -> Vec<Fact> {
-    let mut out = addresses(c, fronted);
+    let mut out = [addresses(c, fronted), crate::listening::facts(c, fronted)].concat();
     if let NetworkMode::Named(network) = &c.request.network_mode {
         let host = c
             .request

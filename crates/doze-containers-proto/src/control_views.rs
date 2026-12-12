@@ -243,6 +243,13 @@ pub struct ContainerView {
     /// itself, and from an engine that does not say.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stopped_by: Option<String>,
+    /// The TCP ports it listens on, lowest first, as the engine last learned them from the guest agent (those on
+    /// every address or one of its interfaces', not its loopback alone): ports it never exposed or published
+    /// included. While it runs, what the engine last looked at; while it sleeps, the list from before it slept
+    /// (nothing is woken to ask). `Some` of an empty list: it was looked at and listens on nothing. Absent before the
+    /// first look, once exited, and from an engine that does not say: a client then shows nothing and never guesses.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub listening: Option<Vec<u16>>,
 }
 
 /// One `.doze` name of a container.
