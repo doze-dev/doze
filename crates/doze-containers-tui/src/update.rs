@@ -43,6 +43,7 @@ pub fn update(mut m: Model, msg: Msg, now_ms: u64) -> (Model, Vec<Cmd>) {
                 logs.add(lines);
             }
         }
+        Msg::WhyLines { id, lines } => m.why = Some((id, lines)),
         Msg::LogEnded { id } => {
             if let Some(logs) = m.logs.as_mut().filter(|l| l.id == id) {
                 logs.open = false;
@@ -348,6 +349,7 @@ fn on_table_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
                 };
                 // The page says a volume's size and the image's platform: read them (it wakes nothing).
                 cmds.push(Cmd::Shelf);
+                crate::logs::why(m, cmds);
             }
         }
         Key::Char('p') => {

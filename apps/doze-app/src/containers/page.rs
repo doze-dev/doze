@@ -202,7 +202,12 @@ pub(super) fn page(
         )
         .children(right);
     let body = match v.tab {
-        PageTab::Overview => super::overview::overview(t, v, p, cx),
+        PageTab::Overview => div()
+            .flex()
+            .flex_col()
+            .gap(px(14.))
+            .children(super::why::panel(t, v, &name, cx))
+            .child(super::overview::overview(t, v, p, cx)),
         PageTab::Logs => super::logs::tab(t, v, &name, cx),
         PageTab::Shell => shell(t, p, cx),
         PageTab::Inspect => inspect(t, v, &name),

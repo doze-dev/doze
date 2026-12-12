@@ -52,7 +52,12 @@
 # 2026-12-12, a port may carry UDP (reachability note step 5: `protocol`, protocol 2.5's `Listener.transport`, doze-bind
 # and doze-names by transport): CI's x86_64 Linux build 10,304,328 B, 9,328 B over; macOS `__text` +7,376 B; no package
 # added; the line moves to 10,307,000 B (weight/2026-12-12-reach-udp-declare.md).
-doze-cli 10307000 240 0
+# 2026-12-12, why a container stopped (the cause, its log line and the fix in the live view's details, from
+# doze-containers-view's rules): +44,400 B on CI's x86_64 Linux build over #333's queue run (10,255,160 to
+# 10,299,560 B), no package added; over main with #341 (its queue run: 10,293,576 B) that was about 10,338,000 B.
+# Rebased on main with #338 (its CI build: 10,304,520 B): about 10,349,000 B, so the line moves to 10,355,000 B
+# (weight/2026-12-12-ct-why-stopped.md).
+doze-cli 10355000 240 0
 
 # doze-kafka and doze-aws: their lines and their history moved with them to doze-broker and doze-cloud (2026-12, the
 # repository split). The containers engine's, doze-containers, is in doze-containers.

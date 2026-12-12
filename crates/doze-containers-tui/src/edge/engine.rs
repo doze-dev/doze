@@ -130,6 +130,7 @@ fn work(reach: &Reach, asked: &mpsc::Receiver<Cmd>) {
         // What needs no connection of the worker's own.
         match &cmd {
             Cmd::Logs { id, framed } => reading.start(reach, id.clone(), *framed),
+            Cmd::Why { id, framed } => super::logs::why(reach, id.clone(), *framed),
             Cmd::LogsStop => reading.stop(),
             Cmd::SaveLog { file, lines } => {
                 let _ = reach.tx.send(super::logs::save(file, lines));

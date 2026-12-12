@@ -263,3 +263,47 @@ fn board_08_translated_is_the_other_architecture() {
     assert_eq!(built_for("arm64"), ["arm64", "amd64 · runs translated"]);
     assert_eq!(built_for("amd64"), ["arm64 · runs translated", "amd64"]);
 }
+
+/// A container that failed: its details read its last lines once and say why, with the fix to copy.
+#[test]
+fn details_say_why_a_container_stopped() {
+    let pg = container(
+        "pg",
+        "exited",
+        &[],
+        serde_json::json!({"image": "postgres:17", "exit_code": 1}),
+    );
+    let mut run = Run::opened(awake(), vec![pg]);
+    run.model.selected = Some(id("pg"));
+    run.keys("d");
+    assert_eq!(
+        run.asked,
+        [
+            Cmd::Shelf,
+            Cmd::Why {
+                id: id("pg"),
+                framed: true
+            }
+        ]
+    );
+    // Before its lines come: how it ended, and nothing made up.
+    let before = run.text(110, 14);
+    assert!(before.contains("✗ pg stopped\n"), "{before}");
+    let lines = [
+        "Error: Database is uninitialized and superuser password is not specified.",
+        "       You must specify POSTGRES_PASSWORD to a non-empty value for the",
+        "       superuser. For example, \"-e POSTGRES_PASSWORD=password\" on \"docker run\".",
+    ];
+    run.send(Msg::WhyLines {
+        id: id("pg"),
+        lines: lines.iter().map(|l| (*l).to_owned()).collect(),
+    });
+    let after = run.text(110, 20);
+    for said in [
+        "✗ Postgres needs a password to start\n",
+        "  │ Error: Database is uninitialized and superuser password is not specified.",
+        "    -e POSTGRES_PASSWORD=password",
+    ] {
+        assert!(after.contains(said), "{said}\n{after}");
+    }
+}

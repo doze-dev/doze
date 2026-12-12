@@ -22,6 +22,7 @@ pub(crate) mod routed;
 pub(crate) mod row_menu;
 mod shelf;
 mod undo;
+mod why;
 
 use doze_containers_view::page::Verb;
 use doze_containers_view::shelf::VolumeLine;
@@ -117,6 +118,8 @@ pub(crate) struct ContainersView {
     pub(crate) running: Option<Tool>,
     /// The open container's kept log: whose, and its last lines (an error in words when it could not be read).
     pub(crate) log: Option<(String, Result<Vec<String>, String>)>,
+    /// The last lines read of each container that stopped, for why it did (`why`).
+    pub(crate) tails: doze_desk::containers::why::Tails,
     /// Containers to remove once the Undo bar has gone, and which round of it this is.
     pub(crate) pending: Option<(u64, Vec<String>)>,
     /// The Logs tab's find box (made when the tab first shows), its level filter and its lines.
@@ -161,6 +164,7 @@ impl ContainersView {
             said: None,
             running: None,
             log: None,
+            tails: Default::default(),
             pending: None,
             logs: logs::LogPane::default(),
             charts: Vec::new(),
@@ -201,6 +205,7 @@ impl ContainersView {
                     g.rows.retain(|r| !gone.contains(&r.name));
                 }
                 p.groups.retain(|g| !g.rows.is_empty());
+                doze_desk::containers::why::mark(&mut p, e, &self.tails);
                 Shown::List(doze_desk::containers::filter::filtered(&p, &self.query))
             }
             Pane::Images => Shown::Images(words::images(e, now)),
@@ -215,6 +220,7 @@ impl ContainersView {
     /// Reads the engine again; redraws only when what the page shows changed.
     pub(crate) fn refresh(&mut self, cx: &mut Context<Self>) {
         let state = self.hub.engine();
+        why::watch(self, &state, cx);
         let side = words::side(&state);
         let changed = state != self.state;
         self.state = state;

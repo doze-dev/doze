@@ -204,6 +204,15 @@ fn details_screen(m: &Model, pane: Pane, down: usize, pen: &mut Pen<'_>) {
     match pane {
         Pane::Facts => {
             pen.put(ABOVE, &Line::of(format!(" {}", d.sentence)));
+            // Why it stopped, when it failed: under the sentence, the facts after it.
+            let why = why_lines(m, c);
+            for (n, line) in why.iter().enumerate() {
+                let y = ABOVE + 2 + u16::try_from(n).unwrap_or(u16::MAX - ABOVE - 2);
+                if y + 2 < pen.area.height {
+                    pen.put(y, &Line::of(" ").then(line.clone()));
+                }
+            }
+            let below = u16::try_from(why.len() + usize::from(!why.is_empty())).unwrap_or(0);
             // The keys' column is as wide as the longest key and a space (`from containers` is fifteen).
             let w = d
                 .rows
@@ -214,8 +223,8 @@ fn details_screen(m: &Model, pane: Pane, down: usize, pen: &mut Pen<'_>) {
                 .max(14)
                 + 1;
             for (n, (key, value)) in d.rows.into_iter().enumerate() {
-                let y = ABOVE + 2 + u16::try_from(n).unwrap_or(u16::MAX - ABOVE - 2);
-                if y + 2 < pen.area.height {
+                let y = (ABOVE + 2 + below).saturating_add(u16::try_from(n).unwrap_or(u16::MAX));
+                if y.saturating_add(2) < pen.area.height {
                     pen.put(y, &Line::new().dim(format!(" {key:<w$}")).then(value));
                 }
             }
@@ -240,4 +249,29 @@ pub(crate) fn draw(m: &Model, pen: &mut Pen<'_>) {
         Screen::Disk => disk_screen(m, pen),
         Screen::Engine => engine_screen(m, pen),
     }
+}
+
+/// Why the container on the details screen stopped, as lines, when it failed: from the lines read of its log.
+fn why_lines(m: &Model, c: &doze_containers_client::control::ContainerView) -> Vec<Line> {
+    let lines = m
+        .why
+        .as_ref()
+        .filter(|(id, _)| *id == c.id)
+        .map(|(_, l)| l.as_slice())
+        .unwrap_or_default();
+    let facts = doze_containers_view::why::Facts {
+        lines,
+        notices: m
+            .engine
+            .as_ref()
+            .map(|e| e.needs_you.as_slice())
+            .unwrap_or_default(),
+        images: &m.shelf.images,
+        arch: &m.arch,
+        os: m.os,
+        inv: m.inv,
+    };
+    doze_containers_view::why::why(c, &facts)
+        .map(|w| doze_containers_view::why::lines(&w))
+        .unwrap_or_default()
 }
