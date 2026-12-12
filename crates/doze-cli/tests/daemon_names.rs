@@ -134,7 +134,7 @@ fn a_stack_with_names_is_named_resolved_routed_and_gives_every_name_back() {
     );
     wait("the zone answers", || lookup(&dns, host) == Some(ip));
 
-    status_says_where(&run, host, &format!("{ip}:{port}"));
+    status_says_where(&run, host, &format!("{ip}:{port}"), front);
     added_and_removed(&run, &reg, late_port);
 
     assert_eq!(ctl::stop(&run), Ok(true));
@@ -150,7 +150,7 @@ fn a_stack_with_names_is_named_resolved_routed_and_gives_every_name_back() {
 }
 
 /// The status op names the app by its name, its URL through the front door, and where it really listens.
-fn status_says_where(run: &RunDir, host: &str, endpoint: &str) {
+fn status_says_where(run: &RunDir, host: &str, endpoint: &str, front: u16) {
     let status = ask(&run.socket(), r#"{"id":1,"op":"status"}"#);
     let api = status["response"]["instances"]
         .as_array()
@@ -160,7 +160,10 @@ fn status_says_where(run: &RunDir, host: &str, endpoint: &str) {
         .cloned()
         .unwrap();
     assert_eq!(api["domain"], host, "{api}");
-    assert_eq!(api["url"], format!("http://{host}"), "{api}");
+    // The front door is this zone's, moved to `front`: the registry's URL carries that port (the plan's port-less
+    // guess would open whatever holds :80).
+    assert_eq!(api["url"], format!("http://{host}:{front}"), "{api}");
+    assert_eq!(api["open_url"], api["url"], "{api}");
     assert_eq!(api["endpoint"], endpoint, "{api}");
 }
 

@@ -57,8 +57,6 @@ pub(crate) struct Around {
     /// the second.
     looked: Option<std::time::Instant>,
     later: bool,
-    /// The names registry as last read, and the file's time then.
-    names: (Option<SystemTime>, doze_desk::library::Names),
     /// Until when acting's questions came from outside the window (the menu bar, a notification), so they bring the
     /// window forward; one the window raised itself does not take the focus.
     pub(crate) outside_until: Option<std::time::Instant>,
@@ -116,7 +114,6 @@ pub(crate) fn start(cx: &mut App, hub: &Hub, mode: &crate::facts::Mode) {
         badge: None,
         looked: None,
         later: false,
-        names: (None, doze_desk::library::Names::default()),
         outside_until: None,
         said_up_to: 0,
     });
@@ -268,16 +265,8 @@ fn follow(cx: &mut App) {
     let (stacks, now) = (a.hub.stacks(), a.hub.now());
     let red = a.list.red;
     if let Some(m) = a.menu.as_mut() {
-        // The names registry's URLs for "Open <url>" (port-less while the front door is up), read again only when the
-        // file changed.
-        let file = a.hub.home().join("names.json");
-        let changed = std::fs::metadata(&file).and_then(|m| m.modified()).ok();
-        if a.names.0 != changed || a.names.0.is_none() {
-            a.names = (changed, doze_desk::library::Names::read(a.hub.home()));
-        }
-        let names = &a.names.1;
         let containers = doze_desk::containers::tray::entries(&a.hub.engine(), a.hub.now_ms());
-        m.follow(&stacks, &a.list, now, (&|h| names.url_for(h), containers));
+        m.follow(&stacks, &a.list, now, containers);
     }
     if a.badge != Some(red) {
         a.badge = Some(red);

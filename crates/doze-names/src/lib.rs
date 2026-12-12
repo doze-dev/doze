@@ -62,6 +62,7 @@ pub mod nat;
 pub mod nat_udp;
 #[cfg(feature = "netd")]
 pub mod netd;
+pub mod peek;
 pub mod pool;
 pub mod ports;
 #[cfg(feature = "serve")]
@@ -93,6 +94,7 @@ pub(crate) mod wire;
 pub use claims::{Lease, StackLease};
 pub use error::Error;
 pub use listen::{Forwarding, Listener, UdpListener, pool_usable, zone_usable};
+pub use peek::{Peek, peek};
 pub use pool::Net;
 pub use registry::{Entry, Registry};
 

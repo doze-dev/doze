@@ -75,7 +75,6 @@ mod tests {
             &build(&[], SystemTime::UNIX_EPOCH),
             &Attention::default(),
             &[],
-            &|_| None,
         );
         let said = text(&splice(base, section.clone()));
         let lines: Vec<&str> = said

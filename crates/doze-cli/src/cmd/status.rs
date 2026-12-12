@@ -274,19 +274,11 @@ pub(crate) fn engine_cell(v: &InstanceView) -> String {
     }
 }
 
-/// Where a client reaches it: its name in the zone with the port when it has one, else the address.
-pub(crate) fn endpoint(v: &InstanceView) -> Option<&str> {
-    (!v.endpoint.is_empty()).then_some(v.endpoint.as_str())
-}
-
-/// The endpoint as the table and the tree print it (with the zone's name in place of the loopback address).
+/// Where a client connects, as the table and the tree print it: the address the daemon (or, stopped, its rules) made
+/// ([`doze_control::address::of`]), never split here; the app's Address row shows the same.
 pub(crate) fn endpoint_text(v: &InstanceView) -> Option<String> {
-    let ep = endpoint(v)?;
-    // The last colon: an IPv6 address has more (Go's declared rows use LastIndex too).
-    Some(match ep.rsplit_once(':') {
-        Some((_, port)) if !v.domain.is_empty() => format!("{}:{port}", v.domain),
-        _ => ep.to_owned(),
-    })
+    let a = doze_control::address::of(v);
+    (!a.is_empty()).then_some(a)
 }
 
 /// Bytes as Go's `ui.HumanBytes`: `512K`, `43M`, `1.5G`; empty for none.
@@ -328,6 +320,12 @@ struct Service<'a> {
     enabled: bool,
     #[serde(skip_serializing_if = "str::is_empty")]
     endpoint: &'a str,
+    /// Where a client connects, finished (`db.shop.doze:5432`).
+    #[serde(skip_serializing_if = "str::is_empty")]
+    address: &'a str,
+    /// What Open opens, finished: port-less behind a doze front door.
+    #[serde(skip_serializing_if = "str::is_empty")]
+    open_url: &'a str,
     #[serde(skip_serializing_if = "str::is_empty")]
     bind: &'a str,
     #[serde(skip_serializing_if = "str::is_empty")]
@@ -364,6 +362,8 @@ fn service(v: &InstanceView, running: bool) -> Service<'_> {
         word: words::look(v).word(),
         enabled: !v.paused,
         endpoint: &v.endpoint,
+        address: &v.address,
+        open_url: &v.open_url,
         bind: &v.bind,
         domain: &v.domain,
         url: &v.url,

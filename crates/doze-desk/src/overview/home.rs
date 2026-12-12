@@ -285,11 +285,22 @@ fn because_tone(i: &words::Instance) -> &'static str {
     }
 }
 
-/// A row's address as the overview shows it, and the URL Open uses (Go `addressOf`): an app's https domain, else the
-/// port-less http name, else a module's name and port. A task has none.
+/// A row's address as the overview shows it, and the URL Open uses (Go `addressOf`): what the daemon says Open opens
+/// (`open_url`: an https domain, the registry's URL for a fronted name, a web URL of its own); for a view from before
+/// the field, an app's https domain, else its http name, else a module's name and port. A task has none.
 pub(crate) fn address_of(v: &InstanceView, i: &words::Instance) -> (String, String) {
     if v.kind == "task" {
         return (String::new(), String::new());
+    }
+    if !v.open_url.is_empty() {
+        return (v.open_url.clone(), v.open_url.clone());
+    }
+    if !v.address.is_empty() {
+        // The daemon made the address and said nothing opens: its connection string, or the address; no link.
+        let a = words::reach(i)
+            .map(|r| r.addr.into_owned())
+            .unwrap_or_default();
+        return (a, String::new());
     }
     if !v.https.is_empty() {
         return (v.https.clone(), v.https.clone());

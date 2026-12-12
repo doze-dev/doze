@@ -194,6 +194,10 @@ pub struct Instance {
     pub ram: u64,
     /// `endpoint`: the client-facing address.
     pub endpoint: String,
+    /// `address`: where a client connects, finished by the daemon (`doze_control::address`).
+    pub address: String,
+    /// `open_url`: what Open opens, finished by the daemon; empty when it is no web thing.
+    pub open_url: String,
     /// `bind`: the address the backend occupies (`host:port` or `unix:/path`).
     pub bind: String,
     /// `domain`: its name in the local zone.

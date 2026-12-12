@@ -124,8 +124,9 @@ pub struct Reach<'a> {
     pub port: Option<&'a str>,
 }
 
-/// Where to reach it: the connection string of a module, the name of an app with the port it listens on behind
-/// it. `None` when there is nowhere. (Go: `URL`.)
+/// Where to reach it: what Open opens when the daemon said (`open_url`), with the port a client connects on drawn dim
+/// after a port-less name; else the connection string of a module, else its address. `None` when there is nowhere.
+/// (Go: `URL`.)
 #[must_use]
 pub fn reach(v: &Instance) -> Option<Reach<'_>> {
     fn only(addr: &str) -> Reach<'_> {
@@ -134,16 +135,24 @@ pub fn reach(v: &Instance) -> Option<Reach<'_>> {
             port: None,
         }
     }
+    if !v.open_url.is_empty() {
+        let behind = v.open_url == format!("http://{}", v.domain);
+        let port = colon_port(&v.address).filter(|_| behind);
+        return Some(Reach {
+            addr: Cow::Borrowed(&v.open_url),
+            port,
+        });
+    }
+    // A daemon that made the address said what opens: nothing does, so its connection string, or the address.
+    let said = !v.address.is_empty();
     if !v.url.is_empty() {
         Some(only(&v.url))
     } else if !v.resource.is_empty() {
         Some(only(&v.resource))
+    } else if said {
+        Some(only(&v.address))
     } else if !v.domain.is_empty() {
-        let port = v
-            .bind
-            .find(':')
-            .filter(|_| !v.bind.starts_with("unix:"))
-            .and_then(|i| v.bind.get(i..));
+        let port = colon_port(&v.bind);
         Some(Reach {
             addr: Cow::Owned(format!("http://{}", v.domain)),
             port,
@@ -155,33 +164,36 @@ pub fn reach(v: &Instance) -> Option<Reach<'_>> {
     }
 }
 
-/// Where a client connects: the name and port where there is a name, else the address itself; `None` when there
-/// is nothing to connect to. (Go: `Address`.)
-#[must_use]
-pub fn address(v: &Instance) -> Option<Cow<'_, str>> {
-    if v.endpoint.is_empty() {
-        return None;
-    }
-    if v.domain.is_empty() {
-        let bare = v.endpoint.strip_prefix("http://").unwrap_or(&v.endpoint);
-        return (!bare.is_empty()).then_some(Cow::Borrowed(bare));
-    }
-    match v.endpoint.split_once(':') {
-        Some((_, port)) if !v.endpoint.starts_with("unix:") => {
-            Some(Cow::Owned(format!("{}:{port}", v.domain)))
-        }
-        _ => Some(Cow::Borrowed(&v.domain)),
-    }
+/// `:8080` of an address that has a port ([`crate::addr::port_of`]: the last colon, an IPv6 address left whole).
+fn colon_port(a: &str) -> Option<&str> {
+    let p = crate::addr::port_of(a)?;
+    a.get(a.len().checked_sub(p.len().checked_add(1)?)?..)
 }
 
-/// What to paste for an instance: the address alone. A page draws `http://api.shop.doze → :8080`, which is a
-/// description, not something a browser takes. (Go: `AddressOf`.)
+/// Where a client connects: the address the daemon made ([`crate::addr::address_for`]), or the same rule on its
+/// endpoint for a view from before the field; `None` when there is nothing to connect to. (Go: `Address`.)
+#[must_use]
+pub fn address(v: &Instance) -> Option<Cow<'_, str>> {
+    if !v.address.is_empty() {
+        return Some(Cow::Borrowed(&v.address));
+    }
+    let a = crate::addr::address_for(&v.domain, &v.endpoint);
+    // Go's: an endpoint of a scheme alone is nowhere, unless a name stands in front of it.
+    (!v.endpoint.is_empty() && (!a.is_empty() || !v.domain.is_empty())).then_some(Cow::Owned(a))
+}
+
+/// What to paste for an instance: what Open opens when the daemon said, else the address alone. A page draws
+/// `http://api.shop.doze → :8080`, which is a description, not something a browser takes. (Go: `AddressOf`.)
 #[must_use]
 pub fn address_of(v: &Instance) -> Cow<'_, str> {
-    if !v.url.is_empty() {
+    if !v.open_url.is_empty() {
+        Cow::Borrowed(&v.open_url)
+    } else if !v.url.is_empty() {
         Cow::Borrowed(&v.url)
     } else if !v.resource.is_empty() {
         Cow::Borrowed(&v.resource)
+    } else if !v.address.is_empty() {
+        Cow::Borrowed(&v.address)
     } else if !v.domain.is_empty() {
         Cow::Owned(format!("http://{}", v.domain))
     } else {

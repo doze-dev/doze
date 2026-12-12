@@ -1,6 +1,6 @@
-//! The machine's names as the stack page needs them (Go `setupFor`, `urlFor`, `frontDoorPort`): whether a stack's
-//! domains are set up here, asked off the UI thread and kept a minute (the checks read files and the keychain); and
-//! who holds the front door, kept two seconds (a file read). Read-only: the setup itself is `doze trust`.
+//! The machine's names as the stack page needs them (Go `setupFor`): whether a stack's domains are set up here, asked
+//! off the UI thread and kept a minute (the checks read files and the keychain). Read-only: the setup itself is `doze
+//! trust`. Addresses are not here: the daemon sends each instance's (`open_url`), and `doze status` a stopped stack's.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -13,8 +13,6 @@ use super::Facts;
 
 /// How long a stack's domain setup is kept (Go: a minute).
 const TRUST_AGE: Duration = Duration::from_secs(60);
-/// How long the front door's holder is kept (Go `configLook`).
-const FRONT_AGE: Duration = Duration::from_secs(2);
 
 impl Facts {
     /// The setup banner for `st`: `None` while its domains are all set up (or it declares none), and while the first
@@ -55,36 +53,11 @@ impl Facts {
         let (_, steps) = self.trust.get(&key)?;
         names::setup_of(&domains, steps)
     }
-
-    /// The port a doze process holds the front door on, if one does.
-    pub(crate) fn front_door(&mut self, home: &Path) -> Option<String> {
-        if let Some((at, port)) = &self.front
-            && at.elapsed() < FRONT_AGE
-        {
-            return port.clone();
-        }
-        let port = names::front_door_port(home);
-        self.front = Some((Instant::now(), port.clone()));
-        port
-    }
 }
 
 impl Facts {
     /// The CLI is reading `dir`'s doze.hcl again (it was saved): whether it loads is not known yet.
     pub(crate) fn checking(&self, dir: &str) -> bool {
         self.asking.contains(Path::new(dir))
-    }
-
-    /// The registry's URL for a `.doze` host (Go `urlFor`), kept two seconds a host.
-    pub(crate) fn url_for(&mut self, home: &Path, host: &str) -> Option<String> {
-        if let Some((at, url)) = self.urls.get(host)
-            && at.elapsed() < FRONT_AGE
-        {
-            return url.clone();
-        }
-        let url = names::url_for(home, host);
-        self.urls
-            .insert(host.to_owned(), (Instant::now(), url.clone()));
-        url
     }
 }

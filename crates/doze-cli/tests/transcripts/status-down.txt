@@ -28,6 +28,7 @@ json:
 |     },
 |     "services": [
 |       {
+|         "address": "127.0.0.1:5432",
 |         "conns": 0,
 |         "cpuPercent": 0,
 |         "enabled": true,
@@ -41,6 +42,7 @@ json:
 |         "word": "asleep"
 |       },
 |       {
+|         "address": "127.0.0.1:6379",
 |         "conns": 0,
 |         "cpuPercent": 0,
 |         "enabled": true,
@@ -54,6 +56,7 @@ json:
 |         "word": "asleep"
 |       },
 |       {
+|         "address": "127.0.0.1:9092",
 |         "conns": 0,
 |         "cpuPercent": 0,
 |         "enabled": true,
@@ -67,6 +70,7 @@ json:
 |         "word": "asleep"
 |       },
 |       {
+|         "address": "127.0.0.1:8080",
 |         "conns": 0,
 |         "cpuPercent": 0,
 |         "dependsOn": [
@@ -78,6 +82,7 @@ json:
 |         "group": "app",
 |         "memBytes": 0,
 |         "name": "api",
+|         "openUrl": "http://127.0.0.1:8080",
 |         "state": "reaped",
 |         "version": "builtin",
 |         "word": "asleep"
@@ -98,6 +103,7 @@ json:
 |         "word": "asleep"
 |       },
 |       {
+|         "address": "127.0.0.1:8090",
 |         "conns": 0,
 |         "cpuPercent": 0,
 |         "enabled": true,
@@ -106,6 +112,7 @@ json:
 |         "group": "app",
 |         "memBytes": 0,
 |         "name": "web",
+|         "openUrl": "http://127.0.0.1:8090",
 |         "state": "reaped",
 |         "version": "builtin",
 |         "word": "asleep"

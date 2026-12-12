@@ -3,23 +3,28 @@
 use super::*;
 
 #[test]
-fn open_url_takes_the_registrys_address_when_there_is_one() {
-    let st = stack(
-        "k-web",
-        "web",
-        true,
-        json!([{"name": "front", "kind": "app", "state": "active", "domain": "front.web.doze", "bind": "127.0.0.9:3000"}]),
-    );
-    let stacks = vec![st];
-    let m = crate::tray::build(&stacks, now());
-    let plain = menu(&m, &Attention::default(), &stacks, &|_| None);
+fn open_url_takes_what_the_daemon_says_open_opens() {
+    let menu_of = |open: &str| {
+        let st = stack(
+            "k-web",
+            "web",
+            true,
+            json!([{"name": "front", "kind": "app", "state": "active", "domain": "front.web.doze", "bind": "127.0.0.9:3000", "open_url": open}]),
+        );
+        let stacks = vec![st];
+        let m = crate::tray::build(&stacks, now());
+        titles(sub(&menu(&m, &Attention::default(), &stacks), "●  web"))[1].clone()
+    };
+    // A daemon from before the field: its name and port.
+    assert_eq!(menu_of(""), "Open http://front.web.doze:3000");
     assert_eq!(
-        titles(sub(&plain, "●  web"))[1],
+        menu_of("http://front.web.doze"),
+        "Open http://front.web.doze"
+    );
+    assert_eq!(
+        menu_of("http://front.web.doze:3000"),
         "Open http://front.web.doze:3000"
     );
-    let fronted = |h: &str| (h == "front.web.doze").then(|| "http://front.web.doze".to_owned());
-    let e = menu(&m, &Attention::default(), &stacks, &fronted);
-    assert_eq!(titles(sub(&e, "●  web"))[1], "Open http://front.web.doze");
 }
 
 #[test]

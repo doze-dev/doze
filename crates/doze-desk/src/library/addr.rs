@@ -1,6 +1,6 @@
 //! A Library row's address pills (Go `addressesOf`, and `serve/library.go`'s pass over them): every https domain, then
-//! the apps by name, three at most; an https one not set up here is no link; an app's or a service's goes port-less
-//! behind the front door.
+//! the apps by name, three at most; an https one not set up here is no link; an app's opens what the daemon says
+//! (`open_url`: port-less behind a doze front door).
 
 use std::collections::HashSet;
 
@@ -21,9 +21,6 @@ pub struct Addr {
     /// An https domain this machine is not set up for yet: not a link, not up (Go `Unready`).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub unready: bool,
-    /// An app's or a service's web name (Go `Addr.Host`): its pill is the registry's URL for it when there is one.
-    #[serde(skip)]
-    pub host: String,
 }
 
 impl Addr {
@@ -59,20 +56,6 @@ pub fn unready(lib: &mut Library, unset: &[String]) {
     }
 }
 
-/// An app's or a service's pill as the registry says it (`url_for` of its host: port-less while a front door holds
-/// the port, Go `urlFor`), unless it is unready. (Go `Library`.)
-pub fn fronted(lib: &mut Library, mut url_for: impl FnMut(&str) -> Option<String>) {
-    for a in lib.stacks.iter_mut().flat_map(|s| s.addresses.iter_mut()) {
-        if a.host.is_empty() || a.unready {
-            continue;
-        }
-        if let Some(url) = url_for(&a.host).filter(|u| !u.is_empty()) {
-            a.text.clone_from(&url);
-            a.url = url;
-        }
-    }
-}
-
 /// The pills: every https domain, then the apps by name; three at most, and how many more there are.
 pub(super) fn addresses(st: &StackView) -> (Vec<Addr>, usize) {
     let snap = st.words();
@@ -87,7 +70,6 @@ pub(super) fn addresses(st: &StackView) -> (Vec<Addr>, usize) {
                     url: format!("https://{d}"),
                     up: words::awake_now(i),
                     unready: false,
-                    host: String::new(),
                 });
             }
         }
@@ -98,31 +80,31 @@ pub(super) fn addresses(st: &StackView) -> (Vec<Addr>, usize) {
         .collect();
     named.sort_by_key(|(v, _)| v.kind != "app");
     for (v, i) in named {
-        let reach = words::reach(i);
-        let addr = reach
-            .as_ref()
-            .map(|r| format!("{}{}", r.addr, r.port.unwrap_or_default()));
-        let web = addr.as_deref().is_some_and(|a| a.starts_with("http"))
-            && (v.kind != "module" || !v.url.is_empty() || !v.resource.is_empty());
-        out.push(match addr {
-            Some(a) if web => Addr {
+        // What Open opens, as the daemon said it (the registry's URL behind the front door); a view from before the
+        // field: an app's web name with its port, a module's only when it says it is web.
+        let open = if !v.open_url.is_empty() {
+            Some(v.open_url.clone())
+        } else if !v.address.is_empty() {
+            // The daemon made the address and said nothing opens: no link.
+            None
+        } else {
+            words::reach(i)
+                .map(|r| format!("{}{}", r.addr, r.port.unwrap_or_default()))
+                .filter(|a| a.starts_with("http"))
+                .filter(|_| v.kind != "module" || !v.url.is_empty() || !v.resource.is_empty())
+        };
+        out.push(match open {
+            Some(a) => Addr {
                 text: a.clone(),
                 url: a,
                 up: words::awake_now(i),
                 unready: false,
-                // Go: an app's or a service's web name is fronted; a module's is not.
-                host: if v.kind == "app" || v.kind == "service" {
-                    v.domain.clone()
-                } else {
-                    String::new()
-                },
             },
-            _ => Addr {
+            None => Addr {
                 text: v.domain.clone(),
                 url: String::new(),
                 up: words::awake_now(i),
                 unready: false,
-                host: String::new(),
             },
         });
     }
@@ -133,45 +115,33 @@ pub(super) fn addresses(st: &StackView) -> (Vec<Addr>, usize) {
 
 #[cfg(test)]
 mod tests {
-    use super::{Addr, fronted};
-    use crate::library::{LibStack, Library};
+    use super::{Addr, addresses};
 
-    fn lib(addresses: Vec<Addr>) -> Library {
-        Library {
-            stacks: vec![LibStack {
-                addresses,
-                ..LibStack::default()
-            }],
-            ..Library::default()
-        }
-    }
-
-    /// Go `serve/library.go`: an app's pill is the registry's URL for its name, port-less behind the front door; a
-    /// module's (no host) and an unready one stay as they were.
+    /// A pill is what Open opens, as the daemon said it: the registry's URL behind the front door, or the port-ful one
+    /// while something other than doze holds :80; a TCP name is no link.
     #[test]
-    fn an_app_pill_goes_through_the_front_door() {
-        let app = Addr {
-            text: "http://api.shop.doze:8001".into(),
-            url: "http://api.shop.doze:8001".into(),
-            up: true,
-            host: "api.shop.doze".into(),
-            ..Addr::default()
+    fn a_pill_is_what_the_daemon_says_open_opens() {
+        let v = |name: &str, kind: &str, open: &str| doze_control::InstanceView {
+            name: name.into(),
+            kind: kind.into(),
+            domain: format!("{name}.shop.doze"),
+            endpoint: "127.0.0.4:8080".into(),
+            address: format!("{name}.shop.doze:8080"),
+            open_url: open.into(),
+            ..doze_control::InstanceView::default()
         };
-        let module = Addr {
-            text: "http://db.shop.doze:5432".into(),
-            url: "http://db.shop.doze:5432".into(),
-            ..Addr::default()
-        };
-        let mut l = lib(vec![app, module.clone()]);
-        fronted(&mut l, |h| {
-            (h == "api.shop.doze").then(|| "http://api.shop.doze".to_owned())
-        });
-        let a = &l.stacks[0].addresses;
-        assert_eq!(
-            (a[0].text.as_str(), a[0].url.as_str()),
-            ("http://api.shop.doze", "http://api.shop.doze")
-        );
-        assert_eq!(a[1], module);
+        for open in ["http://api.shop.doze", "http://api.shop.doze:8080"] {
+            let mut st = crate::StackView::new(crate::StackKey::new("/k"));
+            st.instances =
+                std::sync::Arc::new(vec![v("api", "app", open), v("pg", "container", "")]);
+            let (a, more) = addresses(&st);
+            assert_eq!(more, 0);
+            assert_eq!((a[0].text.as_str(), a[0].url.as_str()), (open, open));
+            assert_eq!(
+                (a[1].text.as_str(), a[1].url.as_str()),
+                ("pg.shop.doze", "")
+            );
+        }
     }
 
     /// Go `AddrPill`'s title.

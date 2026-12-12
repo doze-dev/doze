@@ -108,6 +108,9 @@ impl InstIn {
             always_on: self.always_on,
             ram: self.ram,
             endpoint: self.endpoint,
+            // Go's views carry neither: the words fall back to the one rule on the endpoint.
+            address: String::new(),
+            open_url: String::new(),
             bind: self.bind,
             domain: self.domain,
             name_only: self.name_only,

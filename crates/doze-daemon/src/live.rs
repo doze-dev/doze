@@ -46,6 +46,16 @@ impl Live {
             front,
         }
     }
+
+    /// The names registry read once, names on: what Open opens for a name the front door serves.
+    pub(crate) fn names(&self) -> Option<doze_names::Peek> {
+        self.front.zone().peek()
+    }
+
+    /// Each change to the names registry ([`crate::names::Zone::changes`]).
+    pub(crate) fn names_changes(&self) -> Option<tokio::sync::watch::Receiver<u64>> {
+        self.front.zone().changes()
+    }
 }
 
 /// A block made ready to add.
@@ -232,7 +242,7 @@ pub(crate) async fn add(d: &Daemon, block: &str) -> Response {
     let labels = d.label(&name);
     let view = e
         .get(&name)
-        .map(|i| crate::view::view(e, &i, labels.as_ref()));
+        .map(|i| crate::view::view(e, &i, labels.as_ref(), d.names().as_ref()));
     Response {
         ok: true,
         instances: view.into_iter().collect(),

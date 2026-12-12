@@ -44,9 +44,25 @@ pub struct Labels {
     pub console_front: String,
     /// The module describes a console (its manifest has one).
     pub has_console: bool,
+    /// What Open opens ([`InstanceView::open_url`]), as far as the config and the grant say.
+    pub open: Open,
     /// `enabled = false` in the config.
     pub paused: bool,
     pub group: String,
+}
+
+/// What Open opens for an instance, resolved when its view is made (the address after binding, the registry as it is).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum Open {
+    /// Nothing a browser opens: a task, a TCP port, a socket.
+    #[default]
+    Nothing,
+    /// A URL of its own: its https domain, a module's http URL.
+    At(String),
+    /// Its main listener speaks http at its address, which nothing fronts.
+    Address,
+    /// The front door serves its name: the URL the names registry gives the name, else its address.
+    Name,
 }
 
 /// A module's client for one instance, all but its address: its command, the connection URL (`{url}`, `{password}`)
@@ -72,11 +88,12 @@ pub(crate) fn snapshot(
     e: &Engine,
     labels: &std::collections::BTreeMap<String, Labels>,
     containers: &[std::sync::Arc<crate::container::ContainerPlanner>],
+    names: Option<&doze_names::Peek>,
 ) -> Vec<InstanceView> {
     e.snapshot()
         .iter()
         .map(|i| {
-            let mut v = view(e, i, labels.get(&i.name));
+            let mut v = view(e, i, labels.get(&i.name), names);
             if let Some(p) = containers.iter().find(|p| p.want().block == i.name) {
                 followed(&mut v, i, p.seen());
             }
@@ -92,9 +109,17 @@ pub(crate) fn followed(v: &mut InstanceView, i: &Instance, seen: crate::containe
     v.state = crate::container::truth::shown(i.state, seen).into();
 }
 
-/// One instance.
-pub(crate) fn view(e: &Engine, i: &Instance, l: Option<&Labels>) -> InstanceView {
-    let l = l.cloned().unwrap_or_default();
+/// One instance; `names` the registry as read for this view (its URL through the front door).
+pub(crate) fn view(
+    e: &Engine,
+    i: &Instance,
+    l: Option<&Labels>,
+    names: Option<&doze_names::Peek>,
+) -> InstanceView {
+    let mut l = l.cloned().unwrap_or_default();
+    let address = doze_control::address::address(&l.domain, &l.endpoint);
+    let open_url = crate::address::open_url(&l.open, &l.domain, &address, names);
+    let url = crate::address::url(&l.kind, &l.open, std::mem::take(&mut l.url), &open_url);
     let connect = connect(&l);
     let task = e.is_task(&i.name).then(|| e.task_record(&i.name)).flatten();
     let disabled = i.off || l.paused;
@@ -117,6 +142,8 @@ pub(crate) fn view(e: &Engine, i: &Instance, l: Option<&Labels>) -> InstanceView
         idle_after: i.idle_after.map_or(GoDuration(0), go_duration),
         always_on: i.always_on,
         endpoint: l.endpoint,
+        address,
+        open_url,
         web_url: l.web_url,
         console_front: l.console_front,
         has_console: l.has_console,
@@ -127,7 +154,7 @@ pub(crate) fn view(e: &Engine, i: &Instance, l: Option<&Labels>) -> InstanceView
         name_only: l.name_only,
         localhost: l.localhost,
         name_held: l.name_held,
-        url: l.url,
+        url,
         env_var: l.env_var,
         env: l.env,
         client: l.client,

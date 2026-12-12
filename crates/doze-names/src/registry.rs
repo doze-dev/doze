@@ -108,7 +108,7 @@ impl Entry {
     /// Whether the entry is kept: its process runs, or it is parked and not yet expired. Pid 0 is never a live
     /// process, so a build from before parking prunes a parked name as a dead one (it then answers NXDOMAIN, as all
     /// builds did before).
-    fn kept_at(&self, now: u64) -> bool {
+    pub(crate) fn kept_at(&self, now: u64) -> bool {
         u32::try_from(self.pid).is_ok_and(doze_os::process::alive)
             || (self.is_parked() && now < self.parked.saturating_add(PARKED_FOR.as_secs()))
     }

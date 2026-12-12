@@ -167,7 +167,6 @@ fn the_tray_lists_every_service_in_the_words_word() {
             &tray,
             &Attention::default(),
             std::slice::from_ref(&st),
-            &|_| None,
         ));
         let line = format!("{mark}  {}   ·   {word}  ▸", v.name);
         assert!(

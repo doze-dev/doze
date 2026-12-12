@@ -27,6 +27,8 @@ pub fn instance(v: &wire::InstanceView) -> words::Instance {
         always_on: v.always_on,
         ram: u64::try_from(v.ram).unwrap_or(0),
         endpoint: v.endpoint.clone(),
+        address: v.address.clone(),
+        open_url: v.open_url.clone(),
         bind: v.bind.clone(),
         domain: v.domain.clone(),
         name_only: v.name_only,

@@ -7,7 +7,7 @@ mod machine;
 mod others;
 
 use addr::addresses;
-pub use addr::{Addr, fronted, unready};
+pub use addr::{Addr, unready};
 pub use machine::{Check, Doctor, HTTPS, fix_of, machine, names_off, parse_doctor, zone_off};
 pub use others::{Names, Other, others};
 

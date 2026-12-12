@@ -54,6 +54,15 @@ pub struct InstanceView {
     /// The address the backend actually occupies (`host:port` or `unix:/path`).
     #[serde(skip_serializing_if = "String::is_empty")]
     pub bind: String,
+    /// Rust daemon, additive: where a client connects, finished: the name and port where it has a name (an IPv6
+    /// endpoint keeps its brackets out of it), else the endpoint itself. Made once, by [`crate::address::address`].
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub address: String,
+    /// Rust daemon, additive: what Open opens, finished: an https domain, else the URL the names registry gives a
+    /// name the front door serves (port-less while a doze program holds :80), else a web URL of its own. Empty when
+    /// it is not something a browser opens.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub open_url: String,
     /// The local DNS name, e.g. `orders-pg.<stack>.doze`.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub domain: String,

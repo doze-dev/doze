@@ -79,11 +79,6 @@ fn stopped(st: &StackView, now: SystemTime) -> Stopped {
 
 /// The rows, each down, under their groups, and the Grid of them.
 fn down_groups(h: &mut Home, st: &StackView, shape: &Shape, now: SystemTime) {
-    let stack = if shape.stack.is_empty() {
-        st.name.as_str()
-    } else {
-        shape.stack.as_str()
-    };
     let on = starts(&shape.decls, &st.last_set);
     let views: Vec<InstanceView> = shape.decls.iter().map(view_of).collect();
     let snap = convert::snapshot(st.idle_timeout, &views);
@@ -107,7 +102,7 @@ fn down_groups(h: &mut Home, st: &StackView, shape: &Shape, now: SystemTime) {
                 continue;
             };
             ordered.push((v, r.v));
-            let mut row = down_row(d, &on, &dependants(&shape.decls, &d.name), stack);
+            let mut row = down_row(d, &on, &dependants(&shape.decls, &d.name));
             row.depth = depth.get(d.name.as_str()).copied().unwrap_or(0);
             if d.kind != "task" {
                 h.total += 1;
@@ -176,7 +171,7 @@ fn dependants<'a>(decls: &'a [Decl], name: &str) -> Vec<&'a str> {
 }
 
 /// One declared instance of a stopped stack: down, with what it needs and what it is to the others.
-fn down_row(d: &Decl, on: &HashSet<String>, users: &[&str], stack: &str) -> Row {
+fn down_row(d: &Decl, on: &HashSet<String>, users: &[&str]) -> Row {
     let mut row = Row {
         name: d.name.clone(),
         kind: d.kind.clone(),
@@ -190,7 +185,12 @@ fn down_row(d: &Decl, on: &HashSet<String>, users: &[&str], stack: &str) -> Row 
         look: Look::STOPPED,
         needs: d.needs.clone(),
         run: d.run.clone(),
-        address: d.address_when_up(stack),
+        // As `doze status` made it with the running daemon's rules: what Open will open, else where a client connects.
+        address: if d.open_url.is_empty() {
+            d.address.clone()
+        } else {
+            d.open_url.clone()
+        },
         last: on.contains(&d.name) && d.kind != "task",
         ..Row::default()
     };

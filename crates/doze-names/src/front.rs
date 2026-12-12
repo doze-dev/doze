@@ -126,20 +126,10 @@ impl Registry {
 
     /// The URL to print for a host: port-less when a doze process holds the front door on 80 (asked of the
     /// registry, not the network: a dial only proves something answers, and that may be nginx), with the front
-    /// door's port when it was moved, else the backend's port; `None` for a name with no route.
+    /// door's port when it was moved, else the backend's port; `None` for a name with no route. One read, no write
+    /// ([`crate::Peek::url_for`], the one builder).
     pub fn url_for(&self, host: &str) -> Option<String> {
-        let target = self
-            .lookup(host)
-            .map(|e| e.target)
-            .filter(|t| !t.is_empty())?;
-        if let Some(h) = self.ingress_holder() {
-            return Some(match h.target.rsplit_once(':') {
-                Some((_, port)) if port != "80" => format!("http://{host}:{port}"),
-                _ => format!("http://{host}"),
-            });
-        }
-        let (_, port) = target.rsplit_once(':')?;
-        Some(format!("http://{host}:{port}"))
+        self.peek().url_for(host)
     }
 }
 
@@ -173,5 +163,15 @@ impl Lease {
     /// answer for the name, so a service that wants only DNS leaves it unset.
     pub fn route(&self, target: &str) -> Result<(), Error> {
         self.reg.route_for(&self.name.host, target)
+    }
+}
+
+#[cfg(feature = "serve")]
+impl Registry {
+    /// A count that moves at each change to the registry's folder, from the one watcher the front door's standby
+    /// already keeps (no timer, no thread of its own); `None` where the system cannot say. What a view made from
+    /// [`Registry::peek`] waits on to be made again.
+    pub fn changes(&self) -> Option<tokio::sync::watch::Receiver<u64>> {
+        crate::standby::changes(self.path().parent()?)
     }
 }

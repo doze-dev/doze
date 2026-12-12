@@ -102,7 +102,7 @@ fn keyed(cmd: Cmd, title: &str, key: &str) -> Entry {
 
 /// The menu for the model, the bell's list and the stacks it was built from.
 #[must_use]
-pub fn menu(m: &Model, a: &Attention, stacks: &[StackView], names: &Urls<'_>) -> Vec<Entry> {
+pub fn menu(m: &Model, a: &Attention, stacks: &[StackView]) -> Vec<Entry> {
     let mut out = needs_entries(&needs_of(a));
     if m.lines.is_empty() {
         out.push(Entry::Note("No stacks yet · open a folder in doze".into()));
@@ -111,15 +111,12 @@ pub fn menu(m: &Model, a: &Attention, stacks: &[StackView], names: &Urls<'_>) ->
     }
     let find = |k: &StackKey| stacks.iter().find(|s| &s.key == k);
     let (shown, more) = split(&m.lines);
-    out.extend(shown.iter().map(|l| stack_entry(l, find(&l.key), names)));
+    out.extend(shown.iter().map(|l| stack_entry(l, find(&l.key))));
     if !more.is_empty() {
         // The rest, a submenu away: it scrolls on its own if it must.
         out.push(Entry::Submenu {
             title: format!("More stacks · {}", more.len()),
-            entries: more
-                .iter()
-                .map(|l| stack_entry(l, find(&l.key), names))
-                .collect(),
+            entries: more.iter().map(|l| stack_entry(l, find(&l.key))).collect(),
         });
     }
     out.push(Entry::Separator);
@@ -167,7 +164,7 @@ fn needs_entries(n: &Needs) -> Vec<Entry> {
 }
 
 /// One stack's line and its submenu of what fits its state.
-fn stack_entry(l: &Line, st: Option<&StackView>, names: &Urls<'_>) -> Entry {
+fn stack_entry(l: &Line, st: Option<&StackView>) -> Entry {
     let mark = if l.trouble {
         "⚠︎  "
     } else if l.running {
@@ -196,7 +193,7 @@ fn stack_entry(l: &Line, st: Option<&StackView>, names: &Urls<'_>) -> Entry {
             entries: sub,
         };
     }
-    if let Some(url) = st.and_then(|s| web_url(s, names)) {
+    if let Some(url) = st.and_then(web_url) {
         sub.push(item(Cmd::OpenUrl(url.clone()), format!("Open {url}")));
     }
     if let Some(st) = st.filter(|s| !s.instances.is_empty()) {
@@ -288,12 +285,9 @@ fn verb_for(v: &words::Instance, look: Look) -> Option<(Verb, &'static str)> {
     }
 }
 
-/// What the names registry says a host's URL is (`library::Names::url_for`): port-less while the front door is up.
-pub type Urls<'a> = dyn Fn(&str) -> Option<String> + 'a;
-
 /// The address to open a running stack at (Go `WebURL`): the first https address, else an app's URL from the names
-/// registry, else its name and port.
-fn web_url(st: &StackView, names: &Urls<'_>) -> Option<String> {
+/// registry as the daemon said it (`open_url`), else its name and port.
+fn web_url(st: &StackView) -> Option<String> {
     if let Some(v) = st.instances.iter().find(|v| !v.https.is_empty()) {
         return Some(v.https.clone());
     }
@@ -301,8 +295,12 @@ fn web_url(st: &StackView, names: &Urls<'_>) -> Option<String> {
         .iter()
         .filter(|v| v.kind == "app" && !v.domain.is_empty())
         .find_map(|v| {
-            if let Some(url) = names(&v.domain) {
-                return Some(url);
+            if !v.open_url.is_empty() {
+                return Some(v.open_url.clone());
+            }
+            if !v.address.is_empty() {
+                // The daemon said nothing of it opens.
+                return None;
             }
             let w = crate::convert::instance(v);
             let r = words::reach(&w)?;

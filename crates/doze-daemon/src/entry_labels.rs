@@ -75,6 +75,7 @@ pub(crate) fn label(i: &Instance, cat: &Catalog, grant: Option<&Grant>) -> Label
         .manifest_for(&i.ty, &i.version)
         .is_some_and(|m| m.console.is_some());
     (l.kind, l.has_console) = kind_and_console(i.kind(), described);
+    l.open = crate::address::open_of(i.kind(), &l, main);
     l
 }
 
@@ -172,8 +173,7 @@ pub(crate) fn fronted_one(
     supervised: bool,
     run_dir: &Path,
 ) -> Option<Fronted> {
-    let app = matches!(&i.spec, Spec::Command(c) if i.port > 0 && !c.direct)
-        || matches!(&i.spec, Spec::Container(_) if i.port > 0);
+    let app = fronts_app(i);
     let module = i.kind() == Kind::Module && !supervised;
     if !i.enabled || !(app || module) {
         return None;
@@ -189,8 +189,7 @@ pub(crate) fn fronted_one(
     let any =
         doze_module_proto::msg::instance::Address::Tcp(doze_engine::modules::ANY_LOOPBACK.into());
     let (listeners, default_port, main_backend) = if app {
-        // A UDP port speaks no http (doze.hcl `protocol`).
-        let http = speaks_http(i) && !i.protocol.udp();
+        let http = serves_http(i);
         let main = doze_module_proto::msg::instance::Listener {
             name: doze_module_proto::network::MAIN.into(),
             port: 0,
@@ -225,6 +224,18 @@ pub(crate) fn fronted_one(
         key: i.key.clone(),
         main_backend,
     })
+}
+
+/// An app doze sits in front of: a command with a port that is not `direct`, or a container with a port.
+pub(crate) fn fronts_app(i: &Instance) -> bool {
+    matches!(&i.spec, Spec::Command(c) if i.port > 0 && !c.direct)
+        || matches!(&i.spec, Spec::Container(_) if i.port > 0)
+}
+
+/// An app doze fronts whose port speaks http, so the front door routes its name: not a known database image, and
+/// not a UDP port (doze.hcl `protocol`).
+pub(crate) fn serves_http(i: &Instance) -> bool {
+    fronts_app(i) && speaks_http(i) && !i.protocol.udp()
 }
 
 /// Whether an app's port speaks http: a command's does; a container's does unless its image is a known database or

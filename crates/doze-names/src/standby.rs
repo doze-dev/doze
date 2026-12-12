@@ -127,7 +127,7 @@ static WATCHED: OnceLock<Mutex<BTreeMap<PathBuf, watch::Receiver<u64>>>> = OnceL
 
 /// The changes to `dir`, from one thread per folder per process that waits on it (and never wakes while nothing is
 /// written). `None` where the system cannot say, or the folder cannot be watched.
-fn changes(dir: &Path) -> Option<watch::Receiver<u64>> {
+pub(crate) fn changes(dir: &Path) -> Option<watch::Receiver<u64>> {
     if !Watch::notifies() {
         return None;
     }

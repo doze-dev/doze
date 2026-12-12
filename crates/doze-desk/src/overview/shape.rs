@@ -30,6 +30,10 @@ pub struct Decl {
     pub domains: Vec<String>,
     /// Where the CLI says it listens (`127.0.0.1:5432`), when it said.
     pub endpoint: String,
+    /// Where a client will connect once it is up, as the CLI made it with the daemon's rule (`db.shop.doze:5432`).
+    pub address: String,
+    /// What Open will open once it is up, as the CLI made it (port-less behind a doze front door); empty when no web.
+    pub open_url: String,
 }
 
 /// A stopped stack, read from its doze.hcl.
@@ -86,6 +90,10 @@ struct Service {
     #[serde(default)]
     endpoint: String,
     #[serde(default)]
+    address: String,
+    #[serde(default)]
+    open_url: String,
+    #[serde(default)]
     depends_on: Vec<String>,
 }
 
@@ -116,6 +124,8 @@ pub fn parse_status(json: &str) -> Result<(Vec<Decl>, Option<String>), ShapeErro
             enabled: s.enabled,
             needs: s.depends_on,
             endpoint: s.endpoint,
+            address: s.address,
+            open_url: s.open_url,
             name: s.name,
             ..Decl::default()
         })
@@ -155,7 +165,7 @@ impl Shape {
             run: b.run.clone(),
             port: b.port,
             domains: b.domains.clone(),
-            endpoint: String::new(),
+            ..Decl::default()
         };
         let decls = if listed.is_empty() {
             file.blocks.iter().map(from_file).collect()
@@ -194,31 +204,6 @@ impl Shape {
     }
 }
 
-impl Decl {
-    /// Where it answers once the stack is up, written as a running stack writes it (Go `addressWhenUp`): its own
-    /// domain over https; an app's or a service's `.doze` name as a web address; a module's name and port.
-    pub fn address_when_up(&self, stack: &str) -> String {
-        if let Some(d) = self.domains.first() {
-            return format!("https://{}", d.strip_prefix("*.").unwrap_or(d));
-        }
-        if stack.is_empty() || self.kind == "task" {
-            return String::new();
-        }
-        let name = format!("{}.{stack}.doze", self.name);
-        let port = self.port.or_else(|| {
-            self.endpoint
-                .rsplit_once(':')
-                .and_then(|(_, p)| p.parse().ok())
-        });
-        let web = self.kind == "app" || self.kind == "service";
-        match port {
-            Some(p) if web => format!("http://{name}:{p}"),
-            Some(p) => format!("{name}:{p}"),
-            None => name,
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::{Shape, parse_status};
@@ -237,6 +222,17 @@ mod tests {
         assert!(parse_status("not json").is_err());
     }
 
+    /// The address and the URL are the CLI's, made with the running daemon's rules; nothing here makes one.
+    #[test]
+    fn the_address_is_the_clis() {
+        let json = r#"{"data":{"services":[{"name":"api","group":"app","endpoint":"api.shop.doze","address":"api.shop.doze:8080","openUrl":"http://api.shop.doze"}]}}"#;
+        let (d, _) = parse_status(json).unwrap();
+        assert_eq!(
+            (d[0].address.as_str(), d[0].open_url.as_str()),
+            ("api.shop.doze:8080", "http://api.shop.doze")
+        );
+    }
+
     #[test]
     fn the_file_fills_in_what_the_cli_does_not_say() {
         let file = super::scan(include_str!("../../testdata/go/hcl/acme.hcl"));
@@ -245,7 +241,5 @@ mod tests {
         let api = &s.decls[0];
         assert_eq!(api.run, "go run ./cmd/api");
         assert_eq!(api.needs, ["db", "cache"]);
-        assert_eq!(api.address_when_up("acme"), "http://api.acme.doze:8080");
-        assert_eq!(s.decls[1].address_when_up("acme"), "db.acme.doze");
     }
 }
