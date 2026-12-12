@@ -18,6 +18,8 @@
 //! - [`logs`]: a container's log in the live view: its first line, its keys, and output made safe to draw.
 //! - [`shell`]: a shell opened in a container from the live view: the wait named, how to leave.
 //! - [`who`]: who asked, who stopped a container, what a wake is for, why the engine slept early.
+//! - [`why`]: why a container stopped (its cause, the log line that shows it, the fix to copy), read from its
+//!   last log lines by [`why_read`].
 //! - [`needs`]: the engine's notices ("Needs you") as items with what a person can do.
 //! - [`problem`]: every refusal, with its code and exit class; [`Invocation`]: how the program was typed (`dzc` or
 //!   `doze containers`), so each "fix:" and "Next:" names the command the person can run.
@@ -59,6 +61,9 @@ pub mod top;
 pub mod verbs;
 pub mod wake;
 pub mod who;
+pub mod why;
+mod why_fix;
+pub mod why_read;
 pub mod worth;
 
 pub use doze_display::{Look, Tone};

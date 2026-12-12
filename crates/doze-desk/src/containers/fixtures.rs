@@ -6,7 +6,10 @@ use doze_containers_client::control::{ContainerPhase, ContainerView, EngineView,
 use serde_json::{Value, json};
 
 mod detail;
+mod log;
 pub mod long_log;
+pub mod why;
+pub use log::log;
 pub mod stack;
 
 /// The fixtures' "now": 11 October 2026, 14:04:40 UTC, the moment the app's fixture clock starts from, so a shot
@@ -318,6 +321,7 @@ pub fn named(name: &str) -> Option<EngineState> {
         "broken" => Some(broken()),
         "day-one" => Some(day_one()),
         "exited" => Some(stopped()),
+        "why" => Some(why::why()),
         "awake-empty" => Some(awake_empty()),
         "no-engine" => Some(absent(Reach::NoEngine)),
         "engine-stopped" => Some(absent(Reach::Stopped)),
@@ -383,26 +387,6 @@ fn shelf() -> EngineState {
         })),
         ..EngineState::default()
     }
-}
-
-/// The last lines a container of the boards wrote (its kept log), for its page's "What it said" and Logs tab, as the
-/// engine sends them: each with its time in UTC in front (board app-07 reads them at +05:30: 14:15:02).
-#[must_use]
-pub fn log(name: &str) -> Vec<String> {
-    let lines: &[&str] = match name {
-        "blog-api-1" => return long_log::lines(),
-        "blog-db-1" => &[
-            "2026-10-11T08:45:02.118000000Z database system is ready to accept connections",
-            "2026-10-11T09:40:44.502000000Z checkpoint complete",
-            "2026-10-11T09:45:44.007000000Z received fast shutdown request",
-        ],
-        "happy_kare" => &[
-            "2026-10-11T14:03:10.000000000Z /docker-entrypoint.sh: Configuration complete; ready for start up",
-            "2026-10-11T14:03:12.000000000Z 172.17.0.1 - - [11/Oct/2026:14:03:12 +0000] \"GET / HTTP/1.1\" 200 615",
-        ],
-        _ => &["2026-10-11T14:03:12.000000000Z listening on :3000"],
-    };
-    lines.iter().map(|l| (*l).to_owned()).collect()
 }
 
 /// Storyboard app-09's Docker card: a docker CLI from Homebrew, not pointed here, the default socket free.

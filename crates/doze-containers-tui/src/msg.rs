@@ -59,6 +59,13 @@ pub enum Msg {
         /// The lines, safe to draw.
         lines: Vec<String>,
     },
+    /// The last lines of container `id`'s kept log, read once for why it stopped.
+    WhyLines {
+        /// The container.
+        id: String,
+        /// The lines, safe to draw.
+        lines: Vec<String>,
+    },
     /// The log stream of container `id` ended: it sleeps or exited, or the screen was left.
     LogEnded {
         /// The container.
@@ -125,6 +132,13 @@ pub enum Cmd {
     /// Read container `id`'s kept log and follow it (`container.logs`: wakes nothing). `framed` says its
     /// output comes in frames.
     Logs {
+        /// The container.
+        id: String,
+        /// Its output is framed.
+        framed: bool,
+    },
+    /// Read the last lines of container `id`'s kept log once, for why it stopped (`container.logs`: wakes nothing).
+    Why {
         /// The container.
         id: String,
         /// Its output is framed.

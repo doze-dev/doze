@@ -91,6 +91,8 @@ pub struct Model {
     /// This machine's architecture in the engine's names (`arm64`, `amd64`): an image built for another runs
     /// translated.
     pub arch: String,
+    /// The last lines read of the container on the details screen, for why it stopped: its id and the lines.
+    pub why: Option<(String, Vec<String>)>,
     /// The screen the person is on.
     pub screen: Screen,
     /// The images, the volumes and what a clean-up would remove, as last read.
@@ -141,6 +143,7 @@ impl Model {
             logs: None,
             sort: Sort::default(),
             arch: arch().to_owned(),
+            why: None,
             screen: Screen::default(),
             shelf: Shelf::default(),
             go_to: None,

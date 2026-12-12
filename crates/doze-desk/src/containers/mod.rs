@@ -32,6 +32,7 @@ mod tab;
 pub mod tools;
 pub mod tray;
 pub mod vitals;
+pub mod why;
 
 pub use ask::{Ask, KEY};
 /// The note that the engine was uninstalled on purpose (`doze containers uninstall`, `dzc uninstall`), read from its
