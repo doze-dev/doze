@@ -56,26 +56,8 @@ fn extra_listeners(d: &Instance, modules: &dyn Modules) -> BTreeMap<String, Stri
     if d.ty == crate::model::COMMAND_ENGINE {
         return BTreeMap::new();
     }
-    let host = split_host_port(&d.listen)
-        .map(|(h, _)| h)
-        .filter(|h| !h.is_empty())
-        .unwrap_or_else(|| "127.0.0.1".into());
-    let empty = ModuleBody::default();
-    let body = match &d.spec {
-        Spec::Module(b) => b,
-        _ => &empty,
-    };
-    let ep = Endpoint::Tcp(join_host_port(&host, &d.port.to_string()));
-    let call = Call {
-        ty: &d.ty,
-        name: &d.name,
-        version: &d.version,
-        endpoint: &ep,
-        body,
-        dir: &d.dir,
-    };
-    modules
-        .listeners(&call, d.port)
+    let host = loopback_host(d);
+    with_call(d, &host, |call| modules.listeners(call, d.port))
         .into_iter()
         .map(|l| {
             (
@@ -84,6 +66,39 @@ fn extra_listeners(d: &Instance, modules: &dyn Modules) -> BTreeMap<String, Stri
             )
         })
         .collect()
+}
+
+/// Whether module instance `d` hands its address back to clients, which dial it again themselves (module protocol
+/// minor 5, `Listener::hands_back`: a Kafka-compatible broker's advertised listener).
+pub(crate) fn hands_back(d: &Instance, modules: &dyn Modules) -> bool {
+    d.kind() == crate::model::Kind::Module
+        && with_call(d, &loopback_host(d), |call| modules.hands_back(call))
+}
+
+fn loopback_host(d: &Instance) -> String {
+    split_host_port(&d.listen)
+        .map(|(h, _)| h)
+        .filter(|h| !h.is_empty())
+        .unwrap_or_else(|| "127.0.0.1".into())
+}
+
+/// `f` with the module call for instance `d`, its endpoint on `host`.
+fn with_call<T>(d: &Instance, host: &str, f: impl FnOnce(&Call<'_>) -> T) -> T {
+    let empty = ModuleBody::default();
+    let body = match &d.spec {
+        Spec::Module(b) => b,
+        _ => &empty,
+    };
+    let ep = Endpoint::Tcp(join_host_port(host, &d.port.to_string()));
+    let call = Call {
+        ty: &d.ty,
+        name: &d.name,
+        version: &d.version,
+        endpoint: &ep,
+        body,
+        dir: &d.dir,
+    };
+    f(&call)
 }
 
 /// Go's `validateNetworks`, without route names (see the module docs): what a module's network

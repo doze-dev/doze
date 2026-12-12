@@ -125,8 +125,59 @@ pub struct ContainerEngine {
     pub owner: String,
 }
 
-/// A listener the module wants (protocol 1's `Network`).
-#[derive(Debug, Clone, PartialEq, Eq, Encode, Decode)]
+/// What a listener carries (minor 5). A listener from an older side, which has no such field, is TCP.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Default, Encode, Decode)]
+#[cbor(index_only)]
+pub enum Transport {
+    #[n(0)]
+    #[default]
+    Tcp,
+    #[n(1)]
+    Udp,
+    /// Both on one port number (a DNS server: UDP, and TCP for long answers).
+    #[n(2)]
+    Both,
+}
+
+impl Transport {
+    /// Whether it carries TCP.
+    pub fn tcp(self) -> bool {
+        self != Transport::Udp
+    }
+
+    /// Whether it carries UDP.
+    pub fn udp(self) -> bool {
+        self != Transport::Tcp
+    }
+
+    /// Whether two listeners on one port number would both want a protocol.
+    pub fn overlaps(self, other: Transport) -> bool {
+        (self.tcp() && other.tcp()) || (self.udp() && other.udp())
+    }
+
+    /// The word doze.hcl's `protocol` takes for it.
+    pub fn word(self) -> &'static str {
+        match self {
+            Transport::Tcp => "tcp",
+            Transport::Udp => "udp",
+            Transport::Both => "both",
+        }
+    }
+
+    /// The transport a doze.hcl word names.
+    pub fn from_word(w: &str) -> Option<Transport> {
+        match w {
+            "tcp" => Some(Transport::Tcp),
+            "udp" => Some(Transport::Udp),
+            "both" => Some(Transport::Both),
+            _ => None,
+        }
+    }
+}
+
+/// A listener the module wants (protocol 1's `Network`). `Default` is a TCP listener with no name: build one with
+/// `..Listener::default()` so a field added in a later minor needs no change.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Encode, Decode)]
 pub struct Listener {
     #[n(0)]
     pub name: String,
@@ -143,6 +194,17 @@ pub struct Listener {
     #[n(4)]
     #[cbor(default)]
     pub tcp: bool,
+    /// What it carries (minor 5). An older host reads every listener as TCP, so a module whose listener is UDP checks
+    /// the agreed minor (`Version::has(5)`) and says it needs a newer doze otherwise.
+    #[n(5)]
+    #[cbor(default)]
+    pub transport: Transport,
+    /// Clients are handed this listener's address and dial it again themselves (a Kafka-compatible broker's
+    /// advertised listener; minor 5). With names off that address is this machine's loopback, which a container cannot
+    /// use, so the host says so when a container reads the instance. An older host ignores it.
+    #[n(6)]
+    #[cbor(default)]
+    pub hands_back: bool,
 }
 
 /// The connection string doze surfaces for an instance.

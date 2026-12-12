@@ -31,6 +31,25 @@ pub struct PortsEntry {
     pub ports: BTreeMap<String, u16>,
 }
 
+/// A port's key in `Entry::ports` and the ports file: `"5432"` for TCP, as every build has written, and `"8125/udp"`
+/// for UDP. A reader from before UDP parses each key as a number and skips one that is not, so it never mistakes a
+/// UDP port for a TCP one.
+pub fn port_key(public: u16, udp: bool) -> String {
+    if udp {
+        format!("{public}/udp")
+    } else {
+        public.to_string()
+    }
+}
+
+/// A key's port and whether it is UDP; `None` for a key this build does not know.
+pub fn parse_port_key(key: &str) -> Option<(u16, bool)> {
+    match key.strip_suffix("/udp") {
+        Some(p) => p.parse().ok().map(|p| (p, true)),
+        None => key.parse().ok().map(|p| (p, false)),
+    }
+}
+
 /// The ports file beside the registry at `registry`.
 pub fn ports_path(registry: &Path) -> PathBuf {
     registry.with_file_name(PORTS_FILE)

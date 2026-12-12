@@ -189,7 +189,8 @@ pub(crate) fn fronted_one(
     let any =
         doze_module_proto::msg::instance::Address::Tcp(doze_engine::modules::ANY_LOOPBACK.into());
     let (listeners, default_port, main_backend) = if app {
-        let http = speaks_http(i);
+        // A UDP port speaks no http (doze.hcl `protocol`).
+        let http = speaks_http(i) && !i.protocol.udp();
         let main = doze_module_proto::msg::instance::Listener {
             name: doze_module_proto::network::MAIN.into(),
             port: 0,
@@ -197,6 +198,8 @@ pub(crate) fn fronted_one(
             // A database is reached at `name.stack.doze:port`, never through the front door as http.
             routes: if http { vec!["@".into()] } else { Vec::new() },
             tcp: !http,
+            transport: i.protocol,
+            ..Default::default()
         };
         (vec![main], 0, any)
     } else {

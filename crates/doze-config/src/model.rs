@@ -4,6 +4,9 @@ use doze_hcl::Value;
 use std::collections::BTreeMap;
 use std::time::Duration;
 
+pub use crate::model_container::{Container, ContainerDecl, Mount, Volume};
+pub use doze_module_proto::msg::instance::Transport;
+
 /// The default client-facing address (Go's `DefaultListen`).
 pub const DEFAULT_LISTEN: &str = "127.0.0.1:6432";
 /// How long an instance sits idle before it sleeps, unless the stack says otherwise.
@@ -200,68 +203,6 @@ pub enum Spec {
     Container(Box<Container>),
 }
 
-/// The image the containers engine runs for a `container` block.
-#[derive(Debug, Clone, PartialEq, Default)]
-pub struct Container {
-    /// A reference or a digest, as written.
-    pub image: String,
-    /// Its own port, the one the image listens on (`port`); 0: none. Doze fronts it at the instance's port.
-    pub port: u16,
-    pub env: BTreeMap<String, String>,
-    /// Absolute, empty if none.
-    pub env_file: String,
-    /// Replaces the image's `CMD`; `None`: the image's.
-    pub command: Option<Vec<String>>,
-    /// Replaces the image's `ENTRYPOINT`; `None`: the image's.
-    pub entrypoint: Option<Vec<String>>,
-    /// `exec(…)` runs inside the container; `tcp()` and `http(…)` go to its port.
-    pub ready: Option<Probe>,
-    pub ready_timeout: Duration,
-    pub sleep: Sleep,
-    pub volumes: Vec<Volume>,
-    pub mounts: Vec<Mount>,
-    /// `linux/amd64`, `linux/arm64`; empty: this machine's.
-    pub platform: String,
-    pub user: String,
-    pub workdir: String,
-    /// The doze root in its store and the variables clients read (on unless the block says `false`).
-    pub trust_doze_ca: bool,
-    /// The engine's init as its first process (on unless the block says `false`).
-    pub init: bool,
-    /// The block gives `host_port`: with names on, doze also holds 127.0.0.1 at that port for it (else it is reached
-    /// by its name only, so no stack's start order decides who has a 127.0.0.1 port; docs/containers/addresses.md).
-    pub host_port: bool,
-}
-
-/// `volume "<name>" { path = … }`: a volume of the engine's, kept by `doze down`.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct Volume {
-    pub name: String,
-    /// Where it is in the container.
-    pub path: String,
-    pub read_only: bool,
-}
-
-/// `mount { source = …, path = … }`: a folder of the project in the container.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct Mount {
-    /// Absolute: relative to the file the block is in.
-    pub source: String,
-    /// Where it is in the container.
-    pub path: String,
-    pub read_only: bool,
-}
-
-/// A `container` block's name and ports, known before any block is decoded (its references need them).
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct ContainerDecl {
-    pub name: String,
-    /// The port doze fronts it on, on this machine: `host_port`, else `port`; 0: none.
-    pub port: u16,
-    /// Its own port, inside the container (`port`); 0: none.
-    pub inside: u16,
-}
-
 /// One declared instance: a module, an app, a service or a task.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Instance {
@@ -274,6 +215,8 @@ pub struct Instance {
     /// A full address override (`host:port`, `unix:/path`).
     pub listen: String,
     pub port: u16,
+    /// What `port` carries: an app's, a service's or a container's `protocol` (a module's listeners say their own).
+    pub protocol: Transport,
     pub domains: Vec<String>,
     pub cert: String,
     pub key: String,
@@ -288,6 +231,8 @@ pub struct Instance {
     pub sleep: Sleep,
     /// A module block's `routes = false`.
     pub no_routes: bool,
+    /// A module instance one of whose listeners hands its address back to clients (module protocol minor 5).
+    pub hands_back: bool,
     /// The directory of the file the block is declared in, absolute: a relative path in a module's block (ferret's
     /// `seed`, a postgres extension's `source`) is relative to it (Go's `baseDir`; protocol's `Instance.dir`).
     pub dir: String,

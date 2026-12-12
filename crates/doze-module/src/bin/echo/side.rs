@@ -32,6 +32,7 @@ pub(crate) fn network(settings: &BTreeMap<String, String>) -> Vec<Listener> {
         http: false,
         routes: Vec::new(),
         tcp: false,
+        ..Default::default()
     };
     let side = settings.get(SIDE).map(|p| Listener {
         name: SIDE.into(),
@@ -39,6 +40,7 @@ pub(crate) fn network(settings: &BTreeMap<String, String>) -> Vec<Listener> {
         http: false,
         routes: Vec::new(),
         tcp: true,
+        ..Default::default()
     });
     std::iter::once(main).chain(side).collect()
 }

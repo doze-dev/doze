@@ -1,6 +1,6 @@
 //! The pure half: from the stack's declarations to where everything will be.
 
-use doze_module_proto::msg::instance::Listener;
+use doze_module_proto::msg::instance::{Listener, Transport};
 use doze_module_proto::network::{self, MAIN};
 use doze_names::Name;
 use std::collections::BTreeMap;
@@ -37,6 +37,8 @@ pub struct ListenerPlan {
     pub http: bool,
     /// The backend must be a loopback port, not a socket (D13).
     pub tcp_backend: bool,
+    /// TCP, UDP or both on `port` (module protocol minor 5; doze.hcl `protocol`).
+    pub transport: Transport,
     /// Hosts the front door sends to this listener; none when names are off or no route was asked for.
     pub routes: Vec<RouteHost>,
 }
@@ -168,6 +170,7 @@ fn main_only() -> Vec<Listener> {
         http: false,
         routes: Vec::new(),
         tcp: false,
+        ..Default::default()
     };
     vec![main]
 }
@@ -205,16 +208,20 @@ fn place(stack: &str, d: &Decl, names: bool) -> Result<InstancePlan, Vec<String>
             port,
             http: l.http,
             tcp_backend: l.tcp,
+            transport: l.transport,
             routes,
         });
     }
-    // The person's port can land on another listener's conventional one.
-    let mut seen = BTreeMap::new();
+    // The person's port can land on another listener's conventional one (of the same protocol: one port number may
+    // carry TCP for one listener and UDP for another).
+    let mut seen: BTreeMap<u16, Vec<(&str, Transport)>> = BTreeMap::new();
     for l in &out {
-        if let Some(other) = seen.insert(l.port, l.name.as_str()) {
+        let on = seen.entry(l.port).or_default();
+        if let Some((other, _)) = on.iter().find(|(_, t)| t.overlaps(l.transport)) {
             let (a, b, p) = (other, l.name.as_str(), l.port);
             return Err(vec![format!("listeners {a:?} and {b:?} both use port {p}")]);
         }
+        on.push((l.name.as_str(), l.transport));
     }
     let name = d.name.clone();
     Ok(InstancePlan {
@@ -247,7 +254,7 @@ fn collisions(instances: &[InstancePlan], own: bool) -> Vec<String> {
             hosts.insert(h.clone(), format!("{:?}", i.name));
         }
     }
-    let mut ports: BTreeMap<u16, String> = BTreeMap::new();
+    let mut ports: BTreeMap<u16, Vec<(String, Transport)>> = BTreeMap::new();
     for i in instances {
         for l in &i.listeners {
             for r in l.routes.iter().filter(|r| r.twin) {
@@ -260,7 +267,13 @@ fn collisions(instances: &[InstancePlan], own: bool) -> Vec<String> {
             }
             if !own {
                 let what = describe(i, l);
-                if let Some(other) = ports.insert(l.port, what.clone()) {
+                let on = ports.entry(l.port).or_default();
+                let clash = on
+                    .iter()
+                    .find(|(_, t)| t.overlaps(l.transport))
+                    .map(|(o, _)| o.clone());
+                on.push((what.clone(), l.transport));
+                if let Some(other) = clash {
                     errs.push(format!(
                         "{other} and {what} both use port {}, but services are not on addresses of their own here \
                          (names are off, or the machine is not set up: `doze dns-setup`); give them distinct ports",

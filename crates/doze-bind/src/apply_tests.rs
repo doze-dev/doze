@@ -65,7 +65,10 @@ fn a_stack_is_claimed_listened_routed_and_given_back() {
         target,
         reg.resolve("aws.shop.doze").unwrap().to_string() + ":4566"
     );
-    assert_ne!(main.public, main.socket.local_addr().unwrap());
+    assert_ne!(
+        main.public,
+        main.socket.as_ref().unwrap().local_addr().unwrap()
+    );
     for host in [
         "aws.shop.doze",
         "sync-aws.shop.doze",
@@ -98,9 +101,9 @@ fn a_stack_is_claimed_listened_routed_and_given_back() {
     );
 
     // The socket is the public port: what is sent there arrives.
-    let mut c = TcpStream::connect(main.socket.local_addr().unwrap()).unwrap();
+    let mut c = TcpStream::connect(main.socket.as_ref().unwrap().local_addr().unwrap()).unwrap();
     c.write_all(b"ping").unwrap();
-    let (mut s, _) = main.socket.accept().unwrap();
+    let (mut s, _) = main.socket.as_ref().unwrap().accept().unwrap();
     let mut got = [0; 4];
     s.read_exact(&mut got).unwrap();
     assert_eq!(&got, b"ping");
@@ -162,6 +165,8 @@ fn a_route_dialled_through_the_network_daemon_reaches_its_listener() {
         let at = SocketAddrV4::new(ip.into(), u16::from_be_bytes([packet[22], packet[23]]));
         let socket = bound.instances[inst].listeners[listener]
             .socket
+            .as_ref()
+            .unwrap()
             .local_addr()
             .unwrap();
         assert_eq!(std::net::SocketAddr::V4(at), socket, "{host}");
@@ -239,7 +244,12 @@ fn shared_addressing_claims_the_names_on_loopback_and_routes_them() {
     let main = &aws.listeners["main"];
     assert_eq!(main.granted.addr, format!("aws.shop.doze:{port}"));
     assert_eq!(
-        main.socket.local_addr().unwrap().to_string(),
+        main.socket
+            .as_ref()
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .to_string(),
         format!("127.0.0.1:{port}")
     );
     assert_eq!(reg.resolve("aws.shop.doze"), Some(crate::LOOPBACK));
@@ -297,7 +307,7 @@ fn on_a_shared_address_a_routed_listener_whose_port_is_taken_is_reached_by_name(
     let bound = bind(&p, &reg, &sock).unwrap();
     let e = &bound.instances["events"];
     let registry = &e.listeners["registry"];
-    let at = registry.socket.local_addr().unwrap();
+    let at = registry.socket.as_ref().unwrap().local_addr().unwrap();
     assert_ne!(at.port(), busy);
     // The registry's port is the one this test took. The console's came from `free_port` and was free when asked
     // for, but another process may take it before the bind (queue run 45078190892: "console: ...:15275 is taken"),

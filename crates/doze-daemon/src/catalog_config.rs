@@ -166,6 +166,21 @@ impl Modules for Catalog {
             })
             .collect()
     }
+
+    fn hands_back(&self, call: &Call<'_>) -> bool {
+        let Some(m) = self.manifest_for(call.ty, call.version) else {
+            return false;
+        };
+        let Some(r) = self.running(call.ty, call.version) else {
+            return false;
+        };
+        let i = instance_for(call, &m);
+        self.rt
+            .block_on(r.network(&i))
+            .unwrap_or_default()
+            .iter()
+            .any(|l| l.hands_back)
+    }
 }
 
 /// What the config needs of a manifest.

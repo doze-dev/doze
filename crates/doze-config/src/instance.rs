@@ -21,6 +21,7 @@ static COMMON: Spec = Spec {
         opt("version", Ty::Str),
         opt("listen", Ty::Str),
         opt("port", Ty::Int),
+        opt(crate::protocol::WORD, Ty::Str),
         opt("domains", Ty::StrList),
         opt("cert", Ty::Str),
         opt("key", Ty::Str),
@@ -350,6 +351,8 @@ impl<'a> Loader<'a, '_> {
             version,
             listen,
             port: u16::try_from(port).map_err(|_| Error::msg("port out of range"))?,
+            protocol: crate::protocol::parse(&c.str(crate::protocol::WORD), head.kind, &what)
+                .map_err(|e| pos_err(files, &block.def, e, ""))?,
             domains: d.0,
             cert: d.1,
             key: d.2,

@@ -12,8 +12,7 @@ use crate::foreach::stamps;
 use crate::gohcl::{Decoded, Spec, Ty, decode_body, opt, req};
 use crate::load::{Declared, Loader, Probes, Runnable};
 use crate::model::{
-    Command, Condition, Config, ContainerDecl, Instance, Kind, Ref, ServiceDecl, Spec as RunSpec,
-    TaskDecl, title,
+    Command, Condition, Config, Instance, Kind, Ref, ServiceDecl, Spec as RunSpec, TaskDecl, title,
 };
 use crate::refs::referenced;
 use crate::runcmd::{boot_edges, command_instance, parse_download, task};
@@ -27,6 +26,7 @@ static SERVICE: Spec = Spec {
         req("run", Ty::Str),
         opt("dir", Ty::Str),
         opt("port", Ty::Int),
+        opt(crate::protocol::WORD, Ty::Str),
         opt("env", Ty::StrMap),
         opt("env_file", Ty::Str),
         opt("download", Ty::Any),
@@ -112,13 +112,7 @@ impl<'a> Loader<'a, '_> {
                     name,
                     ..TaskDecl::default()
                 }),
-                Kind::Container => {
-                    let w = crate::container::words::HOST_PORT;
-                    let inside = self.service_port(&body, &run, &name)?;
-                    let host = self.port_attr(&body, &run, &name, w)?;
-                    let port = if host > 0 { host } else { inside };
-                    cfg.containers.push(ContainerDecl { name, port, inside });
-                }
+                Kind::Container => cfg.containers.push(self.container_decl(&body, &run, name)?),
                 _ => {
                     let port = self.service_port(&body, &run, &name)?;
                     cfg.services.push(ServiceDecl {
@@ -133,12 +127,17 @@ impl<'a> Loader<'a, '_> {
         Ok(())
     }
 
-    fn service_port(&self, body: &Body<'a>, run: &Runnable<'a>, name: &str) -> Result<u16> {
+    pub(crate) fn service_port(
+        &self,
+        body: &Body<'a>,
+        run: &Runnable<'a>,
+        name: &str,
+    ) -> Result<u16> {
         self.port_attr(body, run, name, "port")
     }
 
     /// A port argument (`port`, a container's `host_port`): 0 when unset.
-    fn port_attr(
+    pub(crate) fn port_attr(
         &self,
         body: &Body<'a>,
         run: &Runnable<'a>,
@@ -410,6 +409,12 @@ impl<'a> Loader<'a, '_> {
             *s = decl;
         }
         let c = command_config(c, &restart, name, port)?;
-        Ok(command_instance(Kind::Service, name, port, c))
+        let what = title(Kind::Service, "", name);
+        let protocol =
+            crate::protocol::parse(&raw.str(crate::protocol::WORD), Kind::Service, &what)?;
+        Ok(Instance {
+            protocol,
+            ..command_instance(Kind::Service, name, port, c)
+        })
     }
 }
