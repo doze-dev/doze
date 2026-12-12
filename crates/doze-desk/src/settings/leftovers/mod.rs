@@ -3,7 +3,8 @@
 //! with no stack, routes for domains no stack declares, and doze's certificate authority when nothing uses it. Each
 //! has a way to clear it; nothing is cleared unasked.
 //!
-//! Looking only reads: `ps`, the home's folders, the routes record, `/etc/resolver`, the keychain's word on the
+//! Looking only reads: `ps`, the home's folders, doze-names' word on which routes and whether the authority are
+//! left behind (the one owner of what doze still needs; nothing here decides it again), the keychain's word on the
 //! authority ([`gather`]). [`find`] is a pure function of what was read, so the tests feed it made-up machines.
 //! Clearing ([`clear`]) goes through [`super::repair::Hands`] and looks again first.
 
@@ -18,7 +19,7 @@ use serde::Serialize;
 
 pub use clear::{Cleared, chosen, clear, clear_all, clear_these, plan as plan_clear};
 pub use gather::{gather, gather_with, parse_ps};
-pub use routes::{forget_routes, parse_routes, read_routes, route_script, valid_domain};
+pub use routes::{forget_routes, routable, route_script};
 
 /// One thing left behind (Go `view.Leftover`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
@@ -79,14 +80,15 @@ pub struct StateDir {
     pub size: String,
 }
 
-/// doze's certificate authority, when its files are there.
+/// doze's certificate authority, when doze-names says nothing needs it: the `.doze` zone is off and no project claims
+/// a domain. With the zone on the front door serves every name over https from it, so it is never left behind (the app
+/// had listed it as unused when no stack declared a domain, and Clean up removed a working, trusted authority, seen
+/// 2026-11-28).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Authority {
     pub dir: PathBuf,
     /// This machine trusts it.
     pub trusted: bool,
-    /// Some stack still declares a domain.
-    pub used: bool,
 }
 
 /// What a look at the machine read.
@@ -97,15 +99,11 @@ pub struct Machine {
     pub known: Vec<String>,
     pub procs: Vec<Proc>,
     pub dirs: Vec<StateDir>,
-    /// Domains routed to doze that no stack declares.
+    /// Routes doze wrote that no project claims (doze-names' word).
     pub routes: Vec<String>,
     pub authority: Option<Authority>,
     /// This app can ask for the administrator's password.
     pub admin: bool,
-    /// The .doze names are on (`DOZE_ZONE` not off): the front door serves every name over https from the authority,
-    /// so it is in use with no domain declared, and is never left behind. The app had listed it as unused when no stack
-    /// declared a domain, and Clean up removed a working, trusted authority (seen 2026-11-28).
-    pub names_https: bool,
     /// The person's home folder, for `~`.
     pub user_home: Option<String>,
 }
@@ -181,13 +179,13 @@ fn machine_parts(m: &Machine, out: &mut Vec<Leftover>) {
             kind: "route",
             id: format!("route:{d}"),
             what: format!("a route sending {d} to doze"),
-            detail: format!("/etc/resolver/{d} · no project with a doze.hcl declares it any more"),
+            detail: format!("/etc/resolver/{d} · no project claims it"),
             action: action.into(),
             admin: true,
             ..Leftover::default()
         });
     }
-    if let Some(ca) = m.authority.as_ref().filter(|a| !a.used && !m.names_https) {
+    if let Some(ca) = &m.authority {
         let mut l = Leftover {
             kind: "authority",
             id: "ca:".into(),
@@ -200,7 +198,7 @@ fn machine_parts(m: &Machine, out: &mut Vec<Leftover>) {
         };
         if ca.trusted {
             l.what = "doze's certificate authority, still trusted by this Mac".into();
-            l.detail = format!("{} · no stack declares a domain any more", m.tilde(&ca.dir));
+            l.detail = format!("{} · names off, no domain claimed", m.tilde(&ca.dir));
             l.action = action.into();
             l.admin = true;
         }
@@ -262,5 +260,7 @@ pub fn size_words(n: u64) -> String {
     }
 }
 
+#[cfg(test)]
+mod table_tests;
 #[cfg(test)]
 mod tests;

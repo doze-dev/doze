@@ -162,18 +162,8 @@ fn clear_routes(m: &Machine, domains: &[String], hands: &mut dyn Hands) -> Resul
 /// Stops trusting doze's authority, when this Mac does, and deletes its files.
 fn clear_authority(m: &Machine, hands: &mut dyn Hands) -> Result<String, Fail> {
     let Some(ca) = &m.authority else {
-        return Ok("doze's certificate authority is gone already".into());
+        return Ok("doze's certificate authority is not left behind; it stays".into());
     };
-    if ca.used {
-        return Err(Fail::Failed(
-            "a stack declares a domain again; the authority stays".into(),
-        ));
-    }
-    if m.names_https {
-        return Err(Fail::Failed(
-            "the .doze names serve https from the authority; it stays".into(),
-        ));
-    }
     if ca.trusted {
         if !m.admin {
             return Err(Fail::Failed(NO_PROMPT.into()));

@@ -1909,6 +1909,7 @@ dependencies = [
  "doze-containers-view",
  "doze-control",
  "doze-display",
+ "doze-doctor",
  "doze-hcl",
  "doze-map",
  "doze-module-proto",

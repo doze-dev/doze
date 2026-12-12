@@ -310,14 +310,13 @@ fn machine(many: bool) -> Machine {
             size: "412 MB".into(),
         }],
         routes: vec!["old-shop.test".into()],
+        // The shot shows the authority as a leftover, which doze-names says it is only with the names off and no
+        // project claiming a domain.
         authority: Some(Authority {
             dir: home.join("ca"),
             trusted: true,
-            used: false,
         }),
         admin: true,
-        // The shot shows the authority as a leftover, which it is only with the names off.
-        names_https: false,
         user_home: Some("/Users/you".into()),
         home,
     }

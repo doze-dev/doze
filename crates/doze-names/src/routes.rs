@@ -23,7 +23,27 @@ pub struct Routes {
     home: PathBuf,
     /// Whether the machine routes a domain now: the platform's check, or a test's stand-in (tests run with no
     /// privilege and no routes).
-    routed: fn(&str) -> bool,
+    routed: Routed,
+}
+
+/// How [`Routes`] asks whether doze routes a domain now.
+#[derive(Debug, Clone)]
+enum Routed {
+    /// A function: the platform's check, or a test's stand-in.
+    Check(fn(&str) -> bool),
+    /// Route files in this folder, as macOS keeps them in /etc/resolver: doze's when the file points at this zone's
+    /// resolver. A file there that points anywhere else is someone else's, and is not doze's route.
+    Under(PathBuf),
+}
+
+impl Routed {
+    fn ask(&self, domain: &str) -> bool {
+        match self {
+            Routed::Check(f) => f(domain),
+            Routed::Under(dir) => std::fs::read_to_string(dir.join(domain))
+                .is_ok_and(|t| crate::trust_store::points_here(&t)),
+        }
+    }
 }
 
 impl Routes {
@@ -36,8 +56,22 @@ impl Routes {
     pub fn with_check(home: &Path, routed: fn(&str) -> bool) -> Routes {
         Routes {
             home: home.to_path_buf(),
-            routed,
+            routed: Routed::Check(routed),
         }
+    }
+
+    /// The record under `home`, a domain routed when `dir` holds doze's route file for it (a folder standing in for
+    /// /etc/resolver: the app's look in a test).
+    pub fn with_resolver_dir(home: &Path, dir: &Path) -> Routes {
+        Routes {
+            home: home.to_path_buf(),
+            routed: Routed::Under(dir.to_path_buf()),
+        }
+    }
+
+    /// The doze home the record is under.
+    pub fn home(&self) -> &Path {
+        &self.home
     }
 
     /// Where the record is.
@@ -77,11 +111,11 @@ impl Routes {
             .into_iter()
             .filter(|d| valid_domain(d).is_ok())
             .collect();
-        let routed = self.routed;
+        let routed = self.routed.clone();
         self.update(|rs| {
             rs.retain(|d, dirs| {
                 dirs.retain(|x| x != dir && claims(x));
-                !dirs.is_empty() || want.contains(d) || routed(d)
+                !dirs.is_empty() || want.contains(d) || routed.ask(d)
             });
             for d in want {
                 rs.entry(d).or_default().push(dir.to_string());
@@ -108,7 +142,7 @@ impl Routes {
     pub fn stale(&self) -> Vec<String> {
         self.read()
             .into_iter()
-            .filter(|(d, dirs)| !self.declared(dirs) && (self.routed)(d))
+            .filter(|(d, dirs)| !self.declared(dirs) && self.routed.ask(d))
             .map(|(d, _)| d)
             .collect()
     }
