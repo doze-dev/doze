@@ -185,6 +185,70 @@ pub fn counts(items: &[ContainerView]) -> Vec<String> {
     parts
 }
 
+/// The list's status filters (the app's list head): which of four a container counts under. Waking counts as awake
+/// and dozing (frozen while idle) as asleep; a stopped container that ended badly (a crash, a kill, out of memory, or
+/// any code but 0 by itself) is failed, and one that ended well, was stopped by someone, or never ran is stopped.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Status {
+    Awake,
+    Asleep,
+    Stopped,
+    Failed,
+}
+
+impl Status {
+    /// The four, in the list head's order.
+    pub const ALL: [Status; 4] = [
+        Status::Awake,
+        Status::Asleep,
+        Status::Stopped,
+        Status::Failed,
+    ];
+
+    /// Its word in the list head.
+    #[must_use]
+    pub const fn word(self) -> &'static str {
+        match self {
+            Status::Awake => "Awake",
+            Status::Asleep => "Asleep",
+            Status::Stopped => "Stopped",
+            Status::Failed => "Failed",
+        }
+    }
+
+    /// The status `c` counts under.
+    #[must_use]
+    pub fn of(c: &ContainerView) -> Status {
+        use crate::ending::Ending;
+        match (c.phase, c.exit_code) {
+            (ContainerPhase::Running | ContainerPhase::Waking, _) => Status::Awake,
+            (ContainerPhase::Asleep | ContainerPhase::Dozing, _) => Status::Asleep,
+            (ContainerPhase::Exited, Some(code)) => match Ending::of_container(c, code) {
+                Ending::Stopped | Ending::Interrupted => Status::Stopped,
+                e if e.clean(code) => Status::Stopped,
+                _ => Status::Failed,
+            },
+            (ContainerPhase::Exited | ContainerPhase::Created, _) => Status::Stopped,
+        }
+    }
+
+    /// Whether the list hides it until Show stopped (or this filter) asks for it.
+    #[must_use]
+    pub const fn stopped(self) -> bool {
+        matches!(self, Status::Stopped | Status::Failed)
+    }
+}
+
+/// How many containers count under each status, in [`Status::ALL`]'s order, those with none left out.
+#[must_use]
+pub fn statuses(items: &[ContainerView]) -> Vec<(Status, usize)> {
+    Status::ALL
+        .into_iter()
+        .map(|s| (s, items.iter().filter(|c| Status::of(c) == s).count()))
+        .filter(|(_, n)| *n > 0)
+        .collect()
+}
+
 /// `4 awake · 1 asleep · 1 stopped · 196 MB`: every container, with what the awake ones hold.
 #[must_use]
 pub fn summary(items: &[ContainerView]) -> Line {

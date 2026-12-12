@@ -11,7 +11,7 @@ use gpui::{Context, Hsla, IntoElement, div, prelude::*, px};
 use super::ContainersView;
 use crate::kit::{dot_tone, s};
 use crate::theme::{Tokens, ty};
-use crate::widgets::tracked;
+use crate::widgets::small_heading;
 
 /// The height of a chart under its figure.
 const CHART_H: f32 = 22.;
@@ -75,7 +75,7 @@ pub(super) fn corner(t: &Tokens, v: &Vitals, cx: &mut Context<ContainersView>) -
         .cursor_pointer()
         .hover(|d| d.bg(t.sel))
         .on_click(cx.listener(|v, _, _, cx| v.show(Pane::Engine, cx)))
-        .child(tracked("ENGINE", ty::XS, ty::SEMIBOLD, t.dim, 0.88))
+        .child(small_heading("Engine", ty::XS, ty::SEMIBOLD, t.dim))
         .child(
             div()
                 .flex()

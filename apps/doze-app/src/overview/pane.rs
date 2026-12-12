@@ -11,7 +11,7 @@ use super::tiles::{row_dot, word_tone};
 use super::{OverviewView, all_rows};
 use crate::kit::{Btn, Click, btn, chip_of, s, tone, word_line};
 use crate::theme::{Tokens, ty};
-use crate::widgets::{Mono as _, dot, tracked};
+use crate::widgets::{Mono as _, dot, small_heading};
 
 const PANE_W: f32 = 372.;
 
@@ -28,7 +28,7 @@ fn sec(t: &Tokens, title: &str) -> gpui::Div {
         .child(
             div()
                 .mb(px(3.))
-                .child(tracked(title, ty::XS, ty::SEMIBOLD, t.dim, 0.66)),
+                .child(small_heading(title, ty::XS, ty::SEMIBOLD, t.dim)),
         )
 }
 

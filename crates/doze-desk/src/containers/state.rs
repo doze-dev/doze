@@ -54,6 +54,8 @@ pub struct EngineState {
     pub meters: Vec<doze_containers_client::control::ContainerStatsView>,
     /// The VM's memory and its containers' CPU over the last minutes, for the side list's corner.
     pub vm: super::vitals::VmSeries,
+    /// Each container's readings over the last minute it was sampled, for its page's charts.
+    pub history: super::live::History,
     /// When the pull last moved (the event's time): a finished pull's line goes a few seconds later.
     pub pull_at_ms: Option<u64>,
     /// A doze program holds the front door here (the names registry says so, read with the lists): a web
@@ -103,6 +105,7 @@ impl EngineState {
                 !before
             }
             EventKind::ContainerRemoved { id } => {
+                self.history.forget(id);
                 let n = self.containers.len();
                 self.containers.retain(|c| &c.id != id);
                 n != self.containers.len()
@@ -124,15 +127,20 @@ impl EngineState {
                 container,
                 ..
             } => self.woke(cause, *took_ms, stages, container.as_deref(), event.at_ms),
-            EventKind::Stats(sample) => self.measured(sample),
+            EventKind::Stats(sample) => self.measured(sample, event.at_ms),
             EventKind::ExecExited { .. } => false,
         }
     }
 
     /// A sample of the meters: what each running container holds now. Says whether a figure moved.
-    pub fn measured(&mut self, sample: &doze_containers_client::control::StatsView) -> bool {
+    pub fn measured(
+        &mut self,
+        sample: &doze_containers_client::control::StatsView,
+        at_ms: u64,
+    ) -> bool {
         let mut changed = false;
         for s in &sample.containers {
+            self.history.push(s, at_ms);
             match self.meters.iter_mut().find(|m| m.id == s.id) {
                 Some(m) if m != s => {
                     *m = s.clone();

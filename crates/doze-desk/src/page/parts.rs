@@ -66,6 +66,8 @@ pub struct Chart {
     pub mean: String,
     /// How long the points cover (`4m`).
     pub span: String,
+    /// When each point was read (`5s ago`), oldest first, for its hover; empty: a second apart, the last now.
+    pub ago: Vec<String>,
 }
 
 /// One of doze's events for the instance: `woke` `(asked for)`.
@@ -371,6 +373,7 @@ pub fn chart(vs: &[f64], label: fn(f64) -> String, sub: &str) -> Chart {
         peak: label(peak),
         mean: label(mean),
         span: words::span_word(vs.len() as u64),
+        ago: Vec::new(),
     }
 }
 

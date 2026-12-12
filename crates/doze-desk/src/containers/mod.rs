@@ -8,6 +8,7 @@
 //! (`container.list`, `engine.status`, `image.list`, `volume.list`, `disk.usage`, a dry `disk.reclaim`, and the
 //! `events` and `stats` streams), none of which wakes anything.
 
+pub mod about;
 pub mod adopt;
 mod ask;
 pub mod doors;
@@ -20,6 +21,7 @@ pub mod live;
 pub mod logs;
 pub mod moves;
 mod needs;
+pub mod order;
 pub mod palette;
 pub mod remove;
 pub mod sheets;

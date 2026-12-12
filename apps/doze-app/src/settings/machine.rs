@@ -11,7 +11,7 @@ use super::{SettingsEvent, SettingsView};
 use crate::instance::ui::{copy_link, text};
 use crate::kit::{Btn, btn};
 use crate::theme::{Tokens, mix, ty};
-use crate::widgets::{Mono as _, dot, tracked};
+use crate::widgets::{Mono as _, dot, small_heading};
 
 pub(super) fn page(
     t: &Tokens,
@@ -262,13 +262,7 @@ pub(super) fn sec_row(t: &Tokens, title: &str, note: &str, first: bool) -> impl 
         .px(px(14.))
         .bg(t.well)
         .when(!first, |d| d.border_t_1().border_color(t.line))
-        .child(tracked(
-            &title.to_uppercase(),
-            ty::XS,
-            ty::BOLD,
-            t.text,
-            0.88,
-        ))
+        .child(small_heading(title, ty::XS, ty::BOLD, t.text))
         .child(div().flex_1())
         .child(
             div()

@@ -10,7 +10,7 @@ use gpui::{
 };
 
 use crate::theme::{Tokens, mix, ty};
-use crate::widgets::{Mono as _, dot, tracked};
+use crate::widgets::{Mono as _, dot, small_heading};
 
 /// A colour class as a colour.
 pub(crate) fn ink(t: &Tokens, i: Ink) -> Hsla {
@@ -46,14 +46,14 @@ pub(crate) fn card(t: &Tokens) -> Div {
         .shadow(t.lift())
 }
 
-/// `.card h3`: the heading, tracked capitals, with words after it in plain case.
+/// `.card h3`: the heading in sentence case, with words after it.
 pub(crate) fn heading(t: &Tokens, title: &str, sub: Option<&str>) -> Div {
     let mut h = div()
         .flex()
         .items_center()
         .gap(px(8.))
         .whitespace_nowrap()
-        .child(tracked(title, ty::SM, ty::SEMIBOLD, t.dim, 0.72));
+        .child(small_heading(title, ty::SM, ty::SEMIBOLD, t.dim));
     if let Some(s) = sub.filter(|s| !s.is_empty()) {
         h = h.child(div().text_size(px(ty::SM)).text_color(t.dim).child(text(s)));
     }

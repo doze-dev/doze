@@ -122,10 +122,7 @@ impl Draw<'_> {
                     .overflow_hidden()
                     .text_ellipsis()
                     .text_color(if c.sort.is_some() { t.text } else { t.dim })
-                    .child(SharedString::from(format!(
-                        "{}{mark}",
-                        c.title.to_uppercase()
-                    )));
+                    .child(SharedString::from(format!("{}{mark}", c.title)));
                 if let (true, Some(e)) = (sortable, &self.live) {
                     let (e, id) = (e.clone(), n.id.clone());
                     title = title

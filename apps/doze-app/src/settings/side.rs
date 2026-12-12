@@ -7,7 +7,7 @@ use gpui::{Context, IntoElement, div, prelude::*, px};
 use super::{Section, SettingsView};
 use crate::instance::ui::text;
 use crate::theme::{Tokens, ty};
-use crate::widgets::tracked;
+use crate::widgets::small_heading;
 
 pub(super) fn side(
     t: &Tokens,
@@ -32,12 +32,11 @@ pub(super) fn side(
         .bg(t.side)
         .border_r_1()
         .border_color(t.line)
-        .child(div().mx(px(8.)).mt(px(6.)).mb(px(8.)).child(tracked(
-            "SETTINGS",
+        .child(div().mx(px(8.)).mt(px(6.)).mb(px(8.)).child(small_heading(
+            "Settings",
             ty::XS,
             ty::SEMIBOLD,
             t.dim,
-            0.88,
         )))
         .child(item(
             t,

@@ -8,7 +8,7 @@ use gpui::{AnyElement, Div, IntoElement, div, prelude::*, px};
 use super::blocks::{Draw, share};
 use crate::instance::ui::{self, heading, text};
 use crate::theme::ty;
-use crate::widgets::{Mono as _, tracked};
+use crate::widgets::{Mono as _, small_heading};
 
 impl Draw<'_> {
     /// The figures on one grid, so the tiles of every row line up and a lone figure is a tile's width, not the page's:
@@ -91,7 +91,7 @@ impl Draw<'_> {
             .flex_col()
             .gap(px(4.))
             .min_w_0()
-            .child(tracked(&s.label, ty::XS, ty::REGULAR, t.dim, 0.66))
+            .child(small_heading(&s.label, ty::XS, ty::REGULAR, t.dim))
             .child(figure)
             .when(!s.note.is_empty(), |d| {
                 d.child(

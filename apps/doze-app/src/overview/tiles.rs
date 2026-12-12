@@ -13,7 +13,7 @@ use crate::instance::ui::state_mark;
 use crate::kit::{s, word_line};
 use crate::outward::Probe as _;
 use crate::theme::{Tokens, mix, ty};
-use crate::widgets::{dot, icon, switch, tip, tracked};
+use crate::widgets::{dot, icon, small_heading, switch, tip};
 use doze_desk::overview::titles;
 
 /// Tiles to a row at the window's width.
@@ -152,7 +152,7 @@ fn group_head(t: &Tokens, title: &str, what: &str) -> impl IntoElement {
         .gap(px(10.))
         .mx(px(28.))
         .mb(px(12.))
-        .child(tracked(&title, ty::XS, ty::BOLD, t.dim, 1.1))
+        .child(small_heading(&title, ty::XS, ty::BOLD, t.dim))
         .child(
             div()
                 .text_size(px(ty::XS))

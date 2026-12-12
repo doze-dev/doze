@@ -288,7 +288,7 @@ pub(super) fn source_card(t: &Tokens, c: &ConfigError) -> gpui::Div {
         .text_size(px(ty::SM))
         .font_weight(ty::SEMIBOLD)
         .text_color(t.dim)
-        .child(s(&name.to_uppercase()))
+        .child(s(&name))
         .when(c.line > 0, |d| d.child(line));
     let summary = div()
         .font_weight(ty::SEMIBOLD)

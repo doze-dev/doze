@@ -41,7 +41,7 @@ pub(super) fn table(
         // A row is a Compose project or a container on its own: its name, not "Project".
         Section::Containers => (&v.lib.containers, "Name"),
     };
-    let head = |text: &str| heading(text, t.dim, ty::SEMIBOLD, 0.55).into_any_element();
+    let head = |text: &str| heading(text, t.dim, ty::SEMIBOLD).into_any_element();
     let header = cols(
         div()
             .flex()

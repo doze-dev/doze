@@ -56,4 +56,7 @@ pub(crate) const PAGES: &[Spec] = &[
     row!("Sleep now", "the selected or open container; a connection wakes it", super::SleepIt, ["z"], Containers, None, false, true),
     row!("Its logs", "the selected container's", super::RowLogs, ["l"], Containers, None, false, true),
     row!("Copy the address", "of the one selected", CopyAddress, ["y"], Containers, None, false, true),
+    row!("Open in the browser", "the selected container's address; any other is copied", super::OpenAddress, ["o"], Containers, None, false, true),
+    row!("Restart it", "the selected container, when it is awake", super::RestartIt, ["r"], Containers, None, false, true),
+    row!("Remove it…", "the selected container, with a moment to undo", RemoveStack, ["backspace"], Containers, None, false, true),
 ];

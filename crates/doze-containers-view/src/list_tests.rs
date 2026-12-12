@@ -230,3 +230,67 @@ fn a_row_says_what_a_wake_is_for_the_wake_just_done_and_who_stopped_it() {
     gone.stopped_by = Some("app".into());
     assert_eq!(reason(&gone, None, now).as_deref(), Some("by the app"));
 }
+
+#[test]
+fn each_container_counts_under_one_status_and_the_empty_ones_go() {
+    let with = |phase, code: Option<i32>, by: Option<&str>| {
+        let mut c = container("c", phase);
+        c.exit_code = code;
+        c.stopped_by = by.map(str::to_owned);
+        c
+    };
+    let table = [
+        (with(ContainerPhase::Running, None, None), Status::Awake),
+        (with(ContainerPhase::Waking, None, None), Status::Awake),
+        (with(ContainerPhase::Asleep, None, None), Status::Asleep),
+        (with(ContainerPhase::Dozing, None, None), Status::Asleep),
+        (with(ContainerPhase::Created, None, None), Status::Stopped),
+        (with(ContainerPhase::Exited, None, None), Status::Stopped),
+        (with(ContainerPhase::Exited, Some(0), None), Status::Stopped),
+        (
+            with(ContainerPhase::Exited, Some(143), None),
+            Status::Stopped,
+        ),
+        (
+            with(ContainerPhase::Exited, Some(130), None),
+            Status::Stopped,
+        ),
+        (
+            with(ContainerPhase::Exited, Some(1), Some("docker stop")),
+            Status::Stopped,
+        ),
+        (with(ContainerPhase::Exited, Some(1), None), Status::Failed),
+        (
+            with(ContainerPhase::Exited, Some(137), None),
+            Status::Failed,
+        ),
+        (
+            with(ContainerPhase::Exited, Some(139), None),
+            Status::Failed,
+        ),
+    ];
+    for (c, want) in &table {
+        assert_eq!(Status::of(c), *want, "{:?} {:?}", c.phase, c.exit_code);
+        assert_eq!(
+            want.stopped(),
+            matches!(want, Status::Stopped | Status::Failed)
+        );
+    }
+    let items: Vec<ContainerView> = table.iter().map(|(c, _)| c.clone()).collect();
+    assert_eq!(
+        statuses(&items),
+        [
+            (Status::Awake, 2),
+            (Status::Asleep, 2),
+            (Status::Stopped, 6),
+            (Status::Failed, 3)
+        ]
+    );
+    assert_eq!(
+        statuses(&items[..2]),
+        [(Status::Awake, 2)],
+        "the empty ones go"
+    );
+    let words: Vec<&str> = Status::ALL.iter().map(|s| s.word()).collect();
+    assert_eq!(words, ["Awake", "Asleep", "Stopped", "Failed"]);
+}

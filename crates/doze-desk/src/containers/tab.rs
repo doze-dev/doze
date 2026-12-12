@@ -271,6 +271,8 @@ pub struct ContainerPage {
     pub sleep: Vec<Kv>,
     /// Vitals.
     pub vitals: Vec<Kv>,
+    /// What it was asked to be: command, environment, mounts, networks, restart (doze-containers-view's details).
+    pub details: doze_containers_view::details::Details,
 }
 
 fn kvs(facts: &[page::Fact]) -> Vec<Kv> {
@@ -323,6 +325,7 @@ pub fn container_page(
         reach: kvs(&p.reach),
         sleep: kvs(&p.sleep),
         vitals: kvs(&p.vitals),
+        details: doze_containers_view::details::details(c, doze_display::home().as_deref()),
         page: p,
     })
 }

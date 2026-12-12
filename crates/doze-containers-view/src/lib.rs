@@ -28,6 +28,7 @@ pub mod commands;
 pub mod container;
 pub mod context;
 pub mod default;
+pub mod details;
 pub mod disk;
 pub mod docker;
 pub mod doctor;

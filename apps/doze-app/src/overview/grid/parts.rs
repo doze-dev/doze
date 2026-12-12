@@ -10,7 +10,7 @@ use crate::overlays::shadow;
 use crate::overview::OverviewView;
 use crate::overview::tiles::row_dot;
 use crate::theme::{Tokens, mix, ty};
-use crate::widgets::{Mono as _, tracked};
+use crate::widgets::{Mono as _, small_heading};
 
 /// A cell's box: its width, its line on the left when it starts a group, the column's light.
 pub(super) fn cell_box(t: &Tokens, v: &OverviewView, ci: usize, c: &GridCol) -> gpui::Div {
@@ -34,7 +34,7 @@ pub(super) fn corner(t: &Tokens) -> impl IntoElement {
         .flex()
         .items_center()
         .gap(px(6.))
-        .child(tracked("Service", ty::XS, ty::BOLD, t.dim, 1.1))
+        .child(small_heading("Service", ty::XS, ty::BOLD, t.dim))
         .child(
             div()
                 .text_size(px(ty::XS))

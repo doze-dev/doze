@@ -11,10 +11,11 @@ use gpui::{AnyElement, Context, IntoElement, div, prelude::*, px};
 
 use doze_desk::act::StackAction;
 
-use crate::kit::s;
+mod entry;
 use crate::overlays::shadow;
-use crate::theme::{Tokens, ty};
-use crate::widgets::{Mono as _, icon, kbd_plain};
+use crate::theme::Tokens;
+use crate::widgets::icon;
+pub(crate) use entry::{Entry, entry};
 
 /// What a view that opens the menu does with its items.
 pub(crate) trait MenuHost: 'static + Sized {
@@ -45,7 +46,7 @@ pub(crate) fn opened() {
 }
 
 /// The ⋯ beside a switch: toggles the menu (`toggle`), and is lit while it is open.
-pub(crate) fn more<V: MenuHost>(
+pub(crate) fn more<V: 'static>(
     t: &Tokens,
     id: impl Into<gpui::ElementId>,
     open: bool,
@@ -184,48 +185,20 @@ impl Item {
         (dir, key): (&str, &str),
         cx: &mut Context<V>,
     ) -> AnyElement {
-        let sub = div()
-            .text_size(px(ty::XS))
-            .text_color(t.dim)
-            .whitespace_nowrap()
-            .overflow_hidden()
-            .text_ellipsis()
-            .when(self.what == Do::Reveal, |d| d.mono_face())
-            .child(s(&self.sub));
-        let title = div()
-            .font_weight(ty::SEMIBOLD)
-            .text_color(if self.on { t.bright } else { t.dim })
-            .child(s(&self.title));
-        let el = div()
-            .id(("stack-menu", i))
-            .flex()
-            .items_center()
-            .gap(px(10.))
-            .min_h(px(34.))
-            .px(px(10.))
-            .py(px(4.))
-            .rounded(px(7.))
-            .text_size(px(ty::SM_UP))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .flex_1()
-                    .min_w_0()
-                    .line_height(px(ty::LH_15))
-                    .child(title)
-                    .child(sub),
-            )
-            .when(!self.key.is_empty(), |d| {
-                d.child(kbd_plain(self.key, ty::XS, t.dim, ty::MEDIUM))
-            });
-        if !self.on {
-            return el.opacity(0.55).into_any_element();
-        }
         let (what, dir, key) = (self.what, dir.to_owned(), key.to_owned());
-        el.cursor_pointer()
-            .hover(|d| d.bg(t.pick))
-            .on_click(cx.listener(move |this, _, _, cx| match what {
+        let words = Entry {
+            title: &self.title,
+            sub: &self.sub,
+            key: self.key,
+            on: self.on,
+            mono: self.what == Do::Reveal,
+        };
+        entry(
+            t,
+            ("stack-menu", i),
+            &words,
+            cx,
+            move |this: &mut V, cx| match what {
                 Do::Sleep => this.menu_sleep(&key, cx),
                 Do::Restart => this.menu_act(&key, StackAction::Restart, cx),
                 Do::Everything => this.menu_act(&key, StackAction::UpAll, cx),
@@ -233,8 +206,8 @@ impl Item {
                 Do::Remove => this.menu_act(&key, StackAction::Remove, cx),
                 Do::Edit => this.menu_reveal(&dir, true, cx),
                 Do::Reveal => this.menu_reveal(&dir, false, cx),
-            }))
-            .into_any_element()
+            },
+        )
     }
 }
 
@@ -313,7 +286,7 @@ pub(crate) fn menu<V: MenuHost>(
     st: &LibStack,
     (at, busy): (f32, bool),
     cx: &mut Context<V>,
-) -> impl IntoElement {
+) -> AnyElement {
     let dir = expand(&st.dir);
     let els: Vec<AnyElement> = items(st, &dir, busy)
         .into_iter()
@@ -328,14 +301,34 @@ pub(crate) fn menu<V: MenuHost>(
                 .into_any_element(),
         })
         .collect();
+    pop(
+        t,
+        ("stack-menu", 300.),
+        at,
+        els,
+        |this: &mut V, cx| this.menu_close(cx),
+        cx,
+    )
+}
+
+/// A ⋯ menu's frame over the page (Go `.pop`): `els` in a panel `w` wide at the right of the box it is in, `at` px
+/// under its top, or over it near the window's bottom; a press outside it does `close`.
+pub(crate) fn pop<V: 'static>(
+    t: &Tokens,
+    (id, w): (&'static str, f32),
+    at: f32,
+    els: Vec<AnyElement>,
+    close: impl Fn(&mut V, &mut Context<V>) + 'static,
+    cx: &mut Context<V>,
+) -> AnyElement {
     let up = UP.get();
     let el = div()
-        .id("stack-menu")
+        .id(id)
         .absolute()
         .when(up, |d| d.bottom(px(at)))
         .when(!up, |d| d.top(px(at)))
         .right(px(16.))
-        .w(px(300.))
+        .w(px(w))
         .p(px(6.))
         .flex()
         .flex_col()
@@ -346,9 +339,9 @@ pub(crate) fn menu<V: MenuHost>(
         .bg(t.panel)
         .shadow(shadow(t))
         .occlude()
-        .on_mouse_down_out(cx.listener(|this, e: &gpui::MouseDownEvent, _, cx| {
+        .on_mouse_down_out(cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
             CLOSED_AT.set(Some(e.position));
-            this.menu_close(cx);
+            close(this, cx);
         }))
         .child(measure(cx))
         .children(els);
@@ -374,7 +367,7 @@ pub(crate) fn menu<V: MenuHost>(
 
 /// Measures where the menu fell, as Go's layout effect does: past the window's bottom, it opens upward from the next
 /// frame.
-fn measure<V: MenuHost>(cx: &mut Context<V>) -> impl IntoElement {
+fn measure<V: 'static>(cx: &mut Context<V>) -> impl IntoElement {
     let view = cx.entity().downgrade();
     gpui::canvas(
         move |b, window, _| {

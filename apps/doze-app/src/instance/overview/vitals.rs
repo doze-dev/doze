@@ -32,7 +32,7 @@ pub(super) fn charts(t: &Tokens, p: &InstancePage) -> Vec<AnyElement> {
 }
 
 /// One vital: the latest reading as the figure, and an area of the last minutes with a hover that reads any moment.
-fn chart_card(
+pub(crate) fn chart_card(
     t: &Tokens,
     title: &str,
     id: &'static str,
@@ -104,6 +104,8 @@ fn short(id: &str, v: f64) -> String {
     match id {
         "ram" => doze_display::bytes_label(v),
         "cpu" => doze_display::cores_unit(v),
+        "pct" => doze_desk::containers::live::percent(v),
+        "rate" => doze_desk::containers::live::rate(v),
         _ => doze_display::count(v),
     }
 }
@@ -137,13 +139,19 @@ fn hover(t: &Tokens, title: &str, id: &'static str, c: &Chart) -> AnyElement {
     let label: fn(f64) -> String = match id {
         "ram" => doze_display::bytes_label,
         "cpu" => |v| format!("{} cores", doze_display::cores_unit(v)),
+        "pct" => doze_desk::containers::live::percent,
+        "rate" => doze_desk::containers::live::rate,
         _ => doze_display::count,
     };
     let data: Vec<(usize, f64)> = c.points.iter().copied().enumerate().collect();
+    // When each reading was taken, when the chart says (a container's); else a second apart, the last now.
+    let stamps = std::rc::Rc::new(c.ago.clone());
     if n > 1 {
         calm(AreaChart::new(data))
             .id(id)
-            .x(move |(i, _)| SharedString::from(ago(n - 1 - i)))
+            .x(move |(i, _)| {
+                SharedString::from(stamps.get(*i).cloned().unwrap_or_else(|| ago(n - 1 - i)))
+            })
             .y(|(_, v)| *v)
             .stroke(gpui::transparent_black())
             .fill(gpui::transparent_black())
