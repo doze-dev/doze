@@ -34,8 +34,9 @@ json:
 |         "group": "module",
 |         "memBytes": 0,
 |         "name": "cache",
-|         "state": "asleep",
-|         "version": "9"
+|         "state": "reaped",
+|         "version": "9",
+|         "word": "asleep"
 |       },
 |       {
 |         "conns": 0,
@@ -46,8 +47,9 @@ json:
 |         "group": "app",
 |         "memBytes": 0,
 |         "name": "api",
-|         "state": "asleep",
-|         "version": "builtin"
+|         "state": "reaped",
+|         "version": "builtin",
+|         "word": "asleep"
 |       }
 |     ]
 |   }

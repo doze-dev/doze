@@ -225,7 +225,7 @@ pub fn counts(items: &[ContainerView]) -> Option<String> {
     if ours.is_empty() {
         return None;
     }
-    let awake = n(&ours, ContainerPhase::Running);
+    let awake = crate::list::awake(ours.iter().copied());
     Some(format!(
         "{} outside stacks · {} awake",
         count(ours.len(), "container", "containers"),

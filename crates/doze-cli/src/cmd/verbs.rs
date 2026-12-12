@@ -144,9 +144,7 @@ pub(crate) fn sleep(ctx: &mut Ctx<'_>, mode: &Mode, a: &Names) -> Outcome {
             problem: Some(d),
         });
     }
-    for v in
-        stack::declared(&snap).filter(|v| matches!(v.state.as_str(), "active" | "idle" | "booting"))
-    {
+    for v in stack::declared(&snap).filter(|v| crate::cmd::status::awake(&v.state)) {
         r.quiet(&v.name, "asleep");
     }
     r.say(

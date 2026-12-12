@@ -162,13 +162,21 @@ pub fn groups(
     out
 }
 
+/// How many of them count as awake in every count (Home's, the list's, `top`'s): running, not waking or dozing.
+pub fn awake<'a>(items: impl IntoIterator<Item = &'a ContainerView>) -> usize {
+    items
+        .into_iter()
+        .filter(|c| c.phase == ContainerPhase::Running)
+        .count()
+}
+
 /// `4 awake`, `1 asleep`, `1 stopped`: how many containers are in each state, the states with none left out
 /// (awake is always said). The list's summary and the live view's line of counts are both made of these.
 #[must_use]
 pub fn counts(items: &[ContainerView]) -> Vec<String> {
     let n = |f: &dyn Fn(ContainerPhase) -> bool| items.iter().filter(|c| f(c.phase)).count();
     let stopped = n(&|p| matches!(p, ContainerPhase::Exited | ContainerPhase::Created));
-    let mut parts = vec![format!("{} awake", n(&|p| p == ContainerPhase::Running))];
+    let mut parts = vec![format!("{} awake", awake(items))];
     for phase in [
         ContainerPhase::Waking,
         ContainerPhase::Dozing,

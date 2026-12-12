@@ -20,7 +20,8 @@ use crate::paint::Paint;
 use crate::stack::{self, Stack};
 use crate::table::Table;
 use crate::view::View;
-use doze_control::{InstanceView, Snapshot};
+use doze_control::{InstanceView, Snapshot, words};
+use doze_display::{Look, Tone};
 use serde::Serialize;
 use std::time::{Duration, SystemTime};
 
@@ -230,59 +231,32 @@ pub(crate) fn awake(state: &str) -> bool {
     doze_display::State::parse(state).awake()
 }
 
-/// The state's glyph, coloured as its word.
+/// The state's glyph (`doze_display::look`), in its look's tone.
 pub(crate) fn glyph(v: &InstanceView, p: Paint) -> String {
-    let (g, word) = match () {
-        () if v.paused => ("⊘", "disabled"),
-        () if v.state == "crashing" => ("↻", "crashing"),
-        () if v.state == "failed" => ("✕", "failed"),
-        () if v.tainted || v.state == "tainted" => ("!", "tainted"),
-        () if v.state == "error" => ("✕", "error"),
-        () if awake(&v.state) => match doze_display::State::parse(&v.state).word() {
-            "dozing" => ("○", "dozing"),
-            "waking" => ("◌", "waking"),
-            _ => ("●", "awake"),
-        },
-        () => ("·", "asleep"),
-    };
-    paint_state(p, word, g)
+    let look = words::look(v);
+    toned(p, look, look.glyph())
 }
 
-/// The state word (Go `stateText`): "awake", "dozing", "crashing 2/5", "disabled".
+/// The state word (`doze_display::look`), with the restarts so far while it is crashing: "crashing 2/5".
 pub(crate) fn state_cell(v: &InstanceView, p: Paint) -> String {
-    match () {
-        () if v.paused => paint_state(p, "disabled", "disabled"),
-        () if v.state == "crashing" => format!(
-            "{} {}/{}",
-            paint_state(p, "crashing", "crashing"),
-            v.restart_count,
-            v.restart_max
-        ),
-        () if v.state == "failed" => paint_state(p, "failed", "failed"),
-        () if v.tainted || v.state == "tainted" || v.state == "error" => {
-            let word = if v.state.is_empty() {
-                "asleep"
-            } else {
-                &v.state
-            };
-            p.fail(word).into_owned()
-        }
-        () if awake(&v.state) => {
-            let word = doze_display::State::parse(&v.state).word().to_owned();
-            paint_state(p, &word, &word)
-        }
-        () => paint_state(p, "asleep", "asleep"),
+    let look = words::look(v);
+    let word = toned(p, look, look.word());
+    if look == Look::Crashing {
+        format!("{word} {}/{}", v.restart_count, v.restart_max)
+    } else {
+        word
     }
 }
 
-/// `text` in the colour of state `word`: awake green, dozing and crashing amber, waking cyan, trouble red, asleep dim.
-fn paint_state(p: Paint, word: &str, text: &str) -> String {
-    match word {
-        "awake" | "done" => p.ok(text),
-        "dozing" | "crashing" => p.warn(text),
-        "waking" => p.cmd(text),
-        "failed" | "error" | "tainted" => p.fail(text),
-        _ => p.dim(text),
+/// `text` in the tone of `look`, as the terminal draws each tone.
+fn toned(p: Paint, look: Look, text: &str) -> String {
+    match look.tone() {
+        Tone::Good => p.ok(text),
+        Tone::Warn => p.warn(text),
+        Tone::Cool => p.cmd(text),
+        Tone::Bad => p.fail(text),
+        Tone::Dim => p.dim(text),
+        Tone::Text | Tone::Bright => text.into(),
     }
     .into_owned()
 }
@@ -347,7 +321,10 @@ struct Service<'a> {
     #[serde(skip_serializing_if = "str::is_empty")]
     version: &'a str,
     group: &'static str,
+    /// The engine's phase, for scripts: `reaped`, `booting`, `active`, `idle`, `crashing`, `failed`, `done`.
     state: &'a str,
+    /// The state as every surface says it (`doze_display::look`): `awake`, `dozing`, `off`, `paused`, `tainted`, …
+    word: &'static str,
     enabled: bool,
     #[serde(skip_serializing_if = "str::is_empty")]
     endpoint: &'a str,
@@ -383,7 +360,8 @@ fn service(v: &InstanceView, running: bool) -> Service<'_> {
             Category::Task => "task",
             Category::Container => "container",
         },
-        state: plain_state(v),
+        state: phase(v),
+        word: words::look(v).word(),
         enabled: !v.paused,
         endpoint: &v.endpoint,
         bind: &v.bind,
@@ -398,14 +376,12 @@ fn service(v: &InstanceView, running: bool) -> Service<'_> {
     }
 }
 
-/// The state a script reads (Go `plainState`): the daemon's own words, `disabled`, or `asleep`.
-fn plain_state(v: &InstanceView) -> &str {
-    match v.state.as_str() {
-        _ if v.paused => "disabled",
-        "" if v.tainted => "asleep",
-        s if v.tainted || matches!(s, "tainted" | "error") => s,
-        s if awake(s) || matches!(s, "crashing" | "failed" | "done") => s,
-        _ => "asleep",
+/// The phase a script reads: the daemon's own word, `reaped` when it sent none (or no daemon runs the stack).
+fn phase(v: &InstanceView) -> &str {
+    if v.state.is_empty() {
+        "reaped"
+    } else {
+        &v.state
     }
 }
 
@@ -419,3 +395,7 @@ pub(crate) fn go_order(mut views: Vec<InstanceView>) -> Vec<InstanceView> {
     });
     views
 }
+
+#[cfg(test)]
+#[path = "look_tests.rs"]
+mod look_tests;

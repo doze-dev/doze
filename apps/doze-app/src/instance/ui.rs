@@ -277,7 +277,7 @@ pub(crate) fn state_mark(t: &Tokens, look: Option<Look>, trouble: bool, size: f3
             .into_any_element()
     };
     match look {
-        Some(l @ (Look::Crashing | Look::Failed)) => glyph(l),
+        Some(l @ (Look::Crashing | Look::Failed | Look::Tainted)) => glyph(l),
         _ if trouble => disc(t.bad).into_any_element(),
         Some(Look::Awake) => disc(t.good).into_any_element(),
         // Half filled: the left half of a ring, as the ◐ the words use.

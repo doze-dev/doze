@@ -130,7 +130,7 @@ fn a_verb_changes_the_stack_and_subscribers_hear_of_it() {
         .into_iter()
         .find(|i| i.name == "db")
         .unwrap();
-    assert!(db.disabled && db.state == "disabled");
+    assert!(db.disabled && db.state == "reaped");
 }
 
 #[test]

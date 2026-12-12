@@ -108,6 +108,8 @@ fn same(got: &Value, want: &Value, at: &str) {
                 && g.starts_with("sleeps in ") => {}
         // Improvement, on purpose: Go's strip counted a failed instance as crashing; the strip says failed apart.
         (Value::Number(_), Value::Null) if at == "/vitals/state/failed" => {}
+        // Improvement, on purpose: a sync that did not finish is its own look (`tainted`), counted apart; Go had none.
+        (Value::Number(_), Value::Null) if at == "/vitals/state/tainted" => {}
         (Value::Number(g), Value::Number(w)) => {
             let (g, w) = (g.as_f64().unwrap(), w.as_f64().unwrap());
             assert!((g - w).abs() < 1e-9, "{at}: {g} is not Go's {w}");

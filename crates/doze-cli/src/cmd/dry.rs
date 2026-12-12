@@ -104,10 +104,9 @@ pub(crate) fn restart(snap: &Snapshot, names: &[String]) -> Plan {
             let how = if up {
                 "stop it, then start it".to_owned()
             } else {
-                let word = v.map_or_else(
-                    || "asleep".to_owned(),
-                    |v| doze_display::State::parse(&v.state).word().to_owned(),
-                );
+                let word = v
+                    .map_or(doze_display::Look::Asleep, doze_control::words::look)
+                    .word();
                 format!("start it (it is {word})")
             };
             plan.step(name, Op::Do, "restart", how);

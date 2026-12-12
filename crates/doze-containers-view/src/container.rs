@@ -303,23 +303,10 @@ pub struct Under<'a> {
     pub inv: &'a Invocation,
 }
 
+/// `3 containers · 2 awake · 1 stopped`: how many, then [`crate::list::counts`], the words the app and `top` count in.
 fn counts(items: &[ContainerView]) -> String {
-    let n = |phase: ContainerPhase| items.iter().filter(|c| c.phase == phase).count();
-    let mut parts = vec![
-        count(items.len(), "container", "containers"),
-        format!("{} awake", n(ContainerPhase::Running)),
-    ];
-    for phase in [
-        ContainerPhase::Waking,
-        ContainerPhase::Dozing,
-        ContainerPhase::Asleep,
-        ContainerPhase::Exited,
-        ContainerPhase::Created,
-    ] {
-        if n(phase) > 0 {
-            parts.push(format!("{} {}", n(phase), state_word(phase)));
-        }
-    }
+    let mut parts = vec![count(items.len(), "container", "containers")];
+    parts.extend(crate::list::counts(items));
     parts.join(" · ")
 }
 

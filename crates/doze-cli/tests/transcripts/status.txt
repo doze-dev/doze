@@ -11,13 +11,13 @@ exit 0
 stdout:
 |       NAME     ENGINE        STATE          ENDPOINT         CONNS   MEM   CPU   NOTE
 | Modules
-|   ○   cache    valkey 9      dozing         127.0.0.1:6379   -       5M    -     sleeps in 4m12s
+|   ◐   cache    valkey 9      dozing         127.0.0.1:6379   -       5M    -     sleeps in 4m12s
 |   ●   db       postgres 16   awake          127.0.0.1:5432   3c      11M   -     held by api
 |   ●   events   kafka 4       awake          127.0.0.1:9092   1c      22M   1%    pinned
 | Apps
 |   ●   api      app           awake          127.0.0.1:8080   -       43M   2%
-|   ✕   web      app           failed         127.0.0.1:8090   -       -     -     exited with status 2; gave up after 5 restarts
-|   ↻   worker   app           crashing 2/5   -                -       -     -     exited with status 1; restarting (2/5) in 4s
+|   ✗   web      app           failed         127.0.0.1:8090   -       -     -     exited with status 2; gave up after 5 restarts
+|   ✗   worker   app           crashing 2/5   -                -       -     -     exited with status 1; restarting (2/5) in 4s
 | 
 | 4 awake · 81M resident · connect to any endpoint to wake it
 json exit 0
@@ -68,7 +68,8 @@ json:
 |         "memBytes": 11534336,
 |         "name": "db",
 |         "state": "active",
-|         "version": "16"
+|         "version": "16",
+|         "word": "awake"
 |       },
 |       {
 |         "conns": 0,
@@ -95,7 +96,8 @@ json:
 |         "memBytes": 5242880,
 |         "name": "cache",
 |         "state": "idle",
-|         "version": "9"
+|         "version": "9",
+|         "word": "dozing"
 |       },
 |       {
 |         "conns": 1,
@@ -133,7 +135,8 @@ json:
 |         "memBytes": 23068672,
 |         "name": "events",
 |         "state": "active",
-|         "version": "4"
+|         "version": "4",
+|         "word": "awake"
 |       },
 |       {
 |         "conns": 0,
@@ -168,7 +171,8 @@ json:
 |         "memBytes": 45088768,
 |         "name": "api",
 |         "state": "active",
-|         "version": "builtin"
+|         "version": "builtin",
+|         "word": "awake"
 |       },
 |       {
 |         "conns": 0,
@@ -201,7 +205,8 @@ json:
 |         "memBytes": 0,
 |         "name": "worker",
 |         "state": "crashing",
-|         "version": "builtin"
+|         "version": "builtin",
+|         "word": "crashing"
 |       },
 |       {
 |         "conns": 0,
@@ -228,7 +233,8 @@ json:
 |         "memBytes": 0,
 |         "name": "web",
 |         "state": "failed",
-|         "version": "builtin"
+|         "version": "builtin",
+|         "word": "failed"
 |       }
 |     ]
 |   }
@@ -237,13 +243,13 @@ tty exit 0
 tty stdout:
 |       ⟨1mNAME⟨0m     ⟨1mENGINE⟨0m        ⟨1mSTATE⟨0m          ⟨1mENDPOINT⟨0m         ⟨1mCONNS⟨0m   ⟨1mMEM⟨0m   ⟨1mCPU⟨0m   ⟨1mNOTE⟨0m
 | ⟨2mModules⟨0m
-|   ⟨33m○⟨0m   ⟨1mcache⟨0m    ⟨2mvalkey 9⟨0m      ⟨33mdozing⟨0m         127.0.0.1:6379   ⟨2m-⟨0m       5M    ⟨2m-⟨0m     ⟨2msleeps in 4m12s⟨0m
+|   ⟨33m◐⟨0m   ⟨1mcache⟨0m    ⟨2mvalkey 9⟨0m      ⟨33mdozing⟨0m         127.0.0.1:6379   ⟨2m-⟨0m       5M    ⟨2m-⟨0m     ⟨2msleeps in 4m12s⟨0m
 |   ⟨32m●⟨0m   ⟨1mdb⟨0m       ⟨2mpostgres 16⟨0m   ⟨32mawake⟨0m          127.0.0.1:5432   3c      11M   ⟨2m-⟨0m     ⟨2mheld by api⟨0m
 |   ⟨32m●⟨0m   ⟨1mevents⟨0m   ⟨2mkafka 4⟨0m       ⟨32mawake⟨0m          127.0.0.1:9092   1c      22M   1%    ⟨2mpinned⟨0m
 | ⟨2mApps⟨0m
 |   ⟨32m●⟨0m   ⟨1mapi⟨0m      ⟨2mapp⟨0m           ⟨32mawake⟨0m          127.0.0.1:8080   ⟨2m-⟨0m       43M   2%
-|   ⟨1;31m✕⟨0m   ⟨1mweb⟨0m      ⟨2mapp⟨0m           ⟨1;31mfailed⟨0m         127.0.0.1:8090   ⟨2m-⟨0m       ⟨2m-⟨0m     ⟨2m-⟨0m     ⟨1;31mexited with status 2; gave up after 5 restarts⟨0m
-|   ⟨33m↻⟨0m   ⟨1mworker⟨0m   ⟨2mapp⟨0m           ⟨33mcrashing⟨0m 2/5   ⟨2m-⟨0m                ⟨2m-⟨0m       ⟨2m-⟨0m     ⟨2m-⟨0m     ⟨1;31mexited with status 1; restarting (2/5) in 4s⟨0m
+|   ⟨1;31m✗⟨0m   ⟨1mweb⟨0m      ⟨2mapp⟨0m           ⟨1;31mfailed⟨0m         127.0.0.1:8090   ⟨2m-⟨0m       ⟨2m-⟨0m     ⟨2m-⟨0m     ⟨1;31mexited with status 2; gave up after 5 restarts⟨0m
+|   ⟨1;31m✗⟨0m   ⟨1mworker⟨0m   ⟨2mapp⟨0m           ⟨1;31mcrashing⟨0m 2/5   ⟨2m-⟨0m                ⟨2m-⟨0m       ⟨2m-⟨0m     ⟨2m-⟨0m     ⟨1;31mexited with status 1; restarting (2/5) in 4s⟨0m
 | 
 | ⟨2m4 awake · 81M resident · connect to any endpoint to wake it⟨0m
 tty spawned:
@@ -254,9 +260,9 @@ exit 0
 stdout:
 | ● api app  awake  127.0.0.1:8080  43M · 2%
 | └─ ● db postgres 16  awake  127.0.0.1:5432  3c · 11M
-| ○ cache valkey 9  dozing  127.0.0.1:6379  5M
-| ✕ web app  failed  127.0.0.1:8090
-| ↻ worker app  crashing 2/5
+| ◐ cache valkey 9  dozing  127.0.0.1:6379  5M
+| ✗ web app  failed  127.0.0.1:8090
+| ✗ worker app  crashing 2/5
 | └─ ● events kafka 4  awake  127.0.0.1:9092  1c · 22M · 1%
 | 
 | 4 awake · 81M resident
@@ -308,7 +314,8 @@ json:
 |         "memBytes": 11534336,
 |         "name": "db",
 |         "state": "active",
-|         "version": "16"
+|         "version": "16",
+|         "word": "awake"
 |       },
 |       {
 |         "conns": 0,
@@ -335,7 +342,8 @@ json:
 |         "memBytes": 5242880,
 |         "name": "cache",
 |         "state": "idle",
-|         "version": "9"
+|         "version": "9",
+|         "word": "dozing"
 |       },
 |       {
 |         "conns": 1,
@@ -373,7 +381,8 @@ json:
 |         "memBytes": 23068672,
 |         "name": "events",
 |         "state": "active",
-|         "version": "4"
+|         "version": "4",
+|         "word": "awake"
 |       },
 |       {
 |         "conns": 0,
@@ -408,7 +417,8 @@ json:
 |         "memBytes": 45088768,
 |         "name": "api",
 |         "state": "active",
-|         "version": "builtin"
+|         "version": "builtin",
+|         "word": "awake"
 |       },
 |       {
 |         "conns": 0,
@@ -441,7 +451,8 @@ json:
 |         "memBytes": 0,
 |         "name": "worker",
 |         "state": "crashing",
-|         "version": "builtin"
+|         "version": "builtin",
+|         "word": "crashing"
 |       },
 |       {
 |         "conns": 0,
@@ -468,7 +479,8 @@ json:
 |         "memBytes": 0,
 |         "name": "web",
 |         "state": "failed",
-|         "version": "builtin"
+|         "version": "builtin",
+|         "word": "failed"
 |       }
 |     ]
 |   }
@@ -477,9 +489,9 @@ tty exit 0
 tty stdout:
 | ⟨32m●⟨0m ⟨1mapi⟨0m ⟨2mapp⟨0m  ⟨32mawake⟨0m  127.0.0.1:8080⟨2m  43M · 2%⟨0m
 | └─ ⟨32m●⟨0m ⟨1mdb⟨0m ⟨2mpostgres 16⟨0m  ⟨32mawake⟨0m  127.0.0.1:5432⟨2m  3c · 11M⟨0m
-| ⟨33m○⟨0m ⟨1mcache⟨0m ⟨2mvalkey 9⟨0m  ⟨33mdozing⟨0m  127.0.0.1:6379⟨2m  5M⟨0m
-| ⟨1;31m✕⟨0m ⟨1mweb⟨0m ⟨2mapp⟨0m  ⟨1;31mfailed⟨0m  127.0.0.1:8090
-| ⟨33m↻⟨0m ⟨1mworker⟨0m ⟨2mapp⟨0m  ⟨33mcrashing⟨0m 2/5
+| ⟨33m◐⟨0m ⟨1mcache⟨0m ⟨2mvalkey 9⟨0m  ⟨33mdozing⟨0m  127.0.0.1:6379⟨2m  5M⟨0m
+| ⟨1;31m✗⟨0m ⟨1mweb⟨0m ⟨2mapp⟨0m  ⟨1;31mfailed⟨0m  127.0.0.1:8090
+| ⟨1;31m✗⟨0m ⟨1mworker⟨0m ⟨2mapp⟨0m  ⟨1;31mcrashing⟨0m 2/5
 | └─ ⟨32m●⟨0m ⟨1mevents⟨0m ⟨2mkafka 4⟨0m  ⟨32mawake⟨0m  127.0.0.1:9092⟨2m  1c · 22M · 1%⟨0m
 | 
 | ⟨2m4 awake · 81M resident⟨0m

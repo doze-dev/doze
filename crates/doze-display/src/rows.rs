@@ -185,7 +185,7 @@ pub struct Tally {
     pub off: usize,
     /// Paused.
     pub paused: usize,
-    /// Crashing or failed.
+    /// Crashing, failed, or tainted (its last sync did not finish).
     pub trouble: usize,
     /// Tasks whose last run failed; they are trouble too.
     pub failed: usize,
@@ -210,7 +210,7 @@ pub fn tally<'a>(vs: impl IntoIterator<Item = &'a Instance>) -> Tally {
             Look::Waking => &mut t.waking,
             Look::Off => &mut t.off,
             Look::Paused => &mut t.paused,
-            Look::Crashing | Look::Failed => &mut t.trouble,
+            Look::Crashing | Look::Failed | Look::Tainted => &mut t.trouble,
             Look::Asleep | Look::Running | Look::Done | Look::NotRun => &mut t.asleep,
         };
         *count += 1;
