@@ -126,6 +126,22 @@ impl Hub {
         e
     }
 
+    /// Looks at who holds the front door (the names registry: a file read, and whether its holder lives) and keeps
+    /// the answer in the engine's state, for the list and a container's page alike; the change to say when it moved.
+    /// Called on [`Hub::refresh`]'s interval, which already wakes: it adds no timer. A fixed state says it itself.
+    pub(super) fn look_front_door(&self) -> Option<crate::changed::Changed> {
+        if !matches!(self.shared.o.engine, EngineSource::Socket(_)) {
+            return None;
+        }
+        let held = doze_containers_client::front_door::held(&self.shared.o.home);
+        lock(&self.shared.engine)
+            .front_door(held)
+            .then_some(crate::changed::Changed {
+                key: None,
+                parts: crate::changed::Parts::ENGINE,
+            })
+    }
+
     /// Whether the doze stack that owns `c` turned it off (`doze off <block>`), as its running daemon says.
     #[must_use]
     pub fn stack_off(&self, c: &ContainerView) -> bool {

@@ -71,6 +71,7 @@ impl Hub {
         inner.refreshed = true;
         drop(inner);
         changes.extend(list.then(Changed::list));
+        changes.extend(self.look_front_door());
         for c in changes {
             self.changed(c);
         }

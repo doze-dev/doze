@@ -58,8 +58,9 @@ pub struct EngineState {
     pub history: super::live::History,
     /// When the pull last moved (the event's time): a finished pull's line goes a few seconds later.
     pub pull_at_ms: Option<u64>,
-    /// A doze program holds the front door here (the names registry says so, read with the lists): a web
-    /// container's name needs no port (docs/containers/addresses.md).
+    /// A doze program holds the front door here (the names registry says so, looked at on the hub's refresh): a web
+    /// container's name needs no port (docs/containers/addresses.md). The one answer the list, a container's page and
+    /// its menus all read, so they never show the same container at two addresses.
     pub fronted: bool,
     /// The engine was uninstalled on purpose (its note in the install record), read while nothing answers: what tells
     /// "you removed it" from "not set up" (both offer Set up, which clears it). `None` while it answers.
@@ -202,6 +203,14 @@ impl EngineState {
             }
             _ => false,
         }
+    }
+
+    /// Whether a doze program holds the front door, as the hub last looked (`crate::Hub::refresh`). Says whether it
+    /// moved. Nothing else sets it: a connection to the engine coming or going leaves it as it was.
+    pub fn front_door(&mut self, held: bool) -> bool {
+        let moved = self.fronted != held;
+        self.fronted = held;
+        moved
     }
 
     /// The connection went away: what was known stays on the page, marked lost.
