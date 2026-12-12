@@ -161,3 +161,54 @@ fn stats_gives_each_sample_and_a_fault_ends_a_call() {
     assert_eq!(seen[2], r#"{"id":2,"op":"cancel","target":1}"#);
     assert_eq!(seen[3], r#"{"id":3,"op":"engine.stop","exit":true}"#);
 }
+
+#[test]
+fn files_are_listed_and_read_and_an_older_engine_and_a_sleeping_vm_are_told_apart() {
+    let path = socket("files");
+    let server = engine(
+        &path,
+        "{\"hello\":{\"proto\":1,\"version\":\"0.9.1\"}}\n",
+        |line| {
+            let id = if line.contains("\"id\":1,") {
+                1
+            } else if line.contains("\"id\":2,") {
+                2
+            } else if line.contains("\"id\":3,") {
+                3
+            } else {
+                4
+            };
+            vec![match id {
+                1 => "{\"id\":1,\"ok\":{\"files\":{\"path\":\"/\",\"entries\":[{\"name\":\"etc\",\"kind\":\"dir\",\"size\":0,\"mode\":16877,\"mtime_secs\":0}],\"total\":1}}}\n".to_owned(),
+                2 => "{\"id\":2,\"ok\":{\"chunk\":{\"path\":\"/etc/hosts\",\"size\":2,\"mtime_secs\":0,\"offset\":0,\"bytes\":\"aGk=\"}}}\n".to_owned(),
+                3 => "{\"id\":3,\"err\":{\"code\":\"conflict\",\"message\":\"the containers VM is asleep: wake it to browse the files of web\"}}\n".to_owned(),
+                _ => "{\"id\":4,\"err\":{\"code\":\"invalid\",\"message\":\"a frame that does not parse: unknown variant `container.files`, expected one of `cancel`\"}}\n".to_owned(),
+            }]
+        },
+    );
+    let mut client = Client::connect(&path).unwrap();
+    let listing = client.files("web", "/", false).unwrap();
+    assert_eq!(listing.entries[0].name, "etc");
+    let chunk = client.read("web", "/etc/hosts", (0, 1024), false).unwrap();
+    assert_eq!(chunk.bytes, b"hi");
+    let asleep = client.files("web", "/", false).unwrap_err();
+    assert!(doze_containers_client::files::asleep(&asleep));
+    assert!(!doze_containers_client::files::unknown_op(&asleep));
+    let old = client.files("web", "/", true).unwrap_err();
+    assert!(doze_containers_client::files::unknown_op(&old));
+    assert!(!doze_containers_client::files::asleep(&old));
+    drop(client);
+    let seen = server.join().unwrap();
+    assert_eq!(
+        seen[1],
+        r#"{"id":1,"op":"container.files","container":"web","path":"/"}"#
+    );
+    assert_eq!(
+        seen[2],
+        r#"{"id":2,"op":"container.read","container":"web","path":"/etc/hosts","length":1024}"#
+    );
+    assert_eq!(
+        seen[4],
+        r#"{"id":4,"op":"container.files","container":"web","path":"/","wake":true}"#
+    );
+}
