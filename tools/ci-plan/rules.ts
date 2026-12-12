@@ -65,7 +65,7 @@ export const EXTRA: { path: RegExp; members: string[]; why: string }[] = [
   { path: /^apps\/doze-app\/src\//, members: ["doze-desk"], why: "doze-desk's states test scans the app's sources for hand-typed state words" },
   { path: /^Cargo\.lock$/, members: ["doze-names"], why: "doze-names's build script reads Cargo.lock" },
   { path: /^apps\/doze-app\/themes\//, members: ["xtask"], why: "`xtask themes --check` reads the app's tokens (the app itself is their crate)" },
-  { path: /^tools\/(machine-test|route-diag)\//, members: [], why: "their bun tests run in check" },
+  { path: /^tools\/(machine-test|route-diag|reach)\//, members: [], why: "their bun tests run in check" },
   { path: /^testdata\//, members: [], why: "root testdata (none today)" },
   { path: /^\.githooks\//, members: ["xtask"], why: "xtask's stamp test runs .githooks/test.sh against the pre-push hook" },
 ];

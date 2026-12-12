@@ -128,7 +128,7 @@ export function decide(ws: Workspace, fuzzCrates: string[], c: Change): Plan {
   for (const f of c.files) {
     const extra = EXTRA.filter((e) => e.path.test(f));
     for (const e of extra) for (const m of e.members) direct.add(m);
-    if (/^tools\/(machine-test|route-diag)\//.test(f)) tools = true;
+    if (/^tools\/(machine-test|route-diag|reach)\//.test(f)) tools = true;
     if (/^apps\/doze-app\/themes\//.test(f)) themes = true;
     const fz = f.match(/^crates\/([^/]+)\/fuzz\//);
     if (fz) fuzzTouched.add(fz[1]);

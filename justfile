@@ -134,6 +134,12 @@ netd-prefer-check *args:
 route-diag *args:
     bun tools/route-diag/run.ts {{ args }}
 
+# The reachability suite (docs/port/names/reachability.md): one slice of tools/reach/checks.ts, a proof file per run.
+# `--where mac --stack ../doze-examples/shop` only connects to a stack that is up; --with-engine adds the container
+# checks; --dry-run prints the commands.
+reach *args:
+    bun tools/reach/run.ts {{ args }}
+
 # ── GitHub ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 # Start CI on a branch (CI is manual: main is protected and every job must be green).

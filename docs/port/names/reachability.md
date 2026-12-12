@@ -122,11 +122,11 @@ A stack's process is a Mac process. It differs only in what its references rende
 | # | To | Status | Evidence / reason / fix |
 |---|---|---|---|
 | 2.1 | engine module by name | works, Mac | probe of 12 Dec: `SELECT 1` to `db.shop.doze` (198.19.114.116) from a container, 175 ms with the wake, then 6 ms; dc decision 0024; names-e2e check 5 reached `postgres.market.doze:5432` by connection (STATUS.md:203-225); root test `a_connection_to_the_doze_zone_is_moved_with_its_address_and_one_outside_it_is_not` (dc `crates/doze-guest/src/linux/net/hostloop_tests.rs:129`, VM) |
-| 2.2 | engine module, names off (reference rendered `host.docker.internal:5432`) | unknown, likely works | The core still warns that the engine cannot carry this (`doze-config/src/container_vm.rs:58-77`), and `stack-block.md:105-110` records a refusal on 2026-12-08. Since then dc decision 0022 carries TCP for `host.docker.internal` to the Mac's loopback, with a Mac run of 8 Dec (dc STATUS.md:229-251). Prove with R-2.2 on the current engine; if it passes, drop the warning (core, `container_vm.rs`, `stack-block.md`) |
+| 2.2 | engine module, names off (reference rendered `host.docker.internal:5432`) | works, Mac (by 0022's run; not yet against a stack) | A refusal was measured on 2026-12-08 on engine 0.1.0 (`stack-block.md`, section 4). dc decision 0022 (engine 0.1.1 onwards; doze pins 0.1.4) carries TCP for `host.docker.internal` on to the Mac's loopback when nothing answers at the router, and its Mac run of 8 Dec reached a server on 127.0.0.1 (dc STATUS.md:229-251), which is where the front door listens with names off. So the core's warning was stale on a Mac and is gone there; on Linux it stays and covers names on too (9.3, 9.4) (`container_vm::warnings_on`, step 3). R-2.2 (`tools/reach`) runs it against a stack |
 | 2.3 | engine module by name, `Shared` | **gap** (from code) | `container_vm::from_vm` leaves `.doze` names alone (`container_vm.rs:1-4`). Under `Shared` the name resolves to 127.0.0.1, which inside a container is the container. Fix (doze-containers, the DNS of decision 0017): answer a `.doze` name the Mac resolves to loopback with the router address, so 0022 carries it. This one change covers every container, not only a stack's. Then R-2.3 |
 | 2.4 | doze-cloud gateway by name | works, code (same path as 2.1) | the gateway is a granted 127.0.0.1 backend behind the front, like 2.1. No recorded run from a container |
 | 2.5 | Kafka by name, and its advertised address | works, code | told `events.shop.doze:9092`, which 0024 carries. No test with a client in a container (broker agent search: none) |
-| 2.6 | Kafka, names off or `Shared` | **gap** | it bootstraps through `host.docker.internal:9092` (rewritten) but is told `127.0.0.1:9092` in Metadata (broker `kafka-server/src/config.rs:100-116`), which in a container is itself: the classic Kafka-in-Docker failure. Fix (core, small): `doze lint`/`up` warn as `container_vm::warnings` does for addresses, naming Kafka; with 2.3's DNS fix `Shared` is covered too. A container-facing listener in doze-broker is the larger fix and is not proposed |
+| 2.6 | Kafka, names off or `Shared` | **gap** | it bootstraps through `host.docker.internal:9092` (rewritten) but is told `127.0.0.1:9092` in Metadata (broker `kafka-server/src/config.rs:100-116`), which in a container is itself: the classic Kafka-in-Docker failure. Fix (core, generic): a module declares that a listener hands its address back to clients (protocol minor 2.5, beside the transport, step 5), and `doze lint`/`up` warn when a container reads such an instance while names are off; doze-broker sets it at its next SDK move. Naming Kafka in core is not done: modules declare, the app stays generic. With 2.3's DNS fix `Shared` is covered too. A container-facing listener in doze-broker is the larger fix and is not proposed |
 | 2.7 | another container by `.containers.doze` name | works, Mac | names-e2e check 5 |
 | 2.8 | another container by network alias, same network | works, Mac | embedded DNS; Testcontainers alias run, 8 Dec (dc STATUS.md:531). Stack containers have no shared network (`stack-block.md:98`), so this is for `docker run` and Compose |
 | 2.9 | a container on another network | n/a (dropped, as Docker) | dc `nft/rules.rs:174-185`, from code |
@@ -252,10 +252,10 @@ Every row above that has a status, and the hand-back table, counted once. Rows t
 
 | Status | Rows |
 |---|---|
-| works, Mac (a recorded run or today's probe) | 19 |
+| works, Mac (a recorded run or today's probe) | 20 |
 | works, VM, unit or code only | 21 |
 | gap | 21 |
-| unknown | 4 |
+| unknown | 3 |
 | n/a | 10 |
 
 Rows 6.1 to 6.3 are counted as works on Colima. On Docker Desktop, OrbStack and Podman they are unknown: three more
@@ -280,10 +280,10 @@ Of the gaps:
 2. **2.3: `Shared` names resolve to loopback inside containers** (doze-containers, the 0017 DNS). A `.doze` answer
    that is loopback becomes the router address, so 0022 carries it to the Mac. This fixes stack containers, a
    developer's `docker run` and container Lambdas at once.
-3. **2.2 is unknown: the core's names-off warning may be stale** (core). Run R-2.2. If it passes, remove
-   `container_vm::warnings` for addresses and fix `stack-block.md:105-110`.
-4. **2.6: Kafka from a container with names off** (core). Add a lint and `up` warning in words, with the fix (names
-   on), next to the address warning.
+3. **2.2: the core's names-off warning was stale on a Mac** (core, done in step 3). Decision 0022 carries the
+   address; the warning now speaks on Linux only, where it is true whatever the names. R-2.2 runs it against a stack.
+4. **2.6: Kafka from a container with names off** (core, step 5). A generic declaration (a listener that hands its
+   address back) and a lint and `up` warning in words, with the fix (names on); doze-broker sets the declaration.
 5. **7.5, then 7.1, 7.3: BuildKit cannot pull a remote `FROM` on engine 0.1.4** (doze-containers, in progress). Then
    **7.1, 7.3: `RUN` steps and `--network host` reach no `.doze` name and not the Mac's loopback** (doze-containers).
    Install the host rules and resolver in those namespaces.
@@ -490,6 +490,9 @@ Mac's own packets" to "any VM's". The helper path matches TCP's (0024) and needs
 ## The reachability suite
 
 One list of checks, one runner, three places to run it. It lives in core at `tools/reach/` (bun):
+
+Built in step 3 (2026-12-12): the Mac, VM and CI slices below that exist today; the UDP rows join as steps 6 and 7
+land.
 
 - `checks.ts` is the matrix as data. Each check has `id` (the row number above), `from`, `to`, `proto`, `mode`
   (`own`/`shared`/`off`), `where` (`ci`/`vm`/`mac`), `cmd` and `expect`.

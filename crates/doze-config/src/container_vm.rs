@@ -55,11 +55,49 @@ pub fn from_vm(s: &str) -> String {
     out
 }
 
-/// A container that reads another instance's address while names are off: the address is this machine's loopback,
-/// which the engine does not carry a container to yet (doze-containers; Docker Desktop does), so the reference only
-/// works by name.
+/// Where the engine runs, for what a container on it can reach of this machine.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EngineHost {
+    /// macOS: the engine's VM carries TCP to `host.docker.internal` on to this machine's loopback (doze-containers
+    /// decision 0022, in every engine since 0.1.1) and a `.doze` name to its address (decision 0024).
+    Mac,
+    /// Linux: `host.docker.internal` is the bridge's gateway, as under Docker Engine; a server on this machine's
+    /// 127.0.0.1 is not reached, and a `.doze` name is a 127.0.x.y address, which in a container is its own.
+    Linux,
+    /// No engine (Windows): a stack's containers do not run, so there is nothing to say.
+    None,
+}
+
+impl EngineHost {
+    /// This machine's.
+    pub fn here() -> EngineHost {
+        if cfg!(target_os = "macos") {
+            EngineHost::Mac
+        } else if cfg!(target_os = "linux") {
+            EngineHost::Linux
+        } else {
+            EngineHost::None
+        }
+    }
+}
+
+/// A container that reads another instance's address it cannot reach from where the engine runs: on this machine.
 pub fn warnings(cfg: &crate::Config) -> Vec<String> {
-    if cfg.defaults.names {
+    warnings_on(cfg, EngineHost::here())
+}
+
+/// [`warnings`] for an engine on `host`.
+///
+/// On a Mac there are none. The warning said that with names off a container could not reach `127.0.0.1` (the
+/// reference read `host.docker.internal:<port>`, and the engine took that to its VM's router); a real run refused it
+/// on 2026-12-08. Decision 0022 (engine 0.1.1, 9 Dec; the pinned engine is 0.1.4) carries that TCP on to this
+/// machine's loopback when nothing answers on the router's address, which is where doze's front door listens with
+/// names off. It does not carry UDP, which no reference names yet (docs/port/names/reachability.md, rows 2.2, 2.15).
+///
+/// On Linux the engine runs containers directly, and neither address reaches this machine: loopback with names off,
+/// a 127.0.x.y name with names on (reachability.md, rows 9.3, 9.4). So it is said whatever the names.
+pub fn warnings_on(cfg: &crate::Config, host: EngineHost) -> Vec<String> {
+    if host != EngineHost::Linux {
         return Vec::new();
     }
     cfg.instances
@@ -68,7 +106,7 @@ pub fn warnings(cfg: &crate::Config) -> Vec<String> {
         .filter_map(|i| {
             let r = i.refs.iter().find(|r| r.name != i.name)?;
             Some(format!(
-                "{} reads {}'s address, which a container cannot reach on this machine while names are off: turn them on (defaults {{ names = true }}) so it reaches {} by name",
+                "{} reads {}'s address, which a container cannot reach on Linux yet: the engine reaches this machine only at its bridge's gateway, and doze serves {} on loopback",
                 i.title(),
                 cfg.instance(&r.name).map_or_else(|| r.to_string(), crate::Instance::title),
                 r.name

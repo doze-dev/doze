@@ -169,13 +169,23 @@ container "worker" {
         c.env["DATABASE_URL"],
         doze_config::container_vm::from_vm(&api.env["DATABASE_URL"])
     );
-    // With names off that address is refused by the engine today: said, with the fix.
+    // On a Mac the engine carries host.docker.internal on to this machine's loopback (doze-containers decision
+    // 0022): nothing to say. On Linux it does not, and that is said, once per container, naming what it reads.
+    use doze_config::container_vm::{EngineHost, warnings_on};
+    assert_eq!(warnings_on(&cfg, EngineHost::Mac), Vec::<String>::new());
+    assert_eq!(warnings_on(&cfg, EngineHost::None), Vec::<String>::new());
+    let linux = warnings_on(&cfg, EngineHost::Linux);
+    assert_eq!(linux.len(), 1, "{linux:?}");
     assert!(
-        cfg.warnings.iter().any(|w| w
-            .starts_with("container \"worker\" reads module postgres \"db\"'s address")
-            && w.contains("names = true")),
-        "{:?}",
+        linux[0].starts_with("container \"worker\" reads module postgres \"db\"'s address")
+            && linux[0].contains("cannot reach on Linux"),
+        "{linux:?}"
+    );
+    assert_eq!(
         cfg.warnings
+            .iter()
+            .any(|w| w.contains("cannot reach on Linux")),
+        EngineHost::here() == EngineHost::Linux
     );
     assert_eq!(
         c.command.as_deref(),
@@ -191,6 +201,13 @@ fn with_names_a_container_is_reached_by_its_doze_name() {
     let src = "stack = \"market\"\ndefaults {\n  names = true\n}\ncontainer \"search\" {\n  image = \"m:1\"\n  port = 7700\n}\noutput \"u\" {\n  value = container.search.url\n}\n";
     let cfg = load_src("names", src).unwrap();
     assert_eq!(cfg.outputs["u"].value, "http://search.market.doze:7700");
+    // A container reading another instance by name: fine on a Mac (decision 0024), not on Linux, where the name is a
+    // 127.0.x.y address of this machine and a container's 127.0.x.y is its own.
+    let src = "stack = \"market\"\ndefaults {\n  names = true\n}\napp \"api\" {\n  run = \"api\"\n  port = 8080\n}\ncontainer \"search\" {\n  image = \"m:1\"\n  env = { API = app.api.url }\n}\n";
+    let cfg = load_src("names-ref", src).unwrap();
+    use doze_config::container_vm::{EngineHost, warnings_on};
+    assert!(warnings_on(&cfg, EngineHost::Mac).is_empty());
+    assert_eq!(warnings_on(&cfg, EngineHost::Linux).len(), 1);
 }
 
 /// A block, and what its refusal says.
