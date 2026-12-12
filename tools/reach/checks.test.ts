@@ -19,7 +19,7 @@ describe("the checks", () => {
   test("a check that names a program it needs, or runs a container, says so", () => {
     for (const c of CHECKS) {
       const words = render(c.cmd, { doze: "doze", stack: "shop", dir: "/x", udp: "bun udp.ts" }).join(" ");
-      if (/\bcontainers run\b|--context doze/.test(words)) expect(c.engine).toBe(true);
+      if (/\bcontainers run\b|containers\/run\/docker\.sock/.test(words)) expect(c.engine).toBe(true);
       for (const p of ["aws", "kcat", "curl", "docker"]) {
         if (c.cmd[0] === p || words.startsWith(`${p} `)) expect(c.needs ?? []).toContain(p);
       }

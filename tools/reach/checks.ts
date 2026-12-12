@@ -63,7 +63,11 @@ export const CHECKS: Check[] = [
     proto: "tcp",
     mode: "own",
     where: "mac",
+    // doze-cloud takes any credentials; a shell with none of its own would stop the CLI before it asks.
     cmd: [
+      "env",
+      "AWS_ACCESS_KEY_ID=test",
+      "AWS_SECRET_ACCESS_KEY=test",
       "aws",
       "--endpoint-url",
       "http://cloud.{stack}.doze:4566",
@@ -160,12 +164,11 @@ export const CHECKS: Check[] = [
     mode: "own",
     where: "mac",
     cmd: sh(
-      "d=$(mktemp -d) && printf 'FROM alpine:3\\nRUN true\\n' > $d/Dockerfile && docker --context doze build --no-cache --pull -t doze-reach-7-5 $d; r=$?; rm -rf $d; docker --context doze image rm doze-reach-7-5 >/dev/null 2>&1; exit $r",
+      "export DOCKER_HOST=unix://$HOME/.doze/containers/run/docker.sock; d=$(mktemp -d) && printf 'FROM alpine:3\\nRUN true\\n' > $d/Dockerfile && docker build --no-cache --pull -t doze-reach-7-5 $d; r=$?; rm -rf $d; docker image rm doze-reach-7-5 >/dev/null 2>&1; exit $r",
     ),
     expect: { exit: 0 },
     engine: true,
     needs: ["docker"],
-    gap: "BuildKit's lookups to 127.0.0.11 time out on engine 0.1.4 (doze-containers, in progress)",
   },
 
   // ── The Lima VM (root, a throwaway zone) ─────────────────────────────────────────────────────────────────────────

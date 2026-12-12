@@ -145,7 +145,7 @@ async function main(): Promise<number> {
     pids: [],
     results: [],
     trustedAt: null,
-    zone: { tar: join(work, "zone-kept.tar"), existed: [], installed: false },
+    zone: { tar: join(work, "zone-kept.tar"), existed: [], installed: false, restoreFailed: false },
   };
 
   say(`doze machine test · ${os} · ${sha.slice(0, 12)}${dirty ? " (uncommitted changes)" : ""} · ${new Date().toISOString()}`);
@@ -290,7 +290,10 @@ async function cleanup(c: Ctx): Promise<void> {
   await step("the zone", () => restoreZone(c));
   await step("the work folder", async () => {
     rmSync(join(c.home, "ca"), { recursive: true, force: true });
-    if (!c.args.keep) {
+    if (c.zone.restoreFailed) {
+      say(`   ✗ your zone files were not all put back: the copies stay in ${c.zone.tar} (and the work folder is kept)`);
+      say(`     put them back with: sudo tar -xpf ${c.zone.tar} -C /`);
+    } else if (!c.args.keep) {
       if (existsSync(c.zone.tar)) await root(c, ["rm", "-f", c.zone.tar]);
       rmSync(c.work, { recursive: true, force: true });
     }
