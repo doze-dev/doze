@@ -27,8 +27,8 @@ pub enum EventKind {
     Step,
     /// `pin`: pinned awake (detail `on`) or unpinned.
     Pin,
-    /// `health`: a running instance's process raised or cleared a condition; the detail is `bad: <title>`, `warn:
-    /// <title>` or `cleared: <title>`.
+    /// `health`: a running instance's process raised or cleared a condition; the detail is `bad: <title>`,
+    /// `warn: <title>` or `cleared: <title>`.
     Health,
     /// A kind this crate does not know, said as it came.
     Other(String),
