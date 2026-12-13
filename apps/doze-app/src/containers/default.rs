@@ -50,4 +50,13 @@ impl ContainersView {
         self.docker = None;
         self.fetch(cx);
     }
+
+    /// Docker's files changed (the hub's watch: `docker context use`, the default socket taken or given back): the
+    /// card is read again if the Engine page shows, else when it next does, so it agrees with the status line.
+    pub(crate) fn docker_moved(&mut self, cx: &mut Context<Self>) {
+        self.docker = None;
+        if self.pane == doze_desk::containers::Pane::Engine {
+            self.fetch(cx);
+        }
+    }
 }

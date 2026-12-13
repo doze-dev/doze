@@ -4,13 +4,15 @@
 //! It costs nothing a window at rest would notice. The app's figures are read (`doze_os::usage`, a syscall or two)
 //! when the window opens and again a second later (a rate needs two readings), then at the line's refresh only
 //! while the window is in use and [`OWN_EVERY`] has passed: a window glanced at keeps its last figures, so its own
-//! CPU never draws a frame. Where docker points is read off the UI thread, when
-//! the window opens and then at most once per [`DOCKER_EVERY`] of use; it runs no program.
+//! CPU never draws a frame. Where docker points is read off the UI thread when the window opens and again when the
+//! hub's watch says its files changed (`Parts::DOCKER`: docker's config, its contexts, the default socket), never on
+//! a clock; it runs no program.
 
 use std::time::{Duration, Instant};
 
 use doze_containers_view::docker::Docker;
 use doze_desk::containers::status::{self, Fix, Own, StatusLine};
+use doze_desk::{Batch, Parts};
 use doze_os::usage::{Usage, cpu_percent, self_usage};
 use gpui::{AnyElement, Context, IntoElement, div, prelude::*, px};
 
@@ -23,8 +25,6 @@ const OWN_EVERY: Duration = Duration::from_secs(5);
 /// The second reading after the first, so the line says the CPU soon after the window opens (one reading has no
 /// rate).
 const SECOND_LOOK: Duration = Duration::from_secs(1);
-/// The least time between two readings of where docker points.
-const DOCKER_EVERY: Duration = Duration::from_secs(60);
 
 /// The line's state.
 #[derive(Debug, Default)]
@@ -33,8 +33,8 @@ pub(crate) struct Status {
     last: Option<(Instant, Usage)>,
     own: Own,
     pub(super) docker: Option<Docker>,
-    /// When docker was last asked about (also while the read is in flight).
-    pub(super) docker_at: Option<Instant>,
+    /// Docker was asked about since its files last changed (also while the read is in flight).
+    pub(super) docker_asked: bool,
     /// The app looked, this run, for an engine `dzc` installed (`Root::adoption_tick`).
     pub(super) adopt_looked: bool,
     /// The first-run checklist, while it shows.
@@ -79,12 +79,8 @@ impl Root {
         } else if in_use {
             self.status.sample(false);
         }
-        let due = self
-            .status
-            .docker_at
-            .is_none_or(|at| in_use && at.elapsed() >= DOCKER_EVERY);
-        if due {
-            self.status.docker_at = Some(Instant::now());
+        if !self.status.docker_asked {
+            self.status.docker_asked = true;
             self.read_docker(cx);
         }
         let line = status::line(
@@ -99,6 +95,27 @@ impl Root {
             self.status.line = line;
             cx.notify();
         }
+    }
+
+    /// A batch's word that the machine's files changed (the hub's watch): doctor's answer goes old, where docker
+    /// points is read again (the line and the Engine page's card alike), and About reads the update check's answer;
+    /// then the line.
+    pub(super) fn machine_tick(&mut self, batch: &Batch, cx: &mut Context<Self>) {
+        if batch.hub.contains(Parts::MACHINE) {
+            self.pages.facts.update(cx, |f, cx| f.machine_changed(cx));
+        }
+        if batch.hub.contains(Parts::DOCKER) {
+            self.status.docker_asked = false;
+            self.containers.update(cx, |c, cx| c.docker_moved(cx));
+        }
+        if batch.hub.contains(Parts::NEWEST)
+            && let Some(s) = &self.pages.settings
+        {
+            s.update(cx, |v, cx| {
+                v.reread_update(cx);
+            });
+        }
+        self.status_tick(cx);
     }
 
     /// The CPU's first rate, a moment after the first reading. Not under test: a test's clock is not the CPU's.

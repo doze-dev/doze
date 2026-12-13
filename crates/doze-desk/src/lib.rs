@@ -55,7 +55,7 @@ pub use console::{ConsoleView, STREAM_KEPT};
 pub use error::Error;
 pub use events::EVENTS_KEPT;
 pub use hub::{
-    BlockAsk, ConsoleWatch, EngineSource, FormOutcome, Hub, Options, VERB_TIMEOUT, Watch,
+    BlockAsk, ConsoleWatch, EngineSource, FormOutcome, Hub, Options, Spots, VERB_TIMEOUT, Watch,
 };
 pub use name::name_from_key;
 pub use ring::{BACKLOG, LINES_KEPT, LineRef, LogRing, TEXT_KEPT};

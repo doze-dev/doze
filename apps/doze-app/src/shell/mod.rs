@@ -232,7 +232,7 @@ impl Root {
                 }
             }
         }
-        self.status_tick(cx);
+        self.machine_tick(batch, cx);
         self.wind(cx);
     }
 
