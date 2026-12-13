@@ -79,7 +79,7 @@ fn every_transport_survives_the_wire() {
 
 #[test]
 fn a_module_may_declare_udp_only_under_minor_5() {
-    assert_eq!(CURRENT, Version { major: 2, minor: 5 });
+    assert!(CURRENT.has(5));
     let with_old_host = negotiate(CURRENT, Version { major: 2, minor: 4 }, false).unwrap();
     assert!(
         !with_old_host.has(5),

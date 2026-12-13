@@ -308,12 +308,23 @@ fn an_older_client_reads_around_the_block_fields() {
     assert_eq!(across::<ConsoleFrame>(&frame), frame);
     let inst = InstanceView {
         name: "db".into(),
-        checks: vec![CheckView {
-            name: "migrations".into(),
-            status: "bad".into(),
-            detail: "2 migrations pending".into(),
-            fix: "apply-migrations".into(),
-        }],
+        checks: vec![
+            CheckView {
+                name: "migrations".into(),
+                status: "bad".into(),
+                detail: "2 migrations pending".into(),
+                fix: "apply-migrations".into(),
+                ..CheckView::default()
+            },
+            CheckView {
+                id: "partition_offline".into(),
+                name: "2 partitions are offline".into(),
+                status: "bad".into(),
+                restart: true,
+                doc: "https://doze-dev.com/docs".into(),
+                ..CheckView::default()
+            },
+        ],
         ..InstanceView::default()
     };
     assert_eq!(across::<InstanceView>(&inst), inst);

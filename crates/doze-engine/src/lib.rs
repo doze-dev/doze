@@ -18,6 +18,7 @@ pub mod exec;
 pub mod explain;
 pub mod godur;
 pub mod graph;
+pub mod health;
 pub mod lifecycle;
 pub mod logs;
 pub mod machine;

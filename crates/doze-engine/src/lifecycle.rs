@@ -90,6 +90,8 @@ struct Slot {
     /// The words of its last start that was blocked (something outside doze it needs is missing), until it runs:
     /// the journal says them once.
     blocked: Option<String>,
+    /// What each of its running processes with a health channel last reported, by process name (`health`).
+    reports: BTreeMap<String, Vec<doze_module_proto::msg::health::Condition>>,
 }
 
 /// What a subscriber of transitions compares (Go's `instSig`): connection churn alone is not a transition.
@@ -97,6 +99,7 @@ struct Slot {
 struct Sig {
     state: State,
     healthy: Option<bool>,
+    conditions: Vec<doze_module_proto::msg::health::Condition>,
     last_error: String,
     tainted: bool,
     restarts: u32,
@@ -187,6 +190,7 @@ impl Table {
         s.view.backend.clear();
         s.view.pid = 0;
         s.view.healthy = None;
+        health::clear(s);
         s.started = None;
         s.idle_since = None;
         s.view.state = State::Booting;
@@ -365,6 +369,7 @@ fn clear_runtime(s: &mut Slot) {
     s.started = None;
     s.idle_since = None;
     s.view.healthy = None;
+    health::clear(s);
     s.view.restart_max = 0;
     s.next_restart = None;
 }
@@ -386,6 +391,7 @@ fn sig_of(v: &Instance) -> Sig {
     Sig {
         state: v.state,
         healthy: v.healthy,
+        conditions: v.conditions.clone(),
         last_error: v.last_error.clone(),
         tainted: v.tainted,
         restarts: v.restart_count,
@@ -393,6 +399,10 @@ fn sig_of(v: &Instance) -> Sig {
         off: v.off,
     }
 }
+
+#[path = "lifecycle_health.rs"]
+mod health;
+pub use health::Change;
 
 #[path = "lifecycle_fail.rs"]
 mod fail;

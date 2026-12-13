@@ -444,3 +444,74 @@ fn the_bell_says_what_go_says() {
     assert_eq!(a(0, 3).bell_label(), "Needs you: 3 worth doing");
     assert_eq!(a(0, 0).bell_label(), "Needs you: nothing");
 }
+
+#[test]
+fn away_says_what_an_instance_said_was_wrong_and_whether_it_still_is() {
+    let closed = t0() - Duration::from_secs(3600);
+    let st = {
+        let mut st = running(json!([
+            {"name": "events", "kind": "module", "state": "active",
+             "checks": [{"id": "offline", "name": "2 partitions are offline", "status": "bad"}]},
+            {"name": "cloud", "kind": "module", "state": "active"}
+        ]));
+        let said = |t, inst: &str, detail: &str| -> Event {
+            serde_json::from_value(json!({"seq": 1, "time": ts(t), "kind": "health", "instance": inst, "detail": detail}))
+                .unwrap()
+        };
+        st.events = Arc::new(vec![
+            said(
+                t0() - Duration::from_secs(50 * 60),
+                "events",
+                "bad: 2 partitions are offline",
+            ),
+            said(
+                t0() - Duration::from_secs(40 * 60),
+                "cloud",
+                "warn: data passed 20 GB",
+            ),
+            said(
+                t0() - Duration::from_secs(30 * 60),
+                "cloud",
+                "cleared: data passed 20 GB",
+            ),
+        ]);
+        st
+    };
+    let a = away_of(std::slice::from_ref(&st), closed, t0(), Zone::UTC).unwrap();
+    let lines: Vec<(&str, &str, &str, &str)> = a
+        .events
+        .iter()
+        .map(|e| (e.instance.as_str(), e.what.as_str(), e.now.as_str(), e.tone))
+        .collect();
+    assert_eq!(
+        lines,
+        [
+            (
+                "cloud",
+                "said data passed 20 GB in shop",
+                "no longer",
+                "dim"
+            ),
+            (
+                "events",
+                "said 2 partitions are offline in shop",
+                "still so · in Needs you",
+                "bad"
+            ),
+        ]
+    );
+}
+
+#[test]
+fn a_running_instances_condition_is_in_needs_you_beside_nothing_else() {
+    let st = running(json!([
+        {"name": "events", "kind": "module", "state": "active",
+         "checks": [{"id": "offline", "name": "2 partitions are offline", "status": "bad", "restart": true},
+                    {"id": "large", "name": "data passed 20 GB", "status": "warn"}]}
+    ]));
+    let items = stack_items(&st, &StackFacts::default(), t0());
+    let a = attention_of(items, &BTreeMap::new());
+    assert_eq!((a.red, a.yellow), (1, 1));
+    assert_eq!(a.items[0].title, "events: 2 partitions are offline");
+    assert_eq!(a.items[0].fixes[0].verb, "restart");
+}

@@ -67,6 +67,7 @@ impl Planner for Module {
                 hooks: vec![],
                 stop: None,
                 stop_grace_ms: None,
+                notify: false,
             };
             Ok(Planned {
                 plan: Plan { processes: vec![p] },

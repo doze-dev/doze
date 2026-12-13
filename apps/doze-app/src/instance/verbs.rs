@@ -107,3 +107,23 @@ impl InstanceView {
         self.page.look.map_or(t.dim, |l: Look| t.tone(l.tone()))
     }
 }
+
+impl InstanceView {
+    /// Presses a fix a condition offers on the overview: the module's action (asked first), a restart (asked as the
+    /// page asks), or its docs page.
+    pub(crate) fn health_fix(&mut self, f: &doze_desk::attention::Fix, cx: &mut Context<Self>) {
+        use doze_desk::attention::FixKind;
+        match f.kind {
+            FixKind::Action => {
+                let (key, name) = (self.key.clone(), self.name.clone());
+                let a = doze_desk::page::console::Action::fix(&f.text, &f.label);
+                if let Some(acts) = crate::act::acts(cx) {
+                    acts.update(cx, |acts, cx| acts.action(&key, &name, &a, cx));
+                }
+            }
+            FixKind::Do if f.verb == "restart" => self.ask(Verb::Restart, cx),
+            FixKind::Open => crate::outward::open_url(cx, &f.path),
+            _ => {}
+        }
+    }
+}

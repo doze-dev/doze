@@ -40,6 +40,9 @@ pub const FAILED: &str = "failed";
 pub const STEP: &str = "step";
 /// Pinned awake, or unpinned; `detail` is "on" or "off".
 pub const PIN: &str = "pin";
+/// A running instance's process said one of its conditions was raised or cleared (protocol minor 6); `detail` is
+/// `bad: <title>`, `warn: <title>` or `cleared: <title>`.
+pub const HEALTH: &str = "health";
 
 /// A client connected.
 pub const BY_CONNECTION: &str = "connection";

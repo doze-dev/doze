@@ -24,6 +24,8 @@ pub struct Unit {
     pids: Option<Pids>,
     /// The processes a stop had to kill, and how long each had been given.
     killed: Vec<Killed>,
+    /// The health channels of its processes with `notify`, until the engine takes them to read.
+    notify: Vec<crate::health::Channel>,
 }
 
 /// The start order: each process after the ones it names; an unknown name or a cycle is an error (Go's `orderSpecs`,
@@ -63,7 +65,11 @@ fn visit<'a>(
 
 /// Spawns one process, its output pumped into `log`; in a plan of several, each line says which one printed it
 /// (`o:<name>`, as Go).
-fn spawn_one(p: &Process, log: &RunLog, several: bool) -> Result<Tree, String> {
+fn spawn_one(
+    p: &Process,
+    log: &RunLog,
+    several: bool,
+) -> Result<(Tree, Option<crate::health::Channel>), String> {
     let mut cmd = tokio::process::Command::new(crate::short::program_in(&p.program, Some(&p.env)));
     cmd.args(&p.args)
         .envs(&p.env)
@@ -73,14 +79,28 @@ fn spawn_one(p: &Process, log: &RunLog, several: bool) -> Result<Tree, String> {
     if let Some(d) = &p.dir {
         cmd.current_dir(d);
     }
+    // A process that reports its health gets a channel of its own in place of a null stdin (minor 6).
+    let pending = if p.notify {
+        let ch = doze_os::channel::attach(&mut cmd);
+        Some(ch.map_err(|e| format!("a health channel for \"{}\": {e}", p.name))?)
+    } else {
+        None
+    };
     let mut tree = Tree::spawn(cmd).map_err(|e| format!("starting \"{}\": {e}", p.name))?;
+    let notify = pending
+        .zip(tree.pid())
+        .map(|(pending, pid)| crate::health::Channel {
+            process: p.name.clone(),
+            pid,
+            pending,
+        });
     let part = if several {
         format!(":{}", p.name)
     } else {
         String::new()
     };
     log.attach(&mut tree, &part);
-    Ok(tree)
+    Ok((tree, notify))
 }
 
 /// Runs a hook (program and arguments) in the process's folder and environment, its output into the log as `s:hook`;
@@ -165,11 +185,15 @@ pub async fn start_granted(
         log: Some(log.clone()),
         pids: pids.cloned(),
         killed: Vec::new(),
+        notify: Vec::new(),
     };
     let several = ordered.len() > 1;
     for p in ordered {
         let tree = match spawn_one(p, log, several) {
-            Ok(t) => t,
+            Ok((t, notify)) => {
+                unit.notify.extend(notify);
+                t
+            }
             Err(e) => {
                 unit.stop(Grace::Declared).await;
                 return Err(e.into());
@@ -300,6 +324,11 @@ impl Unit {
         self.procs.first().and_then(|(_, t)| t.pid()).unwrap_or(0)
     }
 
+    /// The health channels of its processes with `notify` (once): the engine reads them while the unit runs.
+    pub fn take_notify(&mut self) -> Vec<crate::health::Channel> {
+        std::mem::take(&mut self.notify)
+    }
+
     /// The pids of every process, for the pidfile sweep.
     pub fn pids(&self) -> Vec<u32> {
         self.procs.iter().filter_map(|(_, t)| t.pid()).collect()
@@ -356,6 +385,7 @@ mod tests {
             hooks: vec![],
             stop: None,
             stop_grace_ms: None,
+            notify: false,
         }
     }
 

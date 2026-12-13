@@ -95,7 +95,15 @@ fn wire_instance() -> wire::InstanceView {
         next_restart: ts(4),
         children: Vec::new(),
         healthy: Some(true),
-        checks: Vec::new(),
+        checks: vec![wire::CheckView {
+            id: "partition_offline".into(),
+            name: "2 partitions are offline".into(),
+            status: "bad".into(),
+            detail: "orders-0".into(),
+            fix: "recover".into(),
+            restart: true,
+            doc: "https://doze-dev.com/docs".into(),
+        }],
         container: String::new(),
         held_by: Some(wire::HeldByView {
             address: "127.0.0.1:8080".into(),
@@ -168,6 +176,15 @@ fn an_instance_carries_every_field_the_words_read() {
             pid: 0,
             command: String::new(),
         }),
+        checks: vec![words::Check {
+            id: "partition_offline".into(),
+            title: "2 partitions are offline".into(),
+            level: words::Unwell::Bad,
+            detail: "orders-0".into(),
+            fix: "recover".into(),
+            restart: true,
+            doc: "https://doze-dev.com/docs".into(),
+        }],
     };
     assert_eq!(convert::instance(&wire_instance()), want);
 }

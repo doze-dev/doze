@@ -193,6 +193,7 @@ impl Module for Valkey {
                 hooks: vec![],
                 stop: Some(stop),
                 stop_grace_ms: Some(plan::STOP_GRACE_MS),
+                notify: false,
             }],
         })
     }

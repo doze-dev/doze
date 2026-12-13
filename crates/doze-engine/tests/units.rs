@@ -27,6 +27,7 @@ fn process(name: &str, args: &[&str], port: Option<u16>, after: &[&str]) -> Proc
         hooks: vec![],
         stop: None,
         stop_grace_ms: None,
+        notify: false,
     }
 }
 

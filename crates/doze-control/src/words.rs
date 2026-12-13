@@ -49,6 +49,20 @@ pub fn instance(v: &wire::InstanceView) -> words::Instance {
         restart_max: count(v.restart_max),
         next_restart: time(&v.next_restart),
         held_by: v.held_by.as_ref().map(wire::HeldByView::words),
+        checks: v.checks.iter().map(check).collect(),
+    }
+}
+
+/// One condition of a running instance.
+pub fn check(c: &wire::CheckView) -> words::Check {
+    words::Check {
+        id: c.id.clone(),
+        title: c.name.clone(),
+        level: words::Unwell::parse(&c.status),
+        detail: c.detail.clone(),
+        fix: c.fix.clone(),
+        restart: c.restart,
+        doc: c.doc.clone(),
     }
 }
 

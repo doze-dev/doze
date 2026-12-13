@@ -32,6 +32,29 @@ pub(crate) fn state_dot(t: &Tokens, size: gpui::Pixels, r: Option<&Row>) -> AnyE
     )
 }
 
+/// Beside the state dot of a card whose processes say something is wrong: `!` in the tone of the worst (red for bad,
+/// yellow for warn). The dot keeps saying the state; health is not a state.
+fn unwell_mark(t: &Tokens, z: Z, u: doze_display::Unwell) -> gpui::Div {
+    let c = match u {
+        doze_display::Unwell::Bad => t.bad,
+        doze_display::Unwell::Warn => t.warn,
+    };
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(z.p(14.))
+        .rounded_full()
+        .bg(crate::theme::mix(c, t.panel, 18.))
+        .border_1()
+        .border_color(c)
+        .text_size(z.p(ty::MICRO))
+        .font_weight(ty::HEADING)
+        .text_color(c)
+        .child(SharedString::from("!"))
+}
+
 fn badge(t: &Tokens, z: Z, text: String) -> gpui::Div {
     div()
         .flex()
@@ -70,6 +93,7 @@ fn top_row(t: &Tokens, z: Z, c: &Card, r: Option<&Row>, node: bool) -> impl Into
         .w_full()
         .min_w_0()
         .child(dot)
+        .children(r.and_then(|r| r.unwell).map(|u| unwell_mark(t, z, u)))
         .child(name);
     if node && let Some(l) = c.lang {
         row = row.child(badge(t, z, l.badge().to_string()));

@@ -20,7 +20,7 @@ pub fn first_line(s: &str) -> &str {
     s.split_once('\n').map_or(s, |(line, _)| line)
 }
 
-/// The note beside an instance's row. `idle` is the stack's idle time, which an instance's own overrides.
+/// The note beside an instance's row. A running instance with a condition says its worst one (a problem only when `bad`). `idle` is the stack's idle time, which an instance's own overrides.
 /// (Go: `Note`.)
 #[must_use]
 pub fn note(v: &Instance, idle: Duration, now: SystemTime) -> Said {
@@ -37,6 +37,12 @@ pub fn note(v: &Instance, idle: Duration, now: SystemTime) -> Said {
             text.push_str(first_line(&v.last_error));
         }
         return Said { text, bad: true };
+    }
+    if let Some((text, level)) = crate::health::said(v) {
+        return Said {
+            text,
+            bad: level == crate::health::Unwell::Bad,
+        };
     }
     if !v.last_error.is_empty() && !v.state.awake() {
         return Said {

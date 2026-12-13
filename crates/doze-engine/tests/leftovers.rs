@@ -198,6 +198,7 @@ fn helper_process(name: &str, listen: &str, hooks: Vec<Vec<String>>) -> Process 
         hooks,
         stop: None,
         stop_grace_ms: None,
+        notify: false,
     }
 }
 

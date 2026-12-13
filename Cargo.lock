@@ -2082,6 +2082,7 @@ dependencies = [
  "doze-daemon",
  "doze-engine",
  "doze-fetch",
+ "doze-journal",
  "doze-module-derive",
  "doze-module-host",
  "doze-module-proto",

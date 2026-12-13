@@ -29,6 +29,21 @@ pub(super) async fn spawn_module(
     Ok((child, Channel(UnixStream::from_std(ours)?)))
 }
 
+/// Our end of a socketpair whose other end is the command's stdin (closed here when the command is dropped).
+#[derive(Debug)]
+pub(super) struct Pending(std::os::unix::net::UnixStream);
+
+pub(super) fn attach(cmd: &mut tokio::process::Command) -> io::Result<Pending> {
+    let (ours, theirs) = std::os::unix::net::UnixStream::pair()?;
+    cmd.stdin(Stdio::from(OwnedFd::from(theirs)));
+    Ok(Pending(ours))
+}
+
+pub(super) async fn connect(p: Pending, _pid: u32) -> io::Result<Channel> {
+    p.0.set_nonblocking(true)?;
+    Ok(Channel(UnixStream::from_std(p.0)?))
+}
+
 pub(super) async fn pair() -> io::Result<(Channel, Channel)> {
     let (a, b) = std::os::unix::net::UnixStream::pair()?;
     a.set_nonblocking(true)?;

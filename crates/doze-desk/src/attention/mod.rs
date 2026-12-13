@@ -11,6 +11,7 @@
 //! - [`away`] is what happened while the window was closed.
 
 pub mod away;
+mod health;
 mod items;
 mod machine;
 mod steady;
@@ -21,6 +22,7 @@ use std::time::SystemTime;
 
 use serde::Serialize;
 
+pub use health::fixes as health_fixes;
 pub use items::{StackFacts, StackFailure, stack_items};
 pub use machine::{MachinePart, machine_items};
 pub use steady::{FIXED_FOR, GRACE_FOR, StackState, Steady};
@@ -157,6 +159,10 @@ pub enum FixKind {
     Show,
     /// Ask the containers engine: `verb` is a `containers::Ask`'s word, `text` the container it is about.
     Engine,
+    /// One of the instance's module actions: `text` is its id. It asks before it runs.
+    Action,
+    /// Open a page in the browser: `path` is its address.
+    Open,
 }
 
 impl Fix {

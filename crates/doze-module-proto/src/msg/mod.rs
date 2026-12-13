@@ -5,6 +5,7 @@ pub mod blocks;
 pub mod calls;
 pub mod console;
 pub mod error;
+pub mod health;
 pub mod hello;
 pub mod hints;
 pub mod instance;

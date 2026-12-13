@@ -30,7 +30,7 @@ pub struct AwayEvent {
     pub what: String,
     /// How it stands: "still failing · in Needs you", "running", "done".
     pub now: String,
-    /// `bad`, `good` or `dim`.
+    /// `bad`, `warn`, `good` or `dim`.
     pub tone: &'static str,
     #[serde(skip)]
     when: Option<SystemTime>,
@@ -61,6 +61,7 @@ pub fn away_of(
         };
         out.extend(troubles(st, &name, since, zone));
         out.extend(task_runs(st, &name, since, zone));
+        out.extend(health(st, &name, since, zone));
     }
     if out.is_empty() {
         return None;
@@ -120,6 +121,43 @@ fn troubles(st: &StackView, name: &str, since: SystemTime, zone: Zone) -> Vec<Aw
                 }
             }
             ev
+        })
+        .collect()
+}
+
+/// What running instances said was wrong since (a condition raised: `health` events with `bad:` or `warn:`), the latest
+/// line per condition, and whether it still is.
+fn health(st: &StackView, name: &str, since: SystemTime, zone: Zone) -> Vec<AwayEvent> {
+    let mut by: BTreeMap<(&str, &str), (SystemTime, &str)> = BTreeMap::new();
+    for e in st.events.iter().filter(|e| e.kind == "health") {
+        let Some(t) = e.time.to_system_time().filter(|t| *t >= since) else {
+            continue;
+        };
+        if let Some((level @ ("bad" | "warn"), title)) = e.detail.split_once(": ") {
+            by.insert((e.instance.as_str(), title), (t, level));
+        }
+    }
+    let snap = st.words();
+    by.into_iter()
+        .map(|((inst, title), (t, level))| {
+            let still = snap
+                .find(inst)
+                .is_some_and(|v| words::awake_now(v) && v.checks.iter().any(|c| c.title == title));
+            let (now, tone) = match (still, level) {
+                (true, "bad") => ("still so · in Needs you", "bad"),
+                (true, _) => ("still so · in Needs you", "warn"),
+                (false, _) => ("no longer", "dim"),
+            };
+            AwayEvent {
+                key: st.key.dir().to_string_lossy().into_owned(),
+                stack: name.to_owned(),
+                instance: inst.to_owned(),
+                what: format!("said {title} in {name}"),
+                at: hm(zone, t),
+                when: Some(t),
+                now: now.into(),
+                tone,
+            }
         })
         .collect()
 }

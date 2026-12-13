@@ -23,6 +23,7 @@ mod gonum;
 mod goparse;
 mod gotime;
 mod grain;
+mod health;
 mod journal;
 mod level;
 mod look;
@@ -56,6 +57,7 @@ pub use format::{
 pub use fuzzy::{fuzzy_match, fuzzy_score};
 pub use gonum::parse_float;
 pub use grain::{coarse, is_coarse, ring_gone};
+pub use health::{Check, Unwell, unwell, worst};
 pub use journal::{Cause, Event, EventKind, cause_words, sentence};
 pub use level::{LogLevel, level, rank};
 pub use look::{Look, Tone, awake_now, in_use, look, state_rank, switch_on, troubled};

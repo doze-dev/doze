@@ -259,6 +259,7 @@ impl Module for Temporal {
                 hooks: vec![],
                 stop: Some(StopHow::Terminate),
                 stop_grace_ms: None,
+                notify: false,
             }],
         })
     }

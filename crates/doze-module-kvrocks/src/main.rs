@@ -177,6 +177,7 @@ impl Module for Kvrocks {
                 stop: Some(StopHow::Terminate),
                 // 30 s, not an app's 8, to close its RocksDB cleanly on the way out.
                 stop_grace_ms: Some(30_000),
+                notify: false,
             }],
         })
     }

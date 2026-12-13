@@ -179,6 +179,7 @@ impl ContainerPlanner {
             stop: Some(StopHow::Terminate),
             // The container's own grace, and a little for the engine to answer.
             stop_grace_ms: Some((STOP_GRACE_SECS + 5) * 1000),
+            notify: false,
         };
         Planned {
             plan: Plan {

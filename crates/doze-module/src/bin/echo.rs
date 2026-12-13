@@ -203,6 +203,7 @@ impl Module for Echo {
             hooks: vec![],
             stop: Some(StopHow::Terminate),
             stop_grace_ms: None,
+            notify: true,
         };
         let side = side::process(&cx.spec.settings, &cx.instance, &process.program)?;
         Ok(Plan {

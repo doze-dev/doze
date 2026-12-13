@@ -80,3 +80,40 @@ async fn a_bad_block_fails_with_the_field_that_is_wrong() {
         "{e}"
     );
 }
+
+/// The echo engine reports a condition when told to (its process has `notify`): the harness reads it as the core
+/// does, and its clear, and nothing is left once the instance stops.
+#[tokio::test(flavor = "current_thread")]
+async fn the_engine_reports_what_is_wrong_and_clears_it() {
+    use doze_module_proto::msg::health::{Fix, Level};
+    let booted = harness().boot_example().await.unwrap();
+    assert!(booted.health().now().is_empty(), "nothing wrong at first");
+    echo_once(&booted, "health bad disk_full the disk is full").await;
+    echo_once(&booted, "health warn data_large data passed 20 GB").await;
+    let now = booted
+        .health()
+        .wait(|c| c.len() == 2, Duration::from_secs(10))
+        .await
+        .unwrap();
+    assert_eq!(
+        now.iter()
+            .map(|c| (c.id.as_str(), c.level, c.title.as_str()))
+            .collect::<Vec<_>>(),
+        [
+            ("disk_full", Some(Level::Bad), "the disk is full"),
+            ("data_large", Some(Level::Warn), "data passed 20 GB")
+        ],
+        "worst first"
+    );
+    assert_eq!(now[0].fix, Some(Fix::Restart));
+    echo_once(&booted, "health clear disk_full").await;
+    booted
+        .health()
+        .wait(
+            |c| c.len() == 1 && c[0].id == "data_large",
+            Duration::from_secs(10),
+        )
+        .await
+        .unwrap();
+    assert!(all_graceful(&booted.stop(Duration::from_secs(10)).await));
+}

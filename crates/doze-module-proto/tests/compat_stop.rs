@@ -82,6 +82,7 @@ fn a_2_3_plan_reads_in_2_2_without_its_grace() {
             hooks: vec![],
             stop: Some(StopHow::Interrupt),
             stop_grace_ms: Some(30_000),
+            notify: false,
         }],
     };
     let p: Plan22 = across(&new);

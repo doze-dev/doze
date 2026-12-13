@@ -180,7 +180,25 @@ pub(crate) fn view(e: &Engine, i: &Instance, l: Option<&Labels>, around: &Around
         restart_max: i64::from(i.restart_max),
         next_restart: stamp(i.next_restart),
         healthy: i.healthy,
+        checks: i.conditions.iter().map(check_view).collect(),
         ..InstanceView::default()
+    }
+}
+
+/// A condition its process reported, as the wire carries it.
+pub(crate) fn check_view(c: &doze_module_proto::msg::health::Condition) -> doze_control::CheckView {
+    use doze_module_proto::msg::health::Fix;
+    doze_control::CheckView {
+        id: c.id.clone(),
+        name: c.title.clone(),
+        status: c.severity().as_str().into(),
+        detail: c.detail.clone(),
+        fix: match &c.fix {
+            Some(Fix::Action(a)) => a.clone(),
+            _ => String::new(),
+        },
+        restart: c.fix == Some(Fix::Restart),
+        doc: c.doc.clone().unwrap_or_default(),
     }
 }
 

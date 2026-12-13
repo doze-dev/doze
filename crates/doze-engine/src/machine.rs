@@ -301,6 +301,8 @@ impl Machine {
 
 #[path = "machine_boot.rs"]
 mod boot;
+#[path = "machine_health.rs"]
+mod health;
 #[path = "machine_live.rs"]
 mod live;
 #[path = "machine_stop.rs"]

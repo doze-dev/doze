@@ -207,7 +207,8 @@ pub struct LogRecord {
 /// An event (one-way, module to host): something the host should know without asking.
 #[derive(Debug, Clone, PartialEq, Eq, Encode, Decode)]
 pub enum Event {
-    /// An instance's health changed (supervised modules).
+    /// An instance's health changed (supervised modules). Superseded at minor 6 by the instance's own report
+    /// (`health::Report`, from a process with `notify`): nothing sends it, and it stays decodable until the next major.
     #[n(0)]
     Health {
         #[n(0)]

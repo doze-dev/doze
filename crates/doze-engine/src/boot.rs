@@ -129,7 +129,7 @@ async fn start(e: &Engine, name: &str, boot: u64, when: When) -> Result<Endpoint
         Ok(l) => l,
         Err(err) => return Err(fail(e.explained(err).await)),
     };
-    let unit = match crate::converge::after_ready(e, &svc, &ctx, started_unit).await {
+    let mut unit = match crate::converge::after_ready(e, &svc, &ctx, started_unit).await {
         Ok(u) => u,
         Err(err) => {
             pids.remove();
@@ -137,14 +137,13 @@ async fn start(e: &Engine, name: &str, boot: u64, when: When) -> Result<Endpoint
             return Err(fail(err));
         }
     };
-    register(
-        e,
-        &svc,
-        boot,
-        &planned,
-        Handle::supervise(unit),
-        log.clone(),
-    )?;
+    let notify = unit.take_notify();
+    let running = Running {
+        handle: Handle::supervise(unit),
+        log: log.clone(),
+        notify,
+    };
+    register(e, &svc, boot, &planned, running)?;
     if when == When::Started {
         return finish(e, name, boot, started, planned.endpoint);
     }
@@ -340,6 +339,13 @@ pub(crate) fn step_event(e: &Engine, name: &str, r: steps::Ran) {
     e.event(Event::new(Kind::Step, name).took(r.took).detail(r.detail));
 }
 
+/// A started unit, as [`register`] is given it: its handle, its log, and its processes' health channels.
+struct Running {
+    handle: Handle,
+    log: RunLog,
+    notify: Vec<crate::health::Channel>,
+}
+
 /// The unit runs: the machine records it (or, if the start was cancelled meanwhile, says to stop it), then it is
 /// watched.
 fn register(
@@ -347,9 +353,13 @@ fn register(
     svc: &Service,
     boot: u64,
     p: &Planned,
-    handle: Handle,
-    log: RunLog,
+    running: Running,
 ) -> Result<(), Error> {
+    let Running {
+        handle,
+        log,
+        notify,
+    } = running;
     let proxied = matches!(&svc.kind, SvcKind::Process(s) if s.proxied());
     let (always_on, idle_after) = idle_policy(p.supervised, proxied, svc.sleep);
     let unit = Unit {
@@ -373,6 +383,9 @@ fn register(
             crate::watch::restarter(e, &svc.name, &crate::tasks::watch_sets(&e.stack(), svc));
         r
     });
+    if ok {
+        crate::health::follow(e, &svc.name, generation, &handle, notify);
+    }
     tokio::spawn(crate::stop::watch(
         e.clone(),
         svc.name.clone(),

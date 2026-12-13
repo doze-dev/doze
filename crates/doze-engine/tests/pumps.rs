@@ -44,6 +44,7 @@ fn helper(name: &str, port: u16) -> Process {
         hooks: vec![],
         stop: None,
         stop_grace_ms: None,
+        notify: false,
     }
 }
 

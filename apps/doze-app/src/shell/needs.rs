@@ -58,6 +58,24 @@ impl Root {
         }
     }
 
+    /// A module's own fix for a condition it reported: its action, run on the instance through the confirm every module
+    /// action takes (`Action::fix` asks first: the desk does not know what the action does).
+    fn module_action(
+        &mut self,
+        stack: &str,
+        target: &str,
+        f: &Fix,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.shut_bell(window, cx);
+        let a = doze_desk::page::console::Action::fix(&f.text, &f.label);
+        if let Some(acts) = crate::act::acts(cx) {
+            let key = StackKey::new(stack);
+            acts.update(cx, |acts, cx| acts.action(&key, target, &a, cx));
+        }
+    }
+
     /// Presses a fix.
     pub(crate) fn fix_item(
         &mut self,
@@ -115,6 +133,8 @@ impl Root {
                     cx,
                 );
             }
+            FixKind::Action => self.module_action(&stack, &target, f, window, cx),
+            FixKind::Open => crate::outward::open_url(cx, &f.path),
             FixKind::Edit => crate::outward::open_path(cx, std::path::Path::new(&f.path)),
             FixKind::Copy => {
                 crate::outward::copy(cx, &f.text);

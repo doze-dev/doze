@@ -30,6 +30,7 @@ pub mod lint;
 pub mod live;
 mod meters;
 pub mod names;
+pub mod notices;
 mod outbox;
 pub mod planners;
 mod session;
