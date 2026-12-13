@@ -16,6 +16,7 @@
 
 use super::signed;
 use super::yaml::{self, YamlError, text, texts};
+use doze_module_proto::version;
 use serde::{Deserialize, Serialize};
 
 /// The path under the registry's root.
@@ -59,7 +60,7 @@ pub fn parse(src: &str, key: &ed25519_dalek::VerifyingKey) -> Result<Latest, Yam
         news: texts(&h, "news").into_iter().take(2).collect(),
         security: yaml::get(&h, "security").as_bool() == Some(true),
     };
-    if !super::select::is_doze_version(&latest.version) {
+    if !version::released(&latest.version) {
         return Err(YamlError::new("the release file names no version"));
     }
     // The two lines are signed as published; taking two of more would change the payload, so check the file's own.

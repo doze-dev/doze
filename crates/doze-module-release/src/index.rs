@@ -140,27 +140,6 @@ pub(crate) fn render(idx: &Index) -> Result<String, String> {
     Ok(out)
 }
 
-/// Numeric per dotted segment, text where a segment is not a number (the Go `modindex.CompareVersions`).
-pub(crate) fn compare_versions(a: &str, b: &str) -> std::cmp::Ordering {
-    let (mut x, mut y) = (a.split('.'), b.split('.'));
-    loop {
-        match (x.next(), y.next()) {
-            (None, None) => return std::cmp::Ordering::Equal,
-            (Some(_), None) => return std::cmp::Ordering::Greater,
-            (None, Some(_)) => return std::cmp::Ordering::Less,
-            (Some(p), Some(q)) => {
-                let o = match (p.parse::<u64>(), q.parse::<u64>()) {
-                    (Ok(m), Ok(n)) => m.cmp(&n),
-                    _ => p.cmp(q),
-                };
-                if o != std::cmp::Ordering::Equal {
-                    return o;
-                }
-            }
-        }
-    }
-}
-
 /// What a new artifact adds to the index.
 #[derive(Debug, Clone)]
 pub(crate) struct Addition {
@@ -200,7 +179,7 @@ pub(crate) fn add(idx: &mut Index, a: &Addition) -> Result<(), String> {
     let stable = idx
         .releases
         .keys()
-        .max_by(|p, q| compare_versions(p, q))
+        .max_by(|p, q| doze_module_proto::version::compare(p, q))
         .cloned()
         .unwrap_or_else(|| a.version.clone());
     idx.channels.insert("stable".into(), stable);
@@ -260,9 +239,12 @@ mod tests {
     #[test]
     fn versions_compare_by_number() {
         use std::cmp::Ordering::*;
-        assert_eq!(compare_versions("0.10.0", "0.9.9"), Greater);
-        assert_eq!(compare_versions("1.2", "1.2.0"), Less);
-        assert_eq!(compare_versions("2.0.0", "2.0.0"), Equal);
+        assert_eq!(
+            doze_module_proto::version::compare("0.10.0", "0.9.9"),
+            Greater
+        );
+        assert_eq!(doze_module_proto::version::compare("1.2", "1.2.0"), Equal);
+        assert_eq!(doze_module_proto::version::compare("2.0.0", "2.0.0"), Equal);
         assert!(parse("schema: 2\nmodule: x\n").is_err());
     }
 }

@@ -7,8 +7,9 @@ use doze_desk::settings::Job;
 use doze_desk::settings::SystemHands;
 use doze_desk::settings::leftovers::{self, Cleared};
 use doze_desk::settings::repair;
-use doze_desk::settings::update::{self, Update};
+use doze_desk::settings::update::{self, Found};
 use gpui::Context;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use super::{SettingsEvent, SettingsView};
 
@@ -199,49 +200,75 @@ impl SettingsView {
         .detach();
     }
 
-    /// Whether a newer doze is out: the answer kept (six hours), or GitHub's now.
+    /// Whether a newer doze is out: what doze's one update check last found, read now; the check itself runs again
+    /// (`doze __refresh --latest`, the app's own doze) when its answer is a day old and it was not tried this hour, or
+    /// on Check now. Its answer lands in `update.json`, which [`SettingsView::reread_update`] reads.
     pub(crate) fn check(&mut self, force: bool, cx: &mut Context<Self>) {
-        let now = self.hub.now();
-        let zone = crate::instance::zone();
-        if let Some(u) = &self.staged.update {
-            self.update = Some(u.clone());
-            cx.notify();
+        let now = unix(self.hub.now());
+        let due = self.reread_update(cx).is_some_and(|s| force || s.due(now));
+        let doze = crate::facts::find_doze();
+        let Some(doze) = doze.filter(|_| due && !self.checking) else {
             return;
-        }
-        if self.fixture {
-            // A fixture asks nobody (Go's did the same).
-            self.update = Some(Update {
-                current: current().trim_start_matches('v').to_owned(),
-                dev: !update::released(current()),
-                ..Update::default()
-            });
-            cx.notify();
-            return;
-        }
-        if let Some(u) = self.kept.get(now, force) {
-            self.update = Some(u);
-            cx.notify();
-            return;
-        }
-        if self.checking {
-            return;
-        }
+        };
         self.checking = true;
         cx.notify();
-        let job = cx
-            .background_executor()
-            .spawn(async move { update::update_of(current(), latest(), now, zone) });
+        let job = cx.background_executor().spawn(async move {
+            let mut cmd = std::process::Command::new(doze);
+            let _ = doze_os::shell_env::give(&mut cmd)
+                .args(["__refresh", "--latest"])
+                .env_remove("DOZE_APP_CHILD")
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status();
+        });
         cx.spawn(async move |this, cx| {
-            let u: Update = job.await;
+            job.await;
             let _ = this.update(cx, |v, cx| {
                 v.checking = false;
-                v.kept.keep(now, u.clone());
-                v.update = Some(u);
-                cx.notify();
+                v.reread_update(cx);
             });
         })
         .detach();
     }
+
+    /// Reads what the update check last found and says it; the state read, or `None` for a staged or fixture source,
+    /// which asks nobody (Go's did the same).
+    pub(crate) fn reread_update(
+        &mut self,
+        cx: &mut Context<Self>,
+    ) -> Option<doze_cli::update::State> {
+        let zone = crate::instance::zone();
+        let releases = doze_cli::install::RELEASES;
+        if let Some(u) = &self.staged.update {
+            self.update = Some(u.clone());
+            cx.notify();
+            return None;
+        }
+        let state = (!self.fixture).then(|| doze_cli::update::load(self.hub.home()));
+        let found = state.as_ref().map(found).unwrap_or_default();
+        let u = update::update_of(current(), &found, releases, zone);
+        if self.update.as_ref() != Some(&u) {
+            self.update = Some(u);
+            cx.notify();
+        }
+        state
+    }
+}
+
+/// What the check found, as About reads it.
+fn found(s: &doze_cli::update::State) -> Found {
+    let at = |secs: u64| (secs > 0).then(|| UNIX_EPOCH + Duration::from_secs(secs));
+    Found {
+        latest: s.latest.as_ref().map(|l| l.version.clone()),
+        checked: s.latest.as_ref().and_then(|_| at(s.checked_at)),
+        failed: s.failed.clone(),
+    }
+}
+
+/// Seconds since the epoch, as the update check's state counts them.
+fn unix(t: SystemTime) -> u64 {
+    t.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
 /// This doze's version for the update check: the release build's, or "dev".
@@ -309,16 +336,5 @@ impl doze_desk::settings::Hands for NoRoot {
     }
     fn remove_dir(&mut self, dir: &std::path::Path) -> Result<(), doze_desk::settings::Fail> {
         self.0.remove_dir(dir)
-    }
-}
-
-/// GitHub's latest release through doze's one HTTP client (the CLI's, the system's curl in the app): the status and the
-/// body, or `None` when GitHub could not be reached.
-fn latest() -> Option<(u16, String)> {
-    use doze_cli::http::{Failure, get};
-    match get(update::LATEST_URL, std::time::Duration::from_secs(8)) {
-        Ok(body) => Some((200, String::from_utf8_lossy(&body).into_owned())),
-        Err(Failure::Status(s)) => Some((s, String::new())),
-        Err(Failure::Unreachable(_)) => None,
     }
 }

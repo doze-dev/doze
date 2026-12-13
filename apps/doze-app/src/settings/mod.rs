@@ -7,8 +7,8 @@
 //! - Machine: the setup part by part with each fix (`doze --json doctor`, plus whether a terminal finds doze), Repair
 //!   through the system's administrator prompt, and what stacks left behind with a way to clear each. Looking only
 //!   reads; acting needs a click, and a fixture acts on nothing.
-//! - About: the version, and whether a newer doze is out (GitHub's latest release through the system's curl, kept six
-//!   hours), with What's new and the command that updates.
+//! - About: the version, and whether a newer doze is out (doze's one update check, `doze __refresh --latest`, read from
+//!   `<home>/update.json` and again when it changes), with What's new and the command that updates.
 //!
 //! Every word and rule is `doze_desk::settings`'; this draws them and runs the slow parts off the UI thread.
 
@@ -24,7 +24,6 @@ use std::path::PathBuf;
 use doze_desk::Hub;
 use doze_desk::library::Doctor;
 use doze_desk::settings::machine::{Part, parts};
-use doze_desk::settings::update::Kept;
 use doze_desk::settings::{Leftover, Machine, Update};
 use gpui::{
     Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement, Render, Window, div,
@@ -116,7 +115,6 @@ pub(crate) struct SettingsView {
     pub(crate) details: Vec<String>,
     pub(crate) update: Option<Update>,
     pub(crate) checking: bool,
-    pub(crate) kept: Kept,
     pub(crate) staged: Staged,
     /// The part's scroll.
     pub(crate) scroll: gpui::ScrollHandle,
@@ -156,7 +154,6 @@ impl SettingsView {
             details: Vec::new(),
             update: None,
             checking: false,
-            kept: Kept::default(),
             staged: Staged::default(),
             scroll: gpui::ScrollHandle::new(),
             focus: cx.focus_handle(),

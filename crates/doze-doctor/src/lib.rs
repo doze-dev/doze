@@ -149,12 +149,5 @@ impl Machine {
 /// Paths as a person reads them, never with Windows' verbatim `\\?\` (`doze_os::fs`'s, the one home).
 pub use doze_os::fs::{shown, shown_text as shown_str};
 
-/// Whether a `DOZE_ZONE` value switches the zone off (Go `names.Disabled`).
-pub fn zone_off(value: Option<&str>) -> bool {
-    value.is_some_and(|v| {
-        matches!(
-            v.trim().to_ascii_lowercase().as_str(),
-            "off" | "0" | "false" | "no"
-        )
-    })
-}
+/// Whether a `DOZE_ZONE` value switches the zone off: doze-names' one rule ([`doze_names::disabled_by`]).
+pub use doze_names::disabled_by as zone_off;

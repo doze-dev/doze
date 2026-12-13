@@ -74,7 +74,7 @@ impl CaSource {
             return seen.ca.clone();
         }
         seen.at = Some(Instant::now());
-        let id = std::fs::metadata(self.dir.join("root.crt"))
+        let id = std::fs::metadata(self.dir.join(crate::ROOT_FILE))
             .ok()
             .map(|m| (m.modified().ok().unwrap_or(SystemTime::UNIX_EPOCH), m.len()));
         if id != seen.id || seen.ca.is_none() {

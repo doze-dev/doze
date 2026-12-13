@@ -339,7 +339,7 @@ fn update(latest: &str, error: &str) -> Staged {
     let current = "0.2.1".to_owned();
     Staged {
         update: Some(Update {
-            newer: !latest.is_empty() && doze_desk::settings::update::older(&current, latest),
+            newer: doze_module_proto::version::newer(latest, &current),
             latest: latest.into(),
             published: if latest.is_empty() {
                 String::new()

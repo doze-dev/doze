@@ -14,9 +14,10 @@ use crate::paint::{Paint, pad, width};
 use crate::project::{self, Project};
 use crate::registry::Cache;
 use crate::registry::index;
-use crate::registry::select::{Fit, Here, compare_versions, newest_that_fits};
+use crate::registry::select::{Fit, Here, newest_that_fits};
 use crate::registry::source::Source;
 use crate::view::View;
+use doze_module_proto::version;
 use serde::Serialize;
 use std::time::Duration;
 
@@ -178,7 +179,7 @@ impl Listing {
         let mut waiting = Vec::new();
         for r in &self.modules {
             let newest = match &r.newest {
-                Some(v) if compare_versions(v, &r.pinned).is_gt() => {
+                Some(v) if version::compare(v, &r.pinned).is_gt() => {
                     waiting.push(r.module.as_str());
                     p.warn(v).into_owned()
                 }

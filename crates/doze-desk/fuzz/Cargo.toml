@@ -67,12 +67,6 @@ test = false
 doc = false
 
 [[bin]]
-name = "fuzz_release"
-path = "fuzz_targets/fuzz_release.rs"
-test = false
-doc = false
-
-[[bin]]
 name = "fuzz_doctor"
 path = "fuzz_targets/fuzz_doctor.rs"
 test = false

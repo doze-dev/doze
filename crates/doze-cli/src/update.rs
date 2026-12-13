@@ -7,7 +7,6 @@ use crate::ctx::{Ctx, VERSION};
 use crate::install::Install;
 use crate::output::Mode;
 use crate::registry::latest::Latest;
-use crate::registry::select::{compare_versions, is_doze_version};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io;
@@ -32,6 +31,24 @@ pub struct State {
     pub latest: Option<Latest>,
     #[serde(default)]
     pub shown_at: u64,
+    /// Why the last check read nothing (the app's About says it); cleared when a check reads the release file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failed: Option<String>,
+}
+
+impl State {
+    /// The newest doze the last check read, if that was under a day ago: `doze update` asks the registry again
+    /// otherwise, and the app's About checks again when it opens.
+    pub fn fresh(&self, now: u64) -> Option<&Latest> {
+        self.latest
+            .as_ref()
+            .filter(|_| now.saturating_sub(self.checked_at) < DAY)
+    }
+
+    /// Whether the check should run again: its answer is not fresh, and it was not tried in the last hour.
+    pub fn due(&self, now: u64) -> bool {
+        self.fresh(now).is_none() && now.saturating_sub(self.attempted_at) >= HOUR
+    }
 }
 
 fn path(home: &Path) -> PathBuf {
@@ -58,11 +75,7 @@ pub fn save(home: &Path, s: &State) -> io::Result<()> {
 }
 
 /// Whether `latest` is newer than this doze. A development build is older than every release.
-pub fn newer(latest: &str, current: &str) -> bool {
-    is_doze_version(latest)
-        && (!is_doze_version(current)
-            || compare_versions(latest, current.trim_start_matches('v')).is_gt())
-}
+pub use doze_module_proto::version::newer;
 
 /// The line for this run, if there is one to say; starts the background check when the last is a day old.
 pub(crate) fn notice(ctx: &mut Ctx<'_>, mode: &Mode, allowed: bool) -> Option<String> {
@@ -74,8 +87,7 @@ pub(crate) fn notice(ctx: &mut Ctx<'_>, mode: &Mode, allowed: bool) -> Option<St
     }
     let now = ctx.unix_now();
     let mut state = load(&ctx.home);
-    if now.saturating_sub(state.checked_at) >= DAY && now.saturating_sub(state.attempted_at) >= HOUR
-    {
+    if state.due(now) {
         state.attempted_at = now;
         // A home that cannot be written means no check (the next run would only try again): say nothing.
         if save(&ctx.home, &state).is_ok() {

@@ -5,9 +5,9 @@
 //! - `modules:` each module source pinned to one release, with its protocol, engine majors, hashes and oldest doze.
 //! - `downloads:` each fetched URL (a `service` block's `download`) pinned to the checksum it first served.
 
-use crate::registry::select::compare_versions;
 use crate::registry::yaml::{self, YamlError, entries, get, scalar, sub, text, texts};
 use crate::yaml_out::{key_order, scalar as out};
+use doze_module_proto::version;
 use std::collections::BTreeMap;
 use std::path::Path;
 use yaml_rust2::Yaml;
@@ -218,9 +218,9 @@ impl Lock {
             return Ok(());
         }
         if let Some(v) = doze
-            .filter(|v| crate::registry::select::is_doze_version(v))
+            .filter(|v| version::released(v))
             .map(|v| v.trim_start_matches('v'))
-            && (self.doze.is_empty() || compare_versions(&self.doze, v).is_lt())
+            && (self.doze.is_empty() || version::compare(&self.doze, v).is_lt())
         {
             self.doze = v.into();
         }
