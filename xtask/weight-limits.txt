@@ -98,7 +98,11 @@
 # main `113fddf76` (10,482,304 to 10,486,816 B, zig as the linker), no package added. CI on this branch over main
 # `a978e6de6` (after #361): 10,494,616 to 10,499,496 B (+4,880 B), so the line moves to 10,503,000 B
 # (weight/2026-12-13-one-stock-use.md).
-doze-cli 10503000 240 0
+# 2026-12-13, one batch line for the one-owner work fused into one PR (owner: "fuse all the PRs into one"; the notes keep
+# each part apart): one-machine-watch, one-start, one-ports, one-fold, tui-keys and one-flakes. On main after #363 (CI
+# about 10,499,496 B) their measured rises sum to about +22,300 B, so the line moves to 10,527,000 B. Each PR's own
+# rise and its reason are in its note, docs/port/weight/2026-12-13-<branch>.md.
+doze-cli 10527000 240 0
 
 # doze-kafka and doze-aws: their lines and their history moved with them to doze-broker and doze-cloud (2026-12, the
 # repository split). The containers engine's, doze-containers, is in doze-containers.
