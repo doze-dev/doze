@@ -15,7 +15,6 @@ mod list;
 mod live;
 mod logs;
 mod mac;
-mod mac_back;
 mod mac_first;
 mod open;
 mod pin;

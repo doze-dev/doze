@@ -258,7 +258,7 @@ doze-rs has no CLI, daemon, control socket, display port, project registry or ap
 **Workspace rules that bind the app**
 - `unsafe_code = forbid`.
 - No `unwrap`, `expect`, indexing or `panic` outside tests.
-- Files at most 450 lines (soft limit 300).
+- Files at most 1000 lines (soft limit 700), named for what they hold.
 - Functions at most 70 lines.
 - Weight limits in `xtask/weight-limits.txt`, raised only with a written reason.
 
