@@ -100,6 +100,7 @@ impl InstIn {
             idle_since: self.idle_since.map(time),
             next_restart: self.next_restart.map(time),
             held_by: None,
+            checks: Vec::new(),
             idle_after: Duration::from_nanos(self.idle_after),
             name: self.name,
             run: self.run,

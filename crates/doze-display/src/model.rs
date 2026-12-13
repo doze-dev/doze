@@ -238,6 +238,8 @@ pub struct Instance {
     pub next_restart: Option<SystemTime>,
     /// `held_by`: who holds the port its last start could not listen on, as its daemon found it.
     pub held_by: Option<HeldBy>,
+    /// `checks`: what its running processes say is wrong with it.
+    pub checks: Vec<crate::health::Check>,
 }
 
 /// Who holds a port a start could not listen on (`HeldByView`): this stack's own instance (`own`), another stack's

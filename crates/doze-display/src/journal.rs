@@ -27,6 +27,9 @@ pub enum EventKind {
     Step,
     /// `pin`: pinned awake (detail `on`) or unpinned.
     Pin,
+    /// `health`: a running instance's process raised or cleared a condition; the detail is `bad: <title>`, `warn:
+    /// <title>` or `cleared: <title>`.
+    Health,
     /// A kind this crate does not know, said as it came.
     Other(String),
 }
@@ -45,6 +48,7 @@ impl EventKind {
             "failed" => Self::Failed,
             "step" => Self::Step,
             "pin" => Self::Pin,
+            "health" => Self::Health,
             other => Self::Other(other.to_owned()),
         }
     }
@@ -143,6 +147,12 @@ pub fn sentence(e: &Event) -> String {
         EventKind::Step => format!("step {detail}{took}"),
         EventKind::Pin if detail == "on" => "pinned awake".to_owned(),
         EventKind::Pin => "unpinned".to_owned(),
+        // What was raised is said as its title; what was cleared says so.
+        EventKind::Health => match detail.split_once(": ") {
+            Some(("cleared", title)) => format!("no longer: {title}"),
+            Some(("bad" | "warn", title)) => title.to_owned(),
+            _ => detail.clone(),
+        },
         EventKind::Other(kind) => kind.clone(),
     }
 }
@@ -157,5 +167,32 @@ pub fn cause_words(c: &Cause) -> Cow<'_, str> {
         Cause::Connection => "a connection".into(),
         Cause::Restart => "restart policy".into(),
         Cause::Unknown | Cause::Idle | Cause::Shutdown => "doze up".into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_health_event_says_its_title_or_that_it_cleared() {
+        let e = |detail: &str| Event {
+            time: SystemTime::UNIX_EPOCH,
+            kind: EventKind::parse("health"),
+            instance: "events".into(),
+            cause: Cause::Unknown,
+            took: Duration::ZERO,
+            detail: detail.into(),
+        };
+        assert_eq!(
+            sentence(&e("bad: 2 partitions are offline")),
+            "2 partitions are offline"
+        );
+        assert_eq!(sentence(&e("warn: data passed 20 GB")), "data passed 20 GB");
+        assert_eq!(
+            sentence(&e("cleared: data passed 20 GB")),
+            "no longer: data passed 20 GB"
+        );
+        assert_eq!(sentence(&e("odd")), "odd");
     }
 }
