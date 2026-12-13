@@ -4,7 +4,7 @@
 
 use doze_desk::library::{Check, Doctor};
 use doze_desk::settings::Update;
-use doze_desk::settings::leftovers::{Authority, Machine, Proc, StateDir};
+use doze_desk::settings::leftovers::{Machine, Proc, StateDir};
 use gpui::{Context, Window};
 
 use crate::settings::Staged;
@@ -329,12 +329,6 @@ fn machine(many: bool) -> Machine {
             size: "412 MB".into(),
         }],
         routes: vec!["old-shop.test".into()],
-        // The shot shows the authority as a leftover, which doze-names says it is only with the names off and no
-        // project claiming a domain.
-        authority: Some(Authority {
-            dir: home.join("ca"),
-            trusted: true,
-        }),
         admin: true,
         user_home: Some("/Users/you".into()),
         home,

@@ -167,10 +167,10 @@ impl SettingsView {
             cx.notify();
             return;
         }
-        // Clean up, a route and the authority go through the run sheet, which shows what it will do from a fresh look
+        // Clean up and a route go through the run sheet, which shows what it will do from a fresh look
         // before anything asks for the password, and acts on that alone. A single process or data folder (asked
         // already) is cleared at once, by hands that refuse root.
-        if id == "all" || id.starts_with("route:") || id.starts_with("ca:") {
+        if id == "all" || id.starts_with("route:") {
             cx.emit(SettingsEvent::Run(Job::Clear(id.to_owned())));
             cx.notify();
             return;

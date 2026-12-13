@@ -1,8 +1,8 @@
 //! `doze trust`: the one-time, one-prompt setup for a stack's own domains (Go `cmd/doze/trust.go`). Each declared
 //! domain is routed to doze's resolver and, when the doze authority serves it, the authority is trusted here; routes
 //! no stack declares any more go in the same prompt. `--check` looks without changing anything (with no domain, at
-//! https for the stack's names), `--remove` undoes this stack's routes (the authority stays while the zone is on: it
-//! serves the .doze names; with the zone off it goes with the last stack), `--rotate` makes a new authority and
+//! https for the stack's names), `--remove` undoes this stack's routes (the authority always stays: the .doze names are
+//! primary to doze, and only `doze dns-setup --uninstall` removes it), `--rotate` makes a new authority and
 //! trusts it, domains or not.
 //!
 //! The stack's domains are what its daemon recorded when it last came up (`doze_doctor::domains`), until the Rust core
@@ -63,15 +63,9 @@ pub(crate) fn run_trust(ctx: &mut Ctx<'_>, mode: &Mode, a: &Trust) -> Outcome {
     let mut said = Vec::new();
     let auth = authority(&home, a.rotate, &mut said)?;
     if a.remove {
-        let req = request(&home, &stack, auth.ca);
-        // With the zone on, the authority serves every .doze name over https: it stays when the last domain goes.
-        return remove(
-            ctx,
-            &home,
-            &stack,
-            req,
-            (m.setup.os, a.dry_run, !m.zone_off),
-        );
+        // The authority stays when the last domain goes, whatever the zone says (owner, 2026-12-13).
+        let req = request(&home, &stack, None);
+        return remove(ctx, &home, &stack, req, (m.setup.os, a.dry_run));
     }
     // The authority is trusted only when a domain is served from it (Go `usesDozeCA`), or when it was just made.
     let used = a.rotate || doze_doctor::domains::uses_doze_ca(&home, &stack) == Some(true);
@@ -260,15 +254,14 @@ fn check(req: &TrustRequest, broken: Option<&str>) -> Done {
     }
 }
 
-/// `--remove`: this stack's routes go unless another stack still declares the domain; the authority's trust and files
-/// go with the last stack when the .doze names are off (they serve https from it otherwise, and it stays, said so). Only
-/// this home's roots, by fingerprint: never another home's. With `--dry-run` nothing is changed.
+/// `--remove`: this stack's routes go unless another stack still declares the domain. The authority, its trust and its
+/// files stay, said so when the last stack goes: `req` names no authority. With `--dry-run` nothing is changed.
 fn remove(
     ctx: &mut Ctx<'_>,
     home: &Path,
     stack: &StackDomains,
     mut req: TrustRequest,
-    (os, dry_run, keep_ca): (doze_names::setup::Os, bool, bool),
+    (os, dry_run): (doze_names::setup::Os, bool),
 ) -> Outcome {
     let routes = Routes::open(home);
     let others = |d: &String| routes.claimants(d).iter().any(|c| *c != stack.dir);
@@ -280,10 +273,6 @@ fn remove(
         .collect();
     req.prune = Vec::new();
     let elsewhere = routes.recorded().iter().any(others);
-    let last = !elsewhere && !keep_ca;
-    if !last {
-        req.ca = None; // another stack still serves a domain from it, or the .doze names do
-    }
     let plan = untrust_plan(os, &req);
     if dry_run {
         return Ok(Done::ok(View::Script(Script {
@@ -319,17 +308,7 @@ fn remove(
             said.push("✓ removed".into());
         }
     }
-    if last && doze_names::ca::root_file(&ca_dir(home)).exists() {
-        doze_names::ca_history::remove_keeping_history(&ca_dir(home), "trust --remove").map_err(
-            |e| {
-                Diagnostic::new(
-                    ids::SETUP_FAILED,
-                    format!("the authority's files could not be removed: {e}"),
-                )
-            },
-        )?;
-        said.push("✓ the certificate authority's files are gone".into());
-    } else if !elsewhere && doze_names::ca::root_file(&ca_dir(home)).exists() {
+    if !elsewhere && doze_names::ca::root_file(&ca_dir(home)).exists() {
         said.push(
             "› the certificate authority stays: it serves the .doze names over https (doze dns-setup --uninstall removes it)"
                 .into(),

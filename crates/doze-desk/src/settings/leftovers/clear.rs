@@ -5,7 +5,7 @@
 
 use std::path::Path;
 
-use super::{Leftover, Machine, authority, find, forget_routes, route_script};
+use super::{Leftover, Machine, find, forget_routes, route_script};
 use crate::settings::plan::Planned;
 use crate::settings::repair::{Fail, Hands};
 
@@ -37,7 +37,6 @@ pub fn clear(id: &str, m: &Machine, hands: &mut dyn Hands) -> Cleared {
     let items = find(m);
     let Some(l) = items.iter().find(|l| l.id == id) else {
         let what = match id.split_once(':') {
-            Some(("ca", _)) => "doze's certificate authority",
             Some((_, a)) if !a.is_empty() => a,
             _ => id,
         };
@@ -52,7 +51,7 @@ pub fn clear(id: &str, m: &Machine, hands: &mut dyn Hands) -> Cleared {
     }
 }
 
-/// Clears every leftover that is not data: processes one by one, routes in one prompt, then the authority.
+/// Clears every leftover that is not data: processes one by one, then routes in one prompt.
 pub fn clear_all(m: &Machine, hands: &mut dyn Hands) -> Cleared {
     let items = find(m);
     let mut failed = Vec::new();
@@ -95,7 +94,6 @@ fn one(l: &Leftover, m: &Machine, hands: &mut dyn Hands) -> Result<String, Fail>
         "dir" => delete(Path::new(arg), m, hands),
         "route" => clear_routes(m, &[arg.to_owned()], hands)
             .map(|()| format!("removed the route for {arg}")),
-        "ca" => clear_authority(m, hands),
         _ => Err(Fail::Failed(format!("no leftover called “{}”", l.id))),
     }
 }
@@ -159,42 +157,11 @@ fn clear_routes(m: &Machine, domains: &[String], hands: &mut dyn Hands) -> Resul
     forget_routes(&m.home, domains).map_err(|e| Fail::Failed(e.to_string()))
 }
 
-/// Stops trusting doze's authority, when this Mac does, and deletes its files.
-fn clear_authority(m: &Machine, hands: &mut dyn Hands) -> Result<String, Fail> {
-    let Some(ca) = &m.authority else {
-        return Ok("doze's certificate authority is not left behind; it stays".into());
-    };
-    if ca.trusted {
-        if !m.admin {
-            return Err(Fail::Failed(NO_PROMPT.into()));
-        }
-        // Its trust first, as the person: a cancelled dialog stops here, with nothing deleted. With several roots the
-        // dialog comes once for each, so one closed after the first allowed leaves that one untrusted.
-        hands
-            .as_user(UNTRUST_AS_YOU, &authority::untrust_as_user(&ca.dir))
-            .map_err(|e| match e {
-                Fail::Cancelled => Fail::Declined(UNTRUST_CANCELLED.into()),
-                other => other,
-            })?;
-        hands.admin(UNTRUST, &authority::untrust_script(&ca.dir))?;
-    }
-    hands.remove_dir(&ca.dir)?;
-    Ok("removed doze's certificate authority".into())
-}
-
-const UNTRUST: &str = "delete this home's roots from the System keychain";
-
-/// A cancelled macOS dialog while the authority's trust was being removed (doze-names says the same for the CLI).
-pub(crate) const UNTRUST_CANCELLED: &str = "cancelled in macOS's dialog: nothing was deleted, and each certificate \
-     whose trust was not removed yet is still trusted";
-const UNTRUST_AS_YOU: &str =
-    "stop trusting doze's certificate authority (macOS asks in its own dialog, once for each root)";
-
 /// A machine leftover needs the administrator's password, and this face cannot ask for it (Go `errNoPrompt`).
 pub(crate) const NO_PROMPT: &str = "this needs the administrator's password, which this app cannot ask for here: in a terminal, doze doctor --fix removes stale routes";
 
 /// What clearing `id` (or `all`) would do, step by step, doing nothing: shown before a password is asked for. It
-/// follows [`clear`] and [`clear_all`]: processes one by one, the routes together behind one password, the authority.
+/// follows [`clear`] and [`clear_all`]: processes one by one, the routes together behind one password.
 pub fn plan(id: &str, m: &Machine) -> Vec<Planned> {
     let items = find(m);
     let chosen: Vec<&Leftover> = if id == "all" {
@@ -214,24 +181,6 @@ pub fn plan(id: &str, m: &Machine) -> Vec<Planned> {
                 what: l.what.clone(),
                 dir: Path::new(arg).to_path_buf(),
             }),
-            "ca" => {
-                if let Some(ca) = m.authority.as_ref() {
-                    if ca.trusted {
-                        out.push(Planned::AsYou {
-                            what: UNTRUST_AS_YOU.into(),
-                            script: authority::untrust_as_user(&ca.dir),
-                        });
-                        out.push(Planned::Admin {
-                            what: UNTRUST.into(),
-                            script: authority::untrust_script(&ca.dir),
-                        });
-                    }
-                    out.push(Planned::Delete {
-                        what: "the authority's files".into(),
-                        dir: ca.dir.clone(),
-                    });
-                }
-            }
             _ => {}
         }
     }
@@ -263,7 +212,7 @@ pub fn chosen(id: &str, m: &Machine) -> Vec<String> {
 }
 
 /// Clears exactly the leftovers `ids` names (what a plan showed), each only while it is a leftover still: processes
-/// one by one, the routes together behind one password, the authority. Nothing found since is touched.
+/// one by one, the routes together behind one password. Nothing found since is touched.
 pub fn clear_these(ids: &[String], m: &Machine, hands: &mut dyn Hands) -> Cleared {
     if ids.is_empty() {
         return Cleared::ok("nothing was left behind to clear");

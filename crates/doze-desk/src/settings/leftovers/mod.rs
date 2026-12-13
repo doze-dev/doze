@@ -1,14 +1,13 @@
 //! Left behind (Go `serve/leftovers.go`): what stacks leave when they go out of step with doze. Engine processes
 //! whose daemon died, daemons for stacks the Library does not list (another home, a deleted folder), state folders
-//! with no stack, routes for domains no stack declares, and doze's certificate authority when nothing uses it. Each
-//! has a way to clear it; nothing is cleared unasked.
+//! with no stack, and routes for domains no stack declares. Each has a way to clear it; nothing is cleared unasked.
+//! doze's certificate authority is never offered (owner, 2026-12-13: the `.doze` names are primary to doze).
 //!
-//! Looking only reads: `ps`, the home's folders, doze-names' word on which routes and whether the authority are
-//! left behind (the one owner of what doze still needs; nothing here decides it again), the keychain's word on the
-//! authority ([`gather`]). [`find`] is a pure function of what was read, so the tests feed it made-up machines.
-//! Clearing ([`clear`]) goes through [`super::repair::Hands`] and looks again first.
+//! Looking only reads: `ps`, the home's folders, and doze-names' word on which routes are left behind (the one owner
+//! of what doze still needs; nothing here decides it again) ([`gather`]). [`find`] is a pure function of what was
+//! read, so the tests feed it made-up machines. Clearing ([`clear`]) goes through [`super::repair::Hands`] and looks
+//! again first.
 
-mod authority;
 mod clear;
 mod gather;
 mod routes;
@@ -24,9 +23,9 @@ pub use routes::{forget_routes, routable, route_script};
 /// One thing left behind (Go `view.Leftover`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct Leftover {
-    /// `daemon`, `engine`, `state`, `route`, `authority`.
+    /// `daemon`, `engine`, `state`, `route`.
     pub kind: &'static str,
-    /// What [`clear`] takes: `pid:123`, `dir:/…`, `route:shop.test`, `ca:`.
+    /// What [`clear`] takes: `pid:123`, `dir:/…`, `route:shop.test`.
     pub id: String,
     pub what: String,
     pub detail: String,
@@ -48,7 +47,6 @@ impl Leftover {
             "engine" => "engines",
             "state" => "data",
             "route" => "network routes",
-            "authority" => "certificate authority",
             other => other,
         }
     }
@@ -80,17 +78,6 @@ pub struct StateDir {
     pub size: String,
 }
 
-/// doze's certificate authority, when doze-names says nothing needs it: the `.doze` zone is off and no project claims
-/// a domain. With the zone on the front door serves every name over https from it, so it is never left behind (the app
-/// had listed it as unused when no stack declared a domain, and Clean up removed a working, trusted authority, seen
-/// 2026-11-28).
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Authority {
-    pub dir: PathBuf,
-    /// This machine trusts it.
-    pub trusted: bool,
-}
-
 /// What a look at the machine read.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Machine {
@@ -101,7 +88,6 @@ pub struct Machine {
     pub dirs: Vec<StateDir>,
     /// Routes doze wrote that no project claims (doze-names' word).
     pub routes: Vec<String>,
-    pub authority: Option<Authority>,
     /// This app can ask for the administrator's password.
     pub admin: bool,
     /// The person's home folder, for `~`.
@@ -166,8 +152,7 @@ pub fn find(m: &Machine) -> Vec<Leftover> {
     out
 }
 
-/// Routes and the authority: the machine's, so removing them takes the administrator's password, asked once for all
-/// the routes.
+/// Routes: the machine's, so removing them takes the administrator's password, asked once for all of them.
 fn machine_parts(m: &Machine, out: &mut Vec<Leftover>) {
     let action = if m.admin {
         "Remove (one password)"
@@ -185,25 +170,6 @@ fn machine_parts(m: &Machine, out: &mut Vec<Leftover>) {
             ..Leftover::default()
         });
     }
-    if let Some(ca) = &m.authority {
-        let mut l = Leftover {
-            kind: "authority",
-            id: "ca:".into(),
-            what: "doze's certificate authority, which no stack uses now".into(),
-            detail: format!("{} · not trusted; its files only", m.tilde(&ca.dir)),
-            action: "Remove".into(),
-            // Asked on its own, never part of Clean up: every https:// name and every leaf it signed goes with it.
-            danger: true,
-            ..Leftover::default()
-        };
-        if ca.trusted {
-            l.what = "doze's certificate authority, still trusted by this Mac".into();
-            l.detail = format!("{} · names off, no domain claimed", m.tilde(&ca.dir));
-            l.action = action.into();
-            l.admin = true;
-        }
-        out.push(l);
-    }
 }
 
 /// A path is an engine plugin in some doze home's module cache (`<home>/modules/<ns>/<name>/<version>/bin/<name>-plugin`),
@@ -217,7 +183,7 @@ pub fn is_plugin(exe: &str) -> bool {
         && parts.get(n - 1).is_some_and(|b| b.ends_with("-plugin"))
 }
 
-/// How many there are: those Clean up clears, and those asked one at a time (data folders, the authority).
+/// How many there are: those Clean up clears, and those asked one at a time (data folders).
 pub fn counts(items: &[Leftover]) -> (usize, usize) {
     let data = items.iter().filter(|l| l.danger).count();
     (items.len() - data, data)
