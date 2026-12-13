@@ -83,9 +83,10 @@ pub fn older(a: &str, b: &str) -> bool {
 }
 
 /// Whether `latest` is a newer doze than `current`, as `doze update`, its daily line and the app's About all judge it:
-/// `latest` must be a release, and a development build is older than every release.
+/// both must be releases. A development build is never told a newer release is out (owner, 2026-12-13): it is not
+/// a step on the release line, so About and `doze update` say "development build" and its commit instead.
 pub fn newer(latest: &str, current: &str) -> bool {
-    released(latest) && (!released(current) || compare(current, latest).is_lt())
+    older(current, latest)
 }
 
 impl Version {
@@ -151,11 +152,14 @@ mod release_tests {
 
     /// The one "is a newer doze out" verdict, shared by `doze update`, its daily line and the app's About.
     #[test]
-    fn a_newer_doze_is_a_later_release_and_every_release_is_newer_than_a_dev_build() {
+    fn a_newer_doze_is_a_later_release_and_a_dev_build_is_never_told_of_one() {
         use super::newer;
         assert!(newer("0.3.0", "0.2.1") && newer("v0.10", "0.9.9"));
         assert!(!newer("0.3.0", "v0.3") && !newer("0.2.0", "0.3.0"));
-        assert!(newer("0.3.0", "dev"), "a development build is older");
+        assert!(
+            !newer("0.3.0", "dev") && !newer("9.9.9", "preview") && !newer("0.3.0", ""),
+            "a development build is never told"
+        );
         assert!(
             !newer("dev", "0.3.0") && !newer("", "dev"),
             "only a release is newer"

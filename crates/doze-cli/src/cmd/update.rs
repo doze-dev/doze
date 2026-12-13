@@ -7,12 +7,14 @@
 //! new doze and what was awake wakes again; the services stop for that moment, as keeping them running needs the
 //! daemon to pass its listeners on, compat.md rule 5). A stack that could not be moved keeps the old doze, is named
 //! with why, and the run exits 11 (rule 3: no tick for work not done).
-//! Exits 0 updated or already the newest; 1 this install cannot update itself, or brew failed; 10 the newest is not
-//! known (the network, or no release file yet); 11 updated, a stack not handed over.
+//! A development build is left as it is: it says so with its commit, asks the registry nothing and is never told of a
+//! release (owner, 2026-12-13).
+//! Exits 0 updated, already the newest or a development build; 1 this install cannot update itself, or brew failed;
+//! 10 the newest is not known (the network, or no release file yet); 11 updated, a stack not handed over.
 
 use super::fetch::{self, Prefer};
 use crate::cli::setup::Refresh;
-use crate::ctx::{Ctx, VERSION};
+use crate::ctx::Ctx;
 use crate::diag::{Diagnostic, ids};
 use crate::install::Install;
 use crate::output::{Done, Outcome};
@@ -28,8 +30,13 @@ use serde::Serialize;
 /// What `doze update` did.
 #[derive(Debug, Serialize)]
 pub struct Updated {
-    pub from: &'static str,
+    pub from: String,
+    /// The newest release; left out for a development build, which is never told of one.
+    #[serde(skip_serializing_if = "String::is_empty")]
     pub to: String,
+    /// A development build, as it is said (`development build · <commit>`): `update` leaves it as it is.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub development: Option<String>,
     /// Homebrew, the app, a download.
     pub through: &'static str,
     /// The install tool ran and succeeded (false: this doze is the newest). Which version it installed is not read back:
@@ -47,20 +54,36 @@ const HANDOVER: &str = "each daemon restarts on the new doze and what was awake 
 
 pub(crate) fn run(ctx: &mut Ctx<'_>, dry_run: bool) -> Outcome {
     let install = Install::of(ctx.host.exe().as_deref());
-    let latest = newest(ctx)?;
+    let current = ctx.host.version().to_owned();
     let running = doze_projects::running(&ctx.home).len();
-    if dry_run {
-        return Ok(Done::ok(View::Plan(plan(&latest, install, running))));
-    }
     let mut done = Updated {
-        from: VERSION,
-        to: latest.version.clone(),
+        from: current.clone(),
+        to: String::new(),
+        development: None,
         through: install.name(),
         installed: false,
         running,
         stacks: Vec::new(),
     };
-    if !newer(&latest.version, VERSION) {
+    // A development build is never told a newer release is out, nor replaced by one; nothing is asked.
+    if !doze_module_proto::version::released(&current) {
+        let said = crate::ctx::development_build();
+        if dry_run {
+            let mut plan = Plan::new("doze update");
+            plan.unchanged(&format!("doze is a {said}: doze update leaves it as it is"));
+            return Ok(Done::ok(View::Plan(plan)));
+        }
+        done.development = Some(said);
+        return Ok(Done::ok(View::Updated(done)));
+    }
+    let latest = newest(ctx)?;
+    if dry_run {
+        return Ok(Done::ok(View::Plan(plan(
+            &latest, &current, install, running,
+        ))));
+    }
+    done.to = latest.version.clone();
+    if !newer(&latest.version, &current) {
         return Ok(Done::ok(View::Updated(done)));
     }
     if install != Install::Brew {
@@ -98,8 +121,8 @@ fn hand_over(ctx: &mut Ctx<'_>, done: &mut Updated) -> Option<Diagnostic> {
             Diagnostic::new(
                 ids::NOT_ALL_CHECKED,
                 format!(
-                    "{} running stack(s) keep doze {VERSION}: the new doze is not on the PATH",
-                    done.running
+                    "{} running stack(s) keep doze {}: the new doze is not on the PATH",
+                    done.running, done.from
                 ),
             )
             .fix("doze down, then doze up, in each one moves it to the new doze"),
@@ -120,7 +143,7 @@ fn hand_over(ctx: &mut Ctx<'_>, done: &mut Updated) -> Option<Diagnostic> {
     (!left.is_empty()).then(|| {
         Diagnostic::new(
             ids::NOT_ALL_CHECKED,
-            format!("{} stack(s) keep doze {VERSION}", left.len()),
+            format!("{} stack(s) keep doze {}", left.len(), done.from),
         )
         .note(left.join("\n"))
         .fix("doze down, then doze up, in each one moves it to the new doze")
@@ -152,13 +175,13 @@ fn brew(ctx: &mut Ctx<'_>) -> Result<(), Diagnostic> {
 }
 
 /// `--dry-run`: the version it would install, how, and what happens to the running daemons.
-fn plan(latest: &Latest, install: Install, running: usize) -> Plan {
+fn plan(latest: &Latest, current: &str, install: Install, running: usize) -> Plan {
     let mut plan = Plan::new("doze update");
-    if !newer(&latest.version, VERSION) {
-        plan.unchanged(&format!("doze {VERSION} is the newest"));
+    if !newer(&latest.version, current) {
+        plan.unchanged(&format!("doze {current} is the newest"));
         return plan;
     }
-    let title = format!("doze {VERSION} → {}", latest.version);
+    let title = format!("doze {current} → {}", latest.version);
     plan.step(
         &title,
         Op::Do,
@@ -198,6 +221,11 @@ impl Updated {
                 ));
             }
             out
+        } else if let Some(dev) = &self.development {
+            format!(
+                "{} doze is a {dev}: doze update leaves it as it is\n",
+                p.ok("✓")
+            )
         } else {
             format!("{} doze {} is the newest\n", p.ok("✓"), self.from)
         }

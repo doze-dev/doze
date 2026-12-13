@@ -32,6 +32,11 @@ pub trait Host {
     fn spawn_background(&self, args: &[&str]) -> io::Result<()>;
     /// This program's own path, which says how doze was installed.
     fn exe(&self) -> Option<PathBuf>;
+    /// This doze's version, as `doze update` and its daily line judge it: [`VERSION`]. A test's host names a release,
+    /// so the update paths a development build never takes are tested too.
+    fn version(&self) -> &str {
+        VERSION
+    }
     /// The program `up` starts as the stack's daemon (`doze __daemon`): this one. A test's host names the built `doze`, or
     /// none, so nothing is started.
     fn daemon_exe(&self) -> Option<PathBuf> {
@@ -251,6 +256,15 @@ pub fn shown_version() -> String {
         (None, Some(c)) if c.len() > 16 => format!("preview · {}", c.get(..9).unwrap_or(c)),
         (None, Some(c)) => format!("preview · {c}"),
         (None, None) => "preview".to_owned(),
+    }
+}
+
+/// What About and `doze update` say of a build that is not a release, in place of any newer release (owner,
+/// 2026-12-13): `development build · <commit>`, the commit as [`shown_version`] cuts it.
+pub fn development_build() -> String {
+    match shown_version().split_once(" · ") {
+        Some((_, commit)) => format!("development build · {commit}"),
+        None => "development build".to_owned(),
     }
 }
 

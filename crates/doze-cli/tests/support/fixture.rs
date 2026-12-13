@@ -261,6 +261,8 @@ pub(crate) struct FakeHost {
     pub fixd_writes: Option<(PathBuf, String)>,
     /// This doze's own program (`None`: a Homebrew path that is not there, so doctor has no PATH line).
     pub exe: Option<PathBuf>,
+    /// The doze version `update` and its line judge (`@ version`); `None`: 0.2.1, the Homebrew doze `exe` names.
+    pub version: Option<String>,
 }
 
 impl Host for FakeHost {
@@ -316,6 +318,9 @@ impl Host for FakeHost {
         self.exe
             .clone()
             .or_else(|| Some(PathBuf::from("/opt/homebrew/Cellar/doze/0.2.1/bin/doze")))
+    }
+    fn version(&self) -> &str {
+        self.version.as_deref().unwrap_or("0.2.1")
     }
     fn now(&self) -> SystemTime {
         self.now.unwrap_or_else(SystemTime::now)
