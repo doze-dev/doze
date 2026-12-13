@@ -3,7 +3,9 @@
 //! the stack's log holds it), and when asked to stop (SIGTERM) puts the container to sleep in the engine and exits 0:
 //! it then reads `asleep` in every list (`running` to Docker clients), as the stack says it, not `exited`. An engine
 //! older than `container.sleep` has it stopped instead, within the grace.
-//! When the container ends by itself it exits with the container's code, so the engine sees a crash as a crash.
+//! When the container ends by itself it exits with the container's code, so the engine sees a crash as a crash. One
+//! stopped by someone (`docker stop`: the engine says who) did not crash: the process waits to be stopped, which the
+//! stack's daemon does as it follows the engine (`truth.rs`), and ends as a sleep does.
 //!
 //! It holds one connection for its output and makes a call only at start and stop: idle, it waits in a read.
 
@@ -170,6 +172,14 @@ fn stop_it(socket: &Path, name: &str, grace: u32) -> Result<(), String> {
     }
 }
 
+/// Stopped by someone, not by itself: no exit is said (the stack would read it as a crash); the stop the stack's daemon
+/// sends ends the process, as a sleep's does. This thread waits for nothing more.
+fn stopped_by_someone() -> ! {
+    loop {
+        std::thread::park();
+    }
+}
+
 /// Its output, until it ends; then its exit code (a code past 255 is 1, as a shell has it).
 fn follow(socket: &Path, name: &str) -> Result<u8, String> {
     loop {
@@ -193,6 +203,7 @@ fn follow(socket: &Path, name: &str) -> Result<u8, String> {
             Some(v) if !matches!(v.phase, ContainerPhase::Exited | ContainerPhase::Created) => {
                 std::thread::sleep(AGAIN);
             }
+            Some(v) if v.stopped_by.is_some() => stopped_by_someone(),
             Some(v) => return Ok(v.exit_code.and_then(|c| u8::try_from(c).ok()).unwrap_or(1)),
             None => return Err(format!("{name} is gone")),
         }

@@ -10,7 +10,6 @@
 //! cannot pass on (held past its bounds, a backend that refuses) is dropped, as UDP allows.
 
 use crate::front::{Shared, say};
-use doze_engine::Cause;
 use doze_module_host::BoxFuture;
 use doze_module_proto::network::MAIN;
 use std::collections::HashMap;
@@ -218,7 +217,7 @@ struct Woken {
 impl Backend for Woken {
     fn wake(&self) -> BoxFuture<'_, Option<String>> {
         Box::pin(async move {
-            let ep = match self.shared.engine.wake(&self.name, Cause::Connection).await {
+            let ep = match self.shared.wake(&self.name).await {
                 Ok(ep) => ep,
                 Err(err) => {
                     say!("front {}: a datagram could not wake it: {err}", self.name);

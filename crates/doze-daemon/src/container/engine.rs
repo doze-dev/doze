@@ -102,9 +102,9 @@ pub fn inspect(c: &mut Client, name: &str) -> Result<Option<ContainerView>, Stri
 }
 
 /// What the engine has container `name` doing now: `None` when it has no such container.
-pub fn look(socket: &Path, name: &str) -> Result<Option<ContainerPhase>, String> {
+pub fn look(socket: &Path, name: &str) -> Result<super::truth::Seen, String> {
     let mut c = connect(socket)?;
-    Ok(inspect(&mut c, name)?.map(|v| v.phase))
+    Ok(super::truth::Seen::of_view(inspect(&mut c, name)?.as_ref()))
 }
 
 /// Container `name` stopped if the engine has it up, awake or asleep (its daemon took it out of the run, or is

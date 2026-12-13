@@ -195,6 +195,29 @@ fn check((case, asked, before, after, want, ops): Row) {
         "{case}"
     );
     assert_eq!(fake.ops(), ops, "{case}");
+    // What the stack then says of it is what the engine had it doing at the last look.
+    let last = super::truth::Seen::of(Some(phase(after.unwrap_or(before))));
+    assert_eq!(p.seen(), last, "{case}");
+}
+
+fn phase(word: &str) -> doze_containers_proto::control::ContainerPhase {
+    serde_json::from_value(json!(word)).unwrap()
+}
+
+/// With nothing following them, containers are asleep while the engine's daemon does not run (nothing of it runs) and
+/// unknown while it runs: never the last phase heard.
+#[test]
+fn unfollowed_is_asleep_without_an_engine_and_unknown_with_one() {
+    use super::truth::Seen;
+    assert_eq!(super::truth_run::lost_seen(false), Seen::Asleep);
+    assert_eq!(super::truth_run::lost_seen(true), Seen::Unknown);
+    let s = Scratch::new("lost");
+    let p = planner(&s.0, &s.0.join("none.sock"));
+    assert_eq!(p.seen(), Seen::Unknown, "before the first look");
+    assert!(p.heard(Seen::Awake));
+    assert!(!p.heard(Seen::Awake), "the same phase again is no move");
+    assert!(p.heard(super::truth_run::lost_seen(true)));
+    assert_eq!(p.seen(), Seen::Unknown);
 }
 
 /// The engine refuses: the daemon says so, with the engine's reason.

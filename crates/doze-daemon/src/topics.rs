@@ -119,7 +119,7 @@ async fn instances(d: &Daemon, w: &Writer, id: u64) -> Done {
     let mut last: BTreeMap<String, InstanceView> = BTreeMap::new();
     let mut first = true;
     loop {
-        let now = view::snapshot(d.engine(), &d.labels());
+        let now = view::snapshot(d.engine(), &d.labels(), &d.inner.containers);
         let mut frame = Frame {
             topic: "instances".into(),
             snapshot: first,

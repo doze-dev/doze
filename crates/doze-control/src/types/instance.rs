@@ -145,6 +145,11 @@ pub struct InstanceView {
     /// Rust daemon, additive: its module's checks that fail (`bad`), for the map and Needs you, as a crash is shown.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub checks: Vec<super::blocks::CheckView>,
+    /// Rust daemon, additive: a container block's phase in the containers engine, as the daemon follows it (`awake`,
+    /// `asleep`, `stopped`, `gone`, `unknown`); `state` is said from it. Empty for anything else, and from a daemon
+    /// that does not follow the engine (one from before doze did): what the app and the CLI tell that daemon by.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub container: String,
 }
 
 /// How a task last ran (Go `TaskView`).

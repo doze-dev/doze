@@ -80,7 +80,7 @@ fn failed(error: &str, code: &str) -> Response {
 
 async fn status(d: &Daemon) -> Response {
     let e = d.engine();
-    let mut views = view::snapshot(e, &d.labels());
+    let mut views = view::snapshot(e, &d.labels(), &d.inner.containers);
     crate::meters::fill(d, &mut views).await;
     // A `stat` per client: on a blocking thread.
     let owned = d.clone();
@@ -152,7 +152,14 @@ pub(crate) async fn wake(d: &Daemon, name: &str) -> Result<(), Error> {
             "instance \"{name}\" is disabled (enabled = false); enable it in the config to wake it"
         )));
     }
+    aligned(d, name).await;
     d.engine().wake(name, Cause::Command).await.map(|_| ())
+}
+
+/// A container block's instance brought to the engine's phase, looked at now, before a verb decides anything on it:
+/// the stack keeps no awake or asleep of its own for it (`crate::container::truth`). Nothing for any other block.
+async fn aligned(d: &Daemon, name: &str) {
+    crate::container::align(d.engine(), &d.inner.containers, name, true).await;
 }
 
 /// Go's `Up`: one instance, or every one the config has not paused, in the config's order.
@@ -160,6 +167,7 @@ async fn up(d: &Daemon, name: &str) -> Result<(), Error> {
     // The system's resolver agreeing with the zone first: a stale "no such name" crashes an app at boot.
     crate::settle::settle(d).await;
     if !name.is_empty() {
+        aligned(d, name).await;
         return d.engine().wake(name, Cause::Command).await.map(|_| ());
     }
     let names: Vec<String> = d
@@ -171,6 +179,7 @@ async fn up(d: &Daemon, name: &str) -> Result<(), Error> {
         .filter(|n| !paused(d, n))
         .collect();
     for n in names {
+        aligned(d, &n).await;
         d.engine().wake(&n, Cause::Command).await?;
     }
     Ok(())
@@ -184,6 +193,8 @@ async fn down(d: &Daemon, name: &str) -> Result<(), Error> {
         }
         return Ok(());
     }
+    // What the engine has it doing decides the rest (`checked`): asleep there is done; awake there, whatever the
+    // stack's instance said, it is put to sleep there. Never a no-op on the stack's own picture.
     d.engine().stop(name, Cause::Command).await?;
     checked(d, name, Asked::Sleep).await
 }
@@ -197,6 +208,7 @@ async fn checked(d: &Daemon, name: &str, asked: Asked) -> Result<(), Error> {
 }
 
 async fn restart(d: &Daemon, name: &str) -> Result<(), Error> {
+    aligned(d, name).await;
     d.engine().stop(name, Cause::Command).await?;
     d.engine().wake(name, Cause::Command).await.map(|_| ())
 }

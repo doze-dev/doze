@@ -42,9 +42,9 @@ use std::sync::{Arc, Mutex};
 
 pub use request::{BLOCK_LABEL, SPEC_LABEL, STACK_LABEL, TRUST_LABEL, Want};
 pub use settle::{keep_off_stopped, stop_all_left};
-pub use truth::Asked;
+pub use truth::{Asked, Seen};
 #[cfg(unix)]
-pub use truth_run::{after_verb, follow as follow_engine};
+pub use truth_run::{after_verb, align, follow as follow_engine};
 
 /// Where the containers engine's client does not build: nothing to follow.
 #[cfg(not(unix))]
@@ -53,6 +53,16 @@ pub fn follow_engine(
     _all: &[Arc<ContainerPlanner>],
 ) -> Option<tokio::task::JoinHandle<()>> {
     None
+}
+
+/// Where the containers engine's client does not build: nothing to align.
+#[cfg(not(unix))]
+pub async fn align(
+    _engine: &doze_engine::Engine,
+    _all: &[Arc<ContainerPlanner>],
+    _block: &str,
+    _fresh: bool,
+) {
 }
 
 /// Where the containers engine's client does not build: no container runs, so a verb leaves none awake.
@@ -83,6 +93,9 @@ pub struct ContainerPlanner {
     program: PathBuf,
     /// What [`engine::ensure`] found or made, once it has.
     ready: Arc<Mutex<Option<engine::Prepared>>>,
+    /// What the engine has the container doing, as the daemon last heard it while following the engine (unknown when
+    /// it is not): the one awake or asleep the stack says of it (`truth::shown`).
+    seen: Arc<Mutex<truth::Seen>>,
 }
 
 impl ContainerPlanner {
@@ -95,12 +108,28 @@ impl ContainerPlanner {
             home: PathBuf::from(&cfg.home),
             program,
             ready: Arc::new(Mutex::new(None)),
+            seen: Arc::new(Mutex::new(truth::Seen::Unknown)),
         })
     }
 
     /// What it asks the engine for.
     pub fn want(&self) -> &Want {
         &self.want
+    }
+
+    /// What the engine has its container doing, as the daemon follows it.
+    pub fn seen(&self) -> truth::Seen {
+        *crate::lock(&self.seen)
+    }
+
+    /// Hears the engine's phase; `true` when it moved. (Only the follower hears it, and it runs where the engine's
+    /// client builds.)
+    #[cfg(unix)]
+    pub(crate) fn heard(&self, now: truth::Seen) -> bool {
+        let mut held = crate::lock(&self.seen);
+        let moved = *held != now;
+        *held = now;
+        moved
     }
 
     /// Makes the container ready (blocking: on a thread of its own). Once it is, later calls answer at once.
@@ -195,6 +224,7 @@ impl Planner for ContainerPlanner {
                 home: self.home.clone(),
                 program: self.program.clone(),
                 ready: self.ready.clone(),
+                seen: self.seen.clone(),
             };
             let p = tokio::task::spawn_blocking(move || me.prepare())
                 .await

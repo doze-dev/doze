@@ -344,6 +344,12 @@ impl Engine {
         self.inner.changed.subscribe()
     }
 
+    /// Says that something the engine does not keep, but a view of it shows, moved (a stack container's phase in the
+    /// containers engine): every follower of [`Engine::changes`] looks again.
+    pub fn nudge(&self) {
+        self.inner.changed.send_modify(|_| {});
+    }
+
     /// What the engine does, as journal events.
     pub fn events(&self) -> broadcast::Receiver<Event> {
         self.inner.events.subscribe()

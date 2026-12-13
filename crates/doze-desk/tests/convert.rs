@@ -94,6 +94,7 @@ fn wire_instance() -> wire::InstanceView {
         children: Vec::new(),
         healthy: Some(true),
         checks: Vec::new(),
+        container: String::new(),
     }
 }
 

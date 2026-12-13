@@ -33,6 +33,14 @@ impl Targets {
 }
 
 impl crate::front::Targets for Targets {
+    fn align<'a>(&'a self, instance: &'a str) -> BoxFuture<'a, ()> {
+        Box::pin(async move {
+            if let Some(d) = self.daemon() {
+                crate::container::align(d.engine(), &d.inner.containers, instance, false).await;
+            }
+        })
+    }
+
     fn listener(&self, instance: &str, listener: &str) -> Option<String> {
         let mi = self.daemon()?.module(instance)?;
         mi.listener_backend(listener).map(|a| dial(&a))

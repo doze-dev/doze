@@ -67,6 +67,11 @@ pub trait Targets: Send + Sync {
     fn listener(&self, instance: &str, listener: &str) -> Option<String>;
     /// The module that takes `instance`'s main-listener connections itself, if it does.
     fn wire<'a>(&'a self, instance: &'a str) -> BoxFuture<'a, Option<Wire>>;
+    /// Before a connection wakes `instance`: a container block's instance brought to the engine's phase as last heard.
+    fn align<'a>(&'a self, instance: &'a str) -> BoxFuture<'a, ()> {
+        let _ = instance;
+        Box::pin(async {})
+    }
 }
 
 /// The listeners, open. Dropping it does not close them; [`Front::close`] does. Instances added at run time get
@@ -88,6 +93,20 @@ impl std::fmt::Debug for Front {
 pub(crate) struct Shared {
     pub(crate) engine: Engine,
     pub(crate) targets: OnceLock<Arc<dyn Targets>>,
+}
+
+impl Shared {
+    /// A connection's wake of `name`: decided on what the containers engine has a container block doing, then the
+    /// stack's engine asked.
+    pub(crate) async fn wake(
+        &self,
+        name: &str,
+    ) -> Result<doze_engine::Endpoint, doze_engine::Error> {
+        if let Some(t) = self.targets.get() {
+            t.align(name).await;
+        }
+        self.engine.wake(name, Cause::Connection).await
+    }
 }
 
 /// One instance's listeners while they serve.
@@ -366,8 +385,7 @@ async fn connection(
         }
         return;
     }
-    let engine = &shared.engine;
-    let ep = match engine.wake(&name, Cause::Connection).await {
+    let ep = match shared.wake(&name).await {
         Ok(ep) => ep,
         Err(err) => {
             say!("front {name}: a connection from {peer} could not wake it: {err}");
@@ -385,7 +403,7 @@ async fn connection(
             }
         }
     };
-    splice(engine, &name, conn, &backend).await;
+    splice(&shared.engine, &name, conn, &backend).await;
 }
 
 async fn splice(engine: &Engine, name: &str, mut conn: TcpStream, backend: &str) {

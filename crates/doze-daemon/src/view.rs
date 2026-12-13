@@ -66,15 +66,30 @@ pub(crate) fn connect(l: &Labels) -> Option<doze_control::ClientView> {
         .map(|t| crate::client::render(t, &l.endpoint))
 }
 
-/// Every declared instance, in the engine's (name) order.
+/// Every declared instance, in the engine's (name) order. A container block's state is its phase in the containers
+/// engine (`containers`, as the daemon follows it), never the stack's own copy.
 pub(crate) fn snapshot(
     e: &Engine,
     labels: &std::collections::BTreeMap<String, Labels>,
+    containers: &[std::sync::Arc<crate::container::ContainerPlanner>],
 ) -> Vec<InstanceView> {
     e.snapshot()
         .iter()
-        .map(|i| view(e, i, labels.get(&i.name)))
+        .map(|i| {
+            let mut v = view(e, i, labels.get(&i.name));
+            if let Some(p) = containers.iter().find(|p| p.want().block == i.name) {
+                followed(&mut v, i, p.seen());
+            }
+            v
+        })
         .collect()
+}
+
+/// A container block's view said from the engine's phase `seen` (`truth::shown`); its intents (`disabled`, `paused`)
+/// travel beside it, as every instance's do.
+pub(crate) fn followed(v: &mut InstanceView, i: &Instance, seen: crate::container::Seen) {
+    v.container = seen.word().into();
+    v.state = crate::container::truth::shown(i.state, seen).into();
 }
 
 /// One instance.
