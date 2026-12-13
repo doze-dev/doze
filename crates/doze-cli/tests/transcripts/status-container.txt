@@ -38,6 +38,8 @@ json:
 |         "memBytes": 0,
 |         "name": "api",
 |         "openUrl": "http://127.0.0.1:8080",
+|         "port": 8080,
+|         "run": "api",
 |         "state": "reaped",
 |         "version": "builtin",
 |         "word": "asleep"
@@ -53,6 +55,7 @@ json:
 |         "memBytes": 0,
 |         "name": "search",
 |         "openUrl": "http://127.0.0.1:7701",
+|         "port": 7701,
 |         "state": "reaped",
 |         "word": "asleep"
 |       }

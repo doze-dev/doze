@@ -155,7 +155,7 @@ impl Facts {
         }
     }
 
-    /// The shape of the stopped stack in `dir`, as far as it is known; asks the CLI when it is not, or when the file
+    /// The shape of the stack in `dir` (stopped: its rows; running: the Grid's quotes), as far as it is known; asks the CLI when it is not, or when the file
     /// changed since.
     pub(crate) fn shape(&mut self, dir: &str, cx: &mut Context<Self>) -> Option<Shape> {
         let dir = PathBuf::from(dir);
@@ -170,7 +170,7 @@ impl Facts {
         match self.mode.clone() {
             Mode::Fixture => {
                 let status = std::fs::read_to_string(dir.join("status.json")).ok();
-                let shape = Shape::read(&dir, status.as_deref());
+                let shape = Shape::read(status.as_deref());
                 self.shapes.insert(
                     dir,
                     Known {
@@ -181,8 +181,8 @@ impl Facts {
                 Some(shape)
             }
             Mode::Live(doze) => {
-                // The file alone, at once; the CLI's word when it comes.
-                let shape = Shape::read(&dir, None);
+                // Nothing until the CLI has said: the loader is the one reader of doze.hcl.
+                let shape = Shape::default();
                 self.shapes.entry(dir.clone()).or_insert(Known {
                     stamp: None,
                     shape: shape.clone(),
@@ -239,7 +239,7 @@ impl Facts {
             let dir = dir.clone();
             async move {
                 let json = run(&doze, &dir, &["status"]);
-                Shape::read(&dir, json.as_deref())
+                Shape::read(json.as_deref())
             }
         });
         cx.spawn(async move |this: WeakEntity<Facts>, cx: &mut AsyncApp| {

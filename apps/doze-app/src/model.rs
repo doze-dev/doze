@@ -111,34 +111,16 @@ pub(crate) fn page(v: &StackView, now: SystemTime) -> Page {
         dir: v.dir.clone(),
         up: if v.running { up } else { String::new() },
         running: v.running,
-        map: v.instances.iter().map(map_instance).collect(),
+        map: v
+            .instances
+            .iter()
+            .map(doze_desk::overview::map_instance)
+            .collect(),
         folds: folds(&snap, now),
         vitals: vitals(v, &snap),
         said: crate::map::said::said_of(&snap, now),
         rows,
     }
-}
-
-/// An instance as the Map lays it out: what it calls and uses (`needs`), the language from its command line, and a
-/// task that is running or failed drawn as a card of its own.
-fn map_instance(v: &doze_control::InstanceView) -> doze_map::Instance {
-    let kind = match v.kind.as_str() {
-        "app" => doze_map::Kind::App,
-        "task" => doze_map::Kind::Task,
-        "service" => doze_map::Kind::Service,
-        "container" => doze_map::Kind::Container,
-        _ => doze_map::Kind::Module,
-    };
-    let mut i = doze_map::Instance::new(&v.name, kind, &[]);
-    i.needs.clone_from(&v.needs);
-    i.run.clone_from(&v.run);
-    i.engine = v.engine.split_whitespace().next().unwrap_or("").to_owned();
-    i.busy = kind == doze_map::Kind::Task
-        && (v.state == "booting" || v.task.as_ref().is_some_and(|t| t.result == "failed"));
-    if !v.group.is_empty() {
-        i.group = Some(v.group.clone());
-    }
-    i
 }
 
 /// The mark each card gets for the setup tasks it needs that are not drawn as cards of their own (Go `flow.fold`; a

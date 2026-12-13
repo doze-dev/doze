@@ -35,12 +35,18 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Status, _notices: &mut Not
         Some(c) => {
             let mut r = Report::of(&stack::snapshot(&c)?, ctx.now);
             r.daemon = Some(c.daemon().cloned().unwrap_or_default());
+            if mode.json {
+                // What the file writes, for the app: a file that does not load now leaves it out.
+                let cfg = crate::config::shape_of(ctx, mode, &stack.project).ok();
+                r.written = cfg.as_ref().map(declared::written).unwrap_or_default();
+            }
             r
         }
         None => {
             let cfg = crate::config::shape_of(ctx, mode, &stack.project)?;
             let mut r = Report::declared(declared::views(&cfg), ctx.now);
             r.module_ports = declared::module_ports(&cfg);
+            r.written = declared::written(&cfg);
             r
         }
     };
@@ -72,6 +78,8 @@ pub struct Report {
     pub(crate) hint: Option<String>,
     /// The doze the daemon said it runs in its hello (an empty version: it predates saying it); `None` when stopped.
     pub(crate) daemon: Option<doze_control::Build>,
+    /// What doze.hcl writes of each instance (`--json` only), by name.
+    pub(crate) written: std::collections::BTreeMap<String, declared::Written>,
 }
 
 impl Report {
@@ -84,6 +92,7 @@ impl Report {
             module_ports: Vec::new(),
             hint: None,
             daemon: None,
+            written: std::collections::BTreeMap::new(),
         }
     }
 
@@ -97,6 +106,7 @@ impl Report {
             module_ports: Vec::new(),
             hint: None,
             daemon: None,
+            written: std::collections::BTreeMap::new(),
         }
     }
 
@@ -212,7 +222,7 @@ impl Report {
             services: self
                 .views
                 .iter()
-                .map(|v| service(v, self.running))
+                .map(|v| service(v, self.running, self.written.get(&v.name)))
                 .collect(),
         }
     }
@@ -366,9 +376,16 @@ struct Service<'a> {
     /// What the daemon knows of it; absent when no daemon runs the stack.
     #[serde(skip_serializing_if = "Option::is_none")]
     live: Option<&'a InstanceView>,
+    /// What doze.hcl writes of it: `run`, `port`, `domains`, `needs` (the file's order), `refs` (its words).
+    #[serde(flatten, skip_serializing_if = "Option::is_none")]
+    written: Option<&'a declared::Written>,
 }
 
-fn service(v: &InstanceView, running: bool) -> Service<'_> {
+fn service<'a>(
+    v: &'a InstanceView,
+    running: bool,
+    written: Option<&'a declared::Written>,
+) -> Service<'a> {
     let mut deps: Vec<&str> = v.needs.iter().map(String::as_str).collect();
     deps.sort_unstable();
     Service {
@@ -397,6 +414,7 @@ fn service(v: &InstanceView, running: bool) -> Service<'_> {
         cpu_percent: v.cpu,
         depends_on: deps,
         live: running.then_some(v),
+        written,
     }
 }
 

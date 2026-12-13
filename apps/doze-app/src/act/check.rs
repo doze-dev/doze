@@ -32,7 +32,7 @@ pub(crate) fn shape_now(mode: &Mode, dir: &Path) -> Shape {
         Mode::Live(Some(doze)) => crate::facts::run(doze, dir, &["status"]),
         Mode::Live(None) => None,
     };
-    Shape::read(dir, json.as_deref())
+    Shape::read(json.as_deref())
 }
 
 /// The domains among `domains` the machine has not set up, from `doze --json doctor` (a fixture's machine is set up).
@@ -146,7 +146,7 @@ impl Acts {
                     let names = set.names.clone();
                     let looked = look(&hub, &ports, untrusted(&mode, &dir, &domains));
                     let name = if st.name.is_empty() {
-                        shape.stack.clone()
+                        doze_desk::act::stack_name(&dir)
                     } else {
                         st.name.clone()
                     };

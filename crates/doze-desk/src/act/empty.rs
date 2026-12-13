@@ -127,6 +127,19 @@ pub fn setup(cli: &Cli, dir: &Path, way: &str, arg: &str) -> Result<String, Stri
     })
 }
 
+/// The stack's name before its first load: the one its doze.hcl gives, read by the loader's own parser; else its
+/// folder's, as the loader names it.
+pub fn stack_name(dir: &Path) -> String {
+    std::fs::read_to_string(dir.join("doze.hcl"))
+        .ok()
+        .and_then(|s| doze_config::paths::stack_name(&s))
+        .unwrap_or_else(|| {
+            dir.file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        })
+}
+
 /// Records the stack in `dir` under `home`, stopped, as `doze up` records it (schema 1: its doze.hcl and its name); a
 /// record that is there already is left as it is.
 pub fn record(home: &Path, dir: &Path) -> std::io::Result<StackKey> {
@@ -135,14 +148,7 @@ pub fn record(home: &Path, dir: &Path) -> std::io::Result<StackKey> {
     if key.record().is_file() {
         return Ok(key);
     }
-    let shape = crate::overview::Shape::read(dir, None);
-    let name = if shape.stack.is_empty() {
-        dir.file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default()
-    } else {
-        shape.stack
-    };
+    let name = stack_name(dir);
     std::fs::create_dir_all(key.dir())?;
     let rec = serde_json::json!({ "schema": 1, "config": config, "name": name });
     std::fs::write(key.record(), rec.to_string())?;

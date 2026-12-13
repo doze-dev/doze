@@ -227,6 +227,8 @@ pub struct Instance {
     pub enabled: bool,
     pub after: Vec<Ref>,
     pub refs: Vec<Ref>,
+    /// What the file says where it refers to each of `refs` and `after` (`quotes`): the Grid's tooltips.
+    pub quotes: crate::quotes::Quotes,
     /// A module block's own `sleep` (an app's is in its command).
     pub sleep: Sleep,
     /// A module block's `routes = false`.

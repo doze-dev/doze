@@ -18,7 +18,6 @@ fn acme() -> (tempfile::TempDir, Shape) {
     let mut web = d("web", Some(3000), &["api"]);
     web.domains = vec!["dev.acme.com".into()];
     let shape = Shape {
-        stack: "acme".into(),
         decls: vec![
             d("api", Some(8080), &["db"]),
             web,

@@ -51,3 +51,45 @@ fn view(cfg: &Config, i: &Instance, names: &doze_names::Peek) -> InstanceView {
         ..InstanceView::default()
     }
 }
+
+/// What doze.hcl writes of an instance, for the app (`status --json`, daemon up or down): its run line, its port, its
+/// domains, what it needs (the file's order), and the file's own words where it refers to each (the Grid's tooltips).
+/// The loader is their one reader: the app reads no doze.hcl itself.
+#[derive(Debug, Clone, Default, serde::Serialize)]
+pub(crate) struct Written {
+    #[serde(skip_serializing_if = "String::is_empty")]
+    run: String,
+    #[serde(skip_serializing_if = "is_zero")]
+    port: u16,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    domains: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    needs: Vec<String>,
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    refs: doze_config::quotes::Quotes,
+}
+
+fn is_zero(p: &u16) -> bool {
+    *p == 0
+}
+
+/// Each declared instance's [`Written`], by name.
+pub(crate) fn written(cfg: &Config) -> std::collections::BTreeMap<String, Written> {
+    cfg.instances
+        .iter()
+        .map(|i| {
+            let run = match &i.spec {
+                doze_config::Spec::Command(c) => c.run.clone(),
+                _ => String::new(),
+            };
+            let w = Written {
+                run,
+                port: i.port,
+                domains: i.domains.clone(),
+                needs: i.deps.iter().map(|d| d.name.clone()).collect(),
+                refs: i.quotes.clone(),
+            };
+            (i.name.clone(), w)
+        })
+        .collect()
+}

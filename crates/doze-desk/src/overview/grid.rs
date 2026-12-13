@@ -11,7 +11,7 @@ use doze_display as words;
 use serde::Serialize;
 
 use super::and_list;
-use super::refs::Refs;
+use super::shape::Refs;
 
 /// The modules an app consumes events from; the Grid says what it cannot show for them yet.
 const EVENT_ENGINES: [&str; 6] = ["kafka", "redpanda", "nats", "rabbitmq", "sqs", "pulsar"];
@@ -185,12 +185,14 @@ fn map_order(ins: &[Pair<'_>]) -> Vec<String> {
         .collect()
 }
 
-/// An instance as the Map lays it out.
-pub(crate) fn map_instance(v: &InstanceView) -> doze_map::Instance {
+/// An instance as the Map lays it out (the app's Map and the Grid's order both): what it calls and uses (`needs`), the
+/// language from its command line, and a task that is running or failed drawn as a card of its own.
+pub fn map_instance(v: &InstanceView) -> doze_map::Instance {
     let kind = match v.kind.as_str() {
         "app" => doze_map::Kind::App,
         "task" => doze_map::Kind::Task,
         "service" => doze_map::Kind::Service,
+        "container" => doze_map::Kind::Container,
         _ => doze_map::Kind::Module,
     };
     let mut i = doze_map::Instance::new(&v.name, kind, &[]);

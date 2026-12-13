@@ -63,6 +63,7 @@ impl<'a> Loader<'a, '_> {
         let mut order: Vec<String> = Vec::new();
         let mut cond: BTreeMap<String, Condition> = BTreeMap::new();
         let mut refs = Vec::new();
+        let mut quotes = crate::quotes::Quotes::new();
         let mut edge = |name: &str, order: &mut Vec<String>| {
             if name != me && !cond.contains_key(name) {
                 order.push(name.to_owned());
@@ -79,12 +80,14 @@ impl<'a> Loader<'a, '_> {
             }
             portless_url(files, cfg, &file, &r, &t)?;
             edge(&r.name, &mut order);
+            crate::quotes::reference(&mut quotes, files, &file, &t, &r);
             refs.push(r);
         }
         let mut after = Vec::new();
         let mut waits = BTreeMap::new();
         if let Some(a) = &p.after {
             (after, waits) = parse_after(files, a, known)?;
+            crate::quotes::after(&mut quotes, a, &after);
             for r in &after {
                 edge(&r.name, &mut order);
             }
@@ -98,6 +101,7 @@ impl<'a> Loader<'a, '_> {
         };
         inst.refs = refs;
         inst.after = after;
+        inst.quotes = quotes;
         inst.deps = order
             .into_iter()
             .map(|n| Dependency {

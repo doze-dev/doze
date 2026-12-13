@@ -17,7 +17,7 @@ mod common;
 use common::{Home, epoch, following, until};
 use doze_control::Topic;
 use doze_desk::library::{Hints, library};
-use doze_desk::overview::{Shape, home, refs_in, scan, stopped_home};
+use doze_desk::overview::{Shape, home, stopped_home};
 use doze_desk::{Hub, StackView};
 use serde_json::{Map, Value};
 use std::path::Path;
@@ -171,6 +171,12 @@ fn crash_home_is_gos() {
     );
 }
 
+/// The Grid's quotes for Market: the loader's, as `doze --json status` gives them (the CLI's `written_fixtures` test holds
+/// this file to what the CLI prints for `go/hcl/market.hcl`).
+fn market_refs() -> doze_desk::overview::Refs {
+    Shape::read(Some(&testdata("cli/market-status.json"))).refs()
+}
+
 #[test]
 fn market_grid_is_gos() {
     let Some((_h, _d, hub, key)) = following("market") else {
@@ -178,7 +184,7 @@ fn market_grid_is_gos() {
     };
     let st = hub.stack(&key).unwrap();
     let mut g = home(&st, epoch()).grid;
-    g.refer(&scan(&testdata("go/hcl/market.hcl")).refs);
+    g.refer(&market_refs());
     check(&g, &json("go/view/market-grid.json", ""), &[]);
     // Go's own assertions on the board.
     let rows: Vec<&str> = g.rows.iter().map(|r| r.name.as_str()).collect();
@@ -208,10 +214,8 @@ fn market_home_as_go_served_it() {
         return;
     };
     let st = until(&hub, &key, "described", |s| !s.dir.is_empty());
-    let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join("doze.hcl"), testdata("go/hcl/market.hcl")).unwrap();
     let mut h = home(&st, epoch());
-    h.grid.refer(&refs_in(dir.path()).unwrap());
+    h.grid.refer(&market_refs());
     // The served page's figures are the meters' last second; without stats watched, the strip is the snapshot's.
     check(
         &h.grid,
@@ -264,7 +268,7 @@ fn a_stopped_stack_as_go_served_it() {
     let hub = Hub::new(home.options());
     hub.refresh();
     let st = hub.stacks().into_iter().find(|s| s.name == "acme").unwrap();
-    let shape = Shape::read(Path::new(&st.dir), Some(&testdata("cli/acme-status.json")));
+    let shape = Shape::read(Some(&testdata("cli/acme-status.json")));
     let h = stopped_home(&st, &shape, epoch());
     check(
         &h,
@@ -282,8 +286,7 @@ fn the_library_as_go_served_it() {
     hub.refresh();
     let stacks = until_two(&hub);
     let shapes = |st: &StackView| {
-        (!st.running)
-            .then(|| Shape::read(Path::new(&st.dir), Some(&testdata("cli/acme-status.json"))))
+        (!st.running).then(|| Shape::read(Some(&testdata("cli/acme-status.json"))))
     };
     let lib = library(&stacks, &shapes, Hints::default(), epoch());
     // The https pill's readiness and the machine line are the service's (they ask the machine); `when` of a running

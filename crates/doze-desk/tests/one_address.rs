@@ -177,8 +177,7 @@ fn a_stopped_stack_shows_what_doze_status_made() {
     let json = r#"{"data":{"services":[
         {"name":"api","group":"app","enabled":true,"endpoint":"api.shop.doze","domain":"api.shop.doze","address":"api.shop.doze:8080","openUrl":"http://api.shop.doze"},
         {"name":"pg","group":"container","enabled":true,"endpoint":"127.0.0.1:5432","domain":"pg.shop.doze","address":"pg.shop.doze:5432"}]}}"#;
-    let dir = tempfile::tempdir().unwrap();
-    let shape = Shape::read(dir.path(), Some(json));
+    let shape = Shape::read(Some(json));
     let h = stopped_home(&stack(Vec::new(), false), &shape, SystemTime::now());
     let rows: Vec<(&str, &str)> = h
         .groups

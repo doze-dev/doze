@@ -37,6 +37,7 @@ json:
 |         "group": "module",
 |         "memBytes": 0,
 |         "name": "db",
+|         "port": 5432,
 |         "state": "reaped",
 |         "version": "16",
 |         "word": "asleep"
@@ -51,6 +52,7 @@ json:
 |         "group": "module",
 |         "memBytes": 0,
 |         "name": "cache",
+|         "port": 6379,
 |         "state": "reaped",
 |         "version": "9",
 |         "word": "asleep"
@@ -65,6 +67,7 @@ json:
 |         "group": "module",
 |         "memBytes": 0,
 |         "name": "events",
+|         "port": 9092,
 |         "state": "reaped",
 |         "version": "4",
 |         "word": "asleep"
@@ -82,7 +85,15 @@ json:
 |         "group": "app",
 |         "memBytes": 0,
 |         "name": "api",
+|         "needs": [
+|           "db"
+|         ],
 |         "openUrl": "http://127.0.0.1:8080",
+|         "port": 8080,
+|         "refs": {
+|           "db": "env = { DATABASE_URL = module.db.url }"
+|         },
+|         "run": "go run ./cmd/api",
 |         "state": "reaped",
 |         "version": "builtin",
 |         "word": "asleep"
@@ -98,6 +109,13 @@ json:
 |         "group": "app",
 |         "memBytes": 0,
 |         "name": "worker",
+|         "needs": [
+|           "events"
+|         ],
+|         "refs": {
+|           "events": "env = { KAFKA = module.events.address }"
+|         },
+|         "run": "go run ./cmd/worker",
 |         "state": "reaped",
 |         "version": "builtin",
 |         "word": "asleep"
@@ -113,6 +131,8 @@ json:
 |         "memBytes": 0,
 |         "name": "web",
 |         "openUrl": "http://127.0.0.1:8090",
+|         "port": 8090,
+|         "run": "go run ./cmd/web",
 |         "state": "reaped",
 |         "version": "builtin",
 |         "word": "asleep"

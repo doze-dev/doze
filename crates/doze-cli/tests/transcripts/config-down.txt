@@ -49,6 +49,8 @@ json:
 |         "memBytes": 0,
 |         "name": "api",
 |         "openUrl": "http://127.0.0.1:8080",
+|         "port": 8080,
+|         "run": "x",
 |         "state": "reaped",
 |         "version": "builtin",
 |         "word": "asleep"
