@@ -323,6 +323,3 @@ pub(crate) fn zone_owner(m: &BTreeMap<String, Entry>, host: &str) -> Option<(Ent
 #[cfg(test)]
 #[path = "registry_tests.rs"]
 pub(crate) mod tests;
-#[cfg(test)]
-#[path = "registry_tests_more.rs"]
-mod tests_more;

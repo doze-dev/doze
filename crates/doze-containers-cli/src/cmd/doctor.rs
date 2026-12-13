@@ -65,7 +65,7 @@ pub(crate) fn rows(x: &Run<'_, '_>) -> Vec<Check> {
         x.inv,
     )];
     if cfg!(target_os = "macos")
-        && let Some(row) = super::mac_back::job_row(x)
+        && let Some(row) = super::mac::job_row(x)
     {
         out.push(row);
     }
