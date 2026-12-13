@@ -12,7 +12,7 @@ use crate::ca::Ca;
 use std::path::Path;
 
 pub(crate) const SYSTEM_KEYCHAIN: &str = "/Library/Keychains/System.keychain";
-pub(crate) const RESOLVER_DIR: &str = "/etc/resolver";
+pub(crate) const RESOLVER_DIR: &str = crate::MAC_RESOLVER_DIR;
 /// Has configd read /etc/resolver again now: a notify of a key its IPMonitor watches (`State:/Network/PrivateDNS`)
 /// sets its dnsinfo-changed flag, and it re-reads the folder's files. configd is meant to see the folder change by
 /// itself (an FSEvents stream, `dns-configuration.c`), but that stream can die (seen on the owner's Mac, configd up 50

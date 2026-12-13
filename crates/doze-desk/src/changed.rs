@@ -32,8 +32,15 @@ impl Parts {
 
     /// The containers engine: its state, its containers, images, volumes and notices (on [`Changed::key`] `None`).
     pub const ENGINE: Parts = Parts(1 << 8);
+    /// Names' machine state changed on disk (the names or routes file, the authority, the resolver folder): what
+    /// doctor says may have moved (on [`Changed::key`] `None`; `hub::machine`).
+    pub const MACHINE: Parts = Parts(1 << 9);
+    /// Where docker points changed on disk (its config, its contexts, the default socket).
+    pub const DOCKER: Parts = Parts(1 << 10);
+    /// The update check wrote what it found.
+    pub const NEWEST: Parts = Parts(1 << 11);
 
-    const NAMES: [(Parts, &'static str); 9] = [
+    const NAMES: [(Parts, &'static str); 12] = [
         (Parts::LIST, "list"),
         (Parts::META, "meta"),
         (Parts::CONN, "conn"),
@@ -43,6 +50,9 @@ impl Parts {
         (Parts::LOGS, "logs"),
         (Parts::CONSOLE, "console"),
         (Parts::ENGINE, "engine"),
+        (Parts::MACHINE, "machine"),
+        (Parts::DOCKER, "docker"),
+        (Parts::NEWEST, "newest"),
     ];
 
     /// Both sets of flags (`|`, in a `const`).

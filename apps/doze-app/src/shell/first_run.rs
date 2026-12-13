@@ -59,7 +59,7 @@ impl Root {
             // itself.
             Act::Again => {
                 self.status.first = Some(First::look());
-                self.status.docker_at = None;
+                self.status.docker_asked = false;
                 self.status_tick(cx);
             }
             Act::ShowHow => self.show_containers("engine", "", window, cx),

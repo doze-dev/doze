@@ -35,9 +35,25 @@ pub(crate) fn install_hint_here(x: &Run<'_, '_>) -> String {
 
 /// Docker's configuration directory: `DOCKER_CONFIG`, else `~/.docker`.
 pub(crate) fn config_dir(x: &Run<'_, '_>) -> Option<PathBuf> {
-    x.io.var("DOCKER_CONFIG")
+    config_dir_of(&|name| x.io.var(name))
+}
+
+/// [`config_dir`], from an environment.
+pub(crate) fn config_dir_of(var: &dyn Fn(&str) -> Option<String>) -> Option<PathBuf> {
+    var("DOCKER_CONFIG")
         .map(PathBuf::from)
-        .or_else(|| x.io.var("HOME").map(|h| Path::new(&h).join(".docker")))
+        .or_else(|| var("HOME").map(|h| Path::new(&h).join(".docker")))
+}
+
+/// What a change to where docker points touches: its config file (the current context), its contexts' folder, and
+/// the default socket. Files and folders, for a watcher (the app's status line).
+pub(crate) fn spots(var: &dyn Fn(&str) -> Option<String>) -> Vec<PathBuf> {
+    let mut out = vec![PathBuf::from(DEFAULT_SOCKET)];
+    if let Some(config) = config_dir_of(var) {
+        out.push(config.join("config.json"));
+        out.push(config.join("contexts").join("meta"));
+    }
+    out
 }
 
 /// Where Docker keeps a context's metadata: `contexts/meta/<sha256 of its name>/meta.json`.

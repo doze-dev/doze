@@ -277,6 +277,13 @@ pub fn docker_side(
     })
 }
 
+/// Where a change to where docker points is made (`DOCKER_CONFIG` or `~/.docker`'s config file and contexts, the
+/// default socket), from the environment `var` reads: files and folders, for a watcher instead of a timer.
+#[must_use]
+pub fn docker_spots(var: &dyn Fn(&str) -> Option<String>) -> Vec<PathBuf> {
+    cmd::docker_spots(var)
+}
+
 /// Whether `default` took the machine's default Docker socket for the engine under `home` (its record of what was
 /// there is kept): what `default --undo` would give back. Reads one file.
 #[cfg(unix)]

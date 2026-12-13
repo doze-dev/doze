@@ -48,6 +48,11 @@ impl Source {
         let mut o = Options::new(home);
         o.policy = policy();
         o.engine = doze_desk::EngineSource::under(&o.home);
+        // The machine's files, watched: doctor, the status line's docker and About read again when theirs change.
+        o.spots = Some(doze_desk::Spots {
+            newest: vec![o.home.join(doze_cli::update::FILE)],
+            ..doze_desk::Spots::here(&o.home)
+        });
         Source {
             hub: Hub::start(o),
             first: None,

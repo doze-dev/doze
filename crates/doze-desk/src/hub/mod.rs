@@ -4,12 +4,14 @@
 mod acting;
 mod blocks;
 mod engine;
+mod machine;
 mod refresh;
 mod verbs;
 mod watch;
 
 pub use blocks::{BlockAsk, FormOutcome};
 pub use engine::EngineSource;
+pub use machine::Spots;
 pub use verbs::VERB_TIMEOUT;
 pub use watch::{ConsoleWatch, Watch};
 
@@ -48,6 +50,8 @@ pub struct Options {
     pub policy: Policy,
     /// Where the containers engine is heard from.
     pub engine: EngineSource,
+    /// The machine's files to watch ([`Spots`]): none for a test's or a fixture's hub.
+    pub spots: Option<Spots>,
 }
 
 impl fmt::Debug for Options {
@@ -73,6 +77,7 @@ impl Options {
             backoff: Backoff::default(),
             policy: Policy::default(),
             engine: EngineSource::Off,
+            spots: None,
         }
     }
 }
@@ -151,6 +156,9 @@ impl Hub {
             }),
         };
         engine::start(&hub.shared);
+        if let Some(spots) = hub.shared.o.spots.clone() {
+            machine::start(&hub.shared, spots);
+        }
         hub
     }
 
