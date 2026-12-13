@@ -4,7 +4,8 @@
 //! moves on, and says which doze to get when nothing is left.
 
 use super::index::{Index, Release};
-use std::cmp::Ordering;
+// The one order of versions and the one test of a release (doze_module_proto::version).
+use doze_module_proto::version;
 
 /// The doze asking.
 #[derive(Debug, Clone, Copy)]
@@ -32,33 +33,6 @@ pub enum Fit {
     Empty,
 }
 
-/// Numeric per dotted segment, text where a segment is not a number: 0.10.0 is newer than 0.9.1.
-pub fn compare_versions(a: &str, b: &str) -> Ordering {
-    let (mut x, mut y) = (a.split('.'), b.split('.'));
-    loop {
-        let o = match (x.next(), y.next()) {
-            (None, None) => return Ordering::Equal,
-            (Some(_), None) => Ordering::Greater,
-            (None, Some(_)) => Ordering::Less,
-            (Some(p), Some(q)) => match (p.parse::<u64>(), q.parse::<u64>()) {
-                (Ok(m), Ok(n)) => m.cmp(&n),
-                _ => p.cmp(q),
-            },
-        };
-        if o != Ordering::Equal {
-            return o;
-        }
-    }
-}
-
-/// A released doze's version: dotted numbers, with or without a leading `v`. A development build is not one.
-pub fn is_doze_version(v: &str) -> bool {
-    let v = v.strip_prefix('v').unwrap_or(v);
-    !v.is_empty()
-        && v.split('.')
-            .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
-}
-
 /// Whether a release runs every one of `majors` (a release with no list runs any).
 pub fn supports(r: &Release, majors: &[String]) -> bool {
     r.engines.is_empty() || majors.iter().all(|m| m.is_empty() || r.engines.contains(m))
@@ -69,10 +43,10 @@ pub fn newest_that_fits(idx: &Index, here: Here<'_>, majors: &[String]) -> Fit {
     if idx.releases.is_empty() {
         return Fit::Empty;
     }
-    let released = is_doze_version(here.doze);
+    let released = version::released(here.doze);
     let doze = here.doze.strip_prefix('v').unwrap_or(here.doze);
     let too_new =
-        |r: &Release| released && !r.doze.is_empty() && compare_versions(&r.doze, doze).is_gt();
+        |r: &Release| released && !r.doze.is_empty() && version::compare(&r.doze, doze).is_gt();
     let speaks = |r: &Release| r.protocol == here.protocol;
     let mut fits: Vec<&str> = idx
         .releases
@@ -80,7 +54,7 @@ pub fn newest_that_fits(idx: &Index, here: Here<'_>, majors: &[String]) -> Fit {
         .filter(|(_, r)| speaks(r) && supports(r, majors) && !too_new(r))
         .map(|(v, _)| v.as_str())
         .collect();
-    fits.sort_by(|a, b| compare_versions(b, a));
+    fits.sort_by(|a, b| version::compare(b, a));
     if let Some(head) = idx.stable().filter(|h| fits.contains(h)) {
         return Fit::Release(head.to_string());
     }
@@ -92,7 +66,7 @@ pub fn newest_that_fits(idx: &Index, here: Here<'_>, majors: &[String]) -> Fit {
         .values()
         .filter(|r| speaks(r) && supports(r, majors) && too_new(r))
         .map(|r| r.doze.as_str())
-        .min_by(|a, b| compare_versions(a, b));
+        .min_by(|a, b| version::compare(a, b));
     if let Some(need) = need {
         return Fit::NeedsDoze(need.to_string());
     }
@@ -100,7 +74,7 @@ pub fn newest_that_fits(idx: &Index, here: Here<'_>, majors: &[String]) -> Fit {
         .releases
         .iter()
         .filter(|(_, r)| speaks(r))
-        .max_by(|a, b| compare_versions(a.0, b.0));
+        .max_by(|a, b| version::compare(a.0, b.0));
     if let Some((v, r)) = latest {
         return Fit::Engines {
             latest: v.clone(),
@@ -187,7 +161,11 @@ mod tests {
             newest_that_fits(&old, here, &[]),
             Fit::Protocol { min: 1, max: 1 }
         );
-        assert_eq!(compare_versions("0.10.0", "0.9.9"), Ordering::Greater);
-        assert_eq!(compare_versions("1.2", "1.2.0"), Ordering::Less);
+        assert_eq!(
+            version::compare("0.10.0", "0.9.9"),
+            std::cmp::Ordering::Greater
+        );
+        // A missing part counts as 0, as everywhere doze compares versions.
+        assert_eq!(version::compare("1.2", "1.2.0"), std::cmp::Ordering::Equal);
     }
 }

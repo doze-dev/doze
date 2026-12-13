@@ -215,10 +215,10 @@ fn module(
 
 /// Go's `loadLock` warning: the lock was written by a newer doze (said with each resolve that reads it).
 fn newer_lock(path: &Path, l: &Lock, doze: &str) -> Option<String> {
-    use crate::registry::select::{compare_versions, is_doze_version};
+    use doze_module_proto::version;
     let this = doze.trim_start_matches('v');
     let wrote = l.doze.trim_start_matches('v');
-    (is_doze_version(this) && is_doze_version(wrote) && compare_versions(wrote, this).is_gt()).then(|| {
+    (version::released(this) && version::released(wrote) && version::compare(wrote, this).is_gt()).then(|| {
         let file = path.file_name().map_or_else(|| "doze.lock".into(), |f| f.to_string_lossy());
         format!("{file} was written by doze {wrote}, newer than this doze ({this}); if a module will not start, update doze")
     })

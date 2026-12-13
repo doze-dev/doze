@@ -106,7 +106,7 @@ pub fn parse_doctor(json: &str) -> Option<Doctor> {
     Some(Doctor { checks })
 }
 
-/// Whether doze's names are switched off here: doze-names' one answer.
+/// Whether doze's names are switched off here: doze-names' one rule (`DOZE_ZONE`, [`doze_names::disabled`]).
 #[must_use]
 pub fn zone_off() -> bool {
     doze_names::disabled()

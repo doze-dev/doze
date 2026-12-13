@@ -241,16 +241,28 @@ pub fn home() -> PathBuf {
 /// claims names and hands the root on, as the containers engine does into a container that asks to trust it. The
 /// authority itself is [`ca`] (feature `serve`), which writes the file there.
 pub fn ca_root_file(home: &std::path::Path) -> PathBuf {
-    home.join("ca").join("root.crt")
+    home.join(CA_DIR).join(ROOT_FILE)
 }
+
+/// The authority's folder under a doze home.
+pub const CA_DIR: &str = "ca";
+/// The root certificate's file in the authority's folder.
+pub const ROOT_FILE: &str = "root.crt";
 
 /// Whether the zone has been switched off with [`ENV_ZONE`].
 pub fn disabled() -> bool {
-    let v = std::env::var(ENV_ZONE).unwrap_or_default();
-    matches!(
-        v.trim().to_ascii_lowercase().as_str(),
-        "off" | "0" | "false" | "no"
-    )
+    disabled_by(std::env::var(ENV_ZONE).ok().as_deref())
+}
+
+/// Whether a [`ENV_ZONE`] value switches the zone off (`off`, `0`, `false`, `no`; Go `names.Disabled`): for a caller
+/// that was handed the environment rather than reading its own (doctor).
+pub fn disabled_by(value: Option<&str>) -> bool {
+    value.is_some_and(|v| {
+        matches!(
+            v.trim().to_ascii_lowercase().as_str(),
+            "off" | "0" | "false" | "no"
+        )
+    })
 }
 
 /// Where the resolver listens: [`ENV_RESOLVER`] if set; on Linux [`RESOLVER_IP`] (systemd-resolved will not take a

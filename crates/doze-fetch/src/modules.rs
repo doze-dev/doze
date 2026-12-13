@@ -15,6 +15,7 @@ use crate::registry::index::{self, Index, Release};
 use crate::registry::select::{self, Fit, Here};
 use crate::registry::source::Source;
 use crate::registry::{self, FetchError};
+use doze_module_proto::version;
 use std::path::{Path, PathBuf};
 
 /// The file beside a cached module build that names the protocol its verified release speaks.
@@ -117,9 +118,9 @@ impl Modules {
     fn pinned(&self, src: &Source, majors: &[String], pin: &Pin) -> Result<Resolved, String> {
         let key = src.to_string();
         let doze = self.doze.trim_start_matches('v');
-        if select::is_doze_version(&self.doze)
+        if version::released(&self.doze)
             && !pin.doze.is_empty()
-            && select::compare_versions(&pin.doze, doze).is_gt()
+            && version::compare(&pin.doze, doze).is_gt()
         {
             return Err(format!(
                 "module {key} {} (pinned in doze.lock) needs doze {} or newer; this doze is {doze}. Update doze (in the app: Settings › About); the lock was written by a newer doze",
@@ -362,7 +363,7 @@ impl Modules {
                     .is_ok_and(|p| p.trim() == self.protocol.to_string());
                 (speaks && crate::archive::has_files(&bin)).then_some((v, bin))
             })
-            .max_by(|a, b| select::compare_versions(&a.0, &b.0))
+            .max_by(|a, b| version::compare(&a.0, &b.0))
     }
 
     fn ready(

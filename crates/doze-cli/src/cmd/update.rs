@@ -206,13 +206,31 @@ impl Updated {
 
 /// The newest doze: the background check's answer if it is fresh, else the registry's release file now.
 fn newest(ctx: &mut Ctx<'_>) -> Result<Latest, Diagnostic> {
-    let state = update::load(&ctx.home);
-    if let Some(l) = state
-        .latest
-        .filter(|_| ctx.unix_now().saturating_sub(state.checked_at) < 86_400)
-    {
-        return Ok(l);
+    if let Some(l) = update::load(&ctx.home).fresh(ctx.unix_now()) {
+        return Ok(l.clone());
     }
+    check(ctx)
+}
+
+/// The one update check, behind `doze update`, its daily line and the app's About: the registry's release file, read
+/// now. What it found, or why it found nothing, is kept in the state file, where the app reads it.
+fn check(ctx: &mut Ctx<'_>) -> Result<Latest, Diagnostic> {
+    let got = read(ctx);
+    let mut state = update::load(&ctx.home);
+    state.attempted_at = ctx.unix_now();
+    match &got {
+        Ok(l) => {
+            state.checked_at = ctx.unix_now();
+            state.latest = Some(l.clone());
+            state.failed = None;
+        }
+        Err(d) => state.failed = Some(d.message.clone()),
+    }
+    let _ = update::save(&ctx.home, &state);
+    got
+}
+
+fn read(ctx: &mut Ctx<'_>) -> Result<Latest, Diagnostic> {
     let got = ctx.registry.get(latest::PATH).map_err(|e| match e {
         FetchError::Missing { from } => Diagnostic::new(
             ids::LATEST_UNKNOWN,
@@ -234,24 +252,13 @@ fn newest(ctx: &mut Ctx<'_>) -> Result<Latest, Diagnostic> {
         )
         .fix("do not work around this: report it with doze bug")
     })?;
-    remember(ctx, &l);
     Ok(l)
 }
 
-fn remember(ctx: &Ctx<'_>, l: &Latest) {
-    let mut state = update::load(&ctx.home);
-    state.checked_at = ctx.unix_now();
-    state.latest = Some(l.clone());
-    let _ = update::save(&ctx.home, &state);
-}
-
-/// The detached check: silent, bounded by the budget, and only ever writes the doze home.
+/// The detached check (and the app's Check now): silent, bounded by the budget, and only ever writes the doze home.
 pub(crate) fn refresh(ctx: &mut Ctx<'_>, r: &Refresh) -> Outcome {
-    if r.latest
-        && let Ok(got) = ctx.registry.get(latest::PATH)
-        && let Ok(l) = latest::parse(&String::from_utf8_lossy(&got.body), &ctx.registry.key)
-    {
-        remember(ctx, &l);
+    if r.latest {
+        let _ = check(ctx);
     }
     for m in &r.modules {
         if let Some(src) = Source::parse(m) {
