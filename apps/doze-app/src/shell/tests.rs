@@ -190,7 +190,7 @@ fn needs_you_restart_on_a_crashing_api_restarts_it(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn library_space_on_a_stopped_stack_looks_before_up(cx: &mut TestAppContext) {
+fn up_on_a_stopped_stack_looks_before_it_runs(cx: &mut TestAppContext) {
     let (_src, root, vcx) = window(cx, "shop");
     // acme starts api on 3000: something else holds it (this test, or whatever already does), so the checks stop.
     let _held = std::net::TcpListener::bind(("127.0.0.1", 3000)).ok();
@@ -206,11 +206,13 @@ fn library_space_on_a_stopped_stack_looks_before_up(cx: &mut TestAppContext) {
             .key
             .clone()
     });
+    // Home has no switch (direction A): Up is asked as ⌘K and the stack's page ask it.
     vcx.update(|_, cx| {
         let l = root.read(cx).library.clone();
-        l.update(cx, |l, cx| l.select(&acme, cx));
+        l.update(cx, |l, cx| {
+            l.act(&acme, doze_desk::act::StackAction::UpLast, cx)
+        });
     });
-    vcx.simulate_keystrokes("space");
     let start = Instant::now();
     while over(&root, vcx) != "preflight" {
         assert!(

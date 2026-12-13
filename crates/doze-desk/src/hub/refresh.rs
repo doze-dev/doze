@@ -99,8 +99,11 @@ pub(super) fn wanted(inner: &Inner, key: &StackKey) -> Wanted {
             .copied()
             .unwrap_or(0)
     };
+    let glances = inner.glances.get(key).copied().unwrap_or(0);
     Wanted {
-        stats: !inner.hidden && n(Topic::Stats) > 0,
+        stats: !inner.hidden && (n(Topic::Stats) > 0 || glances > 0),
+        // A page's meters come every second; Home's glance alone asks for one reading every GLANCE_EVERY.
+        stats_every: (n(Topic::Stats) == 0).then_some(super::GLANCE_EVERY),
         // Logs keep coming while hidden: the pages read the hub's ring (Go fetched its window again), so a line said
         // meanwhile must be in it.
         logs: n(Topic::Logs) > 0,
@@ -110,4 +113,36 @@ pub(super) fn wanted(inner: &Inner, key: &StackKey) -> Wanted {
 
 fn same_keys(a: &BTreeMap<StackKey, Project>, b: &BTreeMap<StackKey, Project>) -> bool {
     a.len() == b.len() && a.keys().zip(b.keys()).all(|(x, y)| x == y)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Inner, wanted};
+    use doze_control::Topic;
+    use doze_projects::StackKey;
+
+    /// A glance alone streams stats at its slower rate; a page's watch takes them to every second; a hidden window
+    /// streams none.
+    #[test]
+    fn a_glance_asks_for_slower_stats_and_a_page_wins() {
+        let k = StackKey::new("/h/projects/shop");
+        let mut inner = Inner::default();
+        let w = wanted(&inner, &k);
+        assert!(!w.stats);
+        inner.glances.insert(k.clone(), 1);
+        let w = wanted(&inner, &k);
+        assert_eq!(
+            (w.stats, w.stats_every),
+            (true, Some(super::super::GLANCE_EVERY))
+        );
+        inner
+            .wants
+            .entry(k.clone())
+            .or_default()
+            .insert(Topic::Stats, 1);
+        let w = wanted(&inner, &k);
+        assert_eq!((w.stats, w.stats_every), (true, None));
+        inner.hidden = true;
+        assert!(!wanted(&inner, &k).stats);
+    }
 }

@@ -74,15 +74,6 @@ impl Density {
         }
     }
 
-    /// A Library row's padding above and below.
-    pub(crate) fn pad(self) -> f32 {
-        match self {
-            Density::Compact => 4.0,
-            Density::Cosy => 8.0,
-            Density::Roomy => 12.0,
-        }
-    }
-
     /// Its word, for prefs and the picker's label.
     pub(crate) fn word(self) -> &'static str {
         match self {

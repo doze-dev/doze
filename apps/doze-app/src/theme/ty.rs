@@ -39,6 +39,10 @@ pub(crate) const LG_UP: f32 = 18.;
 pub(crate) const XL: f32 = 20.;
 /// `--text-figure`: big numbers.
 pub(crate) const FIGURE: f32 = 22.;
+/// Home's tiles: their one figure.
+pub(crate) const STAT: f32 = 28.;
+/// Home's first run: the promise.
+pub(crate) const HERO: f32 = 34.;
 
 // ── line heights, px ──
 
@@ -53,6 +57,11 @@ pub(crate) const LH_19: f32 = 19.;
 pub(crate) const LH: f32 = 20.;
 pub(crate) const LH_21: f32 = 21.;
 pub(crate) const LH_26: f32 = 26.;
+/// Under Home's figures: the head's title (`FIGURE`), a tile's number (`STAT`), the first run's promise (`HERO`).
+pub(crate) const LH_24: f32 = 24.;
+pub(crate) const LH_30: f32 = 30.;
+pub(crate) const LH_34: f32 = 34.;
+pub(crate) const LH_40: f32 = 40.;
 /// A key chip's line is its glyph's size and this.
 pub(crate) const CHIP_LEAD: f32 = 5.;
 /// A one-line label set solid but for this (the minimap's names).

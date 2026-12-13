@@ -230,7 +230,18 @@ impl Root {
             checking,
             left,
             repairable: doze_os::privilege::admin_supported(),
-            containers: doze_desk::containers::items(&self.hub.engine(), self.hub.now_ms()),
+            containers: {
+                let engine = self.hub.engine();
+                let mut c = doze_desk::containers::items(&engine, self.hub.now_ms());
+                // As the status line: with no engine answering there is nothing to point docker at.
+                let docker = self
+                    .status
+                    .docker
+                    .as_ref()
+                    .filter(|_| engine.engine.is_some());
+                c.extend(docker.and_then(doze_desk::containers::docker_item));
+                c
+            },
         };
         self.build_items(stacks, failed, machine, now, cx);
     }
@@ -294,6 +305,7 @@ impl Root {
         crate::around::window_list(&self.attn.list, raw, stacks, &busy, now, cx);
         if changed || self.attn.alerts.len() != before {
             self.bell_follow(cx);
+            self.feed_home(cx);
             cx.notify();
         }
         if let Some(since) = self.attn.away_since.filter(|_| !stacks.is_empty()) {

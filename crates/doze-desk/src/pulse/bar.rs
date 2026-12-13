@@ -1,0 +1,157 @@
+//! The status bar at the foot of every page (direction A, option 1): Stacks, Containers, Names and docker, each a
+//! button that opens where that part is fixed, then Doze's own cost. A part's dot turns amber or red with the Needs
+//! you item about it, so the bar and Needs you never disagree.
+
+use doze_display::{Kind, Tone, awake_now};
+
+use crate::attention::{Attention, Item};
+use crate::containers::DOCKER_ITEM;
+use crate::containers::status::StatusLine;
+use crate::library::Check;
+use crate::view::StackView;
+
+/// Where a part opens.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Goes {
+    Home,
+    Containers,
+    /// Settings › Machine.
+    Machine,
+    /// Containers › Engine, whose Docker card points docker here.
+    Engine,
+}
+
+/// One part.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Seg {
+    pub label: &'static str,
+    pub value: String,
+    pub tone: Tone,
+    pub goes: Goes,
+}
+
+/// The bar.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Bar {
+    pub segs: Vec<Seg>,
+    /// `Doze 142 MB · 0.3% CPU`.
+    pub own: String,
+}
+
+/// The worst open item `of` picks: red, amber, or nothing.
+fn worst(a: &Attention, of: impl Fn(&Item) -> bool) -> Option<Tone> {
+    let open = a.items.iter().filter(|i| !i.fixed && of(i));
+    let mut tone = None;
+    for i in open {
+        if i.red {
+            return Some(Tone::Bad);
+        }
+        tone = Some(Tone::Warn);
+    }
+    tone
+}
+
+fn is_stack(i: &Item) -> bool {
+    !i.key.is_empty() && i.key != crate::containers::KEY
+}
+
+fn is_machine(i: &Item) -> bool {
+    i.key.is_empty()
+}
+
+fn stacks_seg(stacks: &[StackView], a: &Attention) -> Seg {
+    let up: Vec<&StackView> = stacks.iter().filter(|s| s.running).collect();
+    let awake: usize = up
+        .iter()
+        .map(|s| {
+            s.words()
+                .instances
+                .iter()
+                .filter(|i| i.kind != Kind::Task && awake_now(i))
+                .count()
+        })
+        .sum();
+    let value = match (stacks.len(), up.len()) {
+        (0, _) => "none yet".to_owned(),
+        (_, 0) => "none up".to_owned(),
+        (_, u) => format!("{u} up · {awake} awake"),
+    };
+    let calm = if up.is_empty() { Tone::Dim } else { Tone::Good };
+    Seg {
+        label: "Stacks",
+        value,
+        tone: worst(a, is_stack).unwrap_or(calm),
+        goes: Goes::Home,
+    }
+}
+
+fn containers_seg(line: &StatusLine, a: &Attention) -> Seg {
+    let engine = line.engine.as_ref();
+    let value = match (line.running.is_empty(), engine) {
+        (_, None) => "looking…".to_owned(),
+        (true, Some((_, e))) => e.clone(),
+        (false, Some((_, e))) => format!("{} · {e}", line.running),
+    };
+    let calm = match engine.map(|e| e.0) {
+        Some("g") => Tone::Good,
+        Some("r") => Tone::Bad,
+        Some("y") => Tone::Warn,
+        Some("b") => Tone::Cool,
+        _ => Tone::Dim,
+    };
+    Seg {
+        label: "Containers",
+        value,
+        tone: worst(a, |i| {
+            i.key == crate::containers::KEY && i.id != DOCKER_ITEM
+        })
+        .unwrap_or(calm),
+        goes: Goes::Containers,
+    }
+}
+
+fn names_seg(checks: &[Check], a: &Attention) -> Seg {
+    let ours: Vec<&Check> = checks.iter().filter(|c| c.section == "names").collect();
+    let wrong = ours.iter().filter(|c| !c.ok || c.attention).count();
+    let (value, calm) = if ours.is_empty() {
+        ("checking…".to_owned(), Tone::Dim)
+    } else if ours.iter().any(|c| c.off) {
+        ("switched off".to_owned(), Tone::Dim)
+    } else if wrong == 0 {
+        ("in place".to_owned(), Tone::Good)
+    } else {
+        (format!("{wrong} to fix"), Tone::Warn)
+    };
+    Seg {
+        label: "Names",
+        value,
+        tone: worst(a, is_machine).unwrap_or(calm),
+        goes: Goes::Machine,
+    }
+}
+
+/// The bar, from the stacks, the status line's words, the machine's checks and Needs you.
+#[must_use]
+pub fn bar(stacks: &[StackView], line: &StatusLine, checks: &[Check], a: &Attention) -> Bar {
+    let mut segs = vec![
+        stacks_seg(stacks, a),
+        containers_seg(line, a),
+        names_seg(checks, a),
+    ];
+    if let Some(d) = &line.docker {
+        segs.push(Seg {
+            label: "docker",
+            value: d.text.strip_prefix("docker ").unwrap_or(&d.text).to_owned(),
+            tone: worst(a, |i| i.id == DOCKER_ITEM).unwrap_or(if d.calm {
+                Tone::Good
+            } else {
+                Tone::Warn
+            }),
+            goes: Goes::Engine,
+        });
+    }
+    Bar {
+        segs,
+        own: line.own.clone(),
+    }
+}

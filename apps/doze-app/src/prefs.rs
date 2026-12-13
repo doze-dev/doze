@@ -183,12 +183,6 @@ pub(crate) fn hints() -> (bool, bool) {
     (b("dismissed"), b("connected"))
 }
 
-/// The first-run checklist is due: this run has a home (a shot or a bench has none) and it was never put away
-/// (`hints.first_run`).
-pub(crate) fn first_run_due() -> bool {
-    once_due("first_run")
-}
-
 /// A once-only thing is due: this run has a home (a shot or a bench has none) and `hints.<key>` was never noted
 /// (the adoption notice, the default-Docker question).
 pub(crate) fn once_due(key: &str) -> bool {

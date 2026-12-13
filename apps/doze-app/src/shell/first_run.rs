@@ -9,7 +9,7 @@ use doze_desk::containers::first_run::{self, Seen, Step};
 use gpui::{Context, Window};
 
 use super::Root;
-use crate::library::first::Act;
+use crate::library::empty::Act;
 
 /// The checklist while it shows.
 #[derive(Debug, Default)]
@@ -48,7 +48,7 @@ impl Root {
         f.steps.clone_from(&steps);
         self.library.update(cx, |l, cx| {
             l.first = steps;
-            cx.notify();
+            l.refresh(cx);
         });
     }
 
@@ -63,13 +63,10 @@ impl Root {
                 self.status_tick(cx);
             }
             Act::ShowHow => self.show_containers("engine", "", window, cx),
-            Act::Away => {
-                crate::prefs::save_hint("first_run");
-                self.status.first = None;
-                self.library.update(cx, |l, cx| {
-                    l.first.clear();
-                    cx.notify();
-                });
+            // The one-password setup, as Needs you's machine fix runs it.
+            Act::SetUp => window.dispatch_action(Box::new(crate::actions::RepairMachine), cx),
+            Act::Details => {
+                self.open_settings(Some(crate::settings::Section::Machine), false, window, cx)
             }
         }
     }

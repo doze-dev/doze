@@ -43,8 +43,9 @@ pub use ask::{Ask, KEY};
 pub use doze_containers_client::uninstalled::{Uninstalled, read as uninstalled};
 /// The command the day-one card offers to copy.
 pub use doze_containers_view::home::FIRST_COMMAND;
+pub(crate) use home::engine_bytes;
 pub use home::{EngineLine, Section, fill, made_of};
-pub use needs::items;
+pub use needs::{DOCKER_ITEM, docker_item, items};
 pub use state::{EngineState, Reach};
 pub use tab::{
     ContainerPage, EnginePage, ImagesPage, ListGroup, ListPage, Pane, SideItem, container_page,

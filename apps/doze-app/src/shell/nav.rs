@@ -137,6 +137,8 @@ impl Root {
         self.moved(&screen);
         self.retitle(&screen, window, cx);
         self.screen = screen;
+        let home = self.screen == Screen::Library;
+        self.library.update(cx, |l, cx| l.set_shown(home, cx));
         self.refresh_tabs(cx);
         self.keep_time(cx);
         self.chrome(cx);

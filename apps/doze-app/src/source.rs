@@ -44,10 +44,17 @@ pub(crate) fn policy() -> Policy {
 
 impl Source {
     /// Every stack under the doze home.
-    pub(crate) fn live(home: PathBuf) -> Source {
+    pub(crate) fn live(
+        home: PathBuf,
+        engine: Option<doze_desk::containers::EngineState>,
+    ) -> Source {
         let mut o = Options::new(home);
         o.policy = policy();
-        o.engine = doze_desk::EngineSource::under(&o.home);
+        o.engine = match engine {
+            // A shot's engine by fixture over real stacks: the engine is the one part a throwaway home cannot run.
+            Some(state) => doze_desk::EngineSource::Fixed(Box::new(state)),
+            None => doze_desk::EngineSource::under(&o.home),
+        };
         // The machine's files, watched: doctor, the status line's docker and About read again when theirs change.
         o.spots = Some(doze_desk::Spots {
             newest: vec![o.home.join(doze_cli::update::FILE)],

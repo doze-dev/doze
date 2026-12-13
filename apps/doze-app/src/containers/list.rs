@@ -219,19 +219,6 @@ fn row(
 /// The address column, as wide as the longest address shown so that none is cut: an address is what a person
 /// copies, so the image's column gives way instead. A monospace cell's advance at its size is 0.6 em; the bounds keep
 /// a page of short `localhost:` ports from squeezing the column and a freak name from taking the row.
-/// A column as wide as the longest of `texts` at `size`, for a face whose advance averages `em` of it, within
-/// `lo..=hi`: Home's container rows size their name and "part of" to what they hold.
-pub(crate) fn column_width<'a>(
-    texts: impl Iterator<Item = &'a str>,
-    (size, em): (f32, f32),
-    (lo, hi): (f32, f32),
-) -> f32 {
-    let longest = texts.map(|s| s.chars().count()).max().unwrap_or(0);
-    #[allow(clippy::cast_precision_loss)] // WHY: a character count, far under 2^24
-    let w = longest as f32 * size * em + 6.;
-    w.clamp(lo, hi)
-}
-
 pub(crate) fn address_width<'a>(rows: impl Iterator<Item = &'a Row>) -> f32 {
     let longest = rows.map(|r| r.address.chars().count()).max().unwrap_or(0);
     #[allow(clippy::cast_precision_loss)] // WHY: a character count, far under 2^24

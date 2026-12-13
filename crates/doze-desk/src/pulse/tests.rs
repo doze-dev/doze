@@ -1,0 +1,426 @@
+//! Home's words, state by state: the empty Homes, the head calm and called, the day's wakes and where the kept
+//! events stop, what sleep keeps free only when measured, the containers tile per engine state, the bar's dots
+//! following Needs you, docker pointing elsewhere, a failure quoting its own line, and the first run's checklist.
+#![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+
+use super::*;
+use crate::attention::{Attention, Item};
+use crate::conn::Conn;
+use crate::containers::first_run::{State, Step};
+use crate::containers::status::{DockerSaid, Own, StatusLine};
+use crate::containers::{EngineState, Reach};
+use crate::events::EVENTS_KEPT;
+use crate::library::Check;
+use doze_control::{Event, InstanceView, StatView, Timestamp};
+use doze_display::Tone;
+use doze_projects::StackKey;
+use serde_json::json;
+use std::sync::Arc;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+/// 2026-11-06 14:00 UTC.
+fn t0() -> SystemTime {
+    UNIX_EPOCH + Duration::from_secs(1_793_973_600)
+}
+
+fn at(mins_before: u64) -> SystemTime {
+    t0() - Duration::from_secs(mins_before * 60)
+}
+
+fn stack(name: &str, insts: serde_json::Value) -> StackView {
+    let mut st = StackView::new(StackKey::new(format!("/h/projects/{name}")));
+    (st.name, st.dir, st.running) = (name.into(), format!("/code/{name}"), true);
+    st.link.conn = Conn::Live;
+    st.instances = Arc::new(serde_json::from_value::<Vec<InstanceView>>(insts).unwrap());
+    st
+}
+
+fn ev(t: SystemTime, kind: &str, inst: &str, cause: &str, took_ms: i64) -> Event {
+    serde_json::from_value(json!({
+        "seq": 1, "time": Timestamp::from_system_time(t), "kind": kind, "instance": inst,
+        "cause": {"kind": cause}, "took": took_ms * 1_000_000,
+    }))
+    .unwrap()
+}
+
+fn market() -> StackView {
+    let mut st = stack(
+        "market",
+        json!([
+            {"name": "catalog", "kind": "app", "state": "active", "ram": 40_000_000, "cpu": 1.5, "conns": 2},
+            {"name": "db", "kind": "module", "state": "reaped"},
+            {"name": "seed", "kind": "task", "state": "reaped"},
+        ]),
+    );
+    st.events = Arc::new(vec![
+        ev(at(30), "wake", "db", "connection", 0),
+        ev(at(30), "ready", "db", "", 41),
+        ev(at(20), "sleep", "db", "idle", 0),
+        ev(at(3), "wake", "catalog", "connection", 0),
+        ev(at(2), "ready", "catalog", "", 38),
+        ev(at(1), "ready", "seed", "", 900),
+    ]);
+    st
+}
+
+#[test]
+fn which_empty_home() {
+    use empty::{Empty, empty};
+    let table = [
+        ((0, 0, 0), Some(Empty::FirstRun)),
+        ((0, 0, 3), Some(Empty::ContainersOnly)),
+        ((2, 0, 0), Some(Empty::AllStopped)),
+        ((2, 0, 4), Some(Empty::AllStopped)),
+        ((2, 1, 0), None),
+    ];
+    for ((s, u, c), want) in table {
+        assert_eq!(empty(s, u, c), want, "{s} stacks, {u} up, {c} containers");
+    }
+}
+
+#[test]
+fn the_calm_head_counts_services_and_says_the_last_wake() {
+    let st = market();
+    let day = wakes::day(std::slice::from_ref(&st), t0(), Zone::UTC);
+    let h = head::head(&Attention::default(), &[st], day.last.as_ref(), t0());
+    assert!(!h.needs);
+    assert_eq!(h.title, "All quiet. 1 stack up, 1 of 2 services awake.");
+    assert_eq!(
+        h.line,
+        "Nothing needs you. Last wake 2m ago: catalog, in 38 ms, for a connection."
+    );
+    let mut stopped = market();
+    stopped.running = false;
+    let h = head::head(&Attention::default(), &[stopped], None, t0());
+    assert_eq!(
+        (h.title.as_str(), h.line.as_str()),
+        ("All quiet. 1 stack, none up.", "Nothing needs you.")
+    );
+}
+
+#[test]
+fn the_called_head_counts_open_items_and_names_them() {
+    let item = |title: &str, stack: &str, inst: &str, fixed| Item {
+        title: title.into(),
+        stack: stack.into(),
+        instance: inst.into(),
+        fixed,
+        ..Item::default()
+    };
+    let a = Attention {
+        items: vec![
+            item("search keeps crashing", "market", "search", false),
+            item("docker points at Colima, not Doze", "", "", false),
+            item("api keeps crashing", "shop", "api", true),
+        ],
+        ..Attention::default()
+    };
+    let h = head::head(&a, &[], None, t0());
+    assert!(h.needs);
+    assert_eq!(h.title, "2 things need you. The rest is fine.");
+    assert_eq!(
+        h.line,
+        "search keeps crashing in market and docker points at Colima, not Doze."
+    );
+}
+
+#[test]
+fn wakes_today_skip_tasks_and_say_since_when_the_kept_events_stop() {
+    let st = market();
+    let d = wakes::day(std::slice::from_ref(&st), t0(), Zone::UTC);
+    assert_eq!((d.count, d.whole), (2, true), "a task's run is not a wake");
+    assert_eq!(d.median, Some(Duration::from_millis(38)));
+    assert_eq!(d.bars.len(), 15, "00:00 to the 14:00 hour");
+    assert_eq!(d.bars[13], 2);
+    let w = tiles::woken(&d, Zone::UTC, true);
+    assert_eq!(
+        (w.title.as_str(), w.sub.as_str(), w.from.as_str()),
+        ("Woken today", "times · median 38 ms", "00:00")
+    );
+    // A stack holding as many events as it keeps, the oldest after midnight: the count says from when.
+    let mut busy = market();
+    let mut evs = vec![ev(at(100), "sleep", "db", "idle", 0); EVENTS_KEPT - 2];
+    evs.extend([
+        ev(at(3), "wake", "catalog", "connection", 0),
+        ev(at(2), "ready", "catalog", "", 38),
+    ]);
+    busy.events = Arc::new(evs);
+    let d = wakes::day(&[busy], t0(), Zone::UTC);
+    assert!(!d.whole);
+    let w = tiles::woken(&d, Zone::UTC, true);
+    assert_eq!(w.title, "Woken since 12:20");
+    assert_eq!(w.sub, "time · in 38 ms");
+    // No stack up: its journal is not read, so "nothing woke" is not said.
+    let none = wakes::day(&[], t0(), Zone::UTC);
+    assert_eq!(tiles::woken(&none, Zone::UTC, false).sub, "no stack is up");
+    assert_eq!(tiles::woken(&none, Zone::UTC, true).sub, "nothing woke");
+}
+
+#[test]
+fn recent_says_what_why_and_the_wake_time_newest_first() {
+    let r = wakes::recent(&[market()], t0(), Zone::UTC, 7);
+    let lines: Vec<(&str, &str)> = r
+        .iter()
+        .map(|r| (r.what.as_str(), r.why.as_str()))
+        .collect();
+    assert_eq!(
+        lines,
+        [
+            ("seed ran", "market"),
+            ("catalog woke", "market · in 38 ms · a connection"),
+            ("db slept", "market · idle"),
+            ("db woke", "market · in 41 ms · a connection"),
+        ]
+    );
+    assert_eq!(r[1].at, "13:58");
+    assert_eq!(r[1].tone, Tone::Bright);
+}
+
+#[test]
+fn kept_free_memory_is_said_only_when_every_asleep_one_was_measured() {
+    let mut st = market();
+    let e = EngineState::default();
+    let a = tiles::asleep(std::slice::from_ref(&st), &e);
+    assert_eq!((a.count.as_str(), a.free.as_deref()), ("1", None));
+    let stat = StatView {
+        name: "db".into(),
+        ram: 120 << 20,
+        ..StatView::default()
+    };
+    Arc::make_mut(&mut st.series)
+        .entry("db".into())
+        .or_default()
+        .push(&stat, Some(at(25)));
+    let a = tiles::asleep(std::slice::from_ref(&st), &e);
+    assert_eq!(a.free.as_deref(), Some("120 MB"));
+    assert_eq!(a.sub, "asleep");
+}
+
+#[test]
+fn running_now_waits_for_the_meters_and_adds_the_parts() {
+    let st = market();
+    let own = Own {
+        bytes: Some(200 << 20),
+        cpu: Some(0.5),
+    };
+    let r = tiles::running(std::slice::from_ref(&st), own, &EngineState::default());
+    assert_eq!(r.cpu, "2.0% CPU");
+    assert_eq!(r.parts.len(), 2, "no engine answers: no engine part");
+    assert!(!r.total.is_empty());
+    let mut unmeasured = market();
+    let mut insts = (*unmeasured.instances).clone();
+    insts[0].ram = 0;
+    unmeasured.instances = Arc::new(insts);
+    let r = tiles::running(&[unmeasured], own, &EngineState::default());
+    assert!(
+        r.total.is_empty() && r.cpu.is_empty(),
+        "an awake service not measured yet"
+    );
+}
+
+#[test]
+fn the_containers_tile_by_engine_state() {
+    for (reach, sub) in [
+        (Reach::NoEngine, "the engine is not set up"),
+        (Reach::Stopped, "the engine is not running"),
+        (Reach::Lost, "the engine is not answering"),
+        (Reach::Unknown, "looking for the engine"),
+    ] {
+        let e = EngineState {
+            reach,
+            ..EngineState::default()
+        };
+        assert_eq!(tiles::containers(&e, None, 0).sub, sub, "{reach:?}");
+    }
+    let mut e = crate::containers::fixtures::day();
+    e.reach = Reach::Connected;
+    let c = tiles::containers(&e, None, 0);
+    assert_eq!(c.count, e.containers.len().to_string());
+    assert!(c.sub.contains("engine"), "{}", c.sub);
+}
+
+#[test]
+fn the_bars_dots_follow_needs_you() {
+    let line = StatusLine {
+        own: "Doze 140 MB".into(),
+        engine: Some(("z", "engine asleep 1h".into())),
+        running: "2 asleep".into(),
+        docker: Some(DockerSaid {
+            calm: false,
+            text: "docker points at Colima".into(),
+            fix: None,
+        }),
+    };
+    let checks = vec![Check {
+        name: "https".into(),
+        ok: true,
+        section: "names",
+        ..Check::default()
+    }];
+    let calm = bar(&[market()], &line, &checks, &Attention::default());
+    let tones: Vec<(&str, Tone)> = calm.segs.iter().map(|s| (s.label, s.tone)).collect();
+    assert_eq!(
+        tones,
+        [
+            ("Stacks", Tone::Good),
+            ("Containers", Tone::Dim),
+            ("Names", Tone::Good),
+            ("docker", Tone::Warn)
+        ]
+    );
+    assert_eq!(calm.segs[0].value, "1 up · 1 awake");
+    assert_eq!(calm.segs[3].value, "points at Colima");
+    let a = Attention {
+        items: vec![
+            Item {
+                red: true,
+                key: "/h/projects/market".into(),
+                ..Item::default()
+            },
+            Item {
+                key: String::new(),
+                ..Item::default()
+            },
+        ],
+        ..Attention::default()
+    };
+    let called = bar(&[market()], &line, &checks, &a);
+    assert_eq!(called.segs[0].tone, Tone::Bad);
+    assert_eq!(called.segs[2].tone, Tone::Warn);
+}
+
+#[test]
+fn docker_elsewhere_is_an_item_with_the_existing_fix() {
+    use doze_containers_view::docker::Holder;
+    let mut d = crate::containers::fixtures::docker_facts();
+    assert!(
+        crate::containers::docker_item(&d).is_none(),
+        "pointed nowhere: nothing to do"
+    );
+    d.default_socket.holder = Holder::Colima;
+    let it = crate::containers::docker_item(&d).unwrap();
+    assert_eq!(it.title, "docker points at Colima, not Doze");
+    assert_eq!(it.fixes[0].label, "Show how");
+    assert!(it.fixes[0].primary);
+    assert!(it.fixes[1].text.contains("shell-init"));
+    d.default_socket.holder = Holder::Doze;
+    assert!(crate::containers::docker_item(&d).is_none());
+}
+
+#[test]
+fn this_macs_checklist_is_only_what_is_real() {
+    let step = |title, state| Step {
+        title,
+        state,
+        detail: String::new(),
+        offer: None,
+    };
+    let first = [
+        step("Find Doze's command line", State::Done),
+        step("Find the containers engine", State::Done),
+        step("See where docker points", State::Failed),
+        step("Install and update the engine", State::NotBuilt),
+    ];
+    let checks = vec![Check {
+        name: "https".into(),
+        ok: true,
+        section: "names",
+        ..Check::default()
+    }];
+    let m = empty::mac(&first, &checks);
+    let titles: Vec<&str> = m.steps.iter().map(|s| s.title).collect();
+    assert_eq!(
+        titles,
+        [
+            "Command line",
+            ".doze names and https",
+            "Container engine",
+            "docker"
+        ]
+    );
+    assert_eq!(m.ready, "3 of 4 done");
+}
+
+/// A fresh Mac: facts are notes with no button, names a step ahead with the setup as the one primary button.
+#[test]
+fn a_fresh_macs_facts_have_no_button() {
+    let said = |title, state, detail: &str| Step {
+        title,
+        state,
+        detail: detail.into(),
+        offer: None,
+    };
+    let fresh = [
+        said(
+            "Find Doze's command line",
+            State::Failed,
+            "no doze beside the app: Doze.app carries one, this build does not",
+        ),
+        said(
+            "Find the containers engine",
+            State::Failed,
+            "no containers engine runs on this Mac; Doze does not install one yet",
+        ),
+        said(
+            "See where docker points",
+            State::Working,
+            "after the engine answers",
+        ),
+    ];
+    let broken = vec![Check {
+        name: "network".into(),
+        text: "the doze network daemon is not running".into(),
+        section: "names",
+        ..Check::default()
+    }];
+    let m = empty::mac(&fresh, &broken);
+    let marks: Vec<(Mark, Vec<MacOffer>)> =
+        m.steps.iter().map(|s| (s.mark, s.offers.clone())).collect();
+    assert_eq!(
+        marks,
+        [
+            (Mark::Note, vec![]),
+            (Mark::Ahead, vec![MacOffer::SetUp, MacOffer::Details]),
+            (Mark::Note, vec![MacOffer::ShowHow]),
+            (Mark::Working, vec![]),
+        ]
+    );
+    assert_eq!(
+        m.steps[1].detail,
+        "Names need a one-time setup (admin password)."
+    );
+    assert_eq!(m.ready, "2 first steps");
+}
+
+#[test]
+fn a_failed_start_quotes_the_programs_own_last_line() {
+    let st = stack(
+        "market",
+        json!([{"name": "search", "kind": "service", "state": "failed",
+            "last_error": "search not ready: exited during startup\nError: listen EADDRINUSE 127.0.0.1:7700\n"}]),
+    );
+    let it = |instance: &str, detail: &str| Item {
+        stack: "market".into(),
+        instance: instance.into(),
+        detail: detail.into(),
+        ..Item::default()
+    };
+    let stacks = [st];
+    assert_eq!(
+        quote(
+            &it("search", "search not ready: exited during startup"),
+            &stacks
+        )
+        .as_deref(),
+        Some("Error: listen EADDRINUSE 127.0.0.1:7700")
+    );
+    // Said already in the detail, or no instance: nothing quoted twice or made up.
+    assert_eq!(
+        quote(
+            &it("search", "Error: listen EADDRINUSE 127.0.0.1:7700"),
+            &stacks
+        ),
+        None
+    );
+    assert_eq!(quote(&it("", "x"), &stacks), None);
+}

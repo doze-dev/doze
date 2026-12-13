@@ -189,12 +189,6 @@ fn start(root: &mut Root, act: &str, window: &mut Window, cx: &mut Context<Root>
             window.focus_next(cx);
             window.focus_next(cx);
         }
-        // The Library's machine line with two things left behind and Repair to offer.
-        "library-left" => root.library.update(cx, |l, cx| {
-            l.left = 2;
-            l.repairable = true;
-            cx.notify();
-        }),
         "empty" | "add" => root.open_dir(&folder(false), None, window, cx),
         "empty-found" => root.open_dir(&folder(true), None, window, cx),
         _ => return others(root, act, cx),

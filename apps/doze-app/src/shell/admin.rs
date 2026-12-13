@@ -47,13 +47,6 @@ impl Root {
                             cx.notify();
                         });
                     }
-                    // Home's machine line says "Setting up…" while a Repair runs, as Go's Library did.
-                    if repair {
-                        this.library.update(cx, |l, cx| {
-                            l.repairing = b;
-                            cx.notify();
-                        });
-                    }
                 }
                 AdminEvent::Say(said, bad) => {
                     let (said, bad) = (said.clone(), *bad);
