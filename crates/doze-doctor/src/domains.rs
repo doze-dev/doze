@@ -158,6 +158,53 @@ pub fn checks(m: &Machine, stack: Option<&StackDomains>) -> Vec<Check> {
     out
 }
 
+/// Every stack whose domains this machine looks after: each project folder the routes record says declared a domain
+/// when it last came up, then `also` (the folder doctor runs in), once each, sorted.
+pub fn every(home: &Path, also: Option<&Path>) -> Vec<StackDomains> {
+    let routes = Routes::open(home);
+    let mut dirs: Vec<String> = routes
+        .recorded()
+        .iter()
+        .flat_map(|d| routes.claimants(d))
+        .collect();
+    dirs.extend(also.map(key));
+    dirs.sort();
+    dirs.dedup();
+    dirs.iter()
+        .map(|d| StackDomains::recorded(home, Path::new(d)))
+        .collect()
+}
+
+/// Doctor's domain lines for every stack in `stacks`, each line once with the stacks it is about (`Check::stacks`):
+/// a route is its stack's, the authority every stack's that serves from it, a stale route nobody's. With no stack
+/// declaring a domain, the stale routes alone.
+pub fn checks_for(m: &Machine, stacks: &[StackDomains]) -> Vec<Check> {
+    let mut out: Vec<Check> = Vec::new();
+    let declaring: Vec<&StackDomains> = stacks.iter().filter(|s| !s.domains.is_empty()).collect();
+    for s in &declaring {
+        for c in checks(m, Some(s)) {
+            let about = !c.name.starts_with("domains: stale route ");
+            let at = match out.iter().position(|o| o.name == c.name) {
+                Some(i) => i,
+                None => {
+                    out.push(c);
+                    out.len() - 1
+                }
+            };
+            if let Some(o) = out
+                .get_mut(at)
+                .filter(|o| about && !o.stacks.contains(&s.dir))
+            {
+                o.stacks.push(s.dir.clone());
+            }
+        }
+    }
+    if declaring.is_empty() {
+        out = checks(m, None);
+    }
+    out
+}
+
 /// Whether the stack's domains need nothing done.
 pub fn set_up(m: &Machine, stack: Option<&StackDomains>) -> bool {
     checks(m, stack).iter().all(|c| c.state != State::Fail)

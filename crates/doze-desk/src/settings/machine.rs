@@ -1,8 +1,6 @@
 //! Settings › Machine's table (Go `serve.doctor` and `settings.tsx`'s `Doctor`): what doze set up on this machine,
 //! part by part, each with the command that puts it in place. The names and the domains come from `doze --json
-//! doctor` (the CLI's machine contract); the app's own part is whether a terminal finds `doze`.
-
-use std::path::{Path, PathBuf};
+//! doctor` (the CLI's machine contract), as does whether a terminal finds `doze`; the app's own part is its shell's PATH.
 
 use serde::Serialize;
 
@@ -29,57 +27,21 @@ pub struct Part {
     /// The command that puts it in place in a terminal; Fix everything does the same from the app.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub fix: String,
+    /// The project folders a domain part is about (doctor's): what Fix everything sets up.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub stacks: Vec<String>,
 }
 
-/// Where a terminal finds `doze`, and whether that is the app's own.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct DozeAt {
-    /// Where a terminal finds a `doze`: on `PATH`, or in `/usr/local/bin` or `/opt/homebrew/bin` (Go `dozeOnPath`).
-    pub on_path: Option<PathBuf>,
-    /// The app's own `doze` (its CLI), when a terminal does not find it there (none on the `PATH`, or another,
-    /// older one ahead of it): what Repair links.
-    pub own: Option<PathBuf>,
-}
+/// Where Repair puts doze so a terminal finds it (doctor's, the one place it is said).
+pub const PATH_LINK: &str = doze_doctor::PATH_LINK;
 
-/// Where Repair puts doze so a terminal finds it.
-pub const PATH_LINK: &str = "/usr/local/bin/doze";
-
-impl DozeAt {
-    /// Looks where a terminal does (`PATH` first, then the places a terminal's `PATH` has) and compares what it finds
-    /// with the app's `own` `doze`. Nothing found is ever run: the app runs only itself.
-    pub fn find(path_var: Option<&std::ffi::OsStr>, own: Option<&Path>) -> DozeAt {
-        let mut terminal: Vec<PathBuf> = path_var
-            .map(|p| std::env::split_paths(p).collect())
-            .unwrap_or_default();
-        terminal.extend([PATH_LINK, "/opt/homebrew/bin/doze"].map(|p| {
-            Path::new(p)
-                .parent()
-                .map(Path::to_path_buf)
-                .unwrap_or_default()
-        }));
-        let on_path = terminal
-            .into_iter()
-            .map(|d| d.join("doze"))
-            .find(|p| p.is_file());
-        let mine = |o: &Path| {
-            on_path
-                .as_deref()
-                .is_some_and(|p| crate::skew::same_program(p, o))
-        };
-        DozeAt {
-            own: own.filter(|o| !mine(o)).map(Path::to_path_buf),
-            on_path,
-        }
-    }
-}
-
-/// The table: the names steps and the domain steps doctor reported, each failing one with its fix, then the app's
-/// part. `version` is the app's, as Go's row said it.
-pub fn parts(doctor: &Doctor, at: &DozeAt, version: &str) -> Vec<Part> {
+/// The table: every machine part doctor reported (the names, each stack's domains, where a terminal finds doze), each
+/// with the fix doctor named for it, then the app's shell part. Nothing here judges a part or words a fix.
+pub fn parts(doctor: &Doctor) -> Vec<Part> {
     let mut out: Vec<Part> = doctor
         .checks
         .iter()
-        .filter(|c| matches!(c.section, "names" | "domains"))
+        .filter(|c| matches!(c.section, "names" | "domains" | "app"))
         .map(|c| Part {
             section: c.section,
             name: c.name.clone(),
@@ -88,58 +50,35 @@ pub fn parts(doctor: &Doctor, at: &DozeAt, version: &str) -> Vec<Part> {
             off: c.off,
             text: c.text.clone(),
             more: c.more.clone(),
-            fix: match (c.ok, c.section) {
-                (true, _) if c.attention => c.fix.clone(),
-                (true, _) => String::new(),
-                (false, "names") if c.name == crate::library::HTTPS => {
-                    crate::library::fix_of(c).into()
-                }
-                (false, "names") => "doze dns-setup".into(),
-                (false, _) => "doze trust".into(),
-            },
+            fix: c.fix.clone(),
+            stacks: c.stacks.clone(),
         })
         .collect();
-    out.push(app_part(at, version));
     out.push(shell_part(doze_os::shell_env::known()));
+    // The table's order is the sections', whatever order doctor printed its lines in (stable within a section).
+    out.sort_by_key(|p| match p.section {
+        "names" => 0,
+        "domains" => 1,
+        _ => 2,
+    });
     out
 }
 
-/// Needs you's machine parts (Go `MachineItems` reads the same doctor as Settings): doctor's names and domains, each with
-/// the command that sets it up (none for names switched off), then the app's own part, whose fix is the `ln -s` that
-/// puts doze on the PATH.
-pub fn attention_parts(
-    doctor: &Doctor,
-    at: &DozeAt,
-    version: &str,
-) -> Vec<crate::attention::MachinePart> {
-    let part = |section: &str, name: &str, ok: bool, text: &str, fix: &str| {
-        crate::attention::MachinePart {
-            section: section.into(),
-            name: name.into(),
-            ok,
-            text: text.into(),
-            fix: fix.into(),
-            attention: false,
-        }
-    };
-    let mut out: Vec<_> = doctor
+/// Needs you's machine parts (Go `MachineItems` reads the same doctor as Settings): doctor's parts, each with the
+/// command doctor named for it.
+pub fn attention_parts(doctor: &Doctor) -> Vec<crate::attention::MachinePart> {
+    doctor
         .checks
         .iter()
-        .map(|c| {
-            let fix = if c.attention {
-                c.fix.as_str()
-            } else {
-                crate::library::fix_of(c)
-            };
-            crate::attention::MachinePart {
-                attention: c.attention && !c.fix.is_empty(),
-                ..part(c.section, &c.name, c.ok, &c.text, fix)
-            }
+        .map(|c| crate::attention::MachinePart {
+            section: c.section.into(),
+            name: c.name.clone(),
+            ok: c.ok,
+            text: c.text.clone(),
+            fix: c.fix.clone(),
+            attention: c.attention && !c.fix.is_empty(),
         })
-        .collect();
-    let app = app_part(at, version);
-    out.push(part(app.section, &app.name, app.ok, &app.text, &app.fix));
-    out
+        .collect()
 }
 
 /// The row "apps get your shell's PATH": where the PATH that the app's stacks start with came from
@@ -166,45 +105,6 @@ pub fn shell_part(found: Option<&doze_os::shell_env::Found>) -> Part {
 
 /// The name of [`shell_part`]'s row.
 pub const SHELL_PART: &str = "apps get your shell's PATH";
-
-fn app_part(at: &DozeAt, version: &str) -> Part {
-    let mut p = Part {
-        section: "app",
-        name: "doze on PATH".into(),
-        ok: true,
-        ..Part::default()
-    };
-    match (&at.on_path, &at.own) {
-        (Some(path), None) => {
-            p.text = format!(
-                "{}, the app's own doze ({version})",
-                doze_os::fs::shown(path)
-            );
-        }
-        (Some(other), Some(own)) => {
-            p.ok = false;
-            p.text = if other == Path::new(PATH_LINK) {
-                format!("{PATH_LINK} is another, older doze: a terminal does not run the app's")
-            } else {
-                format!(
-                    "a terminal runs {}, another, older doze: remove it, then link the app's",
-                    doze_os::fs::shown(other)
-                )
-            };
-            p.fix = format!("ln -sf {} {PATH_LINK}", own.display());
-        }
-        (None, Some(own)) => {
-            p.ok = false;
-            p.text = "not on your PATH: a terminal and scripts cannot find doze".into();
-            p.fix = format!("ln -sf {} {PATH_LINK}", own.display());
-        }
-        (None, None) => {
-            p.ok = false;
-            p.text = "not on your PATH, and the app cannot name its own doze to link".into();
-        }
-    }
-    p
-}
 
 /// The sections in the order the table shows them, with their headings and notes (Go `SECTIONS`, `SECTION_NOTES`).
 pub fn sections(parts: &[Part]) -> Vec<(&'static str, &'static str, &'static str)> {

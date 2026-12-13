@@ -68,17 +68,13 @@ fn recorded(home: &std::path::Path, d: &str) -> bool {
         .any(|x| x == d)
 }
 
-/// The machine with the `.doze` names off, so an authority no project needs is left behind.
-fn look(w: &World, trusted: bool) -> Machine {
-    look_zone(w, trusted, false)
-}
-
-fn look_zone(w: &World, trusted: bool, zone_on: bool) -> Machine {
+/// The machine, with no project declaring a domain: the authority is there and nothing claims it.
+fn look(w: &World) -> Machine {
     let mut st = StackView::new(crate::StackKey::new(w.home.join("projects/shop")));
     st.dir = "/work/shop".into();
     st.instances = Arc::new(Vec::new());
     let routes = routes_of(&w.home, w.resolver.path());
-    let mut m = gather_with(&[st], PS, &routes, zone_on, &|_| trusted);
+    let mut m = gather_with(&[st], PS, &routes);
     m.admin = true;
     m
 }
@@ -99,11 +95,11 @@ fn ps_reads_as_go_read_it() {
 #[test]
 fn finds_what_no_stack_holds() {
     let w = world();
-    let items = find(&look(&w, false));
+    let items = find(&look(&w));
     let ids: Vec<&str> = items.iter().map(|l| l.id.as_str()).collect();
     // The daemon for a gone doze.hcl; the plugin whose daemon died (ppid 1), not the one still parented, not zsh; the
-    // unlisted folder; the route that is doze's, not the one that points elsewhere; the authority nothing uses.
-    assert_eq!(ids.len(), 5, "{ids:?}");
+    // unlisted folder; the route that is doze's, not the one that points elsewhere. Never the authority.
+    assert_eq!(ids.len(), 4, "{ids:?}");
     assert_eq!(ids[0], "pid:101");
     assert_eq!(
         items[0].what,
@@ -118,31 +114,19 @@ fn finds_what_no_stack_holds() {
     assert!(items[2].danger && items[2].detail.ends_with("· 2 KB"));
     assert_eq!(ids[3], "route:stale.test");
     assert_eq!(items[3].action, "Remove (one password)");
-    assert_eq!(ids[4], "ca:");
-    assert_eq!(
-        items[4].detail.rsplit(" · ").next(),
-        Some("not trusted; its files only")
-    );
-    assert!(
-        items[4].danger,
-        "the authority is asked on its own, never part of Clean up"
-    );
-    assert_eq!(counts(&items), (3, 2));
+    assert_eq!(counts(&items), (3, 1));
     assert_eq!(
         summary(&items),
-        "5 things stacks left behind, out of step with doze"
+        "4 things stacks left behind, out of step with doze"
     );
-    assert_eq!(
-        kinds(&items),
-        ["daemon", "engine", "state", "route", "authority"]
-    );
+    assert_eq!(kinds(&items), ["daemon", "engine", "state", "route"]);
 }
 
 #[test]
 fn clean_up_leaves_data_and_asks_once_for_the_routes() {
     let w = world();
     let mut hands = Record::default();
-    let done = clear_all(&look(&w, true), &mut hands);
+    let done = clear_all(&look(&w), &mut hands);
     assert!(!done.bad, "{done:?}");
     assert_eq!(done.said, "cleaned up what was left behind");
     let admin: Vec<&String> = hands
@@ -172,7 +156,7 @@ fn clean_up_leaves_data_and_asks_once_for_the_routes() {
 #[test]
 fn one_at_a_time_and_only_while_it_is_still_left_behind() {
     let w = world();
-    let m = look(&w, false);
+    let m = look(&w);
     let mut hands = Record::default();
     let old = find(&m).into_iter().find(|l| l.kind == "state").unwrap();
     let done = clear(&old.id, &m, &mut hands);
@@ -197,7 +181,7 @@ fn one_at_a_time_and_only_while_it_is_still_left_behind() {
 #[test]
 fn without_a_prompt_the_machine_parts_say_how() {
     let w = world();
-    let mut m = look(&w, true);
+    let mut m = look(&w);
     m.admin = false;
     let items = find(&m);
     assert_eq!(
@@ -211,7 +195,7 @@ fn without_a_prompt_the_machine_parts_say_how() {
 #[test]
 fn a_shown_clean_up_touches_only_what_it_showed() {
     let w = world();
-    let m = look(&w, true);
+    let m = look(&w);
     let all = chosen("all", &m);
     assert!(all.contains(&"pid:101".to_owned()), "{all:?}");
     assert!(
@@ -237,13 +221,13 @@ fn a_shown_clean_up_touches_only_what_it_showed() {
     assert!(none.asked.is_empty());
 }
 
-/// With the .doze names on, the authority serves every name over https: it is never left behind, so neither Clean up
-/// nor its plan touches a working, trusted authority, even with no stack declaring a domain (2026-11-28: Clean up
-/// deleted it and its trust, and https:// names failed until it was made and trusted again).
+/// doze's authority is never left behind (owner, 2026-12-13: the `.doze` names are primary), with no stack declaring a
+/// domain and whatever `DOZE_ZONE` says: neither the list, Clean up, its plan nor a clear by id touches it (2026-11-28:
+/// Clean up deleted a working, trusted one, and https:// names failed until it was made and trusted again).
 #[test]
 fn the_names_authority_is_never_left_behind() {
     let w = world();
-    let m = look_zone(&w, true, true);
+    let m = look(&w);
     assert!(
         !find(&m).iter().any(|l| l.kind == "authority"),
         "{:?}",
@@ -270,116 +254,5 @@ fn the_names_authority_is_never_left_behind() {
     assert!(
         done.bad && done.said.contains("no longer left behind"),
         "{done:?}"
-    );
-}
-
-/// With the names off and no domain, the authority is a leftover; clearing it removes the admin trust setting first,
-/// as the person, where macOS can ask (never as root, where it is refused), then deletes this home's roots by
-/// fingerprint as root, then its files. Only this home's: never by the name every doze root shares, never another
-/// home's fingerprint. A cancelled macOS dialog stops it before anything is deleted.
-#[test]
-fn clearing_the_authority_untrusts_it_as_the_person_then_deletes_only_its_own_roots() {
-    use crate::settings::plan::Planned;
-    let w = world();
-    let old = "ab".repeat(32);
-    let elsewhere = "cd".repeat(32);
-    std::fs::create_dir_all(w.home.join("ca/previous")).unwrap();
-    std::fs::write(w.home.join(format!("ca/previous/{old}.crt")), "x").unwrap();
-    std::fs::write(
-        w.home.join("ca/previous.json"),
-        serde_json::json!([old, "not-a-fingerprint"]).to_string(),
-    )
-    .unwrap();
-    let m = look(&w, true);
-    let planned = plan_clear("ca:", &m);
-    let kinds: Vec<&str> = planned
-        .iter()
-        .map(|p| match p {
-            Planned::AsYou { .. } => "as you",
-            Planned::Admin { .. } => "admin",
-            Planned::Delete { .. } => "delete",
-            _ => "other",
-        })
-        .collect();
-    assert_eq!(kinds, ["as you", "admin", "delete"], "{planned:?}");
-    let (as_you, admin) = match (&planned[0], &planned[1]) {
-        (Planned::AsYou { script: a, .. }, Planned::Admin { script: b, .. }) => {
-            (a.clone(), b.clone())
-        }
-        _ => unreachable!(),
-    };
-    assert!(
-        as_you.contains("remove-trusted-cert -d")
-            && as_you.contains(
-                &w.home
-                    .join("ca")
-                    .join("previous")
-                    .join(format!("{old}.crt"))
-                    .to_string_lossy()
-                    .into_owned(),
-            ),
-        "{as_you}"
-    );
-    assert!(
-        !as_you.contains("|| true"),
-        "a cancel is never swallowed: {as_you}"
-    );
-    assert!(!admin.contains("trusted-cert"), "{admin}");
-    assert!(
-        admin.contains("delete-certificate -t -Z \"$fp\"")
-            && admin.contains(&format!("-Z '{old}'")),
-        "{admin}"
-    );
-    assert!(
-        !admin.contains("-c 'doze local CA'")
-            && !admin.contains("not-a-fingerprint")
-            && !admin.contains(&elsewhere),
-        "never by name, only this home's: {admin}"
-    );
-    assert_eq!(
-        super::authority::remove_trust("/x/it's.crt"),
-        doze_names::setup::mac_remove_trust("/x/it's.crt"),
-        "the app removes a trust with the same lines as the CLI"
-    );
-    cleared_in_order_and_a_cancel_stops_it(&m);
-}
-
-/// The clear runs as the plan says: as you, then admin, then the files; a cancelled macOS dialog stops it first.
-fn cleared_in_order_and_a_cancel_stops_it(m: &Machine) {
-    let mut hands = Record::default();
-    let done = clear("ca:", m, &mut hands);
-    assert!(!done.bad, "{done:?}");
-    let order: Vec<&str> = hands
-        .asked
-        .iter()
-        .map(|a| a.split_whitespace().next().unwrap_or_default())
-        .collect();
-    assert_eq!(order, ["as", "admin", "rm"], "{:?}", hands.asked);
-
-    let mut hands = Record {
-        cancel_as_user: true,
-        ..Record::default()
-    };
-    let done = clear("ca:", m, &mut hands);
-    assert_eq!(done.said, super::clear::UNTRUST_CANCELLED);
-    assert!(!done.bad, "a cancel is the person's choice: {done:?}");
-    assert_eq!(
-        hands.asked.len(),
-        1,
-        "nothing after the dialog: {:?}",
-        hands.asked
-    );
-}
-
-/// A leftover gone since the list was read is said by what it was, never as an empty name.
-#[test]
-fn a_gone_authority_is_named() {
-    let w = world();
-    let mut m = look(&w, true);
-    m.authority = None;
-    let done = clear("ca:", &m, &mut Record::default());
-    assert_eq!(
-        done.said,
-        "doze's certificate authority is no longer left behind; nothing was done"
     );
 }

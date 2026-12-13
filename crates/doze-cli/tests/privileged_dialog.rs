@@ -45,7 +45,7 @@ fn doze(sb: &Sandbox, host: &FakeHost, args: &[&str]) -> Ran {
 
 /// macOS's own dialog closed: the CLI says so in the words the app reads as that cancel (not its own prompt's, whose
 /// "nothing was changed" would be false once root's part ran). A removal's dialog comes before root's part, so a
-/// cancelled `trust --remove` or `dns-setup --uninstall` keeps the authority's files and the record as they were.
+/// cancelled `dns-setup --uninstall` keeps the authority's files and the record as they were.
 #[test]
 fn a_cancelled_macos_dialog_is_said_and_a_cancelled_removal_keeps_everything() {
     use doze_names::setup::{MAC_DIALOG_CANCELLED, UserPart, UserRefused};
@@ -74,17 +74,13 @@ fn a_cancelled_macos_dialog_is_said_and_a_cancelled_removal_keeps_everything() {
         why: UserRefused::Cancelled(UserPart::Untrust).to_string(),
         after_root: false,
     });
-    for args in [
-        &["trust", "--remove"][..],
-        &["dns-setup", "--uninstall"][..],
-    ] {
-        let ran = doze(&sb, &host, args);
-        assert_eq!(ran.code, 1, "{args:?}: {}", ran.stderr);
-        assert!(ran.stderr.contains("still trusted"), "{}", ran.stderr);
-        assert!(root.is_file(), "{args:?}: the authority's files stay");
-        let stack = doze_doctor::domains::StackDomains::recorded(&sb.home(), &sb.project());
-        assert_eq!(stack.domains, [DOMAIN], "{args:?}: the record stays");
-    }
+    // `trust --remove` has no dialog of its own: the authority always stays (owner, 2026-12-13).
+    let ran = doze(&sb, &host, &["dns-setup", "--uninstall"]);
+    assert_eq!(ran.code, 1, "{}", ran.stderr);
+    assert!(ran.stderr.contains("still trusted"), "{}", ran.stderr);
+    assert!(root.is_file(), "the authority's files stay");
+    let stack = doze_doctor::domains::StackDomains::recorded(&sb.home(), &sb.project());
+    assert_eq!(stack.domains, [DOMAIN], "the record stays");
 }
 
 /// `--json` carries each part of a dry run: a removal's part for the person, which runs before root's (macOS), is
@@ -95,7 +91,11 @@ fn a_dry_runs_json_carries_the_part_before_roots() {
     host.env.insert("DOZE_ZONE".into(), "off".into());
     record_domain(&sb);
     doze_names::ca::Ca::load_or_create(&doze_names::ca::ca_dir(&sb.home())).unwrap();
-    let ran = doze(&sb, &host, &["trust", "--remove", "--dry-run", "--json"]);
+    let ran = doze(
+        &sb,
+        &host,
+        &["dns-setup", "--uninstall", "--dry-run", "--json"],
+    );
     assert_eq!(ran.code, 0, "{}", ran.stderr);
     let v: serde_json::Value = serde_json::from_str(&ran.stdout).unwrap();
     let before = &v["data"]["as_user_before"];

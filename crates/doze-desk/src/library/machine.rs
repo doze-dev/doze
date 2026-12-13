@@ -1,6 +1,6 @@
-//! The machine line: whether this machine is set up for doze's names and domains, from `doze --json doctor` (the
-//! CLI's machine contract; the setup itself is the names crate's, `N5` in the Rust port) and where the `doze` the app
-//! runs is.
+//! The machine line: whether this machine is set up for doze's names and domains, and where a terminal finds `doze`,
+//! from `doze --json doctor` (the CLI's machine contract). Doctor owns every verdict and every fix command: the app
+//! shows what it said and never words one of its own (one-owner machine rows 3, 5, 9).
 
 use serde::{Deserialize, Serialize};
 
@@ -14,7 +14,7 @@ pub struct Check {
     /// It works and wants a look (doctor's `warn`): an amber dot, never green, with its fix when it has one.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub attention: bool,
-    /// The command doctor names for it (a warning's tidy-up; a failure's is [`fix_of`]).
+    /// The command doctor names for it, as doctor names it (a failure's, or a warning's tidy-up).
     #[serde(skip_serializing_if = "String::is_empty")]
     pub fix: String,
     /// What doctor puts under the line: fingerprints, dates, where. Shown under Details.
@@ -28,6 +28,10 @@ pub struct Check {
     /// `names`, `domains` or `app`: how Settings groups them.
     #[serde(skip_serializing_if = "str::is_empty")]
     pub section: &'static str,
+    /// The project folders a domain line is about (doctor's `stacks`): a route its stack's, the authority every
+    /// stack's that serves from it; none for a line about no stack (a stale route).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub stacks: Vec<String>,
 }
 
 /// The machine's checks, part by part.
@@ -61,11 +65,14 @@ struct Line {
     fix: Option<String>,
     #[serde(default)]
     more: Vec<String>,
+    #[serde(default)]
+    stacks: Vec<String>,
 }
 
 // fuzz:parser fuzz_doctor
-/// What `doze --json doctor` printed, read for the machine: its `names: …` checks, and its domain checks. The
-/// stack's own checks (its config, its modules, its ports) are the stack page's, not the machine's.
+/// What `doze --json doctor` printed, read for the machine: its `names: …` checks, its domain checks and where a
+/// terminal finds doze (`path: …`). The stack's own checks (its config, its modules, its ports) are the stack
+/// page's, not the machine's.
 pub fn parse_doctor(json: &str) -> Option<Doctor> {
     let env: Envelope = serde_json::from_str(json).ok()?;
     let checks = env
@@ -80,33 +87,29 @@ pub fn parse_doctor(json: &str) -> Option<Doctor> {
             } else if l.name.starts_with("domain ") || l.name.starts_with("route ") {
                 ("domains", l.name.clone())
             } else {
-                return None;
+                ("app", l.name.strip_prefix("path: ")?.to_owned())
             };
             let attention = l.ok && l.state == "warn";
             Some(Check {
                 name,
                 ok: l.ok,
                 attention,
-                fix: l.fix.filter(|_| attention).unwrap_or_default(),
+                fix: l.fix.unwrap_or_default(),
                 more: l.more,
                 off: false,
                 text: l.detail,
                 section,
+                stacks: l.stacks,
             })
         })
         .collect();
     Some(Doctor { checks })
 }
 
-/// Whether doze's names are switched off here (`DOZE_ZONE=off`, `0`, `false`, `no`; doze-names `Disabled`).
+/// Whether doze's names are switched off here: doze-names' one answer.
 #[must_use]
 pub fn zone_off() -> bool {
-    std::env::var("DOZE_ZONE").is_ok_and(|z| {
-        matches!(
-            z.trim().to_lowercase().as_str(),
-            "off" | "0" | "false" | "no"
-        )
-    })
+    doze_names::disabled()
 }
 
 /// With the names switched off, the machine's names part is that, and no more (Go `doctor`: "switched off
@@ -129,21 +132,6 @@ pub fn names_off(d: &mut Doctor) {
 
 /// The `names: https` check, as doctor names it under its section.
 pub const HTTPS: &str = "https";
-
-/// The command that sets a part up, as doctor names it: `doze dns-setup` for a names step (`doze doctor --fix` for
-/// https), `doze trust` for a domain; none for the names switched off.
-#[must_use]
-pub fn fix_of(c: &Check) -> &'static str {
-    match c.section {
-        _ if c.ok => "",
-        "names" if c.text.contains("DOZE_ZONE") => "",
-        // https for the names: the same command doctor names (dns-setup, which the repair runs, does it too).
-        "names" if c.name == HTTPS => "doze doctor --fix",
-        "names" => "doze dns-setup",
-        "domains" => "doze trust",
-        _ => "",
-    }
-}
 
 /// The line itself (Go `machine`): each names step, then one summary of the domains, then routes no stack declares.
 pub fn machine(doctor: &Doctor, stacks: &[StackView]) -> Vec<Check> {

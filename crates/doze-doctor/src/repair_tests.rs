@@ -271,7 +271,7 @@ fn dead_names_are_leftovers() {
         leftovers::dead_names(home),
         ["api.shop.doze", "db.shop.doze"]
     );
-    let c = leftovers::checks(home, false);
+    let c = leftovers::checks(home);
     assert_eq!(c.len(), 1);
     assert_eq!(c[0].state, State::Warn);
     assert!(c[0].ok);

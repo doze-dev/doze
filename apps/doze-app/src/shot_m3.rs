@@ -3,8 +3,8 @@
 //! with Repair, what stacks left behind with the danger ask, an update out, none, or GitHub unreachable.
 
 use doze_desk::library::{Check, Doctor};
-use doze_desk::settings::leftovers::{Authority, Machine, Proc, StateDir};
-use doze_desk::settings::{DozeAt, Update};
+use doze_desk::settings::Update;
+use doze_desk::settings::leftovers::{Machine, Proc, StateDir};
 use gpui::{Context, Window};
 
 use crate::settings::Staged;
@@ -69,11 +69,22 @@ pub(crate) fn start(
 
 /// A machine with its names, a domain and the PATH not in place (and a stale route), Repair offered when `admin`.
 fn unset(admin: bool) -> Staged {
+    // As doctor says them: a failing part with its fix, a domain line with the stack it is about.
     let check = |section: &'static str, name: &str, ok: bool, text: &str| Check {
         name: name.into(),
         ok,
         text: text.into(),
         section,
+        fix: match (ok, section) {
+            (true, _) => String::new(),
+            (false, "names") => "doze dns-setup".into(),
+            (false, _) => "doze trust".into(),
+        },
+        stacks: if section == "domains" && !name.starts_with("stale route ") {
+            vec!["/Users/you/work/shop".into()]
+        } else {
+            Vec::new()
+        },
         ..Check::default()
     };
     Staged {
@@ -109,11 +120,8 @@ fn unset(admin: bool) -> Staged {
                     false,
                     "no stack declares old-shop.test any more; doze trust removes its route",
                 ),
+                path(false),
             ],
-        }),
-        at: Some(DozeAt {
-            on_path: None,
-            own: Some("/Applications/Doze.app/Contents/MacOS/doze".into()),
         }),
         machine: Some(Machine {
             home: "/Users/you/.doze".into(),
@@ -175,11 +183,8 @@ pub(crate) fn stale_cert() -> Staged {
                          uses it; remove it to tidy up.",
                     )
                 },
+                path(true),
             ],
-        }),
-        at: Some(DozeAt {
-            on_path: Some("/Users/you/.local/bin/doze".into()),
-            own: None,
         }),
         admin: true,
         ..Staged::default()
@@ -196,32 +201,19 @@ fn heal_sheet(root: &mut Root, done: bool, window: &mut Window, cx: &mut Context
     };
     // Also a stack's domain not routed and the app's doze not on the PATH: all of it is one step, one password.
     let mut d = d;
+    d.checks.retain(|c| c.section != "app");
     d.checks.push(Check {
         name: "route dev.market.example".into(),
         text: "/etc/resolver/dev.market.example missing".into(),
         section: "domains",
+        fix: "doze trust".into(),
+        stacks: vec!["/Users/you/work/market".into()],
         ..Check::default()
     });
-    let at = DozeAt {
-        on_path: None,
-        own: Some("/Applications/Doze.app/Contents/MacOS/doze".into()),
-    };
-    let parts = doze_desk::settings::machine::parts(&d, &at, crate::version());
-    let mut stacks = root.hub_stacks();
-    if let Some(s) = stacks.first_mut() {
-        let mut inst: Vec<doze_control::InstanceView> = s.instances.as_ref().clone();
-        if let Some(i) = inst.first_mut() {
-            i.domains = vec!["dev.market.example".into()];
-        }
-        s.instances = std::sync::Arc::new(inst);
-        s.dir = "/Users/you/work/market".into();
-    }
-    let steps = doze_desk::settings::repair::steps_with(
-        stacks.get(..1).unwrap_or(&[]),
-        &parts,
-        at.own.as_deref(),
-        false,
-    );
+    d.checks.push(path(false));
+    let parts = doze_desk::settings::machine::parts(&d);
+    let steps =
+        doze_desk::settings::repair::steps_with(&parts, Some(std::path::Path::new(OWN)), false);
     // The page under the sheet is the same machine's.
     if let Some(s) = root.pages.settings.clone() {
         s.update(cx, |s, cx| {
@@ -265,16 +257,43 @@ mv -f '/etc/.doze-resolver-dev.market.example.tmp' '/etc/resolver/dev.market.exa
 # put doze on your PATH
 ln -sf '/Applications/Doze.app/Contents/MacOS/doze' /usr/local/bin/doze";
 
+/// Where the app's own doze lives in the shots.
+const OWN: &str = "/Applications/Doze.app/Contents/MacOS/doze";
+
+/// Doctor's `path` line: a terminal finds this doze, or finds none (a warning, with the link as its fix).
+fn path(found: bool) -> Check {
+    let (text, fix) = if found {
+        (
+            "/Users/you/.local/bin/doze, this doze".to_owned(),
+            String::new(),
+        )
+    } else {
+        (
+            "not on your PATH: a terminal and scripts cannot find doze".to_owned(),
+            format!(
+                "sudo ln -sf {OWN} {}",
+                doze_desk::settings::machine::PATH_LINK
+            ),
+        )
+    };
+    Check {
+        name: "doze on PATH".into(),
+        ok: true,
+        attention: !found,
+        text,
+        fix,
+        section: "app",
+        ..Check::default()
+    }
+}
+
 /// A machine with the `.doze` names switched off (`DOZE_ZONE=off`): a neutral dot, nothing to do.
 fn names_off() -> Staged {
     let mut d = Doctor::default();
     doze_desk::library::names_off(&mut d);
+    d.checks.push(path(true));
     Staged {
         doctor: Some(d),
-        at: Some(DozeAt {
-            on_path: Some("/Users/you/.local/bin/doze".into()),
-            own: None,
-        }),
         admin: true,
         ..Staged::default()
     }
@@ -310,12 +329,6 @@ fn machine(many: bool) -> Machine {
             size: "412 MB".into(),
         }],
         routes: vec!["old-shop.test".into()],
-        // The shot shows the authority as a leftover, which doze-names says it is only with the names off and no
-        // project claiming a domain.
-        authority: Some(Authority {
-            dir: home.join("ca"),
-            trusted: true,
-        }),
         admin: true,
         user_home: Some("/Users/you".into()),
         home,

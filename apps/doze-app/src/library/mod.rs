@@ -59,8 +59,6 @@ pub(crate) struct LibraryView {
     pub(crate) left: usize,
     pub(crate) repairable: bool,
     pub(crate) repairing: bool,
-    /// Where doze is, for the PATH part (read once).
-    at: Option<doze_desk::settings::DozeAt>,
     /// The first-run checklist's steps, while it shows (the window keeps it; see `shell::first_run`).
     pub(crate) first: Vec<doze_desk::containers::first_run::Step>,
     /// The door Home shows, what the two doors say, and how many containers the engine holds (for the Stacks
@@ -107,7 +105,6 @@ impl LibraryView {
             left: 0,
             repairable: false,
             repairing: false,
-            at: None,
             first: Vec::new(),
             door: doze_desk::containers::doors::Door::default(),
             doors: doze_desk::containers::doors::Doors::default(),
@@ -125,17 +122,9 @@ impl LibraryView {
 
     /// Whether Repair has something to do here, and the app can ask for the password (Go `repairable`).
     fn repairable_now(&mut self, live: bool, doctor: Option<doze_desk::library::Doctor>) -> bool {
-        let at = self
-            .at
-            .get_or_insert_with(|| crate::settings::doze_at(!live))
-            .clone();
         live && doze_os::privilege::admin_supported()
             && doctor.is_some_and(|d| {
-                doze_desk::settings::machine::fixable(&doze_desk::settings::machine::parts(
-                    &d,
-                    &at,
-                    crate::version(),
-                ))
+                doze_desk::settings::machine::fixable(&doze_desk::settings::machine::parts(&d))
             })
     }
 
@@ -151,7 +140,7 @@ impl LibraryView {
             // The stacks whose own domains are not set up here (Go: their https pills are not offered as links).
             let unset: Vec<String> = stacks
                 .iter()
-                .filter(|s| f.setup(s, &home, cx).is_some())
+                .filter(|s| f.setup(s, cx).is_some())
                 .map(|s| s.key.dir().display().to_string())
                 .collect();
             let left = f.leftovers(&home, &stacks, cx).map_or(0, |l| l.len());

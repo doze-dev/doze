@@ -1,119 +1,13 @@
-//! What the app reads of the machine's names, read-only: whether a stack's own domains are set up here (Go
-//! `setupFor` over doze-names' `TrustStatus`: a resolver route each, and the doze authority trusted).
+//! What the app reads of the machine's names, read-only: whether a stack's own domains are set up here, as doctor
+//! says it (`doze --json doctor`'s domain lines, each naming the stacks it is about).
 //!
-//! Nothing here writes: the resolver files and the keychain are asked, never changed. (A URL is doze-names' `Peek`,
-//! which the daemon puts in each instance's view; nothing here builds one.) Setting up is `doze trust`, which the page offers to copy.
+//! Nothing here looks at the machine itself: the verdict and its fix are doctor's (one-owner machine row 3). (A URL is
+//! doze-names' `Peek`, which the daemon puts in each instance's view; nothing here builds one.) Setting up is `doze
+//! trust`, which the page offers to copy.
 
 use std::path::Path;
 
-use crate::view::StackView;
-
-/// One part of a domain's setup.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Step {
-    pub name: String,
-    pub done: bool,
-    pub detail: String,
-}
-
-/// The domains a stack declares (Go `view.Domains`).
-#[must_use]
-pub fn domains(st: &StackView) -> Vec<String> {
-    st.instances
-        .iter()
-        .flat_map(|v| v.domains.iter().cloned())
-        .collect()
-}
-
-/// Domains folded onto what their wildcards are under, without repeats, sorted (doze-names `RouteDomains`).
-#[must_use]
-pub fn route_domains(domains: &[String]) -> Vec<String> {
-    let mut v: Vec<String> = domains
-        .iter()
-        .map(|d| {
-            let d = d.trim().trim_end_matches('.').to_lowercase();
-            d.strip_prefix("*.").map(str::to_owned).unwrap_or(d)
-        })
-        .collect();
-    v.sort();
-    v.dedup();
-    v
-}
-
-/// The resolver doze serves the zone on (`DOZE_ZONE_RESOLVER`, else 127.0.0.1:5323).
-fn resolver_addr() -> String {
-    std::env::var("DOZE_ZONE_RESOLVER")
-        .ok()
-        .map(|a| a.trim().to_owned())
-        .filter(|a| !a.is_empty())
-        .unwrap_or_else(|| "127.0.0.1:5323".to_owned())
-}
-
-/// Whether `/etc/resolver/<domain>` sends the domain to doze's resolver (read, never written).
-fn routed(domain: &str) -> (bool, String) {
-    let file = format!("/etc/resolver/{domain}");
-    let addr = resolver_addr();
-    let port = addr.rsplit_once(':').map_or("5323", |(_, p)| p);
-    match std::fs::read_to_string(&file) {
-        Ok(s) if s.contains("127.0.0.1") && s.contains(port) => (true, format!("{file} → {addr}")),
-        Ok(_) => (
-            false,
-            format!(
-                "{file} is someone else's and points elsewhere; doze leaves it alone — remove it to let doze route {domain}"
-            ),
-        ),
-        Err(_) => (
-            false,
-            format!("{file} missing — {domain} will not resolve here"),
-        ),
-    }
-}
-
-/// Whether the doze authority under `home` is trusted here (`security verify-cert`, which asks and changes nothing);
-/// `None` when there is no authority yet.
-fn ca_trusted(home: &Path) -> Option<(bool, String)> {
-    let root = home.join("ca").join("root.crt");
-    if !root.is_file() {
-        return None;
-    }
-    let trusted = cfg!(target_os = "macos")
-        && std::process::Command::new("security")
-            .args(["verify-cert", "-L", "-l", "-q", "-p", "basic", "-c"])
-            .arg(&root)
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status()
-            .is_ok_and(|s| s.success());
-    Some(if trusted {
-        (true, "trusted in the System keychain".to_owned())
-    } else {
-        (false, format!("not trusted · {}", root.display()))
-    })
-}
-
-/// What the domains need here, step by step (doze-names `TrustStatus`, without the rotated-out authorities).
-#[must_use]
-pub fn trust_status(domains: &[String], home: &Path) -> Vec<Step> {
-    let mut out: Vec<Step> = route_domains(domains)
-        .into_iter()
-        .map(|d| {
-            let (done, detail) = routed(&d);
-            Step {
-                name: format!("route {d}"),
-                done,
-                detail,
-            }
-        })
-        .collect();
-    if let Some((done, detail)) = ca_trusted(home) {
-        out.push(Step {
-            name: "certificate authority".into(),
-            done,
-            detail,
-        });
-    }
-    out
-}
+use crate::library::{Check, Doctor};
 
 /// The stack page's setup banner (Go `view.Setup`): what is not reachable here yet, what is missing, and the command.
 #[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize)]
@@ -126,58 +20,78 @@ pub struct Setup {
     pub prompt: bool,
 }
 
-/// The banner for a stack whose domains are not all set up here; `None` when it declares none or all is in place.
-/// (Go `setupFor`.)
+/// The banner for the stack in `dir` when doctor says its domains are not all set up here: the domain lines doctor
+/// wrote about this stack (`Check::stacks` names its folder) that are not in place, and the fix doctor named. `None`
+/// when doctor named none failing. The verdict and the command are doctor's (one-owner machine row 3; Go `setupFor`).
 #[must_use]
-pub fn setup_of(domains: &[String], steps: &[Step]) -> Option<Setup> {
-    if domains.is_empty() {
-        return None;
-    }
-    let missing: Vec<&str> = steps
+pub fn setup_of(dir: &str, doctor: &Doctor) -> Option<Setup> {
+    let mine = |c: &&Check| c.section == "domains" && c.stacks.iter().any(|s| same_dir(s, dir));
+    let lines: Vec<&Check> = doctor.checks.iter().filter(mine).collect();
+    // Missing is what doctor gave a fix for; a line it could not check yet (the authority before the stack is up) is not.
+    let missing: Vec<&Check> = lines
         .iter()
-        .filter(|s| !s.done)
-        .map(|s| s.name.as_str())
+        .copied()
+        .filter(|c| !c.ok && !c.fix.is_empty())
         .collect();
-    if missing.is_empty() {
-        return None;
-    }
-    let routes = route_domains(domains);
+    let first = missing.first()?;
+    let routes: Vec<&str> = lines
+        .iter()
+        .filter_map(|c| c.name.strip_prefix("route "))
+        .collect();
     let text = match routes.as_slice() {
+        [] => "this stack's domains are not reachable here yet".to_owned(),
         [one] => format!("{one} is not reachable here yet"),
         many => format!("{} are not reachable here yet", many.join(", ")),
     };
+    let names: Vec<&str> = missing.iter().map(|c| c.name.as_str()).collect();
     Some(Setup {
         text,
-        detail: format!("missing: {} · one admin prompt", missing.join(", ")),
-        command: "doze trust".into(),
+        detail: format!("missing: {} · one admin prompt", names.join(", ")),
+        command: first.fix.clone(),
         prompt: false,
     })
 }
 
+/// The same project folder: doctor keys a stack by its folder with links resolved, the app may not.
+fn same_dir(doctors: &str, dir: &str) -> bool {
+    doctors == dir || std::fs::canonicalize(dir).is_ok_and(|c| c == Path::new(doctors))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Step, route_domains, setup_of};
+    use super::setup_of;
+    use crate::library::{Check, Doctor};
+
+    fn line(name: &str, ok: bool, stacks: &[&str]) -> Check {
+        Check {
+            name: name.into(),
+            ok,
+            fix: if ok {
+                String::new()
+            } else {
+                "doze trust".into()
+            },
+            section: "domains",
+            stacks: stacks.iter().map(|s| (*s).to_owned()).collect(),
+            ..Check::default()
+        }
+    }
 
     #[test]
-    fn the_setup_banner_names_the_routes_and_what_is_missing() {
-        let d = vec!["*.dev.acme.com".to_owned(), "dev.acme.com".to_owned()];
-        assert_eq!(route_domains(&d), vec!["dev.acme.com".to_owned()]);
-        let steps = vec![
-            Step {
-                name: "route dev.acme.com".into(),
-                done: false,
-                detail: String::new(),
-            },
-            Step {
-                name: "certificate authority".into(),
-                done: true,
-                detail: String::new(),
-            },
-        ];
-        let s = setup_of(&d, &steps).unwrap_or_default();
+    fn the_setup_banner_is_doctors_lines_about_this_stack() {
+        let d = Doctor {
+            checks: vec![
+                line("route dev.acme.com", false, &["/p/acme"]),
+                line("route shop.test", true, &["/p/shop"]),
+                line("certificate authority", true, &["/p/acme", "/p/shop"]),
+                line("stale route old.test", false, &[]),
+            ],
+        };
+        let s = setup_of("/p/acme", &d).unwrap_or_default();
         assert_eq!(s.text, "dev.acme.com is not reachable here yet");
         assert_eq!(s.detail, "missing: route dev.acme.com · one admin prompt");
-        assert_eq!(s.command, "doze trust");
-        assert_eq!(setup_of(&[], &steps), None);
+        assert_eq!(s.command, "doze trust", "doctor's fix, as doctor named it");
+        assert_eq!(setup_of("/p/shop", &d), None, "its lines are all in place");
+        assert_eq!(setup_of("/p/other", &d), None, "doctor said nothing of it");
     }
 }

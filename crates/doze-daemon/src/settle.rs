@@ -48,7 +48,7 @@ fn look(reg: &Registry, pid: i64) -> bool {
     let log = |l: String| eprintln!("doze daemon: {l}");
     // The network daemon down while its job is installed (stopped, or exited): ask the helper to start it, cheaply
     // (its rate limit holds the asks down), before looking at the names it serves.
-    let netd_down = Path::new(NETD_JOB).exists()
+    let netd_down = Path::new(doze_names::fixd::NETD_PLIST).exists()
         && reg
             .path()
             .parent()
@@ -82,9 +82,6 @@ fn look(reg: &Registry, pid: i64) -> bool {
 use doze_names::fixd::Verb;
 use doze_names::fixd_client::{Asked, INSTALL_HINT};
 use std::path::Path;
-
-/// The network daemon's launchd job, as setup installs it.
-const NETD_JOB: &str = "/Library/LaunchDaemons/dev.doze.netd.plist";
 
 /// When the network daemon is down (`down`) on macOS: asks the repair helper to start it; what to log. Nothing under
 /// a test, off macOS, or when it is up.

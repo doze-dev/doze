@@ -138,11 +138,14 @@ pub(crate) fn dns_setup(ctx: &mut Ctx<'_>, a: &crate::cli::setup::DnsSetup) -> O
     }
     // The app's Fix everything names every stack whose domains want setting up, and its own doze to put on the PATH,
     // so one password does all of it.
-    let stacks: Vec<StackDomains> = a
-        .stack
-        .iter()
-        .map(|d| StackDomains::recorded(m.home(), d))
-        .collect();
+    let stacks: Vec<StackDomains> = if a.all_stacks {
+        doze_doctor::domains::every(m.home(), None)
+    } else {
+        a.stack
+            .iter()
+            .map(|d| StackDomains::recorded(m.home(), d))
+            .collect()
+    };
     let stacks: Vec<&StackDomains> = stacks.iter().collect();
     let r = repair::plan_with(
         &m,
@@ -154,13 +157,19 @@ pub(crate) fn dns_setup(ctx: &mut Ctx<'_>, a: &crate::cli::setup::DnsSetup) -> O
     finish(ctx, &m, r, a.dry_run, "doze dns-setup", &stacks)
 }
 
-/// `doze doctor --fix`: the names and this stack's domains, in one prompt.
+/// `doze doctor --fix`: the names and every stack's domains doctor reports, in one prompt.
 pub(crate) fn fix(ctx: &mut Ctx<'_>, mode: &Mode, dry_run: bool) -> Outcome {
     let m = machine::machine(ctx);
-    let stack = project::find(&ctx.cwd, mode.config.as_deref())
-        .map(|p| StackDomains::recorded(m.home(), &p.dir));
-    let r = repair::plan(&m, stack.as_ref());
-    let stacks: Vec<&StackDomains> = stack.iter().collect();
+    let here = project::find(&ctx.cwd, mode.config.as_deref()).map(|p| p.dir);
+    let every = doze_doctor::domains::every(m.home(), here.as_deref());
+    let stacks: Vec<&StackDomains> = every.iter().collect();
+    let r = repair::plan_with(
+        &m,
+        &repair::With {
+            stacks: stacks.clone(),
+            link: None,
+        },
+    );
     finish(ctx, &m, r, dry_run, "doze doctor --fix", &stacks)
 }
 

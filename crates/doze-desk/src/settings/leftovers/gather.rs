@@ -1,14 +1,13 @@
 //! The look at the machine: only reads. `ps` for this person's processes, the home's state folders and their sizes,
-//! doze-names' word on which routes and whether the authority are left behind ([`doze_names::leftovers`], the one
-//! owner of what doze still needs), and whether this machine trusts doze's authority (`security verify-cert`, which
-//! asks the keychain and changes nothing).
+//! and doze-names' word on which routes are left behind ([`doze_names::leftovers`], the one owner of what doze still
+//! needs; doze's certificate authority is never one).
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use doze_names::routes::Routes;
 
-use super::{Authority, Machine, Proc, StateDir};
+use super::{Machine, Proc, StateDir};
 use crate::view::StackView;
 
 /// Looks at this machine.
@@ -22,21 +21,14 @@ pub fn gather(home: &Path, stacks: &[StackView], admin: bool) -> Machine {
         .unwrap_or_default();
     let user_home = std::env::var("HOME").ok().filter(|h| !h.is_empty());
     let routes = Routes::open(home);
-    let mut m = gather_with(stacks, &ps, &routes, !doze_names::disabled(), &trusted);
+    let mut m = gather_with(stacks, &ps, &routes);
     m.admin = admin;
     m.user_home = user_home;
     m
 }
 
-/// Looks, given what `ps` printed, the routes record (whose home is looked at), whether the `.doze` zone is on, and
-/// how to ask whether a root is trusted.
-pub fn gather_with(
-    stacks: &[StackView],
-    ps: &str,
-    routes: &Routes,
-    zone_on: bool,
-    is_trusted: &dyn Fn(&Path) -> bool,
-) -> Machine {
+/// Looks, given what `ps` printed and the routes record (whose home is looked at).
+pub fn gather_with(stacks: &[StackView], ps: &str, routes: &Routes) -> Machine {
     let home = routes.home();
     let known = stacks
         .iter()
@@ -54,18 +46,12 @@ pub fn gather_with(
             p
         })
         .collect();
-    let left = doze_names::leftovers::of(routes, zone_on);
-    let authority = left.authority.map(|dir| Authority {
-        trusted: is_trusted(&dir.join("root.crt")),
-        dir,
-    });
     Machine {
         home: PathBuf::from(canon(home)),
         known,
         procs,
         dirs: state_dirs(home),
-        routes: left.routes,
-        authority,
+        routes: doze_names::leftovers::of(routes).routes,
         admin: false,
         user_home: None,
     }
@@ -113,17 +99,6 @@ fn du(dir: &Path) -> u64 {
             _ => 0,
         })
         .sum()
-}
-
-/// Whether this Mac trusts the root as an anchor (Go `rootTrusted`). Elsewhere doze trusts nothing in a store the
-/// app can ask, so it is not.
-fn trusted(root: &Path) -> bool {
-    std::env::consts::OS == "macos"
-        && Command::new("/usr/bin/security")
-            .args(["verify-cert", "-L", "-l", "-q", "-p", "basic", "-c"])
-            .arg(root)
-            .output()
-            .is_ok_and(|o| o.status.success())
 }
 
 /// A path with its links followed (`/var` is `/private/var` on a Mac), so two spellings of one file compare equal.

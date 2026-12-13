@@ -1,6 +1,7 @@
-//! Every state a route and the authority can be in, against doze-names' verdict: Settings › Left behind offers
+//! Every state a route can be in, against doze-names' verdict: Settings › Left behind offers
 //! exactly what doze-names calls doze's and unneeded, and doctor and `doze trust` (one request, doctor's) read the
 //! same. A temporary home and a resolver folder of its own; nothing touches the machine.
+//! doze's authority is in every one of them, and no state offers it for removal.
 
 use std::path::{Path, PathBuf};
 
@@ -88,7 +89,7 @@ impl File {
 }
 
 /// One row: what doze-names says, what Left behind offers, what doctor and `doze trust` would do.
-fn row(folder: Folder, file: File, zone_on: bool) {
+fn row(folder: Folder, file: File) {
     let tmp = tempfile::tempdir().unwrap();
     let home = tmp.path().join("home");
     let resolver = tmp.path().join("resolver");
@@ -100,28 +101,23 @@ fn row(folder: Folder, file: File, zone_on: bool) {
     std::fs::write(home.join("routes.json"), rec.to_string()).unwrap();
     std::fs::write(resolver.join(DOMAIN), file.text()).unwrap();
     let routes = routes_of(&home, &resolver);
-    let case = format!("{folder:?}, {file:?}, zone on {zone_on}");
+    let case = format!("{folder:?}, {file:?}");
 
     // doze-names' verdict, as the table says it should be.
-    let verdict = doze_names::leftovers::of(&routes, zone_on);
+    let verdict = doze_names::leftovers::of(&routes);
     let stale = !folder.claims() && file == File::Ours;
-    let unneeded = !zone_on && !folder.claims();
     assert_eq!(verdict.routes.contains(&DOMAIN.to_owned()), stale, "{case}");
     assert_eq!(verdict.routes.len(), usize::from(stale), "{case}");
-    assert_eq!(verdict.authority.is_some(), unneeded, "{case}");
 
     // Left behind offers exactly that.
-    let items = find(&gather_with(&[], "", &routes, zone_on, &|_| false));
+    let items = find(&gather_with(&[], "", &routes));
     let offered: Vec<String> = items
         .iter()
         .filter_map(|l| l.id.strip_prefix("route:").map(str::to_owned))
         .collect();
     assert_eq!(offered, verdict.routes, "{case}");
-    assert_eq!(
-        items.iter().any(|l| l.id == "ca:"),
-        verdict.authority.is_some(),
-        "{case}"
-    );
+    // doze's authority is never offered, in any state (owner, 2026-12-13).
+    assert!(!items.iter().any(|l| l.id == "ca:"), "{case}");
 
     // Doctor's and `doze trust`'s request prunes the same routes, and keeps every route a project may still mean.
     let none = StackDomains {
@@ -133,11 +129,11 @@ fn row(folder: Folder, file: File, zone_on: bool) {
     assert_eq!(req.prune, verdict.routes, "{case}");
     let keep = routes.keep(&[], &req.prune);
     assert_eq!(keep.contains(&DOMAIN.to_owned()), folder.claims(), "{case}");
-    // Doctor says the authority is left behind exactly when doze-names does.
-    let said = doze_doctor::leftovers::checks_with(&routes, !zone_on)
+    // Doctor never says the authority is left behind either.
+    let said = doze_doctor::leftovers::checks_with(&routes)
         .iter()
         .any(|c| c.name == "leftovers: certificate authority");
-    assert_eq!(said, verdict.authority.is_some(), "{case}");
+    assert!(!said, "{case}");
 
     if folder == Folder::Unreadable {
         lock(&dir, false);
@@ -158,9 +154,7 @@ fn left_behind_offers_what_doze_names_says_and_doctor_and_trust_agree() {
     }
     for folder in folders {
         for file in [File::Ours, File::OtherPort, File::Foreign] {
-            for zone_on in [true, false] {
-                row(folder, file, zone_on);
-            }
+            row(folder, file);
         }
     }
 }

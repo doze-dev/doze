@@ -63,13 +63,10 @@ impl Hands for Record {
 
 /// Repair, step by step (Go `repairSteps`, `repair`).
 mod repair_tests {
-    use std::sync::Arc;
 
     use super::Record;
     use crate::settings::machine::{PATH_LINK, Part};
     use crate::settings::repair::{Fail, Outcome, doze_outcome, run, steps, steps_with};
-    use crate::view::StackView;
-
     fn part(section: &'static str, name: &str, ok: bool) -> Part {
         Part {
             section,
@@ -80,41 +77,36 @@ mod repair_tests {
         }
     }
 
-    fn shop() -> StackView {
-        let mut st = StackView::new(crate::StackKey::new("/k"));
-        st.name = "shop".into();
-        st.dir = "/work/shop".into();
-        st.instances = Arc::new(vec![doze_control::InstanceView {
-            name: "web".into(),
-            domains: vec!["shop.test".into()],
-            ..Default::default()
-        }]);
-        st
+    /// Doctor's line for shop's route: it names the stack it is about.
+    fn shop_route() -> Part {
+        Part {
+            stacks: vec!["/work/shop".into()],
+            ..part("domains", "route shop.test", false)
+        }
     }
 
     #[test]
     fn one_step_heals_everything_it_can() {
         let parts = [
             part("names", "network", false),
-            part("domains", "route shop.test", false),
+            shop_route(),
             part("app", "doze on PATH", false),
         ];
         let own = std::path::Path::new("/x/Doze.app/Contents/MacOS/doze");
-        // One step, one password: the names, every stack's domains and the PATH link in one doze dns-setup.
-        let s = steps_with(&[shop()], &parts, Some(own), false);
+        // One step, one password: the names, every stack doctor reports on and the PATH link in one doze dns-setup.
+        let s = steps_with(&parts, Some(own), false);
         assert_eq!(s.len(), 1);
         assert_eq!(
             s[0].args,
             [
                 "dns-setup",
-                "--stack",
-                "/work/shop",
+                "--all-stacks",
                 "--link-path",
                 "/x/Doze.app/Contents/MacOS/doze"
             ]
         );
         // With the names switched off there is no zone to set up: each stack's doze trust, and the app's own link.
-        let s = steps_with(&[shop()], &parts, Some(own), true);
+        let s = steps_with(&parts, Some(own), true);
         let what: Vec<&str> = s.iter().map(|s| s.what.as_str()).collect();
         assert_eq!(what, ["shop's domains", "put doze on your PATH"]);
         assert_eq!(s[0].args, ["trust"]);
@@ -126,11 +118,11 @@ mod repair_tests {
         );
         // With no stack declaring domains, stale routes are pruned by the app itself.
         let stale = [part("domains", "stale route old.test", false)];
-        let s = steps(&[], &stale, None);
+        let s = steps(&stale, None);
         assert!(s.len() == 1 && s[0].prune);
-        assert!(steps(&[], &[part("names", "network", true)], None).is_empty());
+        assert!(steps(&[part("names", "network", true)], None).is_empty());
         // The names alone, or an earlier certificate to tidy: doze dns-setup, the whole repair with no stack.
-        let s = steps_with(&[], &[part("names", "network", false)], None, false);
+        let s = steps_with(&[part("names", "network", false)], None, false);
         assert_eq!(
             s.iter().map(|s| s.args.clone()).collect::<Vec<_>>(),
             [["dns-setup"]]
@@ -140,17 +132,14 @@ mod repair_tests {
             fix: "doze trust --forget ab".into(),
             ..part("names", "earlier certificate", true)
         };
-        assert_eq!(steps_with(&[], &[tidy], None, false)[0].args, ["dns-setup"]);
+        assert_eq!(steps_with(&[tidy], None, false)[0].args, ["dns-setup"]);
     }
 
     #[test]
     fn runs_in_order_and_stops_at_a_cancel_or_a_failure() {
-        let parts = [
-            part("names", "network", false),
-            part("domains", "route shop.test", false),
-        ];
-        let mut s = steps_with(&[shop()], &parts, None, true);
-        s.insert(0, steps_with(&[], &parts[..1], None, false).remove(0));
+        let parts = [part("names", "network", false), shop_route()];
+        let mut s = steps_with(&parts, None, true);
+        s.insert(0, steps_with(&parts[..1], None, false).remove(0));
         let mut hands = Record::default();
         let out = run(&s, &mut hands, &mut |_| Ok(()));
         assert_eq!(out, Outcome::Done);

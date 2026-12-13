@@ -4,10 +4,10 @@
 use std::path::PathBuf;
 
 use doze_desk::settings::Job;
+use doze_desk::settings::SystemHands;
 use doze_desk::settings::leftovers::{self, Cleared};
 use doze_desk::settings::repair;
 use doze_desk::settings::update::{self, Update};
-use doze_desk::settings::{DozeAt, SystemHands};
 use gpui::Context;
 
 use super::{SettingsEvent, SettingsView};
@@ -25,20 +25,6 @@ pub(super) fn login_item(fixture: bool) -> Option<PathBuf> {
         .flatten()
         .map(PathBuf::from);
     doze_os::autostart::path_in(&home, config.as_deref())
-}
-
-/// Where a terminal finds `doze`, and whether it is the app's own: a fixture's is the app's link in place.
-pub(crate) fn doze_at(fixture: bool) -> DozeAt {
-    if fixture {
-        return DozeAt {
-            on_path: Some(doze_desk::settings::machine::PATH_LINK.into()),
-            own: None,
-        };
-    }
-    DozeAt::find(
-        std::env::var_os("PATH").as_deref(),
-        crate::own::program().as_deref(),
-    )
 }
 
 /// The doze the app's own login item starts: this program, in the menu bar only.
@@ -124,7 +110,8 @@ impl SettingsView {
             self.refresh(cx);
             return;
         }
-        let steps = repair::steps(&self.hub.stacks(), &self.parts, self.at.own.as_deref());
+        // The app's own doze is linked when doctor says a terminal does not find it.
+        let steps = repair::steps(&self.parts, crate::own::program().as_deref());
         cx.emit(SettingsEvent::Run(Job::Repair(steps)));
     }
 
@@ -180,10 +167,10 @@ impl SettingsView {
             cx.notify();
             return;
         }
-        // Clean up, a route and the authority go through the run sheet, which shows what it will do from a fresh look
+        // Clean up and a route go through the run sheet, which shows what it will do from a fresh look
         // before anything asks for the password, and acts on that alone. A single process or data folder (asked
         // already) is cleared at once, by hands that refuse root.
-        if id == "all" || id.starts_with("route:") || id.starts_with("ca:") {
+        if id == "all" || id.starts_with("route:") {
             cx.emit(SettingsEvent::Run(Job::Clear(id.to_owned())));
             cx.notify();
             return;

@@ -19,13 +19,11 @@ pub(crate) mod machine;
 mod side;
 mod work;
 
-pub(crate) use work::doze_at;
-
 use std::path::PathBuf;
 
 use doze_desk::Hub;
 use doze_desk::library::Doctor;
-use doze_desk::settings::machine::{DozeAt, Part, parts};
+use doze_desk::settings::machine::{Part, parts};
 use doze_desk::settings::update::Kept;
 use doze_desk::settings::{Leftover, Machine, Update};
 use gpui::{
@@ -86,7 +84,6 @@ pub(crate) enum SettingsEvent {
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Staged {
     pub(crate) doctor: Option<Doctor>,
-    pub(crate) at: Option<DozeAt>,
     /// The app can ask for the administrator's password.
     pub(crate) admin: bool,
     pub(crate) machine: Option<Machine>,
@@ -107,7 +104,6 @@ pub(crate) struct SettingsView {
     pub(crate) density: Density,
     pub(crate) reopen: bool,
     pub(crate) parts: Vec<Part>,
-    pub(crate) at: DozeAt,
     pub(crate) repairing: bool,
     pub(crate) left: Option<Vec<Leftover>>,
     pub(crate) looking: bool,
@@ -151,7 +147,6 @@ impl SettingsView {
             reopen: crate::prefs::page::reopen(),
             density: Density::parse(&crate::prefs::density()).unwrap_or_default(),
             parts: Vec::new(),
-            at: DozeAt::default(),
             repairing: false,
             left: None,
             looking: false,
@@ -166,7 +161,6 @@ impl SettingsView {
             scroll: gpui::ScrollHandle::new(),
             focus: cx.focus_handle(),
         };
-        v.at = work::doze_at(fixture);
         v.refresh(cx);
         v
     }
@@ -178,10 +172,7 @@ impl SettingsView {
             Some(d) => Some(d.clone()),
             None => self.facts.update(cx, |f, cx| f.doctor(&stacks, cx)),
         };
-        let at = self.staged.at.clone().unwrap_or_else(|| self.at.clone());
-        let next = doctor
-            .map(|d| parts(&d, &at, crate::version()))
-            .unwrap_or_default();
+        let next = doctor.map(|d| parts(&d)).unwrap_or_default();
         if next != self.parts {
             self.parts = next;
             cx.notify();

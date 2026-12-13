@@ -151,10 +151,7 @@ pub(crate) fn check(s: &Setup) -> Status {
         if s.paths.launchd_job.exists() {
             detail.push_str(&format!(" (see {})", s.paths.helper_log.display()));
         }
-    } else if let Some(why) = older(
-        netd_outdated(&s.paths.launchd_job),
-        crate::helper_build::differs(&s.paths.helper),
-    ) {
+    } else if let super::NetdState::Old(why) = s.netd_state() {
         // What runs is a copy made at setup, so it stays as it was until setup is run again.
         up = false;
         detail = why.into();

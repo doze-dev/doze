@@ -8,6 +8,7 @@
 //! - [`names`]: the `.doze` zone's machine setup (the network daemon, the resolver route), and who answers for it.
 //! - [`https`]: https:// for the `.doze` names: the machine's authority made and trusted.
 //! - [`domains`]: a stack's own domains: routed here, the authority trusted, stale routes.
+//! - [`path`]: whether a terminal finds this doze.
 //! - [`leftovers`]: what doze left behind that a person may want gone (routes nobody declares, names of dead processes).
 //! - [`repair`]: the failing parts as one script under one prompt.
 
@@ -16,6 +17,7 @@ pub mod heal;
 pub mod https;
 pub mod leftovers;
 pub mod names;
+pub mod path;
 pub mod repair;
 mod repair_parts;
 pub use repair_parts::PATH_LINK;
@@ -53,6 +55,11 @@ pub struct Check {
     /// these under Details, the CLI under the line; the line itself never carries them.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub more: Vec<String>,
+    /// The project folders a `domains: ` line is about: a route its stack's, the authority every stack's that serves
+    /// from it; none for a line about no stack (a stale route). One verdict per stack is the lines that name it, which
+    /// is all the app reads (one-owner machine row 3).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub stacks: Vec<String>,
 }
 
 impl Check {
@@ -65,6 +72,7 @@ impl Check {
             detail: shown_str(&detail.into()),
             fix: None,
             more: Vec::new(),
+            stacks: Vec::new(),
         }
     }
 

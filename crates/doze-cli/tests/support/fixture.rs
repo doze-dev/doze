@@ -259,6 +259,8 @@ pub(crate) struct FakeHost {
     pub fixd_answer: Option<doze_names::fixd_client::Asked>,
     pub listed_after_reload: Option<Vec<String>>,
     pub fixd_writes: Option<(PathBuf, String)>,
+    /// This doze's own program (`None`: a Homebrew path that is not there, so doctor has no PATH line).
+    pub exe: Option<PathBuf>,
 }
 
 impl Host for FakeHost {
@@ -311,7 +313,9 @@ impl Host for FakeHost {
         Ok(())
     }
     fn exe(&self) -> Option<PathBuf> {
-        Some(PathBuf::from("/opt/homebrew/Cellar/doze/0.2.1/bin/doze"))
+        self.exe
+            .clone()
+            .or_else(|| Some(PathBuf::from("/opt/homebrew/Cellar/doze/0.2.1/bin/doze")))
     }
     fn now(&self) -> SystemTime {
         self.now.unwrap_or_else(SystemTime::now)
