@@ -262,7 +262,7 @@ fn cleaning_engine(
     o.engine = EngineSource::Socket(fake.socket().to_owned());
     let h = Hub::start(o);
     let start = std::time::Instant::now();
-    while h.engine().dry_run.is_none() {
+    while h.engine().reclaimable.is_none() {
         assert!(
             start.elapsed().as_secs() < 10,
             "the hub never read the engine"

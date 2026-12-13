@@ -12,7 +12,7 @@ use support::*;
 #[test]
 fn board_10_disk_and_cleaning() {
     let mut run = opened(awake());
-    run.keys(":disk\n").send(shelf());
+    run.keys(":disk\n").stock(shelf());
     run.assert_screen(
         100,
         "
@@ -63,7 +63,7 @@ fn board_10_disk_and_cleaning() {
 #[test]
 fn board_10_cleaning_with_volumes_takes_the_word() {
     let mut run = opened(awake());
-    run.keys(":disk\n").send(shelf()).keys("v");
+    run.keys(":disk\n").stock(shelf()).keys("v");
     run.asked.clear();
     run.keys("cvolume");
     assert!(
@@ -95,11 +95,11 @@ fn board_10_cleaning_with_volumes_takes_the_word() {
         serde_json::from_value(json!({"dry_run": true, "bytes": 0, "images": [], "volumes": []}))
             .ok()
     };
-    run.send(Msg::Shelf {
+    run.stock(Stock {
         images: Vec::new(),
         volumes: Vec::new(),
-        disk: Some(after),
-        reclaimable: nothing(),
+        disk: after,
+        reclaimable: nothing().unwrap(),
     });
     run.assert_screen(
         100,
@@ -196,7 +196,11 @@ fn board_11_a_pull_elsewhere() {
     // It closes itself: five seconds after the image is ready the line and its key are gone.
     assert_eq!(run.model.tick_after_ms(), 1000);
     run.after(5000);
-    assert_eq!(run.model.pull, None);
+    assert_eq!(
+        run.model.pulling(),
+        None,
+        "the model keeps the pull; the screen no longer says it"
+    );
     assert!(!run.text(100, 13).contains("redis") && !run.text(100, 13).contains(" p "));
     assert_eq!(
         run.asked,
@@ -218,7 +222,11 @@ fn board_11_a_failed_pull_leaves_no_line() {
         )
         .unwrap(),
     )));
-    assert_eq!(run.model.pull, None);
+    assert_eq!(
+        run.model.pulling(),
+        None,
+        "the model keeps the pull; the screen no longer says it"
+    );
 }
 
 /// Going to a screen and looking at it reads stored state and nothing else; only an answered question removes.
@@ -229,11 +237,11 @@ fn looking_at_the_shelf_wakes_nothing() {
         run.keys(":")
             .keys(view)
             .keys("\n")
-            .send(shelf())
+            .stock(shelf())
             .keys("jkgG/x\n\x1b");
         run.after(MIN);
     }
-    run.keys("d").send(shelf()).keys("ei\x1b\x1b");
+    run.keys("d").stock(shelf()).keys("ei\x1b\x1b");
     assert!(run.asked.is_empty(), "{:?}", run.asked);
     // `:` with a name that is no view goes nowhere; ⌫ on nothing typed leaves the line.
     run.keys(":zzz\n");

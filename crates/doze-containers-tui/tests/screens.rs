@@ -15,7 +15,7 @@ fn board_07_details() {
     run.keys("jd");
     // Its volumes' sizes and its image's platform are kept already: opening it reads nothing.
     assert!(run.asked.is_empty(), "{:?}", run.asked);
-    run.send(shelf());
+    run.stock(shelf());
     run.assert_screen(
         100,
         "
@@ -103,7 +103,7 @@ fn board_08_images_by_colon() {
         "nothing is read for it: {:?}",
         run.asked
     );
-    run.send(shelf());
+    run.stock(shelf());
     run.assert_screen(
         100,
         "
@@ -148,7 +148,7 @@ fn board_08_images_by_colon() {
 #[test]
 fn board_08_removing_an_image_asks_first() {
     let mut run = opened(awake());
-    run.keys(":images\n").send(shelf()).keys("G\x7f");
+    run.keys(":images\n").stock(shelf()).keys("G\x7f");
     assert_eq!(
         run.model.ask,
         Some(Ask::Image {
@@ -196,7 +196,7 @@ fn board_08_removing_an_image_asks_first() {
 #[test]
 fn board_09_volumes() {
     let mut run = opened(awake());
-    run.keys(":vol\n").send(shelf());
+    run.keys(":vol\n").stock(shelf());
     run.assert_screen(
         100,
         "
@@ -233,7 +233,7 @@ fn board_09_volumes() {
     // Removing a volume needs the VM: while the engine sleeps the question says that it wakes.
     assert!(run.asked[0].wakes());
     let mut asleep = opened(asleep());
-    asleep.keys(":volumes\n").send(shelf()).keys("jj\x7f");
+    asleep.keys(":volumes\n").stock(shelf()).keys("jj\x7f");
     assert!(asleep.text(120, 9).ends_with(
         " A volume is data. This cannot be undone. The engine wakes to do it. Type old_pgdata to remove it: ▏\n"
     ));
@@ -249,7 +249,7 @@ fn board_08_translated_is_the_other_architecture() {
     let built_for = |arch: &str| -> Vec<String> {
         let mut run = opened(awake());
         run.model.arch = arch.into();
-        run.keys(":images\n").send(shelf());
+        run.keys(":images\n").stock(shelf());
         let screen = run.text(100, 10);
         ["postgres:17", "legacy/billing:4"]
             .iter()

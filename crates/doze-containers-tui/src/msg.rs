@@ -1,9 +1,8 @@
 //! What reaches the model, and what the model asks for. Both are plain data: the edge turns keys and the engine's
 //! streams into [`Msg`]s and carries [`Cmd`]s out, so the core never touches a terminal or a socket.
 
-use doze_containers_client::control::{
-    ContainerView, DiskReclaimView, DiskView, EngineView, Event, ImageView, StatsView, VolumeView,
-};
+use doze_containers_client::control::{DiskReclaimView, EngineView, Event, StatsView};
+use doze_containers_view::fold::Snapshot;
 
 /// A key, as the model knows it (the edge maps the terminal's own).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,15 +36,11 @@ pub enum Msg {
     Resize,
     /// Time passed (the edge sends one when [`crate::Model::tick_after_ms`] runs out).
     Tick,
-    /// The stored state, read once at opening and after a reconnect: none of it wakes anything.
-    Loaded {
-        /// `engine.status`.
-        engine: EngineView,
-        /// `container.list`.
-        containers: Vec<ContainerView>,
-        /// `disk.usage`, when it answered.
-        disk: Option<DiskView>,
-    },
+    /// The stored state, read whole at opening, and after a reconnect that could not resume: none of it wakes
+    /// anything.
+    Snapshot(Box<Snapshot>),
+    /// A reconnect resumed: the engine answers again, and its events follow from where the model left.
+    Resumed,
     /// `engine.status`, asked while the engine wakes to read the step it is at.
     Status(EngineView),
     /// An event of the `events` stream.
@@ -70,19 +65,6 @@ pub enum Msg {
     LogEnded {
         /// The container.
         id: String,
-    },
-    /// What the engine keeps beside containers, read once on connecting (`image.list`, `volume.list`,
-    /// `disk.usage` and a dry run of `disk.reclaim` with volumes): none of it wakes anything. The engine's events
-    /// keep it from then on.
-    Shelf {
-        /// `image.list`.
-        images: Vec<ImageView>,
-        /// `volume.list`.
-        volumes: Vec<VolumeView>,
-        /// `disk.usage`, when it answered.
-        disk: Option<DiskView>,
-        /// `disk.reclaim` as a dry run, with volumes.
-        reclaimable: Option<DiskReclaimView>,
     },
     /// The engine answered a stop of container `id` (it stopped, or was refused): its row no longer says that it
     /// stops, whether or not an event said so first.
@@ -177,8 +159,9 @@ pub enum Cmd {
         /// Volumes too.
         volumes: bool,
     },
-    /// Connect again and read the stored state: the person pressed `r` while nothing answered.
-    Reconnect,
+    /// Connect again, the person pressed `r` while nothing answered: follow from the event the model expects next
+    /// (its `next`), or read the stored state when it has none or the engine no longer holds that far back.
+    Reconnect(Option<u64>),
 }
 
 impl Cmd {

@@ -3,15 +3,13 @@
 use crate::logs;
 use crate::model::{Filter, Link, Model, Woke};
 use crate::msg::{Cmd, Key, Msg};
-use crate::screens::{self, Pulling, Screen};
+use crate::screens::{self, Screen};
 use doze_containers_client::control::{
-    ContainerPhase, ContainerView, EngineView, Event, EventKind, PullProgress, VmPhase,
+    ContainerPhase, ContainerView, EngineView, Event, EventKind, VmPhase,
 };
-use doze_containers_view::fold::Fold;
-use doze_containers_view::pull::Pull;
 use doze_containers_view::top::details::Pane;
 use doze_containers_view::top::{self, Column};
-use doze_containers_view::{needs, wake};
+use doze_containers_view::wake;
 
 /// How long a refusal stays on screen, in milliseconds.
 const REFUSAL_SHOWN_MS: u64 = 5000;
@@ -25,20 +23,20 @@ pub fn update(mut m: Model, msg: Msg, now_ms: u64) -> (Model, Vec<Cmd>) {
         Msg::Key(key) => on_key(&mut m, key, &mut cmds),
         Msg::Resize => {}
         Msg::Tick => on_tick(&mut m, &mut cmds),
-        Msg::Loaded {
-            engine,
-            containers,
-            disk,
-        } => {
+        Msg::Snapshot(s) => {
             m.link = Link::Up;
-            m.containers = containers;
-            m.disk = disk;
             m.stats.clear();
-            set_engine(&mut m, engine, false);
+            m.known.load(*s, now_ms);
+            settled(&mut m, false);
+            keep_shelf_row(&mut m);
         }
-        Msg::Status(engine) => set_engine(&mut m, engine, false),
+        Msg::Resumed => m.link = Link::Up,
+        Msg::Status(engine) => set_engine(&mut m, engine),
         Msg::Event(event) => on_event(&mut m, event, &mut cmds),
-        Msg::Stats(sample) => m.stats = sample.containers,
+        Msg::Stats(sample) => {
+            m.known.measured(&sample);
+            m.stats = sample.containers;
+        }
         Msg::LogLines { id, lines } => {
             if let Some(logs) = m.logs.as_mut().filter(|l| l.id == id) {
                 logs.add(lines);
@@ -57,7 +55,6 @@ pub fn update(mut m: Model, msg: Msg, now_ms: u64) -> (Model, Vec<Cmd>) {
                 m.said = Some((what, now_ms));
             }
         },
-        shelf @ Msg::Shelf { .. } => on_shelf(&mut m, shelf),
         Msg::StopAnswered { id } => m.stopping.retain(|s| *s != id),
         Msg::Cleaned(went) => m.shelf.cleaned = Some((went, m.cleaning_from.take())),
         Msg::Refused(why) => {
@@ -71,30 +68,10 @@ pub fn update(mut m: Model, msg: Msg, now_ms: u64) -> (Model, Vec<Cmd>) {
             m.stopping.clear();
             m.link = Link::Down(why);
             m.stats.clear();
-            m.waking_since_ms = None;
         }
     }
     keep_selection(&mut m);
     (m, cmds)
-}
-
-/// What the engine keeps beside containers, as read on connecting.
-fn on_shelf(m: &mut Model, msg: Msg) {
-    let Msg::Shelf {
-        images,
-        volumes,
-        disk,
-        reclaimable,
-    } = msg
-    else {
-        return;
-    };
-    m.shelf.read = true;
-    m.shelf.images = images;
-    m.shelf.volumes = volumes;
-    m.shelf.reclaimable = reclaimable;
-    m.disk = disk.or(m.disk);
-    keep_shelf_row(m);
 }
 
 /// The selected row of the table on screen stays in it as rows go.
@@ -107,23 +84,27 @@ fn keep_shelf_row(m: &mut Model) {
     m.shelf.row = m.shelf.row.min(last.saturating_sub(1));
 }
 
-/// The engine's view as it now is. `by_event` says the stream brought it: a step told by an event means the
-/// stream tells the steps, and nothing needs asking for the rest of this wake.
-fn set_engine(m: &mut Model, mut v: EngineView, by_event: bool) {
-    if v.vm == VmPhase::Waking {
-        m.waking_since_ms.get_or_insert(m.now_ms);
-        if by_event && v.step.as_deref().is_some_and(|s| s != "boot") {
-            m.steps_by_event = true;
-        }
-        // An answer that is older than what an event already said never takes the step back.
-        if !by_event && m.steps_by_event {
-            v.step = m.engine.as_ref().and_then(|e| e.step.clone()).or(v.step);
-        }
-    } else {
-        m.waking_since_ms = None;
-        m.steps_by_event = false;
+/// The engine's view from an `engine.status` answer (asked while it wakes, for the step): an answer older than
+/// what an event already said never takes the step back.
+fn set_engine(m: &mut Model, mut v: EngineView) {
+    if v.vm == VmPhase::Waking && m.steps_by_event {
+        v.step = m.engine.as_ref().and_then(|e| e.step.clone()).or(v.step);
     }
-    m.engine = Some(v);
+    m.known.set_engine(v, m.now_ms);
+    settled(m, false);
+}
+
+/// What this screen keeps of the engine's view once the model has it. `by_event` says the stream brought it: a
+/// step told by an event means the stream tells the steps, and nothing needs asking for the rest of this wake.
+fn settled(m: &mut Model, by_event: bool) {
+    match m.engine.as_ref() {
+        Some(e) if e.vm == VmPhase::Waking => {
+            if by_event && e.step.as_deref().is_some_and(|s| s != "boot") {
+                m.steps_by_event = true;
+            }
+        }
+        _ => m.steps_by_event = false,
+    }
     drop_the_headers_own(m);
 }
 
@@ -155,12 +136,9 @@ fn on_tick(m: &mut Model, cmds: &mut Vec<Cmd>) {
     {
         m.said = None;
     }
-    if m.pull
-        .as_ref()
-        .and_then(|p| p.ready_ms)
-        .is_some_and(|at| now.saturating_sub(at) >= top::WOKE_SHOWN_MS)
-    {
-        m.pull = None;
+    // A finished pull's line goes by itself (`Model::pulling`); its layers, if open, close with it.
+    if m.pulling().is_none() {
+        m.pull_open = false;
     }
     if m.refused
         .as_ref()
@@ -193,19 +171,21 @@ fn follow_again(m: &mut Model, c: &ContainerView, cmds: &mut Vec<Cmd>) {
     }
 }
 
+/// An event: folded by the one fold every surface shares (`doze_containers_view::fold`), then what this screen
+/// keeps of it beside the model (a wake's line, the rows that say they stop, a log followed again).
 fn on_event(m: &mut Model, event: Event, cmds: &mut Vec<Cmd>) {
-    if let Some((w, container)) = wake::of_event(&event.kind, m.now_ms) {
-        // The VM's part of a container's wake is not said: the whole wait follows as soon as the container runs.
-        if !wake::pending(&w) {
-            m.woke = Some(Woke { wake: w, container });
-        }
-        return;
-    }
-    // What this screen keeps of an event beside the lists; the lists themselves are the one fold's.
+    m.known.apply(&event);
     match &event.kind {
-        EventKind::Engine(v) => return set_engine(m, v.clone(), true),
-        EventKind::Pull(step) => return on_pull(m, step),
-        EventKind::Stats(sample) => return m.stats.clone_from(&sample.containers),
+        EventKind::Engine(_) => settled(m, true),
+        EventKind::Wake { .. } => {
+            if let Some((w, container)) = wake::of_event(&event.kind, m.now_ms) {
+                // The VM's part of a container's wake is not said: the whole wait follows as soon as it runs.
+                if !wake::pending(&w) {
+                    m.woke = Some(Woke { wake: w, container });
+                }
+            }
+        }
+        EventKind::Stats(sample) => m.stats.clone_from(&sample.containers),
         EventKind::Container(c) => {
             if matches!(c.phase, ContainerPhase::Exited | ContainerPhase::Created) {
                 m.stopping.retain(|id| *id != c.id);
@@ -216,42 +196,12 @@ fn on_event(m: &mut Model, event: Event, cmds: &mut Vec<Cmd>) {
             m.stopping.retain(|s| s != id);
             m.stats.retain(|s| s.id != *id);
         }
-        // A pull that failed is no longer on its way: its notice says so where notices are said.
-        EventKind::NeedsYou(n)
-            if needs::Kind::of(&n.kind) == needs::Kind::PullFailed && !n.cleared =>
-        {
-            m.pull = None;
-        }
         _ => {}
     }
-    Fold {
-        engine: &mut m.engine,
-        containers: &mut m.containers,
-        images: &mut m.shelf.images,
-        volumes: &mut m.shelf.volumes,
-        disk: &mut m.disk,
-        reclaimable: &mut m.shelf.reclaimable,
-        notices: None,
+    if m.pulling().is_none() {
+        m.pull_open = false;
     }
-    .apply(&event.kind);
     keep_shelf_row(m);
-}
-
-/// A step of a pull, whoever started it (storyboard tui-11). The engine tells only the client that asked today;
-/// when it tells everyone, the line appears here with no other change.
-fn on_pull(m: &mut Model, step: &PullProgress) {
-    let seen = m.pull.get_or_insert_with(|| Pulling {
-        pull: Pull::default(),
-        ready_ms: None,
-        open: false,
-    });
-    if matches!(step, PullProgress::Resolved { .. }) {
-        seen.ready_ms = None;
-    }
-    seen.pull.apply(step);
-    if seen.pull.is_ready() {
-        seen.ready_ms = Some(m.now_ms);
-    }
 }
 
 /// The selection stays on its container while that is shown; otherwise it goes to the first row.
@@ -354,11 +304,7 @@ fn on_table_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
                 crate::logs::why(m, cmds);
             }
         }
-        Key::Char('p') => {
-            if let Some(p) = &mut m.pull {
-                p.open = !p.open;
-            }
-        }
+        Key::Char('p') => m.pull_open = m.pulling().is_some() && !m.pull_open,
         Key::Esc => m.filter = Filter::default(),
         Key::Down | Key::Char('j') => step(m, 1),
         Key::Up | Key::Char('k') => step(m, -1),
@@ -380,7 +326,7 @@ fn on_table_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
         // Waking is a person's choice: `w` while it sleeps, `r` after a wake failed. Nothing wakes by itself.
         Key::Char('w') if m.vm() == Some(VmPhase::Asleep) => cmds.push(Cmd::WakeEngine),
         Key::Char('r') if m.vm() == Some(VmPhase::Failed) => cmds.push(Cmd::WakeEngine),
-        Key::Char('r') if matches!(m.link, Link::Down(_)) => cmds.push(Cmd::Reconnect),
+        Key::Char('r') if matches!(m.link, Link::Down(_)) => cmds.push(Cmd::Reconnect(m.next)),
         Key::Char(d) => {
             if let Some(column) = Column::of_key(d) {
                 m.sort = m.sort.pressed(column);

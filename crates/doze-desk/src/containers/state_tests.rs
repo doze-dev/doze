@@ -2,6 +2,7 @@
 use super::*;
 use crate::containers::fixtures::{NOW, day, evening};
 use doze_containers_client::control::ContainerPhase;
+use doze_containers_client::control::{ContainerView, EngineView};
 use serde_json::{Value, json};
 
 fn event(seq: u64, at_ms: u64, mut kind: Value) -> Event {
@@ -26,7 +27,7 @@ fn the_app_notes_when_a_wake_began_and_forgets_it_when_it_ends() {
     assert!(s.apply(&engine_event(2, NOW + 210, "waking", Some("agent"))));
     assert_eq!(s.waking_since_ms, Some(NOW), "a step is not a new wake");
     assert!(s.apply(&engine_event(3, NOW + 431, "awake", None)));
-    assert_eq!((s.waking_since_ms, s.seq), (None, Some(3)));
+    assert_eq!((s.waking_since_ms, s.next), (None, Some(4)));
     assert!(
         !s.apply(&engine_event(3, NOW + 431, "awake", None)),
         "the same view changes nothing"
@@ -122,15 +123,15 @@ fn notices_stand_until_the_engine_takes_them_back_and_a_pull_is_followed() {
         )
     };
     assert!(s.apply(&notice(false)));
-    assert_eq!(s.standing.len(), 1);
+    assert_eq!(s.notices.len(), 1);
     assert!(s.apply(&notice(true)));
-    assert!(s.standing.is_empty());
+    assert!(s.notices.is_empty());
     assert!(s.apply(&event(
         11,
         NOW,
         json!({"event": "pull", "step": "resolved", "layers": 6, "bytes": 1})
     )));
-    assert_eq!(s.pull.as_ref().unwrap().layers, 6);
+    assert_eq!(s.pull.as_ref().unwrap().pull.layers, 6);
     s.lost();
     assert_eq!(s.reach, Reach::Lost);
     assert!(EngineState::default().unused());
@@ -146,5 +147,5 @@ fn the_first_view_brings_the_notices_that_stand() {
     }))
     .unwrap();
     s.set_engine(v, NOW);
-    assert_eq!(s.standing.len(), 1);
+    assert_eq!(s.notices.len(), 1);
 }

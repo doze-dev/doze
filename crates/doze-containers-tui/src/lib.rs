@@ -35,5 +35,5 @@ pub use edge::{Options, run};
 pub use logs::{Feed, Logs};
 pub use model::{Filter, Link, Model};
 pub use msg::{Address, Cmd, Key, Msg};
-pub use screens::{Ask, Pulling, Screen, Shelf};
+pub use screens::{Ask, Screen, Shelf};
 pub use update::update;

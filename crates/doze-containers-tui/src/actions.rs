@@ -107,7 +107,7 @@ pub(crate) fn on_ask(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
                 .containers
                 .iter()
                 .find(|c| c.id == id)
-                .is_some_and(|c| actions::own_volumes(c, &m.shelf.volumes).0 > 0);
+                .is_some_and(|c| actions::own_volumes(c, &m.volumes).0 > 0);
             if has {
                 cmds.push(Cmd::Remove { id, volumes: true });
             }
@@ -128,7 +128,7 @@ pub(crate) fn question(
     match m.ask.as_ref()? {
         Ask::Container { id } => {
             let c = m.containers.iter().find(|c| c.id == *id)?;
-            Some(actions::remove_question(c, &m.shelf.volumes))
+            Some(actions::remove_question(c, &m.volumes))
         }
         Ask::ClearExited { ids } => {
             let names: Vec<String> = ids

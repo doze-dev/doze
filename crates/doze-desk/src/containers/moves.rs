@@ -320,7 +320,7 @@ pub fn script(n: u8) -> Option<(EngineState, Vec<Frame>)> {
 pub fn at(n: u8, k: usize, now_ms: u64) -> Option<EngineState> {
     let (mut state, frames) = script(n)?;
     let start = now_ms.saturating_sub(frames.get(k)?.t_ms);
-    let mut seq = state.seq.unwrap_or(0);
+    let mut seq = state.next.map_or(0, |n| n.saturating_sub(1));
     for f in frames.iter().take(k + 1) {
         for mut e in f.events.clone() {
             seq += 1;

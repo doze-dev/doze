@@ -80,7 +80,7 @@ fn the_hub_reads_what_the_engine_keeps_and_looking_wakes_nothing() {
     let seen = h.engine();
     assert_eq!(seen.engine.as_ref().unwrap().vm, VmPhase::Asleep);
     assert_eq!(seen.containers, evening().containers);
-    assert!(seen.disk.is_some() && seen.dry_run.is_some());
+    assert!(seen.disk.is_some() && seen.reclaimable.is_some());
     until("the events stream", || engine.open("events") == 1);
     // A window that shows samples the meters; neither that nor anything read wakes the engine.
     h.set_visible(true);
@@ -131,14 +131,17 @@ fn opening_the_tab_sends_one_hint_and_only_to_an_engine_that_sleeps_with_contain
     h.engine_hint();
     until("the hint", || count(&engine, "engine.wake") == 1);
     // The engine says it woke: the hub folds the event, and a second opening sends nothing.
-    let mut awake = serde_json::to_value(day().engine.unwrap()).unwrap();
+    let mut awake = serde_json::to_value(day().known.engine.unwrap()).unwrap();
     awake["event"] = json!("engine");
     awake["seq"] = json!(1);
     awake["at_ms"] = json!(NOW);
     until("the events stream", || engine.open("events") == 1);
     assert_eq!(engine.push("events", &json!({"event": awake})), 1);
     until("awake", || {
-        h.engine().engine.is_some_and(|v| v.vm == VmPhase::Awake)
+        h.engine()
+            .known
+            .engine
+            .is_some_and(|v| v.vm == VmPhase::Awake)
     });
     h.engine_hint();
     std::thread::sleep(Duration::from_millis(200));
@@ -152,7 +155,10 @@ fn opening_the_tab_sends_one_hint_and_only_to_an_engine_that_sleeps_with_contain
 fn an_engine_with_nothing_in_it_is_not_hinted_and_one_that_goes_is_not_started_again() {
     let run = run_dir("gone");
     let empty = EngineState {
-        engine: evening().engine,
+        known: doze_containers_view::fold::EngineModel {
+            engine: evening().known.engine,
+            ..Default::default()
+        },
         ..EngineState::default()
     };
     let engine = FakeEngine::start(&run, &script(&empty)).unwrap();

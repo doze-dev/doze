@@ -3,9 +3,12 @@
 
 use super::state::{EngineState, Reach};
 use doze_containers_client::control::{ContainerPhase, ContainerView, VmPhase};
+use doze_containers_view::fold::EngineModel;
 use serde_json::{Value, json};
 
 mod detail;
+mod shelf;
+use shelf::shelf;
 mod listen;
 mod log;
 pub mod long_log;
@@ -30,6 +33,14 @@ fn digest(n: u8) -> String {
 
 fn read<T: serde::de::DeserializeOwned>(v: Value) -> Option<T> {
     serde_json::from_value(v).ok()
+}
+
+/// The model of an engine whose view is `v`, holding nothing.
+fn engine(v: Value) -> EngineModel {
+    EngineModel {
+        engine: read(v),
+        ..EngineModel::default()
+    }
 }
 
 /// One container of the boards.
@@ -169,18 +180,22 @@ const BOARD: [C; 5] = [
 /// Storyboard app-01: the engine awake for 41 minutes, blog (two awake, one asleep), market's search, happy_kare.
 #[must_use]
 pub fn day() -> EngineState {
+    let stock = shelf();
     let mut e = EngineState {
         reach: Reach::Connected,
-        engine: read(json!({
-            "vm": VmPhase::Awake, "running": 4, "version": "0.1.2", "footprint_bytes": 1_181_116_006u64,
-            "since_ms": NOW - 41 * MIN, "wakes_in_ms": 431, "warm_bytes": 140 * MB,
-            "daemon_bytes": 8_283_750, "connect_wakes_in_ms": 702, "warm_secs": 1800,
-            "last_wake": {"cause": format!("docker: POST /containers/{:0<64}/start", "blogweb1"), "took_ms": 431,
-                "stages": [["boot", 210], ["agent", 120], ["mounts", 101]], "at_ms": NOW - 41 * MIN},
-        })),
-        containers: BOARD.iter().filter_map(container).collect(),
+        known: EngineModel {
+            engine: read(json!({
+                "vm": VmPhase::Awake, "running": 4, "version": "0.1.2", "footprint_bytes": 1_181_116_006u64,
+                "since_ms": NOW - 41 * MIN, "wakes_in_ms": 431, "warm_bytes": 140 * MB,
+                "daemon_bytes": 8_283_750, "connect_wakes_in_ms": 702, "warm_secs": 1800,
+                "last_wake": {"cause": format!("docker: POST /containers/{:0<64}/start", "blogweb1"), "took_ms": 431,
+                    "stages": [["boot", 210], ["agent", 120], ["mounts", 101]], "at_ms": NOW - 41 * MIN},
+            })),
+            containers: BOARD.iter().filter_map(container).collect(),
+            ..stock.known.clone()
+        },
         vm: detail::board_minutes(),
-        ..shelf()
+        ..stock
     };
     detail::dress(&mut e);
     told(&mut e);
@@ -190,6 +205,7 @@ pub fn day() -> EngineState {
 /// What the engine says of what it keeps, as it would: each container's owner (from its labels) and each image's
 /// users (the containers made from it).
 fn told(e: &mut EngineState) {
+    let e = &mut e.known;
     for c in &mut e.containers {
         c.owner = doze_containers_client::control::Owner::of(&c.request.labels);
     }
@@ -219,11 +235,14 @@ pub fn evening() -> EngineState {
         .collect();
     EngineState {
         reach: Reach::Connected,
-        engine: read(json!({
-            "vm": VmPhase::Asleep, "running": 0, "version": "0.1.2", "since_ms": NOW - 300 * MIN,
-            "wakes_in_ms": 431, "daemon_bytes": 8_283_750, "connect_wakes_in_ms": 702,
-        })),
-        containers,
+        known: EngineModel {
+            engine: read(json!({
+                "vm": VmPhase::Asleep, "running": 0, "version": "0.1.2", "since_ms": NOW - 300 * MIN,
+                "wakes_in_ms": 431, "daemon_bytes": 8_283_750, "connect_wakes_in_ms": 702,
+            })),
+            containers,
+            ..EngineModel::default()
+        },
         ..EngineState::default()
     }
 }
@@ -249,7 +268,7 @@ pub fn broken() -> EngineState {
         {"code": "host", "kind": "pull-failed", "subject": "legacy/billing:5", "since_ms": NOW - 10_000,
          "message": "Pulling legacy/billing:5 failed: docker.io wants a login, or has no such repository", "hint": "run `docker login`, then try again"},
     ]);
-    e.standing = read(notices).unwrap_or_default();
+    e.notices = read(notices).unwrap_or_default();
     let image = |n: u8, name: &str, arch: &str, days: u64| {
         json!({"digest": digest(n), "references": [name], "platform": {"os": "linux", "architecture": arch},
                "unique_bytes": 438 * MB, "shared_bytes": 0, "pulled_ms": NOW - days * 1440 * MIN})
@@ -259,7 +278,7 @@ pub fn broken() -> EngineState {
         image(21, "redis:7", "arm64", 9)
     ]))
     .unwrap_or_default();
-    e.dry_run = read(json!({
+    e.reclaimable = read(json!({
         "dry_run": true, "bytes": 5_476_000_000u64,
         "images": [{"digest": digest(20), "bytes": 2_738_000_000u64}, {"digest": digest(21), "bytes": 2_738_000_000u64}],
     }));
@@ -271,9 +290,9 @@ pub fn broken() -> EngineState {
 pub fn day_one() -> EngineState {
     EngineState {
         reach: Reach::Connected,
-        engine: read(json!({
-            "vm": VmPhase::Asleep, "running": 0, "version": "0.1.2", "daemon_bytes": 8_283_750,
-        })),
+        known: engine(
+            json!({"vm": VmPhase::Asleep, "running": 0, "version": "0.1.2", "daemon_bytes": 8_283_750}),
+        ),
         ..EngineState::default()
     }
 }
@@ -283,7 +302,7 @@ pub fn day_one() -> EngineState {
 pub fn awake_empty() -> EngineState {
     EngineState {
         reach: Reach::Connected,
-        engine: read(json!({
+        known: engine(json!({
             "vm": VmPhase::Awake, "running": 0, "version": "0.1.2", "footprint_bytes": 214 * MB,
             "since_ms": NOW - 3 * MIN, "sleeps_at_ms": NOW + 27 * MIN, "daemon_bytes": 8_283_750,
         })),
@@ -353,55 +372,6 @@ fn volume_of(name: &str) -> Option<(&'static str, &'static str)> {
         "blog-web-1" => Some(("blog_uploads", "/app/uploads")),
         "search" => Some(("search-data", "/meili_data")),
         _ => None,
-    }
-}
-
-/// Storyboard app-08's shelf: the images (two used by nothing, one built for another architecture), the volumes,
-/// what the engine holds on disk, and what a clean-up would take (a dry run).
-fn shelf() -> EngineState {
-    let image = |n: u8, name: &str, arch: &str, own_mb: u64, shared_mb: u64, pulled_min: u64| {
-        json!({"digest": digest(n), "references": [name], "platform": {"os": "linux", "architecture": arch},
-               "unique_bytes": own_mb * MB, "shared_bytes": shared_mb * MB, "pulled_ms": NOW - pulled_min * MIN})
-    };
-    let day = 1440;
-    let images = json!([
-        image(1, "node:22-alpine", "arm64", 61, 96, 2 * day),
-        image(7, "blog-api", "arm64", 212, 96, 2 * day),
-        image(2, "postgres:17", "arm64", 438, 0, 2 * day),
-        image(3, "getmeili/meilisearch:v1.11", "arm64", 148, 0, 5 * day),
-        image(4, "nginx", "arm64", 192, 0, 41),
-        image(5, "legacy/billing:4", "amd64", 1229, 0, 9 * day),
-        image(6, "postgres:16", "arm64", 438, 0, 23 * day),
-    ]);
-    let volume = |name: &str, mb: u64, used: &[&str]| json!({"name": name, "bytes": mb * MB, "used_by": used, "anonymous": false, "labels": {}});
-    let volumes = json!([
-        volume("blog_pgdata", 2048, &["blog-db-1"]),
-        volume("blog_uploads", 180, &["blog-web-1"]),
-        volume("search-data", 410, &["search"]),
-        volume("scratch", 12, &[]),
-    ]);
-    let images_mb = 61 + 212 + 96 + 438 + 148 + 192 + 1229 + 438;
-    let unused = [(5, 1229), (6, 438)];
-    EngineState {
-        // The Doze app holds the front door, as it does while it runs.
-        fronted: true,
-        images: read(images).unwrap_or_default(),
-        volumes: read(volumes).unwrap_or_default(),
-        disk: read(json!({
-            "images_bytes": images_mb * MB, "containers_bytes": 310 * MB, "volumes_bytes": 2650 * MB,
-            "build_cache_bytes": 1200 * MB, "logs_bytes": 40 * MB, "reclaimable_bytes": 1667 * MB,
-        })),
-        meters: read(json!([
-            {"id": format!("{:0<64}", "happykare"), "memory_bytes": 9 * MB, "cpu_usec": 0, "cpu_percent": 0.4, "pids": 3,
-                "net_rx_bytes": 5440, "net_tx_bytes": 9286},
-            {"id": format!("{:0<64}", "blogweb1"), "memory_bytes": 118 * MB, "cpu_usec": 0, "cpu_percent": 3.2, "pids": 12},
-        ]))
-        .unwrap_or_default(),
-        dry_run: read(json!({
-            "dry_run": true, "bytes": 1667 * MB,
-            "images": unused.map(|(n, mb)| json!({"digest": digest(n), "bytes": mb * MB})),
-        })),
-        ..EngineState::default()
     }
 }
 

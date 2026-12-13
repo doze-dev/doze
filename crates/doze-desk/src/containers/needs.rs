@@ -103,7 +103,7 @@ pub fn items(e: &EngineState, now_ms: u64) -> Vec<Item> {
 /// "runs translated" there).
 #[must_use]
 pub(super) fn items_on(e: &EngineState, arch: &str, os: Os, now_ms: u64) -> Vec<Item> {
-    let mut out: Vec<Item> = needs::items(&e.standing, &e.containers)
+    let mut out: Vec<Item> = needs::items(&e.notices, &e.containers)
         .iter()
         .map(|i| broken(i, e))
         .collect();

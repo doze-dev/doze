@@ -15,6 +15,7 @@ use doze_containers_client::control::{
     ContainerStatsView, ContainerView, DiskView, EngineView, Event, EventKind, StatsView,
 };
 use doze_containers_tui::{Cmd, Key, Model, Msg, update, view};
+use doze_containers_view::fold::Snapshot;
 use doze_containers_view::{Invocation, Os};
 use ratatui_core::backend::TestBackend;
 use ratatui_core::terminal::Terminal;
@@ -191,11 +192,14 @@ impl Run {
     /// Opened on `engine` holding `containers`.
     pub(crate) fn opened(engine: EngineView, containers: Vec<ContainerView>) -> Run {
         let mut run = Run::new();
-        run.send(Msg::Loaded {
+        run.send(Msg::Snapshot(Box::new(Snapshot {
             engine,
             containers,
+            images: Vec::new(),
+            volumes: Vec::new(),
             disk: Some(disk()),
-        });
+            reclaimable: None,
+        })));
         run
     }
 
@@ -207,6 +211,32 @@ impl Run {
         let (model, cmds) = update(model, msg, self.now);
         self.model = model;
         self.asked.extend(cmds);
+        self
+    }
+
+    /// What the engine keeps changes to `s`, told as the engine tells it: each image and volume gone or new,
+    /// then the disk.
+    pub(crate) fn stock(&mut self, s: Stock) -> &mut Run {
+        let mut told = Vec::new();
+        for i in self.model.images.iter().filter(|i| !s.images.contains(i)) {
+            told.push(EventKind::ImageRemoved {
+                digest: i.digest.clone(),
+            });
+        }
+        for v in self.model.volumes.iter().filter(|v| !s.volumes.contains(v)) {
+            told.push(EventKind::VolumeRemoved {
+                name: v.name.clone(),
+            });
+        }
+        told.extend(s.images.into_iter().map(EventKind::Image));
+        told.extend(s.volumes.into_iter().map(EventKind::Volume));
+        told.push(EventKind::Disk {
+            disk: s.disk,
+            reclaimable: s.reclaimable,
+        });
+        for kind in told {
+            self.send(event(kind));
+        }
         self
     }
 

@@ -9,7 +9,7 @@ use support::*;
 
 fn opened() -> Run {
     let mut run = Run::opened(awake(), world());
-    run.send(Msg::Stats(stats())).send(shelf());
+    run.send(Msg::Stats(stats())).stock(shelf());
     run.asked.clear();
     run
 }
@@ -237,7 +237,7 @@ fn board_13_not_answering() {
     run.keys("L");
     assert_eq!(run.asked, [Cmd::EngineLog]);
     run.keys("\x1br");
-    assert_eq!(run.asked.last(), Some(&Cmd::Reconnect));
+    assert_eq!(run.asked.last(), Some(&Cmd::Reconnect(Some(2))));
 }
 
 /// Board tui-14: the sheet of keys, the same in every view; any key closes it and does nothing else.
