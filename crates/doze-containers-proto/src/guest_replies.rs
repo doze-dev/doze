@@ -100,6 +100,8 @@ pub enum Answer {
     Processes(Vec<ProcessInfo>),
     /// A container's listening TCP ports, lowest first.
     Listening(Vec<u16>),
+    /// A container's listening TCP ports, split by who reaches them.
+    Listeners(crate::guest_listen::Listeners),
     /// The cgroup files an `update` wrote, in the order it wrote them.
     Updated(Vec<String>),
     /// What is at a path inside a container.

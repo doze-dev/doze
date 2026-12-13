@@ -291,3 +291,24 @@ fn each_container_counts_under_one_status_and_the_empty_ones_go() {
     let words: Vec<&str> = Status::ALL.iter().map(|s| s.word()).collect();
     assert_eq!(words, ["Awake", "Asleep", "Stopped", "Failed"]);
 }
+
+#[test]
+fn a_running_container_whose_server_is_on_loopback_alone_says_so_in_its_row() {
+    let mut c = container("vite", ContainerPhase::Running);
+    c.sleep = Sleep::After(120);
+    c.listening = Some(Vec::new());
+    c.loopback_only = Some(vec![5173]);
+    assert_eq!(
+        reason(&c, None, NOW).as_deref(),
+        Some("listens on loopback only")
+    );
+    // A connection is still said first; a port outside loopback means it is reached, and the rule is said.
+    c.connections = Some(1);
+    assert_eq!(reason(&c, None, NOW).as_deref(), Some("1 connection"));
+    c.connections = None;
+    c.listening = Some(vec![8080]);
+    assert_eq!(
+        reason(&c, None, NOW).as_deref(),
+        Some("sleeps after 2m idle")
+    );
+}

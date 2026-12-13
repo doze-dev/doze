@@ -89,9 +89,18 @@ each with where it is reached (`doze-containers-view`'s `listening` module), und
 | a stack's container's port it serves | its stack's address; any other port is the stack's own business |
 | the web port, or a web server's 80, while nothing holds the front door | `not reached now: http by name needs doze's front door (the Doze app, or a stack that is up)` |
 | anything else | `not reached from this machine`, and what would: `--expose 9229`, or `-p 9229` without a name |
+| on its loopback alone (`loopback_only` in its view: a dev server on 127.0.0.1) | `inside the container only (127.0.0.1): nothing outside it reaches this. Start the server on 0.0.0.0 (for Vite, --host).` |
 
 A sleeping container shows the list from before it slept (nothing is woken to ask), and says so. An engine that does
-not send the list shows nothing: no port is guessed. Nothing offers to publish a port: the engine has no operation that
+not send the list shows nothing: no port is guessed.
+
+A port on its loopback alone is reached by nothing outside the container, by name, by a published port or by the
+front door, so it is said as such with the switch that starts the server on every address. The switch for a
+well-known server comes from a rule table (`doze-containers-view`'s `loopback` module): a word of the container's
+own command (`vite`, `flask`, `runserver`), or else a default port no other common server uses (5173, 4200, 8888,
+9229); a port everyone uses (3000, 5000, 8000, 8080) names none, and the sentence ends at "0.0.0.0". A running
+container whose every port is on loopback says `listens on loopback only` beside its state word in the list. An
+engine that does not send the loopback list says nothing of it: its page reads as before. Nothing offers to publish a port: the engine has no operation that
 publishes one on a running container.
 
 ## Headings and words

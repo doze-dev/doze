@@ -261,6 +261,13 @@ pub struct ContainerView {
     /// first look, once exited, and from an engine that does not say: a client then shows nothing and never guesses.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub listening: Option<Vec<u16>>,
+    /// The TCP ports it listens on its loopback alone (127.0.0.1, `::1`), lowest first, learned and kept as
+    /// `listening` is: a dev server on its default address, which only a program inside the container reaches. A
+    /// port in `listening` is not here. `Some` of an empty list: it was looked at and has none. Absent when
+    /// `listening` is, and from an engine (or its agent) that does not say: a client then cannot tell a server on
+    /// loopback from no server.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loopback_only: Option<Vec<u16>>,
 }
 
 /// One `.doze` name of a container.
