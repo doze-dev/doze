@@ -8,7 +8,7 @@
 //! caller reads after each wake, never before.
 
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::Duration;
 
 /// A watch on several folders at once.
@@ -34,8 +34,16 @@ impl Watches {
 }
 
 /// The folder watched for `want`: itself when it is one, else its nearest ancestor that is (`/` at worst), and
-/// whether that is a stand-in.
-fn nearest(want: &Path) -> (PathBuf, bool) {
+/// whether that is a stand-in. Only kqueue's watch needs it: elsewhere a wait only waits out its time.
+#[cfg(any(
+    target_os = "macos",
+    target_os = "ios",
+    target_os = "freebsd",
+    target_os = "netbsd",
+    target_os = "openbsd",
+    target_os = "dragonfly"
+))]
+fn nearest(want: &std::path::Path) -> (PathBuf, bool) {
     let mut at = want;
     loop {
         if at.is_dir() {
