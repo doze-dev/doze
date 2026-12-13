@@ -24,6 +24,6 @@ Where it goes:
 Idle it costs nothing. A process opts in with `Process.notify`, and none of the built-in engine modules does yet. For
 an instance whose process does, one reader task waits on its channel while it runs.
 
-CI measured main at 10,538,584 B (#366). The darwin rise has run about 1.2 times smaller than the x86_64 Linux one in
-earlier notes, so this branch should be about 10,580,000 B. The line moves from 10,545,000 B to 10,585,000 B. If CI's
-own measure differs, the line follows it.
+CI measured main at 10,538,584 B (#366) and this branch at 10,586,464 B (+47,880 B, about 1.44 times the darwin
+rise). The line moves from 10,545,000 B to 10,592,000 B. A first estimate of 10,585,000 B (1.2 times darwin) was 1,464 B
+short.
