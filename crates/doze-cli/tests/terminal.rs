@@ -1,7 +1,7 @@
-//! The real `doze` binary, as a person and as a script meet it: on a pseudo-terminal (colour, the once-a-day update
-//! line) and in a pipe (neither), and how long the read commands take. No network: the doze home holds a fresh valkey
-//! index (signed with the fixture's throwaway key, which this debug binary is told to trust through
-//! DOZE_TEST_REGISTRY_KEY) and the real valkey docs, so nothing has a reason to go out.
+//! The real `doze` binary, as a person and as a script meet it: on a pseudo-terminal (colour, and no update line for
+//! this development build) and in a pipe (no colour), and how long the read commands take. No network: the doze home
+//! holds a fresh valkey index (signed with the fixture's throwaway key, which this debug binary is told to trust
+//! through DOZE_TEST_REGISTRY_KEY) and the real valkey docs, so nothing has a reason to go out.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -110,9 +110,11 @@ fn on_terminal(sb: &Sandbox, args: &[&str]) -> Option<(i32, String)> {
     Some((code, String::from_utf8_lossy(&out).replace("\r\n", "\n")))
 }
 
-/// On a terminal: colour, and the update line once (the second run the same day says nothing).
+/// On a terminal: colour. The built doze is a development build, which is never told a newer release is out (owner,
+/// 2026-12-13): no update line, though the state says 9.9.9 is out. A release's line, once a day, is the
+/// `update-notice` transcript's.
 #[test]
-fn a_person_at_a_terminal_sees_colour_and_the_update_line_once() {
+fn a_person_at_a_terminal_sees_colour_and_a_development_build_no_update_line() {
     let sb = sandbox("pty");
     let Some((code, first)) = on_terminal(&sb, &["lint"]) else {
         eprintln!("skipped: no pseudo-terminal on this platform");
@@ -124,13 +126,8 @@ fn a_person_at_a_terminal_sees_colour_and_the_update_line_once() {
         "no colour on a terminal:\n{first}"
     );
     assert!(
-        first.contains("doze 9.9.9 is out (you have dev): valkey sleeps with a snapshot"),
-        "no update line:\n{first}"
-    );
-    let (_, second) = on_terminal(&sb, &["lint"]).unwrap();
-    assert!(
-        !second.contains("9.9.9"),
-        "the update line twice in a day:\n{second}"
+        !first.contains("9.9.9"),
+        "a development build told of a release:\n{first}"
     );
 }
 

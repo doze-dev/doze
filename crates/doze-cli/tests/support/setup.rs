@@ -30,6 +30,7 @@ pub(crate) fn prepare(setup: &[String]) -> (Sandbox, FakeHost, Option<FixtureDae
             // `@ app`: a Doze.app in an Applications folder of the sandbox, which the host reports.
             "app" => host.apps.push(install_app(&sb)),
             "now" => host.now = Some(stamp(arg)),
+            "version" => host.version = Some(arg.to_owned()),
             "daemon" => daemon = Some(start_daemon(&sb, arg)),
             // `@ logfile api r000001.s000.log <line>`: a line in the stack's log store.
             "logfile" => {

@@ -15,7 +15,8 @@ use doze_module_proto::version;
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct Update {
     pub current: String,
-    /// A development build: older than every release.
+    /// A development build: never told a newer release is out (owner, 2026-12-13). About says "development build"
+    /// and its commit instead, and has nothing to check.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub dev: bool,
     #[serde(skip_serializing_if = "String::is_empty")]
@@ -46,14 +47,18 @@ pub struct Found {
 }
 
 /// What About says, given this doze's version, what the check found, and where releases are published
-/// (`https://github.com/doze-dev/doze/releases`: What's new opens the release's page there).
+/// (`https://github.com/doze-dev/doze/releases`: What's new opens the release's page there). A development build
+/// is told nothing the check found.
 pub fn update_of(current: &str, found: &Found, releases: &str, zone: Zone) -> Update {
     let mut u = Update {
         current: current.trim_start_matches('v').to_owned(),
-        dev: !version::released(current),
-        error: found.failed.clone().unwrap_or_default(),
         ..Update::default()
     };
+    if !version::released(current) {
+        u.dev = true;
+        return u;
+    }
+    u.error = found.failed.clone().unwrap_or_default();
     if let Some(latest) = &found.latest {
         u.latest = latest.trim_start_matches('v').to_owned();
         u.url = format!("{releases}/tag/v{}", u.latest);
@@ -92,12 +97,41 @@ mod tests {
         assert!(!update_of("v0.3", &found("0.3.0"), RELEASES, Zone::UTC).newer);
     }
 
-    /// The CLI's line and About agree on a development build: every release is newer than it.
+    /// The version table: this doze, the newest release the check read, and what About says. The CLI's line and
+    /// `doze update` judge by the same `newer`, so they agree row for row; a development build is never told of a
+    /// release, whatever the check read (owner, 2026-12-13).
     #[test]
-    fn a_development_build_is_older_than_every_release_as_the_cli_says() {
-        let dev = update_of("dev", &found("0.3.0"), RELEASES, Zone::UTC);
-        assert!(dev.dev && dev.newer);
-        assert_eq!(dev.newer, doze_module_proto::version::newer("0.3.0", "dev"));
+    fn the_version_table_and_a_development_build_is_never_told_of_a_release() {
+        // (current, latest, newer, dev, latest shown)
+        let rows = [
+            ("0.2.1", "0.3.0", true, false, "0.3.0"),
+            ("v0.2.1", "v0.10.0", true, false, "0.10.0"),
+            ("0.3.0", "0.3.0", false, false, "0.3.0"),
+            ("0.3", "0.3.0", false, false, "0.3.0"),
+            ("0.4.0", "0.3.0", false, false, "0.3.0"),
+            ("dev", "0.3.0", false, true, ""),
+            ("dev", "9.9.9", false, true, ""),
+            ("", "0.3.0", false, true, ""),
+        ];
+        for (current, latest, newer, dev, shown) in rows {
+            let u = update_of(current, &found(latest), RELEASES, Zone::UTC);
+            assert_eq!(
+                (u.newer, u.dev, u.latest.as_str()),
+                (newer, dev, shown),
+                "{current} vs {latest}"
+            );
+            assert_eq!(
+                u.newer,
+                version::newer(latest, current),
+                "{current} vs {latest}"
+            );
+        }
+        let failed = Found {
+            failed: Some("the registry can't be reached".into()),
+            ..found("0.3.0")
+        };
+        let dev = update_of("dev", &failed, RELEASES, Zone::UTC);
+        assert!(dev.error.is_empty() && dev.checked.is_empty() && dev.url.is_empty());
     }
 
     #[test]

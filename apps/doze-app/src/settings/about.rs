@@ -49,8 +49,9 @@ pub(super) fn page(
         ))
 }
 
-/// What GitHub said: a newer doze (what's new, the command), the newest already, a development build, or why it could
-/// not tell; then Check now.
+/// What the update check said: a newer doze (what's new, the command), the newest already, or why it could not tell;
+/// then Check now. A development build says so with its commit, and has no Check now: it is never told of a release
+/// (owner, 2026-12-13).
 fn update_line(t: &Tokens, v: &SettingsView, cx: &mut Context<SettingsView>) -> AnyElement {
     let label = if v.checking {
         "Checking…"
@@ -75,18 +76,16 @@ fn update_line(t: &Tokens, v: &SettingsView, cx: &mut Context<SettingsView>) -> 
             d.child(div().text_color(t.dim).child(text(&said)))
         })
     };
-    col.child(div().flex().child(check)).into_any_element()
+    col.when(!u.dev, |d| d.child(div().flex().child(check)))
+        .into_any_element()
 }
 
 /// The words when no newer doze is out (Go `UpdateLine`).
 fn said(u: &Update) -> String {
-    if !u.error.is_empty() {
+    if u.dev {
+        capitalised(&doze_cli::ctx::development_build())
+    } else if !u.error.is_empty() {
         u.error.clone()
-    } else if u.dev {
-        match u.latest.as_str() {
-            "" => "A development build.".into(),
-            l => format!("A development build; the newest release is {l}."),
-        }
     } else if !u.latest.is_empty() {
         match u.checked.as_str() {
             "" => "This is the newest doze.".into(),
@@ -94,6 +93,15 @@ fn said(u: &Update) -> String {
         }
     } else {
         String::new()
+    }
+}
+
+/// `development build · abc` as About says it: "Development build · abc" (no full stop after a hash).
+fn capitalised(s: &str) -> String {
+    let mut c = s.chars();
+    match c.next() {
+        Some(first) => format!("{}{}", first.to_uppercase(), c.as_str()),
+        None => String::new(),
     }
 }
 

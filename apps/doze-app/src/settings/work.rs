@@ -206,8 +206,10 @@ impl SettingsView {
     pub(crate) fn check(&mut self, force: bool, cx: &mut Context<Self>) {
         let now = unix(self.hub.now());
         let due = self.reread_update(cx).is_some_and(|s| force || s.due(now));
+        // A development build is never told of a release, so it asks for none (owner, 2026-12-13).
+        let dev = !doze_module_proto::version::released(doze_cli::ctx::VERSION);
         let doze = crate::facts::find_doze();
-        let Some(doze) = doze.filter(|_| due && !self.checking) else {
+        let Some(doze) = doze.filter(|_| due && !dev && !self.checking) else {
             return;
         };
         self.checking = true;
@@ -247,7 +249,7 @@ impl SettingsView {
         }
         let state = (!self.fixture).then(|| doze_cli::update::load(self.hub.home()));
         let found = state.as_ref().map(found).unwrap_or_default();
-        let u = update::update_of(current(), &found, releases, zone);
+        let u = update::update_of(doze_cli::ctx::VERSION, &found, releases, zone);
         if self.update.as_ref() != Some(&u) {
             self.update = Some(u);
             cx.notify();
@@ -269,11 +271,6 @@ fn found(s: &doze_cli::update::State) -> Found {
 /// Seconds since the epoch, as the update check's state counts them.
 fn unix(t: SystemTime) -> u64 {
     t.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
-}
-
-/// This doze's version for the update check: the release build's, or "dev".
-fn current() -> &'static str {
-    option_env!("DOZE_VERSION").unwrap_or("dev")
 }
 
 #[cfg(all(test, unix))]
