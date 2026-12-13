@@ -92,18 +92,3 @@ fn two_stacks_on_one_port_are_a_clash_with_a_fix() {
     same.extend(fixed(&market()));
     assert_eq!(said(&same, 1, 0)[0].name, "ports");
 }
-
-#[test]
-fn loopback_ports() {
-    for (addr, want) in [
-        ("http://127.0.0.1:8025", Some(8025)),
-        ("http://localhost:3000/admin", Some(3000)),
-        ("[::1]:5432", Some(5432)),
-        ("127.0.0.1:0", None),
-        ("http://mail.post.doze:8025", None),
-        ("", None),
-        ("unix:/tmp/s.sock", None),
-    ] {
-        assert_eq!(loopback_port(addr), want, "{addr}");
-    }
-}

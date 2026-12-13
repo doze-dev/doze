@@ -80,7 +80,7 @@ fn failed(error: &str, code: &str) -> Response {
 
 async fn status(d: &Daemon) -> Response {
     let e = d.engine();
-    let mut views = view::snapshot(e, &d.labels(), &d.inner.containers, d.names().as_ref());
+    let mut views = view::snapshot(e, &d.labels(), &d.inner.containers, &d.around());
     crate::meters::fill(d, &mut views).await;
     // A `stat` per client: on a blocking thread.
     let owned = d.clone();

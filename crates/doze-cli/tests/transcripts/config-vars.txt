@@ -31,6 +31,12 @@ json:
 |         "enabled": true,
 |         "endpoint": "127.0.0.1:7000",
 |         "engine": "process",
+|         "fixed": [
+|           {
+|             "port": 7000,
+|             "why": "port = 7000"
+|           }
+|         ],
 |         "group": "app",
 |         "memBytes": 0,
 |         "name": "web",
@@ -71,6 +77,12 @@ json:
 |         "enabled": true,
 |         "endpoint": "127.0.0.1:8123",
 |         "engine": "process",
+|         "fixed": [
+|           {
+|             "port": 8123,
+|             "why": "port = 8123"
+|           }
+|         ],
 |         "group": "app",
 |         "memBytes": 0,
 |         "name": "web",

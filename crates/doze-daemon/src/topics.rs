@@ -120,12 +120,7 @@ async fn instances(d: &Daemon, w: &Writer, id: u64) -> Done {
     let mut last: BTreeMap<String, InstanceView> = BTreeMap::new();
     let mut first = true;
     loop {
-        let now = view::snapshot(
-            d.engine(),
-            &d.labels(),
-            &d.inner.containers,
-            d.names().as_ref(),
-        );
+        let now = view::snapshot(d.engine(), &d.labels(), &d.inner.containers, &d.around());
         let mut frame = Frame {
             topic: "instances".into(),
             snapshot: first,
@@ -263,12 +258,7 @@ async fn events(d: &Daemon, w: &Writer, id: u64) -> Done {
             Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
             Err(err) => return Err(err.to_string()),
         };
-        let v = view::view(
-            d.engine(),
-            &inst,
-            d.label(&inst.name).as_ref(),
-            d.names().as_ref(),
-        );
+        let v = view::view(d.engine(), &inst, d.label(&inst.name).as_ref(), &d.around());
         let frame = Frame {
             topic: "instances".into(),
             instances: vec![v],

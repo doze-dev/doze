@@ -159,6 +159,49 @@ pub struct InstanceView {
     /// that does not follow the engine (one from before doze did): what the app and the CLI tell that daemon by.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub container: String,
+    /// Rust daemon, additive: who holds the port its last start could not listen on, as the daemon that saw the
+    /// failure found it (`held.rs`). The failure's first line says the same in words ("127.0.0.1:8025 is held by
+    /// post's mail"); this is for a page to act on, so nothing reads those words back. `None` once another failure,
+    /// or none, is its last.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held_by: Option<HeldByView>,
+}
+
+/// Who holds a port a start could not listen on (Rust daemon, additive): this stack's own instance (`own`), another
+/// stack's instance (`stack` and `service`) or its daemon (`stack` alone), else a process doze does not know (`pid`
+/// and `command`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct HeldByView {
+    /// What the failure named: `127.0.0.1:8025`, or `port 3000` for every address.
+    pub address: String,
+    pub port: u16,
+    #[serde(skip_serializing_if = "is_false")]
+    pub own: bool,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub stack: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub service: String,
+    #[serde(skip_serializing_if = "is_zero_i64")]
+    pub pid: i64,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub command: String,
+}
+
+impl HeldByView {
+    /// The same, for the words (`doze_display::HeldBy`, whose `who` says it).
+    #[must_use]
+    pub fn words(&self) -> doze_display::HeldBy {
+        doze_display::HeldBy {
+            address: self.address.clone(),
+            port: self.port,
+            own: self.own,
+            stack: self.stack.clone(),
+            service: self.service.clone(),
+            pid: self.pid,
+            command: self.command.clone(),
+        }
+    }
 }
 
 /// How a task last ran (Go `TaskView`).

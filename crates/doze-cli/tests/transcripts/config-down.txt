@@ -45,6 +45,12 @@ json:
 |         "enabled": true,
 |         "endpoint": "127.0.0.1:8080",
 |         "engine": "process",
+|         "fixed": [
+|           {
+|             "port": 8080,
+|             "why": "port = 8080"
+|           }
+|         ],
 |         "group": "app",
 |         "memBytes": 0,
 |         "name": "api",

@@ -1,12 +1,11 @@
 //! `doze doctor`'s port clashes: every stack this machine knows, read from its doze.hcl, and the 127.0.0.1 ports two of
 //! them fix. Such a port goes to whichever stack starts first, and the other's start fails ("address already in use";
 //! market's mailpit after a restart brought post up first). Only fixed ports count, as docs/containers/addresses.md
-//! says a stack takes them: an app's or a service's `port`, a container's `host_port`, any block's `port` with names off,
-//! a loopback `listen`, and a `console` on 127.0.0.1 (a program told to serve there).
+//! says a stack takes them (doze-config's `ports`).
 
 use crate::config::Loader;
 use crate::project::Project;
-use doze_config::{Config, Spec};
+use doze_config::Config;
 use doze_doctor::{Check, State};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -53,55 +52,22 @@ fn read(config: &Path) -> Option<Config> {
     Loader::process(&dir).shape(&p).ok()
 }
 
-/// The 127.0.0.1 ports `cfg` fixes.
+/// The 127.0.0.1 ports `cfg` fixes, by doze-config's one rule ([`doze_config::ports::fixed`]).
 pub(crate) fn fixed(cfg: &Config) -> Vec<Claim> {
     let stack = cfg.stack();
-    let names = cfg.defaults.names;
-    let mut out = Vec::new();
-    let mut claim = |block: &str, port: u16, why: String| {
-        if port > 0 {
-            out.push(Claim {
-                stack: stack.clone(),
-                block: block.to_owned(),
-                port,
-                why,
-            });
-        }
-    };
-    for i in &cfg.instances {
-        if let Some(port) = loopback_port(&i.listen) {
-            claim(&i.name, port, format!("listen = \"{}\"", i.listen));
-            continue;
-        }
-        match &i.spec {
-            Spec::Command(c) => {
-                if !c.task {
-                    claim(&i.name, i.port, format!("port = {}", i.port));
-                }
-                if let Some(port) = loopback_port(&c.console) {
-                    claim(&i.name, port, format!("console = \"{}\"", c.console));
-                }
-            }
-            Spec::Container(c) if c.host_port => {
-                claim(&i.name, i.port, format!("host_port = {}", i.port));
-            }
-            _ if !names => claim(&i.name, i.port, format!("port = {} (names off)", i.port)),
-            _ => {}
-        }
-    }
-    out
-}
-
-/// The port of a `http://127.0.0.1:8025/…`, `localhost:3000` or `[::1]:5432` address; `None` for any other host.
-pub(crate) fn loopback_port(addr: &str) -> Option<u16> {
-    let rest = addr.split_once("://").map_or(addr, |(_, r)| r);
-    let host_port = rest.split(['/', '?', '#']).next()?;
-    let (host, port) = host_port.rsplit_once(':')?;
-    let local = matches!(host, "127.0.0.1" | "localhost" | "[::1]");
-    local
-        .then(|| port.parse().ok())
-        .flatten()
-        .filter(|p| *p > 0)
+    cfg.instances
+        .iter()
+        .flat_map(|i| {
+            doze_config::ports::fixed(i, cfg.defaults.names)
+                .into_iter()
+                .map(|f| Claim {
+                    stack: stack.clone(),
+                    block: i.name.clone(),
+                    port: f.port,
+                    why: f.why,
+                })
+        })
+        .collect()
 }
 
 /// The lines for `claims` from `read` stacks (`unread` could not be read).

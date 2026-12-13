@@ -17,7 +17,7 @@ impl Drop for Temp {
     }
 }
 
-const FIELDS: [&str; 5] = ["run", "port", "domains", "needs", "refs"];
+const FIELDS: [&str; 6] = ["run", "port", "domains", "needs", "refs", "fixed"];
 
 fn written(services: &Value) -> Vec<(String, Vec<Value>)> {
     services

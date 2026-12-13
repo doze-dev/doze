@@ -242,7 +242,7 @@ pub(crate) async fn add(d: &Daemon, block: &str) -> Response {
     let labels = d.label(&name);
     let view = e
         .get(&name)
-        .map(|i| crate::view::view(e, &i, labels.as_ref(), d.names().as_ref()));
+        .map(|i| crate::view::view(e, &i, labels.as_ref(), &d.around()));
     Response {
         ok: true,
         instances: view.into_iter().collect(),

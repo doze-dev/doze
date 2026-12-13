@@ -218,7 +218,7 @@ pub(crate) fn fronted_one(
             default_port,
         },
         app,
-        localhost: crate::claims::fixes_localhost(i),
+        localhost: doze_config::ports::holds_own_port(i),
         domains: i.domains.clone(),
         cert: i.cert.clone(),
         key: i.key.clone(),

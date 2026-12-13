@@ -9,15 +9,13 @@ use super::trouble::instance_item;
 use super::{Fix, FixKind, Item, Place};
 use crate::conn::Conn;
 use crate::overview::{ConfigChanged, ConfigError};
-use crate::ports::Holder;
 use crate::view::StackView;
 
 /// A stack action that failed (Go `view.StackFailure`): the one the stack's page keeps ([`crate::act::Failure`]).
 pub use crate::act::Failure as StackFailure;
 
 /// What the app knows about a stack beyond the hub (Go `view.StackFacts`).
-#[derive(Default)]
-#[allow(missing_debug_implementations)] // WHY: `held` is a lookup function, which has no Debug
+#[derive(Debug, Default)]
 pub struct StackFacts<'a> {
     pub failed: Option<&'a StackFailure>,
     pub config: Option<&'a ConfigError>,
@@ -26,8 +24,6 @@ pub struct StackFacts<'a> {
     pub changed_at: Option<SystemTime>,
     /// "the folder is gone", "doze.hcl is gone", or empty.
     pub missing: &'a str,
-    /// The process on a port a crash named, when known.
-    pub held: Option<&'a dyn Fn(u16) -> Option<Holder>>,
 }
 
 pub(crate) fn time_print(t: Option<SystemTime>) -> String {
@@ -98,7 +94,7 @@ pub fn stack_items(st: &StackView, f: &StackFacts<'_>, now: SystemTime) -> Vec<I
         out.extend(
             snap.instances
                 .iter()
-                .filter_map(|v| instance_item(st, &name, &key, v, f, now)),
+                .filter_map(|v| instance_item(st, &name, &key, v, now)),
         );
     }
     out.extend(config_item(

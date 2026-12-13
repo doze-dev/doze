@@ -82,18 +82,26 @@ pub(crate) fn connect(l: &Labels) -> Option<doze_control::ClientView> {
         .map(|t| crate::client::render(t, &l.endpoint))
 }
 
+/// What a view reads besides the engine and the config: the names registry as read now (its URL through the front
+/// door), and who holds the port each failed start could not have (`held_by`).
+#[derive(Debug, Default)]
+pub(crate) struct Around {
+    pub(crate) names: Option<doze_names::Peek>,
+    pub(crate) held: std::sync::Arc<crate::held::Said>,
+}
+
 /// Every declared instance, in the engine's (name) order. A container block's state is its phase in the containers
 /// engine (`containers`, as the daemon follows it), never the stack's own copy.
 pub(crate) fn snapshot(
     e: &Engine,
     labels: &std::collections::BTreeMap<String, Labels>,
     containers: &[std::sync::Arc<crate::container::ContainerPlanner>],
-    names: Option<&doze_names::Peek>,
+    around: &Around,
 ) -> Vec<InstanceView> {
     e.snapshot()
         .iter()
         .map(|i| {
-            let mut v = view(e, i, labels.get(&i.name), names);
+            let mut v = view(e, i, labels.get(&i.name), around);
             if let Some(p) = containers.iter().find(|p| p.want().block == i.name) {
                 followed(&mut v, i, p.seen());
             }
@@ -109,15 +117,11 @@ pub(crate) fn followed(v: &mut InstanceView, i: &Instance, seen: crate::containe
     v.state = crate::container::truth::shown(i.state, seen).into();
 }
 
-/// One instance; `names` the registry as read for this view (its URL through the front door).
-pub(crate) fn view(
-    e: &Engine,
-    i: &Instance,
-    l: Option<&Labels>,
-    names: Option<&doze_names::Peek>,
-) -> InstanceView {
+/// One instance, with what is `around` it read for this view.
+pub(crate) fn view(e: &Engine, i: &Instance, l: Option<&Labels>, around: &Around) -> InstanceView {
     let mut l = l.cloned().unwrap_or_default();
     let address = doze_control::address::address(&l.domain, &l.endpoint);
+    let names = around.names.as_ref();
     let open_url = crate::address::open_url(&l.open, &l.domain, &address, names);
     let url = crate::address::url(&l.kind, &l.open, std::mem::take(&mut l.url), &open_url);
     let connect = connect(&l);
@@ -165,6 +169,7 @@ pub(crate) fn view(
             .to_string_lossy()
             .into_owned(),
         last_error: i.last_error.clone(),
+        held_by: around.held.of(&i.last_error),
         tainted: i.tainted,
         declared: true,
         disabled,

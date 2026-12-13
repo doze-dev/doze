@@ -2,19 +2,56 @@
 //! mail"): the engine quotes the process's own words ("bind: address already in use"); this daemon knows its own
 //! listeners, and asks the other stacks' daemons about theirs. A port nobody doze knows holds is named by its process
 //! (`lsof`, `ss` on Linux without it).
+//!
+//! One answer, said twice: in words, first in the failure, and as `InstanceView::held_by`, kept here beside the line
+//! it wrote ([`Said`]), so a page acts on who holds the port without reading the words back.
 
 use crate::front::Front;
-use doze_control::{Client, Snapshot};
+use doze_control::{Client, HeldByView, Snapshot};
+use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::process::Command;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 /// How long another stack's daemon is given to say what it runs.
 const ASK_FOR: Duration = Duration::from_secs(1);
 
-/// Has `engine` ask, for each failed start, who holds the port it names.
-pub(crate) fn explain(engine: &doze_engine::Engine, front: Arc<Front>, stack: String) {
+/// How many answers are kept: one per failing instance is all a view asks for; the oldest go first.
+const KEPT: usize = 64;
+
+/// The answers this daemon gave, each beside the line it wrote first in a failure.
+#[derive(Debug, Default)]
+pub(crate) struct Said(Mutex<VecDeque<(String, HeldByView)>>);
+
+impl Said {
+    fn note(&self, line: String, held: HeldByView) {
+        let Ok(mut said) = self.0.lock() else { return };
+        said.retain(|(l, _)| *l != line);
+        if said.len() >= KEPT {
+            said.pop_front();
+        }
+        said.push_back((line, held));
+    }
+
+    /// Who holds the port, when `last_error` is a failure this daemon explained: its first line is the one written.
+    pub(crate) fn of(&self, last_error: &str) -> Option<HeldByView> {
+        let first = last_error.lines().next()?;
+        let said = self.0.lock().ok()?;
+        said.iter()
+            .rev()
+            .find(|(line, _)| first.starts_with(line.as_str()))
+            .map(|(_, h)| h.clone())
+    }
+}
+
+/// Has `engine` ask, for each failed start, who holds the port it names; each answer is kept in `said`.
+pub(crate) fn explain(
+    engine: &doze_engine::Engine,
+    front: Arc<Front>,
+    stack: String,
+    said: Arc<Said>,
+) {
     let home = doze_os::home::doze_home().ok();
     engine.explain_failures_with(Arc::new(move |text: &str| {
         let (addr, port) = bind_failure(text)?;
@@ -24,8 +61,11 @@ pub(crate) fn explain(engine: &doze_engine::Engine, front: Arc<Front>, stack: St
             (Some(_), Some(h)) => stacks(h),
             _ => Vec::new(),
         };
-        let who = holder(port, own.as_deref(), &stack, pid.as_ref(), &others)?;
-        Some(format!("{addr} is held by {who}"))
+        let mut held = holder(port, own.as_deref(), &stack, pid.as_ref(), &others)?;
+        held.address = addr;
+        let line = format!("{} is held by {}", held.address, words(&held));
+        said.note(line.clone(), held);
+        Some(line)
     }));
 }
 
@@ -85,17 +125,27 @@ fn last_address(line: &str) -> Option<(String, u16)> {
     found
 }
 
-/// Who holds `port`, in words: this stack's instance (`own`), another stack's instance or daemon (`others`, each
-/// daemon's pid and what it said), else the listening process itself. `None` when nothing listens there now.
+/// Who holds `port`: this stack's instance (`own`), another stack's instance or daemon (`others`, each daemon's pid and
+/// what it said), else the listening process itself. `None` when nothing listens there now. The address is the
+/// caller's to fill.
 pub(crate) fn holder(
     port: u16,
     own: Option<&str>,
     stack: &str,
     pid: Option<&(u32, String)>,
     others: &[(Option<u32>, Snapshot)],
-) -> Option<String> {
+) -> Option<HeldByView> {
+    let at = |stack: &str, service: &str| HeldByView {
+        port,
+        stack: stack.to_owned(),
+        service: service.to_owned(),
+        ..HeldByView::default()
+    };
     if let Some(name) = own {
-        return Some(format!("{stack}'s {name} (this stack)"));
+        return Some(HeldByView {
+            own: true,
+            ..at(stack, name)
+        });
     }
     let (pid, command) = pid?;
     let local = format!("{}:{port}", doze_bind::LOOPBACK);
@@ -110,16 +160,22 @@ pub(crate) fn holder(
                 .find(|v| v.localhost == local || port_of(&v.endpoint) == Some(port))
         };
         if let Some(v) = by_pid {
-            return Some(format!("{}'s {}", snap.stack, v.name));
+            return Some(at(&snap.stack, &v.name));
         }
         if *daemon == Some(*pid) {
-            return Some(match by_port() {
-                Some(v) => format!("{}'s {}", snap.stack, v.name),
-                None => format!("the daemon of stack {}", snap.stack),
-            });
+            return Some(at(&snap.stack, by_port().map_or("", |v| v.name.as_str())));
         }
     }
-    Some(format!("{command} (pid {pid})"))
+    Some(HeldByView {
+        pid: i64::from(*pid),
+        command: command.clone(),
+        ..at("", "")
+    })
+}
+
+/// Who holds a port, in words (doze-display's one way to say it).
+pub(crate) fn words(h: &HeldByView) -> String {
+    h.words().who()
 }
 
 fn port_of(endpoint: &str) -> Option<u16> {

@@ -34,6 +34,12 @@ json:
 |         "enabled": true,
 |         "endpoint": "127.0.0.1:5432",
 |         "engine": "postgres",
+|         "fixed": [
+|           {
+|             "port": 5432,
+|             "why": "port = 5432 (names off)"
+|           }
+|         ],
 |         "group": "module",
 |         "memBytes": 0,
 |         "name": "db",
@@ -49,6 +55,12 @@ json:
 |         "enabled": true,
 |         "endpoint": "127.0.0.1:6379",
 |         "engine": "valkey",
+|         "fixed": [
+|           {
+|             "port": 6379,
+|             "why": "port = 6379 (names off)"
+|           }
+|         ],
 |         "group": "module",
 |         "memBytes": 0,
 |         "name": "cache",
@@ -64,6 +76,12 @@ json:
 |         "enabled": true,
 |         "endpoint": "127.0.0.1:9092",
 |         "engine": "kafka",
+|         "fixed": [
+|           {
+|             "port": 9092,
+|             "why": "port = 9092 (names off)"
+|           }
+|         ],
 |         "group": "module",
 |         "memBytes": 0,
 |         "name": "events",
@@ -82,6 +100,12 @@ json:
 |         "enabled": true,
 |         "endpoint": "127.0.0.1:8080",
 |         "engine": "process",
+|         "fixed": [
+|           {
+|             "port": 8080,
+|             "why": "port = 8080"
+|           }
+|         ],
 |         "group": "app",
 |         "memBytes": 0,
 |         "name": "api",
@@ -127,6 +151,12 @@ json:
 |         "enabled": true,
 |         "endpoint": "127.0.0.1:8090",
 |         "engine": "process",
+|         "fixed": [
+|           {
+|             "port": 8090,
+|             "why": "port = 8090"
+|           }
+|         ],
 |         "group": "app",
 |         "memBytes": 0,
 |         "name": "web",

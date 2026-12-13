@@ -23,7 +23,7 @@ pub use empty::{Empty, Way, empty_of, no_config, record, setup, stack_name};
 pub use failure::{Failure, LINES_KEPT, failure_of};
 pub use notice::{BAD_FOR, GOOD_FOR, NOTICES_KEPT, Notice, Notices, TOASTS_SHOWN, Toast};
 pub use preflight::{
-    Fix, FixKind, Looked, PreCheck, Preflight, Tone, bindable, decl_port, listening, missing_files,
+    Fix, FixKind, Looked, PreCheck, Preflight, Tone, bindable, listening, missing_files,
     parse_lsof_all, parse_ss_all, preflight, preflight_instance,
 };
 pub use remove::{STOP_WAIT, remove};

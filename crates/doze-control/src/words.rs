@@ -48,6 +48,7 @@ pub fn instance(v: &wire::InstanceView) -> words::Instance {
         restart_count: count(v.restart_count),
         restart_max: count(v.restart_max),
         next_restart: time(&v.next_restart),
+        held_by: v.held_by.as_ref().map(wire::HeldByView::words),
     }
 }
 

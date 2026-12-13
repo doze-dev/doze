@@ -84,6 +84,12 @@
         "enabled": true,
         "endpoint": "identity.market.doze",
         "engine": "process",
+        "fixed": [
+          {
+            "port": 8001,
+            "why": "port = 8001"
+          }
+        ],
         "group": "app",
         "memBytes": 0,
         "name": "identity",
@@ -118,6 +124,12 @@
         "enabled": true,
         "endpoint": "catalog.market.doze",
         "engine": "process",
+        "fixed": [
+          {
+            "port": 8002,
+            "why": "port = 8002"
+          }
+        ],
         "group": "app",
         "memBytes": 0,
         "name": "catalog",
@@ -153,6 +165,12 @@
         "enabled": true,
         "endpoint": "orders.market.doze",
         "engine": "process",
+        "fixed": [
+          {
+            "port": 8003,
+            "why": "port = 8003"
+          }
+        ],
         "group": "app",
         "memBytes": 0,
         "name": "orders",
@@ -190,6 +208,12 @@
         "enabled": true,
         "endpoint": "payments.market.doze",
         "engine": "process",
+        "fixed": [
+          {
+            "port": 8004,
+            "why": "port = 8004"
+          }
+        ],
         "group": "app",
         "memBytes": 0,
         "name": "payments",
@@ -227,6 +251,12 @@
         "enabled": true,
         "endpoint": "fulfilment.market.doze",
         "engine": "process",
+        "fixed": [
+          {
+            "port": 8005,
+            "why": "port = 8005"
+          }
+        ],
         "group": "app",
         "memBytes": 0,
         "name": "fulfilment",
@@ -266,6 +296,12 @@
         "enabled": true,
         "endpoint": "recommendations.market.doze",
         "engine": "process",
+        "fixed": [
+          {
+            "port": 8006,
+            "why": "port = 8006"
+          }
+        ],
         "group": "app",
         "memBytes": 0,
         "name": "recommendations",
@@ -338,6 +374,12 @@
         "enabled": true,
         "endpoint": "gateway.market.doze",
         "engine": "process",
+        "fixed": [
+          {
+            "port": 8000,
+            "why": "port = 8000"
+          }
+        ],
         "group": "app",
         "memBytes": 0,
         "name": "gateway",
@@ -376,6 +418,12 @@
         "enabled": true,
         "endpoint": "storefront.market.doze",
         "engine": "process",
+        "fixed": [
+          {
+            "port": 5173,
+            "why": "port = 5173"
+          }
+        ],
         "group": "app",
         "memBytes": 0,
         "name": "storefront",
@@ -403,6 +451,16 @@
         "enabled": true,
         "endpoint": "mailpit.market.doze",
         "engine": "process",
+        "fixed": [
+          {
+            "port": 2525,
+            "why": "port = 2525"
+          },
+          {
+            "port": 8025,
+            "why": "console = \"http://127.0.0.1:8025\""
+          }
+        ],
         "group": "service",
         "memBytes": 0,
         "name": "mailpit",

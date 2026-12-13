@@ -86,6 +86,12 @@
         "enabled": true,
         "endpoint": "api.shop.doze",
         "engine": "process",
+        "fixed": [
+          {
+            "port": 8080,
+            "why": "port = 8080"
+          }
+        ],
         "group": "app",
         "memBytes": 0,
         "name": "api",
@@ -147,6 +153,12 @@
         "enabled": true,
         "endpoint": "web.shop.doze",
         "engine": "process",
+        "fixed": [
+          {
+            "port": 8090,
+            "why": "port = 8090"
+          }
+        ],
         "group": "app",
         "memBytes": 0,
         "name": "web",
@@ -171,6 +183,12 @@
         "enabled": true,
         "endpoint": "mailpit.shop.doze",
         "engine": "process",
+        "fixed": [
+          {
+            "port": 1025,
+            "why": "port = 1025"
+          }
+        ],
         "group": "service",
         "memBytes": 0,
         "name": "mailpit",

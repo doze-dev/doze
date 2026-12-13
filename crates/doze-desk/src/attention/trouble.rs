@@ -5,7 +5,7 @@ use std::time::{Duration, SystemTime};
 
 use doze_display::{self as words, EventKind, Instance, Outcome, State};
 
-use super::items::{StackFacts, time_print};
+use super::items::time_print;
 use super::{Fix, FixKind, Item, Place};
 use crate::view::StackView;
 
@@ -19,7 +19,6 @@ pub(crate) fn instance_item(
     stack: &str,
     key: &str,
     v: &Instance,
-    f: &StackFacts<'_>,
     now: SystemTime,
 ) -> Option<Item> {
     if let Some(it) = stuck_waking(st, v, now) {
@@ -78,7 +77,7 @@ pub(crate) fn instance_item(
         Fix::new("Restart", FixKind::Do).verb("restart").primary(),
         Fix::new("Logs", FixKind::Show),
     ];
-    held_port(&mut it, v, f);
+    held_port(&mut it, v);
     Some(it)
 }
 
@@ -134,22 +133,20 @@ fn crash_detail(err: &str, v: &Instance, now: SystemTime) -> String {
     }
 }
 
-/// A crash whose words name a port another process holds: say who, and offer to stop it.
-fn held_port(it: &mut Item, v: &Instance, f: &StackFacts<'_>) {
-    let Some(held) = f.held else { return };
-    let Some(port) = crate::ports::port_in_use([v.last_error.as_str()]) else {
-        return;
-    };
-    let Some(h) = held(port).filter(|h| h.pid > 0 && !h.doze) else {
-        return;
-    };
-    it.detail = format!("port {port} is held by {} (pid {})", h.command, h.pid);
+/// A crash on a port something else holds, as its daemon found it (`held_by`): say who, and when it is a process
+/// doze did not start, offer to stop it.
+fn held_port(it: &mut Item, v: &Instance) {
+    let Some(h) = v.held_by.as_ref() else { return };
+    it.detail = format!("port {} is held by {}", h.port, h.who());
     it.mono = false;
     if v.state == State::Crashing && v.restart_max > 0 {
         it.detail = format!(
             "{} · try {} of {}",
             it.detail, v.restart_count, v.restart_max
         );
+    }
+    if !h.stranger() {
+        return;
     }
     it.fixes = vec![
         Fix {

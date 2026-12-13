@@ -37,6 +37,9 @@ pub struct Decl {
     pub open_url: String,
     /// The file's words where it refers to each name it needs (and `after`).
     pub refs: BTreeMap<String, String>,
+    /// The 127.0.0.1 ports its doze.hcl fixes (doze-config's one rule, as the CLI wrote them): the only ports the
+    /// checks before Up look at. A container's port reached at its name is not one.
+    pub fixed: Vec<u16>,
 }
 
 /// A stack, as `doze --json status` said it.
@@ -105,6 +108,14 @@ struct Service {
     domains: Vec<String>,
     #[serde(default)]
     refs: BTreeMap<String, String>,
+    #[serde(default)]
+    fixed: Vec<FixedPort>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct FixedPort {
+    #[serde(default)]
+    port: u16,
 }
 
 fn yes() -> bool {
@@ -144,6 +155,12 @@ pub fn parse_status(json: &str) -> Result<(Vec<Decl>, Option<String>), ShapeErro
             address: s.address,
             open_url: s.open_url,
             refs: s.refs,
+            fixed: s
+                .fixed
+                .into_iter()
+                .map(|f| f.port)
+                .filter(|p| *p > 0)
+                .collect(),
             name: s.name,
         })
         .collect();

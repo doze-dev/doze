@@ -5,7 +5,6 @@ use super::away::{away_of, span};
 use super::*;
 use crate::conn::Conn;
 use crate::page::time::Zone;
-use crate::ports::Holder;
 use crate::view::StackView;
 use doze_control::{Event, InstanceView, Timestamp};
 use doze_projects::StackKey;
@@ -38,22 +37,9 @@ fn ev(t: SystemTime, kind: &str, inst: &str) -> Event {
 #[test]
 fn a_crash_names_the_port_holder_and_its_print_ignores_the_try() {
     let mut st = running(
-        json!([{"name": "api", "kind": "app", "state": "crashing", "last_error": "listen tcp 127.0.0.1:8080: bind: address already in use", "restart_count": 3, "restart_max": 5}]),
+        json!([{"name": "api", "kind": "app", "state": "crashing", "last_error": "port 8080 is held by node (pid 4121) (exited with status 1)\nlisten tcp 127.0.0.1:8080: bind: address already in use", "restart_count": 3, "restart_max": 5, "held_by": {"address": "port 8080", "port": 8080, "pid": 4121, "command": "node"}}]),
     );
-    let held = |p: u16| {
-        Some(Holder {
-            port: p,
-            pid: 4121,
-            command: "node".into(),
-            doze: false,
-            stack: String::new(),
-            service: String::new(),
-        })
-    };
-    let f = StackFacts {
-        held: Some(&held),
-        ..StackFacts::default()
-    };
+    let f = StackFacts::default();
     let items = stack_items(&st, &f, t0());
     assert_eq!(items.len(), 1);
     let it = &items[0];
@@ -74,6 +60,50 @@ fn a_crash_names_the_port_holder_and_its_print_ignores_the_try() {
     insts[0].restart_count = 4;
     st.instances = Arc::new(insts);
     assert_eq!(stack_items(&st, &f, t0())[0].print, it.print);
+}
+
+/// Who holds the port is the daemon's answer (`held_by`), never the failure's words read back: a process doze did not
+/// start is offered a stop; another stack's service, or this stack's own, is named and left alone.
+#[test]
+fn the_port_holder_is_the_daemons_answer() {
+    let err = "listen tcp 127.0.0.1:8025: bind: address already in use";
+    let cases = [
+        (
+            "a stranger",
+            json!({"address": "127.0.0.1:8025", "port": 8025, "pid": 77, "command": "nginx"}),
+            "port 8025 is held by nginx (pid 77) · try 3 of 5",
+            "Stop pid 77 and start mail",
+        ),
+        (
+            "another stack's service",
+            json!({"address": "127.0.0.1:8025", "port": 8025, "stack": "market", "service": "mailpit"}),
+            "port 8025 is held by market's mailpit · try 3 of 5",
+            "Restart",
+        ),
+        (
+            "this stack's own",
+            json!({"address": "127.0.0.1:8025", "port": 8025, "own": true, "stack": "post", "service": "smtp"}),
+            "port 8025 is held by post's smtp (this stack) · try 3 of 5",
+            "Restart",
+        ),
+        (
+            "no answer: the failure's own words",
+            serde_json::Value::Null,
+            "listen tcp 127.0.0.1:8025: bind: address already in use · try 3 of 5",
+            "Restart",
+        ),
+    ];
+    for (case, held_by, detail, first_fix) in cases {
+        let st = running(
+            json!([{"name": "mail", "kind": "app", "state": "crashing", "last_error": err, "restart_count": 3, "restart_max": 5, "held_by": held_by}]),
+        );
+        for _ in 0..2 {
+            let items = stack_items(&st, &StackFacts::default(), t0());
+            let it = &items[0];
+            assert_eq!(it.detail, detail, "{case}");
+            assert_eq!(it.fixes[0].label, first_fix, "{case}");
+        }
+    }
 }
 
 #[test]

@@ -59,7 +59,7 @@ pub use grain::{coarse, is_coarse, ring_gone};
 pub use journal::{Cause, Event, EventKind, cause_words, sentence};
 pub use level::{LogLevel, level, rank};
 pub use look::{Look, Tone, awake_now, in_use, look, state_rank, switch_on, troubled};
-pub use model::{Holder, Instance, Kind, Outcome, Snapshot, State, TaskRecord};
+pub use model::{HeldBy, Holder, Instance, Kind, Outcome, Snapshot, State, TaskRecord};
 pub use natural::natural_cmp;
 pub use note::{Said, first_line, note};
 pub use reach::{

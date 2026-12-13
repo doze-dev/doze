@@ -236,6 +236,42 @@ pub struct Instance {
     pub restart_max: u32,
     /// `next_restart`: when the next attempt is due.
     pub next_restart: Option<SystemTime>,
+    /// `held_by`: who holds the port its last start could not listen on, as its daemon found it.
+    pub held_by: Option<HeldBy>,
+}
+
+/// Who holds a port a start could not listen on (`HeldByView`): this stack's own instance (`own`), another stack's
+/// instance or daemon, else a process doze does not know (`pid`, `command`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct HeldBy {
+    /// What the failure named: `127.0.0.1:8025`, or `port 3000`.
+    pub address: String,
+    pub port: u16,
+    pub own: bool,
+    pub stack: String,
+    pub service: String,
+    pub pid: i64,
+    pub command: String,
+}
+
+impl HeldBy {
+    /// Who, in words: "market's mail (this stack)", "post's mail", "the daemon of stack post", "nginx (pid 77)". The
+    /// daemon writes it first in the failure, and every page says it the same.
+    #[must_use]
+    pub fn who(&self) -> String {
+        match (self.own, self.stack.is_empty(), self.service.is_empty()) {
+            (true, ..) => format!("{}'s {} (this stack)", self.stack, self.service),
+            (false, false, false) => format!("{}'s {}", self.stack, self.service),
+            (false, false, true) => format!("the daemon of stack {}", self.stack),
+            (false, true, _) => format!("{} (pid {})", self.command, self.pid),
+        }
+    }
+
+    /// A process doze did not start, which only asking may stop.
+    #[must_use]
+    pub fn stranger(&self) -> bool {
+        self.stack.is_empty() && self.pid > 0
+    }
 }
 
 impl Instance {
