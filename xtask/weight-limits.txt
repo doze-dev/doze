@@ -91,7 +91,10 @@
 # `--all-stacks`): +5,968 B on CI's x86_64 Linux build over #359 (10,434,984 to 10,440,952 B), no package added. On #359
 # rebased (about 10,463,832 B) that is about 10,469,800 B, so the line moves to 10,472,000 B
 # (weight/2026-12-13-one-machine-doctor.md).
-doze-cli 10472000 240 0
+# 2026-12-13, a running stack restarts when doze.lock's module pins moved: +20,672 B on CI's x86_64 Linux build over
+# #359 (10,465,560 to 10,486,232 B), no package added. On main after #360 (CI: 10,469,464 B) that is about 10,490,100 B,
+# so the line moves to 10,495,000 B (weight/2026-12-13-up-sees-module-pins.md).
+doze-cli 10495000 240 0
 
 # doze-kafka and doze-aws: their lines and their history moved with them to doze-broker and doze-cloud (2026-12, the
 # repository split). The containers engine's, doze-containers, is in doze-containers.

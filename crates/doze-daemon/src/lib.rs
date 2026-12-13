@@ -36,6 +36,7 @@ pub mod planners;
 mod session;
 mod settle;
 pub mod spec_tree;
+pub mod started_pins;
 pub mod tls;
 mod topics;
 mod unary;
