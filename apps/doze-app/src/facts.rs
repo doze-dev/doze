@@ -66,9 +66,6 @@ pub(crate) struct Facts {
     looking_configs: bool,
     shapes: HashMap<PathBuf, Known>,
     asking: HashSet<PathBuf>,
-    /// Each stack's domain setup, by its key and domains (`names`).
-    trust: HashMap<String, (Instant, Vec<doze_desk::machine_names::Step>)>,
-    trust_asked: HashSet<String>,
     /// What stacks left behind, as last found (`left`), whether a look is under way, and whether one was asked for.
     left: Option<(Instant, Vec<doze_desk::settings::Leftover>)>,
     left_asked: bool,
@@ -150,8 +147,6 @@ impl Facts {
             looking_configs: false,
             shapes: HashMap::new(),
             asking: HashSet::new(),
-            trust: HashMap::new(),
-            trust_asked: HashSet::new(),
             left: None,
             left_asked: false,
             left_wanted: false,
@@ -292,12 +287,7 @@ impl Facts {
     ) -> Option<Doctor> {
         let doze = match &self.mode {
             Mode::Fixture => {
-                let domains: Vec<&str> = stacks
-                    .iter()
-                    .flat_map(|s| s.instances.iter())
-                    .flat_map(|v| v.domains.iter().map(String::as_str))
-                    .collect();
-                return Some(set_up_machine(&domains));
+                return Some(set_up_machine(stacks));
             }
             Mode::Live(doze) => doze.clone(),
         };
@@ -305,8 +295,10 @@ impl Facts {
             .doctor
             .as_ref()
             .is_some_and(|(at, _)| at.elapsed() < doctor_age(shown(cx)));
-        let dir = doctor_dir(stacks);
-        if let (false, false, Some(doze), Some(dir)) = (fresh, self.doctor_asked, doze, dir) {
+        // Doctor reports on every stack's domains wherever it runs: with no stack to run it in, the temporary folder (no
+        // doze.hcl there), so a machine with no stack up still gets its verdict.
+        let dir = doctor_dir(stacks).unwrap_or_else(std::env::temp_dir);
+        if let (false, false, Some(doze)) = (fresh, self.doctor_asked, doze) {
             self.doctor_asked = true;
             self.doctor_runs += 1;
             let started = self.doctor_runs;
@@ -349,12 +341,13 @@ impl Facts {
 
 /// A machine set up as the docs describe (Go devserve's `setUpMachine`), for fixtures: names on, each declared domain
 /// routed, the authority trusted.
-pub(crate) fn set_up_machine(domains: &[&str]) -> Doctor {
-    let check = |section: &'static str, name: &str, text: &str| Check {
+pub(crate) fn set_up_machine(stacks: &[StackView]) -> Doctor {
+    let check = |section: &'static str, name: &str, text: &str, stacks: Vec<String>| Check {
         name: name.to_owned(),
         ok: true,
         text: text.to_owned(),
         section,
+        stacks,
         ..Check::default()
     };
     let mut checks = vec![
@@ -362,25 +355,41 @@ pub(crate) fn set_up_machine(domains: &[&str]) -> Doctor {
             "names",
             "network",
             "198.19.0.0/17 served by the doze network daemon",
+            Vec::new(),
         ),
         check(
             "names",
             "resolver route",
             "/etc/resolver/doze → 127.0.0.1:5323",
+            Vec::new(),
         ),
     ];
-    for d in domains {
-        checks.push(check(
-            "domains",
-            &format!("route {d}"),
-            &format!("/etc/resolver/{d} → 127.0.0.1:5323"),
-        ));
+    checks.push(check(
+        "app",
+        "doze on PATH",
+        "/usr/local/bin/doze, this doze",
+        Vec::new(),
+    ));
+    let mut serving: Vec<String> = Vec::new();
+    for s in stacks {
+        for d in s.instances.iter().flat_map(|v| v.domains.iter()) {
+            checks.push(check(
+                "domains",
+                &format!("route {d}"),
+                &format!("/etc/resolver/{d} → 127.0.0.1:5323"),
+                vec![s.dir.clone()],
+            ));
+            if !serving.contains(&s.dir) {
+                serving.push(s.dir.clone());
+            }
+        }
     }
-    if !domains.is_empty() {
+    if !serving.is_empty() {
         checks.push(check(
             "domains",
             "certificate authority",
             "trusted in the System keychain · doze local CA · expires 2036-11-01",
+            serving,
         ));
     }
     Doctor { checks }

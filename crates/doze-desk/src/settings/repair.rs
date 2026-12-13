@@ -10,7 +10,6 @@ use std::path::PathBuf;
 
 use super::cli::{self, Verb};
 use super::machine::{PATH_LINK, Part};
-use crate::view::StackView;
 
 /// One step of a repair.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -118,42 +117,42 @@ fn doze_step(what: String, dir: Option<PathBuf>, args: &[&str]) -> Step {
     }
 }
 
-/// The steps that put the failing parts in place (Go `repairSteps`). `link` is the `doze` to put on the `PATH`, when
-/// a terminal does not find the app's own (`DozeAt::own`).
-pub fn steps(stacks: &[StackView], parts: &[Part], link: Option<&std::path::Path>) -> Vec<Step> {
-    steps_with(stacks, parts, link, crate::library::zone_off())
+/// The steps that put the failing parts in place (Go `repairSteps`). `link` is the app's own `doze`, put on the `PATH`
+/// when doctor says a terminal does not find it.
+pub fn steps(parts: &[Part], link: Option<&std::path::Path>) -> Vec<Step> {
+    steps_with(parts, link, crate::library::zone_off())
 }
 
 /// [`steps`], told whether the `.doze` names are switched off.
 ///
-/// One password heals everything: with the names on, every part is one `doze dns-setup`, told each stack that declares
-/// domains (`--stack`) and, when the app's doze is not on the PATH, the program to link (`--link-path`). With the names
-/// off there is no zone to set up: each stack's domains are its own `doze trust`, and the link the app's own script.
-pub fn steps_with(
-    stacks: &[StackView],
-    parts: &[Part],
-    link: Option<&std::path::Path>,
-    zone_off: bool,
-) -> Vec<Step> {
-    let need = |s: &str| {
-        parts
-            .iter()
-            .any(|p| p.section == s && (!p.ok || p.attention) && !p.fix.is_empty())
-    };
-    let declaring: Vec<&StackView> = stacks
+/// One password heals everything: with the names on, every part is one `doze dns-setup`, told to set up the domains
+/// of every stack doctor reports on (`--all-stacks`) and, when doctor says a terminal does not find the app's doze, the
+/// program to link (`--link-path`). With the names off there is no zone to set up: each stack doctor named is its own
+/// `doze trust`, and the link the app's own script.
+pub fn steps_with(parts: &[Part], link: Option<&std::path::Path>, zone_off: bool) -> Vec<Step> {
+    let wants = |p: &&Part| (!p.ok || p.attention) && !p.fix.is_empty();
+    let need = |s: &str| parts.iter().filter(wants).any(|p| p.section == s);
+    let mut declaring: Vec<&str> = Vec::new();
+    for d in parts
         .iter()
-        .filter(|st| !st.dir.is_empty() && st.instances.iter().any(|v| !v.domains.is_empty()))
-        .collect();
+        .filter(wants)
+        .filter(|p| p.section == "domains")
+        .flat_map(|p| p.stacks.iter())
+    {
+        if !declaring.contains(&d.as_str()) {
+            declaring.push(d);
+        }
+    }
     let link = link.filter(|_| need("app"));
-    let domains = need("domains") && !declaring.is_empty();
+    let domains = !declaring.is_empty();
     let mut out = Vec::new();
     if !zone_off && (need("names") || domains || link.is_some()) {
         let mut args: Vec<String> = cli::words(Verb::Names)
             .iter()
             .map(|w| (*w).to_owned())
             .collect();
-        for st in declaring.iter().filter(|_| domains) {
-            args.extend(["--stack".to_owned(), st.dir.clone()]);
+        if domains {
+            args.push("--all-stacks".to_owned());
         }
         if let Some(l) = link {
             args.extend(["--link-path".to_owned(), l.to_string_lossy().into_owned()]);
@@ -166,10 +165,13 @@ pub fn steps_with(
             prune: false,
         });
     } else {
-        for st in declaring.iter().filter(|_| domains) {
+        for dir in &declaring {
+            let name = std::path::Path::new(dir)
+                .file_name()
+                .map_or_else(|| (*dir).to_owned(), |n| n.to_string_lossy().into_owned());
             out.push(doze_step(
-                format!("{}'s domains", st.name),
-                Some(PathBuf::from(&st.dir)),
+                format!("{name}'s domains"),
+                Some(PathBuf::from(dir)),
                 cli::words(Verb::Trust),
             ));
         }

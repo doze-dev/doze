@@ -74,9 +74,8 @@ fn doctor(sb: &Sandbox, host: &FakeHost) -> (bool, usize, String) {
         .filter(|c| c.name.starts_with("earlier certificate"))
         .count();
     // The app's model of the repair: the names step is there whenever a names part fails.
-    let at = doze_desk::settings::DozeAt::find(None, None);
-    let parts = doze_desk::settings::machine::parts(&d, &at, "test");
-    let steps = doze_desk::settings::repair::steps(&[], &parts, None);
+    let parts = doze_desk::settings::machine::parts(&d);
+    let steps = doze_desk::settings::repair::steps(&parts, None);
     let failing_https = parts
         .iter()
         .any(|p| p.name == doze_desk::library::HTTPS && !p.ok);

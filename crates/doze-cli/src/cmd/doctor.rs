@@ -11,7 +11,6 @@ use crate::paint::{Paint, pad};
 use crate::registry::{FetchError, signed};
 use crate::view::View;
 use crate::{lock, machine, platform, project};
-use doze_doctor::domains::StackDomains;
 use doze_doctor::{Check, State};
 use serde::Serialize;
 
@@ -75,11 +74,17 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, verbose: bool, repair: bool) -
     // A missing part is missing, in a project or not (owner, 2026-12-09): Go called it a warning outside a project,
     // and the app then showed a machine that was not set up as one that only wanted a look.
     checks.extend(doze_doctor::names::checks(&m));
+    checks.extend(doze_doctor::path::check(
+        &m,
+        ctx.host.exe().as_deref(),
+        ctx.var("PATH").as_deref().map(std::ffi::OsStr::new),
+    ));
     if let Some(p) = &found {
         checks.push(daemon(ctx, mode, p));
-        let stack = StackDomains::recorded(m.home(), &p.dir);
-        checks.extend(doze_doctor::domains::checks(&m, Some(&stack)));
     }
+    // Every stack's domains, not this folder's alone: one verdict per stack, which the app reads as it is.
+    let stacks = doze_doctor::domains::every(m.home(), found.as_ref().map(|p| p.dir.as_path()));
+    checks.extend(doze_doctor::domains::checks_for(&m, &stacks));
     // This run's repairs are said by their own lines; the record's older ones after them.
     let made = tried
         .iter()
@@ -389,14 +394,15 @@ impl Report {
             for l in lines {
                 out.push_str(&format!("     {}{l}\n", " ".repeat(width)));
             }
-            // A row that wants a look: its details, dim, then what tidies it (a failure's words name their own fix).
+            // A row that wants a look: its details, dim, then what puts it right, unless its words already name it. The
+            // command is the one the app shows for the same row (one-owner machine row 5).
             if c.state == State::Ok {
                 continue;
             }
             for l in &c.more {
                 out.push_str(&format!("     {}{}\n", " ".repeat(width), p.dim(l)));
             }
-            if let Some(f) = c.fix.as_ref().filter(|_| c.state == State::Warn) {
+            if let Some(f) = c.fix.as_ref().filter(|f| !c.detail.contains(f.as_str())) {
                 let all = doze_doctor::FIX_HTTPS;
                 let line = if f == all {
                     format!("→ {all} (one password, everything at once)")

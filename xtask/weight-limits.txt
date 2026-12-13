@@ -87,7 +87,11 @@
 # x86_64 Linux build over main `b8af294c5` (10,418,696 to 10,434,984 B), no package added. On main after #356 and #357
 # (CI: about 10,447,544 B) that is about 10,463,832 B, so the line moves to 10,466,000 B
 # (weight/2026-12-13-one-machine.md).
-doze-cli 10466000 240 0
+# 2026-12-13, doctor owns every machine verdict and fix, for every stack (its path check, every stack's domains,
+# `--all-stacks`): +5,968 B on CI's x86_64 Linux build over #359 (10,434,984 to 10,440,952 B), no package added. On #359
+# rebased (about 10,463,832 B) that is about 10,469,800 B, so the line moves to 10,472,000 B
+# (weight/2026-12-13-one-machine-doctor.md).
+doze-cli 10472000 240 0
 
 # doze-kafka and doze-aws: their lines and their history moved with them to doze-broker and doze-cloud (2026-12, the
 # repository split). The containers engine's, doze-containers, is in doze-containers.

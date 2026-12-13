@@ -50,6 +50,17 @@ pub const OLDER_NETD: &str = "the doze network daemon is from an older doze — 
 pub const OLDER_BUILD: &str = "the network daemon is an older build: doze dns-setup updates it (one password; \
      doze doctor --fix does the same)";
 
+/// The network daemon's job on macOS ([`Setup::netd_state`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NetdState {
+    /// No job installed (never set up, or not macOS).
+    Absent,
+    /// Installed by an older doze or another build of it: setup's to do again, and why ([`OLDER_NETD`], [`OLDER_BUILD`]).
+    Old(&'static str),
+    /// This build's.
+    Current,
+}
+
 /// One part of the setup, reported on its own.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Step {
@@ -180,6 +191,10 @@ pub struct Paths {
     pub netd_program: PathBuf,
     /// Linux: what the kernel lets an unprivileged process bind from.
     pub port_start: PathBuf,
+    /// Where doze links itself so a terminal finds it (`/usr/local/bin/doze`), and where Homebrew puts its doze: the
+    /// places a terminal looks after its `PATH` (doctor's `path` check).
+    pub path_link: PathBuf,
+    pub homebrew_doze: PathBuf,
 }
 
 impl Paths {
@@ -195,7 +210,7 @@ impl Paths {
             hosts: p("etc/hosts"),
             resolv_conf: p("etc/resolv.conf"),
             resolver_dir: p("etc/resolver"),
-            launchd_job: p("Library/LaunchDaemons/dev.doze.netd.plist"),
+            launchd_job: p(crate::fixd::NETD_PLIST.trim_start_matches('/')),
             helper: p("Library/PrivilegedHelperTools/dev.doze.netd"),
             helper_log: p("var/log/doze-netd.log"),
             old_launchd_job: p("Library/LaunchDaemons/dev.doze.loopback.plist"),
@@ -206,6 +221,8 @@ impl Paths {
             netd_unit: p("etc/systemd/system/doze-netd.service"),
             netd_program: p("usr/local/libexec/doze-netd"),
             port_start: p("proc/sys/net/ipv4/ip_unprivileged_port_start"),
+            path_link: p("usr/local/bin/doze"),
+            homebrew_doze: p("opt/homebrew/bin/doze"),
         }
     }
 }
@@ -273,13 +290,25 @@ impl Setup {
         })
     }
 
+    /// Where the network daemon's job stands on macOS, as one answer: setup's check and plan, doctor's repairs and the
+    /// stack daemon all read this (one-owner machine row 10).
+    pub fn netd_state(&self) -> NetdState {
+        if self.os != Os::Mac || !self.paths.launchd_job.exists() {
+            return NetdState::Absent;
+        }
+        match mac::older(
+            mac::netd_outdated(&self.paths.launchd_job),
+            crate::helper_build::differs(&self.paths.helper),
+        ) {
+            Some(why) => NetdState::Old(why),
+            None => NetdState::Current,
+        }
+    }
+
     /// macOS: whether the network daemon's job is installed and is this build's (a repair may start it; an older one
     /// needs setup again, which installs the repair helper too).
     pub fn netd_job_current(&self) -> bool {
-        self.os == Os::Mac
-            && self.paths.launchd_job.exists()
-            && !mac::netd_outdated(&self.paths.launchd_job)
-            && !crate::helper_build::differs(&self.paths.helper)
+        self.netd_state() == NetdState::Current
     }
 
     /// macOS: the zone resolver's port the repair helper was installed with (its job's last argument), when its job

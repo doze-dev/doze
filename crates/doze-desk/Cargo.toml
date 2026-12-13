@@ -39,6 +39,9 @@ doze-os = { path = "../doze-os" }
 # (`Peek`: the one URL builder, other programs' names): doze-names' one answer.
 # Already in the app through doze-cli.
 doze-names = { path = "../doze-names" }
+# Where Repair links doze (`PATH_LINK`): doctor's, which owns the check. Already in the app through doze-cli. Doctor and
+# `doze trust` also read the same leftovers verdict as Settings › Left behind (settings/leftovers/table_tests.rs).
+doze-doctor = { path = "../doze-doctor" }
 regex = "1"
 # The pages' view models serialize to the Go app's view JSON, which is how the goldens compare them; and the CLI's
 # `--json` envelopes (`doze status`, `doze doctor`) are read with them.
@@ -52,6 +55,4 @@ doze-containers-client = { path = "../doze-containers-client", features = ["test
 # The words a dry run marks the person's part with (`settings::cli::AS_YOU_MARK`), checked against the source.
 doze-names = { path = "../doze-names", features = ["setup"] }
 doze-control = { path = "../doze-control", features = ["test-support"] }
-# Doctor and `doze trust` read the same leftovers verdict as Settings › Left behind (settings/leftovers/table_tests.rs).
-doze-doctor = { path = "../doze-doctor" }
 tempfile = "3"

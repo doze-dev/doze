@@ -39,7 +39,6 @@ impl OverviewView {
         st: &doze_desk::StackView,
         cx: &mut Context<Self>,
     ) {
-        let home = self.hub.home().to_path_buf();
         self.facts.update(cx, |f, cx| {
             if st.running {
                 // The file is read again each time it is saved (Go `configLook`): a mistake in it is the red banner,
@@ -59,7 +58,7 @@ impl OverviewView {
                 }
             }
             h.skew = f.skew(st, cx);
-            h.setup = f.setup(st, &home, cx);
+            h.setup = f.setup(st, cx);
             if let Some(su) = h.setup.as_mut() {
                 su.prompt = f.live() && doze_os::privilege::admin_supported();
             }
