@@ -15,12 +15,12 @@
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(not(target_os = "macos"))]
-mod other;
+mod unsupported;
 
 #[cfg(target_os = "macos")]
 use macos as imp;
 #[cfg(not(target_os = "macos"))]
-use other as imp;
+use unsupported as imp;
 
 use std::fmt;
 use std::io;

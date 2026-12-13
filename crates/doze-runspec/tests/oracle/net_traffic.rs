@@ -1,4 +1,4 @@
-//! A replayed scenario against its recording, part two: every name looked up and every connection tried.
+//! A replayed scenario's traffic against its recording: every name looked up and every connection tried.
 
 use std::collections::BTreeSet;
 use std::net::IpAddr;
