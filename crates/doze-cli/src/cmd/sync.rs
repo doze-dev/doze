@@ -12,7 +12,7 @@
 //! (its `run/blocks.json`), and what applying them does. The daemon reads doze.hcl once, when it starts, so a changed
 //! block takes a restart, which `doze up` does (`reread.rs`); sync applies structure, not blocks. So does a module pin
 //! doze.lock moved since (`doze modules upgrade`, a pulled lock): the daemon resolves each module's build when it starts,
-//! and records the pins it read (`run/modules.json`, doze-daemon's `started_pins`). Not against a Go daemon (its prints are
+//! and records the pins it read (`run/modules.pins`, doze-daemon's `started_pins`). Not against a Go daemon (its prints are
 //! made another way, so every block would read as changed).
 
 use crate::cli::args::Sync;

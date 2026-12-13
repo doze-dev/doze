@@ -1,6 +1,7 @@
 //! The module pins a daemon started with. A daemon resolves each module's build from doze.lock once, when it starts, so a
 //! pin `doze modules upgrade` moves (or a pulled doze.lock) is not what the running stack runs until it starts again.
-//! The daemon records the pins it read (`run/modules.json`, `{"doze/aws": "0.3.10"}`), and `doze up` and `doze sync`
+//! The daemon records the pins it read (`run/modules.pins`, a line `doze/aws 0.3.10` each: plain text, no JSON code
+//! in the binary for it), and `doze up` and `doze sync`
 //! compare them with doze.lock as it is now, as they compare doze.hcl's blocks with `run/blocks.json`.
 
 use std::collections::BTreeMap;
@@ -35,7 +36,7 @@ pub fn lock_of(config: &Path) -> PathBuf {
 }
 
 fn file(run: &RunDir) -> PathBuf {
-    run.path().join("modules.json")
+    run.path().join("modules.pins")
 }
 
 /// Records the pins of `lock` as the ones this daemon starts with.
@@ -43,7 +44,10 @@ fn file(run: &RunDir) -> PathBuf {
 /// # Errors
 /// The record could not be written.
 pub fn write(run: &RunDir, lock: &Path) -> io::Result<()> {
-    let text = serde_json::to_string_pretty(&in_lock(lock)).map_err(io::Error::other)?;
+    let text: String = in_lock(lock)
+        .iter()
+        .map(|(source, version)| format!("{source} {version}\n"))
+        .collect();
     std::fs::write(file(run), text)
 }
 
@@ -52,7 +56,12 @@ pub fn write(run: &RunDir, lock: &Path) -> io::Result<()> {
 #[must_use]
 pub fn started(run: &RunDir) -> Option<BTreeMap<String, String>> {
     let text = std::fs::read_to_string(file(run)).ok()?;
-    serde_json::from_str(&text).ok()
+    Some(
+        text.lines()
+            .filter_map(|l| l.split_once(' '))
+            .map(|(source, version)| (source.to_owned(), version.to_owned()))
+            .collect(),
+    )
 }
 
 /// Each module whose pin differs between `then` (what the daemon started with) and `now` (doze.lock): its source, the

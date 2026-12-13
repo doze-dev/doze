@@ -7,7 +7,7 @@
 //! A running daemon whose doze.hcl changed since it started (a block added, taken out or changed: `run/blocks.json`
 //! against the file) is restarted first, under the stack lock, so `up` converges the stack with the file; what was
 //! awake wakes again (`reread.rs`). Before, it kept the old file, and a new block's name was refused as undeclared. So is
-//! one whose module pins doze.lock moved since (`run/modules.json`): the daemon resolves module builds when it starts.
+//! one whose module pins doze.lock moved since (`run/modules.pins`): the daemon resolves module builds when it starts.
 //!
 //! Better than Go: `-f` with `--json` is refused before anything is asked or remembered (Go remembered the run, then
 //! refused it); two `up`s at once start one daemon (the stack lock; Go had none); `--dry-run` shows the start.
