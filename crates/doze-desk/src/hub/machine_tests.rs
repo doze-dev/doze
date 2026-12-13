@@ -1,8 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use super::*;
-use crate::hub::Options;
-use std::time::Instant;
 
 fn spots(root: &Path) -> Spots {
     let home = root.join("home");
@@ -74,6 +72,8 @@ fn a_change_says_what_it_touches_and_nothing_else() {
 /// was not found by a timer.
 #[test]
 fn the_hub_hears_a_change_without_a_timer() {
+    use crate::hub::Options;
+    use std::time::Instant;
     if !Watch::notifies() {
         return;
     }
