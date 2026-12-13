@@ -120,7 +120,7 @@ fn the_called_head_counts_open_items_and_names_them() {
     assert_eq!(h.title, "2 things need you. The rest is fine.");
     assert_eq!(
         h.line,
-        "search keeps crashing in market and docker points at Colima, not Doze."
+        "In market, search keeps crashing. Docker points at Colima, not Doze."
     );
 }
 
@@ -257,7 +257,7 @@ fn the_bars_dots_follow_needs_you() {
         section: "names",
         ..Check::default()
     }];
-    let calm = bar(&[market()], &line, &checks, &Attention::default());
+    let calm = bar(&[market()], &line, (&checks, &[]), &Attention::default());
     let tones: Vec<(&str, Tone)> = calm.segs.iter().map(|s| (s.label, s.tone)).collect();
     assert_eq!(
         tones,
@@ -284,9 +284,32 @@ fn the_bars_dots_follow_needs_you() {
         ],
         ..Attention::default()
     };
-    let called = bar(&[market()], &line, &checks, &a);
+    let called = bar(&[market()], &line, (&checks, &[]), &a);
     assert_eq!(called.segs[0].tone, Tone::Bad);
     assert_eq!(called.segs[2].tone, Tone::Warn);
+}
+
+/// The Names part counts Needs you's own machine fold, by name, less the app's part (doze on PATH).
+#[test]
+fn the_names_part_names_what_needs_you_counts() {
+    use crate::attention::{MachinePart, machine_items};
+    let part = |section: &str, name: &str, ok| MachinePart {
+        section: section.into(),
+        name: name.into(),
+        ok,
+        ..MachinePart::default()
+    };
+    let parts = vec![
+        part("names", "network", false),
+        part("domains", "https", false),
+        part("names", "resolver", true),
+        part("app", "doze on PATH", false),
+    ];
+    let items = machine_items(&parts, true, 0, 0);
+    assert_eq!(items[0].title, "Doze needs to fix 3 things on this Mac");
+    let line = StatusLine::default();
+    let names = bar(&[], &line, (&[], &parts), &Attention::default());
+    assert_eq!(names.segs[2].value, "network and https to fix");
 }
 
 #[test]
@@ -423,4 +446,33 @@ fn a_failed_start_quotes_the_programs_own_last_line() {
         None
     );
     assert_eq!(quote(&it("", "x"), &stacks), None);
+}
+
+/// Idle services are counted among the awake and said as idle, in the amber their cells are drawn in: never "awake"
+/// and "dozing" side by side.
+#[test]
+fn a_cards_idle_services_are_part_of_the_awake() {
+    let said = |states: &[&str]| {
+        let list: Vec<serde_json::Value> = states
+            .iter()
+            .enumerate()
+            .map(|(i, s)| json!({"name": format!("s{i}"), "kind": "app", "state": s}))
+            .collect();
+        let bits = cards::state_words(&stack("shop", serde_json::Value::Array(list)));
+        let text: String = bits.iter().map(|b| b.text.as_str()).collect();
+        let idle_tone = bits
+            .iter()
+            .find(|b| b.text.contains("idle"))
+            .map(|b| b.tone);
+        (text, idle_tone)
+    };
+    assert_eq!(
+        said(&["idle", "idle"]),
+        ("2 awake, all idle".into(), Some("warn"))
+    );
+    assert_eq!(
+        said(&["active", "idle", "reaped"]),
+        ("2 awake, 1 idle · 1 asleep".into(), Some("warn"))
+    );
+    assert_eq!(said(&["active"]), ("1 awake".into(), None));
 }

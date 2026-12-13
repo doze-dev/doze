@@ -61,14 +61,18 @@ fn last_wake(w: &Wake, now: SystemTime) -> String {
     s
 }
 
-/// `a, b and c.`, the first letter as written.
-fn sentence(parts: &[String]) -> String {
-    let body = match parts {
-        [] => String::new(),
-        [one] => one.clone(),
-        [init @ .., last] => format!("{} and {last}", init.join(", ")),
-    };
-    format!("{body}.")
+/// Each part a sentence of its own, its first letter a capital: a stack's item leads with "In market," so a service's
+/// name is never capitalised.
+fn sentences(parts: &[String]) -> String {
+    parts
+        .iter()
+        .map(|p| {
+            let mut c = p.chars();
+            let first = c.next().map(|f| f.to_uppercase().collect::<String>());
+            format!("{}{}.", first.unwrap_or_default(), c.as_str())
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// The head, from Needs you, the stacks and the last wake kept.
@@ -86,7 +90,7 @@ pub(super) fn head(
             .iter()
             .take(if n > 3 { 2 } else { 3 })
             .map(|i| match (i.stack.is_empty(), i.instance.is_empty()) {
-                (false, false) => format!("{} in {}", i.title, i.stack),
+                (false, false) => format!("in {}, {}", i.stack, i.title),
                 _ => i.title.clone(),
             })
             .collect();
@@ -99,7 +103,7 @@ pub(super) fn head(
                 plural(n),
                 if n == 1 { "s" } else { "" }
             ),
-            line: sentence(&said),
+            line: sentences(&said),
             needs: true,
         };
     }

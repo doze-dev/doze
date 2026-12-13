@@ -314,11 +314,27 @@ fn a_failed_up_on_its_page_is_the_banner_alone(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_failed_up_elsewhere_alerts(cx: &mut TestAppContext) {
     let (src, root, vcx) = window(cx, "shop");
-    vcx.update(|window, cx| root.update(cx, |r, cx| r.go(Screen::Library, window, cx)));
+    vcx.update(|window, cx| {
+        root.update(cx, |r, cx| {
+            r.go_door(doze_desk::containers::doors::Door::Containers, window, cx);
+        });
+    });
     vcx.run_until_parked();
     failed_up(&src, &root, vcx);
     failure_listed(&root, vcx);
     let kinds: Vec<&str> =
         vcx.update(|_, cx| root.read(cx).attn.alerts.iter().map(|a| a.kind).collect());
     assert_eq!(kinds, ["failed"]);
+}
+
+/// On Home, Needs you leads with the failure: no alert over it.
+#[gpui::test]
+fn a_failed_up_on_home_does_not_alert(cx: &mut TestAppContext) {
+    let (src, root, vcx) = window(cx, "shop");
+    vcx.update(|window, cx| root.update(cx, |r, cx| r.go(Screen::Library, window, cx)));
+    vcx.run_until_parked();
+    failed_up(&src, &root, vcx);
+    failure_listed(&root, vcx);
+    let alerts = vcx.update(|_, cx| root.read(cx).attn.alerts.len());
+    assert_eq!(alerts, 0);
 }

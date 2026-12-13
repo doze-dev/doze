@@ -113,7 +113,7 @@ impl Root {
         let bar = doze_desk::pulse::bar(
             &self.hub.stacks(),
             &self.status.line,
-            &self.library.read(cx).lib.machine,
+            (&self.library.read(cx).lib.machine, &self.attn.machine),
             &self.attn.list,
         );
         if bar != self.status.bar {

@@ -4,7 +4,7 @@
 
 use doze_display::{Kind, Tone, awake_now};
 
-use crate::attention::{Attention, Item};
+use crate::attention::{Attention, Item, MachinePart, to_fix};
 use crate::containers::DOCKER_ITEM;
 use crate::containers::status::StatusLine;
 use crate::library::Check;
@@ -110,17 +110,26 @@ fn containers_seg(line: &StatusLine, a: &Attention) -> Seg {
     }
 }
 
-fn names_seg(checks: &[Check], a: &Attention) -> Seg {
+/// The Names part: what of Needs you's machine fold (`to_fix`) is about names and https, by name ("network and https
+/// to fix"), so it says what it counts; the rest of that fold (doze on PATH) is the app's, not names'.
+fn names_seg(checks: &[Check], parts: &[MachinePart], a: &Attention) -> Seg {
     let ours: Vec<&Check> = checks.iter().filter(|c| c.section == "names").collect();
-    let wrong = ours.iter().filter(|c| !c.ok || c.attention).count();
-    let (value, calm) = if ours.is_empty() {
+    let wrong: Vec<&str> = to_fix(parts)
+        .into_iter()
+        .filter(|p| p.section != "app")
+        .map(|p| p.name.as_str())
+        .collect();
+    let (value, calm) = if ours.is_empty() && parts.is_empty() {
         ("checking…".to_owned(), Tone::Dim)
     } else if ours.iter().any(|c| c.off) {
         ("switched off".to_owned(), Tone::Dim)
-    } else if wrong == 0 {
+    } else if wrong.is_empty() {
         ("in place".to_owned(), Tone::Good)
     } else {
-        (format!("{wrong} to fix"), Tone::Warn)
+        (
+            format!("{} to fix", crate::overview::and_list(&wrong)),
+            Tone::Warn,
+        )
     };
     Seg {
         label: "Names",
@@ -130,13 +139,18 @@ fn names_seg(checks: &[Check], a: &Attention) -> Seg {
     }
 }
 
-/// The bar, from the stacks, the status line's words, the machine's checks and Needs you.
+/// The bar, from the stacks, the status line's words, the machine's checks and parts (Needs you's), and Needs you.
 #[must_use]
-pub fn bar(stacks: &[StackView], line: &StatusLine, checks: &[Check], a: &Attention) -> Bar {
+pub fn bar(
+    stacks: &[StackView],
+    line: &StatusLine,
+    (checks, parts): (&[Check], &[MachinePart]),
+    a: &Attention,
+) -> Bar {
     let mut segs = vec![
         stacks_seg(stacks, a),
         containers_seg(line, a),
-        names_seg(checks, a),
+        names_seg(checks, parts, a),
     ];
     if let Some(d) = &line.docker {
         segs.push(Seg {

@@ -95,7 +95,8 @@ fn last_event(st: &StackView, now: SystemTime) -> Option<String> {
         EventKind::Crash => "crashed",
         EventKind::Restart => "restarted",
         EventKind::GiveUp => "gave up",
-        _ => "failed to start",
+        // Short on the card, where it has one line: Needs you and Recent say "failed to start".
+        _ => "failed",
     };
     let ago = words::ago(now.duration_since(e.time).unwrap_or_default());
     Some(format!("{} {verb} {ago} ago", e.instance))
@@ -181,9 +182,13 @@ pub fn card(row: &LibStack, st: &StackView, now: SystemTime) -> Card {
     c
 }
 
-/// A running stack's state words, counted as the head and the bar count them: dozing services are awake (idle, and
-/// asleep at their timeout), so they are said as part of the awake ones: `14 awake · 1 of them dozing`.
-fn state_words(st: &StackView) -> Vec<Bit> {
+/// What a dozing service is, said beside the awake count: up with nobody holding it, asleep at its timeout. Its
+/// cells in the bar are amber, and this word is amber too.
+pub const IDLE: &str = "idle";
+
+/// A running stack's state words, counted as the head and the bar count them: dozing services are awake, so they are
+/// said as idle ones among the awake: `14 awake, 1 idle`, or `8 awake, all idle`.
+pub(super) fn state_words(st: &StackView) -> Vec<Bit> {
     let snap = st.words();
     let looks: Vec<Look> = snap
         .instances
@@ -195,8 +200,8 @@ fn state_words(st: &StackView) -> Vec<Bit> {
     let (dozing, awake) = (n(Look::Dozing), n(Look::Awake) + n(Look::Dozing));
     let dozing_said = match dozing {
         0 => None,
-        d if d == awake => Some(format!("all {}", Look::Dozing.word())),
-        d => Some(format!("{d} of them {}", Look::Dozing.word())),
+        d if d == awake => Some(format!("all {IDLE}")),
+        d => Some(format!("{d} {IDLE}")),
     };
     // Counts in the words every surface takes from `Look`.
     let said = |k: usize, l: Look| (k > 0).then(|| format!("{k} {}", l.word()));
@@ -211,8 +216,10 @@ fn state_words(st: &StackView) -> Vec<Bit> {
     for (text, tone) in parts {
         let Some(text) = text else { continue };
         if !out.is_empty() {
+            // The idle ones are a part of the awake ones: a comma, not a new count.
+            let joins = if tone == "warn" { ", " } else { " · " };
             out.push(Bit {
-                text: " · ".into(),
+                text: joins.into(),
                 tone: "",
             });
         }

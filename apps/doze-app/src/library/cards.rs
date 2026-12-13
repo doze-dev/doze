@@ -38,6 +38,7 @@ fn cells(t: &Tokens, cs: &[Cell]) -> gpui::Div {
 }
 
 /// A right-aligned column: a figure over a dim line.
+/// A right-hand column at least `w` wide, growing to its words: the card's last event is never cut.
 fn right(t: &Tokens, (a, b): (&str, &str), w: f32, figure: bool) -> gpui::Div {
     let top = nowrap(div());
     let top = if figure {
@@ -49,7 +50,7 @@ fn right(t: &Tokens, (a, b): (&str, &str), w: f32, figure: bool) -> gpui::Div {
         .flex()
         .flex_col()
         .flex_none()
-        .w(px(w))
+        .min_w(px(w))
         .items_end()
         .gap(px(3.))
         .child(top.child(s(a)))
