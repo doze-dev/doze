@@ -1,42 +1,12 @@
-//! The images, the volumes and cleaning, at the edge. Reading them (`image.list`, `volume.list`, `disk.usage`,
-//! `disk.reclaim` as a dry run) wakes nothing; a removal is sent only for a question the person answered.
+//! Removing images and volumes, and cleaning, at the edge (reading them is the snapshot's): a removal is sent
+//! only for a question the person answered; what it changed comes back as the engine's events.
 
 use super::engine::Reach;
 use crate::msg::{Cmd, Msg};
 use doze_containers_client::ErrorCode;
 use doze_containers_client::control::{Answer, Op};
-use doze_containers_client::{Client, Fault};
-use doze_containers_view::top::shelf_view;
 
-/// What the engine keeps beside containers, read on connecting.
-pub(super) fn read(c: &mut Client) -> Result<Msg, Fault> {
-    let images = match c.call(Op::ImageList)? {
-        Answer::Images(list) => list,
-        _ => Vec::new(),
-    };
-    let volumes = match c.call(Op::VolumeList)? {
-        Answer::Volumes(list) => list,
-        _ => Vec::new(),
-    };
-    let disk = match c.call(Op::DiskUsage) {
-        Ok(Answer::Disk(d)) => Some(d),
-        _ => None,
-    };
-    // With volumes, as the engine's `disk` event tells it: its images alone are the clean-up without them.
-    let reclaimable = match c.call(Op::DiskReclaim {
-        dry_run: true,
-        volumes: true,
-    }) {
-        Ok(Answer::Reclaimed(r)) => Some(r),
-        _ => None,
-    };
-    Ok(Msg::Shelf {
-        images,
-        volumes,
-        disk,
-        reclaimable,
-    })
-}
+use doze_containers_view::top::shelf_view;
 
 impl Reach {
     /// One removal the person asked for, on a connection of its own: what it did is said; what is left comes as

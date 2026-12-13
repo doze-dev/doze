@@ -115,7 +115,7 @@ fn down_groups(h: &mut Home, st: &StackView, shape: &Shape, now: SystemTime) {
         }
     }
     h.grid = grid(&ordered, now);
-    h.grid.refer(&shape.file.refs);
+    h.grid.refer(&shape.refs());
 }
 
 /// The instance as a daemon would list it, so the rows sort and the Map places exactly as they will once up.
@@ -139,26 +139,13 @@ pub(crate) fn view_of(d: &Decl) -> InstanceView {
     }
 }
 
-/// What Up starts: the apps of the last set (every app when nothing is remembered), and what they need, all the
-/// way down; nothing turned off in the file.
+/// What Up starts: last time's set still declared (everything when nothing is), and what it needs, all the way
+/// down: the CLI's rule (`doze_projects::start`), tasks included, as `doze up` runs them.
 fn starts(decls: &[Decl], last_set: &[String]) -> HashSet<String> {
-    let by_name: HashMap<&str, &Decl> = decls.iter().map(|d| (d.name.as_str(), d)).collect();
-    let mut on: HashSet<String> = HashSet::new();
-    let mut todo: Vec<&str> = decls
-        .iter()
-        .filter(|d| d.kind != "task" && d.enabled)
-        .filter(|d| last_set.is_empty() || last_set.contains(&d.name))
-        .map(|d| d.name.as_str())
-        .collect();
-    while let Some(name) = todo.pop() {
-        let Some(d) = by_name.get(name).filter(|d| d.enabled) else {
-            continue;
-        };
-        if on.insert(name.to_owned()) {
-            todo.extend(d.needs.iter().map(String::as_str));
-        }
-    }
-    on
+    let nodes = crate::act::starting::nodes(decls);
+    doze_projects::start::start_set(&nodes, last_set)
+        .into_iter()
+        .collect()
 }
 
 /// Who refers to `name`, in the file's order.

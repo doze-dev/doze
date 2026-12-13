@@ -8,11 +8,12 @@ use std::time::{Duration, Instant};
 
 use doze_containers_client::control::{Answer, EventKind, Op};
 use doze_containers_client::{Client, Fault};
+use doze_containers_view::fold::Snapshot;
 
 use super::now_ms;
 use crate::changed::{Changed, Parts};
 use crate::coalesce::Input;
-use crate::containers::{EngineState, Reach};
+use crate::containers::Reach;
 use crate::hub::Shared;
 use crate::stack::lock;
 
@@ -32,71 +33,42 @@ fn connect(socket: &Path) -> Option<Client> {
     Client::connect_as(socket, name, version).ok()
 }
 
-/// What the engine keeps, read whole: the lists a new connection starts from, and the number of the event to be
-/// told from (the engine's view says it before the lists are read, so nothing between the two is missed; one told
-/// twice folds to the same). The only time the app reads them: from then on the engine tells every change
-/// (`events_and_stock`). None of these wakes anything.
-pub(crate) fn snapshot(
-    c: &mut Client,
-    state: &mut EngineState,
-    now_ms: u64,
-) -> Result<Option<u64>, Fault> {
-    let mut seq = None;
-    if let Answer::Engine(v) = c.call(Op::EngineStatus)? {
-        seq = v.seq;
-        state.engine = None;
-        state.set_engine(v, now_ms);
-    }
-    if let Answer::Containers(list) = c.call(Op::ContainerList)? {
-        state.containers = list;
-    }
-    stock(c, state)?;
-    Ok(seq)
-}
-
-/// The images, the volumes, the disk and what a clean-up would remove.
-fn stock(c: &mut Client, state: &mut EngineState) -> Result<(), Fault> {
-    if let Answer::Images(list) = c.call(Op::ImageList)? {
-        state.images = list;
-    }
-    if let Answer::Volumes(list) = c.call(Op::VolumeList)? {
-        state.volumes = list;
-    }
-    if let Answer::Disk(d) = c.call(Op::DiskUsage)? {
-        state.disk = Some(d);
-    }
-    // With volumes, as the engine's `disk` event tells it: its images alone are the clean-up without them.
-    let dry = Op::DiskReclaim {
-        dry_run: true,
-        volumes: true,
-    };
-    if let Answer::Reclaimed(r) = c.call(dry)? {
-        state.dry_run = Some(r);
-    }
-    Ok(())
-}
-
-/// One connection's life: the lists, then every event from where they were read until the engine goes or the hub
-/// does. The lists are read on this connection alone, and never again on it.
+/// One connection's life: from where the app's model left (`next`), or from the engine read whole when it has
+/// nothing yet or the engine no longer holds that far back, then every event until the engine goes or the hub does.
+/// A list is read on a new connection only, and only when resuming cannot be exact (`Client::follow`).
 fn follow(weak: &Weak<Shared>, socket: &Path) -> bool {
     let Some(mut c) = connect(socket) else {
         return false;
     };
-    let since = {
+    let next = {
         let Some(shared) = weak.upgrade() else {
             return true;
         };
         let mut state = lock(&shared.engine);
-        let at = now_ms(&shared);
-        let Ok(since) = snapshot(&mut c, &mut state, at) else {
-            return false;
+        let next = state.next;
+        // Resuming, it answers now; a read says so once it has been read.
+        if next.is_some() && state.reach != Reach::Connected {
+            state.reach = Reach::Connected;
+            drop(state);
+            tell(&shared);
+        }
+        next
+    };
+    let read = |c: &mut Client| -> Result<Option<u64>, Fault> {
+        let s = Snapshot::read(|op| c.call(op))?;
+        let seq = s.engine.seq;
+        let Some(shared) = weak.upgrade() else {
+            return Ok(seq);
         };
+        let at = now_ms(&shared);
+        let mut state = lock(&shared.engine);
+        state.load(s, at);
         state.reach = Reach::Connected;
         drop(state);
         tell(&shared);
-        since
+        Ok(seq)
     };
-    let _ = c.events_and_stock(since, |event| {
+    let _ = c.follow(next, read, |event| {
         let Some(shared) = weak.upgrade() else {
             return false;
         };

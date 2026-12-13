@@ -175,7 +175,7 @@ fn summary(m: &Model, width: usize) -> Line {
             (m.os, m.now_ms),
         )
     };
-    match &m.pull {
+    match m.pulling() {
         Some(p) => top::summary(&m.containers, &[], None, None, (m.os, m.now_ms))
             .text("     ")
             .then(top::pull_line(&p.pull)),
@@ -269,8 +269,8 @@ pub(crate) fn keys_line(keys: &[Key], width: usize) -> Line {
 fn legend(m: &Model, pen: &mut Pen<'_>) {
     let exited = top::actions::exited(&m.containers).len();
     let mut keys = top::legend(m.engine.as_ref(), m.selected(), m.link == Link::Up, exited);
-    if let Some(p) = &m.pull {
-        keys.insert(keys.len().saturating_sub(1), top::pull_key(p.open));
+    if m.pulling().is_some() {
+        keys.insert(keys.len().saturating_sub(1), top::pull_key(m.pull_open));
     }
     crate::draw_screens::foot(m, &keys, pen);
 }
@@ -308,7 +308,7 @@ pub fn view(m: &Model, frame: &mut Frame<'_>) {
     header(m, &mut pen);
     second(m, &groups, &mut pen);
     if area.height > ABOVE + 2 {
-        match m.pull.as_ref().filter(|p| p.open) {
+        match m.pulling().filter(|_| m.pull_open) {
             Some(p) => layers(&p.pull, &mut pen),
             None => table(m, &groups, &mut pen),
         }

@@ -1,0 +1,265 @@
+{
+  "schema": "doze/v1",
+  "command": "doze status",
+  "ok": true,
+  "data": {
+    "daemon": {
+      "running": false
+    },
+    "services": [
+      {
+        "address": "db.shop.doze:5432",
+        "conns": 0,
+        "cpuPercent": 0,
+        "domain": "db.shop.doze",
+        "enabled": true,
+        "endpoint": "127.0.0.1:5432",
+        "engine": "postgres",
+        "group": "module",
+        "memBytes": 0,
+        "name": "db",
+        "port": 5432,
+        "state": "reaped",
+        "version": "16",
+        "word": "asleep"
+      },
+      {
+        "address": "cache.shop.doze:6379",
+        "conns": 0,
+        "cpuPercent": 0,
+        "domain": "cache.shop.doze",
+        "enabled": true,
+        "endpoint": "127.0.0.1:6379",
+        "engine": "valkey",
+        "group": "module",
+        "memBytes": 0,
+        "name": "cache",
+        "port": 6379,
+        "state": "reaped",
+        "version": "9",
+        "word": "asleep"
+      },
+      {
+        "address": "events.shop.doze:9092",
+        "conns": 0,
+        "cpuPercent": 0,
+        "domain": "events.shop.doze",
+        "enabled": true,
+        "endpoint": "127.0.0.1:9092",
+        "engine": "kafka",
+        "group": "module",
+        "memBytes": 0,
+        "name": "events",
+        "port": 9092,
+        "state": "reaped",
+        "version": "4",
+        "word": "asleep"
+      },
+      {
+        "address": "cloud.shop.doze:4566",
+        "conns": 0,
+        "cpuPercent": 0,
+        "domain": "cloud.shop.doze",
+        "enabled": true,
+        "endpoint": "127.0.0.1:4566",
+        "engine": "aws",
+        "group": "module",
+        "memBytes": 0,
+        "name": "cloud",
+        "port": 4566,
+        "state": "reaped",
+        "version": "builtin",
+        "word": "asleep"
+      },
+      {
+        "address": "api.shop.doze:8080",
+        "conns": 0,
+        "cpuPercent": 0,
+        "dependsOn": [
+          "cache",
+          "db",
+          "events",
+          "mailpit",
+          "migrate"
+        ],
+        "domain": "api.shop.doze",
+        "enabled": true,
+        "endpoint": "api.shop.doze",
+        "engine": "process",
+        "fixed": [
+          {
+            "port": 8080,
+            "why": "port = 8080"
+          }
+        ],
+        "group": "app",
+        "memBytes": 0,
+        "name": "api",
+        "needs": [
+          "db",
+          "cache",
+          "events",
+          "mailpit",
+          "migrate"
+        ],
+        "openUrl": "http://api.shop.doze:8080",
+        "port": 8080,
+        "refs": {
+          "after": "after = [task.migrate]",
+          "cache": "CACHE_ADDR = module.cache.address",
+          "db": "DATABASE_URL = module.db.url",
+          "events": "KAFKA_BROKERS = module.events.address",
+          "mailpit": "SMTP_ADDR = service.mailpit.address",
+          "migrate": "after = [task.migrate]"
+        },
+        "run": "go run ./cmd/api",
+        "state": "reaped",
+        "version": "builtin",
+        "word": "asleep"
+      },
+      {
+        "conns": 0,
+        "cpuPercent": 0,
+        "dependsOn": [
+          "cloud",
+          "events"
+        ],
+        "enabled": true,
+        "engine": "process",
+        "group": "app",
+        "memBytes": 0,
+        "name": "worker",
+        "needs": [
+          "events",
+          "cloud"
+        ],
+        "refs": {
+          "cloud": "AWS_ENDPOINT = module.cloud.url",
+          "events": "KAFKA_BROKERS = module.events.address"
+        },
+        "run": "go run ./cmd/worker",
+        "state": "reaped",
+        "version": "builtin",
+        "word": "asleep"
+      },
+      {
+        "address": "web.shop.doze:8090",
+        "conns": 0,
+        "cpuPercent": 0,
+        "dependsOn": [
+          "api"
+        ],
+        "domain": "web.shop.doze",
+        "enabled": true,
+        "endpoint": "web.shop.doze",
+        "engine": "process",
+        "fixed": [
+          {
+            "port": 8090,
+            "why": "port = 8090"
+          }
+        ],
+        "group": "app",
+        "memBytes": 0,
+        "name": "web",
+        "needs": [
+          "api"
+        ],
+        "openUrl": "http://web.shop.doze:8090",
+        "port": 8090,
+        "refs": {
+          "api": "API_URL = \"http://${app.api.address}\""
+        },
+        "run": "go run ./cmd/web",
+        "state": "reaped",
+        "version": "builtin",
+        "word": "asleep"
+      },
+      {
+        "address": "mailpit.shop.doze:1025",
+        "conns": 0,
+        "cpuPercent": 0,
+        "domain": "mailpit.shop.doze",
+        "enabled": true,
+        "endpoint": "mailpit.shop.doze",
+        "engine": "process",
+        "fixed": [
+          {
+            "port": 1025,
+            "why": "port = 1025"
+          }
+        ],
+        "group": "service",
+        "memBytes": 0,
+        "name": "mailpit",
+        "openUrl": "http://mailpit.shop.doze:1025",
+        "port": 1025,
+        "run": "./mailpit --smtp $HOST:$PORT --listen $HOST:$((PORT + 1)) --database $DATA/mail.db",
+        "state": "reaped",
+        "version": "builtin",
+        "word": "asleep"
+      },
+      {
+        "conns": 0,
+        "cpuPercent": 0,
+        "dependsOn": [
+          "db"
+        ],
+        "enabled": true,
+        "engine": "process",
+        "group": "task",
+        "memBytes": 0,
+        "name": "migrate",
+        "needs": [
+          "db"
+        ],
+        "refs": {
+          "db": "env = { DATABASE_URL = module.db.url }"
+        },
+        "run": "ls migrations/*.sql | wc -l",
+        "state": "reaped",
+        "version": "builtin",
+        "word": "not run"
+      },
+      {
+        "conns": 0,
+        "cpuPercent": 0,
+        "dependsOn": [
+          "migrate"
+        ],
+        "enabled": true,
+        "engine": "process",
+        "group": "task",
+        "memBytes": 0,
+        "name": "seed",
+        "needs": [
+          "migrate"
+        ],
+        "refs": {
+          "after": "after = [task.migrate]",
+          "migrate": "after = [task.migrate]"
+        },
+        "run": "echo seeding the demo data",
+        "state": "reaped",
+        "version": "builtin",
+        "word": "not run"
+      },
+      {
+        "address": "search.shop.doze:7700",
+        "conns": 0,
+        "cpuPercent": 0,
+        "domain": "search.shop.doze",
+        "enabled": true,
+        "endpoint": "search.shop.doze",
+        "engine": "containers",
+        "group": "container",
+        "memBytes": 0,
+        "name": "search",
+        "openUrl": "http://search.shop.doze:7700",
+        "port": 7700,
+        "state": "reaped",
+        "word": "asleep"
+      }
+    ]
+  }
+}

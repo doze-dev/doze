@@ -236,25 +236,21 @@ fn every_surface_says_the_same_stock_after_every_writer() {
         false,
         NOW,
     );
-    let loaded = [
-        doze_containers_tui::Msg::Loaded {
-            engine: serde_json::from_value(
-                json!({"vm": "awake", "running": 2, "version": "0.1.9"}),
-            )
+    let loaded = doze_containers_view::fold::Snapshot {
+        engine: serde_json::from_value(json!({"vm": "awake", "running": 2, "version": "0.1.9"}))
             .unwrap(),
-            containers: w.containers.clone(),
-            disk: Some(w.disk()),
-        },
-        doze_containers_tui::Msg::Shelf {
-            images: w.images.clone(),
-            volumes: w.volumes.clone(),
-            disk: Some(w.disk()),
-            reclaimable: Some(w.reclaim()),
-        },
-    ];
-    for msg in loaded {
-        tui = doze_containers_tui::update(tui, msg, NOW).0;
-    }
+        containers: w.containers.clone(),
+        images: w.images.clone(),
+        volumes: w.volumes.clone(),
+        disk: Some(w.disk()),
+        reclaimable: Some(w.reclaim()),
+    };
+    tui = doze_containers_tui::update(
+        tui,
+        doze_containers_tui::Msg::Snapshot(Box::new(loaded)),
+        NOW,
+    )
+    .0;
     let reads = |fake: &FakeEngine| {
         fake.ops()
             .iter()
@@ -315,16 +311,11 @@ fn every_surface_says_the_same_stock_after_every_writer() {
         assert!(truth.one_fact, "{step}");
         until(step, || {
             let e = hub.engine();
-            seen(&e.containers, &e.images, &e.volumes, e.dry_run.as_ref()) == truth
+            seen(&e.containers, &e.images, &e.volumes, e.reclaimable.as_ref()) == truth
         });
         let m = &tui;
         assert_eq!(
-            seen(
-                &m.containers,
-                &m.shelf.images,
-                &m.shelf.volumes,
-                m.shelf.reclaimable.as_ref()
-            ),
+            seen(&m.containers, &m.images, &m.volumes, m.reclaimable.as_ref()),
             truth,
             "{step}: the terminal UI"
         );

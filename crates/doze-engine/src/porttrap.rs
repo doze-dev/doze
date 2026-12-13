@@ -248,12 +248,23 @@ mod tests {
         if doze_os::which::which("lsof").is_none() {
             return;
         }
-        let Ok(l) = std::net::TcpListener::bind("127.0.0.1:0") else {
-            return;
-        };
-        let port = l.local_addr().map(|a| a.port()).unwrap_or(0);
-        let h = who(port).await;
-        assert_eq!(h.map(|h| h.pid), Some(std::process::id()));
+        // Another process may already listen on the same port number on another address (`*:P` beside our
+        // `127.0.0.1:P`; seen 2026-12-13 with a doze daemon on the machine), and lsof then names it first. Such a port
+        // proves nothing about `who`, so pick another; what is asserted, that `who` finds this process, is unchanged.
+        let mut found = None;
+        for _ in 0..8 {
+            let Ok(l) = std::net::TcpListener::bind("127.0.0.1:0") else {
+                return;
+            };
+            let port = l.local_addr().map(|a| a.port()).unwrap_or(0);
+            let h = who(port).await.map(|h| h.pid);
+            found = h;
+            if h == Some(std::process::id()) || h.is_none() {
+                break;
+            }
+            drop(l);
+        }
+        assert_eq!(found, Some(std::process::id()));
     }
 
     /// Go's portholder parsers: the tree from `ps`, lsof's and ss's listings.

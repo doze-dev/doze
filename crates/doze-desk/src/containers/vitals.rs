@@ -216,10 +216,7 @@ fn meters(e: &EngineState) -> Vec<Meter> {
 }
 
 fn pull(e: &EngineState, now_ms: u64) -> Option<(&'static str, String)> {
-    let p = e.pull.as_ref()?;
-    if p.is_ready() && now_ms.saturating_sub(e.pull_at_ms.unwrap_or(0)) > PULL_SHOWN_MS {
-        return None;
-    }
+    let p = &e.pull_shown(now_ms, PULL_SHOWN_MS)?.pull;
     Some((dot(p.mark().tone), p.line()))
 }
 

@@ -1,9 +1,9 @@
-//! The look before one service of a running stack starts, turned on or woken (Go `PreflightInstance`): the port it
-//! declares, and who holds it. Nothing to say for one already awake, or a task.
+//! The look before one service of a running stack starts, turned on or woken (Go `PreflightInstance`): each
+//! 127.0.0.1 port its doze.hcl fixes (doze-config's one rule), and who holds it. Nothing to say for one already awake, or a task.
 
 use std::path::Path;
 
-use super::{Fix, FixKind, Looked, PreCheck, Preflight, bad, decl_port, edit};
+use super::{Fix, FixKind, Looked, PreCheck, Preflight, bad, edit};
 use crate::overview::Shape;
 
 /// The checks before `name` of the running stack in `dir` (read as `shape`) starts; `awake` says it already is.
@@ -22,15 +22,21 @@ pub fn preflight_instance(
     if awake || task || shape.error.is_some() {
         return p;
     }
-    let Some(port) = shape
+    let fixed = shape
         .decls
         .iter()
-        .find(|d| d.name == name)
-        .and_then(decl_port)
-    else {
-        return p;
-    };
+        .filter(|d| d.name == name)
+        .flat_map(|d| d.fixed.iter());
     let conf = dir.join("doze.hcl");
+    p.checks = fixed
+        .filter_map(|port| in_the_way(name, *port, &conf, looked))
+        .collect();
+    p.blocked = !p.checks.is_empty();
+    p
+}
+
+/// What is in the way of `name` taking `port`, if anything.
+fn in_the_way(name: &str, port: u16, conf: &Path, looked: &Looked) -> Option<PreCheck> {
     let crash = format!("{name} would crash on start.");
     let check: PreCheck = match looked.held.get(&port) {
         Some(h) if !h.doze || !h.stack.is_empty() => {
@@ -44,7 +50,7 @@ pub fn preflight_instance(
                             kind: FixKind::Stop(h.pid),
                             primary: true,
                         },
-                        edit(&conf),
+                        edit(conf),
                     ],
                 );
                 (c.detail, c.mono) = (format!("{} (pid {})", h.command, h.pid), true);
@@ -59,7 +65,7 @@ pub fn preflight_instance(
                         "Two services cannot both have it. Stop {} first.",
                         h.service
                     ),
-                    vec![edit(&conf)],
+                    vec![edit(conf)],
                 )
             }
         }
@@ -67,14 +73,12 @@ pub fn preflight_instance(
             let mut c = bad(
                 format!("Port {port} for {name} is taken"),
                 crash,
-                vec![edit(&conf)],
+                vec![edit(conf)],
             );
             c.detail = "by a process of another user, which doze cannot see or stop".into();
             c
         }
-        _ => return p,
+        _ => return None,
     };
-    p.blocked = true;
-    p.checks.push(check);
-    p
+    Some(check)
 }

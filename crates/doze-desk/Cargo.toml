@@ -20,6 +20,9 @@ doze-display = { path = "../doze-display" }
 # The Setup tab's colours: Go's HCL tokens, as the loader scans them (`setup`). In the app and the CLI already,
 # through doze-config.
 doze-hcl = { path = "../doze-hcl" }
+# What doze.hcl says, from the loader alone: a stack's name before its first load (`act::record`). In the app and
+# the CLI already.
+doze-config = { path = "../doze-config" }
 # Containers: the engine is spoken to over its control protocol (never linked), and every word about a container
 # comes from doze-containers-view, the one home of them.
 doze-containers-client = { path = "../doze-containers-client" }

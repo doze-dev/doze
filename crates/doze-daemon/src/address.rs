@@ -13,6 +13,14 @@ impl crate::Daemon {
         self.inner.live.as_ref().and_then(crate::live::Live::names)
     }
 
+    /// What a snapshot of views reads besides the engine and the config, read once for it.
+    pub(crate) fn around(&self) -> crate::view::Around {
+        crate::view::Around {
+            names: self.names(),
+            held: self.inner.held.clone(),
+        }
+    }
+
     /// Each change to the names registry: a view's URL may have moved with it (the front door taken or let go).
     pub(crate) fn names_changes(&self) -> Option<tokio::sync::watch::Receiver<u64>> {
         self.inner

@@ -1,6 +1,6 @@
-//! A port another process holds (the PortClash board, Go `serve/portclash.go`): the port a crash says was taken,
-//! and what holds it, from `lsof` (or `ss` where there is none, on Linux). A lookup is a fork and tens of
-//! milliseconds, so each port's answer is kept for a few seconds, and a page asks off the UI thread.
+//! A port another process holds (the PortClash board, Go `serve/portclash.go`): what holds the port a crash could not
+//! have (its daemon's `held_by` says which) now, from `lsof` (or `ss` where there is none, on Linux). A lookup is a
+//! fork and tens of milliseconds, so each port's answer is kept for a few seconds, and a page asks off the UI thread.
 
 use std::collections::HashMap;
 use std::process::Command;
@@ -18,52 +18,6 @@ pub struct Holder {
     /// Which stack's service it is, when it is one.
     pub stack: String,
     pub service: String,
-}
-
-// fuzz:parser fuzz_port
-/// The port a bind failure names, in the words Go, Node, Python and Ruby use ("address already in use", `EADDRINUSE`,
-/// `Errno 48`/`98`), the last `:port` in the text that says so. (Go `portInUse`.)
-pub fn port_in_use<'a>(texts: impl IntoIterator<Item = &'a str>) -> Option<u16> {
-    texts.into_iter().find_map(|t| {
-        let lower = t.to_ascii_lowercase();
-        let in_use = [
-            "address already in use",
-            "eaddrinuse",
-            "errno 48",
-            "errno 98",
-        ]
-        .iter()
-        .any(|w| lower.contains(w));
-        if !in_use {
-            return None;
-        }
-        last_port(t)
-    })
-}
-
-/// The last `:NN…` (two to five digits, then not a word character) in `t`.
-fn last_port(t: &str) -> Option<u16> {
-    let b = t.as_bytes();
-    let mut found = None;
-    for (i, _) in t.match_indices(':') {
-        let digits = b
-            .get(i + 1..)
-            .unwrap_or_default()
-            .iter()
-            .take_while(|c| c.is_ascii_digit())
-            .count();
-        let after = b.get(i + 1 + digits).copied();
-        let word = after.is_some_and(|c| c.is_ascii_alphanumeric() || c == b'_');
-        if (2..=5).contains(&digits) && !word {
-            let p = t
-                .get(i + 1..i + 1 + digits)
-                .and_then(|s| s.parse::<u32>().ok());
-            if let Some(p) = p.filter(|p| (1..65_536).contains(p)) {
-                found = u16::try_from(p).ok();
-            }
-        }
-    }
-    found
 }
 
 /// How long an answer is kept.
@@ -191,7 +145,7 @@ pub fn fronted_by<'a>(
 
 #[cfg(test)]
 mod tests {
-    use super::{fronted_by, parse_lsof, parse_ss, port_in_use};
+    use super::{fronted_by, parse_lsof, parse_ss};
 
     #[test]
     fn a_daemon_holding_a_port_for_an_instance_names_it() {
@@ -208,26 +162,6 @@ mod tests {
         let mut other = parse_lsof(9, "p1\ncnginx\n").unwrap();
         fronted_by(&mut other, listeners);
         assert!(other.stack.is_empty() && !other.doze);
-    }
-
-    #[test]
-    fn the_port_a_bind_failure_names() {
-        let go = "listen tcp 127.0.0.1:8000: bind: address already in use";
-        assert_eq!(port_in_use([go]), Some(8000));
-        assert_eq!(
-            port_in_use(["Error: listen EADDRINUSE: address already in use :::3000"]),
-            Some(3000)
-        );
-        assert_eq!(
-            port_in_use(["OSError: [Errno 48] Address already in use", "x :5000 y"]),
-            None
-        );
-        assert_eq!(
-            port_in_use(["panic: STRIPE_KEY is required", "cmd/api/config.go:41"]),
-            None
-        );
-        assert_eq!(port_in_use(["address already in use :99999"]), None);
-        assert_eq!(port_in_use(["address already in use at 10:30am"]), None);
     }
 
     #[test]

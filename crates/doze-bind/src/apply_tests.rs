@@ -44,6 +44,46 @@ fn free_port() -> u16 {
     }
 }
 
+/// Binds the plan `make` builds on ports from [`free_port`], again on fresh ones while a port the test picked is taken
+/// before the bind: `free_port` answers for the moment it asks, and another process (a test binary alongside, under
+/// `cargo test --workspace`) may take the port before the bind does (gates 2026-12-13: AddrInUse on 13209). A port
+/// the test means to be taken is held by the test and never picked again, so what a test asserts is never retried.
+fn bind_on_free_ports<T>(reg: &Registry, mut make: impl FnMut() -> (Plan, T)) -> (Bound, T) {
+    for _ in 0..8 {
+        let (p, kept) = make();
+        match bind(&p, reg, &sock) {
+            Ok(bound) => return (bound, kept),
+            Err(e) if matches!(&e.source, doze_names::Error::Io(io) if io.kind() == std::io::ErrorKind::AddrInUse) =>
+                {}
+            Err(e) => panic!("{e}"),
+        }
+    }
+    panic!("8 fresh ports in a row were taken before the bind");
+}
+
+/// The race `bind_on_free_ports` takes out: a picked port another process took first is picked again.
+#[test]
+fn a_port_taken_before_the_bind_is_picked_again() {
+    let reg = Registry::open(&home(), "doze");
+    let taken = TcpListener::bind("127.0.0.1:0").unwrap();
+    let busy = taken.local_addr().unwrap().port();
+    let mut tries = 0;
+    let (bound, port) = bind_on_free_ports(&reg, || {
+        tries += 1;
+        let port = if tries == 1 { busy } else { free_port() };
+        let decls = [decl("db", Some(port), 0, vec![])];
+        (plan("shop", &decls, Addressing::Off).unwrap(), port)
+    });
+    // At least one more pick: the busy port is never bound. A fresh pick can itself be taken under load (check
+    // 2026-12-13 took three), which is the very race the helper is for, so the count is not pinned to 2.
+    assert!(tries >= 2, "the busy port was not picked again: {tries}");
+    assert_ne!(port, busy);
+    assert_eq!(
+        bound.instances["db"].listeners["main"].granted.addr,
+        format!("127.0.0.1:{port}")
+    );
+}
+
 #[test]
 fn a_stack_is_claimed_listened_routed_and_given_back() {
     let reg = Registry::open(&home(), "doze").with_net(TRANSLATED_LOOPBACK);
@@ -175,18 +215,15 @@ fn a_route_dialled_through_the_network_daemon_reaches_its_listener() {
 
 #[test]
 fn without_names_each_listener_is_on_loopback() {
-    let (a, b) = (free_port(), free_port());
-    let p = plan(
-        "shop",
-        &[
+    let reg = Registry::open(&home(), "doze");
+    let (bound, a) = bind_on_free_ports(&reg, || {
+        let (a, b) = (free_port(), free_port());
+        let decls = [
             decl("db", Some(a), 0, vec![]),
             decl("cache", Some(b), 0, vec![]),
-        ],
-        Addressing::Off,
-    )
-    .unwrap();
-    let reg = Registry::open(&home(), "doze");
-    let bound = bind(&p, &reg, &sock).unwrap();
+        ];
+        (plan("shop", &decls, Addressing::Off).unwrap(), a)
+    });
     let db = &bound.instances["db"];
     assert_eq!(
         (db.host.as_str(), db.listeners["main"].granted.addr.clone()),
@@ -230,16 +267,13 @@ fn a_name_held_elsewhere_names_the_holder_and_the_fix() {
 #[test]
 fn shared_addressing_claims_the_names_on_loopback_and_routes_them() {
     let reg = Registry::open(&home(), "doze");
-    let (port, other) = (free_port(), free_port());
-    let mut a = aws("aws");
-    a.port = Some(port);
-    let p = plan(
-        "shop",
-        &[a, decl("db", Some(other), 0, vec![])],
-        Addressing::Shared,
-    )
-    .unwrap();
-    let bound = bind(&p, &reg, &sock).unwrap();
+    let (bound, port) = bind_on_free_ports(&reg, || {
+        let (port, other) = (free_port(), free_port());
+        let mut a = aws("aws");
+        a.port = Some(port);
+        let decls = [a, decl("db", Some(other), 0, vec![])];
+        (plan("shop", &decls, Addressing::Shared).unwrap(), port)
+    });
     let aws = &bound.instances["aws"];
     let main = &aws.listeners["main"];
     assert_eq!(main.granted.addr, format!("aws.shop.doze:{port}"));
@@ -299,12 +333,13 @@ fn on_a_shared_address_a_routed_listener_whose_port_is_taken_is_reached_by_name(
     let reg = Registry::open(&home(), "doze");
     let taken = TcpListener::bind("127.0.0.1:0").unwrap();
     let busy = taken.local_addr().unwrap().port();
-    let mut k = kafka();
-    k.port = Some(free_port());
-    k.listeners[1].port = busy; // the registry's conventional port, another program's
-    k.listeners[2].port = free_port(); // the console's: 9093 may be another program's on this machine too
-    let p = plan("shop", &[k], Addressing::Shared).unwrap();
-    let bound = bind(&p, &reg, &sock).unwrap();
+    let (bound, ()) = bind_on_free_ports(&reg, || {
+        let mut k = kafka();
+        k.port = Some(free_port());
+        k.listeners[1].port = busy; // the registry's conventional port, another program's
+        k.listeners[2].port = free_port(); // the console's: 9093 may be another program's on this machine too
+        (plan("shop", &[k], Addressing::Shared).unwrap(), ())
+    });
     let e = &bound.instances["events"];
     let registry = &e.listeners["registry"];
     let at = registry.socket.as_ref().unwrap().local_addr().unwrap();

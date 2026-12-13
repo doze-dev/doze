@@ -11,9 +11,9 @@
 )]
 
 use doze_fetch::modules::{Modules, plugin_exe};
-use doze_fetch::registry::select::compare_versions;
 use doze_fetch::registry::source::Source;
 use doze_fetch::registry::{Base, Config, PAGES_BASE, signed};
+use doze_module_proto::version;
 use std::env::consts::{ARCH, OS};
 use std::time::Duration;
 
@@ -108,7 +108,7 @@ fn every_published_module_verifies_and_unpacks() {
             .iter()
             .filter(|(_, r)| r.artifacts.contains_key(&m.triple))
             .map(|(v, _)| v.clone())
-            .max_by(|a, b| compare_versions(a, b));
+            .max_by(|a, b| version::compare(a, b));
         let Some(v) = newest else {
             eprintln!("{name}: no build for {}", m.triple);
             continue;

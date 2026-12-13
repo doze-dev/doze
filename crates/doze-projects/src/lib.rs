@@ -13,6 +13,7 @@ pub mod legacy;
 mod paths;
 mod rawscan;
 mod record;
+pub mod start;
 mod write;
 
 pub use discover::{DaemonPid, Running, daemon_pid, running};

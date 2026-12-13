@@ -33,7 +33,7 @@ pub fn key(c: &ContainerView) -> String {
 pub fn wanted(e: &EngineState, tails: &Tails) -> Vec<(String, String)> {
     e.containers
         .iter()
-        .filter(|c| words::failed(c, &e.standing))
+        .filter(|c| words::failed(c, &e.notices))
         .map(|c| (c.name.clone(), key(c)))
         .filter(|(name, key)| tails.get(name).is_none_or(|(k, _)| k != key))
         .collect()
@@ -46,7 +46,7 @@ pub fn of(e: &EngineState, c: &ContainerView, lines: &[String]) -> Option<Why> {
         c,
         &Facts {
             lines,
-            notices: &e.standing,
+            notices: &e.notices,
             images: &e.images,
             arch: super::tab::host_arch(),
             os: Os::here(),

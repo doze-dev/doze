@@ -31,10 +31,18 @@ json:
 |         "enabled": true,
 |         "endpoint": "127.0.0.1:7000",
 |         "engine": "process",
+|         "fixed": [
+|           {
+|             "port": 7000,
+|             "why": "port = 7000"
+|           }
+|         ],
 |         "group": "app",
 |         "memBytes": 0,
 |         "name": "web",
 |         "openUrl": "http://127.0.0.1:7000",
+|         "port": 7000,
+|         "run": "serve",
 |         "state": "reaped",
 |         "version": "builtin",
 |         "word": "asleep"
@@ -69,10 +77,18 @@ json:
 |         "enabled": true,
 |         "endpoint": "127.0.0.1:8123",
 |         "engine": "process",
+|         "fixed": [
+|           {
+|             "port": 8123,
+|             "why": "port = 8123"
+|           }
+|         ],
 |         "group": "app",
 |         "memBytes": 0,
 |         "name": "web",
 |         "openUrl": "http://127.0.0.1:8123",
+|         "port": 8123,
+|         "run": "serve",
 |         "state": "reaped",
 |         "version": "builtin",
 |         "word": "asleep"

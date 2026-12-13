@@ -34,9 +34,16 @@ json:
 |         "enabled": true,
 |         "endpoint": "127.0.0.1:5432",
 |         "engine": "postgres",
+|         "fixed": [
+|           {
+|             "port": 5432,
+|             "why": "port = 5432 (names off)"
+|           }
+|         ],
 |         "group": "module",
 |         "memBytes": 0,
 |         "name": "db",
+|         "port": 5432,
 |         "state": "reaped",
 |         "version": "16",
 |         "word": "asleep"
@@ -48,9 +55,16 @@ json:
 |         "enabled": true,
 |         "endpoint": "127.0.0.1:6379",
 |         "engine": "valkey",
+|         "fixed": [
+|           {
+|             "port": 6379,
+|             "why": "port = 6379 (names off)"
+|           }
+|         ],
 |         "group": "module",
 |         "memBytes": 0,
 |         "name": "cache",
+|         "port": 6379,
 |         "state": "reaped",
 |         "version": "9",
 |         "word": "asleep"
@@ -62,9 +76,16 @@ json:
 |         "enabled": true,
 |         "endpoint": "127.0.0.1:9092",
 |         "engine": "kafka",
+|         "fixed": [
+|           {
+|             "port": 9092,
+|             "why": "port = 9092 (names off)"
+|           }
+|         ],
 |         "group": "module",
 |         "memBytes": 0,
 |         "name": "events",
+|         "port": 9092,
 |         "state": "reaped",
 |         "version": "4",
 |         "word": "asleep"
@@ -79,10 +100,24 @@ json:
 |         "enabled": true,
 |         "endpoint": "127.0.0.1:8080",
 |         "engine": "process",
+|         "fixed": [
+|           {
+|             "port": 8080,
+|             "why": "port = 8080"
+|           }
+|         ],
 |         "group": "app",
 |         "memBytes": 0,
 |         "name": "api",
+|         "needs": [
+|           "db"
+|         ],
 |         "openUrl": "http://127.0.0.1:8080",
+|         "port": 8080,
+|         "refs": {
+|           "db": "env = { DATABASE_URL = module.db.url }"
+|         },
+|         "run": "go run ./cmd/api",
 |         "state": "reaped",
 |         "version": "builtin",
 |         "word": "asleep"
@@ -98,6 +133,13 @@ json:
 |         "group": "app",
 |         "memBytes": 0,
 |         "name": "worker",
+|         "needs": [
+|           "events"
+|         ],
+|         "refs": {
+|           "events": "env = { KAFKA = module.events.address }"
+|         },
+|         "run": "go run ./cmd/worker",
 |         "state": "reaped",
 |         "version": "builtin",
 |         "word": "asleep"
@@ -109,10 +151,18 @@ json:
 |         "enabled": true,
 |         "endpoint": "127.0.0.1:8090",
 |         "engine": "process",
+|         "fixed": [
+|           {
+|             "port": 8090,
+|             "why": "port = 8090"
+|           }
+|         ],
 |         "group": "app",
 |         "memBytes": 0,
 |         "name": "web",
 |         "openUrl": "http://127.0.0.1:8090",
+|         "port": 8090,
+|         "run": "go run ./cmd/web",
 |         "state": "reaped",
 |         "version": "builtin",
 |         "word": "asleep"

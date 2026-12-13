@@ -3,11 +3,10 @@
 //! what it says comes from a state file in the doze home, and the check that fills it runs in the background
 //! (`doze __refresh --latest`, detached, at most once a day, within the 3 s budget).
 
-use crate::ctx::{Ctx, VERSION};
+use crate::ctx::Ctx;
 use crate::install::Install;
 use crate::output::Mode;
 use crate::registry::latest::Latest;
-use crate::registry::select::{compare_versions, is_doze_version};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io;
@@ -32,6 +31,24 @@ pub struct State {
     pub latest: Option<Latest>,
     #[serde(default)]
     pub shown_at: u64,
+    /// Why the last check read nothing (the app's About says it); cleared when a check reads the release file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failed: Option<String>,
+}
+
+impl State {
+    /// The newest doze the last check read, if that was under a day ago: `doze update` asks the registry again
+    /// otherwise, and the app's About checks again when it opens.
+    pub fn fresh(&self, now: u64) -> Option<&Latest> {
+        self.latest
+            .as_ref()
+            .filter(|_| now.saturating_sub(self.checked_at) < DAY)
+    }
+
+    /// Whether the check should run again: its answer is not fresh, and it was not tried in the last hour.
+    pub fn due(&self, now: u64) -> bool {
+        self.fresh(now).is_none() && now.saturating_sub(self.attempted_at) >= HOUR
+    }
 }
 
 fn path(home: &Path) -> PathBuf {
@@ -57,14 +74,11 @@ pub fn save(home: &Path, s: &State) -> io::Result<()> {
     fs::rename(&tmp, path(home))
 }
 
-/// Whether `latest` is newer than this doze. A development build is older than every release.
-pub fn newer(latest: &str, current: &str) -> bool {
-    is_doze_version(latest)
-        && (!is_doze_version(current)
-            || compare_versions(latest, current.trim_start_matches('v')).is_gt())
-}
+/// Whether `latest` is newer than this doze. A development build is never told of one.
+pub use doze_module_proto::version::newer;
 
-/// The line for this run, if there is one to say; starts the background check when the last is a day old.
+/// The line for this run, if there is one to say; starts the background check when the last is a day old. A
+/// development build says nothing and asks nothing: it is never told a newer release is out.
 pub(crate) fn notice(ctx: &mut Ctx<'_>, mode: &Mode, allowed: bool) -> Option<String> {
     if !allowed || mode.json || mode.quiet || !ctx.interactive() {
         return None;
@@ -72,10 +86,13 @@ pub(crate) fn notice(ctx: &mut Ctx<'_>, mode: &Mode, allowed: bool) -> Option<St
     if ctx.var(OPT_OUT).is_some() || ctx.var("CI").is_some() {
         return None;
     }
+    let current = ctx.host.version().to_owned();
+    if !doze_module_proto::version::released(&current) {
+        return None;
+    }
     let now = ctx.unix_now();
     let mut state = load(&ctx.home);
-    if now.saturating_sub(state.checked_at) >= DAY && now.saturating_sub(state.attempted_at) >= HOUR
-    {
+    if state.due(now) {
         state.attempted_at = now;
         // A home that cannot be written means no check (the next run would only try again): say nothing.
         if save(&ctx.home, &state).is_ok() {
@@ -83,24 +100,24 @@ pub(crate) fn notice(ctx: &mut Ctx<'_>, mode: &Mode, allowed: bool) -> Option<St
         }
     }
     let latest = state.latest.clone()?;
-    if !newer(&latest.version, VERSION) || now.saturating_sub(state.shown_at) < DAY {
+    if !newer(&latest.version, &current) || now.saturating_sub(state.shown_at) < DAY {
         return None;
     }
     state.shown_at = now;
     save(&ctx.home, &state).ok()?;
     let how = Install::of(ctx.host.exe().as_deref()).how();
-    Some(line(&latest, how))
+    Some(line(&latest, &current, how))
 }
 
-/// The one line.
-pub fn line(l: &Latest, how: &str) -> String {
+/// The one line, for doze `current`.
+pub fn line(l: &Latest, current: &str, how: &str) -> String {
     let what = if l.security {
         format!(
-            "doze {} fixes a security problem (you have {VERSION})",
+            "doze {} fixes a security problem (you have {current})",
             l.version
         )
     } else {
-        format!("doze {} is out (you have {VERSION})", l.version)
+        format!("doze {} is out (you have {current})", l.version)
     };
     match l.news.first() {
         Some(news) if !l.security => format!("{what}: {news} · {how}"),
@@ -113,8 +130,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_release_is_newer_than_an_older_one_and_than_a_dev_build() {
-        assert!(newer("0.3.0", "0.2.9") && newer("0.10.0", "v0.9.0") && newer("0.3.0", "dev"));
+    fn a_release_is_newer_than_an_older_one_and_a_dev_build_is_never_told() {
+        assert!(newer("0.3.0", "0.2.9") && newer("0.10.0", "v0.9.0"));
         assert!(!newer("0.3.0", "0.3.0") && !newer("0.2.0", "0.3.0") && !newer("dev", "0.1.0"));
+        assert!(!newer("0.3.0", "dev") && !newer("0.3.0", "preview"));
     }
 }

@@ -57,7 +57,13 @@ static TASK: Spec = Spec {
 };
 
 /// A body without `after`, what `after` names, what the body references, and `after`'s waits.
-type Split<'a> = (Body<'a>, Vec<Ref>, Vec<Ref>, BTreeMap<String, Condition>);
+type Split<'a> = (
+    Body<'a>,
+    Vec<Ref>,
+    Vec<Ref>,
+    BTreeMap<String, Condition>,
+    crate::quotes::Quotes,
+);
 
 impl<'a> Loader<'a, '_> {
     /// Go's `declareRunnable`: a service's or task's name (and a service's port), per stamp.
@@ -227,6 +233,7 @@ impl<'a> Loader<'a, '_> {
             Some(a) => parse_after(files, a, known)?,
             None => (Vec::new(), BTreeMap::new()),
         };
+        let mut quotes = crate::quotes::Quotes::new();
         let mut refs = Vec::new();
         let file = rest.file_name().to_owned();
         for t in referenced(&rest) {
@@ -242,9 +249,13 @@ impl<'a> Loader<'a, '_> {
                 ));
             }
             portless_url(files, cfg, &file, &rf, &t)?;
+            crate::quotes::reference(&mut quotes, files, &file, &t, &rf);
             refs.push(rf);
         }
-        Ok((rest, after, refs, waits))
+        if let Some(a) = meta.attr("after") {
+            crate::quotes::after(&mut quotes, a, &after);
+        }
+        Ok((rest, after, refs, waits, quotes))
     }
 
     /// Arguments a service or task does not take that a person reaches for, refused with where they went.
@@ -289,7 +300,7 @@ impl<'a> Loader<'a, '_> {
         let Some(r) = self.runnables.get(i) else {
             return Ok(());
         };
-        let (rest, after, refs, waits) = self.split_after(cfg, r, known)?;
+        let (rest, after, refs, waits, quotes) = self.split_after(cfg, r, known)?;
         let what = title(r.kind, "", &r.name);
         self.refuse_args(r.kind, &what, &rest)?;
         if r.kind == Kind::Container {
@@ -297,6 +308,7 @@ impl<'a> Loader<'a, '_> {
             inst.deps = boot_edges(&r.name, &refs, &after, &waits);
             (inst.enabled, inst.after, inst.refs, inst.index) =
                 (r.enabled, after, refs, cfg.instances.len());
+            inst.quotes = quotes;
             if let Some(r) = self.runnables.get_mut(i) {
                 r.waits = waits;
             }
@@ -333,6 +345,7 @@ impl<'a> Loader<'a, '_> {
         inst.deps = boot_edges(&name, &refs, &after, &waits);
         (inst.enabled, inst.after, inst.refs, inst.index) =
             (enabled, after, refs, cfg.instances.len());
+        inst.quotes = quotes;
         if let Some(r) = self.runnables.get_mut(i) {
             r.waits = waits;
         }

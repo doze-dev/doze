@@ -1,12 +1,9 @@
-//! What the engine has said, folded: its view, its containers, what it keeps, its notices, a pull in flight.
-//! [`EngineState::apply`] is pure (the event carries its own time), so every in-between of a transition can be
-//! tested frame by frame.
+//! What the engine has said, folded by the one fold every surface shares (`doze_containers_view::fold`), and what
+//! the app keeps beside it (whether it answers, the meters' history, the front door). [`EngineState::apply`] is
+//! pure (the event carries its own time), so every in-between of a transition can be tested frame by frame.
 
-use doze_containers_client::control::{
-    ContainerView, DiskReclaimView, DiskView, EngineView, Event, EventKind, ImageView,
-    NeedsYouView, VmPhase, VolumeView,
-};
-use doze_containers_view::{fold::Fold, pull::Pull};
+use doze_containers_client::control::{DiskReclaimView, Event, EventKind, VmPhase};
+use doze_containers_view::fold::EngineModel;
 
 /// Whether the engine answers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -25,40 +22,20 @@ pub enum Reach {
     Lost,
 }
 
-/// The engine as the app last heard it.
+/// The engine as the app last heard it: the shared model ([`EngineModel`], read through this as if its own
+/// fields: `engine`, `containers`, `images`, `notices`, `pull`, `next`, …) and the app's own state beside it.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct EngineState {
+    /// What the engine said, folded: the same model the terminal UI keeps.
+    pub known: EngineModel,
     /// Whether it answers.
     pub reach: Reach,
-    /// Its view.
-    pub engine: Option<EngineView>,
-    /// Every container, in the engine's order.
-    pub containers: Vec<ContainerView>,
-    /// Every image.
-    pub images: Vec<ImageView>,
-    /// Every volume.
-    pub volumes: Vec<VolumeView>,
-    /// What it holds on disk.
-    pub disk: Option<DiskView>,
-    /// What a clean-up with volumes would remove (the engine's dry run: nothing goes); its images alone are the
-    /// clean-up the images page offers (`doze_containers_view::fold::images_only`).
-    pub dry_run: Option<DiskReclaimView>,
-    /// The notices that stand.
-    pub standing: Vec<NeedsYouView>,
-    /// A pull in flight, or the one that just ended.
-    pub pull: Option<Pull>,
-    /// When the engine was seen to begin waking (the event's time), while it wakes.
-    pub waking_since_ms: Option<u64>,
-    /// The last event's number: where a new connection asks to be told from.
-    pub seq: Option<u64>,
     /// Each container's last meters sample (CPU, processes, memory), kept after it sleeps: its last figures.
     pub meters: Vec<doze_containers_client::control::ContainerStatsView>,
     /// The VM's memory and its containers' CPU over the last minutes, for the side list's corner.
     pub vm: super::vitals::VmSeries,
     /// Each container's readings over the last minute it was sampled, for its page's charts.
     pub history: super::live::History,
-    /// When the pull last moved (the event's time): a finished pull's line goes a few seconds later.
-    pub pull_at_ms: Option<u64>,
     /// A doze program holds the front door here (the names registry says so, looked at on the hub's refresh): a web
     /// container's name needs no port (docs/containers/addresses.md). The one answer the list, a container's page and
     /// its menus all read, so they never show the same container at two addresses.
@@ -71,67 +48,45 @@ pub struct EngineState {
     pub stack_off: Vec<String>,
 }
 
+impl std::ops::Deref for EngineState {
+    type Target = EngineModel;
+    fn deref(&self) -> &EngineModel {
+        &self.known
+    }
+}
+
+impl std::ops::DerefMut for EngineState {
+    fn deref_mut(&mut self) -> &mut EngineModel {
+        &mut self.known
+    }
+}
+
 impl EngineState {
-    /// The engine's view, with its standing notices: what a new connection reads first.
-    pub fn set_engine(&mut self, v: EngineView, at_ms: u64) {
-        match (v.vm, self.engine.as_ref().map(|e| e.vm)) {
-            (VmPhase::Waking, Some(VmPhase::Waking)) => {}
-            (VmPhase::Waking, _) => self.waking_since_ms = Some(at_ms),
-            _ => self.waking_since_ms = None,
-        }
-        if self.engine.is_none() {
-            self.standing.clone_from(&v.needs_you);
-        }
-        self.engine = Some(v);
-    }
-
-    /// Folds one event in (the engine's view, a pull, a wake and the meters here; the rest by the one fold every
-    /// surface shares, `doze_containers_view::fold`). Says whether anything a page shows changed.
+    /// Folds one event in: the shared fold, then what the app keeps beside it (a sample's history, a removed
+    /// container's charts). Says whether anything a page shows changed.
     pub fn apply(&mut self, event: &Event) -> bool {
-        self.seq = Some(self.seq.map_or(event.seq, |s| s.max(event.seq)));
+        let mut changed = self.known.apply(event);
         match &event.kind {
-            EventKind::Engine(v) => {
-                let before = self.engine.clone();
-                self.set_engine(v.clone(), event.at_ms);
-                before != self.engine
-            }
-            EventKind::Pull(step) => {
-                self.pull.get_or_insert_with(Pull::default).apply(step);
-                self.pull_at_ms = Some(event.at_ms);
-                true
-            }
-            EventKind::Wake {
-                cause,
-                took_ms,
-                stages,
-                container,
-                ..
-            } => self.woke(cause, *took_ms, stages, container.as_deref(), event.at_ms),
-            EventKind::Stats(sample) => self.measured(sample, event.at_ms),
-            kind => {
-                if let EventKind::ContainerRemoved { id } = kind {
-                    self.history.forget(id);
-                }
-                Fold {
-                    engine: &mut self.engine,
-                    containers: &mut self.containers,
-                    images: &mut self.images,
-                    volumes: &mut self.volumes,
-                    disk: &mut self.disk,
-                    reclaimable: &mut self.dry_run,
-                    notices: Some(&mut self.standing),
-                }
-                .apply(kind)
-            }
+            EventKind::Stats(sample) => changed |= self.sampled(sample, event.at_ms),
+            EventKind::ContainerRemoved { id } => self.history.forget(id),
+            _ => {}
         }
+        changed
     }
 
-    /// A sample of the meters: what each running container holds now. Says whether a figure moved.
+    /// A sample of the meters from the `stats` stream: the shared fold's figures, and the app's history of them.
+    /// Says whether a figure moved.
     pub fn measured(
         &mut self,
         sample: &doze_containers_client::control::StatsView,
         at_ms: u64,
     ) -> bool {
+        let changed = self.known.measured(sample);
+        self.sampled(sample, at_ms) || changed
+    }
+
+    /// What the app keeps of a sample: each container's last figures and its chart, and the VM's.
+    fn sampled(&mut self, sample: &doze_containers_client::control::StatsView, at_ms: u64) -> bool {
         let mut changed = false;
         for s in &sample.containers {
             self.history.push(s, at_ms);
@@ -147,62 +102,18 @@ impl EngineState {
                 }
             }
         }
-        for s in &sample.containers {
-            if let Some(c) = self.containers.iter_mut().find(|c| c.id == s.id)
-                && c.memory_bytes != Some(s.memory_bytes)
-            {
-                c.memory_bytes = Some(s.memory_bytes);
-                changed = true;
-            }
-        }
-        // The VM's footprint, which the engine's view is sent again only when its phase moves, comes in each sample.
-        if let (Some(f), Some(v)) = (sample.footprint_bytes, self.engine.as_mut())
-            && v.footprint_bytes != f
+        if let Some(v) = self
+            .known
+            .engine
+            .as_ref()
+            .filter(|v| v.vm == VmPhase::Awake)
         {
-            v.footprint_bytes = f;
-            changed = true;
-        }
-        if let Some(v) = self.engine.as_ref().filter(|v| v.vm == VmPhase::Awake) {
             let cpu: f64 = sample.containers.iter().filter_map(|s| s.cpu_percent).sum();
             #[allow(clippy::cast_precision_loss)] // WHY: bytes on a chart; f64 holds 2^53 exactly
             self.vm.push(v.footprint_bytes as f64, cpu);
             changed = true;
         }
         changed
-    }
-
-    /// A wake seen go by: kept where the engine keeps it (on the container it woke, or on the engine), so that
-    /// a view that has not yet been sent again says the same wake.
-    fn woke(
-        &mut self,
-        cause: &str,
-        took_ms: u64,
-        stages: &[(String, u64)],
-        container: Option<&str>,
-        at_ms: u64,
-    ) -> bool {
-        let wake = doze_containers_client::control::WakeView {
-            cause: cause.to_owned(),
-            took_ms,
-            stages: stages.to_vec(),
-            at_ms,
-            client: None,
-        };
-        let slot = match container {
-            Some(who) => self
-                .containers
-                .iter_mut()
-                .find(|c| c.id == who || c.name == who || c.id.starts_with(who))
-                .map(|c| &mut c.last_wake),
-            None => self.engine.as_mut().map(|e| &mut e.last_wake),
-        };
-        match slot {
-            Some(slot) if slot.as_ref() != Some(&wake) => {
-                *slot = Some(wake);
-                true
-            }
-            _ => false,
-        }
     }
 
     /// Whether a doze program holds the front door, as the hub last looked (`crate::Hub::refresh`). Says whether it
@@ -224,7 +135,7 @@ impl EngineState {
     /// run's images alone).
     #[must_use]
     pub fn clean_up(&self) -> Option<DiskReclaimView> {
-        self.dry_run
+        self.reclaimable
             .as_ref()
             .map(doze_containers_view::fold::images_only)
     }

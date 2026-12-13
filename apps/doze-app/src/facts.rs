@@ -9,7 +9,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Instant, SystemTime};
 
 use doze_desk::StackView;
 use doze_desk::library::{Check, Doctor, parse_doctor};
@@ -19,13 +19,6 @@ use gpui::{AsyncApp, Context, WeakEntity};
 mod left;
 mod names;
 mod skew;
-
-/// How old the machine's report may be before it is asked again, in the background: half a minute while a window
-/// shows a page, five minutes otherwise (Go `doctorWithin(stacks, lookEvery(30s))`; the Library's own read is 30 s, and
-/// it reads only while it shows).
-pub(crate) fn doctor_age(shown: bool) -> Duration {
-    Duration::from_secs(if shown { 30 } else { 5 * 60 })
-}
 
 /// Whether the window shows a page (the hub hears so from its visibility); without the app's state (a shot), it does.
 fn shown(cx: &gpui::App) -> bool {
@@ -54,7 +47,13 @@ struct Known {
 /// The facts, shared by the pages.
 pub(crate) struct Facts {
     mode: Mode,
-    doctor: Option<(Instant, Doctor)>,
+    /// What doctor last said. It holds until something it rests on changes: the machine's files (the hub's watch,
+    /// [`Facts::machine_changed`]), a repair ([`Facts::forget_doctor`]), or the window coming back into use (what
+    /// lives only in a process, such as the network daemon, has no file to watch). No clock asks again.
+    doctor: Option<Doctor>,
+    doctor_old: bool,
+    /// The window showed a page at the last look, so its coming back is seen.
+    was_shown: bool,
     doctor_asked: bool,
     /// How many answers doctor has given: a repair waits for the next.
     doctor_seen: u64,
@@ -140,6 +139,8 @@ impl Facts {
         Facts {
             mode,
             doctor: None,
+            doctor_old: false,
+            was_shown: false,
             doctor_asked: false,
             doctor_seen: 0,
             doctor_runs: 0,
@@ -155,7 +156,7 @@ impl Facts {
         }
     }
 
-    /// The shape of the stopped stack in `dir`, as far as it is known; asks the CLI when it is not, or when the file
+    /// The shape of the stack in `dir` (stopped: its rows; running: the Grid's quotes), as far as it is known; asks the CLI when it is not, or when the file
     /// changed since.
     pub(crate) fn shape(&mut self, dir: &str, cx: &mut Context<Self>) -> Option<Shape> {
         let dir = PathBuf::from(dir);
@@ -170,7 +171,7 @@ impl Facts {
         match self.mode.clone() {
             Mode::Fixture => {
                 let status = std::fs::read_to_string(dir.join("status.json")).ok();
-                let shape = Shape::read(&dir, status.as_deref());
+                let shape = Shape::read(status.as_deref());
                 self.shapes.insert(
                     dir,
                     Known {
@@ -181,8 +182,8 @@ impl Facts {
                 Some(shape)
             }
             Mode::Live(doze) => {
-                // The file alone, at once; the CLI's word when it comes.
-                let shape = Shape::read(&dir, None);
+                // Nothing until the CLI has said: the loader is the one reader of doze.hcl.
+                let shape = Shape::default();
                 self.shapes.entry(dir.clone()).or_insert(Known {
                     stamp: None,
                     shape: shape.clone(),
@@ -239,7 +240,7 @@ impl Facts {
             let dir = dir.clone();
             async move {
                 let json = run(&doze, &dir, &["status"]);
-                Shape::read(&dir, json.as_deref())
+                Shape::read(json.as_deref())
             }
         });
         cx.spawn(async move |this: WeakEntity<Facts>, cx: &mut AsyncApp| {
@@ -257,9 +258,13 @@ impl Facts {
     /// on screen until the new answer comes.
     pub(crate) fn forget_doctor(&mut self, cx: &mut Context<Self>) {
         self.fresh_after = self.doctor_runs;
-        if let Some((at, _)) = &mut self.doctor {
-            *at = at.checked_sub(doctor_age(false)).unwrap_or(*at);
-        }
+        self.doctor_old = true;
+        cx.notify();
+    }
+
+    /// The machine's files changed (the hub's watch): what doctor said may have moved, so the next look asks again.
+    pub(crate) fn machine_changed(&mut self, cx: &mut Context<Self>) {
+        self.doctor_old = true;
         cx.notify();
     }
 
@@ -291,51 +296,52 @@ impl Facts {
             }
             Mode::Live(doze) => doze.clone(),
         };
-        let fresh = self
-            .doctor
-            .as_ref()
-            .is_some_and(|(at, _)| at.elapsed() < doctor_age(shown(cx)));
+        // Back in use after a while away: what no file says (a daemon that stopped) is asked about again.
+        let shown = shown(cx);
+        let back = shown && !self.was_shown;
+        self.was_shown = shown;
+        let fresh = self.doctor.is_some() && !self.doctor_old && !back;
         // Doctor reports on every stack's domains wherever it runs: with no stack to run it in, the temporary folder (no
         // doze.hcl there), so a machine with no stack up still gets its verdict.
         let dir = doctor_dir(stacks).unwrap_or_else(std::env::temp_dir);
         if let (false, false, Some(doze)) = (fresh, self.doctor_asked, doze) {
-            self.doctor_asked = true;
-            self.doctor_runs += 1;
-            let started = self.doctor_runs;
-            let job = cx
-                .background_executor()
-                // --look: a read in the background never repairs; a person running doctor does (owner decision 2026-11-28).
-                .spawn(async move { run(&doze, &dir, &["doctor", "--look"]) });
-            cx.spawn(async move |this: WeakEntity<Facts>, cx: &mut AsyncApp| {
-                let json = job.await;
-                let _ = this.update(cx, |f, cx| {
-                    f.doctor_asked = false;
-                    let mut d = json.as_deref().and_then(parse_doctor).unwrap_or_default();
-                    if doze_desk::library::zone_off() {
-                        doze_desk::library::names_off(&mut d);
-                    }
-                    // Started before the last forget: shown, but old, so the next look runs doctor again.
-                    let at = if started > f.fresh_after {
-                        Instant::now()
-                    } else {
-                        Instant::now()
-                            .checked_sub(doctor_age(false))
-                            .unwrap_or_else(Instant::now)
-                    };
-                    // The same report again (doctor runs every 30 s while a window shows it) wakes no page, unless
-                    // someone waits for a fresh answer (a repair forgot the last one).
-                    let changed = f.doctor.as_ref().is_none_or(|(_, old)| *old != d)
-                        || f.doctor_seen <= f.fresh_after;
-                    f.doctor = Some((at, d));
-                    f.doctor_seen = started;
-                    if changed {
-                        cx.notify();
-                    }
-                });
-            })
-            .detach();
+            self.ask_doctor(doze, dir, cx);
         }
-        self.doctor.as_ref().map(|(_, d)| d.clone())
+        self.doctor.clone()
+    }
+
+    fn ask_doctor(&mut self, doze: PathBuf, dir: PathBuf, cx: &mut Context<Self>) {
+        self.doctor_asked = true;
+        self.doctor_old = false;
+        self.doctor_runs += 1;
+        let started = self.doctor_runs;
+        let job = cx
+            .background_executor()
+            // --look: a read in the background never repairs; a person running doctor does (owner decision 2026-11-28).
+            .spawn(async move { run(&doze, &dir, &["doctor", "--look"]) });
+        cx.spawn(async move |this: WeakEntity<Facts>, cx: &mut AsyncApp| {
+            let json = job.await;
+            let _ = this.update(cx, |f, cx| {
+                f.doctor_asked = false;
+                let mut d = json.as_deref().and_then(parse_doctor).unwrap_or_default();
+                if doze_desk::library::zone_off() {
+                    doze_desk::library::names_off(&mut d);
+                }
+                // Started before the last forget: shown, but old, so the next look runs doctor again.
+                if started <= f.fresh_after {
+                    f.doctor_old = true;
+                }
+                // The same report again (a change that moved nothing doctor says) wakes no page, unless someone waits
+                // for a fresh answer (a repair forgot the last one).
+                let changed = f.doctor.as_ref() != Some(&d) || f.doctor_seen <= f.fresh_after;
+                f.doctor = Some(d);
+                f.doctor_seen = started;
+                if changed {
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
     }
 }
 
@@ -393,15 +399,4 @@ pub(crate) fn set_up_machine(stacks: &[StackView]) -> Doctor {
         ));
     }
     Doctor { checks }
-}
-
-#[cfg(test)]
-mod tests {
-    use std::time::Duration;
-
-    #[test]
-    fn the_report_is_kept_half_a_minute_on_screen_and_five_minutes_off_it() {
-        assert_eq!(super::doctor_age(true), Duration::from_secs(30));
-        assert_eq!(super::doctor_age(false), Duration::from_secs(300));
-    }
 }

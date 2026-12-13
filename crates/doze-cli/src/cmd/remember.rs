@@ -11,51 +11,43 @@ use crate::output::Mode;
 use doze_config::Config;
 use doze_control::Snapshot;
 use doze_projects::Project;
+use doze_projects::start::{self, Node};
 use std::path::{Path, PathBuf};
 use time::OffsetDateTime;
 
-/// Every enabled instance, in declaration order.
-pub(crate) fn enabled_names(cfg: &Config) -> Vec<String> {
+/// The stack as the start set reads it (doze-projects' [`doze_projects::start`]: the one rule for what Up starts,
+/// the app's too).
+fn nodes(cfg: &Config) -> Vec<Node<'_>> {
     cfg.instances
         .iter()
-        .filter(|i| i.enabled)
-        .map(|i| i.name.clone())
+        .map(|i| Node {
+            name: &i.name,
+            enabled: i.enabled,
+            needs: i.deps.iter().map(|d| d.name.as_str()).collect(),
+        })
         .collect()
 }
 
+/// Every enabled instance, in declaration order.
+pub(crate) fn enabled_names(cfg: &Config) -> Vec<String> {
+    start::everything(&nodes(cfg))
+}
+
 /// The targets and everything they need, each after what it needs (Go `bootClosure`). A name doze.hcl does not
-/// declare is left out.
+/// declare is left out; a dependency that is off does not come.
 pub(crate) fn closure(cfg: &Config, targets: &[String]) -> Vec<String> {
-    fn visit(cfg: &Config, name: &str, seen: &mut Vec<String>, out: &mut Vec<String>) {
-        if seen.iter().any(|s| s == name) {
-            return;
-        }
-        seen.push(name.to_owned());
-        let Some(i) = cfg.instance(name) else { return };
-        for d in &i.deps {
-            visit(cfg, &d.name, seen, out);
-        }
-        out.push(name.to_owned());
-    }
-    let (mut seen, mut out) = (Vec::new(), Vec::new());
-    for t in targets {
-        visit(cfg, t, &mut seen, &mut out);
-    }
-    out
+    start::closure(&nodes(cfg), targets)
 }
 
 /// Whether starting `names` starts every enabled instance.
 fn is_everything(cfg: &Config, names: &[String]) -> bool {
-    closure(cfg, names).len() == closure(cfg, &enabled_names(cfg)).len()
+    let n = nodes(cfg);
+    start::closure(&n, names).len() == start::closure(&n, &start::everything(&n)).len()
 }
 
 /// The names still declared and enabled, in their order.
 fn declared(cfg: &Config, names: &[String]) -> Vec<String> {
-    names
-        .iter()
-        .filter(|n| cfg.instance(n).is_some_and(|i| i.enabled))
-        .cloned()
-        .collect()
+    start::kept(&nodes(cfg), names)
 }
 
 /// The record's folder: the config's state folder (Go `ProjectDir`), else the stack key's.
@@ -74,8 +66,8 @@ fn last_set(cfg: &Config, dir: &Path) -> Result<Option<Vec<String>>, doze_projec
     let Some(p) = doze_projects::load(dir)? else {
         return Ok(None);
     };
-    let keep = declared(cfg, &p.last_set);
-    Ok((!keep.is_empty() && !is_everything(cfg, &keep)).then_some(keep))
+    let keep = start::last_offered(&nodes(cfg), &p.last_set);
+    Ok((!keep.is_empty()).then_some(keep))
 }
 
 /// What a bare `doze up` starts (Go `chooseUpTargets`): `--all` everything; `--last` last time's set; with nothing

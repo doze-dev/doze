@@ -11,9 +11,9 @@ use super::fetch::{self, Prefer};
 use crate::ctx::Ctx;
 use crate::diag::{Diagnostic, ids};
 use crate::registry::Cache;
-use crate::registry::select::compare_versions;
 use crate::registry::source::Source;
 use doze_detect::Declared;
+use doze_module_proto::version;
 
 /// The namespace whose modules `init` guesses from (the official one).
 const NS: &str = "doze";
@@ -41,7 +41,7 @@ fn declared(src: &Source, m: &fetch::Module) -> Declared {
             .and_then(|r| {
                 r.engines
                     .iter()
-                    .max_by(|a, b| compare_versions(a, b))
+                    .max_by(|a, b| version::compare(a, b))
                     .cloned()
             })
             .unwrap_or_default()

@@ -377,7 +377,7 @@ pub fn chart(vs: &[f64], label: fn(f64) -> String, sub: &str) -> Chart {
     }
 }
 
-/// The crash card: the error, the tries, the next try; the port its exit says was taken.
+/// The crash card: the error, the tries, the next try; the port it could not have, as its daemon found it.
 pub fn crash(v: &words::Instance, now: SystemTime, last_run: Vec<Line>) -> Crash {
     let error = words::first_line(&v.last_error).to_owned();
     let r#where = v
@@ -408,10 +408,7 @@ pub fn crash(v: &words::Instance, now: SystemTime, last_run: Vec<Line>) -> Crash
     {
         c.next_in = format!("{} s", (left.as_secs_f64() + 0.5).floor());
     }
-    let texts = [c.error.as_str(), c.r#where.as_str()]
-        .into_iter()
-        .chain(c.last_run.iter().map(|l| l.text.as_str()));
-    c.port = crate::ports::port_in_use(texts);
+    c.port = v.held_by.as_ref().map(|h| h.port);
     c
 }
 

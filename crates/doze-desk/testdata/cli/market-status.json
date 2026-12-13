@@ -1,0 +1,664 @@
+{
+  "schema": "doze/v1",
+  "command": "doze status",
+  "ok": true,
+  "data": {
+    "daemon": {
+      "running": false
+    },
+    "services": [
+      {
+        "address": "postgres.market.doze:5432",
+        "conns": 0,
+        "cpuPercent": 0,
+        "domain": "postgres.market.doze",
+        "enabled": true,
+        "endpoint": "127.0.0.1:5432",
+        "engine": "postgres",
+        "group": "module",
+        "memBytes": 0,
+        "name": "postgres",
+        "port": 5432,
+        "state": "reaped",
+        "version": "18",
+        "word": "asleep"
+      },
+      {
+        "address": "redis.market.doze:6379",
+        "conns": 0,
+        "cpuPercent": 0,
+        "domain": "redis.market.doze",
+        "enabled": true,
+        "endpoint": "127.0.0.1:6379",
+        "engine": "valkey",
+        "group": "module",
+        "memBytes": 0,
+        "name": "redis",
+        "port": 6379,
+        "state": "reaped",
+        "version": "9",
+        "word": "asleep"
+      },
+      {
+        "address": "kafka.market.doze:9092",
+        "conns": 0,
+        "cpuPercent": 0,
+        "domain": "kafka.market.doze",
+        "enabled": true,
+        "endpoint": "127.0.0.1:9092",
+        "engine": "kafka",
+        "group": "module",
+        "memBytes": 0,
+        "name": "kafka",
+        "port": 9092,
+        "state": "reaped",
+        "version": "4",
+        "word": "asleep"
+      },
+      {
+        "address": "aws.market.doze:4566",
+        "conns": 0,
+        "cpuPercent": 0,
+        "domain": "aws.market.doze",
+        "enabled": true,
+        "endpoint": "127.0.0.1:4566",
+        "engine": "aws",
+        "group": "module",
+        "memBytes": 0,
+        "name": "aws",
+        "port": 4566,
+        "state": "reaped",
+        "version": "builtin",
+        "word": "asleep"
+      },
+      {
+        "address": "identity.market.doze:8001",
+        "conns": 0,
+        "cpuPercent": 0,
+        "dependsOn": [
+          "kafka",
+          "migrate-identity",
+          "postgres"
+        ],
+        "domain": "identity.market.doze",
+        "enabled": true,
+        "endpoint": "identity.market.doze",
+        "engine": "process",
+        "fixed": [
+          {
+            "port": 8001,
+            "why": "port = 8001"
+          }
+        ],
+        "group": "app",
+        "memBytes": 0,
+        "name": "identity",
+        "needs": [
+          "postgres",
+          "kafka",
+          "migrate-identity"
+        ],
+        "openUrl": "http://identity.market.doze:8001",
+        "port": 8001,
+        "refs": {
+          "after": "after = [task.migrate-identity]",
+          "kafka": "KAFKA_BROKERS = module.kafka.address",
+          "migrate-identity": "after = [task.migrate-identity]",
+          "postgres": "DATABASE_URL = \"…${module.postgres.address}…\""
+        },
+        "run": "go run ./services/identity",
+        "state": "reaped",
+        "version": "builtin",
+        "word": "asleep"
+      },
+      {
+        "address": "catalog.market.doze:8002",
+        "conns": 0,
+        "cpuPercent": 0,
+        "dependsOn": [
+          "aws",
+          "migrate-catalog",
+          "postgres"
+        ],
+        "domain": "catalog.market.doze",
+        "enabled": true,
+        "endpoint": "catalog.market.doze",
+        "engine": "process",
+        "fixed": [
+          {
+            "port": 8002,
+            "why": "port = 8002"
+          }
+        ],
+        "group": "app",
+        "memBytes": 0,
+        "name": "catalog",
+        "needs": [
+          "postgres",
+          "aws",
+          "migrate-catalog"
+        ],
+        "openUrl": "http://catalog.market.doze:8002",
+        "port": 8002,
+        "refs": {
+          "after": "after = [task.migrate-catalog]",
+          "aws": "AWS_ENDPOINT_URL = module.aws.url",
+          "migrate-catalog": "after = [task.migrate-catalog]",
+          "postgres": "DATABASE_URL = \"…${module.postgres.address}…\""
+        },
+        "run": "go run ./services/catalog",
+        "state": "reaped",
+        "version": "builtin",
+        "word": "asleep"
+      },
+      {
+        "address": "orders.market.doze:8003",
+        "conns": 0,
+        "cpuPercent": 0,
+        "dependsOn": [
+          "catalog",
+          "kafka",
+          "migrate-orders",
+          "postgres"
+        ],
+        "domain": "orders.market.doze",
+        "enabled": true,
+        "endpoint": "orders.market.doze",
+        "engine": "process",
+        "fixed": [
+          {
+            "port": 8003,
+            "why": "port = 8003"
+          }
+        ],
+        "group": "app",
+        "memBytes": 0,
+        "name": "orders",
+        "needs": [
+          "postgres",
+          "kafka",
+          "catalog",
+          "migrate-orders"
+        ],
+        "openUrl": "http://orders.market.doze:8003",
+        "port": 8003,
+        "refs": {
+          "after": "after = [task.migrate-orders]",
+          "catalog": "CATALOG_URL = app.catalog.url",
+          "kafka": "KAFKA_BROKERS = module.kafka.address",
+          "migrate-orders": "after = [task.migrate-orders]",
+          "postgres": "DATABASE_URL = \"…${module.postgres.address}…\""
+        },
+        "run": "go run ./services/orders",
+        "state": "reaped",
+        "version": "builtin",
+        "word": "asleep"
+      },
+      {
+        "address": "payments.market.doze:8004",
+        "conns": 0,
+        "cpuPercent": 0,
+        "dependsOn": [
+          "kafka",
+          "migrate-payments",
+          "postgres",
+          "redis"
+        ],
+        "domain": "payments.market.doze",
+        "enabled": true,
+        "endpoint": "payments.market.doze",
+        "engine": "process",
+        "fixed": [
+          {
+            "port": 8004,
+            "why": "port = 8004"
+          }
+        ],
+        "group": "app",
+        "memBytes": 0,
+        "name": "payments",
+        "needs": [
+          "postgres",
+          "kafka",
+          "redis",
+          "migrate-payments"
+        ],
+        "openUrl": "http://payments.market.doze:8004",
+        "port": 8004,
+        "refs": {
+          "after": "after = [task.migrate-payments]",
+          "kafka": "KAFKA_BROKERS = module.kafka.address",
+          "migrate-payments": "after = [task.migrate-payments]",
+          "postgres": "DATABASE_URL = \"…${module.postgres.address}…\"",
+          "redis": "REDIS_ADDR = module.redis.address"
+        },
+        "run": "go run ./services/payments",
+        "state": "reaped",
+        "version": "builtin",
+        "word": "asleep"
+      },
+      {
+        "address": "fulfilment.market.doze:8005",
+        "conns": 0,
+        "cpuPercent": 0,
+        "dependsOn": [
+          "aws",
+          "install-fulfilment",
+          "kafka",
+          "orders"
+        ],
+        "domain": "fulfilment.market.doze",
+        "enabled": true,
+        "endpoint": "fulfilment.market.doze",
+        "engine": "process",
+        "fixed": [
+          {
+            "port": 8005,
+            "why": "port = 8005"
+          }
+        ],
+        "group": "app",
+        "memBytes": 0,
+        "name": "fulfilment",
+        "needs": [
+          "kafka",
+          "aws",
+          "orders",
+          "install-fulfilment"
+        ],
+        "openUrl": "http://fulfilment.market.doze:8005",
+        "port": 8005,
+        "refs": {
+          "after": "after = [task.install-fulfilment]",
+          "aws": "AWS_ENDPOINT_URL = module.aws.url",
+          "install-fulfilment": "after = [task.install-fulfilment]",
+          "kafka": "KAFKA_BROKERS = module.kafka.address",
+          "orders": "ORDERS_URL = app.orders.url"
+        },
+        "run": "uv run --frozen python -m fulfilment",
+        "state": "reaped",
+        "version": "builtin",
+        "word": "asleep"
+      },
+      {
+        "address": "recommendations.market.doze:8006",
+        "conns": 0,
+        "cpuPercent": 0,
+        "dependsOn": [
+          "catalog",
+          "install-recommendations",
+          "kafka",
+          "migrate-recommendations",
+          "postgres",
+          "redis"
+        ],
+        "domain": "recommendations.market.doze",
+        "enabled": true,
+        "endpoint": "recommendations.market.doze",
+        "engine": "process",
+        "fixed": [
+          {
+            "port": 8006,
+            "why": "port = 8006"
+          }
+        ],
+        "group": "app",
+        "memBytes": 0,
+        "name": "recommendations",
+        "needs": [
+          "postgres",
+          "kafka",
+          "redis",
+          "catalog",
+          "migrate-recommendations",
+          "install-recommendations"
+        ],
+        "openUrl": "http://recommendations.market.doze:8006",
+        "port": 8006,
+        "refs": {
+          "after": "after = [task.migrate-recommendations, task.install-recommendations]",
+          "catalog": "CATALOG_URL = app.catalog.url",
+          "install-recommendations": "after = …task.install-recommendations…",
+          "kafka": "KAFKA_BROKERS = module.kafka.address",
+          "migrate-recommendations": "after = …task.migrate-recommendations…",
+          "postgres": "DATABASE_URL = \"…${module.postgres.address}…\"",
+          "redis": "REDIS_ADDR = module.redis.address"
+        },
+        "run": "uv run --frozen python -m recommendations",
+        "state": "reaped",
+        "version": "builtin",
+        "word": "asleep"
+      },
+      {
+        "conns": 0,
+        "cpuPercent": 0,
+        "dependsOn": [
+          "install-notifications",
+          "kafka",
+          "mailpit"
+        ],
+        "enabled": true,
+        "engine": "process",
+        "group": "app",
+        "memBytes": 0,
+        "name": "notifications",
+        "needs": [
+          "kafka",
+          "mailpit",
+          "install-notifications"
+        ],
+        "refs": {
+          "after": "after = [task.install-notifications]",
+          "install-notifications": "after = [task.install-notifications]",
+          "kafka": "KAFKA_BROKERS = module.kafka.address",
+          "mailpit": "SMTP_ADDR = service.mailpit.address"
+        },
+        "run": "bun src/index.ts",
+        "state": "reaped",
+        "version": "builtin",
+        "word": "asleep"
+      },
+      {
+        "address": "gateway.market.doze:8000",
+        "conns": 0,
+        "cpuPercent": 0,
+        "dependsOn": [
+          "catalog",
+          "fulfilment",
+          "identity",
+          "orders",
+          "recommendations",
+          "redis"
+        ],
+        "domain": "gateway.market.doze",
+        "enabled": true,
+        "endpoint": "gateway.market.doze",
+        "engine": "process",
+        "fixed": [
+          {
+            "port": 8000,
+            "why": "port = 8000"
+          }
+        ],
+        "group": "app",
+        "memBytes": 0,
+        "name": "gateway",
+        "needs": [
+          "identity",
+          "catalog",
+          "orders",
+          "fulfilment",
+          "recommendations",
+          "redis"
+        ],
+        "openUrl": "http://gateway.market.doze:8000",
+        "port": 8000,
+        "refs": {
+          "catalog": "CATALOG_URL = app.catalog.url",
+          "fulfilment": "FULFILMENT_URL = app.fulfilment.url",
+          "identity": "IDENTITY_URL = app.identity.url",
+          "orders": "ORDERS_URL = app.orders.url",
+          "recommendations": "RECOMMENDATIONS_URL = app.recommendations.url",
+          "redis": "REDIS_ADDR = module.redis.address"
+        },
+        "run": "go run ./apps/gateway",
+        "state": "reaped",
+        "version": "builtin",
+        "word": "asleep"
+      },
+      {
+        "address": "storefront.market.doze:5173",
+        "conns": 0,
+        "cpuPercent": 0,
+        "dependsOn": [
+          "gateway",
+          "install-storefront"
+        ],
+        "domain": "storefront.market.doze",
+        "enabled": true,
+        "endpoint": "storefront.market.doze",
+        "engine": "process",
+        "fixed": [
+          {
+            "port": 5173,
+            "why": "port = 5173"
+          }
+        ],
+        "group": "app",
+        "memBytes": 0,
+        "name": "storefront",
+        "needs": [
+          "gateway",
+          "install-storefront"
+        ],
+        "openUrl": "http://storefront.market.doze:5173",
+        "port": 5173,
+        "refs": {
+          "after": "after = [task.install-storefront]",
+          "gateway": "GATEWAY_URL = app.gateway.url",
+          "install-storefront": "after = [task.install-storefront]"
+        },
+        "run": "bun run dev",
+        "state": "reaped",
+        "version": "builtin",
+        "word": "asleep"
+      },
+      {
+        "address": "mailpit.market.doze:2525",
+        "conns": 0,
+        "cpuPercent": 0,
+        "domain": "mailpit.market.doze",
+        "enabled": true,
+        "endpoint": "mailpit.market.doze",
+        "engine": "process",
+        "fixed": [
+          {
+            "port": 2525,
+            "why": "port = 2525"
+          },
+          {
+            "port": 8025,
+            "why": "console = \"http://127.0.0.1:8025\""
+          }
+        ],
+        "group": "service",
+        "memBytes": 0,
+        "name": "mailpit",
+        "openUrl": "http://mailpit.market.doze:2525",
+        "port": 2525,
+        "run": "./mailpit --smtp $HOST:$PORT --listen 127.0.0.1:8025 --database $DATA/mail.db",
+        "state": "reaped",
+        "version": "builtin",
+        "word": "asleep"
+      },
+      {
+        "conns": 0,
+        "cpuPercent": 0,
+        "dependsOn": [
+          "postgres"
+        ],
+        "enabled": true,
+        "engine": "process",
+        "group": "task",
+        "memBytes": 0,
+        "name": "migrate-identity",
+        "needs": [
+          "postgres"
+        ],
+        "refs": {
+          "postgres": "env = \"…${module.postgres.address}…\""
+        },
+        "run": "go run ./platform/cmd/migrate services/identity/migrations",
+        "state": "reaped",
+        "version": "builtin",
+        "word": "not run"
+      },
+      {
+        "conns": 0,
+        "cpuPercent": 0,
+        "dependsOn": [
+          "postgres"
+        ],
+        "enabled": true,
+        "engine": "process",
+        "group": "task",
+        "memBytes": 0,
+        "name": "migrate-catalog",
+        "needs": [
+          "postgres"
+        ],
+        "refs": {
+          "postgres": "env = \"…${module.postgres.address}…\""
+        },
+        "run": "go run ./platform/cmd/migrate services/catalog/migrations",
+        "state": "reaped",
+        "version": "builtin",
+        "word": "not run"
+      },
+      {
+        "conns": 0,
+        "cpuPercent": 0,
+        "dependsOn": [
+          "postgres"
+        ],
+        "enabled": true,
+        "engine": "process",
+        "group": "task",
+        "memBytes": 0,
+        "name": "migrate-orders",
+        "needs": [
+          "postgres"
+        ],
+        "refs": {
+          "postgres": "env = \"…${module.postgres.address}…\""
+        },
+        "run": "go run ./platform/cmd/migrate services/orders/migrations",
+        "state": "reaped",
+        "version": "builtin",
+        "word": "not run"
+      },
+      {
+        "conns": 0,
+        "cpuPercent": 0,
+        "dependsOn": [
+          "postgres"
+        ],
+        "enabled": true,
+        "engine": "process",
+        "group": "task",
+        "memBytes": 0,
+        "name": "migrate-payments",
+        "needs": [
+          "postgres"
+        ],
+        "refs": {
+          "postgres": "env = \"…${module.postgres.address}…\""
+        },
+        "run": "go run ./platform/cmd/migrate services/payments/migrations",
+        "state": "reaped",
+        "version": "builtin",
+        "word": "not run"
+      },
+      {
+        "conns": 0,
+        "cpuPercent": 0,
+        "dependsOn": [
+          "postgres"
+        ],
+        "enabled": true,
+        "engine": "process",
+        "group": "task",
+        "memBytes": 0,
+        "name": "migrate-recommendations",
+        "needs": [
+          "postgres"
+        ],
+        "refs": {
+          "postgres": "env = \"…${module.postgres.address}…\""
+        },
+        "run": "go run ./platform/cmd/migrate services/recommendations/migrations",
+        "state": "reaped",
+        "version": "builtin",
+        "word": "not run"
+      },
+      {
+        "conns": 0,
+        "cpuPercent": 0,
+        "dependsOn": [
+          "migrate-catalog",
+          "postgres"
+        ],
+        "enabled": true,
+        "engine": "process",
+        "group": "task",
+        "memBytes": 0,
+        "name": "seed-catalog",
+        "needs": [
+          "postgres",
+          "migrate-catalog"
+        ],
+        "refs": {
+          "after": "after = [task.migrate-catalog]",
+          "migrate-catalog": "after = [task.migrate-catalog]",
+          "postgres": "env = \"…${module.postgres.address}…\""
+        },
+        "run": "go run ./platform/cmd/migrate services/catalog/seed",
+        "state": "reaped",
+        "version": "builtin",
+        "word": "not run"
+      },
+      {
+        "conns": 0,
+        "cpuPercent": 0,
+        "enabled": true,
+        "engine": "process",
+        "group": "task",
+        "memBytes": 0,
+        "name": "install-notifications",
+        "run": "bun install --frozen-lockfile",
+        "state": "reaped",
+        "version": "builtin",
+        "word": "not run"
+      },
+      {
+        "conns": 0,
+        "cpuPercent": 0,
+        "enabled": true,
+        "engine": "process",
+        "group": "task",
+        "memBytes": 0,
+        "name": "install-fulfilment",
+        "run": "uv sync --frozen",
+        "state": "reaped",
+        "version": "builtin",
+        "word": "not run"
+      },
+      {
+        "conns": 0,
+        "cpuPercent": 0,
+        "enabled": true,
+        "engine": "process",
+        "group": "task",
+        "memBytes": 0,
+        "name": "install-recommendations",
+        "run": "uv sync --frozen",
+        "state": "reaped",
+        "version": "builtin",
+        "word": "not run"
+      },
+      {
+        "conns": 0,
+        "cpuPercent": 0,
+        "enabled": true,
+        "engine": "process",
+        "group": "task",
+        "memBytes": 0,
+        "name": "install-storefront",
+        "run": "bun install --frozen-lockfile",
+        "state": "reaped",
+        "version": "builtin",
+        "word": "not run"
+      }
+    ]
+  }
+}

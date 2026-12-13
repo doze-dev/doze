@@ -4,6 +4,7 @@ mod support;
 
 use doze_containers_client::control::EventKind;
 use doze_containers_tui::{Cmd, Key, Link, Msg};
+use doze_containers_view::fold::Snapshot;
 use ratatui_core::style::{Color, Modifier};
 use serde_json::json;
 use support::*;
@@ -429,12 +430,19 @@ fn the_view_follows_the_engines_events() {
     run.after(60_000).keys("w\n");
     assert_eq!(run.asked, [], "nothing reconnects or wakes by itself");
     run.keys("r");
-    assert_eq!(run.asked, [Cmd::Reconnect]);
-    run.send(Msg::Loaded {
+    assert_eq!(
+        run.asked,
+        [Cmd::Reconnect(Some(2))],
+        "from the event after the last one folded"
+    );
+    run.send(Msg::Snapshot(Box::new(Snapshot {
         engine: asleep(),
         containers: vec![db(MIN)],
+        images: Vec::new(),
+        volumes: Vec::new(),
         disk: None,
-    });
+        reclaimable: None,
+    })));
     assert_eq!(run.model.link, Link::Up);
     assert!(head(&run).contains("· asleep"));
     run.send(Msg::Key(Key::Interrupt));

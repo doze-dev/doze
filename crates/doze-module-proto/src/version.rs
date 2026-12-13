@@ -82,6 +82,13 @@ pub fn older(a: &str, b: &str) -> bool {
     released(a) && released(b) && compare(a, b).is_lt()
 }
 
+/// Whether `latest` is a newer doze than `current`, as `doze update`, its daily line and the app's About all judge it:
+/// both must be releases. A development build is never told a newer release is out (owner, 2026-12-13): it is not
+/// a step on the release line, so About and `doze update` say "development build" and its commit instead.
+pub fn newer(latest: &str, current: &str) -> bool {
+    older(current, latest)
+}
+
 impl Version {
     /// Whether a feature introduced in minor `since` may be used under this agreed version.
     pub fn has(self, since: u16) -> bool {
@@ -140,6 +147,22 @@ mod release_tests {
         assert!(
             !older("dev", "0.3.0") && !older("0.1.0", "dev"),
             "a dev build is never compared"
+        );
+    }
+
+    /// The one "is a newer doze out" verdict, shared by `doze update`, its daily line and the app's About.
+    #[test]
+    fn a_newer_doze_is_a_later_release_and_a_dev_build_is_never_told_of_one() {
+        use super::newer;
+        assert!(newer("0.3.0", "0.2.1") && newer("v0.10", "0.9.9"));
+        assert!(!newer("0.3.0", "v0.3") && !newer("0.2.0", "0.3.0"));
+        assert!(
+            !newer("0.3.0", "dev") && !newer("9.9.9", "preview") && !newer("0.3.0", ""),
+            "a development build is never told"
+        );
+        assert!(
+            !newer("dev", "0.3.0") && !newer("", "dev"),
+            "only a release is newer"
         );
     }
 }

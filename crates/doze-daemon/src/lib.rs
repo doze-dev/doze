@@ -17,7 +17,6 @@ mod admin;
 mod blocks;
 mod ca_env;
 pub mod catalog;
-mod claims;
 mod client;
 mod console;
 pub mod container;
@@ -150,6 +149,8 @@ pub(crate) struct Inner {
     pub(crate) busy: Mutex<std::collections::BTreeSet<String>>,
     /// The stack's container blocks, whose sleep and off are checked in the engine afterwards.
     pub(crate) containers: Vec<Arc<container::ContainerPlanner>>,
+    /// Who holds the port each failed start could not have, beside the words it wrote (`held`): views' `held_by`.
+    pub(crate) held: Arc<held::Said>,
 }
 
 /// A running server; dropping it does not stop it, [`Serving::stop`] does.
@@ -188,6 +189,7 @@ impl Daemon {
             live: None,
             busy: Mutex::default(),
             containers: Vec::new(),
+            held: Arc::default(),
         };
         Daemon {
             inner: Arc::new(inner),
@@ -235,7 +237,7 @@ impl Daemon {
         stack: String,
     ) {
         self.answer_front(front, tls);
-        held::explain(self.engine(), front.clone(), stack);
+        held::explain(self.engine(), front.clone(), stack, self.inner.held.clone());
     }
 
     /// What the config says of `name`.

@@ -92,7 +92,7 @@ pub fn why() -> EngineState {
         .find(|c| c.name == "search")
         .map(|c| c.id.clone())
         .unwrap_or_default();
-    e.standing = read(json!([
+    e.notices = read(json!([
         {"code": "host", "kind": "port-taken", "subject": search, "since_ms": NOW - 30_000,
          "message": "search did not start: port 7700 is taken by pid 812 (meilisearch, started outside doze)",
          "details": {"port": "7700", "holder_pid": "812", "holder_name": "meilisearch"}},

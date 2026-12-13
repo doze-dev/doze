@@ -7,9 +7,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use doze_control::Verb;
-use doze_desk::act::{
-    FixKind, Looked, StackAction, decl_port, preflight, preflight_instance, starting_set,
-};
+use doze_desk::act::{FixKind, Looked, StackAction, preflight, preflight_instance, starting_set};
 use doze_desk::overview::Shape;
 use doze_desk::{Hub, StackKey, convert};
 use doze_display as words;
@@ -32,7 +30,7 @@ pub(crate) fn shape_now(mode: &Mode, dir: &Path) -> Shape {
         Mode::Live(Some(doze)) => crate::facts::run(doze, dir, &["status"]),
         Mode::Live(None) => None,
     };
-    Shape::read(dir, json.as_deref())
+    Shape::read(json.as_deref())
 }
 
 /// The domains among `domains` the machine has not set up, from `doze --json doctor` (a fixture's machine is set up).
@@ -140,13 +138,17 @@ impl Acts {
                         _ => Vec::new(),
                     };
                     let set = starting_set(&shape.decls, &st.last_set, a.name(), &chosen);
-                    let ports: Vec<u16> = set.decls.iter().filter_map(|d| decl_port(d)).collect();
+                    let ports: Vec<u16> = set
+                        .decls
+                        .iter()
+                        .flat_map(|d| d.fixed.iter().copied())
+                        .collect();
                     let domains: Vec<String> =
                         set.decls.iter().flat_map(|d| d.domains.clone()).collect();
                     let names = set.names.clone();
                     let looked = look(&hub, &ports, untrusted(&mode, &dir, &domains));
                     let name = if st.name.is_empty() {
-                        shape.stack.clone()
+                        doze_desk::act::stack_name(&dir)
                     } else {
                         st.name.clone()
                     };
@@ -213,7 +215,7 @@ impl Acts {
                         .decls
                         .iter()
                         .filter(|d| d.name == n2)
-                        .filter_map(decl_port)
+                        .flat_map(|d| d.fixed.iter().copied())
                         .collect();
                     let looked = look(&hub, &ports, Vec::new());
                     Some((
@@ -277,7 +279,7 @@ impl Acts {
         let snap = st.words();
         let port = snap
             .find(name)
-            .and_then(|v| doze_desk::ports::port_in_use([v.last_error.as_str()]));
+            .and_then(|v| v.held_by.as_ref().map(|h| h.port));
         let Some(port) = port else {
             self.say(
                 format!("{name} no longer names a port in use; nothing was stopped"),

@@ -24,11 +24,10 @@ mod toolbar;
 mod views;
 
 use std::collections::HashMap;
-use std::path::Path;
 use std::sync::Arc;
 
 use doze_control::Topic;
-use doze_desk::overview::{Home, Pane, Refs, Row, home, pane, refs_in, stopped_home};
+use doze_desk::overview::{Home, Pane, Row, home, pane, stopped_home};
 use doze_desk::{Hub, StackKey, StackView, Watch};
 use gpui::{
     App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement,
@@ -80,7 +79,6 @@ pub(crate) struct OverviewView {
     pub(crate) cur: Option<(usize, usize)>,
     /// Where the Grid is scrolled to.
     pub(crate) grid: grid::Scroll,
-    refs: HashMap<String, Refs>,
     watch: Option<Watch>,
     /// The stack's logs, watched while a row is selected (Go: home + a selected row streams its logs), so its Logs
     /// open on lines already heard.
@@ -160,7 +158,6 @@ impl OverviewView {
             density: Density::parse(&crate::prefs::density()).unwrap_or_default(),
             cur: None,
             grid: grid::Scroll::default(),
-            refs: HashMap::new(),
             watch: None,
             logs: None,
             width: 1280.,
@@ -220,11 +217,9 @@ impl OverviewView {
         let (mut h, map_view) = if st.running {
             let mut h = home(&st, now);
             h.changed = banners::changed(&st, now);
-            let refs = self
-                .refs
-                .entry(st.dir.clone())
-                .or_insert_with(|| refs_in(Path::new(&st.dir)).unwrap_or_default());
-            h.grid.refer(refs);
+            // The Grid's quotes: the file's words, as the loader read them (`doze --json status`, asked once per change).
+            let shape = self.facts.update(cx, |f, cx| f.shape(&st.dir, cx));
+            h.grid.refer(&shape.unwrap_or_default().refs());
             (h, st.clone())
         } else {
             let shape = self

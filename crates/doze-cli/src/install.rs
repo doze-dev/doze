@@ -15,7 +15,7 @@ pub enum Install {
 }
 
 /// Where doze's releases are published: the Rust doze goes to doze-dev/doze, as Go's did (owner, 2026-11-19;
-/// `.github/workflows/release.yml`). The app's update check (doze-desk `settings::update::LATEST_URL`) asks the same
+/// `.github/workflows/release.yml`). The app's About links each release's page under [`RELEASES`] in the same
 /// repository.
 pub const REPO: &str = "doze-dev/doze";
 

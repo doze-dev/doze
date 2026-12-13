@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used)]
+
 use super::*;
 use doze_control::InstanceView;
 
@@ -61,36 +63,124 @@ fn the_holder_is_named_as_doze_knows_it() {
     );
     let shop = snap("shop", &[("api", 4242, "api.shop.doze", "")]);
     let others = vec![(Some(900), post), (Some(901), shop)];
-    let daemon = (900, "doze".to_owned());
-    // Another stack's daemon listens there for one of its instances.
-    assert_eq!(
-        holder(8025, None, "market", Some(&daemon), &others).as_deref(),
-        Some("post's mail")
+    for (case, port, own, pid, want) in holders() {
+        let got = holder(port, own, "market", pid.as_ref(), &others).map(|h| {
+            assert_eq!(h.port, port, "{case}");
+            (words(&h), h.own, h.stack, h.service, h.pid, h.command)
+        });
+        let want = want.map(|(w, own, st, sv, pid, c)| {
+            (
+                w.to_owned(),
+                own,
+                st.to_owned(),
+                sv.to_owned(),
+                pid,
+                c.to_owned(),
+            )
+        });
+        assert_eq!(got, want, "{case}");
+    }
+}
+
+/// What is said: in words; and as `held_by`, own, stack, service, pid, command.
+type Want = Option<(
+    &'static str,
+    bool,
+    &'static str,
+    &'static str,
+    i64,
+    &'static str,
+)>;
+
+/// A case: its name, the port, this stack's own listener there, the process listening, what is said.
+type Case = (
+    &'static str,
+    u16,
+    Option<&'static str>,
+    Option<(u32, String)>,
+    Want,
+);
+
+fn holders() -> Vec<Case> {
+    let daemon = || Some((900, "doze".to_owned()));
+    vec![
+        (
+            "another stack's daemon listens there for one of its instances",
+            8025,
+            None,
+            daemon(),
+            Some(("post's mail", false, "post", "mail", 0, "")),
+        ),
+        (
+            "another stack's daemon, for nothing it says it fronts there",
+            9999,
+            None,
+            daemon(),
+            Some(("the daemon of stack post", false, "post", "", 0, "")),
+        ),
+        (
+            "another stack's process itself",
+            3000,
+            None,
+            Some((4242, "node".to_owned())),
+            Some(("shop's api", false, "shop", "api", 0, "")),
+        ),
+        (
+            "this stack's own listener",
+            8025,
+            Some("mail"),
+            None,
+            Some(("market's mail (this stack)", true, "market", "mail", 0, "")),
+        ),
+        (
+            "a process doze does not know",
+            8080,
+            None,
+            Some((77, "nginx".to_owned())),
+            Some(("nginx (pid 77)", false, "", "", 77, "nginx")),
+        ),
+        ("nothing listens there any more", 8080, None, None, None),
+    ]
+}
+
+fn held(service: &str) -> HeldByView {
+    HeldByView {
+        address: "127.0.0.1:8025".into(),
+        port: 8025,
+        stack: "post".into(),
+        service: service.into(),
+        ..HeldByView::default()
+    }
+}
+
+/// A view says who holds the port only while the failure this daemon explained is the instance's last; noting the
+/// same line again keeps one answer, the newest.
+#[test]
+fn a_view_says_the_holder_of_its_own_failure_only() {
+    let said = Said::default();
+    let line = "127.0.0.1:8025 is held by post's mail";
+    assert_eq!(said.of(""), None, "nothing said yet");
+    said.note(line.into(), held("mail"));
+    let failure = format!(
+        "{line} (exited with status 1)
+listen tcp 127.0.0.1:8025: bind: address already in use"
     );
-    // Its daemon, for nothing it says it fronts there.
+    assert_eq!(said.of(&failure), Some(held("mail")));
     assert_eq!(
-        holder(9999, None, "market", Some(&daemon), &others).as_deref(),
-        Some("the daemon of stack post")
+        said.of("exited with status 2"),
+        None,
+        "another failure is its last"
     );
-    // Another stack's process itself.
-    let api = (4242, "node".to_owned());
-    assert_eq!(
-        holder(3000, None, "market", Some(&api), &others).as_deref(),
-        Some("shop's api")
-    );
-    // This stack's own listener.
-    assert_eq!(
-        holder(8025, Some("mail"), "market", None, &others).as_deref(),
-        Some("market's mail (this stack)")
-    );
-    // A process doze does not know.
-    let other = (77, "nginx".to_owned());
-    assert_eq!(
-        holder(8080, None, "market", Some(&other), &others).as_deref(),
-        Some("nginx (pid 77)")
-    );
-    // Nothing listens there any more: nothing is claimed.
-    assert_eq!(holder(8080, None, "market", None, &others), None);
+    assert_eq!(said.of(""), None, "it runs");
+    said.note(line.into(), held("smtp"));
+    said.note(line.into(), held("smtp"));
+    assert_eq!(said.of(&failure), Some(held("smtp")), "the newest answer");
+    assert_eq!(said.0.lock().unwrap().len(), 1, "one line, one answer");
+    for n in 0..KEPT + 5 {
+        said.note(format!("port {n} is held by x (pid 1)"), held("x"));
+    }
+    assert_eq!(said.0.lock().unwrap().len(), KEPT, "the oldest go first");
+    assert_eq!(said.of(&failure), None, "long gone");
 }
 
 #[test]

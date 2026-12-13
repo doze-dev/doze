@@ -1,23 +1,24 @@
-//! A stopped stack's shape: what its doze.hcl declares, with no daemon to ask. Two sources, each for what it knows:
+//! A stack's shape: what its doze.hcl declares, as `doze --json status` says it in the stack's folder (the CLI's
+//! machine contract, PLAN.md §4.1). Every declared instance: its kind, engine, version, whether it is enabled, the
+//! address it is reached at and what Open opens (the daemon's rules), and what the file writes of it (its run line,
+//! port, domains, what it needs in the file's order, and the file's own words where it refers to another, for the
+//! Grid's tooltips); and, when the file does not load, the loader's words.
 //!
-//! - `doze --json status` in the stack's folder, the CLI's machine contract (PLAN.md §4.1): every declared instance,
-//!   its kind, engine, version, whether it is enabled, its address, what it depends on; and, when the file does not
-//!   load, the loader's words. The Rust CLI keeps the same envelope, so this does not change when it replaces Go's.
-//! - The file itself ([`super::scan`]): the run lines (the Map's language badges, the pane's command), the order the
-//!   references are written in, ports and domains, and the Grid's quotes. It is read even when the CLI is not there
-//!   or cannot load the file, so a broken or offline stack still shows its rows.
+//! The loader is the one reader of doze.hcl: the app parses none of it. Before the CLI has answered there is no shape.
 
-use std::path::Path;
+use std::collections::BTreeMap;
 
 use serde::Deserialize;
 
-use super::refs::{HclFile, scan};
+/// The references doze.hcl writes, by the block that writes them, then the block referred to (or `after`):
+/// `refs["orders"]["catalog"]` is `CATALOG_URL = app.catalog.url`.
+pub type Refs = BTreeMap<String, BTreeMap<String, String>>;
 
 /// One declared instance.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Decl {
     pub name: String,
-    /// `app`, `module`, `service` or `task`.
+    /// `app`, `module`, `service`, `task` or `container`.
     pub kind: String,
     /// A module's engine (`postgres`); `process` for an app or a service.
     pub engine: String,
@@ -34,21 +35,22 @@ pub struct Decl {
     pub address: String,
     /// What Open will open once it is up, as the CLI made it (port-less behind a doze front door); empty when no web.
     pub open_url: String,
+    /// The file's words where it refers to each name it needs (and `after`).
+    pub refs: BTreeMap<String, String>,
+    /// The 127.0.0.1 ports its doze.hcl fixes (doze-config's one rule, as the CLI wrote them): the only ports the
+    /// checks before Up look at. A container's port reached at its name is not one.
+    pub fixed: Vec<u16>,
 }
 
-/// A stopped stack, read from its doze.hcl.
+/// A stack, as `doze --json status` said it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Shape {
-    /// `stack = "…"`, else empty.
-    pub stack: String,
     pub decls: Vec<Decl>,
     /// The loader's words, when the file does not load.
     pub error: Option<String>,
-    /// The file as it was read, for the Grid's quotes.
-    pub file: HclFile,
 }
 
-/// `doze --json status` said something this reader could not take.
+/// `doze status --json` said something this reader could not take.
 #[derive(Debug, thiserror::Error)]
 #[error("doze status --json: {0}")]
 pub struct ShapeError(String);
@@ -93,8 +95,27 @@ struct Service {
     address: String,
     #[serde(default)]
     open_url: String,
+    /// Go's, sorted; `needs` is the file's order.
     #[serde(default)]
     depends_on: Vec<String>,
+    #[serde(default)]
+    needs: Vec<String>,
+    #[serde(default)]
+    run: String,
+    #[serde(default)]
+    port: u32,
+    #[serde(default)]
+    domains: Vec<String>,
+    #[serde(default)]
+    refs: BTreeMap<String, String>,
+    #[serde(default)]
+    fixed: Vec<FixedPort>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct FixedPort {
+    #[serde(default)]
+    port: u16,
 }
 
 fn yes() -> bool {
@@ -122,81 +143,48 @@ pub fn parse_status(json: &str) -> Result<(Vec<Decl>, Option<String>), ShapeErro
             engine: s.engine,
             version: s.version,
             enabled: s.enabled,
-            needs: s.depends_on,
+            needs: if s.needs.is_empty() {
+                s.depends_on
+            } else {
+                s.needs
+            },
+            run: s.run,
+            port: (s.port > 0).then_some(s.port),
+            domains: s.domains,
             endpoint: s.endpoint,
             address: s.address,
             open_url: s.open_url,
+            refs: s.refs,
+            fixed: s
+                .fixed
+                .into_iter()
+                .map(|f| f.port)
+                .filter(|p| *p > 0)
+                .collect(),
             name: s.name,
-            ..Decl::default()
         })
         .collect();
     Ok((decls, error))
 }
 
 impl Shape {
-    /// The shape of the stack in `dir`: its files, and what `doze --json status` said there, if it was asked.
-    pub fn read(dir: &Path, status: Option<&str>) -> Shape {
-        let mut file = std::fs::read_to_string(dir.join("doze.hcl"))
-            .map(|s| scan(&s))
-            .unwrap_or_default();
-        if let Some(refs) = super::refs::refs_in(dir) {
-            file.refs = refs;
-        }
-        let (listed, error) = status
+    /// The shape `doze --json status` printed (`None`: it has not answered, or could not be run).
+    pub fn read(status: Option<&str>) -> Shape {
+        let (decls, error) = status
             .and_then(|s| parse_status(s).ok())
             .unwrap_or_default();
-        Shape::merge(file, listed, error)
+        Shape { decls, error }
     }
 
-    /// Each declared instance from what the CLI listed, filled in from the file; the file's alone when the CLI listed
-    /// none.
-    pub fn merge(file: HclFile, listed: Vec<Decl>, error: Option<String>) -> Shape {
-        let from_file = |b: &super::refs::Block| Decl {
-            name: b.name.clone(),
-            kind: b.kind.clone(),
-            engine: if b.kind == "module" {
-                b.ty.clone()
-            } else {
-                "process".into()
-            },
-            version: b.version.clone(),
-            enabled: b.enabled,
-            needs: b.needs.clone(),
-            run: b.run.clone(),
-            port: b.port,
-            domains: b.domains.clone(),
-            ..Decl::default()
-        };
-        let decls = if listed.is_empty() {
-            file.blocks.iter().map(from_file).collect()
-        } else {
-            listed
-                .into_iter()
-                .map(|mut d| {
-                    if let Some(b) = file.blocks.iter().find(|b| b.name == d.name) {
-                        let f = from_file(b);
-                        if !f.needs.is_empty() || d.needs.is_empty() {
-                            d.needs = f.needs;
-                        }
-                        (d.run, d.port, d.domains) = (f.run, f.port, f.domains);
-                        if d.version.is_empty() {
-                            d.version = f.version;
-                        }
-                    }
-                    d
-                })
-                .collect()
-        };
-        Shape {
-            stack: file.stack.clone(),
-            decls,
-            error,
-            file,
-        }
+    /// The file's words where each instance refers to another, for the Grid's tooltips.
+    pub fn refs(&self) -> Refs {
+        self.decls
+            .iter()
+            .filter(|d| !d.refs.is_empty())
+            .map(|d| (d.name.clone(), d.refs.clone()))
+            .collect()
     }
-}
 
-impl Shape {
     /// The declared instances as a daemon would list them (asleep, nothing running), so a page can draw a stopped
     /// stack the way it will once up: the Map, the rows.
     pub fn instances(&self) -> Vec<doze_control::InstanceView> {
@@ -233,13 +221,22 @@ mod tests {
         );
     }
 
+    /// What the file writes comes from the loader, through the CLI: the run line, the port, the file's order of what
+    /// it needs (Go's `dependsOn` is sorted), and its words for the Grid.
     #[test]
-    fn the_file_fills_in_what_the_cli_does_not_say() {
-        let file = super::scan(include_str!("../../testdata/go/hcl/acme.hcl"));
-        let (decls, _) = parse_status(OFFLINE).unwrap();
-        let s = Shape::merge(file, decls, None);
+    fn what_the_file_writes_is_the_loaders() {
+        let json = r#"{"data":{"services":[{"name":"api","group":"app","run":"go run ./cmd/api","port":8080,"dependsOn":["cache","db"],"needs":["db","cache"],"refs":{"db":"DATABASE_URL = module.db.url"}}]}}"#;
+        let s = Shape::read(Some(json));
         let api = &s.decls[0];
-        assert_eq!(api.run, "go run ./cmd/api");
-        assert_eq!(api.needs, ["db", "cache"]);
+        assert_eq!(
+            (api.run.as_str(), api.port, api.needs.clone()),
+            (
+                "go run ./cmd/api",
+                Some(8080),
+                vec!["db".to_owned(), "cache".to_owned()]
+            )
+        );
+        assert_eq!(s.refs()["api"]["db"], "DATABASE_URL = module.db.url");
+        assert_eq!(Shape::read(None), Shape::default());
     }
 }

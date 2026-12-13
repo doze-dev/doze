@@ -8,7 +8,7 @@
 $ doze update --dry-run
 exit 0
 stdout:
-| doze dev → 9.9.9
+| doze 0.2.1 → 9.9.9
 |   → install doze 9.9.9                  through Homebrew: brew upgrade doze
 |   → hand 1 running stack(s) over to it  each daemon restarts on the new doze and what was awake wakes again (services stop for that moment)
 |   + valkey sleeps with a snapshot

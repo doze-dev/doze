@@ -5,8 +5,9 @@
 use super::Options;
 use super::logs::Reading;
 use crate::msg::{Address, Cmd, Msg};
+use doze_containers_client::Client;
 use doze_containers_client::control::{Answer, Op};
-use doze_containers_client::{Client, Fault};
+use doze_containers_view::fold::Snapshot;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -38,13 +39,21 @@ impl Reach {
         self.round.load(Ordering::Relaxed) == round
     }
 
-    /// What the engine keeps, read once, then the `events` stream from where it was read (the stock's events too),
-    /// until it ends: the end is what tells the loop the engine has gone. Nothing is read again on this connection;
-    /// a new one (`r`) reads it all once more.
-    fn events(&self, round: u64) {
+    /// The `events` stream, the stock's with it, from where the model left (`next`, the event it expects) or from
+    /// the engine read whole (`Msg::Snapshot`) when it has nothing yet or the engine no longer holds that far back
+    /// (`Client::follow`), until it ends: the end is what tells the loop the engine has gone.
+    fn events(&self, round: u64, next: Option<u64>) {
         let ended = self.connect().and_then(|mut c| {
-            let since = self.load(&mut c).map_err(|f| f.message)?;
-            c.events_and_stock(since, |e| {
+            if next.is_some() {
+                let _ = self.tx.send(Msg::Resumed);
+            }
+            let read = |c: &mut Client| {
+                let s = Snapshot::read(|op| c.call(op))?;
+                let since = s.engine.seq;
+                let _ = self.tx.send(Msg::Snapshot(Box::new(s)));
+                Ok(since)
+            };
+            c.follow(next, read, |e| {
                 self.current(round) && self.tx.send(Msg::Event(e)).is_ok()
             })
             .map_err(|f| f.message)
@@ -66,41 +75,11 @@ impl Reach {
         }
     }
 
-    fn streams(&self) {
+    fn streams(&self, next: Option<u64>) {
         let round = self.round.fetch_add(1, Ordering::Relaxed) + 1;
         let (a, b) = (self.clone(), self.clone());
-        std::thread::spawn(move || a.events(round));
+        std::thread::spawn(move || a.events(round, next));
         std::thread::spawn(move || b.stats(round));
-    }
-}
-
-impl Reach {
-    /// The stored state, sent to the loop: the engine's view, its containers, then what it keeps beside them.
-    /// None of it wakes anything. The number of the event to follow from: the engine's view says it before the
-    /// lists are read, so nothing between the two is missed.
-    fn load(&self, c: &mut Client) -> Result<Option<u64>, Fault> {
-        let Answer::Engine(engine) = c.call(Op::EngineStatus)? else {
-            return Err(Fault::new(
-                doze_containers_client::ErrorCode::Internal,
-                "engine.status answered something else",
-            ));
-        };
-        let since = engine.seq;
-        let containers = match c.call(Op::ContainerList)? {
-            Answer::Containers(list) => list,
-            _ => Vec::new(),
-        };
-        let disk = match c.call(Op::DiskUsage) {
-            Ok(Answer::Disk(d)) => Some(d),
-            _ => None,
-        };
-        let _ = self.tx.send(Msg::Loaded {
-            engine,
-            containers,
-            disk,
-        });
-        let _ = self.tx.send(super::shelf::read(c)?);
-        Ok(since)
     }
 }
 
@@ -175,9 +154,9 @@ fn work(reach: &Reach, asked: &mpsc::Receiver<Cmd>) {
             // The loop hands the terminal over itself.
             Cmd::Shell(_) | Cmd::Status => {}
             // A new connection reads what the engine keeps once more, and follows it from there.
-            Cmd::Reconnect => {
+            Cmd::Reconnect(next) => {
                 client = None;
-                reach.streams();
+                reach.streams(*next);
             }
         }
         if cmd != Cmd::Status {
@@ -260,7 +239,7 @@ impl Engine {
             round: Arc::new(AtomicU64::new(0)),
         };
         let (asks, asked) = mpsc::channel();
-        reach.streams();
+        reach.streams(None);
         let worker = reach.clone();
         std::thread::spawn(move || work(&worker, &asked));
         Engine { asks, reach }

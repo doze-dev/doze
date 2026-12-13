@@ -28,7 +28,7 @@ pub(crate) fn image(
 }
 
 /// Board tui-08's images and tui-09's volumes, with what a clean-up would remove (tui-10).
-pub(crate) fn shelf() -> Msg {
+pub(crate) fn shelf() -> Stock {
     let images = json!([
         image(1, "node:22-alpine", "arm64", 61, 96, 2 * DAY),
         image(2, "postgres:17", "arm64", 438, 0, 2 * DAY),
@@ -52,12 +52,20 @@ pub(crate) fn shelf() -> Msg {
         "dry_run": true, "images": gone, "bytes": 2281u64 << 20,
         "volumes": [{"name": "old_pgdata", "bytes": 614u64 << 20, "last_used_ms": NOW - 23 * DAY}],
     });
-    Msg::Shelf {
+    Stock {
         images: serde_json::from_value(images).unwrap(),
         volumes: serde_json::from_value(volumes).unwrap(),
-        disk: Some(disk()),
+        disk: disk(),
         reclaimable: serde_json::from_value(reclaimable).unwrap(),
     }
+}
+
+/// What the engine keeps beside containers, as a test sets it.
+pub(crate) struct Stock {
+    pub(crate) images: Vec<doze_containers_client::control::ImageView>,
+    pub(crate) volumes: Vec<doze_containers_client::control::VolumeView>,
+    pub(crate) disk: DiskView,
+    pub(crate) reclaimable: doze_containers_client::control::DiskReclaimView,
 }
 
 /// The five containers, each made from its image, the database with its volume.

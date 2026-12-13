@@ -4,10 +4,8 @@
 
 use crate::model::{Filter, Model};
 use crate::msg::{Cmd, Key};
-use doze_containers_client::control::{
-    ContainerView, DiskReclaimView, ImageView, VmPhase, VolumeView,
-};
-use doze_containers_view::pull::Pull;
+use doze_containers_client::control::{ContainerView, DiskReclaimView, VmPhase};
+
 use doze_containers_view::shelf::{self, ImageLine, VolumeLine};
 use doze_containers_view::top::details::Pane;
 use doze_containers_view::top::shelf_view::View;
@@ -37,18 +35,10 @@ pub enum Screen {
     Engine,
 }
 
-/// What the engine keeps beside containers, read once on connecting (`image.list`, `volume.list` and a dry run of
-/// `disk.reclaim`: none wakes anything) and then kept by the engine's events, and where the person is in it.
+/// Where the person is on the screens of what the engine keeps beside containers (the images, the volumes and the
+/// disk; the lists themselves are the shared model's, `doze_containers_view::fold`).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Shelf {
-    /// It has been read at least once.
-    pub read: bool,
-    /// Every image.
-    pub images: Vec<ImageView>,
-    /// Every volume.
-    pub volumes: Vec<VolumeView>,
-    /// What a clean-up with volumes would remove (the engine's dry run; its images alone are one without).
-    pub reclaimable: Option<DiskReclaimView>,
     /// The selected row of the table on screen.
     pub row: usize,
     /// The table's filter.
@@ -99,27 +89,11 @@ pub enum Ask {
     },
 }
 
-/// A pull seen on the `events` stream, whoever started it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Pulling {
-    /// The pull, folded from its events.
-    pub pull: Pull,
-    /// When the image was ready, once it is: the line stays a moment and goes.
-    pub ready_ms: Option<u64>,
-    /// Its layers are listed in place of the table (`p`).
-    pub open: bool,
-}
-
 impl Model {
     /// The images' lines, the filter applied.
     #[must_use]
     pub fn image_lines(&self) -> Vec<ImageLine> {
-        let all = shelf::images(
-            &self.shelf.images,
-            &self.containers,
-            &self.arch,
-            self.now_ms,
-        );
+        let all = shelf::images(&self.images, &self.containers, &self.arch, self.now_ms);
         let want = self.shelf.filter.text.to_lowercase();
         all.into_iter()
             .filter(|i| {
@@ -134,7 +108,7 @@ impl Model {
     #[must_use]
     pub fn volume_lines(&self) -> Vec<VolumeLine> {
         let want = self.shelf.filter.text.to_lowercase();
-        shelf::volumes(&self.shelf.volumes, &self.containers)
+        shelf::volumes(&self.volumes, &self.containers)
             .into_iter()
             .filter(|v| {
                 let hay = format!("{} {}", v.name, v.used_by.join(" "));
@@ -156,7 +130,7 @@ impl Model {
     /// The dry run the disk screen shows: with volumes when `v` asked for them.
     #[must_use]
     pub fn would(&self) -> Option<DiskReclaimView> {
-        let all = self.shelf.reclaimable.as_ref()?;
+        let all = self.reclaimable.as_ref()?;
         Some(if self.shelf.with_volumes {
             all.clone()
         } else {

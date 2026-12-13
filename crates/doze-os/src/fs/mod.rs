@@ -7,8 +7,10 @@ use std::path::Path;
 
 mod shown;
 mod watch;
+mod watch_many;
 pub use shown::{shown, shown_text};
 pub use watch::Watch;
+pub use watch_many::Watches;
 
 #[cfg(unix)]
 mod unix;

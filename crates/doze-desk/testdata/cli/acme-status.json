@@ -5,12 +5,12 @@
   "data": {
     "daemon": { "running": false },
     "services": [
-      { "name": "api", "engine": "process", "group": "app", "state": "asleep", "enabled": true, "endpoint": "127.0.0.1:8080", "domain": "api.acme.doze", "address": "api.acme.doze:8080", "openUrl": "http://api.acme.doze:8080", "conns": 0, "memBytes": 0, "cpuPercent": 0, "dependsOn": ["cache", "db"] },
-      { "name": "web", "engine": "process", "group": "app", "state": "asleep", "enabled": true, "endpoint": "127.0.0.1:3000", "domain": "web.acme.doze", "address": "web.acme.doze:3000", "openUrl": "https://dev.acme.com", "conns": 0, "memBytes": 0, "cpuPercent": 0, "dependsOn": ["api"] },
-      { "name": "worker", "engine": "process", "group": "app", "state": "asleep", "enabled": true, "conns": 0, "memBytes": 0, "cpuPercent": 0 },
+      { "name": "api", "engine": "process", "group": "app", "state": "asleep", "enabled": true, "endpoint": "127.0.0.1:8080", "domain": "api.acme.doze", "address": "api.acme.doze:8080", "openUrl": "http://api.acme.doze:8080", "conns": 0, "memBytes": 0, "cpuPercent": 0, "dependsOn": ["cache", "db"], "run": "go run ./cmd/api", "port": 8080, "needs": ["db", "cache"], "refs": {"cache": "env = …module.cache.url…", "db": "env = …module.db.url…"}, "fixed": [{"port": 8080, "why": "port = 8080"}] },
+      { "name": "web", "engine": "process", "group": "app", "state": "asleep", "enabled": true, "endpoint": "127.0.0.1:3000", "domain": "web.acme.doze", "address": "web.acme.doze:3000", "openUrl": "https://dev.acme.com", "conns": 0, "memBytes": 0, "cpuPercent": 0, "dependsOn": ["api"], "run": "pnpm dev", "port": 3000, "domains": ["dev.acme.com"], "needs": ["api"], "refs": {"api": "env = { API_URL = app.api.url }"}, "fixed": [{"port": 3000, "why": "port = 3000"}] },
+      { "name": "worker", "engine": "process", "group": "app", "state": "asleep", "enabled": true, "conns": 0, "memBytes": 0, "cpuPercent": 0, "run": "go run ./cmd/worker" },
       { "name": "db", "engine": "postgres", "version": "17", "group": "module", "state": "asleep", "enabled": true, "endpoint": "127.0.0.1:5432", "domain": "db.acme.doze", "address": "db.acme.doze:5432", "conns": 0, "memBytes": 0, "cpuPercent": 0 },
       { "name": "cache", "engine": "valkey", "version": "8", "group": "module", "state": "asleep", "enabled": true, "endpoint": "127.0.0.1:6379", "domain": "cache.acme.doze", "address": "cache.acme.doze:6379", "conns": 0, "memBytes": 0, "cpuPercent": 0 },
-      { "name": "migrate", "engine": "process", "group": "task", "state": "asleep", "enabled": true, "conns": 0, "memBytes": 0, "cpuPercent": 0, "dependsOn": ["db"] }
+      { "name": "migrate", "engine": "process", "group": "task", "state": "asleep", "enabled": true, "conns": 0, "memBytes": 0, "cpuPercent": 0, "dependsOn": ["db"], "run": "go run ./cmd/migrate", "needs": ["db"], "refs": {"db": "env = { DATABASE_URL = module.db.url }"} }
     ]
   }
 }

@@ -181,3 +181,28 @@ pub fn domain_label(name: &str) -> String {
         .collect();
     s.trim_matches('-').to_owned()
 }
+
+/// The stack's name as doze.hcl writes it, when it is a plain string (`stack = "shop"`): what a record made before the
+/// first load is named. `None` for no `stack`, one that is an expression, or a file that does not parse.
+pub fn stack_name(src: &str) -> Option<String> {
+    let s = doze_hcl::syntax::Source::new(src);
+    let body = doze_hcl::syntax::parse_body(&s).ok()?;
+    body.get_attribute("stack").and_then(|a| match &a.value {
+        hcl_edit::expr::Expression::String(v) => Some(v.value().clone()),
+        _ => None,
+    })
+}
+
+#[cfg(test)]
+mod stack_name_tests {
+    #[test]
+    fn a_plain_stack_name_is_read() {
+        assert_eq!(
+            super::stack_name("stack = \"shop\"\n").as_deref(),
+            Some("shop")
+        );
+        assert_eq!(super::stack_name("app \"a\" {\n  run = \"x\"\n}\n"), None);
+        assert_eq!(super::stack_name("stack = var.x\n"), None);
+        assert_eq!(super::stack_name("stack = \n"), None);
+    }
+}

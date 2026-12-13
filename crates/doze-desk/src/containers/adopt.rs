@@ -108,7 +108,7 @@ mod tests {
             "{:?}",
             a.rows[1]
         );
-        let version = &day().engine.unwrap().version;
+        let version = &day().known.engine.unwrap().version;
         assert!(
             a.sentence[0]
                 .text

@@ -1,5 +1,5 @@
 //! The checks before Up (Go `serve/preflight.go`, the PreFlight board): a stopped stack's folder and doze.hcl, each
-//! port the starting set declares and who holds it, its domains' setup. Nothing is started to find out. `blocked` says
+//! 127.0.0.1 port the starting set fixes (doze-config's one rule, as `doze --json status` wrote it) and who holds it, its domains' setup. Nothing is started to find out. `blocked` says
 //! something red is in the way and the sheet asks; with nothing red, Up just goes. Before one service of a running
 //! stack wakes, the same for its port ([`instance`]).
 //!
@@ -19,7 +19,7 @@ use doze_display as words;
 
 use super::dialog::and_words;
 use super::starting::{Starting, starting_set};
-use crate::overview::{Decl, Shape, config_error};
+use crate::overview::{Shape, config_error};
 use crate::ports::Holder;
 
 /// What the checks found.
@@ -118,19 +118,6 @@ impl Looked {
             admin: false,
         }
     }
-}
-
-/// The port a declared instance asks for: its own `port`, or for a module the one its module gives it (the address the
-/// CLI says it listens at), as Go's loader fills it in.
-pub fn decl_port(d: &Decl) -> Option<u16> {
-    let own = d.port.and_then(|p| u16::try_from(p).ok());
-    let module = || {
-        (d.kind == "module")
-            .then(|| d.endpoint.rsplit_once(':'))
-            .flatten()
-            .and_then(|(_, p)| p.parse().ok())
-    };
-    own.or_else(module).filter(|p| *p > 0)
 }
 
 /// What a stopped stack's folder is missing: `the folder is gone`, `doze.hcl is gone`.
@@ -240,12 +227,15 @@ fn nothing_or(names: &[&str]) -> String {
     }
 }
 
-/// A check for each declared port in the way; the free ones, to say so.
+/// A check for each fixed port in the way; the free ones, to say so.
 fn ports_checks(p: &mut Preflight, set: &Starting<'_>, dir: &Path, looked: &Looked) -> Vec<u16> {
     let mut free = Vec::new();
     let conf = dir.join("doze.hcl");
-    for d in &set.decls {
-        let Some(port) = decl_port(d) else { continue };
+    for (d, port) in set
+        .decls
+        .iter()
+        .flat_map(|d| d.fixed.iter().map(move |p| (d, *p)))
+    {
         let n = d.name.as_str();
         let without = |w: &mut Vec<Fix>| {
             if !set.needed.contains(n) && set.names.len() > 1 {

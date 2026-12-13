@@ -33,6 +33,19 @@ pub(crate) fn start(
         "update-new" => update("0.3.0", ""),
         "update-none" => update(crate::VERSION.trim_start_matches('v'), ""),
         "update-offline" => update("", "could not reach GitHub to check"),
+        // A development build, though the check read a release: told nothing of it.
+        "update-dev" => Staged {
+            update: Some(doze_desk::settings::update::update_of(
+                "dev",
+                &doze_desk::settings::update::Found {
+                    latest: Some("0.3.0".into()),
+                    ..Default::default()
+                },
+                doze_cli::install::RELEASES,
+                crate::instance::zone(),
+            )),
+            ..Staged::default()
+        },
         "run-sheet" | "run-done" => return Some(run_sheet(root, act == "run-done", window, cx)),
         _ => return None,
     };
@@ -339,7 +352,7 @@ fn update(latest: &str, error: &str) -> Staged {
     let current = "0.2.1".to_owned();
     Staged {
         update: Some(Update {
-            newer: !latest.is_empty() && doze_desk::settings::update::older(&current, latest),
+            newer: doze_module_proto::version::newer(latest, &current),
             latest: latest.into(),
             published: if latest.is_empty() {
                 String::new()

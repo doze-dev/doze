@@ -27,7 +27,7 @@ use x509_cert::time::{Time, Validity};
 
 pub use crate::ca_under::UNDER_CAP;
 
-const ROOT_CRT: &str = "root.crt";
+const ROOT_CRT: &str = crate::ROOT_FILE;
 const ROOT_KEY: &str = "root.key";
 pub(crate) const CERTS: &str = "certs";
 /// Under `certs/`: the leaves of names under a registered one (Go's programs never look there).
@@ -40,7 +40,7 @@ const LEAF_RENEW: Duration = Duration::from_secs(7 * 86_400);
 
 /// The authority's folder under a doze home.
 pub fn ca_dir(home: &Path) -> PathBuf {
-    home.join("ca")
+    home.join(crate::CA_DIR)
 }
 
 /// The root certificate's file in an authority's folder, whether or not it is made yet.

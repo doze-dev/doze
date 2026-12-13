@@ -25,7 +25,7 @@ tty exit 0
 tty stdout:
 | doze preview ({os}/{arch}, module protocol 2)
 tty stderr:
-| ⟨2mdoze 9.9.9 is out (you have dev): valkey sleeps with a snapshot · brew upgrade doze⟨0m
+| ⟨2mdoze 9.9.9 is out (you have 0.2.1): valkey sleeps with a snapshot · brew upgrade doze⟨0m
 
 $ doze version
 exit 0

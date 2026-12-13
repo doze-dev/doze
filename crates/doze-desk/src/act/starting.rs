@@ -27,25 +27,12 @@ pub fn starting_set<'a>(
     chosen: &[String],
 ) -> Starting<'a> {
     let by: HashMap<&str, &Decl> = decls.iter().map(|d| (d.name.as_str(), d)).collect();
-    let keep = |names: &[String]| -> Vec<String> {
-        names
-            .iter()
-            .filter(|n| by.get(n.as_str()).is_some_and(|d| d.enabled))
-            .cloned()
-            .collect()
+    let asked = match action {
+        "up" => chosen,
+        "up-last" => last,
+        _ => &[],
     };
-    let mut roots = match action {
-        "up" => keep(chosen),
-        "up-last" => keep(last),
-        _ => Vec::new(),
-    };
-    if roots.is_empty() {
-        roots = decls
-            .iter()
-            .filter(|d| d.enabled)
-            .map(|d| d.name.clone())
-            .collect();
-    }
+    let roots = doze_projects::start::roots(&nodes(decls), asked);
     let mut out = Starting::default();
     let mut on = BTreeSet::new();
     for r in &roots {
@@ -80,6 +67,18 @@ fn mark<'a>(
     for n in &d.needs {
         mark(by, roots, n, false, on, out);
     }
+}
+
+/// The declared instances as the start set reads them (doze-projects' [`doze_projects::start`], the CLI's rule).
+pub(crate) fn nodes(decls: &[Decl]) -> Vec<doze_projects::start::Node<'_>> {
+    decls
+        .iter()
+        .map(|d| doze_projects::start::Node {
+            name: &d.name,
+            enabled: d.enabled,
+            needs: d.needs.iter().map(String::as_str).collect(),
+        })
+        .collect()
 }
 
 /// One line of the start sheet.
@@ -259,6 +258,31 @@ mod tests {
         assert!(set.needed.contains("api"));
         assert!(!set.needed.contains("worker") && !set.needed.contains("web"));
         assert_eq!(set.deps, s(&["api", "db"]));
+    }
+
+    /// The sheet's set is the CLI's: the same instances `doze up` starts for the same ask.
+    #[test]
+    fn the_set_is_the_clis() {
+        let ds = decls();
+        let s = |v: &[&str]| v.iter().map(|x| (*x).to_owned()).collect::<Vec<_>>();
+        let n = super::nodes(&ds);
+        for asked in [
+            s(&[]),
+            s(&["web"]),
+            s(&["migrate"]),
+            s(&["gone"]),
+            s(&["web", "worker"]),
+        ] {
+            let mut got: Vec<&str> = starting_set(&ds, &[], "up", &asked)
+                .decls
+                .iter()
+                .map(|d| d.name.as_str())
+                .collect();
+            let mut cli = doze_projects::start::start_set(&n, &asked);
+            got.sort_unstable();
+            cli.sort_unstable();
+            assert_eq!(got, cli, "asked {asked:?}");
+        }
     }
 
     #[test]

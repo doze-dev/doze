@@ -12,7 +12,7 @@ use crate::domains::{route_domains, valid_domain, wildcard};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-const FILE: &str = "routes.json";
+const FILE: &str = crate::ROUTES_FILE;
 
 /// Domain to the project folders that declare it.
 type Record = BTreeMap<String, Vec<String>>;

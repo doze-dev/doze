@@ -266,7 +266,7 @@ const DEFAULTS: &str = "defaults {\n  sleep = \"2m\"\n  names = true # DNS names
 /// development build (Go's `dozeversion.Marker`).
 fn marker() -> String {
     let v = VERSION.trim_start_matches('v');
-    if !crate::registry::select::is_doze_version(VERSION) {
+    if !doze_module_proto::version::released(VERSION) {
         return String::new();
     }
     let mm: Vec<&str> = v.split('.').take(2).collect();

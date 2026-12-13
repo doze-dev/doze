@@ -139,7 +139,6 @@ pub(crate) fn items_now(
     m: &Machine,
     now: SystemTime,
 ) -> Vec<Item> {
-    let held = |p: u16| doze_desk::ports::holder(p);
     let mut out = Vec::new();
     for st in stacks {
         let missing = doze_desk::library::missing_files(&st.dir);
@@ -161,7 +160,6 @@ pub(crate) fn items_now(
             missing: &missing,
             changed: changed.as_ref(),
             changed_at: mtime,
-            held: Some(&held),
         };
         out.extend(attention::stack_items(st, &f, now));
     }

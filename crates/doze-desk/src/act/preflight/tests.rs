@@ -1,12 +1,17 @@
 use super::*;
 use crate::overview::Decl;
 
+/// An app: the port it is given is one its doze.hcl fixes (doze-config's rule, as the CLI writes it).
 fn d(name: &str, port: Option<u32>, needs: &[&str]) -> Decl {
     Decl {
         name: name.into(),
         kind: "app".into(),
         enabled: true,
         port,
+        fixed: port
+            .and_then(|p| u16::try_from(p).ok())
+            .into_iter()
+            .collect(),
         needs: needs.iter().map(|s| (*s).to_owned()).collect(),
         ..Decl::default()
     }
@@ -18,14 +23,15 @@ fn acme() -> (tempfile::TempDir, Shape) {
     let mut web = d("web", Some(3000), &["api"]);
     web.domains = vec!["dev.acme.com".into()];
     let shape = Shape {
-        stack: "acme".into(),
         decls: vec![
             d("api", Some(8080), &["db"]),
             web,
             d("worker", None, &[]),
+            // Names on: the database is reached at db.acme.doze:5432, and fixes no 127.0.0.1 port.
             Decl {
                 kind: "module".into(),
                 endpoint: "127.0.0.1:5432".into(),
+                port: Some(5432),
                 ..d("db", None, &[])
             },
         ],
@@ -62,7 +68,7 @@ fn nothing_in_the_way_says_what_starts_and_what_is_free() {
         titles,
         [
             "The folder is there, and doze.hcl loads",
-            "Ports 3000, 5432 and 8080 are free"
+            "Ports 3000 and 8080 are free"
         ]
     );
     assert!(
@@ -106,7 +112,7 @@ fn a_port_held_by_a_stranger_offers_to_stop_it_or_start_without() {
     assert_eq!(warn.title, "dev.acme.com is not set up on this Mac");
     assert_eq!(
         p.checks.last().map(|c| c.title.as_str()),
-        Some("Ports 5432 and 8080 are free")
+        Some("Port 8080 is free")
     );
 }
 
@@ -117,7 +123,7 @@ fn a_needed_service_cannot_be_left_out_and_another_stack_is_never_stopped() {
     let mut h = held(8080, 77, "api");
     (h.doze, h.stack, h.service) = (true, "shop".into(), "api".into());
     looked.held.insert(8080, h);
-    looked.unbindable.insert(5432);
+    looked.unbindable.insert(3000);
     let p = preflight("acme", dir.path(), &shape, &[], ("up-last", &[]), &looked);
     let api = p.checks.iter().find(|c| c.title.contains("8080")).unwrap();
     assert_eq!(api.title, "Port 8080 for api is used by api in shop");
@@ -127,9 +133,9 @@ fn a_needed_service_cannot_be_left_out_and_another_stack_is_never_stopped() {
             .all(|f| !matches!(f.kind, FixKind::Stop(_) | FixKind::Without(_))),
         "web needs api"
     );
-    let db = p.checks.iter().find(|c| c.title.contains("5432")).unwrap();
+    let web = p.checks.iter().find(|c| c.title.contains("3000")).unwrap();
     assert_eq!(
-        db.detail,
+        web.detail,
         "by a process of another user, which doze cannot see or stop"
     );
 }
@@ -213,4 +219,55 @@ fn domains_not_set_up_offer_set_up_only_where_the_app_can_ask() {
     let warn = p.checks.iter().find(|c| c.tone == Tone::Warn).unwrap();
     let fixes: Vec<&str> = warn.fixes.iter().map(|f| f.label.as_str()).collect();
     assert_eq!(fixes, ["Set up (one password)"]);
+}
+
+/// post's mail and market's mailpit (docs/containers/addresses.md): a container's port reached at its name is not one
+/// its stack fixes, so whoever holds 127.0.0.1 at it is no reason to stop Up; with `host_port` it is.
+#[test]
+fn only_a_fixed_port_is_looked_at() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("doze.hcl"), "stack = \"post\"\n").unwrap();
+    let mail = |fixed: &[u16]| Shape {
+        decls: vec![Decl {
+            name: "mail".into(),
+            kind: "container".into(),
+            enabled: true,
+            port: Some(8025),
+            fixed: fixed.to_vec(),
+            ..Decl::default()
+        }],
+        ..Shape::default()
+    };
+    let mut looked = Looked::default();
+    let mut h = held(8025, 501, "mailpit");
+    (h.doze, h.stack, h.service) = (true, "market".into(), "mailpit".into());
+    looked.held.insert(8025, h);
+    looked.unbindable.insert(8025);
+    let cases: [(&str, &[u16], bool, &[&str]); 2] = [
+        (
+            "reached by its name",
+            &[],
+            false,
+            &["The folder is there, and doze.hcl loads"],
+        ),
+        (
+            "host_port = 8025",
+            &[8025],
+            true,
+            &[
+                "The folder is there, and doze.hcl loads",
+                "Port 8025 for mail is used by mailpit in market",
+            ],
+        ),
+    ];
+    for (case, fixed, blocked, want) in cases {
+        let shape = mail(fixed);
+        for _ in 0..2 {
+            let p = preflight("post", dir.path(), &shape, &[], ("up-last", &[]), &looked);
+            let titles: Vec<&str> = p.checks.iter().map(|c| c.title.as_str()).collect();
+            assert_eq!((p.blocked, titles.as_slice()), (blocked, want), "{case}");
+            let one = preflight_instance("mail", false, false, dir.path(), &shape, &looked);
+            assert_eq!(one.blocked, blocked, "{case}: waking mail alone");
+        }
+    }
 }

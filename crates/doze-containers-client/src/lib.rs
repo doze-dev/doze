@@ -6,6 +6,7 @@
 //! - [`Client`] (Unix): one blocking connection; the hello and its protocol check ([`ConnectError`]), unary
 //!   requests, streams (`events {since}`, `stats`, a pull), and the byte streams that tickets stand for.
 //! - [`files`]: a container's files as a person browses them, and how their refusals are told apart.
+//! - [`follow`]: following the engine without a gap, and resuming on a new connection (`Client::follow`).
 //! - [`daemon_runs`]: whether the engine's daemon runs, asked without starting it.
 //! - [`dirs`]: where the engine keeps things under Doze's home, computed the same way on both sides.
 //!
@@ -15,6 +16,7 @@
 pub mod dirs;
 mod error;
 pub mod files;
+pub mod follow;
 pub mod front_door;
 pub mod launchd;
 mod running;

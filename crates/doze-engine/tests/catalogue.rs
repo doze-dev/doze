@@ -171,15 +171,32 @@ async fn a_hanging_stop_step_is_cut_at_ten_seconds_and_the_patience_is_ten_secon
         took.push(r.unwrap());
     }
     // Each step's own time is in the failure message, so a slow stop says which part was slow.
-    let steps: Vec<String> = drain(&mut rx)
-        .into_iter()
+    let events = drain(&mut rx);
+    let steps: Vec<&str> = events
+        .iter()
         .filter(|ev| ev.kind == Kind::Step)
-        .map(|ev| ev.detail)
+        .map(|ev| ev.detail.as_str())
         .collect();
+    // The journal says when a process outlasted its signal's grace and was killed ("killed: …" on its sleep).
+    let killed = |name: &str| {
+        events.iter().any(|ev| {
+            ev.kind == Kind::Sleep && ev.instance == name && ev.detail.starts_with("killed")
+        })
+    };
     for (name, took) in took {
+        // 10 s, then a prompt exit on the signal. On a loaded machine the helper may not answer SIGTERM within its
+        // grace and is killed, which the journal says: then the bound is the designed worst case, 10 s (the step, or
+        // the patience) + 2 s (a cut step's tree reaped) + 1 s (its output drained) + the grace (gates 2026-12-13:
+        // 20.03 s). A patience wrongly added after a cut step kills nothing, so it still fails the prompt bound.
+        let most = if killed(name) {
+            Duration::from_secs(13) + doze_engine::exec::STOP_GRACE + Duration::from_secs(1)
+        } else {
+            Duration::from_secs(16)
+        };
         assert!(
-            took >= Duration::from_secs(10) && took < Duration::from_secs(16),
-            "{name}: 10 s, then a prompt exit on the signal: {took:?}; steps: {steps:?}"
+            took >= Duration::from_secs(10) && took < most,
+            "{name}: 10 s, then the signal: {took:?} (killed: {}); steps: {steps:?}",
+            killed(name)
         );
     }
     assert_eq!(lines(&d.file("asked")), 1);

@@ -410,6 +410,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "doze-config"
+version = "0.0.0"
+dependencies = [
+ "doze-engine",
+ "doze-hcl",
+ "doze-module-proto",
+ "hcl-edit",
+ "hex",
+ "sha2",
+]
+
+[[package]]
 name = "doze-containers-cli"
 version = "0.0.0"
 dependencies = [
@@ -486,6 +498,7 @@ name = "doze-desk"
 version = "0.0.0"
 dependencies = [
  "async-channel",
+ "doze-config",
  "doze-containers-cli",
  "doze-containers-client",
  "doze-containers-tui",
@@ -517,6 +530,25 @@ name = "doze-display"
 version = "0.0.0"
 
 [[package]]
+name = "doze-engine"
+version = "0.0.0"
+dependencies = [
+ "doze-journal",
+ "doze-logstore",
+ "doze-module-host",
+ "doze-module-proto",
+ "doze-os",
+ "hex",
+ "regex-lite",
+ "serde",
+ "serde_json",
+ "sha2",
+ "time",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "doze-hcl"
 version = "0.0.0"
 dependencies = [
@@ -529,10 +561,37 @@ dependencies = [
 ]
 
 [[package]]
+name = "doze-journal"
+version = "0.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "time",
+ "tokio",
+]
+
+[[package]]
+name = "doze-logstore"
+version = "0.0.0"
+dependencies = [
+ "tokio",
+]
+
+[[package]]
 name = "doze-map"
 version = "0.0.0"
 dependencies = [
  "rstar",
+]
+
+[[package]]
+name = "doze-module-host"
+version = "0.0.0"
+dependencies = [
+ "doze-module-proto",
+ "doze-os",
+ "minicbor",
+ "tokio",
 ]
 
 [[package]]
@@ -1392,6 +1451,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "regex-lite"
+version = "0.1.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cab834c73d247e67f4fae452806d17d3c7501756d98c8808d7c9c7aa7d18f973"
+
+[[package]]
 name = "regex-syntax"
 version = "0.8.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1855,6 +1920,34 @@ dependencies = [
  "rustls",
  "tokio",
 ]
+
+[[package]]
+name = "tracing"
+version = "0.1.44"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "63e71662fa4b2a2c3a26f570f037eb95bb1f85397f3cd8076caed2f026a6d100"
+dependencies = [
+ "pin-project-lite",
+ "tracing-attributes",
+ "tracing-core",
+]
+
+[[package]]
+name = "tracing-attributes"
+version = "0.1.32"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a1bf18edb3c3149ac77584ae2b04ad490ff938f9acf35a61296cf105509fef64"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.9",
+]
+
+[[package]]
+name = "tracing-core"
+version = "0.1.37"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "35ce68ad442924d0ecb5b35745e9f6c4acff2825ebb76cfccafacef9eed5315f"
 
 [[package]]
 name = "try-lock"

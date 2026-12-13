@@ -97,6 +97,15 @@ fn wire_instance() -> wire::InstanceView {
         healthy: Some(true),
         checks: Vec::new(),
         container: String::new(),
+        held_by: Some(wire::HeldByView {
+            address: "127.0.0.1:8080".into(),
+            port: 8080,
+            own: false,
+            stack: "post".into(),
+            service: "mail".into(),
+            pid: 0,
+            command: String::new(),
+        }),
     }
 }
 
@@ -150,6 +159,15 @@ fn an_instance_carries_every_field_the_words_read() {
         restart_count: 3,
         restart_max: 5,
         next_restart: Some(t(4)),
+        held_by: Some(words::HeldBy {
+            address: "127.0.0.1:8080".into(),
+            port: 8080,
+            own: false,
+            stack: "post".into(),
+            service: "mail".into(),
+            pid: 0,
+            command: String::new(),
+        }),
     };
     assert_eq!(convert::instance(&wire_instance()), want);
 }

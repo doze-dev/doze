@@ -1,10 +1,11 @@
 //! Everything the screen is drawn from. Plain data: the engine's views as they last came, and what the person
 //! has chosen (the row, the filter, the order).
 
-use crate::screens::{Ask, Pulling, Screen, Shelf};
+use crate::screens::{Ask, Screen, Shelf};
 use doze_containers_client::control::{
-    ContainerPhase, ContainerStatsView, ContainerView, DiskView, EngineView, VmPhase, WakeView,
+    ContainerPhase, ContainerStatsView, ContainerView, VmPhase, WakeView,
 };
+use doze_containers_view::fold::EngineModel;
 use doze_containers_view::top::{self, Group, Sort, Table};
 use doze_containers_view::{Invocation, Os};
 
@@ -64,18 +65,13 @@ pub struct Model {
     pub now_ms: u64,
     /// Whether the engine answers.
     pub link: Link,
-    /// The engine, once it has answered.
-    pub engine: Option<EngineView>,
-    /// Every container it holds.
-    pub containers: Vec<ContainerView>,
+    /// What the engine said, folded: the same model the app's hub keeps (`doze_containers_view::fold`), read
+    /// through this as if its own fields (`engine`, `containers`, `disk`, `images`, `notices`, `pull`, …).
+    pub known: EngineModel,
     /// The last sample of each running one.
     pub stats: Vec<ContainerStatsView>,
-    /// What it holds on disk.
-    pub disk: Option<DiskView>,
     /// The last wake seen, while it is fresh.
     pub woke: Option<Woke>,
-    /// Since when the engine has been waking (the ring turns from here).
-    pub waking_since_ms: Option<u64>,
     /// The wake in flight has had its step told by an event: the stream says the steps, so nothing asks.
     pub steps_by_event: bool,
     /// When `engine.status` was last asked for the step.
@@ -95,14 +91,14 @@ pub struct Model {
     pub why: Option<(String, Vec<String>)>,
     /// The screen the person is on.
     pub screen: Screen,
-    /// The images, the volumes and what a clean-up would remove, as last read.
+    /// Where the person is on the images, volumes and disk screens.
     pub shelf: Shelf,
     /// The `:` line, while it is typed.
     pub go_to: Option<String>,
     /// The question on screen, until it is answered.
     pub ask: Option<Ask>,
-    /// A pull seen on the stream.
-    pub pull: Option<Pulling>,
+    /// The layers of the pull on its way are listed in place of the table (`p`).
+    pub pull_open: bool,
     /// What the engine held when the clean-up in flight was asked for.
     pub cleaning_from: Option<u64>,
     /// The containers asked to stop and not yet said to have, by id: their rows say so, in place.
@@ -115,6 +111,19 @@ pub struct Model {
     pub refused: Option<(String, u64)>,
     /// The person asked to leave.
     pub quit: bool,
+}
+
+impl std::ops::Deref for Model {
+    type Target = EngineModel;
+    fn deref(&self) -> &EngineModel {
+        &self.known
+    }
+}
+
+impl std::ops::DerefMut for Model {
+    fn deref_mut(&mut self) -> &mut EngineModel {
+        &mut self.known
+    }
 }
 
 impl Model {
@@ -130,12 +139,9 @@ impl Model {
             color,
             now_ms,
             link: Link::Up,
-            engine: None,
-            containers: Vec::new(),
+            known: EngineModel::default(),
             stats: Vec::new(),
-            disk: None,
             woke: None,
-            waking_since_ms: None,
             steps_by_event: false,
             asked_ms: 0,
             selected: None,
@@ -148,7 +154,7 @@ impl Model {
             shelf: Shelf::default(),
             go_to: None,
             ask: None,
-            pull: None,
+            pull_open: false,
             cleaning_from: None,
             stopping: Vec::new(),
             sheet: false,
@@ -180,6 +186,12 @@ impl Model {
             .into_iter()
             .flat_map(|g| g.rows.into_iter().map(|r| r.id))
             .collect()
+    }
+
+    /// The pull the header says: one on its way, or one whose image was ready a moment ago.
+    #[must_use]
+    pub fn pulling(&self) -> Option<&doze_containers_view::fold::Pulling> {
+        self.pull_shown(self.now_ms, top::WOKE_SHOWN_MS)
     }
 
     /// The selected container.
@@ -217,7 +229,7 @@ impl Model {
         self.woke.is_some()
             || self.refused.is_some()
             || self.said.is_some()
-            || self.pull.as_ref().is_some_and(|p| p.ready_ms.is_some())
+            || self.pulling().is_some_and(|p| p.ready_ms.is_some())
             || engine.is_some_and(|e| {
                 young(e.since_ms)
                     || (e.vm == VmPhase::Awake && e.running == 0 && e.sleeps_at_ms.is_some())

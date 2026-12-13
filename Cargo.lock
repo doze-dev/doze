@@ -1838,6 +1838,7 @@ dependencies = [
  "ratatui-crossterm",
  "rustix",
  "serde_json",
+ "signal-hook 0.3.18",
 ]
 
 [[package]]
@@ -1906,6 +1907,7 @@ name = "doze-desk"
 version = "0.0.0"
 dependencies = [
  "async-channel",
+ "doze-config",
  "doze-containers-cli",
  "doze-containers-client",
  "doze-containers-tui",

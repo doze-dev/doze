@@ -34,10 +34,18 @@ json:
 |         "enabled": true,
 |         "endpoint": "127.0.0.1:8080",
 |         "engine": "process",
+|         "fixed": [
+|           {
+|             "port": 8080,
+|             "why": "port = 8080"
+|           }
+|         ],
 |         "group": "app",
 |         "memBytes": 0,
 |         "name": "api",
 |         "openUrl": "http://127.0.0.1:8080",
+|         "port": 8080,
+|         "run": "api",
 |         "state": "reaped",
 |         "version": "builtin",
 |         "word": "asleep"
@@ -49,10 +57,17 @@ json:
 |         "enabled": true,
 |         "endpoint": "127.0.0.1:7701",
 |         "engine": "containers",
+|         "fixed": [
+|           {
+|             "port": 7701,
+|             "why": "host_port = 7701"
+|           }
+|         ],
 |         "group": "container",
 |         "memBytes": 0,
 |         "name": "search",
 |         "openUrl": "http://127.0.0.1:7701",
+|         "port": 7701,
 |         "state": "reaped",
 |         "word": "asleep"
 |       }

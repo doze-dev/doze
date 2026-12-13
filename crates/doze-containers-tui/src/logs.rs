@@ -105,11 +105,7 @@ pub(crate) fn read(m: &Model, id: &str) -> Cmd {
 /// On a container's details: when it failed, its last lines are read once for why it stopped ([`Cmd::Why`]).
 pub(crate) fn why(m: &mut Model, cmds: &mut Vec<Cmd>) {
     let Some(c) = m.detailed() else { return };
-    let notices = m
-        .engine
-        .as_ref()
-        .map(|e| e.needs_you.as_slice())
-        .unwrap_or_default();
+    let notices = &m.notices;
     if !doze_containers_view::why::failed(c, notices) {
         return;
     }
@@ -153,7 +149,7 @@ pub(crate) fn on_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
         }
         Key::Char('w') => logs.wrapped = !logs.wrapped,
         Key::Char('s') => {
-            let name = m.containers.iter().find(|c| c.id == logs.id);
+            let name = m.known.containers.iter().find(|c| c.id == logs.id);
             let of = if logs.id == ENGINE {
                 "engine"
             } else {
