@@ -50,6 +50,9 @@ pub struct StackView {
     /// This app has an action in flight on the stack (up, down, restart, a wake that starts it; [`crate::Hub::set_acting`]):
     /// its daemon starting or exiting under it is the action's own doing, not a daemon that stopped answering.
     pub acting: bool,
+    /// The doze its daemon runs, as the daemon said in its hello on the last connect (an empty version: a daemon that
+    /// predates saying it). `None` until a connect has said, and for a stopped stack.
+    pub daemon: Option<doze_control::Build>,
 }
 
 impl StackView {
@@ -74,6 +77,7 @@ impl StackView {
             last_set: Vec::new(),
             since: None,
             acting: false,
+            daemon: None,
         }
     }
 

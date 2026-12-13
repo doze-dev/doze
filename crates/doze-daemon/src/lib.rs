@@ -112,6 +112,8 @@ pub struct StackInfo {
     pub dir: String,
     /// When the config was loaded.
     pub loaded: Option<std::time::SystemTime>,
+    /// The doze this daemon runs, said in every hello.
+    pub build: doze_control::Build,
 }
 
 /// One stack's daemon: the engine, what the config says about each instance, and the socket.

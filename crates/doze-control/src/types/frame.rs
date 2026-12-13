@@ -16,6 +16,23 @@ pub struct Hello {
     /// Who is connecting (`cli`, `dash`, `app`), for the daemon's log.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub client: String,
+    /// The doze the daemon runs, in its answer: compiled in, so a daemon left running by an older build says so even
+    /// after the program file was replaced in place. `None` from a daemon that predates the field, and from clients.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub doze: Option<Build>,
+}
+
+/// Which doze a program is: what `doze --json version` says, and what a daemon says in its hello.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Build {
+    /// `v0.2.0`, or `dev` for a development build.
+    pub version: String,
+    /// The module protocol major it speaks (0: it did not say).
+    pub protocol: u16,
+    /// The commit it was built from, when the build said.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub commit: String,
 }
 
 /// One message from the daemon (Go `Frame`). A unary request gets one frame with a response; a stream gets a

@@ -16,7 +16,7 @@ fn main() {
         Some(doze_daemon::ctl::ARG) => {
             let rest: Vec<String> = args.get(2..).unwrap_or_default().to_vec();
             std::process::exit(
-                match doze_daemon::entry::main(&rest, doze_cli::ctx::VERSION) {
+                match doze_daemon::entry::main(&rest, &doze_cli::ctx::build()) {
                     std::process::ExitCode::SUCCESS => 0,
                     _ => 1,
                 },

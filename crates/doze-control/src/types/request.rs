@@ -102,6 +102,7 @@ impl Request {
             hello: Some(Hello {
                 proto: PROTO_VERSION,
                 client: client.to_owned(),
+                doze: None,
             }),
             ..Request::default()
         }

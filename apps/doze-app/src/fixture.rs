@@ -90,7 +90,14 @@ impl Fixture {
                 lines: 0,
             });
         }
-        let script = script_for(name, synth, &work)?;
+        let mut script = script_for(name, synth, &work)?;
+        // The daemon says it runs the app's own doze, or (`NAME-older`) one left running by an older release.
+        let older = name.ends_with("-older").then(|| doze_control::Build {
+            version: "v0.1.0".into(),
+            protocol: 1,
+            commit: String::new(),
+        });
+        script.build = Some(older.unwrap_or_else(doze_cli::ctx::build));
         seed::seed_stopped(&home, &work)?;
         seed_doze(&home)?;
         let key = StackKey::new(home.join("projects").join(format!("{name}-fixture")));
@@ -252,10 +259,12 @@ impl Drop for Fixture {
 
 /// acme: its folder in `work` with its doze.hcl (and what `doze --json status` says of it), and in `home` the project
 /// record that says it was up three days ago with api, web and db (Go devserve's `seedStopped`).
-/// The script a name plays: `NAME-stale` (a daemon gone quiet, Go's `stale`) and `NAME-asleep` (app-04) play NAME's.
+/// The script a name plays: `NAME-stale` (a daemon gone quiet, Go's `stale`), `NAME-asleep` (app-04) and `NAME-older` (a
+/// daemon an older doze left running) play NAME's.
 fn script_name(name: &str) -> &str {
     name.strip_suffix("-stale")
         .or_else(|| name.strip_suffix("-asleep"))
+        .or_else(|| name.strip_suffix("-older"))
         .unwrap_or(name)
 }
 

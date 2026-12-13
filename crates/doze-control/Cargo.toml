@@ -25,6 +25,8 @@ base64ct = { version = "1", features = ["alloc"] }
 # the wire types as its inputs (`words`). Pure and std-only.
 doze-display = { path = "../doze-display" }
 doze-os = { path = "../doze-os" }
+# The one order of doze versions (`skew`: is a daemon older than this doze). Already beside it in every user.
+doze-module-proto = { path = "../doze-module-proto" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 thiserror = "2"

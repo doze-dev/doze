@@ -28,10 +28,40 @@ fn hello_then_status() {
         first.hello,
         Some(Hello {
             proto: 2,
-            client: "app".into()
+            client: "app".into(),
+            doze: None
         })
     );
     assert!(d.client().available());
+}
+
+/// The daemon says which doze it runs in its hello, and an older daemon that says nothing reads as `None`: the field
+/// the app's banner and `doze status` both judge.
+#[test]
+fn the_hello_says_which_doze_the_daemon_runs() {
+    let Some(old) = start("shop") else { return };
+    assert_eq!(old.client().dial().unwrap().daemon(), None);
+    let build = Build {
+        version: "v0.2.0".into(),
+        protocol: 2,
+        commit: "abc".into(),
+    };
+    let mut s = script("shop");
+    s.build = Some(build.clone());
+    let Some(d) = start_with("shop-build", s) else {
+        return;
+    };
+    let conn = d.client().dial().unwrap();
+    assert_eq!(conn.daemon(), Some(&build));
+    let own = Build {
+        version: "v0.3.0".into(),
+        ..build
+    };
+    let sk = skew::daemon_skew(conn.daemon(), &own, "this doze's").unwrap();
+    assert_eq!(
+        sk.text,
+        "This stack's daemon runs doze v0.2.0, older than this doze's v0.3.0"
+    );
 }
 
 #[test]

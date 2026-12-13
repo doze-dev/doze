@@ -104,7 +104,9 @@ fn start_daemon(sb: &Sandbox, name: &str) -> FixtureDaemon {
     let text = std::fs::read_to_string(&script)
         .unwrap()
         .replace("{sandbox}", &sb.root.display().to_string());
-    let script = Script::parse(name, &text).unwrap();
+    let mut script = Script::parse(name, &text).unwrap();
+    // The daemon runs this doze unless the script says another (`{"build":…}`): the "older doze" line is the exception.
+    script.build.get_or_insert_with(doze_cli::ctx::build);
     let sock = StackKey::for_config(&sb.home(), &sb.project().join("doze.hcl")).socket();
     std::fs::create_dir_all(sock.parent().unwrap()).unwrap();
     FixtureDaemon::start(&sock, script).unwrap()

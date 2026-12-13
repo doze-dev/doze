@@ -36,6 +36,8 @@ pub enum Entry {
     Fail(Fail),
     VerbDelayMs(u64),
     Answer(Answer),
+    /// The doze the daemon says it runs in its hello.
+    Build(crate::Build),
 }
 
 /// A canned answer to one block request (the Rust daemon's `value` and `children`, and an `admin` form): for `op` on
@@ -90,6 +92,8 @@ pub struct Script {
     pub verb_delay: Duration,
     /// Canned answers to block requests, the first that fits wins.
     pub answers: Vec<Answer>,
+    /// The doze the daemon says it runs in its hello (`None`: a daemon that predates the field).
+    pub build: Option<crate::Build>,
 }
 
 /// A script line that could not be read.
@@ -143,6 +147,7 @@ impl Script {
             Entry::Fail(f) => self.fail.push(f),
             Entry::VerbDelayMs(ms) => self.verb_delay = Duration::from_millis(ms),
             Entry::Answer(a) => self.answers.push(a),
+            Entry::Build(b) => self.build = Some(b),
         }
     }
 
@@ -159,6 +164,7 @@ impl Script {
             Entry::VerbDelayMs(u64::try_from(self.verb_delay.as_millis()).unwrap_or(u64::MAX))
         }));
         entries.extend(self.answers.iter().cloned().map(Entry::Answer));
+        entries.extend(self.build.clone().map(Entry::Build));
         entries.extend(self.steps.iter().map(|s| match s {
             Step::Frame(f) => Entry::Frame(f.clone()),
             Step::Wait(d) => Entry::WaitMs(u64::try_from(d.as_millis()).unwrap_or(u64::MAX)),

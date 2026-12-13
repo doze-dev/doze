@@ -7,7 +7,7 @@ use crate::convert;
 use crate::events;
 use crate::ring::LogRing;
 use crate::view::StackView;
-use doze_control::{ConsoleFrame, FollowEvent, Frame, InstanceView, Snapshot, Topic};
+use doze_control::{Build, ConsoleFrame, FollowEvent, Frame, InstanceView, Snapshot, Topic};
 use doze_projects::StackKey;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -41,9 +41,16 @@ impl StackState {
 
     /// What the daemon said the stack is, after each connect: its name, folder, idle time and when it read
     /// doze.hcl. The instances come from the subscription's own snapshot, which follows it.
-    pub(crate) fn snapshot(&mut self, s: &Snapshot) -> Parts {
+    pub(crate) fn snapshot(&mut self, s: &Snapshot, daemon: Option<&Build>) -> Parts {
         let v = &mut self.view;
-        let before = (v.name.clone(), v.dir.clone(), v.idle_timeout, v.loaded);
+        let before = (
+            v.name.clone(),
+            v.dir.clone(),
+            v.idle_timeout,
+            v.loaded,
+            v.daemon.clone(),
+        );
+        v.daemon = Some(daemon.cloned().unwrap_or_default());
         v.name.clone_from(&s.stack);
         v.dir.clone_from(&s.dir);
         v.idle_timeout = s.idle_timeout.to_std();
@@ -53,7 +60,15 @@ impl StackState {
             Some(l) if l < self.first_seen => l,
             _ => self.first_seen,
         });
-        if before == (v.name.clone(), v.dir.clone(), v.idle_timeout, v.loaded) {
+        if before
+            == (
+                v.name.clone(),
+                v.dir.clone(),
+                v.idle_timeout,
+                v.loaded,
+                v.daemon.clone(),
+            )
+        {
             Parts::NONE
         } else {
             Parts::META
