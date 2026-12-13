@@ -121,6 +121,10 @@ pub struct Row {
     pub needs: Vec<String>,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub run: String,
+    /// A container asked to start, stop or restart, until the engine says it has (`stopping…`): said in place of
+    /// the state word (`containers::pending`).
+    #[serde(skip_serializing_if = "str::is_empty")]
+    pub doing: &'static str,
 }
 
 #[allow(clippy::trivially_copy_pass_by_ref)] // WHY: serde's skip_serializing_if passes a reference

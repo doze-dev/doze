@@ -21,6 +21,8 @@ impl ContainersView {
         cx.subscribe(&i, |v: &mut ContainersView, input, ev: &InputEvent, cx| {
             if matches!(ev, InputEvent::Change) {
                 v.query = input.read(cx).value().to_string();
+                // A filter changes the list's length: a fold's floor would leave blank room under it.
+                v.fold_floor = None;
                 v.refresh(cx);
             }
         })

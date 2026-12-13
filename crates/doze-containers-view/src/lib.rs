@@ -27,6 +27,7 @@
 pub mod activation;
 pub mod address;
 pub mod commands;
+pub mod compose;
 pub mod container;
 pub mod context;
 pub mod default;

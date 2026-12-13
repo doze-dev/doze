@@ -76,26 +76,11 @@ impl Root {
             self.containers.update(cx, |c, cx| c.clean(cx));
             return;
         }
-        // A doze stack's Sleep and Wake are its stack's daemon's to do.
-        if crate::containers::routed::to_stack(&self.hub, ask, target, cx) {
-            return;
-        }
-        let (hub, target) = (self.hub.clone(), target.to_owned());
-        let asked = cx
-            .background_executor()
-            .spawn(async move { hub.engine_ask(ask, &target, false) });
-        let (acts, tab) = (self.acts.clone(), self.containers.clone());
-        cx.spawn(async move |_, cx| match asked.await {
-            Err(why) => {
-                acts.update(cx, |a, cx| a.say(why, true, cx));
-            }
-            // A container started from the app: the default-Docker question's moment, once (storyboard app-14).
-            Ok(()) if ask == Ask::Start => {
-                tab.update(cx, |c, cx| c.offer_default_once(cx));
-            }
-            Ok(()) => {}
-        })
-        .detach();
+        // The tab asks it, so that a Start or a Stop from ⌘K or Needs you says so on its row and page as a switch's
+        // does; a doze stack's Sleep and Wake go to its stack's daemon from there (`routed`).
+        let target = target.to_owned();
+        self.containers
+            .update(cx, |c, cx| c.ask(ask, &target, false, cx));
     }
 }
 

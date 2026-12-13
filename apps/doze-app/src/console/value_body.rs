@@ -161,21 +161,8 @@ impl Draw<'_> {
     }
 }
 
-/// A container's chevron, turning a quarter as it opens (120 ms; still when motion is reduced).
-pub(super) fn chevron(t: &Tokens, id: &str, open: bool) -> AnyElement {
-    let (turn, moving) = crate::motion::slide(&format!("{id}/turn"), if open { 0.25 } else { 0. });
-    div()
-        .flex()
-        .child(crate::motion::tick(moving))
-        .child(
-            gpui::svg()
-                .path("icons/chevron.svg")
-                .size(px(10.))
-                .text_color(t.dim)
-                .with_transformation(gpui::Transformation::rotate(gpui::percentage(turn))),
-        )
-        .into_any_element()
-}
+/// The chevron the console's folds share with the Containers list's groups.
+pub(super) use crate::widgets::chevron;
 
 /// One JSON line in colour: the key bright, strings, figures and words each their own hue, the marks dim.
 fn json_line(t: &Tokens, l: &JsonLine, folded: bool, close: Option<&JsonLine>) -> StyledText {

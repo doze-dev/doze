@@ -48,6 +48,15 @@ fn verb(t: &Tokens, v: Verb, name: &str, cx: &mut Context<ContainersView>) -> An
         .into_any_element()
 }
 
+/// What the container is doing since a button was pressed (`Stopping…`), with its spinner: pressed again, nothing.
+fn doing(t: &Tokens, b: doze_desk::act::Busy) -> AnyElement {
+    let spin = crate::widgets::spinner("ct-doing-spin", 12., t.cool);
+    btn_led(t, "ct-doing", (Some(spin), b.label()), "", Btn::Quiet, None)
+        .debug_selector(|| "ct-doing".to_owned())
+        .cursor_default()
+        .into_any_element()
+}
+
 /// The way back: `Containers › its group › it`. Containers is the whole list; the group is the list filtered to it
 /// (the list's own Filter, typed for the person), the container still selected.
 fn crumbs(t: &Tokens, p: &ContainerPage, cx: &mut Context<ContainersView>) -> gpui::Div {
@@ -153,7 +162,11 @@ pub(super) fn page(
     let mut right: Vec<AnyElement> =
         vec![pill(t, dot_tone(t, p.dot), s(&p.pill)).into_any_element()];
     right.push(div().flex_1().into_any_element());
-    right.extend(p.page.verbs.iter().map(|b| verb(t, *b, &name, cx)));
+    match p.busy {
+        // Under way: the head's buttons give way to what it is doing, until the engine says it is done.
+        Some(b) => right.push(doing(t, b)),
+        None => right.extend(p.page.verbs.iter().map(|b| verb(t, *b, &name, cx))),
+    }
     let head = div()
         .flex()
         .items_center()

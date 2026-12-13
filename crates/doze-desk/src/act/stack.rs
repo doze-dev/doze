@@ -48,6 +48,26 @@ impl Busy {
         }
     }
 
+    /// `starting…`: what a row's state word says while it is under way.
+    pub fn doing(self) -> &'static str {
+        match self {
+            Busy::Starting => "starting…",
+            Busy::Stopping => "stopping…",
+            Busy::Restarting => "restarting…",
+            Busy::Removing => "removing…",
+        }
+    }
+
+    /// `Starting…`: what a button says while it is under way.
+    pub fn label(self) -> &'static str {
+        match self {
+            Busy::Starting => "Starting…",
+            Busy::Stopping => "Stopping…",
+            Busy::Restarting => "Restarting…",
+            Busy::Removing => "Removing…",
+        }
+    }
+
     /// The banner's second line.
     pub fn detail(self) -> &'static str {
         match self {

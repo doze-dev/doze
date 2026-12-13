@@ -12,10 +12,16 @@ use crate::overview::tiles::{row_dot, word_tone};
 use crate::theme::{Tokens, ty};
 use crate::widgets::{Mono as _, switch};
 
-/// The state word in its tone, and why: wide enough for the longest the view says with its figure whole
+/// The state word in its tone, and why (or, while an ask is under way, what it is doing, in the cool tone and
+/// alone): wide enough for the longest the view says with its figure whole
 /// (`awake · woken by a connection · 702 ms`, moves-01); the image's column gives way.
 fn state(t: &Tokens, r: &Row) -> gpui::Div {
-    let why = if r.because.is_empty() {
+    let (word, tone) = if r.doing.is_empty() {
+        (r.look.word, word_tone(t, r))
+    } else {
+        (r.doing, t.cool)
+    };
+    let why = if r.because.is_empty() || !r.doing.is_empty() {
         String::new()
     } else {
         format!(" · {}", r.because)
@@ -32,8 +38,8 @@ fn state(t: &Tokens, r: &Row) -> gpui::Div {
             div()
                 .flex_none()
                 .font_weight(ty::SEMIBOLD)
-                .text_color(word_tone(t, r))
-                .child(r.look.word),
+                .text_color(tone)
+                .child(word),
         )
         .child(
             div()
@@ -173,21 +179,36 @@ fn row(
         let (e, name) = (e.clone(), name.clone());
         Box::new(move |_, _, cx| e.update(cx, |v, cx| v.open(&name, PageTab::Overview, cx)))
     };
+    // Under way: a spinner where the switch is, the switch's size, so nothing beside it moves; a press asks nothing.
+    let turning = v.acts.busy(&name).is_some();
     let flip = div()
         .id(SharedString::from(format!("ct-sw-{name}")))
         .w(px(SWITCH_W))
+        .h(px(18.))
         .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
         .on_click(move |_, _, cx| {
             cx.stop_propagation();
             e.update(cx, |v, cx| v.ask(ask, &name, false, cx));
         })
-        .child(switch(
-            t,
-            &format!("containers/{}", r.name),
-            r.on,
-            false,
-            false,
-        ));
+        .when(turning, |d| {
+            d.child(crate::widgets::spinner(
+                SharedString::from(format!("ct-spin-{}", r.name)),
+                14.,
+                t.cool,
+            ))
+        })
+        .when(!turning, |d| {
+            d.child(switch(
+                t,
+                &format!("containers/{}", r.name),
+                r.on,
+                false,
+                false,
+            ))
+        });
     let created = div()
         .w(px(CREATED_W))
         .flex_none()
@@ -249,6 +270,12 @@ fn group(
     addr_w: f32,
     cx: &mut Context<ContainersView>,
 ) -> gpui::Div {
+    let open = !v.folded.contains(&g.key);
+    let rows: Vec<AnyElement> = if open {
+        g.rows.iter().map(|r| row(t, v, r, addr_w, cx)).collect()
+    } else {
+        Vec::new()
+    };
     div()
         .flex()
         .flex_col()
@@ -257,28 +284,8 @@ fn group(
         .border_1()
         .border_color(t.line)
         .bg(t.panel)
-        .child(
-            div()
-                .flex()
-                .items_baseline()
-                .gap(px(10.))
-                .px(px(16.))
-                .py(px(10.))
-                .child(
-                    div()
-                        .text_size(px(ty::MD_UP))
-                        .font_weight(ty::HEADING)
-                        .text_color(t.bright)
-                        .child(s(&g.title)),
-                )
-                .child(
-                    div()
-                        .text_size(px(ty::SM))
-                        .text_color(t.dim)
-                        .child(s(&g.sub)),
-                ),
-        )
-        .children(g.rows.iter().map(|r| row(t, v, r, addr_w, cx)))
+        .child(super::project::head(t, v, g, cx))
+        .children(rows)
 }
 
 /// The page.
@@ -343,12 +350,17 @@ fn page_rest(
     if !v.state.containers.is_empty() {
         right.push(toggle.into_any_element());
     }
-    let mut out = div().flex().flex_col().gap(px(14.)).child(parts::head(
-        t,
-        "Containers",
-        &p.summary,
-        std::mem::take(right),
-    ));
+    let mut out = div()
+        .flex()
+        .flex_col()
+        .gap(px(14.))
+        .when_some(v.fold_floor, |d, f| d.min_h(px(f)))
+        .child(parts::head(
+            t,
+            "Containers",
+            &p.summary,
+            std::mem::take(right),
+        ));
     if p.groups.is_empty() && !v.query.trim().is_empty() {
         out = out.child(
             div()

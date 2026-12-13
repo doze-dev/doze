@@ -1,5 +1,6 @@
 //! Removing a container goes behind an Undo bar: `container.remove` is sent only when the bar has gone, so a slip
-//! of the hand costs nothing. A volume keeps its typed word (Volumes, later); this is for containers alone.
+//! of the hand costs nothing; a Compose project's Remove project sends its members' together. A volume keeps its typed
+//! word (Volumes, later); this is for containers alone.
 
 use std::time::Duration;
 
@@ -18,15 +19,25 @@ impl ContainersView {
     /// Removes `names` once [`UNDO_FOR`] has passed, unless Undo is pressed first. A container page being left for
     /// the list, as it is about to go.
     pub(crate) fn remove_later(&mut self, names: Vec<String>, cx: &mut Context<Self>) {
+        self.remove_later_of(names, None, cx);
+    }
+
+    /// [`Self::remove_later`], for the members of the Compose project `project` when Remove project asked.
+    pub(crate) fn remove_later_of(
+        &mut self,
+        names: Vec<String>,
+        project: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
         self.flush(cx);
-        let round = self.pending.as_ref().map_or(1, |(r, _)| r + 1);
-        self.pending = Some((round, names));
+        let round = self.pending.as_ref().map_or(1, |(r, _, _)| r + 1);
+        self.pending = Some((round, names, project));
         self.open = None;
         self.refresh(cx);
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(UNDO_FOR).await;
             let _ = this.update(cx, |v, cx| {
-                if v.pending.as_ref().is_some_and(|(r, _)| *r == round) {
+                if v.pending.as_ref().is_some_and(|(r, _, _)| *r == round) {
                     v.flush(cx);
                 }
             });
@@ -47,7 +58,7 @@ impl ContainersView {
 
     /// Sends the removes now (the bar's time is up, or another remove takes its place).
     fn flush(&mut self, cx: &mut Context<Self>) {
-        if let Some((_, names)) = self.pending.take() {
+        if let Some((_, names, _)) = self.pending.take() {
             self.ask_each(Ask::Remove, &names, cx);
         }
     }
@@ -68,7 +79,7 @@ impl ContainersView {
 
     /// The names a remove is waiting on, for the list to leave out while the bar shows.
     pub(crate) fn removing(&self) -> &[String] {
-        self.pending.as_ref().map_or(&[], |(_, n)| n.as_slice())
+        self.pending.as_ref().map_or(&[], |(_, n, _)| n.as_slice())
     }
 }
 
@@ -82,7 +93,8 @@ pub(super) fn bar(
     if names.is_empty() {
         return None;
     }
-    let said = format!("Removing {}. Its volumes and image stay.", names.join(", "));
+    let project = v.pending.as_ref().and_then(|(_, _, p)| p.as_deref());
+    let said = doze_desk::containers::remove::removing(names, project);
     Some(
         card(t)
             .flex_row()

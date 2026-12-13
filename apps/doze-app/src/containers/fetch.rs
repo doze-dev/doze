@@ -1,6 +1,7 @@
 //! What the tab asks off the UI thread: the facts a page shows that the engine's events do not bring (Docker's side,
 //! a container's kept log), an engine operation for a button or a key, and the engine's tools.
 
+use doze_desk::act::Busy;
 use doze_desk::containers::tools::Tool;
 use doze_desk::containers::{Ask, Pane};
 use gpui::Context;
@@ -50,19 +51,29 @@ impl ContainersView {
     }
 
     /// Asks the engine for `ask` on `target` (`force`: the person said yes to what it stops), off the UI thread; a
-    /// doze stack's Sleep and Wake go to its stack's daemon instead ([`routed`]).
+    /// doze stack's Sleep and Wake go to its stack's daemon instead ([`routed`]). A Start or a Stop says so on its
+    /// row and its page until the engine shows it done; pressed again meanwhile, it asks nothing more.
     pub(crate) fn ask(&mut self, ask: Ask, target: &str, force: bool, cx: &mut Context<Self>) {
         if routed::to_stack(&self.hub, ask, target, cx) {
             return;
         }
+        let busy = match ask {
+            Ask::Start => Some(Busy::Starting),
+            Ask::Stop => Some(Busy::Stopping),
+            _ => None,
+        };
+        if busy.is_some_and(|b| !self.press(target, b, cx)) {
+            return;
+        }
         let (hub, target) = (self.hub.clone(), target.to_owned());
         cx.spawn(async move |this, cx| {
+            let who = target.clone();
             let asked = cx
                 .background_executor()
-                .spawn(async move { hub.engine_ask(ask, &target, force) })
+                .spawn(async move { hub.engine_ask(ask, &who, force) })
                 .await;
             let _ = this.update(cx, |v, cx| match asked {
-                Err(why) => v.fail(why, cx),
+                Err(why) => v.refused(&target, why, cx),
                 // A container started from the app: the moment the board offers the default-Docker question, once.
                 Ok(()) if ask == Ask::Start => v.offer_default_once(cx),
                 Ok(()) => {}
@@ -127,7 +138,11 @@ impl ContainersView {
     /// Restart on a row's menu: Stop, then Start once the engine has said it stopped, off the UI thread. The engine
     /// has no restart of its own; a doze stack's container is its stack's to restart, so it is not offered there.
     pub(crate) fn restart(&mut self, name: &str, cx: &mut Context<Self>) {
+        if !self.press(name, Busy::Restarting, cx) {
+            return;
+        }
         let (hub, target) = (self.hub.clone(), name.to_owned());
+        let who = target.clone();
         cx.spawn(async move |this, cx| {
             let asked = cx
                 .background_executor()
@@ -138,7 +153,7 @@ impl ContainersView {
                 .await;
             let _ = this.update(cx, |v, cx| {
                 if let Err(why) = asked {
-                    v.fail(why, cx);
+                    v.refused(&who, why, cx);
                 }
             });
         })

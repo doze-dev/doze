@@ -41,6 +41,7 @@ pub(crate) fn stage(root: &mut Root, window: &mut Window, cx: &mut Context<Root>
         Some(w) if w.starts_with("remove-volume=") || w.starts_with("remove=") => {
             containers(root, w, window, cx)
         }
+        Some(w) if w.contains('=') && group(root, w, cx) => {}
         Some("first-run") => root.first_run_shot(cx),
         // The help sheet over whatever page the shot is on; `help-words` on its glossary; `--query` typed in.
         Some(w @ ("help" | "help-words")) => {
@@ -209,6 +210,58 @@ fn containers(root: &mut Root, what: &str, window: &mut Window, cx: &mut Context
     if let Some(d) = d {
         root.containers_dialog(d, window, cx);
     }
+}
+
+/// A group of the Containers list, the stopped shown too: `fold=compose/blog` folds it, `group-menu=blog` opens a
+/// project's ⋯, `stop=NAME` and `stop-all=blog` press Stop and Stop all (asked of the engine), `start-all=blog`
+/// and `restart-all=blog` Start all and Restart all, `remove-project=blog` Remove project (behind its Undo bar).
+/// `false` for any other.
+fn group(root: &mut Root, what: &str, cx: &mut Context<Root>) -> bool {
+    use doze_desk::containers::project::ProjectAct;
+    let Some((verb, on)) = what.split_once('=') else {
+        return false;
+    };
+    let on = on.to_owned();
+    let known = matches!(
+        verb,
+        "fold"
+            | "group-menu"
+            | "stop"
+            | "stop-all"
+            | "start-all"
+            | "restart-all"
+            | "remove-project"
+    );
+    if known {
+        root.containers.update(cx, |c, cx| {
+            c.all = true;
+            c.refresh(cx);
+            match verb {
+                "fold" => {
+                    c.folded.insert(on);
+                }
+                "group-menu" => {
+                    crate::library::menu::opened();
+                    c.menu = Some((
+                        format!("group:compose/{on}"),
+                        crate::containers::row_menu::Pop::Menu,
+                    ));
+                }
+                "stop" => c.ask(doze_desk::containers::Ask::Stop, &on, false, cx),
+                "stop-all" => c.project_act(&on, ProjectAct::StopAll, cx),
+                "restart-all" => c.project_act(&on, ProjectAct::RestartAll, cx),
+                "remove-project" => {
+                    let e = c.state.clone();
+                    if let Some(p) = doze_desk::containers::project::of(&e, &on) {
+                        c.remove_project(&p, cx);
+                    }
+                }
+                _ => c.project_act(&on, ProjectAct::StartAll, cx),
+            }
+            cx.notify();
+        });
+    }
+    known
 }
 
 /// A machine with its names and a domain not in place and an earlier certificate to tidy: Needs you's one item.
