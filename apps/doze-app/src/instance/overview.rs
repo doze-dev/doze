@@ -34,6 +34,9 @@ pub(crate) fn overview(
     {
         left = left.child(said(t, v, cx));
     }
+    if !p.unwell.is_empty() {
+        left = left.child(unwell(t, &p, cx));
+    }
     if !p.connect.is_empty() {
         left = left.child(connect(
             t,
@@ -292,6 +295,29 @@ fn state(t: &Tokens, p: &InstancePage, cx: &mut Context<InstanceView>) -> AnyEle
     }
     if !p.needs.is_empty() {
         c = c.child(needs(t, p, cx));
+    }
+    c.into_any_element()
+}
+
+/// What its processes say is wrong, worst first: each a banner in its tone (a warning is not a problem), with the fixes
+/// the module offers beside it. First in the column, as a crash is: it is still awake, and this is why it may not be well.
+fn unwell(t: &Tokens, p: &InstancePage, cx: &mut Context<InstanceView>) -> AnyElement {
+    let mut c = card(t).child(heading(t, "What it says is wrong", None));
+    for (i, u) in p.unwell.iter().enumerate() {
+        let tone = if u.bad { ui::Tone::Bad } else { ui::Tone::Warn };
+        let fixes = u.fixes.iter().enumerate().map(|(j, f)| {
+            let f2 = f.clone();
+            div()
+                .id(("unwell-fix", j))
+                .child(ui::button(t, "fix", &f.label, "", f.primary))
+                .on_click(cx.listener(move |v, _, _, cx| v.health_fix(&f2, cx)))
+        });
+        c = c.child(
+            div().id(("unwell", i)).child(
+                banner(t, tone, &u.title, &u.detail)
+                    .child(div().flex().flex_none().gap(px(8.)).children(fixes)),
+            ),
+        );
     }
     c.into_any_element()
 }

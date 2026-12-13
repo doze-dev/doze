@@ -45,6 +45,17 @@ pub struct Extend {
     pub node: Node,
 }
 
+/// One condition its processes report, as the overview's health card lists it, with the fixes Needs you offers (all but
+/// "Open": this is the page).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Unwell {
+    pub title: String,
+    pub detail: String,
+    /// `bad`: drawn as a problem; else a warning.
+    pub bad: bool,
+    pub fixes: Vec<crate::attention::Fix>,
+}
+
 /// An instance's page.
 #[derive(Debug, Clone, PartialEq, Default)]
 #[allow(clippy::struct_excessive_bools)] // WHY: the head switch's four states, as Go's page carries them
@@ -77,6 +88,8 @@ pub struct InstancePage {
     pub web: String,
     pub tabs: Vec<PageTab>,
     pub needs: Vec<NeedChip>,
+    /// What its running processes say is wrong, worst first; empty when nothing is, or it is not running.
+    pub unwell: Vec<Unwell>,
     pub vitals: Option<Vitals>,
     pub recent: Vec<Recent>,
     pub runs: Vec<RunRow>,
@@ -174,6 +187,7 @@ pub fn instance_page(
     out.dozing = parts::countdown(v, st.idle_timeout, now);
     out.needs = needs(v, &snap);
     out.vitals = vitals(st, name, v);
+    out.unwell = unwell(v);
     out.recent = parts::recent(&st.events, name, zone);
     out.stuck = crate::attention::stuck_waking(st, v, now)
         .map(|it| it.detail)
@@ -192,6 +206,25 @@ pub fn instance_page(
     }
     out.procs = parts::procs(wire);
     out
+}
+
+/// Its conditions while it runs, each with its fixes (the page itself left out).
+fn unwell(v: &words::Instance) -> Vec<Unwell> {
+    if words::unwell(v).is_none() {
+        return Vec::new();
+    }
+    v.checks
+        .iter()
+        .map(|c| Unwell {
+            title: c.title.clone(),
+            detail: c.detail.clone(),
+            bad: c.level == words::Unwell::Bad,
+            fixes: crate::attention::health_fixes(c)
+                .into_iter()
+                .filter(|f| f.kind != crate::attention::FixKind::Show)
+                .collect(),
+        })
+        .collect()
 }
 
 /// The tabs, every service opening on its overview, as the inside boards do; titles as the page writes them.

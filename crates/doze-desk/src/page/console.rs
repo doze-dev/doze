@@ -246,6 +246,21 @@ pub struct Action {
 }
 
 impl Action {
+    /// The action a condition names as its fix (`id`, said as `label`), known by nothing else: it always asks first, as
+    /// a destructive one does, since what it does is the module's to say.
+    pub fn fix(id: &str, label: &str) -> Action {
+        Action {
+            id: id.to_owned(),
+            label: label.to_owned(),
+            key: ' ',
+            destructive: true,
+            hint: String::new(),
+            resource: String::new(),
+            row: String::new(),
+            fields: Vec::new(),
+        }
+    }
+
     /// It asks before it runs: it takes input, or deletes something.
     pub fn asks(&self) -> bool {
         self.destructive || !self.hint.is_empty() || !self.fields.is_empty()

@@ -80,7 +80,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, verbose: bool, repair: bool) -
         ctx.var("PATH").as_deref().map(std::ffi::OsStr::new),
     ));
     if let Some(p) = &found {
-        checks.push(daemon(ctx, mode, p));
+        checks.extend(daemon(ctx, mode, p));
     }
     // Every stack's domains, not this folder's alone: one verdict per stack, which the app reads as it is.
     let stacks = doze_doctor::domains::every(m.home(), found.as_ref().map(|p| p.dir.as_path()));
@@ -204,26 +204,64 @@ fn set_aside(home: &std::path::Path) -> Vec<Check> {
         .collect()
 }
 
-/// Whether this stack's daemon answers on its socket (stopped is fine: it starts on first use).
-fn daemon(ctx: &Ctx<'_>, mode: &Mode, p: &project::Project) -> Check {
+/// Whether this stack's daemon answers on its socket (stopped is fine: it starts on first use), and while it runs what
+/// its services say is wrong ([`services`]).
+fn daemon(ctx: &Ctx<'_>, mode: &Mode, p: &project::Project) -> Vec<Check> {
     let shape = crate::config::shape_of(ctx, mode, p).ok();
     let key = crate::stack::key_of(ctx, p, shape.as_ref());
     let client = doze_control::Client::socket(key.socket())
         .named("cli")
         .with_timeout(Some(std::time::Duration::from_secs(2)));
     match client.dial() {
-        Ok(_) => Check::new("daemon", State::Ok, "running"),
-        Err(doze_control::Error::Connect(_)) => Check::new(
+        Ok(conn) => {
+            let mut out = vec![Check::new("daemon", State::Ok, "running")];
+            out.extend(conn.snapshot().ok().map(|s| services(&s.instances)));
+            out
+        }
+        Err(doze_control::Error::Connect(_)) => vec![Check::new(
             "daemon",
             State::Ok,
             "stopped (starts automatically on first use)",
-        ),
-        Err(e) => Check::new(
+        )],
+        Err(e) => vec![Check::new(
             "daemon",
             State::Fail,
             format!("something answers on its socket and cannot be talked to: {e}"),
-        ),
+        )],
     }
+}
+
+/// What the stack's running services say is wrong (module health, from the daemon's snapshot): read-only, one line for
+/// the stack, each condition under it. A warning, never a failure: doctor fixes this machine, and a service's fix is
+/// its own (the app offers it, or the instance's actions).
+fn services(instances: &[doze_control::InstanceView]) -> Check {
+    let said: Vec<(&str, &doze_control::CheckView)> = instances
+        .iter()
+        .flat_map(|i| i.checks.iter().map(move |c| (i.name.as_str(), c)))
+        .collect();
+    if said.is_empty() {
+        return Check::new("services", State::Ok, "nothing reported wrong");
+    }
+    let mut bad: Vec<&str> = said
+        .iter()
+        .filter(|(_, c)| c.status == "bad")
+        .map(|(n, _)| *n)
+        .collect();
+    bad.dedup();
+    let detail = if bad.is_empty() {
+        let n = said.len();
+        format!(
+            "{n} warning{} reported; nothing failing",
+            if n == 1 { "" } else { "s" }
+        )
+    } else {
+        format!("not well: {}", bad.join(", "))
+    };
+    let more = said
+        .iter()
+        .map(|(n, c)| format!("{n}: {} ({})", c.name, c.status))
+        .collect();
+    Check::new("services", State::Warn, detail).more(more)
 }
 
 fn home(ctx: &Ctx<'_>) -> Check {
@@ -418,3 +456,7 @@ impl Report {
 #[cfg(test)]
 #[path = "doctor_shell_tests.rs"]
 mod shell_tests;
+
+#[cfg(test)]
+#[path = "doctor_services_tests.rs"]
+mod services_tests;

@@ -24,6 +24,8 @@ pub(crate) struct Row {
     pub(crate) awake: bool,
     /// Pinned awake (`keep_awake`): the card's pin.
     pub(crate) pinned: bool,
+    /// What its processes say is wrong at worst, while it runs: the Map card's mark beside its state.
+    pub(crate) unwell: Option<words::Unwell>,
 }
 
 /// The vitals strip over the page.
@@ -99,6 +101,7 @@ pub(crate) fn page(v: &StackView, now: SystemTime) -> Page {
             trouble: words::troubled(i),
             awake: words::awake_now(i),
             pinned: i.keep_awake,
+            unwell: words::unwell(i),
         })
         .collect();
     let up = v

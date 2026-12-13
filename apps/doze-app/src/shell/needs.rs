@@ -115,6 +115,15 @@ impl Root {
                     cx,
                 );
             }
+            FixKind::Action => {
+                self.shut_bell(window, cx);
+                let a = doze_desk::page::console::Action::fix(&f.text, &f.label);
+                if let Some(acts) = crate::act::acts(cx) {
+                    let key = StackKey::new(&stack);
+                    acts.update(cx, |acts, cx| acts.action(&key, &target, &a, cx));
+                }
+            }
+            FixKind::Open => crate::outward::open_url(cx, &f.path),
             FixKind::Edit => crate::outward::open_path(cx, std::path::Path::new(&f.path)),
             FixKind::Copy => {
                 crate::outward::copy(cx, &f.text);

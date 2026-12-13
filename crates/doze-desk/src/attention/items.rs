@@ -96,6 +96,11 @@ pub fn stack_items(st: &StackView, f: &StackFacts<'_>, now: SystemTime) -> Vec<I
                 .iter()
                 .filter_map(|v| instance_item(st, &name, &key, v, now)),
         );
+        out.extend(
+            snap.instances
+                .iter()
+                .flat_map(|v| super::health::health_items(&name, &key, v)),
+        );
     }
     out.extend(config_item(
         base_item("config", "config"),

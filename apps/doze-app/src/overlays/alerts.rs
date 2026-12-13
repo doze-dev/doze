@@ -202,6 +202,7 @@ fn away_row(
 ) -> gpui::Stateful<gpui::Div> {
     let tone = match e.tone {
         "bad" => t.bad,
+        "warn" => t.warn,
         "good" => t.good,
         _ => t.dim,
     };
