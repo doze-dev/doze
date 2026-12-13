@@ -145,6 +145,24 @@ pub(crate) fn changes(dir: &Path) -> Option<watch::Receiver<u64>> {
     Some(rx)
 }
 
+/// Each write this process makes to a registry: where no folder can be watched (Linux), what this process itself
+/// changed (its own front door taken or let go) is still heard at once; another process's write is not.
+static WROTE: OnceLock<watch::Sender<u64>> = OnceLock::new();
+
+fn wrote_tx() -> &'static watch::Sender<u64> {
+    WROTE.get_or_init(|| watch::channel(0).0)
+}
+
+/// This process wrote a registry.
+pub(crate) fn wrote() {
+    wrote_tx().send_modify(|n| *n = n.wrapping_add(1));
+}
+
+/// This process's writes to a registry, counted.
+pub(crate) fn written() -> watch::Receiver<u64> {
+    wrote_tx().subscribe()
+}
+
 /// A thread that calls `wait` until it fails, counting the changes it reports. When it fails the thread ends and the
 /// sender with it, which closes the channel.
 fn relay(

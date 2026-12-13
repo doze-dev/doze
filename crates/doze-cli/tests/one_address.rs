@@ -210,7 +210,12 @@ fn pushed(s: &Stack, squatter: TcpListener, name: &str, want: &str) {
     drop(squatter);
     let t = Instant::now();
     while t.elapsed() < Duration::from_secs(40) {
-        let f = line(&mut frames);
+        // A read that times out is not the end: the front door retries its bind on a timer where nothing is watched.
+        let mut s = String::new();
+        if frames.read_line(&mut s).is_err() {
+            continue;
+        }
+        let f: Value = serde_json::from_str(&s).unwrap_or_default();
         if f["instances"]
             .as_array()
             .into_iter()

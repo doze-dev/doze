@@ -196,6 +196,8 @@ impl Registry {
         let tmp = self.path.with_extension("json.tmp");
         std::fs::write(&tmp, text)?;
         std::fs::rename(&tmp, &self.path)?;
+        #[cfg(feature = "serve")]
+        crate::standby::wrote();
         Ok(out)
     }
 

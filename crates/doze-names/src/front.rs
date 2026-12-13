@@ -169,9 +169,10 @@ impl Lease {
 #[cfg(feature = "serve")]
 impl Registry {
     /// A count that moves at each change to the registry's folder, from the one watcher the front door's standby
-    /// already keeps (no timer, no thread of its own); `None` where the system cannot say. What a view made from
-    /// [`Registry::peek`] waits on to be made again.
+    /// already keeps (no timer, no thread of its own). Where the folder cannot be watched (Linux), this process's own
+    /// writes (its front door taken or let go); another program's are heard at the next change to the stack. What a
+    /// view made from [`Registry::peek`] waits on to be made again.
     pub fn changes(&self) -> Option<tokio::sync::watch::Receiver<u64>> {
-        crate::standby::changes(self.path().parent()?)
+        crate::standby::changes(self.path().parent()?).or_else(|| Some(crate::standby::written()))
     }
 }
