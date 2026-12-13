@@ -26,6 +26,7 @@ fn key(root: &Root, name: &str) -> Option<StackKey> {
 /// to wait for it.
 fn others(root: &Root, act: &str, cx: &mut Context<Root>) -> u64 {
     match act {
+        "toast-not-done" => say_not_done(root, cx),
         "clean" => {
             root.containers.update(cx, |c, cx| c.clean(cx));
             1500
@@ -108,6 +109,21 @@ fn lib_act(root: &mut Root, name: &str, action: StackAction, cx: &mut Context<Ro
     if let Some(k) = row {
         root.library.update(cx, |l, cx| l.act(&k, action, cx));
     }
+}
+
+/// A stack's sleep the engine did not follow, from a daemon from before doze followed the engine (the owner's
+/// post-mail): the toast the app says, whole. `DOZE_SHOT_SAY` says other words in its place (a before shot).
+fn say_not_done(root: &Root, cx: &mut Context<Root>) -> u64 {
+    let said = std::env::var("DOZE_SHOT_SAY").ok().or_else(|| {
+        let c = doze_desk::containers::fixtures::stack::post_mail(false)?;
+        let r =
+            doze_containers_view::stack::route(&c, doze_containers_view::stack::StackVerb::Sleep)?;
+        r.not_done_said(&c, true)
+    });
+    if let Some(said) = said {
+        root.acts.update(cx, |a, cx| a.say(said, true, cx));
+    }
+    300
 }
 
 /// Does `act`; says how long to wait before the shot.

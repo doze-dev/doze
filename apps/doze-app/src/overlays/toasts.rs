@@ -62,7 +62,8 @@ fn toast(t: &Tokens, x: &Toast, motion: Motion, cx: &mut Context<ToastsView>) ->
                     .min_w_0()
                     .font_weight(ty::SEMIBOLD)
                     .text_color(t.bright)
-                    .line_clamp(3)
+                    // A failure keeps a line more, so its fix shows whole; "All" has every word.
+                    .line_clamp(if bad { 4 } else { 3 })
                     .child(s(&x.notice.text)),
             );
     if bad {

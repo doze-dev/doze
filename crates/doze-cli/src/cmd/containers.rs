@@ -100,6 +100,11 @@ impl doze_containers_cli::Host for Machine<'_> {
             None => Err(StackRefused::Unreached),
         }
     }
+    fn stack_follows_engine(&self, stack: &str, block: &str) -> bool {
+        self.home
+            .as_deref()
+            .is_none_or(|home| stack_follows_engine(home, stack, block))
+    }
     fn fetch(&self, url: &str, limit: u64) -> Result<Vec<u8>, String> {
         crate::http::get_up_to(url, DOWNLOAD, limit).map_err(|f| match f {
             crate::http::Failure::Unreachable(why) => why,
@@ -165,6 +170,29 @@ fn stack_verb(home: &Path, stack: &str, block: &str, verb: StackVerb) -> Result<
         }
     }
     Err(StackRefused::Down)
+}
+
+/// Whether the running stack named `stack` says its container block `block`'s phase in the engine: a daemon from
+/// before doze followed the engine says none. `true` when no daemon answers (nothing to tell).
+fn stack_follows_engine(home: &Path, stack: &str, block: &str) -> bool {
+    for r in doze_projects::running(home) {
+        let client = doze_control::Client::socket(r.socket)
+            .named("cli")
+            .with_timeout(Some(STACK_VERB));
+        let Ok(conn) = client.dial() else {
+            continue;
+        };
+        match conn.snapshot() {
+            Ok(s) if s.stack == stack => {
+                return !s
+                    .instances
+                    .iter()
+                    .any(|i| i.name == block && i.kind == "container" && i.container.is_empty());
+            }
+            _ => {}
+        }
+    }
+    true
 }
 
 fn io<'a>(ctx: &'a mut Ctx<'_>, machine: &'a Machine<'_>) -> Io<'a> {

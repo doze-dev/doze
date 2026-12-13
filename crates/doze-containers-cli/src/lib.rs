@@ -127,6 +127,14 @@ pub trait Host {
         let _ = (stack, block, verb);
         Err(StackRefused::Unreached)
     }
+
+    /// Whether the daemon of the doze stack `stack` follows the containers engine for its block `block` (it says the
+    /// engine's phase of it): `false` for a daemon from an older doze, which keeps its own awake or asleep and so
+    /// misses a container woken behind it. `true` when it cannot be told.
+    fn stack_follows_engine(&self, stack: &str, block: &str) -> bool {
+        let _ = (stack, block);
+        true
+    }
 }
 
 pub use doze_containers_view::stack::StackVerb;

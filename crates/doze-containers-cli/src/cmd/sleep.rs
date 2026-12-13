@@ -56,7 +56,7 @@ fn sleep_one(
     }
     if let Some(r) = stack::route(&before, StackVerb::Sleep) {
         super::stacked::ask(host, &r, inv)?;
-        let now = super::stacked::checked(conn, &r, before, inv)?;
+        let now = super::stacked::checked(conn, host, &r, before, inv)?;
         return Ok((acted(now, Did::Slept), Some(r)));
     }
     let op = Op::ContainerSleep {

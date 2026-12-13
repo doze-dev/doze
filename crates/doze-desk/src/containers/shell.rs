@@ -5,6 +5,11 @@
 //! Opening the tab of a running container opens a shell (`bash` where the image has it, else `sh`). A sleeping one is
 //! never woken by looking: the tab says so and waits for Start shell. A stopped one says so and offers Start. A shell
 //! that ends leaves its screen and says how it ended, with Start again.
+//!
+//! A doze stack's container is woken by its stack, never by the shell: Start shell asks its stack to wake it
+//! (`Do::WakeContainer`, which the app routes to the stack's daemon) and the shell opens once it runs; an exec is never
+//! sent to one asleep, which the engine would wake behind the stack's back. A container that goes to sleep or stops
+//! under a shell ends it: the tab says so, with Start shell.
 
 use doze_containers_client::control::ContainerPhase;
 use doze_containers_view::shell::tab;
@@ -19,6 +24,8 @@ pub enum Room {
     Runs,
     /// Asleep: a shell would wake it.
     Asleep,
+    /// Asleep, and a doze stack owns it: its stack wakes it, then a shell opens.
+    StackAsleep,
     /// Stopped, or made and never started.
     Stopped,
     /// The engine does not have it.
@@ -26,7 +33,13 @@ pub enum Room {
 }
 
 impl Room {
-    pub const ALL: [Room; 4] = [Room::Runs, Room::Asleep, Room::Stopped, Room::Gone];
+    pub const ALL: [Room; 5] = [
+        Room::Runs,
+        Room::Asleep,
+        Room::StackAsleep,
+        Room::Stopped,
+        Room::Gone,
+    ];
 
     /// The room of a container in `phase` (`None`: no such container).
     #[must_use]
@@ -40,6 +53,25 @@ impl Room {
             None => Room::Gone,
         }
     }
+
+    /// The room of the container `c` (`None`: no such container): a doze stack's own asleep one is woken by its stack.
+    #[must_use]
+    pub fn of_container(c: Option<&doze_containers_client::control::ContainerView>) -> Room {
+        match Room::of(c.map(|c| c.phase)) {
+            Room::Asleep
+                if c.is_some_and(|c| doze_containers_view::verbs::stack_of(c).is_some()) =>
+            {
+                Room::StackAsleep
+            }
+            r => r,
+        }
+    }
+
+    /// Asleep, whoever wakes it.
+    #[must_use]
+    pub const fn asleep(self) -> bool {
+        matches!(self, Room::Asleep | Room::StackAsleep)
+    }
 }
 
 /// The session.
@@ -50,12 +82,16 @@ pub enum Session {
     Idle,
     /// Asked for; the engine has not started it.
     Opening,
+    /// Its stack was asked to wake the container; the shell opens once it runs.
+    Waking,
     /// A shell runs.
     Live,
     /// It ended: its exit code, when the engine said it.
     Ended(Option<i32>),
     /// It could not be opened: why, in words.
     Failed(String),
+    /// The container went to sleep or stopped under it, which ended it.
+    Slept,
 }
 
 /// What a person pressed.
@@ -93,6 +129,9 @@ pub enum Do {
     End,
     /// Start the container (`Ask::Start`); the shell opens when it runs.
     StartContainer,
+    /// Wake a doze stack's asleep container through its stack (`Ask::Start`, routed to the stack's daemon); the shell
+    /// opens when it runs.
+    WakeContainer,
 }
 
 impl Session {
@@ -107,8 +146,23 @@ impl Session {
     pub fn step(&self, room: Room, ev: &Ev) -> (Session, Do) {
         let keep = (self.clone(), Do::Nothing);
         match ev {
-            Ev::Shown if *self == Session::Idle && room == Room::Runs => {
+            Ev::Shown if matches!(self, Session::Idle | Session::Waking) && room == Room::Runs => {
                 (Session::Opening, Do::Open)
+            }
+            // Asleep under a live shell, or stopped under one: it ended. (Opening in an asleep room is the exec
+            // waking a container no stack owns: the wait it was asked for.)
+            Ev::Shown
+                if (*self == Session::Live && room != Room::Runs)
+                    || (*self == Session::Opening
+                        && matches!(room, Room::StackAsleep | Room::Stopped | Room::Gone)) =>
+            {
+                (Session::Slept, Do::End)
+            }
+            Ev::Shown if *self == Session::Waking && room != Room::StackAsleep => {
+                (Session::Idle, Do::Nothing)
+            }
+            Ev::Pressed(Press::Shell) if !self.running() && room == Room::StackAsleep => {
+                (Session::Waking, Do::WakeContainer)
             }
             Ev::Pressed(Press::Shell)
                 if !self.running() && matches!(room, Room::Runs | Room::Asleep) =>
@@ -123,6 +177,7 @@ impl Session {
             Ev::Ended(code) if self.running() => (Session::Ended(*code), Do::End),
             Ev::Failed(why) if self.running() => (Session::Failed(why.clone()), Do::End),
             Ev::Closed if self.running() => (Session::Idle, Do::End),
+            Ev::Closed if *self == Session::Waking => (Session::Idle, Do::Nothing),
             Ev::Closed => (Session::Idle, Do::Nothing),
             _ => keep,
         }
@@ -133,7 +188,7 @@ impl Session {
     pub fn shown(&self, room: Room) -> Shown {
         let button = |p: Press, label: &'static str| Some((p, label));
         let again = match room {
-            Room::Runs | Room::Asleep => button(Press::Shell, tab::START_AGAIN),
+            Room::Runs | Room::Asleep | Room::StackAsleep => button(Press::Shell, tab::START_AGAIN),
             Room::Stopped => button(Press::Container, tab::START),
             Room::Gone => None,
         };
@@ -145,6 +200,11 @@ impl Session {
                     tab::ASLEEP.to_owned(),
                     button(Press::Shell, tab::START_SHELL),
                 ),
+                Room::StackAsleep => (
+                    false,
+                    tab::ASLEEP_STACK.to_owned(),
+                    button(Press::Shell, tab::START_SHELL),
+                ),
                 Room::Stopped => (
                     false,
                     tab::STOPPED.to_owned(),
@@ -154,6 +214,8 @@ impl Session {
             },
             Session::Opening if room == Room::Asleep => (true, tab::WAKING.to_owned(), None),
             Session::Opening => (true, tab::OPENING.to_owned(), None),
+            Session::Waking => (false, tab::WAKING_STACK.to_owned(), None),
+            Session::Slept => (true, tab::SLEPT.to_owned(), again),
             Session::Live => (true, String::new(), None),
             Session::Ended(code) => (true, tab::exited(*code), again),
             Session::Failed(why) => (false, why.clone(), again),
