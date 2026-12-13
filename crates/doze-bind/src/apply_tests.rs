@@ -74,7 +74,10 @@ fn a_port_taken_before_the_bind_is_picked_again() {
         let decls = [decl("db", Some(port), 0, vec![])];
         (plan("shop", &decls, Addressing::Off).unwrap(), port)
     });
-    assert_eq!(tries, 2);
+    // At least one more pick: the busy port is never bound. A fresh pick can itself be taken under load (check
+    // 2026-12-13 took three), which is the very race the helper is for, so the count is not pinned to 2.
+    assert!(tries >= 2, "the busy port was not picked again: {tries}");
+    assert_ne!(port, busy);
     assert_eq!(
         bound.instances["db"].listeners["main"].granted.addr,
         format!("127.0.0.1:{port}")
