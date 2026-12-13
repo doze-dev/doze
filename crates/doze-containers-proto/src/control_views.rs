@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::common::Fault;
 use crate::control::Sleep;
+use crate::control_owner::Owner;
 
 /// Where the VM is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -85,6 +86,11 @@ pub struct EngineView {
     /// it is asleep. Absent when it slept on schedule, and from an engine that does not say.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub slept_because: Option<String>,
+    /// The number the engine's next event will get, as this view was made: in the answer to `engine.status` only
+    /// (never in an `engine` event). A client that reads the lists after it and then asks for `events` from this
+    /// number misses nothing that changed in between. Absent from an engine that does not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seq: Option<u64>,
 }
 
 /// Something needs the person, or no longer does.
@@ -190,9 +196,14 @@ pub struct ContainerView {
     /// `healthy`, `unhealthy` or `starting`, if it has a health check.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub health: Option<String>,
-    /// The stack it belongs to.
+    /// The stack or Compose project it belongs to, for clients before [`ContainerView::owner`]: the engine still
+    /// sends it so that they keep grouping. Read `owner`, which tells a doze stack from a Compose project.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stack: Option<String>,
+    /// Who keeps it (a doze stack, a Compose project, no one), computed by the engine from its labels. Absent from
+    /// an engine that does not say, which reads as no one.
+    #[serde(default, skip_serializing_if = "Owner::is_none")]
+    pub owner: Owner,
     /// Its `.doze` name, if it has one: the first of [`ContainerView::names`] that it holds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hostname: Option<String>,
@@ -305,6 +316,11 @@ pub struct ImageView {
     /// engine's own registry). Absent for a pulled image, and from an engine that does not say.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin: Option<String>,
+    /// The containers that use it (their ids), stopped ones included: the engine's rule for what a clean-up keeps.
+    /// An image no container uses is what `disk.reclaim` would remove. Absent from an engine that does not say (a
+    /// client then says nothing of use, and never works it out from the containers).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub used_by: Option<Vec<String>>,
 }
 
 /// A volume.

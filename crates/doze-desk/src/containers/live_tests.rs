@@ -16,6 +16,7 @@ fn id(e: &EngineState, name: &str) -> String {
 
 fn sample(id: &str, mb: u64, cpu: f64, net: Option<(u64, u64)>) -> StatsView {
     StatsView {
+        footprint_bytes: None,
         containers: vec![ContainerStatsView {
             id: id.to_owned(),
             memory_bytes: mb * MB,

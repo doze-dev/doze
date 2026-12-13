@@ -147,6 +147,7 @@ pub(crate) fn stats() -> StatsView {
         net_tx_bytes: None,
     };
     StatsView {
+        footprint_bytes: None,
         containers: vec![
             one("shop-web-1", 2.1, 118),
             one("shop-api-1", 0.4, 60),

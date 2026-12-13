@@ -75,7 +75,11 @@
 # 2026-12-13, a stack container's state is the engine's phase (the daemon keeps none of its own; a direct stop is no
 # crash): +15,232 B on CI's x86_64 Linux build over main `729b4b7f9` (10,403,464 to 10,418,696 B), no package added, so
 # the line moves to 10,425,000 B (weight/2026-12-13-ct-shell-stack.md).
-doze-cli 10425000 240 0
+# 2026-12-13, the containers protocol carries the engine's stock (events `Image`, `ImageRemoved`, `Volume`,
+# `VolumeRemoved`, `Disk`; `seq`, `used_by`, `owner`, the labels): +18,880 B on CI's x86_64 Linux build over main
+# `4ae652a3d` (10,401,864 to 10,420,744 B), no package added. On main `a31fbbe2f` (with #354 and #358, CI: 10,417,688 B)
+# that is about 10,436,568 B, so the line moves to 10,438,000 B (weight/2026-12-12-one-stock.md).
+doze-cli 10438000 240 0
 
 # doze-kafka and doze-aws: their lines and their history moved with them to doze-broker and doze-cloud (2026-12, the
 # repository split). The containers engine's, doze-containers, is in doze-containers.

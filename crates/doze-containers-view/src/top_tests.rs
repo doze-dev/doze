@@ -70,6 +70,7 @@ fn sample(c: &ContainerView, cpu: f64, mb: u64) -> ContainerStatsView {
 
 fn engine(vm: VmPhase) -> EngineView {
     EngineView {
+        seq: None,
         vm,
         step: None,
         problem: None,

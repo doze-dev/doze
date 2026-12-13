@@ -207,7 +207,29 @@ impl Client {
         since: Option<u64>,
         each: impl FnMut(Event) -> bool,
     ) -> Result<(), Fault> {
-        self.stream(Op::Events { since }, each)
+        self.stream(
+            Op::Events {
+                since,
+                stock: false,
+            },
+            each,
+        )
+    }
+
+    /// `events {since, stock}`: as [`Client::events`], with the stock's events too (images, volumes and the disk,
+    /// [`EventKind::is_stock`]): what a client that shows them follows, so that it never reads the lists again but on
+    /// a new connection. An engine that does not know `stock` sends none of them.
+    ///
+    /// [`EventKind::is_stock`]: doze_containers_proto::control::EventKind::is_stock
+    ///
+    /// # Errors
+    /// As [`Client::stream`].
+    pub fn events_and_stock(
+        &mut self,
+        since: Option<u64>,
+        each: impl FnMut(Event) -> bool,
+    ) -> Result<(), Fault> {
+        self.stream(Op::Events { since, stock: true }, each)
     }
 
     /// `stats`: a sample of the running containers every `interval_ms` while the VM is awake (`at_ms` is when),

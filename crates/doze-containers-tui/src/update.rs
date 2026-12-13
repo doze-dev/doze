@@ -229,7 +229,15 @@ fn on_event(m: &mut Model, event: Event, cmds: &mut Vec<Cmd>) {
             }
         }
         EventKind::Stats(sample) => m.stats = sample.containers,
-        EventKind::ExecExited { .. } | EventKind::Wake { .. } => {}
+        // The stock's events are asked for only by a client that follows them (`events_and_stock`).
+        EventKind::ExecExited { .. }
+        | EventKind::Wake { .. }
+        | EventKind::Image(_)
+        | EventKind::ImageRemoved { .. }
+        | EventKind::Volume(_)
+        | EventKind::VolumeRemoved { .. }
+        | EventKind::Disk { .. }
+        | EventKind::Unknown => {}
     }
 }
 

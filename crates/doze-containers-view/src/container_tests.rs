@@ -9,6 +9,7 @@ const NOW: u64 = 1_796_374_800_000;
 /// A container in `phase`, started 41 minutes before [`NOW`].
 pub(crate) fn container(name: &str, phase: ContainerPhase) -> ContainerView {
     ContainerView {
+        owner: Default::default(),
         id: format!("{name:0<64}"),
         name: name.to_owned(),
         image: "nginx".into(),
@@ -48,6 +49,7 @@ fn publish(c: &mut ContainerView, host: u16, inside: u16) {
 
 fn engine(vm: VmPhase) -> EngineView {
     EngineView {
+        seq: None,
         vm,
         step: None,
         problem: None,

@@ -112,6 +112,7 @@ fn stats_is_a_stream_of_samples() {
                         net_tx_bytes: None,
                     },
                 ],
+                footprint_bytes: None,
             }),
         }),
     };
@@ -190,6 +191,7 @@ fn the_views_new_fields_are_absent_when_unknown_and_read_back() {
         connect_wakes_in_ms: None,
         warm_secs: None,
         slept_because: None,
+        seq: None,
     };
     let before = r#"{"vm":"asleep","footprint_bytes":0,"running":0,"version":"0.0.0"}"#;
     assert_eq!(line(&engine), before);

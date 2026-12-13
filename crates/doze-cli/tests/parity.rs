@@ -125,7 +125,10 @@ mod engine_ops {
             },
             Op::EngineWarm { secs: Some(300) },
             Op::Stats { interval_ms: None },
-            Op::Events { since: None },
+            Op::Events {
+                since: None,
+                stock: false,
+            },
             Op::ImagePull {
                 reference: c(),
                 platform: None,

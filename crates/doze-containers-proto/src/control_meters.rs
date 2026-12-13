@@ -9,6 +9,12 @@ use serde::{Deserialize, Serialize};
 pub struct StatsView {
     /// Each running container the agent measured. A container asleep or stopped is absent.
     pub containers: Vec<ContainerStatsView>,
+    /// The VM's physical memory footprint in bytes as this sample was taken (`EngineView::footprint_bytes`), so a
+    /// client that shows it follows it from the samples alone. Absent from an engine that does not say.
+    ///
+    /// [`EngineView::footprint_bytes`]: crate::control::EngineView::footprint_bytes
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub footprint_bytes: Option<u64>,
 }
 
 /// What one container uses.
