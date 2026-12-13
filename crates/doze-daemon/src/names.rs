@@ -401,11 +401,16 @@ impl Zone {
         crate::lock(&self.held).remove(instance);
     }
 
-    /// The front door's URL for a routed host, as the registry has it now (port-less while a doze program holds :80).
-    pub fn url_for(&self, host: &str) -> Option<String> {
+    /// The names registry read once (names on): the URLs of a snapshot of views come from one read.
+    pub fn peek(&self) -> Option<doze_names::Peek> {
+        self.addressing.named().then(|| self.reg.peek())
+    }
+
+    /// Each change to the names registry (names on, where the system can say): when a view's URL may have moved.
+    pub fn changes(&self) -> Option<tokio::sync::watch::Receiver<u64>> {
         self.addressing
             .named()
-            .then(|| self.reg.url_for(host))
+            .then(|| self.reg.changes())
             .flatten()
     }
 }

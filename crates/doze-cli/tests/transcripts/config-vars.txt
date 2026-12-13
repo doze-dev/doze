@@ -25,6 +25,7 @@ json:
 |     },
 |     "services": [
 |       {
+|         "address": "127.0.0.1:7000",
 |         "conns": 0,
 |         "cpuPercent": 0,
 |         "enabled": true,
@@ -33,6 +34,7 @@ json:
 |         "group": "app",
 |         "memBytes": 0,
 |         "name": "web",
+|         "openUrl": "http://127.0.0.1:7000",
 |         "state": "reaped",
 |         "version": "builtin",
 |         "word": "asleep"
@@ -61,6 +63,7 @@ json:
 |     },
 |     "services": [
 |       {
+|         "address": "127.0.0.1:8123",
 |         "conns": 0,
 |         "cpuPercent": 0,
 |         "enabled": true,
@@ -69,6 +72,7 @@ json:
 |         "group": "app",
 |         "memBytes": 0,
 |         "name": "web",
+|         "openUrl": "http://127.0.0.1:8123",
 |         "state": "reaped",
 |         "version": "builtin",
 |         "word": "asleep"

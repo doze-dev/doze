@@ -32,8 +32,7 @@ impl OverviewView {
 }
 
 impl OverviewView {
-    /// What the machine's names change on the page: addresses port-less behind the front door (Go `fronted`,
-    /// `frontedDown`), and the setup banner while the stack's own domains are not set up here (Go `setupFor`).
+    /// What the machine's names change on the page: the setup banner while the stack's own domains are not set up here (Go `setupFor`).
     pub(super) fn machine(
         &mut self,
         h: &mut doze_desk::overview::Home,
@@ -43,7 +42,6 @@ impl OverviewView {
         let home = self.hub.home().to_path_buf();
         self.facts.update(cx, |f, cx| {
             if st.running {
-                doze_desk::overview::fronted(h, st, |host| f.url_for(&home, host));
                 // The file is read again each time it is saved (Go `configLook`): a mistake in it is the red banner,
                 // and takes the place of "changed".
                 let err = f.shape(&st.dir, cx).and_then(|s| s.error);
@@ -59,9 +57,6 @@ impl OverviewView {
                     h.config = Some(doze_desk::overview::config_error(&file, &err, saved, now));
                     h.changed = None;
                 }
-            } else {
-                let front = f.front_door(&home);
-                doze_desk::overview::fronted_down(h, front.as_deref());
             }
             h.skew = f.skew(st, cx);
             h.setup = f.setup(st, &home, cx);

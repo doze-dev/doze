@@ -1,13 +1,18 @@
 //! The stack as doze.hcl declares it, for when no daemon runs it: the instances in the config's order, each asleep,
-//! with the address it will be reached at (Go `statusData` and `endpointValue` with no live view). The rows draw the
-//! way the daemon's do, so `status` has one renderer whether the daemon is up or not.
+//! with the address it will be reached at and what Open will open (Go `statusData` and `endpointValue` with no live
+//! view). Both are made by the daemon's own rules ([`doze_daemon::address::declared`]), so a stopped stack and a
+//! running one say the same; the rows draw the way the daemon's do, so `status` has one renderer whether the daemon is
+//! up or not.
 
-use doze_config::{Config, Instance, Kind, Spec};
+use doze_config::{Config, Instance, Kind};
 use doze_control::InstanceView;
 
-/// Every declared instance, asleep.
+/// Every declared instance, asleep, with the machine's names registry as it is now (who holds the front door).
 pub(crate) fn views(cfg: &Config) -> Vec<InstanceView> {
-    cfg.instances.iter().map(|i| view(cfg, i)).collect()
+    let names = doze_os::home::doze_home()
+        .map(|h| doze_names::peek(&h))
+        .unwrap_or_default();
+    cfg.instances.iter().map(|i| view(cfg, i, &names)).collect()
 }
 
 /// The module blocks that set no `port`: they listen on their module's default, which only the module knows, and the
@@ -26,16 +31,18 @@ pub(crate) fn names(cfg: &Config) -> Vec<String> {
     cfg.instances.iter().map(|i| i.name.clone()).collect()
 }
 
-fn view(cfg: &Config, i: &Instance) -> InstanceView {
-    let (endpoint, domain) = address(cfg, i);
+fn view(cfg: &Config, i: &Instance, names: &doze_names::Peek) -> InstanceView {
+    let d = doze_daemon::address::declared(cfg, i, names);
     InstanceView {
         name: i.name.clone(),
         kind: i.kind().as_str().to_owned(),
         engine: i.ty.clone(),
         version: i.version.clone(),
         state: String::new(),
-        endpoint,
-        domain,
+        endpoint: d.endpoint,
+        domain: d.domain,
+        address: d.address,
+        open_url: d.open_url,
         needs: i.deps.iter().map(|d| d.name.clone()).collect(),
         declared: true,
         paused: !i.enabled,
@@ -43,27 +50,4 @@ fn view(cfg: &Config, i: &Instance) -> InstanceView {
         run: i.container().map_or_else(String::new, |c| c.image.clone()),
         ..InstanceView::default()
     }
-}
-
-/// Where a client will reach it, and its name in the zone (Go `statusData`): an app doze fronts by name is reached
-/// at the name alone; otherwise the declared address, named when the stack has names on (never for a socket).
-fn address(cfg: &Config, i: &Instance) -> (String, String) {
-    let names = cfg.defaults.names;
-    if names && forwarded(i) {
-        return (cfg.domain_for(&i.name), cfg.domain_for(&i.name));
-    }
-    let endpoint = doze_config::instance_addr(i, &doze_config::NoModules).unwrap_or_default();
-    let domain = if names && !endpoint.is_empty() && !endpoint.starts_with("unix:") {
-        cfg.domain_for(&i.name)
-    } else {
-        String::new()
-    };
-    (endpoint, domain)
-}
-
-/// An app (or service, or task) that declares a port and is not `direct`, or a container with a port: doze serves it
-/// on port 80 of its name (Go's `ForwardPort`), as the daemon fronts it.
-fn forwarded(i: &Instance) -> bool {
-    let command = matches!(&i.spec, Spec::Command(c) if c.proxied()) && i.kind() != Kind::Module;
-    command || (i.kind() == Kind::Container && i.port > 0)
 }

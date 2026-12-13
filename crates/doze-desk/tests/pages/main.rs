@@ -106,6 +106,9 @@ fn same(got: &Value, want: &Value, at: &str) {
             if at.ends_with("/because")
                 && w == "quiet; sleeps soon"
                 && g.starts_with("sleeps in ") => {}
+        // On purpose: an address is `doze status`'s, made by the daemon's rule, and an app with no port has none: nothing
+        // listens at its name. Go's stopped page wrote the name alone.
+        (Value::Null, Value::String(w)) if at.ends_with("/address") && !w.contains(':') => {}
         // Improvement, on purpose: Go's strip counted a failed instance as crashing; the strip says failed apart.
         (Value::Number(_), Value::Null) if at == "/vitals/state/failed" => {}
         // Improvement, on purpose: a sync that did not finish is its own look (`tainted`), counted apart; Go had none.

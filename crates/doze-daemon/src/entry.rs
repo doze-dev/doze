@@ -433,4 +433,4 @@ use labels::labels;
 // Only the container tests use it, and they run on Unix alone (container/mod.rs).
 #[cfg(all(test, unix))]
 pub(crate) use labels::speaks_http;
-pub(crate) use labels::{at_ports, bound_ports, console_of, fronted_one, label};
+pub(crate) use labels::{at_ports, bound_ports, console_of, fronted_one, label, serves_http};

@@ -1,100 +1,12 @@
-//! What the app reads of the machine's names, read-only: the registry's front door (so an address drops its port while
-//! a doze process holds it, Go `urlFor` and `frontedDown`) and whether a stack's own domains are set up here (Go
+//! What the app reads of the machine's names, read-only: whether a stack's own domains are set up here (Go
 //! `setupFor` over doze-names' `TrustStatus`: a resolver route each, and the doze authority trusted).
 //!
-//! Nothing here writes: the registry is read, never pruned (doze-names' own reads prune it); the resolver files and
-//! the keychain are asked, never changed. Setting up is `doze trust`, which the page offers to copy.
+//! Nothing here writes: the resolver files and the keychain are asked, never changed. (A URL is doze-names' `Peek`,
+//! which the daemon puts in each instance's view; nothing here builds one.) Setting up is `doze trust`, which the page offers to copy.
 
-use std::collections::BTreeMap;
 use std::path::Path;
 
-use serde::Deserialize;
-
 use crate::view::StackView;
-
-/// The registry's file under the doze home.
-const NAMES_FILE: &str = "names.json";
-/// The key the front door's holder is kept under (not a name, so it never collides with one).
-const INGRESS_KEY: &str = "_ingress";
-/// The zone's suffix: names under it are the stack's own (`api.shop.doze`).
-const SUFFIX: &str = "doze";
-
-#[derive(Debug, Default, Deserialize)]
-struct Entry {
-    #[serde(default)]
-    pid: i64,
-    #[serde(default)]
-    target: String,
-}
-
-/// The registry's live entries: those whose process still runs.
-fn entries(home: &Path) -> BTreeMap<String, Entry> {
-    let Ok(raw) = std::fs::read(home.join(NAMES_FILE)) else {
-        return BTreeMap::new();
-    };
-    let mut m: BTreeMap<String, Entry> = serde_json::from_slice(&raw).unwrap_or_default();
-    m.retain(|_, e| u32::try_from(e.pid).is_ok_and(doze_os::process::alive));
-    m
-}
-
-/// The port the front door is held on ("80", or where `DOZE_ZONE_INGRESS` moved it), or `None` when no doze process
-/// holds it. (Go `frontDoorPort`.)
-#[must_use]
-pub fn front_door_port(home: &Path) -> Option<String> {
-    let m = entries(home);
-    let h = m.get(INGRESS_KEY)?;
-    Some(
-        h.target
-            .rsplit_once(':')
-            .map_or_else(|| "80".to_owned(), |(_, p)| p.to_owned()),
-    )
-}
-
-/// The URL for a `.doze` host as the registry says it works: port-less while the front door is held on 80, with
-/// the front door's port when it was moved, else the backend's own port; `None` for a name with no route. (Go:
-/// doze-names `URLFor`.)
-#[must_use]
-pub fn url_for(home: &Path, host: &str) -> Option<String> {
-    let m = entries(home);
-    let host = host.trim().trim_end_matches('.').to_lowercase();
-    let mut h = host.as_str();
-    let target = loop {
-        if h == SUFFIX {
-            return None;
-        }
-        if let Some(e) = m.get(h) {
-            break e.target.clone();
-        }
-        h = h.split_once('.')?.1;
-    };
-    if target.is_empty() {
-        return None;
-    }
-    if let Some(front) = m.get(INGRESS_KEY) {
-        return Some(match front.target.rsplit_once(':') {
-            Some((_, port)) if port != "80" => format!("http://{host}:{port}"),
-            _ => format!("http://{host}"),
-        });
-    }
-    let (_, port) = target.rsplit_once(':')?;
-    Some(format!("http://{host}:{port}"))
-}
-
-/// A stopped stack's http `.doze` address as it will be once up: port-less while the front door is held on 80.
-/// (Go `frontedDown`.)
-#[must_use]
-pub fn fronted_down(address: &str, front: &str) -> Option<String> {
-    let rest = address.strip_prefix("http://")?;
-    let host = rest.split(':').next().unwrap_or(rest);
-    if !host.ends_with(&format!(".{SUFFIX}")) {
-        return None;
-    }
-    Some(if front == "80" {
-        format!("http://{host}")
-    } else {
-        format!("http://{host}:{front}")
-    })
-}
 
 /// One part of a domain's setup.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -244,21 +156,7 @@ pub fn setup_of(domains: &[String], steps: &[Step]) -> Option<Setup> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Step, fronted_down, route_domains, setup_of};
-
-    #[test]
-    fn a_stopped_address_drops_its_port_behind_the_front_door() {
-        assert_eq!(
-            fronted_down("http://api.shop.doze:8080", "80").as_deref(),
-            Some("http://api.shop.doze")
-        );
-        assert_eq!(
-            fronted_down("http://api.shop.doze:8080", "8088").as_deref(),
-            Some("http://api.shop.doze:8088")
-        );
-        assert_eq!(fronted_down("db.shop.doze:5432", "80"), None);
-        assert_eq!(fronted_down("https://dev.acme.com", "80"), None);
-    }
+    use super::{Step, route_domains, setup_of};
 
     #[test]
     fn the_setup_banner_names_the_routes_and_what_is_missing() {

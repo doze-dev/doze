@@ -1,11 +1,15 @@
 //! "Also on this machine": services other doze programs (a standalone doze-aws or doze-kafka) run here, read from
-//! the shared names file (`$DOZE_HOME/names.json`, the names crate's format). Read only: the file is never written
-//! from here, so the Library cannot disturb a name another program holds.
+//! the shared names registry through doze-names' read-only [`doze_names::Peek`]: never written from here, so the
+//! Library cannot disturb a name another program holds, and never parsed here, so a change to the file's format is
+//! made in one crate.
 
-use std::collections::BTreeMap;
 use std::path::Path;
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
+
+/// The registry as one read found it: what Open uses for a name (`url_for`), port-less while a doze program holds the
+/// front door on 80.
+pub use doze_names::Peek as Names;
 
 /// A service another doze program runs.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
@@ -19,33 +23,12 @@ pub struct Other {
     pub url: String,
 }
 
-#[derive(Debug, Deserialize)]
-struct Entry {
-    #[serde(default)]
-    pid: i64,
-    #[serde(default)]
-    owner: String,
-    #[serde(default)]
-    target: String,
-}
-
-/// The names the front door holds the http port with (the names crate's `_ingress`).
-const INGRESS: &str = "_ingress";
-
-/// What other doze programs run, by name, from the names file under `home`; their processes alive.
+/// What other doze programs run, by name, from the names registry under `home`; their processes alive.
+#[must_use]
 pub fn others(home: &Path) -> Vec<Other> {
-    let Ok(raw) = std::fs::read(home.join("names.json")) else {
-        return Vec::new();
-    };
-    let Ok(m) = serde_json::from_slice::<BTreeMap<String, Entry>>(&raw) else {
-        return Vec::new();
-    };
-    let alive = |e: &Entry| u32::try_from(e.pid).is_ok_and(doze_os::process::alive);
-    let front = m
-        .get(INGRESS)
-        .filter(|e| alive(e))
-        .map(|e| e.target.as_str());
-    m.iter()
+    let names = doze_names::peek(home);
+    names
+        .entries()
         .filter(|(host, e)| {
             !host.starts_with('_')
                 && !e.owner.is_empty()
@@ -54,77 +37,19 @@ pub fn others(home: &Path) -> Vec<Other> {
                 && e.owner != "doze-containers"
                 && (host.as_str() == "doze" || host.ends_with(".doze"))
                 && !e.target.is_empty()
-                && alive(e)
         })
         .map(|(host, e)| Other {
             name: host.clone(),
             owner: e.owner.clone(),
             pid: e.pid,
-            url: url_for(host, &e.target, front),
+            url: names.url_for(host).unwrap_or_default(),
         })
         .collect()
 }
 
-/// The names file as read once: what the registry says a name's URL is (Go `names.URLFor`, read only).
-#[derive(Debug, Default)]
-pub struct Names {
-    entries: BTreeMap<String, Entry>,
-    /// The front door's holder (its listen address and pid); whether it is alive is asked at each lookup, so a front door
-    /// that died without rewriting the file stops making URLs port-less.
-    front: Option<(String, i64)>,
-}
-
-impl Names {
-    /// The names file under `home`; empty when there is none.
-    #[must_use]
-    pub fn read(home: &Path) -> Names {
-        let Ok(raw) = std::fs::read(home.join("names.json")) else {
-            return Names::default();
-        };
-        let Ok(entries) = serde_json::from_slice::<BTreeMap<String, Entry>>(&raw) else {
-            return Names::default();
-        };
-        let front = entries.get(INGRESS).map(|e| (e.target.clone(), e.pid));
-        Names { entries, front }
-    }
-
-    /// The URL the registry gives `host`: the most specific name that routes it, port-less while a doze program holds
-    /// the front door on 80; `None` when no live name routes it.
-    #[must_use]
-    pub fn url_for(&self, host: &str) -> Option<String> {
-        let mut name = host;
-        loop {
-            if let Some(e) = self.entries.get(name).filter(|e| {
-                !e.target.is_empty() && u32::try_from(e.pid).is_ok_and(doze_os::process::alive)
-            }) {
-                let front = self
-                    .front
-                    .as_ref()
-                    .filter(|(_, pid)| u32::try_from(*pid).is_ok_and(doze_os::process::alive))
-                    .map(|(t, _)| t.as_str());
-                let url = url_for(host, &e.target, front);
-                return (!url.is_empty()).then_some(url);
-            }
-            name = name.split_once('.')?.1;
-        }
-    }
-}
-
-/// Port-less while a doze program holds the front door on 80, else with the backend's port.
-fn url_for(host: &str, target: &str, front: Option<&str>) -> String {
-    let port = |t: &str| t.rsplit_once(':').map(|(_, p)| p.to_owned());
-    match front {
-        Some(f) => match port(f) {
-            Some(p) if p != "80" => format!("http://{host}:{p}"),
-            _ => format!("http://{host}"),
-        },
-        None => port(target).map_or_else(String::new, |p| format!("http://{host}:{p}")),
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{Names, others, url_for};
+    use super::{Names, others};
 
     #[test]
     fn reads_the_names_of_other_programs() {
@@ -144,28 +69,17 @@ mod tests {
         assert_eq!(o[0].url, "http://aws.harbour.doze:4566");
         assert!(others(&dir.path().join("none")).is_empty());
         // The registry's URL for a name: the most specific live name that routes it.
-        let names = Names::read(dir.path());
+        let names = doze_names::peek(dir.path());
         assert_eq!(
             names.url_for("sqs.aws.harbour.doze").as_deref(),
             Some("http://sqs.aws.harbour.doze:4566"),
             "a subdomain is routed by its parent's name"
         );
         assert_eq!(
-            names.url_for("aws.harbour.doze").as_deref(),
-            Some("http://aws.harbour.doze:4566")
-        );
-        assert_eq!(
             names.url_for("dead.doze"),
             None,
             "a dead holder routes nothing"
         );
-        assert_eq!(
-            Names::read(&dir.path().join("none")).url_for("a.doze"),
-            None
-        );
-        assert_eq!(
-            url_for("a.doze", "x:1", Some("127.0.0.1:80")),
-            "http://a.doze"
-        );
+        assert_eq!(Names::default().url_for("a.doze"), None);
     }
 }

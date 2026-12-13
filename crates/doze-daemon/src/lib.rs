@@ -12,6 +12,7 @@
 //! to the runtime's blocking threads. A unary request runs to its end even if its client goes (Go ran them on the
 //! daemon's context); a stream ends with its connection or its `cancel`.
 
+pub mod address;
 mod admin;
 mod blocks;
 mod ca_env;

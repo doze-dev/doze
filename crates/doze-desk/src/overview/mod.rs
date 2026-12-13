@@ -6,7 +6,6 @@
 //! Every word is the words' (`doze-display`); this module only puts them where the page shows them.
 
 mod config;
-mod fronted;
 mod grid;
 mod home;
 mod pane;
@@ -18,7 +17,6 @@ mod vitals;
 
 pub(crate) use config::on_file;
 pub use config::{ConfigChanged, ConfigError, SrcLine, config_changed, config_error};
-pub use fronted::{fronted, fronted_down};
 pub use grid::{GridCell, GridCol, GridHead, GridRow, GridTip, GridView, grid};
 pub use home::{Group, Home, Row, banner, home};
 pub use pane::{Crash, Kv, NeedChip, Pane, Pill, pane};

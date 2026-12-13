@@ -1,0 +1,158 @@
+use super::Peek;
+use serde_json::json;
+
+/// A registry file with these entries, each held by this (live) process unless it says otherwise.
+fn file(entries: &[(&str, serde_json::Value)]) -> Peek {
+    let pid = std::process::id();
+    let mut m = serde_json::Map::new();
+    for (k, v) in entries {
+        let mut v = v.clone();
+        if v.get("pid").is_none() {
+            v["pid"] = json!(pid);
+        }
+        m.insert((*k).to_owned(), v);
+    }
+    Peek::parse(&serde_json::to_vec(&m).unwrap())
+}
+
+fn front_80() -> (&'static str, serde_json::Value) {
+    ("_ingress", json!({"owner": "doze", "target": "0.0.0.0:80"}))
+}
+
+fn route(target: &str) -> serde_json::Value {
+    json!({"ip": "127.0.0.4", "owner": "doze", "tier": "instance", "target": target})
+}
+
+/// The URL rule, every case: a route and who holds the front door decide it, nothing else.
+#[test]
+fn the_url_of_a_routed_name_follows_the_front_door() {
+    let host = "api.shop.doze";
+    let cases: [(Option<&str>, Option<&str>); 3] = [
+        (None, Some("http://api.shop.doze:8080")),
+        (Some("0.0.0.0:80"), Some("http://api.shop.doze")),
+        (Some("127.0.0.1:18080"), Some("http://api.shop.doze:18080")),
+    ];
+    for (front, want) in cases {
+        let mut e = vec![(host, route("127.0.0.4:8080"))];
+        if let Some(t) = front {
+            e.push(("_ingress", json!({"owner": "doze", "target": t})));
+        }
+        let p = file(&e);
+        assert_eq!(p.url_for(host).as_deref(), want, "front {front:?}");
+        // Asked twice, the same: reading never changes what is read.
+        assert_eq!(p.url_for(host).as_deref(), want);
+    }
+}
+
+#[test]
+fn a_name_without_a_route_has_no_url() {
+    let p = file(&[("db.shop.doze", route(""))]);
+    assert_eq!(p.url_for("db.shop.doze"), None);
+    assert_eq!(p.url_for("nobody.shop.doze"), None);
+}
+
+#[test]
+fn the_walk_stops_at_the_zone_and_at_an_exact_name() {
+    let p = file(&[
+        ("doze", route("127.0.0.9:1")),
+        ("containers.doze", {
+            let mut e = route("127.0.0.5:80");
+            e["exact"] = json!(true);
+            e
+        }),
+        ("aws.harbour.doze", route("127.0.0.4:4566")),
+    ]);
+    assert_eq!(
+        p.url_for("x.doze"),
+        None,
+        "the zone's root answers for nothing"
+    );
+    assert_eq!(
+        p.url_for("old.containers.doze"),
+        None,
+        "an exact name is not walked up to"
+    );
+    assert_eq!(
+        p.url_for("containers.doze").as_deref(),
+        Some("http://containers.doze:80")
+    );
+    assert_eq!(
+        p.url_for("sqs.aws.harbour.doze").as_deref(),
+        Some("http://sqs.aws.harbour.doze:4566"),
+        "a name owns its subtree"
+    );
+}
+
+#[test]
+fn a_wildcard_domain_answers_the_names_under_it() {
+    let mut d = route("127.0.0.4:8080");
+    d["tier"] = json!("domain");
+    let p = file(&[("*.dev.acme.com", d), front_80()]);
+    assert_eq!(
+        p.url_for("api.dev.acme.com").as_deref(),
+        Some("http://api.dev.acme.com")
+    );
+    assert_eq!(p.url_for("acme.com"), None);
+}
+
+#[test]
+fn dead_parked_and_newer_files_say_nothing() {
+    let dead = json!({"pid": 0, "target": "127.0.0.4:80", "owner": "doze"});
+    let p = file(&[
+        ("api.shop.doze", route("127.0.0.4:8080")),
+        ("_ingress", dead),
+    ]);
+    assert_eq!(p.front_door_port(), None, "a dead holder holds nothing");
+    let mut parked = route("127.0.0.4:8080");
+    (parked["pid"], parked["parked"]) = (json!(0), json!(super::now_secs()));
+    assert_eq!(
+        file(&[("api.shop.doze", parked)]).url_for("api.shop.doze"),
+        None
+    );
+    let newer = file(&[
+        ("_format", json!({"format": 99})),
+        ("api.shop.doze", route("127.0.0.4:8080")),
+    ]);
+    assert_eq!(
+        newer.url_for("api.shop.doze"),
+        None,
+        "a newer format is not guessed at"
+    );
+    assert_eq!(Peek::parse(b"not json"), Peek::default());
+}
+
+#[test]
+fn a_stopped_stacks_url_is_the_one_it_will_have() {
+    assert_eq!(
+        file(&[]).url_at("API.shop.doze", "8080"),
+        "http://api.shop.doze:8080"
+    );
+    assert_eq!(
+        file(&[front_80()]).url_at("api.shop.doze", "8080"),
+        "http://api.shop.doze"
+    );
+    let moved = file(&[(
+        "_ingress",
+        json!({"owner": "doze", "target": "127.0.0.1:18080"}),
+    )]);
+    assert_eq!(moved.front_door_port(), Some("18080"));
+    assert_eq!(
+        moved.url_at("api.shop.doze", "8080"),
+        "http://api.shop.doze:18080"
+    );
+}
+
+#[test]
+fn peeking_writes_nothing() {
+    let dir = crate::registry::tests::home();
+    let path = dir.join(crate::registry::FILE_NAME);
+    let raw = r#"{"api.shop.doze":{"pid":0,"target":"127.0.0.4:8080"}}"#;
+    std::fs::write(&path, raw).unwrap();
+    let p = super::peek(&dir);
+    assert_eq!(p.url_for("api.shop.doze"), None);
+    assert_eq!(
+        std::fs::read_to_string(&path).unwrap(),
+        raw,
+        "the dead entry is left for a writer to prune"
+    );
+}

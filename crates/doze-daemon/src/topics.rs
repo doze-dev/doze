@@ -116,10 +116,16 @@ async fn emit(w: &Writer, id: u64, mut f: Frame) -> Done {
 /// A full snapshot first, then the instances that changed (and the ones gone), at most every 100 ms.
 async fn instances(d: &Daemon, w: &Writer, id: u64) -> Done {
     let mut changes = d.engine().changes();
+    let mut names = d.names_changes();
     let mut last: BTreeMap<String, InstanceView> = BTreeMap::new();
     let mut first = true;
     loop {
-        let now = view::snapshot(d.engine(), &d.labels(), &d.inner.containers);
+        let now = view::snapshot(
+            d.engine(),
+            &d.labels(),
+            &d.inner.containers,
+            d.names().as_ref(),
+        );
         let mut frame = Frame {
             topic: "instances".into(),
             snapshot: first,
@@ -143,8 +149,25 @@ async fn instances(d: &Daemon, w: &Writer, id: u64) -> Done {
             emit(w, id, frame).await?;
         }
         first = false;
-        changes.changed().await.map_err(|e| e.to_string())?;
+        // The engine's changes, and the registry's: the front door taken or let go moves an app's URL, though no
+        // instance changed. Only views that differ are sent.
+        tokio::select! {
+            r = changes.changed() => r.map_err(|e| e.to_string())?,
+            () = registry_changed(&mut names) => {}
+        }
         tokio::time::sleep(INSTANCES_GAP).await;
+    }
+}
+
+/// Returns at the next change to the names registry; never where nothing watches it (names off, or a system that
+/// cannot say), and never again once its watcher ended.
+async fn registry_changed(rx: &mut Option<tokio::sync::watch::Receiver<u64>>) {
+    let Some(r) = rx else {
+        return std::future::pending().await;
+    };
+    if r.changed().await.is_err() {
+        *rx = None;
+        std::future::pending::<()>().await;
     }
 }
 
@@ -240,7 +263,12 @@ async fn events(d: &Daemon, w: &Writer, id: u64) -> Done {
             Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
             Err(err) => return Err(err.to_string()),
         };
-        let v = view::view(d.engine(), &inst, d.label(&inst.name).as_ref());
+        let v = view::view(
+            d.engine(),
+            &inst,
+            d.label(&inst.name).as_ref(),
+            d.names().as_ref(),
+        );
         let frame = Frame {
             topic: "instances".into(),
             instances: vec![v],

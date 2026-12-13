@@ -92,7 +92,7 @@ pub(crate) fn model(
     stacks: &[StackView],
     list: &Attention,
     now: SystemTime,
-    (names, containers): (&tray::Urls<'_>, Vec<Entry>),
+    containers: Vec<Entry>,
 ) -> (Vec<Entry>, TrayIcon, String) {
     let mut m = tray::build(stacks, now);
     // The mark is what is red and not put aside, as the bell counts it.
@@ -102,7 +102,7 @@ pub(crate) fn model(
     } else {
         TrayIcon::Calm
     };
-    let menu = doze_desk::containers::tray::splice(tray::menu(&m, list, stacks, names), containers);
+    let menu = doze_desk::containers::tray::splice(tray::menu(&m, list, stacks), containers);
     (menu, icon, m.tooltip)
 }
 
@@ -110,8 +110,7 @@ impl Menu {
     /// Puts the item in the menu bar. `None` where there is no menu-bar item (Linux, until its milestone).
     pub(crate) fn install(stacks: &[StackView], now: SystemTime) -> Option<(Menu, Receiver<u32>)> {
         let (tx, rx) = async_channel::unbounded();
-        let (entries, icon, tooltip) =
-            model(stacks, &Attention::default(), now, (&|_| None, Vec::new()));
+        let (entries, icon, tooltip) = model(stacks, &Attention::default(), now, Vec::new());
         let mut picks = Picks::default();
         let mut cmds = Vec::new();
         let shown = native(&entries, picks.next(), &mut cmds);
@@ -144,9 +143,9 @@ impl Menu {
         stacks: &[StackView],
         list: &Attention,
         now: SystemTime,
-        names: (&tray::Urls<'_>, Vec<Entry>),
+        containers: Vec<Entry>,
     ) {
-        let (entries, icon, tooltip) = model(stacks, list, now, names);
+        let (entries, icon, tooltip) = model(stacks, list, now, containers);
         let sig = tray::signature(&entries);
         if sig != self.signature {
             let mut cmds = Vec::new();
@@ -300,7 +299,7 @@ mod tests {
             &[],
             &doze_desk::attention::Attention::default(),
             at,
-            (&|_| None, section),
+            section,
         );
         let text = doze_desk::tray::text(&entries);
         let (h, blog, engine) = (

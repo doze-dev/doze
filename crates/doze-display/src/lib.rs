@@ -9,6 +9,7 @@
 //! The data the words are about ([`Instance`], [`Snapshot`], [`Event`], [`ConsoleSpec`]) arrives as the daemon's
 //! strings; the protocol crate parses each into these types once, so nothing here compares a state as text.
 
+pub mod addr;
 mod ansi;
 mod banner;
 mod cells;

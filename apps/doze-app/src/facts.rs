@@ -69,10 +69,6 @@ pub(crate) struct Facts {
     /// Each stack's domain setup, by its key and domains (`names`).
     trust: HashMap<String, (Instant, Vec<doze_desk::machine_names::Step>)>,
     trust_asked: HashSet<String>,
-    /// Who holds the front door, and when that was read.
-    front: Option<(Instant, Option<String>)>,
-    /// The registry's URL for each host asked about, and when.
-    urls: HashMap<String, (Instant, Option<String>)>,
     /// What stacks left behind, as last found (`left`), whether a look is under way, and whether one was asked for.
     left: Option<(Instant, Vec<doze_desk::settings::Leftover>)>,
     left_asked: bool,
@@ -157,8 +153,6 @@ impl Facts {
             asking: HashSet::new(),
             trust: HashMap::new(),
             trust_asked: HashSet::new(),
-            front: None,
-            urls: HashMap::new(),
             left: None,
             left_asked: false,
             left_wanted: false,

@@ -14,6 +14,7 @@
 //! - `fixture` (feature `test-support`): a daemon that serves scripted frames on a real socket.
 
 pub mod actions;
+pub mod address;
 mod client;
 pub mod codec;
 pub mod conn;

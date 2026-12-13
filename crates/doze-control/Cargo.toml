@@ -15,13 +15,15 @@ workspace = true
 # The fixture daemon: scripted frames served on a real socket, for the app's and the CLI's tests.
 test-support = []
 # The wire types as doze-display's inputs (`words`), for the surfaces that say the words: the app and the CLI.
-words = ["dep:doze-display"]
+words = []
 
 [dependencies]
 async-channel = "2"
 # A value viewer's bytes in JSON (types/blocks.rs).
 base64ct = { version = "1", features = ["alloc"] }
-doze-display = { path = "../doze-display", optional = true }
+# The one rule for an instance's address (`address`), which the daemon makes the field with and the words read; and
+# the wire types as its inputs (`words`). Pure and std-only.
+doze-display = { path = "../doze-display" }
 doze-os = { path = "../doze-os" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }

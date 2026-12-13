@@ -102,6 +102,7 @@ fn says_what_go_says() {
 /// - An instance whose last sync did not finish looks `tainted` (`!`, bad) unless it is crashing or failed, off,
 ///   paused or a task, and counts as trouble: one word on every surface (owner, 2026-12-13: one fact, one owner). Go's
 ///   `LookOf` had no such look, and its CLI said it apart from the app.
+/// - An address is made by the daemon's one rule, not Go's first-colon split ([`one_address`]).
 fn owner_rules(kind: &str, input: &Value, mut out: Value) -> Value {
     if kind != "snap" {
         return out;
@@ -115,6 +116,7 @@ fn owner_rules(kind: &str, input: &Value, mut out: Value) -> Value {
     };
     for (v, o) in insts.iter().zip(each.iter_mut()) {
         gave_up(v, o);
+        one_address(v, o);
         let tabs: &[&str] = match v["kind"].as_str().unwrap_or("") {
             "module" => continue,
             "task" => &["last run", "logs"],
@@ -124,6 +126,28 @@ fn owner_rules(kind: &str, input: &Value, mut out: Value) -> Value {
         o["tabs"] = tabs.iter().map(|t| json!([t, t])).collect();
     }
     out
+}
+
+/// An address is made by one rule, the daemon's (`doze_display::addr`): the port after the last colon, an `http://` taken
+/// off, an IPv6 address left whole. Go split at the first colon, so `http://localhost:8080` under a name read
+/// `name://localhost:8080` and `[::1]:5432` read `name::1]:5432` (owner, 2026-12-13: one fact, one owner).
+fn one_address(v: &Value, o: &mut Value) {
+    let s = |k: &str| v[k].as_str().unwrap_or("").to_owned();
+    let ours = doze_display::addr::address_for(&s("domain"), &s("endpoint"));
+    let Some(go) = o["address"]
+        .as_str()
+        .map(str::to_owned)
+        .filter(|g| !g.is_empty() && *g != ours)
+    else {
+        return;
+    };
+    if let Some(fields) = o.as_object_mut() {
+        for f in fields.values_mut() {
+            if f.as_str() == Some(go.as_str()) {
+                *f = Value::String(ours.clone());
+            }
+        }
+    }
 }
 
 /// The failure brakes' words over Go's, for an instance doze gave up on.
