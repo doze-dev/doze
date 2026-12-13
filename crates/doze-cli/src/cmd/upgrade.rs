@@ -339,6 +339,13 @@ impl Upgraded {
                 "\n{} updated — commit it so the team and CI pick up the same builds\n",
                 self.lock
             ));
+            // The daemon resolves module builds when it starts: a running stack keeps the old ones until then.
+            out.push_str(&format!(
+                "{}{}{}\n",
+                p.dim("a running stack keeps its builds until "),
+                p.cmd("doze up"),
+                p.dim(" restarts it on these (data is kept)")
+            ));
         }
         out
     }

@@ -10,7 +10,9 @@
 //!
 //! First of all, as Go's `renderBlocks`: which blocks of doze.hcl differ from what the running daemon started with
 //! (its `run/blocks.json`), and what applying them does. The daemon reads doze.hcl once, when it starts, so a changed
-//! block takes a restart, which `doze up` does (`reread.rs`); sync applies structure, not blocks. Not against a Go daemon (its prints are
+//! block takes a restart, which `doze up` does (`reread.rs`); sync applies structure, not blocks. So does a module pin
+//! doze.lock moved since (`doze modules upgrade`, a pulled lock): the daemon resolves each module's build when it starts,
+//! and records the pins it read (`run/modules.json`, doze-daemon's `started_pins`). Not against a Go daemon (its prints are
 //! made another way, so every block would read as changed).
 
 use crate::cli::args::Sync;
@@ -101,15 +103,23 @@ pub(crate) struct Drift {
     /// Each block that differs, by name: its kind and how (`changed`, `new`, `removed`).
     changes: Vec<(String, doze_config::Kind, &'static str)>,
     unchanged: usize,
+    /// Each module whose doze.lock pin moved since the daemon started: its source, the version it runs, the one pinned.
+    pins: Vec<(String, String, String)>,
 }
 
 impl Drift {
     /// The file now against the running daemon's record; nothing when there is no record to compare with.
     pub(crate) fn of(stack: &Stack, cfg: &doze_config::Config) -> Drift {
-        match doze_daemon::ctl::blocks(&stack.run_dir()) {
+        use doze_daemon::started_pins;
+        let run = stack.run_dir();
+        let mut d = match doze_daemon::ctl::blocks(&run) {
             Some(then) => Drift::between(&then, &cfg.block_fingerprints()),
             None => Drift::default(),
+        };
+        if let Some(then) = started_pins::started(&run) {
+            d.pins = started_pins::moved(&then, &started_pins::in_lock(&stack.project.lock()));
         }
+        d
     }
 
     fn between(
@@ -136,6 +146,16 @@ impl Drift {
     /// Why a running daemon must read doze.hcl again, said in a line (`search is new in doze.hcl`); `None` when nothing
     /// differs.
     pub(crate) fn reason(&self) -> Option<String> {
+        let pins = self
+            .pins
+            .iter()
+            .map(|(source, then, now)| format!("doze.lock moved {source} from {then} to {now}"));
+        let all: Vec<String> = self.blocks_reason().into_iter().chain(pins).collect();
+        (!all.is_empty()).then(|| all.join("; "))
+    }
+
+    /// The blocks' part of [`Self::reason`].
+    fn blocks_reason(&self) -> Option<String> {
         let word = |what: &str| match what {
             "new" => "is new in doze.hcl",
             "removed" => "was taken out of doze.hcl",
@@ -163,7 +183,7 @@ impl Drift {
     fn human(&self, p: crate::paint::Paint) -> String {
         use doze_config::Kind;
         if self.changes.is_empty() {
-            return String::new();
+            return self.pins_human(p);
         }
         let mut out =
             String::from("doze.hcl differs from what the running daemon started with:\n\n");
@@ -188,6 +208,31 @@ impl Drift {
         out.push_str(&format!(
             "\n{}{}{}\n\n",
             p.dim("  the daemon reads doze.hcl when it starts: "),
+            p.cmd("doze up"),
+            p.dim(" restarts it to apply this (data is kept)")
+        ));
+        out.push_str(&self.pins_human(p));
+        out
+    }
+
+    /// The modules doze.lock pins other than the running daemon's: nothing when none moved.
+    fn pins_human(&self, p: crate::paint::Paint) -> String {
+        if self.pins.is_empty() {
+            return String::new();
+        }
+        let mut out = String::from(
+            "doze.lock pins other module builds than the running daemon started with:\n\n",
+        );
+        for (source, then, now) in &self.pins {
+            out.push_str(&format!(
+                "  {} {source:<14} {then} → {now}  {}\n",
+                p.warn("~"),
+                p.dim("its services restart on it")
+            ));
+        }
+        out.push_str(&format!(
+            "\n{}{}{}\n\n",
+            p.dim("  the daemon reads doze.lock when it starts: "),
             p.cmd("doze up"),
             p.dim(" restarts it to apply this (data is kept)")
         ));
@@ -345,5 +390,29 @@ mod tests {
             Drift::between(&then, &then).human(crate::paint::Paint::new(false)),
             ""
         );
+    }
+
+    #[test]
+    fn a_module_pin_moved_in_the_lock_is_a_reason_to_restart_and_is_said() {
+        let mut d = Drift {
+            pins: vec![("doze/aws".into(), "0.3.10".into(), "0.3.11".into())],
+            ..Drift::default()
+        };
+        assert_eq!(
+            d.reason().as_deref(),
+            Some("doze.lock moved doze/aws from 0.3.10 to 0.3.11")
+        );
+        assert_eq!(
+            d.human(crate::paint::Paint::new(false)),
+            "doze.lock pins other module builds than the running daemon started with:\n\n  \
+             ~ doze/aws       0.3.10 → 0.3.11  its services restart on it\n\n  \
+             the daemon reads doze.lock when it starts: doze up restarts it to apply this (data is kept)\n\n"
+        );
+        d.changes.push(("search".into(), Kind::Container, "new"));
+        assert_eq!(
+            d.reason().as_deref(),
+            Some("search is new in doze.hcl; doze.lock moved doze/aws from 0.3.10 to 0.3.11")
+        );
+        assert!(!d.differs("cloud"), "a block's own drift is its block's");
     }
 }

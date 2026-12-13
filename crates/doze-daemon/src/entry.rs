@@ -396,6 +396,13 @@ pub fn no_daemon_yet(config: &Path, version: &str) -> Result<(RunDir, std::fs::F
                     "doze daemon: could not record the blocks it starts with: {e}"
                 ));
             }
+            // And the module pins of doze.lock it starts with, so `doze up` sees a pin moved since.
+            if let Err(e) = crate::started_pins::write(&run, &crate::started_pins::lock_of(config))
+            {
+                running::say(&format!(
+                    "doze daemon: could not record the module pins it starts with: {e}"
+                ));
+            }
             Ok((run, held))
         }
         Err(std::fs::TryLockError::WouldBlock) => Err(format!(
