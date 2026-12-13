@@ -47,7 +47,8 @@ pub struct Catalog {
 /// when the client's first packets call for it, and counts the connection while it is spliced.
 #[derive(Debug, Default)]
 pub struct WireHost {
-    engine: std::sync::OnceLock<doze_engine::Engine>,
+    /// Shared with where module notices go (`crate::notices`).
+    engine: Arc<std::sync::OnceLock<doze_engine::Engine>>,
 }
 
 impl doze_module_host::Backends for WireHost {
@@ -105,7 +106,10 @@ impl Catalog {
         let services = Services {
             downloads,
             backends: Some(wire.clone()),
-            notices: None,
+            notices: Some(crate::notices::sink(
+                wire.engine.clone(),
+                crate::notices::stderr(),
+            )),
         };
         Catalog {
             rt,

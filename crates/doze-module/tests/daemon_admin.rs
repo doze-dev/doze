@@ -34,6 +34,20 @@ async fn resources_actions_the_console_and_a_reset_come_from_the_module() {
         .wake("e", doze_engine::Cause::Command)
         .await
         .unwrap();
+    // What the module logged while it planned the start is in that start's log (it was dropped before).
+    let run = d.engine().logs().live("e").unwrap();
+    let lines = d
+        .engine()
+        .logs()
+        .tail("e", i64::from(run.id()), 500)
+        .unwrap();
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.stream == doze_daemon::notices::STREAM
+                && l.text == "planning the echo engine"),
+        "{lines:?}"
+    );
     the_client(&mut c);
 
     let r = c.ask(r#"{"id":2,"op":"resources","db":"e"}"#);
