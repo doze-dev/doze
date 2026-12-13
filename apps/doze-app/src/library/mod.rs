@@ -1,23 +1,31 @@
-//! The Library, the first tab (the Library boards; Go `pages/library.tsx`): the doze mark and name, the help strip
-//! while it is useful, every stack with its figures and its switch, what other doze programs run here, the machine
-//! line. Every word is doze-desk's ([`doze_desk::library`]); this keeps only what is selected and which menu is open.
+//! Home, direction A ("Pulse", owner 2026-12-13): a live sentence, four tiles, Needs you, the stacks as cards and
+//! the last events; on the first run, the promise, three ways in and this Mac's checklist. Every word is doze-desk's
+//! ([`doze_desk::pulse`]); this keeps what is selected and which stacks Home watches.
 //!
-//! The switch, the menu and the keys act through `crate::act` (M2): a busy row says what it is doing.
+//! While Home shows in a visible window it glances at every running stack ([`doze_desk::Hub::glance`]): their stats
+//! come every few seconds, so its memory and connections are live, and stop the moment Home is left or hidden.
 
+// A stack action on Home's card, for the shots (`shot_act`): Home itself has no action buttons.
+#[cfg(feature = "capture")]
 mod act;
-pub(crate) mod first;
-mod glance;
+mod cards;
+pub(crate) mod empty;
+mod head;
 pub(crate) mod menu;
+mod needs;
 mod page;
-mod parts;
-mod rows;
-mod sections;
+mod recent;
+mod tiles;
 
-use std::path::Path;
+pub(crate) use page::ink;
+
 use std::time::{Duration, Instant};
 
+use doze_desk::attention::Attention;
+use doze_desk::containers::status::{Own, StatusLine};
 use doze_desk::library::{Hints, Library, Other, library, machine, others};
-use doze_desk::{Hub, StackKey, StackView};
+use doze_desk::pulse::{self, Pulse};
+use doze_desk::{Hub, StackKey, StackView, Watch};
 use gpui::{App, Context, Entity, EventEmitter, FocusHandle, Focusable};
 
 use crate::facts::Facts;
@@ -26,50 +34,54 @@ use crate::theme::Density;
 /// How often the names other programs hold are read again.
 const OTHERS_EVERY: Duration = Duration::from_secs(5);
 
-/// What the Library asks of the window.
+/// What Home asks of the window.
 #[derive(Debug, Clone)]
 pub(crate) enum LibraryEvent {
     /// Show this stack's page.
     Open(StackKey),
     /// Show the Home or the Containers tab.
     Door(doze_desk::containers::doors::Door),
-    /// Open this container's page in the Containers tab.
-    Container(String),
     /// Say this at the foot for a moment.
     Say(String),
-    /// A button on the first-run checklist.
-    FirstRun(first::Act),
+    /// A button on the first run's checklist.
+    FirstRun(empty::Act),
+    /// A Needs you item's fix pressed on Home.
+    Fix(
+        Box<doze_desk::attention::Item>,
+        Box<doze_desk::attention::Fix>,
+    ),
 }
 
-/// The Library page.
+/// What the window hands Home: Needs you, the app's own figures and the status line's words, the first-run steps.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct Fed {
+    pub(crate) attention: Attention,
+    pub(crate) own: Own,
+    pub(crate) line: StatusLine,
+}
+
+/// Home.
 pub(crate) struct LibraryView {
     hub: Hub,
     facts: Entity<Facts>,
     pub(crate) lib: Library,
-    /// Each row's stack, in the rows' order.
-    keys: Vec<StackKey>,
-    /// The selected row, by key.
+    pub(crate) pulse: Pulse,
+    pub(crate) fed: Fed,
+    /// The selected card, by key.
     pub(crate) selected: Option<String>,
-    /// The row whose ⋯ menu is open, by key.
-    pub(crate) menu: Option<String>,
     pub(crate) density: Density,
     hints: Hints,
     others: (Option<Instant>, Vec<Other>),
-    /// What stacks left behind, as the window's look last found it, and whether Repair has something to do here.
-    pub(crate) left: usize,
-    pub(crate) repairable: bool,
-    pub(crate) repairing: bool,
-    /// The first-run checklist's steps, while it shows (the window keeps it; see `shell::first_run`).
+    /// The first-run steps the window performs (`shell::first_run`).
     pub(crate) first: Vec<doze_desk::containers::first_run::Step>,
-    /// The door Home shows, what the two doors say, and how many containers the engine holds (for the Stacks
-    /// door's day one).
+    /// The tab Home shows, and what the two tabs say.
     pub(crate) door: doze_desk::containers::doors::Door,
     pub(crate) doors: doze_desk::containers::doors::Doors,
-    pub(crate) held: usize,
-    /// Home's Containers section (direction D).
-    pub(crate) glance: doze_desk::containers::glance::Glance,
     /// The Containers screen, drawn behind the Containers tab (the window makes it and hands it over).
     pub(crate) containers: Option<Entity<crate::containers::ContainersView>>,
+    /// Home shows (the window's screen is Home's tab): it glances at the running stacks.
+    shown: bool,
+    glances: Vec<(StackKey, Watch)>,
     pub(crate) focus: FocusHandle,
 }
 
@@ -83,68 +95,89 @@ impl Focusable for LibraryView {
 
 impl LibraryView {
     pub(crate) fn new(hub: Hub, facts: Entity<Facts>, cx: &mut Context<Self>) -> LibraryView {
-        // A row says "starting…" once its action has run a moment, and its moon turns while everything goes to sleep:
-        // both are read from acts when the row is drawn.
-        if let Some(a) = crate::act::acts(cx) {
-            cx.observe(&a, |_, _, cx| cx.notify()).detach();
-        }
         let (dismissed, connected) = crate::prefs::hints();
         let mut v = LibraryView {
             hub,
             facts,
             lib: Library::default(),
-            keys: Vec::new(),
+            pulse: Pulse::default(),
+            fed: Fed::default(),
             selected: None,
-            menu: None,
             density: Density::parse(&crate::prefs::density()).unwrap_or_default(),
             hints: Hints {
                 dismissed,
                 connected,
             },
             others: (None, Vec::new()),
-            left: 0,
-            repairable: false,
-            repairing: false,
             first: Vec::new(),
             door: doze_desk::containers::doors::Door::default(),
             doors: doze_desk::containers::doors::Doors::default(),
-            held: 0,
-            glance: doze_desk::containers::glance::glance(
-                &doze_desk::containers::EngineState::default(),
-                0,
-            ),
             containers: None,
+            shown: false,
+            glances: Vec::new(),
             focus: cx.focus_handle(),
         };
         v.refresh(cx);
         v
     }
 
-    /// Whether Repair has something to do here, and the app can ask for the password (Go `repairable`).
-    fn repairable_now(&mut self, live: bool, doctor: Option<doze_desk::library::Doctor>) -> bool {
-        live && doze_os::privilege::admin_supported()
-            && doctor.is_some_and(|d| {
-                doze_desk::settings::machine::fixable(&doze_desk::settings::machine::parts(&d))
-            })
+    /// The window's Needs you, its own figures and the status line's words, when they changed.
+    pub(crate) fn feed(&mut self, fed: Fed, cx: &mut Context<Self>) {
+        if fed != self.fed {
+            self.fed = fed;
+            self.refresh(cx);
+        }
+    }
+
+    /// How many stacks Home glances at now (`shell::home_tests`).
+    #[cfg(all(test, feature = "capture"))]
+    pub(crate) fn glancing(&self) -> usize {
+        self.glances.len()
+    }
+
+    /// Home shows, or stops showing: the glances follow.
+    pub(crate) fn set_shown(&mut self, shown: bool, cx: &mut Context<Self>) {
+        if shown != self.shown {
+            self.shown = shown;
+            self.refresh(cx);
+        }
+    }
+
+    /// Glances at every running stack while Home shows; lets go of the rest.
+    fn glance(&mut self, stacks: &[StackView]) {
+        let want: Vec<&StackKey> =
+            if self.shown && self.door == doze_desk::containers::doors::Door::Stacks {
+                stacks
+                    .iter()
+                    .filter(|s| s.running)
+                    .map(|s| &s.key)
+                    .collect()
+            } else {
+                Vec::new()
+            };
+        self.glances.retain(|(k, _)| want.contains(&k));
+        for k in want {
+            if !self.glances.iter().any(|(g, _)| g == k) {
+                self.glances.push((k.clone(), self.hub.glance(k)));
+            }
+        }
     }
 
     /// Reads every stack again; redraws only if the page changed.
     pub(crate) fn refresh(&mut self, cx: &mut Context<Self>) {
         let stacks = self.hub.stacks();
-        let home = self.hub.home().to_path_buf();
-        let (shapes, doctor, unset, left, live) = self.facts.update(cx, |f, cx| {
+        self.glance(&stacks);
+        let (shapes, doctor, unset) = self.facts.update(cx, |f, cx| {
             let shapes: Vec<_> = stacks
                 .iter()
                 .map(|s| if s.running { None } else { f.shape(&s.dir, cx) })
                 .collect();
-            // The stacks whose own domains are not set up here (Go: their https pills are not offered as links).
             let unset: Vec<String> = stacks
                 .iter()
                 .filter(|s| f.setup(s, cx).is_some())
                 .map(|s| s.key.dir().display().to_string())
                 .collect();
-            let left = f.leftovers(&home, &stacks, cx).map_or(0, |l| l.len());
-            (shapes, f.doctor(&stacks, cx), unset, left, f.live())
+            (shapes, f.doctor(&stacks, cx), unset)
         });
         let shape_of = |st: &StackView| {
             stacks
@@ -158,43 +191,38 @@ impl LibraryView {
             .as_ref()
             .map(|d| machine(d, &stacks))
             .unwrap_or_default();
-        let repairable = self.repairable_now(live, doctor);
-        if (left, repairable) != (self.left, self.repairable) {
-            (self.left, self.repairable) = (left, repairable);
-            cx.notify();
-        }
         if self.others.0.is_none_or(|at| at.elapsed() > OTHERS_EVERY) {
             self.others = (Some(Instant::now()), others(self.hub.home()));
         }
         lib.others = self.others.1.clone();
-        if !self.hints.connected
-            && stacks
-                .iter()
-                .any(|s| s.instances.iter().any(|v| v.conns > 0))
-        {
-            // The third step is done the first time a connection is seen, and stays done.
-            self.hints.connected = true;
-            crate::prefs::save_hint("connected");
-        }
-        self.keys = stacks.into_iter().map(|s| s.key).collect();
         let engine = self.hub.engine();
         doze_desk::containers::fill(&mut lib, &engine, self.hub.now_ms());
         let doors = doze_desk::containers::doors::doors(&lib, &engine);
-        let glance = doze_desk::containers::glance::glance(&engine, self.hub.now_ms());
-        if (&doors, engine.containers.len(), &glance) != (&self.doors, self.held, &self.glance) {
-            (self.doors, self.held, self.glance) = (doors, engine.containers.len(), glance);
+        if doors != self.doors {
+            self.doors = doors;
             cx.notify();
         }
-        // The selection walks the stacks, then Home's containers; one that went away falls back to the first row.
-        let rows = doze_desk::containers::glance::keys(
-            lib.stacks.iter().map(|s| s.key.as_str()),
-            &self.glance,
-        );
-        if self.selected.as_ref().is_none_or(|k| !rows.contains(k)) {
-            self.selected = rows.first().cloned();
+        let p = pulse::pulse(&pulse::Facts {
+            stacks: &stacks,
+            lib: &lib,
+            engine: &engine,
+            attention: &self.fed.attention,
+            own: self.fed.own,
+            line: &self.fed.line,
+            first: &self.first,
+            now: self.hub.now(),
+            now_ms: self.hub.now_ms(),
+            zone: crate::instance::zone(),
+        });
+        if self
+            .selected
+            .as_ref()
+            .is_none_or(|k| !p.cards.iter().any(|c| c.key == *k))
+        {
+            self.selected = p.cards.first().map(|c| c.key.clone());
         }
-        if lib != self.lib {
-            self.lib = lib;
+        if (&lib, &p) != (&self.lib, &self.pulse) {
+            (self.lib, self.pulse) = (lib, p);
             cx.notify();
         }
     }
@@ -205,69 +233,33 @@ impl LibraryView {
     }
 
     fn step(&mut self, by: isize, cx: &mut Context<Self>) {
-        let rows = doze_desk::containers::glance::keys(
-            self.lib.stacks.iter().map(|s| s.key.as_str()),
-            &self.glance,
-        );
-        let to = doze_desk::containers::glance::step(&rows, self.selected.as_deref(), by);
+        let keys: Vec<String> = self.pulse.cards.iter().map(|c| c.key.clone()).collect();
+        let to = doze_desk::containers::glance::step(&keys, self.selected.as_deref(), by);
         if to.is_some() && to != self.selected {
             self.selected = to;
             cx.notify();
         }
     }
 
-    /// Enter: the selected stack's page, or the selected container's page in the Containers tab.
+    /// Enter: the selected stack's page.
     pub(super) fn open_selected(&mut self, cx: &mut Context<Self>) {
-        let Some(k) = self.selected.clone() else {
-            return;
-        };
-        match doze_desk::containers::glance::container(&k) {
-            Some(name) => cx.emit(LibraryEvent::Container(name.to_owned())),
-            None => self.open(&k, cx),
+        if let Some(k) = self.selected.clone() {
+            self.open(&k, cx);
         }
     }
 
     /// Opens the stack `key`'s page.
     pub(crate) fn open(&mut self, key: &str, cx: &mut Context<Self>) {
-        let at = self.lib.stacks.iter().position(|s| s.key == key);
-        if let Some(k) = at.and_then(|i| self.keys.get(i)) {
-            cx.emit(LibraryEvent::Open(k.clone()));
-        }
-    }
-
-    /// Opens the Containers tab.
-    pub(crate) fn open_containers(&mut self, cx: &mut Context<Self>) {
-        cx.emit(LibraryEvent::Door(
-            doze_desk::containers::doors::Door::Containers,
-        ));
+        cx.emit(LibraryEvent::Open(StackKey::new(key)));
     }
 
     pub(crate) fn say(&mut self, words: &str, cx: &mut Context<Self>) {
         cx.emit(LibraryEvent::Say(words.to_owned()));
     }
 
-    /// The help strip put away for good.
-    pub(crate) fn dismiss_steps(&mut self, cx: &mut Context<Self>) {
-        self.hints.dismissed = true;
-        crate::prefs::save_hint("dismissed");
-        self.refresh(cx);
-    }
-
     pub(crate) fn set_density(&mut self, d: Density, cx: &mut Context<Self>) {
         self.density = d;
         crate::prefs::save_density(d.word());
-        cx.notify();
-    }
-
-    /// Opens a stack's doze.hcl in the person's editor, or its folder in Finder.
-    pub(crate) fn reveal(&mut self, dir: &str, file: bool, cx: &mut Context<Self>) {
-        self.menu = None;
-        let dir = Path::new(dir);
-        if file {
-            crate::outward::open_path(cx, &dir.join("doze.hcl"));
-        } else {
-            crate::outward::reveal(cx, dir);
-        }
         cx.notify();
     }
 }

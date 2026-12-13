@@ -82,9 +82,27 @@ use std::time::Instant;
 use source::Source;
 
 /// The source a run reads: a fixture when one is named, else the doze home.
+/// `--engine NAME` over a live home: a desk fixture's engine (shots only).
+#[cfg(feature = "fixtures")]
+fn live_engine(name: Option<&str>) -> anyhow::Result<Option<doze_desk::containers::EngineState>> {
+    name.map(|n| {
+        doze_desk::containers::fixtures::named(n)
+            .ok_or_else(|| anyhow::anyhow!("--engine: no fixture named {n}"))
+    })
+    .transpose()
+}
+
+#[cfg(not(feature = "fixtures"))]
+fn live_engine(name: Option<&str>) -> anyhow::Result<Option<doze_desk::containers::EngineState>> {
+    match name {
+        Some(_) => anyhow::bail!("--engine needs a build with the `fixtures` feature"),
+        None => Ok(None),
+    }
+}
+
 fn source_for(from: &cli::From, home: PathBuf) -> anyhow::Result<Source> {
     match (&from.fixture, from.synth) {
-        (None, None) => Ok(Source::live(home)),
+        (None, None) => Ok(Source::live(home, live_engine(from.engine.as_deref())?)),
         #[cfg(feature = "fixtures")]
         (name, synth) => Source::fixture(
             name.as_deref().unwrap_or("synthetic"),

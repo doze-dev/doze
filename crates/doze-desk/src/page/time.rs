@@ -23,6 +23,23 @@ impl Zone {
         format!("{:02}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)
     }
 
+    /// `15:04`.
+    pub fn hm(self, t: SystemTime) -> String {
+        let s = self.local(t).rem_euclid(86_400);
+        format!("{:02}:{:02}", s / 3600, s / 60 % 60)
+    }
+
+    /// The start of `t`'s day, in this zone.
+    pub fn midnight(self, t: SystemTime) -> SystemTime {
+        let start = secs(t) - self.local(t).rem_euclid(86_400);
+        u64::try_from(start).map_or(UNIX_EPOCH, |s| UNIX_EPOCH + Duration::from_secs(s))
+    }
+
+    /// The hour of the day `t` falls in, in this zone: 0 to 23.
+    pub fn hour(self, t: SystemTime) -> usize {
+        usize::try_from(self.local(t).rem_euclid(86_400) / 3600).unwrap_or(0)
+    }
+
     /// `Jan 2`.
     pub fn date(self, t: SystemTime) -> String {
         let (_, m, d) = civil(self.local(t).div_euclid(86_400));

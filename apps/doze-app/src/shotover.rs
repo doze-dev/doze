@@ -99,7 +99,7 @@ fn help(
     }
 }
 
-/// The ⋯ menu: the selected Library row's (`--select` a stack by name), or the stack page head's.
+/// The ⋯ menu: the stack page head's (Home has none).
 fn menu(root: &mut Root, s: &Shot, cx: &mut Context<Root>) {
     crate::library::menu::opened();
     if root.key().is_some() {
@@ -109,18 +109,7 @@ fn menu(root: &mut Root, s: &Shot, cx: &mut Context<Root>) {
         });
         return;
     }
-    let pick = s.select.clone();
-    root.library.update(cx, |l, cx| {
-        let row = l
-            .lib
-            .stacks
-            .iter()
-            .find(|st| pick.as_deref().is_none_or(|n| st.name == n))
-            .map(|st| st.key.clone());
-        l.menu = row.clone();
-        l.selected = row;
-        cx.notify();
-    });
+    let _ = s;
 }
 
 /// A notification said in the app (no bundle, M3): the rules see the stack well, then as the fixture has it, and

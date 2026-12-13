@@ -11,13 +11,15 @@
 use std::time::{Duration, Instant};
 
 use doze_containers_view::docker::Docker;
-use doze_desk::containers::status::{self, Fix, Own, StatusLine};
+use doze_desk::containers::status::{self, Own, StatusLine};
+use doze_desk::pulse::{Bar, Goes};
 use doze_desk::{Batch, Parts};
 use doze_os::usage::{Usage, cpu_percent, self_usage};
 use gpui::{AnyElement, Context, IntoElement, div, prelude::*, px};
 
 use super::{Root, attention};
-use crate::kit::{dot_tone, s};
+use crate::kit::s;
+use crate::library::ink;
 use crate::theme::{tokens, ty};
 
 /// The least time between two readings of the app's own figures.
@@ -31,7 +33,7 @@ const SECOND_LOOK: Duration = Duration::from_secs(1);
 pub(crate) struct Status {
     /// The last reading of the app's figures, and when (the wall clock: CPU time is real time).
     last: Option<(Instant, Usage)>,
-    own: Own,
+    pub(crate) own: Own,
     pub(super) docker: Option<Docker>,
     /// Docker was asked about since its files last changed (also while the read is in flight).
     pub(super) docker_asked: bool,
@@ -41,6 +43,8 @@ pub(crate) struct Status {
     pub(super) first: Option<super::first_run::First>,
     /// What the line says.
     pub(crate) line: StatusLine,
+    /// The bar's parts, from the line, the stacks, the machine's checks and Needs you.
+    pub(crate) bar: Bar,
 }
 
 impl Status {
@@ -70,7 +74,7 @@ impl Root {
     /// then. Redraws only when the words changed.
     pub(super) fn status_tick(&mut self, cx: &mut Context<Self>) {
         let in_use = attention::mode(cx.background_executor().now()) == attention::Mode::Use;
-        if self.status.last.is_none() && crate::prefs::first_run_due() {
+        if self.status.first.is_none() {
             self.status.first = Some(super::first_run::First::look());
         }
         if self.status.last.is_none() {
@@ -93,6 +97,27 @@ impl Root {
         self.adoption_tick(cx);
         if line != self.status.line {
             self.status.line = line;
+            cx.notify();
+        }
+        self.feed_home(cx);
+    }
+
+    /// Home's facts from the window: Needs you, the app's own figures, the status line's words.
+    pub(super) fn feed_home(&mut self, cx: &mut Context<Self>) {
+        let fed = crate::library::Fed {
+            attention: self.attn.list.clone(),
+            own: self.status.own,
+            line: self.status.line.clone(),
+        };
+        self.library.update(cx, |l, cx| l.feed(fed, cx));
+        let bar = doze_desk::pulse::bar(
+            &self.hub.stacks(),
+            &self.status.line,
+            (&self.library.read(cx).lib.machine, &self.attn.machine),
+            &self.attn.list,
+        );
+        if bar != self.status.bar {
+            self.status.bar = bar;
             cx.notify();
         }
     }
@@ -144,6 +169,8 @@ impl Root {
             let _ = this.update(cx, |r, cx| {
                 r.status.docker = d;
                 r.status_tick(cx);
+                // docker pointing at another engine is a Needs you item.
+                r.rebuild_attention(cx);
             });
         })
         .detach();
@@ -152,81 +179,92 @@ impl Root {
     #[cfg(not(unix))]
     fn read_docker(&mut self, _: &mut Context<Self>) {}
 
-    /// The line, drawn.
-    pub(super) fn status_el(&self, cx: &mut Context<Self>) -> AnyElement {
+    /// The bar, drawn (direction A, option 1): each part a button that opens where it is fixed, its dot the colour of
+    /// the Needs you item about it; Doze's own cost at the right.
+    pub(super) fn status_el(&self, width: f32, cx: &mut Context<Self>) -> AnyElement {
+        // Below this the parts keep their dot and word, their values in the tooltip: cut values read as broken.
+        const VALUES_FROM: f32 = 960.;
+        let values = width >= VALUES_FROM;
         let t = tokens(cx);
-        let l = &self.status.line;
-        let sep = || div().text_color(t.line2).child("·");
-        let mut left = div()
-            .flex()
-            .items_center()
-            .gap(px(8.))
-            .min_w_0()
-            .child(div().font_features(ty::tabular()).child(s(&l.own)));
-        if let Some((dot, words)) = &l.engine {
-            left = left.child(sep()).child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(6.))
-                    .child(div().size(px(6.)).rounded_full().bg(dot_tone(&t, dot)))
-                    .child(s(words)),
-            );
-        }
-        if !l.running.is_empty() {
-            left = left.child(sep()).child(s(&l.running));
-        }
-        div()
+        let b = &self.status.bar;
+        let mut bar = div()
             .id("status-line")
             .flex()
             .flex_none()
-            .items_center()
-            .gap(px(12.))
-            .h(px(26.))
-            .px(px(16.))
+            .items_stretch()
+            .h(px(36.))
             .border_t_1()
             .border_color(t.line)
             .bg(t.side)
-            .text_size(px(ty::XS))
-            .text_color(t.dim)
+            .text_size(px(ty::BASE))
             .whitespace_nowrap()
-            .overflow_hidden()
-            .child(left)
-            .child(div().flex_1())
-            .children(l.docker.as_ref().map(|d| self.docker_el(d, cx)))
+            .overflow_hidden();
+        for (i, seg) in b.segs.iter().enumerate() {
+            let goes = seg.goes;
+            bar = bar.child(
+                div()
+                    .id(("status-seg", i))
+                    .flex()
+                    .flex_shrink(1.)
+                    .min_w_0()
+                    .items_center()
+                    .gap(px(8.))
+                    .px(px(16.))
+                    .border_r_1()
+                    .border_color(t.line)
+                    .cursor_pointer()
+                    .hover(|d| d.bg(t.panel))
+                    .child(
+                        div()
+                            .flex_none()
+                            .size(px(8.))
+                            .rounded_full()
+                            .bg(ink(&t, seg.tone)),
+                    )
+                    .child(div().flex_none().text_color(t.bright).child(seg.label))
+                    .when(values, |d| {
+                        d.child(
+                            div()
+                                .min_w_0()
+                                .overflow_hidden()
+                                .text_ellipsis()
+                                .text_color(t.dim)
+                                .child(s(&seg.value)),
+                        )
+                    })
+                    .when(!values, |d| {
+                        d.tooltip(crate::widgets::tip(seg.value.clone()))
+                    })
+                    .on_click(
+                        cx.listener(move |this, _, window, cx| this.go_seg(goes, window, cx)),
+                    ),
+            );
+        }
+        bar.child(div().flex_1())
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .px(px(16.))
+                    .font_features(ty::tabular())
+                    .text_color(t.dim)
+                    .child(s(&b.own)),
+            )
             .into_any_element()
     }
 
-    fn docker_el(&self, d: &status::DockerSaid, cx: &mut Context<Self>) -> AnyElement {
-        let t = tokens(cx);
-        if d.calm {
-            return div().child(s(&d.text)).into_any_element();
+    /// A part of the bar pressed: where that part is fixed.
+    fn go_seg(&mut self, goes: Goes, window: &mut gpui::Window, cx: &mut Context<Self>) {
+        match goes {
+            Goes::Home => self.go_door(doze_desk::containers::doors::Door::Stacks, window, cx),
+            Goes::Containers => {
+                self.go_door(doze_desk::containers::doors::Door::Containers, window, cx)
+            }
+            Goes::Machine => {
+                self.open_settings(Some(crate::settings::Section::Machine), false, window, cx)
+            }
+            Goes::Engine => self.show_containers("engine", "", window, cx),
         }
-        let mut out = div()
-            .flex()
-            .items_center()
-            .gap(px(8.))
-            .text_color(t.warn)
-            .child(div().size(px(6.)).rounded_full().bg(t.warn))
-            .child(s(&d.text));
-        if let Some(fix) = d.fix {
-            out = out.child(
-                div()
-                    .id("status-fix")
-                    .px(px(8.))
-                    .py(px(1.))
-                    .rounded(px(5.))
-                    .border_1()
-                    .border_color(t.line2)
-                    .text_color(t.text)
-                    .cursor_pointer()
-                    .hover(|x| x.border_color(t.dim).text_color(t.bright))
-                    .child(fix.label())
-                    .on_click(cx.listener(move |this, _, window, cx| match fix {
-                        Fix::PointHere => this.show_containers("engine", "", window, cx),
-                    })),
-            );
-        }
-        out.into_any_element()
     }
 }

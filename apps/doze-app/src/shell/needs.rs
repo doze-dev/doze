@@ -279,6 +279,7 @@ impl Root {
         let t = tokens(cx);
         let mut out = Vec::new();
         let screen = self.screen.clone();
+        let screen_is_home = screen == Screen::Library;
         let here = move |it: &Item| match (&it.show, &screen) {
             (Some(p), Screen::Instance(k, n)) => {
                 p.page == "instance" && *k.dir().to_string_lossy() == *p.key && *n == p.instance
@@ -286,7 +287,12 @@ impl Root {
             (Some(p), Screen::Stack(k)) => p.page == "home" && *k.dir().to_string_lossy() == *p.key,
             _ => false,
         };
-        let alerts = self.attn.alerts.clone();
+        // Home's Needs you already leads with them: no alert over it, as `took_attention` keeps none there.
+        let alerts = if screen_is_home {
+            Vec::new()
+        } else {
+            self.attn.alerts.clone()
+        };
         out.extend(crate::overlays::alerts::alerts(&t, &alerts, &here, cx));
         out.into_iter().map(IntoElement::into_any_element).collect()
     }

@@ -190,7 +190,7 @@ fn needs_you_restart_on_a_crashing_api_restarts_it(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn library_space_on_a_stopped_stack_looks_before_up(cx: &mut TestAppContext) {
+fn up_on_a_stopped_stack_looks_before_it_runs(cx: &mut TestAppContext) {
     let (_src, root, vcx) = window(cx, "shop");
     // acme starts api on 3000: something else holds it (this test, or whatever already does), so the checks stop.
     let _held = std::net::TcpListener::bind(("127.0.0.1", 3000)).ok();
@@ -206,11 +206,13 @@ fn library_space_on_a_stopped_stack_looks_before_up(cx: &mut TestAppContext) {
             .key
             .clone()
     });
+    // Home has no switch (direction A): Up is asked as ⌘K and the stack's page ask it.
     vcx.update(|_, cx| {
         let l = root.read(cx).library.clone();
-        l.update(cx, |l, cx| l.select(&acme, cx));
+        l.update(cx, |l, cx| {
+            l.act(&acme, doze_desk::act::StackAction::UpLast, cx)
+        });
     });
-    vcx.simulate_keystrokes("space");
     let start = Instant::now();
     while over(&root, vcx) != "preflight" {
         assert!(
@@ -312,11 +314,27 @@ fn a_failed_up_on_its_page_is_the_banner_alone(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_failed_up_elsewhere_alerts(cx: &mut TestAppContext) {
     let (src, root, vcx) = window(cx, "shop");
-    vcx.update(|window, cx| root.update(cx, |r, cx| r.go(Screen::Library, window, cx)));
+    vcx.update(|window, cx| {
+        root.update(cx, |r, cx| {
+            r.go_door(doze_desk::containers::doors::Door::Containers, window, cx);
+        });
+    });
     vcx.run_until_parked();
     failed_up(&src, &root, vcx);
     failure_listed(&root, vcx);
     let kinds: Vec<&str> =
         vcx.update(|_, cx| root.read(cx).attn.alerts.iter().map(|a| a.kind).collect());
     assert_eq!(kinds, ["failed"]);
+}
+
+/// On Home, Needs you leads with the failure: no alert over it.
+#[gpui::test]
+fn a_failed_up_on_home_does_not_alert(cx: &mut TestAppContext) {
+    let (src, root, vcx) = window(cx, "shop");
+    vcx.update(|window, cx| root.update(cx, |r, cx| r.go(Screen::Library, window, cx)));
+    vcx.run_until_parked();
+    failed_up(&src, &root, vcx);
+    failure_listed(&root, vcx);
+    let alerts = vcx.update(|_, cx| root.read(cx).attn.alerts.len());
+    assert_eq!(alerts, 0);
 }

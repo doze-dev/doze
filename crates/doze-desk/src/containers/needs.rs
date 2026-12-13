@@ -115,6 +115,54 @@ pub(super) fn items_on(e: &EngineState, arch: &str, os: Os, now_ms: u64) -> Vec<
     out
 }
 
+/// The id of the item that says docker points at another engine.
+pub const DOCKER_ITEM: &str = "containers:docker";
+
+/// docker points at another engine (Colima, Docker Desktop, OrbStack, …): an amber item, with the status line's
+/// words and its fix (the Engine page's Docker card, which points docker here), and the shell line to copy. Nothing
+/// when docker reaches Doze, is not installed, or points nowhere (Doze runs containers itself).
+#[must_use]
+pub fn docker_item(d: &doze_containers_view::docker::Docker) -> Option<Item> {
+    if !super::status::docker_matters(d) {
+        return None;
+    }
+    let said = super::status::docker(d);
+    if said.calm {
+        return None;
+    }
+    // A holder doze cannot name reads as "another program" in a sentence of its own.
+    let other = match d.default_socket.holder {
+        doze_containers_view::docker::Holder::Unknown => "another program",
+        h => h.name(),
+    };
+    let mut copy = Fix::new("Copy the shell line", FixKind::Copy);
+    copy.text = format!(
+        "eval \"$({})\"",
+        doze_containers_view::Invocation::DOZE.cmd("shell-init")
+    );
+    Some(Item {
+        id: DOCKER_ITEM.to_owned(),
+        print: said.text.clone(),
+        kind: "docker",
+        key: KEY.to_owned(),
+        title: format!("docker points at {other}, not Doze"),
+        detail: format!(
+            "docker commands in a terminal go to {other}, so their containers do not sleep or get .doze names. \
+             Nothing is uninstalled."
+        ),
+        fixes: vec![
+            Fix::new(
+                said.fix.map_or("Show how", super::status::Fix::label),
+                FixKind::Show,
+            )
+            .primary(),
+            copy,
+        ],
+        show: Some(place("", "engine")),
+        ..Item::default()
+    })
+}
+
 #[cfg(test)]
 #[path = "needs_tests.rs"]
 mod tests;

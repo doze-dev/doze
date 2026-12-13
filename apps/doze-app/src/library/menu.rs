@@ -100,52 +100,6 @@ pub(crate) enum Moon {
 pub(crate) const MOON_TITLE: &str =
     "Sleep everything (s): its daemon stays up, and the next connection wakes what it needs";
 
-/// The moon beside a switch: Sleep everything (Go's tray and ⌘K have it; `doze sleep` with no names). The switch is
-/// still up and down.
-pub(crate) fn moon<V: 'static>(
-    t: &Tokens,
-    id: &str,
-    state: Moon,
-    press: impl Fn(&mut V, &mut Context<V>) + 'static,
-    cx: &mut Context<V>,
-) -> AnyElement {
-    let el = div()
-        .id(gpui::SharedString::from(id.to_owned()))
-        .size(px(28.))
-        .flex_none()
-        .rounded(px(7.))
-        .flex()
-        .items_center()
-        .justify_center();
-    match state {
-        Moon::Hidden => el.into_any_element(),
-        Moon::Working => el
-            .child(crate::widgets::spinner(
-                gpui::SharedString::from(format!("{id}-spin")),
-                14.,
-                t.cool,
-            ))
-            .into_any_element(),
-        Moon::Off => el
-            .opacity(0.45)
-            .child(icon("icons/moon.svg", 15., t.dim))
-            .tooltip(crate::widgets::tip(MOON_TITLE))
-            .into_any_element(),
-        Moon::Ready => {
-            let el = el
-                .cursor_pointer()
-                .hover(|d| d.bg(t.sel))
-                .child(icon("icons/moon.svg", 15., t.dim))
-                .tooltip(crate::widgets::tip(MOON_TITLE))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    cx.stop_propagation();
-                    press(this, cx);
-                }));
-            crate::outward::Probe::probe(el, id.to_owned(), "Sleep everything").into_any_element()
-        }
-    }
-}
-
 /// What an item does.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Do {

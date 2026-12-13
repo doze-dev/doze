@@ -190,7 +190,6 @@ pub(crate) fn titlebar(t: &Tokens, root: &Root, cx: &mut Context<Root>) -> impl 
         .border_b_1()
         .border_color(t.line)
         .child(tabs(t, root, cx))
-        .children(total(t, root, cx))
         // The count sits over the bell's corner, outside its square (a child would be clipped to it).
         .child(div().relative().flex_none().child(bell).when(red > 0, |d| {
             d.child(badge(t, red).absolute().top(px(-4.)).right(px(-7.)))
@@ -236,16 +235,22 @@ fn fixed_tab(
     t: &Tokens,
     on: bool,
     (door, mark, word, key): (Door, &'static str, &'static str, &'static str),
+    red: usize,
     cx: &mut Context<Root>,
 ) -> gpui::Stateful<gpui::Div> {
+    let mut body = vec![
+        icon(mark, 15., if on { t.bright } else { t.dim }).into_any_element(),
+        div().child(word).into_any_element(),
+    ];
+    // Home's count: what is broken now, as the bell's (direction A).
+    if red > 0 {
+        body.push(badge(t, red).into_any_element());
+    }
     tab(
         t,
         on,
         SharedString::from(format!("tab-{}", door.word())),
-        vec![
-            icon(mark, 15., if on { t.bright } else { t.dim }).into_any_element(),
-            div().child(word).into_any_element(),
-        ],
+        body,
     )
     .occlude()
     .tooltip(tip(format!("{word}  {}", chip_of(key))))
@@ -259,6 +264,7 @@ fn tabs(t: &Tokens, root: &Root, cx: &mut Context<Root>) -> impl IntoElement {
         t,
         root.screen == Screen::Library,
         (Door::Stacks, "icons/home.svg", "Home", "Home tab"),
+        root.attn.list.red,
         cx,
     );
     let containers = fixed_tab(
@@ -270,12 +276,15 @@ fn tabs(t: &Tokens, root: &Root, cx: &mut Context<Root>) -> impl IntoElement {
             "Containers",
             "Containers tab",
         ),
+        0,
         cx,
     );
+    // Clipped at its edge: at the narrowest window the stack tabs give way, never drawn over the figure beside them.
     div()
         .flex()
         .flex_1()
         .min_w_0()
+        .overflow_hidden()
         .items_end()
         .gap(px(2.))
         .child(stacks)
@@ -409,40 +418,4 @@ fn close_x(t: &Tokens, (i, tb): (usize, &Tab), shown: bool, cx: &mut Context<Roo
             this.close_tab(&k, window, cx);
         }))
         .into_any_element()
-}
-
-/// Everything doze runs, as one figure (the calm state is the product), on both tabs; its tooltip splits it between
-/// the stacks and the containers (direction D). Nothing while nothing is held.
-fn total(t: &Tokens, root: &Root, cx: &mut Context<Root>) -> Option<impl IntoElement> {
-    let lib = root.library.read(cx);
-    if lib.lib.total.is_empty() {
-        return None;
-    }
-    let split = doze_desk::containers::doors::split(&lib.doors);
-    Some(
-        div()
-            .id("total")
-            .mb(px(12.))
-            .flex()
-            .flex_none()
-            .items_baseline()
-            .gap(px(5.))
-            .whitespace_nowrap()
-            .occlude()
-            .tooltip(tip(split))
-            .child(
-                div()
-                    .text_size(px(ty::SM_UP))
-                    .font_weight(ty::SEMIBOLD)
-                    .font_features(ty::tabular())
-                    .text_color(t.bright)
-                    .child(s(&lib.lib.total)),
-            )
-            .child(
-                div()
-                    .text_size(px(ty::XS))
-                    .text_color(t.dim)
-                    .child("resident"),
-            ),
-    )
 }

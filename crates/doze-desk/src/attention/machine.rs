@@ -84,13 +84,20 @@ pub fn machine_items(
     out
 }
 
+/// What there is to fix on this Mac, missing or to tidy: the one fold that Needs you's "Doze needs to fix N things"
+/// and the status bar's Names part both count, so the two never drift.
+#[must_use]
+pub fn to_fix(parts: &[MachinePart]) -> Vec<&MachinePart> {
+    parts
+        .iter()
+        .filter(|p| (!p.ok && !p.name.starts_with("stale route ")) || p.attention)
+        .collect()
+}
+
 /// Where the app can ask for the password: one quiet item for everything there is to fix on this Mac, missing or to
 /// tidy, with one Fix (one password), never one prompt per row.
 fn one_fix(parts: &[MachinePart], show: Option<Place>) -> Option<Item> {
-    let need: Vec<&MachinePart> = parts
-        .iter()
-        .filter(|p| (!p.ok && !p.name.starts_with("stale route ")) || p.attention)
-        .collect();
+    let need = to_fix(parts);
     let n = need.len();
     (n > 0).then(|| Item {
         id: "machine".into(),

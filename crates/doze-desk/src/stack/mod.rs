@@ -20,6 +20,9 @@ use std::thread;
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct Wanted {
     pub(crate) stats: bool,
+    /// How often the stats come: `None` is the daemon's second (a page's meters); Home's glance asks for fewer
+    /// (`crate::hub::GLANCE_EVERY`).
+    pub(crate) stats_every: Option<std::time::Duration>,
     pub(crate) logs: bool,
     /// The log ring is kept: a page watches the logs, or the UI shows (a page that stopped watching may be gone back
     /// to). Neither, the window has closed, and the ring lets its lines go (`LogRing::release`); a page that watches

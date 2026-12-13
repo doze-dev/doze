@@ -1,0 +1,119 @@
+//! Home's head: one sentence of how things stand, and a line under it. Calm: how many stacks are up and how many of
+//! their services are awake, then the last wake and why. With something in Needs you: how many things, and what
+//! they are.
+
+use std::time::SystemTime;
+
+use doze_display::{self as words, Kind};
+
+use super::wakes::{Wake, because, took};
+use crate::attention::Attention;
+use crate::view::StackView;
+
+/// The head.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Head {
+    pub title: String,
+    pub line: String,
+    /// Something needs the person: the title is drawn as a call, not a calm.
+    pub needs: bool,
+}
+
+fn plural(n: usize) -> &'static str {
+    words::plural(n as u64)
+}
+
+/// `All quiet. 3 stacks up, 11 of 26 services awake.`
+fn calm(stacks: &[StackView]) -> String {
+    let n = stacks.len();
+    let up: Vec<&StackView> = stacks.iter().filter(|s| s.running).collect();
+    let (mut awake, mut all) = (0usize, 0usize);
+    for st in &up {
+        for i in st.words().instances.iter().filter(|i| i.kind != Kind::Task) {
+            all += 1;
+            awake += usize::from(words::awake_now(i));
+        }
+    }
+    match (n, up.len(), awake) {
+        (0, _, _) => "All quiet.".to_owned(),
+        (n, 0, _) => format!("All quiet. {n} stack{}, none up.", plural(n)),
+        (_, u, 0) => format!(
+            "All quiet. {u} stack{} up, everything in {} asleep.",
+            plural(u),
+            if u == 1 { "it" } else { "them" }
+        ),
+        (_, u, a) => format!(
+            "All quiet. {u} stack{} up, {a} of {all} services awake.",
+            plural(u)
+        ),
+    }
+}
+
+/// `Last wake 2m ago: catalog, in 38 ms, for a connection.`
+fn last_wake(w: &Wake, now: SystemTime) -> String {
+    let ago = words::ago(now.duration_since(w.at).unwrap_or_default());
+    let mut s = format!("Last wake {ago} ago: {}, in {}", w.instance, took(w.took));
+    if let Some(b) = because(&w.cause) {
+        s.push_str(", ");
+        s.push_str(&b);
+    }
+    s.push('.');
+    s
+}
+
+/// Each part a sentence of its own, its first letter a capital: a stack's item leads with "In market," so a service's
+/// name is never capitalised.
+fn sentences(parts: &[String]) -> String {
+    parts
+        .iter()
+        .map(|p| {
+            let mut c = p.chars();
+            let first = c.next().map(|f| f.to_uppercase().collect::<String>());
+            format!("{}{}.", first.unwrap_or_default(), c.as_str())
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// The head, from Needs you, the stacks and the last wake kept.
+#[must_use]
+pub(super) fn head(
+    a: &Attention,
+    stacks: &[StackView],
+    last: Option<&Wake>,
+    now: SystemTime,
+) -> Head {
+    let open: Vec<&crate::attention::Item> = a.items.iter().filter(|i| !i.fixed).collect();
+    if !open.is_empty() {
+        let n = open.len();
+        let mut said: Vec<String> = open
+            .iter()
+            .take(if n > 3 { 2 } else { 3 })
+            .map(|i| match (i.stack.is_empty(), i.instance.is_empty()) {
+                (false, false) => format!("in {}, {}", i.stack, i.title),
+                _ => i.title.clone(),
+            })
+            .collect();
+        if n > 3 {
+            said.push(format!("{} more below", n - 2));
+        }
+        return Head {
+            title: format!(
+                "{n} thing{} need{} you. The rest is fine.",
+                plural(n),
+                if n == 1 { "s" } else { "" }
+            ),
+            line: sentences(&said),
+            needs: true,
+        };
+    }
+    let mut line = "Nothing needs you.".to_owned();
+    if let Some(w) = last {
+        line = format!("{line} {}", last_wake(w, now));
+    }
+    Head {
+        title: calm(stacks),
+        line,
+        needs: false,
+    }
+}

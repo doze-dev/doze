@@ -8,6 +8,11 @@ use crate::stack::{Cmd, lock};
 use doze_control::Topic;
 use doze_projects::StackKey;
 use std::sync::{Arc, Weak};
+use std::time::Duration;
+
+/// How often a glance's stats come (Home's live memory and connections): a reading every few seconds is enough for a
+/// page that shows totals, and costs the daemon and the app a fifth of a page's meters.
+pub const GLANCE_EVERY: Duration = Duration::from_secs(5);
 
 /// A page watching a topic of a stack. Dropping it says the page stopped.
 #[derive(Debug)]
@@ -16,6 +21,8 @@ pub struct Watch {
     hub: Weak<Shared>,
     key: StackKey,
     topic: Topic,
+    /// A glance ([`Hub::glance`]), not a page's watch.
+    glance: bool,
 }
 
 /// A page showing an instance's console. Dropping it says the page stopped.
@@ -49,6 +56,27 @@ impl Hub {
             hub: Arc::downgrade(&self.shared),
             key: key.clone(),
             topic,
+            glance: false,
+        }
+    }
+
+    /// Home shows a stack's totals: its stats are streamed at [`GLANCE_EVERY`] (a page's own watch, when there is
+    /// one, keeps them every second), and stop when the last glance and watch go, or the window hides.
+    pub fn glance(&self, key: &StackKey) -> Watch {
+        let mut inner = lock(&self.shared.inner);
+        let n = inner.glances.entry(key.clone()).or_insert(0);
+        *n += 1;
+        if *n == 1 {
+            let w = wanted(&inner, key);
+            if let Some(s) = inner.stacks.get(key) {
+                s.command(Cmd::Topics(w));
+            }
+        }
+        Watch {
+            hub: Arc::downgrade(&self.shared),
+            key: key.clone(),
+            topic: Topic::Stats,
+            glance: true,
         }
     }
 
@@ -107,11 +135,15 @@ impl Drop for Watch {
             return;
         };
         let mut inner = lock(&shared.inner);
-        let Some(n) = inner
-            .wants
-            .get_mut(&self.key)
-            .and_then(|m| m.get_mut(&self.topic))
-        else {
+        let n = if self.glance {
+            inner.glances.get_mut(&self.key)
+        } else {
+            inner
+                .wants
+                .get_mut(&self.key)
+                .and_then(|m| m.get_mut(&self.topic))
+        };
+        let Some(n) = n else {
             return;
         };
         *n = n.saturating_sub(1);

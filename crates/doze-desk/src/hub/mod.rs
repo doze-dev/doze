@@ -13,7 +13,7 @@ pub use blocks::{BlockAsk, FormOutcome};
 pub use engine::EngineSource;
 pub use machine::Spots;
 pub use verbs::VERB_TIMEOUT;
-pub use watch::{ConsoleWatch, Watch};
+pub use watch::{ConsoleWatch, GLANCE_EVERY, Watch};
 
 use crate::changed::{Batch, Changed};
 use crate::clock::Clock;
@@ -124,6 +124,8 @@ struct Inner {
     /// How many pages watch each optional topic of each stack, kept here so a stack that appears, or whose daemon
     /// is replaced, streams what is wanted from the start.
     wants: HashMap<StackKey, HashMap<Topic, usize>>,
+    /// How many glances (Home's cards and tiles) watch each stack's stats, at [`GLANCE_EVERY`].
+    glances: HashMap<StackKey, usize>,
     /// How many pages show each instance's console, by stack.
     consoles: HashMap<StackKey, BTreeMap<String, usize>>,
     /// No window shows (closed, minimised, behind another, on a sleeping display): the meters are not streamed,

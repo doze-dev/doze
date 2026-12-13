@@ -4,8 +4,8 @@
 use gpui::{AnyElement, ClickEvent, Hsla, IntoElement, SharedString, Window, div, prelude::*, px};
 
 use crate::actions;
-use crate::theme::{Density, Tokens, mix, ty};
-use crate::widgets::{Mono as _, icon, kbd_chip, kbd_plain, small_heading};
+use crate::theme::{Density, Tokens, ty};
+use crate::widgets::{Mono as _, icon, kbd_chip, kbd_plain};
 
 /// A click handler.
 pub(crate) type Click = Box<dyn Fn(&ClickEvent, &mut Window, &mut gpui::App) + 'static>;
@@ -109,65 +109,6 @@ pub(crate) fn btn_led(
     b
 }
 
-/// `.pill`: 22 high, rounded, panel, a dot when what it names is up.
-pub(crate) fn pill(t: &Tokens, text: &str, up: bool, link: bool) -> gpui::Div {
-    let mut p = div()
-        .flex()
-        .flex_none()
-        .items_center()
-        .gap(px(6.))
-        .h(px(22.))
-        .px(px(9.))
-        .rounded(px(11.))
-        .bg(t.panel)
-        .border_1()
-        .border_color(t.line)
-        .text_size(px(ty::SM))
-        .whitespace_nowrap()
-        .overflow_hidden()
-        .text_color(if up { t.text } else { t.dim });
-    if up {
-        p = p.child(crate::widgets::dot(t.good));
-    }
-    let words = div()
-        .overflow_hidden()
-        .text_ellipsis()
-        .child(SharedString::from(text.to_owned()));
-    p.child(if link {
-        // A link in the mark's orange (Graphite: the accent is links and the current thing), not waking's blue.
-        words.text_color(t.accent).underline()
-    } else {
-        words
-    })
-}
-
-/// `.need`: the red pill, `●` and the words.
-pub(crate) fn need(t: &Tokens, text: &str) -> gpui::Div {
-    div()
-        .flex()
-        .flex_none()
-        .items_center()
-        .gap(px(5.))
-        .h(px(22.))
-        .px(px(8.))
-        .rounded(px(11.))
-        .bg(mix(t.bad, t.panel, 16.))
-        .border_1()
-        .border_color(mix(t.bad, t.panel, 40.))
-        .text_color(t.bad)
-        .text_size(px(ty::SM))
-        .font_weight(ty::SEMIBOLD)
-        .whitespace_nowrap()
-        .overflow_hidden()
-        .child("●")
-        .child(
-            div()
-                .overflow_hidden()
-                .text_ellipsis()
-                .child(SharedString::from(text.to_owned())),
-        )
-}
-
 /// The density picker: three bars as far apart as the rows would be (density.tsx), the chosen one lit.
 pub(crate) fn density(
     t: &Tokens,
@@ -236,11 +177,6 @@ pub(crate) fn keys_bar(t: &Tokens, keys: &[(String, &str)], note: &str) -> gpui:
                 .text_ellipsis()
                 .child(SharedString::from(note.to_owned())),
         )
-}
-
-/// A small heading in sentence case (`.gl`, `.qh`, `.insp .sec h3`).
-pub(crate) fn heading(text: &str, color: Hsla, weight: gpui::FontWeight) -> impl IntoElement {
-    small_heading(text, ty::XS, weight, color)
 }
 
 /// Text in the mono face.

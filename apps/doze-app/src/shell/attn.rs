@@ -13,7 +13,7 @@ use doze_desk::attention::{
 };
 use gpui::{AsyncApp, Context, Entity, WeakEntity};
 
-use super::Root;
+use super::{Root, Screen};
 use crate::facts::Facts;
 
 /// How long an item waiting out its grace or its "fixed" waits before the list is built again.
@@ -38,6 +38,8 @@ pub(crate) struct Attn {
     timer: bool,
     /// The machine's parts as a shot stages them, in place of doctor's.
     pub(crate) parts: Option<Vec<MachinePart>>,
+    /// The machine's parts Needs you was last built from: the status bar's Names part counts the same fold.
+    pub(crate) machine: Vec<MachinePart>,
     /// Acting's facts as last built from: the stacks mid-action, and each failed action's words, by stack.
     acting: (BTreeSet<String>, BTreeMap<String, String>),
 }
@@ -57,6 +59,7 @@ impl Attn {
             dirty: false,
             timer: false,
             parts: None,
+            machine: Vec::new(),
             acting: (BTreeSet::new(), BTreeMap::new()),
         }
     }
@@ -224,13 +227,25 @@ impl Root {
                 .map(|d| doze_desk::settings::machine::attention_parts(&d))
                 .unwrap_or_default(),
         };
+        self.attn.machine.clone_from(&parts);
         let machine = Machine {
             parts,
             broken,
             checking,
             left,
             repairable: doze_os::privilege::admin_supported(),
-            containers: doze_desk::containers::items(&self.hub.engine(), self.hub.now_ms()),
+            containers: {
+                let engine = self.hub.engine();
+                let mut c = doze_desk::containers::items(&engine, self.hub.now_ms());
+                // As the status line: with no engine answering there is nothing to point docker at.
+                let docker = self
+                    .status
+                    .docker
+                    .as_ref()
+                    .filter(|_| engine.engine.is_some());
+                c.extend(docker.and_then(doze_desk::containers::docker_item));
+                c
+            },
         };
         self.build_items(stacks, failed, machine, now, cx);
     }
@@ -284,16 +299,19 @@ impl Root {
         let bell_open = self.bell_open();
         let changed = self.attn.take(a, bell_open);
         // A failed stack action whose page is on screen: its banner says it, so no alert (the bell keeps the item).
+        // On Home, Needs you leads the page with every item, so nothing alerts over it.
         let shown = self.key().map(|k| k.dir().to_string_lossy().into_owned());
+        let home = self.screen == Screen::Library;
         let before = self.attn.alerts.len();
-        self.attn
-            .alerts
-            .retain(|it| !(it.kind == "failed" && shown.as_deref() == Some(it.key.as_str())));
+        self.attn.alerts.retain(|it| {
+            !(home || (it.kind == "failed" && shown.as_deref() == Some(it.key.as_str())))
+        });
         // The menu bar and the notifications read the window's list while it is open (M3).
         let busy = self.attn.acting.0.clone();
         crate::around::window_list(&self.attn.list, raw, stacks, &busy, now, cx);
         if changed || self.attn.alerts.len() != before {
             self.bell_follow(cx);
+            self.feed_home(cx);
             cx.notify();
         }
         if let Some(since) = self.attn.away_since.filter(|_| !stacks.is_empty()) {

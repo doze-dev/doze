@@ -51,6 +51,7 @@ pub(crate) fn subscription(w: Wanted) -> Subscription {
         topics,
         since: JOURNAL_FROM_START,
         backlog: if w.logs { BACKLOG } else { 0 },
+        interval: w.stats_every.filter(|_| w.stats),
         ..Subscription::default()
     }
 }
@@ -182,7 +183,8 @@ impl Worker {
         if w == self.wanted {
             return Parts::NONE;
         }
-        let topics_moved = (w.stats, w.logs) != (self.wanted.stats, self.wanted.logs);
+        let topics_moved = (w.stats, w.logs, w.stats_every)
+            != (self.wanted.stats, self.wanted.logs, self.wanted.stats_every);
         self.wanted = w;
         let mut state = lock(&self.state);
         if !w.keep_logs {

@@ -34,7 +34,7 @@ use crate::theme::Mode;
 pub(crate) struct From {
     pub(crate) fixture: Option<String>,
     pub(crate) synth: Option<usize>,
-    /// The containers engine's state, by the name of a desk fixture (`--engine day`): with `--fixture` only.
+    /// The containers engine's state, by the name of a desk fixture (`--engine day`), over a fixture or a live home.
     pub(crate) engine: Option<String>,
 }
 
