@@ -64,7 +64,8 @@ pub struct Need {
 /// The program's own last line for an item about one instance: its daemon keeps the failure as doze's sentence
 /// followed by what the program wrote.
 fn quote(item: &Item, stacks: &[StackView]) -> Option<String> {
-    if item.instance.is_empty() {
+    // A module's condition is about a running instance: an earlier failure's last line is not its words.
+    if item.instance.is_empty() || item.kind == "health" {
         return None;
     }
     let st = stacks.iter().find(|s| name_of(s) == item.stack)?;

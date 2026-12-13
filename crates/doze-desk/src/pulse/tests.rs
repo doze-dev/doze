@@ -446,6 +446,31 @@ fn a_failed_start_quotes_the_programs_own_last_line() {
         None
     );
     assert_eq!(quote(&it("", "x"), &stacks), None);
+    // A module's condition on the same instance: its own words, never the old failure's line.
+    let health = Item {
+        kind: "health",
+        ..it("search", "replication is 40 s behind")
+    };
+    assert_eq!(quote(&health, &stacks), None);
+}
+
+/// A module's condition (module health) leads Home as any item does: in the head, by stack and instance.
+#[test]
+fn a_modules_condition_is_in_the_head() {
+    let a = Attention {
+        items: vec![Item {
+            kind: "health",
+            red: true,
+            stack: "market".into(),
+            instance: "db".into(),
+            title: "db: replication is behind".into(),
+            ..Item::default()
+        }],
+        ..Attention::default()
+    };
+    let h = head::head(&a, &[], None, t0());
+    assert_eq!(h.title, "1 thing needs you. The rest is fine.");
+    assert_eq!(h.line, "In market, db: replication is behind.");
 }
 
 /// Idle services are counted among the awake and said as idle, in the amber their cells are drawn in: never "awake"
@@ -475,4 +500,35 @@ fn a_cards_idle_services_are_part_of_the_awake() {
         ("2 awake, 1 idle · 1 asleep".into(), Some("warn"))
     );
     assert_eq!(said(&["active"]), ("1 awake".into(), None));
+}
+
+/// A module's condition raised and cleared are news in Recent, in its level's tone.
+#[test]
+fn recent_says_a_modules_condition_coming_and_going() {
+    let mut st = market();
+    let health = |t, detail: &str| -> Event {
+        let mut e = ev(t, "health", "db", "", 0);
+        e.detail = detail.into();
+        e
+    };
+    st.events = Arc::new(vec![
+        health(at(5), "bad: replication is behind"),
+        health(at(4), "cleared: replication is behind"),
+    ]);
+    let r = wakes::recent(&[st], t0(), Zone::UTC, 7);
+    let said: Vec<(&str, &str, Tone)> = r
+        .iter()
+        .map(|r| (r.what.as_str(), r.why.as_str(), r.tone))
+        .collect();
+    assert_eq!(
+        said,
+        [
+            (
+                "db is well again",
+                "market · replication is behind",
+                Tone::Good
+            ),
+            ("db reported", "market · replication is behind", Tone::Bad),
+        ]
+    );
 }

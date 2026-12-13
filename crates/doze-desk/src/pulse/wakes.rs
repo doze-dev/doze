@@ -167,8 +167,18 @@ fn short(c: &Cause) -> Option<String> {
     }
 }
 
-/// The last `n` events across `stacks`, newest first: wakes (with what asked), sleeps, crashes, restarts, give-ups and
-/// failed starts. A `wake` is said by its `ready`; steps and pins are not news here.
+/// A module's condition raised or cleared (`bad: title`, `warn: title`, `cleared: title`), as a row of Recent.
+fn health(detail: &str) -> (&'static str, Vec<String>, Tone) {
+    match detail.split_once(": ") {
+        Some(("cleared", title)) => ("is well again", vec![title.to_owned()], Tone::Good),
+        Some(("bad", title)) => ("reported", vec![title.to_owned()], Tone::Bad),
+        Some((_, title)) => ("reported", vec![title.to_owned()], Tone::Warn),
+        None => ("reported", vec![detail.to_owned()], Tone::Warn),
+    }
+}
+
+/// The last `n` events across `stacks`, newest first: wakes (with what asked), sleeps, crashes, restarts, give-ups,
+/// failed starts and a module's conditions. A `wake` is said by its `ready`; steps and pins are not news here.
 #[must_use]
 pub fn recent(stacks: &[StackView], now: SystemTime, zone: Zone, n: usize) -> Vec<Recent> {
     let today = zone.midnight(now);
@@ -216,6 +226,7 @@ pub fn recent(stacks: &[StackView], now: SystemTime, zone: Zone, n: usize) -> Ve
                     vec![first_line(&e.detail).to_owned()],
                     Tone::Bad,
                 ),
+                EventKind::Health => health(&e.detail),
                 EventKind::Step | EventKind::Pin | EventKind::Other(_) => continue,
             };
             let why: Vec<String> = std::iter::once(name.clone())
