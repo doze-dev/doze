@@ -187,10 +187,11 @@ pub fn host_arch() -> &'static str {
 /// The Images page as of `now_ms`; `cleaning`: a clean-up the person asked for is in flight.
 #[must_use]
 pub fn images(e: &EngineState, now_ms: u64, cleaning: bool) -> ImagesPage {
+    let clean_up = e.clean_up();
     ImagesPage {
-        summary: shelf::images_summary(&e.images, e.disk.as_ref(), e.dry_run.as_ref()),
+        summary: shelf::images_summary(&e.images, e.disk.as_ref(), clean_up.as_ref()),
         rows: shelf::images(&e.images, &e.containers, host_arch(), now_ms),
-        clean: super::clean::card(e.dry_run.as_ref(), cleaning),
+        clean: super::clean::card(clean_up.as_ref(), cleaning),
     }
 }
 

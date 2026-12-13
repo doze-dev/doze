@@ -1,12 +1,11 @@
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 use super::*;
 use crate::container::tests::container;
-use crate::verbs::BLOCK_LABEL;
 
 fn post_mail(phase: ContainerPhase) -> ContainerView {
     let mut c = container("post-mail", phase);
-    c.stack = Some("post".into());
-    c.request.labels.insert(BLOCK_LABEL.into(), "mail".into());
+    crate::container::tests::stack(&mut c, "post");
+    crate::container::tests::block(&mut c, "mail");
     c
 }
 
@@ -17,12 +16,9 @@ fn the_route_by_owner_and_state() {
     use ContainerPhase::{Asleep, Created, Dozing, Exited, Running, Waking};
     use StackVerb::{Sleep, Wake};
     let mut compose = post_mail(Running);
-    compose
-        .request
-        .labels
-        .insert(crate::container::COMPOSE_PROJECT.into(), "post".into());
+    crate::container::tests::compose(&mut compose, "post");
     let mut no_block = container("search", Running);
-    no_block.stack = Some("market".into());
+    crate::container::tests::stack(&mut no_block, "market");
     let table: [(&str, ContainerView, StackVerb, Option<&str>); 11] = [
         (
             "a stack's, awake",
@@ -109,9 +105,7 @@ fn off_and_on_go_to_the_stack_whatever_its_state() {
             "Compose's: no off",
             {
                 let mut c = post_mail(Running);
-                c.request
-                    .labels
-                    .insert(crate::container::COMPOSE_PROJECT.into(), "post".into());
+                crate::container::tests::compose(&mut c, "post");
                 c
             },
             Off,

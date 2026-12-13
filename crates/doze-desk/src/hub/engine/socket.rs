@@ -6,7 +6,7 @@ use std::sync::{Arc, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use doze_containers_client::control::{Answer, Event, EventKind, Op, PullProgress};
+use doze_containers_client::control::{Answer, EventKind, Op};
 use doze_containers_client::{Client, Fault};
 
 use super::now_ms;
@@ -32,19 +32,29 @@ fn connect(socket: &Path) -> Option<Client> {
     Client::connect_as(socket, name, version).ok()
 }
 
-/// What the engine keeps, read whole: the lists a new connection starts from. None of these wakes anything.
-fn snapshot(c: &mut Client, state: &mut EngineState, now_ms: u64) -> Result<(), Fault> {
+/// What the engine keeps, read whole: the lists a new connection starts from, and the number of the event to be
+/// told from (the engine's view says it before the lists are read, so nothing between the two is missed; one told
+/// twice folds to the same). The only time the app reads them: from then on the engine tells every change
+/// (`events_and_stock`). None of these wakes anything.
+pub(crate) fn snapshot(
+    c: &mut Client,
+    state: &mut EngineState,
+    now_ms: u64,
+) -> Result<Option<u64>, Fault> {
+    let mut seq = None;
     if let Answer::Engine(v) = c.call(Op::EngineStatus)? {
+        seq = v.seq;
         state.engine = None;
         state.set_engine(v, now_ms);
     }
     if let Answer::Containers(list) = c.call(Op::ContainerList)? {
         state.containers = list;
     }
-    stock(c, state)
+    stock(c, state)?;
+    Ok(seq)
 }
 
-/// The images, the volumes and the disk: read again when a pull ends or a container goes.
+/// The images, the volumes, the disk and what a clean-up would remove.
 fn stock(c: &mut Client, state: &mut EngineState) -> Result<(), Fault> {
     if let Answer::Images(list) = c.call(Op::ImageList)? {
         state.images = list;
@@ -55,9 +65,10 @@ fn stock(c: &mut Client, state: &mut EngineState) -> Result<(), Fault> {
     if let Answer::Disk(d) = c.call(Op::DiskUsage)? {
         state.disk = Some(d);
     }
+    // With volumes, as the engine's `disk` event tells it: its images alone are the clean-up without them.
     let dry = Op::DiskReclaim {
         dry_run: true,
-        volumes: false,
+        volumes: true,
     };
     if let Answer::Reclaimed(r) = c.call(dry)? {
         state.dry_run = Some(r);
@@ -65,32 +76,27 @@ fn stock(c: &mut Client, state: &mut EngineState) -> Result<(), Fault> {
     Ok(())
 }
 
-fn changes_stock(e: &Event) -> bool {
-    matches!(
-        e.kind,
-        EventKind::Pull(PullProgress::Ready(_)) | EventKind::ContainerRemoved { .. }
-    )
-}
-
-/// One connection's life: the lists, then every event until the engine goes or the hub does.
+/// One connection's life: the lists, then every event from where they were read until the engine goes or the hub
+/// does. The lists are read on this connection alone, and never again on it.
 fn follow(weak: &Weak<Shared>, socket: &Path) -> bool {
-    let (Some(mut events), Some(mut asks)) = (connect(socket), connect(socket)) else {
+    let Some(mut c) = connect(socket) else {
         return false;
     };
-    {
+    let since = {
         let Some(shared) = weak.upgrade() else {
             return true;
         };
         let mut state = lock(&shared.engine);
         let at = now_ms(&shared);
-        if snapshot(&mut asks, &mut state, at).is_err() {
+        let Ok(since) = snapshot(&mut c, &mut state, at) else {
             return false;
-        }
+        };
         state.reach = Reach::Connected;
         drop(state);
         tell(&shared);
-    }
-    let _ = events.events(None, |event| {
+        since
+    };
+    let _ = c.events_and_stock(since, |event| {
         let Some(shared) = weak.upgrade() else {
             return false;
         };
@@ -101,10 +107,7 @@ fn follow(weak: &Weak<Shared>, socket: &Path) -> bool {
             }
         }
         let mut state = lock(&shared.engine);
-        let mut changed = state.apply(&event);
-        if changes_stock(&event) {
-            changed |= stock(&mut asks, &mut state).is_ok();
-        }
+        let changed = state.apply(&event);
         drop(state);
         if changed {
             tell(&shared);
@@ -183,22 +186,13 @@ fn meter(weak: &Weak<Shared>, socket: &Path) {
             !lock(&shared.inner).hidden && lock(&shared.engine).reach == Reach::Connected;
         drop(shared);
         if watching && let Some(mut c) = connect(socket) {
-            // The VM's footprint is in the engine's view, which its events send only when its phase moves: read
-            // beside each sample (a sample comes only while the VM is awake; reading it wakes nothing).
-            let mut viewer = connect(socket);
+            // The VM's footprint comes in each sample (a sample comes only while the VM is awake).
             let _ = c.stats(Some(STATS_EVERY_MS), |_, sample| {
                 let Some(shared) = weak.upgrade() else {
                     return false;
                 };
-                let view = match viewer.as_mut().map(|v| v.call(Op::EngineStatus)) {
-                    Some(Ok(Answer::Engine(v))) => Some(v),
-                    _ => None,
-                };
                 let at = now_ms(&shared);
                 let mut state = lock(&shared.engine);
-                if let Some(v) = view {
-                    state.set_engine(v, at);
-                }
                 let changed = state.measured(&sample, at);
                 drop(state);
                 if changed {
@@ -234,34 +228,12 @@ pub(super) fn start(shared: &Arc<Shared>, socket: &Path) {
     }
 }
 
-/// Whether `op` changes what the engine keeps without an event saying so: a volume removed, and a clean-up (the
-/// images it removes are told on the Docker side only), so the hub reads the lists again itself.
-pub(super) fn restocks(op: &Op) -> bool {
-    matches!(
-        op,
-        Op::VolumeRemove { .. } | Op::DiskReclaim { dry_run: false, .. }
-    )
-}
-
-/// One operation on a connection of its own, and the engine's answer. One that sends no event ([`restocks`]) has
-/// what the engine keeps read again on the same connection, so the pages, the disk figures and the clean-up card
-/// follow.
-pub(super) fn ask(shared: &Shared, socket: &Path, op: Op) -> Result<Answer, String> {
+/// One operation on a connection of its own, and the engine's answer. What it changes comes back as the engine's
+/// events (a volume removed, a clean-up's images): nothing is read again here.
+pub(super) fn ask(socket: &Path, op: Op) -> Result<Answer, String> {
     let (name, version) = who();
-    let restock = restocks(&op);
     let mut c = Client::connect_as(socket, name, version).map_err(|e| e.to_string())?;
-    let answer = c.call(op).map_err(|f| f.message)?;
-    let mut fresh = EngineState::default();
-    if restock && stock(&mut c, &mut fresh).is_ok() {
-        let mut state = lock(&shared.engine);
-        state.images = fresh.images;
-        state.volumes = fresh.volumes;
-        state.disk = fresh.disk;
-        state.dry_run = fresh.dry_run;
-        drop(state);
-        tell(shared);
-    }
-    Ok(answer)
+    c.call(op).map_err(|f| f.message)
 }
 
 /// The container `name` as the engine has it now, on a connection of its own; `None` when no daemon runs (one is

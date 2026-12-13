@@ -209,11 +209,14 @@ fn walk_the_screens(top: &mut Top, engine: &FakeEngine) {
     }
     top.press(b":containers\r");
     std::thread::sleep(Duration::from_millis(300));
+    // What the screens show was read once, on connecting; opening them reads nothing again (the engine's events
+    // keep it).
     let asked = ops(engine);
     for read in ["image.list", "volume.list", "disk.reclaim"] {
-        assert!(
-            asked.iter().any(|o| o == read),
-            "{read} was not asked: {asked:?}"
+        assert_eq!(
+            asked.iter().filter(|o| *o == read).count(),
+            1,
+            "{read} was not read once: {asked:?}"
         );
     }
     let dry = engine
@@ -221,6 +224,20 @@ fn walk_the_screens(top: &mut Top, engine: &FakeEngine) {
         .iter()
         .all(|l| !l.contains("disk.reclaim") || l.contains("\"dry_run\":true"));
     assert!(dry, "looking at the disk only ever asks for a dry run");
+}
+
+/// It follows from where it read (the engine's view said 12 before the lists were read), the stock's events too:
+/// nothing that happened between the lists and the stream is missed.
+fn follows_from_where_it_read(engine: &FakeEngine) {
+    let followed = engine
+        .seen()
+        .into_iter()
+        .find(|l| l.contains(r#""op":"events""#))
+        .unwrap();
+    assert!(
+        followed.contains(r#""since":12"#) && followed.contains(r#""stock":true"#),
+        "{followed}"
+    );
 }
 
 /// The keys that act (storyboard tui-12 to tui-14): the sheet of keys, the engine's own log read from its file,
@@ -319,6 +336,7 @@ fn top_draws_stored_state_wakes_only_on_w_and_gives_the_terminal_back() {
         let ops = ops(&engine);
         ops.iter().any(|o| o == "events") && ops.iter().any(|o| o == "stats")
     });
+    follows_from_where_it_read(&engine);
     // Moving, filtering and sorting are the view's own business.
     top.press(b"jk/db");
     until("the filter says how much it leaves", || top.has("clears"));

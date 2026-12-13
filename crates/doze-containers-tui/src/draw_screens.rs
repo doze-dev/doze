@@ -105,7 +105,12 @@ fn table(m: &Model, t: &Table, pen: &mut Pen<'_>) {
 
 fn images(m: &Model, pen: &mut Pen<'_>) {
     let lines = m.image_lines();
-    let summary = shelf::images_summary(&m.shelf.images, m.disk.as_ref(), m.shelf.would.as_ref());
+    let clean_up = m
+        .shelf
+        .reclaimable
+        .as_ref()
+        .map(doze_containers_view::fold::images_only);
+    let summary = shelf::images_summary(&m.shelf.images, m.disk.as_ref(), clean_up.as_ref());
     let right = Line::of(shelf_view::counted(&summary, "image", "images"));
     head(m, &[View::Images.name()], &right, pen);
     notice(m, Some((lines.len(), m.shelf.images.len())), pen);
@@ -119,7 +124,7 @@ fn volumes(m: &Model, pen: &mut Pen<'_>) {
     let right = Line::of(shelf_view::counted(&summary, "volume", "volumes"));
     head(m, &[View::Volumes.name()], &right, pen);
     notice(m, Some((lines.len(), m.shelf.volumes.len())), pen);
-    let t = shelf_view::volumes(&lines, m.shelf.would_all.as_ref(), m.now_ms);
+    let t = shelf_view::volumes(&lines, m.shelf.reclaimable.as_ref(), m.now_ms);
     table(m, &t, pen);
     foot(m, &shelf_view::legend(!lines.is_empty()), pen);
 }
@@ -134,13 +139,13 @@ fn disk_screen(m: &Model, pen: &mut Pen<'_>) {
         y += 1;
     };
     if let Some(d) = &m.disk {
-        for bar in disk_view::bars(d, m.shelf.would_all.as_ref()) {
+        for bar in disk_view::bars(d, m.shelf.reclaimable.as_ref()) {
             put(&bar.line(), pen);
         }
     }
     put(&Line::new(), pen);
     if let Some(would) = m.would() {
-        for l in disk_view::preview(would, m.shelf.with_volumes, usize::from(pen.area.width)) {
+        for l in disk_view::preview(&would, m.shelf.with_volumes, usize::from(pen.area.width)) {
             put(&l, pen);
         }
     }
@@ -148,7 +153,11 @@ fn disk_screen(m: &Model, pen: &mut Pen<'_>) {
         put(&Line::new(), pen);
         put(&disk_view::cleaned(went, *before, m.disk.as_ref()), pen);
     }
-    foot(m, &disk_view::legend(m.would(), m.shelf.with_volumes), pen);
+    foot(
+        m,
+        &disk_view::legend(m.would().as_ref(), m.shelf.with_volumes),
+        pen,
+    );
 }
 
 fn engine_screen(m: &Model, pen: &mut Pen<'_>) {

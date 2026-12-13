@@ -3,16 +3,15 @@
 //! [`crate::stack`]), and the refusal of a verb typed the way the engine's used to be (`stop` with no container was
 //! the engine's; it is `engine stop` now).
 
-use crate::container::{COMPOSE_PROJECT, GroupKind};
 use crate::format::seconds;
 use crate::invocation::Invocation;
 use crate::problem::{Problem, codes};
 use crate::text::Line;
+use doze_containers_proto::control::Owner;
 use doze_containers_proto::control::{ContainerPhase, ContainerView};
 use doze_display::Look;
 
-/// The label a doze stack puts on each of its containers: the block in `doze.hcl` it was made from.
-pub const BLOCK_LABEL: &str = "dev.doze.block";
+pub use doze_containers_proto::labels::BLOCK as BLOCK_LABEL;
 
 /// What a verb did to one container.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -84,19 +83,13 @@ pub fn did_line(name: &str, did: Did, took_ms: Option<u64>) -> Line {
 /// Compose.
 #[must_use]
 pub fn stack_of(c: &ContainerView) -> Option<(String, String)> {
-    if c.request.labels.contains_key(COMPOSE_PROJECT) {
-        return None;
-    }
-    let GroupKind::Stack(stack) = GroupKind::of(c) else {
+    let Owner::DozeStack { stack, block } = &c.owner else {
         return None;
     };
-    let block = c
-        .request
-        .labels
-        .get(BLOCK_LABEL)
-        .cloned()
-        .unwrap_or_else(|| c.name.clone());
-    Some((stack, block))
+    Some((
+        stack.clone(),
+        block.clone().unwrap_or_else(|| c.name.clone()),
+    ))
 }
 
 /// `sleep NAME` refused: [`crate::page::sleep_refused`]'s words after its name (the app's), and what to do instead.

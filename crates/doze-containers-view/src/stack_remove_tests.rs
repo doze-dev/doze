@@ -1,14 +1,12 @@
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 use super::*;
-use crate::container::COMPOSE_PROJECT;
 use crate::container::tests::container;
-use crate::verbs::BLOCK_LABEL;
 use doze_containers_proto::control::ContainerPhase;
 
 fn post_mail(phase: ContainerPhase) -> ContainerView {
     let mut c = container("post-mail", phase);
-    c.stack = Some("post".into());
-    c.request.labels.insert(BLOCK_LABEL.into(), "mail".into());
+    crate::container::tests::stack(&mut c, "post");
+    crate::container::tests::block(&mut c, "mail");
     c
 }
 
@@ -41,10 +39,7 @@ fn the_remove_dialog_by_owner_and_state() {
         assert_eq!(a.foot, "From a terminal: doze containers rm post-mail");
     }
     let mut compose = post_mail(Running);
-    compose
-        .request
-        .labels
-        .insert(COMPOSE_PROJECT.into(), "post".into());
+    crate::container::tests::compose(&mut compose, "post");
     for (who, c) in [("own", container("web", Running)), ("compose", compose)] {
         assert_eq!(ask(&c, false), None, "{who}");
         assert_eq!(ask(&c, true), None, "{who}");

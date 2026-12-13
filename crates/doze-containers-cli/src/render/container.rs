@@ -42,7 +42,7 @@ pub(crate) fn container_doc(c: &ContainerView, fronted: bool) -> Value {
             // What it is part of, a Compose project or a stack. `project` held the stack alone; it stays for one
             // release for whatever reads it.
             "partOf": part_of(c),
-            "project": c.stack,
+            "project": c.owner.stack(),
             "hostname": c.hostname,
             "address": reached.as_ref().map(|a| a.shown.clone()),
             "url": reached.as_ref().filter(|a| a.web).map(|a| a.copy.clone()),

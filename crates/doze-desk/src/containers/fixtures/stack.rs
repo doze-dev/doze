@@ -27,6 +27,7 @@ pub fn post_mail(asleep: bool) -> Option<ContainerView> {
         "stack": "post", "hostname": "mail.post.doze",
     });
     let mut c: ContainerView = read(v)?;
+    c.owner = doze_containers_client::control::Owner::of(&c.request.labels);
     if asleep {
         c.slept_at_ms = Some(NOW - 12 * MIN);
         c.last_memory_bytes = Some(31 * MB);

@@ -168,10 +168,8 @@ fn with_no_name_a_published_port_is_reached_at_localhost_and_another_says_to_pub
 fn a_stacks_container_is_reached_at_its_stacks_address_on_the_port_it_serves_alone() {
     let mut c = container("mail", ContainerPhase::Running);
     c.image = "axllent/mailpit".into();
-    c.stack = Some("post".into());
-    c.request
-        .labels
-        .insert("dev.doze.block".into(), "mail".into());
+    crate::container::tests::stack(&mut c, "post");
+    crate::container::tests::block(&mut c, "mail");
     c.request
         .labels
         .insert("dev.doze.port".into(), "8025".into());

@@ -1,6 +1,5 @@
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 use super::*;
-use crate::container::COMPOSE_PROJECT;
 use crate::container::tests::container;
 use doze_runspec::{HostPort, PortMapping, Protocol};
 use serde_json::json;
@@ -18,9 +17,7 @@ fn engine(vm: &str, running: u32) -> EngineView {
 fn a_sleeping_container_answers_the_verbs_a_module_does_with_its_own_commands() {
     let mut db = container("blog-db-1", ContainerPhase::Asleep);
     db.image = "postgres:17".into();
-    db.request
-        .labels
-        .insert(COMPOSE_PROJECT.into(), "blog".into());
+    crate::container::tests::compose(&mut db, "blog");
     db.request.ports.push(PortMapping {
         host_ip: None,
         host_port: HostPort::Fixed(5432),
@@ -100,10 +97,8 @@ fn an_awake_one_a_connection_wakes_can_be_put_to_sleep_a_stacks_the_stacks_way()
         ("Sleep web", "doze containers sleep web"),
         "the terminal's own line beside it"
     );
-    up.stack = Some("shop".into());
-    up.request
-        .labels
-        .insert(crate::verbs::BLOCK_LABEL.into(), "web".into());
+    crate::container::tests::stack(&mut up, "shop");
+    crate::container::tests::block(&mut up, "web");
     let got = of_container(&up, None, &Invocation::DOZE, (true, false));
     assert_eq!(
         (got[1].what.clone(), got[1].cli.as_str()),
@@ -124,10 +119,8 @@ fn an_awake_one_a_connection_wakes_can_be_put_to_sleep_a_stacks_the_stacks_way()
 fn a_stacks_container_is_turned_off_and_on_the_stacks_way() {
     let stacks = |phase| {
         let mut c = container("post-mail", phase);
-        c.stack = Some("post".into());
-        c.request
-            .labels
-            .insert(crate::verbs::BLOCK_LABEL.into(), "mail".into());
+        crate::container::tests::stack(&mut c, "post");
+        crate::container::tests::block(&mut c, "mail");
         c
     };
     let first = |c: &ContainerView, off: bool| {

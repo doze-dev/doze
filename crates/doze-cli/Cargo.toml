@@ -73,6 +73,10 @@ doze-names = { path = "../doze-names", features = ["setup", "fake-store"] }
 doze-containers-client = { path = "../doze-containers-client", features = ["test-support"] }
 # The app's model of a repair (its steps, what each asks), held to what the CLI says (tests/trust_table.rs).
 doze-desk = { path = "../doze-desk" }
+# One stock on every surface (tests/containers_stock.rs): the terminal UI's model and the view's rows beside the hub and the
+# CLI. Already in the tree: doze-containers-cli links both.
+doze-containers-tui = { path = "../doze-containers-tui" }
+doze-containers-view = { path = "../doze-containers-view" }
 ed25519-dalek = { version = "3", default-features = false, features = [] }
 # The scripted daemon on a real socket: the commands that talk to doze are tested through the protocol they use.
 doze-control = { path = "../doze-control", features = ["words", "test-support"] }

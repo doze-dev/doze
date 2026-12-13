@@ -23,8 +23,8 @@ pub(crate) enum Pop {
     Ports,
 }
 
-/// Compose's label for the files a project was made from, comma-separated.
-const CONFIG_FILES: &str = "com.docker.compose.project.config_files";
+// Compose's label for the files a project was made from, comma-separated.
+use doze_containers_view::labels::COMPOSE_FILES as CONFIG_FILES;
 
 impl ContainersView {
     /// The address of the container `name`, as every surface says it.

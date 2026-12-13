@@ -58,6 +58,9 @@ fn container(c: &C) -> Option<ContainerView> {
             json!(service.trim_end_matches("-1")),
         );
     }
+    if let Some(st) = c.stack {
+        labels.insert(doze_containers_view::labels::STACK.into(), json!(st));
+    }
     let v = json!({
         "id": format!("{:0<64}", c.name.replace(['-', '_'], "")),
         "name": c.name, "image": c.image.0, "image_digest": digest(c.image.1),
@@ -67,6 +70,7 @@ fn container(c: &C) -> Option<ContainerView> {
         "sleep": if c.project.is_some() || c.stack.is_some() { json!({"rule": "after", "idle_secs": 300}) } else { json!({"rule": "default"}) },
     });
     let mut view: ContainerView = read(v)?;
+    view.owner = doze_containers_client::control::Owner::of(&view.request.labels);
     if asleep {
         view.slept_at_ms = Some(NOW - 125 * MIN);
         view.last_memory_bytes = Some(c.mem_mb * MB);
@@ -179,7 +183,20 @@ pub fn day() -> EngineState {
         ..shelf()
     };
     detail::dress(&mut e);
+    told(&mut e);
     e
+}
+
+/// What the engine says of what it keeps, as it would: each container's owner (from its labels) and each image's
+/// users (the containers made from it).
+fn told(e: &mut EngineState) {
+    for c in &mut e.containers {
+        c.owner = doze_containers_client::control::Owner::of(&c.request.labels);
+    }
+    for i in &mut e.images {
+        let users = e.containers.iter().filter(|c| c.image_digest == i.digest);
+        i.used_by = Some(users.map(|c| c.id.clone()).collect());
+    }
 }
 
 /// Storyboard app-04: late evening, the engine asleep for five hours and every container outside a stack asleep.
@@ -312,7 +329,7 @@ pub fn stopped() -> EngineState {
 /// The fixture a shot names (`doze-app shot --engine NAME`).
 #[must_use]
 pub fn named(name: &str) -> Option<EngineState> {
-    match name {
+    let mut e = match name {
         "day" => Some(day()),
         "evening" => Some(evening()),
         "broken" => Some(broken()),
@@ -324,7 +341,9 @@ pub fn named(name: &str) -> Option<EngineState> {
         "engine-stopped" => Some(absent(Reach::Stopped)),
         "engine-uninstalled" => Some(uninstalled()),
         other => stack::named(other).or_else(|| super::moves::named_frame(other, NOW)),
-    }
+    }?;
+    told(&mut e);
+    Some(e)
 }
 
 /// The volume a container of the boards mounts, and where.

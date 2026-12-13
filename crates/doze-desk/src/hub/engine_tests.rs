@@ -223,7 +223,7 @@ fn a_sleep_the_engine_did_not_follow_is_said() {
 }
 
 /// A scripted engine whose VM sleeps, holding the day's images, two of them used by nothing; `real` is how it
-/// answers the clean-up itself. Once asked, the lists read again are empty.
+/// answers the clean-up itself. Its lists are read once, on connecting.
 #[cfg(unix)]
 fn cleaning_engine(
     tag: &str,
@@ -239,20 +239,17 @@ fn cleaning_engine(
             {"digest": format!("sha256:{}", "2".repeat(64)), "references": ["old/b:1"], "bytes": 169u64 << 20},
         ]}})
     };
-    let nothing = json!({"reclaimed": {"dry_run": true, "images": [], "bytes": 0}});
     let (asleep, all) = (evening(), day());
     let done = json!([{"ok": {"done": {}}}]);
     let script = [
         json!({"hello": {"proto": 1, "version": "0.1.5"}}).to_string(),
         line("engine.status", json!({}), json!([{"ok": {"engine": asleep.engine}}]), true),
         line("container.list", json!({}), json!([{"ok": {"containers": []}}]), true),
-        line("image.list", json!({}), json!([{"ok": {"images": all.images}}]), false),
-        line("image.list", json!({}), json!([{"ok": {"images": []}}]), true),
+        line("image.list", json!({}), json!([{"ok": {"images": all.images}}]), true),
         line("volume.list", json!({}), json!([{"ok": {"volumes": []}}]), true),
         line("disk.usage", json!({}), json!([{"ok": {"disk": {"images_bytes": 1, "containers_bytes": 0,
             "volumes_bytes": 0, "build_cache_bytes": 0, "logs_bytes": 0, "reclaimable_bytes": 0}}}]), true),
-        line("disk.reclaim", json!({"dry_run": true}), json!([{"ok": gone(true)}]), false),
-        line("disk.reclaim", json!({"dry_run": true}), json!([{"ok": nothing}]), true),
+        line("disk.reclaim", json!({"dry_run": true}), json!([{"ok": gone(true)}]), true),
         line("disk.reclaim", json!({"dry_run": null}), json!([real]), false),
         line("events", json!({}), done.clone(), true),
         line("stats", json!({}), done, true),
@@ -276,11 +273,11 @@ fn cleaning_engine(
 }
 
 /// The Images page's "Remove 2 images" (owner's report: it did nothing): the engine removes them with its VM
-/// asleep and sends no event for it, so the hub reads the images and the dry run again itself, before the answer
-/// is said; the card goes. Nothing wakes the VM for it.
+/// asleep and tells each image that went and the disk after it; the hub folds those, and the card goes. Nothing
+/// wakes the VM for it, and nothing is read again: the lists are read once, on connecting.
 #[cfg(unix)]
 #[test]
-fn a_clean_up_is_read_back_so_its_card_goes_and_wakes_nothing() {
+fn a_clean_up_is_told_back_so_its_card_goes_and_wakes_nothing() {
     use crate::containers::clean;
     let went = serde_json::json!({"ok": {"reclaimed": {"dry_run": false, "bytes": 338u64 << 20, "images": [
         {"digest": format!("sha256:{}", "1".repeat(64)), "references": ["old/a:1"], "bytes": 169u64 << 20},
@@ -290,20 +287,49 @@ fn a_clean_up_is_read_back_so_its_card_goes_and_wakes_nothing() {
     let before = h.engine();
     assert_eq!(before.images.len(), day().images.len());
     assert_eq!(
-        clean::card(before.dry_run.as_ref(), false).unwrap().label,
+        clean::card(before.clean_up().as_ref(), false)
+            .unwrap()
+            .label,
         "Remove 2 images"
     );
     let answer = h.engine_clean();
     assert_eq!(clean::said(&answer), "Removed 2 images, 338 MB");
-    let after = h.engine();
-    assert!(after.images.is_empty(), "the images were read again");
+    // What the engine tells after it: the images that went, and the disk with nothing left to clean.
+    let mut told = before.images.iter().map(|i| {
+        serde_json::json!({"event": {"event": "image-removed", "seq": 9, "at_ms": 1, "digest": i.digest}})
+    });
+    let start = std::time::Instant::now();
+    while fake.open("events") == 0 {
+        assert!(start.elapsed().as_secs() < 10, "no events stream");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    for e in told.by_ref() {
+        assert_eq!(fake.push("events", &e), 1);
+    }
+    let disk = serde_json::json!({"event": {"event": "disk", "seq": 10, "at_ms": 1,
+        "disk": before.disk.unwrap(), "reclaimable": {"dry_run": true, "images": [], "bytes": 0}}});
+    assert_eq!(fake.push("events", &disk), 1);
+    while !h.engine().images.is_empty() || h.engine().clean_up().is_some_and(|c| c.bytes > 0) {
+        assert!(
+            start.elapsed().as_secs() < 10,
+            "the hub never folded what the engine told"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
     assert_eq!(
-        clean::card(after.dry_run.as_ref(), false),
+        clean::card(h.engine().clean_up().as_ref(), false),
         None,
         "the card goes"
     );
     let ops = fake.ops();
     assert!(!ops.iter().any(|o| o == "engine.wake"), "{ops:?}");
+    for read_once in ["image.list", "volume.list", "disk.usage", "container.list"] {
+        assert_eq!(
+            ops.iter().filter(|o| *o == read_once).count(),
+            1,
+            "{read_once}: {ops:?}"
+        );
+    }
     let real = fake
         .seen()
         .into_iter()
@@ -330,7 +356,7 @@ fn a_refused_clean_up_says_why_and_the_card_stays() {
     let after = h.engine();
     assert_eq!(after.images.len(), day().images.len());
     assert_eq!(
-        clean::card(after.dry_run.as_ref(), false).unwrap().label,
+        clean::card(after.clean_up().as_ref(), false).unwrap().label,
         "Remove 2 images"
     );
 }

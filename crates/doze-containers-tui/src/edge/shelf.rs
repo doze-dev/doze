@@ -8,7 +8,7 @@ use doze_containers_client::control::{Answer, Op};
 use doze_containers_client::{Client, Fault};
 use doze_containers_view::top::shelf_view;
 
-/// What the engine keeps beside containers.
+/// What the engine keeps beside containers, read on connecting.
 pub(super) fn read(c: &mut Client) -> Result<Msg, Fault> {
     let images = match c.call(Op::ImageList)? {
         Answer::Images(list) => list,
@@ -22,26 +22,25 @@ pub(super) fn read(c: &mut Client) -> Result<Msg, Fault> {
         Ok(Answer::Disk(d)) => Some(d),
         _ => None,
     };
-    let mut dry = |volumes| match c.call(Op::DiskReclaim {
+    // With volumes, as the engine's `disk` event tells it: its images alone are the clean-up without them.
+    let reclaimable = match c.call(Op::DiskReclaim {
         dry_run: true,
-        volumes,
+        volumes: true,
     }) {
         Ok(Answer::Reclaimed(r)) => Some(r),
         _ => None,
     };
-    let (would, would_all) = (dry(false), dry(true));
     Ok(Msg::Shelf {
         images,
         volumes,
         disk,
-        would,
-        would_all,
+        reclaimable,
     })
 }
 
 impl Reach {
-    /// One removal the person asked for, on a connection of its own: what it did is said, and the shelf is read
-    /// again so the screen shows what is left.
+    /// One removal the person asked for, on a connection of its own: what it did is said; what is left comes as
+    /// the engine's events.
     pub(super) fn change(&self, cmd: &Cmd) {
         let (op, name) = match cmd {
             Cmd::RemoveImage(image) => (
@@ -96,9 +95,6 @@ impl Reach {
                 };
                 let _ = self.tx.send(Msg::Refused(why));
             }
-        }
-        if let Ok(msg) = read(&mut client) {
-            let _ = self.tx.send(msg);
         }
     }
 }

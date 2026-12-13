@@ -99,8 +99,7 @@ fn board_10_cleaning_with_volumes_takes_the_word() {
         images: Vec::new(),
         volumes: Vec::new(),
         disk: Some(after),
-        would: nothing(),
-        would_all: nothing(),
+        reclaimable: nothing(),
     });
     run.assert_screen(
         100,
@@ -235,11 +234,7 @@ fn looking_at_the_shelf_wakes_nothing() {
         run.after(MIN);
     }
     run.keys("d").send(shelf()).keys("ei\x1b\x1b");
-    assert!(
-        run.asked.iter().all(|c| *c == Cmd::Shelf),
-        "{:?}",
-        run.asked
-    );
+    assert!(run.asked.is_empty(), "{:?}", run.asked);
     // `:` with a name that is no view goes nowhere; ⌫ on nothing typed leaves the line.
     run.keys(":zzz\n");
     assert_eq!(run.model.screen, Screen::Containers);

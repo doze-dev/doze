@@ -18,9 +18,7 @@ fn publish(mut c: ContainerView, host: u16, inside: u16) -> ContainerView {
 }
 
 fn compose(mut c: ContainerView, project: &str) -> ContainerView {
-    c.request
-        .labels
-        .insert(crate::container::COMPOSE_PROJECT.into(), project.into());
+    crate::container::tests::compose(&mut c, project);
     c
 }
 

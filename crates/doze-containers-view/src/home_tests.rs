@@ -1,6 +1,5 @@
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 use super::*;
-use crate::container::COMPOSE_PROJECT;
 use crate::container::tests::container;
 use doze_runspec::{HostPort, PortMapping, Protocol};
 
@@ -18,9 +17,7 @@ fn publish(c: &mut ContainerView, host: u16) {
 
 fn blog(name: &str, phase: ContainerPhase, port: u16, mem: u64) -> ContainerView {
     let mut c = container(name, phase);
-    c.request
-        .labels
-        .insert(COMPOSE_PROJECT.into(), "blog".into());
+    crate::container::tests::compose(&mut c, "blog");
     c.request
         .labels
         .insert(COMPOSE_DIR.into(), "/Users/you/code/blog".into());
@@ -40,7 +37,7 @@ fn day() -> Vec<ContainerView> {
     kare.started_ms = Some(NOW - 2 * 60_000);
     publish(&mut kare, 8080);
     let mut search = container("search", ContainerPhase::Running);
-    search.stack = Some("market".into());
+    crate::container::tests::stack(&mut search, "market");
     vec![
         kare,
         blog("blog-web-1", ContainerPhase::Running, 3000, 118 * MB),

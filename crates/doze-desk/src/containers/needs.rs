@@ -108,7 +108,7 @@ pub(super) fn items_on(e: &EngineState, arch: &str, os: Os, now_ms: u64) -> Vec<
         .map(|i| broken(i, e))
         .collect();
     out.extend(
-        worth::items(&e.images, e.dry_run.as_ref(), arch, os, now_ms)
+        worth::items(&e.images, e.clean_up().as_ref(), arch, os, now_ms)
             .iter()
             .map(worth_doing),
     );

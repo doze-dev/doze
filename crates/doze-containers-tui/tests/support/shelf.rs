@@ -22,6 +22,8 @@ pub(crate) fn image(
     json!({
         "digest": digest(n), "references": [name], "platform": {"os": "linux", "architecture": arch},
         "unique_bytes": own_mb << 20, "shared_bytes": shared_mb << 20, "pulled_ms": NOW - ago_ms,
+        // What uses it, by id, as the engine says it: the containers of [`world`] made from it.
+        "used_by": world().iter().filter(|c| c.image_digest.to_string() == digest(n)).map(|c| c.id.clone()).collect::<Vec<_>>(),
     })
 }
 
@@ -45,8 +47,8 @@ pub(crate) fn shelf() -> Msg {
         {"digest": digest(4), "references": ["legacy/billing:4"], "bytes": 1229u64 << 20},
         {"digest": digest(5), "references": ["postgres:16"], "bytes": 438u64 << 20},
     ]);
-    let would = json!({"dry_run": true, "images": gone, "bytes": 1667u64 << 20});
-    let would_all = json!({
+    // The engine's dry run with volumes: the images alone are the clean-up without them (1667 MB).
+    let reclaimable = json!({
         "dry_run": true, "images": gone, "bytes": 2281u64 << 20,
         "volumes": [{"name": "old_pgdata", "bytes": 614u64 << 20, "last_used_ms": NOW - 23 * DAY}],
     });
@@ -54,8 +56,7 @@ pub(crate) fn shelf() -> Msg {
         images: serde_json::from_value(images).unwrap(),
         volumes: serde_json::from_value(volumes).unwrap(),
         disk: Some(disk()),
-        would: serde_json::from_value(would).unwrap(),
-        would_all: serde_json::from_value(would_all).unwrap(),
+        reclaimable: serde_json::from_value(reclaimable).unwrap(),
     }
 }
 
@@ -72,6 +73,7 @@ pub(crate) fn world() -> Vec<doze_containers_client::control::ContainerView> {
         "env": ["POSTGRES_PASSWORD=example", "PGDATA=/var/lib/postgresql/data"],
     }))
     .unwrap();
+    all[2].owner = doze_containers_client::control::Owner::of(&all[2].request.labels);
     all[2].health = Some("healthy".into());
     all
 }

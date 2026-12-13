@@ -19,6 +19,7 @@ fn db() -> ContainerView {
     ] {
         c.request.labels.insert(k.into(), v.into());
     }
+    c.owner = Owner::of(&c.request.labels);
     c.request.network_mode = NetworkMode::Named("blog_default".into());
     c.names = vec![doze_containers_proto::control::NameView {
         host: "db.blog.containers.doze".into(),
@@ -203,7 +204,7 @@ fn an_awake_and_a_stopped_container_offer_what_the_engine_can_do() {
     );
     assert_eq!(p.shell[0].line, "doze containers start blog-db-1");
     let mut stack = container("search", ContainerPhase::Running);
-    stack.stack = Some("market".into());
+    crate::container::tests::stack(&mut stack, "market");
     stack.hostname = Some("search.market.doze".into());
     let p = page(&stack, &about(None, &[], &[]));
     assert!(p.sub.contains(" · stack market · "));
@@ -288,15 +289,13 @@ fn a_stacks_container_turns_off_and_on_where_one_of_its_own_stops_and_starts() {
         let mut c = db();
         c.phase = phase;
         c.request.labels.clear();
-        c.stack = Some("market".into());
-        c.request
-            .labels
-            .insert(crate::verbs::BLOCK_LABEL.into(), "db".into());
+        crate::container::tests::stack(&mut c, "market");
+        crate::container::tests::block(&mut c, "db");
         c
     };
     let bare = |phase| {
         let mut c = container("bare", phase);
-        c.stack = Some("market".into());
+        crate::container::tests::stack(&mut c, "market");
         c
     };
     let own = |phase| {
@@ -341,7 +340,7 @@ fn a_stacks_container_turns_off_and_on_where_one_of_its_own_stops_and_starts() {
         };
         let p = page(&c, &a);
         assert_eq!(p.verbs, want, "{what}");
-        let said_off = off && c.stack.is_some();
+        let said_off = off && c.owner.stack().is_some();
         assert_eq!(p.state == "off", said_off, "{what}: {}", p.state);
         assert_eq!(p.card == "Off", said_off, "{what}: {}", p.card);
     }
@@ -353,10 +352,8 @@ fn a_stacks_container_turns_off_and_on_where_one_of_its_own_stops_and_starts() {
 fn an_off_page_says_its_stack_turned_it_off() {
     let mut c = db();
     c.request.labels.clear();
-    c.stack = Some("market".into());
-    c.request
-        .labels
-        .insert(crate::verbs::BLOCK_LABEL.into(), "db".into());
+    crate::container::tests::stack(&mut c, "market");
+    crate::container::tests::block(&mut c, "db");
     assert_eq!(
         c.phase,
         ContainerPhase::Asleep,
