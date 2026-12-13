@@ -76,6 +76,15 @@ impl Handle {
         self.ended.borrow().is_none()
     }
 
+    /// A future that completes once it has ended, holding nothing that keeps it running (a reader beside the unit waits
+    /// on it; a held [`Handle`] would keep the unit alive).
+    pub fn on_end(&self) -> impl std::future::Future<Output = ()> + Send + 'static {
+        let mut rx = self.ended.clone();
+        async move {
+            let _ = rx.wait_for(Option::is_some).await;
+        }
+    }
+
     /// Waits until it ends.
     pub async fn ended(&self) -> Ended {
         let mut rx = self.ended.clone();

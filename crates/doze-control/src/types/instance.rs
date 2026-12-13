@@ -151,7 +151,9 @@ pub struct InstanceView {
     /// The latest liveness probe: `None` = not probed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub healthy: Option<bool>,
-    /// Rust daemon, additive: its module's checks that fail (`bad`), for the map and Needs you, as a crash is shown.
+    /// Rust daemon, additive: what its running processes say is wrong with it (module protocol minor 6), worst first:
+    /// `bad` and `warn`, for the note, the map, Needs you, the instance page and `doze doctor`. Empty while it is not
+    /// running. Not a state: `state` is unchanged by it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub checks: Vec<super::blocks::CheckView>,
     /// Rust daemon, additive: a container block's phase in the containers engine, as the daemon follows it (`awake`,

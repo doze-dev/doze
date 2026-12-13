@@ -139,6 +139,12 @@ pub struct Process {
     /// time) gives every process its own short grace whatever it declares.
     #[n(9)]
     pub stop_grace_ms: Option<u32>,
+    /// Started with a channel of its own, on which it reports what is wrong with the instance (minor 6, `health`): its
+    /// stdin on Unix, a named pipe named in its environment on Windows. An older host gives it a null stdin, and the
+    /// SDK's reporter then finds no channel and does nothing.
+    #[n(10)]
+    #[cbor(default)]
+    pub notify: bool,
 }
 
 /// A readiness check.

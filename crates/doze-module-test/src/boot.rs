@@ -260,6 +260,11 @@ impl Booted {
             .map(|g| g.backend.clone())
     }
 
+    /// What its processes with `notify` say is wrong (the module's health report, read as the core reads it).
+    pub fn health(&self) -> &crate::health::Health {
+        self.started.health()
+    }
+
     /// A process's output so far.
     pub fn log(&self, process: &str) -> String {
         self.started.log(process)

@@ -22,6 +22,9 @@ pub enum Kind {
     Step,
     /// Pinned awake or unpinned; `detail` is `on` or `off`.
     Pin,
+    /// A running process said a condition of its instance was raised or cleared; `detail` is `bad: <title>`,
+    /// `warn: <title>` or `cleared: <title>`.
+    Health,
 }
 
 impl Kind {
@@ -36,6 +39,7 @@ impl Kind {
             Kind::Failed => "failed",
             Kind::Step => "step",
             Kind::Pin => "pin",
+            Kind::Health => "health",
         }
     }
 }

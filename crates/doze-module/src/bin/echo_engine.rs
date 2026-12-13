@@ -1,6 +1,7 @@
 //! The echo module's engine: echoes every line back, on the address the host granted (`--listen unix:PATH` or
 //! `--listen tcp:HOST:PORT`), and exits 0 when asked to stop (SIGTERM or SIGINT; CTRL_BREAK on Windows).
 
+use doze_module::health::{Condition, Fix, Reporter};
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
@@ -71,10 +72,11 @@ fn client(host: &str, port: &str) -> std::io::Result<()> {
         .map_err(|_| std::io::Error::other("the reader panicked"))?
 }
 
-async fn echo<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(s: S) {
+async fn echo<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(s: S, health: Reporter) {
     let mut s = BufReader::new(s);
     let mut line = String::new();
     while matches!(s.read_line(&mut line).await, Ok(n) if n > 0) {
+        report(&health, &line);
         if s.get_mut().write_all(line.as_bytes()).await.is_err() {
             return;
         }
@@ -82,13 +84,30 @@ async fn echo<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(s: S) {
     }
 }
 
+/// A line `health bad|warn <id> <title>` raises a condition on the instance, `health clear <id>` clears it (the
+/// reporting fixture the daemon's tests drive); it is echoed like any other.
+fn report(health: &Reporter, line: &str) {
+    let mut words = line.trim_end().splitn(4, ' ');
+    let (Some("health"), Some(what), Some(id)) = (words.next(), words.next(), words.next()) else {
+        return;
+    };
+    let title = words.next().unwrap_or(id);
+    match what {
+        "bad" => health.raise(Condition::bad(id, title).fix(Fix::Restart)),
+        "warn" => health.raise(Condition::warn(id, title)),
+        "clear" => health.clear(id),
+        _ => {}
+    }
+}
+
 async fn serve(listen: &str) -> std::io::Result<()> {
+    let health = Reporter::from_doze();
     if let Some(addr) = listen.strip_prefix("tcp:") {
         let l = tokio::net::TcpListener::bind(addr).await?;
         eprintln!("echo-engine: listening");
         loop {
             let (s, _) = l.accept().await?;
-            tokio::spawn(echo(s));
+            tokio::spawn(echo(s, health.clone()));
         }
     }
     #[cfg(unix)]
@@ -98,7 +117,7 @@ async fn serve(listen: &str) -> std::io::Result<()> {
         eprintln!("echo-engine: listening");
         loop {
             let (s, _) = l.accept().await?;
-            tokio::spawn(echo(s));
+            tokio::spawn(echo(s, health.clone()));
         }
     }
     Err(std::io::Error::other(format!("cannot listen on {listen}")))

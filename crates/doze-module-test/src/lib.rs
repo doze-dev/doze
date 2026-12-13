@@ -5,6 +5,7 @@ pub mod accept;
 pub mod boot;
 mod grant;
 pub mod hcl;
+pub mod health;
 pub mod oracle;
 pub mod run;
 pub mod sandbox;

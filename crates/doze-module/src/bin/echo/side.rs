@@ -91,5 +91,6 @@ pub(crate) fn process(
         hooks: vec![],
         stop: Some(StopHow::Terminate),
         stop_grace_ms: None,
+        notify: false,
     }))
 }

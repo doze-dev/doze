@@ -77,6 +77,9 @@ pub struct Instance {
     pub idle_after: Option<Duration>,
     /// The last periodic health probe: `None` before the first, or with no probe.
     pub healthy: Option<bool>,
+    /// What its running processes say is wrong with it (protocol minor 6), worst first; empty when nothing is known to
+    /// be, and whenever no process runs. Not a state: nothing here decides a sleep, a wake or a restart.
+    pub conditions: Vec<doze_module_proto::msg::health::Condition>,
 }
 
 /// One reason a running instance is awake (Go's `runtime.Holder`).

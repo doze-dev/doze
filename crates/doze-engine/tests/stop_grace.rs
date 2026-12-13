@@ -33,6 +33,7 @@ fn stubborn(name: &str, grace_ms: Option<u32>, stop: Option<StopHow>) -> Process
         hooks: vec![],
         stop,
         stop_grace_ms: grace_ms,
+        notify: false,
     }
 }
 

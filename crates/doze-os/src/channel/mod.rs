@@ -47,6 +47,27 @@ pub async fn spawn_module(
     Ok((child, Channel(ch)))
 }
 
+/// A channel set on a command that is not started yet: a process the caller spawns itself (a plan process with
+/// `notify`, which doze-os's [`crate::tree::Tree`] spawns). On Unix it is the process's stdin; on Windows a named pipe
+/// whose name is in its environment, and its stdin is null. The process takes its end with [`module_channel`].
+#[derive(Debug)]
+pub struct Pending(imp::Pending);
+
+/// Sets a new channel on `cmd`. The caller sets everything else about `cmd` but its stdin, spawns it, then calls
+/// [`Pending::connect`] with its pid.
+pub fn attach(cmd: &mut tokio::process::Command) -> io::Result<Pending> {
+    imp::attach(cmd).map(Pending)
+}
+
+impl Pending {
+    /// The channel, once the process `pid` has taken its end. On Unix that is at once; on Windows this waits, with no
+    /// timer, until the process opens the pipe, so a process that never does leaves it waiting: the caller drops the
+    /// future when the process ends. A process that is not `pid` is refused.
+    pub async fn connect(self, pid: u32) -> io::Result<Channel> {
+        imp::connect(self.0, pid).await.map(Channel)
+    }
+}
+
 /// Both ends of a channel inside this process: a module run in-process (tests, an embedded module). Handles can be
 /// passed across it as across a real one.
 pub async fn pair() -> io::Result<(Channel, Channel)> {

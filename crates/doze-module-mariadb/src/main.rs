@@ -218,6 +218,7 @@ impl Module for Mariadb {
                 // A clean shutdown flushes InnoDB's dirty pages and dumps its buffer-pool list: 30 s for it, not an
                 // app's 8.
                 stop_grace_ms: Some(30_000),
+                notify: false,
             }],
         })
     }

@@ -283,6 +283,7 @@ impl Module for Postgres {
                 // The shutdown checkpoint writes every dirty buffer: 30 s for it (SIGINT for 27 s, then SIGQUIT), not an
                 // app's 8. `pg_ctl stop -m fast` waits up to 60 s by default; a local cluster's checkpoint takes seconds.
                 stop_grace_ms: Some(30_000),
+                notify: false,
             }],
         })
     }

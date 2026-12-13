@@ -59,6 +59,13 @@ fn main() -> std::process::ExitCode {
   over the handed one. The host stops the labelled containers when the instance stops and removes them with its data, on
   the engine it handed only; containers on any other engine are the module's to manage. The echo module asks for one
   and puts it in its connection's `DOCKER_HOST` (`tests/echo.rs`).
+- **Health after ready** (protocol minor 6): the module's face sets `notify: true` on the process that knows what is
+  wrong (for most modules the same binary in serve mode), and that process calls `health::Reporter::from_doze()` once,
+  inside its tokio runtime, then `raise(Condition::bad(id, title).detail(..).fix(Fix::Restart))` and `clear(id)` as
+  things change. It keeps the set and sends the whole of it 250 ms after a change, with no timer while nothing
+  changes; with no channel (run by hand, an older host) every call does nothing. A condition never restarts or wakes
+  anything: doze shows it and offers its fix. The module test harness reads it as the core does
+  (`Booted::health().wait(..)`); the echo engine is the reporting fixture (`tests/harness.rs`, `tests/daemon_health.rs`).
 - **Handlers get a context, `Cx`**, holding the decoded spec, the instance, the call's cancel signal and id, and the
   module's log and progress. It owns the protocol call while the handler runs (protocol.md: a handler holding only the
   cancel signal dropped its responder). Calls are stateless (D2): the spec is decoded from the instance on every call.

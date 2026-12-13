@@ -35,6 +35,7 @@ doze-fetch = { path = "../doze-fetch" }
 # doze connect end to end (tests/cli_connect.rs): the CLI against this module's client.
 doze-cli = { path = "../doze-cli" }
 doze-projects = { path = "../doze-projects" }
+doze-journal = { path = "../doze-journal" }
 # migrate's restart path end to end (tests/migrate_restart.rs): a registry signed in the test.
 ed25519-dalek = { version = "3", default-features = false }
 base64ct = { version = "1", features = ["alloc"] }

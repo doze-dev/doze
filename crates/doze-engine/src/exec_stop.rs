@@ -209,6 +209,7 @@ mod tests {
             hooks: vec![],
             stop: None,
             stop_grace_ms: ms,
+            notify: false,
         }
     }
 

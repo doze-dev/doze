@@ -116,6 +116,7 @@ fn elsewhere(args: &[&str], ready: Ready) -> Plan {
             hooks: vec![],
             stop: None,
             stop_grace_ms: None,
+            notify: false,
         }],
     }
 }

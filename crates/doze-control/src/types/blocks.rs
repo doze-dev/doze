@@ -118,14 +118,18 @@ pub struct TreeNodeView {
     pub info: BTreeMap<String, String>,
 }
 
-/// A failing check, as the map and Needs you show it beside a crash (`InstanceView::checks`). Only `bad` checks are
-/// carried there; a `warn` stays in the module's console.
+/// Something wrong with a running instance, as the map, Needs you, the instance page and `doze doctor` show it
+/// (`InstanceView::checks`): a condition its process reported (module protocol minor 6), `bad` or `warn`. A console
+/// panel's checks stay in the console.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct CheckView {
-    /// What was checked.
+    /// Its stable id within the module (`partition_offline`); empty from a daemon before minor 6.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub id: String,
+    /// One line: what is wrong ("2 partitions are offline").
     pub name: String,
-    /// `bad`.
+    /// `bad` or `warn`.
     pub status: String,
     /// The result in plain words.
     #[serde(skip_serializing_if = "String::is_empty")]
@@ -133,6 +137,12 @@ pub struct CheckView {
     /// The id of the action that mends it.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub fix: String,
+    /// Restarting the instance mends it: offered, never done by itself.
+    #[serde(skip_serializing_if = "is_false")]
+    pub restart: bool,
+    /// A docs page about it.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub doc: String,
 }
 
 /// One past reading of a table panel, for its time charts (`ConsoleFrame::history`).

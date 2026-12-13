@@ -76,6 +76,36 @@ pub(super) async fn spawn_module(
     Ok((child, Channel::Server(server, want)))
 }
 
+/// The pipe whose name the command finds in its environment, not yet opened by it.
+#[derive(Debug)]
+pub(super) struct Pending(NamedPipeServer);
+
+pub(super) fn attach(cmd: &mut tokio::process::Command) -> io::Result<Pending> {
+    crate::winsock::init()?;
+    let name = pipe_name();
+    let server = ServerOptions::new()
+        .first_pipe_instance(true)
+        .reject_remote_clients(true)
+        .create(&name)?;
+    cmd.env(PIPE_ENV, &name).stdin(Stdio::null());
+    Ok(Pending(server))
+}
+
+pub(super) async fn connect(p: Pending, pid: u32) -> io::Result<Channel> {
+    let server = p.0;
+    server.connect().await?;
+    let mut got: u32 = 0;
+    // SAFETY: the handle is the live pipe `server` owns; `got` is a valid out-pointer for the duration of the call.
+    let ok = unsafe { GetNamedPipeClientProcessId(server.as_raw_handle() as HANDLE, &mut got) };
+    if ok == 0 || got != pid {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            format!("pipe client is pid {got}, not the process {pid}"),
+        ));
+    }
+    Ok(Channel::Server(server, pid))
+}
+
 pub(super) async fn pair() -> io::Result<(Channel, Channel)> {
     crate::winsock::init()?;
     let name = pipe_name();

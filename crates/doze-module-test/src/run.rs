@@ -14,6 +14,8 @@ use std::time::Duration;
 pub struct Started {
     unit: Unit,
     log: RunLog,
+    /// What its processes with `notify` reported, as the core reads it.
+    health: crate::health::Health,
 }
 
 /// How long a process that started but failed the boot is given to stop the way its module declared (a killed
@@ -27,10 +29,17 @@ pub async fn start(plan: &Plan, logs: &Path, limit: Duration) -> Result<Started,
     let unit = exec::start(plan, &log, limit, None)
         .await
         .map_err(|e| e.message)?;
-    Ok(Started { unit, log })
+    let mut unit = unit;
+    let health = crate::health::Health::read(unit.take_notify());
+    Ok(Started { unit, log, health })
 }
 
 impl Started {
+    /// What its processes with `notify` say is wrong now (see [`crate::health::Health`]).
+    pub fn health(&self) -> &crate::health::Health {
+        &self.health
+    }
+
     /// What the plan's processes printed so far (one log for the plan, as the core keeps it).
     pub fn log(&self, _process: &str) -> String {
         self.log.text()

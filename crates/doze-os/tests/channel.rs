@@ -78,3 +78,29 @@ async fn handles_arrive_with_the_frames_that_carry_them() {
         assert_eq!(got, token, "a handle crossed frames");
     }
 }
+
+/// A channel set on a command the caller spawns as a tree (a plan process with `notify`): the same bytes both ways,
+/// and the channel ends when the process does.
+#[tokio::test(flavor = "current_thread")]
+async fn a_channel_attached_to_a_tree_works_like_a_modules_and_ends_with_it() {
+    let mut cmd = helper("module");
+    let pending = channel::attach(&mut cmd).unwrap();
+    let mut tree = doze_os::tree::Tree::spawn(cmd).unwrap();
+    let pid = tree.pid().unwrap();
+    let (mut r, mut w) = tokio::time::timeout(Duration::from_secs(10), pending.connect(pid))
+        .await
+        .expect("the process took its end")
+        .unwrap()
+        .split();
+    let mut buf = Vec::new();
+    w.write_all(&frame(0, b"report")).await.unwrap();
+    assert_eq!(next_frame(&mut r, &mut buf).await, b"report");
+    tree.kill().unwrap();
+    let _ = tree.wait().await;
+    let mut chunk = [0u8; 16];
+    let n = tokio::time::timeout(Duration::from_secs(5), r.read(&mut chunk))
+        .await
+        .expect("the channel ended with the process")
+        .unwrap_or(0);
+    assert_eq!(n, 0);
+}

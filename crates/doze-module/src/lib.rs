@@ -10,6 +10,7 @@ pub mod containers;
 pub mod fetch;
 mod fields;
 pub mod forms;
+pub mod health;
 pub mod help;
 pub mod module;
 mod register;
