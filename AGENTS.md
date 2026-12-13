@@ -82,9 +82,9 @@ a Mac, `DOZE_SKIP_MAC=1 git push` bypasses it, and the nightly run is the first 
   `cargo clippy --workspace --exclude doze-app --all-targets -- -D warnings` on Linux too when you can, and never let
   a test assume the host's architecture, path separator or line endings.
 - No `.rs` file under `crates/`, `apps/` or `xtask/` passes 1000 lines (`cargo xtask lint-size`; it lists files over
-  700). A file holds one concept and is named for it, never split for its size: `more`, `extras`, `rest`, `other`,
-  `misc`, `*_more`, `*_rest`, `*_a`/`*_b` halves, `*_part<n>`, `*_second` and `r<n>`/`*_r<n>` fail the same lint;
-  merge a size split back, and split only at a concept boundary.
+  700). A file holds one concept and is named for it, never split for its size: `more`, `extras`, `other`, `misc`,
+  `*_more`, `*_rest`, `*_a`/`*_b` halves, `*_part<n>`, `*_second` and `r<n>`/`*_r<n>` fail the same lint (a bare
+  `rest`, a REST protocol, does not); merge a size split back, and split only at a concept boundary.
 - Production code does not panic: `unwrap`, `expect`, indexing, `panic!`, `todo!` and `dbg!` are denied by clippy
   outside tests, `unsafe` is forbidden, and functions stay under 70 lines (`Cargo.toml` lints, `clippy.toml`).
 - Weight is a feature. The line in `xtask/weight-limits.txt` moves only with a new entry in
