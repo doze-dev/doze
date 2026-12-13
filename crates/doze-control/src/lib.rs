@@ -11,6 +11,7 @@
 //! - [`Client`], [`Connection`], [`Stream`], [`Follow`]: a blocking client on a reader thread, frames delivered over
 //!   `async_channel`, and a subscription that reconnects with back-off.
 //! - [`conn`]: the transport behind a trait, so a Windows named pipe is a new dialer.
+//! - [`skew`]: whether a daemon runs an older doze than the one asking, from what it said in its hello ([`Build`]).
 //! - `fixture` (feature `test-support`): a daemon that serves scripted frames on a real socket.
 
 pub mod actions;
@@ -21,6 +22,7 @@ pub mod conn;
 mod duration;
 mod error;
 mod json;
+pub mod skew;
 pub mod time;
 pub mod types;
 
@@ -46,7 +48,7 @@ pub use types::console::{
     ConsoleRow, ConsoleSpec, ConsoleTab,
 };
 pub use types::frame::{
-    ActionView, ChangeView, EventFrame, Frame, Hello, LogFrame, ResourceView, Response,
+    ActionView, Build, ChangeView, EventFrame, Frame, Hello, LogFrame, ResourceView, Response,
     UncheckedView,
 };
 pub use types::instance::{ClientView, HolderView, InstanceView, ProcView, StatView, TaskView};

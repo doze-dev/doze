@@ -43,6 +43,45 @@ pub fn negotiate(ours: Version, theirs: Version, ours_is_host: bool) -> Result<V
     })
 }
 
+/// A version names a release: whole numbers between dots, an optional `v` first (`0.2`, `v1.4.0`). `dev`, a commit or
+/// an empty string is not one.
+pub fn released(v: &str) -> bool {
+    let v = v.strip_prefix('v').unwrap_or(v);
+    !v.is_empty()
+        && v.split('.')
+            .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// The one order of doze and module versions: a leading `v` is ignored, dotted segments compare as numbers where both
+/// are numbers and as text otherwise, and a missing segment counts as 0 (`0.3` is `0.3.0`; `0.10.0` is newer than
+/// `0.9.1`).
+pub fn compare(a: &str, b: &str) -> std::cmp::Ordering {
+    let (a, b) = (
+        a.strip_prefix('v').unwrap_or(a),
+        b.strip_prefix('v').unwrap_or(b),
+    );
+    let (mut x, mut y) = (a.split('.'), b.split('.'));
+    loop {
+        let (p, q) = match (x.next(), y.next()) {
+            (None, None) => return std::cmp::Ordering::Equal,
+            (p, q) => (p.unwrap_or("0"), q.unwrap_or("0")),
+        };
+        let o = match (p.parse::<u64>(), q.parse::<u64>()) {
+            (Ok(m), Ok(n)) => m.cmp(&n),
+            _ => p.cmp(q),
+        };
+        if o.is_ne() {
+            return o;
+        }
+    }
+}
+
+/// `a` is an older release than `b`; false unless both are releases (a development build is older than nothing, and
+/// nothing is older than it).
+pub fn older(a: &str, b: &str) -> bool {
+    released(a) && released(b) && compare(a, b).is_lt()
+}
+
 impl Version {
     /// Whether a feature introduced in minor `since` may be used under this agreed version.
     pub fn has(self, since: u16) -> bool {
@@ -71,6 +110,36 @@ mod tests {
         assert_eq!(
             negotiate(v(2, 4), v(3, 0), false).unwrap_err().advice,
             "update the module (doze modules upgrade)"
+        );
+    }
+}
+
+#[cfg(test)]
+mod release_tests {
+    use super::{compare, older, released};
+    use std::cmp::Ordering::{Equal, Greater, Less};
+
+    #[test]
+    fn releases_order_by_number_and_a_missing_part_is_zero() {
+        assert_eq!(compare("0.10.0", "0.9.9"), Greater);
+        assert_eq!(compare("v1.2", "1.2.0"), Equal);
+        assert_eq!(compare("2.0.0", "2.0.1"), Less);
+        assert_eq!(
+            compare("1.0.0-rc1", "1.0.0-rc2"),
+            Less,
+            "text where not a number"
+        );
+        assert!(
+            released("v0.3.0")
+                && released("0.2")
+                && !released("dev")
+                && !released("")
+                && !released("1..2")
+        );
+        assert!(older("v0.2.9", "0.3") && !older("0.3", "0.3.0") && !older("0.4", "0.3"));
+        assert!(
+            !older("dev", "0.3.0") && !older("0.1.0", "dev"),
+            "a dev build is never compared"
         );
     }
 }

@@ -303,3 +303,7 @@ pub(super) fn changed(
     let mtime = crate::facts::stamp(std::path::Path::new(&st.dir))?.0;
     doze_desk::overview::config_changed(mtime, st.loaded, now)
 }
+
+#[cfg(all(test, feature = "capture"))]
+#[path = "skew_tests.rs"]
+mod skew_tests;

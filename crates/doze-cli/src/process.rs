@@ -194,7 +194,7 @@ pub fn main(argv: Vec<OsString>) -> u8 {
             .skip(2)
             .map(|a| a.to_string_lossy().into_owned())
             .collect();
-        return match doze_daemon::entry::main(&args, crate::ctx::VERSION) {
+        return match doze_daemon::entry::main(&args, &crate::ctx::build()) {
             std::process::ExitCode::SUCCESS => 0,
             _ => 1,
         };

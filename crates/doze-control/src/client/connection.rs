@@ -6,7 +6,7 @@ use super::stream::{Pending, Stream};
 use super::wait::block_on;
 use crate::codec::{self, Decoder};
 use crate::conn::{Conn, Dialer};
-use crate::{Error, Frame, PROTO_VERSION, Request, Subscription};
+use crate::{Build, Error, Frame, PROTO_VERSION, Request, Subscription};
 use async_channel::{Receiver, Sender};
 use std::collections::HashMap;
 use std::io::{self, Write};
@@ -47,6 +47,8 @@ impl Drop for Handle {
 
 #[derive(Debug)]
 pub(crate) struct Shared {
+    /// The doze the daemon said it runs, in its hello.
+    daemon: Option<Build>,
     writer: Mutex<Box<dyn Conn>>,
     hangup: Box<dyn Conn>,
     next_id: AtomicU64,
@@ -106,14 +108,15 @@ impl Connection {
         if !hello.error.is_empty() {
             return Err(Error::Refused(hello.error));
         }
-        if hello.hello.map(|h| h.proto) != Some(PROTO_VERSION) {
+        let Some(greeting) = hello.hello.filter(|h| h.proto == PROTO_VERSION) else {
             return Err(Error::Protocol);
-        }
+        };
         conn.set_read_timeout(None)?;
         let reader = conn.try_clone_conn()?;
         let shared = Arc::new(Shared {
             hangup: conn.try_clone_conn()?,
             writer: Mutex::new(conn),
+            daemon: greeting.doze,
             next_id: AtomicU64::new(0),
             state: Mutex::new(State::default()),
         });
@@ -125,6 +128,12 @@ impl Connection {
             handle: Arc::new(Handle { shared }),
             timeout,
         })
+    }
+
+    /// The doze the daemon runs, as its hello said: compiled into it, so it is the code running, not the file on
+    /// disk. `None` from a daemon that predates the field.
+    pub fn daemon(&self) -> Option<&Build> {
+        self.handle.shared.daemon.as_ref()
     }
 
     pub(crate) fn shared(&self) -> &Shared {

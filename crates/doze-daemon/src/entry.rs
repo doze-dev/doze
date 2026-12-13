@@ -25,8 +25,9 @@ use std::sync::Arc;
 /// answer as one JSON line, serving nothing: `doze lint` with no daemon running.
 pub const LINT_ARG: &str = "--lint";
 
-/// Runs the daemon for `args` (what follows `__daemon`); its exit code.
-pub fn main(args: &[String], version: &str) -> ExitCode {
+/// Runs the daemon for `args` (what follows `__daemon`) as `build`, the doze it says it runs; its exit code.
+pub fn main(args: &[String], build: &doze_control::Build) -> ExitCode {
+    let version = build.version.as_str();
     let config = args
         .iter()
         .position(|a| a == "--config")
@@ -53,7 +54,7 @@ pub fn main(args: &[String], version: &str) -> ExitCode {
     }
     doze_engine::warnings::install();
     running::raise_open_files();
-    let ran = rt.block_on(run(&config, version));
+    let ran = rt.block_on(run(&config, build));
     // Dropping the runtime would wait for every blocking task to end; one stuck in the kernel (a read nothing will
     // answer) would keep a stopped daemon alive for ever. The engine has shut down by now: give stragglers a moment.
     rt.shutdown_timeout(std::time::Duration::from_secs(5));
@@ -219,6 +220,16 @@ fn eprintln_daemon(line: &str) {
 }
 
 /// Every app's own domains (`dev.acme.com`), for the routes record.
+/// What the status op says of the stack, and the doze this daemon says it runs in every hello.
+fn info_of(cfg: &doze_config::Config, build: &doze_control::Build) -> StackInfo {
+    StackInfo {
+        listen: cfg.listen.clone(),
+        dir: cfg.dir.clone(),
+        loaded: Some(std::time::SystemTime::now()),
+        build: build.clone(),
+    }
+}
+
 fn app_domains(cfg: &doze_config::Config) -> Vec<String> {
     cfg.instances
         .iter()
@@ -255,16 +266,16 @@ fn bound_labels(l: &mut Labels, b: Option<&doze_bind::BoundInstance>, zone: &Zon
     }
 }
 
-async fn run(config: &Path, version: &str) -> Result<(), String> {
+async fn run(config: &Path, build: &doze_control::Build) -> Result<(), String> {
     // The stop handlers first: once the socket or the pid file exists, a stop must be a graceful one, not the
     // default SIGTERM that ends the process mid-way (embed.rs on macOS: stopped by the signal, not after it).
     let mut stop = doze_os::signal::install().map_err(|e| format!("catching stop signals: {e}"))?;
     // Before the catalog starts a single module: a second daemon for this stack says so and nothing else runs.
-    let (run, _alone) = no_daemon_yet(config, version)?;
+    let (run, _alone) = no_daemon_yet(config, &build.version)?;
     #[cfg(debug_assertions)]
     slow_start::slow_start_for_tests().await;
     let catalog = Arc::new(catalog(config)?);
-    let mut assembled = assemble(config, version, catalog.clone(), BTreeMap::new()).await?;
+    let mut assembled = assemble(config, &build.version, catalog.clone(), BTreeMap::new()).await?;
     let front = Arc::new(assembled.open_front());
     let Assembled {
         cfg,
@@ -283,18 +294,14 @@ async fn run(config: &Path, version: &str) -> Result<(), String> {
     catalog.attach(&engine);
     // Loading took a while: one started meanwhile still wins.
     refuse_if_running(&run)?;
-    let info = StackInfo {
-        listen: cfg.listen.clone(),
-        dir: cfg.dir.clone(),
-        loaded: Some(std::time::SystemTime::now()),
-    };
+    let info = info_of(&cfg, build);
     // The idle reaper and the health prober (Go's `RunReaper`, `RunHealthProber`), and the module pool's own.
     let background = engine.background();
     let modules = tokio::spawn(running::reap_modules(catalog.clone()));
     let live = crate::live::Live::new(
         catalog.clone(),
         config,
-        version,
+        &build.version,
         BTreeMap::new(),
         front.clone(),
     );

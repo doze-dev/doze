@@ -138,3 +138,40 @@ async fn the_control_client_reads_status() {
     assert!(got.instances.is_empty());
     s.stop();
 }
+
+/// The daemon's hello says the doze compiled into it, which a client reads back as the field the "older doze" banner
+/// and `doze status` judge; a file replaced on disk later does not change it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_hello_says_the_doze_compiled_in() {
+    let dir = temp("build");
+    let e = Engine::builder("t", &dir).build().unwrap();
+    let sock = dir.join("run/doze.admin.sock");
+    let build = doze_control::Build {
+        version: "v0.2.0".into(),
+        protocol: 2,
+        commit: "abc123".into(),
+    };
+    let info = StackInfo {
+        build: build.clone(),
+        ..StackInfo::default()
+    };
+    let d = Daemon::at(e, BTreeMap::new(), info, sock.clone());
+    let s = match d.serve() {
+        Err(err) if err.kind() == std::io::ErrorKind::Unsupported => return,
+        s => s.unwrap(),
+    };
+    let mut c = Raw::open(&sock);
+    c.say(r#"{"hello":{"proto":2,"client":"cli"}}"#);
+    assert_eq!(
+        c.hear(),
+        r#"{"hello":{"proto":2,"doze":{"version":"v0.2.0","protocol":2,"commit":"abc123"}},"at":"0001-01-01T00:00:00Z"}"#
+    );
+    let said = tokio::task::spawn_blocking(move || {
+        let conn = doze_control::Client::socket(&sock).dial().unwrap();
+        conn.daemon().cloned()
+    })
+    .await
+    .unwrap();
+    assert_eq!(said, Some(build));
+    s.stop();
+}

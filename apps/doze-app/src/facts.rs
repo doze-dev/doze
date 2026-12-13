@@ -73,11 +73,10 @@ pub(crate) struct Facts {
     left: Option<(Instant, Vec<doze_desk::settings::Leftover>)>,
     left_asked: bool,
     left_wanted: bool,
-    /// Whether each daemon (by pid) runs an older doze than the app, and which checks are under way (0: the CLI's).
-    skews: HashMap<u32, skew::Found>,
-    skew_asked: HashSet<u32>,
+    /// Whether the stand-in `doze` is being asked what it is.
+    skew_asked: bool,
     /// Whether the `doze` the app runs is older than the app, once asked.
-    cli_skew: Option<skew::Found>,
+    cli_skew: Option<Option<doze_desk::skew::Skew>>,
 }
 
 /// The `doze` the app runs, from the command source (`doze_desk::settings::cli`): the app itself, which carries the
@@ -156,8 +155,7 @@ impl Facts {
             left: None,
             left_asked: false,
             left_wanted: false,
-            skews: HashMap::new(),
-            skew_asked: HashSet::new(),
+            skew_asked: false,
             cli_skew: None,
         }
     }

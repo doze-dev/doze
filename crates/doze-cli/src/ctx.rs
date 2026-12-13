@@ -254,6 +254,16 @@ pub fn shown_version() -> String {
     }
 }
 
+/// Which doze this is, as `doze --json version` and a stack's daemon (in its hello) say it: one value, so the app's
+/// and `doze status`'s "older doze" verdict compares like with like.
+pub fn build() -> doze_control::Build {
+    doze_control::Build {
+        version: VERSION.to_owned(),
+        protocol: doze_module_proto::version::CURRENT.major,
+        commit: COMMIT.unwrap_or_default().to_owned(),
+    }
+}
+
 /// The source commit this doze was built from: set by the release build (`DOZE_COMMIT`), `None` otherwise.
 pub const COMMIT: Option<&str> = match option_env!("DOZE_COMMIT") {
     Some(c) if !c.is_empty() => Some(c),

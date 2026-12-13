@@ -142,11 +142,15 @@ impl Worker {
         }
     }
 
-    /// Asks the daemon what the stack is, after each connect, on a short-lived connection of its own.
+    /// Asks the daemon what the stack is, and which doze it runs (its hello), after each connect, on a short-lived
+    /// connection of its own: a new daemon is a new connect, so this is the event the "older doze" banner follows.
     fn describe(&self) -> Parts {
         let client = self.client.clone().with_timeout(Some(SNAPSHOT_TIMEOUT));
-        match client.dial().and_then(|c| c.snapshot()) {
-            Ok(snap) => lock(&self.state).snapshot(&snap),
+        let said = client
+            .dial()
+            .and_then(|c| Ok((c.snapshot()?, c.daemon().cloned())));
+        match said {
+            Ok((snap, daemon)) => lock(&self.state).snapshot(&snap, daemon.as_ref()),
             Err(_) => Parts::NONE,
         }
     }

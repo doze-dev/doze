@@ -32,7 +32,11 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Status, _notices: &mut Not
         return watch::run(ctx, mode, &stack, a.graph);
     }
     let mut report = match stack.read()? {
-        Some(c) => Report::of(&stack::snapshot(&c)?, ctx.now),
+        Some(c) => {
+            let mut r = Report::of(&stack::snapshot(&c)?, ctx.now);
+            r.daemon = Some(c.daemon().cloned().unwrap_or_default());
+            r
+        }
         None => {
             let cfg = crate::config::shape_of(ctx, mode, &stack.project)?;
             let mut r = Report::declared(declared::views(&cfg), ctx.now);
@@ -66,6 +70,8 @@ pub struct Report {
     pub(crate) module_ports: Vec<String>,
     /// A line under the table about this machine (https:// for the names not set up), when there is one.
     pub(crate) hint: Option<String>,
+    /// The doze the daemon said it runs in its hello (an empty version: it predates saying it); `None` when stopped.
+    pub(crate) daemon: Option<doze_control::Build>,
 }
 
 impl Report {
@@ -77,6 +83,7 @@ impl Report {
             views: go_order(stack::declared(snap).cloned().collect()),
             module_ports: Vec::new(),
             hint: None,
+            daemon: None,
         }
     }
 
@@ -89,6 +96,7 @@ impl Report {
             views,
             module_ports: Vec::new(),
             hint: None,
+            daemon: None,
         }
     }
 
@@ -124,11 +132,23 @@ impl Report {
             out.push_str(&p.dim(&self.summary(" · connect to any endpoint to wake it")));
             out.push('\n');
         }
+        if let Some(sk) = self.skew() {
+            out.push_str(&p.warn(&sk.text));
+            out.push('\n');
+            out.push_str(&p.dim(&sk.detail));
+            out.push('\n');
+        }
         if let Some(h) = &self.hint {
             out.push_str(h);
             out.push('\n');
         }
         out
+    }
+
+    /// The daemon runs an older doze than this one: the same verdict, from the same field, as the app's banner.
+    pub(crate) fn skew(&self) -> Option<doze_control::skew::Skew> {
+        let said = self.daemon.as_ref()?;
+        doze_control::skew::daemon_skew(Some(said), &crate::ctx::build(), "this doze's")
     }
 
     /// "4 awake · 81M resident", and what follows it.
@@ -187,6 +207,7 @@ impl Report {
         Json {
             daemon: Daemon {
                 running: self.running,
+                skew: self.skew(),
             },
             services: self
                 .views
@@ -303,6 +324,9 @@ pub(crate) struct Json<'a> {
 #[derive(Debug, Serialize)]
 struct Daemon {
     running: bool,
+    /// Set when it runs an older doze than this one (its hello said which), with the fix.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    skew: Option<doze_control::skew::Skew>,
 }
 
 #[derive(Debug, Serialize)]

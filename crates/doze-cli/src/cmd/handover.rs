@@ -20,20 +20,7 @@ const ASK: Duration = Duration::from_secs(30);
 /// Why `exe` is not handed the stacks, or `None` when it runs and is this doze: `doze --json version` answers with
 /// the envelope and a version. An older doze cannot (the Go one exits with "unknown flag: --json").
 fn refused(exe: &Path) -> Option<String> {
-    let answer = std::process::Command::new(exe)
-        .args(["--json", "version"])
-        .stdin(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .output()
-        .ok()
-        .filter(|o| o.status.success())
-        .and_then(|o| serde_json::from_slice::<serde_json::Value>(&o.stdout).ok());
-    let this_doze = answer.is_some_and(|v| {
-        v.get("ok") == Some(&serde_json::Value::Bool(true))
-            && v.pointer("/data/version")
-                .is_some_and(serde_json::Value::is_string)
-    });
-    (!this_doze).then(|| {
+    doze_control::skew::ask(exe).is_none().then(|| {
         format!(
             "{} does not run as this doze (doze --json version did not answer; an older doze cannot); nothing was stopped",
             exe.display()

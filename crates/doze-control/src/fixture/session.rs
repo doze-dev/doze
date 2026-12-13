@@ -72,6 +72,7 @@ fn greet(state: &State, w: &Writer, reader: &mut LocalStream, dec: &mut Decoder)
             let hello = Hello {
                 proto: PROTO_VERSION,
                 client: String::new(),
+                doze: lock(&state.script).build.clone(),
             };
             let frame = Frame {
                 hello: Some(hello),

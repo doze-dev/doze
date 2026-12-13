@@ -13,7 +13,7 @@ use crate::outbox::{Out, gone, write_out};
 pub(crate) use crate::outbox::{Writer, send};
 use crate::{Daemon, Open, lock, topics, unary};
 use doze_control::codec::{self, CodecError, Decoder};
-use doze_control::{Frame, Hello, Op, PROTO_VERSION, Request, Response};
+use doze_control::{Build, Frame, Hello, Op, PROTO_VERSION, Request, Response};
 use doze_os::local_async::{ReadHalf, WriteHalf};
 use std::collections::BTreeMap;
 use std::io;
@@ -68,8 +68,8 @@ fn refusal(error: String) -> Frame {
     }
 }
 
-/// Reads the hello and answers it; `false` if the connection is refused or gone.
-async fn greet(w: &Writer, reader: &mut Reader) -> bool {
+/// Reads the hello and answers it with the doze this daemon runs; `false` if the connection is refused or gone.
+async fn greet(w: &Writer, reader: &mut Reader, build: &Build) -> bool {
     let first = match reader.next().await {
         Some(Ok(r)) => r,
         Some(Err(e)) => {
@@ -86,6 +86,7 @@ async fn greet(w: &Writer, reader: &mut Reader) -> bool {
             let hello = Hello {
                 proto: PROTO_VERSION,
                 client: String::new(),
+                doze: (!build.version.is_empty()).then(|| build.clone()),
             };
             let frame = Frame {
                 hello: Some(hello),
@@ -139,7 +140,7 @@ pub(crate) async fn serve(
         dec: Decoder::new(),
     };
     // A client says hello at once (doze-control's waits HELLO_TIMEOUT for the answer): one that does not is closed.
-    let greeted = tokio::time::timeout(limits.hello, greet(&tx, &mut reader))
+    let greeted = tokio::time::timeout(limits.hello, greet(&tx, &mut reader, &d.inner.info.build))
         .await
         .unwrap_or(false);
     if greeted {

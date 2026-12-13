@@ -83,7 +83,11 @@
 # `Peek`; the instances topic re-sent when the registry changes): +9,008 B on CI's x86_64 Linux build over main
 # `4ae652a3d` (10,401,864 to 10,410,872 B), no package added. On main after #356 (about 10,436,568 B) that is about
 # 10,445,600 B, so the line moves to 10,449,000 B (weight/2026-12-13-one-address.md).
-doze-cli 10449000 240 0
+# 2026-12-13, the stack daemon says its doze in its hello and the skew verdict is one (doze-control): +16,288 B on CI's
+# x86_64 Linux build over main `b8af294c5` (10,418,696 to 10,434,984 B), no package added. On main after #356 and #357
+# (CI: about 10,447,544 B) that is about 10,463,832 B, so the line moves to 10,466,000 B
+# (weight/2026-12-13-one-machine.md).
+doze-cli 10466000 240 0
 
 # doze-kafka and doze-aws: their lines and their history moved with them to doze-broker and doze-cloud (2026-12, the
 # repository split). The containers engine's, doze-containers, is in doze-containers.

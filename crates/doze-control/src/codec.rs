@@ -156,7 +156,8 @@ mod tests {
                 got.first().and_then(|f| f.hello.clone()),
                 Some(Hello {
                     proto: 2,
-                    client: String::new()
+                    client: String::new(),
+                    doze: None
                 })
             );
             assert_eq!(d.buffered(), 7);

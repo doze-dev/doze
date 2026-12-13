@@ -109,7 +109,7 @@ fn main() -> ExitCode {
             .skip(2)
             .map(|a| a.to_string_lossy().into_owned())
             .collect();
-        return doze_daemon::entry::main(&args, doze_cli::ctx::VERSION);
+        return doze_daemon::entry::main(&args, &doze_cli::ctx::build());
     }
     if let Some(code) = own::as_cli() {
         return ExitCode::from(code);
