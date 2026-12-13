@@ -101,8 +101,10 @@
 # 2026-12-13, one batch line for the one-owner work fused into one PR (owner: "fuse all the PRs into one"; the notes keep
 # each part apart): one-machine-watch, one-start, one-ports, one-fold, tui-keys and one-flakes. On main after #363 (CI
 # about 10,499,496 B) their measured rises sum to about +22,300 B, so the line moves to 10,527,000 B. Each PR's own
-# rise and its reason are in its note, docs/port/weight/2026-12-13-<branch>.md.
-doze-cli 10527000 240 0
+# rise and its reason are in its note, docs/port/weight/2026-12-13-<branch>.md. CI measured the fused PR (#366) whole at
+# 10,538,584 B (+39,088 B; one-fold and tui-keys had no note), so the line moves to 10,545,000 B
+# (weight/2026-12-13-one-owner-rest.md).
+doze-cli 10545000 240 0
 
 # doze-kafka and doze-aws: their lines and their history moved with them to doze-broker and doze-cloud (2026-12, the
 # repository split). The containers engine's, doze-containers, is in doze-containers.
