@@ -11,7 +11,7 @@ use doze_containers_proto::control::{ContainerPhase, ContainerView, EngineView, 
 use doze_display::Tone;
 
 /// Why a container is in its state, or what changes it: `sleeps in 4:12`, `2 connections`, `wakes on a
-/// connection`, `frozen · wakes at once`, `a connection is waiting`, `woken by a connection · 702 ms` (for
+/// connection`, `listens on loopback only`, `frozen · wakes at once`, `a connection is waiting`, `woken by a connection · 702 ms` (for
 /// [`wake::JUST_WOKE_MS`] after it), `cannot wake: the engine is down`, `by docker stop`, `exit code 1`. Nothing
 /// when there is nothing true to say. A countdown is said only from the engine's own `idle_since_ms`; without it
 /// the rule is said (`sleeps after 5m idle`), and a connection count only when the engine counts them.
@@ -56,6 +56,9 @@ fn just_woke(c: &ContainerView, now_ms: u64) -> Option<String> {
 fn awake_reason(c: &ContainerView, now_ms: u64) -> Option<String> {
     if let Some(n) = c.connections.filter(|n| *n > 0) {
         return Some(count(n as usize, "connection", "connections"));
+    }
+    if crate::loopback::alone(c) {
+        return Some(crate::loopback::REASON.to_owned());
     }
     let Sleep::After(secs) = c.sleep else {
         return None;

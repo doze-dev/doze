@@ -17,6 +17,8 @@
 //!   and legend.
 //! - [`logs`]: a container's log in the live view: its first line, its keys, and output made safe to draw.
 //! - [`shell`]: a shell opened in a container from the live view: the wait named, how to leave.
+//! - [`loopback`]: a server on a container's loopback alone, and the switch that starts a well-known one on every
+//!   address.
 //! - [`who`]: who asked, who stopped a container, what a wake is for, why the engine slept early.
 //! - [`why`]: why a container stopped (its cause, the log line that shows it, the fix to copy), read from its
 //!   last log lines by [`why_read`].
@@ -50,6 +52,7 @@ mod invocation;
 pub mod list;
 pub mod listening;
 pub mod logs;
+pub mod loopback;
 pub mod machine;
 pub mod matrix;
 pub mod names;

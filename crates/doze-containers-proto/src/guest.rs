@@ -8,7 +8,7 @@ use doze_runspec::net::{DnsView, Interface, Policy, Route};
 
 pub use crate::guest_dial::{DIAL_CONNECTED, PortDial};
 pub use crate::guest_host::{EnginePort, Raised, ShareListing, ShareSpec};
-pub use crate::guest_listen::{LISTENING_FEATURE, LISTENING_MOST};
+pub use crate::guest_listen::{LISTENERS_FEATURE, LISTENING_FEATURE, LISTENING_MOST, Listeners};
 pub use crate::guest_net::{NetworkListing, NetworkSpec, UplinkInfo};
 pub use crate::guest_ops::{Change, ChangeKind, LayerSource, PathStat, ProcessInfo};
 pub use crate::guest_replies::{
@@ -310,6 +310,14 @@ pub enum Op {
     /// one of its interfaces', not those on its loopback alone, lowest first, at most [`LISTENING_MOST`]. Answers
     /// [`Answer::Listening`]; asked only of an agent with [`LISTENING_FEATURE`].
     Listening {
+        /// The container.
+        container: String,
+    },
+    /// A running container's listening TCP ports, from its own network namespace, split by who reaches them:
+    /// those on every address or one of its interfaces', and those on its loopback alone (a dev server on
+    /// 127.0.0.1), each lowest first, at most [`LISTENING_MOST`]. Answers [`Answer::Listeners`]; asked only of an
+    /// agent with [`LISTENERS_FEATURE`].
+    Listeners {
         /// The container.
         container: String,
     },

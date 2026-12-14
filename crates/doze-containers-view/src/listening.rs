@@ -9,9 +9,15 @@
 //! published with a fixed host port. Otherwise it is said plainly that nothing on this machine reaches it, and what
 //! would. Nothing here offers to publish a port: the engine has no operation that publishes one on a running
 //! container. An engine that does not send the list (an older one) shows nothing.
+//!
+//! A port it listens on its loopback alone (`ContainerView::loopback_only`) is listed too, saying that only the
+//! container reaches it and how the server is started on every address ([`crate::loopback`]): "Listening on 5173
+//! inside the container only (127.0.0.1): nothing outside it reaches this. Start the server on 0.0.0.0 (for Vite,
+//! --host)."
 
 use crate::address::{self, FRONT_DOOR};
 use crate::container;
+use crate::loopback;
 use crate::names;
 use crate::page::Fact;
 use doze_containers_proto::control::{ContainerPhase, ContainerView};
@@ -35,13 +41,16 @@ pub struct Listen {
     pub at: Option<String>,
     /// Said when nothing reaches it: why, and what would.
     pub why_not: Option<String>,
+    /// It listens on the container's loopback alone.
+    pub loopback: bool,
 }
 
 impl Listen {
     /// The sentence: `Listening on 3000 — reach it at api.blog.containers.doze:3000`.
     #[must_use]
     pub fn line(&self) -> String {
-        format!("Listening on {} — {}", self.port, self.said())
+        let dash = if self.loopback { "" } else { " —" };
+        format!("Listening on {}{dash} {}", self.port, self.said())
     }
 
     /// What follows the port: `reach it at …`, or why nothing does.
@@ -67,19 +76,32 @@ pub fn of(c: &ContainerView, fronted: bool) -> Option<Vec<Listen>> {
             | ContainerPhase::Asleep
     );
     let ports = c.listening.as_ref().filter(|_| up)?;
-    Some(
-        ports
-            .iter()
-            .map(|p| {
-                let at = reached_at(c, *p, fronted);
-                Listen {
-                    port: *p,
-                    why_not: at.is_none().then(|| why_not(c, *p, fronted)),
-                    at,
-                }
-            })
-            .collect(),
-    )
+    let mut out: Vec<Listen> = ports
+        .iter()
+        .map(|p| {
+            let at = reached_at(c, *p, fronted);
+            Listen {
+                port: *p,
+                why_not: at.is_none().then(|| why_not(c, *p, fronted)),
+                at,
+                loopback: false,
+            }
+        })
+        .collect();
+    let alone = c
+        .loopback_only
+        .iter()
+        .flatten()
+        .filter(|p| !ports.contains(p));
+    out.extend(alone.map(|p| Listen {
+        port: *p,
+        at: None,
+        why_not: Some(loopback::said(c, *p)),
+        loopback: true,
+    }));
+    out.sort_by_key(|l| l.port);
+    out.dedup_by_key(|l| l.port);
+    Some(out)
 }
 
 /// Where `port` is reached from this machine, if anywhere.
@@ -151,13 +173,13 @@ pub fn facts(c: &ContainerView, fronted: bool) -> Vec<Fact> {
         ""
     };
     if all.is_empty() {
-        return vec![row(
-            "no port",
-            format!(
-                "nothing listens on its interfaces (a server on 127.0.0.1 alone is not reached from outside){before}"
-            ),
-            None,
-        )];
+        // An engine that says what is on loopback has looked there too; an older one has not.
+        let note = if c.loopback_only.is_some() {
+            "nothing listens on it"
+        } else {
+            "nothing listens on its interfaces (a server on 127.0.0.1 alone is not reached from outside)"
+        };
+        return vec![row("no port", format!("{note}{before}"), None)];
     }
     let mut out: Vec<Fact> = all
         .iter()

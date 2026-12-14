@@ -256,3 +256,56 @@ fn the_page_says_its_listening_ports_under_reach_it_after_its_addresses() {
     assert_eq!(keys.first(), Some(&"Address"));
     assert_eq!(keys.last(), Some(&KEY));
 }
+
+#[test]
+fn a_port_on_loopback_alone_is_listed_in_order_saying_only_the_container_reaches_it() {
+    let mut c = api(ContainerPhase::Running, Some(vec![8081]));
+    c.loopback_only = Some(vec![5173]);
+    assert_eq!(
+        said(&c, true),
+        [
+            "Listening on 5173 inside the container only (127.0.0.1): nothing outside it reaches this. \
+             Start the server on 0.0.0.0 (for Vite, --host).",
+            "Listening on 8081 — reach it at api.blog.containers.doze:8081",
+        ]
+    );
+    let rows = facts(&c, true);
+    assert_eq!((rows[0].v.as_str(), rows[0].copy.as_str()), ("5173", ""));
+    assert!(
+        rows[0]
+            .note
+            .starts_with("inside the container only (127.0.0.1)")
+    );
+}
+
+#[test]
+fn a_port_in_both_lists_is_said_once_as_reached() {
+    let mut c = api(ContainerPhase::Running, Some(vec![8081]));
+    c.loopback_only = Some(vec![8081]);
+    assert_eq!(
+        said(&c, true),
+        ["Listening on 8081 — reach it at api.blog.containers.doze:8081"]
+    );
+}
+
+#[test]
+fn an_engine_that_looked_at_loopback_says_plainly_when_nothing_listens() {
+    let mut c = api(ContainerPhase::Running, Some(Vec::new()));
+    c.loopback_only = Some(Vec::new());
+    let rows = facts(&c, true);
+    assert_eq!(
+        (rows.len(), rows[0].note.as_str()),
+        (1, "nothing listens on it")
+    );
+    // Its loopback list is the one from before it slept, as the other is.
+    c.phase = ContainerPhase::Asleep;
+    c.loopback_only = Some(vec![5173]);
+    assert!(
+        facts(&c, true)[0]
+            .note
+            .ends_with("(for Vite, --host). · before it slept")
+    );
+    // Not said once it has ended.
+    c.phase = ContainerPhase::Exited;
+    assert!(facts(&c, true).is_empty());
+}
