@@ -39,6 +39,19 @@ pub fn stack_remove(e: &EngineState, name: &str) -> Option<Dialog> {
     })
 }
 
+/// The Undo bar's words while a remove waits: `Removing happy_kare. Its volumes and image stay.`; for a Compose
+/// project, its name and that Compose makes them again at its next up.
+#[must_use]
+pub fn removing(names: &[String], project: Option<&str>) -> String {
+    match project {
+        Some(p) => format!(
+            "Removing the project {p}: {}. Their volumes and images stay; Compose makes them again at its next up.",
+            crate::overview::and_list(names)
+        ),
+        None => format!("Removing {}. Its volumes and image stay.", names.join(", ")),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used, clippy::indexing_slicing)]

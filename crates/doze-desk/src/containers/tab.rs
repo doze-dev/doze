@@ -75,12 +75,17 @@ pub fn side(e: &EngineState) -> Vec<SideItem> {
 /// One group of the list.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ListGroup {
+    /// Which group it is, as the list keeps it folded or not: `compose/blog`, `stack/market`, `own`.
+    pub key: String,
     /// `blog`, `market`, `On their own`.
     pub title: String,
     /// `compose · ~/code/blog`, `a stack · also on its own tab`.
     pub sub: String,
     /// Its containers, as the stack List view's rows.
     pub rows: Vec<Row>,
+    /// A Compose project's count and its buttons (`super::project`); none for a stack, whose tab owns it, or for
+    /// the containers on their own.
+    pub project: Option<super::project::Project>,
 }
 
 /// The Containers page.
@@ -147,6 +152,11 @@ pub fn containers(e: &EngineState, all: bool, now_ms: u64) -> ListPage {
         groups: groups
             .iter()
             .map(|g| ListGroup {
+                key: super::project::key(&g.kind),
+                project: match &g.kind {
+                    container::GroupKind::Compose(name) => super::project::of(e, name),
+                    _ => None,
+                },
                 title: g.title.clone(),
                 sub: g.sub.clone(),
                 rows: g
@@ -274,6 +284,8 @@ pub struct ContainerPage {
     pub vitals: Vec<Kv>,
     /// What it was asked to be: command, environment, mounts, networks, restart (doze-containers-view's details).
     pub details: doze_containers_view::details::Details,
+    /// What the person asked of it that the engine has not shown done (`super::pending`): its button says so.
+    pub busy: Option<crate::act::Busy>,
 }
 
 fn kvs(facts: &[page::Fact]) -> Vec<Kv> {
@@ -322,6 +334,7 @@ pub fn container_page(e: &EngineState, name: &str, now_ms: u64) -> Option<Contai
         sleep: kvs(&p.sleep),
         vitals: kvs(&p.vitals),
         details: doze_containers_view::details::details(c, doze_display::home().as_deref()),
+        busy: None,
         page: p,
     })
 }

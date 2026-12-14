@@ -215,3 +215,60 @@ fn the_door_keys_open_each_door_and_the_containers_door_keeps_its_own_keys(
 /// A container's Shell tab.
 #[path = "ct_shell_tests.rs"]
 mod shell_tab;
+
+/// A Compose project's head: Stop all presses its members at once (rows and buttons say `stopping…` before the
+/// engine answers), a second press asks nothing more, and the refusal of a missing engine clears them; the group
+/// folds to its head and opens again; Remove project takes every member behind one Undo bar.
+#[gpui::test]
+fn a_projects_head_acts_on_the_project_and_folds(cx: &mut TestAppContext) {
+    use doze_desk::act::Busy;
+    use doze_desk::containers::project::ProjectAct;
+    let (_src, root, vcx) = window_with(cx, "market", Some("day"));
+    vcx.update(|window, cx| root.update(cx, |r, cx| r.go(Screen::Containers, window, cx)));
+    let c = tab(&root, vcx);
+    let blog = |vcx: &mut VisualTestContext| {
+        vcx.update(|_, cx| match &c.read(cx).shown {
+            Shown::List(p) => p.groups.iter().find(|g| g.key == "compose/blog").cloned(),
+            _ => None,
+        })
+    };
+    let g = blog(vcx).unwrap();
+    let p = g.project.clone().unwrap();
+    assert_eq!(p.awake, "2 of 3 awake");
+    assert_eq!(p.doing(), None);
+    vcx.update(|_, cx| c.update(cx, |v, cx| v.project_act("blog", ProjectAct::StopAll, cx)));
+    let g = blog(vcx).unwrap();
+    assert_eq!(g.project.unwrap().doing(), Some("Stopping…"));
+    assert!(g.rows.iter().all(|r| r.doing == "stopping…"));
+    let before = vcx.update(|_, cx| c.read(cx).acts.clone());
+    vcx.update(|_, cx| c.update(cx, |v, cx| v.project_act("blog", ProjectAct::StopAll, cx)));
+    vcx.update(|_, cx| {
+        c.update(cx, |v, cx| {
+            v.ask(doze_desk::containers::Ask::Stop, "blog-web-1", false, cx)
+        })
+    });
+    assert_eq!(
+        vcx.update(|_, cx| c.read(cx).acts.clone()),
+        before,
+        "pressed again: nothing more"
+    );
+    vcx.run_until_parked();
+    let acts = vcx.update(|_, cx| c.read(cx).acts.clone());
+    assert_eq!(
+        acts.busy("blog-web-1"),
+        None::<Busy>,
+        "the refusal clears it"
+    );
+    assert_eq!(acts.group("compose/blog"), None);
+    vcx.update(|_, cx| c.update(cx, |v, cx| v.flip_fold("compose/blog", cx)));
+    assert!(vcx.update(|_, cx| c.read(cx).folded.contains("compose/blog")));
+    vcx.update(|_, cx| c.update(cx, |v, cx| v.flip_fold("compose/blog", cx)));
+    assert!(vcx.update(|_, cx| c.read(cx).folded.is_empty() && c.read(cx).fold_floor.is_none()));
+    vcx.update(|_, cx| c.update(cx, |v, cx| v.remove_project(&p, cx)));
+    vcx.run_until_parked();
+    assert!(blog(vcx).is_none(), "every member leaves while Undo shows");
+    let pending = vcx.update(|_, cx| c.read(cx).pending.clone()).unwrap();
+    assert_eq!(pending.1.len(), 3);
+    assert_eq!(pending.2.as_deref(), Some("blog"));
+    vcx.update(|_, cx| c.update(cx, |v, cx| v.undo(cx)));
+}

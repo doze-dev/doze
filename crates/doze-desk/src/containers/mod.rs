@@ -25,6 +25,8 @@ pub mod moves;
 mod needs;
 pub mod order;
 pub mod palette;
+pub mod pending;
+pub mod project;
 pub mod remove;
 pub mod sheets;
 pub mod shell;

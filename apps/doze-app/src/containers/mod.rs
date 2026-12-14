@@ -19,6 +19,8 @@ mod logs;
 mod overview;
 mod page;
 mod parts;
+mod pending;
+mod project;
 pub(crate) mod routed;
 pub(crate) mod row_menu;
 mod shelf;
@@ -41,6 +43,9 @@ use gpui::{
 
 use crate::actions::{Back, CloseOverlay, SleepIt};
 use crate::theme::tokens;
+
+/// The page's padding above and below what it shows (and so what the list's fold floor leaves out).
+pub(super) const BODY_PAD_Y: f32 = 24.;
 
 /// What the tab asks of the window.
 #[derive(Debug, Clone)]
@@ -129,8 +134,18 @@ pub(crate) struct ContainersView {
     pub(crate) log: Option<(String, Result<Vec<String>, String>)>,
     /// The last lines read of each container that stopped, for why it did (`why`).
     pub(crate) tails: doze_desk::containers::why::Tails,
-    /// Containers to remove once the Undo bar has gone, and which round of it this is.
-    pub(crate) pending: Option<(u64, Vec<String>)>,
+    /// Containers to remove once the Undo bar has gone, which round of it this is, and the Compose project they
+    /// are when Remove project asked.
+    pub(crate) pending: Option<(u64, Vec<String>, Option<String>)>,
+    /// What the person asked of a container or a project that the engine has not shown done (its button and row
+    /// say `stopping…` meanwhile): kept beside the engine's fold, never in it.
+    pub(crate) acts: doze_desk::containers::pending::Pending,
+    /// The groups folded to their heads, by key; and while one is, the least height the list keeps so that folding
+    /// near its end does not pull the head from under the pointer.
+    pub(crate) folded: std::collections::BTreeSet<String>,
+    pub(crate) fold_floor: Option<f32>,
+    /// The page's scroll, read when a group folds.
+    pub(crate) scroll: gpui::ScrollHandle,
     /// The Logs tab's find box (made when the tab first shows), its level filter and its lines.
     pub(crate) logs: logs::LogPane,
     /// The Files tab: whose files, the folder shown, the file picked.
@@ -180,6 +195,10 @@ impl ContainersView {
             log: None,
             tails: Default::default(),
             pending: None,
+            acts: Default::default(),
+            folded: Default::default(),
+            fold_floor: None,
+            scroll: gpui::ScrollHandle::new(),
             logs: logs::LogPane::default(),
             files: files::FilesPane::default(),
             shell: shell::ShellPane::default(),
@@ -201,8 +220,9 @@ impl ContainersView {
     fn model(&self) -> Shown {
         let (e, now) = (&self.state, self.hub.now_ms());
         if let Some(name) = &self.open
-            && let Some(p) = words::container_page(e, name, now)
+            && let Some(mut p) = words::container_page(e, name, now)
         {
+            self.acts.mark_page(&mut p);
             return Shown::Page(Box::new(p));
         }
         match self.pane {
@@ -216,6 +236,7 @@ impl ContainersView {
                 }
                 p.groups.retain(|g| !g.rows.is_empty());
                 doze_desk::containers::why::mark(&mut p, e, &self.tails);
+                self.acts.mark(&mut p);
                 Shown::List(doze_desk::containers::filter::filtered(&p, &self.query))
             }
             Pane::Images => Shown::Images(words::images(e, now, self.cleaning)),
@@ -231,6 +252,7 @@ impl ContainersView {
     pub(crate) fn refresh(&mut self, cx: &mut Context<Self>) {
         let state = self.hub.engine();
         why::watch(self, &state, cx);
+        self.settle(&state, cx);
         let side = words::side(&state);
         let changed = state != self.state;
         self.state = state;
@@ -265,6 +287,7 @@ impl ContainersView {
     /// Shows `pane` (and closes a container's page).
     pub(crate) fn show(&mut self, pane: Pane, cx: &mut Context<Self>) {
         self.pane = pane;
+        self.fold_floor = None;
         self.open = None;
         self.refresh(cx);
         self.fetch(cx);
@@ -322,6 +345,19 @@ impl ContainersView {
     }
 }
 
+impl ContainersView {
+    /// On a container's page: whether it offers Sleep now and Turn on, for the keys under it.
+    fn paged(&self) -> Option<(bool, bool)> {
+        match &self.shown {
+            Shown::Page(p) if self.open.is_some() => Some((
+                p.page.verbs.contains(&Verb::Sleep),
+                p.page.verbs.contains(&Verb::TurnOn),
+            )),
+            _ => None,
+        }
+    }
+}
+
 impl Render for ContainersView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // On Logs, Files and Shell only the tab's card scrolls, never the page.
@@ -337,13 +373,7 @@ impl Render for ContainersView {
             && self.shell.session.shown(self.shell_room()).screen
             && self.shell.focus.is_some();
         self.wide = window.viewport_size().width >= px(list::WIDE);
-        let paged = match &self.shown {
-            Shown::Page(p) if self.open.is_some() => Some((
-                p.page.verbs.contains(&Verb::Sleep),
-                p.page.verbs.contains(&Verb::TurnOn),
-            )),
-            _ => None,
-        };
+        let paged = self.paged();
         if listing {
             self.ensure_filter(window, cx);
         }
@@ -380,13 +410,14 @@ impl Render for ContainersView {
                     .child(
                         div()
                             .id("containers-body")
+                            .track_scroll(&self.scroll)
                             .flex()
                             .flex_col()
                             .flex_1()
                             .min_h_0()
                             .when(!logs_tab, |d| d.overflow_y_scroll())
                             .px(px(32.))
-                            .py(px(24.))
+                            .py(px(BODY_PAD_Y))
                             .gap(px(14.))
                             .children(undo::bar(&t, self, cx))
                             .child(body),
