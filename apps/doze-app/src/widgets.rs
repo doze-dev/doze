@@ -155,18 +155,46 @@ pub(crate) fn switch(
     big: bool,
     disabled: bool,
 ) -> impl IntoElement {
-    let (width, height, knob, travel) = if big {
-        (44., 24., 18., 23.)
+    if big {
+        switch_drawn(t, id, (on, disabled), (44., 24., 18., 23.), 2.5)
     } else {
-        (34., 18., 12., 18.)
-    };
+        switch_drawn(t, id, (on, disabled), (34., 18., 12., 18.), 2.)
+    }
+}
+
+/// The same switch, the small one at `scale`: on a Map card, where the card's state dot was, at the card's zoom.
+pub(crate) fn switch_at(
+    t: &Tokens,
+    id: &str,
+    on: bool,
+    scale: f32,
+    disabled: bool,
+) -> impl IntoElement {
+    // The knob centred in the track inside its 1 px border, as the small one's is (2 px in at scale 1).
+    let k = scale;
+    let inset = 3. * k - 1.;
+    switch_drawn(
+        t,
+        id,
+        (on, disabled),
+        (34. * k, 18. * k, 12. * k, 19. * k - 1.),
+        inset,
+    )
+}
+
+fn switch_drawn(
+    t: &Tokens,
+    id: &str,
+    (on, disabled): (bool, bool),
+    (width, height, knob, travel): (f32, f32, f32, f32),
+    top: f32,
+) -> gpui::Div {
     let (bg, border, knob_bg) = if on {
         (t.on, t.on, t.on_knob)
     } else {
         (t.track, t.dim, t.dim)
     };
-    let (left, moving) = crate::motion::slide(id, if on { travel } else { 2. });
-    let top = if big { 2.5 } else { 2. };
+    let (left, moving) = crate::motion::slide(id, if on { travel } else { top.min(2.) });
     let sw = div()
         .relative()
         .flex_none()

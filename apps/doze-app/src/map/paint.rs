@@ -9,7 +9,10 @@
 //! | to [`DETAIL_ZOOM`] | polylines | polylines, faint |
 //! | above | every call at full strength (Go's look) | every call, half strength |
 //!
-//! At every level the focus card (selected, else hovered) has its own calls drawn on top in the accent.
+//! A call is drawn in the cards' frame colours ([`Ink`]), a touch thinner than the Go map's, with a small head; the
+//! focus card's (selected, else hovered or framed) are drawn again on top, stronger, at every level, while a selection
+//! steps the rest back (the owner, 2026-12-14: the arrows, in the accent, were bolder than the cards). A call into a
+//! card that is asleep is dashed, as the card's frame is, and turns solid as the card lifts awake.
 //!
 //! A map by named region (past sixty cards) draws its frames under everything; at rest its calls are on demand: those
 //! inside a region faint, those between regions as the regions' bundles below [`DETAIL_ZOOM`] (none up close), and
@@ -55,6 +58,55 @@ struct Scene {
     fades: super::fade::Fades,
     pl: f32,
     ph: f32,
+    /// A small map's framed card, its fades and how far they are.
+    framed: Option<CardId>,
+    framing: super::fade::Fades,
+    pf: f32,
+    /// Each card's wakefulness, 0 asleep to 1 up: the calls into it are dashed to solid.
+    wake: Rc<Vec<f32>>,
+}
+
+/// Each card's wakefulness: 0 asleep, 1 up, and in between as a card in view lifts (its 120 ms lift; at once with
+/// motion reduced).
+fn wake_of(m: &MapView, vis: &Visible) -> Rc<Vec<f32>> {
+    let mut w: Vec<f32> = m
+        .layout
+        .cards
+        .iter()
+        .map(|c| {
+            if super::cards::up(m.rows.get(&c.name)) {
+                1.0
+            } else {
+                0.0
+            }
+        })
+        .collect();
+    if m.moves && m.cam.zoom >= DETAIL_ZOOM {
+        for id in &vis.cards {
+            if let (Some(c), Some(x)) = (m.layout.card(*id), w.get_mut(id.ix())) {
+                *x = super::cards::lift_of(&c.name, m.rows.get(&c.name)).0;
+            }
+        }
+    }
+    Rc::new(w)
+}
+
+/// The calls' colours, from the cards' frames: at rest the frame a card takes under the pointer (`line2`); lit, a
+/// call of the card selected or under the pointer, `dim`; stepped back under a selection, the resting frame
+/// (`line`). The resting frame itself was the first proposal for the rest; on the page's ground it all but vanished
+/// (the shots in proof/views-polish-2026-12-14, `spec-line-*`), so each step is one up.
+pub(super) struct Ink {
+    pub(super) rest: Hsla,
+    pub(super) lit: Hsla,
+    pub(super) back: Hsla,
+}
+
+pub(super) fn ink(t: &Tokens) -> Ink {
+    Ink {
+        rest: t.line2,
+        lit: t.dim,
+        back: t.line,
+    }
 }
 
 /// Which cards a selection keeps lit: the card, its calls, callers and uses.
@@ -121,6 +173,10 @@ pub(crate) fn scene(
         fades: m.fades.clone(),
         pl: m.fades.lit(std::time::Instant::now()),
         ph: m.fades.hover(std::time::Instant::now()),
+        framed: m.framed,
+        framing: m.framing.clone(),
+        pf: m.framing.hover(std::time::Instant::now()),
+        wake: wake_of(m, vis),
     };
     canvas(
         |_, _, _| (),
@@ -245,21 +301,16 @@ impl Scene {
         if !self.quiet {
             self.across(o, window, lv, strength);
         }
-        // A dimmed call: `line2` itself on a small map (Go `.edge.dim`); quieter past sixty cards, where there are many.
+        let rest = self.rest(strength);
+        // A dimmed call, while a card is selected: under the rest, quieter still past sixty cards.
         let faded = if large {
-            alpha(self.t.line2, 0.6)
+            alpha(ink(&self.t).back, 0.6)
         } else {
-            self.t.line2
+            ink(&self.t).back
         };
         let from = self.fades.lit_from;
         if lv < DETAIL_ZOOM {
-            let of = |lit: Option<CardId>| {
-                if lit.is_some() {
-                    faded
-                } else {
-                    alpha(self.t.accent, strength * 0.8)
-                }
-            };
+            let of = |lit: Option<CardId>| if lit.is_some() { faded } else { rest };
             let c = blend(of(from), of(self.lit), self.pl);
             self.cache.chunks(&self.l, self.view, lv, &mut |p, at| {
                 window.paint_path(place(p, self.z / at, o), c)
@@ -271,71 +322,106 @@ impl Scene {
                 continue;
             };
             let of = |lit: Option<CardId>| match lit {
-                None => alpha(self.t.accent, strength),
-                Some(c) if edge.from == c || edge.to == c => self.t.accent,
+                None => rest,
+                Some(c) if edge.from == c || edge.to == c => ink(&self.t).lit,
                 Some(_) => faded,
             };
             // The Go map's `.edge { transition: stroke .2s }`: a line changes colour, it does not pop.
             let color = blend(of(from), of(self.lit), self.pl);
+            self.edge(o, window, (e, lv, self.lit.is_some()), color, edge.to);
+        }
+    }
+
+    /// A call at rest ([`Ink::rest`]), quieter where `strength` says (past sixty cards, around a neighbourhood's centre).
+    fn rest(&self, strength: f32) -> Hsla {
+        alpha(ink(&self.t).rest, (strength * 1.8).min(1.0))
+    }
+
+    /// One call up close in `color`: solid into a card that is up, dashed into one asleep, the one fading into the
+    /// other as the card lifts awake or settles asleep.
+    fn edge(
+        &self,
+        o: Point<Pixels>,
+        window: &mut Window,
+        (e, lv, dimmed): (usize, f32, bool),
+        color: Hsla,
+        to: CardId,
+    ) {
+        let k = self.wake.get(to.ix()).copied().unwrap_or(1.0);
+        for (dashed, share) in [(false, k), (true, 1.0 - k)] {
+            if share <= 0.01 {
+                continue;
+            }
+            let c = alpha(color, color.a * share.min(1.0));
             self.cache
-                .line(&self.l, e, lv, self.lit.is_some(), &mut |p, at| {
-                    window.paint_path(place(p, self.z / at, o), color)
+                .line(&self.l, e, (lv, dimmed, dashed), &mut |p, at| {
+                    window.paint_path(place(p, self.z / at, o), c)
                 });
         }
     }
 
     /// Every line asked for: the calls between regions too, one by one.
     fn across(&self, o: Point<Pixels>, window: &mut Window, lv: f32, strength: f32) {
+        let rest = self.rest(strength);
         let of = |lit: Option<CardId>| {
             if lit.is_some() {
-                alpha(self.t.line2, 0.6)
+                alpha(ink(&self.t).back, 0.6)
             } else {
-                alpha(self.t.accent, strength)
+                rest
             }
         };
         let color = blend(of(self.fades.lit_from), of(self.lit), self.pl);
         for &e in &self.vis.edges {
-            if self.l.edges.get(e).is_some_and(|x| x.across) {
-                self.cache
-                    .line(&self.l, e, lv, self.lit.is_some(), &mut |p, at| {
-                        window.paint_path(place(p, self.z / at, o), color)
-                    });
+            if let Some(x) = self.l.edges.get(e).filter(|x| x.across) {
+                self.edge(o, window, (e, lv, self.lit.is_some()), color, x.to);
             }
         }
     }
 
-    /// The focus card's own calls, on top of everything, at full strength: curves with heads at any zoom, built
-    /// fresh at the exact zoom (a card has a handful), Go's 1.6 wide (`.map .edge`, scaling with the map as Go's SVG
-    /// stroke does) and with a head that still shows far out.
+    /// The focus card's own calls, on top of everything, lit ([`Ink::lit`]): curves with heads at any zoom, built fresh at the
+    /// exact zoom (a card has a handful), [`CALL_WIDTH`] wide (scaling with the map as Go's SVG stroke does) and
+    /// with a head that still shows far out; dashed into a card that is asleep.
     ///
-    /// They fade: a selection's in over the dim's 200 ms (and the last selection's out), the pointer's card's in over
-    /// the hover's 120 ms as the last card's fade out.
+    /// They fade: a selection's in over the dim's 200 ms (and the last selection's out), the pointer's card's (or a
+    /// small map's framed card's) in over the hover's 120 ms as the last card's fade out.
     fn focus_lines(&self, o: Point<Pixels>, window: &mut Window) {
-        let mut draw = |c: CardId, a: f32| {
+        let lit = ink(&self.t).lit;
+        let draw = |c: CardId, a: f32, window: &mut Window| {
             if a < 0.01 {
                 return;
             }
             let z = self.z;
-            let width = CALL_WIDTH;
             let head = 1.0_f64.max(0.7 / f64::from(z));
             for edge in self.l.edges.iter().filter(|e| e.from == c || e.to == c) {
-                for p in build(&edge.path, z, width, head) {
-                    window.paint_path(place(&p, 1.0, o), alpha(self.t.accent, a));
+                let k = self.wake.get(edge.to.ix()).copied().unwrap_or(1.0);
+                for (dashed, share) in [(false, k), (true, 1.0 - k)] {
+                    if share * a < 0.01 {
+                        continue;
+                    }
+                    for p in build(&edge.path, z, CALL_WIDTH, (head, dashed)) {
+                        window.paint_path(place(&p, 1.0, o), alpha(lit, a * share));
+                    }
                 }
             }
         };
         if let Some(c) = self.lit {
-            draw(c, self.pl);
+            draw(c, self.pl, window);
         }
         if let Some(c) = self.fades.lit_from.filter(|f| Some(*f) != self.lit) {
-            draw(c, 1.0 - self.pl);
+            draw(c, 1.0 - self.pl, window);
         }
         if self.lit.is_none() {
             if let Some(h) = self.hover {
-                draw(h, self.ph);
+                draw(h, self.ph, window);
             }
             if let Some(h) = self.fades.hover_from.filter(|f| Some(*f) != self.hover) {
-                draw(h, 1.0 - self.ph);
+                draw(h, 1.0 - self.ph, window);
+            }
+            if let Some(f) = self.framed {
+                draw(f, self.pf, window);
+            }
+            if let Some(f) = self.framing.hover_from.filter(|f| Some(*f) != self.framed) {
+                draw(f, 1.0 - self.pf, window);
             }
         }
     }

@@ -16,17 +16,20 @@ use super::DETAIL_ZOOM;
 
 pub(crate) type GPath = gpui::Path;
 
-/// Tessellation a frame may spend on pieces it could draw scaled from another level.
-/// A call's line, map pixels wide (Go `.map .edge { stroke-width: 1.6 }`).
-pub(crate) const CALL_WIDTH: f32 = 1.6;
-/// A dimmed line's (Go `.map .edge.dim { stroke-width: 1.5 }`), while a card is selected.
-pub(crate) const DIM_WIDTH: f32 = 1.5;
+/// A call's line, map pixels wide: a touch under the Go map's 1.6, so a line reads quieter than a card's frame (the
+/// owner, 2026-12-14: the arrows were bolder than the cards).
+pub(crate) const CALL_WIDTH: f32 = 1.25;
+/// A dimmed line's, while a card is selected.
+pub(crate) const DIM_WIDTH: f32 = 1.15;
 
 /// The width every line is drawn at: a call's, or a dimmed line's while a card is selected (`dimmed`); it switches at
 /// once, as Go's does, only the colour eases.
 pub(crate) fn line_width(dimmed: bool) -> f32 {
     if dimmed { DIM_WIDTH } else { CALL_WIDTH }
 }
+/// A dashed line's dash and gap, map pixels: a call into a card that is asleep, as the card's own frame is dashed.
+const DASH: (f32, f32) = (4.0, 3.5);
+/// Tessellation a frame may spend on pieces it could draw scaled from another level.
 const BUDGET: Duration = Duration::from_millis(3);
 /// Lines per piece far out, cards per piece of blocks.
 const LINES: usize = 256;
@@ -43,8 +46,8 @@ pub(crate) struct Cache {
 
 #[derive(Default)]
 struct Inner {
-    /// Each line up close: the level and the stroke width it was built at, and its paths.
-    lines: HashMap<usize, (f32, f32, Vec<GPath>)>,
+    /// Each line up close, solid or dashed: the level and the stroke width it was built at, and its paths.
+    lines: HashMap<(usize, bool), (f32, f32, Vec<GPath>)>,
     chunks: Vec<Piece>,
     blocks: Vec<Piece>,
     bundles: Option<(f32, Vec<(usize, GPath)>)>,
@@ -223,32 +226,32 @@ impl Cache {
         .run(&mut inner.chunks, &build, &mut |p, _, at| f(p, at));
     }
 
-    /// Up close: one line, built at `lv` and as wide as a call or, `dimmed`, a dimmed line (or drawn from what it has, while the frame's
-    /// budget is spent).
+    /// Up close: one line, built at `lv` and as wide as a call or, `dimmed`, a dimmed line; `dashed` into a card
+    /// that is asleep (or drawn from what it has, while the frame's budget is spent).
     pub(crate) fn line(
         &self,
         l: &Layout,
         e: usize,
-        lv: f32,
-        dimmed: bool,
+        (lv, dimmed, dashed): (f32, bool, bool),
         f: &mut dyn FnMut(&GPath, f32),
     ) {
         let width = line_width(dimmed);
+        let key = (e, dashed);
         let mut inner = self.inner.borrow_mut();
         let stale = inner
             .lines
-            .get(&e)
+            .get(&key)
             .is_none_or(|b| b.0 != lv || b.1 != width);
-        let far = inner.lines.get(&e).is_none_or(|b| !near(b.0, lv));
+        let far = inner.lines.get(&key).is_none_or(|b| !near(b.0, lv));
         if stale && (far || self.fresh()) {
             let built = l
                 .edges
                 .get(e)
-                .map(|x| build(&x.path, lv, width, 1.0))
+                .map(|x| build(&x.path, lv, width, (1.0, dashed)))
                 .unwrap_or_default();
-            inner.lines.insert(e, (lv, width, built));
+            inner.lines.insert(key, (lv, width, built));
         }
-        if let Some((at, _, paths)) = inner.lines.get(&e) {
+        if let Some((at, _, paths)) = inner.lines.get(&key) {
             if *at != lv {
                 self.stale.set(true);
             }
@@ -277,9 +280,14 @@ impl Cache {
                 .flat_map(|(i, b)| {
                     // Screen pixels: 1.25 for one call up to 9.25 for the heaviest; the head grows with the line.
                     let w = 1.25 + widest * (b.count as f32 / heaviest).sqrt();
-                    build(&b.path, lv, w / lv, f64::from((0.45 + w / 10.0) / lv))
-                        .into_iter()
-                        .map(move |p| (i, p))
+                    build(
+                        &b.path,
+                        lv,
+                        w / lv,
+                        (f64::from((0.45 + w / 10.0) / lv), false),
+                    )
+                    .into_iter()
+                    .map(move |p| (i, p))
                 })
                 .collect();
             inner.bundles = Some((lv, built));
@@ -324,8 +332,13 @@ impl Cache {
 }
 
 /// A line at a level: the curve and its head up close (the stroke `width` map pixels wide, the head `head` times a
-/// call's), a polyline far out.
-pub(crate) fn build(path: &MapPath, lv: f32, width: f32, head: f64) -> Vec<GPath> {
+/// call's, dashed when `dashed`), a polyline far out.
+pub(crate) fn build(
+    path: &MapPath,
+    lv: f32,
+    width: f32,
+    (head, dashed): (f64, bool),
+) -> Vec<GPath> {
     let pt = |p: doze_map::Pt| point(px(p.x as f32 * lv), px(p.y as f32 * lv));
     let mut out = Vec::new();
     if lv < DETAIL_ZOOM && width <= CALL_WIDTH {
@@ -348,6 +361,9 @@ pub(crate) fn build(path: &MapPath, lv: f32, width: f32, head: f64) -> Vec<GPath
         ..Default::default()
     };
     let mut b = PathBuilder::stroke(px(w)).with_style(gpui::PathStyle::Stroke(opts));
+    if dashed {
+        b = b.dash_array(&[px(DASH.0 * lv), px(DASH.1 * lv)]);
+    }
     for s in &path.segs {
         match *s {
             Seg::Move(p) => b.move_to(pt(p)),
@@ -359,8 +375,9 @@ pub(crate) fn build(path: &MapPath, lv: f32, width: f32, head: f64) -> Vec<GPath
     }
     out.extend(b.build().ok());
     if let Some((end, dir)) = path.tip() {
+        // Smaller than the Go map's head (9.5 long, 8.4 wide), to go with the thinner line.
         let k = head;
-        let local = [(0.5 * k, -4.2 * k), (9.5 * k, 0.), (0.5 * k, 4.2 * k)];
+        let local = [(0.5 * k, -3.2 * k), (7.5 * k, 0.), (0.5 * k, 3.2 * k)];
         let pts: Vec<Point<Pixels>> = local
             .iter()
             .map(|(lx, ly)| {

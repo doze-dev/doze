@@ -304,6 +304,10 @@ fn map_stage(root: &mut Root, window: &mut gpui::Window, cx: &mut gpui::Context<
             }
         }
         m.hover = s.hover.as_deref().and_then(|n| m.card_named(n));
+        // On a small map the pointer frames a card rather than hovering it (`view.rs` `mouse_move`): so does the shot.
+        if m.small() {
+            m.framed = m.hover.take();
+        }
         if let Some(spec) = &s.map {
             m.stage(spec, window, cx);
         }

@@ -3,7 +3,10 @@
 //! close, the cards' names.
 
 use doze_map::{Card, CardId, Kind, Role};
-use gpui::{AnyElement, BoxShadow, IntoElement, SharedString, Styled, div, point, prelude::*, px};
+use gpui::{
+    AnyElement, BoxShadow, Context, IntoElement, MouseButton, SharedString, Styled, div, point,
+    prelude::*, px,
+};
 
 use super::MapView;
 use crate::instance::ui::state_mark;
@@ -72,9 +75,54 @@ fn badge(t: &Tokens, z: Z, text: String) -> gpui::Div {
         .child(SharedString::from(text))
 }
 
-/// The top row, as Go's `.top`: dot, name, then on an app's card its language and pin, and the memory at the right
-/// while it is awake (nothing otherwise: the mark already says the state). A band card has no language or pin.
-fn top_row(t: &Tokens, z: Z, c: &Card, r: Option<&Row>, node: bool) -> impl IntoElement {
+/// The scale of a card's switch against the List's: small, where the state dot was.
+const SWITCH_SCALE: f32 = 0.6;
+
+/// Under the pointer, a card's state dot becomes a tiny switch: the List's switch, at the card's zoom, doing what the
+/// List's does (`MapEvent::Toggle`). A press on it is not a press on the card: it neither selects it nor drags the map.
+pub(crate) fn card_switch(
+    t: &Tokens,
+    z: Z,
+    name: &str,
+    r: &Row,
+    cx: &mut Context<MapView>,
+) -> AnyElement {
+    let n = name.to_owned();
+    div()
+        .id(SharedString::from(format!("map-sw-{name}")))
+        .flex_none()
+        .flex()
+        .items_center()
+        .cursor_pointer()
+        .child(crate::widgets::switch_at(
+            t,
+            &format!("map/{name}"),
+            r.on,
+            SWITCH_SCALE * z.0,
+            false,
+        ))
+        .tooltip(crate::widgets::tip(doze_desk::overview::titles::flip(
+            r.on, false,
+        )))
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .on_click(cx.listener(move |_, _, _, cx| {
+            cx.stop_propagation();
+            cx.emit(super::MapEvent::Toggle(n.clone()));
+        }))
+        .probe(format!("map-sw-{name}"), if r.on { "on" } else { "off" })
+        .into_any_element()
+}
+
+/// The top row, as Go's `.top`: dot (or, under the pointer, the card's switch), name, then on an app's card its
+/// language and pin, and the memory at the right while it is awake (nothing otherwise: the mark already says the
+/// state). A band card has no language or pin.
+fn top_row(
+    t: &Tokens,
+    z: Z,
+    (c, r): (&Card, Option<&Row>),
+    node: bool,
+    sw: Option<AnyElement>,
+) -> impl IntoElement {
     let name = div()
         .min_w_0()
         .text_size(z.p(ty::MD))
@@ -85,7 +133,7 @@ fn top_row(t: &Tokens, z: Z, c: &Card, r: Option<&Row>, node: bool) -> impl Into
         .overflow_hidden()
         .text_ellipsis()
         .child(SharedString::from(c.name.clone()));
-    let dot = state_dot(t, z.p(8.), r);
+    let dot = sw.unwrap_or_else(|| state_dot(t, z.p(8.), r));
     let mut row = div()
         .flex()
         .items_center()
@@ -256,18 +304,27 @@ fn chips(t: &Tokens, z: Z, m: &MapView, c: &Card, mark: Mark) -> gpui::Div {
     row
 }
 
-/// The card's lift: a service that is up (awake, dozing, waking, crashing, a task running) lifts off the page, and one
-/// asleep, off, paused, failed or a task at rest lies flat, easing between them over 120 ms as it sleeps or wakes;
-/// under the accent ring when the card is hot.
-fn lifted(t: &Tokens, c: &Card, r: Option<&Row>, ring: Vec<BoxShadow>) -> (Vec<BoxShadow>, bool) {
+/// Whether a card's service is up (awake, dozing, waking, crashing, a task running): it lifts, and the calls into it
+/// are solid; else they are dashed, as its frame is.
+pub(crate) fn up(r: Option<&Row>) -> bool {
     use doze_display::Look;
-    let up = r.is_some_and(|r| {
+    r.is_some_and(|r| {
         matches!(
             r.look,
             Look::Awake | Look::Dozing | Look::Waking | Look::Crashing | Look::Running
         )
-    });
-    let (k, moving) = crate::motion::lift(&format!("card/{}", c.name), if up { 1. } else { 0. });
+    })
+}
+
+/// How lifted a card is, 0 flat to 1 up, easing over 120 ms as it sleeps or wakes (and whether it is moving).
+pub(crate) fn lift_of(name: &str, r: Option<&Row>) -> (f32, bool) {
+    crate::motion::lift(&format!("card/{name}"), if up(r) { 1. } else { 0. })
+}
+
+/// The card's lift: a service that is up lifts off the page, and one asleep, off, paused, failed or a task at rest
+/// lies flat, easing between them over 120 ms as it sleeps or wakes; under the accent ring when the card is hot.
+fn lifted(t: &Tokens, c: &Card, r: Option<&Row>, ring: Vec<BoxShadow>) -> (Vec<BoxShadow>, bool) {
+    let (k, moving) = lift_of(&c.name, r);
     let mut v = ring;
     v.extend(t.lift_at(k));
     (v, moving)
@@ -287,7 +344,13 @@ fn framed_border(t: &Tokens, m: &MapView, c: &Card, border: gpui::Hsla) -> (gpui
     crate::motion::colour(&format!("card/{}", c.name), to)
 }
 
-fn node_card(t: &Tokens, z: Z, m: &MapView, c: &Card, at: (f32, f32), mark: Mark) -> AnyElement {
+fn node_card(
+    t: &Tokens,
+    z: Z,
+    (m, c): (&MapView, &Card),
+    (at, mark): ((f32, f32), Mark),
+    sw: Option<AnyElement>,
+) -> AnyElement {
     let r = m.rows.get(&c.name);
     let task = c.kind == Kind::Task;
     let mut f = keyed(frame(t, z, c, at, if task { 8. } else { 11. }), m, c)
@@ -314,12 +377,18 @@ fn node_card(t: &Tokens, z: Z, m: &MapView, c: &Card, at: (f32, f32), mark: Mark
     let (shadow, lifting) = lifted(t, c, r, rung);
     f = f.shadow(shadow).child(crate::motion::tick(lifting));
     f.when(mark.opacity < 1.0, |d| d.opacity(mark.opacity))
-        .child(top_row(t, z, c, r, true))
+        .child(top_row(t, z, (c, r), true, sw))
         .child(chips(t, z, m, c, mark))
         .into_any_element()
 }
 
-fn shared_card(t: &Tokens, z: Z, m: &MapView, c: &Card, at: (f32, f32), mark: Mark) -> AnyElement {
+fn shared_card(
+    t: &Tokens,
+    z: Z,
+    (m, c): (&MapView, &Card),
+    (at, mark): ((f32, f32), Mark),
+    sw: Option<AnyElement>,
+) -> AnyElement {
     let r = m.rows.get(&c.name);
     let mut f = keyed(frame(t, z, c, at, 11.), m, c)
         .gap(z.p(3.))
@@ -377,10 +446,20 @@ fn shared_card(t: &Tokens, z: Z, m: &MapView, c: &Card, at: (f32, f32), mark: Ma
         used = used.child(SharedString::from(format!(" · {}", u.name)));
     }
     f.when(mark.opacity < 1.0, |d| d.opacity(mark.opacity))
-        .child(top_row(t, z, c, r, false))
+        .child(top_row(t, z, (c, r), false, sw))
         .child(line().child(SharedString::from(what)))
         .child(line().child(used))
         .into_any_element()
+}
+
+/// The card under the pointer (framed on a small map, hovered on a large one), if its service has a switch to flip.
+fn switched(m: &MapView, id: CardId) -> Option<&Row> {
+    let over = m.framed == Some(id) || m.hover == Some(id);
+    let c = m
+        .layout
+        .card(id)
+        .filter(|c| over && m.running && c.members <= 1)?;
+    m.rows.get(&c.name).filter(|r| r.flips)
 }
 
 /// The cards in view.
@@ -389,6 +468,7 @@ pub(crate) fn cards(
     m: &MapView,
     vis: &[CardId],
     on: Option<&[bool]>,
+    cx: &mut Context<MapView>,
 ) -> Vec<AnyElement> {
     let z = Z(m.cam.zoom);
     let now = std::time::Instant::now();
@@ -397,6 +477,7 @@ pub(crate) fn cards(
         .filter_map(|&id| {
             let c = m.layout.card(id)?;
             let at = m.cam.to_screen(c.rect.x, c.rect.y);
+            let sw = switched(m, id).map(|r| card_switch(t, z, &c.name, r, cx));
             let lit_here = on.map(|on| on.get(id.ix()).copied().unwrap_or(false));
             let sel = m.lit == Some(id);
             let mark = Mark {
@@ -417,16 +498,18 @@ pub(crate) fn cards(
                 shared_card(
                     t,
                     z,
-                    m,
-                    c,
-                    at,
-                    Mark {
-                        hot: if used { mark.hot.max(pl) } else { mark.hot },
-                        ..mark
-                    },
+                    (m, c),
+                    (
+                        at,
+                        Mark {
+                            hot: if used { mark.hot.max(pl) } else { mark.hot },
+                            ..mark
+                        },
+                    ),
+                    sw,
                 )
             } else {
-                node_card(t, z, m, c, at, mark)
+                node_card(t, z, (m, c), (at, mark), sw)
             })
         })
         .collect()

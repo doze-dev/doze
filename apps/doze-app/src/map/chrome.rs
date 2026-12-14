@@ -166,7 +166,8 @@ pub(crate) fn legend(t: &Tokens, m: &MapView, window_w: f32) -> Option<AnyElemen
                 .h(px(0.))
                 .mr(px(6.))
                 .border_t_2()
-                .border_color(t.accent),
+                // The calls' colour at rest (`paint::Ink`).
+                .border_color(t.line2),
         )
         .child("calls, from references in doze.hcl");
     let mut row = legend_row(t)

@@ -26,6 +26,10 @@ pub(crate) struct Row {
     pub(crate) pinned: bool,
     /// What its processes say is wrong at worst, while it runs: the Map card's mark beside its state.
     pub(crate) unwell: Option<words::Unwell>,
+    /// Its switch is on (`doze_display::switch_on`, as the List's is).
+    pub(crate) on: bool,
+    /// It has a switch to flip: not a task, not paused, not off in doze.hcl (the Map's card and detail).
+    pub(crate) flips: bool,
 }
 
 /// The vitals strip over the page.
@@ -102,6 +106,8 @@ pub(crate) fn page(v: &StackView, now: SystemTime) -> Page {
             awake: words::awake_now(i),
             pinned: i.keep_awake,
             unwell: words::unwell(i),
+            on: words::switch_on(i),
+            flips: !(i.disabled || i.paused || i.kind == Kind::Task),
         })
         .collect();
     let up = v

@@ -135,8 +135,11 @@ impl OverviewView {
         cx.subscribe(
             &map,
             |this: &mut OverviewView, _, ev: &crate::map::MapEvent, cx| {
-                if let crate::map::MapEvent::Select(name) = ev {
-                    this.map_selected(name.as_deref(), cx);
+                match ev {
+                    crate::map::MapEvent::Select(name) => this.map_selected(name.as_deref(), cx),
+                    // The card's switch: the List's switch's behaviour, nothing new in the daemon.
+                    crate::map::MapEvent::Toggle(name) => this.toggle_row(name, cx),
+                    crate::map::MapEvent::Open(_) => {}
                 }
             },
         )

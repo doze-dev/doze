@@ -62,6 +62,9 @@ pub(crate) const LABEL_ZOOM: f32 = 0.2;
 pub(crate) enum MapEvent {
     /// Open a card's instance: ⏎ on the selected card, or a double click.
     Open(String),
+    /// Wake or sleep a card's service: its switch (on the card under the pointer, or in its detail). The page does
+    /// it as the List's switch does.
+    Toggle(String),
     /// A card was selected: the page's selection follows.
     Select(Option<String>),
 }
@@ -88,6 +91,10 @@ pub(crate) struct MapView {
     pub(crate) region_hover: Option<usize>,
     /// The selection's and the pointer's fades in flight.
     pub(crate) fades: fade::Fades,
+    /// On a small map, the framed card's lines strengthening (its pointer fade, as [`MapView::fades`] has the hover's).
+    pub(crate) framing: fade::Fades,
+    /// Whether the app moves at all (reduced motion off): a call into a card that wakes fades from dashed to solid.
+    pub(crate) moves: bool,
     /// The layout's overview, made once per layout.
     pub(crate) overview: Rc<Overview>,
     pub(crate) rows: HashMap<String, Row>,
@@ -139,6 +146,8 @@ impl MapView {
             all_lines: false,
             list: None,
             fades: fade::Fades::default(),
+            framing: fade::Fades::default(),
+            moves: true,
             region_hover: None,
             rows: HashMap::new(),
             folds: HashMap::new(),
@@ -233,6 +242,8 @@ impl MapView {
         self.lit = lit.and_then(|n| self.layout.card_named(&n));
         self.hover = hover.and_then(|n| self.layout.card_named(&n));
         self.fades.shown(self.lit, self.hover);
+        self.framed = None;
+        self.framing.shown(None, None);
         self.restate();
     }
 

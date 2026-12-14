@@ -9,6 +9,9 @@ pub const LOCK: &str = "enabled = false in doze.hcl: only the file brings it bac
 /// The head's All logs button.
 pub const ALL_LOGS: &str = "Every service's logs, merged (L)";
 
+/// The head's doze.hcl link, beside All logs: the stack's setup as written.
+pub const SETUP: &str = "The stack's doze.hcl as written (5)";
+
 /// The figures strip, faded while the daemon is not answering (`.strip.faded`).
 pub const STALE_STRIP: &str = "the last figures heard; the daemon is not answering";
 

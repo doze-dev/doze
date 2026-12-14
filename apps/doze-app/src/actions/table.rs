@@ -178,7 +178,7 @@ pub(crate) const TABLE: &[Spec] = &[
         ViewSetup,
         ["5"],
         Global,
-        Some(View),
+        Some(File),
         true,
         true
     ),

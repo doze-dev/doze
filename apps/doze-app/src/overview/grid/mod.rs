@@ -313,7 +313,7 @@ fn body(
             lines.push(line.into_any_element());
             continue;
         };
-        names.push(parts::row_head(t, v, ri, row));
+        names.push(parts::row_head(t, v, ri, row, cx));
         line = line.when(v.cur.is_some_and(|(cr, _)| cr == ri), |d| d.bg(t.sel));
         for ci in cols.clone() {
             if let (Some(c), Some(cell)) = (g.cols.get(ci), row.cells.get(ci)) {

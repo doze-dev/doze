@@ -6,6 +6,7 @@ use gpui::{AnyElement, Context, IntoElement, anchored, deferred, div, point, pre
 
 use super::{ROW_H, col_w};
 use crate::kit::{s, tone};
+use crate::outward::Probe as _;
 use crate::overlays::shadow;
 use crate::overview::OverviewView;
 use crate::overview::tiles::row_dot;
@@ -107,12 +108,27 @@ pub(super) fn col_head(t: &Tokens, v: &OverviewView, ci: usize, c: &GridCol) -> 
         .into_any_element()
 }
 
-/// A row's head: the service's dot, name, language and memory; lit with its row.
-pub(super) fn row_head(t: &Tokens, v: &OverviewView, ri: usize, row: &GridRow) -> AnyElement {
+/// A row's head: the service's dot, its name (a link to its page), language and memory, and the List's wake/doze
+/// switch; lit with its row. Hovered it takes `sel`, as a List row does; the crosshair's row adds the List's
+/// selection bar.
+pub(super) fn row_head(
+    t: &Tokens,
+    v: &OverviewView,
+    ri: usize,
+    row: &GridRow,
+    cx: &mut Context<OverviewView>,
+) -> AnyElement {
     let r = crate::overview::all_rows(&v.home)
         .into_iter()
         .find(|x| x.name == row.name);
+    let on_row = v.cur.is_some_and(|(cr, _)| cr == ri);
+    let switch = r.map(|r| {
+        let turning = v.turning.contains(&r.name);
+        crate::overview::tiles::row_switch(t, r, (&v.home.key, turning), cx)
+    });
     let mut head = div()
+        .id(gpui::SharedString::from(format!("grid-row-{}", row.name)))
+        .relative()
         .h(px(ROW_H))
         .flex_none()
         .flex()
@@ -122,19 +138,12 @@ pub(super) fn row_head(t: &Tokens, v: &OverviewView, ri: usize, row: &GridRow) -
         .pr(px(18.))
         .border_b_1()
         .border_color(t.line)
-        .when(v.cur.is_some_and(|(cr, _)| cr == ri), |d| d.bg(t.sel))
+        .when(on_row, |d| {
+            d.bg(t.sel).child(crate::widgets::sel_bar(t, 8.))
+        })
+        .when(!on_row, |d| d.hover(|d| d.bg(t.sel)))
         .children(r.map(|r| row_dot(t, r)))
-        .child(
-            div()
-                .min_w_0()
-                .text_size(px(ty::BASE_UP))
-                .font_weight(ty::SEMIBOLD)
-                .text_color(t.bright)
-                .whitespace_nowrap()
-                .overflow_hidden()
-                .text_ellipsis()
-                .child(s(&row.name)),
-        );
+        .child(name_link(t, &row.name, cx));
     if !row.lang.is_empty() {
         head = head.child(
             div()
@@ -150,8 +159,9 @@ pub(super) fn row_head(t: &Tokens, v: &OverviewView, ri: usize, row: &GridRow) -
                 .child(row.lang),
         );
     }
+    head = head.child(div().flex_1());
     if let Some(m) = r.map(|r| r.mem.as_str()).filter(|m| !m.is_empty()) {
-        head = head.child(div().flex_1()).child(
+        head = head.child(
             div()
                 .flex_none()
                 .text_size(px(ty::SM_UP))
@@ -161,7 +171,30 @@ pub(super) fn row_head(t: &Tokens, v: &OverviewView, ri: usize, row: &GridRow) -
                 .child(s(m)),
         );
     }
-    head.into_any_element()
+    head.children(switch.map(|sw| div().w(px(34.)).flex_none().flex().justify_end().child(sw)))
+        .into_any_element()
+}
+
+/// A row's service name, a link to its page (a click on it is not a click on the row).
+fn name_link(t: &Tokens, name: &str, cx: &mut Context<OverviewView>) -> impl IntoElement {
+    let n = name.to_owned();
+    div()
+        .id(gpui::SharedString::from(format!("grid-open-{name}")))
+        .min_w_0()
+        .text_size(px(ty::BASE_UP))
+        .font_weight(ty::SEMIBOLD)
+        .text_color(t.bright)
+        .whitespace_nowrap()
+        .overflow_hidden()
+        .text_ellipsis()
+        .cursor_pointer()
+        .hover(|d| d.underline())
+        .child(s(name))
+        .probe(format!("grid-open-{name}"), name.to_owned())
+        .on_click(cx.listener(move |this, _, _, cx| {
+            cx.stop_propagation();
+            this.open(&n, None, cx);
+        }))
 }
 
 /// One cell: a dot where the row needs the column, a dash on its own column, a task's word; the tooltip under it
