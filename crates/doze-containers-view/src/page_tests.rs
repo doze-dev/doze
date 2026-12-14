@@ -154,7 +154,7 @@ fn a_sleeping_containers_page_says_how_it_is_reached_and_what_wakes_it() {
     assert_eq!(
         said(&p.vitals),
         [
-            ("Memory", "0 now · 64 MB when it last ran", ""),
+            ("Memory", "0 now · 64 MB when it slept", ""),
             ("Image", "postgres:17", "linux/arm64 · 438 MB"),
             ("Health", "healthy at last check", ""),
         ]

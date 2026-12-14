@@ -81,7 +81,7 @@ fn move_2_a_container_falls_asleep_frozen_first() {
         .iter()
         .find(|r| r.name == "blog-db-1")
         .unwrap();
-    assert_eq!(db.mem, "[64 MB]", "the bracket is what it held");
+    assert_eq!(db.mem, "64 MB when it slept", "what it held as it slept");
 }
 
 #[test]

@@ -31,7 +31,7 @@ fn the_tab_lists_containers_as_list_rows_by_group() {
         said,
         [
             "blog | ● blog-api-1 | awake | sleeps after 5m idle | blog-api | api.blog.containers.doze:8081 | 60 MB",
-            "blog | · blog-db-1 | asleep | wakes on a connection | postgres:17 | db.blog.containers.doze:5432 | [64 MB]",
+            "blog | · blog-db-1 | asleep | wakes on a connection | postgres:17 | db.blog.containers.doze:5432 | 64 MB when it slept",
             "blog | ● blog-web-1 | awake | sleeps after 5m idle | node:22-alpine | web.blog.containers.doze:3000 | 118 MB",
             "market | ● search | awake | sleeps in 4:12 | getmeili/meilisearch:v1.11 | search.market.doze | 9 MB",
             "On their own | ● happy_kare | awake |  | nginx | happy-kare.containers.doze +1 | 9 MB",
@@ -110,7 +110,7 @@ fn a_containers_page_has_a_service_pages_cards() {
         )
     );
     assert_eq!(p.sleep[0].v, "after 5m idle");
-    assert_eq!(p.vitals[0].v, "0 now · 64 MB when it last ran");
+    assert_eq!(p.vitals[0].v, "0 now · 64 MB when it slept");
     assert!(p.vitals[0].copy.is_empty());
     assert_eq!(container_page(&e, "nobody", NOW), None);
     let reach: Vec<(&str, &str)> = p

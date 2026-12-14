@@ -2,6 +2,7 @@
 //! mark, name, the state word and why, image, address, memory, switch. The switch is start and stop; a sleeping
 //! container's switch stays on, because asleep is not off.
 
+use doze_containers_view::container::SLEPT;
 use doze_desk::containers::{Ask, ListGroup, ListPage};
 use doze_desk::overview::Row;
 use gpui::{AnyElement, Context, IntoElement, SharedString, div, prelude::*, px};
@@ -60,6 +61,8 @@ pub(super) const IMAGE_MIN: f32 = 90.;
 /// The most the image's least grows to for a long name ([`image_width`]): about 26 characters.
 pub(super) const IMAGE_MAX: f32 = 200.;
 pub(super) const CREATED_W: f32 = 56.;
+/// The memory column: `46 MB`, or an asleep one's figure over `when it slept` in the smaller size.
+pub(super) const MEM_W: f32 = 70.;
 pub(super) const SWITCH_W: f32 = 34.;
 pub(super) const STATE_W: f32 = 300.;
 /// The least the address takes in a window narrower than [`WIDE`]: there, at the app's least width, the whole of
@@ -165,19 +168,41 @@ pub(crate) fn row_el(
         .child(addr)
         // On Home the columns are as wide as what they hold, so the slack goes before the memory, at the right.
         .when(shape.part.is_some(), |d| d.child(div().flex_1()))
-        .child(
-            div()
-                .w(px(70.))
-                .flex_none()
-                .flex()
-                .justify_end()
-                .text_size(px(ty::SM_UP))
-                .font_features(ty::tabular())
-                .text_color(t.dim)
-                .child(s(&r.mem)),
-        )
+        .child(memory(t, &r.mem))
         .children(cells.tail)
         .into_any_element()
+}
+
+/// The memory cell, dim: the figure, and under it what it is when it is not held now (`3 MB` over `when it
+/// slept`: owner, 2026-12-14, `[3 MB]` did not say), so the column keeps its width ([`MEM_W`]) and a narrow
+/// window's row still fits its card.
+fn memory(t: &Tokens, mem: &str) -> gpui::Div {
+    let (figure, note) = match mem.strip_suffix(SLEPT) {
+        Some(figure) => (figure.trim_end(), Some(SLEPT)),
+        None => (mem, None),
+    };
+    div()
+        .w(px(MEM_W))
+        .flex_none()
+        .flex()
+        .flex_col()
+        .items_end()
+        .whitespace_nowrap()
+        .text_color(t.dim)
+        .child(
+            div()
+                .text_size(px(ty::SM_UP))
+                .font_features(ty::tabular())
+                .child(s(figure)),
+        )
+        .when_some(note, |d, n| {
+            d.child(
+                div()
+                    .text_size(px(ty::XS))
+                    .line_height(px(ty::LH_13))
+                    .child(n),
+            )
+        })
 }
 
 fn row(
@@ -325,79 +350,26 @@ fn group(
         .children(rows)
 }
 
-/// The page.
+/// The page: its head (the summary, the Filter box), the list head's filters and columns, then the groups. The
+/// filters alone say what shows (owner, 2026-12-14): All is every container, the stopped too.
 pub(super) fn page(
     t: &Tokens,
     v: &ContainersView,
     p: &ListPage,
     filter_on: bool,
     cx: &mut Context<ContainersView>,
-) -> impl IntoElement {
-    let toggle = show_stopped(t, v, p, cx);
-    let mut right: Vec<AnyElement> = super::keys::filter_box(t, v, filter_on)
+) -> gpui::Div {
+    let right: Vec<AnyElement> = super::keys::filter_box(t, v, filter_on)
         .filter(|_| !v.state.containers.is_empty())
         .map(IntoElement::into_any_element)
         .into_iter()
         .collect();
-    page_rest(t, v, p, toggle, &mut right, cx)
-}
-
-/// Show stopped: always in its place (board app-06), so the head does not shift when something stops; quiet, and
-/// asking nothing, while there is nothing stopped to show.
-fn show_stopped(
-    t: &Tokens,
-    v: &ContainersView,
-    p: &ListPage,
-    cx: &mut Context<ContainersView>,
-) -> gpui::Stateful<gpui::Div> {
-    let label = if v.all {
-        "Hide stopped"
-    } else {
-        "Show stopped"
-    };
-    let any = v.all || p.hidden > 0;
-    btn(
-        t,
-        "ct-show-stopped",
-        label,
-        "",
-        if any { Btn::Plain } else { Btn::Quiet },
-        any.then(|| -> crate::kit::Click {
-            let e = cx.entity();
-            Box::new(move |_, _, cx| {
-                e.update(cx, |v, cx| {
-                    v.all = !v.all;
-                    v.refresh(cx);
-                });
-            })
-        }),
-    )
-    .when(!any, |b| b.cursor_default())
-}
-
-/// The page after its head's first parts: Clear exited and Show stopped, then the groups.
-fn page_rest(
-    t: &Tokens,
-    v: &ContainersView,
-    p: &ListPage,
-    toggle: gpui::Stateful<gpui::Div>,
-    right: &mut Vec<AnyElement>,
-    cx: &mut Context<ContainersView>,
-) -> gpui::Div {
-    if !v.state.containers.is_empty() {
-        right.push(toggle.into_any_element());
-    }
     let mut out = div()
         .flex()
         .flex_col()
         .gap(px(14.))
         .when_some(v.fold_floor, |d, f| d.min_h(px(f)))
-        .child(parts::head(
-            t,
-            "Containers",
-            &p.summary,
-            std::mem::take(right),
-        ));
+        .child(parts::head(t, "Containers", &p.summary, right));
     if p.groups.is_empty() && !v.query.trim().is_empty() {
         out = out.child(
             div()

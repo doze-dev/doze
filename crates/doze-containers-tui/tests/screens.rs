@@ -30,7 +30,7 @@ fn board_07_details() {
  sleeps         after 5m idle
  woken          7 times since created
  last woken by  a connection to :5432, in 702 ms
- memory         0 now · 64 MB when it last ran
+ memory         0 now · 64 MB when it slept
 
  l logs  s shell (wakes it)  e env  i full inspect (json)  esc back",
     );

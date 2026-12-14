@@ -95,8 +95,6 @@ pub struct ListPage {
     pub summary: String,
     /// The groups: Compose projects, stacks, the rest.
     pub groups: Vec<ListGroup>,
-    /// Stopped containers left out (shown with "Show stopped").
-    pub hidden: usize,
 }
 
 /// A row's look: its mark, and the state word alone (`stopped`, `crashed`, not the code: the row has no room).
@@ -115,7 +113,7 @@ fn row(r: &list::ListRow, c: &ContainerView) -> Row {
         kind: "container".to_owned(),
         look: look(c, r.row.tone, r.row.mark.glyph),
         engine: r.row.image.clone(),
-        mem: r.row.memory.text(),
+        mem: r.row.memory.words(),
         because: r.reason.clone().unwrap_or_default(),
         because_tone: if trouble {
             "bad"
@@ -132,7 +130,8 @@ fn row(r: &list::ListRow, c: &ContainerView) -> Row {
     }
 }
 
-/// The Containers page as of `now_ms`; `all` shows the stopped ones too.
+/// The Containers page as of `now_ms`; `all` shows the stopped ones too (the Containers screen always asks for them,
+/// its filter narrowing; Home's glance leaves them out).
 #[must_use]
 pub fn containers(e: &EngineState, all: bool, now_ms: u64) -> ListPage {
     let home = doze_display::home();
@@ -146,7 +145,6 @@ pub fn containers(e: &EngineState, all: bool, now_ms: u64) -> ListPage {
             fronted: e.fronted,
         },
     );
-    let shown: usize = groups.iter().map(|g| g.rows.len()).sum();
     ListPage {
         summary: list::summary(&e.containers).plain(),
         groups: groups
@@ -169,7 +167,6 @@ pub fn containers(e: &EngineState, all: bool, now_ms: u64) -> ListPage {
                     .collect(),
             })
             .collect(),
-        hidden: e.containers.len().saturating_sub(shown),
     }
 }
 

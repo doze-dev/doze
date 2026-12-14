@@ -118,8 +118,6 @@ pub(crate) struct ContainersView {
     /// The container whose page is open.
     pub(crate) open: Option<String>,
     pub(crate) tab: PageTab,
-    /// Stopped containers shown too.
-    pub(crate) all: bool,
     pub(crate) side: Vec<SideItem>,
     pub(crate) shown: Shown,
     /// The engine as last read (the Inspect tab shows a container's view whole).
@@ -184,7 +182,6 @@ impl ContainersView {
             pane: Pane::Containers,
             open: None,
             tab: PageTab::Overview,
-            all: false,
             side: Vec::new(),
             shown: Shown::List(ListPage::default()),
             state: EngineState::default(),
@@ -228,8 +225,8 @@ impl ContainersView {
         match self.pane {
             Pane::Containers => {
                 use doze_desk::containers::order;
-                let all = order::with_stopped(e, self.all, self.arranged.0);
-                let mut p = order::arrange(words::containers(e, all, now), e, self.arranged, now);
+                // Every container, the stopped too: the list head's filter alone narrows it.
+                let mut p = order::arrange(words::containers(e, true, now), e, self.arranged, now);
                 let gone = self.removing();
                 for g in &mut p.groups {
                     g.rows.retain(|r| !gone.contains(&r.name));

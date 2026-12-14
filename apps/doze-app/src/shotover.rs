@@ -35,12 +35,13 @@ pub(crate) fn stage(root: &mut Root, window: &mut Window, cx: &mut Context<Root>
     match s.over.as_deref() {
         Some("bell") => root.on_bell(&crate::actions::OpenBell, window, cx),
         Some(
-            w @ ("checks" | "engine-log" | "undo" | "show-stopped" | "adopt" | "default-docker"
-            | "sleep-engine" | "row-menu" | "row-ports"),
+            w @ ("checks" | "engine-log" | "undo" | "adopt" | "default-docker" | "sleep-engine"
+            | "row-menu" | "row-ports"),
         ) => containers(root, w, window, cx),
         Some(w) if w.starts_with("remove-volume=") || w.starts_with("remove=") => {
             containers(root, w, window, cx)
         }
+        Some(w) if w.starts_with("status=") => status(root, w.trim_start_matches("status="), cx),
         Some(w) if w.contains('=') && group(root, w, cx) => {}
         Some("first-run") => root.first_run_shot(cx),
         // The help sheet over whatever page the shot is on; `help-words` on its glossary; `--query` typed in.
@@ -155,6 +156,19 @@ fn scope_of(stacks: &[doze_desk::StackView], sc: &str) -> Option<doze_desk::pale
     })
 }
 
+/// The Containers list narrowed by its head's filter as a press would (`status=asleep`, `stopped`, `awake`,
+/// `failed`; `all` or any other word: All).
+fn status(root: &mut Root, word: &str, cx: &mut Context<Root>) {
+    let chosen = doze_desk::containers::order::Status::ALL
+        .into_iter()
+        .find(|s| s.word().eq_ignore_ascii_case(word));
+    root.containers.update(cx, |c, cx| {
+        c.arranged.0 = chosen;
+        c.refresh(cx);
+        cx.notify();
+    });
+}
+
 /// The Containers tab's questions (storyboard app-05, app-14 right, moves 7) over whatever page the shot is on,
 /// or a remove waiting behind its Undo bar.
 fn containers(root: &mut Root, what: &str, window: &mut Window, cx: &mut Context<Root>) {
@@ -177,13 +191,6 @@ fn containers(root: &mut Root, what: &str, window: &mut Window, cx: &mut Context
         crate::library::menu::opened();
         root.containers.update(cx, |c, cx| {
             c.menu = Some((pop.0.to_owned(), pop.1));
-            cx.notify();
-        });
-        return;
-    }
-    if what == "show-stopped" {
-        root.containers.update(cx, |c, cx| {
-            c.all = true;
             cx.notify();
         });
         return;
@@ -212,7 +219,7 @@ fn containers(root: &mut Root, what: &str, window: &mut Window, cx: &mut Context
     }
 }
 
-/// A group of the Containers list, the stopped shown too: `fold=compose/blog` folds it, `group-menu=blog` opens a
+/// A group of the Containers list: `fold=compose/blog` folds it, `group-menu=blog` opens a
 /// project's ⋯, `stop=NAME` and `stop-all=blog` press Stop and Stop all (asked of the engine), `start-all=blog`
 /// and `restart-all=blog` Start all and Restart all, `remove-project=blog` Remove project (behind its Undo bar).
 /// `false` for any other.
@@ -234,7 +241,6 @@ fn group(root: &mut Root, what: &str, cx: &mut Context<Root>) -> bool {
     );
     if known {
         root.containers.update(cx, |c, cx| {
-            c.all = true;
             c.refresh(cx);
             match verb {
                 "fold" => {

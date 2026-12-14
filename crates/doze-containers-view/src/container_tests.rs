@@ -231,7 +231,15 @@ fn memory_is_now_for_what_runs_and_in_brackets_for_what_sleeps() {
     assert_eq!(Memory::of(&c).text(), "61 MB");
     c.phase = ContainerPhase::Asleep;
     assert_eq!(Memory::of(&c).text(), "[64 MB]");
+    assert_eq!(
+        Memory::of(&c).words(),
+        "64 MB when it slept",
+        "the app says what the bracket is"
+    );
+    c.phase = ContainerPhase::Running;
+    assert_eq!(Memory::of(&c).words(), "61 MB");
     c.phase = ContainerPhase::Exited;
+    assert_eq!(Memory::of(&c).words(), "-");
     assert_eq!(Memory::of(&c), Memory::Unknown);
 }
 
