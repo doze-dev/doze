@@ -166,7 +166,7 @@ pub(crate) fn keys_bar(t: &Tokens, keys: &[(String, &str)], note: &str) -> gpui:
                 .flex_none()
                 .items_center()
                 .gap(px(5.))
-                .child(kbd_chip(t, k, ty::XS, ty::SEMIBOLD, 6.))
+                .child(kbd_chip(t, k, ty::XS))
                 .child(SharedString::from((*what).to_owned()))
         }))
         .child(div().flex_1())

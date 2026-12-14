@@ -62,8 +62,13 @@ pub(crate) const LH_24: f32 = 24.;
 pub(crate) const LH_30: f32 = 30.;
 pub(crate) const LH_34: f32 = 34.;
 pub(crate) const LH_40: f32 = 40.;
-/// A key chip's line is its glyph's size and this.
-pub(crate) const CHIP_LEAD: f32 = 5.;
+/// A keycap is its glyph's size and this tall (11 px glyphs in 20 px caps), and at least as wide.
+pub(crate) const KEYCAP_UP: f32 = 9.;
+/// In a keycap, ⌘ ⌥ ⌃ (from the system's face) and ⇧ are set this much over the letters, so they look as big as a
+/// letter beside them (keycap.rs `optical`).
+pub(crate) const KEYCAP_MOD_UP: f32 = 1.;
+/// And ↵ ⌫, which the faces draw small, this much.
+pub(crate) const KEYCAP_SYM_UP: f32 = 2.;
 /// A one-line label set solid but for this (the minimap's names).
 pub(crate) const TIGHT_LEAD: f32 = 2.;
 /// A state mark's glyph (✗, ⊘, ✓, ▸) is set this much over the mark's size, so it reads as big as the discs beside it.

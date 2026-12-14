@@ -90,7 +90,7 @@ fn right(t: &Tokens, r: &Row, on: bool, copied: bool) -> AnyElement {
             .gap(px(5.))
             .text_size(px(ty::XS_UP))
             .text_color(t.dim)
-            .child(kbd_chip(t, "tab", ty::MICRO, ty::SEMIBOLD, 5.))
+            .child(kbd_chip(t, "tab", ty::MICRO))
             .child("its commands")
             .into_any_element();
     }
@@ -191,11 +191,7 @@ fn foot_key(t: &Tokens, k: &str, what: &str) -> AnyElement {
         .flex()
         .flex_none()
         .items_center()
-        .child(
-            div()
-                .mr(px(4.))
-                .child(kbd_chip(t, k, ty::MICRO, ty::SEMIBOLD, 5.)),
-        )
+        .child(div().mr(px(4.)).child(kbd_chip(t, k, ty::MICRO)))
         .child(SharedString::from(what.to_owned()))
         .into_any_element()
 }

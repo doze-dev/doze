@@ -109,7 +109,7 @@ pub(crate) fn opening(here: Scope) -> Section {
     }
 }
 
-/// `⌘1 ⌘2 … ⌘9` as `⌘1–9`; `1 2 3 4` as `1–4`; pairs that move one way and back as one chip (↑↓, ←→, j k, hjkl).
+/// `⌘1 ⌘2 … ⌘9` as `⌘1–9`; `1 2 3 4` as `1–4`; pairs that move one way and back as one key (↑↓, ←→, j k, h j k l).
 fn span_keys(keys: Vec<String>) -> Vec<String> {
     let digit = |k: &str| k.chars().last().is_some_and(|c| c.is_ascii_digit());
     if keys.len() > 3 && keys.iter().all(|k| digit(k)) {
@@ -130,7 +130,7 @@ fn span_keys(keys: Vec<String>) -> Vec<String> {
         _ => {}
     }
     match (has("k") && has("j"), has("h") && has("l")) {
-        (true, true) => out.push("hjkl".to_owned()),
+        (true, true) => out.push("h j k l".to_owned()),
         (true, false) => out.push("j k".to_owned()),
         _ => {}
     }

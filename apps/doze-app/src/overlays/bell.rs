@@ -345,11 +345,7 @@ impl Bell {
             div()
                 .flex()
                 .items_center()
-                .child(
-                    div()
-                        .mr(px(4.))
-                        .child(kbd_chip(t, key, ty::MICRO, ty::SEMIBOLD, 5.)),
-                )
+                .child(div().mr(px(4.)).child(kbd_chip(t, key, ty::MICRO)))
                 .child(SharedString::from(what.to_owned()))
         };
         let f = div()
@@ -367,7 +363,7 @@ impl Bell {
             return f
                 .child("Items leave by themselves once fixed")
                 .child(div().flex_1())
-                .child(kbd_chip(t, "⌘⇧N", ty::MICRO, ty::SEMIBOLD, 5.));
+                .child(kbd_chip(t, "⇧⌘N", ty::MICRO));
         }
         f.child(k("↑↓", "move"))
             .child(k("⏎", "first fix"))

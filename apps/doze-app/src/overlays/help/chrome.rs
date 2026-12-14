@@ -159,7 +159,7 @@ pub(super) fn foot(t: &Tokens, version: &str, filtering: bool) -> impl IntoEleme
                 .gap(px(6.))
                 .child(SharedString::from(format!("doze {version}")))
                 .child(div().w(px(4.)))
-                .child(kbd_chip(t, "esc", ty::MICRO, ty::SEMIBOLD, 5.))
+                .child(kbd_chip(t, "esc", ty::MICRO))
                 .child(if filtering { "clear" } else { "close" }),
         )
 }

@@ -129,9 +129,9 @@ impl Render for HelpView {
         let q = self.query(cx);
         let filtering = !q.trim().is_empty();
         let body = if filtering {
-            draw::found(&t, &self.found, q.trim(), two)
+            draw::found(&t, window, &self.found, q.trim(), two)
         } else {
-            draw::section(&t, self.on, two)
+            draw::section(&t, window, self.on, two)
         };
         let panel = div()
             .key_context("Help")

@@ -284,7 +284,7 @@ impl Draw<'_> {
             })
             // Asleep, nothing can be done to it: the actions wait, dimmed.
             .when(self.asleep, |d| d.opacity(0.5))
-            .child(kbd_chip(t, &a.key.to_string(), ty::XS, ty::SEMIBOLD, 6.))
+            .child(kbd_chip(t, &a.key.to_string(), ty::XS))
             .child(text(&a.label))
             .when(!a.resource.is_empty(), |d| {
                 d.child(
