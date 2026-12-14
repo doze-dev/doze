@@ -27,7 +27,7 @@ fn board_01_the_live_view() {
         100,
         "
  dzc   ● awake 41m · VM 1.1 GB                                                                0.1.0
- 3 awake · 1 asleep · 1 stopped     memory 187 MB     disk 14 GB (5.7 GB reclaimable)
+ 3 awake · 1 asleep · 1 failed     memory 187 MB     disk 14 GB (5.7 GB reclaimable)
 
      NAME           STATE       MEM       ADDRESS                        LAST WOKE BY
  shop · compose
@@ -111,7 +111,7 @@ fn board_02_opened_while_the_engine_sleeps() {
         100,
         "
  dzc   · asleep 3h12m · 7.9 MB                                                                0.1.0
- 0 awake · 1 asleep · 1 stopped     wakes in about 0.4 s on this Mac
+ 0 awake · 1 asleep · 1 failed     wakes in about 0.4 s on this Mac
 
      NAME           STATE       MEM       ADDRESS                       LAST WOKE BY
  shop · compose
@@ -227,7 +227,7 @@ fn board_03_awake_says_the_wake_then_counts_down() {
     assert_eq!(
         head(&run),
         format!(
-            " dzc   ● awake 0s · VM 196 MB · woke in 431 ms for the live view{:>35}\n 0 awake · 1 asleep · 1 stopped     sleeps in 30:00 unless something runs",
+            " dzc   ● awake 0s · VM 196 MB · woke in 431 ms for the live view{:>35}\n 0 awake · 1 asleep · 1 failed     sleeps in 30:00 unless something runs",
             "0.1.0"
         )
     );
@@ -409,7 +409,7 @@ fn the_view_follows_the_engines_events() {
     run.send(Msg::Refused("the port 5432 is taken".into()));
     assert_eq!(head(&run).lines().nth(1), Some(" the port 5432 is taken"));
     run.after(5000);
-    assert!(head(&run).contains("3 awake · 1 stopped"), "{}", head(&run));
+    assert!(head(&run).contains("3 awake · 1 failed"), "{}", head(&run));
 
     run.send(Msg::Lost("the engine closed the stream".into()));
     assert_eq!(

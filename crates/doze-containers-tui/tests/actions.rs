@@ -291,7 +291,7 @@ fn board_14_eighty_columns() {
         80,
         "
  dzc   ● awake 41m · VM 1.1 GB                                            0.1.0
- 3 awake · 1 asleep · 1 stopped     memory 187 MB
+ 3 awake · 1 asleep · 1 failed     memory 187 MB
 
      NAME           STATE       MEM       ADDRESS
  shop · compose
@@ -308,7 +308,7 @@ fn board_14_eighty_columns() {
         48,
         "
  dzc   ● awake 41m · VM 1.1 GB            0.1.0
- 3 awake · 1 asleep · 1 stopped
+ 3 awake · 1 asleep · 1 failed     memory 187 MB
 
      NAME           STATE       ADDRESS
  shop · compose

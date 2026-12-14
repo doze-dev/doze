@@ -91,3 +91,75 @@ fn docker_is_amber_only_when_it_points_at_another_engine() {
     );
     assert!(!docker_matters(&d));
 }
+
+/// One count (owner, 2026-12-14): the status line, the list's summary and the list head's cells say the same numbers
+/// in the same words, for containers awake, waking, asleep, dozing, stopped and failed, a stop someone asked for
+/// that needed SIGKILL after the grace among the stopped.
+#[test]
+fn the_status_line_the_list_summary_and_the_cells_count_alike() {
+    use doze_containers_client::control::ContainerPhase as P;
+    let mut e = day();
+    let template = e.containers.first().cloned().unwrap();
+    let made = |name: &str, phase: P, code: Option<i32>, by: Option<&str>, forced: Option<u32>| {
+        let mut c = template.clone();
+        c.name = name.to_owned();
+        c.id = format!("{name:0<64}");
+        c.phase = phase;
+        c.exit_code = code;
+        c.stopped_by = by.map(str::to_owned);
+        c.killed_after_secs = forced;
+        c.memory_bytes = None;
+        c
+    };
+    e.containers = vec![
+        made("web", P::Running, None, None, None),
+        made("waking", P::Waking, None, None, None),
+        made("mail", P::Asleep, None, None, None),
+        made("frozen", P::Dozing, None, None, None),
+        made("job", P::Exited, Some(0), None, None),
+        made("never", P::Created, None, None, None),
+        made("cron", P::Exited, Some(137), Some("cli"), Some(10)),
+        made("broken", P::Exited, Some(1), None, None),
+        made("killed", P::Exited, Some(137), None, None),
+    ];
+    let now = e.engine.as_ref().unwrap().since_ms.unwrap_or(0);
+    let bar = line(own_now(), &e, None, now).running;
+    let summary = crate::containers::containers(&e, true, now).summary;
+    let cells: Vec<String> = crate::containers::order::chips(&e, None)
+        .into_iter()
+        .skip(1)
+        .map(|c| c.label)
+        .collect();
+    assert_eq!(bar, "2 awake · 2 asleep · 3 stopped · 2 failed");
+    assert_eq!(
+        summary, bar,
+        "the list's summary is the status line's count"
+    );
+    assert_eq!(cells, ["Awake 2", "Asleep 2", "Stopped 3", "Failed 2"]);
+    let from_cells: Vec<String> = cells
+        .iter()
+        .map(|c| {
+            let (word, n) = c.split_once(' ').unwrap();
+            format!("{n} {}", word.to_lowercase())
+        })
+        .collect();
+    assert_eq!(
+        bar,
+        from_cells.join(" · "),
+        "each cell's figure, in the line's words"
+    );
+    let under = doze_containers_view::container::Under {
+        engine: e.engine.as_ref(),
+        docker: None,
+        hidden: 0,
+        now_ms: now,
+        os: doze_containers_view::Os::Mac,
+        inv: &doze_containers_view::Invocation::DZC,
+    };
+    let footer = doze_containers_view::container::under(&e.containers, &under);
+    assert_eq!(
+        footer.first().map(|l| l.plain()),
+        Some(format!("9 containers · {bar}")),
+        "dzc's footer counts alike"
+    );
+}

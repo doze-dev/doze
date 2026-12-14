@@ -53,13 +53,15 @@ impl Ending {
     }
 
     /// The ending of `c`, once exited with a code: as [`Ending::of`], and an exit someone asked for
-    /// (`ContainerView::stopped_by`) that the code alone would call `exited` is `stopped`.
+    /// (`ContainerView::stopped_by`) that the code alone would call `exited` is `stopped`, as is a stop someone
+    /// asked for that the engine had to end with SIGKILL after the grace ([`forced`]).
     #[must_use]
     pub fn of_container(c: &ContainerView, code: i32) -> Ending {
         match Ending::of(code, c.oom) {
             Ending::Exited if c.stopped_by.as_deref().is_some_and(|b| !b.is_empty()) => {
                 Ending::Stopped
             }
+            Ending::Killed if code == 137 && forced(c).is_some() => Ending::Stopped,
             e => e,
         }
     }
@@ -69,6 +71,27 @@ impl Ending {
     pub const fn clean(self, code: i32) -> bool {
         matches!(self, Ending::Exited) && code == 0
     }
+}
+
+/// The grace, in seconds, after which a stop someone asked for ended `c` with SIGKILL, as the engine says
+/// (`ContainerView::killed_after_secs`): while it is exited with 137, and not for want of memory. `None` for a
+/// crash, a kill nobody asked for, out of memory, and from an engine that does not say.
+#[must_use]
+pub fn forced(c: &ContainerView) -> Option<u32> {
+    match (c.phase, c.exit_code) {
+        (ContainerPhase::Exited, Some(137)) if c.oom != Some(true) => c.killed_after_secs,
+        _ => None,
+    }
+}
+
+/// `ended after 10 s`: the quiet note beside the state word of a stop that needed SIGKILL ([`forced`]), short
+/// enough for the list's State column at 1280 px; the container's page says the whole of it ([`sentence`]).
+#[must_use]
+pub fn forced_note(c: &ContainerView) -> Option<String> {
+    forced(c).map(|secs| match secs {
+        0 => "ended at once".to_owned(),
+        n => format!("ended after {n} s"),
+    })
 }
 
 /// How `c` ended, `killed (137)`, while it is exited with a code; `None` otherwise.
@@ -97,7 +120,17 @@ pub fn sentence(c: &ContainerView, inv: &Invocation) -> Option<String> {
         Ending::Exited => format!("It exited with code {code}"),
         Ending::OutOfMemory => format!("It ran out of memory and was killed ({code})"),
         Ending::Crashed => format!("It crashed ({code})"),
-        e => format!("It was {}{by} ({code})", e.word()),
+        e => match forced(c) {
+            Some(0) => format!(
+                "It was {}{by}: it didn't exit on its own, so it was ended at once ({code})",
+                e.word()
+            ),
+            Some(n) => format!(
+                "It was {}{by}: it didn't exit on its own, so it was ended after {n} s ({code})",
+                e.word()
+            ),
+            None => format!("It was {}{by} ({code})", e.word()),
+        },
     })
 }
 

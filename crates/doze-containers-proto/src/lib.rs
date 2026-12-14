@@ -59,6 +59,8 @@
 //! [`control::ImageView`] gained `used_by`; [`control::ContainerView`] gained `owner` (`stack` is still sent,
 //! for older clients); [`control::EngineView`] gained `seq` (in `engine.status` only); a `stats` sample gained
 //! `footprint_bytes`. A client reads an event it does not know as [`control::EventKind::Unknown`].
+//! Later (2026-12-14): [`control::ContainerView`] gained `killed_after_secs`, so a stop someone asked for that
+//! needed SIGKILL after the grace reads as stopped, not as a kill.
 //!
 //! Additions to guest protocol 1 under the rules above (new ops, new answers, new optional fields; no line that
 //! parsed before reads differently):
