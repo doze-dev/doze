@@ -243,7 +243,7 @@ impl Status {
         }
     }
 
-    /// Whether the list hides it until Show stopped (or this filter) asks for it.
+    /// Whether it is one that [`groups`] leaves out unless asked for `all` (as Home's glance does not ask).
     #[must_use]
     pub const fn stopped(self) -> bool {
         matches!(self, Status::Stopped | Status::Failed)
@@ -260,10 +260,18 @@ pub fn statuses(items: &[ContainerView]) -> Vec<(Status, usize)> {
         .collect()
 }
 
-/// `4 awake · 1 asleep · 1 stopped · 196 MB`: every container, with what the awake ones hold.
+/// `4 awake · 1 asleep · 1 stopped · 1 failed · 196 MB`: every container by the list head's filters (awake always
+/// said), so each figure is what its filter shows (owner, 2026-12-14), with what the awake ones hold.
 #[must_use]
 pub fn summary(items: &[ContainerView]) -> Line {
-    let mut parts = counts(items);
+    let by = statuses(items);
+    let mut parts: Vec<String> = Status::ALL
+        .into_iter()
+        .filter_map(|s| {
+            let n = by.iter().find(|(x, _)| *x == s).map_or(0, |(_, n)| *n);
+            (n > 0 || s == Status::Awake).then(|| format!("{n} {}", s.word().to_lowercase()))
+        })
+        .collect();
     let held: u64 = items
         .iter()
         .filter(|c| container::is_awake(c))

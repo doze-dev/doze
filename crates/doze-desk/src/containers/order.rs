@@ -1,7 +1,9 @@
 //! The Containers list as the person arranged it (owner, 2026-12-12): narrowed to one status from the list head's
 //! filters (All, Awake, Asleep, Stopped, Failed, each with its count, each only when it has something), and its rows
 //! ordered inside their groups by name, memory or age (a column's header, pressed again, reverses it). The status
-//! words and what counts under each are doze-containers-view's (`list::Status`).
+//! words and what counts under each are doze-containers-view's (`list::Status`). The filter alone says what shows
+//! (owner, 2026-12-14): All is every container, the stopped ones too, so each filter's count is the rows it shows;
+//! there is no second switch for the stopped ones.
 
 use doze_containers_client::control::ContainerView;
 use doze_containers_view::container::Memory;
@@ -105,12 +107,6 @@ pub fn chips(e: &EngineState, chosen: Option<Status>) -> Vec<Chip> {
     .collect()
 }
 
-/// Whether the list must hold the stopped containers: Show stopped is on, or the filter is a stopped one.
-#[must_use]
-pub fn with_stopped(e: &EngineState, all: bool, chosen: Option<Status>) -> bool {
-    all || effective(e, chosen).is_some_and(Status::stopped)
-}
-
 fn held(c: &ContainerView) -> u64 {
     match Memory::of(c) {
         Memory::Now(b) => b,
@@ -118,8 +114,8 @@ fn held(c: &ContainerView) -> u64 {
     }
 }
 
-/// `p` narrowed to `chosen` and ordered by `sort`, each row's Created cell said as of `now_ms` (`2d`); a group left
-/// empty goes.
+/// `p` (the page with every container, `tab::containers` with `all`) narrowed to `chosen` and ordered by `sort`,
+/// each row's Created cell said as of `now_ms` (`2d`); a group left empty goes.
 #[must_use]
 pub fn arrange(
     mut p: ListPage,

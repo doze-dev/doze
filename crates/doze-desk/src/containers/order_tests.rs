@@ -4,8 +4,7 @@ use crate::containers::fixtures::{NOW, day, stopped};
 use crate::containers::{containers, filter::names};
 
 fn shown(e: &EngineState, chosen: Option<Status>, sort: Sort) -> Vec<String> {
-    let all = with_stopped(e, false, chosen);
-    names(&arrange(containers(e, all, NOW), e, (chosen, sort), NOW))
+    names(&arrange(containers(e, true, NOW), e, (chosen, sort), NOW))
 }
 
 #[test]
@@ -112,15 +111,22 @@ fn the_filters_say_their_counts_and_narrow_the_list() {
     assert_eq!(
         shown(&e, Some(Status::Failed), Sort::default()),
         ["blog-api-1"],
-        "a stopped filter shows them without Show stopped"
+        "a stopped filter shows them"
     );
-    assert!(!shown(&e, None, Sort::default()).contains(&"blog-api-1".to_owned()));
+    assert!(
+        shown(&e, None, Sort::default()).contains(&"blog-api-1".to_owned()),
+        "All shows the stopped ones too"
+    );
     assert_eq!(
         effective(&e, Some(Status::Stopped)),
         None,
         "a filter with nothing left under it is All again"
     );
-    assert_eq!(shown(&e, Some(Status::Stopped), Sort::default()).len(), 4);
+    assert_eq!(
+        shown(&e, Some(Status::Stopped), Sort::default()).len(),
+        5,
+        "All: every one, as its count says"
+    );
     assert!(chips(&e, Some(Status::Asleep))[2].on);
 }
 
@@ -129,4 +135,54 @@ fn no_filters_while_everything_is_in_one_state() {
     let mut e = day();
     e.containers.retain(|c| c.name != "blog-db-1");
     assert!(chips(&e, None).is_empty());
+}
+
+/// The filter alone says what shows (owner, 2026-12-14): a container stopped cleanly is under All and Stopped, not
+/// under Asleep, and each filter's count is the rows it shows.
+#[test]
+fn all_shows_the_stopped_and_each_count_is_its_rows() {
+    let mut e = day();
+    let c = e
+        .containers
+        .iter_mut()
+        .find(|c| c.name == "search")
+        .unwrap();
+    c.phase = doze_containers_client::control::ContainerPhase::Exited;
+    c.exit_code = Some(0);
+    c.memory_bytes = None;
+    assert_eq!(Status::of(c), Status::Stopped);
+    let ended = c.clone();
+    let under = |s: Option<Status>| shown(&e, s, Sort::default());
+    assert!(under(None).contains(&"search".to_owned()), "All");
+    assert_eq!(under(Some(Status::Stopped)), ["search"]);
+    assert!(!under(Some(Status::Asleep)).contains(&"search".to_owned()));
+    for chip in chips(&e, None) {
+        let count: usize = chip.label.rsplit(' ').next().unwrap().parse().unwrap();
+        assert_eq!(
+            count,
+            under(chip.status).len(),
+            "{}: its count is the rows it shows",
+            chip.label
+        );
+    }
+    let summary = crate::containers::containers(&e, true, NOW).summary;
+    assert!(
+        summary.starts_with("3 awake · 1 asleep · 1 stopped ·"),
+        "{summary}"
+    );
+    let mut failed = crate::containers::fixtures::stopped();
+    for c in &mut failed.containers {
+        if c.name == ended.name {
+            *c = ended.clone();
+        }
+    }
+    let summary = crate::containers::containers(&failed, true, NOW).summary;
+    for chip in chips(&failed, None).into_iter().skip(1) {
+        let (word, n) = chip.label.rsplit_once(' ').unwrap();
+        let said = format!("{n} {}", word.to_lowercase());
+        assert!(
+            summary.contains(&said),
+            "the summary says {said} as its filter does: {summary}"
+        );
+    }
 }

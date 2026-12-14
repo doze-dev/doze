@@ -6,7 +6,7 @@ use doze_desk::containers::order::{SortBy, chips};
 use gpui::{AnyElement, Context, SharedString, div, prelude::*, px};
 
 use super::ContainersView;
-use super::list::{ADDR_MIN, CREATED_W, Cols, NAME_W, STATE_W, SWITCH_W};
+use super::list::{ADDR_MIN, CREATED_W, Cols, MEM_W, NAME_W, STATE_W, SWITCH_W};
 use crate::kit::{Btn, btn, s};
 use crate::theme::{Tokens, ty};
 
@@ -127,7 +127,7 @@ pub(super) fn columns(
         (
             SortBy::Memory.title(),
             Some(SortBy::Memory),
-            Some(70.),
+            Some(MEM_W),
             true,
         ),
         (

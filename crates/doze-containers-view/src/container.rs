@@ -101,9 +101,13 @@ pub enum Memory {
     Unknown,
     /// What it holds now.
     Now(u64),
-    /// What it held when it fell asleep; it holds nothing now. Written in brackets.
+    /// What it held as it was put to sleep (the engine's one reading then, `last_memory_bytes`; not a peak); it
+    /// holds nothing now. Written in brackets in a terminal's column, in words where there is room.
     Slept(u64),
 }
+
+/// What an asleep container's memory figure is ([`Memory::note`]).
+pub const SLEPT: &str = "when it slept";
 
 impl Memory {
     /// A container's memory as the list shows it.
@@ -118,13 +122,41 @@ impl Memory {
         }
     }
 
-    /// `9 MB`, `[64 MB]`, `-`.
+    /// `9 MB`, `[64 MB]`, `-`: a terminal's narrow column.
     #[must_use]
     pub fn text(self) -> String {
         match self {
             Memory::Unknown => "-".into(),
             Memory::Now(b) => held(b),
             Memory::Slept(b) => format!("[{}]", held(b)),
+        }
+    }
+
+    /// `9 MB`, `9 MB when it slept`, `-`: as the app says it, with room for what an asleep one's figure is
+    /// (owner, 2026-12-14: `[9 MB]` did not say). [`Memory::text`] is the terminal's narrow column.
+    #[must_use]
+    pub fn words(self) -> String {
+        match self.note() {
+            Some(note) => format!("{} {note}", self.figure()),
+            None => self.figure(),
+        }
+    }
+
+    /// The figure alone, with no brackets: `9 MB`, `-`.
+    #[must_use]
+    pub fn figure(self) -> String {
+        match self {
+            Memory::Unknown => "-".into(),
+            Memory::Now(b) | Memory::Slept(b) => held(b),
+        }
+    }
+
+    /// What the figure is, when it is not what it holds now: `when it slept` (a list's row sets it under the figure).
+    #[must_use]
+    pub const fn note(self) -> Option<&'static str> {
+        match self {
+            Memory::Slept(_) => Some(SLEPT),
+            Memory::Unknown | Memory::Now(_) => None,
         }
     }
 

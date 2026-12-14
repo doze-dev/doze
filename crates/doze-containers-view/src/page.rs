@@ -362,7 +362,7 @@ fn sleep_facts(c: &ContainerView, a: &About<'_>) -> Vec<Fact> {
 fn vitals(c: &ContainerView, images: &[ImageView]) -> Vec<Fact> {
     let memory = match Memory::of(c) {
         Memory::Now(b) => held(b),
-        Memory::Slept(b) => format!("0 now · {} when it last ran", held(b)),
+        m @ Memory::Slept(_) => format!("0 now · {}", m.words()),
         Memory::Unknown => "-".to_owned(),
     };
     let image_note = images
