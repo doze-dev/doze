@@ -10,7 +10,7 @@ use crate::{wake, who};
 use doze_containers_proto::control::{ContainerPhase, ContainerView, EngineView, Sleep, VmPhase};
 use doze_display::Tone;
 
-/// Why a container is in its state, or what changes it: `sleeps in 4:12`, `2 connections`, `wakes on a
+/// Why a container is in its state, or what changes it (`ended after 10 s` for a stop that needed SIGKILL): `sleeps in 4:12`, `2 connections`, `wakes on a
 /// connection`, `listens on loopback only`, `frozen · wakes at once`, `a connection is waiting`, `woken by a connection · 702 ms` (for
 /// [`wake::JUST_WOKE_MS`] after it), `cannot wake: the engine is down`, `by docker stop`, `exit code 1`. Nothing
 /// when there is nothing true to say. A countdown is said only from the engine's own `idle_since_ms`; without it
@@ -30,11 +30,15 @@ pub fn reason(c: &ContainerView, engine: Option<&EngineView>, now_ms: u64) -> Op
         ),
         ContainerPhase::Dozing => Some("frozen · wakes at once".to_owned()),
         ContainerPhase::Running => just_woke(c, now_ms).or_else(|| awake_reason(c, now_ms)),
-        ContainerPhase::Exited => who::stopped_by(c, &Invocation::DOZE).or_else(|| {
-            c.exit_code
-                .filter(|code| *code != 0)
-                .map(|code| format!("exit code {code}"))
-        }),
+        ContainerPhase::Exited => {
+            let by = who::stopped_by(c, &Invocation::DOZE).or_else(|| {
+                c.exit_code
+                    .filter(|code| *code != 0)
+                    .map(|code| format!("exit code {code}"))
+            });
+            // A stop that needed SIGKILL says so in the room the column has; who asked is on its page.
+            crate::ending::forced_note(c).or(by)
+        }
         ContainerPhase::Created => Some("never started".to_owned()),
         ContainerPhase::Waking => who::waking_for(c),
     }
@@ -165,35 +169,27 @@ pub fn groups(
     out
 }
 
-/// How many of them count as awake in every count (Home's, the list's, `top`'s): running, not waking or dozing.
+/// How many of them count as awake in every count (Home's, the list's, `top`'s): those under [`Status::Awake`].
 pub fn awake<'a>(items: impl IntoIterator<Item = &'a ContainerView>) -> usize {
     items
         .into_iter()
-        .filter(|c| c.phase == ContainerPhase::Running)
+        .filter(|c| Status::of(c) == Status::Awake)
         .count()
 }
 
-/// `4 awake`, `1 asleep`, `1 stopped`: how many containers are in each state, the states with none left out
-/// (awake is always said). The list's summary and the live view's line of counts are both made of these.
+/// `4 awake`, `1 asleep`, `1 stopped`, `1 failed`: how many containers count under each of the list head's
+/// filters ([`statuses`]), those with none left out (awake is always said). Every count of them is made of these,
+/// so no two places disagree: the list's summary, the status line, the live view's line and `dzc`'s footer.
 #[must_use]
 pub fn counts(items: &[ContainerView]) -> Vec<String> {
-    let n = |f: &dyn Fn(ContainerPhase) -> bool| items.iter().filter(|c| f(c.phase)).count();
-    let stopped = n(&|p| matches!(p, ContainerPhase::Exited | ContainerPhase::Created));
-    let mut parts = vec![format!("{} awake", awake(items))];
-    for phase in [
-        ContainerPhase::Waking,
-        ContainerPhase::Dozing,
-        ContainerPhase::Asleep,
-    ] {
-        let k = n(&|p| p == phase);
-        if k > 0 {
-            parts.push(format!("{k} {}", container::state_word(phase)));
-        }
-    }
-    if stopped > 0 {
-        parts.push(format!("{stopped} stopped"));
-    }
-    parts
+    let by = statuses(items);
+    Status::ALL
+        .into_iter()
+        .filter_map(|s| {
+            let n = by.iter().find(|(x, _)| *x == s).map_or(0, |(_, n)| *n);
+            (n > 0 || s == Status::Awake).then(|| format!("{n} {}", s.word().to_lowercase()))
+        })
+        .collect()
 }
 
 /// The list's status filters (the app's list head): which of four a container counts under. Waking counts as awake
@@ -264,14 +260,7 @@ pub fn statuses(items: &[ContainerView]) -> Vec<(Status, usize)> {
 /// said), so each figure is what its filter shows (owner, 2026-12-14), with what the awake ones hold.
 #[must_use]
 pub fn summary(items: &[ContainerView]) -> Line {
-    let by = statuses(items);
-    let mut parts: Vec<String> = Status::ALL
-        .into_iter()
-        .filter_map(|s| {
-            let n = by.iter().find(|(x, _)| *x == s).map_or(0, |(_, n)| *n);
-            (n > 0 || s == Status::Awake).then(|| format!("{n} {}", s.word().to_lowercase()))
-        })
-        .collect();
+    let mut parts = counts(items);
     let held: u64 = items
         .iter()
         .filter(|c| container::is_awake(c))

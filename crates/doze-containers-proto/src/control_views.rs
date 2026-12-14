@@ -254,6 +254,11 @@ pub struct ContainerView {
     /// itself, and from an engine that does not say.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stopped_by: Option<String>,
+    /// While it is stopped: its process did not end within the grace of a stop someone asked for (`stopped_by`),
+    /// so the engine ended it with SIGKILL after this many seconds. Absent when it ended within the grace, when it
+    /// was not stopped that way (a crash, a `docker kill`, out of memory), and from an engine that does not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub killed_after_secs: Option<u32>,
     /// The TCP ports it listens on, lowest first, as the engine last learned them from the guest agent (those on
     /// every address or one of its interfaces', not its loopback alone): ports it never exposed or published
     /// included. While it runs, what the engine last looked at; while it sleeps, the list from before it slept

@@ -118,9 +118,27 @@ async fn the_engine_reports_what_is_wrong_and_clears_it() {
     assert!(all_graceful(&booted.stop(Duration::from_secs(10)).await));
 }
 
+/// Takes `addr` for the squatter, trying again for a while when another program holds it (another test's probe,
+/// which lets go at once). `None` when it stayed held all along: then that program is the squatter, which the test
+/// is as well served by.
+fn squat_on(addr: &str) -> Option<std::net::TcpListener> {
+    for _ in 0..100 {
+        match std::net::TcpListener::bind(addr) {
+            Ok(l) => return Some(l),
+            Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            Err(e) => panic!("cannot bind {addr}: {e}"),
+        }
+    }
+    None
+}
+
 /// The race `free_port` cannot close: another program takes the main backend's port after the harness probed it and
 /// before the engine binds it. The engine cannot bind and exits; the harness boots again on fresh ports. Ready on the
-/// engine's own "listening" line, not a connect, which the squatter's listener would answer.
+/// engine's own "listening" line, not a connect, which the squatter's listener would answer. The squatter's own bind
+/// can lose the port to yet another program the same way, so it tries again for a while ([`squat_on`]), and the port
+/// the engine must not end on is the one granted, whoever holds it.
 #[tokio::test(flavor = "current_thread")]
 async fn a_port_taken_between_the_probe_and_the_bind_is_booted_again_on_another() {
     use std::sync::{Arc, Mutex};
@@ -129,28 +147,23 @@ async fn a_port_taken_between_the_probe_and_the_bind_is_booted_again_on_another(
         tcp: true,
         template: false,
     };
-    let squat: Arc<Mutex<Option<std::net::TcpListener>>> = Arc::default();
+    type Squat = (String, Option<std::net::TcpListener>);
+    let squat: Arc<Mutex<Option<Squat>>> = Arc::default();
     let held = Arc::clone(&squat);
     let booted = harness()
         .boot_meanwhile(hcl, how, move |inst| {
             let Address::Tcp(addr) = &inst.listeners["main"].backend else {
                 panic!("a TCP backend was asked for");
             };
-            *held.lock().unwrap() = Some(std::net::TcpListener::bind(addr.as_str()).unwrap());
+            *held.lock().unwrap() = Some((addr.clone(), squat_on(addr)));
         })
         .await
         .unwrap();
-    let taken = squat
-        .lock()
-        .unwrap()
-        .as_ref()
-        .unwrap()
-        .local_addr()
-        .unwrap();
+    let taken = squat.lock().unwrap().as_ref().unwrap().0.clone();
     let Some(Address::Tcp(now)) = booted.backend() else {
         panic!("a TCP backend was asked for");
     };
-    assert_ne!(now, taken.to_string(), "booted again on another port");
+    assert_ne!(now, taken, "booted again on another port");
     assert_eq!(echo_once(&booted, "raced").await, "raced");
     assert!(all_graceful(&booted.stop(Duration::from_secs(10)).await));
 }

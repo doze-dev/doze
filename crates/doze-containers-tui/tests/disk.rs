@@ -155,7 +155,7 @@ fn board_11_a_pull_elsewhere() {
         100,
         "
  dzc   ● awake 41m · VM 1.1 GB                                                                0.1.0
- 3 awake · 1 asleep · 1 stopped     ◌ pulling redis:8 · 4 of 6, converting
+ 3 awake · 1 asleep · 1 failed     ◌ pulling redis:8 · 4 of 6, converting
 
      NAME           STATE       MEM       ADDRESS                        LAST WOKE BY
  shop · compose
@@ -173,7 +173,7 @@ fn board_11_a_pull_elsewhere() {
         100,
         "
  dzc   ● awake 41m · VM 1.1 GB                                                                0.1.0
- 3 awake · 1 asleep · 1 stopped     ◌ pulling redis:8 · 4 of 6, converting
+ 3 awake · 1 asleep · 1 failed     ◌ pulling redis:8 · 4 of 6, converting
 
    010101010101  cached
    020202020202  done
@@ -191,7 +191,7 @@ fn board_11_a_pull_elsewhere() {
     ));
     assert_eq!(
         run.text(100, 4).lines().nth(1),
-        Some(" 3 awake · 1 asleep · 1 stopped     ● redis:8 ready · 41 MB")
+        Some(" 3 awake · 1 asleep · 1 failed     ● redis:8 ready · 41 MB")
     );
     // It closes itself: five seconds after the image is ready the line and its key are gone.
     assert_eq!(run.model.tick_after_ms(), 1000);

@@ -276,7 +276,7 @@ fn the_header_and_the_counts_follow_the_engine() {
     };
     assert_eq!(
         counts(&e, &stats),
-        " 2 awake · 1 asleep · 1 stopped     memory 187 MB     disk 14 GB (5.7 GB reclaimable)"
+        " 2 awake · 1 asleep · 1 failed     memory 187 MB     disk 14 GB (5.7 GB reclaimable)"
     );
 
     let mut asleep = engine(VmPhase::Asleep);
@@ -285,7 +285,7 @@ fn the_header_and_the_counts_follow_the_engine() {
     assert_eq!(head(&asleep, None), " dzc   · asleep 3h12m · 7.9 MB");
     assert_eq!(
         counts(&asleep, &[]),
-        " 2 awake · 1 asleep · 1 stopped     wakes in about 0.4 s on this Mac"
+        " 2 awake · 1 asleep · 1 failed     wakes in about 0.4 s on this Mac"
     );
 
     let mut waking = engine(VmPhase::Waking);
@@ -307,7 +307,7 @@ fn the_header_and_the_counts_follow_the_engine() {
     );
     assert_eq!(
         counts(&fresh, &[]),
-        " 2 awake · 1 asleep · 1 stopped     sleeps in 30:00 unless something runs"
+        " 2 awake · 1 asleep · 1 failed     sleeps in 30:00 unless something runs"
     );
     assert_eq!(
         (clock(252_000), clock(3_723_000), clock(999)),

@@ -363,6 +363,7 @@ pub fn invite_address(fronted: bool) -> Option<String> {
         connections: None,
         waking_for: None,
         stopped_by: None,
+        killed_after_secs: None,
         listening: None,
         loopback_only: None,
     };

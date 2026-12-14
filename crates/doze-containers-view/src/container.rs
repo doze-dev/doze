@@ -52,7 +52,9 @@ pub fn mark(c: &ContainerView) -> Mark {
         ContainerPhase::Asleep => look(Look::Asleep),
         ContainerPhase::Waking => look(Look::Waking),
         ContainerPhase::Dozing => look(Look::Dozing),
-        ContainerPhase::Exited if c.exit_code.unwrap_or(0) != 0 => Mark::CROSS,
+        ContainerPhase::Exited if crate::list::Status::of(c) == crate::list::Status::Failed => {
+            Mark::CROSS
+        }
         ContainerPhase::Created | ContainerPhase::Exited => look(Look::Off),
     }
 }

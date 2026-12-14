@@ -312,3 +312,69 @@ fn a_running_container_whose_server_is_on_loopback_alone_says_so_in_its_row() {
         Some("sleeps after 2m idle")
     );
 }
+
+/// How a stopped container ended, against what it reads (its word, the reason beside it, its mark) and what it counts
+/// as: a stop someone asked for is stopped even when its process ignored the stop signal and the engine ended it with
+/// SIGKILL after the grace (`killed_after_secs`, the engine's one record of that); a crash, out of memory and a kill
+/// nobody asked for stay failed.
+#[test]
+fn each_way_a_container_ends_reads_and_counts_as_the_table_says() {
+    struct Ended {
+        code: i32,
+        oom: Option<bool>,
+        by: Option<&'static str>,
+        forced: Option<u32>,
+    }
+    let ended = |e: &Ended| {
+        let mut c = container("cron", ContainerPhase::Exited);
+        c.exit_code = Some(e.code);
+        c.oom = e.oom;
+        c.stopped_by = e.by.map(str::to_owned);
+        c.killed_after_secs = e.forced;
+        c
+    };
+    let e = |code, oom, by, forced| Ended {
+        code,
+        oom,
+        by,
+        forced,
+    };
+    #[rustfmt::skip]
+    let table = [
+        // How it ended                                    word       reason beside it                                          status           cross
+        (e(0, None, None, None),                          "exited",  None,                                                      Status::Stopped, false),
+        (e(143, None, Some("cli"), None),                 "stopped", Some("by doze containers"),                                            Status::Stopped, false),
+        (e(0, None, Some("app"), None),                   "stopped", Some("by the app"),                                        Status::Stopped, false),
+        (e(137, None, Some("cli"), Some(10)),             "stopped", Some("ended after 10 s"), Status::Stopped, false),
+        (e(137, None, Some("app"), Some(3)),              "stopped", Some("ended after 3 s"), Status::Stopped, false),
+        (e(137, None, Some("docker stop"), Some(0)),      "stopped", Some("ended at once"), Status::Stopped, false),
+        (e(137, None, None, None),                        "killed",  Some("exit code 137"),                                     Status::Failed,  true),
+        (e(137, None, Some("docker kill"), None),         "killed",  Some("by docker kill"),                                    Status::Failed,  true),
+        (e(137, Some(true), Some("cli"), Some(10)),       "out of memory", Some("by doze containers"),                                      Status::Failed,  true),
+        (e(137, Some(true), None, None),                  "out of memory", Some("exit code 137"),                               Status::Failed,  true),
+        (e(139, None, None, None),                        "crashed", Some("exit code 139"),                                     Status::Failed,  true),
+        (e(139, None, Some("cli"), Some(10)),             "crashed", Some("by doze containers"),                                            Status::Failed,  true),
+        (e(1, None, None, None),                          "exited",  Some("exit code 1"),                                       Status::Failed,  true),
+    ];
+    for (how, word, why, status, cross) in &table {
+        let c = ended(how);
+        let at = (how.code, how.oom, how.by, how.forced);
+        assert_eq!(crate::ending::word(&c), *word, "{at:?}");
+        assert_eq!(reason(&c, None, NOW).as_deref(), *why, "{at:?}");
+        assert_eq!(Status::of(&c), *status, "{at:?}");
+        assert_eq!(
+            crate::container::mark(&c) == crate::text::Mark::CROSS,
+            *cross,
+            "{at:?}"
+        );
+    }
+    let cron = ended(&e(137, None, Some("cli"), Some(10)));
+    assert_eq!(crate::ending::state(&cron), "stopped (137)");
+    assert_eq!(
+        crate::ending::sentence(&cron, &Invocation::DZC).as_deref(),
+        Some("It was stopped by dzc: it didn't exit on its own, so it was ended after 10 s (137)")
+    );
+    assert!(!crate::why::failed(&cron, &[]), "nothing to explain");
+    let items: Vec<ContainerView> = table.iter().map(|(how, ..)| ended(how)).collect();
+    assert_eq!(counts(&items), ["0 awake", "6 stopped", "7 failed"]);
+}
