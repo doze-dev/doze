@@ -107,7 +107,11 @@
 # 2026-12-14, module health after ready: +33,296 B on darwin/arm64 over main `0bd1fcf70` (6,972,256 to 7,005,552 B), no
 # package added. CI on x86_64 Linux: 10,538,584 to 10,586,464 B (+47,880 B) over #366, so the line moves to 10,592,000 B
 # (weight/2026-12-14-module-health.md).
-doze-cli 10592000 240 0
+# 2026-12-14, a server on a container's loopback alone said (ContainerView::loopback_only, the listeners guest op, the
+# view's rule table of dev servers): +5,568 B of __text on darwin/arm64 (5,164,516 to 5,170,084 B; file 7,005,552 to
+# 7,022,208 B, one 16 KiB page), no package added. CI on x86_64 Linux: 10,586,464 (main, #368) to 10,597,616 B
+# (+11,152 B), so the line moves to 10,603,000 B (weight/2026-12-14-loopback-only.md).
+doze-cli 10603000 240 0
 
 # doze-kafka and doze-aws: their lines and their history moved with them to doze-broker and doze-cloud (2026-12, the
 # repository split). The containers engine's, doze-containers, is in doze-containers.
