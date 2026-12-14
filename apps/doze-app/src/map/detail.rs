@@ -179,6 +179,7 @@ fn detail_head(
                 .child(SharedString::from(head.join(" · "))),
         )
         .child(div().flex_1())
+        .children(detail_switch(t, m, c, cx))
         .when(said.is_some() && m.running, |d| {
             let name = c.name.clone();
             d.child(
@@ -210,6 +211,79 @@ fn detail_head(
                     .child(icon("icons/close.svg", 12., t.dim)),
             )
         })
+}
+
+/// The service's switch beside Open: the List's switch, full size, doing what the List's does (`MapEvent::Toggle`).
+fn detail_switch(
+    t: &Tokens,
+    m: &MapView,
+    c: &Card,
+    cx: &mut Context<MapView>,
+) -> Option<AnyElement> {
+    let r = m
+        .rows
+        .get(&c.name)
+        .filter(|r| r.flips && m.running && c.members <= 1)?;
+    let name = c.name.clone();
+    Some(
+        div()
+            .id("detail-switch")
+            .flex_none()
+            .cursor_pointer()
+            .child(crate::widgets::switch(
+                t,
+                &format!("map-detail/{}", c.name),
+                r.on,
+                false,
+                false,
+            ))
+            .tooltip(crate::widgets::tip(doze_desk::overview::titles::flip(
+                r.on, false,
+            )))
+            .on_click(cx.listener(move |_, _, _, cx| {
+                cx.emit(super::MapEvent::Toggle(name.clone()));
+            }))
+            .probe("detail-switch", if r.on { "on" } else { "off" })
+            .into_any_element(),
+    )
+}
+
+/// How many of what a wake also wakes the detail names before `+N more`: one line of the card.
+const ALSO_SAID: usize = 4;
+
+/// What waking an asleep service also wakes: what it needs (the apps it calls and what it uses), and theirs in turn,
+/// that are asleep, in the order the layout lists them. Empty while it is up. Only the layout and the cards' rows.
+pub(crate) fn also_wakes(m: &MapView, c: &Card) -> Vec<String> {
+    let asleep = |c: &Card| m.rows.get(&c.name).is_some_and(|r| r.flips && !r.on);
+    // A shared card's `uses` are its users, not its needs: the walk stops at it.
+    let needs = |c: &Card| -> Vec<CardId> {
+        if c.role == Role::Shared {
+            Vec::new()
+        } else {
+            c.calls.iter().chain(&c.uses).copied().collect()
+        }
+    };
+    if !asleep(c) {
+        return Vec::new();
+    }
+    let mut seen = vec![false; m.layout.cards.len()];
+    let mut todo = needs(c);
+    let mut out = Vec::new();
+    while let Some(id) = todo.pop() {
+        match seen.get_mut(id.ix()) {
+            Some(s) if !*s => *s = true,
+            _ => continue,
+        }
+        let Some(n) = m.layout.card(id).filter(|n| n.name != c.name) else {
+            continue;
+        };
+        if asleep(n) {
+            out.push((id.ix(), n.name.clone()));
+        }
+        todo.extend(needs(n));
+    }
+    out.sort_unstable();
+    out.into_iter().map(|(_, n)| n).collect()
 }
 
 /// Where the detail card goes: on a small map, Go's place, fixed in the box while the drawing scrolls under it (`right:
@@ -272,13 +346,21 @@ pub(crate) fn detail(t: &Tokens, m: &MapView, cx: &mut Context<MapView>) -> Opti
     let said = m.said.get(&c.name).filter(|_| small);
     let top = detail_head(t, m, c, said, cx);
     let width = if small { GO_WIDTH } else { WIDTH };
-    let rows: Vec<super::said::Line> = match said {
+    let mut rows: Vec<super::said::Line> = match said {
         Some(s) => super::said::lines(&m.layout, c, s, std::time::SystemTime::now()),
         None => detail_rows(m, c)
             .into_iter()
             .map(|(k, v)| (k, v, "", String::new()))
             .collect(),
     };
+    let wakes = also_wakes(m, c);
+    if !wakes.is_empty() && m.running {
+        let mut said: Vec<String> = wakes.iter().take(ALSO_SAID).cloned().collect();
+        if wakes.len() > ALSO_SAID {
+            said.push(format!("+{} more", wakes.len() - ALSO_SAID));
+        }
+        rows.push(("also wakes", said.join(", "), "cool", String::new()));
+    }
     let height = 44. + 21. * rows.len() as f32;
     let (x, y) = detail_at(m, width, height);
     let mut card = div()

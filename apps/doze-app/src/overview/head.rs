@@ -10,7 +10,7 @@ use crate::theme::{Tokens, ty};
 use crate::widgets::{switch, tip};
 use doze_desk::overview::titles;
 
-/// `.head`: the name, the folder and how long up (or stopped and when); the views; All logs; Up.
+/// `.head`: the name, the folder and how long up (or stopped and when); the views; doze.hcl; All logs; Up.
 pub(super) fn head(
     t: &Tokens,
     v: &OverviewView,
@@ -40,6 +40,15 @@ pub(super) fn head(
     let row = row
         .relative()
         .child(views(t, v, cx))
+        // Setup is the stack's file, not a way to see its services (the owner, 2026-12-14): a quiet link like All
+        // logs, on the same key (5).
+        .child(go(
+            t,
+            "doze.hcl",
+            "5",
+            titles::SETUP,
+            &crate::actions::ViewSetup,
+        ))
         // Go's key on it is L (shift-l: `e.key` "L"); ⌘L also opens All logs.
         .child(go(
             t,
@@ -78,7 +87,8 @@ pub(super) fn head(
 /// Where the head's menu hangs: 8 px into the head's foot, as Go's `top: calc(100% - 8px)`.
 const MENU_AT: f32 = 70.;
 
-/// The segmented switch: Tiles · List · Map · Grid, then Setup (no "new" tag: the owner's call, the whole app is new).
+/// The segmented switch: Tiles · List · Map · Grid (no "new" tag: the owner's call, the whole app is new). Setup is
+/// not among them: it is the doze.hcl link beside All logs.
 fn views(t: &Tokens, v: &OverviewView, cx: &mut Context<OverviewView>) -> impl IntoElement {
     div()
         .flex()
@@ -88,7 +98,7 @@ fn views(t: &Tokens, v: &OverviewView, cx: &mut Context<OverviewView>) -> impl I
         .border_color(t.line2)
         .bg(t.panel)
         .overflow_hidden()
-        .children(View::ALL.into_iter().enumerate().map(|(i, view)| {
+        .children(View::BOARDS.into_iter().enumerate().map(|(i, view)| {
             let on = v.view == view;
             let label = match view {
                 View::Tiles => "Tiles",
@@ -109,7 +119,7 @@ fn views(t: &Tokens, v: &OverviewView, cx: &mut Context<OverviewView>) -> impl I
                 .cursor_pointer()
                 .when(on, |d| d.bg(t.sel).text_color(t.bright))
                 .when(!on, |d| d.text_color(t.dim).hover(|d| d.text_color(t.text)))
-                .when(i + 1 < View::ALL.len(), |d| {
+                .when(i + 1 < View::BOARDS.len(), |d| {
                     d.border_r_1().border_color(t.line)
                 })
                 .child(label)

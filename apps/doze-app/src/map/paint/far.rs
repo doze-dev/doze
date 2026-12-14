@@ -54,7 +54,10 @@ impl Scene {
             .focus
             .and_then(|c| self.o.region_of.get(c.ix()).copied().flatten());
         let heaviest = self.o.heaviest() as f32;
-        let quiet = alpha(self.t.dim, 0.14);
+        // In the calls' colours up close ([`super::Ink`]): the rest's, toward the lit one by weight; stepped back under a
+        // selection.
+        let ink = super::ink(&self.t);
+        let quiet = alpha(ink.back, 0.6);
         // Between named regions the bundles stand in for the calls at every zoom: quieter and thinner than the
         // far-out overview's, so the frames and cards stay what the eye reads first.
         let named = !self.l.regions.is_empty();
@@ -66,15 +69,16 @@ impl Scene {
             // Heavier bundles stronger: a single call between regions is a whisper, the main flows carry the picture.
             let weight = (b.count as f32 / heaviest).sqrt();
             let strength = match (named, b.count) {
-                (true, 0..=1) => 0.16,
-                (true, _) => 0.18 + 0.24 * weight,
-                (false, 0..=1) => 0.12,
-                (false, _) => 0.22 + 0.58 * weight,
+                (true, 0..=1) => 0.0,
+                (true, _) => 0.4 * weight,
+                (false, 0..=1) => 0.0,
+                (false, _) => weight,
             };
             let mine = home.is_some_and(|h| b.from == h || b.to == h);
             let color = match home {
                 Some(_) if !mine => quiet,
-                _ => alpha(self.t.accent, strength),
+                Some(_) => ink.lit,
+                None => mix(ink.lit, ink.rest, strength * 50.0),
             };
             window.paint_path(place(p, self.z / at, o), color);
         });
@@ -96,19 +100,19 @@ impl Scene {
             if only_home && !self.home.is_some_and(|h| k.a == h || k.b == h) {
                 continue;
             }
+            // The calls' colours ([`super::Ink`]): lit for the region in hand, the rest stepping back.
+            let ink = super::ink(&self.t);
             let mine = self.home.is_some_and(|h| k.a == h || k.b == h);
-            let a = match self.home {
-                Some(_) if mine => 0.9,
-                Some(_) => 0.1,
-                None if self.t.dark => 0.4,
-                None => 0.55,
+            let color = match self.home {
+                Some(_) if mine => ink.lit,
+                Some(_) => alpha(ink.back, 0.6),
+                None => ink.rest,
             };
             let w = match k.calls() {
-                0..=1 => 1.5,
-                2..=3 => 3.0,
-                _ => 4.5,
+                0..=1 => 1.25,
+                2..=3 => 2.5,
+                _ => 3.75,
             };
-            let color = alpha(self.t.accent, a);
             let (Some(Seg::Move(s)), Some(Seg::Cubic(c1, c2, e))) =
                 (k.path.segs.first(), k.path.segs.get(1))
             else {
@@ -121,7 +125,7 @@ impl Scene {
             if let Ok(path) = b.build() {
                 window.paint_path(path, color);
             }
-            let size = 5.0 + w;
+            let size = 3.5 + 0.75 * w;
             if k.ab > 0 {
                 head(window, at(*e), at(*c2), size, color);
             }

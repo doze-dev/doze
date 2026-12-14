@@ -236,7 +236,7 @@ impl MapView {
     }
 
     /// The drawing: the scene, and the cards or their names by level.
-    fn drawing(&self, t: &Tokens) -> AnyElement {
+    fn drawing(&self, t: &Tokens, cx: &mut Context<Self>) -> AnyElement {
         let pad = 40.0 / f64::from(self.cam.zoom);
         let v = self.cam.view();
         let vis = self.layout.visible(Rect::new(
@@ -258,7 +258,7 @@ impl MapView {
         if self.cam.zoom >= DETAIL_ZOOM {
             d = d
                 .children(super::words::captions(t, self))
-                .children(super::cards::cards(t, self, &vis.cards, on.as_deref()));
+                .children(super::cards::cards(t, self, &vis.cards, on.as_deref(), cx));
         } else if self.cam.zoom >= LABEL_ZOOM {
             d = d.children(super::words::labels(t, self, &vis.cards, on.as_deref()));
         }
@@ -360,7 +360,7 @@ impl MapView {
                 let z = this.cam.zoom;
                 this.zoom_by(1.0 / z, cx);
             }))
-            .child(self.drawing(t))
+            .child(self.drawing(t, cx))
     }
 }
 
@@ -380,7 +380,9 @@ impl Render for MapView {
         let times = super::fade::times(motion);
         let on = self.lit_on().map(std::rc::Rc::new);
         self.fades.note(self.lit, on, self.hover, times, now);
-        if flying || self.fades.running(now) {
+        self.framing.note(None, None, self.framed, times, now);
+        self.moves = motion.moves();
+        if flying || self.fades.running(now) || self.framing.running(now) {
             window.request_animation_frame();
         }
         let mut body = div()

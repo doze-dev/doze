@@ -344,3 +344,24 @@ fn a_card_with_the_keys_is_selected_by_enter(cx: &mut TestAppContext) {
     });
     assert!(ordered.windows(2).all(|w| w[0] < w[1]), "{ordered:?}");
 }
+
+#[gpui::test]
+fn an_asleep_card_says_what_waking_it_also_wakes(cx: &mut TestAppContext) {
+    // Every service asleep: gateway's needs (the apps it calls, what it uses) and theirs in turn; a shared service's
+    // users are not its needs, so payments (which only shares postgres, kafka and redis) is not among them.
+    let (_src, m, vcx) = map(cx, "market-asleep");
+    let wakes = vcx.update(|_, cx| {
+        let m = m.read(cx);
+        let id = m.card_named("gateway").unwrap();
+        super::detail::also_wakes(m, m.layout.card(id).unwrap())
+    });
+    for n in ["identity", "catalog", "orders", "redis", "postgres"] {
+        assert!(wakes.iter().any(|w| w == n), "{n} not in {wakes:?}");
+    }
+    assert!(
+        !wakes
+            .iter()
+            .any(|w| w == "payments" || w == "storefront" || w == "gateway"),
+        "{wakes:?}"
+    );
+}

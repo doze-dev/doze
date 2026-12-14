@@ -31,11 +31,7 @@ pub(crate) const GROUPS: &[(Scope, &[Named])] = &[
             ),
             (
                 "Views",
-                &[
-                    "Tiles · List · Map · Grid",
-                    "Show setup",
-                    "Dark, light or system",
-                ],
+                &["Tiles · List · Map · Grid", "Dark, light or system"],
             ),
             (
                 "Files and the window",
@@ -43,6 +39,7 @@ pub(crate) const GROUPS: &[(Scope, &[Named])] = &[
                     "Open folder…",
                     "New stack…",
                     "Edit doze.hcl",
+                    "Show setup",
                     "Close",
                     "Close the window",
                     "Quit doze",
