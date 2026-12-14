@@ -117,3 +117,40 @@ async fn the_engine_reports_what_is_wrong_and_clears_it() {
         .unwrap();
     assert!(all_graceful(&booted.stop(Duration::from_secs(10)).await));
 }
+
+/// The race `free_port` cannot close: another program takes the main backend's port after the harness probed it and
+/// before the engine binds it. The engine cannot bind and exits; the harness boots again on fresh ports. Ready on the
+/// engine's own "listening" line, not a connect, which the squatter's listener would answer.
+#[tokio::test(flavor = "current_thread")]
+async fn a_port_taken_between_the_probe_and_the_bind_is_booted_again_on_another() {
+    use std::sync::{Arc, Mutex};
+    let hcl = "echo \"raced\" {\n  version = \"2\"\n  settings = { ready = \"log\" }\n}\n";
+    let how = doze_module_test::Boot {
+        tcp: true,
+        template: false,
+    };
+    let squat: Arc<Mutex<Option<std::net::TcpListener>>> = Arc::default();
+    let held = Arc::clone(&squat);
+    let booted = harness()
+        .boot_meanwhile(hcl, how, move |inst| {
+            let Address::Tcp(addr) = &inst.listeners["main"].backend else {
+                panic!("a TCP backend was asked for");
+            };
+            *held.lock().unwrap() = Some(std::net::TcpListener::bind(addr.as_str()).unwrap());
+        })
+        .await
+        .unwrap();
+    let taken = squat
+        .lock()
+        .unwrap()
+        .as_ref()
+        .unwrap()
+        .local_addr()
+        .unwrap();
+    let Some(Address::Tcp(now)) = booted.backend() else {
+        panic!("a TCP backend was asked for");
+    };
+    assert_ne!(now, taken.to_string(), "booted again on another port");
+    assert_eq!(echo_once(&booted, "raced").await, "raced");
+    assert!(all_graceful(&booted.stop(Duration::from_secs(10)).await));
+}

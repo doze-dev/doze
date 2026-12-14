@@ -6,6 +6,7 @@ pub mod boot;
 mod grant;
 pub mod hcl;
 pub mod health;
+mod lost;
 pub mod oracle;
 pub mod run;
 pub mod sandbox;

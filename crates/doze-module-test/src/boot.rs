@@ -7,7 +7,7 @@ use doze_module_host::{BoxFuture, Downloads, Running, Services};
 use doze_module_proto::msg::error::Error;
 use doze_module_proto::msg::hello::caps;
 use doze_module_proto::msg::instance::{Address, Instance, Listener, Toolchain};
-use doze_module_proto::msg::run::{Ensure, Ensured, Provisioned, ResolveArgs, WithToolchain};
+use doze_module_proto::msg::run::{Ensure, Ensured, Plan, Provisioned, ResolveArgs, WithToolchain};
 use doze_module_proto::network;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -170,7 +170,20 @@ impl Harness {
     /// into the data directory before provision, as the core does for a first boot); converge runs on a fresh or a
     /// cloned data directory.
     pub async fn boot_with(&self, hcl: &str, how: Boot) -> Result<Booted, String> {
-        self.boot_inner(hcl, how, None).await
+        self.boot_inner(hcl, how, None, None).await
+    }
+
+    /// [`Harness::boot_with`], with `meanwhile` run once, on the first try, between granting the instance its ports
+    /// and starting it: what another program could do in that gap. The harness's own test takes a granted port there.
+    #[doc(hidden)]
+    pub async fn boot_meanwhile(
+        &self,
+        hcl: &str,
+        how: Boot,
+        meanwhile: impl FnOnce(&Instance) + Send + 'static,
+    ) -> Result<Booted, String> {
+        self.boot_inner(hcl, how, None, Some(Box::new(meanwhile)))
+            .await
     }
 
     /// Boots one block on a data directory that already holds `seed`'s files (copied in before provision), as an
@@ -181,16 +194,50 @@ impl Harness {
         how: Boot,
         seed: &std::path::Path,
     ) -> Result<Booted, String> {
-        self.boot_inner(hcl, how, Some(seed)).await
+        self.boot_inner(hcl, how, Some(seed), None).await
     }
 
+    /// Boots in a fresh sandbox on freshly granted ports, again when a try lost one of its ports to another program
+    /// between the grant and the engine's bind (`crate::lost`), up to [`crate::lost::TRIES`] times.
     async fn boot_inner(
         &self,
         hcl: &str,
         how: Boot,
         seed: Option<&std::path::Path>,
+        mut meanwhile: Option<Meanwhile>,
     ) -> Result<Booted, String> {
-        let (module, sandbox, mut instance) = self.prepare(hcl, how.tcp).await?;
+        let mut tries = 0;
+        loop {
+            tries += 1;
+            let (module, sandbox, instance) = self.prepare(hcl, how.tcp).await?;
+            let ports = crate::lost::granted_ports(&instance.listeners);
+            if let Some(m) = meanwhile.take() {
+                m(&instance);
+            }
+            match self
+                .boot_prepared(module, sandbox, instance, how, seed)
+                .await
+            {
+                Err(e) if tries < crate::lost::TRIES && crate::lost::lost(&e, &ports) => {
+                    eprintln!(
+                        "doze-module-test: a port of {ports:?} was taken before the engine could bind it; \
+                         booting again on fresh ports ({e})"
+                    );
+                }
+                done => return done,
+            }
+        }
+    }
+
+    /// One boot of a prepared instance: seed, resolve, template, provision, plan, start, and converge when fresh.
+    async fn boot_prepared(
+        &self,
+        module: Arc<Running>,
+        sandbox: Sandbox,
+        mut instance: Instance,
+        how: Boot,
+        seed: Option<&std::path::Path>,
+    ) -> Result<Booted, String> {
         if let Some(seed) = seed {
             copy_tree(seed, std::path::Path::new(&instance.data_dir)).map_err(|e| e.to_string())?;
         }
@@ -302,7 +349,7 @@ impl Booted {
         let fresh = module.provision(&with).await.map_err(|e| render(&e))? == Provisioned::Fresh;
         let plan = module.plan(&with).await.map_err(|e| render(&e))?;
         let logs = sandbox.logs().map_err(|e| e.to_string())?;
-        let started = run::start(&plan, &logs, Duration::from_secs(90)).await?;
+        let started = wake(&plan, &logs, &instance).await?;
         let awake = Booted {
             module,
             instance,
@@ -314,6 +361,29 @@ impl Booted {
         Ok((stops, awake))
     }
 }
+
+/// Starts a slept instance's plan again on the ports it already has (the core keeps them across a sleep). Asleep,
+/// they are free for another program's probe to hold for a moment, so a start that lost one is made again a little
+/// later, up to [`crate::lost::TRIES`] times.
+async fn wake(plan: &Plan, logs: &std::path::Path, instance: &Instance) -> Result<Started, String> {
+    let ports = crate::lost::granted_ports(&instance.listeners);
+    let mut tries = 0;
+    loop {
+        tries += 1;
+        match run::start(plan, logs, Duration::from_secs(90)).await {
+            Err(e) if tries < crate::lost::TRIES && crate::lost::lost(&e, &ports) => {
+                eprintln!(
+                    "doze-module-test: a port of {ports:?} was held at wake; starting again ({e})"
+                );
+                tokio::time::sleep(Duration::from_millis(250)).await;
+            }
+            done => return done,
+        }
+    }
+}
+
+/// What [`Harness::boot_meanwhile`] runs between the grant and the start.
+type Meanwhile = Box<dyn FnOnce(&Instance) + Send>;
 
 /// How each process of an instance ended.
 pub type Stops = Vec<(String, std::io::Result<doze_os::tree::Stopped>)>;

@@ -69,6 +69,9 @@ static NEXT_PORT: AtomicU32 = AtomicU32::new(0);
 
 /// A loopback port nobody is using right now, outside the ephemeral range, and never the same one twice in this
 /// process. Each process starts at its own offset so concurrent test binaries rarely ask for the same ports.
+///
+/// Free when asked, not when bound: the engine binds it later, and another program can take it in between. A boot
+/// that lost a port that way is made again on fresh ones (`crate::lost`).
 pub fn free_port() -> std::io::Result<u16> {
     let span = PORTS.end - PORTS.start;
     let start = std::process::id().wrapping_mul(97) % span;
