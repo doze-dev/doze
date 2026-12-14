@@ -235,30 +235,8 @@ pub(crate) fn kbd_plain(
         .children(key_runs(text, size))
 }
 
-/// `.keys kbd` / `.pal .foot kbd`: a chip on the selection colour.
-pub(crate) fn kbd_chip(
-    t: &Tokens,
-    text: &str,
-    size: f32,
-    weight: FontWeight,
-    pad_x: f32,
-) -> impl IntoElement {
-    div()
-        .flex()
-        .flex_none()
-        .items_center()
-        .px(px(pad_x))
-        .py(px(1.))
-        .rounded(px(4.))
-        .bg(t.sel)
-        .mono_face()
-        // The chip keeps its height: a larger symbol sits in the same line.
-        .line_height(px(size + ty::CHIP_LEAD))
-        .text_size(px(size))
-        .font_weight(weight)
-        .text_color(t.bright)
-        .children(key_runs(text, size))
-}
+/// `.keys kbd` / `.pal .foot kbd`: a key as keycaps, one look everywhere.
+pub(crate) use crate::keycap::kbd_chip;
 
 /// What a segmented-control cell does when clicked.
 pub(crate) type OnClick = crate::kit::Click;

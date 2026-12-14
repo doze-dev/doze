@@ -305,13 +305,13 @@ impl Draw<'_> {
                 );
             }
             None if self.live.is_some() => {
-                d = d.child(kbd_chip(t, "/", ty::XS, ty::SEMIBOLD, 5.)).child(
-                    if n.filter.is_empty() {
+                d = d
+                    .child(kbd_chip(t, "/", ty::XS))
+                    .child(if n.filter.is_empty() {
                         text("filter")
                     } else {
                         text(&format!("filtered to “{}”", n.filter))
-                    },
-                );
+                    });
             }
             None => {}
         }

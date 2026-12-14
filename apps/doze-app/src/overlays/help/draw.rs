@@ -3,16 +3,28 @@
 
 use doze_display::Look;
 use gpui::{
-    AnyElement, HighlightStyle, Hsla, IntoElement, SharedString, StyledText, div, prelude::*, px,
+    AnyElement, HighlightStyle, Hsla, IntoElement, SharedString, StyledText, Window, div,
+    prelude::*, px,
 };
 
 use super::model::{self, Found, Group, Line, Section, Word};
 use crate::actions::Scope;
+use crate::keycap;
 use crate::theme::{Tokens, ty};
-use crate::widgets::{kbd_chip, small_heading};
+use crate::widgets::small_heading;
 
-/// The keys' column, wide enough for two chips side by side (`↑↓←→ hjkl`); more wrap under.
-const KEYS_W: f32 = 92.;
+/// The keys' glyph size; its caps set the rows' least height.
+const KEY_SIZE: f32 = ty::XS;
+/// From a column's widest keys to its labels.
+const KEYS_GAP: f32 = 16.;
+
+/// A column's keys width: its widest line's keys, so every label in it sits the same gap from them.
+fn keys_w<'a>(window: &Window, lines: impl IntoIterator<Item = &'a Line>) -> f32 {
+    lines
+        .into_iter()
+        .map(|l| keycap::width(window, &l.keys, KEY_SIZE))
+        .fold(0., f32::max)
+}
 
 /// `text` in runs: each part in its colour, the first match of `q` in each part in the accent.
 fn runs(parts: &[(&str, Hsla, gpui::FontWeight)], q: &str, accent: Hsla) -> StyledText {
@@ -44,8 +56,11 @@ fn runs(parts: &[(&str, Hsla, gpui::FontWeight)], q: &str, accent: Hsla) -> Styl
     StyledText::new(text).with_highlights(styles)
 }
 
-/// A line: its keys, then what it does and the words after, wrapping in its column; `small` a step down.
-fn line(t: &Tokens, l: &Line, q: &str, small: bool) -> AnyElement {
+/// A line: its keys, then what it does and the words after, wrapping in its column; `small` a step down. The keys
+/// sit in a box one cap tall with the label's first line centred on it, so a label that wraps moves no cap.
+fn line(t: &Tokens, l: &Line, q: &str, small: bool, keys_w: f32) -> AnyElement {
+    let row = keycap::height(KEY_SIZE);
+    let lh = if small { ty::LH_18 } else { ty::LH };
     let mut parts = vec![(l.label.as_str(), t.bright, ty::MEDIUM)];
     if !l.what.is_empty() {
         parts.push((" · ", t.dim, ty::REGULAR));
@@ -54,28 +69,24 @@ fn line(t: &Tokens, l: &Line, q: &str, small: bool) -> AnyElement {
     div()
         .flex()
         .items_start()
-        .gap(px(12.))
+        .gap(px(KEYS_GAP))
         .py(px(if small { 2. } else { 4. }))
         .child(
             div()
-                .w(px(KEYS_W))
+                .w(px(keys_w))
+                .h(px(row))
                 .flex_none()
                 .flex()
-                .flex_wrap()
-                .gap(px(4.))
-                .pt(px(1.))
-                .children(
-                    l.keys
-                        .iter()
-                        .map(|k| kbd_chip(t, k, ty::XS, ty::SEMIBOLD, 5.).into_any_element()),
-                ),
+                .items_center()
+                .child(keycap::alternatives(t, &l.keys, KEY_SIZE)),
         )
         .child(
             div()
                 .flex_1()
                 .min_w_0()
+                .pt(px(((row - lh) / 2.).max(0.)))
                 .text_size(px(if small { ty::SM } else { ty::BASE }))
-                .line_height(px(if small { ty::LH_18 } else { ty::LH }))
+                .line_height(px(lh))
                 .child(runs(&parts, q, t.accent)),
         )
         .into_any_element()
@@ -89,14 +100,25 @@ fn small_head(t: &Tokens, title: &str) -> impl IntoElement {
         .child(small_heading(title, ty::XS, ty::HEADING, t.dim))
 }
 
-fn group(t: &Tokens, g: &Group, small: bool) -> AnyElement {
+fn group(t: &Tokens, g: &Group, small: bool, keys_w: f32) -> AnyElement {
     div()
         .flex()
         .flex_col()
         .pb(px(if small { 8. } else { 14. }))
         .children(g.title.map(|h| small_head(t, h)))
-        .children(g.lines.iter().map(|l| line(t, l, "", small)))
+        .children(g.lines.iter().map(|l| line(t, l, "", small, keys_w)))
         .into_any_element()
+}
+
+/// Every group, as [`groups`] takes them.
+fn all(gs: &[Group]) -> Vec<&Group> {
+    gs.iter().collect()
+}
+
+/// Groups as a column's blocks, their keys one width.
+fn groups(t: &Tokens, window: &Window, gs: &[&Group], small: bool) -> Vec<AnyElement> {
+    let w = keys_w(window, gs.iter().flat_map(|g| g.lines.iter()));
+    gs.iter().map(|g| group(t, g, small, w)).collect()
 }
 
 /// A column: its heading (the context's), then its blocks.
@@ -153,30 +175,32 @@ fn pair(two: bool, a: gpui::Div, b: gpui::Div) -> AnyElement {
 
 /// A section, as the rail picks it: a context's keys with Everywhere's beside them, Everywhere's alone in two
 /// columns, or the words.
-pub(super) fn section(t: &Tokens, s: Section, two: bool) -> AnyElement {
-    let blocks = |sc: Scope, small: bool| -> Vec<(usize, AnyElement)> {
-        model::grouped(sc)
-            .iter()
-            .map(|g| (g.lines.len() + 1, group(t, g, small)))
-            .collect()
-    };
-    let only = |b: Vec<(usize, AnyElement)>| b.into_iter().map(|b| b.1).collect();
+pub(super) fn section(t: &Tokens, window: &Window, s: Section, two: bool) -> AnyElement {
+    let global = model::grouped(Scope::Global);
     match s {
         Section::Words => words(t, model::words(), "", two),
         Section::Keys(Scope::Global) if two => {
-            let (a, b) = halves(blocks(Scope::Global, false));
-            pair(true, column(t, s.title(), a), column(t, "", b))
+            let (a, b) = halves(global.iter().map(|g| (g.lines.len() + 1, g)).collect());
+            pair(
+                true,
+                column(t, s.title(), groups(t, window, &a, false)),
+                column(t, "", groups(t, window, &b, false)),
+            )
         }
         Section::Keys(Scope::Global) => {
-            column(t, s.title(), only(blocks(Scope::Global, false))).into_any_element()
+            column(t, s.title(), groups(t, window, &all(&global), false)).into_any_element()
         }
         Section::Keys(sc) => pair(
             two,
-            column(t, s.title(), only(blocks(sc, false))),
+            column(
+                t,
+                s.title(),
+                groups(t, window, &all(&model::grouped(sc)), false),
+            ),
             column(
                 t,
                 Section::Keys(Scope::Global).title(),
-                only(blocks(Scope::Global, true)),
+                groups(t, window, &all(&global), true),
             ),
         ),
     }
@@ -228,8 +252,11 @@ fn words(t: &Tokens, ws: &[Word], q: &str, two: bool) -> AnyElement {
     pair(true, column(t, "The words", a), column(t, "", b))
 }
 
+/// A block of what the filter found: a context's matching lines, or (`None`) the words.
+type Hit<'a> = Option<&'a (Scope, Vec<Line>)>;
+
 /// What the filter found: each context's matches under its name, then the words.
-pub(super) fn found(t: &Tokens, f: &Found, q: &str, two: bool) -> AnyElement {
+pub(super) fn found(t: &Tokens, window: &Window, f: &Found, q: &str, two: bool) -> AnyElement {
     let ql = q.to_lowercase();
     if f.is_empty() {
         return div()
@@ -238,34 +265,39 @@ pub(super) fn found(t: &Tokens, f: &Found, q: &str, two: bool) -> AnyElement {
             .child(SharedString::from(format!("No key or word matches “{q}”.")))
             .into_any_element();
     }
-    let mut blocks: Vec<(usize, AnyElement)> = f
-        .keys
-        .iter()
-        .map(|(sc, ls)| {
-            let el = div()
-                .flex()
-                .flex_col()
-                .pb(px(14.))
-                .child(small_head(t, sc.title()))
-                .children(ls.iter().map(|l| line(t, l, &ql, false)))
-                .into_any_element();
-            (ls.len() + 1, el)
-        })
-        .collect();
+    // Each context's matches (`Some`), then the words (`None`), split before they are drawn: a column's keys are
+    // as wide as its own widest.
+    let mut blocks: Vec<(usize, Hit<'_>)> =
+        f.keys.iter().map(|k| (k.1.len() + 1, Some(k))).collect();
     if !f.words.is_empty() {
-        let el = div()
-            .flex()
-            .flex_col()
-            .child(small_head(t, "The words"))
-            .children(f.words.iter().map(|w| word(t, w, &ql)))
-            .into_any_element();
-        blocks.push((f.words.len() * 2 + 1, el));
+        blocks.push((f.words.len() * 2 + 1, None));
     }
+    let draw = |bs: Vec<Hit<'_>>| -> Vec<AnyElement> {
+        let w = keys_w(window, bs.iter().flatten().flat_map(|(_, ls)| ls.iter()));
+        bs.into_iter()
+            .map(|b| match b {
+                Some((sc, ls)) => div()
+                    .flex()
+                    .flex_col()
+                    .pb(px(14.))
+                    .child(small_head(t, sc.title()))
+                    .children(ls.iter().map(|l| line(t, l, &ql, false, w)))
+                    .into_any_element(),
+                None => div()
+                    .flex()
+                    .flex_col()
+                    .child(small_head(t, "The words"))
+                    .children(f.words.iter().map(|w| word(t, w, &ql)))
+                    .into_any_element(),
+            })
+            .collect()
+    };
     let n: usize = f.keys.iter().map(|(_, l)| l.len()).sum::<usize>() + f.words.len();
     let title = format!("{n} {} for “{q}”", if n == 1 { "match" } else { "matches" });
     if !two {
-        return column(t, &title, blocks.into_iter().map(|b| b.1).collect()).into_any_element();
+        let all = blocks.into_iter().map(|b| b.1).collect();
+        return column(t, &title, draw(all)).into_any_element();
     }
     let (a, b) = halves(blocks);
-    pair(true, column(t, &title, a), column(t, "", b))
+    pair(true, column(t, &title, draw(a)), column(t, "", draw(b)))
 }

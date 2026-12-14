@@ -10,7 +10,7 @@ const TYPED: &[(&str, &[usize])] = &[
     (".font_weight(", &[0]),
     ("small_heading(", &[1, 2]),
     ("kbd_plain(", &[1, 3]),
-    ("kbd_chip(", &[2, 3]),
+    ("kbd_chip(", &[2]),
     ("mono(", &[1]),
     ("heading(", &[2]),
 ];
@@ -150,9 +150,9 @@ fn no_raw_type() {
 fn the_check_catches_raw_type() {
     assert_eq!(raw_in("div().text_size(px(12.))").len(), 1);
     assert_eq!(raw_in("div().line_height(z.p(18.))").len(), 1);
-    assert_eq!(raw_in("kbd_chip(t, k, 11., ty::SEMIBOLD, 6.)").len(), 1);
+    assert_eq!(raw_in("kbd_chip(t, k, 11.)").len(), 1);
     assert_eq!(raw_in("x.font_weight(FontWeight(600.))").len(), 2);
     assert!(raw_in("div().text_size(px(ty::SM)).line_height(px(ty::LH_18))").is_empty());
-    assert!(raw_in("kbd_chip(t, k, ty::XS, ty::SEMIBOLD, 6.)").is_empty());
+    assert!(raw_in("kbd_chip(t, k, ty::XS)").is_empty());
     assert!(raw_in("// .text_size(px(12.))").is_empty());
 }

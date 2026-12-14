@@ -111,7 +111,7 @@ fn runs_fold_and_digits_span() {
     let map = model::scope_lines(Scope::Map);
     assert!(
         map.iter()
-            .any(|l| l.label == "The nearest card" && l.keys == ["↑↓←→", "hjkl"])
+            .any(|l| l.label == "The nearest card" && l.keys == ["↑↓←→", "h j k l"])
     );
 }
 

@@ -98,7 +98,7 @@ impl Draw<'_> {
                 } else {
                     t.text
                 })
-                .child(kbd_chip(t, &a.key.to_string(), ty::XS, ty::SEMIBOLD, 5.))
+                .child(kbd_chip(t, &a.key.to_string(), ty::XS))
                 .when(!compact, |b| b.child(text(&a.label)))
                 .when(compact, |b| b.tooltip(crate::widgets::tip(a.label.clone())));
             if let Some(e) = self.live.as_ref().filter(|_| !self.asleep) {

@@ -152,13 +152,7 @@ fn filter_box(
                 .child(text(&s))
         }))
         .child(find_toggle(t, v, cx))
-        .child(kbd_chip(
-            t,
-            &chip("Filter the lines"),
-            ty::XS,
-            ty::SEMIBOLD,
-            5.,
-        ))
+        .child(kbd_chip(t, &chip("Filter the lines"), ty::XS))
 }
 
 /// The level: one segment per level tab.
