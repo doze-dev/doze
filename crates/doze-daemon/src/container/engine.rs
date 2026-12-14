@@ -199,12 +199,11 @@ fn volumes(c: &mut Client, want: &Want) -> Result<(), String> {
     Ok(())
 }
 
-/// A port on 127.0.0.1 nothing holds now.
+/// A port on 127.0.0.1 nothing holds now, from the engine's own ports (`doze_engine::ports::free_port`): below the
+/// ephemeral range, and never one this daemon handed out already. A port from `bind(0)` is one the system hands out
+/// again by itself, to the next outgoing connection, in the gap before the container engine binds it.
 fn free_port() -> Result<u16, String> {
-    std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
-        .and_then(|l| l.local_addr())
-        .map(|a| a.port())
-        .map_err(|e| format!("a free port: {e}"))
+    doze_engine::ports::free_port().map_err(|e| format!("a free port: {e}"))
 }
 
 /// The engine's refusal, with what was being done and its hint.
