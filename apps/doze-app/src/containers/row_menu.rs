@@ -102,7 +102,7 @@ pub(super) fn address_cell(
     cx: &mut Context<ContainersView>,
 ) -> AnyElement {
     let Some(a) = v.address_of(&r.name) else {
-        return plain(t, &r.address, w).into_any_element();
+        return give_way(plain(t, &r.address, w), v).into_any_element();
     };
     let name = r.name.clone();
     let shown = div()
@@ -140,7 +140,7 @@ pub(super) fn address_cell(
             .child(format!("+{}", a.more.len()))
     });
     let ports = open.then(|| ports(t, &a.more, cx));
-    plain(t, "", w)
+    give_way(plain(t, "", w), v)
         .relative()
         .flex()
         .items_center()
@@ -149,6 +149,13 @@ pub(super) fn address_cell(
         .children(plus)
         .children(ports)
         .into_any_element()
+}
+
+/// In a narrow window the address gives way with the name and the state (`list::ADDR_MIN`).
+fn give_way(d: gpui::Div, v: &ContainersView) -> gpui::Div {
+    d.when(!v.wide, |d| {
+        d.flex_shrink(1.).min_w(px(super::list::ADDR_MIN))
+    })
 }
 
 fn plain(t: &Tokens, text: &str, w: f32) -> gpui::Div {

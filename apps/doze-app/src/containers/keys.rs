@@ -240,11 +240,13 @@ pub(super) fn filter_box(t: &Tokens, v: &ContainersView, focused: bool) -> Optio
     Some(
         div()
             .flex()
-            .flex_none()
             .items_center()
             .gap(px(8.))
             .h(px(28.))
+            // It gives way in a narrow window, down to room for a word or two.
             .w(px(220.))
+            .min_w(px(120.))
+            .flex_shrink(1.)
             .pl(px(2.))
             .pr(px(8.))
             .rounded(px(7.))

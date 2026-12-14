@@ -73,6 +73,9 @@ pub(crate) fn copy_link(t: &Tokens, id: impl Into<gpui::ElementId>, label: &str)
         .child(text(label))
 }
 
+/// `.kv`'s key column: the values of a card's rows start on one line.
+pub(crate) const KEY_W: f32 = 96.;
+
 /// `.kv`: key, value, and a copy link when there is something to copy.
 pub(crate) fn kv_row(
     t: &Tokens,
@@ -96,7 +99,7 @@ pub(crate) fn kv_row(
         .min_h(px(26.))
         .child(
             div()
-                .w(px(96.))
+                .w(px(KEY_W))
                 .flex_none()
                 .text_color(t.dim)
                 .child(text(&r.k)),

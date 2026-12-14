@@ -17,7 +17,7 @@ pub(super) fn side(
     cx: &mut Context<ContainersView>,
 ) -> impl IntoElement {
     div()
-        .w(px(190.))
+        .w(px(crate::widgets::SIDE_W))
         .flex_none()
         .flex()
         .flex_col()
@@ -84,7 +84,15 @@ pub(super) fn head(t: &Tokens, title: &str, sub: &str, right: Vec<AnyElement>) -
                 .text_color(t.bright)
                 .child(s(title)),
         )
-        .child(div().min_w_0().text_color(t.dim).child(s(sub)))
+        .child(
+            div()
+                .min_w_0()
+                .whitespace_nowrap()
+                .overflow_hidden()
+                .text_ellipsis()
+                .text_color(t.dim)
+                .child(s(sub)),
+        )
         .child(div().flex_1())
         .children(right)
 }
@@ -128,8 +136,18 @@ pub(super) fn facts_after(
     c
 }
 
-/// A table's head row: its headings in sentence case, in fixed widths (`None`: the rest of the row).
-pub(super) fn table_head(t: &Tokens, cols: &[(&str, Option<f32>)]) -> gpui::Div {
+/// A table's column: its heading in sentence case, its width (`None`: the rest of the row), the least it gives way
+/// to in a narrow window, and whether it shows in a window narrower than `list::WIDE` (as the list's Created does
+/// not).
+pub(super) struct Col {
+    pub(super) name: &'static str,
+    pub(super) w: Option<f32>,
+    pub(super) min: f32,
+    pub(super) narrow: bool,
+}
+
+/// A table's head row: its columns' headings, those the window's width shows.
+pub(super) fn table_head(t: &Tokens, cols: &[Col], wide: bool) -> gpui::Div {
     let mut row = div()
         .flex()
         .items_center()
@@ -137,14 +155,19 @@ pub(super) fn table_head(t: &Tokens, cols: &[(&str, Option<f32>)]) -> gpui::Div 
         .px(px(16.))
         .pt(px(10.))
         .pb(px(8.));
-    for (name, w) in cols {
-        row = row.child(width(div(), *w).child(small_heading(name, ty::XS, ty::SEMIBOLD, t.dim)));
+    for c in cols.iter().filter(|c| wide || c.narrow) {
+        row = row.child(width(div().min_w_0(), c).child(small_heading(
+            c.name,
+            ty::XS,
+            ty::SEMIBOLD,
+            t.dim,
+        )));
     }
     row
 }
 
-/// A table row: cells in the head's widths, a line above it.
-pub(super) fn table_row(t: &Tokens, cells: Vec<(AnyElement, Option<f32>)>) -> gpui::Div {
+/// A table row: a cell per column, in the head's widths and only where the head shows its column; a line above it.
+pub(super) fn table_row(t: &Tokens, cols: &[Col], wide: bool, cells: Vec<AnyElement>) -> gpui::Div {
     let mut row = div()
         .flex()
         .items_center()
@@ -153,17 +176,20 @@ pub(super) fn table_row(t: &Tokens, cells: Vec<(AnyElement, Option<f32>)>) -> gp
         .px(px(16.))
         .border_t_1()
         .border_color(t.line);
-    for (cell, w) in cells {
-        row = row.child(width(div().min_w_0(), w).child(cell));
+    for (cell, c) in cells.into_iter().zip(cols) {
+        if wide || c.narrow {
+            row = row.child(width(div().min_w_0().overflow_hidden(), c).child(cell));
+        }
     }
     row
 }
 
-fn width(d: gpui::Div, w: Option<f32>) -> gpui::Div {
-    match w {
-        Some(w) => d.w(px(w)).flex_none(),
+fn width(d: gpui::Div, c: &Col) -> gpui::Div {
+    let d = match c.w {
+        Some(w) => d.w(px(w)),
         None => d.flex_1(),
-    }
+    };
+    d.flex_shrink(1.).min_w(px(c.min))
 }
 
 /// A table: its head and rows in one panel.

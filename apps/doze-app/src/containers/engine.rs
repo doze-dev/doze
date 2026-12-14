@@ -28,8 +28,10 @@ fn memory(t: &Tokens, p: &EnginePage) -> gpui::Div {
             .flex()
             .items_baseline()
             .gap(px(8.))
-            .child(mono(m.now.clone(), ty::FIGURE, t.bright))
-            .child(div().text_color(t.dim).child(s(&m.while_what))),
+            // In a narrow card what it is while goes under the figure.
+            .flex_wrap()
+            .child(mono(m.now.clone(), ty::FIGURE, t.bright).flex_none())
+            .child(div().min_w_0().text_color(t.dim).child(s(&m.while_what))),
     );
     if let Some(w) = &m.warm {
         c = c.child(kv(t, "Empty and warm", w));
@@ -274,12 +276,16 @@ pub(super) fn page(
         .child(div().min_w_0().text_color(t.dim).child(s(&p.detail)))
         .child(div().flex_1())
         .children(right);
+    // Side by side, each as wide as the other; one over the other in a window narrower than the list's `WIDE`, where
+    // two cards beside the side list leave the keys no room.
+    let wide = v.wide;
     let row = |a: gpui::Div, b: gpui::Div| {
         div()
             .flex()
+            .when(!wide, gpui::Styled::flex_col)
             .gap(px(14.))
-            .child(a.flex_1())
-            .child(b.flex_1())
+            .child(a.flex_1().min_w_0())
+            .child(b.flex_1().min_w_0())
     };
     div()
         .flex()

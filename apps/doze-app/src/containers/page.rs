@@ -172,7 +172,12 @@ pub(super) fn page(
         .items_center()
         .gap(px(12.))
         .child(
+            // A long name, or a narrow window, cuts the name rather than push the buttons out.
             div()
+                .min_w(px(80.))
+                .whitespace_nowrap()
+                .overflow_hidden()
+                .text_ellipsis()
                 .text_size(px(ty::XL))
                 .font_weight(ty::HEADING)
                 .text_color(t.bright)
