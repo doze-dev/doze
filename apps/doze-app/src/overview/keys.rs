@@ -32,6 +32,15 @@ pub(super) fn keys(
         match v.view {
             View::Map if small => small_map_keys(lit),
             View::Map => map_keys(lit, lens),
+            // Nothing to cross: no rows to move over, wake or open; the ways to what does show these services.
+            View::Grid if v.home.grid.empty.is_some() => (
+                vec![
+                    (chip_of("List"), "list"),
+                    (chip_of("Map"), "map"),
+                    (chip_of("Edit doze.hcl"), "edit doze.hcl"),
+                ],
+                "the Grid fills in once an app refers to something",
+            ),
             View::Grid => (
                 vec![
                     (

@@ -113,6 +113,9 @@ fn same(got: &Value, want: &Value, at: &str) {
         (Value::Number(_), Value::Null) if at == "/vitals/state/failed" => {}
         // Improvement, on purpose: a sync that did not finish is its own look (`tainted`), counted apart; Go had none.
         (Value::Number(_), Value::Null) if at == "/vitals/state/tainted" => {}
+        // Improvement, on purpose: the memory key says each share's unit (`web 213 MB`); Go wrote the bare number.
+        (Value::String(g), Value::String(w))
+            if at == "/vitals/mem/key" && g.replace(" MB", "") == *w => {}
         (Value::Number(g), Value::Number(w)) => {
             let (g, w) = (g.as_f64().unwrap(), w.as_f64().unwrap());
             assert!((g - w).abs() < 1e-9, "{at}: {g} is not Go's {w}");
@@ -123,8 +126,31 @@ fn same(got: &Value, want: &Value, at: &str) {
 
 /// Compares a page with Go's JSON, without the parts named in `drop`.
 fn check<T: serde::Serialize>(page: &T, go: &Value, drop: &[&str]) {
-    let got = slashes(norm(&serde_json::to_value(page).unwrap(), drop));
-    same(&got, &slashes(norm(go, drop)), "");
+    let mut got = slashes(norm(&serde_json::to_value(page).unwrap(), drop));
+    let mut want = slashes(norm(go, drop));
+    apart(&mut got, &mut want);
+    same(&got, &want, "");
+}
+
+/// Improvement, on purpose: an app that refers to nothing and that nothing refers to has no row of blanks in the Grid;
+/// it is named under the table (`apart`). Go drew the row: it is taken out of Go's rows here.
+fn apart(got: &mut Value, want: &mut Value) {
+    let Some(names) = got
+        .pointer_mut("/grid")
+        .and_then(|g| g.as_object_mut())
+        .and_then(|g| g.remove("apart"))
+    else {
+        return;
+    };
+    let names: Vec<&str> = names
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|n| n.as_str().unwrap())
+        .collect();
+    if let Some(rows) = want.pointer_mut("/grid/rows").and_then(Value::as_array_mut) {
+        rows.retain(|r| !names.contains(&r["name"].as_str().unwrap_or("")));
+    }
 }
 
 /// A fixture hub through the hub, its meters and logs watched, as Go's view tests run it.
