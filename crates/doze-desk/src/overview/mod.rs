@@ -7,6 +7,7 @@
 
 mod config;
 mod grid;
+mod grid_empty;
 mod home;
 mod pane;
 mod shape;
@@ -16,7 +17,10 @@ mod vitals;
 
 pub(crate) use config::on_file;
 pub use config::{ConfigChanged, ConfigError, SrcLine, config_changed, config_error};
-pub use grid::{GridCell, GridCol, GridHead, GridRow, GridTip, GridView, grid, map_instance};
+pub use grid::{
+    GridCell, GridCol, GridEmpty, GridHead, GridRow, GridTip, GridView, grid, map_instance,
+};
+pub use grid_empty::apart_note;
 pub use home::{Group, Home, Row, banner, home};
 pub use pane::{Crash, Kv, NeedChip, Pane, Pill, pane};
 pub use shape::{Decl, Refs, Shape, ShapeError, parse_status};

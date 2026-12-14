@@ -124,8 +124,10 @@ fn mem_meter(all: Vec<words::Share<'_>>) -> Meter {
             label: unit(s.v),
         })
         .collect();
-    for s in shares.iter().take(3) {
-        key.push(format!("{} {}", s.name, s.label));
+    // Each with its unit (`push 12 MB`), not the bare number the bar's label keeps (Go wrote `push 12`).
+    for (s, v) in shares.iter().zip(&m.shares).take(3) {
+        #[allow(clippy::cast_possible_truncation)] // WHY: bytes, far under i64::MAX
+        key.push(format!("{} {}", s.name, words::mb(v.v as i64)));
     }
     if shares.len() > 3 {
         key.push(format!("+{} more", shares.len() - 3));

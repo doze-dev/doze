@@ -1,7 +1,8 @@
 //! The Grid (Go `view/grid.go`, the MapGrid board): the stack as a table that reads the same at thirty services as
-//! at five. A row needs each column it has a dot in. The rows are the apps in the Map's order, callers first; the
-//! columns are the apps something needs, then what the stack shares, most used first, then the tasks that run before
-//! each app. The order is the Map's own (`doze-map`), so the two views never disagree about who comes first.
+//! at five. A row needs each column it has a dot in. The rows are the apps that take part (that need something or are
+//! needed) in the Map's order, callers first; the columns are the apps something needs, then what the stack shares
+//! (modules, services, containers), most used first, then the tasks that run before each app. The order is the Map's
+//! own (`doze-map`), so the two views never disagree about who comes first.
 
 use std::collections::HashMap;
 use std::time::SystemTime;
@@ -28,6 +29,25 @@ pub struct GridView {
     /// What the grid cannot show yet, when the stack has a broker.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub later: String,
+    /// The apps that refer to nothing and that nothing refers to: no row of blanks for them, their names under the
+    /// table instead.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub apart: Vec<String>,
+    /// What the Grid says in place of the table when nothing crosses: no app refers to anything here.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub empty: Option<GridEmpty>,
+}
+
+/// The Grid with nothing to cross: what it shows, why it is empty here, and how to fill it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct GridEmpty {
+    pub title: String,
+    pub why: String,
+    pub how: String,
+    /// A few lines of doze.hcl that would fill it, made of this stack's own names.
+    pub example: String,
+    /// Whether the List and the Map have anything to show instead.
+    pub others: bool,
 }
 
 /// A group's caption over its columns.
@@ -113,8 +133,10 @@ struct Flow<'a> {
     shared: Vec<&'a str>,
 }
 
-fn is_shared(kind: &str) -> bool {
-    matches!(kind, "module" | "service" | "")
+/// What an app uses rather than calls: a module, a service, a container. (A container was read as a task, so an app
+/// that referred to one showed it under "Before it".)
+pub(super) fn is_shared(kind: &str) -> bool {
+    matches!(kind, "module" | "service" | "container" | "")
 }
 
 fn get<'m, 'a>(m: &'m Links<'a>, k: &str) -> &'m [&'a str] {
@@ -233,7 +255,14 @@ pub fn grid(ins: &[Pair<'_>], now: SystemTime) -> GridView {
     let mut count = vec![0usize; g.cols.len()];
     for a in &order {
         let row = row(&f, &g.cols, a, now, &mut count);
-        g.rows.push(row);
+        // A row takes part when it needs something or something needs it; a row of blanks says nothing.
+        let part = row.cells.iter().any(|c| c.dot || !c.text.is_empty())
+            || g.cols.iter().any(|c| c.name == *a);
+        if part {
+            g.rows.push(row);
+        } else {
+            g.apart.push(a.clone());
+        }
     }
     g.foot = g
         .cols
@@ -248,6 +277,10 @@ pub fn grid(ins: &[Pair<'_>], now: SystemTime) -> GridView {
         })
         .collect();
     g.later = later(&f, &g.cols);
+    if g.cols.is_empty() {
+        g.empty = Some(super::grid_empty::empty(ins, &order));
+        g.apart.clear();
+    }
     g
 }
 
@@ -348,8 +381,7 @@ fn row(f: &Flow<'_>, cols: &[GridCol], a: &str, now: SystemTime, count: &mut [us
 
 fn need_tip(f: &Flow<'_>, c: &GridCol, a: &str) -> GridTip {
     let (verb, kind) = if c.kind == "shared" {
-        let k = f.kind(&c.name);
-        ("uses", if k.is_empty() { "module" } else { k })
+        ("uses", super::grid_empty::prefix(f.kind(&c.name)))
     } else {
         ("needs", "app")
     };

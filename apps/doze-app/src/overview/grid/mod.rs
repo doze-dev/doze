@@ -7,7 +7,11 @@
 //! row's name and a column's name stay in sight however far it scrolls. Only the rows and columns in view are built:
 //! the window's size bounds what can show, so a 2,000-service Grid builds a screenful, not four million cells. The
 //! notes under the table sit outside the scroll, always whole.
+//!
+//! The box is as tall as its rows, up to the window: a short table is not stretched into a tall blank card. When
+//! nothing crosses (no app refers to anything) there is no table at all, but the card that says why ([`empty`]).
 
+mod empty;
 mod parts;
 
 use std::ops::Range;
@@ -137,6 +141,15 @@ pub(super) fn view(
     window: &Window,
     cx: &mut Context<OverviewView>,
 ) -> impl IntoElement {
+    let mut out = div()
+        .key_context("Grid")
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_h_0();
+    if let Some(e) = v.home.grid.empty.clone() {
+        return out.child(empty::card_of(t, &e, cx));
+    }
     clamp(v);
     let size = window.viewport_size();
     // What can show is at most the window: enough rows and columns are built to fill it, wherever the box sits.
@@ -150,7 +163,6 @@ pub(super) fn view(
         .relative()
         .flex()
         .flex_col()
-        .flex_1()
         .min_h_0()
         .mx(px(28.))
         .mb(px(14.))
@@ -170,12 +182,6 @@ pub(super) fn view(
         .child(head)
         .child(table)
         .children(notes(t, &v.home.grid));
-    let mut out = div()
-        .key_context("Grid")
-        .flex()
-        .flex_col()
-        .flex_1()
-        .min_h_0();
     if !v.query.is_empty() {
         out = out.child(filter(t, v, None, cx));
     }
@@ -198,15 +204,18 @@ fn table(
     let dy = first as f32 * ROW_H - v.grid.y;
     let (names, cells) = body(t, v, first..last, cols, cx);
     let port = v.grid.port.clone();
+    // A pixel short, so the last line's rule does not double the rule over the notes.
+    let tall = extent(v).1 - 1.;
     let measure = canvas(
         move |b, _, _| port.set((f32::from(b.size.width), f32::from(b.size.height))),
         |_, _, _, _| {},
     )
     .absolute()
     .size_full();
+    // As tall as the rows, and shrunk to the window when they are more than it holds (then it scrolls).
     div()
         .flex()
-        .flex_1()
+        .h(px(tall))
         .min_h_0()
         .child(
             div()
@@ -316,8 +325,8 @@ fn body(
     (names, lines)
 }
 
-/// The notes under the table: that there is nothing to cross yet, and what the Grid cannot show yet. They sit under
-/// the scrolled part, whole, so the table never cuts them.
+/// The notes under the table: the apps it leaves out, and what the Grid cannot show yet. They sit under the scrolled
+/// part, whole, so the table never cuts them.
 fn notes(t: &Tokens, g: &GridView) -> Vec<AnyElement> {
     let note = |text: &str| {
         div()
@@ -333,8 +342,8 @@ fn notes(t: &Tokens, g: &GridView) -> Vec<AnyElement> {
             .into_any_element()
     };
     let mut out = Vec::new();
-    if g.rows.is_empty() {
-        out.push(note("No app here refers to another app or to a shared service yet, so there is nothing to cross. The Grid fills in as doze.hcl's apps refer to what they use."));
+    if !g.apart.is_empty() {
+        out.push(note(&doze_desk::overview::apart_note(&g.apart)));
     }
     if !g.later.is_empty() {
         out.push(note(&g.later));
