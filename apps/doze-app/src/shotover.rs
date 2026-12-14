@@ -43,9 +43,10 @@ pub(crate) fn stage(root: &mut Root, window: &mut Window, cx: &mut Context<Root>
         }
         Some(w) if w.contains('=') && group(root, w, cx) => {}
         Some("first-run") => root.first_run_shot(cx),
-        // The help sheet over whatever page the shot is on; `help-words` on its glossary; `--query` typed in.
-        Some(w @ ("help" | "help-words")) => {
-            help(root, w == "help-words", s.query.as_deref(), window, cx)
+        // The help sheet over whatever page the shot is on; `help-words` on its glossary, `help-everywhere` on
+        // Everywhere's keys; `--query` typed in.
+        Some(w @ ("help" | "help-words" | "help-everywhere")) => {
+            help(root, w, s.query.as_deref(), window, cx)
         }
         Some("alerts") => {
             root.attn.alerts = root
@@ -79,19 +80,19 @@ pub(crate) fn stage(root: &mut Root, window: &mut Window, cx: &mut Context<Root>
     }
 }
 
-/// The help sheet over the page, on its words or with a filter typed.
-fn help(
-    root: &mut Root,
-    on_words: bool,
-    q: Option<&str>,
-    window: &mut Window,
-    cx: &mut Context<Root>,
-) {
+/// The help sheet over the page, on the section `w` names (its own context's for `help`) or with a filter typed.
+fn help(root: &mut Root, w: &str, q: Option<&str>, window: &mut Window, cx: &mut Context<Root>) {
+    use crate::overlays::help::model::Section;
     root.on_help(&crate::actions::ShowHelp, window, cx);
+    let on = match w {
+        "help-words" => Some(Section::Words),
+        "help-everywhere" => Some(Section::Keys(crate::actions::Scope::Global)),
+        _ => None,
+    };
     if let Some(Overlay::Help(h)) = root.overlay_now() {
         h.update(cx, |h, cx| {
-            if on_words {
-                h.show(crate::overlays::help::model::Section::Words, window, cx);
+            if let Some(on) = on {
+                h.show(on, window, cx);
             }
             if let Some(q) = q {
                 h.type_in(q, window, cx);
