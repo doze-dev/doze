@@ -10,6 +10,10 @@ use crate::theme::{Tokens, ty};
 pub(crate) const MONO_FAMILY: &str = "Geist Mono";
 pub(crate) const UI_FAMILY: &str = "Geist";
 
+/// The width of the list at a page's left: a stack's instances, Settings' sections, the Containers tab's pages and
+/// its engine corner. One width, so the column does not jump between tabs.
+pub(crate) const SIDE_W: f32 = 224.;
+
 /// `.mono, code, kbd`: the mono face, its ligatures off (Go `font-variant-ligatures: none`), so `//`, `->` and `!=`
 /// in an address or a command read as typed. The words inside inherit both.
 pub(crate) trait Mono: Styled + Sized {

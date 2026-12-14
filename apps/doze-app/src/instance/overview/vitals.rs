@@ -51,13 +51,22 @@ pub(crate) fn chart_card(
                 .gap(px(8.))
                 .child(
                     div()
+                        .flex_none()
                         .text_size(px(ty::FIGURE))
                         .font_weight(ty::SEMIBOLD)
                         .text_color(t.bright)
                         .font_features(ty::tabular())
                         .child(text(&c.now)),
                 )
-                .child(div().text_color(t.dim).child(text(&c.sub))),
+                .child(
+                    div()
+                        .min_w_0()
+                        .whitespace_nowrap()
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .text_color(t.dim)
+                        .child(text(&c.sub)),
+                ),
         )
         .child(
             div()

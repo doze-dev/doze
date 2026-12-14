@@ -5,18 +5,29 @@ use doze_containers_view::shelf::VolumeLine;
 use doze_desk::containers::ImagesPage;
 use gpui::{AnyElement, Context, IntoElement, div, prelude::*, px};
 
+use super::parts::Col;
 use super::{ContainersView, parts};
 use crate::instance::ui::{button, card};
 use crate::kit::{mono, s};
 use crate::theme::{Tokens, ty};
 
-const IMAGE_COLS: [(&str, Option<f32>); 6] = [
-    ("Image", None),
-    ("Built for", Some(170.)),
-    ("Own", Some(80.)),
-    ("Shared", Some(80.)),
-    ("Pulled", Some(110.)),
-    ("Used by", Some(160.)),
+const fn col(name: &'static str, w: Option<f32>, min: f32, narrow: bool) -> Col {
+    Col {
+        name,
+        w,
+        min,
+        narrow,
+    }
+}
+
+/// In a narrow window Shared and Pulled leave; what an image holds alone and what uses it stay.
+const IMAGE_COLS: [Col; 6] = [
+    col("Image", None, 140., true),
+    col("Built for", Some(170.), 70., true),
+    col("Own", Some(80.), 56., true),
+    col("Shared", Some(80.), 56., false),
+    col("Pulled", Some(110.), 80., false),
+    col("Used by", Some(160.), 60., true),
 ];
 
 fn text(t: &Tokens, words: &str, dim: bool) -> AnyElement {
@@ -26,6 +37,15 @@ fn text(t: &Tokens, words: &str, dim: bool) -> AnyElement {
         .text_ellipsis()
         .text_color(if dim { t.dim } else { t.text })
         .child(s(words))
+        .into_any_element()
+}
+
+/// An image's or a volume's name: on one line, cut when its column gives way.
+fn name(t: &Tokens, name: &str) -> AnyElement {
+    mono(name.to_owned(), ty::SM_UP, t.bright)
+        .whitespace_nowrap()
+        .overflow_hidden()
+        .text_ellipsis()
         .into_any_element()
 }
 
@@ -49,9 +69,9 @@ fn used_by(t: &Tokens, used: &[String]) -> AnyElement {
 pub(super) fn images(
     t: &Tokens,
     p: &ImagesPage,
+    wide: bool,
     cx: &mut Context<ContainersView>,
 ) -> impl IntoElement {
-    let widths: Vec<Option<f32>> = IMAGE_COLS.iter().map(|c| c.1).collect();
     let rows = p
         .rows
         .iter()
@@ -62,14 +82,14 @@ pub(super) fn images(
                 .child(s(&r.built_for))
                 .into_any_element();
             let cells = vec![
-                mono(r.name.clone(), ty::SM_UP, t.bright).into_any_element(),
+                name(t, &r.name),
                 built,
                 figure(t, &r.own, false),
                 figure(t, &r.shared, true),
                 text(t, &r.pulled, true),
                 used_by(t, &r.used_by),
             ];
-            parts::table_row(t, cells.into_iter().zip(widths.iter().copied()).collect())
+            parts::table_row(t, &IMAGE_COLS, wide, cells)
         })
         .collect();
     let mut out = div()
@@ -77,7 +97,11 @@ pub(super) fn images(
         .flex_col()
         .gap(px(14.))
         .child(parts::head(t, "Images", &p.summary, Vec::new()))
-        .child(parts::table(t, parts::table_head(t, &IMAGE_COLS), rows));
+        .child(parts::table(
+            t,
+            parts::table_head(t, &IMAGE_COLS, wide),
+            rows,
+        ));
     if let Some(c) = &p.clean {
         out = out.child(
             card(t)
@@ -103,11 +127,11 @@ pub(super) fn images(
     out
 }
 
-const VOLUME_COLS: [(&str, Option<f32>); 4] = [
-    ("Volume", None),
-    ("Size", Some(100.)),
-    ("Used by", Some(220.)),
-    ("", Some(96.)),
+const VOLUME_COLS: [Col; 4] = [
+    col("Volume", None, 120., true),
+    col("Size", Some(100.), 60., true),
+    col("Used by", Some(220.), 60., true),
+    col("", Some(96.), 96., true),
 ];
 
 /// "Remove…" on a volume's row: the question that asks for its name, typed.
@@ -134,19 +158,19 @@ pub(super) fn volumes(
     t: &Tokens,
     summary: &str,
     rows: &[VolumeLine],
+    wide: bool,
     cx: &mut Context<ContainersView>,
 ) -> impl IntoElement {
-    let widths: Vec<Option<f32>> = VOLUME_COLS.iter().map(|c| c.1).collect();
     let rows = rows
         .iter()
         .map(|r| {
             let cells = vec![
-                mono(r.name.clone(), ty::SM_UP, t.bright).into_any_element(),
+                name(t, &r.name),
                 figure(t, &r.size, false),
                 used_by(t, &r.used_by),
                 remove(t, &r.name, cx),
             ];
-            parts::table_row(t, cells.into_iter().zip(widths.iter().copied()).collect())
+            parts::table_row(t, &VOLUME_COLS, wide, cells)
         })
         .collect();
     div()
@@ -154,5 +178,9 @@ pub(super) fn volumes(
         .flex_col()
         .gap(px(14.))
         .child(parts::head(t, "Volumes", summary, Vec::new()))
-        .child(parts::table(t, parts::table_head(t, &VOLUME_COLS), rows))
+        .child(parts::table(
+            t,
+            parts::table_head(t, &VOLUME_COLS, wide),
+            rows,
+        ))
 }

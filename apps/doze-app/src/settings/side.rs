@@ -22,7 +22,7 @@ pub(super) fn side(
     let warn = to_do(&v.parts) > 0 || v.left.as_ref().is_some_and(|l| !l.is_empty());
     let on = |s: Section| v.section == s;
     div()
-        .w(px(224.))
+        .w(px(crate::widgets::SIDE_W))
         .flex_none()
         .flex()
         .flex_col()

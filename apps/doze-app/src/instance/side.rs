@@ -30,7 +30,7 @@ pub(crate) enum Pick {
 
 fn frame(t: &Tokens) -> Div {
     div()
-        .w(px(224.))
+        .w(px(crate::widgets::SIDE_W))
         .flex_none()
         .flex()
         .flex_col()

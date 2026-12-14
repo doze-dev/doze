@@ -59,6 +59,15 @@ pub(super) const IMAGE_MIN: f32 = 90.;
 pub(super) const CREATED_W: f32 = 56.;
 pub(super) const SWITCH_W: f32 = 34.;
 pub(super) const STATE_W: f32 = 300.;
+/// The least the address takes in a window narrower than [`WIDE`]: there, at the app's least width, the whole of
+/// a long address does not fit beside the rest, so it is cut too (a click still copies it whole).
+pub(super) const ADDR_MIN: f32 = 90.;
+
+/// The space between a row's cells (and their headers): closer in a window narrower than [`WIDE`], so the row fits
+/// its card at the app's least width.
+pub(super) fn cell_gap(wide: bool) -> f32 {
+    if wide { 14. } else { 10. }
+}
 
 /// How a container's row is drawn: on the Containers screen (its state and image, its switch), or on Home (what it is
 /// part of in their place, no switch, dimmed while the engine sleeps).
@@ -71,6 +80,8 @@ pub(crate) struct Shape<'a> {
     pub(crate) dimmed: bool,
     /// The least the image's column takes: 0 lets it give way first (a narrow window, Home).
     pub(crate) image_min: f32,
+    /// The space between its cells ([`cell_gap`]).
+    pub(crate) gap: f32,
 }
 
 /// The row's middle: the state word and why, and the image; or, on Home, what the container is part of.
@@ -107,7 +118,7 @@ pub(crate) struct Cells {
 }
 
 /// A container's row, the one the Containers screen and Home both draw: mark, name, the state word and why (or
-/// what it is part of), image, address (never cut), memory, and what the screen adds after it.
+/// what it is part of), image, address (cut only in a narrow window), memory, and what the screen adds after it.
 pub(crate) fn row_el(
     t: &Tokens,
     r: &Row,
@@ -123,7 +134,7 @@ pub(crate) fn row_el(
         .relative()
         .flex()
         .items_center()
-        .gap(px(14.))
+        .gap(px(shape.gap))
         .h(px(40.))
         .px(px(16.))
         .border_t_1()
@@ -225,6 +236,7 @@ fn row(
         part: None,
         dimmed: false,
         image_min: if v.wide { IMAGE_MIN } else { 0. },
+        gap: cell_gap(v.wide),
     };
     let cells = Cells {
         addr: Some(super::row_menu::address_cell(t, v, r, addr_w, cx)),
