@@ -14,7 +14,8 @@ use crate::widgets::{Mono as _, switch};
 
 /// The state word in its tone, and why (or, while an ask is under way, what it is doing, in the cool tone and
 /// alone): wide enough for the longest the view says with its figure whole
-/// (`awake · woken by a connection · 702 ms`, moves-01); the image's column gives way.
+/// (`awake · woken by a connection · 702 ms`, moves-01) when the row has room. Beside a long image it gives way, its
+/// why cut, so the image is whole (`image_width`).
 fn state(t: &Tokens, r: &Row) -> gpui::Div {
     let (word, tone) = if r.doing.is_empty() {
         (r.look.word, word_tone(t, r))
@@ -56,6 +57,8 @@ fn state(t: &Tokens, r: &Row) -> gpui::Div {
 pub(super) const WIDE: f32 = 1180.;
 pub(super) const NAME_W: f32 = 170.;
 pub(super) const IMAGE_MIN: f32 = 90.;
+/// The most the image's least grows to for a long name ([`image_width`]): about 26 characters.
+pub(super) const IMAGE_MAX: f32 = 200.;
 pub(super) const CREATED_W: f32 = 56.;
 pub(super) const SWITCH_W: f32 = 34.;
 pub(super) const STATE_W: f32 = 300.;
@@ -181,7 +184,10 @@ fn row(
     t: &Tokens,
     v: &ContainersView,
     r: &Row,
-    addr_w: f32,
+    Cols {
+        addr: addr_w,
+        image_min,
+    }: Cols,
     cx: &mut Context<ContainersView>,
 ) -> AnyElement {
     let (e, name) = (cx.entity(), r.name.clone());
@@ -235,7 +241,7 @@ fn row(
         selected: v.selected.as_deref() == Some(r.name.as_str()),
         part: None,
         dimmed: false,
-        image_min: if v.wide { IMAGE_MIN } else { 0. },
+        image_min,
         gap: cell_gap(v.wide),
     };
     let cells = Cells {
@@ -259,6 +265,25 @@ pub(crate) fn address_width<'a>(rows: impl Iterator<Item = &'a Row>) -> f32 {
     w.clamp(140., 360.)
 }
 
+/// The image column's least in a wide window: as wide as the longest image shown, so that an ordinary name
+/// (`busybox:latest`, `postgres:17-alpine`) is whole; the state's column, whose words are mostly short, gives way
+/// instead (it was cut to `busybox:lat…` at 1280 px with the state's column half empty). Bounded as the address is:
+/// never under [`IMAGE_MIN`], and a registry path past [`IMAGE_MAX`] is cut rather than take the state's room.
+pub(super) fn image_width<'a>(rows: impl Iterator<Item = &'a Row>) -> f32 {
+    let longest = rows.map(|r| r.engine.chars().count()).max().unwrap_or(0);
+    #[allow(clippy::cast_precision_loss)] // WHY: a character count, far under 2^24
+    let w = longest as f32 * ty::SM * 0.6 + 12.;
+    w.clamp(IMAGE_MIN, IMAGE_MAX)
+}
+
+/// The widths the rows and their headers share, from what the page shows: the address column's, and the least the
+/// image's takes (0 in a window narrower than [`WIDE`], where it gives way first).
+#[derive(Clone, Copy)]
+pub(super) struct Cols {
+    pub(super) addr: f32,
+    pub(super) image_min: f32,
+}
+
 fn cell(text: &str, w: Option<f32>, color: gpui::Hsla) -> gpui::Div {
     let d = div()
         .min_w_0()
@@ -279,12 +304,12 @@ fn group(
     t: &Tokens,
     v: &ContainersView,
     g: &ListGroup,
-    addr_w: f32,
+    cols: Cols,
     cx: &mut Context<ContainersView>,
 ) -> gpui::Div {
     let open = !v.folded.contains(&g.key);
     let rows: Vec<AnyElement> = if open {
-        g.rows.iter().map(|r| row(t, v, r, addr_w, cx)).collect()
+        g.rows.iter().map(|r| row(t, v, r, cols, cx)).collect()
     } else {
         Vec::new()
     };
@@ -382,12 +407,16 @@ fn page_rest(
     } else if p.groups.is_empty() {
         out = out.child(day_one(t, v, cx));
     }
-    let addr_w = address_width(p.groups.iter().flat_map(|g| g.rows.iter()));
+    let all = || p.groups.iter().flat_map(|g| g.rows.iter());
+    let cols = Cols {
+        addr: address_width(all()),
+        image_min: if v.wide { image_width(all()) } else { 0. },
+    };
     out = out.children(super::list_head::toolbar(t, v, cx));
     if !p.groups.is_empty() {
-        out = out.child(super::list_head::columns(t, v, addr_w, cx));
+        out = out.child(super::list_head::columns(t, v, cols, cx));
     }
-    out.children(p.groups.iter().map(|g| group(t, v, g, addr_w, cx)))
+    out.children(p.groups.iter().map(|g| group(t, v, g, cols, cx)))
 }
 
 /// Nothing run yet: what the engine is and costs, the command to run a first container, and the two things to do
@@ -433,4 +462,41 @@ fn day_one(t: &Tokens, v: &ContainersView, cx: &mut Context<ContainersView>) -> 
                 .child(copy)
                 .child(docker),
         )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rows(images: &[&str]) -> Vec<Row> {
+        images
+            .iter()
+            .map(|i| Row {
+                engine: (*i).to_owned(),
+                ..Row::default()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_image_column_holds_its_longest_ordinary_name_whole() {
+        let w = |images: &[&str]| image_width(rows(images).iter());
+        let need = |name: &str| {
+            #[allow(clippy::cast_precision_loss)] // WHY: a character count, far under 2^24
+            let n = name.chars().count() as f32;
+            n * ty::SM * 0.6
+        };
+        assert!(w(&["busybox", "busybox:latest"]) >= need("busybox:latest"));
+        assert!(w(&["postgres:17-alpine"]) >= need("postgres:17-alpine"));
+        assert!(
+            (w(&["alpine"]) - IMAGE_MIN).abs() < f32::EPSILON,
+            "never under the least"
+        );
+        let long = "ghcr.io/some-organisation/some-service-image:2026.12.14";
+        assert!(
+            (w(&[long]) - IMAGE_MAX).abs() < f32::EPSILON,
+            "a registry path is cut"
+        );
+        assert!((w(&[]) - IMAGE_MIN).abs() < f32::EPSILON);
+    }
 }
