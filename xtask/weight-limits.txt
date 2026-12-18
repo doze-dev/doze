@@ -111,7 +111,10 @@
 # view's rule table of dev servers): +5,568 B of __text on darwin/arm64 (5,164,516 to 5,170,084 B; file 7,005,552 to
 # 7,022,208 B, one 16 KiB page), no package added. CI on x86_64 Linux: 10,586,464 (main, #368) to 10,597,616 B
 # (+11,152 B), so the line moves to 10,603,000 B (weight/2026-12-14-loopback-only.md).
-doze-cli 10603000 240 0
+# 2026-12-18, the path model of doze.hcl (defaults.dir, path.root, anchored tls/home/data_dir, lint's missing-path
+# warnings): CI on x86_64 Linux 10,602,352 (main) to 10,605,440 B (+3,088 B), so the line moves to 10,611,000 B
+# (weight/2026-12-18-hcl-paths.md).
+doze-cli 10611000 240 0
 
 # doze-kafka and doze-aws: their lines and their history moved with them to doze-broker and doze-cloud (2026-12, the
 # repository split). The containers engine's, doze-containers, is in doze-containers.
