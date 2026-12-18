@@ -106,8 +106,8 @@ async fn migrate_and_lint_go_through_the_stacks_daemon_to_the_module() {
     );
     assert_eq!(std::fs::read_to_string(&marker).unwrap(), "2");
 
-    // lint: the module pass through the daemon passes the file as it is.
-    let (code, out, err) = run(&["lint"]).await.unwrap();
+    // lint --modules: the module pass through the daemon passes the file as it is.
+    let (code, out, err) = run(&["lint", "--modules"]).await.unwrap();
     assert_eq!(code, 0, "{out}{err}");
     assert!(out.starts_with("✓ doze.hcl is valid: 2 modules"), "{out}");
     // An edit to e's block, written after the daemon started: still linted through the module, which answers its
@@ -118,7 +118,7 @@ async fn migrate_and_lint_go_through_the_stacks_daemon_to_the_module() {
         hcl.replace("greeting = \"hi\"", "greeting = \"hello\""),
     )
     .unwrap();
-    let (code, out, err) = run(&["lint"]).await.unwrap();
+    let (code, out, err) = run(&["lint", "--modules"]).await.unwrap();
     assert_eq!(code, 0, "{out}{err}");
     // A mistake the module pass finds: exit 5, in its words.
     std::fs::write(
@@ -126,7 +126,7 @@ async fn migrate_and_lint_go_through_the_stacks_daemon_to_the_module() {
         hcl.replace("module.e.env.ECHO_URL", "module.e.env.NOSUCH"),
     )
     .unwrap();
-    let (code, out, err) = run(&["lint"]).await.unwrap();
+    let (code, out, err) = run(&["lint", "--modules"]).await.unwrap();
     assert_eq!(code, 5, "{out}{err}");
     assert!(
         err.contains("error[DZ0301]") && err.contains("NOSUCH"),

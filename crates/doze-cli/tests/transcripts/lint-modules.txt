@@ -1,0 +1,138 @@
+# lint checks each module block's arguments against what its module declares, read from the documentation already on
+# this machine (`doze modules docs` keeps it), with no network and no module run: a typo gets the nearest name, a value
+# the wrong type, a required argument left out, each at its line and column (exit 5). A module with no documentation
+# here is listed as not checked and lint still exits 0, with the command that keeps it.
+@ registry
+@ project bare
+@ cached valkey
+@ cached postgres
+@ file project/doze.hcl module valkey "cache" {\n  version         = 9\n  maxmemory_polcy = "lru"\n}\n
+@ file project/wrongtype/doze.hcl module valkey "cache" {\n  version          = 9\n  maxmemory_policy = 100\n}\n
+@ file project/nested/doze.hcl module postgres "db" {\n  version = 17\n  database "app" {\n    ownr = "x"\n  }\n}\n
+@ file project/fine/doze.hcl module valkey "cache" {\n  version          = 9\n  maxmemory_policy = "allkeys-lru"\n}\n\nmodule postgres "db" {\n  version = 17\n}\n
+
+$ doze lint
+exit 5
+stderr:
+| error[DZ0301]: Unsupported argument
+|   --> doze.hcl:3:3
+|    |
+|  3 |   maxmemory_polcy = "lru"
+|    |   ^^^^^^^^^^^^^^^ did you mean "maxmemory_policy"?
+|    |
+|    = An argument named "maxmemory_polcy" is not expected here.
+|   fix: correct it in doze.hcl, then: doze lint
+json exit 5
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze lint",
+|   "ok": false,
+|   "error": {
+|     "code": "config_invalid",
+|     "message": "Unsupported argument",
+|     "exit": 5,
+|     "id": "DZ0301",
+|     "span": {
+|       "file": "doze.hcl",
+|       "line": 3,
+|       "column": 3,
+|       "label": "did you mean \"maxmemory_policy\"?"
+|     },
+|     "notes": [
+|       "An argument named \"maxmemory_polcy\" is not expected here."
+|     ],
+|     "fix": "correct it in doze.hcl, then: doze lint"
+|   }
+| }
+
+$ doze -c wrongtype lint
+exit 5
+stderr:
+| error[DZ0301]: Incorrect value type
+|   --> wrongtype/doze.hcl:3:22
+|    |
+|  3 |   maxmemory_policy = 100
+|    |                      ^^^
+|    |
+|    = The argument "maxmemory_policy" takes a string, but it is a number.
+|   fix: correct it in wrongtype/doze.hcl, then: doze lint
+json exit 5
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze lint",
+|   "ok": false,
+|   "error": {
+|     "code": "config_invalid",
+|     "message": "Incorrect value type",
+|     "exit": 5,
+|     "id": "DZ0301",
+|     "span": {
+|       "file": "wrongtype/doze.hcl",
+|       "line": 3,
+|       "column": 22
+|     },
+|     "notes": [
+|       "The argument \"maxmemory_policy\" takes a string, but it is a number."
+|     ],
+|     "fix": "correct it in wrongtype/doze.hcl, then: doze lint"
+|   }
+| }
+
+$ doze -c nested lint
+exit 5
+stderr:
+| error[DZ0301]: Unsupported argument
+|   --> nested/doze.hcl:4:5
+|    |
+|  4 |     ownr = "x"
+|    |     ^^^^ did you mean "owner"?
+|    |
+|    = An argument named "ownr" is not expected here.
+|   fix: correct it in nested/doze.hcl, then: doze lint
+json exit 5
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze lint",
+|   "ok": false,
+|   "error": {
+|     "code": "config_invalid",
+|     "message": "Unsupported argument",
+|     "exit": 5,
+|     "id": "DZ0301",
+|     "span": {
+|       "file": "nested/doze.hcl",
+|       "line": 4,
+|       "column": 5,
+|       "label": "did you mean \"owner\"?"
+|     },
+|     "notes": [
+|       "An argument named \"ownr\" is not expected here."
+|     ],
+|     "fix": "correct it in nested/doze.hcl, then: doze lint"
+|   }
+| }
+
+$ doze -c fine lint
+exit 0
+stdout:
+| ✓ fine is valid: 2 modules
+json exit 0
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze lint",
+|   "ok": true,
+|   "data": {
+|     "config": "fine",
+|     "declared": {
+|       "module": 2,
+|       "service": 0,
+|       "task": 0
+|     },
+|     "disabled": 0,
+|     "unchecked": []
+|   }
+| }

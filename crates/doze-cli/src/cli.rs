@@ -126,7 +126,7 @@ pub enum Cmd {
     /// Add a module or a service to doze.hcl
     #[command(after_help = examples::ADD)]
     Add(Add),
-    /// Check doze.hcl without touching the daemon or any data
+    /// Check doze.hcl (offline: runs nothing, writes nothing)
     #[command(after_help = examples::LINT)]
     Lint(Lint),
     /// Format doze.hcl and its sibling *.doze.hcl files

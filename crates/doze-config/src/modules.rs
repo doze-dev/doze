@@ -4,6 +4,7 @@
 
 use crate::model::ModuleBody;
 use doze_hcl::Value;
+use doze_module_proto::msg::hello::Schema;
 use std::collections::BTreeMap;
 
 /// What a module declares about itself.
@@ -60,6 +61,11 @@ pub trait Modules {
     fn cached(&self, ty: &str) -> Option<ModuleInfo>;
     /// Why a type cannot be looked up, when there is more to say than "no module called …".
     fn lookup_error(&self, _ty: &str) -> Option<String> {
+        None
+    }
+    /// The arguments and blocks a module block of this type takes, when they are known without running the module (its
+    /// manifest, or its documentation on this machine). None: the block's arguments are not checked here.
+    fn arguments(&self, _ty: &str, _version: &str) -> Option<Schema> {
         None
     }
     /// Every module type the catalog knows, for "did you mean".

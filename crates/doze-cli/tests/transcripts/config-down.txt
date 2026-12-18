@@ -175,11 +175,11 @@ json:
 |   }
 | }
 
-$ doze -c . lint --offline
+$ doze -c . lint
 exit 0
 stdout:
 | ✓ . passes the first pass: 1 module, 1 app
-|   ! module blocks not checked (--offline): valkey
+|   ! module blocks not checked (no documentation on this machine): valkey · doze modules docs valkey keeps it
 json exit 0
 json:
 | {
@@ -195,9 +195,16 @@ json:
 |       "task": 0
 |     },
 |     "disabled": 0,
+|     "fix": "doze modules docs valkey keeps it",
+|     "reasons": [
+|       {
+|         "type": "valkey",
+|         "why": "no documentation on this machine"
+|       }
+|     ],
 |     "unchecked": [
 |       "valkey"
 |     ],
-|     "why": "--offline"
+|     "why": "no documentation on this machine"
 |   }
 | }

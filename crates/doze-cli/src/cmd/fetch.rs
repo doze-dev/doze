@@ -64,6 +64,12 @@ pub(crate) fn module(
     }
 }
 
+/// What this machine already holds of `src` (its verified index and its documentation), with no network and nothing
+/// written: none when it has not got both.
+pub(crate) fn held(ctx: &Ctx<'_>, src: &Source) -> Option<Module> {
+    cached(ctx, &Cache::new(&ctx.home), src, true).map(|(m, _)| m)
+}
+
 enum Failure {
     Unreachable(FetchError),
     Refused(Diagnostic),

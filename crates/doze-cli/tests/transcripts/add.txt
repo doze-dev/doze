@@ -91,8 +91,7 @@ stderr:
 | error[DZ0310]: --as is for a service, and postgres is a registry module
 |   fix: doze add postgres
 
-$ doze lint --offline
+$ doze lint
 exit 0
 stdout:
-| ✓ doze.hcl passes the first pass: 4 modules, 2 services
-|   ! module blocks not checked (--offline): postgres, valkey
+| ✓ doze.hcl is valid: 4 modules, 2 services

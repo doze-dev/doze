@@ -22,7 +22,7 @@ json:
 |   }
 | }
 
-$ doze lint --offline
+$ doze lint
 exit 0
 stdout:
 | ✓ doze.hcl is valid: nothing declared

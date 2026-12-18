@@ -38,6 +38,7 @@ impl<'a> Loader<'a, '_> {
                 if let Some(inst) = cfg.instances.get_mut(p.idx) {
                     inst.body_print = print;
                 }
+                self.check_arguments(cfg, p)?;
                 let inst = cfg.instances.get(p.idx).cloned().unwrap_or_default();
                 crate::shape::stand_in(&inst, stand_ins.get(&inst.name))
             } else {
@@ -238,6 +239,7 @@ impl<'a> Loader<'a, '_> {
             if ds.has_errors() {
                 return Err(diag_error(files, ds));
             }
+            self.check_arguments(cfg, p)?;
             Spec::Module(b)
         };
         let Some(inst) = cfg.instances.get_mut(p.idx) else {

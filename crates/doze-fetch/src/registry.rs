@@ -6,6 +6,7 @@ use crate::http;
 pub mod index;
 pub mod latest;
 pub mod meta;
+mod meta_schema;
 /// What a module declares for doze's guessing (module contract), as [`Cache::hints`] gathers it.
 pub use doze_module_proto::msg::hints::ModuleHints;
 pub mod select;

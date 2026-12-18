@@ -9,6 +9,7 @@
 //! A config that does not load is drawn at print time in the proposal's style (O6): one error per diagnostic, at the
 //! line and column Go gives, with the source line and a caret under the span ([`render`]).
 
+pub(crate) mod documented;
 pub(crate) mod render;
 
 use crate::cmd::modules;
@@ -88,6 +89,21 @@ impl Loader {
     /// The project's shape, offline; exit 5 with what is wrong in it.
     pub(crate) fn shape(&self, project: &Project) -> Result<Config, Diagnostic> {
         let opts = self.options();
+        let path = self.relative(&source(project));
+        doze_config::load_shape(&path.to_string_lossy(), &opts)
+            .map_err(|e| render::diagnose(&e, &self.host.cwd))
+    }
+
+    /// The project's shape, offline, with module blocks' arguments checked against `modules` where it knows them.
+    pub(crate) fn shape_with(
+        &self,
+        project: &Project,
+        modules: &dyn doze_config::Modules,
+    ) -> Result<Config, Diagnostic> {
+        let opts = Options {
+            modules,
+            ..self.options()
+        };
         let path = self.relative(&source(project));
         doze_config::load_shape(&path.to_string_lossy(), &opts)
             .map_err(|e| render::diagnose(&e, &self.host.cwd))
