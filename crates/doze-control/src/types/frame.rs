@@ -122,6 +122,9 @@ pub struct Response {
     /// The `lint` op: module types whose blocks could not be checked, and why (Rust daemon, additive).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub unchecked: Vec<UncheckedView>,
+    /// The `outputs` op's answer, in the order doze.hcl declares them (Rust daemon, additive).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub outputs: Vec<OutputView>,
     /// The `value` op's part of a value (Rust daemon, additive).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub value: Option<super::blocks::ValueView>,
@@ -165,6 +168,18 @@ pub struct UncheckedView {
     pub ty: String,
     /// Why its build could not be had.
     pub why: String,
+}
+
+/// One `output` block as the daemon evaluated it (Rust daemon, additive: the `outputs` op). A sensitive output's value
+/// is on the wire; what is shown of it is the client's to decide.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct OutputView {
+    pub name: String,
+    pub value: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub description: String,
+    pub sensitive: bool,
 }
 
 /// One change `apply` would make (Rust daemon, additive: the `plan` op).

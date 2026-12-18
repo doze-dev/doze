@@ -116,6 +116,8 @@ pub const NO_APP: Id = id("DZ0408", Exit::Machine);
 pub const SELF_UPDATE_UNSUPPORTED: Id = id("DZ0602", Exit::Failed);
 /// `update`: the install tool (brew) failed or could not be run.
 pub const UPDATE_FAILED: Id = id("DZ0603", Exit::Failed);
+/// `output`: the stack declares no output of that name.
+pub const NO_SUCH_OUTPUT: Id = id("DZ0716", Exit::NotFound);
 /// `run`: the command could not be started (not found, not runnable).
 pub const COMMAND_UNRUNNABLE: Id = id("DZ0711", Exit::Failed);
 

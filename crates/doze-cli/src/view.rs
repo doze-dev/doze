@@ -53,6 +53,7 @@ pub enum View {
     Console(crate::cmd::console::Console),
     Env(crate::cmd::env::Vars),
     Url(crate::cmd::env::Line),
+    Outputs(crate::cmd::outputs::Listing),
     Migrated(crate::cmd::migrate::Migrated),
 }
 
@@ -66,6 +67,7 @@ impl View {
             View::Console(c) => c.human(),
             View::Env(e) => e.human(p),
             View::Url(u) => format!("{}\n", u.url),
+            View::Outputs(o) => o.human(p),
             View::Migrated(m) => m.human(p),
             View::Version(v) => v.human(),
             View::Plan(plan) => plan.render(p),
@@ -120,6 +122,7 @@ impl Serialize for View {
             View::Console(c) => c.serialize(s),
             View::Env(e) => e.serialize(s),
             View::Url(u) => u.serialize(s),
+            View::Outputs(o) => o.serialize(s),
             View::Migrated(m) => m.serialize(s),
             View::Version(v) => v.serialize(s),
             View::Plan(plan) => DryRun {

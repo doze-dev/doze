@@ -227,6 +227,17 @@ fn info_of(cfg: &doze_config::Config, build: &doze_control::Build) -> StackInfo 
         dir: cfg.dir.clone(),
         loaded: Some(std::time::SystemTime::now()),
         build: build.clone(),
+        outputs: cfg
+            .output_order
+            .iter()
+            .filter_map(|n| cfg.outputs.get(n))
+            .map(|o| doze_control::OutputView {
+                name: o.name.clone(),
+                value: o.value.clone(),
+                description: o.description.clone(),
+                sensitive: o.sensitive,
+            })
+            .collect(),
     }
 }
 
@@ -448,3 +459,34 @@ use labels::labels;
 #[cfg(all(test, unix))]
 pub(crate) use labels::speaks_http;
 pub(crate) use labels::{at_ports, bound_ports, console_of, fronted_one, label, serves_http};
+
+#[cfg(test)]
+mod tests {
+    use super::info_of;
+    use doze_config::model::Output;
+
+    #[test]
+    fn the_stack_info_carries_the_outputs_in_declared_order() {
+        let out = |name: &str, sensitive: bool| Output {
+            name: name.into(),
+            value: format!("v-{name}"),
+            description: String::new(),
+            sensitive,
+        };
+        let cfg = doze_config::Config {
+            outputs: [out("b", false), out("a", true)]
+                .into_iter()
+                .map(|o| (o.name.clone(), o))
+                .collect(),
+            output_order: vec!["b".into(), "a".into()],
+            ..doze_config::Config::default()
+        };
+        let info = info_of(&cfg, &doze_control::Build::default());
+        let got: Vec<(&str, bool)> = info
+            .outputs
+            .iter()
+            .map(|o| (o.name.as_str(), o.sensitive))
+            .collect();
+        assert_eq!(got, [("b", false), ("a", true)]);
+    }
+}

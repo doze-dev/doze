@@ -200,6 +200,12 @@ pub const ALL: &[Action] = &[
         Optional,
         Local,
     ),
+    row(
+        "output",
+        "show the stack's output values (a sensitive one only by name, or with --raw)",
+        Optional,
+        Local,
+    ),
     dash(
         also(
             row("url", "copy a service's connect line", Required, Local),

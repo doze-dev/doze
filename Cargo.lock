@@ -1779,6 +1779,7 @@ version = "0.0.0"
 dependencies = [
  "doze-engine",
  "doze-hcl",
+ "doze-logstore",
  "doze-module-proto",
  "doze-names",
  "hcl-edit",

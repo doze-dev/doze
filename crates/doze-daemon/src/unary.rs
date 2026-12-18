@@ -38,6 +38,13 @@ pub(crate) async fn answer(d: &Daemon, req: &doze_control::Request) -> Response 
         Op::Plan => return plan(d, &req.db).await,
         Op::Migrate => return crate::admin::migrate(d, &req.db).await,
         Op::Lint => return crate::lint::lint(d, &req.input).await,
+        Op::Outputs => {
+            return Response {
+                ok: true,
+                outputs: d.inner.info.outputs.clone(),
+                ..Response::default()
+            };
+        }
         Op::Value => return crate::blocks::value(d, req).await,
         Op::Children => return crate::blocks::children(d, req).await,
         Op::Add => return crate::live::add(d, &req.block).await,

@@ -186,7 +186,7 @@ impl<'a> Loader<'a, '_> {
 }
 
 fn root_schema() -> Schema {
-    ["listen", "home", "data_dir", "stack", "doze"]
+    ["home", "data_dir", "stack", "doze"]
         .iter()
         .fold(Schema::default(), |s, a| s.attr(a, false))
         .block("defaults", &[])
@@ -363,9 +363,10 @@ impl<'a> Loader<'a, '_> {
             auto,
             host: Some(self.opts.host),
         };
-        let vs = self.in_ctx(None, Probes::No, |ctx| {
+        let (vs, sensitive) = self.in_ctx(None, Probes::No, |ctx| {
             vars::resolve_variables(files, &c.variables, &inputs, ctx)
         })?;
+        let secrets = crate::secrets::Secrets::new(sensitive, &c.locals);
         self.set_var("var", Value::Object(vs));
         let globals = self.base.variables.clone().unwrap_or_default();
         let locals = vars::evaluate_locals(files, &c.locals, &globals, self.funcs)?;
@@ -413,7 +414,7 @@ impl<'a> Loader<'a, '_> {
             }
         }
         let (outs, order) = self.in_ctx(None, Probes::No, |ctx| {
-            vars::evaluate_outputs(files, &c.outputs, ctx)
+            vars::evaluate_outputs(files, &c.outputs, ctx, &secrets)
         })?;
         (cfg.outputs, cfg.output_order) = (outs, order);
         cfg.warnings = crate::lint::warnings(files, cfg, &c.variables, &self.runnables);

@@ -60,6 +60,16 @@ pub struct Env {
 }
 
 #[derive(Debug, Args)]
+pub struct Output {
+    /// The output to print, as its bare value (a sensitive one too); none: every one
+    #[arg(value_name = "name")]
+    pub name: Option<String>,
+    /// Show sensitive values in the list as well
+    #[arg(long)]
+    pub raw: bool,
+}
+
+#[derive(Debug, Args)]
 pub struct Run {
     /// Set the `doze env` variables in the command's environment
     #[arg(long)]

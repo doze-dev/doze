@@ -56,8 +56,9 @@ pub fn resolve_variables(
     blocks: &[Block<'_>],
     inputs: &Inputs<'_>,
     ctx: &Context<'_>,
-) -> Result<BTreeMap<String, Value>> {
+) -> Result<(BTreeMap<String, Value>, BTreeSet<String>)> {
     let mut vars = BTreeMap::new();
+    let mut sensitive = BTreeSet::new();
     let mut seen: BTreeMap<String, At> = BTreeMap::new();
     for b in blocks {
         let name = b.label(0).to_owned();
@@ -85,16 +86,21 @@ pub fn resolve_variables(
             }
             want = ty;
         }
+        let secret = v.bool("sensitive");
+        if secret {
+            sensitive.insert(name.clone());
+        }
         let one = One {
             src,
             name: &name,
             want: &want,
             at: &b.def,
+            secret,
         };
         vars.insert(name.clone(), one.resolve(v.expr("default"), inputs, ctx)?);
     }
     stray_cli(inputs.cli, &seen)?;
-    Ok(vars)
+    Ok((vars, sensitive))
 }
 
 fn stray_cli(cli: &BTreeMap<String, String>, seen: &BTreeMap<String, At>) -> Result<()> {
@@ -126,6 +132,8 @@ struct One<'s> {
     name: &'s str,
     want: &'s Type,
     at: &'s At,
+    /// The variable is `sensitive`: no message quotes its value.
+    secret: bool,
 }
 
 impl One<'_> {
@@ -172,9 +180,18 @@ impl One<'_> {
                 self.src,
                 self.at,
                 format!("variable {}: invalid value", go_quote(self.name)),
-                e.0,
+                self.said(e.0),
             )
         })
+    }
+
+    /// Why a value was refused: what the parser said, unless the value is a secret, which that may quote.
+    fn said(&self, why: String) -> String {
+        if self.secret {
+            "the variable is sensitive, so its value is not shown".into()
+        } else {
+            why
+        }
     }
 
     /// Go's `parseStringValue`: text as the variable's type (an expression for a collection).
@@ -184,11 +201,16 @@ impl One<'_> {
             Type::String | Type::Dynamic => return Ok(Value::string(s)),
             Type::Number | Type::Bool => {
                 return convert(&Value::string(s), self.want).map_err(|e| {
+                    let shown = if self.secret {
+                        String::new()
+                    } else {
+                        format!(" {}", go_quote(s))
+                    };
                     pos_err(
                         self.src,
                         self.at,
-                        format!("variable {q} from {source}: invalid value {}", go_quote(s)),
-                        e.0,
+                        format!("variable {q} from {source}: invalid value{shown}"),
+                        self.said(e.0),
                     )
                 });
             }
@@ -200,13 +222,13 @@ impl One<'_> {
                 self.src,
                 self.at,
                 format!("variable {q} from {source}: invalid value"),
-                e,
+                self.said(e),
             )),
             Err(crate::override_expr::ExprError::Parse(e)) => Err(pos_err(
                 self.src,
                 self.at,
                 format!("variable {q} from {source}: not a valid expression"),
-                e,
+                self.said(e),
             )),
         }
     }
@@ -340,11 +362,12 @@ impl Locals<'_, '_, '_> {
     }
 }
 
-/// Go's `evaluateOutputs`: each output's value as text.
-pub fn evaluate_outputs(
+/// Go's `evaluateOutputs`: each output's value as text, and whether it is sensitive.
+pub(crate) fn evaluate_outputs(
     src: &dyn Sources,
     blocks: &[Block<'_>],
     ctx: &Context<'_>,
+    secrets: &crate::secrets::Secrets,
 ) -> Result<(BTreeMap<String, crate::model::Output>, Vec<String>)> {
     let mut out = BTreeMap::new();
     let mut order = Vec::new();
@@ -375,7 +398,8 @@ pub fn evaluate_outputs(
             name: name.clone(),
             value: render_value(&v),
             description: o.str("description"),
-            sensitive: o.bool("sensitive"),
+            // An output that reads a sensitive variable is as sensitive as the variable.
+            sensitive: o.bool("sensitive") || secrets.reads(value),
         };
         out.insert(name.clone(), o);
         order.push(name);

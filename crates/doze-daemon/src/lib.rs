@@ -115,6 +115,8 @@ pub struct StackInfo {
     pub loaded: Option<std::time::SystemTime>,
     /// The doze this daemon runs, said in every hello.
     pub build: doze_control::Build,
+    /// The config's `output` blocks as it evaluated them (what the `outputs` op answers), in declared order.
+    pub outputs: Vec<doze_control::OutputView>,
 }
 
 /// One stack's daemon: the engine, what the config says about each instance, and the socket.

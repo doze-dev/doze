@@ -21,6 +21,7 @@ stdout:
 |   sync                      Converge the stack with doze.hcl: create what is new, change what changed, remove what went
 |   status (tree, ls, ps)     Every service: its state, its address and what it uses
 |   env                       The services' connection variables, as exports to eval (or lines for a .env)
+|   output                    The stack's output values (a sensitive one shows when asked for by name)
 |   run                       Run a command with the stack up (with --env, its variables set)
 | 
 | One service:

@@ -1,0 +1,117 @@
+# output: the stack's output values from the running daemon's config. A sensitive one prints as <sensitive> in the
+# list (also as JSON, where its value is null), and in full only when asked for by name or with --raw.
+@ project bare
+@ daemon outputs
+
+$ doze output
+exit 0
+stdout:
+| db_url      = postgres://doze@127.0.0.1:5432/db
+| admin_token = <sensitive>
+json exit 0
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze output",
+|   "ok": true,
+|   "data": [
+|     {
+|       "description": "where the app connects",
+|       "name": "db_url",
+|       "sensitive": false,
+|       "value": "postgres://doze@127.0.0.1:5432/db"
+|     },
+|     {
+|       "name": "admin_token",
+|       "sensitive": true,
+|       "value": null
+|     }
+|   ]
+| }
+
+$ doze output admin_token
+exit 0
+stdout:
+| t0ps3cret
+json exit 0
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze output",
+|   "ok": true,
+|   "data": {
+|     "name": "admin_token",
+|     "sensitive": true,
+|     "value": "t0ps3cret"
+|   }
+| }
+
+$ doze output --raw
+exit 0
+stdout:
+| db_url      = postgres://doze@127.0.0.1:5432/db
+| admin_token = t0ps3cret
+json exit 0
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze output",
+|   "ok": true,
+|   "data": [
+|     {
+|       "description": "where the app connects",
+|       "name": "db_url",
+|       "sensitive": false,
+|       "value": "postgres://doze@127.0.0.1:5432/db"
+|     },
+|     {
+|       "name": "admin_token",
+|       "sensitive": true,
+|       "value": "t0ps3cret"
+|     }
+|   ]
+| }
+
+$ doze output db_url
+exit 0
+stdout:
+| postgres://doze@127.0.0.1:5432/db
+json exit 0
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze output",
+|   "ok": true,
+|   "data": {
+|     "description": "where the app connects",
+|     "name": "db_url",
+|     "sensitive": false,
+|     "value": "postgres://doze@127.0.0.1:5432/db"
+|   }
+| }
+
+$ doze output db_ur
+exit 4
+stderr:
+| error[DZ0716]: the stack has no output called "db_ur"
+|   did you mean "db_url"?
+|   it has db_url, admin_token
+|   fix: doze output
+json exit 4
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze output",
+|   "ok": false,
+|   "error": {
+|     "code": "not_found",
+|     "message": "the stack has no output called \"db_ur\"",
+|     "exit": 4,
+|     "id": "DZ0716",
+|     "notes": [
+|       "did you mean \"db_url\"?",
+|       "it has db_url, admin_token"
+|     ],
+|     "fix": "doze output"
+|   }
+| }

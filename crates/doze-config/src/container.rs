@@ -10,12 +10,15 @@ use crate::command::resolve_dir;
 use crate::error::{At, Result, diag_error, pos_err};
 use crate::gohcl::{Decoded, Spec, Ty, decode_body, opt, req};
 use crate::load::{Loader, Probes, Runnable};
-use crate::model::{Config, Container, Instance, Kind, Mount, Spec as RunSpec, Volume};
+use crate::model::{
+    CommandDefaults, Config, Container, Instance, Kind, Mount, Spec as RunSpec, Volume,
+};
 use crate::runspec;
 use doze_hcl::Value;
 use doze_hcl::decode::Schema;
 use doze_hcl::value::quote::go_quote;
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 /// The block's words.
 pub mod words {
@@ -141,6 +144,7 @@ impl<'a> Loader<'a, '_> {
         }
         let mut c = settings(&raw, &base, port).map_err(fail)?;
         c.port = inside;
+        apply_defaults(&mut c, &cfg.defaults.commands, rest);
         for b in &inner.blocks {
             self.nested(r, b, &base, &mut c, &what)?;
         }
@@ -282,6 +286,19 @@ fn settings(raw: &Decoded<'_>, base: &str, port: u16) -> std::result::Result<Con
         volumes: Vec::new(),
         mounts: Vec::new(),
     })
+}
+
+/// The stack's `defaults` where the block did not say: `ready_timeout`, and `env` key by key with the block's value
+/// winning. A container has no `restart`, so `defaults.restart` does not reach it; its `sleep` default is the
+/// stack's idle time, which the engine applies to any block with no sleep of its own.
+fn apply_defaults(c: &mut Container, d: &CommandDefaults, body: &Body<'_>) {
+    let (own, _, _) = body.partial_content(&attrs_schema(&[w::READY_TIMEOUT]));
+    if own.attr(w::READY_TIMEOUT).is_none() && d.ready_timeout > Duration::ZERO {
+        c.ready_timeout = d.ready_timeout;
+    }
+    for (k, v) in &d.env {
+        c.env.entry(k.clone()).or_insert_with(|| v.clone());
+    }
 }
 
 /// A program and its arguments, no shell: unset is the image's, an empty list is refused.

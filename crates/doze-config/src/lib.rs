@@ -50,6 +50,7 @@ mod render;
 mod runcmd;
 mod runnable;
 pub mod runspec;
+mod secrets;
 mod shape;
 pub mod stack;
 pub mod validate;

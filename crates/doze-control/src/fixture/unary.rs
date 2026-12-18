@@ -39,6 +39,7 @@ pub(crate) fn answer(state: &State, req: &Request) -> Response {
                 },
             )
         }
+        Op::Outputs => outputs(state),
         Op::Admin => {
             pause(state);
             let s = lock(&state.script);
@@ -78,6 +79,15 @@ pub(crate) fn answer(state: &State, req: &Request) -> Response {
             }
             outcome(fail.as_ref(), Response::default())
         }
+    }
+}
+
+/// The Rust daemon's `outputs` op: the scripted status says what the outputs are.
+fn outputs(state: &State) -> Response {
+    Response {
+        ok: true,
+        outputs: lock(&state.script).status.outputs.clone(),
+        ..Response::default()
     }
 }
 

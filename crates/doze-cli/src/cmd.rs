@@ -27,6 +27,7 @@ pub(crate) mod logs;
 pub(crate) mod migrate;
 pub(crate) mod modules;
 pub(crate) mod open;
+pub(crate) mod outputs;
 mod pin;
 mod progress;
 mod ready;
@@ -105,6 +106,7 @@ pub(crate) fn dispatch(
         Cmd::Up(u) => up::run(ctx, mode, &u, notices),
         Cmd::Run(r) => run::run(ctx, mode, &r),
         Cmd::Env(e) => env::run(ctx, mode, &e),
+        Cmd::Output(o) => outputs::run(ctx, mode, &o),
         Cmd::Url(u) => env::url(ctx, mode, &u),
         Cmd::Sync(s) => sync::run(ctx, mode, &s),
         Cmd::Migrate(m) => migrate::run(ctx, mode, &m),

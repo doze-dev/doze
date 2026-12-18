@@ -316,6 +316,7 @@ pub struct Output {
     pub name: String,
     pub value: String,
     pub description: String,
+    /// Declared `sensitive = true`, or reads a sensitive variable: shown only when asked for by name.
     pub sensitive: bool,
 }
 
