@@ -93,6 +93,15 @@ fn write(path: &Path, text: &str) {
     std::fs::write(path, text).unwrap();
 }
 
+/// The engine majors a fixture module's releases serve.
+fn majors(module: &str) -> [&'static str; 2] {
+    if module == "postgres" {
+        ["17", "18"]
+    } else {
+        ["8", "9"]
+    }
+}
+
 /// A module's fixture index: its releases (version, protocol, oldest doze), stable at the last, all signed.
 pub(crate) fn index_for(module: &str, releases: &[(&str, i64, &str)]) -> Index {
     let key = test_key();
@@ -122,7 +131,7 @@ pub(crate) fn index_for(module: &str, releases: &[(&str, i64, &str)]) -> Index {
                 )
             })
             .collect();
-        let engines = vec!["8".to_string(), "9".to_string()];
+        let engines = majors(module).iter().map(|m| m.to_string()).collect();
         idx.releases.insert(
             v.to_string(),
             Release {
@@ -207,7 +216,8 @@ pub(crate) fn write_registry(dir: &Path) {
 pub(crate) fn lock_text(tamper: bool) -> String {
     let mut out = String::from("doze: 0.2.1\nengines: {}\nmodules:\n");
     for (m, v, p) in [("postgres", "0.2.5", 2), ("valkey", "0.2.1", 1)] {
-        out.push_str(&format!("    doze/{m}:\n        version: {v}\n        protocol: {p}\n        engines:\n            - \"8\"\n            - \"9\"\n        hashes:\n"));
+        let [a, b] = majors(m);
+        out.push_str(&format!("    doze/{m}:\n        version: {v}\n        protocol: {p}\n        engines:\n            - \"{a}\"\n            - \"{b}\"\n        hashes:\n"));
         for t in TRIPLES {
             let sha = if tamper && m == "valkey" && *t == doze_cli::platform::triple() {
                 "0".repeat(64)

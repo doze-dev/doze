@@ -1,0 +1,49 @@
+# add with names on: each module has an address of its own, so a second one keeps the usual port; two services
+# still can't share one.
+@ registry
+@ env DOZE_ZONE=on
+@ file project/doze.hcl stack = "shop"\n\ndefaults {\n  names = true\n}\n\nmodule valkey "cache" {\n  version = 9\n  port    = 6379\n}\n
+@ no-json
+
+$ doze add valkey
+exit 0
+stdout:
+| → module valkey "cache2"
+|   module valkey "cache2" {
+|     version = 9
+|     port    = 6379
+|   }
+| 
+|   use it from an app:  REDIS_URL = module.cache2.url
+| 
+| ✓ added to doze.hcl — doze lint · doze up
+
+$ doze add mongo --as container
+exit 0
+stdout:
+| → service "mongo"
+|   service "mongo" {
+|     # a container: a container is just a command, and `run` stays in the foreground
+|     run  = "docker run --rm -p $HOST:$PORT:27017 mongo:7"
+|     port = 27017
+|   }
+| 
+|   use it from an app:  MONGO_ADDR = service.mongo.address
+| 
+| ✓ added to doze.hcl — doze lint · doze up
+
+$ doze add mongo --as container
+exit 0
+stdout:
+| → service "mongo2"
+|   service "mongo2" {
+|     # a container: a container is just a command, and `run` stays in the foreground
+|     run  = "docker run --rm -p $HOST:$PORT:27017 mongo:7"
+|     port = 27018
+|   }
+| 
+|   port 27018, as "mongo" has 27017
+| 
+|   use it from an app:  MONGO2_ADDR = service.mongo2.address
+| 
+| ✓ added to doze.hcl — doze lint · doze up

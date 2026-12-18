@@ -64,6 +64,26 @@ pub(crate) fn module(
     }
 }
 
+/// Starts fetching `src`'s documentation apart from this command when this machine lacks it for `version`.
+pub(crate) fn keep_docs(ctx: &Ctx<'_>, src: &Source, version: &str) {
+    if !Cache::new(&ctx.home).documents(src, version) {
+        let _ = ctx
+            .host
+            .spawn_background(&["__refresh", "--module", &src.to_string()]);
+    }
+}
+
+/// This machine's verified copy of `src`'s index alone, and its age; no network.
+pub(crate) fn held_index(ctx: &Ctx<'_>, src: &Source) -> Option<(Index, Duration)> {
+    cached(ctx, &Cache::new(&ctx.home), src, false).map(|(m, age)| (m.index, age))
+}
+
+/// What this machine already holds of `src` (its verified index and its documentation), with no network and nothing
+/// written: none when it has not got both.
+pub(crate) fn held(ctx: &Ctx<'_>, src: &Source) -> Option<Module> {
+    cached(ctx, &Cache::new(&ctx.home), src, true).map(|(m, _)| m)
+}
+
 enum Failure {
     Unreachable(FetchError),
     Refused(Diagnostic),

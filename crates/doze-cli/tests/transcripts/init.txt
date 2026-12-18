@@ -66,8 +66,7 @@ stderr:
 | error[DZ0309]: doze.hcl already exists
 |   fix: doze init --force overwrites it · doze add <module> adds to it
 
-$ doze lint --offline
+$ doze lint
 exit 0
 stdout:
-| ✓ doze.hcl passes the first pass: 2 modules, 1 app, 1 task
-|   ! module blocks not checked (--offline): postgres, valkey
+| ✓ doze.hcl is valid: 2 modules, 1 app, 1 task

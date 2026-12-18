@@ -6,6 +6,7 @@ use crate::http;
 pub mod index;
 pub mod latest;
 pub mod meta;
+mod meta_schema;
 /// What a module declares for doze's guessing (module contract), as [`Cache::hints`] gathers it.
 pub use doze_module_proto::msg::hints::ModuleHints;
 pub mod select;
@@ -244,6 +245,16 @@ impl Cache {
                 })
             })
             .collect()
+    }
+
+    /// Whether this machine holds `src`'s documentation and an index that lists `version`, so the documentation is not
+    /// older than that release. Nothing is verified here: it only says whether there is something to refresh.
+    pub fn documents(&self, src: &source::Source, version: &str) -> bool {
+        let read = |file| fs::read_to_string(self.root.join(src.file(file))).ok();
+        read("meta.yaml").is_some_and(|m| meta::parse(&m).is_ok())
+            && read("index.yaml")
+                .and_then(|i| index::parse(&i).ok())
+                .is_some_and(|i| i.releases.contains_key(version))
     }
 
     /// The modules this machine has documentation for, for "did you mean".

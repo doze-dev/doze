@@ -97,7 +97,7 @@ $ doze modules docs doze/postgres
 exit 0
 stdout:
 | postgres 0.2.5 (newest) · The relational database.
-|   runs postgres 8, 9 · port 5432
+|   runs postgres 17, 18 · port 5432
 |   A real Postgres per service.
 | 
 |   postgres "db" { version = 17 }
@@ -142,8 +142,8 @@ json:
 |     "description": "A real Postgres per service.",
 |     "engine": "postgres",
 |     "engines": [
-|       "8",
-|       "9"
+|       "17",
+|       "18"
 |     ],
 |     "example": "postgres \"db\" { version = 17 }",
 |     "fetched_from": "{sandbox}/registry",
@@ -161,7 +161,7 @@ json:
 tty exit 0
 tty stdout:
 | ⟨1mpostgres⟨0m 0.2.5 ⟨2m(newest)⟨0m · The relational database.
-|   ⟨2mruns postgres 8, 9 · port 5432⟨0m
+|   ⟨2mruns postgres 17, 18 · port 5432⟨0m
 |   A real Postgres per service.
 | 
 |   postgres "db" { version = 17 }

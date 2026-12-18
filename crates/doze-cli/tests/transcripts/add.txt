@@ -10,8 +10,10 @@ stdout:
 | → module valkey "cache2"
 |   module valkey "cache2" {
 |     version = 9
-|     port    = 6379
+|     port    = 6380
 |   }
+| 
+|   port 6380, as "cache" has 6379
 | 
 |   use it from an app:  REDIS_URL = module.cache2.url
 | 
@@ -23,8 +25,10 @@ stdout:
 | → module valkey "cache2"
 |   module valkey "cache2" {
 |     version = 9
-|     port    = 6379
+|     port    = 6380
 |   }
+| 
+|   port 6380, as "cache" has 6379
 | 
 |   use it from an app:  REDIS_URL = module.cache2.url
 | 
@@ -36,8 +40,10 @@ stdout:
 | → module valkey "cache3"
 |   module valkey "cache3" {
 |     version = 9
-|     port    = 6379
+|     port    = 6381
 |   }
+| 
+|   port 6381, as "cache" has 6379
 | 
 |   use it from an app:  REDIS_URL = module.cache3.url
 | 
@@ -78,6 +84,22 @@ stdout:
 | 
 | ✓ added to doze.hcl — doze lint · doze up
 
+$ doze add mongo --as container
+exit 0
+stdout:
+| → service "mongo3"
+|   service "mongo3" {
+|     # a container: a container is just a command, and `run` stays in the foreground
+|     run  = "docker run --rm -p $HOST:$PORT:27017 mongo:7"
+|     port = 27019
+|   }
+| 
+|   port 27019, as "mongo" has 27017
+| 
+|   use it from an app:  MONGO3_ADDR = service.mongo3.address
+| 
+| ✓ added to doze.hcl — doze lint · doze up
+
 $ doze add valky
 exit 4
 stderr:
@@ -91,8 +113,7 @@ stderr:
 | error[DZ0310]: --as is for a service, and postgres is a registry module
 |   fix: doze add postgres
 
-$ doze lint --offline
+$ doze lint
 exit 0
 stdout:
-| ✓ doze.hcl passes the first pass: 4 modules, 2 services
-|   ! module blocks not checked (--offline): postgres, valkey
+| ✓ doze.hcl is valid: 4 modules, 3 services

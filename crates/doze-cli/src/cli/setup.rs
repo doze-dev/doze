@@ -39,9 +39,9 @@ pub struct Add {
 
 #[derive(Debug, Args)]
 pub struct Lint {
-    /// Check only what needs no module (no cache or network)
+    /// Also run the modules, which may download and pin them in doze.lock
     #[arg(long)]
-    pub offline: bool,
+    pub modules: bool,
 }
 
 #[derive(Debug, Args)]

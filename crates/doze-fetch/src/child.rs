@@ -59,6 +59,10 @@ pub struct Reply {
     pub exe: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<String>,
+    /// The module whose documentation this machine has not got for the release it now runs, "" when it has. The child
+    /// fetches it apart from this request, so nothing waits for it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub undocumented: String,
 }
 
 impl Reply {
@@ -205,7 +209,9 @@ fn module(
             Err(e) => notes.push(format!("could not write {}: {e}", path.display())),
         }
     }
+    let held = crate::registry::Cache::new(&place.modules.home).documents(&src, &r.version);
     Reply {
+        undocumented: if held { String::new() } else { src.short() },
         version: r.version,
         exe: r.exe.display().to_string(),
         notes,
@@ -249,6 +255,7 @@ fn save_pin(
 }
 
 /// Reads one request line from `input`, serves it, writes one reply line to `output` (the `__fetch` command). The
+/// The reply is returned as well, for what the caller does after answering. The
 /// slow part is said on `log` as it starts: the child's stderr is the daemon's log, which `doze up` relays while a
 /// service wakes (Go's mirror logged "downloading `<url>`…" there). An engine build is a large download: without the
 /// line, `up` showed nothing for the minute and a half a postgres build takes.
@@ -257,7 +264,7 @@ pub fn run(
     output: &mut dyn std::io::Write,
     log: &mut dyn std::io::Write,
     place: &Place,
-) -> std::io::Result<()> {
+) -> std::io::Result<Reply> {
     let mut line = String::new();
     input.read_line(&mut line)?;
     let reply = match serde_json::from_slice::<Request>(line.as_bytes()) {
@@ -287,7 +294,8 @@ pub fn run(
     };
     let text = serde_json::to_string(&reply).map_err(std::io::Error::other)?;
     writeln!(output, "{text}")?;
-    output.flush()
+    output.flush()?;
+    Ok(reply)
 }
 
 /// The longest a child may take: the download budget, and a little to start and unpack.

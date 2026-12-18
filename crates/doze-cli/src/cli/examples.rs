@@ -57,8 +57,8 @@ pub(crate) const TRUST: &str = "Examples:
   doze trust --rotate        replace the certificate authority";
 
 pub(crate) const LINT: &str = "Examples:
-  doze lint                  both passes; exit 11 if a block went unchecked
-  doze lint --offline        only what needs no module (CI without a cache)
+  doze lint                  the file, and each module block against its module's docs on this machine
+  doze lint --modules        also run the modules (may download and pin them); exit 11 if one could not run
   doze --json lint | jq '.data.unchecked'";
 
 pub(crate) const FMT: &str = "Examples:

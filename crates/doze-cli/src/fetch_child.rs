@@ -14,6 +14,13 @@ pub const ARG: &str = "__fetch";
 
 /// Serves one request from stdin; the exit code (0 even when the download failed: the reply says why).
 pub fn serve(home: &Path, registry: registry::Config) -> u8 {
+    serve_then(home, registry, |_| {})
+}
+
+/// As [`serve`], then, once the reply is out, `document` is called with a module whose documentation this machine lacks
+/// for the release it now runs (`lint` reads it). The real program starts a detached `__refresh` there; a program that
+/// only answers `__daemon` and `__fetch` has nothing to start.
+pub fn serve_then(home: &Path, registry: registry::Config, document: impl FnOnce(&str)) -> u8 {
     let place = Place {
         mirror: Mirror::from_env(home),
         modules: Modules {
@@ -31,7 +38,12 @@ pub fn serve(home: &Path, registry: registry::Config) -> u8 {
     let mut out = std::io::stdout().lock();
     let mut log = std::io::stderr().lock();
     match child::run(&mut input, &mut out, &mut log, &place) {
-        Ok(()) => 0,
+        Ok(reply) => {
+            if !reply.undocumented.is_empty() {
+                document(&reply.undocumented);
+            }
+            0
+        }
         Err(_) => 1,
     }
 }

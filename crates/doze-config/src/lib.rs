@@ -35,6 +35,7 @@ mod lint_paths;
 mod load;
 pub mod model;
 mod model_container;
+mod module_args;
 mod module_body;
 pub mod modules;
 mod order;

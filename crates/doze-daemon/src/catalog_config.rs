@@ -105,6 +105,10 @@ impl Modules for Catalog {
         self.manifest(ty).map(|m| info(&m))
     }
 
+    fn arguments(&self, ty: &str, version: &str) -> Option<doze_module_proto::msg::hello::Schema> {
+        self.manifest_for(ty, version).map(|m| m.schema)
+    }
+
     fn lookup_error(&self, ty: &str) -> Option<String> {
         crate::lock(&self.failed).get(ty).cloned()
     }

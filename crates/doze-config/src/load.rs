@@ -402,7 +402,8 @@ impl<'a> Loader<'a, '_> {
             let Some(inst) = cfg.instances.get(p.idx) else {
                 continue;
             };
-            if p.module.is_some() && inst.kind() == Kind::Module {
+            // The shape pass too: its caller may know a module's versions without the module (`lint` does).
+            if inst.kind() == Kind::Module {
                 self.opts
                     .modules
                     .check_support(&inst.ty, &inst.version)

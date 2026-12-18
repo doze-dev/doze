@@ -117,7 +117,10 @@
 # 2026-12-19, doze.hcl arguments that did nothing now work (log_runs, log_size, container defaults, `doze output`):
 # about +7,104 B over the path model's 10,605,440 B on x86_64 Linux, so the line moves to 10,618,000 B
 # (weight/2026-12-19-hcl-dead-features.md).
-doze-cli 10618000 240 0
+# 2026-12-19, `doze lint` checks module arguments offline and the daemon checks them at load; `doze add` picks a free
+# port: about +33 KB over the line above's 10,612,544 B on x86_64 Linux, so the line moves to 10,651,000 B
+# (weight/2026-12-19-hcl-lint-modules.md).
+doze-cli 10651000 240 0
 
 # doze-kafka and doze-aws: their lines and their history moved with them to doze-broker and doze-cloud (2026-12, the
 # repository split). The containers engine's, doze-containers, is in doze-containers.

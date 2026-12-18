@@ -3,6 +3,7 @@
 # upgrade whose build cannot be fetched fails by name and leaves doze.lock as it was.
 @ registry
 @ project pinned
+@ file project/doze.hcl module valkey "cache" { version = 9 }\nmodule postgres "db" { version = 16 }\n
 
 $ doze modules upgrade --check
 exit 1
@@ -12,7 +13,7 @@ stdout:
 | postgres  doze/postgres  0.2.5   -         failed
 stderr:
 | error[DZ0205]: 1 module(s) failed
-|   postgres: no release of postgres supports postgres 17; latest (0.2.5) supports 8, 9
+|   postgres: no release of postgres supports postgres 16; latest (0.2.5) supports 17, 18
 |   fix: doze modules docs postgres shows what each release supports
 json exit 1
 json:
@@ -32,7 +33,7 @@ json:
 |         "status": "upgrade available"
 |       },
 |       {
-|         "error": "no release of postgres supports postgres 17; latest (0.2.5) supports 8, 9",
+|         "error": "no release of postgres supports postgres 16; latest (0.2.5) supports 17, 18",
 |         "module": "postgres",
 |         "pinned": "0.2.5",
 |         "selected": "-",
@@ -47,7 +48,7 @@ json:
 |     "exit": 1,
 |     "id": "DZ0205",
 |     "notes": [
-|       "postgres: no release of postgres supports postgres 17; latest (0.2.5) supports 8, 9"
+|       "postgres: no release of postgres supports postgres 16; latest (0.2.5) supports 17, 18"
 |     ],
 |     "fix": "doze modules docs postgres shows what each release supports"
 |   }
@@ -59,11 +60,11 @@ stdout:
 | valkey
 |   ~ 0.2.1 → 0.3.0             doze/valkey
 | postgres
-|   → not known: it would fail  no release of postgres supports postgres 17; latest (0.2.5) supports 8, 9
+|   → not known: it would fail  no release of postgres supports postgres 16; latest (0.2.5) supports 17, 18
 |   dry run: nothing was changed · doze modules upgrade applies this
 stderr:
 | error[DZ0205]: 1 module(s) failed
-|   postgres: no release of postgres supports postgres 17; latest (0.2.5) supports 8, 9
+|   postgres: no release of postgres supports postgres 16; latest (0.2.5) supports 17, 18
 |   fix: doze modules docs postgres shows what each release supports
 json exit 1
 json:
@@ -88,7 +89,7 @@ json:
 |       {
 |         "changes": [
 |           {
-|             "detail": "no release of postgres supports postgres 17; latest (0.2.5) supports 8, 9",
+|             "detail": "no release of postgres supports postgres 16; latest (0.2.5) supports 17, 18",
 |             "op": "→",
 |             "subject": "not known: it would fail"
 |           }
@@ -103,7 +104,7 @@ json:
 |     "exit": 1,
 |     "id": "DZ0205",
 |     "notes": [
-|       "postgres: no release of postgres supports postgres 17; latest (0.2.5) supports 8, 9"
+|       "postgres: no release of postgres supports postgres 16; latest (0.2.5) supports 17, 18"
 |     ],
 |     "fix": "doze modules docs postgres shows what each release supports"
 |   }

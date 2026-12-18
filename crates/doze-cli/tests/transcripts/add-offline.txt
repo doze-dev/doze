@@ -32,8 +32,10 @@ stdout:
 | → module postgres "db2"
 |   module postgres "db2" {
 |     version = 18
-|     port    = 5432
+|     port    = 5433
 |   }
+| 
+|   port 5433, as "db" has 5432
 | 
 |   use it from an app:  DATABASE_URL = module.db2.url
 | 

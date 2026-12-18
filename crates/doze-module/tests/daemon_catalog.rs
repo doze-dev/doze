@@ -300,3 +300,36 @@ async fn two_majors_no_build_serves_both_run_on_two_builds() {
     a.engine.shutdown().await;
     let _ = std::fs::remove_dir_all(&d);
 }
+
+/// What the module's manifest declares is checked when the stack loads, so a mistake in a module block stops `up` at
+/// the argument, with its position, instead of at the module's first wake.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_mistaken_module_argument_stops_the_load_at_its_position() {
+    let (dir, _) = project("typo");
+    let hcl = std::fs::read_to_string(dir.join("doze.hcl")).unwrap();
+    std::fs::write(dir.join("doze.hcl"), hcl.replace("greeting", "greting")).unwrap();
+    let lock = dir.join("doze.lock");
+    let downloads = Arc::new(Pinned {
+        inner: Shared(Arc::new(Fetch::default())),
+        pins: doze_daemon::catalog::lock_pins(&lock),
+    });
+    let cat = Arc::new(Catalog::new(
+        tokio::runtime::Handle::current(),
+        Arc::new(Find::default()),
+        downloads,
+        lock,
+        dir.join("home"),
+    ));
+    let env = BTreeMap::from([(
+        "DOZE_HOME".to_string(),
+        dir.join("home").to_string_lossy().into_owned(),
+    )]);
+    let err = match doze_daemon::entry::assemble(&dir.join("doze.hcl"), "0.0.0", cat, env).await {
+        Ok(_) => panic!("the load should have stopped at the typo"),
+        Err(e) => e,
+    };
+    assert!(err.contains("Unsupported argument"), "{err}");
+    assert!(err.contains("Did you mean \"greeting\"?"), "{err}");
+    assert!(err.contains("doze.hcl line 4"), "{err}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

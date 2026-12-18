@@ -5,6 +5,30 @@ use super::*;
 use crate::lock::Pin;
 use crate::modules::tests::{majors, modules, registry, valkey};
 
+/// A module the home has no documentation for (lint reads it) is named in the reply, for the child to fetch apart from
+/// the request; so is one whose copy is older than the release that now runs. A documented one is not.
+#[test]
+fn a_module_reply_says_when_its_documentation_is_missing_or_old() {
+    let reg = registry("docs", &[("0.3.0", 2, &["9"])], "");
+    let p = place(modules(&reg));
+    let ask = Request::Module {
+        source: valkey().to_string(),
+        majors: majors(&["9"]),
+        lock: None,
+        persist: false,
+    };
+    assert_eq!(serve(&ask, &p).undocumented, "valkey");
+    let held = reg.home.join("registry/doze/valkey");
+    std::fs::create_dir_all(&held).unwrap();
+    std::fs::write(held.join("meta.yaml"), "title: Valkey\n").unwrap();
+    let index = std::fs::read_to_string(reg.root.join("doze/valkey/index.yaml")).unwrap();
+    std::fs::write(held.join("index.yaml"), &index).unwrap();
+    assert_eq!(serve(&ask, &p).undocumented, "");
+    let older = index.replace("  0.3.0:", "  0.2.0:");
+    std::fs::write(held.join("index.yaml"), older).unwrap();
+    assert_eq!(serve(&ask, &p).undocumented, "valkey");
+}
+
 fn place(m: Modules) -> Place {
     Place {
         mirror: Mirror {

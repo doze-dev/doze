@@ -1,17 +1,21 @@
-//! `doze lint` (Go cmd/doze/lint.go): checks doze.hcl without touching the daemon or any data, in Go's two passes.
+//! `doze lint`: checks doze.hcl without touching the daemon, the network, doze.lock or any data.
 //!
-//! The first needs nothing but the files (doze-config's shape pass): block kinds and names, the arguments of app,
-//! service and task blocks, variables, references, the dependency graph. The second hands each module its own block,
-//! which needs the module itself, so it runs where modules run: the stack's daemon when it is up (its `lint` op, on
-//! doze.hcl as it is on disk now), else the same check once in `doze __daemon --lint`, a child that serves nothing
-//! and takes its module processes with it. A module type the registry cannot be reached for (and that is not on this
-//! machine) is listed as not checked: never a tick for work not done (rule 3, F4), so lint exits 11 (partial), not 0.
-//! `--offline` asks for the first pass alone, and gets it with exit 0.
+//! The first pass needs nothing but the files (doze-config's shape pass): block kinds and names, the arguments of app,
+//! service and task blocks, variables, references, the dependency graph. The second reads what this machine already
+//! holds about each module: its documentation (arguments and blocks it does not take, values of the wrong type,
+//! required ones left out, the port it takes by default) and doze.lock's pin or the signed index (the versions it
+//! serves). So two blocks on one port and a version no module serves are caught too. A module type with no usable
+//! documentation here is listed as not checked and lint still exits 0; it never fetches anything itself.
+//!
+//! `--modules` is the deeper check: it runs the modules (through the stack's daemon when it is up, else once in
+//! `doze __daemon --lint`), so it may download and pin them in doze.lock, and it also catches what only a running module
+//! knows (its own judgement of a block, the extra ports it opens). A module type it cannot get a build for is listed as
+//! not checked, so that run exits 11 (partial), never a tick for work not done (rule 3, F4).
 //!
 //! The JSON result is Go's (`config`, `declared` by kind, `disabled`, `unchecked`, `why`, `warnings`).
 
 use crate::cli::setup::Lint;
-use crate::config;
+use crate::config::{self, documented::Documented};
 use crate::ctx::Ctx;
 use crate::diag::{Diagnostic, ids};
 use crate::output::{Done, Mode, Outcome};
@@ -32,7 +36,10 @@ pub struct Verdict {
     why: String,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     warnings: Vec<String>,
-    /// Each module type not checked and why its build could not be had (additive to Go's `unchecked` and `why`).
+    /// What would cache the documentation of the types not checked (additive).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    fix: String,
+    /// Each module type not checked and why (additive to Go's `unchecked` and `why`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     reasons: Vec<doze_control::UncheckedView>,
     /// What `unchecked` lists, for the human line: module blocks, or certificates.
@@ -40,40 +47,39 @@ pub struct Verdict {
     what: &'static str,
 }
 
-/// `doze lint [--offline]`.
+/// `doze lint [--modules]`.
 pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Lint) -> Outcome {
     let loaded = config::shape(ctx, mode)?;
     let mut cfg = loaded.config;
-    let mut unchecked = module_types(&cfg);
-    let modules = !unchecked.is_empty();
+    let types = module_types(&cfg);
+    let mut unchecked = types.clone();
     let mut what = "module blocks";
+    let (mut why, mut fix) = (String::new(), String::new());
     let mut reasons: Vec<doze_control::UncheckedView> = Vec::new();
-    let mut why = match (a.offline, unchecked.is_empty()) {
-        (true, false) => "--offline".to_owned(),
-        _ => String::new(),
-    };
-    if !unchecked.is_empty() && !a.offline {
-        // The module pass: each module's own check of its block, and the full load's warnings.
+    if !types.is_empty() && a.modules {
+        // The deeper pass: each module's own check of its block, and the full load's warnings.
         match module_pass(ctx, mode, &loaded.project) {
             Ok(r) if !r.ok => return Err(failed(&r.error)),
             Ok(r) => {
                 cfg.warnings = r.lines;
                 unchecked = r.unchecked.iter().map(|u| u.ty.clone()).collect();
-                // One reason said once; different reasons each with its type.
-                why = match r.unchecked.as_slice() {
-                    [] => String::new(),
-                    [first, rest @ ..] if rest.iter().all(|u| u.why == first.why) => {
-                        first.why.clone()
-                    }
-                    _ => "each type's build could not be had; the reasons follow".to_owned(),
-                };
+                why = why_of(&r.unchecked);
                 reasons = r.unchecked;
             }
             Err(could_not) => why = could_not,
         }
+    } else if !types.is_empty() {
+        let (docs, left) = Documented::read(ctx, &loaded.project, &types);
+        let loader = config::Loader::new(ctx, mode);
+        cfg = loader.shape_with(&loaded.project, &docs)?;
+        loader.stack_checks(&cfg, &docs)?;
+        unchecked = left.iter().map(|u| u.ty.clone()).collect();
+        why = why_of(&left);
+        fix = docs_command(&unchecked);
+        reasons = left;
     }
     // With no module block the second pass needs nothing either: Go's full load, warnings and all.
-    if !modules && !a.offline {
+    if types.is_empty() {
         let (full, certs_skipped) =
             config::Loader::new(ctx, mode).full_without_modules(&loaded.project)?;
         cfg = full;
@@ -92,12 +98,12 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Lint) -> Outcome {
             .unwrap_or(&loaded.project.config),
         &ctx.cwd,
     );
-    let problem = (!a.offline && !unchecked.is_empty()).then(|| {
+    let problem = (a.modules && !unchecked.is_empty()).then(|| {
         Diagnostic::new(
             ids::NOT_ALL_CHECKED,
             "lint is partial: not every block was checked",
         )
-        .fix("--offline runs the first pass alone and accepts it (exit 0)")
+        .fix("a plain doze lint checks from the documentation on this machine and accepts what it cannot (exit 0)")
     });
     let verdict = Verdict {
         config: shown,
@@ -106,6 +112,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Lint) -> Outcome {
         unchecked,
         why,
         warnings: cfg.warnings.clone(),
+        fix,
         reasons,
         what,
     };
@@ -113,6 +120,24 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Lint) -> Outcome {
         view: View::Lint(verdict),
         problem,
     })
+}
+
+/// One reason said once; different reasons each with its type.
+fn why_of(reasons: &[doze_control::UncheckedView]) -> String {
+    match reasons {
+        [] => String::new(),
+        [first, rest @ ..] if rest.iter().all(|u| u.why == first.why) => first.why.clone(),
+        _ => "the reasons differ; they follow".to_owned(),
+    }
+}
+
+/// The command that keeps the documentation of `types` on this machine.
+fn docs_command(types: &[String]) -> String {
+    match types {
+        [] => String::new(),
+        [one] => format!("doze modules docs {one} keeps it"),
+        _ => "doze modules docs <module> keeps each".to_owned(),
+    }
 }
 
 /// The module pass's answer: from the stack's daemon when it runs (a Go daemon has no `lint` op), else from a one-shot
@@ -243,7 +268,7 @@ impl Verdict {
         if self.disabled > 0 {
             summary.push_str(&format!(" ({} disabled)", self.disabled));
         }
-        let mut out = if self.unchecked.is_empty() {
+        let out = if self.unchecked.is_empty() {
             format!("{} {} is valid: {summary}\n", p.ok("✓"), self.config)
         } else {
             // Rule 3: no tick for a check that did not run.
@@ -257,6 +282,11 @@ impl Verdict {
                 self.unchecked.join(", ")
             )
         };
+        let mut out = out;
+        if !self.fix.is_empty() {
+            out.truncate(out.trim_end().len());
+            out.push_str(&format!(" · {}\n", self.fix));
+        }
         // Reasons that differ are said per type.
         if self.reasons.iter().any(|r| r.why != self.why) {
             for r in &self.reasons {
@@ -290,6 +320,7 @@ mod tests {
             unchecked: reasons.iter().map(|(t, _)| (*t).to_owned()).collect(),
             why: why.into(),
             warnings: Vec::new(),
+            fix: String::new(),
             reasons: reasons
                 .iter()
                 .map(|(t, w)| doze_control::UncheckedView {
