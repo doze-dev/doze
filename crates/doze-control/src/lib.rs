@@ -48,8 +48,8 @@ pub use types::console::{
     ConsoleRow, ConsoleSpec, ConsoleTab,
 };
 pub use types::frame::{
-    ActionView, Build, ChangeView, EventFrame, Frame, Hello, LogFrame, ResourceView, Response,
-    UncheckedView,
+    ActionView, Build, ChangeView, EventFrame, Frame, Hello, LogFrame, OutputView, ResourceView,
+    Response, UncheckedView,
 };
 pub use types::instance::{
     ClientView, HeldByView, HolderView, InstanceView, ProcView, StatView, TaskView,

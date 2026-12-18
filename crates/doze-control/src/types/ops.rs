@@ -73,6 +73,9 @@ names! {
         Value = "value",
         /// Rust daemon, additive: one page of a console tree folder's children (`Response::children`). Never wakes.
         Children = "children",
+        /// Rust daemon, additive: the stack's `output` blocks as the daemon's config evaluated them
+        /// (`Response::outputs`), values and `sensitive` flags both. Wakes nothing.
+        Outputs = "outputs",
         Subscribe = "subscribe",
         Events = "events",
         Cancel = "cancel",

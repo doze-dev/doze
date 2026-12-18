@@ -5,7 +5,10 @@ use clap::Command;
 
 /// The help groups, in order, and the commands in each.
 pub const GROUPS: &[(&str, &[&str])] = &[
-    ("The stack", &["up", "down", "sync", "status", "env", "run"]),
+    (
+        "The stack",
+        &["up", "down", "sync", "status", "env", "output", "run"],
+    ),
     (
         "One service",
         &[

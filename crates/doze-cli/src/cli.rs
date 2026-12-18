@@ -70,6 +70,8 @@ pub enum Cmd {
     Status(Status),
     /// The services' connection variables, as exports to eval (or lines for a .env)
     Env(Env),
+    /// The stack's output values (a sensitive one shows when asked for by name)
+    Output(Output),
     /// Run a command with the stack up (with --env, its variables set)
     Run(Run),
 

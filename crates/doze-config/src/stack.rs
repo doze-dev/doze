@@ -5,7 +5,7 @@
 //! A service's `download` is fetched by what the wiring gives (the daemon's `__fetch` child, pinned in doze.lock);
 //! the engine asks it before each start.
 
-use crate::model::{Command, Condition, Config, Instance, Kind, Probe, Sleep, Spec};
+use crate::model::{Command, Condition, Config, Defaults, Instance, Kind, Probe, Sleep, Spec};
 use doze_engine::stack::{Need, Planner, Service, Sleep as EngineSleep, Stack, When};
 use doze_engine::{Policy, Probe as EngineProbe, ProcessSpec, Restart, Step};
 use std::collections::{BTreeMap, BTreeSet};
@@ -66,14 +66,22 @@ pub fn to_stack(cfg: &Config, w: &Wiring<'_>) -> Stack {
             .then_some(cfg.defaults.idle_timeout),
         services,
         extra_env: w.extra_env.clone(),
-        // Go's `.doze/state.json` beside doze.hcl (the project's, kept with it); the log limits are E2's defaults
-        // until the config's `log_size` is wired (D1 open item).
+        // Go's `.doze/state.json` beside doze.hcl (the project's, kept with it).
         state_file: Path::new(&cfg.path)
             .parent()
             .unwrap_or_else(|| Path::new("."))
             .join(".doze")
             .join("state.json"),
-        log_limits: Default::default(),
+        log_limits: log_limits(&cfg.defaults),
+    }
+}
+
+/// What the log store keeps: `defaults { log_runs, log_size }`; a value left out is 0, which is the store's own
+/// default (5 runs, 10 MiB).
+pub fn log_limits(d: &Defaults) -> doze_logstore::Options {
+    doze_logstore::Options {
+        max_runs: usize::try_from(d.log_runs).unwrap_or(0),
+        max_bytes: u64::try_from(d.log_bytes).unwrap_or(0),
     }
 }
 
