@@ -137,13 +137,7 @@ impl Modules {
             .iter()
             .find(|m| !pin.engines.is_empty() && !pin.engines.contains(m))
         {
-            return Err(format!(
-                "{} {major} needs a newer {key} module: pinned {} supports {} — run 'doze modules upgrade {}'",
-                src.name(),
-                pin.version,
-                pin.engines.join(", "),
-                src.name()
-            ));
+            return Err(needs_newer(src, major, pin));
         }
         let expected = pin.hashes.get(&self.triple).map(String::as_str);
         let content = self.content_dir(src, &pin.version);
@@ -381,6 +375,16 @@ impl Modules {
             notes,
         })
     }
+}
+
+/// Why the release `pin` holds cannot run engine `major` of `src`, and what to do about it.
+pub fn needs_newer(src: &Source, major: &str, pin: &Pin) -> String {
+    format!(
+        "{name} {major} needs a newer {src} module: pinned {} supports {} — run 'doze modules upgrade {name}'",
+        pin.version,
+        pin.engines.join(", "),
+        name = src.name()
+    )
 }
 
 /// Modules come from one registry, all under its `doze` namespace (Go's `nsManager`).

@@ -1,16 +1,16 @@
 //! `doze lint`: checks doze.hcl without touching the daemon, the network, doze.lock or any data.
 //!
 //! The first pass needs nothing but the files (doze-config's shape pass): block kinds and names, the arguments of app,
-//! service and task blocks, variables, references, the dependency graph. The second checks each module block's
-//! arguments against what the module declares, read from its documentation already on this machine (`doze modules
-//! docs` keeps it): an argument or block the module does not take, a value of the wrong type, a required argument left
-//! out. A module type with no usable documentation here is listed as not checked and lint still exits 0; it never
-//! fetches the documentation itself.
+//! service and task blocks, variables, references, the dependency graph. The second reads what this machine already
+//! holds about each module: its documentation (arguments and blocks it does not take, values of the wrong type,
+//! required ones left out, the port it takes by default) and doze.lock's pin or the signed index (the versions it
+//! serves). So two blocks on one port and a version no module serves are caught too. A module type with no usable
+//! documentation here is listed as not checked and lint still exits 0; it never fetches anything itself.
 //!
 //! `--modules` is the deeper check: it runs the modules (through the stack's daemon when it is up, else once in
 //! `doze __daemon --lint`), so it may download and pin them in doze.lock, and it also catches what only a running module
-//! knows (ports, a version it does not serve). A module type it cannot get a build for is listed as not checked, so
-//! that run exits 11 (partial), never a tick for work not done (rule 3, F4).
+//! knows (its own judgement of a block, the extra ports it opens). A module type it cannot get a build for is listed as
+//! not checked, so that run exits 11 (partial), never a tick for work not done (rule 3, F4).
 //!
 //! The JSON result is Go's (`config`, `declared` by kind, `disabled`, `unchecked`, `why`, `warnings`).
 
@@ -70,9 +70,9 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Lint) -> Outcome {
         }
     } else if !types.is_empty() {
         let (docs, left) = Documented::read(ctx, &loaded.project, &types);
-        if !docs.is_empty() {
-            cfg = config::Loader::new(ctx, mode).shape_with(&loaded.project, &docs)?;
-        }
+        let loader = config::Loader::new(ctx, mode);
+        cfg = loader.shape_with(&loaded.project, &docs)?;
+        loader.stack_checks(&cfg, &docs)?;
         unchecked = left.iter().map(|u| u.ty.clone()).collect();
         why = why_of(&left);
         fix = docs_command(&unchecked);

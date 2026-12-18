@@ -58,11 +58,18 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, args: &Docs, notices: &mut Not
             .fix(format!("open it yourself: {url}"))),
         };
     }
-    let m = fetch::module(ctx, &src, true, Prefer::Cache)?;
     let pin = project::find(&ctx.cwd, mode.config.as_deref())
         .and_then(|p| std::fs::read_to_string(p.lock()).ok())
         .and_then(|t| lock::parse(&t).ok())
         .and_then(|l| l.modules.get(&src.to_string()).cloned());
+    let mut m = fetch::module(ctx, &src, true, Prefer::Cache)?;
+    // A copy that does not list the project's pin is older than it: ask the registry (the copy is the fallback).
+    if pin
+        .as_ref()
+        .is_some_and(|p| !m.index.releases.contains_key(&p.version))
+    {
+        m = fetch::module(ctx, &src, true, Prefer::Network)?;
+    }
     let (version, pinned) = match &pin {
         Some(p) if m.index.releases.contains_key(&p.version) => (p.version.clone(), true),
         _ => (m.index.stable().unwrap_or_default().to_string(), false),

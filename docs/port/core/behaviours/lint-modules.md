@@ -14,5 +14,14 @@ whether they are right. They used to be caught when the module first woke, as a 
 | 6 | A module type with no usable documentation is listed in one line, with `doze modules docs <module>` as what keeps it; lint still exits 0 | transcript `lint` |
 | 7 | `doze lint --modules` is the old second pass: it runs the modules (the stack's daemon, or `doze __daemon --lint`), may download and pin them, and exits 11 when a build could not be had. `--offline` is gone: offline is what a plain lint is | `doze-module/tests/cli_migrate_lint.rs`, transcript `lint` |
 
+| 8 | Fetching or first using a module keeps its documentation: the daemon's download child, warm cache or cold, starts a detached `__refresh` after it has answered when this machine has no documentation, or an index that does not list the release that runs; `modules upgrade` does the same. Nothing waits for it and its failure says nothing. `modules docs` asks the registry again when its copy does not list doze.lock's pin | `doze-fetch/src/child_tests.rs`, transcript `modules-docs-stale` |
+| 9 | A plain lint still refuses what the whole stack gets wrong: two blocks on one port (`listen`, `port`, else the documented default), a version the pinned release (from doze.lock), or with no pin no release in the cached index, does not serve, a missing `version` where it has engine majors, and a certificate file that is not there | transcript `lint-modules` |
+
+Not known without running a module, so only `doze lint --modules` and the daemon say it: the extra ports a module opens
+(a console, a schema registry) and a module's own judgement of a block's values.
+
+A cached index can be older than the registry: with no pin, an engine major released since is refused until the index
+is refreshed (`doze lint --modules` asks the registry).
+
 Not done here: `doze up` in the CLI does not read the cached documentation (a stale copy could refuse a file the pinned
 module accepts); the daemon's check, from the manifest, is the one that stops `up`.

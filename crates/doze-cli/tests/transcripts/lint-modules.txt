@@ -1,7 +1,9 @@
 # lint checks each module block's arguments against what its module declares, read from the documentation already on
 # this machine (`doze modules docs` keeps it), with no network and no module run: a typo gets the nearest name, a value
 # the wrong type, a required argument left out, each at its line and column (exit 5). A module with no documentation
-# here is listed as not checked and lint still exits 0, with the command that keeps it.
+# here is listed as not checked and lint still exits 0, with the command that keeps it. What the whole stack must get
+# right is checked too: two blocks on one port (a block without one takes the documented default), and a version that
+# doze.lock's pin, or else no release the index lists, serves.
 @ registry
 @ project bare
 @ cached valkey
@@ -10,6 +12,12 @@
 @ file project/wrongtype/doze.hcl module valkey "cache" {\n  version          = 9\n  maxmemory_policy = 100\n}\n
 @ file project/nested/doze.hcl module postgres "db" {\n  version = 17\n  database "app" {\n    ownr = "x"\n  }\n}\n
 @ file project/fine/doze.hcl module valkey "cache" {\n  version          = 9\n  maxmemory_policy = "allkeys-lru"\n}\n\nmodule postgres "db" {\n  version = 17\n}\n
+@ file project/ports/doze.hcl module valkey "cache" {\n  version = 9\n}\n\nmodule postgres "db" {\n  version = 17\n  port    = 6379\n}\n
+@ file project/blind/doze.hcl module kafka "one" {\n  port = 9000\n}\n\nmodule kafka "two" {\n  port = 9000\n}\n
+@ file project/old/doze.hcl module valkey "cache" {\n  version = 7\n}\n
+@ file project/nover/doze.hcl module valkey "cache" {\n}\n
+@ file project/locked/doze.hcl module valkey "cache" {\n  version = 10\n}\n
+@ file project/locked/doze.lock doze: 0.2.1\nengines: {}\nmodules:\n    doze/valkey:\n        version: 0.3.0\n        protocol: 2\n        engines:\n            - "8"\n            - "9"\n        hashes: {}\n
 
 $ doze lint
 exit 5
@@ -134,5 +142,137 @@ json:
 |     },
 |     "disabled": 0,
 |     "unchecked": []
+|   }
+| }
+
+$ doze -c ports lint
+exit 5
+stderr:
+| error[DZ0301]: port conflict: "cache" and "db" both use 127.0.0.1:6379 — give each instance a unique port (or `defaults { names = true }` to share ports by name)
+|   fix: correct doze.hcl, then: doze lint
+json exit 5
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze lint",
+|   "ok": false,
+|   "error": {
+|     "code": "config_invalid",
+|     "message": "port conflict: \"cache\" and \"db\" both use 127.0.0.1:6379 — give each instance a unique port (or `defaults { names = true }` to share ports by name)",
+|     "exit": 5,
+|     "id": "DZ0301",
+|     "fix": "correct doze.hcl, then: doze lint"
+|   }
+| }
+
+$ doze -c blind lint
+exit 5
+stderr:
+| error[DZ0301]: port conflict: "one" and "two" both use 127.0.0.1:9000 — give each instance a unique port (or `defaults { names = true }` to share ports by name)
+|   fix: correct doze.hcl, then: doze lint
+json exit 5
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze lint",
+|   "ok": false,
+|   "error": {
+|     "code": "config_invalid",
+|     "message": "port conflict: \"one\" and \"two\" both use 127.0.0.1:9000 — give each instance a unique port (or `defaults { names = true }` to share ports by name)",
+|     "exit": 5,
+|     "id": "DZ0301",
+|     "fix": "correct doze.hcl, then: doze lint"
+|   }
+| }
+
+$ doze -c old lint
+exit 5
+stderr:
+| error[DZ0301]: valkey "7": no release of the valkey module this machine knows of serves 7 (it serves 8, 9); doze lint --modules asks the registry
+|   --> old/doze.hcl:1:1
+|    |
+|  1 | module valkey "cache" {
+|    | ^^^^^^^^^^^^^^^^^^^^^
+|   fix: correct it in old/doze.hcl, then: doze lint
+json exit 5
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze lint",
+|   "ok": false,
+|   "error": {
+|     "code": "config_invalid",
+|     "message": "valkey \"7\": no release of the valkey module this machine knows of serves 7 (it serves 8, 9); doze lint --modules asks the registry",
+|     "exit": 5,
+|     "id": "DZ0301",
+|     "span": {
+|       "file": "old/doze.hcl",
+|       "line": 1,
+|       "column": 1
+|     },
+|     "fix": "correct it in old/doze.hcl, then: doze lint"
+|   }
+| }
+
+$ doze -c nover lint
+exit 5
+stderr:
+| error[DZ0301]: Missing required argument
+|   --> nover/doze.hcl:1:1
+|    |
+|  1 | module valkey "cache" {
+|    | ^^^^^^^^^^^^^^^^^^^^^
+|    |
+|    = The argument "version" is required, but no definition was found.
+|   fix: correct it in nover/doze.hcl, then: doze lint
+json exit 5
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze lint",
+|   "ok": false,
+|   "error": {
+|     "code": "config_invalid",
+|     "message": "Missing required argument",
+|     "exit": 5,
+|     "id": "DZ0301",
+|     "span": {
+|       "file": "nover/doze.hcl",
+|       "line": 1,
+|       "column": 1
+|     },
+|     "notes": [
+|       "The argument \"version\" is required, but no definition was found."
+|     ],
+|     "fix": "correct it in nover/doze.hcl, then: doze lint"
+|   }
+| }
+
+$ doze -c locked lint
+exit 5
+stderr:
+| error[DZ0301]: valkey 10 needs a newer doze/valkey module: pinned 0.3.0 supports 8, 9 — run 'doze modules upgrade valkey'
+|   --> locked/doze.hcl:1:1
+|    |
+|  1 | module valkey "cache" {
+|    | ^^^^^^^^^^^^^^^^^^^^^
+|   fix: correct it in locked/doze.hcl, then: doze lint
+json exit 5
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze lint",
+|   "ok": false,
+|   "error": {
+|     "code": "config_invalid",
+|     "message": "valkey 10 needs a newer doze/valkey module: pinned 0.3.0 supports 8, 9 — run 'doze modules upgrade valkey'",
+|     "exit": 5,
+|     "id": "DZ0301",
+|     "span": {
+|       "file": "locked/doze.hcl",
+|       "line": 1,
+|       "column": 1
+|     },
+|     "fix": "correct it in locked/doze.hcl, then: doze lint"
 |   }
 | }

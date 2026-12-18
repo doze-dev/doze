@@ -92,6 +92,8 @@ stderr:
 |   fix: doze add postgres
 
 $ doze lint
-exit 0
-stdout:
-| ✓ doze.hcl is valid: 4 modules, 2 services
+exit 5
+stderr:
+| error[DZ0301]: port conflict: "cache" and "cache2" both use 127.0.0.1:6379 — give each instance a unique port (or `defaults { names = true }` to share ports by name)
+| port conflict: "cache" and "cache3" both use 127.0.0.1:6379 — give each instance a unique port (or `defaults { names = true }` to share ports by name)
+|   fix: correct doze.hcl, then: doze lint

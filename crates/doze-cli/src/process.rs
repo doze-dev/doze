@@ -214,7 +214,12 @@ pub fn main(argv: Vec<OsString>) -> u8 {
     // One download for the daemon, in a process of its own (core plan F1): stdin to stdout, nothing else.
     if argv.get(1).is_some_and(|a| a == crate::fetch_child::ARG) {
         return match surroundings() {
-            Ok((home, _, registry)) => crate::fetch_child::serve(&home, registry),
+            Ok((home, _, registry)) => {
+                // Best effort and detached: `up` does not wait for documentation, and fails for nothing it lacks.
+                crate::fetch_child::serve_then(&home, registry, |module| {
+                    let _ = Process.spawn_background(&["__refresh", "--module", module]);
+                })
+            }
             Err(_) => 1,
         };
     }

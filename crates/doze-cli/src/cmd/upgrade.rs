@@ -9,6 +9,7 @@
 //! 4 a named module doze.hcl does not declare (with "did you mean"); 5/6 the config.
 
 use crate::cli::setup::Upgrade;
+use crate::cmd::fetch;
 use crate::config;
 use crate::ctx::{Ctx, VERSION};
 use crate::diag::{Diagnostic, ids};
@@ -198,6 +199,9 @@ fn upgrade(
     let got = doze_fetch::lock::update(&ctx.home, path, Some(VERSION), |l| {
         m.upgrade(src, majors, l)
     });
+    if let Ok((_, r)) = &got {
+        fetch::keep_docs(ctx, src, &r.version);
+    }
     match got {
         Ok((old, r)) if old.as_deref() == Some(r.version.as_str()) => {
             row(src, from, r.version, "up to date", String::new())
