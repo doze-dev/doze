@@ -177,6 +177,17 @@ fn fixd_words(argv: &[OsString]) -> Option<u8> {
     None
 }
 
+/// `__fetch`: one download, then, apart from it, the documentation this machine lacks for a module it fetched or used.
+fn fetch() -> u8 {
+    let Ok((home, _, registry)) = surroundings() else {
+        return 1;
+    };
+    // Best effort and detached: `up` does not wait for documentation, and fails for nothing it lacks.
+    crate::fetch_child::serve_then(&home, registry, |module| {
+        let _ = Process.spawn_background(&["__refresh", "--module", module]);
+    })
+}
+
 /// Runs `argv` (`argv[0]` is the program) as this process and gives the exit code.
 pub fn main(argv: Vec<OsString>) -> u8 {
     // The network daemon dns-setup installs is this program: it runs before anything else (Go `names.Helper()`).
@@ -213,15 +224,7 @@ pub fn main(argv: Vec<OsString>) -> u8 {
     }
     // One download for the daemon, in a process of its own (core plan F1): stdin to stdout, nothing else.
     if argv.get(1).is_some_and(|a| a == crate::fetch_child::ARG) {
-        return match surroundings() {
-            Ok((home, _, registry)) => {
-                // Best effort and detached: `up` does not wait for documentation, and fails for nothing it lacks.
-                crate::fetch_child::serve_then(&home, registry, |module| {
-                    let _ = Process.spawn_background(&["__refresh", "--module", module]);
-                })
-            }
-            Err(_) => 1,
-        };
+        return fetch();
     }
     let term = Terminals {
         stdin: io::stdin().is_terminal(),
