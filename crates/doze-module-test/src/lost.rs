@@ -37,15 +37,40 @@ fn port_of(addr: &str) -> Option<u16> {
     addr.rsplit_once(':').and_then(|(_, p)| p.parse().ok())
 }
 
+/// How an engine says it could not take an address, when it does not use the system's wording: doze-cloud's "cannot
+/// listen on 127.0.0.1:11106: it is taken by aws-plugin (pid 8470)", which names the holder from `lsof`.
+const COULD_NOT_TAKE: [&str; 5] = [
+    "cannot listen",
+    "could not listen",
+    "taken by",
+    "cannot bind",
+    "failed to bind",
+];
+
 /// Whether a boot granted `ports` that failed with `message` lost one of them: the failure (the plan's log is quoted
-/// in it) says an address was in use, or one of the ports is held now, when the instance's processes are stopped and
-/// the holder cannot be the instance. A boot granted no TCP port has none to lose.
+/// in it) says an address was in use, or says it could not take one of the granted addresses, or one of the ports is
+/// held now, when the instance's processes are stopped and the holder cannot be the instance. A boot granted no TCP
+/// port has none to lose.
+///
+/// The second kind is there because the holder can be gone by the time this looks: doze-cloud's failure at
+/// 127.0.0.1:11106 (a macOS CI run, 2026-12-17) named its holder, a program that had stopped when the port was probed
+/// again, so nothing was held and the boot was not made again.
 pub(crate) fn lost(message: &str, ports: &[u16]) -> bool {
     if ports.is_empty() {
         return false;
     }
     let said = message.to_lowercase();
-    IN_USE.iter().any(|m| said.contains(m)) || ports.iter().any(|&p| held(p))
+    IN_USE.iter().any(|m| said.contains(m))
+        || (COULD_NOT_TAKE.iter().any(|m| said.contains(m))
+            && ports.iter().any(|&p| names(&said, p)))
+        || ports.iter().any(|&p| held(p))
+}
+
+/// Whether `said` names `:port` as a whole number: `:1110` is not in `127.0.0.1:11106`.
+fn names(said: &str, port: u16) -> bool {
+    let tag = format!(":{port}");
+    said.match_indices(&tag)
+        .any(|(at, _)| !said[at + tag.len()..].starts_with(|c: char| c.is_ascii_digit()))
 }
 
 fn held(port: u16) -> bool {
@@ -94,6 +119,40 @@ mod tests {
             &[free]
         ));
         assert!(!lost(unix, &[]), "a boot with no TCP port has none to lose");
+    }
+
+    #[test]
+    fn a_failure_that_names_a_granted_address_it_could_not_take_lost_it_though_its_holder_is_gone()
+    {
+        let free = crate::sandbox::free_port().unwrap();
+        // Nothing holds `free` now: the program the message names has stopped since.
+        let taken = format!(
+            "local not ready: exited during startup\ndoze-cloud cannot listen on 127.0.0.1:{free}: it is taken by aws-plugin (pid 8470)."
+        );
+        assert!(lost(&taken, &[free]));
+        assert!(lost(&taken, &[free.wrapping_add(7), free]));
+    }
+
+    #[test]
+    fn a_failure_is_not_a_lost_port_without_a_granted_address_that_it_could_not_take() {
+        let free = crate::sandbox::free_port().unwrap();
+        let other = free.wrapping_add(7);
+        let says = |what: &str| format!("not ready: exited during startup\n{what}");
+        // The right words, another port.
+        assert!(!lost(
+            &says(&format!("cannot listen on 127.0.0.1:{other}: it is taken")),
+            &[free]
+        ));
+        // The port as the front of a longer number is not the port.
+        assert!(!lost(
+            &says(&format!("cannot listen on 127.0.0.1:{free}0: it is taken")),
+            &[free]
+        ));
+        // The granted address, but not a failure to take it.
+        assert!(!lost(
+            &says(&format!("connection refused by 127.0.0.1:{free}")),
+            &[free]
+        ));
     }
 
     #[test]
