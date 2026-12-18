@@ -175,7 +175,7 @@ impl<'a> Loader<'a, '_> {
             after: None,
             def: block.def.clone(),
             sleep_at: core.sleep_at,
-            base_dir: self.base_dir(&block.def),
+            base_dir: self.work_base(cfg, &block.def),
         })
     }
 

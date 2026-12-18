@@ -132,20 +132,16 @@ pub fn decode_app(
     if run.trim().is_empty() {
         return Err(DecodeError::Msg("an app needs a non-empty `run`".into()));
     }
-    let env_file = raw.str("env_file");
+    let (dir, env_file) = resolve_paths(base_dir, &raw.str("dir"), &raw.str("env_file"));
     let msg = DecodeError::Msg;
     let mut c = Command {
         run,
         env: raw.map("env"),
-        dir: resolve_dir(base_dir, &raw.str("dir")),
+        dir,
         console: raw.str("console"),
         watch: raw.list("watch"),
         direct: raw.bool("direct"),
-        env_file: if env_file.is_empty() {
-            String::new()
-        } else {
-            resolve_dir(base_dir, &env_file)
-        },
+        env_file,
         setup: runspec::steps("setup", &raw.any("setup")).map_err(msg)?,
         on_ready: runspec::steps("on_ready", &raw.any("on_ready")).map_err(msg)?,
         stop: runspec::steps("stop", &raw.any("stop")).map_err(msg)?,
@@ -197,6 +193,19 @@ fn decode_restart(r: Option<(String, String, i64)>) -> Result<Restart, String> {
         out.max_retries = 0;
     }
     Ok(out)
+}
+
+/// A block's working folder and its `env_file`, both absolute: `dir` against `base_dir` (the stack's `defaults.dir`, or
+/// the declaring file's folder), then a relative `env_file` against that working folder. An absolute path stays as
+/// written; no `env_file` is empty.
+pub fn resolve_paths(base_dir: &str, dir: &str, env_file: &str) -> (String, String) {
+    let dir = resolve_dir(base_dir, dir);
+    let env_file = if env_file.is_empty() {
+        String::new()
+    } else {
+        resolve_dir(&dir, env_file)
+    };
+    (dir, env_file)
 }
 
 /// Go's `resolveDir`: absolute, against the declaring file's folder.

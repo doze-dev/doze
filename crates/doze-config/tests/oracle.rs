@@ -33,6 +33,18 @@ const KNOWN: &[(&str, &str, &str)] = &[
         "a log_size past 2^63 bytes is refused; Go wraps it negative (differences.rs 7)",
     ),
     ("multi-shape", "log-size", "the same, in the shape pass"),
+    (
+        "multi",
+        "data-clean",
+        "a relative data_dir is the config folder's, not the cwd's (differences.rs 16)",
+    ),
+    ("multi-shape", "data-clean", "the same, in the shape pass"),
+    (
+        "multi",
+        "home-clean",
+        "a relative home is the config folder's, not the cwd's (differences.rs 16)",
+    ),
+    ("multi-shape", "home-clean", "the same, in the shape pass"),
 ];
 
 fn oracle_dir() -> PathBuf {

@@ -15,6 +15,7 @@ use std::time::Duration;
 
 static DEFAULTS: Spec = Spec {
     attrs: &[
+        opt("dir", Ty::Str),
         opt("sleep", Ty::Str),
         opt("names", Ty::Bool),
         opt("log_runs", Ty::Int),
@@ -86,6 +87,11 @@ pub(crate) fn decode_defaults(
         return Err(diag_error(src, ds));
     }
     let at = &block.def;
+    let dir = d.str("dir");
+    if !dir.is_empty() {
+        let here = crate::paths::folder_of(host, &at.file);
+        cfg.defaults.dir = crate::command::resolve_dir(&here, &dir);
+    }
     let sleep = d.str("sleep");
     if !sleep.is_empty() {
         let sl = runspec::parse_sleep(&sleep)
@@ -166,9 +172,12 @@ fn bad_size(s: &str) -> String {
     format!("{} is not a size (try \"10MB\", \"512KB\")", go_quote(s))
 }
 
+/// The `tls` block. A relative `cert` or `key` is read against the folder of the file that declares the block, as an
+/// app's `cert` and `key` are, so the daemon and the CLI find the same files wherever they start.
 pub(crate) fn decode_tls(
     cfg: &mut Config,
     src: &dyn Sources,
+    host: &dyn Host,
     block: &Block<'_>,
     ctx: &Context<'_>,
 ) -> Result<()> {
@@ -176,10 +185,18 @@ pub(crate) fn decode_tls(
     if ds.has_errors() {
         return Err(diag_error(src, ds));
     }
+    let here = crate::paths::folder_of(host, &block.def.file);
+    let anchored = |p: String| {
+        if p.is_empty() {
+            p
+        } else {
+            crate::command::resolve_dir(&here, &p)
+        }
+    };
     cfg.tls = Tls {
         enabled: true,
-        cert: t.str("cert"),
-        key: t.str("key"),
+        cert: anchored(t.str("cert")),
+        key: anchored(t.str("key")),
         required: t.bool("required"),
     };
     if cfg.tls.cert.is_empty() != cfg.tls.key.is_empty() {

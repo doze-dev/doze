@@ -293,20 +293,13 @@ fn parse_pair(cert: &Path, key: &Path, raw: &Raw) -> Result<(Vec<u8>, Vec<u8>), 
     Ok((c, k))
 }
 
-/// The stack's TLS, if its doze.hcl has a `tls` block; an error says why it cannot be had (Go refused to start).
+/// The stack's TLS (its `cert` and `key` are absolute: the load anchors them to the config folder), if its doze.hcl
+/// has a `tls` block; an error says why it cannot be had (Go refused to start).
 pub fn for_config(cfg: &doze_config::Config) -> Result<Option<WireTls>, String> {
     let t = &cfg.tls;
     if !t.enabled {
         return Ok(None);
     }
-    let resolve = |p: &str| {
-        let p = Path::new(p);
-        if p.is_absolute() {
-            p.to_path_buf()
-        } else {
-            Path::new(&cfg.dir).join(p)
-        }
-    };
     let tls = if t.cert.is_empty() {
         let host = if cfg.defaults.names {
             format!(
@@ -321,8 +314,8 @@ pub fn for_config(cfg: &doze_config::Config) -> Result<Option<WireTls>, String> 
         WireTls::from_authority(&dir, &host, t.required, CA_CHECK_EVERY)?
     } else {
         WireTls::from_files(
-            &resolve(&t.cert),
-            &resolve(&t.key),
+            Path::new(&t.cert),
+            Path::new(&t.key),
             t.required,
             CA_CHECK_EVERY,
         )?
