@@ -114,7 +114,10 @@
 # 2026-12-18, the path model of doze.hcl (defaults.dir, path.root, anchored tls/home/data_dir, lint's missing-path
 # warnings): CI on x86_64 Linux 10,602,352 (main) to 10,605,440 B (+3,088 B), so the line moves to 10,611,000 B
 # (weight/2026-12-18-hcl-paths.md).
-doze-cli 10611000 240 0
+# 2026-12-19, doze.hcl arguments that did nothing now work (log_runs, log_size, container defaults, `doze output`):
+# about +7,104 B over the path model's 10,605,440 B on x86_64 Linux, so the line moves to 10,618,000 B
+# (weight/2026-12-19-hcl-dead-features.md).
+doze-cli 10618000 240 0
 
 # doze-kafka and doze-aws: their lines and their history moved with them to doze-broker and doze-cloud (2026-12, the
 # repository split). The containers engine's, doze-containers, is in doze-containers.
