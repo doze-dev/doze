@@ -5,6 +5,7 @@
 //! A module's block comes from what the module declares (its label, port and default version, from the registry's
 //! `meta.yaml`); a name the registry has no module for is a `service`, run from a binary on the PATH, a container
 //! or a download (`--as`). Nothing is written unless the result reads as a config. `--dry-run` writes nothing.
+//! A default port another block already takes is moved to the next free one (`--port` is kept as typed).
 //!
 //! Better than Go: a name one letter from a module or a known service is not silently added as a service (it says
 //! "did you mean", exit 4); the block of a service whose name was taken is labelled with the free name, not the taken
@@ -18,9 +19,11 @@ use crate::diag::{Diagnostic, ids};
 use crate::output::{Done, Mode, Outcome};
 use crate::paint::Paint;
 use crate::view::View;
+use doze_config::model::Config;
 use doze_detect::{Declared, services};
 use doze_hcl::edit::Edit;
 use serde::Serialize;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 /// What `add` wrote, or would write.
@@ -39,6 +42,9 @@ pub struct Added {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub wiring: Option<Wiring>,
     pub written: bool,
+    /// Why the block's port is not the usual one.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub port_moved: String,
     /// For a service: how it will be run, and the other ways.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub how: Vec<String>,
@@ -141,6 +147,9 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Add) -> Outcome {
         .map_err(|d| crate::config::render::unparsable(&path, &d, &ctx.cwd))?;
     let kind = a.what.to_lowercase();
     let module = lookup(ctx, &kind, a.run_as.is_some())?;
+    // Every file of the stack; one that does not load is left for `must_read` and `doze lint` to say.
+    let config = crate::project::find(&ctx.cwd, mode.config.as_deref())
+        .and_then(|p| Loader::new(ctx, mode).shape(&p).ok());
     let mut added = match &module {
         Some(_) if a.run_as.is_some() => {
             return Err(Diagnostic::new(
@@ -149,10 +158,10 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Add) -> Outcome {
             )
             .fix(format!("doze add {kind}")));
         }
-        Some(d) => module_block(&ed, d, a),
+        Some(d) => module_block(&ed, d, a, config.as_ref()),
         None => {
             refuse_near_miss(ctx, &kind, a)?;
-            service_block(ctx, &ed, &kind, a)?
+            service_block(ctx, &ed, &kind, a, config.as_ref())?
         }
     };
     check_name(&added.name, &kind)?;
@@ -221,11 +230,44 @@ fn refuse_near_miss(ctx: &Ctx<'_>, kind: &str, a: &Add) -> Result<(), Diagnostic
     )))
 }
 
-fn module_block(ed: &Edit, d: &Declared, a: &Add) -> Added {
+/// The ports the stack's blocks take on 127.0.0.1, each with the block that takes it. `same` is the module being
+/// added: a block of it that names no port listens on its default.
+fn taken(config: &Config, same: Option<&Declared>) -> BTreeMap<u16, String> {
+    let mut out = BTreeMap::new();
+    for i in &config.instances {
+        for f in doze_config::ports::fixed(i, config.defaults.names) {
+            out.entry(f.port).or_insert_with(|| i.name.clone());
+        }
+        if let Some(d) = same.filter(|d| i.ty == d.module && i.port == 0 && !config.defaults.names)
+        {
+            out.entry(d.port).or_insert_with(|| i.name.clone());
+        }
+    }
+    out
+}
+
+/// `want`, or the next port nothing takes, and what to say when it moved.
+fn free_port(want: u16, taken: &BTreeMap<u16, String>) -> (u16, String) {
+    let Some(by) = taken.get(&want).filter(|_| want > 0) else {
+        return (want, String::new());
+    };
+    match (want..=u16::MAX).find(|p| !taken.contains_key(p)) {
+        Some(port) => (port, format!("port {port}, as \"{by}\" has {want}")),
+        None => (want, String::new()),
+    }
+}
+
+fn module_block(ed: &Edit, d: &Declared, a: &Add, config: Option<&Config>) -> Added {
     let name = a.name.clone().unwrap_or_else(|| free_name(ed, &d.label));
     let version = a.version.clone().unwrap_or_else(|| d.version.clone());
-    let port = a.port.unwrap_or(d.port);
+    // With names on, each module has an address of its own, so blocks share the usual port.
+    let (port, port_moved) = match (a.port, config.filter(|c| !c.defaults.names)) {
+        (Some(p), _) => (p, String::new()),
+        (None, Some(c)) => free_port(d.port, &taken(c, Some(d))),
+        (None, None) => (d.port, String::new()),
+    };
     Added {
+        port_moved,
         file: String::new(),
         kind: "module".into(),
         module: d.module.clone(),
@@ -241,13 +283,25 @@ fn module_block(ed: &Edit, d: &Declared, a: &Add) -> Added {
 }
 
 /// Go's `serviceBlockFor`: the three ways to bring something that is not a module, and which one was taken.
-fn service_block(ctx: &Ctx<'_>, ed: &Edit, kind: &str, a: &Add) -> Result<Added, Diagnostic> {
+fn service_block(
+    ctx: &Ctx<'_>,
+    ed: &Edit,
+    kind: &str,
+    a: &Add,
+    config: Option<&Config>,
+) -> Result<Added, Diagnostic> {
     let name = a
         .name
         .clone()
         .unwrap_or_else(|| free_name(ed, &kind.replace([' ', '_'], "-")));
     let recipe = services::recipe(kind);
-    let port = a.port.unwrap_or_else(|| recipe.map_or(0, |r| r.port));
+    // A service's port is always its own on 127.0.0.1, names on or off.
+    let usual = recipe.map_or(0, |r| r.port);
+    let (port, port_moved) = match (a.port, config) {
+        (Some(p), _) => (p, String::new()),
+        (None, Some(c)) => free_port(usual, &taken(c, None)),
+        (None, None) => (usual, String::new()),
+    };
     let binary = services::binary(kind);
     let found = on_path(ctx, binary)
         .map(|p| p.display().to_string())
@@ -293,6 +347,7 @@ fn service_block(ctx: &Ctx<'_>, ed: &Edit, kind: &str, a: &Add) -> Result<Added,
         }),
         name,
         written: false,
+        port_moved,
         how,
     })
 }
@@ -381,6 +436,9 @@ impl Added {
         out.push_str(&format!("{} {label}\n", p.dim("→")));
         for l in self.block.trim_end().lines() {
             out.push_str(&format!("  {l}\n"));
+        }
+        if !self.port_moved.is_empty() {
+            out.push_str(&format!("\n{}\n", p.dim(&format!("  {}", self.port_moved))));
         }
         if let Some(w) = &self.wiring {
             out.push_str(&format!(

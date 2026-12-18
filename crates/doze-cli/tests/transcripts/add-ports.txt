@@ -1,0 +1,33 @@
+# add: the port of a new block. A block that names no port holds its module's usual one, so the next is moved;
+# `--port` is kept as typed; a service's port is its own even with names on.
+@ registry
+@ file project/doze.hcl stack = "shop"\n\nmodule valkey "cache" {\n  version = 9\n}\n
+@ no-json
+
+$ doze add valkey --dry-run
+exit 0
+stdout:
+| → module valkey "cache2"
+|   module valkey "cache2" {
+|     version = 9
+|     port    = 6380
+|   }
+| 
+|   port 6380, as "cache" has 6379
+| 
+|   use it from an app:  REDIS_URL = module.cache2.url
+| 
+| (dry run: nothing written)
+
+$ doze add valkey --port 6379 --dry-run
+exit 0
+stdout:
+| → module valkey "cache2"
+|   module valkey "cache2" {
+|     version = 9
+|     port    = 6379
+|   }
+| 
+|   use it from an app:  REDIS_URL = module.cache2.url
+| 
+| (dry run: nothing written)

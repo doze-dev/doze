@@ -6,6 +6,7 @@
 //! Reviewed differences, applied to Go's side before comparing:
 //! - `add`'s "use it from an app" line comes from the variables a module declares (url first), not Go's per-engine
 //!   table, so it is left out of the comparison;
+//! - `add` gives a block whose usual port is taken the next free one, and says so, where Go wrote the clash;
 //! - a service whose name is not a label (`my_thing`) is labelled with the name `add` checked (`my-thing`); Go
 //!   labelled it with the raw name;
 //! - init: a module found in go.mod says "go.mod requires", and module blocks come in the modules' name order (Go's
@@ -111,6 +112,33 @@ fn go() -> Value {
     .unwrap()
 }
 
+/// Go's text with the second block on a free port, in the cases where Go wrote a port another block had (a reviewed
+/// difference): the case, the new block, the block that has the port, Go's port and ours.
+fn moved(case: &str, go: &str) -> String {
+    const MOVED: [(&str, &str, &str, u16, u16); 3] = [
+        ("keeps-what-is-there", "db2", "db", 5432, 5433),
+        ("taken", "cache2", "cache", 6379, 6380),
+        ("no-trailing-newline", "cache2", "cache", 6379, 6380),
+    ];
+    let Some((_, new, holder, was, now)) = MOVED.iter().find(|m| m.0 == case) else {
+        return go.to_owned();
+    };
+    let version = if *new == "db2" { 18 } else { 9 };
+    let block = |indent: &str, port: u16| {
+        format!(
+            "\"{new}\" {{\n{indent}  version = {version}\n{indent}  port    = {port}\n{indent}}}\n"
+        )
+    };
+    go.replace(
+        &format!("{}\n", block("  ", *was)),
+        &format!(
+            "{}\n  port {now}, as \"{holder}\" has {was}\n\n",
+            block("  ", *now)
+        ),
+    )
+    .replace(&block("", *was), &block("", *now))
+}
+
 /// Stdout without the wiring line and the blank line before it (a reviewed difference); everything else as printed.
 fn comparable(stdout: &str) -> String {
     stdout
@@ -142,9 +170,7 @@ fn add_writes_what_go_writes() {
                 .map(|a| a.as_str().unwrap())
                 .collect();
             let ran = fixture::run(&sb, &host, Terminals::default(), true, &args);
-            let want = step["stdout"]
-                .as_str()
-                .unwrap()
+            let want = moved(name, step["stdout"].as_str().unwrap())
                 .replace("service \"my_thing\"", "service \"my-thing\"");
             if comparable(&ran.stdout) != comparable(&want)
                 || i64::from(ran.code) != step["exit"].as_i64().unwrap()
@@ -162,7 +188,8 @@ fn add_writes_what_go_writes() {
         let file = std::fs::read_to_string(sb.project().join("doze.hcl")).ok();
         // The sandbox's project folder is `project`; Go's was `proj`.
         let want = case["file"].as_str().map(|f| {
-            f.replace("service \"my_thing\"", "service \"my-thing\"")
+            moved(name, f)
+                .replace("service \"my_thing\"", "service \"my-thing\"")
                 .replace("stack = \"proj\"", "stack = \"project\"")
         });
         if file != want {
