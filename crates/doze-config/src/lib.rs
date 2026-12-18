@@ -31,6 +31,7 @@ pub mod host;
 mod instance;
 pub mod kinds;
 mod lint;
+mod lint_paths;
 mod load;
 pub mod model;
 mod model_container;

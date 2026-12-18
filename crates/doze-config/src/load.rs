@@ -169,9 +169,19 @@ impl<'a> Loader<'a, '_> {
         }
     }
 
+    /// The folder of the file that declares a block, absolute.
     pub(crate) fn base_dir(&self, def: &At) -> String {
-        let d = paths::dir_of(&def.file);
-        path_string(&self.opts.host.abs(Path::new(&d)))
+        paths::folder_of(self.opts.host, &def.file)
+    }
+
+    /// What a block's relative `dir` and `env_file` are resolved against: the stack's `defaults.dir` if it has one,
+    /// else the folder of the file that declares the block.
+    pub(crate) fn work_base(&self, cfg: &Config, def: &At) -> String {
+        if cfg.defaults.dir.is_empty() {
+            self.base_dir(def)
+        } else {
+            cfg.defaults.dir.clone()
+        }
     }
 }
 
@@ -347,6 +357,7 @@ impl<'a> Loader<'a, '_> {
     ) -> Result<()> {
         let files = self.files;
         let c = classify(files, content.blocks)?;
+        self.set_var("path", paths::variable(&cfg.dir));
         let inputs = vars::Inputs {
             cli: &self.opts.vars,
             auto,
@@ -371,7 +382,7 @@ impl<'a> Loader<'a, '_> {
         }
         if let Some(b) = &c.tls {
             self.in_ctx(None, Probes::No, |ctx| {
-                defaults::decode_tls(cfg, files, b, ctx)
+                defaults::decode_tls(cfg, files, self.opts.host, b, ctx)
             })?;
         }
         let mut pending = Vec::new();
@@ -407,6 +418,11 @@ impl<'a> Loader<'a, '_> {
         (cfg.outputs, cfg.output_order) = (outs, order);
         cfg.warnings = crate::lint::warnings(files, cfg, &c.variables, &self.runnables);
         cfg.warnings.extend(crate::container_vm::warnings(cfg));
+        cfg.warnings.extend(crate::lint_paths::warnings(
+            cfg,
+            self.opts.host,
+            &self.decl_ranges,
+        ));
         Ok(())
     }
 
@@ -421,6 +437,9 @@ impl<'a> Loader<'a, '_> {
             *dst = self
                 .in_ctx(None, Probes::No, |ctx| decode_string(attr, ctx))
                 .map_err(|ds| diag_error(self.files, ds))?;
+            if name != "stack" {
+                *dst = paths::against(&cfg.dir, dst);
+            }
         }
         Ok(())
     }

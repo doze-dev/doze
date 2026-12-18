@@ -46,6 +46,16 @@ impl Host for OracleHost {
     }
 }
 
+/// The warnings Go gave. Not those about a folder or file that is missing: Go checked neither (difference 16 in
+/// `differences.rs`), and the oracle's sources name folders that do not exist.
+fn go_warnings(c: &Config) -> Vec<String> {
+    c.warnings
+        .iter()
+        .filter(|w| !w.contains(" does not exist"))
+        .cloned()
+        .collect()
+}
+
 /// The oracle's module types (tools/oracle-dump/config.go), with the ports Go's
 /// `detect.ConventionalPort` gives them (temporal is the exception: it takes none).
 pub struct Fixtures;
@@ -222,7 +232,7 @@ pub fn config_json(c: &Config) -> Json {
         "Name": o.name, "Value": o.value, "Description": o.description, "Sensitive": o.sensitive,
     }))).collect();
     json!({
-        "Warnings": strs(&c.warnings), "Listen": c.listen, "Home": c.home, "DataDir": c.data_dir, "StackName": c.stack_name,
+        "Warnings": strs(&go_warnings(c)), "Listen": c.listen, "Home": c.home, "DataDir": c.data_dir, "StackName": c.stack_name,
         "Defaults": {"IdleTimeout": ns(d.idle_timeout), "Domains": d.names, "LogRuns": d.log_runs, "LogBytes": d.log_bytes,
             "Commands": {"ReadyTimeout": ns(d.commands.ready_timeout), "RestartPolicy": d.commands.restart_policy,
                 "RestartBackoff": ns(d.commands.restart_backoff), "RestartMaxRetries": d.commands.restart_max_retries, "Env": map(&d.commands.env)}},

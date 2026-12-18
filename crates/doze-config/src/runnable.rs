@@ -3,7 +3,7 @@
 
 use crate::attrs::join_host_port;
 use crate::body::{Block, Body, attrs_schema};
-use crate::command::{apply_defaults, command_config, resolve_dir};
+use crate::command::{apply_defaults, command_config, resolve_paths};
 use crate::defaults::parse_restart;
 use crate::deps::{parse_after, portless_url, resolve, self_reference};
 use crate::error::{At, Error, Result, diag_error, pos_err};
@@ -330,7 +330,7 @@ impl<'a> Loader<'a, '_> {
         if raw.str("run").trim().is_empty() {
             return Err(fail("`run` must not be empty".into()));
         }
-        let base = self.base_dir(&r.def);
+        let base = self.work_base(cfg, &r.def);
         let (name, enabled, body) = (r.name.clone(), r.enabled, r.body.clone());
         let mut inst = if r.kind == Kind::Service {
             self.service(cfg, &raw, &base, &name, (&after, &refs))
@@ -361,19 +361,15 @@ impl<'a> Loader<'a, '_> {
         name: &str,
         (after, refs): (&[Ref], &[Ref]),
     ) -> std::result::Result<Instance, String> {
-        let env_file = raw.str("env_file");
+        let (dir, env_file) = resolve_paths(base, &raw.str("dir"), &raw.str("env_file"));
         let port = cfg.service(name).map_or(0, |s| s.port);
         let c = Command {
             run: raw.str("run"),
             env: raw.map("env"),
-            dir: resolve_dir(base, &raw.str("dir")),
+            dir,
             dir_set: !raw.str("dir").is_empty(),
             console: raw.str("console"),
-            env_file: if env_file.is_empty() {
-                String::new()
-            } else {
-                resolve_dir(base, &env_file)
-            },
+            env_file,
             download: parse_download(&raw.any("download"))?,
             setup: runspec::steps("setup", &raw.any("setup"))?,
             on_ready: runspec::steps("on_ready", &raw.any("on_ready"))?,

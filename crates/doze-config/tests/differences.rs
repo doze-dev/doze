@@ -37,6 +37,10 @@
 //!     Go hashed the parent of the path as spelled (#186; old folders adopted by `doze_projects::legacy`; Windows
 //!     stays lexical). The oracle's `multi` corpus compares each case's own slug.
 //! 15. The `container` block (Go refused it as a module without `module`): its own tests are in `container.rs`.
+//! 16. The path model, in `paths.rs`: `defaults.dir` and the `path` variables are new; an `env_file` is relative to its
+//!     block's `dir` (Go: the declaring file's folder); a relative `home`, `data_dir`, `tls.cert` and `tls.key` are
+//!     the config folder's (Go: the working folder's, and the daemon's own base); and a `dir` or `env_file` that is
+//!     not there is a warning (Go found out at start). The oracle's answers leave those warnings out.
 
 #![allow(
     clippy::unwrap_used,

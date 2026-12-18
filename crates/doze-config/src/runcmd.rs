@@ -1,7 +1,7 @@
 //! A service's and a task's command built from what their blocks say (the second half of Go's
 //! `decodeService` and `decodeTask`, `bootEdges` and `parseDownload`).
 
-use crate::command::{command_config, resolve_dir};
+use crate::command::{command_config, resolve_paths};
 use crate::gohcl::Decoded;
 use crate::model::{
     COMMAND_ENGINE, Command, Condition, Config, Dependency, Instance, Kind, Ref, Spec as RunSpec,
@@ -38,20 +38,16 @@ pub(crate) fn task(
     name: &str,
     (after, refs): (&[Ref], &[Ref]),
 ) -> std::result::Result<Instance, String> {
-    let env_file = raw.str("env_file");
+    let (dir, env_file) = resolve_paths(base, &raw.str("dir"), &raw.str("env_file"));
     if let Some(bad) = raw.list("outputs").iter().find_map(|o| bad_output(o)) {
         return Err(bad);
     }
     let decl = TaskDecl {
         name: name.to_owned(),
         run: raw.str("run"),
-        dir: resolve_dir(base, &raw.str("dir")),
+        dir,
         env: raw.map("env"),
-        env_file: if env_file.is_empty() {
-            String::new()
-        } else {
-            resolve_dir(base, &env_file)
-        },
+        env_file,
         inputs: raw.list("inputs"),
         outputs: raw.list("outputs"),
         manual: raw.bool("manual"),

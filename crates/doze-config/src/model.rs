@@ -332,6 +332,9 @@ pub struct CommandDefaults {
 /// The `defaults` block.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Defaults {
+    /// `dir`: the stack's base folder for the `dir` and `env_file` of apps, services and tasks. Absolute; empty when
+    /// the block sets none (the base is then the folder of the file that declares each block).
+    pub dir: String,
     /// Zero: only blocks with a sleep of their own sleep.
     pub idle_timeout: Duration,
     /// `names = true`: every instance gets `<name>.<stack>.doze`.

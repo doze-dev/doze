@@ -41,6 +41,27 @@ pub fn dir_of(p: &str) -> String {
     }
 }
 
+/// The absolute folder of `file` (a path as the load names it).
+pub fn folder_of(host: &dyn Host, file: &str) -> String {
+    path_string(&host.abs(Path::new(&dir_of(file))))
+}
+
+/// The `path` expression variable: `path.root` is the folder that holds the config, `path.dir` the folder of the file
+/// that declares the expression. Discovery reads one folder, so the two are the same until a file can come from
+/// another one.
+pub fn variable(config_dir: &str) -> doze_hcl::Value {
+    let text = || doze_hcl::Value::String(config_dir.to_owned());
+    doze_hcl::Value::Object([("root".to_owned(), text()), ("dir".to_owned(), text())].into())
+}
+
+/// `p` against `base` when it is relative; an empty `p` stays empty.
+pub fn against(base: &str, p: &str) -> String {
+    if p.is_empty() || Path::new(p).is_absolute() {
+        return p.to_owned();
+    }
+    path_string(&clean(&Path::new(base).join(p)))
+}
+
 /// The folder that holds the config: `path` itself if it is a folder, else its parent.
 pub fn config_dir_of(host: &dyn Host, path: &str) -> String {
     if host.abs(Path::new(path)).is_dir() {
