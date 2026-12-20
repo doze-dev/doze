@@ -140,7 +140,7 @@ pub fn clear_question(names: &[String]) -> (Line, Line) {
 }
 
 /// The line under the header of an engine that could not wake: the rest of its problem, or what to do about it.
-/// The step and the first line of the reason are in the header itself ([`engine::line`]).
+/// The step and the first line of the reason are in the header itself ([`crate::engine::line`]).
 #[must_use]
 pub fn trouble(v: &EngineView) -> Line {
     let Some(p) = v.problem.as_ref().filter(|_| v.vm == VmPhase::Failed) else {
