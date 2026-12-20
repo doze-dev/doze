@@ -7,6 +7,7 @@ use crate::screens::{self, Screen};
 use doze_containers_client::control::{
     ContainerPhase, ContainerView, EngineView, Event, EventKind, VmPhase,
 };
+use doze_containers_view::stack::{StackVerb, route};
 use doze_containers_view::top::details::Pane;
 use doze_containers_view::top::{self, Column};
 use doze_containers_view::wake;
@@ -244,7 +245,10 @@ fn on_enter(m: &Model, cmds: &mut Vec<Cmd>) {
     match c.phase {
         // Not into an engine that could not wake: `r` is the key for that, and it is the person's.
         ContainerPhase::Asleep if m.vm() != Some(VmPhase::Failed) => {
-            cmds.push(Cmd::Start(c.id.clone()));
+            cmds.push(match route(c, StackVerb::On) {
+                Some(ask) => Cmd::TurnOn { ask },
+                None => Cmd::Start(c.id.clone()),
+            });
         }
         ContainerPhase::Running | ContainerPhase::Dozing => {
             cmds.extend(crate::actions::address(c, m.fronted).map(Cmd::Open));

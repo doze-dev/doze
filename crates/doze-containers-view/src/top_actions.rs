@@ -8,6 +8,7 @@ use crate::engine::{self, StopVerb};
 use crate::format::bytes;
 use crate::invocation::Invocation;
 use crate::text::Line;
+use crate::verbs::stack_of;
 use doze_containers_proto::control::{
     ContainerPhase, ContainerView, EngineView, VmPhase, VolumeView,
 };
@@ -22,9 +23,26 @@ pub fn can_stop(c: &ContainerView) -> bool {
     !matches!(c.phase, ContainerPhase::Created | ContainerPhase::Exited)
 }
 
-/// A container that is not stopped is not removed from here: said at once, with the key that stops it.
+/// What `x` does to `c`: a doze stack's container is turned off (its stack does it), another is stopped.
+#[must_use]
+pub fn stop_word(c: &ContainerView) -> &'static str {
+    if stack_of(c).is_some() {
+        "turn off"
+    } else {
+        "stop"
+    }
+}
+
+/// A container that is not stopped is not removed from here: said at once, with the key that stops it. A stack's
+/// container stays asleep when turned off, so it is told how it is removed.
 #[must_use]
 pub fn stop_first(c: &ContainerView) -> String {
+    if let Some((stack, _)) = stack_of(c) {
+        return format!(
+            "{} is the stack {stack}'s: x turns it off, which keeps it gone",
+            c.name
+        );
+    }
     format!(
         "{} is {}: stop it first (x)",
         c.name,

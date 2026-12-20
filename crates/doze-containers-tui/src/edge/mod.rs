@@ -15,6 +15,7 @@ mod shell;
 use crate::model::Model;
 use crate::msg::{Cmd, Msg};
 use crate::{update, view};
+use doze_containers_view::stack::Routed;
 use doze_containers_view::{Invocation, Os};
 use ratatui_core::terminal::Terminal;
 use ratatui_crossterm::CrosstermBackend;
@@ -22,10 +23,25 @@ use ratatui_crossterm::crossterm::terminal::{
     Clear, ClearType, EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
 };
 use ratatui_crossterm::crossterm::{cursor, execute};
-use std::io;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::{fmt, io};
+
+/// Asks a doze stack's daemon for what is its to do, or says why it was not done. It is called on a thread of its
+/// own, so the view keeps drawing while the daemon works.
+#[derive(Clone)]
+pub struct Stacks(pub Arc<Ask>);
+
+/// What [`Stacks`] holds: the ask, and the words for why it was not done.
+pub type Ask = dyn Fn(&Routed) -> Result<(), String> + Send + Sync;
+
+impl fmt::Debug for Stacks {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Stacks")
+    }
+}
 
 /// What the live view is opened with.
 #[derive(Debug, Clone)]
@@ -42,6 +58,8 @@ pub struct Options {
     pub color: bool,
     /// The person's zone in seconds east of UTC, for the times of log lines; `None` says them in UTC.
     pub zone: Option<i32>,
+    /// How a doze stack's daemon is asked: `x` and Enter on its containers go there.
+    pub stacks: Stacks,
 }
 
 fn now_ms() -> u64 {

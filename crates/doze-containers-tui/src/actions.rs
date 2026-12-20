@@ -7,6 +7,7 @@ use crate::model::{Link, Model};
 use crate::msg::{Address, Cmd, Key};
 use crate::screens::Ask;
 use doze_containers_client::control::{ContainerPhase, ContainerView, VmPhase};
+use doze_containers_view::stack::{StackVerb, route};
 use doze_containers_view::top::actions;
 
 /// The containers that hold something now, by name: what putting the engine to sleep would stop.
@@ -47,10 +48,13 @@ fn stop(m: &mut Model, cmds: &mut Vec<Cmd>) {
         }
         return;
     };
-    let id = c.id.clone();
+    let (id, stacked) = (c.id.clone(), route(c, StackVerb::Off));
     if !m.stopping.contains(&id) {
         m.stopping.push(id.clone());
-        cmds.push(Cmd::Stop(id));
+        cmds.push(match stacked {
+            Some(ask) => Cmd::TurnOff { id, ask },
+            None => Cmd::Stop(id),
+        });
     }
 }
 

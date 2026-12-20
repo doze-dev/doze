@@ -259,7 +259,7 @@ pub fn legend(
         }
         keys.push(key("d", "details"));
         match selected {
-            Some(c) if actions::can_stop(c) => keys.push(key("x", "stop")),
+            Some(c) if actions::can_stop(c) => keys.push(key("x", actions::stop_word(c))),
             Some(_) => keys.push(key("⌫", "remove")),
             None => {}
         }

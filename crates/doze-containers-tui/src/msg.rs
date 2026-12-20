@@ -3,6 +3,7 @@
 
 use doze_containers_client::control::{DiskReclaimView, EngineView, Event, StatsView};
 use doze_containers_view::fold::Snapshot;
+use doze_containers_view::stack::Routed;
 
 /// A key, as the model knows it (the edge maps the terminal's own).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -159,6 +160,11 @@ pub enum Cmd {
         /// Volumes too.
         volumes: bool,
     },
+    /// `x` on a doze stack's container: its stack turns it off, as `doze off <block>` does. The engine is not asked
+    /// behind the stack's back (it refuses).
+    TurnOff { id: String, ask: Routed },
+    /// Enter on a sleeping one of a stack: turned on if it was off, then woken, by its stack.
+    TurnOn { ask: Routed },
     /// Connect again, the person pressed `r` while nothing answered: follow from the event the model expects next
     /// (its `next`), or read the stored state when it has none or the engine no longer holds that far back.
     Reconnect(Option<u64>),
@@ -172,6 +178,7 @@ impl Cmd {
             self,
             Cmd::WakeEngine
                 | Cmd::Start(_)
+                | Cmd::TurnOn { .. }
                 | Cmd::Shell(_)
                 | Cmd::RemoveVolume(_)
                 | Cmd::Clean { volumes: true }

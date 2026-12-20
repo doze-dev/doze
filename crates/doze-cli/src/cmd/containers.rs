@@ -11,7 +11,7 @@ use crate::output::{Done, Mode, Outcome};
 use crate::view::View;
 use doze_containers_cli::args::Containers;
 use doze_containers_cli::{
-    Code, Globals, Invocation, Io, Problem, StackRefused, StackVerb, Terminals,
+    Code, Globals, Invocation, Io, Problem, StackAsker, StackRefused, StackVerb, Terminals,
 };
 use doze_names::setup::{Plan, Shell};
 use std::path::{Path, PathBuf};
@@ -99,6 +99,13 @@ impl doze_containers_cli::Host for Machine<'_> {
             Some(home) => stack_verb(home, stack, block, verb),
             None => Err(StackRefused::Unreached),
         }
+    }
+    fn stack_asker(&self) -> StackAsker {
+        let home = self.home.clone();
+        std::sync::Arc::new(move |stack, block, verb| match &home {
+            Some(home) => stack_verb(home, stack, block, verb),
+            None => Err(StackRefused::Unreached),
+        })
     }
     fn stack_follows_engine(&self, stack: &str, block: &str) -> bool {
         self.home
