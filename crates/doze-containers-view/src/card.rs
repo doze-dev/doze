@@ -77,11 +77,45 @@ pub fn ran_card(
 mod tests {
     use super::*;
     use doze_containers_proto::control::ContainerPhase;
+    use doze_runspec::{HostPort, PortMapping, Protocol};
 
     fn web() -> ContainerView {
         ContainerView {
             sleep: Sleep::After(120),
             ..crate::container::tests::container("web", ContainerPhase::Running)
+        }
+    }
+
+    #[test]
+    fn every_line_of_the_card_is_as_wide_as_the_rest_and_a_narrow_window_has_none() {
+        let card = ran_card(&web(), false, &Invocation::DZC, 80).expect("it fits");
+        let widths: Vec<usize> = card.iter().map(Line::width).collect();
+        assert!(widths.iter().all(|w| *w == widths[0]), "{widths:?}");
+        let said: Vec<String> = card.iter().map(Line::plain).collect();
+        assert!(
+            said[1].contains("sleeps   after 2m idle; a connection wakes it"),
+            "{said:?}"
+        );
+        assert!(said[2].contains("dzc logs -f web"), "{said:?}");
+        assert_eq!(ran_card(&web(), false, &Invocation::DZC, 30), None);
+    }
+}    #[test]
+    fn a_web_container_is_opened_and_a_database_connected_to() {
+        for (image, port, row) in [
+            ("nginx:alpine", 80, "open     http://localhost:38099"),
+            ("postgres:17", 5432, "connect  psql -h localhost -p 38099"),
+        ] {
+            let mut c = web();
+            c.image = image.into();
+            c.request.ports.push(PortMapping {
+                host_ip: None,
+                host_port: HostPort::Fixed(38099),
+                container_port: port,
+                protocol: Protocol::Tcp,
+            });
+            let card = ran_card(&c, false, &Invocation::DZC, 90).expect("it fits");
+            let said: Vec<String> = card.iter().map(Line::plain).collect();
+            assert!(said.iter().any(|l| l.contains(row)), "{said:?}");
         }
     }
 
