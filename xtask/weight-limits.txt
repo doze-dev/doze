@@ -120,7 +120,9 @@
 # 2026-12-19, `doze lint` checks module arguments offline and the daemon checks them at load; `doze add` picks a free
 # port: about +33 KB over the line above's 10,612,544 B on x86_64 Linux, so the line moves to 10,651,000 B
 # (weight/2026-12-19-hcl-lint-modules.md).
-doze-cli 10651000 240 0
+# The containers list and live view fit any window: about +21 KB over the line above on x86_64 Linux, so the line moves
+# to 10,700,000 B (weight/2026-12-20-containers-terminal.md).
+doze-cli 10700000 240 0
 
 # doze-kafka and doze-aws: their lines and their history moved with them to doze-broker and doze-cloud (2026-12, the
 # repository split). The containers engine's, doze-containers, is in doze-containers.
