@@ -128,6 +128,11 @@ pub trait Host {
         Err(StackRefused::Unreached)
     }
 
+    /// [`Host::stack_verb`] as something another thread can own: the live view asks while it keeps drawing.
+    fn stack_asker(&self) -> StackAsker {
+        std::sync::Arc::new(|_, _, _| Err(StackRefused::Unreached))
+    }
+
     /// Whether the daemon of the doze stack `stack` follows the containers engine for its block `block` (it says the
     /// engine's phase of it): `false` for a daemon from an older doze, which keeps its own awake or asleep and so
     /// misses a container woken behind it. `true` when it cannot be told.
@@ -138,6 +143,10 @@ pub trait Host {
 }
 
 pub use doze_containers_view::stack::StackVerb;
+
+/// [`Host::stack_asker`]'s answer: a stack's name, its block and what is asked.
+pub type StackAsker =
+    std::sync::Arc<dyn Fn(&str, &str, StackVerb) -> Result<(), StackRefused> + Send + Sync>;
 
 /// Why a stack's daemon did not do what [`Host::stack_verb`] asked.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -4,6 +4,7 @@ mod support;
 
 use doze_containers_client::control::{ContainerPhase, EngineView, EventKind};
 use doze_containers_tui::{Ask, Cmd, Msg};
+use doze_containers_view::stack::{Routed, StackVerb};
 use serde_json::json;
 use support::*;
 
@@ -439,4 +440,55 @@ fn a_named_container_opens_and_copies_by_its_name() {
             connect: Some("psql -h db.containers.doze -p 5432 -U postgres".into()),
         }))
     );
+}
+
+/// A doze stack's container is its stack's: `x` and Enter ask its daemon, never the engine (which refuses a stop
+/// behind the stack's back, and would not tell the stack of a start).
+#[test]
+fn a_stacks_container_is_turned_off_and_on_by_its_stack() {
+    let owned = |name: &str, phase: &str| {
+        container(
+            name,
+            phase,
+            &[(8025, 8025)],
+            json!({"owner": {"kind": "doze-stack", "stack": "post", "block": "mail"}}),
+        )
+    };
+    let routed = |verb| Routed {
+        name: "post-mail".into(),
+        stack: "post".into(),
+        block: "mail".into(),
+        verb,
+    };
+
+    let mut run = Run::opened(awake(), vec![owned("post-mail", "running")]);
+    assert!(run.text(100, 13).contains("x turn off"));
+    run.keys("x");
+    assert_eq!(
+        run.asked,
+        [Cmd::TurnOff {
+            id: id("post-mail"),
+            ask: routed(StackVerb::Off)
+        }]
+    );
+    assert!(row(&run, "post-mail").contains("stopping…"));
+    // Removing is refused while it is up, in words that do not promise that turning it off leads to a removal.
+    run.send(Msg::StopAnswered {
+        id: id("post-mail"),
+    });
+    run.keys("\x7f");
+    assert!(
+        run.text(100, 13)
+            .contains("post-mail is the stack post's: x turns it off")
+    );
+
+    let mut run = Run::opened(awake(), vec![owned("post-mail", "asleep")]);
+    run.keys("\n");
+    assert_eq!(
+        run.asked,
+        [Cmd::TurnOn {
+            ask: routed(StackVerb::On)
+        }]
+    );
+    assert!(run.asked[0].wakes());
 }

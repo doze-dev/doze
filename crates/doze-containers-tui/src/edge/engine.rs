@@ -2,12 +2,13 @@
 //! (a stream holds its connection until it ends). Reading (`engine.status`, the lists, the streams) wakes nothing;
 //! `engine.wake` and `container.start` are sent only for the [`Cmd`]s a key made.
 
-use super::Options;
 use super::logs::Reading;
+use super::{Options, Stacks};
 use crate::msg::{Address, Cmd, Msg};
 use doze_containers_client::Client;
 use doze_containers_client::control::{Answer, Op};
 use doze_containers_view::fold::Snapshot;
+use doze_containers_view::stack::{Routed, StackVerb};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -25,6 +26,7 @@ pub(super) struct Reach {
     /// The engine's own log.
     log: PathBuf,
     version: String,
+    stacks: Stacks,
     pub(super) tx: Sender<Msg>,
     /// Which connection the streams belong to: a reconnect moves it on, and the old streams' threads end.
     round: Arc<AtomicU64>,
@@ -141,6 +143,8 @@ fn work(reach: &Reach, asked: &mpsc::Receiver<Cmd>) {
             Cmd::WakeEngine
             | Cmd::Start(_)
             | Cmd::Stop(_)
+            | Cmd::TurnOff { .. }
+            | Cmd::TurnOn { .. }
             | Cmd::Remove { .. }
             | Cmd::SleepEngine { .. } => {
                 let (reach, cmd) = (reach.clone(), cmd.clone());
@@ -186,8 +190,34 @@ fn work(reach: &Reach, asked: &mpsc::Receiver<Cmd>) {
 }
 
 impl Reach {
+    /// What is a stack's to do is asked of its daemon. Whether `cmd` was such a thing.
+    fn ask_stack(&self, cmd: &Cmd) -> bool {
+        let done = match cmd {
+            Cmd::TurnOff { id, ask } => {
+                let done = (self.stacks.0)(ask);
+                let _ = self.tx.send(Msg::StopAnswered { id: id.clone() });
+                done
+            }
+            Cmd::TurnOn { ask } => {
+                let wake = Routed {
+                    verb: StackVerb::Wake,
+                    ..ask.clone()
+                };
+                (self.stacks.0)(ask).and_then(|()| (self.stacks.0)(&wake))
+            }
+            _ => return false,
+        };
+        if let Err(why) = done {
+            let _ = self.tx.send(Msg::Refused(why));
+        }
+        true
+    }
+
     /// One operation a key asked for, on a connection of its own.
     fn act(&self, cmd: &Cmd) {
+        if self.ask_stack(cmd) {
+            return;
+        }
         let op = match cmd {
             Cmd::WakeEngine => Op::EngineWake,
             Cmd::Start(id) => Op::ContainerStart {
@@ -235,6 +265,7 @@ impl Engine {
             socket: o.socket.clone(),
             log: o.log.clone(),
             version: o.version.clone(),
+            stacks: o.stacks.clone(),
             tx,
             round: Arc::new(AtomicU64::new(0)),
         };

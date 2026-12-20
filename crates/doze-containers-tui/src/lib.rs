@@ -31,7 +31,7 @@ mod update;
 
 pub use draw::view;
 #[cfg(unix)]
-pub use edge::{Options, run};
+pub use edge::{Ask as AskStack, Options, Stacks, run};
 pub use logs::{Feed, Logs};
 pub use model::{Filter, Link, Model};
 pub use msg::{Address, Cmd, Key, Msg};
