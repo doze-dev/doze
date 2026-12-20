@@ -16,9 +16,9 @@ stderr:
 |   fix: doze down && doze up   (in post)
 tty exit 1
 tty stderr:
-| ⟨1;31merror[DZ0715]:⟨0m ⟨1mpost-mail is still awake⟨0m
+| ⟨1;38;5;203merror[DZ0715]:⟨0m ⟨1mpost-mail is still awake⟨0m
 |   post's daemon is from an older doze and didn't see this container wake
-|   ⟨2mfix:⟨0m ⟨36mdoze down && doze up   (in post)⟨0m
+|   ⟨38;5;245mfix:⟨0m ⟨38;5;37mdoze down && doze up   (in post)⟨0m
 tty spawned:
 | __refresh --latest
 
@@ -64,6 +64,6 @@ stderr:
 |   fix: doze down && doze up   (in post)
 tty exit 1
 tty stderr:
-| ⟨1;31merror[DZ0715]:⟨0m ⟨1mpost-mail is still awake⟨0m
+| ⟨1;38;5;203merror[DZ0715]:⟨0m ⟨1mpost-mail is still awake⟨0m
 |   post's daemon is from an older doze and didn't see this container wake
-|   ⟨2mfix:⟨0m ⟨36mdoze down && doze up   (in post)⟨0m
+|   ⟨38;5;245mfix:⟨0m ⟨38;5;37mdoze down && doze up   (in post)⟨0m

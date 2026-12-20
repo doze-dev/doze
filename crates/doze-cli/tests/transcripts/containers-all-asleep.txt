@@ -19,10 +19,10 @@ stderr:
 tty exit 0
 tty stdout:
 |       ⟨1mNAME⟨0m   ⟨1mSTATE⟨0m    ⟨1mIMAGE⟨0m         ⟨1mADDRESS⟨0m          ⟨1mMEM⟨0m       ⟨1mIN STATE⟨0m   ⟨1mPART OF⟨0m
-|   ⟨2m·⟨0m   pg     ⟨2masleep⟨0m   postgres:17   localhost:5432   ⟨2m[64 MB]⟨0m   6h40m      -
+|   ⟨38;5;245m·⟨0m   pg     ⟨38;5;245masleep⟨0m   postgres:17   localhost:5432   ⟨38;5;245m[64 MB]⟨0m   6h40m      -
 tty stderr:
 |   1 container · 0 awake · 1 asleep
-|   engine ⟨2m· asleep⟨0m · 7.9 MB · port 5432 is still held: a connection wakes pg (usually 0.7 s)
+|   engine ⟨38;5;245m· asleep⟨0m · 7.9 MB · port 5432 is still held: a connection wakes pg (usually 0.7 s)
 tty spawned:
 | __refresh --latest
 
@@ -67,46 +67,46 @@ stdout:
 |   version  0.1.0
 tty exit 0
 tty stdout:
-| ⟨H⟨2J  ⟨2mwatching · Ctrl-C to stop⟨0m
+| ⟨H⟨2J  ⟨38;5;245mwatching · Ctrl-C to stop⟨0m
 | 
-|   ⟨2mengine  ⟨0m ⟨2m· asleep⟨0m 6h40m · 7.9 MB · 0 running
-|   ⟨2mwakes   ⟨0m usually 0.4 s on this Mac
-|   ⟨2mdisk    ⟨0m 14 GB in use · 5.7 GB reclaimable
-|   ⟨2mdocker  ⟨0m not pointed here yet · default socket free
-|   ⟨2mversion ⟨0m 0.1.0
-| ⟨H⟨2J  ⟨2mwatching · Ctrl-C to stop⟨0m
+|   ⟨38;5;245mengine  ⟨0m ⟨38;5;245m· asleep⟨0m 6h40m · 7.9 MB · 0 running
+|   ⟨38;5;245mwakes   ⟨0m usually 0.4 s on this Mac
+|   ⟨38;5;245mdisk    ⟨0m 14 GB in use · 5.7 GB reclaimable
+|   ⟨38;5;245mdocker  ⟨0m not pointed here yet · default socket free
+|   ⟨38;5;245mversion ⟨0m 0.1.0
+| ⟨H⟨2J  ⟨38;5;245mwatching · Ctrl-C to stop⟨0m
 | 
-|   ⟨2mengine  ⟨0m ⟨36m◌ waking⟨0m 0s⟨2m (boot)⟨0m
-|   ⟨2mwakes   ⟨0m usually 0.4 s on this Mac
-|   ⟨2mdisk    ⟨0m 14 GB in use · 5.7 GB reclaimable
-|   ⟨2mdocker  ⟨0m not pointed here yet · default socket free
-|   ⟨2mversion ⟨0m 0.1.0
-| ⟨H⟨2J  ⟨2mwatching · Ctrl-C to stop⟨0m
+|   ⟨38;5;245mengine  ⟨0m ⟨38;5;37m◌ waking⟨0m 0s⟨38;5;245m (boot)⟨0m
+|   ⟨38;5;245mwakes   ⟨0m usually 0.4 s on this Mac
+|   ⟨38;5;245mdisk    ⟨0m 14 GB in use · 5.7 GB reclaimable
+|   ⟨38;5;245mdocker  ⟨0m not pointed here yet · default socket free
+|   ⟨38;5;245mversion ⟨0m 0.1.0
+| ⟨H⟨2J  ⟨38;5;245mwatching · Ctrl-C to stop⟨0m
 | 
-|   ⟨2mengine  ⟨0m ⟨36m◌ waking⟨0m 0s⟨2m (agent)⟨0m
-|   ⟨2mwakes   ⟨0m usually 0.4 s on this Mac
-|   ⟨2mdisk    ⟨0m 14 GB in use · 5.7 GB reclaimable
-|   ⟨2mdocker  ⟨0m not pointed here yet · default socket free
-|   ⟨2mversion ⟨0m 0.1.0
-| ⟨H⟨2J  ⟨2mwatching · Ctrl-C to stop⟨0m
+|   ⟨38;5;245mengine  ⟨0m ⟨38;5;37m◌ waking⟨0m 0s⟨38;5;245m (agent)⟨0m
+|   ⟨38;5;245mwakes   ⟨0m usually 0.4 s on this Mac
+|   ⟨38;5;245mdisk    ⟨0m 14 GB in use · 5.7 GB reclaimable
+|   ⟨38;5;245mdocker  ⟨0m not pointed here yet · default socket free
+|   ⟨38;5;245mversion ⟨0m 0.1.0
+| ⟨H⟨2J  ⟨38;5;245mwatching · Ctrl-C to stop⟨0m
 | 
-|   ⟨2mengine  ⟨0m ⟨36m◌ waking⟨0m 0s⟨2m (mounts)⟨0m
-|   ⟨2mwakes   ⟨0m usually 0.4 s on this Mac
-|   ⟨2mdisk    ⟨0m 14 GB in use · 5.7 GB reclaimable
-|   ⟨2mdocker  ⟨0m not pointed here yet · default socket free
-|   ⟨2mversion ⟨0m 0.1.0
-| ⟨H⟨2J  ⟨2mwatching · Ctrl-C to stop⟨0m
+|   ⟨38;5;245mengine  ⟨0m ⟨38;5;37m◌ waking⟨0m 0s⟨38;5;245m (mounts)⟨0m
+|   ⟨38;5;245mwakes   ⟨0m usually 0.4 s on this Mac
+|   ⟨38;5;245mdisk    ⟨0m 14 GB in use · 5.7 GB reclaimable
+|   ⟨38;5;245mdocker  ⟨0m not pointed here yet · default socket free
+|   ⟨38;5;245mversion ⟨0m 0.1.0
+| ⟨H⟨2J  ⟨38;5;245mwatching · Ctrl-C to stop⟨0m
 | 
-|   ⟨2mengine  ⟨0m ⟨32m● awake⟨0m 0s · VM 196 MB (warm 140 MB) · 1 running
-|   ⟨2mwakes   ⟨0m usually 0.4 s on this Mac
-|   ⟨2mdisk    ⟨0m 14 GB in use · 5.7 GB reclaimable
-|   ⟨2mdocker  ⟨0m not pointed here yet · default socket free
-|   ⟨2mversion ⟨0m 0.1.0
-| ⟨H⟨2J  ⟨2mwatching · Ctrl-C to stop⟨0m
+|   ⟨38;5;245mengine  ⟨0m ⟨38;5;35m● awake⟨0m 0s · VM 196 MB (warm 140 MB) · 1 running
+|   ⟨38;5;245mwakes   ⟨0m usually 0.4 s on this Mac
+|   ⟨38;5;245mdisk    ⟨0m 14 GB in use · 5.7 GB reclaimable
+|   ⟨38;5;245mdocker  ⟨0m not pointed here yet · default socket free
+|   ⟨38;5;245mversion ⟨0m 0.1.0
+| ⟨H⟨2J  ⟨38;5;245mwatching · Ctrl-C to stop⟨0m
 | 
-|   ⟨2mengine  ⟨0m ⟨32m● awake⟨0m 0s · VM 196 MB (warm 140 MB) · 1 running
-|   ⟨2mwakes   ⟨0m usually 0.4 s on this Mac
-|   ⟨2mlast    ⟨0m woke in 702 ms for ⟨1mdocker start pg⟨0m⟨2m · engine 447 ms, pg 255 ms⟨0m
-|   ⟨2mdisk    ⟨0m 14 GB in use · 5.7 GB reclaimable
-|   ⟨2mdocker  ⟨0m not pointed here yet · default socket free
-|   ⟨2mversion ⟨0m 0.1.0
+|   ⟨38;5;245mengine  ⟨0m ⟨38;5;35m● awake⟨0m 0s · VM 196 MB (warm 140 MB) · 1 running
+|   ⟨38;5;245mwakes   ⟨0m usually 0.4 s on this Mac
+|   ⟨38;5;245mlast    ⟨0m woke in 702 ms for ⟨1mdocker start pg⟨0m⟨38;5;245m · engine 447 ms, pg 255 ms⟨0m
+|   ⟨38;5;245mdisk    ⟨0m 14 GB in use · 5.7 GB reclaimable
+|   ⟨38;5;245mdocker  ⟨0m not pointed here yet · default socket free
+|   ⟨38;5;245mversion ⟨0m 0.1.0
