@@ -17,6 +17,7 @@ use doze_containers_client::control::{
     Answer, ContainerPhase, ContainerView, Create, EventKind, Op, Sleep, VmPhase,
 };
 use doze_containers_view::Invocation;
+use doze_containers_view::card;
 use doze_containers_view::problem;
 use doze_containers_view::problem::Problem;
 use doze_containers_view::verbs::{self, Did};
@@ -112,15 +113,22 @@ pub(crate) fn run(x: &mut Run<'_, '_>, a: &RunArgs) -> Outcome {
     if a.detach {
         let (view, took_ms) = start(x, &place, &made.id, engine.vm, engine.wakes_in_ms)
             .map_err(|p| said(p, &made.name, false, x.inv))?;
-        let next = verbs::ran_detached(&view, x.inv);
+        let fronted = super::open::front_door_held(x);
+        // At a terminal, a card says how to reach it; anywhere else, one line says what to type next.
+        let notes = x
+            .mode
+            .columns
+            .filter(|_| x.mode.color_err)
+            .and_then(|width| card::ran_card(&view, fronted, x.inv, width))
+            .unwrap_or_else(|| vec![verbs::ran_detached(&view, x.inv)]);
         return Ok(Done::ok(Verbed {
             acted: vec![Acted {
                 view,
                 did: Did::Started,
                 took_ms,
             }],
-            notes: vec![next],
-            fronted: super::open::front_door_held(x),
+            notes,
+            fronted,
             refused: Vec::new(),
         }));
     }
