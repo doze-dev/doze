@@ -273,7 +273,7 @@ fn capital(word: &str) -> String {
     }
 }
 
-fn them(n: usize) -> &'static str {
+pub(crate) fn them(n: usize) -> &'static str {
     if n == 1 { "it" } else { "them" }
 }
 

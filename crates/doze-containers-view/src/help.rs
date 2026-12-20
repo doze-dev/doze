@@ -43,8 +43,8 @@ const ENGINE: [(&str, &str); 8] = [
         "what the disk holds, and reclaiming it",
     ),
     (
-        "env · shell-init · context · default",
-        "pointing docker here",
+        "env · context · default",
+        "pointing docker here (also shell-init)",
     ),
     (
         "install [--previous]",
@@ -115,7 +115,7 @@ mod tests {
   wake · sleep               the engine (sleep with no name; it asks while containers run)
   doctor [--quick]           checks, with the fix for each; --docker: what works with docker
   disk · clean [--dry-run]   what the disk holds, and reclaiming it
-  env · shell-init · context · default    pointing docker here
+  env · context · default    pointing docker here (also shell-init)
   install [--previous]       set the engine up here (newer replaces older, one back kept)
   uninstall                  remove the engine; your data stays unless you say
 

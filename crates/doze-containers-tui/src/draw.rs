@@ -5,7 +5,8 @@ use crate::model::{Link, Model};
 use crate::paint::Paint;
 use crate::screens::Screen;
 use doze_containers_client::control::VmPhase;
-use doze_containers_view::top::{self, Group, Key, Shape, TopRow};
+use doze_containers_view::text::{Mark, middle};
+use doze_containers_view::top::{self, Column, Group, Key, Shape, TopRow};
 use doze_containers_view::{Line, Tone};
 use ratatui_core::buffer::Buffer;
 use ratatui_core::layout::Rect;
@@ -199,10 +200,24 @@ fn titles(shape: &Shape) -> Line {
 }
 
 fn row(r: &TopRow, shape: &Shape) -> Line {
-    let mark = if r.dim() { Tone::Dim } else { r.row.mark.tone };
+    let mark = if r.row.mark != Mark::CROSS && r.dim() {
+        Tone::Dim
+    } else {
+        r.row.mark.tone
+    };
     let mut l = Line::of("   ").span(mark, r.row.mark.glyph).text(" ");
     for (column, width) in &shape.columns {
-        l = l.then(pad(r.cell(*column, shape.narrow), *width));
+        let cell = r.cell(*column, shape.narrow);
+        let room = width.saturating_sub(2);
+        let cell = match column {
+            Column::Name if cell.width() > room => cell
+                .0
+                .first()
+                .map(|s| Line::new().span(s.tone, middle(&s.text, room)))
+                .unwrap_or_default(),
+            _ => cell.cut(room),
+        };
+        l = l.then(pad(cell, *width));
     }
     l
 }
@@ -214,6 +229,15 @@ enum Entry<'a> {
 }
 
 fn table(m: &Model, groups: &[Group], pen: &mut Pen<'_>) {
+    if groups.is_empty() {
+        // Nothing to say until the engine has been heard.
+        if m.link == Link::Up && m.engine.is_some() {
+            for (n, line) in top::no_rows(m.containers.len(), &m.inv).iter().enumerate() {
+                pen.put(ABOVE + u16::try_from(n).unwrap_or(0), line);
+            }
+        }
+        return;
+    }
     let shape = top::shape(groups, usize::from(pen.area.width));
     pen.put(ABOVE, &titles(&shape));
     let entries: Vec<Entry<'_>> = groups
@@ -238,6 +262,18 @@ fn table(m: &Model, groups: &[Group], pen: &mut Pen<'_>) {
             }
             Entry::Row(r) => pen.put(y, &row(r, &shape)),
         }
+    }
+    let rows = |e: &[Entry<'_>]| e.iter().filter(|e| matches!(e, Entry::Row(_))).count();
+    let above = rows(entries.get(..first).unwrap_or_default());
+    let below = rows(entries.get(first + room..).unwrap_or_default());
+    let said: Vec<String> = [(above, "↑"), (below, "↓")]
+        .iter()
+        .filter(|(n, _)| *n > 0)
+        .map(|(n, way)| format!("{way} {n} more"))
+        .collect();
+    if !said.is_empty() {
+        let y = ABOVE + 1 + u16::try_from(room).unwrap_or(0);
+        pen.put(y, &Line::new().dim(format!("   {}", said.join("   "))));
     }
 }
 
@@ -268,7 +304,14 @@ pub(crate) fn keys_line(keys: &[Key], width: usize) -> Line {
 
 fn legend(m: &Model, pen: &mut Pen<'_>) {
     let exited = top::actions::exited(&m.containers).len();
-    let mut keys = top::legend(m.engine.as_ref(), m.selected(), m.link == Link::Up, exited);
+    let answering = m.link == Link::Up;
+    let mut keys = top::legend(
+        m.engine.as_ref(),
+        m.selected(),
+        answering,
+        exited,
+        m.fronted,
+    );
     if m.pulling().is_some() {
         keys.insert(keys.len().saturating_sub(1), top::pull_key(m.pull_open));
     }

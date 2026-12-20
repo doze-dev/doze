@@ -152,6 +152,7 @@ fn the_status_line_the_list_summary_and_the_cells_count_alike() {
         engine: e.engine.as_ref(),
         docker: None,
         hidden: 0,
+        failed: 0,
         now_ms: now,
         os: doze_containers_view::Os::Mac,
         inv: &doze_containers_view::Invocation::DZC,

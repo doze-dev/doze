@@ -253,7 +253,7 @@ fn board_14_the_keys() {
   ↑ ↓ j k  move                /        filter              :        go to a view
   ⏎        open, or wake       esc      back                ?        this
   l        logs                s        shell               d        details
-  x        stop, clear exited  ⌫        remove              c        copy its address
+  x        stop, clear exited  ⌫        remove              c        copy, or clean disk
   w        wake the engine     Z        sleep the engine (asks while containers run)
   1…8      sort by column      L        the engine's log    q        quit
 
@@ -275,7 +275,7 @@ fn board_14_the_keys() {
     run.keys("\x1bZ");
     assert_eq!(run.model.ask, Some(Ask::SleepEngine));
     assert!(run.text(120, 13).ends_with(
-        "\n 3 containers are awake: shop-web-1, shop-api-1, happy_kare. Sleeping the engine stops them. Volumes and images stay.\n Sleep anyway?   y sleep    n no\n"
+        "\n 3 containers are awake: shop-web-1, shop-api-1, happy_kare.\n Sleeping the engine stops them. Sleep anyway?   y sleep    n no\n"
     ));
     run.keys("n");
     assert_eq!(run.asked.len(), 0);

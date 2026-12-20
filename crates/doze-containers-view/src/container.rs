@@ -48,6 +48,7 @@ pub fn mark(c: &ContainerView) -> Mark {
         tone: l.tone(),
     };
     match c.phase {
+        ContainerPhase::Running if unhealthy(c) => Mark::BANG,
         ContainerPhase::Running => look(Look::Awake),
         ContainerPhase::Asleep => look(Look::Asleep),
         ContainerPhase::Waking => look(Look::Waking),
@@ -57,6 +58,12 @@ pub fn mark(c: &ContainerView) -> Mark {
         }
         ContainerPhase::Created | ContainerPhase::Exited => look(Look::Off),
     }
+}
+
+/// Running, and its own health check says it does not work.
+#[must_use]
+pub fn unhealthy(c: &ContainerView) -> bool {
+    c.phase == ContainerPhase::Running && c.health.as_deref() == Some("unhealthy")
 }
 
 /// Whether it counts as awake for a command that would stop it (running, dozing or waking).
@@ -221,7 +228,11 @@ impl Row {
         Row {
             mark,
             name: c.name.clone(),
-            state: crate::ending::state(c),
+            state: if unhealthy(c) {
+                "unhealthy".to_owned()
+            } else {
+                crate::ending::state(c)
+            },
             tone: mark.tone,
             image: c.image.clone(),
             address: crate::address::cell(crate::address::of(c, fronted).as_ref()),
@@ -339,6 +350,8 @@ pub struct Under<'a> {
     pub docker: Option<&'a Docker>,
     /// Stopped containers left out of the list.
     pub hidden: usize,
+    /// How many of those had failed.
+    pub failed: usize,
     /// Now, in milliseconds since the epoch.
     pub now_ms: u64,
     /// The system.
@@ -405,9 +418,13 @@ pub fn under(items: &[ContainerView], u: &Under<'_>) -> Vec<Line> {
         out.push(Line::of(counts(items)));
     }
     if u.hidden > 0 {
+        let failed = match u.failed {
+            0 => String::new(),
+            n => format!(" ({n} failed)"),
+        };
         out.push(
             Line::of(format!(
-                "{} not shown: ",
+                "{} not shown{failed}: ",
                 count(u.hidden, "stopped container", "stopped containers")
             ))
             .cool(u.inv.cmd("-a")),

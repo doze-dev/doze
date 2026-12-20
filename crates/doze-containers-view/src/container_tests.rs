@@ -96,6 +96,7 @@ fn under_of<'a>(
         engine: e,
         docker: d,
         hidden,
+        failed: 0,
         now_ms: NOW,
         os,
         inv: &Invocation::DZC,

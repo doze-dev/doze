@@ -184,14 +184,29 @@ pub fn summary(
                 l
             };
             match disk {
-                Some(d) => l
+                Some(d) if d.reclaimable_bytes > 0 => l
                     .text(format!("{gap}disk {} ", bytes(disk::total(d))))
                     .dim(format!("({} reclaimable)", bytes(d.reclaimable_bytes))),
+                Some(d) => l.text(format!("{gap}disk {}", bytes(disk::total(d)))),
                 None => l,
             }
         }
         _ => l,
     }
+}
+
+/// What stands where the rows would be when there are none: how to make the first, or how to see them again.
+#[must_use]
+pub fn no_rows(containers: usize, inv: &Invocation) -> Vec<Line> {
+    if containers > 0 {
+        return vec![Line::new().dim(" Nothing matches the filter. esc clears it.")];
+    }
+    vec![
+        Line::of(" No containers yet."),
+        Line::new()
+            .dim(" Run one: ")
+            .cool(inv.cmd(crate::home::FIRST_RUN)),
+    ]
 }
 
 /// The filter's line: what is typed, and at its right how much it leaves.
@@ -227,6 +242,7 @@ pub fn legend(
     selected: Option<&ContainerView>,
     answering: bool,
     exited: usize,
+    fronted: bool,
 ) -> Vec<Key> {
     let mut keys = Vec::new();
     let vm = engine.map(|e| e.vm);
@@ -243,11 +259,13 @@ pub fn legend(
                 keys.push(key("⏎", format!("wake {}", c.name)));
             }
             // A web server opens in the browser; anything else says how to connect to it.
-            ContainerPhase::Running | ContainerPhase::Dozing => match crate::address::of(c, true) {
-                Some(a) if a.web => keys.push(key("⏎", format!("open {}", a.shown))),
-                Some(_) => keys.push(key("⏎", "how to connect")),
-                None => {}
-            },
+            ContainerPhase::Running | ContainerPhase::Dozing => {
+                match crate::address::of(c, fronted) {
+                    Some(a) if a.web => keys.push(key("⏎", format!("open {}", a.shown))),
+                    Some(_) => keys.push(key("⏎", "how to connect")),
+                    None => {}
+                }
+            }
             _ => {}
         }
     }

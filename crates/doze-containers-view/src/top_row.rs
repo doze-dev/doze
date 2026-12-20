@@ -160,7 +160,10 @@ impl TopRow {
     #[must_use]
     pub fn cell(&self, column: Column, narrow: bool) -> Line {
         let dash = || "-".to_owned();
-        let quiet = self.dim()
+        // A failure keeps its name and its red word: it is what the person is looking for.
+        let said = self.row.mark == Mark::CROSS && matches!(column, Column::Name | Column::State);
+        let quiet = !said
+            && self.dim()
             && (self.stopped || matches!(column, Column::Name | Column::Cpu | Column::Mem));
         let l = match column {
             Column::Name => Line::of(self.row.name.clone()),

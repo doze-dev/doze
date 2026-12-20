@@ -118,6 +118,35 @@ fn flag_rows(cmd: &Command) -> Vec<(String, String)> {
     rows
 }
 
+/// The help of `doze containers …` without the flags that pick, print and time a stack: it reads no stack, refuses
+/// `--json` and ignores the others. Taken out of the printed text: the flags are declared once, for every command.
+pub(crate) fn without_stack_flags(help: &str, typed: &str) -> String {
+    if !typed.starts_with("doze containers") {
+        return help.to_owned();
+    }
+    let flags = ["--config <", "--var <", "--json", "--timeout <"];
+    let mut out = String::new();
+    // A flag's entry is its own line and the deeper indented (or empty) lines that describe it.
+    let mut dropping = None;
+    for line in help.split_inclusive('\n') {
+        let indent = line.len() - line.trim_start().len();
+        if let Some(at) = dropping {
+            if line.trim().is_empty() || indent > at {
+                continue;
+            }
+            dropping = None;
+        }
+        let entry = line.trim_start();
+        if entry.starts_with('-') && flags.iter().any(|f| entry.contains(f)) {
+            // `--config` has a short form before it, which sets the line four columns further left.
+            dropping = Some(entry.find("--").map_or(indent, |n| indent + n));
+            continue;
+        }
+        out.push_str(line);
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -141,5 +170,21 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn containers_help_lists_no_flag_of_a_stacks() {
+        let long = "Flags for every command:\n  -c, --config <path>\n          Path to doze.hcl\n\n      --json\n          One envelope\n\n  -q, --quiet\n          Nothing\n";
+        assert_eq!(
+            without_stack_flags(long, "doze containers run"),
+            "Flags for every command:\n  -q, --quiet\n          Nothing\n"
+        );
+        assert_eq!(without_stack_flags(long, "doze up"), long);
+        let short =
+            "  -c, --config <path>  Path\n      --var <name=value>  Set\n  -y, --yes  Yes\n";
+        assert_eq!(
+            without_stack_flags(short, "doze containers"),
+            "  -y, --yes  Yes\n"
+        );
     }
 }

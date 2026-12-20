@@ -61,7 +61,8 @@ pub(crate) fn foot(m: &Model, keys: &[Key], pen: &mut Pen<'_>) {
 
 /// The sheet of keys (storyboard tui-14), over whatever screen it was opened from.
 pub(crate) fn sheet(m: &Model, pen: &mut Pen<'_>) {
-    for (n, line) in top::actions::keys_sheet(&m.inv).iter().enumerate() {
+    let width = usize::from(pen.area.width);
+    for (n, line) in top::actions::keys_sheet(&m.inv, width).iter().enumerate() {
         pen.put(u16::try_from(n).unwrap_or(u16::MAX), line);
     }
     let keys = keys_line(&top::actions::sheet_legend(), usize::from(pen.area.width));
@@ -95,10 +96,13 @@ fn table(m: &Model, t: &Table, pen: &mut Pen<'_>) {
     let first = (m.shelf.row + 1).saturating_sub(room);
     for (n, row) in t.rows.iter().enumerate().skip(first).take(room) {
         let y = ABOVE + 1 + u16::try_from(n - first).unwrap_or(u16::MAX - ABOVE - 1);
+        let line = cells(row.clone())
+            .trim_end()
+            .cut(usize::from(pen.area.width));
         if n == m.shelf.row {
-            pen.put_selected(y, &cells(row.clone()));
+            pen.put_selected(y, &line);
         } else {
-            pen.put(y, &cells(row.clone()));
+            pen.put(y, &line);
         }
     }
 }
@@ -211,12 +215,18 @@ fn details_screen(m: &Model, pane: Pane, down: usize, pen: &mut Pen<'_>) {
     notice(m, None, pen);
     match pane {
         Pane::Facts => {
-            pen.put(ABOVE, &Line::of(format!(" {}", d.sentence)));
+            let room = usize::from(pen.area.width).saturating_sub(2);
+            let said = Line::of(d.sentence.clone()).wrap(room);
+            for (n, line) in said.iter().enumerate() {
+                let y = ABOVE + u16::try_from(n).unwrap_or(0);
+                pen.put(y, &Line::of(" ").then(line.clone()));
+            }
+            let under = ABOVE + u16::try_from(said.len()).unwrap_or(1) + 1;
             // Why it stopped, when it failed: under the sentence, the facts after it.
             let why = why_lines(m, c);
             for (n, line) in why.iter().enumerate() {
-                let y = ABOVE + 2 + u16::try_from(n).unwrap_or(u16::MAX - ABOVE - 2);
-                if y + 2 < pen.area.height {
+                let y = under.saturating_add(u16::try_from(n).unwrap_or(u16::MAX));
+                if y.saturating_add(2) < pen.area.height {
                     pen.put(y, &Line::of(" ").then(line.clone()));
                 }
             }
@@ -230,10 +240,17 @@ fn details_screen(m: &Model, pane: Pane, down: usize, pen: &mut Pen<'_>) {
                 .unwrap_or(0)
                 .max(14)
                 + 1;
-            for (n, (key, value)) in d.rows.into_iter().enumerate() {
-                let y = (ABOVE + 2 + below).saturating_add(u16::try_from(n).unwrap_or(u16::MAX));
-                if y.saturating_add(2) < pen.area.height {
-                    pen.put(y, &Line::new().dim(format!(" {key:<w$}")).then(value));
+            // A value too long for the window goes on under itself.
+            let room = usize::from(pen.area.width).saturating_sub(w + 3);
+            let mut y = under.saturating_add(below);
+            for (key, value) in d.rows {
+                for (n, line) in value.wrap(room.max(20)).into_iter().enumerate() {
+                    let key = if n == 0 { key.as_str() } else { "" };
+                    if y.saturating_add(2) < pen.area.height {
+                        let line = line.cut(room.max(20));
+                        pen.put(y, &Line::new().dim(format!(" {key:<w$}")).then(line));
+                    }
+                    y = y.saturating_add(1);
                 }
             }
         }

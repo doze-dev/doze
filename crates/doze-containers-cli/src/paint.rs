@@ -21,11 +21,18 @@ fn sgr(tone: Tone) -> Option<&'static str> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Paint {
     pub(crate) color: bool,
+    /// The terminal's columns, when the output goes to one: a table is made to fit them.
+    pub(crate) width: Option<usize>,
 }
 
 impl Paint {
     pub(crate) fn new(color: bool) -> Paint {
-        Paint { color }
+        Paint { color, width: None }
+    }
+
+    /// The same, for a window `width` columns wide.
+    pub(crate) fn fitted(self, width: Option<usize>) -> Paint {
+        Paint { width, ..self }
     }
 
     /// `text` in `tone`, or `text` itself without colour.

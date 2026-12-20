@@ -100,7 +100,7 @@ fn a_pull_is_said_while_it_runs_and_for_a_moment_after() {
     assert_eq!(
         lines,
         [
-            Some("pulling redis:8 · finding it".to_owned()),
+            Some("pulling redis:8 · downloading 6 layers, 41 MB".to_owned()),
             Some("pulling redis:8 · 2 of 6 layers".to_owned()),
             Some("pulling redis:8 · 6 of 6, converting".to_owned()),
             Some("redis:8 ready · 41 MB".to_owned()),

@@ -142,7 +142,13 @@ pub struct Shape {
     pub narrow: bool,
 }
 
-fn widths(groups: &[Group], columns: &[Column], narrow: bool) -> Vec<(Column, usize)> {
+/// The name column's width before anything else gives way to a long name, and the least it is cut to before the
+/// address goes, and at all (each with the gap after it).
+const NAME_LONG: usize = 34;
+const NAME_SHORT: usize = 20;
+const NAME_LEAST: usize = 10;
+
+fn widths(groups: &[Group], columns: &[Column], narrow: bool, name: usize) -> Vec<(Column, usize)> {
     columns
         .iter()
         .map(|&col| {
@@ -156,42 +162,69 @@ fn widths(groups: &[Group], columns: &[Column], narrow: bool) -> Vec<(Column, us
                 (Column::Address, true) => 9,
                 _ => col.floor(),
             };
-            (col, widest.max(floor))
+            let width = widest.max(floor);
+            match col {
+                Column::Name => (col, width.min(name)),
+                _ => (col, width),
+            }
         })
         .collect()
 }
 
-/// The table's shape in a window `width` columns wide: every column when they fit; otherwise columns go in a
-/// fixed order (wakes, cpu, for, last woke by), then each address's zone gives way (`db…:5432`), and last the memory,
-/// so that an address is never cut. Nothing wraps.
+/// The table's shape in a window `width` columns wide: every column when they fit. Otherwise a long name is cut,
+/// then columns go in a fixed order (wakes, cpu, for, last woke by), then each address's zone gives way
+/// (`db…:5432`), the memory, more of the name, and last the address. The name and the state always stay, an
+/// address is never cut, and nothing wraps.
 #[must_use]
 pub fn shape(groups: &[Group], width: usize) -> Shape {
-    let fits = |cols: &[(Column, usize)]| MARGIN + cols.iter().map(|c| c.1).sum::<usize>() <= width;
+    let total = |cols: &[(Column, usize)]| MARGIN + cols.iter().map(|c| c.1).sum::<usize>();
+    let fits = |cols: &[(Column, usize)]| total(cols) <= width;
     let mut shown: Vec<Column> = Column::ALL.to_vec();
-    let mut columns = widths(groups, &shown, false);
+    let (mut narrow, mut name) = (false, usize::MAX);
+    // What the name may have once every other column has what it needs.
+    let left = |shown: &[Column], narrow, least: usize| {
+        let others: usize = widths(groups, shown, narrow, 0).iter().map(|c| c.1).sum();
+        width.saturating_sub(MARGIN + others).max(least)
+    };
+    let mut columns = widths(groups, &shown, narrow, name);
+    if !fits(&columns) {
+        name = NAME_LONG;
+        columns = widths(groups, &shown, narrow, name);
+    }
+    // What woke them says nothing when nothing has: it goes first then. Readings (cpu, memory) come a moment
+    // after the view opens, so their columns keep their place without one.
+    let empty = |col: &Column| {
+        let said = groups.iter().flat_map(|g| &g.rows);
+        let mut said = said.map(|r| r.cell(*col, false).plain());
+        matches!(col, Column::Wakes | Column::WokeBy) && said.all(|s| s == "-")
+    };
+    if !fits(&columns) {
+        shown.retain(|c| !empty(c));
+        columns = widths(groups, &shown, narrow, name);
+    }
     for gone in Column::DROPPED {
         if fits(&columns) {
-            return Shape {
-                columns,
-                narrow: false,
-            };
+            return Shape { columns, narrow };
         }
         shown.retain(|c| *c != gone);
-        columns = widths(groups, &shown, false);
+        columns = widths(groups, &shown, narrow, name);
     }
-    if fits(&columns) {
-        return Shape {
-            columns,
-            narrow: false,
-        };
+    if !fits(&columns) {
+        narrow = true;
+        columns = widths(groups, &shown, narrow, name);
     }
-    columns = widths(groups, &shown, true);
     if !fits(&columns) {
         shown.retain(|c| *c != Column::Mem);
-        columns = widths(groups, &shown, true);
+        columns = widths(groups, &shown, narrow, name);
     }
-    Shape {
-        columns,
-        narrow: true,
+    if !fits(&columns) {
+        name = left(&shown, narrow, NAME_SHORT).min(name);
+        columns = widths(groups, &shown, narrow, name);
     }
+    if !fits(&columns) {
+        shown.retain(|c| *c != Column::Address);
+        name = left(&shown, narrow, NAME_LEAST);
+        columns = widths(groups, &shown, narrow, name);
+    }
+    Shape { columns, narrow }
 }
