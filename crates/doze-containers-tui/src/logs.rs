@@ -3,6 +3,8 @@
 
 use crate::model::{Filter, Model};
 use crate::msg::{Cmd, Key};
+use crate::screens::Screen;
+use doze_containers_client::control::ContainerPhase;
 use doze_containers_view::logs as words;
 use std::collections::VecDeque;
 
@@ -112,6 +114,28 @@ pub(crate) fn why(m: &mut Model, cmds: &mut Vec<Cmd>) {
     let id = c.id.clone();
     if let Cmd::Logs { framed, .. } = read(m, &id) {
         m.why = None;
+        cmds.push(Cmd::Why { id, framed });
+    }
+}
+
+/// The selected container's last lines, for the panel beside the list: read when the selection, its state or its
+/// wakes change, and every ten seconds while it runs. Reading wakes nothing.
+pub(crate) fn beside(m: &mut Model, cmds: &mut Vec<Cmd>) {
+    if !m.beside || m.screen != Screen::Containers || m.logs.is_some() {
+        return;
+    }
+    let Some(c) = m.selected() else { return };
+    let turn = match c.phase {
+        ContainerPhase::Running => m.now_ms / 10_000,
+        _ => 0,
+    };
+    let key = (c.id.clone(), c.phase, u64::from(c.wakes), turn);
+    if m.tailed.as_ref() == Some(&key) {
+        return;
+    }
+    let id = key.0.clone();
+    if let Cmd::Logs { framed, .. } = read(m, &id) {
+        m.tailed = Some(key);
         cmds.push(Cmd::Why { id, framed });
     }
 }

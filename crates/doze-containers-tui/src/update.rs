@@ -76,6 +76,7 @@ pub fn update(mut m: Model, msg: Msg, now_ms: u64) -> (Model, Vec<Cmd>) {
     }
     keep_selection(&mut m);
     history::noted(&mut m);
+    logs::beside(&mut m, &mut cmds);
     (m, cmds)
 }
 

@@ -260,8 +260,34 @@ fn about_panel(m: &Model, c: &ContainerView, r: Rect, pen: &mut Pen<'_>) {
     if !under.is_empty() {
         under.push(Line::new());
     }
+    let stopped = !under.is_empty();
     under.extend(crate::draw_screens::fact_lines(rows, room));
+    // A failed one has said its lines above, with why it stopped.
+    if !stopped {
+        under.extend(last_lines(m, c));
+    }
     written(under, inside, y, pen);
+}
+
+/// The end of `c`'s kept log, once it is read.
+fn last_lines(m: &Model, c: &ContainerView) -> Vec<Line> {
+    const SHOWN: usize = 4;
+    let Some((_, lines)) = m
+        .why
+        .as_ref()
+        .filter(|(id, lines)| *id == c.id && !lines.is_empty())
+    else {
+        return Vec::new();
+    };
+    let mut out = vec![
+        Line::new(),
+        Line::new()
+            .bright("Last lines")
+            .dim("  reading wakes nothing"),
+    ];
+    let from = lines.len().saturating_sub(SHOWN);
+    out.extend(lines.iter().skip(from).map(|l| Line::new().dim(l.clone())));
+    out
 }
 
 /// Writes `lines` from row `y` of `r`, as far as it goes; the rows they took.

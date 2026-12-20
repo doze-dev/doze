@@ -17,6 +17,7 @@ use crate::msg::{Cmd, Msg};
 use crate::{update, view};
 use doze_containers_view::stack::Routed;
 use doze_containers_view::{Invocation, Os};
+use ratatui_core::layout::Rect;
 use ratatui_core::terminal::Terminal;
 use ratatui_crossterm::CrosstermBackend;
 use ratatui_crossterm::crossterm::terminal::{
@@ -87,6 +88,13 @@ impl Drop for Screen {
     }
 }
 
+/// Whether the window has room for the panel beside the list.
+fn room_beside(terminal: &Terminal<CrosstermBackend<io::Stdout>>) -> bool {
+    terminal
+        .size()
+        .is_ok_and(|s| crate::draw_home::fits(Rect::new(0, 0, s.width, s.height)))
+}
+
 /// Runs the live view on this terminal until the person leaves it (`q`, Ctrl-C).
 ///
 /// # Errors
@@ -109,6 +117,7 @@ pub fn run(o: &Options) -> io::Result<()> {
             }
             drawn = Some(model.clone());
         }
+        model.beside = room_beside(&terminal);
         let wait = Duration::from_millis(model.tick_after_ms());
         let mut next = match rx.recv_timeout(wait) {
             Ok(msg) => Some(msg),
