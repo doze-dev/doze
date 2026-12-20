@@ -54,7 +54,10 @@ pub(crate) fn foot(m: &Model, keys: &[Key], pen: &mut Pen<'_>) {
         Some(Ask::Volume { word, typed, .. }) => shelf_view::remove_volume(word, typed, wakes),
         Some(Ask::Clean) => disk_view::yes_question(),
         Some(Ask::CleanVolumes { typed }) => disk_view::typed_question(typed, wakes),
-        None => keys_line(keys, usize::from(pen.area.width)),
+        None => {
+            pen.put_keys(last, &keys_line(keys, usize::from(pen.area.width)));
+            return;
+        }
     };
     pen.put(last, &l);
 }
@@ -66,13 +69,14 @@ pub(crate) fn sheet(m: &Model, pen: &mut Pen<'_>) {
         pen.put(u16::try_from(n).unwrap_or(u16::MAX), line);
     }
     let keys = keys_line(&top::actions::sheet_legend(), usize::from(pen.area.width));
-    pen.put(pen.area.height.saturating_sub(1), &keys);
+    pen.put_keys(pen.area.height.saturating_sub(1), &keys);
 }
 
 /// The first row: the crumbs, and at the right what is there.
 fn head(m: &Model, steps: &[&str], right: &Line, pen: &mut Pen<'_>) {
     let left = crumbs(&m.inv, steps);
     pen.put(0, &left);
+    pen.pill(0, &left, m.inv.program());
     pen.put_right_line(0, left.width(), right);
 }
 
@@ -195,8 +199,11 @@ fn text_pane(lines: &[String], down: usize, pen: &mut Pen<'_>) {
     }
 }
 
-fn details_screen(m: &Model, pane: Pane, down: usize, pen: &mut Pen<'_>) {
-    let Some(c) = m.detailed() else { return };
+/// What is said of `c`: the details screen's words, which the home screen's panel says too.
+pub(crate) fn details_of(
+    m: &Model,
+    c: &doze_containers_client::control::ContainerView,
+) -> details::Details {
     let about = About {
         containers: &m.containers,
         engine: m.engine.as_ref(),
@@ -209,7 +216,33 @@ fn details_screen(m: &Model, pane: Pane, down: usize, pen: &mut Pen<'_>) {
         // The terminal UI reads no doze stack: it never says one is off.
         stack_off: false,
     };
-    let d = details::details(c, &about);
+    details::details(c, &about)
+}
+
+/// The facts as lines of `room` columns: each under its key, the keys' column as wide as the longest key and a
+/// space (`from containers` is fifteen), a value too long for the window going on under itself.
+pub(crate) fn fact_lines(rows: Vec<(String, Line)>, room: usize) -> Vec<Line> {
+    let w = rows
+        .iter()
+        .map(|(k, _)| k.chars().count())
+        .max()
+        .unwrap_or(0)
+        .max(14)
+        + 1;
+    let room = room.saturating_sub(w + 1).max(20);
+    let mut lines = Vec::new();
+    for (key, value) in rows {
+        for (n, line) in value.wrap(room).into_iter().enumerate() {
+            let key = if n == 0 { key.as_str() } else { "" };
+            lines.push(Line::new().dim(format!("{key:<w$}")).then(line.cut(room)));
+        }
+    }
+    lines
+}
+
+fn details_screen(m: &Model, pane: Pane, down: usize, pen: &mut Pen<'_>) {
+    let Some(c) = m.detailed() else { return };
+    let d = details_of(m, c);
     head(m, &[&c.name], &d.state, pen);
     pen.put(1, &Line::new().dim(format!(" {}", d.about)));
     notice(m, None, pen);
@@ -231,27 +264,13 @@ fn details_screen(m: &Model, pane: Pane, down: usize, pen: &mut Pen<'_>) {
                 }
             }
             let below = u16::try_from(why.len() + usize::from(!why.is_empty())).unwrap_or(0);
-            // The keys' column is as wide as the longest key and a space (`from containers` is fifteen).
-            let w = d
-                .rows
-                .iter()
-                .map(|(k, _)| k.chars().count())
-                .max()
-                .unwrap_or(0)
-                .max(14)
-                + 1;
-            // A value too long for the window goes on under itself.
-            let room = usize::from(pen.area.width).saturating_sub(w + 3);
             let mut y = under.saturating_add(below);
-            for (key, value) in d.rows {
-                for (n, line) in value.wrap(room.max(20)).into_iter().enumerate() {
-                    let key = if n == 0 { key.as_str() } else { "" };
-                    if y.saturating_add(2) < pen.area.height {
-                        let line = line.cut(room.max(20));
-                        pen.put(y, &Line::new().dim(format!(" {key:<w$}")).then(line));
-                    }
-                    y = y.saturating_add(1);
+            let room = usize::from(pen.area.width).saturating_sub(2);
+            for line in fact_lines(d.rows, room) {
+                if y.saturating_add(2) < pen.area.height {
+                    pen.put(y, &Line::of(" ").then(line));
                 }
+                y = y.saturating_add(1);
             }
         }
         Pane::Env => text_pane(&details::env(c), down, pen),
@@ -277,7 +296,10 @@ pub(crate) fn draw(m: &Model, pen: &mut Pen<'_>) {
 }
 
 /// Why the container on the details screen stopped, as lines, when it failed: from the lines read of its log.
-fn why_lines(m: &Model, c: &doze_containers_client::control::ContainerView) -> Vec<Line> {
+pub(crate) fn why_lines(
+    m: &Model,
+    c: &doze_containers_client::control::ContainerView,
+) -> Vec<Line> {
     let lines = m
         .why
         .as_ref()

@@ -18,7 +18,9 @@
 
 mod actions;
 mod draw;
+mod draw_home;
 mod draw_logs;
+mod draw_panel;
 mod draw_screens;
 #[cfg(unix)]
 mod edge;

@@ -23,12 +23,15 @@ pub mod details;
 pub mod disk_view;
 #[path = "top_row.rs"]
 mod row;
+#[path = "top_saving.rs"]
+mod saving;
 #[path = "top_shelf.rs"]
 pub mod shelf_view;
 #[path = "top_table.rs"]
 mod table;
 
 pub use row::{Column, TopRow};
+pub use saving::{Saving, saving};
 pub use table::{Group, Shape, Sort, Table, groups, shape};
 
 pub const WOKE_SHOWN_MS: u64 = 5000;

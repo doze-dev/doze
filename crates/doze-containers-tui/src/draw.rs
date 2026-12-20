@@ -2,7 +2,7 @@
 //! is the view crate's; here they are placed, cut to the window and coloured. Nothing wraps.
 
 use crate::model::{Link, Model};
-use crate::paint::Paint;
+use crate::paint::{Ink, Paint};
 use crate::screens::Screen;
 use doze_containers_client::control::VmPhase;
 use doze_containers_view::text::{Mark, middle};
@@ -10,7 +10,9 @@ use doze_containers_view::top::{self, Column, Group, Key, Shape, TopRow};
 use doze_containers_view::{Line, Tone};
 use ratatui_core::buffer::Buffer;
 use ratatui_core::layout::Rect;
+use ratatui_core::style::{Color, Modifier, Style};
 use ratatui_core::terminal::Frame;
+use ratatui_core::text::{Line as Drawn, Span};
 
 /// The rows above the table: the header, the counts, a blank line.
 const ABOVE: u16 = 3;
@@ -23,6 +25,99 @@ pub(crate) struct Pen<'a> {
 }
 
 impl Pen<'_> {
+    /// Writes `line` from column `x` of row `y`, in at most `width` columns.
+    pub(crate) fn at(&mut self, x: u16, y: u16, width: u16, line: &Line) {
+        if y < self.area.height && x < self.area.width {
+            let drawn = self.paint.line(line);
+            let width = width.min(self.area.width - x);
+            self.buf
+                .set_line(self.area.x + x, self.area.y + y, &drawn, width);
+        }
+    }
+
+    /// Writes `text` from column `x` of row `y` in `style`, cut at the window's edge.
+    pub(crate) fn text(&mut self, x: u16, y: u16, text: &str, style: Style) {
+        if y < self.area.height && x < self.area.width {
+            let room = usize::from(self.area.width - x);
+            self.buf
+                .set_stringn(self.area.x + x, self.area.y + y, text, room, style);
+        }
+    }
+
+    /// Gives the cells of `r` the colours of `style`.
+    pub(crate) fn tint(&mut self, r: Rect, style: Style) {
+        let area = Rect::new(self.area.x + r.x, self.area.y + r.y, r.width, r.height)
+            .intersection(self.area);
+        self.buf.set_style(area, style);
+    }
+
+    /// The selected entry's ground over `r`, with a bar at its left. Words keep their colours; the plain and the
+    /// quiet ones are made light enough to read on it, on a light theme too.
+    pub(crate) fn band(&mut self, r: Rect) {
+        let area = Rect::new(self.area.x + r.x, self.area.y + r.y, r.width, r.height)
+            .intersection(self.area);
+        for y in area.top()..area.bottom() {
+            for x in area.left()..area.right() {
+                let Some(cell) = self.buf.cell_mut((x, y)) else {
+                    continue;
+                };
+                if !self.paint.color {
+                    cell.modifier |= Modifier::REVERSED;
+                    continue;
+                }
+                cell.bg = Color::Indexed(237);
+                if cell.fg == Color::Reset {
+                    cell.fg = Color::Indexed(255);
+                } else if Some(cell.fg) == self.paint.ink(Ink::Muted).fg {
+                    cell.fg = Color::Indexed(250);
+                }
+            }
+        }
+        let bar = self.paint.ink(Ink::Accent).bg(Color::Indexed(237));
+        if self.paint.color {
+            for y in 0..r.height {
+                self.text(r.x, r.y + y, "▌", bar);
+            }
+        }
+    }
+
+    /// Puts the product's name, which starts row `y`, on its pill.
+    pub(crate) fn pill(&mut self, y: u16, line: &Line, program: &str) {
+        if self.paint.color
+            && y < self.area.height
+            && line.plain().starts_with(&format!(" {program}"))
+        {
+            let width = u16::try_from(program.chars().count() + 2).unwrap_or(0);
+            let pill = Rect::new(self.area.x, self.area.y + y, width.min(self.area.width), 1);
+            self.buf.set_style(pill, self.paint.pill());
+        }
+    }
+
+    /// The row of keys: each key stands out, what it does is quiet.
+    pub(crate) fn put_keys(&mut self, y: u16, line: &Line) {
+        if y >= self.area.height {
+            return;
+        }
+        let spans: Vec<Span<'static>> = line
+            .0
+            .iter()
+            .map(|s| {
+                let style = if s.tone == Tone::Bright {
+                    self.paint.key()
+                } else {
+                    self.paint.ink(Ink::Muted)
+                };
+                Span::styled(s.text.clone(), style)
+            })
+            .collect();
+        self.buf.set_line(
+            self.area.x,
+            self.area.y + y,
+            &Drawn::from(spans),
+            self.area.width,
+        );
+    }
+
     /// Writes `line` on row `y`, cut at the window's edge.
     pub(crate) fn put(&mut self, y: u16, line: &Line) {
         if y < self.area.height {
@@ -110,7 +205,8 @@ fn header(m: &Model, pen: &mut Pen<'_>) {
         left.0.pop();
     }
     pen.put(0, &left);
-    pen.put_right(0, left.width(), Tone::Text, version);
+    pen.pill(0, &left, m.inv.program());
+    pen.put_right(0, left.width(), Tone::Dim, version);
     // What the window cut off a failed engine's reason is not lost: it goes on, on the row under it.
     let cut: String = left.plain().chars().skip(width).collect();
     if m.vm() == Some(VmPhase::Failed) && !cut.is_empty() && !noticed(m) {
@@ -353,6 +449,9 @@ pub fn view(m: &Model, frame: &mut Frame<'_>) {
     if area.height > ABOVE + 2 {
         match m.pulling().filter(|_| m.pull_open) {
             Some(p) => layers(&p.pull, &mut pen),
+            None if crate::draw_home::fits(area) && !groups.is_empty() => {
+                crate::draw_home::draw(m, &groups, &mut pen);
+            }
             None => table(m, &groups, &mut pen),
         }
         legend(m, &mut pen);

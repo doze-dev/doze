@@ -122,7 +122,7 @@ fn board_08_images_by_colon() {
     let t = run.terminal(100, 10);
     assert_eq!(
         t.backend().buffer()[(22, 6)].fg,
-        Color::Yellow,
+        Color::Indexed(208),
         "translated is marked"
     );
     assert_eq!(t.backend().buffer()[(22, 5)].fg, Color::Reset);
