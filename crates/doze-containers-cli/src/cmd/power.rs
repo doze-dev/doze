@@ -15,7 +15,7 @@ use doze_containers_view::engine::{self, Did, StopVerb};
 use doze_containers_view::problem::{self, Problem};
 use std::time::Instant;
 
-fn engine_of(answer: Answer, op: &str) -> Result<EngineView, Problem> {
+pub(super) fn engine_of(answer: Answer, op: &str) -> Result<EngineView, Problem> {
     match answer {
         Answer::Engine(v) => Ok(v),
         _ => Err(problem::unexpected(op)),

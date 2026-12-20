@@ -255,7 +255,7 @@ pub fn engine(e: &EngineState, now_ms: u64) -> Option<EnginePage> {
             _ => "Wake",
         }),
         memory: machine::memory(v),
-        warm: machine::warm(v, WarmControl::ReadOnly),
+        warm: machine::warm(v, WarmControl::Settable),
         disk: e.disk.as_ref().map(machine::disk).unwrap_or_default(),
         version: format!("Version {}", v.version),
     })

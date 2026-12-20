@@ -6,6 +6,7 @@ use crate::model::{Filter, Model};
 use crate::msg::{Cmd, Key};
 use crate::update::PAGE;
 use doze_containers_client::control::{ContainerView, DiskReclaimView, VmPhase};
+use doze_containers_view::machine;
 
 use doze_containers_view::shelf::{self, ImageLine, VolumeLine};
 use doze_containers_view::top::details::Pane;
@@ -349,6 +350,17 @@ fn on_details(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
     }
 }
 
+/// `[` and `]` on the engine: a shorter or longer warm window, asked of an engine that answers.
+fn keep_warm(m: &mut Model, longer: bool, cmds: &mut Vec<Cmd>) {
+    let Some(engine) = &m.engine else { return };
+    if m.link != crate::model::Link::Up {
+        return;
+    }
+    if let Some(secs) = machine::warm_step(engine.warm_secs, longer) {
+        cmds.push(Cmd::KeepWarm(secs));
+    }
+}
+
 fn on_disk(m: &mut Model, key: Key) {
     match key {
         Key::Char('v') => m.shelf.with_volumes = !m.shelf.with_volumes,
@@ -498,6 +510,8 @@ pub(crate) fn on_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
                 m.screen = Screen::Containers;
             } else if m.screen == Screen::Disk {
                 on_disk(m, key);
+            } else if let Key::Char(c @ ('[' | ']')) = key {
+                keep_warm(m, c == ']', cmds);
             }
         }
     }

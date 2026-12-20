@@ -1,0 +1,11 @@
+{
+  "error": {
+    "code": "usage",
+    "exit": 2,
+    "fix": "doze containers engine warm 30m   (or 5m, 1h, off, always)",
+    "id": "DZ0101",
+    "message": "`soon` is not a time the engine can stay warm"
+  },
+  "kind": "Error",
+  "schema": "doze/v2"
+}

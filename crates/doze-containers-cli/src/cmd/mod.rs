@@ -29,6 +29,7 @@ mod top;
 mod uninstall;
 mod verbs;
 mod wait;
+mod warm;
 
 use crate::Io;
 use crate::args::{Containers, ContainersCmd, EngineCmd};
@@ -139,13 +140,14 @@ fn verb(x: &mut Run<'_, '_>, c: &Containers) -> Outcome {
     }
 }
 
-/// `engine status|start|stop|logs`: the engine itself.
+/// `engine status|start|stop|logs|warm`: the engine itself.
 fn engine(x: &mut Run<'_, '_>, e: &EngineCmd) -> Outcome {
     match e {
         EngineCmd::Status(w) => status::run(x, w.watch),
         EngineCmd::Start => power::wake(x),
         EngineCmd::Stop(f) => power::stop(x, f.force, StopVerb::Stop),
         EngineCmd::Logs(l) => logs::run(x, l),
+        EngineCmd::Warm(w) => warm::run(x, w.time.as_deref()),
     }
 }
 

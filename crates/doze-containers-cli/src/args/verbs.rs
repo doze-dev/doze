@@ -181,6 +181,8 @@ pub enum EngineCmd {
     Stop(super::Force),
     /// The engine's own log: the daemon, the VM's boot, the agent (not containers' output)
     Logs(super::EngineLogs),
+    /// How long the VM stays up after its last container stops: said, or set (5m, 30m, 1h, off, always)
+    Warm(super::WarmTime),
 }
 
 impl EngineCmd {
@@ -192,6 +194,7 @@ impl EngineCmd {
             EngineCmd::Start => "engine start",
             EngineCmd::Stop(_) => "engine stop",
             EngineCmd::Logs(_) => "engine logs",
+            EngineCmd::Warm(_) => "engine warm",
         }
     }
 }

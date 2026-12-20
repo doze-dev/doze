@@ -29,6 +29,9 @@ fn the_machine_line_says_what_the_engine_costs_now() {
     v.running = 4;
     v.since_ms = Some(NOW - 41 * MIN);
     v.footprint_bytes = 1_181_116_006;
+    // An engine with no window never sleeps by itself, and is not said to.
+    assert_eq!(said(&v), "awake 41m · 1.1 GB · kept warm");
+    v.warm_secs = Some(1800);
     assert_eq!(said(&v), "awake 41m · 1.1 GB · sleeps when idle");
     assert_eq!(line(&v, &seen(None)).mark.glyph, "●");
     let mut day_one = engine("asleep");
@@ -112,7 +115,11 @@ fn the_engine_pages_cards_say_only_what_the_engine_measured() {
         (Some("140 MB"), Some("7.9 MB"))
     );
     let w = warm(&v, WarmControl::default());
-    assert_eq!((w.window, w.cost, w.choices.len()), (None, None, 0));
+    // An engine that names no window never sleeps by itself.
+    assert_eq!(
+        (w.window.as_deref(), w.cost.as_deref(), w.choices.len()),
+        (Some("Always"), Some(WARM_NEVER), 0)
+    );
     assert_eq!(
         w.sentence,
         "After the last container stops, the engine stays warm so the next one starts at once."
@@ -127,7 +134,7 @@ fn the_engine_pages_cards_say_only_what_the_engine_measured() {
     assert_eq!(w.window.as_deref(), Some("30 min"));
     assert_eq!(
         w.cost.as_deref(),
-        Some("30 min costs 140 MB for up to 30 min. Under memory pressure it sleeps sooner.")
+        Some(format!("30 min costs 140 MB for up to 30 min. {WARM_SOONER}").as_str())
     );
     assert_eq!(
         w.choices,
@@ -190,4 +197,53 @@ fn an_engine_that_slept_early_says_why() {
     assert_eq!(said(&v), "asleep 2m · put to sleep by the app");
     v.slept_because = None;
     assert_eq!(said(&v), "asleep 2m · 7.9 MB");
+}
+
+#[test]
+fn a_typed_window_is_minutes_hours_seconds_off_or_always() {
+    assert_eq!(warm_typed("5m"), Some(Some(300)));
+    assert_eq!(warm_typed("1h"), Some(Some(3600)));
+    assert_eq!(warm_typed("90s"), Some(Some(90)));
+    assert_eq!(warm_typed("off"), Some(Some(0)));
+    assert_eq!(warm_typed("always"), Some(None));
+    for wrong in [
+        "",
+        "5",
+        "m",
+        "-5m",
+        "+5m",
+        "5d",
+        "five",
+        "99999999999999999h",
+    ] {
+        assert_eq!(warm_typed(wrong), None, "{wrong}");
+    }
+}
+
+#[test]
+fn the_choices_step_and_mark_the_one_in_force() {
+    assert_eq!(warm_step(Some(1800), true), Some(Some(3600)));
+    assert_eq!(warm_step(Some(1800), false), Some(Some(300)));
+    assert_eq!(warm_step(Some(3600), true), Some(None));
+    assert_eq!(warm_step(None, false), Some(Some(3600)));
+    assert_eq!(
+        (warm_step(None, true), warm_step(Some(0), false)),
+        (None, None)
+    );
+    // One of the person's own goes to the choice beside it.
+    assert_eq!(warm_step(Some(600), true), Some(Some(1800)));
+    assert_eq!(warm_step(Some(600), false), Some(Some(300)));
+    let rows = warm_rows(Some(1800));
+    assert_eq!(rows[0].plain(), " off   5 min  [30 min]  1 hour   always ");
+    assert_eq!(rows[2].plain(), WARM_SOONER);
+    assert_eq!(warm_rows(None)[1].plain(), WARM_NEVER);
+    assert!(warm_rows(Some(600))[0].plain().ends_with("[10 min]"));
+    // 80 columns: nothing wraps behind the engine screen's labels.
+    assert!(rows.iter().all(|r| r.plain().len() <= 68));
+}
+
+#[test]
+fn an_engine_kept_warm_is_not_said_to_sleep() {
+    assert_eq!(idle_word(Some(1800)), "sleeps when idle");
+    assert_eq!(idle_word(None), "kept warm");
 }

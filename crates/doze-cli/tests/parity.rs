@@ -82,9 +82,7 @@ mod engine_ops {
             Op::ContainerList => Ok(&["containers"]),
             Op::DiskUsage => Ok(&["containers disk"]),
             Op::DiskReclaim { .. } => Ok(&["containers clean"]),
-            Op::EngineWarm { .. } => {
-                Err("the app's Staying warm card sets it (track E1c); no command yet")
-            }
+            Op::EngineWarm { .. } => Ok(&["containers engine warm"]),
             Op::ContainerSleep { .. } => {
                 Err("the stack daemon's own: it decides when a stack's container sleeps")
             }

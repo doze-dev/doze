@@ -3,6 +3,7 @@
 //! page's cards (app-09). The rule for waits: under a second only the mark and one word change; past a second
 //! the line says what is being waited for.
 
+use crate::Line;
 use crate::engine;
 use crate::format::{bytes, clock, count, seconds, span};
 use crate::invocation::{Invocation, Os};
@@ -89,8 +90,18 @@ fn awake(v: &EngineView, now_ms: u64) -> String {
     if v.footprint_bytes > 0 {
         s.push_str(&format!(" · {}", bytes(v.footprint_bytes)));
     }
-    s.push_str(" · sleeps when idle");
+    s.push_str(" · ");
+    s.push_str(idle_word(v.warm_secs));
     s
+}
+
+/// What becomes of a running engine: with a window it `sleeps when idle`; without one it is `kept warm`.
+#[must_use]
+pub fn idle_word(warm_secs: Option<u64>) -> &'static str {
+    match warm_secs {
+        Some(_) => "sleeps when idle",
+        None => "kept warm",
+    }
 }
 
 /// The engine's line.
@@ -196,8 +207,8 @@ pub fn memory(v: &EngineView) -> Memory {
     }
 }
 
-/// Whether the app can change the warm window. The engine has no operation for it yet: a surface draws the
-/// choices only when it is [`WarmControl::Settable`].
+/// Whether a surface can change the warm window here: it draws the choices only when it is
+/// [`WarmControl::Settable`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum WarmControl {
     /// The window in force is said; nothing changes it.
@@ -231,6 +242,82 @@ pub struct Warm {
     pub choices: Vec<(&'static str, bool)>,
 }
 
+/// A warm window in words; `None` is the engine's "never sleeps by itself".
+#[must_use]
+pub fn warm_word(secs: Option<u64>) -> String {
+    secs.map_or_else(|| "Always".to_owned(), window_word)
+}
+
+/// The choice next to `now`, longer or shorter; `None` at that end. A window of the person's own (10 min) steps to the
+/// choice beside it.
+#[must_use]
+pub fn warm_step(now: Option<u64>, longer: bool) -> Option<Option<u64>> {
+    // `None`, always, is longer than any.
+    let length = |secs: Option<u64>| secs.map_or(u128::MAX, u128::from);
+    let mut choices = WARM_CHOICES.iter().map(|(_, secs)| *secs);
+    if longer {
+        choices.find(|s| length(*s) > length(now))
+    } else {
+        choices.rev().find(|s| length(*s) < length(now))
+    }
+}
+
+/// The engine screen's lines: the choices with the one in force marked, then what the window means.
+#[must_use]
+pub fn warm_rows(now: Option<u64>) -> Vec<Line> {
+    let mut row = Line::new();
+    for (n, (word, secs)) in WARM_CHOICES.iter().enumerate() {
+        let gap = if n == 0 { "" } else { " " };
+        let word = word.to_lowercase();
+        row = if *secs == now {
+            row.text(gap).bright(format!("[{word}]"))
+        } else {
+            row.text(format!("{gap} {word} "))
+        };
+    }
+    if WARM_CHOICES.iter().all(|(_, secs)| *secs != now) {
+        row = row.text("   ").bright(format!("[{}]", warm_word(now)));
+    }
+    let notes: &[&str] = match now {
+        None => &[WARM_NEVER],
+        Some(0) => &["It sleeps as soon as its last container stops."],
+        Some(_) => &[
+            "It stays up this long after its last container stops.",
+            WARM_SOONER,
+        ],
+    };
+    let mut rows = vec![row];
+    rows.extend(notes.iter().map(|n| Line::of(*n)));
+    rows
+}
+
+/// A warm window as a person types it: `5m`, `1h`, `90s`, `off`, `always`.
+#[must_use]
+pub fn warm_typed(text: &str) -> Option<Option<u64>> {
+    match text {
+        "always" => return Some(None),
+        "off" | "0" => return Some(Some(0)),
+        _ => {}
+    }
+    let (number, unit) = text.split_at(text.len().checked_sub(1)?);
+    let each = match unit {
+        "s" => 1,
+        "m" => 60,
+        "h" => 3600,
+        _ => return None,
+    };
+    if number.starts_with('+') {
+        return None;
+    }
+    number.parse::<u64>().ok()?.checked_mul(each).map(Some)
+}
+
+/// When a VM with a window goes to sleep before it is over.
+pub const WARM_SOONER: &str = "It sleeps sooner if memory is short or heavy work left it large.";
+
+/// What "always" means.
+pub const WARM_NEVER: &str = "The VM never sleeps by itself, however short memory gets.";
+
 fn window_word(secs: u64) -> String {
     match secs {
         0 => "Off".to_owned(),
@@ -251,13 +338,14 @@ pub fn warm(v: &EngineView, control: WarmControl) -> Warm {
         sentence: format!(
             "After the last container stops, the engine stays warm so the next one starts at once{wake}."
         ),
-        window: v.warm_secs.map(window_word),
+        window: Some(warm_word(v.warm_secs)),
         cost: match (v.warm_secs, v.warm_bytes) {
             (Some(secs), Some(b)) if secs > 0 => Some(format!(
-                "{w} costs {} for up to {w}. Under memory pressure it sleeps sooner.",
+                "{w} costs {} for up to {w}. {WARM_SOONER}",
                 bytes(b),
                 w = window_word(secs)
             )),
+            (None, _) => Some(WARM_NEVER.to_owned()),
             _ => None,
         },
         control,
@@ -265,7 +353,7 @@ pub fn warm(v: &EngineView, control: WarmControl) -> Warm {
             WarmControl::ReadOnly => Vec::new(),
             WarmControl::Settable => WARM_CHOICES
                 .iter()
-                .map(|(word, secs)| (*word, secs.is_some() && *secs == v.warm_secs))
+                .map(|(word, secs)| (*word, *secs == v.warm_secs))
                 .collect(),
         },
     }

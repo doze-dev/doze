@@ -73,7 +73,7 @@ pub enum ContainersCmd {
     Images,
     /// A container as the engine keeps it, as JSON
     Inspect(InspectArgs),
-    /// The engine itself: `engine status`, `engine start`, `engine stop`, `engine logs`
+    /// The engine itself: `engine status`, `engine start`, `engine stop`, `engine logs`, `engine warm`
     #[command(subcommand)]
     Engine(EngineCmd),
     /// The engine: its state, the last wake, its disk, the Docker socket (never wakes it)
@@ -176,6 +176,12 @@ pub struct Watch {
     /// Keep it on screen and redraw it as the engine changes (Ctrl-C to stop)
     #[arg(short, long)]
     pub watch: bool,
+}
+
+#[derive(Debug, Args)]
+pub struct WarmTime {
+    /// The new window; without one, the window in force is said
+    pub time: Option<String>,
 }
 
 #[derive(Debug, Args)]
