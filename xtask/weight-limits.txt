@@ -122,7 +122,9 @@
 # (weight/2026-12-19-hcl-lint-modules.md).
 # The containers list and live view fit any window: about +21 KB over the line above on x86_64 Linux, so the line moves
 # to 10,700,000 B (weight/2026-12-20-containers-terminal.md).
-doze-cli 10700000 240 0
+# The live view's two panes, search box and history: about +100 KB over main on x86_64 Linux, no package added, so the
+# line moves to 10,800,000 B (weight/2026-12-20-containers-live-view.md).
+doze-cli 10800000 240 0
 
 # doze-kafka and doze-aws: their lines and their history moved with them to doze-broker and doze-cloud (2026-12, the
 # repository split). The containers engine's, doze-containers, is in doze-containers.

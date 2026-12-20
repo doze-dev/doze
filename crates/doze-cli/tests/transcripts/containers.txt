@@ -21,12 +21,12 @@ stderr:
 tty exit 0
 tty stdout:
 |       ⟨1mNAME⟨0m            ⟨1mSTATE⟨0m    ⟨1mIMAGE⟨0m            ⟨1mADDRESS⟨0m          ⟨1mMEM⟨0m       ⟨1mIN STATE⟨0m   ⟨1mPART OF⟨0m
-|   ⟨2m·⟨0m   pg              ⟨2masleep⟨0m   postgres:17      localhost:5432   ⟨2m[64 MB]⟨0m   2h5m       -
-|   ⟨32m●⟨0m   shop-web-1      ⟨32mawake⟨0m    node:22-alpine   -                118 MB    41m        shop · stack
-|   ⟨32m●⟨0m   shop-worker-1   ⟨32mawake⟨0m    node:22-alpine   -                45 MB     41m        shop · stack
+|   ⟨38;5;245m·⟨0m   pg              ⟨38;5;245masleep⟨0m   postgres:17      localhost:5432   ⟨38;5;245m[64 MB]⟨0m   2h5m       -
+|   ⟨38;5;35m●⟨0m   shop-web-1      ⟨38;5;35mawake⟨0m    node:22-alpine   -                118 MB    41m        shop · stack
+|   ⟨38;5;35m●⟨0m   shop-worker-1   ⟨38;5;35mawake⟨0m    node:22-alpine   -                45 MB     41m        shop · stack
 tty stderr:
 |   3 containers · 2 awake · 1 asleep
-|   1 stopped container not shown (1 failed): ⟨36mdoze containers -a⟨0m
+|   1 stopped container not shown (1 failed): ⟨38;5;37mdoze containers -a⟨0m
 tty spawned:
 | __refresh --latest
 
@@ -43,10 +43,10 @@ stderr:
 tty exit 0
 tty stdout:
 |       ⟨1mNAME⟨0m            ⟨1mSTATE⟨0m        ⟨1mIMAGE⟨0m            ⟨1mADDRESS⟨0m          ⟨1mMEM⟨0m       ⟨1mIN STATE⟨0m   ⟨1mPART OF⟨0m
-|   ⟨1;31m✗⟨0m   cron            ⟨1;31mexited (1)⟨0m   alpine:3.20      -                -         3h         -
-|   ⟨2m·⟨0m   pg              ⟨2masleep⟨0m       postgres:17      localhost:5432   ⟨2m[64 MB]⟨0m   2h5m       -
-|   ⟨32m●⟨0m   shop-web-1      ⟨32mawake⟨0m        node:22-alpine   -                118 MB    41m        shop · stack
-|   ⟨32m●⟨0m   shop-worker-1   ⟨32mawake⟨0m        node:22-alpine   -                45 MB     41m        shop · stack
+|   ⟨1;38;5;203m✗⟨0m   cron            ⟨1;38;5;203mexited (1)⟨0m   alpine:3.20      -                -         3h         -
+|   ⟨38;5;245m·⟨0m   pg              ⟨38;5;245masleep⟨0m       postgres:17      localhost:5432   ⟨38;5;245m[64 MB]⟨0m   2h5m       -
+|   ⟨38;5;35m●⟨0m   shop-web-1      ⟨38;5;35mawake⟨0m        node:22-alpine   -                118 MB    41m        shop · stack
+|   ⟨38;5;35m●⟨0m   shop-worker-1   ⟨38;5;35mawake⟨0m        node:22-alpine   -                45 MB     41m        shop · stack
 tty stderr:
 |   4 containers · 2 awake · 1 asleep · 1 failed
 
@@ -61,12 +61,12 @@ stdout:
 |   version  0.1.0
 tty exit 0
 tty stdout:
-|   ⟨2mengine  ⟨0m ⟨32m● awake⟨0m 41m · VM 1.1 GB (warm 140 MB) · 2 running
-|   ⟨2mwakes   ⟨0m usually 0.4 s on this Mac
-|   ⟨2mlast    ⟨0m woke in 431 ms for ⟨1mdocker run⟨0m⟨2m · boot 210 · agent 120 · mounts 101⟨0m
-|   ⟨2mdisk    ⟨0m 14 GB in use · 5.7 GB reclaimable
-|   ⟨2mdocker  ⟨0m not pointed here yet · default socket free
-|   ⟨2mversion ⟨0m 0.1.0
+|   ⟨38;5;245mengine  ⟨0m ⟨38;5;35m● awake⟨0m 41m · VM 1.1 GB (warm 140 MB) · 2 running
+|   ⟨38;5;245mwakes   ⟨0m usually 0.4 s on this Mac
+|   ⟨38;5;245mlast    ⟨0m woke in 431 ms for ⟨1mdocker run⟨0m⟨38;5;245m · boot 210 · agent 120 · mounts 101⟨0m
+|   ⟨38;5;245mdisk    ⟨0m 14 GB in use · 5.7 GB reclaimable
+|   ⟨38;5;245mdocker  ⟨0m not pointed here yet · default socket free
+|   ⟨38;5;245mversion ⟨0m 0.1.0
 
 $ doze containers disk
 exit 0
@@ -79,9 +79,9 @@ stdout:
 |   total        14 GB in use · 5.7 GB reclaimable
 tty exit 0
 tty stdout:
-|   images       9.6 GB⟨2m   5 images · 141 MB not used by any container⟨0m
+|   images       9.6 GB⟨38;5;245m   5 images · 141 MB not used by any container⟨0m
 |   containers   500 MB
-|   volumes      3.5 GB⟨2m   2 volumes · 1 not used by any container⟨0m
+|   volumes      3.5 GB⟨38;5;245m   2 volumes · 1 not used by any container⟨0m
 |   build cache  0 B
 |   logs         12 MB
 |   total        14 GB in use · 5.7 GB reclaimable
@@ -105,9 +105,9 @@ stdout:
 |   version  0.1.0
 tty exit 0
 tty stdout:
-|   ⟨2m·⟨0m the engine stopped (it starts again when a container needs it) · stopped shop-web-1, shop-worker-1
-|   ⟨2mengine  ⟨0m ⟨2m· asleep⟨0m 0s · 0 running
-|   ⟨2mversion ⟨0m 0.1.0
+|   ⟨38;5;245m·⟨0m the engine stopped (it starts again when a container needs it) · stopped shop-web-1, shop-worker-1
+|   ⟨38;5;245mengine  ⟨0m ⟨38;5;245m· asleep⟨0m 0s · 0 running
+|   ⟨38;5;245mversion ⟨0m 0.1.0
 
 $ doze containers clean --dry-run
 exit 0
@@ -122,7 +122,7 @@ tty stdout:
 |   would remove 2 images, 141 MB
 |     node:20-alpine                   135 MB
 |     sha256:ffffffffffff (untagged)   5.6 MB
-|   would keep every volume⟨2m (add --volumes to include the 1 unused)⟨0m
+|   would keep every volume⟨38;5;245m (add --volumes to include the 1 unused)⟨0m
 |   nothing removed
 
 $ doze containers clean
@@ -143,4 +143,4 @@ stdout:
 |   ✓  removed 2 images · 141 MB back
 tty exit 0
 tty stdout:
-|   ⟨32m✓⟨0m  removed 2 images · 141 MB back
+|   ⟨38;5;35m✓⟨0m  removed 2 images · 141 MB back

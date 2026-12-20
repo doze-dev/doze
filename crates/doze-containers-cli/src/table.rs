@@ -21,6 +21,17 @@ pub(crate) enum Give {
 
 /// A table: its titles and its rows of cells.
 pub(crate) fn draw(header: &[&str], rows: &[Vec<Line>], p: Paint, gives: &[Give]) -> String {
+    grouped(header, rows, p, gives, &[])
+}
+
+/// The same, with a ruled heading before the row each of `heads` names.
+pub(crate) fn grouped(
+    header: &[&str],
+    rows: &[Vec<Line>],
+    p: Paint,
+    gives: &[Give],
+    heads: &[(usize, String)],
+) -> String {
     let (shown, widths) = shape(header, rows, p.width, gives);
     let titles: Vec<(String, usize)> = shown
         .iter()
@@ -28,7 +39,16 @@ pub(crate) fn draw(header: &[&str], rows: &[Vec<Line>], p: Paint, gives: &[Give]
         .map(|h| (p.bold(h).into_owned(), h.chars().count()))
         .collect();
     let mut out = row(&titles, &widths);
-    for cells in rows {
+    let across = widths
+        .iter()
+        .map(|w| w + GAP)
+        .sum::<usize>()
+        .saturating_sub(GAP);
+    for (at, cells) in rows.iter().enumerate() {
+        if let Some((_, name)) = heads.iter().find(|(i, _)| *i == at) {
+            let rule = "─".repeat(across.saturating_sub(name.chars().count() + 1));
+            out.push_str(&format!("\n  {} {}", p.bold(name), p.dim(&rule)));
+        }
         let painted: Vec<(String, usize)> = shown
             .iter()
             .zip(&widths)
@@ -135,7 +155,7 @@ mod tests {
         );
         assert_eq!(
             draw(&["", "NAME"], &rows[..1], Paint::new(true), &[]),
-            "      \x1b[1mNAME\x1b[0m\n  \x1b[32m●\x1b[0m   db"
+            "      \x1b[1mNAME\x1b[0m\n  \x1b[38;5;35m●\x1b[0m   db"
         );
     }
 

@@ -22,10 +22,10 @@ stderr:
 tty exit 0
 tty stdout:
 |       ⟨1mNAME⟨0m   ⟨1mSTATE⟨0m   ⟨1mIMAGE⟨0m         ⟨1mADDRESS⟨0m          ⟨1mMEM⟨0m     ⟨1mIN STATE⟨0m   ⟨1mPART OF⟨0m
-|   ⟨32m●⟨0m   pg     ⟨32mawake⟨0m   postgres:17   localhost:5432   61 MB   3s         -
+|   ⟨38;5;35m●⟨0m   pg     ⟨38;5;35mawake⟨0m   postgres:17   localhost:5432   61 MB   3s         -
 tty stderr:
 |   1 container · 1 awake
-|   ⟨2mlast   ⟨0mwoke in 702 ms for ⟨1ma connection to :5432⟨0m⟨2m · engine 431 ms, pg 271 ms⟨0m
+|   ⟨38;5;245mlast   ⟨0mwoke in 702 ms for ⟨1ma connection to :5432⟨0m⟨38;5;245m · engine 431 ms, pg 271 ms⟨0m
 |   pg sleeps again after 5m idle
 tty spawned:
 | __refresh --latest
@@ -41,12 +41,12 @@ stdout:
 |   version  0.1.0
 tty exit 0
 tty stdout:
-|   ⟨2mengine  ⟨0m ⟨32m● awake⟨0m 3s · VM 196 MB (warm 140 MB) · 1 running
-|   ⟨2mwakes   ⟨0m usually 0.4 s on this Mac
-|   ⟨2mlast    ⟨0m woke in 702 ms for ⟨1ma connection to :5432⟨0m⟨2m · engine 431 ms, pg 271 ms⟨0m
-|   ⟨2mdisk    ⟨0m 14 GB in use · 5.7 GB reclaimable
-|   ⟨2mdocker  ⟨0m this shell → doze · default socket free
-|   ⟨2mversion ⟨0m 0.1.0
+|   ⟨38;5;245mengine  ⟨0m ⟨38;5;35m● awake⟨0m 3s · VM 196 MB (warm 140 MB) · 1 running
+|   ⟨38;5;245mwakes   ⟨0m usually 0.4 s on this Mac
+|   ⟨38;5;245mlast    ⟨0m woke in 702 ms for ⟨1ma connection to :5432⟨0m⟨38;5;245m · engine 431 ms, pg 271 ms⟨0m
+|   ⟨38;5;245mdisk    ⟨0m 14 GB in use · 5.7 GB reclaimable
+|   ⟨38;5;245mdocker  ⟨0m this shell → doze · default socket free
+|   ⟨38;5;245mversion ⟨0m 0.1.0
 
 $ doze containers status -o json
 exit 0

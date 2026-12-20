@@ -143,6 +143,8 @@ fn work(reach: &Reach, asked: &mpsc::Receiver<Cmd>) {
             Cmd::WakeEngine
             | Cmd::Start(_)
             | Cmd::Stop(_)
+            | Cmd::Sleep(_)
+            | Cmd::Restart { .. }
             | Cmd::TurnOff { .. }
             | Cmd::TurnOn { .. }
             | Cmd::Remove { .. }
@@ -189,7 +191,36 @@ fn work(reach: &Reach, asked: &mpsc::Receiver<Cmd>) {
     }
 }
 
+/// Asks a stack's daemon what a key asked of one of its containers. Turning one on wakes it too; a sleep is left
+/// as a sleep.
+fn turn(stacks: &Stacks, ask: &Routed) -> Result<(), String> {
+    (stacks.0)(ask)?;
+    if ask.verb != StackVerb::On {
+        return Ok(());
+    }
+    let wake = Routed {
+        verb: StackVerb::Wake,
+        ..ask.clone()
+    };
+    (stacks.0)(&wake)
+}
+
+/// A stack's container's restart: its stack turns it off, then on and awake. One it would not turn off is left.
+fn turn_over(
+    stacks: &Stacks,
+    (off, on): (&Routed, &Routed),
+    stopped: impl FnOnce(),
+) -> Result<(), String> {
+    let done = (stacks.0)(off);
+    stopped();
+    done.and_then(|()| turn(stacks, on))
+}
+
 impl Reach {
+    pub(super) fn turn(&self, ask: &Routed) -> Result<(), String> {
+        turn(&self.stacks, ask)
+    }
+
     /// What is a stack's to do is asked of its daemon. Whether `cmd` was such a thing.
     fn ask_stack(&self, cmd: &Cmd) -> bool {
         let done = match cmd {
@@ -198,13 +229,11 @@ impl Reach {
                 let _ = self.tx.send(Msg::StopAnswered { id: id.clone() });
                 done
             }
-            Cmd::TurnOn { ask } => {
-                let wake = Routed {
-                    verb: StackVerb::Wake,
-                    ..ask.clone()
-                };
-                (self.stacks.0)(ask).and_then(|()| (self.stacks.0)(&wake))
-            }
+            Cmd::TurnOn { ask } => self.turn(ask),
+            Cmd::Restart {
+                id,
+                stack: Some((off, on)),
+            } => turn_over(&self.stacks, (off, on), || self.stopped(id)),
             _ => return false,
         };
         if let Err(why) = done {
@@ -213,9 +242,37 @@ impl Reach {
         true
     }
 
+    /// The stop half is answered: the row no longer says it is stopping.
+    fn stopped(&self, id: &str) {
+        let _ = self.tx.send(Msg::StopAnswered { id: id.to_owned() });
+    }
+
+    /// Stops a container of the engine's own and starts it again; one that would not stop is not started.
+    fn restart(&self, id: &str) {
+        let done = self.connect().and_then(|mut c| {
+            let container = id.to_owned();
+            let stop = Op::ContainerStop {
+                container: container.clone(),
+                grace_secs: None,
+            };
+            let stopped = c.call(stop).map_err(|f| f.message);
+            self.stopped(id);
+            stopped?;
+            c.call(Op::ContainerStart { container })
+                .map_err(|f| f.message)
+        });
+        if let Err(why) = done {
+            let _ = self.tx.send(Msg::Refused(why));
+        }
+    }
+
     /// One operation a key asked for, on a connection of its own.
     fn act(&self, cmd: &Cmd) {
         if self.ask_stack(cmd) {
+            return;
+        }
+        if let Cmd::Restart { id, .. } = cmd {
+            self.restart(id);
             return;
         }
         let op = match cmd {
@@ -227,6 +284,9 @@ impl Reach {
             Cmd::Stop(id) => Op::ContainerStop {
                 container: id.clone(),
                 grace_secs: None,
+            },
+            Cmd::Sleep(id) => Op::ContainerSleep {
+                container: id.clone(),
             },
             Cmd::Remove { id, volumes } => Op::ContainerRemove {
                 container: id.clone(),
@@ -282,7 +342,15 @@ impl Engine {
     }
 
     /// Hands the model's request to the worker.
+    pub(super) fn turn(&self, ask: &Routed) -> Result<(), String> {
+        self.reach.turn(ask)
+    }
+
     pub(super) fn ask(&self, cmd: Cmd) {
         let _ = self.asks.send(cmd);
     }
 }
+
+#[cfg(test)]
+#[path = "engine_tests.rs"]
+mod tests;

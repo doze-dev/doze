@@ -11,6 +11,10 @@ use doze_display::Tone;
 
 /// How many cells the widest bar takes.
 pub const BAR: usize = 30;
+/// The fewest cells a bar is drawn in.
+const LEAST: usize = 8;
+/// What stands beside a bar: the kind, the size and the note.
+const BESIDE: usize = 42;
 /// How many things a preview names before it counts the rest.
 const NAMED: usize = 3;
 
@@ -30,13 +34,18 @@ pub struct Bar {
 }
 
 impl Bar {
-    /// The row: the kind, the bar ([`BAR`] cells wide), the size and the note.
+    /// The row in a window `width` wide: the kind, the bar (at most [`BAR`] cells, fewer so that the words after it
+    /// are whole), the size and the note.
     #[must_use]
-    pub fn line(&self) -> Line {
-        let rest = BAR.saturating_sub(self.used + self.unused);
+    pub fn line(&self, width: usize) -> Line {
+        let cells = width.saturating_sub(BESIDE).clamp(LEAST, BAR);
+        // Anything held still shows as one cell.
+        let scaled = |n: usize| (n * cells).div_ceil(BAR);
+        let (used, unused) = (scaled(self.used), scaled(self.unused));
+        let rest = cells.saturating_sub(used + unused);
         let l = Line::of(format!(" {:<13}", self.kind))
-            .bright("█".repeat(self.used))
-            .dim("░".repeat(self.unused))
+            .bright("█".repeat(used))
+            .dim("░".repeat(unused))
             .text(format!("{}  {:<9}", " ".repeat(rest), self.size));
         if self.note.is_empty() {
             l

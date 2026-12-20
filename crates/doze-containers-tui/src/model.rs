@@ -89,6 +89,17 @@ pub struct Model {
     pub arch: String,
     /// The last lines read of the container on the details screen, for why it stopped: its id and the lines.
     pub why: Option<(String, Vec<String>)>,
+    /// The window's columns and rows, as its owner says them: how far a pane scrolls, and whether there is a panel
+    /// beside the list.
+    pub size: Option<(u16, u16)>,
+    /// The screen to go back to from a container's details, when they were not opened from the list.
+    pub(crate) back: Option<crate::screens::Screen>,
+    /// Where the selection stood in the list shown.
+    pub(crate) selected_at: usize,
+    /// Secrets are shown on the details screen (`v`).
+    pub(crate) reveal: bool,
+    /// What those lines were last read for: the container, its state, its wakes and the ten-second turn.
+    pub(crate) tailed: Option<(String, ContainerPhase, u64, u64)>,
     /// The screen the person is on.
     pub screen: Screen,
     /// Where the person is on the images, volumes and disk screens.
@@ -111,6 +122,10 @@ pub struct Model {
     pub refused: Option<(String, u64)>,
     /// The person asked to leave.
     pub quit: bool,
+    /// The action search box, while it is open.
+    pub palette: Option<crate::palette::Palette>,
+    /// What has been seen of each container since the view opened, by id.
+    pub history: std::collections::BTreeMap<String, crate::history::History>,
 }
 
 impl std::ops::Deref for Model {
@@ -150,6 +165,11 @@ impl Model {
             sort: Sort::default(),
             arch: arch().to_owned(),
             why: None,
+            size: None,
+            reveal: false,
+            selected_at: 0,
+            back: None,
+            tailed: None,
             screen: Screen::default(),
             shelf: Shelf::default(),
             go_to: None,
@@ -161,6 +181,8 @@ impl Model {
             said: None,
             refused: None,
             quit: false,
+            palette: None,
+            history: std::collections::BTreeMap::new(),
         }
     }
 

@@ -58,7 +58,7 @@ fn board_12_stop_keeps_the_row_in_place() {
     );
     assert!(
         after.ends_with(
-            " l logs  d details  ⌫ remove  x clear 2 exited  / filter  : go to  ? keys  q quit\n"
+            " l logs  d details  ⌫ remove  X clear 2 exited  / filter  : go to  ? keys  q quit\n"
         ),
         "{after}"
     );
@@ -175,7 +175,7 @@ fn board_13_a_failed_wake_in_the_header() {
  shop · compose
    · shop-db-1      asleep      [64 MB]   db.shop.containers.doze:5432  a connection 702 ms
 
- r try again  l logs  d details  x stop  L engine log  / filter  : go to  ? keys  q quit",
+ r try again  l logs  d details  x stop  R restart  L engine log  / filter  : go to  ? keys  q quit",
     );
     // An hour passes, the person looks around: nothing asks the engine to try again.
     for _ in 0..60 {
@@ -251,11 +251,15 @@ fn board_14_the_keys() {
         "
  Keys     the same in every view
   ↑ ↓ j k  move                /        filter              :        go to a view
-  ⏎        open, or wake       esc      back                ?        this
+  ⏎        open, wake, start   esc      back                ?        this
+  ^k       do anything         q        back, or quit       g G      first, last
   l        logs                s        shell               d        details
-  x        stop, clear exited  ⌫        remove              c        copy, or clean disk
+  x        stop                X        clear exited        ⌫        remove
+  c        copy address        C        copy connect line   [ ]      other containers
+  e        environment         i        inspect             v        show secrets
   w        wake the engine     Z        sleep the engine (asks while containers run)
-  1…8      sort by column      L        the engine's log    q        quit
+  1…8      sort by column      L        the engine's log    c v      on disk: clean, volumes
+  R        restart             n N      match in a log
 
  Looking wakes nothing. In a pipe: dzc status -w
 
@@ -320,7 +324,7 @@ fn board_14_eighty_columns() {
    ✗ build-tmp      exited (1)  -
    ● happy_kare     awake       :8080
 
- ⏎ how to connect  l logs  s shell  q quit",
+ ⏎ how to connect  l logs  ? keys  q quit",
     );
 }
 
@@ -339,8 +343,11 @@ fn x_clears_the_exited_after_naming_them() {
     run.keys("g");
     assert!(!run.text(100, 13).contains("clear"));
     run.keys("G");
-    assert!(run.text(100, 13).contains("x clear 2 exited"));
+    assert!(run.text(100, 13).contains("X clear 2 exited"));
+    // A second `x` asks nothing: clearing them all is `X`.
     run.keys("x");
+    assert_eq!(run.model.ask, None);
+    run.keys("X");
     assert!(matches!(run.model.ask, Some(Ask::ClearExited { .. })));
     let asked = run.text(100, 13);
     let question = asked.lines().rev().nth(1).unwrap();
@@ -354,7 +361,7 @@ fn x_clears_the_exited_after_naming_them() {
     assert!(asked.ends_with("\n   y remove them    n no\n"), "{asked}");
     run.keys("n");
     assert_eq!((run.model.ask.clone(), run.asked.len()), (None, 0));
-    run.keys("xy");
+    run.keys("Xy");
     let mut removed: Vec<Cmd> = run.asked.clone();
     removed.sort_by_key(|c| format!("{c:?}"));
     assert_eq!(

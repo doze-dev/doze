@@ -17,9 +17,9 @@ stdout:
 |   ● web was already running
 tty exit 0
 tty stdout:
-|   ⟨32m●⟨0m job ⟨2mstarted⟨0m
-|   ⟨32m●⟨0m pg ⟨2mwoke⟨0m
-|   ⟨32m●⟨0m web ⟨2mwas already running⟨0m
+|   ⟨38;5;35m●⟨0m job ⟨38;5;245mstarted⟨0m
+|   ⟨38;5;35m●⟨0m pg ⟨38;5;245mwoke⟨0m
+|   ⟨38;5;35m●⟨0m web ⟨38;5;245mwas already running⟨0m
 tty spawned:
 | __refresh --latest
 
@@ -30,8 +30,8 @@ stderr:
 |   fix: doze containers ps -a
 tty exit 4
 tty stderr:
-| ⟨1;31merror[DZ0713]:⟨0m ⟨1mNo such container: nope⟨0m
-|   ⟨2mfix:⟨0m ⟨36mdoze containers ps -a⟨0m
+| ⟨1;38;5;203m▌⟨0m ⟨1;38;5;203merror[DZ0713]:⟨0m ⟨1mNo such container: nope⟨0m
+| ⟨1;38;5;203m▌⟨0m ⟨38;5;245mfix:⟨0m ⟨38;5;37mdoze containers ps -a⟨0m
 
 $ doze containers stop web job
 exit 0
@@ -40,8 +40,8 @@ stdout:
 |   · job was already stopped
 tty exit 0
 tty stdout:
-|   ⟨2m·⟨0m web ⟨2mstopped⟨0m
-|   ⟨2m·⟨0m job ⟨2mwas already stopped⟨0m
+|   ⟨38;5;245m·⟨0m web ⟨38;5;245mstopped⟨0m
+|   ⟨38;5;245m·⟨0m job ⟨38;5;245mwas already stopped⟨0m
 
 $ doze containers stop shop-api
 exit 7
@@ -51,9 +51,9 @@ stderr:
 |   fix: doze up   (in shop)
 tty exit 7
 tty stderr:
-| ⟨1;31merror[DZ0701]:⟨0m ⟨1mshop-api belongs to the stack shop, and doze is not running it⟨0m
-|   turning it off is the stack's to do: nothing was asked of the engine behind its back
-|   ⟨2mfix:⟨0m ⟨36mdoze up   (in shop)⟨0m
+| ⟨1;38;5;203m▌⟨0m ⟨1;38;5;203merror[DZ0701]:⟨0m ⟨1mshop-api belongs to the stack shop, and doze is not running it⟨0m
+| ⟨1;38;5;203m▌⟨0m turning it off is the stack's to do: nothing was asked of the engine behind its back
+| ⟨1;38;5;203m▌⟨0m ⟨38;5;245mfix:⟨0m ⟨38;5;37mdoze up   (in shop)⟨0m
 
 $ doze containers rm web
 exit 1
@@ -62,8 +62,8 @@ stderr:
 |   fix: doze containers rm -f web
 tty exit 1
 tty stderr:
-| ⟨1;31merror[DZ0712]:⟨0m ⟨1mYou cannot remove a running container web. Stop the container before attempting removal or force remove⟨0m
-|   ⟨2mfix:⟨0m ⟨36mdoze containers rm -f web⟨0m
+| ⟨1;38;5;203m▌⟨0m ⟨1;38;5;203merror[DZ0712]:⟨0m ⟨1mYou cannot remove a running container web. Stop the container before attempting removal or force remove⟨0m
+| ⟨1;38;5;203m▌⟨0m ⟨38;5;245mfix:⟨0m ⟨38;5;37mdoze containers rm -f web⟨0m
 
 $ doze containers rm -f web
 exit 0
@@ -71,7 +71,7 @@ stdout:
 |   ○ web removed
 tty exit 0
 tty stdout:
-|   ⟨2m○⟨0m web ⟨2mremoved⟨0m
+|   ⟨38;5;245m○⟨0m web ⟨38;5;245mremoved⟨0m
 
 $ doze containers rm shop-api
 exit 0
@@ -82,10 +82,10 @@ stderr:
 |   keep it gone: doze off api   (in shop)
 tty exit 0
 tty stdout:
-|   ⟨2m○⟨0m shop-api ⟨2mremoved⟨0m
+|   ⟨38;5;245m○⟨0m shop-api ⟨38;5;245mremoved⟨0m
 tty stderr:
 |   shop-api belongs to the stack shop, which makes it again at the next doze up
-|   keep it gone: ⟨36mdoze off api⟨0m⟨2m   (in shop)⟨0m
+|   keep it gone: ⟨38;5;37mdoze off api⟨0m⟨38;5;245m   (in shop)⟨0m
 
 $ doze containers images
 exit 0
@@ -99,9 +99,9 @@ stderr:
 tty exit 0
 tty stdout:
 |   ⟨1mIMAGE⟨0m          ⟨1mSIZE⟨0m     ⟨1mSHARED⟨0m   ⟨1mADDED⟨0m   ⟨1mPLATFORM⟨0m
-|   nginx:latest   67 MB    ⟨2m-⟨0m        2d      ⟨2mlinux/riscv64⟨0m
-|   alpine:3⟨2m +1⟨0m    8.5 MB   ⟨2m-⟨0m        2d      ⟨2mlinux/riscv64⟨0m
-|   postgres:17    432 MB   ⟨2m-⟨0m        2d      ⟨2mlinux/riscv64⟨0m
+|   nginx:latest   67 MB    ⟨38;5;245m-⟨0m        2d      ⟨38;5;245mlinux/riscv64⟨0m
+|   alpine:3⟨38;5;245m +1⟨0m    8.5 MB   ⟨38;5;245m-⟨0m        2d      ⟨38;5;245mlinux/riscv64⟨0m
+|   postgres:17    432 MB   ⟨38;5;245m-⟨0m        2d      ⟨38;5;245mlinux/riscv64⟨0m
 tty stderr:
 |   3 images
 
@@ -111,9 +111,9 @@ stdout:
 |   ● redis:8 ready · 41 MB
 tty exit 0
 tty stdout:
-|   ⟨32m●⟨0m redis:8 ⟨2mready · 41 MB⟨0m
+|   ⟨38;5;35m●⟨0m redis:8 ⟨38;5;245mready · 41 MB⟨0m
 tty stderr:
-| ⟨cr⟩⟨K  ⟨36mpulling redis:8 · downloading 1 layer, 41 MB⟨0m⟨cr⟩⟨K  ⟨36mredis:8 ready · 41 MB⟨0m⟨cr⟩⟨K
+| ⟨cr⟩⟨K  ⟨38;5;37mpulling redis:8 · downloading 1 layer, 41 MB⟨0m⟨cr⟩⟨K  ⟨38;5;37mredis:8 ready · 41 MB⟨0m⟨cr⟩⟨K
 
 $ doze containers run -d -p 8081:80 --name web2 nginx
 exit 0
@@ -123,9 +123,9 @@ stderr:
 |   Next: doze containers logs -f web2   ·   doze containers stop web2
 tty exit 0
 tty stdout:
-|   ⟨32m●⟨0m web2 ⟨2mstarted⟨0m
+|   ⟨38;5;35m●⟨0m web2 ⟨38;5;245mstarted⟨0m
 tty stderr:
-|   Next: ⟨36mdoze containers logs -f web2⟨0m⟨2m   ·   doze containers stop web2⟨0m
+|   Next: ⟨38;5;37mdoze containers logs -f web2⟨0m⟨38;5;245m   ·   doze containers stop web2⟨0m
 
 $ doze containers run --name hello alpine:3 echo hello
 exit 3
@@ -138,8 +138,8 @@ tty exit 3
 tty stdout:
 | hello from alpine
 tty stderr:
-|   ⟨2malpine:3 is not here yet; pulling it⟨0m
-| ⟨cr⟩⟨K  ⟨36mpulling alpine:3 · downloading 1 layer, 8.5 MB⟨0m⟨cr⟩⟨K  ⟨36malpine:3 ready · 8.5 MB⟨0m⟨cr⟩⟨Kand a word on stderr
+|   ⟨38;5;245malpine:3 is not here yet; pulling it⟨0m
+| ⟨cr⟩⟨K  ⟨38;5;37mpulling alpine:3 · downloading 1 layer, 8.5 MB⟨0m⟨cr⟩⟨K  ⟨38;5;37malpine:3 ready · 8.5 MB⟨0m⟨cr⟩⟨Kand a word on stderr
 
 $ doze containers logs -n 3 web
 exit 0
@@ -235,9 +235,9 @@ stderr:
 |   fix: doze containers engine stop
 tty exit 2
 tty stderr:
-| ⟨1;31merror[DZ0101]:⟨0m ⟨1m`stop` stops containers: name one, or use `engine stop` for the engine itself⟨0m
-|   the containers: doze containers ps -a
-|   ⟨2mfix:⟨0m ⟨36mdoze containers engine stop⟨0m
+| ⟨1;38;5;203m▌⟨0m ⟨1;38;5;203merror[DZ0101]:⟨0m ⟨1m`stop` stops containers: name one, or use `engine stop` for the engine itself⟨0m
+| ⟨1;38;5;203m▌⟨0m the containers: doze containers ps -a
+| ⟨1;38;5;203m▌⟨0m ⟨38;5;245mfix:⟨0m ⟨38;5;37mdoze containers engine stop⟨0m
 
 $ doze containers stop --force
 exit 2
@@ -247,9 +247,9 @@ stderr:
 |   fix: doze containers engine stop --force
 tty exit 2
 tty stderr:
-| ⟨1;31merror[DZ0101]:⟨0m ⟨1m`stop` stops containers: name one, or use `engine stop` for the engine itself⟨0m
-|   the containers: doze containers ps -a
-|   ⟨2mfix:⟨0m ⟨36mdoze containers engine stop --force⟨0m
+| ⟨1;38;5;203m▌⟨0m ⟨1;38;5;203merror[DZ0101]:⟨0m ⟨1m`stop` stops containers: name one, or use `engine stop` for the engine itself⟨0m
+| ⟨1;38;5;203m▌⟨0m the containers: doze containers ps -a
+| ⟨1;38;5;203m▌⟨0m ⟨38;5;245mfix:⟨0m ⟨38;5;37mdoze containers engine stop --force⟨0m
 
 $ doze containers logs -f
 exit 2
@@ -259,9 +259,9 @@ stderr:
 |   fix: doze containers engine logs -f
 tty exit 2
 tty stderr:
-| ⟨1;31merror[DZ0101]:⟨0m ⟨1m`logs` prints a container's output: name one, or use `engine logs` for the engine itself⟨0m
-|   the containers: doze containers ps -a
-|   ⟨2mfix:⟨0m ⟨36mdoze containers engine logs -f⟨0m
+| ⟨1;38;5;203m▌⟨0m ⟨1;38;5;203merror[DZ0101]:⟨0m ⟨1m`logs` prints a container's output: name one, or use `engine logs` for the engine itself⟨0m
+| ⟨1;38;5;203m▌⟨0m the containers: doze containers ps -a
+| ⟨1;38;5;203m▌⟨0m ⟨38;5;245mfix:⟨0m ⟨38;5;37mdoze containers engine logs -f⟨0m
 
 $ doze containers start
 exit 2
@@ -271,9 +271,9 @@ stderr:
 |   fix: doze containers engine start
 tty exit 2
 tty stderr:
-| ⟨1;31merror[DZ0101]:⟨0m ⟨1m`start` starts containers: name one, or use `engine start` for the engine itself⟨0m
-|   the containers: doze containers ps -a
-|   ⟨2mfix:⟨0m ⟨36mdoze containers engine start⟨0m
+| ⟨1;38;5;203m▌⟨0m ⟨1;38;5;203merror[DZ0101]:⟨0m ⟨1m`start` starts containers: name one, or use `engine start` for the engine itself⟨0m
+| ⟨1;38;5;203m▌⟨0m the containers: doze containers ps -a
+| ⟨1;38;5;203m▌⟨0m ⟨38;5;245mfix:⟨0m ⟨38;5;37mdoze containers engine start⟨0m
 
 $ doze containers ps
 exit 0
@@ -288,9 +288,9 @@ stderr:
 tty exit 0
 tty stdout:
 |       ⟨1mNAME⟨0m       ⟨1mSTATE⟨0m    ⟨1mIMAGE⟨0m            ⟨1mADDRESS⟨0m          ⟨1mMEM⟨0m   ⟨1mIN STATE⟨0m   ⟨1mPART OF⟨0m
-|   ⟨2m·⟨0m   pg         ⟨2masleep⟨0m   postgres:17      localhost:5432   -     10m        -
-|   ⟨32m●⟨0m   web        ⟨32mawake⟨0m    nginx:latest     localhost:8080   -     41m        -
-|   ⟨32m●⟨0m   shop-api   ⟨32mawake⟨0m    node:22-alpine   -                -     41m        shop · stack
+|   ⟨38;5;245m·⟨0m   pg         ⟨38;5;245masleep⟨0m   postgres:17      localhost:5432   -     10m        -
+|   ⟨38;5;35m●⟨0m   web        ⟨38;5;35mawake⟨0m    nginx:latest     localhost:8080   -     41m        -
+|   ⟨38;5;35m●⟨0m   shop-api   ⟨38;5;35mawake⟨0m    node:22-alpine   -                -     41m        shop · stack
 tty stderr:
 |   3 containers · 2 awake · 1 asleep
-|   1 stopped container not shown: ⟨36mdoze containers -a⟨0m
+|   1 stopped container not shown: ⟨38;5;37mdoze containers -a⟨0m

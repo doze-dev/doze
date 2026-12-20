@@ -32,5 +32,6 @@ pub(crate) fn run(x: &mut Run<'_, '_>, all: bool) -> Outcome {
         docker,
         inv: *x.inv,
         fronted: super::open::front_door_held(x),
+        styled: x.mode.color_out && x.mode.columns.is_some(),
     }))
 }

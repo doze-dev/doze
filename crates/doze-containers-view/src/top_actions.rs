@@ -207,14 +207,25 @@ fn row(keys: &[(&str, &str)]) -> Line {
 }
 
 /// Every key of the live view, three to a row.
-const KEYS: [&[(&str, &str)]; 6] = [
+const KEYS: [&[(&str, &str)]; 10] = [
     &[("↑ ↓ j k", "move"), ("/", "filter"), (":", "go to a view")],
-    &[("⏎", "open, or wake"), ("esc", "back"), ("?", "this")],
-    &[("l", "logs"), ("s", "shell"), ("d", "details")],
+    &[("⏎", "open, wake, start"), ("esc", "back"), ("?", "this")],
     &[
-        ("x", "stop, clear exited"),
-        ("⌫", "remove"),
-        ("c", "copy, or clean disk"),
+        ("^k", "do anything"),
+        ("q", "back, or quit"),
+        ("g G", "first, last"),
+    ],
+    &[("l", "logs"), ("s", "shell"), ("d", "details")],
+    &[("x", "stop"), ("X", "clear exited"), ("⌫", "remove")],
+    &[
+        ("c", "copy address"),
+        ("C", "copy connect line"),
+        ("[ ]", "other containers"),
+    ],
+    &[
+        ("e", "environment"),
+        ("i", "inspect"),
+        ("v", "show secrets"),
     ],
     &[
         ("w", "wake the engine"),
@@ -223,8 +234,9 @@ const KEYS: [&[(&str, &str)]; 6] = [
     &[
         ("1…8", "sort by column"),
         ("L", "the engine's log"),
-        ("q", "quit"),
+        ("c v", "on disk: clean, volumes"),
     ],
+    &[("R", "restart"), ("n N", "match in a log")],
 ];
 
 /// The sheet of keys (`?`): every key of the live view, the same in every view, in a window `width` wide.

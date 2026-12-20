@@ -38,7 +38,7 @@ fn board_01_the_live_view() {
    ✗ build-tmp      exited (1)  -         -                              -
    ● happy_kare     awake       9 MB      localhost:8080                 -
 
- ⏎ how to connect  l logs  s shell  d details  x stop  / filter  : go to  ? keys  q quit",
+ ⏎ how to connect  l logs  s shell  d details  x stop  R restart  / filter  : go to  ? keys  q quit",
     );
     // Opening read stored state and asked for nothing: looking never wakes the engine.
     assert_eq!(run.asked, []);
@@ -73,12 +73,22 @@ fn board_01_tones_and_the_selected_row() {
     let colour = run.terminal(100, 13);
     assert_eq!(
         cell(&colour, 7, 0),
-        ("●".into(), Color::Green, Color::Reset, Modifier::empty())
+        (
+            "●".into(),
+            Color::Indexed(35),
+            Color::Reset,
+            Modifier::empty()
+        )
     );
-    assert_eq!(cell(&colour, 3, 5).1, Color::Green);
+    assert_eq!(cell(&colour, 3, 5).1, Color::Indexed(35));
     assert_eq!(
         cell(&colour, 20, 5),
-        ("a".into(), Color::Green, Color::Reset, Modifier::empty())
+        (
+            "a".into(),
+            Color::Indexed(35),
+            Color::Reset,
+            Modifier::empty()
+        )
     );
     assert_eq!(
         cell(&colour, 3, 6),
@@ -89,14 +99,22 @@ fn board_01_tones_and_the_selected_row() {
             Modifier::BOLD
         )
     );
-    assert_eq!(cell(&colour, 5, 3).3, Modifier::DIM, "the titles are dim");
+    assert_eq!(
+        cell(&colour, 5, 3).1,
+        Color::Indexed(245),
+        "the titles are quiet"
+    );
     assert_eq!(
         (cell(&colour, 3, 9).1, cell(&colour, 3, 9).3),
-        (Color::Red, Modifier::BOLD),
+        (Color::Indexed(203), Modifier::BOLD),
         "a failed row's mark stands out"
     );
     assert_eq!(cell(&colour, 5, 9).3, Modifier::empty(), "and its name");
-    assert_eq!(cell(&colour, 32, 9).3, Modifier::DIM, "not its idle cells");
+    assert_eq!(
+        cell(&colour, 32, 9).1,
+        Color::Indexed(245),
+        "not its idle cells"
+    );
     assert_eq!(
         cell(&colour, 1, 12).3,
         Modifier::BOLD,
@@ -136,12 +154,12 @@ fn board_02_opened_while_the_engine_sleeps() {
     run.keys("w");
     assert_eq!(run.asked.last(), Some(&Cmd::WakeEngine));
     assert!(run.asked.iter().all(Cmd::wakes));
-    // ⏎ on a stopped container does nothing: the legend does not offer it.
+    // ⏎ on a stopped container starts it, as its legend says.
     run.asked.clear();
     run.keys("j\n");
     assert_eq!(
         (run.model.selected.clone(), run.asked.len()),
-        (Some(id("build-tmp")), 0)
+        (Some(id("build-tmp")), 1)
     );
 }
 

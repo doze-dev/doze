@@ -77,19 +77,29 @@ fn count_lines(n: usize) -> String {
 
 /// The log's keys.
 #[must_use]
-pub fn legend(following: bool, wrapped: bool) -> Vec<Key> {
+pub fn legend(following: bool, wrapped: bool, search: Option<&str>) -> Vec<Key> {
     let key = |key, does: &str| Key {
         key,
         does: does.to_owned(),
     };
-    vec![
+    let mut keys = vec![
         key("f", if following { "follow off" } else { "follow on" }),
         key("/", "search"),
         key("w", if wrapped { "wrap off" } else { "wrap" }),
         key("s", "save to file"),
         key("g G", "top bottom"),
-        key("esc", "back"),
-    ]
+        key("esc", search.unwrap_or("back")),
+    ];
+    if search.is_some() {
+        keys.insert(0, key("n N", "match"));
+    }
+    keys
+}
+
+/// Where `n` and `N` stand: `match 3 of 12`, counted from the oldest.
+#[must_use]
+pub fn match_at(n: usize, of: usize) -> Line {
+    Line::of(format!("match {} of {}", thousands(n), thousands(of)))
 }
 
 /// The file a log is saved to, in the folder the program was started in: `shop-api-1.log`.
@@ -288,7 +298,7 @@ mod tests {
             state(&c, &s).plain(),
             "· asleep · new lines appear when it wakes · 1 line kept"
         );
-        let said: Vec<String> = legend(true, false)
+        let said: Vec<String> = legend(true, false, None)
             .iter()
             .map(|k| format!("{} {}", k.key, k.does))
             .collect();

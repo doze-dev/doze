@@ -59,7 +59,7 @@ fn board_05_logs() {
         "{text}"
     );
     assert!(
-        !text.contains("healthz") && text.contains(" /orders   f follow off"),
+        !text.contains("healthz") && text.contains(" /orders   n N match  f follow off"),
         "{text}"
     );
     run.keys("\x1b");
@@ -132,7 +132,8 @@ fn board_05_moving_in_a_log() {
     );
     run.keys("g");
     assert_eq!(shown(&run)[0], "line 1");
-    run.keys("Gf");
+    // The end follows again.
+    run.keys("G");
     assert_eq!(
         shown(&run),
         ["line 29", "line 30", "line 31", "line 32", "▏"]
@@ -244,7 +245,7 @@ fn board_06_a_shell_is_a_key_that_says_when_it_wakes() {
     let mut run = Run::opened(awake(), containers());
     assert!(
         run.text(100, 13)
-            .contains(" l logs  s shell  d details  x stop  / filter")
+            .contains(" l logs  s shell  d details  x stop  R restart  / filter")
     );
     run.keys("s");
     assert_eq!(run.asked, [Cmd::Shell(id("shop-api-1"))]);
@@ -280,4 +281,53 @@ fn board_05_a_zone_not_known_says_utc() {
         "{text}"
     );
     assert!(text.contains("\n no stamp here\n"), "{text}");
+}
+
+/// `n` and `N` step through the matches with the lines around each in sight; esc goes back to the matches alone.
+#[test]
+fn a_search_steps_from_match_to_match_among_all_the_lines() {
+    let mut run = Run::opened(awake(), containers());
+    run.model.size = Some((100, 12));
+    run.keys("l");
+    let said: Vec<String> = (0..40)
+        .map(|n| {
+            let what = if n % 10 == 0 { "ERROR" } else { "ok" };
+            format!("2026-10-12T17:20:{n:02}Z line {n:02} {what}")
+        })
+        .collect();
+    let said: Vec<&str> = said.iter().map(String::as_str).collect();
+    run.send(lines("shop-api-1", &said));
+    run.keys("/error\n");
+    assert!(!run.text(100, 12).contains("line 29 ok"), "only matches");
+    run.keys("n");
+    let text = run.text(100, 12);
+    assert!(text.contains("match 4 of 4"), "{text}");
+    assert!(
+        text.contains("›17:20:30") && text.contains("line 30 ERROR"),
+        "{text}"
+    );
+    assert!(!text.contains('…'), "the keys fit, none cut: {text}");
+    assert!(
+        text.contains("line 29 ok") && text.contains("line 31 ok"),
+        "{text}"
+    );
+    run.keys("nnn");
+    assert!(run.text(100, 12).contains("match 1 of 4"));
+    run.keys("n");
+    assert!(run.text(100, 12).contains("no older match"));
+    run.keys("N");
+    assert!(run.text(100, 12).contains("match 2 of 4"));
+    // New lines leave the place read where it is.
+    let before = run.text(100, 12);
+    run.send(lines("shop-api-1", &["2026-10-12T17:21:00Z later"]));
+    assert_eq!(run.text(100, 12).lines().nth(5), before.lines().nth(5));
+    run.keys("\x1b");
+    let alone = run.text(100, 12);
+    assert!(
+        alone.contains("4 of 41 lines") && !alone.contains("line 29 ok"),
+        "{alone}"
+    );
+    run.keys("/\x1b");
+    run.keys("/nothing like this\nn");
+    assert!(run.text(100, 12).contains("nothing matches"));
 }

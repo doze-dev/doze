@@ -44,6 +44,7 @@ pub mod fold;
 /// The labels doze and Compose put on containers, and what each means: the protocol's, for a crate that reads them
 /// through this one.
 pub use doze_containers_proto::labels;
+pub mod card;
 pub mod format;
 pub mod help;
 pub mod home;

@@ -24,8 +24,14 @@ pub enum Key {
     Home,
     /// The last row.
     End,
+    /// A window's height up.
+    PageUp,
+    /// A window's height down.
+    PageDown,
     /// Ctrl-C: leaves, as `q` does.
     Interrupt,
+    /// `^k`: the action search box.
+    Jump,
 }
 
 /// Something that happened.
@@ -33,6 +39,8 @@ pub enum Key {
 pub enum Msg {
     /// A key was pressed.
     Key(Key),
+    /// Text was pasted: typed where something is being typed, ignored anywhere else.
+    Pasted(String),
     /// The window changed size.
     Resize,
     /// Time passed (the edge sends one when [`crate::Model::tick_after_ms`] runs out).
@@ -137,6 +145,15 @@ pub enum Cmd {
     },
     /// `container.stop` with the container's own grace: the person pressed `x`. A sleeper is stopped as it is.
     Stop(String),
+    /// Stops a container and starts it again: the person pressed `R`.
+    Restart {
+        /// The container.
+        id: String,
+        /// For a doze stack's: what its stack is asked to turn it off, then on.
+        stack: Option<(Routed, Routed)>,
+    },
+    /// Puts a container to sleep.
+    Sleep(String),
     /// `container.remove` of a stopped container: the person answered its question.
     Remove {
         /// The container.
@@ -179,6 +196,7 @@ impl Cmd {
             Cmd::WakeEngine
                 | Cmd::Start(_)
                 | Cmd::TurnOn { .. }
+                | Cmd::Restart { .. }
                 | Cmd::Shell(_)
                 | Cmd::RemoveVolume(_)
                 | Cmd::Clean { volumes: true }

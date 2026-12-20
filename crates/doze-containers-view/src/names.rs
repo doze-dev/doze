@@ -39,6 +39,12 @@ pub fn copied(url: &str) -> String {
     format!("copied {url}")
 }
 
+/// What is said when only the terminal could be asked, which may ignore it without a word.
+#[must_use]
+pub fn asked_to_copy(url: &str) -> String {
+    format!("asked the terminal to copy {url}")
+}
+
 /// The names a label asked for that it does not have, each with why: `api.shop.doze: a label may name only …`.
 #[must_use]
 pub fn refused(c: &ContainerView) -> Vec<String> {

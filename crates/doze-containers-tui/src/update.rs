@@ -1,8 +1,10 @@
 //! The one place the model changes: a message in, the next model and what it asks for out. Pure.
 
+use crate::history;
 use crate::logs;
 use crate::model::{Filter, Link, Model, Woke};
 use crate::msg::{Cmd, Key, Msg};
+use crate::palette;
 use crate::screens::{self, Screen};
 use doze_containers_client::control::{
     ContainerPhase, ContainerView, EngineView, Event, EventKind, VmPhase,
@@ -22,7 +24,13 @@ pub fn update(mut m: Model, msg: Msg, now_ms: u64) -> (Model, Vec<Cmd>) {
     let mut cmds = Vec::new();
     match msg {
         Msg::Key(key) => on_key(&mut m, key, &mut cmds),
-        Msg::Resize => {}
+        // Only ever text: pasted anywhere else it would run as keys.
+        Msg::Pasted(text) if typing_text(&m) => {
+            for c in text.chars().filter(|c| !c.is_control()) {
+                on_key(&mut m, Key::Char(c), &mut cmds);
+            }
+        }
+        Msg::Pasted(_) | Msg::Resize => {}
         Msg::Tick => on_tick(&mut m, &mut cmds),
         Msg::Snapshot(s) => {
             m.link = Link::Up;
@@ -36,6 +44,7 @@ pub fn update(mut m: Model, msg: Msg, now_ms: u64) -> (Model, Vec<Cmd>) {
         Msg::Event(event) => on_event(&mut m, event, &mut cmds),
         Msg::Stats(sample) => {
             m.known.measured(&sample);
+            history::sampled(&mut m, &sample.containers);
             m.stats = sample.containers;
         }
         Msg::LogLines { id, lines } => {
@@ -72,17 +81,23 @@ pub fn update(mut m: Model, msg: Msg, now_ms: u64) -> (Model, Vec<Cmd>) {
         }
     }
     keep_selection(&mut m);
+    keep_shelf_row(&mut m);
+    history::noted(&mut m);
+    logs::beside(&mut m, &mut cmds);
     (m, cmds)
 }
 
-/// The selected row of the table on screen stays in it as rows go.
+/// The selected row of the table on screen stays in it as rows come and go; once a key has moved to an item, it
+/// stays on that item.
 fn keep_shelf_row(m: &mut Model) {
-    let last = match m.screen {
-        Screen::Images => m.image_lines().len(),
-        Screen::Volumes => m.volume_lines().len(),
-        _ => 0,
+    let names = screens::shelf_names(m);
+    let Some(held) = &m.shelf.on else {
+        m.shelf.row = m.shelf.row.min(names.len().saturating_sub(1));
+        return;
     };
-    m.shelf.row = m.shelf.row.min(last.saturating_sub(1));
+    let at = names.iter().position(|n| n == held);
+    m.shelf.row = at.unwrap_or_else(|| m.shelf.row.min(names.len().saturating_sub(1)));
+    m.shelf.on = names.get(m.shelf.row).cloned();
 }
 
 /// The engine's view from an `engine.status` answer (asked while it wakes, for the step): an answer older than
@@ -166,6 +181,7 @@ fn follow_again(m: &mut Model, c: &ContainerView, cmds: &mut Vec<Cmd>) {
         cmds.push(logs::read(m, &c.id));
         if let Some(l) = &mut m.logs {
             l.lines.clear();
+            l.mark = None;
             l.open = true;
             l.up = 0;
         }
@@ -186,7 +202,10 @@ fn on_event(m: &mut Model, event: Event, cmds: &mut Vec<Cmd>) {
                 }
             }
         }
-        EventKind::Stats(sample) => m.stats.clone_from(&sample.containers),
+        EventKind::Stats(sample) => {
+            history::sampled(m, &sample.containers);
+            m.stats.clone_from(&sample.containers);
+        }
         EventKind::Container(c) => {
             if matches!(c.phase, ContainerPhase::Exited | ContainerPhase::Created) {
                 m.stopping.retain(|id| *id != c.id);
@@ -202,14 +221,21 @@ fn on_event(m: &mut Model, event: Event, cmds: &mut Vec<Cmd>) {
     if m.pulling().is_none() {
         m.pull_open = false;
     }
-    keep_shelf_row(m);
 }
 
-/// The selection stays on its container while that is shown; otherwise it goes to the first row.
+/// The selection stays on its container while that is shown; when it goes, the one now in its place is selected,
+/// so a key pressed next does not act at the far end of the list.
 fn keep_selection(m: &mut Model) {
     let shown = m.shown();
-    if !m.selected.as_ref().is_some_and(|id| shown.contains(id)) {
-        m.selected = shown.into_iter().next();
+    let at = m
+        .selected
+        .as_ref()
+        .and_then(|id| shown.iter().position(|s| s == id));
+    if let Some(at) = at {
+        m.selected_at = at;
+    } else {
+        let at = m.selected_at.min(shown.len().saturating_sub(1));
+        m.selected = shown.get(at).cloned();
     }
 }
 
@@ -224,6 +250,63 @@ fn step(m: &mut Model, by: isize) {
         .saturating_add_signed(by)
         .min(shown.len().saturating_sub(1));
     m.selected = shown.get(to).cloned();
+}
+
+/// Whether what is pressed now is typed into something.
+fn typing_text(m: &Model) -> bool {
+    let in_logs = m.logs.as_ref().is_some_and(|l| l.search.typing);
+    let question = matches!(
+        m.ask,
+        Some(screens::Ask::Volume { .. } | screens::Ask::CleanVolumes { .. })
+    );
+    in_logs
+        || question
+        || m.go_to.is_some()
+        || m.palette.is_some()
+        || m.filter.typing
+        || m.shelf.filter.typing
+}
+
+/// How many rows a page key moves in a list.
+pub(crate) const PAGE: isize = 10;
+
+/// `[` and `]` on a container's details or its log: the one above or below it in the list, on the same view of it.
+/// Whether that is what was on screen.
+fn beside_it(m: &mut Model, down: bool, cmds: &mut Vec<Cmd>) -> bool {
+    let in_logs = m
+        .logs
+        .as_ref()
+        .filter(|l| !l.search.typing && l.id != logs::ENGINE);
+    let on = match (in_logs, &m.screen) {
+        (Some(l), _) => l.id.clone(),
+        (None, Screen::Details { id, .. }) if m.logs.is_none() => id.clone(),
+        _ => return false,
+    };
+    let shown = m.shown();
+    let Some(at) = shown.iter().position(|s| *s == on) else {
+        return true;
+    };
+    let to = if down {
+        (at + 1).min(shown.len().saturating_sub(1))
+    } else {
+        at.saturating_sub(1)
+    };
+    let Some(id) = shown.get(to).filter(|id| **id != on).cloned() else {
+        return true;
+    };
+    m.selected = Some(id.clone());
+    if let Screen::Details { id: of, down, .. } = &mut m.screen {
+        of.clone_from(&id);
+        *down = 0;
+        m.reveal = false;
+        logs::why(m, cmds);
+    }
+    if m.logs.is_some() {
+        cmds.push(Cmd::LogsStop);
+        cmds.push(logs::read(m, &id));
+        m.logs = Some(logs::Logs::new(&id));
+    }
+    true
 }
 
 pub(crate) fn typing(filter: &mut Filter, key: Key) {
@@ -250,6 +333,12 @@ fn on_enter(m: &Model, cmds: &mut Vec<Cmd>) {
                 None => Cmd::Start(c.id.clone()),
             });
         }
+        ContainerPhase::Exited | ContainerPhase::Created if m.link == Link::Up => {
+            cmds.push(match route(c, StackVerb::On) {
+                Some(ask) => Cmd::TurnOn { ask },
+                None => Cmd::Start(c.id.clone()),
+            });
+        }
         ContainerPhase::Running | ContainerPhase::Dozing => {
             cmds.extend(crate::actions::address(c, m.fronted).map(Cmd::Open));
         }
@@ -257,7 +346,7 @@ fn on_enter(m: &Model, cmds: &mut Vec<Cmd>) {
     }
 }
 
-fn on_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
+pub(crate) fn on_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
     if key == Key::Interrupt {
         m.quit = true;
         return;
@@ -267,12 +356,29 @@ fn on_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
         m.sheet = false;
         return;
     }
-    if m.logs.is_some() {
-        logs::on_key(m, key, cmds);
+    if m.palette.is_some() {
+        palette::on_key(m, key, cmds);
         return;
     }
     if m.ask.is_some() {
         screens::on_ask(m, key, cmds);
+        return;
+    }
+    // Over any view, where the window can show it.
+    if key == Key::Jump {
+        if m.size.is_none_or(|(w, h)| w >= 34 && h >= 7) {
+            m.filter.typing = false;
+            m.shelf.filter.typing = false;
+            m.go_to = None;
+            m.palette = Some(palette::Palette::open(m));
+        }
+        return;
+    }
+    if matches!(key, Key::Char('[' | ']')) && beside_it(m, key == Key::Char(']'), cmds) {
+        return;
+    }
+    if m.logs.is_some() {
+        logs::on_key(m, key, cmds);
         return;
     }
     if m.go_to.is_some() {
@@ -284,7 +390,17 @@ fn on_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
         return;
     }
     if m.filter.typing {
-        typing(&mut m.filter, key);
+        match key {
+            Key::Up => step(m, -1),
+            Key::Down => step(m, 1),
+            _ => typing(&mut m.filter, key),
+        }
+        return;
+    }
+    if m.pull_open && !matches!(key, Key::Char('p' | ':' | '?')) {
+        if matches!(key, Key::Esc | Key::Char('q')) {
+            m.pull_open = false;
+        }
         return;
     }
     if !crate::actions::on_key(m, key, cmds) {
@@ -300,6 +416,8 @@ fn on_table_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
         Key::Char(':') => m.go_to = Some(String::new()),
         Key::Char('d') => {
             if let Some(id) = m.selected.clone() {
+                m.reveal = false;
+                m.back = None;
                 m.screen = Screen::Details {
                     id,
                     pane: Pane::Facts,
@@ -314,6 +432,8 @@ fn on_table_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
         Key::Up | Key::Char('k') => step(m, -1),
         Key::Home | Key::Char('g') => step(m, isize::MIN),
         Key::End | Key::Char('G') => step(m, isize::MAX),
+        Key::PageUp => step(m, -PAGE),
+        Key::PageDown => step(m, PAGE),
         Key::Enter => on_enter(m, cmds),
         // A shell is the person's choice, and the legend says when it wakes: never offered for a stopped one.
         Key::Char('s') if m.link == Link::Up => {
