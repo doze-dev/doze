@@ -45,6 +45,15 @@ impl Paint {
         }
     }
 
+    /// A product's name on its colour; the name alone without colour.
+    pub(crate) fn pill(self, text: &str) -> String {
+        if self.color {
+            format!("\x1b[1;38;5;231;48;5;99m {text} \x1b[0m")
+        } else {
+            text.to_owned()
+        }
+    }
+
     pub(crate) fn fail<'a>(self, t: &'a str) -> Cow<'a, str> {
         self.tone(Tone::Bad, t)
     }

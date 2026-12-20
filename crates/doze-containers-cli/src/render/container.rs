@@ -2,6 +2,7 @@
 
 use crate::out::{Render, doc, list, object, rfc3339};
 use crate::paint::Paint;
+use crate::render::terminal_list;
 use crate::table::{self, Give};
 use doze_containers_client::control::{ContainerPhase, ContainerView, EngineView, Sleep};
 use doze_containers_view::container::{self, HEADER, Row, Under};
@@ -98,12 +99,17 @@ pub(crate) struct Listing {
     pub inv: Invocation,
     /// A doze program holds the front door here: a web container's name needs no port.
     pub fronted: bool,
+    /// Standard output is a colour terminal: the list is drawn for eyes (`terminal_list.rs`).
+    pub styled: bool,
 }
 
 impl Render for Listing {
     fn human(&self, p: Paint) -> String {
         if self.items.is_empty() {
             return String::new();
+        }
+        if self.styled {
+            return terminal_list::draw(&self.items, self.now_ms, self.fronted, p);
         }
         let rows: Vec<_> = self
             .items
@@ -123,7 +129,10 @@ impl Render for Listing {
             os: Os::here(),
             inv: &self.inv,
         };
-        p.block(&container::under(&self.items, &under))
+        let lines = container::under(&self.items, &under);
+        // The headline has said the counts already.
+        let said = usize::from(self.styled && !self.items.is_empty());
+        p.block(lines.get(said..).unwrap_or_default())
     }
 
     fn doc(&self) -> Value {

@@ -7,4 +7,5 @@ pub(crate) mod container;
 pub(crate) mod disk;
 pub(crate) mod engine;
 pub(crate) mod socket;
+pub(crate) mod terminal_list;
 pub(crate) mod verbs;

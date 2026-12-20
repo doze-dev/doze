@@ -46,9 +46,9 @@ stderr:
 |   fix: doze off mail   (in post)
 tty exit 1
 tty stderr:
-| ⟨1;38;5;203merror[DZ0712]:⟨0m ⟨1mpost-mail belongs to the stack post: turning it off is the stack's to do⟨0m
-|   dzc does not reach doze's stacks
-|   ⟨38;5;245mfix:⟨0m ⟨38;5;37mdoze off mail   (in post)⟨0m
+| ⟨1;38;5;203m▌⟨0m ⟨1;38;5;203merror[DZ0712]:⟨0m ⟨1mpost-mail belongs to the stack post: turning it off is the stack's to do⟨0m
+| ⟨1;38;5;203m▌⟨0m dzc does not reach doze's stacks
+| ⟨1;38;5;203m▌⟨0m ⟨38;5;245mfix:⟨0m ⟨38;5;37mdoze off mail   (in post)⟨0m
 
 $ dzc start post-mail
 exit 1
@@ -58,9 +58,9 @@ stderr:
 |   fix: doze on mail   (in post)
 tty exit 1
 tty stderr:
-| ⟨1;38;5;203merror[DZ0712]:⟨0m ⟨1mpost-mail belongs to the stack post: turning it on is the stack's to do⟨0m
-|   dzc does not reach doze's stacks
-|   ⟨38;5;245mfix:⟨0m ⟨38;5;37mdoze on mail   (in post)⟨0m
+| ⟨1;38;5;203m▌⟨0m ⟨1;38;5;203merror[DZ0712]:⟨0m ⟨1mpost-mail belongs to the stack post: turning it on is the stack's to do⟨0m
+| ⟨1;38;5;203m▌⟨0m dzc does not reach doze's stacks
+| ⟨1;38;5;203m▌⟨0m ⟨38;5;245mfix:⟨0m ⟨38;5;37mdoze on mail   (in post)⟨0m
 
 $ doze containers rm post-mail
 exit 0

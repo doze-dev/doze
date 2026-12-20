@@ -30,8 +30,8 @@ stderr:
 |   fix: doze containers ps -a
 tty exit 4
 tty stderr:
-| ⟨1;38;5;203merror[DZ0713]:⟨0m ⟨1mNo such container: nope⟨0m
-|   ⟨38;5;245mfix:⟨0m ⟨38;5;37mdoze containers ps -a⟨0m
+| ⟨1;38;5;203m▌⟨0m ⟨1;38;5;203merror[DZ0713]:⟨0m ⟨1mNo such container: nope⟨0m
+| ⟨1;38;5;203m▌⟨0m ⟨38;5;245mfix:⟨0m ⟨38;5;37mdoze containers ps -a⟨0m
 
 $ doze containers stop web job
 exit 0
@@ -51,9 +51,9 @@ stderr:
 |   fix: doze up   (in shop)
 tty exit 7
 tty stderr:
-| ⟨1;38;5;203merror[DZ0701]:⟨0m ⟨1mshop-api belongs to the stack shop, and doze is not running it⟨0m
-|   turning it off is the stack's to do: nothing was asked of the engine behind its back
-|   ⟨38;5;245mfix:⟨0m ⟨38;5;37mdoze up   (in shop)⟨0m
+| ⟨1;38;5;203m▌⟨0m ⟨1;38;5;203merror[DZ0701]:⟨0m ⟨1mshop-api belongs to the stack shop, and doze is not running it⟨0m
+| ⟨1;38;5;203m▌⟨0m turning it off is the stack's to do: nothing was asked of the engine behind its back
+| ⟨1;38;5;203m▌⟨0m ⟨38;5;245mfix:⟨0m ⟨38;5;37mdoze up   (in shop)⟨0m
 
 $ doze containers rm web
 exit 1
@@ -62,8 +62,8 @@ stderr:
 |   fix: doze containers rm -f web
 tty exit 1
 tty stderr:
-| ⟨1;38;5;203merror[DZ0712]:⟨0m ⟨1mYou cannot remove a running container web. Stop the container before attempting removal or force remove⟨0m
-|   ⟨38;5;245mfix:⟨0m ⟨38;5;37mdoze containers rm -f web⟨0m
+| ⟨1;38;5;203m▌⟨0m ⟨1;38;5;203merror[DZ0712]:⟨0m ⟨1mYou cannot remove a running container web. Stop the container before attempting removal or force remove⟨0m
+| ⟨1;38;5;203m▌⟨0m ⟨38;5;245mfix:⟨0m ⟨38;5;37mdoze containers rm -f web⟨0m
 
 $ doze containers rm -f web
 exit 0
@@ -235,9 +235,9 @@ stderr:
 |   fix: doze containers engine stop
 tty exit 2
 tty stderr:
-| ⟨1;38;5;203merror[DZ0101]:⟨0m ⟨1m`stop` stops containers: name one, or use `engine stop` for the engine itself⟨0m
-|   the containers: doze containers ps -a
-|   ⟨38;5;245mfix:⟨0m ⟨38;5;37mdoze containers engine stop⟨0m
+| ⟨1;38;5;203m▌⟨0m ⟨1;38;5;203merror[DZ0101]:⟨0m ⟨1m`stop` stops containers: name one, or use `engine stop` for the engine itself⟨0m
+| ⟨1;38;5;203m▌⟨0m the containers: doze containers ps -a
+| ⟨1;38;5;203m▌⟨0m ⟨38;5;245mfix:⟨0m ⟨38;5;37mdoze containers engine stop⟨0m
 
 $ doze containers stop --force
 exit 2
@@ -247,9 +247,9 @@ stderr:
 |   fix: doze containers engine stop --force
 tty exit 2
 tty stderr:
-| ⟨1;38;5;203merror[DZ0101]:⟨0m ⟨1m`stop` stops containers: name one, or use `engine stop` for the engine itself⟨0m
-|   the containers: doze containers ps -a
-|   ⟨38;5;245mfix:⟨0m ⟨38;5;37mdoze containers engine stop --force⟨0m
+| ⟨1;38;5;203m▌⟨0m ⟨1;38;5;203merror[DZ0101]:⟨0m ⟨1m`stop` stops containers: name one, or use `engine stop` for the engine itself⟨0m
+| ⟨1;38;5;203m▌⟨0m the containers: doze containers ps -a
+| ⟨1;38;5;203m▌⟨0m ⟨38;5;245mfix:⟨0m ⟨38;5;37mdoze containers engine stop --force⟨0m
 
 $ doze containers logs -f
 exit 2
@@ -259,9 +259,9 @@ stderr:
 |   fix: doze containers engine logs -f
 tty exit 2
 tty stderr:
-| ⟨1;38;5;203merror[DZ0101]:⟨0m ⟨1m`logs` prints a container's output: name one, or use `engine logs` for the engine itself⟨0m
-|   the containers: doze containers ps -a
-|   ⟨38;5;245mfix:⟨0m ⟨38;5;37mdoze containers engine logs -f⟨0m
+| ⟨1;38;5;203m▌⟨0m ⟨1;38;5;203merror[DZ0101]:⟨0m ⟨1m`logs` prints a container's output: name one, or use `engine logs` for the engine itself⟨0m
+| ⟨1;38;5;203m▌⟨0m the containers: doze containers ps -a
+| ⟨1;38;5;203m▌⟨0m ⟨38;5;245mfix:⟨0m ⟨38;5;37mdoze containers engine logs -f⟨0m
 
 $ doze containers start
 exit 2
@@ -271,9 +271,9 @@ stderr:
 |   fix: doze containers engine start
 tty exit 2
 tty stderr:
-| ⟨1;38;5;203merror[DZ0101]:⟨0m ⟨1m`start` starts containers: name one, or use `engine start` for the engine itself⟨0m
-|   the containers: doze containers ps -a
-|   ⟨38;5;245mfix:⟨0m ⟨38;5;37mdoze containers engine start⟨0m
+| ⟨1;38;5;203m▌⟨0m ⟨1;38;5;203merror[DZ0101]:⟨0m ⟨1m`start` starts containers: name one, or use `engine start` for the engine itself⟨0m
+| ⟨1;38;5;203m▌⟨0m the containers: doze containers ps -a
+| ⟨1;38;5;203m▌⟨0m ⟨38;5;245mfix:⟨0m ⟨38;5;37mdoze containers engine start⟨0m
 
 $ doze containers ps
 exit 0

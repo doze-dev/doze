@@ -9,25 +9,74 @@ use super::stream::{exited, not_started};
 use super::verbs::{find, pull_image};
 use super::wait::{self, NOTICEABLE, millis};
 use crate::args::RunArgs;
-use crate::out::{Done, Outcome};
+use crate::out::{Done, Outcome, Render};
+use crate::paint::Paint;
 use crate::place::{Conn, Place};
 use crate::render::verbs::{Acted, Verbed};
 use doze_containers_client::ErrorCode;
 use doze_containers_client::control::{
-    Answer, ContainerPhase, ContainerView, Create, EventKind, Op, Sleep, VmPhase,
+    Answer, ContainerPhase, ContainerView, Create, EngineView, EventKind, Op, Sleep, VmPhase,
 };
-use doze_containers_view::Invocation;
 use doze_containers_view::card;
+use doze_containers_view::container;
+use doze_containers_view::format::took;
 use doze_containers_view::problem;
 use doze_containers_view::problem::Problem;
 use doze_containers_view::verbs::{self, Did};
+use doze_containers_view::{Invocation, Line};
+use serde_json::Value;
 use std::time::{Duration, Instant};
 
 /// How long a run with a terminal looks for its container to end after its output did, before it is taken as
 /// left running (ctrl-p ctrl-q).
 const DETACHED: Duration = Duration::from_secs(1);
 
-fn create(x: &mut Run<'_, '_>, conn: &mut Conn, a: &RunArgs) -> Result<ContainerView, Problem> {
+/// What `run -d` did, a line a step, for a terminal.
+fn steps(c: &ContainerView, pulled: bool, took_ms: u64) -> Vec<Line> {
+    let step =
+        |name: &str, said: String| Line::new().good("✓").dim(format!(" {name:<8}")).text(said);
+    let mut out = Vec::new();
+    if pulled {
+        out.push(step("image", format!("{} pulled", c.image)));
+    }
+    out.push(step("create", c.name.clone()));
+    let in_time = match took_ms {
+        0 => String::new(),
+        ms => format!(" in {}", took(ms)),
+    };
+    out.push(step("start", format!("awake{in_time}")));
+    out
+}
+
+/// `run -d`: at a terminal its steps; anywhere else the one line every verb says.
+struct Ran {
+    verbed: Verbed,
+    steps: Vec<Line>,
+}
+
+impl Render for Ran {
+    fn human(&self, p: Paint) -> String {
+        if self.steps.is_empty() {
+            return self.verbed.human(p);
+        }
+        p.block(&self.steps)
+    }
+
+    fn notes(&self, p: Paint) -> String {
+        self.verbed.notes(p)
+    }
+
+    fn doc(&self) -> Value {
+        self.verbed.doc()
+    }
+}
+
+/// The container made, and whether its image had to be pulled first.
+fn create(
+    x: &mut Run<'_, '_>,
+    conn: &mut Conn,
+    a: &RunArgs,
+) -> Result<(ContainerView, bool), Problem> {
     let var = |n: &str| x.io.var(n);
     let request = super::request::request(a, &var)?;
     let make = || {
@@ -40,6 +89,7 @@ fn create(x: &mut Run<'_, '_>, conn: &mut Conn, a: &RunArgs) -> Result<Container
             auto_remove: a.rm,
         }))
     };
+    let mut pulled = false;
     let made = match conn.try_call(make()) {
         Err(f) if f.code == ErrorCode::NotFound => {
             if !x.mode.quiet && !x.mode.v2 {
@@ -47,12 +97,13 @@ fn create(x: &mut Run<'_, '_>, conn: &mut Conn, a: &RunArgs) -> Result<Container
                 let _ = write!(x.io.err, "{}", x.mode.err().block(&[line]));
             }
             pull_image(x, conn, &a.image)?;
+            pulled = true;
             conn.try_call(make())
         }
         other => other,
     };
     match made.map_err(|f| problem::fault(&f))? {
-        Answer::Container(c) => Ok(*c),
+        Answer::Container(c) => Ok((*c, pulled)),
         _ => Err(problem::unexpected("container.create")),
     }
 }
@@ -81,19 +132,50 @@ fn start(
 
 /// A start refused for a port already taken, in words that say which and what to do: the engine's own are
 /// Docker's, which name an endpoint and no way out. The container `run` made is still there unless `--rm`.
-fn said(p: Problem, name: &str, removed: bool, inv: &Invocation) -> Problem {
+/// The host ports `c` publishes.
+fn published(c: &ContainerView) -> impl Iterator<Item = u16> {
+    container::ports(c).into_iter().filter_map(|p| p.host)
+}
+
+/// A start refused for a taken port, told with who has it among `others` and a `-p` to use instead.
+fn said(
+    p: Problem,
+    made: &ContainerView,
+    others: &[ContainerView],
+    removed: bool,
+    inv: &Invocation,
+) -> Problem {
     let Some(at) = taken_port(&p.message) else {
         return p;
     };
-    let mut out = Problem::new(p.code, format!("{at} is taken already"));
+    let port = at.rsplit_once(':').and_then(|(_, n)| n.parse::<u16>().ok());
+    let holds = |c: &ContainerView, n: u16| c.id != made.id && published(c).any(|h| h == n);
+    // A sleeper still holds its ports: a connection to one wakes it.
+    let up =
+        |c: &ContainerView| !matches!(c.phase, ContainerPhase::Created | ContainerPhase::Exited);
+    let holder = port.and_then(|n| others.iter().find(|c| up(c) && holds(c, n)));
+    let by = holder
+        .map(|c| format!(", by {}", c.name))
+        .unwrap_or_default();
+    let instead = port.and_then(|n| {
+        let inside = container::ports(made)
+            .into_iter()
+            .find(|p| p.host == Some(n))?
+            .container;
+        let other =
+            (n.checked_add(1)?..=u16::MAX).find(|f| !others.iter().any(|c| holds(c, *f)))?;
+        Some(format!("-p {other}:{inside}"))
+    });
+    let instead = instead.unwrap_or_else(|| "another -p (HOST:CONTAINER)".to_owned());
+    let mut out = Problem::new(p.code, format!("{at} is taken already{by}"));
     if removed {
-        return out.fix("run it again with another -p (HOST:CONTAINER)");
+        return out.fix(format!("run it again with {instead}"));
     }
+    let name = &made.name;
     out = out.note(format!("{name} was made and has not started"));
-    out.fix(inv.cmd(&format!("rm {name}   (then run it with another -p)")))
+    out.fix(inv.cmd(&format!("rm {name}   (then run it with {instead})")))
 }
 
-/// The address a refused start could not have, in either of the engine's wordings of Docker's.
 fn taken_port(message: &str) -> Option<&str> {
     let after = |start: &str, end: &str| {
         let (_, rest) = message.split_once(start)?;
@@ -105,32 +187,55 @@ fn taken_port(message: &str) -> Option<&str> {
 }
 
 /// `run`.
+/// `run -d`: started and left to run.
+fn detached(
+    x: &mut Run<'_, '_>,
+    place: &Place,
+    conn: &mut Conn,
+    made: &ContainerView,
+    pulled: bool,
+    engine: &EngineView,
+) -> Outcome {
+    let begun = x.now_ms();
+    let (view, took_ms) =
+        start(x, place, &made.id, engine.vm, engine.wakes_in_ms).map_err(|p| {
+            let others = conn.containers().unwrap_or_default();
+            said(p, made, &others, false, x.inv)
+        })?;
+    let styled = x.mode.color_out && x.mode.columns.is_some();
+    let steps = if styled {
+        steps(&view, pulled, x.now_ms().saturating_sub(begun))
+    } else {
+        Vec::new()
+    };
+    let fronted = super::open::front_door_held(x);
+    // At a terminal, a card says how to reach it; anywhere else, one line says what to type next.
+    let notes = x
+        .mode
+        .columns
+        .filter(|_| x.mode.color_err)
+        .and_then(|width| card::ran_card(&view, fronted, x.inv, width))
+        .unwrap_or_else(|| vec![verbs::ran_detached(&view, x.inv)]);
+    let verbed = Verbed {
+        acted: vec![Acted {
+            view,
+            did: Did::Started,
+            took_ms,
+        }],
+        notes,
+        fronted,
+        refused: Vec::new(),
+    };
+    Ok(Done::ok(Ran { verbed, steps }))
+}
+
 pub(crate) fn run(x: &mut Run<'_, '_>, a: &RunArgs) -> Outcome {
     let place = Place::of(x.io);
     let mut conn = Conn::open(x, &place)?;
     let engine = conn.status()?;
-    let made = create(x, &mut conn, a)?;
+    let (made, pulled) = create(x, &mut conn, a)?;
     if a.detach {
-        let (view, took_ms) = start(x, &place, &made.id, engine.vm, engine.wakes_in_ms)
-            .map_err(|p| said(p, &made.name, false, x.inv))?;
-        let fronted = super::open::front_door_held(x);
-        // At a terminal, a card says how to reach it; anywhere else, one line says what to type next.
-        let notes = x
-            .mode
-            .columns
-            .filter(|_| x.mode.color_err)
-            .and_then(|width| card::ran_card(&view, fronted, x.inv, width))
-            .unwrap_or_else(|| vec![verbs::ran_detached(&view, x.inv)]);
-        return Ok(Done::ok(Verbed {
-            acted: vec![Acted {
-                view,
-                did: Did::Started,
-                took_ms,
-            }],
-            notes,
-            fronted,
-            refused: Vec::new(),
-        }));
+        return detached(x, &place, &mut conn, &made, pulled, &engine);
     }
     let attach = Op::ContainerAttach {
         container: made.id.clone(),
@@ -151,7 +256,8 @@ pub(crate) fn run(x: &mut Run<'_, '_>, a: &RunArgs) -> Outcome {
                 volumes: true,
             });
         }
-        return Err(said(p, &made.name, a.rm, x.inv));
+        let others = conn.containers().unwrap_or_default();
+        return Err(said(p, &made, &others, a.rm, x.inv));
     }
     let how = How {
         tty: a.tty,
@@ -212,16 +318,5 @@ fn ended(x: &mut Run<'_, '_>, place: &Place, made: &ContainerView, tty: bool) ->
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_taken_port_is_read_from_either_wording() {
-        let engine = "failed to set up container networking: driver failed programming external connectivity \
-                      on endpoint web (14ef): failed to bind host port 127.0.0.1:38092/tcp: address already in use";
-        assert_eq!(taken_port(engine), Some("127.0.0.1:38092"));
-        let other = "Bind for 0.0.0.0:80 failed: port is already allocated";
-        assert_eq!(taken_port(other), Some("0.0.0.0:80"));
-        assert_eq!(taken_port("no such image"), None);
-    }
-}
+#[path = "run_tests.rs"]
+mod tests;

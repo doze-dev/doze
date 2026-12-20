@@ -214,7 +214,17 @@ pub(crate) fn problem(d: &Problem, p: Paint) -> String {
             out.push_str(&format!("       {}\n", p.cmd(l)));
         }
     }
-    out
+    if !p.color {
+        return out;
+    }
+    let bar = if d.code.partial() {
+        p.warn("▌")
+    } else {
+        p.fail("▌")
+    };
+    out.lines()
+        .map(|l| format!("{bar} {}\n", l.strip_prefix("  ").unwrap_or(l)))
+        .collect()
 }
 
 /// Prints the outcome as the mode says and gives the exit code. Write errors are ignored: a reader that went away
