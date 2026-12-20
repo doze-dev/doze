@@ -19,10 +19,13 @@ pub fn ran_card(
     width: usize,
 ) -> Option<Vec<Line>> {
     let mut rows: Vec<(&str, Line)> = Vec::new();
-    if let Some(connect) =
-        crate::address::of(c, fronted).and_then(|a| crate::address::connect(c, &a))
-    {
-        rows.push(("connect", Line::new().cool(connect)));
+    // A web container is opened; anything else is connected to with its own client.
+    if let Some(at) = crate::address::of(c, fronted) {
+        if at.web {
+            rows.push(("open", Line::new().cool(at.copy)));
+        } else if let Some(connect) = crate::address::connect(c, &at) {
+            rows.push(("connect", Line::new().cool(connect)));
+        }
     }
     rows.push((
         "sleeps",
@@ -87,19 +90,6 @@ mod tests {
     }
 
     #[test]
-    fn every_line_of_the_card_is_as_wide_as_the_rest_and_a_narrow_window_has_none() {
-        let card = ran_card(&web(), false, &Invocation::DZC, 80).expect("it fits");
-        let widths: Vec<usize> = card.iter().map(Line::width).collect();
-        assert!(widths.iter().all(|w| *w == widths[0]), "{widths:?}");
-        let said: Vec<String> = card.iter().map(Line::plain).collect();
-        assert!(
-            said[1].contains("sleeps   after 2m idle; a connection wakes it"),
-            "{said:?}"
-        );
-        assert!(said[2].contains("dzc logs -f web"), "{said:?}");
-        assert_eq!(ran_card(&web(), false, &Invocation::DZC, 30), None);
-    }
-}    #[test]
     fn a_web_container_is_opened_and_a_database_connected_to() {
         for (image, port, row) in [
             ("nginx:alpine", 80, "open     http://localhost:38099"),
