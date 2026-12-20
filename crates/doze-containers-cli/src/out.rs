@@ -55,7 +55,7 @@ impl Mode {
     }
 
     pub(crate) fn err(&self) -> Paint {
-        Paint::new(self.color_err)
+        Paint::new(self.color_err).fitted(self.columns.filter(|_| self.color_err))
     }
 }
 

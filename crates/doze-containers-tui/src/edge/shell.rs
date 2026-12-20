@@ -10,6 +10,7 @@ use crate::update;
 use doze_containers_client::control::{Answer, ContainerPhase, ContainerView, Exec, Op};
 use doze_containers_client::{Client, StreamTicket};
 use doze_containers_view::logs::crumbs;
+use doze_containers_view::stack::{StackVerb, route};
 use doze_containers_view::{Line, Tone, shell as words, top};
 use ratatui_crossterm::crossterm::terminal;
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
@@ -162,6 +163,9 @@ pub(super) fn open(
     let before = c.last_wake.as_ref().map(|w| w.at_ms);
     if asleep {
         say(model.color, &head.clone().then(words::waking(&c)));
+    }
+    if let Some(ask) = route(&c, StackVerb::On).filter(|_| asleep) {
+        engine.turn(&ask)?;
     }
     let mut client = engine.connect()?;
     let term = std::env::var("TERM").unwrap_or_else(|_| "xterm".into());

@@ -110,3 +110,20 @@ fn a_terminal_that_has_gone_ends_the_reader() {
     assert!(rx.recv_timeout(Duration::from_millis(10)).is_err());
     keys.stop();
 }
+
+#[test]
+fn a_letter_with_ctrl_or_alt_is_not_the_letter() {
+    // Ctrl-X must not stop a container, nor ⌥⌫ ask to remove one.
+    for code in [KeyCode::Char('x'), KeyCode::Char('s'), KeyCode::Backspace] {
+        assert_eq!(key_of(code, KeyModifiers::CONTROL), None, "{code:?}");
+        assert_eq!(key_of(code, KeyModifiers::ALT), None, "{code:?}");
+    }
+    assert_eq!(
+        key_of(KeyCode::Char('X'), KeyModifiers::SHIFT),
+        Some(Key::Char('X'))
+    );
+    assert_eq!(
+        key_of(KeyCode::Char('k'), KeyModifiers::CONTROL),
+        Some(Key::Jump)
+    );
+}

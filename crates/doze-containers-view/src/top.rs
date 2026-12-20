@@ -7,7 +7,7 @@
 
 use crate::format::{bytes, seconds, span};
 use crate::invocation::{Invocation, Os};
-use crate::text::Line;
+use crate::text::{Line, middle};
 use crate::{disk, engine, list, wake};
 use doze_containers_proto::control::{
     ContainerPhase, ContainerStatsView, ContainerView, DiskView, EngineView, VmPhase, WakeView,
@@ -237,7 +237,7 @@ fn key(key: &'static str, does: impl Into<String>) -> Key {
 /// The legend under the table: only the keys that can do something now. With the engine asleep, waking it is
 /// offered in words and nothing that would wake it by accident; with nothing answering (`answering` is false),
 /// trying again; ⏎ on a sleeping container wakes it, by name; on
-/// one that is awake and publishes a port it opens the port. `x` clears the `exited` containers when there are
+/// one that is awake and publishes a port it opens the port. `X` clears the `exited` containers when there are
 /// any and the selected one has nothing to stop.
 #[must_use]
 pub fn legend(
@@ -259,8 +259,9 @@ pub fn legend(
         match c.phase {
             // A sleeper cannot be woken into an engine that could not wake: the key is not offered.
             ContainerPhase::Asleep if vm != Some(VmPhase::Failed) => {
-                keys.push(key("⏎", format!("wake {}", c.name)));
+                keys.push(key("⏎", format!("wake {}", middle(&c.name, NAMED))));
             }
+            ContainerPhase::Exited | ContainerPhase::Created => keys.push(key("⏎", "start")),
             // A web server opens in the browser; anything else says how to connect to it.
             ContainerPhase::Running | ContainerPhase::Dozing => {
                 match crate::address::of(c, fronted) {
@@ -285,9 +286,10 @@ pub fn legend(
             None => {}
         }
     }
-    // `x` clears the exited ones when the selected one has nothing to stop, and only when there is something to clear.
+    // `X` clears the exited ones: offered when the selected one has nothing to stop, and only when there is
+    // something to clear.
     if answering && exited > 0 && !selected.is_some_and(actions::can_stop) {
-        keys.push(key("x", format!("clear {exited} exited")));
+        keys.push(key("X", format!("clear {exited} exited")));
     }
     if matches!(vm, Some(VmPhase::Failed)) || !answering {
         keys.push(key("L", "engine log"));
@@ -307,9 +309,12 @@ pub fn shell_key(c: &ContainerView, vm: Option<VmPhase>) -> Option<String> {
     crate::shell::key(c).filter(|_| !cannot)
 }
 
+/// How long a name may be in a key's words: a longer one would push the other keys off the line.
+const NAMED: usize = 28;
+
 /// The keys a legend gives up, first to last, when the window is too narrow for all of them: the ones a person
 /// finds without being told.
-pub const LEGEND_GIVES_UP: [&str; 4] = ["/", ":", "d", "?"];
+pub const LEGEND_GIVES_UP: [&str; 3] = ["/", ":", "d"];
 
 /// The key that opens and closes the list of a pull's layers, while a pull is on screen.
 #[must_use]

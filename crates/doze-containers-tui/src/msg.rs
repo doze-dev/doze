@@ -24,6 +24,10 @@ pub enum Key {
     Home,
     /// The last row.
     End,
+    /// A window's height up.
+    PageUp,
+    /// A window's height down.
+    PageDown,
     /// Ctrl-C: leaves, as `q` does.
     Interrupt,
     /// `^k`: the action search box.
@@ -35,6 +39,8 @@ pub enum Key {
 pub enum Msg {
     /// A key was pressed.
     Key(Key),
+    /// Text was pasted: typed where something is being typed, ignored anywhere else.
+    Pasted(String),
     /// The window changed size.
     Resize,
     /// Time passed (the edge sends one when [`crate::Model::tick_after_ms`] runs out).

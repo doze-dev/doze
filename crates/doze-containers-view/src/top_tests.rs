@@ -360,6 +360,7 @@ fn the_legend_shows_only_what_is_possible() {
     assert_eq!(
         said(Some(&awake), Some(&all[1])),
         [
+            "⏎ start",
             "l logs",
             "d details",
             "⌫ remove",

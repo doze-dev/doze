@@ -89,8 +89,13 @@ pub struct Model {
     pub arch: String,
     /// The last lines read of the container on the details screen, for why it stopped: its id and the lines.
     pub why: Option<(String, Vec<String>)>,
-    /// The window has room for the panel beside the list: its owner says so, and the selected one's lines are read.
-    pub beside: bool,
+    /// The window's columns and rows, as its owner says them: how far a pane scrolls, and whether there is a panel
+    /// beside the list.
+    pub size: Option<(u16, u16)>,
+    /// Where the selection stood in the list shown.
+    pub(crate) selected_at: usize,
+    /// Secrets are shown on the details screen (`v`).
+    pub(crate) reveal: bool,
     /// What those lines were last read for: the container, its state, its wakes and the ten-second turn.
     pub(crate) tailed: Option<(String, ContainerPhase, u64, u64)>,
     /// The screen the person is on.
@@ -158,7 +163,9 @@ impl Model {
             sort: Sort::default(),
             arch: arch().to_owned(),
             why: None,
-            beside: false,
+            size: None,
+            reveal: false,
+            selected_at: 0,
             tailed: None,
             screen: Screen::default(),
             shelf: Shelf::default(),

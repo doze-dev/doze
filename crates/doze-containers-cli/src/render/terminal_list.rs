@@ -6,7 +6,7 @@ use crate::table::{self, Give};
 use doze_containers_client::control::{ContainerPhase, ContainerView};
 use doze_containers_view::container::{self, GroupKind, HEADER, Memory, Row};
 use doze_containers_view::text::Mark;
-use doze_containers_view::{Line, Look};
+use doze_containers_view::{Line, Look, Tone};
 
 /// A memory bar's cells.
 const BAR: usize = 8;
@@ -53,9 +53,40 @@ fn headline(items: &[ContainerView], p: Paint) -> String {
         }
     }
     if let Some(saving) = doze_containers_view::top::saving(items, &[]) {
-        line = line.dim(format!("   {} given back", saving.figure));
+        let said = line.clone().dim(format!("   {} given back", saving.figure));
+        // Left out of a window it would wrap in.
+        if p.width.is_none_or(|w| said.width() + TITLE <= w) {
+            line = said;
+        }
     }
     format!("  {}{}\n", p.pill("doze containers"), p.line(&line))
+}
+
+/// The columns the pill and the margin before it take.
+const TITLE: usize = 19;
+
+/// The notes under the list in a window `width` wide: a line too long for it goes on under itself, and a command at
+/// its end stands on a line of its own, whole, to be copied.
+pub(crate) fn notes(lines: &[Line], width: usize) -> Vec<Line> {
+    let room = width.saturating_sub(2).max(20);
+    let mut out = Vec::new();
+    for line in lines {
+        if line.width() <= room {
+            out.push(line.clone());
+            continue;
+        }
+        match line.0.split_last() {
+            Some((command, said)) if command.tone == Tone::Cool => {
+                let said = said
+                    .iter()
+                    .fold(Line::new(), |l, s| l.span(s.tone, s.text.clone()));
+                out.extend(said.wrap(room));
+                out.push(Line::of("  ").cool(command.text.clone()));
+            }
+            _ => out.extend(line.wrap(room)),
+        }
+    }
+    out
 }
 
 /// What `c` holds now against the most any one holds: a full track for the largest, an empty one for a sleeper.

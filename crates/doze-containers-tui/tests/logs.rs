@@ -132,7 +132,8 @@ fn board_05_moving_in_a_log() {
     );
     run.keys("g");
     assert_eq!(shown(&run)[0], "line 1");
-    run.keys("Gf");
+    // The end follows again.
+    run.keys("G");
     assert_eq!(
         shown(&run),
         ["line 29", "line 30", "line 31", "line 32", "▏"]

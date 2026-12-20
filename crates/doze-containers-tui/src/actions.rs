@@ -34,18 +34,23 @@ pub(crate) fn address(c: &ContainerView, fronted: bool) -> Option<Address> {
     })
 }
 
-/// `x`: stops the selected container, or with nothing there to stop asks before clearing the exited ones.
+/// `X`: asks before clearing the exited containers that are on screen.
+fn clear(m: &mut Model) {
+    let shown = m.shown();
+    let ids: Vec<String> = m
+        .containers
+        .iter()
+        .filter(|c| c.phase == ContainerPhase::Exited && shown.contains(&c.id))
+        .map(|c| c.id.clone())
+        .collect();
+    if !ids.is_empty() {
+        m.ask = Some(Ask::ClearExited { ids });
+    }
+}
+
+/// `x`: stops the selected container.
 fn stop(m: &mut Model, cmds: &mut Vec<Cmd>) {
     let Some(c) = m.selected().filter(|c| actions::can_stop(c)) else {
-        let ids: Vec<String> = m
-            .containers
-            .iter()
-            .filter(|c| c.phase == ContainerPhase::Exited)
-            .map(|c| c.id.clone())
-            .collect();
-        if !ids.is_empty() {
-            m.ask = Some(Ask::ClearExited { ids });
-        }
         return;
     };
     let (id, stacked) = (c.id.clone(), route(c, StackVerb::Off));
@@ -72,6 +77,7 @@ pub(crate) fn on_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) -> bool {
     let answering = m.link == Link::Up;
     match key {
         Key::Char('x') if answering => stop(m, cmds),
+        Key::Char('X') if answering => clear(m),
         Key::Backspace if answering => remove(m),
         // Sleeping the engine stops what is awake: asked first, while anything is.
         Key::Char('Z') if m.vm() == Some(VmPhase::Awake) => {
@@ -89,6 +95,15 @@ pub(crate) fn on_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) -> bool {
         // Copying wakes nothing: a sleeper's address is the same.
         Key::Char('c') => {
             if let Some(a) = m.selected().and_then(|c| address(c, m.fronted)) {
+                cmds.push(Cmd::Copy(a));
+            }
+        }
+        // The whole command, to paste into a terminal.
+        Key::Char('C') => {
+            if let Some(mut a) = m.selected().and_then(|c| address(c, m.fronted))
+                && let Some(connect) = a.connect.clone()
+            {
+                a.at.copy = connect;
                 cmds.push(Cmd::Copy(a));
             }
         }

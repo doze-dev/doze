@@ -154,12 +154,12 @@ fn board_02_opened_while_the_engine_sleeps() {
     run.keys("w");
     assert_eq!(run.asked.last(), Some(&Cmd::WakeEngine));
     assert!(run.asked.iter().all(Cmd::wakes));
-    // ⏎ on a stopped container does nothing: the legend does not offer it.
+    // ⏎ on a stopped container starts it, as its legend says.
     run.asked.clear();
     run.keys("j\n");
     assert_eq!(
         (run.model.selected.clone(), run.asked.len()),
-        (Some(id("build-tmp")), 0)
+        (Some(id("build-tmp")), 1)
     );
 }
 

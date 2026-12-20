@@ -7,13 +7,16 @@ use crate::draw_panel;
 use crate::model::Model;
 use crate::paint::Ink;
 use crate::screens::{Ask, Screen};
+use doze_containers_client::control::ContainerView;
 use doze_containers_view::logs::crumbs;
 use doze_containers_view::page::About;
+use doze_containers_view::text::middle;
 use doze_containers_view::top::details::{self, Pane};
 use doze_containers_view::top::shelf_view::{self, Table, View};
 use doze_containers_view::top::{self, Key, disk_view};
 use doze_containers_view::{Line, Tone, disk, engine, shelf, wake};
 use ratatui_core::layout::Rect;
+use ratatui_core::text::Span;
 
 /// The rows above a screen's body: where the person is, and what was typed or said.
 const ABOVE: u16 = 2;
@@ -22,6 +25,11 @@ const ABOVE: u16 = 2;
 /// table's filter.
 fn notice(m: &Model, shown: Option<(usize, usize)>, pen: &mut Pen<'_>) {
     let filter = &m.shelf.filter;
+    // What is said takes the row whole: the line under the head may be a long one.
+    let filtering = shown.is_some() && (filter.typing || !filter.text.is_empty());
+    if m.go_to.is_some() || m.refused.is_some() || m.said.is_some() || filtering {
+        pen.put(1, &Line::of(" ".repeat(usize::from(pen.area.width))));
+    }
     let l = if let Some(typed) = &m.go_to {
         shelf_view::go_to(typed)
     } else if let Some((why, _)) = &m.refused {
@@ -46,29 +54,58 @@ fn notice(m: &Model, shown: Option<(usize, usize)>, pen: &mut Pen<'_>) {
 pub(crate) fn foot(m: &Model, keys: &[Key], pen: &mut Pen<'_>) {
     let last = pen.area.height.saturating_sub(1);
     let wakes = m.engine_sleeps();
-    let l = match &m.ask {
+    let asked = match &m.ask {
         Some(Ask::Container { .. } | Ask::ClearExited { .. } | Ask::SleepEngine) => {
-            // The question stands on the row above its keys.
+            // The question stands on the rows above its keys.
             let (asked, keys) = crate::actions::question(m).unwrap_or_default();
-            pen.put(last.saturating_sub(1), &asked);
-            keys
+            vec![asked, keys]
         }
-        Some(Ask::Image { name, .. }) => shelf_view::remove_image(name),
-        Some(Ask::Volume { word, typed, .. }) => shelf_view::remove_volume(word, typed, wakes),
-        Some(Ask::Clean) => disk_view::yes_question(),
-        Some(Ask::CleanVolumes { typed }) => disk_view::typed_question(typed, wakes),
+        Some(Ask::Image { name, .. }) => vec![shelf_view::remove_image(name)],
+        Some(Ask::Volume { word, typed, .. }) => {
+            vec![shelf_view::remove_volume(word, typed, wakes)]
+        }
+        Some(Ask::Clean) => vec![disk_view::yes_question()],
+        Some(Ask::CleanVolumes { typed }) => vec![disk_view::typed_question(typed, wakes)],
         None => {
-            pen.put_keys(last, &keys_line(keys, usize::from(pen.area.width)));
+            let mut keys = keys.to_vec();
+            if crate::draw_home::fits(pen.area) {
+                let search = Key {
+                    key: "^k",
+                    does: "do anything".to_owned(),
+                };
+                let at = keys.iter().position(|k| k.key == "?").unwrap_or(keys.len());
+                keys.insert(at, search);
+            }
+            pen.put_keys(last, &keys_line(&keys, usize::from(pen.area.width)));
             return;
         }
     };
-    pen.put(last, &l);
+    // A question is read whole and what is typed into it stays in sight: it wraps, upwards from the last row.
+    let width = usize::from(pen.area.width);
+    let rows: Vec<Line> = asked.iter().flat_map(|l| l.wrap(width)).collect();
+    let above = u16::try_from(rows.len()).unwrap_or(u16::MAX);
+    let first = pen.area.height.saturating_sub(above);
+    for (y, row) in (first..).zip(&rows) {
+        pen.put(y, &Line::of(" ".repeat(width)));
+        pen.put(y, row);
+    }
 }
 
 /// The sheet of keys (storyboard tui-14), over whatever screen it was opened from.
 pub(crate) fn sheet(m: &Model, pen: &mut Pen<'_>) {
     let width = usize::from(pen.area.width);
-    for (n, line) in top::actions::keys_sheet(&m.inv, width).iter().enumerate() {
+    let mut lines = top::actions::keys_sheet(&m.inv, width);
+    // A short window loses the blank rows first, then says that it could not hold them all.
+    let room = usize::from(pen.area.height.saturating_sub(1));
+    if lines.len() > room {
+        lines.retain(|l| l.width() > 0);
+    }
+    if lines.len() > room {
+        let gone = lines.len() + 1 - room;
+        lines.truncate(room.saturating_sub(1));
+        lines.push(Line::new().dim(format!(" … {gone} more lines: a taller window shows them")));
+    }
+    for (n, line) in lines.iter().enumerate() {
         pen.put(u16::try_from(n).unwrap_or(u16::MAX), line);
     }
     let keys = keys_line(&top::actions::sheet_legend(), usize::from(pen.area.width));
@@ -83,20 +120,38 @@ fn head(m: &Model, steps: &[&str], right: &Line, pen: &mut Pen<'_>) {
     pen.put_right_line(0, left.width(), right);
 }
 
-/// The pen for a screen's body, under its first two rows and above its keys: framed like the home screen's panels
-/// where the window has the room, the whole width where it has not. A body draws from its own row 0.
-fn body<'b>(pen: &'b mut Pen<'_>, title: &str) -> Pen<'b> {
-    let (width, height) = (pen.area.width, pen.area.height);
-    let inside = if crate::draw_home::fits(pen.area) {
+/// Where a screen's body is drawn in a window: inside the frame where there is room for one, else the whole width
+/// from the third row to the row above the keys.
+pub(crate) fn body_area(window: Rect) -> Rect {
+    if crate::draw_home::fits(window) {
         // The row above the keys stays free: a question stands there.
-        let r = Rect::new(1, ABOVE, width - 2, height - ABOVE - 2);
+        Rect::new(2, ABOVE + 1, window.width - 4, window.height - ABOVE - 4)
+    } else {
+        Rect::new(
+            0,
+            ABOVE,
+            window.width,
+            window.height.saturating_sub(ABOVE + 1),
+        )
+    }
+}
+
+/// The pen for a screen's body, framed like the home screen's panels where the window has the room. A body draws
+/// from its own row 0.
+fn body<'b>(pen: &'b mut Pen<'_>, title: &str) -> Pen<'b> {
+    let window = Rect::new(0, 0, pen.area.width, pen.area.height);
+    let inside = body_area(window);
+    if crate::draw_home::fits(window) {
+        let r = Rect::new(
+            inside.x - 1,
+            inside.y - 1,
+            inside.width + 2,
+            inside.height + 2,
+        );
         let edge = pen.paint.ink(Ink::Accent);
         let none = Line::new();
         draw_panel::frame(pen, r, &Line::new().bright(title), &none, &none, edge);
-        Rect::new(r.x + 1, r.y + 1, r.width - 2, r.height - 2)
-    } else {
-        Rect::new(0, ABOVE, width, height.saturating_sub(ABOVE + 1))
-    };
+    }
     let area = Rect::new(
         pen.area.x + inside.x,
         pen.area.y + inside.y,
@@ -113,6 +168,7 @@ fn body<'b>(pen: &'b mut Pen<'_>, title: &str) -> Pen<'b> {
 
 /// A table of the shelf under its titles, the selected row kept in sight.
 fn table(m: &Model, t: &Table, pen: &mut Pen<'_>) {
+    let t = &t.fitted(usize::from(pen.area.width));
     let widths = t.widths();
     let cells = |cells: Vec<Line>| {
         let mut l = Line::of("   ");
@@ -142,6 +198,16 @@ fn table(m: &Model, t: &Table, pen: &mut Pen<'_>) {
     }
 }
 
+/// The keys under a shelf's table; `⏎` while a container uses the selected row.
+fn shelf_keys(m: &Model, any: bool) -> Vec<Key> {
+    let mut keys = shelf_view::legend(any);
+    if crate::screens::user_of(m).is_some() {
+        let does = "its container".to_owned();
+        keys.insert(0, Key { key: "⏎", does });
+    }
+    keys
+}
+
 fn images(m: &Model, pen: &mut Pen<'_>) {
     let lines = m.image_lines();
     let clean_up = m
@@ -154,7 +220,7 @@ fn images(m: &Model, pen: &mut Pen<'_>) {
     notice(m, Some((lines.len(), m.images.len())), pen);
     let t = shelf_view::images(&lines);
     table(m, &t, &mut body(pen, "Images"));
-    foot(m, &shelf_view::legend(!lines.is_empty()), pen);
+    foot(m, &shelf_keys(m, !lines.is_empty()), pen);
 }
 
 fn volumes(m: &Model, pen: &mut Pen<'_>) {
@@ -165,7 +231,7 @@ fn volumes(m: &Model, pen: &mut Pen<'_>) {
     notice(m, Some((lines.len(), m.volumes.len())), pen);
     let t = shelf_view::volumes(&lines, m.reclaimable.as_ref(), m.now_ms);
     table(m, &t, &mut body(pen, "Volumes"));
-    foot(m, &shelf_view::legend(!lines.is_empty()), pen);
+    foot(m, &shelf_keys(m, !lines.is_empty()), pen);
 }
 
 fn disk_screen(m: &Model, pen: &mut Pen<'_>) {
@@ -190,7 +256,7 @@ fn disk_body(m: &Model, pen: &mut Pen<'_>) {
     };
     if let Some(d) = &m.disk {
         for bar in disk_view::bars(d, m.reclaimable.as_ref()) {
-            let line = bar.line();
+            let line = bar.line(usize::from(pen.area.width));
             let said = line.plain();
             let block = |c: char| ('▏'..='▟').contains(&c);
             let from = said.chars().position(block);
@@ -241,21 +307,133 @@ fn engine_body(m: &Model, pen: &mut Pen<'_>) {
     }
 }
 
-/// The rows of a pane that is text: its lines from `down` on, as many as fit.
-fn text_pane(lines: &[String], down: usize, pen: &mut Pen<'_>) {
-    let room = usize::from(pen.area.height.saturating_sub(1));
-    let down = down.min(lines.len().saturating_sub(room));
-    for (n, line) in lines.iter().skip(down).take(room).enumerate() {
-        let y = 1 + u16::try_from(n).unwrap_or(u16::MAX - 1);
-        pen.put(y, &Line::of(format!(" {line}")));
+/// The most columns a long value is folded at, and what leads its further lines.
+const HANGING: &str = "    ";
+
+/// `text` as lines of at most `width` columns, nothing lost: a break in it is shown, and it goes on under itself.
+pub(crate) fn folded(text: &str, width: usize) -> Vec<String> {
+    let shown = text.replace('\n', "↵").replace('\t', "  ");
+    let width = width.max(12);
+    let mut out = Vec::new();
+    let mut line = String::new();
+    let mut used = 0;
+    for c in shown.chars().filter(|c| !c.is_control()) {
+        // Columns, not characters: a wide one takes two.
+        let wide = Span::raw(&*c.encode_utf8(&mut [0; 4])).width();
+        if used + wide > width {
+            out.push(std::mem::take(&mut line));
+            line.push_str(HANGING);
+            used = HANGING.len();
+        }
+        line.push(c);
+        used += wide;
+    }
+    out.push(line);
+    out
+}
+
+/// `c` as Inspect shows it: its secrets masked until `v` asks for them.
+fn shown_env(m: &Model, c: &ContainerView) -> Vec<String> {
+    if c.request.env.is_empty() {
+        return details::env(c);
+    }
+    doze_containers_view::details::details(c, None)
+        .env
+        .into_iter()
+        .map(|e| {
+            let value = if m.reveal { e.value } else { e.masked };
+            format!("{}={value}", e.name)
+        })
+        .collect()
+}
+
+/// Whether `c` was made with anything that is hidden until asked.
+pub(crate) fn has_secrets(c: &ContainerView) -> bool {
+    doze_containers_view::details::details(c, None)
+        .env
+        .iter()
+        .any(doze_containers_view::details::Env::secret)
+}
+
+/// `line` over as many rows as it takes: between words, and inside one only when it is longer than a row.
+fn whole(line: &Line, room: usize) -> Vec<Line> {
+    line.wrap(room)
+        .into_iter()
+        .flat_map(|l| {
+            if l.width() <= room {
+                vec![l]
+            } else {
+                folded(&l.plain(), room).into_iter().map(Line::of).collect()
+            }
+        })
+        .collect()
+}
+
+/// The facts pane: how it stands, why it stopped, and what is said of it.
+fn facts_lines(m: &Model, c: &ContainerView, width: usize) -> Vec<Line> {
+    let d = details_of(m, c);
+    let room = width.saturating_sub(2);
+    let indented = |l: Line| Line::of(" ").then(l);
+    let mut out: Vec<Line> = Line::of(d.sentence)
+        .wrap(room)
+        .into_iter()
+        .map(indented)
+        .collect();
+    out.push(Line::new());
+    // Why it stopped, when it failed: under the sentence, the facts after it.
+    let why = why_lines(m, c);
+    if !why.is_empty() {
+        out.extend(why.into_iter().flat_map(|l| whole(&l, room)).map(indented));
+        out.push(Line::new());
+    }
+    out.extend(fact_lines(d.rows, room).into_iter().map(indented));
+    out
+}
+
+/// Every line of `pane` in `width` columns.
+fn pane_lines(m: &Model, c: &ContainerView, pane: Pane, width: usize) -> Vec<Line> {
+    let text: Vec<String> = match pane {
+        Pane::Facts => return facts_lines(m, c, width),
+        Pane::Env => shown_env(m, c),
+        Pane::Inspect => {
+            let mut c = c.clone();
+            if !c.request.env.is_empty() {
+                c.request.env = shown_env(m, &c);
+            }
+            let json = serde_json::to_string_pretty(&c).unwrap_or_default();
+            json.lines().map(str::to_owned).collect()
+        }
+    };
+    let room = width.saturating_sub(2);
+    text.iter()
+        .flat_map(|l| folded(l, room))
+        .map(|l| Line::of(format!(" {l}")))
+        .collect()
+}
+
+/// The rows a pane's lines have in a body of `rows`: one fewer when they do not fit, for the note of what is left.
+fn pane_rows(lines: usize, rows: u16) -> usize {
+    let room = usize::from(rows.saturating_sub(1));
+    if lines > room {
+        room.saturating_sub(1)
+    } else {
+        room
     }
 }
 
+/// How far down the pane on screen can stand; without a window's size, as far as it is asked.
+pub(crate) fn most_down(m: &Model) -> usize {
+    let (Some((w, h)), Screen::Details { pane, .. }, Some(c)) = (m.size, &m.screen, m.detailed())
+    else {
+        return usize::MAX;
+    };
+    let area = body_area(Rect::new(0, 0, w, h));
+    let lines = pane_lines(m, c, *pane, usize::from(area.width)).len();
+    lines.saturating_sub(pane_rows(lines, area.height))
+}
+
 /// What is said of `c`: the details screen's words, which the home screen's panel says too.
-pub(crate) fn details_of(
-    m: &Model,
-    c: &doze_containers_client::control::ContainerView,
-) -> details::Details {
+pub(crate) fn details_of(m: &Model, c: &ContainerView) -> details::Details {
     let about = About {
         containers: &m.containers,
         engine: m.engine.as_ref(),
@@ -293,9 +471,18 @@ pub(crate) fn fact_lines(rows: Vec<(String, Line)>, room: usize) -> Vec<Line> {
 }
 
 fn details_screen(m: &Model, pane: Pane, down: usize, pen: &mut Pen<'_>) {
-    let Some(c) = m.detailed() else { return };
+    let Some(c) = m.detailed() else {
+        gone(m, pen);
+        return;
+    };
     let d = details_of(m, c);
-    head(m, &[&c.name], &d.state, pen);
+    // A long name gives way, so how it stands is always said.
+    let taken = m.inv.program().chars().count() + d.state.width() + 8;
+    let name = middle(
+        &c.name,
+        usize::from(pen.area.width).saturating_sub(taken).max(12),
+    );
+    head(m, &[&name], &d.state, pen);
     pen.put(1, &Line::new().dim(format!(" {}", d.about)));
     notice(m, None, pen);
     let title = match pane {
@@ -303,52 +490,65 @@ fn details_screen(m: &Model, pane: Pane, down: usize, pen: &mut Pen<'_>) {
         Pane::Env => "Environment",
         Pane::Inspect => "Inspect",
     };
-    pane_body(m, c, pane, down, d, &mut body(pen, title));
-    foot(m, &details::legend(c, m.vm(), pane), pen);
+    pane_body(m, c, pane, down, &mut body(pen, title));
+    let mut keys = details::legend(c, m.vm(), pane);
+    if pane != Pane::Facts && has_secrets(c) {
+        let does = if m.reveal {
+            "hide secrets"
+        } else {
+            "show secrets"
+        };
+        let at = keys.len().saturating_sub(1);
+        keys.insert(
+            at,
+            Key {
+                key: "v",
+                does: does.to_owned(),
+            },
+        );
+    }
+    if m.shown().len() > 1 {
+        let at = keys.len().saturating_sub(1);
+        let does = "other containers".to_owned();
+        keys.insert(at, Key { key: "[ ]", does });
+    }
+    foot(m, &keys, pen);
 }
 
-/// One pane of the details screen.
-fn pane_body(
-    m: &Model,
-    c: &doze_containers_client::control::ContainerView,
-    pane: Pane,
-    down: usize,
-    d: details::Details,
-    pen: &mut Pen<'_>,
-) {
-    match pane {
-        Pane::Facts => {
-            let room = usize::from(pen.area.width).saturating_sub(2);
-            let said = Line::of(d.sentence.clone()).wrap(room);
-            for (n, line) in said.iter().enumerate() {
-                let y = u16::try_from(n).unwrap_or(0);
-                pen.put(y, &Line::of(" ").then(line.clone()));
-            }
-            let under = u16::try_from(said.len()).unwrap_or(1) + 1;
-            // Why it stopped, when it failed: under the sentence, the facts after it.
-            let why = why_lines(m, c);
-            for (n, line) in why.iter().enumerate() {
-                let y = under.saturating_add(u16::try_from(n).unwrap_or(u16::MAX));
-                if y.saturating_add(1) < pen.area.height {
-                    pen.put(y, &Line::of(" ").then(line.clone()));
-                }
-            }
-            let below = u16::try_from(why.len() + usize::from(!why.is_empty())).unwrap_or(0);
-            let mut y = under.saturating_add(below);
-            let room = usize::from(pen.area.width).saturating_sub(2);
-            for line in fact_lines(d.rows, room) {
-                if y.saturating_add(1) < pen.area.height {
-                    pen.put(y, &Line::of(" ").then(line));
-                }
-                y = y.saturating_add(1);
-            }
-        }
-        Pane::Env => text_pane(&details::env(c), down, pen),
-        Pane::Inspect => {
-            let json = serde_json::to_string_pretty(c).unwrap_or_default();
-            let lines: Vec<String> = json.lines().map(str::to_owned).collect();
-            text_pane(&lines, down, pen);
-        }
+/// The details of a container that is no longer there: removed, or made again under another id.
+fn gone(m: &Model, pen: &mut Pen<'_>) {
+    head(m, &["(removed)"], &Line::new(), pen);
+    notice(m, None, pen);
+    pen.put(2, &Line::of(" That container is gone."));
+    let keys = [Key {
+        key: "esc",
+        does: "back".to_owned(),
+    }];
+    foot(m, &keys, pen);
+}
+
+/// One pane of the details screen, from line `down`, saying how much is above and below.
+fn pane_body(m: &Model, c: &ContainerView, pane: Pane, down: usize, pen: &mut Pen<'_>) {
+    let lines = pane_lines(m, c, pane, usize::from(pen.area.width));
+    let rows = pane_rows(lines.len(), pen.area.height);
+    let down = down.min(lines.len().saturating_sub(rows));
+    // The text panes stand off the top by a row.
+    let top = u16::from(pane != Pane::Facts);
+    for (n, line) in lines.iter().skip(down).take(rows).enumerate() {
+        pen.put(top + u16::try_from(n).unwrap_or(u16::MAX - 1), line);
+    }
+    let below = lines.len().saturating_sub(down + rows);
+    if down + below > 0 {
+        let more: Vec<String> = [(down, "above"), (below, "below")]
+            .iter()
+            .filter(|(n, _)| *n > 0)
+            .map(|(n, way)| format!("{n} {way}"))
+            .collect();
+        let note = format!(" … {} · j k scroll", more.join(", "));
+        pen.put(
+            top + u16::try_from(rows).unwrap_or(0),
+            &Line::new().dim(note),
+        );
     }
 }
 
@@ -365,10 +565,7 @@ pub(crate) fn draw(m: &Model, pen: &mut Pen<'_>) {
 }
 
 /// Why the container on the details screen stopped, as lines, when it failed: from the lines read of its log.
-pub(crate) fn why_lines(
-    m: &Model,
-    c: &doze_containers_client::control::ContainerView,
-) -> Vec<Line> {
+pub(crate) fn why_lines(m: &Model, c: &ContainerView) -> Vec<Line> {
     let lines = m
         .why
         .as_ref()

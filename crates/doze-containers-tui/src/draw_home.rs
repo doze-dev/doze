@@ -93,6 +93,44 @@ impl Entry<'_> {
     }
 }
 
+/// A card's second line: its image and its address. The image gives way first, so that an address stays whole.
+fn about_line(image: &str, address: &str, width: usize) -> String {
+    if address == "-" {
+        return middle(image, width);
+    }
+    let left = width.saturating_sub(address.chars().count() + 3);
+    if left >= 8 {
+        format!("{} · {address}", middle(image, left))
+    } else {
+        middle(address, width)
+    }
+}
+
+/// The heading of the group the card at `first` is in, when that heading has scrolled off.
+fn heading_over<'a>(entries: &[Entry<'a>], first: usize) -> Option<&'a str> {
+    if !matches!(entries.get(first), Some(Entry::Row(_))) {
+        return None;
+    }
+    entries.get(..first)?.iter().rev().find_map(|e| match e {
+        Entry::Heading(h) => Some(*h),
+        Entry::Row(_) => None,
+    })
+}
+
+/// A group's heading inside the list.
+fn group(heading: &str, r: Rect, y: u16, pen: &mut Pen<'_>) {
+    let mut style = pen.paint.ink(Ink::Muted);
+    if pen.paint.color {
+        style = style.add_modifier(Modifier::BOLD);
+    }
+    pen.text(
+        r.x + 2,
+        y,
+        &middle(heading, usize::from(r.width - 4)),
+        style,
+    );
+}
+
 fn list_panel(m: &Model, groups: &[Group], r: Rect, pen: &mut Pen<'_>) {
     let entries: Vec<Entry<'_>> = groups
         .iter()
@@ -110,24 +148,23 @@ fn list_panel(m: &Model, groups: &[Group], r: Rect, pen: &mut Pen<'_>) {
         .unwrap_or(0);
     let through: usize = entries.iter().take(at + 1).map(|e| e.lines(gap)).sum();
     let (mut first, mut gone) = (0, 0);
-    while through.saturating_sub(gone + gap) > room && first < at {
+    let pin = |first| usize::from(heading_over(&entries, first).is_some());
+    while through.saturating_sub(gone + gap) + pin(first) > room && first < at {
         gone += entries.get(first).map_or(1, |e| e.lines(gap));
         first += 1;
     }
     let (mut y, mut drawn) = (0, first);
+    if let Some(heading) = heading_over(&entries, first) {
+        group(heading, r, r.y + 1, pen);
+        y = 1;
+    }
     for entry in entries.iter().skip(first) {
         if y + entry.lines(0) > room {
             break;
         }
         let row_y = r.y + 1 + u16::try_from(y).unwrap_or(0);
         match entry {
-            Entry::Heading(h) => {
-                let mut style = pen.paint.ink(Ink::Muted);
-                if pen.paint.color {
-                    style = style.add_modifier(Modifier::BOLD);
-                }
-                pen.text(r.x + 2, row_y, &middle(h, usize::from(r.width - 4)), style);
-            }
+            Entry::Heading(h) => group(h, r, row_y, pen),
             Entry::Row(row) => card(m, row, r, row_y, pen),
         }
         y += entry.lines(gap);
@@ -203,12 +240,7 @@ fn card(m: &Model, row: &TopRow, r: Rect, y: u16, pen: &mut Pen<'_>) {
     }
     let age = row.row.age.clone();
     let about_width = inner.saturating_sub(2 + age.chars().count() + 1);
-    let about = if row.row.address == "-" {
-        row.row.image.clone()
-    } else {
-        format!("{} · {}", row.row.image, row.row.address)
-    };
-    let about = middle(&about, about_width);
+    let about = about_line(&row.row.image, &row.row.address, about_width);
     let pad = about_width.saturating_sub(about.chars().count()) + 1;
     let second = Line::of("  ").dim(format!("{about}{}{age}", " ".repeat(pad)));
     pen.at(r.x + 2, y + 1, r.width - 4, &second);
@@ -224,10 +256,13 @@ fn about_panel(m: &Model, c: &ContainerView, r: Rect, pen: &mut Pen<'_>) {
     }
     let d = crate::draw_screens::details_of(m, c);
     let edge = pen.paint.ink(Ink::Line);
+    // A long name is cut so that how it stands is still said.
+    let room = usize::from(r.width).saturating_sub(d.state.width() + 11);
+    let title = middle(&c.name, room.max(12));
     frame(
         pen,
         r,
-        &Line::new().bright(c.name.clone()),
+        &Line::new().bright(title.clone()),
         &d.state,
         &Line::new(),
         edge,
@@ -243,7 +278,7 @@ fn about_panel(m: &Model, c: &ContainerView, r: Rect, pen: &mut Pen<'_>) {
         y += sweep(m.now_ms, inside, y, pen);
     }
     // How to reach it stands out, as a line to type.
-    let mut rows = d.rows;
+    let mut rows = few_of_each(d.rows);
     if let Some(at) = rows.iter().position(|(k, _)| k == "connect") {
         let (_, line) = rows.remove(at);
         let typed = Line::new().dim("$ ").cool(line.plain());
@@ -266,7 +301,42 @@ fn about_panel(m: &Model, c: &ContainerView, r: Rect, pen: &mut Pen<'_>) {
     if !stopped {
         under.extend(last_lines(m, c));
     }
-    written(under, inside, y, pen);
+    let lines = under.len();
+    let wrote = written(under, inside, y, pen);
+    if usize::from(wrote) < lines {
+        let note = Line::new().dim("d shows the rest");
+        frame(pen, r, &Line::new().bright(title), &d.state, &note, edge);
+    }
+}
+
+/// The facts with no more than two under one key: a container with twelve ports says two and how many more.
+fn few_of_each(rows: Vec<(String, Line)>) -> Vec<(String, Line)> {
+    const SHOWN: usize = 2;
+    let mut out: Vec<(String, Line)> = Vec::new();
+    let mut counts: Vec<(String, usize)> = Vec::new();
+    for (key, value) in rows {
+        let at = counts
+            .iter()
+            .position(|(k, _)| *k == key)
+            .unwrap_or_else(|| {
+                counts.push((key.clone(), 0));
+                counts.len() - 1
+            });
+        let Some((_, n)) = counts.get_mut(at) else {
+            continue;
+        };
+        *n += 1;
+        if *n <= SHOWN {
+            out.push((key, value));
+        }
+    }
+    for (key, n) in counts.into_iter().filter(|(_, n)| *n > SHOWN) {
+        if let Some(at) = out.iter().rposition(|(k, _)| *k == key) {
+            let more = Line::new().dim(format!("and {} more", n - SHOWN));
+            out.insert(at + 1, (String::new(), more));
+        }
+    }
+    out
 }
 
 /// The end of `c`'s kept log, once it is read.

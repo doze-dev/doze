@@ -31,8 +31,10 @@ fn board_07_details() {
  woken          7 times since created
  last woken by  a connection to :5432, in 702 ms
  memory         0 now · 64 MB when it slept
+ image          postgres:17 linux/arm64 · 438 MB
+ health         healthy at last check
 
- l logs  s shell (wakes it)  e env  i full inspect (json)  esc back",
+ l logs  s shell (wakes it)  e env  i full inspect (json)  [ ] other containers  esc back",
     );
     // On a network of its own, other containers reach it by name: the longest key, which ran into its value
     // (audit 2026-12-09: `from containersdb:6379`). The keys' column is as wide as the longest key and a space.
@@ -54,15 +56,18 @@ fn board_07_details() {
  dzc › shop-db-1                                                                      · asleep 2h5m
  postgres:17 · compose project shop, service db · created 1 day ago
 
- POSTGRES_PASSWORD=example
+ POSTGRES_PASSWORD=••••••••
  PGDATA=/var/lib/postgresql/data
 
- l logs  s shell (wakes it)  e facts  i full inspect (json)  esc back",
+ l logs  s shell (wakes it)  e facts  i full inspect (json)  v show secrets  esc back",
     );
     run.keys("i");
     let json = run.text(100, 12);
     assert!(json.contains(" {\n   \"id\": \"shop0db01") && json.contains("\"phase\": \"asleep\""));
-    assert!(json.ends_with(" e env  i facts  esc back\n"), "{json}");
+    assert!(
+        json.ends_with(" e env  i facts  v show secrets  [ ] other containers  esc back\n"),
+        "{json}"
+    );
     // j moves down in it; esc goes back to the facts, then to the table.
     run.keys("jj");
     assert!(
@@ -110,13 +115,13 @@ fn board_08_images_by_colon() {
  dzc › images                                            5 images · 9.8 GB · 1.6 GB used by nothing
 
    IMAGE              BUILT FOR                 OWN      SHARED   PULLED           USED BY
-   nginx              arm64                     192 MB   0        41 minutes ago   build-tmp, happy…
+   nginx              arm64                     192 MB   0        41 minutes ago   build-tmp, happ…
    node:22-alpine     arm64                     61 MB    96 MB    2 days ago       shop-web-1
    postgres:17        arm64                     438 MB   0        2 days ago       shop-db-1
    legacy/billing:4   amd64 · runs translated   1.2 GB   0        9 days ago       nothing
    postgres:16        arm64                     438 MB   0        23 days ago      nothing
 
- ⌫ remove  / filter  : go to  esc back",
+ ⏎ its container  ⌫ remove  / filter  : go to  esc back",
     );
     run.model.color = true;
     let t = run.terminal(100, 10);
@@ -138,7 +143,7 @@ fn board_08_images_by_colon() {
    postgres:17   arm64       438 MB   0        2 days ago    shop-db-1
    postgres:16   arm64       438 MB   0        23 days ago   nothing
 
- ⌫ remove  / filter  : go to  esc back",
+ ⏎ its container  ⌫ remove  / filter  : go to  esc back",
     );
     run.keys("\x1b\x1b");
     assert_eq!(run.model.screen, Screen::Containers);
@@ -208,7 +213,7 @@ fn board_09_volumes() {
    old_pgdata               614 MB   nothing · last used 23 days ago
    shop_pgdata              2.0 GB   shop-db-1
 
- ⌫ remove  / filter  : go to  esc back",
+ ⏎ its container  ⌫ remove  / filter  : go to  esc back",
     );
     run.asked.clear();
     run.keys("G\x7f");
@@ -234,9 +239,13 @@ fn board_09_volumes() {
     assert!(run.asked[0].wakes());
     let mut asleep = opened(asleep());
     asleep.keys(":volumes\n").stock(shelf()).keys("jj\x7f");
-    assert!(asleep.text(120, 9).ends_with(
-        " A volume is data. This cannot be undone. The engine wakes to do it. Type old_pgdata to remove it: ▏\n"
-    ));
+    // Too long for its row, the question takes two, and what is typed into it stays in sight.
+    let asked = asleep.text(120, 9);
+    assert!(
+        asked.contains("This cannot be undone.")
+            && asked.contains("Type old_pgdata to remove it: ▏"),
+        "{asked}"
+    );
     // An unnamed volume's word is its name as shown.
     asleep.keys("\x1bg\x7f");
     assert_eq!(asleep.model.ask, None, "it is mounted: not asked about");
@@ -307,4 +316,20 @@ fn details_say_why_a_container_stopped() {
     ] {
         assert!(after.contains(said), "{said}\n{after}");
     }
+}
+
+#[test]
+fn a_secret_is_shown_only_when_it_is_asked_for() {
+    let mut run = opened(awake());
+    run.keys("jde");
+    assert!(run.text(100, 16).contains("POSTGRES_PASSWORD=••••••••"));
+    run.keys("v");
+    assert!(run.text(100, 16).contains("POSTGRES_PASSWORD=example"));
+    // Hidden again, and hidden in the whole view too.
+    run.keys("vi");
+    let json = run.text(100, 200);
+    assert!(
+        json.contains("POSTGRES_PASSWORD=••••••••") && !json.contains("=example"),
+        "{json}"
+    );
 }

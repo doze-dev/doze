@@ -4,9 +4,9 @@
 use crate::model::{Link, Model};
 use crate::paint::{Ink, Paint};
 use crate::screens::Screen;
-use doze_containers_client::control::VmPhase;
+use doze_containers_client::control::{ContainerPhase, VmPhase};
 use doze_containers_view::text::{Mark, middle};
-use doze_containers_view::top::{self, Column, Group, Key, Shape, TopRow};
+use doze_containers_view::top::{self, Column, Group, Key, Shape, Sort, TopRow};
 use doze_containers_view::{Line, Tone};
 use ratatui_core::buffer::Buffer;
 use ratatui_core::layout::Rect;
@@ -121,7 +121,10 @@ impl Pen<'_> {
     /// Writes `line` on row `y`, cut at the window's edge.
     pub(crate) fn put(&mut self, y: u16, line: &Line) {
         if y < self.area.height {
-            let drawn = self.paint.line(line);
+            // A line too long for the window says that it is.
+            let drawn = self
+                .paint
+                .line(&line.clone().cut(usize::from(self.area.width)));
             self.buf
                 .set_line(self.area.x, self.area.y + y, &drawn, self.area.width);
         }
@@ -287,10 +290,14 @@ fn summary(m: &Model, width: usize) -> Line {
     }
 }
 
-fn titles(shape: &Shape) -> Line {
+fn titles(shape: &Shape, sort: Sort) -> Line {
     let mut text = " ".repeat(top::MARGIN);
     for (column, width) in &shape.columns {
-        text.push_str(&format!("{:<width$}", column.title()));
+        let mut title = column.title().to_owned();
+        if sort != Sort::default() && sort.by == *column {
+            title.push(if sort.reversed { '▴' } else { '▾' });
+        }
+        text.push_str(&format!("{title:<width$}"));
     }
     Line::new().dim(text.trim_end().to_owned())
 }
@@ -324,6 +331,17 @@ enum Entry<'a> {
     Row(&'a TopRow),
 }
 
+/// The heading of the group the row at `first` is in, when that row's heading has scrolled off.
+fn heading_over<'a>(entries: &[Entry<'a>], first: usize) -> Option<&'a str> {
+    if !matches!(entries.get(first), Some(Entry::Row(_))) {
+        return None;
+    }
+    entries.get(..first)?.iter().rev().find_map(|e| match e {
+        Entry::Heading(h) => Some(*h),
+        Entry::Row(_) => None,
+    })
+}
+
 fn table(m: &Model, groups: &[Group], pen: &mut Pen<'_>) {
     if groups.is_empty() {
         // Nothing to say until the engine has been heard.
@@ -335,7 +353,7 @@ fn table(m: &Model, groups: &[Group], pen: &mut Pen<'_>) {
         return;
     }
     let shape = top::shape(groups, usize::from(pen.area.width));
-    pen.put(ABOVE, &titles(&shape));
+    pen.put(ABOVE, &titles(&shape, m.sort));
     let entries: Vec<Entry<'_>> = groups
         .iter()
         .flat_map(|g| {
@@ -349,8 +367,13 @@ fn table(m: &Model, groups: &[Group], pen: &mut Pen<'_>) {
         .position(|e| matches!(e, Entry::Row(r) if Some(&r.id) == m.selected.as_ref()))
         .unwrap_or(0);
     let first = (at + 1).saturating_sub(room);
+    let pinned = heading_over(&entries, first).filter(|_| at > first);
     for (n, entry) in entries.iter().skip(first).take(room).enumerate() {
         let y = ABOVE + 1 + u16::try_from(n).unwrap_or(u16::MAX - ABOVE - 1);
+        let entry = match pinned {
+            Some(heading) if n == 0 => &Entry::Heading(heading),
+            _ => entry,
+        };
         match entry {
             Entry::Heading(h) => pen.put(y, &Line::new().dim(format!(" {h}"))),
             Entry::Row(r) if Some(&r.id) == m.selected.as_ref() => {
@@ -360,7 +383,7 @@ fn table(m: &Model, groups: &[Group], pen: &mut Pen<'_>) {
         }
     }
     let rows = |e: &[Entry<'_>]| e.iter().filter(|e| matches!(e, Entry::Row(_))).count();
-    let above = rows(entries.get(..first).unwrap_or_default());
+    let above = rows(entries.get(..first).unwrap_or_default()) + usize::from(pinned.is_some());
     let below = rows(entries.get(first + room..).unwrap_or_default());
     let said: Vec<String> = [(above, "↑"), (below, "↓")]
         .iter()
@@ -390,16 +413,28 @@ pub(crate) fn keys_line(keys: &[Key], width: usize) -> Line {
         }
         shown.retain(|k| k.key != gone);
     }
-    // Still too wide: the keys before the last go from the end, so the way out is never cut.
+    // Still too wide: the keys before the last go from the end, so the way out is never cut, and `?`, which shows
+    // every key, goes only when there is nothing else to give.
     while line(&shown).width() > width + 1 && shown.len() > 1 {
-        let at = shown.len().saturating_sub(2);
+        let before = shown.len() - 1;
+        let at = shown
+            .iter()
+            .take(before)
+            .rposition(|k| k.key != "?")
+            .unwrap_or(before - 1);
         shown.remove(at);
     }
     line(&shown)
 }
 
 fn legend(m: &Model, pen: &mut Pen<'_>) {
-    let exited = top::actions::exited(&m.containers).len();
+    // What `X` would clear: the exited ones on screen.
+    let shown = m.shown();
+    let exited = m
+        .containers
+        .iter()
+        .filter(|c| c.phase == ContainerPhase::Exited && shown.contains(&c.id))
+        .count();
     let answering = m.link == Link::Up;
     let mut keys = top::legend(
         m.engine.as_ref(),
@@ -411,14 +446,6 @@ fn legend(m: &Model, pen: &mut Pen<'_>) {
     if m.pulling().is_some() {
         keys.insert(keys.len().saturating_sub(1), top::pull_key(m.pull_open));
     }
-    if crate::draw_home::fits(pen.area) {
-        let search = Key {
-            key: "^k",
-            does: "do anything".to_owned(),
-        };
-        let at = keys.iter().position(|k| k.key == "?").unwrap_or(keys.len());
-        keys.insert(at, search);
-    }
     crate::draw_screens::foot(m, &keys, pen);
 }
 
@@ -428,6 +455,65 @@ fn layers(pull: &doze_containers_view::pull::Pull, pen: &mut Pen<'_>) {
     for (n, layer) in pull.layers().iter().take(room).enumerate() {
         let y = ABOVE + u16::try_from(n).unwrap_or(u16::MAX - ABOVE);
         pen.put(y, &top::pull_layer(layer));
+    }
+}
+
+/// What was refused, or why nothing answers, when its row cannot hold it: all of it, in a box above the keys.
+fn whole_refusal(m: &Model, pen: &mut Pen<'_>) {
+    const MOST: usize = 6;
+    let (width, height) = (pen.area.width, pen.area.height);
+    // Not for a lost engine: that stays on screen, and the box would stand over the list for as long.
+    let (Link::Up, Some((why, _))) = (&m.link, &m.refused) else {
+        return;
+    };
+    // The row says it after one blank.
+    if why.chars().count() < usize::from(width) || width < 40 || height < 12 {
+        return;
+    }
+    let room = usize::from(width - 6);
+    let lines: Vec<String> = Line::of(why.clone())
+        .wrap(room)
+        .iter()
+        .flat_map(|l| crate::draw_screens::folded(l.plain().trim_end(), room))
+        .collect();
+    let shown = lines.len().min(MOST);
+    let tall = u16::try_from(shown).unwrap_or(1) + 2;
+    let r = Rect::new(1, height.saturating_sub(tall + 2), width - 2, tall);
+    for y in r.y..r.y + r.height {
+        pen.text(r.x, y, &" ".repeat(usize::from(r.width)), Style::reset());
+    }
+    let edge = pen.paint.ink(Ink::Fail);
+    let title = Line::new().span(Tone::Bad, "In full");
+    let none = Line::new();
+    crate::draw_panel::frame(pen, r, &title, &none, &none, edge);
+    for (n, line) in lines.into_iter().take(shown).enumerate() {
+        let y = r.y + 1 + u16::try_from(n).unwrap_or(0);
+        pen.at(r.x + 2, y, r.width - 4, &Line::of(line));
+    }
+}
+
+/// The view on screen, without what may stand over it.
+fn main_view(m: &Model, pen: &mut Pen<'_>) {
+    if let Some(logs) = &m.logs {
+        crate::draw_logs::draw(m, logs, pen);
+        return;
+    }
+    if m.screen != Screen::Containers {
+        crate::draw_screens::draw(m, pen);
+        return;
+    }
+    let groups = m.groups();
+    header(m, pen);
+    second(m, &groups, pen);
+    if pen.area.height > ABOVE + 2 {
+        match m.pulling().filter(|_| m.pull_open) {
+            Some(p) => layers(&p.pull, pen),
+            None if crate::draw_home::fits(pen.area) && !groups.is_empty() => {
+                crate::draw_home::draw(m, &groups, pen);
+            }
+            None => table(m, &groups, pen),
+        }
+        legend(m, pen);
     }
 }
 
@@ -443,28 +529,9 @@ pub fn view(m: &Model, frame: &mut Frame<'_>) {
         crate::draw_screens::sheet(m, &mut pen);
         return;
     }
-    if let Some(logs) = &m.logs {
-        crate::draw_logs::draw(m, logs, &mut pen);
-        return;
-    }
-    if m.screen != Screen::Containers {
-        crate::draw_screens::draw(m, &mut pen);
-        return;
-    }
-    let groups = m.groups();
-    header(m, &mut pen);
-    second(m, &groups, &mut pen);
-    if area.height > ABOVE + 2 {
-        match m.pulling().filter(|_| m.pull_open) {
-            Some(p) => layers(&p.pull, &mut pen),
-            None if crate::draw_home::fits(area) && !groups.is_empty() => {
-                crate::draw_home::draw(m, &groups, &mut pen);
-            }
-            None => table(m, &groups, &mut pen),
-        }
-        legend(m, &mut pen);
-        if let Some(open) = &m.palette {
-            crate::draw_palette::draw(m, open, &mut pen);
-        }
+    main_view(m, &mut pen);
+    whole_refusal(m, &mut pen);
+    if let Some(open) = &m.palette {
+        crate::draw_palette::draw(m, open, &mut pen);
     }
 }

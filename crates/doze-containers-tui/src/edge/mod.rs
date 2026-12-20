@@ -17,9 +17,9 @@ use crate::msg::{Cmd, Msg};
 use crate::{update, view};
 use doze_containers_view::stack::Routed;
 use doze_containers_view::{Invocation, Os};
-use ratatui_core::layout::Rect;
 use ratatui_core::terminal::Terminal;
 use ratatui_crossterm::CrosstermBackend;
+use ratatui_crossterm::crossterm::event::{DisableBracketedPaste, EnableBracketedPaste};
 use ratatui_crossterm::crossterm::terminal::{
     Clear, ClearType, EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
 };
@@ -76,23 +76,26 @@ impl Screen {
     fn enter() -> io::Result<Screen> {
         enable_raw_mode()?;
         let screen = Screen;
-        execute!(io::stdout(), EnterAlternateScreen, cursor::Hide)?;
+        execute!(
+            io::stdout(),
+            EnterAlternateScreen,
+            EnableBracketedPaste,
+            cursor::Hide
+        )?;
         Ok(screen)
     }
 }
 
 impl Drop for Screen {
     fn drop(&mut self) {
-        let _ = execute!(io::stdout(), cursor::Show, LeaveAlternateScreen);
+        let _ = execute!(
+            io::stdout(),
+            DisableBracketedPaste,
+            cursor::Show,
+            LeaveAlternateScreen
+        );
         let _ = disable_raw_mode();
     }
-}
-
-/// Whether the window has room for the panel beside the list.
-fn room_beside(terminal: &Terminal<CrosstermBackend<io::Stdout>>) -> bool {
-    terminal
-        .size()
-        .is_ok_and(|s| crate::draw_home::fits(Rect::new(0, 0, s.width, s.height)))
 }
 
 /// Runs the live view on this terminal until the person leaves it (`q`, Ctrl-C).
@@ -117,7 +120,7 @@ pub fn run(o: &Options) -> io::Result<()> {
             }
             drawn = Some(model.clone());
         }
-        model.beside = room_beside(&terminal);
+        model.size = terminal.size().ok().map(|s| (s.width, s.height));
         let wait = Duration::from_millis(model.tick_after_ms());
         let mut next = match rx.recv_timeout(wait) {
             Ok(msg) => Some(msg),
@@ -137,28 +140,13 @@ pub fn run(o: &Options) -> io::Result<()> {
                     engine.ask(cmd);
                     continue;
                 };
-                // The terminal goes to the shell: the key reader stops, the view leaves its screen (the terminal
-                // stays raw), and both come back when the shell ends.
                 if let Some(k) = keys.take() {
                     k.stop();
                 }
-                let _ = execute!(io::stdout(), cursor::Show, LeaveAlternateScreen);
-                if let Err(why) = shell::open(&engine, &mut model, &rx, &id) {
-                    let (after, _) = update(model, Msg::Refused(why), now_ms());
-                    model = after;
-                }
-                // Cleared here, and a new terminal draws every cell: `Terminal::clear` first asks the terminal
-                // where its cursor is, and on one that does not answer it gave up before clearing, leaving the
-                // shell's lines under the view.
-                let _ = execute!(
-                    io::stdout(),
-                    EnterAlternateScreen,
-                    Clear(ClearType::All),
-                    cursor::Hide
-                );
-                if let Ok(fresh) = Terminal::new(CrosstermBackend::new(io::stdout())) {
-                    terminal = fresh;
-                }
+                terminal = match hand_over(&engine, &mut model, &rx, &id) {
+                    Some(fresh) => fresh,
+                    None => terminal,
+                };
                 keys = match read() {
                     Ok(k) => Some(k),
                     Err(e) => break 'view Err(e),
@@ -176,6 +164,35 @@ pub fn run(o: &Options) -> io::Result<()> {
     }
     drop(screen);
     result.map_err(io::Error::other)
+}
+
+/// Hands the terminal to a shell in container `id` (the key reader has stopped): the view leaves its screen (the
+/// terminal stays raw) and comes back when the shell ends, on a new terminal that draws every cell.
+/// `Terminal::clear` would first ask the terminal where its cursor is, and on one that does not answer it gave up
+/// before clearing, leaving the shell's lines under the view.
+fn hand_over(
+    engine: &engine::Engine,
+    model: &mut Model,
+    rx: &mpsc::Receiver<Msg>,
+    id: &str,
+) -> Option<Terminal<CrosstermBackend<io::Stdout>>> {
+    let _ = execute!(
+        io::stdout(),
+        DisableBracketedPaste,
+        cursor::Show,
+        LeaveAlternateScreen
+    );
+    if let Err(why) = shell::open(engine, model, rx, id) {
+        *model = update(model.clone(), Msg::Refused(why), now_ms()).0;
+    }
+    let _ = execute!(
+        io::stdout(),
+        EnterAlternateScreen,
+        EnableBracketedPaste,
+        Clear(ClearType::All),
+        cursor::Hide
+    );
+    Terminal::new(CrosstermBackend::new(io::stdout())).ok()
 }
 
 /// Copies `a`'s address to the terminal's clipboard here, where the terminal is written, and says so.

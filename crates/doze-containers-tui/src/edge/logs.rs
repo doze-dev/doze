@@ -9,7 +9,7 @@ use doze_containers_client::control::{Answer, Op};
 use doze_containers_view::logs as words;
 use doze_containers_view::top::actions;
 use std::fs::File;
-use std::io::{ErrorKind, Read as _, Seek as _, SeekFrom};
+use std::io::{ErrorKind, Read as _, Seek as _, SeekFrom, Write as _};
 use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
@@ -185,12 +185,36 @@ fn tail(reach: &Reach, id: &str, framed: bool) -> Result<Vec<String>, String> {
     Ok(out)
 }
 
-/// Writes `lines` to `file` in the folder the program was started in; what to say of it.
+/// Writes `lines` to `file` in the folder the program was started in, or beside it under a number when it is
+/// there already; what to say of it.
 pub(super) fn save(file: &str, lines: &[String]) -> Msg {
     let mut text = lines.join("\n");
     text.push('\n');
-    match std::fs::write(file, text) {
-        Ok(()) => Msg::Said(words::saved(lines.len(), file)),
-        Err(e) => Msg::Refused(format!("{file} could not be written: {e}")),
+    let (stem, end) = file.rsplit_once('.').unwrap_or((file, "log"));
+    for n in 1..1000 {
+        let name = if n == 1 {
+            file.to_owned()
+        } else {
+            format!("{stem}-{n}.{end}")
+        };
+        match write_new(&name, &text) {
+            Ok(()) => return Msg::Said(words::saved(lines.len(), &name)),
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
+            Err(e) => return Msg::Refused(format!("{name} could not be written: {e}")),
+        }
     }
+    Msg::Refused(format!(
+        "{file} is there already, as are its numbered copies"
+    ))
 }
+
+/// Writes a file that is not there yet.
+fn write_new(name: &str, text: &str) -> std::io::Result<()> {
+    let mut open = std::fs::OpenOptions::new();
+    let mut file = open.write(true).create_new(true).open(name)?;
+    file.write_all(text.as_bytes())
+}
+
+#[cfg(test)]
+#[path = "logs_tests.rs"]
+mod tests;

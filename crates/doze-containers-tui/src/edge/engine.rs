@@ -190,7 +190,25 @@ fn work(reach: &Reach, asked: &mpsc::Receiver<Cmd>) {
     }
 }
 
+/// Asks a stack's daemon what a key asked of one of its containers. Turning one on wakes it too; a sleep is left
+/// as a sleep.
+fn turn(stacks: &Stacks, ask: &Routed) -> Result<(), String> {
+    (stacks.0)(ask)?;
+    if ask.verb != StackVerb::On {
+        return Ok(());
+    }
+    let wake = Routed {
+        verb: StackVerb::Wake,
+        ..ask.clone()
+    };
+    (stacks.0)(&wake)
+}
+
 impl Reach {
+    pub(super) fn turn(&self, ask: &Routed) -> Result<(), String> {
+        turn(&self.stacks, ask)
+    }
+
     /// What is a stack's to do is asked of its daemon. Whether `cmd` was such a thing.
     fn ask_stack(&self, cmd: &Cmd) -> bool {
         let done = match cmd {
@@ -199,13 +217,7 @@ impl Reach {
                 let _ = self.tx.send(Msg::StopAnswered { id: id.clone() });
                 done
             }
-            Cmd::TurnOn { ask } => {
-                let wake = Routed {
-                    verb: StackVerb::Wake,
-                    ..ask.clone()
-                };
-                (self.stacks.0)(ask).and_then(|()| (self.stacks.0)(&wake))
-            }
+            Cmd::TurnOn { ask } => self.turn(ask),
             _ => return false,
         };
         if let Err(why) = done {
@@ -286,7 +298,15 @@ impl Engine {
     }
 
     /// Hands the model's request to the worker.
+    pub(super) fn turn(&self, ask: &Routed) -> Result<(), String> {
+        self.reach.turn(ask)
+    }
+
     pub(super) fn ask(&self, cmd: Cmd) {
         let _ = self.asks.send(cmd);
     }
 }
+
+#[cfg(test)]
+#[path = "engine_tests.rs"]
+mod tests;

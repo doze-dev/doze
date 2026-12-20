@@ -4,6 +4,7 @@
 
 use crate::model::{Filter, Model};
 use crate::msg::{Cmd, Key};
+use crate::update::PAGE;
 use doze_containers_client::control::{ContainerView, DiskReclaimView, VmPhase};
 
 use doze_containers_view::shelf::{self, ImageLine, VolumeLine};
@@ -41,6 +42,8 @@ pub enum Screen {
 pub struct Shelf {
     /// The selected row of the table on screen.
     pub row: usize,
+    /// What that row holds, so it stays selected when others come and go; `None` once a key moves.
+    pub(crate) on: Option<String>,
     /// The table's filter.
     pub filter: Filter,
     /// The disk screen's clean-up takes volumes too (`v`).
@@ -163,6 +166,7 @@ pub(crate) fn go(m: &mut Model, view: View) {
         View::Engine => Screen::Engine,
     };
     m.shelf.row = 0;
+    m.shelf.on = None;
     m.shelf.filter = Filter::default();
 }
 
@@ -179,8 +183,13 @@ pub(crate) fn on_go_to(m: &mut Model, key: Key) {
         Key::Enter => {
             let view = View::typed(typed);
             m.go_to = None;
-            if let Some(view) = view {
-                go(m, view);
+            match view {
+                Some(view) => go(m, view),
+                None => {
+                    let why =
+                        "there is no view of that name: containers, images, volumes, disk, engine";
+                    m.refused = Some((why.to_owned(), m.now_ms));
+                }
             }
         }
         Key::Esc => m.go_to = None,
@@ -297,12 +306,25 @@ fn on_details(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
         return;
     };
     let vm = m.vm();
+    if key == Key::Char('v') {
+        // Only where values are on screen.
+        if matches!(m.screen, Screen::Details { pane, .. } if pane != Pane::Facts) {
+            m.reveal = !m.reveal;
+        }
+        return;
+    }
+    let most = crate::draw_screens::most_down(m);
     let Screen::Details { pane, down, .. } = &mut m.screen else {
         return;
     };
     let flip = |pane: &mut Pane, to: Pane| *pane = if *pane == to { Pane::Facts } else { to };
     match key {
-        Key::Esc if *pane != Pane::Facts => *pane = Pane::Facts,
+        Key::Esc if *pane != Pane::Facts => {
+            *pane = Pane::Facts;
+            *down = 0;
+        }
+        Key::PageUp => *down = (*down).min(most).saturating_sub(PAGE.unsigned_abs()),
+        Key::PageDown => *down = down.saturating_add(PAGE.unsigned_abs()).min(most),
         Key::Esc => m.screen = Screen::Containers,
         Key::Char('e') => {
             flip(pane, Pane::Env);
@@ -312,9 +334,10 @@ fn on_details(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
             flip(pane, Pane::Inspect);
             *down = 0;
         }
-        Key::Down | Key::Char('j') => *down = down.saturating_add(1),
-        Key::Up | Key::Char('k') => *down = down.saturating_sub(1),
+        Key::Down | Key::Char('j') => *down = down.saturating_add(1).min(most),
+        Key::Up | Key::Char('k') => *down = (*down).min(most).saturating_sub(1),
         Key::Home | Key::Char('g') => *down = 0,
+        Key::End | Key::Char('G') => *down = most,
         Key::Char('l') => {
             cmds.push(crate::logs::read(m, &c.id));
             m.logs = Some(crate::logs::Logs::new(&c.id));
@@ -345,15 +368,61 @@ fn on_disk(m: &mut Model, key: Key) {
     }
 }
 
+/// The container the selected image or volume is used by, when one of the list's is.
+pub(crate) fn user_of(m: &Model) -> Option<String> {
+    let row = m.shelf.row;
+    let users = match m.screen {
+        Screen::Images => m.image_lines().into_iter().nth(row).map(|i| i.used_by),
+        Screen::Volumes => m.volume_lines().into_iter().nth(row).map(|v| v.used_by),
+        _ => None,
+    }?;
+    users.iter().find_map(|said| {
+        // A stack's is said with its stack (`search · market`).
+        let name = said.split(" · ").next().unwrap_or(said);
+        let found = m.containers.iter().find(|c| c.name == name);
+        found.map(|c| c.id.clone())
+    })
+}
+
+/// ⏎ on an image or a volume: the details of a container that uses it.
+fn open_user(m: &mut Model, cmds: &mut Vec<Cmd>) {
+    let Some(id) = user_of(m) else { return };
+    m.selected = Some(id.clone());
+    m.reveal = false;
+    m.screen = Screen::Details {
+        id,
+        pane: Pane::Facts,
+        down: 0,
+    };
+    crate::logs::why(m, cmds);
+}
+
+/// What each row of the shelf table on screen holds; none off those screens.
+pub(crate) fn shelf_names(m: &Model) -> Vec<String> {
+    match m.screen {
+        Screen::Images => m.image_lines().into_iter().map(|i| i.name).collect(),
+        Screen::Volumes => m.volume_lines().into_iter().map(|v| v.full).collect(),
+        _ => Vec::new(),
+    }
+}
+
 fn on_table(m: &mut Model, key: Key) {
     let last = m.rows_shown().saturating_sub(1);
     if m.shelf.filter.typing {
-        crate::update::typing(&mut m.shelf.filter, key);
-        m.shelf.row = 0;
+        match key {
+            Key::Up => m.shelf.row = m.shelf.row.saturating_sub(1),
+            Key::Down => m.shelf.row = (m.shelf.row + 1).min(last),
+            _ => {
+                crate::update::typing(&mut m.shelf.filter, key);
+                m.shelf.row = 0;
+            }
+        }
         return;
     }
     match key {
         Key::Char('/') => m.shelf.filter.typing = true,
+        Key::PageUp => m.shelf.row = m.shelf.row.saturating_sub(PAGE.unsigned_abs()),
+        Key::PageDown => m.shelf.row = (m.shelf.row + PAGE.unsigned_abs()).min(last),
         Key::Down | Key::Char('j') => m.shelf.row = (m.shelf.row + 1).min(last),
         Key::Up | Key::Char('k') => m.shelf.row = m.shelf.row.saturating_sub(1),
         Key::Home | Key::Char('g') => m.shelf.row = 0,
@@ -379,6 +448,14 @@ pub(crate) fn on_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
             m.sheet = true;
             return;
         }
+        Key::Char('w') if !filtering && m.vm() == Some(VmPhase::Asleep) => {
+            cmds.push(Cmd::WakeEngine);
+            return;
+        }
+        Key::Char('Z' | 'L') if !filtering => {
+            crate::actions::on_key(m, key, cmds);
+            return;
+        }
         _ => {}
     }
     match m.screen {
@@ -391,8 +468,16 @@ pub(crate) fn on_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
                 } else {
                     m.shelf.filter = Filter::default();
                 }
+            } else if key == Key::Enter && !filtering {
+                open_user(m, cmds);
             } else {
+                let was = m.shelf.row;
                 on_table(m, key);
+                if m.shelf.filter.typing || !m.shelf.filter.text.is_empty() {
+                    m.shelf.on = None;
+                } else if m.shelf.row != was {
+                    m.shelf.on = shelf_names(m).into_iter().nth(m.shelf.row);
+                }
             }
         }
         Screen::Disk | Screen::Engine => {

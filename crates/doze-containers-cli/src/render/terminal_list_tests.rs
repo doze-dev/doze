@@ -55,3 +55,23 @@ fn containers_run_by_hand_alone_have_no_heading() {
     );
     assert!(!said.contains("on their own"), "{said}");
 }
+
+#[test]
+fn a_narrow_window_wraps_nothing_in_the_middle_of_a_word() {
+    let items = [
+        one("db", "asleep", 4 << 20, Some("shop")),
+        one("web", "running", 2 << 20, Some("shop")),
+    ];
+    let said = draw(&items, 2, false, Paint::new(false).fitted(Some(46)));
+    assert!(!said.contains("given back"), "{said}");
+    assert!(said.lines().all(|l| l.chars().count() <= 46), "{said}");
+    // A command keeps a line of its own, whole.
+    let line = Line::of("6 stopped containers not shown (5 failed): ").cool("doze containers -a");
+    let lines: Vec<String> = notes(&[line], 40).iter().map(Line::plain).collect();
+    assert_eq!(
+        lines.last().map(String::as_str),
+        Some("  doze containers -a"),
+        "{lines:?}"
+    );
+    assert!(lines.iter().all(|l| l.chars().count() <= 38), "{lines:?}");
+}

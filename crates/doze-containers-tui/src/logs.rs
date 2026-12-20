@@ -6,6 +6,7 @@ use crate::msg::{Cmd, Key};
 use crate::screens::Screen;
 use doze_containers_client::control::ContainerPhase;
 use doze_containers_view::logs as words;
+use ratatui_core::layout::Rect;
 use std::collections::VecDeque;
 
 /// The id the engine's own log is read under: no container has it.
@@ -71,7 +72,11 @@ impl Logs {
 
     /// New lines from the stream. While the person reads further up, the window stays on what they read.
     pub fn add(&mut self, lines: Vec<String>) {
-        let added = lines.len();
+        let want = self.search.text.to_lowercase();
+        let added = lines
+            .iter()
+            .filter(|l| want.is_empty() || self.text(l).to_lowercase().contains(&want))
+            .count();
         self.lines.extend(lines);
         while self.lines.len() > words::KEPT {
             self.lines.pop_front();
@@ -81,12 +86,17 @@ impl Logs {
         }
     }
 
-    fn scroll(&mut self, by: isize) {
-        let top = self.found().len().saturating_sub(1);
+    /// Moves `by` lines up, in a window of `room`: no further than the first line at its top, and back at the end it
+    /// follows again.
+    fn scroll(&mut self, by: isize, room: usize) {
+        // Wrapped lines take more rows than one, so the first may stand anywhere in the window.
+        let window = if self.wrapped { 1 } else { room.max(1) };
+        let top = self.found().len().saturating_sub(window);
         self.up = self.up.saturating_add_signed(by).min(top);
-        self.following = self.up == 0 && self.following;
-        if by > 0 {
+        if by > 0 && self.up > 0 {
             self.following = false;
+        } else if by < 0 && self.up == 0 {
+            self.following = true;
         }
     }
 }
@@ -121,7 +131,10 @@ pub(crate) fn why(m: &mut Model, cmds: &mut Vec<Cmd>) {
 /// The selected container's last lines, for the panel beside the list: read when the selection, its state or its
 /// wakes change, and every ten seconds while it runs. Reading wakes nothing.
 pub(crate) fn beside(m: &mut Model, cmds: &mut Vec<Cmd>) {
-    if !m.beside || m.screen != Screen::Containers || m.logs.is_some() {
+    let beside = m
+        .size
+        .is_some_and(|(w, h)| crate::draw_home::fits(Rect::new(0, 0, w, h)));
+    if !beside || m.screen != Screen::Containers || m.logs.is_some() {
         return;
     }
     let Some(c) = m.selected() else { return };
@@ -142,6 +155,10 @@ pub(crate) fn beside(m: &mut Model, cmds: &mut Vec<Cmd>) {
 
 /// A key on the log screen.
 pub(crate) fn on_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
+    let room = m
+        .size
+        .map_or(1, |(_, h)| usize::from(h.saturating_sub(2)).max(1));
+    let page = isize::try_from(room).unwrap_or(1);
     let Some(logs) = &mut m.logs else { return };
     logs.said = None;
     if logs.search.typing {
@@ -159,7 +176,10 @@ pub(crate) fn on_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
     }
     match key {
         Key::Char('q') => m.quit = true,
-        Key::Esc if !logs.search.text.is_empty() => logs.search = Filter::default(),
+        Key::Esc if !logs.search.text.is_empty() => {
+            logs.search = Filter::default();
+            logs.up = 0;
+        }
         Key::Esc => {
             m.logs = None;
             cmds.push(Cmd::LogsStop);
@@ -184,12 +204,15 @@ pub(crate) fn on_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
                 lines: logs.lines.iter().cloned().collect(),
             });
         }
-        Key::Char('g') | Key::Home => logs.scroll(isize::MAX),
+        Key::Char('g') | Key::Home => logs.scroll(isize::MAX, room),
         Key::Char('G') | Key::End => {
             logs.up = 0;
+            logs.following = true;
         }
-        Key::Up | Key::Char('k') => logs.scroll(1),
-        Key::Down | Key::Char('j') => logs.scroll(-1),
+        Key::Up | Key::Char('k') => logs.scroll(1, room),
+        Key::Down | Key::Char('j') => logs.scroll(-1, room),
+        Key::PageUp => logs.scroll(page, room),
+        Key::PageDown => logs.scroll(-page, room),
         _ => {}
     }
 }

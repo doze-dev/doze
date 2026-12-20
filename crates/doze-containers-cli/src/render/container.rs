@@ -132,7 +132,11 @@ impl Render for Listing {
         let lines = container::under(&self.items, &under);
         // The headline has said the counts already.
         let said = usize::from(self.styled && !self.items.is_empty());
-        p.block(lines.get(said..).unwrap_or_default())
+        let lines = lines.get(said..).unwrap_or_default();
+        match p.width.filter(|_| self.styled) {
+            Some(width) => p.block(&terminal_list::notes(lines, width)),
+            None => p.block(lines),
+        }
     }
 
     fn doc(&self) -> Value {

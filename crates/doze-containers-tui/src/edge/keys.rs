@@ -55,6 +55,7 @@ impl Source for Tty {
                 Event::Key(k) if k.kind != KeyEventKind::Release => {
                     key_of(k.code, k.modifiers).map(Msg::Key)
                 }
+                Event::Paste(text) => Some(Msg::Pasted(text)),
                 Event::Resize(..) => Some(Msg::Resize),
                 _ => None,
             };
@@ -141,8 +142,9 @@ fn key_of(code: KeyCode, mods: KeyModifiers) -> Option<Key> {
     Some(match code {
         KeyCode::Char('c') if mods.contains(KeyModifiers::CONTROL) => Key::Interrupt,
         KeyCode::Char('k') if mods.contains(KeyModifiers::CONTROL) => Key::Jump,
-        // Alt with a key is no key of this view (and never a letter typed into the filter).
-        KeyCode::Char(_) if mods.contains(KeyModifiers::ALT) => return None,
+        // Any other key with Ctrl or Alt held is no key of this view: Ctrl-X is not `x`, and nor is it a letter
+        // typed into the filter.
+        _ if mods.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) => return None,
         KeyCode::Char(c) => Key::Char(c),
         KeyCode::Enter => Key::Enter,
         KeyCode::Esc => Key::Esc,
@@ -151,6 +153,8 @@ fn key_of(code: KeyCode, mods: KeyModifiers) -> Option<Key> {
         KeyCode::Down => Key::Down,
         KeyCode::Home => Key::Home,
         KeyCode::End => Key::End,
+        KeyCode::PageUp => Key::PageUp,
+        KeyCode::PageDown => Key::PageDown,
         _ => return None,
     })
 }

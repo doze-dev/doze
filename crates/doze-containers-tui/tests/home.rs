@@ -80,11 +80,10 @@ fn a_short_list_keeps_the_selected_one_in_sight_and_counts_the_rest() {
     run.keys("jjjjjjjj");
     let bottom = run.text(130, 18);
     assert!(bottom.contains("● happy_kare"), "{bottom}");
-    assert!(!bottom.contains("shop · compose"), "{bottom}");
-    assert!(
-        !bottom.contains("more"),
-        "no container is out of sight: {bottom}"
-    );
+    // The rows scrolled past keep their heading over what is left of them.
+    let (heading, _) = row_of(&bottom, "shop · compose");
+    let (first, _) = row_of(&bottom, "shop-db-1");
+    assert!(heading < first && bottom.contains("↑ 1 more"), "{bottom}");
 }
 
 #[test]
@@ -166,7 +165,7 @@ fn memory_is_drawn_from_the_samples_seen_since_it_opened() {
 #[test]
 fn the_panel_ends_with_the_selected_ones_last_lines_read_without_a_wake() {
     let mut run = Run::opened(awake(), containers());
-    run.model.beside = true;
+    run.model.size = Some((130, 44));
     run.asked.clear();
     run.send(Msg::Tick);
     let [Cmd::Why { id, .. }] = run.asked.as_slice() else {

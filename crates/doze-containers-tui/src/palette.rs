@@ -15,6 +15,26 @@ use doze_containers_view::top::{self, actions};
 pub struct Palette {
     pub typed: String,
     pub row: usize,
+    /// The highlighted action's words: it stays highlighted when the list changes under it.
+    pub(crate) picked: Option<String>,
+}
+
+impl Palette {
+    /// The box as it opens, on its first action.
+    pub(crate) fn open(m: &Model) -> Palette {
+        Palette {
+            picked: items(m, "").into_iter().next().map(|i| i.title),
+            ..Palette::default()
+        }
+    }
+
+    /// Where the highlighted action stands among `found`.
+    pub(crate) fn at(&self, found: &[Item]) -> usize {
+        let picked = self.picked.as_ref();
+        picked
+            .and_then(|p| found.iter().position(|i| i.title == *p))
+            .unwrap_or_else(|| self.row.min(found.len().saturating_sub(1)))
+    }
 }
 
 /// What a row does.
@@ -79,6 +99,17 @@ fn of_container(m: &Model, c: &ContainerView, out: &mut Vec<Item>) {
         let verb = actions::stop_word(c);
         let title = format!("{}{} {name}", verb[..1].to_uppercase(), &verb[1..]);
         out.push(item(title, "nothing wakes it after", on(Key::Char('x'))));
+    }
+    if let Some(a) = crate::actions::address(c, m.fronted) {
+        out.push(item(
+            format!("Copy the address of {name}"),
+            "",
+            on(Key::Char('c')),
+        ));
+        if a.connect.is_some() {
+            let how = format!("Copy how to connect to {name}");
+            out.push(item(how, "", on(Key::Char('C'))));
+        }
     }
     out.push(item(
         format!("Logs of {name}"),
@@ -158,26 +189,38 @@ pub(crate) fn on_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
         return;
     };
     let found = items(m, &open.typed);
-    match key {
+    let at = open.at(&found);
+    let row = match key {
         Key::Esc | Key::Jump => return,
         Key::Enter => {
-            if let Some(chosen) = found.into_iter().nth(open.row) {
+            // What was highlighted, or nothing if it is no longer offered.
+            let gone = open
+                .picked
+                .as_ref()
+                .is_some_and(|p| found.get(at).is_none_or(|i| i.title != *p));
+            if gone {
+                open.picked = None;
+                m.palette = Some(open);
+            } else if let Some(chosen) = found.into_iter().nth(at) {
                 run(m, chosen.does, cmds);
             }
             return;
         }
-        Key::Down => open.row = (open.row + 1).min(found.len().saturating_sub(1)),
-        Key::Up => open.row = open.row.saturating_sub(1),
+        Key::Down => (at + 1).min(found.len().saturating_sub(1)),
+        Key::Up => at.saturating_sub(1),
         Key::Char(c) => {
             open.typed.push(c);
-            open.row = 0;
+            0
         }
         Key::Backspace => {
             open.typed.pop();
-            open.row = 0;
+            0
         }
-        _ => {}
-    }
+        _ => at,
+    };
+    let found = items(m, &open.typed);
+    open.row = row.min(found.len().saturating_sub(1));
+    open.picked = found.into_iter().nth(open.row).map(|i| i.title);
     m.palette = Some(open);
 }
 
@@ -198,8 +241,12 @@ fn run(m: &mut Model, does: Does, cmds: &mut Vec<Cmd>) {
                 None => Cmd::Sleep(id),
             });
         }
-        Does::Go(view) => screens::go(m, view),
+        Does::Go(view) => {
+            home(m, cmds);
+            screens::go(m, view);
+        }
         Does::On(id, key) => {
+            home(m, cmds);
             // A filter that hides it gives way: the key acts on the selected row.
             if !m.shown().contains(&id) {
                 m.filter = crate::model::Filter::default();
@@ -207,6 +254,17 @@ fn run(m: &mut Model, does: Does, cmds: &mut Vec<Cmd>) {
             m.selected = Some(id);
             crate::update::on_key(m, key, cmds);
         }
-        Does::Press(key) => crate::update::on_key(m, key, cmds),
+        Does::Press(key) => {
+            home(m, cmds);
+            crate::update::on_key(m, key, cmds);
+        }
     }
+}
+
+/// Back to the table of containers, where the keys an action stands for are.
+fn home(m: &mut Model, cmds: &mut Vec<Cmd>) {
+    if m.logs.take().is_some() {
+        cmds.push(Cmd::LogsStop);
+    }
+    m.screen = crate::screens::Screen::Containers;
 }
