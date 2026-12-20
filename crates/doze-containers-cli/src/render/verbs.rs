@@ -4,8 +4,9 @@
 use super::container::container_doc;
 use crate::out::{Render, doc, list, object, rfc3339};
 use crate::paint::Paint;
-use crate::table;
+use crate::table::{self, Give};
 use doze_containers_client::control::{ContainerView, ImageView};
+use doze_containers_view::format::bytes;
 use doze_containers_view::stock::ImageRow;
 use doze_containers_view::verbs::{self, Did};
 use doze_containers_view::{Line, Tone};
@@ -106,6 +107,15 @@ pub(crate) struct Images {
 
 const IMAGES: [&str; 5] = ["IMAGE", "SIZE", "SHARED", "ADDED", "PLATFORM"];
 
+/// What the images give up in a narrow window, first to last.
+const IMAGE_GIVES: [Give; 5] = [
+    Give::Drop("PLATFORM"),
+    Give::Drop("ADDED"),
+    Give::Cut("IMAGE", 32),
+    Give::Drop("SHARED"),
+    Give::Cut("IMAGE", 20),
+];
+
 impl Render for Images {
     fn human(&self, p: Paint) -> String {
         if self.items.is_empty() {
@@ -122,14 +132,15 @@ impl Render for Images {
                 };
                 vec![
                     name,
-                    Line::of(r.size),
+                    // The whole image, as `docker images` sizes it; what of it others share is beside it.
+                    Line::of(bytes(i.unique_bytes + i.shared_bytes)),
                     Line::new().span(Tone::Dim, r.shared.unwrap_or_else(|| "-".into())),
                     Line::of(r.pulled),
                     Line::new().dim(r.platform),
                 ]
             })
             .collect();
-        format!("{}\n", table::draw(&IMAGES, &rows, p))
+        format!("{}\n", table::draw(&IMAGES, &rows, p, &IMAGE_GIVES))
     }
 
     fn notes(&self, p: Paint) -> String {

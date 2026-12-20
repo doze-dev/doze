@@ -84,17 +84,19 @@ fn board_01_tones_and_the_selected_row() {
         cell(&colour, 3, 6),
         (
             "·".into(),
-            Color::Reset,
+            Color::Indexed(255),
             Color::Indexed(237),
             Modifier::BOLD
         )
     );
     assert_eq!(cell(&colour, 5, 3).3, Modifier::DIM, "the titles are dim");
     assert_eq!(
-        cell(&colour, 3, 9).3,
-        Modifier::DIM,
-        "a stopped row is dim, mark and all"
+        (cell(&colour, 3, 9).1, cell(&colour, 3, 9).3),
+        (Color::Red, Modifier::BOLD),
+        "a failed row's mark stands out"
     );
+    assert_eq!(cell(&colour, 5, 9).3, Modifier::empty(), "and its name");
+    assert_eq!(cell(&colour, 32, 9).3, Modifier::DIM, "not its idle cells");
     assert_eq!(
         cell(&colour, 1, 12).3,
         Modifier::BOLD,

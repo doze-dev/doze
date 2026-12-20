@@ -4,10 +4,10 @@
 
 use super::Key;
 use crate::container;
-use crate::engine::{self, StopVerb};
-use crate::format::bytes;
+use crate::engine::them;
+use crate::format::{bytes, count};
 use crate::invocation::Invocation;
-use crate::text::Line;
+use crate::text::{Line, middle};
 use crate::verbs::stack_of;
 use doze_containers_proto::control::{
     ContainerPhase, ContainerView, EngineView, VmPhase, VolumeView,
@@ -140,7 +140,7 @@ pub fn clear_question(names: &[String]) -> (Line, Line) {
 }
 
 /// The line under the header of an engine that could not wake: the rest of its problem, or what to do about it.
-/// The step and the first line of the reason are in the header itself ([`engine::line`]).
+/// The step and the first line of the reason are in the header itself ([`crate::engine::line`]).
 #[must_use]
 pub fn trouble(v: &EngineView) -> Line {
     let Some(p) = v.problem.as_ref().filter(|_| v.vm == VmPhase::Failed) else {
@@ -156,15 +156,28 @@ pub fn trouble(v: &EngineView) -> Line {
 /// them, and under it the two keys.
 #[must_use]
 pub fn sleep_question(awake: &[String]) -> (Line, Line) {
-    let (lines, prompt) = engine::stop_ask(StopVerb::Sleep, awake);
-    let said: Vec<String> = lines.iter().map(Line::plain).collect();
+    // Three fit on a line with their names cut; of more, two are named and the rest counted.
+    let shown = if awake.len() > 3 { 2 } else { awake.len() };
+    let mut said = awake
+        .iter()
+        .take(shown)
+        .map(|n| middle(n, 22))
+        .collect::<Vec<_>>()
+        .join(", ");
+    if awake.len() > shown {
+        said.push_str(&format!(" and {} more", awake.len() - shown));
+    }
+    let are = count(awake.len(), "container is", "containers are");
     (
-        Line::of(format!(" {}", said.join(". "))),
-        Line::of(format!(" {prompt}   "))
-            .bright("y")
-            .text(" sleep    ")
-            .bright("n")
-            .text(" no"),
+        Line::of(format!(" {are} awake: {said}.")),
+        Line::of(format!(
+            " Sleeping the engine stops {}. Sleep anyway?   ",
+            them(awake.len())
+        ))
+        .bright("y")
+        .text(" sleep    ")
+        .bright("n")
+        .text(" no"),
     )
 }
 
@@ -193,34 +206,48 @@ fn row(keys: &[(&str, &str)]) -> Line {
     l
 }
 
-/// The sheet of keys (`?`): every key of the live view, the same in every view.
+/// Every key of the live view, three to a row.
+const KEYS: [&[(&str, &str)]; 6] = [
+    &[("↑ ↓ j k", "move"), ("/", "filter"), (":", "go to a view")],
+    &[("⏎", "open, or wake"), ("esc", "back"), ("?", "this")],
+    &[("l", "logs"), ("s", "shell"), ("d", "details")],
+    &[
+        ("x", "stop, clear exited"),
+        ("⌫", "remove"),
+        ("c", "copy, or clean disk"),
+    ],
+    &[
+        ("w", "wake the engine"),
+        ("Z", "sleep the engine (asks while containers run)"),
+    ],
+    &[
+        ("1…8", "sort by column"),
+        ("L", "the engine's log"),
+        ("q", "quit"),
+    ],
+];
+
+/// The sheet of keys (`?`): every key of the live view, the same in every view, in a window `width` wide.
 #[must_use]
-pub fn keys_sheet(inv: &Invocation) -> Vec<Line> {
-    vec![
-        Line::of(" Keys").dim("     the same in every view"),
-        row(&[("↑ ↓ j k", "move"), ("/", "filter"), (":", "go to a view")]),
-        row(&[("⏎", "open, or wake"), ("esc", "back"), ("?", "this")]),
-        row(&[("l", "logs"), ("s", "shell"), ("d", "details")]),
-        row(&[
-            ("x", "stop, clear exited"),
-            ("⌫", "remove"),
-            ("c", "copy its address"),
-        ]),
-        row(&[
-            ("w", "wake the engine"),
-            ("Z", "sleep the engine (asks while containers run)"),
-        ]),
-        row(&[
-            ("1…8", "sort by column"),
-            ("L", "the engine's log"),
-            ("q", "quit"),
-        ]),
-        Line::new(),
-        Line::new().dim(format!(
-            " Looking wakes nothing. In a pipe: {}",
-            inv.cmd("status -w")
-        )),
-    ]
+pub fn keys_sheet(inv: &Invocation, width: usize) -> Vec<Line> {
+    let mut out = vec![Line::of(" Keys").dim("     the same in every view")];
+    if width >= 84 {
+        out.extend(KEYS.iter().map(|k| row(k)));
+    } else {
+        let each = if width >= 58 { 2 } else { 1 };
+        // The one long phrase is what would be cut in a narrow window.
+        let short = |&(key, does): &(&'static str, &'static str)| {
+            (key, does.split(" (").next().unwrap_or(does))
+        };
+        let keys: Vec<(&str, &str)> = KEYS.concat().iter().map(short).collect();
+        out.extend(keys.chunks(each).map(row));
+    }
+    out.push(Line::new());
+    out.push(Line::new().dim(format!(
+        " Looking wakes nothing. In a pipe: {}",
+        inv.cmd("status -w")
+    )));
+    out
 }
 
 /// The keys under the sheet.

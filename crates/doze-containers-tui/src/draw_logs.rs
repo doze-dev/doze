@@ -10,7 +10,11 @@ use doze_containers_view::{Line, Tone};
 /// The rows a line takes: itself, cut at the window's edge, or its pieces when lines are wrapped.
 fn rows(line: &str, width: usize, wrapped: bool) -> Vec<String> {
     let chars: Vec<char> = line.chars().collect();
-    if !wrapped || chars.len() <= width || width == 0 {
+    if !wrapped && chars.len() > width {
+        let kept = chars.into_iter().take(width.saturating_sub(1));
+        return vec![kept.chain(['…']).collect()];
+    }
+    if chars.len() <= width || width == 0 {
         return vec![chars.into_iter().take(width.max(1)).collect()];
     }
     chars.chunks(width).map(|c| c.iter().collect()).collect()

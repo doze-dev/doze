@@ -32,7 +32,9 @@ impl Paint {
     /// The selected row: a darker band and bright text, or reversed where there is no colour.
     pub(crate) fn selected(self) -> Style {
         if self.color {
+            // Its own text colour with its own band: the terminal's text is black on a light theme.
             Style::new()
+                .fg(Color::Indexed(255))
                 .bg(Color::Indexed(237))
                 .add_modifier(Modifier::BOLD)
         } else {

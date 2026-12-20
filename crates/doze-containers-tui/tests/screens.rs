@@ -110,7 +110,7 @@ fn board_08_images_by_colon() {
  dzc › images                                            5 images · 9.8 GB · 1.6 GB used by nothing
 
    IMAGE              BUILT FOR                 OWN      SHARED   PULLED           USED BY
-   nginx              arm64                     192 MB   0        41 minutes ago   build-tmp, happy_
+   nginx              arm64                     192 MB   0        41 minutes ago   build-tmp, happy…
    node:22-alpine     arm64                     61 MB    96 MB    2 days ago       shop-web-1
    postgres:17        arm64                     438 MB   0        2 days ago       shop-db-1
    legacy/billing:4   amd64 · runs translated   1.2 GB   0        9 days ago       nothing

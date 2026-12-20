@@ -214,7 +214,10 @@ fn board_11_a_pull_elsewhere() {
 fn board_11_a_failed_pull_leaves_no_line() {
     let mut run = opened(awake());
     run.send(pull(json!({"step": "resolved", "layers": 2, "bytes": 1})));
-    assert!(run.text(100, 4).contains("◌ pulling an image · finding it"));
+    assert!(
+        run.text(100, 4)
+            .contains("◌ pulling an image · downloading 2 layers, 1 B")
+    );
     run.send(event(EventKind::NeedsYou(
         serde_json::from_value(
             json!({"code": "registry", "message": "Pulling x failed: no such image",

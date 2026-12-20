@@ -131,7 +131,7 @@ pub fn images(lines: &[ImageLine]) -> Table {
             .map(|i| {
                 let built = if i.translated { Tone::Warn } else { Tone::Text };
                 vec![
-                    Line::of(i.name.clone()),
+                    Line::of(crate::stock::short(&i.name).to_owned()),
                     Line::new().span(built, i.built_for.clone()),
                     Line::of(i.own.clone()),
                     Line::of(i.shared.clone()),

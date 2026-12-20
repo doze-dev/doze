@@ -113,7 +113,7 @@ tty exit 0
 tty stdout:
 |   ⟨32m●⟨0m redis:8 ⟨2mready · 41 MB⟨0m
 tty stderr:
-| ⟨cr⟩⟨K  ⟨36mpulling redis:8 · finding it⟨0m⟨cr⟩⟨K  ⟨36mredis:8 ready · 41 MB⟨0m⟨cr⟩⟨K
+| ⟨cr⟩⟨K  ⟨36mpulling redis:8 · downloading 1 layer, 41 MB⟨0m⟨cr⟩⟨K  ⟨36mredis:8 ready · 41 MB⟨0m⟨cr⟩⟨K
 
 $ doze containers run -d -p 8081:80 --name web2 nginx
 exit 0
@@ -139,7 +139,7 @@ tty stdout:
 | hello from alpine
 tty stderr:
 |   ⟨2malpine:3 is not here yet; pulling it⟨0m
-| ⟨cr⟩⟨K  ⟨36mpulling alpine:3 · finding it⟨0m⟨cr⟩⟨K  ⟨36malpine:3 ready · 8.5 MB⟨0m⟨cr⟩⟨Kand a word on stderr
+| ⟨cr⟩⟨K  ⟨36mpulling alpine:3 · downloading 1 layer, 8.5 MB⟨0m⟨cr⟩⟨K  ⟨36malpine:3 ready · 8.5 MB⟨0m⟨cr⟩⟨Kand a word on stderr
 
 $ doze containers logs -n 3 web
 exit 0

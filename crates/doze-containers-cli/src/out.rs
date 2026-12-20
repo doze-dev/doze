@@ -24,6 +24,8 @@ pub(crate) struct Mode {
     pub yes: bool,
     pub color_out: bool,
     pub color_err: bool,
+    /// Standard output's width, when it is a terminal and the output is for a person.
+    pub columns: Option<usize>,
 }
 
 impl Mode {
@@ -39,12 +41,17 @@ impl Mode {
             quiet: g.quiet,
             yes: g.yes || io.var("DOZE_YES").as_deref() == Some("1"),
             color_out: output != Some(Output::Plain) && color(io.term.stdout),
+            columns: (output != Some(Output::Plain) && io.term.stdout)
+                .then(|| io.host.terminal_size())
+                .flatten()
+                .map(|(cols, _)| usize::from(cols))
+                .filter(|cols| *cols > 0),
             color_err: color(io.term.stderr),
         }
     }
 
     pub(crate) fn out(&self) -> Paint {
-        Paint::new(self.color_out)
+        Paint::new(self.color_out).fitted(self.columns)
     }
 
     pub(crate) fn err(&self) -> Paint {

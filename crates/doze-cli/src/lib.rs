@@ -147,7 +147,7 @@ fn clap_error(ctx: &mut Ctx<'_>, e: &clap::Error, typed: &str, json: bool) -> Ex
     use clap::error::ErrorKind;
     let text = e.render().to_string();
     if matches!(e.kind(), ErrorKind::DisplayHelp | ErrorKind::DisplayVersion) {
-        let _ = write!(ctx.out, "{text}");
+        let _ = write!(ctx.out, "{}", help::without_stack_flags(&text, typed));
         return Exit::Ok;
     }
     let mut paragraphs = text

@@ -42,9 +42,10 @@ impl ImageRow {
     pub fn of(i: &ImageView, now_ms: u64) -> ImageRow {
         let digest = i.digest.to_string();
         ImageRow {
-            name: i.references.first().cloned().unwrap_or_else(|| {
-                format!("{} (untagged)", digest.chars().take(19).collect::<String>())
-            }),
+            name: i.references.first().map_or_else(
+                || format!("{} (untagged)", digest.chars().take(19).collect::<String>()),
+                |r| short(r).to_owned(),
+            ),
             more_names: i.references.len().saturating_sub(1),
             size: bytes(i.unique_bytes),
             shared: (i.shared_bytes > 0).then(|| bytes(i.shared_bytes)),
@@ -52,6 +53,14 @@ impl ImageRow {
             platform: i.platform.to_string(),
         }
     }
+}
+
+/// An image's name as people type it: Docker Hub's own address and `library/` left off.
+#[must_use]
+pub fn short(reference: &str) -> &str {
+    reference
+        .strip_prefix("docker.io/")
+        .map_or(reference, |r| r.strip_prefix("library/").unwrap_or(r))
 }
 
 /// One volume.

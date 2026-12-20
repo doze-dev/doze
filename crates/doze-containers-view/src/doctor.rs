@@ -127,8 +127,13 @@ pub fn engine_row(
                 detail.push_str(&format!(" · {} running", v.running));
             }
             if let Some(p) = &v.problem {
-                return Check::new("engine", State::Fail, detail)
-                    .more(format!("its last start failed: {}", p.message));
+                // A VM that is up did start: what stands against it is a warning, said as the engine said it.
+                return if v.vm == VmPhase::Awake {
+                    Check::new("engine", State::Warn, detail).more(p.message.clone())
+                } else {
+                    Check::new("engine", State::Fail, detail)
+                        .more(format!("its last start failed: {}", p.message))
+                };
             }
             let state = if v.vm == VmPhase::Failed {
                 State::Fail
@@ -360,6 +365,12 @@ pub fn published_port(port: Option<u16>, outcome: Result<u64, &str>) -> Check {
 /// The checks as lines: the mark, the name, what was found; what follows on a dim second line under it.
 #[must_use]
 pub fn lines(checks: &[Check]) -> Vec<Line> {
+    lines_in(checks, usize::MAX)
+}
+
+/// The same in a window `columns` wide: what does not fit goes on under where it began.
+#[must_use]
+pub fn lines_in(checks: &[Check], columns: usize) -> Vec<Line> {
     let width = checks
         .iter()
         .map(|c| c.name.chars().count() + 2)
@@ -367,15 +378,28 @@ pub fn lines(checks: &[Check]) -> Vec<Line> {
         .unwrap_or(0)
         .max(11);
     let mut out = Vec::new();
+    // Where what was found begins: the mark, two spaces, the name's column.
+    let under = width + 3;
+    let room = columns.saturating_sub(under).max(20);
+    let indent = " ".repeat(under);
     for c in checks {
-        out.push(
-            c.state
-                .mark()
-                .line()
-                .text(format!("  {:<width$}{}", c.name, c.detail)),
-        );
+        for (n, part) in Line::of(c.detail.clone())
+            .wrap(room)
+            .into_iter()
+            .enumerate()
+        {
+            let start = if n == 0 {
+                let name = format!("  {:<width$}", c.name);
+                c.state.mark().line().text(name)
+            } else {
+                Line::of(indent.clone())
+            };
+            out.push(start.then(part));
+        }
         if let Some(m) = &c.more {
-            out.push(Line::new().dim(format!("   {}{m}", " ".repeat(width))));
+            for part in Line::new().dim(m.clone()).wrap(room) {
+                out.push(Line::of(indent.clone()).then(part));
+            }
         }
     }
     out

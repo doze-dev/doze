@@ -2,7 +2,7 @@
 
 use crate::out::{Render, doc, list, object, rfc3339};
 use crate::paint::Paint;
-use crate::table;
+use crate::table::{self, Give};
 use doze_containers_client::control::{ContainerPhase, ContainerView, EngineView, Sleep};
 use doze_containers_view::container::{self, HEADER, Row, Under};
 use doze_containers_view::docker::Docker;
@@ -73,11 +73,25 @@ fn part_of(c: &ContainerView) -> Option<Value> {
     }
 }
 
+/// What the list gives up in a narrow window, first to last: the name and the state stay.
+const GIVES: [Give; 9] = [
+    Give::Cut("NAME", 32),
+    Give::Cut("IMAGE", 24),
+    Give::Drop("PART OF"),
+    Give::Drop("IN STATE"),
+    Give::Cut("NAME", 24),
+    Give::Cut("IMAGE", 16),
+    Give::Drop("MEM"),
+    Give::Drop("IMAGE"),
+    Give::Cut("NAME", 16),
+];
+
 /// The list.
 pub(crate) struct Listing {
     pub items: Vec<ContainerView>,
     /// Exited and created containers left out (no `-a`).
     pub hidden: usize,
+    pub failed: usize,
     pub now_ms: u64,
     pub engine: Option<EngineView>,
     pub docker: Option<Docker>,
@@ -96,7 +110,7 @@ impl Render for Listing {
             .iter()
             .map(|c| Row::of(c, self.now_ms, self.fronted).cells())
             .collect();
-        format!("{}\n", table::draw(&HEADER, &rows, p))
+        format!("{}\n", table::draw(&HEADER, &rows, p, &GIVES))
     }
 
     fn notes(&self, p: Paint) -> String {
@@ -104,6 +118,7 @@ impl Render for Listing {
             engine: self.engine.as_ref(),
             docker: self.docker.as_ref(),
             hidden: self.hidden,
+            failed: self.failed,
             now_ms: self.now_ms,
             os: Os::here(),
             inv: &self.inv,

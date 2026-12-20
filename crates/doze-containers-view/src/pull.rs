@@ -3,7 +3,7 @@
 //! `reference`); from an engine that does not, the line says "an image" until it is ready. With nothing to tell
 //! two pulls apart, one line follows whichever reports.
 
-use crate::format::bytes;
+use crate::format::{bytes, count};
 use crate::text::Mark;
 use doze_containers_proto::control::PullProgress;
 use doze_display::{Look, Tone};
@@ -15,6 +15,8 @@ pub struct Pull {
     pub reference: Option<String>,
     /// Layers in the image, once the manifest is known.
     pub layers: u32,
+    /// Its size, as the manifest has it.
+    pub bytes: u64,
     /// The layers that are done or were cached, by digest.
     pub done: Vec<String>,
     /// The layers being converted (the engine making its own read-only layer), by digest.
@@ -42,11 +44,14 @@ impl Pull {
     pub fn apply(&mut self, step: &PullProgress) {
         match step {
             PullProgress::Resolved {
-                layers, reference, ..
+                layers,
+                bytes,
+                reference,
             } => {
                 *self = Pull {
                     reference: reference.clone(),
                     layers: *layers,
+                    bytes: *bytes,
                     ..Pull::default()
                 };
             }
@@ -139,8 +144,16 @@ impl Pull {
             return format!("{name} ready · {}", bytes(*held));
         }
         let what = self.reference.as_deref().unwrap_or("an image");
-        if self.layers == 0 || (self.done.is_empty() && self.converting.is_empty()) {
+        if self.layers == 0 {
             return format!("pulling {what} · finding it");
+        }
+        if self.done.is_empty() && self.converting.is_empty() {
+            // One large layer is most of a download: said by its size, which the manifest gives.
+            let layers = count(self.layers as usize, "layer", "layers");
+            return format!(
+                "pulling {what} · downloading {layers}, {}",
+                bytes(self.bytes)
+            );
         }
         let n = self.done.len();
         if self.converting.is_empty() {
@@ -179,7 +192,7 @@ mod tests {
             bytes: 43_000_000,
             reference: None,
         });
-        assert_eq!(p.line(), "pulling an image · finding it");
+        assert_eq!(p.line(), "pulling an image · downloading 6 layers, 41 MB");
         assert_eq!(p.mark().glyph, "◌");
         p.apply(&layer(1, "cached"));
         p.apply(&layer(2, "fetching"));
@@ -229,7 +242,7 @@ mod tests {
         });
         assert!(!p.is_ready());
         // An engine that says what was asked for has the pull named from its first step.
-        assert_eq!(p.line(), "pulling redis:8 · finding it");
+        assert_eq!(p.line(), "pulling redis:8 · downloading 2 layers, 1 B");
         p.apply(&layer(1, "done"));
         assert_eq!(p.line(), "pulling redis:8 · 1 of 2 layers");
     }

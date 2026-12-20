@@ -16,6 +16,7 @@ use doze_containers_client::ErrorCode;
 use doze_containers_client::control::{
     Answer, ContainerPhase, ContainerView, Create, EventKind, Op, Sleep, VmPhase,
 };
+use doze_containers_view::Invocation;
 use doze_containers_view::problem;
 use doze_containers_view::problem::Problem;
 use doze_containers_view::verbs::{self, Did};
@@ -77,6 +78,31 @@ fn start(
     Ok((view, (wakes && took >= NOTICEABLE).then_some(millis(took))))
 }
 
+/// A start refused for a port already taken, in words that say which and what to do: the engine's own are
+/// Docker's, which name an endpoint and no way out. The container `run` made is still there unless `--rm`.
+fn said(p: Problem, name: &str, removed: bool, inv: &Invocation) -> Problem {
+    let Some(at) = taken_port(&p.message) else {
+        return p;
+    };
+    let mut out = Problem::new(p.code, format!("{at} is taken already"));
+    if removed {
+        return out.fix("run it again with another -p (HOST:CONTAINER)");
+    }
+    out = out.note(format!("{name} was made and has not started"));
+    out.fix(inv.cmd(&format!("rm {name}   (then run it with another -p)")))
+}
+
+/// The address a refused start could not have, in either of the engine's wordings of Docker's.
+fn taken_port(message: &str) -> Option<&str> {
+    let after = |start: &str, end: &str| {
+        let (_, rest) = message.split_once(start)?;
+        Some(rest.split_once(end)?.0)
+    };
+    after("Bind for ", " failed: port is already allocated")
+        .or_else(|| after("failed to bind host port ", "/tcp: address already in use"))
+        .or_else(|| after("failed to bind host port ", "/udp: address already in use"))
+}
+
 /// `run`.
 pub(crate) fn run(x: &mut Run<'_, '_>, a: &RunArgs) -> Outcome {
     let place = Place::of(x.io);
@@ -84,7 +110,8 @@ pub(crate) fn run(x: &mut Run<'_, '_>, a: &RunArgs) -> Outcome {
     let engine = conn.status()?;
     let made = create(x, &mut conn, a)?;
     if a.detach {
-        let (view, took_ms) = start(x, &place, &made.id, engine.vm, engine.wakes_in_ms)?;
+        let (view, took_ms) = start(x, &place, &made.id, engine.vm, engine.wakes_in_ms)
+            .map_err(|p| said(p, &made.name, false, x.inv))?;
         let next = verbs::ran_detached(&view, x.inv);
         return Ok(Done::ok(Verbed {
             acted: vec![Acted {
@@ -116,7 +143,7 @@ pub(crate) fn run(x: &mut Run<'_, '_>, a: &RunArgs) -> Outcome {
                 volumes: true,
             });
         }
-        return Err(p);
+        return Err(said(p, &made.name, a.rm, x.inv));
     }
     let how = How {
         tty: a.tty,
@@ -174,4 +201,19 @@ fn ended(x: &mut Run<'_, '_>, place: &Place, made: &ContainerView, tty: bool) ->
         _ => true,
     })?;
     Ok(exited(code.unwrap_or(0)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_taken_port_is_read_from_either_wording() {
+        let engine = "failed to set up container networking: driver failed programming external connectivity \
+                      on endpoint web (14ef): failed to bind host port 127.0.0.1:38092/tcp: address already in use";
+        assert_eq!(taken_port(engine), Some("127.0.0.1:38092"));
+        let other = "Bind for 0.0.0.0:80 failed: port is already allocated";
+        assert_eq!(taken_port(other), Some("0.0.0.0:80"));
+        assert_eq!(taken_port("no such image"), None);
+    }
 }

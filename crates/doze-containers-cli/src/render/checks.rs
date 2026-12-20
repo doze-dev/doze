@@ -10,7 +10,9 @@ pub(crate) struct Checks(pub Vec<Check>);
 
 impl Render for Checks {
     fn human(&self, p: Paint) -> String {
-        let mut out = p.block(&doctor::lines(&self.0));
+        // The block's own two spaces are beside what is wrapped.
+        let columns = p.width.map_or(usize::MAX, |w| w.saturating_sub(2));
+        let mut out = p.block(&doctor::lines_in(&self.0, columns));
         if let (Some(line), _) = doctor::verdict(&self.0) {
             out.push_str(&p.block(&[line]));
         }
