@@ -135,7 +135,7 @@ mod tests {
         );
         assert_eq!(
             draw(&["", "NAME"], &rows[..1], Paint::new(true), &[]),
-            "      \x1b[1mNAME\x1b[0m\n  \x1b[32m●\x1b[0m   db"
+            "      \x1b[1mNAME\x1b[0m\n  \x1b[38;5;35m●\x1b[0m   db"
         );
     }
 

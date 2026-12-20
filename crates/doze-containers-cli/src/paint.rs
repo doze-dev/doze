@@ -1,5 +1,5 @@
 //! Colour, and only on a terminal: off when the stream is piped, under `NO_COLOR` and under `--no-color`. The words
-//! are the same either way; each of the view's tones has one colour, the doze CLI's.
+//! are the same either way; each of the view's tones has one colour, the live view's.
 #![cfg_attr(not(unix), allow(dead_code))]
 
 use doze_containers_view::{Line, Tone};
@@ -7,12 +7,12 @@ use std::borrow::Cow;
 
 fn sgr(tone: Tone) -> Option<&'static str> {
     match tone {
-        Tone::Good => Some("32"),
-        Tone::Warn => Some("33"),
-        Tone::Bad => Some("1;31"),
+        Tone::Good => Some("38;5;35"),
+        Tone::Warn => Some("38;5;208"),
+        Tone::Bad => Some("1;38;5;203"),
         Tone::Bright => Some("1"),
-        Tone::Dim => Some("2"),
-        Tone::Cool => Some("36"),
+        Tone::Dim => Some("38;5;245"),
+        Tone::Cool => Some("38;5;37"),
         Tone::Text => None,
     }
 }
@@ -85,7 +85,7 @@ mod tests {
         assert_eq!(Paint::new(false).line(&l), "engine ● asleep");
         assert_eq!(
             Paint::new(true).line(&l),
-            "engine \x1b[32m●\x1b[0m\x1b[2m asleep\x1b[0m"
+            "engine \x1b[38;5;35m●\x1b[0m\x1b[38;5;245m asleep\x1b[0m"
         );
         assert_eq!(Paint::new(true).block(&[Line::of("x")]), "  x\n");
     }
