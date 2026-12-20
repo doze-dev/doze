@@ -3,7 +3,9 @@
 //! or the question that stands. Every word is the view crate's.
 
 use crate::draw::{Pen, keys_line};
+use crate::draw_panel;
 use crate::model::Model;
+use crate::paint::Ink;
 use crate::screens::{Ask, Screen};
 use doze_containers_view::logs::crumbs;
 use doze_containers_view::page::About;
@@ -11,6 +13,7 @@ use doze_containers_view::top::details::{self, Pane};
 use doze_containers_view::top::shelf_view::{self, Table, View};
 use doze_containers_view::top::{self, Key, disk_view};
 use doze_containers_view::{Line, Tone, disk, engine, shelf, wake};
+use ratatui_core::layout::Rect;
 
 /// The rows above a screen's body: where the person is, and what was typed or said.
 const ABOVE: u16 = 2;
@@ -80,6 +83,34 @@ fn head(m: &Model, steps: &[&str], right: &Line, pen: &mut Pen<'_>) {
     pen.put_right_line(0, left.width(), right);
 }
 
+/// The pen for a screen's body, under its first two rows and above its keys: framed like the home screen's panels
+/// where the window has the room, the whole width where it has not. A body draws from its own row 0.
+fn body<'b>(pen: &'b mut Pen<'_>, title: &str) -> Pen<'b> {
+    let (width, height) = (pen.area.width, pen.area.height);
+    let inside = if crate::draw_home::fits(pen.area) {
+        // The row above the keys stays free: a question stands there.
+        let r = Rect::new(1, ABOVE, width - 2, height - ABOVE - 2);
+        let edge = pen.paint.ink(Ink::Accent);
+        let none = Line::new();
+        draw_panel::frame(pen, r, &Line::new().bright(title), &none, &none, edge);
+        Rect::new(r.x + 1, r.y + 1, r.width - 2, r.height - 2)
+    } else {
+        Rect::new(0, ABOVE, width, height.saturating_sub(ABOVE + 1))
+    };
+    let area = Rect::new(
+        pen.area.x + inside.x,
+        pen.area.y + inside.y,
+        inside.width,
+        inside.height,
+    )
+    .intersection(pen.area);
+    Pen {
+        buf: &mut *pen.buf,
+        area,
+        paint: pen.paint,
+    }
+}
+
 /// A table of the shelf under its titles, the selected row kept in sight.
 fn table(m: &Model, t: &Table, pen: &mut Pen<'_>) {
     let widths = t.widths();
@@ -93,13 +124,13 @@ fn table(m: &Model, t: &Table, pen: &mut Pen<'_>) {
     };
     let titles = t.titles.iter().map(|t| Line::of(t.clone())).collect();
     pen.put(
-        ABOVE,
+        0,
         &Line::new().dim(cells(titles).plain().trim_end().to_owned()),
     );
-    let room = usize::from(pen.area.height.saturating_sub(ABOVE + 3));
+    let room = usize::from(pen.area.height.saturating_sub(2));
     let first = (m.shelf.row + 1).saturating_sub(room);
     for (n, row) in t.rows.iter().enumerate().skip(first).take(room) {
-        let y = ABOVE + 1 + u16::try_from(n - first).unwrap_or(u16::MAX - ABOVE - 1);
+        let y = 1 + u16::try_from(n - first).unwrap_or(u16::MAX - 1);
         let line = cells(row.clone())
             .trim_end()
             .cut(usize::from(pen.area.width));
@@ -121,7 +152,8 @@ fn images(m: &Model, pen: &mut Pen<'_>) {
     let right = Line::of(shelf_view::counted(&summary, "image", "images"));
     head(m, &[View::Images.name()], &right, pen);
     notice(m, Some((lines.len(), m.images.len())), pen);
-    table(m, &shelf_view::images(&lines), pen);
+    let t = shelf_view::images(&lines);
+    table(m, &t, &mut body(pen, "Images"));
     foot(m, &shelf_view::legend(!lines.is_empty()), pen);
 }
 
@@ -132,7 +164,7 @@ fn volumes(m: &Model, pen: &mut Pen<'_>) {
     head(m, &[View::Volumes.name()], &right, pen);
     notice(m, Some((lines.len(), m.volumes.len())), pen);
     let t = shelf_view::volumes(&lines, m.reclaimable.as_ref(), m.now_ms);
-    table(m, &t, pen);
+    table(m, &t, &mut body(pen, "Volumes"));
     foot(m, &shelf_view::legend(!lines.is_empty()), pen);
 }
 
@@ -140,14 +172,35 @@ fn disk_screen(m: &Model, pen: &mut Pen<'_>) {
     let right = m.disk.as_ref().map(disk::summary).unwrap_or_default();
     head(m, &[View::Disk.name()], &Line::of(right), pen);
     notice(m, None, pen);
-    let mut y = ABOVE;
+    disk_body(m, &mut body(pen, "Disk"));
+    foot(
+        m,
+        &disk_view::legend(m.would().as_ref(), m.shelf.with_volumes),
+        pen,
+    );
+}
+
+fn disk_body(m: &Model, pen: &mut Pen<'_>) {
+    let mut y = 0;
+    // Writes the next line and says which row it took.
     let mut put = |l: &Line, pen: &mut Pen<'_>| {
         pen.put(y, l);
         y += 1;
+        y - 1
     };
     if let Some(d) = &m.disk {
         for bar in disk_view::bars(d, m.reclaimable.as_ref()) {
-            put(&bar.line(), pen);
+            let line = bar.line();
+            let said = line.plain();
+            let block = |c: char| ('▏'..='▟').contains(&c);
+            let from = said.chars().position(block);
+            let wide = said.chars().filter(|c| block(*c)).count();
+            let y = put(&line, pen);
+            if let Some(from) = from {
+                let at = |n: usize| u16::try_from(n).unwrap_or(u16::MAX);
+                let ink = pen.paint.ink(Ink::Accent);
+                pen.tint(Rect::new(at(from), y, at(wide), 1), ink);
+            }
         }
     }
     put(&Line::new(), pen);
@@ -160,16 +213,16 @@ fn disk_screen(m: &Model, pen: &mut Pen<'_>) {
         put(&Line::new(), pen);
         put(&disk_view::cleaned(went, *before, m.disk.as_ref()), pen);
     }
-    foot(
-        m,
-        &disk_view::legend(m.would().as_ref(), m.shelf.with_volumes),
-        pen,
-    );
 }
 
 fn engine_screen(m: &Model, pen: &mut Pen<'_>) {
     head(m, &[View::Engine.name()], &Line::new(), pen);
     notice(m, None, pen);
+    engine_body(m, &mut body(pen, "Engine"));
+    foot(m, &shelf_view::plain_legend(), pen);
+}
+
+fn engine_body(m: &Model, pen: &mut Pen<'_>) {
     if let Some(e) = &m.engine {
         let status = engine::Status {
             view: e,
@@ -182,19 +235,18 @@ fn engine_screen(m: &Model, pen: &mut Pen<'_>) {
             inv: &m.inv,
         };
         for (n, (key, line)) in engine::status(&status).into_iter().enumerate() {
-            let y = ABOVE + u16::try_from(n).unwrap_or(u16::MAX - ABOVE);
+            let y = u16::try_from(n).unwrap_or(u16::MAX);
             pen.put(y, &Line::of(format!(" {key:<9}")).then(line));
         }
     }
-    foot(m, &shelf_view::plain_legend(), pen);
 }
 
 /// The rows of a pane that is text: its lines from `down` on, as many as fit.
 fn text_pane(lines: &[String], down: usize, pen: &mut Pen<'_>) {
-    let room = usize::from(pen.area.height.saturating_sub(ABOVE + 2));
+    let room = usize::from(pen.area.height.saturating_sub(1));
     let down = down.min(lines.len().saturating_sub(room));
     for (n, line) in lines.iter().skip(down).take(room).enumerate() {
-        let y = ABOVE + 1 + u16::try_from(n).unwrap_or(u16::MAX - ABOVE - 1);
+        let y = 1 + u16::try_from(n).unwrap_or(u16::MAX - 1);
         pen.put(y, &Line::of(format!(" {line}")));
     }
 }
@@ -246,20 +298,38 @@ fn details_screen(m: &Model, pane: Pane, down: usize, pen: &mut Pen<'_>) {
     head(m, &[&c.name], &d.state, pen);
     pen.put(1, &Line::new().dim(format!(" {}", d.about)));
     notice(m, None, pen);
+    let title = match pane {
+        Pane::Facts => "Facts",
+        Pane::Env => "Environment",
+        Pane::Inspect => "Inspect",
+    };
+    pane_body(m, c, pane, down, d, &mut body(pen, title));
+    foot(m, &details::legend(c, m.vm(), pane), pen);
+}
+
+/// One pane of the details screen.
+fn pane_body(
+    m: &Model,
+    c: &doze_containers_client::control::ContainerView,
+    pane: Pane,
+    down: usize,
+    d: details::Details,
+    pen: &mut Pen<'_>,
+) {
     match pane {
         Pane::Facts => {
             let room = usize::from(pen.area.width).saturating_sub(2);
             let said = Line::of(d.sentence.clone()).wrap(room);
             for (n, line) in said.iter().enumerate() {
-                let y = ABOVE + u16::try_from(n).unwrap_or(0);
+                let y = u16::try_from(n).unwrap_or(0);
                 pen.put(y, &Line::of(" ").then(line.clone()));
             }
-            let under = ABOVE + u16::try_from(said.len()).unwrap_or(1) + 1;
+            let under = u16::try_from(said.len()).unwrap_or(1) + 1;
             // Why it stopped, when it failed: under the sentence, the facts after it.
             let why = why_lines(m, c);
             for (n, line) in why.iter().enumerate() {
                 let y = under.saturating_add(u16::try_from(n).unwrap_or(u16::MAX));
-                if y.saturating_add(2) < pen.area.height {
+                if y.saturating_add(1) < pen.area.height {
                     pen.put(y, &Line::of(" ").then(line.clone()));
                 }
             }
@@ -267,7 +337,7 @@ fn details_screen(m: &Model, pane: Pane, down: usize, pen: &mut Pen<'_>) {
             let mut y = under.saturating_add(below);
             let room = usize::from(pen.area.width).saturating_sub(2);
             for line in fact_lines(d.rows, room) {
-                if y.saturating_add(2) < pen.area.height {
+                if y.saturating_add(1) < pen.area.height {
                     pen.put(y, &Line::of(" ").then(line));
                 }
                 y = y.saturating_add(1);
@@ -280,7 +350,6 @@ fn details_screen(m: &Model, pane: Pane, down: usize, pen: &mut Pen<'_>) {
             text_pane(&lines, down, pen);
         }
     }
-    foot(m, &details::legend(c, m.vm(), pane), pen);
 }
 
 /// Draws the screen the person is on, when it is not the table of containers.

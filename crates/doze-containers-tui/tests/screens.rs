@@ -301,7 +301,7 @@ fn details_say_why_a_container_stopped() {
     });
     let after = run.text(110, 20);
     for said in [
-        "✗ Postgres needs a password to start\n",
+        "✗ Postgres needs a password to start",
         "  │ Error: Database is uninitialized and superuser password is not specified.",
         "    -e POSTGRES_PASSWORD=password",
     ] {
