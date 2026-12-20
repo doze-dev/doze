@@ -281,7 +281,10 @@ pub fn legend(
         }
         keys.push(key("d", "details"));
         match selected {
-            Some(c) if actions::can_stop(c) => keys.push(key("x", actions::stop_word(c))),
+            Some(c) if actions::can_stop(c) => {
+                keys.push(key("x", actions::stop_word(c)));
+                keys.push(key("R", "restart"));
+            }
             Some(_) => keys.push(key("⌫", "remove")),
             None => {}
         }
@@ -314,7 +317,7 @@ const NAMED: usize = 28;
 
 /// The keys a legend gives up, first to last, when the window is too narrow for all of them: the ones a person
 /// finds without being told.
-pub const LEGEND_GIVES_UP: [&str; 3] = ["/", ":", "d"];
+pub const LEGEND_GIVES_UP: [&str; 4] = ["R", "/", ":", "d"];
 
 /// The key that opens and closes the list of a pull's layers, while a pull is on screen.
 #[must_use]

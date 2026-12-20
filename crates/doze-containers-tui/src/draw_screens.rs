@@ -183,8 +183,24 @@ fn table(m: &Model, t: &Table, pen: &mut Pen<'_>) {
         0,
         &Line::new().dim(cells(titles).plain().trim_end().to_owned()),
     );
-    let room = usize::from(pen.area.height.saturating_sub(2));
+    let mut room = usize::from(pen.area.height.saturating_sub(2));
+    // A list longer than its room gives a row up to say how much is out of sight.
+    if t.rows.len() > room {
+        room = room.saturating_sub(1);
+    }
     let first = (m.shelf.row + 1).saturating_sub(room);
+    let more: Vec<String> = [
+        (first, "↑"),
+        (t.rows.len().saturating_sub(first + room), "↓"),
+    ]
+    .iter()
+    .filter(|(n, _)| *n > 0)
+    .map(|(n, way)| format!("{way} {n} more"))
+    .collect();
+    if !more.is_empty() {
+        let y = 1 + u16::try_from(room).unwrap_or(0);
+        pen.put(y, &Line::new().dim(format!("   {}", more.join("   "))));
+    }
     for (n, row) in t.rows.iter().enumerate().skip(first).take(room) {
         let y = 1 + u16::try_from(n - first).unwrap_or(u16::MAX - 1);
         let line = cells(row.clone())

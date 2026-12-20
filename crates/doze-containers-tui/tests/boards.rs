@@ -38,7 +38,7 @@ fn board_01_the_live_view() {
    ✗ build-tmp      exited (1)  -         -                              -
    ● happy_kare     awake       9 MB      localhost:8080                 -
 
- ⏎ how to connect  l logs  s shell  d details  x stop  / filter  : go to  ? keys  q quit",
+ ⏎ how to connect  l logs  s shell  d details  x stop  R restart  / filter  : go to  ? keys  q quit",
     );
     // Opening read stored state and asked for nothing: looking never wakes the engine.
     assert_eq!(run.asked, []);

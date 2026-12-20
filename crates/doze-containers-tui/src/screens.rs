@@ -325,7 +325,7 @@ fn on_details(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
         }
         Key::PageUp => *down = (*down).min(most).saturating_sub(PAGE.unsigned_abs()),
         Key::PageDown => *down = down.saturating_add(PAGE.unsigned_abs()).min(most),
-        Key::Esc => m.screen = Screen::Containers,
+        Key::Esc => leave(m),
         Key::Char('e') => {
             flip(pane, Pane::Env);
             *down = 0;
@@ -368,6 +368,11 @@ fn on_disk(m: &mut Model, key: Key) {
     }
 }
 
+/// Leaves the screen: to the shelf a container's details were opened from, else to the containers.
+fn leave(m: &mut Model) {
+    m.screen = m.back.take().unwrap_or_default();
+}
+
 /// The container the selected image or volume is used by, when one of the list's is.
 pub(crate) fn user_of(m: &Model) -> Option<String> {
     let row = m.shelf.row;
@@ -387,6 +392,7 @@ pub(crate) fn user_of(m: &Model) -> Option<String> {
 /// ⏎ on an image or a volume: the details of a container that uses it.
 fn open_user(m: &mut Model, cmds: &mut Vec<Cmd>) {
     let Some(id) = user_of(m) else { return };
+    m.back = Some(m.screen.clone());
     m.selected = Some(id.clone());
     m.reveal = false;
     m.screen = Screen::Details {
@@ -436,8 +442,15 @@ fn on_table(m: &mut Model, key: Key) {
 pub(crate) fn on_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
     let filtering = m.shelf.filter.typing;
     match key {
+        // Back a level: a text pane to the facts, anything else to where it was opened from.
         Key::Char('q') if !filtering => {
-            m.quit = true;
+            match &mut m.screen {
+                Screen::Details { pane, down, .. } if *pane != Pane::Facts => {
+                    *pane = Pane::Facts;
+                    *down = 0;
+                }
+                _ => leave(m),
+            }
             return;
         }
         Key::Char(':') if !filtering => {

@@ -181,6 +181,7 @@ fn follow_again(m: &mut Model, c: &ContainerView, cmds: &mut Vec<Cmd>) {
         cmds.push(logs::read(m, &c.id));
         if let Some(l) = &mut m.logs {
             l.lines.clear();
+            l.mark = None;
             l.open = true;
             l.up = 0;
         }
@@ -396,8 +397,8 @@ pub(crate) fn on_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
         }
         return;
     }
-    if m.pull_open && !matches!(key, Key::Char('p' | 'q' | ':' | '?')) {
-        if key == Key::Esc {
+    if m.pull_open && !matches!(key, Key::Char('p' | ':' | '?')) {
+        if matches!(key, Key::Esc | Key::Char('q')) {
             m.pull_open = false;
         }
         return;
@@ -416,6 +417,7 @@ fn on_table_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
         Key::Char('d') => {
             if let Some(id) = m.selected.clone() {
                 m.reveal = false;
+                m.back = None;
                 m.screen = Screen::Details {
                     id,
                     pane: Pane::Facts,

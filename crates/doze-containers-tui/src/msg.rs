@@ -145,6 +145,13 @@ pub enum Cmd {
     },
     /// `container.stop` with the container's own grace: the person pressed `x`. A sleeper is stopped as it is.
     Stop(String),
+    /// Stops a container and starts it again: the person pressed `R`.
+    Restart {
+        /// The container.
+        id: String,
+        /// For a doze stack's: what its stack is asked to turn it off, then on.
+        stack: Option<(Routed, Routed)>,
+    },
     /// Puts a container to sleep.
     Sleep(String),
     /// `container.remove` of a stopped container: the person answered its question.
@@ -189,6 +196,7 @@ impl Cmd {
             Cmd::WakeEngine
                 | Cmd::Start(_)
                 | Cmd::TurnOn { .. }
+                | Cmd::Restart { .. }
                 | Cmd::Shell(_)
                 | Cmd::RemoveVolume(_)
                 | Cmd::Clean { volumes: true }

@@ -1,12 +1,13 @@
 //! Drawing a log (storyboard tui-05): its first line, the lines that fit above the keys, the keys.
 
-use crate::draw::Pen;
+use crate::draw::{Pen, keys_line};
 use crate::logs::Logs;
 use crate::model::Model;
 use doze_containers_view::logs::{self as words, Showing};
 use doze_containers_view::text::middle;
 use doze_containers_view::top::actions;
 use doze_containers_view::{Line, Tone};
+use ratatui_core::layout::Rect;
 
 /// The rows a line takes: itself, cut at the window's edge, or its pieces when lines are wrapped.
 fn rows(line: &str, width: usize, wrapped: bool) -> Vec<String> {
@@ -51,13 +52,16 @@ fn stamped_rows(line: &str, zone: Option<Option<i32>>, width: usize, wrapped: bo
 }
 
 pub(crate) fn draw(m: &Model, logs: &Logs, pen: &mut Pen<'_>) {
-    let found = logs.found();
-    head(m, logs, found.len(), pen);
+    let lines = logs.shown();
+    head(m, logs, logs.found().len(), pen);
     let height = pen.area.height;
-    let (shown, cursor) = window(m, logs, &found, pen);
+    let (shown, cursor) = window(m, logs, &lines, pen);
     let mut y = 1;
-    for line in &shown {
+    for (line, marked) in &shown {
         pen.put(y, line);
+        if *marked {
+            pen.band(Rect::new(0, y, pen.area.width, 1));
+        }
         y += 1;
     }
     if cursor && y < height.saturating_sub(1) {
@@ -98,7 +102,12 @@ fn head(m: &Model, logs: &Logs, found: usize, pen: &mut Pen<'_>) {
         kept: logs.lines.len(),
         found: (!logs.search.text.is_empty()).then_some(found),
     };
-    let state = said.unwrap_or_else(|| words::state(c, &showing));
+    let at = logs.mark.map(|at| {
+        let found = logs.matches();
+        let n = found.iter().position(|m| *m == at).map_or(0, |n| n + 1);
+        words::match_at(n, found.len())
+    });
+    let state = said.or(at).unwrap_or_else(|| words::state(c, &showing));
     let width = usize::from(pen.area.width);
     if head.width() + 2 + state.width() < width {
         let x = u16::try_from(width - state.width() - 1).unwrap_or(0);
@@ -108,16 +117,57 @@ fn head(m: &Model, logs: &Logs, found: usize, pen: &mut Pen<'_>) {
     }
 }
 
+/// A row with what the search matched lit, and `›` before the match stepped to (seen without colour too).
+fn lit(row: Line, want: &str, marked: bool) -> Line {
+    let want: Vec<char> = want.chars().flat_map(char::to_lowercase).collect();
+    let mut out = Line::new();
+    for (n, mut span) in row.0.into_iter().enumerate() {
+        // Every row starts with a space: the mark takes its place.
+        if n == 0 && marked {
+            span.text = span.text.chars().skip(1).collect();
+            out = out.span(Tone::Warn, "›");
+        }
+        if want.is_empty() || span.tone != Tone::Text {
+            out = out.span(span.tone, span.text);
+            continue;
+        }
+        let text: Vec<char> = span.text.chars().collect();
+        let same = |a: &char, b: &char| a.to_lowercase().next() == Some(*b);
+        let (mut from, mut at) = (0, 0);
+        while at + want.len() <= text.len() {
+            let here = text.get(at..at + want.len()).unwrap_or_default();
+            if here.iter().zip(&want).all(|(a, b)| same(a, b)) {
+                let before = text.get(from..at).unwrap_or_default();
+                out = out.span(span.tone, before.iter().collect::<String>());
+                out = out.span(Tone::Warn, here.iter().collect::<String>());
+                at += want.len();
+                from = at;
+            } else {
+                at += 1;
+            }
+        }
+        let rest = text.get(from..).unwrap_or_default();
+        out = out.span(span.tone, rest.iter().collect::<String>());
+    }
+    out
+}
+
 /// The rows between the head and the keys, and whether the next line's place is marked under them.
-fn window(m: &Model, logs: &Logs, found: &[&str], pen: &Pen<'_>) -> (Vec<Line>, bool) {
+fn window(m: &Model, logs: &Logs, found: &[&str], pen: &Pen<'_>) -> (Vec<(Line, bool)>, bool) {
     let room = usize::from(pen.area.height.saturating_sub(2));
     let width = usize::from(pen.area.width.saturating_sub(2));
     let zone = (logs.id != crate::logs::ENGINE).then_some(m.zone);
     // The window ends `up` lines above the end; it is filled from there back.
     let end = found.len().saturating_sub(logs.up);
-    let mut shown: Vec<Line> = Vec::new();
-    for line in found.iter().take(end).rev() {
-        let mut piece = stamped_rows(line, zone, width, logs.wrapped);
+    let rows_of = |n: usize, line: &str| {
+        let marked = logs.mark == Some(n);
+        let rows = stamped_rows(line, zone, width, logs.wrapped).into_iter();
+        rows.map(|r| (lit(r, &logs.search.text, marked), marked))
+            .collect::<Vec<_>>()
+    };
+    let mut shown: Vec<(Line, bool)> = Vec::new();
+    for (n, line) in found.iter().enumerate().take(end).rev() {
+        let mut piece = rows_of(n, line);
         piece.reverse();
         shown.extend(piece);
         if shown.len() >= room {
@@ -129,11 +179,11 @@ fn window(m: &Model, logs: &Logs, found: &[&str], pen: &Pen<'_>) -> (Vec<Line>, 
     shown.truncate(room.saturating_sub(usize::from(cursor)));
     shown.reverse();
     // At the top there may be rows to spare: the lines after fill them.
-    for line in found.iter().skip(end) {
+    for (n, line) in found.iter().enumerate().skip(end) {
         if shown.len() >= room {
             break;
         }
-        shown.extend(stamped_rows(line, zone, width, logs.wrapped));
+        shown.extend(rows_of(n, line));
     }
     shown.truncate(room);
     (shown, cursor)
@@ -154,8 +204,16 @@ fn legend(logs: &Logs, pen: &mut Pen<'_>) {
             .bright(cursor)
             .text("  ");
     }
-    for k in words::legend(logs.following, logs.wrapped) {
-        l = l.text(" ").bright(k.key).text(format!(" {} ", k.does));
-    }
-    pen.put(last, &l);
+    let step = if logs.search.text.is_empty() || logs.search.typing {
+        None
+    } else if logs.mark.is_some() {
+        Some("matches only")
+    } else {
+        Some("clear search")
+    };
+    // A narrow window gives up the keys before the way out, and the search keeps its place in front of them.
+    // One less: each key is followed by a space, which at the very edge would be cut with a `…`.
+    let room = usize::from(pen.area.width).saturating_sub(l.width() + 1);
+    let keys = keys_line(&words::legend(logs.following, logs.wrapped, step), room);
+    pen.put(last, &l.then(keys));
 }

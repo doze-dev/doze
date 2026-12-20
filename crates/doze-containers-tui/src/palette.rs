@@ -99,6 +99,7 @@ fn of_container(m: &Model, c: &ContainerView, out: &mut Vec<Item>) {
         let verb = actions::stop_word(c);
         let title = format!("{}{} {name}", verb[..1].to_uppercase(), &verb[1..]);
         out.push(item(title, "nothing wakes it after", on(Key::Char('x'))));
+        out.push(item(format!("Restart {name}"), "", on(Key::Char('R'))));
     }
     if let Some(a) = crate::actions::address(c, m.fronted) {
         out.push(item(
@@ -254,6 +255,8 @@ fn run(m: &mut Model, does: Does, cmds: &mut Vec<Cmd>) {
             m.selected = Some(id);
             crate::update::on_key(m, key, cmds);
         }
+        // Leaving is leaving, whatever `q` would do from here.
+        Does::Press(Key::Char('q')) => m.quit = true,
         Does::Press(key) => {
             home(m, cmds);
             crate::update::on_key(m, key, cmds);

@@ -144,6 +144,7 @@ fn work(reach: &Reach, asked: &mpsc::Receiver<Cmd>) {
             | Cmd::Start(_)
             | Cmd::Stop(_)
             | Cmd::Sleep(_)
+            | Cmd::Restart { .. }
             | Cmd::TurnOff { .. }
             | Cmd::TurnOn { .. }
             | Cmd::Remove { .. }
@@ -204,6 +205,17 @@ fn turn(stacks: &Stacks, ask: &Routed) -> Result<(), String> {
     (stacks.0)(&wake)
 }
 
+/// A stack's container's restart: its stack turns it off, then on and awake. One it would not turn off is left.
+fn turn_over(
+    stacks: &Stacks,
+    (off, on): (&Routed, &Routed),
+    stopped: impl FnOnce(),
+) -> Result<(), String> {
+    let done = (stacks.0)(off);
+    stopped();
+    done.and_then(|()| turn(stacks, on))
+}
+
 impl Reach {
     pub(super) fn turn(&self, ask: &Routed) -> Result<(), String> {
         turn(&self.stacks, ask)
@@ -218,6 +230,10 @@ impl Reach {
                 done
             }
             Cmd::TurnOn { ask } => self.turn(ask),
+            Cmd::Restart {
+                id,
+                stack: Some((off, on)),
+            } => turn_over(&self.stacks, (off, on), || self.stopped(id)),
             _ => return false,
         };
         if let Err(why) = done {
@@ -226,9 +242,37 @@ impl Reach {
         true
     }
 
+    /// The stop half is answered: the row no longer says it is stopping.
+    fn stopped(&self, id: &str) {
+        let _ = self.tx.send(Msg::StopAnswered { id: id.to_owned() });
+    }
+
+    /// Stops a container of the engine's own and starts it again; one that would not stop is not started.
+    fn restart(&self, id: &str) {
+        let done = self.connect().and_then(|mut c| {
+            let container = id.to_owned();
+            let stop = Op::ContainerStop {
+                container: container.clone(),
+                grace_secs: None,
+            };
+            let stopped = c.call(stop).map_err(|f| f.message);
+            self.stopped(id);
+            stopped?;
+            c.call(Op::ContainerStart { container })
+                .map_err(|f| f.message)
+        });
+        if let Err(why) = done {
+            let _ = self.tx.send(Msg::Refused(why));
+        }
+    }
+
     /// One operation a key asked for, on a connection of its own.
     fn act(&self, cmd: &Cmd) {
         if self.ask_stack(cmd) {
+            return;
+        }
+        if let Cmd::Restart { id, .. } = cmd {
+            self.restart(id);
             return;
         }
         let op = match cmd {

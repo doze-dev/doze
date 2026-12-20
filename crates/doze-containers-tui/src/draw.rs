@@ -235,10 +235,16 @@ fn second(m: &Model, groups: &[Group], pen: &mut Pen<'_>) {
     }
     if m.filter.typing || !m.filter.text.is_empty() {
         let cursor = if m.filter.typing { "▏" } else { "" };
-        let l = Line::of(" ")
+        let mut l = Line::of(" ")
             .bright("/")
             .span(Tone::Warn, m.filter.text.clone())
             .bright(cursor);
+        // What a key did or the engine refused is said after it: a filter must not make either silent.
+        l = match (&m.refused, &m.said) {
+            (Some((why, _)), _) => l.text("   ").span(Tone::Bad, why.clone()),
+            (None, Some((what, _))) => l.text("   ").good(what.clone()),
+            (None, None) => l,
+        };
         pen.put(1, &l);
         let shown: usize = groups.iter().map(|g| g.rows.len()).sum();
         let count = top::filter_count(shown, m.containers.len());

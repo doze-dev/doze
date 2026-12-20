@@ -63,6 +63,20 @@ fn stop(m: &mut Model, cmds: &mut Vec<Cmd>) {
     }
 }
 
+/// `R`: stops the selected container and starts it again. A stopped one has ⏎ instead.
+fn restart(m: &mut Model, cmds: &mut Vec<Cmd>) {
+    let Some(c) = m.selected().filter(|c| actions::can_stop(c)) else {
+        return;
+    };
+    let stack = route(c, StackVerb::Off).zip(route(c, StackVerb::On));
+    let (id, said) = (c.id.clone(), format!("restarting {}", c.name));
+    if !m.stopping.contains(&id) {
+        m.stopping.push(id.clone());
+        m.said = Some((said, m.now_ms));
+        cmds.push(Cmd::Restart { id, stack });
+    }
+}
+
 fn remove(m: &mut Model) {
     let Some(c) = m.selected() else { return };
     if actions::can_stop(c) {
@@ -78,6 +92,7 @@ pub(crate) fn on_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) -> bool {
     match key {
         Key::Char('x') if answering => stop(m, cmds),
         Key::Char('X') if answering => clear(m),
+        Key::Char('R') if answering => restart(m, cmds),
         Key::Backspace if answering => remove(m),
         // Sleeping the engine stops what is awake: asked first, while anything is.
         Key::Char('Z') if m.vm() == Some(VmPhase::Awake) => {

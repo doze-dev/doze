@@ -175,7 +175,7 @@ fn board_13_a_failed_wake_in_the_header() {
  shop · compose
    · shop-db-1      asleep      [64 MB]   db.shop.containers.doze:5432  a connection 702 ms
 
- r try again  l logs  d details  x stop  L engine log  / filter  : go to  ? keys  q quit",
+ r try again  l logs  d details  x stop  R restart  L engine log  / filter  : go to  ? keys  q quit",
     );
     // An hour passes, the person looks around: nothing asks the engine to try again.
     for _ in 0..60 {
@@ -252,13 +252,14 @@ fn board_14_the_keys() {
  Keys     the same in every view
   ↑ ↓ j k  move                /        filter              :        go to a view
   ⏎        open, wake, start   esc      back                ?        this
-  ^k       do anything         q        quit                g G      first, last
+  ^k       do anything         q        back, or quit       g G      first, last
   l        logs                s        shell               d        details
   x        stop                X        clear exited        ⌫        remove
   c        copy address        C        copy connect line   [ ]      other containers
   e        environment         i        inspect             v        show secrets
   w        wake the engine     Z        sleep the engine (asks while containers run)
   1…8      sort by column      L        the engine's log    c v      on disk: clean, volumes
+  R        restart             n N      match in a log
 
  Looking wakes nothing. In a pipe: dzc status -w
 

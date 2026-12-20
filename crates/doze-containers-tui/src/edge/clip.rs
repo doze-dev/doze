@@ -1,9 +1,11 @@
-//! Whether doze's front door is held here, and copying a container's address to the terminal's clipboard with OSC 52: the terminal, not this program, holds the
-//! clipboard, so it works over ssh. Terminals that refuse OSC 52 (some ask first, or turn it off) copy nothing and
-//! say nothing; tmux passes it on only inside its own wrapping, which is added when `TMUX` is set.
+//! Whether doze's front door is held here, and copying a container's address. Sat at this machine, its own clipboard
+//! program is used: Apple's Terminal and GNOME's ignore OSC 52 and say nothing. Over ssh, or with no such program,
+//! the terminal is asked with OSC 52 (tmux passes it on only inside its own wrapping, added when `TMUX` is set), and
+//! the words say only that it was asked.
 
 use std::io::Write;
 use std::path::PathBuf;
+use std::process::{Command, Stdio};
 
 use crate::msg::Address;
 use doze_containers_view::names;
@@ -18,16 +20,63 @@ pub(super) fn front_door_held() -> bool {
     home.is_some_and(|h| doze_containers_client::front_door::held(&h))
 }
 
-/// Copies `a` to the terminal's clipboard as it is shown (a web address with its scheme); the words that say so, or
-/// why not.
+/// Copies `a` as it is shown (a web address with its scheme); the words that say so, or why not.
 pub(super) fn copy(a: &Address) -> Result<String, String> {
     let url = &a.at.copy;
-    let tmux = std::env::var_os("TMUX").is_some_and(|t| !t.is_empty());
+    let set = |name: &str| std::env::var_os(name).is_some_and(|v| !v.is_empty());
+    if programs(cfg!(target_os = "macos"), set)
+        .iter()
+        .any(|p| piped(p, url))
+    {
+        return Ok(names::copied(url));
+    }
+    let tmux = set("TMUX");
     let mut out = std::io::stdout();
     out.write_all(osc52(url, tmux).as_bytes())
         .and_then(|()| out.flush())
         .map_err(|e| format!("the terminal could not be written: {e}"))?;
-    Ok(names::copied(url))
+    Ok(names::asked_to_copy(url))
+}
+
+/// The clipboard programs of the machine the person sits at, best first; none over ssh, where this machine's
+/// clipboard is not theirs.
+fn programs(mac: bool, set: impl Fn(&str) -> bool) -> Vec<&'static [&'static str]> {
+    let mut to: Vec<&'static [&'static str]> = Vec::new();
+    if set("SSH_CONNECTION") || set("SSH_TTY") {
+        return to;
+    }
+    if mac {
+        to.push(&["pbcopy"]);
+        return to;
+    }
+    if set("WAYLAND_DISPLAY") {
+        to.push(&["wl-copy"]);
+    }
+    if set("DISPLAY") {
+        to.push(&["xclip", "-selection", "clipboard"]);
+    }
+    to
+}
+
+/// Whether `program` was there and took `text`.
+fn piped(program: &[&str], text: &str) -> bool {
+    let Some((name, args)) = program.split_first() else {
+        return false;
+    };
+    // Its own output goes nowhere: it must not draw over the view, and the ones that stay to hold the selection
+    // must not keep a pipe open.
+    let child = Command::new(name)
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn();
+    let Ok(mut child) = child else { return false };
+    let written = child
+        .stdin
+        .take()
+        .is_some_and(|mut pipe| pipe.write_all(text.as_bytes()).is_ok());
+    child.wait().is_ok_and(|s| s.success()) && written
 }
 
 /// The OSC 52 sequence that sets the clipboard to `text`, wrapped for tmux when `tmux`.
@@ -63,6 +112,18 @@ fn base64(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn this_machines_clipboard_is_used_only_by_someone_sat_at_it() {
+        let with = |names: &'static [&'static str]| move |n: &str| names.contains(&n);
+        assert_eq!(programs(true, with(&[])), [["pbcopy"]]);
+        assert!(programs(true, with(&["SSH_CONNECTION"])).is_empty());
+        assert!(programs(false, with(&["SSH_TTY", "DISPLAY"])).is_empty());
+        assert!(programs(false, with(&[])).is_empty());
+        let both = programs(false, with(&["WAYLAND_DISPLAY", "DISPLAY"]));
+        assert_eq!(both.first().and_then(|p| p.first()), Some(&"wl-copy"));
+        assert_eq!(both.last().and_then(|p| p.first()), Some(&"xclip"));
+    }
 
     #[test]
     fn base64_is_rfc_4648s() {

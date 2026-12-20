@@ -16,6 +16,8 @@ mod fixture;
 mod vt;
 
 use doze_containers_client::fake::FakeEngine;
+use doze_control::fixture::{FixtureDaemon, Script};
+use doze_projects::StackKey;
 use fixture::Sandbox;
 use std::io::{Read as _, Write as _};
 use std::process::Command;
@@ -402,6 +404,67 @@ fn top_in_a_pipe_refuses_and_names_status_w() {
         String::from_utf8_lossy(&out.stderr),
         "error[DZ0101]: the live view needs a terminal: it draws the whole screen and reads keys\n  fix: doze containers status -w   (the engine, redrawn as it changes; -o json for a program)\n"
     );
+}
+
+/// What a stack's daemon was told to do, in order.
+fn told(daemon: &FixtureDaemon) -> Vec<String> {
+    daemon
+        .requests()
+        .into_iter()
+        .filter(|r| ["on", "off", "wake", "sleep"].contains(&r.op.as_str()))
+        .map(|r| format!("{} {}", r.op, r.db))
+        .collect()
+}
+
+/// A doze stack's container: restart and sleep are asked of its stack's daemon, the engine is asked for nothing
+/// behind the stack's back, and a sleep is left a sleep. Ctrl with a letter and pasted text do nothing.
+#[test]
+fn top_asks_a_stacks_daemon_to_restart_and_sleep_its_container() {
+    let sb = Sandbox::new("top-stack");
+    let run = sb.root.join("run");
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let engine = FakeEngine::from_file(&run, &fixtures.join("engine/top-stack.ndjson")).unwrap();
+    let text = std::fs::read_to_string(fixtures.join("daemon/post.ndjson"))
+        .unwrap()
+        .replace("{sandbox}", &sb.root.display().to_string());
+    let mut script = Script::parse("post", &text).unwrap();
+    script.build.get_or_insert_with(doze_cli::ctx::build);
+    let sock = StackKey::for_config(&sb.home(), &sb.project().join("doze.hcl")).socket();
+    std::fs::create_dir_all(sock.parent().unwrap()).unwrap();
+    let daemon = FixtureDaemon::start(&sock, script).unwrap();
+
+    let mut top = Top::open(&sb, &run);
+    until("the stack's container is drawn", || top.shows("post-mail"));
+    // Ctrl-X, Ctrl-R and a paste with the keys in it.
+    top.press(b"\x18\x12\x1b[200~xRs\x1b[201~");
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(told(&daemon), Vec::<String>::new());
+
+    top.press(b"R");
+    until("R turns it off, on and awake", || told(&daemon).len() >= 3);
+    assert_eq!(told(&daemon), ["off mail", "on mail", "wake mail"]);
+
+    std::thread::sleep(Duration::from_millis(300));
+    top.press(b"\x0bsleep post\r");
+    until("sleep is asked", || told(&daemon).len() >= 4);
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(
+        told(&daemon)[3..],
+        ["sleep mail"],
+        "nothing wakes it after: {:?}",
+        told(&daemon)
+    );
+    let acted: Vec<_> = ops(&engine)
+        .into_iter()
+        .filter(|o| {
+            ["container.stop", "container.start", "container.sleep"].contains(&o.as_str())
+                || o == "engine.wake"
+        })
+        .collect();
+    assert_eq!(acted, Vec::<String>::new());
+
+    top.press(b"q");
+    assert_eq!(top.ended().0, Some(0));
 }
 
 #[path = "support/top_by_hand.rs"]

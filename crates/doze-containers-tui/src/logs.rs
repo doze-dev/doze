@@ -29,6 +29,8 @@ pub struct Logs {
     pub up: usize,
     /// The search (`/`): only lines with its text are shown.
     pub search: Filter,
+    /// The match stepped to (`n`, `N`), among the lines kept.
+    pub(crate) mark: Option<usize>,
     /// What a key did (a file saved), until the next key.
     pub said: Option<String>,
 }
@@ -45,8 +47,60 @@ impl Logs {
             wrapped: false,
             up: 0,
             search: Filter::default(),
+            mark: None,
             said: None,
         }
+    }
+
+    /// The lines the search matches, by where they stand among those kept.
+    #[must_use]
+    pub(crate) fn matches(&self) -> Vec<usize> {
+        let want = self.search.text.to_lowercase();
+        if want.is_empty() {
+            return Vec::new();
+        }
+        let lines = self.lines.iter().enumerate();
+        lines
+            .filter(|(_, l)| self.text(l).to_lowercase().contains(&want))
+            .map(|(n, _)| n)
+            .collect()
+    }
+
+    /// `n` and `N`: the match before the one shown (the newest, at first) or after it, among all the lines around
+    /// it, in a window of `room`.
+    fn step(&mut self, older: bool, room: usize) {
+        let found = self.matches();
+        let to = match self.mark {
+            Some(at) if older => found.iter().rev().find(|n| **n < at),
+            Some(at) => found.iter().find(|n| **n > at),
+            None => found.last(),
+        };
+        let Some(to) = to.copied() else {
+            let way = if older { "older" } else { "newer" };
+            self.said = Some(match found.len() {
+                0 => "nothing matches".to_owned(),
+                _ => format!("no {way} match"),
+            });
+            return;
+        };
+        self.mark = Some(to);
+        self.following = false;
+        // The match in the middle of the window; a wrapped line takes rows of its own, so then at its foot.
+        let under = if self.wrapped { 0 } else { room / 2 };
+        let window = if self.wrapped { 1 } else { room.max(1) };
+        let below = self.lines.len().saturating_sub(to + 1);
+        self.up = below
+            .saturating_sub(under)
+            .min(self.lines.len().saturating_sub(window));
+    }
+
+    /// The lines on screen: with a search and no match stepped to, only the matches.
+    #[must_use]
+    pub(crate) fn shown(&self) -> Vec<&str> {
+        if self.mark.is_some() {
+            return self.lines.iter().map(String::as_str).collect();
+        }
+        self.found()
     }
 
     /// The lines the search leaves (all of them without one), as kept: with the time the engine put in front of
@@ -73,13 +127,16 @@ impl Logs {
     /// New lines from the stream. While the person reads further up, the window stays on what they read.
     pub fn add(&mut self, lines: Vec<String>) {
         let want = self.search.text.to_lowercase();
+        // Where only matches are shown, only they move what is read.
+        let all = want.is_empty() || self.mark.is_some();
         let added = lines
             .iter()
-            .filter(|l| want.is_empty() || self.text(l).to_lowercase().contains(&want))
+            .filter(|l| all || self.text(l).to_lowercase().contains(&want))
             .count();
         self.lines.extend(lines);
         while self.lines.len() > words::KEPT {
             self.lines.pop_front();
+            self.mark = self.mark.map(|at| at.saturating_sub(1));
         }
         if !self.following {
             self.up = (self.up + added).min(self.lines.len().saturating_sub(1));
@@ -91,7 +148,7 @@ impl Logs {
     fn scroll(&mut self, by: isize, room: usize) {
         // Wrapped lines take more rows than one, so the first may stand anywhere in the window.
         let window = if self.wrapped { 1 } else { room.max(1) };
-        let top = self.found().len().saturating_sub(window);
+        let top = self.shown().len().saturating_sub(window);
         self.up = self.up.saturating_add_signed(by).min(top);
         if by > 0 && self.up > 0 {
             self.following = false;
@@ -171,11 +228,20 @@ pub(crate) fn on_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
             Key::Esc => logs.search = Filter::default(),
             _ => {}
         }
+        logs.mark = None;
         logs.up = 0;
         return;
     }
     match key {
-        Key::Char('q') => m.quit = true,
+        Key::Char('q') => {
+            m.logs = None;
+            cmds.push(Cmd::LogsStop);
+        }
+        // From a match in its place, back to the matches alone.
+        Key::Esc if logs.mark.is_some() => {
+            logs.mark = None;
+            logs.up = 0;
+        }
         Key::Esc if !logs.search.text.is_empty() => {
             logs.search = Filter::default();
             logs.up = 0;
@@ -185,6 +251,8 @@ pub(crate) fn on_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
             cmds.push(Cmd::LogsStop);
         }
         Key::Char('/') => logs.search.typing = true,
+        Key::Char('n') if !logs.search.text.is_empty() => logs.step(true, room),
+        Key::Char('N') if !logs.search.text.is_empty() => logs.step(false, room),
         Key::Char('f') => {
             logs.following = !logs.following;
             if logs.following {

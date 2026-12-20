@@ -346,6 +346,7 @@ fn the_legend_shows_only_what_is_possible() {
             "s shell (wakes it)",
             "d details",
             "x stop",
+            "R restart",
             "/ filter",
             ": go to",
             "? keys",
