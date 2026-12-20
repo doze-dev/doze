@@ -10,7 +10,6 @@ use std::time::{Duration, SystemTime};
 use doze_display::{Cause, EventKind, Tone, first_line};
 
 use super::name_of;
-use crate::convert;
 use crate::events::EVENTS_KEPT;
 use crate::page::time::Zone;
 use crate::view::StackView;
@@ -69,7 +68,7 @@ fn of_stack(st: &StackView) -> Vec<Wake> {
     let key = st.key.dir().to_string_lossy().into_owned();
     let mut asked: HashMap<String, Cause> = HashMap::new();
     let mut out = Vec::new();
-    for e in st.events.iter().map(convert::event) {
+    for e in st.events.said() {
         match e.kind {
             EventKind::Wake => {
                 asked.insert(e.instance.clone(), e.cause.clone());
@@ -78,7 +77,7 @@ fn of_stack(st: &StackView) -> Vec<Wake> {
                 stack: name.clone(),
                 key: key.clone(),
                 cause: asked.remove(&e.instance).unwrap_or_default(),
-                instance: e.instance,
+                instance: e.instance.clone(),
                 at: e.time,
                 took: e.took,
             }),
@@ -188,7 +187,7 @@ pub fn recent(stacks: &[StackView], now: SystemTime, zone: Zone, n: usize) -> Ve
         let name = name_of(st);
         let key = st.key.dir().to_string_lossy().into_owned();
         let mut asked: HashMap<String, Cause> = HashMap::new();
-        for e in st.events.iter().map(convert::event) {
+        for e in st.events.said() {
             let inst = e.instance.clone();
             let task = skip.contains(&inst.as_str());
             let (what, rest, tone) = match &e.kind {

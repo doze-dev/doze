@@ -214,7 +214,7 @@ impl Root {
             (
                 f.doctor(&stacks, cx),
                 (broken, checking),
-                f.leftovers(&home, &stacks, cx)
+                f.leftovers(&home, &stacks, false, cx)
                     .map(|l| doze_desk::settings::leftovers::counts(&l))
                     .unwrap_or_default(),
             )

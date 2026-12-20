@@ -1,8 +1,6 @@
 //! A task's runs, as its page lists them: when, why, how long, how each ended, and each one's run in the logs.
 
 use super::time::{self, Zone};
-use crate::convert;
-use doze_control as wire;
 use doze_display as words;
 use std::time::SystemTime;
 
@@ -25,13 +23,12 @@ pub struct RunRow {
 
 /// A task's runs from the journal, newest first.
 pub fn runs(
-    events: &[wire::Event],
+    events: &[words::Event],
     v: &words::Instance,
     now: SystemTime,
     zone: Zone,
 ) -> Vec<RunRow> {
-    let events: Vec<words::Event> = events.iter().map(convert::event).collect();
-    let runs = words::run_history(&events, &v.name, v.task.as_ref());
+    let runs = words::run_history(events, &v.name, v.task.as_ref());
     let n = runs.len();
     runs.iter()
         .enumerate()

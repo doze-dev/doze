@@ -2,8 +2,9 @@
 
 use crate::conn::Link;
 use crate::console::ConsoleView;
+use crate::events::Journal;
 use crate::series::Series;
-use doze_control::{Event, InstanceView};
+use doze_control::InstanceView;
 use doze_projects::StackKey;
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -33,7 +34,7 @@ pub struct StackView {
     /// The stack as last seen, in name order.
     pub instances: Arc<Vec<InstanceView>>,
     /// The journal kept, oldest first.
-    pub events: Arc<Vec<Event>>,
+    pub events: Arc<Journal>,
     /// Each instance's meters over time, while a page watches stats.
     pub series: Arc<BTreeMap<String, Series>>,
     /// The module consoles pages are showing, by instance.

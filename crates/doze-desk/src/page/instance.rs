@@ -188,12 +188,12 @@ pub fn instance_page(
     out.needs = needs(v, &snap);
     out.vitals = vitals(st, name, v);
     out.unwell = unwell(v);
-    out.recent = parts::recent(&st.events, name, zone);
+    out.recent = parts::recent(st.events.said(), name, zone);
     out.stuck = crate::attention::stuck_waking(st, v, now)
         .map(|it| it.detail)
         .unwrap_or_default();
     if v.kind == Kind::Task {
-        out.runs = parts::runs(&st.events, v, now, zone);
+        out.runs = parts::runs(st.events.said(), v, now, zone);
         if let Some(ring) = ring {
             parts::match_runs(&mut out.runs, &logs::runs_of(ring, name));
         }

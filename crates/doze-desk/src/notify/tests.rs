@@ -183,7 +183,7 @@ fn a_wake_stuck_for_five_minutes_with_two_quiet_is_said_once() {
     let waking = json!({"name": "api", "kind": "app", "state": "booting"});
     let mut st = on("shop-1", "shop", &[waking]);
     r.next(std::slice::from_ref(&st), &hidden, at);
-    st.events = Arc::new(vec![event(at, "wake")]);
+    st.events = Arc::new(vec![event(at, "wake")].into());
     // Four minutes in: not yet.
     let soon = at + Duration::from_secs(4 * 60);
     assert!(
