@@ -1,0 +1,5 @@
+{
+  "kind": "EngineWarm",
+  "schema": "doze/v2",
+  "warmSecs": 300
+}

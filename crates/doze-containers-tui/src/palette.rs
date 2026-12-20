@@ -6,6 +6,7 @@ use crate::model::Model;
 use crate::msg::{Cmd, Key};
 use crate::screens::{self};
 use doze_containers_client::control::{ContainerPhase, ContainerView, VmPhase};
+use doze_containers_view::machine;
 use doze_containers_view::stack::{StackVerb, route};
 use doze_containers_view::top::shelf_view::View;
 use doze_containers_view::top::{self, actions};
@@ -46,6 +47,8 @@ pub(crate) enum Does {
     Sleep(String),
     Go(View),
     Press(Key),
+    /// `engine.warm`.
+    Warm(Option<u64>),
 }
 
 /// One row: what it does in words, and what comes of it.
@@ -153,6 +156,16 @@ fn everywhere(m: &Model, out: &mut Vec<Item>) {
         Some(VmPhase::Asleep) => out.push(item("Wake the engine", "", Does::Press(Key::Char('w')))),
         _ => {}
     }
+    for (word, secs) in machine::WARM_CHOICES {
+        if m.engine.as_ref().is_some_and(|e| e.warm_secs != secs) {
+            let title = format!("Keep the engine warm: {}", word.to_lowercase());
+            out.push(item(
+                title,
+                "after its last container stops",
+                Does::Warm(secs),
+            ));
+        }
+    }
     out.push(item(
         "Show the engine's log",
         "",
@@ -245,6 +258,11 @@ fn run(m: &mut Model, does: Does, cmds: &mut Vec<Cmd>) {
         Does::Go(view) => {
             home(m, cmds);
             screens::go(m, view);
+        }
+        Does::Warm(secs) => {
+            let word = machine::warm_word(secs).to_lowercase();
+            m.said = Some((format!("warm time: {word}"), m.now_ms));
+            cmds.push(Cmd::KeepWarm(secs));
         }
         Does::On(id, key) => {
             home(m, cmds);

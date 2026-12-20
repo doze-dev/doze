@@ -178,6 +178,15 @@ impl Hub {
         self.engine_answer(op(ask, target, force)).map(|_| ())
     }
 
+    /// `engine.warm`: how long the VM stays up after its last container stops (`None`: always). It wakes nothing; the
+    /// engine keeps it and tells it as an event. Call it off the UI thread.
+    ///
+    /// # Errors
+    /// The engine's refusal in its own words, or that nothing answers.
+    pub fn engine_keep_warm(&self, secs: Option<u64>) -> Result<(), String> {
+        self.engine_answer(Op::EngineWarm { secs }).map(|_| ())
+    }
+
     /// The clean-up the Images page's card and Needs you's "Clean up" ask for: every image no container uses goes,
     /// every volume stays. The engine does it on the host, with the VM asleep or awake, and wakes nothing; it tells
     /// the images that went and the next dry run as events, so the card goes once nothing is left. Call it off the

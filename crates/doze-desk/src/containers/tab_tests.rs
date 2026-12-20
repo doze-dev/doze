@@ -67,10 +67,14 @@ fn the_engine_page_says_its_state_and_offers_the_verb_that_fits() {
     );
     assert_eq!(up.memory.now, "1.1 GB");
     assert_eq!(up.warm.window.as_deref(), Some("30 min"));
-    assert!(
-        up.warm.choices.is_empty(),
-        "the engine cannot be told a window yet"
-    );
+    let on: Vec<&str> = up
+        .warm
+        .choices
+        .iter()
+        .filter(|c| c.1)
+        .map(|c| c.0)
+        .collect();
+    assert_eq!((up.warm.choices.len(), on), (5, vec!["30 min"]));
     assert_eq!(up.version, "Version 0.1.2");
     let disk: Vec<(&str, &str)> = up.disk.iter().map(|d| (d.name, d.size.as_str())).collect();
     assert_eq!(

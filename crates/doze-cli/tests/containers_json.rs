@@ -72,6 +72,19 @@ const CASES: &[(&str, Option<&str>, &str, u8)] = &[
         0,
     ),
     ("docker-env", Some("asleep"), "containers env -o json", 0),
+    // The script answers only the seconds it names, so this holds what is sent.
+    (
+        "engine-warm",
+        Some("awake"),
+        "containers engine warm 5m -o json",
+        0,
+    ),
+    (
+        "error-warm-time",
+        None,
+        "containers engine warm soon -o json",
+        2,
+    ),
     ("error-no-engine", None, "containers -o json", 10),
     (
         "error-other-protocol",

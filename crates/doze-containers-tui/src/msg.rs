@@ -152,6 +152,8 @@ pub enum Cmd {
         /// For a doze stack's: what its stack is asked to turn it off, then on.
         stack: Option<(Routed, Routed)>,
     },
+    /// `engine.warm`: how long the VM stays up after its last container stops (`None`: always). Wakes nothing.
+    KeepWarm(Option<u64>),
     /// Puts a container to sleep.
     Sleep(String),
     /// `container.remove` of a stopped container: the person answered its question.

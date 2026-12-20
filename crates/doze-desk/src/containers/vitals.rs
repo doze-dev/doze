@@ -145,7 +145,7 @@ fn note(e: &EngineState, now_ms: u64) -> String {
             match (v.running, v.sleeps_at_ms) {
                 (0, Some(at)) => format!("empty · sleeps in {}", clock(at.saturating_sub(now_ms))),
                 (0, None) => "empty".to_owned(),
-                _ => "sleeps when idle".to_owned(),
+                _ => doze_containers_view::machine::idle_word(v.warm_secs).to_owned(),
             }
         }
         VmPhase::Asleep => who::slept_because(v, &Invocation::DOZE, Os::here())

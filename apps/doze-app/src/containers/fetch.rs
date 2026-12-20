@@ -83,6 +83,23 @@ impl ContainersView {
         cx.notify();
     }
 
+    /// `engine.warm`, off the UI thread; the engine's event moves the pressed choice, a refusal is said.
+    pub(crate) fn keep_warm(&mut self, secs: Option<u64>, cx: &mut Context<Self>) {
+        let hub = self.hub.clone();
+        cx.spawn(async move |this, cx| {
+            let asked = cx
+                .background_executor()
+                .spawn(async move { hub.engine_keep_warm(secs) })
+                .await;
+            let _ = this.update(cx, |v, cx| {
+                if let Err(why) = asked {
+                    v.refused("", why, cx);
+                }
+            });
+        })
+        .detach();
+    }
+
     /// The clean-up the Images card and Needs you's "Clean up" ask for, off the UI thread: its button says
     /// "Removing…" until the engine answers, then the foot says what went (or why nothing did) and the page shows
     /// the images read again, the card gone once nothing is left. A second click while it runs asks nothing.

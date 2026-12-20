@@ -144,6 +144,7 @@ fn work(reach: &Reach, asked: &mpsc::Receiver<Cmd>) {
             | Cmd::Start(_)
             | Cmd::Stop(_)
             | Cmd::Sleep(_)
+            | Cmd::KeepWarm(_)
             | Cmd::Restart { .. }
             | Cmd::TurnOff { .. }
             | Cmd::TurnOn { .. }
@@ -285,6 +286,7 @@ impl Reach {
                 container: id.clone(),
                 grace_secs: None,
             },
+            Cmd::KeepWarm(secs) => Op::EngineWarm { secs: *secs },
             Cmd::Sleep(id) => Op::ContainerSleep {
                 container: id.clone(),
             },

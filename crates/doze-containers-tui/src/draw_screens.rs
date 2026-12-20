@@ -9,6 +9,7 @@ use crate::paint::Ink;
 use crate::screens::{Ask, Screen};
 use doze_containers_client::control::ContainerView;
 use doze_containers_view::logs::crumbs;
+use doze_containers_view::machine;
 use doze_containers_view::page::About;
 use doze_containers_view::text::middle;
 use doze_containers_view::top::details::{self, Pane};
@@ -301,7 +302,15 @@ fn engine_screen(m: &Model, pen: &mut Pen<'_>) {
     head(m, &[View::Engine.name()], &Line::new(), pen);
     notice(m, None, pen);
     engine_body(m, &mut body(pen, "Engine"));
-    foot(m, &shelf_view::plain_legend(), pen);
+    let mut keys = shelf_view::plain_legend();
+    if m.engine.is_some() {
+        let warm = Key {
+            key: "[ ]",
+            does: "warm time".to_owned(),
+        };
+        keys.insert(0, warm);
+    }
+    foot(m, &keys, pen);
 }
 
 fn engine_body(m: &Model, pen: &mut Pen<'_>) {
@@ -316,7 +325,11 @@ fn engine_body(m: &Model, pen: &mut Pen<'_>) {
             os: m.os,
             inv: &m.inv,
         };
-        for (n, (key, line)) in engine::status(&status).into_iter().enumerate() {
+        let mut rows = engine::status(&status);
+        rows.push(("", Line::new()));
+        let warm = machine::warm_rows(e.warm_secs).into_iter().enumerate();
+        rows.extend(warm.map(|(n, line)| (if n == 0 { "warm" } else { "" }, line)));
+        for (n, (key, line)) in rows.into_iter().enumerate() {
             let y = u16::try_from(n).unwrap_or(u16::MAX);
             pen.put(y, &Line::of(format!(" {key:<9}")).then(line));
         }

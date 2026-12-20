@@ -1,7 +1,8 @@
-//! Storyboard app-09: the engine's own figures. Its state and last wake; Memory; Staying warm (read-only: the
-//! engine has no operation to set its window yet); Disk; Docker (what `doze containers doctor` says of it, and
+//! Storyboard app-09: the engine's own figures. Its state and last wake; Memory; Staying warm (how long the VM
+//! stays up after its last container stops, pressed to change); Disk; Docker (what `doze containers doctor` says of it, and
 //! the two ways to point docker here); its version, and the checks and its log through the commands' library.
 
+use doze_containers_view::machine::WARM_CHOICES;
 use doze_desk::containers::sheets;
 use doze_desk::containers::tools::Tool;
 use doze_desk::containers::{Ask, EnginePage};
@@ -11,6 +12,7 @@ use super::{ContainersEvent, ContainersView, parts};
 use crate::instance::ui::{button, card, heading, pill};
 use crate::kit::{dot_tone, flip_copied, mono, s, says_copied};
 use crate::theme::{Tokens, ty};
+use crate::widgets::{OnClick, seg};
 
 fn kv(t: &Tokens, k: &str, v: &str) -> gpui::Div {
     div()
@@ -42,7 +44,7 @@ fn memory(t: &Tokens, p: &EnginePage) -> gpui::Div {
     c
 }
 
-fn warm(t: &Tokens, p: &EnginePage) -> gpui::Div {
+fn warm(t: &Tokens, p: &EnginePage, cx: &mut Context<ContainersView>) -> gpui::Div {
     let w = &p.warm;
     let mut c = card(t).child(heading(t, "Staying warm", None)).child(
         div()
@@ -50,8 +52,26 @@ fn warm(t: &Tokens, p: &EnginePage) -> gpui::Div {
             .line_height(px(ty::LH_18))
             .child(s(&w.sentence)),
     );
-    if let Some(window) = &w.window {
+    // A window of the person's own (`engine warm 10m`) is none of the choices: it is said above them.
+    if let Some(window) = &w.window
+        && !w.choices.iter().any(|(_, on)| *on)
+    {
         c = c.child(kv(t, "Window", window));
+    }
+    if !w.choices.is_empty() {
+        let items = WARM_CHOICES
+            .iter()
+            .zip(&w.choices)
+            .map(|((word, secs), (_, on))| {
+                let secs = *secs;
+                let click: OnClick =
+                    Box::new(cx.listener(move |v: &mut ContainersView, _, _, cx| {
+                        v.keep_warm(secs, cx);
+                    }));
+                (div().child(*word).into_any_element(), *on, Some(click))
+            })
+            .collect();
+        c = c.child(div().flex().py(px(6.)).child(seg(t, "ct-warm", 11., items)));
     }
     if let Some(cost) = &w.cost {
         c = c.child(div().text_size(px(ty::SM)).text_color(t.dim).child(s(cost)));
@@ -292,7 +312,7 @@ pub(super) fn page(
         .flex_col()
         .gap(px(14.))
         .child(head)
-        .child(row(memory(t, p), warm(t, p)))
+        .child(row(memory(t, p), warm(t, p, cx)))
         .child(row(disk(t, p), docker(t, v, cx)))
         .children(tools(t, v, p, cx))
 }
