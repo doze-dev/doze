@@ -26,6 +26,8 @@ pub enum Key {
     End,
     /// Ctrl-C: leaves, as `q` does.
     Interrupt,
+    /// `^k`: the action search box.
+    Jump,
 }
 
 /// Something that happened.
@@ -137,6 +139,8 @@ pub enum Cmd {
     },
     /// `container.stop` with the container's own grace: the person pressed `x`. A sleeper is stopped as it is.
     Stop(String),
+    /// Puts a container to sleep.
+    Sleep(String),
     /// `container.remove` of a stopped container: the person answered its question.
     Remove {
         /// The container.

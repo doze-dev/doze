@@ -2,7 +2,8 @@
 #![allow(clippy::panic, reason = "a test says what it could not find")]
 mod support;
 
-use doze_containers_tui::Msg;
+use doze_containers_client::control::EventKind;
+use doze_containers_tui::{Ask, Cmd, Key, Msg};
 use ratatui_core::style::Color;
 use support::*;
 
@@ -20,10 +21,10 @@ fn a_wide_window_shows_the_saving_the_list_and_the_selected_one() {
     let mut run = Run::opened(awake(), containers());
     run.send(Msg::Stats(stats())).keys("j");
     let screen = run.text(130, 34);
-    // What the sleeper held, beside what the awake ones hold.
+    // What the sleeper held, beside what is still held.
     let (_, saving) = row_of(&screen, "given back by 1 sleeping container");
     assert!(
-        saving.contains("64 MB given") && saving.contains("awake"),
+        saving.contains("64 MB given") && saving.contains("held"),
         "{saving}"
     );
     // Two lines a container: its state and memory, then its image, address and age.
@@ -84,4 +85,80 @@ fn a_short_list_keeps_the_selected_one_in_sight_and_counts_the_rest() {
         !bottom.contains("more"),
         "no container is out of sight: {bottom}"
     );
+}
+
+#[test]
+fn the_search_box_finds_an_action_and_runs_it_as_its_key_would() {
+    let mut run = Run::opened(awake(), containers());
+    run.send(Msg::Key(Key::Jump));
+    let unsaid = run.text(130, 34);
+    assert!(unsaid.contains("Logs of shop-api-1"), "{unsaid}");
+    assert!(!unsaid.contains("Logs of shop-db-1"), "{unsaid}");
+    run.keys("sleep web");
+    let screen = run.text(130, 34);
+    assert!(
+        screen.contains("Do anything") && screen.contains("Sleep shop-web-1"),
+        "{screen}"
+    );
+    run.keys("\n");
+    assert_eq!(run.asked, [Cmd::Sleep(id("shop-web-1"))]);
+    assert_eq!(run.model.palette, None, "it closes on what it did");
+    // A removal is still asked about, and typing j, k and q only types.
+    run.asked.clear();
+    run.send(Msg::Key(Key::Jump)).keys("remove build\n");
+    assert_eq!(
+        run.model.ask,
+        Some(Ask::Container {
+            id: id("build-tmp")
+        })
+    );
+    assert_eq!(run.asked, []);
+    run.keys("n");
+    run.send(Msg::Key(Key::Jump)).keys("jkq");
+    assert!(run.text(80, 20).contains("nothing is called that"));
+    assert!(!run.model.quit);
+    run.keys("\x1b");
+    assert_eq!(run.model.palette, None);
+}
+
+#[test]
+fn a_wake_is_told_in_the_panel_and_remembered_in_its_bar() {
+    let mut run = Run::opened(awake(), containers());
+    run.keys("j");
+    run.after(10 * MIN);
+    run.send(event(EventKind::Wake {
+        cause: "published port 5432".into(),
+        took_ms: 702,
+        stages: Vec::new(),
+        container: Some(id("shop-db-1")),
+        client: None,
+    }));
+    let mut db = containers();
+    let db = db.remove(1);
+    run.send(event(EventKind::Container(Box::new(container(
+        "shop-db-1",
+        "running",
+        &[(5432, 5432)],
+        serde_json::json!({"project": "shop", "image": db.image}),
+    )))));
+    run.after(1_000);
+    let screen = run.text(130, 34);
+    assert!(screen.contains("✓ shop-db-1 woke in 702 ms"), "{screen}");
+    assert!(screen.contains("Since you opened this"), "{screen}");
+    let (_, said) = row_of(&screen, "asleep 10m");
+    assert!(said.contains("awake"), "{said}");
+}
+
+#[test]
+fn memory_is_drawn_from_the_samples_seen_since_it_opened() {
+    let mut run = Run::opened(awake(), containers());
+    run.send(Msg::Stats(stats()));
+    assert!(
+        !run.text(130, 34).contains("Memory  "),
+        "one sample is no line"
+    );
+    run.send(Msg::Stats(stats()));
+    let screen = run.text(130, 34);
+    assert!(screen.contains("Memory  60 MB, at most 60 MB"), "{screen}");
+    assert!(screen.contains("██"), "{screen}");
 }

@@ -140,6 +140,7 @@ fn read(mut source: impl Source, woken: &UnixStream, stop: &AtomicBool, tx: &Sen
 fn key_of(code: KeyCode, mods: KeyModifiers) -> Option<Key> {
     Some(match code {
         KeyCode::Char('c') if mods.contains(KeyModifiers::CONTROL) => Key::Interrupt,
+        KeyCode::Char('k') if mods.contains(KeyModifiers::CONTROL) => Key::Jump,
         // Alt with a key is no key of this view (and never a letter typed into the filter).
         KeyCode::Char(_) if mods.contains(KeyModifiers::ALT) => return None,
         KeyCode::Char(c) => Key::Char(c),

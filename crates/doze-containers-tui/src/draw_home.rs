@@ -4,6 +4,7 @@
 
 use crate::draw::Pen;
 use crate::draw_panel::frame;
+use crate::draw_vitals::{memory, spells, sweep};
 use crate::model::Model;
 use crate::paint::Ink;
 use doze_containers_client::control::{ContainerPhase, ContainerView};
@@ -48,6 +49,7 @@ pub(crate) fn draw(m: &Model, groups: &[Group], pen: &mut Pen<'_>) {
             tall,
         );
         about_panel(m, c, beside, pen);
+        toast(m, beside, pen);
     }
 }
 
@@ -59,9 +61,9 @@ fn saving_panel(s: &Saving, r: Rect, pen: &mut Pen<'_>) {
         .bright(s.figure.clone())
         .text(format!(" {}", s.words));
     pen.at(r.x + 2, r.y + 1, r.width - 4, &said);
-    let beside = format!("● {} awake", doze_containers_view::format::bytes(s.awake));
+    let beside = format!("● {} held", doze_containers_view::format::bytes(s.awake));
     let beside_width = beside.chars().count();
-    if said.width() + beside_width + 4 <= inner {
+    if s.awake > 0 && said.width() + beside_width + 4 <= inner {
         let x = r.x + r.width - 2 - u16::try_from(beside_width).unwrap_or(0);
         pen.at(x, r.y + 1, r.width, &Line::new().good(beside));
     }
@@ -178,14 +180,15 @@ fn card(m: &Model, row: &TopRow, r: Rect, y: u16, pen: &mut Pen<'_>) {
         .span(row.row.tone, format!("{:<state_width$}", row.row.state))
         .span(row.memory.tone(), format!("{figure:>figure_width$}"));
     pen.at(r.x + 2, y, r.width - 4, &first);
-    // Asleep and waking have colours of their own here, which the table's two quiet tones do not say.
-    let ink = match m
+    let phase = m
         .containers
         .iter()
         .find(|c| c.id == row.id)
-        .map(|c| c.phase)
-    {
-        Some(ContainerPhase::Asleep) => Some(Ink::Asleep),
+        .map(|c| c.phase);
+    // Asleep and waking have colours of their own here, which the table's two quiet tones do not say.
+    let ink = match phase {
+        // Frozen or stopped, it is at rest: not a thing to look into.
+        Some(ContainerPhase::Asleep | ContainerPhase::Dozing) => Some(Ink::Asleep),
         Some(ContainerPhase::Waking) => Some(Ink::Waking),
         _ => None,
     };
@@ -194,6 +197,9 @@ fn card(m: &Model, row: &TopRow, r: Rect, y: u16, pen: &mut Pen<'_>) {
         let state_x = r.x + 4 + u16::try_from(name_width + 1).unwrap_or(0);
         pen.tint(Rect::new(r.x + 2, y, 1, 1), style);
         pen.tint(Rect::new(state_x, y, state_width_u16, 1), style);
+    }
+    if phase == Some(ContainerPhase::Waking) {
+        pen.text(r.x + 2, y, top::ring(m.now_ms), pen.paint.ink(Ink::Waking));
     }
     let age = row.row.age.clone();
     let about_width = inner.saturating_sub(2 + age.chars().count() + 1);
@@ -228,22 +234,88 @@ fn about_panel(m: &Model, c: &ContainerView, r: Rect, pen: &mut Pen<'_>) {
     );
     let inside = Rect::new(r.x + 2, r.y + 1, r.width - 4, r.height.saturating_sub(2));
     let room = usize::from(inside.width);
-    let mut said: Vec<Line> = Line::new().dim(d.about.clone()).wrap(room);
-    said.push(Line::new());
-    said.extend(Line::of(d.sentence.clone()).wrap(room));
-    said.push(Line::new());
-    let why = crate::draw_screens::why_lines(m, c);
-    if !why.is_empty() {
-        said.extend(why);
-        said.push(Line::new());
+    let mut head: Vec<Line> = Line::new().dim(d.about.clone()).wrap(room);
+    head.push(Line::new());
+    head.extend(Line::of(d.sentence.clone()).wrap(room));
+    head.push(Line::new());
+    let mut y = written(head, inside, 0, pen);
+    if c.phase == ContainerPhase::Waking {
+        y += sweep(m.now_ms, inside, y, pen);
     }
-    said.extend(crate::draw_screens::fact_lines(d.rows, room));
-    for (n, line) in said
+    // How to reach it stands out, as a line to type.
+    let mut rows = d.rows;
+    if let Some(at) = rows.iter().position(|(k, _)| k == "connect") {
+        let (_, line) = rows.remove(at);
+        let typed = Line::new().dim("$ ").cool(line.plain());
+        let mut lines = vec![Line::new().bright("Connect")];
+        lines.extend(typed.wrap(room));
+        lines.push(Line::new());
+        y += written(lines, inside, y, pen);
+    }
+    if let Some(h) = m.history.get(&c.id) {
+        y += memory(h, inside, y, pen);
+        y += spells(h, m.now_ms, inside, y, pen);
+    }
+    let mut under = crate::draw_screens::why_lines(m, c);
+    if !under.is_empty() {
+        under.push(Line::new());
+    }
+    under.extend(crate::draw_screens::fact_lines(rows, room));
+    written(under, inside, y, pen);
+}
+
+/// Writes `lines` from row `y` of `r`, as far as it goes; the rows they took.
+fn written(lines: Vec<Line>, r: Rect, y: u16, pen: &mut Pen<'_>) -> u16 {
+    let room = usize::from(r.width);
+    let mut n = 0;
+    for line in lines
         .into_iter()
-        .take(usize::from(inside.height))
-        .enumerate()
+        .take(usize::from(r.height.saturating_sub(y)))
     {
-        let y = inside.y + u16::try_from(n).unwrap_or(0);
-        pen.at(inside.x, y, inside.width, &line.cut(room));
+        pen.at(r.x, r.y + y + n, r.width, &line.cut(room));
+        n += 1;
     }
+    n
+}
+
+/// What last woke and how long it took, for as long as the header says it, in the panel's lower corner.
+fn toast(m: &Model, beside: Rect, pen: &mut Pen<'_>) {
+    let Some(woke) = &m.woke else { return };
+    let Some(c) = m
+        .containers
+        .iter()
+        .find(|c| Some(&c.id) == woke.container.as_ref())
+    else {
+        return;
+    };
+    let took = doze_containers_view::format::took(woke.wake.took_ms);
+    // A long name gives way, so the time it took is always said.
+    let after = format!(" woke in {took}");
+    let name_room = usize::from(beside.width).saturating_sub(10 + after.chars().count());
+    let head = format!("{}{after}", middle(&c.name, name_room.max(8)));
+    let why = doze_containers_view::wake::short(&woke.wake, c, &m.containers, &m.inv);
+    let longest = head.chars().count().max(why.chars().count()) + 2;
+    let width = u16::try_from(longest + 4)
+        .unwrap_or(u16::MAX)
+        .min(beside.width.saturating_sub(4));
+    if width < 24 || beside.height < 10 {
+        return;
+    }
+    let r = Rect::new(
+        beside.x + beside.width - width - 2,
+        beside.y + beside.height - 5,
+        width,
+        4,
+    );
+    for y in r.y..r.y + r.height {
+        let blank = " ".repeat(usize::from(r.width));
+        pen.text(r.x, y, &blank, ratatui_core::style::Style::reset());
+    }
+    let edge = pen.paint.ink(Ink::Awake);
+    frame(pen, r, &Line::new(), &Line::new(), &Line::new(), edge);
+    let room = usize::from(r.width - 4);
+    let first = Line::new().good("✓ ").bright(head);
+    pen.at(r.x + 2, r.y + 1, r.width - 4, &first.cut(room));
+    let second = Line::of("  ").dim(why);
+    pen.at(r.x + 2, r.y + 2, r.width - 4, &second.cut(room));
 }

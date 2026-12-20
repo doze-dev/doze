@@ -1,8 +1,10 @@
 //! The one place the model changes: a message in, the next model and what it asks for out. Pure.
 
+use crate::history;
 use crate::logs;
 use crate::model::{Filter, Link, Model, Woke};
 use crate::msg::{Cmd, Key, Msg};
+use crate::palette;
 use crate::screens::{self, Screen};
 use doze_containers_client::control::{
     ContainerPhase, ContainerView, EngineView, Event, EventKind, VmPhase,
@@ -36,6 +38,7 @@ pub fn update(mut m: Model, msg: Msg, now_ms: u64) -> (Model, Vec<Cmd>) {
         Msg::Event(event) => on_event(&mut m, event, &mut cmds),
         Msg::Stats(sample) => {
             m.known.measured(&sample);
+            history::sampled(&mut m, &sample.containers);
             m.stats = sample.containers;
         }
         Msg::LogLines { id, lines } => {
@@ -72,6 +75,7 @@ pub fn update(mut m: Model, msg: Msg, now_ms: u64) -> (Model, Vec<Cmd>) {
         }
     }
     keep_selection(&mut m);
+    history::noted(&mut m);
     (m, cmds)
 }
 
@@ -186,7 +190,10 @@ fn on_event(m: &mut Model, event: Event, cmds: &mut Vec<Cmd>) {
                 }
             }
         }
-        EventKind::Stats(sample) => m.stats.clone_from(&sample.containers),
+        EventKind::Stats(sample) => {
+            history::sampled(m, &sample.containers);
+            m.stats.clone_from(&sample.containers);
+        }
         EventKind::Container(c) => {
             if matches!(c.phase, ContainerPhase::Exited | ContainerPhase::Created) {
                 m.stopping.retain(|id| *id != c.id);
@@ -257,7 +264,7 @@ fn on_enter(m: &Model, cmds: &mut Vec<Cmd>) {
     }
 }
 
-fn on_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
+pub(crate) fn on_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
     if key == Key::Interrupt {
         m.quit = true;
         return;
@@ -277,6 +284,18 @@ fn on_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
     }
     if m.go_to.is_some() {
         screens::on_go_to(m, key);
+        return;
+    }
+    if m.palette.is_some() {
+        palette::on_key(m, key, cmds);
+        return;
+    }
+    if key == Key::Jump {
+        // Over the table only: elsewhere the keys are the view's own.
+        if m.screen == Screen::Containers {
+            m.filter.typing = false;
+            m.palette = Some(palette::Palette::default());
+        }
         return;
     }
     if m.screen != Screen::Containers {

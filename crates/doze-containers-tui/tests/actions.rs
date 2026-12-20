@@ -252,6 +252,7 @@ fn board_14_the_keys() {
  Keys     the same in every view
   ↑ ↓ j k  move                /        filter              :        go to a view
   ⏎        open, or wake       esc      back                ?        this
+  ^k       do anything: search every action
   l        logs                s        shell               d        details
   x        stop, clear exited  ⌫        remove              c        copy, or clean disk
   w        wake the engine     Z        sleep the engine (asks while containers run)

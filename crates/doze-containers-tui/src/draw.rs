@@ -411,6 +411,14 @@ fn legend(m: &Model, pen: &mut Pen<'_>) {
     if m.pulling().is_some() {
         keys.insert(keys.len().saturating_sub(1), top::pull_key(m.pull_open));
     }
+    if crate::draw_home::fits(pen.area) {
+        let search = Key {
+            key: "^k",
+            does: "do anything".to_owned(),
+        };
+        let at = keys.iter().position(|k| k.key == "?").unwrap_or(keys.len());
+        keys.insert(at, search);
+    }
     crate::draw_screens::foot(m, &keys, pen);
 }
 
@@ -455,5 +463,8 @@ pub fn view(m: &Model, frame: &mut Frame<'_>) {
             None => table(m, &groups, &mut pen),
         }
         legend(m, &mut pen);
+        if let Some(open) = &m.palette {
+            crate::draw_palette::draw(m, open, &mut pen);
+        }
     }
 }

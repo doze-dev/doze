@@ -143,6 +143,7 @@ fn work(reach: &Reach, asked: &mpsc::Receiver<Cmd>) {
             Cmd::WakeEngine
             | Cmd::Start(_)
             | Cmd::Stop(_)
+            | Cmd::Sleep(_)
             | Cmd::TurnOff { .. }
             | Cmd::TurnOn { .. }
             | Cmd::Remove { .. }
@@ -227,6 +228,9 @@ impl Reach {
             Cmd::Stop(id) => Op::ContainerStop {
                 container: id.clone(),
                 grace_secs: None,
+            },
+            Cmd::Sleep(id) => Op::ContainerSleep {
+                container: id.clone(),
             },
             Cmd::Remove { id, volumes } => Op::ContainerRemove {
                 container: id.clone(),

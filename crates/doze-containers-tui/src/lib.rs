@@ -20,22 +20,28 @@ mod actions;
 mod draw;
 mod draw_home;
 mod draw_logs;
+mod draw_palette;
 mod draw_panel;
 mod draw_screens;
+mod draw_vitals;
 #[cfg(unix)]
 mod edge;
+mod history;
 mod logs;
 mod model;
 mod msg;
 mod paint;
+mod palette;
 mod screens;
 mod update;
 
 pub use draw::view;
 #[cfg(unix)]
 pub use edge::{Ask as AskStack, Options, Stacks, run};
+pub use history::{History, Spell};
 pub use logs::{Feed, Logs};
 pub use model::{Filter, Link, Model};
 pub use msg::{Address, Cmd, Key, Msg};
+pub use palette::Palette;
 pub use screens::{Ask, Screen, Shelf};
 pub use update::update;

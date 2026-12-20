@@ -111,6 +111,10 @@ pub struct Model {
     pub refused: Option<(String, u64)>,
     /// The person asked to leave.
     pub quit: bool,
+    /// The action search box, while it is open.
+    pub palette: Option<crate::palette::Palette>,
+    /// What has been seen of each container since the view opened, by id.
+    pub history: std::collections::BTreeMap<String, crate::history::History>,
 }
 
 impl std::ops::Deref for Model {
@@ -161,6 +165,8 @@ impl Model {
             said: None,
             refused: None,
             quit: false,
+            palette: None,
+            history: std::collections::BTreeMap::new(),
         }
     }
 
