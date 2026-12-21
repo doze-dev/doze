@@ -38,7 +38,7 @@ fn board_01_the_live_view() {
    ✗ build-tmp      exited (1)  -         -                              -
    ● happy_kare     awake       9 MB      localhost:8080                 -
 
- ⏎ how to connect  l logs  s shell  d details  x stop  R restart  / filter  : go to  ? keys  q quit",
+ ⏎ how to connect  l logs  s shell  d details  z sleep  x stop  / filter  : go to  ? keys  q quit",
     );
     // Opening read stored state and asked for nothing: looking never wakes the engine.
     assert_eq!(run.asked, []);
@@ -435,7 +435,7 @@ fn the_view_follows_the_engines_events() {
     assert_eq!(
         head(&run),
         format!(
-            " dzc   ! not answering · the engine closed the stream{:>46}\n start it: dzc wake · or check: dzc doctor",
+            " dzc   ! not answering · the engine closed the stream{:>46}\n trying again by itself · r tries now · start it: dzc wake · check: dzc doctor",
             "0.1.0"
         )
     );
@@ -447,8 +447,17 @@ fn the_view_follows_the_engines_events() {
         run.text(100, 13).contains("shop-web-1"),
         "what was last known stays on screen"
     );
+    // It tries the connection again by itself (which wakes no VM: an open view holds the daemon anyway), one
+    // second after the loss and then less and less often; nothing wakes by itself.
+    run.after(999);
+    assert_eq!(run.asked, []);
+    run.after(1);
+    assert_eq!(run.asked, [Cmd::Reconnect(Some(2))]);
+    run.after(1999);
+    assert_eq!(run.asked.len(), 1);
     run.after(60_000).keys("w\n");
-    assert_eq!(run.asked, [], "nothing reconnects or wakes by itself");
+    assert!(run.asked.iter().all(|c| !c.wakes()), "{:?}", run.asked);
+    run.asked.clear();
     run.keys("r");
     assert_eq!(
         run.asked,

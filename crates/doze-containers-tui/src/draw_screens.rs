@@ -24,7 +24,7 @@ const ABOVE: u16 = 2;
 
 /// The second row: the `:` line while it is typed, else what the engine refused, else what a key did, else the
 /// table's filter.
-fn notice(m: &Model, shown: Option<(usize, usize)>, pen: &mut Pen<'_>) {
+pub(crate) fn notice(m: &Model, shown: Option<(usize, usize)>, pen: &mut Pen<'_>) {
     let filter = &m.shelf.filter;
     // What is said takes the row whole: the line under the head may be a long one.
     let filtering = shown.is_some() && (filter.typing || !filter.text.is_empty());
@@ -114,7 +114,7 @@ pub(crate) fn sheet(m: &Model, pen: &mut Pen<'_>) {
 }
 
 /// The first row: the crumbs, and at the right what is there.
-fn head(m: &Model, steps: &[&str], right: &Line, pen: &mut Pen<'_>) {
+pub(crate) fn head(m: &Model, steps: &[&str], right: &Line, pen: &mut Pen<'_>) {
     let left = crumbs(&m.inv, steps);
     pen.put(0, &left);
     pen.pill(0, &left, m.inv.program());
@@ -139,7 +139,7 @@ pub(crate) fn body_area(window: Rect) -> Rect {
 
 /// The pen for a screen's body, framed like the home screen's panels where the window has the room. A body draws
 /// from its own row 0.
-fn body<'b>(pen: &'b mut Pen<'_>, title: &str) -> Pen<'b> {
+pub(crate) fn body<'b>(pen: &'b mut Pen<'_>, title: &str) -> Pen<'b> {
     let window = Rect::new(0, 0, pen.area.width, pen.area.height);
     let inside = body_area(window);
     if crate::draw_home::fits(window) {
@@ -590,17 +590,14 @@ pub(crate) fn draw(m: &Model, pen: &mut Pen<'_>) {
         Screen::Volumes => volumes(m, pen),
         Screen::Disk => disk_screen(m, pen),
         Screen::Engine => engine_screen(m, pen),
+        Screen::Settings => crate::draw_prefs::screen(m, pen),
     }
 }
 
 /// Why the container on the details screen stopped, as lines, when it failed: from the lines read of its log.
 pub(crate) fn why_lines(m: &Model, c: &ContainerView) -> Vec<Line> {
-    let lines = m
-        .why
-        .as_ref()
-        .filter(|(id, _)| *id == c.id)
-        .map(|(_, l)| l.as_slice())
-        .unwrap_or_default();
+    let read = m.why.as_ref().filter(|(id, _)| *id == c.id);
+    let lines = read.map(|(_, l)| l.as_slice()).unwrap_or_default();
     let facts = doze_containers_view::why::Facts {
         lines,
         notices: &m.notices,
@@ -610,6 +607,10 @@ pub(crate) fn why_lines(m: &Model, c: &ContainerView) -> Vec<Line> {
         inv: m.inv,
     };
     doze_containers_view::why::why(c, &facts)
+        .map(|w| match read {
+            Some(_) => w,
+            None => doze_containers_view::why::before_the_log(w),
+        })
         .map(|w| doze_containers_view::why::lines(&w))
         .unwrap_or_default()
 }

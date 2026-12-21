@@ -104,6 +104,8 @@ pub struct Model {
     pub screen: Screen,
     /// Where the person is on the images, volumes and disk screens.
     pub shelf: Shelf,
+    /// Where the person is on the settings screen, and the settings as last read.
+    pub prefs: crate::prefs::Prefs,
     /// The `:` line, while it is typed.
     pub go_to: Option<String>,
     /// The question on screen, until it is answered.
@@ -124,6 +126,8 @@ pub struct Model {
     pub quit: bool,
     /// The action search box, while it is open.
     pub palette: Option<crate::palette::Palette>,
+    /// While nothing answers: how many times the view has tried again by itself, and when it last did.
+    pub(crate) retried: (u32, u64),
     /// What has been seen of each container since the view opened, by id.
     pub history: std::collections::BTreeMap<String, crate::history::History>,
 }
@@ -172,6 +176,7 @@ impl Model {
             tailed: None,
             screen: Screen::default(),
             shelf: Shelf::default(),
+            prefs: crate::prefs::Prefs::default(),
             go_to: None,
             ask: None,
             pull_open: false,
@@ -182,6 +187,7 @@ impl Model {
             refused: None,
             quit: false,
             palette: None,
+            retried: (0, 0),
             history: std::collections::BTreeMap::new(),
         }
     }
@@ -269,7 +275,7 @@ impl Model {
     pub fn tick_after_ms(&self) -> u64 {
         if self.moving() {
             top::RING_MS
-        } else if self.counting() {
+        } else if self.counting() || matches!(self.link, Link::Down(_)) {
             1000
         } else {
             60_000 - self.now_ms % 60_000

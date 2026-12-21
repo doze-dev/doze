@@ -58,7 +58,7 @@ fn board_12_stop_keeps_the_row_in_place() {
     );
     assert!(
         after.ends_with(
-            " l logs  d details  ⌫ remove  X clear 2 exited  / filter  : go to  ? keys  q quit\n"
+            " l logs  d details  ⌫ remove  X clear 2 stopped  / filter  : go to  ? keys  q quit\n"
         ),
         "{after}"
     );
@@ -222,19 +222,28 @@ fn board_13_not_answering() {
                 "0.1.0"
             )
             .as_str(),
-            " start it: dzc wake · or check: dzc doctor"
+            " trying again by itself · r tries now · start it: dzc wake · check: dzc doctor"
         ]
     );
     assert!(
         run.text(100, 13)
             .ends_with(" r try again  L engine log  / filter  : go to  ? keys  q quit\n")
     );
+    // It tries again by itself, and that is all it asks: a key that can do nothing says why.
     run.after(60 * MIN).keys("x\x7fZ\n");
-    assert_eq!(
-        run.asked,
-        [],
-        "nothing is asked of an engine that does not answer"
+    assert!(
+        run.asked.iter().all(|c| matches!(c, Cmd::Reconnect(_))),
+        "nothing else is asked of an engine that does not answer: {:?}",
+        run.asked
     );
+    assert!(!run.asked.is_empty());
+    assert!(
+        run.text(100, 13)
+            .contains("the engine does not answer, so nothing can be asked of it"),
+        "{}",
+        run.text(100, 13)
+    );
+    run.asked.clear();
     run.keys("L");
     assert_eq!(run.asked, [Cmd::EngineLog]);
     run.keys("\x1br");
@@ -254,12 +263,12 @@ fn board_14_the_keys() {
   ⏎        open, wake, start   esc      back                ?        this
   ^k       do anything         q        back, or quit       g G      first, last
   l        logs                s        shell               d        details
-  x        stop                X        clear exited        ⌫        remove
+  x        stop                X        clear stopped       ⌫        remove
   c        copy address        C        copy connect line   [ ]      other containers
   e        environment         i        inspect             v        show secrets
   w        wake the engine     Z        sleep the engine (asks while containers run)
   1…8      sort by column      L        the engine's log    c v      on disk: clean, volumes
-  R        restart             n N      match in a log
+  R        restart             z        sleep one           n N      match in a log
 
  Looking wakes nothing. In a pipe: dzc status -w
 
@@ -307,7 +316,7 @@ fn board_14_eighty_columns() {
    ✗ build-tmp      exited (1)  -         -
    ● happy_kare     awake       9 MB      localhost:8080
 
- ⏎ how to connect  l logs  s shell  d details  x stop  : go to  ? keys  q quit",
+ ⏎ how to connect  l logs  s shell  d details  z sleep  x stop  ? keys  q quit",
     );
     run.assert_screen(
         48,
@@ -343,7 +352,7 @@ fn x_clears_the_exited_after_naming_them() {
     run.keys("g");
     assert!(!run.text(100, 13).contains("clear"));
     run.keys("G");
-    assert!(run.text(100, 13).contains("X clear 2 exited"));
+    assert!(run.text(100, 13).contains("X clear 2 stopped"));
     // A second `x` asks nothing: clearing them all is `X`.
     run.keys("x");
     assert_eq!(run.model.ask, None);
@@ -352,7 +361,7 @@ fn x_clears_the_exited_after_naming_them() {
     let asked = run.text(100, 13);
     let question = asked.lines().rev().nth(1).unwrap();
     assert!(
-        question.starts_with(" Remove 2 exited containers: ")
+        question.starts_with(" Remove 2 stopped containers: ")
             && question.contains("happy_kare")
             && question.contains("build-tmp")
             && question.ends_with("? Their volumes are kept."),
@@ -498,4 +507,23 @@ fn a_stacks_container_is_turned_off_and_on_by_its_stack() {
         }]
     );
     assert!(run.asked[0].wakes());
+}
+
+/// `R` says "restarting" only while that is so: once the container runs again the line says it restarted.
+#[test]
+fn a_restart_says_when_it_is_done() {
+    let mut run = opened();
+    run.keys("G");
+    let name = run.model.selected().map(|c| c.name.clone()).unwrap();
+    run.keys("R");
+    assert!(run.text(100, 13).contains(&format!("restarting {name}")));
+    let mut back = run.model.selected().cloned().unwrap();
+    back.phase = ContainerPhase::Exited;
+    run.send(event(EventKind::Container(Box::new(back.clone()))));
+    assert!(run.text(100, 13).contains(&format!("restarting {name}")));
+    back.phase = ContainerPhase::Running;
+    run.send(event(EventKind::Container(Box::new(back))));
+    let after = run.text(100, 13);
+    assert!(after.contains(&format!("{name} restarted")), "{after}");
+    assert!(!after.contains("restarting"));
 }

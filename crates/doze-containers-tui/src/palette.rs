@@ -8,6 +8,7 @@ use crate::screens::{self};
 use doze_containers_client::control::{ContainerPhase, ContainerView, VmPhase};
 use doze_containers_view::machine;
 use doze_containers_view::stack::{StackVerb, route};
+use doze_containers_view::top::details::Pane;
 use doze_containers_view::top::shelf_view::View;
 use doze_containers_view::top::{self, actions};
 
@@ -45,6 +46,8 @@ pub(crate) enum Does {
     On(String, Key),
     Start(String),
     Sleep(String),
+    /// Opens the container's details on one of their panes.
+    Pane(String, Pane),
     Go(View),
     Press(Key),
     /// `engine.warm`.
@@ -67,57 +70,43 @@ fn item(title: impl Into<String>, detail: impl Into<String>, does: Does) -> Item
     }
 }
 
-fn of_container(m: &Model, c: &ContainerView, out: &mut Vec<Item>) {
+/// A hint with the key that does the same from the list, so the key is learnt where the action is found.
+fn keyed(detail: &str, key: &str) -> String {
+    if detail.is_empty() {
+        key.to_owned()
+    } else {
+        format!("{detail} · {key}")
+    }
+}
+
+/// What a person most likely wants of `c` now, which never ends anything: the box opens on the first of these.
+fn first_of(m: &Model, c: &ContainerView, out: &mut Vec<Item>) {
     let (name, id) = (&c.name, c.id.clone());
     let on = |key| Does::On(id.clone(), key);
     let answering = m.vm().is_some();
     match c.phase {
         ContainerPhase::Asleep if m.vm() != Some(VmPhase::Failed) => out.push(item(
             format!("Wake {name}"),
-            "a connection would too",
+            keyed("a connection would too", "⏎"),
             on(Key::Enter),
         )),
         ContainerPhase::Exited | ContainerPhase::Created if answering => {
-            out.push(item(format!("Start {name}"), "", Does::Start(id.clone())))
+            out.push(item(format!("Start {name}"), "⏎", Does::Start(id.clone())))
         }
-        ContainerPhase::Running | ContainerPhase::Dozing => {
-            if crate::actions::address(c, m.fronted).is_some() {
-                out.push(item(
-                    format!("Connect to {name}"),
-                    "its address",
-                    on(Key::Enter),
-                ));
-            }
-            if doze_containers_view::page::can_sleep(c, m.fronted) {
-                out.push(item(
-                    format!("Sleep {name}"),
-                    "a connection wakes it",
-                    Does::Sleep(id.clone()),
-                ));
-            }
+        ContainerPhase::Running | ContainerPhase::Dozing
+            if crate::actions::address(c, m.fronted).is_some() =>
+        {
+            out.push(item(
+                format!("Connect to {name}"),
+                keyed("its address", "⏎"),
+                on(Key::Enter),
+            ));
         }
         _ => {}
     }
-    if actions::can_stop(c) {
-        let verb = actions::stop_word(c);
-        let title = format!("{}{} {name}", verb[..1].to_uppercase(), &verb[1..]);
-        out.push(item(title, "nothing wakes it after", on(Key::Char('x'))));
-        out.push(item(format!("Restart {name}"), "", on(Key::Char('R'))));
-    }
-    if let Some(a) = crate::actions::address(c, m.fronted) {
-        out.push(item(
-            format!("Copy the address of {name}"),
-            "",
-            on(Key::Char('c')),
-        ));
-        if a.connect.is_some() {
-            let how = format!("Copy how to connect to {name}");
-            out.push(item(how, "", on(Key::Char('C'))));
-        }
-    }
     out.push(item(
         format!("Logs of {name}"),
-        "reading wakes nothing",
+        keyed("reading wakes nothing", "l"),
         on(Key::Char('l')),
     ));
     if let Some(does) = top::shell_key(c, m.vm()) {
@@ -126,13 +115,56 @@ fn of_container(m: &Model, c: &ContainerView, out: &mut Vec<Item>) {
         } else {
             ""
         };
-        out.push(item(format!("Shell in {name}"), wakes, on(Key::Char('s'))));
+        let shell = format!("Shell in {name}");
+        out.push(item(shell, keyed(wakes, "s"), on(Key::Char('s'))));
     }
-    out.push(item(format!("Details of {name}"), "", on(Key::Char('d'))));
-    if !actions::can_stop(c) {
+    out.push(item(format!("Details of {name}"), "d", on(Key::Char('d'))));
+    out.push(item(
+        format!("Environment of {name}"),
+        keyed("secrets hidden until asked", "d e"),
+        Does::Pane(id.clone(), Pane::Env),
+    ));
+    out.push(item(
+        format!("Inspect {name}"),
+        keyed("everything, as JSON", "d i"),
+        Does::Pane(id.clone(), Pane::Inspect),
+    ));
+}
+
+fn of_container(m: &Model, c: &ContainerView, out: &mut Vec<Item>) {
+    first_of(m, c, out);
+    let (name, id) = (&c.name, c.id.clone());
+    let on = |key| Does::On(id.clone(), key);
+    if let Some(a) = crate::actions::address(c, m.fronted) {
+        out.push(item(
+            format!("Copy the address of {name}"),
+            "c",
+            on(Key::Char('c')),
+        ));
+        if a.connect.is_some() {
+            let how = format!("Copy how to connect to {name}");
+            out.push(item(how, "C", on(Key::Char('C'))));
+        }
+    }
+    // What ends something comes last: Enter on a box just opened never stops anything.
+    let awake = matches!(c.phase, ContainerPhase::Running | ContainerPhase::Dozing);
+    if awake && doze_containers_view::page::can_sleep(c, m.fronted) {
+        out.push(item(
+            format!("Sleep {name}"),
+            keyed("a connection wakes it", "z"),
+            Does::Sleep(id.clone()),
+        ));
+    }
+    if actions::can_stop(c) {
+        let verb = actions::stop_word(c);
+        let title = format!("{}{} {name}", verb[..1].to_uppercase(), &verb[1..]);
+        let after = keyed("nothing wakes it after", "x");
+        out.push(item(title, after, on(Key::Char('x'))));
+        out.push(item(format!("Restart {name}"), "R", on(Key::Char('R'))));
+    } else {
         out.push(item(
             format!("Remove {name}"),
-            "asks first",
+            keyed("asks first", "⌫"),
             on(Key::Backspace),
         ));
     }
@@ -147,6 +179,11 @@ fn everywhere(m: &Model, out: &mut Vec<Item>) {
         Does::Go(View::Disk),
     ));
     out.push(item("Go to engine", "", Does::Go(View::Engine)));
+    out.push(item(
+        "Go to settings",
+        "memory, CPUs, warm time, proxy, mirrors, addresses",
+        Does::Go(View::Settings),
+    ));
     match m.vm() {
         Some(VmPhase::Awake) => out.push(item(
             "Sleep the engine",
@@ -249,15 +286,20 @@ fn run(m: &mut Model, does: Does, cmds: &mut Vec<Cmd>) {
             });
         }
         Does::Sleep(id) => {
-            let Some(c) = find(&id) else { return };
-            cmds.push(match route(c, StackVerb::Sleep) {
-                Some(ask) => Cmd::TurnOn { ask },
-                None => Cmd::Sleep(id),
-            });
+            m.selected = Some(id);
+            crate::actions::on_key(m, Key::Char('z'), cmds);
         }
         Does::Go(view) => {
             home(m, cmds);
             screens::go(m, view);
+        }
+        Does::Pane(id, pane) => {
+            home(m, cmds);
+            m.selected = Some(id.clone());
+            m.reveal = false;
+            m.back = None;
+            m.screen = screens::Screen::Details { id, pane, down: 0 };
+            crate::logs::why(m, cmds);
         }
         Does::Warm(secs) => {
             let word = machine::warm_word(secs).to_lowercase();

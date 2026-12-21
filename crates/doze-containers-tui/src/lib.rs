@@ -22,6 +22,7 @@ mod draw_home;
 mod draw_logs;
 mod draw_palette;
 mod draw_panel;
+mod draw_prefs;
 mod draw_screens;
 mod draw_vitals;
 #[cfg(unix)]
@@ -32,6 +33,7 @@ mod model;
 mod msg;
 mod paint;
 mod palette;
+mod prefs;
 mod screens;
 mod update;
 

@@ -83,6 +83,8 @@ pub enum Msg {
     },
     /// A clean-up was done: what went.
     Cleaned(DiskReclaimView),
+    /// The engine's settings, as it said them: read, or just changed.
+    Settings(Box<doze_containers_client::control::SettingsView>),
     /// Something a key asked for was done: the words to say.
     Said(String),
     /// The engine refused something a key asked for: its words.
@@ -154,6 +156,10 @@ pub enum Cmd {
     },
     /// `engine.warm`: how long the VM stays up after its last container stops (`None`: always). Wakes nothing.
     KeepWarm(Option<u64>),
+    /// `engine.settings`: read the engine's settings (never wakes anything).
+    ReadSettings,
+    /// `engine.configure`: change the settings it names. Wakes nothing and stops nothing.
+    Configure(Box<doze_containers_client::control::Configure>),
     /// Puts a container to sleep.
     Sleep(String),
     /// `container.remove` of a stopped container: the person answered its question.

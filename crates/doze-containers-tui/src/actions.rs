@@ -77,6 +77,29 @@ fn restart(m: &mut Model, cmds: &mut Vec<Cmd>) {
     }
 }
 
+/// `z`: puts the selected container to sleep now, as its rule would once it was idle: its next connection
+/// wakes it. One that nothing could wake again is refused with why.
+fn sleep(m: &mut Model, cmds: &mut Vec<Cmd>) {
+    let Some(c) = m.selected() else { return };
+    if !matches!(c.phase, ContainerPhase::Running | ContainerPhase::Dozing) {
+        return;
+    }
+    if let Some(why) = doze_containers_view::page::sleep_refused(c, m.fronted) {
+        let why = format!("{} {why}", c.name);
+        m.said = None;
+        m.refused = Some((why, m.now_ms));
+        return;
+    }
+    let said = format!("{} sleeps: a connection wakes it", c.name);
+    let cmd = match route(c, StackVerb::Sleep) {
+        Some(ask) => Cmd::TurnOn { ask },
+        None => Cmd::Sleep(c.id.clone()),
+    };
+    m.refused = None;
+    m.said = Some((said, m.now_ms));
+    cmds.push(cmd);
+}
+
 fn remove(m: &mut Model) {
     let Some(c) = m.selected() else { return };
     if actions::can_stop(c) {
@@ -93,6 +116,7 @@ pub(crate) fn on_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) -> bool {
         Key::Char('x') if answering => stop(m, cmds),
         Key::Char('X') if answering => clear(m),
         Key::Char('R') if answering => restart(m, cmds),
+        Key::Char('z') if answering => sleep(m, cmds),
         Key::Backspace if answering => remove(m),
         // Sleeping the engine stops what is awake: asked first, while anything is.
         Key::Char('Z') if m.vm() == Some(VmPhase::Awake) => {

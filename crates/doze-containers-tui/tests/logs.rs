@@ -245,7 +245,7 @@ fn board_06_a_shell_is_a_key_that_says_when_it_wakes() {
     let mut run = Run::opened(awake(), containers());
     assert!(
         run.text(100, 13)
-            .contains(" l logs  s shell  d details  x stop  R restart  / filter")
+            .contains(" l logs  s shell  d details  z sleep  x stop  / filter")
     );
     run.keys("s");
     assert_eq!(run.asked, [Cmd::Shell(id("shop-api-1"))]);

@@ -35,6 +35,8 @@ pub enum Screen {
     Disk,
     /// The engine.
     Engine,
+    /// The engine's settings.
+    Settings,
 }
 
 /// Where the person is on the screens of what the engine keeps beside containers (the images, the volumes and the
@@ -165,7 +167,9 @@ pub(crate) fn go(m: &mut Model, view: View) {
         View::Volumes => Screen::Volumes,
         View::Disk => Screen::Disk,
         View::Engine => Screen::Engine,
+        View::Settings => Screen::Settings,
     };
+    m.prefs.row = 0;
     m.shelf.row = 0;
     m.shelf.on = None;
     m.shelf.filter = Filter::default();
@@ -187,9 +191,9 @@ pub(crate) fn on_go_to(m: &mut Model, key: Key) {
             match view {
                 Some(view) => go(m, view),
                 None => {
-                    let why =
-                        "there is no view of that name: containers, images, volumes, disk, engine";
-                    m.refused = Some((why.to_owned(), m.now_ms));
+                    let names: Vec<&str> = View::ALL.iter().map(|v| v.name()).collect();
+                    let why = format!("there is no view of that name: {}", names.join(", "));
+                    m.refused = Some((why, m.now_ms));
                 }
             }
         }
@@ -345,6 +349,11 @@ fn on_details(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
         }
         Key::Char('s') if doze_containers_view::top::shell_key(&c, vm).is_some() => {
             cmds.push(Cmd::Shell(c.id.clone()));
+        }
+        // What is done to a container from the list is done to it from here: the keys are the same.
+        Key::Char('x' | 'R' | 'z' | 'c' | 'C') | Key::Backspace => {
+            m.selected = Some(c.id.clone());
+            crate::actions::on_key(m, key, cmds);
         }
         _ => {}
     }
@@ -505,6 +514,7 @@ pub(crate) fn on_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
                 }
             }
         }
+        Screen::Settings => crate::prefs::on_key(m, key, cmds),
         Screen::Disk | Screen::Engine => {
             if key == Key::Esc {
                 m.screen = Screen::Containers;

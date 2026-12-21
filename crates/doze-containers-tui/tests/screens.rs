@@ -34,7 +34,7 @@ fn board_07_details() {
  image          postgres:17 linux/arm64 · 438 MB
  health         healthy at last check
 
- l logs  s shell (wakes it)  e env  i full inspect (json)  [ ] other containers  esc back",
+ l logs  s shell (wakes it)  e env  i full inspect (json)  x stop  [ ] other containers  esc back",
     );
     // On a network of its own, other containers reach it by name: the longest key, which ran into its value
     // (audit 2026-12-09: `from containersdb:6379`). The keys' column is as wide as the longest key and a space.
@@ -59,13 +59,13 @@ fn board_07_details() {
  POSTGRES_PASSWORD=••••••••
  PGDATA=/var/lib/postgresql/data
 
- l logs  s shell (wakes it)  e facts  i full inspect (json)  v show secrets  esc back",
+ l logs  s shell (wakes it)  e facts  i full inspect (json)  x stop  v show secrets  esc back",
     );
     run.keys("i");
     let json = run.text(100, 12);
     assert!(json.contains(" {\n   \"id\": \"shop0db01") && json.contains("\"phase\": \"asleep\""));
     assert!(
-        json.ends_with(" e env  i facts  v show secrets  [ ] other containers  esc back\n"),
+        json.ends_with(" i facts  x stop  v show secrets  [ ] other containers  esc back\n"),
         "{json}"
     );
     // j moves down in it; esc goes back to the facts, then to the table.
@@ -100,7 +100,7 @@ fn board_08_images_by_colon() {
     run.keys(":im");
     assert_eq!(
         run.text(100, 4).lines().nth(1),
-        Some(" :im▏    containers · images · volumes · disk · engine")
+        Some(" :im▏    containers · images · volumes · disk · engine · settings")
     );
     run.keys("\n");
     assert!(
