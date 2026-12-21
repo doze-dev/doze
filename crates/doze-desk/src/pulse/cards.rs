@@ -7,7 +7,6 @@ use std::time::SystemTime;
 use doze_display::{self as words, EventKind, Kind, Look};
 
 use super::kept;
-use crate::convert;
 use crate::library::{Bit, LibStack};
 use crate::view::StackView;
 
@@ -77,7 +76,7 @@ fn last_event(st: &StackView, now: SystemTime) -> Option<String> {
         .filter(|v| v.kind == "task")
         .map(|v| v.name.as_str())
         .collect();
-    let e = st.events.iter().rev().map(convert::event).find(|e| {
+    let e = st.events.said().iter().rev().find(|e| {
         matches!(
             e.kind,
             EventKind::Ready

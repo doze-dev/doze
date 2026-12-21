@@ -52,14 +52,17 @@ fn market() -> StackView {
             {"name": "seed", "kind": "task", "state": "reaped"},
         ]),
     );
-    st.events = Arc::new(vec![
-        ev(at(30), "wake", "db", "connection", 0),
-        ev(at(30), "ready", "db", "", 41),
-        ev(at(20), "sleep", "db", "idle", 0),
-        ev(at(3), "wake", "catalog", "connection", 0),
-        ev(at(2), "ready", "catalog", "", 38),
-        ev(at(1), "ready", "seed", "", 900),
-    ]);
+    st.events = Arc::new(
+        vec![
+            ev(at(30), "wake", "db", "connection", 0),
+            ev(at(30), "ready", "db", "", 41),
+            ev(at(20), "sleep", "db", "idle", 0),
+            ev(at(3), "wake", "catalog", "connection", 0),
+            ev(at(2), "ready", "catalog", "", 38),
+            ev(at(1), "ready", "seed", "", 900),
+        ]
+        .into(),
+    );
     st
 }
 
@@ -144,7 +147,7 @@ fn wakes_today_skip_tasks_and_say_since_when_the_kept_events_stop() {
         ev(at(3), "wake", "catalog", "connection", 0),
         ev(at(2), "ready", "catalog", "", 38),
     ]);
-    busy.events = Arc::new(evs);
+    busy.events = Arc::new(evs.into());
     let d = wakes::day(&[busy], t0(), Zone::UTC);
     assert!(!d.whole);
     let w = tiles::woken(&d, Zone::UTC, true);
@@ -511,10 +514,13 @@ fn recent_says_a_modules_condition_coming_and_going() {
         e.detail = detail.into();
         e
     };
-    st.events = Arc::new(vec![
-        health(at(5), "bad: replication is behind"),
-        health(at(4), "cleared: replication is behind"),
-    ]);
+    st.events = Arc::new(
+        vec![
+            health(at(5), "bad: replication is behind"),
+            health(at(4), "cleared: replication is behind"),
+        ]
+        .into(),
+    );
     let r = wakes::recent(&[st], t0(), Zone::UTC, 7);
     let said: Vec<(&str, &str, Tone)> = r
         .iter()

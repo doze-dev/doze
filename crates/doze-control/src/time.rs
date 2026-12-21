@@ -69,10 +69,10 @@ impl Timestamp {
 
     /// The instant, if it is one a `SystemTime` can hold and not the zero time.
     pub fn to_system_time(&self) -> Option<SystemTime> {
-        if self.is_zero() {
+        let n = self.unix_nanos()?;
+        if n == zero_nanos() {
             return None;
         }
-        let n = self.unix_nanos()?;
         let d = Duration::from_nanos(u64::try_from(n.unsigned_abs()).ok()?);
         if n >= 0 {
             UNIX_EPOCH.checked_add(d)

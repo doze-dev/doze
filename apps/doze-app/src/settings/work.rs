@@ -147,7 +147,7 @@ impl SettingsView {
         }
         let (home, stacks) = (self.hub.home().to_path_buf(), self.hub.stacks());
         let (left, looking) = self.facts.update(cx, |f, cx| {
-            let l = f.leftovers(&home, &stacks, cx);
+            let l = f.leftovers(&home, &stacks, true, cx);
             (l, f.looking_left())
         });
         if left != self.left || looking != self.looking {

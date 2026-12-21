@@ -4,7 +4,6 @@
 use crate::changed::Parts;
 use crate::console::{ConsoleView, Rates};
 use crate::convert;
-use crate::events;
 use crate::ring::LogRing;
 use crate::view::StackView;
 use doze_control::{Build, ConsoleFrame, FollowEvent, Frame, InstanceView, Snapshot, Topic};
@@ -150,7 +149,7 @@ impl StackState {
 
     fn journal(&mut self, f: &Frame) -> Parts {
         match &f.event {
-            Some(e) if events::add(Arc::make_mut(&mut self.view.events), e) => Parts::JOURNAL,
+            Some(e) if Arc::make_mut(&mut self.view.events).add(e) => Parts::JOURNAL,
             _ => Parts::NONE,
         }
     }

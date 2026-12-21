@@ -277,12 +277,15 @@ fn away_says_what_happened_while_the_window_was_closed() {
         {"name": "api", "kind": "app", "state": "active"},
         {"name": "migrate", "kind": "task", "task": {"result": "failed", "exit_code": 1, "ran_at": ts(t0() - Duration::from_secs(20 * 60))}}
     ]));
-    st.events = Arc::new(vec![
-        ev(closed - Duration::from_secs(60), "crash", "api"), // before: not news
-        ev(t0() - Duration::from_secs(90 * 60), "crash", "api"),
-        ev(t0() - Duration::from_secs(80 * 60), "crash", "api"),
-        ev(t0() - Duration::from_secs(70 * 60), "wake", "api"),
-    ]);
+    st.events = Arc::new(
+        vec![
+            ev(closed - Duration::from_secs(60), "crash", "api"), // before: not news
+            ev(t0() - Duration::from_secs(90 * 60), "crash", "api"),
+            ev(t0() - Duration::from_secs(80 * 60), "crash", "api"),
+            ev(t0() - Duration::from_secs(70 * 60), "wake", "api"),
+        ]
+        .into(),
+    );
     let a = away_of(std::slice::from_ref(&st), closed, t0(), Zone::UTC).unwrap();
     assert_eq!((a.r#for.as_str(), a.events.len()), ("3 h 12 m", 2));
     assert_eq!(
@@ -305,10 +308,13 @@ fn away_says_what_happened_while_the_window_was_closed() {
 #[test]
 fn a_silent_wake_is_stuck_and_a_busy_one_is_not() {
     let mut st = running(json!([{"name": "kafka", "kind": "module", "state": "booting"}]));
-    st.events = Arc::new(vec![
-        ev(t0() - Duration::from_secs(360), "wake", "kafka"),
-        ev(t0() - Duration::from_secs(180), "step", "kafka"),
-    ]);
+    st.events = Arc::new(
+        vec![
+            ev(t0() - Duration::from_secs(360), "wake", "kafka"),
+            ev(t0() - Duration::from_secs(180), "step", "kafka"),
+        ]
+        .into(),
+    );
     let items = stack_items(&st, &StackFacts::default(), t0());
     assert_eq!(
         (items.len(), items[0].title.as_str(), items[0].red),
@@ -458,23 +464,26 @@ fn away_says_what_an_instance_said_was_wrong_and_whether_it_still_is() {
             serde_json::from_value(json!({"seq": 1, "time": ts(t), "kind": "health", "instance": inst, "detail": detail}))
                 .unwrap()
         };
-        st.events = Arc::new(vec![
-            said(
-                t0() - Duration::from_secs(50 * 60),
-                "events",
-                "bad: 2 partitions are offline",
-            ),
-            said(
-                t0() - Duration::from_secs(40 * 60),
-                "cloud",
-                "warn: data passed 20 GB",
-            ),
-            said(
-                t0() - Duration::from_secs(30 * 60),
-                "cloud",
-                "cleared: data passed 20 GB",
-            ),
-        ]);
+        st.events = Arc::new(
+            vec![
+                said(
+                    t0() - Duration::from_secs(50 * 60),
+                    "events",
+                    "bad: 2 partitions are offline",
+                ),
+                said(
+                    t0() - Duration::from_secs(40 * 60),
+                    "cloud",
+                    "warn: data passed 20 GB",
+                ),
+                said(
+                    t0() - Duration::from_secs(30 * 60),
+                    "cloud",
+                    "cleared: data passed 20 GB",
+                ),
+            ]
+            .into(),
+        );
         st
     };
     let a = away_of(std::slice::from_ref(&st), closed, t0(), Zone::UTC).unwrap();

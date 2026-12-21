@@ -3,18 +3,15 @@
 use super::Ink;
 use super::parts::Recent;
 use super::time::Zone;
-use crate::convert;
-use doze_control as wire;
 use doze_display as words;
 
 /// doze's own events for it, at most the last eight.
-pub fn recent(events: &[wire::Event], name: &str, zone: Zone) -> Vec<Recent> {
+pub fn recent(events: &[words::Event], name: &str, zone: Zone) -> Vec<Recent> {
     let mut out: Vec<Recent> = events
         .iter()
         .filter(|e| e.instance == name)
         .map(|e| {
-            let e = convert::event(e);
-            let said = words::sentence(&e);
+            let said = words::sentence(e);
             let (kind, rest) = head(&said);
             Recent {
                 at: zone.clock(e.time),

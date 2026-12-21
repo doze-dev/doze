@@ -6,10 +6,11 @@
 //! A fixture source answers from its fixture instead (`status.json` beside a stopped stack's doze.hcl, and a machine
 //! set up as the docs describe), so a screenshot is the same on every machine.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::{Instant, SystemTime};
+use std::sync::{Mutex, PoisonError};
+use std::time::SystemTime;
 
 use doze_desk::StackView;
 use doze_desk::library::{Check, Doctor, parse_doctor};
@@ -66,9 +67,11 @@ pub(crate) struct Facts {
     shapes: HashMap<PathBuf, Known>,
     asking: HashSet<PathBuf>,
     /// What stacks left behind, as last found (`left`), whether a look is under way, and whether one was asked for.
-    left: Option<(Instant, Vec<doze_desk::settings::Leftover>)>,
+    left: Option<left::Look>,
     left_asked: bool,
     left_wanted: bool,
+    /// Raised when what was found is to be looked for again (after a clear).
+    left_stale: u64,
     /// Whether the stand-in `doze` is being asked what it is.
     skew_asked: bool,
     /// Whether the `doze` the app runs is older than the app, once asked.
@@ -104,18 +107,50 @@ type Stamp = (SystemTime, u64);
 pub(crate) fn stamp(dir: &Path) -> Option<Stamp> {
     let main = std::fs::metadata(dir.join("doze.hcl")).ok()?;
     let mut out = (main.modified().ok()?, main.len());
-    for e in std::fs::read_dir(dir).ok()?.flatten() {
-        let name = e.file_name();
-        let name = name.to_string_lossy();
-        if name != "doze.hcl"
-            && (name.ends_with(".doze.hcl") || name.ends_with(".auto.doze.vars"))
-            && let Ok(m) = e.metadata()
+    for file in beside(dir)? {
+        if let Ok(m) = std::fs::symlink_metadata(file)
             && let Ok(t) = m.modified()
         {
             out = (out.0.max(t), out.1 + m.len());
         }
     }
     Some(out)
+}
+
+/// The config files beside `doze.hcl`, by folder, each with the folder's own change time when it was listed.
+static BESIDE: Mutex<BTreeMap<PathBuf, (SystemTime, Vec<PathBuf>)>> = Mutex::new(BTreeMap::new());
+
+/// How old a folder's change must be before its listing is kept: a file system with coarse times could otherwise
+/// add a second file under the same time.
+const SETTLED: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// The `*.doze.hcl` and `*.auto.doze.vars` in `dir`. Listing a project's folder costs as much as it is large and
+/// the stamp is looked at every couple of seconds, so it is listed again only once the folder itself has changed (a
+/// file added, removed or renamed).
+fn beside(dir: &Path) -> Option<Vec<PathBuf>> {
+    let changed = std::fs::metadata(dir).ok()?.modified().ok()?;
+    let mut kept = BESIDE.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some((at, files)) = kept.get(dir)
+        && *at == changed
+    {
+        return Some(files.clone());
+    }
+    let files: Vec<PathBuf> = std::fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .filter(|e| {
+            let name = e.file_name();
+            let name = name.to_string_lossy();
+            name != "doze.hcl" && (name.ends_with(".doze.hcl") || name.ends_with(".auto.doze.vars"))
+        })
+        .map(|e| e.path())
+        .collect();
+    if changed.elapsed().is_ok_and(|age| age > SETTLED) {
+        kept.insert(dir.to_path_buf(), (changed, files.clone()));
+    } else {
+        kept.remove(dir);
+    }
+    Some(files)
 }
 
 /// How often the configs the pages have read are looked at again (Go `configLook`).
@@ -151,6 +186,7 @@ impl Facts {
             left: None,
             left_asked: false,
             left_wanted: false,
+            left_stale: 0,
             skew_asked: false,
             cli_skew: None,
         }
