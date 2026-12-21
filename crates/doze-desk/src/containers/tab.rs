@@ -224,6 +224,8 @@ pub struct EnginePage {
     pub memory: Memory,
     /// The Staying warm card.
     pub warm: Warm,
+    /// The Limits and Network cards: the settings a person changes (`super::settings`).
+    pub settings: super::settings::Cards,
     /// The Disk card's parts; empty until the engine said what it holds.
     pub disk: Vec<DiskPart>,
     /// `Version 0.1.2`.
@@ -256,6 +258,7 @@ pub fn engine(e: &EngineState, now_ms: u64) -> Option<EnginePage> {
         }),
         memory: machine::memory(v),
         warm: machine::warm(v, WarmControl::Settable),
+        settings: super::settings::cards(e),
         disk: e.disk.as_ref().map(machine::disk).unwrap_or_default(),
         version: format!("Version {}", v.version),
     })

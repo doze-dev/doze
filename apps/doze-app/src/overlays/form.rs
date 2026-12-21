@@ -12,6 +12,7 @@ use gpui::{
     IntoElement, Render, Window, div, prelude::*, px,
 };
 use gpui_component::input::{InputEvent, InputState, TextareaState};
+use std::collections::BTreeMap;
 
 use crate::kit::{Btn, btn, s};
 use crate::theme::{Tokens, alpha, tokens, ty};
@@ -37,10 +38,30 @@ enum Field {
     Pressed,
 }
 
+/// Where a filled form goes, off the UI thread: every field's value in, and what it came to (or why nothing
+/// answered) out.
+pub(crate) type Sender =
+    std::sync::Arc<dyn Fn(BTreeMap<String, String>) -> Result<FormOutcome, String> + Send + Sync>;
+
+/// A form that is not a module's action (an engine setting's sheet): where it goes, what its button says, and
+/// which of its fields show for what the others hold.
+pub(crate) struct Sheet {
+    pub(crate) form: Form,
+    pub(crate) send: Sender,
+    /// The button's word, in place of the action's name.
+    pub(crate) go: Option<&'static str>,
+    /// Whether the field with this id shows now; a field that does not is still sent, as it was.
+    pub(crate) shows: Option<Shows>,
+}
+
+/// Whether a form's field (by id) shows for what its fields hold.
+pub(crate) type Shows = fn(&Form, &str) -> bool;
+
 /// The form.
 pub(crate) struct FormView {
-    pub(crate) key: StackKey,
-    hub: Hub,
+    send: Sender,
+    go: Option<&'static str>,
+    shows: Option<Shows>,
     pub(crate) form: Form,
     boxes: Vec<Field>,
     focus: FocusHandle,
@@ -64,7 +85,60 @@ impl FormView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> FormView {
-        let form = Form::new(instance, action);
+        let (inst, action_id, resource) = (
+            instance.to_owned(),
+            action.id.clone(),
+            action.resource.clone(),
+        );
+        let send: Sender = std::sync::Arc::new(move |values| {
+            let a = (action_id.as_str(), resource.as_str());
+            hub.admin_form(&key, &inst, a, values)
+                .map_err(|e| doze_display::humanise(&e.to_string()).to_owned())
+        });
+        let sheet = Sheet {
+            form: Form::new(instance, action),
+            send,
+            go: None,
+            shows: None,
+        };
+        Self::sheet(sheet, window, cx)
+    }
+
+    /// A sheet: a form with its own sender, button and shown fields.
+    pub(crate) fn sheet(sheet: Sheet, window: &mut Window, cx: &mut Context<Self>) -> FormView {
+        let Sheet {
+            form,
+            send,
+            go,
+            shows,
+        } = sheet;
+        let boxes = Self::boxes(&form, window, cx);
+        let focus = cx.focus_handle();
+        // The keys start in the first box that shows.
+        let shown = |i: usize| {
+            let id = form.fields().get(i).map_or("", |f| f.id.as_str());
+            shows.is_none_or(|f| f(&form, id))
+        };
+        match boxes.iter().enumerate().find_map(|(i, b)| match b {
+            Field::Line(b) if shown(i) => Some(b.clone()),
+            _ => None,
+        }) {
+            Some(i) => i.update(cx, |i, cx| i.focus(window, cx)),
+            None => window.focus(&focus, cx),
+        }
+        FormView {
+            send,
+            go,
+            shows,
+            form,
+            boxes,
+            focus,
+            scroll: gpui::ScrollHandle::new(),
+        }
+    }
+
+    /// A box for each field, holding what the form holds and telling it what is typed.
+    fn boxes(form: &Form, window: &mut Window, cx: &mut Context<Self>) -> Vec<Field> {
         let mut boxes = Vec::new();
         for (i, f) in form.fields().iter().enumerate() {
             let v = form.value(i).to_owned();
@@ -112,22 +186,7 @@ impl FormView {
             };
             boxes.push(b);
         }
-        let focus = cx.focus_handle();
-        match boxes.iter().find_map(|b| match b {
-            Field::Line(i) => Some(i.clone()),
-            _ => None,
-        }) {
-            Some(i) => i.update(cx, |i, cx| i.focus(window, cx)),
-            None => window.focus(&focus, cx),
-        }
-        FormView {
-            key,
-            hub,
-            form,
-            boxes,
-            focus,
-            scroll: gpui::ScrollHandle::new(),
-        }
+        boxes
     }
 
     /// The action pressed: checked here first, then sent with every field's value.
@@ -141,12 +200,7 @@ impl FormView {
         };
         self.form.running = true;
         cx.notify();
-        let (hub, key) = (self.hub.clone(), self.key.clone());
-        let (inst, id, resource) = (
-            self.form.instance.clone(),
-            self.form.action.id.clone(),
-            self.form.action.resource.clone(),
-        );
+        let send = self.send.clone();
         let label = self.form.action.label.clone();
         // The run is followed to its end even if the dialog goes meanwhile (Esc, a press outside): what the module
         // said is then a toast, never lost.
@@ -154,7 +208,7 @@ impl FormView {
         cx.spawn(async move |this, cx| {
             let got = cx
                 .background_executor()
-                .spawn(async move { hub.admin_form(&key, &inst, (&id, &resource), values) })
+                .spawn(async move { send(values) })
                 .await;
             let shown = this.upgrade().is_some();
             if !shown {
@@ -164,10 +218,7 @@ impl FormView {
                     Ok(FormOutcome::Refused { message, .. }) => {
                         (format!("{label}: {message}"), true)
                     }
-                    Err(e) => (
-                        format!("{label}: {}", doze_display::humanise(&e.to_string())),
-                        true,
-                    ),
+                    Err(e) => (format!("{label}: {e}"), true),
                 };
                 if let Some(acts) = acts {
                     acts.update(cx, |a, cx| a.say(said, bad, cx));
@@ -186,7 +237,7 @@ impl FormView {
                         cx.emit(FormEvent::Done(said));
                     }
                     Ok(FormOutcome::Refused { message, field }) => v.form.refused(&message, &field),
-                    Err(e) => v.form.refused(doze_display::humanise(&e.to_string()), ""),
+                    Err(e) => v.form.refused(&e, ""),
                 }
                 cx.notify();
             });
@@ -217,6 +268,12 @@ impl FormView {
 }
 
 impl FormView {
+    /// Whether field `i` shows for what the others hold.
+    fn shown(&self, i: usize) -> bool {
+        let id = self.form.fields().get(i).map_or("", |f| f.id.as_str());
+        self.shows.is_none_or(|f| f(&self.form, id))
+    }
+
     /// The action's name, and what it acts on.
     fn title(&self, t: &Tokens) -> gpui::Div {
         let a = &self.form.action;
@@ -254,7 +311,7 @@ impl FormView {
         let label = if running {
             "Running…"
         } else {
-            a.label.as_str()
+            self.go.unwrap_or(a.label.as_str())
         };
         let key = if running { "" } else { "⏎" };
         let mut press = btn(t, "form-go", label, key, Btn::Primary, Some(go));
@@ -340,6 +397,7 @@ impl Render for FormView {
         let t = tokens(cx);
         let danger = self.form.action.destructive;
         let fields: Vec<AnyElement> = (0..self.form.fields().len())
+            .filter(|i| self.shown(*i))
             .filter_map(|i| self.field(&t, i, window, cx))
             .collect();
         let general = self.form.general_error().map(str::to_owned);

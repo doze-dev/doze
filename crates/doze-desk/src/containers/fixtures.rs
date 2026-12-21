@@ -14,6 +14,7 @@ mod log;
 pub mod long_log;
 pub mod why;
 pub use log::log;
+pub mod settings;
 pub mod stack;
 
 /// The fixtures' "now": 11 October 2026, 14:04:40 UTC, the moment the app's fixture clock starts from, so a shot
@@ -195,6 +196,7 @@ pub fn day() -> EngineState {
             ..stock.known.clone()
         },
         vm: detail::board_minutes(),
+        settings: settings::untouched(),
         ..stock
     };
     detail::dress(&mut e);
@@ -359,6 +361,9 @@ pub fn named(name: &str) -> Option<EngineState> {
         "no-engine" => Some(absent(Reach::NoEngine)),
         "engine-stopped" => Some(absent(Reach::Stopped)),
         "engine-uninstalled" => Some(uninstalled()),
+        "settings-changed" => Some(settings::changed()),
+        "settings-old" => Some(settings::old()),
+        "settings-linux" => Some(settings::linux()),
         other => stack::named(other).or_else(|| super::moves::named_frame(other, NOW)),
     }?;
     told(&mut e);

@@ -110,7 +110,8 @@ pub(crate) struct Shot {
     pub(crate) enter: bool,
     /// Needs you's surface over the page: `bell`, `alerts`, `away`; or `note`, a notification said in the app (M3);
     /// on the Containers tab `status=asleep` (or `stopped`, `all`) presses that filter, and `fold=`, `group-menu=`, `stop=`, `stop-all=`
-    /// and `start-all=` act on a group or a row (`shotover::group`).
+    /// and `start-all=` act on a group or a row (`shotover::group`), and `setting=LABEL` opens the Engine page's sheet
+    /// for one setting (`shotover::setting`).
     pub(crate) over: Option<String>,
     /// Needs you sees this machine not set up (names and a domain), as Go's fixture server did.
     pub(crate) machine_unset: bool,
