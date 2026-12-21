@@ -62,6 +62,8 @@ pub mod page;
 pub mod problem;
 pub mod pull;
 pub mod root;
+pub mod settings;
+pub mod settings_form;
 pub mod shelf;
 pub mod shell;
 pub mod stack;
@@ -77,7 +79,7 @@ mod why_fix;
 pub mod why_read;
 pub mod worth;
 
-pub use doze_display::{Look, Tone};
+pub use doze_display::{Look, Tone, usage_said};
 pub use invocation::{Invocation, Os};
 pub use problem::{Code, Exit, Problem};
 pub use text::{Line, Span};

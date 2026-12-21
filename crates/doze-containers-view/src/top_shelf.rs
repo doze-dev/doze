@@ -22,16 +22,19 @@ pub enum View {
     Disk,
     /// The engine: `status`'s lines.
     Engine,
+    /// The engine's settings, changed in place.
+    Settings,
 }
 
 impl View {
     /// Every view, in the order the `:` line lists them.
-    pub const ALL: [View; 5] = [
+    pub const ALL: [View; 6] = [
         View::Containers,
         View::Images,
         View::Volumes,
         View::Disk,
         View::Engine,
+        View::Settings,
     ];
 
     /// Its name, as it is typed after `:`.
@@ -43,6 +46,7 @@ impl View {
             View::Volumes => "volumes",
             View::Disk => "disk",
             View::Engine => "engine",
+            View::Settings => "settings",
         }
     }
 

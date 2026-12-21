@@ -114,7 +114,7 @@ pub fn exited(containers: &[ContainerView]) -> Vec<String> {
 /// How many names the question before a clear-up lists before it says how many more.
 const LISTED: usize = 4;
 
-/// The question before the exited containers are removed, naming them: `Remove 3 exited containers: build-tmp,
+/// The question before the exited containers are removed, naming them: `Remove 3 stopped containers: build-tmp,
 /// job, old-web? Their volumes are kept.`, and under it its keys.
 #[must_use]
 pub fn clear_question(names: &[String]) -> (Line, Line) {
@@ -128,8 +128,8 @@ pub fn clear_question(names: &[String]) -> (Line, Line) {
         listed.push_str(&format!(" and {} more", names.len() - LISTED));
     }
     let said = match names.len() {
-        1 => format!(" Remove 1 exited container: {listed}? Its volumes are kept."),
-        n => format!(" Remove {n} exited containers: {listed}? Their volumes are kept."),
+        1 => format!(" Remove 1 stopped container: {listed}? Its volumes are kept."),
+        n => format!(" Remove {n} stopped containers: {listed}? Their volumes are kept."),
     };
     let keys = Line::of("   ")
         .bright("y")
@@ -216,7 +216,7 @@ const KEYS: [&[(&str, &str)]; 10] = [
         ("g G", "first, last"),
     ],
     &[("l", "logs"), ("s", "shell"), ("d", "details")],
-    &[("x", "stop"), ("X", "clear exited"), ("⌫", "remove")],
+    &[("x", "stop"), ("X", "clear stopped"), ("⌫", "remove")],
     &[
         ("c", "copy address"),
         ("C", "copy connect line"),
@@ -236,7 +236,11 @@ const KEYS: [&[(&str, &str)]; 10] = [
         ("L", "the engine's log"),
         ("c v", "on disk: clean, volumes"),
     ],
-    &[("R", "restart"), ("n N", "match in a log")],
+    &[
+        ("R", "restart"),
+        ("z", "sleep one"),
+        ("n N", "match in a log"),
+    ],
 ];
 
 /// The sheet of keys (`?`): every key of the live view, the same in every view, in a window `width` wide.

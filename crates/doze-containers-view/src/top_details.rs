@@ -98,6 +98,16 @@ pub fn legend(c: &ContainerView, vm: Option<VmPhase>, pane: Pane) -> Vec<Key> {
             "full inspect (json)"
         },
     ));
+    // What is done to it from the list is done from here, by the same keys.
+    if super::actions::can_stop(c) {
+        keys.push(key("x", super::actions::stop_word(c)));
+        keys.push(key("R", "restart"));
+    } else {
+        keys.push(key("⌫", "remove"));
+    }
+    if crate::address::of(c, true).is_some() {
+        keys.push(key("c", "copy address"));
+    }
     keys.push(key("esc", "back"));
     keys
 }

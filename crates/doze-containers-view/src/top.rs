@@ -140,6 +140,10 @@ pub fn woke_line(
     shown.map_or_else(Line::new, |s| wake::line(&s, containers, inv, false))
 }
 
+/// Said to a key pressed while nothing answers, when it could do nothing.
+pub const WHILE_DOWN: &str =
+    "the engine does not answer, so nothing can be asked of it: what is shown is as it last said";
+
 /// The header when nothing answers at the engine's socket: what is wrong, and under it what to type.
 #[must_use]
 pub fn not_answering(why: &str, inv: &Invocation) -> (Line, Line) {
@@ -147,11 +151,14 @@ pub fn not_answering(why: &str, inv: &Invocation) -> (Line, Line) {
         Line::of(format!(" {}   ", inv.program()))
             .span(Tone::Warn, "! not answering")
             .text(format!(" · {why}")),
-        Line::new().dim(format!(
-            " start it: {} · or check: {}",
-            inv.cmd("wake"),
-            inv.cmd("doctor")
-        )),
+        Line::new()
+            .dim(" trying again by itself · ")
+            .bright("r")
+            .dim(format!(
+                " tries now · start it: {} · check: {}",
+                inv.cmd("wake"),
+                inv.cmd("doctor")
+            )),
     )
 }
 
@@ -282,17 +289,23 @@ pub fn legend(
         keys.push(key("d", "details"));
         match selected {
             Some(c) if actions::can_stop(c) => {
+                if awake(c) && crate::page::can_sleep(c, fronted) {
+                    keys.push(key("z", "sleep"));
+                }
                 keys.push(key("x", actions::stop_word(c)));
                 keys.push(key("R", "restart"));
             }
             Some(_) => keys.push(key("⌫", "remove")),
             None => {}
         }
+        if selected.is_some_and(|c| crate::address::of(c, fronted).is_some()) {
+            keys.push(key("c", "copy address"));
+        }
     }
     // `X` clears the exited ones: offered when the selected one has nothing to stop, and only when there is
     // something to clear.
     if answering && exited > 0 && !selected.is_some_and(actions::can_stop) {
-        keys.push(key("X", format!("clear {exited} exited")));
+        keys.push(key("X", format!("clear {exited} stopped")));
     }
     if matches!(vm, Some(VmPhase::Failed)) || !answering {
         keys.push(key("L", "engine log"));
@@ -317,7 +330,12 @@ const NAMED: usize = 28;
 
 /// The keys a legend gives up, first to last, when the window is too narrow for all of them: the ones a person
 /// finds without being told.
-pub const LEGEND_GIVES_UP: [&str; 4] = ["R", "/", ":", "d"];
+pub const LEGEND_GIVES_UP: [&str; 6] = ["c", "R", "/", ":", "z", "d"];
+
+/// Whether `c` holds memory now: what a sleep would give back.
+fn awake(c: &ContainerView) -> bool {
+    matches!(c.phase, ContainerPhase::Running | ContainerPhase::Dozing)
+}
 
 /// The key that opens and closes the list of a pull's layers, while a pull is on screen.
 #[must_use]
