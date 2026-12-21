@@ -250,6 +250,11 @@ pub struct ContainerView {
     /// `exec`, `start`). Absent in every other phase, and from an engine that does not say.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waking_for: Option<String>,
+    /// When its process last ended (milliseconds since the Unix epoch), while it is stopped: `exited (1) 5m` counts
+    /// from here. Absent while it runs or sleeps, before its first run, and from an engine that does not say (a
+    /// client then says no time: when it started is not when it stopped).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finished_ms: Option<u64>,
     /// While it is stopped: who stopped it (`docker stop`, `doze`, `compose down`). Absent when it exited by
     /// itself, and from an engine that does not say.
     #[serde(default, skip_serializing_if = "Option::is_none")]

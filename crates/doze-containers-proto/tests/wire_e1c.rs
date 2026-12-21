@@ -125,3 +125,40 @@ fn the_warm_window_is_set_in_seconds_or_for_ever() {
     let r: Request = same(r#"{"id":7,"op":"engine.warm"}"#);
     assert_eq!(r.op, Op::EngineWarm { secs: None });
 }
+
+#[test]
+fn a_change_of_settings_names_only_what_changes() {
+    use doze_containers_proto::control::{Answer, Configure, Proxy, ProxyMode, SettingsView};
+    let r: Request = same(r#"{"id":8,"op":"engine.settings"}"#);
+    assert_eq!(r.op, Op::EngineSettings);
+    let r: Request = same(r#"{"id":9,"op":"engine.configure","memory_mb":8192}"#);
+    let want = Configure {
+        memory_mb: Some(8192),
+        ..Configure::default()
+    };
+    assert_eq!(r.op, Op::EngineConfigure(Box::new(want)));
+    let r: Request = same(
+        r#"{"id":10,"op":"engine.configure","proxy":{"mode":"manual","http":"http://p:3128","no_proxy":[".corp"]},"mirrors":[]}"#,
+    );
+    let Op::EngineConfigure(c) = r.op else {
+        panic!("not a configure")
+    };
+    let proxy = c.proxy.unwrap();
+    assert_eq!(
+        (proxy.mode, proxy.no_proxy),
+        (ProxyMode::Manual, vec![".corp".to_owned()])
+    );
+    assert_eq!((c.mirrors, c.insecure, c.cpus), (Some(vec![]), None, None));
+    assert_eq!(Proxy::default().mode, ProxyMode::System);
+    // The least an engine says.
+    let least = r#"{"settings":{"memory_auto_mb":12288,"memory_host_mb":16384,"cpus_host":8,"address_pool":"172.17.0.0/12","address_pool_default":"172.17.0.0/12"}}"#;
+    let a: Answer = serde_json::from_str(least).unwrap();
+    let Answer::Settings(v) = a else {
+        panic!("not settings")
+    };
+    assert_eq!(
+        (v.memory_mb, v.restart, v.proxy.mode),
+        (None, false, ProxyMode::System)
+    );
+    assert_eq!(SettingsView::default().mirrors, Vec::<String>::new());
+}
