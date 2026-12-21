@@ -1,0 +1,21 @@
+{
+  "addressPool": "172.17.0.0/12",
+  "addressPoolDefault": "172.17.0.0/12",
+  "cpusHost": 8,
+  "cpusNow": 8,
+  "insecure": [],
+  "kind": "EngineSettings",
+  "memoryAutoMb": 12288,
+  "memoryHostMb": 16384,
+  "memoryMb": 8192,
+  "memoryNowMb": 12288,
+  "mirrors": [],
+  "overlaps": [],
+  "proxy": {
+    "containers": false,
+    "mode": "system",
+    "noProxy": []
+  },
+  "schema": "doze/v2",
+  "waitsForSleep": true
+}

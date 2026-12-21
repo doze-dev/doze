@@ -79,10 +79,11 @@ mod engine_ops {
             Op::EngineWake => Ok(&["containers wake", "containers engine start"]),
             Op::EngineStop { .. } => Ok(&["containers engine stop", "containers sleep"]),
             Op::Events { .. } => Ok(&["containers status"]),
-            Op::ContainerList => Ok(&["containers"]),
+            Op::ContainerList => Ok(&["containers", "containers names"]),
             Op::DiskUsage => Ok(&["containers disk"]),
             Op::DiskReclaim { .. } => Ok(&["containers clean"]),
-            Op::EngineWarm { .. } => Ok(&["containers engine warm"]),
+            Op::EngineWarm { .. } => Ok(&["containers engine warm", "containers settings"]),
+            Op::EngineSettings | Op::EngineConfigure(_) => Ok(&["containers settings"]),
             Op::ContainerSleep { .. } => {
                 Err("the stack daemon's own: it decides when a stack's container sleeps")
             }
@@ -122,6 +123,8 @@ mod engine_ops {
                 exit: false,
             },
             Op::EngineWarm { secs: Some(300) },
+            Op::EngineSettings,
+            Op::EngineConfigure(Box::default()),
             Op::Stats { interval_ms: None },
             Op::Events {
                 since: None,

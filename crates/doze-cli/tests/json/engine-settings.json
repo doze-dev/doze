@@ -1,0 +1,27 @@
+{
+  "addressPool": "172.17.0.0/12",
+  "addressPoolDefault": "172.17.0.0/12",
+  "cpusHost": 8,
+  "cpusNow": 8,
+  "insecure": [],
+  "kind": "EngineSettings",
+  "memoryAutoMb": 12288,
+  "memoryHostMb": 16384,
+  "memoryNowMb": 12288,
+  "mirrors": [
+    "https://mirror.example.com"
+  ],
+  "overlaps": [
+    {
+      "interface": "utun4",
+      "subnet": "172.20.0.0/16"
+    }
+  ],
+  "proxy": {
+    "containers": false,
+    "mode": "system",
+    "noProxy": []
+  },
+  "schema": "doze/v2",
+  "waitsForSleep": false
+}

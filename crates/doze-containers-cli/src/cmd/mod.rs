@@ -16,11 +16,13 @@ mod live;
 mod logs;
 mod mac;
 mod mac_first;
+mod names;
 mod open;
 mod pin;
 mod power;
 mod request;
 mod run;
+mod settings;
 mod sleep;
 mod stacked;
 mod status;
@@ -121,6 +123,8 @@ fn verb(x: &mut Run<'_, '_>, c: &Containers) -> Outcome {
         Some(ContainersCmd::Inspect(i)) => verbs::inspect(x, &i.names),
         Some(ContainersCmd::Engine(e)) => engine(x, e),
         Some(ContainersCmd::Status(w)) => status::run(x, w.watch),
+        Some(ContainersCmd::Settings(s)) => settings::run(x, s),
+        Some(ContainersCmd::Names) => names::run(x),
         Some(ContainersCmd::Wake) => power::wake(x),
         Some(ContainersCmd::Sleep(s)) => sleep::run(x, s),
         Some(ContainersCmd::Doctor(d)) if d.docker => {

@@ -3,7 +3,7 @@
 $ doze nosuch
 exit 2
 stderr:
-| error[DZ0101]: unrecognized subcommand 'nosuch'
+| error[DZ0101]: there is no command `nosuch`
 |   fix: doze --help
 json exit 2
 json:
@@ -13,7 +13,7 @@ json:
 |   "ok": false,
 |   "error": {
 |     "code": "usage",
-|     "message": "unrecognized subcommand 'nosuch'",
+|     "message": "there is no command `nosuch`",
 |     "exit": 2,
 |     "id": "DZ0101",
 |     "fix": "doze --help"
@@ -23,7 +23,7 @@ json:
 $ doze wkae
 exit 2
 stderr:
-| error[DZ0101]: unrecognized subcommand 'wkae'
+| error[DZ0101]: there is no command `wkae`
 |   a similar subcommand exists: 'wake'
 |   fix: doze --help
 json exit 2
@@ -34,7 +34,7 @@ json:
 |   "ok": false,
 |   "error": {
 |     "code": "usage",
-|     "message": "unrecognized subcommand 'wkae'",
+|     "message": "there is no command `wkae`",
 |     "exit": 2,
 |     "id": "DZ0101",
 |     "notes": [
@@ -47,7 +47,7 @@ json:
 $ doze restart
 exit 2
 stderr:
-| error[DZ0101]: the following required arguments were not provided: <name>...
+| error[DZ0101]: this command needs <name>...
 |   fix: doze restart --help
 json exit 2
 json:
@@ -57,7 +57,7 @@ json:
 |   "ok": false,
 |   "error": {
 |     "code": "usage",
-|     "message": "the following required arguments were not provided: \u003cname\u003e...",
+|     "message": "this command needs \u003cname\u003e...",
 |     "exit": 2,
 |     "id": "DZ0101",
 |     "fix": "doze restart --help"
