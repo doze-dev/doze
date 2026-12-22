@@ -1,6 +1,7 @@
-//! A container's files at the edge: `container.files` and `container.read`, each on a connection and a thread of
-//! its own (the engine reads a disk), and a whole file saved to the folder the program was started in. Nothing is
-//! asked with `wake`: a sleeping engine refuses, and the model offers the wake.
+//! Files at the edge. A container's: `container.files` and `container.read`, each on a connection and a thread
+//! of its own (the engine reads a disk), and a whole file saved to the folder the program was started in. Nothing
+//! is asked with `wake`: a sleeping engine refuses, and the model offers the wake. And this machine's: the file a
+//! Compose project was brought up from, read from the disk for its screen.
 
 use super::engine::Reach;
 use crate::files::Refusal;
@@ -95,6 +96,27 @@ pub(super) fn save_file(reach: &Reach, id: String, name: String, path: String) {
             }),
         };
         let _ = reach.tx.send(said);
+    });
+}
+
+/// The text of the file `path` of this machine, as a group's screen shows it: all of it up to
+/// [`doze_containers_view::top::stack::FILE_MOST`], bytes that are not text shown as such.
+pub(super) fn host_text(path: &Path) -> Result<String, String> {
+    use doze_containers_view::top::stack::{FILE_MOST, too_big};
+    let size = std::fs::metadata(path).map_err(|e| e.to_string())?.len();
+    if size > FILE_MOST {
+        return Err(too_big(size));
+    }
+    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+/// Reads the file `path` of this machine for a group's screen, on a thread of its own (a disk may be slow).
+pub(super) fn read_host(reach: &Reach, path: String) {
+    let tx = reach.tx.clone();
+    std::thread::spawn(move || {
+        let answer = host_text(Path::new(&path));
+        let _ = tx.send(Msg::FileRead { path, answer });
     });
 }
 

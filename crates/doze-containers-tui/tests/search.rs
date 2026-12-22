@@ -64,7 +64,7 @@ fn nothing_typed_offers_the_selected_ones_actions_first_and_the_safe_ones_before
         "
  dzc   ● awake 41m · VM 1.1 GB                                            0.1.0
  3 a╭─ Find anything ──────────────────────────────────────────────────────╮
-    │ › ▏ a container, image, volume, screen or action                     │
+    │ › ▏ a container, stack, image, volume, screen or action              │
     │ ──────────────────────────────────────────────────────────────────── │
  sho│ Actions                                                              │
    ●│   Connect to shop-api-1                              its address · ⏎ │
@@ -102,26 +102,26 @@ fn a_name_finds_every_kind_under_its_heading_in_a_wide_window() {
  ╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
  │ 64 MB given back by 1 sleeping container                                                                           │
  │ ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░ │
- ╰──────────────────────╭─ Find anything ─────────────────────────────────────────── 38 found ─╮──────────────────────╯
+ ╰──────────────────────╭─ Find anything ─────────────────────────────────────────── 39 found ─╮──────────────────────╯
  ╭─ Containers ─────────│ › shop▏                                                              │──────── ● awake 41m ─╮
  │ shop · compose       │ ──────────────────────────────────────────────────────────────────── │reated 1 day ago      │
- │ ● shop-api-1         │ Containers                                                           │                      │
- │   acme/api:1 · api.sh│   shop-web-1                                                   awake │                      │
- │                      │   shop-api-1                                                   awake │                      │
- │ · shop-db-1          │   shop-db-1                                                   asleep │                      │
- │   postgres:17 · db.sh│ Volumes                                                              │0                     │
- │                      │   shop_pgdata                                                 2.0 GB │                      │
- │ ● shop-web-1         │ Actions                                                              │                      │
- │   node:22-alpine · we│   Connect to shop-api-1                              its address · ⏎ │                      │
- │                      │   Logs of shop-api-1                       reading wakes nothing · l │ze:8080               │
- │ on their own         │   Shell in shop-api-1                                              s │this Mac's port →     │
- │ ✗ build-tmp          │   Details of shop-api-1                                            d │                      │
- │   nginx              │   Files of shop-api-1                    looking wakes nothing · d f │                      │
- │                      │   Environment of shop-api-1         secrets hidden until asked · d e │s> gives it a rule    │
- │ ● happy_kare         │   Inspect shop-api-1                       everything, as JSON · d i │                      │
- │   nginx · localhost:8│   Copy the address of shop-api-1                                   c │ · 192 MB             │
- │                      │   Copy how to connect to shop-api-1                                C │                      │
- │                      ╰─ ↓ 25 more ──────────────────────────────────────────────────────────╯                      │
+ │ ● shop-api-1         │ Stacks                                                               │                      │
+ │   acme/api:1 · api.sh│   shop                                        compose · 2 of 3 awake │                      │
+ │                      │ Containers                                                           │                      │
+ │ · shop-db-1          │   shop-web-1                                                   awake │                      │
+ │   postgres:17 · db.sh│   shop-api-1                                                   awake │0                     │
+ │                      │   shop-db-1                                                   asleep │                      │
+ │ ● shop-web-1         │ Volumes                                                              │                      │
+ │   node:22-alpine · we│   shop_pgdata                                                 2.0 GB │                      │
+ │                      │ Actions                                                              │ze:8080               │
+ │ on their own         │   Connect to shop-api-1                              its address · ⏎ │this Mac's port →     │
+ │ ✗ build-tmp          │   Logs of shop-api-1                       reading wakes nothing · l │                      │
+ │   nginx              │   Shell in shop-api-1                                              s │                      │
+ │                      │   Details of shop-api-1                                            d │s> gives it a rule    │
+ │ ● happy_kare         │   Files of shop-api-1                    looking wakes nothing · d f │                      │
+ │   nginx · localhost:8│   Environment of shop-api-1         secrets hidden until asked · d e │ · 192 MB             │
+ │                      │   Inspect shop-api-1                       everything, as JSON · d i │                      │
+ │                      ╰─ ↓ 27 more ──────────────────────────────────────────────────────────╯                      │
  │                                                     │ │                                                            │
  │                                                     │ │                                                            │
  │                                                     │ │                                                            │

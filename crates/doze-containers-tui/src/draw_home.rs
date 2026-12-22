@@ -41,13 +41,15 @@ pub(crate) fn draw(m: &Model, groups: &[Group], pen: &mut Pen<'_>) {
     let tall = height.saturating_sub(top + 2);
     let list_width = (width / 100 * 46 + width % 100 * 46 / 100).clamp(54, 76);
     list_panel(m, groups, Rect::new(1, top, list_width, tall), pen);
-    if let Some(c) = m.selected() {
-        let beside = Rect::new(
-            list_width + 2,
-            top,
-            width.saturating_sub(list_width + 3),
-            tall,
-        );
+    let beside = Rect::new(
+        list_width + 2,
+        top,
+        width.saturating_sub(list_width + 3),
+        tall,
+    );
+    if let Some(kind) = &m.on_group {
+        crate::draw_stack::beside(m, kind, beside, pen);
+    } else if let Some(c) = m.selected() {
         about_panel(m, c, beside, pen);
         toast(m, beside, pen);
     }
@@ -80,7 +82,7 @@ fn saving_panel(s: &Saving, r: Rect, pen: &mut Pen<'_>) {
 
 /// One entry of the list: a group's name, or a container.
 enum Entry<'a> {
-    Heading(&'a str),
+    Heading(&'a Group),
     Row(&'a TopRow),
 }
 
@@ -107,7 +109,7 @@ fn about_line(image: &str, address: &str, width: usize) -> String {
 }
 
 /// The heading of the group the card at `first` is in, when that heading has scrolled off.
-fn heading_over<'a>(entries: &[Entry<'a>], first: usize) -> Option<&'a str> {
+fn heading_over<'a>(entries: &[Entry<'a>], first: usize) -> Option<&'a Group> {
     if !matches!(entries.get(first), Some(Entry::Row(_))) {
         return None;
     }
@@ -117,8 +119,8 @@ fn heading_over<'a>(entries: &[Entry<'a>], first: usize) -> Option<&'a str> {
     })
 }
 
-/// A group's heading inside the list.
-fn group(heading: &str, r: Rect, y: u16, pen: &mut Pen<'_>) {
+/// A group's heading inside the list, on the selection's band when it is the one selected.
+fn group(m: &Model, g: &Group, r: Rect, y: u16, pen: &mut Pen<'_>) {
     let mut style = pen.paint.ink(Ink::Muted);
     if pen.paint.color {
         style = style.add_modifier(Modifier::BOLD);
@@ -126,26 +128,28 @@ fn group(heading: &str, r: Rect, y: u16, pen: &mut Pen<'_>) {
     pen.text(
         r.x + 2,
         y,
-        &middle(heading, usize::from(r.width - 4)),
+        &middle(&g.heading, usize::from(r.width - 4)),
         style,
     );
+    if m.on_group.as_ref() == Some(&g.kind) {
+        pen.band(Rect::new(r.x + 1, y, r.width - 2, 1));
+    }
 }
 
 fn list_panel(m: &Model, groups: &[Group], r: Rect, pen: &mut Pen<'_>) {
     let entries: Vec<Entry<'_>> = groups
         .iter()
-        .flat_map(|g| {
-            std::iter::once(Entry::Heading(&g.heading)).chain(g.rows.iter().map(Entry::Row))
-        })
+        .flat_map(|g| std::iter::once(Entry::Heading(g)).chain(g.rows.iter().map(Entry::Row)))
         .collect();
     let room = usize::from(r.height.saturating_sub(2));
     let all = |gap| entries.iter().map(|e| e.lines(gap)).sum::<usize>();
     // A blank line between containers, while there is room for all of them so.
     let gap = usize::from(all(1) <= room + 1);
-    let at = entries
-        .iter()
-        .position(|e| matches!(e, Entry::Row(row) if Some(&row.id) == m.selected.as_ref()))
-        .unwrap_or(0);
+    let selected = |e: &Entry<'_>| match e {
+        Entry::Heading(g) => m.on_group.as_ref() == Some(&g.kind),
+        Entry::Row(row) => m.on_group.is_none() && Some(&row.id) == m.selected.as_ref(),
+    };
+    let at = entries.iter().position(selected).unwrap_or(0);
     let through: usize = entries.iter().take(at + 1).map(|e| e.lines(gap)).sum();
     let (mut first, mut gone) = (0, 0);
     let pin = |first| usize::from(heading_over(&entries, first).is_some());
@@ -155,7 +159,7 @@ fn list_panel(m: &Model, groups: &[Group], r: Rect, pen: &mut Pen<'_>) {
     }
     let (mut y, mut drawn) = (0, first);
     if let Some(heading) = heading_over(&entries, first) {
-        group(heading, r, r.y + 1, pen);
+        group(m, heading, r, r.y + 1, pen);
         y = 1;
     }
     for entry in entries.iter().skip(first) {
@@ -164,7 +168,7 @@ fn list_panel(m: &Model, groups: &[Group], r: Rect, pen: &mut Pen<'_>) {
         }
         let row_y = r.y + 1 + u16::try_from(y).unwrap_or(0);
         match entry {
-            Entry::Heading(h) => group(h, r, row_y, pen),
+            Entry::Heading(g) => group(m, g, r, row_y, pen),
             Entry::Row(row) => card(m, row, r, row_y, pen),
         }
         y += entry.lines(gap);
@@ -244,7 +248,7 @@ fn card(m: &Model, row: &TopRow, r: Rect, y: u16, pen: &mut Pen<'_>) {
     let pad = about_width.saturating_sub(about.chars().count()) + 1;
     let second = Line::of("  ").dim(format!("{about}{}{age}", " ".repeat(pad)));
     pen.at(r.x + 2, y + 1, r.width - 4, &second);
-    if m.selected.as_ref() == Some(&row.id) {
+    if m.on_group.is_none() && m.selected.as_ref() == Some(&row.id) {
         pen.band(Rect::new(r.x + 1, y, r.width - 2, 2));
     }
 }

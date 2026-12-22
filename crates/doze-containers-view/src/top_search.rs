@@ -8,7 +8,7 @@ pub const TITLE: &str = "Find anything";
 pub const DOES: &str = "find anything";
 
 /// What stands in the box until something is typed: everything it finds.
-pub const HINT: &str = "a container, image, volume, screen or action";
+pub const HINT: &str = "a container, stack, image, volume, screen or action";
 
 /// What it says when nothing typed is the name of anything.
 pub const NOTHING: &str = "nothing is called that";
@@ -16,6 +16,9 @@ pub const NOTHING: &str = "nothing is called that";
 /// A kind of thing the search finds. Their order here is the order their groups stand in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Kind {
+    /// A Compose project or a doze stack: Enter opens its screen. First, so that a group's name finds the group
+    /// before the containers named after it.
+    Stack,
     /// A container: Enter opens it.
     Container,
     /// An image: Enter goes to it among the images.
@@ -33,6 +36,7 @@ impl Kind {
     #[must_use]
     pub const fn heading(self) -> &'static str {
         match self {
+            Kind::Stack => "Stacks",
             Kind::Container => "Containers",
             Kind::Image => "Images",
             Kind::Volume => "Volumes",
@@ -112,7 +116,7 @@ mod tests {
         assert_eq!(more(0, 12), "↓ 12 more");
         assert_eq!(more(3, 12), "↑ 3 more   ↓ 12 more");
         assert_eq!(found(1), "1 found");
-        assert!(Kind::Container < Kind::Action);
+        assert!(Kind::Stack < Kind::Container && Kind::Container < Kind::Action);
         assert_eq!(Kind::Volume.heading(), "Volumes");
     }
 }

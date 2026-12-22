@@ -356,12 +356,12 @@ fn rest_tint(m: &Model, r: &TopRow, shape: &Shape, y: u16, pen: &mut Pen<'_>) {
 
 /// What stands on one row of the table.
 enum Entry<'a> {
-    Heading(&'a str),
+    Heading(&'a Group),
     Row(&'a TopRow),
 }
 
 /// The heading of the group the row at `first` is in, when that row's heading has scrolled off.
-fn heading_over<'a>(entries: &[Entry<'a>], first: usize) -> Option<&'a str> {
+fn heading_over<'a>(entries: &[Entry<'a>], first: usize) -> Option<&'a Group> {
     if !matches!(entries.get(first), Some(Entry::Row(_))) {
         return None;
     }
@@ -385,16 +385,16 @@ fn table(m: &Model, groups: &[Group], pen: &mut Pen<'_>) {
     pen.put(ABOVE, &titles(&shape, m.sort));
     let entries: Vec<Entry<'_>> = groups
         .iter()
-        .flat_map(|g| {
-            std::iter::once(Entry::Heading(&g.heading)).chain(g.rows.iter().map(Entry::Row))
-        })
+        .flat_map(|g| std::iter::once(Entry::Heading(g)).chain(g.rows.iter().map(Entry::Row)))
         .collect();
     // The rows between the titles and the legend (with a blank line above it); the selection is kept in sight.
     let room = usize::from(pen.area.height.saturating_sub(ABOVE + 3));
-    let at = entries
-        .iter()
-        .position(|e| matches!(e, Entry::Row(r) if Some(&r.id) == m.selected.as_ref()))
-        .unwrap_or(0);
+    let on_heading = |g: &Group| m.on_group.as_ref() == Some(&g.kind);
+    let selected = |e: &Entry<'_>| match e {
+        Entry::Heading(g) => on_heading(g),
+        Entry::Row(r) => m.on_group.is_none() && Some(&r.id) == m.selected.as_ref(),
+    };
+    let at = entries.iter().position(selected).unwrap_or(0);
     let first = (at + 1).saturating_sub(room);
     let pinned = heading_over(&entries, first).filter(|_| at > first);
     for (n, entry) in entries.iter().skip(first).take(room).enumerate() {
@@ -404,8 +404,11 @@ fn table(m: &Model, groups: &[Group], pen: &mut Pen<'_>) {
             _ => entry,
         };
         match entry {
-            Entry::Heading(h) => pen.put(y, &Line::new().dim(format!(" {h}"))),
-            Entry::Row(r) if Some(&r.id) == m.selected.as_ref() => {
+            Entry::Heading(g) if on_heading(g) => {
+                pen.put_selected(y, &Line::of(format!(" {}", g.heading)));
+            }
+            Entry::Heading(g) => pen.put(y, &Line::new().dim(format!(" {}", g.heading))),
+            Entry::Row(r) if selected(entry) => {
                 pen.put_selected(y, &row(r, &shape));
             }
             Entry::Row(r) => {
@@ -468,13 +471,16 @@ fn legend(m: &Model, pen: &mut Pen<'_>) {
         .filter(|c| c.phase == ContainerPhase::Exited && shown.contains(&c.id))
         .count();
     let answering = m.link == Link::Up;
-    let mut keys = top::legend(
-        m.engine.as_ref(),
-        m.selected(),
-        answering,
-        exited,
-        m.fronted,
-    );
+    let mut keys = match &m.on_group {
+        Some(kind) => crate::draw_stack::heading_keys(m, kind),
+        None => top::legend(
+            m.engine.as_ref(),
+            m.selected(),
+            answering,
+            exited,
+            m.fronted,
+        ),
+    };
     if m.pulling().is_some() {
         keys.insert(keys.len().saturating_sub(1), top::pull_key(m.pull_open));
     }

@@ -207,7 +207,7 @@ fn row(keys: &[(&str, &str)]) -> Line {
 }
 
 /// Every key of the live view, three to a row.
-const KEYS: [&[(&str, &str)]; 11] = [
+const KEYS: [&[(&str, &str)]; 12] = [
     &[("↑ ↓ j k", "move"), ("/", "filter"), (":", "go to a view")],
     &[("⏎", "open, wake, start"), ("esc", "back"), ("?", "this")],
     &[
@@ -231,6 +231,11 @@ const KEYS: [&[(&str, &str)]; 11] = [
         ("f", "files"),
         ("⏎ ⌫", "in files: open, up"),
         ("s", "in files: save a copy"),
+    ],
+    &[
+        ("⏎", "on a group: open"),
+        ("f l", "in it: file, logs"),
+        ("a z x", "in it: start, sleep, stop all"),
     ],
     &[
         ("w", "wake the engine"),

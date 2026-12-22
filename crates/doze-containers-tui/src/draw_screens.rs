@@ -56,7 +56,12 @@ pub(crate) fn foot(m: &Model, keys: &[Key], pen: &mut Pen<'_>) {
     let last = pen.area.height.saturating_sub(1);
     let wakes = m.engine_sleeps();
     let asked = match &m.ask {
-        Some(Ask::Container { .. } | Ask::ClearExited { .. } | Ask::SleepEngine) => {
+        Some(
+            Ask::Container { .. }
+            | Ask::ClearExited { .. }
+            | Ask::SleepEngine
+            | Ask::StopAll { .. },
+        ) => {
             // The question stands on the rows above its keys.
             let (asked, keys) = crate::actions::question(m).unwrap_or_default();
             vec![asked, keys]
@@ -612,6 +617,7 @@ pub(crate) fn draw(m: &Model, pen: &mut Pen<'_>) {
         Screen::Disk => disk_screen(m, pen),
         Screen::Engine => engine_screen(m, pen),
         Screen::Settings => crate::draw_prefs::screen(m, pen),
+        Screen::Stack(kind) => crate::draw_stack::draw(m, kind, pen),
     }
 }
 

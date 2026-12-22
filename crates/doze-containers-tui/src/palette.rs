@@ -53,6 +53,8 @@ pub(crate) enum Does {
     /// Opens the container's details on one of their panes.
     Pane(String, Pane),
     Go(View),
+    /// Opens the screen of a Compose project or a doze stack.
+    Stack(doze_containers_view::container::GroupKind),
     /// Goes to the images, the one of this name selected.
     Image(String),
     /// Goes to the volumes, the one of this whole name selected.
@@ -225,6 +227,18 @@ fn things(m: &Model, out: &mut Vec<Item>) {
         let does = Does::Pane(c.id.clone(), Pane::Facts);
         out.push(named(Kind::Container, c.name.clone(), state, does));
     }
+    for (kind, members) in container::groups(&m.containers) {
+        if let Some(tag) = kind.tag() {
+            // `compose · 2 of 3 awake`: what it is, then how it stands.
+            let what = tag.rsplit(" · ").next().unwrap_or_default();
+            let detail = format!(
+                "{what} · {}",
+                doze_containers_view::top::stack::summary(&members)
+            );
+            let title = kind.label().to_owned();
+            out.push(named(Kind::Stack, title, detail, Does::Stack(kind)));
+        }
+    }
     for i in shelf::images(&m.images, &m.containers, &m.arch, m.now_ms) {
         let does = Does::Image(i.name.clone());
         out.push(named(Kind::Image, i.name, i.own, does));
@@ -365,6 +379,16 @@ fn run(m: &mut Model, does: Does, cmds: &mut Vec<Cmd>) {
             m.selected = Some(id);
             crate::actions::on_key(m, Key::Char('z'), cmds);
         }
+        Does::Stack(kind) => {
+            home(m, cmds);
+            // Leaving its screen comes back to its heading in the list.
+            if !m.groups().iter().any(|g| g.kind == kind) {
+                m.filter = crate::model::Filter::default();
+            }
+            m.selected = crate::stack::rows(m, &kind).first().map(|r| r.id.clone());
+            m.on_group = Some(kind.clone());
+            crate::stack::open(m, kind, cmds);
+        }
         Does::Go(view) => {
             home(m, cmds);
             screens::go(m, view);
@@ -425,4 +449,6 @@ fn home(m: &mut Model, cmds: &mut Vec<Cmd>) {
         cmds.push(Cmd::LogsStop);
     }
     m.screen = crate::screens::Screen::Containers;
+    // The keys an action stands for act on a container, never on a group's heading.
+    m.on_group = None;
 }

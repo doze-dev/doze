@@ -31,6 +31,8 @@ mod saving;
 pub mod search;
 #[path = "top_shelf.rs"]
 pub mod shelf_view;
+#[path = "top_stack.rs"]
+pub mod stack;
 #[path = "top_table.rs"]
 mod table;
 #[path = "top_vitals.rs"]

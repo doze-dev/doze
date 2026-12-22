@@ -37,6 +37,8 @@ pub enum Screen {
     Engine,
     /// The engine's settings.
     Settings,
+    /// A Compose project or a doze stack: its services, its file and their logs.
+    Stack(doze_containers_view::container::GroupKind),
 }
 
 /// Where the person is on the screens of what the engine keeps beside containers (the images, the volumes and the
@@ -86,6 +88,11 @@ pub enum Ask {
     },
     /// Put the engine to sleep while containers are awake? A yes is enough.
     SleepEngine,
+    /// Stop every member of a group? A yes is enough.
+    StopAll {
+        /// The group.
+        kind: doze_containers_view::container::GroupKind,
+    },
     /// Clean the images no container uses? A yes is enough.
     Clean,
     /// Clean with volumes? Their word, typed.
@@ -216,7 +223,12 @@ fn typed_word(typed: &mut String, key: Key) {
 pub(crate) fn on_ask(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
     if matches!(
         m.ask,
-        Some(Ask::Container { .. } | Ask::ClearExited { .. } | Ask::SleepEngine)
+        Some(
+            Ask::Container { .. }
+                | Ask::ClearExited { .. }
+                | Ask::SleepEngine
+                | Ask::StopAll { .. }
+        )
     ) {
         crate::actions::on_ask(m, key, cmds);
         return;
@@ -230,7 +242,8 @@ pub(crate) fn on_ask(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
         | Ask::Clean
         | Ask::Container { .. }
         | Ask::ClearExited { .. }
-        | Ask::SleepEngine => None,
+        | Ask::SleepEngine
+        | Ask::StopAll { .. } => None,
         Ask::Volume { full, word, typed } => {
             if key == Key::Enter && typed == word {
                 Some(Cmd::RemoveVolume(full.clone()))
@@ -434,6 +447,7 @@ pub(crate) fn user_of(m: &Model) -> Option<String> {
 /// ⏎ on an image or a volume: the details of a container that uses it.
 fn open_user(m: &mut Model, cmds: &mut Vec<Cmd>) {
     let Some(id) = user_of(m) else { return };
+    m.on_group = None;
     m.back = Some(m.screen.clone());
     m.selected = Some(id.clone());
     m.reveal = false;
@@ -515,6 +529,9 @@ pub(crate) fn on_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
     if in_files && crate::files::on_key(m, key, cmds) {
         return;
     }
+    if matches!(m.screen, Screen::Stack(_)) && crate::stack::on_key(m, key, cmds) {
+        return;
+    }
     let filtering = m.shelf.filter.typing;
     if !filtering && everywhere(m, key, cmds) {
         return;
@@ -542,6 +559,8 @@ pub(crate) fn on_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
             }
         }
         Screen::Settings => crate::prefs::on_key(m, key, cmds),
+        // Its keys were taken above.
+        Screen::Stack(_) => {}
         Screen::Disk | Screen::Engine => {
             if key == Key::Esc {
                 m.screen = Screen::Containers;

@@ -113,6 +113,7 @@ pub fn run(o: &Options) -> io::Result<()> {
     let mut model = Model::new(o.inv, Os::here(), &o.version, o.color, now_ms());
     model.zone = o.zone;
     model.fronted = clip::front_door_held();
+    model.home = std::env::var("HOME").ok();
     let mut drawn: Option<Model> = None;
     let result = 'view: loop {
         if drawn.as_ref() != Some(&model) {

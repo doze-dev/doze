@@ -78,6 +78,24 @@ fn a_save_that_cannot_be_whole_leaves_nothing_and_says_why() {
 }
 
 #[test]
+fn a_file_of_this_machine_is_read_whole_or_says_why_not() {
+    let dir = scratch("host");
+    let file = dir.join("compose.yaml");
+    std::fs::write(&file, "services:\n  web:\n    image: nginx\n").unwrap();
+    assert!(host_text(&file).unwrap().starts_with("services:"));
+    let missing = host_text(&dir.join("gone.yaml")).unwrap_err();
+    assert!(!missing.is_empty());
+    let most = usize::try_from(doze_containers_view::top::stack::FILE_MOST).unwrap();
+    std::fs::write(&file, vec![b'a'; most + 1]).unwrap();
+    assert!(
+        host_text(&file)
+            .unwrap_err()
+            .starts_with("it is 1.0 MB, larger than")
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_refusal_is_told_apart_by_what_can_be_done_about_it() {
     let asleep = Fault::new(ErrorCode::Conflict, "the containers VM is asleep: wake it");
     let old = Fault::new(

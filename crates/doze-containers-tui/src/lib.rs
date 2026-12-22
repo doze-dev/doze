@@ -25,6 +25,7 @@ mod draw_palette;
 mod draw_panel;
 mod draw_prefs;
 mod draw_screens;
+mod draw_stack;
 mod draw_vitals;
 #[cfg(unix)]
 mod edge;
@@ -37,6 +38,7 @@ mod paint;
 mod palette;
 mod prefs;
 mod screens;
+mod stack;
 mod update;
 
 pub use draw::view;
@@ -49,4 +51,5 @@ pub use model::{Filter, Link, Model};
 pub use msg::{Address, Cmd, Key, Msg};
 pub use palette::Palette;
 pub use screens::{Ask, Screen, Shelf};
+pub use stack::{FileBody, Stack};
 pub use update::update;

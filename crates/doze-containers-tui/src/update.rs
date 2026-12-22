@@ -9,6 +9,7 @@ use crate::screens::{self, Screen};
 use doze_containers_client::control::{
     ContainerPhase, ContainerView, EngineView, Event, EventKind, VmPhase,
 };
+use doze_containers_view::container::GroupKind;
 use doze_containers_view::stack::{StackVerb, route};
 use doze_containers_view::top::details::Pane;
 use doze_containers_view::top::{self, Column};
@@ -43,11 +44,7 @@ pub fn update(mut m: Model, msg: Msg, now_ms: u64) -> (Model, Vec<Cmd>) {
             history::sampled(&mut m, &sample.containers, now_ms);
             m.stats = sample.containers;
         }
-        Msg::LogLines { id, lines } => {
-            if let Some(logs) = m.logs.as_mut().filter(|l| l.id == id) {
-                logs.add(lines);
-            }
-        }
+        Msg::LogLines { id, lines } => log_lines(&mut m, &id, lines),
         // Lines read for a container the person has since moved off answer nothing on screen: kept, they would
         // stand in for the selected one's, which would then read as having written nothing.
         Msg::WhyLines { id, lines } => {
@@ -56,11 +53,8 @@ pub fn update(mut m: Model, msg: Msg, now_ms: u64) -> (Model, Vec<Cmd>) {
                 m.why = Some((id, lines));
             }
         }
-        Msg::LogEnded { id } => {
-            if let Some(logs) = m.logs.as_mut().filter(|l| l.id == id) {
-                logs.open = false;
-            }
-        }
+        Msg::LogEnded { id } => log_ended(&mut m, &id),
+        Msg::FileRead { path, answer } => crate::stack::file_read(&mut m, &path, answer),
         Msg::Settings(view) => m.prefs.view = Some(view),
         Msg::Listed { id, path, answer } => crate::files::listed(&mut m, &id, &path, answer),
         Msg::Previewed {
@@ -91,6 +85,7 @@ pub fn update(mut m: Model, msg: Msg, now_ms: u64) -> (Model, Vec<Cmd>) {
     history::noted(&mut m);
     logs::beside(&mut m, &mut cmds);
     crate::files::beside(&mut m, &mut cmds);
+    crate::stack::beside(&mut m, &mut cmds);
     crate::prefs::beside(&mut m, &mut cmds);
     (m, cmds)
 }
@@ -157,10 +152,12 @@ fn on_link(m: &mut Model, msg: Msg) {
             m.known.load(*s, now);
             settled(m, false);
             keep_shelf_row(m);
+            crate::stack::reconnected(m);
         }
         Msg::Resumed => {
             m.link = Link::Up;
             m.retried = (0, 0);
+            crate::stack::reconnected(m);
         }
         Msg::Lost(why) => {
             m.stopping.clear();
@@ -286,6 +283,7 @@ fn on_event(m: &mut Model, event: Event, cmds: &mut Vec<Cmd>) {
                 m.said = Some((format!("{} restarted", c.name), m.now_ms));
             }
             follow_again(m, c, cmds);
+            crate::stack::runs_again(m, c, cmds);
         }
         EventKind::ContainerRemoved { id } => {
             m.stopping.retain(|s| s != id);
@@ -298,9 +296,32 @@ fn on_event(m: &mut Model, event: Event, cmds: &mut Vec<Cmd>) {
     }
 }
 
+/// Lines of container `id`'s log: into the log on screen when it is that container's, else into the log of the
+/// group whose screen reads it.
+fn log_lines(m: &mut Model, id: &str, lines: Vec<String>) {
+    if let Some(logs) = m.logs.as_mut().filter(|l| l.id == id) {
+        logs.add(lines);
+    } else {
+        crate::stack::log_lines(m, id, lines);
+    }
+}
+
+/// The stream of container `id`'s log ended.
+fn log_ended(m: &mut Model, id: &str) {
+    if let Some(logs) = m.logs.as_mut().filter(|l| l.id == id) {
+        logs.open = false;
+    }
+    crate::stack::log_ended(m, id);
+}
+
 /// The selection stays on its container while that is shown; when it goes, the one now in its place is selected,
-/// so a key pressed next does not act at the far end of the list.
+/// so a key pressed next does not act at the far end of the list. A heading stays selected while its group is shown.
 fn keep_selection(m: &mut Model) {
+    if let Some(kind) = &m.on_group
+        && !m.groups().iter().any(|g| g.kind == *kind)
+    {
+        m.on_group = None;
+    }
     let shown = m.shown();
     let at = m
         .selected
@@ -314,17 +335,49 @@ fn keep_selection(m: &mut Model) {
     }
 }
 
+/// Where the selection can stand in the list: on the heading of a project or a stack, or on a container.
+#[derive(PartialEq)]
+enum Stand {
+    Heading(GroupKind),
+    Row(String),
+}
+
+/// Moves the selection `by` places. A single step stops on a group's heading on its way; a longer move (a page,
+/// the first, the last) lands on a container.
 fn step(m: &mut Model, by: isize) {
-    let shown = m.shown();
-    let at = m
-        .selected
-        .as_ref()
-        .and_then(|id| shown.iter().position(|s| s == id))
-        .unwrap_or(0);
-    let to = at
-        .saturating_add_signed(by)
-        .min(shown.len().saturating_sub(1));
-    m.selected = shown.get(to).cloned();
+    let mut stands = Vec::new();
+    for group in m.groups() {
+        if group.kind != GroupKind::OnTheirOwn {
+            stands.push(Stand::Heading(group.kind));
+        }
+        stands.extend(group.rows.into_iter().map(|r| Stand::Row(r.id)));
+    }
+    let here = match (&m.on_group, &m.selected) {
+        (Some(kind), _) => Some(Stand::Heading(kind.clone())),
+        (None, Some(id)) => Some(Stand::Row(id.clone())),
+        (None, None) => None,
+    };
+    let row = |s: &Stand| matches!(s, Stand::Row(_));
+    let first_row = stands.iter().position(row).unwrap_or(0);
+    let at = here.and_then(|here| stands.iter().position(|s| *s == here));
+    let at = at.unwrap_or(first_row);
+    let last = stands.len().saturating_sub(1);
+    let mut to = at.saturating_add_signed(by).min(last);
+    if by.unsigned_abs() > 1 && !stands.get(to).is_some_and(row) {
+        to = (to + 1).min(last);
+    }
+    match stands.into_iter().nth(to) {
+        Some(Stand::Row(id)) => {
+            m.on_group = None;
+            m.selected = Some(id);
+        }
+        Some(Stand::Heading(kind)) => {
+            // The keys that act on a container find none selected; its first one keeps the place in the list.
+            m.selected = crate::stack::rows(m, &kind).first().map(|r| r.id.clone());
+            m.on_group = Some(kind);
+        }
+        None => {}
+    }
 }
 
 /// Whether what is pressed now is typed into something.
@@ -335,6 +388,7 @@ fn typing_text(m: &Model) -> bool {
         Some(screens::Ask::Volume { .. } | screens::Ask::CleanVolumes { .. })
     );
     in_logs
+        || crate::stack::typing(m)
         || question
         || m.go_to.is_some()
         || m.prefs.edit.is_some()
@@ -485,6 +539,9 @@ pub(crate) fn on_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
         if matches!(key, Key::Esc | Key::Char('q')) {
             m.pull_open = false;
         }
+        return;
+    }
+    if crate::stack::on_heading(m, key, cmds) {
         return;
     }
     if !crate::actions::on_key(m, key, cmds) {

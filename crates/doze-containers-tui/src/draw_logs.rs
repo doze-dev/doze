@@ -55,7 +55,9 @@ pub(crate) fn draw(m: &Model, logs: &Logs, pen: &mut Pen<'_>) {
     let lines = logs.shown();
     head(m, logs, logs.found().len(), pen);
     let height = pen.area.height;
-    let (shown, cursor) = window(m, logs, &lines, pen);
+    let room = usize::from(pen.area.height.saturating_sub(2));
+    let width = usize::from(pen.area.width.saturating_sub(2));
+    let (shown, cursor) = window(m, logs, &lines, (room, width));
     let mut y = 1;
     for (line, marked) in &shown {
         pen.put(y, line);
@@ -152,10 +154,14 @@ fn lit(row: Line, want: &str, marked: bool) -> Line {
     out
 }
 
-/// The rows between the head and the keys, and whether the next line's place is marked under them.
-fn window(m: &Model, logs: &Logs, found: &[&str], pen: &Pen<'_>) -> (Vec<(Line, bool)>, bool) {
-    let room = usize::from(pen.area.height.saturating_sub(2));
-    let width = usize::from(pen.area.width.saturating_sub(2));
+/// The lines of a log in `room` rows of `width` columns, each with whether it is the match stepped to; and
+/// whether the next line's place is marked under them.
+pub(crate) fn window(
+    m: &Model,
+    logs: &Logs,
+    found: &[&str],
+    (room, width): (usize, usize),
+) -> (Vec<(Line, bool)>, bool) {
     let zone = (logs.id != crate::logs::ENGINE).then_some(m.zone);
     // The window ends `up` lines above the end; it is filled from there back.
     let end = found.len().saturating_sub(logs.up);
@@ -189,7 +195,8 @@ fn window(m: &Model, logs: &Logs, found: &[&str], pen: &Pen<'_>) -> (Vec<(Line, 
     (shown, cursor)
 }
 
-fn legend(logs: &Logs, pen: &mut Pen<'_>) {
+/// A log's keys on the last row, with what is searched for in front of them.
+pub(crate) fn legend(logs: &Logs, pen: &mut Pen<'_>) {
     let last = pen.area.height.saturating_sub(1);
     if last == 0 {
         return;

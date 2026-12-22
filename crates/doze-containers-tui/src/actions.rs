@@ -174,6 +174,7 @@ pub(crate) fn on_ask(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
             cmds.extend(ids.into_iter().map(|id| Cmd::Remove { id, volumes: false }));
         }
         (Ask::SleepEngine, Key::Char('y' | 'Y')) => cmds.push(Cmd::SleepEngine { force: true }),
+        (Ask::StopAll { kind }, Key::Char('y' | 'Y')) => crate::stack::stop_all(m, &kind, cmds),
         // Any other key takes the question back.
         _ => {}
     }
@@ -197,6 +198,12 @@ pub(crate) fn question(
             Some(actions::clear_question(&names))
         }
         Ask::SleepEngine => Some(actions::sleep_question(&awake(m))),
+        Ask::StopAll { kind } => {
+            let names = crate::stack::would_stop(m, kind);
+            Some(doze_containers_view::top::stack::stop_question(
+                kind, &names,
+            ))
+        }
         _ => None,
     }
 }

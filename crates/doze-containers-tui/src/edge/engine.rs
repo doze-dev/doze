@@ -120,7 +120,15 @@ fn hand_off(reach: &Reach, reading: &Reading, cmd: &Cmd) {
     match cmd {
         Cmd::Logs { id, framed } => reading.start(reach, id.clone(), *framed),
         Cmd::Why { id, framed } => super::logs::why(reach, id.clone(), *framed),
+        Cmd::GroupLogs(members) => reading.start_all(reach, members),
+        Cmd::LogsAlso { id, framed } => reading.also(reach, id.clone(), *framed),
         Cmd::LogsStop => reading.stop(),
+        Cmd::ReadFile(path) => super::files::read_host(reach, path.clone()),
+        // One after another on a thread of their own: the view keeps drawing while the engine works.
+        Cmd::Each(cmds) => {
+            let (reach, cmds) = (reach.clone(), cmds.clone());
+            std::thread::spawn(move || cmds.iter().for_each(|cmd| reach.act(cmd)));
+        }
         Cmd::Files { id, path } => super::files::list(reach, id.clone(), path.clone()),
         Cmd::Preview { id, path } => super::files::preview(reach, id.clone(), path.clone()),
         Cmd::SaveFile { id, name, path } => {
