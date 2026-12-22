@@ -34,6 +34,9 @@ pub struct Scale {
     pub own: bool,
     /// The machine's own: its memory, its cores.
     pub whole: u32,
+    /// A surface offers to hand it back to the engine (`Auto`): always for memory; for the CPUs only when the
+    /// engine says what it would choose, since an older engine's choice is every core, more than the scale offers.
+    pub hands_back: bool,
 }
 
 /// The scale of the size row `label`; none for a row that is typed, on a host where sizes cannot be set, and on
@@ -55,6 +58,7 @@ pub fn scale(label: &str, v: &SettingsView) -> Option<Scale> {
                 at: v.memory_mb.unwrap_or(v.memory_auto_mb),
                 own: v.memory_mb.is_none(),
                 whole: v.memory_host_mb,
+                hands_back: true,
             }
         }
         "CPUs" if v.sized => Scale {
@@ -62,9 +66,10 @@ pub fn scale(label: &str, v: &SettingsView) -> Option<Scale> {
             lo: 1,
             hi: v.cpus_host * MOST_FIFTHS / 5,
             step: 1,
-            at: v.cpus.unwrap_or(v.cpus_host),
+            at: v.cpus.or(v.cpus_auto).unwrap_or(v.cpus_host),
             own: v.cpus.is_none(),
             whole: v.cpus_host,
+            hands_back: v.cpus_auto.is_some(),
         },
         _ => return None,
     };
@@ -124,8 +129,7 @@ impl Scale {
         }
     }
 
-    /// What handing the size back to the engine asks. A surface offers it for memory, where the engine's own is
-    /// under the last stop; the engine's own CPUs are every core, which is typed (`all`), not offered.
+    /// What handing the size back to the engine asks.
     #[must_use]
     pub fn handed_back(&self) -> Change {
         if self.memory {
@@ -161,7 +165,7 @@ impl Scale {
             .dim(format!("{} ", self.word(0)))
             .bright(format!("{}●", "━".repeat(filled as usize)))
             .dim(format!("{} {}", "─".repeat(rest), self.word(self.steps())));
-        match (self.own, self.memory) {
+        match (self.own, self.hands_back) {
             (true, true) => line.bright("  [auto]"),
             (true, false) => line.bright("  [all]"),
             (false, true) => line.dim("   ⏎ auto hands it back"),
@@ -214,8 +218,9 @@ mod tests {
     #[test]
     fn cpus_go_a_core_at_a_time_up_to_four_fifths_of_the_machine() {
         let mut v = mac();
-        // The engine's own is every core, past the last stop: the knob stands at the end.
+        // An older engine's own is every core, past the last stop: the knob stands at the end, with no Auto.
         let s = scale("CPUs", &v).unwrap();
+        assert!(!s.hands_back);
         assert_eq!((s.lo, s.hi, s.steps(), s.stop(), s.own), (1, 6, 5, 5, true));
         assert_eq!(s.said(5), "6 of 8 cores");
         assert_eq!(s.change(5), cpus(6));
@@ -234,6 +239,27 @@ mod tests {
         assert_eq!(scale("CPUs", &v).unwrap().beside(false), None);
         v.cpus_host = 18;
         assert_eq!(scale("CPUs", &v).unwrap().hi, 14);
+    }
+
+    #[test]
+    fn an_engine_that_says_its_own_cpus_stands_there_and_takes_them_back() {
+        let mut v = mac();
+        v.cpus_auto = Some(6);
+        let s = scale("CPUs", &v).unwrap();
+        assert_eq!((s.at, s.stop(), s.own, s.hands_back), (6, 5, true, true));
+        assert_eq!(s.bar().plain(), "1 ━━━━━━━━━━━━━━━━━━━━━━━● 6  [auto]");
+        assert_eq!(
+            crate::settings::cpus_word(&v),
+            "6 of 8 cores (sized for this machine)"
+        );
+        v.cpus = Some(3);
+        let s = scale("CPUs", &v).unwrap();
+        assert!(s.bar().plain().ends_with("⏎ auto hands it back"));
+        assert_eq!(crate::settings::cpus_word(&v), "3 of 8 cores");
+        // Every core, typed: said as all of them, with the knob at the end of the scale.
+        v.cpus = Some(8);
+        assert_eq!(crate::settings::cpus_word(&v), "all 8 cores");
+        assert_eq!(scale("CPUs", &v).unwrap().stop(), 5);
     }
 
     #[test]

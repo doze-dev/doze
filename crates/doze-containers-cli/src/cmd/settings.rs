@@ -91,6 +91,7 @@ impl Render for Said {
                 "memoryNowMb": v.memory_now_mb,
                 "memoryHostMb": v.memory_host_mb,
                 "cpus": v.cpus,
+                "cpusAuto": v.cpus_auto,
                 "cpusHost": v.cpus_host,
                 "cpusNow": v.cpus_now,
                 "waitsForSleep": v.restart,
@@ -165,6 +166,8 @@ fn view(x: &Run<'_, '_>, conn: &mut Conn, op: Op) -> Result<SettingsView, Proble
 enum Change {
     /// Ready to send.
     Whole(Configure),
+    /// A CPU count: every core is as many as the machine turns out to have.
+    Cpus(settings::Cores),
     /// The proxy's flags, laid over the kept proxy.
     Proxy(ProxyArgs),
 }
@@ -173,6 +176,10 @@ impl Change {
     fn onto(self, now: &SettingsView) -> Configure {
         match self {
             Change::Whole(c) => c,
+            Change::Cpus(typed) => Configure {
+                cpus: Some(typed.asked(now.cpus_host)),
+                ..Configure::default()
+            },
             Change::Proxy(a) => Configure {
                 proxy: Some(proxy(&a, &now.proxy)),
                 ..Configure::default()
@@ -234,19 +241,13 @@ fn typed(x: &Run<'_, '_>, what: &Setting) -> Result<(&'static str, Change), Prob
             )
         }
         Setting::Cpus { count } => {
-            let n = settings::cpus_typed(count).ok_or_else(|| {
+            let typed = settings::cpus_typed(count).ok_or_else(|| {
                 wrong(
                     format!("`{count}` is not a number of CPUs"),
-                    "cpus 4   (or all)",
+                    "cpus 4   (or auto, all)",
                 )
             })?;
-            whole(
-                "CPUs",
-                Configure {
-                    cpus: Some(n),
-                    ..Configure::default()
-                },
-            )
+            Ok(("CPUs", Change::Cpus(typed)))
         }
         Setting::Proxy(a) => Ok(("Proxy", Change::Proxy(a.clone()))),
         Setting::Mirrors { urls } => whole(

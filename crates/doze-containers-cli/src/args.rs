@@ -206,7 +206,8 @@ pub enum Setting {
         /// The ceiling
         size: String,
     },
-    /// The most CPUs the containers may use: a number, or all. Takes hold when the VM next wakes
+    /// The most CPUs the containers may use: a number, auto (sized for this machine) or all. Takes hold when the
+    /// VM next wakes
     Cpus {
         /// How many
         count: String,
