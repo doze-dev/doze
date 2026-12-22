@@ -157,7 +157,11 @@ async fn restore(
 impl Migrate for Postgres {
     async fn migrate(&self, cx: &Cx<Self::Spec>, pins: &[Pin], target: &str) -> Result<String> {
         let (name, data) = (&cx.instance.name, PathBuf::from(&cx.instance.data_dir));
-        crate::migrating::refuse_unfinished(name, &data)?;
+        // A move that did not finish is mended first: the data from before it goes back, and this move starts
+        // from what the last one started from.
+        if let Some(said) = crate::migrating::recover(name, &data)? {
+            cx.log(2, said);
+        }
         let (from, to) = majors(name, &data, &cx.instance.version)?;
         cx.log(
             2,
@@ -215,7 +219,7 @@ async fn move_data(
             ),
         )
     };
-    migrating::begin(data, &kept, dumped).map_err(|e| aside("noting the move", &e))?;
+    migrating::begin(data, &kept, dumped, from).map_err(|e| aside("noting the move", &e))?;
     if let Err(e) = std::fs::rename(data, &kept) {
         let _ = migrating::finish(data);
         return Err(aside("setting the old data aside", &e));
@@ -270,7 +274,7 @@ mod tests {
         // The old data is aside and the restore left a part cluster: it goes back, and the note with it.
         let _ = std::fs::create_dir_all(kept.join("base"));
         let _ = std::fs::create_dir_all(data.join("base"));
-        let _ = migrating::begin(&data, &kept, &root.join("dump.sql"));
+        let _ = migrating::begin(&data, &kept, &root.join("dump.sql"), "16");
         let said = settle(failed(), &data, &kept)
             .err()
             .map(|e| e.message)
@@ -282,7 +286,7 @@ mod tests {
         assert!(data.join("base").is_dir() && !kept.exists());
         assert!(migrating::refuse_unfinished("db", &data).is_ok());
         // Nothing aside to put back (it was moved away meanwhile): said, and the note stays to refuse a start.
-        let _ = migrating::begin(&data, &kept, &root.join("dump.sql"));
+        let _ = migrating::begin(&data, &kept, &root.join("dump.sql"), "16");
         let said = settle(failed(), &data, &kept)
             .err()
             .map(|e| e.message)
