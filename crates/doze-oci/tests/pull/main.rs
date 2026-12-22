@@ -5,6 +5,8 @@
 mod auth;
 mod fake;
 mod parallel;
+mod stopping;
+mod wrong_size;
 
 use doze_oci::{Digest, Error, Progress, Puller};
 use fake::{OCI_INDEX, arm, image, reference, registry, store, urls};

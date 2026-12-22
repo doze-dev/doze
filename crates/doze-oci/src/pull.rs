@@ -11,6 +11,7 @@ mod request;
 
 use std::fmt;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use doze_fs::fs::Fs;
 
@@ -86,6 +87,10 @@ pub struct Puller<'a, T: Transport, F: Fs> {
     plain_http: Vec<String>,
     /// The `Authorization` value that last worked, and the registry and repository it was for.
     authorization: Option<(String, String)>,
+    /// The caller's word that nobody waits for this pull any more.
+    stop: Option<&'a AtomicBool>,
+    /// A parallel pull has failed: its other downloads end at their next read.
+    lost: AtomicBool,
 }
 
 impl<T: Transport, F: Fs> fmt::Debug for Puller<'_, T, F> {
@@ -125,7 +130,27 @@ impl<'a, T: Transport, F: Fs> Puller<'a, T, F> {
             credentials: None,
             plain_http: Vec::new(),
             authorization: None,
+            stop: None,
+            lost: AtomicBool::new(false),
         }
+    }
+
+    /// Ends the pull once `stop` is set: nothing more is asked for, and a download in flight ends at its next
+    /// read, with an error that [`Error::is_stopped`] knows. What was fetched whole stays in the store.
+    #[must_use]
+    pub fn stop_when(mut self, stop: &'a AtomicBool) -> Self {
+        self.stop = Some(stop);
+        self
+    }
+
+    /// Whether the caller told the pull to stop.
+    fn told_to_stop(&self) -> bool {
+        self.stop.is_some_and(|s| s.load(Ordering::Relaxed))
+    }
+
+    /// Whether to go on fetching: not once the caller said stop, nor once a parallel pull has failed.
+    fn halted(&self) -> bool {
+        self.told_to_stop() || self.lost.load(Ordering::Relaxed)
     }
 
     /// Hands each layer's bytes to `tap` as they arrive, besides storing them.
@@ -184,6 +209,9 @@ impl<'a, T: Transport, F: Fs> Puller<'a, T, F> {
         });
         let config = self.config(reference, &manifest)?;
         for layer in &manifest.layers {
+            if self.told_to_stop() {
+                return Err(Error::stopped());
+            }
             self.layer(reference, layer, progress)?;
         }
         Ok(Pulled {
