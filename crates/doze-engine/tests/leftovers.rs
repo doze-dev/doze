@@ -57,7 +57,15 @@ async fn a_leftover_that_saves_on_its_way_out_is_asked_not_killed() {
     let d = Dir::new("host-saving");
     let pids = kill_host_at(&d, "saving");
     let next = Engine::builder("host", d.path()).build().unwrap();
+    let asked = Instant::now();
     let swept = next.reconcile().await.unwrap();
+    // The wait is for the leftover's exit, not for its grace: one that goes when asked costs the next start
+    // moments, not the seconds it was allowed.
+    assert!(
+        asked.elapsed() < Duration::from_secs(3),
+        "the sweep waited {:?} for a leftover that left at once",
+        asked.elapsed()
+    );
     assert!(all_gone(&pids).await, "left behind: {pids:?}");
     assert!(
         d.file("saved").exists(),
@@ -65,6 +73,30 @@ async fn a_leftover_that_saves_on_its_way_out_is_asked_not_killed() {
     );
     assert!(swept.iter().all(|s| !s.killed), "{swept:?}");
     assert!(!d.path().join("run/backend-web.pid").exists());
+}
+
+/// A record whose process is already gone costs the next start no wait at all: nothing is asked, nothing is
+/// waited for, and the record goes.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_leftover_that_is_already_gone_is_not_waited_for() {
+    let d = Dir::new("host-gone");
+    let pids = kill_host_at(&d, "saving");
+    for pid in &pids {
+        let _ = doze_os::process::kill_recorded(*pid);
+    }
+    assert!(all_gone(&pids).await, "left behind: {pids:?}");
+    let record = d.path().join("run/backend-web.pid");
+    assert!(record.exists(), "the killed host left its record");
+    let next = Engine::builder("host", d.path()).build().unwrap();
+    let asked = Instant::now();
+    let swept = next.reconcile().await.unwrap();
+    assert!(
+        asked.elapsed() < Duration::from_secs(1),
+        "{:?}",
+        asked.elapsed()
+    );
+    assert!(swept.is_empty(), "{swept:?}");
+    assert!(!record.exists());
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
