@@ -337,7 +337,7 @@ mod tests {
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[tokio::test]
     async fn the_refusal_names_the_pid_that_answers() {
-        let d = std::env::temp_dir().join(format!("dzm-help-pid-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("dzm-sock-who-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         assert!(std::fs::create_dir_all(&d).is_ok());
         let socket = d.join("s.sock");
