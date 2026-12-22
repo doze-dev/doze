@@ -220,7 +220,7 @@ async fn move_data(
         )
     };
     migrating::begin(data, &kept, dumped, from).map_err(|e| aside("noting the move", &e))?;
-    if let Err(e) = std::fs::rename(data, &kept) {
+    if let Err(e) = migrating::rename_kept(data, &kept) {
         let _ = migrating::finish(data);
         return Err(aside("setting the old data aside", &e));
     }
