@@ -207,7 +207,7 @@ impl Acts {
         self.doing.get(&(key.clone(), String::new())) == Some(&doze_control::Verb::Wake)
     }
 
-    /// Wake everything (the switch over the services' switches, once all are asleep): every service the config has not
+    /// Wake everything (the button over the services' switches, once all are asleep): every service the config has not
     /// switched off, with what it needs (`doze wake` with no names). The way back from Sleep all: a connection wakes
     /// only what it reaches, and nothing connects to a service told never to sleep (a queue's consumer).
     pub(crate) fn wake_all(&mut self, key: &StackKey, cx: &mut Context<Self>) {

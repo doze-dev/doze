@@ -1,15 +1,14 @@
-//! The toolbar over the Tiles, the List and the Grid: the filter box and its key, and Sleep all at the head of the
-//! services' switches; and the stack head's ⋯ menu as the overview answers it (the Library answers it for its rows).
+//! The toolbar over the Tiles, the List and the Grid: the filter box and its key, and the Sleep all button at the head
+//! of the services' switches; and the stack head's ⋯ menu as the overview answers it (the Library answers it for its rows).
 
 use doze_desk::act::StackAction;
 use gpui::{AnyElement, Context, IntoElement, div, prelude::*, px};
 use gpui_component::input::Input;
 
 use super::OverviewView;
-use crate::kit::{chip_of, s};
-use crate::outward::Probe as _;
+use crate::kit::{Btn, btn_led, chip_of, s};
 use crate::theme::{Tokens, ty};
-use crate::widgets::{Mono as _, switch, tip};
+use crate::widgets::{Mono as _, tip};
 
 /// `.toolbar .filter`: the filter box and its key. With the keys in it, its frame takes the accent's tint, easing
 /// over 120 ms (Go `.filter:focus-within`, `transition: border-color 120ms`).
@@ -74,15 +73,18 @@ pub(super) fn filter(
         .children(all)
 }
 
-/// Sleep all, at the head of the services' switches (the owner's place for it: "right above all the other toggles"):
-/// the words, then a switch the size of theirs, lined up with them, so it reads as the switch for all of them. On
-/// while anything is awake; off puts every service to sleep and the daemon stays up (`doze sleep`). It does not turn
-/// back on by itself: once all are asleep it reads Wake all, and a press wakes every service with what it needs
-/// (`doze wake`). A connection wakes only what it reaches, and nothing connects to a consumer told never to sleep, so
-/// without this Sleep all was a one-way street (the owner, 2026-12-06).
-/// What the switch's hover title says once everything is asleep.
+/// What Wake all's hover title says.
 const WAKE_TITLE: &str = "Wake everything: every service, with what it needs";
 
+/// Sleep all, at the head of the services' switches (the owner's place for it: "right above all the other toggles"),
+/// ending where they end. It is a button, not a switch: it is something done once, not a state the stack is left in,
+/// and a third switch looked the same as Up and as a service's own (the owner, 2026-12-23). The moon and "Sleep all"
+/// while anything is awake: a press puts every service to sleep and the daemon stays up (`doze sleep`). While that is
+/// under way it is its spinner and words, and takes no press. Once all are asleep it is Wake all, with a sun, and a
+/// press wakes every service with what it needs (`doze wake`). A connection wakes only what it reaches, and nothing
+/// connects to a consumer told never to sleep, so without Wake all, Sleep all was a one-way street (the owner,
+/// 2026-12-06). All asleep with nothing to press (the stack busy, or its daemon not answering) is the all-asleep
+/// sentence alone; awake with nothing to press is Sleep all, faded.
 fn sleep_all(
     t: &Tokens,
     v: &OverviewView,
@@ -95,6 +97,7 @@ fn sleep_all(
         return None;
     }
     let (waking, can_wake) = (v.waking_all(cx), v.can_wake_all(cx));
+    let (working, ready) = (state == Moon::Working || waking, state == Moon::Ready);
     let words = match state {
         Moon::Working => "putting all to sleep…",
         _ if waking => "waking all…",
@@ -102,48 +105,36 @@ fn sleep_all(
         _ if v.home.asleep => doze_desk::ALL_ASLEEP,
         _ => "Sleep all",
     };
-    let mark = if state == Moon::Working || waking {
+    let asleep = v.home.asleep && !waking;
+    let mark = if working {
         crate::widgets::spinner("sleep-all-spin", 13., t.cool)
+    } else if can_wake {
+        crate::widgets::icon("icons/sun.svg", 14., t.dim).into_any_element()
     } else {
-        crate::widgets::icon("icons/moon.svg", 14., t.dim).into_any_element()
+        let tone = if asleep { t.cool } else { t.dim };
+        crate::widgets::icon("icons/moon.svg", 14., tone).into_any_element()
     };
-    let ready = state == Moon::Ready;
-    let el = div()
-        .id("sleep-all")
-        .flex()
-        .flex_none()
-        .items_center()
-        .gap(px(8.))
+    // Words alone, in the cool colour, where there is nothing to press and they say what is so (asleep, or on its way).
+    let said = working || (asleep && !can_wake);
+    let kind = if said { Btn::Quiet } else { Btn::Plain };
+    let el = btn_led(t, "sleep-all", (Some(mark), words), "", kind, None)
+        .debug_selector(|| "sleep-all".to_owned())
+        .h(px(28.))
         .mr(px(inset))
-        .text_size(px(ty::SM))
-        .text_color(if v.home.asleep || state == Moon::Working {
-            t.cool
-        } else {
-            t.dim
-        })
-        .child(mark)
-        .child(s(words))
-        .child(switch(
-            t,
-            &format!("{}/all", v.home.key),
-            (!v.home.asleep && state != Moon::Working) || waking,
-            false,
-            !(ready || can_wake),
-        ))
+        .when(said, |d| d.text_color(t.cool))
+        .when(!(ready || can_wake), |d| d.cursor_default())
+        .when(!(ready || can_wake || said), |d| d.opacity(0.4))
         .tooltip(tip(if can_wake || waking {
             WAKE_TITLE
         } else {
             MOON_TITLE
         }))
         .when(ready, |d| {
-            d.cursor_pointer()
-                .on_click(cx.listener(|this, _, _, cx| this.sleep_all(cx)))
+            d.on_click(cx.listener(|this, _, _, cx| this.sleep_all(cx)))
         })
         .when(can_wake, |d| {
-            d.cursor_pointer()
-                .on_click(cx.listener(|this, _, _, cx| this.wake_all(cx)))
-        })
-        .probe("sleep-all", words);
+            d.on_click(cx.listener(|this, _, _, cx| this.wake_all(cx)))
+        });
     Some(el.into_any_element())
 }
 

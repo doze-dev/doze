@@ -128,9 +128,15 @@ fn views(t: &Tokens, v: &OverviewView, cx: &mut Context<OverviewView>) -> impl I
         }))
 }
 
-/// `.swl`: Up and the stack's switch; ⋯. (Sleep all is over the services' own switches: `tiles::sleep_all`.)
-/// While the stack is busy the switch, faded, shows where it is going at once; once the action has lasted a moment
-/// the head's status line says what it is doing ("Starting…"); the label stays Up.
+/// The width of the box the stack's switch's label is in: room for "Stopped" at the label's size and weight. The
+/// label is at its right end, by the switch, so "Up" and "Stopped" change nothing beside them.
+const UP_LABEL_W: f32 = 56.;
+
+/// `.swl`: the stack's switch with its state said before it, and ⋯. It is the page's only switch for the stack (Sleep
+/// all is a button over the services' own switches: `toolbar::sleep_all`). The label follows the switch: "Up" in the
+/// good colour while doze runs the stack, "Stopped" in the dim one while it does not.
+/// While the stack is busy the switch, faded, shows where it is going at once, and the label, faded with it, says the
+/// same; once the action has lasted a moment the head's status line says what it is doing ("Starting…").
 fn up(
     t: &Tokens,
     (running, busy): (bool, Option<doze_desk::act::Busy>),
@@ -138,9 +144,14 @@ fn up(
     broken: bool,
     cx: &mut Context<OverviewView>,
 ) -> impl IntoElement {
-    // The status line says what an action is doing ("Starting…", with its spinner); here the switch's own movement is
-    // enough, so the label stays Up and nothing beside it changes width.
-    let label = "Up";
+    // The status line says what an action is doing ("Starting…", with its spinner); here the label only names the
+    // switch's side, in a box of one width, so nothing beside it moves when it changes.
+    let on = busy.map_or(running, doze_desk::act::Busy::heading_up);
+    let (label, tone) = if on {
+        ("Up", t.good)
+    } else {
+        ("Stopped", t.dim)
+    };
     div()
         .flex()
         .flex_none()
@@ -148,23 +159,34 @@ fn up(
         .gap(px(8.))
         .child(
             div()
+                .w(px(UP_LABEL_W))
+                .flex()
+                .flex_none()
+                .justify_end()
                 .text_size(px(ty::SM))
                 .font_weight(ty::SEMIBOLD)
-                .text_color(t.bright)
-                .child(label),
+                .text_color(tone)
+                .when(busy.is_some(), |d| d.opacity(0.4))
+                .child(label)
+                .probe("stack-up", label),
         )
         .child(
             div()
                 .id("stack-switch")
                 .cursor_pointer()
+                .debug_selector(|| "stack-switch".to_owned())
                 .child(switch(
                     t,
                     &format!("stack/{key}"),
-                    busy.map_or(running, doze_desk::act::Busy::heading_up),
+                    on,
                     true,
                     broken || busy.is_some(),
                 ))
-                .when(broken, |d| d.tooltip(tip(titles::BROKEN_UP)))
+                .tooltip(tip(if broken {
+                    titles::BROKEN_UP
+                } else {
+                    titles::UP
+                }))
                 .when(busy.is_none() && !broken, |d| {
                     d.on_click(cx.listener(|this, _, _, cx| this.flip_stack(cx)))
                 }),

@@ -338,3 +338,52 @@ fn a_failed_up_on_home_does_not_alert(cx: &mut TestAppContext) {
     let alerts = vcx.update(|_, cx| root.read(cx).attn.alerts.len());
     assert_eq!(alerts, 0);
 }
+
+/// The stack's page, at a size that draws its head and toolbar whole.
+fn stack_page(src: &Source, root: &Entity<Root>, vcx: &mut VisualTestContext) {
+    let key = src.first.clone().unwrap();
+    vcx.simulate_resize(gpui::size(gpui::px(1280.), gpui::px(800.)));
+    vcx.update(|window, cx| {
+        root.update(cx, |r, cx| {
+            r.refresh(cx);
+            r.go(Screen::Stack(key), window, cx);
+        });
+    });
+    vcx.update(|window, _| window.refresh());
+    vcx.run_until_parked();
+}
+
+/// Presses the control drawn as `selector`.
+fn press(selector: &'static str, vcx: &mut VisualTestContext) {
+    let at = vcx.debug_bounds(selector).unwrap();
+    vcx.simulate_click(at.center(), gpui::Modifiers::none());
+    vcx.run_until_parked();
+}
+
+/// Sleep all is a button over the services' switches, beside the head's one switch (Up): one press asks the daemon to
+/// put every service to sleep (`sleep` with no name), and nothing else.
+#[gpui::test]
+fn the_sleep_all_button_puts_every_service_to_sleep(cx: &mut TestAppContext) {
+    let (src, root, vcx) = window(cx, "shop");
+    stack_page(&src, &root, vcx);
+    assert!(
+        vcx.debug_bounds("stack-switch").is_some(),
+        "the head's Up switch"
+    );
+    assert!(src.verbs().is_empty());
+    press("sleep-all", vcx);
+    asked(&src, vcx, "sleep ");
+    assert_eq!(src.verbs(), ["sleep "], "one sleep, for the whole stack");
+}
+
+/// With every service asleep the same button is Wake all: one press asks the daemon to wake every service (`wake`
+/// with no name).
+#[gpui::test]
+fn the_wake_all_button_wakes_every_service(cx: &mut TestAppContext) {
+    let (src, root, vcx) = window(cx, "shop-asleep");
+    stack_page(&src, &root, vcx);
+    assert!(vcx.update(|_, cx| root.read(cx).overview.read(cx).home.asleep));
+    press("sleep-all", vcx);
+    asked(&src, vcx, "wake ");
+    assert_eq!(src.verbs(), ["wake "], "one wake, for the whole stack");
+}
