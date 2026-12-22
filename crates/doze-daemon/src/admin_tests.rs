@@ -102,3 +102,26 @@ async fn a_reset_leaves_an_instance_that_was_off_turned_off() {
     assert!(e.get("db").unwrap().off);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Work on an instance that is given up half-way (the client that asked hung up) leaves the instance in the run:
+/// it used to stay turned off, refusing every wake, until someone turned it on by hand.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn work_given_up_half_way_puts_the_instance_back() {
+    let (d, e, dir) = stack("givenup");
+    let kept = while_kept_off(&d, "db", std::future::pending::<()>);
+    assert!(
+        tokio::time::timeout(Duration::from_millis(500), kept)
+            .await
+            .is_err()
+    );
+    let from = std::time::Instant::now();
+    while e.get("db").is_some_and(|i| i.off) {
+        assert!(
+            from.elapsed() < Duration::from_secs(5),
+            "the instance stayed turned off"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(d.claim("db").is_ok(), "the name is still held");
+    let _ = std::fs::remove_dir_all(&dir);
+}

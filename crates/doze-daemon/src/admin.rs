@@ -44,6 +44,9 @@ pub(crate) struct KeptOff<T> {
 /// turns the instance off, which stops it and refuses every wake, and when `work` ends puts it back as it was. A stop
 /// alone is not enough for work on an instance's data: stopping a database drops its clients, a pooled client
 /// reconnects within milliseconds, and that connection would start the engine on the folder being worked on.
+///
+/// The instance goes back into the run however this ends: when the caller gives up half-way (its client hung up and
+/// the request was dropped), [`PutBack`] does it.
 pub(crate) async fn while_kept_off<T, F>(
     d: &Daemon,
     name: &str,
@@ -55,6 +58,11 @@ where
     let _held = d.claim(name)?;
     let e = d.engine();
     let was_off = e.get(name).is_some_and(|i| i.off);
+    let mut back = PutBack {
+        engine: e.clone(),
+        name: name.to_owned(),
+        owed: !was_off,
+    };
     e.set_off(name, true)
         .await
         .map_err(|err| format!("stopping {name:?}: {err}"))?;
@@ -65,7 +73,30 @@ where
             format!("{name:?} is still turned off, and putting it back into the run failed: {err}")
         }),
     };
+    back.owed = false;
     Ok(KeptOff { made, put_back })
+}
+
+/// Puts an instance that [`while_kept_off`] turned off back into the run if that never got to do it itself.
+struct PutBack {
+    engine: doze_engine::Engine,
+    name: String,
+    /// The instance was on before and has not been put back yet.
+    owed: bool,
+}
+
+impl Drop for PutBack {
+    fn drop(&mut self) {
+        if !self.owed {
+            return;
+        }
+        let (engine, name) = (self.engine.clone(), std::mem::take(&mut self.name));
+        if let Ok(rt) = tokio::runtime::Handle::try_current() {
+            rt.spawn(async move {
+                let _ = engine.set_off(&name, false).await;
+            });
+        }
+    }
 }
 
 /// `reset`: stops the instance and keeps it from waking, removes its data and run folders, and forgets a task's
