@@ -12,7 +12,7 @@ pub fn line(text: Arguments<'_>) {
     write_line(&mut std::io::stderr().lock(), text);
 }
 
-/// [`line`], to any writer.
+/// [`line()`], to any writer.
 pub fn write_line(out: &mut dyn Write, text: Arguments<'_>) {
     let _ = out.write_all(format!("{text}\n").as_bytes());
 }
