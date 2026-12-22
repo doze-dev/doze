@@ -210,57 +210,141 @@ pub(crate) fn beside(m: &mut Model, cmds: &mut Vec<Cmd>) {
     }
 }
 
+/// What a key did to a log.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Took {
+    /// It changed what is shown of the log, or was typed into its search.
+    Done,
+    /// It asks to leave the log.
+    Leave,
+    /// It asks for the lines kept to be saved to a file.
+    Save,
+    /// It is no key of a log.
+    Nothing,
+}
+
+impl Logs {
+    /// A key on a log shown in `room` rows: the search, the matches, following, wrapping and moving.
+    pub(crate) fn key(&mut self, key: Key, room: usize) -> Took {
+        let page = isize::try_from(room).unwrap_or(1);
+        self.said = None;
+        if self.search.typing {
+            match key {
+                Key::Char(c) => self.search.text.push(c),
+                Key::Backspace => {
+                    self.search.text.pop();
+                }
+                Key::Enter => self.search.typing = false,
+                Key::Esc => self.search = Filter::default(),
+                _ => {}
+            }
+            self.mark = None;
+            self.up = 0;
+            return Took::Done;
+        }
+        match key {
+            Key::Char('q') => return Took::Leave,
+            // From a match in its place, back to the matches alone.
+            Key::Esc if self.mark.is_some() => {
+                self.mark = None;
+                self.up = 0;
+            }
+            Key::Esc if !self.search.text.is_empty() => {
+                self.search = Filter::default();
+                self.up = 0;
+            }
+            Key::Esc => return Took::Leave,
+            Key::Char('/') => self.search.typing = true,
+            Key::Char('n') if !self.search.text.is_empty() => self.step(true, room),
+            Key::Char('N') if !self.search.text.is_empty() => self.step(false, room),
+            Key::Char('f') => {
+                self.following = !self.following;
+                if self.following {
+                    self.up = 0;
+                }
+            }
+            Key::Char('w') => self.wrapped = !self.wrapped,
+            Key::Char('s') => return Took::Save,
+            Key::Char('g') | Key::Home => self.scroll(isize::MAX, room),
+            Key::Char('G') | Key::End => {
+                self.up = 0;
+                self.following = true;
+            }
+            Key::Up | Key::Char('k') => self.scroll(1, room),
+            Key::Down | Key::Char('j') => self.scroll(-1, room),
+            Key::PageUp => self.scroll(page, room),
+            Key::PageDown => self.scroll(-page, room),
+            _ => return Took::Nothing,
+        }
+        Took::Done
+    }
+
+    /// Drops every line kept, and with them the place in them: they are about to be read again.
+    pub(crate) fn forget(&mut self) {
+        self.lines.clear();
+        self.mark = None;
+        self.up = 0;
+    }
+
+    /// The time the engine stamped a kept line with, as it was sent (RFC 3339 in UTC, which orders as text).
+    fn stamp(line: &str) -> Option<&str> {
+        let stamp = line.split_once(' ').map(|(stamp, _)| stamp)?;
+        words::stamped(line, None).0.map(|_| stamp)
+    }
+
+    /// Lines of one member of a group, into the log of all of them: each where its time puts it, with `service` in
+    /// front in a column `width` wide. A line that is there already (a stream read again from its kept end) is
+    /// not kept twice, and one older than everything a full log keeps is left out.
+    pub(crate) fn merge(&mut self, service: &str, width: usize, lines: Vec<String>) {
+        let want = self.search.text.to_lowercase();
+        let all = want.is_empty() || self.mark.is_some();
+        for raw in lines {
+            let stamp = Logs::stamp(&raw);
+            let text = stamp.map_or(raw.as_str(), |s| raw.get(s.len() + 1..).unwrap_or_default());
+            let line = doze_containers_view::top::stack::merged(stamp, service, width, text);
+            // A line without a time goes to the end: it came now.
+            let at = match stamp {
+                Some(stamp) => self
+                    .lines
+                    .partition_point(|kept| Logs::stamp(kept).is_none_or(|k| k <= stamp)),
+                None => self.lines.len(),
+            };
+            let same_time = |kept: &String| stamp.is_some() && Logs::stamp(kept) == stamp;
+            let before = self.lines.iter().take(at).rev();
+            if before.take_while(|k| same_time(k)).any(|k| *k == line) {
+                continue;
+            }
+            if at == 0 && self.lines.len() >= words::KEPT {
+                continue;
+            }
+            let below = self.lines.len() - at;
+            let counts = all || self.text(&line).to_lowercase().contains(&want);
+            self.lines.insert(at, line);
+            self.mark = self.mark.map(|m| if at <= m { m + 1 } else { m });
+            // While the person reads further up, a line that lands under what they read does not move it.
+            if !self.following && counts && below < self.up.max(1) {
+                self.up = (self.up + 1).min(self.lines.len().saturating_sub(1));
+            }
+            while self.lines.len() > words::KEPT {
+                self.lines.pop_front();
+                self.mark = self.mark.map(|at| at.saturating_sub(1));
+            }
+        }
+    }
+}
+
 /// A key on the log screen.
 pub(crate) fn on_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
     let room = m
         .size
         .map_or(1, |(_, h)| usize::from(h.saturating_sub(2)).max(1));
-    let page = isize::try_from(room).unwrap_or(1);
     let Some(logs) = &mut m.logs else { return };
-    logs.said = None;
-    if logs.search.typing {
-        match key {
-            Key::Char(c) => logs.search.text.push(c),
-            Key::Backspace => {
-                logs.search.text.pop();
-            }
-            Key::Enter => logs.search.typing = false,
-            Key::Esc => logs.search = Filter::default(),
-            _ => {}
-        }
-        logs.mark = None;
-        logs.up = 0;
-        return;
-    }
-    match key {
-        Key::Char('q') => {
+    match logs.key(key, room) {
+        Took::Leave => {
             m.logs = None;
             cmds.push(Cmd::LogsStop);
         }
-        // From a match in its place, back to the matches alone.
-        Key::Esc if logs.mark.is_some() => {
-            logs.mark = None;
-            logs.up = 0;
-        }
-        Key::Esc if !logs.search.text.is_empty() => {
-            logs.search = Filter::default();
-            logs.up = 0;
-        }
-        Key::Esc => {
-            m.logs = None;
-            cmds.push(Cmd::LogsStop);
-        }
-        Key::Char('/') => logs.search.typing = true,
-        Key::Char('n') if !logs.search.text.is_empty() => logs.step(true, room),
-        Key::Char('N') if !logs.search.text.is_empty() => logs.step(false, room),
-        Key::Char('f') => {
-            logs.following = !logs.following;
-            if logs.following {
-                logs.up = 0;
-            }
-        }
-        Key::Char('w') => logs.wrapped = !logs.wrapped,
-        Key::Char('s') => {
+        Took::Save => {
             let name = m.known.containers.iter().find(|c| c.id == logs.id);
             let of = if logs.id == ENGINE {
                 "engine"
@@ -272,16 +356,7 @@ pub(crate) fn on_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
                 lines: logs.lines.iter().cloned().collect(),
             });
         }
-        Key::Char('g') | Key::Home => logs.scroll(isize::MAX, room),
-        Key::Char('G') | Key::End => {
-            logs.up = 0;
-            logs.following = true;
-        }
-        Key::Up | Key::Char('k') => logs.scroll(1, room),
-        Key::Down | Key::Char('j') => logs.scroll(-1, room),
-        Key::PageUp => logs.scroll(page, room),
-        Key::PageDown => logs.scroll(-page, room),
-        _ => {}
+        Took::Done | Took::Nothing => {}
     }
 }
 

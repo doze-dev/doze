@@ -181,7 +181,8 @@ fn board_13_a_failed_wake_in_the_header() {
     for _ in 0..60 {
         run.after(MIN);
     }
-    run.keys("jk\ns");
+    // Up from the only container is its group's heading; down is the container again.
+    run.keys("jkj\ns");
     assert_eq!(
         run.asked,
         [],
@@ -261,17 +262,17 @@ fn board_14_the_keys() {
  Keys     the same in every view
   ↑ ↓ j k  move                /        filter              :        go to a view
   ⏎        open, wake, start   esc      back                ?        this
-  ^k       do anything         q        back, or quit       g G      first, last
+  ^k       find anything       q        back, or quit       g G      first, last
   l        logs                s        shell               d        details
   x        stop                X        clear stopped       ⌫        remove
   c        copy address        C        copy connect line   [ ]      other containers
   e        environment         i        inspect             v        show secrets
+  f        files               ⏎ ⌫      in files: open, up  s        in files: save a copy
+  ⏎        on a group: open    f l      in it: file, logs   a z x    in it: start, sleep, stop all
   w        wake the engine     Z        sleep the engine (asks while containers run)
   1…8      sort by column      L        the engine's log    c v      on disk: clean, volumes
   R        restart             z        sleep one           n N      match in a log
-
  Looking wakes nothing. In a pipe: dzc status -w
-
  esc back",
     );
     run.keys("x");

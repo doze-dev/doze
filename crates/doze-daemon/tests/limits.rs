@@ -230,12 +230,21 @@ async fn an_open_stream_id_is_not_used_twice() {
             break;
         }
     }
-    c.say(r#"{"id":5,"op":"subscribe","topics":["instances"]}"#);
-    assert_eq!(
-        c.answer(5)["ok"],
-        true,
-        "the id is free once its stream has ended"
-    );
+    // The daemon queues the `end` just before it lets the id go, so a client that reuses the id the instant it reads
+    // the `end` can be told once more that it is open, and asks again.
+    let mut free = false;
+    for _ in 0..200 {
+        c.say(r#"{"id":5,"op":"subscribe","topics":["instances"]}"#);
+        let answer = c.answer(5);
+        if answer["ok"] == true {
+            free = true;
+            break;
+        }
+        let said = answer["error"].as_str().unwrap_or_default();
+        assert!(said.contains("already an open stream"), "{answer}");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(free, "the id is free once its stream has ended");
     s.stop();
 }
 

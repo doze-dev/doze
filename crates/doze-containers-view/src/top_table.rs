@@ -66,6 +66,8 @@ impl Sort {
 /// A group of the table: a Compose project or a stack by name, then the containers on their own.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Group {
+    /// What the group is: a Compose project, a doze stack, or the containers on their own.
+    pub kind: GroupKind,
     /// `shop · compose`, `shop · stack`, `on their own`.
     pub heading: String,
     /// Its rows, in the sort's order.
@@ -127,6 +129,7 @@ pub fn groups(t: &Table<'_>) -> Vec<Group> {
             t.sort.apply(&mut rows);
             (!rows.is_empty()).then(|| Group {
                 heading: heading(&kind),
+                kind,
                 rows,
             })
         })

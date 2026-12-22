@@ -21,14 +21,22 @@ pub mod actions;
 pub mod details;
 #[path = "top_disk.rs"]
 pub mod disk_view;
+#[path = "top_files.rs"]
+pub mod files;
 #[path = "top_row.rs"]
 mod row;
 #[path = "top_saving.rs"]
 mod saving;
+#[path = "top_search.rs"]
+pub mod search;
 #[path = "top_shelf.rs"]
 pub mod shelf_view;
+#[path = "top_stack.rs"]
+pub mod stack;
 #[path = "top_table.rs"]
 mod table;
+#[path = "top_vitals.rs"]
+pub mod vitals;
 
 pub use row::{Column, TopRow};
 pub use saving::{Saving, saving};

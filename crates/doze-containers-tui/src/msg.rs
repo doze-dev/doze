@@ -30,7 +30,7 @@ pub enum Key {
     PageDown,
     /// Ctrl-C: leaves, as `q` does.
     Interrupt,
-    /// `^k`: the action search box.
+    /// `^k`: the search box.
     Jump,
 }
 
@@ -85,6 +85,33 @@ pub enum Msg {
     Cleaned(DiskReclaimView),
     /// The engine's settings, as it said them: read, or just changed.
     Settings(Box<doze_containers_client::control::SettingsView>),
+    /// What the engine said of the folder `path` of container `id`.
+    Listed {
+        /// The container.
+        id: String,
+        /// The folder asked for.
+        path: String,
+        /// Its entries, or why there are none.
+        answer: Result<doze_containers_client::control::DirListing, crate::files::Refusal>,
+    },
+    /// What the engine said of the file `path` of container `id`, read for a preview.
+    Previewed {
+        /// The container.
+        id: String,
+        /// The file asked for.
+        path: String,
+        /// Its size, when the engine read it.
+        size: Option<u64>,
+        /// Its text, why it has none to show, or why it was not read.
+        answer: Result<Result<String, doze_containers_view::files::NoText>, crate::files::Refusal>,
+    },
+    /// What this machine's disk said of the file `path`, read for a group's screen.
+    FileRead {
+        /// The file.
+        path: String,
+        /// Its text, or why it was not read.
+        answer: Result<String, String>,
+    },
     /// Something a key asked for was done: the words to say.
     Said(String),
     /// The engine refused something a key asked for: its words.
@@ -134,8 +161,48 @@ pub enum Cmd {
         /// Its output is framed.
         framed: bool,
     },
+    /// `container.files`: list the folder `path` of container `id`. Without `wake`: a sleeping engine refuses.
+    Files {
+        /// The container.
+        id: String,
+        /// The folder, absolute.
+        path: String,
+    },
+    /// `container.read`: the start of the file `path` of container `id`, for a preview. Without `wake`.
+    Preview {
+        /// The container.
+        id: String,
+        /// The file, absolute.
+        path: String,
+    },
+    /// Read the file `path` of container `id` in pieces (`container.read`, without `wake`) into a new file in
+    /// the folder the program was started in. Nothing there is written over.
+    SaveFile {
+        /// The container.
+        id: String,
+        /// Its name, for what is said of the save.
+        name: String,
+        /// The file, absolute.
+        path: String,
+    },
     /// Hand the terminal to a shell in container `id` (`container.exec` with a terminal; it wakes a sleeper).
     Shell(String),
+    /// Read the kept logs of a group's members and follow them, all at once (`container.logs` of each: wakes
+    /// nothing): each member's id, and whether its output is framed.
+    GroupLogs(Vec<(String, bool)>),
+    /// Follow container `id`'s log beside the ones being read, without closing them: a member of a group that
+    /// runs again.
+    LogsAlso {
+        /// The container.
+        id: String,
+        /// Its output is framed.
+        framed: bool,
+    },
+    /// Read a file of this machine (a Compose project's file, for its screen). Nothing is asked of the engine.
+    ReadFile(String),
+    /// These, one after another, each once the one before it was answered: a group's members started in the order
+    /// they wait for each other, or stopped in the reverse of it.
+    Each(Vec<Cmd>),
     /// Stop reading the log.
     LogsStop,
     /// Write `lines` to `file` in the folder the program was started in.
@@ -199,6 +266,9 @@ impl Cmd {
     /// Whether doing it can wake the engine or a container.
     #[must_use]
     pub fn wakes(&self) -> bool {
+        if let Cmd::Each(cmds) = self {
+            return cmds.iter().any(Cmd::wakes);
+        }
         matches!(
             self,
             Cmd::WakeEngine

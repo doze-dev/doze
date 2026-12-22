@@ -78,10 +78,19 @@ pub struct Model {
     pub asked_ms: u64,
     /// The selected container's id.
     pub selected: Option<String>,
+    /// The selection stands on this group's heading in the list, not on a container: ⏎ opens the group's screen.
+    /// `selected` is then the first of its containers.
+    pub on_group: Option<doze_containers_view::container::GroupKind>,
+    /// Where the person is on a group's screen, and what was read for it, while it is open.
+    pub stack: Option<crate::stack::Stack>,
+    /// The person's home folder, as the edge found it: a path under it is said with `~`.
+    pub home: Option<String>,
     /// The filter.
     pub filter: Filter,
     /// The log being read, while its screen is open.
     pub logs: Option<crate::logs::Logs>,
+    /// Where the person is in a container's files, while that pane of its details is open.
+    pub files: Option<crate::files::Files>,
     /// The order inside a group.
     pub sort: Sort,
     /// This machine's architecture in the engine's names (`arm64`, `amd64`): an image built for another runs
@@ -124,7 +133,7 @@ pub struct Model {
     pub refused: Option<(String, u64)>,
     /// The person asked to leave.
     pub quit: bool,
-    /// The action search box, while it is open.
+    /// The search box, while it is open.
     pub palette: Option<crate::palette::Palette>,
     /// While nothing answers: how many times the view has tried again by itself, and when it last did.
     pub(crate) retried: (u32, u64),
@@ -164,8 +173,12 @@ impl Model {
             steps_by_event: false,
             asked_ms: 0,
             selected: None,
+            on_group: None,
+            stack: None,
+            home: None,
             filter: Filter::default(),
             logs: None,
+            files: None,
             sort: Sort::default(),
             arch: arch().to_owned(),
             why: None,

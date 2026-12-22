@@ -18,15 +18,18 @@
 
 mod actions;
 mod draw;
+mod draw_files;
 mod draw_home;
 mod draw_logs;
 mod draw_palette;
 mod draw_panel;
 mod draw_prefs;
 mod draw_screens;
+mod draw_stack;
 mod draw_vitals;
 #[cfg(unix)]
 mod edge;
+mod files;
 mod history;
 mod logs;
 mod model;
@@ -35,15 +38,18 @@ mod paint;
 mod palette;
 mod prefs;
 mod screens;
+mod stack;
 mod update;
 
 pub use draw::view;
 #[cfg(unix)]
 pub use edge::{Ask as AskStack, Options, Stacks, run};
+pub use files::{Body, Files, Folder, Preview, Refusal};
 pub use history::{History, Spell};
 pub use logs::{Feed, Logs};
 pub use model::{Filter, Link, Model};
 pub use msg::{Address, Cmd, Key, Msg};
 pub use palette::Palette;
 pub use screens::{Ask, Screen, Shelf};
+pub use stack::{FileBody, Stack};
 pub use update::update;

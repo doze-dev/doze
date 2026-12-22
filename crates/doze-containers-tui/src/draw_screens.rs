@@ -56,7 +56,12 @@ pub(crate) fn foot(m: &Model, keys: &[Key], pen: &mut Pen<'_>) {
     let last = pen.area.height.saturating_sub(1);
     let wakes = m.engine_sleeps();
     let asked = match &m.ask {
-        Some(Ask::Container { .. } | Ask::ClearExited { .. } | Ask::SleepEngine) => {
+        Some(
+            Ask::Container { .. }
+            | Ask::ClearExited { .. }
+            | Ask::SleepEngine
+            | Ask::StopAll { .. },
+        ) => {
             // The question stands on the rows above its keys.
             let (asked, keys) = crate::actions::question(m).unwrap_or_default();
             vec![asked, keys]
@@ -72,7 +77,7 @@ pub(crate) fn foot(m: &Model, keys: &[Key], pen: &mut Pen<'_>) {
             if crate::draw_home::fits(pen.area) {
                 let search = Key {
                     key: "^k",
-                    does: "do anything".to_owned(),
+                    does: top::search::DOES.to_owned(),
                 };
                 let at = keys.iter().position(|k| k.key == "?").unwrap_or(keys.len());
                 keys.insert(at, search);
@@ -385,14 +390,16 @@ pub(crate) fn has_secrets(c: &ContainerView) -> bool {
 }
 
 /// `line` over as many rows as it takes: between words, and inside one only when it is longer than a row.
-fn whole(line: &Line, room: usize) -> Vec<Line> {
+pub(crate) fn whole(line: &Line, room: usize) -> Vec<Line> {
     line.wrap(room)
         .into_iter()
         .flat_map(|l| {
             if l.width() <= room {
                 vec![l]
             } else {
-                folded(&l.plain(), room).into_iter().map(Line::of).collect()
+                let tone = l.0.first().map_or(Tone::Text, |s| s.tone);
+                let rows = folded(&l.plain(), room).into_iter();
+                rows.map(|row| Line::new().span(tone, row)).collect()
             }
         })
         .collect()
@@ -415,7 +422,18 @@ fn facts_lines(m: &Model, c: &ContainerView, width: usize) -> Vec<Line> {
         out.extend(why.into_iter().flat_map(|l| whole(&l, room)).map(indented));
         out.push(Line::new());
     }
-    out.extend(fact_lines(d.rows, room).into_iter().map(indented));
+    // The pane scrolls, so every graph has its rows. They lead the facts; of a container that does not run there
+    // is one line to say so, which follows them.
+    let mut graphs = crate::draw_vitals::lines(m.history.get(&c.id), c.phase, room, None);
+    let facts = fact_lines(d.rows, room);
+    if doze_containers_view::container::is_awake(c) {
+        out.extend(graphs.into_iter().chain(facts).map(indented));
+    } else {
+        graphs.pop();
+        out.extend(facts.into_iter().map(indented));
+        out.push(Line::new());
+        out.extend(graphs.into_iter().map(indented));
+    }
     out
 }
 
@@ -423,6 +441,8 @@ fn facts_lines(m: &Model, c: &ContainerView, width: usize) -> Vec<Line> {
 fn pane_lines(m: &Model, c: &ContainerView, pane: Pane, width: usize) -> Vec<Line> {
     let text: Vec<String> = match pane {
         Pane::Facts => return facts_lines(m, c, width),
+        // The files pane draws itself ([`crate::draw_files`]) and scrolls by its own state.
+        Pane::Files => Vec::new(),
         Pane::Env => shown_env(m, c),
         Pane::Inspect => {
             let mut c = c.clone();
@@ -518,7 +538,13 @@ fn details_screen(m: &Model, pane: Pane, down: usize, pen: &mut Pen<'_>) {
         Pane::Facts => "Facts",
         Pane::Env => "Environment",
         Pane::Inspect => "Inspect",
+        Pane::Files => top::files::TITLE,
     };
+    if pane == Pane::Files {
+        crate::draw_files::draw(m, c, &mut body(pen, title));
+        foot(m, &crate::draw_files::keys(m), pen);
+        return;
+    }
     pane_body(m, c, pane, down, &mut body(pen, title));
     let mut keys = details::legend(c, m.vm(), pane);
     if pane != Pane::Facts && has_secrets(c) {
@@ -591,6 +617,7 @@ pub(crate) fn draw(m: &Model, pen: &mut Pen<'_>) {
         Screen::Disk => disk_screen(m, pen),
         Screen::Engine => engine_screen(m, pen),
         Screen::Settings => crate::draw_prefs::screen(m, pen),
+        Screen::Stack(kind) => crate::draw_stack::draw(m, kind, pen),
     }
 }
 

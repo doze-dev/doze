@@ -145,6 +145,18 @@ mod tests {
         )
     }
 
+    /// `ls` and `list` are `ps`: the same refusal with no engine, never "there is no command".
+    #[test]
+    fn ls_and_list_are_the_list() {
+        let (_, _, ps) = dzc(&["ps"]);
+        for word in ["ls", "list"] {
+            let (code, out, err) = dzc(&[word]);
+            assert_ne!(code, 0, "{out}");
+            assert!(!err.contains("there is no command"), "{err}");
+            assert_eq!(err, ps, "{word}");
+        }
+    }
+
     /// Board cli-17 through the standalone door: the root help is the one screen, in `dzc`'s own name.
     #[test]
     fn the_root_help_is_the_one_screen() {

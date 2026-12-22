@@ -3,20 +3,17 @@
 //! with no shell is browsed like any other; the tab is view-only (nothing is edited, uploaded, deleted or renamed).
 //! Looking never wakes anything: while the VM sleeps the tab says so and offers Wake, which wakes the VM only.
 
-use std::io::Write as _;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use doze_containers_client::Fault;
 use doze_containers_client::control::FileChunk;
 pub use doze_containers_client::control::{DirEntry, DirListing, EntryKind, VmPhase};
-use doze_containers_client::files::{asleep, unknown_op};
-use doze_containers_view::files::NoText;
+use doze_containers_client::files::{NotSaved, asleep, unknown_op};
+pub use doze_containers_view::files::PREVIEW_MOST;
+use doze_containers_view::files::{NoText, text_of};
 
 #[path = "files_fixture.rs"]
 pub mod fixture;
-
-/// The most of a file a preview reads and shows.
-pub const PREVIEW_MOST: u32 = 256 * 1024;
 
 /// What a folder's pane shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -76,18 +73,9 @@ pub fn previewed(answer: Result<FileChunk, Fault>) -> Preview {
         }
         Err(f) => return refused(&f, Preview::Asleep, Preview::TooOld, Preview::Failed),
     };
-    if chunk.size > u64::from(PREVIEW_MOST) || !chunk.at_end() {
-        return Preview::NoText(NoText::TooBig(chunk.size));
-    }
-    if chunk.bytes.is_empty() {
-        return Preview::NoText(NoText::Empty);
-    }
-    if chunk.bytes.contains(&0) {
-        return Preview::NoText(NoText::Binary);
-    }
-    match String::from_utf8(chunk.bytes) {
+    match text_of(chunk) {
         Ok(text) => Preview::Text(text),
-        Err(_) => Preview::NoText(NoText::Binary),
+        Err(why) => Preview::NoText(why),
     }
 }
 
@@ -119,90 +107,25 @@ pub fn crumbs(container: &str, path: &str) -> Vec<Crumb> {
     out
 }
 
-/// The path of `name` in the folder `dir`.
-#[must_use]
-pub fn child(dir: &str, name: &str) -> String {
-    format!("{}/{name}", dir.trim_end_matches('/'))
-}
-
-/// The last part of a path: what a saved copy is called.
-#[must_use]
-pub fn base(path: &str) -> &str {
-    path.rsplit('/')
-        .find(|p| !p.is_empty() && *p != "." && *p != "..")
-        .unwrap_or("file")
-}
-
-/// `name`, then `name (2)`, `name (3)`, …, the number before the extension (`app (2).log`).
-fn candidate(name: &str, n: u32) -> String {
-    if n < 2 {
-        return name.to_owned();
-    }
-    match name.rsplit_once('.').filter(|(stem, _)| !stem.is_empty()) {
-        Some((stem, ext)) => format!("{stem} ({n}).{ext}"),
-        None => format!("{name} ({n})"),
-    }
-}
-
-/// A new file in `dir` for `name`, never over one that is there.
-fn create_new(dir: &Path, name: &str) -> Result<(PathBuf, std::fs::File), String> {
-    for n in 1..1000 {
-        let path = dir.join(candidate(name, n));
-        match std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&path)
-        {
-            Ok(f) => return Ok((path, f)),
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
-            Err(e) => return Err(format!("{}: {e}", dir.display())),
-        }
-    }
-    Err(format!("{} holds too many copies of {name}", dir.display()))
-}
+pub use doze_containers_view::files::{base, child};
 
 /// Saves the file whose parts `read(offset)` gives into `dir` under its own name (a number added when that is
-/// taken), part by part. A file that changes between parts (size or time) is not saved: the partial copy goes.
-/// Returns the saved copy's name and size.
+/// taken), part by part ([`doze_containers_client::files::save`]). Returns the saved copy's name and size.
 ///
 /// # Errors
-/// The engine's refusal, the file changing, or the folder refusing the copy; nothing is left behind.
+/// The engine's refusal, the file changing, or the folder refusing the copy, in words; nothing is left behind.
 pub fn save(
     dir: &Path,
     name: &str,
-    mut read: impl FnMut(u64) -> Result<FileChunk, Fault>,
+    read: impl FnMut(u64) -> Result<FileChunk, Fault>,
 ) -> Result<(String, u64), String> {
-    let first = read(0).map_err(|f| f.message)?;
-    let (path, mut file) = create_new(dir, name)?;
-    let written = (|| {
-        let mut chunk = first.clone();
-        let mut at = 0u64;
-        loop {
-            if (chunk.size, chunk.mtime_secs, chunk.mtime_nanos)
-                != (first.size, first.mtime_secs, first.mtime_nanos)
-            {
-                return Err(doze_containers_view::files::CHANGED.to_owned());
-            }
-            file.write_all(&chunk.bytes).map_err(|e| e.to_string())?;
-            at += chunk.bytes.len() as u64;
-            if chunk.bytes.is_empty() || at >= first.size {
-                return Ok(at);
-            }
-            chunk = read(at).map_err(|f| f.message)?;
-        }
-    })();
-    match written.and_then(|n| file.sync_all().map(|()| n).map_err(|e| e.to_string())) {
-        Ok(n) => {
-            let shown = path
-                .file_name()
-                .map_or_else(|| name.to_owned(), |f| f.to_string_lossy().into_owned());
-            Ok((shown, n))
-        }
-        Err(why) => {
-            let _ = std::fs::remove_file(&path);
-            Err(why)
-        }
-    }
+    doze_containers_client::files::save(dir, name, read)
+        .map(|saved| (saved.name, saved.size))
+        .map_err(|why| match why {
+            NotSaved::Engine(f) => f.message,
+            NotSaved::Changed => doze_containers_view::files::CHANGED.to_owned(),
+            NotSaved::Disk(why) => why,
+        })
 }
 
 #[cfg(test)]

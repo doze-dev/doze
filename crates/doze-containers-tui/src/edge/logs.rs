@@ -1,6 +1,7 @@
-//! Reading one container's log at the edge: `container.logs` with follow (it reads the kept log and wakes
-//! nothing), the stream's bytes through [`Feed`] to the loop as lines. One log is read at a time; starting
-//! another, or leaving the screen, closes the stream that was open.
+//! Reading a container's log at the edge: `container.logs` with follow (it reads the kept log and wakes
+//! nothing), the stream's bytes through [`Feed`] to the loop as lines. One screen's logs are read at a time: one
+//! container's, or those of every member of a group; starting another, or leaving the screen, closes the streams
+//! that were open.
 
 use super::engine::Reach;
 use crate::logs::Feed;
@@ -21,25 +22,40 @@ use std::time::Duration;
 /// not told of).
 const BOUND: Duration = Duration::from_secs(1);
 
-/// The log being read, if one is.
+/// The logs being read, if any are.
 #[derive(Debug, Clone, Default)]
 pub(super) struct Reading {
     round: Arc<AtomicU64>,
-    stream: Arc<Mutex<Option<UnixStream>>>,
+    streams: Arc<Mutex<Vec<UnixStream>>>,
 }
 
 impl Reading {
-    /// Closes the stream that is open; its thread ends without a word.
+    /// Closes the streams that are open; their threads end without a word.
     pub(super) fn stop(&self) {
         self.round.fetch_add(1, Ordering::Relaxed);
-        if let Some(open) = self.stream.lock().ok().and_then(|mut s| s.take()) {
-            let _ = open.shutdown(Shutdown::Both);
+        let open = self.streams.lock().map(|mut s| std::mem::take(&mut *s));
+        for stream in open.unwrap_or_default() {
+            let _ = stream.shutdown(Shutdown::Both);
         }
     }
 
-    /// Reads `id`'s log from now on, on a thread of its own.
+    /// Reads `id`'s log from now on, on a thread of its own, in place of what was read.
     pub(super) fn start(&self, reach: &Reach, id: String, framed: bool) {
         self.stop();
+        self.also(reach, id, framed);
+    }
+
+    /// Reads the logs of every one of `members` (its id, and whether its output is framed) from now on, each on a
+    /// thread of its own, in place of what was read.
+    pub(super) fn start_all(&self, reach: &Reach, members: &[(String, bool)]) {
+        self.stop();
+        for (id, framed) in members {
+            self.also(reach, id.clone(), *framed);
+        }
+    }
+
+    /// Reads `id`'s log from now on, on a thread of its own, beside what is being read.
+    pub(super) fn also(&self, reach: &Reach, id: String, framed: bool) {
         let round = self.round.load(Ordering::Relaxed);
         let (me, reach) = (self.clone(), reach.clone());
         std::thread::spawn(move || {
@@ -67,8 +83,8 @@ impl Reading {
         stream
             .set_read_timeout(Some(BOUND))
             .map_err(|e| e.to_string())?;
-        if let (Ok(mut held), Ok(copy)) = (self.stream.lock(), stream.try_clone()) {
-            *held = Some(copy);
+        if let (Ok(mut held), Ok(copy)) = (self.streams.lock(), stream.try_clone()) {
+            held.push(copy);
         }
         let mut feed = Feed::new(framed);
         let mut buf = vec![0u8; 16 << 10];

@@ -7,6 +7,7 @@
     clippy::indexing_slicing
 )]
 
+pub(crate) mod group;
 mod shelf;
 #[allow(unused_imports)]
 pub(crate) use shelf::*;

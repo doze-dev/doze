@@ -37,6 +37,8 @@ pub enum Screen {
     Engine,
     /// The engine's settings.
     Settings,
+    /// A Compose project or a doze stack: its services, its file and their logs.
+    Stack(doze_containers_view::container::GroupKind),
 }
 
 /// Where the person is on the screens of what the engine keeps beside containers (the images, the volumes and the
@@ -86,6 +88,11 @@ pub enum Ask {
     },
     /// Put the engine to sleep while containers are awake? A yes is enough.
     SleepEngine,
+    /// Stop every member of a group? A yes is enough.
+    StopAll {
+        /// The group.
+        kind: doze_containers_view::container::GroupKind,
+    },
     /// Clean the images no container uses? A yes is enough.
     Clean,
     /// Clean with volumes? Their word, typed.
@@ -216,7 +223,12 @@ fn typed_word(typed: &mut String, key: Key) {
 pub(crate) fn on_ask(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
     if matches!(
         m.ask,
-        Some(Ask::Container { .. } | Ask::ClearExited { .. } | Ask::SleepEngine)
+        Some(
+            Ask::Container { .. }
+                | Ask::ClearExited { .. }
+                | Ask::SleepEngine
+                | Ask::StopAll { .. }
+        )
     ) {
         crate::actions::on_ask(m, key, cmds);
         return;
@@ -230,7 +242,8 @@ pub(crate) fn on_ask(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
         | Ask::Clean
         | Ask::Container { .. }
         | Ask::ClearExited { .. }
-        | Ask::SleepEngine => None,
+        | Ask::SleepEngine
+        | Ask::StopAll { .. } => None,
         Ask::Volume { full, word, typed } => {
             if key == Key::Enter && typed == word {
                 Some(Cmd::RemoveVolume(full.clone()))
@@ -311,6 +324,27 @@ fn on_details(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
         return;
     };
     let vm = m.vm();
+    // The files pane has taken its keys already; the rest are not the container's there.
+    if matches!(
+        m.screen,
+        Screen::Details {
+            pane: Pane::Files,
+            ..
+        }
+    ) {
+        if key == Key::Esc {
+            m.screen = Screen::Details {
+                id: c.id,
+                pane: Pane::Facts,
+                down: 0,
+            };
+        }
+        return;
+    }
+    if key == Key::Char('f') {
+        crate::files::open(m, &c.id, cmds);
+        return;
+    }
     if key == Key::Char('v') {
         // Only where values are on screen.
         if matches!(m.screen, Screen::Details { pane, .. } if pane != Pane::Facts) {
@@ -413,6 +447,7 @@ pub(crate) fn user_of(m: &Model) -> Option<String> {
 /// ⏎ on an image or a volume: the details of a container that uses it.
 fn open_user(m: &mut Model, cmds: &mut Vec<Cmd>) {
     let Some(id) = user_of(m) else { return };
+    m.on_group = None;
     m.back = Some(m.screen.clone());
     m.selected = Some(id.clone());
     m.reveal = false;
@@ -459,38 +494,47 @@ fn on_table(m: &mut Model, key: Key) {
     }
 }
 
-/// A key on a screen that is not the table of containers.
-pub(crate) fn on_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
-    let filtering = m.shelf.filter.typing;
+/// A key that does the same on every screen beside the table: back a level, the `:` line, the sheet of keys, and
+/// what is done to the engine. Whether `key` was one.
+fn everywhere(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) -> bool {
     match key {
         // Back a level: a text pane to the facts, anything else to where it was opened from.
-        Key::Char('q') if !filtering => {
-            match &mut m.screen {
-                Screen::Details { pane, down, .. } if *pane != Pane::Facts => {
-                    *pane = Pane::Facts;
-                    *down = 0;
-                }
-                _ => leave(m),
+        Key::Char('q') => match &mut m.screen {
+            Screen::Details { pane, down, .. } if *pane != Pane::Facts => {
+                *pane = Pane::Facts;
+                *down = 0;
             }
-            return;
-        }
-        Key::Char(':') if !filtering => {
-            m.go_to = Some(String::new());
-            return;
-        }
-        Key::Char('?') if !filtering => {
-            m.sheet = true;
-            return;
-        }
-        Key::Char('w') if !filtering && m.vm() == Some(VmPhase::Asleep) => {
-            cmds.push(Cmd::WakeEngine);
-            return;
-        }
-        Key::Char('Z' | 'L') if !filtering => {
+            _ => leave(m),
+        },
+        Key::Char(':') => m.go_to = Some(String::new()),
+        Key::Char('?') => m.sheet = true,
+        Key::Char('w') if m.vm() == Some(VmPhase::Asleep) => cmds.push(Cmd::WakeEngine),
+        Key::Char('Z' | 'L') => {
             crate::actions::on_key(m, key, cmds);
-            return;
         }
-        _ => {}
+        _ => return false,
+    }
+    true
+}
+
+/// A key on a screen that is not the table of containers.
+pub(crate) fn on_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
+    let in_files = matches!(
+        m.screen,
+        Screen::Details {
+            pane: Pane::Files,
+            ..
+        }
+    );
+    if in_files && crate::files::on_key(m, key, cmds) {
+        return;
+    }
+    if matches!(m.screen, Screen::Stack(_)) && crate::stack::on_key(m, key, cmds) {
+        return;
+    }
+    let filtering = m.shelf.filter.typing;
+    if !filtering && everywhere(m, key, cmds) {
+        return;
     }
     match m.screen {
         Screen::Containers => {}
@@ -515,6 +559,8 @@ pub(crate) fn on_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
             }
         }
         Screen::Settings => crate::prefs::on_key(m, key, cmds),
+        // Its keys were taken above.
+        Screen::Stack(_) => {}
         Screen::Disk | Screen::Engine => {
             if key == Key::Esc {
                 m.screen = Screen::Containers;
