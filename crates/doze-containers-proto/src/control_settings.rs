@@ -44,8 +44,8 @@ pub enum ProxyMode {
     Off,
 }
 
-/// The proxy setting.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// The proxy setting. Its `Debug` never prints the login a proxy's address may carry.
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Proxy {
     /// Which.
     #[serde(default)]
@@ -63,6 +63,37 @@ pub struct Proxy {
     /// lowercase three), unless they set their own.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub containers: bool,
+}
+
+impl std::fmt::Debug for Proxy {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Proxy")
+            .field("mode", &self.mode)
+            .field("http", &self.http.as_deref().map(without_login))
+            .field("https", &self.https.as_deref().map(without_login))
+            .field("no_proxy", &self.no_proxy)
+            .field("containers", &self.containers)
+            .finish()
+    }
+}
+
+/// A proxy's address with the user and password in front of its host left out
+/// (`http://user:secret@proxy:3128` reads `http://[login]@proxy:3128`). Text that is not an address with a host
+/// is not printed at all: what is in it cannot be told from a password.
+fn without_login(url: &str) -> String {
+    let Some((scheme, rest)) = url.split_once("://") else {
+        return if url.contains('@') {
+            "[not shown]".to_owned()
+        } else {
+            url.to_owned()
+        };
+    };
+    let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let (authority, after) = rest.split_at(end);
+    match authority.rsplit_once('@') {
+        Some((_, host)) => format!("{scheme}://[login]@{host}{after}"),
+        None => url.to_owned(),
+    }
 }
 
 /// A range of the machine's own that the engine's address range overlaps: traffic to one of the two goes astray.
@@ -126,4 +157,38 @@ pub struct SettingsView {
     /// The machine's ranges the range in use overlaps, as last looked (when this view was made).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub overlaps: Vec<Overlap>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_proxys_login_is_not_in_what_debug_prints() {
+        let p = Proxy {
+            mode: ProxyMode::Manual,
+            http: Some("http://ada:hunter2@proxy.example.com:3128".into()),
+            https: Some("ada:hunter2@proxy.example.com:3129".into()),
+            no_proxy: vec![".example.com".into()],
+            containers: true,
+        };
+        let said = format!("{p:?}");
+        assert!(!said.contains("hunter2") && !said.contains("ada"), "{said}");
+        assert!(
+            said.contains("http://[login]@proxy.example.com:3128"),
+            "{said}"
+        );
+        // An address with no login reads as it is.
+        let plain = Proxy {
+            http: Some("http://proxy.example.com:3128/x".into()),
+            ..Proxy::default()
+        };
+        assert!(format!("{plain:?}").contains("http://proxy.example.com:3128/x"));
+        // What goes over the wire is unchanged.
+        let json = serde_json::to_string(&p).unwrap_or_default();
+        assert!(
+            json.contains("ada:hunter2@proxy.example.com:3128"),
+            "{json}"
+        );
+    }
 }
