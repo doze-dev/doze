@@ -89,13 +89,7 @@ pub(super) fn incoming(
         inner.let_go(id);
     }
     let cancel = Cancel::default();
-    if let Some(ms) = head.deadline_ms {
-        let c = cancel.clone();
-        tokio::spawn(async move {
-            tokio::time::sleep(Duration::from_millis(u64::from(ms))).await;
-            c.fire();
-        });
-    }
+    let timed_out = within(&cancel, head.deadline_ms);
     inner
         .serving
         .lock()
@@ -116,6 +110,7 @@ pub(super) fn incoming(
         credit,
         answered: false,
         cancel: cancel.clone(),
+        timed_out,
     };
     let call = Incoming {
         method,
@@ -130,6 +125,24 @@ pub(super) fn incoming(
         (method.shape() == Shape::Stream).then_some(cancel),
     );
     Ok(())
+}
+
+/// Fires `cancel` when the call's deadline passes, if it has one. The flag says the cancellation came from the
+/// deadline and not from the caller: the caller of a call that ran out of time is still waiting and is told; one
+/// that cancelled is not.
+fn within(cancel: &Cancel, deadline_ms: Option<u32>) -> Arc<std::sync::atomic::AtomicBool> {
+    let timed_out = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    if let Some(ms) = deadline_ms {
+        let (c, t) = (cancel.clone(), timed_out.clone());
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(u64::from(ms))).await;
+            if !c.is_cancelled() {
+                t.store(true, std::sync::atomic::Ordering::SeqCst);
+            }
+            c.fire();
+        });
+    }
+    timed_out
 }
 
 /// Runs a handler. A stream (`cut` is its cancellation) is dropped when its receiver gives it up: its handler may

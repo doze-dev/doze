@@ -285,3 +285,35 @@ async fn an_item_after_the_stream_was_dropped_says_cancelled() {
     let got = *said.lock().unwrap();
     assert_eq!(got, Some(Err(ErrorKind::Cancelled)));
 }
+
+/// A stream whose deadline passes while its handler waits on a quiet source ends for its caller with an error. The
+/// caller did not cancel, so it is still reading: left unanswered it would wait for good.
+#[tokio::test(flavor = "current_thread")]
+async fn a_stream_cut_by_its_deadline_tells_its_caller() {
+    let module = handler(move |c: Incoming| async move {
+        let row = Row {
+            cells: Default::default(),
+            tone: String::new(),
+        };
+        let _ = c.responder.item(&row).await;
+        std::future::pending::<()>().await;
+    });
+    let (host, _m) = connected(ALL, nothing(), module).await;
+    let args = TailArgs {
+        panel: "p".into(),
+        selector: String::new(),
+        instance: common::instance(),
+    };
+    let opts = CallOpts {
+        deadline: Some(Duration::from_millis(200)),
+        ..CallOpts::default()
+    };
+    let mut stream = host.stream(Method::Tail, &args, opts).unwrap();
+    assert!(stream.next::<Row>().await.unwrap().is_ok());
+    let ended = tokio::time::timeout(Duration::from_secs(5), stream.next::<Row>()).await;
+    let ended = ended.expect("the caller of a stream past its deadline was left waiting");
+    assert_eq!(
+        ended.map(|r| r.map(|_| ()).map_err(|e| e.kind())),
+        Some(Err(ErrorKind::TimedOut))
+    );
+}

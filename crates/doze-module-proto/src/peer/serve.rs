@@ -78,6 +78,8 @@ pub struct Responder {
     pub(super) answered: bool,
     /// The call's cancellation: a stream stops sending once it fires.
     pub(super) cancel: Cancel,
+    /// Set when the cancellation was the call's own deadline passing.
+    pub(super) timed_out: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl Responder {
@@ -149,20 +151,27 @@ impl Responder {
 }
 
 impl Drop for Responder {
-    /// A handler that returns without answering would leave the caller waiting for its deadline: answer for it. A
-    /// call the caller cancelled has nobody waiting, and is only forgotten.
+    /// A handler that returns without answering would leave the caller waiting: answer for it. A stream the caller
+    /// cancelled has nobody waiting, and is only forgotten; one cut by its own deadline has a caller still reading,
+    /// who is told the time ran out.
     fn drop(&mut self) {
         if self.answered {
             return;
         }
-        if self.cancel.is_cancelled() && !self.inner.is_closed() && self.credit.is_some() {
+        let timed_out = self.timed_out.load(std::sync::atomic::Ordering::SeqCst);
+        let stream_cut = self.cancel.is_cancelled() && self.credit.is_some();
+        if stream_cut && !timed_out && !self.inner.is_closed() {
             self.done();
             return;
         }
-        let e = Error::new(
-            ErrorKind::Internal,
-            "the call was dropped without an answer",
-        );
+        let e = if stream_cut && timed_out {
+            Error::new(ErrorKind::TimedOut, "the stream's deadline passed")
+        } else {
+            Error::new(
+                ErrorKind::Internal,
+                "the call was dropped without an answer",
+            )
+        };
         if let Ok(body) = msg::encode(&e) {
             let _ = self.send(Kind::Error, &body);
         }
