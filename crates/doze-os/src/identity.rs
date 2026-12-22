@@ -82,6 +82,15 @@ pub fn carries(pid: u32, token: &str) -> Option<bool> {
     imp::carries(pid, &format!("{TREE_VAR}={token}"))
 }
 
+/// The command line of process `pid`, its arguments with spaces between; `None` when it is gone or could not be
+/// read.
+pub fn command(pid: u32) -> Option<String> {
+    if pid == 0 {
+        return None;
+    }
+    imp::command(pid).filter(|c| !c.trim().is_empty())
+}
+
 /// Asks the one process `pid` to stop (never its group). A pid that is not there is not an error.
 pub fn ask_one(pid: u32, ask: crate::process::Ask) -> io::Result<()> {
     imp::signal_one(pid, Some(ask))
@@ -98,7 +107,7 @@ mod imp {
     use rustix::io::Errno;
     use rustix::process::{Pid, Signal};
 
-    pub(super) use super::look::{boot_secs, carries, group_members, mark};
+    pub(super) use super::look::{boot_secs, carries, command, group_members, mark};
 
     fn pid_of(pid: u32) -> Option<Pid> {
         i32::try_from(pid).ok().and_then(Pid::from_raw)
@@ -161,6 +170,10 @@ mod imp {
         None
     }
 
+    pub(super) fn command(_pid: u32) -> Option<String> {
+        None
+    }
+
     pub(super) fn signal_one(_pid: u32, _ask: Option<crate::process::Ask>) -> std::io::Result<()> {
         Err(std::io::Error::from(std::io::ErrorKind::Unsupported))
     }
@@ -210,6 +223,16 @@ mod look {
     pub(crate) fn carries(pid: u32, entry: &str) -> Option<bool> {
         let env = std::fs::read(format!("/proc/{pid}/environ")).ok()?;
         Some(env.split(|b| *b == 0).any(|e| e == entry.as_bytes()))
+    }
+
+    pub(crate) fn command(pid: u32) -> Option<String> {
+        let raw = std::fs::read(format!("/proc/{pid}/cmdline")).ok()?;
+        let args: Vec<String> = raw
+            .split(|b| *b == 0)
+            .filter(|a| !a.is_empty())
+            .map(|a| String::from_utf8_lossy(a).into_owned())
+            .collect();
+        Some(args.join(" "))
     }
 }
 
@@ -271,6 +294,10 @@ mod look {
             .collect()
     }
 
+    pub(crate) fn command(pid: u32) -> Option<String> {
+        ps(&["-ww", "-o", "command=", "-p", &pid.to_string()]).map(|s| s.trim().to_owned())
+    }
+
     /// `ps -E` prints a process's environment after its command, for this user's processes only.
     pub(crate) fn carries(pid: u32, entry: &str) -> Option<bool> {
         let said = ps(&["-E", "-ww", "-o", "command=", "-p", &pid.to_string()])?;
@@ -294,6 +321,10 @@ mod look {
     }
 
     pub(crate) fn carries(_pid: u32, _entry: &str) -> Option<bool> {
+        None
+    }
+
+    pub(crate) fn command(_pid: u32) -> Option<String> {
         None
     }
 }
