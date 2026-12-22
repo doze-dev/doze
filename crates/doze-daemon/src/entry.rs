@@ -361,8 +361,7 @@ pub(crate) fn catalog(config: &Path) -> Result<Catalog, String> {
         args: Vec::new(),
         env: Vec::new(),
     };
-    let dir = config.parent().unwrap_or_else(|| Path::new("."));
-    let lock = dir.join(doze_fetch::lock::FILE);
+    let lock = crate::started_pins::lock_of(config);
     let downloads = Arc::new(Pinned {
         inner: fetch.clone(),
         pins: crate::catalog::lock_pins(&lock),

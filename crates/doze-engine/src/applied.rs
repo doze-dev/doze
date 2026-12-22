@@ -95,16 +95,9 @@ fn go_escape(json: &[u8]) -> Vec<u8> {
     out
 }
 
-/// The state file for a config: `.doze/state.json` beside it (in it, when the path is a folder).
-pub fn path_for(config: &Path) -> PathBuf {
-    let dir = if config.is_dir() {
-        config.to_path_buf()
-    } else {
-        config
-            .parent()
-            .map_or_else(|| PathBuf::from("."), Path::to_path_buf)
-    };
-    dir.join(".doze").join("state.json")
+/// The state file of the project whose folder is `project_dir`: `.doze/state.json` in it.
+pub fn state_file_in(project_dir: &Path) -> PathBuf {
+    project_dir.join(".doze").join("state.json")
 }
 
 impl Applied {

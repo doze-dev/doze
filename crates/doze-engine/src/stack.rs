@@ -232,7 +232,7 @@ pub struct Stack {
     pub extra_env: BTreeMap<String, String>,
     /// What the log store keeps per instance (doze.hcl's `log_runs`, `log_bytes`; zero: 5 runs, 10 MiB).
     pub log_limits: doze_logstore::Options,
-    /// The applied state, `.doze/state.json` beside the config ([`crate::applied::path_for`]): task records, objects.
+    /// The applied state, `.doze/state.json` in the config's folder ([`crate::applied::state_file_in`]): task records, objects.
     pub state_file: PathBuf,
 }
 
