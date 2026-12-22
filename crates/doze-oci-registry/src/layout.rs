@@ -127,6 +127,35 @@ impl<F: Fs> Repos<F> {
         write_durably(&self.fs, &dir.join(NAME), name.as_bytes())
     }
 
+    /// Removes the repository: its tags, its manifest links, its blob links, then its name and its directories. Says
+    /// whether it was there. The links go before the name, so a removal cut short leaves a repository that still
+    /// exists with fewer links (a state a collection already understands), never links without a repository that a
+    /// later `create` of the same name would bring back.
+    pub(crate) fn remove_repository(&self, name: &str) -> io::Result<bool> {
+        if !self.exists(name)? {
+            return Ok(false);
+        }
+        let dir = self.dir(name);
+        for kind in [TAGS, MANIFESTS, BLOBS] {
+            let entries = match self.fs.list_dir(&dir.join(kind)) {
+                Ok(entries) => entries,
+                Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+                Err(e) => return Err(e),
+            };
+            for entry in entries {
+                self.fs.remove_file(&dir.join(kind).join(&entry.name))?;
+            }
+            self.fs.sync_dir(&dir.join(kind))?;
+        }
+        self.remove(&dir.join(NAME))?;
+        for kind in [TAGS, MANIFESTS, BLOBS] {
+            self.fs.remove_dir(&dir.join(kind))?;
+        }
+        self.fs.remove_dir(&dir)?;
+        self.fs.sync_dir(&self.root)?;
+        Ok(true)
+    }
+
     /// Every repository's name, sorted.
     pub(crate) fn names(&self) -> io::Result<Vec<String>> {
         let mut out = Vec::new();

@@ -288,3 +288,63 @@ fn a_collection_removes_stale_sessions_and_stray_files_and_stops_on_a_disk_error
         "the repository itself stays"
     );
 }
+
+/// A build pushes to a repository of its own. When the build dies, nothing names that repository's layers, and a
+/// linked blob is never collected: removing the repository is what lets the next collection free them. What another
+/// repository also links stays.
+#[test]
+fn removing_a_repository_frees_what_only_it_linked() {
+    let w = World::new();
+    let (kept_manifest, kept) = w.push_image("r", "v1", 1);
+    w.push_image("build/7", "out", 2);
+    // The build also linked a layer of the image it started from.
+    let base = Digest::of(&body(70_000, 1));
+    w.send(
+        "POST",
+        &format!("/v2/build/7/blobs/uploads/?mount={base}&from=r"),
+        &[],
+        b"",
+    );
+    assert_eq!(stored(&w), 8);
+    w.clock.advance(2 * DAY);
+    assert_eq!(
+        w.reg.collect_garbage().unwrap().blobs,
+        [],
+        "a tagged image is live however old"
+    );
+
+    assert!(w.reg.remove_repository("build/7").unwrap());
+    assert!(
+        !w.reg.remove_repository("build/7").unwrap(),
+        "it was already gone"
+    );
+    assert_eq!(w.get("/v2/build/7/manifests/out").code(), "NAME_UNKNOWN");
+    assert_eq!(
+        stored(&w),
+        8,
+        "removing a repository removes no bytes by itself"
+    );
+    let report = w.reg.collect_garbage().unwrap();
+    assert_eq!(
+        report.blobs.len(),
+        4,
+        "its config, two layers and manifest: {report:?}"
+    );
+    assert_eq!(stored(&w), 4);
+    assert_eq!(
+        w.get(&format!("/v2/r/manifests/{kept}")).body,
+        kept_manifest
+    );
+    assert_eq!(
+        w.get(&format!("/v2/r/blobs/{base}")).status,
+        200,
+        "the shared layer stays"
+    );
+    // The name is free again, and starts empty.
+    w.push_image("build/7", "again", 3);
+    assert_eq!(w.tags("build/7"), ["again"]);
+    assert!(matches!(
+        w.reg.remove_repository("Not A Name"),
+        Err(doze_oci_registry::Error::BadName(_))
+    ));
+}
