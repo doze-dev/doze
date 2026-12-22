@@ -5,7 +5,7 @@
 mod common;
 
 use common::*;
-use doze_engine::{Cause, Engine, ProcessSpec, Service, State};
+use doze_engine::{Cause, Engine, ProcessSpec, Service, State, Step};
 use std::time::Duration;
 
 /// Nothing running: an hour passes on a paused clock (at once, the count exact) and the loops wake only to start.
@@ -69,4 +69,34 @@ async fn the_reaper_wakes_for_deadlines_and_changes_only() {
     );
     drop(bg);
     e.shutdown().await;
+}
+
+/// An app whose `on_ready` runs longer than its idle time still becomes ready: the reaper leaves a start in flight
+/// alone, and the idle time counts from when the start finished. It used to be stopped mid-step on every start.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_on_ready_longer_than_the_idle_time_still_finishes() {
+    let d = Dir::new("idle-onready");
+    let idle = Duration::from_millis(300);
+    let mut spec = listener(&d, 0);
+    spec.on_ready = vec![Step::argv(run(&["exit", "0", "1500"]))];
+    let e = Engine::builder("t", d.path())
+        .idle_timeout(idle)
+        .service(svc("api", spec))
+        .build()
+        .unwrap();
+    let bg = e.background();
+    let woke = e.wake("api", Cause::Command).await;
+    assert!(woke.is_ok(), "stopped while its on_ready ran: {woke:?}");
+    let ready = std::time::Instant::now();
+    assert!(e.get("api").unwrap().state.running());
+    let asleep = || e.get("api").is_some_and(|i| i.state == State::Reaped);
+    assert!(
+        eventually(Duration::from_secs(5), asleep).await,
+        "it sleeps afterwards"
+    );
+    assert!(
+        ready.elapsed() >= idle,
+        "slept before a whole idle time had passed since it was ready"
+    );
+    drop(bg);
 }

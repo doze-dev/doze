@@ -334,20 +334,33 @@ impl Table {
     /// The instances the reaper stops now: idle, held by nothing, not pinned, for at least their own idle time or
     /// else `default` (none: never). Sorted.
     pub fn reapable(&self, default: Option<Duration>, now: Now) -> Vec<String> {
+        self.sleep_times(default)
+            .filter(|(_, at)| now.mono >= *at)
+            .map(|(name, _)| name.to_owned())
+            .collect()
+    }
+
+    /// Each instance that will sleep if nothing changes, and when: idle, unheld, unpinned, its own idle time (else
+    /// `default`) after it went idle. By name order.
+    pub fn sleep_times(&self, default: Option<Duration>) -> impl Iterator<Item = (&str, Instant)> {
         self.slots
             .iter()
-            .filter(|(_, s)| sleeps_at(s, default).is_some_and(|at| now.mono >= at))
-            .map(|(name, _)| name.clone())
-            .collect()
+            .filter_map(move |(name, s)| Some((name.as_str(), sleeps_at(s, default)?)))
+    }
+
+    /// The idle time of `name` starts over at `now`, if it is running one. A start that has just finished calls
+    /// this: the time its `on_ready` steps took is not time it sat unused.
+    pub fn idle_from(&mut self, name: &str, now: Now) {
+        let s = self.slot(name);
+        if s.idle_since.is_some() {
+            s.idle_since = Some(now.mono);
+        }
     }
 
     /// When the first instance becomes [`Table::reapable`], if any will without something else changing first. The
     /// reaper sleeps until then instead of looking every second: nothing that could sleep, no wakeup.
     pub fn next_reap(&self, default: Option<Duration>) -> Option<Instant> {
-        self.slots
-            .values()
-            .filter_map(|s| sleeps_at(s, default))
-            .min()
+        self.sleep_times(default).map(|(_, at)| at).min()
     }
 }
 

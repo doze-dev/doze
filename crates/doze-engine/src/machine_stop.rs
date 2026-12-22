@@ -151,10 +151,16 @@ impl Machine {
         vec![Effect::RestartNow { name: name.into() }]
     }
 
-    /// The reaper's tick: stops what has been idle for its time, decided and done under one lock, so a connection that
-    /// just arrived is never cut off.
+    /// The reaper's tick: stops what has been idle for its time, decided and done under one lock, so a connection
+    /// already counted is never cut off. An instance with a start in flight is never due: its processes run while its
+    /// `on_ready` steps do, and stopping it there would end every start of an app whose steps outlast its idle time.
     pub fn reap(&mut self, now: Now) -> Vec<Effect> {
-        let due = self.table.reapable(self.idle, now);
+        let due: Vec<String> = self
+            .table
+            .sleep_times(self.idle)
+            .filter(|(name, at)| now.mono >= *at && !self.starting(name))
+            .map(|(name, _)| name.to_owned())
+            .collect();
         let mut fx = Vec::new();
         for name in due {
             fx.extend(self.stop(&name, Cause::Idle).unwrap_or_default());
@@ -164,7 +170,16 @@ impl Machine {
 
     /// When [`Machine::reap`] next has something to stop, if nothing else changes first.
     pub fn next_reap(&self) -> Option<std::time::Instant> {
-        self.table.next_reap(self.idle)
+        self.table
+            .sleep_times(self.idle)
+            .filter(|(name, _)| !self.starting(name))
+            .map(|(_, at)| at)
+            .min()
+    }
+
+    /// Whether `name` has a start in flight.
+    pub fn starting(&self, name: &str) -> bool {
+        self.ctl.get(name).is_some_and(|c| c.boot.is_some())
     }
 
     /// Stops everything, cancelling starts and restarts, dependants before what they need: an instance another one still
