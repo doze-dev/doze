@@ -138,10 +138,10 @@ impl TableCache {
             Ok(w) if Watch::notifies() => Some(w),
             Ok(_) => None,
             Err(e) => {
-                eprintln!(
+                doze_os::log_line::line(format_args!(
                     "netd: cannot watch {} ({e}); looking every {poll:?}",
                     dir.display()
-                );
+                ));
                 None
             }
         };
@@ -149,10 +149,10 @@ impl TableCache {
             match watch.as_mut().map(|w| w.wait(every)) {
                 Some(Ok(changed)) => self.refresh(!changed),
                 Some(Err(e)) => {
-                    eprintln!(
+                    doze_os::log_line::line(format_args!(
                         "netd: watching {} failed ({e}); looking every {poll:?}",
                         dir.display()
-                    );
+                    ));
                     watch = None;
                 }
                 None => {

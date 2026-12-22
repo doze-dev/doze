@@ -250,9 +250,8 @@ pub fn prepare_all(all: &[Arc<ContainerPlanner>]) {
         let p = p.clone();
         tokio::task::spawn_blocking(move || {
             if let Err(e) = p.prepare() {
-                #[allow(clippy::print_stderr)] // WHY: the daemon's log is its stderr
                 {
-                    eprintln!("doze daemon: container {}: {e}", p.want.block);
+                    crate::say::say(format_args!("container {}: {e}", p.want.block));
                 }
             }
         });

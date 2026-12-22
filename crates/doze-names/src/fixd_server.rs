@@ -104,17 +104,21 @@ mod imp {
 
     pub(in crate::fixd) fn run(cfg: &Config) -> u8 {
         if !doze_os::privilege::is_privileged().unwrap_or(false) {
-            eprintln!("doze-fixd: runs as root, from its launchd job");
+            doze_os::log_line::line(format_args!(
+                "doze-fixd: runs as root, from its launchd job"
+            ));
             return 2;
         }
         let listener = match doze_os::launchd::activate_socket(SOCKET_NAME) {
             Ok(mut fds) if !fds.is_empty() => UnixListener::from(fds.swap_remove(0)),
             Ok(_) => {
-                eprintln!("doze-fixd: launchd handed over no socket");
+                doze_os::log_line::line(format_args!("doze-fixd: launchd handed over no socket"));
                 return 2;
             }
             Err(e) => {
-                eprintln!("doze-fixd: no socket from launchd ({e}): it is started by its job only");
+                doze_os::log_line::line(format_args!(
+                    "doze-fixd: no socket from launchd ({e}): it is started by its job only"
+                ));
                 return 2;
             }
         };
@@ -136,7 +140,7 @@ mod imp {
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
                 Err(e) => {
-                    eprintln!("doze-fixd: accept: {e}");
+                    doze_os::log_line::line(format_args!("doze-fixd: accept: {e}"));
                     farewell(&mut mem, &keep, SystemTime::now());
                     return 1;
                 }
@@ -206,7 +210,7 @@ pub(super) fn read_request(
 #[cfg(not(target_os = "macos"))]
 mod imp {
     pub(in crate::fixd) fn run(_: &super::super::Config) -> u8 {
-        eprintln!("doze-fixd: doze's repair helper is macOS's");
+        doze_os::log_line::line(format_args!("doze-fixd: doze's repair helper is macOS's"));
         2
     }
 }

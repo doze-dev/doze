@@ -285,10 +285,9 @@ async fn settle(
 }
 
 /// Takes back an add that could not finish; a remove the engine refuses is said in the daemon's log.
-#[allow(clippy::print_stderr)] // the daemon's stderr is its log file
 async fn undo(d: &Daemon, name: &str) {
     if let Err(err) = d.engine().remove(name).await {
-        eprintln!("doze daemon: taking back the add of {name:?}: {err}");
+        crate::say::say(format_args!("taking back the add of {name:?}: {err}"));
     }
     forget(d, name);
 }

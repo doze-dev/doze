@@ -21,17 +21,6 @@ use std::sync::{Arc, Mutex, OnceLock};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::task::JoinHandle;
 
-/// A line in the daemon's log (its stderr; no tracing subscriber is installed in `doze`).
-macro_rules! say_line {
-    ($($t:tt)*) => {{
-        #[allow(clippy::print_stderr)]
-        {
-            eprintln!("doze daemon: {}", format_args!($($t)*));
-        }
-    }};
-}
-pub(crate) use say_line as say;
-
 /// One instance doze fronts, as the plan needs it.
 #[derive(Debug, Clone)]
 pub struct Fronted {
@@ -191,7 +180,7 @@ impl Front {
             }
             match b.socket.as_ref().map(tokio_listener) {
                 Some(Ok(t)) => tasks.push(self.accept(&f.name, l, t)),
-                Some(Err(e)) => say!("front {}: {l}: {e}", f.name),
+                Some(Err(e)) => crate::say::say(format_args!("front {}: {l}: {e}", f.name)),
                 None => {}
             }
             match b
@@ -200,7 +189,7 @@ impl Front {
                 .map(|u| crate::front_udp::serve(&self.shared, &f.name, l, u))
             {
                 Some(Ok(t)) => tasks.push(t),
-                Some(Err(e)) => say!("front {}: {l} (UDP): {e}", f.name),
+                Some(Err(e)) => crate::say::say(format_args!("front {}: {l} (UDP): {e}", f.name)),
                 None => {}
             }
         }
@@ -227,10 +216,10 @@ impl Front {
                 }
                 Err(_) => {
                     name_only = true;
-                    say!(
+                    crate::say::say(format_args!(
                         "{}: {local} is taken, so it is reachable by name only",
                         f.name
-                    );
+                    ));
                 }
             }
         }
@@ -352,7 +341,7 @@ async fn accept(shared: Arc<Shared>, name: String, listener: String, l: TcpListe
                 ));
             }
             Err(err) => {
-                say!("front {name}: accept: {err}");
+                crate::say::say(format_args!("front {name}: accept: {err}"));
                 tokio::time::sleep(std::time::Duration::from_millis(50)).await;
             }
         }
@@ -378,17 +367,21 @@ async fn connection(
         match handed {
             Ok(c) => {
                 if let Err(e) = w.module.wire_accept(c, &w.accept).await {
-                    say!("front {name}: the hand-off of a connection from {peer} failed: {e}");
+                    crate::say::say(format_args!(
+                        "front {name}: the hand-off of a connection from {peer} failed: {e}"
+                    ));
                 }
             }
-            Err(e) => say!("front {name}: {e}"),
+            Err(e) => crate::say::say(format_args!("front {name}: {e}")),
         }
         return;
     }
     let ep = match shared.wake(&name).await {
         Ok(ep) => ep,
         Err(err) => {
-            say!("front {name}: a connection from {peer} could not wake it: {err}");
+            crate::say::say(format_args!(
+                "front {name}: a connection from {peer} could not wake it: {err}"
+            ));
             return;
         }
     };
@@ -398,7 +391,9 @@ async fn connection(
         match targets.and_then(|t| t.listener(&name, &listener)) {
             Some(b) => b,
             None => {
-                say!("front {name}: its {listener} listener has no backend");
+                crate::say::say(format_args!(
+                    "front {name}: its {listener} listener has no backend"
+                ));
                 return;
             }
         }
@@ -414,7 +409,7 @@ async fn splice(engine: &Engine, name: &str, mut conn: TcpStream, backend: &str)
     let mut upstream = match dialed {
         Ok(b) => b,
         Err(err) => {
-            say!("front {name}: {backend}: {err}");
+            crate::say::say(format_args!("front {name}: {backend}: {err}"));
             return;
         }
     };

@@ -20,15 +20,14 @@ pub(crate) fn ca_env(cfg: &doze_config::Config) -> BTreeMap<String, String> {
     for_home(Path::new(&cfg.home))
 }
 
-#[allow(clippy::print_stderr)] // the daemon's stderr is its log file
 fn for_home(home: &Path) -> BTreeMap<String, String> {
     let dir = doze_names::ca::ca_dir(home);
     let ca = match doze_names::ca::Ca::load_or_create(&dir) {
         Ok(ca) => ca,
         Err(e) => {
-            eprintln!(
-                "doze daemon: names: no certificate authority ({e}); the stack's processes will not trust https:// names"
-            );
+            crate::say::say(format_args!(
+                "names: no certificate authority ({e}); the stack's processes will not trust https:// names"
+            ));
             return BTreeMap::new();
         }
     };
@@ -36,9 +35,9 @@ fn for_home(home: &Path) -> BTreeMap<String, String> {
         Ok(bundle) => doze_config::stack::ca_env(&ca.root_path(), Some(&bundle)),
         Err(e) => {
             // Node still adds the root; the clients whose store a bundle replaces keep their own.
-            eprintln!(
-                "doze daemon: names: no trust bundle ({e}); SSL_CERT_FILE and REQUESTS_CA_BUNDLE left unset"
-            );
+            crate::say::say(format_args!(
+                "names: no trust bundle ({e}); SSL_CERT_FILE and REQUESTS_CA_BUNDLE left unset"
+            ));
             doze_config::stack::ca_env(&ca.root_path(), None)
         }
     }

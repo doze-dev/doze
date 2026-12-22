@@ -40,6 +40,7 @@ pub mod interrupt;
 pub mod launchd;
 pub mod local;
 pub mod local_async;
+pub mod log_line;
 pub mod meters;
 pub mod net;
 pub mod privilege;

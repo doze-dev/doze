@@ -45,7 +45,7 @@ pub fn main(args: &[String], build: &doze_control::Build) -> ExitCode {
     {
         Ok(rt) => rt,
         Err(e) => {
-            running::say(&format!("doze daemon: runtime: {e}"));
+            crate::say::say(format_args!("runtime: {e}"));
             return ExitCode::FAILURE;
         }
     };
@@ -61,7 +61,7 @@ pub fn main(args: &[String], build: &doze_control::Build) -> ExitCode {
     match ran {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            running::say(&format!("doze daemon: {e}"));
+            crate::say::say(format_args!("{e}"));
             ExitCode::FAILURE
         }
     }
@@ -216,7 +216,7 @@ fn bind_all(zone: &Zone, fronted: &[Fronted], run_dir: &Path) -> Result<Binds, S
 }
 
 fn eprintln_daemon(line: &str) {
-    running::say(&format!("doze daemon: {line}"));
+    crate::say::say(format_args!("{line}"));
 }
 
 /// Every app's own domains (`dev.acme.com`), for the routes record.
@@ -328,14 +328,14 @@ async fn run(config: &Path, build: &doze_control::Build) -> Result<(), String> {
         .serve()
         .map_err(|e| format!("serving {}: {e}", run.socket().display()))?;
     ctl::write_pid(&run).map_err(|e| format!("writing the pid file: {e}"))?;
-    running::say(&format!(
-        "doze daemon: serving {} on {}",
+    crate::say::say(format_args!(
+        "serving {} on {}",
         cfg.stack(),
         run.socket().display()
     ));
     let asked = stop.next().await;
-    running::say(&format!(
-        "doze daemon: stopping ({})",
+    crate::say::say(format_args!(
+        "stopping ({})",
         asked.map_or_else(|e| e.to_string(), |()| "asked to".into())
     ));
     serving.stop();
@@ -405,15 +405,15 @@ pub fn no_daemon_yet(config: &Path, version: &str) -> Result<(RunDir, std::fs::F
         Ok(()) => {
             // This daemon's alone now: what it starts with is recorded for `doze sync` (a failure only loses that).
             if let Err(e) = ctl::write_blocks(&run, &shape) {
-                running::say(&format!(
-                    "doze daemon: could not record the blocks it starts with: {e}"
+                crate::say::say(format_args!(
+                    "could not record the blocks it starts with: {e}"
                 ));
             }
             // And the module pins of doze.lock it starts with, so `doze up` sees a pin moved since.
             if let Err(e) = crate::started_pins::write(&run, &crate::started_pins::lock_of(config))
             {
-                running::say(&format!(
-                    "doze daemon: could not record the module pins it starts with: {e}"
+                crate::say::say(format_args!(
+                    "could not record the module pins it starts with: {e}"
                 ));
             }
             Ok((run, held))

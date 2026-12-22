@@ -64,9 +64,8 @@ async fn stop(socket: PathBuf, name: String) {
     })
     .await;
     if let Ok(Err(e)) = done {
-        #[allow(clippy::print_stderr)] // WHY: the daemon's log is its stderr
         {
-            eprintln!("doze daemon: {e}");
+            crate::say::say(format_args!("{e}"));
         }
     }
 }

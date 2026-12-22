@@ -2,6 +2,7 @@
 //! when it is asked to stop a second time, and the lines it says on the way.
 
 use crate::catalog::Catalog;
+use crate::say::say;
 use std::sync::Arc;
 
 /// Stops module processes nothing has called for a while: sleeps until the first could be due (the pool's idle limit
@@ -15,15 +16,6 @@ pub(super) async fn reap_modules(catalog: Arc<Catalog>) {
     }
 }
 
-/// A line in the daemon's log (its stderr): one write, and no panic when it fails (a full disk), where `eprintln!`
-/// would panic in the middle of a stop.
-pub(super) fn say(line: &str) {
-    use std::io::Write as _;
-    let _ = std::io::stderr()
-        .lock()
-        .write_all(format!("{line}\n").as_bytes());
-}
-
 /// Stops what a daemon of this stack that was killed left running, and says what it found. Each leftover is asked to
 /// stop and given its grace, so a database writes what it holds; the new daemon then starts each from its data, as
 /// after any stop. A leftover is never kept running: its output went to the dead daemon, and an app was reached on a
@@ -31,8 +23,8 @@ pub(super) fn say(line: &str) {
 pub(super) async fn stop_leftovers(engine: &doze_engine::Engine) {
     match engine.reconcile().await {
         Ok(swept) if swept.is_empty() => {}
-        Ok(swept) => say(&format!("doze daemon: {}", leftovers_said(&swept))),
-        Err(e) => say(&format!("doze daemon: {e}")),
+        Ok(swept) => say(format_args!("{}", leftovers_said(&swept))),
+        Err(e) => say(format_args!("{e}")),
     }
 }
 
@@ -62,7 +54,9 @@ pub(super) async fn shut_down(engine: &doze_engine::Engine, mut stop: doze_os::s
         () = &mut shutdown => return,
         _ = stop.next() => {}
     }
-    say("doze daemon: asked to stop again: stopping everything still running now");
+    say(format_args!(
+        "asked to stop again: stopping everything still running now"
+    ));
     engine.hurry();
     shutdown.await;
 }
@@ -118,8 +112,8 @@ const OPEN_FILES: u64 = 8192;
 pub(super) fn raise_open_files() {
     #[cfg(unix)]
     if let Err(e) = rlimit::increase_nofile_limit(OPEN_FILES) {
-        say(&format!(
-            "doze daemon: the limit on open files could not be raised: {e}"
+        say(format_args!(
+            "the limit on open files could not be raised: {e}"
         ));
     }
 }

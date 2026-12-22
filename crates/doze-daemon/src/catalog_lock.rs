@@ -25,7 +25,6 @@ pub fn lock_pins(path: &Path) -> Vec<doze_module_proto::msg::run::Pin> {
 
 /// Records engine pins a module reported in the lock at `path` (Go's `up` wrote them), so the next start resolves
 /// offline. A lock that cannot be read or written is said in the log and left alone: the start goes on.
-#[allow(clippy::print_stderr)] // the daemon's stderr is its log file
 pub fn record_pins(path: &Path, pins: &[doze_module_proto::msg::run::Pin]) {
     // One writer at a time: two instances starting at once would each read, change and save, one losing the other's
     // pins (and the save's temporary file is named by the pid, so the second rename found it gone).
@@ -35,7 +34,7 @@ pub fn record_pins(path: &Path, pins: &[doze_module_proto::msg::run::Pin]) {
         match doze_fetch::lock::Lock::load(path) {
             Ok(l) => l,
             Err(e) => {
-                eprintln!("doze daemon: {} not updated: {e}", path.display());
+                crate::say::say(format_args!("{} not updated: {e}", path.display()));
                 return;
             }
         }
@@ -51,6 +50,6 @@ pub fn record_pins(path: &Path, pins: &[doze_module_proto::msg::run::Pin]) {
         lock.record_engine(&p.engine, &p.spec, pin);
     }
     if let Err(e) = lock.save(path, None) {
-        eprintln!("doze daemon: {} not updated: {e}", path.display());
+        crate::say::say(format_args!("{} not updated: {e}", path.display()));
     }
 }
