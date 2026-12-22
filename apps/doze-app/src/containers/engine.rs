@@ -1,6 +1,6 @@
 //! Storyboard app-09: the engine's own figures. Its state and last wake; Memory; Staying warm (how long the VM
 //! stays up after its last container stops, pressed to change); Disk; Docker (what `doze containers doctor` says of it, and
-//! the two ways to point docker here); its version, and the checks and its log through the commands' library.
+//! the two ways to point docker here); the settings a person changes (`settings`: Limits and Network); its version, and the checks and its log through the commands' library.
 
 use doze_containers_view::machine::WARM_CHOICES;
 use doze_desk::containers::sheets;
@@ -8,7 +8,7 @@ use doze_desk::containers::tools::Tool;
 use doze_desk::containers::{Ask, EnginePage};
 use gpui::{AnyElement, Context, IntoElement, div, prelude::*, px};
 
-use super::{ContainersEvent, ContainersView, parts};
+use super::{ContainersEvent, ContainersView, parts, settings};
 use crate::instance::ui::{button, card, heading, pill};
 use crate::kit::{dot_tone, flip_copied, mono, s, says_copied};
 use crate::theme::{Tokens, ty};
@@ -247,6 +247,21 @@ fn tools(
     out
 }
 
+impl ContainersView {
+    /// The engine's own verb, as the page's head words it (`EnginePage::verb`): Sleep now asks first while
+    /// containers run, and Wake wakes.
+    pub(super) fn engine_verb(&mut self, word: &str, cx: &mut Context<Self>) {
+        match word {
+            "Sleep now…" => match sheets::sleep_engine(&self.state) {
+                Some(d) => cx.emit(ContainersEvent::Ask(Box::new(d))),
+                None => self.ask(Ask::SleepEngine, "", false, cx),
+            },
+            "Sleep now" => self.ask(Ask::SleepEngine, "", false, cx),
+            _ => self.ask(Ask::WakeEngine, "", false, cx),
+        }
+    }
+}
+
 /// The page; nothing but a line when no engine has answered.
 pub(super) fn page(
     t: &Tokens,
@@ -270,14 +285,7 @@ pub(super) fn page(
     if let Some(word) = p.verb {
         right.push(
             button(t, "ct-engine-verb", word, "", false)
-                .on_click(cx.listener(move |v, _, _, cx| match word {
-                    "Sleep now…" => match sheets::sleep_engine(&v.state) {
-                        Some(d) => cx.emit(ContainersEvent::Ask(Box::new(d))),
-                        None => v.ask(Ask::SleepEngine, "", false, cx),
-                    },
-                    "Sleep now" => v.ask(Ask::SleepEngine, "", false, cx),
-                    _ => v.ask(Ask::WakeEngine, "", false, cx),
-                }))
+                .on_click(cx.listener(move |v, _, _, cx| v.engine_verb(word, cx)))
                 .into_any_element(),
         );
     }
@@ -313,6 +321,7 @@ pub(super) fn page(
         .gap(px(14.))
         .child(head)
         .child(row(memory(t, p), warm(t, p, cx)))
+        .children(settings::laid(settings::cards(t, p, cx), row))
         .child(row(disk(t, p), docker(t, v, cx)))
         .children(tools(t, v, p, cx))
 }

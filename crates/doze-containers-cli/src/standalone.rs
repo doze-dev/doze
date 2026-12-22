@@ -71,7 +71,7 @@ fn clap_error(io: &mut Io<'_>, e: &clap::Error, typed: &str) -> u8 {
     let first = paragraphs.next().unwrap_or_default();
     let mut d = Problem::new(
         codes::USAGE,
-        first.strip_prefix("error: ").unwrap_or(&first).trim(),
+        doze_containers_view::usage_said(first.strip_prefix("error: ").unwrap_or(&first).trim()),
     );
     for p in paragraphs {
         if let Some(tip) = p.strip_prefix("tip: ") {
@@ -175,7 +175,7 @@ mod tests {
         let (code, out, err) = dzc(&["status", "--wat"]);
         assert_eq!((code, out.as_str()), (2, ""));
         assert!(
-            err.starts_with("error[DZ0101]: unexpected argument '--wat' found"),
+            err.starts_with("error[DZ0101]: `--wat` is not something this command takes"),
             "{err}"
         );
         assert!(err.ends_with("  fix: dzc status --help\n"), "{err}");

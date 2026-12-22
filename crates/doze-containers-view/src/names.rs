@@ -45,6 +45,59 @@ pub fn asked_to_copy(url: &str) -> String {
     format!("asked the terminal to copy {url}")
 }
 
+/// One address in the listing of every name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Listed {
+    /// What is typed or opened: `http://web.containers.doze`, `db.containers.doze:5432`.
+    pub address: String,
+    /// A browser opens it.
+    pub web: bool,
+    /// The container's name.
+    pub container: String,
+    /// Its state in a word (`running`, `asleep`), and whether that is good, quiet or bad.
+    pub state: (&'static str, crate::text::Mark),
+    /// What a connection does when it is not awake: `wakes it`; empty while it runs.
+    pub on_connect: &'static str,
+}
+
+/// Every address the containers answer at, a container's first address first, in the order the list shows them.
+/// A stopped container has none: nothing answers until it is started. `fronted`: a doze program holds the front
+/// door here.
+#[must_use]
+pub fn listing(all: &[ContainerView], fronted: bool) -> Vec<Listed> {
+    use doze_containers_proto::control::ContainerPhase;
+    all.iter()
+        .filter(|c| !matches!(c.phase, ContainerPhase::Created | ContainerPhase::Exited))
+        .filter_map(|c| crate::address::of(c, fronted).map(|a| (c, a)))
+        .flat_map(|(c, a)| {
+            let asleep = matches!(c.phase, ContainerPhase::Asleep | ContainerPhase::Dozing);
+            let state = (
+                crate::container::state_word(c.phase),
+                crate::container::mark(c),
+            );
+            let first = Listed {
+                address: a.copy.clone(),
+                web: a.web,
+                container: c.name.clone(),
+                state,
+                on_connect: if asleep { "a connection wakes it" } else { "" },
+            };
+            let rest = a.more.into_iter().map({
+                let first = first.clone();
+                move |address| Listed {
+                    address,
+                    web: false,
+                    ..first.clone()
+                }
+            });
+            std::iter::once(first).chain(rest).collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+/// Said under an empty listing.
+pub const NONE_LISTED: &str = "No container answers at a name: none is running or asleep.";
+
 /// The names a label asked for that it does not have, each with why: `api.shop.doze: a label may name only …`.
 #[must_use]
 pub fn refused(c: &ContainerView) -> Vec<String> {

@@ -219,6 +219,19 @@ fn out_of_memory(c: &ContainerView, lines: &[&str]) -> Why {
     w
 }
 
+/// Said in place of where the lines are from, until a surface has read the log: nothing is said of a log that
+/// has not been looked at.
+pub const READING: &str = "reading its log…";
+
+/// `w` as it is said before the container's log has been read: a cause the log would show is not guessed at.
+#[must_use]
+pub fn before_the_log(mut w: Why) -> Why {
+    if w.cause == Cause::Unknown && w.quote.is_empty() {
+        w.from = READING;
+    }
+    w
+}
+
 fn unknown(c: &ContainerView, lines: &[&str], keeps: bool) -> Why {
     let (quote, errors) = why_read::last_lines(lines);
     let from = match (quote.is_empty(), errors) {

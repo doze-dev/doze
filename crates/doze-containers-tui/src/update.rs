@@ -23,6 +23,9 @@ pub fn update(mut m: Model, msg: Msg, now_ms: u64) -> (Model, Vec<Cmd>) {
     m.now_ms = now_ms;
     let mut cmds = Vec::new();
     match msg {
+        Msg::Key(key) if matches!(m.link, Link::Down(_)) => {
+            on_key_while_down(&mut m, key, &mut cmds)
+        }
         Msg::Key(key) => on_key(&mut m, key, &mut cmds),
         // Only ever text: pasted anywhere else it would run as keys.
         Msg::Pasted(text) if typing_text(&m) => {
@@ -32,14 +35,7 @@ pub fn update(mut m: Model, msg: Msg, now_ms: u64) -> (Model, Vec<Cmd>) {
         }
         Msg::Pasted(_) | Msg::Resize => {}
         Msg::Tick => on_tick(&mut m, &mut cmds),
-        Msg::Snapshot(s) => {
-            m.link = Link::Up;
-            m.stats.clear();
-            m.known.load(*s, now_ms);
-            settled(&mut m, false);
-            keep_shelf_row(&mut m);
-        }
-        Msg::Resumed => m.link = Link::Up,
+        Msg::Snapshot(_) | Msg::Resumed | Msg::Lost(_) => on_link(&mut m, msg),
         Msg::Status(engine) => set_engine(&mut m, engine),
         Msg::Event(event) => on_event(&mut m, event, &mut cmds),
         Msg::Stats(sample) => {
@@ -52,12 +48,20 @@ pub fn update(mut m: Model, msg: Msg, now_ms: u64) -> (Model, Vec<Cmd>) {
                 logs.add(lines);
             }
         }
-        Msg::WhyLines { id, lines } => m.why = Some((id, lines)),
+        // Lines read for a container the person has since moved off answer nothing on screen: kept, they would
+        // stand in for the selected one's, which would then read as having written nothing.
+        Msg::WhyLines { id, lines } => {
+            let shown = m.detailed().or(m.selected()).map(|c| c.id.as_str());
+            if shown == Some(id.as_str()) {
+                m.why = Some((id, lines));
+            }
+        }
         Msg::LogEnded { id } => {
             if let Some(logs) = m.logs.as_mut().filter(|l| l.id == id) {
                 logs.open = false;
             }
         }
+        Msg::Settings(view) => m.prefs.view = Some(view),
         Msg::Said(what) => match &mut m.logs {
             Some(logs) => logs.said = Some(what),
             None => {
@@ -74,16 +78,12 @@ pub fn update(mut m: Model, msg: Msg, now_ms: u64) -> (Model, Vec<Cmd>) {
             m.refused = Some((why, now_ms));
             drop_the_headers_own(&mut m);
         }
-        Msg::Lost(why) => {
-            m.stopping.clear();
-            m.link = Link::Down(why);
-            m.stats.clear();
-        }
     }
     keep_selection(&mut m);
     keep_shelf_row(&mut m);
     history::noted(&mut m);
     logs::beside(&mut m, &mut cmds);
+    crate::prefs::beside(&mut m, &mut cmds);
     (m, cmds)
 }
 
@@ -138,8 +138,68 @@ fn drop_the_headers_own(m: &mut Model) {
     }
 }
 
+/// The engine answers again, or no longer does.
+fn on_link(m: &mut Model, msg: Msg) {
+    match msg {
+        Msg::Snapshot(s) => {
+            m.link = Link::Up;
+            m.retried = (0, 0);
+            m.stats.clear();
+            let now = m.now_ms;
+            m.known.load(*s, now);
+            settled(m, false);
+            keep_shelf_row(m);
+        }
+        Msg::Resumed => {
+            m.link = Link::Up;
+            m.retried = (0, 0);
+        }
+        Msg::Lost(why) => {
+            m.stopping.clear();
+            if m.link == Link::Up {
+                m.retried = (0, m.now_ms);
+            }
+            m.link = Link::Down(why);
+            m.stats.clear();
+        }
+        _ => {}
+    }
+}
+
+/// How long the view waits before it tries the engine again by itself, after `tries` tries: one second, then
+/// twice as long each time, at most fifteen.
+fn retry_after_ms(tries: u32) -> u64 {
+    (1000_u64 << tries.min(4)).min(15_000)
+}
+
+/// A key while nothing answers. One that changed nothing and asked for nothing is answered with why: no key is
+/// ever met with silence.
+fn on_key_while_down(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
+    // On every screen, not only the list.
+    if key == Key::Char('r') && !typing_text(m) && !m.sheet && m.ask.is_none() {
+        m.retried.1 = m.now_ms;
+        cmds.push(Cmd::Reconnect(m.next));
+        return;
+    }
+    let before = m.clone();
+    on_key(m, key, cmds);
+    let moves = matches!(
+        key,
+        Key::Up | Key::Down | Key::Home | Key::End | Key::PageUp | Key::PageDown | Key::Esc
+    ) || matches!(key, Key::Char('j' | 'k' | 'g' | 'G'));
+    if *m == before && cmds.is_empty() && !moves {
+        m.said = None;
+        m.refused = Some((top::WHILE_DOWN.to_owned(), m.now_ms));
+    }
+}
+
 fn on_tick(m: &mut Model, cmds: &mut Vec<Cmd>) {
     let now = m.now_ms;
+    let (tries, last) = m.retried;
+    if matches!(m.link, Link::Down(_)) && now.saturating_sub(last) >= retry_after_ms(tries) {
+        m.retried = (tries.saturating_add(1), now);
+        cmds.push(Cmd::Reconnect(m.next));
+    }
     if m.woke
         .as_ref()
         .is_some_and(|w| now.saturating_sub(w.wake.at_ms) >= top::WOKE_SHOWN_MS)
@@ -210,6 +270,13 @@ fn on_event(m: &mut Model, event: Event, cmds: &mut Vec<Cmd>) {
             if matches!(c.phase, ContainerPhase::Exited | ContainerPhase::Created) {
                 m.stopping.retain(|id| *id != c.id);
             }
+            // "restarting web" is true until it runs again: then it has restarted, and the line says so.
+            let restarting = format!("restarting {}", c.name);
+            if c.phase == ContainerPhase::Running
+                && m.said.as_ref().is_some_and(|(said, _)| *said == restarting)
+            {
+                m.said = Some((format!("{} restarted", c.name), m.now_ms));
+            }
             follow_again(m, c, cmds);
         }
         EventKind::ContainerRemoved { id } => {
@@ -262,6 +329,7 @@ fn typing_text(m: &Model) -> bool {
     in_logs
         || question
         || m.go_to.is_some()
+        || m.prefs.edit.is_some()
         || m.palette.is_some()
         || m.filter.typing
         || m.shelf.filter.typing
@@ -362,6 +430,10 @@ pub(crate) fn on_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
     }
     if m.ask.is_some() {
         screens::on_ask(m, key, cmds);
+        return;
+    }
+    if m.prefs.edit.is_some() {
+        crate::prefs::on_edit(m, key, cmds);
         return;
     }
     // Over any view, where the window can show it.

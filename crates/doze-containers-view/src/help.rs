@@ -3,7 +3,7 @@
 
 use crate::invocation::Invocation;
 
-const CONTAINERS: [(&str, &str); 6] = [
+const CONTAINERS: [(&str, &str); 7] = [
     (
         "run IMAGE [CMD]",
         "a new container (-d, -it, --rm, -p, -e, -v, --name)",
@@ -22,14 +22,22 @@ const CONTAINERS: [(&str, &str); 6] = [
         "remove one (-f if it runs), or see it as JSON",
     ),
     ("pull · images", "fetch an image, and what is here"),
+    (
+        "open NAME · names",
+        "one in the browser, and every address they answer at",
+    ),
 ];
 
-const ENGINE: [(&str, &str); 8] = [
+const ENGINE: [(&str, &str); 9] = [
     (
         "engine start|stop|logs",
         "the engine itself (and engine status)",
     ),
     ("status [-w]", "engine, last wake, disk, docker"),
+    (
+        "settings [NAME VALUE]",
+        "memory, cpus, warm, proxy, mirrors, insecure, addresses",
+    ),
     (
         "wake · sleep",
         "the engine (sleep with no name; it asks while containers run)",
@@ -109,9 +117,11 @@ mod tests {
   sleep NAME                 asleep now: a connection wakes it (a stopped one stays off)
   rm · inspect               remove one (-f if it runs), or see it as JSON
   pull · images              fetch an image, and what is here
+  open NAME · names          one in the browser, and every address they answer at
 
   engine start|stop|logs     the engine itself (and engine status)
   status [-w]                engine, last wake, disk, docker
+  settings [NAME VALUE]      memory, cpus, warm, proxy, mirrors, insecure, addresses
   wake · sleep               the engine (sleep with no name; it asks while containers run)
   doctor [--quick]           checks, with the fix for each; --docker: what works with docker
   disk · clean [--dry-run]   what the disk holds, and reclaiming it

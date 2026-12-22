@@ -78,6 +78,10 @@ pub enum ContainersCmd {
     Engine(EngineCmd),
     /// The engine: its state, the last wake, its disk, the Docker socket (never wakes it)
     Status(Watch),
+    /// The engine's settings, said or changed: memory, cpus, warm, proxy, mirrors, insecure, addresses
+    Settings(SettingsArgs),
+    /// Every .doze name the containers answer at, and what each opens
+    Names,
     /// Put containers to sleep now: each wakes on its next connection (a stopped one stays off). With none, the
     /// engine's VM sleeps, keeping the daemon (asks while containers are awake, unless --force)
     Sleep(SleepArgs),
@@ -128,6 +132,8 @@ impl ContainersCmd {
             ContainersCmd::Inspect(_) => "inspect",
             ContainersCmd::Engine(e) => e.name(),
             ContainersCmd::Status(_) => "status",
+            ContainersCmd::Settings(_) => "settings",
+            ContainersCmd::Names => "names",
             ContainersCmd::Sleep(_) => "sleep",
             ContainersCmd::Wake => "wake",
             ContainersCmd::Doctor(_) => "doctor",
@@ -182,6 +188,62 @@ pub struct Watch {
 pub struct WarmTime {
     /// The new window; without one, the window in force is said
     pub time: Option<String>,
+}
+
+#[derive(Debug, Args)]
+pub struct SettingsArgs {
+    /// The setting to change; without one, every setting is said
+    #[command(subcommand)]
+    pub what: Option<Setting>,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum Setting {
+    /// The most memory all containers together may use: 8g, 6144m, or auto (sized for this machine). Takes hold
+    /// when the VM next wakes
+    Memory {
+        /// The ceiling
+        size: String,
+    },
+    /// The most CPUs the containers may use: a number, or all. Takes hold when the VM next wakes
+    Cpus {
+        /// How many
+        count: String,
+    },
+    /// How long the VM stays up after its last container stops: 5m, 30m, 1h, off, always
+    Warm(WarmTime),
+    /// The proxy that pulls and pushes go through: a URL, system (what this machine is set to) or off
+    Proxy(ProxyArgs),
+    /// Mirrors of Docker Hub, tried in order before it: the whole list, or none
+    Mirrors {
+        #[arg(required = true, help = "Each as a URL (https://mirror.example.com)")]
+        urls: Vec<String>,
+    },
+    /// Registries reached without a certificate that checks out, or over plain http: the whole list, or none
+    Insecure {
+        #[arg(required = true, help = "Each as host[:port]")]
+        hosts: Vec<String>,
+    },
+    /// The private range new networks take their addresses from: a CIDR (10.210.0.0/16), or default
+    Addresses {
+        /// The range
+        range: String,
+    },
+}
+
+#[derive(Debug, Clone, Args)]
+pub struct ProxyArgs {
+    #[arg(help = "A URL (http://proxy.example.com:3128), system, or off")]
+    pub proxy: Option<String>,
+    /// A different proxy for https
+    #[arg(long, value_name = "URL")]
+    pub https: Option<String>,
+    /// Hosts, domains (.example.com) and ranges reached directly, with commas; none empties the list
+    #[arg(long, value_name = "LIST")]
+    pub bypass: Option<String>,
+    /// Give new containers the proxy as HTTP_PROXY, HTTPS_PROXY and NO_PROXY
+    #[arg(long, value_name = "yes|no", value_parser = clap::builder::BoolishValueParser::new())]
+    pub containers: Option<bool>,
 }
 
 #[derive(Debug, Args)]

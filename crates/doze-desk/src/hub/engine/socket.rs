@@ -180,7 +180,7 @@ fn meter(weak: &Weak<Shared>, socket: &Path) {
 }
 
 /// Tells the hub's loop that the engine's state changed.
-fn tell(shared: &Shared) {
+pub(super) fn tell(shared: &Shared) {
     let _ = shared.input.try_send(Input::Changed(Changed {
         key: None,
         parts: Parts::ENGINE,

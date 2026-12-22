@@ -41,6 +41,9 @@ pub(crate) fn stage(root: &mut Root, window: &mut Window, cx: &mut Context<Root>
         Some(w) if w.starts_with("remove-volume=") || w.starts_with("remove=") => {
             containers(root, w, window, cx)
         }
+        Some(w) if w.starts_with("setting=") => {
+            setting(root, w.trim_start_matches("setting="), window, cx)
+        }
         Some(w) if w.starts_with("status=") => status(root, w.trim_start_matches("status="), cx),
         Some(w) if w.contains('=') && group(root, w, cx) => {}
         Some("first-run") => root.first_run_shot(cx),
@@ -167,6 +170,32 @@ fn status(root: &mut Root, word: &str, cx: &mut Context<Root>) {
         c.arranged.0 = chosen;
         c.refresh(cx);
         cx.notify();
+    });
+}
+
+/// The Engine page's sheet for one setting: `setting=Mirrors` opens it holding what is kept,
+/// `setting=Proxy:mode=Manual;http=http://proxy:3128` fills fields by id, and a `!` at the end presses Save.
+fn setting(root: &mut Root, what: &str, window: &mut Window, cx: &mut Context<Root>) {
+    let (what, save) = match what.strip_suffix('!') {
+        Some(w) => (w, true),
+        None => (what, false),
+    };
+    let (label, fill) = what.split_once(':').unwrap_or((what, ""));
+    let Some(label) = doze_containers_view::settings_form::TYPED
+        .into_iter()
+        .find(|l| l.eq_ignore_ascii_case(label))
+    else {
+        return;
+    };
+    root.engine_setting(label, window, cx);
+    let Some(f) = root.form() else { return };
+    f.update(cx, |f, cx| {
+        for (id, text) in fill.split(';').filter_map(|p| p.split_once('=')) {
+            f.type_in(id, text, window, cx);
+        }
+        if save {
+            f.submit(cx);
+        }
     });
 }
 

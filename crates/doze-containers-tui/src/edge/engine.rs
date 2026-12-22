@@ -26,6 +26,7 @@ pub(super) struct Reach {
     /// The engine's own log.
     log: PathBuf,
     version: String,
+    inv: doze_containers_view::Invocation,
     stacks: Stacks,
     pub(super) tx: Sender<Msg>,
     /// Which connection the streams belong to: a reconnect moves it on, and the old streams' threads end.
@@ -145,6 +146,8 @@ fn work(reach: &Reach, asked: &mpsc::Receiver<Cmd>) {
             | Cmd::Stop(_)
             | Cmd::Sleep(_)
             | Cmd::KeepWarm(_)
+            | Cmd::ReadSettings
+            | Cmd::Configure(_)
             | Cmd::Restart { .. }
             | Cmd::TurnOff { .. }
             | Cmd::TurnOn { .. }
@@ -276,6 +279,10 @@ impl Reach {
             self.restart(id);
             return;
         }
+        if matches!(cmd, Cmd::ReadSettings | Cmd::Configure(_)) {
+            self.settings(cmd);
+            return;
+        }
         let op = match cmd {
             Cmd::WakeEngine => Op::EngineWake,
             Cmd::Start(id) => Op::ContainerStart {
@@ -313,6 +320,34 @@ impl Reach {
     }
 }
 
+impl Reach {
+    /// Reads or changes the engine's settings, and hands the model what it then holds. An engine from before
+    /// they existed refuses the read as a request it does not know: said with how to get one that has them.
+    fn settings(&self, cmd: &Cmd) {
+        let op = match cmd {
+            Cmd::Configure(change) => Op::EngineConfigure(change.clone()),
+            _ => Op::EngineSettings,
+        };
+        let read = matches!(op, Op::EngineSettings);
+        let answer = self.connect().and_then(|mut c| {
+            c.call(op).map_err(|f| {
+                if read && f.code == doze_containers_client::ErrorCode::Invalid {
+                    let (what, fix) = doze_containers_view::settings::too_old(&self.inv);
+                    format!("{what}: {fix}")
+                } else {
+                    f.message
+                }
+            })
+        });
+        let msg = match answer {
+            Ok(Answer::Settings(view)) => Msg::Settings(view),
+            Ok(_) => return,
+            Err(why) => Msg::Refused(why),
+        };
+        let _ = self.tx.send(msg);
+    }
+}
+
 /// The engine, as the loop reaches it.
 #[derive(Debug)]
 pub(super) struct Engine {
@@ -327,6 +362,7 @@ impl Engine {
             socket: o.socket.clone(),
             log: o.log.clone(),
             version: o.version.clone(),
+            inv: o.inv,
             stacks: o.stacks.clone(),
             tx,
             round: Arc::new(AtomicU64::new(0)),

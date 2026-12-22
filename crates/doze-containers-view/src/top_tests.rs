@@ -48,7 +48,8 @@ fn world() -> Vec<ContainerView> {
     }];
     let mut tmp = container("build-tmp", ContainerPhase::Exited);
     tmp.exit_code = Some(1);
-    tmp.started_ms = Some(NOW - 3 * 3_600_000);
+    tmp.started_ms = Some(NOW - 4 * 3_600_000);
+    tmp.finished_ms = Some(NOW - 3 * 3_600_000);
     let mut kare = publish(container("happy_kare", ContainerPhase::Running), 8080, 80);
     kare.started_ms = Some(NOW - 120_000);
     vec![kare, tmp, db(), web]
@@ -323,7 +324,10 @@ fn the_header_and_the_counts_follow_the_engine() {
         first.plain(),
         " dzc   ! not answering · the engine's socket is gone"
     );
-    assert_eq!(second.plain(), " start it: dzc wake · or check: dzc doctor");
+    assert_eq!(
+        second.plain(),
+        " trying again by itself · r tries now · start it: dzc wake · check: dzc doctor"
+    );
 }
 
 /// Board tui-02: the legend offers only what can be done now, and waking in words.
@@ -347,6 +351,7 @@ fn the_legend_shows_only_what_is_possible() {
             "d details",
             "x stop",
             "R restart",
+            "c copy address",
             "/ filter",
             ": go to",
             "? keys",

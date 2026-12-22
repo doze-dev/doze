@@ -13,6 +13,7 @@ pub use crate::control_meters::{
     ContainerStatsView, DiskReclaimView, ImageGone, StatsView, VolumeGone,
 };
 pub use crate::control_owner::Owner;
+pub use crate::control_settings::{Configure, Overlap, Proxy, ProxyMode, SettingsView};
 pub use crate::control_views::{
     ContainerPhase, ContainerView, DiskView, EngineView, ImageView, NameView, NeedsYouView,
     ReclaimView, VmPhase, VolumeView, WakeView,
@@ -68,6 +69,16 @@ pub enum Op {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         secs: Option<u64>,
     },
+    /// Every setting a person changes, as kept and as in force. Answers [`SettingsView`]. Never wakes anything.
+    /// An engine without it refuses the request as one it does not know (`invalid`).
+    #[serde(rename = "engine.settings")]
+    EngineSettings,
+    /// Changes settings and keeps them across restarts of the engine: only the fields that are there. Refused
+    /// whole with `invalid`, saying which and why, when one cannot be (a ceiling over the machine's memory, a range
+    /// that is not private). Answers the new [`SettingsView`]. Never wakes anything, and stops nothing: a new size
+    /// waits for the VM's next start.
+    #[serde(rename = "engine.configure")]
+    EngineConfigure(Box<Configure>),
     /// What each running container uses, pushed: [`EventKind::Stats`] every `interval_ms` while the VM is awake,
     /// nothing while it sleeps. Never wakes anything, and is not a use: it keeps neither the VM nor the daemon
     /// up (a daemon that exits idle ends the stream with its connection).
@@ -392,6 +403,8 @@ pub enum Answer {
     Files(DirListing),
     /// Part of a file of a container (`container.read`).
     Chunk(FileChunk),
+    /// The engine's settings (`engine.settings`, `engine.configure`).
+    Settings(Box<SettingsView>),
 }
 
 #[allow(clippy::trivially_copy_pass_by_ref)] // WHY: serde's skip_serializing_if passes a reference

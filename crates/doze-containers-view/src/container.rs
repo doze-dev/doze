@@ -179,12 +179,15 @@ impl Memory {
     }
 }
 
-/// How long it has been in its state: asleep since it slept, created since it was made, otherwise since it started.
+/// How long it has been in its state: asleep since it slept, created since it was made, stopped since its process
+/// ended (`-` from an engine that does not say when: since it started would be another figure), otherwise since it
+/// started.
 #[must_use]
 pub fn age(c: &ContainerView, now_ms: u64) -> String {
     let at = match c.phase {
         ContainerPhase::Asleep => c.slept_at_ms.or(c.started_ms),
         ContainerPhase::Created => Some(c.created_ms),
+        ContainerPhase::Exited => c.finished_ms,
         _ => c.started_ms,
     };
     at.map_or_else(|| "-".into(), |t| span(now_ms.saturating_sub(t)))

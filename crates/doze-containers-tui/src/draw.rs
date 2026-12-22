@@ -252,8 +252,9 @@ fn second(m: &Model, groups: &[Group], pen: &mut Pen<'_>) {
         return;
     }
     let l = match (&m.link, &m.refused) {
-        (Link::Down(why), _) => top::not_answering(why, &m.inv).1,
-        (Link::Up, Some((why, _))) => Line::of(" ").span(Tone::Bad, why.clone()),
+        // What a key was just told stands for its few seconds, then what to do comes back.
+        (_, Some((why, _))) => Line::of(" ").span(Tone::Bad, why.clone()),
+        (Link::Down(why), None) => top::not_answering(why, &m.inv).1,
         (Link::Up, None) => match &m.said {
             Some((what, _)) => Line::of(" ").good(what.clone()),
             None => summary(m, usize::from(pen.area.width)),
@@ -331,6 +332,28 @@ fn row(r: &TopRow, shape: &Shape) -> Line {
     l
 }
 
+/// Asleep and waking in their own colours, on the mark and the state word: the colours they have in the panes of
+/// the home screen, so a state is one colour wherever it is listed.
+fn rest_tint(m: &Model, r: &TopRow, shape: &Shape, y: u16, pen: &mut Pen<'_>) {
+    let phase = m.containers.iter().find(|c| c.id == r.id).map(|c| c.phase);
+    let ink = match phase {
+        Some(ContainerPhase::Asleep | ContainerPhase::Dozing) => crate::paint::Ink::Asleep,
+        Some(ContainerPhase::Waking) => crate::paint::Ink::Waking,
+        _ => return,
+    };
+    let style = pen.paint.ink(ink);
+    pen.tint(Rect::new(3, y, 1, 1), style);
+    let mut x = top::MARGIN;
+    for (column, width) in &shape.columns {
+        if *column == Column::State {
+            let at = u16::try_from(x).unwrap_or(u16::MAX);
+            let wide = u16::try_from(r.row.state.chars().count()).unwrap_or(0);
+            pen.tint(Rect::new(at, y, wide, 1), style);
+        }
+        x += width;
+    }
+}
+
 /// What stands on one row of the table.
 enum Entry<'a> {
     Heading(&'a str),
@@ -385,7 +408,10 @@ fn table(m: &Model, groups: &[Group], pen: &mut Pen<'_>) {
             Entry::Row(r) if Some(&r.id) == m.selected.as_ref() => {
                 pen.put_selected(y, &row(r, &shape));
             }
-            Entry::Row(r) => pen.put(y, &row(r, &shape)),
+            Entry::Row(r) => {
+                pen.put(y, &row(r, &shape));
+                rest_tint(m, r, &shape, y, pen);
+            }
         }
     }
     let rows = |e: &[Entry<'_>]| e.iter().filter(|e| matches!(e, Entry::Row(_))).count();
@@ -536,6 +562,13 @@ pub fn view(m: &Model, frame: &mut Frame<'_>) {
         return;
     }
     main_view(m, &mut pen);
+    if matches!(m.link, Link::Down(_)) && area.height > 3 {
+        // What is on screen is as the engine last said it, and may no longer be so: it is drawn quietly, under
+        // the header that says nothing answers.
+        let stale = Rect::new(0, 2, area.width, area.height - 3);
+        let quiet = pen.paint.ink(Ink::Muted).add_modifier(Modifier::DIM);
+        pen.tint(stale, quiet);
+    }
     whole_refusal(m, &mut pen);
     if let Some(open) = &m.palette {
         crate::draw_palette::draw(m, open, &mut pen);

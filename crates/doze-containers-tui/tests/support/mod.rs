@@ -81,7 +81,7 @@ pub(crate) fn tmp(ago_ms: u64) -> ContainerView {
         "build-tmp",
         "exited",
         &[],
-        json!({"exit_code": 1, "started_ms": NOW - ago_ms}),
+        json!({"exit_code": 1, "started_ms": NOW - ago_ms - 60_000, "finished_ms": NOW - ago_ms}),
     )
 }
 
@@ -280,7 +280,48 @@ impl Run {
 
     /// Holds the screen to `expected` (its rows, without the blanks at their ends), through ratatui's own
     /// comparison of buffers.
+    ///
+    /// `DOZE_BLESS=1` rewrites a differing screen in the test's own file instead, where its text stands there as
+    /// it is given (no escapes): look at the diff before keeping it.
+    #[track_caller]
     pub(crate) fn assert_screen(&self, width: u16, expected: &str) {
+        if std::env::var_os("DOZE_BLESS").is_some() && self.bless(width, expected) {
+            return;
+        }
+        self.held_screen(width, expected);
+    }
+
+    /// Writes the screen as drawn over `expected` in the calling test's file. Whether it could.
+    #[track_caller]
+    fn bless(&self, width: u16, expected: &str) -> bool {
+        let wanted = expected.strip_prefix('\n').unwrap_or(expected);
+        let height = u16::try_from(wanted.lines().count()).unwrap();
+        let drawn = self.text(width, height);
+        let drawn: Vec<&str> = drawn.lines().map(str::trim_end).collect();
+        let drawn = drawn.join("\n");
+        if drawn
+            == wanted
+                .lines()
+                .map(str::trim_end)
+                .collect::<Vec<_>>()
+                .join("\n")
+        {
+            return true;
+        }
+        // The caller's path is from the workspace's root; tests run in the crate's folder.
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let file = root.join(std::panic::Location::caller().file());
+        let Ok(source) = std::fs::read_to_string(&file) else {
+            return false;
+        };
+        if source.matches(wanted).count() != 1 {
+            return false;
+        }
+        std::fs::write(&file, source.replacen(wanted, &drawn, 1)).is_ok()
+    }
+
+    #[track_caller]
+    fn held_screen(&self, width: u16, expected: &str) {
         let rows: Vec<&str> = expected
             .strip_prefix('\n')
             .unwrap_or(expected)

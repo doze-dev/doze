@@ -1,0 +1,11 @@
+{
+  "error": {
+    "code": "usage",
+    "exit": 2,
+    "fix": "doze containers settings memory 8g   (or 6144m, auto)",
+    "id": "DZ0101",
+    "message": "`8` is not a size of memory"
+  },
+  "kind": "Error",
+  "schema": "doze/v2"
+}

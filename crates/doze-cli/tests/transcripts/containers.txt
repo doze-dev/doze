@@ -34,7 +34,7 @@ $ doze cs -a
 exit 0
 stdout:
 |       NAME            STATE        IMAGE            ADDRESS          MEM       IN STATE   PART OF
-|   ✗   cron            exited (1)   alpine:3.20      -                -         3h         -
+|   ✗   cron            exited (1)   alpine:3.20      -                -         -          -
 |   ·   pg              asleep       postgres:17      localhost:5432   [64 MB]   2h5m       -
 |   ●   shop-web-1      awake        node:22-alpine   -                118 MB    41m        shop · stack
 |   ●   shop-worker-1   awake        node:22-alpine   -                45 MB     41m        shop · stack
@@ -43,7 +43,7 @@ stderr:
 tty exit 0
 tty stdout:
 |       ⟨1mNAME⟨0m            ⟨1mSTATE⟨0m        ⟨1mIMAGE⟨0m            ⟨1mADDRESS⟨0m          ⟨1mMEM⟨0m       ⟨1mIN STATE⟨0m   ⟨1mPART OF⟨0m
-|   ⟨1;38;5;203m✗⟨0m   cron            ⟨1;38;5;203mexited (1)⟨0m   alpine:3.20      -                -         3h         -
+|   ⟨1;38;5;203m✗⟨0m   cron            ⟨1;38;5;203mexited (1)⟨0m   alpine:3.20      -                -         -          -
 |   ⟨38;5;245m·⟨0m   pg              ⟨38;5;245masleep⟨0m       postgres:17      localhost:5432   ⟨38;5;245m[64 MB]⟨0m   2h5m       -
 |   ⟨38;5;35m●⟨0m   shop-web-1      ⟨38;5;35mawake⟨0m        node:22-alpine   -                118 MB    41m        shop · stack
 |   ⟨38;5;35m●⟨0m   shop-worker-1   ⟨38;5;35mawake⟨0m        node:22-alpine   -                45 MB     41m        shop · stack

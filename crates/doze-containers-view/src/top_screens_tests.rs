@@ -31,7 +31,7 @@ fn the_colon_line_names_a_view_by_how_it_begins() {
     let line = go_to("vol");
     assert_eq!(
         line.plain(),
-        " :vol▏    containers · images · volumes · disk · engine"
+        " :vol▏    containers · images · volumes · disk · engine · settings"
     );
     let bright: Vec<&str> = line
         .0

@@ -23,6 +23,7 @@ mod pending;
 mod project;
 pub(crate) mod routed;
 pub(crate) mod row_menu;
+mod settings;
 mod shelf;
 mod shell;
 mod undo;
@@ -56,6 +57,8 @@ pub(crate) enum ContainersEvent {
     Fail(String),
     /// Ask this question over the window (the app's own confirmation).
     Ask(Box<doze_desk::act::Dialog>),
+    /// Open the sheet that changes this setting of the engine (its row's label) over the window.
+    Setting(&'static str),
 }
 
 /// A container page's tabs.
@@ -123,6 +126,8 @@ pub(crate) struct ContainersView {
     /// The engine as last read (the Inspect tab shows a container's view whole).
     pub(crate) state: EngineState,
     pub(crate) docker: Option<DockerCard>,
+    /// A read of the engine's settings is in flight (`settings`), and whether another was asked for meanwhile.
+    pub(crate) reading_settings: Option<bool>,
     /// What "Run the checks" or "Engine log" said, and the one running.
     pub(crate) said: Option<Said>,
     pub(crate) running: Option<Tool>,
@@ -186,6 +191,7 @@ impl ContainersView {
             shown: Shown::List(ListPage::default()),
             state: EngineState::default(),
             docker: None,
+            reading_settings: None,
             said: None,
             running: None,
             cleaning: false,
@@ -252,9 +258,14 @@ impl ContainersView {
         self.settle(&state, cx);
         let side = words::side(&state);
         let changed = state != self.state;
+        // The engine tells no event for its settings: read again when the engine itself changed.
+        let reread = words::settings::stale(&self.state, &state);
         self.state = state;
         if changed {
             self.files_woke(cx);
+        }
+        if reread {
+            self.read_settings(cx);
         }
         let charts = self.open.as_deref().map_or_else(Vec::new, |name| {
             doze_desk::containers::live::charts(&self.state, name, self.hub.now_ms())

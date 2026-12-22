@@ -1,0 +1,126 @@
+//! The engine's settings a person changes: how big its VM may get, the proxy its downloads go through, the
+//! registries it treats specially, and the addresses its networks use. The engine keeps them (one owner) and says
+//! them whole in [`SettingsView`]; a change names only what changes ([`Configure`]).
+
+use serde::{Deserialize, Serialize};
+
+/// What `engine.configure` changes. A field that is absent stays as it is.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Configure {
+    /// The most memory all containers together may use, in MiB; 0: the engine decides from the machine's memory.
+    /// In force from the VM's next start.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory_mb: Option<u32>,
+    /// The most CPUs the containers may use; 0: every core. In force from the VM's next start.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cpus: Option<u32>,
+    /// The proxy. In force for the next download.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proxy: Option<Proxy>,
+    /// The mirrors of Docker Hub, tried in order before it, as URLs (`https://mirror.example.com`). The whole
+    /// list: empty for none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mirrors: Option<Vec<String>>,
+    /// The registries reached without a certificate that checks out, or over plain http, as `host[:port]`. The
+    /// whole list: empty for none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub insecure: Option<Vec<String>>,
+    /// The private range new networks take their addresses from, as a CIDR (`10.200.0.0/16`), wide enough for
+    /// sixteen networks (a /20 or wider); empty: the engine's own. Networks that exist keep theirs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address_pool: Option<String>,
+}
+
+/// Where downloads go through.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ProxyMode {
+    /// What the system is set to (and the daemon's own `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY`).
+    #[default]
+    System,
+    /// The addresses given here.
+    Manual,
+    /// None, whatever the system says.
+    Off,
+}
+
+/// The proxy setting.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Proxy {
+    /// Which.
+    #[serde(default)]
+    pub mode: ProxyMode,
+    /// For plain http, as a URL (`http://proxy.example.com:3128`). Read with [`ProxyMode::Manual`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub http: Option<String>,
+    /// For https. Absent: the one for http.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub https: Option<String>,
+    /// Hosts, domains (`.example.com`) and ranges reached directly.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub no_proxy: Vec<String>,
+    /// Whether new containers are given the proxy in force as `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` (and the
+    /// lowercase three), unless they set their own.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub containers: bool,
+}
+
+/// A range of the machine's own that the engine's address range overlaps: traffic to one of the two goes astray.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Overlap {
+    /// The machine's range (`10.200.4.0/24`).
+    pub subnet: String,
+    /// Whose it is, as the system names it (`utun4`, `en0`).
+    pub interface: String,
+}
+
+/// Every setting, as kept and as in force. Answered by `engine.settings` and `engine.configure`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SettingsView {
+    /// The memory ceiling the person set, in MiB. Absent: the engine decides.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory_mb: Option<u32>,
+    /// The ceiling the engine decides for this machine.
+    pub memory_auto_mb: u32,
+    /// The ceiling of the VM that is up. Absent while none is (and on a Linux host, where there is no VM: the
+    /// machine's memory is the containers').
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory_now_mb: Option<u32>,
+    /// The machine's memory.
+    pub memory_host_mb: u32,
+    /// The CPUs the person set. Absent: every core.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cpus: Option<u32>,
+    /// The machine's cores.
+    pub cpus_host: u32,
+    /// The CPUs of the VM that is up. Absent while none is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cpus_now: Option<u32>,
+    /// Whether the VM is up with a size other than the one kept: the new one is in force once it has slept and
+    /// woken (`doze containers sleep`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub restart: bool,
+    /// Whether the sizes can be set at all: false on a Linux host.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub sized: bool,
+    /// The proxy as kept.
+    #[serde(default)]
+    pub proxy: Proxy,
+    /// The proxy in force for https downloads now, as a URL: what [`ProxyMode::System`] found, or the manual one.
+    /// Absent: none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proxy_now: Option<String>,
+    /// The mirrors of Docker Hub, in order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mirrors: Vec<String>,
+    /// The registries reached without a certificate that checks out.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub insecure: Vec<String>,
+    /// The range new networks take their addresses from, as a CIDR.
+    pub address_pool: String,
+    /// The engine's own range, which an empty setting goes back to.
+    pub address_pool_default: String,
+    /// The machine's ranges the range in use overlaps, as last looked (when this view was made).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub overlaps: Vec<Overlap>,
+}

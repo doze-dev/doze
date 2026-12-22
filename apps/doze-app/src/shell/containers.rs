@@ -105,6 +105,9 @@ impl Root {
                 crate::containers::ContainersEvent::Ask(d) => {
                     this.containers_dialog((**d).clone(), window, cx)
                 }
+                crate::containers::ContainersEvent::Setting(label) => {
+                    this.engine_setting(label, window, cx)
+                }
             },
         )
         .detach();
@@ -294,5 +297,47 @@ impl Root {
         } else {
             self.go(screen, window, cx);
         }
+    }
+}
+
+impl Root {
+    /// The sheet that changes the engine's setting `label` (the Engine page's Change…), over the window: its fields
+    /// hold what is kept, a field that cannot be read or that the engine refuses is said under it while the sheet
+    /// stays, and what changed is said at the foot. Nothing when the settings are not known.
+    pub(crate) fn engine_setting(
+        &mut self,
+        label: &'static str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        use crate::overlays::Overlay;
+        use crate::overlays::form::{FormEvent, FormView, Sheet};
+        use doze_desk::containers::settings;
+        use doze_desk::page::form::Form;
+        use gpui::AppContext as _;
+        let Some((about, action)) = settings::sheet(&self.hub.engine().settings, label) else {
+            return;
+        };
+        let hub = self.hub.clone();
+        let sheet = Sheet {
+            form: Form::new(&about, &action),
+            send: std::sync::Arc::new(move |values| Ok(settings::send(&hub, label, &values))),
+            go: Some("Save"),
+            shows: Some(|form, id| {
+                let held = form.fields().iter().zip(&form.values);
+                let values = held.map(|(f, v)| (f.id.clone(), v.clone())).collect();
+                settings::shows(&form.action.id, id, &values)
+            }),
+        };
+        let v = cx.new(|cx| FormView::sheet(sheet, window, cx));
+        cx.subscribe_in(&v, window, |this, _, ev: &FormEvent, window, cx| {
+            this.close(window, cx);
+            if let FormEvent::Done(said) = ev {
+                this.say(said.clone(), cx);
+                this.containers.update(cx, |c, cx| c.refresh(cx));
+            }
+        })
+        .detach();
+        self.show_overlay(Overlay::Form(v), cx);
     }
 }

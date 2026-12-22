@@ -85,6 +85,26 @@ const CASES: &[(&str, Option<&str>, &str, u8)] = &[
         "containers engine warm soon -o json",
         2,
     ),
+    (
+        "engine-settings",
+        Some("awake"),
+        "containers settings -o json",
+        0,
+    ),
+    // The script answers only the ceiling it names, so this holds what is sent.
+    (
+        "engine-settings-memory",
+        Some("awake"),
+        "containers settings memory 8g -o json",
+        0,
+    ),
+    (
+        "error-settings-memory",
+        None,
+        "containers settings memory 8 -o json",
+        2,
+    ),
+    ("names", Some("awake"), "containers names -o json", 0),
     ("error-no-engine", None, "containers -o json", 10),
     (
         "error-other-protocol",

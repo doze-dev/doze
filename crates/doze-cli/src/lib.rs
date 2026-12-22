@@ -156,11 +156,7 @@ fn clap_error(ctx: &mut Ctx<'_>, e: &clap::Error, typed: &str, json: bool) -> Ex
     let first = paragraphs.next().unwrap_or_default();
     let mut d = Diagnostic::new(
         ids::USAGE,
-        first
-            .strip_prefix("error: ")
-            .unwrap_or(&first)
-            .trim()
-            .to_string(),
+        doze_display::usage_said(first.strip_prefix("error: ").unwrap_or(&first).trim()),
     );
     for p in paragraphs {
         if let Some(tip) = p.strip_prefix("tip: ") {

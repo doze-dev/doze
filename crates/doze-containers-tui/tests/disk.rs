@@ -166,7 +166,7 @@ fn board_11_a_pull_elsewhere() {
    ✗ build-tmp      exited (1)  -         -                              -
    ● happy_kare     awake       9 MB      localhost:8080                 -
 
- ⏎ how to connect  l logs  s shell  d details  x stop  : go to  ? keys  p pull layers  q quit",
+ ⏎ how to connect  l logs  s shell  d details  z sleep  x stop  ? keys  p pull layers  q quit",
     );
     run.keys("p");
     run.assert_screen(
@@ -182,7 +182,7 @@ fn board_11_a_pull_elsewhere() {
    050505050505  fetching
    1 more        waiting
 
- ⏎ how to connect  l logs  s shell  d details  x stop  : go to  ? keys  p hide layers  q quit",
+ ⏎ how to connect  l logs  s shell  d details  z sleep  x stop  ? keys  p hide layers  q quit",
     );
     run.send(pull(
         json!({"step": "ready", "digest": digest(9), "references": ["redis:8"],

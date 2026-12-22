@@ -21,6 +21,8 @@ use crate::source::Source;
 
 #[path = "ct_clean_tests.rs"]
 mod clean;
+#[path = "ct_settings_tests.rs"]
+mod settings;
 
 fn line(on: &str, frames: Value) -> String {
     json!({"on": on, "frames": frames, "repeat": true}).to_string()

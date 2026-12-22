@@ -1,5 +1,5 @@
 //! What the tab asks off the UI thread: the facts a page shows that the engine's events do not bring (Docker's side,
-//! a container's kept log), an engine operation for a button or a key, and the engine's tools.
+//! the engine's settings, a container's kept log), an engine operation for a button or a key, and the engine's tools.
 
 use doze_desk::act::Busy;
 use doze_desk::containers::tools::Tool;
@@ -12,6 +12,8 @@ impl ContainersView {
     /// What the page needs that the engine's events do not bring: Docker's side on the Engine page, the open
     /// container's log. Each is read once per visit, off the UI thread.
     pub(super) fn fetch(&mut self, cx: &mut Context<Self>) {
+        // The engine's settings, each time its page opens.
+        self.read_settings(cx);
         if self.pane == Pane::Engine && self.docker.is_none() {
             let hub = self.hub.clone();
             cx.spawn(async move |this, cx| {
