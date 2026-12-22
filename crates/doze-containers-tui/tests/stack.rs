@@ -437,3 +437,44 @@ fn the_search_box_finds_a_group_by_its_name() {
     run.keys("\x1b");
     assert_eq!(run.model.on_group, Some(kind()));
 }
+
+/// The list sorted by memory: a sample that puts one member above another moves the rows, and nothing else. The
+/// logs being read are still those of the same members, so no stream is closed and read again from its end, and
+/// the selection stays on the service it was on. Each such sample used to read every member's log again and move
+/// the highlight to whichever service took the row.
+#[test]
+fn a_sample_that_reorders_the_members_reads_no_log_again_and_keeps_the_selection() {
+    use doze_containers_tui::Msg;
+    use doze_containers_view::top::Column;
+    let mut run = shop_opened();
+    run.model.sort = run.model.sort.pressed(Column::Mem);
+    run.send(Msg::Stats(stats()));
+    let reads = |run: &Run| {
+        fn count(cmds: &[Cmd]) -> usize {
+            let one = |c: &Cmd| match c {
+                Cmd::GroupLogs(_) => 1,
+                Cmd::Each(inner) => count(inner),
+                _ => 0,
+            };
+            cmds.iter().map(one).sum()
+        }
+        count(&run.asked)
+    };
+    run.keys("j");
+    let picked = |run: &Run| {
+        let s = run.model.stack.as_ref().unwrap();
+        let group = run.model.groups().into_iter().find(|g| g.kind == s.kind);
+        group.unwrap().rows[s.row].id.clone()
+    };
+    let (before, on) = (reads(&run), picked(&run));
+    // api now uses more than web: the two swap rows.
+    let mut swapped = stats();
+    for c in &mut swapped.containers {
+        if c.id == id("shop-api-1") {
+            c.memory_bytes = 300 << 20;
+        }
+    }
+    run.send(Msg::Stats(swapped));
+    assert_eq!(reads(&run), before, "the members' logs were read again");
+    assert_eq!(picked(&run), on, "the selection moved to another service");
+}
