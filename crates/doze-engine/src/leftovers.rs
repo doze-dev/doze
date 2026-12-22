@@ -74,10 +74,23 @@ const SAME_START: u64 = 5;
 
 /// The rule, over what was seen. It never answers [`Verdict::Leader`] or [`Verdict::Members`] on an inference.
 pub(crate) fn judge(rec: &Read, seen: &Seen) -> Verdict {
-    if seen.before_boot {
-        // Whatever has the number now started after the record was written.
+    if !seen.before_boot {
+        return judge_seen(rec, seen);
+    }
+    // Nothing recorded before the machine started is signalled. With no mark, whatever has the number now started
+    // after the record was written, and the record goes. With one, the clocks disagree with the proof (they may
+    // have been stepped): the record goes only as it would have anyway, and nothing is touched.
+    if rec.mark.is_none() {
         return Verdict::Gone;
     }
+    match judge_seen(rec, seen) {
+        Verdict::Leader => Verdict::Unproven(vec![rec.pid]),
+        Verdict::Members(pids) => Verdict::Unproven(pids),
+        other => other,
+    }
+}
+
+fn judge_seen(rec: &Read, seen: &Seen) -> Verdict {
     match (seen.leader, seen.group) {
         (Presence::Here, _) => judge_leader(rec, seen),
         // Another user's process has the number, so no group of ours has it as its id.
@@ -166,10 +179,7 @@ fn look(rec: &Read, written: Option<u64>, boot: Option<u64>) -> Seen {
         _ => group,
     };
     Seen {
-        // A record with a mark needs no clock: its mark is of one boot and its token of one tree. One without is
-        // older than the boot when its file is.
-        before_boot: rec.mark.is_none()
-            && matches!((written, boot), (Some(written), Some(boot)) if written < boot),
+        before_boot: matches!((written, boot), (Some(written), Some(boot)) if written < boot),
         leader,
         mark,
         started,

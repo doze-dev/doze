@@ -248,6 +248,14 @@ fn the_named_cases() {
         ..row()
     };
     assert_eq!(said(before), Verdict::Gone);
+    // The same with every proof in hand: the clocks and the proof disagree, so nothing is signalled or forgotten.
+    let before_proven = Row {
+        leader: Presence::Here,
+        reads: Reads::Same,
+        before_boot: true,
+        ..row()
+    };
+    assert_eq!(said(before_proven), Verdict::Unproven(vec![PID]));
     // A record with no mark whose process seems to have started at another time: the clock may have been stepped
     // under a running server, so it is neither signalled nor forgotten.
     let stepped = Row {
