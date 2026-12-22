@@ -136,6 +136,22 @@ pub(crate) struct Machine {
     pub(crate) containers: Vec<Item>,
 }
 
+/// The containers engine's items as the hub has it now: what is broken, what is worth doing, and where `docker`
+/// points when the window has looked (`docker`; with no window nobody has, and the item waits for one). Needs you
+/// takes them from here with a window and without, so a container that keeps exiting is said in the menu bar
+/// whether or not a window is open.
+pub(crate) fn engine_items(
+    hub: &doze_desk::Hub,
+    docker: Option<&doze_containers_view::docker::Docker>,
+) -> Vec<Item> {
+    let engine = hub.engine();
+    let mut items = doze_desk::containers::items(&engine, hub.now_ms());
+    // As the status line: with no engine answering there is nothing to point docker at.
+    let docker = docker.filter(|_| engine.engine.is_some());
+    items.extend(docker.and_then(doze_desk::containers::docker_item));
+    items
+}
+
 pub(crate) fn items_now(
     stacks: &[StackView],
     failed: &HashMap<String, StackFailure>,
@@ -234,18 +250,7 @@ impl Root {
             checking,
             left,
             repairable: doze_os::privilege::admin_supported(),
-            containers: {
-                let engine = self.hub.engine();
-                let mut c = doze_desk::containers::items(&engine, self.hub.now_ms());
-                // As the status line: with no engine answering there is nothing to point docker at.
-                let docker = self
-                    .status
-                    .docker
-                    .as_ref()
-                    .filter(|_| engine.engine.is_some());
-                c.extend(docker.and_then(doze_desk::containers::docker_item));
-                c
-            },
+            containers: engine_items(&self.hub, self.status.docker.as_ref()),
         };
         self.build_items(stacks, failed, machine, now, cx);
     }

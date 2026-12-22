@@ -1,7 +1,8 @@
 //! Around the clock (M3 steps 3.1 and 3.2): what the app does whether or not its window is open. The menu-bar item
 //! (`crate::tray`) and the notifications both read one Needs you list: the window's while it is open (the bell's own,
-//! so the two never disagree), and while it is closed one built here from the hub, the same way and kept steady by
-//! the same rules. Notifications follow Go's D8 rules (`doze_desk::notify`): through the system's notification
+//! so the two never disagree), and while it is closed one built here from the hub and kept steady by the same rules:
+//! the stacks' items and the containers engine's as they are now, and the machine's as the window last had them
+//! (doctor runs for a window only, and so does the look at where docker points). Notifications follow Go's D8 rules (`doze_desk::notify`): through the system's notification
 //! centre when the app runs from its bundle, else said in the app (a toast, kept among Recent) and on stderr.
 //!
 //! - [`start`] puts the item in the menu bar, hears its picks and the notifications' clicks, and hears acting while
@@ -292,12 +293,13 @@ fn rebuild(cx: &mut App) {
     let (busy, failed) = acting(cx);
     let job = cx.background_executor().spawn(async move {
         let (stacks, now) = (hub.stacks(), hub.now());
-        let mut items = crate::shell::attn::items_now(
-            &stacks,
-            &failed,
-            &crate::shell::attn::Machine::default(),
-            now,
-        );
+        // The machine's parts are the window's last word (doctor runs for a window only); the engine's items are
+        // read now, as the stacks' are.
+        let live = crate::shell::attn::Machine {
+            containers: crate::shell::attn::engine_items(&hub, None),
+            ..crate::shell::attn::Machine::default()
+        };
+        let mut items = crate::shell::attn::items_now(&stacks, &failed, &live, now);
         items.extend(machine);
         (items, stacks, now)
     });
