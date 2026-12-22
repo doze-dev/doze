@@ -22,12 +22,17 @@ pub fn marker_present(marker: &std::path::Path) -> Result<bool> {
     }
 }
 
+/// The refusal for something at `path` that is not the engine's data. It says that nothing was deleted, and the
+/// two ways on, each one command: wait for what is still filling it and start again, or set it aside so new data
+/// is made.
 fn not_data(path: &std::path::Path, why: &str) -> Error {
+    let at = path.display();
     Error::new(
         ErrorKind::Invalid,
         format!(
-            "{}: {why}. doze will not make new data over it; move it away, or put back what is missing",
-            path.display()
+            "{at}: {why}. doze has deleted nothing and will not make new data over it. If a copy or restore into \
+             it is still running, or its disk is not mounted, start this again once it is there. To keep what is \
+             there and start with new data, set it aside: `mv '{at}' '{at}.kept'`, then start this again"
         ),
     )
 }
