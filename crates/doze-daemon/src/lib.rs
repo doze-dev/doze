@@ -174,7 +174,7 @@ pub(crate) struct Inner {
     /// What adds an instance at run time (`None`: this daemon cannot).
     pub(crate) live: Option<live::Live>,
     /// Instances an add, remove or migrate is changing now: one at a time per name.
-    pub(crate) busy: Mutex<std::collections::BTreeSet<String>>,
+    pub(crate) busy: Mutex<BTreeMap<String, &'static str>>,
     /// The stack's container blocks, whose sleep and off are checked in the engine afterwards.
     pub(crate) containers: Vec<Arc<container::ContainerPlanner>>,
     /// Who holds the port each failed start could not have, beside the words it wrote (`held`): views' `held_by`.
@@ -457,13 +457,17 @@ pub(crate) struct Claim<'a> {
 }
 
 impl Daemon {
-    /// Holds `name` for an add, remove or migrate; `Err` says another one is changing it.
-    pub(crate) fn claim(&self, name: &str) -> Result<Claim<'_>, String> {
-        if !lock(&self.inner.busy).insert(name.to_owned()) {
+    /// Holds `name` for an add, remove, reset or migrate; `doing` is what holds it, as the refusal of the next one
+    /// says it ("migrated"). `Err` says what is changing it now.
+    pub(crate) fn claim(&self, name: &str, doing: &'static str) -> Result<Claim<'_>, String> {
+        let mut busy = lock(&self.inner.busy);
+        if let Some(now) = busy.get(name) {
             return Err(format!(
-                "instance {name:?} is being added, removed or migrated; try again when that ends"
+                "instance {name:?} is being {now} right now, so it cannot be {doing}; try again when that ends"
             ));
         }
+        busy.insert(name.to_owned(), doing);
+        drop(busy);
         Ok(Claim {
             d: self,
             name: name.to_owned(),

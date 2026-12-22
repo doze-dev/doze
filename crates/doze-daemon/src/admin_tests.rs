@@ -108,7 +108,7 @@ async fn a_reset_leaves_an_instance_that_was_off_turned_off() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn work_given_up_half_way_puts_the_instance_back() {
     let (d, e, dir) = stack("givenup");
-    let kept = while_kept_off(&d, "db", std::future::pending::<()>);
+    let kept = while_kept_off(&d, "db", "reset", std::future::pending::<()>);
     assert!(
         tokio::time::timeout(Duration::from_millis(500), kept)
             .await
@@ -122,6 +122,22 @@ async fn work_given_up_half_way_puts_the_instance_back() {
         );
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
-    assert!(d.claim("db").is_ok(), "the name is still held");
+    assert!(d.claim("db", "reset").is_ok(), "the name is still held");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A reset asked for while the instance's data is being moved is refused, and the refusal says what holds it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_reset_during_a_migrate_says_a_migrate_is_under_way() {
+    let (d, e, dir) = stack("resetmig");
+    let _migrating = d.claim("db", "migrated").unwrap();
+    let r = reset(&d, "db").await;
+    assert!(!r.ok);
+    assert!(
+        r.error.contains("is being migrated right now") && r.error.contains("cannot be reset"),
+        "{}",
+        r.error
+    );
+    assert!(!e.get("db").is_some_and(|i| i.off));
     let _ = std::fs::remove_dir_all(&dir);
 }

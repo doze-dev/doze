@@ -40,7 +40,7 @@ pub(crate) struct KeptOff<T> {
     pub(crate) put_back: Result<(), String>,
 }
 
-/// Runs `work` on `name` while nothing can start it: holds the name (one reset, migrate, add or remove at a time),
+/// Runs `work` on `name` (`doing` says what it is, as in "is being reset") while nothing can start it: holds the name (one reset, migrate, add or remove at a time),
 /// turns the instance off, which stops it and refuses every wake, and when `work` ends puts it back as it was. A stop
 /// alone is not enough for work on an instance's data: stopping a database drops its clients, a pooled client
 /// reconnects within milliseconds, and that connection would start the engine on the folder being worked on.
@@ -50,12 +50,13 @@ pub(crate) struct KeptOff<T> {
 pub(crate) async fn while_kept_off<T, F>(
     d: &Daemon,
     name: &str,
+    doing: &'static str,
     work: impl FnOnce() -> F,
 ) -> Result<KeptOff<T>, String>
 where
     F: std::future::Future<Output = T>,
 {
-    let _held = d.claim(name)?;
+    let _held = d.claim(name, doing)?;
     let e = d.engine();
     let was_off = e.get(name).is_some_and(|i| i.off);
     let mut back = PutBack {
@@ -108,7 +109,7 @@ pub(crate) async fn reset(d: &Daemon, name: &str) -> Response {
     if !declared(d, name) {
         return not_declared(name);
     }
-    let wiped = while_kept_off(d, name, || async {
+    let wiped = while_kept_off(d, name, "reset", || async {
         // Its containers go with its data (`crate::container::for_modules`).
         crate::container::for_modules::remove_owned_by(d.module(name)).await;
         // A data folder can hold many files, and the task record is a file rewritten: on a blocking thread.
@@ -310,7 +311,7 @@ pub(crate) async fn migrate(d: &Daemon, name: &str) -> Response {
     let KeptOff {
         made: moved,
         put_back,
-    } = match while_kept_off(d, name, || mi.migrate(&ctx)).await {
+    } = match while_kept_off(d, name, "migrated", || mi.migrate(&ctx)).await {
         Ok(kept) => kept,
         Err(err) => return failed(err, ""),
     };

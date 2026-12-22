@@ -210,7 +210,7 @@ pub(crate) async fn add(d: &Daemon, block: &str) -> Response {
         Err(err) => return failed(err, ""),
     };
     let name = p.inst.name.clone();
-    let _held = match d.claim(&name) {
+    let _held = match d.claim(&name, "added") {
         Ok(c) => c,
         Err(err) => return failed(err, ""),
     };
@@ -309,7 +309,7 @@ pub(crate) async fn remove(d: &Daemon, name: &str, wipe: bool) -> Response {
     if e.get(name).is_none() {
         return failed(format!("no instance named {name:?}"), fault::NOT_FOUND);
     }
-    let _held = match d.claim(name) {
+    let _held = match d.claim(name, "removed") {
         Ok(c) => c,
         Err(err) => return failed(err, ""),
     };
