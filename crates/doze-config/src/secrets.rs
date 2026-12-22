@@ -48,15 +48,17 @@ impl Secrets {
             .any(|t| self.is_secret(t))
     }
 
+    /// Whether the traversal reads a secret. One that names no variable (`var` whole, `var[local.k]`, a `for` over
+    /// `var`) may read any of them, so it is secret when any is.
     fn is_secret(&self, t: &refs::Traversal) -> bool {
-        let name = match t.steps.first() {
-            Some(refs::Step::Attr(n) | refs::Step::Index(n)) => n,
-            None => return false,
+        let names = match t.root.as_str() {
+            "var" => &self.vars,
+            "local" => &self.locals,
+            _ => return false,
         };
-        match t.root.as_str() {
-            "var" => self.vars.contains(name),
-            "local" => self.locals.contains(name),
-            _ => false,
+        match t.steps.first() {
+            Some(refs::Step::Attr(n) | refs::Step::Index(n)) => names.contains(n),
+            None => !names.is_empty(),
         }
     }
 }
