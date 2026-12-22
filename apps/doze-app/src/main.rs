@@ -56,6 +56,7 @@ mod shot_m3;
 #[cfg(feature = "capture")]
 mod shotover;
 mod single;
+mod slider;
 mod source;
 mod stderr_log;
 mod theme;

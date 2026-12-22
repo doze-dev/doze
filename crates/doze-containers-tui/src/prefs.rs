@@ -1,6 +1,6 @@
 //! The settings screen: the engine's settings as rows, one selected, stepped with `[` and `]` where a row has
-//! choices and typed with ⏎ anywhere. State and keys only: every word is the view crate's, and the engine keeps
-//! and checks every value.
+//! a scale or choices and typed with ⏎ anywhere. State and keys only: every word is the view crate's, and the
+//! engine keeps and checks every value.
 
 use crate::model::{Link, Model};
 use crate::msg::{Cmd, Key};

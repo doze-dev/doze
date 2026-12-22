@@ -71,41 +71,56 @@ pub fn memory_typed(text: &str) -> Option<u32> {
     u32::try_from(mb).ok().filter(|mb| *mb > 0)
 }
 
-/// A typed CPU count: `4`; `all` (or `auto`) is 0.
+/// A typed CPU count.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Cores {
+    /// `auto`: the engine decides.
+    Auto,
+    /// `all`: every core the machine has.
+    All,
+    /// `4`.
+    Count(u32),
+}
+
+impl Cores {
+    /// The count to ask the engine for on a machine with `host` cores; 0 hands the choice back to it. Every core
+    /// of a machine whose cores are not known is left to the engine too.
+    #[must_use]
+    pub fn asked(self, host: u32) -> u32 {
+        match self {
+            Cores::Auto => 0,
+            Cores::All => host,
+            Cores::Count(n) => n,
+        }
+    }
+}
+
+/// A typed CPU count: `4`, `auto` or `all`.
 #[must_use]
-pub fn cpus_typed(text: &str) -> Option<u32> {
+pub fn cpus_typed(text: &str) -> Option<Cores> {
     match text.trim().to_ascii_lowercase().as_str() {
-        "all" | "auto" | "default" => Some(0),
-        n if n.bytes().all(|b| b.is_ascii_digit()) => n.parse().ok().filter(|n| *n > 0),
+        "auto" | "default" => Some(Cores::Auto),
+        "all" => Some(Cores::All),
+        n if n.bytes().all(|b| b.is_ascii_digit()) => {
+            n.parse().ok().filter(|n| *n > 0).map(Cores::Count)
+        }
         _ => None,
     }
 }
 
-/// The memory choices a surface offers on a machine with `host_mb`: a quarter, half, three quarters, rounded down
-/// to whole GiB and at least 2 GiB, without repeats and below the machine's own.
+/// A memory ceiling, in a row's words: `up to 6 GB`.
 #[must_use]
-pub fn memory_choices(host_mb: u32) -> Vec<u32> {
-    let mut out: Vec<u32> = [4, 2, 1]
-        .iter()
-        .map(|parts| (host_mb / 4 * (4 / parts) / 1024).max(2) * 1024)
-        .chain([host_mb / 4 * 3 / 1024 * 1024])
-        .filter(|mb| *mb >= 2048 && *mb < host_mb)
-        .collect();
-    out.sort_unstable();
-    out.dedup();
-    out
+pub fn memory_said(mb: u32) -> String {
+    format!("up to {}", size(mb))
 }
 
-/// The CPU choices a surface offers on a machine with `host` cores: 2, 4, half, all but two.
+/// A CPU count, in a row's words: `4 of 8 cores`; none, or as many as the machine has, is `all 8 cores`.
 #[must_use]
-pub fn cpu_choices(host: u32) -> Vec<u32> {
-    let mut out: Vec<u32> = [2, 4, host / 2, host.saturating_sub(2)]
-        .into_iter()
-        .filter(|n| *n >= 1 && *n < host)
-        .collect();
-    out.sort_unstable();
-    out.dedup();
-    out
+pub fn cpus_said(n: Option<u32>, host: u32) -> String {
+    match n {
+        Some(n) if n < host => format!("{n} of {host} cores"),
+        _ => format!("all {host} cores"),
+    }
 }
 
 /// Memory, in a few words: `8 GB` when set, `up to 12 GB (sized for this machine)` when the engine decides.
@@ -113,18 +128,24 @@ pub fn cpu_choices(host: u32) -> Vec<u32> {
 pub fn memory_word(v: &SettingsView) -> String {
     match v.memory_mb {
         _ if !v.sized => "this machine's own (containers run on it directly)".to_owned(),
-        Some(mb) => format!("up to {}", size(mb)),
-        None => format!("up to {} (sized for this machine)", size(v.memory_auto_mb)),
+        Some(mb) => memory_said(mb),
+        None => format!("{} (sized for this machine)", memory_said(v.memory_auto_mb)),
     }
 }
 
-/// CPUs, in a few words: `4 of 8 cores`, `all 8 cores`.
+/// CPUs, in a few words: `4 of 8 cores` when set, `6 of 8 cores (sized for this machine)` when the engine decides,
+/// `all 8 cores` from an engine that gives every core.
 #[must_use]
 pub fn cpus_word(v: &SettingsView) -> String {
-    match v.cpus {
+    match (v.cpus, v.cpus_auto) {
         _ if !v.sized => "this machine's own".to_owned(),
-        Some(n) => format!("{n} of {} cores", v.cpus_host),
-        None => format!("all {} cores", v.cpus_host),
+        (None, Some(own)) if own < v.cpus_host => {
+            format!(
+                "{} (sized for this machine)",
+                cpus_said(Some(own), v.cpus_host)
+            )
+        }
+        (n, _) => cpus_said(n, v.cpus_host),
     }
 }
 
@@ -261,14 +282,18 @@ pub enum Change {
     Warm(Option<u64>),
 }
 
-fn memory(mb: u32) -> Change {
+/// The change that keeps a memory ceiling of `mb` MiB; 0 hands it back to the engine.
+#[must_use]
+pub fn memory(mb: u32) -> Change {
     Change::Configure(Box::new(Configure {
         memory_mb: Some(mb),
         ..Configure::default()
     }))
 }
 
-fn cpus(n: u32) -> Change {
+/// The change that keeps `n` CPUs; 0 hands the count back to the engine.
+#[must_use]
+pub fn cpus(n: u32) -> Change {
     Change::Configure(Box::new(Configure {
         cpus: Some(n),
         ..Configure::default()
@@ -291,7 +316,7 @@ pub fn list_typed(typed: &str) -> Vec<String> {
 pub fn hint(label: &str) -> &'static str {
     match label {
         "Memory" => "8g, 6144m, or auto",
-        "CPUs" => "a number, or all",
+        "CPUs" => "a number, auto, or all",
         "Stays warm" => "5m, 30m, 1h, off, or always",
         "Proxy" => "a URL (http://proxy:3128), system, or off",
         "Mirrors" => "URLs with spaces between, or none",
@@ -308,7 +333,7 @@ pub fn typed_now(label: &str, v: &SettingsView, warm_secs: Option<u64>) -> Strin
         "Memory" => v
             .memory_mb
             .map_or_else(|| "auto".to_owned(), |mb| format!("{mb}m")),
-        "CPUs" => v.cpus.map_or_else(|| "all".to_owned(), |n| n.to_string()),
+        "CPUs" => v.cpus.map_or_else(|| "auto".to_owned(), |n| n.to_string()),
         "Stays warm" => match warm_secs {
             None => "always".to_owned(),
             Some(0) => "off".to_owned(),
@@ -343,7 +368,7 @@ pub fn typed(label: &str, text: &str, kept: &SettingsView) -> Result<Change, Str
             .map(memory)
             .ok_or_else(|| wrong("a size of memory")),
         "CPUs" => cpus_typed(text)
-            .map(cpus)
+            .map(|typed| cpus(typed.asked(kept.cpus_host)))
             .ok_or_else(|| wrong("a number of CPUs")),
         "Stays warm" => crate::machine::warm_typed(text)
             .map(Change::Warm)
@@ -384,25 +409,8 @@ pub fn typed(label: &str, text: &str, kept: &SettingsView) -> Result<Change, Str
     }
 }
 
-/// The choices of a row that has them, smallest first, the engine's own last (`0`), with the one in force.
-fn offered(label: &str, v: &SettingsView) -> Option<(Vec<u32>, u32)> {
-    match label {
-        "Memory" if v.sized => {
-            let mut all = memory_choices(v.memory_host_mb);
-            all.push(0);
-            Some((all, v.memory_mb.unwrap_or(0)))
-        }
-        "CPUs" if v.sized => {
-            let mut all = cpu_choices(v.cpus_host);
-            all.push(0);
-            Some((all, v.cpus.unwrap_or(0)))
-        }
-        _ => None,
-    }
-}
-
-/// The choice beside the one in force (`[` and `]`), for a row that has choices; `None` at that end and for a
-/// row that is typed.
+/// The change one step up or down asks (`[` and `]`): a stop of a size's scale, the next warm time; `None` at
+/// that end and for a row that is typed.
 #[must_use]
 pub fn stepped(
     label: &str,
@@ -413,47 +421,17 @@ pub fn stepped(
     if label == "Stays warm" {
         return crate::machine::warm_step(warm_secs, larger).map(Change::Warm);
     }
-    let (all, now) = offered(label, v)?;
-    // The engine's own is the largest: it is the last.
-    let size = |n: u32| if n == 0 { u32::MAX } else { n };
-    let next = if larger {
-        all.iter().copied().find(|c| size(*c) > size(now))
-    } else {
-        all.iter().rev().copied().find(|c| size(*c) < size(now))
-    }?;
-    Some(if label == "Memory" {
-        memory(next)
-    } else {
-        cpus(next)
-    })
+    crate::settings_scale::scale(label, v)?.beside(larger)
 }
 
-/// The choices of the row `label` on one line, the one in force in brackets; `None` for a row that is typed.
+/// What `[` and `]` move the row `label` through, on one line: a size's scale as a bar, the warm times with the
+/// one in force in brackets; `None` for a row that is typed.
 #[must_use]
 pub fn choices(label: &str, v: &SettingsView, warm_secs: Option<u64>) -> Option<Line> {
     if label == "Stays warm" {
         return crate::machine::warm_rows(warm_secs).into_iter().next();
     }
-    let (all, now) = offered(label, v)?;
-    let word = |n: u32| match (label, n) {
-        ("Memory", 0) => "auto".to_owned(),
-        (_, 0) => "all".to_owned(),
-        ("Memory", mb) => size(mb),
-        (_, n) => n.to_string(),
-    };
-    let mut row = Line::new();
-    for (n, c) in all.iter().enumerate() {
-        let gap = if n == 0 { "" } else { " " };
-        row = if *c == now {
-            row.text(gap).bright(format!("[{}]", word(*c)))
-        } else {
-            row.text(format!("{gap} {} ", word(*c)))
-        };
-    }
-    if !all.contains(&now) {
-        row = row.text("   ").bright(format!("[{}]", word(now)));
-    }
-    Some(row)
+    crate::settings_scale::scale(label, v).map(|s| s.bar())
 }
 
 /// What an engine that has no settings yet is told to do.
@@ -496,10 +474,15 @@ mod tests {
         for wrong in ["8", "g", "", "-1g", "0g", "1.25g", "8t", "+8g", "8 g"] {
             assert_eq!(memory_typed(wrong), None, "{wrong}");
         }
-        assert_eq!(cpus_typed("4"), Some(4));
-        assert_eq!(cpus_typed("all"), Some(0));
+        assert_eq!(cpus_typed("4"), Some(Cores::Count(4)));
+        assert_eq!(cpus_typed("auto"), Some(Cores::Auto));
+        assert_eq!(cpus_typed("All"), Some(Cores::All));
         assert_eq!(cpus_typed("0"), None);
         assert_eq!(cpus_typed("four"), None);
+        // Every core is asked for by its count; the engine's own choice by 0.
+        assert_eq!(typed("CPUs", "all", &mac()), Ok(cpus(8)));
+        assert_eq!(typed("CPUs", "auto", &mac()), Ok(cpus(0)));
+        assert_eq!(typed_now("CPUs", &mac(), None), "auto");
     }
 
     #[test]
@@ -508,16 +491,6 @@ mod tests {
         assert_eq!(size(8192), "8 GB");
         assert_eq!(size(1536), "1.5 GB");
         assert_eq!(size(12288), "12 GB");
-    }
-
-    #[test]
-    fn the_choices_fit_the_machine() {
-        assert_eq!(memory_choices(16384), vec![4096, 8192, 12288]);
-        assert_eq!(memory_choices(8192), vec![2048, 4096, 6144]);
-        assert_eq!(memory_choices(65536), vec![16384, 32768, 49152]);
-        assert_eq!(cpu_choices(8), vec![2, 4, 6]);
-        assert_eq!(cpu_choices(4), vec![2]);
-        assert_eq!(cpu_choices(2), vec![1]);
     }
 
     #[test]
@@ -589,31 +562,19 @@ mod tests {
     }
 
     #[test]
-    fn a_row_steps_through_its_choices_and_stops_at_each_end() {
+    fn a_row_steps_along_its_scale_and_a_typed_row_does_not() {
         let mut v = mac();
-        assert_eq!(
-            choices("Memory", &v, None).unwrap().plain(),
-            " 4 GB   8 GB   12 GB  [auto]"
+        assert!(
+            choices("Memory", &v, None)
+                .unwrap()
+                .plain()
+                .ends_with("12 GB  [auto]")
         );
-        assert_eq!(stepped("Memory", &v, None, true), None);
-        assert_eq!(stepped("Memory", &v, None, false), Some(memory(12288)));
+        assert_eq!(stepped("Memory", &v, None, false), Some(memory(11264)));
         v.memory_mb = Some(4096);
-        assert_eq!(stepped("Memory", &v, None, false), None);
-        assert_eq!(stepped("Memory", &v, None, true), Some(memory(8192)));
-        // One of the person's own steps to the choice beside it, and is shown after the choices.
-        v.memory_mb = Some(6144);
-        assert_eq!(stepped("Memory", &v, None, true), Some(memory(8192)));
-        assert_eq!(stepped("Memory", &v, None, false), Some(memory(4096)));
-        assert_eq!(
-            choices("Memory", &v, None).unwrap().plain(),
-            " 4 GB   8 GB   12 GB   auto    [6 GB]"
-        );
+        assert_eq!(stepped("Memory", &v, None, true), Some(memory(5120)));
         v.cpus = Some(4);
-        assert_eq!(
-            choices("CPUs", &v, None).unwrap().plain(),
-            " 2  [4]  6   all "
-        );
-        assert_eq!(stepped("CPUs", &v, None, true), Some(cpus(6)));
+        assert_eq!(stepped("CPUs", &v, None, true), Some(cpus(5)));
         assert_eq!(
             stepped("Stays warm", &v, Some(1800), true),
             Some(Change::Warm(Some(3600)))

@@ -1,6 +1,5 @@
-//! The engine's settings as a surface with buttons and fields offers them (the app): a size's choices as data to
-//! press, and each typed setting's sheet (its title, what the setting does, its fields) with the change a filled
-//! sheet asks for. A row's words, what may be typed and how it is read stay [`crate::settings`]'; nothing here
+//! The engine's settings as a surface with buttons and fields offers them (the app): each typed setting's sheet
+//! (its title, what the setting does, its fields) with the change a filled sheet asks for. A row's words, what may be typed and how it is read stay [`crate::settings`]'; nothing here
 //! decides a value.
 
 use std::collections::BTreeMap;
@@ -8,57 +7,10 @@ use std::collections::BTreeMap;
 use crate::settings::{self, Change};
 use doze_containers_proto::control::{ProxyMode, SettingsView};
 
-/// The rows whose value is one of a few sizes, pressed: [`choices`] says them.
+/// The rows whose value is a size, moved along its scale ([`crate::settings_scale`]).
 pub const SIZES: [&str; 2] = ["Memory", "CPUs"];
 /// The rows whose value is typed, each in its [`sheet`], in the order a surface lists them.
 pub const TYPED: [&str; 4] = ["Proxy", "Mirrors", "Insecure", "Addresses"];
-
-/// One choice of a size: its word, whether it is the one kept, and the change pressing it asks for.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Choice {
-    /// `4 GB`, `Auto`; `2`, `All`.
-    pub word: String,
-    /// It is the one kept.
-    pub on: bool,
-    /// What pressing it asks of the engine.
-    pub change: Change,
-}
-
-/// The choices of the size row `label`, smallest first and the engine's own last (`Auto`, `All`); a size the
-/// person typed elsewhere that is none of them takes its place among them. None for a row that is typed, and on
-/// a host where sizes cannot be set.
-#[must_use]
-pub fn choices(label: &str, v: &SettingsView) -> Vec<Choice> {
-    let (mut all, now) = match label {
-        "Memory" if v.sized => (
-            settings::memory_choices(v.memory_host_mb),
-            v.memory_mb.unwrap_or(0),
-        ),
-        "CPUs" if v.sized => (settings::cpu_choices(v.cpus_host), v.cpus.unwrap_or(0)),
-        _ => return Vec::new(),
-    };
-    if now != 0 && !all.contains(&now) {
-        all.push(now);
-        all.sort_unstable();
-    }
-    all.push(0);
-    let memory = label == "Memory";
-    all.into_iter()
-        .filter_map(|n| {
-            let (word, typed) = match (memory, n) {
-                (true, 0) => ("Auto".to_owned(), "auto".to_owned()),
-                (false, 0) => ("All".to_owned(), "all".to_owned()),
-                (true, mb) => (settings::size(mb), format!("{mb}m")),
-                (false, n) => (n.to_string(), n.to_string()),
-            };
-            Some(Choice {
-                word,
-                on: n == now,
-                change: settings::typed(label, &typed, v).ok()?,
-            })
-        })
-        .collect()
-}
 
 /// What a field of a sheet takes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

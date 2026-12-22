@@ -128,6 +128,8 @@ pub(crate) struct ContainersView {
     pub(crate) docker: Option<DockerCard>,
     /// A read of the engine's settings is in flight (`settings`), and whether another was asked for meanwhile.
     pub(crate) reading_settings: Option<bool>,
+    /// A size's slider under the pointer, or let go and not answered by the engine yet (`settings`).
+    pub(crate) sliding: Option<settings::Sliding>,
     /// What "Run the checks" or "Engine log" said, and the one running.
     pub(crate) said: Option<Said>,
     pub(crate) running: Option<Tool>,
@@ -192,6 +194,7 @@ impl ContainersView {
             state: EngineState::default(),
             docker: None,
             reading_settings: None,
+            sliding: None,
             said: None,
             running: None,
             cleaning: false,

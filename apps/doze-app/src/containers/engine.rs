@@ -321,7 +321,7 @@ pub(super) fn page(
         .gap(px(14.))
         .child(head)
         .child(row(memory(t, p), warm(t, p, cx)))
-        .children(settings::laid(settings::cards(t, p, cx), row))
+        .children(settings::laid(settings::cards(t, p, v.sliding, cx), row))
         .child(row(disk(t, p), docker(t, v, cx)))
         .children(tools(t, v, p, cx))
 }

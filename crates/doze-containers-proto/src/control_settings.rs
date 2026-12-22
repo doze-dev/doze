@@ -11,7 +11,7 @@ pub struct Configure {
     /// In force from the VM's next start.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub memory_mb: Option<u32>,
-    /// The most CPUs the containers may use; 0: every core. In force from the VM's next start.
+    /// The most CPUs the containers may use; 0: the engine decides. In force from the VM's next start.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cpus: Option<u32>,
     /// The proxy. In force for the next download.
@@ -88,9 +88,12 @@ pub struct SettingsView {
     pub memory_now_mb: Option<u32>,
     /// The machine's memory.
     pub memory_host_mb: u32,
-    /// The CPUs the person set. Absent: every core.
+    /// The CPUs the person set. Absent: the engine decides.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cpus: Option<u32>,
+    /// The CPUs the engine decides for this machine. Absent from an engine that gives every core.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cpus_auto: Option<u32>,
     /// The machine's cores.
     pub cpus_host: u32,
     /// The CPUs of the VM that is up. Absent while none is.

@@ -36,12 +36,12 @@ fn memory(mb: u32) -> Cmd {
 }
 
 #[test]
-fn it_lists_every_setting_with_the_selected_rows_choices() {
+fn it_lists_every_setting_with_the_selected_rows_scale() {
     let mut run = opened();
     let text = run.text(100, 24);
     for said in [
         "Memory       up to 12 GB (sized for this machine)",
-        "4 GB   8 GB   12 GB  [auto]",
+        "2 GB ━━━━━━━━━━━━━━━━━━━━━━━● 12 GB  [auto]",
         "CPUs         all 8 cores",
         "Stays warm   30 min",
         "Proxy        the system's (it has none)",
@@ -59,13 +59,15 @@ fn it_lists_every_setting_with_the_selected_rows_choices() {
 }
 
 #[test]
-fn brackets_step_a_row_and_stop_at_its_ends() {
+fn brackets_step_a_row_one_stop_and_stop_at_its_ends() {
     let mut run = opened();
-    run.keys("]");
-    assert!(run.asked.is_empty(), "auto is the largest");
+    // The engine's own 12 GB is where a step leaves from: a gigabyte down.
     run.keys("[");
-    assert_eq!(run.asked, [memory(12288)]);
-    run.keys("jj]");
+    assert_eq!(run.asked, [memory(11264)]);
+    // The engine's own CPUs are every core, past the scale's last stop: nothing is above it.
+    run.keys("j]");
+    assert_eq!(run.asked.len(), 1, "all is the most");
+    run.keys("j]");
     assert_eq!(run.asked.last(), Some(&Cmd::KeepWarm(Some(3600))));
     assert!(run.asked.iter().all(|c| !c.wakes()));
 }
