@@ -41,7 +41,7 @@ fn it_lists_every_setting_with_the_selected_rows_scale() {
     let text = run.text(100, 24);
     for said in [
         "Memory       up to 12 GB (sized for this machine)",
-        "2 GB ━━━━━━━━━━━━━━━━●─────── 16 GB  [auto]",
+        "2 GB ━━━━━━━━━━━━━━━━━━━━━━━● 12 GB  [auto]",
         "CPUs         all 8 cores",
         "Stays warm   30 min",
         "Proxy        the system's (it has none)",
@@ -64,7 +64,7 @@ fn brackets_step_a_row_one_stop_and_stop_at_its_ends() {
     // The engine's own 12 GB is where a step leaves from: a gigabyte down.
     run.keys("[");
     assert_eq!(run.asked, [memory(11264)]);
-    // Every core is the last stop of the CPUs: nothing is past it.
+    // The engine's own CPUs are every core, past the scale's last stop: nothing is above it.
     run.keys("j]");
     assert_eq!(run.asked.len(), 1, "all is the most");
     run.keys("j]");

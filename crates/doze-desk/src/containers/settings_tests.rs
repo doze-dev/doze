@@ -30,9 +30,9 @@ fn the_cards_say_every_setting_the_command_says() {
             (
                 "Memory",
                 "up to 12 GB (sized for this machine)",
-                (14, 10, true)
+                (10, 10, true)
             ),
-            ("CPUs", "all 8 cores", (7, 7, true)),
+            ("CPUs", "all 8 cores", (5, 5, true)),
         ]
     );
     assert_eq!(k.waits, [], "nothing waits");

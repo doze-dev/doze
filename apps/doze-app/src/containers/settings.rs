@@ -23,6 +23,8 @@ const NAME: f32 = 92.;
 const SLIDER: f32 = 340.;
 /// The width of the word at either end of a slider (`16 GB`).
 const END: f32 = 40.;
+/// The room for memory's Auto, kept empty beside the CPUs so that both rails end on one line.
+const AUTO: f32 = 58.;
 
 /// A size's slider away from where the engine keeps it: held by the pointer, or let go at a stop the engine has
 /// been asked for and has not answered.
@@ -152,8 +154,9 @@ fn notes(t: &Tokens, notes: &[Note]) -> impl IntoIterator<Item = gpui::Div> {
         .collect::<Vec<_>>()
 }
 
-/// One size: what is in force, the slider that moves it between its scale's ends, and the button that hands it
-/// back to the engine (`Auto` for memory, `All` for the CPUs, lit while the engine decides).
+/// One size: what is in force, and the slider that moves it between its scale's ends, which stop short of the whole
+/// machine. Memory has `Auto` beside it (lit while the engine decides), which hands the size back; the engine's
+/// own CPUs are every core, more than the slider offers, so the CPUs have no such button.
 fn size(
     t: &Tokens,
     ids: (&'static str, &'static str),
@@ -186,22 +189,6 @@ fn size(
             .text_color(t.dim)
             .child(scale.word(stop))
     };
-    let own = scale.own && sliding.is_none();
-    let click: OnClick = Box::new(cx.listener(move |v: &mut ContainersView, _, _, cx| {
-        v.change_setting(scale.handed_back(), cx);
-    }));
-    let word = if scale.memory { "Auto" } else { "All" };
-    // Already the engine's: pressing it again asks nothing.
-    let hand_back = (
-        div()
-            .w(px(30.))
-            .flex()
-            .justify_center()
-            .child(word)
-            .into_any_element(),
-        own,
-        (!own).then_some(click),
-    );
     let row = div()
         .flex()
         .items_center()
@@ -216,12 +203,20 @@ fn size(
             .max_w(px(SLIDER)),
         )
         .child(end(scale.steps()))
-        .child(div().debug_selector(move || back.to_owned()).child(seg(
-            t,
-            back,
-            11.,
-            vec![hand_back],
-        )));
+        .child(div().w(px(AUTO)).flex_none().when(scale.memory, |d| {
+            let own = scale.own && sliding.is_none();
+            let click: OnClick = Box::new(cx.listener(move |v: &mut ContainersView, _, _, cx| {
+                v.change_setting(scale.handed_back(), cx);
+            }));
+            // Already the engine's: pressing it again asks nothing.
+            let auto = (
+                div().child("Auto").into_any_element(),
+                own,
+                (!own).then_some(click),
+            );
+            d.debug_selector(move || back.to_owned())
+                .child(seg(t, back, 11., vec![auto]))
+        }));
     named(
         t,
         label,
@@ -247,7 +242,7 @@ fn limits(
     let mut c = card(t).child(heading(t, "Limits", None));
     let ids = [
         ("ct-limit-memory", "ct-limit-memory-auto"),
-        ("ct-limit-cpus", "ct-limit-cpus-all"),
+        ("ct-limit-cpus", ""),
     ];
     for (i, (id, row)) in ids.into_iter().zip(&k.sizes).enumerate() {
         c = c.child(

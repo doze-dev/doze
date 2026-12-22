@@ -153,15 +153,16 @@ fn settings_are_read_on_opening_and_on_a_phase_change_and_a_slid_size_waits(
         vcx.run_until_parked();
     }
     assert_eq!(reads(&engine), 1, "no read while the page sits open");
-    // Memory runs from 2 GB to this machine's 16 GB a gigabyte at a time, and stands where the engine chose.
+    // Memory runs from 2 GB to four fifths of this machine's 16 GB a gigabyte at a time, and stands where the
+    // engine chose.
     let memory = k.sizes[0].scale.unwrap();
-    assert_eq!((memory.steps(), memory.stop(), memory.own), (14, 10, true));
+    assert_eq!((memory.steps(), memory.stop(), memory.own), (10, 10, true));
     // The knob is pressed at 5 GB and dragged to 8 GB: nothing is asked while it is held.
     let none = Modifiers::none();
-    let five = stop_at(vcx, "ct-limit-memory", 3, 14);
+    let five = stop_at(vcx, "ct-limit-memory", 3, 10);
     vcx.simulate_mouse_down(five, MouseButton::Left, none);
     vcx.run_until_parked();
-    let eight = stop_at(vcx, "ct-limit-memory", 6, 14);
+    let eight = stop_at(vcx, "ct-limit-memory", 6, 10);
     vcx.simulate_mouse_move(eight, MouseButton::Left, none);
     vcx.run_until_parked();
     assert_eq!(configures(&engine), 0, "a drag asks nothing");
@@ -199,7 +200,7 @@ fn settings_are_read_on_opening_and_on_a_phase_change_and_a_slid_size_waits(
     assert_eq!(reads(&engine), 2);
     assert_eq!(configures(&engine), 1, "{:?}", engine.fake.ops());
     // Pressing the knob where it stands and letting go asks nothing.
-    let stands = stop_at(vcx, "ct-limit-memory", 6, 14);
+    let stands = stop_at(vcx, "ct-limit-memory", 6, 10);
     vcx.simulate_mouse_down(stands, MouseButton::Left, none);
     vcx.run_until_parked();
     vcx.simulate_mouse_up(stands, MouseButton::Left, none);

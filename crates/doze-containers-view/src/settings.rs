@@ -529,7 +529,7 @@ mod tests {
             choices("Memory", &v, None)
                 .unwrap()
                 .plain()
-                .ends_with("16 GB  [auto]")
+                .ends_with("12 GB  [auto]")
         );
         assert_eq!(stepped("Memory", &v, None, false), Some(memory(11264)));
         v.memory_mb = Some(4096);
