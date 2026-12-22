@@ -96,6 +96,53 @@ fn without_login(url: &str) -> String {
     }
 }
 
+impl std::fmt::Debug for SettingsView {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // Named one by one, so a field added later does not compile until it is decided here.
+        let SettingsView {
+            memory_mb,
+            memory_auto_mb,
+            memory_now_mb,
+            memory_host_mb,
+            cpus,
+            cpus_auto,
+            cpus_host,
+            cpus_now,
+            restart,
+            sized,
+            proxy,
+            proxy_now,
+            mirrors,
+            insecure,
+            address_pool,
+            address_pool_default,
+            overlaps,
+        } = self;
+        f.debug_struct("SettingsView")
+            .field("memory_mb", memory_mb)
+            .field("memory_auto_mb", memory_auto_mb)
+            .field("memory_now_mb", memory_now_mb)
+            .field("memory_host_mb", memory_host_mb)
+            .field("cpus", cpus)
+            .field("cpus_auto", cpus_auto)
+            .field("cpus_host", cpus_host)
+            .field("cpus_now", cpus_now)
+            .field("restart", restart)
+            .field("sized", sized)
+            .field("proxy", proxy)
+            .field("proxy_now", &proxy_now.as_deref().map(without_login))
+            .field(
+                "mirrors",
+                &mirrors.iter().map(|m| without_login(m)).collect::<Vec<_>>(),
+            )
+            .field("insecure", insecure)
+            .field("address_pool", address_pool)
+            .field("address_pool_default", address_pool_default)
+            .field("overlaps", overlaps)
+            .finish()
+    }
+}
+
 /// A range of the machine's own that the engine's address range overlaps: traffic to one of the two goes astray.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Overlap {
@@ -105,8 +152,9 @@ pub struct Overlap {
     pub interface: String,
 }
 
-/// Every setting, as kept and as in force. Answered by `engine.settings` and `engine.configure`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// Every setting, as kept and as in force. Answered by `engine.settings` and `engine.configure`. Its `Debug`
+/// never prints the login an address in it may carry (the proxy's, the proxy in force, a mirror's).
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SettingsView {
     /// The memory ceiling the person set, in MiB. Absent: the engine decides.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -189,6 +237,30 @@ mod tests {
         assert!(
             json.contains("ada:hunter2@proxy.example.com:3128"),
             "{json}"
+        );
+    }
+
+    #[test]
+    fn no_login_is_in_what_debug_prints_of_every_setting() {
+        let v = SettingsView {
+            proxy: Proxy {
+                mode: ProxyMode::Manual,
+                http: Some("http://ada:hunter2@proxy.example.com:3128".into()),
+                ..Proxy::default()
+            },
+            proxy_now: Some("http://ada:hunter2@proxy.example.com:3128".into()),
+            mirrors: vec!["https://ada:hunter2@mirror.example.com".into()],
+            ..SettingsView::default()
+        };
+        let said = format!("{v:?}");
+        assert!(!said.contains("hunter2") && !said.contains("ada"), "{said}");
+        assert!(
+            said.contains("proxy_now: Some(\"http://[login]@proxy.example.com:3128\")"),
+            "{said}"
+        );
+        assert!(
+            said.contains("https://[login]@mirror.example.com"),
+            "{said}"
         );
     }
 }
