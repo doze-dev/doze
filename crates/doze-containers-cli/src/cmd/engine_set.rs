@@ -125,6 +125,22 @@ pub(crate) enum Adopt {
     Keep(Why),
 }
 
+impl Adopt {
+    /// The decision as the JSON says it (`decided`). Scripts read it, so it is written here and not taken from
+    /// how Rust prints the type: renaming a variant does not change it.
+    pub(crate) fn word(self) -> &'static str {
+        match self {
+            Adopt::Fresh => "Fresh",
+            Adopt::Newer => "Newer",
+            Adopt::Already => "Already",
+            Adopt::Keep(Why::NewerThere) => "Keep(NewerThere)",
+            Adopt::Keep(Why::SameVersion) => "Keep(SameVersion)",
+            Adopt::Keep(Why::DirtyOverClean) => "Keep(DirtyOverClean)",
+            Adopt::Keep(Why::Unknown) => "Keep(Unknown)",
+        }
+    }
+}
+
 /// Why the engine in use stays.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Why {

@@ -183,7 +183,10 @@ pub fn checks_for(m: &Machine, stacks: &[StackDomains]) -> Vec<Check> {
     let declaring: Vec<&StackDomains> = stacks.iter().filter(|s| !s.domains.is_empty()).collect();
     for s in &declaring {
         for c in checks(m, Some(s)) {
-            let about = !c.name.starts_with("domains: stale route ");
+            let about = !c
+                .name
+                .strip_prefix("domains: ")
+                .is_some_and(|n| n.starts_with(doze_names::setup::trust::STALE_ROUTE));
             let at = match out.iter().position(|o| o.name == c.name) {
                 Some(i) => i,
                 None => {

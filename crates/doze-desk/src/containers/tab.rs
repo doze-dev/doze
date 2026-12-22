@@ -211,6 +211,37 @@ pub fn volumes(e: &EngineState) -> (String, Vec<VolumeLine>) {
     )
 }
 
+/// What the Engine page's head button does. Its word is [`EngineVerb::label`]; a surface acts on which it is,
+/// never on the word.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EngineVerb {
+    /// Puts the VM to sleep. `asks`: containers run, so the person is asked first.
+    Sleep {
+        /// Whether to ask first.
+        asks: bool,
+    },
+    /// Wakes the VM.
+    Wake,
+}
+
+impl EngineVerb {
+    /// The word on the button; a verb that asks first ends in an ellipsis.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            EngineVerb::Sleep { asks: true } => "Sleep now…",
+            EngineVerb::Sleep { asks: false } => "Sleep now",
+            EngineVerb::Wake => "Wake",
+        }
+    }
+
+    /// Whether it puts the VM to sleep.
+    #[must_use]
+    pub const fn sleeps(self) -> bool {
+        matches!(self, EngineVerb::Sleep { .. })
+    }
+}
+
 /// The Engine page.
 #[derive(Debug, Clone, PartialEq)]
 pub struct EnginePage {
@@ -219,7 +250,7 @@ pub struct EnginePage {
     /// `4 awake · woke in 431 ms for docker compose up`.
     pub detail: String,
     /// The head's button: `Sleep now…` (it asks while containers run), `Sleep now`, or `Wake`.
-    pub verb: Option<&'static str>,
+    pub verb: Option<EngineVerb>,
     /// The Memory card.
     pub memory: Memory,
     /// The Staying warm card.
@@ -252,9 +283,8 @@ pub fn engine(e: &EngineState, now_ms: u64) -> Option<EnginePage> {
         },
         detail,
         verb: commands::of_engine(v, &Invocation::DOZE).map(|c| match (v.vm, c.asks) {
-            (VmPhase::Awake, true) => "Sleep now…",
-            (VmPhase::Awake, false) => "Sleep now",
-            _ => "Wake",
+            (VmPhase::Awake, asks) => EngineVerb::Sleep { asks },
+            _ => EngineVerb::Wake,
         }),
         memory: machine::memory(v),
         warm: machine::warm(v, WarmControl::Settable),

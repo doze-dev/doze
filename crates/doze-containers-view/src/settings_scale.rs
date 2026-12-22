@@ -43,8 +43,8 @@ pub struct Scale {
 /// a machine too small to have two stops.
 #[must_use]
 pub fn scale(label: &str, v: &SettingsView) -> Option<Scale> {
-    let scale = match label {
-        "Memory" if v.sized => {
+    let scale = match crate::settings::Setting::of(label)? {
+        crate::settings::Setting::Memory if v.sized => {
             let step = if v.memory_host_mb <= SMALL_MB {
                 512
             } else {
@@ -61,7 +61,7 @@ pub fn scale(label: &str, v: &SettingsView) -> Option<Scale> {
                 hands_back: true,
             }
         }
-        "CPUs" if v.sized => Scale {
+        crate::settings::Setting::Cpus if v.sized => Scale {
             memory: false,
             lo: 1,
             hi: v.cpus_host * MOST_FIFTHS / 5,

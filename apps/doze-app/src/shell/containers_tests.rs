@@ -67,7 +67,7 @@ fn the_engine_page_reads_dockers_side_and_offers_the_default_only_when_it_would_
     let (engine, docker) = vcx.update(|_, cx| {
         let v = c.read(cx);
         (
-            matches!(&v.shown, Shown::Engine(Some(p)) if p.verb == Some("Sleep now…")),
+            matches!(&v.shown, Shown::Engine(Some(p)) if p.verb == Some(doze_desk::containers::EngineVerb::Sleep { asks: true })),
             v.docker.clone(),
         )
     });

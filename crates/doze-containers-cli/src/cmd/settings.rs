@@ -233,7 +233,7 @@ fn typed(x: &Run<'_, '_>, what: &Setting) -> Result<(&'static str, Change), Prob
                 )
             })?;
             whole(
-                "Memory",
+                settings::Setting::Memory.label(),
                 Configure {
                     memory_mb: Some(mb),
                     ..Configure::default()
@@ -247,18 +247,18 @@ fn typed(x: &Run<'_, '_>, what: &Setting) -> Result<(&'static str, Change), Prob
                     "cpus 4   (or auto, all)",
                 )
             })?;
-            Ok(("CPUs", Change::Cpus(typed)))
+            Ok((settings::Setting::Cpus.label(), Change::Cpus(typed)))
         }
-        Setting::Proxy(a) => Ok(("Proxy", Change::Proxy(a.clone()))),
+        Setting::Proxy(a) => Ok((settings::Setting::Proxy.label(), Change::Proxy(a.clone()))),
         Setting::Mirrors { urls } => whole(
-            "Mirrors",
+            settings::Setting::Mirrors.label(),
             Configure {
                 mirrors: Some(split(urls)),
                 ..Configure::default()
             },
         ),
         Setting::Insecure { hosts } => whole(
-            "Insecure",
+            settings::Setting::Insecure.label(),
             Configure {
                 insecure: Some(split(hosts)),
                 ..Configure::default()
@@ -270,7 +270,7 @@ fn typed(x: &Run<'_, '_>, what: &Setting) -> Result<(&'static str, Change), Prob
                 r => r.to_owned(),
             };
             whole(
-                "Addresses",
+                settings::Setting::Addresses.label(),
                 Configure {
                     address_pool: Some(range),
                     ..Configure::default()

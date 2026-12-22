@@ -49,8 +49,14 @@ impl TrustRequest {
     }
 }
 
+/// How the step of a route no stack declares any more begins; the domain follows. A reader that looks for these
+/// steps (to offer their removal) looks for this, so the step and its readers cannot drift apart.
+pub const STALE_ROUTE: &str = "stale route ";
+
 /// What is in place for a request, without privilege: a step per route, one for the authority, one per rotated-out root
 /// still trusted, one per stale route.
+///
+/// A stale route's step is named [`STALE_ROUTE`] and the domain.
 pub fn trust_status(req: &TrustRequest) -> Vec<Step> {
     let mut steps: Vec<Step> = req
         .routes()
@@ -78,7 +84,7 @@ pub fn trust_status(req: &TrustRequest) -> Vec<Step> {
     }
     for d in &req.prune {
         steps.push(Step::new(
-            &format!("stale route {d}"),
+            &format!("{STALE_ROUTE}{d}"),
             false,
             format!("no stack declares {d} any more; doze trust removes its route"),
         ));
