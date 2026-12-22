@@ -248,3 +248,54 @@ mod tests {
         assert!(is_exact("8.1.8", 2) && !is_exact("8.1", 2) && is_exact("16.14", 1));
     }
 }
+
+/// Whether the file `marker` (the one that says "this folder holds the engine's data", such as `PG_VERSION`) is
+/// there. `Ok(false)` only when the system says nothing is at that path. Anything else that is not a readable plain
+/// file (a failed look, a dangling link, a folder) is an error naming the path: a module that deletes or remakes a
+/// data folder on "absent" must never take "could not look" for it.
+pub fn marker_present(marker: &std::path::Path) -> Result<bool> {
+    match std::fs::symlink_metadata(marker) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(io_error("looking for", marker)(e)),
+        Ok(_) => match std::fs::metadata(marker) {
+            Ok(m) if m.is_file() => Ok(true),
+            Ok(_) => Err(not_data(marker, "it is not a file")),
+            Err(e) => Err(io_error("looking at", marker)(e)),
+        },
+    }
+}
+
+fn not_data(path: &std::path::Path, why: &str) -> Error {
+    Error::new(
+        ErrorKind::Invalid,
+        format!(
+            "{}: {why}. doze will not make new data over it; move it away, or put back what is missing",
+            path.display()
+        ),
+    )
+}
+
+/// Puts the freshly made data folder `staging` at `dir`. Only a `dir` that is absent, or a real folder with nothing
+/// in it, is replaced: one that holds anything, or is a link, is left exactly as it is and the error names it. The
+/// caller removes `staging` afterwards either way.
+pub fn place_made(staging: &std::path::Path, dir: &std::path::Path) -> Result<()> {
+    match std::fs::symlink_metadata(dir) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(io_error("looking at", dir)(e)),
+        Ok(m) if !m.is_dir() => return Err(not_data(dir, "it is not a folder")),
+        Ok(_) => {
+            let mut entries = std::fs::read_dir(dir).map_err(io_error("reading", dir))?;
+            match entries.next() {
+                None => std::fs::remove_dir(dir).map_err(io_error("removing the empty", dir))?,
+                Some(Ok(_)) => {
+                    return Err(not_data(
+                        dir,
+                        "it holds files but not the engine's data as doze makes it",
+                    ));
+                }
+                Some(Err(e)) => return Err(io_error("reading", dir)(e)),
+            }
+        }
+    }
+    std::fs::rename(staging, dir).map_err(io_error("placing", dir))
+}
