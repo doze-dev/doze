@@ -11,7 +11,8 @@ use std::collections::BTreeMap;
 
 use doze_containers_client::control::SettingsView;
 use doze_containers_view::settings::{self, Change, Note};
-use doze_containers_view::settings_form::{self as sheets, Choice, Kind};
+use doze_containers_view::settings_form::{self as sheets, Kind};
+use doze_containers_view::settings_scale::{self, Scale};
 use doze_containers_view::{Invocation, Tone};
 
 use super::state::{EngineState, Reach};
@@ -31,15 +32,15 @@ pub enum Kept {
     TooOld,
 }
 
-/// A size's row: pressed, not typed.
+/// A size's row: moved along its scale, not typed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Size {
     /// `Memory`.
     pub label: &'static str,
     /// `up to 12 GB (sized for this machine)`.
     pub value: String,
-    /// What may be pressed; none where sizes cannot be set (a Linux host).
-    pub choices: Vec<Choice>,
+    /// The stops it moves through; none where sizes cannot be set (a Linux host).
+    pub scale: Option<Scale>,
 }
 
 /// A typed setting's row: changed in its sheet.
@@ -116,7 +117,7 @@ pub fn cards(e: &EngineState) -> Cards {
             .map(|r| Size {
                 label: r.label,
                 value: r.value.plain(),
-                choices: sheets::choices(r.label, v),
+                scale: settings_scale::scale(r.label, v),
             })
             .collect(),
         network: sheets::TYPED

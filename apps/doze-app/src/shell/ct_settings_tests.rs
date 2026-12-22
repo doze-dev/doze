@@ -1,13 +1,15 @@
 //! The Engine page's settings against the scripted engine on a real socket: read once when the page opens and
-//! again only when the engine's VM changes phase (never while the page sits open); a pressed size asks one change
-//! and shows the engine's answer, the waiting note with it; a sheet says what it cannot read and what the engine
+//! again only when the engine's VM changes phase (never while the page sits open); a size's slider asks nothing while
+//! it is dragged and one change when it is let go, and shows the engine's answer, the waiting note with it; a sheet says what it cannot read and what the engine
 //! refuses under its field and stays open, then closes on a change and says it; and an engine too old for settings
 //! is said once, with no control.
 
 use doze_desk::containers::Pane;
 use doze_desk::containers::fixtures::day;
 use doze_desk::containers::settings::{Cards, Known};
-use gpui::{Entity, TestAppContext, VisualTestContext};
+use gpui::{
+    Entity, Modifiers, MouseButton, Pixels, Point, TestAppContext, VisualTestContext, point,
+};
 use serde_json::{Value, json};
 
 use super::super::Root;
@@ -87,6 +89,18 @@ fn settled(
     cards(c, vcx)
 }
 
+/// Where stop `stop` of `steps` is on the rail of the slider `id`.
+fn stop_at(vcx: &mut VisualTestContext, id: &'static str, stop: u8, steps: u8) -> Point<Pixels> {
+    let rail = vcx.debug_bounds(id).unwrap();
+    let along = f32::from(stop) / f32::from(steps);
+    point(rail.origin.x + rail.size.width * along, rail.center().y)
+}
+
+fn configures(engine: &super::Engine) -> usize {
+    let ops = engine.fake.ops();
+    ops.iter().filter(|o| *o == "engine.configure").count()
+}
+
 fn known(cards: Cards) -> Known {
     match cards {
         Cards::Known(k) => *k,
@@ -112,7 +126,7 @@ fn fill(root: &Entity<Root>, vcx: &mut VisualTestContext, text: &str) {
 }
 
 #[gpui::test]
-fn settings_are_read_on_opening_and_on_a_phase_change_and_a_pressed_size_waits(
+fn settings_are_read_on_opening_and_on_a_phase_change_and_a_slid_size_waits(
     cx: &mut TestAppContext,
 ) {
     let pool = "172.17.0.0/12";
@@ -139,14 +153,21 @@ fn settings_are_read_on_opening_and_on_a_phase_change_and_a_pressed_size_waits(
         vcx.run_until_parked();
     }
     assert_eq!(reads(&engine), 1, "no read while the page sits open");
-    // 8 GB pressed: one change, and the answer's waiting note with the page's own Sleep now.
-    let eight = k.sizes[0]
-        .choices
-        .iter()
-        .find(|c| c.word == "8 GB")
-        .unwrap();
-    let change = eight.change.clone();
-    vcx.update(|_, cx| c.update(cx, |v, cx| v.change_setting(change, cx)));
+    // Memory runs from 2 GB to this machine's 16 GB a gigabyte at a time, and stands where the engine chose.
+    let memory = k.sizes[0].scale.unwrap();
+    assert_eq!((memory.steps(), memory.stop(), memory.own), (14, 10, true));
+    // The knob is pressed at 5 GB and dragged to 8 GB: nothing is asked while it is held.
+    let none = Modifiers::none();
+    let five = stop_at(vcx, "ct-limit-memory", 3, 14);
+    vcx.simulate_mouse_down(five, MouseButton::Left, none);
+    vcx.run_until_parked();
+    let eight = stop_at(vcx, "ct-limit-memory", 6, 14);
+    vcx.simulate_mouse_move(eight, MouseButton::Left, none);
+    vcx.run_until_parked();
+    assert_eq!(configures(&engine), 0, "a drag asks nothing");
+    // Let go: one change, and the answer's waiting note with the page's own Sleep now.
+    vcx.simulate_mouse_up(eight, MouseButton::Left, none);
+    vcx.run_until_parked();
     let k = known(settled(
         &c,
         vcx,
@@ -176,12 +197,14 @@ fn settings_are_read_on_opening_and_on_a_phase_change_and_a_pressed_size_waits(
     ));
     assert_eq!(k.sizes[0].value, "up to 8 GB");
     assert_eq!(reads(&engine), 2);
-    let ops = engine.fake.ops();
-    assert_eq!(
-        ops.iter().filter(|o| *o == "engine.configure").count(),
-        1,
-        "{ops:?}"
-    );
+    assert_eq!(configures(&engine), 1, "{:?}", engine.fake.ops());
+    // Pressing the knob where it stands and letting go asks nothing.
+    let stands = stop_at(vcx, "ct-limit-memory", 6, 14);
+    vcx.simulate_mouse_down(stands, MouseButton::Left, none);
+    vcx.run_until_parked();
+    vcx.simulate_mouse_up(stands, MouseButton::Left, none);
+    vcx.run_until_parked();
+    assert_eq!(configures(&engine), 1, "{:?}", engine.fake.ops());
 }
 
 #[gpui::test]

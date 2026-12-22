@@ -1,10 +1,11 @@
-//! The engine's settings on the Engine page: Limits (the memory ceiling and the CPUs, pressed; a size that waits
-//! for the VM to sleep, with the page's own Sleep now) and Network (the proxy, Docker Hub's mirrors, the insecure
+//! The engine's settings on the Engine page: Limits (the memory ceiling and the CPUs, each on a slider; a size that
+//! waits for the VM to sleep, with the page's own Sleep now) and Network (the proxy, Docker Hub's mirrors, the insecure
 //! registries and the address range, each changed in a sheet over the page). Every word is the engine view's
 //! (`doze_desk::containers::settings`); this draws them, reads them when the page opens or the engine itself
 //! changed, and asks for a change off the UI thread. Nothing here runs on a timer.
 
 use doze_containers_view::settings::{Change, Note};
+use doze_containers_view::settings_scale::Scale;
 use doze_desk::containers::settings::{Cards, Known, Size, Typed};
 use doze_desk::containers::{EnginePage, Pane};
 use gpui::{AnyElement, Context, IntoElement, div, prelude::*, px};
@@ -12,11 +13,28 @@ use gpui::{AnyElement, Context, IntoElement, div, prelude::*, px};
 use super::{ContainersEvent, ContainersView};
 use crate::instance::ui::{button, card, heading};
 use crate::kit::{mono, s};
+use crate::slider::{Slid, Slider, slider};
 use crate::theme::{Tokens, alpha, ty};
 use crate::widgets::{OnClick, seg};
 
 /// The width of a row's name, in both cards: their values start on one line.
 const NAME: f32 = 92.;
+/// The most a size's slider widens to: wider, a stop is further than a small move of the hand.
+const SLIDER: f32 = 340.;
+/// The width of the word at either end of a slider (`16 GB`).
+const END: f32 = 40.;
+
+/// A size's slider away from where the engine keeps it: held by the pointer, or let go at a stop the engine has
+/// been asked for and has not answered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Sliding {
+    /// The size's row.
+    label: &'static str,
+    /// The stop its knob is at.
+    stop: u32,
+    /// The pointer still holds it.
+    held: bool,
+}
 
 impl ContainersView {
     /// Reads the engine's settings off the UI thread, when the Engine page is the one shown; the page draws them
@@ -47,8 +65,34 @@ impl ContainersView {
         .detach();
     }
 
-    /// A pressed choice: asked of the engine off the UI thread. Its answer is the settings after it, which the hub
-    /// keeps and the page then shows; a refusal is said at the foot.
+    /// A size's slider moved. Dragging only moves the knob and the words beside it; letting go asks the engine
+    /// for the stop, unless it is the one the size already stands at.
+    fn slid(&mut self, label: &'static str, scale: Scale, slid: Slid, cx: &mut Context<Self>) {
+        let next = match slid {
+            Slid::To(stop) => Some(Sliding {
+                label,
+                stop,
+                held: true,
+            }),
+            Slid::Let(stop) if stop == scale.stop() => None,
+            Slid::Let(stop) => {
+                self.change_setting(scale.change(stop), cx);
+                Some(Sliding {
+                    label,
+                    stop,
+                    held: false,
+                })
+            }
+        };
+        if next != self.sliding {
+            self.sliding = next;
+            cx.notify();
+        }
+    }
+
+    /// A change of a setting: asked of the engine off the UI thread. Its answer is the settings after it, which
+    /// the hub keeps and the page then shows; a refusal is said at the foot. Either way a slider let go for it
+    /// goes back to where the engine keeps its size.
     pub(crate) fn change_setting(&mut self, change: Change, cx: &mut Context<Self>) {
         let hub = self.hub.clone();
         cx.spawn(async move |this, cx| {
@@ -56,9 +100,15 @@ impl ContainersView {
                 .background_executor()
                 .spawn(async move { hub.engine_change(change) })
                 .await;
-            let _ = this.update(cx, |v, cx| match asked {
-                Err(why) => v.refused("", why, cx),
-                Ok(()) => v.refresh(cx),
+            let _ = this.update(cx, |v, cx| {
+                if v.sliding.is_some_and(|s| !s.held) {
+                    v.sliding = None;
+                    cx.notify();
+                }
+                match asked {
+                    Err(why) => v.refused("", why, cx),
+                    Ok(()) => v.refresh(cx),
+                }
             });
         })
         .detach();
@@ -102,47 +152,107 @@ fn notes(t: &Tokens, notes: &[Note]) -> impl IntoIterator<Item = gpui::Div> {
         .collect::<Vec<_>>()
 }
 
-/// One size: what is in force, and its choices to press.
-fn size(t: &Tokens, id: &'static str, size: &Size, cx: &mut Context<ContainersView>) -> gpui::Div {
-    let value = div()
-        .min_h(px(24.))
-        .text_color(t.bright)
-        .child(s(&size.value));
-    if size.choices.is_empty() {
-        return named(t, size.label, value);
-    }
-    let items = size
-        .choices
-        .iter()
-        .map(|c| {
-            let change = c.change.clone();
-            let click: OnClick = Box::new(cx.listener(move |v: &mut ContainersView, _, _, cx| {
-                v.change_setting(change.clone(), cx);
-            }));
-            // The one kept asks nothing when pressed again.
-            let click = (!c.on).then_some(click);
-            (div().child(s(&c.word)).into_any_element(), c.on, click)
-        })
-        .collect();
+/// One size: what is in force, the slider that moves it between its scale's ends, and the button that hands it
+/// back to the engine (`Auto` for memory, `All` for the CPUs, lit while the engine decides).
+fn size(
+    t: &Tokens,
+    ids: (&'static str, &'static str),
+    size: &Size,
+    sliding: Option<Sliding>,
+    cx: &mut Context<ContainersView>,
+) -> gpui::Div {
+    let said = |words: String| div().min_h(px(24.)).text_color(t.bright).child(s(&words));
+    let Some(scale) = size.scale else {
+        return named(t, size.label, said(size.value.clone()));
+    };
+    let label = size.label;
+    let (rail, back) = ids;
+    let sliding = sliding.filter(|s| s.label == label);
+    // While the knob is away from the kept size, the words say the stop it is at.
+    let words = sliding.map_or_else(|| size.value.clone(), |s| scale.said(s.stop));
+    let me = cx.weak_entity();
+    let drawn = Slider {
+        id: rail,
+        steps: scale.steps(),
+        at: sliding.map_or_else(|| scale.stop(), |s| s.stop),
+        held: sliding.is_some_and(|s| s.held),
+    };
+    // Both rows' ends are as wide as each other, so the two rails start and end on one line.
+    let end = |stop: u32| {
+        div()
+            .w(px(END))
+            .flex_none()
+            .text_size(px(ty::SM))
+            .text_color(t.dim)
+            .child(scale.word(stop))
+    };
+    let own = scale.own && sliding.is_none();
+    let click: OnClick = Box::new(cx.listener(move |v: &mut ContainersView, _, _, cx| {
+        v.change_setting(scale.handed_back(), cx);
+    }));
+    let word = if scale.memory { "Auto" } else { "All" };
+    // Already the engine's: pressing it again asks nothing.
+    let hand_back = (
+        div()
+            .w(px(30.))
+            .flex()
+            .justify_center()
+            .child(word)
+            .into_any_element(),
+        own,
+        (!own).then_some(click),
+    );
+    let row = div()
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .child(end(0).flex().justify_end())
+        .child(
+            slider(t, drawn, move |slid, cx| {
+                let _ = me.update(cx, |v, cx| v.slid(label, scale, slid, cx));
+            })
+            .flex_1()
+            .min_w(px(120.))
+            .max_w(px(SLIDER)),
+        )
+        .child(end(scale.steps()))
+        .child(div().debug_selector(move || back.to_owned()).child(seg(
+            t,
+            back,
+            11.,
+            vec![hand_back],
+        )));
     named(
         t,
-        size.label,
+        label,
         div()
             .flex()
             .flex_col()
+            .flex_1()
+            .min_w_0()
             .gap(px(6.))
-            .child(value)
-            .child(div().flex().child(seg(t, id, 11., items))),
+            .child(said(words))
+            .child(row),
     )
 }
 
 /// The Limits card: memory and CPUs, and under them a size that waits for the VM to sleep.
-fn limits(t: &Tokens, k: &Known, p: &EnginePage, cx: &mut Context<ContainersView>) -> gpui::Div {
+fn limits(
+    t: &Tokens,
+    k: &Known,
+    p: &EnginePage,
+    sliding: Option<Sliding>,
+    cx: &mut Context<ContainersView>,
+) -> gpui::Div {
     let mut c = card(t).child(heading(t, "Limits", None));
-    let ids = ["ct-limit-memory", "ct-limit-cpus"];
+    let ids = [
+        ("ct-limit-memory", "ct-limit-memory-auto"),
+        ("ct-limit-cpus", "ct-limit-cpus-all"),
+    ];
     for (i, (id, row)) in ids.into_iter().zip(&k.sizes).enumerate() {
         c = c.child(
-            size(t, id, row, cx).when(i > 0, |d| d.pt(px(8.)).border_t_1().border_color(t.line)),
+            size(t, id, row, sliding, cx)
+                .when(i > 0, |d| d.pt(px(8.)).border_t_1().border_color(t.line)),
         );
     }
     if k.waits.is_empty() {
@@ -227,7 +337,12 @@ pub(super) enum Drawn {
     Pair(gpui::Div, gpui::Div),
 }
 
-pub(super) fn cards(t: &Tokens, p: &EnginePage, cx: &mut Context<ContainersView>) -> Drawn {
+pub(super) fn cards(
+    t: &Tokens,
+    p: &EnginePage,
+    sliding: Option<Sliding>,
+    cx: &mut Context<ContainersView>,
+) -> Drawn {
     match &p.settings {
         Cards::Unread => Drawn::Nothing,
         Cards::TooOld { what, fix } => Drawn::One(
@@ -236,7 +351,7 @@ pub(super) fn cards(t: &Tokens, p: &EnginePage, cx: &mut Context<ContainersView>
                 .child(div().child(s(what)))
                 .child(mono(fix.clone(), ty::SM, t.dim)),
         ),
-        Cards::Known(k) => Drawn::Pair(limits(t, k, p, cx), network(t, k, cx)),
+        Cards::Known(k) => Drawn::Pair(limits(t, k, p, sliding, cx), network(t, k, cx)),
     }
 }
 

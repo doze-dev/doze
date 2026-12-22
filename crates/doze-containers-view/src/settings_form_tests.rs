@@ -41,63 +41,6 @@ fn every_row_named_here_is_a_row_the_settings_have() {
 }
 
 #[test]
-fn a_sizes_choices_are_the_ones_every_surface_offers_with_the_kept_one_on() {
-    let said = |label: &str, v: &SettingsView| -> Vec<(String, bool)> {
-        choices(label, v)
-            .into_iter()
-            .map(|c| (c.word, c.on))
-            .collect()
-    };
-    let word = |w: &str, on: bool| (w.to_owned(), on);
-    assert_eq!(
-        said("Memory", &mac()),
-        [
-            word("4 GB", false),
-            word("8 GB", false),
-            word("12 GB", false),
-            word("Auto", true)
-        ]
-    );
-    let set = SettingsView {
-        memory_mb: Some(8192),
-        cpus: Some(3),
-        ..mac()
-    };
-    assert_eq!(said("Memory", &set).get(1), Some(&word("8 GB", true)));
-    // A count typed in a terminal that is none of the choices is shown among them, on.
-    assert_eq!(
-        said("CPUs", &set),
-        [
-            word("2", false),
-            word("3", true),
-            word("4", false),
-            word("6", false),
-            word("All", false)
-        ]
-    );
-    let pressed = choices("Memory", &mac());
-    assert_eq!(
-        configure(pressed.first().unwrap().change.clone()).memory_mb,
-        Some(4096)
-    );
-    assert_eq!(
-        configure(pressed.last().unwrap().change.clone()).memory_mb,
-        Some(0),
-        "Auto gives the size back to the engine"
-    );
-    let linux = SettingsView {
-        sized: false,
-        ..mac()
-    };
-    assert_eq!(
-        choices("Memory", &linux),
-        [],
-        "no VM to size on a Linux host"
-    );
-    assert_eq!(choices("Proxy", &mac()), [], "typed, not pressed");
-}
-
-#[test]
 fn a_sheet_opens_holding_what_is_kept_and_is_read_as_typing_is() {
     let kept = SettingsView {
         mirrors: vec!["https://a.example".into(), "https://b.example".into()],

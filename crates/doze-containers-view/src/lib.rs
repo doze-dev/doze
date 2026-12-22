@@ -64,6 +64,7 @@ pub mod pull;
 pub mod root;
 pub mod settings;
 pub mod settings_form;
+pub mod settings_scale;
 pub mod shelf;
 pub mod shell;
 pub mod stack;

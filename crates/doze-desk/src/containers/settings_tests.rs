@@ -14,12 +14,14 @@ fn known(e: &EngineState) -> Known {
 #[test]
 fn the_cards_say_every_setting_the_command_says() {
     let k = known(&day());
-    let sizes: Vec<(&str, &str, Vec<&str>)> = k
+    // Each size with its scale: how many steps, the stop it stands at, and whether the engine decides.
+    let sizes: Vec<(&str, &str, (u32, u32, bool))> = k
         .sizes
         .iter()
         .map(|s| {
-            let on = s.choices.iter().filter(|c| c.on).map(|c| c.word.as_str());
-            (s.label, s.value.as_str(), on.collect())
+            let scale = s.scale.unwrap();
+            let stands = (scale.steps(), scale.stop(), scale.own);
+            (s.label, s.value.as_str(), stands)
         })
         .collect();
     assert_eq!(
@@ -28,9 +30,9 @@ fn the_cards_say_every_setting_the_command_says() {
             (
                 "Memory",
                 "up to 12 GB (sized for this machine)",
-                vec!["Auto"]
+                (14, 10, true)
             ),
-            ("CPUs", "all 8 cores", vec!["All"]),
+            ("CPUs", "all 8 cores", (7, 7, true)),
         ]
     );
     assert_eq!(k.waits, [], "nothing waits");
@@ -92,12 +94,12 @@ fn a_waiting_size_and_an_overlap_are_said() {
     );
 }
 
-/// On a Linux host there is no VM to size: the rows say whose the memory is, and offer nothing to press.
+/// On a Linux host there is no VM to size: the rows say whose the memory is, and have no scale to move along.
 #[test]
 fn a_linux_host_has_no_sizes_to_set() {
     let k = known(&boards::linux());
     for s in &k.sizes {
-        assert_eq!(s.choices, [], "{}", s.label);
+        assert_eq!(s.scale, None, "{}", s.label);
     }
     assert_eq!(
         k.sizes.first().unwrap().value,
