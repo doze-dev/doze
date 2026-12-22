@@ -56,6 +56,15 @@ pub enum Msg {
     Event(Event),
     /// A sample of the `stats` stream.
     Stats(StatsView),
+    /// A sample of the meters, with when the engine took it (milliseconds since the Unix epoch). Rates are measured
+    /// between the times samples were taken, not the times the loop got to them: samples that waited while a
+    /// shell had the terminal all arrive in one moment.
+    Sampled {
+        /// When the engine took it.
+        at_ms: u64,
+        /// The sample.
+        sample: StatsView,
+    },
     /// Lines of the log being read (of container `id`).
     LogLines {
         /// The container.

@@ -390,3 +390,25 @@ fn a_panel_with_rows_for_some_graphs_drops_the_last_first_and_still_says_them() 
  ⏎ how to connect  l logs  s shell  d details  z sleep  x stop  : go to  ^k find anything  ? keys  q quit",
     );
 }
+
+/// Samples that waited while a shell had the terminal arrive together. The rate between two of them is over the two
+/// seconds between when the engine took them, not the moment the loop handled both: measured by the loop's clock,
+/// the second sample made no rate at all, and the next one a rate many times too high.
+#[test]
+fn a_rate_is_measured_between_the_times_samples_were_taken() {
+    let mut run = Run::opened(awake(), containers());
+    let at = |at_ms: u64, rx: u64| {
+        let mut sample = stats();
+        for c in &mut sample.containers {
+            (c.net_rx_bytes, c.net_tx_bytes) = (Some(rx), Some(0));
+        }
+        Msg::Sampled { at_ms, sample }
+    };
+    // Three samples taken two seconds apart, all handled in the same moment.
+    run.send(at(NOW, 1_000));
+    run.send(at(NOW + 2_000, 5_000));
+    run.send(at(NOW + 4_000, 7_000));
+    let h = &run.model.history[&id("shop-web-1")];
+    let received: Vec<u64> = h.net.iter().map(|(rx, _)| *rx).collect();
+    assert_eq!(received, [2_000, 1_000], "bytes a second between samples");
+}
