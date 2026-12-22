@@ -200,3 +200,88 @@ async fn a_stream_never_runs_more_than_a_window_ahead_of_its_reader() {
     }
     assert_eq!(read, 1000);
 }
+
+/// What a stream's handler holds (a socket to its engine, here a flag) is let go when the host drops the stream, even
+/// while the handler waits on its own source with nothing to send. It used to wait there for good.
+#[tokio::test(flavor = "current_thread")]
+async fn a_dropped_stream_ends_its_handler() {
+    struct Held(Arc<AtomicU32>);
+    impl Drop for Held {
+        fn drop(&mut self) {
+            self.0.store(0, Ordering::SeqCst);
+        }
+    }
+    let open = Arc::new(AtomicU32::new(0));
+    let o = open.clone();
+    let module = handler(move |c: Incoming| {
+        let o = o.clone();
+        async move {
+            o.store(1, Ordering::SeqCst);
+            let _source = Held(o);
+            let row = Row {
+                cells: [("n".to_string(), "0".to_string())].into(),
+                tone: String::new(),
+            };
+            let _ = c.responder.item(&row).await;
+            // Its source is quiet: nothing more to send, for as long as anyone reads.
+            std::future::pending::<()>().await;
+        }
+    });
+    let (host, _m) = connected(ALL, nothing(), module).await;
+    let mut stream = host
+        .stream(
+            Method::Tail,
+            &TailArgs {
+                panel: "p".into(),
+                selector: String::new(),
+                instance: common::instance(),
+            },
+            CallOpts::default(),
+        )
+        .unwrap();
+    assert!(stream.next::<Row>().await.unwrap().is_ok());
+    assert_eq!(open.load(Ordering::SeqCst), 1);
+    drop(stream);
+    let from = Instant::now();
+    while open.load(Ordering::SeqCst) == 1 {
+        assert!(
+            from.elapsed() < Duration::from_secs(5),
+            "the handler still holds its source after the host dropped the stream"
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+/// A handler that keeps sending after the host dropped the stream is told so by its next item, whether or not it
+/// had credit left.
+#[tokio::test(flavor = "current_thread")]
+async fn an_item_after_the_stream_was_dropped_says_cancelled() {
+    let said = Arc::new(std::sync::Mutex::new(None));
+    let s = said.clone();
+    let module = handler(move |c: Incoming| {
+        let s = s.clone();
+        async move {
+            let row = Row {
+                cells: Default::default(),
+                tone: String::new(),
+            };
+            let _ = c.responder.item(&row).await;
+            c.cancel.cancelled().await;
+            *s.lock().unwrap() = Some(c.responder.item(&row).await.map_err(|e| e.kind()));
+        }
+    });
+    let (host, _m) = connected(ALL, nothing(), module).await;
+    let args = TailArgs {
+        panel: "p".into(),
+        selector: String::new(),
+        instance: common::instance(),
+    };
+    let mut stream = host
+        .stream(Method::Tail, &args, CallOpts::default())
+        .unwrap();
+    assert!(stream.next::<Row>().await.unwrap().is_ok());
+    drop(stream);
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let got = *said.lock().unwrap();
+    assert_eq!(got, Some(Err(ErrorKind::Cancelled)));
+}

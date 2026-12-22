@@ -68,6 +68,11 @@ their call; green on five targets.
 - **A handler that keeps only `call.cancel` drops the responder at once** (edition 2021+ closures and async blocks
   capture fields precisely), and the peer then answers "dropped without an answer" for it. That safeguard is the
   point, but the SDK should hand handlers a context that keeps the call alive.
+- **A cancelled stream is cut; a cancelled unary call is not.** When the receiver gives a stream up (it drops it, the
+  deadline passes, the connection ends) the peer drops the handler's future at its next wait and `Responder::item`
+  answers `Cancelled`, so a handler waiting on its own source with nothing to send lets that source go. No answer
+  is sent for it: nobody is waiting. A unary handler is left to finish, because it may be half-way through a change
+  (a migration, a provision); it reads `cancel` itself if it can stop early.
 - An unknown capability bit from a newer module is kept, not refused; an unknown callback is refused with a structured
   `Unsupported` and the channel stays usable (`tests/compat.rs`).
 - **A handle must not travel alone** (2026-11-15, PR #42's flaky cancel test). macOS's collector of descriptors in

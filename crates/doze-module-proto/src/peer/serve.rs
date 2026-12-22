@@ -76,6 +76,8 @@ pub struct Responder {
     /// Stream credit (streams only), and the signal that more arrived.
     pub(super) credit: Option<super::Credit>,
     pub(super) answered: bool,
+    /// The call's cancellation: a stream stops sending once it fires.
+    pub(super) cancel: Cancel,
 }
 
 impl Responder {
@@ -106,7 +108,9 @@ impl Responder {
         r
     }
 
-    /// Sends one stream item, waiting for credit from the receiver first.
+    /// Sends one stream item, waiting for credit from the receiver first. `Cancelled` once the receiver has given the
+    /// stream up (it cancelled the call, its deadline passed, or the connection ended): nothing more is sent, and a
+    /// wait for credit that will never come ends.
     pub async fn item<T: minicbor::Encode<()>>(&self, v: &T) -> Result<(), Error> {
         let credit = self
             .credit
@@ -121,7 +125,16 @@ impl Responder {
             if self.inner.is_closed() {
                 return Err(Error::new(ErrorKind::Cancelled, "the connection ended"));
             }
-            more.await;
+            tokio::select! {
+                () = more => {}
+                () = self.cancel.cancelled() => break,
+            }
+        }
+        if self.cancel.is_cancelled() {
+            return Err(Error::new(
+                ErrorKind::Cancelled,
+                "the receiver stopped reading the stream",
+            ));
         }
         let body = msg::encode(v).map_err(|e| Error::new(ErrorKind::Internal, e.to_string()))?;
         self.send(Kind::Item, &body)
@@ -136,9 +149,14 @@ impl Responder {
 }
 
 impl Drop for Responder {
-    /// A handler that returns without answering would leave the caller waiting for its deadline: answer for it.
+    /// A handler that returns without answering would leave the caller waiting for its deadline: answer for it. A
+    /// call the caller cancelled has nobody waiting, and is only forgotten.
     fn drop(&mut self) {
         if self.answered {
+            return;
+        }
+        if self.cancel.is_cancelled() && !self.inner.is_closed() && self.credit.is_some() {
+            self.done();
             return;
         }
         let e = Error::new(

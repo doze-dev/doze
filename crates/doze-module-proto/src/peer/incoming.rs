@@ -115,6 +115,7 @@ pub(super) fn incoming(
         inner: inner.clone(),
         credit,
         answered: false,
+        cancel: cancel.clone(),
     };
     let call = Incoming {
         method,
@@ -122,8 +123,30 @@ pub(super) fn incoming(
         args: args.to_vec(),
         handle,
         responder,
-        cancel,
+        cancel: cancel.clone(),
     };
-    tokio::spawn(handler(call));
+    serve(
+        handler(call),
+        (method.shape() == Shape::Stream).then_some(cancel),
+    );
     Ok(())
+}
+
+/// Runs a handler. A stream (`cut` is its cancellation) is dropped when its receiver gives it up: its handler may
+/// be waiting on its own source (a database's command stream) with nothing to send, and would otherwise keep that
+/// source open for a reader that has gone. Dropping the handler closes what it holds. A unary call is left to
+/// finish: it may be half-way through a change.
+fn serve(serving: impl Future<Output = ()> + Send + 'static, cut: Option<Cancel>) {
+    let Some(cut) = cut else {
+        tokio::spawn(serving);
+        return;
+    };
+    tokio::spawn(async move {
+        // The handler first: one that was about to send hears `Cancelled` from its item before it is dropped.
+        tokio::select! {
+            biased;
+            () = serving => {}
+            () = cut.cancelled() => {}
+        }
+    });
 }
