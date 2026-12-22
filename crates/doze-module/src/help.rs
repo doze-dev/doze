@@ -148,7 +148,9 @@ pub fn empty_data_dir(data_dir: &str) -> Result<Provisioned> {
 
 /// Where the engine must listen, made ready to listen on: the main listener's backend as the host granted it (PLAN.md
 /// D13), or `fallback` in the instance's socket directory if none was granted. For a socket, its directory is made
-/// private and a stale socket from a crash is removed.
+/// private and a stale socket from a crash is removed. A socket that something still answers on is not stale: it is
+/// left alone and the error says so, since removing it would start a second engine on the same data while the first
+/// can no longer be reached.
 pub fn prepare_backend(instance: &Instance, fallback: &str) -> Result<Address> {
     let granted = instance
         .listeners
@@ -163,9 +165,31 @@ pub fn prepare_backend(instance: &Instance, fallback: &str) -> Result<Address> {
         if let Some(dir) = socket.parent() {
             doze_os::fs::private_dir(dir).map_err(io_error("creating", dir))?;
         }
+        refuse_answering(socket, &instance.name)?;
         clear_stale(socket)?;
     }
     Ok(addr)
+}
+
+/// An error if something accepts a connection on `socket`: an engine of this instance that is still running.
+#[cfg(unix)]
+fn refuse_answering(socket: &std::path::Path, name: &str) -> Result<()> {
+    if std::os::unix::net::UnixStream::connect(socket).is_err() {
+        return Ok(());
+    }
+    Err(Error::new(
+        ErrorKind::Unavailable,
+        format!(
+            "instance {name:?} is already running: something answers on {}, and doze did not start it in this run. \
+             Stop that process, then wake {name} again",
+            socket.display()
+        ),
+    ))
+}
+
+#[cfg(not(unix))]
+fn refuse_answering(_socket: &std::path::Path, _name: &str) -> Result<()> {
+    Ok(())
 }
 
 /// A connection to the running engine's main backend, for a module that asks its engine something (an admin
@@ -247,55 +271,28 @@ mod tests {
         assert_eq!(settings(&user, &["port"]), vec![("work_mem", "64MB")]);
         assert!(is_exact("8.1.8", 2) && !is_exact("8.1", 2) && is_exact("16.14", 1));
     }
-}
 
-/// Whether the file `marker` (the one that says "this folder holds the engine's data", such as `PG_VERSION`) is
-/// there. `Ok(false)` only when the system says nothing is at that path. Anything else that is not a readable plain
-/// file (a failed look, a dangling link, a folder) is an error naming the path: a module that deletes or remakes a
-/// data folder on "absent" must never take "could not look" for it.
-pub fn marker_present(marker: &std::path::Path) -> Result<bool> {
-    match std::fs::symlink_metadata(marker) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
-        Err(e) => Err(io_error("looking for", marker)(e)),
-        Ok(_) => match std::fs::metadata(marker) {
-            Ok(m) if m.is_file() => Ok(true),
-            Ok(_) => Err(not_data(marker, "it is not a file")),
-            Err(e) => Err(io_error("looking at", marker)(e)),
-        },
+    /// A socket something answers on is left alone and the start refused; one nobody listens on is removed.
+    #[cfg(unix)]
+    #[test]
+    fn a_socket_that_answers_is_not_removed() {
+        let d = std::env::temp_dir().join(format!("dzm-help-sock-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        assert!(std::fs::create_dir_all(&d).is_ok());
+        let socket = d.join("s.sock");
+        let listening = std::os::unix::net::UnixListener::bind(&socket);
+        assert!(listening.is_ok());
+        let err = refuse_answering(&socket, "cache")
+            .err()
+            .map(|e| e.message)
+            .unwrap_or_default();
+        assert!(err.contains("already running"), "{err}");
+        assert!(socket.exists());
+        drop(listening);
+        assert!(
+            refuse_answering(&socket, "cache").is_ok(),
+            "nobody listens now"
+        );
+        let _ = std::fs::remove_dir_all(&d);
     }
-}
-
-fn not_data(path: &std::path::Path, why: &str) -> Error {
-    Error::new(
-        ErrorKind::Invalid,
-        format!(
-            "{}: {why}. doze will not make new data over it; move it away, or put back what is missing",
-            path.display()
-        ),
-    )
-}
-
-/// Puts the freshly made data folder `staging` at `dir`. Only a `dir` that is absent, or a real folder with nothing
-/// in it, is replaced: one that holds anything, or is a link, is left exactly as it is and the error names it. The
-/// caller removes `staging` afterwards either way.
-pub fn place_made(staging: &std::path::Path, dir: &std::path::Path) -> Result<()> {
-    match std::fs::symlink_metadata(dir) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        Err(e) => return Err(io_error("looking at", dir)(e)),
-        Ok(m) if !m.is_dir() => return Err(not_data(dir, "it is not a folder")),
-        Ok(_) => {
-            let mut entries = std::fs::read_dir(dir).map_err(io_error("reading", dir))?;
-            match entries.next() {
-                None => std::fs::remove_dir(dir).map_err(io_error("removing the empty", dir))?,
-                Some(Ok(_)) => {
-                    return Err(not_data(
-                        dir,
-                        "it holds files but not the engine's data as doze makes it",
-                    ));
-                }
-                Some(Err(e)) => return Err(io_error("reading", dir)(e)),
-            }
-        }
-    }
-    std::fs::rename(staging, dir).map_err(io_error("placing", dir))
 }

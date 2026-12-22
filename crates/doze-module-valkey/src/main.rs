@@ -164,8 +164,11 @@ impl Module for Valkey {
             args.push(a.to_string());
         }
         if s.save.is_none() {
-            // No periodic snapshots, but one when doze stops it: a cache that sleeps wakes with its keys.
-            args.extend(["--shutdown-on-sigterm".to_string(), "save".to_string()]);
+            // No periodic snapshots, but one when doze stops it: a cache that sleeps wakes with its keys. On SIGINT
+            // too: that is what Linux sends it when the daemon dies under it.
+            for signal in ["--shutdown-on-sigterm", "--shutdown-on-sigint"] {
+                args.extend([signal.to_string(), "save".to_string()]);
+            }
         }
         let typed = [
             ("maxmemory", &s.maxmemory),
