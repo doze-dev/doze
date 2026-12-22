@@ -348,3 +348,30 @@ fn removing_a_repository_frees_what_only_it_linked() {
         Err(doze_oci_registry::Error::BadName(_))
     ));
 }
+
+/// A repository that lost one of its link directories (a removal cut short, a disk tidied by hand) is still removed
+/// whole: the directory that is missing is passed over and the rest goes.
+#[test]
+fn a_repository_missing_a_link_directory_is_still_removed() {
+    use doze_fs::fs::Fs as _;
+    let w = World::new();
+    w.push_image("r", "v1", 1);
+    w.push_image("build/7", "out", 2);
+    let repo = std::path::Path::new(support::ROOT)
+        .join("repos")
+        .join(Digest::of(b"build/7").hex());
+    let tags = repo.join("tags");
+    for entry in w.fs.list_dir(&tags).unwrap() {
+        w.fs.remove_file(&tags.join(&entry.name)).unwrap();
+    }
+    assert!(w.fs.remove_dir(&tags).unwrap());
+
+    assert!(w.reg.remove_repository("build/7").unwrap());
+    assert_eq!(w.get("/v2/build/7/manifests/out").code(), "NAME_UNKNOWN");
+    assert!(
+        w.fs.list_dir(&repo).is_err(),
+        "the repository's directory is still there"
+    );
+    assert!(!w.reg.remove_repository("build/7").unwrap());
+    assert_eq!(w.tags("r"), ["v1"]);
+}
