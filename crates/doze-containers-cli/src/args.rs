@@ -54,6 +54,7 @@ pub enum ContainersCmd {
     /// Make a container from an image and start it: attached, or with -d in the background
     Run(Box<RunArgs>),
     /// The list (the same as the bare command; -a includes stopped)
+    #[command(aliases = ["ls", "list"])]
     Ps(Ps),
     /// A container's output, from its kept log (never wakes it); -f follows
     Logs(Logs),
