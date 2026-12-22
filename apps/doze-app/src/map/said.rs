@@ -102,12 +102,7 @@ pub(crate) fn said_of(snap: &words::Snapshot, now: SystemTime) -> HashMap<String
                     .unwrap_or_default()
             };
             let at = v.task.as_ref().and_then(|r| r.ran_at);
-            match task_is(v) {
-                TaskIs::Running => (format!("{} running", v.name), "cool"),
-                TaskIs::NotRun => (format!("{} not run yet", v.name), "bad"),
-                TaskIs::Failed => (format!("{} failed {} ago", v.name, ago(at)), "bad"),
-                TaskIs::Done => (format!("{} ✓ {} ago", v.name, ago(at)), "bad"),
-            }
+            last_run_said(&v.name, task_is(v), &ago(at))
         });
         let held_by = v
             .holders
@@ -219,6 +214,17 @@ pub(crate) fn reading_order(l: &Layout, ids: &[CardId]) -> Vec<CardId> {
     out
 }
 
+/// A task's own "last run" line and its tone, toned as "before it" tones the same states: a task that ran well is
+/// not an alarm, and one that has not run yet is only quiet.
+fn last_run_said(name: &str, is: TaskIs, ago: &str) -> (String, &'static str) {
+    match is {
+        TaskIs::Running => (format!("{name} running"), "cool"),
+        TaskIs::NotRun => (format!("{name} not run yet"), "dim"),
+        TaskIs::Failed => (format!("{name} failed {ago} ago"), "bad"),
+        TaskIs::Done => (format!("{name} ✓ {ago} ago"), "ok"),
+    }
+}
+
 /// "before it": the setup tasks it needs, toned by the worst of them, and how long ago the last one ran.
 fn before_it(s: &Said, now: SystemTime) -> Line {
     if s.tasks.is_empty() {
@@ -264,7 +270,21 @@ fn before_it(s: &Said, now: SystemTime) -> Line {
 mod tests {
     use doze_map::{Instance, Kind, Mapper, Options};
 
-    use super::reading_order;
+    use super::{TaskIs, last_run_said, reading_order};
+
+    /// Only a task that failed is drawn as an alarm: one that ran well was red too.
+    #[test]
+    fn a_task_that_ran_well_is_not_drawn_as_failed() {
+        let tone = |is| last_run_said("migrate", is, "2m").1;
+        assert_eq!(tone(TaskIs::Done), "ok");
+        assert_eq!(tone(TaskIs::NotRun), "dim");
+        assert_eq!(tone(TaskIs::Running), "cool");
+        assert_eq!(tone(TaskIs::Failed), "bad");
+        assert_eq!(
+            last_run_said("migrate", TaskIs::Done, "2m").0,
+            "migrate ✓ 2m ago"
+        );
+    }
 
     /// "needed by" lists the callers in the map's reading order (Go `flow.ranked`), not the order they were read in.
     #[test]
