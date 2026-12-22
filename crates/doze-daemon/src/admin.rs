@@ -4,7 +4,6 @@
 
 use crate::Daemon;
 use doze_control::{ActionView, ResourceView, Response, fault};
-use doze_engine::Cause;
 use doze_engine::modules::ModuleInstance;
 use std::sync::Arc;
 
@@ -35,8 +34,42 @@ fn not_declared(name: &str) -> Response {
     )
 }
 
-/// Go's `ResetData`: stops it, removes its data and run folders, and forgets a task's last run (it runs again at its
-/// next trigger).
+/// What a job run by [`while_kept_off`] made, and how putting the instance back into the run went.
+pub(crate) struct KeptOff<T> {
+    pub(crate) made: T,
+    pub(crate) put_back: Result<(), String>,
+}
+
+/// Runs `work` on `name` while nothing can start it: holds the name (one reset, migrate, add or remove at a time),
+/// turns the instance off, which stops it and refuses every wake, and when `work` ends puts it back as it was. A stop
+/// alone is not enough for work on an instance's data: stopping a database drops its clients, a pooled client
+/// reconnects within milliseconds, and that connection would start the engine on the folder being worked on.
+pub(crate) async fn while_kept_off<T, F>(
+    d: &Daemon,
+    name: &str,
+    work: impl FnOnce() -> F,
+) -> Result<KeptOff<T>, String>
+where
+    F: std::future::Future<Output = T>,
+{
+    let _held = d.claim(name)?;
+    let e = d.engine();
+    let was_off = e.get(name).is_some_and(|i| i.off);
+    e.set_off(name, true)
+        .await
+        .map_err(|err| format!("stopping {name:?}: {err}"))?;
+    let made = work().await;
+    let put_back = match was_off {
+        true => Ok(()),
+        false => e.set_off(name, false).await.map_err(|err| {
+            format!("{name:?} is still turned off, and putting it back into the run failed: {err}")
+        }),
+    };
+    Ok(KeptOff { made, put_back })
+}
+
+/// `reset`: stops the instance and keeps it from waking, removes its data and run folders, and forgets a task's
+/// last run (it runs again at its next trigger). The instance is back in the run, asleep, when this answers.
 pub(crate) async fn reset(d: &Daemon, name: &str) -> Response {
     if name.is_empty() {
         return failed("reset needs an instance name".into(), "");
@@ -44,17 +77,24 @@ pub(crate) async fn reset(d: &Daemon, name: &str) -> Response {
     if !declared(d, name) {
         return not_declared(name);
     }
-    let e = d.engine();
-    if let Err(err) = e.stop(name, Cause::Command).await {
-        return failed(format!("stopping {name:?}: {err}"), "");
+    let wiped = while_kept_off(d, name, || async {
+        // Its containers go with its data (`crate::container::for_modules`).
+        crate::container::for_modules::remove_owned_by(d.module(name)).await;
+        // A data folder can hold many files, and the task record is a file rewritten: on a blocking thread.
+        let (owned, name) = (d.clone(), name.to_owned());
+        d.heavy(move || wipe(&owned, &name))
+            .await
+            .unwrap_or_else(|err| failed(err, ""))
+    })
+    .await;
+    match wiped {
+        Err(err) => failed(err, ""),
+        Ok(KeptOff { made, put_back }) if made.ok => match put_back {
+            Ok(()) => made,
+            Err(err) => failed(format!("the data of {name:?} was removed, but {err}"), ""),
+        },
+        Ok(KeptOff { made, .. }) => made,
     }
-    // Its containers go with its data (`crate::container::for_modules`).
-    crate::container::for_modules::remove_owned_by(d.module(name)).await;
-    // A data folder can hold many files, and the task record is a file rewritten: on a blocking thread.
-    let (owned, name) = (d.clone(), name.to_owned());
-    d.heavy(move || wipe(&owned, &name))
-        .await
-        .unwrap_or_else(|err| failed(err, ""))
 }
 
 /// Removes `name`'s data and run folders and forgets a task's last run. It blocks.
@@ -235,19 +275,19 @@ pub(crate) async fn migrate(d: &Daemon, name: &str) -> Response {
         Ok(false) => return none(),
         Err(err) => return failed(err, ""),
     }
-    let _held = match d.claim(name) {
-        Ok(c) => c,
+    let ctx = d.engine().ctx_for(name);
+    let KeptOff {
+        made: moved,
+        put_back,
+    } = match while_kept_off(d, name, || mi.migrate(&ctx)).await {
+        Ok(kept) => kept,
         Err(err) => return failed(err, ""),
     };
-    let e = d.engine();
-    let was_off = e.get(name).is_some_and(|i| i.off);
-    if let Err(err) = e.set_off(name, true).await {
-        return failed(format!("stopping {name:?}: {err}"), "");
-    }
-    let moved = mi.migrate(&e.ctx_for(name)).await;
-    // Back into the run as it was.
-    if !was_off {
-        let _ = e.set_off(name, false).await;
+    if let Err(err) = put_back {
+        return match moved {
+            Ok(said) => failed(format!("the migration ran ({said}), but {err}"), ""),
+            Err(why) => failed(format!("{why}; and {err}"), ""),
+        };
     }
     match moved {
         Ok(said) => Response {
@@ -258,3 +298,7 @@ pub(crate) async fn migrate(d: &Daemon, name: &str) -> Response {
         Err(err) => failed(err, ""),
     }
 }
+
+#[cfg(all(test, unix))]
+#[path = "admin_tests.rs"]
+mod tests;
