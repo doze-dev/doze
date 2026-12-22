@@ -59,11 +59,26 @@ use std::time::Duration;
 /// Where a stack's daemon listens (Go's `ControlSocketPath`): `<data_dir>/run/doze.admin.sock`.
 /// Stops the engines and apps that a daemon which was killed left running for the stack whose data folder is
 /// `data_dir`, each asked to stop and given its grace before any kill; `None` when there were none, else what was done
-/// in one sentence. For `doze down` with no daemon, under the stack's lock: a running daemon's own processes match
-/// their records too. It blocks while they stop.
-pub fn stop_leftovers(data_dir: &Path) -> Option<String> {
-    let swept = doze_engine::pidfile::sweep(ctl::RunDir::of(data_dir).path());
-    (!swept.is_empty()).then(|| entry::leftovers_said(&swept))
+/// in one sentence. For `doze down` with no daemon. A running daemon's own processes match their records too, so
+/// the sweep runs only while this holds the lock a daemon holds for its whole life (`doze.daemon.lock`): with a
+/// daemon running or starting it sweeps nothing. It blocks while they stop, and tells `say` what it waits for.
+///
+/// # Errors
+/// A daemon holds the lock, or the lock could not be taken: nothing was swept.
+pub fn stop_leftovers(
+    data_dir: &Path,
+    say: &mut dyn FnMut(String),
+) -> Result<Option<String>, String> {
+    let run = ctl::RunDir::of(data_dir);
+    let _held = entry::daemon_lock(&run)?;
+    let swept = doze_engine::leftovers::sweep(run.path(), say);
+    Ok((!swept.is_empty()).then(|| entry::leftovers_said(&swept)))
+}
+
+/// The pids [`stop_leftovers`] would ask to stop now. It signals nothing.
+#[must_use]
+pub fn leftovers_now(data_dir: &Path) -> Vec<u32> {
+    doze_engine::leftovers::would_stop(ctl::RunDir::of(data_dir).path())
 }
 
 pub fn socket_path(data_dir: &Path) -> PathBuf {

@@ -18,6 +18,10 @@ pub const ARG: &str = "__daemon";
 /// that writes a line to its log has that long again from the line.
 const START_WAIT: Duration = Duration::from_secs(10);
 
+// A daemon that is stopping what an earlier one left writes a line this often, and must not be taken for one that
+// hangs.
+const _: () = assert!(doze_engine::leftovers::SAY_EVERY.as_secs() * 2 < START_WAIT.as_secs());
+
 /// How long a start waits while the daemon's `__fetch` child says a download is under way (a fresh doze home fetches
 /// each module before the daemon serves): as long as the daemon itself gives the child, after which it fails the
 /// download and exits, which the start sees.

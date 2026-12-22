@@ -343,6 +343,7 @@ impl Unit {
                     pid: t.pid()?,
                     ask,
                     grace: Grace::Declared.of(p),
+                    token: t.token().to_owned(),
                 })
             })
             .collect()

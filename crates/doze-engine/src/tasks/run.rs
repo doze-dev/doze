@@ -366,7 +366,7 @@ async fn exec(
         .stderr(Stdio::piped());
     let mut tree = doze_os::tree::Tree::spawn(cmd).map_err(|err| err.to_string())?;
     let pids = e.pids(name);
-    let _recorded = tree.pid().map(|pid| pids.short(pid));
+    let _recorded = tree.pid().map(|pid| pids.short(pid, tree.token()));
     log.attach(&mut tree, "");
     let limit = ts.timeout.unwrap_or(NO_LIMIT);
     let waited = unless_cancelled(&mut cancel, tokio::time::timeout(limit, tree.wait())).await;

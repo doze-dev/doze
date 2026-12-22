@@ -382,6 +382,28 @@ pub(crate) fn catalog(config: &Path) -> Result<Catalog, String> {
     .with_service_downloads(Arc::new(services)))
 }
 
+/// The lock a daemon holds for its whole life, taken without waiting. Whoever holds it is the one process that may
+/// start, or stop, what the stack's records name.
+///
+/// # Errors
+/// Another process holds it (a daemon running or starting), or it could not be opened.
+pub(crate) fn daemon_lock(run: &RunDir) -> Result<std::fs::File, String> {
+    let held = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(run.path().join("doze.daemon.lock"))
+        .map_err(|e| e.to_string())?;
+    match held.try_lock() {
+        Ok(()) => Ok(held),
+        Err(std::fs::TryLockError::WouldBlock) => Err(format!(
+            "another doze daemon is starting for {}",
+            run.path().display()
+        )),
+        Err(std::fs::TryLockError::Error(e)) => Err(e.to_string()),
+    }
+}
+
 /// The stack's run folder, made, when no daemon serves it yet: the data folder comes from doze.hcl read without its
 /// modules (the shape pass), so nothing starts before this answers.
 pub fn no_daemon_yet(config: &Path, version: &str) -> Result<(RunDir, std::fs::File), String> {
@@ -394,35 +416,20 @@ pub fn no_daemon_yet(config: &Path, version: &str) -> Result<(RunDir, std::fs::F
     doze_os::fs::private_dir(run.path()).map_err(|e| e.to_string())?;
     refuse_if_running(&run)?;
     // Held for this daemon's life (the OS drops it with the process): two started at once cannot both get here.
-    let held = std::fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(run.path().join("doze.daemon.lock"))
-        .map_err(|e| e.to_string())?;
-    match held.try_lock() {
-        Ok(()) => {
-            // This daemon's alone now: what it starts with is recorded for `doze sync` (a failure only loses that).
-            if let Err(e) = ctl::write_blocks(&run, &shape) {
-                crate::say::say(format_args!(
-                    "could not record the blocks it starts with: {e}"
-                ));
-            }
-            // And the module pins of doze.lock it starts with, so `doze up` sees a pin moved since.
-            if let Err(e) = crate::started_pins::write(&run, &crate::started_pins::lock_of(config))
-            {
-                crate::say::say(format_args!(
-                    "could not record the module pins it starts with: {e}"
-                ));
-            }
-            Ok((run, held))
-        }
-        Err(std::fs::TryLockError::WouldBlock) => Err(format!(
-            "another doze daemon is starting for {}",
-            run.path().display()
-        )),
-        Err(std::fs::TryLockError::Error(e)) => Err(e.to_string()),
+    let held = daemon_lock(&run)?;
+    // This daemon's alone now: what it starts with is recorded for `doze sync` (a failure only loses that).
+    if let Err(e) = ctl::write_blocks(&run, &shape) {
+        crate::say::say(format_args!(
+            "could not record the blocks it starts with: {e}"
+        ));
     }
+    // And the module pins of doze.lock it starts with, so `doze up` sees a pin moved since.
+    if let Err(e) = crate::started_pins::write(&run, &crate::started_pins::lock_of(config)) {
+        crate::say::say(format_args!(
+            "could not record the module pins it starts with: {e}"
+        ));
+    }
+    Ok((run, held))
 }
 
 fn refuse_if_running(run: &RunDir) -> Result<(), String> {

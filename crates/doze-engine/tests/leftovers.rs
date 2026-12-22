@@ -43,7 +43,7 @@ fn kill_host_at(d: &Dir, moment: &str) -> Vec<u32> {
 #[allow(clippy::unwrap_used)] // test code
 async fn next_engine_sweeps(d: &Dir, pids: &[u32]) {
     let next = Engine::builder("host", d.path()).build().unwrap();
-    assert!(next.reconcile().await.is_ok());
+    assert!(next.reconcile(|_| {}).await.is_ok());
     assert!(all_gone(pids).await, "left behind: {pids:?}");
     let run = d.path().join("run");
     assert!(!run.join("backend-web.pid").exists());
@@ -58,7 +58,7 @@ async fn a_leftover_that_saves_on_its_way_out_is_asked_not_killed() {
     let pids = kill_host_at(&d, "saving");
     let next = Engine::builder("host", d.path()).build().unwrap();
     let asked = Instant::now();
-    let swept = next.reconcile().await.unwrap();
+    let swept = next.reconcile(|_| {}).await.unwrap();
     // The wait is for the leftover's exit, not for its grace: one that goes when asked costs the next start
     // moments, not the seconds it was allowed.
     assert!(
@@ -89,7 +89,7 @@ async fn a_leftover_that_is_already_gone_is_not_waited_for() {
     assert!(record.exists(), "the killed host left its record");
     let next = Engine::builder("host", d.path()).build().unwrap();
     let asked = Instant::now();
-    let swept = next.reconcile().await.unwrap();
+    let swept = next.reconcile(|_| {}).await.unwrap();
     assert!(
         asked.elapsed() < Duration::from_secs(1),
         "{:?}",

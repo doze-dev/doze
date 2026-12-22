@@ -35,6 +35,7 @@ pub mod foreground;
 pub mod fs;
 pub mod guard;
 pub mod home;
+pub mod identity;
 pub mod interrupt;
 #[cfg(unix)]
 pub mod launchd;

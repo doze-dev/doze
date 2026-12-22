@@ -51,13 +51,23 @@ pub enum Stopped {
 pub struct Tree {
     child: tokio::process::Child,
     os: imp::Tree,
+    token: String,
 }
 
 impl Tree {
-    /// Starts `cmd` as the leader of a new tree. The caller sets arguments, environment and stdio.
-    pub fn spawn(cmd: tokio::process::Command) -> io::Result<Tree> {
+    /// Starts `cmd` as the leader of a new tree. The caller sets arguments, environment and stdio. The tree is given
+    /// a token of its own in its environment ([`crate::identity::TREE_VAR`]), which everything it starts inherits:
+    /// how a process is later proven to be of this tree and no other.
+    pub fn spawn(mut cmd: tokio::process::Command) -> io::Result<Tree> {
+        let token = crate::identity::new_token();
+        cmd.env(crate::identity::TREE_VAR, &token);
         let (child, os) = imp::spawn(cmd)?;
-        Ok(Tree { child, os })
+        Ok(Tree { child, os, token })
+    }
+
+    /// The token in the environment of this tree's processes.
+    pub fn token(&self) -> &str {
+        &self.token
     }
 
     /// The leader's process id, while it has not been reaped.

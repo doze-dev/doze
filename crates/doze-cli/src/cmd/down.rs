@@ -97,9 +97,18 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &DryRun, notices: &mut Noti
     let stopped = match found {
         Found::Unknown => return Err(unknown()),
         Found::Gone(_) => {
-            // A daemon that was killed left its engines running, and nothing else would ever stop them.
-            if let Some(said) = doze_daemon::stop_leftovers(stack.key.dir()) {
-                notices.add(said);
+            // A daemon that was killed left its engines running, and nothing else would ever stop them. What is
+            // being waited for is said as it goes: a database may take its whole grace to write what it holds.
+            let err = &mut *ctx.err;
+            let mut say = |line: String| {
+                let _ = writeln!(err, "{line}");
+            };
+            match doze_daemon::stop_leftovers(stack.key.dir(), &mut say) {
+                Ok(Some(said)) => notices.add(said),
+                Ok(None) => {}
+                Err(why) => notices.add(format!(
+                    "did not look for processes a stopped daemon left running: {why}"
+                )),
             }
             false
         }
@@ -232,6 +241,14 @@ fn plan(stack: &Stack, found: &Found) -> Result<Plan, Diagnostic> {
         Found::Gone(files) => {
             for (path, what) in files {
                 plan.step("leftovers", Op::Remove, *what, path.display().to_string());
+            }
+            for pid in doze_daemon::leftovers_now(stack.key.dir()) {
+                plan.step(
+                    "leftovers",
+                    Op::Do,
+                    format!("stop pid {pid}"),
+                    "a stopped daemon left it running; it is asked, and waited for",
+                );
             }
             plan.unchanged("the stack (doze is not running)");
         }

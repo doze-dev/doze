@@ -158,15 +158,19 @@ impl Engine {
     /// and given its grace before any kill, and returns what it stopped. It is for a daemon's start, before anything
     /// can ask this engine for a start: it refuses unless the engine is quiet (nothing starting, running, being
     /// stopped or waiting to restart), since this engine's own processes match their records too. The wait runs on a
-    /// blocking thread, with the engine's lock free.
-    pub async fn reconcile(&self) -> Result<Vec<crate::pidfile::Swept>, Error> {
+    /// blocking thread, with the engine's lock free; `say` is told what is being waited for, before anything is
+    /// asked and every few seconds after.
+    pub async fn reconcile(
+        &self,
+        mut say: impl FnMut(String) + Send + 'static,
+    ) -> Result<Vec<crate::pidfile::Swept>, Error> {
         let run_dir = self.stack().run_dir();
         if !self.update(|c| c.m.quiet()) {
             return Err(Error::Failed(
                 "not sweeping leftovers: this engine already runs something; sweep before anything starts".into(),
             ));
         }
-        tokio::task::spawn_blocking(move || crate::pidfile::sweep(&run_dir))
+        tokio::task::spawn_blocking(move || crate::leftovers::sweep(&run_dir, &mut say))
             .await
             .map_err(|e| Error::Failed(format!("sweeping leftovers: {e}")))
     }
