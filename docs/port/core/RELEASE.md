@@ -123,7 +123,7 @@ stops with "could not find the latest release".
 
 ## Modules
 
-`.github/workflows/modules-release.yml` releases one module: postgres, mariadb, ferret, valkey, kvrocks or temporal.
+`.github/workflows/modules-release.yml` releases one module: postgres, mariadb, valkey, kvrocks or temporal.
 
 **kafka and aws release from their own repositories** since the repository split (2026-12): doze-broker and
 doze-cloud each carry a `modules-release.yml` of their own (and doze-broker the standalone download, now named
@@ -156,7 +156,7 @@ The commented dispatch step at the end of the `publish` job is the faster path; 
 (owner), which does not exist.
 
 Versions: each Rust module starts above every withdrawn Go-built version of that module: **0.3.0** for postgres,
-valkey, kvrocks, temporal, mariadb and ferret (Go reached postgres 0.2.4); kafka and aws did the same in what are now
+valkey, kvrocks, temporal and mariadb (Go reached postgres 0.2.4); kafka and aws did the same in what are now
 their own repositories. Those Go versions are withdrawn (doze-registry `withdrawn.yaml`, which now names versions) and may never be
 published again. Every Rust release is protocol 2; the Go doze takes only protocol-1 releases, so it never selects one.
 
