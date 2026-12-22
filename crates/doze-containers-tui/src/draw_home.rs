@@ -4,7 +4,7 @@
 
 use crate::draw::Pen;
 use crate::draw_panel::frame;
-use crate::draw_vitals::{memory, spells, sweep};
+use crate::draw_vitals::{self, spells, sweep};
 use crate::model::Model;
 use crate::paint::Ink;
 use doze_containers_client::control::{ContainerPhase, ContainerView};
@@ -287,8 +287,14 @@ fn about_panel(m: &Model, c: &ContainerView, r: Rect, pen: &mut Pen<'_>) {
         lines.push(Line::new());
         y += written(lines, inside, y, pen);
     }
-    if let Some(h) = m.history.get(&c.id) {
-        y += memory(h, inside, y, pen);
+    // The graphs take half of what is left at most, and never less than one graph's rows where those are left: the
+    // facts under them are the panel's too.
+    let left = usize::from(inside.height.saturating_sub(y));
+    let most = (left / 2).max(4).min(left);
+    let history = m.history.get(&c.id);
+    let graphs = draw_vitals::lines(history, c.phase, room, Some(most));
+    y += written(graphs, inside, y, pen);
+    if let Some(h) = history {
         y += spells(h, m.now_ms, inside, y, pen);
     }
     let mut under = crate::draw_screens::why_lines(m, c);

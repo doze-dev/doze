@@ -211,7 +211,7 @@ const KEYS: [&[(&str, &str)]; 10] = [
     &[("↑ ↓ j k", "move"), ("/", "filter"), (":", "go to a view")],
     &[("⏎", "open, wake, start"), ("esc", "back"), ("?", "this")],
     &[
-        ("^k", "do anything"),
+        ("^k", super::search::DOES),
         ("q", "back, or quit"),
         ("g G", "first, last"),
     ],

@@ -261,7 +261,7 @@ fn board_14_the_keys() {
  Keys     the same in every view
   ↑ ↓ j k  move                /        filter              :        go to a view
   ⏎        open, wake, start   esc      back                ?        this
-  ^k       do anything         q        back, or quit       g G      first, last
+  ^k       find anything       q        back, or quit       g G      first, last
   l        logs                s        shell               d        details
   x        stop                X        clear stopped       ⌫        remove
   c        copy address        C        copy connect line   [ ]      other containers

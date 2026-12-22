@@ -124,7 +124,7 @@ pub struct Model {
     pub refused: Option<(String, u64)>,
     /// The person asked to leave.
     pub quit: bool,
-    /// The action search box, while it is open.
+    /// The search box, while it is open.
     pub palette: Option<crate::palette::Palette>,
     /// While nothing answers: how many times the view has tried again by itself, and when it last did.
     pub(crate) retried: (u32, u64),

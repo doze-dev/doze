@@ -40,7 +40,7 @@ pub fn update(mut m: Model, msg: Msg, now_ms: u64) -> (Model, Vec<Cmd>) {
         Msg::Event(event) => on_event(&mut m, event, &mut cmds),
         Msg::Stats(sample) => {
             m.known.measured(&sample);
-            history::sampled(&mut m, &sample.containers);
+            history::sampled(&mut m, &sample.containers, now_ms);
             m.stats = sample.containers;
         }
         Msg::LogLines { id, lines } => {
@@ -263,7 +263,7 @@ fn on_event(m: &mut Model, event: Event, cmds: &mut Vec<Cmd>) {
             }
         }
         EventKind::Stats(sample) => {
-            history::sampled(m, &sample.containers);
+            history::sampled(m, &sample.containers, event.at_ms);
             m.stats.clone_from(&sample.containers);
         }
         EventKind::Container(c) => {

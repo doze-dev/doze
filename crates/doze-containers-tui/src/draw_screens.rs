@@ -72,7 +72,7 @@ pub(crate) fn foot(m: &Model, keys: &[Key], pen: &mut Pen<'_>) {
             if crate::draw_home::fits(pen.area) {
                 let search = Key {
                     key: "^k",
-                    does: "do anything".to_owned(),
+                    does: top::search::DOES.to_owned(),
                 };
                 let at = keys.iter().position(|k| k.key == "?").unwrap_or(keys.len());
                 keys.insert(at, search);
@@ -415,7 +415,18 @@ fn facts_lines(m: &Model, c: &ContainerView, width: usize) -> Vec<Line> {
         out.extend(why.into_iter().flat_map(|l| whole(&l, room)).map(indented));
         out.push(Line::new());
     }
-    out.extend(fact_lines(d.rows, room).into_iter().map(indented));
+    // The pane scrolls, so every graph has its rows. They lead the facts; of a container that does not run there
+    // is one line to say so, which follows them.
+    let mut graphs = crate::draw_vitals::lines(m.history.get(&c.id), c.phase, room, None);
+    let facts = fact_lines(d.rows, room);
+    if doze_containers_view::container::is_awake(c) {
+        out.extend(graphs.into_iter().chain(facts).map(indented));
+    } else {
+        graphs.pop();
+        out.extend(facts.into_iter().map(indented));
+        out.push(Line::new());
+        out.extend(graphs.into_iter().map(indented));
+    }
     out
 }
 

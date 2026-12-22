@@ -30,7 +30,7 @@ pub enum Key {
     PageDown,
     /// Ctrl-C: leaves, as `q` does.
     Interrupt,
-    /// `^k`: the action search box.
+    /// `^k`: the search box.
     Jump,
 }
 

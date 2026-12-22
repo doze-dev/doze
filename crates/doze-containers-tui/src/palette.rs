@@ -1,40 +1,44 @@
-//! The box that finds any action by what it is called (`^k`): the selected container's first, then every other
-//! container's, then the views and the engine. It runs an action through the same keys a person would press, so
-//! every question and refusal is the same.
+//! The one search (`^k`): it finds any container, image, volume or screen by its name and goes there, and any action
+//! by what it is called. Before anything is typed it offers what can be done to the selected container, the safe
+//! things first, then the engine's actions and the screens. It runs an action through the same keys a person would
+//! press, so every question and refusal is the same.
 
 use crate::model::Model;
 use crate::msg::{Cmd, Key};
 use crate::screens::{self};
+use crate::update::PAGE;
 use doze_containers_client::control::{ContainerPhase, ContainerView, VmPhase};
 use doze_containers_view::machine;
 use doze_containers_view::stack::{StackVerb, route};
 use doze_containers_view::top::details::Pane;
+use doze_containers_view::top::search::{Kind, rank};
 use doze_containers_view::top::shelf_view::View;
 use doze_containers_view::top::{self, actions};
+use doze_containers_view::{container, shelf};
 
 /// What has been typed, and the row the keys act on.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Palette {
     pub typed: String,
     pub row: usize,
-    /// The highlighted action's words: it stays highlighted when the list changes under it.
-    pub(crate) picked: Option<String>,
+    /// The highlighted row, by its kind and its words: it stays highlighted when the list changes under it.
+    pub(crate) picked: Option<(Kind, String)>,
 }
 
 impl Palette {
     /// The box as it opens, on its first action.
     pub(crate) fn open(m: &Model) -> Palette {
         Palette {
-            picked: items(m, "").into_iter().next().map(|i| i.title),
+            picked: items(m, "").into_iter().next().map(|i| i.key()),
             ..Palette::default()
         }
     }
 
-    /// Where the highlighted action stands among `found`.
+    /// Where the highlighted row stands among `found`.
     pub(crate) fn at(&self, found: &[Item]) -> usize {
         let picked = self.picked.as_ref();
         picked
-            .and_then(|p| found.iter().position(|i| i.title == *p))
+            .and_then(|p| found.iter().position(|i| i.key() == *p))
             .unwrap_or_else(|| self.row.min(found.len().saturating_sub(1)))
     }
 }
@@ -49,21 +53,34 @@ pub(crate) enum Does {
     /// Opens the container's details on one of their panes.
     Pane(String, Pane),
     Go(View),
+    /// Goes to the images, the one of this name selected.
+    Image(String),
+    /// Goes to the volumes, the one of this whole name selected.
+    Volume(String),
     Press(Key),
     /// `engine.warm`.
     Warm(Option<u64>),
 }
 
-/// One row: what it does in words, and what comes of it.
+/// One row: what it is, its name or what it does in words, and what comes of it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Item {
+    pub(crate) kind: Kind,
     pub(crate) title: String,
     pub(crate) detail: String,
     pub(crate) does: Does,
 }
 
+impl Item {
+    /// What tells it from every other row: two kinds may hold the same name.
+    fn key(&self) -> (Kind, String) {
+        (self.kind, self.title.clone())
+    }
+}
+
 fn item(title: impl Into<String>, detail: impl Into<String>, does: Does) -> Item {
     Item {
+        kind: Kind::Action,
         title: title.into(),
         detail: detail.into(),
         does,
@@ -170,20 +187,50 @@ fn of_container(m: &Model, c: &ContainerView, out: &mut Vec<Item>) {
     }
 }
 
+/// A thing found by its name.
+fn named(kind: Kind, title: impl Into<String>, detail: impl Into<String>, does: Does) -> Item {
+    Item {
+        kind,
+        ..item(title, detail, does)
+    }
+}
+
+/// The screens, each by its name.
+fn screens_of(out: &mut Vec<Item>) {
+    for view in View::ALL {
+        let name = view.name();
+        let title: String = name
+            .chars()
+            .enumerate()
+            .map(|(n, c)| if n == 0 { c.to_ascii_uppercase() } else { c })
+            .collect();
+        let detail = match view {
+            View::Disk => "what a clean-up would remove",
+            View::Settings => "memory, CPUs, warm time, proxy, mirrors, addresses",
+            _ => "",
+        };
+        out.push(named(Kind::Screen, title, detail, Does::Go(view)));
+    }
+}
+
+/// Every container, image and volume the engine keeps, each by its name with how it stands or what it holds.
+fn things(m: &Model, out: &mut Vec<Item>) {
+    for c in &m.containers {
+        let state = container::state_word(c.phase);
+        let does = Does::Pane(c.id.clone(), Pane::Facts);
+        out.push(named(Kind::Container, c.name.clone(), state, does));
+    }
+    for i in shelf::images(&m.images, &m.containers, &m.arch, m.now_ms) {
+        let does = Does::Image(i.name.clone());
+        out.push(named(Kind::Image, i.name, i.own, does));
+    }
+    for v in shelf::volumes(&m.volumes, &m.containers) {
+        out.push(named(Kind::Volume, v.name, v.size, Does::Volume(v.full)));
+    }
+}
+
+/// What is done to the engine and the view itself.
 fn everywhere(m: &Model, out: &mut Vec<Item>) {
-    out.push(item("Go to images", "", Does::Go(View::Images)));
-    out.push(item("Go to volumes", "", Does::Go(View::Volumes)));
-    out.push(item(
-        "Go to disk",
-        "what a clean-up would remove",
-        Does::Go(View::Disk),
-    ));
-    out.push(item("Go to engine", "", Does::Go(View::Engine)));
-    out.push(item(
-        "Go to settings",
-        "memory, CPUs, warm time, proxy, mirrors, addresses",
-        Does::Go(View::Settings),
-    ));
     match m.vm() {
         Some(VmPhase::Awake) => out.push(item(
             "Sleep the engine",
@@ -212,25 +259,43 @@ fn everywhere(m: &Model, out: &mut Vec<Item>) {
     out.push(item("Quit", "", Does::Press(Key::Char('q'))));
 }
 
-/// The rows that hold every typed word, in order. Before anything is typed: the selected container's and the
-/// ones for everywhere.
+/// What the box offers. Before anything is typed: what can be done to the selected container, then to the engine,
+/// then the screens. Once something is: every container, image, volume and screen whose name holds every typed
+/// word, the best match first in its group, then the actions called so, in the order they are offered in.
 pub(crate) fn items(m: &Model, typed: &str) -> Vec<Item> {
-    let mut all = Vec::new();
+    let asked = !typed.trim().is_empty();
+    let mut actions = Vec::new();
     if m.link == crate::model::Link::Up {
         let others = m
             .containers
             .iter()
-            .filter(|c| !typed.is_empty() && Some(&c.id) != m.selected.as_ref());
+            .filter(|c| asked && Some(&c.id) != m.selected.as_ref());
         for c in m.selected().into_iter().chain(others) {
-            of_container(m, c, &mut all);
+            of_container(m, c, &mut actions);
         }
     }
-    everywhere(m, &mut all);
-    let typed = typed.to_lowercase();
-    all.retain(|i| {
-        let title = i.title.to_lowercase();
-        typed.split_whitespace().all(|w| title.contains(w))
-    });
+    everywhere(m, &mut actions);
+    let mut screens = Vec::new();
+    screens_of(&mut screens);
+    if !asked {
+        actions.extend(screens);
+        return actions;
+    }
+    let mut found = Vec::new();
+    things(m, &mut found);
+    found.extend(screens);
+    let mut ranked: Vec<(Kind, u8, Item)> = found
+        .into_iter()
+        .filter_map(|i| rank(&i.title, typed).map(|r| (i.kind, r, i)))
+        .collect();
+    // Stable: equal matches of a kind keep the order the engine lists them in.
+    ranked.sort_by_key(|(kind, rank, _)| (*kind, *rank));
+    let mut all: Vec<Item> = ranked.into_iter().map(|(_, _, i)| i).collect();
+    all.extend(
+        actions
+            .into_iter()
+            .filter(|i| rank(&i.title, typed).is_some()),
+    );
     all
 }
 
@@ -241,6 +306,7 @@ pub(crate) fn on_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
     };
     let found = items(m, &open.typed);
     let at = open.at(&found);
+    let last = found.len().saturating_sub(1);
     let row = match key {
         Key::Esc | Key::Jump => return,
         Key::Enter => {
@@ -248,17 +314,22 @@ pub(crate) fn on_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
             let gone = open
                 .picked
                 .as_ref()
-                .is_some_and(|p| found.get(at).is_none_or(|i| i.title != *p));
+                .is_some_and(|p| found.get(at).is_none_or(|i| i.key() != *p));
             if gone {
                 open.picked = None;
                 m.palette = Some(open);
             } else if let Some(chosen) = found.into_iter().nth(at) {
                 run(m, chosen.does, cmds);
+            } else {
+                // Nothing is found: the box stays for what is typed next.
+                m.palette = Some(open);
             }
             return;
         }
-        Key::Down => (at + 1).min(found.len().saturating_sub(1)),
+        Key::Down => (at + 1).min(last),
         Key::Up => at.saturating_sub(1),
+        Key::PageDown => (at + PAGE.unsigned_abs()).min(last),
+        Key::PageUp => at.saturating_sub(PAGE.unsigned_abs()),
         Key::Char(c) => {
             open.typed.push(c);
             0
@@ -271,7 +342,7 @@ pub(crate) fn on_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
     };
     let found = items(m, &open.typed);
     open.row = row.min(found.len().saturating_sub(1));
-    open.picked = found.into_iter().nth(open.row).map(|i| i.title);
+    open.picked = found.into_iter().nth(open.row).map(|i| i.key());
     m.palette = Some(open);
 }
 
@@ -293,8 +364,23 @@ fn run(m: &mut Model, does: Does, cmds: &mut Vec<Cmd>) {
             home(m, cmds);
             screens::go(m, view);
         }
+        Does::Image(name) => {
+            home(m, cmds);
+            screens::go(m, View::Images);
+            // The row follows what it holds (`Shelf::on`), wherever that stands in the table.
+            m.shelf.on = Some(name);
+        }
+        Does::Volume(full) => {
+            home(m, cmds);
+            screens::go(m, View::Volumes);
+            m.shelf.on = Some(full);
+        }
         Does::Pane(id, pane) => {
             home(m, cmds);
+            // A filter that hides it gives way: leaving its details comes back to its row.
+            if !m.shown().contains(&id) {
+                m.filter = crate::model::Filter::default();
+            }
             m.selected = Some(id.clone());
             m.reveal = false;
             m.back = None;

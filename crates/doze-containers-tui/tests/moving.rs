@@ -33,7 +33,7 @@ fn the_search_box_opens_over_every_view() {
     let mut run = Run::opened(awake(), containers());
     run.keys(":images\n").stock(shelf());
     run.send(Msg::Key(Key::Jump));
-    assert!(run.text(100, 20).contains("Do anything"));
+    assert!(run.text(100, 20).contains("Find anything"));
     for c in "disk".chars() {
         run.send(Msg::Key(Key::Char(c)));
     }

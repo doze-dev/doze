@@ -96,7 +96,7 @@ fn the_search_box_finds_an_action_and_runs_it_as_its_key_would() {
     run.keys("sleep web");
     let screen = run.text(130, 34);
     assert!(
-        screen.contains("Do anything") && screen.contains("Sleep shop-web-1"),
+        screen.contains("Find anything") && screen.contains("Sleep shop-web-1"),
         "{screen}"
     );
     run.keys("\n");
@@ -152,10 +152,9 @@ fn a_wake_is_told_in_the_panel_and_remembered_in_its_bar() {
 fn memory_is_drawn_from_the_samples_seen_since_it_opened() {
     let mut run = Run::opened(awake(), containers());
     run.send(Msg::Stats(stats()));
-    assert!(
-        !run.text(130, 34).contains("Memory  "),
-        "one sample is no line"
-    );
+    let first = run.text(130, 34);
+    assert!(first.contains("Memory  60 MB, at most 60 MB"), "{first}");
+    assert!(!first.contains("██"), "one sample is one bar: {first}");
     run.send(Msg::Stats(stats()));
     let screen = run.text(130, 34);
     assert!(screen.contains("Memory  60 MB, at most 60 MB"), "{screen}");

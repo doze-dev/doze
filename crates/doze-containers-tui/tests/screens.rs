@@ -7,6 +7,25 @@ use doze_containers_tui::{Ask, Cmd, Msg, Screen};
 use ratatui_core::style::Color;
 use support::*;
 
+#[test]
+fn a_network_of_its_own_is_said_under_the_longest_key() {
+    let mut run = opened(awake());
+    run.keys("jd");
+    run.stock(shelf());
+    // On a network of its own, other containers reach it by name: the longest key, which ran into its value
+    // (audit 2026-12-09: `from containersdb:6379`). The keys' column is as wide as the longest key and a space.
+    let mut db = world()[2].clone();
+    db.request.network_mode =
+        serde_json::from_value(serde_json::json!({"Named": "shop_default"})).unwrap();
+    run.send(event(EventKind::Container(Box::new(db))));
+    let facts = run.text(100, 16);
+    assert!(
+        facts.contains("\n from containers db:5432 on network shop_default\n")
+            && facts.contains("\n address         db.shop.containers.doze:5432"),
+        "{facts}"
+    );
+}
+
 /// Board tui-07: details. Every row is the container page's fact; what the engine has no source for (who started
 /// it, a docker command to copy) is not drawn, and ages are relative.
 #[test]
@@ -34,21 +53,10 @@ fn board_07_details() {
  image          postgres:17 linux/arm64 · 438 MB
  health         healthy at last check
 
+ Vitals  asleep, so nothing is measured
+
  l logs  s shell (wakes it)  e env  i full inspect (json)  x stop  [ ] other containers  esc back",
     );
-    // On a network of its own, other containers reach it by name: the longest key, which ran into its value
-    // (audit 2026-12-09: `from containersdb:6379`). The keys' column is as wide as the longest key and a space.
-    let mut db = world()[2].clone();
-    db.request.network_mode =
-        serde_json::from_value(serde_json::json!({"Named": "shop_default"})).unwrap();
-    run.send(event(EventKind::Container(Box::new(db))));
-    let facts = run.text(100, 16);
-    assert!(
-        facts.contains("\n from containers db:5432 on network shop_default\n")
-            && facts.contains("\n address         db.shop.containers.doze:5432"),
-        "{facts}"
-    );
-    run.send(event(EventKind::Container(Box::new(world()[2].clone()))));
     run.keys("e");
     run.assert_screen(
         100,
@@ -63,9 +71,10 @@ fn board_07_details() {
     );
     run.keys("i");
     let json = run.text(100, 12);
-    assert!(json.contains(" {\n   \"id\": \"shop0db01") && json.contains("\"phase\": \"asleep\""));
     assert!(
-        json.ends_with(" i facts  x stop  v show secrets  [ ] other containers  esc back\n"),
+        json.contains(" {\n   \"id\": \"shop0db01")
+            && json.contains("\"phase\": \"asleep\"")
+            && json.ends_with(" i facts  x stop  v show secrets  [ ] other containers  esc back\n"),
         "{json}"
     );
     // j moves down in it; esc goes back to the facts, then to the table.
