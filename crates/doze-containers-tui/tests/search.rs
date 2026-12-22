@@ -275,6 +275,26 @@ fn a_screen_is_found_by_its_name_from_anywhere() {
     assert_eq!(run.model.screen, Screen::Containers);
 }
 
+/// Two names that match as well as each other: the one that runs comes before the one that exited, whichever the
+/// engine lists first, among the names and among the actions.
+#[test]
+fn of_equal_matches_the_live_one_comes_first() {
+    let mut all = vec![container("job-old", "exited", &[], serde_json::json!({}))];
+    all.push(container("job-new", "running", &[], serde_json::json!({})));
+    all.extend(world());
+    let mut run = Run::opened(awake(), all);
+    run.send(Msg::Key(Key::Jump));
+    typed(&mut run, "job");
+    let screen = run.text(80, 30);
+    let at = |words: &str| {
+        screen
+            .find(words)
+            .unwrap_or_else(|| panic!("{words}: {screen}"))
+    };
+    assert!(at("  job-new  ") < at("  job-old  "), "{screen}");
+    assert!(at("Logs of job-new") < at("Logs of job-old"), "{screen}");
+}
+
 #[test]
 fn a_name_comes_before_the_actions_on_it_and_a_beginning_before_a_middle() {
     let mut all = world();

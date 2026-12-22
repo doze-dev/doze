@@ -221,8 +221,20 @@ fn screens_of(out: &mut Vec<Item>) {
 }
 
 /// Every container, image and volume the engine keeps, each by its name with how it stands or what it holds.
+/// The containers with the live ones first: awake, then asleep, then the rest, each in the engine's order. Among
+/// equal matches the one a person can use now is the likelier meaning.
+fn live_first(m: &Model) -> Vec<&ContainerView> {
+    let mut all: Vec<&ContainerView> = m.containers.iter().collect();
+    all.sort_by_key(|c| match c.phase {
+        ContainerPhase::Running | ContainerPhase::Waking | ContainerPhase::Dozing => 0,
+        ContainerPhase::Asleep => 1,
+        _ => 2,
+    });
+    all
+}
+
 fn things(m: &Model, out: &mut Vec<Item>) {
-    for c in &m.containers {
+    for c in live_first(m) {
         let state = container::state_word(c.phase);
         let does = Does::Pane(c.id.clone(), Pane::Facts);
         out.push(named(Kind::Container, c.name.clone(), state, does));
@@ -285,9 +297,8 @@ pub(crate) fn items(m: &Model, typed: &str) -> Vec<Item> {
     let asked = !typed.trim().is_empty();
     let mut actions = Vec::new();
     if m.link == crate::model::Link::Up {
-        let others = m
-            .containers
-            .iter()
+        let others = live_first(m)
+            .into_iter()
             .filter(|c| asked && Some(&c.id) != m.selected.as_ref());
         for c in m.selected().into_iter().chain(others) {
             of_container(m, c, &mut actions);
