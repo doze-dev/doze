@@ -1,6 +1,6 @@
 //! `doze init` writes each module's version so the config reads it back: a whole number bare (`version = 16`), any
-//! other quoted (`version = "2.7"`). A bare `2.7` is refused (DZ0308: a number drops trailing zeros), and init wrote
-//! one for a Compose project using mongo, which ferret (default version 2.7) is found for.
+//! other quoted (`version = "11.4"`). A bare `11.4` is refused (DZ0308: a number drops trailing zeros). An image no
+//! module declares (mongo) becomes a `service` block that runs the image as a container.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -17,7 +17,7 @@ use doze_cli::Terminals;
 fn registry(sb: &fixture::Sandbox) {
     let reg = sb.registry();
     let modules = [
-        ("ferret", "mongo", 27017, "2.7"),
+        ("mariadb", "mariadb", 3306, "11.4"),
         ("postgres", "postgres", 5432, "16"),
         ("valkey", "redis", 6379, "9"),
     ];
@@ -37,7 +37,7 @@ fn registry(sb: &fixture::Sandbox) {
     }
     std::fs::write(
         reg.join("index.json"),
-        r#"{"namespaces":{"doze":{"modules":{"ferret":{},"postgres":{},"valkey":{}}}}}"#,
+        r#"{"namespaces":{"doze":{"modules":{"mariadb":{},"postgres":{},"valkey":{}}}}}"#,
     )
     .unwrap();
 }
@@ -48,7 +48,7 @@ fn a_version_that_is_not_a_whole_number_is_written_quoted() {
     registry(&sb);
     std::fs::write(
         sb.project().join("compose.yaml"),
-        "services:\n  db:\n    image: postgres:16\n  cache:\n    image: redis:7\n  mongo:\n    image: mongo:7\n",
+        "services:\n  db:\n    image: postgres:16\n  cache:\n    image: redis:7\n  legacy:\n    image: mariadb:11\n",
     )
     .unwrap();
     let host = fixture::FakeHost::default();
@@ -61,9 +61,9 @@ fn a_version_that_is_not_a_whole_number_is_written_quoted() {
         &["init", "--dry-run"],
     );
     assert_eq!(dry.code, 0, "{}{}", dry.stdout, dry.stderr);
-    assert!(dry.stdout.contains("module ferret"), "{}", dry.stdout);
+    assert!(dry.stdout.contains("module mariadb"), "{}", dry.stdout);
     assert!(
-        dry.stdout.contains("version = \"2.7\""),
+        dry.stdout.contains("version = \"11.4\""),
         "a fraction is quoted: {}",
         dry.stdout
     );
@@ -77,5 +77,31 @@ fn a_version_that_is_not_a_whole_number_is_written_quoted() {
     let wrote = fixture::run(&sb, &host, Terminals::default(), true, &["init"]);
     assert_eq!(wrote.code, 0, "{}{}", wrote.stdout, wrote.stderr);
     let text = std::fs::read_to_string(sb.project().join("doze.hcl")).unwrap();
-    assert!(text.contains("version = \"2.7\""), "{text}");
+    assert!(text.contains("version = \"11.4\""), "{text}");
+}
+
+#[test]
+fn an_image_no_module_declares_becomes_a_service() {
+    let sb = fixture::Sandbox::new("init-mongo");
+    registry(&sb);
+    std::fs::write(
+        sb.project().join("compose.yaml"),
+        "services:\n  db:\n    image: postgres:16\n  mongo:\n    image: mongo:7\n",
+    )
+    .unwrap();
+    let host = fixture::FakeHost::default();
+
+    let dry = fixture::run(
+        &sb,
+        &host,
+        Terminals::default(),
+        true,
+        &["init", "--dry-run"],
+    );
+    assert_eq!(dry.code, 0, "{}{}", dry.stdout, dry.stderr);
+    assert!(dry.stdout.contains("service \"mongo\""), "{}", dry.stdout);
+    assert!(dry.stdout.contains("module postgres"), "{}", dry.stdout);
+
+    let wrote = fixture::run(&sb, &host, Terminals::default(), true, &["init"]);
+    assert_eq!(wrote.code, 0, "{}{}", wrote.stdout, wrote.stderr);
 }

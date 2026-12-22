@@ -276,13 +276,13 @@ mod tests {
     fn only_a_whole_number_version_is_written_bare() {
         // A bare fraction is refused by the config (DZ0308): 10.10 would read as 10.1.
         assert_eq!(version_literal("16"), "16");
-        assert_eq!(version_literal("2.7"), "\"2.7\"");
+        assert_eq!(version_literal("11.4"), "\"11.4\"");
         assert_eq!(version_literal("10.10"), "\"10.10\"");
         assert_eq!(version_literal("1.2.3"), "\"1.2.3\"");
         assert_eq!(version_literal("latest"), "\"latest\"");
         assert_eq!(
-            render_module("ferret", "docs", "2.7", 27017),
-            "module ferret \"docs\" {\n  version = \"2.7\"\n  port    = 27017\n}"
+            render_module("mariadb", "db", "11.4", 3306),
+            "module mariadb \"db\" {\n  version = \"11.4\"\n  port    = 3306\n}"
         );
     }
 }
