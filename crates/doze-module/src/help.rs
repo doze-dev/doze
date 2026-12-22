@@ -171,20 +171,69 @@ pub fn prepare_backend(instance: &Instance, fallback: &str) -> Result<Address> {
     Ok(addr)
 }
 
-/// An error if something accepts a connection on `socket`: an engine of this instance that is still running.
+/// How long the look at a socket may take. A listener whose queue is full keeps a connection waiting; a module's
+/// plan must not wait with it.
+const ANSWER_WAIT: std::time::Duration = std::time::Duration::from_millis(500);
+
+/// An error if something accepts a connection on `socket`, or holds one waiting: an engine of this instance that is
+/// still running. The error names its pid when the system says whose socket it is.
 #[cfg(unix)]
 fn refuse_answering(socket: &std::path::Path, name: &str) -> Result<()> {
-    if std::os::unix::net::UnixStream::connect(socket).is_err() {
-        return Ok(());
-    }
+    let path = socket.to_owned();
+    let who = match within(ANSWER_WAIT, move || {
+        std::os::unix::net::UnixStream::connect(path)
+    }) {
+        Some(Err(_)) => return Ok(()),
+        Some(Ok(stream)) => listener_pid(stream),
+        // Still waiting to be accepted: something listens there.
+        None => None,
+    };
+    let (who, stop) = match who {
+        Some(pid) => (
+            format!("pid {pid} answers"),
+            format!("Stop it (`kill {pid}`)"),
+        ),
+        None => (
+            "something answers".to_owned(),
+            "Stop that process".to_owned(),
+        ),
+    };
     Err(Error::new(
         ErrorKind::Unavailable,
         format!(
-            "instance {name:?} is already running: something answers on {}, and doze did not start it in this run. \
-             Stop that process, then wake {name} again",
+            "instance {name:?} is already running: {who} on {}, and doze did not start it in this run. {stop}, \
+             then wake {name} again",
             socket.display()
         ),
     ))
+}
+
+/// What `look` returns, or `None` when it has not returned within `limit`. It runs on a thread of its own, which
+/// ends when the look does.
+#[cfg(unix)]
+fn within<T: Send + 'static>(
+    limit: std::time::Duration,
+    look: impl FnOnce() -> T + Send + 'static,
+) -> Option<T> {
+    let (done, wait) = std::sync::mpsc::channel();
+    std::thread::Builder::new()
+        .name("socket-look".into())
+        .spawn(move || {
+            let _ = done.send(look());
+        })
+        .ok()?;
+    wait.recv_timeout(limit).ok()
+}
+
+/// The pid of the process listening at the other end of `stream`, where the system tells (and this runs inside a
+/// runtime, which reading it takes).
+#[cfg(unix)]
+fn listener_pid(stream: std::os::unix::net::UnixStream) -> Option<u32> {
+    let _runtime = tokio::runtime::Handle::try_current().ok()?;
+    stream.set_nonblocking(true).ok()?;
+    let stream = tokio::net::UnixStream::from_std(stream).ok()?;
+    let pid = stream.peer_cred().ok()?.pid()?;
+    u32::try_from(pid).ok().filter(|p| *p != 0)
 }
 
 #[cfg(not(unix))]
@@ -270,6 +319,40 @@ mod tests {
         ]);
         assert_eq!(settings(&user, &["port"]), vec![("work_mem", "64MB")]);
         assert!(is_exact("8.1.8", 2) && !is_exact("8.1", 2) && is_exact("16.14", 1));
+    }
+
+    /// A look that does not come back is given up on, so a plan never waits on a listener that accepts nothing.
+    #[cfg(unix)]
+    #[test]
+    fn a_look_that_hangs_is_given_up_on() {
+        let from = std::time::Instant::now();
+        let hung = within(std::time::Duration::from_millis(100), || {
+            std::thread::sleep(std::time::Duration::from_secs(3));
+        });
+        assert!(hung.is_none() && from.elapsed() < std::time::Duration::from_secs(2));
+        assert_eq!(within(std::time::Duration::from_secs(2), || 7), Some(7));
+    }
+
+    /// The refusal names the process that holds the socket, so the person knows what to stop.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[tokio::test]
+    async fn the_refusal_names_the_pid_that_answers() {
+        let d = std::env::temp_dir().join(format!("dzm-help-pid-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        assert!(std::fs::create_dir_all(&d).is_ok());
+        let socket = d.join("s.sock");
+        let listening = std::os::unix::net::UnixListener::bind(&socket);
+        assert!(listening.is_ok());
+        let err = refuse_answering(&socket, "cache")
+            .err()
+            .map(|e| e.message)
+            .unwrap_or_default();
+        let me = std::process::id();
+        assert!(
+            err.contains(&format!("pid {me} answers")) && err.contains(&format!("`kill {me}`")),
+            "{err}"
+        );
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     /// A socket something answers on is left alone and the start refused; one nobody listens on is removed.
