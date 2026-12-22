@@ -98,8 +98,9 @@ fn judge_leader(rec: &Read, seen: &Seen) -> Verdict {
         (Some(_), None) => Verdict::Unproven(vec![rec.pid]),
         (None, _) => match (rec.spawned, seen.started) {
             (Some(was), Some(is)) if was.abs_diff(is) <= SAME_START => Verdict::Leader,
-            (Some(_), Some(_)) => Verdict::Gone,
-            // Its start could not be read, or the record holds the pid alone: nothing to prove it with.
+            // A start that differs is not proof of another process (where it is worked out from the boot time, a
+            // step of the clock moves it); its start could not be read; or the record holds the pid alone. Nothing
+            // proves it either way: it is left alone and its record stays.
             _ => Verdict::Unproven(vec![rec.pid]),
         },
     }

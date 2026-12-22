@@ -167,10 +167,11 @@ fn nothing_is_signalled_without_proof_in_any_state() {
             }
             Verdict::Gone => {
                 // The record goes only when its tree is provably not running.
+                // Only a mark proves another process: a start that differs may be a stepped clock.
                 let stranger = r.leader == Presence::NotOurs
                     || (r.leader == Presence::Here
                         && r.reads == Reads::Other
-                        && r.kept != Kept::PidOnly);
+                        && matches!(r.kept, Kept::MarkAndToken | Kept::MarkOnly));
                 let nothing = r.leader == Presence::Gone && r.group == Presence::Gone;
                 assert!(r.before_boot || stranger || nothing, "{r:?}");
             }
@@ -247,6 +248,15 @@ fn the_named_cases() {
         ..row()
     };
     assert_eq!(said(before), Verdict::Gone);
+    // A record with no mark whose process seems to have started at another time: the clock may have been stepped
+    // under a running server, so it is neither signalled nor forgotten.
+    let stepped = Row {
+        kept: Kept::StartOnly,
+        leader: Presence::Here,
+        reads: Reads::Other,
+        ..row()
+    };
+    assert_eq!(said(stepped), Verdict::Unproven(vec![PID]));
     // A failed look at a live process keeps its record for the next sweep.
     let unread = Row {
         kept: Kept::StartOnly,

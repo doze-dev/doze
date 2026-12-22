@@ -130,41 +130,48 @@ async fn the_sweep_refuses_once_something_runs() {
     assert!(all_gone(&[pid]).await);
 }
 
-/// A leftover that takes longer to stop than a starting daemon may stay silent: the sweep says what it is doing
-/// before it asks and every few seconds while it waits, so nobody takes the wait for a daemon that hangs.
+/// A leftover that takes longer to stop than a starting daemon may stay silent (ten seconds): the sweep says what it
+/// is doing before it asks and every few seconds while it waits, so nobody takes the wait for a daemon that hangs.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_slow_leftover_is_said_while_it_is_waited_for() {
     if !doze_os::process::sweep_needed() {
         return;
     }
+    use tokio::io::AsyncBufReadExt as _;
     let d = Dir::new("slowleft");
     let run_dir = d.path().join("run");
     let mut cmd = tokio::process::Command::new(HELPER);
-    cmd.arg("ignore").stdin(std::process::Stdio::null());
+    cmd.arg("ignore")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped());
     let mut leader = Tree::spawn(cmd).unwrap();
     let pid = leader.pid().unwrap();
+    // It says so once it ignores being asked: before that a request would end it.
+    let mut says = tokio::io::BufReader::new(leader.take_stdout().unwrap()).lines();
+    assert!(says.next_line().await.unwrap().is_some());
     doze_engine::pidfile::Pids::new(&run_dir, "db").write_records(&[
         doze_engine::pidfile::Record {
             pid,
             ask: doze_os::process::Ask::Terminate,
-            grace: Duration::from_secs(7),
+            grace: Duration::from_secs(11),
             token: leader.token().to_owned(),
         },
     ]);
     let (stopped, said) = swept(&run_dir).await;
-    assert_eq!(stopped, [pid]);
+    assert_eq!(stopped, [pid], "{said}");
+    assert!(!said.contains("could not be proven"), "{said}");
     let lines: Vec<&str> = said.lines().collect();
     assert!(
         lines[0].starts_with("stopping 1 process a stopped daemon left behind")
             && lines[0].contains(&pid.to_string())
-            && lines[0].contains("up to 7s"),
+            && lines[0].contains("up to 11s"),
         "{said}"
     );
     let waiting = lines
         .iter()
         .filter(|l| l.starts_with("still waiting for pid"))
         .count();
-    assert!(waiting >= 2, "{said}");
+    assert!(waiting >= 3, "{said}");
     let _ = tokio::time::timeout(Duration::from_secs(5), leader.wait()).await;
     assert!(all_gone(&[pid]).await);
 }
