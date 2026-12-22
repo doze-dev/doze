@@ -126,7 +126,9 @@
 # line moves to 10,800,000 B (weight/2026-12-20-containers-live-view.md).
 # The engine's settings, the names listing and the live view's settings screen: about +86 KB over main on x86_64
 # Linux, no package added, so the line moves to 10,900,000 B (weight/2026-12-22-containers-settings.md).
-doze-cli 10900000 240 0
+# The live view's vitals, one search, files and a stack's screen: about +147 KB over main on x86_64 Linux, no package
+# added, so the line moves to 11,100,000 B (weight/2026-12-22-containers-vitals-files-stack.md).
+doze-cli 11100000 240 0
 
 # doze-kafka and doze-aws: their lines and their history moved with them to doze-broker and doze-cloud (2026-12, the
 # repository split). The containers engine's, doze-containers, is in doze-containers.
