@@ -50,7 +50,7 @@ export const INERT: RegExp[] = [
 /** Files outside a member's folder that members read (include_str!, or a test that opens them). `bun tools/ci-plan/guard.ts`
  * fails when a crate starts reading a path outside its folder that no line here covers. */
 export const EXTRA: { path: RegExp; members: string[]; why: string }[] = [
-  { path: /^tools\/module-oracle\//, members: ["doze-module-valkey", "doze-module-kvrocks", "doze-module-temporal", "doze-module-mariadb", "doze-module-ferret", "doze-module-postgres"], why: "the module oracle's corpus and goldens" },
+  { path: /^tools\/module-oracle\//, members: ["doze-module-valkey", "doze-module-kvrocks", "doze-module-temporal", "doze-module-mariadb", "doze-module-postgres"], why: "the module oracle's corpus and goldens" },
   { path: /^tools\/names-oracle\//, members: ["doze-names"], why: "the names oracle" },
   { path: /^tools\/doze-oracle\//, members: ["doze-journal", "doze-projects"], why: "the Go doze oracle" },
   { path: /^\.github\/workflows\/release\.yml$/, members: ["doze-cli", "doze-desk"], why: "both include_str! the release workflow" },

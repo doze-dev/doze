@@ -3,7 +3,7 @@
 # every target the module declares (ci.yml `modules` on Linux, `macos-modules` on macOS). DOZE_ACCEPTANCE turns
 # a missing build into a failure, so a skip cannot pass for a pass; a release's `--accepted` may only come from here.
 # Usage: modules.sh <target triple>. Needs GH_TOKEN for the downloads. CI_MODULE_PARTS (space-separated: valkey kvrocks
-# temporal mariadb ferret postgres names hcl) narrows it to the parts a change reaches (tools/ci-plan).
+# temporal mariadb postgres names hcl) narrows it to the parts a change reaches (tools/ci-plan).
 set -euo pipefail
 TARGET=${1:?usage: modules.sh <target triple>}
 step() { echo "::endgroup::"; echo "::group::$*"; "$@"; }
@@ -13,8 +13,6 @@ export DOZE_ACCEPTANCE=1
 # Every major a module declares is accepted on its newest build: valkey 9 and 8, kvrocks 2.
 VALKEY=9.1.1 VALKEY8=8.1.9 KVROCKS=2.16.0 TEMPORAL=1.8.2
 MARIADB=11.4.13 MARIADB12=12.2.2 MARIADB118=11.8.9
-# ferret is two builds: the FerretDB gateway (the version a block names) and PostgreSQL with DocumentDB (pinned).
-FERRETDB=2.7.0 DOCUMENTDB=0.112-0
 # postgres: each major's newest build; the release is `postgres`, its files `postgresql-<version>-<target>`.
 POSTGRES18=18.7.0 POSTGRES17=17.12.0 POSTGRES16=16.16.0
 
@@ -30,7 +28,7 @@ fetch() {
   export "${var?}"
 }
 # The parts to run (CI's plan narrows them: tools/ci-plan): every one by default.
-parts=" ${CI_MODULE_PARTS:-valkey kvrocks temporal mariadb ferret postgres names hcl} "
+parts=" ${CI_MODULE_PARTS:-valkey kvrocks temporal mariadb postgres names hcl} "
 part() { [[ "$parts" == *" $1 "* ]]; }
 echo "parts:$parts"
 
@@ -43,7 +41,6 @@ if part mariadb; then
   fetch MARIADB12_BINDIR mariadb "mariadb-$MARIADB12"
   fetch MARIADB118_BINDIR mariadb "mariadb-$MARIADB118"
 fi
-if part ferret; then fetch DOZE_FERRET_BINDIR ferretdb "ferretdb-$FERRETDB"; fetch DOZE_DOCUMENTDB_BINDIR documentdb "documentdb-$DOCUMENTDB"; fi
 if part postgres; then
   fetch DOZE_POSTGRES_BINDIR postgres "postgresql-$POSTGRES18"
   fetch POSTGRES17_BINDIR postgres "postgresql-$POSTGRES17"
@@ -51,7 +48,7 @@ if part postgres; then
 fi
 
 pkgs=()
-for p in valkey kvrocks temporal mariadb ferret postgres; do part $p && pkgs+=(-p "doze-module-$p"); done
+for p in valkey kvrocks temporal mariadb postgres; do part $p && pkgs+=(-p "doze-module-$p"); done
 part names && pkgs+=(-p doze-names)
 part hcl && pkgs+=(-p doze-hcl)
 if [ "${#pkgs[@]}" -gt 0 ]; then step cargo test "${pkgs[@]}" --no-fail-fast -- --nocapture; fi

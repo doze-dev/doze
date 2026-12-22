@@ -16,7 +16,6 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/doze-dev/doze-modules/modules/ferret"
 	"github.com/doze-dev/doze-modules/modules/kvrocks"
 	"github.com/doze-dev/doze-modules/modules/mariadb"
 	"github.com/doze-dev/doze-modules/modules/postgres"
@@ -32,7 +31,6 @@ var drivers = map[string]engine.Driver{
 	"valkey":   valkey.Driver{},
 	"kvrocks":  kvrocks.Driver{},
 	"postgres": postgres.Driver{},
-	"ferret":   ferret.Driver{},
 	"mariadb":  mariadb.Driver{},
 	"temporal": temporal.Driver{},
 }
