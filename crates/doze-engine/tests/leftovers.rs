@@ -43,11 +43,28 @@ fn kill_host_at(d: &Dir, moment: &str) -> Vec<u32> {
 #[allow(clippy::unwrap_used)] // test code
 async fn next_engine_sweeps(d: &Dir, pids: &[u32]) {
     let next = Engine::builder("host", d.path()).build().unwrap();
-    assert!(next.reconcile().is_ok());
+    assert!(next.reconcile().await.is_ok());
     assert!(all_gone(pids).await, "left behind: {pids:?}");
     let run = d.path().join("run");
     assert!(!run.join("backend-web.pid").exists());
     assert!(!run.join("backend-web.pids").exists());
+}
+
+/// A leftover is asked to stop and waited for, never killed first: a data store a killed daemon left running (macOS)
+/// writes its data on the way out, as it would at `doze down`, and the sweep says it was not killed.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_leftover_that_saves_on_its_way_out_is_asked_not_killed() {
+    let d = Dir::new("host-saving");
+    let pids = kill_host_at(&d, "saving");
+    let next = Engine::builder("host", d.path()).build().unwrap();
+    let swept = next.reconcile().await.unwrap();
+    assert!(all_gone(&pids).await, "left behind: {pids:?}");
+    assert!(
+        d.file("saved").exists(),
+        "the leftover was killed before it could write its data"
+    );
+    assert!(swept.iter().all(|s| !s.killed), "{swept:?}");
+    assert!(!d.path().join("run/backend-web.pid").exists());
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

@@ -201,7 +201,7 @@ pub async fn start_granted(
         };
         unit.procs.push((p.clone(), tree));
         if let Some(rec) = pids {
-            rec.write(&unit.pids());
+            rec.write_records(&unit.records());
         }
         match gate(&mut unit, p, log, budget, pids).await {
             Ok(()) => {}
@@ -327,6 +327,25 @@ impl Unit {
     /// The health channels of its processes with `notify` (once): the engine reads them while the unit runs.
     pub fn take_notify(&mut self) -> Vec<crate::health::Channel> {
         std::mem::take(&mut self.notify)
+    }
+
+    /// Every process as the pidfile records it: its pid, and how a later sweep should ask it to stop. A stop command is
+    /// not recorded (the sweep asks such a process with SIGTERM).
+    pub fn records(&self) -> Vec<crate::pidfile::Record> {
+        self.procs
+            .iter()
+            .filter_map(|(p, t)| {
+                let ask = match p.stop {
+                    Some(StopHow::Interrupt) => doze_os::process::Ask::Interrupt,
+                    _ => doze_os::process::Ask::Terminate,
+                };
+                Some(crate::pidfile::Record {
+                    pid: t.pid()?,
+                    ask,
+                    grace: Grace::Declared.of(p),
+                })
+            })
+            .collect()
     }
 
     /// The pids of every process, for the pidfile sweep.

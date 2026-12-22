@@ -81,6 +81,26 @@ pub fn kill_recorded(pid: u32) -> io::Result<()> {
     imp::kill_recorded(pid)
 }
 
+/// How a recorded process tree is asked to stop.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ask {
+    /// SIGTERM.
+    Terminate,
+    /// SIGINT (PostgreSQL's fast shutdown).
+    Interrupt,
+}
+
+/// Asks a process tree a previous daemon recorded to stop, by its exact pid: the signal goes to the process group the
+/// pid led, or to the process alone if the group is gone. It only asks; [`kill_recorded`] is for one that does not
+/// go. On Windows this says `Unsupported` (a dead daemon's Job objects already ended its trees). A pid that is not
+/// there is not an error.
+pub fn ask_recorded(pid: u32, ask: Ask) -> io::Result<()> {
+    if pid == 0 {
+        return Ok(());
+    }
+    imp::ask_recorded(pid, ask)
+}
+
 /// Asks the process with this exact pid to stop: SIGTERM on Unix (how `doze down` stops a daemon, as Go's `Stop` did). On
 /// Windows a process on another console cannot be sent CTRL_BREAK, so this says `Unsupported` and the caller decides
 /// (a daemon's Job objects end its engines when it is terminated). A pid that is not there is not an error.
@@ -196,12 +216,25 @@ mod imp {
     }
 
     pub(super) fn kill_recorded(pid: u32) -> std::io::Result<()> {
+        signal_recorded(pid, Signal::KILL)
+    }
+
+    pub(super) fn ask_recorded(pid: u32, ask: super::Ask) -> std::io::Result<()> {
+        let sig = match ask {
+            super::Ask::Terminate => Signal::TERM,
+            super::Ask::Interrupt => Signal::INT,
+        };
+        signal_recorded(pid, sig)
+    }
+
+    /// `sig` to the group `pid` led, or to `pid` alone when there is no such group.
+    fn signal_recorded(pid: u32, sig: Signal) -> std::io::Result<()> {
         let Some(pid) = i32::try_from(pid).ok().and_then(Pid::from_raw) else {
             return Ok(());
         };
-        match kill_process_group(pid, Signal::KILL) {
+        match kill_process_group(pid, sig) {
             Ok(()) => Ok(()),
-            Err(Errno::SRCH) => match kill_process(pid, Signal::KILL) {
+            Err(Errno::SRCH) => match kill_process(pid, sig) {
                 Ok(()) | Err(Errno::SRCH) => Ok(()),
                 Err(e) => Err(e.into()),
             },
@@ -293,6 +326,10 @@ mod imp {
     }
 
     pub(super) fn ask_to_stop(_pid: u32) -> std::io::Result<()> {
+        Err(std::io::Error::from(std::io::ErrorKind::Unsupported))
+    }
+
+    pub(super) fn ask_recorded(_pid: u32, _ask: super::Ask) -> std::io::Result<()> {
         Err(std::io::Error::from(std::io::ErrorKind::Unsupported))
     }
 

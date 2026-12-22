@@ -56,6 +56,15 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock};
 use std::time::Duration;
 
 /// Where a stack's daemon listens (Go's `ControlSocketPath`): `<data_dir>/run/doze.admin.sock`.
+/// Stops the engines and apps that a daemon which was killed left running for the stack whose data folder is
+/// `data_dir`, each asked to stop and given its grace before any kill; `None` when there were none, else what was done
+/// in one sentence. For `doze down` with no daemon, under the stack's lock: a running daemon's own processes match
+/// their records too. It blocks while they stop.
+pub fn stop_leftovers(data_dir: &Path) -> Option<String> {
+    let swept = doze_engine::pidfile::sweep(ctl::RunDir::of(data_dir).path());
+    (!swept.is_empty()).then(|| entry::leftovers_said(&swept))
+}
+
 pub fn socket_path(data_dir: &Path) -> PathBuf {
     data_dir.join("run").join("doze.admin.sock")
 }

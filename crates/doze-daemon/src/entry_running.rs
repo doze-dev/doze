@@ -24,6 +24,30 @@ pub(super) fn say(line: &str) {
         .write_all(format!("{line}\n").as_bytes());
 }
 
+/// Stops what a daemon of this stack that was killed left running, and says what it found. Each leftover is asked to
+/// stop and given its grace, so a database writes what it holds; the new daemon then starts each from its data, as
+/// after any stop. A leftover is never kept running: its output went to the dead daemon, and an app was reached on a
+/// port only that daemon knew.
+pub(super) async fn stop_leftovers(engine: &doze_engine::Engine) {
+    match engine.reconcile().await {
+        Ok(swept) if swept.is_empty() => {}
+        Ok(swept) => say(&format!("doze daemon: {}", leftovers_said(&swept))),
+        Err(e) => say(&format!("doze daemon: {e}")),
+    }
+}
+
+/// What a sweep did, in one sentence.
+pub(crate) fn leftovers_said(swept: &[doze_engine::pidfile::Swept]) -> String {
+    let killed = swept.iter().filter(|s| s.killed).count();
+    let n = swept.len();
+    let what = if n == 1 { "process" } else { "processes" };
+    let tail = match killed {
+        0 => String::new(),
+        k => format!("; {k} did not stop when asked and had to be killed (SIGKILL)"),
+    };
+    format!("stopped {n} {what} that a doze daemon which was killed had left running{tail}")
+}
+
 /// The engine's shutdown, dependants first, while the front stays open (on their way out they still reach what they
 /// need through it). Another SIGTERM or SIGINT on the same handlers that saw the first (installed before the daemon
 /// served, so none can fall between two installs) stops waiting for dependants: whatever is not being stopped yet is

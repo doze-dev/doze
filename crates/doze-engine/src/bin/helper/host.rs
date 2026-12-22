@@ -1,6 +1,6 @@
 //! `host <data_dir> <moment>`: a stand-in daemon running an engine, killed outright by the test once `moment` is
 //! reached. It prints `pids <recorded> <grandchild>`: the pid the engine recorded for what runs at that moment, and a
-//! grandchild that ignores signals.
+//! grandchild that ignores signals. At `saving` what runs is a process that writes `<data_dir>/saved` when asked to stop.
 
 use doze_engine::{Cause, Engine, ProcessSpec, Service, Step};
 use std::io::Write as _;
@@ -23,6 +23,10 @@ pub(crate) async fn host(data_dir: &str, moment: &str) -> std::io::Result<()> {
             s.setup = vec![Step::argv([exe.as_str(), "slowchild", &gcs])];
             s
         }
+        "saving" => {
+            let saved = dir.join("saved").to_string_lossy().into_owned();
+            ProcessSpec::new([exe.as_str(), "saveonstop", &saved], data_dir)
+        }
         _ => ProcessSpec::new([exe.as_str(), "grandchild", &gcs], data_dir).port(1),
     };
     spec.restart.max_retries = 0;
@@ -40,7 +44,7 @@ pub(crate) async fn host(data_dir: &str, moment: &str) -> std::io::Result<()> {
             "setup" => step_pid(&run.join("backend-web.pids")),
             _ => first_line(&run.join("backend-web.pid")),
         };
-        if pid > 0 && first_line(&gc) > 0 {
+        if pid > 0 && (first_line(&gc) > 0 || (moment == "saving" && woke.is_finished())) {
             break pid;
         }
         if woke.is_finished() && moment != "running" {
@@ -48,7 +52,13 @@ pub(crate) async fn host(data_dir: &str, moment: &str) -> std::io::Result<()> {
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
     };
-    println!("pids {recorded} {}", first_line(&gc));
+    // `saving` has no grandchild: the recorded pid stands in for it.
+    let other = if moment == "saving" {
+        recorded
+    } else {
+        first_line(&gc)
+    };
+    println!("pids {recorded} {other}");
     std::io::stdout().flush()?;
     tokio::time::sleep(Duration::from_secs(3600)).await;
     Ok(())

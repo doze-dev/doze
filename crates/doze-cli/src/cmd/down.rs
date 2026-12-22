@@ -96,7 +96,13 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &DryRun, notices: &mut Noti
     }
     let stopped = match found {
         Found::Unknown => return Err(unknown()),
-        Found::Gone(_) => false,
+        Found::Gone(_) => {
+            // A daemon that was killed left its engines running, and nothing else would ever stop them.
+            if let Some(said) = doze_daemon::stop_leftovers(stack.key.dir()) {
+                notices.add(said);
+            }
+            false
+        }
         Found::Daemon(pid) => stop(pid)?,
     };
     let cleared = clear(&leftovers(&stack.key));

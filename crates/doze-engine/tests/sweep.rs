@@ -7,6 +7,14 @@ use common::*;
 use doze_os::tree::Tree;
 use std::time::Duration;
 
+/// The pids the sweep stopped. A record an older doze wrote gives the default grace, which the helper's `ignore` mode
+/// sits out, so each of these is killed at its end.
+async fn swept_pids(run_dir: &std::path::Path) -> Vec<u32> {
+    let run_dir = run_dir.to_owned();
+    let swept = tokio::task::spawn_blocking(move || doze_engine::pidfile::sweep(&run_dir)).await;
+    swept.unwrap_or_default().iter().map(|s| s.pid).collect()
+}
+
 /// Audit 2, minor 4: a Go daemon's engines are swept at the cut-over (Go's record: `backend-<name>.pid` with the pid
 /// alone); a process that only took a recorded pid (it does not lead its own group) is not.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -33,7 +41,7 @@ async fn a_go_record_is_swept_when_it_still_names_a_tree_leader() {
         format!("{}\n", plain.id()),
     )
     .unwrap();
-    let killed = doze_engine::pidfile::sweep(&run_dir);
+    let killed = swept_pids(&run_dir).await;
     let plain_stayed = doze_os::process::alive(plain.id());
     let _ = plain.kill();
     let _ = plain.wait();
@@ -57,14 +65,10 @@ async fn the_sweep_refuses_once_something_runs() {
         .service(svc("w", listener(&d, 0)))
         .build()
         .unwrap();
-    assert_eq!(
-        e.reconcile().unwrap(),
-        Vec::<u32>::new(),
-        "quiet: it sweeps"
-    );
+    assert_eq!(e.reconcile().await.unwrap(), Vec::new(), "quiet: it sweeps");
     e.wake("w", doze_engine::Cause::Command).await.unwrap();
     let pid = pid_of(&e, "w");
-    assert!(e.reconcile().is_err());
+    assert!(e.reconcile().await.is_err());
     assert!(
         doze_os::process::alive(pid),
         "its own process is left alone"
@@ -99,7 +103,7 @@ async fn a_go_record_is_swept_up_to_15_minutes_after_the_spawn() {
     let late = spawn();
     let late_pid = late.pid().unwrap();
     record(late_pid, Duration::from_secs(20 * 60));
-    let killed = doze_engine::pidfile::sweep(&run_dir);
+    let killed = swept_pids(&run_dir).await;
     let stayed = doze_os::process::alive(late_pid);
     // Dropping the tree kills it (its own pid, exactly).
     drop(late);
@@ -108,7 +112,7 @@ async fn a_go_record_is_swept_up_to_15_minutes_after_the_spawn() {
     let mut soon = spawn();
     let pid = soon.pid().unwrap();
     record(pid, Duration::from_secs(60));
-    let killed = doze_engine::pidfile::sweep(&run_dir);
+    let killed = swept_pids(&run_dir).await;
     assert_eq!(killed, [pid], "a record a minute after the spawn is swept");
     let ended = tokio::time::timeout(Duration::from_secs(5), soon.wait()).await;
     assert!(matches!(ended, Ok(Ok(st)) if !st.success()), "{ended:?}");

@@ -154,21 +154,21 @@ impl Engine {
         }
     }
 
-    /// Kills what a previous daemon of this stack left running (its recorded pids) and returns those pids. It runs
-    /// only while this engine is quiet (nothing starting, running, being stopped or waiting to restart), under the
-    /// engine's lock, so no start can begin meanwhile: every record then is a previous daemon's. Otherwise it refuses,
-    /// since this engine's own processes match their records (audit 2, minor 8).
-    pub fn reconcile(&self) -> Result<Vec<u32>, Error> {
+    /// Stops what a previous daemon of this stack left running (its recorded pids), each asked the way its plan said
+    /// and given its grace before any kill, and returns what it stopped. It is for a daemon's start, before anything
+    /// can ask this engine for a start: it refuses unless the engine is quiet (nothing starting, running, being
+    /// stopped or waiting to restart), since this engine's own processes match their records too. The wait runs on a
+    /// blocking thread, with the engine's lock free.
+    pub async fn reconcile(&self) -> Result<Vec<crate::pidfile::Swept>, Error> {
         let run_dir = self.stack().run_dir();
-        self.update(|c| {
-            if c.m.quiet() {
-                Ok(crate::pidfile::sweep(&run_dir))
-            } else {
-                Err(Error::Failed(
-                    "not sweeping leftovers: this engine already runs something; sweep before anything starts".into(),
-                ))
-            }
-        })
+        if !self.update(|c| c.m.quiet()) {
+            return Err(Error::Failed(
+                "not sweeping leftovers: this engine already runs something; sweep before anything starts".into(),
+            ));
+        }
+        tokio::task::spawn_blocking(move || crate::pidfile::sweep(&run_dir))
+            .await
+            .map_err(|e| Error::Failed(format!("sweeping leftovers: {e}")))
     }
 }
 
