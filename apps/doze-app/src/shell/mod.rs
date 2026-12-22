@@ -205,12 +205,15 @@ impl Root {
         map
     }
 
-    /// A batch taken in (see `clock` for when): re-read what is shown if the batch touches it; the tabs when the list or
-    /// a stack moved.
+    /// A batch taken in (see `clock` for when): re-read what is shown if the batch touches it, and the window's own
+    /// books (the tabs, the tasks' results, Needs you, the status line) unless the batch is only what a stack printed.
     pub(crate) fn apply_now(&mut self, batch: &Batch, cx: &mut Context<Self>) {
-        self.refresh_tabs(cx);
-        self.report_tasks(cx);
-        self.rebuild_attention(cx);
+        #[cfg(test)]
+        TAKEN.with(|t| t.set(t.get() + 1));
+        let books = !only_output(batch);
+        if books {
+            self.keep_books(cx);
+        }
         match &self.screen {
             Screen::Library => {
                 if !batch.hub.is_empty() || !batch.stacks.is_empty() {
@@ -232,8 +235,20 @@ impl Root {
                 }
             }
         }
-        self.machine_tick(batch, cx);
+        if books {
+            self.machine_tick(batch, cx);
+        }
         self.wind(cx);
+    }
+
+    /// What the window keeps of every stack whatever page shows: the tabs, how each task went, Needs you. Each reads
+    /// every stack's view, so it runs for a batch that may have changed one of them and not for one that cannot.
+    fn keep_books(&mut self, cx: &mut Context<Self>) {
+        #[cfg(test)]
+        BOOKS.with(|b| b.set(b.get() + 1));
+        self.refresh_tabs(cx);
+        self.report_tasks(cx);
+        self.rebuild_attention(cx);
     }
 
     /// Reads what is shown again, its words as the window is looked at (`clock`); redraws only what changed.
@@ -366,8 +381,20 @@ impl Root {
     }
 }
 
+/// Whether `batch` carries only what a stack printed: lines for its log ring or a console's stream. A watched stack
+/// that prints sends up to sixty such batches a second, and none of them changes a tab, a task's result, Needs you
+/// or the status line; the page that shows the lines reads them itself.
+fn only_output(batch: &Batch) -> bool {
+    let output = doze_desk::Parts::LOGS.union(doze_desk::Parts::CONSOLE);
+    batch.hub.is_empty() && batch.stacks.values().all(|p| p.without(output).is_empty())
+}
+
 #[cfg(test)]
 thread_local! {
+    /// How many batches had the window's books kept for them, for the idle tests.
+    pub(crate) static BOOKS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    /// How many batches (a glanced window's are merged) were taken in, for the idle tests.
+    pub(crate) static TAKEN: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
     /// How many times the window was drawn (the root renders once a frame), for the idle tests.
     pub(crate) static RENDERS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
