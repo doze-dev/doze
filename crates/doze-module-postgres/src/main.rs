@@ -25,6 +25,7 @@ mod ext;
 mod filter;
 mod forms;
 mod migrate;
+mod migrating;
 mod names;
 mod prune;
 mod psql;

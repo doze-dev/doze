@@ -88,6 +88,7 @@ pub(crate) async fn provision(
     s: &PostgresSpec,
 ) -> Result<Provisioned> {
     let data = Path::new(&inst.data_dir);
+    crate::migrating::refuse_unfinished(&inst.name, data)?;
     let made = if provisioned(data)? {
         Provisioned::Existing
     } else {

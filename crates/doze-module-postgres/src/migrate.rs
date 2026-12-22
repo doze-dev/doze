@@ -6,7 +6,7 @@
 //! Differences from Go: the servers are started and stopped with `pg_ctl` (it waits for them, on every system), and
 //! the folder set aside is named for the major and the Unix time (`db.pg16-1794700000`) rather than a local date.
 
-use crate::{Postgres, cluster, tool};
+use crate::{Postgres, cluster, migrating, tool};
 use doze_module::caps::Migrate;
 use doze_module::proto::msg::error::{Error, ErrorKind};
 use doze_module::proto::msg::instance::Toolchain;
@@ -157,6 +157,7 @@ async fn restore(
 impl Migrate for Postgres {
     async fn migrate(&self, cx: &Cx<Self::Spec>, pins: &[Pin], target: &str) -> Result<String> {
         let (name, data) = (&cx.instance.name, PathBuf::from(&cx.instance.data_dir));
+        crate::migrating::refuse_unfinished(name, &data)?;
         let (from, to) = majors(name, &data, &cx.instance.version)?;
         cx.log(
             2,
@@ -186,7 +187,8 @@ impl Migrate for Postgres {
     }
 }
 
-/// Dump, set aside, restore; on a failure after the set-aside the old data goes back where it was.
+/// Dump, set aside, restore; on a failure after the set-aside the old data goes back where it was. From before the
+/// set-aside until the data folder is whole again, a note beside it says a move is under way (`migrating`).
 async fn move_data(
     old: &Toolchain,
     new: &Toolchain,
@@ -204,31 +206,91 @@ async fn move_data(
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
     let kept = data.with_file_name(format!("{name}.pg{from}-{secs}"));
-    std::fs::rename(data, &kept).map_err(|e| {
+    let aside = |what: &str, e: &std::io::Error| {
         Error::new(
             ErrorKind::Unavailable,
             format!(
-                "setting the old data aside: {e} (the dump is at {})",
+                "{what}: {e}; nothing was changed (the dump is at {})",
                 dumped.display()
             ),
         )
-    })?;
-    match restore(new, data, work, dumped).await {
-        Ok((said, errors)) => Ok((kept, errors, said)),
-        Err(e) => {
-            let _ = std::fs::remove_dir_all(data);
-            let _ = std::fs::rename(&kept, data);
-            Err(Error::new(
-                e.kind.unwrap_or(ErrorKind::Unavailable),
-                format!("{}; the old data is back where it was", e.message),
-            ))
-        }
+    };
+    migrating::begin(data, &kept, dumped).map_err(|e| aside("noting the move", &e))?;
+    if let Err(e) = std::fs::rename(data, &kept) {
+        let _ = migrating::finish(data);
+        return Err(aside("setting the old data aside", &e));
     }
+    let restored = restore(new, data, work, dumped).await;
+    settle(restored, data, &kept)
+}
+
+/// The end of a move: restored, the note goes; failed, the old data is put back and the note goes only if it was.
+/// The error says which of the two happened.
+fn settle(
+    restored: Result<(String, usize)>,
+    data: &Path,
+    kept: &Path,
+) -> Result<(PathBuf, usize, String)> {
+    let e = match restored {
+        Ok((said, errors)) => {
+            // A note that cannot be removed refuses the next start, and says where everything is.
+            let _ = migrating::finish(data);
+            return Ok((kept.to_owned(), errors, said));
+        }
+        Err(e) => e,
+    };
+    let after = match migrating::put_back(kept, data).and_then(|()| {
+        migrating::finish(data).map_err(|e| format!("removing the note of the move: {e}"))
+    }) {
+        Ok(()) => "the old data is back where it was".to_owned(),
+        Err(why) => format!(
+            "and the old data, set aside at {}, could not be put back: {why}",
+            kept.display()
+        ),
+    };
+    Err(Error::new(
+        e.kind.unwrap_or(ErrorKind::Unavailable),
+        format!("{}; {after}", e.message),
+    ))
 }
 
 #[cfg(test)]
 mod tests {
     use super::majors;
+
+    /// A restore that failed says what became of the old data: back, or where it still is. It used to say "back
+    /// where it was" without looking at whether the put-back worked.
+    #[test]
+    fn a_failed_restore_says_whether_the_old_data_went_back() {
+        use super::{Error, ErrorKind, migrating, settle};
+        let root = std::env::temp_dir().join(format!("dz-pg-settle-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let (data, kept) = (root.join("db"), root.join("db.pg16-1"));
+        let failed = || Err(Error::new(ErrorKind::Unavailable, "restoring failed: boom"));
+        // The old data is aside and the restore left a part cluster: it goes back, and the note with it.
+        let _ = std::fs::create_dir_all(kept.join("base"));
+        let _ = std::fs::create_dir_all(data.join("base"));
+        let _ = migrating::begin(&data, &kept, &root.join("dump.sql"));
+        let said = settle(failed(), &data, &kept)
+            .err()
+            .map(|e| e.message)
+            .unwrap_or_default();
+        assert_eq!(
+            said,
+            "restoring failed: boom; the old data is back where it was"
+        );
+        assert!(data.join("base").is_dir() && !kept.exists());
+        assert!(migrating::refuse_unfinished("db", &data).is_ok());
+        // Nothing aside to put back (it was moved away meanwhile): said, and the note stays to refuse a start.
+        let _ = migrating::begin(&data, &kept, &root.join("dump.sql"));
+        let said = settle(failed(), &data, &kept)
+            .err()
+            .map(|e| e.message)
+            .unwrap_or_default();
+        assert!(said.contains("could not be put back"), "{said}");
+        assert!(migrating::refuse_unfinished("db", &data).is_err());
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn the_majors_come_from_the_data_and_the_block() {
