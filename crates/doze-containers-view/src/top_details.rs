@@ -64,6 +64,8 @@ pub enum Pane {
     Env,
     /// Everything the engine keeps of it, as JSON.
     Inspect,
+    /// Its files, read from the container ([`super::files`]).
+    Files,
 }
 
 /// The environment a container was made with, one variable a line; what to say when it has none.
@@ -98,6 +100,10 @@ pub fn legend(c: &ContainerView, vm: Option<VmPhase>, pane: Pane) -> Vec<Key> {
             "full inspect (json)"
         },
     ));
+    // Beside the facts only: on a text pane the row is for that pane's own keys (`v` shows its secrets).
+    if pane == Pane::Facts {
+        keys.push(key("f", "files"));
+    }
     // What is done to it from the list is done from here, by the same keys.
     if super::actions::can_stop(c) {
         keys.push(key("x", super::actions::stop_word(c)));

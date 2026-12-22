@@ -71,8 +71,9 @@ fn nothing_typed_offers_the_selected_ones_actions_first_and_the_safe_ones_before
    ·│   Logs of shop-api-1                       reading wakes nothing · l │
    ●│   Shell in shop-api-1                                              s │
  on │   Details of shop-api-1                                            d │
-   ✗│   Environment of shop-api-1         secrets hidden until asked · d e │
-   ●│   Inspect shop-api-1                       everything, as JSON · d i │
+   ✗│   Files of shop-api-1                    looking wakes nothing · d f │
+   ●│   Environment of shop-api-1         secrets hidden until asked · d e │
+    │   Inspect shop-api-1                       everything, as JSON · d i │
     │   Copy the address of shop-api-1                                   c │
     │   Copy how to connect to shop-api-1                                C │
     │   Sleep shop-api-1                         a connection wakes it · z │
@@ -81,8 +82,7 @@ fn nothing_typed_offers_the_selected_ones_actions_first_and_the_safe_ones_before
     │   Sleep the engine                         asks while containers run │
     │   Keep the engine warm: off           after its last container stops │
     │   Keep the engine warm: 5 min         after its last container stops │
-    │   Keep the engine warm: 30 min        after its last container stops │
-    ╰─ ↓ 10 more ──────────────────────────────────────────────────────────╯
+    ╰─ ↓ 11 more ──────────────────────────────────────────────────────────╯
 
 
  ⏎ how to connect  l logs  s shell  d details  z sleep  x stop  ? keys  q quit",
@@ -102,7 +102,7 @@ fn a_name_finds_every_kind_under_its_heading_in_a_wide_window() {
  ╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
  │ 64 MB given back by 1 sleeping container                                                                           │
  │ ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░ │
- ╰──────────────────────╭─ Find anything ─────────────────────────────────────────── 35 found ─╮──────────────────────╯
+ ╰──────────────────────╭─ Find anything ─────────────────────────────────────────── 38 found ─╮──────────────────────╯
  ╭─ Containers ─────────│ › shop▏                                                              │──────── ● awake 41m ─╮
  │ shop · compose       │ ──────────────────────────────────────────────────────────────────── │reated 1 day ago      │
  │ ● shop-api-1         │ Containers                                                           │                      │
@@ -116,12 +116,12 @@ fn a_name_finds_every_kind_under_its_heading_in_a_wide_window() {
  │                      │   Logs of shop-api-1                       reading wakes nothing · l │ze:8080               │
  │ on their own         │   Shell in shop-api-1                                              s │this Mac's port →     │
  │ ✗ build-tmp          │   Details of shop-api-1                                            d │                      │
- │   nginx              │   Environment of shop-api-1         secrets hidden until asked · d e │                      │
- │                      │   Inspect shop-api-1                       everything, as JSON · d i │s> gives it a rule    │
- │ ● happy_kare         │   Copy the address of shop-api-1                                   c │                      │
- │   nginx · localhost:8│   Copy how to connect to shop-api-1                                C │ · 192 MB             │
- │                      │   Sleep shop-api-1                         a connection wakes it · z │                      │
- │                      ╰─ ↓ 22 more ──────────────────────────────────────────────────────────╯                      │
+ │   nginx              │   Files of shop-api-1                    looking wakes nothing · d f │                      │
+ │                      │   Environment of shop-api-1         secrets hidden until asked · d e │s> gives it a rule    │
+ │ ● happy_kare         │   Inspect shop-api-1                       everything, as JSON · d i │                      │
+ │   nginx · localhost:8│   Copy the address of shop-api-1                                   c │ · 192 MB             │
+ │                      │   Copy how to connect to shop-api-1                                C │                      │
+ │                      ╰─ ↓ 25 more ──────────────────────────────────────────────────────────╯                      │
  │                                                     │ │                                                            │
  │                                                     │ │                                                            │
  │                                                     │ │                                                            │
@@ -194,7 +194,7 @@ fn a_narrow_window_cuts_a_long_name_at_its_middle_and_never_wraps_it() {
     run.assert_screen(
         40,
         "
- d╭─ Find anything ─────── 10 found ─╮0
+ d╭─ Find anything ─────── 11 found ─╮0
  4│ › recon▏                         │
   │ ──────────────────────────────── │
   │ Containers                       │
@@ -205,7 +205,7 @@ fn a_narrow_window_cuts_a_long_name_at_its_middle_and_never_wraps_it() {
  o│   payments-recon…t-ledger-data   │
   │ Actions                          │
   │   Logs of zz-pay…ce-replica-02   │
-  ╰─ ↓ 6 more ───────────────────────╯
+  ╰─ ↓ 7 more ───────────────────────╯
 
  ⏎ how to connect  ? keys  q quit",
     );
@@ -336,7 +336,7 @@ fn hundreds_found_scroll_and_say_how_many_are_out_of_sight() {
         80,
         "
  dzc   ● awake 41m · VM 1.1 GB                                            0.1.0
- 150╭─ Find anything ───────────────────────────────────────── 1500 found ─╮
+ 150╭─ Find anything ───────────────────────────────────────── 1650 found ─╮
     │ › svc▏                                                               │
     │ ──────────────────────────────────────────────────────────────────── │
  on │ Containers                                                           │
@@ -355,7 +355,7 @@ fn hundreds_found_scroll_and_say_how_many_are_out_of_sight() {
    ●│   svc-012                                                      awake │
    ●│   svc-013                                                      awake │
    ●│   svc-014                                                      awake │
-   ●╰─ ↓ 1485 more ────────────────────────────────────────────────────────╯
+   ●╰─ ↓ 1635 more ────────────────────────────────────────────────────────╯
    ● svc-016        awake       -      -         -            41m
    ↓ 133 more
  l logs  s shell  d details  x stop  / filter  : go to  ? keys  q quit",
@@ -364,12 +364,12 @@ fn hundreds_found_scroll_and_say_how_many_are_out_of_sight() {
     run.send(Msg::Key(Key::PageDown));
     let paged = run.text(80, 24);
     assert!(paged.contains("svc-010"), "{paged}");
-    for _ in 0..150 {
+    for _ in 0..170 {
         run.send(Msg::Key(Key::PageDown));
     }
     let end = run.text(80, 24);
     let edge = end.lines().find(|l| l.contains('╰')).unwrap();
-    assert!(edge.contains("↑ 1484 more") && !edge.contains('↓'), "{end}");
+    assert!(edge.contains("↑ 1634 more") && !edge.contains('↓'), "{end}");
     assert!(end.contains("Restart svc-149"), "{end}");
     // A page up from the first row stays on it.
     let mut top = hundreds();

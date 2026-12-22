@@ -131,7 +131,7 @@ fn a_window_of_eighty_columns_graphs_them_on_the_details() {
 
 
 
- l logs  s shell  e env  i full inspect (json)  x stop  esc back",
+ l logs  s shell  e env  i full inspect (json)  f files  x stop  esc back",
     );
 }
 

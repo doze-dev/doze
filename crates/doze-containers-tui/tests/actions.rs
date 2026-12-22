@@ -266,12 +266,12 @@ fn board_14_the_keys() {
   x        stop                X        clear stopped       ⌫        remove
   c        copy address        C        copy connect line   [ ]      other containers
   e        environment         i        inspect             v        show secrets
+  f        files               ⏎ ⌫      in files: open, up  s        in files: save a copy
   w        wake the engine     Z        sleep the engine (asks while containers run)
   1…8      sort by column      L        the engine's log    c v      on disk: clean, volumes
   R        restart             z        sleep one           n N      match in a log
 
  Looking wakes nothing. In a pipe: dzc status -w
-
  esc back",
     );
     run.keys("x");

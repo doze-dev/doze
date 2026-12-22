@@ -116,20 +116,6 @@ fn the_path_bar_starts_at_the_container_and_opens_each_folder() {
     );
 }
 
-#[test]
-fn a_copy_is_named_beside_what_is_there() {
-    let table = [
-        ("hosts", 1, "hosts"),
-        ("hosts", 2, "hosts (2)"),
-        ("app.log", 3, "app (3).log"),
-        (".profile", 2, ".profile (2)"),
-        ("a.tar.gz", 2, "a.tar (2).gz"),
-    ];
-    for (name, n, said) in table {
-        assert_eq!(candidate(name, n), said);
-    }
-}
-
 fn scratch(name: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!("desk-files-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);

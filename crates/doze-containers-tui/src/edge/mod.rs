@@ -7,6 +7,7 @@
 
 mod clip;
 mod engine;
+mod files;
 mod keys;
 mod logs;
 mod shelf;

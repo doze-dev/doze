@@ -2,7 +2,7 @@
 //! save did. The tab is view-only: it lists, previews and saves a copy, and says so; it edits, uploads, deletes and
 //! renames nothing.
 
-use doze_containers_proto::files::{DirEntry, DirListing, EntryKind};
+use doze_containers_proto::files::{DirEntry, DirListing, EntryKind, FileChunk};
 
 use crate::Invocation;
 use crate::format::{ago, bytes, count};
@@ -94,15 +94,13 @@ pub enum NoText {
 }
 
 impl NoText {
-    /// The sentence.
+    /// Why there is no text, without what to do about it.
     #[must_use]
-    pub fn said(self, cap: u64) -> String {
+    pub fn why(self, cap: u64) -> String {
         match self {
-            NoText::Binary => {
-                "This file is binary, so it is not shown. Save to Downloads to open it.".to_owned()
-            }
+            NoText::Binary => "This file is binary, so it is not shown.".to_owned(),
             NoText::TooBig(size) => format!(
-                "This file is {}, larger than the {} a preview shows. Save to Downloads to open it.",
+                "This file is {}, larger than the {} a preview shows.",
                 bytes(size),
                 bytes(cap)
             ),
@@ -111,6 +109,67 @@ impl NoText {
             }
             NoText::Empty => "This file is empty.".to_owned(),
         }
+    }
+
+    /// Whether a copy of it is worth saving: it holds something a preview does not show.
+    #[must_use]
+    pub const fn worth_saving(self) -> bool {
+        matches!(self, NoText::Binary | NoText::TooBig(_))
+    }
+
+    /// The sentence, as the app says it: why, and where a copy goes.
+    #[must_use]
+    pub fn said(self, cap: u64) -> String {
+        if self.worth_saving() {
+            format!("{} Save to Downloads to open it.", self.why(cap))
+        } else {
+            self.why(cap)
+        }
+    }
+}
+
+/// The most of a file a preview reads and shows.
+pub const PREVIEW_MOST: u32 = 256 * 1024;
+
+/// What a preview shows of the first [`PREVIEW_MOST`] bytes of a file: its text, only when the whole file was
+/// read, holds no NUL and is UTF-8; otherwise why there is none.
+///
+/// # Errors
+/// Why the file is not shown as text.
+pub fn text_of(chunk: FileChunk) -> Result<String, NoText> {
+    if chunk.size > u64::from(PREVIEW_MOST) || !chunk.at_end() {
+        return Err(NoText::TooBig(chunk.size));
+    }
+    if chunk.bytes.is_empty() {
+        return Err(NoText::Empty);
+    }
+    if chunk.bytes.contains(&0) {
+        return Err(NoText::Binary);
+    }
+    String::from_utf8(chunk.bytes).map_err(|_| NoText::Binary)
+}
+
+/// The path of `name` in the folder `dir`.
+#[must_use]
+pub fn child(dir: &str, name: &str) -> String {
+    format!("{}/{name}", dir.trim_end_matches('/'))
+}
+
+/// The last part of a path: what a saved copy is called.
+#[must_use]
+pub fn base(path: &str) -> &str {
+    path.rsplit('/')
+        .find(|p| !p.is_empty() && *p != "." && *p != "..")
+        .unwrap_or("file")
+}
+
+/// The folder `path` is in; the root is its own.
+#[must_use]
+pub fn parent(path: &str) -> String {
+    let trimmed = path.trim_end_matches('/');
+    match trimmed.rsplit_once('/') {
+        Some((up, _)) if !up.is_empty() => up.to_owned(),
+        _ => "/".to_owned(),
     }
 }
 

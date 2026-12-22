@@ -385,14 +385,16 @@ pub(crate) fn has_secrets(c: &ContainerView) -> bool {
 }
 
 /// `line` over as many rows as it takes: between words, and inside one only when it is longer than a row.
-fn whole(line: &Line, room: usize) -> Vec<Line> {
+pub(crate) fn whole(line: &Line, room: usize) -> Vec<Line> {
     line.wrap(room)
         .into_iter()
         .flat_map(|l| {
             if l.width() <= room {
                 vec![l]
             } else {
-                folded(&l.plain(), room).into_iter().map(Line::of).collect()
+                let tone = l.0.first().map_or(Tone::Text, |s| s.tone);
+                let rows = folded(&l.plain(), room).into_iter();
+                rows.map(|row| Line::new().span(tone, row)).collect()
             }
         })
         .collect()
@@ -434,6 +436,8 @@ fn facts_lines(m: &Model, c: &ContainerView, width: usize) -> Vec<Line> {
 fn pane_lines(m: &Model, c: &ContainerView, pane: Pane, width: usize) -> Vec<Line> {
     let text: Vec<String> = match pane {
         Pane::Facts => return facts_lines(m, c, width),
+        // The files pane draws itself ([`crate::draw_files`]) and scrolls by its own state.
+        Pane::Files => Vec::new(),
         Pane::Env => shown_env(m, c),
         Pane::Inspect => {
             let mut c = c.clone();
@@ -529,7 +533,13 @@ fn details_screen(m: &Model, pane: Pane, down: usize, pen: &mut Pen<'_>) {
         Pane::Facts => "Facts",
         Pane::Env => "Environment",
         Pane::Inspect => "Inspect",
+        Pane::Files => top::files::TITLE,
     };
+    if pane == Pane::Files {
+        crate::draw_files::draw(m, c, &mut body(pen, title));
+        foot(m, &crate::draw_files::keys(m), pen);
+        return;
+    }
     pane_body(m, c, pane, down, &mut body(pen, title));
     let mut keys = details::legend(c, m.vm(), pane);
     if pane != Pane::Facts && has_secrets(c) {

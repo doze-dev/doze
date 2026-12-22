@@ -62,6 +62,13 @@ pub fn update(mut m: Model, msg: Msg, now_ms: u64) -> (Model, Vec<Cmd>) {
             }
         }
         Msg::Settings(view) => m.prefs.view = Some(view),
+        Msg::Listed { id, path, answer } => crate::files::listed(&mut m, &id, &path, answer),
+        Msg::Previewed {
+            id,
+            path,
+            size,
+            answer,
+        } => crate::files::previewed(&mut m, (&id, &path), size, answer),
         Msg::Said(what) => match &mut m.logs {
             Some(logs) => logs.said = Some(what),
             None => {
@@ -83,6 +90,7 @@ pub fn update(mut m: Model, msg: Msg, now_ms: u64) -> (Model, Vec<Cmd>) {
     keep_shelf_row(&mut m);
     history::noted(&mut m);
     logs::beside(&mut m, &mut cmds);
+    crate::files::beside(&mut m, &mut cmds);
     crate::prefs::beside(&mut m, &mut cmds);
     (m, cmds)
 }
@@ -363,10 +371,14 @@ fn beside_it(m: &mut Model, down: bool, cmds: &mut Vec<Cmd>) -> bool {
         return true;
     };
     m.selected = Some(id.clone());
-    if let Screen::Details { id: of, down, .. } = &mut m.screen {
+    if let Screen::Details { id: of, down, pane } = &mut m.screen {
         of.clone_from(&id);
         *down = 0;
         m.reveal = false;
+        // The other one's files, from its top folder.
+        if *pane == Pane::Files && m.logs.is_none() {
+            crate::files::open(m, &id, cmds);
+        }
         logs::why(m, cmds);
     }
     if m.logs.is_some() {

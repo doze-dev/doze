@@ -21,6 +21,8 @@ pub mod actions;
 pub mod details;
 #[path = "top_disk.rs"]
 pub mod disk_view;
+#[path = "top_files.rs"]
+pub mod files;
 #[path = "top_row.rs"]
 mod row;
 #[path = "top_saving.rs"]

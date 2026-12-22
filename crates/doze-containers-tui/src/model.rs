@@ -82,6 +82,8 @@ pub struct Model {
     pub filter: Filter,
     /// The log being read, while its screen is open.
     pub logs: Option<crate::logs::Logs>,
+    /// Where the person is in a container's files, while that pane of its details is open.
+    pub files: Option<crate::files::Files>,
     /// The order inside a group.
     pub sort: Sort,
     /// This machine's architecture in the engine's names (`arm64`, `amd64`): an image built for another runs
@@ -166,6 +168,7 @@ impl Model {
             selected: None,
             filter: Filter::default(),
             logs: None,
+            files: None,
             sort: Sort::default(),
             arch: arch().to_owned(),
             why: None,

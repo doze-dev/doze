@@ -85,6 +85,26 @@ pub enum Msg {
     Cleaned(DiskReclaimView),
     /// The engine's settings, as it said them: read, or just changed.
     Settings(Box<doze_containers_client::control::SettingsView>),
+    /// What the engine said of the folder `path` of container `id`.
+    Listed {
+        /// The container.
+        id: String,
+        /// The folder asked for.
+        path: String,
+        /// Its entries, or why there are none.
+        answer: Result<doze_containers_client::control::DirListing, crate::files::Refusal>,
+    },
+    /// What the engine said of the file `path` of container `id`, read for a preview.
+    Previewed {
+        /// The container.
+        id: String,
+        /// The file asked for.
+        path: String,
+        /// Its size, when the engine read it.
+        size: Option<u64>,
+        /// Its text, why it has none to show, or why it was not read.
+        answer: Result<Result<String, doze_containers_view::files::NoText>, crate::files::Refusal>,
+    },
     /// Something a key asked for was done: the words to say.
     Said(String),
     /// The engine refused something a key asked for: its words.
@@ -133,6 +153,30 @@ pub enum Cmd {
         id: String,
         /// Its output is framed.
         framed: bool,
+    },
+    /// `container.files`: list the folder `path` of container `id`. Without `wake`: a sleeping engine refuses.
+    Files {
+        /// The container.
+        id: String,
+        /// The folder, absolute.
+        path: String,
+    },
+    /// `container.read`: the start of the file `path` of container `id`, for a preview. Without `wake`.
+    Preview {
+        /// The container.
+        id: String,
+        /// The file, absolute.
+        path: String,
+    },
+    /// Read the file `path` of container `id` in pieces (`container.read`, without `wake`) into a new file in
+    /// the folder the program was started in. Nothing there is written over.
+    SaveFile {
+        /// The container.
+        id: String,
+        /// Its name, for what is said of the save.
+        name: String,
+        /// The file, absolute.
+        path: String,
     },
     /// Hand the terminal to a shell in container `id` (`container.exec` with a terminal; it wakes a sleeper).
     Shell(String),

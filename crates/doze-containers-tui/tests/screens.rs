@@ -55,7 +55,7 @@ fn board_07_details() {
 
  Vitals  asleep, so nothing is measured
 
- l logs  s shell (wakes it)  e env  i full inspect (json)  x stop  [ ] other containers  esc back",
+ l logs  s shell (wakes it)  e env  i full inspect (json)  f files  x stop  esc back",
     );
     run.keys("e");
     run.assert_screen(

@@ -311,6 +311,27 @@ fn on_details(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
         return;
     };
     let vm = m.vm();
+    // The files pane has taken its keys already; the rest are not the container's there.
+    if matches!(
+        m.screen,
+        Screen::Details {
+            pane: Pane::Files,
+            ..
+        }
+    ) {
+        if key == Key::Esc {
+            m.screen = Screen::Details {
+                id: c.id,
+                pane: Pane::Facts,
+                down: 0,
+            };
+        }
+        return;
+    }
+    if key == Key::Char('f') {
+        crate::files::open(m, &c.id, cmds);
+        return;
+    }
     if key == Key::Char('v') {
         // Only where values are on screen.
         if matches!(m.screen, Screen::Details { pane, .. } if pane != Pane::Facts) {
@@ -459,38 +480,44 @@ fn on_table(m: &mut Model, key: Key) {
     }
 }
 
-/// A key on a screen that is not the table of containers.
-pub(crate) fn on_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
-    let filtering = m.shelf.filter.typing;
+/// A key that does the same on every screen beside the table: back a level, the `:` line, the sheet of keys, and
+/// what is done to the engine. Whether `key` was one.
+fn everywhere(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) -> bool {
     match key {
         // Back a level: a text pane to the facts, anything else to where it was opened from.
-        Key::Char('q') if !filtering => {
-            match &mut m.screen {
-                Screen::Details { pane, down, .. } if *pane != Pane::Facts => {
-                    *pane = Pane::Facts;
-                    *down = 0;
-                }
-                _ => leave(m),
+        Key::Char('q') => match &mut m.screen {
+            Screen::Details { pane, down, .. } if *pane != Pane::Facts => {
+                *pane = Pane::Facts;
+                *down = 0;
             }
-            return;
-        }
-        Key::Char(':') if !filtering => {
-            m.go_to = Some(String::new());
-            return;
-        }
-        Key::Char('?') if !filtering => {
-            m.sheet = true;
-            return;
-        }
-        Key::Char('w') if !filtering && m.vm() == Some(VmPhase::Asleep) => {
-            cmds.push(Cmd::WakeEngine);
-            return;
-        }
-        Key::Char('Z' | 'L') if !filtering => {
+            _ => leave(m),
+        },
+        Key::Char(':') => m.go_to = Some(String::new()),
+        Key::Char('?') => m.sheet = true,
+        Key::Char('w') if m.vm() == Some(VmPhase::Asleep) => cmds.push(Cmd::WakeEngine),
+        Key::Char('Z' | 'L') => {
             crate::actions::on_key(m, key, cmds);
-            return;
         }
-        _ => {}
+        _ => return false,
+    }
+    true
+}
+
+/// A key on a screen that is not the table of containers.
+pub(crate) fn on_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
+    let in_files = matches!(
+        m.screen,
+        Screen::Details {
+            pane: Pane::Files,
+            ..
+        }
+    );
+    if in_files && crate::files::on_key(m, key, cmds) {
+        return;
+    }
+    let filtering = m.shelf.filter.typing;
+    if !filtering && everywhere(m, key, cmds) {
+        return;
     }
     match m.screen {
         Screen::Containers => {}

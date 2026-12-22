@@ -137,6 +137,11 @@ fn first_of(m: &Model, c: &ContainerView, out: &mut Vec<Item>) {
     }
     out.push(item(format!("Details of {name}"), "d", on(Key::Char('d'))));
     out.push(item(
+        format!("Files of {name}"),
+        keyed("looking wakes nothing", "d f"),
+        Does::Pane(id.clone(), Pane::Files),
+    ));
+    out.push(item(
         format!("Environment of {name}"),
         keyed("secrets hidden until asked", "d e"),
         Does::Pane(id.clone(), Pane::Env),
@@ -384,7 +389,11 @@ fn run(m: &mut Model, does: Does, cmds: &mut Vec<Cmd>) {
             m.selected = Some(id.clone());
             m.reveal = false;
             m.back = None;
-            m.screen = screens::Screen::Details { id, pane, down: 0 };
+            if pane == Pane::Files {
+                crate::files::open(m, &id, cmds);
+            } else {
+                m.screen = screens::Screen::Details { id, pane, down: 0 };
+            }
             crate::logs::why(m, cmds);
         }
         Does::Warm(secs) => {

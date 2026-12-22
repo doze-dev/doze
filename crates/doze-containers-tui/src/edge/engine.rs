@@ -114,60 +114,70 @@ fn open(a: &Address) -> Result<Option<String>, String> {
         .map_err(|e| format!("{opener} could not be run: {e}"))
 }
 
-/// The thread that answers the model's quick questions (the step of a wake), on one connection kept between them.
+/// What a command needs that is not the worker's own connection: a stream, a file, or a thread of its own to wait
+/// for the engine on.
+fn hand_off(reach: &Reach, reading: &Reading, cmd: &Cmd) {
+    match cmd {
+        Cmd::Logs { id, framed } => reading.start(reach, id.clone(), *framed),
+        Cmd::Why { id, framed } => super::logs::why(reach, id.clone(), *framed),
+        Cmd::LogsStop => reading.stop(),
+        Cmd::Files { id, path } => super::files::list(reach, id.clone(), path.clone()),
+        Cmd::Preview { id, path } => super::files::preview(reach, id.clone(), path.clone()),
+        Cmd::SaveFile { id, name, path } => {
+            super::files::save_file(reach, id.clone(), name.clone(), path.clone());
+        }
+        Cmd::SaveLog { file, lines } => {
+            let _ = reach.tx.send(super::logs::save(file, lines));
+        }
+        Cmd::Open(a) => match open(a) {
+            Ok(None) => {}
+            Ok(Some(said)) => {
+                let _ = reach.tx.send(Msg::Said(said));
+            }
+            Err(why) => {
+                let _ = reach.tx.send(Msg::Refused(why));
+            }
+        },
+        Cmd::EngineLog => reading.engine_log(reach, reach.log.clone()),
+        // These wait for the engine (a wake takes as long as it takes): each on a thread of its own, so the
+        // step can be read meanwhile. What they did arrives as events; only a refusal is said.
+        Cmd::WakeEngine
+        | Cmd::Start(_)
+        | Cmd::Stop(_)
+        | Cmd::Sleep(_)
+        | Cmd::KeepWarm(_)
+        | Cmd::ReadSettings
+        | Cmd::Configure(_)
+        | Cmd::Restart { .. }
+        | Cmd::TurnOff { .. }
+        | Cmd::TurnOn { .. }
+        | Cmd::Remove { .. }
+        | Cmd::SleepEngine { .. } => {
+            let (reach, cmd) = (reach.clone(), cmd.clone());
+            std::thread::spawn(move || reach.act(&cmd));
+        }
+        // A removal may wait for the engine to wake: on a thread of its own too.
+        Cmd::RemoveImage(_) | Cmd::RemoveVolume(_) | Cmd::Clean { .. } => {
+            let (reach, cmd) = (reach.clone(), cmd.clone());
+            std::thread::spawn(move || reach.change(&cmd));
+        }
+        // A new connection reads what the engine keeps once more, and follows it from there.
+        Cmd::Reconnect(next) => reach.streams(*next),
+        // The loop copies and hands the terminal over itself (it owns the terminal); the step of a wake is the
+        // worker's own question.
+        Cmd::Copy(_) | Cmd::Shell(_) | Cmd::Status => {}
+    }
+}
+
+/// The thread that answers what the model asks: the step of a wake on one connection kept between its questions,
+/// everything else handed off.
 fn work(reach: &Reach, asked: &mpsc::Receiver<Cmd>) {
     let mut client: Option<Client> = None;
     let reading = Reading::default();
     for cmd in asked {
-        // What needs no connection of the worker's own.
-        match &cmd {
-            Cmd::Logs { id, framed } => reading.start(reach, id.clone(), *framed),
-            Cmd::Why { id, framed } => super::logs::why(reach, id.clone(), *framed),
-            Cmd::LogsStop => reading.stop(),
-            Cmd::SaveLog { file, lines } => {
-                let _ = reach.tx.send(super::logs::save(file, lines));
-            }
-            Cmd::Open(a) => match open(a) {
-                Ok(None) => {}
-                Ok(Some(said)) => {
-                    let _ = reach.tx.send(Msg::Said(said));
-                }
-                Err(why) => {
-                    let _ = reach.tx.send(Msg::Refused(why));
-                }
-            },
-            // The edge's own loop copies (it owns the terminal): never sent here.
-            Cmd::Copy(_) => {}
-            // These wait for the engine (a wake takes as long as it takes): each on a thread of its own, so the
-            // step can be read meanwhile. What they did arrives as events; only a refusal is said.
-            Cmd::EngineLog => reading.engine_log(reach, reach.log.clone()),
-            Cmd::WakeEngine
-            | Cmd::Start(_)
-            | Cmd::Stop(_)
-            | Cmd::Sleep(_)
-            | Cmd::KeepWarm(_)
-            | Cmd::ReadSettings
-            | Cmd::Configure(_)
-            | Cmd::Restart { .. }
-            | Cmd::TurnOff { .. }
-            | Cmd::TurnOn { .. }
-            | Cmd::Remove { .. }
-            | Cmd::SleepEngine { .. } => {
-                let (reach, cmd) = (reach.clone(), cmd.clone());
-                std::thread::spawn(move || reach.act(&cmd));
-            }
-            // A removal may wait for the engine to wake: on a thread of its own too.
-            Cmd::RemoveImage(_) | Cmd::RemoveVolume(_) | Cmd::Clean { .. } => {
-                let (reach, cmd) = (reach.clone(), cmd.clone());
-                std::thread::spawn(move || reach.change(&cmd));
-            }
-            // The loop hands the terminal over itself.
-            Cmd::Shell(_) | Cmd::Status => {}
-            // A new connection reads what the engine keeps once more, and follows it from there.
-            Cmd::Reconnect(next) => {
-                client = None;
-                reach.streams(*next);
-            }
+        hand_off(reach, &reading, &cmd);
+        if matches!(cmd, Cmd::Reconnect(_)) {
+            client = None;
         }
         if cmd != Cmd::Status {
             continue;
