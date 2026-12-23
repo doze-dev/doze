@@ -38,6 +38,7 @@ pub(crate) fn container(name: &str, phase: ContainerPhase) -> ContainerView {
         oom: None,
         listening: None,
         loopback_only: None,
+        ready: None,
     }
 }
 

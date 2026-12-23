@@ -367,6 +367,7 @@ pub fn invite_address(fronted: bool) -> Option<String> {
         killed_after_secs: None,
         listening: None,
         loopback_only: None,
+        ready: None,
     };
     address::of(&c, fronted).map(|a| a.shown)
 }

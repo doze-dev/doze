@@ -139,6 +139,7 @@ mod control_events;
 mod control_hello;
 mod control_meters;
 mod control_owner;
+mod control_ready;
 mod control_settings;
 mod control_views;
 pub mod files;

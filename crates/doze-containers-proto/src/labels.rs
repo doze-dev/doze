@@ -15,6 +15,14 @@ pub const PORT: &str = "dev.doze.port";
 pub const CA: &str = "dev.doze.ca";
 /// A container's sleep rule, in idle seconds (`docker run --label dev.doze.sleep=300`).
 pub const SLEEP: &str = "dev.doze.sleep";
+/// How a container is judged ready, as [`crate::control::ReadyProbe::parse`] reads it (`port`, `health`,
+/// `exec:pg_isready -U app`, `http:/healthz`, `log:ready`): `docker run --label dev.doze.ready=health`. Without
+/// it: its published TCP ports listening inside it, or its health check when a doze stack owns it and it has one.
+pub const READY: &str = "dev.doze.ready";
+/// How long a container is given to become ready after its process starts, as
+/// [`crate::control::parse_ready_within`] reads it (`90s`, or milliseconds). Connections to its published ports
+/// are held for at most this long. Without it the engine's own default applies.
+pub const READY_WITHIN: &str = "dev.doze.ready-within";
 /// Something the engine runs for itself (the builder of `docker build`, and its volume): never listed, never
 /// removed by a client, never cleaned up.
 pub const MANAGED: &str = "dev.doze.managed";
