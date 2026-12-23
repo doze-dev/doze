@@ -4,6 +4,7 @@
 //! 127.0.0.1; with names on, in a zone of the test's own, it is the instance's `.doze` name. A service stands for
 //! both kinds: no container engine runs here, and the rule that fills the address in is one for the two. Then an edit to
 //! `url` alone: `doze up` has every reader say the new one, and nothing restarts.
+#![cfg(unix)] // the services and the stand-in clients are shell lines
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -325,17 +326,11 @@ fn run(names: bool) {
 
 #[test]
 fn with_names_off_every_reader_says_the_url_at_loopback() {
-    if !Path::new("/bin/sh").exists() || cfg!(windows) {
-        return;
-    }
     run(false);
 }
 
 #[test]
 fn with_names_on_every_reader_says_the_url_at_the_doze_name() {
-    if !Path::new("/bin/sh").exists() || cfg!(windows) {
-        return;
-    }
     run(true);
 }
 
@@ -456,9 +451,6 @@ fn edit_the_url(names: bool) {
 /// `up` starts would take the machine's own front door.
 #[test]
 fn an_edit_to_a_url_an_app_reads_restarts() {
-    if !Path::new("/bin/sh").exists() || cfg!(windows) {
-        return;
-    }
     let root = temp("app");
     let (ports, data) = ([free_tcp(), free_tcp()], root.0.join("d"));
     let hcl = |url: &str| edited(&data, false, ports, [url, ""], true);
@@ -478,16 +470,10 @@ fn an_edit_to_a_url_an_app_reads_restarts() {
 
 #[test]
 fn an_edit_to_a_url_alone_is_said_without_a_restart() {
-    if !Path::new("/bin/sh").exists() || cfg!(windows) {
-        return;
-    }
     edit_the_url(false);
 }
 
 #[test]
 fn an_edit_to_a_url_alone_is_said_without_a_restart_with_names_on() {
-    if !Path::new("/bin/sh").exists() || cfg!(windows) {
-        return;
-    }
     edit_the_url(true);
 }
