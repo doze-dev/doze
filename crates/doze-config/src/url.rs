@@ -11,7 +11,7 @@
 use crate::body::{Body, attrs_schema};
 use crate::error::{At, Result as LoadResult, diag_error, pos_err};
 use crate::load::{Loader, Probes, Runnable};
-use crate::model::title;
+use crate::model::{Ref, title};
 use doze_hcl::decode::Attr;
 use doze_hcl::eval::Context;
 use hcl_edit::expr::Expression;
@@ -232,7 +232,7 @@ impl<'a> Loader<'a, '_> {
     /// A service's or a container's `url` template, read where its port is (its references need it before any block
     /// is decoded); empty when the block has none. `port` is the block's: without one there is no address to fill in.
     pub(crate) fn url_attr(
-        &self,
+        &mut self,
         body: &Body<'a>,
         run: &Runnable<'a>,
         name: &str,
@@ -242,6 +242,11 @@ impl<'a> Loader<'a, '_> {
         let Some(a) = head.attr(WORD) else {
             return Ok(String::new());
         };
+        let block = Ref {
+            kind: run.kind,
+            name: name.to_owned(),
+        };
+        self.secrets.note_url(block, a);
         let what = title(run.kind, "", name);
         let at = At::new(a.file, a.range);
         let reads = crate::refs::variables(a.expr, a.src);

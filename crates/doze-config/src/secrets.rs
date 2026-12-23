@@ -1,8 +1,9 @@
-//! Which variables and locals carry a `sensitive` variable's value, so that nothing doze prints shows it: an output
-//! that reads one is sensitive too, as if it said so itself, and an error about a sensitive variable's value does not
+//! Which variables, locals and blocks' `url`s carry a `sensitive` variable's value, so that nothing doze prints shows
+//! it: an output that reads one is sensitive too, as if it said so itself, and an error about a sensitive variable's value does not
 //! quote the value.
 
 use crate::body::Block;
+use crate::model::Ref;
 use crate::refs;
 use doze_hcl::decode::Attr;
 use std::collections::BTreeSet;
@@ -12,6 +13,8 @@ use std::collections::BTreeSet;
 pub(crate) struct Secrets {
     vars: BTreeSet<String>,
     locals: BTreeSet<String>,
+    /// The blocks whose `url` reads one.
+    urls: BTreeSet<Ref>,
 }
 
 impl Secrets {
@@ -21,6 +24,7 @@ impl Secrets {
         let mut s = Secrets {
             vars,
             locals: BTreeSet::new(),
+            urls: BTreeSet::new(),
         };
         let mut reads: Vec<(String, Vec<refs::Traversal>)> = Vec::new();
         for b in locals {
@@ -41,6 +45,13 @@ impl Secrets {
         }
     }
 
+    /// `block`'s `url` as `a` writes it: a secret when it reads one.
+    pub(crate) fn note_url(&mut self, block: Ref, a: &Attr<'_>) {
+        if self.reads(a) {
+            self.urls.insert(block);
+        }
+    }
+
     /// Whether the expression reads a secret.
     pub(crate) fn reads(&self, a: &Attr<'_>) -> bool {
         refs::variables(a.expr, a.src)
@@ -49,9 +60,20 @@ impl Secrets {
     }
 
     fn is_secret(&self, t: &refs::Traversal) -> bool {
-        let name = match t.steps.first() {
-            Some(refs::Step::Attr(n) | refs::Step::Index(n)) => n,
-            None => return false,
+        let step = |n: usize| match t.steps.get(n) {
+            Some(refs::Step::Attr(n) | refs::Step::Index(n)) => Some(n.as_str()),
+            None => None,
+        };
+        // Read whole (`jsonencode(container.db)`), a block hands over its url with the rest.
+        if step(1).is_none_or(|attr| attr == crate::url::WORD)
+            && self.urls.iter().any(|b| {
+                b.kind.as_str() == t.root.as_str() && step(0).is_none_or(|name| name == b.name)
+            })
+        {
+            return true;
+        }
+        let Some(name) = step(0) else {
+            return false;
         };
         match t.root.as_str() {
             "var" => self.vars.contains(name),

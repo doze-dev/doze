@@ -54,7 +54,7 @@ impl<'a> Loader<'a, '_> {
 
     /// A container block's declaration: its port inside, the host port it is reached on, and what the port carries.
     pub(crate) fn container_decl(
-        &self,
+        &mut self,
         body: &Body<'a>,
         run: &Runnable<'a>,
         name: String,

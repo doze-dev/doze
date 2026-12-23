@@ -105,7 +105,8 @@ app "api" {
   valkey-cli for `valkey`, mongosh for `mongodb` (which asks for the password: it has no variable for one). It must be
   installed here. For any other scheme it says the address, and that it knows no client.
 - **The password** is shown wherever a module's connection string is, in full: these are databases on this machine, and the
-  string is there to be copied. It is given to a client in the client's own variable, never in its arguments.
+  string is there to be copied. An `output` that reads a `url` made from a `sensitive` variable is sensitive too, as one
+  that reads the variable is. It is given to a client in the client's own variable, never in its arguments.
   `run/blocks.json` holds a print of the `url`, not the `url`, and the daemon's log does not say it.
 - **http or not.** With a `url`, the port is http when the `url` is: only then does the front door route the name and Open
   open it, at the `url` as written. Without one nothing changed: `http://` unless the image is a known database.
