@@ -22,7 +22,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+use tokio::task::JoinSet;
 
 /// The wait before the first redial, doubled up to [`REDIAL_MAX`].
 const REDIAL: Duration = Duration::from_secs(1);
@@ -40,7 +41,7 @@ pub fn follow(
         .map(|p| (p.want.container.clone(), p.clone()))
         .collect();
     let names: BTreeSet<String> = planners.keys().cloned().collect();
-    let (tx, mut rx) = unbounded_channel::<String>();
+    let (tx, rx) = unbounded_channel::<String>();
     let (told, heard) = (engine.clone(), all.to_vec());
     std::thread::Builder::new()
         .name("engine-truth".into())
@@ -48,20 +49,68 @@ pub fn follow(
         .spawn(move || watch(&socket, &names, &tx, |seen| hear_all(&told, &heard, seen)))
         .ok()?;
     let engine = engine.clone();
-    Some(tokio::spawn(async move {
-        while let Some(first) = rx.recv().await {
-            // A burst of events is one look each.
-            let mut due = BTreeSet::from([first]);
-            while let Ok(n) = rx.try_recv() {
-                due.insert(n);
-            }
-            for n in due {
-                if let Some(p) = planners.get(&n) {
-                    settle(&engine, p).await;
+    Some(tokio::spawn(settle_all(engine, planners, rx)))
+}
+
+/// Settles each container `rx` names, until nobody names one any more. They are looked at here, in turn, and brought
+/// together each on a task of its own: an adoption lasts until its container is ready, and the others do not wait for it.
+pub(super) async fn settle_all(
+    engine: doze_engine::Engine,
+    planners: BTreeMap<String, Arc<ContainerPlanner>>,
+    mut rx: UnboundedReceiver<String>,
+) {
+    let mut bringing = Bringing::default();
+    loop {
+        tokio::select! {
+            first = rx.recv() => {
+                let Some(first) = first else {
+                    return;
+                };
+                // A burst of events is one look each.
+                let mut due = BTreeSet::from([first]);
+                while let Ok(n) = rx.try_recv() {
+                    due.insert(n);
+                }
+                for p in due.iter().filter_map(|n| planners.get(n)) {
+                    hear(&engine, p).await;
+                    bringing.begin(&engine, p);
                 }
             }
+            Some(over) = bringing.tasks.join_next_with_id() => {
+                let id = over.map_or_else(|e| e.id(), |(id, ())| id);
+                bringing.end(&engine, id);
+            }
         }
-    }))
+    }
+}
+
+/// The containers being brought together with their instances: one task for each at a time.
+#[derive(Default)]
+pub(super) struct Bringing {
+    pub(super) tasks: JoinSet<()>,
+    /// By task: its container, and whether it was named again meanwhile.
+    held: BTreeMap<tokio::task::Id, (Arc<ContainerPlanner>, bool)>,
+}
+
+impl Bringing {
+    pub(super) fn begin(&mut self, engine: &doze_engine::Engine, p: &Arc<ContainerPlanner>) {
+        if let Some((_, again)) = self.held.values_mut().find(|(q, _)| Arc::ptr_eq(p, q)) {
+            *again = true;
+            return;
+        }
+        let (e, q) = (engine.clone(), p.clone());
+        let task = self
+            .tasks
+            .spawn(async move { bring(&e, &q, q.seen()).await });
+        self.held.insert(task.id(), (p.clone(), false));
+    }
+
+    /// Task `id` is over: once more, on what is heard by now, when its container was named meanwhile.
+    pub(super) fn end(&mut self, engine: &doze_engine::Engine, id: tokio::task::Id) {
+        if let Some((p, true)) = self.held.remove(&id) {
+            self.begin(engine, &p);
+        }
+    }
 }
 
 /// Dials, follows, and dials again after a wait that grows while the engine does not run, until the task is gone.
@@ -140,13 +189,11 @@ async fn look(p: &ContainerPlanner) -> Result<Seen, String> {
         .map_err(|e| e.to_string())?
 }
 
-/// One container's two pictures brought together (`truth::reconcile`), looked at afresh: the event only says when.
-async fn settle(engine: &doze_engine::Engine, p: &ContainerPlanner) {
-    let seen = look(p).await.unwrap_or(Seen::Unknown);
-    if p.heard(seen) {
+/// Looks at one container afresh (an event only says when), and has the stack say what it is.
+async fn hear(engine: &doze_engine::Engine, p: &ContainerPlanner) {
+    if p.heard(look(p).await.unwrap_or(Seen::Unknown)) {
         engine.nudge();
     }
-    bring(engine, p, seen).await;
 }
 
 /// Before the stack decides anything about `block` (a verb, a connection at its front): its instance brought to
@@ -162,10 +209,9 @@ pub async fn align(
         return;
     };
     if fresh && doze_containers_client::daemon_runs(&p.socket) {
-        settle(engine, p).await;
-    } else {
-        bring(engine, p, p.seen()).await;
+        hear(engine, p).await;
     }
+    bring(engine, p, p.seen()).await;
 }
 
 /// The instance of `p` brought to `seen` (`truth::reconcile`).

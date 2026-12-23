@@ -66,6 +66,7 @@ struct Fixture {
     now: Now,
 }
 
+#[allow(clippy::panic, clippy::unwrap_used)] // WHY: test code
 fn at(phase: In) -> Fixture {
     let mut m = Machine::new(["pg".to_string()], "doze.hcl", Some(IDLE));
     let now = Now::current();
@@ -103,6 +104,7 @@ fn at(phase: In) -> Fixture {
     f
 }
 
+#[allow(clippy::unwrap_used)] // WHY: test code
 fn feed(f: &mut Fixture, fed: Fed) -> Vec<Effect> {
     let (g, now) = (f.generation, f.now);
     match fed {
