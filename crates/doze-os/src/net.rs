@@ -100,32 +100,38 @@ pub fn keepalive(conn: &std::net::TcpStream) -> io::Result<()> {
 /// What a look at a Unix socket found.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Listener {
-    /// Nothing accepts there: no socket, or one nobody listens on.
+    /// Nothing accepts there: the system said no socket is there, or that nobody listens on it.
     Nobody,
-    /// Something listens there, by its pid where the system says whose socket it is.
+    /// Something listens there, by its pid where the system says whose socket it is. A look that could not be
+    /// made counts as this too: not knowing is never "nobody".
     Somebody(Option<u32>),
 }
 
 /// Whether something listens at the Unix socket `path`. It never waits: the connection is tried without blocking,
-/// and a listener whose queue is full (which would hold a connection waiting) counts as somebody. The pid is read
-/// only inside a runtime.
+/// and a listener whose queue is full (which would hold a connection waiting) counts as somebody. Only the
+/// system's own "nothing there" or "refused" is nobody; a look that fails any other way (no descriptor left, a
+/// path that cannot be looked at) is somebody unknown. The pid is read only inside a runtime.
 #[cfg(unix)]
 pub fn unix_listener(path: &std::path::Path) -> Listener {
     use rustix::io::Errno;
     use rustix::net::{AddressFamily, SocketAddrUnix, SocketType, connect, socket};
-    let Ok(addr) = SocketAddrUnix::new(path) else {
+    if matches!(std::fs::symlink_metadata(path), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
+    {
         return Listener::Nobody;
+    }
+    let Ok(addr) = SocketAddrUnix::new(path) else {
+        return Listener::Somebody(None);
     };
     let Ok(fd) = socket(AddressFamily::UNIX, SocketType::STREAM, None) else {
-        return Listener::Nobody;
+        return Listener::Somebody(None);
     };
     if rustix::io::ioctl_fionbio(&fd, true).is_err() {
-        return Listener::Nobody;
+        return Listener::Somebody(None);
     }
     match connect(&fd, &addr) {
         Ok(()) => Listener::Somebody(listener_pid(fd)),
-        Err(Errno::AGAIN | Errno::INPROGRESS) => Listener::Somebody(None),
-        Err(_) => Listener::Nobody,
+        Err(Errno::CONNREFUSED | Errno::NOENT | Errno::NOTSOCK) => Listener::Nobody,
+        Err(_) => Listener::Somebody(None),
     }
 }
 
@@ -151,11 +157,23 @@ mod listener_tests {
         assert!(std::fs::create_dir_all(&dir).is_ok());
         let path = dir.join("s.sock");
         assert_eq!(unix_listener(&path), Listener::Nobody);
-        let listening = std::os::unix::net::UnixListener::bind(&path);
-        assert!(listening.is_ok());
+        // A queue of one: the standard library asks for the system's longest, which is more connections than
+        // a process may hold open.
+        let listening = rustix::net::socket(
+            rustix::net::AddressFamily::UNIX,
+            rustix::net::SocketType::STREAM,
+            None,
+        );
+        let bound = listening.as_ref().is_ok_and(|fd| {
+            rustix::net::SocketAddrUnix::new(&path).is_ok_and(|addr| {
+                rustix::net::bind(fd, &addr).is_ok() && rustix::net::listen(fd, 1).is_ok()
+            })
+        });
+        assert!(bound);
         // Connections nobody accepts, until the queue takes no more (none of these waits either).
         let mut held = Vec::new();
-        for _ in 0..4096 {
+        let mut filled = false;
+        for _ in 0..64 {
             let fd = rustix::net::socket(
                 rustix::net::AddressFamily::UNIX,
                 rustix::net::SocketType::STREAM,
@@ -167,9 +185,11 @@ mod listener_tests {
                 .is_ok_and(|addr| rustix::net::connect(&fd, &addr).is_err());
             held.push(fd);
             if full {
+                filled = true;
                 break;
             }
         }
+        assert!(filled, "the queue never filled");
         let looked = std::time::Instant::now();
         let found = unix_listener(&path);
         assert!(looked.elapsed() < std::time::Duration::from_millis(500));
