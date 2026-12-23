@@ -103,26 +103,50 @@ async fn a_reset_leaves_an_instance_that_was_off_turned_off() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// Work on an instance that is given up half-way (the client that asked hung up) leaves the instance in the run:
-/// it used to stay turned off, refusing every wake, until someone turned it on by hand.
+/// Work whose request is given up half-way (the client that asked hung up) goes on to its end with the instance
+/// still off and its name still held: put back at once, the instance could be started on a folder that is still
+/// being deleted. Once the work ends the instance is back in the run.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn work_given_up_half_way_puts_the_instance_back() {
+async fn work_outlives_a_request_given_up_and_then_puts_the_instance_back() {
     let (d, e, dir) = stack("givenup");
-    let kept = while_kept_off(&d, "db", "reset", std::future::pending::<()>);
+    let (finish, wait) = mpsc::channel::<()>();
+    let working = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let (owned, w) = (d.clone(), std::sync::Arc::clone(&working));
+    let request = while_kept_off(&d, "db", "reset", move || async move {
+        // Real work on a blocking thread, as a wipe of a big folder is.
+        let _ = owned
+            .heavy(move || {
+                w.store(true, std::sync::atomic::Ordering::SeqCst);
+                let _ = wait.recv();
+                w.store(false, std::sync::atomic::Ordering::SeqCst);
+            })
+            .await;
+    });
     assert!(
-        tokio::time::timeout(Duration::from_millis(500), kept)
+        tokio::time::timeout(Duration::from_millis(500), request)
             .await
-            .is_err()
+            .is_err(),
+        "the request was dropped"
     );
+    assert!(working.load(std::sync::atomic::Ordering::SeqCst));
+    // The work still runs: nothing may start the instance and nothing else may change it.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(
+        e.get("db").is_some_and(|i| i.off),
+        "put back under the work"
+    );
+    let second = d.claim("db", "reset").err().unwrap_or_default();
+    assert!(second.contains("is being reset right now"), "{second}");
+    finish.send(()).unwrap();
     let from = std::time::Instant::now();
-    while e.get("db").is_some_and(|i| i.off) {
+    while e.get("db").is_some_and(|i| i.off) || d.claim("db", "reset").is_err() {
         assert!(
             from.elapsed() < Duration::from_secs(5),
-            "the instance stayed turned off"
+            "the instance stayed turned off or held"
         );
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
-    assert!(d.claim("db", "reset").is_ok(), "the name is still held");
+    assert!(!working.load(std::sync::atomic::Ordering::SeqCst));
     let _ = std::fs::remove_dir_all(&dir);
 }
 

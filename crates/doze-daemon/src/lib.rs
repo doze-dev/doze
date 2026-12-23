@@ -451,15 +451,15 @@ impl Daemon {
 }
 
 /// An add, remove or migrate holding one instance name; dropping it lets the next one in.
-pub(crate) struct Claim<'a> {
-    d: &'a Daemon,
+pub(crate) struct Claim {
+    d: Daemon,
     name: String,
 }
 
 impl Daemon {
     /// Holds `name` for an add, remove, reset or migrate; `doing` is what holds it, as the refusal of the next one
     /// says it ("migrated"). `Err` says what is changing it now.
-    pub(crate) fn claim(&self, name: &str, doing: &'static str) -> Result<Claim<'_>, String> {
+    pub(crate) fn claim(&self, name: &str, doing: &'static str) -> Result<Claim, String> {
         let mut busy = lock(&self.inner.busy);
         if let Some(now) = busy.get(name) {
             return Err(format!(
@@ -469,13 +469,13 @@ impl Daemon {
         busy.insert(name.to_owned(), doing);
         drop(busy);
         Ok(Claim {
-            d: self,
+            d: self.clone(),
             name: name.to_owned(),
         })
     }
 }
 
-impl Drop for Claim<'_> {
+impl Drop for Claim {
     fn drop(&mut self) {
         lock(&self.d.inner.busy).remove(&self.name);
     }

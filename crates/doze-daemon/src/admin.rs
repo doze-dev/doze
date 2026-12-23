@@ -40,45 +40,56 @@ pub(crate) struct KeptOff<T> {
     pub(crate) put_back: Result<(), String>,
 }
 
-/// Runs `work` on `name` (`doing` says what it is, as in "is being reset") while nothing can start it: holds the name (one reset, migrate, add or remove at a time),
-/// turns the instance off, which stops it and refuses every wake, and when `work` ends puts it back as it was. A stop
-/// alone is not enough for work on an instance's data: stopping a database drops its clients, a pooled client
-/// reconnects within milliseconds, and that connection would start the engine on the folder being worked on.
+/// Runs `work` on `name` (`doing` says what it is, as in "is being reset") while nothing can start it: holds the
+/// name (one reset, migrate, add or remove at a time), turns the instance off, which stops it and refuses every wake,
+/// and when `work` ends puts it back as it was. A stop alone is not enough for work on an instance's data: stopping
+/// a database drops its clients, a pooled client reconnects within milliseconds, and that connection would start
+/// the engine on the folder being worked on.
 ///
-/// The instance goes back into the run however this ends: when the caller gives up half-way (its client hung up and
-/// the request was dropped), [`PutBack`] does it.
+/// The work owns the hold, not the request: it runs as a task of its own, so when the caller gives up half-way (its
+/// client hung up and the request was dropped) the work goes on to its end with the instance still off and the
+/// name still held, and only then puts the instance back. A folder half deleted is never started on.
 pub(crate) async fn while_kept_off<T, F>(
     d: &Daemon,
     name: &str,
     doing: &'static str,
-    work: impl FnOnce() -> F,
+    work: impl FnOnce() -> F + Send + 'static,
 ) -> Result<KeptOff<T>, String>
 where
-    F: std::future::Future<Output = T>,
+    F: std::future::Future<Output = T> + Send + 'static,
+    T: Send + 'static,
 {
-    let _held = d.claim(name, doing)?;
-    let e = d.engine();
-    let was_off = e.get(name).is_some_and(|i| i.off);
-    let mut back = PutBack {
-        engine: e.clone(),
-        name: name.to_owned(),
-        owed: !was_off,
-    };
-    e.set_off(name, true)
-        .await
-        .map_err(|err| format!("stopping {name:?}: {err}"))?;
-    let made = work().await;
-    let put_back = match was_off {
-        true => Ok(()),
-        false => e.set_off(name, false).await.map_err(|err| {
-            format!("{name:?} is still turned off, and putting it back into the run failed: {err}")
-        }),
-    };
-    back.owed = false;
-    Ok(KeptOff { made, put_back })
+    let held = d.claim(name, doing)?;
+    let (e, owned) = (d.engine().clone(), name.to_owned());
+    let job = tokio::spawn(async move {
+        let (_held, name) = (held, owned);
+        let was_off = e.get(&name).is_some_and(|i| i.off);
+        // For a task that ends without reaching its last lines (its work panicked).
+        let mut back = PutBack {
+            engine: e.clone(),
+            name: name.clone(),
+            owed: !was_off,
+        };
+        e.set_off(&name, true)
+            .await
+            .map_err(|err| format!("stopping {name:?}: {err}"))?;
+        let made = work().await;
+        let put_back = match was_off {
+            true => Ok(()),
+            false => e.set_off(&name, false).await.map_err(|err| {
+                format!(
+                    "{name:?} is still turned off, and putting it back into the run failed: {err}"
+                )
+            }),
+        };
+        back.owed = false;
+        Ok(KeptOff { made, put_back })
+    });
+    job.await
+        .map_err(|err| format!("the work on {name:?} ended before it was done: {err}"))?
 }
 
-/// Puts an instance that [`while_kept_off`] turned off back into the run if that never got to do it itself.
+/// Puts an instance that [`while_kept_off`] turned off back into the run when its task ends without doing so.
 struct PutBack {
     engine: doze_engine::Engine,
     name: String,
@@ -109,12 +120,14 @@ pub(crate) async fn reset(d: &Daemon, name: &str) -> Response {
     if !declared(d, name) {
         return not_declared(name);
     }
-    let wiped = while_kept_off(d, name, "reset", || async {
+    let (owned, its) = (d.clone(), name.to_owned());
+    let wiped = while_kept_off(d, name, "reset", move || async move {
         // Its containers go with its data (`crate::container::for_modules`).
-        crate::container::for_modules::remove_owned_by(d.module(name)).await;
+        crate::container::for_modules::remove_owned_by(owned.module(&its)).await;
         // A data folder can hold many files, and the task record is a file rewritten: on a blocking thread.
-        let (owned, name) = (d.clone(), name.to_owned());
-        d.heavy(move || wipe(&owned, &name))
+        let d = owned.clone();
+        owned
+            .heavy(move || wipe(&d, &its))
             .await
             .unwrap_or_else(|err| failed(err, ""))
     })
@@ -311,7 +324,11 @@ pub(crate) async fn migrate(d: &Daemon, name: &str) -> Response {
     let KeptOff {
         made: moved,
         put_back,
-    } = match while_kept_off(d, name, "migrated", || mi.migrate(&ctx)).await {
+    } = match while_kept_off(d, name, "migrated", move || async move {
+        mi.migrate(&ctx).await
+    })
+    .await
+    {
         Ok(kept) => kept,
         Err(err) => return failed(err, ""),
     };
