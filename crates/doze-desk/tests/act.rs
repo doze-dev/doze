@@ -131,3 +131,51 @@ fn a_stack_action_runs_the_cli_in_the_folder_and_reads_its_failure() {
         "restart is down, then up as last time, in the doze home the app shows"
     );
 }
+
+/// A container's reset names what the daemon says goes and stays; the name is typed and Cancel is the default, as for
+/// any reset. The palette offers it for a container as for a module.
+#[test]
+fn a_containers_reset_names_its_volumes_and_what_is_left() {
+    let item = |what: &str, name: &str, why: &str| doze_display::ResetItem {
+        what: what.into(),
+        name: name.into(),
+        why: why.into(),
+        ..doze_display::ResetItem::default()
+    };
+    let plan = doze_display::Reset {
+        deletes: vec![
+            item("container", "shop-db", ""),
+            item("volume", "shop-db-data", ""),
+        ],
+        leaves: vec![item("folder", "/seed", "a folder of this machine")],
+        again: vec!["migrate".into()],
+        empty: true,
+        refused: String::new(),
+    };
+    let d = act::reset_container_dialog("db", &plan, None);
+    let rows: Vec<(String, String)> = d
+        .facts
+        .iter()
+        .map(|f| {
+            let text = f.spans.iter().map(|s| s.text.as_str()).collect();
+            (f.k.clone(), text)
+        })
+        .collect();
+    let row = |k: &str, v: &str| (k.to_owned(), v.to_owned());
+    assert_eq!(
+        rows,
+        [
+            row("deletes", "container shop-db, volume shop-db-data"),
+            row("leaves", "folder /seed (a folder of this machine)"),
+            row("stops", "db if it is awake"),
+            row(
+                "then",
+                "the next wake starts it empty, and migrate runs again"
+            ),
+            row("way back", "none. There is no snapshot."),
+        ]
+    );
+    assert!(d.needed && d.danger);
+    assert_eq!((d.type_name.as_str(), d.default), ("db", 1));
+    assert_eq!(d.buttons[0].verb, "reset");
+}

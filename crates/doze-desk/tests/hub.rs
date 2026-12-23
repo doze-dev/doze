@@ -261,3 +261,50 @@ fn verbs_and_actions_go_on_a_connection_of_their_own() {
     assert_eq!(d.accepted(), before + 2, "one short-lived connection each");
     assert_eq!(d.streams(), 1, "the stream was not touched");
 }
+
+/// A container's reset: what would go is asked of the daemon first, and what went is said after; a refusal, and a
+/// daemon from before `resetplan` (whose reset leaves the volumes), are said and never asked about.
+#[test]
+fn a_containers_reset_is_planned_then_said() {
+    let view = |refused: &str| {
+        serde_json::json!({"ok": true, "reset": {"empty": true, "refused": refused,
+            "deletes": [{"what": "volume", "name": "shop-db-data"}]}})
+    };
+    let answer = |op: &str, on: &str, response: serde_json::Value| {
+        serde_json::from_value(serde_json::json!({"op": op, "instance": on, "response": response}))
+            .unwrap()
+    };
+    let script = Script {
+        status: shop_status(),
+        hold: true,
+        answers: vec![
+            answer("resetplan", "db", view("")),
+            answer("reset", "db", view("")),
+            answer("resetplan", "held", view("another container has it")),
+        ],
+        ..Script::default()
+    };
+    let Some(d) = daemon("reset", script) else {
+        return;
+    };
+    let home = Home::new();
+    let key = home.stack("shop-1", &d);
+    let hub = Hub::start(home.options());
+    until(&hub, &key, "live", |s| s.link.conn == Conn::Live);
+    let plan = hub.reset_plan(&key, "db").unwrap();
+    assert_eq!(plan.deletes_said(None), "volume shop-db-data");
+    assert_eq!(
+        hub.reset(&key, "db").unwrap().unwrap(),
+        "db reset — deleted volume shop-db-data; the next wake starts it empty"
+    );
+    let said = |name: &str| hub.reset_plan(&key, name).unwrap_err().to_string();
+    assert_eq!(
+        said("held"),
+        "held cannot be reset now: another container has it"
+    );
+    assert!(
+        said("old").contains("from an older doze"),
+        "{}",
+        said("old")
+    );
+}

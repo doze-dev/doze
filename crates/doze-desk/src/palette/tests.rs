@@ -223,3 +223,25 @@ fn the_app_commands_have_the_mode_and_no_palette() {
     let p = palette(&stacks, &ask("theme te", None));
     assert!(!p.rows().any(|r| r.label.starts_with("Theme:")));
 }
+
+/// A container holds data as a module does, so ⌘K offers its reset too; an app has none.
+#[test]
+fn a_containers_reset_is_offered() {
+    let view = |name: &str, kind: &str| doze_control::InstanceView {
+        name: name.into(),
+        kind: kind.into(),
+        declared: true,
+        ..doze_control::InstanceView::default()
+    };
+    let mut st = crate::StackView::new(crate::StackKey::new("/x/projects/shop-1"));
+    st.instances = std::sync::Arc::new(vec![view("db", "container"), view("api", "app")]);
+    let offered = |name: &str| {
+        let words = st.words();
+        let v = words.find(name).unwrap();
+        crate::palette::instance_commands(&st, Svc::of(&st, v), std::time::SystemTime::UNIX_EPOCH)
+            .iter()
+            .any(|r| r.cli == format!("doze reset {name}"))
+    };
+    assert!(offered("db"));
+    assert!(!offered("api"));
+}

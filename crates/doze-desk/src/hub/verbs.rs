@@ -11,6 +11,9 @@ use std::time::Duration;
 /// How long a verb or an action may take, as the Go hub allowed.
 pub const VERB_TIMEOUT: Duration = Duration::from_secs(30);
 
+/// How long a reset may take: a database is given its time to stop, then its container and volumes go.
+const RESET_TIMEOUT: Duration = Duration::from_secs(120);
+
 impl Hub {
     /// Runs a verb on one running stack and waits for it. While the daemon is not answering it refuses at once, as
     /// the dash did: dialling would hang and then say something worse (Go `Do`).
@@ -37,6 +40,39 @@ impl Hub {
             .live_client(key)?
             .dial()?
             .admin(inst, action, resource, input)?)
+    }
+
+    /// What a reset of the container block `name` would delete and leave. A refusal (its volume mounted elsewhere,
+    /// the engine not answering) and a daemon whose reset would leave its volumes are errors: there is nothing to ask.
+    pub fn reset_plan(&self, key: &StackKey, name: &str) -> Result<doze_display::Reset, Error> {
+        let plan = match self.live_client(key)?.dial()?.reset_plan(name) {
+            Ok(v) => v.words(),
+            Err(e) if e.to_string().contains("unknown op") => {
+                return Err(Error::NotDone(format!(
+                    "{name} was not reset: the stack's daemon is from an older doze, whose reset leaves a container's volumes; bring the stack down and up first"
+                )));
+            }
+            Err(e) => return Err(e.into()),
+        };
+        if plan.refused.is_empty() {
+            Ok(plan)
+        } else {
+            Err(Error::NotDone(format!(
+                "{name} cannot be reset now: {}",
+                plan.refused
+            )))
+        }
+    }
+
+    /// Resets `name` and says what was deleted and left; `None` for what is no container.
+    pub fn reset(&self, key: &StackKey, name: &str) -> Result<Option<String>, Error> {
+        let did = self
+            .live_client(key)?
+            .with_timeout(Some(RESET_TIMEOUT))
+            .dial()?
+            .reset(name)?;
+        let home = doze_display::home();
+        Ok(did.map(|v| format!("{name} {}", v.words().done(home.as_deref()))))
     }
 
     pub(super) fn live_client(&self, key: &StackKey) -> Result<Client, Error> {

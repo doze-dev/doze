@@ -23,7 +23,7 @@ pub struct Dialog {
     /// "What happens" and "Data".
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub rows: Vec<Kv>,
-    /// A reset's rows: deletes, stops, then, way back.
+    /// A reset's rows: deletes, leaves (a container's), stops, then, way back.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub facts: Vec<Fact>,
     /// The name a reset asks to be typed.
@@ -284,7 +284,31 @@ fn restart_dialog(v: &Instance) -> Dialog {
 }
 
 fn reset_dialog(v: &Instance, home: Option<&str>) -> Dialog {
-    let n = v.name.as_str();
+    let facts = words::reset_facts(v, home).into_iter().map(reset_fact);
+    reset_asks(&v.name, facts.collect())
+}
+
+/// The question before a container's reset: `plan` is what the daemon says it would delete and leave, by name.
+#[must_use]
+pub fn reset_container_dialog(name: &str, plan: &words::Reset, home: Option<&str>) -> Dialog {
+    let mono = |text: String| Span {
+        text,
+        strong: true,
+        mono: true,
+    };
+    let facts = plan.facts(name, home).into_iter().map(|f| match f.key {
+        "deletes" if !plan.deletes.is_empty() => Fact {
+            k: f.key.to_owned(),
+            spans: vec![mono(f.text)],
+            tone: "text".to_owned(),
+        },
+        _ => reset_fact(f),
+    });
+    reset_asks(name, facts.collect())
+}
+
+/// A reset's question over its `facts`: the name typed, Cancel the default.
+fn reset_asks(n: &str, facts: Vec<Fact>) -> Dialog {
     let command = words::reset_command(n);
     Dialog {
         kind: "reset".into(),
@@ -292,10 +316,7 @@ fn reset_dialog(v: &Instance, home: Option<&str>) -> Dialog {
         danger: true,
         title: format!("reset {n} · this deletes data"),
         type_name: n.to_owned(),
-        facts: words::reset_facts(v, home)
-            .into_iter()
-            .map(reset_fact)
-            .collect(),
+        facts,
         buttons: vec![
             Button {
                 danger: true,
