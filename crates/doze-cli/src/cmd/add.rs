@@ -61,6 +61,7 @@ pub struct Wiring {
 /// `-c` is refused: its config is several files, and one block written into one of them is checked against the rest
 /// by nothing here (a second `stack`, a name declared twice).
 pub(crate) fn target(ctx: &Ctx<'_>, mode: &Mode) -> Result<PathBuf, Diagnostic> {
+    crate::shared::require(ctx, mode)?;
     let folder = mode
         .config
         .as_deref()
@@ -71,7 +72,8 @@ pub(crate) fn target(ctx: &Ctx<'_>, mode: &Mode) -> Result<PathBuf, Diagnostic> 
         return Err(Diagnostic::new(
             ids::WAY_REFUSED,
             format!(
-                "-c names a folder ({}); this writes one file",
+                "{} names a folder ({}); this writes one file",
+                mode.config_flag(),
                 crate::project::shown(&dir, &ctx.cwd)
             ),
         )

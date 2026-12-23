@@ -29,6 +29,7 @@ pub mod platform;
 pub mod process;
 pub mod project;
 pub use doze_fetch::registry;
+mod shared;
 mod stack;
 mod stream;
 mod suggest;

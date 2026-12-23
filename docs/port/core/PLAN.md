@@ -319,7 +319,7 @@ flags), and where it lands:
 
 | Group | Commands and flags | Phase |
 |---|---|---|
-| Global | `-c/--config` (dir merges `*.hcl`), `--var`, `--json`/`DOZE_JSON` (NDJSON for `logs -f`, `status -w`), `-q`, `-y`/`DOZE_YES`, `--timeout`, `--no-color`/`NO_COLOR`, `-h`, exit codes | C1 (flags, envelopes, codes); `-c`/`--var` need H4 → C2 |
+| Global | `-c/--config` (dir merges `*.hcl`), `--shared` (new; the shared stack's folder), `--var`, `--json`/`DOZE_JSON` (NDJSON for `logs -f`, `status -w`), `-q`, `-y`/`DOZE_YES`, `--timeout`, `--no-color`/`NO_COLOR`, `-h`, exit codes | C1 (flags, envelopes, codes); `-c`/`--var` need H4 → C2 |
 | The app | bare `doze` (app, or `status` over SSH and piped), `open [dir]`, `open doze://stack[/service]`, `open --show`, `open --console` (new) | C2 (over SSH, bare `doze` is `status`: O2) |
 | The stack | `up [svc…] -f --last --all`, `down`, `sync [svc] --dry-run`, `status` (`tree`/`ls`/`ps`) `-w --graph`, `env [svc…] --dotenv`, `run [--env] -- cmd` | `status` C1; the rest C2 |
 | One service | `wake` (`boot`), `sleep` (`reap`), `restart`, `reset`, `migrate`, `task`, `pin` (`keepawake`) `--off --toggle`, `off`, `on`, `logs -f --run --since -n`, `url` (`copy`), `connect` (new), `why` (new) | verbs, `logs`, `why` C1; `migrate`, `url`, `connect` C2 |

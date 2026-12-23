@@ -59,7 +59,7 @@ Proof (2026-11-19, the debug `doze`, the Rust postgres module from a local signe
 
 ## Names (`names`, D2; Go's `bindplan.go`, `domains.go`, `ingress.go`, `listeners.go`, `dynamic.go`)
 
-With `defaults { names = true }` the daemon takes the stack's name in the shared registry (`<home>/names.json`, owner `doze`; a reserved stack name and one another project holds are refused with Go's words), plans every fronted instance with `doze-bind` and binds each one: its name claimed, its listeners opened through `Lease::listen` (bound where the system can, a private port the network daemon translates on a Mac), its route names twinned and routed, and the grant its module is told. Planning happens before the engine is built, because the grant (the instance's name on each listener) is what the module plans with: `KAFKA_BROKERS='events.mods.doze:<port>'`, a broker advertising `events.mods.doze`.
+With `defaults { names = true }` the daemon takes the stack's name in the shared registry (`<home>/names.json`, owner `doze`; a reserved stack name and one another project holds are refused with Go's words; the name `shared` is refused with names off too, in every folder but `<home>/shared`, compared as folders on disk), plans every fronted instance with `doze-bind` and binds each one: its name claimed, its listeners opened through `Lease::listen` (bound where the system can, a private port the network daemon translates on a Mac), its route names twinned and routed, and the grant its module is told. Planning happens before the engine is built, because the grant (the instance's name on each listener) is what the module plans with: `KAFKA_BROKERS='events.mods.doze:<port>'`, a broker advertising `events.mods.doze`.
 
 | | Go | Rust | Test |
 |---|---|---|---|

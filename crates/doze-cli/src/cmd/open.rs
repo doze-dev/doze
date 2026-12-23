@@ -40,8 +40,11 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Open, notices: &mut Notice
             }
             p.display().to_string()
         });
-    } else if let Some(p) = crate::project::find(&ctx.cwd, mode.config.as_deref()) {
-        args.push(p.dir.display().to_string());
+    } else {
+        crate::shared::require(ctx, mode)?;
+        if let Some(p) = crate::project::find(&ctx.cwd, mode.config.as_deref()) {
+            args.push(p.dir.display().to_string());
+        }
     }
     if let Some(s) = &a.show {
         check_show(ctx, mode, args.get(1).map(String::as_str), s)?;
@@ -78,6 +81,7 @@ fn check_show(
 /// Bare `doze`: the app on a terminal with a display, the status table over SSH or when piped (O2).
 pub(crate) fn bare(ctx: &mut Ctx<'_>, mode: &Mode, notices: &mut Notices) -> Outcome {
     if display(ctx) && ctx.term.stdin && ctx.term.stdout && !mode.json {
+        crate::shared::require(ctx, mode)?;
         let mut args = vec!["open".to_owned()];
         if let Some(p) = crate::project::find(&ctx.cwd, mode.config.as_deref()) {
             args.push(p.dir.display().to_string());
