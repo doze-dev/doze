@@ -54,6 +54,7 @@ fn record(kept: Kept) -> Read {
         grace: Duration::from_secs(8),
         mark: matches!(kept, Kept::MarkAndToken | Kept::MarkOnly).then(|| MARK.to_owned()),
         token: (kept == Kept::MarkAndToken).then(|| TOKEN.to_owned()),
+        named: 0,
     }
 }
 

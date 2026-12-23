@@ -18,6 +18,11 @@ const SHOWS: Duration = Duration::from_secs(2);
 /// ten seconds, so this is well inside that.
 pub const SAY_EVERY: Duration = Duration::from_secs(3);
 
+/// How many sweeps name a process whose record holds nothing to prove it with (no mark: a record of an older doze)
+/// before the record is forgotten. Such a record can never be proven, so without an end it would be named at
+/// every start for as long as anything has its pid.
+const NAMED_TIMES: usize = 3;
+
 /// Where one record is on its way out.
 enum Stage {
     /// Asked to stop; waited for until its grace ends.
@@ -53,29 +58,48 @@ impl Job {
                 .iter()
                 .all(|p| identity::presence(*p) != Presence::Here),
             None => {
-                identity::presence(self.found.rec.pid) != Presence::Here
-                    && identity::group_presence(self.found.rec.pid) != Presence::Here
+                let pid = self.found.rec.pid;
+                identity::presence(pid) != Presence::Here
+                    && (identity::group_presence(pid) != Presence::Here || nothing_runs_in(pid))
             }
         }
+    }
+}
+
+/// Whether no live process is in group `pgid`. A group whose members have all exited and only wait to be reaped
+/// still answers a probe (on Linux as this user's): its members are listed, and with none alive nothing runs. A
+/// group that cannot be listed, or is another user's, is not known to be empty.
+fn nothing_runs_in(pgid: u32) -> bool {
+    match identity::group_presence(pgid) {
+        Presence::Gone => true,
+        Presence::NotOurs => false,
+        Presence::Here => identity::group_members(pgid).is_ok_and(|live| live.is_empty()),
     }
 }
 
 /// What the sweep has to tell a person at its end.
 #[derive(Default)]
 struct Notes {
-    /// By instance: pids that are alive and could not be proven.
-    unproven: BTreeMap<String, Vec<u32>>,
+    /// By instance: pids that are alive and could not be proven, and whether this is the last time they are named.
+    unproven: BTreeMap<String, (Vec<u32>, bool)>,
     /// A proven process that could not be signalled: said as what happened.
     failed: Vec<String>,
     swept: Vec<Swept>,
 }
 
 impl Notes {
+    /// Names `pids` as not proven. A record with no mark is counted each time, and forgotten once it has been
+    /// named [`NAMED_TIMES`] times: nothing was ever signalled on its word, and nothing will be.
     fn unproven(&mut self, found: &Found, pids: Vec<u32>) {
-        self.unproven
-            .entry(found.instance.clone())
-            .or_default()
-            .extend(pids);
+        let last = found.rec.mark.is_none() && found.rec.named + 1 >= NAMED_TIMES;
+        if last {
+            forget_record(found);
+        } else if found.rec.mark.is_none() {
+            crate::pidfile::note_named(&found.file);
+        }
+        let named = self.unproven.entry(found.instance.clone()).or_default();
+        named.0.extend(pids);
+        named.1 |= last;
     }
 
     fn stopped(&mut self, pids: &[u32], killed: bool) {
@@ -87,13 +111,20 @@ impl Notes {
         for line in self.failed {
             say(line);
         }
-        for (instance, mut pids) in self.unproven {
+        for (instance, (mut pids, last)) in self.unproven {
             pids.sort_unstable();
             pids.dedup();
-            let pids = pids_of(&pids);
+            let (listed, spaced) = (pids_of(&pids), pids_spaced(&pids));
+            let after = match last {
+                true => {
+                    ". doze has said this before and will not say it again: it has forgotten the record"
+                }
+                false => "",
+            };
             say(format!(
-                "pid {pids} may be left from {instance:?} of a stopped daemon of this stack, but that could not be \
-                 proven, so doze has not touched it: look with `ps -p {pids}`, and stop it yourself if it is"
+                "pid {listed} may be left from {instance:?} of a stopped daemon of this stack, but that could not \
+                 be proven, so doze has not touched it. Look with `ps -p {listed}`: if it is from this stack, stop \
+                 it with `kill {spaced}`; if it is not, there is nothing to do{after}"
             ));
         }
         self.swept
@@ -105,6 +136,10 @@ fn count(n: usize) -> String {
         1 => "1 process".to_owned(),
         n => format!("{n} processes"),
     }
+}
+
+fn pids_spaced(pids: &[u32]) -> String {
+    pids_of(pids).replace(',', " ")
 }
 
 fn pids_of(pids: &[u32]) -> String {
@@ -234,9 +269,12 @@ fn wait(mut jobs: Vec<Job>, notes: &mut Notes, say: &mut dyn FnMut(String)) {
         if said.elapsed() >= SAY_EVERY {
             said = Instant::now();
             let pids: Vec<u32> = jobs.iter().flat_map(Job::pids).collect();
+            let what = match pids.is_empty() {
+                true => "what a stopped daemon left".to_owned(),
+                false => format!("pid {}", pids_of(&pids)),
+            };
             say(format!(
-                "still waiting for pid {} to stop ({}s so far)",
-                pids_of(&pids),
+                "still waiting for {what} to stop ({}s so far)",
                 asked.elapsed().as_secs()
             ));
         }
@@ -248,11 +286,14 @@ fn wait(mut jobs: Vec<Job>, notes: &mut Notes, say: &mut dyn FnMut(String)) {
 fn step(job: &mut Job, asked: Instant, notes: &mut Notes) -> bool {
     match &job.stage {
         Stage::Asked if job.has_gone() => {
-            tracing::info!(
-                "a process a previous run left (pid {}) stopped when asked",
-                pids_of(&job.pids())
-            );
-            notes.stopped(&job.pids(), false);
+            let pids = job.pids();
+            if !pids.is_empty() {
+                tracing::info!(
+                    "a process a previous run left (pid {}) stopped when asked",
+                    pids_of(&pids)
+                );
+            }
+            notes.stopped(&pids, false);
             job.stage = Stage::Emptying {
                 since: Instant::now(),
             };
@@ -325,8 +366,7 @@ fn at_grace(job: &mut Job, notes: &mut Notes) -> bool {
 /// did not) are taken up in its place, for what is left of the grace; anything else is named and the record stays.
 fn emptying(job: &mut Job, since: Instant, notes: &mut Notes) -> bool {
     let pid = job.found.rec.pid;
-    if identity::presence(pid) == Presence::Gone && identity::group_presence(pid) == Presence::Gone
-    {
+    if identity::presence(pid) == Presence::Gone && nothing_runs_in(pid) {
         forget_record(&job.found);
         return false;
     }
@@ -339,6 +379,10 @@ fn emptying(job: &mut Job, since: Instant, notes: &mut Notes) -> bool {
             // They were asked with their leader, or just now: the grace runs from the first ask.
             let asked = signal_members(&pids, job, None, notes);
             job.taken_up = true;
+            if asked.is_empty() {
+                // None could be asked (each gone since, or refused and noted): nothing to wait for.
+                return false;
+            }
             job.members = Some(asked);
             job.stage = Stage::Asked;
             return true;

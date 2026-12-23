@@ -22,7 +22,8 @@ async fn swept(run_dir: &std::path::Path) -> (Vec<u32>, String) {
 }
 
 /// A record that holds a pid and nothing to prove it with (a very old doze's) is never acted on: its process may be
-/// anyone's. It is left running, its record is kept, and its pid is named so a person can look.
+/// anyone's. It is left running and its pid is named so a person can look, with what to do if it is theirs and if
+/// it is not. It can never be proven, so it is named three times and then forgotten, not at every start for ever.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_record_with_the_pid_alone_is_never_signalled() {
     if !doze_os::process::sweep_needed() {
@@ -38,15 +39,27 @@ async fn a_record_with_the_pid_alone_is_never_signalled() {
     let record = run_dir.join("backend-old.pid");
     std::fs::write(&record, format!("{pid}\n")).unwrap();
     let (stopped, said) = swept(&run_dir).await;
+    assert!(stopped.is_empty(), "{stopped:?}");
+    assert!(record.exists(), "its record is kept for a later look");
+    assert!(
+        said.contains(&format!("pid {pid} may be left"))
+            && said.contains(&format!("`ps -p {pid}`"))
+            && said.contains(&format!("stop it with `kill {pid}`"))
+            && said.contains("if it is not, there is nothing to do"),
+        "{said}"
+    );
+    assert!(!said.contains("will not say it again"), "{said}");
+    let (_, second) = swept(&run_dir).await;
+    assert!(record.exists() && !second.contains("will not say it again"));
+    let (stopped, third) = swept(&run_dir).await;
     let stayed = doze_os::process::alive(pid);
+    let (_, fourth) = swept(&run_dir).await;
     drop(leader);
     assert!(stopped.is_empty(), "{stopped:?}");
     assert!(stayed, "a process that cannot be proven was signalled");
-    assert!(record.exists(), "its record is kept for a later look");
-    assert!(
-        said.contains(&format!("pid {pid} may be left")) && said.contains("ps -p"),
-        "{said}"
-    );
+    assert!(third.contains("will not say it again"), "{third}");
+    assert!(!record.exists(), "named three times, the record goes");
+    assert!(fourth.is_empty(), "{fourth}");
 }
 
 /// A group left without its leader, as a stranger's is when it took a recorded number, started servers in its group
@@ -232,4 +245,45 @@ async fn several_stubborn_leftovers_never_make_the_sweep_fall_silent() {
     assert!(all_gone(&members).await, "a member was left running");
     let left: Vec<_> = std::fs::read_dir(&run_dir).unwrap().flatten().collect();
     assert!(left.is_empty(), "{left:?}");
+}
+
+/// A leftover that stops when asked and is not reaped (its parent, the daemon that was killed, is gone, or is
+/// slow to reap) leaves a group of processes that have exited. Nothing runs there: the sweep is done with it at
+/// once, and does not wait out its grace for nothing.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_leftover_that_exits_unreaped_is_not_waited_for() {
+    use std::os::unix::process::CommandExt;
+    let d = Dir::new("unreaped");
+    let run_dir = d.path().join("run");
+    std::fs::create_dir_all(&run_dir).unwrap();
+    let token = identity::new_token();
+    let mut leader = std::process::Command::new(HELPER)
+        .args(["exit", "0", "60000"])
+        .env(identity::TREE_VAR, &token)
+        .stdin(std::process::Stdio::null())
+        .process_group(0)
+        .spawn()
+        .unwrap();
+    let pid = leader.id();
+    let mark = identity::mark(pid).unwrap();
+    let record = run_dir.join("backend-db.pid");
+    std::fs::write(
+        &record,
+        format!("{pid}\n1\nterm 20000\nmark {mark}\ntree {token}\n"),
+    )
+    .unwrap();
+    let from = std::time::Instant::now();
+    let (stopped, said) = swept(&run_dir).await;
+    let took = from.elapsed();
+    // Reaped only now: all through the sweep it had exited and waited.
+    let ended = leader.wait().unwrap();
+    assert_eq!(stopped, [pid], "{said}");
+    assert!(!ended.success(), "it ended by the request to stop");
+    assert!(
+        took < Duration::from_secs(8),
+        "waited {took:?} for a process that had exited"
+    );
+    assert!(!said.contains("killed"), "{said}");
+    assert!(!record.exists());
 }

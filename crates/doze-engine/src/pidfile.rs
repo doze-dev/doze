@@ -184,6 +184,8 @@ pub(crate) struct Read {
     pub(crate) grace: Duration,
     pub(crate) mark: Option<String>,
     pub(crate) token: Option<String>,
+    /// How many sweeps have named this record's process to a person as one they could not prove.
+    pub(crate) named: usize,
 }
 
 pub(crate) fn read(file: &Path) -> Option<Read> {
@@ -220,7 +222,20 @@ pub(crate) fn read(file: &Path) -> Option<Read> {
         grace,
         mark: said("mark "),
         token: said("tree "),
+        // Anywhere after the pid: the shortest record is the pid alone, and no other line reads as this word.
+        named: text.lines().skip(1).filter(|l| l.trim() == NAMED).count(),
     })
+}
+
+/// The line a sweep adds to a record each time it names the record's process to a person.
+const NAMED: &str = "named";
+
+/// Notes in the record that its process was named once more.
+pub(crate) fn note_named(file: &Path) {
+    use std::io::Write as _;
+    if let Ok(mut record) = std::fs::OpenOptions::new().append(true).open(file) {
+        let _ = writeln!(record, "{NAMED}");
+    }
 }
 
 /// Removes a record, unless a newer start has written another process into it since.
