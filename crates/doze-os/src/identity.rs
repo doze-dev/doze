@@ -3,14 +3,15 @@
 //! A pid alone proves nothing: the system hands a dead process's number to the next one. Three things do:
 //!
 //! - a [`mark`]: what the system keeps for a process from its start and never changes (on Linux the boot's id and the
-//!   start in ticks of the boot clock; on macOS the start as `ps` prints it). Two reads that agree are one process.
-//!   A step of the wall clock moves neither.
+//!   start in ticks of the boot clock; on macOS the start the kernel recorded at the spawn, to the microsecond). Two
+//!   reads that agree are one process. A step of the wall clock moves neither.
 //! - a token ([`new_token`]) put in the environment of every tree doze spawns ([`TREE_VAR`]) and inherited by all its
 //!   descendants: [`carries`] reads a process's environment for it. Only this user's processes can be read, so a
 //!   process that carries the token is this user's too.
-//! - the boot ([`boot_secs`]): nothing recorded before it is running.
+//! - the boot ([`boot_secs`]): a record with no mark that was written before it is not of this boot.
 //!
-//! Each look says "could not look" apart from "no": a caller treats the first as doubt and signals nothing.
+//! Each look says "could not look" apart from "no": a caller treats the first as doubt and signals nothing. No look
+//! starts a program: Linux reads `/proc`, macOS asks the kernel through libproc and sysctl.
 
 use std::io;
 
@@ -39,7 +40,7 @@ pub enum Presence {
     Gone,
 }
 
-/// Whether process `pid` is there.
+/// Whether process `pid` is there. One that has exited and only waits to be reaped is gone: nothing runs there.
 pub fn presence(pid: u32) -> Presence {
     imp::presence(pid, false)
 }
@@ -74,7 +75,7 @@ pub fn group_members(pgid: u32) -> io::Result<Vec<u32>> {
 /// Whether process `pid`'s environment carries `token` in [`TREE_VAR`]. `None` when the environment could not be
 /// read (the process went, or the look failed). Two kinds of process read as not carrying it though they do: one
 /// that rewrote its own environment area (PostgreSQL's workers, for their title), and on macOS a program of the
-/// system's own (`/bin/sh`, `/bin/sleep`), whose environment the system shows to nobody. Both err to "not proven".
+/// system's own (`/bin/sh`, `/bin/sleep`), whose environment the kernel shows to nobody. Both err to "not proven".
 pub fn carries(pid: u32, token: &str) -> Option<bool> {
     if pid == 0 || token.is_empty() {
         return Some(false);
@@ -91,14 +92,33 @@ pub fn command(pid: u32) -> Option<String> {
     imp::command(pid).filter(|c| !c.trim().is_empty())
 }
 
-/// Asks the one process `pid` to stop (never its group). A pid that is not there is not an error.
-pub fn ask_one(pid: u32, ask: crate::process::Ask) -> io::Result<()> {
-    imp::signal_one(pid, Some(ask))
+/// When process `pid` started, in Unix seconds, where the system keeps it apart from the wall clock's steps
+/// (macOS); `None` elsewhere or when it is gone.
+pub fn started_secs(pid: u32) -> Option<u64> {
+    if pid == 0 {
+        return None;
+    }
+    imp::started_secs(pid)
+}
+
+/// Signals the one process `pid` (never its group) if its environment carries `token` at the moment of the
+/// signal: `ask` says how it is asked to stop, `None` kills it. The environment is read again here, since the
+/// number may have changed hands after an earlier look; on Linux the process is held open while it is read and
+/// signalled (a pidfd, where the kernel has them), so the signal cannot reach another process. `Ok(false)` when
+/// nothing was signalled: it has gone, or it no longer carries the token.
+///
+/// # Errors
+/// The system refused the signal.
+pub fn signal_carrier(pid: u32, token: &str, ask: Option<crate::process::Ask>) -> io::Result<bool> {
+    if pid == 0 || token.is_empty() {
+        return Ok(false);
+    }
+    imp::signal_carrier(pid, &format!("{TREE_VAR}={token}"), ask)
 }
 
 /// Kills the one process `pid` (never its group). A pid that is not there is not an error.
 pub fn kill_one(pid: u32) -> io::Result<()> {
-    imp::signal_one(pid, None)
+    imp::signal_one(pid, None).map(|_| ())
 }
 
 #[cfg(unix)]
@@ -109,12 +129,20 @@ mod imp {
 
     pub(super) use super::look::{boot_secs, carries, command, group_members, mark};
 
+    #[cfg(target_os = "macos")]
+    pub(super) use super::look::started_secs;
+
+    #[cfg(not(target_os = "macos"))]
+    pub(super) fn started_secs(_pid: u32) -> Option<u64> {
+        None
+    }
+
     fn pid_of(pid: u32) -> Option<Pid> {
         i32::try_from(pid).ok().and_then(Pid::from_raw)
     }
 
-    pub(super) fn presence(pid: u32, group: bool) -> Presence {
-        let Some(pid) = pid_of(pid) else {
+    pub(super) fn presence(raw: u32, group: bool) -> Presence {
+        let Some(pid) = pid_of(raw) else {
             return Presence::Gone;
         };
         let probe = if group {
@@ -123,23 +151,71 @@ mod imp {
             rustix::process::test_kill_process(pid)
         };
         match probe {
+            Ok(()) if !group && super::look::zombie(raw) => Presence::Gone,
             Ok(()) => Presence::Here,
             Err(Errno::PERM) => Presence::NotOurs,
             Err(_) => Presence::Gone,
         }
     }
 
-    pub(super) fn signal_one(pid: u32, ask: Option<crate::process::Ask>) -> std::io::Result<()> {
-        let Some(pid) = pid_of(pid) else {
-            return Ok(());
-        };
-        let sig = match ask {
+    fn signal(ask: Option<crate::process::Ask>) -> Signal {
+        match ask {
             Some(crate::process::Ask::Terminate) => Signal::TERM,
             Some(crate::process::Ask::Interrupt) => Signal::INT,
             None => Signal::KILL,
+        }
+    }
+
+    /// Holds the process open, reads its environment, signals through the hold. A kernel without pidfds (before
+    /// 5.3) reads and then signals by number.
+    #[cfg(target_os = "linux")]
+    pub(super) fn signal_carrier(
+        pid: u32,
+        entry: &str,
+        ask: Option<crate::process::Ask>,
+    ) -> std::io::Result<bool> {
+        use rustix::process::{PidfdFlags, pidfd_open, pidfd_send_signal};
+        let Some(p) = pid_of(pid) else {
+            return Ok(false);
         };
-        match rustix::process::kill_process(pid, sig) {
-            Ok(()) | Err(Errno::SRCH) => Ok(()),
+        let held = match pidfd_open(p, PidfdFlags::empty()) {
+            Ok(fd) => Some(fd),
+            Err(Errno::SRCH) => return Ok(false),
+            Err(_) => None,
+        };
+        if carries(pid, entry) != Some(true) {
+            return Ok(false);
+        }
+        let Some(held) = held else {
+            return signal_one(pid, ask);
+        };
+        match pidfd_send_signal(&held, signal(ask)) {
+            Ok(()) => Ok(true),
+            Err(Errno::SRCH) => Ok(false),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    pub(super) fn signal_carrier(
+        pid: u32,
+        entry: &str,
+        ask: Option<crate::process::Ask>,
+    ) -> std::io::Result<bool> {
+        if carries(pid, entry) != Some(true) {
+            return Ok(false);
+        }
+        signal_one(pid, ask)
+    }
+
+    /// Whether the signal reached a process: `false` when nothing has the number.
+    pub(super) fn signal_one(pid: u32, ask: Option<crate::process::Ask>) -> std::io::Result<bool> {
+        let Some(pid) = pid_of(pid) else {
+            return Ok(false);
+        };
+        match rustix::process::kill_process(pid, signal(ask)) {
+            Ok(()) => Ok(true),
+            Err(Errno::SRCH) => Ok(false),
             Err(e) => Err(e.into()),
         }
     }
@@ -174,140 +250,41 @@ mod imp {
         None
     }
 
-    pub(super) fn signal_one(_pid: u32, _ask: Option<crate::process::Ask>) -> std::io::Result<()> {
+    pub(super) fn started_secs(_pid: u32) -> Option<u64> {
+        None
+    }
+
+    pub(super) fn signal_one(
+        _pid: u32,
+        _ask: Option<crate::process::Ask>,
+    ) -> std::io::Result<bool> {
+        Err(std::io::Error::from(std::io::ErrorKind::Unsupported))
+    }
+
+    pub(super) fn signal_carrier(
+        _pid: u32,
+        _entry: &str,
+        _ask: Option<crate::process::Ask>,
+    ) -> std::io::Result<bool> {
         Err(std::io::Error::from(std::io::ErrorKind::Unsupported))
     }
 }
 
-/// Linux reads `/proc`: no process is started to look.
 #[cfg(target_os = "linux")]
-mod look {
-    /// The fields of `/proc/<pid>/stat` after the name: the name is in brackets and may hold spaces and brackets, so
-    /// the fields are counted from the last `)`. Index 0 is the state, 2 the group, 19 the start in ticks.
-    fn stat(pid: u32) -> Option<Vec<String>> {
-        let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
-        let after = stat.rsplit_once(')')?.1;
-        Some(after.split_whitespace().map(str::to_owned).collect())
-    }
+#[path = "identity/linux.rs"]
+mod look;
 
-    pub(crate) fn mark(pid: u32) -> Option<String> {
-        let ticks = stat(pid)?.get(19)?.clone();
-        let boot = std::fs::read_to_string("/proc/sys/kernel/random/boot_id").ok()?;
-        Some(format!("{}:{ticks}", boot.trim()))
-    }
-
-    pub(crate) fn boot_secs() -> Option<u64> {
-        let stat = std::fs::read_to_string("/proc/stat").ok()?;
-        stat.lines()
-            .find_map(|l| l.strip_prefix("btime "))?
-            .trim()
-            .parse()
-            .ok()
-    }
-
-    pub(crate) fn group_members(pgid: u32) -> std::io::Result<Vec<u32>> {
-        let mut out = Vec::new();
-        for e in std::fs::read_dir("/proc")?.flatten() {
-            let Ok(pid) = e.file_name().to_string_lossy().parse::<u32>() else {
-                continue;
-            };
-            let Some(f) = stat(pid) else { continue };
-            let dead = f.first().is_some_and(|s| s == "Z" || s == "X");
-            if !dead && f.get(2).and_then(|g| g.parse().ok()) == Some(pgid) {
-                out.push(pid);
-            }
-        }
-        Ok(out)
-    }
-
-    pub(crate) fn carries(pid: u32, entry: &str) -> Option<bool> {
-        let env = std::fs::read(format!("/proc/{pid}/environ")).ok()?;
-        Some(env.split(|b| *b == 0).any(|e| e == entry.as_bytes()))
-    }
-
-    pub(crate) fn command(pid: u32) -> Option<String> {
-        let raw = std::fs::read(format!("/proc/{pid}/cmdline")).ok()?;
-        let args: Vec<String> = raw
-            .split(|b| *b == 0)
-            .filter(|a| !a.is_empty())
-            .map(|a| String::from_utf8_lossy(a).into_owned())
-            .collect();
-        Some(args.join(" "))
-    }
-}
-
-/// macOS asks `ps`, which reads what the kernel keeps for each process.
 #[cfg(target_os = "macos")]
-mod look {
-    /// `ps`, printing times one way whatever this process's own language and zone are: a mark written by one
-    /// daemon is compared with one read by the next.
-    fn ps(args: &[&str]) -> Option<String> {
-        let out = std::process::Command::new("/bin/ps")
-            .args(args)
-            .env("LC_ALL", "C")
-            .env("TZ", "UTC")
-            .stdin(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .output()
-            .ok()?;
-        // `ps -p` of a pid that is gone exits 1 with nothing printed: that is an answer, not a failed look.
-        Some(String::from_utf8_lossy(&out.stdout).into_owned())
-    }
-
-    /// The start as `ps` prints it (`Tue Dec 23 04:01:10 2026`): kept by the kernel from the spawn.
-    pub(crate) fn mark(pid: u32) -> Option<String> {
-        let said = ps(&["-o", "lstart=", "-p", &pid.to_string()])?;
-        let said = said.split_whitespace().collect::<Vec<_>>().join(" ");
-        (!said.is_empty()).then_some(said)
-    }
-
-    /// `kern.boottime` reads `{ sec = 1766441000, usec = 0 } Tue Dec 23 …`.
-    pub(crate) fn boot_secs() -> Option<u64> {
-        let out = std::process::Command::new("/usr/sbin/sysctl")
-            .args(["-n", "kern.boottime"])
-            .stderr(std::process::Stdio::null())
-            .output()
-            .ok()?;
-        let said = String::from_utf8_lossy(&out.stdout).into_owned();
-        let after = said.split_once("sec = ")?.1;
-        after.split([',', ' ']).next()?.parse().ok()
-    }
-
-    pub(crate) fn group_members(pgid: u32) -> std::io::Result<Vec<u32>> {
-        let said = ps(&["-axo", "pid=,pgid=,state="])
-            .filter(|s| !s.trim().is_empty())
-            .ok_or_else(|| std::io::Error::other("ps listed nothing"))?;
-        Ok(members_in(&said, pgid))
-    }
-
-    /// The pids of `ps -axo pid=,pgid=,state=` whose group is `pgid` and whose state is not a zombie's.
-    pub(super) fn members_in(said: &str, pgid: u32) -> Vec<u32> {
-        said.lines()
-            .filter_map(|l| {
-                let mut f = l.split_whitespace();
-                let (pid, group, state) = (f.next()?, f.next()?, f.next().unwrap_or(""));
-                let live = !state.starts_with('Z');
-                (live && group.parse() == Ok(pgid))
-                    .then(|| pid.parse().ok())
-                    .flatten()
-            })
-            .collect()
-    }
-
-    pub(crate) fn command(pid: u32) -> Option<String> {
-        ps(&["-ww", "-o", "command=", "-p", &pid.to_string()]).map(|s| s.trim().to_owned())
-    }
-
-    /// `ps -E` prints a process's environment after its command, for this user's processes only.
-    pub(crate) fn carries(pid: u32, entry: &str) -> Option<bool> {
-        let said = ps(&["-E", "-ww", "-o", "command=", "-p", &pid.to_string()])?;
-        Some(said.split_whitespace().any(|w| w == entry))
-    }
-}
+#[path = "identity/macos.rs"]
+mod look;
 
 /// Elsewhere nothing can be looked up, so nothing is ever proven.
 #[cfg(all(unix, not(any(target_os = "linux", target_os = "macos"))))]
 mod look {
+    pub(crate) fn zombie(_pid: u32) -> bool {
+        false
+    }
+
     pub(crate) fn mark(_pid: u32) -> Option<String> {
         None
     }
@@ -349,10 +326,33 @@ mod tests {
         assert_eq!(carries(std::process::id(), ""), Some(false));
     }
 
+    /// What the kernel gives for a process's arguments is a count, the path, padding, the arguments and then the
+    /// environment: the two are told apart by the count, so an argument that looks like the token is not one.
     #[cfg(target_os = "macos")]
     #[test]
-    fn a_zombie_is_not_a_member() {
-        let said = "  10    10 S\n  11    10 Z\n  12    12 S+\n 13 10 Ss\n";
-        assert_eq!(super::look::members_in(said, 10), vec![10, 13]);
+    fn the_environment_is_told_from_the_arguments() {
+        let mut data = 2i32.to_ne_bytes().to_vec();
+        data.extend_from_slice(b"/bin/x\0\0\0x\0DOZE_TREE=arg\0HOME=/h\0DOZE_TREE=env\0\0junk\0");
+        let (args, env) = super::look::split(&data).unwrap();
+        assert_eq!(args, [&b"x"[..], b"DOZE_TREE=arg"]);
+        assert_eq!(env, [&b"HOME=/h"[..], b"DOZE_TREE=env"]);
+    }
+
+    /// A child that has exited and was not reaped is gone: nothing runs there.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn an_unreaped_child_is_gone() {
+        let mut child = std::process::Command::new("/bin/sh")
+            .args(["-c", "exit 0"])
+            .spawn()
+            .unwrap();
+        let pid = child.id();
+        let from = std::time::Instant::now();
+        while presence(pid) != Presence::Gone {
+            assert!(from.elapsed() < std::time::Duration::from_secs(5));
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert_eq!(group_members(pid).ok().filter(|m| m.contains(&pid)), None);
+        child.wait().unwrap();
     }
 }

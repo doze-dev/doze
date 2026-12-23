@@ -155,8 +155,18 @@ fn write_one(file: &Path, rec: &Record, now: u64) -> std::io::Result<()> {
         Ask::Terminate => "term",
     };
     let mut text = format!("{}\n{now}\n{ask} {}\n", rec.pid, rec.grace.as_millis());
-    if let Some(mark) = doze_os::identity::mark(rec.pid) {
-        text.push_str(&format!("mark {mark}\n"));
+    // Without its mark a record proves nothing later and its process would be left running: one more try, and a
+    // word in the log when it goes out without.
+    match doze_os::identity::mark(rec.pid).or_else(|| doze_os::identity::mark(rec.pid)) {
+        Some(mark) => text.push_str(&format!("mark {mark}\n")),
+        None if doze_os::process::sweep_needed() && doze_os::process::alive(rec.pid) => {
+            tracing::warn!(
+                "the system would not say what identifies pid {}: if this daemon is killed, doze will not stop \
+                 that process by itself",
+                rec.pid
+            );
+        }
+        None => {}
     }
     if !rec.token.is_empty() {
         text.push_str(&format!("tree {}\n", rec.token));

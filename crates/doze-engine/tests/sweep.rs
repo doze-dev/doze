@@ -97,8 +97,13 @@ async fn a_group_without_its_leader_is_signalled_only_by_its_token() {
     );
     // Its own tree's record: the member is proven, asked, and (it ignores that) killed at the end of its grace.
     write(&token);
-    let (stopped, _) = swept(&run_dir).await;
-    assert_eq!(stopped, [group]);
+    let (stopped, said) = swept(&run_dir).await;
+    assert_eq!(
+        stopped,
+        [member],
+        "it names what it signalled, not the dead leader"
+    );
+    assert!(said.contains(&format!("(pid {member})")), "{said}");
     assert!(all_gone(&[member]).await);
     assert!(
         !record.exists(),
@@ -174,4 +179,57 @@ async fn a_slow_leftover_is_said_while_it_is_waited_for() {
     assert!(waiting >= 3, "{said}");
     let _ = tokio::time::timeout(Duration::from_secs(5), leader.wait()).await;
     assert!(all_gone(&[pid]).await);
+}
+
+/// Four leftovers whose leaders go when asked and each leave a member that does not: the sweep takes the members up
+/// and kills them at the end of the grace, all four side by side. It is never silent for longer than a starting
+/// daemon may be (ten seconds), where waiting for one record after another would have been.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn several_stubborn_leftovers_never_make_the_sweep_fall_silent() {
+    if !doze_os::process::sweep_needed() {
+        return;
+    }
+    let d = Dir::new("stubborn");
+    let run_dir = d.path().join("run");
+    let (mut leaders, mut members) = (Vec::new(), Vec::new());
+    for n in 0..4 {
+        let file = d.file(&format!("child-{n}"));
+        let mut cmd = tokio::process::Command::new(HELPER);
+        cmd.args(["slowchild", &file.to_string_lossy()])
+            .stdin(std::process::Stdio::null());
+        let leader = Tree::spawn(cmd).unwrap();
+        assert!(eventually(Duration::from_secs(10), || pid_in(&file) > 0).await);
+        members.push(pid_in(&file));
+        doze_engine::pidfile::Pids::new(&run_dir, &format!("db{n}")).write_records(&[
+            doze_engine::pidfile::Record {
+                pid: leader.pid().unwrap(),
+                ask: doze_os::process::Ask::Terminate,
+                grace: Duration::from_secs(1),
+                token: leader.token().to_owned(),
+            },
+        ]);
+        leaders.push(leader);
+    }
+    // Each member says nothing when it starts ignoring: a moment for it to.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let dir = run_dir.clone();
+    let times = tokio::task::spawn_blocking(move || {
+        let mut times = vec![std::time::Instant::now()];
+        doze_engine::pidfile::sweep(&dir, &mut |_| times.push(std::time::Instant::now()));
+        times.push(std::time::Instant::now());
+        times
+    })
+    .await
+    .unwrap();
+    let longest = times.windows(2).map(|w| w[1] - w[0]).max().unwrap();
+    assert!(
+        longest < doze_engine::leftovers::SAY_EVERY + Duration::from_secs(1),
+        "silent for {longest:?}"
+    );
+    for leader in &mut leaders {
+        let _ = tokio::time::timeout(Duration::from_secs(5), leader.wait()).await;
+    }
+    assert!(all_gone(&members).await, "a member was left running");
+    let left: Vec<_> = std::fs::read_dir(&run_dir).unwrap().flatten().collect();
+    assert!(left.is_empty(), "{left:?}");
 }

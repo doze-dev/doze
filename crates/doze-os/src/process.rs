@@ -42,7 +42,7 @@ pub fn uid() -> u32 {
 }
 
 /// When the process with this pid started (to the second), so a recorded pid is killed only if it is still the
-/// process that was recorded: Linux reads `/proc`, macOS asks `ps`. `None` when it is gone or this system cannot say
+/// process that was recorded: Linux reads `/proc`, macOS asks the kernel. `None` when it is gone or this system cannot say
 /// (Windows, which needs no sweep: see [`sweep_needed`]).
 pub fn started_at(pid: u32) -> Option<std::time::SystemTime> {
     if pid == 0 {
@@ -388,27 +388,10 @@ mod start {
 mod start {
     use std::time::{Duration, SystemTime};
 
-    /// `ps -o etime=` (`[[dd-]hh:]mm:ss` since it started) back from now.
+    /// The start the kernel recorded at the spawn.
     pub(super) fn started_at(pid: u32) -> Option<SystemTime> {
-        let out = std::process::Command::new("/bin/ps")
-            .args(["-o", "etime=", "-p", &pid.to_string()])
-            .stderr(std::process::Stdio::null())
-            .output()
-            .ok()?;
-        let secs = elapsed(String::from_utf8_lossy(&out.stdout).trim())?;
-        SystemTime::now().checked_sub(Duration::from_secs(secs))
-    }
-
-    fn elapsed(t: &str) -> Option<u64> {
-        let (days, rest) = t
-            .split_once('-')
-            .map_or((0, t), |(d, r)| (d.parse().unwrap_or(0), r));
-        let parts: Vec<u64> = rest
-            .split(':')
-            .map(|p| p.parse().ok())
-            .collect::<Option<_>>()?;
-        let hms = parts.iter().fold(0u64, |acc, p| acc * 60 + p);
-        (!parts.is_empty()).then_some(days * 86_400 + hms)
+        let secs = crate::identity::started_secs(pid)?;
+        SystemTime::UNIX_EPOCH.checked_add(Duration::from_secs(secs))
     }
 }
 

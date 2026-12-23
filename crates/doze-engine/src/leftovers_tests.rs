@@ -1,6 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::panic)]
 use super::*;
 use doze_os::process::Ask;
+use std::time::Duration;
 
 const PID: u32 = 4242;
 const MARK: &str = "boot-1:9000";
@@ -91,7 +92,6 @@ fn seen(r: Row) -> Seen {
             Reads::Other if here => Some(5_000),
             _ => None,
         },
-        leader_carries: here.then(|| carried(r.token)).flatten(),
         group: r.group,
         // Two members: one that may carry the token, one that never does.
         members: r
@@ -128,15 +128,12 @@ fn rows() -> Vec<Row> {
     out
 }
 
-/// Whether the facts of `r` prove the leader, said apart from the rule: by its mark, by its token when the mark
-/// cannot be read, or (an older record) by its start.
+/// Whether the facts of `r` prove the leader, said apart from the rule: by its mark, whatever the clocks say; or
+/// (an older record) by its start, when the record is of this boot.
 fn leader_proven(r: Row) -> bool {
     match r.kept {
-        Kept::MarkAndToken => {
-            r.reads == Reads::Same || (r.reads == Reads::Unreadable && r.token == Token::Carried)
-        }
-        Kept::MarkOnly => r.reads == Reads::Same,
-        Kept::StartOnly => r.reads == Reads::Same,
+        Kept::MarkAndToken | Kept::MarkOnly => r.reads == Reads::Same,
+        Kept::StartOnly => r.reads == Reads::Same && !r.before_boot,
         Kept::PidOnly => false,
     }
 }
@@ -150,12 +147,10 @@ fn nothing_is_signalled_without_proof_in_any_state() {
         let verdict = judge(&record(r.kept), &seen(r));
         match &verdict {
             Verdict::Leader => {
-                assert!(!r.before_boot, "{r:?}: older than the boot");
                 assert_eq!(r.leader, Presence::Here, "{r:?}");
                 assert!(leader_proven(r), "{r:?}: the leader was not proven");
             }
             Verdict::Members(pids) => {
-                assert!(!r.before_boot, "{r:?}: older than the boot");
                 assert_eq!(
                     (r.leader, r.group),
                     (Presence::Gone, Presence::Here),
@@ -166,14 +161,14 @@ fn nothing_is_signalled_without_proof_in_any_state() {
                 assert_eq!(pids, &[PID + 1], "{r:?}: only the member that carries it");
             }
             Verdict::Gone => {
-                // The record goes only when its tree is provably not running.
-                // Only a mark proves another process: a start that differs may be a stepped clock.
+                // The record goes only when its tree is provably not running, never on what a clock says: only a
+                // mark proves another process, and a start that differs may be a stepped clock.
                 let stranger = r.leader == Presence::NotOurs
                     || (r.leader == Presence::Here
                         && r.reads == Reads::Other
                         && matches!(r.kept, Kept::MarkAndToken | Kept::MarkOnly));
                 let nothing = r.leader == Presence::Gone && r.group == Presence::Gone;
-                assert!(r.before_boot || stranger || nothing, "{r:?}");
+                assert!(stranger || nothing, "{r:?}");
             }
             Verdict::Unproven(pids) => {
                 assert!(!pids.is_empty(), "{r:?}: it names what to look at");
@@ -184,7 +179,7 @@ fn nothing_is_signalled_without_proof_in_any_state() {
             }
         }
         // The other way: whatever is proven is acted on, so the rule is not simply "never".
-        if !r.before_boot && r.leader == Presence::Here && leader_proven(r) {
+        if r.leader == Presence::Here && leader_proven(r) {
             assert_eq!(verdict, Verdict::Leader, "{r:?}");
         }
     }
@@ -239,7 +234,9 @@ fn the_named_cases() {
         ..row()
     };
     assert_eq!(said(reused), Verdict::Gone);
-    // Written before the machine started, with the same number alive and even the same start: never ours.
+    // A record with no mark, written before the machine started by the clock, with the same number alive and even
+    // the same start: never signalled. Nor forgotten: after a forward step of the clock every record reads so, and
+    // this may be a running server.
     let before = Row {
         kept: Kept::StartOnly,
         leader: Presence::Here,
@@ -247,15 +244,24 @@ fn the_named_cases() {
         before_boot: true,
         ..row()
     };
-    assert_eq!(said(before), Verdict::Gone);
-    // The same with every proof in hand: the clocks and the proof disagree, so nothing is signalled or forgotten.
-    let before_proven = Row {
+    assert_eq!(said(before), Verdict::Unproven(vec![PID]));
+    // With a mark the clocks are not asked: the mark is of one boot.
+    let before_marked = Row {
         leader: Presence::Here,
         reads: Reads::Same,
         before_boot: true,
         ..row()
     };
-    assert_eq!(said(before_proven), Verdict::Unproven(vec![PID]));
+    assert_eq!(said(before_marked), Verdict::Leader);
+    // The mark cannot be read and the pid's holder carries the token: that it is of the tree does not make it the
+    // leader of the group that would be signalled.
+    let markless_now = Row {
+        leader: Presence::Here,
+        reads: Reads::Unreadable,
+        token: Token::Carried,
+        ..row()
+    };
+    assert_eq!(said(markless_now), Verdict::Unproven(vec![PID]));
     // A record with no mark whose process seems to have started at another time: the clock may have been stepped
     // under a running server, so it is neither signalled nor forgotten.
     let stepped = Row {
