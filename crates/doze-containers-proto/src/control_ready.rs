@@ -155,7 +155,7 @@ pub fn parse_ready_within(label: &str) -> Result<u64, String> {
 #[serde(rename_all = "kebab-case")]
 pub enum ReadyState {
     /// Its process runs and its probe has not passed yet; the engine is probing. A connection to one of its
-    /// published ports is held meanwhile.
+    /// published ports is held until that port listens, and until its probe passes when it names one.
     Starting,
     /// Its probe passed: connections are carried at once.
     Ready,
@@ -178,7 +178,8 @@ pub struct ReadyView {
     /// Once ready: how long that took from its process's start, in milliseconds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub took_ms: Option<u64>,
-    /// While not ready after its bound: why, in a sentence (`port 5432 did not listen within 60 s`).
+    /// While not ready after its bound: why, in a sentence (`not ready within 60 s: port 5432 does not
+    /// listen`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub why: Option<String>,
 }

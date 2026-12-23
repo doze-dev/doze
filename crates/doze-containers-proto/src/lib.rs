@@ -61,6 +61,9 @@
 //! `footprint_bytes`. A client reads an event it does not know as [`control::EventKind::Unknown`].
 //! Later (2026-12-14): [`control::ContainerView`] gained `killed_after_secs`, so a stop someone asked for that
 //! needed SIGKILL after the grace reads as stopped, not as a kill.
+//! Later (2026-12-23): `container.ready`, which waits for a container's program to be ready, and
+//! [`control::ContainerView`]'s `ready`, which says it ([`control::ReadyView`]); the labels `dev.doze.ready` and
+//! `dev.doze.ready-within` name the probe and its time ([`labels`]).
 //!
 //! Additions to guest protocol 1 under the rules above (new ops, new answers, new optional fields; no line that
 //! parsed before reads differently):

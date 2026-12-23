@@ -8,7 +8,9 @@ use crate::format::{bytes, count, held, seconds, span};
 use crate::invocation::{Invocation, Os};
 use crate::text::{Line, Mark};
 use crate::wake;
-use doze_containers_proto::control::{ContainerPhase, ContainerView, EngineView, Owner, VmPhase};
+use doze_containers_proto::control::{
+    ContainerPhase, ContainerView, EngineView, Owner, ReadyState, VmPhase,
+};
 use doze_display::{Look, Tone};
 use doze_runspec::HostPort;
 
@@ -25,6 +27,37 @@ pub fn state_word(phase: ContainerPhase) -> &'static str {
         ContainerPhase::Dozing => Look::Dozing.word(),
         ContainerPhase::Exited => "exited",
     }
+}
+
+/// The state word of `c`: its phase's, except that one whose program is not ready yet is still `waking`, as the stack
+/// that owns it says.
+#[must_use]
+pub fn state(c: &ContainerView) -> &'static str {
+    if is_starting(c) {
+        Look::Waking.word()
+    } else {
+        state_word(c.phase)
+    }
+}
+
+/// Its process runs and the engine is still waiting for its program to be ready.
+#[must_use]
+pub fn is_starting(c: &ContainerView) -> bool {
+    readiness(c) == Some(ReadyState::Starting)
+}
+
+/// Its process runs, and its program was not ready in the time it was given: why, as the engine says it.
+#[must_use]
+pub fn late(c: &ContainerView) -> Option<&str> {
+    let ready = c.ready.as_ref()?;
+    (readiness(c) == Some(ReadyState::NotReady))
+        .then(|| ready.why.as_deref().unwrap_or("not ready"))
+}
+
+fn readiness(c: &ContainerView) -> Option<ReadyState> {
+    (c.phase == ContainerPhase::Running)
+        .then(|| c.ready.as_ref().map(|r| r.state))
+        .flatten()
 }
 
 /// What Docker says of it (`docker ps`): a sleeping, dozing or waking container is `running` there.
@@ -48,7 +81,8 @@ pub fn mark(c: &ContainerView) -> Mark {
         tone: l.tone(),
     };
     match c.phase {
-        ContainerPhase::Running if unhealthy(c) => Mark::BANG,
+        ContainerPhase::Running if is_starting(c) => look(Look::Waking),
+        ContainerPhase::Running if unhealthy(c) || late(c).is_some() => Mark::BANG,
         ContainerPhase::Running => look(Look::Awake),
         ContainerPhase::Asleep => look(Look::Asleep),
         ContainerPhase::Waking => look(Look::Waking),
