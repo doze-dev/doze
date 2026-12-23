@@ -51,7 +51,9 @@ async fn next_engine_sweeps(d: &Dir, pids: &[u32]) {
 }
 
 /// A leftover is asked to stop and waited for, never killed first: a data store a killed daemon left running (macOS)
-/// writes its data on the way out, as it would at `doze down`, and the sweep says it was not killed.
+/// writes its data on the way out, as it would at `doze down`, and the sweep says it was not killed. Not on Windows:
+/// the host's Job object ends the whole tree with the host, so nothing is left to ask.
+#[cfg(not(windows))]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_leftover_that_saves_on_its_way_out_is_asked_not_killed() {
     let d = Dir::new("host-saving");

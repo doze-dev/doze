@@ -554,12 +554,20 @@ mod tests {
         assert_eq!(crate::lock_holder(&dir), LockHolder::Unnamed);
         assert!(held.as_ref().is_ok_and(|h| super::name_holder(h).is_ok()));
         let me = std::process::id();
+        // Windows lets nobody else read a locked file, so what a holder says of itself is not known there.
+        let read = |said| {
+            if cfg!(windows) {
+                LockHolder::Unnamed
+            } else {
+                said
+            }
+        };
         assert_eq!(
             crate::lock_holder(&dir),
-            LockHolder::Named {
+            read(LockHolder::Named {
                 pid: me,
                 mark: doze_os::identity::mark(me)
-            }
+            })
         );
         // Held by a daemon, a second one is refused, after its short wait.
         let second = super::daemon_lock(&run);
@@ -569,7 +577,7 @@ mod tests {
             held.as_ref()
                 .is_ok_and(|h| super::write_holder(h, "down").is_ok())
         );
-        assert_eq!(crate::lock_holder(&dir), LockHolder::Unknown);
+        assert_eq!(crate::lock_holder(&dir), read(LockHolder::Unknown));
         drop(held);
         // Free a moment later at most: a child another test is starting has a copy of the lock until its exec.
         let from = std::time::Instant::now();

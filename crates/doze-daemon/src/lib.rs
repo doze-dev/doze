@@ -87,7 +87,8 @@ pub enum LockHolder {
     /// (`doze_os::identity::mark`; `None` where it could not read its own). A pid alone proves little: the lock
     /// file outlives a daemon that was killed, and the number goes to another process. The mark does not.
     Named { pid: u32, mark: Option<String> },
-    /// Somebody who did not say (a daemon of an older doze, or one in its first moment).
+    /// Somebody who did not say (a daemon of an older doze, or one in its first moment), or, on Windows, anybody: a
+    /// file locked there cannot be read by another process, so what its holder wrote is not to be had.
     Unnamed,
     /// The lock could not be looked at, or its holder is not a daemon (a `doze down` stopping what one left).
     Unknown,
@@ -107,9 +108,11 @@ pub fn lock_holder(data_dir: &Path) -> LockHolder {
     match lock.try_lock_shared() {
         Ok(()) => LockHolder::Nobody,
         Err(std::fs::TryLockError::Error(_)) => LockHolder::Unknown,
-        Err(std::fs::TryLockError::WouldBlock) => {
-            std::fs::read_to_string(&file).map_or(LockHolder::Unknown, |said| holder_said(&said))
-        }
+        Err(std::fs::TryLockError::WouldBlock) => match std::fs::read_to_string(&file) {
+            Ok(said) => holder_said(&said),
+            Err(_) if cfg!(windows) => LockHolder::Unnamed,
+            Err(_) => LockHolder::Unknown,
+        },
     }
 }
 
