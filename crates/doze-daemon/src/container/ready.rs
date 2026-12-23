@@ -3,7 +3,9 @@
 //! says nothing, and the plan's own check decides ([`ContainerPlanner::ready_check`]).
 
 use super::{ContainerPlanner, engine};
-use doze_containers_proto::control::{Answer, ContainerView, Op, ReadyAsk, ReadyState};
+use doze_containers_proto::control::{
+    Answer, ContainerPhase, ContainerView, Op, ReadyAsk, ReadyState,
+};
 use doze_containers_proto::{ErrorCode, Fault};
 use doze_engine::ready::{NotReady, Readied, Readiness};
 use doze_engine::stack::BoxFuture;
@@ -29,7 +31,7 @@ struct Wait {
     exec: bool,
     /// How the block has it judged.
     judged: ReadyAsk,
-    /// When it began, in milliseconds since the Unix epoch: a stop recorded by an earlier run is not this one's.
+    /// When it began, in milliseconds since the Unix epoch: what ended before it is not this start's.
     since_ms: u64,
     until: Instant,
     /// Set once nobody waits any more (the process ended, the start was given up).
@@ -105,15 +107,26 @@ impl Wait {
             });
         }
         let why = engine::said("waiting for it", &fault);
-        // Not begun yet, or over already. One that ends by itself ends its process here too, which is seen there; one
-        // somebody stops does not (`run.rs`).
-        let v = engine::inspect(&mut c, &self.name)?;
-        match v.and_then(|v| v.stopped_by.filter(|_| v.started_ms >= Some(self.since_ms))) {
-            Some(by) => Ok(Err(NotReady::Broken(format!(
-                "stopped by {by} while it was starting"
+        // Not begun yet, or over already.
+        match engine::inspect(&mut c, &self.name)?.and_then(|v| self.ended(&v)) {
+            Some(how) => Ok(Err(NotReady::Broken(format!(
+                "{how} while it was starting"
             )))),
             None => Err(why),
         }
+    }
+
+    /// How the run that was waited for was ended by someone: it ended after this wait began, whenever it had begun (one
+    /// taken up while it runs began before). One that ends by itself ends its process here too, which is seen there
+    /// with its last words.
+    fn ended(&self, v: &ContainerView) -> Option<String> {
+        if v.phase == ContainerPhase::Asleep {
+            let slept = v.slept_at_ms >= Some(self.since_ms);
+            return slept.then(|| "put to sleep".into());
+        }
+        let by = v.stopped_by.as_ref()?;
+        let here = v.finished_ms.max(v.started_ms) >= Some(self.since_ms);
+        here.then(|| format!("stopped by {by}"))
     }
 }
 

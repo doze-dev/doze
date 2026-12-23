@@ -156,6 +156,44 @@ fn a_container_not_begun_yet_is_asked_for_again() {
     );
 }
 
+/// One taken up while it runs began before the wait for it: stopped or put to sleep meanwhile, by someone, it is over
+/// all the same, and nobody waits out the rest of its time.
+#[test]
+fn one_ended_by_someone_while_it_is_waited_for_is_over() {
+    let ended = || refused("conflict", "Container shop-pg ended while it was starting");
+    let rows = [
+        (
+            view(
+                "exited",
+                &json!({"started_ms": 10, "finished_ms": 1500, "stopped_by": "docker stop"}),
+            ),
+            "stopped by docker stop while it was starting",
+        ),
+        (
+            view("asleep", &json!({"started_ms": 10, "slept_at_ms": 1500})),
+            "put to sleep while it was starting",
+        ),
+    ];
+    for (i, (then, why)) in rows.into_iter().enumerate() {
+        let lines = [("container.ready", ended()), ("container.inspect", then)];
+        let a = asked(&format!("over{i}"), false, false, &lines);
+        assert_eq!(a.got, Err(NotReady::Broken(why.into())));
+    }
+    // What it did before the wait is not this start's: asleep, about to be woken.
+    let before = view("asleep", &json!({"started_ms": 10, "slept_at_ms": 900}));
+    let a = asked(
+        "slept",
+        false,
+        false,
+        &[
+            ("container.ready", ended()),
+            ("container.inspect", before),
+            ("container.ready", ready("ready", "port 5432", None)),
+        ],
+    );
+    assert_eq!(a.got, Ok(Readied::Checked));
+}
+
 /// An answer that says it is still starting settles nothing.
 #[test]
 fn one_still_starting_is_asked_for_again() {
