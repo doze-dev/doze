@@ -293,6 +293,29 @@ fn a_password_with_characters_a_url_reads_is_encoded_and_never_taken_for_a_varia
     }
 }
 
+/// An unknown name is quoted only from a url written out whole in the block: what a function answers may be a secret
+/// (`env("DB_URL")` reads no variable of the file).
+#[test]
+fn a_name_is_quoted_only_when_the_url_is_written_as_it_is() {
+    refused([
+        (
+            container("format(\"postgres://u:%s@$HOST:$PORT\", \"a$Secret\")"),
+            "4:3",
+            &["url reads a name after a dollar", "urlencode(…)"][..],
+        ),
+        (
+            container("env(\"DOZE_UNSET\", \"postgres://u:a$Secret@h\")"),
+            "4:3",
+            &["url reads a name after a dollar"][..],
+        ),
+        (
+            container("\"postgres://$WHO@$HOST:$PORT\""),
+            "4:3",
+            &["url reads $WHO,"][..],
+        ),
+    ]);
+}
+
 /// A variable or a local that is the whole url is the template itself, written elsewhere.
 #[test]
 fn a_whole_url_from_a_variable_is_a_template() {

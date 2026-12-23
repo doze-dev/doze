@@ -93,7 +93,8 @@ app "api" {
   local put into part of it; a `url` that is all one variable or local (`url = local.db_url`) is the template.
 - **Refused at the argument** (`doze lint`, and every command that reads doze.hcl): nothing written, no
   `scheme://` first, a variable that is not one of the two, a block with no `port`. A value with a dollar put into it. An
-  unknown name is quoted only when nothing in the string came from a variable, as that may be a password.
+  unknown name is quoted only from a `url` written out as plain text: anything else (a variable, `env(…)`) may hold a
+  password.
 - **Who says it.** The daemon fills it in where it chooses an instance's address, and every reader takes it from there, as
   it takes a module's: the stack page and its copy, the page's Connect rows, `doze status --json` (`url`), `doze url`,
   `doze env`. A running stack's app gets it by reference: `container.db.url`, `service.cache.url`. Another container is

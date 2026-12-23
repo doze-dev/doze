@@ -80,8 +80,8 @@ fn variables() -> String {
 }
 
 impl Refused {
-    /// What is wrong, and what to write. `quote` is whether the unknown names may be said: a template made from a
-    /// variable or a local may hold a secret, and a `$` in a password reads as a name.
+    /// What is wrong, and what to write. `quote` is whether the unknown names may be said: a template that is
+    /// not written out in the block may hold a secret, and a `$` in a password reads as a name.
     #[must_use]
     pub fn words(&self, quote: bool) -> (String, String) {
         let example = format!(
@@ -267,7 +267,9 @@ impl<'a> Loader<'a, '_> {
             check(&template)
         };
         if let Err(r) = checked {
-            let (summary, detail) = r.words(reads.is_empty());
+            // Anything but text written out in the block may be a secret: a variable's value, a function's (`env(…)`).
+            let written = matches!(a.expr, Expression::String(_));
+            let (summary, detail) = r.words(written);
             return Err(pos_err(
                 self.files,
                 &at,
