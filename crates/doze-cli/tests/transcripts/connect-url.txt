@@ -1,0 +1,63 @@
+# A container or a service that writes a url in doze.hcl is connected to as a module's instance is: the daemon answers
+# the client known for the url's scheme (InstanceView.connect), signed in as the url says, the password in the
+# client's variable and never argv. A scheme with no known client: the address is said. No url: nothing says what the
+# port speaks. env and url read the same view.
+@ file project/doze.hcl container "db" {\n  image = "postgres:17"\n  port  = 5432\n  url   = "postgres://shop:s3cret@$HOST:$PORT/shop"\n}\nservice "cache" {\n  run  = "valkey-server --port $PORT"\n  port = 6379\n  url  = "valkey://$HOST:$PORT/2"\n}\ncontainer "queue" {\n  image = "rabbitmq:4"\n  port  = 5672\n  url   = "amqp://guest:guest@$HOST:$PORT"\n}\ncontainer "search" {\n  image = "getmeili/meilisearch:v1.11"\n  port  = 7700\n}\nservice "mail" {\n  run  = "mailpit"\n  port = 1025\n}\n
+@ daemon connect-url
+@ env PATH={sandbox}/bin
+@ exe bin/psql
+@ exe bin/redis-cli
+@ no-json
+
+$ doze connect db
+exit 0
+stderr:
+| → db waking…
+| → psql on db (127.0.0.1:5432)
+spawned:
+| env PGPASSWORD=s3cret
+| run psql -h 127.0.0.1 -p 5432 -U shop -d shop
+
+$ doze connect cache
+exit 0
+stderr:
+| → cache waking…
+| → redis-cli on cache (127.0.0.1:6379) · valkey-cli is not installed here
+spawned:
+| run redis-cli -h 127.0.0.1 -p 6379 -n 2
+
+$ doze connect queue
+exit 1
+stderr:
+| error[DZ0709]: nothing to connect with: doze knows no client for amqp://, which queue's url speaks
+|   queue is at amqp://guest:guest@127.0.0.1:5672
+|   fix: doze url queue gives that address to another client
+
+$ doze connect search
+exit 1
+stderr:
+| error[DZ0709]: nothing to connect with: container search writes no url, so doze does not know what it speaks
+|   fix: in doze.hcl give container search a url, as in url = "postgres://user:password@$HOST:$PORT/name"
+
+$ doze connect mail
+exit 1
+stderr:
+| error[DZ0709]: nothing to connect with: service mail writes no url, so doze does not know what it speaks
+|   fix: in doze.hcl give service mail a url, as in url = "postgres://user:password@$HOST:$PORT/name"
+
+$ doze url db
+exit 0
+stdout:
+| postgres://shop:s3cret@127.0.0.1:5432/shop
+
+$ doze url queue
+exit 0
+stdout:
+| amqp://guest:guest@127.0.0.1:5672
+
+$ doze env
+exit 0
+stdout:
+| export DB_URL='postgres://shop:s3cret@127.0.0.1:5432/shop'  # containers db
+| export CACHE_URL='valkey://127.0.0.1:6379/2'  # process cache
+| export QUEUE_URL='amqp://guest:guest@127.0.0.1:5672'  # containers queue
