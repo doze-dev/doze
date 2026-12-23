@@ -104,6 +104,8 @@ pub(crate) struct Loader<'a, 'f> {
     pub base: Context<'f>,
     pub decl_ranges: BTreeMap<String, At>,
     pub runnables: Vec<Runnable<'a>>,
+    /// What must not be shown by an output that does not say so.
+    pub secrets: crate::secrets::Secrets,
 }
 
 impl std::fmt::Debug for Loader<'_, '_> {
@@ -301,6 +303,7 @@ fn build<'a>(
         base: Context::new(BTreeMap::new(), Some(&funcs)),
         decl_ranges: BTreeMap::new(),
         runnables: Vec::new(),
+        secrets: crate::secrets::Secrets::default(),
     };
     l.build(&mut cfg, content, auto)?;
     Ok(cfg)
@@ -366,7 +369,7 @@ impl<'a> Loader<'a, '_> {
         let (vs, sensitive) = self.in_ctx(None, Probes::No, |ctx| {
             vars::resolve_variables(files, &c.variables, &inputs, ctx)
         })?;
-        let secrets = crate::secrets::Secrets::new(sensitive, &c.locals);
+        self.secrets = crate::secrets::Secrets::new(sensitive, &c.locals);
         self.set_var("var", Value::Object(vs));
         let globals = self.base.variables.clone().unwrap_or_default();
         let locals = vars::evaluate_locals(files, &c.locals, &globals, self.funcs)?;
@@ -415,7 +418,7 @@ impl<'a> Loader<'a, '_> {
             }
         }
         let (outs, order) = self.in_ctx(None, Probes::No, |ctx| {
-            vars::evaluate_outputs(files, &c.outputs, ctx, &secrets)
+            vars::evaluate_outputs(files, &c.outputs, ctx, &self.secrets)
         })?;
         (cfg.outputs, cfg.output_order) = (outs, order);
         cfg.warnings = crate::lint::warnings(files, cfg, &c.variables, &self.runnables);

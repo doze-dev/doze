@@ -1,8 +1,8 @@
 //! doze.hcl's function library: the go-cty standard library functions doze's `internal/config`
 //! table names (`stdlib.UpperFunc` and the rest), the `to*` conversions and doze's own `env` and
-//! `env_of`, each with cty's parameter rules, return types, refinements and errors.
+//! `env_of`, each with cty's parameter rules, return types, refinements and errors. `urlencode` is the one Go did not have.
 //!
-//! Every function is checked against Go by the oracle corpus `testdata/eval/exprs-funcs.json`.
+//! Every other function is checked against Go by the oracle corpus `testdata/eval/exprs-funcs.json`.
 
 mod case;
 mod collection;
@@ -21,6 +21,7 @@ mod regex_names;
 mod regex_syntax;
 mod sequence;
 mod string;
+mod url;
 
 pub use env::EnvLookup;
 
@@ -51,6 +52,7 @@ pub fn doze_functions_with_env(lookup: EnvLookup) -> Functions {
         .chain(numeric::functions())
         .chain(encoding::functions())
         .chain(convert::functions())
+        .chain(url::functions())
     {
         add(name, Box::new(spec));
     }

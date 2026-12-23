@@ -57,6 +57,8 @@ pub(crate) fn label(i: &Instance, cat: &Catalog, grant: Option<&Grant>) -> Label
         } else {
             m.url.clone()
         };
+        // The block's own `url`, when it writes one, at the address a module would be told.
+        crate::own_url::say(&mut l, i, &m.addr);
     }
     if i.kind() == Kind::Module
         && let Some(p) = crate::planners::as_module_sees_it_granted(cat, i, grant)
@@ -240,7 +242,11 @@ pub(crate) fn serves_http(i: &Instance) -> bool {
 
 /// Whether an app's port speaks http: a command's does; a container's does unless its image is a known database or
 /// cache (postgres, redis, mysql, mongo…), which the stack serves as TCP at its name and port (docs/containers/addresses.md).
+/// A block that writes a `url` has said what its port speaks: http only when the url is.
 pub(crate) fn speaks_http(i: &Instance) -> bool {
+    if !i.url.is_empty() {
+        return doze_config::url::is_web(&i.url);
+    }
     !matches!(&i.spec, Spec::Container(c)
         if matches!(doze_runspec::known::kind(&c.image), doze_runspec::known::Kind::Client(_)))
 }

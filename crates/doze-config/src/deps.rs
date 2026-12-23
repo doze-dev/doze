@@ -95,7 +95,8 @@ pub(crate) fn self_reference(src: &dyn Sources, title: &str, file: &str, t: &Tra
     )
 }
 
-/// Go's `portlessURL`: `app.x.url` of an app (or service) with no port has no url.
+/// Go's `portlessURL`: `app.x.url` of an app (or service) with no port has no url; nor has a service that writes
+/// none.
 pub(crate) fn portless_url(
     src: &dyn Sources,
     cfg: &Config,
@@ -114,10 +115,24 @@ pub(crate) fn portless_url(
         Kind::Container => cfg.declared_container(&r.name).map_or(0, |c| c.port),
         _ => cfg.instance(&r.name).map_or(0, |i| i.port),
     };
+    let (k, n) = (r.kind.as_str(), go_quote(&r.name));
+    // A service's port speaks what its program does, which doze does not guess: it has the `url` its block writes.
+    let unwritten =
+        r.kind == Kind::Service && cfg.service(&r.name).is_some_and(|s| s.url.is_empty());
+    if port != 0 && unwritten {
+        return Err(pos_err(
+            src,
+            &At::new(file, t.range),
+            format!("{k} {n} writes no url, so it has none"),
+            format!(
+                "give {k} {n} a url = \"scheme://$HOST:$PORT\" saying how a client reaches it, or read {k}.{}.address",
+                r.name
+            ),
+        ));
+    }
     if port != 0 {
         return Ok(());
     }
-    let (k, n) = (r.kind.as_str(), go_quote(&r.name));
     Err(pos_err(
         src,
         &At::new(file, t.range),

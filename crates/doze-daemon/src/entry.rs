@@ -219,7 +219,6 @@ fn eprintln_daemon(line: &str) {
     crate::say::say(format_args!("{line}"));
 }
 
-/// Every app's own domains (`dev.acme.com`), for the routes record.
 /// What the status op says of the stack, and the doze this daemon says it runs in every hello.
 fn info_of(cfg: &doze_config::Config, build: &doze_control::Build) -> StackInfo {
     StackInfo {
@@ -227,20 +226,25 @@ fn info_of(cfg: &doze_config::Config, build: &doze_control::Build) -> StackInfo 
         dir: cfg.dir.clone(),
         loaded: Some(std::time::SystemTime::now()),
         build: build.clone(),
-        outputs: cfg
-            .output_order
-            .iter()
-            .filter_map(|n| cfg.outputs.get(n))
-            .map(|o| doze_control::OutputView {
-                name: o.name.clone(),
-                value: o.value.clone(),
-                description: o.description.clone(),
-                sensitive: o.sensitive,
-            })
-            .collect(),
+        outputs: outputs_of(cfg),
     }
 }
 
+/// The `output` blocks as `cfg` evaluated them, in declared order.
+pub(crate) fn outputs_of(cfg: &doze_config::Config) -> Vec<doze_control::OutputView> {
+    cfg.output_order
+        .iter()
+        .filter_map(|n| cfg.outputs.get(n))
+        .map(|o| doze_control::OutputView {
+            name: o.name.clone(),
+            value: o.value.clone(),
+            description: o.description.clone(),
+            sensitive: o.sensitive,
+        })
+        .collect()
+}
+
+/// Every app's own domains (`dev.acme.com`), for the routes record.
 fn app_domains(cfg: &doze_config::Config) -> Vec<String> {
     cfg.instances
         .iter()
@@ -462,9 +466,9 @@ pub fn no_daemon_yet(config: &Path, version: &str) -> Result<(RunDir, std::fs::F
     // daemon, from its first moment (before any pid file), and needs no clock to tell it from another process.
     name_holder(&held).map_err(|e| format!("writing the daemon lock: {e}"))?;
     // This daemon's alone now: what it starts with is recorded for `doze sync` (a failure only loses that).
-    if let Err(e) = ctl::write_blocks(&run, &shape) {
+    if let Err(e) = ctl::write_record(&run, &shape) {
         crate::say::say(format_args!(
-            "could not record the blocks it starts with: {e}"
+            "could not record what of doze.hcl it starts with: {e}"
         ));
     }
     // And the module pins of doze.lock it starts with, so `doze up` sees a pin moved since.
@@ -488,8 +492,7 @@ fn refuse_if_running(run: &RunDir) -> Result<(), String> {
 
 #[path = "entry_load.rs"]
 mod load;
-use load::load;
-pub(crate) use load::{parse_block, with_options};
+pub(crate) use load::{load, parse_block, with_options};
 
 #[cfg(debug_assertions)]
 #[path = "entry_slow_start.rs"]

@@ -32,7 +32,9 @@ mod meters;
 pub mod names;
 pub mod notices;
 mod outbox;
+mod own_url;
 pub mod planners;
+mod reread;
 mod say;
 mod session;
 mod settle;
@@ -200,6 +202,15 @@ pub struct StackInfo {
     pub outputs: Vec<doze_control::OutputView>,
 }
 
+/// What a second read of doze.hcl without a restart brought (the `reread` module).
+#[derive(Debug)]
+pub(crate) struct Reread {
+    /// When the file was read.
+    pub(crate) at: std::time::SystemTime,
+    /// Its `output` blocks, in place of [`StackInfo::outputs`].
+    pub(crate) outputs: Vec<doze_control::OutputView>,
+}
+
 /// One stack's daemon: the engine, what the config says about each instance, and the socket.
 #[derive(Debug, Clone)]
 pub struct Daemon {
@@ -215,6 +226,8 @@ pub(crate) struct Inner {
     /// What the config says of each instance (instances added or removed at run time change it).
     pub(crate) labels: RwLock<BTreeMap<String, Labels>>,
     pub(crate) info: StackInfo,
+    /// The last time doze.hcl was read again since `info`; `None` when it has not been.
+    pub(crate) reread: RwLock<Option<Reread>>,
     pub(crate) rt: tokio::runtime::Handle,
     pub(crate) socket: PathBuf,
     pub(crate) stopping: AtomicBool,
@@ -263,6 +276,7 @@ impl Daemon {
             engine,
             labels: RwLock::new(labels),
             info,
+            reread: RwLock::default(),
             rt: tokio::runtime::Handle::current(),
             socket,
             stopping: AtomicBool::new(false),

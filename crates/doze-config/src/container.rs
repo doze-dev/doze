@@ -72,6 +72,7 @@ static CONTAINER: Spec = Spec {
         opt(w::WORKDIR, Ty::Str),
         opt(w::TRUST_DOZE_CA, Ty::Bool),
         opt(w::INIT, Ty::Bool),
+        opt(crate::url::WORD, Ty::Str),
     ],
     blocks: &[],
     remain: false,
@@ -354,7 +355,8 @@ fn volume_name(s: &str) -> bool {
         && cs.all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
 }
 
-/// `container.<name>.*` for every other block: as a service's, and its `url` when it has a port.
+/// `container.<name>.*` for every other block: as a service's, and its `url` when it has a port (the one its block
+/// writes, else `http://` and its address).
 pub(crate) fn published(cfg: &Config) -> BTreeMap<String, Value> {
     let s = Value::string;
     cfg.containers
@@ -370,8 +372,11 @@ pub(crate) fn published(cfg: &Config) -> BTreeMap<String, Value> {
             } else {
                 join_host_port(&host, &c.port.to_string())
             };
-            // A UDP port speaks no http: its `url` is empty, as for any port that is not http.
-            let url = if c.port == 0 || c.protocol.udp() {
+            // The block's own `url` first. Without one, a UDP port speaks no http: its `url` is empty, as for any
+            // port that is not http.
+            let url = if !c.url.is_empty() {
+                crate::url::at(&c.url, &address)
+            } else if c.port == 0 || c.protocol.udp() {
                 String::new()
             } else {
                 format!("http://{address}")

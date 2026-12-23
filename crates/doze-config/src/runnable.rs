@@ -37,6 +37,7 @@ static SERVICE: Spec = Spec {
         opt("ready_timeout", Ty::Str),
         opt("sleep", Ty::Str),
         opt("console", Ty::Str),
+        opt(crate::url::WORD, Ty::Str),
     ],
     blocks: &[("restart", &crate::command::RESTART)],
     remain: false,
@@ -122,6 +123,7 @@ impl<'a> Loader<'a, '_> {
                 _ => {
                     let port = self.service_port(&body, &run, &name)?;
                     cfg.services.push(ServiceDecl {
+                        url: self.url_attr(&body, &run, &name, port)?,
                         name,
                         port,
                         ..ServiceDecl::default()
@@ -182,16 +184,19 @@ impl<'a> Loader<'a, '_> {
             } else {
                 join_host_port(&host, &sv.port.to_string())
             };
-            services.insert(
-                sv.name.clone(),
-                Value::Object(BTreeMap::from([
-                    ("name".to_owned(), s(&sv.name)),
-                    ("address".to_owned(), s(&address)),
-                    ("host".to_owned(), s(&host)),
-                    ("port".to_owned(), Value::int(i64::from(sv.port))),
-                    ("data".to_owned(), s(&cfg.cluster_dir(&sv.name))),
-                ])),
-            );
+            let mut attrs = BTreeMap::from([
+                ("name".to_owned(), s(&sv.name)),
+                ("address".to_owned(), s(&address)),
+                ("host".to_owned(), s(&host)),
+                ("port".to_owned(), Value::int(i64::from(sv.port))),
+                ("data".to_owned(), s(&cfg.cluster_dir(&sv.name))),
+            ]);
+            // Only a service that writes a `url` has one: doze does not guess what a service's port speaks.
+            if !sv.url.is_empty() {
+                let url = crate::url::at(&sv.url, &address);
+                attrs.insert(crate::url::WORD.to_owned(), s(&url));
+            }
+            services.insert(sv.name.clone(), Value::Object(attrs));
         }
         let tasks = cfg
             .tasks
@@ -305,6 +310,10 @@ impl<'a> Loader<'a, '_> {
         self.refuse_args(r.kind, &what, &rest)?;
         if r.kind == Kind::Container {
             let mut inst = self.container(cfg, r, &rest)?;
+            inst.url = cfg
+                .declared_container(&r.name)
+                .map(|c| c.url.clone())
+                .unwrap_or_default();
             inst.deps = boot_edges(&r.name, &refs, &after, &waits);
             (inst.enabled, inst.after, inst.refs, inst.index) =
                 (r.enabled, after, refs, cfg.instances.len());
@@ -362,7 +371,9 @@ impl<'a> Loader<'a, '_> {
         (after, refs): (&[Ref], &[Ref]),
     ) -> std::result::Result<Instance, String> {
         let (dir, env_file) = resolve_paths(base, &raw.str("dir"), &raw.str("env_file"));
-        let port = cfg.service(name).map_or(0, |s| s.port);
+        let (port, url) = cfg
+            .service(name)
+            .map_or((0, String::new()), |s| (s.port, s.url.clone()));
         let c = Command {
             run: raw.str("run"),
             env: raw.map("env"),
@@ -411,6 +422,7 @@ impl<'a> Loader<'a, '_> {
             restart: restart.clone(),
             sleep: c.sleep,
             console: c.console.clone(),
+            url: url.clone(),
             after: after.to_vec(),
             refs: refs.to_vec(),
         };
@@ -423,6 +435,7 @@ impl<'a> Loader<'a, '_> {
             crate::protocol::parse(&raw.str(crate::protocol::WORD), Kind::Service, &what)?;
         Ok(Instance {
             protocol,
+            url,
             ..command_instance(Kind::Service, name, port, c)
         })
     }

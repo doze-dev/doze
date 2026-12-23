@@ -46,7 +46,7 @@ impl StackState {
             v.name.clone(),
             v.dir.clone(),
             v.idle_timeout,
-            v.loaded,
+            (v.loaded, v.reread),
             v.daemon.clone(),
         );
         v.daemon = Some(daemon.cloned().unwrap_or_default());
@@ -54,6 +54,7 @@ impl StackState {
         v.dir.clone_from(&s.dir);
         v.idle_timeout = s.idle_timeout.to_std();
         v.loaded = convert::time(&s.loaded);
+        v.reread = convert::time(&s.reread);
         // The daemon read doze.hcl when it started, which may be long before the hub saw it: "up" counts from then.
         v.since = Some(match v.loaded {
             Some(l) if l < self.first_seen => l,
@@ -64,7 +65,7 @@ impl StackState {
                 v.name.clone(),
                 v.dir.clone(),
                 v.idle_timeout,
-                v.loaded,
+                (v.loaded, v.reread),
                 v.daemon.clone(),
             )
         {
@@ -123,7 +124,13 @@ impl StackState {
             }
         }
         list.retain(|v| !f.removed.contains(&v.name));
-        Parts::INSTANCES
+        match convert::time(&f.reread) {
+            None => Parts::INSTANCES,
+            at => {
+                self.view.reread = at;
+                Parts::INSTANCES | Parts::META
+            }
+        }
     }
 
     fn stats(&mut self, f: &Frame) -> Parts {
@@ -284,8 +291,8 @@ fn row_of<'a>(
 
 #[cfg(test)]
 mod tests {
-    use super::StackState;
-    use doze_control::{Frame, InstanceView, StatView, Topic};
+    use super::{Parts, StackState};
+    use doze_control::{Frame, InstanceView, Snapshot, StatView, Topic};
     use doze_projects::StackKey;
     use std::time::SystemTime;
 
@@ -350,5 +357,51 @@ mod tests {
         st.apply(&stats, now);
         st.apply(&instances(true, vec![row("db", 0)]), now);
         assert_eq!(meters(&st, "db"), (0, 0.0));
+    }
+
+    /// A `url` edited and read again: the row says the new one and the file is no longer newer than the stack, while
+    /// "up since" stays the daemon's start.
+    #[test]
+    fn a_file_read_again_without_a_restart_moves_when_it_was_read_and_not_since_when_it_is_up() {
+        let at = |s: u64| SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(s);
+        let stamp = doze_control::Timestamp::from_system_time;
+        let mut st = StackState::new(StackKey::new("/x/shop"), at(200));
+        let mut said = Snapshot {
+            loaded: stamp(at(100)),
+            ..Snapshot::default()
+        };
+        st.snapshot(&said, None);
+        assert_eq!(
+            (st.view.read_at(), st.view.since),
+            (Some(at(100)), Some(at(100)))
+        );
+        let mut db = row("db", 7);
+        db.url = "postgres://db.shop.doze:5432/b".into();
+        let f = Frame {
+            reread: stamp(at(300)),
+            ..instances(false, vec![db])
+        };
+        assert_eq!(
+            st.apply(&f, at(300)),
+            Parts::CONN | Parts::INSTANCES | Parts::META
+        );
+        assert_eq!(st.view.instances[0].url, "postgres://db.shop.doze:5432/b");
+        assert_eq!(
+            (st.view.read_at(), st.view.since),
+            (Some(at(300)), Some(at(100)))
+        );
+        // A frame that says nothing of it changes nothing; a reconnect says it again.
+        st.apply(&instances(false, vec![row("db", 7)]), at(301));
+        assert_eq!(st.view.read_at(), Some(at(300)));
+        said.reread = stamp(at(300));
+        st.snapshot(&said, None);
+        assert_eq!(
+            (st.view.read_at(), st.view.since),
+            (Some(at(300)), Some(at(100)))
+        );
+        // Another daemon, started after: its own start is its last read.
+        said.reread = doze_control::Timestamp::zero();
+        st.snapshot(&said, None);
+        assert_eq!(st.view.read_at(), Some(at(100)));
     }
 }

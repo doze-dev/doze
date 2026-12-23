@@ -158,7 +158,7 @@ fn prepare(
 
 /// What the front says of an instance it has just opened: where it listens, and the console link at the port its listener got
 /// (not the planned one when that was taken).
-fn opened_labels(
+pub(crate) fn opened_labels(
     l: &mut crate::Labels,
     inst: &Instance,
     grant: Option<&crate::planners::Grant>,
@@ -366,5 +366,14 @@ impl Live {
 
     pub(crate) fn version(&self) -> &str {
         &self.version
+    }
+
+    /// What is read before this process's environment.
+    pub(crate) fn env(&self) -> &BTreeMap<String, String> {
+        &self.env
+    }
+
+    pub(crate) fn front(&self) -> &Front {
+        &self.front
     }
 }

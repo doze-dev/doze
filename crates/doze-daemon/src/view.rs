@@ -20,6 +20,9 @@ pub struct Labels {
     pub endpoint: String,
     pub domain: String,
     pub url: String,
+    /// `url` is the instance's own to say (a container's or a service's `url` in doze.hcl): shown as it is, as a
+    /// module's is, never replaced by what Open opens.
+    pub own_url: bool,
     pub env_var: String,
     /// What a client sets to reach it, as its module answers (additive to Go's view).
     pub env: std::collections::BTreeMap<String, String>,
@@ -126,7 +129,8 @@ pub(crate) fn view(e: &Engine, i: &Instance, l: Option<&Labels>, around: &Around
     let address = doze_control::address::address(&l.domain, &l.endpoint);
     let names = around.names.as_ref();
     let open_url = crate::address::open_url(&l.open, &l.domain, &address, names);
-    let url = crate::address::url(&l.kind, &l.open, std::mem::take(&mut l.url), &open_url);
+    let own = l.kind == "module" || l.own_url;
+    let url = crate::address::url(own, &l.open, std::mem::take(&mut l.url), &open_url);
     let connect = connect(&l);
     let task = e.is_task(&i.name).then(|| e.task_record(&i.name)).flatten();
     let disabled = i.off || l.paused;

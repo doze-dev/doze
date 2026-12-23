@@ -139,6 +139,8 @@ pub fn client_line(url: &str) -> Option<String> {
         Some(format!("psql {}", q(url)))
     } else if url.starts_with("redis://") || url.starts_with("rediss://") {
         Some(format!("redis-cli -u {url}"))
+    } else if url.starts_with("valkey://") {
+        Some(format!("valkey-cli -u {url}"))
     } else if url.starts_with("mongodb://") {
         Some(format!("mongosh {}", q(url)))
     } else if url.starts_with("mysql://") {

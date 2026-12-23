@@ -43,6 +43,7 @@ fn view(cfg: &Config, i: &Instance, names: &doze_names::Peek) -> InstanceView {
         domain: d.domain,
         address: d.address,
         open_url: d.open_url,
+        url: d.url,
         needs: i.deps.iter().map(|d| d.name.clone()).collect(),
         declared: true,
         paused: !i.enabled,

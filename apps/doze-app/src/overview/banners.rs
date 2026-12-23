@@ -301,7 +301,7 @@ pub(super) fn changed(
 ) -> Option<doze_desk::overview::ConfigChanged> {
     // The newest of doze.hcl, *.doze.hcl and *.auto.doze.vars (Go's config stamp), not doze.hcl alone.
     let mtime = crate::facts::stamp(std::path::Path::new(&st.dir))?.0;
-    doze_desk::overview::config_changed(mtime, st.loaded, now)
+    doze_desk::overview::config_changed(mtime, st.read_at(), now)
 }
 
 #[cfg(all(test, feature = "capture"))]

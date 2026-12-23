@@ -1,0 +1,385 @@
+//! `url` on a `container` and a `service`: how a client reaches the instance, as a template (`url =
+//! "postgres://shop:shop@$HOST:$PORT/shop"`). A module answers its own connection string; a container or a service has
+//! nobody to answer for it, so its block says it.
+//!
+//! [`VARIABLES`] are the names a `run` line reads, with the meaning a client has for them: `$HOST` is where the
+//! instance is reached (its `.doze` name with names on, 127.0.0.1 with names off) and `$PORT` the port doze holds for
+//! it. `$$` writes a dollar. Only what the block writes is template: a value put in with `${…}` that has a dollar in it
+//! is refused, as it would be read for variables (a password `a$PORT`); `urlencode(…)` writes such a value. The template is checked where the block is declared ([`check`]) and filled wherever an
+//! address is known ([`at`]): `container.<name>.url` for the blocks that read it, and the daemon's view of the instance.
+
+use crate::body::{Body, attrs_schema};
+use crate::error::{At, Result as LoadResult, diag_error, pos_err};
+use crate::load::{Loader, Probes, Runnable};
+use crate::model::{Ref, title};
+use doze_hcl::decode::Attr;
+use doze_hcl::eval::Context;
+use hcl_edit::expr::Expression;
+use hcl_edit::template::Element;
+
+/// The argument's name.
+pub const WORD: &str = "url";
+
+/// The variables a template may name.
+pub const VARIABLES: [&str; 2] = ["HOST", "PORT"];
+
+/// One piece of a template.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Part<'t> {
+    /// Text as written (`$$` is the text `$`).
+    Text(&'t str),
+    /// `$NAME`, without the dollar.
+    Variable(&'t str),
+}
+
+/// The pieces of `template`, in order. A dollar starts a variable when a letter or `_` follows it; `$$` is a dollar;
+/// any other dollar is text.
+fn parts(template: &str) -> Vec<Part<'_>> {
+    let mut out = Vec::new();
+    let mut rest = template;
+    while let Some(at) = rest.find('$') {
+        let (before, after) = rest.split_at(at);
+        if !before.is_empty() {
+            out.push(Part::Text(before));
+        }
+        let after = after.strip_prefix('$').unwrap_or(after);
+        let end = after
+            .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+            .unwrap_or(after.len());
+        let (name, tail) = after.split_at(end);
+        if name.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_') {
+            out.push(Part::Variable(name));
+            rest = tail;
+        } else {
+            out.push(Part::Text("$"));
+            rest = after.strip_prefix('$').unwrap_or(after);
+        }
+    }
+    if !rest.is_empty() {
+        out.push(Part::Text(rest));
+    }
+    out
+}
+
+/// Why a template is refused.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Refused {
+    /// Nothing written.
+    Empty,
+    /// No `scheme://` at its start.
+    NoScheme,
+    /// `$NAME`s that are not in [`VARIABLES`], without the dollar, each once.
+    Unknown(Vec<String>),
+    /// A value put in with `${…}` has a dollar in it.
+    Dollar,
+}
+
+/// `$HOST and $PORT`, for the messages.
+fn variables() -> String {
+    VARIABLES.map(|v| format!("${v}")).join(" and ")
+}
+
+impl Refused {
+    /// What is wrong, and what to write. `quote` is whether the unknown names may be said: a template that is
+    /// not written out in the block may hold a secret, and a `$` in a password reads as a name.
+    #[must_use]
+    pub fn words(&self, quote: bool) -> (String, String) {
+        let example = format!(
+            "write how a client reaches it, for example {WORD} = \"postgres://user:password@$HOST:$PORT/name\""
+        );
+        match self {
+            Refused::Empty => (format!("{WORD} must not be empty"), example),
+            Refused::NoScheme => (
+                format!(
+                    "{WORD} needs a scheme: it starts with what the client speaks, as in redis://"
+                ),
+                example,
+            ),
+            Refused::Dollar => (
+                format!(
+                    "{WORD} is given a value with a dollar in it, which {WORD} would read as a variable's"
+                ),
+                format!(
+                    "put a password in with urlencode(…), as in ${{urlencode(var.password)}}; write {} in the {WORD} itself",
+                    variables()
+                ),
+            ),
+            Refused::Unknown(names) => {
+                let which = if quote {
+                    names
+                        .iter()
+                        .map(|n| format!("${n}"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                } else {
+                    "a name after a dollar".to_owned()
+                };
+                (
+                    format!("{WORD} reads {which}, which {WORD} does not have"),
+                    format!(
+                        "the variables of {WORD} are {}; write $$ for a dollar that is not a variable's{}",
+                        variables(),
+                        if quote {
+                            ""
+                        } else {
+                            ", and urlencode(…) around a password"
+                        }
+                    ),
+                )
+            }
+        }
+    }
+}
+
+/// Whether `template` can be filled: something written, a scheme first, no variable but [`VARIABLES`].
+pub fn check(template: &str) -> Result<(), Refused> {
+    if template.trim().is_empty() {
+        return Err(Refused::Empty);
+    }
+    if scheme(template).is_none() {
+        return Err(Refused::NoScheme);
+    }
+    let mut unknown: Vec<String> = Vec::new();
+    for p in parts(template) {
+        if let Part::Variable(name) = p
+            && !VARIABLES.contains(&name)
+            && !unknown.iter().any(|u| u == name)
+        {
+            unknown.push(name.to_owned());
+        }
+    }
+    if unknown.is_empty() {
+        Ok(())
+    } else {
+        Err(Refused::Unknown(unknown))
+    }
+}
+
+/// Whether `template` says the instance is where doze has it: `$HOST` is in it. The port may be left to the scheme
+/// (`http://$HOST/`).
+#[must_use]
+pub fn names_the_host(template: &str) -> bool {
+    parts(template).contains(&Part::Variable("HOST"))
+}
+
+/// `template` for an instance reached at `host` and `port`. An IPv6 host is written in brackets, as a URL has it. A
+/// variable [`check`] would refuse is left as written.
+#[must_use]
+pub fn fill(template: &str, host: &str, port: &str) -> String {
+    let mut out = String::with_capacity(template.len() + host.len());
+    for p in parts(template) {
+        match p {
+            Part::Text(t) => out.push_str(t),
+            Part::Variable("HOST") if host.contains(':') => {
+                out.push('[');
+                out.push_str(host);
+                out.push(']');
+            }
+            Part::Variable("HOST") => out.push_str(host),
+            Part::Variable("PORT") => out.push_str(port),
+            Part::Variable(other) => {
+                out.push('$');
+                out.push_str(other);
+            }
+        }
+    }
+    out
+}
+
+/// [`fill`] for an instance reached at `address` (`db.shop.doze:5432`, `127.0.0.1:5432`, `[::1]:5432`); empty when
+/// the address has no host and port to give (a socket, nothing).
+#[must_use]
+pub fn at(template: &str, address: &str) -> String {
+    match crate::attrs::split_host_port(address) {
+        Some((host, port)) if !template.is_empty() && port.parse::<u16>().is_ok() => {
+            fill(template, &host, &port)
+        }
+        _ => String::new(),
+    }
+}
+
+/// What a URL speaks: the word before its first colon (`postgres`, `redis`, `jdbc`), in lower case. `None` when it
+/// does not start `scheme://` (`db.shop.doze:5432` is an address, not a URL).
+#[must_use]
+pub fn scheme(url: &str) -> Option<String> {
+    let (head, _) = url.split_once("://")?;
+    let ok = head.starts_with(|c: char| c.is_ascii_alphabetic())
+        && head
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '.' | '-' | ':'));
+    let first = head.split(':').next().filter(|s| !s.is_empty())?;
+    ok.then(|| first.to_ascii_lowercase())
+}
+
+/// Whether a URL is one a browser opens.
+#[must_use]
+pub fn is_web(url: &str) -> bool {
+    matches!(scheme(url).as_deref(), Some("http" | "https"))
+}
+
+/// Whether `a` writes text around a `${…}` whose value has a dollar in it. A `${…}` that is all of it is the
+/// template, written elsewhere.
+fn puts_in_a_dollar(a: &Attr<'_>, ctx: &Context<'_>) -> bool {
+    let template = match a.expr {
+        Expression::StringTemplate(t) => t,
+        Expression::HeredocTemplate(h) => &h.template,
+        _ => return false,
+    };
+    template.iter().nth(1).is_some()
+        && template.iter().any(|part| match part {
+            Element::Interpolation(i) => crate::eval::eval_expr(&i.expr, a.src, a.file, ctx)
+                .0
+                .as_str()
+                .is_some_and(|s| s.contains('$')),
+            _ => false,
+        })
+}
+
+impl<'a> Loader<'a, '_> {
+    /// A service's or a container's `url` template, read where its port is (its references need it before any block
+    /// is decoded); empty when the block has none. `port` is the block's: without one there is no address to fill in.
+    pub(crate) fn url_attr(
+        &mut self,
+        body: &Body<'a>,
+        run: &Runnable<'a>,
+        name: &str,
+        port: u16,
+    ) -> LoadResult<String> {
+        let (head, _, _) = body.partial_content(&attrs_schema(&[WORD]));
+        let Some(a) = head.attr(WORD) else {
+            return Ok(String::new());
+        };
+        let block = Ref {
+            kind: run.kind,
+            name: name.to_owned(),
+        };
+        self.secrets.note_url(block, a);
+        let what = title(run.kind, "", name);
+        let at = At::new(a.file, a.range);
+        let reads = crate::refs::variables(a.expr, a.src);
+        if reads.iter().any(|t| crate::kinds::is_kind(&t.root)) {
+            return Err(pos_err(
+                self.files,
+                &at,
+                format!("{what}: {WORD} cannot read another block"),
+                format!(
+                    "it is read before any block is; write its own address with {}",
+                    variables()
+                ),
+            ));
+        }
+        let (template, dollar) = self
+            .in_ctx(run.stamp.as_ref(), Probes::No, |ctx| {
+                crate::eval::decode_string(a, ctx).map(|t| (t, puts_in_a_dollar(a, ctx)))
+            })
+            .map_err(|ds| diag_error(self.files, ds))?;
+        let checked = if dollar {
+            Err(Refused::Dollar)
+        } else {
+            check(&template)
+        };
+        if let Err(r) = checked {
+            // Anything but text written out in the block may be a secret: a variable's value, a function's (`env(…)`).
+            let written = matches!(a.expr, Expression::String(_));
+            let (summary, detail) = r.words(written);
+            return Err(pos_err(
+                self.files,
+                &at,
+                format!("{what}: {summary}"),
+                detail,
+            ));
+        }
+        if port == 0 {
+            return Err(pos_err(
+                self.files,
+                &at,
+                format!("{what}: {WORD} needs a `port`: there is no address to reach it at"),
+                format!("give {what} a port = …, or take {WORD} out"),
+            ));
+        }
+        Ok(template)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_template_is_filled_with_where_the_instance_is_reached() {
+        let t = "postgres://shop:shop@$HOST:$PORT/shop";
+        assert_eq!(
+            at(t, "db.shop.doze:5432"),
+            "postgres://shop:shop@db.shop.doze:5432/shop"
+        );
+        assert_eq!(
+            at(t, "127.0.0.1:15432"),
+            "postgres://shop:shop@127.0.0.1:15432/shop"
+        );
+        assert_eq!(
+            at("redis://$HOST:$PORT", "[::1]:6379"),
+            "redis://[::1]:6379"
+        );
+        // A variable beside text that could be part of a name ends where the name does.
+        assert_eq!(fill("x://$HOST.local:$PORT/", "h", "1"), "x://h.local:1/");
+        // Nothing to fill in, or nowhere to be: no URL, never a half-filled one.
+        assert_eq!(at("", "db.shop.doze:5432"), "");
+        assert_eq!(at(t, ""), "");
+        assert_eq!(at(t, "unix:/tmp/a.sock"), "");
+    }
+
+    #[test]
+    fn a_dollar_that_is_no_variable_is_text() {
+        assert_eq!(fill("x://u:pa$$word@$HOST", "h", "1"), "x://u:pa$word@h");
+        assert_eq!(fill("x://u:5$@$HOST:$PORT", "h", "1"), "x://u:5$@h:1");
+        assert_eq!(fill("x://u:$1@$HOST", "h", "1"), "x://u:$1@h");
+        assert_eq!(check("x://u:pa$$word@$HOST:$PORT"), Ok(()));
+        // A filled value is never read again for variables.
+        assert_eq!(fill("x://$HOST", "$PORT", "1"), "x://$PORT");
+    }
+
+    #[test]
+    fn what_is_refused_and_what_it_says() {
+        assert_eq!(check(""), Err(Refused::Empty));
+        assert_eq!(check("  "), Err(Refused::Empty));
+        for bare in [
+            "$HOST:$PORT",
+            "db.shop.doze:5432",
+            "localhost",
+            "://x",
+            "5x://h",
+        ] {
+            assert_eq!(check(bare), Err(Refused::NoScheme), "{bare}");
+        }
+        assert_eq!(
+            check("redis://$HOSTNAME:$PORT/$DB/$DB"),
+            Err(Refused::Unknown(vec!["HOSTNAME".into(), "DB".into()]))
+        );
+        assert_eq!(
+            check("redis://$host:$PORT"),
+            Err(Refused::Unknown(vec!["host".into()]))
+        );
+        let (summary, detail) = Refused::Unknown(vec!["DATA".into()]).words(true);
+        assert_eq!(summary, "url reads $DATA, which url does not have");
+        assert!(detail.contains("$HOST and $PORT"), "{detail}");
+        let (summary, _) = Refused::Unknown(vec!["Secret".into()]).words(false);
+        assert!(!summary.contains("Secret"), "{summary}");
+        for ok in [
+            "postgres://$HOST:$PORT/db",
+            "jdbc:postgresql://$HOST:$PORT/db",
+            "amqp://h",
+        ] {
+            assert_eq!(check(ok), Ok(()), "{ok}");
+        }
+    }
+
+    #[test]
+    fn a_scheme_is_the_first_word_in_lower_case() {
+        assert_eq!(scheme("Postgres://h").as_deref(), Some("postgres"));
+        assert_eq!(scheme("jdbc:postgresql://h/db").as_deref(), Some("jdbc"));
+        assert_eq!(scheme("events.shop.doze:9092"), None);
+        assert_eq!(scheme(""), None);
+        assert!(is_web("http://h") && is_web("HTTPS://h"));
+        assert!(!is_web("postgres://h") && !is_web("h:80"));
+    }
+}
