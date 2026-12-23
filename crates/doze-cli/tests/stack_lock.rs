@@ -18,6 +18,7 @@ mod setup;
 use doze_cli::Terminals;
 use doze_daemon::ctl::{RunDir, StackLock};
 use doze_projects::StackKey;
+use std::io::Write as _;
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::time::{Duration, Instant};
 
@@ -138,7 +139,15 @@ fn down_waits_briefly_for_the_pid_file_of_a_daemon_that_just_started() {
         .spawn()
         .unwrap();
     let pid = child.id();
-    let reaper = std::thread::spawn(move || child.wait().unwrap()); // a zombie would still look alive
+    // A daemon holds its lock, naming itself, from before its socket answers until it exits.
+    let mut lock = std::fs::File::create(key.run_dir().join("doze.daemon.lock")).unwrap();
+    lock.try_lock().unwrap();
+    writeln!(lock, "{pid}").unwrap();
+    let reaper = std::thread::spawn(move || {
+        let status = child.wait().unwrap(); // a zombie would still look alive
+        drop(lock);
+        status
+    });
     let pid_file = key.pid_file();
     let writer = std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(400));

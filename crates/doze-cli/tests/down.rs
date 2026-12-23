@@ -24,8 +24,24 @@ fn stack(sb: &fixture::Sandbox) -> doze_projects::StackKey {
     key
 }
 
-/// A `sleep` (in a group of its own when `leader`), its pid in the pid file, reaped as it ends (as init reaps the
-/// detached daemon: a zombie would still answer kill(pid, 0)).
+/// The stack's daemon lock, held and naming `pid` as its holder: what a daemon does for its whole life, and how
+/// `down` knows the pid file's process for the daemon.
+fn daemon_lock(key: &doze_projects::StackKey, pid: u32) -> std::fs::File {
+    use std::io::Write as _;
+    let mut lock = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(true)
+        .write(true)
+        .open(key.run_dir().join("doze.daemon.lock"))
+        .unwrap();
+    lock.try_lock().unwrap();
+    writeln!(lock, "{pid}").unwrap();
+    lock
+}
+
+/// A `sleep`, its pid in the pid file, reaped as it ends (as init reaps the detached daemon: a zombie would still
+/// answer kill(pid, 0)). A `leader` stands in for a daemon: in a group of its own, and named in the daemon lock,
+/// which is let go as it ends. Without it the pid file is a stale one, with no daemon behind it.
 fn stand_in(key: &doze_projects::StackKey, leader: bool) -> (u32, JoinHandle<ExitStatus>) {
     let mut cmd = Command::new("sleep");
     cmd.arg("30");
@@ -35,7 +51,13 @@ fn stand_in(key: &doze_projects::StackKey, leader: bool) -> (u32, JoinHandle<Exi
     let mut child: Child = cmd.spawn().unwrap();
     let pid = child.id();
     std::fs::write(key.pid_file(), format!("{pid}\n")).unwrap();
-    (pid, std::thread::spawn(move || child.wait().unwrap()))
+    let lock = leader.then(|| daemon_lock(key, pid));
+    let reaper = std::thread::spawn(move || {
+        let status = child.wait().unwrap();
+        drop(lock);
+        status
+    });
+    (pid, reaper)
 }
 
 fn run(sb: &fixture::Sandbox, args: &[&str]) -> fixture::Ran {
@@ -150,6 +172,7 @@ fn a_daemon_that_does_not_stop_is_named_with_its_pid_after_twenty_seconds() {
         .unwrap();
     let pid = child.id();
     std::fs::write(key.pid_file(), format!("{pid}\n")).unwrap();
+    let _lock = daemon_lock(&key, pid);
     let started = std::time::Instant::now();
     let ran = run(&sb, &["--json", "down"]);
     let waited = started.elapsed();
