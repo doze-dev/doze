@@ -395,13 +395,25 @@ pub(crate) fn daemon_lock(run: &RunDir) -> Result<std::fs::File, String> {
         .open(run.path().join("doze.daemon.lock"))
         .map_err(|e| e.to_string())?;
     match held.try_lock() {
-        Ok(()) => Ok(held),
+        Ok(()) => {
+            // Whatever an earlier holder wrote of itself is no longer so.
+            let _ = held.set_len(0);
+            Ok(held)
+        }
         Err(std::fs::TryLockError::WouldBlock) => Err(format!(
             "another doze daemon is starting for {}",
             run.path().display()
         )),
         Err(std::fs::TryLockError::Error(e)) => Err(e.to_string()),
     }
+}
+
+fn name_holder(mut held: &std::fs::File) -> std::io::Result<()> {
+    use std::io::{Seek as _, Write as _};
+    held.set_len(0)?;
+    held.rewind()?;
+    writeln!(held, "{}", std::process::id())?;
+    held.flush()
 }
 
 /// The stack's run folder, made, when no daemon serves it yet: the data folder comes from doze.hcl read without its
@@ -417,6 +429,9 @@ pub fn no_daemon_yet(config: &Path, version: &str) -> Result<(RunDir, std::fs::F
     refuse_if_running(&run)?;
     // Held for this daemon's life (the OS drops it with the process): two started at once cannot both get here.
     let held = daemon_lock(&run)?;
+    // The holder says who it is, in the lock itself: whoever finds the lock held reads there which process is the
+    // daemon, and needs no clock to tell it from another process that was given the pid file's number.
+    name_holder(&held).map_err(|e| format!("writing the daemon lock: {e}"))?;
     // This daemon's alone now: what it starts with is recorded for `doze sync` (a failure only loses that).
     if let Err(e) = ctl::write_blocks(&run, &shape) {
         crate::say::say(format_args!(

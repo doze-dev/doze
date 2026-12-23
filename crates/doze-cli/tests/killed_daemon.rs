@@ -200,3 +200,41 @@ fn down_touches_nothing_while_a_daemon_holds_the_lock() {
     assert!(gone_within(old, Duration::from_secs(1)));
     assert!(!key.pid_file().exists());
 }
+
+/// A step of the clock after a daemon started (a VM whose host slept, the first time sync after a boot) makes the
+/// daemon seem to have started long after its pid file was written. `down` still knows it: the daemon holds the
+/// stack's lock and its pid is written there.
+#[test]
+fn down_knows_its_daemon_whatever_the_clocks_say() {
+    if !Path::new("/bin/sh").exists() || !setup::sockets() {
+        return;
+    }
+    let (sb, mut host, _) = setup::prepare(&["project bare".to_owned()]);
+    host.daemon_exe = Some(std::path::PathBuf::from(env!("CARGO_BIN_EXE_doze")));
+    stack(&sb);
+    let key = doze_projects::StackKey::for_config(&sb.home(), &sb.project().join("doze.hcl"));
+    let up = fixture::run(&sb, &host, Terminals::default(), false, &["up"]);
+    let daemon = doze_projects::daemon_pid(&key).map(|p| p.pid).unwrap();
+    let _reap = Reap(vec![daemon]);
+    assert_eq!(up.code, 0, "{}\n{}", up.stdout, up.stderr);
+    assert_eq!(
+        doze_daemon::lock_holder(key.dir()),
+        doze_daemon::LockHolder::Pid(daemon)
+    );
+    // As the pid file looks once the clock has been stepped forward an hour.
+    let earlier = std::time::SystemTime::now() - Duration::from_secs(3600);
+    let file = std::fs::File::options()
+        .write(true)
+        .open(key.pid_file())
+        .unwrap();
+    file.set_modified(earlier).unwrap();
+    drop(file);
+
+    let down = fixture::run(&sb, &host, Terminals::default(), false, &["down"]);
+    assert_eq!(down.code, 0, "{}\n{}", down.stdout, down.stderr);
+    assert!(gone_within(daemon, Duration::from_secs(10)));
+    assert_eq!(
+        doze_daemon::lock_holder(key.dir()),
+        doze_daemon::LockHolder::Nobody
+    );
+}

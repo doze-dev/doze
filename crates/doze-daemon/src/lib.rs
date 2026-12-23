@@ -75,21 +75,37 @@ pub fn stop_leftovers(
     Ok((!swept.is_empty()).then(|| entry::leftovers_said(&swept)))
 }
 
-/// Whether a daemon holds the lock of the stack whose data folder is `data_dir` now (`doze.daemon.lock`, held from
-/// a daemon's first moments to its last): the proof that one is running or starting. `None` when the lock could not
-/// be looked at.
+/// Who holds the daemon lock of the stack whose data folder is `data_dir` (`doze.daemon.lock`, held from a
+/// daemon's first moments to its last).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LockHolder {
+    /// Nobody: no daemon runs or is starting, whatever a pid file says.
+    Nobody,
+    /// The process with this pid, as it wrote in the lock when it took it.
+    Pid(u32),
+    /// Somebody who did not say (a daemon of an older doze, or one in its first moment).
+    Unnamed,
+    /// The lock could not be looked at.
+    Unknown,
+}
+
+/// Who holds the daemon lock now.
 #[must_use]
-pub fn lock_held(data_dir: &Path) -> Option<bool> {
+pub fn lock_holder(data_dir: &Path) -> LockHolder {
     let file = ctl::RunDir::of(data_dir).path().join("doze.daemon.lock");
-    let lock = match std::fs::OpenOptions::new().read(true).open(file) {
+    let lock = match std::fs::OpenOptions::new().read(true).open(&file) {
         Ok(lock) => lock,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Some(false),
-        Err(_) => return None,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return LockHolder::Nobody,
+        Err(_) => return LockHolder::Unknown,
     };
     match lock.try_lock() {
-        Ok(()) => Some(false),
-        Err(std::fs::TryLockError::WouldBlock) => Some(true),
-        Err(std::fs::TryLockError::Error(_)) => None,
+        Ok(()) => LockHolder::Nobody,
+        Err(std::fs::TryLockError::Error(_)) => LockHolder::Unknown,
+        Err(std::fs::TryLockError::WouldBlock) => std::fs::read_to_string(&file)
+            .ok()
+            .and_then(|said| said.trim().parse::<u32>().ok())
+            .filter(|pid| *pid != 0)
+            .map_or(LockHolder::Unnamed, LockHolder::Pid),
     }
 }
 

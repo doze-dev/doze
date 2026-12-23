@@ -146,14 +146,23 @@ fn decide(stack: &Stack) -> Result<Found, Diagnostic> {
     Ok(Found::Gone(leftovers(&stack.key)))
 }
 
-/// The pid file's pid, if it is still the daemon that wrote it. A daemon holds the stack's lock for its whole life,
-/// so a lock nobody holds proves that no daemon runs, whatever has that pid now: nothing is then signalled. With
-/// the lock held, the pid must also have started before its file was written and lead its own group.
+/// The pid file's pid, if it is the daemon. A daemon holds the stack's lock for its whole life and writes its pid in
+/// it: the pid file's process is the daemon when it is the lock's holder, and no clock is asked. A lock nobody holds
+/// proves that no daemon runs, whatever has that pid now, and nothing is then signalled. A holder that did not say
+/// who it is (a daemon of an older doze) is known as before: alive, started before its pid file was written, and
+/// leading its own group.
 pub(crate) fn identify(key: &StackKey) -> Option<u32> {
-    if doze_daemon::lock_held(key.dir()) != Some(true) {
+    let holder = doze_daemon::lock_holder(key.dir());
+    if !matches!(
+        holder,
+        doze_daemon::LockHolder::Pid(_) | doze_daemon::LockHolder::Unnamed
+    ) {
         return None;
     }
     let pid = doze_projects::daemon_pid(key).filter(|p| p.alive)?.pid;
+    if let doze_daemon::LockHolder::Pid(holder) = holder {
+        return (holder == pid && doze_os::process::leads_own_group(pid)).then_some(pid);
+    }
     let written = std::fs::metadata(key.pid_file())
         .and_then(|m| m.modified())
         .ok()?;
