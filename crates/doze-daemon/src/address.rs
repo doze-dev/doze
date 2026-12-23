@@ -30,8 +30,9 @@ impl crate::Daemon {
     }
 }
 
-/// What Open opens for an instance: an https domain; a module's own URL when it is http; an app's main listener when it
-/// speaks http (a TCP one has no web URL), through the front door when it routes the name. A task opens nothing.
+/// What Open opens for an instance: an https domain; a module's own URL when it is http, and so a block's own `url`;
+/// an app's main listener when it speaks http (a TCP one has no web URL), through the front door when it routes the
+/// name. A task opens nothing.
 pub(crate) fn open_of(
     kind: doze_config::Kind,
     l: &crate::Labels,
@@ -39,11 +40,12 @@ pub(crate) fn open_of(
 ) -> Open {
     use doze_config::Kind;
     let web = |u: &str| u.starts_with("http://") || u.starts_with("https://");
+    let own = kind == Kind::Module || l.own_url;
     match main.filter(|m| !m.url.is_empty()) {
         _ if kind == Kind::Task => Open::Nothing,
         _ if !l.https.is_empty() => Open::At(l.https.clone()),
-        _ if kind == Kind::Module && web(&l.url) => Open::At(l.url.clone()),
-        _ if kind == Kind::Module => Open::Nothing,
+        _ if own && web(&l.url) => Open::At(l.url.clone()),
+        _ if own => Open::Nothing,
         Some(m) if !m.hosts.is_empty() && !l.domain.is_empty() => Open::Name,
         Some(_) => Open::Address,
         None => Open::Nothing,
@@ -87,6 +89,8 @@ pub struct Declared {
     pub address: String,
     /// What Open will open once it is up (`open_url`'s rule, with the registry as it is now).
     pub open_url: String,
+    /// A container's or a service's own `url` at that address (`doze_config::url`); empty for a block without one.
+    pub url: String,
 }
 
 /// [`Declared`] for `i` of `cfg`, the names registry as `names` read it.
@@ -105,6 +109,11 @@ pub fn declared(
         String::new()
     };
     let address = doze_control::address::address(&domain, &addr);
+    let url = if i.enabled {
+        doze_config::url::at(&i.url, &address)
+    } else {
+        String::new()
+    };
     let open = if i.kind() == doze_config::Kind::Task {
         Open::Nothing
     } else if let Some(first) = i.domains.first().filter(|_| on) {
@@ -112,6 +121,10 @@ pub fn declared(
             "https://{}",
             doze_names::domains::route_domain(first)
         ))
+    } else if doze_config::url::is_web(&url) {
+        Open::At(url.clone())
+    } else if !url.is_empty() {
+        Open::Nothing
     } else if by_name {
         Open::Name
     } else if crate::entry::serves_http(i) && i.enabled {
@@ -128,15 +141,17 @@ pub fn declared(
         domain,
         address,
         open_url,
+        url,
     }
 }
 
 /// The `url` a view says for an instance whose own URL the labels hold as `url`: an app's is what Open opens (the
 /// registry's, so never port-less while something other than doze holds :80), and a TCP app has none (it is no web
-/// thing; the plan's `http://name:port` for it was a guess). A module's is its module's connection URL.
-pub(crate) fn url(kind: &str, open: &Open, url: String, open_url: &str) -> String {
+/// thing; the plan's `http://name:port` for it was a guess). One that is the instance's `own` to say is said as it
+/// is: a module's connection URL, the `url` a container's or a service's block writes.
+pub(crate) fn url(own: bool, open: &Open, url: String, open_url: &str) -> String {
     match open {
-        _ if kind == "module" => url,
+        _ if own => url,
         Open::Name | Open::Address => open_url.to_owned(),
         Open::Nothing => String::new(),
         Open::At(_) => url,
@@ -173,6 +188,51 @@ mod tests {
 
     const ROUTED: &str = r#"{"api.shop.doze":{"pid":PID,"target":"127.0.0.4:8080"}}"#;
     const FRONTED: &str = r#"{"api.shop.doze":{"pid":PID,"target":"127.0.0.4:8080"},"_ingress":{"pid":PID,"target":"0.0.0.0:80"}}"#;
+
+    /// A URL that is the instance's own to say is said as it is, whatever Open opens; any other is what Open opens.
+    #[test]
+    fn an_own_url_is_said_as_written_and_any_other_is_what_open_opens() {
+        let pg = "postgres://shop:shop@db.shop.doze:5432/shop".to_owned();
+        assert_eq!(super::url(true, &Open::Nothing, pg.clone(), ""), pg);
+        assert_eq!(super::url(false, &Open::Nothing, pg.clone(), ""), "");
+        let open = "http://api.shop.doze";
+        assert_eq!(super::url(false, &Open::Name, pg.clone(), open), open);
+        assert_eq!(super::url(false, &Open::Address, pg.clone(), open), open);
+        assert_eq!(
+            super::url(false, &Open::At(pg.clone()), pg.clone(), open),
+            pg
+        );
+    }
+
+    /// A block's own `url` opens only when it is a web one, as a module's does; a database's opens nothing.
+    #[test]
+    fn open_follows_an_own_url_as_it_follows_a_modules() {
+        use doze_config::Kind;
+        let main = doze_module_proto::msg::instance::Granted {
+            addr: "db.shop.doze:5432".into(),
+            url: "http://db.shop.doze:5432".into(),
+            hosts: vec!["db.shop.doze".into()],
+            backend: doze_module_proto::msg::instance::Address::Tcp("127.0.0.1:41999".into()),
+        };
+        let labels = |url: &str, own_url: bool| crate::Labels {
+            url: url.into(),
+            own_url,
+            domain: "db.shop.doze".into(),
+            ..crate::Labels::default()
+        };
+        for kind in [Kind::Container, Kind::Service] {
+            let l = labels("postgres://db.shop.doze:5432", true);
+            assert_eq!(super::open_of(kind, &l, Some(&main)), Open::Nothing);
+            let l = labels("http://db.shop.doze:5432/ui", true);
+            assert_eq!(
+                super::open_of(kind, &l, Some(&main)),
+                Open::At("http://db.shop.doze:5432/ui".into())
+            );
+            // Without one: as before, the front door's name.
+            let l = labels("http://db.shop.doze:5432", false);
+            assert_eq!(super::open_of(kind, &l, Some(&main)), Open::Name);
+        }
+    }
 
     /// Every kind of Open, with the front door held by doze, by something else (no holder), and names off.
     #[test]
@@ -245,6 +305,27 @@ container "site" {
 task "seed" {
   run = "./seed"
 }
+container "db" {
+  image = "ghcr.io/acme/store:1"
+  port  = 5433
+  url   = "postgres://shop:shop@$HOST:$PORT/shop"
+}
+container "admin" {
+  image = "ghcr.io/acme/admin:1"
+  port  = 8082
+  url   = "http://$HOST:$PORT/ui"
+}
+service "cache" {
+  run  = "./cache --port $PORT"
+  port = 6379
+  url  = "redis://$HOST:$PORT/0"
+}
+container "gone" {
+  image   = "ghcr.io/acme/store:1"
+  port    = 5434
+  url     = "postgres://$HOST:$PORT"
+  enabled = false
+}
 "#;
 
     /// Every kind of block a stopped stack has, with the front door held and not: the address and the URL it will
@@ -289,7 +370,38 @@ task "seed" {
                 "http://site.shop.doze:8081",
             ),
             ("seed", "", "", ""),
+            // A block that writes a `url` has said what its port speaks: nothing a browser opens unless it is http,
+            // and then the URL as written, not the front door's.
+            ("db", "db.shop.doze:5433", "", ""),
+            (
+                "admin",
+                "admin.shop.doze:8082",
+                "http://admin.shop.doze:8082/ui",
+                "http://admin.shop.doze:8082/ui",
+            ),
+            ("cache", "cache.shop.doze:6379", "", ""),
+            ("gone", "gone.shop.doze:5434", "", ""),
         ];
+        let urls = [
+            ("db", "postgres://shop:shop@db.shop.doze:5433/shop"),
+            ("admin", "http://admin.shop.doze:8082/ui"),
+            ("cache", "redis://cache.shop.doze:6379/0"),
+            // Out of the run: no URL, as a running daemon says none for it.
+            ("gone", ""),
+            // No `url` written: none said here, as before the argument existed.
+            ("pg", ""),
+            ("site", ""),
+            ("api", ""),
+        ];
+        for (name, url) in urls {
+            let d = super::declared(&cfg, cfg.instance(name).unwrap(), &held);
+            assert_eq!(d.url, url, "{name}");
+        }
+        // What the url says decides how the port is fronted: a TCP listener for a database, whatever its image.
+        assert!(!crate::entry::serves_http(cfg.instance("db").unwrap()));
+        assert!(!crate::entry::serves_http(cfg.instance("cache").unwrap()));
+        assert!(crate::entry::serves_http(cfg.instance("admin").unwrap()));
+        assert!(crate::entry::serves_http(cfg.instance("site").unwrap()));
         for (name, address, open_held, open_free) in rows {
             let i = cfg.instance(name).unwrap();
             let d = super::declared(&cfg, i, &held);

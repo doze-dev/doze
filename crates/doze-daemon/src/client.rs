@@ -60,15 +60,67 @@ pub(crate) fn render(t: &ClientTemplate, endpoint: &str) -> ClientView {
     }
 }
 
-/// The password in a URL's user part (`scheme://user:pw@host`), as written; empty when there is none.
+/// The password in a URL's user part (`scheme://user:pw@host`), decoded: a client's variable takes the password
+/// itself, where the URL has to escape an `@` or a `/` in it. Empty when there is none.
 pub(crate) fn password(url: &str) -> String {
-    let rest = url.split_once("://").map_or(url, |(_, r)| r);
-    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
-    authority
+    authority(url)
         .rsplit_once('@')
         .and_then(|(user, _)| user.split_once(':'))
-        .map(|(_, pw)| pw.to_string())
+        .map(|(_, pw)| decoded(pw))
         .unwrap_or_default()
+}
+
+/// The user in a URL's user part (`scheme://user:pw@host`, `scheme://user@host`), decoded; empty when there is none.
+pub(crate) fn user(url: &str) -> String {
+    authority(url)
+        .rsplit_once('@')
+        .map(|(user, _)| user.split_once(':').map_or(user, |(u, _)| u))
+        .map(decoded)
+        .unwrap_or_default()
+}
+
+/// What a URL's path names (`scheme://host/shop?x=1` → `shop`), decoded; empty when it has no path.
+pub(crate) fn database(url: &str) -> String {
+    let rest = url.split_once("://").map_or(url, |(_, r)| r);
+    let path = rest.split(['?', '#']).next().unwrap_or_default();
+    path.split_once('/')
+        .map(|(_, p)| decoded(p.trim_end_matches('/')))
+        .unwrap_or_default()
+}
+
+/// `s` with each `%41` as the byte it stands for; a `%` that starts none is text, and so is all of `s` when the bytes
+/// are not UTF-8.
+fn decoded(s: &str) -> String {
+    let mut out = Vec::with_capacity(s.len());
+    let mut rest = s.as_bytes();
+    while let Some((first, tail)) = rest.split_first() {
+        let byte = match tail {
+            [hi, lo, ..] if *first == b'%' => hex_pair(*hi, *lo),
+            _ => None,
+        };
+        out.push(byte.unwrap_or(*first));
+        rest = if byte.is_some() {
+            tail.get(2..).unwrap_or_default()
+        } else {
+            tail
+        };
+    }
+    String::from_utf8(out).unwrap_or_else(|_| s.to_owned())
+}
+
+fn hex_pair(hi: u8, lo: u8) -> Option<u8> {
+    let digit = |b: u8| {
+        char::from(b)
+            .to_digit(16)
+            .and_then(|d| u8::try_from(d).ok())
+    };
+    Some(digit(hi)? * 16 + digit(lo)?)
+}
+
+/// `user:pw@host:port` of a URL.
+fn authority(url: &str) -> &str {
+    let rest = url.split_once("://").map_or(url, |(_, r)| r);
+    rest.split(['/', '?', '#']).next().unwrap_or_default()
 }
 
 /// Sets each client's `path` to the program in its engine's build, when a start resolved one and the program is there.
@@ -144,6 +196,24 @@ mod tests {
         assert_eq!(v.env["AWS_DEFAULT_REGION"], "eu-west-2");
         assert_eq!(password("postgres://app:pw@h:5432/db?x=a@b"), "pw");
         assert_eq!(password("postgres://h:5432/db"), "");
+        // Escaped in the URL, itself in the client's variable; what is no escape is text.
+        assert_eq!(password("redis://:a%40b%2Fc@h:1/0"), "a@b/c");
+        assert_eq!(password("redis://:50%@h:1/0"), "50%");
+        assert_eq!(password("redis://:%zz%ff@h:1/0"), "%zz%ff");
+        for (url, u, db) in [
+            ("postgres://app:pw@h:5432/db?x=a@b", "app", "db"),
+            ("postgres://app@h/db/", "app", "db"),
+            ("redis://:pw@h:6379/0", "", "0"),
+            ("redis://h:6379", "", ""),
+            ("mongodb://h:27017/?tls=false", "", ""),
+            ("postgres://a%40corp:pw@h/my%20db", "a@corp", "my db"),
+        ] {
+            assert_eq!(
+                (user(url).as_str(), database(url).as_str()),
+                (u, db),
+                "{url}"
+            );
+        }
     }
 
     /// The labels are made from the config (`port = 6379`: 127.0.0.1:6379), and binding then sets the endpoint to the
