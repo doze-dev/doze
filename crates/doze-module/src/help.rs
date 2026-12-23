@@ -177,8 +177,17 @@ pub fn prepare_backend(instance: &Instance, fallback: &str) -> Result<Address> {
 #[cfg(unix)]
 fn refuse_answering(socket: &std::path::Path, name: &str) -> Result<()> {
     let who = match doze_os::net::unix_listener(socket) {
-        doze_os::net::Listener::Nobody => return Ok(()),
-        doze_os::net::Listener::Somebody(who) => who,
+        Ok(doze_os::net::Listener::Nobody) => return Ok(()),
+        Ok(doze_os::net::Listener::Somebody(who)) => who,
+        Err(e) => {
+            return Err(Error::new(
+                ErrorKind::Invalid,
+                format!(
+                    "instance {name:?} cannot have its socket there: {e}. A shorter data folder for the stack \
+                     gives it a shorter path"
+                ),
+            ));
+        }
     };
     let (who, stop) = match who {
         Some(pid) => (

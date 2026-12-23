@@ -166,8 +166,9 @@ mod imp {
         }
     }
 
-    /// Holds the process open, reads its environment, signals through the hold. A kernel without pidfds (before
-    /// 5.3) reads and then signals by number.
+    /// Holds the process open, reads its environment, signals through the hold. Only a kernel without pidfds
+    /// (before 5.3: `ENOSYS`), or one where a sandbox forbids the call (`EPERM`), reads and then signals by number.
+    /// Any other failure to hold the process means nothing is signalled.
     #[cfg(target_os = "linux")]
     pub(super) fn signal_carrier(
         pid: u32,
@@ -181,7 +182,8 @@ mod imp {
         let held = match pidfd_open(p, PidfdFlags::empty()) {
             Ok(fd) => Some(fd),
             Err(Errno::SRCH) => return Ok(false),
-            Err(_) => None,
+            Err(Errno::NOSYS | Errno::PERM) => None,
+            Err(e) => return Err(e.into()),
         };
         if carries(pid, entry) != Some(true) {
             return Ok(false);

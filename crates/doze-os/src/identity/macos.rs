@@ -11,20 +11,32 @@ const MOST_MEMBERS: usize = 16 * 1024;
 /// What the kernel keeps for `pid` (`proc_pidinfo` with `PROC_PIDTBSDINFO`). `None` once it has exited, reaped or
 /// not.
 fn info(pid: u32) -> Option<libc::proc_bsdinfo> {
-    let p = c_int::try_from(pid).ok()?;
-    let size = c_int::try_from(std::mem::size_of::<libc::proc_bsdinfo>()).ok()?;
+    asked(pid).ok()
+}
+
+/// The same, with the system's error number when it says nothing (0 when the question could not be put).
+fn asked(pid: u32) -> Result<libc::proc_bsdinfo, i32> {
+    let p = c_int::try_from(pid).map_err(|_| 0)?;
+    let size = c_int::try_from(std::mem::size_of::<libc::proc_bsdinfo>()).map_err(|_| 0)?;
     // SAFETY: proc_bsdinfo is plain integers and byte arrays, for which all-zero bytes are a value.
     let mut bi: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
     // SAFETY: `bi` is a live proc_bsdinfo of `size` bytes, and the call writes no more than that.
     let got =
         unsafe { libc::proc_pidinfo(p, libc::PROC_PIDTBSDINFO, 0, (&raw mut bi).cast(), size) };
-    (got == size).then_some(bi)
+    if got == size {
+        return Ok(bi);
+    }
+    Err(std::io::Error::last_os_error().raw_os_error().unwrap_or(0))
 }
 
 /// Whether `pid`, which a signal probe or a group's list says is there, has exited and only waits to be reaped:
-/// the kernel then has nothing to say of it, or says so.
+/// the kernel then says so, or says there is no such process. Any other failure of the look is not knowing, and
+/// not knowing is not gone.
 pub(crate) fn zombie(pid: u32) -> bool {
-    info(pid).is_none_or(|bi| bi.pbi_status == libc::SZOMB)
+    match asked(pid) {
+        Ok(bi) => bi.pbi_status == libc::SZOMB,
+        Err(errno) => errno == libc::ESRCH,
+    }
 }
 
 /// The start the kernel recorded at the spawn, to the microsecond: no clock step moves it.

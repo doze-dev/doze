@@ -110,29 +110,37 @@ pub enum Listener {
 /// Whether something listens at the Unix socket `path`. It never waits: the connection is tried without blocking,
 /// and a listener whose queue is full (which would hold a connection waiting) counts as somebody. Only the
 /// system's own "nothing there" or "refused" is nobody; a look that fails any other way (no descriptor left, a
-/// path that cannot be looked at) is somebody unknown. The pid is read only inside a runtime.
+/// path that cannot be looked at) is somebody unknown. The pid is read only inside a runtime. The socket it looks
+/// through is closed in any program this process starts meanwhile.
+///
+/// # Errors
+/// `path` cannot be a Unix socket's address at all (it is longer than the system's limit, or holds a NUL): nothing
+/// listens there by that path, and nothing can be bound there either.
 #[cfg(unix)]
-pub fn unix_listener(path: &std::path::Path) -> Listener {
-    use rustix::io::Errno;
+pub fn unix_listener(path: &std::path::Path) -> std::io::Result<Listener> {
+    use rustix::io::{Errno, FdFlags, fcntl_setfd, ioctl_fionbio};
     use rustix::net::{AddressFamily, SocketAddrUnix, SocketType, connect, socket};
-    if matches!(std::fs::symlink_metadata(path), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
-    {
-        return Listener::Nobody;
-    }
-    let Ok(addr) = SocketAddrUnix::new(path) else {
-        return Listener::Somebody(None);
-    };
+    let addr = SocketAddrUnix::new(path).map_err(|e| {
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!(
+                "{} cannot be a Unix socket's path ({e}): it is {} bytes, and the system takes about 100",
+                path.display(),
+                path.as_os_str().len()
+            ),
+        )
+    })?;
     let Ok(fd) = socket(AddressFamily::UNIX, SocketType::STREAM, None) else {
-        return Listener::Somebody(None);
+        return Ok(Listener::Somebody(None));
     };
-    if rustix::io::ioctl_fionbio(&fd, true).is_err() {
-        return Listener::Somebody(None);
+    if fcntl_setfd(&fd, FdFlags::CLOEXEC).is_err() || ioctl_fionbio(&fd, true).is_err() {
+        return Ok(Listener::Somebody(None));
     }
-    match connect(&fd, &addr) {
+    Ok(match connect(&fd, &addr) {
         Ok(()) => Listener::Somebody(listener_pid(fd)),
         Err(Errno::CONNREFUSED | Errno::NOENT | Errno::NOTSOCK) => Listener::Nobody,
         Err(_) => Listener::Somebody(None),
-    }
+    })
 }
 
 /// The pid of the process listening at the other end of the connected socket `fd`.
@@ -156,7 +164,7 @@ mod listener_tests {
         let _ = std::fs::remove_dir_all(&dir);
         assert!(std::fs::create_dir_all(&dir).is_ok());
         let path = dir.join("s.sock");
-        assert_eq!(unix_listener(&path), Listener::Nobody);
+        assert_eq!(unix_listener(&path).ok(), Some(Listener::Nobody));
         // A queue of one: the standard library asks for the system's longest, which is more connections than
         // a process may hold open.
         let listening = rustix::net::socket(
@@ -191,22 +199,33 @@ mod listener_tests {
         }
         assert!(filled, "the queue never filled");
         let looked = std::time::Instant::now();
-        let found = unix_listener(&path);
+        let found = unix_listener(&path).ok();
         assert!(looked.elapsed() < std::time::Duration::from_millis(500));
         // A full queue holds a connection waiting on Linux, which is somebody; macOS refuses it.
         if cfg!(target_os = "linux") {
-            assert_eq!(found, Listener::Somebody(None));
+            assert_eq!(found, Some(Listener::Somebody(None)));
         }
         drop(held);
         drop(listening);
         let again = std::os::unix::net::UnixListener::bind(dir.join("t.sock"));
         assert!(again.is_ok());
         assert_eq!(
-            unix_listener(&dir.join("t.sock")),
-            Listener::Somebody(Some(std::process::id()))
+            unix_listener(&dir.join("t.sock")).ok(),
+            Some(Listener::Somebody(Some(std::process::id())))
         );
         drop(again);
-        assert_eq!(unix_listener(&dir.join("t.sock")), Listener::Nobody);
+        assert_eq!(
+            unix_listener(&dir.join("t.sock")).ok(),
+            Some(Listener::Nobody)
+        );
+        // A path no socket can have is an error of its own, never "somebody" and never "nobody".
+        let long = dir.join("x".repeat(200)).join("s.sock");
+        let said = unix_listener(&long).err().map(|e| e.to_string());
+        assert!(
+            said.as_deref()
+                .is_some_and(|s| s.contains("cannot be a Unix socket's path")),
+            "{said:?}"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
