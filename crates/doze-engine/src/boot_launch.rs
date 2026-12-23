@@ -30,6 +30,10 @@ pub(super) async fn launch(
     ctx: &PlanCtx,
 ) -> Result<(Planned, RunLog, crate::pidfile::Pids, crate::exec::Unit), Error> {
     let mut lost = 0;
+    let owner = match &svc.kind {
+        Kind::Planned(p) => p.readiness(),
+        _ => None,
+    };
     loop {
         let (planned, log) = prepare(e, svc, ctx).await?;
         let pids = e.pids(&svc.name);
@@ -45,6 +49,7 @@ pub(super) async fn launch(
             planned.ready_within,
             Some(&pids),
             granted,
+            owner,
         );
         match started.await {
             Ok(u) => return Ok((planned, log, pids, u)),

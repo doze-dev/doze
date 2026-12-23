@@ -156,8 +156,8 @@ pub struct InstanceView {
     /// running. Not a state: `state` is unchanged by it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub checks: Vec<super::blocks::CheckView>,
-    /// Rust daemon, additive: a container block's phase in the containers engine, as the daemon follows it (`awake`,
-    /// `asleep`, `stopped`, `gone`, `unknown`); `state` is said from it. Empty for anything else, and from a daemon
+    /// Rust daemon, additive: a container block's phase in the containers engine, as the daemon follows it (`starting`,
+    /// `awake`, `not-ready`, `asleep`, `stopped`, `gone`, `unknown`); `state` is said from it. Empty for anything else, and from a daemon
     /// that does not follow the engine (one from before doze did): what the app and the CLI tell that daemon by.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub container: String,

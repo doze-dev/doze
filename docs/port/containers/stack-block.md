@@ -14,7 +14,7 @@ container "search" {
   sleep   = "5m"                           # or "never"; unset: the stack's idle time (a port) / stays on (no port)
   env     = { MEILI_ENV = "development", DATABASE_URL = module.db.url }
   command = ["meilisearch", "--no-analytics"]   # optional: replaces the image's CMD
-  ready   = http("/health")                # optional: default tcp on `port`
+  ready   = http("/health")                # optional: when it is ready (below)
   volume "data" { path = "/meili_data" }   # an engine volume, kept by `doze down`, removed by `doze reset`
   mount { source = "./seed", path = "/seed", read_only = true }   # a project folder (relative to the file)
   after   = [module.db]                    # as a service's: after, enabled, count, for_each
@@ -34,10 +34,10 @@ app "catalog" {
 | `sleep` | `"never"` / duration | as every block (`model::Sleep`); the stack daemon owns it (§3) |
 | `env`, `env_file` | map / path | as an app's; references are rendered as the container sees them (§4) |
 | `command`, `entrypoint` | list of strings | replace the image's; no shell |
-| `ready` | `tcp()` / `http()` / `exec()` | the probe functions apps use; `exec` runs inside the container |
+| `ready` | `tcp()` / `http()` / `log()` / `exec()` | the probe functions apps use, all asked from inside the container's VM by the containers engine; `exec` runs in the container with its `/bin/sh -c`, and needs no `port`. Unset: the image's `HEALTHCHECK` when it has one, else `port` listening. Postgres: `exec("pg_isready -h 127.0.0.1")`, since its port opens a moment before it takes a query |
 | `volume "<name>" { path }` | nested block | engine volume `<stack>-<block>-<name>`, labelled with the stack |
 | `mount { source, path, read_only }` | nested block | a folder of the project (engine share roots: `/Users`, `/Volumes`, `/tmp`, `/var/folders`) |
-| `ready_timeout` | duration | as an app's |
+| `ready_timeout` | duration | how long it may take to be ready, from its process's start (default 60 s); connections are held that long, then closed, and its state and log say what was missing |
 | `platform`, `user`, `workdir` | string | `linux/amd64` or `linux/arm64`; the user; an absolute folder inside it |
 | `init` | bool, default **true** | the engine's small init as its first process, so a stop (every sleep) ends it cleanly; a program run as PID 1 otherwise ignores SIGTERM and is killed after the grace (busybox httpd: "killed (137)" after 10 s) |
 | `trust_doze_ca` | bool, default **true** | the doze root in the container's store and `SSL_CERT_FILE`, `NODE_EXTRA_CA_CERTS`, `REQUESTS_CA_BUNDLE` (engine label `dev.doze.ca=true`, `RunPlan::trusting`) |
@@ -63,7 +63,12 @@ One engine per machine, owned by the engine (the VM, its sleep, its activation).
   `container.start`s (which also wakes one asleep), follows `container.logs` into the stack's log for that instance,
   and on the engine's stop signal calls `container.sleep` and exits 0; an engine older than that op gets
   `container.stop` (grace 10 s). When the container ends by itself it exits with the container's code. The engine's
-  machine (readiness, restart, reaper, journal, "why awake") applies unchanged, because to it this is a process.
+  machine (restart, reaper, journal, "why awake") applies unchanged, because to it this is a process.
+- Ready: the containers engine's fact (its decision 0027). The block's `ready` and `ready_timeout` travel as the labels
+  `dev.doze.ready` and `dev.doze.ready-within`, and the daemon waits with `container.ready` (`container/ready.rs`)
+  where an app's own check would run. It never probes the published port itself: that listener accepts before the
+  program does. An engine from before the op leaves it to the old check, and refuses `exec` with what to do. While the
+  engine has it starting the stack says `waking`, whoever started it.
 - Sleep: the reaper stops that process, which puts the container to sleep in the engine (2026-12-09, the owner: a
   stack's container must not vanish from the Containers lists when it sleeps). It reads `asleep` in every list
   (`running` with `dev.doze.state=sleeping` to Docker clients) and keeps its ports; the next start wakes it. With no

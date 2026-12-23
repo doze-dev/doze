@@ -253,9 +253,6 @@ fn settings(raw: &Decoded<'_>, base: &str, port: u16) -> std::result::Result<Con
         ));
     }
     let ready = runspec::parse_ready(&raw.any(w::READY))?;
-    if ready.as_ref().is_some_and(|p| p.kind == "exec") {
-        return Err("ready = exec(…) is not run inside a container yet: use tcp(), http(\"/path\") or log(\"text\")".into());
-    }
     if let Some(p) = ready.as_ref().filter(|p| p.needs_port() && port == 0) {
         return Err(format!("ready = {}(…) needs a `port` to probe", p.kind));
     }

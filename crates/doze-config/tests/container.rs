@@ -210,11 +210,28 @@ fn with_names_a_container_is_reached_by_its_doze_name() {
     assert_eq!(warnings_on(&cfg, EngineHost::Linux).len(), 1);
 }
 
+/// A command is run inside the container, so it needs no `port`.
+#[test]
+fn a_ready_command_is_taken_with_and_without_a_port() {
+    for port in ["", "  port = 5432\n"] {
+        let src = format!(
+            "container \"pg\" {{\n  image = \"postgres:17\"\n{port}  ready = exec(\"pg_isready -h 127.0.0.1\")\n}}\n"
+        );
+        let cfg = load_src("ready-exec", &src).unwrap();
+        let c = cfg.instance("pg").unwrap().container().unwrap().clone();
+        let ready = c.ready.unwrap();
+        assert_eq!(
+            (ready.kind.as_str(), ready.arg.as_str()),
+            ("exec", "pg_isready -h 127.0.0.1")
+        );
+    }
+}
+
 /// A block, and what its refusal says.
 const REFUSED: &[(&str, &str)] = &[
     (
-        "container \"x\" {\n  image = \"a\"\n  ready = exec(\"true\")\n}\n",
-        "exec(…) is not run inside a container yet",
+        "container \"x\" {\n  image = \"a\"\n  ready = exec(\" \")\n}\n",
+        "ready = exec(…) needs a non-empty argument",
     ),
     (
         "container \"x\" {\n  port = 80\n}\n",

@@ -5,7 +5,7 @@
 
 use crate::logs::RunLog;
 use crate::pidfile::Pids;
-use crate::ready::{self, NotReady};
+use crate::ready::{self, NotReady, Readiness};
 use doze_module_proto::msg::run::{Plan, Process, StopHow};
 use doze_os::tree::Tree;
 use std::future::Future;
@@ -163,18 +163,20 @@ pub async fn start(
     budget: Duration,
     pids: Option<&Pids>,
 ) -> Result<Unit, StartError> {
-    start_granted(plan, log, budget, pids, None).await
+    start_granted(plan, log, budget, pids, None, None).await
 }
 
 /// [`start`], told the loopback port the engine granted the plan (its endpoint's `127.0.0.1:N`): with `$PORT`, the
 /// only port whose loss makes [`StartError::lost_port`]. Ports the process's arguments merely name (a dependency's
 /// `--db 127.0.0.1:5432`) are not the engine's grant and are never "lost" (#190).
+/// `owner` says when its processes are ready in place of their checks, for a plan whose readiness something else owns.
 pub async fn start_granted(
     plan: &Plan,
     log: &RunLog,
     budget: Duration,
     pids: Option<&Pids>,
     granted: Option<u16>,
+    owner: Option<&dyn Readiness>,
 ) -> Result<Unit, StartError> {
     let ordered = order(plan)?;
     if ordered.is_empty() {
@@ -203,7 +205,7 @@ pub async fn start_granted(
         if let Some(rec) = pids {
             rec.write(&unit.pids());
         }
-        match gate(&mut unit, p, log, budget, pids).await {
+        match gate(&mut unit, p, log, budget, pids, owner).await {
             Ok(()) => {}
             Err(Gate::Failed(e)) => {
                 unit.stop(Grace::Declared).await;
@@ -217,7 +219,7 @@ pub async fn start_granted(
                 unit.stop(Grace::Declared).await;
                 return Err(StartError {
                     message: not_ready(&p.name, &e, &hint, log),
-                    timeout: matches!(e, NotReady::Timeout(_)),
+                    timeout: e.timed_out(),
                     lost_port: lost_port(p, &e, granted),
                 });
             }
@@ -239,6 +241,7 @@ async fn gate(
     log: &RunLog,
     budget: Duration,
     pids: Option<&Pids>,
+    owner: Option<&dyn Readiness>,
 ) -> Result<(), Gate> {
     let Some((_, tree)) = unit.procs.last_mut() else {
         return Err(Gate::Failed(StartError::from(
@@ -246,7 +249,7 @@ async fn gate(
         )));
     };
     let alive = || matches!(tree.running(), Ok(true));
-    ready::wait_ready(p.ready.as_ref(), budget, Some(log), pids, alive)
+    ready::wait_owned(owner, p.ready.as_ref(), budget, Some(log), pids, alive)
         .await
         .map_err(Gate::NotReady)?;
     for hook in &p.hooks {
@@ -258,7 +261,11 @@ async fn gate(
 }
 
 fn not_ready(name: &str, e: &NotReady, hint: &str, log: &RunLog) -> String {
-    let mut msg = format!("{name} not ready: {e}");
+    let mut msg = match e {
+        // Its owner's own sentence, which begins `not ready within`.
+        NotReady::Late(why) => format!("{name} {why}"),
+        _ => format!("{name} not ready: {e}"),
+    };
     if !hint.is_empty() {
         msg.push_str(". ");
         msg.push_str(hint);

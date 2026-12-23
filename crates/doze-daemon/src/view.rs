@@ -115,6 +115,9 @@ pub(crate) fn snapshot(
 pub(crate) fn followed(v: &mut InstanceView, i: &Instance, seen: crate::container::Seen) {
     v.container = seen.word().into();
     v.state = crate::container::truth::shown(i.state, seen).into();
+    if seen == crate::container::Seen::Late {
+        v.healthy = Some(false);
+    }
 }
 
 /// One instance, with what is `around` it read for this view.
