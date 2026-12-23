@@ -571,7 +571,12 @@ mod tests {
         );
         assert_eq!(crate::lock_holder(&dir), LockHolder::Unknown);
         drop(held);
-        assert_eq!(crate::lock_holder(&dir), LockHolder::Nobody);
+        // Free a moment later at most: a child another test is starting has a copy of the lock until its exec.
+        let from = std::time::Instant::now();
+        while crate::lock_holder(&dir) != LockHolder::Nobody {
+            assert!(from.elapsed() < std::time::Duration::from_secs(5));
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 

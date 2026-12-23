@@ -39,7 +39,16 @@ impl Case {
     /// The daemon lock, held, with `said` written in it.
     fn held(&self, said: &str) -> std::fs::File {
         let mut lock = std::fs::File::create(self.key.run_dir().join("doze.daemon.lock")).unwrap();
-        lock.try_lock().unwrap();
+        // A lock this test let go a moment ago can still be held for an instant by a child another test is
+        // starting: between its fork and its exec it has a copy of every open file of this process.
+        let from = std::time::Instant::now();
+        while lock.try_lock().is_err() {
+            assert!(
+                from.elapsed() < std::time::Duration::from_secs(5),
+                "the lock stayed held"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
         write!(lock, "{said}").unwrap();
         lock
     }
@@ -123,7 +132,8 @@ fn with_the_lock_free_or_held_by_a_down_nobody_is_the_daemon() {
     let l = c.leader.id();
     c.pid_file(Some(l));
     assert_eq!(identify(&c.key), None);
-    drop(c.held(&named(l)));
+    // What a daemon that was killed leaves: its words in the file, and no lock.
+    std::fs::write(c.key.run_dir().join("doze.daemon.lock"), named(l)).unwrap();
     assert_eq!(
         identify(&c.key),
         None,
