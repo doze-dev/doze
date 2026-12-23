@@ -405,3 +405,42 @@ async fn run_task_runs_once_when_the_state_file_is_broken() {
     assert_eq!(lines(&ran), 1, "it ran once");
     e.shutdown().await;
 }
+
+/// What a task did in data that was since deleted no longer counts: `done`, it runs again at its next trigger, says
+/// why, and is then done as before. So does one that needs it only through another; one that does not is left alone.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_task_whose_data_was_deleted_runs_again() {
+    let d = Dir::new("tasknew");
+    let ran = d.file("ran");
+    let append = |to: &std::path::Path| task(&d, &["append", &to.to_string_lossy()]);
+    let mut by_hand = append(&d.file("hand"));
+    by_hand.manual = true;
+    let e = Engine::builder("t", d.path())
+        .service(Service::task("db", append(&d.file("db"))))
+        .service(Service::task("migrate", append(&ran)).needs("db"))
+        .service(Service::task("seed", append(&ran)).needs("migrate"))
+        .service(Service::task("fix", by_hand).needs("db"))
+        .service(Service::task("never", append(&ran)).needs("db"))
+        .service(Service::task("lint", append(&ran)))
+        .build()
+        .unwrap();
+    for t in ["seed", "lint", "fix"] {
+        e.wake(t, Cause::Command).await.unwrap();
+    }
+    e.run_task("fix").await.unwrap();
+    assert_eq!(lines(&ran), 3);
+    // Those that run by themselves, and have run: not the manual one, though its record goes stale too.
+    assert_eq!(e.tasks_to_run_again("db"), ["migrate", "seed"]);
+    for _ in 0..2 {
+        assert_eq!(e.data_is_new("db").unwrap(), ["migrate", "seed"]);
+    }
+    assert_eq!(e.task_record("fix").unwrap().stale, "db's data is new");
+    assert!(e.task_record("never").is_none());
+    for t in ["seed", "lint"] {
+        e.wake(t, Cause::Command).await.unwrap();
+    }
+    assert_eq!(lines(&ran), 5, "migrate and seed ran again, lint did not");
+    let rec = e.task_record("migrate").unwrap();
+    assert!(rec.why.starts_with("db's data is new"), "{}", rec.why);
+    assert!(rec.stale.is_empty());
+}

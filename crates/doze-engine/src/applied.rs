@@ -31,6 +31,10 @@ pub struct TaskRecord {
     /// The hash of its inputs when it started.
     #[serde(default)]
     pub inputs: String,
+    /// Why what it did no longer counts though it is `done` ("db's data is new": what it ran against was reset): it
+    /// runs again at its next trigger. A run leaves a record without it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub stale: String,
 }
 
 fn go_time<S: serde::Serializer>(t: &str, s: S) -> Result<S::Ok, S::Error> {

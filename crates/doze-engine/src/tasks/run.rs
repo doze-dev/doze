@@ -97,6 +97,55 @@ impl Engine {
         )))
     }
 
+    /// The tasks that need `name`, directly or through what they need: what they did may be in its data.
+    pub fn tasks_needing(&self, name: &str) -> Vec<String> {
+        let stack = self.stack();
+        let needs = stack.services.iter().map(|s| {
+            let its = s.needs.iter().map(|n| n.name.clone()).collect();
+            (s.name.clone(), its)
+        });
+        let mut all = super::needing(&needs.collect(), name);
+        all.retain(|n| self.is_task(n));
+        all.into_iter().collect()
+    }
+
+    /// The data of `name` was deleted: every task that ran against it runs again at its next trigger, whatever its
+    /// record says. Answers those that do so by themselves (a `manual` one only when asked for).
+    pub fn data_is_new(&self, name: &str) -> std::io::Result<Vec<String>> {
+        let tasks = self.tasks_needing(name);
+        let _held = records_lock();
+        let path = &self.stack().state_file;
+        let mut a = Applied::load(path)?;
+        let (mut again, mut changed) = (Vec::new(), false);
+        for t in tasks {
+            let Some(rec) = a.tasks.get_mut(&t) else {
+                continue;
+            };
+            rec.stale = format!("{name}'s data is new");
+            changed = true;
+            if self.runs_by_itself(&t) {
+                again.push(t);
+            }
+        }
+        if changed {
+            a.save(path)?;
+        }
+        Ok(again)
+    }
+
+    /// The tasks `data_is_new` would answer, with nothing written.
+    pub fn tasks_to_run_again(&self, name: &str) -> Vec<String> {
+        let mut all = self.tasks_needing(name);
+        all.retain(|t| self.runs_by_itself(t) && self.task_record(t).is_some());
+        all
+    }
+
+    /// `name` is a task something's start runs, not only `doze task`.
+    fn runs_by_itself(&self, name: &str) -> bool {
+        self.service(name)
+            .is_ok_and(|s| matches!(s.kind, Kind::Task(t) if !t.manual))
+    }
+
     /// How task `name` last ran.
     pub fn task_record(&self, name: &str) -> Option<TaskRecord> {
         let _held = records_lock();
@@ -290,6 +339,7 @@ impl Run<'_> {
             ran_at: self.ran_at.clone(),
             why: self.why.clone(),
             inputs: self.hash.clone(),
+            stale: String::new(),
         }
     }
 

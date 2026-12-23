@@ -5,7 +5,7 @@ pub mod inputs;
 pub(crate) mod run;
 
 use crate::applied::TaskRecord;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -103,6 +103,20 @@ pub fn watch_sets(
     sets
 }
 
+/// Every name that needs `name`, directly or through what it needs; `needs` is each instance with what it needs.
+pub fn needing(needs: &BTreeMap<String, Vec<String>>, name: &str) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    let mut todo = vec![name];
+    while let Some(on) = todo.pop() {
+        for (who, its) in needs {
+            if its.iter().any(|n| n == on) && out.insert(who.clone()) {
+                todo.push(who);
+            }
+        }
+    }
+    out
+}
+
 /// Why a task is asked to run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Ask {
@@ -135,6 +149,7 @@ pub fn why_run(
     match last {
         None => Some(format!("first run{by}")),
         Some(r) if r.result != "done" => Some(format!("failed last time{by}")),
+        Some(r) if !r.stale.is_empty() => Some(format!("{}{by}", r.stale)),
         Some(r) if has_inputs && r.inputs != hash => Some(format!("inputs changed{by}")),
         Some(_) => None,
     }
