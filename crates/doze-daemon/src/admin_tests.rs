@@ -188,3 +188,31 @@ async fn a_reset_takes_the_note_of_an_unfinished_migrate() {
     assert!(aside.is_dir() && other.is_dir());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// `doze on` and `doze off` are refused while the instance is being reset or migrated: an on would put it back
+/// into the run under the work, and an off would be undone when the work ends.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn on_and_off_are_refused_while_the_instance_is_worked_on() {
+    let (d, e, dir) = stack("onoff");
+    for doing in ["reset", "migrated"] {
+        let held = d.claim("db", doing).unwrap();
+        e.set_off("db", true).await.unwrap();
+        let on = crate::unary::off(&d, "db", false).await;
+        let said = on.err().map(|err| err.to_string()).unwrap_or_default();
+        assert!(
+            said.contains(&format!("is being {doing} right now")),
+            "{said}"
+        );
+        assert!(e.get("db").unwrap().off, "put back under the work");
+        e.set_off("db", false).await.unwrap();
+        let off = crate::unary::off(&d, "db", true).await;
+        assert!(off.is_err(), "an off was taken that the work would undo");
+        assert!(!e.get("db").unwrap().off);
+        drop(held);
+    }
+    crate::unary::off(&d, "db", true).await.unwrap();
+    assert!(e.get("db").unwrap().off);
+    crate::unary::off(&d, "db", false).await.unwrap();
+    assert!(!e.get("db").unwrap().off);
+    let _ = std::fs::remove_dir_all(&dir);
+}
