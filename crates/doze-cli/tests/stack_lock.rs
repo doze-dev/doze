@@ -142,7 +142,7 @@ fn down_waits_briefly_for_the_pid_file_of_a_daemon_that_just_started() {
     // A daemon holds its lock, naming itself, from before its socket answers until it exits.
     let mut lock = std::fs::File::create(key.run_dir().join("doze.daemon.lock")).unwrap();
     lock.try_lock().unwrap();
-    writeln!(lock, "{pid}").unwrap();
+    writeln!(lock, "{pid} {}", doze_os::identity::mark(pid).unwrap()).unwrap();
     let reaper = std::thread::spawn(move || {
         let status = child.wait().unwrap(); // a zombie would still look alive
         drop(lock);

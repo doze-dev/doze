@@ -161,9 +161,9 @@ fn down_stops_what_a_killed_daemon_left_running() {
     }
 }
 
-/// With the stack's lock held (a daemon that is starting, or one that no longer answers), `down` neither stops what
-/// the records name nor clears the socket and the pid file: they are that daemon's. Once the lock is free it does
-/// both.
+/// With the stack's lock held by something `down` cannot prove to be the daemon, it neither stops what the records
+/// name nor clears the socket and the pid file, and it fails saying so: it never says "not running" under a held
+/// lock. Once the lock is free it does both.
 #[test]
 fn down_touches_nothing_while_a_daemon_holds_the_lock() {
     if !Path::new("/bin/sh").exists() || !setup::sockets() {
@@ -190,7 +190,9 @@ fn down_touches_nothing_while_a_daemon_holds_the_lock() {
 
     let down = fixture::run(&sb, &host, Terminals::default(), false, &["down"]);
     let said = format!("{}{}", down.stdout, down.stderr);
-    assert!(said.contains("cleared nothing"), "{said}");
+    assert_ne!(down.code, 0, "{said}");
+    assert!(said.contains("nothing was stopped or removed"), "{said}");
+    assert!(!said.contains("not running"), "{said}");
     assert!(key.pid_file().exists(), "the pid file was cleared");
     assert!(doze_os::process::tree_alive(old), "the app was stopped");
 
@@ -219,7 +221,10 @@ fn down_knows_its_daemon_whatever_the_clocks_say() {
     assert_eq!(up.code, 0, "{}\n{}", up.stdout, up.stderr);
     assert_eq!(
         doze_daemon::lock_holder(key.dir()),
-        doze_daemon::LockHolder::Pid(daemon)
+        doze_daemon::LockHolder::Named {
+            pid: daemon,
+            mark: doze_os::identity::mark(daemon)
+        }
     );
     // As the pid file looks once the clock has been stepped forward an hour.
     let earlier = std::time::SystemTime::now() - Duration::from_secs(3600);

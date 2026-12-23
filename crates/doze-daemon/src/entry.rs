@@ -392,38 +392,57 @@ pub(crate) fn catalog(config: &Path) -> Result<Catalog, String> {
     .with_service_downloads(Arc::new(services)))
 }
 
-/// The lock a daemon holds for its whole life, taken without waiting. Whoever holds it is the one process that may
-/// start, or stop, what the stack's records name.
+/// The lock a daemon holds for its whole life. Whoever holds it is the one process that may start, or stop, what
+/// the stack's records name. It is not waited for, but for a moment: a command looking at who holds the lock has it
+/// shared for an instant ([`crate::lock_holder`]), and that must not read as another daemon.
 ///
 /// # Errors
 /// Another process holds it (a daemon running or starting), or it could not be opened.
 pub(crate) fn daemon_lock(run: &RunDir) -> Result<std::fs::File, String> {
+    const LOOKS: u32 = 10;
+    const BETWEEN: std::time::Duration = std::time::Duration::from_millis(5);
     let held = std::fs::OpenOptions::new()
         .create(true)
         .truncate(false)
         .write(true)
         .open(run.path().join("doze.daemon.lock"))
         .map_err(|e| e.to_string())?;
-    match held.try_lock() {
-        Ok(()) => {
-            // Whatever an earlier holder wrote of itself is no longer so.
-            let _ = held.set_len(0);
-            Ok(held)
+    for look in 0..LOOKS {
+        match held.try_lock() {
+            Ok(()) => {
+                // Whatever an earlier holder wrote of itself is no longer so.
+                let _ = held.set_len(0);
+                return Ok(held);
+            }
+            Err(std::fs::TryLockError::WouldBlock) if look + 1 < LOOKS => {
+                std::thread::sleep(BETWEEN);
+            }
+            Err(std::fs::TryLockError::WouldBlock) => break,
+            Err(std::fs::TryLockError::Error(e)) => return Err(e.to_string()),
         }
-        Err(std::fs::TryLockError::WouldBlock) => Err(format!(
-            "another doze daemon is starting for {}",
-            run.path().display()
-        )),
-        Err(std::fs::TryLockError::Error(e)) => Err(e.to_string()),
     }
+    Err(format!(
+        "another doze daemon is starting for {}",
+        run.path().display()
+    ))
 }
 
-fn name_holder(mut held: &std::fs::File) -> std::io::Result<()> {
+/// Writes what the lock's holder says of itself, in place of whatever the file held.
+pub(crate) fn write_holder(mut held: &std::fs::File, said: &str) -> std::io::Result<()> {
     use std::io::{Seek as _, Write as _};
     held.set_len(0)?;
     held.rewind()?;
-    writeln!(held, "{}", std::process::id())?;
+    writeln!(held, "{said}")?;
     held.flush()
+}
+
+/// This process as the lock's holder: its pid, and the mark that tells it from any later process given that pid.
+fn name_holder(held: &std::fs::File) -> std::io::Result<()> {
+    let pid = std::process::id();
+    match doze_os::identity::mark(pid) {
+        Some(mark) => write_holder(held, &format!("{pid} {mark}")),
+        None => write_holder(held, &pid.to_string()),
+    }
 }
 
 /// The stack's run folder, made, when no daemon serves it yet: the data folder comes from doze.hcl read without its
@@ -440,7 +459,7 @@ pub fn no_daemon_yet(config: &Path, version: &str) -> Result<(RunDir, std::fs::F
     // Held for this daemon's life (the OS drops it with the process): two started at once cannot both get here.
     let held = daemon_lock(&run)?;
     // The holder says who it is, in the lock itself: whoever finds the lock held reads there which process is the
-    // daemon, and needs no clock to tell it from another process that was given the pid file's number.
+    // daemon, from its first moment (before any pid file), and needs no clock to tell it from another process.
     name_holder(&held).map_err(|e| format!("writing the daemon lock: {e}"))?;
     // This daemon's alone now: what it starts with is recorded for `doze sync` (a failure only loses that).
     if let Err(e) = ctl::write_blocks(&run, &shape) {
@@ -498,6 +517,63 @@ pub(crate) use labels::{at_ports, bound_ports, console_of, fronted_one, label, s
 mod tests {
     use super::info_of;
     use doze_config::model::Output;
+
+    fn run_dir(tag: &str) -> (std::path::PathBuf, super::RunDir) {
+        let dir = std::env::temp_dir().join(format!("dzd-lock-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(std::fs::create_dir_all(dir.join("run")).is_ok());
+        let run = super::RunDir::of(&dir);
+        (dir, run)
+    }
+
+    /// A look at who holds the lock is not a holder: a second look at the same instant says nobody, even with a
+    /// dead daemon's pid still written in the file, and a daemon starting at that instant still gets the lock.
+    #[test]
+    fn a_look_at_the_lock_is_never_taken_for_a_holder() {
+        use crate::LockHolder;
+        let (dir, run) = run_dir("look");
+        let file = run.path().join("doze.daemon.lock");
+        assert!(std::fs::write(&file, "4242 a-dead-daemons-mark\n").is_ok());
+        assert_eq!(crate::lock_holder(&dir), LockHolder::Nobody);
+        // Another look, held open: what `lock_holder` has for an instant.
+        let looking = std::fs::File::open(&file).ok();
+        assert!(
+            looking
+                .as_ref()
+                .is_some_and(|l| l.try_lock_shared().is_ok())
+        );
+        assert_eq!(crate::lock_holder(&dir), LockHolder::Nobody);
+        // A daemon starting meanwhile waits the moment out.
+        let letting_go = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            drop(looking);
+        });
+        let held = super::daemon_lock(&run);
+        assert!(held.is_ok(), "{held:?}");
+        assert!(letting_go.join().is_ok());
+        assert_eq!(crate::lock_holder(&dir), LockHolder::Unnamed);
+        assert!(held.as_ref().is_ok_and(|h| super::name_holder(h).is_ok()));
+        let me = std::process::id();
+        assert_eq!(
+            crate::lock_holder(&dir),
+            LockHolder::Named {
+                pid: me,
+                mark: doze_os::identity::mark(me)
+            }
+        );
+        // Held by a daemon, a second one is refused, after its short wait.
+        let second = super::daemon_lock(&run);
+        assert!(second.is_err_and(|e| e.contains("another doze daemon is starting")));
+        // A `down` stopping leftovers holds it too, and is nobody's daemon.
+        assert!(
+            held.as_ref()
+                .is_ok_and(|h| super::write_holder(h, "down").is_ok())
+        );
+        assert_eq!(crate::lock_holder(&dir), LockHolder::Unknown);
+        drop(held);
+        assert_eq!(crate::lock_holder(&dir), LockHolder::Nobody);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn the_stack_info_carries_the_outputs_in_declared_order() {

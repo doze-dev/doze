@@ -24,9 +24,15 @@ fn stack(sb: &fixture::Sandbox) -> doze_projects::StackKey {
     key
 }
 
-/// The stack's daemon lock, held and naming `pid` as its holder: what a daemon does for its whole life, and how
-/// `down` knows the pid file's process for the daemon.
+/// The stack's daemon lock, held and naming `pid` with its mark as its holder: what a daemon does for its whole
+/// life, and how `down` knows the daemon.
 fn daemon_lock(key: &doze_projects::StackKey, pid: u32) -> std::fs::File {
+    let mark = doze_os::identity::mark(pid).unwrap();
+    lock_saying(key, &format!("{pid} {mark}"))
+}
+
+/// The stack's daemon lock, held, with `said` written in it.
+fn lock_saying(key: &doze_projects::StackKey, said: &str) -> std::fs::File {
     use std::io::Write as _;
     let mut lock = std::fs::OpenOptions::new()
         .create(true)
@@ -35,8 +41,114 @@ fn daemon_lock(key: &doze_projects::StackKey, pid: u32) -> std::fs::File {
         .open(key.run_dir().join("doze.daemon.lock"))
         .unwrap();
     lock.try_lock().unwrap();
-    writeln!(lock, "{pid}").unwrap();
+    writeln!(lock, "{said}").unwrap();
     lock
+}
+
+/// A `sleep` reaped as it ends, in a group of its own when `leader`.
+fn sleeper(leader: bool) -> (u32, JoinHandle<ExitStatus>) {
+    let mut cmd = Command::new("sleep");
+    cmd.arg("30");
+    if leader {
+        cmd.process_group(0);
+    }
+    let mut child: Child = cmd.spawn().unwrap();
+    (
+        child.id(),
+        std::thread::spawn(move || child.wait().unwrap()),
+    )
+}
+
+/// Ends a sleeper however the test went, and says how it ended.
+fn end(pid: u32, reaper: JoinHandle<ExitStatus>) -> Option<i32> {
+    let _ = doze_os::process::kill(pid);
+    reaper.join().unwrap().signal()
+}
+
+/// A daemon that holds the lock and has written no pid file yet (it is still starting) beside a pid file a dead
+/// daemon left, whose pid is now another process's: `down` says a daemon is starting and stops that one, by the
+/// lock; the pid file's process is not signalled.
+#[test]
+fn the_lock_names_the_daemon_whatever_the_pid_file_says() {
+    let sb = fixture::Sandbox::new("down-starting");
+    let key = stack(&sb);
+    let (daemon, daemon_reaper) = sleeper(true);
+    let (other, other_reaper) = sleeper(true);
+    std::fs::write(key.pid_file(), format!("{other}\n")).unwrap();
+    let lock = daemon_lock(&key, daemon);
+    let ran = run(&sb, &["down"]);
+    let other_survived = doze_os::process::alive(other);
+    let daemon_ended = daemon_reaper.join().unwrap().signal();
+    drop(lock);
+    assert_eq!(end(other, other_reaper), Some(9));
+    assert!(other_survived, "the pid file's process was signalled");
+    assert_eq!(daemon_ended, Some(15), "the lock's holder was not stopped");
+    assert_eq!(ran.code, 0, "{}", ran.stderr);
+    let said = format!("{}{}", ran.stdout, ran.stderr);
+    assert!(
+        said.contains(&format!(
+            "a doze daemon (pid {daemon}) is starting for this stack"
+        )),
+        "{said}"
+    );
+    assert!(!said.contains("not running"), "{said}");
+}
+
+/// The lock is held and names the pid file's process, which is a stranger: one that leads no group (a daemon
+/// always does), then one whose mark is another (the pid was a daemon's once). Neither is signalled, nothing is
+/// cleared, and `down` does not say "not running" while the lock is held: it fails and says why.
+#[test]
+fn a_held_lock_naming_a_stranger_signals_nobody_and_is_not_called_stopped() {
+    for (tag, leader, right_mark) in [("nogroup", false, true), ("mark", true, false)] {
+        let sb = fixture::Sandbox::new(&format!("down-held-{tag}"));
+        let key = stack(&sb);
+        let (pid, reaper) = sleeper(leader);
+        std::fs::write(key.pid_file(), format!("{pid}\n")).unwrap();
+        let _lock = match right_mark {
+            true => daemon_lock(&key, pid),
+            false => lock_saying(&key, &format!("{pid} another-process")),
+        };
+        let ran = run(&sb, &["down"]);
+        let survived = doze_os::process::alive(pid);
+        assert_eq!(end(pid, reaper), Some(9), "{tag}");
+        assert!(
+            survived,
+            "{tag}: down signalled a process it could not prove"
+        );
+        assert_ne!(ran.code, 0, "{tag}: {}", ran.stdout);
+        let said = format!("{}{}", ran.stdout, ran.stderr);
+        assert!(
+            said.contains("nothing was stopped or removed"),
+            "{tag}: {said}"
+        );
+        assert!(said.contains(&format!("pid {pid} holds")), "{tag}: {said}");
+        assert!(!said.contains("not running"), "{tag}: {said}");
+        assert!(key.pid_file().exists(), "{tag}: the pid file was cleared");
+    }
+}
+
+/// A daemon from before the lock said who holds it (the lock is held and empty): `down` knows it by its pid file,
+/// as it always did, and stops it. A pid file naming a process that leads no group is still nobody's daemon.
+#[test]
+fn a_daemon_that_wrote_nothing_in_its_lock_is_stopped_by_its_pid_file() {
+    let sb = fixture::Sandbox::new("down-unnamed");
+    let key = stack(&sb);
+    let (stranger, stranger_reaper) = sleeper(false);
+    std::fs::write(key.pid_file(), format!("{stranger}\n")).unwrap();
+    let lock = lock_saying(&key, "");
+    let refused = run(&sb, &["down"]);
+    let survived = doze_os::process::alive(stranger);
+    assert_eq!(end(stranger, stranger_reaper), Some(9));
+    assert!(survived, "down signalled a process that leads no group");
+    assert_ne!(refused.code, 0, "{}", refused.stdout);
+
+    let (daemon, reaper) = sleeper(true);
+    std::fs::write(key.pid_file(), format!("{daemon}\n")).unwrap();
+    let ran = run(&sb, &["--json", "down"]);
+    let ended = reaper.join().unwrap().signal();
+    drop(lock);
+    assert_eq!(ended, Some(15), "not ended by SIGTERM");
+    assert_eq!(ran.code, 0, "{}", ran.stderr);
 }
 
 /// A `sleep`, its pid in the pid file, reaped as it ends (as init reaps the detached daemon: a zombie would still

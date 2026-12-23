@@ -70,26 +70,32 @@ pub fn stop_leftovers(
     say: &mut dyn FnMut(String),
 ) -> Result<Option<String>, String> {
     let run = ctl::RunDir::of(data_dir);
-    let _held = entry::daemon_lock(&run)?;
+    let held = entry::daemon_lock(&run)?;
+    // Not a daemon: whoever looks at the lock meanwhile must not take the pid file's process for its holder.
+    entry::write_holder(&held, "down").map_err(|e| format!("writing the daemon lock: {e}"))?;
     let swept = doze_engine::leftovers::sweep(run.path(), say);
     Ok((!swept.is_empty()).then(|| entry::leftovers_said(&swept)))
 }
 
 /// Who holds the daemon lock of the stack whose data folder is `data_dir` (`doze.daemon.lock`, held from a
 /// daemon's first moments to its last).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LockHolder {
     /// Nobody: no daemon runs or is starting, whatever a pid file says.
     Nobody,
-    /// The process with this pid, as it wrote in the lock when it took it.
-    Pid(u32),
+    /// The daemon with this pid, as it wrote in the lock when it took it, with the mark of that very process
+    /// (`doze_os::identity::mark`; `None` where it could not read its own). A pid alone proves little: the lock
+    /// file outlives a daemon that was killed, and the number goes to another process. The mark does not.
+    Named { pid: u32, mark: Option<String> },
     /// Somebody who did not say (a daemon of an older doze, or one in its first moment).
     Unnamed,
-    /// The lock could not be looked at.
+    /// The lock could not be looked at, or its holder is not a daemon (a `doze down` stopping what one left).
     Unknown,
 }
 
-/// Who holds the daemon lock now.
+/// Who holds the daemon lock now. The look takes the lock shared, which only a holder (who has it exclusively)
+/// refuses: two looks at once never see each other as a holder, and what the file says is read only when somebody
+/// really holds it.
 #[must_use]
 pub fn lock_holder(data_dir: &Path) -> LockHolder {
     let file = ctl::RunDir::of(data_dir).path().join("doze.daemon.lock");
@@ -98,14 +104,27 @@ pub fn lock_holder(data_dir: &Path) -> LockHolder {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return LockHolder::Nobody,
         Err(_) => return LockHolder::Unknown,
     };
-    match lock.try_lock() {
+    match lock.try_lock_shared() {
         Ok(()) => LockHolder::Nobody,
         Err(std::fs::TryLockError::Error(_)) => LockHolder::Unknown,
-        Err(std::fs::TryLockError::WouldBlock) => std::fs::read_to_string(&file)
-            .ok()
-            .and_then(|said| said.trim().parse::<u32>().ok())
-            .filter(|pid| *pid != 0)
-            .map_or(LockHolder::Unnamed, LockHolder::Pid),
+        Err(std::fs::TryLockError::WouldBlock) => {
+            std::fs::read_to_string(&file).map_or(LockHolder::Unknown, |said| holder_said(&said))
+        }
+    }
+}
+
+/// What a holder wrote of itself in the lock: `<pid> <mark>`, `<pid>`, or nothing.
+fn holder_said(said: &str) -> LockHolder {
+    let mut words = said.split_whitespace();
+    let Some(first) = words.next() else {
+        return LockHolder::Unnamed;
+    };
+    match first.parse::<u32>() {
+        Ok(pid) if pid != 0 => LockHolder::Named {
+            pid,
+            mark: words.next().map(str::to_owned),
+        },
+        _ => LockHolder::Unknown,
     }
 }
 
