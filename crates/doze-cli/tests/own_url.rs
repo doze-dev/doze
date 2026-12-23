@@ -507,6 +507,31 @@ fn an_edit_to_a_url_and_more_restarts() {
     }
 }
 
+/// An instance removed while the stack runs stays removed when the file is read again: its name is free, and nothing
+/// says it is there.
+#[test]
+fn a_reread_does_not_bring_back_what_was_removed() {
+    let root = temp("removed");
+    let (ports, data) = ([free_tcp(), free_tcp()], root.0.join("d"));
+    let hcl = |urls: [&str; 2]| edited(&data, false, ports, urls, false);
+    let s = laid(&root.0, &hcl([ONE, ""]));
+    up(&s, &[]);
+    let ask = |r: &str| next(&mut s.asked(&format!("{{\"id\":1,{r}}}\n"))).to_string();
+    let removed = ask("\"op\":\"remove\",\"db\":\"plain\"");
+    assert!(removed.contains("\"ok\":true"), "{removed}");
+    std::fs::write(s.project.join("doze.hcl"), hcl([TWO, AMQP])).unwrap();
+    let read = ask("\"op\":\"reread\"");
+    assert!(read.contains("\"ok\":true"), "{read}");
+    let url = format!("postgres://shop:two@127.0.0.1:{}/shop", ports[0]);
+    assert_eq!(s.view("db")["url"], url, "the one that is there is read");
+    let block = format!(
+        "\"op\":\"add\",\"block\":\"service \\\"plain\\\" {{\\n  run = \\\"exec sleep 600\\\"\\n  port = {}\\n}}\\n\"",
+        ports[1]
+    );
+    let added = ask(&block);
+    assert!(added.contains("\"ok\":true"), "{added}");
+}
+
 #[test]
 fn an_edit_to_a_url_alone_is_said_without_a_restart() {
     edit_the_url(false);

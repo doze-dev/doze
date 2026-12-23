@@ -79,8 +79,12 @@ async fn taken(d: &Daemon) -> Result<(), String> {
     for i in &read.changed {
         held.push(d.claim(&i.name)?);
     }
+    // Known only now that the names are held: one removed while the stack ran (the `remove` op) is not brought back by its
+    // block still being in the file. What is there, a disabled one too, has labels.
     for i in &read.changed {
-        say_again(d, i)?;
+        if d.label(&i.name).is_some() {
+            say_again(d, i)?;
+        }
     }
     *crate::write(&d.inner.reread) = Some(Reread {
         at: read.at,
