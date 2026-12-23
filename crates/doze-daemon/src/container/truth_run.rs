@@ -187,7 +187,8 @@ async fn bring(engine: &doze_engine::Engine, p: &ContainerPlanner, seen: Seen) {
     }
 }
 
-/// Does `fix`. An adoption that fails puts the container to sleep in the engine instead.
+/// Does `fix`. An adoption that fails puts the container to sleep in the engine instead, but never one that is still
+/// starting or is late: stopped while it sets itself up, a database would come up the next time with half its data.
 pub(super) async fn apply(
     engine: &doze_engine::Engine,
     p: &ContainerPlanner,
@@ -205,6 +206,10 @@ pub(super) async fn apply(
         Fix::Adopt => match engine.wake(&p.want.block, Cause::Connection).await {
             Ok(_) => Ok(()),
             Err(e) => {
+                let seen = look(p).await.unwrap_or(Seen::Unknown);
+                if matches!(seen, Seen::Starting | Seen::Late | Seen::Unknown) {
+                    return Err(format!("it is not ready ({e}); it is left to run"));
+                }
                 there(sleep_there).await?;
                 Err(format!(
                     "the stack could not take it up ({e}); it was put to sleep in the engine"

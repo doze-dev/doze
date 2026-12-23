@@ -37,6 +37,15 @@ struct Asked {
 
 /// One wait against an engine that answers `lines` in turn.
 fn asked(tag: &str, exec: bool, over: bool, lines: &[(&str, Value)]) -> Asked {
+    asked_for(tag, (exec, over, Duration::from_secs(20)), lines)
+}
+
+/// [`asked`], for at most `patience`.
+fn asked_for(
+    tag: &str,
+    (exec, over, patience): (bool, bool, Duration),
+    lines: &[(&str, Value)],
+) -> Asked {
     let dir = std::env::temp_dir().join(format!("dzr-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let mut script = vec![r#"{"hello": {"proto": 1, "version": "0.1.0"}}"#.to_owned()];
@@ -55,7 +64,7 @@ fn asked(tag: &str, exec: bool, over: bool, lines: &[(&str, Value)]) -> Asked {
             within_ms: None,
         },
         since_ms: 1000,
-        until: Instant::now() + Duration::from_secs(20),
+        until: Instant::now() + patience,
         over: Arc::new(AtomicBool::new(over)),
     };
     let out = Asked {
@@ -208,6 +217,23 @@ fn one_still_starting_is_asked_for_again() {
     );
     assert_eq!(a.got, Ok(Readied::Checked));
     assert_eq!(a.ops, ["container.ready"; 2]);
+}
+
+/// An engine that settles nothing in all the time there is: a container that runs is late, and so left to run.
+#[test]
+fn one_the_engine_never_settles_is_late_while_it_runs() {
+    let given_up = |tag: &str, phase: &str| {
+        let lines = [
+            ("container.ready", refused("conflict", "not running")),
+            ("container.inspect", view("waking", &json!({}))),
+            ("container.inspect", view(phase, &json!({}))),
+        ];
+        asked_for(tag, (false, false, Duration::ZERO), &lines).got
+    };
+    let late = given_up("runs", "running");
+    assert!(matches!(late, Err(NotReady::Late(_))), "{late:?}");
+    let broken = given_up("gone", "exited");
+    assert!(matches!(broken, Err(NotReady::Broken(_))), "{broken:?}");
 }
 
 /// Nobody waits any more: it stops asking.

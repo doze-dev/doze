@@ -25,7 +25,8 @@ pub(crate) async fn after_ready(
     let SvcKind::Planned(p) = &svc.kind else {
         return Ok(unit);
     };
-    let Some(s) = p.structure() else {
+    // What it declares is made in one that is ready.
+    let Some(s) = p.structure().filter(|_| unit.late().is_none()) else {
         return Ok(unit);
     };
     let msg = match crate::converge::on_start(s, ctx).await {

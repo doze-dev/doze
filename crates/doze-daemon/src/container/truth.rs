@@ -24,7 +24,8 @@
 //!
 //! Adopted, the container is the stack's again: its process attaches (the start is `unchanged`), its log is the
 //! stack's, and it sleeps after the stack's idle time. One that cannot be adopted (the wake fails) is put to sleep
-//! there instead: nothing of the stack's runs behind its daemon's back.
+//! there instead: nothing of the stack's runs behind its daemon's back. Except one that is not ready yet, or is late: it
+//! may be in the middle of its first start, and is left to run.
 
 use doze_containers_proto::control::{ContainerPhase, ReadyState};
 use doze_engine::State;
@@ -49,7 +50,7 @@ pub enum Seen {
     Starting,
     /// Running, waking, or dozing (frozen in place, thawed by a connection).
     Awake,
-    /// Running, but not ready in the time it was given: the engine probes it no more.
+    /// Running, but not ready in the time it was given: left to run, and awake once a look of the engine's passes.
     Late,
 }
 

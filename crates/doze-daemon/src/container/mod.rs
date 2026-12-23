@@ -43,6 +43,7 @@ use doze_engine::stack::{BoxFuture, Endpoint, PlanCtx, Planned, Planner};
 use doze_module_proto::msg::run::{Plan, Process, Ready, StopHow};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+use tokio::sync::watch;
 
 pub use request::{BLOCK_LABEL, SPEC_LABEL, STACK_LABEL, TRUST_LABEL, Want};
 pub use settle::{keep_off_stopped, stop_all_left};
@@ -99,7 +100,7 @@ pub struct ContainerPlanner {
     ready: Arc<Mutex<Option<engine::Prepared>>>,
     /// What the engine has the container doing, as the daemon last heard it while following the engine (unknown when
     /// it is not): the one awake or asleep the stack says of it (`truth::shown`).
-    seen: Arc<Mutex<truth::Seen>>,
+    seen: Arc<watch::Sender<truth::Seen>>,
 }
 
 impl ContainerPlanner {
@@ -112,7 +113,7 @@ impl ContainerPlanner {
             home: PathBuf::from(&cfg.home),
             program,
             ready: Arc::new(Mutex::new(None)),
-            seen: Arc::new(Mutex::new(truth::Seen::Unknown)),
+            seen: Arc::new(watch::Sender::new(truth::Seen::Unknown)),
         })
     }
 
@@ -123,17 +124,18 @@ impl ContainerPlanner {
 
     /// What the engine has its container doing, as the daemon follows it.
     pub fn seen(&self) -> truth::Seen {
-        *crate::lock(&self.seen)
+        *self.seen.borrow()
     }
 
     /// Hears the engine's phase; `true` when it moved. (Only the follower hears it, and it runs where the engine's
     /// client builds.)
     #[cfg(unix)]
     pub(crate) fn heard(&self, now: truth::Seen) -> bool {
-        let mut held = crate::lock(&self.seen);
-        let moved = *held != now;
-        *held = now;
-        moved
+        self.seen.send_if_modified(|held| {
+            let moved = *held != now;
+            *held = now;
+            moved
+        })
     }
 
     /// Makes the container ready (blocking: on a thread of its own). Once it is, later calls answer at once.

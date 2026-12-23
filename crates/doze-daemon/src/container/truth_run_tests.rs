@@ -80,12 +80,15 @@ fn planner(dir: &Path, socket: &Path) -> ContainerPlanner {
     }
 }
 
-fn block_on<F: std::future::Future>(f: F) -> F::Output {
+fn runtime() -> tokio::runtime::Runtime {
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .unwrap()
-        .block_on(f)
+}
+
+fn block_on<F: std::future::Future>(f: F) -> F::Output {
+    runtime().block_on(f)
 }
 
 /// What `sleep mail` and `off mail` leave the engine with, once the stack has done them: each row is what the engine
@@ -292,6 +295,56 @@ fn the_follower_looks_at_each_container_then_follows_its_events() {
     let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
     let gone = s.0.join("none").join("engine.sock");
     assert!(!follow_once(&gone, &BTreeSet::new(), &tx));
+}
+
+/// The stack's engine over `all`.
+fn stack(s: &Scratch, all: &[Arc<ContainerPlanner>]) -> doze_engine::Engine {
+    let mut b = doze_engine::Engine::builder("post", s.0.join("data"));
+    for p in all {
+        b = b.service(doze_engine::Service::planned(&p.want.block, p.clone()));
+    }
+    b.build().unwrap()
+}
+
+/// An adoption that fails has the container put to sleep in the engine, so that nothing of the stack's runs behind its
+/// back; but never one that is still starting, or late: it may be in the middle of its first start.
+#[test]
+fn an_adoption_that_fails_stops_no_container_that_is_not_ready() {
+    use super::truth::Fix;
+    let not_ready = |state: &str| {
+        let mut v = view("running");
+        v["ok"]["container"]["ready"] =
+            json!({"state": state, "probe": "port 8025", "within_ms": 1000});
+        v
+    };
+    let rows = [
+        ("starting", not_ready("starting"), false),
+        ("late", not_ready("not-ready"), false),
+        ("ready", not_ready("ready"), true),
+    ];
+    for (case, then, slept) in rows {
+        let s = Scratch::new(case);
+        // Nothing answers what the start needs, so the stack cannot take it up.
+        let lines = [
+            answer("container.inspect", &then),
+            answer("container.sleep", &view("asleep")),
+        ];
+        let fake = engine(&s, &lines);
+        let all = [Arc::new(planner(&s.0, fake.socket()))];
+        let failing = ContainerPlanner {
+            socket: s.0.join("none.sock"),
+            ..planner(&s.0, fake.socket())
+        };
+        let e = {
+            let _here = runtime().enter();
+            stack(&s, &[Arc::new(failing)])
+        };
+        let why = runtime()
+            .block_on(super::truth_run::apply(&e, &all[0], Fix::Adopt))
+            .unwrap_err();
+        let asked = fake.ops().iter().any(|op| op == "container.sleep");
+        assert_eq!(asked, slept, "{case}: {why}");
+    }
 }
 
 /// The check after a verb asks the engine only while its daemon runs (it holds `daemon.lock` beside its socket, as

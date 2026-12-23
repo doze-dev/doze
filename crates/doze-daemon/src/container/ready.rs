@@ -66,6 +66,17 @@ impl Readiness for ContainerPlanner {
                 .unwrap_or_else(|e| Err(NotReady::Broken(e.to_string())))
         })
     }
+
+    /// The engine looks at a late container now and then, and its events say when a look passes (`truth_run.rs` follows
+    /// them). An engine that says nothing of readiness has it awake, which is all there is to know.
+    fn late_ready(&self) -> BoxFuture<'_, ()> {
+        let mut seen = self.seen.subscribe();
+        Box::pin(async move {
+            if seen.wait_for(|s| *s == super::Seen::Awake).await.is_err() {
+                std::future::pending::<()>().await;
+            }
+        })
+    }
 }
 
 impl Wait {
@@ -76,11 +87,24 @@ impl Wait {
                 Ok(said) => return said,
                 Err(why) => why,
             };
-            if self.over.load(Ordering::Relaxed) || Instant::now() >= self.until {
+            if self.over.load(Ordering::Relaxed) {
                 return Err(NotReady::Broken(why));
+            }
+            if Instant::now() >= self.until {
+                return Err(self.given_up(why));
             }
             std::thread::sleep(again);
             again = (again * 2).min(AGAIN_MAX);
+        }
+    }
+
+    /// The engine settled nothing in all this time. A container that runs is late, and left to run as any late one is.
+    fn given_up(&self, why: String) -> NotReady {
+        let runs = engine::look(&self.socket, &self.name).is_ok_and(super::Seen::up);
+        if runs {
+            NotReady::Late(format!("not ready in time: {why}"))
+        } else {
+            NotReady::Broken(why)
         }
     }
 

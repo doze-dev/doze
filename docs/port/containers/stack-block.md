@@ -37,7 +37,7 @@ app "catalog" {
 | `ready` | `tcp()` / `http()` / `log()` / `exec()` | the probe functions apps use, all asked from inside the container's VM by the containers engine; `exec` runs in the container with its `/bin/sh -c`, and needs no `port`. Unset: `port` listening. An image's `HEALTHCHECK` is not asked: one that is broken would stop a block that works. Postgres: `exec("pg_isready -h 127.0.0.1")`, since its port opens a moment before it takes a query |
 | `volume "<name>" { path }` | nested block | engine volume `<stack>-<block>-<name>`, labelled with the stack |
 | `mount { source, path, read_only }` | nested block | a folder of the project (engine share roots: `/Users`, `/Volumes`, `/tmp`, `/var/folders`) |
-| `ready_timeout` | duration | how long it may take to be ready, from its process's start (default 60 s); connections are held that long, then closed, and its state and log say what was missing |
+| `ready_timeout` | duration | how long it may take to be ready, from its process's start (unset: the containers engine's default, 120 s); connections are held that long, then closed. A container that is late is not stopped: its state and log say what was missing, and it is ready once a later look passes |
 | `platform`, `user`, `workdir` | string | `linux/amd64` or `linux/arm64`; the user; an absolute folder inside it |
 | `init` | bool, default **true** | the engine's small init as its first process, so a stop (every sleep) ends it cleanly; a program run as PID 1 otherwise ignores SIGTERM and is killed after the grace (busybox httpd: "killed (137)" after 10 s) |
 | `trust_doze_ca` | bool, default **true** | the doze root in the container's store and `SSL_CERT_FILE`, `NODE_EXTRA_CA_CERTS`, `REQUESTS_CA_BUNDLE` (engine label `dev.doze.ca=true`, `RunPlan::trusting`) |
@@ -67,7 +67,9 @@ One engine per machine, owned by the engine (the VM, its sleep, its activation).
 - Ready: the containers engine's fact (its decision 0027). The daemon waits with `container.ready` (`container/ready.rs`)
   where an app's own check would run, and says the block's `ready` and `ready_timeout` in it. Neither is a label nor in
   the block's fingerprint, so an edit of one is heard at the next wake and makes no container again. It never probes the published port itself: that listener accepts before the
-  program does. An engine from before the op leaves it to the old check, and refuses `exec` with what to do. While the
+  program does. A container that is late (a database with a long seed on its first start) runs on: the start answers its
+  waiters with what was missing, the instance runs and says `not-ready`, the idle rule leaves it alone for its first
+  hour, and it is ready when the engine's look passes. An engine from before the op leaves it to the old check, and refuses `exec` with what to do. While the
   engine has it starting the stack says `waking`, whoever started it.
 - Sleep: the reaper stops that process, which puts the container to sleep in the engine (2026-12-09, the owner: a
   stack's container must not vanish from the Containers lists when it sleeps). It reads `asleep` in every list

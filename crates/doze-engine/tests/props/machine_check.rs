@@ -13,6 +13,13 @@ pub(super) fn check(m: &Machine, s: &Shell, now: Now) {
         assert!(live <= 1, "{name} has {live} copies running at once");
     }
     for inst in m.table().snapshot(now) {
+        // Late is said only of what runs.
+        assert!(
+            m.table().late(&inst.name).is_none() || inst.state.running(),
+            "{} is late and {:?}",
+            inst.name,
+            inst.state
+        );
         // Invariant 11.
         if inst.name == TASK {
             assert!(!inst.state.running(), "the task is {:?}", inst.state);
