@@ -277,6 +277,14 @@ fn bound_labels(l: &mut Labels, b: Option<&doze_bind::BoundInstance>, zone: &Zon
     }
 }
 
+/// How long a daemon asked to stop waits for a reset, a migrate, an add or a remove that is under way. `doze down`
+/// waits this much longer for the daemon (its `STOP_WAIT`).
+const WORK_WAIT: std::time::Duration = std::time::Duration::from_secs(20);
+
+fn say_line(line: String) {
+    crate::say::say(format_args!("{line}"));
+}
+
 async fn run(config: &Path, build: &doze_control::Build) -> Result<(), String> {
     // The stop handlers first: once the socket or the pid file exists, a stop must be a graceful one, not the
     // default SIGTERM that ends the process mid-way (embed.rs on macOS: stopped by the signal, not after it).
@@ -289,6 +297,7 @@ async fn run(config: &Path, build: &doze_control::Build) -> Result<(), String> {
     let mut assembled = assemble(config, &build.version, catalog.clone(), BTreeMap::new()).await?;
     // Before the front opens and anything can start: what a daemon of this stack that was killed left running.
     running::stop_leftovers(&assembled.engine).await;
+    crate::admin::finish_resets(&assembled.engine, &mut say_line).await;
     let front = Arc::new(assembled.open_front());
     let Assembled {
         cfg,
@@ -339,6 +348,7 @@ async fn run(config: &Path, build: &doze_control::Build) -> Result<(), String> {
         asked.map_or_else(|e| e.to_string(), |()| "asked to".into())
     ));
     serving.stop();
+    crate::admin::let_work_end(&daemon, WORK_WAIT, &mut say_line).await;
     // Before the front closes, which releases every name: parked, they keep resolving until the stack is back.
     zone.park();
     modules.abort();

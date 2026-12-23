@@ -112,7 +112,7 @@ async fn work_outlives_a_request_given_up_and_then_puts_the_instance_back() {
     let (finish, wait) = mpsc::channel::<()>();
     let working = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let (owned, w) = (d.clone(), std::sync::Arc::clone(&working));
-    let request = while_kept_off(&d, "db", "reset", move || async move {
+    let work = move || async move {
         // Real work on a blocking thread, as a wipe of a big folder is.
         let _ = owned
             .heavy(move || {
@@ -121,7 +121,8 @@ async fn work_outlives_a_request_given_up_and_then_puts_the_instance_back() {
                 w.store(false, std::sync::atomic::Ordering::SeqCst);
             })
             .await;
-    });
+    };
+    let request = while_kept_off(&d, "db", "reset", work, |()| true);
     assert!(
         tokio::time::timeout(Duration::from_millis(500), request)
             .await
@@ -214,5 +215,116 @@ async fn on_and_off_are_refused_while_the_instance_is_worked_on() {
     assert!(e.get("db").unwrap().off);
     crate::unary::off(&d, "db", false).await.unwrap();
     assert!(!e.get("db").unwrap().off);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A folder that cannot be emptied (a folder in it that refuses writes) and so cannot be removed.
+#[cfg(unix)]
+fn stuck_data(data: &std::path::Path) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt as _;
+    let held = data.join("held");
+    std::fs::create_dir_all(&held).unwrap();
+    std::fs::write(held.join("row"), "x").unwrap();
+    std::fs::set_permissions(&held, std::fs::Permissions::from_mode(0o555)).unwrap();
+    held
+}
+
+#[cfg(unix)]
+fn free(held: &std::path::Path) {
+    use std::os::unix::fs::PermissionsExt as _;
+    std::fs::set_permissions(held, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+/// A reset whose removal fails part-way does not put the instance back: nothing may start on what is left. The
+/// error names what is left and the way on, and the note that a reset is under way stays until one finishes.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_reset_that_fails_part_way_leaves_the_instance_off_and_says_what_is_left() {
+    let (d, e, dir) = stack("resetfail");
+    let data = e.stack().cluster_dir("db");
+    let held = stuck_data(&data);
+    let r = reset(&d, "db").await;
+    assert!(!r.ok);
+    assert!(
+        r.error.contains(&data.display().to_string())
+            && r.error.contains("stays turned off")
+            && r.error.contains("`doze reset db` again, then `doze on db`"),
+        "{}",
+        r.error
+    );
+    assert!(e.get("db").unwrap().off, "put back on the remains");
+    assert!(e.wake("db", Cause::Command).await.is_err());
+    let note = data.with_file_name("db.resetting");
+    assert!(note.is_file(), "nothing on disk says a reset is under way");
+    free(&held);
+    let again = reset(&d, "db").await;
+    assert!(again.ok, "{}", again.error);
+    assert!(!data.exists() && !note.exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A daemon stopped in the middle of a reset left the note and part of the data: the next one finishes the reset
+/// before anything starts, and says so in one line. One it cannot finish leaves the instance turned off.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_reset_cut_short_is_finished_by_the_next_daemon() {
+    let (_d, e, dir) = stack("resetcut");
+    let data = e.stack().cluster_dir("db");
+    let note = data.with_file_name("db.resetting");
+    std::fs::create_dir_all(data.join("base")).unwrap();
+    std::fs::write(&note, "").unwrap();
+    let mut said = Vec::new();
+    finish_resets(&e, &mut |line| said.push(line)).await;
+    assert!(!data.exists() && !note.exists());
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(
+        said[0].starts_with("finished the reset of \"db\""),
+        "{said:?}"
+    );
+    assert!(!e.get("db").unwrap().off);
+    // Nothing to finish: nothing said, nothing touched.
+    std::fs::create_dir_all(data.join("base")).unwrap();
+    finish_resets(&e, &mut |line| said.push(line)).await;
+    assert!(data.join("base").is_dir() && said.len() == 1);
+    // One that cannot be finished.
+    let held = stuck_data(&data);
+    std::fs::write(&note, "").unwrap();
+    finish_resets(&e, &mut |line| said.push(line)).await;
+    assert!(said[1].contains("could not be finished"), "{said:?}");
+    assert!(e.get("db").unwrap().off && note.is_file());
+    free(&held);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A daemon asked to stop waits for work on an instance's data to end, says what it waits for, and gives up at its
+/// bound, saying that too.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_stop_waits_for_work_under_way_up_to_its_bound() {
+    let (d, _e, dir) = stack("stopwait");
+    let mut said = Vec::new();
+    let_work_end(&d, Duration::from_secs(5), &mut |line| said.push(line)).await;
+    assert!(said.is_empty(), "{said:?}");
+    let held = d.claim("db", "reset").unwrap();
+    let ending = tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        drop(held);
+    });
+    let from = std::time::Instant::now();
+    let_work_end(&d, Duration::from_secs(5), &mut |line| said.push(line)).await;
+    let waited = from.elapsed();
+    ending.await.unwrap();
+    assert!(waited >= Duration::from_millis(250) && waited < Duration::from_secs(4));
+    assert_eq!(
+        said,
+        ["waiting up to 5s before stopping: \"db\" is being reset"]
+    );
+    let _held = d.claim("db", "migrated").unwrap();
+    let from = std::time::Instant::now();
+    let_work_end(&d, Duration::from_millis(200), &mut |line| said.push(line)).await;
+    assert!(from.elapsed() < Duration::from_secs(2));
+    assert!(
+        said[2].starts_with("stopping all the same: \"db\" is being migrated"),
+        "{said:?}"
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }

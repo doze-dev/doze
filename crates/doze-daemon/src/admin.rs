@@ -38,6 +38,8 @@ fn not_declared(name: &str) -> Response {
 pub(crate) struct KeptOff<T> {
     pub(crate) made: T,
     pub(crate) put_back: Result<(), String>,
+    /// The instance was on before and was left turned off, because of what the work made.
+    pub(crate) left_off: bool,
 }
 
 /// Runs `work` on `name` (`doing` says what it is, as in "is being reset") while nothing can start it: holds the
@@ -48,12 +50,14 @@ pub(crate) struct KeptOff<T> {
 ///
 /// The work owns the hold, not the request: it runs as a task of its own, so when the caller gives up half-way (its
 /// client hung up and the request was dropped) the work goes on to its end with the instance still off and the
-/// name still held, and only then puts the instance back. A folder half deleted is never started on.
+/// name still held, and only then puts the instance back. A folder half deleted is never started on: `back` says,
+/// of what the work made, whether the instance may go back into the run at all.
 pub(crate) async fn while_kept_off<T, F>(
     d: &Daemon,
     name: &str,
     doing: &'static str,
     work: impl FnOnce() -> F + Send + 'static,
+    back: fn(&T) -> bool,
 ) -> Result<KeptOff<T>, String>
 where
     F: std::future::Future<Output = T> + Send + 'static,
@@ -65,7 +69,7 @@ where
         let (_held, name) = (held, owned);
         let was_off = e.get(&name).is_some_and(|i| i.off);
         // For a task that ends without reaching its last lines (its work panicked).
-        let mut back = PutBack {
+        let mut guard = PutBack {
             engine: e.clone(),
             name: name.clone(),
             owed: !was_off,
@@ -74,7 +78,8 @@ where
             .await
             .map_err(|err| format!("stopping {name:?}: {err}"))?;
         let made = work().await;
-        let put_back = match was_off {
+        let left_off = !was_off && !back(&made);
+        let put_back = match was_off || left_off {
             true => Ok(()),
             false => e.set_off(&name, false).await.map_err(|err| {
                 format!(
@@ -82,8 +87,12 @@ where
                 )
             }),
         };
-        back.owed = false;
-        Ok(KeptOff { made, put_back })
+        guard.owed = false;
+        Ok(KeptOff {
+            made,
+            put_back,
+            left_off,
+        })
     });
     job.await
         .map_err(|err| format!("the work on {name:?} ended before it was done: {err}"))?
@@ -112,7 +121,8 @@ impl Drop for PutBack {
 }
 
 /// `reset`: stops the instance and keeps it from waking, removes its data and run folders, and forgets a task's
-/// last run (it runs again at its next trigger). The instance is back in the run, asleep, when this answers.
+/// last run (it runs again at its next trigger). The instance is back in the run, asleep, when this answers. When
+/// the removal fails part-way it is not: it stays turned off, so nothing starts on what is left of the data.
 pub(crate) async fn reset(d: &Daemon, name: &str) -> Response {
     if name.is_empty() {
         return failed("reset needs an instance name".into(), "");
@@ -121,25 +131,120 @@ pub(crate) async fn reset(d: &Daemon, name: &str) -> Response {
         return not_declared(name);
     }
     let (owned, its) = (d.clone(), name.to_owned());
-    let wiped = while_kept_off(d, name, "reset", move || async move {
+    let work = move || async move {
         // Its containers go with its data (`crate::container::for_modules`).
         crate::container::for_modules::remove_owned_by(owned.module(&its)).await;
         // A data folder can hold many files, and the task record is a file rewritten: on a blocking thread.
-        let d = owned.clone();
-        owned
-            .heavy(move || wipe(&d, &its))
-            .await
-            .unwrap_or_else(|err| failed(err, ""))
-    })
-    .await;
-    match wiped {
+        let e = owned.engine().clone();
+        owned.heavy(move || wipe(&e, &its)).await.and_then(|w| w)
+    };
+    match while_kept_off(d, name, "reset", work, Result::is_ok).await {
         Err(err) => failed(err, ""),
-        Ok(KeptOff { made, put_back }) if made.ok => match put_back {
-            Ok(()) => made,
+        Ok(KeptOff {
+            made: Ok(()),
+            put_back,
+            ..
+        }) => match put_back {
+            Ok(()) => ok(),
             Err(err) => failed(format!("the data of {name:?} was removed, but {err}"), ""),
         },
-        Ok(KeptOff { made, .. }) => made,
+        Ok(KeptOff {
+            made: Err(why),
+            left_off,
+            ..
+        }) => failed(not_reset(name, &why, left_off), ""),
     }
+}
+
+/// What to say of a reset that did not remove everything: what is left, that nothing starts on it, and the way on.
+fn not_reset(name: &str, why: &str, left_off: bool) -> String {
+    let on = if left_off {
+        format!(", then `doze on {name}`")
+    } else {
+        String::new()
+    };
+    format!(
+        "{why}. {name:?} stays turned off so that nothing starts on what is left of its data: run `doze reset {name}` again{on}"
+    )
+}
+
+/// The note a reset leaves beside an instance's data folder (`<data folder>.resetting`, an empty file) from before
+/// it removes anything until everything is removed. A daemon stopped in the middle of a reset leaves it, and the
+/// next daemon finishes the reset before anything can start ([`finish_resets`]): the user asked for an empty
+/// instance, and a folder half removed is not data to start on.
+fn resetting_note(data: &std::path::Path) -> Option<std::path::PathBuf> {
+    let name = data.file_name()?.to_string_lossy().into_owned();
+    Some(data.with_file_name(format!("{name}.resetting")))
+}
+
+/// Finishes each reset an earlier daemon was stopped in the middle of, and says so in one line each. One that cannot
+/// be finished leaves its instance turned off, and the line names the way on. Call before anything can start.
+pub(crate) async fn finish_resets(e: &doze_engine::Engine, say: &mut (dyn FnMut(String) + Send)) {
+    let owned = e.clone();
+    let finished = tokio::task::spawn_blocking(move || {
+        let mut out = Vec::new();
+        for inst in owned.snapshot() {
+            let note = resetting_note(&owned.stack().cluster_dir(&inst.name));
+            if note.is_some_and(|n| n.is_file()) {
+                let done = wipe(&owned, &inst.name);
+                out.push((inst.name, done));
+            }
+        }
+        out
+    })
+    .await
+    .unwrap_or_default();
+    for (name, done) in finished {
+        match done {
+            Ok(()) => say(format!(
+                "finished the reset of {name:?} that an earlier doze daemon was stopped in the middle of: its data is removed"
+            )),
+            Err(why) => {
+                let _ = e.set_off(&name, true).await;
+                say(format!(
+                    "the reset of {name:?} that an earlier doze daemon was stopped in the middle of could not be finished: {}",
+                    not_reset(&name, &why, true)
+                ));
+            }
+        }
+    }
+}
+
+/// Waits, for at most `bound`, until no instance is being reset, migrated, added or removed, and says what it waits
+/// for. A daemon asked to stop calls it before it stops anything: work on an instance's data is not cut off in the
+/// middle when a moment more would let it end.
+pub(crate) async fn let_work_end(
+    d: &Daemon,
+    bound: std::time::Duration,
+    say: &mut (dyn FnMut(String) + Send),
+) {
+    const LOOK: std::time::Duration = std::time::Duration::from_millis(50);
+    let under_way = || {
+        crate::lock(&d.inner.busy)
+            .iter()
+            .map(|(name, doing)| format!("{name:?} is being {doing}"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let first = under_way();
+    if first.is_empty() {
+        return;
+    }
+    say(format!(
+        "waiting up to {}s before stopping: {first}",
+        bound.as_secs()
+    ));
+    let from = tokio::time::Instant::now();
+    while from.elapsed() < bound {
+        tokio::time::sleep(LOOK).await;
+        if under_way().is_empty() {
+            return;
+        }
+    }
+    say(format!(
+        "stopping all the same: {}; the next start finishes a reset, and says how to mend a migration",
+        under_way()
+    ));
 }
 
 /// The note a module leaves beside an instance's data folder while a `migrate` of it is under way
@@ -150,11 +255,24 @@ fn migrating_note(data: &std::path::Path) -> Option<std::path::PathBuf> {
     Some(data.with_file_name(format!("{name}.migrating")))
 }
 
-/// Removes `name`'s data and run folders, then the note of an unfinished migrate, and forgets a task's last run.
-/// It blocks.
-fn wipe(d: &Daemon, name: &str) -> Response {
-    let e = d.engine();
+/// Removes `name`'s data and run folders, then the note of an unfinished migrate, and forgets a task's last run,
+/// all between writing and removing the note that a reset is under way. It blocks.
+fn wipe(e: &doze_engine::Engine, name: &str) -> Result<(), String> {
     let stack = e.stack();
+    let under_way = resetting_note(&stack.cluster_dir(name));
+    if let Some(note) = &under_way {
+        match std::fs::File::create(note).and_then(|f| f.sync_all()) {
+            Ok(()) => {}
+            // No folder to hold the note: the instance never ran, and has no data.
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+            Err(err) => {
+                return Err(format!(
+                    "nothing of {name:?} was removed: {} could not be written first ({err})",
+                    note.display()
+                ));
+            }
+        }
+    }
     for (what, dir) in [
         ("data", stack.cluster_dir(name)),
         ("sockets", stack.run_dir().join(name)),
@@ -162,7 +280,12 @@ fn wipe(d: &Daemon, name: &str) -> Response {
         match std::fs::remove_dir_all(&dir) {
             Ok(()) => {}
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
-            Err(err) => return failed(format!("removing {what} for {name:?}: {err}"), ""),
+            Err(err) => {
+                return Err(format!(
+                    "removing {what} for {name:?}: {err}; part of {} is left",
+                    dir.display()
+                ));
+            }
         }
     }
     // After the data: a reset cut short between the two leaves the note to refuse a start, never a start on what
@@ -171,18 +294,19 @@ fn wipe(d: &Daemon, name: &str) -> Response {
         match std::fs::remove_file(&note) {
             Ok(()) => {}
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
-            Err(err) => {
-                return failed(
-                    format!("removing {} for {name:?}: {err}", note.display()),
-                    "",
-                );
-            }
+            Err(err) => return Err(format!("removing {} for {name:?}: {err}", note.display())),
         }
     }
     if e.is_task(name) {
         e.set_task_record(name, None);
     }
-    ok()
+    // Last: with this gone the reset is done, and the instance starts empty.
+    match under_way.map(std::fs::remove_file) {
+        Some(Err(err)) if err.kind() != std::io::ErrorKind::NotFound => Err(format!(
+            "the data of {name:?} is removed, but not the note that a reset is under way: {err}"
+        )),
+        _ => Ok(()),
+    }
 }
 
 /// The module instance `name` and whether it runs; `Err` is the answer to give.
@@ -347,9 +471,15 @@ pub(crate) async fn migrate(d: &Daemon, name: &str) -> Response {
     let KeptOff {
         made: moved,
         put_back,
-    } = match while_kept_off(d, name, "migrated", move || async move {
-        mi.migrate(&ctx).await
-    })
+        ..
+    } = match while_kept_off(
+        d,
+        name,
+        "migrated",
+        move || async move { mi.migrate(&ctx).await },
+        // A migrate that failed leaves its own note, which refuses the start and says how to mend it.
+        |_| true,
+    )
     .await
     {
         Ok(kept) => kept,

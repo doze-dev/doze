@@ -26,11 +26,12 @@ use serde::Serialize;
 use std::path::PathBuf;
 use std::time::{Duration, Instant, SystemTime};
 
-/// Past the daemon's whole stop: dependants before what they need, every wave under one 120 s deadline (doze-engine's
+/// Past the daemon's whole stop: at most 20 s for a reset or a migrate under way to end (doze-daemon's `WORK_WAIT`),
+/// then dependants before what they need, every wave under one 120 s deadline (doze-engine's
 /// `SHUTDOWN_LIMIT`), then at most 5 s for the kills and hurried stops it makes at the deadline, then its runtime's 5 s.
 /// Go waited 20 s, which a stack two needs deep with a slow stopper at each level can pass: `down` would report a
 /// failure and let go of the stack lock while the daemon was still stopping, and an `up` would race it.
-const STOP_WAIT: Duration = Duration::from_secs(140);
+const STOP_WAIT: Duration = Duration::from_secs(160);
 const POLL: Duration = Duration::from_millis(100);
 /// The daemon writes its pid file just after its socket accepts; a `down` in that instant waits this long for it.
 const PID_WAIT: Duration = Duration::from_secs(2);
