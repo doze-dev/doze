@@ -1,5 +1,7 @@
 //! The sweep at a daemon's start against real processes: it signals only what it can prove is the recorded tree, and
-//! leaves everything else running with its record kept and its pid named.
+//! leaves everything else running with its record kept and its pid named. Unix only: on Windows a dead daemon's Job
+//! objects end every tree it started, so there is nothing to sweep and nothing to prove.
+#![cfg(unix)]
 
 mod common;
 
