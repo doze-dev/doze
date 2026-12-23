@@ -120,8 +120,17 @@ fn file_name(p: &Path) -> String {
     )
 }
 
-/// An instance with no client: a module that declares none, an app, a container or a service ([`no_client_for_url`]).
+/// An instance with no client: one disabled in doze.hcl (it has no address, whatever its block writes), a module that
+/// declares none, an app, a container or a service ([`no_client_for_url`]).
 fn no_client(v: &InstanceView) -> Diagnostic {
+    if v.paused {
+        let what = format!("{} {} is disabled in doze.hcl", v.kind, v.name);
+        return Diagnostic::new(
+            ids::NOTHING_TO_DO,
+            format!("nothing to connect with: {what}"),
+        )
+        .fix("take enabled = false out of its block, then doze up".to_owned());
+    }
     if matches!(v.kind.as_str(), "container" | "service") {
         return no_client_for_url(v);
     }
@@ -194,6 +203,29 @@ fn missing(c: &ClientView, name: &str) -> Diagnostic {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A disabled block has no address, so the daemon says no url for it: that is what is said, not that the block writes
+    /// none.
+    #[test]
+    fn a_disabled_block_is_said_to_be_disabled_whatever_it_writes() {
+        for (kind, name) in [("container", "db"), ("service", "mail")] {
+            let v = InstanceView {
+                kind: kind.into(),
+                name: name.into(),
+                disabled: true,
+                paused: true,
+                ..InstanceView::default()
+            };
+            let d = no_client(&v);
+            assert!(
+                d.message.contains(&format!("{kind} {name} is disabled")),
+                "{}",
+                d.message
+            );
+            assert!(!format!("{d:?}").contains("a url"), "{d:?}");
+            assert!(format!("{d:?}").contains("enabled = false"), "{d:?}");
+        }
+    }
 
     #[test]
     fn the_engines_own_build_comes_first_then_path_then_the_fallbacks() {
