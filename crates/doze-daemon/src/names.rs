@@ -91,7 +91,7 @@ impl Zone {
         let stack = cfg.stack();
         let reg = Registry::open(&home, OWNER);
         let project = project_dir(cfg);
-        refuse_shared_name(&stack, &home, &project)?;
+        refuse_shared_name(cfg)?;
         if !cfg.defaults.names {
             return Ok(Zone::new(reg, Addressing::Off, stack, home, project, None));
         }
@@ -433,16 +433,16 @@ fn backend_of(f: &Fronted, inst: &str, l: &ListenerPlan, run_dir: &Path) -> Addr
 }
 
 /// An error when `stack` is the shared stack's name and `project` (the folder) is not the shared stack's.
-fn refuse_shared_name(stack: &str, home: &Path, project: &str) -> Result<(), String> {
+fn refuse_shared_name(cfg: &doze_config::Config) -> Result<(), String> {
     use doze_projects::shared;
-    if stack != shared::NAME || shared::is(home, Path::new(project)) {
+    if cfg.shared || cfg.stack() != shared::NAME {
         return Ok(());
     }
     Err(format!(
         "a stack cannot be called {:?}: that is the stack whose containers every project can use ({}). Set another \
          stack = \"…\" in this project's doze.hcl",
         shared::NAME,
-        shared::dir(home).display()
+        shared::dir(Path::new(&cfg.home)).display()
     ))
 }
 
