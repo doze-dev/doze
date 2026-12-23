@@ -316,6 +316,30 @@ fn a_name_is_quoted_only_when_the_url_is_written_as_it_is() {
     ]);
 }
 
+/// A url with a host of its own loads, as somebody may mean it, and `doze lint` says what does not go together then.
+#[test]
+fn a_url_that_does_not_name_the_host_is_warned_of() {
+    let warnings = |url: &str| load_src("host", &container(url), true).unwrap().warnings;
+    let got = warnings("\"postgres://localhost:5432/shop\"");
+    assert_eq!(got.len(), 1, "{got:?}");
+    for want in ["doze.hcl:1", "container \"db\"", "$HOST", "doze connect"] {
+        assert!(got[0].contains(want), "{want}: {got:?}");
+    }
+    // The name says it all with names on: the port may be left out, or written.
+    for ok in [
+        "http://$HOST/",
+        "postgres://$HOST:5432/x",
+        "x://$HOST:$PORT",
+    ] {
+        assert_eq!(warnings(&format!("\"{ok}\"")), Vec::<String>::new(), "{ok}");
+    }
+    assert_eq!(
+        warnings("\"x://$$HOST:$PORT\"").len(),
+        1,
+        "text, not the variable"
+    );
+}
+
 /// A variable or a local that is the whole url is the template itself, written elsewhere.
 #[test]
 fn a_whole_url_from_a_variable_is_a_template() {

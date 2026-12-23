@@ -111,12 +111,15 @@ app "api" {
   string is there to be copied. An `output` that reads a `url` made from a `sensitive` variable is sensitive too, as one
   that reads the variable is. It is given to a client in the client's own variable, never in its arguments.
   `run/blocks.json` holds a print of the `url`, not the `url`, and the daemon's log does not say it.
-- **http or not.** With a `url`, the port is http when the `url` is: only then does the front door route the name and Open
+- **http or not.** With a `url`, the port is http when the `url` starts with `http://` or `https://`; any other scheme,
+  `ws://` and `wss://` too, counts as not http. Only then does the front door route the name and Open
   open it, at the `url` as written. Without one nothing changed: `http://` unless the image is a known database.
 - **An edit to `url` alone restarts nothing.** `doze up` has the running daemon read it again ("read db's url again from
   doze.hcl; nothing restarted for it"), and every reader and every open page of the app says the new one. An app that
   refers to it has changed too, and takes the usual restart. Whether the front door routes the name follows at the next
   start.
+- **A host written out** (`postgres://localhost:5432/shop`) is taken as written, and `doze lint` warns: the readers and the
+  apps are given that address, while `doze connect` dials where doze listens for it.
 - A `service` that writes no `url` has none to refer to (`service.mail.url` is refused, saying so): doze does not guess
   what a program speaks.
 

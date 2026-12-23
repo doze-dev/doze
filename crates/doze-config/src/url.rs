@@ -155,6 +155,13 @@ pub fn check(template: &str) -> Result<(), Refused> {
     }
 }
 
+/// Whether `template` says the instance is where doze has it: `$HOST` is in it. The port may be left to the scheme
+/// (`http://$HOST/`).
+#[must_use]
+pub fn names_the_host(template: &str) -> bool {
+    parts(template).contains(&Part::Variable("HOST"))
+}
+
 /// `template` for an instance reached at `host` and `port`. An IPv6 host is written in brackets, as a URL has it. A
 /// variable [`check`] would refuse is left as written.
 #[must_use]

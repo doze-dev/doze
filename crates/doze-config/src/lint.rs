@@ -1,10 +1,10 @@
 //! What loads but is likely a mistake (Go's `lintWarnings`; `doze lint` prints them): a variable
-//! nothing reads, a task nothing waits for and not marked manual.
+//! nothing reads, a task nothing waits for and not marked manual, a `url` with a host of its own.
 
 use crate::body::Block;
 use crate::files::Files;
 use crate::load::Runnable;
-use crate::model::{Config, Kind};
+use crate::model::{Config, Kind, title};
 use crate::refs::walk_body;
 use doze_hcl::value::quote::go_quote;
 use std::collections::BTreeSet;
@@ -57,6 +57,25 @@ pub(crate) fn warnings(
             r.def, go_quote(n)
         ));
     }
+    out.extend(urls_elsewhere(cfg, runnables));
     out.sort();
     out
+}
+
+/// The blocks whose `url` writes a host out: what reads it is sent there, and `doze connect` where doze listens.
+fn urls_elsewhere(cfg: &Config, runnables: &[Runnable<'_>]) -> Vec<String> {
+    runnables
+        .iter()
+        .filter(|r| {
+            cfg.instance(&r.name)
+                .is_some_and(|i| !i.url.is_empty() && !crate::url::names_the_host(&i.url))
+        })
+        .map(|r| {
+            format!(
+                "{}: {}: url writes its host out, so what reads it is sent there, while doze connect dials where doze listens; write $HOST for the host",
+                r.def,
+                title(r.kind, "", &r.name)
+            )
+        })
+        .collect()
 }
