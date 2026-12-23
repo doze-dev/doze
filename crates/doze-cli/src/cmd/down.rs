@@ -106,9 +106,18 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &DryRun, notices: &mut Noti
             match doze_daemon::stop_leftovers(stack.key.dir(), &mut say) {
                 Ok(Some(said)) => notices.add(said),
                 Ok(None) => {}
-                Err(why) => notices.add(format!(
-                    "did not look for processes a stopped daemon left running: {why}"
-                )),
+                Err(why) => {
+                    // A daemon holds the stack's lock (one that is starting, or one that no longer answers):
+                    // the socket and the pid file are its own, and stay.
+                    notices.add(format!(
+                        "did not look for processes a stopped daemon left running, and cleared nothing: {why}"
+                    ));
+                    let stopped = Stopped {
+                        stopped: false,
+                        cleared: Vec::new(),
+                    };
+                    return Ok(Done::ok(View::Stopped(stopped)));
+                }
             }
             false
         }
@@ -137,8 +146,13 @@ fn decide(stack: &Stack) -> Result<Found, Diagnostic> {
     Ok(Found::Gone(leftovers(&stack.key)))
 }
 
-/// The pid file's pid, if it is still the daemon that wrote it.
+/// The pid file's pid, if it is still the daemon that wrote it. A daemon holds the stack's lock for its whole life,
+/// so a lock nobody holds proves that no daemon runs, whatever has that pid now: nothing is then signalled. With
+/// the lock held, the pid must also have started before its file was written and lead its own group.
 pub(crate) fn identify(key: &StackKey) -> Option<u32> {
+    if doze_daemon::lock_held(key.dir()) != Some(true) {
+        return None;
+    }
     let pid = doze_projects::daemon_pid(key).filter(|p| p.alive)?.pid;
     let written = std::fs::metadata(key.pid_file())
         .and_then(|m| m.modified())

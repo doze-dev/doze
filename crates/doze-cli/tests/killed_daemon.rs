@@ -160,3 +160,43 @@ fn down_stops_what_a_killed_daemon_left_running() {
         );
     }
 }
+
+/// With the stack's lock held (a daemon that is starting, or one that no longer answers), `down` neither stops what
+/// the records name nor clears the socket and the pid file: they are that daemon's. Once the lock is free it does
+/// both.
+#[test]
+fn down_touches_nothing_while_a_daemon_holds_the_lock() {
+    if !Path::new("/bin/sh").exists() || !setup::sockets() {
+        return;
+    }
+    let (sb, mut host, _) = setup::prepare(&["project bare".to_owned()]);
+    host.daemon_exe = Some(std::path::PathBuf::from(env!("CARGO_BIN_EXE_doze")));
+    stack(&sb);
+    let (_reap, old) = up_then_kill_the_daemon(&sb, &host);
+    if !doze_os::process::tree_alive(old) {
+        // The system took the app down with its daemon: nothing is left to hold.
+        return;
+    }
+    let key = doze_projects::StackKey::for_config(&sb.home(), &sb.project().join("doze.hcl"));
+    assert!(
+        key.pid_file().exists(),
+        "a killed daemon leaves its pid file"
+    );
+    let held = std::fs::OpenOptions::new()
+        .write(true)
+        .open(key.dir().join("run/doze.daemon.lock"))
+        .unwrap();
+    held.try_lock().unwrap();
+
+    let down = fixture::run(&sb, &host, Terminals::default(), false, &["down"]);
+    let said = format!("{}{}", down.stdout, down.stderr);
+    assert!(said.contains("cleared nothing"), "{said}");
+    assert!(key.pid_file().exists(), "the pid file was cleared");
+    assert!(doze_os::process::tree_alive(old), "the app was stopped");
+
+    drop(held);
+    let down = fixture::run(&sb, &host, Terminals::default(), false, &["down"]);
+    assert_eq!(down.code, 0, "{}", down.stderr);
+    assert!(gone_within(old, Duration::from_secs(1)));
+    assert!(!key.pid_file().exists());
+}

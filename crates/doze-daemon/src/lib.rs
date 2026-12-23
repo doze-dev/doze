@@ -75,6 +75,24 @@ pub fn stop_leftovers(
     Ok((!swept.is_empty()).then(|| entry::leftovers_said(&swept)))
 }
 
+/// Whether a daemon holds the lock of the stack whose data folder is `data_dir` now (`doze.daemon.lock`, held from
+/// a daemon's first moments to its last): the proof that one is running or starting. `None` when the lock could not
+/// be looked at.
+#[must_use]
+pub fn lock_held(data_dir: &Path) -> Option<bool> {
+    let file = ctl::RunDir::of(data_dir).path().join("doze.daemon.lock");
+    let lock = match std::fs::OpenOptions::new().read(true).open(file) {
+        Ok(lock) => lock,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Some(false),
+        Err(_) => return None,
+    };
+    match lock.try_lock() {
+        Ok(()) => Some(false),
+        Err(std::fs::TryLockError::WouldBlock) => Some(true),
+        Err(std::fs::TryLockError::Error(_)) => None,
+    }
+}
+
 /// The pids [`stop_leftovers`] would ask to stop now. It signals nothing.
 #[must_use]
 pub fn leftovers_now(data_dir: &Path) -> Vec<u32> {
