@@ -277,3 +277,33 @@ fn up_of_another_stack_called_shared_says_why_not() {
     assert!(words.contains(&said), "{}", up.stderr);
     assert!(!key.socket().exists());
 }
+
+/// A project's `use`, with no daemon up: it is listed as the shared container it is, and lint says when this machine
+/// has no such container.
+#[test]
+fn a_projects_use_is_listed_and_checked() {
+    let (sb, host) = world(Some("container \"valkey\" {\n  image = \"valkey\"\n}\n"));
+    std::fs::write(
+        sb.project().join("doze.hcl"),
+        "use \"db\" {\n  container = \"postgres\"\n}\nuse \"valkey\" {}\n",
+    )
+    .unwrap();
+    let status = doze(&sb, &host, &["status"]);
+    assert_eq!(status.code, 0, "{}", status.stderr);
+    for word in ["Shared containers", "shared postgres", "shared valkey"] {
+        assert!(status.stdout.contains(word), "{word}: {}", status.stdout);
+    }
+    let lint = doze(&sb, &host, &["lint"]);
+    assert_eq!(lint.code, 0, "{}{}", lint.stdout, lint.stderr);
+    let warned = format!(
+        "use \"db\": there is no shared container \"postgres\". Add it to {}, or name one of: valkey",
+        shared_config(&sb).display()
+    );
+    assert!(lint.stdout.contains("2 uses"), "{}", lint.stdout);
+    assert!(lint.stdout.contains(&warned), "{}", lint.stdout);
+    assert!(
+        !lint.stdout.contains("container \"valkey\""),
+        "{}",
+        lint.stdout
+    );
+}

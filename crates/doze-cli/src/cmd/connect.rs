@@ -136,6 +136,8 @@ fn no_client(v: &InstanceView) -> Diagnostic {
     }
     let what = if v.kind == "module" {
         format!("the module that runs {} declares no client", v.name)
+    } else if v.kind == "use" {
+        format!("{} is a container of the shared stack", v.name)
     } else {
         format!(
             "{} is {} {}: only a module's instance has a client",

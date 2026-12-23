@@ -228,6 +228,16 @@ impl Drift {
         }
         for (name, kind, what) in &self.changes {
             let (sym, effect) = match (*what, kind) {
+                // Nothing of a `use` runs here: what changes is what reads its address.
+                ("new", Kind::Use) => (p.ok("+"), "the shared stack gives this stack a part of it"),
+                ("removed", Kind::Use) => (
+                    p.fail("-"),
+                    "no longer used here; its data is kept in the shared stack",
+                ),
+                (_, Kind::Use) => (
+                    p.warn("~"),
+                    "what reads it is given the other container's address",
+                ),
                 ("new", _) => (p.ok("+"), "starts when something uses it"),
                 ("removed", _) => (p.fail("-"), "stops; its data is kept"),
                 (_, Kind::Module) => (p.warn("~"), "restarts, and its structure is re-applied"),
@@ -503,6 +513,27 @@ mod tests {
             Drift::between(&then, &then).human(crate::paint::Paint::new(false)),
             ""
         );
+    }
+
+    /// Nothing of a `use` starts, stops or restarts here.
+    #[test]
+    fn a_shared_container_is_said_for_what_it_is() {
+        let d = Drift {
+            changes: vec![
+                ("cache".into(), Kind::Use, "new"),
+                ("db".into(), Kind::Use, "changed"),
+                ("old".into(), Kind::Use, "removed"),
+            ],
+            ..Drift::default()
+        };
+        let said = d.human(crate::paint::Paint::new(false));
+        for line in [
+            "+ cache          use       new      the shared stack gives this stack a part of it",
+            "~ db             use       changed  what reads it is given the other container's address",
+            "- old            use       removed  no longer used here; its data is kept in the shared stack",
+        ] {
+            assert!(said.contains(line), "{said}");
+        }
     }
 
     #[test]

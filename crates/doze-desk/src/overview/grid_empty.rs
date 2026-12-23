@@ -32,6 +32,7 @@ pub(super) fn prefix(kind: &str) -> &'static str {
         "app" => "app",
         "service" => "service",
         "container" => "container",
+        "use" => "use",
         _ => "module",
     }
 }

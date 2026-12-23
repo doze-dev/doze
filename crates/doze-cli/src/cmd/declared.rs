@@ -4,7 +4,7 @@
 //! running one say the same; the rows draw the way the daemon's do, so `status` has one renderer whether the daemon is
 //! up or not.
 
-use doze_config::{Config, Instance, Kind};
+use doze_config::{Config, Instance, Kind, Spec};
 use doze_control::InstanceView;
 
 /// Every declared instance, asleep, with the machine's names registry as it is now (who holds the front door).
@@ -47,8 +47,13 @@ fn view(cfg: &Config, i: &Instance, names: &doze_names::Peek) -> InstanceView {
         needs: i.deps.iter().map(|d| d.name.clone()).collect(),
         declared: true,
         paused: !i.enabled,
-        // A container's image, where the daemon puts it too (what the engine column shows).
-        run: i.container().map_or_else(String::new, |c| c.image.clone()),
+        // A container's image, where the daemon puts it too (what the engine column shows), or which shared container
+        // a `use` stands for.
+        run: match &i.spec {
+            Spec::Container(c) => c.image.clone(),
+            Spec::Use(u) => format!("shared {}", u.container),
+            Spec::Command(_) | Spec::Module(_) | Spec::None => String::new(),
+        },
         ..InstanceView::default()
     }
 }
