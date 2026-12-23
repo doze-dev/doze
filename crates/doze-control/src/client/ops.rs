@@ -4,8 +4,8 @@
 use super::connection::Connection;
 use super::stream::Stream;
 use crate::{
-    ActionView, Error, InstanceView, LogFrame, LogQuery, Op, Request, ResourceView, Response,
-    Snapshot, Verb,
+    ActionView, Error, InstanceView, LogFrame, LogQuery, Op, Request, ResetView, ResourceView,
+    Response, Snapshot, Verb,
 };
 
 impl Connection {
@@ -17,6 +17,19 @@ impl Connection {
     /// Runs a verb on its target and waits for it.
     pub fn run_verb(&self, verb: Verb, target: &str) -> Result<(), Error> {
         self.call(Request::verb(verb, target)).map(drop)
+    }
+
+    /// What a reset of `instance` would delete and leave, deleting nothing (`resetplan`).
+    pub fn reset_plan(&self, instance: &str) -> Result<ResetView, Error> {
+        self.call(Request::on(Op::ResetPlan, instance))?
+            .reset
+            .ok_or_else(|| Error::NoResponse("resetplan".to_owned()))
+    }
+
+    /// Resets `instance`: what was deleted and left, which a daemon says of a container.
+    pub fn reset(&self, instance: &str) -> Result<Option<ResetView>, Error> {
+        self.call(Request::verb(Verb::Reset, instance))
+            .map(|r| r.reset)
     }
 
     /// Reads lines an instance printed; it need not be running (`logs`).

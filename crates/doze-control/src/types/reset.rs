@@ -1,0 +1,84 @@
+//! What a reset of an instance would do (`resetplan`) and what it did (`reset`, for a container): Rust daemon,
+//! additive.
+
+use crate::json::is_zero_i64;
+use serde::{Deserialize, Serialize};
+
+/// What a reset deletes and leaves; the sentences are doze-display's ([`ResetView::words`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ResetView {
+    pub deletes: Vec<ResetItemView>,
+    /// What the block uses that is not the block's to delete, each with why.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub leaves: Vec<ResetItemView>,
+    /// The tasks that ran against the old data, which run again at their next trigger.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub again: Vec<String>,
+    /// It starts empty (not when all it writes to is left).
+    pub empty: bool,
+    /// Why a reset would delete nothing now; empty when it can go ahead.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub refused: String,
+}
+
+/// One thing a reset deletes, or leaves.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ResetItemView {
+    /// `container`, `volume`, `unnamed volume` or `folder`.
+    pub what: String,
+    /// The engine's name for it, or the folder's path.
+    pub name: String,
+    /// The bytes it holds; 0: not known.
+    #[serde(skip_serializing_if = "is_zero_i64")]
+    pub bytes: i64,
+    /// Why it is left; empty for one that is deleted.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub why: String,
+}
+
+impl ResetItemView {
+    /// The `what` called `name`.
+    #[must_use]
+    pub fn new(what: &str, name: &str) -> ResetItemView {
+        ResetItemView {
+            what: what.to_owned(),
+            name: name.to_owned(),
+            ..ResetItemView::default()
+        }
+    }
+
+    /// It is left, for this reason.
+    #[must_use]
+    pub fn left(self, why: impl Into<String>) -> ResetItemView {
+        ResetItemView {
+            why: why.into(),
+            ..self
+        }
+    }
+}
+
+impl ResetView {
+    /// The same, for the words.
+    #[must_use]
+    pub fn words(&self) -> doze_display::Reset {
+        let items = |all: &[ResetItemView]| {
+            all.iter()
+                .map(|i| doze_display::ResetItem {
+                    what: i.what.clone(),
+                    name: i.name.clone(),
+                    bytes: i.bytes,
+                    why: i.why.clone(),
+                })
+                .collect()
+        };
+        doze_display::Reset {
+            deletes: items(&self.deletes),
+            leaves: items(&self.leaves),
+            again: self.again.clone(),
+            empty: self.empty,
+            refused: self.refused.clone(),
+        }
+    }
+}
