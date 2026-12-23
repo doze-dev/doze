@@ -96,3 +96,97 @@ pub fn keepalive(conn: &std::net::TcpStream) -> io::Result<()> {
     let _ = conn;
     Ok(())
 }
+
+/// What a look at a Unix socket found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Listener {
+    /// Nothing accepts there: no socket, or one nobody listens on.
+    Nobody,
+    /// Something listens there, by its pid where the system says whose socket it is.
+    Somebody(Option<u32>),
+}
+
+/// Whether something listens at the Unix socket `path`. It never waits: the connection is tried without blocking,
+/// and a listener whose queue is full (which would hold a connection waiting) counts as somebody. The pid is read
+/// only inside a runtime.
+#[cfg(unix)]
+pub fn unix_listener(path: &std::path::Path) -> Listener {
+    use rustix::io::Errno;
+    use rustix::net::{AddressFamily, SocketAddrUnix, SocketType, connect, socket};
+    let Ok(addr) = SocketAddrUnix::new(path) else {
+        return Listener::Nobody;
+    };
+    let Ok(fd) = socket(AddressFamily::UNIX, SocketType::STREAM, None) else {
+        return Listener::Nobody;
+    };
+    if rustix::io::ioctl_fionbio(&fd, true).is_err() {
+        return Listener::Nobody;
+    }
+    match connect(&fd, &addr) {
+        Ok(()) => Listener::Somebody(listener_pid(fd)),
+        Err(Errno::AGAIN | Errno::INPROGRESS) => Listener::Somebody(None),
+        Err(_) => Listener::Nobody,
+    }
+}
+
+/// The pid of the process listening at the other end of the connected socket `fd`.
+#[cfg(unix)]
+fn listener_pid(fd: std::os::fd::OwnedFd) -> Option<u32> {
+    let _runtime = tokio::runtime::Handle::try_current().ok()?;
+    let stream = UnixStream::from_std(std::os::unix::net::UnixStream::from(fd)).ok()?;
+    let pid = stream.peer_cred().ok()?.pid()?;
+    u32::try_from(pid).ok().filter(|p| *p != 0)
+}
+
+#[cfg(all(test, unix))]
+mod listener_tests {
+    use super::*;
+
+    /// A listener that accepts nothing fills its queue; the look still answers at once, and says somebody is
+    /// there.
+    #[tokio::test]
+    async fn a_look_never_waits_on_a_listener_that_accepts_nothing() {
+        let dir = std::env::temp_dir().join(format!("dzos-listener-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(std::fs::create_dir_all(&dir).is_ok());
+        let path = dir.join("s.sock");
+        assert_eq!(unix_listener(&path), Listener::Nobody);
+        let listening = std::os::unix::net::UnixListener::bind(&path);
+        assert!(listening.is_ok());
+        // Connections nobody accepts, until the queue takes no more (none of these waits either).
+        let mut held = Vec::new();
+        for _ in 0..4096 {
+            let fd = rustix::net::socket(
+                rustix::net::AddressFamily::UNIX,
+                rustix::net::SocketType::STREAM,
+                None,
+            );
+            let Ok(fd) = fd else { break };
+            assert!(rustix::io::ioctl_fionbio(&fd, true).is_ok());
+            let full = rustix::net::SocketAddrUnix::new(&path)
+                .is_ok_and(|addr| rustix::net::connect(&fd, &addr).is_err());
+            held.push(fd);
+            if full {
+                break;
+            }
+        }
+        let looked = std::time::Instant::now();
+        let found = unix_listener(&path);
+        assert!(looked.elapsed() < std::time::Duration::from_millis(500));
+        // A full queue holds a connection waiting on Linux, which is somebody; macOS refuses it.
+        if cfg!(target_os = "linux") {
+            assert_eq!(found, Listener::Somebody(None));
+        }
+        drop(held);
+        drop(listening);
+        let again = std::os::unix::net::UnixListener::bind(dir.join("t.sock"));
+        assert!(again.is_ok());
+        assert_eq!(
+            unix_listener(&dir.join("t.sock")),
+            Listener::Somebody(Some(std::process::id()))
+        );
+        drop(again);
+        assert_eq!(unix_listener(&dir.join("t.sock")), Listener::Nobody);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

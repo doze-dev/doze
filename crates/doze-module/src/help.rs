@@ -171,23 +171,14 @@ pub fn prepare_backend(instance: &Instance, fallback: &str) -> Result<Address> {
     Ok(addr)
 }
 
-/// How long the look at a socket may take. A listener whose queue is full keeps a connection waiting; a module's
-/// plan must not wait with it.
-#[cfg(unix)]
-const ANSWER_WAIT: std::time::Duration = std::time::Duration::from_millis(500);
-
-/// An error if something accepts a connection on `socket`, or holds one waiting: an engine of this instance that is
-/// still running. The error names its pid when the system says whose socket it is.
+/// An error if something listens on `socket`: an engine of this instance that is still running. The look never
+/// waits ([`doze_os::net::unix_listener`]), so a module's plan is not held by a listener that accepts nothing. The
+/// error names the listener's pid when the system says whose socket it is.
 #[cfg(unix)]
 fn refuse_answering(socket: &std::path::Path, name: &str) -> Result<()> {
-    let path = socket.to_owned();
-    let who = match within(ANSWER_WAIT, move || {
-        std::os::unix::net::UnixStream::connect(path)
-    }) {
-        Some(Err(_)) => return Ok(()),
-        Some(Ok(stream)) => listener_pid(stream),
-        // Still waiting to be accepted: something listens there.
-        None => None,
+    let who = match doze_os::net::unix_listener(socket) {
+        doze_os::net::Listener::Nobody => return Ok(()),
+        doze_os::net::Listener::Somebody(who) => who,
     };
     let (who, stop) = match who {
         Some(pid) => (
@@ -207,34 +198,6 @@ fn refuse_answering(socket: &std::path::Path, name: &str) -> Result<()> {
             socket.display()
         ),
     ))
-}
-
-/// What `look` returns, or `None` when it has not returned within `limit`. It runs on a thread of its own, which
-/// ends when the look does.
-#[cfg(unix)]
-fn within<T: Send + 'static>(
-    limit: std::time::Duration,
-    look: impl FnOnce() -> T + Send + 'static,
-) -> Option<T> {
-    let (done, wait) = std::sync::mpsc::channel();
-    std::thread::Builder::new()
-        .name("socket-look".into())
-        .spawn(move || {
-            let _ = done.send(look());
-        })
-        .ok()?;
-    wait.recv_timeout(limit).ok()
-}
-
-/// The pid of the process listening at the other end of `stream`, where the system tells (and this runs inside a
-/// runtime, which reading it takes).
-#[cfg(unix)]
-fn listener_pid(stream: std::os::unix::net::UnixStream) -> Option<u32> {
-    let _runtime = tokio::runtime::Handle::try_current().ok()?;
-    stream.set_nonblocking(true).ok()?;
-    let stream = tokio::net::UnixStream::from_std(stream).ok()?;
-    let pid = stream.peer_cred().ok()?.pid()?;
-    u32::try_from(pid).ok().filter(|p| *p != 0)
 }
 
 #[cfg(not(unix))]
@@ -320,18 +283,6 @@ mod tests {
         ]);
         assert_eq!(settings(&user, &["port"]), vec![("work_mem", "64MB")]);
         assert!(is_exact("8.1.8", 2) && !is_exact("8.1", 2) && is_exact("16.14", 1));
-    }
-
-    /// A look that does not come back is given up on, so a plan never waits on a listener that accepts nothing.
-    #[cfg(unix)]
-    #[test]
-    fn a_look_that_hangs_is_given_up_on() {
-        let from = std::time::Instant::now();
-        let hung = within(std::time::Duration::from_millis(100), || {
-            std::thread::sleep(std::time::Duration::from_secs(3));
-        });
-        assert!(hung.is_none() && from.elapsed() < std::time::Duration::from_secs(2));
-        assert_eq!(within(std::time::Duration::from_secs(2), || 7), Some(7));
     }
 
     /// The refusal names the process that holds the socket, so the person knows what to stop.
