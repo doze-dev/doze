@@ -231,6 +231,9 @@ pub struct Instance {
     pub quotes: crate::quotes::Quotes,
     /// A module block's own `sleep` (an app's is in its command).
     pub sleep: Sleep,
+    /// A container's or a service's `url`: how a client reaches it, as the template the block writes
+    /// ([`crate::url`]). Empty: the block has none. Whoever knows its address fills it in ([`crate::url::at`]).
+    pub url: String,
     /// A module block's `routes = false`.
     pub no_routes: bool,
     /// A module instance one of whose listeners hands its address back to clients (module protocol minor 5).
@@ -291,6 +294,8 @@ pub struct ServiceDecl {
     pub restart: Restart,
     pub sleep: Sleep,
     pub console: String,
+    /// The block's `url` template ([`crate::url`]); empty: none.
+    pub url: String,
     pub after: Vec<Ref>,
     pub refs: Vec<Ref>,
 }

@@ -18,6 +18,8 @@ pub struct BlockPrint {
 }
 
 impl Instance {
+    /// What it is and what it runs with. Not its `url`: that only says how a client reaches it, so an edit to it alone
+    /// restarts nothing.
     pub fn fingerprint(&self) -> String {
         let mut h = Sha256::new();
         h.update(format!(

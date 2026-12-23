@@ -54,6 +54,7 @@ pub mod runspec;
 mod secrets;
 mod shape;
 pub mod stack;
+pub mod url;
 pub mod validate;
 pub mod vars;
 pub mod version;

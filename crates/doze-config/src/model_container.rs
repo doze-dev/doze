@@ -65,6 +65,8 @@ pub struct ContainerDecl {
     pub port: u16,
     /// Its own port, inside the container (`port`); 0: none.
     pub inside: u16,
-    /// What `port` carries (`protocol`): a UDP port has no `url`.
+    /// What `port` carries (`protocol`): a UDP port has no `url` unless the block writes one.
     pub protocol: Transport,
+    /// The block's `url` template ([`crate::url`]); empty: none.
+    pub url: String,
 }

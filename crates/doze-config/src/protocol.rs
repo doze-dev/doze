@@ -62,8 +62,10 @@ impl<'a> Loader<'a, '_> {
         let inside = self.service_port(body, run, &name)?;
         let host = self.port_attr(body, run, &name, crate::container::words::HOST_PORT)?;
         let protocol = self.protocol_attr(body, run, &name)?;
+        let port = if host > 0 { host } else { inside };
         Ok(ContainerDecl {
-            port: if host > 0 { host } else { inside },
+            url: self.url_attr(body, run, &name, port)?,
+            port,
             inside,
             protocol,
             name,
