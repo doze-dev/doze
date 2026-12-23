@@ -13,12 +13,16 @@ mod support;
 use doze_config::{Config, Error, Options, load, load_shape};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use support::{Fixtures, OracleHost};
 
 /// One doze.hcl loaded from a throwaway project and home.
 fn load_src(name: &str, src: &str, shape: bool) -> Result<Config, Error> {
+    // A number of its own: tests run side by side, and two may use one name.
+    static LOADS: AtomicUsize = AtomicUsize::new(0);
+    let n = LOADS.fetch_add(1, Ordering::Relaxed);
     let root: PathBuf =
-        std::env::temp_dir().join(format!("doze-config-url-{}-{name}", std::process::id()));
+        std::env::temp_dir().join(format!("doze-config-url-{}-{n}-{name}", std::process::id()));
     std::fs::create_dir_all(root.join("stack")).unwrap();
     std::fs::create_dir_all(root.join("home")).unwrap();
     std::fs::write(root.join("stack").join("doze.hcl"), src).unwrap();
