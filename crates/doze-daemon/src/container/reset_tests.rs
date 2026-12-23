@@ -366,6 +366,35 @@ async fn a_volume_another_container_mounts_refuses_the_reset() {
     assert!(!e.get("db").unwrap().off && !note(&e).exists());
 }
 
+/// Another project folder that gives the same stack name and a container db shares this one's container and volumes:
+/// the engine is not even asked.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn another_project_that_shares_the_container_refuses_the_reset() {
+    let s = Scratch::new("namesake");
+    let (d, e, p) = daemon(&s.0, DB);
+    let other = s.0.join("other");
+    std::fs::create_dir_all(&other).unwrap();
+    std::fs::write(other.join("doze.hcl"), DB).unwrap();
+    doze_projects::update(&p.home.join("projects/other"), |r| {
+        r.config = other.join("doze.hcl").to_string_lossy().into_owned();
+    })
+    .unwrap();
+    let fake = willing(&s.0, true, &[data(&[OURS])], &[]);
+    let r = admin::reset(&d, "db").await;
+    assert!(
+        r.error.contains("nothing of db was removed")
+            && r.error.contains(&*other.to_string_lossy()),
+        "{}",
+        r.error
+    );
+    assert!(fake.ops().is_empty(), "{:?}", fake.ops());
+    assert!(!e.get("db").unwrap().off && !note(&e).exists());
+    // The other gives itself a name of its own: nothing is shared now.
+    std::fs::write(other.join("doze.hcl"), DB.replace("shop", "shop-two")).unwrap();
+    let r = admin::reset(&d, "db").await;
+    assert!(r.ok, "{}", r.error);
+}
+
 /// The steps that delete, in their order. `volume.list` is the look at the end, after the two before anything went.
 const STEPS: [&str; 4] = [
     "container.stop",

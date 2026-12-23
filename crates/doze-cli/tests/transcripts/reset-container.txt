@@ -188,7 +188,7 @@ exit 1
 stderr:
 | error[DZ0703]: search cannot be reset now, and this removed nothing
 |   the volume shop-search-data is mounted by the container peek too: remove that one first (`doze containers rm peek`)
-|   fix: doze containers ps -a, then doze reset search
+|   fix: doze reset search, once what is in the way is gone
 json exit 1
 json:
 | {
@@ -203,7 +203,7 @@ json:
 |     "notes": [
 |       "the volume shop-search-data is mounted by the container peek too: remove that one first (`doze containers rm peek`)"
 |     ],
-|     "fix": "doze containers ps -a, then doze reset search"
+|     "fix": "doze reset search, once what is in the way is gone"
 |   }
 | }
 

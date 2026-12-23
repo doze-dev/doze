@@ -23,6 +23,9 @@ impl ContainerPlanner {
         if let Some(why) = self.uninstalled() {
             return Err(why);
         }
+        if let Some(why) = super::namesake::refusal(&self.home, &self.dir, &self.want) {
+            return Err(why);
+        }
         let mut c = connect(&self.socket)?;
         let container = inspect(&mut c, &self.want.container)?;
         let all = all_volumes(&mut c)?;

@@ -16,6 +16,8 @@ pub mod engine;
 #[path = "engine_off.rs"]
 pub mod engine;
 pub mod for_modules;
+#[cfg_attr(not(unix), allow(dead_code))]
+mod namesake;
 mod request;
 // The rule and its tests are for every platform; where the engine's client does not build, only the tests call it.
 #[cfg_attr(not(unix), allow(dead_code))]
@@ -101,6 +103,8 @@ pub struct ContainerPlanner {
     socket: PathBuf,
     /// doze's home, where the engine's install record says whether it was uninstalled on purpose.
     home: PathBuf,
+    /// The folder of the doze.hcl that declares it.
+    dir: PathBuf,
     /// This program, which runs the container's process.
     program: PathBuf,
     /// What [`engine::ensure`] found or made, once it has.
@@ -118,6 +122,7 @@ impl ContainerPlanner {
             want: Want::new(cfg, i, c),
             socket: engine::socket(std::path::Path::new(&cfg.home)),
             home: PathBuf::from(&cfg.home),
+            dir: PathBuf::from(&cfg.dir),
             program,
             ready: Arc::new(Mutex::new(None)),
             seen: Arc::new(Mutex::new(truth::Seen::Unknown)),
@@ -236,6 +241,7 @@ impl Planner for ContainerPlanner {
                 want: self.want.clone(),
                 socket: self.socket.clone(),
                 home: self.home.clone(),
+                dir: self.dir.clone(),
                 program: self.program.clone(),
                 ready: self.ready.clone(),
                 seen: self.seen.clone(),

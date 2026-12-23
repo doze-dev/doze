@@ -108,6 +108,13 @@ One engine per machine, owned by the engine (the VM, its sleep, its activation).
     another block's, an unnamed one another container mounts;
   - refused before anything stops: a container of its name this block did not make, its volume mounted by another
     container, no engine to ask. The answer names what is in the way.
+  - refused too while another project folder gives the same `stack` name and has a container of this name: the engine's
+    names and labels say no folder, so the two share the container and its volumes, and one's reset would delete the
+    other's data. The answer names the other folder, and the way out is a `stack` of its own for one of them; `-y` does
+    not pass it. The other folder is found in the records doze keeps of the projects it started
+    (`<home>/projects/*/project.json`), so one never started through the CLI or the app, or started under another
+    doze home, may not be known, and is not named. A record whose doze.hcl is gone counts for nothing: a folder that
+    was moved or renamed keeps what it made.
 - The dry run, the question (the CLI's and the app's) and the line after name each volume and folder, from one rule:
   the `resetplan` op, which wakes and changes nothing, or doze.hcl and the engine while no daemon runs. A daemon
   without `resetplan` is an older doze whose reset leaves the volumes: it is not asked to reset a container.

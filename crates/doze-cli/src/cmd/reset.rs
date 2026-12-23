@@ -37,7 +37,9 @@ pub(crate) fn reset(ctx: &mut Ctx<'_>, mode: &Mode, a: &SomeNames) -> Outcome {
             format!("{name} cannot be reset now, and this removed nothing"),
         )
         .note(r.refused.clone())
-        .fix(format!("doze containers ps -a, then doze reset {name}")));
+        .fix(format!(
+            "doze reset {name}, once what is in the way is gone"
+        )));
     }
     let r = Report::new(mode);
     if !mode.yes && !confirm(ctx, mode, &targets)? {

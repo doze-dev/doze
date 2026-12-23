@@ -11,6 +11,7 @@
 //! | a folder of this machine (`mount`)                      | left                                        |
 //! | its own volume, mounted by another container            | the reset is refused: nothing is removed    |
 //! | a container of its name that this block did not make    | the reset is refused: nothing is removed    |
+//! | all of it, with another project folder (`namesake.rs`)   | the reset is refused: nothing is removed    |
 //!
 //! A volume's labels are written once, when it is made, so they say who made it; a name alone proves nothing (anyone
 //! can make a volume called `shop-db-data`). One made before volumes were labelled with their block carries the stack
