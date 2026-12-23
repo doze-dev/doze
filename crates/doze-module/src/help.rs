@@ -173,6 +173,7 @@ pub fn prepare_backend(instance: &Instance, fallback: &str) -> Result<Address> {
 
 /// How long the look at a socket may take. A listener whose queue is full keeps a connection waiting; a module's
 /// plan must not wait with it.
+#[cfg(unix)]
 const ANSWER_WAIT: std::time::Duration = std::time::Duration::from_millis(500);
 
 /// An error if something accepts a connection on `socket`, or holds one waiting: an engine of this instance that is
