@@ -33,7 +33,7 @@ pub struct ResetItemView {
     /// The bytes it holds; 0: not known.
     #[serde(skip_serializing_if = "is_zero_i64")]
     pub bytes: i64,
-    /// Why it is left; empty for one that is deleted.
+    /// Why it is left, or goes when doze.hcl does not name it; empty when there is nothing to say.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub why: String,
 }
@@ -49,9 +49,9 @@ impl ResetItemView {
         }
     }
 
-    /// It is left, for this reason.
+    /// The same, for this reason.
     #[must_use]
-    pub fn left(self, why: impl Into<String>) -> ResetItemView {
+    pub fn because(self, why: impl Into<String>) -> ResetItemView {
         ResetItemView {
             why: why.into(),
             ..self

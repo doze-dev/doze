@@ -104,6 +104,8 @@ One engine per machine, owned by the engine (the VM, its sleep, its activation).
   - removed: the block's container; a volume labelled with this stack and this block (one made before volumes said
     their block carries the stack alone, and goes unless another block of the stack spells the same name); an unnamed
     volume of the container (an image's `VOLUME`) no other container mounts;
+  - removed too, and said with why ("doze.hcl no longer names it"): a volume with both labels the block has stopped
+    naming. It is the block's data, and would come back with its old rows when the name did;
   - left, and said with why: a `mount` (a folder of this machine), a volume not made by doze, another stack's or
     another block's, an unnamed one another container mounts;
   - refused before anything stops: a container of its name this block did not make, its volume mounted by another

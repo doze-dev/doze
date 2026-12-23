@@ -14,7 +14,7 @@ pub struct ResetItem {
     pub name: String,
     /// The bytes it holds; 0: not known.
     pub bytes: i64,
-    /// Why it is left; empty for one that is deleted.
+    /// Why it is left, or goes when doze.hcl does not name it; empty when there is nothing to say.
     pub why: String,
 }
 
@@ -34,6 +34,15 @@ impl ResetItem {
     #[must_use]
     pub fn said(&self, home: Option<&str>) -> String {
         format!("{} {}", self.what, self.short(home))
+    }
+
+    /// The same with why: `folder ~/shop/seed (a folder of this machine)`.
+    fn explained(&self, home: Option<&str>) -> String {
+        if self.why.is_empty() {
+            self.said(home)
+        } else {
+            format!("{} ({})", self.said(home), self.why)
+        }
     }
 }
 
@@ -55,18 +64,14 @@ impl Reset {
     /// What is deleted, joined: `container shop-db, volume shop-db-data`; empty when there is nothing.
     #[must_use]
     pub fn deletes_said(&self, home: Option<&str>) -> String {
-        let all: Vec<String> = self.deletes.iter().map(|i| i.said(home)).collect();
+        let all: Vec<String> = self.deletes.iter().map(|i| i.explained(home)).collect();
         all.join(", ")
     }
 
     /// What is left, each with why: `folder ~/shop/seed (a folder of this machine)`; empty when there is nothing.
     #[must_use]
     pub fn leaves_said(&self, home: Option<&str>) -> String {
-        let all: Vec<String> = self
-            .leaves
-            .iter()
-            .map(|i| format!("{} ({})", i.said(home), i.why))
-            .collect();
+        let all: Vec<String> = self.leaves.iter().map(|i| i.explained(home)).collect();
         all.join(", ")
     }
 
@@ -178,6 +183,21 @@ mod tests {
         assert_eq!(
             r.done(None),
             "reset — there was nothing to delete; left folder /Users/a/shop/seed (a folder of this machine); the next wake starts it on the data that is left"
+        );
+    }
+
+    #[test]
+    fn a_volume_that_goes_for_a_reason_of_its_own_says_it() {
+        let r = Reset {
+            deletes: vec![
+                item("volume", "shop-db-data", ""),
+                item("volume", "shop-db-old", "doze.hcl no longer names it"),
+            ],
+            ..Reset::default()
+        };
+        assert_eq!(
+            r.deletes_said(None),
+            "volume shop-db-data, volume shop-db-old (doze.hcl no longer names it)"
         );
     }
 

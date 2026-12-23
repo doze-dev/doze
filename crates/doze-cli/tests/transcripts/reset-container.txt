@@ -10,6 +10,7 @@ stdout:
 | db
 |   - container shop-db
 |   - volume shop-db-data           46M
+|   - volume shop-db-old            doze.hcl no longer names it
 |   → leave folder /work/shop/seed  a folder of this machine
 |   → leave volume shop-db-extra    not made by doze
 |   → run migrate again             it ran against the old data of db; when it is next needed
@@ -34,6 +35,11 @@ json:
 |             "detail": "46M",
 |             "op": "-",
 |             "subject": "volume shop-db-data"
+|           },
+|           {
+|             "detail": "doze.hcl no longer names it",
+|             "op": "-",
+|             "subject": "volume shop-db-old"
 |           },
 |           {
 |             "detail": "a folder of this machine",
@@ -103,7 +109,7 @@ $ doze reset db
 exit 9
 stderr:
 | error[DZ0705]: reset deletes data and will not guess
-|   db: deletes container shop-db, volume shop-db-data
+|   db: deletes container shop-db, volume shop-db-data, volume shop-db-old (doze.hcl no longer names it)
 |   db: leaves folder /work/shop/seed (a folder of this machine), volume shop-db-extra (not made by doze)
 |   db: the next wake starts it empty, and migrate runs again
 |   fix: doze reset -y db · --dry-run shows what goes
@@ -119,7 +125,7 @@ json:
 |     "exit": 9,
 |     "id": "DZ0705",
 |     "notes": [
-|       "db: deletes container shop-db, volume shop-db-data",
+|       "db: deletes container shop-db, volume shop-db-data, volume shop-db-old (doze.hcl no longer names it)",
 |       "db: leaves folder /work/shop/seed (a folder of this machine), volume shop-db-extra (not made by doze)",
 |       "db: the next wake starts it empty, and migrate runs again"
 |     ],
@@ -132,7 +138,7 @@ exit 9
 stderr:
 | error[DZ0705]: reset deletes data and will not guess
 |   cache loses its data; it starts fresh on its next wake
-|   db: deletes container shop-db, volume shop-db-data
+|   db: deletes container shop-db, volume shop-db-data, volume shop-db-old (doze.hcl no longer names it)
 |   db: leaves folder /work/shop/seed (a folder of this machine), volume shop-db-extra (not made by doze)
 |   db: the next wake starts it empty, and migrate runs again
 |   fix: doze reset -y db cache · --dry-run shows what goes
@@ -149,7 +155,7 @@ json:
 |     "id": "DZ0705",
 |     "notes": [
 |       "cache loses its data; it starts fresh on its next wake",
-|       "db: deletes container shop-db, volume shop-db-data",
+|       "db: deletes container shop-db, volume shop-db-data, volume shop-db-old (doze.hcl no longer names it)",
 |       "db: leaves folder /work/shop/seed (a folder of this machine), volume shop-db-extra (not made by doze)",
 |       "db: the next wake starts it empty, and migrate runs again"
 |     ],
@@ -160,7 +166,7 @@ json:
 $ doze reset -y db cache
 exit 0
 stdout:
-| ✓ db reset — deleted container shop-db, volume shop-db-data; left folder /work/shop/seed (a folder of this machine), volume shop-db-extra (not made by doze); the next wake starts it empty, and migrate runs again
+| ✓ db reset — deleted container shop-db, volume shop-db-data, volume shop-db-old (doze.hcl no longer names it); left folder /work/shop/seed (a folder of this machine), volume shop-db-extra (not made by doze); the next wake starts it empty, and migrate runs again
 | ✓ cache reset — its data is gone; the next wake provisions it fresh
 json exit 0
 json:
@@ -171,7 +177,7 @@ json:
 |   "data": {
 |     "results": [
 |       {
-|         "detail": "reset — deleted container shop-db, volume shop-db-data; left folder /work/shop/seed (a folder of this machine), volume shop-db-extra (not made by doze); the next wake starts it empty, and migrate runs again",
+|         "detail": "reset — deleted container shop-db, volume shop-db-data, volume shop-db-old (doze.hcl no longer names it); left folder /work/shop/seed (a folder of this machine), volume shop-db-extra (not made by doze); the next wake starts it empty, and migrate runs again",
 |         "name": "db",
 |         "state": "reset"
 |       },

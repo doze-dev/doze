@@ -201,8 +201,11 @@ fn reset_container(plan: &mut Plan, name: &str, r: &doze_display::Reset) {
     }
     let home = doze_display::home();
     for i in &r.deletes {
+        // No size is known until the engine has measured one.
         let size = crate::cmd::status::human_bytes(i.bytes);
-        plan.step(name, Op::Remove, i.said(home.as_deref()), size);
+        let detail = [size, i.why.clone()].into_iter().filter(|s| !s.is_empty());
+        let detail = detail.collect::<Vec<_>>().join("; ");
+        plan.step(name, Op::Remove, i.said(home.as_deref()), detail);
     }
     for i in &r.leaves {
         let left = format!("leave {}", i.said(home.as_deref()));

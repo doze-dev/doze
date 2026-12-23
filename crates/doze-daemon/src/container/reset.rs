@@ -5,6 +5,7 @@
 //! |---------------------------------------------------------|---------------------------------------------|
 //! | its container (this stack's and this block's labels)    | removed                                     |
 //! | a volume labelled with this stack and this block        | removed                                     |
+//! | one so labelled that doze.hcl no longer names           | removed, and said to be so                  |
 //! | a volume labelled with this stack and no block          | removed, unless another block names it too  |
 //! | an unnamed volume of its container (an image's `VOLUME`)| removed, unless another container mounts it |
 //! | a volume with no stack label, or another stack's, or another block's | left                           |
@@ -142,30 +143,29 @@ pub(super) fn sort(
             continue;
         };
         match maker(v, want) {
-            Maker::ThisBlock => out.take(v, container)?,
+            Maker::ThisBlock => out.take(v, container, "")?,
             Maker::Other(why) => {
                 writes_to_left |= writable(want, name);
                 out.leaves
-                    .push(ResetItemView::new("volume", name).left(why));
+                    .push(ResetItemView::new("volume", name).because(why));
             }
         }
     }
-    // A volume the block has stopped naming since the reset began.
+    // Its data under a name it had before: left alone it would come back, with the old rows, when the name does.
     let dropped = |v: &&VolumeView| {
-        !v.anonymous && owed.volumes.contains(&v.name) && !want.volumes.contains(&v.name)
+        !v.anonymous && made_by(&v.labels, want) && !want.volumes.contains(&v.name)
     };
     for v in all.iter().filter(dropped) {
-        if made_by(&v.labels, want) {
-            out.take(v, container)?;
-        }
+        out.take(v, container, "doze.hcl no longer names it")?;
     }
     for v in all.iter().filter(|v| unnamed_of(v, container, owed)) {
         if other_user(v, container).is_some() {
             out.leaves.push(
-                ResetItemView::new("unnamed volume", &v.name).left("another container mounts it"),
+                ResetItemView::new("unnamed volume", &v.name)
+                    .because("another container mounts it"),
             );
         } else {
-            out.take(v, container)?;
+            out.take(v, container, "")?;
         }
     }
     for m in &want.request.mounts {
@@ -175,7 +175,7 @@ pub(super) fn sort(
         {
             writes_to_left |= !read_only;
             out.leaves
-                .push(ResetItemView::new("folder", source).left("a folder of this machine"));
+                .push(ResetItemView::new("folder", source).because("a folder of this machine"));
         }
     }
     // With nowhere else to write, what it wrote was in the container itself, which goes.
@@ -184,8 +184,13 @@ pub(super) fn sort(
 }
 
 impl Found {
-    /// `v` is deleted, unless another container mounts it.
-    fn take(&mut self, v: &VolumeView, container: Option<&ContainerView>) -> Result<(), Refusal> {
+    /// `v` is deleted, unless another container mounts it. `why`: what to say of one the block does not name.
+    fn take(
+        &mut self,
+        v: &VolumeView,
+        container: Option<&ContainerView>,
+        why: &str,
+    ) -> Result<(), Refusal> {
         if let Some(by) = other_user(v, container) {
             return Err(Refusal::InUse {
                 volume: v.name.clone(),
@@ -199,6 +204,7 @@ impl Found {
         };
         self.deletes.push(ResetItemView {
             bytes: i64::try_from(v.bytes).unwrap_or(i64::MAX),
+            why: why.to_owned(),
             ..ResetItemView::new(what, &v.name)
         });
         self.owed.volumes.push(v.name.clone());

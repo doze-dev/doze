@@ -87,6 +87,30 @@ fn a_named_volume_goes_only_when_its_labels_say_this_block_made_it() {
     }
 }
 
+/// A volume the block made and no longer names is its data all the same: left alone it would come back, old rows and
+/// all, when the name did. One of the stack alone, or of another block, is not known to be its.
+#[test]
+fn a_volume_doze_hcl_no_longer_names_goes_and_is_said_to() {
+    let all = [
+        volume("shop-db-data", &labels("shop", "db"), &[OURS]),
+        volume("shop-db-old", &labels("shop", "db"), &[]),
+        volume("shop-db-older", &json!({STACK_LABEL: "shop"}), &[]),
+        volume("shop-search-data", &labels("shop", "search"), &[]),
+        volume("market-db-old", &labels("market", "db"), &[]),
+    ];
+    let got = sort(&with(""), Some(&own()), &all, &Owed::default()).unwrap();
+    assert_eq!(
+        names(&got.deletes),
+        [
+            ("shop-db", ""),
+            ("shop-db-data", ""),
+            ("shop-db-old", "doze.hcl no longer names it"),
+        ]
+    );
+    assert_eq!(got.owed.volumes, ["shop-db-data", "shop-db-old"]);
+    assert!(got.leaves.is_empty());
+}
+
 /// `a-b` with `c` and `a` with `b-c` make one name: with no block on the volume, neither may take it.
 #[test]
 fn a_volume_two_blocks_spell_the_same_is_left_unless_it_says_whose_it_is() {
