@@ -34,7 +34,7 @@ app "catalog" {
 | `sleep` | `"never"` / duration | as every block (`model::Sleep`); the stack daemon owns it (§3) |
 | `env`, `env_file` | map / path | as an app's; references are rendered as the container sees them (§4) |
 | `command`, `entrypoint` | list of strings | replace the image's; no shell |
-| `ready` | `tcp()` / `http()` / `log()` / `exec()` | the probe functions apps use, all asked from inside the container's VM by the containers engine; `exec` runs in the container with its `/bin/sh -c`, and needs no `port`. Unset: the image's `HEALTHCHECK` when it has one, else `port` listening. Postgres: `exec("pg_isready -h 127.0.0.1")`, since its port opens a moment before it takes a query |
+| `ready` | `tcp()` / `http()` / `log()` / `exec()` | the probe functions apps use, all asked from inside the container's VM by the containers engine; `exec` runs in the container with its `/bin/sh -c`, and needs no `port`. Unset: `port` listening. An image's `HEALTHCHECK` is not asked: one that is broken would stop a block that works. Postgres: `exec("pg_isready -h 127.0.0.1")`, since its port opens a moment before it takes a query |
 | `volume "<name>" { path }` | nested block | engine volume `<stack>-<block>-<name>`, labelled with the stack |
 | `mount { source, path, read_only }` | nested block | a folder of the project (engine share roots: `/Users`, `/Volumes`, `/tmp`, `/var/folders`) |
 | `ready_timeout` | duration | how long it may take to be ready, from its process's start (default 60 s); connections are held that long, then closed, and its state and log say what was missing |
@@ -64,9 +64,9 @@ One engine per machine, owned by the engine (the VM, its sleep, its activation).
   and on the engine's stop signal calls `container.sleep` and exits 0; an engine older than that op gets
   `container.stop` (grace 10 s). When the container ends by itself it exits with the container's code. The engine's
   machine (restart, reaper, journal, "why awake") applies unchanged, because to it this is a process.
-- Ready: the containers engine's fact (its decision 0027). The block's `ready` and `ready_timeout` travel as the labels
-  `dev.doze.ready` and `dev.doze.ready-within`, and the daemon waits with `container.ready` (`container/ready.rs`)
-  where an app's own check would run. It never probes the published port itself: that listener accepts before the
+- Ready: the containers engine's fact (its decision 0027). The daemon waits with `container.ready` (`container/ready.rs`)
+  where an app's own check would run, and says the block's `ready` and `ready_timeout` in it. Neither is a label nor in
+  the block's fingerprint, so an edit of one is heard at the next wake and makes no container again. It never probes the published port itself: that listener accepts before the
   program does. An engine from before the op leaves it to the old check, and refuses `exec` with what to do. While the
   engine has it starting the stack says `waking`, whoever started it.
 - Sleep: the reaper stops that process, which puts the container to sleep in the engine (2026-12-09, the owner: a

@@ -3,7 +3,7 @@
 //! says nothing, and the plan's own check decides ([`ContainerPlanner::ready_check`]).
 
 use super::{ContainerPlanner, engine};
-use doze_containers_proto::control::{Answer, ContainerView, Op, ReadyState};
+use doze_containers_proto::control::{Answer, ContainerView, Op, ReadyAsk, ReadyState};
 use doze_containers_proto::{ErrorCode, Fault};
 use doze_engine::ready::{NotReady, Readied, Readiness};
 use doze_engine::stack::BoxFuture;
@@ -16,6 +16,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 /// starting), doubled up to [`AGAIN_MAX`]. Once it runs the engine holds the answer back, and nothing is asked again.
 const AGAIN: Duration = Duration::from_millis(5);
 const AGAIN_MAX: Duration = Duration::from_millis(100);
+/// The time the engine gives a container whose block names none.
+const ENGINES_OWN: Duration = Duration::from_secs(120);
 /// How long past the container's own time an engine that settles nothing is waited for: its VM's start, and a restart.
 const PATIENCE: Duration = Duration::from_secs(120);
 
@@ -25,6 +27,8 @@ struct Wait {
     name: String,
     /// Whether the block names a command as its check, which only the engine can run.
     exec: bool,
+    /// How the block has it judged.
+    judged: ReadyAsk,
     /// When it began, in milliseconds since the Unix epoch: a stop recorded by an earlier run is not this one's.
     since_ms: u64,
     until: Instant,
@@ -48,8 +52,9 @@ impl Readiness for ContainerPlanner {
             socket: self.socket.clone(),
             name: self.want.container.clone(),
             exec: self.want.ready.as_ref().is_some_and(|p| p.kind == "exec"),
+            judged: self.want.judged(),
             since_ms: now_ms(),
-            until: Instant::now() + self.want.ready_timeout + PATIENCE,
+            until: Instant::now() + self.want.ready_timeout.unwrap_or(ENGINES_OWN) + PATIENCE,
             over: over.clone(),
         };
         Box::pin(async move {
@@ -82,7 +87,7 @@ impl Wait {
         let mut c = engine::connect(&self.socket)?;
         let fault = match c.call(Op::ContainerReady {
             container: self.name.clone(),
-            by: None,
+            by: Some(self.judged.clone()),
         }) {
             Ok(Answer::Container(v)) => return Ok(said(&v)),
             Ok(_) => return Err("the engine answered container.ready with something else".into()),

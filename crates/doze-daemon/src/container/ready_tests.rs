@@ -31,6 +31,8 @@ fn refused(code: &str, message: &str) -> Value {
 struct Asked {
     got: Result<Readied, NotReady>,
     ops: Vec<String>,
+    /// What was sent, as it was sent.
+    sent: Vec<String>,
 }
 
 /// One wait against an engine that answers `lines` in turn.
@@ -48,6 +50,10 @@ fn asked(tag: &str, exec: bool, over: bool, lines: &[(&str, Value)]) -> Asked {
         socket: fake.socket().to_owned(),
         name: NAME.into(),
         exec,
+        judged: ReadyAsk {
+            probe: Some("log:up".into()),
+            within_ms: None,
+        },
         since_ms: 1000,
         until: Instant::now() + Duration::from_secs(20),
         over: Arc::new(AtomicBool::new(over)),
@@ -55,6 +61,7 @@ fn asked(tag: &str, exec: bool, over: bool, lines: &[(&str, Value)]) -> Asked {
     let out = Asked {
         got: wait.run(),
         ops: fake.ops(),
+        sent: fake.seen(),
     };
     drop(fake);
     let _ = std::fs::remove_dir_all(&dir);
@@ -83,6 +90,14 @@ fn the_engines_answer_is_the_stacks() {
         );
         assert_eq!(a.got, want);
         assert_eq!(a.ops, ["container.ready"], "asked once");
+        // How the block has it judged goes with the wait.
+        assert!(
+            a.sent
+                .iter()
+                .any(|l| l.contains(r#""by":{"probe":"log:up"}"#)),
+            "{:?}",
+            a.sent
+        );
     }
 }
 

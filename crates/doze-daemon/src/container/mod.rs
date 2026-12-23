@@ -194,7 +194,10 @@ impl ContainerPlanner {
             // With a port doze fronts it and it sleeps after the stack's time; without one nothing could wake it,
             // so it stays on (as an app without a port), unless its own `sleep` says otherwise.
             supervised: p.private_port.is_none(),
-            ready_within: self.want.ready_timeout,
+            ready_within: self
+                .want
+                .ready_timeout
+                .unwrap_or(doze_config::model::DEFAULT_READY_TIMEOUT),
         }
     }
 
