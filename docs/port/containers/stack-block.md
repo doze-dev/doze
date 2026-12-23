@@ -103,7 +103,10 @@ app "api" {
 - **`doze connect db`** runs the client known for the scheme (`doze_runspec::known`), signed in with the URL's user,
   password and path: psql for `postgres` and `postgresql`, mysql for `mysql` and `mariadb`, redis-cli for `redis`,
   valkey-cli for `valkey`, mongosh for `mongodb` (which asks for the password: it has no variable for one). It must be
-  installed here. For any other scheme it says the address, and that it knows no client.
+  installed here. Of the query it is given what says how to sign in: `authSource` for mongosh
+  (`mongodb://root:pw@$HOST:$PORT/shop?authSource=admin` is the official image's root user), `sslmode` and `options` for
+  psql. Any other option of the query, and mysql's, redis-cli's and valkey-cli's, is not passed on: the client runs
+  without it, while every other reader has the `url` whole. For any other scheme it says the address, and that it knows no client.
 - **The password** is shown wherever a module's connection string is, in full: these are databases on this machine, and the
   string is there to be copied. An `output` that reads a `url` made from a `sensitive` variable is sensitive too, as one
   that reads the variable is. It is given to a client in the client's own variable, never in its arguments.

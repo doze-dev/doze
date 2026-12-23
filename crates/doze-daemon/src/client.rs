@@ -88,6 +88,20 @@ pub(crate) fn database(url: &str) -> String {
         .unwrap_or_default()
 }
 
+/// The value of `name` in a URL's query (`?authSource=admin`), decoded; empty when it is not there. A name is read in
+/// any case, as MongoDB's own are.
+pub(crate) fn query(url: &str, name: &str) -> String {
+    let before_fragment = url.split('#').next().unwrap_or_default();
+    before_fragment
+        .split_once('?')
+        .map_or("", |(_, q)| q)
+        .split('&')
+        .filter_map(|pair| pair.split_once('='))
+        .find(|(k, _)| k.eq_ignore_ascii_case(name))
+        .map(|(_, v)| decoded(v))
+        .unwrap_or_default()
+}
+
 /// `s` with each `%41` as the byte it stands for; a `%` that starts none is text, and so is all of `s` when the bytes
 /// are not UTF-8.
 fn decoded(s: &str) -> String {

@@ -41,11 +41,18 @@ pub(crate) fn env_var(name: &str) -> String {
 }
 
 /// The client for what `url` speaks, when one is known for its scheme, signed in as the URL says: its user and
-/// database are the template's own values, and its password is read from the URL when the client is rendered.
+/// database, and the options of its query that the client has a place for, are the template's own values, and its
+/// password is read from the URL when the client is rendered.
 fn client(url: &str) -> Option<ClientTemplate> {
     let client = Client::for_scheme(&doze_config::url::scheme(url)?)?;
     let (user, database) = (crate::client::user(url), crate::client::database(url));
-    let cmd = client.command(!user.is_empty(), !database.is_empty());
+    let (options, asked): (Vec<_>, Vec<_>) = client
+        .query_options()
+        .iter()
+        .map(|o| (*o, (o.name, crate::client::query(url, o.name))))
+        .filter(|(_, (_, value))| !value.is_empty())
+        .unzip();
+    let cmd = client.command(!user.is_empty(), &options, !database.is_empty());
     let own = |s: &[&str]| s.iter().map(|a| (*a).to_owned()).collect::<Vec<_>>();
     Some(ClientTemplate {
         cmd: ClientCommand {
@@ -54,7 +61,7 @@ fn client(url: &str) -> Option<ClientTemplate> {
             env: cmd
                 .env
                 .iter()
-                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                .map(|(k, v)| ((*k).to_owned(), v.clone()))
                 .collect(),
             fallbacks: own(&cmd.fallbacks),
         },
@@ -62,6 +69,7 @@ fn client(url: &str) -> Option<ClientTemplate> {
         extras: [("user", user), ("database", database)]
             .into_iter()
             .filter(|(_, v)| !v.is_empty())
+            .chain(asked)
             .map(|(k, v)| (k.to_owned(), v))
             .collect(),
     })
@@ -171,6 +179,61 @@ mod tests {
         assert_eq!(c.program, "redis-cli");
         assert_eq!(c.args, ["-h", "127.0.0.1", "-p", "6379"]);
         assert_eq!(c.env["REDISCLI_AUTH"], "pw");
+    }
+
+    /// What a URL's query says about signing in reaches the client: without `authSource` mongosh looks for the user in
+    /// the database it opens, where the official image did not make it.
+    #[test]
+    fn the_querys_options_for_signing_in_reach_the_client() {
+        let l = said(
+            "db",
+            "mongodb://root:s3cret@$HOST:$PORT/shop?directConnection=true&authSource=admin",
+            "127.0.0.1:27017",
+        );
+        let c = crate::view::connect(&l).unwrap();
+        assert_eq!(
+            c.args,
+            [
+                "--host",
+                "127.0.0.1",
+                "--port",
+                "27017",
+                "-u",
+                "root",
+                "--authenticationDatabase",
+                "admin",
+                "shop"
+            ]
+        );
+        assert!(c.env.is_empty());
+
+        let l = said(
+            "db",
+            "postgres://u:pw@$HOST:$PORT/shop?sslmode=disable&options=-c%20search_path%3Dapp&x=1",
+            "127.0.0.1:5432",
+        );
+        let c = crate::view::connect(&l).unwrap();
+        assert_eq!(c.args.last().map(String::as_str), Some("shop"));
+        assert_eq!(
+            c.env,
+            BTreeMap::from(
+                [
+                    ("PGPASSWORD", "pw"),
+                    ("PGSSLMODE", "disable"),
+                    ("PGOPTIONS", "-c search_path=app"),
+                ]
+                .map(|(k, v)| (k.to_owned(), v.to_owned()))
+            )
+        );
+
+        // Given empty, or not one the client has a place for: as if it were not there.
+        for t in [
+            "mongodb://$HOST:$PORT/?authSource=&tls=false",
+            "redis://$HOST:$PORT?authSource=admin",
+        ] {
+            let c = crate::view::connect(&said("db", t, "127.0.0.1:1")).unwrap();
+            assert_eq!(c.args.len(), 4, "{t}: {:?}", c.args);
+        }
     }
 
     #[test]
