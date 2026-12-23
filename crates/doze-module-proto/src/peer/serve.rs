@@ -102,8 +102,13 @@ impl Responder {
         r
     }
 
-    /// Answers with an error.
+    /// Answers with an error. A handler that answers with the `Cancelled` it heard when the call's own deadline
+    /// passed is saying what it was told, not what happened: the caller did not cancel, and is sent `TimedOut`.
     pub fn err(mut self, e: &Error) -> Result<(), Error> {
+        let timed_out = self.timed_out.load(std::sync::atomic::Ordering::SeqCst)
+            && e.kind == Some(ErrorKind::Cancelled);
+        let deadline = Error::new(ErrorKind::TimedOut, "the call's deadline passed");
+        let e = if timed_out { &deadline } else { e };
         let body = msg::encode(e).map_err(|e| Error::new(ErrorKind::Internal, e.to_string()))?;
         let r = self.send(Kind::Error, &body);
         self.done();

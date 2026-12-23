@@ -317,3 +317,37 @@ async fn a_stream_cut_by_its_deadline_tells_its_caller() {
         Some(Err(ErrorKind::TimedOut))
     );
 }
+
+/// A handler that is sending when the deadline passes hears `Cancelled` from its item and answers with it. The
+/// caller did not cancel: it is told the time ran out.
+#[tokio::test(flavor = "current_thread")]
+async fn a_handler_that_passes_on_the_cancel_it_heard_at_the_deadline_says_timed_out() {
+    let module = handler(move |c: Incoming| async move {
+        let row = Row {
+            cells: Default::default(),
+            tone: String::new(),
+        };
+        let _ = c.responder.item(&row).await;
+        c.cancel.cancelled().await;
+        if let Err(heard) = c.responder.item(&row).await {
+            let _ = c.responder.err(&heard);
+        }
+    });
+    let (host, _m) = connected(ALL, nothing(), module).await;
+    let args = TailArgs {
+        panel: "p".into(),
+        selector: String::new(),
+        instance: common::instance(),
+    };
+    let opts = CallOpts {
+        deadline: Some(Duration::from_millis(200)),
+        ..CallOpts::default()
+    };
+    let mut stream = host.stream(Method::Tail, &args, opts).unwrap();
+    assert!(stream.next::<Row>().await.unwrap().is_ok());
+    let ended = tokio::time::timeout(Duration::from_secs(5), stream.next::<Row>()).await;
+    assert_eq!(
+        ended.unwrap().map(|r| r.map(|_| ()).map_err(|e| e.kind())),
+        Some(Err(ErrorKind::TimedOut))
+    );
+}
