@@ -64,7 +64,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, verbose: bool, repair: bool) -
         home(ctx),
     ];
     let found = project::find(&ctx.cwd, mode.config.as_deref());
-    checks.extend(config(found.as_ref()));
+    checks.extend(config(found.as_ref(), mode));
     checks.push(registry(ctx));
     checks.extend(shell_path(
         ctx.var(doze_os::shell_env::NOTE_ENV).as_deref(),
@@ -286,12 +286,17 @@ fn home(ctx: &Ctx<'_>) -> Check {
     }
 }
 
-fn config(found: Option<&project::Project>) -> Vec<Check> {
+fn config(found: Option<&project::Project>, mode: &Mode) -> Vec<Check> {
     let Some(p) = found else {
+        let none = if mode.shared {
+            crate::shared::NONE
+        } else {
+            "no doze.hcl here or in any parent"
+        };
         return vec![Check::new(
             "config",
             State::Ok,
-            "no doze.hcl here or in any parent: checking the machine only",
+            format!("{none}: checking the machine only"),
         )];
     };
     let mut out = vec![Check::new(

@@ -34,6 +34,9 @@ pub struct Global {
     /// Path to doze.hcl (a directory: all its *.hcl together); found here or in a parent when not given
     #[arg(short = 'c', long, global = true, value_name = "path")]
     pub config: Option<PathBuf>,
+    /// The machine's shared stack, from any folder: the same as -c with the doze home's shared folder
+    #[arg(long, global = true)]
+    pub shared: bool,
     /// Set a config variable (repeatable)
     #[arg(long = "var", global = true, value_name = "name=value", value_parser = values::var)]
     pub vars: Vec<(String, String)>,

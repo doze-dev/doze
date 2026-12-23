@@ -56,6 +56,7 @@ fn target(
     mode: &Mode,
     force: bool,
 ) -> Result<(std::path::PathBuf, String), Diagnostic> {
+    crate::shared::require(ctx, mode)?;
     let path = ctx.cwd.join(
         mode.config
             .as_deref()
@@ -65,7 +66,10 @@ fn target(
     if path.is_dir() {
         return Err(Diagnostic::new(
             ids::WAY_REFUSED,
-            format!("-c names a folder ({shown}); init writes one file"),
+            format!(
+                "{} names a folder ({shown}); init writes one file",
+                mode.config_flag()
+            ),
         )
         .fix(format!("name the file to write: -c {shown}/doze.hcl")));
     }
