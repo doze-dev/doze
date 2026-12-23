@@ -32,6 +32,7 @@ app "catalog" {
 | `port` | number | the container's own port (the one the image listens on); doze fronts it on the host at the same number; none: nothing fronted |
 | `host_port` | number | where doze fronts it on the host instead (names off, or a number that is taken or below 1024); needs `port` |
 | `sleep` | `"never"` / duration | as every block (`model::Sleep`); the stack daemon owns it (§3) |
+| `url` | string | how a client reaches it, as a template: `"postgres://shop:shop@$HOST:$PORT/shop"` (below); needs `port` |
 | `env`, `env_file` | map / path | as an app's; references are rendered as the container sees them (§4) |
 | `command`, `entrypoint` | list of strings | replace the image's; no shell |
 | `ready` | `tcp()` / `http()` / `exec()` | the probe functions apps use; `exec` runs inside the container |
@@ -42,11 +43,58 @@ app "catalog" {
 | `init` | bool, default **true** | the engine's small init as its first process, so a stop (every sleep) ends it cleanly; a program run as PID 1 otherwise ignores SIGTERM and is killed after the grace (busybox httpd: "killed (137)" after 10 s) |
 | `trust_doze_ca` | bool, default **true** | the doze root in the container's store and `SSL_CERT_FILE`, `NODE_EXTRA_CA_CERTS`, `REQUESTS_CA_BUNDLE` (engine label `dev.doze.ca=true`, `RunPlan::trusting`) |
 
-References out: `container.<n>.address`, `.host`, `.port`, `.url` (`http://address`), as an app's: the host side
-(`host_port` when set). Names are unique
+References out: `container.<n>.address`, `.host`, `.port`, `.url` (the block's `url` filled in, else
+`http://address`), as an app's: the host side (`host_port` when set). Names are unique
 across kinds, as today. `override` files may set `port`, `enabled` and `sleep`, as on every block (not `image`: the
 override rule's words are Go's and name the same four arguments for every kind). Refused with their own words: `run`,
 `dir`, `domains`, `cert`, `key`, `depends_on` ("is now `after`", as a service's).
+
+### `url`: a connection string of its own (also on a `service`)
+
+A module answers its connection string itself. Nobody can answer for an image or a program, so its block says it:
+
+```hcl
+container "db" {
+  image = "postgres:17"
+  port  = 5432
+  env   = { POSTGRES_USER = "shop", POSTGRES_PASSWORD = "shop", POSTGRES_DB = "shop" }
+  url   = "postgres://shop:shop@$HOST:$PORT/shop"
+  volume "data" { path = "/var/lib/postgresql/data" }
+}
+
+app "api" {
+  run = "bin/api"
+  env = { DATABASE_URL = container.db.url }
+}
+```
+
+- **Variables.** `$HOST` is where a client reaches it (`db.shop.doze` with names on, `127.0.0.1` with names off) and
+  `$PORT` the port it dials (`host_port` when set). They are the only two. `$$` writes a dollar, and a dollar no name
+  follows is a dollar. A `var.` or a `local.` may make part of it; another block's attributes may not (the `url` is
+  read before any block is).
+- **Refused at the argument** (`doze lint`, and every command that reads doze.hcl): nothing written, no
+  `scheme://` first, a variable that is not one of the two, a block with no `port`. An unknown name is quoted only when
+  nothing in the string came from a variable, as that may be a password.
+- **Who says it.** The daemon fills it in where it chooses an instance's address, and every reader takes it from there, as
+  it takes a module's: the stack page and its copy, the page's Connect rows, `doze status --json` (`url`), `doze url`,
+  `doze env`. A running stack's app gets it by reference: `container.db.url`, `service.cache.url`. Another container is
+  given it as it reaches the instance (section 4).
+- **`doze env`** gives it as the block's name in capitals and `_URL`: `DB_URL`, `APP_CACHE_URL` for `app-cache`.
+- **`doze connect db`** runs the client known for the scheme (`doze_runspec::known`), signed in with the URL's user,
+  password and path: psql for `postgres` and `postgresql`, mysql for `mysql` and `mariadb`, redis-cli for `redis`,
+  valkey-cli for `valkey`, mongosh for `mongodb` (which asks for the password: it has no variable for one). It must be
+  installed here. For any other scheme it says the address, and that it knows no client.
+- **The password** is shown wherever a module's connection string is, in full: these are databases on this machine, and the
+  string is there to be copied. It is given to a client in the client's own variable, never in its arguments.
+  `run/blocks.json` holds a print of the `url`, not the `url`, and the daemon's log does not say it.
+- **http or not.** With a `url`, the port is http when the `url` is: only then does the front door route the name and Open
+  open it, at the `url` as written. Without one nothing changed: `http://` unless the image is a known database.
+- **An edit to `url` alone restarts nothing.** `doze up` has the running daemon read it again ("read db's url again from
+  doze.hcl; nothing restarted for it"), and every reader and every open page of the app says the new one. An app that
+  refers to it has changed too, and takes the usual restart. Whether the front door routes the name follows at the next
+  start.
+- A `service` that writes no `url` has none to refer to (`service.mail.url` is refused, saying so): doze does not guess
+  what a program speaks.
 
 ## 2. How it maps to the engine
 
