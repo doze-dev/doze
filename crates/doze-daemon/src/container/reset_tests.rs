@@ -162,12 +162,19 @@ fn willing(dir: &Path, container: bool, before: &[Value], after: &[Value]) -> Fa
     )
 }
 
-/// The volumes the engine was asked to remove, in order.
-fn removed(fake: &FakeEngine) -> Vec<String> {
+/// The requests for `op` the engine was sent, in order.
+fn asked(fake: &FakeEngine, op: &str) -> Vec<Value> {
     fake.seen()
         .iter()
         .filter_map(|l| serde_json::from_str::<Value>(l).ok())
-        .filter(|v| v["op"] == "volume.remove")
+        .filter(|v| v["op"] == op)
+        .collect()
+}
+
+/// The volumes the engine was asked to remove, in order.
+fn removed(fake: &FakeEngine) -> Vec<String> {
+    asked(fake, "volume.remove")
+        .iter()
         .map(|v| v["name"].as_str().unwrap().to_owned())
         .collect()
 }
@@ -195,6 +202,39 @@ async fn a_reset_removes_the_container_and_its_volume() {
     assert!(r.ok, "{}", r.error);
     let ops = fake.ops();
     assert!(ops.contains(&"container.remove".to_owned()), "{ops:?}");
+    assert_eq!(removed(&fake), ["shop-db-data"]);
+}
+
+/// The container goes alone, and then each volume the reset owes by name. The engine's own removal of a container's
+/// unnamed volumes looks only at who made them, so it would take one another container mounts by name, which the
+/// plan has just said is left.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_engine_is_never_asked_to_remove_the_containers_volumes_with_it() {
+    let s = Scratch::new("alone");
+    let (d, _e, _p) = daemon(&s.0, DB);
+    let shared = volume(DRAWN, json!({}), &[OURS, OTHER]);
+    let fake = start(
+        &s.0,
+        &[
+            always("container.inspect", &made(OURS, "shop-db", &ours())),
+            on("volume.list", &volumes(&[data(&[OURS]), shared.clone()])),
+            on("volume.list", &volumes(&[data(&[OURS]), shared.clone()])),
+            always("volume.list", &volumes(&[shared])),
+            always("container.stop", &done()),
+            always("container.remove", &done()),
+            always("volume.remove", &done()),
+        ],
+    );
+    let r = admin::reset(&d, "db").await;
+    assert!(r.ok, "{}", r.error);
+    let left = &r.reset.unwrap().leaves[0];
+    assert_eq!(
+        (left.name.as_str(), left.why.as_str()),
+        (DRAWN, "another container mounts it")
+    );
+    let asked: Vec<Value> = asked(&fake, "container.remove");
+    assert_eq!(asked.len(), 1);
+    assert_eq!(asked[0]["volumes"], false, "{}", asked[0]);
     assert_eq!(removed(&fake), ["shop-db-data"]);
 }
 

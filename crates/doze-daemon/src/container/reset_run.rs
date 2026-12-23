@@ -60,10 +60,11 @@ fn delete(c: &mut Client, want: &Want, found: &Found) -> Result<(), String> {
             grace_secs: Some(STOP_GRACE_SECS),
         };
         unless_gone(c, stop, || format!("stopping {}", want.container))?;
+        // Its unnamed volumes are not left to the engine: it would take one that another container mounts by name.
         let remove = Op::ContainerRemove {
             container: id.clone(),
             force: true,
-            volumes: true,
+            volumes: false,
         };
         unless_gone(c, remove, || format!("removing {}", want.container))?;
     }
