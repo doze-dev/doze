@@ -156,6 +156,22 @@ fn a_container_not_begun_yet_is_asked_for_again() {
     );
 }
 
+/// An answer that says it is still starting settles nothing.
+#[test]
+fn one_still_starting_is_asked_for_again() {
+    let a = asked(
+        "starting",
+        false,
+        false,
+        &[
+            ("container.ready", ready("starting", "port 5432", None)),
+            ("container.ready", ready("ready", "port 5432", None)),
+        ],
+    );
+    assert_eq!(a.got, Ok(Readied::Checked));
+    assert_eq!(a.ops, ["container.ready"; 2]);
+}
+
 /// Nobody waits any more: it stops asking.
 #[test]
 fn a_wait_that_is_over_asks_no_more() {

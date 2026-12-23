@@ -89,7 +89,9 @@ impl Wait {
             container: self.name.clone(),
             by: Some(self.judged.clone()),
         }) {
-            Ok(Answer::Container(v)) => return Ok(said(&v)),
+            Ok(Answer::Container(v)) => {
+                return said(&v).ok_or_else(|| "the engine is still waiting for it".into());
+            }
             Ok(_) => return Err("the engine answered container.ready with something else".into()),
             Err(f) => f,
         };
@@ -115,17 +117,18 @@ impl Wait {
     }
 }
 
-/// What a settled view says.
-fn said(v: &ContainerView) -> Result<Readied, NotReady> {
+/// What a view says once it is settled; `None` while it is not (another run than the one waited for may have begun).
+fn said(v: &ContainerView) -> Option<Result<Readied, NotReady>> {
     let Some(r) = &v.ready else {
-        return Ok(Readied::Unsaid);
+        return Some(Ok(Readied::Unsaid));
     };
     match r.state {
-        ReadyState::NotReady => Err(NotReady::Late(
+        ReadyState::Starting => None,
+        ReadyState::NotReady => Some(Err(NotReady::Late(
             r.why.clone().unwrap_or_else(|| "not ready in time".into()),
-        )),
-        ReadyState::Ready | ReadyState::Starting if r.probe == "running" => Ok(Readied::Running),
-        ReadyState::Ready | ReadyState::Starting => Ok(Readied::Checked),
+        ))),
+        ReadyState::Ready if r.probe == "running" => Some(Ok(Readied::Running)),
+        ReadyState::Ready => Some(Ok(Readied::Checked)),
     }
 }
 
