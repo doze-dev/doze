@@ -137,7 +137,8 @@ fn stand_in(bin: &Path, name: &str) {
 }
 
 /// The stack's doze.hcl: a service with a database's url, one with a cache's, one whose url speaks something doze
-/// knows no client for, and one that writes none. Each is ready as soon as it has said so, and then waits.
+/// knows no client for, and one that writes none. Each is ready as soon as it has said so, and then waits. The app
+/// writes the address it was given to `given`, in its folder.
 fn hcl(data: &Path, names: bool, ports: [u16; 4]) -> String {
     let [db, cache, queue, plain] = ports;
     let service = |name: &str, port: u16, url: &str| {
@@ -160,6 +161,10 @@ fn hcl(data: &Path, names: bool, ports: [u16; 4]) -> String {
             "  url   = \"amqp://guest:guest@$HOST:$PORT\"\n"
         ),
         service("plain", plain, ""),
+    )
+    .replace(
+        "run = \"exec sleep 600\"",
+        "run = \"echo $DATABASE_URL > given.tmp; mv given.tmp given; exec sleep 600\"",
     )
 }
 
@@ -299,9 +304,16 @@ fn run(names: bool) {
 
     reads_as_before(&s, plain);
 
-    // The app is handed the same address by its reference, read by the daemon that runs it.
     let env = s.doze(&["env"]).0;
     assert!(env.contains(&format!("export DB_URL='{db_url}'")), "{env}");
+    // The app is handed the same address by its reference: what its own process has in its variable.
+    let (out, err) = s.doze(&["up", "api"]);
+    let (given, t) = (s.project.join("given"), Instant::now());
+    while !given.exists() {
+        assert!(t.elapsed() < Duration::from_secs(15), "{out}\n{err}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(std::fs::read_to_string(given).unwrap().trim(), db_url);
 
     let log = std::fs::read_to_string(root.0.join("daemon.log")).unwrap();
     assert!(
