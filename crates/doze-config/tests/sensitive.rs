@@ -43,6 +43,7 @@ impl Project {
                 .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
                 .collect::<BTreeMap<_, _>>(),
             version: "dev".into(),
+            shares: &doze_config::NoShares,
         };
         load("doze.hcl", &opts)
     }

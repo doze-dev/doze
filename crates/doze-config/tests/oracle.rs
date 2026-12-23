@@ -188,6 +188,7 @@ fn run(mode: &str, shape: bool, c: &Corpus) -> (usize, Vec<(String, Json, Json)>
         modules: &Fixtures,
         vars: Default::default(),
         version: "dev".into(),
+        shares: &doze_config::NoShares,
     };
     let lines = std::fs::read_to_string(td.join(c.answers)).unwrap();
     let (h, d) = (

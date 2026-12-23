@@ -118,7 +118,8 @@ impl<'a> Loader<'a, '_> {
         self.refuse_container_args(&what, rest)?;
         let nested = Schema::default()
             .block(w::VOLUME, &["name"])
-            .block(w::MOUNT, &[]);
+            .block(w::MOUNT, &[])
+            .block(crate::per_stack::words::BLOCK, &[]);
         let (inner, body, ds) = rest.partial_content(&nested);
         if ds.has_errors() {
             return Err(diag_error(self.files, ds));
@@ -147,7 +148,11 @@ impl<'a> Loader<'a, '_> {
         c.port = inside;
         apply_defaults(&mut c, &cfg.defaults.commands, rest);
         for b in &inner.blocks {
-            self.nested(r, b, &base, &mut c, &what)?;
+            if b.ty == crate::per_stack::words::BLOCK {
+                self.per_stack(cfg, r, b, &mut c, &what)?;
+            } else {
+                self.nested(r, b, &base, &mut c, &what)?;
+            }
         }
         Ok(Instance {
             kind: Some(Kind::Container),
@@ -283,6 +288,7 @@ fn settings(raw: &Decoded<'_>, base: &str, port: u16) -> std::result::Result<Con
         host_port: raw.fields.contains_key(w::HOST_PORT),
         volumes: Vec::new(),
         mounts: Vec::new(),
+        per_stack: None,
     })
 }
 

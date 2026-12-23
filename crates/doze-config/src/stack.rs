@@ -1,4 +1,4 @@
-//! A loaded config as the engine runs it: every enabled module, app, service and task as a
+//! A loaded config as the engine runs it: every enabled module, app, service, task and container as a
 //! `doze_engine::Service`, its needs from its dependencies (an `after` on a task included), its
 //! sleep, and doze's own variables.
 //!
@@ -51,7 +51,12 @@ pub fn ca_env(root: &Path, bundle: Option<&Path>) -> BTreeMap<String, String> {
 
 /// The engine's stack for `cfg`.
 pub fn to_stack(cfg: &Config, w: &Wiring<'_>) -> Stack {
-    let kept: Vec<&Instance> = cfg.instances.iter().filter(|i| i.enabled).collect();
+    // A `use` is another stack's container: there is nothing here for this engine to run, or to wait for.
+    let kept: Vec<&Instance> = cfg
+        .instances
+        .iter()
+        .filter(|i| i.enabled && i.kind() != Kind::Use)
+        .collect();
     let names: BTreeSet<&str> = kept.iter().map(|i| i.name.as_str()).collect();
     let services = kept.iter().map(|i| service(i, w, &names)).collect();
     let config_name = Path::new(&cfg.path).file_name().map_or_else(

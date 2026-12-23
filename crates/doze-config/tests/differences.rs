@@ -41,6 +41,9 @@
 //!     block's `dir` (Go: the declaring file's folder); a relative `home`, `data_dir`, `tls.cert` and `tls.key` are
 //!     the config folder's (Go: the working folder's, and the daemon's own base); and a `dir` or `env_file` that is
 //!     not there is a warning (Go found out at start). The oracle's answers leave those warnings out.
+//! 17. `use` is a container of the shared stack, with one label, and a container there may have a `per_stack` block; the
+//!     stack in `<doze home>/shared` must be called `shared`. In Go a `use` was the old spelling of `module`, which it
+//!     said. Its own tests are in `use_block.rs` and `per_stack.rs`.
 
 #![allow(
     clippy::unwrap_used,
@@ -98,6 +101,7 @@ fn opts<'a>(host: &'a OracleHost, modules: &'a dyn Modules) -> Options<'a> {
         modules,
         vars: BTreeMap::new(),
         version: "dev".into(),
+        shares: &doze_config::NoShares,
     }
 }
 

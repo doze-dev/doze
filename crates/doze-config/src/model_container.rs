@@ -1,6 +1,6 @@
 //! A `container` block as the loaded stack has it (beside `model.rs`, which re-exports it).
 
-use crate::model::{Probe, Sleep};
+use crate::model::{PerStack, Probe, Sleep};
 use doze_module_proto::msg::instance::Transport;
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -36,6 +36,8 @@ pub struct Container {
     /// The block gives `host_port`: with names on, doze also holds 127.0.0.1 at that port for it (else it is reached
     /// by its name only, so no stack's start order decides who has a 127.0.0.1 port; docs/containers/addresses.md).
     pub host_port: bool,
+    /// How each stack that uses it gets a part of its own. Only in the shared stack.
+    pub per_stack: Option<PerStack>,
 }
 
 /// `volume "<name>" { path = … }`: a volume of the engine's, kept by `doze down`.

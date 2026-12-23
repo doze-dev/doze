@@ -5,6 +5,8 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 pub use crate::model_container::{Container, ContainerDecl, Mount, Volume};
+pub use crate::per_stack::PerStack;
+pub use crate::uses::Use;
 pub use doze_module_proto::msg::instance::Transport;
 
 /// The default client-facing address (Go's `DefaultListen`).
@@ -16,7 +18,7 @@ pub const DEFAULT_READY_TIMEOUT: Duration = Duration::from_secs(60);
 /// The engine every `app`, `service` and `task` runs on.
 pub const COMMAND_ENGINE: &str = "process";
 
-/// The five nouns of a stack. A reference is always `<kind>.<name>.<attribute>`.
+/// The six nouns of a stack. A reference is always `<kind>.<name>.<attribute>`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Kind {
     Module,
@@ -25,15 +27,19 @@ pub enum Kind {
     Task,
     /// An image the containers engine runs (`container "x" { image = … }`); Go had no such block.
     Container,
+    /// A container of the shared stack that this stack has a part of (`use "db" { container = "postgres" }`): nothing
+    /// this stack runs.
+    Use,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 5] = [
+    pub const ALL: [Kind; 6] = [
         Kind::Module,
         Kind::App,
         Kind::Service,
         Kind::Task,
         Kind::Container,
+        Kind::Use,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -43,6 +49,7 @@ impl Kind {
             Kind::Service => "service",
             Kind::Task => "task",
             Kind::Container => "container",
+            Kind::Use => "use",
         }
     }
 
@@ -201,9 +208,10 @@ pub enum Spec {
     Command(Box<Command>),
     Module(ModuleBody),
     Container(Box<Container>),
+    Use(Use),
 }
 
-/// One declared instance: a module, an app, a service or a task.
+/// One declared instance: a module, an app, a service, a task, a container, or a shared container the stack uses.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Instance {
     pub kind: Option<Kind>,
@@ -270,6 +278,14 @@ impl Instance {
     pub fn container(&self) -> Option<&Container> {
         match &self.spec {
             Spec::Container(c) => Some(c),
+            _ => None,
+        }
+    }
+
+    /// The shared container a `use` stands for.
+    pub fn uses(&self) -> Option<&str> {
+        match &self.spec {
+            Spec::Use(u) => Some(&u.container),
             _ => None,
         }
     }
@@ -383,6 +399,9 @@ pub struct Config {
     pub path: String,
     /// The folder the config is in, absolute.
     pub dir: String,
+    /// This is the shared stack: the one in [`doze_projects::shared::dir`] of its doze home. Decided by the loader,
+    /// once; everything that treats the shared stack in its own way reads it here.
+    pub shared: bool,
 }
 
 impl Config {

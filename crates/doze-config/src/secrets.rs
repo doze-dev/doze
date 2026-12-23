@@ -1,4 +1,4 @@
-//! Which variables, locals and blocks' `url`s carry a `sensitive` variable's value, so that nothing doze prints shows
+//! Which variables, locals and blocks' `url`s carry a `sensitive` variable's value (a `use`'s always holds a password), so that nothing doze prints shows
 //! it: an output that reads one is sensitive too, as if it said so itself, and an error about a sensitive variable's value does not
 //! quote the value.
 
@@ -72,6 +72,10 @@ impl Secrets {
                 b.kind.as_str() == t.root.as_str() && step(0).is_none_or(|name| name == b.name)
             })
         {
+            return true;
+        }
+        // The URL of this stack's part of a shared container has its password in it, always.
+        if t.root == crate::uses::BLOCK && step(1).is_none_or(|attr| attr == crate::url::WORD) {
             return true;
         }
         let names = match t.root.as_str() {

@@ -133,14 +133,6 @@ fn old_block(files: &Files, def: &At, ty: &str, labels: &[String]) -> Error {
         )
     } else if ty == "modules" && labels.is_empty() {
         ("the `modules` block is gone".to_owned(), "doze has one registry and picks each module's release itself; doze.lock pins it, and `doze modules upgrade` moves the pin".to_owned())
-    } else if ty == "use" && labels.len() == 2 {
-        (
-            "`use` is now `module`".to_owned(),
-            format!(
-                "write: module {} {q} {{ … }}",
-                labels.first().map_or("", String::as_str)
-            ),
-        )
     } else if ty == COMMAND_ENGINE {
         (
             "`process` is now `app`".to_owned(),
@@ -161,7 +153,7 @@ fn old_block(files: &Files, def: &At, ty: &str, labels: &[String]) -> Error {
     } else {
         (
             format!("unknown block {}", go_quote(ty)),
-            "a stack declares module, app, service, task and container blocks".to_owned(),
+            "a stack declares module, app, service, task, container and use blocks".to_owned(),
         )
     };
     pos_err(files, def, summary, detail)

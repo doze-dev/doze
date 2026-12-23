@@ -13,7 +13,7 @@ mod support;
 
 use doze_config::{Config, Options, load_shape};
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use support::{Fixtures, OracleHost};
 
 const BASE: &str = r#"stack = "s"
@@ -53,10 +53,14 @@ impl Stack {
 
     /// The file read as the daemon and `doze up` read it to compare.
     fn shape(&self, source: &str) -> Config {
-        std::fs::write(self.0.join("stack/doze.hcl"), source).unwrap();
+        self.shape_in(&self.0.join("stack"), source)
+    }
+
+    fn shape_in(&self, dir: &Path, source: &str) -> Config {
+        std::fs::write(dir.join("doze.hcl"), source).unwrap();
         let host = OracleHost {
             home: self.0.join("home"),
-            cwd: self.0.join("stack"),
+            cwd: dir.to_path_buf(),
             zone: None,
         };
         let opts = Options {
@@ -64,6 +68,7 @@ impl Stack {
             modules: &Fixtures,
             vars: BTreeMap::new(),
             version: "dev".into(),
+            shares: &doze_config::NoShares,
         };
         load_shape("doze.hcl", &opts).unwrap_or_else(|e| panic!("{source}\n{e:?}"))
     }
@@ -196,5 +201,48 @@ fn what_runs_nothing_changes_no_print() {
         for (n, p) in cfg.block_fingerprints() {
             assert!(p.runs_as(&then.block_fingerprints()[&n]), "{n} in {now}");
         }
+    }
+}
+
+/// Another shared container is an edit `doze up` sees, to that block alone.
+#[test]
+fn another_shared_container_changes_the_print_of_its_use() {
+    let s = Stack::new("uses");
+    let of = |body: &str| {
+        s.shape(&format!("{BASE}use \"d\" {{{body}}}\n"))
+            .block_fingerprints()
+    };
+    let then = of("\n  container = \"postgres\"\n");
+    let now = of("\n  container = \"mysql\"\n");
+    let changed: Vec<&String> = now
+        .iter()
+        .filter(|(n, p)| !p.runs_as(&then[*n]))
+        .map(|(n, _)| n)
+        .collect();
+    assert_eq!(changed, ["d"]);
+    // Leaving the container out is naming it by the label.
+    assert!(of("").eq(&of("\n  container = \"d\"\n")));
+}
+
+/// The shared stack's daemon reads `per_stack` as it starts, so an edit to any of it is one `doze up` sees.
+#[test]
+fn an_edit_to_per_stack_changes_the_print_of_its_container() {
+    let s = Stack::new("per-stack");
+    let shared = s.0.join("home/.doze/shared");
+    std::fs::create_dir_all(&shared).unwrap();
+    let of = |inner: &str| {
+        let source = format!(
+            "container \"db\" {{\n  image = \"a\"\n  port = 1\n  per_stack {{\n{inner}\n  }}\n}}\n"
+        );
+        s.shape_in(&shared, &source).block_fingerprints()["db"].clone()
+    };
+    let then = of("setup = \"a\"\nremove = \"a\"\nurl = \"db://$HOST\"");
+    for now in [
+        "setup = \"b\"\nremove = \"a\"\nurl = \"db://$HOST\"",
+        "setup = \"a\"\nremove = \"b\"\nurl = \"db://$HOST\"",
+        "setup = \"a\"\nremove = \"a\"\nurl = \"db://$HOST/$STACK\"",
+        "setup = \"a\"\nurl = \"db://$HOST\"",
+    ] {
+        assert!(!then.runs_as(&of(now)), "{now}");
     }
 }
