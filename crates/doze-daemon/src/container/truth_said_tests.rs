@@ -15,12 +15,14 @@ const ALL_STATES: [State; 7] = [
     State::Done,
 ];
 
-const ALL_SEEN: [Seen; 5] = [
+const ALL_SEEN: [Seen; 7] = [
     Seen::Unknown,
     Seen::Gone,
     Seen::Stopped,
     Seen::Asleep,
     Seen::Awake,
+    Seen::Starting,
+    Seen::Late,
 ];
 
 /// Whether a state word reads awake, as the app and the CLI read it (`doze_display::State::awake`).
@@ -32,35 +34,49 @@ fn awake_word(word: &str) -> bool {
 /// a failure, a crash's restart.
 #[test]
 fn the_word_said_row_by_row() {
-    // state → [unknown, gone, stopped, asleep, awake]
-    let rows: [(State, [&str; 5]); 7] = [
+    // state → [unknown, gone, stopped, asleep, awake, starting, late]
+    let rows: [(State, [&str; 7]); 7] = [
         (
             State::Reaped,
-            ["unknown", "reaped", "reaped", "reaped", "active"],
+            [
+                "unknown", "reaped", "reaped", "reaped", "active", "booting", "active",
+            ],
         ),
         (
             State::Booting,
-            ["unknown", "booting", "booting", "booting", "booting"],
+            [
+                "unknown", "booting", "booting", "booting", "booting", "booting", "booting",
+            ],
         ),
         (
             State::Active,
-            ["unknown", "reaped", "reaped", "reaped", "active"],
+            [
+                "unknown", "reaped", "reaped", "reaped", "active", "booting", "active",
+            ],
         ),
         (
             State::Idle,
-            ["unknown", "reaped", "reaped", "reaped", "idle"],
+            [
+                "unknown", "reaped", "reaped", "reaped", "idle", "booting", "idle",
+            ],
         ),
         (
             State::Crashing,
-            ["unknown", "crashing", "crashing", "crashing", "active"],
+            [
+                "unknown", "crashing", "crashing", "crashing", "active", "booting", "active",
+            ],
         ),
         (
             State::Failed,
-            ["unknown", "failed", "failed", "failed", "active"],
+            [
+                "unknown", "failed", "failed", "failed", "active", "booting", "active",
+            ],
         ),
         (
             State::Done,
-            ["unknown", "reaped", "reaped", "reaped", "active"],
+            [
+                "unknown", "reaped", "reaped", "reaped", "active", "booting", "active",
+            ],
         ),
     ];
     for (state, want) in rows {
@@ -87,7 +103,7 @@ fn awake_is_the_engines_for_every_state() {
             }
             assert_eq!(
                 awake_word(said),
-                seen == Seen::Awake,
+                seen.up(),
                 "{state:?} engine {seen:?} said {said}"
             );
         }

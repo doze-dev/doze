@@ -1,0 +1,141 @@
+//! When a container of the stack is ready: the containers engine's to say, asked with `container.ready`. It probes from
+//! inside the VM, while a published port on this machine accepts before the program does. An engine from before the op
+//! says nothing, and the plan's own check decides ([`ContainerPlanner::ready_check`]).
+
+use super::{ContainerPlanner, engine};
+use doze_containers_proto::control::{Answer, ContainerView, Op, ReadyState};
+use doze_containers_proto::{ErrorCode, Fault};
+use doze_engine::ready::{NotReady, Readied, Readiness};
+use doze_engine::stack::BoxFuture;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+/// The first wait before the engine is asked again while the container's process has not begun (its VM may be
+/// starting), doubled up to [`AGAIN_MAX`]. Once it runs the engine holds the answer back, and nothing is asked again.
+const AGAIN: Duration = Duration::from_millis(5);
+const AGAIN_MAX: Duration = Duration::from_millis(100);
+/// How long past the container's own time an engine that settles nothing is waited for: its VM's start, and a restart.
+const PATIENCE: Duration = Duration::from_secs(120);
+
+/// One wait for one start.
+struct Wait {
+    socket: PathBuf,
+    name: String,
+    /// Whether the block names a command as its check, which only the engine can run.
+    exec: bool,
+    /// When it began, in milliseconds since the Unix epoch: a stop recorded by an earlier run is not this one's.
+    since_ms: u64,
+    until: Instant,
+    /// Set once nobody waits any more (the process ended, the start was given up).
+    over: Arc<AtomicBool>,
+}
+
+/// Says a wait is over when its future goes.
+struct Over(Arc<AtomicBool>);
+
+impl Drop for Over {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+}
+
+impl Readiness for ContainerPlanner {
+    fn wait(&self) -> BoxFuture<'_, Result<Readied, NotReady>> {
+        let over = Arc::new(AtomicBool::new(false));
+        let wait = Wait {
+            socket: self.socket.clone(),
+            name: self.want.container.clone(),
+            exec: self.want.ready.as_ref().is_some_and(|p| p.kind == "exec"),
+            since_ms: now_ms(),
+            until: Instant::now() + self.want.ready_timeout + PATIENCE,
+            over: over.clone(),
+        };
+        Box::pin(async move {
+            let _over = Over(over);
+            tokio::task::spawn_blocking(move || wait.run())
+                .await
+                .unwrap_or_else(|e| Err(NotReady::Broken(e.to_string())))
+        })
+    }
+}
+
+impl Wait {
+    fn run(&self) -> Result<Readied, NotReady> {
+        let mut again = AGAIN;
+        loop {
+            let why = match self.ask() {
+                Ok(said) => return said,
+                Err(why) => why,
+            };
+            if self.over.load(Ordering::Relaxed) || Instant::now() >= self.until {
+                return Err(NotReady::Broken(why));
+            }
+            std::thread::sleep(again);
+            again = (again * 2).min(AGAIN_MAX);
+        }
+    }
+
+    /// Asks once: what the engine says, or why it is to be asked again.
+    fn ask(&self) -> Result<Result<Readied, NotReady>, String> {
+        let mut c = engine::connect(&self.socket)?;
+        let fault = match c.call(Op::ContainerReady {
+            container: self.name.clone(),
+        }) {
+            Ok(Answer::Container(v)) => return Ok(said(&v)),
+            Ok(_) => return Err("the engine answered container.ready with something else".into()),
+            Err(f) => f,
+        };
+        if unknown_op(&fault) {
+            return Ok(if self.exec {
+                Err(NotReady::Broken(
+                    "this containers engine cannot run `ready = exec(…)`: `doze containers install` brings a newer one".into(),
+                ))
+            } else {
+                Ok(Readied::Unsaid)
+            });
+        }
+        let why = engine::said("waiting for it", &fault);
+        // Not begun yet, or over already. One that ends by itself ends its process here too, which is seen there; one
+        // somebody stops does not (`run.rs`).
+        let v = engine::inspect(&mut c, &self.name)?;
+        match v.and_then(|v| v.stopped_by.filter(|_| v.started_ms >= Some(self.since_ms))) {
+            Some(by) => Ok(Err(NotReady::Broken(format!(
+                "stopped by {by} while it was starting"
+            )))),
+            None => Err(why),
+        }
+    }
+}
+
+/// What a settled view says.
+fn said(v: &ContainerView) -> Result<Readied, NotReady> {
+    let Some(r) = &v.ready else {
+        return Ok(Readied::Unsaid);
+    };
+    match r.state {
+        ReadyState::NotReady => Err(NotReady::Late(
+            r.why.clone().unwrap_or_else(|| "not ready in time".into()),
+        )),
+        ReadyState::Ready | ReadyState::Starting if r.probe == "running" => Ok(Readied::Running),
+        ReadyState::Ready | ReadyState::Starting => Ok(Readied::Checked),
+    }
+}
+
+/// An engine's refusal of `container.ready` as an op it cannot read (one from before it).
+fn unknown_op(f: &Fault) -> bool {
+    f.code == ErrorCode::Invalid && f.message.contains("container.ready")
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .ok()
+        .and_then(|d| u64::try_from(d.as_millis()).ok())
+        .unwrap_or_default()
+}
+
+#[cfg(test)]
+#[path = "ready_tests.rs"]
+mod tests;

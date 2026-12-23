@@ -89,6 +89,29 @@ async fn every_end(e: &Engine, backend: &str) {
     }
 }
 
+/// A client whose instance could not be woken had already said something: it reads an end, not a reset, whatever it
+/// said and however long it stays.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_client_nothing_serves_reads_an_end_and_not_a_reset() {
+    let front = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let at = front.local_addr().unwrap();
+    for said in [0, 8, 100_000] {
+        let mut c = TcpStream::connect(at).await.unwrap();
+        c.write_all(&vec![7; said]).await.unwrap();
+        let (conn, _) = front.accept().await.unwrap();
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        let hung = tokio::spawn(super::hang_up(conn));
+        let mut rest = Vec::new();
+        let read = tokio::time::timeout(Duration::from_secs(5), c.read_to_end(&mut rest));
+        assert_eq!(read.await.unwrap().unwrap(), 0, "after {said} bytes");
+        // One that never closes does not hold it for good.
+        tokio::time::timeout(Duration::from_secs(5), hung)
+            .await
+            .unwrap()
+            .unwrap();
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_tcp_backend_s_connections_are_given_back_however_they_end() {
     let dir = temp("tcp");

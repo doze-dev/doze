@@ -5,7 +5,7 @@
 //! is a plan of one process, `doze __container` ([`run`]): it starts the container, carries its output into the
 //! stack's log, and puts it to sleep in the engine when the stack stops the process, so it reads `asleep` there too
 //! (`settle.rs` says when it is stopped instead). To the engine it is a process like
-//! any other, so readiness, the reaper, the journal and "why awake" apply unchanged. The engine is told the
+//! any other, so the reaper, the journal and "why awake" apply unchanged. When it is ready is the engine's to say (`ready.rs`). The engine is told the
 //! container never sleeps on its own: this daemon decides, so two owners never fight. What the engine still does on
 //! its own (a connection to the published port wakes a sleeper, another client starts it) the daemon follows and
 //! takes up (`truth.rs`), and every sleep and off is checked in the engine afterwards.
@@ -16,6 +16,10 @@ pub mod engine;
 #[path = "engine_off.rs"]
 pub mod engine;
 pub mod for_modules;
+#[cfg(unix)]
+mod ready;
+#[cfg(all(test, unix))]
+mod ready_by_hand;
 mod request;
 #[cfg(unix)]
 pub mod run;
@@ -194,8 +198,8 @@ impl ContainerPlanner {
         }
     }
 
-    /// Its probe, against the private port the engine publishes it on; `log` reads the process's output, which is
-    /// the container's. With a port and no probe: the port answering, unless it carries UDP only (nothing accepts a
+    /// Its probe for an engine that does not say when a container is ready (`ready.rs` asks it first), against the
+    /// private port the engine publishes it on; `log` reads the process's output, which is the container's. With a port and no probe: the port answering, unless it carries UDP only (nothing accepts a
     /// TCP check): then it is ready once it runs.
     fn ready_check(&self, p: &engine::Prepared) -> Option<Ready> {
         let at = |port: u16| format!("{}:{port}", doze_engine::process::PRIVATE_HOST);
@@ -232,6 +236,11 @@ impl Planner for ContainerPlanner {
                 .map_err(|e| e.to_string())??;
             Ok(self.planned(&p))
         })
+    }
+
+    #[cfg(unix)]
+    fn readiness(&self) -> Option<&dyn doze_engine::ready::Readiness> {
+        Some(self)
     }
 
     fn endpoint(&self, _ctx: &PlanCtx) -> Option<Endpoint> {

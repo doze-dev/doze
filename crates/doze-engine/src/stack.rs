@@ -188,6 +188,12 @@ pub trait Planner: Send + Sync + Debug {
         None
     }
 
+    /// Who says when its processes are ready, when something outside this engine owns that (the containers engine).
+    /// `None`: each process's own check.
+    fn readiness(&self) -> Option<&dyn crate::ready::Readiness> {
+        None
+    }
+
     /// Its structural objects (roles, databases, queues), when its module manages any: what `sync` creates, updates
     /// and prunes (Go's `engine.Inventory` and `engine.Pruner`). `None`: it has none, and `sync` skips it.
     fn structure(&self) -> Option<&dyn Structure> {

@@ -280,6 +280,60 @@ fn an_engine_uninstalled_on_purpose_blocks_the_block_and_asks_nothing() {
     );
 }
 
+/// The engine is told how to judge it ready, in the block's words; a block that names nothing says only the time, and is
+/// not made again for that label.
+#[test]
+fn ready_and_its_time_are_labels_the_engine_reads() {
+    use doze_containers_proto::control::ReadyProbe;
+    use doze_containers_proto::labels::{READY, READY_WITHIN};
+    let s = Scratch::new("labels");
+    let with = |line: &str| {
+        want(
+            &s.0,
+            &BLOCK.replace("port  = 7700", &format!("port  = 7700\n  {line}")),
+        )
+    };
+    let probe = |w: &Want| {
+        let l = w.request.labels.get(READY).cloned();
+        l.map(|l| ReadyProbe::parse(&l).unwrap())
+    };
+    let plain = want(&s.0, BLOCK);
+    assert_eq!(probe(&plain), None, "the engine's default");
+    assert_eq!(plain.request.labels[READY_WITHIN], "60000");
+    let mut before = plain.clone();
+    before.request.labels.remove(READY_WITHIN);
+    assert_eq!(before.fingerprint(), plain.fingerprint());
+    let sh = |c: &str| ReadyProbe::Exec(vec!["/bin/sh".into(), "-c".into(), c.into()]);
+    for (line, want) in [
+        ("ready = tcp()", ReadyProbe::Port),
+        (
+            "ready = http(\"/health\")",
+            ReadyProbe::Http {
+                port: None,
+                path: "/health".into(),
+            },
+        ),
+        (
+            "ready = log(\"up: [ok]\")",
+            ReadyProbe::Log("up: [ok]".into()),
+        ),
+        (
+            "ready = exec(\"pg_isready -U 'my app'\")",
+            sh("pg_isready -U 'my app'"),
+        ),
+        ("ready = exec(\"[ -f /up ]\")", sh("[ -f /up ]")),
+    ] {
+        let w = with(line);
+        assert_eq!(probe(&w), Some(want), "{line}");
+        assert_ne!(w.fingerprint(), plain.fingerprint(), "{line}");
+    }
+    let slow = with("ready_timeout = \"5m\"");
+    assert_eq!(slow.request.labels[READY_WITHIN], "300000");
+    assert_ne!(slow.fingerprint(), plain.fingerprint());
+    let most = with("ready_timeout = \"5h\"");
+    assert_eq!(most.request.labels[READY_WITHIN], "3600000");
+}
+
 #[test]
 fn host_port_moves_doze_and_leaves_the_containers_own_port() {
     let s = Scratch::new("host");

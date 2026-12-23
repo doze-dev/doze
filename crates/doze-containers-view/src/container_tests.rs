@@ -38,6 +38,7 @@ pub(crate) fn container(name: &str, phase: ContainerPhase) -> ContainerView {
         oom: None,
         listening: None,
         loopback_only: None,
+        ready: None,
     }
 }
 
@@ -70,6 +71,53 @@ fn engine(vm: VmPhase) -> EngineView {
         connect_wakes_in_ms: None,
         warm_secs: None,
         slept_because: None,
+    }
+}
+
+/// A container's readiness is in its word, its mark and its reason, on every surface: waking until it is ready (as its
+/// stack says), awake then, and marked with why when it was not ready in time. An engine that says nothing of it reads
+/// as before, and readiness left on one that does not run says nothing.
+#[test]
+fn readiness_is_said_in_the_word_the_mark_and_the_reason() {
+    use doze_containers_proto::control::{ReadyState, ReadyView};
+    let with = |phase, state| {
+        let mut c = container("pg", phase);
+        c.ready = Some(ReadyView {
+            state,
+            probe: "port 5432".into(),
+            within_ms: 60_000,
+            took_ms: None,
+            why: (state == ReadyState::NotReady)
+                .then(|| "not ready within 60 s: port 5432 does not listen".into()),
+        });
+        c
+    };
+    let said = |c: &ContainerView| {
+        (
+            state(c),
+            mark(c).glyph,
+            crate::list::reason(c, None, c.created_ms),
+        )
+    };
+    let running = |s| with(ContainerPhase::Running, s);
+    assert_eq!(
+        said(&running(ReadyState::Starting)),
+        ("waking", "◌", Some("waiting for port 5432".into()))
+    );
+    let before = said(&container("pg", ContainerPhase::Running));
+    assert_eq!((before.0, before.1), ("awake", "●"));
+    assert_eq!(said(&running(ReadyState::Ready)), before);
+    assert_eq!(
+        said(&running(ReadyState::NotReady)),
+        (
+            "awake",
+            "!",
+            Some("not ready within 60 s: port 5432 does not listen".into())
+        )
+    );
+    for s in [ReadyState::Starting, ReadyState::NotReady] {
+        assert_eq!(said(&with(ContainerPhase::Asleep, s)).0, "asleep");
+        assert_eq!(said(&with(ContainerPhase::Exited, s)).0, "exited");
     }
 }
 

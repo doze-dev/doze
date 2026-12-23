@@ -119,6 +119,38 @@ fn each_fix_settles_in_one_step() {
     }
 }
 
+/// Starting and late are awake to everything but the word: the same fix from every state, and after every verb.
+#[test]
+fn a_container_not_ready_is_brought_together_as_an_awake_one() {
+    for seen in [Seen::Starting, Seen::Late] {
+        for state in ALL_STATES {
+            for off in [false, true] {
+                assert_eq!(
+                    reconcile(state, off, seen),
+                    reconcile(state, off, Seen::Awake),
+                    "{state:?} off={off} {seen:?}"
+                );
+            }
+        }
+        for asked in [Asked::Sleep, Asked::Off] {
+            assert_eq!(after(asked, seen), after(asked, Seen::Awake));
+        }
+    }
+    let up = |v: serde_json::Value| -> Seen {
+        let base = serde_json::json!({"id": "5ea7", "name": "pg", "image": "pg",
+            "image_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "phase": "running", "created_ms": 1, "request": {}, "sleep": {"rule": "never"}, "ready": v});
+        Seen::of_view(Some(
+            &serde_json::from_value(base).unwrap_or_else(|e| panic!("{e}")),
+        ))
+    };
+    let ready = |s: &str| serde_json::json!({"state": s, "probe": "port 1", "within_ms": 1});
+    assert_eq!(up(ready("starting")), Seen::Starting);
+    assert_eq!(up(ready("ready")), Seen::Awake);
+    assert_eq!(up(ready("not-ready")), Seen::Late);
+    assert_eq!(up(serde_json::Value::Null), Seen::Awake, "an older engine");
+}
+
 /// After the stack's sleep the engine must not have it awake; after its off, not up at all.
 #[test]
 fn a_verb_is_checked_against_the_engine() {

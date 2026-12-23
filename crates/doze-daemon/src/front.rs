@@ -382,6 +382,7 @@ async fn connection(
             crate::say::say(format_args!(
                 "front {name}: a connection from {peer} could not wake it: {err}"
             ));
+            hang_up(conn).await;
             return;
         }
     };
@@ -401,6 +402,19 @@ async fn connection(
     splice(&shared.engine, &name, conn, &backend).await;
 }
 
+/// How long, and for how much, a client is listened to after it is told there is nothing here.
+const HANG_UP: std::time::Duration = std::time::Duration::from_secs(1);
+const HANG_UP_BYTES: u64 = 256 << 10;
+
+/// Ends a connection nothing serves with an end, not a reset: a socket closed with bytes unread is reset, which a
+/// client reads as a server that broke. So the end is sent, and what the client had already said is read first.
+async fn hang_up(mut conn: TcpStream) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let _ = conn.shutdown().await;
+    let mut rest = conn.take(HANG_UP_BYTES);
+    let _ = tokio::time::timeout(HANG_UP, tokio::io::copy(&mut rest, &mut tokio::io::sink())).await;
+}
+
 async fn splice(engine: &Engine, name: &str, mut conn: TcpStream, backend: &str) {
     let dialed = match backend.strip_prefix("unix:") {
         Some(p) => doze_os::net::connect_unix(p).await,
@@ -410,6 +424,7 @@ async fn splice(engine: &Engine, name: &str, mut conn: TcpStream, backend: &str)
         Ok(b) => b,
         Err(err) => {
             crate::say::say(format_args!("front {name}: {backend}: {err}"));
+            hang_up(conn).await;
             return;
         }
     };

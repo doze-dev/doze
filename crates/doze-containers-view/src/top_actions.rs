@@ -43,11 +43,7 @@ pub fn stop_first(c: &ContainerView) -> String {
             c.name
         );
     }
-    format!(
-        "{} is {}: stop it first (x)",
-        c.name,
-        container::state_word(c.phase)
-    )
+    format!("{} is {}: stop it first (x)", c.name, container::state(c))
 }
 
 /// The unnamed volumes that only `c` mounts, with what they hold: what `v` would remove with it. The engine says

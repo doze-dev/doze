@@ -275,7 +275,7 @@ pub(super) async fn after_look(p: &ContainerPlanner, asked: Asked) -> Result<(),
 
 fn word(seen: Seen) -> &'static str {
     match seen {
-        Seen::Awake => "awake",
+        Seen::Starting | Seen::Awake | Seen::Late => "awake",
         Seen::Asleep => "asleep",
         Seen::Stopped | Seen::Halted | Seen::Gone => "stopped",
         Seen::Unknown => "unknown",
