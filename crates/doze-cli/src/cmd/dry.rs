@@ -193,10 +193,39 @@ pub(crate) fn pin(snap: &Snapshot, names: &[String], want: Want) -> Plan {
     plan
 }
 
-/// `doze reset --dry-run`: each data folder and what is in it.
-pub(crate) fn reset(snap: &Snapshot, names: &[String]) -> Plan {
-    let mut plan = Plan::new(applies("doze reset -y", names, &[]));
-    for name in names {
+/// What a container's reset deletes, leaves and runs again, one step each.
+fn reset_container(plan: &mut Plan, name: &str, r: &doze_display::Reset) {
+    if !r.refused.is_empty() {
+        plan.step(name, Op::Do, "nothing, as it is now", r.refused.clone());
+        return;
+    }
+    let home = doze_display::home();
+    for i in &r.deletes {
+        let size = crate::cmd::status::human_bytes(i.bytes);
+        plan.step(name, Op::Remove, i.said(home.as_deref()), size);
+    }
+    for i in &r.leaves {
+        let left = format!("leave {}", i.said(home.as_deref()));
+        plan.step(name, Op::Do, left, i.why.clone());
+    }
+    for task in &r.again {
+        let why = format!("it ran against the old data of {name}; when it is next needed");
+        plan.step(name, Op::Do, format!("run {task} again"), why);
+    }
+    if plan.groups.iter().all(|g| g.title != name) {
+        plan.unchanged(name);
+    }
+}
+
+/// `doze reset --dry-run`: each data folder and what is in it; for a container, what its engine has of it.
+pub(crate) fn reset(snap: &Snapshot, targets: &[crate::cmd::reset::Target]) -> Plan {
+    let names: Vec<String> = targets.iter().map(|(n, _)| n.clone()).collect();
+    let mut plan = Plan::new(applies("doze reset -y", &names, &[]));
+    for (name, container) in targets {
+        if let Some(r) = container {
+            reset_container(&mut plan, name, r);
+            continue;
+        }
         let dir = find(snap, name)
             .map(|v| v.data_dir.as_str())
             .unwrap_or_default();
