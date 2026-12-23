@@ -4,13 +4,18 @@
 //!
 //! [`VARIABLES`] are the names a `run` line reads, with the meaning a client has for them: `$HOST` is where the
 //! instance is reached (its `.doze` name with names on, 127.0.0.1 with names off) and `$PORT` the port doze holds for
-//! it. `$$` writes a dollar. The template is checked where the block is declared ([`check`]) and filled wherever an
+//! it. `$$` writes a dollar. Only what the block writes is template: a value put in with `${…}` that has a dollar in it
+//! is refused, as it would be read for variables (a password `a$PORT`); `urlencode(…)` writes such a value. The template is checked where the block is declared ([`check`]) and filled wherever an
 //! address is known ([`at`]): `container.<name>.url` for the blocks that read it, and the daemon's view of the instance.
 
 use crate::body::{Body, attrs_schema};
 use crate::error::{At, Result as LoadResult, diag_error, pos_err};
 use crate::load::{Loader, Probes, Runnable};
 use crate::model::title;
+use doze_hcl::decode::Attr;
+use doze_hcl::eval::Context;
+use hcl_edit::expr::Expression;
+use hcl_edit::template::Element;
 
 /// The argument's name.
 pub const WORD: &str = "url";
@@ -65,6 +70,8 @@ pub enum Refused {
     NoScheme,
     /// `$NAME`s that are not in [`VARIABLES`], without the dollar, each once.
     Unknown(Vec<String>),
+    /// A value put in with `${…}` has a dollar in it.
+    Dollar,
 }
 
 /// `$HOST and $PORT`, for the messages.
@@ -88,6 +95,15 @@ impl Refused {
                 ),
                 example,
             ),
+            Refused::Dollar => (
+                format!(
+                    "{WORD} is given a value with a dollar in it, which {WORD} would read as a variable's"
+                ),
+                format!(
+                    "put a password in with urlencode(…), as in ${{urlencode(var.password)}}; write {} in the {WORD} itself",
+                    variables()
+                ),
+            ),
             Refused::Unknown(names) => {
                 let which = if quote {
                     names
@@ -101,8 +117,13 @@ impl Refused {
                 (
                     format!("{WORD} reads {which}, which {WORD} does not have"),
                     format!(
-                        "the variables of {WORD} are {}; write $$ for a dollar that is not a variable's",
-                        variables()
+                        "the variables of {WORD} are {}; write $$ for a dollar that is not a variable's{}",
+                        variables(),
+                        if quote {
+                            ""
+                        } else {
+                            ", and urlencode(…) around a password"
+                        }
                     ),
                 )
             }
@@ -189,6 +210,24 @@ pub fn is_web(url: &str) -> bool {
     matches!(scheme(url).as_deref(), Some("http" | "https"))
 }
 
+/// Whether `a` writes text around a `${…}` whose value has a dollar in it. A `${…}` that is all of it is the
+/// template, written elsewhere.
+fn puts_in_a_dollar(a: &Attr<'_>, ctx: &Context<'_>) -> bool {
+    let template = match a.expr {
+        Expression::StringTemplate(t) => t,
+        Expression::HeredocTemplate(h) => &h.template,
+        _ => return false,
+    };
+    template.iter().nth(1).is_some()
+        && template.iter().any(|part| match part {
+            Element::Interpolation(i) => crate::eval::eval_expr(&i.expr, a.src, a.file, ctx)
+                .0
+                .as_str()
+                .is_some_and(|s| s.contains('$')),
+            _ => false,
+        })
+}
+
 impl<'a> Loader<'a, '_> {
     /// A service's or a container's `url` template, read where its port is (its references need it before any block
     /// is decoded); empty when the block has none. `port` is the block's: without one there is no address to fill in.
@@ -217,12 +256,17 @@ impl<'a> Loader<'a, '_> {
                 ),
             ));
         }
-        let template = self
+        let (template, dollar) = self
             .in_ctx(run.stamp.as_ref(), Probes::No, |ctx| {
-                crate::eval::decode_string(a, ctx)
+                crate::eval::decode_string(a, ctx).map(|t| (t, puts_in_a_dollar(a, ctx)))
             })
             .map_err(|ds| diag_error(self.files, ds))?;
-        if let Err(r) = check(&template) {
+        let checked = if dollar {
+            Err(Refused::Dollar)
+        } else {
+            check(&template)
+        };
+        if let Err(r) = checked {
             let (summary, detail) = r.words(reads.is_empty());
             return Err(pos_err(
                 self.files,

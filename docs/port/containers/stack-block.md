@@ -72,9 +72,28 @@ app "api" {
   `$PORT` the port it dials (`host_port` when set). They are the only two. `$$` writes a dollar, and a dollar no name
   follows is a dollar. A `var.` or a `local.` may make part of it; another block's attributes may not (the `url` is
   read before any block is).
+- **A password from a variable** goes in through `urlencode`, which escapes what a URL would read as its own
+  (`@ / : ? # %`) and a dollar. The block's `env` takes it as it is:
+
+  ```hcl
+  variable "db_password" {
+    sensitive = true
+  }
+
+  container "db" {
+    image = "postgres:17"
+    port  = 5432
+    env   = { POSTGRES_USER = "shop", POSTGRES_PASSWORD = var.db_password, POSTGRES_DB = "shop" }
+    url   = "postgres://shop:${urlencode(var.db_password)}@$HOST:$PORT/shop"
+  }
+  ```
+
+  Without it a value that has a dollar is refused (`a$PORT` would be read as the port), but an `@` or a `/` cannot be
+  told from the URL's own: the address is then wrong. `$HOST` and `$PORT` are written in the `url` itself, not in a
+  local put into part of it; a `url` that is all one variable or local (`url = local.db_url`) is the template.
 - **Refused at the argument** (`doze lint`, and every command that reads doze.hcl): nothing written, no
-  `scheme://` first, a variable that is not one of the two, a block with no `port`. An unknown name is quoted only when
-  nothing in the string came from a variable, as that may be a password.
+  `scheme://` first, a variable that is not one of the two, a block with no `port`. A value with a dollar put into it. An
+  unknown name is quoted only when nothing in the string came from a variable, as that may be a password.
 - **Who says it.** The daemon fills it in where it chooses an instance's address, and every reader takes it from there, as
   it takes a module's: the stack page and its copy, the page's Connect rows, `doze status --json` (`url`), `doze url`,
   `doze env`. A running stack's app gets it by reference: `container.db.url`, `service.cache.url`. Another container is

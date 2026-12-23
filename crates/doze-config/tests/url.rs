@@ -242,8 +242,9 @@ fn a_url_with_no_address_or_another_blocks_is_refused_at_the_argument() {
                 .to_owned(),
             "7:3",
             &[
-                "container \"db\": url reads a name after a dollar, which url does not have",
-                "write $$ for a dollar",
+                "container \"db\": url is given a value with a dollar in it",
+                "urlencode(…)",
+                "$HOST and $PORT",
             ],
         ),
     ];
@@ -258,6 +259,50 @@ fn a_variable_may_make_the_template() {
         cfg.outputs["u"].value,
         "postgres://u:s3cret@127.0.0.1:5432/x"
     );
+}
+
+/// A value put into the url is never read as template syntax: one with a dollar is refused, whatever follows the
+/// dollar, and `urlencode` writes it, and an `@` or a `/`, so that a client reads the value back.
+#[test]
+fn a_password_with_characters_a_url_reads_is_encoded_and_never_taken_for_a_variable() {
+    let src = |pw: &str, put: &str| {
+        format!(
+            "variable \"pw\" {{\n  default = \"{pw}\"\n}}\nlocals {{\n  pw = var.pw\n}}\ncontainer \"db\" {{\n  image = \"m\"\n  port = 5432\n  url = {put}\n}}\noutput \"u\" {{\n  value = container.db.url\n}}\n"
+        )
+    };
+    for pw in ["a$$b", "a$PORT", "a$HOST", "5$", "a$b"] {
+        for put in ["var.pw", "local.pw", "upper(var.pw)"] {
+            let text = src(pw, &format!("\"postgres://u:${{{put}}}@$HOST:$PORT/x\""));
+            let got = said(&load_src("dollar", &text, false).unwrap_err());
+            assert!(got.starts_with("10:3 | "), "{pw}: {got}");
+            assert!(got.contains("urlencode("), "{pw}: {got}");
+        }
+    }
+    for (pw, want) in [
+        ("a$$b", "a%24%24b"),
+        ("a$PORT", "a%24PORT"),
+        ("p@ss/w:rd?#", "p%40ss%2Fw%3Ard%3F%23"),
+        ("shop", "shop"),
+    ] {
+        let text = src(pw, "\"postgres://u:${urlencode(var.pw)}@$HOST:$PORT/x\"");
+        let cfg = load_src("encoded", &text, false).unwrap();
+        assert_eq!(
+            cfg.outputs["u"].value,
+            format!("postgres://u:{want}@127.0.0.1:5432/x")
+        );
+    }
+}
+
+/// A variable or a local that is the whole url is the template itself, written elsewhere.
+#[test]
+fn a_whole_url_from_a_variable_is_a_template() {
+    for put in ["var.u", "\"${var.u}\""] {
+        let src = format!(
+            "variable \"u\" {{\n  default = \"redis://$HOST:$PORT\"\n}}\nservice \"c\" {{\n  run = \"x\"\n  port = 6379\n  url = {put}\n}}\noutput \"u\" {{\n  value = service.c.url\n}}\n"
+        );
+        let cfg = load_src("whole", &src, false).unwrap();
+        assert_eq!(cfg.outputs["u"].value, "redis://127.0.0.1:6379", "{put}");
+    }
 }
 
 #[test]
