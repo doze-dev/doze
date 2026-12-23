@@ -4,7 +4,7 @@
 //! then wake), needs first, a line for each as it is ready. Then it returns: the daemon supervises the stack in the
 //! background. `-f` then streams the process logs until Ctrl-C, which only detaches.
 //!
-//! A running daemon whose doze.hcl changed since it started (a block added, taken out or changed: `run/blocks.json`
+//! A running daemon whose doze.hcl changed since it started (a block added, taken out or changed, or a stack-wide setting: `run/blocks.json`
 //! against the file) is restarted first, under the stack lock, so `up` converges the stack with the file; what was
 //! awake wakes again (`reread.rs`). When only a block's `url` changed the daemon reads that again and nothing restarts. Before, it kept the old file, and a new block's name was refused as undeclared. So is
 //! one whose module pins doze.lock moved since (`run/modules.pins`): the daemon resolves module builds when it starts.

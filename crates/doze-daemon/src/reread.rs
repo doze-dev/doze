@@ -4,8 +4,11 @@
 //! reader (the app, `status`, `url`, `env`, `connect`, the outputs) says it from then on, while the database behind it
 //! and its connections stay as they are.
 //!
-//! What is compared is the record of the blocks this daemon started with (`run/blocks.json`), so a file that changed in
-//! any other way is refused and nothing is taken from it. A block that refers to the `url` (`container.db.url` in an
+//! What is compared is the record of what this daemon started with: every block's print and every stack-wide setting's
+//! (`run/blocks.json`, `run/settings.prints`). They cover everything it runs with but the `url`s
+//! (`doze_config::fingerprint`), so a file that changed in any other way is refused and nothing is taken from it: the
+//! record then still differs from the file, and the next `up` restarts. What no print covers, because nothing runs with
+//! it, is not seen here either: where a block is in the file, and the file's own words that the tooltips quote. A block that refers to the `url` (`container.db.url` in an
 //! app's `env`) has changed itself: that app has to start again to be given it.
 //!
 //! One thing follows a `url` besides words: whether the front door routes the instance's name as http. That stays as it
@@ -84,7 +87,7 @@ async fn taken(d: &Daemon) -> Result<(), String> {
         outputs: read.outputs,
     });
     // Last: until everything is said, the record still differs from the file, and the next `up` sees it.
-    ctl::write_blocks(&run_dir(d), &read.shape)
+    ctl::write_record(&run_dir(d), &read.shape)
         .map_err(|e| format!("recording the blocks: {e}"))?;
     d.engine().nudge();
     Ok(())
@@ -102,8 +105,12 @@ fn read_again(live: &Live, run: &ctl::RunDir) -> Result<Read, String> {
     let shape = entry::with_options(version, &doze_config::NoModules, live.env().clone(), |o| {
         doze_config::load_shape(path, o)
     })?;
-    let then =
-        ctl::blocks(run).ok_or("there is no record of the blocks this daemon started with")?;
+    let no_record = "there is no record of what this daemon started with";
+    same_settings(
+        &ctl::settings(run).ok_or(no_record)?,
+        &shape.setting_prints(),
+    )?;
+    let then = ctl::blocks(run).ok_or(no_record)?;
     let names = only_urls(&then, &shape.block_fingerprints())?;
     let cfg = entry::load(path, version, live.catalog(), live.env().clone())?;
     Ok(Read {
@@ -117,14 +124,29 @@ fn read_again(live: &Live, run: &ctl::RunDir) -> Result<Read, String> {
     })
 }
 
+/// Refuses a file whose stack-wide settings are not the ones recorded.
+fn same_settings(
+    then: &BTreeMap<String, String>,
+    now: &BTreeMap<String, String>,
+) -> Result<(), String> {
+    match doze_config::differing(then, now).first() {
+        Some(name) => Err(restart(name)),
+        None => Ok(()),
+    }
+}
+
+/// The refusal for what takes a restart.
+fn restart(name: &str) -> String {
+    format!("{name} changed in doze.hcl, which takes a restart")
+}
+
 /// The blocks whose `url` differs, when nothing else does; what does otherwise.
 fn only_urls(
     then: &BTreeMap<String, BlockPrint>,
     now: &BTreeMap<String, BlockPrint>,
 ) -> Result<Vec<String>, String> {
-    let restart = |name: &str| Err(format!("{name} changed in doze.hcl, which takes a restart"));
     if let Some(gone) = then.keys().find(|n| !now.contains_key(*n)) {
-        return restart(gone);
+        return Err(restart(gone));
     }
     let mut urls = Vec::new();
     for (name, n) in now {
@@ -134,7 +156,7 @@ fn only_urls(
                     urls.push(name.clone());
                 }
             }
-            _ => return restart(name),
+            _ => return Err(restart(name)),
         }
     }
     Ok(urls)
@@ -179,6 +201,22 @@ mod tests {
                 ((*name).to_owned(), p)
             })
             .collect()
+    }
+
+    /// Every stack-wide setting, changed or not recorded: refused, by its name.
+    #[test]
+    fn an_edit_to_a_stack_wide_setting_is_refused() {
+        let then = doze_config::Config::default().setting_prints();
+        assert_eq!(same_settings(&then, &then), Ok(()));
+        for name in then.keys() {
+            let mut now = then.clone();
+            now.insert(name.clone(), "other".into());
+            let why = same_settings(&then, &now).unwrap_err();
+            assert!(why.starts_with(name.as_str()), "{why}");
+            let mut missing = then.clone();
+            missing.remove(name);
+            assert!(same_settings(&missing, &then).is_err(), "{name}");
+        }
     }
 
     /// Every way a block can differ: only a `url`, written, changed or taken out, is taken without a restart.

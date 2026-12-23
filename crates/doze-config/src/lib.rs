@@ -61,7 +61,7 @@ pub mod version;
 
 pub use attrs::{instance_addr, join_host_port, split_host_port};
 pub use error::{Error, Fault};
-pub use fingerprint::BlockPrint;
+pub use fingerprint::{BlockPrint, differing};
 pub use foreach::MAX_COUNT;
 pub use host::{DomainChecks, Host, OsHost};
 pub use load::{Options, load, load_shape, parse};

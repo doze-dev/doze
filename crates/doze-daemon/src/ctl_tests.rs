@@ -19,7 +19,9 @@ mod blocks_tests {
                 doze_config::load_shape(&path, o)
             })
             .unwrap();
-        write_blocks(&run, &cfg).unwrap();
+        assert_eq!(settings(&run), None, "no record yet");
+        write_record(&run, &cfg).unwrap();
+        assert_eq!(settings(&run).unwrap(), cfg.setting_prints());
         assert_eq!(blocks(&run).unwrap(), cfg.block_fingerprints());
         assert_ne!(blocks(&run).unwrap()["db"].url, "");
         let text = std::fs::read_to_string(run.blocks_file()).unwrap();

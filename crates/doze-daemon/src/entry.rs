@@ -406,9 +406,9 @@ pub fn no_daemon_yet(config: &Path, version: &str) -> Result<(RunDir, std::fs::F
     match held.try_lock() {
         Ok(()) => {
             // This daemon's alone now: what it starts with is recorded for `doze sync` (a failure only loses that).
-            if let Err(e) = ctl::write_blocks(&run, &shape) {
+            if let Err(e) = ctl::write_record(&run, &shape) {
                 running::say(&format!(
-                    "doze daemon: could not record the blocks it starts with: {e}"
+                    "doze daemon: could not record what of doze.hcl it starts with: {e}"
                 ));
             }
             // And the module pins of doze.lock it starts with, so `doze up` sees a pin moved since.

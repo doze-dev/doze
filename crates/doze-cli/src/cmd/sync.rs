@@ -105,6 +105,8 @@ pub(crate) struct Drift {
     /// Each block of which only the `url` differs, by name: its kind. The daemon takes it without a restart.
     urls: Vec<(String, doze_config::Kind)>,
     unchanged: usize,
+    /// Each stack-wide setting that differs, by its name in doze.hcl (`defaults`, `tls`).
+    settings: Vec<String>,
     /// Each module whose doze.lock pin moved since the daemon started: its source, the version it runs, the one pinned.
     pins: Vec<(String, String, String)>,
 }
@@ -118,6 +120,9 @@ impl Drift {
             Some(then) => Drift::between(&then, &cfg.block_fingerprints()),
             None => Drift::default(),
         };
+        if let Some(then) = doze_daemon::ctl::settings(&run) {
+            d.settings = doze_config::differing(&then, &cfg.setting_prints());
+        }
         if let Some(then) = started_pins::started(&run) {
             d.pins = started_pins::moved(&then, &started_pins::in_lock(&stack.project.lock()));
         }
@@ -153,7 +158,16 @@ impl Drift {
             .pins
             .iter()
             .map(|(source, then, now)| format!("doze.lock moved {source} from {then} to {now}"));
-        let all: Vec<String> = self.blocks_reason().into_iter().chain(pins).collect();
+        let settings = self
+            .settings
+            .iter()
+            .map(|name| format!("{name} changed in doze.hcl"));
+        let all: Vec<String> = self
+            .blocks_reason()
+            .into_iter()
+            .chain(settings)
+            .chain(pins)
+            .collect();
         (!all.is_empty()).then(|| all.join("; "))
     }
 
@@ -198,11 +212,20 @@ impl Drift {
     /// Go's section: nothing when nothing differs.
     fn human(&self, p: crate::paint::Paint) -> String {
         use doze_config::Kind;
-        if self.changes.is_empty() && self.urls.is_empty() {
+        if self.changes.is_empty() && self.urls.is_empty() && self.settings.is_empty() {
             return self.pins_human(p);
         }
         let mut out =
             String::from("doze.hcl differs from what the running daemon started with:\n\n");
+        for name in &self.settings {
+            out.push_str(&format!(
+                "  {} {name:<14} {:<9} {:<8} {}\n",
+                p.warn("~"),
+                "stack",
+                "changed",
+                p.dim("the whole stack restarts with it")
+            ));
+        }
         for (name, kind, what) in &self.changes {
             let (sym, effect) = match (*what, kind) {
                 ("new", _) => (p.ok("+"), "starts when something uses it"),
@@ -230,7 +253,7 @@ impl Drift {
             let s = if self.unchanged == 1 { "" } else { "s" };
             out.push_str(&format!("\n  {} block{s} unchanged\n", self.unchanged));
         }
-        let (when, does) = if self.changes.is_empty() {
+        let (when, does) = if self.changes.is_empty() && self.settings.is_empty() {
             ("  ", " has the daemon read it again (nothing restarts)")
         } else {
             (
@@ -429,6 +452,23 @@ mod tests {
         });
         let d = Drift::between(&two.into(), &now.into());
         assert_eq!(d.urls().as_deref(), Some("the urls of cache, db"));
+    }
+
+    /// A stack-wide setting is a reason to restart whatever the blocks say, and is said by its name.
+    #[test]
+    fn a_stack_wide_setting_that_changed_is_a_reason_to_restart() {
+        let d = Drift {
+            settings: vec!["defaults".into()],
+            urls: vec![("db".into(), Kind::Container)],
+            ..Drift::default()
+        };
+        assert_eq!(d.reason().as_deref(), Some("defaults changed in doze.hcl"));
+        let text = d.human(crate::paint::Paint::new(false));
+        assert!(
+            text.contains("~ defaults       stack     changed  the whole stack restarts with it\n")
+                && text.contains("doze up restarts it to apply this"),
+            "{text}"
+        );
     }
 
     /// Go's suite (`TestSyncNamesTheBlocksThatDifferFromTheRunningDaemon`): a changed, a new and a removed block, one

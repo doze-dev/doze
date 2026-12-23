@@ -78,7 +78,7 @@ names! {
         Outputs = "outputs",
         /// Rust daemon, additive: doze.hcl read again for what needs no restart, today each block's `url` (and the
         /// `output`s that read one): what every reader is shown follows, and no instance is stopped or started.
-        /// Refused when anything else in the file changed.
+        /// Refused when anything else that the daemon runs with changed, a block's or the stack's.
         Reread = "reread",
         Subscribe = "subscribe",
         Events = "events",

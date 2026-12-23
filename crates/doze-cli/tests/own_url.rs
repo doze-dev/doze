@@ -468,6 +468,45 @@ fn an_edit_to_a_url_an_app_reads_restarts() {
     assert_eq!(s.view("db")["url"], url);
 }
 
+/// A url changed together with something else that runs, in the block or in the stack's settings: a restart, which
+/// takes both, and never a reread that leaves the rest behind unsaid.
+#[test]
+fn an_edit_to_a_url_and_more_restarts() {
+    let root = temp("more");
+    let (ports, data) = ([free_tcp(), free_tcp()], root.0.join("d"));
+    let hcl = |url: &str| edited(&data, false, ports, [url, ""], false);
+    let s = laid(&root.0, &hcl(ONE));
+    up(&s, &[]);
+    let two = |pw: &str| format!("postgres://shop:{pw}@127.0.0.1:{}/shop", ports[0]);
+    for (text, pw, why) in [
+        (
+            hcl(&format!("  protocol = \"udp\"\n{TWO}")),
+            "two",
+            "db changed in doze.hcl",
+        ),
+        (
+            hcl(&format!("  protocol = \"udp\"\n{ONE}"))
+                .replace("defaults {", "defaults {\n  log_runs = 3"),
+            "one",
+            "defaults changed in doze.hcl",
+        ),
+    ] {
+        let before = running(&s);
+        std::fs::write(s.project.join("doze.hcl"), text).unwrap();
+        let refused = next(&mut s.asked("{\"id\":1,\"op\":\"reread\"}\n"));
+        assert!(refused.to_string().contains("takes a restart"), "{refused}");
+        let err = up(&s, &[]);
+        assert!(
+            err.contains(&format!("restarted the doze daemon: {why}")),
+            "{err}"
+        );
+        assert_ne!(running(&s).0, before.0);
+        assert_eq!(s.view("db")["url"], two(pw));
+        // Converged: the next one has nothing to say.
+        assert!(!up(&s, &[]).contains("restarted"));
+    }
+}
+
 #[test]
 fn an_edit_to_a_url_alone_is_said_without_a_restart() {
     edit_the_url(false);
