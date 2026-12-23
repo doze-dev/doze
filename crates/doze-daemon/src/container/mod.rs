@@ -17,6 +17,18 @@ pub mod engine;
 pub mod engine;
 pub mod for_modules;
 mod request;
+// The rule and its tests are for every platform; where the engine's client does not build, only the tests call it.
+#[cfg_attr(not(unix), allow(dead_code))]
+pub(crate) mod reset;
+#[cfg(all(test, unix))]
+mod reset_by_hand;
+#[cfg(unix)]
+mod reset_run;
+#[cfg(not(unix))]
+#[path = "reset_run_off.rs"]
+mod reset_run;
+#[cfg(all(test, unix))]
+mod reset_tests;
 #[cfg(unix)]
 pub mod run;
 #[cfg(not(unix))]
@@ -138,7 +150,7 @@ impl ContainerPlanner {
         if let Some(p) = held.as_ref() {
             return Ok(p.clone());
         }
-        if let Some(why) = self.uninstalled() {
+        if let Some(why) = self.blocked() {
             return Err(why);
         }
         let p = engine::ensure(&self.socket, &self.want)?;
@@ -212,9 +224,10 @@ impl ContainerPlanner {
 }
 
 impl Planner for ContainerPlanner {
-    /// The containers engine uninstalled on purpose blocks it: failed with why, never counted as a failure in a row.
+    /// The containers engine uninstalled on purpose blocks it, and so does a reset of it that is not finished (what
+    /// is left of its data is not data to start on): failed with why, never counted as a failure in a row.
     fn blocked(&self) -> Option<String> {
-        self.uninstalled()
+        self.uninstalled().or_else(|| self.half_reset())
     }
 
     fn plan<'a>(&'a self, _ctx: &'a PlanCtx) -> BoxFuture<'a, Result<Planned, String>> {
@@ -259,6 +272,12 @@ pub fn prepare_all(all: &[Arc<ContainerPlanner>]) {
 }
 
 impl crate::Daemon {
+    /// The planner of the container block `name`; `None` for anything else.
+    pub(crate) fn container(&self, name: &str) -> Option<Arc<ContainerPlanner>> {
+        let all = &self.inner.containers;
+        all.iter().find(|p| p.want.block == name).cloned()
+    }
+
     /// The stack's container blocks, whose sleep and off it checks in the engine. Before [`crate::Daemon::serve`] and
     /// before it is cloned.
     #[must_use]

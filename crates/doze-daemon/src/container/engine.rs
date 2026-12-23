@@ -1,10 +1,11 @@
 //! The engine's side of a container block, as blocking calls over its control protocol: where it answers, and
 //! [`ensure`], which makes a container ready to start (image, volumes, the container) without starting it.
 
-use super::request::{SPEC_LABEL, STACK_LABEL, Want};
+use super::request::{BLOCK_LABEL, SPEC_LABEL, STACK_LABEL, Want};
 use doze_containers_client::{Client, ConnectError};
 use doze_containers_proto::control::{
     Answer, ContainerPhase, ContainerView, Create, Event, EventKind, Op, PullProgress, Sleep,
+    VolumeView,
 };
 use doze_containers_proto::{ErrorCode, Fault};
 use doze_runspec::HostPort;
@@ -171,22 +172,30 @@ fn pull(c: &mut Client, image: &str) -> Result<(), String> {
     }
 }
 
-/// Its volumes, made when missing, labelled with the stack.
+/// Every volume the engine has.
+pub(super) fn all_volumes(c: &mut Client) -> Result<Vec<VolumeView>, String> {
+    match c.call(Op::VolumeList) {
+        Ok(Answer::Volumes(all)) => Ok(all),
+        Ok(_) => Err("the engine answered volume.list with something else".into()),
+        Err(f) => Err(said("listing volumes", &f)),
+    }
+}
+
+/// Its volumes, made when missing, labelled with the stack and the block: what says they are this block's to delete
+/// (`reset.rs`).
 fn volumes(c: &mut Client, want: &Want) -> Result<(), String> {
     if want.volumes.is_empty() {
         return Ok(());
     }
-    let Answer::Volumes(have) = c
-        .call(Op::VolumeList)
-        .map_err(|f| said("listing volumes", &f))?
-    else {
-        return Err("the engine answered volume.list with something else".into());
-    };
+    let have = all_volumes(c)?;
     for name in &want.volumes {
         if have.iter().any(|v| &v.name == name) {
             continue;
         }
-        let labels = BTreeMap::from([(STACK_LABEL.to_owned(), want.stack.clone())]);
+        let labels = BTreeMap::from([
+            (STACK_LABEL.to_owned(), want.stack.clone()),
+            (BLOCK_LABEL.to_owned(), want.block.clone()),
+        ]);
         match c.call(Op::VolumeCreate {
             name: name.clone(),
             labels,

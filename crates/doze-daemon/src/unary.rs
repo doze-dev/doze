@@ -33,6 +33,7 @@ pub(crate) async fn answer(d: &Daemon, req: &doze_control::Request) -> Response 
         Op::Apply => d.engine().sync(target(&req.db)).await.map(|_| ()),
         Op::Destroy => d.engine().destroy(target(&req.db)).await,
         Op::Reset => return crate::admin::reset(d, &req.db).await,
+        Op::ResetPlan => return crate::reset_plan::answer(d, &req.db).await,
         Op::Resources => return crate::admin::resources(d, &req.db).await,
         Op::Admin => return crate::admin::admin(d, req).await,
         Op::Plan => return plan(d, &req.db).await,

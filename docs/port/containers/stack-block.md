@@ -97,8 +97,28 @@ One engine per machine, owned by the engine (the VM, its sleep, its activation).
   `container` for its blocks: the app and `doze containers` name it as the cause (DZ0715: bring the stack down and
   up). The app's Shell wakes a stack's asleep container through its stack and only then sends the exec; a container
   that goes to sleep under a shell ends it.
-- `doze down`: stops (the daemon's end); the container and its volumes stay. `doze reset <n>` asks, then removes the container and its
-  volumes.
+- `doze down`: stops (the daemon's end); the container and its volumes stay.
+- `doze reset <n>` asks, then removes the container and the volumes the block owns, and the next wake makes them new.
+  Owned is proven by labels, never by a name (doze labels each volume it makes with the stack and the block;
+  `container/reset.rs` holds the table, tested row by row):
+  - removed: the block's container; a volume labelled with this stack and this block (one made before volumes said
+    their block carries the stack alone, and goes unless another block of the stack spells the same name); an unnamed
+    volume of the container (an image's `VOLUME`) no other container mounts;
+  - left, and said with why: a `mount` (a folder of this machine), a volume not made by doze, another stack's or
+    another block's, an unnamed one another container mounts;
+  - refused before anything stops: a container of its name this block did not make, its volume mounted by another
+    container, no engine to ask. The answer names what is in the way.
+- The dry run, the question (the CLI's and the app's) and the line after name each volume and folder, from one rule:
+  the `resetplan` op, which wakes and changes nothing, or doze.hcl and the engine while no daemon runs. A daemon
+  without `resetplan` is an older doze whose reset leaves the volumes: it is not asked to reset a container.
+- A reset cut short (the daemon killed, the engine gone, a volume that will not go) leaves the note
+  `clusters/<n>.resetting`, as a module's does; a container's holds the volumes by name. While it is there the block is
+  off and nothing starts on what is left. The next daemon finishes it before its fronts open, or says what is in the
+  way; `doze reset <n>` again does the same. Gone is said only after the engine no longer lists the volumes.
+- Tasks that need the block, directly or through another task, ran against the old data: each runs again at its next
+  trigger, `db's data is new` its reason (a `manual` one still only when asked for). One still running is stopped
+  first. A reset that leaves everything the block writes to makes nothing new, and no task runs again. A module's
+  reset does not do this.
 - No engine: the container's start fails with doze-containers-view's `engine_down` words and fix (one home); modules
   and apps come up as usual. `doze up` exits 10 only when the person named the container.
 

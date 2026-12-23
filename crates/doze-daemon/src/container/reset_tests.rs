@@ -1,0 +1,476 @@
+//! A reset of a container block against the scripted engine: what is asked for, what is left, a reset cut short at each
+//! step and finished by the next daemon, and an engine that does not answer.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic
+)]
+
+use super::ContainerPlanner;
+use crate::{Daemon, StackInfo, admin};
+use doze_containers_client::fake::FakeEngine;
+use doze_control::Response;
+use doze_engine::applied::TaskRecord;
+use doze_engine::tasks::TaskSpec;
+use doze_engine::{Engine, Service};
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+const HELLO: &str = r#"{"hello": {"proto": 1, "version": "0.1.3"}}"#;
+const OURS: &str = "5ea7000000000000000000000000000000000000000000000000000000000000";
+const OTHER: &str = "07be000000000000000000000000000000000000000000000000000000000000";
+const DRAWN: &str = "a11a000000000000000000000000000000000000000000000000000000000000";
+const DB: &str = r#"
+stack = "shop"
+container "db" {
+  image = "postgres:17"
+  port  = 5432
+  volume "data" { path = "/var/lib/postgresql/data" }
+}
+"#;
+
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new(tag: &str) -> Scratch {
+        let d = std::env::temp_dir().join(format!("dzs5-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        Scratch(d)
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// `src`'s `db`, its engine's socket under `dir`.
+fn planner(dir: &Path, src: &str) -> Arc<ContainerPlanner> {
+    let path = dir.join("doze.hcl").to_string_lossy().into_owned();
+    let env = BTreeMap::from([(
+        "DOZE_HOME".to_owned(),
+        dir.join("home").to_string_lossy().into_owned(),
+    )]);
+    let cfg = crate::entry::with_options("0.0.0", &doze_config::NoModules, env, |o| {
+        doze_config::parse(src, &path, o, false)
+    })
+    .unwrap();
+    let i = cfg.instance("db").unwrap().clone();
+    let p = ContainerPlanner::new(&cfg, &i, "doze".into()).unwrap();
+    Arc::new(ContainerPlanner {
+        socket: dir.join("run/engine.sock"),
+        ..p
+    })
+}
+
+fn task(name: &str, needs: &str) -> Service {
+    Service::task(name, TaskSpec::new(["/bin/sh", "-c", "exit 0"], ".")).needs(needs)
+}
+
+/// A daemon of a stack with `db`, `migrate` (needs db), `seed` (needs migrate) and `lint` (needs nothing).
+fn daemon(dir: &Path, src: &str) -> (Daemon, Engine, Arc<ContainerPlanner>) {
+    let p = planner(dir, src);
+    // The stack's own data folder, where the planner looks for the note of a reset.
+    let data = p.want.resetting.parent().unwrap().parent().unwrap();
+    let e = Engine::builder("shop", data)
+        .service(Service::planned("db", p.clone()))
+        .service(task("migrate", "db"))
+        .service(task("seed", "migrate"))
+        .service(Service::task(
+            "lint",
+            TaskSpec::new(["/bin/sh", "-c", "exit 0"], "."),
+        ))
+        .build()
+        .unwrap();
+    let d = Daemon::at(
+        e.clone(),
+        BTreeMap::new(),
+        StackInfo::default(),
+        dir.join("admin.sock"),
+    )
+    .with_containers(vec![p.clone()]);
+    (d, e, p)
+}
+
+fn volume(name: &str, labels: Value, used_by: &[&str]) -> Value {
+    json!({"name": name, "bytes": 0, "used_by": used_by, "anonymous": name == DRAWN, "labels": labels})
+}
+
+fn ours() -> Value {
+    json!({"dev.doze.stack": "shop", "dev.doze.block": "db"})
+}
+
+fn data(used_by: &[&str]) -> Value {
+    volume("shop-db-data", ours(), used_by)
+}
+
+/// The engine's answer to an inspect of the container `name`, made from `labels`.
+fn made(id: &str, name: &str, labels: &Value) -> Value {
+    json!({"ok": {"container": {"id": id, "name": name, "image": "postgres:17", "image_digest":
+        "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "phase": "asleep",
+        "created_ms": 1, "request": {"labels": labels}, "sleep": {"rule": "never"}}}})
+}
+
+fn on(op: &str, frame: &Value) -> String {
+    json!({"on": op, "frames": [frame]}).to_string()
+}
+
+fn always(op: &str, frame: &Value) -> String {
+    json!({"on": op, "repeat": true, "frames": [frame]}).to_string()
+}
+
+fn volumes(all: &[Value]) -> Value {
+    json!({"ok": {"volumes": all}})
+}
+
+fn done() -> Value {
+    json!({"ok": {"done": {}}})
+}
+
+fn fault(code: &str, message: &str) -> Value {
+    json!({"err": {"code": code, "message": message}})
+}
+
+fn start(dir: &Path, lines: &[String]) -> FakeEngine {
+    let mut all = vec![HELLO.to_owned()];
+    all.extend_from_slice(lines);
+    FakeEngine::start(&dir.join("run"), &all.join("\n")).unwrap()
+}
+
+/// An engine that has db's container (or none) and `before`, does all it is asked, and is left with `after`.
+fn willing(dir: &Path, container: bool, before: &[Value], after: &[Value]) -> FakeEngine {
+    let inspect = match container {
+        true => made(OURS, "shop-db", &ours()),
+        false => fault("not-found", "no such container: shop-db"),
+    };
+    start(
+        dir,
+        &[
+            always("container.inspect", &inspect),
+            on("volume.list", &volumes(before)),
+            on("volume.list", &volumes(before)),
+            always("volume.list", &volumes(after)),
+            always("container.stop", &done()),
+            always("container.remove", &done()),
+            always("volume.remove", &done()),
+        ],
+    )
+}
+
+/// The volumes the engine was asked to remove, in order.
+fn removed(fake: &FakeEngine) -> Vec<String> {
+    fake.seen()
+        .iter()
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .filter(|v| v["op"] == "volume.remove")
+        .map(|v| v["name"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+fn note(e: &Engine) -> PathBuf {
+    e.stack().cluster_dir("db").with_file_name("db.resetting")
+}
+
+fn ran(e: &Engine, name: &str) {
+    let rec = TaskRecord {
+        result: "done".into(),
+        ..TaskRecord::default()
+    };
+    e.set_task_record(name, Some(rec));
+}
+
+/// The bug: a reset of a container said its data was gone and left its volume, so a database came back with its old
+/// rows, and the migrations that made its tables were taken to be done.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_reset_removes_the_container_and_its_volume() {
+    let s = Scratch::new("bug");
+    let (d, _e, _p) = daemon(&s.0, DB);
+    let fake = willing(&s.0, true, &[data(&[OURS])], &[]);
+    let r: Response = admin::reset(&d, "db").await;
+    assert!(r.ok, "{}", r.error);
+    let ops = fake.ops();
+    assert!(ops.contains(&"container.remove".to_owned()), "{ops:?}");
+    assert_eq!(removed(&fake), ["shop-db-data"]);
+}
+
+/// Every task that ran against the old data, directly or through another task, runs again at its next trigger and says
+/// why; one that has nothing to do with it is still done.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn tasks_that_ran_against_the_old_data_run_again() {
+    let s = Scratch::new("tasks");
+    let (d, e, _p) = daemon(&s.0, DB);
+    for t in ["migrate", "seed", "lint"] {
+        ran(&e, t);
+    }
+    let _fake = willing(&s.0, true, &[data(&[OURS])], &[]);
+    let r = admin::reset(&d, "db").await;
+    assert!(r.ok, "{}", r.error);
+    let again = |t: &str| {
+        doze_engine::tasks::why_run(
+            doze_engine::tasks::Ask::Needed,
+            false,
+            false,
+            "",
+            e.task_record(t).as_ref(),
+            None,
+        )
+    };
+    assert_eq!(again("migrate").as_deref(), Some("db's data is new"));
+    assert_eq!(again("seed").as_deref(), Some("db's data is new"));
+    assert_eq!(again("lint"), None);
+}
+
+/// With no engine to ask, nothing is known to be gone: the reset fails, says so, and leaves the instance as it was.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_engine_that_does_not_answer_fails_the_reset_and_changes_nothing() {
+    let s = Scratch::new("none");
+    let (d, e, _p) = daemon(&s.0, DB);
+    let r = admin::reset(&d, "db").await;
+    assert!(!r.ok, "said the data was gone with no engine to remove it");
+    assert!(
+        r.error.contains("nothing of db was removed")
+            && r.error.contains("the containers engine does not answer"),
+        "{}",
+        r.error
+    );
+    assert!(!e.get("db").unwrap().off && !note(&e).exists());
+}
+
+/// A reset that cannot be done is refused before the instance is stopped, and says what is in the way.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_volume_another_container_mounts_refuses_the_reset() {
+    let s = Scratch::new("held");
+    let (d, e, _p) = daemon(&s.0, DB);
+    let fake = start(
+        &s.0,
+        &[
+            on("container.inspect", &made(OURS, "shop-db", &ours())),
+            always("container.inspect", &made(OTHER, "psql", &json!({}))),
+            always("volume.list", &volumes(&[data(&[OURS, OTHER])])),
+        ],
+    );
+    let r = admin::reset(&d, "db").await;
+    assert_eq!(
+        r.error,
+        "nothing of db was removed: the volume shop-db-data is mounted by the container psql too: remove that one first (`doze containers rm psql`)"
+    );
+    let ops = fake.ops();
+    assert!(
+        !ops.iter()
+            .any(|o| o.ends_with("remove") || o.ends_with("stop")),
+        "{ops:?}"
+    );
+    assert!(!e.get("db").unwrap().off && !note(&e).exists());
+}
+
+/// The steps that delete, in their order. `volume.list` is the look at the end, after the two before anything went.
+const STEPS: [&str; 4] = [
+    "container.stop",
+    "container.remove",
+    "volume.remove",
+    "volume.list",
+];
+
+/// An engine that does the steps before `STEPS[at]` and fails that one.
+fn failing(dir: &Path, at: usize) -> FakeEngine {
+    let had = volumes(&[data(&[OURS]), volume(DRAWN, json!({}), &[OURS])]);
+    let gone = fault("internal", "the disk went away");
+    let mut lines = vec![
+        always("container.inspect", &made(OURS, "shop-db", &ours())),
+        on("volume.list", &had),
+        on("volume.list", &had),
+    ];
+    for (i, op) in STEPS.iter().enumerate() {
+        let frame = if i < at { done() } else { gone.clone() };
+        lines.push(always(op, &frame));
+    }
+    start(dir, &lines)
+}
+
+/// Cut short at each step: never said to be gone, nothing starts on what is left, and the next daemon finishes it,
+/// the unnamed volume of a container long removed included. Finishing twice is finishing once.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_reset_cut_short_at_any_step_is_finished_by_the_next_daemon() {
+    for (at, step) in STEPS.iter().enumerate() {
+        let s = Scratch::new(&format!("cut{at}"));
+        let (d, e, p) = daemon(&s.0, DB);
+        ran(&e, "migrate");
+        let fake = failing(&s.0, at);
+        let r = admin::reset(&d, "db").await;
+        assert!(
+            !r.ok && r.error.contains("the disk went away"),
+            "{step}: {}",
+            r.error
+        );
+        assert!(r.reset.is_none(), "{step}: said what it deleted");
+        assert!(note(&e).is_file(), "{step}: the reset was forgotten");
+        assert!(
+            e.get("db").unwrap().off,
+            "{step}: put back on half its data"
+        );
+        let why = p.prepare().unwrap_err();
+        assert!(why.contains("`doze reset db` finishes it"), "{step}: {why}");
+        assert!(e.task_record("migrate").unwrap().stale.is_empty(), "{step}");
+        drop(fake);
+
+        // The next daemon: the container is there still, or went before the step that failed.
+        let (_d, e, p) = daemon(&s.0, DB);
+        let used: &[&str] = if at < 2 { &[OURS] } else { &[] };
+        let left = [data(used), volume(DRAWN, json!({}), used)];
+        let after = [volume("mine", json!({}), &[])];
+        let inspect = match at {
+            0 | 1 => made(OURS, "shop-db", &ours()),
+            _ => fault("not-found", "no such container"),
+        };
+        let fake = start(
+            &s.0,
+            &[
+                always("container.inspect", &inspect),
+                on("volume.list", &volumes(&left)),
+                always("volume.list", &volumes(&after)),
+                always("container.stop", &fault("unchanged", "not running")),
+                always("container.remove", &done()),
+                always("volume.remove", &done()),
+            ],
+        );
+        let mut said = Vec::new();
+        for _ in 0..2 {
+            admin::finish_resets(&e, std::slice::from_ref(&p), &mut |l| said.push(l)).await;
+        }
+        assert_eq!(said.len(), 1, "{step}: {said:?}");
+        assert!(
+            said[0].starts_with("finished the reset of \"db\""),
+            "{said:?}"
+        );
+        let mut gone = removed(&fake);
+        gone.sort();
+        assert_eq!(gone, [DRAWN, "shop-db-data"], "{step}");
+        assert!(!note(&e).exists(), "{step}");
+        assert_eq!(
+            e.task_record("migrate").unwrap().stale,
+            "db's data is new",
+            "{step}"
+        );
+    }
+}
+
+/// The next daemon with no engine to ask: it says the reset is not finished, keeps the note, and keeps db off.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_reset_that_cannot_be_finished_is_said_and_kept_for_later() {
+    let s = Scratch::new("later");
+    let (_d, e, p) = daemon(&s.0, DB);
+    std::fs::create_dir_all(note(&e).parent().unwrap()).unwrap();
+    std::fs::write(
+        note(&e),
+        format!("{{\"volumes\":[\"{DRAWN}\"],\"empty\":true}}"),
+    )
+    .unwrap();
+    for _ in 0..2 {
+        let mut said = Vec::new();
+        admin::finish_resets(&e, std::slice::from_ref(&p), &mut |l| said.push(l)).await;
+        assert_eq!(said.len(), 1);
+        assert!(said[0].contains("could not be finished"), "{said:?}");
+        assert!(e.get("db").unwrap().off);
+        let kept = std::fs::read_to_string(note(&e)).unwrap();
+        assert!(kept.contains(DRAWN), "{kept}");
+    }
+}
+
+/// The engine says the volume went and lists it still: not gone, whatever it said.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_volume_still_there_after_its_removal_is_never_said_to_be_gone() {
+    let s = Scratch::new("still");
+    let (d, _e, _p) = daemon(&s.0, DB);
+    let _fake = willing(&s.0, true, &[data(&[OURS])], &[data(&[])]);
+    let r = admin::reset(&d, "db").await;
+    assert!(
+        !r.ok && r.error.contains("still has the volume shop-db-data"),
+        "{}",
+        r.error
+    );
+}
+
+/// The question's answer is the deed: `resetplan` changes nothing and names what `reset` then deletes and leaves.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_plan_names_what_the_reset_then_does() {
+    let s = Scratch::new("plan");
+    let src = DB.replace(
+        "port  = 5432",
+        "port  = 5432\n  mount {\n source = \"./seed\"\n path = \"/seed\"\n read_only = true\n }",
+    );
+    let (d, e, _p) = daemon(&s.0, &src);
+    ran(&e, "migrate");
+    let fake = start(
+        &s.0,
+        &[
+            always("container.inspect", &made(OURS, "shop-db", &ours())),
+            always("volume.list", &volumes(&[data(&[OURS])])),
+        ],
+    );
+    let planned = crate::reset_plan::answer(&d, "db").await.reset.unwrap();
+    assert!(
+        fake.ops()
+            .iter()
+            .all(|o| o == "container.inspect" || o == "volume.list"),
+        "a question changed something: {:?}",
+        fake.ops()
+    );
+    drop(fake);
+    let _fake = willing(&s.0, true, &[data(&[OURS])], &[]);
+    let r = admin::reset(&d, "db").await;
+    assert!(r.ok, "{}", r.error);
+    assert_eq!(r.reset.as_ref(), Some(&planned));
+    let seed = s.0.join("seed");
+    assert_eq!(
+        planned.words().done(None),
+        format!(
+            "reset — deleted container shop-db, volume shop-db-data; left folder {} (a folder of this machine); the next wake starts it empty, and migrate runs again",
+            seed.display()
+        )
+    );
+}
+
+/// With no daemon to ask, the plan is made from doze.hcl, the engine and the record of what ran: the same as the
+/// daemon's, and a refusal when no engine answers.
+#[test]
+fn the_plan_made_with_doze_stopped_says_the_same() {
+    let s = Scratch::new("off");
+    let home = s.0.join("home");
+    let env = BTreeMap::from([("DOZE_HOME".to_owned(), home.to_string_lossy().into_owned())]);
+    let src = format!(
+        "{DB}\ntask \"migrate\" {{\n  run   = \"true\"\n  after = [container.db]\n}}\ntask \"lint\" {{\n  run = \"true\"\n}}\n"
+    );
+    let path = s.0.join("doze.hcl").to_string_lossy().into_owned();
+    let cfg = crate::entry::with_options("0.0.0", &doze_config::NoModules, env, |o| {
+        doze_config::parse(&src, &path, o, false)
+    })
+    .unwrap();
+    let mut a = doze_engine::applied::Applied::default();
+    for t in ["migrate", "lint"] {
+        a.tasks.insert(t.into(), TaskRecord::default());
+    }
+    a.save(Path::new(&cfg.state_file())).unwrap();
+    let i = cfg.instance("db").unwrap();
+    let socket = ContainerPlanner::new(&cfg, i, "doze".into())
+        .unwrap()
+        .socket;
+    let refused = crate::reset_plan::declared(&cfg, "db").unwrap().refused;
+    assert!(refused.contains("does not answer"), "{refused}");
+    let lines = [
+        HELLO.to_owned(),
+        always("container.inspect", &made(OURS, "shop-db", &ours())),
+        always("volume.list", &volumes(&[data(&[OURS])])),
+    ];
+    let _fake = FakeEngine::start(socket.parent().unwrap(), &lines.join("\n")).unwrap();
+    let v = crate::reset_plan::declared(&cfg, "db").unwrap();
+    assert_eq!(
+        v.words().deletes_said(None),
+        "container shop-db, volume shop-db-data"
+    );
+    assert_eq!(v.again, ["migrate"]);
+}

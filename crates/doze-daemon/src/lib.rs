@@ -33,6 +33,7 @@ pub mod names;
 pub mod notices;
 mod outbox;
 pub mod planners;
+pub mod reset_plan;
 mod say;
 mod session;
 mod settle;

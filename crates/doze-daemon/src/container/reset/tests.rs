@@ -1,0 +1,199 @@
+//! What a reset deletes and leaves, by the kind of mount and who made it: the module doc's table, row by row, with no
+//! engine.
+#![allow(clippy::unwrap_used, clippy::panic)]
+
+use super::*;
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+
+const OURS: &str = "5ea7000000000000000000000000000000000000000000000000000000000000";
+const OTHER: &str = "07be000000000000000000000000000000000000000000000000000000000000";
+const DRAWN: &str = "a11a000000000000000000000000000000000000000000000000000000000000";
+
+/// The block `db` of `blocks` (the text after the stack's name), its files in `/w`.
+fn want(blocks: &str) -> Want {
+    let env = BTreeMap::from([("DOZE_HOME".to_owned(), "/nowhere/home".to_owned())]);
+    let src = format!("stack = \"shop\"\n{blocks}");
+    let cfg = crate::entry::with_options("0.0.0", &doze_config::NoModules, env, |o| {
+        doze_config::parse(&src, "/w/doze.hcl", o, false)
+    })
+    .unwrap();
+    let i = cfg.instance("db").unwrap().clone();
+    let p = super::super::ContainerPlanner::new(&cfg, &i, "doze".into()).unwrap();
+    p.want().clone()
+}
+
+/// `db` with a volume `data` and whatever `more` adds.
+fn with(more: &str) -> Want {
+    want(&format!(
+        "container \"db\" {{\n  image = \"postgres:17\"\n  volume \"data\" {{ path = \"/data\" }}\n{more}\n}}"
+    ))
+}
+
+fn container(labels: &Value, mounts: &Value) -> ContainerView {
+    serde_json::from_value(json!({"id": OURS, "name": "shop-db", "image": "postgres:17", "image_digest":
+        "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "phase": "running",
+        "created_ms": 1, "request": {"labels": labels, "mounts": mounts}, "sleep": {"rule": "never"}}))
+    .unwrap()
+}
+
+fn volume(name: &str, labels: &Value, used_by: &[&str]) -> VolumeView {
+    serde_json::from_value(json!({"name": name, "bytes": 7, "used_by": used_by,
+        "anonymous": name == DRAWN, "labels": labels}))
+    .unwrap()
+}
+
+fn labels(stack: &str, block: &str) -> Value {
+    json!({STACK_LABEL: stack, BLOCK_LABEL: block})
+}
+
+/// Its own container, which mounts the unnamed volume.
+fn own() -> ContainerView {
+    let drawn = json!([{"Volume": {"name": DRAWN, "target": "/drawn", "read_only": false, "nocopy": false, "subpath": null}}]);
+    container(&labels("shop", "db"), &drawn)
+}
+
+fn names(all: &[ResetItemView]) -> Vec<(&str, &str)> {
+    all.iter()
+        .map(|i| (i.name.as_str(), i.why.as_str()))
+        .collect()
+}
+
+#[test]
+fn a_named_volume_goes_only_when_its_labels_say_this_block_made_it() {
+    let rows = [
+        (labels("shop", "db"), None),
+        // Made before volumes said their block: the stack's, and no other block names it.
+        (json!({STACK_LABEL: "shop"}), None),
+        (json!({}), Some("not made by doze")),
+        (json!({BLOCK_LABEL: "db"}), Some("not made by doze")),
+        (labels("market", "db"), Some("the stack market made it")),
+        (labels("shop", "search"), Some("made for search")),
+    ];
+    for (labels, left) in rows {
+        let v = volume("shop-db-data", &labels, &[OURS]);
+        let got = sort(&with(""), Some(&own()), &[v], &Owed::default()).unwrap();
+        match left {
+            None => {
+                assert_eq!(got.owed.volumes, ["shop-db-data"], "{labels}");
+                assert!(got.leaves.is_empty() && got.owed.empty, "{labels}");
+            }
+            Some(why) => {
+                assert_eq!(names(&got.leaves), [("shop-db-data", why)], "{labels}");
+                assert!(got.owed.volumes.is_empty(), "{labels}");
+                assert!(!got.owed.empty, "said empty on data it left: {labels}");
+            }
+        }
+    }
+}
+
+/// `a-b` with `c` and `a` with `b-c` make one name: with no block on the volume, neither may take it.
+#[test]
+fn a_volume_two_blocks_spell_the_same_is_left_unless_it_says_whose_it_is() {
+    let two = want(
+        "container \"db\" {\n image = \"a\"\n volume \"x-data\" { path = \"/d\" }\n}\ncontainer \"db-x\" {\n image = \"a\"\n volume \"data\" { path = \"/d\" }\n}",
+    );
+    let old = volume("shop-db-x-data", &json!({STACK_LABEL: "shop"}), &[]);
+    let got = sort(&two, None, &[old], &Owed::default()).unwrap();
+    assert_eq!(
+        names(&got.leaves),
+        [("shop-db-x-data", "db-x names it too")]
+    );
+    let said = volume("shop-db-x-data", &labels("shop", "db"), &[]);
+    let got = sort(&two, None, &[said], &Owed::default()).unwrap();
+    assert_eq!(got.owed.volumes, ["shop-db-x-data"]);
+}
+
+#[test]
+fn a_folder_of_this_machine_is_always_left() {
+    let seed = "mount {\n source = \"./seed\"\n path = \"/seed\"\n read_only = true\n}";
+    let v = || volume("shop-db-data", &labels("shop", "db"), &[OURS]);
+    let got = sort(&with(seed), Some(&own()), &[v()], &Owed::default()).unwrap();
+    assert_eq!(got.leaves.len(), 1);
+    assert_eq!(got.leaves.first().unwrap().what, "folder");
+    assert_eq!(got.leaves.first().unwrap().why, "a folder of this machine");
+    assert!(got.owed.empty);
+    // All it writes to is a folder: it does not start empty, and is not said to.
+    let only = want(
+        "container \"db\" {\n image = \"a\"\n mount {\n source = \"./data\"\n path = \"/data\"\n }\n}",
+    );
+    let got = sort(&only, Some(&own()), &[], &Owed::default()).unwrap();
+    assert!(!got.owed.empty);
+    assert_eq!(names(&got.deletes), [("shop-db", "")]);
+}
+
+#[test]
+fn an_unnamed_volume_goes_with_its_container_unless_another_mounts_it() {
+    let sorted = |used: &[&str]| {
+        let v = volume(DRAWN, &json!({}), used);
+        sort(&with(""), Some(&own()), &[v], &Owed::default()).unwrap()
+    };
+    assert_eq!(sorted(&[OURS]).owed.volumes, [DRAWN]);
+    let shared = sorted(&[OURS, OTHER]);
+    assert!(shared.owed.volumes.is_empty());
+    assert_eq!(
+        names(&shared.leaves),
+        [(DRAWN, "another container mounts it")]
+    );
+    // One of a container that is not this block's is none of its business.
+    let v = volume(DRAWN, &json!({}), &[OTHER]);
+    let got = sort(&with(""), None, &[v], &Owed::default()).unwrap();
+    assert!(got.leaves.is_empty() && got.deletes.is_empty());
+}
+
+#[test]
+fn a_volume_in_use_elsewhere_or_a_container_of_another_maker_refuses_the_whole_reset() {
+    let v = || volume("shop-db-data", &labels("shop", "db"), &[OURS, OTHER]);
+    assert_eq!(
+        sort(&with(""), Some(&own()), &[v()], &Owed::default()),
+        Err(Refusal::InUse {
+            volume: "shop-db-data".into(),
+            by: OTHER.into()
+        })
+    );
+    for foreign in [json!({}), labels("market", "db"), labels("shop", "search")] {
+        let c = container(&foreign, &json!([]));
+        assert_eq!(
+            sort(&with(""), Some(&c), &[], &Owed::default()),
+            Err(Refusal::NotOurs("shop-db".into())),
+            "{foreign}"
+        );
+    }
+}
+
+/// The container went before the reset was cut short: the note alone says which unnamed volume was its, and a name in
+/// the note is no proof by itself.
+#[test]
+fn a_reset_taken_up_again_deletes_what_the_note_names_and_is_still_the_blocks() {
+    let owed = Owed {
+        volumes: vec![DRAWN.into(), "shop-db-old".into(), "shop-db-data".into()],
+        empty: true,
+    };
+    let all = [
+        volume(DRAWN, &json!({}), &[]),
+        volume("shop-db-old", &labels("shop", "db"), &[]),
+        volume("shop-db-data", &labels("market", "db"), &[]),
+    ];
+    let got = sort(&with(""), None, &all, &owed).unwrap();
+    let mut volumes = got.owed.volumes.clone();
+    volumes.sort();
+    assert_eq!(volumes, [DRAWN, "shop-db-old"]);
+    assert_eq!(
+        names(&got.leaves),
+        [("shop-db-data", "the stack market made it")]
+    );
+    assert!(got.owed.empty);
+}
+
+#[test]
+fn a_note_reads_back_and_an_empty_or_broken_one_owes_nothing_by_name() {
+    let owed = Owed {
+        volumes: vec!["a".into(), "b".into()],
+        empty: true,
+    };
+    assert_eq!(Owed::read(&owed.text()), owed);
+    for text in ["", "{", "[]", "{\"volumes\":3}"] {
+        assert_eq!(Owed::read(text), Owed::default(), "{text}");
+    }
+    assert_eq!(Owed::default().text(), "");
+}
