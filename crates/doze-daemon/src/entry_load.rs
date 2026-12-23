@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 /// The stack at `path`, as the CLI loads it: this process's environment (`DOZE_VAR_*` included), doze-names' checks.
-pub(super) fn load(
+pub(crate) fn load(
     path: &str,
     version: &str,
     modules: &dyn doze_config::modules::Modules,

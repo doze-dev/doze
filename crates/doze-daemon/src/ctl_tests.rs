@@ -11,7 +11,7 @@ mod blocks_tests {
         let dir = std::env::temp_dir().join(format!("doze-blocks-{}", std::process::id()));
         let run = RunDir::of(&dir);
         std::fs::create_dir_all(run.path()).unwrap();
-        let src = "app \"api\" {\n  run = \"sleep 600\"\n}\n";
+        let src = "app \"api\" {\n  run = \"sleep 600\"\n}\nservice \"db\" {\n  run = \"db\"\n  port = 5432\n  url = \"postgres://u:s3cret@$HOST:$PORT\"\n}\n";
         std::fs::write(dir.join("doze.hcl"), src).unwrap();
         let path = dir.join("doze.hcl").to_string_lossy().into_owned();
         let cfg =
@@ -21,6 +21,12 @@ mod blocks_tests {
             .unwrap();
         write_blocks(&run, &cfg).unwrap();
         assert_eq!(blocks(&run).unwrap(), cfg.block_fingerprints());
+        assert_ne!(blocks(&run).unwrap()["db"].url, "");
+        let text = std::fs::read_to_string(run.blocks_file()).unwrap();
+        assert!(
+            !text.contains("s3cret"),
+            "a url's print, never the url: {text}"
+        );
         std::fs::write(
             run.blocks_file(),
             r#"{"db": {"kind": "module", "type": "postgres", "fp": "ab12"}}"#,

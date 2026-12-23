@@ -328,11 +328,9 @@ container "gone" {
 }
 "#;
 
-    /// Every kind of block a stopped stack has, with the front door held and not: the address and the URL it will
-    /// have, made by the running daemon's rules.
-    #[test]
-    fn a_stopped_stack_is_addressed_as_it_will_be_once_up() {
-        let dir = std::env::temp_dir().join(format!("doze-daemon-stopped-{}", std::process::id()));
+    /// [`STOPPED`], loaded in a folder named for the test that asks.
+    fn stopped(test: &str) -> doze_config::Config {
+        let dir = std::env::temp_dir().join(format!("doze-daemon-{test}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("doze.hcl").to_string_lossy().into_owned();
         let env = std::collections::BTreeMap::from([(
@@ -344,6 +342,14 @@ container "gone" {
         })
         .unwrap();
         let _ = std::fs::remove_dir_all(&dir);
+        cfg
+    }
+
+    /// Every kind of block a stopped stack has, with the front door held and not: the address and the URL it will
+    /// have, made by the running daemon's rules.
+    #[test]
+    fn a_stopped_stack_is_addressed_as_it_will_be_once_up() {
+        let cfg = stopped("stopped");
         let (held, free) = (peek(FRONTED), peek("{}"));
         // name, address, open with doze on :80, open with :80 not doze's
         let rows = [
@@ -382,6 +388,25 @@ container "gone" {
             ("cache", "cache.shop.doze:6379", "", ""),
             ("gone", "gone.shop.doze:5434", "", ""),
         ];
+        for (name, address, open_held, open_free) in rows {
+            let i = cfg.instance(name).unwrap();
+            let d = super::declared(&cfg, i, &held);
+            assert_eq!(d.address, address, "{name}");
+            assert_eq!(d.open_url, open_held, "{name}, front door doze's");
+            assert_eq!(
+                super::declared(&cfg, i, &free).open_url,
+                open_free,
+                "{name}, front door not doze's"
+            );
+            // Asked again, the same.
+            assert_eq!(super::declared(&cfg, i, &held), d, "{name}");
+        }
+    }
+
+    /// The `url` each block writes, at the address it will have; none for a block that writes none.
+    #[test]
+    fn a_stopped_stack_says_the_urls_its_blocks_write() {
+        let (cfg, held) = (stopped("urls"), peek(FRONTED));
         let urls = [
             ("db", "postgres://shop:shop@db.shop.doze:5433/shop"),
             ("admin", "http://admin.shop.doze:8082/ui"),
@@ -402,18 +427,5 @@ container "gone" {
         assert!(!crate::entry::serves_http(cfg.instance("cache").unwrap()));
         assert!(crate::entry::serves_http(cfg.instance("admin").unwrap()));
         assert!(crate::entry::serves_http(cfg.instance("site").unwrap()));
-        for (name, address, open_held, open_free) in rows {
-            let i = cfg.instance(name).unwrap();
-            let d = super::declared(&cfg, i, &held);
-            assert_eq!(d.address, address, "{name}");
-            assert_eq!(d.open_url, open_held, "{name}, front door doze's");
-            assert_eq!(
-                super::declared(&cfg, i, &free).open_url,
-                open_free,
-                "{name}, front door not doze's"
-            );
-            // Asked again, the same.
-            assert_eq!(super::declared(&cfg, i, &held), d, "{name}");
-        }
     }
 }

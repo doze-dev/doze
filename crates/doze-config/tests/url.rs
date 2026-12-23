@@ -152,10 +152,29 @@ fn container(url: &str) -> String {
     format!("container \"db\" {{\n  image = \"postgres:17\"\n  port  = 5432\n  url   = {url}\n}}\n")
 }
 
-/// Each refusal, where it points (the `url` argument's line and column) and what it says.
+/// A doze.hcl, where its refusal points (the `url` argument's line and column) and what it says.
+type Refusal = (String, &'static str, &'static [&'static str]);
+
+fn refused(cases: impl IntoIterator<Item = Refusal>) {
+    for (src, at, wants) in cases {
+        for shape in [false, true] {
+            let e = load_src("bad", &src, shape).unwrap_err();
+            let got = said(&e);
+            assert!(got.starts_with(&format!("{at} | ")), "{src}: {got}");
+            for want in wants {
+                assert!(got.contains(want), "{src}: want {want:?} in {got}");
+            }
+            assert!(
+                !got.contains("Secret"),
+                "a value from a variable is not quoted: {got}"
+            );
+        }
+    }
+}
+
 #[test]
-fn each_refusal_is_at_the_argument() {
-    let cases: [(String, &str, &[&str]); 8] = [
+fn a_template_that_cannot_be_filled_is_refused_at_the_argument() {
+    let cases: [Refusal; 5] = [
         (
             container("\"\""),
             "4:3",
@@ -192,6 +211,13 @@ fn each_refusal_is_at_the_argument() {
             "4:3",
             &["service \"cache\": url needs a scheme"],
         ),
+    ];
+    refused(cases);
+}
+
+#[test]
+fn a_url_with_no_address_or_another_blocks_is_refused_at_the_argument() {
+    let cases: [Refusal; 3] = [
         (
             "service \"cache\" {\n  run = \"valkey-server\"\n  url = \"redis://$HOST:$PORT\"\n}\n"
                 .to_owned(),
@@ -217,20 +243,7 @@ fn each_refusal_is_at_the_argument() {
             ],
         ),
     ];
-    for (src, at, wants) in cases {
-        for shape in [false, true] {
-            let e = load_src("bad", &src, shape).unwrap_err();
-            let got = said(&e);
-            assert!(got.starts_with(&format!("{at} | ")), "{src}: {got}");
-            for want in wants {
-                assert!(got.contains(want), "{src}: want {want:?} in {got}");
-            }
-            assert!(
-                !got.contains("Secret"),
-                "a value from a variable is not quoted: {got}"
-            );
-        }
-    }
+    refused(cases);
 }
 
 #[test]

@@ -2,7 +2,8 @@
 //! daemon's view (what the app's tile, list, grid and Connect rows read), `doze --json status`, `doze url`,
 //! `doze env`, the client `doze connect` runs, and `doze status` once the daemon is down. With names off the host is
 //! 127.0.0.1; with names on, in a zone of the test's own, it is the instance's `.doze` name. A service stands for
-//! both kinds: no container engine runs here, and the rule that fills the address in is one for the two.
+//! both kinds: no container engine runs here, and the rule that fills the address in is one for the two. Then an edit to
+//! `url` alone: `doze up` has every reader say the new one, and nothing restarts.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -25,6 +26,14 @@ impl Drop for Temp {
     }
 }
 
+/// A folder for one test, by the path the system resolves it to (a Mac's `/var` is `/private/var`): the daemon is told
+/// the path of doze.hcl and each `doze` finds it from its folder, and the two must name one stack.
+fn temp(test: &str) -> Temp {
+    let dir = std::env::temp_dir().join(format!("dzurl-{}-{test}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    Temp(dir.canonicalize().unwrap())
+}
+
 fn free_tcp() -> u16 {
     TcpListener::bind("127.0.0.1:0")
         .unwrap()
@@ -39,6 +48,13 @@ struct Stack {
     run: RunDir,
     /// Where the stand-in clients are: the only folder on `PATH` besides the system's.
     bin: PathBuf,
+}
+
+impl Drop for Stack {
+    /// Stops the daemon whatever the test did.
+    fn drop(&mut self) {
+        let _ = ctl::stop(&self.run);
+    }
 }
 
 impl Stack {
@@ -73,18 +89,8 @@ impl Stack {
 
     /// `name` as the daemon's status op says it (the view every page of the app reads).
     fn view(&self, name: &str) -> Value {
-        let w = doze_os::local::LocalStream::connect(&self.run.socket()).unwrap();
-        w.set_read_timeout(Some(Duration::from_secs(30))).unwrap();
-        let mut r = BufReader::new(w.try_clone().unwrap());
-        let mut w = w;
-        w.write_all(b"{\"hello\":{\"proto\":2,\"client\":\"test\"}}\n")
-            .unwrap();
-        let mut s = String::new();
-        r.read_line(&mut s).unwrap();
-        w.write_all(b"{\"id\":1,\"op\":\"status\"}\n").unwrap();
-        s.clear();
-        r.read_line(&mut s).unwrap();
-        let v: Value = serde_json::from_str(&s).unwrap();
+        let mut r = self.asked("{\"id\":1,\"op\":\"status\"}\n");
+        let v = next(&mut r);
         v["response"]["instances"]
             .as_array()
             .unwrap()
@@ -93,6 +99,26 @@ impl Stack {
             .cloned()
             .unwrap()
     }
+
+    /// A connection to the daemon that has sent `request`: what it answers.
+    fn asked(&self, request: &str) -> BufReader<doze_os::local::LocalStream> {
+        let w = doze_os::local::LocalStream::connect(&self.run.socket()).unwrap();
+        w.set_read_timeout(Some(Duration::from_secs(30))).unwrap();
+        let mut r = BufReader::new(w.try_clone().unwrap());
+        let mut w = w;
+        w.write_all(b"{\"hello\":{\"proto\":2,\"client\":\"test\"}}\n")
+            .unwrap();
+        let mut s = String::new();
+        r.read_line(&mut s).unwrap();
+        w.write_all(request.as_bytes()).unwrap();
+        r
+    }
+}
+
+fn next(r: &mut BufReader<doze_os::local::LocalStream>) -> Value {
+    let mut s = String::new();
+    r.read_line(&mut s).unwrap();
+    serde_json::from_str(&s).unwrap()
 }
 
 /// A program on the stack's `PATH` that prints its name, its arguments and the password variables it was given.
@@ -136,27 +162,32 @@ fn hcl(data: &Path, names: bool, ports: [u16; 4]) -> String {
     )
 }
 
-/// Starts the stack's daemon, in a zone of its own when `names`; the stack and the daemon's waiter.
-fn start(
-    root: &Path,
-    names: bool,
-    ports: [u16; 4],
-) -> (
-    Stack,
-    std::thread::JoinHandle<std::io::Result<std::process::ExitStatus>>,
-) {
-    let (project, data, home, bin) = (
-        root.join("p"),
-        root.join("d"),
-        root.join("h"),
-        root.join("bin"),
-    );
+/// The stack `hcl` (its data in `d` of `root`) laid out, nothing running.
+fn laid(root: &Path, hcl: &str) -> Stack {
+    let (project, bin) = (root.join("p"), root.join("bin"));
     std::fs::create_dir_all(&project).unwrap();
     std::fs::create_dir_all(&bin).unwrap();
     for client in ["psql", "redis-cli"] {
         stand_in(&bin, client);
     }
-    std::fs::write(project.join("doze.hcl"), hcl(&data, names, ports)).unwrap();
+    std::fs::write(project.join("doze.hcl"), hcl).unwrap();
+    Stack {
+        project,
+        home: root.join("h"),
+        run: RunDir::of(&root.join("d")),
+        bin,
+    }
+}
+
+/// [`laid`], and its daemon started, any names in a zone of its own; the stack and the daemon's waiter.
+fn start(
+    root: &Path,
+    hcl: &str,
+) -> (
+    Stack,
+    std::thread::JoinHandle<std::io::Result<std::process::ExitStatus>>,
+) {
+    let s = laid(root, hcl);
     let dns = UdpSocket::bind("127.0.0.1:0")
         .unwrap()
         .local_addr()
@@ -164,8 +195,8 @@ fn start(
         .to_string();
     let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_doze"))
         .args(["__daemon", "--config"])
-        .arg(project.join("doze.hcl"))
-        .env("DOZE_HOME", &home)
+        .arg(s.project.join("doze.hcl"))
+        .env("DOZE_HOME", &s.home)
         .env("DOZE_ZONE_RESOLVER", &dns)
         .env("DOZE_ZONE_INGRESS", format!("127.0.0.1:{}", free_tcp()))
         .env("DOZE_ZONE_INGRESS_TLS", format!("127.0.0.1:{}", free_tcp()))
@@ -174,12 +205,6 @@ fn start(
         .spawn()
         .unwrap();
     let reaped = std::thread::spawn(move || child.wait());
-    let s = Stack {
-        project,
-        home,
-        run: RunDir::of(&data),
-        bin,
-    };
     let t = Instant::now();
     while !ctl::running(&s.run) {
         assert!(t.elapsed() < Duration::from_secs(15), "the daemon serves");
@@ -213,15 +238,26 @@ fn every_reader_says(s: &Stack, name: &str, url: &str, var: &str) {
     );
 }
 
+/// A service that writes no url (`plain`, on `port`) reads as it did before the argument: no url of its own, no
+/// variable, no client.
+fn reads_as_before(s: &Stack, port: u16) {
+    let v = s.view("plain");
+    for absent in ["env_var", "env", "client", "connect"] {
+        assert!(v.get(absent).is_none(), "{absent} in {v}");
+    }
+    let open = v["open_url"].as_str().unwrap_or("").to_owned();
+    assert!(open.starts_with("http://"), "{v}");
+    assert_eq!(v["url"], open.as_str(), "what Open opens, as before: {v}");
+    let (_, err) = s.doze(&["connect", "plain"]);
+    assert!(err.contains("service plain writes no url"), "{err}");
+    assert!(!s.doze(&["env"]).0.contains(&port.to_string()));
+}
+
 fn run(names: bool) {
-    let root = Temp(std::env::temp_dir().join(format!(
-        "dzurl-{}-{}",
-        std::process::id(),
-        if names { "on" } else { "off" }
-    )));
+    let root = temp(&format!("read-{}", if names { "on" } else { "off" }));
     let ports = [free_tcp(), free_tcp(), free_tcp(), free_tcp()];
     let [db, cache, queue, plain] = ports;
-    let (s, reaped) = start(&root.0, names, ports);
+    let (s, reaped) = start(&root.0, &hcl(&root.0.join("d"), names, ports));
     let host = |name: &str| {
         if names {
             format!("{name}.ownurl.doze")
@@ -260,21 +296,17 @@ fn run(names: bool) {
     assert!(err.contains("doze knows no client for amqp://"), "{err}");
     assert!(err.contains(&format!("queue is at {queue_url}")), "{err}");
 
-    // A service that writes no url reads as it did before the argument: no url of its own, no variable, no client.
-    let v = s.view("plain");
-    for absent in ["env_var", "env", "client", "connect"] {
-        assert!(v.get(absent).is_none(), "{absent} in {v}");
-    }
-    let open = v["open_url"].as_str().unwrap_or("").to_owned();
-    assert!(open.starts_with("http://"), "{v}");
-    assert_eq!(v["url"], open.as_str(), "what Open opens, as before: {v}");
-    let (_, err) = s.doze(&["connect", "plain"]);
-    assert!(err.contains("service plain writes no url"), "{err}");
-    assert!(!s.doze(&["env"]).0.contains(&plain.to_string()));
+    reads_as_before(&s, plain);
 
     // The app is handed the same address by its reference, read by the daemon that runs it.
     let env = s.doze(&["env"]).0;
     assert!(env.contains(&format!("export DB_URL='{db_url}'")), "{env}");
+
+    let log = std::fs::read_to_string(root.0.join("daemon.log")).unwrap();
+    assert!(
+        !log.contains("s3cret"),
+        "the daemon's log says no url: {log}"
+    );
 
     // Down: `doze status` says the url the next up will, by the daemon's own rule.
     assert_eq!(ctl::stop(&s.run), Ok(true));
@@ -305,4 +337,157 @@ fn with_names_on_every_reader_says_the_url_at_the_doze_name() {
         return;
     }
     run(true);
+}
+
+/// A stack whose `db` and `plain` say these url lines, with an output that reads `db`'s; and an app that does, when
+/// `app`.
+fn edited(data: &Path, names: bool, [db, plain]: [u16; 2], urls: [&str; 2], app: bool) -> String {
+    let service = |name: &str, port: u16, url: &str| {
+        format!(
+            "service \"{name}\" {{\n  run   = \"echo up; exec sleep 600\"\n  port  = {port}\n  ready = log(\"up\")\n{url}}}\n\n"
+        )
+    };
+    let reads =
+        "app \"api\" {\n  run = \"exec sleep 600\"\n  env = { DATABASE_URL = service.db.url }\n}\n";
+    format!(
+        "stack = \"ownurl\"\ndata_dir = \"{}\"\n\ndefaults {{\n  names = {names}\n}}\n\n{}{}output \"db\" {{\n  value = service.db.url\n}}\n{}",
+        data.display(),
+        service("db", db, urls[0]),
+        service("plain", plain, urls[1]),
+        if app { reads } else { "" },
+    )
+}
+
+/// What runs: the daemon's pid and each service's.
+fn running(s: &Stack) -> (Option<u32>, Value, Value) {
+    let pid = |name: &str| {
+        let pid = s.view(name)["pid"].clone();
+        assert!(pid.as_i64().unwrap_or(0) > 0, "{name} is awake");
+        pid
+    };
+    (ctl::pid(&s.run), pid("db"), pid("plain"))
+}
+
+const ONE: &str = "  url = \"postgres://shop:one@$HOST:$PORT/shop\"\n";
+const TWO: &str = "  url = \"postgres://shop:two@$HOST:$PORT/shop\"\n";
+const AMQP: &str = "  url = \"amqp://$HOST:$PORT\"\n";
+
+/// `doze up <args>`: its stderr, once `db` and `plain` are awake.
+fn up(s: &Stack, args: &[&str]) -> String {
+    let mut all = vec!["up", "db", "plain"];
+    all.extend_from_slice(args);
+    let (out, err) = s.doze(&all);
+    assert!(out.contains("db awake"), "{out}\n{err}");
+    err
+}
+
+fn edit_the_url(names: bool) {
+    let root = temp(&format!("edit-{}", if names { "on" } else { "off" }));
+    let ports = [free_tcp(), free_tcp()];
+    let host = |name: &str| {
+        if names {
+            format!("{name}.ownurl.doze")
+        } else {
+            "127.0.0.1".to_owned()
+        }
+    };
+    let data = root.0.join("d");
+    let hcl = |urls: [&str; 2], app: bool| edited(&data, names, ports, urls, app);
+    let db_url = |pw: &str| format!("postgres://shop:{pw}@{}:{}/shop", host("db"), ports[0]);
+    let (s, _reaped) = start(&root.0, &hcl([ONE, ""], false));
+    let write = |text: String| std::fs::write(s.project.join("doze.hcl"), text).unwrap();
+    up(&s, &[]);
+    let (before, plain_before) = (running(&s), s.view("plain"));
+
+    // One url changed, one written where there was none (its port was fronted as http till now). A dry run says so.
+    write(hcl([TWO, AMQP], false));
+    let (out, _) = s.doze(&["up", "db", "--dry-run"]);
+    assert!(out.contains("read the urls of db, plain again"), "{out}");
+    assert!(!out.contains("restart the daemon"), "{out}");
+    assert_eq!(
+        s.view("db")["url"],
+        db_url("one"),
+        "a dry run changes nothing"
+    );
+
+    // An open page follows the instances: it is told the new url, and that the file was read again.
+    let mut page = s.asked("{\"id\":1,\"op\":\"subscribe\",\"topics\":[\"instances\"]}\n");
+    let err = up(&s, &[]);
+    let told = std::iter::repeat_with(|| next(&mut page))
+        .take(50)
+        .find(|f| f.get("reread").is_some())
+        .expect("a frame says the file was read again");
+    assert!(
+        told["instances"].to_string().contains(&db_url("two")),
+        "{told}"
+    );
+    assert!(
+        err.contains("read the urls of db, plain again from doze.hcl"),
+        "{err}"
+    );
+    assert!(!err.contains("restarted the"), "{err}");
+    assert_eq!(running(&s), before, "nothing restarted");
+    every_reader_says(&s, "db", &db_url("two"), "DB_URL");
+    let amqp_url = format!("amqp://{}:{}", host("plain"), ports[1]);
+    every_reader_says(&s, "plain", &amqp_url, "PLAIN_URL");
+    let outputs = s.doze(&["output", "db"]).0;
+    assert!(outputs.contains(&db_url("two")), "{outputs}");
+    let at = s.view("plain")["endpoint"].as_str().unwrap().to_owned();
+    std::net::TcpStream::connect(&at).expect("its port still takes connections");
+
+    // Converged: another up reads nothing. The url taken out again: as the block was before it had one.
+    let err = up(&s, &[]);
+    assert!(!err.contains("again from doze.hcl"), "{err}");
+    write(hcl([TWO, ""], false));
+    let err = up(&s, &[]);
+    assert!(err.contains("read plain's url again"), "{err}");
+    let plain = s.view("plain");
+    for field in ["url", "open_url", "env_var", "client", "address"] {
+        assert_eq!(
+            plain.get(field),
+            plain_before.get(field),
+            "{field}: {plain}"
+        );
+    }
+    assert_eq!(running(&s), before, "nothing restarted");
+}
+
+/// An app that reads the url has to start again to be given it: that edit is a restart. With names off: the daemon
+/// `up` starts would take the machine's own front door.
+#[test]
+fn an_edit_to_a_url_an_app_reads_restarts() {
+    if !Path::new("/bin/sh").exists() || cfg!(windows) {
+        return;
+    }
+    let root = temp("app");
+    let (ports, data) = ([free_tcp(), free_tcp()], root.0.join("d"));
+    let hcl = |url: &str| edited(&data, false, ports, [url, ""], true);
+    let s = laid(&root.0, &hcl(ONE));
+    up(&s, &["api"]);
+    let before = running(&s);
+    std::fs::write(s.project.join("doze.hcl"), hcl(TWO)).unwrap();
+    let err = up(&s, &["api"]);
+    assert!(
+        err.contains("restarted the doze daemon: api changed in doze.hcl"),
+        "{err}"
+    );
+    assert_ne!(running(&s).0, before.0);
+    let url = format!("postgres://shop:two@127.0.0.1:{}/shop", ports[0]);
+    assert_eq!(s.view("db")["url"], url);
+}
+
+#[test]
+fn an_edit_to_a_url_alone_is_said_without_a_restart() {
+    if !Path::new("/bin/sh").exists() || cfg!(windows) {
+        return;
+    }
+    edit_the_url(false);
+}
+
+#[test]
+fn an_edit_to_a_url_alone_is_said_without_a_restart_with_names_on() {
+    if !Path::new("/bin/sh").exists() || cfg!(windows) {
+        return;
+    }
+    edit_the_url(true);
 }

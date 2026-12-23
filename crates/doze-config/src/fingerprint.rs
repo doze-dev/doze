@@ -15,6 +15,17 @@ pub struct BlockPrint {
     pub kind: Kind,
     pub ty: String,
     pub fingerprint: String,
+    /// The print of the block's `url`, empty without one: apart from `fingerprint`, because an edit to it alone needs
+    /// no restart. A print, as a url may hold a password.
+    pub url: String,
+}
+
+impl BlockPrint {
+    /// Whether the two run the same thing: only their `url` may differ.
+    #[must_use]
+    pub fn runs_as(&self, other: &BlockPrint) -> bool {
+        (self.kind, &self.ty, &self.fingerprint) == (other.kind, &other.ty, &other.fingerprint)
+    }
 }
 
 impl Instance {
@@ -62,6 +73,10 @@ impl Config {
                         kind: d.kind(),
                         ty: d.ty.clone(),
                         fingerprint: d.fingerprint(),
+                        url: match d.url.as_str() {
+                            "" => String::new(),
+                            url => hex::encode(Sha256::digest(url)),
+                        },
                     },
                 )
             })

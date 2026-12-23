@@ -70,7 +70,7 @@ impl RunDir {
 }
 
 /// Records the blocks `cfg` declares as the daemon starts with them (Go's `recordBlocks`): each block's kind, type and
-/// fingerprint, in Go's shape (`{"<name>": {"kind", "type", "fp"}}`). The daemon reads doze.hcl once, when it starts,
+/// fingerprint, in Go's shape (`{"<name>": {"kind", "type", "fp"}}`), and the print of its `url` when it writes one. The daemon reads doze.hcl once, when it starts,
 /// so `doze sync` compares the file as it is now with this and says which blocks differ and what applying them
 /// restarts; `doze migrate` restarts the daemon first when its block differs. Written from doze.hcl's shape (read
 /// without modules), the way the CLI reads it, so the two prints are made the same way.
@@ -79,8 +79,11 @@ pub fn write_blocks(run: &RunDir, cfg: &doze_config::Config) -> io::Result<()> {
         .block_fingerprints()
         .into_iter()
         .map(|(name, p)| {
-            let entry =
+            let mut entry =
                 serde_json::json!({ "kind": p.kind.as_str(), "type": p.ty, "fp": p.fingerprint });
+            if let Some(e) = entry.as_object_mut().filter(|_| !p.url.is_empty()) {
+                e.insert("url".into(), p.url.into());
+            }
             (name, entry)
         })
         .collect();
@@ -103,6 +106,7 @@ pub fn blocks(run: &RunDir) -> Option<std::collections::BTreeMap<String, doze_co
                 kind: doze_config::Kind::parse(field("kind")?)?,
                 ty: field("type").unwrap_or_default().to_owned(),
                 fingerprint: field("fp")?.to_owned(),
+                url: field("url").unwrap_or_default().to_owned(),
             };
             Some((name, print))
         })

@@ -119,7 +119,9 @@ async fn instances(d: &Daemon, w: &Writer, id: u64) -> Done {
     let mut names = d.names_changes();
     let mut last: BTreeMap<String, InstanceView> = BTreeMap::new();
     let mut first = true;
+    let mut said = Timestamp::zero();
     loop {
+        let reread = d.reread_at();
         let now = view::snapshot(d.engine(), &d.labels(), &d.inner.containers, &d.around());
         let mut frame = Frame {
             topic: "instances".into(),
@@ -140,7 +142,11 @@ async fn instances(d: &Daemon, w: &Writer, id: u64) -> Done {
             }
             keep
         });
-        if first || !frame.instances.is_empty() || !frame.removed.is_empty() {
+        if reread != said {
+            (said, frame.reread) = (reread.clone(), reread);
+        }
+        let news = !frame.instances.is_empty() || !frame.removed.is_empty();
+        if first || news || !frame.reread.is_zero() {
             emit(w, id, frame).await?;
         }
         first = false;
