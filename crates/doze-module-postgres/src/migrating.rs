@@ -239,8 +239,7 @@ pub(crate) fn recover(name: &str, data: &Path) -> Result<Option<String>> {
         }
         Left::Aside => {
             let kept = n.kept.as_deref().unwrap_or(data);
-            put_back(kept, data, &n.from)
-                .map_err(|why| unavailable(name, "putting the old data back", &why))?;
+            put_back(kept, data, &n.from).map_err(|why| not_put_back(name, &n, kept, &why))?;
             Some(format!(
                 "an earlier move did not finish: put the data from before it back from {}",
                 kept.display()
@@ -250,6 +249,24 @@ pub(crate) fn recover(name: &str, data: &Path) -> Result<Option<String>> {
     finish(data).map_err(|e| unavailable(name, "removing the note of the move", &e))?;
     unmark(data);
     Ok(said)
+}
+
+/// `doze migrate` could not put the old data back: what failed, where everything is, and the ways on, as a start
+/// that is refused names them.
+fn not_put_back(name: &str, n: &Noted, kept: &Path, why: &str) -> Error {
+    let dump = match &n.dumped {
+        Some(dumped) => format!(", and its dump is at {dumped}"),
+        None => String::new(),
+    };
+    Error::new(
+        ErrorKind::Unavailable,
+        format!(
+            "{name}: the data from before an unfinished move could not be put back: {why}. Nothing more was \
+             removed: that data is at {}{dump}. Put right what this names and run `doze migrate {name}` again. {}",
+            kept.display(),
+            start_empty(name)
+        ),
+    )
 }
 
 /// The data folder is whole again: the note goes.
@@ -320,9 +337,18 @@ pub(crate) fn put_back(kept: &Path, data: &Path, from: &str) -> std::result::Res
     if !matches!(kept.try_exists(), Ok(true)) {
         return Err(format!("nothing was found at {}", kept.display()));
     }
-    if from.is_empty() || major(kept).as_deref() != Some(from) {
+    let on = major(kept);
+    if from.is_empty() || on.as_deref() != Some(from) {
+        let found = match &on {
+            Some(on) => format!("holds a Postgres {on} cluster"),
+            None => "holds no Postgres cluster (it has no PG_VERSION file)".to_owned(),
+        };
+        let wanted = match from {
+            "" => "the note of the move does not say which major the old data was on".to_owned(),
+            from => format!("the old data was on Postgres {from}"),
+        };
         return Err(format!(
-            "{} does not hold a Postgres {from} cluster, so nothing was removed to make room for it",
+            "{} {found}, and {wanted}, so nothing was removed to make room for it",
             kept.display()
         ));
     }
@@ -534,10 +560,21 @@ mod tests {
                 std::fs::write(kept.join("PG_VERSION"), on).unwrap_or_default();
             }
             let why = put_back(&kept, &data, "16").err().unwrap_or_default();
-            assert!(why.contains("does not hold a Postgres 16 cluster"), "{why}");
+            let found = match wrong {
+                None => "holds no Postgres cluster",
+                Some(_) => "holds a Postgres 17 cluster",
+            };
+            assert!(
+                why.contains(found) && why.contains("the old data was on Postgres 16"),
+                "{why}"
+            );
             assert!(data.join("base").is_dir() && kept.is_dir());
         }
-        assert!(put_back(&kept, &data, "").is_err());
+        let unsaid = put_back(&kept, &data, "").err().unwrap_or_default();
+        assert!(
+            unsaid.contains("does not say which major") && !unsaid.contains("  "),
+            "{unsaid}"
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 

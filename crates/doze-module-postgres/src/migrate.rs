@@ -256,7 +256,8 @@ fn settle(
     }) {
         Ok(()) => "the old data is back where it was".to_owned(),
         Err(why) => format!(
-            "and the old data, set aside at {}, could not be put back: {why}",
+            "and the old data, set aside at {}, could not be put back: {why}. Put right what this names and \
+             run `doze migrate` for this instance again: it puts that data back and moves it again",
             kept.display()
         ),
     };
