@@ -265,6 +265,64 @@ async fn tasks_that_ran_against_the_old_data_run_again() {
     assert_eq!(again("lint"), None);
 }
 
+/// Waits until `path` is there.
+async fn there(path: &Path) {
+    let from = std::time::Instant::now();
+    while !path.exists() {
+        assert!(
+            from.elapsed().as_secs() < 20,
+            "{} never came",
+            path.display()
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+}
+
+/// A migration still at work when db is reset is stopped, while db still runs, and runs again: left to end by
+/// itself it would be `done` for tables that went with the data.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_task_at_work_during_a_reset_is_stopped_before_the_database_and_runs_again() {
+    let s = Scratch::new("atwork");
+    let p = planner(&s.0, DB);
+    let state = p.want.resetting.parent().unwrap().parent().unwrap();
+    let sh = |line: &str| ["/bin/sh".to_owned(), "-c".into(), line.into()];
+    // It ends well whatever it is asked, as a tool that catches SIGTERM to finish its statement does.
+    let migrate = "trap 'kill -0 $(cat db.pid) && touch db.was.up; exit 0' TERM; echo >> ran; sleep 2 & wait; exit 0";
+    let e = Engine::builder("shop", state)
+        .service(Service::process(
+            "db",
+            doze_engine::ProcessSpec::new(sh("echo $$ > db.pid; exec sleep 600"), &s.0),
+        ))
+        .service(Service::task("migrate", TaskSpec::new(sh(migrate), &s.0)).needs("db"))
+        .build()
+        .unwrap();
+    let sock = s.0.join("admin.sock");
+    let d =
+        Daemon::at(e.clone(), BTreeMap::new(), StackInfo::default(), sock).with_containers(vec![p]);
+    let running = {
+        let e = e.clone();
+        tokio::spawn(async move { e.wake("migrate", doze_engine::Cause::Connection).await })
+    };
+    there(&s.0.join("ran")).await;
+    let _fake = willing(&s.0, true, &[data(&[OURS])], &[]);
+    let r = admin::reset(&d, "db").await;
+    assert!(r.ok, "{}", r.error);
+    assert_eq!(r.reset.unwrap().again, ["migrate"]);
+    assert!(running.await.unwrap().is_err(), "it was left to end");
+    assert!(s.0.join("db.was.up").exists(), "db was stopped under it");
+    let rec = e.task_record("migrate").unwrap();
+    assert_eq!(
+        (rec.result.as_str(), rec.stale.as_str()),
+        ("failed", "db's data is new")
+    );
+    e.wake("migrate", doze_engine::Cause::Connection)
+        .await
+        .unwrap();
+    let ran = std::fs::read_to_string(s.0.join("ran")).unwrap();
+    assert_eq!(ran.lines().count(), 2, "it did not run again");
+    e.shutdown().await;
+}
+
 /// With no engine to ask, nothing is known to be gone: the reset fails, says so, and leaves the instance as it was.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_engine_that_does_not_answer_fails_the_reset_and_changes_nothing() {

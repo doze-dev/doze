@@ -53,11 +53,13 @@ pub(crate) struct KeptOff<T> {
 /// The work owns the hold, not the request: it runs as a task of its own, so when the caller gives up half-way (its
 /// client hung up and the request was dropped) the work goes on to its end with the instance still off and the
 /// name still held, and only then puts the instance back. A folder half deleted is never started on: `back` says,
-/// of what the work made, whether the instance may go back into the run at all.
+/// of what the work made, whether the instance may go back into the run at all. `first` runs once the name is held and
+/// before the instance is stopped, for what has to end while it still answers.
 pub(crate) async fn while_kept_off<T, F>(
     d: &Daemon,
     name: &str,
     doing: &'static str,
+    first: impl Future<Output = ()> + Send + 'static,
     work: impl FnOnce() -> F + Send + 'static,
     back: fn(&T) -> bool,
 ) -> Result<KeptOff<T>, String>
@@ -76,6 +78,7 @@ where
             name: name.clone(),
             owed: !was_off,
         };
+        first.await;
         e.set_off(&name, true)
             .await
             .map_err(|err| format!("stopping {name:?}: {err}"))?;
@@ -140,18 +143,23 @@ pub(crate) async fn reset(d: &Daemon, name: &str) -> Response {
         return failed(nothing_removed(name, &plan.refused), "");
     }
     let (owned, its) = (d.clone(), name.to_owned());
+    let its_tasks = {
+        let (e, name, any) = (d.engine().clone(), name.to_owned(), block.is_some());
+        async move {
+            if any {
+                stop_its_tasks(&e, &name).await;
+            }
+        }
+    };
     let work = move || async move {
         // Its containers go with its data (`crate::container::for_modules`).
         crate::container::for_modules::remove_owned_by(owned.module(&its)).await;
-        if block.is_some() {
-            stop_its_tasks(&owned, &its).await;
-        }
         // A data folder can hold many files, and the task record is a file rewritten: on a blocking thread.
         let e = owned.engine().clone();
         let wiped = owned.heavy(move || wipe(&e, &its, block.as_deref())).await;
         wiped.map_err(NotReset::midway).and_then(|w| w)
     };
-    match while_kept_off(d, name, "reset", work, whole).await {
+    match while_kept_off(d, name, "reset", its_tasks, work, whole).await {
         Err(err) => failed(err, ""),
         Ok(KeptOff {
             made: Ok(did),
@@ -186,14 +194,13 @@ fn nothing_removed(name: &str, why: &str) -> String {
     format!("nothing of {name} was removed: {why}")
 }
 
-/// A task still running against `name` is stopped: it would end `done` for work it did, in part, on data that is
-/// deleted. A stopped one has failed, and runs again at its next trigger.
-async fn stop_its_tasks(d: &Daemon, name: &str) {
-    let e = d.engine();
+/// A task at work against `name` is stopped: it would end `done` for work it did, in part, on data that is deleted.
+/// Each is asked, whatever its state says (one is `booting` for as long as its command runs), and one with nothing under
+/// way is left as it is. A stopped one has failed, and runs again at its next trigger. One started again before `name`
+/// is off is caught by `data_is_new`.
+async fn stop_its_tasks(e: &doze_engine::Engine, name: &str) {
     for task in e.tasks_needing(name) {
-        if running(d, &task)
-            && let Err(err) = e.stop(&task, doze_engine::Cause::Command).await
-        {
+        if let Err(err) = e.stop(&task, doze_engine::Cause::Command).await {
             crate::say::say(format_args!(
                 "stopping {task} for the reset of {name}: {err}"
             ));
@@ -580,6 +587,7 @@ pub(crate) async fn migrate(d: &Daemon, name: &str) -> Response {
         d,
         name,
         "migrated",
+        async {},
         move || async move { mi.migrate(&ctx).await },
         // A migrate that failed leaves its own note, which refuses the start and says how to mend it.
         |_| true,

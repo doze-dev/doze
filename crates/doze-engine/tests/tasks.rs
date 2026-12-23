@@ -444,3 +444,48 @@ async fn a_task_whose_data_was_deleted_runs_again() {
     assert!(rec.why.starts_with("db's data is new"), "{}", rec.why);
     assert!(rec.stale.is_empty());
 }
+
+/// A task at work while the data it needs is deleted did, in part, work that is gone: it ends `done`, and runs again
+/// at its next trigger all the same. The run after that one counts.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_task_at_work_while_its_data_is_deleted_runs_again() {
+    let d = Dir::new("tasknewrun");
+    let at = d.file("migrate");
+    std::fs::create_dir_all(&at).unwrap();
+    let e = Engine::builder("t", d.path())
+        .service(Service::task(
+            "db",
+            task(&d, &["append", &d.file("db").to_string_lossy()]),
+        ))
+        .service(
+            Service::task(
+                "migrate",
+                task(&d, &["exitwhen", &at.to_string_lossy(), "0"]),
+            )
+            .needs("db"),
+        )
+        .build()
+        .unwrap();
+    let running = {
+        let e = e.clone();
+        tokio::spawn(async move { e.wake("migrate", Cause::Command).await })
+    };
+    assert!(eventually(Duration::from_secs(20), || { at.join("runs").exists() }).await);
+    assert_eq!(e.tasks_to_run_again("db"), ["migrate"]);
+    assert_eq!(e.data_is_new("db").unwrap(), ["migrate"]);
+    std::fs::write(at.join("exit-1"), "").unwrap();
+    running.await.unwrap().unwrap();
+    let rec = e.task_record("migrate").unwrap();
+    assert_eq!(
+        (rec.result.as_str(), rec.stale.as_str()),
+        ("done", "db's data is new")
+    );
+    std::fs::write(at.join("exit-2"), "").unwrap();
+    e.wake("migrate", Cause::Command).await.unwrap();
+    let rec = e.task_record("migrate").unwrap();
+    assert!(
+        rec.stale.is_empty() && rec.why == "db's data is new",
+        "{rec:?}"
+    );
+    e.shutdown().await;
+}

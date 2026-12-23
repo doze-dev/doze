@@ -122,7 +122,7 @@ async fn work_outlives_a_request_given_up_and_then_puts_the_instance_back() {
             })
             .await;
     };
-    let request = while_kept_off(&d, "db", "reset", work, |()| true);
+    let request = while_kept_off(&d, "db", "reset", async {}, work, |()| true);
     assert!(
         tokio::time::timeout(Duration::from_millis(500), request)
             .await

@@ -42,6 +42,7 @@ pub(crate) struct Inner {
     background_wakes: std::sync::atomic::AtomicU64,
     /// What the stack's host says about a failed start's cause (see [`crate::explain`]).
     pub(crate) explain: crate::explain::Hook,
+    pub(crate) renewed: crate::tasks::run::Renewed,
 }
 
 /// The machine and the I/O resources it refers to, behind one lock.
@@ -185,6 +186,7 @@ impl Engine {
             watch_hub: crate::watch::Hub::new(),
             background_wakes: std::sync::atomic::AtomicU64::new(0),
             explain: crate::explain::Hook::default(),
+            renewed: crate::tasks::run::Renewed::default(),
         };
         Ok(Engine {
             inner: Arc::new(inner),
