@@ -136,6 +136,11 @@ pub fn check(name: &str, status: &str, detail: &str, fix: Option<&str>) -> Resou
 }
 
 /// Rows for a console stream panel, sent through `out` (which waits for the host's credit).
+///
+/// `tail` runs only while the host reads: when the host gives the stream up, the future `tail` returned is dropped
+/// at its next wait, wherever that is, and what it holds (a connection to the engine) closes with it. So write it as
+/// a plain loop, keep what must be released in values that release on drop, and do not start in it a change that
+/// has to finish.
 pub trait Console: Module {
     fn tail(
         &self,
@@ -151,7 +156,7 @@ pub trait Console: Module {
 pub struct Rows<'a>(pub(crate) &'a Responder);
 
 impl Rows<'_> {
-    /// Sends one row, waiting for credit; an error means the host stopped reading.
+    /// Sends one row, waiting for credit; an error means the host stopped reading or the connection ended.
     pub async fn send(&self, row: &Row) -> Result<()> {
         self.0.item(row).await
     }

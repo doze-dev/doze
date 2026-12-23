@@ -8,8 +8,8 @@ pub fn snippets(p: &InstancePage) -> Vec<(&'static str, String)> {
     let row = p
         .connect
         .iter()
-        .find(|r| r.k == "URL")
-        .or_else(|| p.connect.iter().find(|r| r.k == "Address"));
+        .find(|r| r.k == super::parts::URL)
+        .or_else(|| p.connect.iter().find(|r| r.k == super::parts::ADDRESS));
     let Some(row) = row else {
         return Vec::new();
     };

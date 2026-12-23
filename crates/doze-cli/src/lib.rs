@@ -1,6 +1,7 @@
-//! The doze command (docs/port/cli/proposal.md). The terminal is a client of doze, as the app is: the commands that
-//! talk to the daemon arrive with the Rust core; until then they say so (`cmd/stub.rs`). What works without the core
-//! works now: `version`, `completion`, `modules`, `modules docs`, `modules verify`, `doctor`, `update --dry-run`.
+//! The doze command (docs/port/cli/proposal.md). The terminal is a client of doze, as the app is: most commands talk
+//! to the stack's daemon, which is this same program started as one (`doze-daemon`), and start it when it is not
+//! running. Where the daemon cannot run yet (Windows: it has no control socket there) those commands say so
+//! (`cmd/stub.rs`); the ones that need no daemon (`version`, `lint`, `modules`, `doctor`, …) work everywhere.
 //!
 //! A run is [`run`] over a [`Ctx`]: everything it touches outside itself is passed in, so the tests run it in-process
 //! with buffers, a temporary doze home and a registry on disk, and `main` runs it on the real process.

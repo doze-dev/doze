@@ -63,7 +63,7 @@ pub(crate) async fn run(s: Short<'_>, limit: Duration, pids: Option<&Pids>) -> R
         cmd.stdout(Stdio::null()).stderr(Stdio::null());
     }
     let mut tree = Tree::spawn(cmd).map_err(|e| e.to_string())?;
-    let _recorded = pids.and_then(|p| tree.pid().map(|pid| p.short(pid)));
+    let _recorded = pids.and_then(|p| tree.pid().map(|pid| p.short(pid, tree.token())));
     let pumps = match s.out {
         Some((log, stream)) => {
             let own = Capture::default();

@@ -37,11 +37,10 @@ impl BuiltIn {
     fn say_once(&self, why: String) {
         let mut said = crate::lock(&self.said);
         if said.as_deref() != Some(why.as_str()) {
-            #[allow(clippy::print_stderr)] // WHY: the daemon's log is its stderr
             {
-                eprintln!(
-                    "doze daemon: no container engine to hand a module ({why}); it looks for one itself"
-                );
+                crate::say::say(format_args!(
+                    "no container engine to hand a module ({why}); it looks for one itself"
+                ));
             }
             *said = Some(why);
         }
@@ -242,9 +241,8 @@ pub(crate) async fn stop_one(mi: &doze_engine::modules::ModuleInstance) {
         return;
     };
     if let Err(e) = mi.stop_containers().await {
-        #[allow(clippy::print_stderr)] // WHY: the daemon's log is its stderr
         {
-            eprintln!("doze daemon: stopping the containers of {owner}: {e}");
+            crate::say::say(format_args!("stopping the containers of {owner}: {e}"));
         }
     }
 }
@@ -257,9 +255,8 @@ pub async fn remove_owned_by(mi: Option<std::sync::Arc<doze_engine::modules::Mod
         return;
     };
     if let Err(e) = mi.remove_containers().await {
-        #[allow(clippy::print_stderr)] // WHY: the daemon's log is its stderr
         {
-            eprintln!("doze daemon: removing the containers of {owner}: {e}");
+            crate::say::say(format_args!("removing the containers of {owner}: {e}"));
         }
     }
 }

@@ -28,6 +28,25 @@ fn configure(change: Change) -> Configure {
     }
 }
 
+/// Every row is a setting and every setting has its row, in the one order; and each has words for what may be
+/// typed. A row whose label no setting has would be a row that nothing can change.
+#[test]
+fn every_row_is_a_setting_and_every_setting_a_row() {
+    let rows = settings::rows(&mac(), None, &Invocation::DOZE);
+    let of_rows: Vec<Option<settings::Setting>> = rows
+        .iter()
+        .map(|r| settings::Setting::of(r.label))
+        .collect();
+    let all: Vec<Option<settings::Setting>> =
+        settings::Setting::ALL.into_iter().map(Some).collect();
+    assert_eq!(of_rows, all);
+    for s in settings::Setting::ALL {
+        assert!(!settings::hint(s.label()).is_empty(), "{s:?}");
+    }
+    assert_eq!(settings::Setting::of("Memory limit"), None);
+    assert_eq!(settings::hint("Memory limit"), "");
+}
+
 #[test]
 fn every_row_named_here_is_a_row_the_settings_have() {
     let rows = settings::rows(&mac(), None, &Invocation::DOZE);

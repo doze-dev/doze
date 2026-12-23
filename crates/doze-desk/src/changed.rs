@@ -39,8 +39,13 @@ impl Parts {
     pub const DOCKER: Parts = Parts(1 << 10);
     /// The update check wrote what it found.
     pub const NEWEST: Parts = Parts(1 << 11);
+    /// The containers engine's meters: a sample of what each container and the VM use, which comes every two
+    /// seconds while the VM is awake and changes nothing else (on [`Changed::key`] `None`). Apart from
+    /// [`Parts::ENGINE`] for the reason [`Parts::STATS`] is apart from the instances: a reader can tell figures
+    /// moving from a change of state.
+    pub const ENGINE_METERS: Parts = Parts(1 << 12);
 
-    const NAMES: [(Parts, &'static str); 12] = [
+    const NAMES: [(Parts, &'static str); 13] = [
         (Parts::LIST, "list"),
         (Parts::META, "meta"),
         (Parts::CONN, "conn"),
@@ -53,12 +58,19 @@ impl Parts {
         (Parts::MACHINE, "machine"),
         (Parts::DOCKER, "docker"),
         (Parts::NEWEST, "newest"),
+        (Parts::ENGINE_METERS, "engine-meters"),
     ];
 
     /// Both sets of flags (`|`, in a `const`).
     #[must_use]
     pub const fn union(self, other: Parts) -> Parts {
         Parts(self.0 | other.0)
+    }
+
+    /// These flags less those of `other`.
+    #[must_use]
+    pub const fn without(self, other: Parts) -> Parts {
+        Parts(self.0 & !other.0)
     }
 
     /// Whether every flag of `other` is set.

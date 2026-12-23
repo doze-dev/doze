@@ -67,12 +67,17 @@ locals {
   header = "Bearer ${var.token}"
   site   = "https://${var.region}.example.com"
   both   = "${local.header}/${local.site}"
+  which  = "token"
 }
 output "plain"   { value = var.region }
 output "direct"  { value = var.token }
 output "local"   { value = local.header }
 output "chained" { value = local.both }
 output "public"  { value = local.site }
+output "whole"   { value = jsonencode(var) }
+output "picked"  { value = var[local.which] }
+output "looped"  { value = join(",", [for k, v in var : v]) }
+output "locals"  { value = jsonencode(local) }
 output "marked" {
   value     = "x"
   sensitive = true
@@ -83,6 +88,10 @@ output "marked" {
 fn an_output_is_sensitive_when_it_says_so_or_reads_a_sensitive_variable() {
     let cfg = Project::new("outputs", STACK).load(&[]).unwrap();
     let sensitive = |n: &str| cfg.outputs[n].sensitive;
+    // A read that names no variable may read any of them.
+    for n in ["whole", "picked", "looped", "locals"] {
+        assert!(sensitive(n), "{n}: {}", cfg.outputs[n].value);
+    }
     for n in ["direct", "local", "chained", "marked"] {
         assert!(sensitive(n), "{n}");
     }

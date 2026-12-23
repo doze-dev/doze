@@ -111,7 +111,7 @@ pub struct Listing {
 fn list(ctx: &Ctx<'_>, stack: &Stack) -> Outcome {
     // A doze.hcl that does not load is exit 5 (Go's `loadConfig` first): the list is its tasks.
     let cfg = stack.loader.shape(&stack.project)?;
-    let path = stack.project.dir.join(".doze").join("state.json");
+    let path = cfg.state_file();
     let state: State = match std::fs::read(&path) {
         Ok(b) => serde_json::from_slice(&b).map_err(|e| {
             Diagnostic::new(

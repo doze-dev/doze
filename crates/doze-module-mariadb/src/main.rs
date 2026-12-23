@@ -26,7 +26,7 @@ use doze_module::proto::msg::error::Diagnostic;
 use doze_module::proto::msg::hello::{ClientCommand, Detect};
 use doze_module::proto::msg::instance::{Address, Connection, Instance, Toolchain};
 use doze_module::proto::msg::run::{Pin, Plan, Process, Provisioned, Ready, Resolved, StopHow};
-use doze_module::{About, Cx, Module, Result, Spec, help, serve};
+use doze_module::{About, Cx, Module, Result, Spec, data_dir, help, serve};
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -182,7 +182,8 @@ impl Module for Mariadb {
     async fn plan(&self, cx: &Cx<MariadbSpec>, tc: &Toolchain) -> Result<Plan> {
         let data = Path::new(&cx.instance.data_dir);
         let pid = data.join("mariadbd.pid");
-        stale_pid(&pid, &cx.instance.name)?;
+        // A second server would wait on InnoDB's lock and fail, and the first could no longer be reached.
+        data_dir::refuse_running(&pid, &cx.instance.name)?;
         let backend = help::prepare_backend(&cx.instance, SOCKET)?;
         // On TCP the server still makes its socket, in the instance's folder: the folder must be there.
         let sockets = Path::new(&cx.instance.socket_dir);
@@ -222,26 +223,6 @@ impl Module for Mariadb {
             }],
         })
     }
-}
-
-/// A pid file left by a server: refused while its process lives (Go's `ClearStaleLock`: a second server would wait on
-/// InnoDB's lock and fail, and the first could no longer be reached), removed when it is gone.
-fn stale_pid(pid: &Path, name: &str) -> Result<()> {
-    let live = std::fs::read_to_string(pid)
-        .ok()
-        .and_then(|t| t.trim().parse::<u32>().ok())
-        // Another user's process with that number (a reboot reused it) is not the server that wrote the file.
-        .filter(|p| doze_os::process::alive_own(*p));
-    if let Some(p) = live {
-        return Err(doze_module::proto::msg::error::Error::new(
-            doze_module::proto::msg::error::ErrorKind::Unavailable,
-            format!(
-                "instance {name:?} appears to already be running (pid {p}); remove {} if you are sure it is not",
-                pid.display()
-            ),
-        ));
-    }
-    help::clear_stale(pid)
 }
 
 /// A program of the toolchain: the one it names in `tools`, else the one in `bin_dir` (as postgres and ferret find theirs).

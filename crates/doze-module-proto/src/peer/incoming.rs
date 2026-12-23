@@ -89,13 +89,7 @@ pub(super) fn incoming(
         inner.let_go(id);
     }
     let cancel = Cancel::default();
-    if let Some(ms) = head.deadline_ms {
-        let c = cancel.clone();
-        tokio::spawn(async move {
-            tokio::time::sleep(Duration::from_millis(u64::from(ms))).await;
-            c.fire();
-        });
-    }
+    let timed_out = within(&cancel, head.deadline_ms);
     inner
         .serving
         .lock()
@@ -115,6 +109,8 @@ pub(super) fn incoming(
         inner: inner.clone(),
         credit,
         answered: false,
+        cancel: cancel.clone(),
+        timed_out,
     };
     let call = Incoming {
         method,
@@ -122,8 +118,48 @@ pub(super) fn incoming(
         args: args.to_vec(),
         handle,
         responder,
-        cancel,
+        cancel: cancel.clone(),
     };
-    tokio::spawn(handler(call));
+    serve(
+        handler(call),
+        (method.shape() == Shape::Stream).then_some(cancel),
+    );
     Ok(())
+}
+
+/// Fires `cancel` when the call's deadline passes, if it has one. The flag says the cancellation came from the
+/// deadline and not from the caller: the caller of a call that ran out of time is still waiting and is told; one
+/// that cancelled is not.
+fn within(cancel: &Cancel, deadline_ms: Option<u32>) -> Arc<std::sync::atomic::AtomicBool> {
+    let timed_out = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    if let Some(ms) = deadline_ms {
+        let (c, t) = (cancel.clone(), timed_out.clone());
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(u64::from(ms))).await;
+            if !c.is_cancelled() {
+                t.store(true, std::sync::atomic::Ordering::SeqCst);
+            }
+            c.fire();
+        });
+    }
+    timed_out
+}
+
+/// Runs a handler. A stream (`cut` is its cancellation) is dropped when its receiver gives it up: its handler may
+/// be waiting on its own source (a database's command stream) with nothing to send, and would otherwise keep that
+/// source open for a reader that has gone. Dropping the handler closes what it holds. A unary call is left to
+/// finish: it may be half-way through a change.
+fn serve(serving: impl Future<Output = ()> + Send + 'static, cut: Option<Cancel>) {
+    let Some(cut) = cut else {
+        tokio::spawn(serving);
+        return;
+    };
+    tokio::spawn(async move {
+        // The handler first: one that was about to send hears `Cancelled` from its item before it is dropped.
+        tokio::select! {
+            biased;
+            () = serving => {}
+            () = cut.cancelled() => {}
+        }
+    });
 }

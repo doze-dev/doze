@@ -62,7 +62,7 @@ fn the_engine_page_says_its_state_and_offers_the_verb_that_fits() {
         (up.detail.as_str(), up.verb),
         (
             "4 awake · 1 asleep · woke in 431 ms for docker start blog-web-1",
-            Some("Sleep now…")
+            Some(EngineVerb::Sleep { asks: true })
         )
     );
     assert_eq!(up.memory.now, "1.1 GB");
@@ -88,8 +88,13 @@ fn the_engine_page_says_its_state_and_offers_the_verb_that_fits() {
     let asleep = engine(&evening(), NOW).unwrap();
     assert_eq!(
         (asleep.pill.text.as_str(), asleep.verb),
-        ("asleep 5h", Some("Wake"))
+        ("asleep 5h", Some(EngineVerb::Wake))
     );
+    // The words are the verb's own, and what a button does never hangs on them.
+    assert_eq!(EngineVerb::Sleep { asks: true }.label(), "Sleep now…");
+    assert_eq!(EngineVerb::Sleep { asks: false }.label(), "Sleep now");
+    assert_eq!(EngineVerb::Wake.label(), "Wake");
+    assert!(EngineVerb::Sleep { asks: false }.sleeps() && !EngineVerb::Wake.sleeps());
     assert_eq!(engine(&EngineState::default(), NOW), None);
 }
 

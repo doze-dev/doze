@@ -65,6 +65,10 @@ pub struct Booted {
     pub instance: Instance,
     pub toolchain: Toolchain,
     pub fresh: bool,
+    /// The plan its processes were started from. A test that wants to see what was planned reads it here: planning
+    /// a running instance again is something doze never does, and a module refuses it (the instance's socket
+    /// answers).
+    pub plan: Plan,
     started: Started,
     _sandbox: Sandbox,
 }
@@ -292,6 +296,7 @@ impl Harness {
             instance,
             toolchain,
             fresh,
+            plan,
             started,
             _sandbox: sandbox,
         })
@@ -355,6 +360,7 @@ impl Booted {
             instance,
             toolchain,
             fresh,
+            plan,
             started,
             _sandbox: sandbox,
         };

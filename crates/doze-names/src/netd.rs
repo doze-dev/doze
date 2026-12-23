@@ -73,7 +73,7 @@ pub fn run_translating(registry: &Path, uid: u32, gid: u32) -> Result<(), Error>
         &net.cidr(),
         &|| route_owner(&run_route(&["-n", "get", &probe])),
         &std::thread::sleep,
-        &|l| eprintln!("{l}"),
+        &|l| doze_os::log_line::line(format_args!("{l}")),
     );
     let gw = net.gateway();
     let dev = tun_rs::DeviceBuilder::new()
@@ -91,11 +91,11 @@ pub fn run_translating(registry: &Path, uid: u32, gid: u32) -> Result<(), Error>
     }
     // Root's work is done. Everything from here reads a file the user owns and handles the user's own packets.
     doze_os::privilege::drop_root(uid, gid).map_err(|e| fail("drop root", e))?;
-    eprintln!(
+    doze_os::log_line::line(format_args!(
         "netd: {} on {ifname}, translating from {} as uid {uid}",
         net.cidr(),
         registry.display()
-    );
+    ));
     write_serving(registry);
     serve_zone(registry)?;
     let cache = Arc::new(TableCache::new(registry, net));
@@ -151,11 +151,11 @@ pub fn run_zone(registry: &Path) -> Result<(), Error> {
             "runs as the user whose zone it answers, never as root (the unit says who)",
         ));
     }
-    eprintln!(
+    doze_os::log_line::line(format_args!(
         "netd: answering the zone from {} on {}",
         registry.display(),
         crate::resolver_addr()
-    );
+    ));
     serve_zone(registry)?;
     loop {
         std::thread::park();
@@ -183,18 +183,18 @@ fn serve_zone(registry: &Path) -> Result<(), Error> {
         rt.block_on(async move {
             let stop = doze_os::signal::install();
             if let Err(e) = write_resolver_file(&file, &cfg.addr) {
-                eprintln!("netd: cannot record that it serves {} ({e}); programs will not leave it the resolver", file.display());
+                doze_os::log_line::line(format_args!("netd: cannot record that it serves {} ({e}); programs will not leave it the resolver", file.display()));
             }
             let _resolver = serve(cfg);
             match stop {
                 Ok(stop) => {
                     let _ = stop.requested().await;
                     remove_resolver_file(&file);
-                    eprintln!("netd: asked to stop");
+                    doze_os::log_line::line(format_args!("netd: asked to stop"));
                     std::process::exit(0);
                 }
                 Err(e) => {
-                    eprintln!("netd: cannot catch a stop ({e}); {} stays when it is stopped", file.display());
+                    doze_os::log_line::line(format_args!("netd: cannot catch a stop ({e}); {} stays when it is stopped", file.display()));
                     std::future::pending::<()>().await;
                 }
             }
@@ -207,7 +207,7 @@ fn serve_zone(registry: &Path) -> Result<(), Error> {
 pub fn zone_config(registry: &Path) -> ResolverConfig {
     let home = registry.parent().unwrap_or(Path::new("."));
     let mut cfg = ResolverConfig::from_registry(&Registry::open(home, OWNER));
-    cfg.log = Arc::new(|line| eprintln!("netd: {line}"));
+    cfg.log = Arc::new(|line| doze_os::log_line::line(format_args!("netd: {line}")));
     cfg
 }
 
@@ -294,10 +294,10 @@ fn write_serving(registry: &Path) {
     let Some(dir) = registry.parent() else { return };
     let pid = format!("{}\n", std::process::id());
     if let Err(e) = std::fs::write(dir.join(SERVING_FILE), pid) {
-        eprintln!(
+        doze_os::log_line::line(format_args!(
             "netd: cannot record that it serves {}: {e}",
             registry.display()
-        );
+        ));
     }
 }
 

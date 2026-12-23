@@ -50,6 +50,22 @@ fn the_dialogs_say_what_go_says() {
     assert_eq!((remove.needed, remove.default), (true, 1));
 }
 
+/// The restart question's buttons are told apart by their place, not by what they read: exactly one restarts and
+/// exactly one cancels, and the one that cancels runs nothing.
+#[test]
+fn the_restart_question_has_one_button_that_restarts_and_one_that_cancels() {
+    let d = act::dialog_of(&shop(), "db", "restart", None);
+    let buttons = serde_json::to_value(&d.buttons).unwrap();
+    let buttons = buttons.as_array().unwrap();
+    assert_eq!(buttons.len(), 2);
+    let (restart, cancel) = (&buttons[0], &buttons[1]);
+    assert_eq!(restart["verb"], "restart");
+    assert_eq!(restart["primary"], true);
+    assert_ne!(restart["cancel"], true);
+    assert_eq!(cancel["cancel"], true);
+    assert!(cancel.get("verb").is_none_or(|v| v == ""), "{cancel}");
+}
+
 #[test]
 fn a_module_action_asks_for_its_input_as_go_does() {
     let produce = Action {

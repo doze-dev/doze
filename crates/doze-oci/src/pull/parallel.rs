@@ -8,7 +8,7 @@
 
 use std::cmp::Reverse;
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::mpsc::channel;
 use std::sync::{Mutex, PoisonError};
 
@@ -38,7 +38,8 @@ impl<T: Transport + Sync, F: Fs + Sync> Puller<'_, T, F> {
     /// [`Puller::pull`], with up to `workers` blobs fetched at once (Docker fetches three).
     ///
     /// # Errors
-    /// As [`Puller::pull`]; the first error stops the workers taking more, and what was fetched whole stays.
+    /// As [`Puller::pull`]; the first error stops the workers taking more and ends the downloads in flight, and what was
+    /// fetched whole stays.
     pub fn pull_parallel(
         &mut self,
         reference: &Reference,
@@ -95,7 +96,7 @@ impl<T: Transport + Sync, F: Fs + Sync> Puller<'_, T, F> {
         progress: &mut dyn FnMut(Progress),
     ) -> Result<(), Error> {
         let jobs = Mutex::new(jobs);
-        let stop = AtomicBool::new(false);
+        self.lost.store(false, Ordering::Relaxed);
         let (tx, rx) = channel::<Said>();
         let mut done: Vec<bool> = cached.to_vec();
         let mut next = 0;
@@ -103,9 +104,9 @@ impl<T: Transport + Sync, F: Fs + Sync> Puller<'_, T, F> {
         std::thread::scope(|scope| {
             for _ in 0..workers.max(1) {
                 let tx = tx.clone();
-                let (jobs, stop) = (&jobs, &stop);
+                let jobs = &jobs;
                 scope.spawn(move || {
-                    while !stop.load(Ordering::Relaxed) {
+                    while !self.halted() {
                         let job = jobs
                             .lock()
                             .unwrap_or_else(PoisonError::into_inner)
@@ -141,7 +142,8 @@ impl<T: Transport + Sync, F: Fs + Sync> Puller<'_, T, F> {
                         }
                     }
                     Said::Done(_, Err(e)) => {
-                        stop.store(true, Ordering::Relaxed);
+                        // The pull is lost: the downloads still in flight end at their next read.
+                        self.lost.store(true, Ordering::Relaxed);
                         first_error.get_or_insert(e);
                     }
                     Said::Done(index, Ok(())) => {
@@ -155,7 +157,13 @@ impl<T: Transport + Sync, F: Fs + Sync> Puller<'_, T, F> {
                 }
             }
         });
-        first_error.map_or(Ok(()), Err)
+        self.lost.store(false, Ordering::Relaxed);
+        match first_error {
+            Some(e) => Err(e),
+            // Told to stop between two blobs: no download failed, and not everything was fetched.
+            None if self.told_to_stop() => Err(Error::stopped()),
+            None => Ok(()),
+        }
     }
 
     /// The config into the store.

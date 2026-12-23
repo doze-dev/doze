@@ -1,51 +1,128 @@
-//! The sweep at a daemon's start against real processes: records a Go daemon wrote (a pid, no start time) are swept
-//! when the pid still leads its own group and started just before the record; anything else is left alone.
+//! The sweep at a daemon's start against real processes: it signals only what it can prove is the recorded tree, and
+//! leaves everything else running with its record kept and its pid named. Unix only: on Windows a dead daemon's Job
+//! objects end every tree it started, so there is nothing to sweep and nothing to prove.
+#![cfg(unix)]
 
 mod common;
 
 use common::*;
+use doze_os::identity;
 use doze_os::tree::Tree;
 use std::time::Duration;
 
-/// Audit 2, minor 4: a Go daemon's engines are swept at the cut-over (Go's record: `backend-<name>.pid` with the pid
-/// alone); a process that only took a recorded pid (it does not lead its own group) is not.
+/// The pids the sweep stopped, and what it said.
+async fn swept(run_dir: &std::path::Path) -> (Vec<u32>, String) {
+    let run_dir = run_dir.to_owned();
+    let done = tokio::task::spawn_blocking(move || {
+        let mut said = Vec::new();
+        let swept = doze_engine::pidfile::sweep(&run_dir, &mut |line| said.push(line));
+        (swept, said.join("\n"))
+    })
+    .await;
+    let (swept, said) = done.unwrap_or_default();
+    (swept.iter().map(|s| s.pid).collect(), said)
+}
+
+/// A record that holds a pid and nothing to prove it with (a very old doze's) is never acted on: its process may be
+/// anyone's. It is left running and its pid is named so a person can look, with what to do if it is theirs and if
+/// it is not. It can never be proven, so it is named three times and then forgotten, not at every start for ever.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_go_record_is_swept_when_it_still_names_a_tree_leader() {
+async fn a_record_with_the_pid_alone_is_never_signalled() {
     if !doze_os::process::sweep_needed() {
         return;
     }
-    let d = Dir::new("gosweep");
+    let d = Dir::new("pidalone");
     let run_dir = d.path().join("run");
     std::fs::create_dir_all(&run_dir).unwrap();
     let mut cmd = tokio::process::Command::new(HELPER);
     cmd.arg("ignore").stdin(std::process::Stdio::null());
-    let mut leader = Tree::spawn(cmd).unwrap();
+    let leader = Tree::spawn(cmd).unwrap();
     let pid = leader.pid().unwrap();
-    std::fs::write(run_dir.join("backend-go.pid"), format!("{pid}\n")).unwrap();
-    // Not a tree: it shares this test's group.
-    let mut plain = std::process::Command::new(HELPER)
-        .arg("ignore")
+    let record = run_dir.join("backend-old.pid");
+    std::fs::write(&record, format!("{pid}\n")).unwrap();
+    let (stopped, said) = swept(&run_dir).await;
+    assert!(stopped.is_empty(), "{stopped:?}");
+    assert!(record.exists(), "its record is kept for a later look");
+    assert!(
+        said.contains(&format!("pid {pid} may be left"))
+            && said.contains(&format!("`ps -p {pid}`"))
+            && said.contains(&format!("stop it with `kill {pid}`"))
+            && said.contains("if it is not, there is nothing to do"),
+        "{said}"
+    );
+    assert!(!said.contains("will not say it again"), "{said}");
+    let (_, second) = swept(&run_dir).await;
+    assert!(record.exists() && !second.contains("will not say it again"));
+    let (stopped, third) = swept(&run_dir).await;
+    let stayed = doze_os::process::alive(pid);
+    let (_, fourth) = swept(&run_dir).await;
+    drop(leader);
+    assert!(stopped.is_empty(), "{stopped:?}");
+    assert!(stayed, "a process that cannot be proven was signalled");
+    assert!(third.contains("will not say it again"), "{third}");
+    assert!(!record.exists(), "named three times, the record goes");
+    assert!(fourth.is_empty(), "{fourth}");
+}
+
+/// A group left without its leader, as a stranger's is when it took a recorded number, started servers in its group
+/// and exited. A record that names the group but whose token its member does not carry stops nothing; the same
+/// record with the member's own token stops that member, alone.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_group_without_its_leader_is_signalled_only_by_its_token() {
+    use std::os::unix::process::CommandExt;
+    let d = Dir::new("strangers");
+    let run_dir = d.path().join("run");
+    std::fs::create_dir_all(&run_dir).unwrap();
+    let child_file = d.file("child");
+    let token = identity::new_token();
+    let mut leader = std::process::Command::new(HELPER)
+        .args(["grandchild", &child_file.to_string_lossy()])
+        .env(identity::TREE_VAR, &token)
         .stdin(std::process::Stdio::null())
+        .process_group(0)
         .spawn()
         .unwrap();
-    std::fs::write(
-        run_dir.join("backend-plain.pid"),
-        format!("{}\n", plain.id()),
-    )
-    .unwrap();
-    let killed = doze_engine::pidfile::sweep(&run_dir);
-    let plain_stayed = doze_os::process::alive(plain.id());
-    let _ = plain.kill();
-    let _ = plain.wait();
-    assert_eq!(killed, [pid]);
-    // The leader is this test's child: reaped here, then gone.
-    let ended = tokio::time::timeout(Duration::from_secs(5), leader.wait()).await;
-    assert!(matches!(ended, Ok(Ok(st)) if !st.success()), "{ended:?}");
-    assert!(all_gone(&[pid]).await);
-    assert!(plain_stayed, "a process that is not a tree leader stays");
+    let group = leader.id();
+    assert!(eventually(Duration::from_secs(10), || pid_in(&child_file) > 0).await);
+    let member = pid_in(&child_file);
+    leader.kill().unwrap();
+    leader.wait().unwrap();
     assert!(
-        !run_dir.join("backend-plain.pid").exists(),
-        "its record goes"
+        doze_os::process::alive(member),
+        "the member outlives its leader"
+    );
+    let record = run_dir.join("backend-web.pid");
+    let write = |token: &str| {
+        let text = format!("{group}\n1\nterm 300\nmark gone-with-the-leader\ntree {token}\n");
+        std::fs::write(&record, text).unwrap();
+    };
+    // Another tree's record: the number is the same, the token is not.
+    write(&identity::new_token());
+    let (stopped, said) = swept(&run_dir).await;
+    assert!(stopped.is_empty(), "{stopped:?}");
+    assert!(
+        doze_os::process::alive(member),
+        "a stranger's process was signalled"
+    );
+    assert!(record.exists());
+    assert!(
+        said.contains(&member.to_string()),
+        "it names the pid: {said}"
+    );
+    // Its own tree's record: the member is proven, asked, and (it ignores that) killed at the end of its grace.
+    write(&token);
+    let (stopped, said) = swept(&run_dir).await;
+    assert_eq!(
+        stopped,
+        [member],
+        "it names what it signalled, not the dead leader"
+    );
+    assert!(said.contains(&format!("(pid {member})")), "{said}");
+    assert!(all_gone(&[member]).await);
+    assert!(
+        !record.exists(),
+        "nothing is left under it: the record goes"
     );
 }
 
@@ -58,13 +135,13 @@ async fn the_sweep_refuses_once_something_runs() {
         .build()
         .unwrap();
     assert_eq!(
-        e.reconcile().unwrap(),
-        Vec::<u32>::new(),
+        e.reconcile(|_| {}).await.unwrap(),
+        Vec::new(),
         "quiet: it sweeps"
     );
     e.wake("w", doze_engine::Cause::Command).await.unwrap();
     let pid = pid_of(&e, "w");
-    assert!(e.reconcile().is_err());
+    assert!(e.reconcile(|_| {}).await.is_err());
     assert!(
         doze_os::process::alive(pid),
         "its own process is left alone"
@@ -73,43 +150,142 @@ async fn the_sweep_refuses_once_something_runs() {
     assert!(all_gone(&[pid]).await);
 }
 
-/// Audit 4, N4: Go writes its record once the start is ready, which can be well after the spawn (the longest readiness
-/// budget, with hooks). A record written a minute after its leader started is swept; one written 20 minutes after is
-/// not (the pid was more likely reused).
+/// A leftover that takes longer to stop than a starting daemon may stay silent (ten seconds): the sweep says what it
+/// is doing before it asks and every few seconds while it waits, so nobody takes the wait for a daemon that hangs.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_go_record_is_swept_up_to_15_minutes_after_the_spawn() {
+async fn a_slow_leftover_is_said_while_it_is_waited_for() {
     if !doze_os::process::sweep_needed() {
         return;
     }
-    let d = Dir::new("gosweepwin");
+    use tokio::io::AsyncBufReadExt as _;
+    let d = Dir::new("slowleft");
+    let run_dir = d.path().join("run");
+    let mut cmd = tokio::process::Command::new(HELPER);
+    cmd.arg("ignore")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped());
+    let mut leader = Tree::spawn(cmd).unwrap();
+    let pid = leader.pid().unwrap();
+    // It says so once it ignores being asked: before that a request would end it.
+    let mut says = tokio::io::BufReader::new(leader.take_stdout().unwrap()).lines();
+    assert!(says.next_line().await.unwrap().is_some());
+    doze_engine::pidfile::Pids::new(&run_dir, "db").write_records(&[
+        doze_engine::pidfile::Record {
+            pid,
+            ask: doze_os::process::Ask::Terminate,
+            grace: Duration::from_secs(11),
+            token: leader.token().to_owned(),
+        },
+    ]);
+    let (stopped, said) = swept(&run_dir).await;
+    assert_eq!(stopped, [pid], "{said}");
+    assert!(!said.contains("could not be proven"), "{said}");
+    let lines: Vec<&str> = said.lines().collect();
+    assert!(
+        lines[0].starts_with("stopping 1 process a stopped daemon left behind")
+            && lines[0].contains(&pid.to_string())
+            && lines[0].contains("up to 11s"),
+        "{said}"
+    );
+    let waiting = lines
+        .iter()
+        .filter(|l| l.starts_with("still waiting for pid"))
+        .count();
+    assert!(waiting >= 3, "{said}");
+    let _ = tokio::time::timeout(Duration::from_secs(5), leader.wait()).await;
+    assert!(all_gone(&[pid]).await);
+}
+
+/// Four leftovers whose leaders go when asked and each leave a member that does not: the sweep takes the members up
+/// and kills them at the end of the grace, all four side by side. It is never silent for longer than a starting
+/// daemon may be (ten seconds), where waiting for one record after another would have been.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn several_stubborn_leftovers_never_make_the_sweep_fall_silent() {
+    if !doze_os::process::sweep_needed() {
+        return;
+    }
+    let d = Dir::new("stubborn");
+    let run_dir = d.path().join("run");
+    let (mut leaders, mut members) = (Vec::new(), Vec::new());
+    for n in 0..4 {
+        let file = d.file(&format!("child-{n}"));
+        let mut cmd = tokio::process::Command::new(HELPER);
+        cmd.args(["slowchild", &file.to_string_lossy()])
+            .stdin(std::process::Stdio::null());
+        let leader = Tree::spawn(cmd).unwrap();
+        assert!(eventually(Duration::from_secs(10), || pid_in(&file) > 0).await);
+        members.push(pid_in(&file));
+        doze_engine::pidfile::Pids::new(&run_dir, &format!("db{n}")).write_records(&[
+            doze_engine::pidfile::Record {
+                pid: leader.pid().unwrap(),
+                ask: doze_os::process::Ask::Terminate,
+                grace: Duration::from_secs(1),
+                token: leader.token().to_owned(),
+            },
+        ]);
+        leaders.push(leader);
+    }
+    // Each member says nothing when it starts ignoring: a moment for it to.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let dir = run_dir.clone();
+    let times = tokio::task::spawn_blocking(move || {
+        let mut times = vec![std::time::Instant::now()];
+        doze_engine::pidfile::sweep(&dir, &mut |_| times.push(std::time::Instant::now()));
+        times.push(std::time::Instant::now());
+        times
+    })
+    .await
+    .unwrap();
+    let longest = times.windows(2).map(|w| w[1] - w[0]).max().unwrap();
+    assert!(
+        longest < doze_engine::leftovers::SAY_EVERY + Duration::from_secs(1),
+        "silent for {longest:?}"
+    );
+    for leader in &mut leaders {
+        let _ = tokio::time::timeout(Duration::from_secs(5), leader.wait()).await;
+    }
+    assert!(all_gone(&members).await, "a member was left running");
+    let left: Vec<_> = std::fs::read_dir(&run_dir).unwrap().flatten().collect();
+    assert!(left.is_empty(), "{left:?}");
+}
+
+/// A leftover that stops when asked and is not reaped (its parent, the daemon that was killed, is gone, or is
+/// slow to reap) leaves a group of processes that have exited. Nothing runs there: the sweep is done with it at
+/// once, and does not wait out its grace for nothing.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_leftover_that_exits_unreaped_is_not_waited_for() {
+    use std::os::unix::process::CommandExt;
+    let d = Dir::new("unreaped");
     let run_dir = d.path().join("run");
     std::fs::create_dir_all(&run_dir).unwrap();
-    let record = |pid: u32, ahead: Duration| {
-        let path = run_dir.join("backend-go.pid");
-        std::fs::write(&path, format!("{pid}\n")).unwrap();
-        let f = std::fs::File::options().write(true).open(&path).unwrap();
-        f.set_modified(std::time::SystemTime::now() + ahead)
-            .unwrap();
-    };
-    let spawn = || {
-        let mut cmd = tokio::process::Command::new(HELPER);
-        cmd.arg("ignore").stdin(std::process::Stdio::null());
-        Tree::spawn(cmd).unwrap()
-    };
-    let late = spawn();
-    let late_pid = late.pid().unwrap();
-    record(late_pid, Duration::from_secs(20 * 60));
-    let killed = doze_engine::pidfile::sweep(&run_dir);
-    let stayed = doze_os::process::alive(late_pid);
-    // Dropping the tree kills it (its own pid, exactly).
-    drop(late);
-    assert!(killed.is_empty(), "{killed:?}");
-    assert!(stayed, "a record 20 minutes after the spawn is not swept");
-    let mut soon = spawn();
-    let pid = soon.pid().unwrap();
-    record(pid, Duration::from_secs(60));
-    let killed = doze_engine::pidfile::sweep(&run_dir);
-    assert_eq!(killed, [pid], "a record a minute after the spawn is swept");
-    let ended = tokio::time::timeout(Duration::from_secs(5), soon.wait()).await;
-    assert!(matches!(ended, Ok(Ok(st)) if !st.success()), "{ended:?}");
+    let token = identity::new_token();
+    let mut leader = std::process::Command::new(HELPER)
+        .args(["exit", "0", "60000"])
+        .env(identity::TREE_VAR, &token)
+        .stdin(std::process::Stdio::null())
+        .process_group(0)
+        .spawn()
+        .unwrap();
+    let pid = leader.id();
+    let mark = identity::mark(pid).unwrap();
+    let record = run_dir.join("backend-db.pid");
+    std::fs::write(
+        &record,
+        format!("{pid}\n1\nterm 20000\nmark {mark}\ntree {token}\n"),
+    )
+    .unwrap();
+    let from = std::time::Instant::now();
+    let (stopped, said) = swept(&run_dir).await;
+    let took = from.elapsed();
+    // Reaped only now: all through the sweep it had exited and waited.
+    let ended = leader.wait().unwrap();
+    assert_eq!(stopped, [pid], "{said}");
+    assert!(!ended.success(), "it ended by the request to stop");
+    assert!(
+        took < Duration::from_secs(8),
+        "waited {took:?} for a process that had exited"
+    );
+    assert!(!said.contains("killed"), "{said}");
+    assert!(!record.exists());
 }

@@ -19,8 +19,7 @@ pub fn args(socket: &Path, name: &str, grace: u32) -> Vec<String> {
 }
 
 /// Says why not; exit 1.
-#[allow(clippy::print_stderr)] // WHY: its stderr is the container's log in the stack
 pub fn main(_args: &[String]) -> u8 {
-    eprintln!("doze: containers run on macOS and Linux");
+    crate::say::line(format_args!("doze: containers run on macOS and Linux"));
     1
 }

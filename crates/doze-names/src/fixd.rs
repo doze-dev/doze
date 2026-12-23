@@ -402,9 +402,9 @@ pub fn farewell(mem: &mut Memory, keep: &dyn Keep, now: SystemTime) {
 /// installed with, or a start that is not launchd's as root.
 pub fn serve(args: &[String]) -> u8 {
     let Some(cfg) = Config::from_args(args) else {
-        eprintln!(
+        doze_os::log_line::line(format_args!(
             "doze-fixd: usage: doze {ARG} <uid> <port> (started by launchd, installed by doze dns-setup)"
-        );
+        ));
         return 2;
     };
     server::run(&cfg)

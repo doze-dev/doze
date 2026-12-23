@@ -178,12 +178,12 @@ async fn bring(engine: &doze_engine::Engine, p: &ContainerPlanner, seen: Seen) {
     if fix == Fix::Nothing {
         return;
     }
-    say(&format!(
+    crate::say::say(format_args!(
         "container {block}: the stack has it {}, the engine {seen:?}: {fix:?}",
         inst.state.as_str()
     ));
     if let Err(e) = apply(engine, p, fix).await {
-        say(&format!("container {block}: {e}"));
+        crate::say::say(format_args!("container {block}: {e}"));
     }
 }
 
@@ -279,12 +279,5 @@ fn word(seen: Seen) -> &'static str {
         Seen::Asleep => "asleep",
         Seen::Stopped | Seen::Halted | Seen::Gone => "stopped",
         Seen::Unknown => "unknown",
-    }
-}
-
-fn say(line: &str) {
-    #[allow(clippy::print_stderr)] // WHY: the daemon's log is its stderr
-    {
-        eprintln!("doze daemon: {line}");
     }
 }

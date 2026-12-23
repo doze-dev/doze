@@ -11,7 +11,7 @@ use std::time::Duration;
 use gpui::{Entity, TestAppContext, VisualTestContext, WindowVisibility, point, px};
 
 use super::tests::{settle, window};
-use super::{RENDERS, Root, attention};
+use super::{BOOKS, RENDERS, Root, TAKEN, attention};
 use crate::source::Source;
 
 fn renders() -> u64 {
@@ -315,4 +315,77 @@ fn the_meters_stream_while_the_window_shows(cx: &mut TestAppContext) {
     vcx.simulate_visibility_change(WindowVisibility::Visible);
     vcx.run_until_parked();
     assert!(src.hub.visible(), "shown again: they come back");
+}
+
+/// One hub-level batch of `part` every two seconds for a minute, as the containers engine's meter thread sends
+/// while its VM is awake. Returns how many times the window took batches in.
+fn engine_minute(
+    src: &Source,
+    root: &Entity<Root>,
+    vcx: &mut VisualTestContext,
+    part: doze_desk::Parts,
+) -> u64 {
+    let before = TAKEN.with(std::cell::Cell::get);
+    for _ in 0..30 {
+        pass(src, vcx, 2_000);
+        let mut b = doze_desk::Batch::default();
+        b.add(doze_desk::Changed {
+            key: None,
+            parts: part,
+        });
+        vcx.update(|_, cx| root.update(cx, |r, cx| r.apply(&b, cx)));
+        vcx.run_until_parked();
+    }
+    TAKEN.with(std::cell::Cell::get) - before
+}
+
+/// An awake containers VM samples its meters every two seconds. A window glanced at takes those in on its grid
+/// (twice a minute, with a live stack's own), not one by one: told as a change of the engine's state, as they
+/// were, they were taken in thirty times a minute, each one a chance to draw.
+#[gpui::test]
+fn a_window_glanced_at_takes_the_engines_meters_in_on_its_grid(cx: &mut TestAppContext) {
+    let (src, root, vcx) = market(cx);
+    assert!(attention::visible() && !vcx.update(|w, _| w.is_window_active()));
+    let meters = engine_minute(&src, &root, vcx, doze_desk::Parts::ENGINE_METERS);
+    let state = engine_minute(&src, &root, vcx, doze_desk::Parts::ENGINE);
+    eprintln!(
+        "glanced at for 60 s with a sample every 2 s: taken in {meters} times as meters, {state} as state"
+    );
+    assert!(
+        meters <= 3,
+        "the engine's meters were taken in {meters} times in a minute"
+    );
+    assert!(
+        state >= 25,
+        "a change of the engine's state waited for the grid: {state}"
+    );
+}
+
+/// A stack that prints sends a batch of log lines up to sixty times a second. None of them changes a tab, a task's
+/// result, Needs you or the status line, so the window keeps none of those books for them; a batch that may have
+/// changed an instance has them kept.
+#[gpui::test]
+fn a_batch_of_log_lines_keeps_none_of_the_windows_books(cx: &mut TestAppContext) {
+    let (_src, root, vcx) = market(cx);
+    vcx.update(|w, _| w.activate_window());
+    vcx.run_until_parked();
+    let key = vcx.update(|_, cx| root.read(cx).key().cloned().unwrap());
+    let mut send = |parts: doze_desk::Parts, times: u64| {
+        let before = BOOKS.with(std::cell::Cell::get);
+        for _ in 0..times {
+            let mut b = doze_desk::Batch::default();
+            b.add(doze_desk::Changed::stack(&key, parts));
+            vcx.update(|_, cx| root.update(cx, |r, cx| r.apply_now(&b, cx)));
+        }
+        BOOKS.with(std::cell::Cell::get) - before
+    };
+    let logs = send(doze_desk::Parts::LOGS, 60);
+    let console = send(doze_desk::Parts::CONSOLE | doze_desk::Parts::LOGS, 60);
+    let instances = send(doze_desk::Parts::INSTANCES | doze_desk::Parts::LOGS, 3);
+    let meters = send(doze_desk::Parts::STATS, 3);
+    eprintln!(
+        "books kept: {logs} for 60 batches of logs, {console} of console lines, {instances}/3 of instances, {meters}/3 of meters"
+    );
+    assert_eq!((logs, console), (0, 0));
+    assert_eq!((instances, meters), (3, 3));
 }

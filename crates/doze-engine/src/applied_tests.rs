@@ -42,7 +42,7 @@ fn load_save_round_trip() {
         std::fs::read_to_string(t.path().join(".doze/.gitignore")).unwrap(),
         "# Written by doze: this folder is this machine's state, so nothing in it is committed.\n*\n"
     );
-    assert_eq!(path_for(&t.path().join("doze.hcl")), path);
+    assert_eq!(state_file_in(t.path()), path);
 }
 
 /// What Go wrote (`json.MarshalIndent`, two spaces) reads, and what Rust writes has Go's shape.

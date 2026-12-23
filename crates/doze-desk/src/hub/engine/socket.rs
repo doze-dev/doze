@@ -168,7 +168,7 @@ fn meter(weak: &Weak<Shared>, socket: &Path) {
                 let changed = state.measured(&sample, at);
                 drop(state);
                 if changed {
-                    tell(&shared);
+                    tell_meters(&shared);
                 }
                 !lock(&shared.inner).hidden
             });
@@ -184,6 +184,14 @@ pub(super) fn tell(shared: &Shared) {
     let _ = shared.input.try_send(Input::Changed(Changed {
         key: None,
         parts: Parts::ENGINE,
+    }));
+}
+
+/// Tells the hub's loop that the engine's meters moved: figures, not a change of state.
+fn tell_meters(shared: &Shared) {
+    let _ = shared.input.try_send(Input::Changed(Changed {
+        key: None,
+        parts: Parts::ENGINE_METERS,
     }));
 }
 

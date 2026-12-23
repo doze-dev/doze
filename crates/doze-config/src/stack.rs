@@ -66,12 +66,7 @@ pub fn to_stack(cfg: &Config, w: &Wiring<'_>) -> Stack {
             .then_some(cfg.defaults.idle_timeout),
         services,
         extra_env: w.extra_env.clone(),
-        // Go's `.doze/state.json` beside doze.hcl (the project's, kept with it).
-        state_file: Path::new(&cfg.path)
-            .parent()
-            .unwrap_or_else(|| Path::new("."))
-            .join(".doze")
-            .join("state.json"),
+        state_file: cfg.state_file(),
         log_limits: log_limits(&cfg.defaults),
     }
 }

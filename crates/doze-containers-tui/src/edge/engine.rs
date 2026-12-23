@@ -72,8 +72,8 @@ impl Reach {
     /// The `stats` stream: samples while the VM is awake, nothing while it sleeps; it keeps nothing up.
     fn stats(&self, round: u64) {
         if let Ok(mut c) = self.connect() {
-            let _ = c.stats(Some(STATS_MS), |_, sample| {
-                self.current(round) && self.tx.send(Msg::Stats(sample)).is_ok()
+            let _ = c.stats(Some(STATS_MS), |at_ms, sample| {
+                self.current(round) && self.tx.send(Msg::Sampled { at_ms, sample }).is_ok()
             });
         }
     }

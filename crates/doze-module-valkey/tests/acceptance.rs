@@ -13,7 +13,6 @@
 use doze_module_proto::msg::calls::RunAction;
 use doze_module_proto::msg::console::{Row, TailArgs};
 use doze_module_proto::msg::instance::Address;
-use doze_module_proto::msg::run::WithToolchain;
 use doze_module_test::{Booted, Harness, Stops, acceptance};
 use doze_os::tree::Stopped;
 use doze_resp::{Client, Reply};
@@ -85,13 +84,7 @@ async fn the_published_example_needs_its_password_and_applies_its_settings() {
         assert_eq!(got, format!("{key} {want}"));
     }
     // The password is in a file only the user can read, and not on the command line `ps` shows.
-    let with = WithToolchain {
-        instance: b.instance.clone(),
-        toolchain: b.toolchain.clone(),
-    };
-    let args = b.module.plan(&with).await.unwrap().processes[0]
-        .args
-        .clone();
+    let args = b.plan.processes[0].args.clone();
     assert!(
         !args.iter().any(|a| a == "--requirepass" || a == "cache"),
         "{args:?}"
@@ -102,8 +95,6 @@ async fn the_published_example_needs_its_password_and_applies_its_settings() {
         std::fs::metadata(&auth).unwrap().permissions().mode() & 0o777,
         0o600
     );
-    // A plain stop: the `plan` call above prepared the backend again, which clears its socket path, so the stop
-    // command cannot reach this server and SIGTERM asks instead (still saving). The other tests check the command.
     graceful(&b.stop(Duration::from_secs(10)).await);
 }
 

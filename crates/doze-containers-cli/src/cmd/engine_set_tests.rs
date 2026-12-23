@@ -194,3 +194,32 @@ fn the_state_remembers_one_step_back_and_each_front_door() {
         Path::new("/usr/local/libexec/doze-containers")
     );
 }
+
+/// The JSON's `decided` is read by scripts: its words are pinned here, apart from the types' names.
+#[test]
+fn the_decision_has_its_own_words_in_the_json() {
+    let said: Vec<&str> = [
+        Adopt::Fresh,
+        Adopt::Newer,
+        Adopt::Already,
+        Adopt::Keep(Why::NewerThere),
+        Adopt::Keep(Why::SameVersion),
+        Adopt::Keep(Why::DirtyOverClean),
+        Adopt::Keep(Why::Unknown),
+    ]
+    .into_iter()
+    .map(Adopt::word)
+    .collect();
+    assert_eq!(
+        said,
+        [
+            "Fresh",
+            "Newer",
+            "Already",
+            "Keep(NewerThere)",
+            "Keep(SameVersion)",
+            "Keep(DirtyOverClean)",
+            "Keep(Unknown)"
+        ]
+    );
+}

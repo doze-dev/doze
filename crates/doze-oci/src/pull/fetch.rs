@@ -34,14 +34,18 @@ pub trait TapSink: Send {
     fn complete(self: Box<Self>);
 }
 
-/// A reader that hands what it reads to a tap as well.
+/// A reader that hands what it reads to a tap as well, and reads no more once its pull is halted.
 struct Tee<'s, R> {
     inner: R,
     sink: Option<&'s mut dyn TapSink>,
+    halted: &'s dyn Fn() -> bool,
 }
 
 impl<R: std::io::Read> std::io::Read for Tee<'_, R> {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if (self.halted)() {
+            return Err(std::io::Error::other(crate::error::Stopped));
+        }
         let n = self.inner.read(buf)?;
         if let (Some(sink), Some(read)) = (self.sink.as_mut(), buf.get(..n)) {
             sink.write(read);
@@ -82,7 +86,7 @@ impl<T: Transport, F: Fs> Puller<'_, T, F> {
         let mut attempt = 1;
         loop {
             match self.fetch_layer_once(reference, layer, known) {
-                Err(e) if attempt < BLOB_ATTEMPTS && on_the_wire(&e) => {
+                Err(e) if attempt < BLOB_ATTEMPTS && on_the_wire(&e) && !self.halted() => {
                     std::thread::sleep(std::time::Duration::from_secs(attempt));
                     attempt += 1;
                 }
@@ -103,13 +107,15 @@ impl<T: Transport, F: Fs> Puller<'_, T, F> {
         let body = Tee {
             inner: response.body,
             sink: sink.as_deref_mut().map(|s| s as &mut dyn TapSink),
+            halted: &|| self.halted(),
         };
         let (_, len) = self
             .store
             .put_from(body, Some(&layer.digest), Some(layer.size))?;
         if len != layer.size {
-            // the right bytes for the digest but not the size the manifest gave: the manifest is wrong
-            self.store.remove(&layer.digest)?;
+            // The right bytes for the digest but not the size the manifest gave: the manifest is wrong. The blob
+            // stays: it is what its digest says, and it may have been here before this pull, as part of another
+            // image. Nothing names it for this one, so the store's collector takes it if nothing else does.
             return Err(Error::Unsupported(format!(
                 "layer {} is {len} bytes; its manifest says {}",
                 layer.digest, layer.size

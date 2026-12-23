@@ -44,6 +44,7 @@ fn main() {
         "grandchild" => rt.block_on(grandchild(&arg(1))),
         "ignore" => rt.block_on(ignore()),
         "slowchild" => rt.block_on(slowchild(&arg(1))),
+        "saveonstop" => rt.block_on(save_on_stop(&arg(1))),
         "crashchild" => {
             if let Err(e) = start_ignoring_child(&arg(1), true) {
                 fail(&e.to_string());
@@ -215,6 +216,17 @@ async fn grandchild(file: &str) -> std::io::Result<()> {
     }
     start_ignoring_child(file, false)?;
     listen_with(Duration::ZERO, stop).await
+}
+
+/// `saveonstop <file>`: a data store in small. Asked to stop, it takes a moment and then writes `file`; killed, it
+/// writes nothing.
+async fn save_on_stop(file: &str) -> std::io::Result<()> {
+    let stop = doze_os::signal::stop_requested();
+    println!("saves when asked to stop");
+    stop.await?;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    std::fs::write(file, "saved\n")?;
+    std::process::exit(0);
 }
 
 async fn slowchild(file: &str) -> std::io::Result<()> {

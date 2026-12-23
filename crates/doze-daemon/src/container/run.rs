@@ -75,19 +75,18 @@ fn parse(args: &[String]) -> Result<Args, String> {
 }
 
 /// Runs it; the exit code.
-#[allow(clippy::print_stderr)] // WHY: its stderr is the container's log in the stack
 pub fn main(args: &[String]) -> u8 {
     let a = match parse(args) {
         Ok(a) => a,
         Err(e) => {
-            eprintln!("doze __container: {e}");
+            crate::say::line(format_args!("doze __container: {e}"));
             return 2;
         }
     };
     match run(a) {
         Ok(code) => code,
         Err(e) => {
-            eprintln!("doze: container: {e}");
+            crate::say::line(format_args!("doze: container: {e}"));
             1
         }
     }

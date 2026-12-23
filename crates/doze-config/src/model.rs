@@ -381,6 +381,13 @@ pub struct Config {
 }
 
 impl Config {
+    /// Where the project keeps what doze applied and which tasks ran: `.doze/state.json` in the config's folder
+    /// ([`Config::dir`]), the same file whether the config was named as a file, as its folder (`-c <folder>`) or
+    /// found from inside it. The daemon writes it and `doze task` reads it.
+    pub fn state_file(&self) -> std::path::PathBuf {
+        doze_engine::applied::state_file_in(std::path::Path::new(&self.dir))
+    }
+
     pub fn instance(&self, name: &str) -> Option<&Instance> {
         self.instances.iter().find(|i| i.name == name)
     }

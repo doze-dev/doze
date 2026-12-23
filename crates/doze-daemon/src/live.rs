@@ -210,7 +210,7 @@ pub(crate) async fn add(d: &Daemon, block: &str) -> Response {
         Err(err) => return failed(err, ""),
     };
     let name = p.inst.name.clone();
-    let _held = match d.claim(&name) {
+    let _held = match d.claim(&name, "added") {
         Ok(c) => c,
         Err(err) => return failed(err, ""),
     };
@@ -285,10 +285,9 @@ async fn settle(
 }
 
 /// Takes back an add that could not finish; a remove the engine refuses is said in the daemon's log.
-#[allow(clippy::print_stderr)] // the daemon's stderr is its log file
 async fn undo(d: &Daemon, name: &str) {
     if let Err(err) = d.engine().remove(name).await {
-        eprintln!("doze daemon: taking back the add of {name:?}: {err}");
+        crate::say::say(format_args!("taking back the add of {name:?}: {err}"));
     }
     forget(d, name);
 }
@@ -310,7 +309,7 @@ pub(crate) async fn remove(d: &Daemon, name: &str, wipe: bool) -> Response {
     if e.get(name).is_none() {
         return failed(format!("no instance named {name:?}"), fault::NOT_FOUND);
     }
-    let _held = match d.claim(name) {
+    let _held = match d.claim(name, "removed") {
         Ok(c) => c,
         Err(err) => return failed(err, ""),
     };

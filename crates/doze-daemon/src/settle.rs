@@ -44,8 +44,7 @@ fn look(reg: &Registry, pid: i64) -> bool {
         .filter(|(h, e)| e.pid == pid && !e.ip.is_empty() && doze_names::in_zone(h))
         .map(|(h, _)| h)
         .collect();
-    #[allow(clippy::print_stderr)] // the daemon's stderr is its log file
-    let log = |l: String| eprintln!("doze daemon: {l}");
+    let log = |l: String| crate::say::say(format_args!("{l}"));
     // The network daemon down while its job is installed (stopped, or exited): ask the helper to start it, cheaply
     // (its rate limit holds the asks down), before looking at the names it serves.
     let netd_down = Path::new(doze_names::fixd::NETD_PLIST).exists()

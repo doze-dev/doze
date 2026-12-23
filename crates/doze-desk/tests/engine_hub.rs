@@ -280,3 +280,54 @@ fn the_list_and_a_page_agree_on_the_front_door_whenever_it_moves() {
         }
     });
 }
+
+/// A sample of the meters is said as the meters moving, never as a change of the engine's state: a window glanced at
+/// takes a change of state in at once and the meters on its grid, and an awake VM samples every two seconds.
+#[test]
+fn a_sample_is_told_as_meters_not_as_a_change_of_state() {
+    use doze_desk::Parts;
+    let run = run_dir("meters");
+    let engine = FakeEngine::start(&run, &script(&day())).unwrap();
+    let h = hub(&engine, &run);
+    until("connected", || h.engine().reach == Reach::Connected);
+    h.set_visible(true);
+    until("the meters", || engine.open("stats") == 1);
+    // What was said while connecting is not the sample's. A batch the reader was too slow for is kept and sent with
+    // the next, so read until nothing more comes.
+    let mut quiet = 0;
+    while quiet < 5 {
+        std::thread::sleep(Duration::from_millis(100));
+        quiet = if h.updates().try_recv().is_ok() {
+            0
+        } else {
+            quiet + 1
+        };
+    }
+    let id = day().containers[0].id.clone();
+    let mut said = Parts::NONE;
+    for n in 1..=5u64 {
+        let sample = json!({"event": {"event": "stats", "seq": n, "at_ms": NOW + n * 2_000, "containers": [
+            {"id": id, "memory_bytes": (60 + n) << 20, "cpu_usec": n * 1_000, "pids": 3}]}});
+        assert_eq!(engine.push("stats", &sample), 1);
+    }
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_secs(10) && !said.contains(Parts::ENGINE_METERS) {
+        if let Ok(b) = h.updates().try_recv() {
+            said |= b.hub;
+        } else {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+    assert!(
+        said.contains(Parts::ENGINE_METERS),
+        "the samples were not told: {said:?}"
+    );
+    assert!(
+        !said.contains(Parts::ENGINE),
+        "five samples were told as a change of state: {said:?}"
+    );
+    assert!(!h.engine().meters.is_empty(), "the samples were folded");
+    drop(h);
+    drop(engine);
+    let _ = std::fs::remove_dir_all(&run);
+}

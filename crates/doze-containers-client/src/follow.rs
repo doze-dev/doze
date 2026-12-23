@@ -8,7 +8,9 @@
 //! if the engine still holds it, the replay begins with it, or with `next` when that one is not told to this client,
 //! and everything after it is held too. A first event numbered past `next` means the engine may have let events go
 //! that the client never saw: the engine is too far on, and a fresh read is the only truth. That costs at most one
-//! read more than needed (an event the engine does not tell); it never misses one.
+//! read more than needed (an event the engine does not tell); it never misses one. A first event numbered before the
+//! one asked from cannot come from that replay: the engine's numbering began again (it lost its record of the last
+//! number), so what the client folded is from another count, and it reads whole again too.
 
 /// What a resumed stream's event is, against where the client left.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,6 +49,7 @@ impl Resume {
             return Told::Fold;
         }
         match seq.cmp(&self.next) {
+            std::cmp::Ordering::Less if seq < self.since() => Told::Gap,
             std::cmp::Ordering::Less => Told::Seen,
             std::cmp::Ordering::Equal => Told::Fold,
             std::cmp::Ordering::Greater => Told::Gap,
@@ -105,7 +108,9 @@ mod tests {
         assert_eq!(Resume::new(8).since(), 7);
         assert_eq!(Resume::new(0).since(), 0);
         let rows = [
-            (6, Told::Seen),
+            // Before the one asked from: the engine's numbers began again.
+            (1, Told::Gap),
+            (6, Told::Gap),
             (7, Told::Seen),
             (8, Told::Fold),
             (9, Told::Gap),

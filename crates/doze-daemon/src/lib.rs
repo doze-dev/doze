@@ -33,6 +33,7 @@ pub mod names;
 pub mod notices;
 mod outbox;
 pub mod planners;
+mod say;
 mod session;
 mod settle;
 pub mod spec_tree;
@@ -56,6 +57,86 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock};
 use std::time::Duration;
 
 /// Where a stack's daemon listens (Go's `ControlSocketPath`): `<data_dir>/run/doze.admin.sock`.
+/// Stops the engines and apps that a daemon which was killed left running for the stack whose data folder is
+/// `data_dir`, each asked to stop and given its grace before any kill; `None` when there were none, else what was done
+/// in one sentence. For `doze down` with no daemon. A running daemon's own processes match their records too, so
+/// the sweep runs only while this holds the lock a daemon holds for its whole life (`doze.daemon.lock`): with a
+/// daemon running or starting it sweeps nothing. It blocks while they stop, and tells `say` what it waits for.
+///
+/// # Errors
+/// A daemon holds the lock, or the lock could not be taken: nothing was swept.
+pub fn stop_leftovers(
+    data_dir: &Path,
+    say: &mut dyn FnMut(String),
+) -> Result<Option<String>, String> {
+    let run = ctl::RunDir::of(data_dir);
+    let held = entry::daemon_lock(&run)?;
+    // Not a daemon: whoever looks at the lock meanwhile must not take the pid file's process for its holder.
+    entry::write_holder(&held, "down").map_err(|e| format!("writing the daemon lock: {e}"))?;
+    let swept = doze_engine::leftovers::sweep(run.path(), say);
+    Ok((!swept.is_empty()).then(|| entry::leftovers_said(&swept)))
+}
+
+/// Who holds the daemon lock of the stack whose data folder is `data_dir` (`doze.daemon.lock`, held from a
+/// daemon's first moments to its last).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LockHolder {
+    /// Nobody: no daemon runs or is starting, whatever a pid file says.
+    Nobody,
+    /// The daemon with this pid, as it wrote in the lock when it took it, with the mark of that very process
+    /// (`doze_os::identity::mark`; `None` where it could not read its own). A pid alone proves little: the lock
+    /// file outlives a daemon that was killed, and the number goes to another process. The mark does not.
+    Named { pid: u32, mark: Option<String> },
+    /// Somebody who did not say (a daemon of an older doze, or one in its first moment), or, on Windows, anybody: a
+    /// file locked there cannot be read by another process, so what its holder wrote is not to be had.
+    Unnamed,
+    /// The lock could not be looked at, or its holder is not a daemon (a `doze down` stopping what one left).
+    Unknown,
+}
+
+/// Who holds the daemon lock now. The look takes the lock shared, which only a holder (who has it exclusively)
+/// refuses: two looks at once never see each other as a holder, and what the file says is read only when somebody
+/// really holds it.
+#[must_use]
+pub fn lock_holder(data_dir: &Path) -> LockHolder {
+    let file = ctl::RunDir::of(data_dir).path().join("doze.daemon.lock");
+    let lock = match std::fs::OpenOptions::new().read(true).open(&file) {
+        Ok(lock) => lock,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return LockHolder::Nobody,
+        Err(_) => return LockHolder::Unknown,
+    };
+    match lock.try_lock_shared() {
+        Ok(()) => LockHolder::Nobody,
+        Err(std::fs::TryLockError::Error(_)) => LockHolder::Unknown,
+        Err(std::fs::TryLockError::WouldBlock) => match std::fs::read_to_string(&file) {
+            Ok(said) => holder_said(&said),
+            Err(_) if cfg!(windows) => LockHolder::Unnamed,
+            Err(_) => LockHolder::Unknown,
+        },
+    }
+}
+
+/// What a holder wrote of itself in the lock: `<pid> <mark>`, `<pid>`, or nothing.
+fn holder_said(said: &str) -> LockHolder {
+    let mut words = said.split_whitespace();
+    let Some(first) = words.next() else {
+        return LockHolder::Unnamed;
+    };
+    match first.parse::<u32>() {
+        Ok(pid) if pid != 0 => LockHolder::Named {
+            pid,
+            mark: words.next().map(str::to_owned),
+        },
+        _ => LockHolder::Unknown,
+    }
+}
+
+/// The pids [`stop_leftovers`] would ask to stop now. It signals nothing.
+#[must_use]
+pub fn leftovers_now(data_dir: &Path) -> Vec<u32> {
+    doze_engine::leftovers::would_stop(ctl::RunDir::of(data_dir).path())
+}
+
 pub fn socket_path(data_dir: &Path) -> PathBuf {
     data_dir.join("run").join("doze.admin.sock")
 }
@@ -149,7 +230,7 @@ pub(crate) struct Inner {
     /// What adds an instance at run time (`None`: this daemon cannot).
     pub(crate) live: Option<live::Live>,
     /// Instances an add, remove or migrate is changing now: one at a time per name.
-    pub(crate) busy: Mutex<std::collections::BTreeSet<String>>,
+    pub(crate) busy: Mutex<BTreeMap<String, &'static str>>,
     /// The stack's container blocks, whose sleep and off are checked in the engine afterwards.
     pub(crate) containers: Vec<Arc<container::ContainerPlanner>>,
     /// Who holds the port each failed start could not have, beside the words it wrote (`held`): views' `held_by`.
@@ -426,27 +507,31 @@ impl Daemon {
 }
 
 /// An add, remove or migrate holding one instance name; dropping it lets the next one in.
-pub(crate) struct Claim<'a> {
-    d: &'a Daemon,
+pub(crate) struct Claim {
+    d: Daemon,
     name: String,
 }
 
 impl Daemon {
-    /// Holds `name` for an add, remove or migrate; `Err` says another one is changing it.
-    pub(crate) fn claim(&self, name: &str) -> Result<Claim<'_>, String> {
-        if !lock(&self.inner.busy).insert(name.to_owned()) {
+    /// Holds `name` for an add, remove, reset or migrate; `doing` is what holds it, as the refusal of the next one
+    /// says it ("migrated"). `Err` says what is changing it now.
+    pub(crate) fn claim(&self, name: &str, doing: &'static str) -> Result<Claim, String> {
+        let mut busy = lock(&self.inner.busy);
+        if let Some(now) = busy.get(name) {
             return Err(format!(
-                "instance {name:?} is being added, removed or migrated; try again when that ends"
+                "instance {name:?} is being {now} right now, so it cannot be {doing}; try again when that ends"
             ));
         }
+        busy.insert(name.to_owned(), doing);
+        drop(busy);
         Ok(Claim {
-            d: self,
+            d: self.clone(),
             name: name.to_owned(),
         })
     }
 }
 
-impl Drop for Claim<'_> {
+impl Drop for Claim {
     fn drop(&mut self) {
         lock(&self.d.inner.busy).remove(&self.name);
     }

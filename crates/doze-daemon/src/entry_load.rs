@@ -47,9 +47,8 @@ pub(super) fn adopt_legacy(cfg: &doze_config::Config) {
         ..Default::default()
     };
     if let (Some(found), _) = doze_projects::legacy::adopt_with(home, path, opts) {
-        #[allow(clippy::print_stderr)]
         {
-            eprintln!("doze daemon: {}", found.line());
+            crate::say::say(format_args!("{}", found.line()));
         }
     }
 }

@@ -296,9 +296,9 @@ fn config(found: Option<&project::Project>) -> Vec<Check> {
     };
     let mut out = vec![Check::new(
         "config",
-        State::NotChecked,
+        State::Ok,
         format!(
-            "{} found; what is in it is checked by doze lint, which needs the core",
+            "{} found (doze lint checks what is in it)",
             doze_doctor::shown(&p.config)
         ),
     )];
