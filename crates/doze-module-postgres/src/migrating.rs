@@ -7,6 +7,11 @@
 //! folder is whole again (restored, or the old data put back). While it is there the instance does not start, and
 //! the refusal names the one command that mends it: `doze migrate` again, which first puts the old data back
 //! ([`recover`]). Only when the data set aside is no longer where the note says does a person have to choose.
+//!
+//! A restore that ended well leaves a marker inside the new cluster ([`restored`]) before the note is removed: a
+//! note that then cannot be removed is told from a move that stopped half-way, and the restored cluster is never
+//! taken for a part restore and deleted. `doze reset` removes the note with the data (the daemon does: the note's
+//! name is the one it knows), so starting empty takes no file removed by hand.
 
 use doze_module::Result;
 use doze_module::proto::msg::error::{Error, ErrorKind};
@@ -57,6 +62,32 @@ fn flush_folder(path: &Path) -> std::io::Result<()> {
     }
 }
 
+/// The marker a finished restore leaves in the new cluster until its note is gone.
+const DONE: &str = "doze-migrated";
+
+/// Marks the cluster in `data` as wholly restored, on disk before this returns.
+pub(crate) fn restored(data: &Path) -> std::io::Result<()> {
+    let at = data.join(DONE);
+    let f = std::fs::File::create(&at)?;
+    f.sync_all()?;
+    drop(f);
+    flush_folder(&at)
+}
+
+/// Takes the marker away once the note is gone. One that stays does no harm: it counts only beside a note, on a
+/// cluster of another major than the note's.
+pub(crate) fn unmark(data: &Path) {
+    let _ = std::fs::remove_file(data.join(DONE));
+}
+
+/// The major of the cluster in `dir`, if it holds one.
+fn major(dir: &Path) -> Option<String> {
+    std::fs::read_to_string(dir.join("PG_VERSION"))
+        .ok()
+        .map(|v| v.trim().to_owned())
+        .filter(|v| !v.is_empty())
+}
+
 /// What a note says. A note with nothing usable in it (one an interrupted write left) says none of it.
 struct Noted {
     kept: Option<PathBuf>,
@@ -99,6 +130,9 @@ enum Left {
     Aside,
     /// The old data never moved: it is still the data folder, on its old major.
     NotMoved,
+    /// The move finished: the data folder is the restored cluster, on another major than the note's and marked
+    /// done. Only the note was left.
+    Restored,
     /// The data set aside is not where the note says, and the data folder is not the old data.
     Lost,
 }
@@ -113,6 +147,10 @@ fn left(n: &Noted, data: &Path) -> Left {
             Left::Lost
         };
     };
+    let moved_on = major(data).is_some_and(|on| !n.from.is_empty() && on != n.from);
+    if moved_on && data.join(DONE).is_file() {
+        return Left::Restored;
+    }
     if matches!(kept.try_exists(), Ok(true)) {
         return Left::Aside;
     }
@@ -123,21 +161,17 @@ fn left(n: &Noted, data: &Path) -> Left {
     if gone(data) {
         return Left::Nothing;
     }
-    let on = std::fs::read_to_string(data.join("PG_VERSION")).unwrap_or_default();
-    if !n.from.is_empty() && on.trim() == n.from {
+    if !n.from.is_empty() && major(data).as_deref() == Some(n.from.as_str()) {
         Left::NotMoved
     } else {
         Left::Lost
     }
 }
 
-/// How to start empty, whatever else is so: the last way out of every refusal here. Nothing but the note and what
-/// is in the data folder goes; the data set aside and the dump stay until a person deletes them.
-fn start_empty(name: &str, data: &Path) -> String {
-    format!(
-        "To start {name} empty instead: `doze reset {name}`, then `rm '{}'`, and start it",
-        note(data).display()
-    )
+/// How to start empty, whatever else is so: the last way out of every refusal here. A reset removes what is in the
+/// data folder and this note; the data set aside and the dump stay until a person deletes them.
+fn start_empty(name: &str) -> String {
+    format!("To start {name} empty instead: `doze reset {name}`, then start it")
 }
 
 fn unavailable(name: &str, what: &str, why: &dyn std::fmt::Display) -> Error {
@@ -148,6 +182,10 @@ fn unavailable(name: &str, what: &str, why: &dyn std::fmt::Display) -> Error {
 /// what is safe. A path the note does not hold is described, never printed as a blank.
 fn lost(name: &str, n: &Noted, data: &Path) -> Error {
     let beside = data.parent().unwrap_or(Path::new(".")).display();
+    let folder = data
+        .file_name()
+        .map(|f| f.to_string_lossy().into_owned())
+        .unwrap_or_else(|| name.to_owned());
     let (kept, back) = match &n.kept {
         Some(kept) => (
             format!(
@@ -162,15 +200,17 @@ fn lost(name: &str, n: &Noted, data: &Path) -> Error {
         None => (
             "the note of it does not say where the data from before it went".to_owned(),
             format!(
-                "Look in {beside} for a folder named {name}.pg<major>-<number>: if it is there, move it to {} and \
-                 start {name}",
+                "Look in {beside} for a folder named {folder}.pg<major>-<number>, which is where a move sets the \
+                 old data aside. If it is there, first move what is at {0} now out of its way (`mv '{0}' \
+                 '{0}.partial'`), then move that folder to be {0} itself (`mv '{beside}/{folder}.pg<major>-<number>' \
+                 '{0}'`), and start {name}",
                 data.display()
             ),
         ),
     };
     let dump = match &n.dumped {
         Some(dumped) => format!("its dump is at {dumped} (`psql -f` loads it)"),
-        None => format!("its dump, if one was made, is {beside}/{name}-pg<major>-dump.sql"),
+        None => format!("its dump, if one was made, is {beside}/{folder}-pg<major>-dump.sql"),
     };
     Error::new(
         ErrorKind::Invalid,
@@ -178,7 +218,7 @@ fn lost(name: &str, n: &Noted, data: &Path) -> Error {
             "{name}: a move of its data to another Postgres major did not finish, and {kept}. doze deletes \
              nothing here until you choose; what is at {} now may be only part restored, and {dump}. {back}. {}",
             data.display(),
-            start_empty(name, data)
+            start_empty(name)
         ),
     )
 }
@@ -194,9 +234,12 @@ pub(crate) fn recover(name: &str, data: &Path) -> Result<Option<String>> {
         Left::Lost => return Err(lost(name, &n, data)),
         Left::Nothing => None,
         Left::NotMoved => Some("an earlier move stopped before it changed anything".to_owned()),
+        Left::Restored => {
+            Some("an earlier move had finished; only its note was left, and is gone now".to_owned())
+        }
         Left::Aside => {
             let kept = n.kept.as_deref().unwrap_or(data);
-            put_back(kept, data)
+            put_back(kept, data, &n.from)
                 .map_err(|why| unavailable(name, "putting the old data back", &why))?;
             Some(format!(
                 "an earlier move did not finish: put the data from before it back from {}",
@@ -205,6 +248,7 @@ pub(crate) fn recover(name: &str, data: &Path) -> Result<Option<String>> {
         }
     };
     finish(data).map_err(|e| unavailable(name, "removing the note of the move", &e))?;
+    unmark(data);
     Ok(said)
 }
 
@@ -226,6 +270,13 @@ pub(crate) fn refuse_unfinished(name: &str, data: &Path) -> Result<()> {
             finish(data).map_err(|e| unavailable(name, "removing the note of the move", &e))
         }
         Left::Lost => Err(lost(name, &n, data)),
+        // The move finished and only its note could not be removed then: it goes now, and the instance starts
+        // on the restored cluster.
+        Left::Restored => {
+            finish(data).map_err(|e| unavailable(name, "removing the note of the move", &e))?;
+            unmark(data);
+            Ok(())
+        }
         // A note that says nothing beside a whole cluster: the move stopped before anything moved. It goes, and
         // the instance starts on its data.
         Left::NotMoved if n.kept.is_none() => {
@@ -249,7 +300,7 @@ pub(crate) fn refuse_unfinished(name: &str, data: &Path) -> Result<()> {
                 n.kept.as_deref().unwrap_or(data).display(),
                 n.dumped.as_deref().unwrap_or_default(),
                 data.display(),
-                start_empty(name, data)
+                start_empty(name)
             ),
         )),
     }
@@ -261,11 +312,19 @@ fn gone(path: &Path) -> bool {
 }
 
 /// Puts the old data back where it was after a failed restore: what the restore left goes, the folder set aside
-/// returns. Says what failed, so the caller never claims a put-back that did not happen.
-pub(crate) fn put_back(kept: &Path, data: &Path) -> std::result::Result<(), String> {
-    // What the restore left is removed only when the old data is there to take its place.
+/// returns. Says what failed, so the caller never claims a put-back that did not happen. `from` is the major the
+/// old data is on.
+pub(crate) fn put_back(kept: &Path, data: &Path, from: &str) -> std::result::Result<(), String> {
+    // What the restore left is removed only when the old data is there to take its place, and is that data: a
+    // cluster on the major the move started from.
     if !matches!(kept.try_exists(), Ok(true)) {
         return Err(format!("nothing was found at {}", kept.display()));
+    }
+    if from.is_empty() || major(kept).as_deref() != Some(from) {
+        return Err(format!(
+            "{} does not hold a Postgres {from} cluster, so nothing was removed to make room for it",
+            kept.display()
+        ));
     }
     match std::fs::remove_dir_all(data) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
@@ -302,6 +361,7 @@ mod tests {
         let kept = root.join("db.pg16-1");
         std::fs::create_dir_all(&kept).unwrap_or_default();
         begin(&data, &kept, &root.join("db-pg16-dump.sql"), "16").unwrap_or_default();
+        assert!(!note(&data).with_extension("migrating.part").exists());
         let said = refuse_unfinished("db", &data)
             .err()
             .map(|e| e.message)
@@ -400,31 +460,84 @@ mod tests {
             said.contains("db.pg<major>-<number>") && said.contains("To start db empty"),
             "{said}"
         );
+        // The advice moves what is there out of the way first: a plain `mv` onto a folder would nest it.
+        let aside = format!("`mv '{0}' '{0}.partial'`", data.display());
+        assert!(said.contains(&aside), "{said}");
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    /// Every refusal names every way out, starting empty among them: after `doze reset` took the data folder, the
-    /// person wants an empty database and not the old data back.
+    /// Every refusal names every way out, starting empty among them, and none asks for a file to be removed by
+    /// hand: `doze reset` takes the note with the data.
     #[test]
     fn every_refusal_says_how_to_start_empty() {
         let root = folder("ways");
         let (data, kept) = (root.join("db"), root.join("db.pg16-1"));
         std::fs::create_dir_all(&kept).unwrap_or_default();
         begin(&data, &kept, &root.join("dump.sql"), "16").unwrap_or_default();
-        assert!(!note(&data).with_extension("migrating.part").exists());
         let aside = refuse_unfinished("db", &data)
             .err()
             .map(|e| e.message)
             .unwrap_or_default();
-        let rm = format!("`rm '{}'`", note(&data).display());
-        for way in ["`doze migrate db`", "`doze reset db`", rm.as_str()] {
+        for way in ["`doze migrate db`", "`doze reset db`, then start it"] {
             assert!(aside.contains(way), "{way}: {aside}");
         }
-        assert!(aside.contains("stays where it is"), "{aside}");
-        // Removing the note is all starting empty takes: the data set aside is untouched.
-        std::fs::remove_file(note(&data)).unwrap_or_default();
+        assert!(
+            aside.contains("stays where it is") && !aside.contains("`rm "),
+            "{aside}"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A move that finished, whose note could not be removed then: the restored cluster is on the new major and
+    /// marked done. The next start removes the note and starts; `doze migrate` again removes the note and leaves
+    /// the cluster alone, though the data set aside is still there. Without the marker the same folders are a part
+    /// restore, and the old data goes back.
+    #[test]
+    fn a_restored_cluster_is_never_taken_for_a_part_restore() {
+        let root = folder("restored");
+        let (data, kept) = (root.join("db"), root.join("db.pg16-1"));
+        let lay = || {
+            for (dir, on) in [(&kept, "16\n"), (&data, "17\n")] {
+                std::fs::create_dir_all(dir).unwrap_or_default();
+                std::fs::write(dir.join("PG_VERSION"), on).unwrap_or_default();
+            }
+            begin(&data, &kept, &root.join("dump.sql"), "16").unwrap_or_default();
+        };
+        lay();
+        restored(&data).unwrap_or_default();
         assert!(refuse_unfinished("db", &data).is_ok());
-        assert!(kept.is_dir());
+        assert!(!note(&data).exists() && !data.join(DONE).exists());
+        assert_eq!(major(&data).as_deref(), Some("17"));
+        lay();
+        restored(&data).unwrap_or_default();
+        let said = recover("db", &data).ok().flatten().unwrap_or_default();
+        assert!(said.contains("had finished"), "{said}");
+        assert_eq!(major(&data).as_deref(), Some("17"), "the restored cluster");
+        assert!(kept.is_dir() && !note(&data).exists());
+        // No marker: a part restore, and the old data goes back over it.
+        lay();
+        assert!(refuse_unfinished("db", &data).is_err());
+        assert!(recover("db", &data).is_ok());
+        assert_eq!(major(&data).as_deref(), Some("16"));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// The folder set aside must hold the old cluster before anything is removed to make room for it.
+    #[test]
+    fn nothing_is_removed_for_a_folder_that_is_not_the_old_data() {
+        let root = folder("notold");
+        let (data, kept) = (root.join("db"), root.join("db.pg16-1"));
+        std::fs::create_dir_all(&kept).unwrap_or_default();
+        std::fs::create_dir_all(data.join("base")).unwrap_or_default();
+        for wrong in [None, Some("17\n")] {
+            if let Some(on) = wrong {
+                std::fs::write(kept.join("PG_VERSION"), on).unwrap_or_default();
+            }
+            let why = put_back(&kept, &data, "16").err().unwrap_or_default();
+            assert!(why.contains("does not hold a Postgres 16 cluster"), "{why}");
+            assert!(data.join("base").is_dir() && kept.is_dir());
+        }
+        assert!(put_back(&kept, &data, "").is_err());
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -442,7 +555,7 @@ mod tests {
             refuse_unfinished("db", &data).err(),
         ] {
             let said = said.map(|e| e.message).unwrap_or_default();
-            assert!(said.contains("`rm '") && !said.contains('?'), "{said}");
+            assert!(!said.contains("`rm ") && !said.contains('?'), "{said}");
             assert!(
                 said.contains("`doze migrate db`") && said.contains("`doze reset db`"),
                 "{said}"
@@ -459,7 +572,7 @@ mod tests {
         std::fs::create_dir_all(&kept).unwrap_or_default();
         std::fs::write(kept.join("PG_VERSION"), "16\n").unwrap_or_default();
         std::fs::create_dir_all(data.join("base")).unwrap_or_default();
-        assert_eq!(put_back(&kept, &data), Ok(()));
+        assert_eq!(put_back(&kept, &data, "16"), Ok(()));
         assert_eq!(
             std::fs::read_to_string(data.join("PG_VERSION"))
                 .ok()
@@ -467,7 +580,7 @@ mod tests {
             Some("16\n")
         );
         // Nothing set aside to put back: said, not passed over.
-        let why = put_back(&kept, &data).err().unwrap_or_default();
+        let why = put_back(&kept, &data, "16").err().unwrap_or_default();
         assert!(why.starts_with("nothing was found at "), "{why}");
         assert!(data.join("PG_VERSION").is_file(), "what is there stays");
         let _ = std::fs::remove_dir_all(&root);

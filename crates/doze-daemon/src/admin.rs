@@ -142,7 +142,16 @@ pub(crate) async fn reset(d: &Daemon, name: &str) -> Response {
     }
 }
 
-/// Removes `name`'s data and run folders and forgets a task's last run. It blocks.
+/// The note a module leaves beside an instance's data folder while a `migrate` of it is under way
+/// (`<data folder>.migrating`, a plain file). It refuses every start until the move is mended. A reset starts over,
+/// so the note goes with the data: nobody is left to remove a file by hand before an empty instance starts.
+fn migrating_note(data: &std::path::Path) -> Option<std::path::PathBuf> {
+    let name = data.file_name()?.to_string_lossy().into_owned();
+    Some(data.with_file_name(format!("{name}.migrating")))
+}
+
+/// Removes `name`'s data and run folders, then the note of an unfinished migrate, and forgets a task's last run.
+/// It blocks.
 fn wipe(d: &Daemon, name: &str) -> Response {
     let e = d.engine();
     let stack = e.stack();
@@ -154,6 +163,20 @@ fn wipe(d: &Daemon, name: &str) -> Response {
             Ok(()) => {}
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
             Err(err) => return failed(format!("removing {what} for {name:?}: {err}"), ""),
+        }
+    }
+    // After the data: a reset cut short between the two leaves the note to refuse a start, never a start on what
+    // is left of the data.
+    if let Some(note) = migrating_note(&stack.cluster_dir(name)).filter(|n| n.is_file()) {
+        match std::fs::remove_file(&note) {
+            Ok(()) => {}
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+            Err(err) => {
+                return failed(
+                    format!("removing {} for {name:?}: {err}", note.display()),
+                    "",
+                );
+            }
         }
     }
     if e.is_task(name) {

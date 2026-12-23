@@ -225,25 +225,33 @@ async fn move_data(
         return Err(aside("setting the old data aside", &e));
     }
     let restored = restore(new, data, work, dumped).await;
-    settle(restored, data, &kept)
+    settle(restored, data, &kept, from)
 }
 
-/// The end of a move: restored, the note goes; failed, the old data is put back and the note goes only if it was.
-/// The error says which of the two happened.
+/// The end of a move: restored, the cluster is marked done and the note goes; failed, the old data (on major
+/// `from`) is put back and the note goes only if it was. The error says which happened.
 fn settle(
     restored: Result<(String, usize)>,
     data: &Path,
     kept: &Path,
+    from: &str,
 ) -> Result<(PathBuf, usize, String)> {
     let e = match restored {
         Ok((said, errors)) => {
-            // A note that cannot be removed refuses the next start, and says where everything is.
-            let _ = migrating::finish(data);
-            return Ok((kept.to_owned(), errors, said));
+            // Marked first: should the note then not go, the cluster is known for whole and never put aside for
+            // the old data again.
+            let marked = migrating::restored(data);
+            return match migrating::finish(data) {
+                Ok(()) => {
+                    migrating::unmark(data);
+                    Ok((kept.to_owned(), errors, said))
+                }
+                Err(why) => Err(note_stayed(data, kept, &why, marked.err())),
+            };
         }
         Err(e) => e,
     };
-    let after = match migrating::put_back(kept, data).and_then(|()| {
+    let after = match migrating::put_back(kept, data, from).and_then(|()| {
         migrating::finish(data).map_err(|e| format!("removing the note of the move: {e}"))
     }) {
         Ok(()) => "the old data is back where it was".to_owned(),
@@ -256,6 +264,33 @@ fn settle(
         e.kind.unwrap_or(ErrorKind::Unavailable),
         format!("{}; {after}", e.message),
     ))
+}
+
+/// The data is restored and the note of the move could not be removed: said, with what happens next.
+fn note_stayed(
+    data: &Path,
+    kept: &Path,
+    why: &std::io::Error,
+    unmarked: Option<std::io::Error>,
+) -> Error {
+    let note = migrating::note(data);
+    let next = match unmarked {
+        None => "The next start removes it and starts on the restored data; nothing more is needed if it can"
+            .to_owned(),
+        Some(m) => format!(
+            "The restored data could not be marked as whole either ({m}), so until then the instance will not \
+             start, and `doze migrate` would put the old data back from {} and move it again",
+            kept.display()
+        ),
+    };
+    Error::new(
+        ErrorKind::Unavailable,
+        format!(
+            "the data is restored on the new major, but the note of the move at {} could not be removed ({why}). \
+             {next}",
+            note.display()
+        ),
+    )
 }
 
 #[cfg(test)]
@@ -273,9 +308,10 @@ mod tests {
         let failed = || Err(Error::new(ErrorKind::Unavailable, "restoring failed: boom"));
         // The old data is aside and the restore left a part cluster: it goes back, and the note with it.
         let _ = std::fs::create_dir_all(kept.join("base"));
+        let _ = std::fs::write(kept.join("PG_VERSION"), "16\n");
         let _ = std::fs::create_dir_all(data.join("base"));
         let _ = migrating::begin(&data, &kept, &root.join("dump.sql"), "16");
-        let said = settle(failed(), &data, &kept)
+        let said = settle(failed(), &data, &kept, "16")
             .err()
             .map(|e| e.message)
             .unwrap_or_default();
@@ -287,12 +323,38 @@ mod tests {
         assert!(migrating::refuse_unfinished("db", &data).is_ok());
         // Nothing aside to put back (it was moved away meanwhile): said, and the note stays to refuse a start.
         let _ = migrating::begin(&data, &kept, &root.join("dump.sql"), "16");
-        let said = settle(failed(), &data, &kept)
+        let said = settle(failed(), &data, &kept, "16")
             .err()
             .map(|e| e.message)
             .unwrap_or_default();
         assert!(said.contains("could not be put back"), "{said}");
         assert!(migrating::refuse_unfinished("db", &data).is_err());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A restore that ended well whose note cannot be removed is an error the person sees, not a silent success;
+    /// and the cluster is marked, so the next start clears the note and starts on it.
+    #[cfg(unix)]
+    #[test]
+    fn a_note_that_stays_after_a_good_restore_is_said() {
+        use super::{migrating, settle};
+        let root = std::env::temp_dir().join(format!("dz-pg-stayed-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let (data, kept) = (root.join("db"), root.join("db.pg16-1"));
+        let _ = std::fs::create_dir_all(&kept);
+        let _ = std::fs::create_dir_all(&data);
+        let _ = std::fs::write(data.join("PG_VERSION"), "17\n");
+        // A folder where the note is: removing it as a file fails.
+        let _ = std::fs::create_dir_all(migrating::note(&data).join("x"));
+        let said = settle(Ok((String::new(), 0)), &data, &kept, "16")
+            .err()
+            .map(|e| e.message)
+            .unwrap_or_default();
+        assert!(
+            said.contains("is restored") && said.contains("could not be removed"),
+            "{said}"
+        );
+        assert!(data.join("doze-migrated").is_file());
         let _ = std::fs::remove_dir_all(&root);
     }
 

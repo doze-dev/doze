@@ -165,3 +165,26 @@ async fn a_reset_during_a_migrate_says_a_migrate_is_under_way() {
     assert!(!e.get("db").is_some_and(|i| i.off));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A reset takes the note of an unfinished migrate with the data, so the instance starts empty with no file removed
+/// by hand. What the migrate set aside (a folder beside the data) is not the daemon's to delete, and stays.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_reset_takes_the_note_of_an_unfinished_migrate() {
+    let (d, e, dir) = stack("resetnote");
+    let data = e.stack().cluster_dir("db");
+    let (note, aside) = (
+        data.with_file_name("db.migrating"),
+        data.with_file_name("db.pg16-1"),
+    );
+    std::fs::create_dir_all(data.join("base")).unwrap();
+    std::fs::create_dir_all(&aside).unwrap();
+    std::fs::write(&note, "x\n").unwrap();
+    // Another instance's data, whose name only begins the same: untouched.
+    let other = data.with_file_name("db.migrating.d");
+    std::fs::create_dir_all(&other).unwrap();
+    let r = reset(&d, "db").await;
+    assert!(r.ok, "{}", r.error);
+    assert!(!data.exists() && !note.exists());
+    assert!(aside.is_dir() && other.is_dir());
+    let _ = std::fs::remove_dir_all(&dir);
+}
