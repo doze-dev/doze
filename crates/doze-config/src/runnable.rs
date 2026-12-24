@@ -386,11 +386,7 @@ impl<'a> Loader<'a, '_> {
             dir_set: !raw.str("dir").is_empty(),
             console: raw.formed("console"),
             env_file,
-            download: if raw.stands_in("download") {
-                BTreeMap::new()
-            } else {
-                parse_download(&raw.any("download"))?
-            },
+            download: download(raw)?,
             setup: runspec::steps("setup", &raw.any("setup"))?,
             on_ready: runspec::steps("on_ready", &raw.any("on_ready"))?,
             stop: runspec::steps("stop", &raw.any("stop"))?,
@@ -448,4 +444,12 @@ impl<'a> Loader<'a, '_> {
             ..command_instance(Kind::Service, name, port, c)
         })
     }
+}
+
+/// A service's `download`; none while it reads a value nobody has answered for.
+fn download(raw: &Decoded<'_>) -> std::result::Result<BTreeMap<String, String>, String> {
+    if raw.stands_in("download") {
+        return Ok(BTreeMap::new());
+    }
+    parse_download(&raw.any("download"))
 }
