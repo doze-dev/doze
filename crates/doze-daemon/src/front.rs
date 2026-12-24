@@ -212,7 +212,7 @@ impl Front {
             .map_or_else(String::new, |a| a.to_string());
         if f.app
             && let Some(port) = f.localhost
-            && self.zone.addressing() == doze_bind::Addressing::Own
+            && localhost != SocketAddr::from((doze_bind::LOOPBACK, port)).to_string()
         {
             let local = SocketAddr::from((doze_bind::LOOPBACK, port));
             match std::net::TcpListener::bind(local).and_then(|l| {

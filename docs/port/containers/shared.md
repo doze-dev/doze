@@ -47,11 +47,27 @@ With names off there is one 127.0.0.1 for all: the first container of a port has
 awake goes on asking there. doze's daemon listens on it whatever the container does: asleep, off, restarting, reset. If
 the daemon was away and another program has the port when it comes back, the container stays out; an ask is answered with
 the port and who holds it, and the container is back a moment after the port is free. With names on, a port that was told
-before is held as well as the name.
+before is held as well as the name, and with names off again it is the port once more.
 
-What doze cannot prevent: while its daemon is not running nobody holds the port, so another program can take it and an
-app that is awake would talk to that program. An app can tell by the password: its own is good for its own part alone. With
-names on there is no such port.
+**A name can come to lead to 127.0.0.1**, and that port is kept like the others. With addresses of their own (the network
+daemon runs), `postgres-18.shared.doze:5432` is told, and the name resolves to an address of the pool. When the machine
+has lost that, and doze's daemon starts again, all names resolve to 127.0.0.1: the app that was told the name asks at
+127.0.0.1:5432, where another program may listen. So the port told with a name is on the record too (`named`), and the
+container has to have it on 127.0.0.1 then. If it cannot, the container stays out as above and its name is not claimed, so
+the name does not resolve. Two containers that were both told 5432 with a name cannot both have it on 127.0.0.1: the second
+stays out until names have addresses again. `place` in `share/listed.rs` is the table.
+
+What doze cannot prevent:
+
+- While its daemon is not running nobody holds the ports on 127.0.0.1, so another program can take one, and an app that is
+  awake and was told that port would talk to it. An app can tell by the password: its own is good for its own part alone. A
+  name leads to no such program: one on 127.0.0.1 stops resolving with the daemon, and an address of the pool goes on
+  resolving and nobody answers there.
+- An app or a system cache that keeps the answer 127.0.0.1 for a name after the daemon stopped is the same case.
+- When the network daemon goes away under a running container, its name goes on leading to the address of the pool, where
+  nobody answers until one of the two is back.
+- Without the machine's resolver setup, a question for `.doze` goes to the network's own DNS server. What that answers is
+  not doze's; there is no such public domain.
 
 ## One project's part
 
@@ -118,11 +134,11 @@ What keeps them apart:
 Known and left: a project's user that made another user and was then deleted leaves that user without a maker. It opens
 nobody's database, and it stays when its project goes, until all of the container's data is deleted.
 
-**The proof** is `tools/shared-postgres/attack.ts`: the recipe's own texts on real servers, some 125 attempts for each
+**The proof** is `tools/shared-recipes/attack.ts`: the recipe's own texts on real servers, some 125 attempts for each
 version, all through the published port. Run it after every change to the recipe, and for every new Postgres:
 
 ```sh
-bun tools/shared-postgres/attack.ts <engine set> 16 18
+bun tools/shared-recipes/attack.ts <engine set> postgres:16 postgres:18
 ```
 
 `<engine set>` is a folder with `doze-containerd` and what it needs, as a doze-containers build leaves under

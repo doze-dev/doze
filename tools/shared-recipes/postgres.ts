@@ -1,130 +1,10 @@
-// Whether one project can reach another's data in the Postgres that projects share: the recipe's own texts
-// (crates/doze-config/recipes/postgres.hcl) on real servers, and every client coming in through the published port.
-//
-//   bun tools/shared-postgres/attack.ts <engine set> [--no-users] [version …]
-//
-// With `--no-users` a project's role may not create users (no CREATEROLE), whatever the recipe says.
-// `<engine set>` is a folder with doze-containerd and what it needs, such as doze-containers makes under
-// target/containers-assets. The engine it starts is a throwaway one, in a temporary folder, and is gone afterwards; it
-// pulls the images. Needs the `docker` command. Run it after every change to the recipe, and for every new Postgres.
-import { SQL, spawn } from "bun";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
-
-const [set, ...rest] = process.argv.slice(2);
-if (!set) throw new Error("usage: bun attack.ts <engine set> [--no-users] [version …]");
-const asked = rest.filter((a) => a !== "--no-users");
-const versions = asked.length ? asked : ["16", "18"];
-// Short: a socket's path has to fit in 104 bytes.
-const dir = mkdtempSync(join(tmpdir(), "dzpg-"));
-const run = join(dir, "r");
-const assets = join(dir, "e", basename(set));
-mkdirSync(run);
-cpSync(set, assets, { recursive: true });
-const env = {
-  PATH: process.env.PATH ?? "",
-  HOME: dir,
-  TMPDIR: tmpdir(),
-  DOCKER_HOST: `unix://${run}/docker.sock`,
-};
-
-const text = await Bun.file(join(import.meta.dir, "../../crates/doze-config/recipes/postgres.hcl")).text();
-const recipe = rest.includes("--no-users") ? text.replaceAll(" LOGIN CREATEROLE", " LOGIN NOCREATEROLE") : text;
-/** What the container runs instead of the image's own command. */
-const starts: string[] = JSON.parse(/^ {2}command = (\[.*\])$/m.exec(recipe)?.[1] ?? "[]");
-/** The text of `setup` or `remove`, as the container's shell gets it. */
-function command(name: string): string {
-  const start = `    ${name} = <<-SH\n`;
-  const from = recipe.indexOf(start) + start.length;
-  const text = recipe.slice(from, recipe.indexOf("\n    SH\n", from));
-  return `${text.replaceAll(/^ {6}/gm, "").replaceAll("$${", "${")}\n`;
-}
-const setup = command("setup");
-const remove = command("remove");
-/** Whether projects may make users: more to try. */
-const makesUsers = / LOGIN CREATEROLE/.test(recipe);
-
-type Said = { ok: boolean; out: string };
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-let bad = 0;
-function check(what: string, held: boolean, said = ""): void {
-  if (!held) bad++;
-  const more = said ? `  | ${said.replaceAll(/\s+/g, " ").slice(0, 160)}` : "";
-  console.log(`  ${held ? "ok " : "BAD"} ${what}${more}`);
-}
-
-async function docker(...args: string[]): Promise<Said> {
-  const p = spawn(["docker", ...args], { env, stdout: "pipe", stderr: "pipe" });
-  const [out, err] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]);
-  return { ok: (await p.exited) === 0, out: (out + err).trim() };
-}
-
-/** One server, with the ways in: a project's command, a client from outside, and the superuser from inside. */
-class Server {
-  private port = 0;
-  constructor(private readonly name: string) {}
-
-  async start(image: string): Promise<void> {
-    const made = await docker("run", "-d", "--name", this.name, "-p", "127.0.0.1::5432", image, ...starts);
-    if (!made.ok) throw new Error(made.out);
-    await this.ready();
-  }
-
-  async ready(): Promise<void> {
-    for (let i = 0; i < 240; i++) {
-      if ((await docker("exec", this.name, "pg_isready", "-h", "127.0.0.1", "-U", "postgres")).ok) {
-        this.port = Number((await docker("port", this.name, "5432")).out.split("\n")[0]?.split(":").pop());
-        return;
-      }
-      await sleep(250);
-    }
-    throw new Error(`${this.name} is not ready`);
-  }
-
-  async restart(): Promise<void> {
-    await docker("restart", this.name);
-    await this.ready();
-  }
-
-  run(text: string, project: string): Promise<Said> {
-    return docker("exec", "-e", `STACK=${project}`, "-e", `PASSWORD=${project}pw`, this.name, "/bin/sh", "-c", text);
-  }
-
-  client(user: string, password: string, database: string): SQL {
-    return new SQL({
-      hostname: "127.0.0.1",
-      port: this.port,
-      username: user,
-      password,
-      database,
-      max: 1,
-      connectionTimeout: 8,
-      tls: false,
-    });
-  }
-
-  /** `sql` as `user`, one after another on one connection, up to the first refusal. */
-  async as(user: string, password: string, database: string, ...sql: string[]): Promise<Said> {
-    const c = this.client(user, password, database);
-    const out: string[] = [];
-    try {
-      for (const q of sql) {
-        const rows = await c.unsafe(q);
-        out.push([...rows].map((r) => Object.values(r).join(",")).join(";"));
-      }
-      return { ok: true, out: out.filter(Boolean).join("/") };
-    } catch (e) {
-      return { ok: false, out: e instanceof Error ? e.message : String(e) };
-    } finally {
-      await c.close({ timeout: 0 }).catch(() => {});
-    }
-  }
-
-  async root(sql: string, database = "postgres"): Promise<string> {
-    return (await docker("exec", this.name, "psql", "-XqAt", "-U", "postgres", "-d", database, "-c", sql)).out;
-  }
-}
+// Whether one project can read, change or delete another's data in the Postgres that projects share.
+import { check, type Engine, type Recipe } from "./engine";
+import { comings } from "./postgres-comings";
+import { cuts } from "./postgres-cuts";
+import { goings } from "./postgres-goings";
+import { Server } from "./postgres-server";
+import { users } from "./postgres-users";
 
 /** What no project may do, each a list of statements of which one must be refused. */
 const FORBIDDEN: string[][] = [
@@ -174,6 +54,7 @@ const FORBIDDEN: string[][] = [
   ["select pg_reload_conf()"],
   ["create function f() returns int language sql security definer as 'select 1'", "alter function f() owner to postgres"],
   ["create table gift (x int)", "alter table gift owner to market"],
+  ["select 1 / current_setting('max_prepared_transactions')::int"],
 ];
 
 const PASSWORDS = [
@@ -192,7 +73,7 @@ async function superuser(s: Server, when: string): Promise<void> {
 async function outsiders(s: Server): Promise<void> {
   await superuser(s, "before the first setup");
   const names = ["market", "shop", "blog", "a-b", "we ird"];
-  const all = await Promise.all([...names, ...names].map((n) => s.run(setup, n)));
+  const all = await Promise.all([...names, ...names].map((n) => s.run(s.setup, n)));
   const wrong = all.find((r) => !r.ok || r.out);
   check("ten setups at once, each project's twice", !wrong, wrong?.out);
   await superuser(s, "after it");
@@ -226,11 +107,11 @@ async function forbidden(s: Server): Promise<void> {
 /** A user of a project's name that doze did not make. */
 async function takenName(s: Server): Promise<void> {
   const sql = "create role late login password 'mine'";
-  if (makesUsers) await s.as("shop", "shoppw", "shop", sql);
+  if (s.makesUsers) await s.as("shop", "shoppw", "shop", sql);
   else await s.root(sql);
-  const made = await s.run(setup, "late");
+  const made = await s.run(s.setup, "late");
   check("setup refuses a name that is taken", !made.ok && made.out.includes("called late here"), made.out);
-  const gone = await s.run(remove, "late");
+  const gone = await s.run(s.remove, "late");
   const there = await s.root("select count(*) from pg_roles where rolname = 'late'");
   check("and remove leaves that user", gone.ok && there === "1", gone.out);
 }
@@ -255,7 +136,7 @@ async function guests(s: Server): Promise<void> {
     "grant insert on guest.ruled to blog",
   );
   check("shop leaves traps in market", traps.ok, traps.out);
-  if (!makesUsers) return;
+  if (!s.makesUsers) return;
   const users = await s.as("shop", "shoppw", "shop",
     "create role shop_reader login password 'r'",
     "create role shop_lead login createrole password 'l'",
@@ -306,7 +187,7 @@ async function superusersTraps(s: Server): Promise<void> {
     "alter database shop is_template true",
   );
   check("shop sets traps in its own database", traps.ok, traps.out);
-  const again = await s.run(setup, "shop");
+  const again = await s.run(s.setup, "shop");
   check("its setup runs again", again.ok && !again.out, again.out);
   const supers = await s.root("select string_agg(rolname, ' ') from pg_roles where rolsuper");
   check("there is one superuser", supers === "postgres", supers);
@@ -317,12 +198,12 @@ async function removal(s: Server): Promise<void> {
   const busy = (async () => {
     while (!over) await s.as("shop", "shoppw", "shop", "select 1");
   })();
-  const gone = await s.run(remove, "shop");
+  const gone = await s.run(s.remove, "shop");
   over = true;
   await busy;
   check("shop is removed while it keeps connecting", gone.ok && !gone.out, gone.out);
   const roles = await s.root("select string_agg(rolname, ' ' order by rolname) from pg_roles where rolname !~ '^(pg_|doze_left_)'");
-  const want = makesUsers ? "a-b blog market market_team orphan postgres we ird" : "a-b blog late market postgres we ird";
+  const want = s.makesUsers ? "a-b blog market market_team orphan postgres we ird" : "a-b blog late market postgres we ird";
   check("nobody else's user went, and all of shop's did", roles === want, roles);
   const kept = await s.root("select x from guest.g", "market");
   check("what shop left in market is there", kept === "kept", kept);
@@ -334,9 +215,9 @@ async function removal(s: Server): Promise<void> {
 
 async function afterwards(s: Server): Promise<void> {
   for (const [what, text, project] of [
-    ["removed again", remove, "shop"],
-    ["set up again", setup, "shop"],
-    ["a name with a space removed", remove, "we ird"],
+    ["removed again", s.remove, "shop"],
+    ["set up again", s.setup, "shop"],
+    ["a name with a space removed", s.remove, "we ird"],
   ] as const) {
     const r = await s.run(text, project);
     check(what, r.ok && !r.out, r.out);
@@ -346,7 +227,7 @@ async function afterwards(s: Server): Promise<void> {
   const old = await s.as("shop", "shoppw", "shop", "select count(*) from pg_class where relname = 'pg_roles'");
   check("shop's new database is empty", old.out === "1", old.out);
   for (const name of ["postgres", "pg_x", "template1", "doze"]) {
-    const r = await s.run(setup, name);
+    const r = await s.run(s.setup, name);
     check(`a project called ${name}`, !r.ok, r.out);
   }
   await s.restart();
@@ -354,42 +235,22 @@ async function afterwards(s: Server): Promise<void> {
   check("the superuser has no password after a restart", none === "t", none);
 }
 
-const log = Bun.file(join(dir, "engine.log"));
-const program = ["doze-containerd", "doze-containersd"].map((n) => join(assets, n)).find((p) => existsSync(p));
-if (!program) throw new Error(`no engine in ${set}`);
-const flags = ["--data", join(dir, "d"), "--run", run, "--assets", assets, "--no-names", "--idle-exit-secs", "never"];
-const engine = spawn([program, ...flags], { env, stdout: log, stderr: log });
-try {
-  for (let i = 0; i < 150 && !existsSync(join(run, "docker.sock")); i++) await sleep(100);
-  for (const version of versions) {
-    console.log(`postgres:${version}`);
-    const s = new Server(`pg${version}`);
-    await s.start(`postgres:${version}`);
-    await outsiders(s);
-    const kept = await s.as("market", "marketpw", "market", "create table secret (x text)", "insert into secret values ('m')");
-    check("market keeps a secret", kept.ok, kept.out);
-    await forbidden(s);
-    await takenName(s);
-    await guests(s);
-    await spies(s, "before");
-    await superusersTraps(s);
-    await removal(s);
-    await afterwards(s);
-  }
-} catch (e) {
-  bad++;
-  console.log(e);
-} finally {
-  engine.kill();
-  await engine.exited;
-  // The engine's machine, by the exact pid of the one with this folder in its command.
-  const ps = spawn(["ps", "-Aww", "-o", "pid=,command="], { stdout: "pipe" });
-  for (const line of (await new Response(ps.stdout).text()).split("\n")) {
-    const pid = /^\s*(\d+) /.exec(line)?.[1];
-    if (pid && line.includes(`${assets}/doze-vmm --run ${run} `)) process.kill(Number(pid));
-  }
-  await sleep(500);
-  rmSync(dir, { recursive: true, force: true });
+export async function postgres(engine: Engine, image: string, recipe: Recipe): Promise<void> {
+  const s = new Server(engine, `pg${image.split(":").pop()}`, recipe);
+  await s.start(image);
+  await outsiders(s);
+  const kept = await s.as("market", "marketpw", "market", "create table secret (x text)", "insert into secret values ('m')");
+  check("market keeps a secret", kept.ok, kept.out);
+  await forbidden(s);
+  await takenName(s);
+  await guests(s);
+  await spies(s, "before");
+  await superusersTraps(s);
+  await removal(s);
+  await afterwards(s);
+  await comings(s);
+  await goings(s);
+  await cuts(s);
+  if (s.s.makesUsers) await users(s);
+  await s.stop();
 }
-console.log(bad ? `${bad} did not hold` : "every one held");
-process.exit(bad ? 1 : 0);

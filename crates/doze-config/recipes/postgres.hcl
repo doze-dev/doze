@@ -1,6 +1,6 @@
 # Postgres: a role and a database for each project, both with the project's name. The role may create users of its own.
 # What keeps them all from every other project's data is below. After any change to this file, and for every new Postgres:
-# bun tools/shared-postgres/attack.ts (docs/port/containers/shared.md).
+# bun tools/shared-recipes/attack.ts (docs/port/containers/shared.md).
 
 recipe "postgres" {
   from   = 16

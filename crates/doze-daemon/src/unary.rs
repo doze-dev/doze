@@ -21,15 +21,28 @@ pub(crate) async fn answer(d: &Daemon, req: &doze_control::Request) -> Response 
         return failed(&format!("unknown op: {}", req.op), "");
     };
     // A read changes nothing, and is answered also while the daemon ends.
-    let _inside = if reads(op) || op == Op::ShareStop {
-        None
-    } else {
-        match d.inner.door.enter() {
-            Some(inside) => Some(inside),
-            None => return failed(crate::share::LEAVING, fault::LEAVING),
-        }
+    if reads(op) || op == Op::ShareStop {
+        return act(d, op, req).await;
+    }
+    let Some(_inside) = d.inner.door.enter() else {
+        return failed(crate::share::LEAVING, fault::LEAVING);
     };
-    let req = &*by_name(d, req).await;
+    act(d, op, req).await
+}
+
+/// Does `op`; on a shared container its `db` may also be the image.
+async fn act(d: &Daemon, op: Op, req: &doze_control::Request) -> Response {
+    if d.inner.host.is_none() || req.db.is_empty() {
+        return dispatch(d, op, req).await;
+    }
+    let meant = doze_control::Request {
+        db: d.meant(&req.db).await,
+        ..req.clone()
+    };
+    dispatch(d, op, &meant).await
+}
+
+async fn dispatch(d: &Daemon, op: Op, req: &doze_control::Request) -> Response {
     let done = match op {
         Op::Status => return status(d).await,
         Op::Logs => return logs(d, req).await,
@@ -77,20 +90,6 @@ pub(crate) async fn answer(d: &Daemon, req: &doze_control::Request) -> Response 
         },
         Err(err) => failed(&err.to_string(), code(&err)),
     }
-}
-
-/// `req` about the instance it means: the daemon of the shared containers is also asked by an image.
-async fn by_name<'a>(
-    d: &Daemon,
-    req: &'a doze_control::Request,
-) -> std::borrow::Cow<'a, doze_control::Request> {
-    if d.inner.host.is_none() || req.db.is_empty() {
-        return std::borrow::Cow::Borrowed(req);
-    }
-    std::borrow::Cow::Owned(doze_control::Request {
-        db: d.meant(&req.db).await,
-        ..req.clone()
-    })
 }
 
 /// The ops that change nothing.

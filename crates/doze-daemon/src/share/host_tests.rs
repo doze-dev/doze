@@ -2,10 +2,14 @@
 //! notice.
 #![allow(clippy::unwrap_used)]
 
-use crate::share::fake::{daemon, echoes, folder};
+use crate::names::Zone;
+use crate::share::fake::{Shared, daemon, daemon_with, echoes, folder};
 use crate::share::{Limits, Parts};
+use doze_bind::Addressing;
 use doze_config::shared_image::SharedImage;
-use doze_control::{Op, fault};
+use doze_control::{Op, ShareAsk, fault};
+use std::net::Ipv4Addr;
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
@@ -296,4 +300,92 @@ async fn the_port_is_held_whatever_the_container_does() {
     assert_eq!(got.load(Ordering::SeqCst), 0);
     assert_eq!(s.told(Op::ShareJoin, "echo:1", "shop").await.address, at);
     s.end().await;
+}
+
+/// What the zone's resolver answers for `echo-1`.
+fn resolved(dir: &Path) -> Option<Ipv4Addr> {
+    let zone = Zone::given(&dir.join("home"), "shared", Addressing::Shared);
+    zone.registry().resolve("echo-1.shared.doze")
+}
+
+/// Projects that were told a port while there were no names keep it when there are, and again when there are none.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_port_told_without_names_outlives_names_coming_and_going() {
+    let s = daemon(&folder("names")).await;
+    let at = s.ready("echo:1", "shop").await;
+    let dir = s.stopped().await;
+    for names in [
+        Addressing::Own,
+        Addressing::Off,
+        Addressing::Shared,
+        Addressing::Own,
+    ] {
+        let s = daemon_with(&dir, names).await;
+        assert_eq!(
+            s.told(Op::ShareJoin, "echo:1", "shop").await.address,
+            at,
+            "{names:?}"
+        );
+        assert!(echoes(&at).await, "{names:?}");
+        // One that was never told a port there, beside it.
+        let blog = ShareAsk {
+            no_names: false,
+            ..s.ask("echo:1", "blog")
+        };
+        let blog = s.call(Op::ShareJoin, blog).await.share.unwrap().address;
+        assert_eq!(
+            blog.starts_with("echo-1.shared.doze:"),
+            names != Addressing::Off,
+            "{blog}"
+        );
+        s.stopped().await;
+    }
+}
+
+/// The machine gave the container an address of its own, and does no longer: now its name leads to 127.0.0.1. The project
+/// was told a port there without knowing it, and whoever has it would get the project's app.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_name_never_leads_to_a_stranger_on_loopback() {
+    let dir = folder("stranger");
+    let s = daemon_with(&dir, Addressing::Own).await;
+    let by_name = |s: &Shared| ShareAsk {
+        no_names: false,
+        ..s.ask("echo:1", "shop")
+    };
+    let told = s
+        .call(Op::ShareReady, by_name(&s))
+        .await
+        .share
+        .unwrap()
+        .address;
+    let port = told.strip_prefix("echo-1.shared.doze:").unwrap().to_owned();
+    assert_ne!(resolved(&dir), Some(Ipv4Addr::LOCALHOST));
+    s.stopped().await;
+    for left in ["with addresses of their own", "on 127.0.0.1"] {
+        let stranger = std::net::TcpListener::bind(format!("127.0.0.1:{port}")).unwrap();
+        let s = daemon_with(&dir, Addressing::Shared).await;
+        let r = s.call(Op::ShareReady, by_name(&s)).await;
+        assert!(
+            r.error
+                .contains(&format!("its port {port} on 127.0.0.1 is held by")),
+            "{left}: {}",
+            r.error
+        );
+        assert_ne!(resolved(&dir), Some(Ipv4Addr::LOCALHOST), "{left}");
+        drop(stranger);
+        assert_eq!(
+            s.call(Op::ShareReady, by_name(&s))
+                .await
+                .share
+                .unwrap()
+                .address,
+            told
+        );
+        assert_eq!(resolved(&dir), Some(Ipv4Addr::LOCALHOST));
+        assert!(echoes(&format!("127.0.0.1:{port}")).await);
+        // A daemon that stopped leaves no name that leads there.
+        s.stopped().await;
+        assert_eq!(resolved(&dir), None, "{left}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }

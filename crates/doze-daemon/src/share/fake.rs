@@ -6,6 +6,7 @@ use super::recipe::{Made, Maker};
 use crate::Daemon;
 use crate::share::inside::{Ended, Inside};
 use crate::share::{Limits, Parts, Sharing};
+use doze_bind::Addressing;
 use doze_config::Instance;
 use doze_config::recipes::Recipes;
 use doze_config::shared_image::SharedImage;
@@ -196,11 +197,20 @@ pub(super) struct Shared {
 }
 
 pub(super) async fn daemon(dir: &Path) -> Shared {
-    daemon_at(dir, dir.join("s.sock")).await
+    daemon_with(dir, Addressing::Off).await
 }
 
-/// The same, to be served at `socket`.
+/// [`daemon`] on a machine that gives names so.
+pub(super) async fn daemon_with(dir: &Path, addressing: Addressing) -> Shared {
+    served(dir, addressing, dir.join("s.sock")).await
+}
+
+/// [`daemon`], to be served at `socket`.
 pub(super) async fn daemon_at(dir: &Path, socket: PathBuf) -> Shared {
+    served(dir, Addressing::Off, socket).await
+}
+
+async fn served(dir: &Path, addressing: Addressing, socket: PathBuf) -> Shared {
     std::fs::create_dir_all(dir).unwrap();
     let echo = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let at = echo.local_addr().unwrap().to_string();
@@ -213,15 +223,7 @@ pub(super) async fn daemon_at(dir: &Path, socket: PathBuf) -> Shared {
         }
     });
     let config = doze_projects::shared::config(&dir.join("home"));
-    let mut cfg = doze_config::Config {
-        home: dir.join("home").to_string_lossy().into_owned(),
-        dir: dir.join("home/shared").to_string_lossy().into_owned(),
-        path: config.to_string_lossy().into_owned(),
-        stack_name: "shared".into(),
-        ..Default::default()
-    };
-    cfg.defaults.names = false;
-    let zone = crate::names::Zone::for_config(&cfg).unwrap();
+    let zone = crate::names::Zone::given(&dir.join("home"), "shared", addressing);
     let e = doze_engine::Engine::builder("shared", dir).build().unwrap();
     let front = Arc::new(crate::front::Front::new(&e, Arc::new(zone)));
     let catalog = Arc::new(crate::entry::catalog(&config).unwrap());
@@ -321,7 +323,9 @@ impl Shared {
     /// The daemon stopped, with its listeners closed; what it left is in this folder.
     pub(super) async fn stopped(self) -> PathBuf {
         self.d.engine().shutdown().await;
-        self.d.inner.live.as_ref().unwrap().front().close();
+        let front = self.d.inner.live.as_ref().unwrap().front();
+        front.zone().park();
+        front.close();
         // Its tasks let the listeners go a moment later.
         tokio::time::sleep(Duration::from_millis(50)).await;
         self.dir.clone()
