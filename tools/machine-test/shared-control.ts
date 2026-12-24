@@ -3,7 +3,7 @@
 
 import { connect } from "node:net";
 
-export type Service = { name: string; state: string; conns?: number; used_by?: { stack: string }[] };
+export type Service = { name: string; state: string; conns?: number; used_by?: { name: string }[] };
 export type Answer = { ok?: boolean; error?: string; instances?: Service[] };
 
 /** Asks `op` (of `db`, when given) of the daemon at `socket`. */
