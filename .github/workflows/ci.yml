@@ -15,7 +15,8 @@ name: ci
 #
 # No job here runs on macOS, for any event (owner 2026-12-24: GitHub rarely has a Mac runner free). What the four macOS
 # jobs checked is `cargo xtask mac-check`, run on a Mac before a push: .githooks/pre-push asks for its stamp when the
-# planner says the change could reach macOS (docs/port/ci-health.md, "macOS"). The releases still build on macOS.
+# planner says the change could reach macOS (docs/port/ci-health.md, "macOS"). The signed app and the engine
+# modules are still released from macOS runners; the CLI's macOS build is the owner's Mac's (tools/release-mac).
 on:
   workflow_dispatch:
     inputs:

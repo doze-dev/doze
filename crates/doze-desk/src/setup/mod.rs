@@ -12,7 +12,7 @@ mod paint;
 #[cfg(test)]
 mod tests;
 
-pub use files::{Stamp, config_files, stamp};
+pub use files::{DOTENV, Stamp, config_files, reads_dotenv, stamp};
 pub use paint::{Header, Ink, Line, paint};
 
 use std::path::{Path, PathBuf};

@@ -1,5 +1,5 @@
-//! The verbs on one service at a time (Go cmd/doze/verbs.go): `wake` (`boot`), `sleep` (`reap`), `restart`, `reset`,
-//! `off`, `on`. Each asks the daemon, one service after another, and says what happened to each as it happens; the
+//! The verbs on one service at a time (Go cmd/doze/verbs.go): `wake` (`boot`), `sleep` (`reap`), `restart`, `off`,
+//! `on` (`reset` is `reset.rs`). Each asks the daemon, one service after another, and says what happened to each as it happens; the
 //! first that fails stops the run, and Ctrl-C stops it with exit 130 ([`crate::cmd::ask`]). A name given twice is
 //! acted on once. Every one takes `--dry-run`: the plan, from the daemon's snapshot, and nothing asked
 //! ([`crate::cmd::dry`]).
@@ -154,81 +154,6 @@ pub(crate) fn sleep(ctx: &mut Ctx<'_>, mode: &Mode, a: &Names) -> Outcome {
     Ok(Done::ok(View::Verbs(r)))
 }
 
-/// `doze reset <name…>`: deletes the data; asks first, or needs `-y` with no terminal.
-pub(crate) fn reset(ctx: &mut Ctx<'_>, mode: &Mode, a: &SomeNames) -> Outcome {
-    let names = stack::unique(&a.names);
-    let looked = Looked::new(ctx, mode, &names)?;
-    if a.dry.dry_run {
-        let plan = dry::reset(&looked.snap, &names);
-        return Ok(Done::ok(View::Plan(looked.planned(plan))));
-    }
-    let r = Report::new(mode);
-    if !mode.yes {
-        match confirm_reset(ctx, mode, &names, &shared_said(&looked.snap, &names)) {
-            Ok(true) => {}
-            Ok(false) => {
-                r.say(ctx.out, &mode.out().dim("nothing was reset"));
-                return Ok(Done::ok(View::Verbs(r)));
-            }
-            Err(d) => return Err(d),
-        }
-    }
-    // Asked first, as Go asks: nothing is started for a reset the user declines.
-    let (_, ask) = looked.connect(ctx, mode, "doze reset")?;
-    let line = "reset — its data is gone; the next wake provisions it fresh";
-    each(ctx, &ask, r, Verb::Reset, &names, ("reset", line))
-}
-
-/// What else there is to say of the shared containers among `names`, a sentence each; empty when there is none.
-fn shared_said(snap: &doze_control::Snapshot, names: &[String]) -> String {
-    let named = snap.instances.iter().filter(|v| names.contains(&v.name));
-    named
-        .filter(|v| !v.shared.is_empty())
-        .map(|v| {
-            format!(
-                "{} is the shared {}: only this project's data in it goes, and the apps that use it restart. ",
-                v.name, v.shared
-            )
-        })
-        .collect()
-}
-
-/// Asks on a terminal; refuses (exit 9) where no one can answer. `shared` is what [`shared_said`] of them.
-fn confirm_reset(
-    ctx: &mut Ctx<'_>,
-    mode: &Mode,
-    names: &[String],
-    shared: &str,
-) -> Result<bool, Diagnostic> {
-    let list = names.join(", ");
-    if ctx.interactive() && !mode.json {
-        let _ = write!(
-            ctx.err,
-            "Reset {list}? The data is deleted and provisioned fresh on the next wake. {shared}[y/N] "
-        );
-        let _ = ctx.err.flush();
-        if let Some(yes) = ctx.host.ask() {
-            return Ok(yes);
-        }
-    }
-    let mut loses = if names.len() == 1 {
-        format!("{list} loses its data; it starts fresh on its next wake")
-    } else {
-        format!("{list} lose their data; each starts fresh on its next wake")
-    };
-    if !shared.is_empty() {
-        loses = format!("{loses}. {}", shared.trim_end());
-    }
-    Err(
-        Diagnostic::new(ids::NEEDS_YES, "reset deletes data and will not guess")
-            .note(loses)
-            .fix(format!(
-                "doze reset -y {} · --dry-run shows what goes",
-                names.join(" ")
-            )),
-    )
-}
-
 /// `doze off <name…>` and `doze on <name…>`.
 pub(crate) fn on_off(ctx: &mut Ctx<'_>, mode: &Mode, a: &SomeNames, off: bool) -> Outcome {
     let what = if off { "doze off" } else { "doze on" };
@@ -274,8 +199,9 @@ fn each(
 /// with doze stopped is doze.hcl's instances, all asleep. Nothing is started until [`Looked::connect`], so a dry run
 /// and a declined question start nothing.
 pub(crate) struct Looked {
-    stack: Stack,
-    conn: Option<Connection>,
+    pub(crate) stack: Stack,
+    /// `None` while no daemon runs the stack.
+    pub(crate) conn: Option<Connection>,
     pub(crate) snap: Snapshot,
 }
 

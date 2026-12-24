@@ -3,6 +3,7 @@
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use doze_containers_proto::control::{
     Answer, Event, Frame, FrameBody, Greeting, Op, Request, StatsView,
@@ -23,6 +24,8 @@ pub struct Client {
     reader: BufReader<Polled>,
     next: u64,
     engine_version: String,
+    /// The connection failed, or the engine said nothing for too long.
+    lost: bool,
 }
 
 fn broken(e: impl std::fmt::Display) -> Fault {
@@ -87,6 +90,30 @@ impl Client {
     /// [`ConnectError::NoEngine`] when nothing answers, [`ConnectError::Protocol`] when what answers is an engine
     /// of another protocol (or not an engine).
     pub fn connect_as(socket: &Path, who: &str, version: &str) -> Result<Self, ConnectError> {
+        Self::greet(socket, who, version, None)
+    }
+
+    /// As [`Client::connect_as`], for a caller that must not wait for ever: an engine that says nothing for `limit`,
+    /// to the hello or to a request, fails that call. What was asked may still be done, and the connection is of no
+    /// more use: the answer may come yet.
+    ///
+    /// # Errors
+    /// As [`Client::connect_as`]; [`ConnectError::Broken`] when nothing is said in time.
+    pub fn connect_within(
+        socket: &Path,
+        who: &str,
+        version: &str,
+        limit: Duration,
+    ) -> Result<Self, ConnectError> {
+        Self::greet(socket, who, version, Some(limit))
+    }
+
+    fn greet(
+        socket: &Path,
+        who: &str,
+        version: &str,
+        limit: Option<Duration>,
+    ) -> Result<Self, ConnectError> {
         let no_engine = |why| ConnectError::NoEngine {
             socket: socket.to_owned(),
             why,
@@ -100,7 +127,7 @@ impl Client {
         let read_half = stream
             .try_clone()
             .map_err(|e| ConnectError::Broken(e.to_string()))?;
-        let mut reader = BufReader::new(Polled(read_half));
+        let mut reader = BufReader::new(Polled::new(read_half, limit));
         let mut line = Vec::new();
         match reader.read_until(b'\n', &mut line) {
             Ok(0) => return Err(ConnectError::Broken("it closed".into())),
@@ -116,6 +143,7 @@ impl Client {
             reader,
             next: 1,
             engine_version,
+            lost: false,
         })
     }
 
@@ -127,28 +155,43 @@ impl Client {
         Self::connect_as(&crate::socket(run), who, version)
     }
 
+    /// From now on a wait for the engine that is not over at `at` fails: for a caller that must not be held by a stream
+    /// that says nothing, as `stats` does while the VM is asleep.
+    pub fn give_up_at(&mut self, at: std::time::Instant) {
+        self.reader.get_mut().until = Some(at);
+    }
+
     /// The engine's version, from its hello.
     #[must_use]
     pub fn engine_version(&self) -> &str {
         &self.engine_version
     }
 
+    /// The engine is not heard any more, so what the last call asked for may have been done all the same.
+    #[must_use]
+    pub fn is_lost(&self) -> bool {
+        self.lost
+    }
+
     fn send(&mut self, op: Op) -> Result<u64, Fault> {
         let id = self.next;
         self.next += 1;
-        self.stream
-            .write_all(&wire::encode(&Request { id, op })?)
-            .map_err(broken)?;
+        let line = wire::encode(&Request { id, op })?;
+        let sent = self.stream.write_all(&line);
+        self.lost = sent.is_err();
+        sent.map_err(broken)?;
         Ok(id)
     }
 
     fn frame(&mut self) -> Result<Frame, Fault> {
         let mut line = Vec::new();
-        match self.reader.read_until(b'\n', &mut line) {
-            Ok(n) if n > 0 => wire::decode(&line),
-            Ok(_) => Err(broken("it closed")),
-            Err(e) => Err(broken(e)),
-        }
+        let why = match self.reader.read_until(b'\n', &mut line) {
+            Ok(n) if n > 0 => return wire::decode(&line),
+            Ok(_) => broken("it closed"),
+            Err(e) => broken(e),
+        };
+        self.lost = true;
+        Err(why)
     }
 
     /// Sends a unary request and waits for its answer.
@@ -257,7 +300,7 @@ impl Client {
         let hello = Greeting::stream(&self.who, &self.version, ticket.clone());
         stream.write_all(&wire::encode(&hello).map_err(io::Error::other)?)?;
         // The engine's answer is one line; it is read a byte at a time so that none of the stream goes with it.
-        let mut reading = Polled(stream.try_clone()?);
+        let mut reading = Polled::new(stream.try_clone()?, None);
         let mut line = Vec::new();
         let mut byte = [0u8; 1];
         while reading.read(&mut byte)? == 1 && byte != *b"\n" {

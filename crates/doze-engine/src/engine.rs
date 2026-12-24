@@ -42,6 +42,9 @@ pub(crate) struct Inner {
     background_wakes: std::sync::atomic::AtomicU64,
     /// What the stack's host says about a failed start's cause (see [`crate::explain`]).
     pub(crate) explain: crate::explain::Hook,
+    /// What the stack's host says may not start (see [`crate::bar`]).
+    pub(crate) bar: crate::bar::Hook,
+    pub(crate) renewed: crate::tasks::run::Renewed,
 }
 
 /// The machine and the I/O resources it refers to, behind one lock.
@@ -111,6 +114,12 @@ impl Builder {
         self
     }
 
+    /// The doze home it is in (`data_dir` unless set).
+    pub fn home(mut self, dir: impl Into<PathBuf>) -> Builder {
+        self.stack.home = dir.into();
+        self
+    }
+
     /// Where the applied state (task records) is kept (`<data_dir>/.doze/state.json` unless set).
     pub fn state_file(mut self, path: impl Into<PathBuf>) -> Builder {
         self.stack.state_file = path.into();
@@ -119,6 +128,8 @@ impl Builder {
 
     /// Adds a service.
     pub fn service(mut self, s: Service) -> Builder {
+        let node = crate::tasks::Node::of(&s);
+        self.stack.nodes.insert(s.name.clone(), node);
         self.stack.services.push(s);
         self
     }
@@ -137,9 +148,11 @@ impl Engine {
             name: name.into(),
             config_name: "doze.hcl".into(),
             state_file: data_dir.join(".doze").join("state.json"),
+            home: data_dir.clone(),
             data_dir,
             idle_timeout: None,
             services: Vec::new(),
+            nodes: BTreeMap::new(),
             extra_env: BTreeMap::new(),
             log_limits: doze_logstore::Options::default(),
         };
@@ -185,6 +198,8 @@ impl Engine {
             watch_hub: crate::watch::Hub::new(),
             background_wakes: std::sync::atomic::AtomicU64::new(0),
             explain: crate::explain::Hook::default(),
+            bar: crate::bar::Hook::default(),
+            renewed: crate::tasks::run::Renewed::default(),
         };
         Ok(Engine {
             inner: Arc::new(inner),
@@ -404,12 +419,17 @@ impl Engine {
     }
 
     /// `name` cannot be reached at all, for `why` (a listener of its could not be opened; the message names the
-    /// address): it shows failed with `why`, and every start of it (or of what needs it) fails with `why`, for as long
-    /// as this engine runs.
+    /// address): it shows failed with `why`, and every start of it (or of what needs it) fails with `why`, until
+    /// [`Engine::set_reachable`].
     pub fn set_unreachable(&self, name: &str, why: &str) -> Result<(), Error> {
         let fx = self.update(|c| c.m.set_unreachable(name, why))?;
         self.run(fx);
         Ok(())
+    }
+
+    /// `name`'s listener is open after all: it is asleep, and starts as any other.
+    pub fn set_reachable(&self, name: &str) {
+        self.update(|c| c.m.set_reachable(name));
     }
 
     /// Takes `name` out of this run (stops it; every start is refused) or puts it back (nothing starts at once).

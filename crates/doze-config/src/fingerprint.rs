@@ -145,6 +145,7 @@ impl Config {
             output_order: _,
             // What `doze lint` says of the file.
             warnings: _,
+            start_warnings: _,
             // Where the file is, as the reader spells it: another folder is another stack.
             path: _,
             dir: _,

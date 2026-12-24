@@ -52,6 +52,11 @@ pub struct Verdict {
     what: &'static str,
 }
 
+/// What the config was loaded with doubts of, and what was changed too late to matter.
+fn warnings(cfg: &doze_config::Config) -> Vec<String> {
+    [cfg.warnings.clone(), crate::cmd::first_start::warnings(cfg)].concat()
+}
+
 /// `doze lint [--modules]`.
 pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Lint) -> Outcome {
     let loaded = config::shape(ctx, mode)?;
@@ -78,7 +83,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Lint) -> Outcome {
         disabled: cfg.instances.iter().filter(|i| !i.enabled).count(),
         unchecked: checked.unchecked,
         why: checked.why,
-        warnings: cfg.warnings,
+        warnings: warnings(&cfg),
         fix: checked.fix,
         reasons: checked.reasons,
         what: checked.what,

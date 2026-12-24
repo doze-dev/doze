@@ -5,7 +5,7 @@ pub mod inputs;
 pub(crate) mod run;
 
 use crate::applied::TaskRecord;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -103,6 +103,105 @@ pub fn watch_sets(
     sets
 }
 
+/// An instance, for the question which tasks ran against the data of another ([`needing`], [`ran_against`]): those of a
+/// stack are its [`crate::Stack::nodes`]. One doze.hcl disables is among them, for it ran against the data all the same,
+/// and has to run again when it is enabled.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Node {
+    /// What it needs, by name.
+    pub needs: Vec<String>,
+    /// It is a task.
+    pub task: bool,
+    /// A task that runs only when asked for.
+    pub manual: bool,
+}
+
+impl Node {
+    /// The node of a service that was declared by itself: what it needs is all in the stack.
+    pub fn of(s: &crate::stack::Service) -> Node {
+        Node {
+            needs: s.needs.iter().map(|n| n.name.clone()).collect(),
+            task: matches!(s.kind, crate::stack::Kind::Task(_)),
+            manual: matches!(&s.kind, crate::stack::Kind::Task(t) if t.manual),
+        }
+    }
+}
+
+/// Every task that needs `name`, directly or through other tasks. A task that waits for an app is not followed to what
+/// the app needs: it ran against the app.
+pub fn needing(all: &BTreeMap<String, Node>, name: &str) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    let mut todo = vec![name];
+    while let Some(on) = todo.pop() {
+        for (who, its) in all.iter().filter(|(_, its)| its.task) {
+            if its.needs.iter().any(|n| n == on) && out.insert(who.clone()) {
+                todo.push(who);
+            }
+        }
+    }
+    out
+}
+
+/// The tasks that ran against the data of an instance ([`ran_against`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RanAgainst {
+    /// They run again, by themselves, once that data is new.
+    pub again: Vec<String>,
+    /// Those of them that are done, and so do not run again by themselves while that data is not new. One that failed,
+    /// or that is stopped at its work, runs again either way.
+    pub done: Vec<String>,
+    /// Those that are done, or at their work, and need the instance only through something that is no task (an app): what
+    /// they wrote through it may be in that data, and nothing says so. They are not run again by themselves.
+    pub through: Vec<String>,
+}
+
+/// Those of [`needing`] that ran against the data of `name`, or are at work on it, and that something's start runs: a
+/// `manual` one runs only when asked for.
+pub fn ran_against(
+    all: &BTreeMap<String, Node>,
+    name: &str,
+    records: &BTreeMap<String, TaskRecord>,
+    at_work: impl Fn(&str) -> bool,
+) -> RanAgainst {
+    let mut out = RanAgainst::default();
+    for t in needing(all, name) {
+        let (working, last) = (at_work(&t), records.get(&t));
+        if all.get(&t).is_some_and(|n| n.manual) || !(working || last.is_some()) {
+            continue;
+        }
+        if !working && last.is_some_and(done) {
+            out.done.push(t.clone());
+        }
+        out.again.push(t);
+    }
+    let direct = needing(all, name);
+    for t in reaching(all, name).difference(&direct) {
+        let of_itself = all.get(t).is_some_and(|n| n.task && !n.manual);
+        if of_itself && (at_work(t) || records.get(t).is_some_and(done)) {
+            out.through.push(t.clone());
+        }
+    }
+    out
+}
+
+fn done(r: &TaskRecord) -> bool {
+    r.result == "done" && r.stale.is_empty()
+}
+
+/// Everything that needs `name`, through whatever it is.
+fn reaching(all: &BTreeMap<String, Node>, name: &str) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    let mut todo = vec![name];
+    while let Some(on) = todo.pop() {
+        for (who, its) in all {
+            if its.needs.iter().any(|n| n == on) && out.insert(who.clone()) {
+                todo.push(who);
+            }
+        }
+    }
+    out
+}
+
 /// Why a task is asked to run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Ask {
@@ -135,6 +234,7 @@ pub fn why_run(
     match last {
         None => Some(format!("first run{by}")),
         Some(r) if r.result != "done" => Some(format!("failed last time{by}")),
+        Some(r) if !r.stale.is_empty() => Some(format!("{}{by}", r.stale)),
         Some(r) if has_inputs && r.inputs != hash => Some(format!("inputs changed{by}")),
         Some(_) => None,
     }
@@ -168,11 +268,13 @@ mod tests {
         let stack = crate::stack::Stack {
             name: "t".into(),
             config_name: "doze.hcl".into(),
+            home: "/nonexistent".into(),
             data_dir: "/nonexistent".into(),
             state_file: "/nonexistent/s".into(),
             idle_timeout: None,
             extra_env: BTreeMap::new(),
             log_limits: doze_logstore::Options::default(),
+            nodes: BTreeMap::new(),
             services: vec![
                 proc("app")
                     .watch("src", &["*.rs"])
@@ -201,6 +303,50 @@ mod tests {
             ]
         );
         assert!(sets("quiet").is_empty());
+    }
+
+    /// What is done and needs db only through an app is told apart: also through a task that needs that app. One that needs
+    /// db itself too is not, nor one that never ran, failed, runs only when asked for, or has nothing to do with db.
+    #[test]
+    fn a_task_that_reached_the_data_through_an_app_is_told_apart() {
+        let node = |needs: &[&str], task: bool| Node {
+            needs: needs.iter().map(|n| (*n).to_owned()).collect(),
+            task,
+            manual: false,
+        };
+        let mut all: BTreeMap<String, Node> = [
+            ("db", node(&[], false)),
+            ("api", node(&["db"], false)),
+            ("web", node(&["api"], false)),
+            ("migrate", node(&["db"], true)),
+            ("seed", node(&["web"], true)),
+            ("index", node(&["seed"], true)),
+            ("both", node(&["api", "migrate"], true)),
+            ("never", node(&["api"], true)),
+            ("broken", node(&["api"], true)),
+            ("asked", node(&["api"], true)),
+            ("lint", node(&[], true)),
+        ]
+        .map(|(n, node)| (n.to_owned(), node))
+        .into();
+        if let Some(n) = all.get_mut("asked") {
+            n.manual = true;
+        }
+        let mut ran: BTreeMap<String, TaskRecord> =
+            ["migrate", "seed", "index", "both", "asked", "lint"]
+                .map(|t| (t.to_owned(), rec("done", "")))
+                .into();
+        ran.insert("broken".into(), rec("failed", ""));
+        let got = ran_against(&all, "db", &ran, |_| false);
+        assert_eq!(got.again, ["both", "migrate"]);
+        assert_eq!(got.through, ["index", "seed"]);
+        // One at work through the app ends done, for what it wrote before.
+        assert_eq!(
+            ran_against(&all, "db", &ran, |t| t == "never")
+                .through
+                .len(),
+            3
+        );
     }
 
     fn rec(result: &str, inputs: &str) -> TaskRecord {

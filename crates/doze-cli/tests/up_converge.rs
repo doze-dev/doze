@@ -117,6 +117,36 @@ impl Stack {
     }
 }
 
+/// A stack whose folder leaves no room for a socket's path is told so, with the length and the ways out, before
+/// anything is written or started; what is at fault is no bug of doze's.
+#[cfg(unix)]
+#[test]
+fn a_folder_too_long_for_a_socket_is_said_with_what_to_do() {
+    let s = Stack::new();
+    let long = s.sb.root.join("d".repeat(120));
+    let head = format!("data_dir = \"{}\"\n", long.display());
+    std::fs::write(&s.config, head + &app("api", &s.marker("api"), "one")).unwrap();
+    let len = long.join("run/doze.admin.sock").as_os_str().len();
+    for args in [
+        &["up", "--all"][..],
+        &["up", "--all", "--dry-run"],
+        &["wake", "api"],
+    ] {
+        let r = fixture::run(&s.sb, &s.host, Terminals::default(), false, args);
+        assert_ne!(r.code, 0, "{args:?}");
+        for part in [
+            &format!("is {len} bytes"),
+            "at most",
+            "data_dir",
+            "DOZE_HOME",
+        ] {
+            assert!(r.stderr.contains(part), "{part} is not in {}", r.stderr);
+        }
+        assert!(!r.stderr.contains("doze bug"), "{}", r.stderr);
+    }
+    assert!(!long.exists(), "nothing is made for it");
+}
+
 #[test]
 fn up_restarts_the_daemon_only_when_doze_hcl_changed_and_brings_back_what_was_awake() {
     if !Path::new("/bin/sh").exists() || !setup::sockets() {
@@ -296,4 +326,30 @@ fn up_judges_the_file_with_its_own_vars() {
     s.up(&["--var", "word=two"]);
     assert_ne!(s.daemon(), before, "not restarted");
     assert_eq!(s.read("web"), "two");
+}
+
+/// The daemon reads the project's `.env` as `doze up` does: an app gets its value, an edit to a value a block reads is
+/// a changed block, and an edit to anything else there is none.
+#[test]
+fn an_edit_to_dotenv_is_an_edit_to_the_block_that_reads_it() {
+    if !Path::new("/bin/sh").exists() || !setup::sockets() {
+        return;
+    }
+    let s = Stack::new();
+    let _reap = Reap(s.sb.home(), s.config.clone());
+    let web = s.marker("web");
+    let dotenv = |text: &str| std::fs::write(s.sb.project().join(".env"), text).unwrap();
+    dotenv("DZ_WORD=one\n");
+    s.write(&[app("web", &web, "${env(\"DZ_WORD\")}")]);
+    s.up(&[]);
+    assert_eq!(s.read("web"), "one");
+    s.up_unchanged();
+    dotenv("DZ_WORD=one # still\nOTHER=1\n");
+    s.up_unchanged();
+    dotenv("DZ_WORD=two\n");
+    s.up_restarted("web changed in doze.hcl");
+    assert_eq!(s.read("web"), "two");
+    s.up_unchanged();
+    let down = fixture::run(&s.sb, &s.host, Terminals::default(), false, &["down"]);
+    assert_eq!(down.code, 0, "{}", down.stderr);
 }

@@ -141,6 +141,11 @@ impl<F: Fs> Shares<F> {
         .await
     }
 
+    /// Whether the record has `name` turned off.
+    pub(crate) fn is_off(&self, name: &str) -> bool {
+        self.of(name, |s| s.off).unwrap_or_default()
+    }
+
     /// Whether `name` is off, for the next daemon too.
     ///
     /// # Errors

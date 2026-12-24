@@ -78,11 +78,13 @@ mod tests {
         Stack {
             name: "t".into(),
             config_name: "doze.hcl".into(),
+            home: "/nonexistent".into(),
             data_dir: "/nonexistent".into(),
             state_file: "/nonexistent/.doze/state.json".into(),
             idle_timeout: None,
             extra_env: Default::default(),
             log_limits: Default::default(),
+            nodes: Default::default(),
             services,
         }
     }

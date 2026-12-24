@@ -196,6 +196,24 @@ fn told(d: &Daemon, shares: &Shares, ask: &ShareAsk) -> ShareView {
     }
 }
 
+/// It is not turned off. A reset turns it off for as long as it lasts, and is waited for.
+async fn not_off(d: &Daemon, name: &str) -> Result<(), Refused> {
+    let off = || d.engine().get(name).is_some_and(|i| i.off);
+    if off()
+        && let Some(host) = &d.inner.host
+    {
+        drop(host.turn(name).await);
+    }
+    if !off() {
+        return Ok(());
+    }
+    // One that a reset left half done is no person's off, and is not turned on.
+    Err(match crate::admin::half_reset(d, name) {
+        Some(why) => Refused::new(words::not_ready(name, &words::in_its_words(name, &why)), ""),
+        None => Refused::new(words::off(name), fault::OFF),
+    })
+}
+
 /// The container awake and ready, and connections going through to it.
 async fn awake(
     d: &Daemon,
@@ -204,12 +222,16 @@ async fn awake(
     project: &ShareProject,
 ) -> Result<ShareView, Refused> {
     let name = &ask.name;
-    if d.engine().get(name).is_some_and(|i| i.off) {
-        return Err(Refused::new(words::off(name), fault::OFF));
-    }
+    not_off(d, name).await?;
     aligned(d, name).await;
     let cause = Cause::Dependency(project.name.clone());
-    if let Err(e) = d.engine().wake(name, cause).await {
+    let mut woken = d.engine().wake(name, cause.clone()).await;
+    if matches!(woken, Err(Error::Off(_))) {
+        // A reset came between.
+        not_off(d, name).await?;
+        woken = d.engine().wake(name, cause).await;
+    }
+    if let Err(e) = woken {
         let (why, code) = match &e {
             Error::Off(_) => (words::off(name), fault::OFF),
             // It runs on, and may be ready in a while: asked again, it answers.

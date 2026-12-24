@@ -63,11 +63,13 @@ async function killShared(w: World): Promise<void> {
   need(again === 1, `it was started ${again} times, not once`);
 }
 
-/** `name` reset by its own daemon, asked until it says that it is done. */
+/** `name` reset by its own daemon, asked until it says that it is done: what the plan lists is what is agreed to. */
 async function resetShared(w: World, name: string, seconds = 120): Promise<void> {
   const end = performance.now() + seconds * 1000;
   for (;;) {
-    const said = await w.asked("reset", name).catch((e) => ({ ok: false, error: String(e) }));
+    const plan = await w.asked("resetplan", name).catch(() => null);
+    const agreed = plan?.reset?.deletes?.map((d) => d.name) ?? [];
+    const said = await w.asked("reset", name, { agreed }).catch((e) => ({ ok: false, error: String(e) }));
     if (said.ok) return;
     need(performance.now() < end, `${name} was not reset: ${said.error}`);
     await sleep(500);
@@ -192,6 +194,8 @@ export const STEPS: Record<string, Step> = {
     run: async (w) => {
       const [a, b] = both(w);
       await Promise.all([w.up(a), w.up(b)]);
+      // One with names on takes its turn at this machine's names service: nothing goes on then.
+      need(/^127\.0\.0\.1:\d+$/.test(await w.told(EIGHTEEN)), `names are on: ${EIGHTEEN} is at ${await w.told(EIGHTEEN)}`);
       need(w.served("shared") === 1, `the shared daemon served ${w.served("shared")} times, not once`);
       const now = await w.users(EIGHTEEN);
       need(now.join() === "alpha,beta", `both use it: ${now}`);

@@ -24,6 +24,8 @@ pub(crate) const HURRY_GRACE: Duration = Duration::from_secs(2);
 const HURRY_WAIT: Duration = Duration::from_secs(6);
 /// How long the last kills get to be reaped and said.
 const REAP_WAIT: Duration = Duration::from_secs(1);
+/// A [`crate::machine::Machine::mark`] past every start.
+const ALL: u64 = u64::MAX;
 
 impl Engine {
     /// Stops `name` if it runs, cancels a start in flight and a pending restart, and releases the needs it held once
@@ -48,15 +50,31 @@ impl Engine {
         Ok(())
     }
 
-    /// Stops everything (cancelling starts and restarts) and waits, within the shutdown limit (120 s), until nothing
-    /// runs.
+    /// The run of `name` there is now, for [`Engine::stop_run`]; `None` when none runs, or its stop has begun.
+    pub fn run_of(&self, name: &str) -> Option<u64> {
+        self.update(|c| c.m.unit(name))
+    }
+
+    /// [`Engine::stop`] of `run` ([`Engine::run_of`]) and of no later one: what was decided from a look at one run never
+    /// stops, or cancels the start of, the next.
+    pub async fn stop_run(&self, name: &str, run: u64, cause: Cause) -> Result<(), Error> {
+        let fx = self.update(|c| c.m.stop_unit(name, run, cause))?;
+        for w in self.run(fx) {
+            let _ = w.await;
+        }
+        Ok(())
+    }
+
+    /// Stops everything there is now (cancelling starts and restarts) and waits, within the shutdown limit (120 s), until
+    /// it is gone. A connection that comes to an instance on its way out waits, and wakes it again, as after
+    /// [`Engine::stop`]: that start is left.
     pub async fn stop_all(&self, cause: Cause) {
         let deadline = tokio::time::Instant::now() + SHUTDOWN_LIMIT;
-        let fx = self.update(|c| c.m.stop_all(cause.clone()));
+        let (mark, fx) = self.update(|c| (c.m.mark(), c.m.stop_all(cause.clone())));
         for w in self.run(fx) {
             let _ = tokio::time::timeout_at(deadline, w).await;
         }
-        if !self.wait_quiet(cause, deadline).await {
+        if !self.wait_quiet(mark, cause, deadline).await {
             tracing::warn!("stopping took longer than {SHUTDOWN_LIMIT:?}; giving up waiting");
         }
     }
@@ -78,7 +96,7 @@ impl Engine {
             for w in self.run(fx) {
                 let _ = w.await;
             }
-            self.wait_quiet(Cause::Shutdown, deadline).await
+            self.wait_quiet(ALL, Cause::Shutdown, deadline).await
         };
         if let Ok(true) = tokio::time::timeout_at(deadline, ordered).await {
             return;
@@ -99,7 +117,7 @@ impl Engine {
         for w in waits {
             let _ = tokio::time::timeout_at(until, w).await;
         }
-        if self.wait_quiet(Cause::Shutdown, until).await {
+        if self.wait_quiet(ALL, Cause::Shutdown, until).await {
             return;
         }
         // Still there: killed now, and given a moment to be reaped, so each kill is said rather than done unsaid by
@@ -108,7 +126,11 @@ impl Engine {
             h.kill(Why::OutOfTime);
         }
         if !self
-            .wait_quiet(Cause::Shutdown, tokio::time::Instant::now() + REAP_WAIT)
+            .wait_quiet(
+                ALL,
+                Cause::Shutdown,
+                tokio::time::Instant::now() + REAP_WAIT,
+            )
             .await
         {
             tracing::warn!("the shutdown's kills had not all been reaped {REAP_WAIT:?} later");
@@ -140,15 +162,16 @@ impl Engine {
         })
     }
 
-    /// Waits until the machine is quiet (true) or `deadline` passes (false), stopping whatever registers meanwhile.
-    async fn wait_quiet(&self, cause: Cause, deadline: tokio::time::Instant) -> bool {
+    /// Waits until what had begun by `mark` is gone (true) or `deadline` passes (false), stopping what of it registers
+    /// meanwhile.
+    async fn wait_quiet(&self, mark: u64, cause: Cause, deadline: tokio::time::Instant) -> bool {
         let mut changes = self.changes();
         loop {
             let fx = self.update(|c| {
-                if c.m.quiet() {
+                if c.m.quiet_since(mark) {
                     None
                 } else {
-                    Some(c.m.stop_all(cause.clone()))
+                    Some(c.m.stop_begun_by(mark, cause.clone()))
                 }
             });
             let Some(fx) = fx else { return true };

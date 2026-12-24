@@ -116,8 +116,8 @@ export class World {
   }
 
   /** `op` asked of the shared daemon. */
-  asked(op: string, db?: string): Promise<Answer> {
-    return ask(join(this.state("shared") ?? "/nonexistent", "run", "doze.admin.sock"), op, db);
+  asked(op: string, db?: string, more?: object): Promise<Answer> {
+    return ask(join(this.state("shared") ?? "/nonexistent", "run", "doze.admin.sock"), op, db, more);
   }
 
   /** The state of the shared container `name`, as its own daemon says it. */
@@ -148,6 +148,12 @@ export class World {
     const said = await this.asked("sleep", name);
     if (!said.ok) throw new Error(`${name} was not put to sleep: ${said.error}`);
     await this.slept(name, 40);
+  }
+
+  /** Where the shared `name` is reached, as its own daemon says it: a name when that has names on. */
+  async told(name: string): Promise<string> {
+    const v = (await this.asked("status")).instances?.find((i) => i.name === name);
+    return v?.domain || v?.endpoint || "nowhere";
   }
 
   /** The port the shared `name` was given on 127.0.0.1. */

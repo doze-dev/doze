@@ -18,6 +18,7 @@ pub(crate) mod down;
 mod dry;
 pub(crate) mod env;
 pub(crate) mod fetch;
+pub(crate) mod first_start;
 pub(crate) mod format;
 mod graph;
 mod handover;
@@ -37,6 +38,7 @@ mod remember;
 pub(crate) mod repair;
 pub(crate) mod report;
 mod reread;
+mod reset;
 mod run;
 pub(crate) mod setup;
 mod shares;
@@ -93,7 +95,7 @@ pub(crate) fn dispatch(
         Cmd::Wake(n) => verbs::wake(ctx, mode, &n),
         Cmd::Sleep(n) => verbs::sleep(ctx, mode, &n),
         Cmd::Restart(n) => verbs::restart(ctx, mode, &n),
-        Cmd::Reset(n) => verbs::reset(ctx, mode, &n),
+        Cmd::Reset(n) => reset::reset(ctx, mode, &n),
         Cmd::Off(n) => verbs::on_off(ctx, mode, &n, true),
         Cmd::On(n) => verbs::on_off(ctx, mode, &n, false),
         Cmd::Pin(p) => pin::run(ctx, mode, &p),

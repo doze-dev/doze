@@ -91,7 +91,16 @@ pub(crate) async fn on_absent(d: &Daemon, op: Op, name: &str) -> Option<Response
     let (host, shares) = d.inner.host.as_ref().zip(d.inner.shares.as_ref())?;
     let verb = matches!(
         op,
-        Op::Up | Op::Boot | Op::Wake | Op::Restart | Op::Down | Op::Sleep | Op::Off | Op::On
+        Op::Up
+            | Op::Boot
+            | Op::Wake
+            | Op::Restart
+            | Op::Down
+            | Op::Sleep
+            | Op::Off
+            | Op::On
+            | Op::Reset
+            | Op::ResetPlan
     );
     if !verb || name.is_empty() || d.engine().get(name).is_some() {
         return None;
