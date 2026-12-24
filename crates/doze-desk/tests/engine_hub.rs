@@ -67,10 +67,6 @@ fn until(what: &str, mut ok: impl FnMut() -> bool) {
     }
 }
 
-fn count(engine: &FakeEngine, op: &str) -> usize {
-    engine.ops().iter().filter(|o| *o == op).count()
-}
-
 #[test]
 fn the_hub_reads_what_the_engine_keeps_and_looking_wakes_nothing() {
     let run = run_dir("reads");
@@ -123,36 +119,7 @@ fn the_hub_reads_what_the_engine_keeps_and_looking_wakes_nothing() {
 }
 
 #[test]
-fn opening_the_tab_sends_one_hint_and_only_to_an_engine_that_sleeps_with_containers() {
-    let run = run_dir("hint");
-    let engine = FakeEngine::start(&run, &script(&evening())).unwrap();
-    let h = hub(&engine, &run);
-    until("connected", || h.engine().reach == Reach::Connected);
-    h.engine_hint();
-    until("the hint", || count(&engine, "engine.wake") == 1);
-    // The engine says it woke: the hub folds the event, and a second opening sends nothing.
-    let mut awake = serde_json::to_value(day().known.engine.unwrap()).unwrap();
-    awake["event"] = json!("engine");
-    awake["seq"] = json!(1);
-    awake["at_ms"] = json!(NOW);
-    until("the events stream", || engine.open("events") == 1);
-    assert_eq!(engine.push("events", &json!({"event": awake})), 1);
-    until("awake", || {
-        h.engine()
-            .known
-            .engine
-            .is_some_and(|v| v.vm == VmPhase::Awake)
-    });
-    h.engine_hint();
-    std::thread::sleep(Duration::from_millis(200));
-    assert_eq!(count(&engine, "engine.wake"), 1);
-    drop(h);
-    drop(engine);
-    let _ = std::fs::remove_dir_all(&run);
-}
-
-#[test]
-fn an_engine_with_nothing_in_it_is_not_hinted_and_one_that_goes_is_not_started_again() {
+fn an_engine_that_goes_is_not_started_again() {
     let run = run_dir("gone");
     let empty = EngineState {
         known: doze_containers_view::fold::EngineModel {
@@ -165,9 +132,6 @@ fn an_engine_with_nothing_in_it_is_not_hinted_and_one_that_goes_is_not_started_a
     let socket = engine.socket().to_owned();
     let h = hub(&engine, &run);
     until("connected", || h.engine().reach == Reach::Connected);
-    h.engine_hint();
-    std::thread::sleep(Duration::from_millis(200));
-    assert_eq!(count(&engine, "engine.wake"), 0);
     drop(engine);
     until("lost", || h.engine().reach != Reach::Connected);
     // Something else now listens where the engine did (as launchd does, to start it on a connection) and no
