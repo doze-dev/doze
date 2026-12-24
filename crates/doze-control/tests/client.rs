@@ -134,7 +134,7 @@ fn a_shared_stack_that_is_too_old_to_share_is_said_to_be() {
 #[test]
 fn the_share_ops_are_written_so() {
     let ask = ShareAsk {
-        container: "db".into(),
+        image: "postgres:18".into(),
         stack: "shop".into(),
         dir: "/code/shop".into(),
         ..ShareAsk::default()
@@ -142,7 +142,7 @@ fn the_share_ops_are_written_so() {
     let line = |v: Vec<u8>| String::from_utf8(v).unwrap();
     assert_eq!(
         line(codec::encode(&Request::share(Op::ShareJoin, ask)).unwrap()),
-        "{\"op\":\"share.join\",\"share\":{\"container\":\"db\",\"stack\":\"shop\",\"dir\":\"/code/shop\"}}\n"
+        "{\"op\":\"share.join\",\"share\":{\"image\":\"postgres:18\",\"stack\":\"shop\",\"dir\":\"/code/shop\"}}\n"
     );
     let told = Response {
         ok: true,

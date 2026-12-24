@@ -61,6 +61,8 @@ const STEPS: usize = 6;
 #[derive(Debug)]
 pub struct Sharing {
     pub container: String,
+    /// Its image, by which a stack asks for it.
+    pub image: String,
     /// `None`: a stack has nothing of its own in it, and reaches it as everybody does.
     pub per_stack: Option<PerStack>,
     /// The container's own `url` (a template); empty: it has none.
@@ -160,10 +162,16 @@ impl<F: Fs> Parts<F> {
         let _ = self.0.engine.set(engine.clone());
     }
 
-    /// Whether `container` is one that is shared here.
+    /// The container of `image`, however the reference is spelled, when it is one that is shared here.
     #[must_use]
-    pub fn has(&self, container: &str) -> bool {
-        self.0.containers.contains_key(container)
+    pub fn of_image(&self, image: &str) -> Option<String> {
+        let read = |r: &str| r.parse::<doze_oci::Reference>().ok();
+        let asked = read(image)?;
+        let all = &self.0.containers;
+        let found = all
+            .iter()
+            .find(|(_, c)| read(&c.sharing.image).as_ref() == Some(&asked));
+        found.map(|(name, _)| name.clone())
     }
 
     /// Why a stack cannot have a part of `container`, which is not one that is shared here.
