@@ -7,7 +7,6 @@ use doze_runspec::{ContainerRequest, HostPort, Mount, PortMapping, Protocol};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::net::{IpAddr, Ipv4Addr};
-use std::path::PathBuf;
 use std::time::Duration;
 
 /// The label naming the block a container was made from.
@@ -47,15 +46,17 @@ pub struct Want {
     /// The volumes the stack's other blocks name, each with its block. Two blocks can spell one name (`a-b` with `c`, `a`
     /// with `b-c`), and then it does not say whose it is (`reset.rs`).
     pub(super) others: BTreeMap<String, String>,
-    /// The note that a reset of it is under way (`crate::reset_note`): while it is there nothing is made
-    /// or started for the block.
-    pub(super) resetting: PathBuf,
+}
+
+/// The name of the container of `block` in the stack `stack`.
+pub fn name_of(stack: &str, block: &str) -> String {
+    format!("{stack}-{}", label(block))
 }
 
 impl Want {
     pub fn new(cfg: &Config, i: &Instance, c: &Container) -> Want {
         let stack = cfg.stack();
-        let container = format!("{stack}-{}", label(&i.name));
+        let container = name_of(&stack, &i.name);
         let volumes = volume_names(&stack, i, c);
         let mut mounts: Vec<Mount> = c
             .volumes
@@ -90,7 +91,6 @@ impl Want {
         };
         Want {
             others: others(cfg, &stack, i),
-            resetting: crate::reset_note::path(&cfg.state_file(), &i.name),
             stack,
             block: i.name.clone(),
             container,

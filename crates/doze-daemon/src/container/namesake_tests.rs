@@ -62,12 +62,30 @@ fn another_folder_with_the_same_stack_and_container_refuses_the_reset() {
         ("the same, disabled", paused.as_str(), "shop", true),
         ("the same, renamed since it ran", SHOP, "old", true),
         (
-            "a stack name of its own by now",
+            "the same, on a branch without db",
+            "stack = \"shop\"\n",
+            "shop",
+            true,
+        ),
+        (
+            "a new name it has not run under",
             renamed.as_str(),
             "shop",
+            true,
+        ),
+        (
+            "a name of its own that it has run under",
+            renamed.as_str(),
+            "shop-two",
             false,
         ),
-        ("db is no container there", app, "shop", false),
+        ("db is no container there now", app, "shop", true),
+        (
+            "db is no container there, and it ran as other",
+            app,
+            "other",
+            false,
+        ),
         (
             "a doze.hcl that does not read, last run as shop",
             "stack = ",
@@ -92,7 +110,9 @@ fn another_folder_with_the_same_stack_and_container_refuses_the_reset() {
         assert_eq!(why.is_some(), shares, "{what}: {why:?}");
         if let Some(why) = why {
             assert!(
-                why.contains(&*other.to_string_lossy()) && why.contains("`stack = \"…\"`"),
+                why.contains(&*other.to_string_lossy())
+                    && why.contains("`stack = \"…\"`")
+                    && why.contains("no longer sees the data it has now"),
                 "{what}: {why}"
             );
         }

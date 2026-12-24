@@ -2,7 +2,7 @@
 //! deleting ([`ContainerPlanner::reset`]). `reset.rs` says which is whose.
 //!
 //! Every step may be the last (the daemon killed, the engine gone), and is safe to do again: one already done answers
-//! "no such container" or "no such volume". The note that a reset is under way is written before the first of them and
+//! "no such container" or "no such volume". The record of the reset is written before the first of them and
 //! holds the volumes by name, because the unnamed ones are known only from the container, which goes first.
 //!
 //! For the same reason the names a person agreed to lose are kept until a reset is done: an unnamed volume is one of the
@@ -20,7 +20,7 @@ impl ContainerPlanner {
     /// What a reset would delete and leave now; it changes nothing and wakes nothing. `owed`: what a reset cut short
     /// still has to delete. `Err`: why a reset would delete nothing.
     pub(crate) fn reset_plan(&self, owed: &Owed) -> Result<Found, String> {
-        self.look(owed).map(|(_, found)| found)
+        self.look(owed, true).map(|(_, found)| found)
     }
 
     /// A person agreed to lose these: the unnamed volumes among them are the block's though their container has gone.
@@ -28,11 +28,14 @@ impl ContainerPlanner {
         names.clone_into(&mut crate::lock(&self.agreed));
     }
 
-    fn look(&self, owed: &Owed) -> Result<(Client, Found), String> {
+    /// `asked_now`: a person asks, so another project that shares it all refuses the reset. One that was agreed to
+    /// before is finished whoever has come since: nothing of theirs can have started on it (`crate::reset_note`).
+    fn look(&self, owed: &Owed, asked_now: bool) -> Result<(Client, Found), String> {
         if let Some(why) = self.uninstalled() {
             return Err(why);
         }
-        if let Some(why) = super::namesake::refusal(&self.home, &self.dir, &self.want) {
+        let shared = || super::namesake::refusal(&self.home, &self.dir, &self.want);
+        if let Some(why) = asked_now.then(shared).flatten() {
             return Err(why);
         }
         let mut owed = owed.clone();
@@ -58,30 +61,25 @@ impl ContainerPlanner {
         for name in [its].into_iter().chain(named) {
             containers.extend(inspect(c, name)?);
         }
-        let old = owed.stacks.iter().filter(|s| **s != self.want.stack);
-        let elsewhere = old.filter_map(|s| {
-            let other = super::namesake::other(&self.home, &self.dir, s, &self.want.block)?;
-            Some((s.clone(), other.has_it(s)))
-        });
         Ok(Has {
             volumes: all_volumes(c)?,
             containers,
-            elsewhere: elsewhere.collect(),
         })
     }
 
     /// Deletes the container and the volumes that are the block's, and answers what went and what was left. `begin` is
-    /// given what was found, may refuse it, and writes the note that the reset is under way; nothing is deleted before
-    /// it, and nothing when it fails. Nothing can make the container ready meanwhile, and the next start makes it, and
+    /// given what was found, may refuse it, writes the record of the reset and tells the tasks; nothing is deleted before
+    /// it, and nothing when it fails. `asked_now`: see `look`. Nothing can make the container ready meanwhile, and the next start makes it, and
     /// its volumes, new.
     pub(crate) fn reset(
         &self,
         owed: &Owed,
+        asked_now: bool,
         begin: &mut dyn FnMut(&Found) -> Result<(), String>,
     ) -> Result<Found, NotReset> {
         // Held to the end: `prepare` waits here, and one that was making the container ends first.
         let _held = crate::lock(&self.work);
-        let (mut c, found) = self.look(owed).map_err(NotReset::before)?;
+        let (mut c, found) = self.look(owed, asked_now).map_err(NotReset::before)?;
         begin(&found).map_err(NotReset::before)?;
         *crate::lock(&self.ready) = None;
         crate::lock(&self.made).clear();

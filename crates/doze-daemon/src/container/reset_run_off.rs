@@ -19,15 +19,16 @@ impl ContainerPlanner {
         names.clone_into(&mut crate::lock(&self.agreed));
     }
 
-    /// Nothing to delete; the note is written all the same, for the folders that go after it.
+    /// Nothing to delete; the record is written all the same, for the folders that go after it.
     pub(crate) fn reset(
         &self,
         owed: &Owed,
+        _asked_now: bool,
         begin: &mut dyn FnMut(&Found) -> Result<(), String>,
     ) -> Result<Found, NotReset> {
         let found = Found {
             owed: Owed {
-                folder: true,
+                empty: true,
                 ..owed.clone()
             },
             empty: true,

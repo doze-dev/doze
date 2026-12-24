@@ -1,7 +1,7 @@
 //! A reset of a real database in a real containers engine: rows written, reset, the database new, twice; the volume
 //! something else made and the folder untouched; an unnamed volume another container mounts by name left with what is
 //! in it, and a task run again; a reset whose daemon is killed half-way, finished by the next; a migration at work; another
-//! project's folder that shares the container; and a set that changed since it was agreed to. Run by hand against a throwaway engine, never one in use:
+//! project's folder that shares the container; a project copied, and moved, with a reset half done; and a set that changed since it was agreed to. Run by hand against a throwaway engine, never one in use:
 //!
 //! ```sh
 //! doze-containersd --data $D/data --run $D/run --assets $SET --no-names --idle-exit-secs never &
@@ -55,8 +55,18 @@ container "db" {
 }
 "#;
 
+/// doze's home of the project in `dir`: beside it, as it is never inside.
+fn home_of(dir: &Path) -> PathBuf {
+    let name = dir.file_name().unwrap().to_string_lossy();
+    dir.with_file_name(format!("{name}-home"))
+}
+
 fn planner(dir: &Path, src: &str) -> Arc<ContainerPlanner> {
-    let home = dir.join("home").to_string_lossy().into_owned();
+    planner_of(dir, &home_of(dir), src)
+}
+
+fn planner_of(dir: &Path, home: &Path, src: &str) -> Arc<ContainerPlanner> {
+    let home = home.to_string_lossy().into_owned();
     let env = BTreeMap::from([("DOZE_HOME".to_owned(), home)]);
     let path = dir.join("doze.hcl").to_string_lossy().into_owned();
     let cfg = crate::entry::with_options("0.0.0", &doze_config::NoModules, env, |o| {
@@ -69,6 +79,12 @@ fn planner(dir: &Path, src: &str) -> Arc<ContainerPlanner> {
         socket: std::env::var("DOZE_RESET_SOCKET").unwrap().into(),
         ..ContainerPlanner::new(&cfg, &i, doze.canonicalize().unwrap()).unwrap()
     })
+}
+
+/// Removes the project in `dir` and doze's home of it.
+fn remove(dir: &Path) {
+    let _ = std::fs::remove_dir_all(dir);
+    let _ = std::fs::remove_dir_all(home_of(dir));
 }
 
 /// What Postgres answers to `sql` once it takes connections, as text: its last line before that is a moment early.
@@ -136,8 +152,9 @@ async fn a_real_database_is_new_after_its_reset() {
             labels: BTreeMap::new(),
         })
         .unwrap();
-    let e = Engine::builder("resetproof", dir.join("data"))
-        .state_file(p.want.resetting.with_file_name("state.json"))
+    let e = Engine::builder("resetproof", p.home.join("projects/it"))
+        .home(&p.home)
+        .state_file(p.dir.join(".doze/state.json"))
         .service(Service::planned("db", p.clone()))
         .build()
         .unwrap();
@@ -169,7 +186,7 @@ async fn a_real_database_is_new_after_its_reset() {
         "kept"
     );
     e.shutdown().await;
-    let _ = std::fs::remove_dir_all(&dir);
+    remove(&dir);
 }
 
 /// The one unnamed volume db's container has.
@@ -259,8 +276,9 @@ async fn an_unnamed_volume_another_container_mounts_by_name_is_left_with_its_dat
     let p = planner(&dir, UNNAMED);
     let ran = dir.join("ran");
     let count = TaskSpec::new(["/bin/sh", "-c", "echo ran >> ran"], &dir);
-    let e = Engine::builder("resetproof", dir.join("data"))
-        .state_file(p.want.resetting.with_file_name("state.json"))
+    let e = Engine::builder("resetproof", p.home.join("projects/it"))
+        .home(&p.home)
+        .state_file(p.dir.join(".doze/state.json"))
         .service(Service::planned("db", p.clone()))
         .service(Service::task("migrate", count).needs("db"))
         .build()
@@ -299,7 +317,7 @@ async fn an_unnamed_volume_another_container_mounts_by_name_is_left_with_its_dat
         assert!(asked.contains("does not exist"), "{state:?}: {asked:?}");
     }
     e.shutdown().await;
-    let _ = std::fs::remove_dir_all(&dir);
+    remove(&dir);
 }
 
 /// One volume, one container, and a migration that takes its time while the file `slow` is there.
@@ -324,14 +342,19 @@ struct Stack {
 
 /// The stack of `src` in `dir`, as a daemon that has just started has it.
 fn stack(dir: &Path, src: &str) -> Stack {
+    stack_of(dir, &home_of(dir), src)
+}
+
+/// The same under this doze's home.
+fn stack_of(dir: &Path, home: &Path, src: &str) -> Stack {
     std::fs::create_dir_all(dir).unwrap();
     std::fs::write(dir.join("doze.hcl"), src).unwrap();
-    let p = planner(dir, src);
+    let p = planner_of(dir, home, src);
     let line = "echo began >> ran; if [ -e slow ]; then sleep 60; fi; echo ended >> ran";
     let migrate = TaskSpec::new(["/bin/sh", "-c", line], dir);
-    let e = Engine::builder("resetproof", dir.join("data"))
-        // Beside it the planner looks for the note.
-        .state_file(p.want.resetting.with_file_name("state.json"))
+    let e = Engine::builder("resetproof", p.home.join("projects/it"))
+        .home(&p.home)
+        .state_file(p.dir.join(".doze/state.json"))
         .service(Service::planned("db", p.clone()))
         .service(Service::task("migrate", migrate).needs("db"))
         .build()
@@ -419,7 +442,7 @@ async fn a_reset_whose_daemon_is_killed_is_finished_by_the_next() {
         let ran = s.ran().len();
         // This daemon goes without a word, as a killed one does; the child is the one that resets.
         s.e.shutdown().await;
-        let note = s.p.want.resetting.clone();
+        let note = s.p.place.record(&s.p.want.container);
         let mut child = std::process::Command::new(std::env::current_exe().unwrap())
             .args(["the_daemon_that_is_killed", "--ignored", "--nocapture"])
             .env("DOZE_RESET_KILLED", &dir)
@@ -458,6 +481,91 @@ async fn a_reset_whose_daemon_is_killed_is_finished_by_the_next() {
         assert!(yes(&s.d).await.ok);
     }
     assert!(cut > 0, "every reset ended before the kill");
+    remove(&dir);
+}
+
+/// Rows in db and `migrate` run, then a reset whose daemon is killed once the container went: the volume is there still.
+async fn half_reset(dir: &Path) {
+    for _ in 0..5 {
+        let s = stack(dir, PLAIN);
+        s.marked().await;
+        s.e.wake("migrate", Cause::Connection).await.unwrap();
+        s.e.shutdown().await;
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["the_daemon_that_is_killed", "--ignored", "--nocapture"])
+            .env("DOZE_RESET_KILLED", dir)
+            .spawn()
+            .unwrap();
+        there(&s.p.place.record(&s.p.want.container)).await;
+        child.kill().unwrap();
+        child.wait().unwrap();
+        if s.p.half_reset().is_some() && names(&s.p).contains(&"resetproof-db-data".to_owned()) {
+            return;
+        }
+        yes(&s.d).await;
+    }
+    panic!("no reset was cut short with its volume there");
+}
+
+async fn finished(s: &Stack) -> Vec<String> {
+    let mut said = Vec::new();
+    let all = std::slice::from_ref(&s.p);
+    let left = resets_owed::finish(&s.e, all, resets_owed::START, &mut |l| said.push(l)).await;
+    assert!(left.is_empty());
+    println!("{said:#?}");
+    said
+}
+
+/// A project is copied, and then moved, with a reset of its database half done. The copy deletes nothing and starts
+/// nothing, and works by itself once the project that asked has finished; the moved one finishes it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs a throwaway containers engine: see the comment"]
+async fn a_copied_and_a_moved_project_with_a_reset_half_done() {
+    let dir = scratch("t");
+    let (a, home) = (dir.join("a"), home_of(&dir.join("a")));
+    half_reset(&a).await;
+    let copy = dir.join("copy");
+    let done = std::process::Command::new("cp")
+        .arg("-R")
+        .args([&a, &copy])
+        .status();
+    assert!(done.unwrap().success());
+    let c = stack_of(&copy, &home, PLAIN);
+    let had = names(&c.p);
+    let said = finished(&c).await;
+    assert!(
+        said.len() == 1 && said[0].contains(&*a.to_string_lossy()),
+        "{said:?}"
+    );
+    assert!(c.e.wake("db", Cause::Connection).await.is_err());
+    assert!(c.e.wake("migrate", Cause::Connection).await.is_err());
+    assert_eq!(names(&c.p), had, "the copy deleted something");
+    let s = stack(&a, PLAIN);
+    assert!(finished(&s).await[1].starts_with("finished"));
+    s.is_new().await;
+    s.e.shutdown().await;
+    let ran = c.ran().len();
+    c.is_new().await;
+    c.e.wake("migrate", Cause::Connection).await.unwrap();
+    assert_eq!(
+        c.ran().len(),
+        ran + 2,
+        "migrate did not run again in the copy"
+    );
+    c.e.shutdown().await;
+    std::fs::remove_dir_all(&copy).unwrap();
+
+    half_reset(&a).await;
+    let moved = dir.join("moved");
+    std::fs::rename(&a, &moved).unwrap();
+    let m = stack_of(&moved, &home, PLAIN);
+    let ran = m.ran().len();
+    assert!(finished(&m).await[1].starts_with("finished"));
+    m.is_new().await;
+    m.e.wake("migrate", Cause::Connection).await.unwrap();
+    assert_eq!(m.ran().len(), ran + 2, "migrate did not run again");
+    m.e.shutdown().await;
+    assert!(yes(&m.d).await.ok);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -486,7 +594,7 @@ async fn a_migration_at_work_is_stopped_and_runs_again() {
     assert_eq!(s.ran(), ["began", "began", "ended"]);
     s.e.shutdown().await;
     assert!(yes(&s.d).await.ok);
-    let _ = std::fs::remove_dir_all(&dir);
+    remove(&dir);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -498,22 +606,30 @@ async fn another_folder_that_shares_the_container_refuses_the_reset() {
     let other = dir.join("two/doze.hcl");
     std::fs::create_dir_all(other.parent().unwrap()).unwrap();
     std::fs::write(&other, PLAIN).unwrap();
-    doze_projects::update(&s.p.home.join("projects/two"), |r| {
-        r.config = other.to_string_lossy().into_owned();
-    })
-    .unwrap();
+    let ran_as = |name: &str| {
+        doze_projects::update(&s.p.home.join("projects/two"), |r| {
+            r.config = other.to_string_lossy().into_owned();
+            r.name = name.into();
+        })
+        .unwrap();
+    };
+    ran_as("resetproof");
     let r = yes(&s.d).await;
     println!("{}", r.error);
     assert!(!r.ok && r.error.contains("two"), "{}", r.error);
     s.has_its_row().await;
-    // The other gives itself a name of its own.
+    // The other gives itself a name of its own, and runs under it.
     std::fs::write(&other, PLAIN.replace("resetproof", "resettwo")).unwrap();
+    let r = yes(&s.d).await;
+    println!("{}", r.error);
+    assert!(!r.ok, "its data is its own until it has run elsewhere");
+    ran_as("resettwo");
     let r = yes(&s.d).await;
     assert!(r.ok, "{}", r.error);
     s.is_new().await;
     s.e.shutdown().await;
     assert!(yes(&s.d).await.ok);
-    let _ = std::fs::remove_dir_all(&dir);
+    remove(&dir);
 }
 
 /// What would go has changed since the yes: once by a volume with the block's labels, once by doze making the container
@@ -578,5 +694,5 @@ async fn a_set_that_changed_since_it_was_agreed_to_is_asked_for_again() {
     let left = names(&s.p);
     assert!(!agreed.iter().any(|n| left.contains(n)), "{left:?}");
     s.e.shutdown().await;
-    let _ = std::fs::remove_dir_all(&dir);
+    remove(&dir);
 }

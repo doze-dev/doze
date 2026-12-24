@@ -48,6 +48,7 @@ pub mod tls;
 mod topics;
 mod unary;
 pub mod view;
+mod wipe;
 mod wire;
 pub mod zone_peer;
 
@@ -278,6 +279,10 @@ impl Daemon {
         info: StackInfo,
         socket: PathBuf,
     ) -> Daemon {
+        engine.bar_starts_with(Arc::new(|stack, name| {
+            // A container's planner asks for its own.
+            reset_note::Place::of(stack).barred(name, None)
+        }));
         let inner = Inner {
             engine,
             labels: RwLock::new(labels),

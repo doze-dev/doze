@@ -103,32 +103,45 @@ async fn an_agreed_unnamed_volume_is_in_the_list_asked_for_again() {
     assert_eq!(names, ["shop-db", "shop-db-data", DRAWN, &new]);
 }
 
-/// What a person agreed to is in the note, and the daemon that finishes the reset deletes nothing else either: here the
+/// A yes is for one reset: an unnamed volume it named, that has come to be somebody else's, is in no later list.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_was_agreed_to_is_forgotten_once_the_reset_is_done() {
+    let s = Scratch::new("agreedonce");
+    let (d, _e, _p) = daemon(&s.0, DB);
+    let fake = willing(&s.0, true, &[data(&[OURS])], &[]);
+    let r = admin::reset(&d, "db", listed()).await;
+    assert!(r.ok, "{}", r.error);
+    drop(fake);
+    let _fake = willing(&s.0, true, &[volume(DRAWN, json!({}), &[])], &[]);
+    let plan = crate::reset_plan::answer(&d, "db").await.reset.unwrap();
+    let names: Vec<&str> = plan.deletes.iter().map(|i| i.name.as_str()).collect();
+    assert_eq!(names, ["shop-db"]);
+}
+
+/// What a person agreed to is written down, and the daemon that finishes the reset deletes nothing else either: here the
 /// container that shared the unnamed volume went in between, so nothing holds it now, but the person was told it is left.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_reset_finished_later_deletes_only_what_its_note_names() {
-    for text in [NOTE, ""] {
-        let s = Scratch::new("laterlist");
-        let (_d, e, p) = daemon(&s.0, DB);
-        half_done(&e, text);
-        let had = [data(&[OURS]), volume(DRAWN, json!({}), &[OURS])];
-        let fake = willing(&s.0, true, &had, &[]);
-        let mut said = Vec::new();
-        owed::finish(&e, std::slice::from_ref(&p), owed::START, &mut |l| {
-            said.push(l)
-        })
-        .await;
-        let last = said.last().unwrap();
-        assert!(
-            last.contains("could not be finished")
-                && last.contains("it would also delete")
-                && last.contains("unnamed volume a11a00000000"),
-            "{said:?}"
-        );
-        assert!(removed(&fake).is_empty(), "{:?}", removed(&fake));
-        assert_eq!(std::fs::read_to_string(note(&e)).unwrap(), text);
-        assert!(e.get("db").unwrap().off);
-    }
+async fn a_reset_finished_later_deletes_only_what_its_record_names() {
+    let s = Scratch::new("laterlist");
+    let (_d, e, p) = daemon(&s.0, DB);
+    half_done(&e, &owes(&e));
+    let had = [data(&[OURS]), volume(DRAWN, json!({}), &[OURS])];
+    let fake = willing(&s.0, true, &had, &[]);
+    let mut said = Vec::new();
+    owed::finish(&e, std::slice::from_ref(&p), owed::START, &mut |l| {
+        said.push(l)
+    })
+    .await;
+    let last = said.last().unwrap();
+    assert!(
+        last.contains("could not be finished")
+            && last.contains("it would also delete")
+            && last.contains("unnamed volume a11a00000000"),
+        "{said:?}"
+    );
+    assert!(removed(&fake).is_empty(), "{:?}", removed(&fake));
+    assert_eq!(still_owed(&e), Some(owes(&e)));
+    assert!(e.get("db").unwrap().off);
 }
 
 /// An older doze sends no list: it showed the person none.

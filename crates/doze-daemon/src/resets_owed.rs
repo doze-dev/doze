@@ -1,19 +1,21 @@
 //! The resets an earlier daemon was stopped in the middle of, finished before anything can start: the person asked for
-//! an empty instance, and data half removed is not data to start on. Each left its note (`crate::reset_note`).
+//! an empty instance, and data half removed is not data to start on. Each is written down (`crate::reset_note`).
 //!
 //! The rest of the stack does not wait for one that takes long (a containers engine that never answers, a very large
 //! folder): after a bound the stack starts without it. The deleting goes on, with its instance off and its name held, so
 //! that nothing can turn it on or reset it again under the work ([`hold`]).
 
 use crate::Daemon;
-use crate::admin::{not_reset, wipe};
+use crate::admin::not_reset;
 use crate::container::ContainerPlanner;
 use crate::container::reset::NotReset;
-use crate::reset_note;
+use crate::reset_note::{Place, Record, Whose};
+use crate::wipe::Wipe;
 use doze_control::ResetView;
 use doze_engine::Engine;
 use std::sync::Arc;
 use std::time::Duration;
+use tokio::sync::oneshot;
 use tokio::time::Instant;
 
 /// How often what is still under way is said, and how long the rest of the stack waits for it.
@@ -29,38 +31,63 @@ pub(crate) const START: Pace = Pace {
     within: Duration::from_secs(30),
 };
 
-/// A reset being finished on a thread of its own.
+/// A reset being finished behind the daemon.
 pub(crate) struct Unfinished {
     name: String,
-    job: tokio::task::JoinHandle<Finished>,
+    /// Hears how it ended; nothing when the work ended without a word.
+    ended: oneshot::Receiver<Finished>,
 }
 
 /// How it ended: what is said of one that is finished.
 type Finished = Result<String, NotReset>;
 
-/// Finishes each reset that is owed, all at once, and says so: when it begins, every few seconds, and how it ended. One
-/// that cannot be finished leaves its instance turned off, and the line names the way on; so does one still under way at
-/// the bound, which is answered. Call before anything can start.
+/// One that is owed, and may be finished by the daemon itself.
+struct Job {
+    name: String,
+    block: Option<Arc<ContainerPlanner>>,
+    agreed: Vec<String>,
+    /// The containers engine has to be asked.
+    asks_engine: bool,
+}
+
+/// Finishes each reset that is owed, and says so: when it begins, every few seconds, and how it ended. One that cannot be
+/// finished leaves its instance turned off, and the line names the way on; so does one still under way at the bound,
+/// which is answered. One that is not this project's to finish, or that a person has to be asked about, is said, and its
+/// instance does not start (`crate::reset_note`). Call before anything can start.
+///
+/// They are done one after another, on one thread: the daemon has few that may block, and each may wait long for an
+/// engine that says nothing. Those that need no engine come first.
 pub(crate) async fn finish(
     e: &Engine,
     containers: &[Arc<ContainerPlanner>],
     pace: Pace,
     say: &mut (dyn FnMut(String) + Send),
 ) -> Vec<Unfinished> {
-    let mut jobs = Vec::new();
+    let mut owed = Vec::new();
     for inst in e.snapshot() {
         let block = containers.iter().find(|p| p.want().block == inst.name);
-        if let Some(job) = begin(e, &inst.name, block.cloned()) {
-            say(format!(
-                "finishing the reset of {:?} that an earlier doze daemon was stopped in the middle of",
-                inst.name
-            ));
-            jobs.push(Unfinished {
-                name: inst.name,
-                job,
-            });
+        match look(e, &inst.name, block) {
+            Look::Nothing => {}
+            Look::Waits(why, new) => {
+                say(format!("{:?} does not start: {why}", inst.name));
+                if new && let Err(err) = e.data_is_new(&inst.name) {
+                    say(format!(
+                        "the tasks that ran against the data of {:?} could not be told to run again: {err}",
+                        inst.name
+                    ));
+                }
+            }
+            Look::Ours(job) => {
+                say(format!(
+                    "finishing the reset of {:?} that an earlier doze daemon was stopped in the middle of",
+                    inst.name
+                ));
+                owed.push(job);
+            }
         }
     }
+    owed.sort_by_key(|j| j.asks_engine);
+    let jobs = work_through(e, owed);
     let from = Instant::now();
     let (end, mut next) = (from + pace.within, from + pace.say_every);
     let mut left = Vec::new();
@@ -68,7 +95,7 @@ pub(crate) async fn finish(
         loop {
             tokio::select! {
                 biased;
-                done = &mut u.job => {
+                done = &mut u.ended => {
                     ended(e, &u.name, done, say).await;
                     break;
                 }
@@ -96,27 +123,70 @@ pub(crate) async fn finish(
     left
 }
 
-/// Starts to finish the reset of `name` when one is owed.
-fn begin(
-    e: &Engine,
-    name: &str,
-    block: Option<Arc<ContainerPlanner>>,
-) -> Option<tokio::task::JoinHandle<Finished>> {
-    let owed = reset_note::read(&reset_note::of(e, name))?;
-    if !owed.in_the_way(block.is_some()) {
-        // Said when it was found; the note only waits for the container to come back.
-        return None;
+/// What is owed of one instance.
+enum Look {
+    Nothing,
+    /// Why it does not start until somebody else, or a person, has the rest deleted; `true`: it will start empty.
+    Waits(String, bool),
+    Ours(Job),
+}
+
+fn look(e: &Engine, name: &str, block: Option<&Arc<ContainerPlanner>>) -> Look {
+    let place = Place::of(&e.stack());
+    let its = block.map(|p| p.want().container.as_str());
+    let owing = place.owing(name, its);
+    let Some(why) = place.barred(name, its) else {
+        // Said when it was found; the record only waits for the block to be a container again.
+        return Look::Nothing;
+    };
+    if !owing.may_finish() {
+        // Another project's reset empties the container this one has too. In any other case the reset a person asks for
+        // tells the tasks.
+        let theirs = |r: &Record| matches!(r.whose, Whose::Another(_)) && r.owed.empty;
+        return Look::Waits(why, owing.record.as_ref().is_some_and(theirs));
     }
-    let agreed = owed.agreed(&e.stack().cluster_dir(name));
-    let (e, name) = (e.clone(), name.to_owned());
-    Some(tokio::task::spawn_blocking(move || {
-        let did = wipe(&e, &name, block.as_deref(), &agreed)?;
-        Ok(match did {
-            None => "its data is removed".to_owned(),
-            Some(did) if block.is_some() => did.words().finished(),
-            Some(did) => no_container(&did),
-        })
-    }))
+    Look::Ours(Job {
+        name: name.to_owned(),
+        block: block.cloned(),
+        agreed: place.agreed(&owing, name),
+        asks_engine: block.is_some() && owing.record.is_some(),
+    })
+}
+
+/// Does `jobs` in their order, on a thread of their own.
+fn work_through(e: &Engine, jobs: Vec<Job>) -> Vec<Unfinished> {
+    let mut all = Vec::new();
+    let mut todo = Vec::new();
+    for job in jobs {
+        let (tell, ended) = oneshot::channel();
+        let name = job.name.clone();
+        all.push(Unfinished { name, ended });
+        todo.push((job, tell));
+    }
+    if !todo.is_empty() {
+        let e = e.clone();
+        tokio::task::spawn_blocking(move || {
+            for (job, tell) in todo {
+                let _ = tell.send(done(&e, &job));
+            }
+        });
+    }
+    all
+}
+
+fn done(e: &Engine, job: &Job) -> Finished {
+    let wipe = Wipe {
+        engine: e,
+        name: &job.name,
+        container: job.block.as_deref(),
+        agreed: &job.agreed,
+        asked_now: false,
+    };
+    Ok(match wipe.run()? {
+        None => "its data folder is removed".to_owned(),
+        Some(did) if job.block.is_some() => did.words().finished(),
+        Some(did) => no_container(&did),
+    })
 }
 
 /// Of an instance that was a container when its reset began: its volumes are not said to be gone.
@@ -137,10 +207,14 @@ fn no_container(did: &ResetView) -> String {
 async fn ended(
     e: &Engine,
     name: &str,
-    done: Result<Finished, tokio::task::JoinError>,
+    done: Result<Finished, oneshot::error::RecvError>,
     say: &mut (dyn FnMut(String) + Send),
 ) -> bool {
-    match done.unwrap_or_else(|err| Err(NotReset::midway(err.to_string()))) {
+    match done.unwrap_or_else(|err| {
+        Err(NotReset::midway(format!(
+            "it ended before it was done ({err})"
+        )))
+    }) {
         Ok(did) => {
             say(format!(
                 "finished the reset of {name:?} that an earlier doze daemon was stopped in the middle of: {did}"
@@ -166,7 +240,7 @@ pub(crate) fn hold(d: &Daemon, left: Vec<Unfinished>) {
         let e = d.engine().clone();
         tokio::spawn(async move {
             let _held = held;
-            let done = u.job.await;
+            let done = u.ended.await;
             let mut say = |line: String| crate::say::say(format_args!("{line}"));
             if ended(&e, &u.name, done, &mut say).await {
                 let _ = e.set_off(&u.name, false).await;

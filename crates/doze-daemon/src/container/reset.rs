@@ -20,8 +20,8 @@
 //! alone; its name says the block, except where two blocks of the stack spell the same one (`a-b` with `c`, `a` with
 //! `b-c`), and then it is left.
 //!
-//! A reset cut short may be finished after the stack was renamed. What its note names is judged by the names it was made
-//! under, which the note holds; what is there still and is not the block's to delete is left, and said.
+//! A reset cut short may be finished after the stack was renamed. What its record names is judged by the names it was made
+//! under, which the record holds; what is there still and is not the block's to delete is left, and said.
 
 use super::request::{BLOCK_LABEL, STACK_LABEL, Want};
 use crate::reset_note::Owed;
@@ -37,8 +37,6 @@ pub(crate) struct Has {
     pub(super) containers: Vec<ContainerView>,
     /// Every volume.
     pub(super) volumes: Vec<VolumeView>,
-    /// The stack names of an earlier reset that another project has now, each with what to say of it.
-    pub(super) elsewhere: BTreeMap<String, String>,
 }
 
 /// What the engine has of a block's, sorted.
@@ -48,7 +46,7 @@ pub(crate) struct Found {
     pub(super) containers: Vec<(String, String)>,
     pub(crate) deletes: Vec<ResetItemView>,
     pub(crate) leaves: Vec<ResetItemView>,
-    /// The same as a note holds it.
+    /// The same as a record holds it.
     pub(crate) owed: Owed,
     /// Of what goes, what was made since doze started and never ran ([`never_ran`]): on no list, and no loss.
     pub(crate) fresh: Vec<String>,
@@ -79,12 +77,12 @@ impl NotReset {
 impl super::ContainerPlanner {
     /// While a reset of the block is not finished: why nothing starts, and the way on.
     pub(super) fn half_reset(&self) -> Option<String> {
-        self.want.resetting.is_file().then(|| {
-            format!(
-                "a reset of it is not finished, and nothing starts on what is left of its data: `doze reset {}` finishes it",
-                self.want.block
-            )
-        })
+        self.place
+            .barred(&self.want.block, Some(&self.want.container))
+    }
+
+    pub(crate) fn place(&self) -> &crate::reset_note::Place {
+        &self.place
     }
 }
 
@@ -131,7 +129,10 @@ pub(super) fn sort(want: &Want, has: &Has, owed: &Owed) -> Result<Found, Refusal
         has,
         owed,
         out: Found {
-            owed: Owed::folder(),
+            owed: Owed {
+                folders: owed.folders.clone(),
+                ..Owed::default()
+            },
             ..Found::default()
         },
     };
@@ -151,6 +152,7 @@ pub(super) fn sort(want: &Want, has: &Has, owed: &Owed) -> Result<Found, Refusal
     }
     // With nowhere else to write, what it wrote was in the container itself, which goes.
     s.out.empty = !writes_to_left;
+    s.out.owed.empty = s.out.empty;
     Ok(s.out)
 }
 
@@ -168,7 +170,7 @@ impl Sorting<'_> {
             .push(ResetItemView::new(what, name).because(why));
     }
 
-    /// The stack names the note goes on by: this one's, and those of an earlier reset.
+    /// The stack names the record goes on by: this one's, and those of an earlier reset.
     fn stacks(&mut self) {
         let mut all = vec![self.want.stack.clone()];
         all.extend(self.owed.stacks.iter().cloned());
@@ -257,9 +259,6 @@ impl Sorting<'_> {
         };
         if !self.owed.stacks.contains(stack) {
             return Err(format!("the stack {stack} made it"));
-        }
-        if let Some(why) = self.has.elsewhere.get(stack) {
-            return Err(why.clone());
         }
         match (labels.get(BLOCK_LABEL), self.want.others.get(name)) {
             (Some(b), _) if *b != self.want.block => Err(format!("made for {b}")),

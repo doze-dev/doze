@@ -67,7 +67,6 @@ fn has(c: Option<&ContainerView>, all: &[VolumeView]) -> Has {
     Has {
         containers: c.cloned().into_iter().collect(),
         volumes: all.to_vec(),
-        ..Has::default()
     }
 }
 
@@ -210,14 +209,14 @@ fn a_volume_in_use_elsewhere_or_a_container_of_another_maker_refuses_the_whole_r
     }
 }
 
-/// The container went before the reset was cut short: the note alone says which unnamed volume was its, and a name in
-/// the note is no proof by itself.
+/// The container went before the reset was cut short: the record alone says which unnamed volume was its, and a name in
+/// the record is no proof by itself.
 #[test]
-fn a_reset_taken_up_again_deletes_what_the_note_names_and_is_still_the_blocks() {
+fn a_reset_taken_up_again_deletes_what_the_record_names_and_is_still_the_blocks() {
     let owed = Owed {
         volumes: vec![DRAWN.into(), "shop-db-old".into(), "shop-db-data".into()],
         stacks: vec!["shop".into()],
-        ..Owed::folder()
+        ..Owed::default()
     };
     let all = [
         volume(DRAWN, &json!({}), &[]),
@@ -236,10 +235,10 @@ fn a_reset_taken_up_again_deletes_what_the_note_names_and_is_still_the_blocks() 
     assert!(!got.empty);
 }
 
-/// The reset was cut short, and the stack has another name since: what the note names is judged by the name it was made
+/// The reset was cut short, and the stack has another name since: what the record names is judged by the name it was made
 /// under. What is there and is not deleted is said, whatever keeps it.
 #[test]
-fn a_note_made_under_another_stack_name_is_judged_by_that_name() {
+fn a_record_made_under_another_stack_name_is_judged_by_that_name() {
     let renamed = Want {
         stack: "store".into(),
         container: "store-db".into(),
@@ -250,9 +249,9 @@ fn a_note_made_under_another_stack_name_is_judged_by_that_name() {
         containers: vec!["shop-db".into()],
         volumes: vec!["shop-db-data".into(), "shop-db-old".into()],
         stacks: vec!["shop".into()],
-        ..Owed::folder()
+        ..Owed::default()
     };
-    // One from before volumes said their block: the note is the proof that it was judged db's.
+    // One from before volumes said their block: the record is the proof that it was judged db's.
     let all = [
         volume("shop-db-data", &labels("shop", "db"), &[OURS]),
         volume("shop-db-old", &json!({STACK_LABEL: "shop"}), &[]),
@@ -263,24 +262,7 @@ fn a_note_made_under_another_stack_name_is_judged_by_that_name() {
     assert!(got.leaves.is_empty() && got.empty);
     assert_eq!(got.owed.stacks, ["store", "shop"], "what goes on by both");
 
-    // Another project has the name now: all of it is left and said.
-    let taken = Has {
-        elsewhere: BTreeMap::from([("shop".to_owned(), "the project in /b has it".to_owned())]),
-        ..has(Some(&own()), &all)
-    };
-    let got = super::sort(&renamed, &taken, &owed).unwrap();
-    let why = "the project in /b has it";
-    assert!(got.deletes.is_empty() && got.containers.is_empty());
-    assert_eq!(
-        names(&got.leaves),
-        [
-            ("shop-db", why),
-            ("shop-db-data", why),
-            ("shop-db-old", why)
-        ]
-    );
-
-    // Not made by db under any name the note knows: a name in the note is no proof.
+    // Not made by db under any name the record knows: a name in the record is no proof.
     for (labels, why) in [
         (json!({}), "not made by doze"),
         (labels("market", "db"), "the stack market made it"),

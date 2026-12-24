@@ -8,6 +8,7 @@
 )]
 
 use super::ContainerPlanner;
+use crate::reset_note::{Owed, Place};
 use crate::{Daemon, StackInfo, admin, resets_owed as owed};
 use doze_containers_client::fake::FakeEngine;
 use doze_control::Response;
@@ -49,9 +50,16 @@ impl Drop for Scratch {
     }
 }
 
-/// `src`'s `db`, its engine's socket under `dir`.
+/// `src`'s `db` in the project `dir/shop`, doze's home and its engine's socket under `dir`.
 pub(super) fn planner(dir: &Path, src: &str) -> Arc<ContainerPlanner> {
-    let path = dir.join("doze.hcl").to_string_lossy().into_owned();
+    planner_in(dir, "shop", src)
+}
+
+/// The same in the project's folder `dir/project`.
+pub(super) fn planner_in(dir: &Path, project: &str, src: &str) -> Arc<ContainerPlanner> {
+    std::fs::create_dir_all(dir.join(project)).unwrap();
+    let path = dir.join(project).join("doze.hcl");
+    let path = path.to_string_lossy().into_owned();
     let env = BTreeMap::from([(
         "DOZE_HOME".to_owned(),
         dir.join("home").to_string_lossy().into_owned(),
@@ -68,16 +76,30 @@ pub(super) fn planner(dir: &Path, src: &str) -> Arc<ContainerPlanner> {
     })
 }
 
-fn task(name: &str, needs: &str) -> Service {
+/// The project's own record of what ran.
+pub(super) fn state_of(p: &ContainerPlanner) -> PathBuf {
+    p.dir.join(".doze/state.json")
+}
+
+pub(super) fn task(name: &str, needs: &str) -> Service {
     Service::task(name, TaskSpec::new(["/bin/sh", "-c", "exit 0"], ".")).needs(needs)
 }
 
 /// A daemon of a stack with `db`, `migrate` (needs db), `seed` (needs migrate) and `lint` (needs nothing).
 pub(super) fn daemon(dir: &Path, src: &str) -> (Daemon, Engine, Arc<ContainerPlanner>) {
-    let p = planner(dir, src);
-    let e = Engine::builder("shop", dir.join("data"))
-        // The project's own record, beside which the planner looks for the note of a reset.
-        .state_file(p.want.resetting.with_file_name("state.json"))
+    daemon_in(dir, "shop", src)
+}
+
+/// The same of the project in `dir/project`.
+pub(super) fn daemon_in(
+    dir: &Path,
+    project: &str,
+    src: &str,
+) -> (Daemon, Engine, Arc<ContainerPlanner>) {
+    let p = planner_in(dir, project, src);
+    let e = Engine::builder("shop", dir.join("home/projects").join(project))
+        .home(dir.join("home"))
+        .state_file(state_of(&p))
         .service(Service::planned("db", p.clone()))
         .service(task("migrate", "db"))
         .service(task("seed", "migrate"))
@@ -184,17 +206,30 @@ pub(super) fn removed(fake: &FakeEngine) -> Vec<String> {
         .collect()
 }
 
+/// Where a reset of db that is not finished is written down.
 pub(super) fn note(e: &Engine) -> PathBuf {
-    crate::reset_note::of(e, "db")
+    Place::of(&e.stack()).record("shop-db")
 }
 
-/// The note of a reset of db that was cut short, as it stood before anything went.
-pub(super) const NOTE: &str =
-    r#"{"folder":true,"containers":["shop-db"],"volumes":["shop-db-data"],"stacks":["shop"]}"#;
+/// What a reset of db that was cut short owes, as it stood before anything went.
+pub(super) fn owes(e: &Engine) -> Owed {
+    Owed {
+        folders: vec![e.stack().cluster_dir("db")],
+        containers: vec!["shop-db".into()],
+        volumes: vec!["shop-db-data".into()],
+        stacks: vec!["shop".into()],
+        empty: true,
+    }
+}
 
-pub(super) fn half_done(e: &Engine, text: &str) {
-    std::fs::create_dir_all(note(e).parent().unwrap()).unwrap();
-    std::fs::write(note(e), text).unwrap();
+pub(super) fn half_done(e: &Engine, owed: &Owed) {
+    Place::of(&e.stack()).write(&note(e), "db", owed).unwrap();
+}
+
+/// What the record of db's reset says; `None`: there is none.
+pub(super) fn still_owed(e: &Engine) -> Option<Owed> {
+    let owing = Place::of(&e.stack()).owing("db", Some("shop-db"));
+    owing.record.map(|r| r.owed)
 }
 
 pub(super) fn ran(e: &Engine, name: &str) {
@@ -301,7 +336,7 @@ async fn a_broken_record_of_what_ran_refuses_the_reset() {
     let plan = crate::reset_plan::answer(&d, "db").await.reset.unwrap();
     assert!(plan.refused.contains("mend it"), "{plan:?}");
     // One cut short is no further on for it: the last look is before the deleting.
-    half_done(&e, NOTE);
+    half_done(&e, &owes(&e));
     let mut said = Vec::new();
     let all = std::slice::from_ref(&p);
     owed::finish(&e, all, owed::START, &mut |l| said.push(l)).await;
@@ -343,7 +378,8 @@ async fn a_task_at_work_during_a_reset_is_stopped_before_the_database_and_runs_a
     // It ends well whatever it is asked, as a tool that catches SIGTERM to finish its statement does.
     let migrate = "trap 'kill -0 $(cat db.pid) && touch db.was.up; exit 0' TERM; echo >> ran; sleep 2 & wait; exit 0";
     let e = Engine::builder("shop", s.0.join("data"))
-        .state_file(p.want.resetting.with_file_name("state.json"))
+        .home(s.0.join("home"))
+        .state_file(state_of(&p))
         .service(Service::process(
             "db",
             doze_engine::ProcessSpec::new(sh("echo $$ > db.pid; exec sleep 600"), &s.0),
@@ -432,6 +468,7 @@ async fn another_project_that_shares_the_container_refuses_the_reset() {
     std::fs::write(other.join("doze.hcl"), DB).unwrap();
     doze_projects::update(&p.home.join("projects/other"), |r| {
         r.config = other.join("doze.hcl").to_string_lossy().into_owned();
+        r.name = "shop".into();
     })
     .unwrap();
     let fake = willing(&s.0, true, &[data(&[OURS])], &[]);
@@ -444,8 +481,19 @@ async fn another_project_that_shares_the_container_refuses_the_reset() {
     );
     assert!(fake.ops().is_empty(), "{:?}", fake.ops());
     assert!(!e.get("db").unwrap().off && !note(&e).exists());
-    // The other gives itself a name of its own: nothing is shared now.
-    std::fs::write(other.join("doze.hcl"), DB.replace("shop", "shop-two")).unwrap();
+    // On another branch, without db, or with a name it has not been started under: db's data is its own still.
+    for now in ["stack = \"shop\"\n", &DB.replace("shop", "shop-two")] {
+        std::fs::write(other.join("doze.hcl"), now).unwrap();
+        let r = admin::reset(&d, "db", listed()).await;
+        assert!(r.error.contains("may be its own too"), "{}", r.error);
+        assert!(r.error.contains("starts empty"), "{}", r.error);
+        assert!(fake.ops().is_empty(), "{:?}", fake.ops());
+    }
+    // It has run under that name: nothing is shared now.
+    doze_projects::update(&p.home.join("projects/other"), |r| {
+        r.name = "shop-two".into();
+    })
+    .unwrap();
     let r = admin::reset(&d, "db", listed()).await;
     assert!(r.ok, "{}", r.error);
 }
@@ -507,7 +555,9 @@ async fn a_reset_cut_short_at_any_step_is_finished_by_the_next_daemon() {
         );
         let why = p.prepare().unwrap_err();
         assert!(why.contains("`doze reset db` finishes it"), "{step}: {why}");
-        assert!(e.task_record("migrate").unwrap().stale.is_empty(), "{step}");
+        // Told before anything goes: with the data half gone it is never `done`.
+        let told = e.task_record("migrate").unwrap().stale;
+        assert_eq!(told, "db's data is new", "{step}");
         drop(fake);
 
         // The next daemon: the container is there still, or went before the step that failed.
@@ -562,7 +612,11 @@ async fn a_block_that_is_a_container_again_does_not_lose_what_it_made_meanwhile(
     let (_d, e, p) = daemon(&s.0, DB);
     let folder = e.stack().cluster_dir("db");
     std::fs::create_dir_all(folder.join("base")).unwrap();
-    half_done(&e, &NOTE.replace("true", "false"));
+    let owed = Owed {
+        folders: Vec::new(),
+        ..owes(&e)
+    };
+    half_done(&e, &owed);
     let _fake = willing(&s.0, true, &[data(&[OURS])], &[]);
     let mut said = Vec::new();
     let all = std::slice::from_ref(&p);
@@ -576,7 +630,11 @@ async fn a_block_that_is_a_container_again_does_not_lose_what_it_made_meanwhile(
 async fn a_reset_that_cannot_be_finished_is_said_and_kept_for_later() {
     let s = Scratch::new("later");
     let (_d, e, p) = daemon(&s.0, DB);
-    half_done(&e, &NOTE.replace("shop-db-data", DRAWN));
+    let drawn = Owed {
+        volumes: vec![DRAWN.into()],
+        ..owes(&e)
+    };
+    half_done(&e, &drawn);
     for _ in 0..2 {
         let mut said = Vec::new();
         owed::finish(&e, std::slice::from_ref(&p), owed::START, &mut |l| {
@@ -586,8 +644,7 @@ async fn a_reset_that_cannot_be_finished_is_said_and_kept_for_later() {
         assert_eq!(said.len(), 2);
         assert!(said[1].contains("could not be finished"), "{said:?}");
         assert!(e.get("db").unwrap().off);
-        let kept = std::fs::read_to_string(note(&e)).unwrap();
-        assert!(kept.contains(DRAWN), "{kept}");
+        assert_eq!(still_owed(&e).as_ref(), Some(&drawn));
     }
 }
 
@@ -602,7 +659,7 @@ async fn an_engine_that_says_nothing_does_not_hold_the_stack() {
         says_within: std::time::Duration::from_millis(900),
         ..ContainerPlanner::clone(&p)
     });
-    half_done(&e, NOTE);
+    half_done(&e, &owes(&e));
     std::fs::create_dir_all(s.0.join("run")).unwrap();
     let _silent = std::os::unix::net::UnixListener::bind(s.0.join("run/engine.sock")).unwrap();
     let mut said = Vec::new();
@@ -632,7 +689,7 @@ async fn an_engine_that_says_nothing_does_not_hold_the_stack() {
 async fn a_reset_that_outlasts_the_bound_is_finished_behind_the_stack() {
     let s = Scratch::new("slow");
     let (d, e, p) = daemon(&s.0, DB);
-    half_done(&e, NOTE);
+    half_done(&e, &owes(&e));
     // Finishing looks once before it deletes: there is no question to answer.
     let fake = start(
         &s.0,
@@ -666,7 +723,7 @@ async fn a_reset_that_outlasts_the_bound_is_finished_behind_the_stack() {
     assert!(!e.get("db").unwrap().off && !note(&e).exists());
 }
 
-const QUICK: owed::Pace = owed::Pace {
+pub(super) const QUICK: owed::Pace = owed::Pace {
     say_every: std::time::Duration::from_millis(100),
     within: std::time::Duration::from_millis(350),
 };
@@ -699,7 +756,7 @@ fn a_volume_whose_removal_is_not_answered_is_not_said_to_be_there_or_gone() {
         ],
     );
     let owed = crate::reset_note::Owed::default();
-    let not = p.reset(&owed, &mut |_| Ok(())).unwrap_err();
+    let not = p.reset(&owed, true, &mut |_| Ok(())).unwrap_err();
     assert!(not.begun);
     let said = "it is not known whether the volume shop-db-data was removed: ";
     assert!(not.why.starts_with(said), "{}", not.why);
@@ -749,7 +806,7 @@ async fn the_plan_names_what_the_reset_then_does() {
     let r = admin::reset(&d, "db", listed()).await;
     assert!(r.ok, "{}", r.error);
     assert_eq!(r.reset.as_ref(), Some(&planned));
-    let seed = s.0.join("seed");
+    let seed = s.0.join("shop/seed");
     assert_eq!(
         planned.words().done(None),
         format!(

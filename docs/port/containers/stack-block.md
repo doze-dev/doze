@@ -293,8 +293,10 @@ One engine per machine, owned by the engine (the VM, its sleep, its activation).
     The answer names what is in the way.
   - refused too while another project folder gives the same `stack` name and has a container of this name: the engine's
     names and labels say no folder, so the two share the container and its volumes, and one's reset would delete the
-    other's data. The answer names the other folder, and the way out is a `stack` of its own for one of them; `-y` does
-    not pass it. The other folder is found in the records doze keeps of the projects it started
+    other's data. So does one whose doze.hcl no longer says so (another branch, a new name) while the last stack name it
+    ran under is this one: what that made is its data still. The answer names the other folder, and the way to keep the
+    two apart: another `stack` name for one of them, and a start under it, which starts empty; `-y` does not pass it.
+    The other folder is found in the records doze keeps of the projects it started
     (`<home>/projects/*/project.json`), so one never started through the CLI or the app, or started under another
     doze home, may not be known, and is not named. A record whose doze.hcl is gone counts for nothing: a folder that
     was moved or renamed keeps what it made.
@@ -311,27 +313,36 @@ One engine per machine, owned by the engine (the VM, its sleep, its activation).
   deletes nothing, says what it is, and asks to be asked again. An unnamed volume is known by its container, and doze
   makes that again by itself when the block changes: one agreed to still goes, and is in the next list when the reset
   was refused.
-- A reset cut short (the daemon killed, the engine gone, a volume that will not go) leaves the note
-  `.doze/<n>.resetting`, as a module's does, beside the record of which tasks ran: a project folder that is moved takes
-  both. It says what is still to be deleted and nothing else: the folder or not, the containers and volumes by name, and
-  the stack names they were made under. The module doc of `doze-daemon/src/reset_note.rs` holds the table of where a
-  daemon can die, what is on disk then and what the next start does; `container/reset_steps_tests.rs` is that table as
-  a test. What the note names is judged by the labels of the stack names it holds, so a stack renamed meanwhile still
-  finishes its reset; once another project has the old name, those things are left and said. While the note is there the
-  block is off and nothing starts on what is left. The next daemon finishes it before its fronts open, deleting nothing
-  the note does not name (that is what was agreed to), or says what is in the way. It says so as it goes, and the
-  rest of the stack waits 30 s for it at most: after that the block stays off, and its name held, until the deleting
+- A reset cut short (the daemon killed, the engine gone, a volume that will not go) stays written down where the data is,
+  never in the project's folder, for it is a permission to delete and a project is copied, restored and committed: the
+  record `<home>/resets/<container>.json` for a container (who asked, and by name the folders, containers and volumes
+  still to go and the stack names they were made under), and for a module or an app the empty mark
+  `clusters/<n>.resetting` beside its data folder. The module doc of `doze-daemon/src/reset_note.rs` holds two tables:
+  where a daemon can die, and what can happen to the project meanwhile (moved, copied, restored from a backup, cloned,
+  on another branch), each with what the next start does; `container/reset_steps_tests.rs` and
+  `container/reset_travel_tests.rs` are those tables as tests. The daemon finishes by itself only what was asked for in
+  its own project, or in one whose folder is gone and whose container it now has. A copy of a project that is still there
+  waits, and says for which folder. A record that does not read, or that lies in the project's own folder (`home` in
+  doze.hcl), deletes nothing until a person asks for the reset again. What the record names is judged by the labels of
+  the stack names it holds, so a stack renamed meanwhile still finishes its reset.
+- While anything of it is owed nothing starts on what is left, whatever its kind and whatever asks: `doze on`, a
+  connection, a task's run (`doze_engine::bar`, one place for every start). The next daemon finishes it before its
+  fronts open, one after another on one thread, deleting nothing that is not written down (that is what was agreed to),
+  or says what is in the way. It says so as it goes, and the rest of the stack waits 30 s for it at most: after that the block stays off, and its name held, until the deleting
   ends. The engine may say nothing to one request for 60 s (one that never answers fails the reset, it does not hold
   it). `doze reset <n>` again does the same. Gone is said only after the engine no longer lists the volumes.
-- Tasks that need the block, directly or through another task (never through an app), ran against the old data: each
-  runs again when something that needs it next starts, `db's data is new` its reason (a `manual` one still only when
+- Tasks that need the block, directly or through another task (never through an app), ran against the old data: they are
+  told once the reset is written down and before anything goes (when they cannot be, nothing goes), and each runs again
+  when something that needs it next starts, `db's data is new` its reason (a `manual` one still only when
   asked for). One still running is stopped first, while the block still answers. What is awake and needs one of them
   goes on without it: the question and the line after name it, with the `doze restart` that runs the task. When
   anything the block writes to is left (a `mount` that is not `read_only`, a volume that is not its own), its old
   data may be there: it is not said to start empty, no task runs again by itself, and `doze task <name>` is named
-  for those that ran. A module's reset does none of this.
+  for those that ran. A task that is done and needs the block only through an app may have filled it through that app,
+  which nothing records: it stays done, and the question, the dry run and the line after name it with the `doze task`
+  that runs it. A module's reset does none of this.
 - A block that has become a module or an app while a reset of it was owed: its folder is finished with and it may
-  start, and its container's volumes are said to be left, by name. The note keeps them, and they go when it is a
+  start, and its container's volumes are said to be left, by name. The record keeps them, and they go when it is a
   container again.
 - A reset that failed leaves the block off, and the one that then succeeds puts it back as it was before the first. The
   daemon remembers which that was, in memory: off is of one run of a daemon.

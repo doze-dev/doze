@@ -32,6 +32,8 @@ mod reset_after_start_tests;
 mod reset_agreed_tests;
 #[cfg(all(test, unix))]
 mod reset_by_hand;
+#[cfg(all(test, unix))]
+mod reset_late_tests;
 #[cfg(unix)]
 mod reset_run;
 #[cfg(not(unix))]
@@ -41,6 +43,8 @@ mod reset_run;
 mod reset_steps_tests;
 #[cfg(all(test, unix))]
 mod reset_tests;
+#[cfg(all(test, unix))]
+mod reset_travel_tests;
 #[cfg(unix)]
 pub mod run;
 #[cfg(not(unix))]
@@ -57,6 +61,7 @@ mod truth_run;
 #[cfg(all(test, unix))]
 mod truth_run_tests;
 
+use crate::reset_note::Place;
 use doze_config::model::{Container, Transport};
 use doze_config::{Config, Instance};
 use doze_engine::stack::{BoxFuture, Endpoint, PlanCtx, Planned, Planner};
@@ -66,7 +71,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use tokio::sync::watch;
 
-pub use request::{BLOCK_LABEL, SPEC_LABEL, STACK_LABEL, TRUST_LABEL, Want};
+pub use request::{BLOCK_LABEL, SPEC_LABEL, STACK_LABEL, TRUST_LABEL, Want, name_of};
 pub use settle::{keep_off_stopped, stop_all_left};
 pub use truth::{Asked, Seen};
 #[cfg(unix)]
@@ -123,6 +128,8 @@ pub struct ContainerPlanner {
     /// The folder of the doze.hcl that declares it.
     #[cfg_attr(not(unix), allow(dead_code))]
     dir: PathBuf,
+    /// Where a reset of it that is not finished is written down.
+    place: Place,
     /// This program, which runs the container's process.
     program: PathBuf,
     /// Held for as long as its container is being made, or its data deleted: an image can take minutes to pull, so only a
@@ -151,6 +158,7 @@ impl ContainerPlanner {
             socket: engine::socket(std::path::Path::new(&cfg.home)),
             home: PathBuf::from(&cfg.home),
             dir: PathBuf::from(&cfg.dir),
+            place: Place::declared(cfg),
             program,
             work: Arc::default(),
             ready: Arc::default(),
@@ -190,10 +198,15 @@ impl ContainerPlanner {
 
     /// Makes the container ready (blocking: on a thread of its own). Once it is, later calls answer at once.
     pub fn prepare(&self) -> Result<engine::Prepared, String> {
+        // First, so that no thread waits for a reset under way: there are few, and one can take long.
+        if let Some(why) = self.half_reset() {
+            return Err(why);
+        }
         let _held = crate::lock(&self.work);
         if let Some(p) = self.prepared() {
             return Ok(p);
         }
+        // Again: a reset may have had the work until now, and not finished.
         if let Some(why) = self.blocked() {
             return Err(why);
         }
@@ -308,8 +321,10 @@ impl Planner for ContainerPlanner {
 
 /// Makes every container ready in the background (`doze up`: pulls and creates, starts nothing). A wake meanwhile
 /// waits for its own container's turn; one that fails here is said in the daemon's log and tried again at its wake.
+///
+/// One whose reset is not finished is left out: that was said when the daemon started, and its next wake makes it.
 pub fn prepare_all(all: &[Arc<ContainerPlanner>]) {
-    for p in all {
+    for p in all.iter().filter(|p| p.half_reset().is_none()) {
         let p = p.clone();
         tokio::task::spawn_blocking(move || {
             if let Err(e) = p.prepare() {

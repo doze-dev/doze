@@ -1,6 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use super::*;
+use crate::reset_note::Owed;
 use doze_engine::{Cause, Engine, ProcessSpec, Service};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -13,6 +14,7 @@ fn stack(tag: &str) -> (Daemon, Engine, PathBuf) {
     std::fs::create_dir_all(&dir).unwrap();
     let spec = ProcessSpec::new(["/bin/sh", "-c", "exec sleep 600"], &dir);
     let e = Engine::builder("t", &dir)
+        .state_file(dir.join("project/.doze/state.json"))
         .service(Service::process("db", spec))
         .build()
         .unwrap();
@@ -239,12 +241,6 @@ fn free(held: &std::path::Path) {
     std::fs::set_permissions(held, std::fs::Permissions::from_mode(0o755)).unwrap();
 }
 
-/// The note of a reset that an earlier daemon was stopped in the middle of.
-fn leave(note: &std::path::Path, text: &str) {
-    std::fs::create_dir_all(note.parent().unwrap()).unwrap();
-    std::fs::write(note, text).unwrap();
-}
-
 /// A reset whose removal fails part-way does not put the instance back: nothing may start on what is left. The
 /// error names what is left and the way on, and the note that a reset is under way stays until one finishes.
 #[cfg(unix)]
@@ -265,7 +261,7 @@ async fn a_reset_that_fails_part_way_leaves_the_instance_off_and_says_what_is_le
     );
     assert!(e.get("db").unwrap().off, "put back on the remains");
     assert!(e.wake("db", Cause::Command).await.is_err());
-    let note = crate::reset_note::of(&e, "db");
+    let note = Place::of(&e.stack()).mark("db");
     assert!(note.is_file(), "nothing on disk says a reset is under way");
     free(&held);
     let again = reset(&d, "db", None).await;
@@ -281,9 +277,9 @@ async fn a_reset_that_fails_part_way_leaves_the_instance_off_and_says_what_is_le
 async fn a_reset_cut_short_is_finished_by_the_next_daemon() {
     let (_d, e, dir) = stack("resetcut");
     let data = e.stack().cluster_dir("db");
-    let note = crate::reset_note::of(&e, "db");
+    let note = Place::of(&e.stack()).mark("db");
     std::fs::create_dir_all(data.join("base")).unwrap();
-    leave(&note, "");
+    Place::of(&e.stack()).write_mark("db").unwrap();
     let mut said = Vec::new();
     crate::resets_owed::finish(&e, &[], crate::resets_owed::START, &mut |line| {
         said.push(line)
@@ -306,7 +302,7 @@ async fn a_reset_cut_short_is_finished_by_the_next_daemon() {
     assert!(data.join("base").is_dir() && said.len() == 2);
     // One that cannot be finished.
     let held = stuck_data(&data);
-    leave(&note, "");
+    Place::of(&e.stack()).write_mark("db").unwrap();
     crate::resets_owed::finish(&e, &[], crate::resets_owed::START, &mut |line| {
         said.push(line)
     })
@@ -324,12 +320,15 @@ async fn a_reset_cut_short_is_finished_by_the_next_daemon() {
 async fn a_container_that_became_something_else_keeps_what_its_reset_owes() {
     let (d, e, dir) = stack("resetkind");
     let data = e.stack().cluster_dir("db");
-    let note = crate::reset_note::of(&e, "db");
+    let place = Place::of(&e.stack());
     std::fs::create_dir_all(data.join("base")).unwrap();
-    leave(
-        &note,
-        r#"{"folder":true,"volumes":["t-db-data"],"stacks":["t"]}"#,
-    );
+    let left = Owed {
+        folders: vec![data.clone()],
+        volumes: vec!["t-db-data".into()],
+        stacks: vec!["t".into()],
+        ..Owed::default()
+    };
+    place.write(&place.record("t-db"), "db", &left).unwrap();
     let mut said = Vec::new();
     let start = crate::resets_owed::START;
     crate::resets_owed::finish(&e, &[], start, &mut |line| said.push(line)).await;
@@ -340,7 +339,7 @@ async fn a_container_that_became_something_else_keeps_what_its_reset_owes() {
         "{said:?}"
     );
     assert!(!data.exists() && !e.get("db").unwrap().off);
-    let owes = || crate::reset_note::read(&note).unwrap().volumes;
+    let owes = || place.owing("db", None).record.unwrap().owed.volumes;
     assert_eq!(owes(), ["t-db-data"]);
     // The next daemon, with what db has made since.
     std::fs::create_dir_all(data.join("new")).unwrap();

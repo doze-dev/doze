@@ -1,185 +1,425 @@
-//! The note a reset keeps while it is under way: what is still to be deleted. It is written before the first thing goes
-//! and removed after the last, so a daemon killed anywhere between leaves it, and the next one deletes the rest before
-//! anything can start (`crate::resets_owed`): the person asked for an empty instance, and data half removed is not data
-//! to start on.
+//! What a reset still has to delete, written down before the first thing goes and struck out after the last. A daemon
+//! killed anywhere between leaves it, and nothing starts on what is left ([`Place::barred`]) until the next daemon has
+//! deleted the rest (`crate::resets_owed`): the person asked for an empty instance, and data half removed is not data to
+//! start on.
 //!
-//! It is `<name>.resetting` beside the project's record of which tasks ran (`.doze/state.json`), because the two are
-//! one story: a project folder that is moved takes both with it, and the container and volumes, which go by the stack's
-//! name, are still its own.
+//! It is a permission to delete, so it lies with what it is about and never in the project's folder, which is copied,
+//! restored from a backup and committed:
 //!
-//! What the note holds is enough to finish by:
+//! | What is owed                        | Where it is written                                  | Who has it        |
+//! |-------------------------------------|------------------------------------------------------|-------------------|
+//! | a module's or an app's data folder  | the mark `clusters/<name>.resetting`, beside it      | the folder        |
+//! | a container and its volumes         | the record `resets/<container>.json` under doze's home, whose engine has them | the container's name |
 //!
-//! | Field        | What it says                                                                                    |
-//! |--------------|-------------------------------------------------------------------------------------------------|
-//! | `folder`     | the instance's data folder is still to go. Only a former container's note ever says it is not   |
-//! | `containers` | the containers still to go, by name                                                             |
-//! | `volumes`    | the volumes still to go, by name: the unnamed ones are known only from a container that goes first |
-//! | `stacks`     | the stack names those were made under, whose labels prove them the block's                      |
+//! A mark says nothing more: the folder beside it is owed. A record says who asked (`project`, `block`), and by name what
+//! they agreed to lose: `folders`, `containers`, `volumes`; `stacks`, the stack names those were made under, whose labels
+//! prove them the block's; and `empty`, that the block then starts empty. Two projects whose stacks have one name have one
+//! container, and so one record: it stops both.
 //!
-//! Where the daemon can die, what is on disk then, and what the next start does (tested row by row in
-//! `container/reset_steps_tests.rs`):
+//! The project's own part is in its record of which tasks ran (`.doze/state.json`). The tasks that ran against the data
+//! are told that it is new after the record is written and before anything is deleted, so whoever has that file, moved,
+//! copied or restored, has it say so.
 //!
-//! | Dies                                       | Note       | Still there                 | The next start                     |
-//! |--------------------------------------------|------------|-----------------------------|------------------------------------|
-//! | before the note is written                 | none       | everything                  | nothing: the reset never began     |
-//! | after the note is written                  | everything | everything                  | deletes all of it                  |
-//! | after the container stopped                | everything | everything                  | deletes all of it                  |
-//! | after the container went                   | everything | the volumes, the folder     | deletes the volumes and the folder |
-//! | between two volumes                        | everything | a volume, the folder        | deletes the volume and the folder  |
-//! | after the volumes went                     | everything | the folder                  | deletes the folder                 |
-//! | after the folder went                      | everything | the tasks' records          | has the tasks run again            |
-//! | after the tasks were told to run again     | everything | nothing                     | removes the note                   |
-//! | after the note went                        | none       | nothing                     | nothing: the reset was done        |
-//! | a block that is no container any more: before its folder went | `folder`, volumes | the folder, the volumes | deletes the folder, keeps the volumes' names |
-//! | the same, after its folder went            | volumes    | the volumes                 | nothing: it may start; the volumes wait until it is a container again |
+//! doze.hcl can put the data folder, or doze's whole home, inside the project (`data_dir`, `home`). What is written there
+//! travels with it after all: it stops the block, and a person is asked before anything goes ([`Whose::MayBeACopy`]).
+//!
+//! Where the daemon can die, for a container (a module is the same with its folder and its mark):
+//!
+//! | Dies                             | Written | Told | Still there             | The next start                 |
+//! |----------------------------------|---------|------|-------------------------|--------------------------------|
+//! | before the record is written     | no      | no   | everything              | nothing: the reset never began |
+//! | after the record is written      | yes     | no   | everything              | tells the tasks, deletes all   |
+//! | after the tasks were told        | yes     | yes  | everything              | deletes all of it              |
+//! | after the container stopped      | yes     | yes  | everything              | deletes all of it              |
+//! | after the container went         | yes     | yes  | the volumes, the folder | deletes the rest               |
+//! | between two volumes              | yes     | yes  | a volume, the folder    | deletes the rest               |
+//! | after the volumes went           | yes     | yes  | the folder              | deletes the folder             |
+//! | after the folder went            | yes     | yes  | nothing                 | removes the record             |
+//! | after the record went            | no      | yes  | nothing                 | nothing: the reset was done    |
+//!
+//! What can happen to a project meanwhile. What is deleted is in every row what the record names, which is what was agreed
+//! to, or nothing:
+//!
+//! | Meanwhile                                           | What the next start does                                   |
+//! |-----------------------------------------------------|------------------------------------------------------------|
+//! | the project's folder was moved                      | deletes the rest: the folder that asked is gone, and this one has its container |
+//! | it was copied, and the copy starts first            | deletes nothing: the container waits for the project that asked, and the copy's tasks are told |
+//! | it was copied, and it starts itself                 | deletes the rest; the copy then starts on the new data     |
+//! | both run                                            | the reset was refused (`container/namesake.rs`)            |
+//! | the project's `.doze` came back from a backup, before the reset is finished | deletes the rest                   |
+//! | the same, after it                                  | nothing: there is no record; its tasks run again if it was taken once they were told |
+//! | it was committed and cloned to another machine      | nothing: there is no record                                |
+//! | doze.hcl has no such block (another branch)         | nothing, until the block is back; then the rest            |
+//! | the block is a module or an app now                 | deletes the folder; the record keeps the container until the block is one again |
+//! | the stack has another name                          | deletes the rest, under the names it was made with         |
+//! | the project is gone, and nothing has its container  | nothing: no daemon asks for it                             |
+//! | the record does not read                            | deletes nothing: the container waits until a person asks for the reset again |
+//! | a mark an older doze wrote                          | deletes the folder beside it, as that doze did             |
+//!
+//! Both are tested row by row in `container/reset_steps_tests.rs` and `container/reset_travel_tests.rs`. A task is left
+//! `done` on an empty database only where the copy or the backup is from before the tasks were told: such a copy could
+//! as well be from before the reset, and nothing in it is about this database.
 
+use doze_engine::Stack;
+use serde_json::{Value, json};
+use std::io;
 use std::path::{Path, PathBuf};
 
-/// What a reset still has to delete (the module doc's table).
+/// What a reset still has to delete (the module doc).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Owed {
-    pub(crate) folder: bool,
+    pub(crate) folders: Vec<PathBuf>,
     pub(crate) containers: Vec<String>,
     pub(crate) volumes: Vec<String>,
     pub(crate) stacks: Vec<String>,
+    pub(crate) empty: bool,
 }
 
 impl Owed {
-    /// An instance's data folder and nothing else.
-    pub(crate) fn folder() -> Owed {
-        Owed {
-            folder: true,
-            ..Owed::default()
-        }
-    }
-
-    /// It names something of a container's.
-    pub(crate) fn of_container(&self) -> bool {
-        !(self.containers.is_empty() && self.volumes.is_empty())
-    }
-
-    /// The instance must not start before this is gone: a container would start on any of it, anything else only on its
-    /// folder.
-    pub(crate) fn in_the_way(&self, container: bool) -> bool {
-        container || self.folder
-    }
-
-    /// What the person who asked for the reset agreed to lose: all the note names; `data`: the folder.
-    pub(crate) fn agreed(&self, data: &Path) -> Vec<String> {
-        let folder = self.folder.then(|| data.to_string_lossy().into_owned());
+    /// What the person who asked for the reset agreed to lose: all it names.
+    pub(crate) fn agreed(&self) -> Vec<String> {
+        let folders = self
+            .folders
+            .iter()
+            .map(|f| f.to_string_lossy().into_owned());
         let named = self.containers.iter().chain(&self.volumes).cloned();
-        named.chain(folder).collect()
+        named.chain(folders).collect()
+    }
+}
+
+/// Whose a record is, seen from one project.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Whose {
+    /// This project asked for the reset.
+    Ours,
+    /// The project that asked is gone, and this one has its container: it was moved here, or takes its place.
+    Successor,
+    /// Another project asked, and is there to finish it.
+    Another(PathBuf),
+    /// It lies in this project's folder, so it may have come with a copy of what is finished elsewhere.
+    MayBeACopy,
+    /// It does not read: what it owes is not known.
+    Unread,
+}
+
+/// A container's reset that is not finished.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Record {
+    pub(crate) path: PathBuf,
+    pub(crate) whose: Whose,
+    pub(crate) owed: Owed,
+}
+
+/// What is owed of one block.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Owing {
+    /// The mark beside its data folder; `Some(false)`: it may have come with a copy of the project.
+    pub(crate) mark: Option<bool>,
+    pub(crate) record: Option<Record>,
+}
+
+impl Owing {
+    /// What the record says; nothing when there is none, or it does not read.
+    pub(crate) fn owed(&self) -> Owed {
+        let owed = self.record.as_ref().map(|r| r.owed.clone());
+        owed.unwrap_or_default()
     }
 
-    fn text(&self) -> String {
-        let mut v = serde_json::Map::from_iter([("folder".to_owned(), self.folder.into())]);
-        for (key, names) in [
-            ("containers", &self.containers),
-            ("volumes", &self.volumes),
-            ("stacks", &self.stacks),
-        ] {
-            if !names.is_empty() {
-                v.insert(key.to_owned(), names.clone().into());
+    /// The daemon may finish it by itself: the person asked for it here.
+    pub(crate) fn may_finish(&self) -> bool {
+        let ours = |r: &Record| matches!(r.whose, Whose::Ours | Whose::Successor);
+        self.mark != Some(false) && self.record.as_ref().is_none_or(ours)
+    }
+}
+
+/// Where the resets of one project's blocks are written down.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Place {
+    /// doze's home, whose containers engine the stack uses.
+    home: PathBuf,
+    project: PathBuf,
+    /// The folder of the data folders.
+    clusters: PathBuf,
+}
+
+impl Place {
+    pub(crate) fn of(stack: &Stack) -> Place {
+        let project = stack.state_file.parent().and_then(Path::parent);
+        Place {
+            home: stack.home.clone(),
+            project: project.map(Path::to_path_buf).unwrap_or_default(),
+            clusters: stack.data_dir.join("clusters"),
+        }
+    }
+
+    /// The same of a doze.hcl whose daemon does not run.
+    pub(crate) fn declared(cfg: &doze_config::Config) -> Place {
+        Place {
+            home: PathBuf::from(&cfg.home),
+            project: PathBuf::from(&cfg.dir),
+            clusters: Path::new(&cfg.data_dir).join("clusters"),
+        }
+    }
+
+    pub(crate) fn mark(&self, block: &str) -> PathBuf {
+        self.clusters.join(format!("{block}.resetting"))
+    }
+
+    pub(crate) fn data(&self, block: &str) -> PathBuf {
+        self.clusters.join(block)
+    }
+
+    fn records(&self) -> PathBuf {
+        self.home.join("resets")
+    }
+
+    /// The record of the reset of `container`, for one that has none yet.
+    pub(crate) fn record(&self, container: &str) -> PathBuf {
+        self.records().join(format!("{container}.json"))
+    }
+
+    /// Something at `path` would go along with a copy of the project's folder.
+    fn travels(&self, path: &Path) -> bool {
+        let known = !self.project.as_os_str().is_empty();
+        known && real(path).starts_with(real(&self.project))
+    }
+
+    /// Every record; `container`: whose it is taken for when the folder of the records cannot be read.
+    fn all_records(&self, container: Option<&str>) -> Vec<Written> {
+        let dir = match std::fs::read_dir(self.records()) {
+            Ok(dir) => dir,
+            Err(err) if err.kind() == io::ErrorKind::NotFound => return Vec::new(),
+            Err(_) => {
+                let unread = container.map(|c| Written::read(self.record(c)));
+                return unread.into_iter().collect();
             }
-        }
-        serde_json::Value::Object(v).to_string()
-    }
-
-    /// Reads a note. One that does not read, or in part, names nothing of what is missing and still owes the folder: a
-    /// container's reset is then asked for again, since what the engine has is on no list.
-    fn read(text: &str) -> Owed {
-        let v = serde_json::from_str::<serde_json::Value>(text).unwrap_or_default();
-        let names = |key: &str| {
-            let all = v.get(key).and_then(serde_json::Value::as_array);
-            all.into_iter()
-                .flatten()
-                .filter_map(|n| n.as_str().map(str::to_owned))
-                .collect()
         };
-        Owed {
-            folder: v.get("folder").and_then(serde_json::Value::as_bool) != Some(false),
-            containers: names("containers"),
-            volumes: names("volumes"),
-            stacks: names("stacks"),
+        let mut all: Vec<PathBuf> = dir
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| p.extension().is_some_and(|x| x == "json"))
+            .collect();
+        all.sort();
+        all.into_iter().map(Written::read).collect()
+    }
+
+    /// What is owed of `block`; `container`: the name of its container, when it is one.
+    pub(crate) fn owing(&self, block: &str, container: Option<&str>) -> Owing {
+        // One that cannot be looked at may be there.
+        let mark = self.mark(block).try_exists().unwrap_or(true);
+        let all = self.all_records(container);
+        let ours = all.iter().find(|r| r.of(&self.project, block));
+        let its = || container.and_then(|c| all.iter().find(|r| r.stops(c)));
+        Owing {
+            mark: mark.then(|| !self.travels(&self.clusters)),
+            record: ours.or_else(its).map(|r| self.seen(r)),
         }
     }
-}
 
-/// Where the note of a reset of `name` is, beside the project's `state_file`.
-pub(crate) fn path(state_file: &Path, name: &str) -> PathBuf {
-    state_file.with_file_name(format!("{name}.resetting"))
-}
+    fn seen(&self, r: &Written) -> Record {
+        let whose = match &r.asked {
+            None => Whose::Unread,
+            _ if self.travels(&r.path) => Whose::MayBeACopy,
+            Some((project, _)) if real(project) == real(&self.project) => Whose::Ours,
+            Some((project, _)) if project.is_dir() => Whose::Another(project.clone()),
+            Some(_) => Whose::Successor,
+        };
+        Record {
+            path: r.path.clone(),
+            whose,
+            owed: r.owed.clone(),
+        }
+    }
 
-/// The same, of an instance the engine runs.
-pub(crate) fn of(e: &doze_engine::Engine, name: &str) -> PathBuf {
-    path(&e.stack().state_file, name)
-}
+    /// Waits for a reset of `container` that another doze daemon is doing, and keeps others off until it is dropped: two
+    /// copies of a project that is gone may both be its successor.
+    pub(crate) fn alone(&self, container: &str) -> Result<doze_os::fs::Lock, String> {
+        let path = self.records().join(format!("{container}.lock"));
+        let held = std::fs::create_dir_all(self.records()).and_then(|()| doze_os::fs::lock(&path));
+        held.map_err(|err| format!("{} could not be locked first ({err})", path.display()))
+    }
 
-/// What the note says is still to be deleted; `None`: no reset is under way.
-pub(crate) fn read(note: &Path) -> Option<Owed> {
-    match std::fs::read(note) {
-        Ok(text) => Some(Owed::read(&String::from_utf8_lossy(&text))),
-        Err(_) => note.is_file().then(Owed::folder),
+    /// The data folders that go in a reset of `block`: its own, and those `owing` names.
+    pub(crate) fn folders(&self, owing: &Owing, block: &str) -> Vec<PathBuf> {
+        let mut all = owing.owed().folders;
+        let own = self.data(block);
+        if !all.contains(&own) {
+            all.push(own);
+        }
+        all
+    }
+
+    /// What was agreed to be deleted, by what is written down.
+    pub(crate) fn agreed(&self, owing: &Owing, block: &str) -> Vec<String> {
+        let marked = owing.mark.is_some().then(|| self.data(block));
+        let mut all = owing.owed().agreed();
+        all.extend(marked.map(|f| f.to_string_lossy().into_owned()));
+        all
+    }
+
+    /// Why nothing of `block` may start; `None`: nothing is owed that is in the way. A container would start on anything
+    /// that is left of it, anything else only on its folder. It reads files, never the engine.
+    pub(crate) fn barred(&self, block: &str, container: Option<&str>) -> Option<String> {
+        let owing = self.owing(block, container);
+        self.in_the_way(&owing, block, container.is_some())
+            .then(|| why(&owing, block))
+    }
+
+    /// `owing` is in the way of a start of `block`.
+    pub(crate) fn in_the_way(&self, owing: &Owing, block: &str, container: bool) -> bool {
+        let data = self.data(block);
+        let stops = |r: &Record| container || r.owed.folders.contains(&data);
+        owing.mark.is_some() || owing.record.as_ref().is_some_and(stops)
+    }
+
+    /// Writes down that `owed` of `block` is to be deleted, at `path`.
+    pub(crate) fn write(&self, path: &Path, block: &str, owed: &Owed) -> Result<(), String> {
+        let folders: Vec<_> = owed.folders.iter().map(|f| f.to_string_lossy()).collect();
+        let text = json!({
+            "project": self.project.to_string_lossy(),
+            "block": block,
+            "folders": folders,
+            "containers": owed.containers,
+            "volumes": owed.volumes,
+            "stacks": owed.stacks,
+            "empty": owed.empty,
+        });
+        put(path, text.to_string().as_bytes())
+    }
+
+    /// Marks the data folder of `block` as one to be deleted.
+    pub(crate) fn write_mark(&self, block: &str) -> Result<(), String> {
+        put(&self.mark(block), b"")
     }
 }
 
-/// Writes the note whole or not at all (a file beside it, renamed over it): one that is there already names what was
-/// deleted before, and must not be lost to a crash here.
-pub(crate) fn write(note: &Path, owed: &Owed) -> Result<(), String> {
+/// A record as it is on disk.
+struct Written {
+    path: PathBuf,
+    /// The project and the block; `None`: it does not read.
+    asked: Option<(PathBuf, String)>,
+    owed: Owed,
+}
+
+impl Written {
+    fn read(path: PathBuf) -> Written {
+        let text = std::fs::read_to_string(&path).unwrap_or_default();
+        let (asked, owed) =
+            parse(&text).map_or_else(Default::default, |(p, b, o)| (Some((p, b)), o));
+        Written { path, asked, owed }
+    }
+
+    /// `block` of `project` asked for it.
+    fn of(&self, project: &Path, block: &str) -> bool {
+        let asked = self.asked.as_ref();
+        asked.is_some_and(|(p, b)| b == block && real(p) == real(project))
+    }
+
+    /// It is in the way of `container`: that is what it is called, or the block's container under a stack name it had.
+    fn stops(&self, container: &str) -> bool {
+        self.path.file_stem().is_some_and(|s| s == container)
+            || self.asked.as_ref().is_some_and(|(_, block)| {
+                let mut stacks = self.owed.stacks.iter();
+                stacks.any(|s| crate::container::name_of(s, block) == container)
+            })
+    }
+}
+
+/// A record whole, or nothing: with a part of it missing, what was agreed to is not known.
+fn parse(text: &str) -> Option<(PathBuf, String, Owed)> {
+    let v: Value = serde_json::from_str(text).ok()?;
+    let names = |key: &str| -> Option<Vec<String>> {
+        let all = v.get(key)?.as_array()?.iter();
+        all.map(|n| n.as_str().map(str::to_owned)).collect()
+    };
+    let owed = Owed {
+        folders: names("folders")?.into_iter().map(PathBuf::from).collect(),
+        containers: names("containers")?,
+        volumes: names("volumes")?,
+        stacks: names("stacks")?,
+        empty: v.get("empty")?.as_bool()?,
+    };
+    let project = v.get("project")?.as_str()?.into();
+    Some((project, v.get("block")?.as_str()?.to_owned(), owed))
+}
+
+fn why(owing: &Owing, block: &str) -> String {
+    let finish = format!("`doze reset {block}` finishes it");
+    let half = "a reset of it is not finished, and nothing starts on what is left of its data";
+    let copy = "what says so is in this project's folder, so it may have come with a copy";
+    match owing.record.as_ref().map(|r| (&r.whose, &r.path)) {
+        Some((Whose::Another(folder), _)) => format!(
+            "a reset of its container, which the project in {} asked for, is not finished, and nothing starts on what is left of its data: start doze there, which finishes it, or run `doze reset {block}` here, which shows first what it deletes",
+            folder.display()
+        ),
+        Some((Whose::Unread, path)) => format!(
+            "{half}: {} says what was to be deleted, and does not read: {finish}, and shows first what it deletes",
+            path.display()
+        ),
+        Some((Whose::MayBeACopy, _)) => format!("{half}: {copy}: {finish}"),
+        None if owing.mark == Some(false) => format!("{half}: {copy}: {finish}"),
+        _ => format!("{half}: {finish}"),
+    }
+}
+
+/// `path` with its links resolved, as far as it is there.
+fn real(path: &Path) -> PathBuf {
+    for up in path.ancestors() {
+        if let (Ok(real), Ok(rest)) = (std::fs::canonicalize(up), path.strip_prefix(up)) {
+            return real.join(rest);
+        }
+    }
+    path.to_path_buf()
+}
+
+/// Writes `path` whole or not at all, and only answers once a power cut cannot take it back: what is there already says
+/// what was deleted before, and nothing may be deleted that no file says.
+fn put(path: &Path, text: &[u8]) -> Result<(), String> {
     let write = || {
-        if let Some(dir) = note.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
-        let mut new = note.as_os_str().to_owned();
+        let dir = path.parent().unwrap_or(Path::new("."));
+        std::fs::create_dir_all(dir)?;
+        let mut new = path.as_os_str().to_owned();
         new.push(".new");
         let mut f = std::fs::File::create(&new)?;
-        std::io::Write::write_all(&mut f, owed.text().as_bytes())?;
-        f.sync_all()?;
+        io::Write::write_all(&mut f, text)?;
+        kept(&f, Path::new(&new))?;
         drop(f);
-        std::fs::rename(&new, note)
+        std::fs::rename(&new, path)?;
+        kept_in(dir)?;
+        // The folder itself may be new.
+        dir.parent().map_or(Ok(()), kept_in)
     };
-    write().map_err(|err: std::io::Error| {
-        format!("{} could not be written first ({err})", note.display())
-    })
+    write()
+        .map_err(|err: io::Error| format!("{} could not be written first ({err})", path.display()))
 }
 
-/// Last: with the note gone the reset is done, and the instance starts empty. A block that is no container any more
-/// keeps what `waits` of the container it was; its folder is not on that list, for it fills again.
-pub(crate) fn close(note: &Path, waits: Option<&Owed>) -> Result<(), String> {
-    if let Some(owed) = waits {
-        let rest = Owed {
-            folder: false,
-            ..owed.clone()
-        };
-        return write(note, &rest);
+/// Strikes out what `path` says: what it names is gone. Answered once a power cut cannot bring it back, for it would
+/// delete what the block has written since.
+pub(crate) fn remove(path: &Path) -> Result<(), String> {
+    let gone = match std::fs::remove_file(path) {
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(err) => Err(err),
+        Ok(()) => kept_in(path.parent().unwrap_or(Path::new("."))),
+    };
+    gone.map_err(|err| format!("{}: {err}", path.display()))
+}
+
+/// What is in the folder `dir`, by name, is on the disk.
+pub(crate) fn kept_in(dir: &Path) -> io::Result<()> {
+    // Windows cannot open a folder to flush it; its file system journals what is in one.
+    if cfg!(unix) {
+        kept(&std::fs::File::open(dir)?, dir)?;
     }
-    match std::fs::remove_file(note) {
-        Err(err) if err.kind() != std::io::ErrorKind::NotFound => Err(err.to_string()),
-        _ => Ok(()),
-    }
+    Ok(())
+}
+
+/// What `f`, the file or folder at `path`, holds is on the disk.
+fn kept(f: &std::fs::File, path: &Path) -> io::Result<()> {
+    #[cfg(test)]
+    tests::KEPT.with_borrow_mut(|all| all.push(path.to_path_buf()));
+    let _ = path;
+    f.sync_all()
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used)]
-    use super::*;
-
-    #[test]
-    fn a_note_reads_back_and_a_broken_one_still_owes_the_folder() {
-        let owed = Owed {
-            folder: false,
-            containers: vec!["shop-db".into()],
-            volumes: vec!["a".into(), "b".into()],
-            stacks: vec!["shop".into()],
-        };
-        assert_eq!(Owed::read(&owed.text()), owed);
-        assert_eq!(Owed::read(&Owed::folder().text()), Owed::folder());
-        assert_eq!(Owed::folder().text(), r#"{"folder":true}"#);
-        for text in ["", "{", "[]", r#"{"volumes":3}"#, r#"{"folder":"no"}"#] {
-            assert_eq!(Owed::read(text), Owed::folder(), "{text}");
-        }
-        let gone = Path::new("/nowhere/.doze/db.resetting");
-        assert_eq!(read(gone), None);
-        assert_eq!(path(Path::new("/nowhere/.doze/state.json"), "db"), gone);
-    }
-}
+#[path = "reset_note_tests.rs"]
+mod tests;

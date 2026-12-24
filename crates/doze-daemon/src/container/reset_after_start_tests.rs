@@ -66,7 +66,7 @@ fn to_reset(dir: &Path, container: &Value, had: &[Value]) -> FakeEngine {
 /// The names in a plan made with no daemon.
 fn plan_offline(dir: &Path, engine: FakeEngine) -> Option<Vec<String>> {
     let p = planner(dir, DB);
-    let owed = crate::reset_note::read(&p.want.resetting).unwrap_or_default();
+    let owed = p.place.owing("db", Some("shop-db")).owed();
     let found = p.reset_plan(&owed).unwrap();
     drop(engine);
     Some(found.deletes.iter().map(|i| i.name.clone()).collect())
@@ -94,7 +94,7 @@ async fn a_reset_that_started_the_daemon_is_not_refused_for_what_that_daemon_mad
 async fn a_reset_asked_again_after_it_was_finished_at_the_start_is_not_refused() {
     let s = Scratch::new("madehalf");
     let (_d, e, _p) = daemon(&s.0, DB);
-    half_done(&e, NOTE);
+    half_done(&e, &owes(&e));
     let list = plan_offline(&s.0, willing(&s.0, false, &[data(&[])], &[]));
     assert_eq!(list, agreed(&["shop-db-data"]));
     let (d, e, p) = daemon(&s.0, DB);
@@ -197,6 +197,33 @@ async fn the_start_after_a_reset_makes_the_container_again() {
         1,
         "not made again"
     );
+}
+
+/// Of a volume this daemon made nothing is lost until it has run; one of the same name that it only found, after a reset
+/// had deleted its own, is somebody's data.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_was_made_before_a_reset_is_not_taken_for_new_after_it() {
+    let s = Scratch::new("madestale");
+    let (d, _e, p) = daemon(&s.0, DB);
+    let engine = to_prepare(&s.0, None, &[]);
+    p.prepare().unwrap();
+    drop(engine);
+    let engine = to_reset(&s.0, &never_started(), &[data(&[OURS])]);
+    let r = admin::reset(&d, "db", agreed(&[])).await;
+    assert!(r.ok, "{}", r.error);
+    drop(engine);
+    let engine = to_prepare(&s.0, None, &[data(&[])]);
+    p.prepare().unwrap();
+    assert!(asked(&engine, "volume.create").is_empty());
+    drop(engine);
+    let fake = to_reset(&s.0, &never_started(), &[data(&[OURS])]);
+    let r = admin::reset(&d, "db", agreed(&[])).await;
+    assert!(
+        r.error.contains("it would also delete volume shop-db-data"),
+        "{}",
+        r.error
+    );
+    assert!(removed(&fake).is_empty());
 }
 
 /// Where db answers is asked on the daemon's async threads: it never waits for the making or the deleting.

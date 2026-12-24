@@ -5,7 +5,7 @@
 use crate::Daemon;
 use crate::container::ContainerPlanner;
 use crate::container::reset::Found;
-use crate::reset_note;
+use crate::reset_note::{self, Place};
 use doze_control::{ResetItemView, ResetView, Response, fault};
 use doze_engine::tasks::RanAgainst;
 use std::path::Path;
@@ -46,10 +46,9 @@ pub(crate) async fn of(d: &Daemon, name: &str) -> Plan {
     let Some(block) = d.container(name) else {
         return folder_only(&data).into();
     };
-    let note = reset_note::of(d.engine(), name);
     let (e, its) = (d.engine().clone(), name.to_owned());
     // The engine is asked over its socket, and files are read: on a blocking thread.
-    d.heavy(move || of_container(&block, &data, &note, &Tasks::of(&e, &its)))
+    d.heavy(move || of_container(&block, block.place(), &Tasks::of(&e, &its)))
         .await
         .unwrap_or_else(|why| refused(why).into())
 }
@@ -74,26 +73,23 @@ pub fn declared(cfg: &doze_config::Config, name: &str) -> Option<ResetView> {
             awake: Vec::new(),
         })
         .map_err(|err| no_record(&err));
-    let note = reset_note::path(&cfg.state_file(), name);
-    Some(of_container(&block, &data, &note, &tasks).view)
+    Some(of_container(&block, block.place(), &tasks).view)
 }
 
-fn of_container(
-    block: &ContainerPlanner,
-    data: &Path,
-    note: &Path,
-    tasks: &Result<Tasks, String>,
-) -> Plan {
+fn of_container(block: &ContainerPlanner, place: &Place, tasks: &Result<Tasks, String>) -> Plan {
     let tasks = match tasks {
         Ok(tasks) => tasks,
         Err(why) => return refused(why.clone()).into(),
     };
-    let owed = reset_note::read(note).unwrap_or_default();
-    match block.reset_plan(&owed) {
+    let want = block.want();
+    let owing = place.owing(&want.block, Some(&want.container));
+    match block.reset_plan(&owing.owed()) {
         Ok(found) => {
             let fresh = found.fresh.clone();
             let mut view = view(found);
-            view.deletes.extend(folder_held(data));
+            let folders = place.folders(&owing, &want.block);
+            view.deletes
+                .extend(folders.iter().filter_map(|f| folder_held(f)));
             tasks.put(&mut view);
             Plan { view, fresh }
         }
@@ -118,20 +114,45 @@ impl Tasks {
         })
     }
 
-    /// Those that run again, and what has to be restarted for it, when the instance starts empty; else those that are
-    /// done and stay so, since what they did may still be there.
+    /// Has every task that ran against the data of `name` run again: before any of it goes, and once `path` says that it
+    /// does. When they cannot be told nothing is deleted, and `path` is struck out if it is `new`.
+    pub(crate) fn tell(
+        &self,
+        e: &doze_engine::Engine,
+        name: &str,
+        path: &Path,
+        new: bool,
+    ) -> Result<(), String> {
+        let Err(err) = e.data_is_new(name) else {
+            return Ok(());
+        };
+        let struck = if new {
+            reset_note::remove(path)
+        } else {
+            Ok(())
+        };
+        let more = struck.err().map(|err| format!("; {err}"));
+        Err(format!(
+            "the tasks that ran against it could not be told to run again: {err}{}",
+            more.unwrap_or_default()
+        ))
+    }
+
+    /// Those that run again, and what has to be restarted for it, when the instance starts empty, and those that are done
+    /// and stay so though it does; else all that are done, since what they did may still be there.
     pub(crate) fn put(&self, v: &mut ResetView) {
         if v.empty {
             v.again.clone_from(&self.ran.again);
             v.restart.clone_from(&self.awake);
+            v.through.clone_from(&self.ran.through);
         } else {
-            v.again.clone_from(&self.ran.done);
+            v.again = [&self.ran.done[..], &self.ran.through].concat();
         }
     }
 }
 
-/// Why nothing is deleted while the record of what ran does not read. The tasks that ran against the data are marked in
-/// it once the data is gone: found broken only then, it would leave them `done` for good.
+/// Why nothing is deleted while the record of what ran does not read. The tasks that ran against the data are marked
+/// in it: left as they are they would be `done` for good.
 fn no_record(err: &std::io::Error) -> String {
     format!(
         "{err}. That file says which tasks ran against this data: mend it, or move it away (doze then runs every task, and applies what modules declare, again)"
