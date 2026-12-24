@@ -124,10 +124,7 @@ async fn one_that_cannot_be_added_leaves_nothing_and_is_added_when_it_can_be() {
     let s = daemon(&folder("undo")).await;
     s.seen.broken.store(true, Ordering::SeqCst);
     let r = s.call(Op::ShareJoin, s.ask("echo:1", "shop")).await;
-    assert_eq!(
-        r.error,
-        "the shared echo:1 could not be added: it is broken"
-    );
+    assert_eq!(r.error, "the shared echo:1 is not available: it is broken");
     assert!(s.names().is_empty() && !s.record().contains("shop"));
     s.seen.broken.store(false, Ordering::SeqCst);
     s.ready("echo:1", "shop").await;
@@ -214,5 +211,89 @@ async fn what_has_no_recipe_or_no_version_is_refused_and_recorded_nowhere() {
         }
     }
     assert_eq!(s.record(), "");
+    s.end().await;
+}
+
+/// An app that is awake goes on asking at the address it was given. So a container that has projects comes back there or
+/// not at all: with something else there, no other address is given out, which would leave the app to the stranger.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_port_that_projects_were_told_is_never_changed() {
+    let s = daemon(&folder("port")).await;
+    let at = s.ready("echo:1", "shop").await;
+    let other = s.ready("echo:2", "shop").await;
+    let record = s.record();
+    let dir = s.stopped().await;
+    let stranger = std::net::TcpListener::bind(&at).unwrap();
+    let s = daemon(&dir).await;
+    // The others are there.
+    assert!(echoes(&other).await);
+    assert_eq!(s.names(), ["echo-2"]);
+    let port = at.rsplit_once(':').unwrap().1;
+    for op in [Op::ShareJoin, Op::ShareReady, Op::ShareReset] {
+        for project in ["shop", "blog"] {
+            let r = s.call(op, s.ask("echo:1", project)).await;
+            assert!(!r.ok && r.share.is_none(), "{op:?} {project}");
+            if (op, project) != (Op::ShareReset, "blog") {
+                let said = format!("its port {port} on 127.0.0.1 is held by");
+                assert!(r.error.contains(&said), "{op:?} {project}: {}", r.error);
+                assert!(
+                    r.error.contains(&format!("(pid {})", std::process::id())),
+                    "{}",
+                    r.error
+                );
+            }
+        }
+    }
+    assert_eq!(s.record(), record);
+    // Gone: it comes back by itself, where it was.
+    drop(stranger);
+    for _ in 0..200 {
+        if s.names().len() == 2 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(s.names(), ["echo-1", "echo-2"]);
+    assert_eq!(s.ready("echo:1", "shop").await, at);
+    assert!(echoes(&at).await);
+    s.end().await;
+}
+
+/// Nobody else gets the port while the daemon has it: not asleep, not off, not between the two halves of a restart.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_port_is_held_whatever_the_container_does() {
+    let s = daemon(&folder("held")).await;
+    let at = s.ready("echo:1", "shop").await;
+    let (done, got) = (
+        Arc::new(AtomicBool::new(false)),
+        Arc::new(AtomicU64::new(0)),
+    );
+    let thief = {
+        let (at, done, got) = (at.clone(), done.clone(), got.clone());
+        std::thread::spawn(move || {
+            while !done.load(Ordering::SeqCst) {
+                if std::net::TcpListener::bind(&at).is_ok() {
+                    got.fetch_add(1, Ordering::SeqCst);
+                }
+                std::thread::sleep(Duration::from_micros(200));
+            }
+        })
+    };
+    for op in [
+        Op::Sleep,
+        Op::Restart,
+        Op::Off,
+        Op::On,
+        Op::Restart,
+        Op::Sleep,
+    ] {
+        assert!(s.act(op, "echo:1").await.ok, "{op:?}");
+        tokio::time::sleep(Duration::from_millis(30)).await;
+    }
+    assert!(s.call(Op::ShareReset, s.ask("echo:1", "shop")).await.ok);
+    done.store(true, Ordering::SeqCst);
+    thief.join().unwrap();
+    assert_eq!(got.load(Ordering::SeqCst), 0);
+    assert_eq!(s.told(Op::ShareJoin, "echo:1", "shop").await.address, at);
     s.end().await;
 }

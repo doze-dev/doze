@@ -13,12 +13,14 @@
 //! the same way, before it answers anybody.
 
 use super::listed::Entered;
+use super::listed::nobody_has;
 use super::recipe::{Made, Maker};
 use super::{Parts, words};
 use crate::Daemon;
 use doze_config::shared_image::SharedImage;
 use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
+use std::time::Duration;
 use tokio::sync::OwnedMutexGuard;
 
 /// What the daemon of the shared containers has besides its parts.
@@ -72,9 +74,26 @@ pub(super) async fn joined(
         if let Err(e) = parts.take_back(&entered, &stack).await {
             crate::say::say(format_args!("taking {image} off the record again: {e}"));
         }
-        return Err(format!("the shared {image} could not be added: {why}"));
+        return Err(words::not_here(&image.to_string(), &why));
     }
     Ok(entered.key)
+}
+
+/// Has the container `key` of the record, which is `image`'s, here.
+///
+/// # Errors
+/// Why it cannot be had.
+pub(super) async fn here(
+    d: &Daemon,
+    host: &Host,
+    parts: &Parts,
+    image: &SharedImage,
+    key: &str,
+) -> Result<(), String> {
+    let image = image.to_string();
+    let _turn = host.turn(&image).await;
+    let there = bring(d, host, parts, key).await;
+    there.map_err(|why| words::not_here(&image, &why))
 }
 
 /// Has the container `key` of the record here, if it is not yet.
@@ -88,8 +107,12 @@ async fn bring(d: &Daemon, host: &Host, parts: &Parts, key: &str) -> Result<(), 
     let listed = parts.listed(key).await?;
     let image = SharedImage::read(&listed.image)?;
     let mut inst = host.maker.instance(key, &image)?;
+    if let Some(port) = listed.told.filter(|p| !nobody_has(*p)) {
+        return Err(taken(d, port).await);
+    }
     // With an address of its own each has its engine's port; on 127.0.0.1 there is one of each.
-    if live.front().zone().addressing() != doze_bind::Addressing::Own {
+    let named = live.front().zone().addressing() == doze_bind::Addressing::Own;
+    if !named {
         inst.port = parts.port(key, inst.port).await?;
     }
     let Made {
@@ -104,8 +127,21 @@ async fn bring(d: &Daemon, host: &Host, parts: &Parts, key: &str) -> Result<(), 
     let run_as = crate::live::RunAs {
         planner,
         off: listed.off,
+        localhost: listed.told,
     };
-    if let Err(why) = crate::live::add_planned(d, inst, run_as).await {
+    let added = crate::live::add_planned(d, inst, run_as).await;
+    // Beside a name the port is only tried for, and something may have come since it was free.
+    let lost = listed
+        .told
+        .filter(|_| added.is_ok() && live.front().localhost(key).is_empty());
+    let added = match lost {
+        Some(port) => {
+            crate::live::remove(d, key, false).await;
+            Err(taken(d, port).await)
+        }
+        None => added,
+    };
+    if let Err(why) = added {
         d.inner.containers.remove(key);
         parts.take(key);
         return Err(why);
@@ -117,8 +153,18 @@ async fn bring(d: &Daemon, host: &Host, parts: &Parts, key: &str) -> Result<(), 
     Ok(())
 }
 
+/// Why a container whose `port` something else has is not here.
+async fn taken(d: &Daemon, port: u16) -> String {
+    let of = d.clone();
+    let holder = d.heavy(move || crate::held::who(&of, port)).await;
+    words::port_taken(port, holder.ok().flatten().as_deref())
+}
+
+/// How long until the containers that could not be brought are tried again.
+const AGAIN: Duration = Duration::from_secs(2);
+
 /// Every container of the record brought here, before the daemon answers anybody. One that cannot be is said, and tried
-/// again when a project asks for it.
+/// again when a project asks for it, and by itself.
 pub(crate) async fn bring_all(d: &Daemon) {
     let (Some(host), Some(parts)) = (&d.inner.host, &d.inner.parts) else {
         return;
@@ -127,17 +173,55 @@ pub(crate) async fn bring_all(d: &Daemon) {
         Ok(keys) => keys,
         Err(why) => return crate::say::say(format_args!("{why}")),
     };
+    let mut missing = BTreeMap::new();
     for key in keys {
-        let _turn = match parts.listed(&key).await {
-            Ok(l) => host.turn(&l.image).await,
-            Err(_) => continue,
-        };
-        if let Err(why) = bring(d, host, parts, &key).await {
+        if let Err(why) = bring_one(d, host, parts, &key).await {
             crate::say::say(format_args!("the shared {key}: {why}"));
-            continue;
+            missing.insert(key, why);
         }
-        if let Err(why) = let_go(d, parts, &key).await {
-            crate::say::say(format_args!("the shared {key}: {why}"));
+    }
+    if !missing.is_empty() {
+        tokio::spawn(go_on(Arc::downgrade(&d.inner), missing));
+    }
+}
+
+/// `key` brought here, or taken off the record when nobody has a part of it.
+async fn bring_one(d: &Daemon, host: &Host, parts: &Parts, key: &str) -> Result<(), String> {
+    let Ok(listed) = parts.listed(key).await else {
+        return Ok(());
+    };
+    let _turn = host.turn(&listed.image).await;
+    bring(d, host, parts, key).await?;
+    let_go(d, parts, key).await
+}
+
+/// Tries the `missing` ones until all are here or gone from the record, with each reason said once. It ends with the
+/// daemon.
+async fn go_on(d: Weak<crate::Inner>, mut missing: BTreeMap<String, String>) {
+    while !missing.is_empty() {
+        tokio::time::sleep(AGAIN).await;
+        let Some(d) = d.upgrade().map(|inner| Daemon {
+            inner,
+            limits: crate::Limits::default(),
+        }) else {
+            return;
+        };
+        let (Some(host), Some(parts)) = (&d.inner.host, &d.inner.parts) else {
+            return;
+        };
+        let Some(_inside) = d.inner.door.enter() else {
+            return;
+        };
+        for (key, said) in std::mem::take(&mut missing) {
+            match bring_one(&d, host, parts, &key).await {
+                Ok(()) => crate::say::say(format_args!("the shared {key} is here again")),
+                Err(why) => {
+                    if why != said {
+                        crate::say::say(format_args!("the shared {key}: {why}"));
+                    }
+                    missing.insert(key, why);
+                }
+            }
         }
     }
 }

@@ -41,8 +41,17 @@ A step that fails takes back what the steps before it did. A daemon that stops a
 before it answers anybody. The last project to let go of a container takes it off the record, and the container is
 deleted; its volume stays, and is used again if the image is asked for again.
 
-With names off there is one 127.0.0.1 for all: the first container of a port has that port, the next gets a free one, and
-keeps it.
+With names off there is one 127.0.0.1 for all: the first container of a port has that port, the next gets a free one.
+
+**A port that a project was told never changes** while any project has a part of the container, because an app that is
+awake goes on asking there. doze's daemon listens on it whatever the container does: asleep, off, restarting, reset. If
+the daemon was away and another program has the port when it comes back, the container stays out; an ask is answered with
+the port and who holds it, and the container is back a moment after the port is free. With names on, a port that was told
+before is held as well as the name.
+
+What doze cannot prevent: while its daemon is not running nobody holds the port, so another program can take it and an
+app that is awake would talk to that program. An app can tell by the password: its own is good for its own part alone. With
+names on there is no such port.
 
 ## One project's part
 

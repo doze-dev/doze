@@ -33,8 +33,9 @@ pub struct Fronted {
     /// doze.hcl fixes a 127.0.0.1 port for it: an app's or a service's `port` (`localhost:3000`, from habit), a
     /// container's `host_port`. With an address of its own it is then also on 127.0.0.1 at that port, when nothing
     /// else has it. A container without `host_port` is reached by its name only: a stack never takes a 127.0.0.1 port
-    /// its doze.hcl did not ask for, so which stack starts first decides nothing (docs/containers/addresses.md).
-    pub localhost: bool,
+    /// its doze.hcl did not ask for, so which stack starts first decides nothing (docs/containers/addresses.md). A
+    /// shared container's is the port that projects were told while there were no names.
+    pub localhost: Option<u16>,
     /// Its own domains (`dev.acme.com`), and the certificate the person brought for them.
     pub domains: Vec<String>,
     pub cert: String,
@@ -210,11 +211,10 @@ impl Front {
             .filter(|a| a.ip() == std::net::IpAddr::from(doze_bind::LOOPBACK))
             .map_or_else(String::new, |a| a.to_string());
         if f.app
-            && f.localhost
+            && let Some(port) = f.localhost
             && self.zone.addressing() == doze_bind::Addressing::Own
-            && let Some(main) = inst.listeners.get(MAIN)
         {
-            let local = SocketAddr::from((doze_bind::LOOPBACK, main.public.port()));
+            let local = SocketAddr::from((doze_bind::LOOPBACK, port));
             match std::net::TcpListener::bind(local).and_then(|l| {
                 l.set_nonblocking(true)?;
                 TcpListener::from_std(l)

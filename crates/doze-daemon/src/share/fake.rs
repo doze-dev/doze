@@ -315,10 +315,16 @@ impl Shared {
 
     /// The daemon stopped, and another started from what it left.
     pub(super) async fn again(self) -> Shared {
+        daemon(&self.stopped().await).await
+    }
+
+    /// The daemon stopped, with its listeners closed; what it left is in this folder.
+    pub(super) async fn stopped(self) -> PathBuf {
         self.d.engine().shutdown().await;
-        let dir = self.dir.clone();
         self.d.inner.live.as_ref().unwrap().front().close();
-        daemon(&dir).await
+        // Its tasks let the listeners go a moment later.
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        self.dir.clone()
     }
 
     pub(super) async fn end(self) {

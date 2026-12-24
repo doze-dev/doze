@@ -72,10 +72,23 @@ async fn two_of_one_port_get_two_and_keep_them() {
     assert_eq!(p.port("postgres-17", own).await.unwrap(), first);
     // Something else has it by now.
     let held = std::net::TcpListener::bind(("127.0.0.1", second)).unwrap();
+    assert_eq!(p.port("postgres-18", own).await.unwrap(), second);
+    assert_eq!(p.listed("postgres-18").await.unwrap().told, Some(second));
+    // Nobody has a part of it: nobody was told.
+    let blog = p
+        .enter(&read("postgres:18"), None, who("blog"))
+        .await
+        .unwrap();
+    assert!(blog.key == "postgres-18");
+    p.0.store
+        .change(|users| {
+            users.get_mut("postgres-18").unwrap().parts.clear();
+            Ok(())
+        })
+        .unwrap();
     let third = p.port("postgres-18", own).await.unwrap();
     assert!(third != second && third != first);
     drop(held);
-    assert_eq!(p.listed("postgres-18").await.unwrap().port, Some(third));
 }
 
 #[tokio::test]
