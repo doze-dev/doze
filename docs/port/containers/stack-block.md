@@ -161,7 +161,10 @@ One engine per machine, owned by the engine (the VM, its sleep, its activation).
   containers (dialling only while the engine's daemon runs, never starting it) and looks at each one when it
   connects: one awake behind an instance that is not running is adopted (woken in the stack: its process attaches,
   the start is `unchanged`, and it sleeps after the stack's idle time), or put to sleep there when it cannot be; one
-  asleep behind a running instance stops the instance; one up while its block is off is stopped. `sleep` and `off`
+  asleep behind a running instance stops the instance; one up while its block is off is stopped. A phase heard is
+  always a moment old, so a stop decided from one looks again first and names the run it stops
+  (`Engine::stop_run`): a connection that came while the container was on its way to sleep has begun the next run, and
+  that one is left. A `sleep` of everything leaves such a start too (`Machine::stop_begun_by`). `sleep` and `off`
   of a container block are checked in the engine afterwards and fail, saying so, when it is still awake; `doze
   containers sleep|stop` and the app read the engine again after the routed verb too (DZ0715), so an older daemon's
   wrong "done" is never shown as done. `doze __container` waits up to 120 s for an engine that went away to come back
@@ -283,10 +286,15 @@ and `url`; only `init`, `add` and detection read it, and the daemon and the app 
 | `tmpfs`, networks, limits, `restart` and the rest | a comment above the block, and a line of the output |
 | `build` | no block, as doze builds no image: a line at the foot of the file and in the output says to write an app |
 
+An OpenSearch block is ready when the cluster can serve (`/_cluster/health`), and by its port alone when its security
+plugin is on, as the engine's probe speaks no TLS and signs in nowhere.
+
 The path of a Postgres volume is moved only when the image's name says its version. A `url` is written only when the
 whole login is in the block. A Compose file that is not YAML, or is larger than 1 MiB, is named in the file and in the
 output. An image's name is read in one place (`src/image.rs`), which also knows where the official images are mirrored.
-The app's table for an empty folder is the same reading (`doze_detect::scan`).
+The app's table for an empty folder is the same reading (`doze_detect::scan`). A JavaScript app is wired by the variables
+its code reads, however it reads them: `process.env.X`, `Bun.env.X`, `import.meta.env.X`, `env["X"]`, `Deno.env.get`, or
+taken apart from `process.env`.
 
 `env()` reads the environment doze runs in, not `.env`, so a variable only `.env` sets is said beside the block.
 
