@@ -76,6 +76,16 @@ impl Connection {
         self.call(Request::remove(name, wipe)).map(drop)
     }
 
+    /// Deletes a shared container with its data (`remove` with `wipe`): of that data, what a person `agreed` to lose by
+    /// the names of [`Connection::reset_plan`].
+    pub fn remove_all(&self, name: &str, agreed: Vec<String>) -> Result<(), Error> {
+        self.call(Request {
+            agreed: Some(agreed),
+            ..Request::remove(name, true)
+        })
+        .map(drop)
+    }
+
     /// Asks the daemon of the shared containers to end if nobody uses it, because `build` is newer (`share.stop`). `Ok`:
     /// it ends, and nobody is let in any more. An error with the code `in_use` or `not_newer` changed nothing.
     pub fn share_stop(&self, build: &Build) -> Result<(), Error> {

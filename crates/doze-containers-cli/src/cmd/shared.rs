@@ -12,6 +12,7 @@ use doze_containers_view::problem::Problem;
 use doze_containers_view::shared::{self, STACK, SharedAct, SharedContainer};
 use doze_containers_view::verbs::stack_of;
 use doze_containers_view::{Invocation, Line};
+use doze_display::Reset;
 use serde_json::{Value, json};
 
 /// `off`, `on` and `reset`, which are for shared containers alone.
@@ -50,12 +51,45 @@ pub(crate) fn named(x: &mut Run<'_, '_>, act: SharedAct, asked: &[String]) -> Op
         let names: Vec<&str> = ours.iter().map(|c| c.name.as_str()).collect();
         return Some(Err(shared::mixed(&names, act, x.inv)));
     }
-    Some(agreed(x, act, asked, &ours).and_then(|()| acted(x, act, &ours)))
+    let may = may_be(x, act, asked, &ours);
+    Some(may.and_then(|()| {
+        let ours = lost(x, act, ours)?;
+        agreed(x, act, &ours)?;
+        acted(x, act, ours)
+    }))
 }
 
-/// Everything that may keep it from being done, before anything is: another container of the name, projects that still
-/// use one that is to go, and the person's no.
-fn agreed(
+/// One of them, and what of it is deleted and left, when `act` deletes data.
+struct Named {
+    container: SharedContainer,
+    loses: Option<Reset>,
+}
+
+/// Each with what `act` deletes of it, asked first: a person agrees to that by name, and nothing else goes.
+fn lost(
+    x: &Run<'_, '_>,
+    act: SharedAct,
+    ours: Vec<&SharedContainer>,
+) -> Result<Vec<Named>, Problem> {
+    let deletes = matches!(act, SharedAct::Reset | SharedAct::Delete);
+    let one = |c: &SharedContainer| {
+        let loses = match deletes {
+            true => Some(x.io.host.shared_reset(&c.name)?),
+            false => None,
+        };
+        match loses.as_ref().and_then(|l| shared::stuck(c, l)) {
+            Some(p) => Err(p),
+            None => Ok(Named {
+                container: c.clone(),
+                loses,
+            }),
+        }
+    };
+    ours.into_iter().map(one).collect()
+}
+
+/// What keeps it from being done: another container of the name, and projects that still use one that is to go.
+fn may_be(
     x: &mut Run<'_, '_>,
     act: SharedAct,
     asked: &[String],
@@ -71,14 +105,27 @@ fn agreed(
     {
         return Err(p);
     }
-    for c in ours {
-        let Some((said, question)) = act.asks(c).filter(|_| !x.mode.yes) else {
+    Ok(())
+}
+
+/// The person's yes to each, before anything is done to one.
+fn agreed(x: &mut Run<'_, '_>, act: SharedAct, ours: &[Named]) -> Result<(), Problem> {
+    let home = doze_display::home();
+    for one in ours {
+        let c = &one.container;
+        let Some((mut said, question)) = act.asks(c).filter(|_| !x.mode.yes) else {
             continue;
         };
+        let loses = one.loses.as_ref();
+        let names = loses.map_or_else(Vec::new, |l| shared::by_name(l, home.as_deref()));
+        said.extend(names.iter().cloned());
         match x.confirm(&said, &question) {
             Some(true) => {}
             Some(false) => return Err(Problem::declined("nothing was done")),
-            None => return Err(act.needs_a_yes(c, x.inv)),
+            None => {
+                let p = act.needs_a_yes(c, x.inv);
+                return Err(names.iter().fold(p, |p, l| p.note(l.plain())));
+            }
         }
     }
     Ok(())
@@ -91,15 +138,16 @@ fn another(x: &mut Run<'_, '_>, name: &str) -> bool {
     found.is_ok_and(|v| v.name == name && stack_of(&v).is_none_or(|(stack, _)| stack != STACK))
 }
 
-fn acted(x: &mut Run<'_, '_>, act: SharedAct, ours: &[&SharedContainer]) -> Outcome {
+fn acted(x: &mut Run<'_, '_>, act: SharedAct, ours: Vec<Named>) -> Outcome {
     let mut done = Did {
         act,
         inv: *x.inv,
         containers: Vec::new(),
     };
     for c in ours {
-        match x.io.host.shared_act(&c.name, act) {
-            Ok(()) => done.containers.push((*c).clone()),
+        let agreed = c.loses.as_ref().map(Reset::agreed).unwrap_or_default();
+        match x.io.host.shared_act(&c.container.name, act, &agreed) {
+            Ok(()) => done.containers.push(c),
             Err(p) if done.containers.is_empty() => return Err(p),
             Err(p) => {
                 return Ok(Done {
@@ -116,16 +164,23 @@ fn acted(x: &mut Run<'_, '_>, act: SharedAct, ours: &[&SharedContainer]) -> Outc
 struct Did {
     act: SharedAct,
     inv: Invocation,
-    containers: Vec<SharedContainer>,
+    containers: Vec<Named>,
 }
 
 impl Render for Did {
     fn human(&self, p: Paint) -> String {
+        let home = doze_display::home();
         let lines: Vec<Line> = self
             .containers
             .iter()
             .map(|c| {
-                let (head, rest) = self.act.done(c, &self.inv);
+                let said = self.act.done(&c.container, &self.inv);
+                let (head, rest) = match (self.act, &c.loses) {
+                    (SharedAct::Reset, Some(l)) => {
+                        shared::but_left(&c.container, l, said, home.as_deref())
+                    }
+                    _ => said,
+                };
                 Line::new()
                     .good("✓")
                     .text(format!(" {head} "))
@@ -136,16 +191,22 @@ impl Render for Did {
     }
 
     fn doc(&self) -> Value {
-        let one = |c: &SharedContainer| {
-            doc(
-                "SharedContainer",
-                json!({
-                    "name": c.name,
-                    "did": self.act.word(),
-                    "projects": c.projects,
-                    "closedConnections": if self.act == SharedAct::On { 0 } else { c.connections },
-                }),
-            )
+        let one = |n: &Named| {
+            let c = &n.container;
+            let mut about = json!({
+                "name": c.name,
+                "did": self.act.word(),
+                "projects": c.projects,
+                "closedConnections": if self.act == SharedAct::On { 0 } else { c.connections },
+            });
+            if let (Some(l), Some(about)) = (&n.loses, about.as_object_mut()) {
+                let names = |all: &[doze_display::ResetItem]| -> Value {
+                    all.iter().map(|i| i.name.as_str()).collect()
+                };
+                about.insert("deleted".into(), names(&l.deletes));
+                about.insert("left".into(), names(&l.leaves));
+            }
+            doc("SharedContainer", about)
         };
         match self.containers.as_slice() {
             [c] => one(c),

@@ -139,8 +139,15 @@ pub trait Host {
         Ok(Vec::new())
     }
 
-    /// Has that daemon do `act` to its container `name`.
-    fn shared_act(&self, name: &str, act: SharedAct) -> Result<(), Problem> {
+    /// What a reset of its container `name` would delete and leave, from that daemon.
+    fn shared_reset(&self, name: &str) -> Result<doze_display::Reset, Problem> {
+        Err(unreached(name, SharedAct::Reset))
+    }
+
+    /// Has that daemon do `act` to its container `name`; what of it a person `agreed` to lose, by the names of
+    /// [`Host::shared_reset`], is all that is deleted with its data.
+    fn shared_act(&self, name: &str, act: SharedAct, agreed: &[String]) -> Result<(), Problem> {
+        let _ = agreed;
         Err(unreached(name, act))
     }
 

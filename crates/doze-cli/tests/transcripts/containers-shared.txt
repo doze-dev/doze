@@ -125,6 +125,7 @@ exit 9
 stderr:
 | error[DZ0705]: reset of a shared container deletes data and will not guess
 |   everything in postgres-18 is deleted, for market and shop: it starts empty, and their tasks that need it run again
+|   it deletes container shared-postgres-18, volume shared-postgres-18-data
 |   fix: doze containers reset postgres-18 -y
 json exit 2
 json:

@@ -102,9 +102,19 @@ impl doze_containers_cli::Host for Machine<'_> {
             None => Ok(Vec::new()),
         }
     }
-    fn shared_act(&self, name: &str, act: SharedAct) -> Result<(), Problem> {
+    fn shared_reset(&self, name: &str) -> Result<doze_display::Reset, Problem> {
         match &self.home {
-            Some(home) => shared::act(home, self.host.daemon_exe(), name, act).map_err(problem_of),
+            Some(home) => {
+                shared::reset_plan(home, self.host.daemon_exe(), name).map_err(problem_of)
+            }
+            None => Err(doze_containers_cli::unreached(name, SharedAct::Reset)),
+        }
+    }
+    fn shared_act(&self, name: &str, act: SharedAct, agreed: &[String]) -> Result<(), Problem> {
+        match &self.home {
+            Some(home) => {
+                shared::act(home, self.host.daemon_exe(), name, (act, agreed)).map_err(problem_of)
+            }
             None => Err(doze_containers_cli::unreached(name, act)),
         }
     }

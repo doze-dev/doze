@@ -38,6 +38,16 @@ json:
 |   }
 | }
 
+$ doze reset db
+
+$ doze sleep db
+
+$ doze off db
+
+$ doze on db
+
+$ doze pin db
+
 $ doze reset db -y
 exit 1
 stderr:

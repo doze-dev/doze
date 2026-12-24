@@ -5,6 +5,7 @@
 use crate::invocation::Invocation;
 use crate::problem::{Problem, codes};
 use crate::text::Line;
+use doze_display::Reset;
 
 /// The stack its container belongs to in the engine, where it is called `shared-<name>`: no project's stack may have
 /// this name.
@@ -203,6 +204,54 @@ impl SharedAct {
             ),
         }
     }
+}
+
+/// What `loses` names, a line each, under what an act that deletes data says before its question.
+#[must_use]
+pub fn by_name(loses: &Reset, home: Option<&str>) -> Vec<Line> {
+    let deletes = match loses.deletes_said(home) {
+        none if none.is_empty() => "there is nothing to delete".to_owned(),
+        all => format!("it deletes {all}"),
+    };
+    let deletes = std::iter::once(deletes);
+    deletes.chain(left(loses, home)).map(Line::of).collect()
+}
+
+/// What is not the container's to delete, and may hold its old data.
+fn left(loses: &Reset, home: Option<&str>) -> Option<String> {
+    let all = loses.leaves_said(home);
+    (!all.is_empty()).then(|| format!("it leaves {all}, with what is in it"))
+}
+
+/// [`SharedAct::done`] of a reset of `c` that left something: it is not said to be empty when it may not be.
+#[must_use]
+pub fn but_left(
+    c: &SharedContainer,
+    lost: &Reset,
+    (head, rest): (String, String),
+    home: Option<&str>,
+) -> (String, String) {
+    let head = match lost.empty {
+        true => head,
+        false => format!("{} was reset", c.name),
+    };
+    match left(lost, home) {
+        Some(left) => (head, format!("{left}; {rest}")),
+        None => (head, rest),
+    }
+}
+
+/// Why nothing of `c` can be deleted now; `None` when it can.
+#[must_use]
+pub fn stuck(c: &SharedContainer, loses: &Reset) -> Option<Problem> {
+    (!loses.refused.is_empty()).then(|| {
+        Problem::new(
+            codes::ENGINE_REFUSED,
+            format!("{} cannot be reset now, and nothing was deleted", c.name),
+        )
+        .note(loses.refused.clone())
+        .fix("try again, once what is in the way is gone")
+    })
 }
 
 /// `asked` is the name of a shared container and of another container in the engine.

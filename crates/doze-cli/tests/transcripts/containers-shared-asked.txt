@@ -27,12 +27,14 @@ exit 9
 stderr:
 | error[DZ0705]: reset of a shared container deletes data and will not guess
 |   everything in postgres-18 is deleted, for market and shop: it starts empty, and their tasks that need it run again
+|   it deletes container shared-postgres-18, volume shared-postgres-18-data
 |   fix: doze containers reset postgres-18 -y
 tty exit 0
 tty stdout:
 |   ⟨38;5;35m✓⟨0m postgres-18 is empty ⟨38;5;245m· the tasks of market and shop that need it run again⟨0m
 tty stderr:
 |   everything in postgres-18 is deleted, for market and shop: it starts empty, and their tasks that need it run again
+|   it deletes container shared-postgres-18, volume shared-postgres-18-data
 |   Reset postgres-18? [y/N] 
 
 $ doze containers rm analytics
@@ -51,10 +53,14 @@ exit 9
 stderr:
 | error[DZ0705]: rm -v of a shared container deletes data and will not guess
 |   analytics goes, with its volumes and everything in them; no project uses it
+|   it deletes container shared-analytics, volume shared-analytics-data
+|   it leaves folder /work/seed (a folder of this machine), with what is in it
 |   fix: doze containers rm -v analytics -y
 tty exit 0
 tty stdout:
 |   ⟨38;5;35m✓⟨0m analytics is deleted ⟨38;5;245m· a project that asks for it again gets a new, empty one⟨0m
 tty stderr:
 |   analytics goes, with its volumes and everything in them; no project uses it
+|   it deletes container shared-analytics, volume shared-analytics-data
+|   it leaves folder /work/seed (a folder of this machine), with what is in it
 |   Delete analytics? [y/N] 

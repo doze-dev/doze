@@ -243,7 +243,7 @@ pub(crate) fn act(
     home: &Path,
     exe: Option<PathBuf>,
     name: &str,
-    act: SharedAct,
+    (act, agreed): (SharedAct, &[String]),
 ) -> Result<(), Diagnostic> {
     // It put them all to sleep as it stopped. After a crash one may still be awake, and it is the one to look.
     if act == SharedAct::Sleep
@@ -257,7 +257,7 @@ pub(crate) fn act(
         SharedAct::Reset | SharedAct::Remove | SharedAct::Delete
     );
     to_daemon(home, exe, (name, act.word()), twice, |conn| {
-        ask(conn, name, act)
+        ask(conn, name, act, agreed)
     })
 }
 
@@ -269,9 +269,9 @@ pub(crate) fn verb(
     verb: StackVerb,
 ) -> Result<(), Diagnostic> {
     match verb {
-        StackVerb::Sleep => act(home, exe, name, SharedAct::Sleep),
-        StackVerb::Off => act(home, exe, name, SharedAct::Off),
-        StackVerb::On => act(home, exe, name, SharedAct::On),
+        StackVerb::Sleep => act(home, exe, name, (SharedAct::Sleep, &[])),
+        StackVerb::Off => act(home, exe, name, (SharedAct::Off, &[])),
+        StackVerb::On => act(home, exe, name, (SharedAct::On, &[])),
         StackVerb::Wake => to_daemon(home, exe, (name, "wake"), true, |conn| {
             conn.run_verb(Verb::Wake, name)
         }),
@@ -285,16 +285,18 @@ fn to_daemon(
     twice: bool,
     ask: impl FnMut(&Connection) -> Result<(), Error>,
 ) -> Result<(), Diagnostic> {
-    let exe = exe.ok_or_else(|| {
-        Diagnostic::new(
-            ids::DAEMON_REFUSED,
-            "could not find this doze program to start the daemon with",
-        )
-    })?;
+    let exe = exe.ok_or_else(no_program)?;
     ask_daemon(home, exe, crate::ctx::VERSION, twice, ask).map_err(|e| match e {
         Error::Daemon { .. } | Error::Refused(_) | Error::Protocol => daemon_error(&e, None),
         cut => not_known(name, word, &cut),
     })
+}
+
+fn no_program() -> Diagnostic {
+    Diagnostic::new(
+        ids::DAEMON_REFUSED,
+        "could not find this doze program to start the daemon with",
+    )
 }
 
 /// The connection was cut before the answer came.
@@ -312,15 +314,30 @@ fn not_known(name: &str, word: &str, cut: &Error) -> Diagnostic {
     .fix("doze containers -a")
 }
 
-fn ask(conn: &Connection, name: &str, act: SharedAct) -> Result<(), Error> {
+/// What a reset of one would delete and leave. It starts the daemon when none runs: only that one can look.
+pub(crate) fn reset_plan(
+    home: &Path,
+    exe: Option<PathBuf>,
+    name: &str,
+) -> Result<doze_display::Reset, Diagnostic> {
+    let exe = exe.ok_or_else(no_program)?;
+    ask_daemon(home, exe, crate::ctx::VERSION, true, |conn| {
+        conn.reset_plan(name)
+    })
+    .map(|plan| plan.words())
+    .map_err(|e| daemon_error(&e, None))
+}
+
+/// `agreed`: the names a person agreed to lose. Nothing else is deleted with its data.
+fn ask(conn: &Connection, name: &str, act: SharedAct, agreed: &[String]) -> Result<(), Error> {
     match act {
         SharedAct::Sleep => conn.run_verb(Verb::Sleep, name),
         SharedAct::Restart => conn.run_verb(Verb::Restart, name),
         SharedAct::Off => conn.run_verb(Verb::Off, name),
         SharedAct::On => conn.run_verb(Verb::On, name),
-        SharedAct::Reset => conn.run_verb(Verb::Reset, name),
+        SharedAct::Reset => conn.reset(name, Some(agreed.to_vec())).map(drop),
         SharedAct::Remove => conn.remove(name, false),
-        SharedAct::Delete => conn.remove(name, true),
+        SharedAct::Delete => conn.remove_all(name, agreed.to_vec()),
     }
 }
 

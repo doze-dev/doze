@@ -193,7 +193,9 @@ gives the container another name.
 - **For every project**: `doze containers sleep|restart|off|on|reset|rm <name>`, by the shared name (`shared-<name>` when
   another container has that one too). Each says which projects it touches. `off` (while projects use it), `reset` and
   `rm` ask first, and want `-y` with no terminal. `rm` leaves its volumes for the next one of the name, `rm -v` deletes
-  them, and neither goes while a project uses it.
+  them, and neither goes while a project uses it. `reset` and `rm -v` name what they delete, and what they leave because
+  it is not the container's (a folder of this machine): the names go with the act (`agreed`; `-y` sends those of the plan
+  just read), and nothing else is deleted. Their daemon is started for that list, as only it can look.
 - **While their daemon does not run** (it ends when nobody used them for a while), a question is answered from its record
   and starts nothing; an act starts it. `sleep` has nothing to do then, unless it crashed: a container may be awake after
   that, so its state is said to be unknown, and `sleep` starts the daemon, which looks. When the connection is cut during

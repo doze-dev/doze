@@ -208,3 +208,49 @@ fn a_name_that_is_not_one_or_is_two_says_what_to_type() {
         "doze containers reset postgres-18"
     );
 }
+
+/// Data goes only by the names a person saw, and what is left is not passed off as gone.
+#[test]
+fn a_reset_names_what_goes_and_what_is_left() {
+    let item = |what: &str, name: &str, why: &str| doze_display::ResetItem {
+        what: what.into(),
+        name: name.into(),
+        why: why.into(),
+        ..doze_display::ResetItem::default()
+    };
+    let mut lost = Reset {
+        deletes: vec![
+            item("container", "shared-postgres-18", ""),
+            item("volume", "shared-postgres-18-data", ""),
+        ],
+        empty: true,
+        ..Reset::default()
+    };
+    let used = c(&["market"], 0);
+    let says = |l: &Reset| -> Vec<String> { by_name(l, None).iter().map(Line::plain).collect() };
+    let done = |l: &Reset| {
+        let said = SharedAct::Reset.done(&used, &Invocation::doze());
+        but_left(&used, l, said, None)
+    };
+    assert_eq!(
+        says(&lost),
+        ["it deletes container shared-postgres-18, volume shared-postgres-18-data"]
+    );
+    assert_eq!(done(&lost).0, "postgres-18 is empty");
+    assert_eq!(stuck(&used, &lost), None);
+    lost.leaves = vec![item("folder", "/work/pg", "a folder of this machine")];
+    lost.empty = false;
+    let left = "it leaves folder /work/pg (a folder of this machine), with what is in it";
+    assert_eq!(says(&lost)[1], left);
+    assert_eq!(
+        done(&lost),
+        (
+            "postgres-18 was reset".to_owned(),
+            format!("{left}; the tasks of market that need it run again")
+        )
+    );
+    assert_eq!(says(&Reset::default()), ["there is nothing to delete"]);
+    lost.refused = "the volume is mounted by peek too".into();
+    let p = stuck(&used, &lost).unwrap();
+    assert!(p.message.contains("nothing was deleted"), "{p:?}");
+}
