@@ -150,3 +150,66 @@ fn a_daemon_is_asked_when_there_is_one_and_a_broken_record_is_said() {
     assert!(crate::entry::daemon_lock(&run).is_ok());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn they_are_listed_as_the_daemon_lists_them() {
+    let s = daemon(&folder("on-disk-list")).await;
+    let at = s.ready("db", "shop").await;
+    s.ready("bad", "blog").await;
+    s.ready("other", "blog").await;
+    assert!(s.act(Op::Off, "other").await.ok);
+    let live = [
+        s.view("bad").await,
+        s.view("db").await,
+        s.view("other").await,
+    ];
+    let dir = s.stopped().await;
+    let file = dir.join("shares.json");
+    let mut all: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    all["bad"]["settings"]["container"]["env"] = serde_json::json!([SECRET]);
+    std::fs::write(&file, all.to_string()).unwrap();
+    let before = files(&dir);
+    let run = crate::ctl::RunDir::of(&dir);
+    std::fs::create_dir_all(run.path()).unwrap();
+    for crashed in [false, true] {
+        if crashed {
+            std::fs::write(run.pid_file(), "1").unwrap();
+        }
+        let list = listed_in(&dir, Ok(false)).unwrap().unwrap();
+        assert_eq!(list.crashed, crashed);
+        assert_eq!(list.instances.len(), 3);
+        for (v, live) in list.instances.iter().zip(&live) {
+            assert_eq!((&v.name, &v.kind), (&live.name, &live.kind));
+            assert_eq!((&v.used_by, &v.data), (&live.used_by, &live.data));
+            assert_eq!((&v.address, v.disabled), (&live.address, live.disabled));
+            let state = match (v.name.as_str(), crashed) {
+                ("bad", _) => "failed",
+                (_, true) => "unknown",
+                (_, false) => "reaped",
+            };
+            assert_eq!(v.state, state, "{}", v.name);
+            assert_eq!(v.last_error.is_empty(), v.name != "bad");
+            assert_eq!(v.run, "echo:1");
+        }
+        assert_eq!(list.instances[1].address, at);
+        assert!(!format!("{list:?}").contains(SECRET));
+    }
+    let _ = std::fs::remove_file(run.pid_file());
+    assert_eq!(files(&dir), before);
+    let held = crate::entry::daemon_lock(&run).unwrap();
+    assert!(listed_in(&dir, Ok(false)).is_none(), "a daemon is there");
+    drop(held);
+    std::fs::write(&file, "{").unwrap();
+    let why = listed_in(&dir, Ok(false)).unwrap().unwrap_err();
+    assert!(why.contains("cannot be read"), "{why}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn before_the_first_there_are_none_and_nothing_is_made() {
+    let home = folder("on-disk-none");
+    let list = list_on_disk(&home).unwrap().unwrap();
+    assert!(list.instances.is_empty() && !list.crashed);
+    assert!(!home.exists());
+}

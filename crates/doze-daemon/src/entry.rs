@@ -529,7 +529,7 @@ fn refuse_if_running(run: &RunDir) -> Result<(), String> {
 
 #[path = "entry_load.rs"]
 mod load;
-pub(crate) use load::{load, parse_block, with_options};
+pub(crate) use load::{host_has_names, load, parse_block, with_options};
 
 #[cfg(debug_assertions)]
 #[path = "entry_slow_start.rs"]

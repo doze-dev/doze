@@ -473,3 +473,43 @@ async fn an_app_that_is_still_ending_is_waited_for() {
     stopping.await.unwrap().unwrap();
     w.end().await;
 }
+
+/// With names on the project asks for the name, and what it wires its apps with is the address it was told, in every form.
+/// With names off it asks for the one on 127.0.0.1. No names service is asked: that daemon says the address.
+#[tokio::test(flavor = "multi_thread")]
+async fn apps_get_the_address_that_was_told_as_names_are() {
+    let dir = folder(15);
+    for (names, address) in [
+        (true, "postgres-18.shared.doze:5433"),
+        (false, "127.0.0.1:41000"),
+    ] {
+        let hidden = StandIn::at(&socket(&dir));
+        crate::lock(&hidden.state).address = address.into();
+        let at = "container.db.address";
+        let text = hcl(true).replace("names = false", &format!("names = {names}"))
+            + &format!(
+                "app \"api\" {{\n  run = \"true\"\n  env = {{ AT = {at}, URL = \"pg://${{{at}}}/shop\" }}\n}}\n"
+            );
+        let path = dir.join("doze.hcl");
+        std::fs::write(&path, text).unwrap();
+        let home = dir.clone();
+        let (cfg, uses) = tokio::task::spawn_blocking(move || {
+            let joins = joins(&home);
+            let path = path.to_string_lossy();
+            let cfg =
+                crate::entry::load(&path, "0.0.0", &doze_config::NoModules, env(&home), &joins)
+                    .unwrap();
+            joins.share(cfg.instance("db").unwrap()).unwrap();
+            (cfg, joins.uses())
+        })
+        .await
+        .unwrap();
+        let asked = asks(&cfg).unwrap();
+        assert_eq!(asked[0].ask.no_names, !names);
+        assert_eq!(uses["db"].address(), address);
+        let env = format!("{:?}", cfg.instance("api").unwrap());
+        assert!(env.contains(&format!("pg://{address}/shop")), "{env}");
+        drop(hidden);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

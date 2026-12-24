@@ -67,6 +67,8 @@ By name and settings, as one table (`share/judge.rs`):
 
 `check` asks what would be said, and writes nothing. It is the same function, so the two answers cannot differ. With no
 daemon running, `share::judge_on_disk` gives it from the record, under the lock a daemon would hold: asking starts nothing.
+`share::list_on_disk` gives all of them the same way, as the daemon would list them: asleep, or `unknown` when the last daemon
+did not get to stop (its pid file is there), because a container goes on running without its daemon.
 
 A new one is added in this order, one at a time for each name:
 

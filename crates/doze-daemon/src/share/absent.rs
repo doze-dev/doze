@@ -4,6 +4,7 @@
 
 use super::host::{Host, bring};
 use super::shares::Shares;
+use super::store::Shared;
 use super::words;
 use crate::Daemon;
 use crate::unary::failed;
@@ -47,37 +48,42 @@ impl<F: Fs> Shares<F> {
     pub(crate) fn absent_views(&self, named: bool) -> Vec<InstanceView> {
         let absent: BTreeMap<String, Absent> = self.0.absent.borrow().clone();
         let view = |(name, absent): (String, Absent)| {
-            self.of(&name, |s| {
-                let at = |port: Option<u16>| {
-                    port.map(|p| format!("{}:{p}", doze_bind::LOOPBACK))
-                        .unwrap_or_default()
-                };
-                let mut v = InstanceView {
-                    kind: "container".into(),
-                    engine: doze_config::container::CONTAINER_ENGINE.into(),
-                    run: s.settings.image().to_owned(),
-                    state: doze_engine::state::State::Failed.as_str().into(),
-                    last_error: words::not_here(&name, &absent.why),
-                    endpoint: at(s.port),
-                    localhost: at(s.port),
-                    used_by: s.projects.clone(),
-                    data: s.data.clone(),
-                    disabled: s.off,
-                    declared: true,
-                    ..InstanceView::default()
-                };
-                if let Some(port) = s.named.filter(|_| named) {
-                    let own = doze_names::Name::qualified(&name, doze_projects::shared::NAME);
-                    v.endpoint = format!("{}:{port}", own.host);
-                    v.domain = own.host;
-                }
-                v.address = doze_control::address::address(&v.domain, &v.endpoint);
-                v
+            self.of(&name, |s| InstanceView {
+                state: doze_engine::state::State::Failed.as_str().into(),
+                last_error: words::not_here(&name, &absent.why),
+                ..row(&name, s, named)
             })
-            .map(|v| InstanceView { name, ..v })
         };
         absent.into_iter().filter_map(view).collect()
     }
+}
+
+/// One as the record alone has it, where its projects were told it is. `named`: names are on.
+pub(super) fn row(name: &str, s: &Shared, named: bool) -> InstanceView {
+    let at = |port: Option<u16>| {
+        port.map(|p| format!("{}:{p}", doze_bind::LOOPBACK))
+            .unwrap_or_default()
+    };
+    let mut v = InstanceView {
+        name: name.to_owned(),
+        kind: "container".into(),
+        engine: doze_config::container::CONTAINER_ENGINE.into(),
+        run: s.settings.image().to_owned(),
+        endpoint: at(s.port),
+        localhost: at(s.port),
+        used_by: s.projects.clone(),
+        data: s.data.clone(),
+        disabled: s.off,
+        declared: true,
+        ..InstanceView::default()
+    };
+    if let Some(port) = s.named.filter(|_| named) {
+        let own = doze_names::Name::qualified(name, doze_projects::shared::NAME);
+        v.endpoint = format!("{}:{port}", own.host);
+        v.domain = own.host;
+    }
+    v.address = doze_control::address::address(&v.domain, &v.endpoint);
+    v
 }
 
 /// `op` on `name` when that is not here. `None`: it is, by now, and the verb goes on as on any other.

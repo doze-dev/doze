@@ -12,7 +12,7 @@
 //! - `host.rs`: one added to this daemon while it runs, changed, and brought back at its start.
 //! - `absent.rs`: one of the record that cannot be here: seen all the same, and tried again.
 //! - `answer.rs`: the control socket's `share.` ops.
-//! - `on_disk.rs`: what an ask would get, while nobody runs them.
+//! - `on_disk.rs`: what an ask would get, and which there are, while nobody runs them.
 //! - `gone.rs`: one deleted, and one emptied.
 //! - `leave.rs`: a newer doze's daemon takes this one's place, when nobody uses it.
 //! - `unused.rs`: it ends by itself, when nobody used them for a while.
@@ -65,7 +65,7 @@ pub(crate) use hidden::Hidden;
 pub use hidden::ask_daemon;
 pub(crate) use host::{Host, bring_all};
 pub(crate) use leave::{LEAVING, stop};
-pub use on_disk::judge_on_disk;
+pub use on_disk::{OnDisk, judge_on_disk, list_on_disk};
 pub use planner::SharedPlanner;
 pub use shares::{Limits, Shares};
 pub(crate) use told::Told;
