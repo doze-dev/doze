@@ -50,8 +50,8 @@ export const recipe: Recipe = {
       await b.run(["tar", "-xzf", made, "-C", x]);
       says(join(x, "doze"));
       const pinned = /^engine (\S+)/.exec(readFileSync(join(b.src, "packaging/containers-engine.pin"), "utf8"))?.[1];
-      const manifest = JSON.parse(readFileSync(join(x, "libexec/doze-containers/manifest.json"), "utf8")) as { version?: string };
-      if (!pinned || manifest.version !== pinned) throw new Error(`the tarball's engine is ${manifest.version}, and the pin names ${pinned}`);
+      const manifest = JSON.parse(readFileSync(join(x, "libexec/doze-containers/manifest.json"), "utf8")) as { engine?: string };
+      if (!pinned || manifest.engine !== pinned) throw new Error(`the tarball's engine is ${manifest.engine}, and the pin names ${pinned}`);
     });
   },
 };
