@@ -46,7 +46,7 @@ fn own_label(i: &Instance, cat: &Catalog, address: &str) -> Labels {
     let home = std::env::temp_dir().join("no-such-doze-home");
     let zone = crate::names::Zone::given(&home, "shared", addressing);
     let plan = zone.plan(std::slice::from_ref(&f)).unwrap();
-    let grant = zone.grant(&plan, &f, Path::new("/run")).unwrap();
+    let grant = zone.grant(&plan, &f, Path::new("/run"));
     let mut l = label(i, cat, Some(&grant));
     l.endpoint = address.to_owned();
     l

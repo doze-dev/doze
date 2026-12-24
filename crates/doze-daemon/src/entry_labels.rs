@@ -15,10 +15,17 @@ pub(super) fn labels(
     cfg: &doze_config::Config,
     cat: &Catalog,
     grants: &BTreeMap<String, Grant>,
+    uses: &crate::share::Uses,
 ) -> BTreeMap<String, Labels> {
     cfg.instances
         .iter()
-        .map(|i| (i.name.clone(), label(i, cat, grants.get(&i.name))))
+        .map(|i| {
+            let l = match uses.get(&i.name) {
+                Some(share) => shared_label(i, cat, share.address()),
+                None => label(i, cat, grants.get(&i.name)),
+            };
+            (i.name.clone(), l)
+        })
         .collect()
 }
 
