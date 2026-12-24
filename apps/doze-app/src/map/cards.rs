@@ -253,31 +253,32 @@ struct Mark {
     opacity: f32,
 }
 
+/// One of what a card uses: ringed in violet when other stacks use it too.
+fn chip(t: &Tokens, z: Z, text: &str, (shared, selected): (bool, bool)) -> gpui::Div {
+    let d = div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .h(z.p(20.))
+        .px(z.p(7.))
+        .rounded(z.p(10.))
+        .text_size(z.p(ty::XS_UP));
+    let d = if selected {
+        d.bg(t.accent).text_color(t.on_accent)
+    } else if shared {
+        d.gap(z.p(5.))
+            .border_1()
+            .border_color(crate::shared_mark::pill_border(t))
+            .text_color(crate::shared_mark::ink(t))
+            .child(crate::shared_mark::rings(t, 12. * z.0))
+    } else {
+        d.bg(t.sel).text_color(t.text)
+    };
+    d.child(SharedString::from(text.to_string()))
+}
+
 fn chips(t: &Tokens, z: Z, m: &MapView, c: &Card, mark: Mark) -> gpui::Div {
     let r = m.rows.get(&c.name);
-    let chip = |text: &str| {
-        let shared = m.rows.get(text).is_some_and(|r| r.shared);
-        let d = div()
-            .flex()
-            .flex_none()
-            .items_center()
-            .h(z.p(20.))
-            .px(z.p(7.))
-            .rounded(z.p(10.))
-            .text_size(z.p(ty::XS_UP));
-        let d = if mark.sel {
-            d.bg(t.accent).text_color(t.on_accent)
-        } else if shared {
-            d.gap(z.p(5.))
-                .border_1()
-                .border_color(crate::shared_mark::pill_border(t))
-                .text_color(crate::shared_mark::ink(t))
-                .child(crate::shared_mark::rings(t, 12. * z.0))
-        } else {
-            d.bg(t.sel).text_color(t.text)
-        };
-        d.child(SharedString::from(text.to_string()))
-    };
     let mut row = div()
         .flex()
         .items_center()
@@ -303,7 +304,8 @@ fn chips(t: &Tokens, z: Z, m: &MapView, c: &Card, mark: Mark) -> gpui::Div {
         );
     }
     for s in &c.chips {
-        row = row.child(chip(s));
+        let shared = m.rows.get(s).is_some_and(|r| r.shared);
+        row = row.child(chip(t, z, s, (shared, mark.sel)));
     }
     if c.more > 0 {
         row = row.child(
@@ -414,6 +416,26 @@ fn node_card(
         .into_any_element()
 }
 
+/// "used by 1 · api", at the foot of a card in the band.
+fn used_by(t: &Tokens, m: &MapView, c: &Card) -> gpui::Div {
+    let users = c.uses.len();
+    let used = div()
+        .flex()
+        .child(
+            div()
+                .font_weight(ty::SEMIBOLD)
+                .text_color(t.text)
+                .child(SharedString::from(match users {
+                    0 => "nothing uses it".to_string(),
+                    n => format!("used by {n}"),
+                })),
+        );
+    match c.uses.first().and_then(|u| m.layout.card(*u)) {
+        Some(u) if users == 1 => used.child(SharedString::from(format!(" · {}", u.name))),
+        _ => used,
+    }
+}
+
 fn shared_card(
     t: &Tokens,
     z: Z,
@@ -468,10 +490,9 @@ fn shared_card(
         (_, Some(e)) if !e.is_empty() => e,
         _ => "module".to_string(),
     };
-    let users = c.uses.len();
     if theirs {
         // Its connections are every stack's together: which are from here is not known, so the apps are counted apart.
-        let apps = match users {
+        let apps = match c.uses.len() {
             0 => "no app here uses it".to_owned(),
             1 => "1 app here".to_owned(),
             n => format!("{n} apps here"),
@@ -484,22 +505,7 @@ fn shared_card(
             .child(line().child(SharedString::from(now)))
             .into_any_element();
     }
-    let mut used = div()
-        .flex()
-        .child(
-            div()
-                .font_weight(ty::SEMIBOLD)
-                .text_color(t.text)
-                .child(SharedString::from(match users {
-                    0 => "nothing uses it".to_string(),
-                    n => format!("used by {n}"),
-                })),
-        );
-    if users == 1
-        && let Some(u) = c.uses.first().and_then(|u| m.layout.card(*u))
-    {
-        used = used.child(SharedString::from(format!(" · {}", u.name)));
-    }
+    let used = used_by(t, m, c);
     f.when(mark.opacity < 1.0, |d| d.opacity(mark.opacity))
         .child(top_row(t, z, (c, r), false, sw))
         .child(line().child(SharedString::from(what)))

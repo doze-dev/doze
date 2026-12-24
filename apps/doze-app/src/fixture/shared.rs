@@ -55,7 +55,6 @@ pub(super) fn script(file: &str, work: &Path) -> anyhow::Result<Script> {
             change: "share".to_owned(),
             kind: "container".to_owned(),
             name: "postgres:18".to_owned(),
-            ..Default::default()
         }];
     }
     s.build = Some(doze_cli::ctx::build());

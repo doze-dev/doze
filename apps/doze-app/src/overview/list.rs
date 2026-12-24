@@ -98,6 +98,31 @@ fn why(t: &Tokens, r: &Row) -> gpui::Div {
         })
 }
 
+/// The word and why. In a narrow window a shared one's pill reaches past the switch's column, over room left here.
+fn why_cell(t: &Tokens, r: &Row, narrow: bool) -> gpui::Div {
+    div()
+        .flex()
+        .flex_1()
+        .flex_grow(2.)
+        .min_w_0()
+        .child(why(t, r))
+        .when(narrow && !r.shared.is_empty(), |d| {
+            d.child(div().w(px(40.)).flex_none())
+        })
+}
+
+/// The end of a row: its switch, or a shared one's pill. The pill is wider: it takes the memory's place too (no one
+/// stack's is said), so the states stay in one column.
+fn row_end(switch: AnyElement, shared: bool, narrow: bool) -> gpui::Div {
+    let wide = shared && !narrow;
+    div()
+        .w(px(if wide { 66. + 16. + 34. } else { 34. }))
+        .flex_none()
+        .flex()
+        .justify_end()
+        .child(switch)
+}
+
 /// `.qr.narrow`: dot, name, the word and why, memory, the switch.
 fn row(
     t: &Tokens,
@@ -159,28 +184,9 @@ fn row(
                 .flex_1()
                 .min_w(px(110.)),
         )
-        // In a narrow window the pill reaches past the switch's column, over room the words leave it.
-        .child(
-            div()
-                .flex()
-                .flex_1()
-                .flex_grow(2.)
-                .min_w_0()
-                .child(why(t, r))
-                .when(shared && narrow, |d| d.child(div().w(px(40.)).flex_none())),
-        )
+        .child(why_cell(t, r, narrow))
         .when(!narrow && !shared, |d| d.child(mem))
-        .child(
-            div()
-                // The "shared" pill is wider than a switch: it takes the memory's place too (no one stack's is said),
-                // so the states stay in one column.
-                .when(!shared || narrow, |d| d.w(px(34.)))
-                .when(shared && !narrow, |d| d.w(px(66. + 16. + 34.)))
-                .flex_none()
-                .flex()
-                .justify_end()
-                .child(switch),
-        )
+        .child(row_end(switch, shared, narrow))
         .on_click(move |ev, _, cx| {
             let _ = weak.update(cx, |this, cx| {
                 this.select(&name, cx);

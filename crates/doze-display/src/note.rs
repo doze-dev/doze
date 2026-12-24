@@ -60,6 +60,14 @@ pub fn note(v: &Instance, idle: Duration, now: SystemTime) -> Said {
             bad: false,
         };
     }
+    Said {
+        text: held(v, idle, now),
+        bad: false,
+    }
+}
+
+/// What keeps a well one awake, or when it sleeps.
+fn held(v: &Instance, idle: Duration, now: SystemTime) -> String {
     let mut parts: Vec<String> = Vec::new();
     if !v.name_held.is_empty() {
         parts.push(v.name_held.clone());
@@ -99,10 +107,7 @@ pub fn note(v: &Instance, idle: Duration, now: SystemTime) -> Said {
             parts.push(format!("sleeps in {left}"));
         }
     }
-    Said {
-        text: parts.join(" · "),
-        bad: false,
-    }
+    parts.join(" · ")
 }
 
 pub(crate) fn dependant(h: &Holder) -> Option<&str> {

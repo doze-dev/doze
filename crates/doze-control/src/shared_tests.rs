@@ -1,5 +1,6 @@
 //! Every row of the design's table: the owner's daemon, the container there and this stack's part, and what the stack
 //! says of them.
+#![allow(clippy::indexing_slicing)]
 
 use super::{Me, Owner, said, same_image};
 use crate::{GoDuration, HolderView, InstanceView, Timestamp, UsedBy, words};
