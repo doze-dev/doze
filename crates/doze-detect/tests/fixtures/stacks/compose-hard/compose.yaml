@@ -1,0 +1,32 @@
+# What looks right and would not work as it is written.
+services:
+  web:
+    build: .
+  proxy:
+    image: caddy:2
+    ports: ["8080:8080"]
+    environment:
+      UPSTREAM: http://web:3000/
+      WEB_HOST: web
+  cache:
+    image: redis:7
+    command: sh -c 'exec redis-server --requirepass "$$REDIS_PASSWORD"'
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+  db:
+    image: postgres:18
+    environment:
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?set it}
+    volumes: ["./pgdata:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "PGPASSWORD=not-in-a-remark psql -U postgres -c 'select 1'"]
+  sql:
+    image: mysql:8.4
+    environment: { MYSQL_ROOT_PASSWORD: root }
+    volumes: ["${SQL_DATA:-sqldata}:/var/lib/mysql"]
+    healthcheck:
+      test: ["CMD", "mysql", "-uroot", "-pnot-in-a-remark", "-e", "select 1"]
+  click:
+    image: clickhouse/clickhouse-server:26.8
+    environment: { CLICKHOUSE_USER: me, CLICKHOUSE_PASSWORD: "a/b" }
+volumes: { sqldata: }

@@ -9,12 +9,11 @@ import { planFor } from "./plan";
 
 const MEDIAN: Record<string, number> = {
   check: 35, windows: 5.5, os: 10.7 + 9.8 + 12.8 + 16.3, modules: 11,
-  "macos-app": 30, "macos-check": 45, "macos-os": 10, "macos-modules": 6.5,
   "weight-doze": 2.5, "supply-chain": 1, fuzz: 60,
 };
 /** Every job, every time, from the medians above (kafka's and aws's jobs left with them for doze-broker and doze-cloud). */
 const TODAY = Object.values(MEDIAN).reduce((a, b) => a + b, 0);
-const SCALED = new Set(["check", "windows", "macos-check"]);
+const SCALED = new Set(["check", "windows"]);
 
 const count = Number(process.argv[2] ?? 60);
 const git = (...a: string[]) => Bun.spawnSync(["git", ...a], { stdout: "pipe" }).stdout.toString().trim();
@@ -48,7 +47,7 @@ for (const line of merges) {
   total += mins;
   if (p.full) full++;
   const ran = Object.values(p.jobs).filter((j) => j.run).length;
-  rows.push(`| #${pr} | ${p.full ? "full" : `${p.changed.length}→${p.crates.length} crates`} | ${ran}/17 jobs | ~${Math.round(mins)} min | ${p.full ? p.why.slice(0, 70) : Object.entries(p.jobs).filter(([, j]) => !j.run).map(([n]) => n).join(" ").slice(0, 70)} |`);
+  rows.push(`| #${pr} | ${p.full ? "full" : `${p.changed.length}→${p.crates.length} crates`} | ${ran}/${Object.keys(p.jobs).length} jobs | ~${Math.round(mins)} min | ${p.full ? p.why.slice(0, 70) : Object.entries(p.jobs).filter(([, j]) => !j.run).map(([n]) => n).join(" ").slice(0, 70)} |`);
 }
 console.log("| PR | scope | jobs | runner-min | full because / skipped |\n|---|---|---|---|---|");
 console.log(rows.join("\n"));

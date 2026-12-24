@@ -1,0 +1,16 @@
+# Logins that are not all known, and health checks that sign in.
+services:
+  app: { image: example/app, ports: ["3000:3000"] }
+  mq: { image: "rabbitmq:3", environment: { RABBITMQ_DEFAULT_VHOST: app, RABBITMQ_DEFAULT_USER: u, RABBITMQ_DEFAULT_PASS: p } }
+  refers: { image: "postgres:17", environment: { POSTGRES_USER: "app:3000", POSTGRES_PASSWORD: pw } }
+  split: { image: "postgres:17", environment: { POSTGRES_PASSWORD: pw }, env_file: db.env }
+  made_up: { image: "mariadb:10.5", environment: { MARIADB_RANDOM_ROOT_PASSWORD: "1" } }
+  early:
+    image: postgres:17
+    environment: { POSTGRES_PASSWORD: pw }
+    healthcheck: { test: [CMD, pg_isready, -d, app-history] }
+  quoted:
+    image: mysql:8.4
+    environment: { MYSQL_ROOT_PASSWORD: "${ROOT_PASSWORD}" }
+    healthcheck: { test: [CMD, mysqladmin, ping, -h, 127.0.0.1, "-p", "${ROOT_PASSWORD}", "${ELSEWHERE}"] }
+  only_a_variable: { image: example/x, ports: ["81:8100"], healthcheck: { test: "${CHECK}" } }

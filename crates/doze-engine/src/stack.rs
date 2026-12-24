@@ -26,6 +26,50 @@ pub struct Service {
     pub sleep: Sleep,
     /// Files whose change restarts it while it runs (`watch`); none: it is never restarted for a file.
     pub watch: Vec<crate::watch::Set>,
+    /// How what is said of it is shown.
+    pub shown: Shown,
+}
+
+/// What is shown of a text that may hold a secret of the service: a step's command, a failure that quotes one. What runs
+/// is never this. By default a text is shown as it is.
+#[derive(Clone, Default)]
+pub struct Shown(Option<Arc<ShownBy>>);
+
+type ShownBy = dyn Fn(String) -> String + Send + Sync;
+
+impl std::fmt::Debug for Shown {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(if self.0.is_some() {
+            "Shown(…)"
+        } else {
+            "Shown"
+        })
+    }
+}
+
+impl Shown {
+    /// Every text of the service passes through `by` before it is journalled, kept as its failure or answered.
+    pub fn by(by: impl Fn(String) -> String + Send + Sync + 'static) -> Shown {
+        Shown(Some(Arc::new(by)))
+    }
+
+    /// `text` as it is shown.
+    #[must_use]
+    pub fn text(&self, text: String) -> String {
+        match &self.0 {
+            Some(by) => by(text),
+            None => text,
+        }
+    }
+
+    /// `err`, its words as they are shown.
+    pub(crate) fn error(&self, err: crate::Error) -> crate::Error {
+        match err {
+            crate::Error::Failed(m) => crate::Error::Failed(self.text(m)),
+            crate::Error::Timeout(m) => crate::Error::Timeout(self.text(m)),
+            other => other,
+        }
+    }
 }
 
 impl Service {
@@ -37,6 +81,7 @@ impl Service {
             needs: Vec::new(),
             sleep: Sleep::Default,
             watch: Vec::new(),
+            shown: Shown::default(),
         }
     }
 
@@ -48,6 +93,7 @@ impl Service {
             needs: Vec::new(),
             sleep: Sleep::Default,
             watch: Vec::new(),
+            shown: Shown::default(),
         }
     }
 
@@ -59,6 +105,7 @@ impl Service {
             needs: Vec::new(),
             sleep: Sleep::Default,
             watch: Vec::new(),
+            shown: Shown::default(),
         }
     }
 

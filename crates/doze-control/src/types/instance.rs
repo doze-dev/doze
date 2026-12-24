@@ -97,6 +97,11 @@ pub struct InstanceView {
     /// The full connection string.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub url: String,
+    /// Rust daemon, additive: `url` as it is shown, when it holds a secret (a `sensitive` variable, or a password the
+    /// shared stack made): the secret as doze.hcl writes it, `postgres://shop:${var.password}@db.shop.doze:5432/shop`.
+    /// Empty when `url` is shown as it is. [`InstanceView::shown`] says a text with it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub url_shown: String,
     /// The directly addressable path behind a shared front door (a bucket URL, a queue URL, a topic ARN).
     #[serde(skip_serializing_if = "String::is_empty")]
     pub resource: String,
@@ -167,6 +172,33 @@ pub struct InstanceView {
     /// or none, is its last.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub held_by: Option<HeldByView>,
+}
+
+impl InstanceView {
+    /// `text` as it is shown: this instance's `url` in it (`open_url`, `DB_URL=…`) as [`InstanceView::url_shown`]
+    /// writes it.
+    #[must_use]
+    pub fn shown<'t>(&self, text: &'t str) -> std::borrow::Cow<'t, str> {
+        doze_display::url_shown(text, &self.url, &self.url_shown)
+    }
+
+    /// The view with nothing secret in it, for a place that prints all of it (`doze status --json`). Without the
+    /// client `doze connect` runs, and the variables that are not the `url`: they may hold the password alone.
+    #[must_use]
+    pub fn to_show(&self) -> InstanceView {
+        let mut v = self.clone();
+        if self.url_shown.is_empty() {
+            return v;
+        }
+        v.url = self.url_shown.clone();
+        v.open_url = self.shown(&self.open_url).into_owned();
+        v.env.retain(|_, value| value.contains(&self.url));
+        for value in v.env.values_mut() {
+            *value = self.shown(value).into_owned();
+        }
+        v.connect = None;
+        v
+    }
 }
 
 /// Who holds a port a start could not listen on (Rust daemon, additive): this stack's own instance (`own`), another

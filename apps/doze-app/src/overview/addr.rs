@@ -22,8 +22,7 @@ impl OverviewView {
         });
         match row {
             Some(r) if !r.address.is_empty() => {
-                let a = if r.url.is_empty() { &r.address } else { &r.url };
-                self.copy_text(a, &format!("the address of {}", r.name), cx);
+                self.copy_text(r.copied(), &format!("the address of {}", r.name), cx);
             }
             Some(r) => self.say(&format!("{} has no address to copy.", r.name), cx),
             None => {}

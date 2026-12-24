@@ -27,10 +27,8 @@ impl doze_config::Shares for NotYet {
         _who: doze_config::Who<'_>,
         container: &str,
     ) -> Result<Option<doze_config::Joined>, String> {
-        Err(format!(
-            "this doze cannot give a stack a part of the shared container {container:?} yet. Take the block out, and \
-             declare a container of this stack's own"
-        ))
+        use crate::shares::{FIX, why};
+        Err(format!("{}: {FIX}", why(container)))
     }
 }
 
@@ -150,6 +148,12 @@ impl doze_config::host::Host for Overlay<'_> {
     }
     fn home_dir(&self) -> Option<PathBuf> {
         self.os.home_dir()
+    }
+    fn doze_home(&self) -> Option<PathBuf> {
+        match self.env.get("DOZE_HOME").filter(|h| !h.is_empty()) {
+            Some(home) => Some(PathBuf::from(home)),
+            None => self.os.doze_home(),
+        }
     }
     fn valid_domain(&self, host: &str) -> Result<(), String> {
         self.os.valid_domain(host)

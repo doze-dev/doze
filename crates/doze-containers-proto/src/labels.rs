@@ -17,7 +17,7 @@ pub const CA: &str = "dev.doze.ca";
 pub const SLEEP: &str = "dev.doze.sleep";
 /// How a container is judged ready, as [`crate::control::ReadyProbe::parse`] reads it (`port`, `health`,
 /// `exec:pg_isready -U app`, `http:/healthz`, `log:ready`): `docker run --label dev.doze.ready=health`. Without
-/// it: its published TCP ports listening inside it, or its health check when a doze stack owns it and it has one.
+/// it: one of its published TCP ports listening inside it. Its health check is a probe only when this says so.
 pub const READY: &str = "dev.doze.ready";
 /// How long a container is given to become ready after its process starts, as
 /// [`crate::control::parse_ready_within`] reads it (`90s`, or milliseconds). Connections to its published ports

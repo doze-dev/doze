@@ -1,0 +1,19 @@
+# Folders named by variables: each stays a mount.
+services:
+  db:
+    image: postgres:17
+    environment: { POSTGRES_PASSWORD: pw }
+    volumes: ["${PWD}/pgdata:/var/lib/postgresql/data"]
+  sql:
+    image: mariadb:11.8
+    environment: { MARIADB_ROOT_PASSWORD: pw }
+    volumes: ["${HOME}/data:/var/lib/mysql"]
+  cache:
+    image: redis:7
+    volumes: ["${CACHE_DIR}:/data"]
+  web:
+    image: nginx:1.27
+    volumes:
+      - ${SITE:-./site}:/usr/share/nginx/html:ro
+      - /srv/${STAGE}/logs:/var/log/nginx
+      - ${IN_DOTENV}/x:/x

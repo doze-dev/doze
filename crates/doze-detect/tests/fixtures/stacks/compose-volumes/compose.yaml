@@ -1,0 +1,33 @@
+# Volumes Compose has filled, volumes that are really folders, and what else a volume may say.
+services:
+  db:
+    image: postgres:17
+    environment: { POSTGRES_PASSWORD: pw }
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+  folder:
+    image: mysql:8.4
+    environment: { MYSQL_ROOT_PASSWORD: pw }
+    volumes: ["mysql_folder:/var/lib/mysql"]
+  files:
+    image: caddy:2
+    volumes:
+      - ro_folder:/srv
+      - two:/config
+      - two:/data
+      - nfs:/nfs
+      - named:/named
+      - type: volume
+        source: part
+        target: /part
+        volume: { subpath: sites }
+volumes:
+  pgdata:
+  mysql_folder:
+    driver: local
+    driver_opts: { type: none, o: bind, device: "${PWD}/mysql" }
+  ro_folder:
+    driver_opts: { type: none, o: "bind,ro", device: /srv/site }
+  two:
+  nfs: { driver_opts: { type: nfs, o: addr=10.0.0.1, device: ":/x" } }
+  named: { name: shared_by_hand, driver: rclone }
+  part:

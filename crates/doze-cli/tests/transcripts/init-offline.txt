@@ -8,11 +8,12 @@ $ doze init
 exit 11
 stdout:
 | Found in this project:
-|   app      project        a Go main package at the project root
+|   app       project        a Go main package at the project root
+|   container cache          go.mod requires github.com/redis/go-redis/v9
 | 
 | ✓ wrote doze.hcl
-|   next: read it   ·   doze lint   ·   doze up   ·   doze add <module> for more
+|   next: read it   ·   doze lint   ·   doze up   ·   doze add <what> for more
 stderr:
 | ! no module could be guessed: the registry can't be reached ({sandbox}/unreachable: no registry in that directory) and this machine has no module's declaration
 |   the file was written from what the project says, without modules
-|   fix: check the network and run doze init --force again · doze add <module> adds one by hand
+|   fix: check the network and run doze init --force again · doze add <what> adds one by hand

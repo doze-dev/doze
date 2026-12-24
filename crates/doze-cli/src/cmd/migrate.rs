@@ -89,7 +89,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &OneName) -> Outcome {
     }
     let (conn, again) = match (conn, before) {
         (Some(c), Before::Nothing) => (c, Vec::new()),
-        (Some(c), _) => restart(ctx, mode, &stack, c, &name)?,
+        (Some(c), _) => restart(ctx, mode, (&stack, &cfg), c, &name)?,
         (None, _) => (
             up::start_for(ctx, mode, &stack, "doze migrate")?,
             Vec::new(),
@@ -218,13 +218,13 @@ fn plan(name: &str, (ty, version): (&str, &str), before: Before) -> Plan {
 fn restart(
     ctx: &mut Ctx<'_>,
     mode: &Mode,
-    stack: &Stack,
+    (stack, cfg): (&Stack, &doze_config::Config),
     conn: Connection,
     name: &str,
 ) -> Result<(Connection, Vec<String>), Diagnostic> {
     let _lock = stack::lock(ctx, stack)?;
     let why = format!("{name}'s block changed since it started");
-    let r = reread::restart(ctx, mode, stack, conn, (&why, "doze migrate again"))?;
+    let r = reread::restart(ctx, mode, (stack, cfg), conn, (&why, "doze migrate again"))?;
     if !mode.quiet {
         let line = reread::said(&why, &r.lost);
         let _ = writeln!(ctx.err, "{}", mode.err().dim(&line));

@@ -57,10 +57,11 @@ pub fn opened(list: &[RecentService], key: &str, name: &str) -> Vec<RecentServic
         .collect()
 }
 
-/// Puts a command at the front, the same label once, six at most (Go `RememberCommand`).
+/// Puts a command at the front, the same label once, six at most (Go `RememberCommand`). One whose text holds a secret
+/// is not kept: the list is written to a file.
 #[must_use]
 pub fn remember(list: &[RecentCommand], c: RecentCommand) -> Vec<RecentCommand> {
-    if c.label.is_empty() {
+    if c.label.is_empty() || c.doing.secret {
         return list.to_vec();
     }
     let label = c.label.clone();

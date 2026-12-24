@@ -1,6 +1,6 @@
 //! "From your code": the module's connect line in the language you are in, with a copy button on the code.
 
-use doze_desk::page::snippets::snippets as langs;
+use doze_desk::page::snippets::{Snippet, snippets as langs};
 use gpui::{AnyElement, Context, IntoElement, div, prelude::*, px};
 
 use super::InstanceView;
@@ -17,10 +17,10 @@ pub(crate) fn snippets(
         return None;
     }
     let at = v.lang.min(all.len() - 1);
-    let (lang, body) = all.get(at)?.clone();
+    let one = all.get(at)?;
     let tabs = lang_tabs(t, &all, at, cx);
-    let copy_btn = copy_button(t, v.is_copied("snippet"), (lang, &body), cx);
-    let lines = snippet_lines(t, &body);
+    let copy_btn = copy_button(t, v.is_copied("snippet"), (one.lang, &one.copied), cx);
+    let lines = snippet_lines(t, &one.drawn);
     Some(
         card(t)
             .gap(px(10.))
@@ -35,18 +35,13 @@ pub(crate) fn snippets(
 }
 
 /// The language tabs, the one at `at` underlined.
-fn lang_tabs(
-    t: &Tokens,
-    all: &[(&'static str, String)],
-    at: usize,
-    cx: &mut Context<InstanceView>,
-) -> gpui::Div {
+fn lang_tabs(t: &Tokens, all: &[Snippet], at: usize, cx: &mut Context<InstanceView>) -> gpui::Div {
     div()
         .flex()
         .gap(px(2.))
         .border_b_1()
         .border_color(t.line)
-        .children(all.iter().enumerate().map(|(i, (name, _))| {
+        .children(all.iter().enumerate().map(|(i, one)| {
             let on = i == at;
             div()
                 .id(("lang", i))
@@ -70,7 +65,7 @@ fn lang_tabs(
                     v.lang = i;
                     cx.notify();
                 }))
-                .child(*name)
+                .child(one.lang)
         }))
 }
 

@@ -1,0 +1,127 @@
+stack = "compose-logins"
+
+# compose.yaml has a app service (example/app)
+container "app" {
+  image = "example/app"
+  port  = 3000
+}
+
+# compose.yaml has a rabbitmq service
+# RABBITMQ_NODENAME is added: the image keeps its data under that name, which is otherwise a new one each time the container is made
+container "mq" {
+  image = "rabbitmq:3"
+  port  = 5672
+  ready = tcp()
+  url   = "amqp://u:p@$HOST:$PORT/app"
+
+  env = {
+    RABBITMQ_DEFAULT_VHOST = "app"
+    RABBITMQ_DEFAULT_USER  = "u"
+    RABBITMQ_DEFAULT_PASS  = "p"
+    RABBITMQ_NODENAME      = "rabbit@localhost"
+  }
+
+  volume "data" {
+    path = "/var/lib/rabbitmq"
+  }
+}
+
+# compose.yaml has a postgres service
+# it has no url, as its login reads another block, which a url cannot; write it: url = "postgres://USER:PASSWORD@$HOST:$PORT/NAME"
+container "refers" {
+  image = "postgres:17"
+  port  = 5432
+  ready = exec("pg_isready -h 127.0.0.1 -U \"$POSTGRES_USER\"")
+
+  env = {
+    POSTGRES_USER     = container.app.address
+    POSTGRES_PASSWORD = "pw"
+  }
+
+  volume "data" {
+    path = "/var/lib/postgresql/data"
+  }
+}
+
+# compose.yaml has a postgres service
+# on this machine it is 5433, not 5432: another block has it
+# it has no url, as its login, or a part of it, is in a file, which doze does not copy here; write it: url = "postgres://USER:PASSWORD@$HOST:$PORT/NAME"
+container "split" {
+  image     = "postgres:17"
+  port      = 5432
+  host_port = 5433
+  env_file  = "db.env"
+  ready     = exec("pg_isready -h 127.0.0.1 -U postgres")
+
+  env = {
+    POSTGRES_PASSWORD = "pw"
+  }
+
+  volume "data" {
+    path = "/var/lib/postgresql/data"
+  }
+}
+
+# compose.yaml has a mariadb service
+# it has no url, as the image makes its administrator's password up when it first starts; write it: url = "mysql://USER:PASSWORD@$HOST:$PORT/NAME"
+container "made-up" {
+  image = "mariadb:10.5"
+  port  = 3306
+  ready = tcp()
+
+  env = {
+    MARIADB_RANDOM_ROOT_PASSWORD = "1"
+  }
+
+  volume "data" {
+    path = "/var/lib/mysql"
+  }
+}
+
+# compose.yaml has a postgres service
+# on this machine it is 5434, not 5432: another block has it
+# its health check also passes while the image sets itself up, so `ready` asks in a way that does not
+container "early" {
+  image     = "postgres:17"
+  port      = 5432
+  host_port = 5434
+  ready     = exec("pg_isready -h 127.0.0.1 -U postgres")
+  url       = "postgres://postgres:pw@$HOST:$PORT/postgres?sslmode=disable"
+
+  env = {
+    POSTGRES_PASSWORD = "pw"
+  }
+
+  volume "data" {
+    path = "/var/lib/postgresql/data"
+  }
+}
+
+# compose.yaml has a mysql service
+# on this machine it is 3307, not 3306: another block has it
+# set where doze runs, as doze.hcl does not read .env: ELSEWHERE, ROOT_PASSWORD
+container "quoted" {
+  image     = "mysql:8.4"
+  port      = 3306
+  host_port = 3307
+  ready     = exec("mysqladmin ping -h 127.0.0.1 -p \"$MYSQL_ROOT_PASSWORD\" '${replace(env("ELSEWHERE"), "'", "'\\''")}'")
+  url       = "mysql://root:${urlencode(env("ROOT_PASSWORD"))}@$HOST:$PORT"
+
+  env = {
+    MYSQL_ROOT_PASSWORD = env("ROOT_PASSWORD")
+  }
+
+  volume "data" {
+    path = "/var/lib/mysql"
+  }
+}
+
+# compose.yaml has a only_a_variable service (example/x)
+# on this machine it is 8081, not 81: a port below 1024 needs an administrator
+# its health check is all in a variable, and doze takes no empty one: write ready = exec("…") with it
+container "only-a-variable" {
+  image     = "example/x"
+  port      = 8100
+  host_port = 8081
+  ready     = tcp()
+}

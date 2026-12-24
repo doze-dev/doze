@@ -7,6 +7,8 @@ use crate::error::Error;
 use crate::lifecycle::Now;
 use crate::logs::RunLog;
 use crate::stack::{Kind, PlanCtx, Planned, Service};
+use std::future::Future;
+use std::time::Instant;
 
 /// Start `boot` of a planned `svc` that its planner says cannot begin ([`crate::Planner::blocked`]): failed with the
 /// reason, not counted toward its brakes. `None`: it may start.
@@ -14,11 +16,44 @@ pub(super) fn blocked(e: &Engine, svc: &Service, boot: u64) -> Option<Error> {
     let Kind::Planned(p) = &svc.kind else {
         return None;
     };
-    let why = p.blocked()?;
+    let why = svc.shown.text(p.blocked()?);
     tracing::info!("\"{}\" cannot start: {why}", svc.name);
     let fx = e.update(|c| c.m.boot_blocked(&svc.name, boot, &why, Now::current()));
     e.run(fx);
     Some(Error::Failed(why))
+}
+
+/// Start `run.0`, whose unit is `run.1`, is late with `why`: the machine hears it, and hears it is ready after all when
+/// its owner says so, if it still runs. What the waiters are answered.
+pub(super) fn left_late(
+    e: &Engine,
+    svc: &Service,
+    run: (u64, u64),
+    why: String,
+    (started, ended): (Instant, impl Future<Output = ()> + Send + 'static),
+) -> Error {
+    let (boot, generation) = run;
+    let fx = e.update(|c| {
+        c.m.boot_late(&svc.name, boot, &why, started.elapsed(), Now::current())
+    });
+    e.run(fx);
+    let (e, svc) = (e.clone(), svc.clone());
+    tokio::spawn(async move {
+        let Kind::Planned(p) = &svc.kind else {
+            return;
+        };
+        let Some(owner) = p.readiness() else {
+            return;
+        };
+        tokio::select! {
+            () = ended => return,
+            () = owner.late_ready() => {}
+        }
+        let took = started.elapsed();
+        let fx = e.update(|c| c.m.late_ready(&svc.name, generation, took, Now::current()));
+        e.run(fx);
+    });
+    Error::Timeout(why)
 }
 
 /// The plan made and its processes started and ready: made again, planned afresh, when the port the engine chose was

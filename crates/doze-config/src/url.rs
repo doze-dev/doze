@@ -4,9 +4,13 @@
 //!
 //! [`VARIABLES`] are the names a `run` line reads, with the meaning a client has for them: `$HOST` is where the
 //! instance is reached (its `.doze` name with names on, 127.0.0.1 with names off) and `$PORT` the port doze holds for
-//! it. `$$` writes a dollar. Only what the block writes is template: a value put in with `${…}` that has a dollar in it
-//! is refused, as it would be read for variables (a password `a$PORT`); `urlencode(…)` writes such a value. The template is checked where the block is declared ([`check`]) and filled wherever an
-//! address is known ([`at`]): `container.<name>.url` for the blocks that read it, and the daemon's view of the instance.
+//! it. A name may be written in braces, to end it before a letter or a `_` that follows: `${HOST}`, which doze.hcl spells
+//! `$${HOST}`, as a single dollar there starts an expression of its own. `$$` writes a dollar.
+//!
+//! Only what the block writes is template: a value put in with `${…}` that has a dollar in it is refused, as it would be
+//! read for variables (a password `a$PORT`); `urlencode(…)` writes such a value. The template is checked where the block
+//! is declared ([`check`]) and filled wherever an address is known ([`at`]): `container.<name>.url` for the blocks that
+//! read it, and the daemon's view of the instance.
 //!
 //! The `url` of a container's `per_stack` is the same template with more variables ([`crate::per_stack::VARIABLES`]).
 
@@ -33,12 +37,20 @@ pub const VARIABLES: [&str; 2] = ["HOST", "PORT"];
 enum Part<'t> {
     /// Text as written (`$$` is the text `$`).
     Text(&'t str),
-    /// `$NAME`, without the dollar.
+    /// `$NAME` or `${NAME}`, without the dollar and the braces.
     Variable(&'t str),
+    /// The `${` of braces with no name in them, or never closed.
+    Brace(&'t str),
 }
 
-/// The pieces of `template`, in order. A dollar starts a variable when a letter or `_` follows it; `$$` is a dollar;
-/// any other dollar is text.
+/// Whether `s` can be a variable's name.
+fn is_name(s: &str) -> bool {
+    s.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+        && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+/// The pieces of `template`, in order. A dollar starts a variable when a letter or `_` follows it, or a name in braces;
+/// `$$` is a dollar; any other dollar is text.
 fn parts(template: &str) -> Vec<Part<'_>> {
     let mut out = Vec::new();
     let mut rest = template;
@@ -47,12 +59,24 @@ fn parts(template: &str) -> Vec<Part<'_>> {
         if !before.is_empty() {
             out.push(Part::Text(before));
         }
+        let whole = after;
         let after = after.strip_prefix('$').unwrap_or(after);
+        if let Some(inside) = after.strip_prefix('{') {
+            let named = inside.split_once('}').filter(|(name, _)| is_name(name));
+            if let Some((name, tail)) = named {
+                out.push(Part::Variable(name));
+                rest = tail;
+            } else {
+                out.push(Part::Brace(whole.get(..2).unwrap_or_default()));
+                rest = inside;
+            }
+            continue;
+        }
         let end = after
             .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
             .unwrap_or(after.len());
         let (name, tail) = after.split_at(end);
-        if name.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_') {
+        if is_name(name) {
             out.push(Part::Variable(name));
             rest = tail;
         } else {
@@ -75,6 +99,8 @@ pub enum Refused {
     NoScheme,
     /// `$NAME`s that are not among the template's variables, without the dollar, each once.
     Unknown(Vec<String>),
+    /// A `${` that no name and `}` follow.
+    Braces,
     /// A value put in with `${…}` has a dollar in it.
     Dollar,
 }
@@ -89,8 +115,9 @@ fn listed(variables: &[&str]) -> String {
 }
 
 impl Refused {
-    /// What is wrong, and what to write; `variables` are the ones the template may name. `quote` is whether the unknown names may be said: a template that is
-    /// not written out in the block may hold a secret, and a `$` in a password reads as a name.
+    /// What is wrong, and what to write; `variables` are the ones the template may name. `quote` is whether the unknown
+    /// names may be said: a template that is not written out in the block may hold a secret, and a `$` in a password reads
+    /// as a name.
     #[must_use]
     pub fn words(&self, variables: &[&str], quote: bool) -> (String, String) {
         let example = format!(
@@ -103,6 +130,13 @@ impl Refused {
                     "{WORD} needs a scheme: it starts with what the client speaks, as in redis://"
                 ),
                 example,
+            ),
+            Refused::Braces => (
+                format!("{WORD} has a ${{ with no variable's name and }} after it"),
+                format!(
+                    "the variables of {WORD} are {}, in braces or not; write $$ for a dollar that is not a variable's",
+                    listed(variables)
+                ),
             ),
             Refused::Dollar => (
                 format!(
@@ -148,8 +182,12 @@ pub fn check(template: &str, variables: &[&str]) -> Result<(), Refused> {
     if scheme(template).is_none() {
         return Err(Refused::NoScheme);
     }
+    let pieces = parts(template);
+    if pieces.iter().any(|p| matches!(p, Part::Brace(_))) {
+        return Err(Refused::Braces);
+    }
     let mut unknown: Vec<String> = Vec::new();
-    for p in parts(template) {
+    for p in pieces {
         if let Part::Variable(name) = p
             && !variables.contains(&name)
             && !unknown.iter().any(|u| u == name)
@@ -164,15 +202,22 @@ pub fn check(template: &str, variables: &[&str]) -> Result<(), Refused> {
     }
 }
 
+/// Whether `template` reads the variable `name` (`HOST`, without a dollar), in braces or not: the one answer to that
+/// question, as only this module knows what a variable looks like in a template.
+#[must_use]
+pub fn reads(template: &str, name: &str) -> bool {
+    parts(template).contains(&Part::Variable(name))
+}
+
 /// Whether `template` says the instance is where doze has it: `$HOST` is in it. The port may be left to the scheme
 /// (`http://$HOST/`).
 #[must_use]
 pub fn names_the_host(template: &str) -> bool {
-    parts(template).contains(&Part::Variable("HOST"))
+    reads(template, "HOST")
 }
 
 /// `template` for an instance reached at `host` and `port`. An IPv6 host is written in brackets, as a URL has it. A
-/// variable [`check`] would refuse is left as written.
+/// variable [`check`] would refuse is left in the text.
 #[must_use]
 pub fn fill(template: &str, host: &str, port: &str) -> String {
     fill_more(template, host, port, |_| None)
@@ -188,7 +233,7 @@ pub(crate) fn fill_more<'v>(
     let mut out = String::with_capacity(template.len() + host.len());
     for p in parts(template) {
         let name = match p {
-            Part::Text(t) => {
+            Part::Text(t) | Part::Brace(t) => {
                 out.push_str(t);
                 continue;
             }
@@ -203,8 +248,10 @@ pub(crate) fn fill_more<'v>(
         if let Some(value) = value {
             out.push_str(&value);
         } else {
-            out.push('$');
+            // In braces, so that what follows it is not read as part of the name.
+            out.push_str("${");
             out.push_str(name);
+            out.push('}');
         }
     }
     out
@@ -365,6 +412,33 @@ mod tests {
         assert_eq!(at("", "db.shop.doze:5432"), "");
         assert_eq!(at(t, ""), "");
         assert_eq!(at(t, "unix:/tmp/a.sock"), "");
+    }
+
+    #[test]
+    fn a_name_in_braces_ends_where_they_do() {
+        assert_eq!(fill("x://${HOST}_a:${PORT}/$HOST", "h", "1"), "x://h_a:1/h");
+        // Without them the name runs on.
+        assert_eq!(
+            check("x://$HOST_a", &VARIABLES),
+            Err(Refused::Unknown(vec!["HOST_a".into()]))
+        );
+        assert_eq!(check("x://${HOST}_a", &VARIABLES), Ok(()));
+        assert_eq!(
+            check("x://$HOST/${DB}", &VARIABLES),
+            Err(Refused::Unknown(vec!["DB".into()]))
+        );
+        assert!(reads("x://${HOST}_a", "HOST") && !reads("x://$HOST_a", "HOST"));
+        assert!(!reads("x://$$HOST", "HOST"));
+        for open in ["x://${HOST", "x://${}", "x://${a-b}", "x://${ HOST }"] {
+            assert_eq!(check(open, &VARIABLES), Err(Refused::Braces), "{open}");
+            assert_eq!(fill(open, "h", "1"), open, "left as it is");
+        }
+        let (summary, detail) = Refused::Braces.words(&VARIABLES, true);
+        assert_eq!(
+            summary,
+            "url has a ${ with no variable's name and } after it"
+        );
+        assert!(detail.contains("$HOST and $PORT"), "{detail}");
     }
 
     #[test]

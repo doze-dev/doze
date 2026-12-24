@@ -139,14 +139,17 @@ pub fn reach(v: &Instance) -> Option<Reach<'_>> {
         let behind = v.open_url == format!("http://{}", v.domain);
         let port = colon_port(&v.address).filter(|_| behind);
         return Some(Reach {
-            addr: Cow::Borrowed(&v.open_url),
+            addr: v.shown(&v.open_url),
             port,
         });
     }
     // A daemon that made the address said what opens: nothing does, so its connection string, or the address.
     let said = !v.address.is_empty();
     if !v.url.is_empty() {
-        Some(only(&v.url))
+        Some(Reach {
+            addr: v.shown(&v.url),
+            port: None,
+        })
     } else if !v.resource.is_empty() {
         Some(only(&v.resource))
     } else if said {
@@ -182,7 +185,7 @@ pub fn address(v: &Instance) -> Option<Cow<'_, str>> {
     (!v.endpoint.is_empty() && (!a.is_empty() || !v.domain.is_empty())).then_some(Cow::Owned(a))
 }
 
-/// What to paste for an instance: what Open opens when the daemon said, else the address alone. A page draws
+/// What to paste for an instance, a secret in it as it is (nothing shows it): what Open opens when the daemon said, else the address alone. A page draws
 /// `http://api.shop.doze → :8080`, which is a description, not something a browser takes. (Go: `AddressOf`.)
 #[must_use]
 pub fn address_of(v: &Instance) -> Cow<'_, str> {

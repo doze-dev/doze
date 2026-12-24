@@ -3,8 +3,18 @@
 
 use super::instance::InstancePage;
 
-/// Each language's name and the lines to paste; empty when the module has no URL or address.
-pub fn snippets(p: &InstancePage) -> Vec<(&'static str, String)> {
+/// One language's lines.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Snippet {
+    pub lang: &'static str,
+    /// What is drawn: a secret in the URL as doze.hcl writes it.
+    pub drawn: String,
+    /// What Copy hands over.
+    pub copied: String,
+}
+
+/// Each language's lines to paste; empty when the module has no URL or address.
+pub fn snippets(p: &InstancePage) -> Vec<Snippet> {
     let row = p
         .connect
         .iter()
@@ -28,6 +38,20 @@ pub fn snippets(p: &InstancePage) -> Vec<(&'static str, String)> {
         .and_then(|r| r.v.split(['=', ' ']).next())
         .filter(|e| !e.is_empty())
         .unwrap_or("URL");
+    let (drawn, copied) = (lines(env, &row.v, url), lines(env, url, url));
+    drawn
+        .into_iter()
+        .zip(copied)
+        .map(|((lang, drawn), (_, copied))| Snippet {
+            lang,
+            drawn,
+            copied,
+        })
+        .collect()
+}
+
+/// Each language's lines that set `env` to `url`; `speaks` is the URL whose scheme says which clients open it.
+fn lines(env: &str, url: &str, speaks: &str) -> Vec<(&'static str, String)> {
     let mut out = vec![
         (
             "Node",
@@ -56,10 +80,10 @@ pub fn snippets(p: &InstancePage) -> Vec<(&'static str, String)> {
     // TODO(module contract): the psql and redis-cli lines are module-specific. They switch to the client the module
     // declares (manifest `client`, through the SDK and protocol) once that field lands; until then they stay, for
     // parity with Go. Nothing else here may know a module.
-    if url.starts_with("postgres") {
+    if speaks.starts_with("postgres") {
         out.push(("psql", format!("psql \"{url}\"")));
     }
-    if url.starts_with("redis") {
+    if speaks.starts_with("redis") {
         out.push(("redis-cli", format!("redis-cli -u \"{url}\"")));
     }
     out
@@ -90,9 +114,22 @@ mod tests {
             ..InstancePage::default()
         };
         let s = snippets(&p);
-        let names: Vec<&str> = s.iter().map(|(n, _)| *n).collect();
+        let names: Vec<&str> = s.iter().map(|s| s.lang).collect();
         assert_eq!(names, ["Node", "Python", "Go", "Shell", ".env", "psql"]);
-        assert_eq!(s[4].1, "DATABASE_URL=postgres://x@db:5432/x");
+        assert_eq!(s[4].copied, "DATABASE_URL=postgres://x@db:5432/x");
+        assert!(s.iter().all(|s| s.drawn == s.copied));
+
+        // A secret in the URL is drawn as doze.hcl writes it, and copied as it is.
+        let mut p = p;
+        p.connect[0].v = "postgres://x:${var.pw}@db:5432/x".into();
+        p.connect[0].copy = "postgres://x:s3cret@db:5432/x".into();
+        for s in snippets(&p) {
+            assert!(
+                s.drawn.contains("x:${var.pw}@") && !s.drawn.contains("s3cret"),
+                "{s:?}"
+            );
+            assert!(s.copied.contains("x:s3cret@"), "{s:?}");
+        }
         assert!(snippets(&InstancePage::default()).is_empty());
     }
 }

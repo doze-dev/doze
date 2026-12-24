@@ -41,7 +41,7 @@ stdout:
 | 
 | Set up and edit:
 |   init                      Write a doze.hcl for this project from what it finds, saying why (or a wizard)
-|   add                       Add a module or a service to doze.hcl
+|   add                       Add a database, any image, a module or a service to doze.hcl
 |   lint                      Check doze.hcl (offline: runs nothing, writes nothing)
 |   fmt                       Format doze.hcl and its sibling *.doze.hcl files
 |   doctor                    Check this machine and project for what would stop doze, and say how to fix it

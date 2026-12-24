@@ -15,14 +15,14 @@ stdout:
 |     "file": "doze.hcl",
 |     "found": [
 |       {
-|         "kind": "module",
-|         "name": "valkey",
+|         "kind": "container",
+|         "name": "cache",
 |         "why": "go.mod requires github.com/redis/go-redis/v9"
 |       }
 |     ],
 |     "notes": [],
 |     "starter": false,
-|     "text": "stack = \"project\"\n\n# go.mod requires github.com/redis/go-redis/v9\nmodule valkey \"cache\" {\n  version = 9\n  port    = 6379\n}\n",
+|     "text": "stack = \"project\"\n\n# go.mod requires github.com/redis/go-redis/v9\ncontainer \"cache\" {\n  image = \"valkey/valkey:9\"\n  port  = 6379\n  ready = exec(\"valkey-cli ping | grep -qE 'PONG|NOAUTH'\")\n  url   = \"redis://$HOST:$PORT\"\n\n  volume \"data\" {\n    path = \"/data\"\n  }\n}\n",
 |     "written": false
 |   }
 | }
@@ -36,14 +36,14 @@ json:
 |     "file": "doze.hcl",
 |     "found": [
 |       {
-|         "kind": "module",
-|         "name": "valkey",
+|         "kind": "container",
+|         "name": "cache",
 |         "why": "go.mod requires github.com/redis/go-redis/v9"
 |       }
 |     ],
 |     "notes": [],
 |     "starter": false,
-|     "text": "stack = \"project\"\n\n# go.mod requires github.com/redis/go-redis/v9\nmodule valkey \"cache\" {\n  version = 9\n  port    = 6379\n}\n",
+|     "text": "stack = \"project\"\n\n# go.mod requires github.com/redis/go-redis/v9\ncontainer \"cache\" {\n  image = \"valkey/valkey:9\"\n  port  = 6379\n  ready = exec(\"valkey-cli ping | grep -qE 'PONG|NOAUTH'\")\n  url   = \"redis://$HOST:$PORT\"\n\n  volume \"data\" {\n    path = \"/data\"\n  }\n}\n",
 |     "written": false
 |   }
 | }
@@ -57,14 +57,14 @@ tty stdout:
 |     "file": "doze.hcl",
 |     "found": [
 |       {
-|         "kind": "module",
-|         "name": "valkey",
+|         "kind": "container",
+|         "name": "cache",
 |         "why": "go.mod requires github.com/redis/go-redis/v9"
 |       }
 |     ],
 |     "notes": [],
 |     "starter": false,
-|     "text": "stack = \"project\"\n\n# go.mod requires github.com/redis/go-redis/v9\nmodule valkey \"cache\" {\n  version = 9\n  port    = 6379\n}\n",
+|     "text": "stack = \"project\"\n\n# go.mod requires github.com/redis/go-redis/v9\ncontainer \"cache\" {\n  image = \"valkey/valkey:9\"\n  port  = 6379\n  ready = exec(\"valkey-cli ping | grep -qE 'PONG|NOAUTH'\")\n  url   = \"redis://$HOST:$PORT\"\n\n  volume \"data\" {\n    path = \"/data\"\n  }\n}\n",
 |     "written": false
 |   }
 | }

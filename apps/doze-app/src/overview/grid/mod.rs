@@ -183,7 +183,7 @@ pub(super) fn view(
         .child(table)
         .children(notes(t, &v.home.grid));
     if !v.query.is_empty() {
-        out = out.child(filter(t, v, None, cx));
+        out = out.child(filter(t, v, cx));
     }
     out.child(boxed)
 }

@@ -1,0 +1,4 @@
+# Variables that hold several arguments, or may.
+services:
+  db: { image: "postgres:17", command: "postgres ${PG_OPTS:--c max_connections=200}", environment: { POSTGRES_PASSWORD: pw } }
+  worker: { image: example/worker, command: "work ${WORK_FLAGS} --queue ${QUEUE} --name '${NAME}' ${ONE:-one}" }

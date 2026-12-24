@@ -12,7 +12,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-# What a module declares it is recognised by (its `detect`): the only module knowledge here.
+# What a module declares it is recognised by (its `detect`).
 doze-module-proto = { path = "../doze-module-proto" }
 # The written file is laid out as hclwrite lays it out (Go formats the scaffold the same way).
 doze-hcl = { path = "../doze-hcl" }
@@ -23,3 +23,5 @@ regex = { version = "1", default-features = false, features = ["std", "unicode"]
 
 [dev-dependencies]
 serde_json = "1"
+# Every block written is read by the real parser.
+doze-config = { path = "../doze-config" }

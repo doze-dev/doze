@@ -60,6 +60,32 @@ async fn holders_are_dependants_sorted_then_the_pin_then_connections() {
     assert!(all_gone(&pids).await);
 }
 
+/// What a service's texts hold is shown as the stack says: a step's failure names its command, and neither the error,
+/// the journal nor the instance's last error has the secret in it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_failure_is_said_as_the_service_shows_its_texts() {
+    let d = Dir::new("shown");
+    let mut spec = listener(&d, 0);
+    spec.setup = vec![doze_engine::Step::argv(run(&["exit", "3", "hunter2"]))];
+    let mut web = svc("web", spec);
+    web.shown = doze_engine::stack::Shown::by(|t| t.replace("hunter2", "${var.pw}"));
+    let e = Engine::builder("t", d.path()).service(web).build().unwrap();
+    let mut rx = e.events();
+    let err = e.wake("web", Cause::Command).await.unwrap_err().to_string();
+    assert!(
+        err.contains("${var.pw}") && !err.contains("hunter2"),
+        "{err}"
+    );
+    let last = e.get("web").unwrap().last_error;
+    assert!(
+        last.contains("${var.pw}") && !last.contains("hunter2"),
+        "{last}"
+    );
+    let said: Vec<String> = drain(&mut rx).into_iter().map(|ev| ev.detail).collect();
+    assert!(said.iter().any(|t| t.contains("${var.pw}")), "{said:?}");
+    assert!(!said.iter().any(|t| t.contains("hunter2")), "{said:?}");
+}
+
 /// W12 (Go's `ToggleKeepAwake`): each toggle is journalled as `pin` `on` / `off`, caused by a command.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_pin_toggle_is_journalled_on_then_off() {

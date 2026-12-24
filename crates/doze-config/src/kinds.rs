@@ -13,7 +13,7 @@ use doze_hcl::syntax::Source;
 use doze_hcl::value::quote::go_quote;
 use hcl_edit::Span;
 
-/// Top-level blocks that are not a module, an app, a service or a task.
+/// Top-level blocks that declare no instance: those are the kinds ([`Kind`]).
 pub const RESERVED: [&str; 5] = ["defaults", "tls", "variable", "locals", "output"];
 /// Top-level blocks a later release reads.
 pub const FUTURE: [&str; 1] = ["recall"];
@@ -108,7 +108,7 @@ pub fn check_old_forms(files: &Files) -> Result<()> {
         }
         for b in f.body.blocks() {
             let ty = b.ident.as_str();
-            if reserved(ty) || is_kind(ty) {
+            if reserved(ty) || (is_kind(ty) && !(ty == crate::uses::BLOCK && b.labels.len() > 1)) {
                 continue;
             }
             let labels: Vec<String> = b.labels.iter().map(|l| l.as_str().to_owned()).collect();
@@ -126,7 +126,14 @@ pub fn check_old_forms(files: &Files) -> Result<()> {
 fn old_block(files: &Files, def: &At, ty: &str, labels: &[String]) -> Error {
     let label = labels.last().map_or("<name>", String::as_str);
     let q = go_quote(label);
-    let (summary, detail) = if FUTURE.contains(&ty) {
+    let (summary, detail) = if ty == crate::uses::BLOCK {
+        (
+            "`use` takes one label, its name in this stack".to_owned(),
+            format!(
+                "for a container of the shared stack, write: use {q} {{ container = \"…\" }}; a module block is: module <type> {q} {{ … }}"
+            ),
+        )
+    } else if FUTURE.contains(&ty) {
         (
             format!("the `{ty}` block isn't in this release of doze"),
             "remove it for now; a later release reads it".to_owned(),

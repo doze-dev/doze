@@ -140,7 +140,7 @@ impl<'a> Loader<'a, '_> {
             return Err(fail(
                 format!(
                     "{what}: per_stack is for a container in the shared stack ({}); this one belongs to {} alone",
-                    crate::shares::file(&cfg.home),
+                    crate::shares::file(&cfg.shared_dir()),
                     cfg.stack()
                 ),
                 "remove the block, or move the container there".into(),

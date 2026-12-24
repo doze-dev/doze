@@ -1,0 +1,5 @@
+[package]
+name = "shop"
+
+[dependencies]
+tokio-postgres = "0.7"

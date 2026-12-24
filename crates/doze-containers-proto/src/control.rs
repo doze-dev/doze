@@ -14,7 +14,7 @@ pub use crate::control_meters::{
 };
 pub use crate::control_owner::Owner;
 pub use crate::control_ready::{
-    READY_WITHIN_MOST_MS, ReadyProbe, ReadyState, ReadyView, parse_ready_within,
+    READY_WITHIN_MOST_MS, ReadyAsk, ReadyProbe, ReadyState, ReadyView, parse_ready_within,
 };
 pub use crate::control_settings::{Configure, Overlap, Proxy, ProxyMode, SettingsView};
 pub use crate::control_views::{
@@ -161,6 +161,10 @@ pub enum Op {
     ContainerReady {
         /// A name or an id.
         container: String,
+        /// How it is to be judged ready, from now on: kept with the container, whether or not it runs. A run under
+        /// way is judged again when this changes it. Absent: as it is. `invalid` when it cannot be probed so.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        by: Option<ReadyAsk>,
     },
     /// Sends a signal. Answers nothing.
     #[serde(rename = "container.signal")]

@@ -180,11 +180,11 @@ cache is awake
 
 ```
 ✓ wrote doze.hcl
-  valkey "cache"   go.mod requires github.com/redis/go-redis/v9
+  container cache   go.mod requires github.com/redis/go-redis/v9
   next: doze up
 ```
 
-and with nothing found: "found nothing doze runs here; wrote a commented starter (doze add <module> to fill it)".
+and with nothing found: "found nothing doze runs here; wrote a commented starter (doze add <what> to fill it)".
 
 `open --console`:
 

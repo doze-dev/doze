@@ -28,7 +28,7 @@ doors: inside doze it is "Containers"; on its own it ships as doze-containers (a
 | `crates/doze-hcl`, `doze-config`, `doze-detect`, `doze-fetch` | `doze.hcl`: syntax, meaning, scaffolding, downloads |
 | `crates/doze-dial` | opening a connection by racing IPv6 and IPv4; the one pin of ureq (`doze_dial::ureq`). SDK: doze-fetch and the container engine dial with it |
 | `crates/doze-names`, `doze-bind`, `doze-doctor` | `.doze` names; where each instance is reached; the doctor |
-| `crates/doze-desk`, `apps/doze-app` | the app's logic (no UI); the desktop app (GPUI; macOS only in CI) |
+| `crates/doze-desk`, `apps/doze-app` | the app's logic (no UI); the desktop app (GPUI; checked on a Mac, not in CI) |
 | `crates/doze-module-{postgres,valkey,kvrocks,mariadb,ferret,temporal}` | the engine modules |
 | `crates/doze-module*`, `doze-os`, `doze-runtime`, `doze-store`, `doze-fs`, … | the SDK (`SDK` in `guard.ts`) |
 | `crates/doze-containers-{proto,client}`, `doze-oci`, `doze-runspec` | the containers protocol and client |
@@ -38,7 +38,8 @@ doors: inside doze it is "Containers"; on its own it ships as doze-containers (a
 | `crates/doze-containers-tui` | its live view (`top`) as a library: a pure model, update and draw; the terminal at the edge |
 | `crates/*/fuzz` | fuzz workspaces (nightly toolchain), with committed seeds |
 | `xtask/` | `gates`, `mac-check`, `lint-size`, `fuzz-check`, `weight`, `themes`, `app-bundle`; `weight-limits.txt` |
-| `tools/ci-plan` | what CI runs for a change, and the guard on the repository boundary (bun) |
+| `tools/ci-plan` | what CI runs for a change, what a Mac must check, and the guard on the repository boundary (bun) |
+| `tools/mac-check` | the desktop app's part of `cargo xtask mac-check` |
 | `tools/machine-test`, `tools/route-diag`, `scripts/` | checks run by hand on a real machine (some need root) |
 | `tools/reach` | the reachability suite (`docs/port/names/reachability.md`): every path between doze's parts, TCP and UDP; its probe runs in check, its Mac and VM slices by hand (`just reach`) |
 | `tools/*-oracle` | Go oracles: the behaviour the Rust code is held to; run by hand |
@@ -57,7 +58,9 @@ cargo xtask gates --quick      # the same without the tests (stamps nothing)
 .github/ci/check.sh            # CI's check job: the gates plus the planner's guard, themes, the bun tools, docs
 bun tools/ci-plan/guard.ts && bun test tools/ci-plan        # the CI planner's guard and its tests
 bun tools/ci-plan/plan.ts      # what CI will run for this branch
-just app-lint                  # the desktop app, as CI's macos-app job checks it; on macOS stamps the tree for pre-push
+cargo xtask mac-check          # on a Mac: what this branch needs of what CI cannot check there (below); stamps the tree
+cargo xtask mac-check --all    # the same, every part whole: for `main` before a release
+just app-lint                  # the first part of that alone: the desktop app's lint and tests (stamps nothing)
 cargo xtask weight doze-cli    # release size and package count against xtask/weight-limits.txt
 just fuzz doze-hcl fuzz_eval 60                             # one fuzz target, 60 seconds (`just fuzz-list`)
 just hooks                     # opt in to .githooks (git config core.hooksPath .githooks)
@@ -68,17 +71,20 @@ rewrites nothing. `pre-push` refuses a push whose tree has not passed the gates:
 writes the tree's hash to `<git-dir>/doze-gates-ok`, and the hook compares each pushed commit's tree with it.
 `DOZE_SKIP_GATES=1 git push` bypasses it (a docs-only push; CI still runs).
 
-The macOS checks are local. Pull requests and the merge queue skip CI's four macOS jobs (owner 2026-12-11; the switch
-is `MACOS_ON_PRS` in `tools/ci-plan/decide.ts`), and `pre-push` stands in: when the planner says the change would
-have run one (`bun tools/ci-plan/plan.ts --mac-jobs`), the pushed tree must be in `<git-dir>/doze-mac-ok`, which
-`just app-lint` writes when it passes on macOS. Run it after the gates, on the tree you push. On a machine that is not
-a Mac, `DOZE_SKIP_MAC=1 git push` bypasses it, and the nightly run is the first to check the change on macOS.
+The macOS checks are local. CI has no macOS job for any event, the nightly run included (owner 2026-12-24); only the
+release workflows use macOS runners. `cargo xtask mac-check` runs what the four jobs ran: the workspace's lint and tests,
+`os.sh`, the desktop app (its weight line, bundle, engine smoke test and screens) and `modules.sh`. It runs the parts the
+planner names for the branch against `origin/main` (`bun tools/ci-plan/plan.ts --mac-checks`), narrowed to the crates and
+modules the change reaches, says which it runs and which it leaves out, and writes what passed beside the tree's hash in
+`<git-dir>/doze-mac-ok`. `pre-push` asks the planner again and wants all of it there. Run it after the gates, on the tree
+you push, as `nice -n 10 cargo xtask mac-check` on a Mac in use; a second run on one tree runs only what is not stamped. On a machine that is not a Mac, `DOZE_SKIP_MAC=1 git push` bypasses it; then
+nothing has checked the change on macOS, so say so in the pull request. `docs/port/ci-health.md`, "macOS", has the rest.
 
 ## Rules that will fail a review or CI
 
 - Push only after `cargo xtask gates` exits 0. Afterwards `git status --short` must show only what you meant to change:
   the gates can rewrite `Cargo.lock`, and they fail, stamping nothing, when the tree changed while they ran.
-- Linux differs from macOS. CI runs on x86_64 Linux, and on Linux arm64, macOS and Windows for some jobs: run
+- Linux differs from macOS. CI runs on x86_64 Linux, and on Linux arm64 and Windows for some jobs, never on macOS: run
   `cargo clippy --workspace --exclude doze-app --all-targets -- -D warnings` on Linux too when you can, and never let
   a test assume the host's architecture, path separator or line endings.
 - No `.rs` file under `crates/`, `apps/` or `xtask/` passes 1000 lines (`cargo xtask lint-size`; it lists files over
@@ -109,11 +115,10 @@ a Mac, `DOZE_SKIP_MAC=1 git push` bypasses it, and the nightly run is the first 
 
 Open a pull request. Nothing runs until it has the `ci` label; after each push take the label off and put it back
 (`gh pr edit <n> --remove-label ci && gh pr edit <n> --add-label ci`). A pull request runs the jobs its changes can
-reach, less the macOS jobs, which are checked locally before the push (`just app-lint`, enforced by `pre-push`); the
-merge queue runs the same plan for main plus the queued changes, without fuzzing (the pull request fuzzed them); the
-nightly run runs every job, the macOS ones included, as the releases do. `docs/port/ci-health.md`, "macOS on pull
-requests", says how to turn them back on for pull requests before a release. `main` changes only through the merge
-queue, and `all-green` is the one required check. Never merge red.
+reach; the merge queue runs the same plan for main plus the queued changes, without fuzzing (the pull request fuzzed
+them); the nightly run runs every job. None of them is on macOS: that is `cargo xtask mac-check`, before the push
+(enforced by `pre-push`). `main` changes only through the merge queue, and `all-green` is the one required check.
+Never merge red.
 
 ## Releases
 

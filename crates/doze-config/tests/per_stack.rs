@@ -174,6 +174,28 @@ fn numbers_goes_with_the_use_of_a_number() {
     }
 }
 
+/// As a block's own `url` is: every stack would be sent to the host that is written.
+#[test]
+fn a_host_written_out_in_its_url_is_a_warning() {
+    let warned = |url: &str| {
+        let hcl = shared(&format!("    url = \"{url}\"\n"));
+        World::new().load_shared(&hcl).unwrap().warnings
+    };
+    let said = warned(
+        "db://${STACK}_app@localhost:5432/x"
+            .replace("${", "$${")
+            .as_str(),
+    );
+    assert!(
+        said.iter()
+            .any(|w| w.contains("per_stack: url writes its host out")),
+        "{said:?}"
+    );
+    for url in ["db://$HOST:$PORT", "db://$${HOST}:$${PORT}/$${STACK}_app"] {
+        assert_eq!(warned(url), Vec::<String>::new(), "{url}");
+    }
+}
+
 #[test]
 fn a_container_outside_the_shared_stack_has_none() {
     let w = World::new();

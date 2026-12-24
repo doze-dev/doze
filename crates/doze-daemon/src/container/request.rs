@@ -1,7 +1,7 @@
 //! What a `container` block asks the engine for: its name, its image, its request, its volumes, and a fingerprint
 //! of all of it, so a container made from an older block is made again.
 
-use doze_config::model::{Container, DEFAULT_READY_TIMEOUT, Probe, Transport};
+use doze_config::model::{Container, Probe, Transport};
 use doze_config::{Config, Instance};
 use doze_runspec::{ContainerRequest, HostPort, Mount, PortMapping, Protocol};
 use sha2::{Digest, Sha256};
@@ -15,14 +15,13 @@ pub use doze_containers_proto::labels::BLOCK as BLOCK_LABEL;
 pub use doze_containers_proto::labels::STACK as STACK_LABEL;
 /// The label holding the fingerprint of what it was made from.
 pub const SPEC_LABEL: &str = "dev.doze.spec";
-use doze_containers_proto::control::{READY_WITHIN_MOST_MS, ReadyProbe};
+use doze_containers_proto::control::{READY_WITHIN_MOST_MS, ReadyAsk, ReadyProbe};
 /// The engine's label for trusting the doze root (doze-containers `engine/names.rs`).
 pub use doze_containers_proto::labels::CA as TRUST_LABEL;
 /// The label holding the port the stack serves the container on (its block's `port`): where a person reaches it on
 /// this machine with the stack's names off (`localhost:8025`), and the port at its name for a database
 /// (docs/containers/addresses.md). Left out of the fingerprint: adding it makes nothing again.
 pub(crate) use doze_containers_proto::labels::PORT as PORT_LABEL;
-use doze_containers_proto::labels::{READY, READY_WITHIN};
 
 /// One container as the engine is asked for it.
 #[derive(Debug, Clone, PartialEq)]
@@ -40,7 +39,8 @@ pub struct Want {
     /// The engine's volumes it mounts, by their full name (`<stack>-<block>-<name>`).
     pub volumes: Vec<String>,
     pub ready: Option<Probe>,
-    pub ready_timeout: Duration,
+    /// `None`: the engine's own default.
+    pub ready_timeout: Option<Duration>,
     /// What its port carries (`protocol`): the port is published for each.
     pub protocol: Transport,
 }
@@ -72,8 +72,7 @@ impl Want {
             read_only: m.read_only,
             propagation: None,
         }));
-        let mut labels = labels(&stack, &i.name, c.trust_doze_ca, i.port);
-        labels.extend(ready_labels(c));
+        let labels = labels(&stack, &i.name, c.trust_doze_ca, i.port);
         let request = ContainerRequest {
             command: c.command.clone(),
             entrypoint: c.entrypoint.clone(),
@@ -100,15 +99,12 @@ impl Want {
         }
     }
 
-    /// A hash of what it is made from: the image and the request (its own label and the port label left out, and the
-    /// default time to be ready, so that a block which names none is not made again for it).
+    /// A hash of what it is made from: the image and the request (its own label and the port label left out). How it is
+    /// judged ready is no part of it ([`Want::judged`]).
     pub fn fingerprint(&self) -> String {
         let mut r = self.request.clone();
         r.labels.remove(SPEC_LABEL);
         r.labels.remove(PORT_LABEL);
-        if self.ready_timeout == DEFAULT_READY_TIMEOUT {
-            r.labels.remove(READY_WITHIN);
-        }
         let mut h = Sha256::new();
         h.update(format!("{}\n{:?}\n{r:?}", self.image, self.port));
         // Only a port that carries UDP says so, so a TCP container's fingerprint is what it was before UDP.
@@ -119,6 +115,29 @@ impl Want {
             .get(..16)
             .unwrap_or_default()
             .to_owned()
+    }
+
+    /// How the containers engine, which owns whether it is ready, is to judge it: the block's `ready` and
+    /// `ready_timeout`, said each time it is waited for (`ready.rs`) and never in what it is made from, so an edit of
+    /// either is heard at the next wake and makes nothing again. What the block leaves out is the engine's default.
+    pub fn judged(&self) -> ReadyAsk {
+        let probe = self.ready.as_ref().map(|p| match p.kind.as_str() {
+            "http" => ReadyProbe::Http {
+                port: None,
+                path: p.arg.clone(),
+            },
+            "log" => ReadyProbe::Log(p.arg.clone()),
+            "exec" => ReadyProbe::Exec(vec!["/bin/sh".into(), "-c".into(), p.arg.clone()]),
+            _ => ReadyProbe::Port,
+        });
+        ReadyAsk {
+            probe: probe.map(|p| p.label()),
+            within_ms: self.ready_timeout.map(|t| {
+                u64::try_from(t.as_millis())
+                    .unwrap_or(READY_WITHIN_MOST_MS)
+                    .clamp(1, READY_WITHIN_MOST_MS)
+            }),
+        }
     }
 
     /// The request to create it with, its port published on 127.0.0.1 at `private`.
@@ -166,28 +185,6 @@ fn labels(stack: &str, block: &str, trust: bool, port: u16) -> BTreeMap<String, 
     }
     if port > 0 {
         l.insert(PORT_LABEL.to_owned(), port.to_string());
-    }
-    l
-}
-
-/// How the containers engine, which owns whether it is ready, is to judge it: the block's `ready` and `ready_timeout`.
-/// With no `ready` nothing is named, and the engine's own default holds (the image's health check, else its port).
-fn ready_labels(c: &Container) -> BTreeMap<String, String> {
-    let within = u64::try_from(c.ready_timeout.as_millis())
-        .unwrap_or(READY_WITHIN_MOST_MS)
-        .clamp(1, READY_WITHIN_MOST_MS);
-    let mut l = BTreeMap::from([(READY_WITHIN.to_owned(), within.to_string())]);
-    if let Some(p) = &c.ready {
-        let probe = match p.kind.as_str() {
-            "http" => ReadyProbe::Http {
-                port: None,
-                path: p.arg.clone(),
-            },
-            "log" => ReadyProbe::Log(p.arg.clone()),
-            "exec" => ReadyProbe::Exec(vec!["/bin/sh".into(), "-c".into(), p.arg.clone()]),
-            _ => ReadyProbe::Port,
-        };
-        l.insert(READY.to_owned(), probe.label());
     }
     l
 }
