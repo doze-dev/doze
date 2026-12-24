@@ -1,0 +1,79 @@
+stack = "compose-postgres-18"
+
+# compose.yaml has a postgres service
+# its data is in /var/lib/postgresql since Postgres 18, not in /var/lib/postgresql/data as the file says
+container "db" {
+  image = "postgres:18"
+  port  = 5432
+  ready = exec("pg_isready -h 127.0.0.1 -U postgres")
+  url   = "postgres://postgres:secret@$HOST:$PORT/postgres?sslmode=disable"
+
+  env = {
+    POSTGRES_PASSWORD = "secret"
+  }
+
+  volume "pgdata" {
+    path = "/var/lib/postgresql"
+  }
+}
+
+# compose.yaml has a pgvector/pgvector service
+# on this machine it is 5433, not 5432: another block has it
+container "vectors" {
+  image     = "pgvector/pgvector:pg17"
+  port      = 5432
+  host_port = 5433
+  ready     = exec("pg_isready -h 127.0.0.1 -U postgres")
+  url       = "postgres://postgres@$HOST:$PORT/postgres?sslmode=disable"
+
+  env = {
+    POSTGRES_HOST_AUTH_METHOD = "trust"
+  }
+
+  volume "data" {
+    path = "/var/lib/postgresql/data"
+  }
+}
+
+# compose.yaml has a docker.io/postgis/postgis service
+# on this machine it is 5434, not 5432: another block has it
+# it has no url, as its login is in a file, which doze does not copy here; write it: url = "postgres://USER:PASSWORD@$HOST:$PORT/NAME"
+container "gis" {
+  image     = "docker.io/postgis/postgis:18-3.6"
+  port      = 5432
+  host_port = 5434
+  ready     = exec("pg_isready -h 127.0.0.1 -U postgres")
+
+  env = {
+    POSTGRES_PASSWORD_FILE = "/run/secrets/db_password"
+  }
+
+  volume "data" {
+    path = "/var/lib/postgresql"
+  }
+
+  mount {
+    source    = "./db_password.txt"
+    path      = "/run/secrets/db_password"
+    read_only = true
+  }
+}
+
+# compose.yaml has a timescale/timescaledb service
+# on this machine it is 5435, not 5432: another block has it
+container "series" {
+  image     = "timescale/timescaledb:latest-pg18"
+  port      = 5432
+  host_port = 5435
+  ready     = exec("pg_isready -h 127.0.0.1 -U postgres")
+  url       = "postgres://postgres:secret@$HOST:$PORT/postgres?sslmode=disable"
+
+  env = {
+    PGDATA            = "/pg/data"
+    POSTGRES_PASSWORD = "secret"
+  }
+
+  volume "data" {
+    path = "/pg/data"
+  }
+}

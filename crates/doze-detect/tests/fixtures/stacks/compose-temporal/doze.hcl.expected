@@ -1,0 +1,48 @@
+stack = "compose-temporal"
+
+# compose.yaml has a temporalio/temporal service
+# port 8233 is not reached from outside: a container has one port here, and it is 7233
+container "temporal" {
+  image   = "temporalio/temporal:1.11.0"
+  port    = 7233
+  command = ["server", "start-dev", "--ip", "0.0.0.0"]
+  ready   = exec("temporal operator cluster health")
+  url     = "grpc://$HOST:$PORT"
+}
+
+# compose.yaml has a temporalio/auto-setup service
+# only 7233 is reached from outside: its web page, on 8233, is not
+# on this machine it is 7234, not 7233: another block has it
+# POSTGRES_SEEDS names the service db, which it may mean as a host (then write a reference to the block): it is left as it was written
+container "old" {
+  image     = "temporalio/auto-setup:1.25"
+  port      = 7233
+  host_port = 7234
+  url       = "grpc://$HOST:$PORT"
+  after     = [container.db]
+
+  env = {
+    DB             = "postgres12"
+    DB_PORT        = "5432"
+    POSTGRES_USER  = "temporal"
+    POSTGRES_PWD   = "temporal"
+    POSTGRES_SEEDS = "db"
+  }
+}
+
+# compose.yaml has a postgres service
+container "db" {
+  image = "postgres:16"
+  port  = 5432
+  ready = exec("pg_isready -h 127.0.0.1 -U temporal")
+  url   = "postgres://temporal:temporal@$HOST:$PORT/temporal?sslmode=disable"
+
+  env = {
+    POSTGRES_USER     = "temporal"
+    POSTGRES_PASSWORD = "temporal"
+  }
+
+  volume "data" {
+    path = "/var/lib/postgresql/data"
+  }
+}

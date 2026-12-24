@@ -1,10 +1,9 @@
-//! Node: package.json's dependencies (each module or service whose declared npm packages it names), and its `dev`,
+//! Node: package.json's dependencies (each container or module whose npm packages it names), and its `dev`,
 //! `start` or `serve` script as an app, with the variables the project's JavaScript and TypeScript read.
 
 use crate::files::{exists, read_dir_sorted, slug};
 use crate::go::{GETENV, captures};
-use crate::{App, Scan, services};
-use std::collections::BTreeSet;
+use crate::{App, Scan};
 use std::path::Path;
 
 /// How deep, and how much, of the project's own source is read for variables.
@@ -19,28 +18,12 @@ pub(crate) fn scan(s: &mut Scan<'_>, dir: &Path, apps: &mut Vec<App>) {
     else {
         return;
     };
-    let deps: BTreeSet<&str> = ["dependencies", "devDependencies"]
+    let deps: Vec<String> = ["dependencies", "devDependencies"]
         .iter()
         .filter_map(|k| pkg.get(k).and_then(|v| v.as_object()))
-        .flat_map(|m| m.keys().map(String::as_str))
+        .flat_map(|m| m.keys().cloned())
         .collect();
-    let declared = s.declared;
-    for d in declared {
-        let wanted = d
-            .detect
-            .packages
-            .get("npm")
-            .map(Vec::as_slice)
-            .unwrap_or_default();
-        if let Some(n) = wanted.iter().find(|n| deps.contains(n.as_str())) {
-            s.add_module(d, format!("package.json depends on {n}"));
-        }
-    }
-    for r in services::RECIPES {
-        if let Some(n) = r.npm.iter().find(|n| deps.contains(*n)) {
-            s.add_service(r.name, r.port, "", format!("package.json depends on {n}"));
-        }
-    }
+    s.note_packages("npm", &deps, "package.json depends on");
     let scripts = pkg.get("scripts").and_then(|v| v.as_object());
     let Some(script) = ["dev", "start", "serve"]
         .into_iter()

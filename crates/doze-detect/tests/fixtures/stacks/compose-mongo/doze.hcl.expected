@@ -1,0 +1,29 @@
+stack = "compose-mongo"
+
+# compose.yaml has a mongo service
+container "mongo" {
+  image = "mongo:7"
+  port  = 27017
+  ready = tcp()
+  url   = "mongodb://root:example@$HOST:$PORT/?authSource=admin"
+
+  env = {
+    MONGO_INITDB_ROOT_USERNAME = "root"
+    MONGO_INITDB_ROOT_PASSWORD = "example"
+  }
+
+  volume "mongo" {
+    path = "/data/db"
+  }
+}
+
+# compose.yaml has a mongo-express service (mongo-express:1)
+container "mongo-express" {
+  image = "mongo-express:1"
+  port  = 8081
+  after = [container.mongo]
+
+  env = {
+    ME_CONFIG_MONGODB_URL = "mongodb://root:example@${container.mongo.address}/"
+  }
+}

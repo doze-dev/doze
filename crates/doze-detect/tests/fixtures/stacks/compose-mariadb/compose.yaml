@@ -1,0 +1,11 @@
+services:
+  sql:
+    image: mariadb:11
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: shop
+      MYSQL_USER: shop
+      MYSQL_PASSWORD: "p@ss/word"
+    ports: ["3306:3306"]
+    volumes: ["sql:/var/lib/mysql"]
+volumes: { sql: }

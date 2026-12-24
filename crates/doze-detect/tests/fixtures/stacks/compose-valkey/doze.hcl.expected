@@ -1,0 +1,14 @@
+stack = "compose-valkey"
+
+# compose.yaml has a valkey/valkey service
+container "cache" {
+  image   = "valkey/valkey:8-alpine"
+  port    = 6379
+  command = ["valkey-server", "--save", "60", "1", "--loglevel", "warning"]
+  ready   = exec("valkey-cli ping | grep -qE 'PONG|NOAUTH'")
+  url     = "redis://$HOST:$PORT"
+
+  volume "cache" {
+    path = "/data"
+  }
+}

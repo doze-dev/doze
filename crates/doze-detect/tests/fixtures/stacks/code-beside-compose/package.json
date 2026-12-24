@@ -1,0 +1,5 @@
+{
+  "name": "shop",
+  "scripts": { "dev": "node index.js" },
+  "dependencies": { "mysql2": "3", "bullmq": "5" }
+}

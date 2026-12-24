@@ -1,0 +1,3 @@
+services:
+  store:
+    image: apache/kvrocks:2.16.0

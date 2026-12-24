@@ -1,0 +1,7 @@
+stack = "code-sqlite"
+
+# package.json has a start script
+app "notes" {
+  run      = "npm run start"
+  env_file = ".env"
+}

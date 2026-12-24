@@ -1,0 +1,20 @@
+stack = "compose-mariadb"
+
+# compose.yaml has a mariadb service
+container "sql" {
+  image = "mariadb:11"
+  port  = 3306
+  ready = exec("healthcheck.sh --connect")
+  url   = "mysql://shop:p%40ss%2Fword@$HOST:$PORT/shop"
+
+  env = {
+    MYSQL_ROOT_PASSWORD = "root"
+    MYSQL_DATABASE      = "shop"
+    MYSQL_USER          = "shop"
+    MYSQL_PASSWORD      = "p@ss/word"
+  }
+
+  volume "sql" {
+    path = "/var/lib/mysql"
+  }
+}
