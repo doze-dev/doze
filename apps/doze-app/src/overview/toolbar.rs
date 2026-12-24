@@ -5,26 +5,20 @@ use doze_desk::act::StackAction;
 use gpui::{AnyElement, Context, IntoElement, div, prelude::*, px};
 use gpui_component::input::Input;
 
-use super::OverviewView;
+use super::{OverviewView, View};
 use crate::kit::{Btn, btn_led, chip_of, s};
 use crate::theme::{Tokens, ty};
 use crate::widgets::{Mono as _, tip};
 
 /// `.toolbar .filter`: the filter box and its key. With the keys in it, its frame takes the accent's tint, easing
 /// over 120 ms (Go `.filter:focus-within`, `transition: border-color 120ms`).
-/// How far in from the toolbar's right end the services' switches end: a list row's padding (14), a tile's (18) and
-/// its border (1). Sleep all ends there too, so it stands at the head of their column.
-pub(super) const LIST_SWITCH_IN: f32 = 14.;
-pub(super) const TILE_SWITCH_IN: f32 = 19.;
-
 pub(super) fn filter(
     t: &Tokens,
     v: &OverviewView,
-    switch_in: Option<f32>,
     cx: &mut Context<OverviewView>,
 ) -> impl IntoElement {
     let (frame, moving) = crate::widgets::input_frame(t, "overview/filter", v.filter_on);
-    let all = switch_in.and_then(|inset| sleep_all(t, v, inset, cx));
+    let all = has_sleep_all(v.view).then(|| sleep_all(t, v, cx)).flatten();
     div()
         .flex()
         .flex_none()
@@ -76,8 +70,14 @@ pub(super) fn filter(
 /// What Wake all's hover title says.
 const WAKE_TITLE: &str = "Wake everything: every service, with what it needs";
 
-/// Sleep all, at the head of the services' switches (the owner's place for it: "right above all the other toggles"),
-/// ending where they end. It is a button, not a switch: it is something done once, not a state the stack is left in,
+/// Whether Sleep all stands over this view: over the Tiles and the List, whose services have switches. There it says
+/// itself that everything is going to sleep; on the other views the head's status line does ([`super::head`]).
+pub(super) fn has_sleep_all(view: View) -> bool {
+    matches!(view, View::Tiles | View::List)
+}
+
+/// Sleep all, over the services' switches (the owner's place for it: "right above all the other toggles"), at the
+/// page's right edge as the head's controls are. It is a button, not a switch: it is something done once, not a state the stack is left in,
 /// and a third switch looked the same as Up and as a service's own (the owner, 2026-12-23). The moon and "Sleep all"
 /// while anything is awake: a press puts every service to sleep and the daemon stays up (`doze sleep`). While that is
 /// under way it is its spinner and words, and takes no press. Once all are asleep it is Wake all, with a sun, and a
@@ -85,12 +85,7 @@ const WAKE_TITLE: &str = "Wake everything: every service, with what it needs";
 /// connects to a consumer told never to sleep, so without Wake all, Sleep all was a one-way street (the owner,
 /// 2026-12-06). All asleep with nothing to press (the stack busy, or its daemon not answering) is the all-asleep
 /// sentence alone; awake with nothing to press is Sleep all, faded.
-fn sleep_all(
-    t: &Tokens,
-    v: &OverviewView,
-    inset: f32,
-    cx: &mut Context<OverviewView>,
-) -> Option<AnyElement> {
+fn sleep_all(t: &Tokens, v: &OverviewView, cx: &mut Context<OverviewView>) -> Option<AnyElement> {
     use crate::library::menu::{MOON_TITLE, Moon};
     let state = v.moon(cx);
     if state == Moon::Hidden {
@@ -120,7 +115,6 @@ fn sleep_all(
     let el = btn_led(t, "sleep-all", (Some(mark), words), "", kind, None)
         .debug_selector(|| "sleep-all".to_owned())
         .h(px(28.))
-        .mr(px(inset))
         .when(said, |d| d.text_color(t.cool))
         .when(!(ready || can_wake), |d| d.cursor_default())
         .when(!(ready || can_wake || said), |d| d.opacity(0.4))
@@ -169,5 +163,22 @@ impl crate::library::menu::MenuHost for OverviewView {
     fn menu_close(&mut self, cx: &mut Context<Self>) {
         self.menu = false;
         cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{View, has_sleep_all};
+
+    /// While everything goes to sleep the page says so once: on the button over the Tiles and the List, in the head's
+    /// status line on a view that has no button.
+    #[test]
+    fn going_to_sleep_is_said_in_one_place() {
+        for view in [View::Tiles, View::List] {
+            assert!(has_sleep_all(view), "{}", view.word());
+        }
+        for view in [View::Map, View::Grid, View::Setup] {
+            assert!(!has_sleep_all(view), "{}", view.word());
+        }
     }
 }

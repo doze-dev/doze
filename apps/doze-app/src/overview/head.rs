@@ -22,6 +22,8 @@ pub(super) fn head(
         && v.stack
             .as_ref()
             .is_some_and(|s| s.conn_shown(v.hub.now()) == doze_desk::Conn::Connecting);
+    // Sleep all says it itself, where it is pressed: said here too, one page says one thing twice.
+    let sleeping = sleeping && !super::toolbar::has_sleep_all(v.view);
     let mark = status(t, (shown, sleeping, connecting));
     let rest = if shown.is_some() {
         String::new()

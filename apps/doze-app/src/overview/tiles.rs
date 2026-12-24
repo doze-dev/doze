@@ -6,7 +6,7 @@ use doze_desk::overview::Row;
 use gpui::{AnyElement, Context, IntoElement, div, prelude::*, px};
 
 use super::OverviewView;
-pub(super) use super::toolbar::{LIST_SWITCH_IN, TILE_SWITCH_IN, filter};
+pub(super) use super::toolbar::filter;
 use doze_display::Look;
 
 use crate::instance::ui::state_mark;
@@ -339,7 +339,7 @@ pub(super) fn view(
         .flex_col()
         .flex_1()
         .min_h_0()
-        .child(filter(t, v, Some(TILE_SWITCH_IN), cx))
+        .child(filter(t, v, cx))
         .child(body)
 }
 
