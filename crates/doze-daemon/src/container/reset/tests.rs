@@ -197,6 +197,7 @@ fn a_reset_taken_up_again_deletes_what_the_note_names_and_is_still_the_blocks() 
     let owed = Owed {
         volumes: vec![DRAWN.into(), "shop-db-old".into(), "shop-db-data".into()],
         off: true,
+        ..Owed::default()
     };
     let all = [
         volume(DRAWN, &json!({}), &[]),
@@ -220,8 +221,16 @@ fn a_note_reads_back_and_an_empty_or_broken_one_owes_nothing_by_name() {
     let owed = Owed {
         volumes: vec!["a".into(), "b".into()],
         off: true,
+        ..Owed::default()
     };
     assert_eq!(Owed::read(&owed.text()), owed);
+    assert_eq!(owed.text(), r#"{"off":true,"volumes":["a","b"]}"#);
+    let done = Owed {
+        off: false,
+        folder_done: true,
+        ..owed
+    };
+    assert_eq!(Owed::read(&done.text()), done);
     for text in ["", "{", "[]", "{\"volumes\":3}"] {
         assert_eq!(Owed::read(text), Owed::default(), "{text}");
     }

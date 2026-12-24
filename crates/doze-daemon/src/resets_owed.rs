@@ -31,8 +31,11 @@ pub(crate) const START: Pace = Pace {
 /// A reset being finished on a thread of its own.
 pub(crate) struct Unfinished {
     name: String,
-    job: tokio::task::JoinHandle<Result<Option<ResetView>, NotReset>>,
+    job: tokio::task::JoinHandle<Finished>,
 }
+
+/// How it ended: what is said of one that is finished.
+type Finished = Result<String, NotReset>;
 
 /// Finishes each reset that is owed, all at once, and says so: when it begins, every few seconds, and how it ended. One
 /// that cannot be finished leaves its instance turned off, and the line names the way on; so does one still under way at
@@ -97,10 +100,14 @@ fn begin(
     e: &Engine,
     name: &str,
     block: Option<Arc<ContainerPlanner>>,
-) -> Option<tokio::task::JoinHandle<Result<Option<ResetView>, NotReset>>> {
+) -> Option<tokio::task::JoinHandle<Finished>> {
     let data = e.stack().cluster_dir(name);
     let note = resetting_note(&data);
     let owed = owed_of(&note)?;
+    if block.is_none() && owed.folder_done {
+        // Said when it was found; the note only waits for the container to come back.
+        return None;
+    }
     let agreed = block.as_ref().map(|p| owed.agreed(p.want(), &data));
     let (e, name) = (e.clone(), name.to_owned());
     Some(tokio::task::spawn_blocking(move || {
@@ -110,25 +117,40 @@ fn begin(
             let on = Owed { off: false, ..owed };
             write_note(&note, &on).map_err(NotReset::midway)?;
         }
-        wipe(&e, &name, block.as_deref(), agreed.as_deref(), false)
+        let did = wipe(&e, &name, block.as_deref(), agreed.as_deref(), false)?;
+        Ok(match did {
+            None => "its data is removed".to_owned(),
+            Some(did) if block.is_some() => did.words().finished(),
+            Some(did) => no_container(&did),
+        })
     }))
+}
+
+/// Of an instance that was a container when its reset began: its volumes are not said to be gone.
+fn no_container(did: &ResetView) -> String {
+    let did = did.words();
+    let folder = match did.deletes_said(None) {
+        none if none.is_empty() => none,
+        some => format!("deleted {some}; "),
+    };
+    format!(
+        "it is no container any more; {folder}left {}; {}",
+        did.leaves_said(None),
+        did.next_said()
+    )
 }
 
 /// Says how it ended. `true`: the reset is finished.
 async fn ended(
     e: &Engine,
     name: &str,
-    done: Result<Result<Option<ResetView>, NotReset>, tokio::task::JoinError>,
+    done: Result<Finished, tokio::task::JoinError>,
     say: &mut (dyn FnMut(String) + Send),
 ) -> bool {
     match done.unwrap_or_else(|err| Err(NotReset::midway(err.to_string()))) {
         Ok(did) => {
             say(format!(
-                "finished the reset of {name:?} that an earlier doze daemon was stopped in the middle of: {}",
-                did.map_or_else(
-                    || "its data is removed".to_owned(),
-                    |d| d.words().finished()
-                )
+                "finished the reset of {name:?} that an earlier doze daemon was stopped in the middle of: {did}"
             ));
             true
         }

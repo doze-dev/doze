@@ -4,7 +4,7 @@
 
 use crate::Daemon;
 use crate::container::ContainerPlanner;
-use crate::container::reset::{Found, NotReset, Owed};
+use crate::container::reset::{Found, NotReset, Owed, was_container};
 use doze_control::{ActionView, ResetView, ResourceView, Response, fault};
 use doze_engine::modules::ModuleInstance;
 use std::sync::Arc;
@@ -42,6 +42,14 @@ pub(crate) struct KeptOff<T> {
     pub(crate) put_back: Result<(), String>,
 }
 
+/// Whether [`while_kept_off`] puts the instance back when its work ends.
+pub(crate) struct OffRule<T> {
+    /// It was off before, and is left so: [`off_now`], or what a note of earlier work says.
+    pub(crate) was_off: fn(&doze_engine::Engine, &str) -> bool,
+    /// Of what the work made, whether it may go back.
+    pub(crate) back: fn(&T) -> bool,
+}
+
 /// Runs `work` on `name` (`doing` says what it is, as in "is being reset") while nothing can start it: holds the
 /// name (one reset, migrate, add or remove at a time), turns the instance off, which stops it and refuses every wake,
 /// and when `work` ends puts it back as it was. A stop alone is not enough for work on an instance's data: stopping
@@ -50,18 +58,16 @@ pub(crate) struct KeptOff<T> {
 ///
 /// The work owns the hold, not the request: it runs as a task of its own, so when the caller gives up half-way (its
 /// client hung up and the request was dropped) the work goes on to its end with the instance still off and the
-/// name still held, and only then puts the instance back. A folder half deleted is never started on: `back` says,
-/// of what the work made, whether the instance may go back into the run at all. `was_off` says whether it was off before
-/// ([`off_now`], or what a note of earlier work says), which the work is told: it is then left off. `first` runs once the
+/// name still held, and only then puts the instance back. A folder half deleted is never started on: `rule` says
+/// whether the instance may go back into the run at all. The work is told whether it was off before. `first` runs once the
 /// name is held and before the instance is stopped, for what has to end while it still answers.
 pub(crate) async fn while_kept_off<T, F>(
     d: &Daemon,
     name: &str,
     doing: &'static str,
-    was_off: fn(&doze_engine::Engine, &str) -> bool,
+    rule: OffRule<T>,
     first: impl Future<Output = ()> + Send + 'static,
     work: impl FnOnce(bool) -> F + Send + 'static,
-    back: fn(&T) -> bool,
 ) -> Result<KeptOff<T>, String>
 where
     F: std::future::Future<Output = T> + Send + 'static,
@@ -71,7 +77,7 @@ where
     let (e, owned) = (d.engine().clone(), name.to_owned());
     let job = tokio::spawn(async move {
         let (_held, name) = (held, owned);
-        let was_off = was_off(&e, &name);
+        let was_off = (rule.was_off)(&e, &name);
         // For a task that ends without reaching its last lines (its work panicked).
         let mut guard = PutBack {
             engine: e.clone(),
@@ -83,7 +89,7 @@ where
             .await
             .map_err(|err| format!("stopping {name:?}: {err}"))?;
         let made = work(was_off).await;
-        let put_back = match was_off || !back(&made) {
+        let put_back = match was_off || !(rule.back)(&made) {
             true => Ok(()),
             false => e.set_off(&name, false).await.map_err(|err| {
                 format!(
@@ -106,8 +112,8 @@ fn off_now(e: &doze_engine::Engine, name: &str) -> bool {
 /// `name` was turned off before its reset: a reset that failed left it off, and its note says how it was before that.
 fn off_before(e: &doze_engine::Engine, name: &str) -> bool {
     match owed_of(&resetting_note(&e.stack().cluster_dir(name))) {
-        Some(owed) => owed.off,
-        None => off_now(e, name),
+        Some(owed) if !owed.folder_done => owed.off,
+        _ => off_now(e, name),
     }
 }
 
@@ -166,6 +172,10 @@ pub(crate) async fn reset(d: &Daemon, name: &str, agreed: Option<Vec<String>>) -
             }
         }
     };
+    let rule = OffRule {
+        was_off: off_before,
+        back: whole,
+    };
     let work = move |was_off| async move {
         // Its containers go with its data (`crate::container::for_modules`).
         crate::container::for_modules::remove_owned_by(owned.module(&its)).await;
@@ -176,7 +186,7 @@ pub(crate) async fn reset(d: &Daemon, name: &str, agreed: Option<Vec<String>>) -
             .await;
         wiped.map_err(NotReset::midway).and_then(|w| w)
     };
-    match while_kept_off(d, name, "reset", off_before, its_tasks, work, whole).await {
+    match while_kept_off(d, name, "reset", rule, its_tasks, work).await {
         Err(err) => failed(err, ""),
         Ok(KeptOff {
             made: Ok(did),
@@ -331,10 +341,14 @@ pub(crate) fn wipe(
     };
     // One an earlier reset left half done is still that, however early this one ends.
     let begun = |not: NotReset| NotReset {
-        begun: not.begun || earlier.is_some(),
+        begun: not.begun || earlier.as_ref().is_some_and(|o| !o.folder_done),
         ..not
     };
-    let folder = container.and_then(|_| crate::reset_plan::folder_held(&data));
+    // What its container's reset owes, when it was one and is something else now.
+    let of_container = container.is_none() && !owed.volumes.is_empty();
+    let folder = (container.is_some() || of_container)
+        .then(|| crate::reset_plan::folder_held(&data))
+        .flatten();
     // The last look before anything goes: what it found is what is deleted.
     let mut begin = |found: &Found| {
         crate::reset_plan::Tasks::of(e, name)?;
@@ -344,17 +358,24 @@ pub(crate) fn wipe(
             None => write_note(&note, &found.owed),
         }
     };
-    let mut did = None;
-    match container {
-        None => write_note(&note, &owed)
-            .map_err(NotReset::before)
-            .map_err(begun)?,
+    let mut did = match container {
+        None if of_container => {
+            let readable = crate::reset_plan::Tasks::of(e, name);
+            readable
+                .and_then(|_| write_note(&note, &owed))
+                .map_err(|why| begun(NotReset::before(why)))?;
+            Some(was_container(&owed, folder))
+        }
+        None => {
+            write_note(&note, &owed).map_err(|why| begun(NotReset::before(why)))?;
+            None
+        }
         Some(p) => {
             let mut plan = crate::reset_plan::view(p.reset(&owed, &mut begin).map_err(begun)?);
             plan.deletes.extend(folder);
-            did = Some(plan);
+            Some(plan)
         }
-    }
+    };
     remove_folders(&e.stack(), name).map_err(NotReset::midway)?;
     if let Some(plan) = did.as_mut() {
         settle_tasks(e, name, plan)?;
@@ -362,12 +383,29 @@ pub(crate) fn wipe(
     if e.is_task(name) {
         e.set_task_record(name, None);
     }
-    // Last: with this gone the reset is done, and the instance starts empty.
-    match std::fs::remove_file(&note) {
-        Err(err) if err.kind() != std::io::ErrorKind::NotFound => Err(NotReset::midway(format!(
-            "the data of {name:?} is removed, but not the note that a reset is under way: {err}"
-        ))),
-        _ => Ok(did),
+    close_note(&note, of_container.then_some(&owed))
+        .map_err(|err| {
+            NotReset::midway(format!(
+                "the data of {name:?} is removed, but not the note that a reset is under way: {err}"
+            ))
+        })
+        .map(|()| did)
+}
+
+/// Last: with the note gone the reset is done, and the instance starts empty. One that `owes` its container's volumes
+/// still keeps it, for them alone.
+fn close_note(note: &std::path::Path, owes: Option<&Owed>) -> Result<(), String> {
+    if let Some(owed) = owes {
+        let only = Owed {
+            off: false,
+            folder_done: true,
+            ..owed.clone()
+        };
+        return write_note(note, &only);
+    }
+    match std::fs::remove_file(note) {
+        Err(err) if err.kind() != std::io::ErrorKind::NotFound => Err(err.to_string()),
+        _ => Ok(()),
     }
 }
 
@@ -583,11 +621,13 @@ pub(crate) async fn migrate(d: &Daemon, name: &str) -> Response {
         d,
         name,
         "migrated",
-        off_now,
+        OffRule {
+            was_off: off_now,
+            // A migrate that failed leaves its own note, which refuses the start and says how to mend it.
+            back: |_| true,
+        },
         async {},
         move |_| async move { mi.migrate(&ctx).await },
-        // A migrate that failed leaves its own note, which refuses the start and says how to mend it.
-        |_| true,
     )
     .await
     {

@@ -663,6 +663,27 @@ async fn a_reset_finished_later_deletes_only_what_its_note_names() {
     }
 }
 
+/// db was something else for a while after a reset of it was cut short, and is a container again: the volumes the note
+/// owes go, but not the folder it filled meanwhile, which nobody agreed to lose. It asks again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_block_that_is_a_container_again_does_not_lose_what_it_made_meanwhile() {
+    let s = Scratch::new("again");
+    let (_d, e, p) = daemon(&s.0, DB);
+    let folder = e.stack().cluster_dir("db");
+    std::fs::create_dir_all(folder.join("base")).unwrap();
+    std::fs::write(
+        note(&e),
+        r#"{"volumes":["shop-db-data"],"folder_done":true}"#,
+    )
+    .unwrap();
+    let _fake = willing(&s.0, true, &[data(&[OURS])], &[]);
+    let mut said = Vec::new();
+    let all = std::slice::from_ref(&p);
+    owed::finish(&e, all, owed::START, &mut |l| said.push(l)).await;
+    assert!(said[1].contains("it would also delete folder"), "{said:?}");
+    assert!(folder.join("base").is_dir() && e.get("db").unwrap().off);
+}
+
 /// The next daemon with no engine to ask: it says the reset is not finished, keeps the note, and keeps db off.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_reset_that_cannot_be_finished_is_said_and_kept_for_later() {

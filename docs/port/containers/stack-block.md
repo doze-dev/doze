@@ -138,6 +138,9 @@ One engine per machine, owned by the engine (the VM, its sleep, its activation).
   anything the block writes to is left (a `mount` that is not `read_only`, a volume that is not its own), its old data
   may be there: it is not said to start empty, no task runs again by itself, and `doze task <name>` is named for those
   that ran. A module's reset does none of this.
+- A block that has become a module or an app while a reset of it was owed: its folder is finished with and it may start,
+  and its container's volumes are said to be left, by name. The note keeps them, and they go when it is a container
+  again; nothing else does by that note.
 - A reset that failed leaves the block off, and the one that then succeeds puts it back as it was before the first: the
   note says whether it was off.
 - No engine: the container's start fails with doze-containers-view's `engine_down` words and fix (one home); modules

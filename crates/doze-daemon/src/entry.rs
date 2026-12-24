@@ -297,10 +297,7 @@ async fn run(config: &Path, build: &doze_control::Build) -> Result<(), String> {
     let mut assembled = assemble(config, &build.version, catalog.clone(), BTreeMap::new()).await?;
     // Before the front opens and anything can start: what a daemon of this stack that was killed left running.
     running::stop_leftovers(&assembled.engine).await;
-    let resets = {
-        let (e, all) = (&assembled.engine, &assembled.containers);
-        crate::resets_owed::finish(e, all, crate::resets_owed::START, &mut say_line).await
-    };
+    let resets = running::finish_resets(&assembled.engine, &assembled.containers).await;
     let front = Arc::new(assembled.open_front());
     let Assembled {
         cfg,

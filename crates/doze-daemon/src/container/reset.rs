@@ -21,7 +21,7 @@
 
 use super::request::{BLOCK_LABEL, STACK_LABEL, Want};
 use doze_containers_proto::control::{ContainerView, VolumeView};
-use doze_control::ResetItemView;
+use doze_control::{ResetItemView, ResetView};
 use doze_runspec::Mount;
 
 /// What a reset will delete, written in the note that it is under way, so the daemon that finishes a reset cut short
@@ -33,6 +33,9 @@ pub(crate) struct Owed {
     /// The instance was turned off before the reset: one that is done puts it back as it was, and by then it is off
     /// either way.
     pub(crate) off: bool,
+    /// The folder is done with, and the instance has run since: it was a container when the reset began and is something
+    /// else now, so only the volumes are owed, for when it is a container again.
+    pub(crate) folder_done: bool,
 }
 
 impl Owed {
@@ -42,7 +45,9 @@ impl Owed {
     pub(crate) fn agreed(&self, want: &Want, data: &std::path::Path) -> Vec<String> {
         let mut names = self.volumes.clone();
         names.push(want.container.clone());
-        names.push(data.to_string_lossy().into_owned());
+        if !self.folder_done {
+            names.push(data.to_string_lossy().into_owned());
+        }
         names
     }
 
@@ -51,7 +56,14 @@ impl Owed {
         if *self == Owed::default() {
             return String::new();
         }
-        serde_json::json!({"volumes": self.volumes, "off": self.off}).to_string()
+        let mut v =
+            serde_json::Map::from_iter([("volumes".to_owned(), self.volumes.clone().into())]);
+        for (key, is) in [("off", self.off), ("folder_done", self.folder_done)] {
+            if is {
+                v.insert(key.to_owned(), true.into());
+            }
+        }
+        serde_json::Value::Object(v).to_string()
     }
 
     /// Reads a note. One that is empty or does not read owes nothing by name: what the engine has says the rest.
@@ -60,13 +72,15 @@ impl Owed {
             return Owed::default();
         };
         let names = v.get("volumes").and_then(serde_json::Value::as_array);
+        let is = |key: &str| v.get(key).and_then(serde_json::Value::as_bool) == Some(true);
         Owed {
             volumes: names
                 .into_iter()
                 .flatten()
                 .filter_map(|n| n.as_str().map(str::to_owned))
                 .collect(),
-            off: v.get("off").and_then(serde_json::Value::as_bool) == Some(true),
+            off: is("off"),
+            folder_done: is("folder_done"),
         }
     }
 }
@@ -112,6 +126,21 @@ impl super::ContainerPlanner {
                 self.want.block
             )
         })
+    }
+}
+
+/// What a reset of an instance that was a container, and is something else now, did: its `folder` went, and the volumes
+/// `owed` are left, for only a container's block is known to own them.
+pub(crate) fn was_container(owed: &Owed, folder: Option<ResetItemView>) -> ResetView {
+    let left = |name: &String| {
+        ResetItemView::new("volume", name)
+            .because("of the container it was: doze deletes it when it is one again")
+    };
+    ResetView {
+        deletes: folder.into_iter().collect(),
+        leaves: owed.volumes.iter().map(left).collect(),
+        empty: true,
+        ..ResetView::default()
     }
 }
 

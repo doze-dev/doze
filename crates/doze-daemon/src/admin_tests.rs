@@ -112,6 +112,10 @@ async fn work_outlives_a_request_given_up_and_then_puts_the_instance_back() {
     let (finish, wait) = mpsc::channel::<()>();
     let working = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let (owned, w) = (d.clone(), std::sync::Arc::clone(&working));
+    let rule = OffRule {
+        was_off: off_now,
+        back: |()| true,
+    };
     let work = move |_| async move {
         // Real work on a blocking thread, as a wipe of a big folder is.
         let _ = owned
@@ -122,7 +126,7 @@ async fn work_outlives_a_request_given_up_and_then_puts_the_instance_back() {
             })
             .await;
     };
-    let request = while_kept_off(&d, "db", "reset", off_now, async {}, work, |()| true);
+    let request = while_kept_off(&d, "db", "reset", rule, async {}, work);
     assert!(
         tokio::time::timeout(Duration::from_millis(500), request)
             .await
@@ -248,7 +252,8 @@ async fn a_reset_that_fails_part_way_leaves_the_instance_off_and_says_what_is_le
     assert!(
         r.error.contains(&data.display().to_string())
             && r.error.contains("stays turned off")
-            && r.error.contains("`doze reset db` again, which puts it back as it was"),
+            && r.error
+                .contains("`doze reset db` again, which puts it back as it was"),
         "{}",
         r.error
     );
@@ -303,6 +308,43 @@ async fn a_reset_cut_short_is_finished_by_the_next_daemon() {
     assert!(said[3].contains("could not be finished"), "{said:?}");
     assert!(e.get("db").unwrap().off && note.is_file());
     free(&held);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// db was a container when its reset was cut short, and doze.hcl has it as something else now. Its folder is finished
+/// with and it may start, but its container's volumes are not said to be gone: they are named, and stay in the note for
+/// when it is a container again. What db holds after that is new, and no later daemon touches it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_container_that_became_something_else_keeps_what_its_reset_owes() {
+    let (d, e, dir) = stack("resetkind");
+    let data = e.stack().cluster_dir("db");
+    let note = data.with_file_name("db.resetting");
+    std::fs::create_dir_all(data.join("base")).unwrap();
+    std::fs::write(&note, r#"{"volumes":["t-db-data"]}"#).unwrap();
+    let mut said = Vec::new();
+    let start = crate::resets_owed::START;
+    crate::resets_owed::finish(&e, &[], start, &mut |line| said.push(line)).await;
+    assert_eq!(said.len(), 2, "{said:?}");
+    assert!(!said[1].contains("its data is removed"), "{said:?}");
+    assert!(
+        said[1].contains("left volume t-db-data (of the container it was"),
+        "{said:?}"
+    );
+    assert!(!data.exists() && !e.get("db").unwrap().off);
+    let owes = || owed_of(&note).unwrap().volumes;
+    assert_eq!(owes(), ["t-db-data"]);
+    // The next daemon, with what db has made since.
+    std::fs::create_dir_all(data.join("new")).unwrap();
+    crate::resets_owed::finish(&e, &[], start, &mut |line| said.push(line)).await;
+    assert!(data.join("new").is_dir() && said.len() == 2, "{said:?}");
+    // Its own reset deletes what it has made, and says the volume is left.
+    e.set_off("db", true).await.unwrap();
+    let r = reset(&d, "db", None).await;
+    assert!(r.ok && !data.exists(), "{}", r.error);
+    assert!(e.get("db").unwrap().off, "it was off before");
+    let leaves = r.reset.unwrap().leaves;
+    assert_eq!(leaves.first().unwrap().name, "t-db-data");
+    assert_eq!(owes(), ["t-db-data"]);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
