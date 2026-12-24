@@ -102,7 +102,7 @@ impl Container {
             .iter()
             .map(|(k, v)| ((*k).to_owned(), Expr::from(*v)))
             .collect();
-        let notes = [recipe.note, recipe.port_note];
+        let notes = [recipe.note, recipe.port_note, recipe.ready_note];
         let mut remarks: Vec<String> = notes
             .into_iter()
             .filter(|n| !n.is_empty())
@@ -310,6 +310,15 @@ impl Recipe {
             u.bytes()
                 .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'))
         };
+        let named = |names: &[&'static str]| {
+            let set = |n: &&'static str| said(env, &[*n]).is_some();
+            let first = names.iter().copied().find(set);
+            first.or(names.first().copied()).unwrap_or_default()
+        };
+        let password = match said(env, login.user) {
+            Some(_) => named(login.password),
+            None => named(login.admin_password),
+        };
         let user = match said(env, login.user) {
             None => login.admin.to_owned(),
             Some(u) => match u.literal().filter(|u| plain(u)) {
@@ -320,7 +329,9 @@ impl Recipe {
                 ),
             },
         };
-        self.ready.replace("{user}", &user)
+        self.ready
+            .replace("{user}", &user)
+            .replace("{password}", &format!("\\\"${password}\\\""))
     }
 
     /// Its URL for a container with these variables, `password` for one that takes it from its command. `None` when

@@ -96,11 +96,13 @@ pub struct Recipe {
     /// A new block's variables and command.
     pub env: &'static [(&'static str, &'static str)],
     pub command: &'static [&'static str],
-    /// The `ready` expression; `{user}` is the login's user.
+    /// The `ready` expression; `{user}` is the login's user, and `{password}` the variable with its password.
     pub ready: &'static str,
     /// Variables of which one must be set so for `ready` to hold: without them it is the port that is asked.
     pub ready_with: &'static [(&'static str, &'static str)],
     pub ready_timeout: &'static str,
+    /// A line to write above every block that asks with `ready`.
+    pub ready_note: &'static str,
     /// The scheme of its URL; empty when it is http with no login in it, which needs none written.
     pub scheme: &'static str,
     pub login: Option<Login>,
@@ -136,6 +138,7 @@ const NONE: Recipe = Recipe {
     ready: "tcp()",
     ready_with: &[],
     ready_timeout: "",
+    ready_note: "",
     scheme: "",
     login: None,
     note: "",
@@ -320,7 +323,25 @@ const MYSQL: Recipe = Recipe {
         ("MYSQL_ROOT_PASSWORD", "app"),
     ],
     // Over TCP: the server the image sets itself up with takes no connections from the network.
-    ready: "exec(\"mysqladmin ping -h 127.0.0.1 --silent\")",
+    //
+    // It signs in, which is not to learn more (a refused login is a server that answers) but for the drivers. From 8.0 an
+    // account's password is checked with caching_sha2_password: whole the first time after each start, which takes TLS or
+    // the server's public key, and from then on in a short form that takes neither. mysql2, mariadb (npm) and Bun use
+    // no TLS unless told to and refuse to ask for the key, so with the plain url they failed until some other client had
+    // signed in. The probe is that client, at each start. Bun before 1.5 is not helped: it asks for the key all the
+    // same. mysql_native_password would help it, but is off by default in 8.4 and gone in 9, where an account created
+    // with it can no longer sign in, so a volume from 8 would be locked.
+    ready: "exec(\"mysqladmin ping -h 127.0.0.1 -u{user} --password={password} --silent\")",
+    login: Some(Login {
+        user: &["MYSQL_USER"],
+        password: &["MYSQL_PASSWORD"],
+        database: &["MYSQL_DATABASE"],
+        admin: "root",
+        admin_password: &["MYSQL_ROOT_PASSWORD"],
+        made_up: &["MYSQL_RANDOM_ROOT_PASSWORD"],
+        ..LOGIN
+    }),
+    ready_note: "`ready` signs this block's user in at each start, so drivers can use its plain url without TLS, but Bun before 1.5 needs ?sslmode=require; another account needs that with any Bun, and ?allowPublicKeyRetrieval=true with mysql2 and mariadb",
     ..MARIADB
 };
 
@@ -732,6 +753,27 @@ mod tests {
         }
     }
 
+    /// The probe signs in as the block's own user, whoever that is, and never has the password in it.
+    #[test]
+    fn mysql_is_asked_by_the_user_its_url_has() {
+        let env = |pairs: &[(&str, &str)]| -> Vec<(String, crate::expr::Expr)> {
+            let one = |(k, v): &(&str, &str)| ((*k).to_owned(), crate::expr::Expr::from(*v));
+            pairs.iter().map(one).collect()
+        };
+        let root = [("MYSQL_ROOT_PASSWORD", "s3cret"), ("MYSQL_DATABASE", "x")];
+        let app = [("MYSQL_USER", "me"), ("MYSQL_PASSWORD", "s3cret")];
+        for (env, user, password) in [
+            (env(&root), "root", "MYSQL_ROOT_PASSWORD"),
+            (env(&app), "me", "MYSQL_PASSWORD"),
+            (env(&[]), "root", "MYSQL_ROOT_PASSWORD"),
+        ] {
+            let want = format!(
+                "exec(\"mysqladmin ping -h 127.0.0.1 -u{user} --password=\\\"${password}\\\" --silent\")"
+            );
+            assert_eq!(MYSQL.ready_for(&env), want);
+        }
+    }
+
     #[test]
     fn a_new_block_says_what_a_person_must_know_of_it() {
         let block = |name: &str| {
@@ -740,6 +782,8 @@ mod tests {
             crate::Container::fresh(r, name, image).render(true)
         };
         assert!(block("memcached").contains("each sleep empties it"));
+        assert!(block("mysql").contains("allowPublicKeyRetrieval"));
+        assert!(!block("mariadb").contains("allowPublicKeyRetrieval"));
         // Nobody can pull it, so nothing waits for it to start.
         let minio = block("minio");
         assert!(minio.contains("enabled = false") && minio.starts_with("# nobody can pull"));

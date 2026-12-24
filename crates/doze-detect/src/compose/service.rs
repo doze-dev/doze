@@ -435,6 +435,11 @@ pub(super) fn container(
             unset.insert(name.to_owned());
         }
     });
+    if let Some(r) = whole.filter(|r| !r.ready_note.is_empty())
+        && ready.probe == r.ready_for(&c.env)
+    {
+        c.remarks.push(r.ready_note.into());
+    }
     (c.ready, c.ready_timeout) = (ready.probe, ready.timeout);
     let mut storage = volumes::of(
         p.node,
