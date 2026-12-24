@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# doze-os and the module protocol (ci.yml `os` on Linux and Windows, `macos-os` on macOS; see the job's comment for why
-# every target runs it).
+# doze-os and the module protocol (ci.yml `os` on Linux and Windows, `cargo xtask mac-check` on a Mac; see the job's comment for
+# why every target runs it).
 #
 # CI's plan narrows it (tools/ci-plan):
 #   CI_OS_PKGS    space-separated: only these of the packages below (default: all of them)
