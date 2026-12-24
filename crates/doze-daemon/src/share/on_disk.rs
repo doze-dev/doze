@@ -90,7 +90,7 @@ fn read(dir: &Path, w: &Wanted) -> Result<Found, No> {
             told: s.port.filter(|_| !s.projects.is_empty()),
         },
     );
-    match judge(&mut users, w, &project::gone)? {
+    match judge(&mut users, w, &project::gone).map_err(|no| No::of(no, &w.name))? {
         Verdict::Differs(differs) => Err(No::Differs(differs)),
         Verdict::New | Verdict::Same { .. } | Verdict::Change { .. } => Ok(found),
     }

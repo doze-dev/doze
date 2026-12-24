@@ -86,8 +86,6 @@ fn one_that_cannot_be_read_stops_everything_and_is_left_as_it_is() {
         whole.replace("/code/blog", "/code/shop"),
         whole.replace("/code/blog", "code/blog"),
         whole.replace("db-1", "db 1"),
-        whole.replace("db:1", "d b"),
-        whole.replace(&format!("\"{SECRET}\""), "7"),
         whole.replace("\"projects\"", "\"shut\":{\"quiet\":[]},\"projects\""),
     ];
     for b in broken {

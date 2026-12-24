@@ -97,24 +97,32 @@ pub(crate) struct Around {
     pub(crate) shares: Option<crate::share::Shares>,
 }
 
-/// Every declared instance, in the engine's (name) order. A container block's state is its phase in the containers
-/// engine (`containers`, as the daemon follows it), never the stack's own copy.
+/// Every declared instance, in the engine's (name) order, and among them the shared containers that cannot be here. A
+/// container block's state is its phase in the containers engine (`containers`, as the daemon follows it), never the
+/// stack's own copy.
 pub(crate) fn snapshot(
     e: &Engine,
     labels: &std::collections::BTreeMap<String, Labels>,
     containers: &[std::sync::Arc<crate::container::ContainerPlanner>],
     around: &Around,
 ) -> Vec<InstanceView> {
-    e.snapshot()
-        .iter()
-        .map(|i| {
-            let mut v = view(e, i, labels.get(&i.name), around);
-            if let Some(p) = containers.iter().find(|p| p.want().block == i.name) {
-                followed(&mut v, i, &p.said());
-            }
-            v
-        })
-        .collect()
+    let all = e.snapshot();
+    let here = all.iter().map(|i| {
+        let mut v = view(e, i, labels.get(&i.name), around);
+        if let Some(p) = containers.iter().find(|p| p.want().block == i.name) {
+            followed(&mut v, i, &p.said());
+        }
+        v
+    });
+    let mut views: Vec<InstanceView> = here.collect();
+    if let Some(shares) = &around.shares {
+        let absent = shares.absent_views(around.names.is_some());
+        // One that came back meanwhile is above.
+        let come = |v: &InstanceView| all.iter().any(|i| i.name == v.name);
+        views.extend(absent.into_iter().filter(|v| !come(v)));
+        views.sort_by(|a, b| a.name.cmp(&b.name));
+    }
+    views
 }
 
 /// A container block's view said from the engine's phase `seen` (`truth::shown`); its intents (`disabled`, `paused`)

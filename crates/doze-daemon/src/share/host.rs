@@ -14,12 +14,14 @@
 //! A daemon that stopped anywhere after 1 goes on from the record when it starts: it brings every container on it in by
 //! the same way, before it answers anybody.
 
-use super::judge::{NotAUser, Verdict, Wanted};
+use super::absent::Absent;
+use super::judge::{Not, Verdict, Wanted};
+use super::kept::Kept;
 use super::maker::{Made, Maker};
 use super::{Shares, words};
 use crate::Daemon;
 use crate::live::RunAs;
-use doze_config::{Instance, SharedSettings};
+use doze_config::Instance;
 use doze_control::ShareDiffers;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, Weak};
@@ -40,6 +42,11 @@ impl Host {
             maker,
             turns: Mutex::default(),
         }
+    }
+
+    /// How `i` is run. Nothing is made or started yet.
+    pub(super) fn made(&self, i: &Instance, shares: &Shares) -> Result<Made, String> {
+        self.maker.made(i, shares)
     }
 
     pub(super) async fn turn(&self, name: &str) -> OwnedMutexGuard<()> {
@@ -66,9 +73,12 @@ impl From<String> for No {
     }
 }
 
-impl From<NotAUser> for No {
-    fn from(no: NotAUser) -> No {
-        No::NotAUser(no.0)
+impl No {
+    pub(super) fn of(no: Not, name: &str) -> No {
+        match no {
+            Not::AUser(why) => No::NotAUser(why),
+            Not::Read(why) => No::Why(words::not_here(name, &why)),
+        }
     }
 }
 
@@ -80,10 +90,11 @@ pub(super) async fn joined(d: &Daemon, host: &Host, shares: &Shares, w: &Wanted)
     let _turn = host.turn(&w.name).await;
     // Whether there can be such a container, before anything is written or stopped.
     if let Some(s) = &w.settings {
-        host.maker.made(&s.instance(&w.name)?, shares)?;
+        host.made(&s.instance(&w.name)?, shares)?;
     }
     let unread = |why: String| words::not_here(&w.name, &why);
-    let did = shares.enter(w).await.map_err(unread)??;
+    let entered = shares.enter(w).await.map_err(unread)?;
+    let did = entered.map_err(|no| No::of(no, &w.name))?;
     let had = match &did {
         Verdict::Differs(differs) => return Err(No::Differs(differs.clone())),
         Verdict::New | Verdict::Same { .. } => bring(d, host, shares, &w.name).await,
@@ -98,10 +109,6 @@ pub(super) async fn joined(d: &Daemon, host: &Host, shares: &Shares, w: &Wanted)
     }
     if changed && let Err(e) = bring(d, host, shares, &w.name).await {
         crate::say::say(format_args!("the shared container {}: {e}", w.name));
-        tokio::spawn(go_on(
-            Arc::downgrade(&d.inner),
-            BTreeMap::from([(w.name.clone(), e)]),
-        ));
     }
     Err(No::Why(words::not_here(&w.name, &why)))
 }
@@ -118,10 +125,11 @@ pub(super) async fn would_join(
 ) -> Result<(), No> {
     let _turn = host.turn(&w.name).await;
     if let Some(s) = &w.settings {
-        host.maker.made(&s.instance(&w.name)?, shares)?;
+        host.made(&s.instance(&w.name)?, shares)?;
     }
     let unread = |why: String| words::not_here(&w.name, &why);
-    if let Verdict::Differs(differs) = shares.would(w).await.map_err(unread)?? {
+    let would = shares.would(w).await.map_err(unread)?;
+    if let Verdict::Differs(differs) = would.map_err(|no| No::of(no, &w.name))? {
         return Err(No::Differs(differs));
     }
     if d.engine().get(&w.name).is_none()
@@ -152,8 +160,8 @@ async fn ready(d: &Daemon, host: &Host, shares: &Shares, name: &str) -> Result<R
         .listed(name)
         .await?
         .ok_or_else(|| words::unknown(name))?;
-    let mut inst = listed.settings.instance(name)?;
-    let made = host.maker.made(&inst, shares)?;
+    let mut inst = listed.settings.read()?.instance(name)?;
+    let made = host.made(&inst, shares)?;
     let mut beside = None;
     if d.engine().get(name).is_none() {
         let names = live.front().zone().addressing();
@@ -171,11 +179,26 @@ async fn ready(d: &Daemon, host: &Host, shares: &Shares, name: &str) -> Result<R
     })
 }
 
-/// Has the container `name` of the record here, if it is not yet.
-async fn bring(d: &Daemon, host: &Host, shares: &Shares, name: &str) -> Result<(), String> {
+/// Has the container `name` of the record here, if it is not yet. While it is not, everybody sees why.
+pub(super) async fn bring(
+    d: &Daemon,
+    host: &Host,
+    shares: &Shares,
+    name: &str,
+) -> Result<(), String> {
     if d.engine().get(name).is_some() {
         return Ok(());
     }
+    let brought = added(d, host, shares, name).await;
+    let absent = brought.as_ref().err().map(|why| Absent {
+        why: why.clone(),
+        again: shares.readable(name),
+    });
+    shares.absent(name, absent);
+    brought
+}
+
+async fn added(d: &Daemon, host: &Host, shares: &Shares, name: &str) -> Result<(), String> {
     let Ready {
         inst,
         made,
@@ -224,13 +247,13 @@ async fn change(
     host: &Host,
     shares: &Shares,
     name: &str,
-    was: &SharedSettings,
+    was: &Kept,
 ) -> Result<(), String> {
     if d.engine().get(name).is_none() {
         return bring(d, host, shares, name).await;
     }
     let Ready { inst, made, .. } = ready(d, host, shares, name).await?;
-    if was.instance(name)?.protocol != inst.protocol {
+    if was.read()?.instance(name)?.protocol != inst.protocol {
         // It listens in another way, so its front is made again too.
         let gone = crate::live::remove(d, name, false).await;
         if !gone.ok {
@@ -273,6 +296,7 @@ pub(crate) async fn bring_all(d: &Daemon) {
     let (Some(host), Some(shares)) = (&d.inner.host, &d.inner.shares) else {
         return;
     };
+    tokio::spawn(go_on(Arc::downgrade(&d.inner), shares.0.absent.subscribe()));
     let names = match shares.names().await {
         Ok(names) => names,
         Err(why) => {
@@ -280,32 +304,33 @@ pub(crate) async fn bring_all(d: &Daemon) {
             return crate::say::say(format_args!("{why}"));
         }
     };
-    let mut missing = BTreeMap::new();
     for name in names {
         if let Err(why) = bring_one(d, host, shares, &name).await {
             crate::say::say(format_args!("the shared container {name}: {why}"));
-            missing.insert(name, why);
         }
     }
     shares.began();
-    if !missing.is_empty() {
-        tokio::spawn(go_on(Arc::downgrade(&d.inner), missing));
-    }
 }
 
 async fn bring_one(d: &Daemon, host: &Host, shares: &Shares, name: &str) -> Result<(), String> {
     let _turn = host.turn(name).await;
     match shares.listed(name).await {
         // Deleted meanwhile.
-        Ok(None) => Ok(()),
+        Ok(None) => {
+            shares.absent(name, None);
+            Ok(())
+        }
         _ => bring(d, host, shares, name).await,
     }
 }
 
-/// Tries the `missing` ones until all are here or gone from the record, with each reason said once. It ends with the
-/// daemon.
-async fn go_on(d: Weak<crate::Inner>, mut missing: BTreeMap<String, String>) {
-    while !missing.is_empty() {
+/// Tries those that are not here again and again, with each reason said once. It ends with the daemon.
+async fn go_on(
+    d: Weak<crate::Inner>,
+    mut absent: tokio::sync::watch::Receiver<BTreeMap<String, Absent>>,
+) {
+    let waits = |all: &BTreeMap<String, Absent>| all.values().any(|a| a.again);
+    while absent.wait_for(waits).await.is_ok() {
         tokio::time::sleep(AGAIN).await;
         let Some(d) = d.upgrade().map(|inner| Daemon {
             inner,
@@ -319,17 +344,16 @@ async fn go_on(d: Weak<crate::Inner>, mut missing: BTreeMap<String, String>) {
         let Some(_inside) = d.inner.door.enter() else {
             return;
         };
-        for (name, said) in std::mem::take(&mut missing) {
+        let missing = absent.borrow().clone();
+        for (name, said) in missing.into_iter().filter(|(_, a)| a.again) {
             match bring_one(&d, host, shares, &name).await {
-                Ok(()) => {
-                    crate::say::say(format_args!("the shared container {name} is here again"))
+                Ok(()) if d.engine().get(&name).is_some() => {
+                    crate::say::say(format_args!("the shared container {name} is here again"));
                 }
-                Err(why) => {
-                    if why != said {
-                        crate::say::say(format_args!("the shared container {name}: {why}"));
-                    }
-                    missing.insert(name, why);
+                Err(why) if why != said.why => {
+                    crate::say::say(format_args!("the shared container {name}: {why}"));
                 }
+                _ => {}
             }
         }
     }

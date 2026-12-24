@@ -40,6 +40,8 @@ nobody is cut off in the middle (`door.rs`). Whoever comes too late is told `lea
 - It is written whole, flushed and put in place before anything in it is given out. One that is there and cannot be read
   stops the sharing with a sentence and is never written over: an empty one would move ports that apps were told. It is
   read again at the next ask. Containers run on without it.
+- Settings of one name that this doze cannot read stop that container alone. They stay in the file as they are
+  (`share/kept.rs`) until a project that may change them says its own.
 - **It holds the values of `env`**, so its mode is 0600. They are nowhere else: not in an answer, a message, the journal or
   the log. What differs is said by the variable's name.
 - **Who uses one**: a project from its first ask, until it says at a start that its doze.hcl has the name no more
@@ -59,6 +61,8 @@ By name and settings, as one table (`share/judge.rs`):
 | the name | others | no | it is made again with these, at the same port, its volumes kept |
 | the name | others | yes | refused (`differs`): which projects, which settings, and both ways out. Nothing is stopped |
 | the name | others | yes, and a person agreed (`change`) | it is made again for all. The others run on; their next start is refused until their files match |
+| the name | cannot be read | no, or a person agreed | it is made again with this project's, at the same port, its volumes kept |
+| the name | cannot be read | yes, or none said | refused, with a sentence: it is not available |
 | the name | none said | | as it is now, for a project that uses it; else refused (`not_a_user`) |
 
 `check` asks what would be said, and writes nothing. It is the same function, so the two answers cannot differ. With no
@@ -133,6 +137,14 @@ What this does not cover:
 - A project whose stream breaks while the gate is shut is not waited for until it is back.
 - A connection that is let through at the very moment when a person deletes the container and makes it again by hand: it may
   reach the new one before its data was looked at.
+
+## One that is not available
+
+Its port is another program's, or its settings on the record cannot be read (`share/absent.rs`). It is in the status and in
+the stream of instances all the same: `state` is `failed`, `last_error` has the sentence, and its image, `used_by`, `data`,
+`disabled` and the address that projects were told are there. `up`, `wake` and `restart` of it try again at once, and answer
+with that sentence if it still cannot be; `off` is kept for when it can; `remove` works as on any other, also on what the
+containers engine still has of it. One that waiting may help is tried every 2 seconds, and is an ordinary one from then on.
 
 ## Acts on one
 

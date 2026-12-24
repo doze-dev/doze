@@ -1,6 +1,7 @@
 //! What the daemon of the shared containers knows of them besides its engine: the record, which run here, and which
 //! projects are connected.
 
+use super::absent::Absent;
 use super::store::{Store, Users};
 use crate::gate::Gates;
 use doze_control::ShareProject;
@@ -68,6 +69,8 @@ pub(super) struct Inner<F: Fs> {
     /// When projects could first connect.
     pub(super) began: OnceLock<Instant>,
     engine: OnceLock<(Engine, Gates)>,
+    /// Those of the record that are not here.
+    pub(super) absent: watch::Sender<BTreeMap<String, Absent>>,
 }
 
 /// All of them. Copies are the same ones.
@@ -122,6 +125,7 @@ impl<F: Fs> Shares<F> {
             moves: watch::Sender::default(),
             began: OnceLock::new(),
             engine: OnceLock::new(),
+            absent: watch::Sender::default(),
         }))
     }
 

@@ -2,6 +2,7 @@
 //! declares (docs/port/containers/shared.md). What is in a container is the projects' business; nothing here knows any image.
 //!
 //! - `store.rs`: which are shared, made with what, and used by whom, in `shares.json`, the one record.
+//! - `kept.rs`: the settings of one as they are there, readable or not.
 //! - `project.rs`: which project asks, and which are gone.
 //! - `judge.rs`: what an ask gets, as a table. What one is made with, and what two of those differ in, is doze-config's.
 //! - `listed.rs`: each change of the record; where a container listens.
@@ -9,6 +10,7 @@
 //! - `fresh.rs`: which data one has, and nobody let in to new data too early.
 //! - `maker.rs`, `planner.rs`: how one is run.
 //! - `host.rs`: one added to this daemon while it runs, changed, and brought back at its start.
+//! - `absent.rs`: one of the record that cannot be here: seen all the same, and tried again.
 //! - `answer.rs`: the control socket's `share.` ops.
 //! - `on_disk.rs`: what an ask would get, while nobody runs them.
 //! - `gone.rs`: one deleted, and one emptied.
@@ -16,6 +18,7 @@
 //! - `unused.rs`: it ends by itself, when nobody used them for a while.
 //! - `words.rs`: every sentence about them.
 
+mod absent;
 mod answer;
 #[cfg(test)]
 mod fake;
@@ -23,6 +26,7 @@ mod fresh;
 mod gone;
 mod host;
 mod judge;
+mod kept;
 mod leave;
 mod listed;
 mod maker;
@@ -34,6 +38,7 @@ mod store;
 mod unused;
 mod words;
 
+pub(crate) use absent::on_absent;
 pub(crate) use answer::{answer, connected};
 pub(crate) use gone::{remove, reset};
 pub(crate) use host::{Host, bring_all};

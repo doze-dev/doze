@@ -1,18 +1,18 @@
 //! What the record says of a container, changed in one place each: a project's ask, its port, off, and gone.
 
-use super::judge::{NotAUser, Verdict, Wanted, judge, undo};
+use super::judge::{Not, Verdict, Wanted, judge, undo};
+use super::kept::Kept;
 use super::shares::Shares;
 use super::store::{Shared, Users};
 use super::{project, words};
 use doze_bind::Addressing;
-use doze_config::SharedSettings;
 use doze_control::ShareProject;
 use doze_fs::fs::Fs;
 
 /// What the record says of one container.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Listed {
-    pub settings: SharedSettings,
+pub(super) struct Listed {
+    pub settings: Kept,
     pub off: bool,
     /// Who uses it, less those whose folder is gone.
     pub projects: Vec<ShareProject>,
@@ -22,8 +22,8 @@ impl<F: Fs> Shares<F> {
     /// What `w` gets, on the record from now on.
     ///
     /// # Errors
-    /// The record's; [`NotAUser`] inside.
-    pub(super) async fn enter(&self, w: &Wanted) -> Result<Result<Verdict, NotAUser>, String> {
+    /// The record's; [`Not`] inside.
+    pub(super) async fn enter(&self, w: &Wanted) -> Result<Result<Verdict, Not>, String> {
         let w = w.clone();
         let entered = self
             .blocking(move |me| {
@@ -39,7 +39,7 @@ impl<F: Fs> Shares<F> {
     ///
     /// # Errors
     /// The record's.
-    pub(super) async fn would(&self, w: &Wanted) -> Result<Result<Verdict, NotAUser>, String> {
+    pub(super) async fn would(&self, w: &Wanted) -> Result<Result<Verdict, Not>, String> {
         let w = w.clone();
         self.blocking(move |me| {
             let mut users = (*me.0.store.users()?).clone();
@@ -60,7 +60,8 @@ impl<F: Fs> Shares<F> {
         let name = name.to_owned();
         self.blocking(move |me| {
             let users = me.0.store.users()?;
-            let own = users.get(&name).map_or(0, |s| s.settings.port());
+            let settings = users.get(&name).map(|s| s.settings.read());
+            let own = settings.and_then(Result::ok).map_or(0, |s| s.port());
             let place = place(&users, &name, own, addressing)?;
             Ok(place.told.into_iter().find(|p| !nobody_has(*p)))
         })
@@ -95,7 +96,7 @@ impl<F: Fs> Shares<F> {
     ///
     /// # Errors
     /// The record cannot be read.
-    pub(crate) async fn listed(&self, name: &str) -> Result<Option<Listed>, String> {
+    pub(super) async fn listed(&self, name: &str) -> Result<Option<Listed>, String> {
         let name = name.to_owned();
         self.blocking(move |me| {
             let users = me.0.store.users()?;

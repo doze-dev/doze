@@ -56,6 +56,13 @@ pub(super) fn unknown(name: &str) -> String {
 /// The lock of the daemon that runs them could not be looked at.
 pub(super) const NO_LOCK: &str = "it cannot be told whether a daemon runs the shared containers";
 
+/// Its settings on the record are none that this doze can use.
+pub(super) fn unread(why: &str) -> String {
+    format!(
+        "its settings on the record cannot be read: {why}. A project that is the only one to use it writes its own there when it starts; for several, `doze up --change-shared` does"
+    )
+}
+
 pub(super) fn not_here(name: &str, why: &str) -> String {
     format!("the shared container {name} is not available: {why}")
 }
