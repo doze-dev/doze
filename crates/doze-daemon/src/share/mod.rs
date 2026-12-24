@@ -1,6 +1,6 @@
 //! One container for several projects that name the same image: each has a part of it that is its own
 //! (docs/port/containers/stack-block.md, "One project's part"). Only one daemon has any of this, doze's own for the shared
-//! containers, which no project and no file declares; but for the last four, which are every project's daemon's.
+//! containers, which no project and no file declares; but for the last seven, which are every project's daemon's.
 //!
 //! - `store.rs`: which containers are shared and who has a part, in `shares.json`, the one record.
 //! - `key.rs`: which of them an image is.
@@ -19,14 +19,16 @@
 //! - `hidden.rs`: that daemon found, or started, by another stack's.
 //! - `using.rs`: what another stack's daemon asks of it, and when.
 //! - `again.rs`: that daemon started again by the others after it crashed.
-//! - `fresh.rs`: another stack's part of a container reset, and what uses it stopped and woken.
+//! - `renewed.rs`: what that stack does when the data in one is new.
+//! - `moved.rs`: what it does when one is not where it was.
+//! - `users.rs`: what of that stack uses one, stopped.
+//! - `told.rs`: which of them a stack uses, told to that daemon.
 
 mod again;
 mod answer;
 mod ask;
 #[cfg(test)]
 mod fake;
-mod fresh;
 mod hidden;
 mod host;
 pub mod inside;
@@ -37,20 +39,24 @@ mod moved;
 mod parts;
 mod planner;
 mod recipe;
+mod renewed;
 mod state;
 mod store;
+mod told;
+mod users;
 mod using;
 mod whole;
 mod words;
 
 pub(crate) use again::watch;
 pub(crate) use answer::answer;
-pub(crate) use fresh::reset;
+pub(crate) use hidden::Hidden;
 pub(crate) use host::{Host, bring_all};
 pub(crate) use leave::{LEAVING, stop};
 pub use parts::{Limits, Parts, Sharing};
 pub use planner::SharedPlanner;
-pub(crate) use using::{Joins, Uses};
+pub(crate) use told::Told;
+pub(crate) use using::{Joins, Uses, asks, differs};
 pub(crate) use whole::reset_all;
 
 use doze_config::Config;

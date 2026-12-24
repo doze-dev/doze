@@ -1,5 +1,4 @@
-//! Where each container block of a stack keeps its data: in a container of the stack's own, or in its part of one that
-//! projects share. When doze.hcl says another place than the last time the stack ran, the data does not move: the block
+//! Where each container block of a stack keeps its data: in a container of the stack's own, or in one that projects share. When doze.hcl says another place than the last time the stack ran, the data does not move: the block
 //! starts with what is in the new place, which is nothing the first time, and what is in the old one stays there.
 //!
 //! That is a person's to decide, so it is written down which places a stack ran with, and a daemon does not start with
@@ -15,7 +14,7 @@ use std::io;
 pub enum Place {
     /// A container of the stack's own.
     Own,
-    /// The stack's part of the shared container of this image.
+    /// The shared container of this name.
     Shared(String),
 }
 
@@ -23,14 +22,14 @@ impl Place {
     fn word(&self) -> &str {
         match self {
             Place::Own => "own",
-            Place::Shared(image) => image,
+            Place::Shared(name) => name,
         }
     }
 
     fn read(word: &str) -> Place {
         match word {
             "own" => Place::Own,
-            image => Place::Shared(image.to_owned()),
+            name => Place::Shared(name.to_owned()),
         }
     }
 }
@@ -46,19 +45,19 @@ pub struct Move {
 }
 
 impl Move {
-    /// What it means, for `stack`.
+    /// What it means.
     #[must_use]
-    pub fn said(&self, stack: &str) -> String {
+    pub fn said(&self) -> String {
         let to = match &self.to {
             Place::Own => "a container of this project's own".to_owned(),
-            Place::Shared(image) => format!("the shared {image}"),
+            Place::Shared(name) => format!("the shared container {name}"),
         };
         let kept = match &self.from {
             Place::Own => "in the container of its own".to_owned(),
-            Place::Shared(image) => format!("in {stack}'s part of the shared {image}"),
+            Place::Shared(name) => format!("in the shared container {name}"),
         };
         format!(
-            "{} moves to {to}: it starts empty there, or with what it left there before. What it holds now is kept, {kept}",
+            "{} moves to {to}, and finds there what that has: nothing the first time. What it holds now is kept, {kept}",
             self.block
         )
     }
@@ -72,8 +71,8 @@ pub fn moves(run: &RunDir, cfg: &Config) -> Vec<Move> {
 
 /// Why a daemon does not start with `moves`; `None` when there are none.
 #[must_use]
-pub fn refusal(moves: &[Move], stack: &str) -> Option<String> {
-    let said: Vec<String> = moves.iter().map(|m| m.said(stack)).collect();
+pub fn refusal(moves: &[Move]) -> Option<String> {
+    let said: Vec<String> = moves.iter().map(Move::said).collect();
     (!said.is_empty()).then(|| said.join(". "))
 }
 
@@ -99,7 +98,7 @@ fn now(cfg: &Config) -> Places {
     blocks
         .filter_map(|i| {
             let place = match i.shared() {
-                Some(image) => Place::Shared(image.to_string()),
+                Some(shared) => Place::Shared(shared.name.clone()),
                 None if i.kind() == Kind::Container => Place::Own,
                 None => return None,
             };

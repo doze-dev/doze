@@ -43,7 +43,7 @@ pub(super) fn stack(
     };
     let wiring = doze_config::stack::Wiring {
         planner: &planner,
-        outside: &|i| joins.part(i),
+        outside: &|i| joins.share(i),
         extra_env: extra_env(cfg),
         fetch: catalog.service_downloads(),
     };

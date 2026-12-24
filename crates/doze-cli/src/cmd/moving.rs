@@ -1,5 +1,5 @@
 //! The question before a stack's data is left behind in another place: `shared` turned on or off for a container, or
-//! another version of a shared one ([`doze_daemon::places`]). `doze up` asks it before it stops anything. Every other
+//! another name for a shared one ([`doze_daemon::places`]). `doze up` asks it before it stops anything. Every other
 //! command that would start the stack's daemon on such a doze.hcl refuses, and names `doze up`.
 
 use crate::cmd::report::Report;
@@ -26,7 +26,7 @@ pub(crate) fn ask(
     if moves.is_empty() {
         return Ok(None);
     }
-    let said: Vec<String> = moves.iter().map(|m| m.said(&cfg.stack())).collect();
+    let said: Vec<String> = moves.iter().map(Move::said).collect();
     for line in &said {
         let _ = writeln!(ctx.err, "{line}.");
     }
@@ -70,7 +70,7 @@ fn needs_yes(moves: &[Move]) -> Diagnostic {
 /// Refuses for any command but `doze up`.
 pub(crate) fn refuse(stack: &Stack, cfg: &Config) -> Result<(), Diagnostic> {
     let moves = places::moves(&stack.run_dir(), cfg);
-    match places::refusal(&moves, &cfg.stack()) {
+    match places::refusal(&moves) {
         Some(why) => Err(Diagnostic::new(ids::NEEDS_YES, why)
             .note(KEPT)
             .fix("doze up, which asks")),
@@ -82,6 +82,6 @@ pub(crate) fn refuse(stack: &Stack, cfg: &Config) -> Result<(), Diagnostic> {
 pub(crate) fn steps(plan: &mut Plan, stack: &Stack, cfg: &Config) {
     for m in places::moves(&stack.run_dir(), cfg).iter().rev() {
         let what = "ask before its data is left behind";
-        plan.step_first(&m.block, Op::Do, what, m.said(&cfg.stack()));
+        plan.step_first(&m.block, Op::Do, what, m.said());
     }
 }

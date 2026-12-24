@@ -87,8 +87,8 @@ pub struct Assembled {
     pub tls: Option<crate::tls::WireTls>,
     /// The stack's containers, made ready at `up` ([`crate::container::prepare_all`]).
     pub containers: crate::container::Containers,
-    /// This stack's own parts of shared containers.
-    pub(crate) uses: crate::share::Uses,
+    /// The shared containers this stack uses, and the daemon that runs them.
+    pub(crate) uses: (crate::share::Hidden, crate::share::Uses),
     bound: BTreeMap<String, doze_bind::Bound>,
 }
 
@@ -142,7 +142,7 @@ pub async fn assemble(
         }
         let stack = stack(&cfg, &catalog, &grants, &joins);
         let unbound = (bound, unreachable);
-        let uses = joins.parts();
+        let uses = (joins.hidden().clone(), joins.uses());
         Ok::<_, String>((
             cfg, labels, stack, supervised, fronted, zone, tls, unbound, uses,
         ))
@@ -312,7 +312,7 @@ async fn run(config: &Path, build: &doze_control::Build) -> Result<(), String> {
     // default SIGTERM that ends the process mid-way (embed.rs on macOS: stopped by the signal, not after it).
     let mut stop = doze_os::signal::install().map_err(|e| format!("catching stop signals: {e}"))?;
     // Before the catalog starts a single module: a second daemon for this stack says so and nothing else runs.
-    let (run, _alone) = no_daemon_yet(config, &build.version)?;
+    let (run, _alone, told) = no_daemon_yet(config, &build.version)?;
     #[cfg(debug_assertions)]
     slow_start::slow_start_for_tests().await;
     let catalog = Arc::new(catalog(config)?);
@@ -329,7 +329,7 @@ async fn run(config: &Path, build: &doze_control::Build) -> Result<(), String> {
         zone,
         tls,
         containers,
-        uses,
+        uses: (hidden, uses),
         ..
     } = assembled;
     let settling = running::start_containers(&engine, &containers);
@@ -359,7 +359,7 @@ async fn run(config: &Path, build: &doze_control::Build) -> Result<(), String> {
     daemon.answer_front_of(&front, tls, cfg.stack());
     crate::share::bring_all(&daemon).await;
     let (meters, owned) = running::watch(&daemon);
-    let shared = crate::share::watch(&daemon);
+    let shared = crate::share::watch(&daemon, hidden, told);
     let serving = daemon
         .serve()
         .map_err(|e| format!("serving {}: {e}", run.socket().display()))?;
@@ -475,7 +475,10 @@ fn name_holder(held: &std::fs::File) -> std::io::Result<()> {
 
 /// The stack's run folder, made, when no daemon serves it yet: the data folder comes from doze.hcl read without its
 /// modules (the shape pass), so nothing starts before this answers.
-pub fn no_daemon_yet(config: &Path, version: &str) -> Result<(RunDir, std::fs::File), String> {
+pub(crate) fn no_daemon_yet(
+    config: &Path,
+    version: &str,
+) -> Result<(RunDir, std::fs::File, crate::share::Told), String> {
     let path = config.to_string_lossy();
     let shape = with_options(version, &doze_config::NoModules, BTreeMap::new(), |o| {
         load::read(&path, o, true)
@@ -491,11 +494,13 @@ pub fn no_daemon_yet(config: &Path, version: &str) -> Result<(RunDir, std::fs::F
     name_holder(&held).map_err(|e| format!("writing the daemon lock: {e}"))?;
     // Whoever starts it: data is not left behind in another place unless a person said yes to it.
     let moves = crate::places::moves(&run, &shape);
-    if let Some(why) = crate::places::refusal(&moves, &shape.stack()) {
+    if let Some(why) = crate::places::refusal(&moves) {
         return Err(format!("{why}. Run doze up, which asks"));
     }
     crate::places::accept(&run, &shape)
         .map_err(|e| format!("writing down where the stack's data is: {e}"))?;
+    let told = crate::share::Told::of(&run, &shape)
+        .map_err(|e| format!("writing down which shared containers the stack uses: {e}"))?;
     // This daemon's alone now: what it starts with is recorded for `doze sync` (a failure only loses that).
     if let Err(e) = ctl::write_record(&run, &shape) {
         crate::say::say(format_args!(

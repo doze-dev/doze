@@ -16,9 +16,13 @@
 
 use super::hidden::{Hidden, Left};
 use super::moved::Waiting;
+use super::told::Told;
 use crate::Daemon;
 use doze_engine::stack::BoxFuture;
+use std::sync::Arc;
 use std::time::Duration;
+use tokio::sync::Notify;
+use tokio::task::JoinSet;
 use tokio::time::Instant;
 
 const FIRST: Duration = Duration::from_secs(1);
@@ -100,31 +104,50 @@ async fn keep(it: &impl Watched) {
     }
 }
 
-/// Has the daemon of the shared containers `d` uses started again when it crashes, until this is dropped; `None` for a
-/// stack that uses none.
-pub(crate) fn watch(d: &Daemon) -> Option<Watch> {
-    let it = Theirs {
-        hidden: d.inner.uses.values().next()?.hidden.clone(),
-        stack: d.clone(),
-        waiting: Waiting::default(),
-    };
-    Some(Watch(tokio::spawn(async move { keep(&it).await })))
-}
-
-/// The task of [`watch`].
-pub(crate) struct Watch(tokio::task::JoinHandle<()>);
-
-impl Drop for Watch {
-    fn drop(&mut self) {
-        self.0.abort();
+/// Has the daemon `hidden`, of the shared containers `d` uses, started again when it crashes, and does what it says is new,
+/// until this is dropped. A project that uses none only says goodbye, if it has to.
+pub(crate) fn watch(d: &Daemon, hidden: Hidden, told: Told) -> JoinSet<()> {
+    let mut tasks = JoinSet::new();
+    if d.inner.uses.is_empty() {
+        if told.owed() {
+            tasks.spawn(async move { told.goodbye(&hidden).await });
+        }
+        return tasks;
     }
+    let waiting = Arc::new(Waiting::default());
+    for share in d.inner.uses.values() {
+        let (d, share, waiting) = (d.clone(), share.clone(), waiting.clone());
+        tasks.spawn(super::renewed::keep_up(d, share, waiting));
+    }
+    let back = Arc::new(Notify::new());
+    tasks.spawn({
+        let (d, waiting, back) = (d.clone(), waiting.clone(), back.clone());
+        async move {
+            loop {
+                back.notified().await;
+                waiting.settle(&d).await;
+            }
+        }
+    });
+    let it = Theirs {
+        hidden,
+        stack: d.clone(),
+        waiting,
+        told,
+        back,
+    };
+    tasks.spawn(async move { keep(&it).await });
+    tasks
 }
 
-/// The daemon that has the parts of `stack`.
+/// The daemon that runs the shared containers of `stack`.
 struct Theirs {
     hidden: Hidden,
     stack: Daemon,
-    waiting: Waiting,
+    waiting: Arc<Waiting>,
+    told: Told,
+    /// Another one is there: where the containers are is asked again, beside what else it has to say.
+    back: Arc<Notify>,
 }
 
 /// What `back` answers, with the apps told `why` when that takes longer than they may wait.
@@ -142,7 +165,13 @@ impl Watched for Theirs {
     fn until_gone(&self) -> BoxFuture<'_, Option<Duration>> {
         Box::pin(async {
             let from = Instant::now();
-            self.hidden.stay().await.ok()?;
+            let uses = &self.stack.inner.uses;
+            let project = uses.values().next()?.project();
+            let stream = self.hidden.follow(project, |said| {
+                super::renewed::hear(uses.values(), said);
+            });
+            let (stream, _) = tokio::join!(stream, self.told.tell(&self.hidden));
+            stream.ok()?;
             Some(from.elapsed())
         })
     }
@@ -176,7 +205,7 @@ impl Watched for Theirs {
     }
 
     fn back(&self) -> BoxFuture<'_, ()> {
-        Box::pin(self.waiting.settle(&self.stack))
+        Box::pin(async { self.back.notify_one() })
     }
 
     fn absent<'a>(&'a self, why: &'a str) -> BoxFuture<'a, ()> {

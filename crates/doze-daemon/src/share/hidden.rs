@@ -5,7 +5,10 @@
 use crate::ctl::{self, RunDir, StackLock, Start};
 use crate::{LockHolder, lock_holder};
 use doze_control::skew::replaces;
-use doze_control::{Build, Client, Connection, Error, Request, fault};
+use doze_control::{
+    Build, Client, Connection, Error, Frame, InstanceView, Op, Request, ShareAnswer, ShareAsk,
+    ShareProject, Subscription, Topic, codec, fault,
+};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -94,6 +97,25 @@ impl Hidden {
         ))
     }
 
+    /// `share.join` with what `ask` says, asked of the next daemon when the one that was asked is ending or gone. Blocks.
+    pub(crate) fn join(&self, ask: &ShareAsk) -> Result<ShareAnswer, String> {
+        let mut again = Again::new(true);
+        loop {
+            match self.connect()?.share_ask(Op::ShareJoin, ask.clone()) {
+                Ok(answer) => return Ok(answer),
+                Err(e) => match again.after(&e) {
+                    Some(wait) => std::thread::sleep(wait),
+                    None => return Err(said(&e)),
+                },
+            }
+        }
+    }
+
+    /// Whether it has anything to say: it runs, or left a record.
+    pub(crate) fn has_a_say(&self) -> bool {
+        self.serves() || self.data.join(super::store::FILE).exists()
+    }
+
     /// A connection to it, when it is there. Blocks.
     pub(super) fn there(&self) -> Result<Connection, String> {
         if !ctl::running(&self.run) {
@@ -134,15 +156,45 @@ impl Hidden {
         }
     }
 
-    /// Connects, starting nothing, and returns when the connection ends. A read that is parked, and no thread.
-    pub(super) async fn stay(&self) -> std::io::Result<()> {
+    /// Follows its instances for `project`, starting nothing, until the connection ends: `hear` is given each that it says
+    /// something of. A read that is parked, and no thread.
+    pub(super) async fn follow(
+        &self,
+        project: &ShareProject,
+        mut hear: impl FnMut(&[InstanceView]) + Send,
+    ) -> std::io::Result<()> {
         let (mut from, mut to) = doze_os::local_async::connect(&self.run.socket()).await?;
-        let hello =
-            doze_control::codec::encode(&Request::hello("stack")).map_err(std::io::Error::other)?;
-        to.write_all(&hello).await?;
-        let mut said = [0u8; 512];
-        while from.read(&mut said).await? > 0 {}
-        Ok(())
+        let stream = Subscription {
+            topics: vec![Topic::Instances],
+            project: Some(project.clone()),
+            ..Subscription::default()
+        };
+        let stream = Request {
+            id: 1,
+            ..Request::subscribe(&stream)
+        };
+        for asked in [Request::hello("stack"), stream] {
+            let line = codec::encode(&asked).map_err(std::io::Error::other)?;
+            to.write_all(&line).await?;
+        }
+        let mut frames = codec::Decoder::new();
+        let mut read = vec![0u8; 8192];
+        loop {
+            let n = from.read(&mut read).await?;
+            if n == 0 {
+                return Ok(());
+            }
+            frames.push(read.get(..n).unwrap_or_default());
+            loop {
+                match frames.next_frame::<Frame>() {
+                    Ok(Some(frame)) => hear(&frame.instances),
+                    Ok(None) => break,
+                    // A frame of a newer doze that this one cannot read; the next may be one it can.
+                    Err(codec::CodecError::Json(_)) => {}
+                    Err(e) => return Err(std::io::Error::other(e)),
+                }
+            }
+        }
     }
 
     /// It takes questions.
