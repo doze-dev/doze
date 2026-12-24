@@ -14,6 +14,7 @@ stdout:
 |   → leave folder /work/shop/seed  a folder of this machine
 |   → leave volume shop-db-extra    not made by doze
 |   → run migrate again             it ran against the old data of db; when it is next needed
+|   → leave seed as it is           it reached the old data of db through an app; `doze task seed` runs it
 |   → leave api running             it is awake, and needs what runs again; `doze restart api` runs that
 |   dry run: nothing was changed · doze reset -y db applies this
 json exit 0
@@ -56,6 +57,11 @@ json:
 |             "detail": "it ran against the old data of db; when it is next needed",
 |             "op": "→",
 |             "subject": "run migrate again"
+|           },
+|           {
+|             "detail": "it reached the old data of db through an app; `doze task seed` runs it",
+|             "op": "→",
+|             "subject": "leave seed as it is"
 |           },
 |           {
 |             "detail": "it is awake, and needs what runs again; `doze restart api` runs that",
@@ -118,7 +124,7 @@ stderr:
 | error[DZ0705]: reset deletes data and will not guess
 |   db: deletes container shop-db, volume shop-db-data, volume shop-db-old (doze.hcl no longer names it)
 |   db: leaves folder /work/shop/seed (a folder of this machine), volume shop-db-extra (not made by doze)
-|   db: the next wake starts it empty, and migrate runs again when it is next needed; api is awake already: `doze restart api` runs it now
+|   db: the next wake starts it empty, and migrate runs again when it is next needed; api is awake already: `doze restart api` runs it now; seed reached its old data through an app, so it does not run again by itself: `doze task seed` runs it
 |   fix: doze reset -y db · --dry-run shows what goes
 json exit 9
 json:
@@ -134,7 +140,7 @@ json:
 |     "notes": [
 |       "db: deletes container shop-db, volume shop-db-data, volume shop-db-old (doze.hcl no longer names it)",
 |       "db: leaves folder /work/shop/seed (a folder of this machine), volume shop-db-extra (not made by doze)",
-|       "db: the next wake starts it empty, and migrate runs again when it is next needed; api is awake already: `doze restart api` runs it now"
+|       "db: the next wake starts it empty, and migrate runs again when it is next needed; api is awake already: `doze restart api` runs it now; seed reached its old data through an app, so it does not run again by itself: `doze task seed` runs it"
 |     ],
 |     "fix": "doze reset -y db · --dry-run shows what goes"
 |   }
@@ -147,7 +153,7 @@ stderr:
 |   cache loses its data; it starts fresh on its next wake
 |   db: deletes container shop-db, volume shop-db-data, volume shop-db-old (doze.hcl no longer names it)
 |   db: leaves folder /work/shop/seed (a folder of this machine), volume shop-db-extra (not made by doze)
-|   db: the next wake starts it empty, and migrate runs again when it is next needed; api is awake already: `doze restart api` runs it now
+|   db: the next wake starts it empty, and migrate runs again when it is next needed; api is awake already: `doze restart api` runs it now; seed reached its old data through an app, so it does not run again by itself: `doze task seed` runs it
 |   fix: doze reset -y db cache · --dry-run shows what goes
 json exit 9
 json:
@@ -164,7 +170,7 @@ json:
 |       "cache loses its data; it starts fresh on its next wake",
 |       "db: deletes container shop-db, volume shop-db-data, volume shop-db-old (doze.hcl no longer names it)",
 |       "db: leaves folder /work/shop/seed (a folder of this machine), volume shop-db-extra (not made by doze)",
-|       "db: the next wake starts it empty, and migrate runs again when it is next needed; api is awake already: `doze restart api` runs it now"
+|       "db: the next wake starts it empty, and migrate runs again when it is next needed; api is awake already: `doze restart api` runs it now; seed reached its old data through an app, so it does not run again by itself: `doze task seed` runs it"
 |     ],
 |     "fix": "doze reset -y db cache · --dry-run shows what goes"
 |   }
@@ -173,7 +179,7 @@ json:
 $ doze reset -y db cache
 exit 0
 stdout:
-| ✓ db reset — deleted container shop-db, volume shop-db-data, volume shop-db-old (doze.hcl no longer names it); left folder /work/shop/seed (a folder of this machine), volume shop-db-extra (not made by doze); the next wake starts it empty, and migrate runs again when it is next needed; api is awake already: `doze restart api` runs it now
+| ✓ db reset — deleted container shop-db, volume shop-db-data, volume shop-db-old (doze.hcl no longer names it); left folder /work/shop/seed (a folder of this machine), volume shop-db-extra (not made by doze); the next wake starts it empty, and migrate runs again when it is next needed; api is awake already: `doze restart api` runs it now; seed reached its old data through an app, so it does not run again by itself: `doze task seed` runs it
 | ✓ cache reset — its data is gone; the next wake provisions it fresh
 json exit 0
 json:
@@ -184,7 +190,7 @@ json:
 |   "data": {
 |     "results": [
 |       {
-|         "detail": "reset — deleted container shop-db, volume shop-db-data, volume shop-db-old (doze.hcl no longer names it); left folder /work/shop/seed (a folder of this machine), volume shop-db-extra (not made by doze); the next wake starts it empty, and migrate runs again when it is next needed; api is awake already: `doze restart api` runs it now",
+|         "detail": "reset — deleted container shop-db, volume shop-db-data, volume shop-db-old (doze.hcl no longer names it); left folder /work/shop/seed (a folder of this machine), volume shop-db-extra (not made by doze); the next wake starts it empty, and migrate runs again when it is next needed; api is awake already: `doze restart api` runs it now; seed reached its old data through an app, so it does not run again by itself: `doze task seed` runs it",
 |         "name": "db",
 |         "state": "reset"
 |       },
