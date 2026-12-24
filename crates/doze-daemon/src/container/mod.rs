@@ -153,10 +153,11 @@ impl ContainerPlanner {
         })
     }
 
-    /// Makes the container ready (blocking: on a thread of its own). Once it is, later calls answer at once.
+    /// Makes the container ready (blocking: on a thread of its own). Once it is, later calls answer at once, until the engine
+    /// says that somebody deleted it.
     pub fn prepare(&self) -> Result<engine::Prepared, String> {
         let mut held = crate::lock(&self.ready);
-        if let Some(p) = held.as_ref() {
+        if let Some(p) = held.as_ref().filter(|_| self.said().seen != Seen::Gone) {
             return Ok(p.clone());
         }
         if let Some(why) = self.uninstalled() {
