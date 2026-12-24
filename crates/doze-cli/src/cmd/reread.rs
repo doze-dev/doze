@@ -8,7 +8,7 @@
 //! Not done: changing only what differs in the running daemon (an instance added, taken out or replaced while the
 //! rest keep running). A restart stops every service of the stack for a moment; their data stays.
 
-use crate::cmd::{down, up};
+use crate::cmd::{down, shares, up};
 use crate::config::whole;
 use crate::ctx::Ctx;
 use crate::diag::{Diagnostic, ids};
@@ -23,6 +23,9 @@ pub(crate) fn urls(stack: &Stack, cfg: &doze_config::Config, conn: &Connection) 
     conn.call(Request::op(Op::Reread)).is_ok()
         && crate::cmd::sync::Drift::of(stack, cfg).urls().is_none()
 }
+
+/// How a refusal leaves the stack.
+const UNTOUCHED: &str = "the running stack goes on as it is: nothing was stopped";
 
 /// The daemon after a restart, and what the old one held.
 pub(crate) struct Restarted {
@@ -39,24 +42,7 @@ pub(crate) struct Restarted {
 pub(crate) fn judge(ctx: &Ctx<'_>, stack: &Stack) -> Result<(), Diagnostic> {
     whole::starts(ctx, &stack.loader, &stack.project)
         .map(|_| ())
-        .map_err(|d| d.note("the running stack goes on as it is: nothing was stopped"))
-}
-
-/// Refuses a stack that cannot have the shared containers its doze.hcl asks for, before the running one is stopped.
-pub(crate) fn shared(ctx: &Ctx<'_>, stack: &Stack) -> Result<(), Diagnostic> {
-    // With no program to run, the start itself says so.
-    let Some(exe) = ctx.host.daemon_exe() else {
-        return Ok(());
-    };
-    let cfg = stack.loader.shape(&stack.project)?;
-    let refused = doze_daemon::shares::refusals(&cfg, &ctx.home, exe, crate::ctx::VERSION);
-    let Some(first) = refused.first() else {
-        return Ok(());
-    };
-    let all: Vec<String> = refused.iter().map(ToString::to_string).collect();
-    Err(Diagnostic::new(ids::DAEMON_REFUSED, all.join("; "))
-        .note("the running stack goes on as it is: nothing was stopped")
-        .fix(first.fix()))
+        .map_err(|d| d.note(UNTOUCHED))
 }
 
 /// Stops the stack's daemon and starts it again from doze.hcl as it is now, unless the new one would refuse it
@@ -71,7 +57,8 @@ pub(crate) fn restart(
     (why, then): (&str, &str),
 ) -> Result<Restarted, Diagnostic> {
     judge(ctx, stack)?;
-    shared(ctx, stack)?;
+    let cfg = stack.loader.shape(&stack.project)?;
+    shares::judge(ctx, &cfg, false, UNTOUCHED)?;
     let snap = stack::snapshot(&conn)?;
     let awake: Vec<String> = snap
         .instances

@@ -2,6 +2,7 @@
 
 pub mod blocks;
 pub mod console;
+pub mod differs;
 pub mod frame;
 pub mod instance;
 pub mod journal;

@@ -45,6 +45,9 @@ pub struct Lint {
     /// Also refuse what doze up refuses before it starts anything (doze update asks this of the new doze)
     #[arg(long, hide = true, conflicts_with = "modules")]
     pub to_start: bool,
+    /// With --to-start: as after `doze up --change-shared`; changes nothing itself
+    #[arg(long, requires = "to_start")]
+    pub change_shared: bool,
 }
 
 #[derive(Debug, Args)]

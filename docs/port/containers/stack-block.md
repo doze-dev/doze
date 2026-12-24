@@ -183,6 +183,10 @@ gives the container another name.
   `sleep`, volumes and so on, with what the stack's `defaults` add to a container. Every project that uses the name must have
   the same ones. One that does not is refused, and told which projects use it and which settings differ, by name:
   "POSTGRES_PASSWORD differs". No value is said. Two blocks of one file with one name must agree as well.
+- **To change a setting that others have too**, answer yes to `doze up`'s question, or give it `--change-shared` from a
+  script: the container is made again with this project's settings, for all of them, and each of the others is to write
+  them too. `-y` does not say it. Nothing is stopped, started or changed before. `doze lint --to-start` refuses in the same
+  words, and with `--change-shared` judges the file as if it was said. `--json` has who and what in `error.differs`.
 - **`url` is no setting**: it is how this project's clients reach the container, and in which database, so each project
   writes its own. The variables of an `env_file` are settings and where the file is, is not. Two spellings of one image
   (`docker.io/library/postgres:18`) are one, and the order of volumes says nothing.
