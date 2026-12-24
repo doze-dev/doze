@@ -9,10 +9,10 @@ mod group;
 mod page;
 
 pub use asks::{
-    PartAt, SharedAct, Turned, forget_dialog, left_alone, refused, reset_all_dialog,
+    FORGET, PartAt, SharedAct, Turned, forget_dialog, left_alone, refused, reset_all_dialog,
     reset_part_dialog, sleep_dialog, turned_dialog,
 };
-pub use group::{GROUP, group};
+pub use group::{GROUP, engine_name, group, lead};
 pub use page::{Act, Connect, SharedPage, UserRow, Why, page};
 
 use crate::view::StackView;

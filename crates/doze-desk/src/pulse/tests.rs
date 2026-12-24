@@ -84,8 +84,13 @@ fn which_empty_home() {
 #[test]
 fn the_calm_head_counts_services_and_says_the_last_wake() {
     let st = market();
-    let day = wakes::day(std::slice::from_ref(&st), t0(), Zone::UTC);
-    let h = head::head(&Attention::default(), &[st], day.last.as_ref(), t0());
+    let day = wakes::day(std::slice::from_ref(&st), Vec::new(), t0(), Zone::UTC);
+    let h = head::head(
+        &Attention::default(),
+        (&[st], (0, 0)),
+        day.last.as_ref(),
+        t0(),
+    );
     assert!(!h.needs);
     assert_eq!(h.title, "All quiet. 1 stack up, 1 of 2 services awake.");
     assert_eq!(
@@ -94,7 +99,7 @@ fn the_calm_head_counts_services_and_says_the_last_wake() {
     );
     let mut stopped = market();
     stopped.running = false;
-    let h = head::head(&Attention::default(), &[stopped], None, t0());
+    let h = head::head(&Attention::default(), (&[stopped], (0, 0)), None, t0());
     assert_eq!(
         (h.title.as_str(), h.line.as_str()),
         ("All quiet. 1 stack, none up.", "Nothing needs you.")
@@ -118,7 +123,7 @@ fn the_called_head_counts_open_items_and_names_them() {
         ],
         ..Attention::default()
     };
-    let h = head::head(&a, &[], None, t0());
+    let h = head::head(&a, (&[], (0, 0)), None, t0());
     assert!(h.needs);
     assert_eq!(h.title, "2 things need you. The rest is fine.");
     assert_eq!(
@@ -130,7 +135,7 @@ fn the_called_head_counts_open_items_and_names_them() {
 #[test]
 fn wakes_today_skip_tasks_and_say_since_when_the_kept_events_stop() {
     let st = market();
-    let d = wakes::day(std::slice::from_ref(&st), t0(), Zone::UTC);
+    let d = wakes::day(std::slice::from_ref(&st), Vec::new(), t0(), Zone::UTC);
     assert_eq!((d.count, d.whole), (2, true), "a task's run is not a wake");
     assert_eq!(d.median, Some(Duration::from_millis(38)));
     assert_eq!(d.bars.len(), 15, "00:00 to the 14:00 hour");
@@ -148,20 +153,20 @@ fn wakes_today_skip_tasks_and_say_since_when_the_kept_events_stop() {
         ev(at(2), "ready", "catalog", "", 38),
     ]);
     busy.events = Arc::new(evs.into());
-    let d = wakes::day(&[busy], t0(), Zone::UTC);
+    let d = wakes::day(&[busy], Vec::new(), t0(), Zone::UTC);
     assert!(!d.whole);
     let w = tiles::woken(&d, Zone::UTC, true);
     assert_eq!(w.title, "Woken since 12:20");
     assert_eq!(w.sub, "time · in 38 ms");
     // No stack up: its journal is not read, so "nothing woke" is not said.
-    let none = wakes::day(&[], t0(), Zone::UTC);
+    let none = wakes::day(&[], Vec::new(), t0(), Zone::UTC);
     assert_eq!(tiles::woken(&none, Zone::UTC, false).sub, "no stack is up");
     assert_eq!(tiles::woken(&none, Zone::UTC, true).sub, "nothing woke");
 }
 
 #[test]
 fn recent_says_what_why_and_the_wake_time_newest_first() {
-    let r = wakes::recent(&[market()], t0(), Zone::UTC, 7);
+    let r = wakes::recent(&[market()], Vec::new(), (t0(), Zone::UTC), 7);
     let lines: Vec<(&str, &str)> = r
         .iter()
         .map(|r| (r.what.as_str(), r.why.as_str()))
@@ -260,7 +265,12 @@ fn the_bars_dots_follow_needs_you() {
         section: "names",
         ..Check::default()
     }];
-    let calm = bar(&[market()], &line, (&checks, &[]), &Attention::default());
+    let calm = bar(
+        (&[market()], 0),
+        &line,
+        (&checks, &[]),
+        &Attention::default(),
+    );
     let tones: Vec<(&str, Tone)> = calm.segs.iter().map(|s| (s.label, s.tone)).collect();
     assert_eq!(
         tones,
@@ -287,7 +297,7 @@ fn the_bars_dots_follow_needs_you() {
         ],
         ..Attention::default()
     };
-    let called = bar(&[market()], &line, (&checks, &[]), &a);
+    let called = bar((&[market()], 0), &line, (&checks, &[]), &a);
     assert_eq!(called.segs[0].tone, Tone::Bad);
     assert_eq!(called.segs[2].tone, Tone::Warn);
 }
@@ -311,7 +321,7 @@ fn the_names_part_names_what_needs_you_counts() {
     let items = machine_items(&parts, true, 0, 0);
     assert_eq!(items[0].title, "Doze needs to fix 3 things on this Mac");
     let line = StatusLine::default();
-    let names = bar(&[], &line, (&[], &parts), &Attention::default());
+    let names = bar((&[], 0), &line, (&[], &parts), &Attention::default());
     assert_eq!(names.segs[2].value, "network and https to fix");
 }
 
@@ -471,7 +481,7 @@ fn a_modules_condition_is_in_the_head() {
         }],
         ..Attention::default()
     };
-    let h = head::head(&a, &[], None, t0());
+    let h = head::head(&a, (&[], (0, 0)), None, t0());
     assert_eq!(h.title, "1 thing needs you. The rest is fine.");
     assert_eq!(h.line, "In market, db: replication is behind.");
 }
@@ -521,7 +531,7 @@ fn recent_says_a_modules_condition_coming_and_going() {
         ]
         .into(),
     );
-    let r = wakes::recent(&[st], t0(), Zone::UTC, 7);
+    let r = wakes::recent(&[st], Vec::new(), (t0(), Zone::UTC), 7);
     let said: Vec<(&str, &str, Tone)> = r
         .iter()
         .map(|r| (r.what.as_str(), r.why.as_str(), r.tone))
@@ -537,4 +547,95 @@ fn recent_says_a_modules_condition_coming_and_going() {
             ("db reported", "market · replication is behind", Tone::Bad),
         ]
     );
+}
+
+/// A stack of the shared-containers fixture, its journal too.
+fn sharing(script: &str) -> StackView {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join(format!("../doze-control/testdata/shared/{script}.ndjson"));
+    let s = doze_control::fixture::Script::load(&path).unwrap();
+    let mut st = stack(&s.status.stack, json!([]));
+    st.dir = s.status.dir.clone();
+    st.instances = Arc::new(s.status.instances.clone());
+    let kept: Vec<Event> = s
+        .steps
+        .iter()
+        .filter_map(|x| match x {
+            doze_control::fixture::Step::Frame(f) => f.event.clone(),
+            _ => None,
+        })
+        .collect();
+    st.events = Arc::new(kept.into());
+    st
+}
+
+/// The fixture's moment.
+fn fixture_now() -> SystemTime {
+    UNIX_EPOCH + Duration::from_secs(1_791_727_480)
+}
+
+#[test]
+fn a_shared_container_counts_once_whoever_uses_it() {
+    let owner = sharing("shared");
+    let stacks = [sharing("market"), sharing("shop")];
+    let once = Once::of(crate::shared::Seen {
+        owner: Some(&owner),
+        stacks: &stacks,
+        folder: &|d| d != "~/Code/blog",
+    });
+    assert_eq!(once.awake(), (1, 2));
+
+    let e = EngineState::default();
+    let mut a = tiles::asleep(&stacks, &e);
+    let own: usize = a.count.parse().unwrap_or(0);
+    once.count_asleep(&mut a, &stacks);
+    assert_eq!(a.count, (own + 1).to_string());
+    assert!(a.at.ends_with(" · shared valkey"), "{}", a.at);
+
+    let mut c = tiles::containers(&e, None, 0);
+    once.say_containers(&mut c);
+    assert_eq!(c.shared, "2 shared by market and shop");
+
+    let own = Own {
+        bytes: Some(200 << 20),
+        cpu: Some(0.5),
+    };
+    let mut r = tiles::running(&stacks, own, &e);
+    once.count_running(&mut r);
+    assert_eq!(r.note, "shared containers are counted once");
+    let last = r.parts.last().unwrap();
+    assert!(last.said.starts_with("shared "), "{}", last.said);
+}
+
+#[test]
+fn recent_says_a_shared_containers_wakes_sleeps_and_parts() {
+    let owner = sharing("shared");
+    let once = Once::new(Some(&owner), &[]);
+    let said: Vec<String> = once
+        .recent(fixture_now(), Zone::UTC)
+        .into_iter()
+        .map(|(_, r)| format!("{} | {}", r.what, r.why))
+        .collect();
+    assert_eq!(
+        said,
+        [
+            "market’s database made | in the shared postgres",
+            "shop’s database made | in the shared postgres",
+            "postgres slept | shared · nobody was connected",
+            "postgres woke | shared · in 250 ms · for shop",
+        ]
+    );
+}
+
+#[test]
+fn a_home_that_shares_nothing_says_nothing_of_it() {
+    let st = [market()];
+    let once = Once::new(None, &st);
+    let e = EngineState::default();
+    let (mut a, mut c) = (tiles::asleep(&st, &e), tiles::containers(&e, None, 0));
+    let before = (a.clone(), c.clone());
+    once.count_asleep(&mut a, &st);
+    once.say_containers(&mut c);
+    assert_eq!((a, c), before);
+    assert_eq!(once.awake(), (0, 0));
 }

@@ -64,6 +64,9 @@ impl SharedAct {
     }
 }
 
+/// The word the button that deletes one stack's data carries; its target is that stack's folder.
+pub const FORGET: &str = "forget";
+
 /// One stack's part of the shared container of `image`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PartAt {
@@ -236,7 +239,7 @@ pub fn forget_dialog(s: &Shared, u: &User) -> Dialog {
         &u.stack,
         facts,
         format!("doze containers reset {} --for {} --yes", s.image, u.stack),
-        Button::run(format!("Delete {}’s data", u.stack), "forget", &[&u.dir]),
+        Button::run(format!("Delete {}’s data", u.stack), FORGET, &[&u.dir]),
     )
 }
 

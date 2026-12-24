@@ -133,10 +133,25 @@ pub struct Row {
     pub doing: &'static str,
 }
 
+impl Row {
+    /// What its page in Containers is opened by, and its acts are asked of: a shared container's image, else its name.
+    #[must_use]
+    pub fn opens(&self) -> &str {
+        if self.shared.is_empty() {
+            &self.name
+        } else {
+            &self.shared
+        }
+    }
+}
+
 #[allow(clippy::trivially_copy_pass_by_ref)] // WHY: serde's skip_serializing_if passes a reference
 fn is_false(b: &bool) -> bool {
     !*b
 }
+
+/// What the group with the containers it shares says of itself, beside its title.
+const SOME_SHARED: &str = "shared ones serve other stacks too, so Sleep all leaves them; each sleeps when no stack is connected";
 
 /// The stack's overview at `now`.
 pub fn home(st: &StackView, now: SystemTime) -> Home {
@@ -171,6 +186,9 @@ pub fn home(st: &StackView, now: SystemTime) -> Home {
                 h.awake += usize::from(row.awake);
             }
             grp.rows.push(row);
+        }
+        if grp.rows.iter().any(|r| !r.shared.is_empty()) {
+            grp.what = SOME_SHARED;
         }
         grp.count = grp.rows.len();
         if grp.count > 0 {

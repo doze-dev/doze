@@ -299,8 +299,13 @@ fn columns(g: &mut GridView, f: &Flow<'_>, apps: &[&str], shared: &[&str], order
         }));
     }
     if !shared.is_empty() {
+        // "Shared" is what several stacks use, once this one has such containers.
+        let marked = shared.iter().any(|s| {
+            let v = f.by_name.get(s);
+            v.is_some_and(|(v, _)| !v.shared.is_empty())
+        });
         g.heads.push(GridHead {
-            text: "Shared",
+            text: if marked { "What they use" } else { "Shared" },
             span: shared.len(),
         });
         g.cols

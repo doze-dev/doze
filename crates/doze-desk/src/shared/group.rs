@@ -2,12 +2,13 @@
 
 use std::time::SystemTime;
 
+use doze_containers_view::container::GroupKind;
 use doze_containers_view::list::Status;
 use doze_display::{self as words, Look as Word};
 
 use super::Shared;
-use crate::containers::ListGroup;
 use crate::containers::order::{Sort, SortBy};
+use crate::containers::{EngineState, ListGroup, ListPage};
 use crate::overview::{Look, Row};
 
 /// The group's key and its title.
@@ -25,7 +26,12 @@ fn status(l: Word) -> Status {
     }
 }
 
-fn row(s: &Shared, now: SystemTime) -> Row {
+/// When the engine made it, in ms; `None` while it holds none yet.
+fn created(e: &EngineState, s: &Shared) -> Option<u64> {
+    held(e, &s.block).map(|c| c.created_ms)
+}
+
+fn row(s: &Shared, made: Option<u64>, now: SystemTime) -> Row {
     let v = s.words();
     let look = words::look(&v);
     let using: Vec<&str> = s.using().map(|u| u.stack.as_str()).collect();
@@ -50,10 +56,14 @@ fn row(s: &Shared, now: SystemTime) -> Row {
         trouble: words::troubled(&v),
         address: s.view.address.clone(),
         on: !s.view.disabled,
-        up: v
-            .started_at
-            .filter(|_| words::awake_now(&v))
-            .map(|t| words::ago(now.duration_since(t).unwrap_or_default()))
+        up: made
+            .map(|ms| {
+                let now = now
+                    .duration_since(SystemTime::UNIX_EPOCH)
+                    .unwrap_or_default();
+                let now = u64::try_from(now.as_millis()).unwrap_or(u64::MAX);
+                doze_containers_view::format::span(now.saturating_sub(ms))
+            })
             .unwrap_or_default(),
         shared: s.image.clone(),
         ..Row::default()
@@ -64,6 +74,7 @@ fn row(s: &Shared, now: SystemTime) -> Row {
 #[must_use]
 pub fn group(
     all: &[Shared],
+    e: &EngineState,
     (chosen, sort): (Option<Status>, Sort),
     now: SystemTime,
 ) -> Option<ListGroup> {
@@ -74,19 +85,64 @@ pub fn group(
     match sort.by {
         SortBy::Name => {}
         SortBy::Memory => shown.sort_by_key(|s| std::cmp::Reverse(s.view.ram)),
-        SortBy::Created => {
-            shown.sort_by_key(|s| std::cmp::Reverse(s.view.started_at.to_system_time()));
-        }
+        SortBy::Created => shown.sort_by_key(|s| std::cmp::Reverse(created(e, s))),
     }
     if sort.reversed {
         shown.reverse();
     }
-    let rows: Vec<Row> = shown.into_iter().map(|s| row(s, now)).collect();
+    let rows: Vec<Row> = shown
+        .into_iter()
+        .map(|s| row(s, created(e, s), now))
+        .collect();
     (!rows.is_empty()).then(|| ListGroup {
         key: GROUP.to_owned(),
         title: TITLE.to_owned(),
         sub: SUB.to_owned(),
         rows,
         project: None,
+    })
+}
+
+/// Puts the group first in `p`, in place of the engine's own group of the same containers: they are said once, by who
+/// uses them. What the engine still holds of them with no stack left to use it and nobody running it keeps its rows,
+/// under the same name, so that it can be seen and removed.
+pub fn lead(
+    p: &mut ListPage,
+    all: &[Shared],
+    e: &EngineState,
+    by: (Option<Status>, Sort),
+    now: SystemTime,
+) {
+    let theirs = engine_group();
+    if all.is_empty() {
+        for g in p.groups.iter_mut().filter(|g| g.key == theirs) {
+            (g.key, g.title, g.sub) = (GROUP.to_owned(), TITLE.to_owned(), String::new());
+        }
+        return;
+    }
+    p.groups.retain(|g| g.key != theirs);
+    if let Some(g) = group(all, e, by, now) {
+        p.groups.insert(0, g);
+    }
+}
+
+/// The key the engine's list has their group under.
+fn engine_group() -> String {
+    crate::containers::project::key(&GroupKind::Stack(doze_projects::shared::NAME.to_owned()))
+}
+
+/// The engine's name of the shared container whose block is `block`: whose kept log its page reads.
+#[must_use]
+pub fn engine_name(e: &EngineState, block: &str) -> Option<String> {
+    held(e, block).map(|c| c.name.clone())
+}
+
+fn held<'a>(
+    e: &'a EngineState,
+    block: &str,
+) -> Option<&'a doze_containers_client::control::ContainerView> {
+    e.containers.iter().find(|c| {
+        doze_containers_view::verbs::stack_of(c)
+            .is_some_and(|(s, b)| s == doze_projects::shared::NAME && b == block)
     })
 }

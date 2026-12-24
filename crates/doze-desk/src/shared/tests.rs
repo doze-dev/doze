@@ -3,6 +3,7 @@
 use super::*;
 use crate::act::Dialog;
 use crate::conn::Conn;
+use crate::containers::EngineState;
 use crate::containers::order::{Sort, SortBy, Status};
 use doze_control::fixture::Script;
 use std::sync::Arc;
@@ -109,7 +110,13 @@ fn a_shared_container_is_called_by_its_image() {
 #[test]
 fn the_group_has_a_row_for_each_with_who_uses_it() {
     let w = World::new();
-    let g = group(&w.all(), (None, Sort::default()), now()).unwrap();
+    let g = group(
+        &w.all(),
+        &EngineState::default(),
+        (None, Sort::default()),
+        now(),
+    )
+    .unwrap();
     assert_eq!(
         (g.title.as_str(), g.sub.as_str()),
         (
@@ -135,15 +142,32 @@ fn the_group_has_a_row_for_each_with_who_uses_it() {
             "valkey:9 | asleep · market, shop | valkey/valkey:9 | valkey-9.shared.doze:6379 |  | true",
         ]
     );
-    let asleep = group(&w.all(), (Some(Status::Asleep), Sort::default()), now()).unwrap();
+    let asleep = group(
+        &w.all(),
+        &EngineState::default(),
+        (Some(Status::Asleep), Sort::default()),
+        now(),
+    )
+    .unwrap();
     assert_eq!(asleep.rows.len(), 1);
-    assert!(group(&w.all(), (Some(Status::Failed), Sort::default()), now()).is_none());
+    assert!(
+        group(
+            &w.all(),
+            &EngineState::default(),
+            (Some(Status::Failed), Sort::default()),
+            now()
+        )
+        .is_none()
+    );
     let turned = Sort {
         by: SortBy::Name,
         reversed: true,
     };
     assert_eq!(
-        group(&w.all(), (None, turned), now()).unwrap().rows[0].name,
+        group(&w.all(), &EngineState::default(), (None, turned), now())
+            .unwrap()
+            .rows[0]
+            .name,
         "valkey:9"
     );
 }
@@ -153,7 +177,13 @@ fn while_dozes_own_daemon_is_away_each_reads_restarting_and_its_users_are_known(
     let mut w = World::new();
     w.owner = None;
     let all = w.all();
-    let g = group(&all, (None, Sort::default()), now()).unwrap();
+    let g = group(
+        &all,
+        &EngineState::default(),
+        (None, Sort::default()),
+        now(),
+    )
+    .unwrap();
     let rows: Vec<String> = g
         .rows
         .iter()
@@ -338,6 +368,15 @@ fn turning_shared_on_or_off_starts_empty_and_says_so() {
             "keeps: shop’s old data, listed in Containers",
             "Start empty | Cancel",
         ]
+    );
+    let mut with = shop.clone();
+    let mut migrate = with.instances[0].clone();
+    (migrate.name, migrate.kind) = ("migrate".into(), "task".into());
+    migrate.needs = vec!["db".into()];
+    std::sync::Arc::make_mut(&mut with.instances).push(migrate);
+    assert!(
+        read(&turned_dialog(&with, &[t(true)]))
+            .contains(&"then: shop’s migrations run on the new one".to_owned())
     );
     let own = turned_dialog(shop, &[t(false)]);
     assert_eq!(own.title, "db is now its own container · it starts empty");
