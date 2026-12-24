@@ -104,13 +104,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Lint) -> Outcome {
             .unwrap_or(&loaded.project.config),
         &ctx.cwd,
     );
-    let problem = (a.modules && !unchecked.is_empty()).then(|| {
-        Diagnostic::new(
-            ids::NOT_ALL_CHECKED,
-            "lint is partial: not every block was checked",
-        )
-        .fix("a plain doze lint checks from the documentation on this machine and accepts what it cannot (exit 0)")
-    });
+    let problem = (a.modules && !unchecked.is_empty()).then(partial);
     let verdict = Verdict {
         config: shown,
         declared: declared(&cfg),
@@ -126,6 +120,15 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Lint) -> Outcome {
         view: View::Lint(verdict),
         problem,
     })
+}
+
+/// `--modules` could not get a build for every module type: exit 11.
+fn partial() -> Diagnostic {
+    Diagnostic::new(
+        ids::NOT_ALL_CHECKED,
+        "lint is partial: not every block was checked",
+    )
+    .fix("a plain doze lint checks from the documentation on this machine and accepts what it cannot (exit 0)")
 }
 
 /// One reason said once; different reasons each with its type.
