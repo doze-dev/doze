@@ -78,8 +78,8 @@ pub(crate) fn took(t: &TaskRecord, to: i64) -> String {
     gotime::duration_string(gotime::round(gotime::nanos(t.took), to))
 }
 
-/// What an instance's state is down to, in a few words: what holds it awake, what it waits for, when it will
-/// sleep, why it is not well. (Go: `Because`.)
+/// What an instance's state is down to, in a few words: what is wrong with it while it runs, what holds it awake, what
+/// it waits for, when it will sleep, why it is not well. (Go: `Because`.)
 #[must_use]
 pub fn because(v: &Instance, snap: &Snapshot, now: SystemTime) -> String {
     if v.paused {
@@ -93,7 +93,13 @@ pub fn because(v: &Instance, snap: &Snapshot, now: SystemTime) -> String {
     } else if v.state == State::Booting {
         hint(v, snap, now).unwrap_or_else(|| "starting".to_owned())
     } else if awake_now(v) {
-        awake_because(v, snap, now)
+        match (crate::health::said(v), held_by(v, snap, now)) {
+            (Some((wrong, _)), Some(held)) => format!("{wrong} · {held}"),
+            (Some((wrong, _)), None) => wrong,
+            (None, Some(held)) => held,
+            (None, None) if v.state == State::Idle => "quiet; sleeps soon".to_owned(),
+            (None, None) => "no connection right now".to_owned(),
+        }
     } else if v.kind == Kind::Module {
         "wakes on a connection".to_owned()
     } else {
@@ -135,7 +141,8 @@ fn trouble_because(v: &Instance, now: SystemTime) -> String {
     out
 }
 
-fn awake_because(v: &Instance, snap: &Snapshot, now: SystemTime) -> String {
+/// What holds an awake instance, or when it sleeps; `None` when nothing does and that is not known.
+fn held_by(v: &Instance, snap: &Snapshot, now: SystemTime) -> Option<String> {
     let mut by: Vec<String> = v
         .holders
         .iter()
@@ -160,13 +167,13 @@ fn awake_because(v: &Instance, snap: &Snapshot, now: SystemTime) -> String {
         }
     }
     if !by.is_empty() {
-        by.join(" · ")
+        Some(by.join(" · "))
     } else if v.always_on {
-        "runs until stopped".to_owned()
+        Some("runs until stopped".to_owned())
     } else if v.state == State::Idle {
-        hint(v, snap, now).unwrap_or_else(|| "quiet; sleeps soon".to_owned())
+        hint(v, snap, now)
     } else {
-        "no connection right now".to_owned()
+        None
     }
 }
 
@@ -222,5 +229,32 @@ mod tests {
             ..Instance::default()
         };
         assert_eq!(because(&active, &snap, epoch), "no connection right now");
+    }
+
+    // What is wrong with one that runs is said first (`doze why`, the app's row), and what holds it after.
+    #[test]
+    fn a_running_one_says_what_is_wrong_before_what_holds_it() {
+        let wrong = "not ready within 60 s: port 5432 does not listen";
+        let snap = Snapshot::default();
+        let check = crate::health::Check {
+            title: wrong.into(),
+            ..Default::default()
+        };
+        let mut v = Instance {
+            name: "pg".into(),
+            kind: Kind::Container,
+            state: State::Idle,
+            checks: vec![check],
+            ..Instance::default()
+        };
+        assert_eq!(because(&v, &snap, UNIX_EPOCH), wrong);
+        let beside = crate::note::note(&v, Duration::from_secs(120), UNIX_EPOCH);
+        assert_eq!(beside.text, wrong, "the note in `doze status`");
+        v.state = State::Active;
+        v.holders = vec![Holder::Connections(1)];
+        let held = format!("{wrong} · 1 connection");
+        assert_eq!(because(&v, &snap, UNIX_EPOCH), held);
+        v.state = State::Reaped;
+        assert_eq!(because(&v, &snap, UNIX_EPOCH), "starts when needed");
     }
 }
