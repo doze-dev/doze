@@ -235,6 +235,13 @@ fn reset_container(plan: &mut Plan, name: &str, r: &doze_display::Reset) {
 pub(crate) fn reset(snap: &Snapshot, targets: &[crate::cmd::reset::Target]) -> Plan {
     let names: Vec<String> = targets.iter().map(|(n, _)| n.clone()).collect();
     let mut plan = Plan::new(applies("doze reset -y", &names, &[]));
+    // One that cannot be reset stops the whole command, before the others are touched.
+    if let Some((name, _)) = crate::cmd::reset::refused(targets) {
+        plan.refuse(format!(
+            "{name} cannot be reset now, so `doze reset {}` would reset nothing",
+            names.join(" ")
+        ));
+    }
     for (name, container) in targets {
         if let Some(r) = container {
             reset_container(&mut plan, name, r);

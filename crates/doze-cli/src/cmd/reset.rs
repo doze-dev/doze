@@ -52,7 +52,7 @@ pub(crate) fn reset(ctx: &mut Ctx<'_>, mode: &Mode, a: &SomeNames) -> Outcome {
     each(ctx, mode, &ask, r, &targets)
 }
 
-fn refused(targets: &[Target]) -> Option<(&String, &Reset)> {
+pub(crate) fn refused(targets: &[Target]) -> Option<(&String, &Reset)> {
     targets
         .iter()
         .filter_map(|(n, r)| Some((n, r.as_ref()?)))

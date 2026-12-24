@@ -52,9 +52,11 @@ pub struct Group {
 /// What a command would do.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Plan {
-    /// The command that does it for real, for the last line.
+    /// The command that does it for real, for the last line; empty while `refused`.
     pub applies_with: String,
     pub groups: Vec<Group>,
+    /// Why no command does it as things are now; empty when one does.
+    pub refused: String,
 }
 
 impl Plan {
@@ -62,7 +64,14 @@ impl Plan {
         Plan {
             applies_with: applies_with.into(),
             groups: Vec::new(),
+            refused: String::new(),
         }
+    }
+
+    /// Nothing of it can be done now: `why` stands in place of the command.
+    pub fn refuse(&mut self, why: impl Into<String>) {
+        self.applies_with.clear();
+        self.refused = why.into();
     }
 
     /// Adds a step under `title` before everything else: its group first, the step first in it.
@@ -124,11 +133,13 @@ impl Plan {
     /// The plan as a person reads it.
     pub(crate) fn render(&self, p: Paint) -> String {
         let mut out = self.steps(p);
-        out.push_str(&format!(
-            "  {} · {} applies this\n",
-            p.dim("dry run: nothing was changed"),
-            p.cmd(&self.applies_with)
-        ));
+        let last = if self.refused.is_empty() {
+            format!("{} applies this", p.cmd(&self.applies_with))
+        } else {
+            self.refused.clone()
+        };
+        let dry = p.dim("dry run: nothing was changed");
+        out.push_str(&format!("  {dry} · {last}\n"));
         out
     }
 

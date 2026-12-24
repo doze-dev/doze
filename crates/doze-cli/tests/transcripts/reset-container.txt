@@ -76,7 +76,7 @@ stdout:
 |   → nothing, as it is now    the volume shop-search-data is mounted by the container peek too: remove that one first (`doze containers rm peek`)
 | cache
 |   - /nowhere/clusters/cache  empty; provisioned fresh on its next wake
-|   dry run: nothing was changed · doze reset -y search cache applies this
+|   dry run: nothing was changed · search cannot be reset now, so `doze reset search cache` would reset nothing
 json exit 0
 json:
 | {
@@ -84,7 +84,7 @@ json:
 |   "command": "doze reset",
 |   "ok": true,
 |   "data": {
-|     "applies_with": "doze reset -y search cache",
+|     "applies_with": "",
 |     "dry_run": true,
 |     "plan": [
 |       {
@@ -107,7 +107,8 @@ json:
 |         ],
 |         "title": "cache"
 |       }
-|     ]
+|     ],
+|     "refused": "search cannot be reset now, so `doze reset search cache` would reset nothing"
 |   }
 | }
 
