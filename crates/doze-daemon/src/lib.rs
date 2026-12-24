@@ -339,7 +339,7 @@ impl Daemon {
         self
     }
 
-    /// This stack's parts of shared containers. Before [`Daemon::serve`] and before it is cloned.
+    /// The shared containers this stack uses. Before [`Daemon::serve`] and before it is cloned.
     #[must_use]
     pub(crate) fn with_uses(mut self, uses: share::Uses) -> Daemon {
         if let Some(inner) = Arc::get_mut(&mut self.inner) {
