@@ -250,6 +250,7 @@ impl Shared {
             dir: dir.to_string_lossy().into_owned(),
             no_names: true,
             forget: false,
+            ..ShareAsk::default()
         }
     }
 

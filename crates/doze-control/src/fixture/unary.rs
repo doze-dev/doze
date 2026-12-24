@@ -93,7 +93,10 @@ fn outputs(state: &State) -> Response {
 
 /// A canned answer to a block request (or a form) wins: a value, a page of a tree, a form's field error.
 fn canned(state: &State, req: &Request, op: Op) -> Option<Response> {
-    if !matches!(op, Op::Value | Op::Children | Op::Admin) {
+    if !matches!(
+        op,
+        Op::Value | Op::Children | Op::Admin | Op::ShareJoin | Op::ShareReady
+    ) {
         return None;
     }
     let r = lock(&state.script)
