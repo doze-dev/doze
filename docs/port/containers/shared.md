@@ -118,11 +118,11 @@ What keeps them apart:
 Known and left: a project's user that made another user and was then deleted leaves that user without a maker. It opens
 nobody's database, and it stays when its project goes, until all of the container's data is deleted.
 
-**The proof** is `tools/shared-postgres/attack.ts`: the recipe's own texts on real servers, some 125 attempts for each
+**The proof** is `tools/shared-recipes/attack.ts`: the recipe's own texts on real servers, some 125 attempts for each
 version, all through the published port. Run it after every change to the recipe, and for every new Postgres:
 
 ```sh
-bun tools/shared-postgres/attack.ts <engine set> 16 18
+bun tools/shared-recipes/attack.ts <engine set> postgres:16 postgres:18
 ```
 
 `<engine set>` is a folder with `doze-containerd` and what it needs, as a doze-containers build leaves under
