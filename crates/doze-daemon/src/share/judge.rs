@@ -53,7 +53,8 @@ pub(super) fn judge(
     gone: &dyn Fn(&str) -> bool,
 ) -> Result<Verdict, NotAUser> {
     if let Some(s) = users.get_mut(&w.name) {
-        s.projects.retain(|p| p.dir == w.project.dir || !gone(&p.dir));
+        s.projects
+            .retain(|p| p.dir == w.project.dir || !gone(&p.dir));
     }
     let Some(settings) = &w.settings else {
         return match users.get(&w.name) {

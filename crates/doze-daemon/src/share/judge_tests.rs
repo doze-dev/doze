@@ -1,0 +1,155 @@
+//! The table of `judge.rs`, row by row, and each taken back.
+#![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+
+use super::*;
+use crate::share::fake::{SECRET, settings};
+
+const NAME: &str = "db";
+
+fn p(name: &str) -> ShareProject {
+    ShareProject {
+        name: name.into(),
+        dir: format!("/code/{name}"),
+    }
+}
+
+fn wants(project: &str, image: &str) -> Wanted {
+    Wanted {
+        name: NAME.into(),
+        settings: Some(serde_json::from_value(settings(image, 5000)).unwrap()),
+        project: p(project),
+        change: false,
+    }
+}
+
+fn asks(users: &mut Users, w: &Wanted) -> Result<Verdict, NotAUser> {
+    judge(users, w, &|dir| dir == "/code/gone")
+}
+
+fn used_by(users: &Users) -> Vec<&str> {
+    let all = &users[NAME].projects;
+    all.iter().map(|p| p.name.as_str()).collect()
+}
+
+#[test]
+fn each_row_of_the_table_and_back() {
+    let mut users = Users::new();
+    let steps = [
+        ("shop", "db:1", Verdict::New),
+        ("shop", "db:1", Verdict::Same { joined: false }),
+        (
+            "shop",
+            "db:2",
+            Verdict::Change {
+                joined: false,
+                was: wants("shop", "db:1").settings.unwrap(),
+            },
+        ),
+        ("blog", "db:2", Verdict::Same { joined: true }),
+        (
+            "blog",
+            "db:3",
+            Verdict::Differs(ShareDiffers {
+                projects: vec![p("shop")],
+                settings: vec!["image".into()],
+            }),
+        ),
+    ];
+    for (project, image, want) in steps {
+        let before = users.clone();
+        let w = wants(project, image);
+        let did = asks(&mut users, &w).unwrap();
+        assert_eq!(did, want);
+        let mut back = users.clone();
+        undo(&mut back, &w, &did);
+        assert_eq!(back, before, "{did:?} taken back");
+    }
+    // Refused: nothing changed, and one that did not use it does not now.
+    assert_eq!(used_by(&users), ["shop", "blog"]);
+    asks(&mut users, &wants("wiki", "db:3")).unwrap();
+    assert_eq!(used_by(&users), ["shop", "blog"]);
+    // A person agreed. The other's file has the old settings, so its next ask is refused, until it has them too.
+    let agreed = Wanted {
+        change: true,
+        ..wants("wiki", "db:3")
+    };
+    let did = asks(&mut users, &agreed).unwrap();
+    assert!(matches!(did, Verdict::Change { joined: true, .. }));
+    assert!(users[NAME].settings.image().ends_with("db:3"));
+    let shop = asks(&mut users, &wants("shop", "db:2")).unwrap();
+    assert!(matches!(shop, Verdict::Differs(_)));
+    let shop = asks(&mut users, &wants("shop", "db:3")).unwrap();
+    assert_eq!(shop, Verdict::Same { joined: false });
+}
+
+#[test]
+fn without_settings_it_is_as_it_is_for_one_that_uses_it() {
+    let mut users = Users::new();
+    let as_it_is = |project: &str| Wanted {
+        settings: None,
+        ..wants(project, "")
+    };
+    let nobody = serde_json::json!({"container": {"image": "x"}});
+    assert!(serde_json::from_value::<SharedSettings>(nobody).is_ok());
+    asks(&mut users, &as_it_is("shop")).unwrap_err();
+    assert!(users.is_empty());
+    asks(&mut users, &wants("shop", "db:1")).unwrap();
+    let before = users.clone();
+    let NotAUser(why) = asks(&mut users, &as_it_is("blog")).unwrap_err();
+    assert_eq!(why, "blog does not use the shared container db");
+    let same = asks(&mut users, &as_it_is("shop")).unwrap();
+    assert_eq!(same, Verdict::Same { joined: false });
+    assert_eq!(users, before);
+}
+
+/// A project whose folder is gone holds up nobody.
+#[test]
+fn one_that_is_gone_uses_nothing() {
+    let mut users = Users::new();
+    asks(&mut users, &wants("gone", "db:1")).unwrap();
+    let did = asks(&mut users, &wants("shop", "db:2")).unwrap();
+    assert!(matches!(did, Verdict::Change { .. }), "{did:?}");
+    assert_eq!(used_by(&users), ["shop"]);
+}
+
+/// Two of one image, and nothing said has a value of `env`.
+#[test]
+fn names_alone_tell_them_apart_and_no_value_is_said() {
+    let mut users = Users::new();
+    asks(&mut users, &wants("shop", "db:1")).unwrap();
+    let other = Wanted {
+        name: "other".into(),
+        ..wants("shop", "db:1")
+    };
+    assert_eq!(asks(&mut users, &other).unwrap(), Verdict::New);
+    let mut value = settings("db:1", 5000);
+    value["container"]["env"]["PASSWORD"] = "another".into();
+    let w = Wanted {
+        settings: Some(serde_json::from_value(value).unwrap()),
+        ..wants("blog", "")
+    };
+    let did = asks(&mut users, &w).unwrap();
+    let differs = ShareDiffers {
+        projects: vec![p("shop")],
+        settings: vec!["PASSWORD".into()],
+    };
+    assert_eq!(did, Verdict::Differs(differs.clone()));
+    let words = words::differs(NAME, &differs, &w.project);
+    let said = format!("{did:?} {w:?} {users:?} {words}");
+    assert!(
+        !said.contains(SECRET) && !said.contains("another\""),
+        "{said}"
+    );
+}
+
+/// While the data is new: a project that comes for the first time never knew the old, one that is back may have.
+#[test]
+fn one_that_joins_while_it_is_shut_is_not_waited_for() {
+    let mut users = Users::new();
+    asks(&mut users, &wants("shop", "db:1")).unwrap();
+    users.get_mut(NAME).unwrap().shut = Some(Shut::default());
+    asks(&mut users, &wants("shop", "db:1")).unwrap();
+    asks(&mut users, &wants("blog", "db:1")).unwrap();
+    let quiet = &users[NAME].shut.as_ref().unwrap().quiet;
+    assert_eq!(quiet.iter().collect::<Vec<_>>(), ["/code/blog"]);
+}

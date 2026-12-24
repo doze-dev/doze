@@ -228,7 +228,12 @@ pub(crate) struct Place {
 /// | with addresses of their own | the port told with the name, or `own` | the port told there |
 /// | that all lead to 127.0.0.1 | the port told with the name, or the one told there | the one told there, when another |
 /// | off | the port told there | |
-pub(super) fn place(users: &Users, key: &str, own: u16, addressing: Addressing) -> Result<Place, String> {
+pub(super) fn place(
+    users: &Users,
+    key: &str,
+    own: u16,
+    addressing: Addressing,
+) -> Result<Place, String> {
     let mine = users.get(key);
     let kept =
         |port: fn(&Shared) -> Option<u16>| mine.filter(|s| !s.projects.is_empty()).and_then(port);
