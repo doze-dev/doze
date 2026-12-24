@@ -105,6 +105,27 @@ fn a_guests_stats_carry_disk_bytes_when_counted() {
 }
 
 #[test]
+fn a_start_says_how_the_container_is_asked_to_end() {
+    use doze_containers_proto::guest::{Op as GuestOp, StopRule};
+    let rule = |op| match op {
+        GuestOp::Start {
+            stop_signal: signal,
+            stop_secs: grace_secs,
+            ..
+        } => StopRule { signal, grace_secs },
+        op => panic!("{op:?}"),
+    };
+    let old: GuestOp = decode(br#"{"op":"start","container":"a","stdio":"t"}"#).unwrap();
+    assert_eq!(rule(old), StopRule::default());
+    let new = r#"{"op":"start","container":"a","stop_signal":2,"stop_secs":60,"stdio":"t"}"#;
+    let own = StopRule {
+        signal: 2,
+        grace_secs: 60,
+    };
+    assert_eq!(rule(same(new)), own);
+}
+
+#[test]
 fn logs_ask_for_timestamps_only_when_wanted() {
     let old = r#"{"id":3,"op":"container.logs","container":"web","follow":true}"#;
     let r: Request = decode(old.as_bytes()).unwrap();

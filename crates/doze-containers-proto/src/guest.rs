@@ -13,7 +13,7 @@ pub use crate::guest_net::{NetworkListing, NetworkSpec, UplinkInfo};
 pub use crate::guest_ops::{Change, ChangeKind, LayerSource, PathStat, ProcessInfo};
 pub use crate::guest_replies::{
     Answer, Capabilities, ContainerState, ContainerStats, Event, Frame, Listing, ProcessListing,
-    VolumeListing,
+    StopRule, VolumeListing,
 };
 use serde::{Deserialize, Serialize};
 
@@ -56,6 +56,14 @@ pub enum Op {
         /// [`ErrorCode::Protocol`]: crate::ErrorCode::Protocol
         #[serde(default, skip_serializing_if = "Option::is_none")]
         plan: Option<Box<RunPlan>>,
+        /// The signal that asks it to end ([`StopRule`]), for the one time the agent does that itself: when it shuts
+        /// down with the container running. Two numbers and not a rule within the request: the agent's reader of one
+        /// more object is 6 KB of the guest.
+        #[serde(default = "stop_signal")]
+        stop_signal: i32,
+        /// The seconds it then has.
+        #[serde(default = "stop_secs")]
+        stop_secs: u32,
         /// The stream for its standard input, output and error.
         stdio: StreamTicket,
     },
@@ -427,8 +435,22 @@ pub enum Op {
     ListDir(ListDir),
     /// Part of a regular file of a held container. Answers [`Answer::Chunk`]; `invalid` for anything else.
     ReadFile(ReadFile),
-    /// Flushes disks and stops; the VM is about to be shut down. Answers `done` as its last frame.
+    /// Ends what still runs, flushes disks and stops; the VM is about to be shut down. Each container is asked to end by
+    /// its own stop signal and has its own time for it, [`SHUTDOWN_SECS`] at the most, before it is killed. Answers
+    /// `done` as its last frame.
     Shutdown,
+}
+
+/// The longest a [`Op::Shutdown`] waits for containers that were asked to end. Whoever sends one with containers running
+/// gives the guest this and two seconds more, to kill the rest, unmount and power off.
+pub const SHUTDOWN_SECS: u32 = 8;
+
+fn stop_signal() -> i32 {
+    StopRule::default().signal
+}
+
+fn stop_secs() -> u32 {
+    StopRule::default().grace_secs
 }
 
 fn volume_mode() -> u32 {

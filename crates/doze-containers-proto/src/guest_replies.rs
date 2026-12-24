@@ -197,6 +197,26 @@ pub struct ProcessListing {
     pub dropped_bytes: u64,
 }
 
+/// How a container is asked to end: its own stop signal, and how long it then has before it is killed. One rule for a
+/// stop, a sleep, a restart and a shutdown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StopRule {
+    /// The signal's number, as Linux has them (15 is SIGTERM).
+    pub signal: i32,
+    /// Seconds from the signal to the kill.
+    pub grace_secs: u32,
+}
+
+impl Default for StopRule {
+    /// SIGTERM and ten seconds, as Docker has it for a container that names neither.
+    fn default() -> Self {
+        Self {
+            signal: 15,
+            grace_secs: 10,
+        }
+    }
+}
+
 /// What one container uses.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ContainerStats {
