@@ -44,6 +44,7 @@ mod overview;
 mod own;
 mod prefs;
 mod settings;
+mod shared_mark;
 mod shell;
 #[cfg(feature = "capture")]
 mod shot;
@@ -53,6 +54,8 @@ mod shot_act;
 mod shot_blocks;
 #[cfg(feature = "capture")]
 mod shot_m3;
+#[cfg(feature = "capture")]
+mod shot_shared;
 #[cfg(feature = "capture")]
 mod shotover;
 mod single;

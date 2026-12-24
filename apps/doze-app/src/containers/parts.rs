@@ -115,7 +115,7 @@ pub(super) fn facts_after(
     rows: &[Kv],
     cx: &mut Context<ContainersView>,
 ) -> gpui::Div {
-    let mut c = card(t)
+    let c = card(t)
         .child(heading(t, title, None))
         .children(lead.map(|l| {
             div()
@@ -123,6 +123,29 @@ pub(super) fn facts_after(
                 .line_height(px(ty::LH_18))
                 .child(s(l))
         }));
+    listed(t, c, title, rows, cx)
+}
+
+/// [`facts`] with words beside the title.
+pub(super) fn facts_beside(
+    t: &Tokens,
+    title: &str,
+    sub: &str,
+    rows: &[Kv],
+    cx: &mut Context<ContainersView>,
+) -> gpui::Div {
+    let c = card(t).child(heading(t, title, Some(sub)));
+    listed(t, c, title, rows, cx)
+}
+
+/// `rows` in the card `c` titled `title`, each with its Copy.
+fn listed(
+    t: &Tokens,
+    mut c: gpui::Div,
+    title: &str,
+    rows: &[Kv],
+    cx: &mut Context<ContainersView>,
+) -> gpui::Div {
     for r in rows {
         let id = format!("ct-copy-{title}-{}", r.k);
         let copied = says_copied(&id, cx);

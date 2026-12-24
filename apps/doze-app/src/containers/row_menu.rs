@@ -29,6 +29,18 @@ use doze_containers_view::labels::COMPOSE_FILES as CONFIG_FILES;
 impl ContainersView {
     /// The address of the container `name`, as every surface says it.
     pub(crate) fn address_of(&self, name: &str) -> Option<Address> {
+        if doze_desk::shared::is_key(name) {
+            let s = doze_desk::shared::find(&self.shared, name)?;
+            let at = Some(s.view.address.clone()).filter(|a| !a.is_empty())?;
+            return Some(Address {
+                shown: at.clone(),
+                copy: at,
+                web: false,
+                at: None,
+                more: Vec::new(),
+                note: None,
+            });
+        }
         let c = self.state.containers.iter().find(|c| c.name == name)?;
         address::of(c, self.state.fronted)
     }
@@ -59,6 +71,7 @@ impl ContainersView {
             Some(a) if a.web => crate::outward::open_url(cx, &a.copy),
             Some(a) => {
                 crate::outward::copy(cx, &a.copy);
+                let name = self.row_name(name);
                 self.say(
                     format!(
                         "{} is not a web server: copied its address, {}",
@@ -101,10 +114,10 @@ pub(super) fn address_cell(
     w: f32,
     cx: &mut Context<ContainersView>,
 ) -> AnyElement {
-    let Some(a) = v.address_of(&r.name) else {
+    let Some(a) = v.address_of(r.opens()) else {
         return give_way(plain(t, &r.address, w), v).into_any_element();
     };
-    let name = r.name.clone();
+    let name = r.opens().to_owned();
     let shown = div()
         .id(SharedString::from(format!("ct-addr-{name}")))
         .min_w_0()
@@ -232,8 +245,8 @@ pub(super) fn menu_button(
     r: &Row,
     cx: &mut Context<ContainersView>,
 ) -> AnyElement {
-    let open = v.menu.as_ref() == Some(&(r.name.clone(), Pop::Menu));
-    let name = r.name.clone();
+    let open = v.menu.as_ref() == Some(&(r.opens().to_owned(), Pop::Menu));
+    let name = r.opens().to_owned();
     let dots = more(
         t,
         SharedString::from(format!("ct-dots-{name}")),
@@ -246,7 +259,13 @@ pub(super) fn menu_button(
         .w(px(28.))
         .flex_none()
         .child(dots)
-        .children(open.then(|| menu(t, v, &r.name, cx)))
+        .children(open.then(|| {
+            if r.shared.is_empty() {
+                menu(t, v, &r.name, cx)
+            } else {
+                shared_menu(t, v, r, cx)
+            }
+        }))
         .into_any_element()
 }
 
@@ -317,6 +336,47 @@ fn verbs(
         ));
     }
     els
+}
+
+/// A shared container's ⋯: its address, then what its state offers, each for every stack that uses it.
+fn shared_menu(
+    t: &Tokens,
+    v: &ContainersView,
+    r: &Row,
+    cx: &mut Context<ContainersView>,
+) -> AnyElement {
+    let copy = Entry {
+        title: "Copy address",
+        sub: &r.address,
+        key: "y",
+        on: !r.address.is_empty(),
+        mono: true,
+    };
+    let image = r.shared.clone();
+    let mut els = vec![entry(
+        t,
+        ("ct-menu", 1usize),
+        &copy,
+        cx,
+        move |v: &mut ContainersView, cx| {
+            v.menu = None;
+            v.copy_named(&image, cx);
+            cx.notify();
+        },
+    )];
+    let acts = v.shared_offers(&r.shared);
+    if !acts.is_empty() {
+        els.push(sep(t));
+        els.extend(super::shared_page::entries(t, &r.shared, &acts, cx));
+    }
+    pop(
+        t,
+        ("ct-menu", 300.),
+        34.,
+        els,
+        |v: &mut ContainersView, cx| v.close_pop(cx),
+        cx,
+    )
 }
 
 fn menu(

@@ -148,6 +148,9 @@ pub(super) fn head(
                 .text_color(t.bright)
                 .child(s(&g.title)),
         )
+        .when(g.key == doze_desk::shared::GROUP, |d| {
+            d.child(crate::shared_mark::rings(t, 13.))
+        })
         .child(
             div()
                 .min_w_0()

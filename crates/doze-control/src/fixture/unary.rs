@@ -93,6 +93,10 @@ fn share(state: &State, req: &Request, op: Op) -> Response {
         if let Some(f) = s.failure(&req.op, &ask.container) {
             return outcome(Some(f), Response::default());
         }
+        // A daemon with no shared containers answers nothing more than that it heard.
+        if s.status.instances.iter().all(|i| i.used_by.is_empty()) {
+            return outcome(None, Response::default());
+        }
         let Some(c) = s
             .status
             .instances

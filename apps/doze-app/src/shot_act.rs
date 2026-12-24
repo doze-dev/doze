@@ -143,6 +143,9 @@ fn start(root: &mut Root, act: &str, window: &mut Window, cx: &mut Context<Root>
     if let Some(wait) = crate::shot_blocks::start(root, act, window, cx) {
         return wait;
     }
+    if let Some(wait) = crate::shot_shared::start(root, act, window, cx) {
+        return wait;
+    }
     let acts = root.acts.clone();
     let (here, acme) = (shown(root), key(root, "acme"));
     let verb = |cx: &mut Context<Root>, name: &str, v: Verb| {

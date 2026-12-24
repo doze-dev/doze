@@ -214,6 +214,17 @@ fn states(t: &Tokens, v: &Vitals4) -> AnyElement {
                 .into_any_element(),
         );
     }
+    if s8.shared > 0 {
+        if !counts.is_empty() {
+            counts.push(div().child(" · ").into_any_element());
+        }
+        // They run for other stacks too: Home counts them, once.
+        counts.push(
+            div()
+                .child(s(&format!("{} shared, not counted here", s8.shared)))
+                .into_any_element(),
+        );
+    }
     if counts.is_empty() {
         let all = if s8.awake > 0 {
             "everything awake"

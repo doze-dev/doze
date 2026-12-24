@@ -107,7 +107,8 @@ fn row(
     this: &WeakEntity<OverviewView>,
     cx: &mut App,
 ) -> AnyElement {
-    let off = !r.on && r.kind != "task";
+    let shared = !r.shared.is_empty();
+    let off = !r.on && r.kind != "task" && !shared;
     let (name, weak) = (r.name.clone(), this.clone());
     let (switch, narrow) = this
         .update(cx, |this, cx| {
@@ -158,11 +159,19 @@ fn row(
                 .flex_1()
                 .min_w(px(110.)),
         )
-        .child(why(t, r).flex_grow(2.))
-        .when(!narrow, |d| d.child(mem))
+        // In a narrow window the pill reaches past the switch's column, over room the words leave it.
+        .child(
+            why(t, r)
+                .flex_grow(2.)
+                .when(shared && narrow, |d| d.pr(px(40.))),
+        )
+        .when(!narrow && !shared, |d| d.child(mem))
         .child(
             div()
-                .w(px(34.))
+                // The "shared" pill is wider than a switch: it takes the memory's place too (no one stack's is said),
+                // so the states stay in one column.
+                .when(!shared || narrow, |d| d.w(px(34.)))
+                .when(shared && !narrow, |d| d.w(px(66. + 16. + 34.)))
                 .flex_none()
                 .flex()
                 .justify_end()

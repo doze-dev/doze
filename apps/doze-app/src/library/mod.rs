@@ -14,7 +14,7 @@ mod head;
 pub(crate) mod menu;
 mod needs;
 mod page;
-mod recent;
+pub(crate) mod recent;
 mod tiles;
 
 pub(crate) use page::ink;
@@ -143,12 +143,14 @@ impl LibraryView {
         }
     }
 
-    /// Glances at every running stack while Home shows; lets go of the rest.
-    fn glance(&mut self, stacks: &[StackView]) {
+    /// Glances at every running stack while Home shows, and at doze's own daemon for the shared containers, whose
+    /// memory Home counts once; lets go of the rest.
+    fn glance(&mut self, stacks: &[StackView], sharing: Option<&StackView>) {
         let want: Vec<&StackKey> =
             if self.shown && self.door == doze_desk::containers::doors::Door::Stacks {
                 stacks
                     .iter()
+                    .chain(sharing)
                     .filter(|s| s.running)
                     .map(|s| &s.key)
                     .collect()
@@ -166,7 +168,8 @@ impl LibraryView {
     /// Reads every stack again; redraws only if the page changed.
     pub(crate) fn refresh(&mut self, cx: &mut Context<Self>) {
         let stacks = self.hub.stacks();
-        self.glance(&stacks);
+        let sharing = self.hub.sharing();
+        self.glance(&stacks, sharing.as_ref());
         let (shapes, doctor, unset) = self.facts.update(cx, |f, cx| {
             let shapes: Vec<_> = stacks
                 .iter()
@@ -204,6 +207,7 @@ impl LibraryView {
         }
         let p = pulse::pulse(&pulse::Facts {
             stacks: &stacks,
+            sharing: sharing.as_ref(),
             lib: &lib,
             engine: &engine,
             attention: &self.fed.attention,

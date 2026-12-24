@@ -9,6 +9,7 @@
 
 mod check;
 mod run;
+mod shared;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -236,6 +237,9 @@ impl Acts {
             return;
         }
         self.verb(key, "", doze_control::Verb::Sleep, cx);
+        if let Some(left) = doze_desk::shared::left_alone(&st) {
+            self.say(left, false, cx);
+        }
     }
 
     /// Puts a failed stack action away.
@@ -291,7 +295,7 @@ impl Acts {
                     self.run_stack(key, StackAction::Down, cx);
                 }
             }
-            StackAction::Restart => self.run_stack(key, action, cx),
+            StackAction::Restart => self.restart_stack(key, cx),
             up => self.check_up(key, up, cx),
         }
     }

@@ -37,6 +37,8 @@ mod pages_tests;
 mod pick;
 #[cfg(all(test, feature = "capture"))]
 mod reopen_tests;
+#[cfg(all(test, feature = "capture"))]
+mod shared_tests;
 mod status;
 mod tasks;
 #[cfg(all(test, feature = "capture"))]
@@ -208,6 +210,8 @@ impl Root {
     /// A batch taken in (see `clock` for when): re-read what is shown if the batch touches it, and the window's own
     /// books (the tabs, the tasks' results, Needs you, the status line) unless the batch is only what a stack printed.
     pub(crate) fn apply_now(&mut self, batch: &Batch, cx: &mut Context<Self>) {
+        // What changed in a shared container changed on the page of every stack that uses it.
+        let batch = &self.hub.spread(batch);
         #[cfg(test)]
         TAKEN.with(|t| t.set(t.get() + 1));
         let books = !only_output(batch);

@@ -170,14 +170,26 @@ pub(crate) fn legend(t: &Tokens, m: &MapView, window_w: f32) -> Option<AnyElemen
                 .border_color(t.line2),
         )
         .child("calls, from references in doze.hcl");
-    let mut row = legend_row(t)
-        .absolute()
-        .right(px(18.))
-        .top(px(14.))
-        .child(calls);
+    let mut row = legend_row(t).absolute().right(px(18.)).top(px(14.));
+    let shares = m.layout.cards.iter().any(|c| c.kind == doze_map::Kind::Use);
+    if shares {
+        row = row.child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .child(crate::shared_mark::rings(t, 12.))
+                .child("shared with other stacks"),
+        );
+    }
+    // In a narrow window the first item shows alone.
+    if window_w >= 1000. || !shares {
+        row = row.child(calls);
+    }
     if window_w >= 1000. {
         row = row
-            .child("chips · what it uses below")
+            // What the chips are is said by the marks when some are shared: the row has to stay clear of the caption.
+            .when(!shares, |d| d.child("chips · what it uses below"))
             .child(
                 div()
                     .flex()

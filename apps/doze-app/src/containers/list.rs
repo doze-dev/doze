@@ -3,7 +3,7 @@
 //! container's switch stays on, because asleep is not off.
 
 use doze_containers_view::container::SLEPT;
-use doze_desk::containers::{Ask, ListGroup, ListPage};
+use doze_desk::containers::{ListGroup, ListPage};
 use doze_desk::overview::Row;
 use gpui::{AnyElement, Context, IntoElement, SharedString, div, prelude::*, px};
 
@@ -215,14 +215,13 @@ fn row(
     }: Cols,
     cx: &mut Context<ContainersView>,
 ) -> AnyElement {
-    let (e, name) = (cx.entity(), r.name.clone());
-    let ask = if r.on { Ask::Stop } else { Ask::Start };
+    let (e, name, flipped) = (cx.entity(), r.name.clone(), r.clone());
     let open: crate::kit::Click = {
-        let (e, name) = (e.clone(), name.clone());
+        let (e, name) = (e.clone(), r.opens().to_owned());
         Box::new(move |_, _, cx| e.update(cx, |v, cx| v.open(&name, PageTab::Overview, cx)))
     };
     // Under way: a spinner where the switch is, the switch's size, so nothing beside it moves; a press asks nothing.
-    let turning = v.acts.busy(&name).is_some();
+    let turning = v.acts.busy(&name).is_some() || v.shared_doing(&r.shared).is_some();
     let flip = div()
         .id(SharedString::from(format!("ct-sw-{name}")))
         .w(px(SWITCH_W))
@@ -233,7 +232,7 @@ fn row(
         .justify_center()
         .on_click(move |_, _, cx| {
             cx.stop_propagation();
-            e.update(cx, |v, cx| v.ask(ask, &name, false, cx));
+            e.update(cx, |v, cx| v.flip(&flipped, cx));
         })
         .when(turning, |d| {
             d.child(crate::widgets::spinner(
@@ -333,6 +332,7 @@ fn group(
     cx: &mut Context<ContainersView>,
 ) -> gpui::Div {
     let open = !v.folded.contains(&g.key);
+    let theirs = g.key == doze_desk::shared::GROUP;
     let rows: Vec<AnyElement> = if open {
         g.rows.iter().map(|r| row(t, v, r, cols, cx)).collect()
     } else {
@@ -344,7 +344,11 @@ fn group(
         .flex_none()
         .rounded(px(10.))
         .border_1()
-        .border_color(t.line)
+        .border_color(if theirs {
+            crate::shared_mark::border(t)
+        } else {
+            t.line
+        })
         .bg(t.panel)
         .child(super::project::head(t, v, g, cx))
         .children(rows)

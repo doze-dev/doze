@@ -110,8 +110,11 @@ impl Root {
             line: self.status.line.clone(),
         };
         self.library.update(cx, |l, cx| l.feed(fed, cx));
+        let stacks = self.hub.stacks();
+        let sharing = self.hub.sharing();
+        let (shared_awake, _) = doze_desk::pulse::Once::new(sharing.as_ref(), &stacks).awake();
         let bar = doze_desk::pulse::bar(
-            &self.hub.stacks(),
+            (&stacks, shared_awake),
             &self.status.line,
             (&self.library.read(cx).lib.machine, &self.attn.machine),
             &self.attn.list,

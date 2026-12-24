@@ -24,6 +24,8 @@ mod project;
 pub(crate) mod routed;
 pub(crate) mod row_menu;
 mod settings;
+mod shared;
+mod shared_page;
 mod shelf;
 mod shell;
 mod undo;
@@ -57,6 +59,8 @@ pub(crate) enum ContainersEvent {
     Fail(String),
     /// Ask this question over the window (the app's own confirmation).
     Ask(Box<doze_desk::act::Dialog>),
+    /// Open this stack's page (one that uses a shared container).
+    Stack(doze_desk::StackKey),
     /// Open the sheet that changes this setting of the engine (its row's label) over the window.
     Setting(&'static str),
 }
@@ -75,6 +79,8 @@ pub(crate) enum PageTab {
     Shell,
     /// The engine's view of it, whole.
     Inspect,
+    /// What happened to it: a shared container's page alone.
+    Activity,
 }
 
 impl PageTab {
@@ -93,6 +99,7 @@ impl PageTab {
             PageTab::Files => "Files",
             PageTab::Shell => "Shell",
             PageTab::Inspect => "Inspect",
+            PageTab::Activity => "Activity",
         }
     }
 
@@ -100,6 +107,7 @@ impl PageTab {
     pub(crate) fn parse(s: &str) -> Option<PageTab> {
         PageTab::ALL
             .into_iter()
+            .chain([PageTab::Activity])
             .find(|t| t.title().eq_ignore_ascii_case(s))
     }
 }
@@ -109,6 +117,8 @@ impl PageTab {
 pub(crate) enum Shown {
     List(ListPage),
     Page(Box<ContainerPage>),
+    /// The page of a container several stacks share.
+    Shared(Box<shared::SharedShown>),
     Images(ImagesPage),
     Volumes(String, Vec<VolumeLine>),
     Engine(Option<Box<EnginePage>>),
@@ -125,6 +135,10 @@ pub(crate) struct ContainersView {
     pub(crate) shown: Shown,
     /// The engine as last read (the Inspect tab shows a container's view whole).
     pub(crate) state: EngineState,
+    /// The containers several stacks share, as doze's own daemon and those stacks last said, and what was asked of
+    /// them and is not answered yet.
+    pub(crate) shared: Vec<doze_desk::shared::Shared>,
+    pub(crate) shared_acts: Vec<shared::Doing>,
     pub(crate) docker: Option<DockerCard>,
     /// A read of the engine's settings is in flight (`settings`), and whether another was asked for meanwhile.
     pub(crate) reading_settings: Option<bool>,
@@ -192,6 +206,8 @@ impl ContainersView {
             side: Vec::new(),
             shown: Shown::List(ListPage::default()),
             state: EngineState::default(),
+            shared: Vec::new(),
+            shared_acts: Vec::new(),
             docker: None,
             reading_settings: None,
             sliding: None,
@@ -225,6 +241,9 @@ impl ContainersView {
 
     fn model(&self) -> Shown {
         let (e, now) = (&self.state, self.hub.now_ms());
+        if let Some(s) = self.open.as_deref().and_then(|o| self.shared_model(o)) {
+            return Shown::Shared(Box::new(s));
+        }
         if let Some(name) = &self.open
             && let Some(mut p) = words::container_page(e, name, now)
         {
@@ -243,6 +262,9 @@ impl ContainersView {
                 p.groups.retain(|g| !g.rows.is_empty());
                 doze_desk::containers::why::mark(&mut p, e, &self.tails);
                 self.acts.mark(&mut p);
+                let by = (order::effective(e, self.arranged.0), self.arranged.1);
+                doze_desk::shared::lead(&mut p, &self.shared, &self.state, by, self.hub.now());
+                shared::marks(&mut p.groups, &self.shared_acts);
                 Shown::List(doze_desk::containers::filter::filtered(&p, &self.query))
             }
             Pane::Images => Shown::Images(words::images(e, now, self.cleaning)),
@@ -259,6 +281,7 @@ impl ContainersView {
         let state = self.hub.engine();
         why::watch(self, &state, cx);
         self.settle(&state, cx);
+        self.shared = self.hub.shared();
         let side = words::side(&state);
         let changed = state != self.state;
         // The engine tells no event for its settings: read again when the engine itself changed.
@@ -310,7 +333,7 @@ impl ContainersView {
         self.pane = Pane::Containers;
         self.open = Some(name.to_owned());
         // Back on the list, the keys are where the person left.
-        self.selected = Some(name.to_owned());
+        self.selected = Some(self.row_name(name));
         self.tab = tab;
         self.refresh(cx);
         self.fetch(cx);
@@ -385,6 +408,11 @@ impl Render for ContainersView {
             && self.shell.focus.is_some();
         self.wide = window.viewport_size().width >= px(list::WIDE);
         let paged = self.paged();
+        let shared_page = match &self.shown {
+            Shown::Shared(x) => Some(x.clone()),
+            _ => None,
+        };
+        let width = f32::from(window.viewport_size().width);
         if listing {
             self.ensure_filter(window, cx);
         }
@@ -396,6 +424,7 @@ impl Render for ContainersView {
         let body = match self.shown.clone() {
             Shown::List(p) => list::page(&t, self, &p, filter_on, cx).into_any_element(),
             Shown::Page(p) => page::page(&t, self, &p, cx).into_any_element(),
+            Shown::Shared(x) => shared_page::page(&t, self, &x, width, cx).into_any_element(),
             Shown::Images(p) => shelf::images(&t, &p, self.wide, cx).into_any_element(),
             Shown::Volumes(s, rows) => {
                 shelf::volumes(&t, &s, &rows, self.wide, cx).into_any_element()
@@ -413,7 +442,10 @@ impl Render for ContainersView {
             .on_action(cx.listener(|v, _: &Back, _, cx| v.step_back(cx)))
             .on_action(cx.listener(|v, _: &SleepIt, _, cx| v.sleep_selected(cx)))
             .map(|d| keys::row_actions(d, cx))
-            .child(parts::side(&t, self, cx))
+            .child(match &shared_page {
+                Some(x) => shared_page::side(&t, self, x, cx).into_any_element(),
+                None => parts::side(&t, self, cx).into_any_element(),
+            })
             .child(
                 div()
                     .flex()
@@ -436,6 +468,9 @@ impl Render for ContainersView {
                             .child(body),
                     )
                     .when(listing, |d| d.child(keys::keys(&t)))
+                    .when_some(shared_page, |d, x| {
+                        d.child(keys::shared_keys(&t, &x.page.verbs))
+                    })
                     .when_some(paged, |d, (sleeps, on)| {
                         d.child(keys::page_keys(&t, sleeps, on, shell_tab))
                     }),

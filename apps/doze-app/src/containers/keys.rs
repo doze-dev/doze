@@ -3,6 +3,7 @@
 //! (`doze_desk::containers::filter`); this keeps the box, the selection and what each key asks.
 
 use doze_desk::containers::{Ask, Pane, filter};
+use doze_desk::shared::{SharedAct, is_key};
 use gpui::{Context, IntoElement, Window, div, prelude::*, px};
 use gpui_component::input::{Input, InputEvent, InputState};
 
@@ -77,9 +78,13 @@ impl ContainersView {
 
     /// `z`: the open container, else the selected row, to sleep now, where Sleep now is offered; else says why not.
     pub(super) fn sleep_selected(&mut self, cx: &mut Context<Self>) {
-        let Some(name) = self.open.clone().or_else(|| self.chosen().map(|r| r.name)) else {
+        let Some(name) = self.at_hand() else {
             return;
         };
+        if is_key(&name) {
+            self.shared_press(&name, SharedAct::Sleep, cx);
+            return;
+        }
         let Some(c) = self.state.containers.iter().find(|c| c.name == name) else {
             return;
         };
@@ -142,38 +147,59 @@ impl ContainersView {
         filter::row(p, self.selected.as_deref()?).cloned()
     }
 
+    /// What the keys act on: the container open, else the selected row's (`Row::opens`).
+    fn at_hand(&self) -> Option<String> {
+        self.open
+            .clone()
+            .or_else(|| self.chosen().map(|r| r.opens().to_owned()))
+    }
+
     /// ⏎: its page.
     pub(super) fn open_selected(&mut self, cx: &mut Context<Self>) {
         if let Some(r) = self.chosen() {
-            self.open(&r.name, PageTab::Overview, cx);
+            self.open(r.opens(), PageTab::Overview, cx);
         }
     }
 
     /// `l`: its page at Logs.
     pub(super) fn logs_selected(&mut self, cx: &mut Context<Self>) {
+        if self.shared_logs(cx) {
+            return;
+        }
         if let Some(r) = self.chosen() {
-            self.open(&r.name, PageTab::Logs, cx);
+            self.open(r.opens(), PageTab::Logs, cx);
         }
     }
 
     /// Space: its switch, as a click on it asks.
     pub(super) fn toggle_selected(&mut self, cx: &mut Context<Self>) {
         if let Some(r) = self.chosen() {
-            let ask = if r.on { Ask::Stop } else { Ask::Start };
-            self.ask(ask, &r.name, false, cx);
+            self.flip(&r, cx);
         }
+    }
+
+    /// A row's switch: Start or Stop; a shared container's turns it off, or on again, for every stack.
+    pub(super) fn flip(&mut self, r: &doze_desk::overview::Row, cx: &mut Context<Self>) {
+        if !r.shared.is_empty() {
+            let act = if r.on { SharedAct::Off } else { SharedAct::On };
+            self.shared_press(&r.shared, act, cx);
+            return;
+        }
+        let ask = if r.on { Ask::Stop } else { Ask::Start };
+        self.ask(ask, &r.name, false, cx);
     }
 
     /// `y`: its address, as the stack List copies one.
     pub(super) fn copy_selected(&mut self, cx: &mut Context<Self>) {
         if let Some(r) = self.chosen() {
-            self.copy_named(&r.name, cx);
+            self.copy_named(r.opens(), cx);
         }
     }
 
     /// Copies the address of the container `name` (`y`, its ⋯ menu's Copy address).
     pub(crate) fn copy_named(&mut self, name: &str, cx: &mut Context<Self>) {
-        match self.address_of(name) {
+        let (at, name) = (self.address_of(name), self.row_name(name));
+        match at {
             None => self.say(format!("{name} has no address to copy."), cx),
             Some(a) => {
                 crate::outward::copy(cx, &a.copy);
@@ -185,12 +211,16 @@ impl ContainersView {
     /// `o`: the selected container's address, opened (or copied when it is not a web server's).
     pub(super) fn open_selected_address(&mut self, cx: &mut Context<Self>) {
         if let Some(r) = self.chosen() {
-            self.open_address(&r.name, cx);
+            self.open_address(r.opens(), cx);
         }
     }
 
     /// `r`: the selected container, restarted where Restart is offered; else says why not.
     pub(super) fn restart_selected(&mut self, cx: &mut Context<Self>) {
+        if let Some(image) = self.at_hand().filter(|n| is_key(n)) {
+            self.shared_press(&image, SharedAct::Restart, cx);
+            return;
+        }
         let Some(r) = self.chosen() else {
             return;
         };
@@ -206,8 +236,15 @@ impl ContainersView {
 
     /// ⌫: the selected container, removed behind the Undo bar (a doze stack's asks first).
     pub(super) fn remove_selected(&mut self, cx: &mut Context<Self>) {
-        if let Some(r) = self.chosen() {
+        let Some(r) = self.chosen() else {
+            return;
+        };
+        if r.shared.is_empty() {
             self.ask_remove(&r.name, cx);
+        } else {
+            let said =
+                "is shared: it goes when no stack asks for it any more. Reset… deletes its data.";
+            self.say(format!("{} {said}", r.name), cx);
         }
     }
 }
@@ -297,6 +334,18 @@ pub(super) fn keys(t: &Tokens) -> impl IntoElement {
         &keys,
         "a sleeping container's switch stays on: asleep is not off",
     )
+}
+
+/// The keys bar under a shared container's page: those its state offers.
+pub(super) fn shared_keys(t: &Tokens, verbs: &[SharedAct]) -> impl IntoElement {
+    let mut keys = vec![(chip_of("Close"), "up"), (chip_of("Its logs"), "logs")];
+    if verbs.contains(&SharedAct::Sleep) {
+        keys.push((chip_of("Sleep now"), "sleep"));
+    }
+    if verbs.contains(&SharedAct::Restart) {
+        keys.push((chip_of("Restart it"), "restart"));
+    }
+    keys_bar(t, &keys, "")
 }
 
 /// The keys bar under a container's page: the way back, and its sleep when it is offered. A doze stack's that Turn on

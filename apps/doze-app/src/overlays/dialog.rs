@@ -143,7 +143,7 @@ fn facts(t: &Tokens, v: &DialogView) -> Option<AnyElement> {
     }
     let lines = facts.iter().map(|f| {
         let words = f.spans.iter().map(|sp| {
-            let d = div().child(s(&sp.text));
+            let d = div().min_w_0().child(s(&sp.text));
             match (sp.strong, sp.mono) {
                 (_, true) => d.mono_face().font_weight(ty::SEMIBOLD).text_color(t.bright),
                 (true, _) => d.font_weight(ty::SEMIBOLD).text_color(t.bright),

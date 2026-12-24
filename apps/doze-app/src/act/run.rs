@@ -33,6 +33,10 @@ impl Acts {
             );
             return;
         }
+        if self.hub.shared_image(key, name).is_some() {
+            self.shared_verb(key, &st, name, verb, cx);
+            return;
+        }
         if name.is_empty() {
             // The whole stack ("Sleep everything in shop"): the daemon takes no target as every one, as Go's `Do`.
             self.run_verbs(key, verb, vec![String::new()], cx);

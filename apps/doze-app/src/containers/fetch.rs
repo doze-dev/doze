@@ -37,9 +37,8 @@ impl ContainersView {
         if self.log.as_ref().is_some_and(|(n, _)| *n == name) {
             return;
         }
-        let hub = self.hub.clone();
+        let (hub, who) = (self.hub.clone(), self.log_name(&name));
         cx.spawn(async move |this, cx| {
-            let who = name.clone();
             let lines = cx
                 .background_executor()
                 .spawn(async move { hub.container_log(&who, 200) })

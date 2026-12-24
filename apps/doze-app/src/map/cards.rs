@@ -157,6 +157,9 @@ fn top_row(
                 .child(icon("icons/pin.svg", 13. * z.0, t.accent)),
         );
     }
+    if c.kind == Kind::Use {
+        return row.child(div().flex_1()).child(shared_pill(t, z));
+    }
     if let Some(text) = super::state::mem(r) {
         row = row.child(
             div()
@@ -169,6 +172,24 @@ fn top_row(
         );
     }
     row
+}
+
+/// The "shared" pill at the card's zoom.
+fn shared_pill(t: &Tokens, z: Z) -> gpui::Div {
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(z.p(5.))
+        .h(z.p(20.))
+        .px(z.p(8.))
+        .rounded(z.p(10.))
+        .border_1()
+        .border_color(crate::shared_mark::pill_border(t))
+        .text_size(z.p(ty::XS))
+        .text_color(crate::shared_mark::ink(t))
+        .child(crate::shared_mark::rings(t, 12. * z.0))
+        .child(doze_display::SHARED_MARK)
 }
 
 fn frame(t: &Tokens, z: Z, c: &Card, at: (f32, f32), radius: f32) -> gpui::Div {
@@ -235,6 +256,7 @@ struct Mark {
 fn chips(t: &Tokens, z: Z, m: &MapView, c: &Card, mark: Mark) -> gpui::Div {
     let r = m.rows.get(&c.name);
     let chip = |text: &str| {
+        let shared = m.rows.get(text).is_some_and(|r| r.shared);
         let d = div()
             .flex()
             .flex_none()
@@ -245,6 +267,12 @@ fn chips(t: &Tokens, z: Z, m: &MapView, c: &Card, mark: Mark) -> gpui::Div {
             .text_size(z.p(ty::XS_UP));
         let d = if mark.sel {
             d.bg(t.accent).text_color(t.on_accent)
+        } else if shared {
+            d.gap(z.p(5.))
+                .border_1()
+                .border_color(crate::shared_mark::pill_border(t))
+                .text_color(crate::shared_mark::ink(t))
+                .child(crate::shared_mark::rings(t, 12. * z.0))
         } else {
             d.bg(t.sel).text_color(t.text)
         };
@@ -260,6 +288,10 @@ fn chips(t: &Tokens, z: Z, m: &MapView, c: &Card, mark: Mark) -> gpui::Div {
     if c.quiet {
         let (word, color) = match (c.kind, r) {
             (Kind::Task, Some(r)) => (r.look.word().to_string(), t.tone(r.look.tone())),
+            // "Shared" is what several stacks use, once this one has such containers.
+            _ if m.layout.cards.iter().any(|c| c.kind == Kind::Use) => {
+                ("nothing below".to_string(), t.dim)
+            }
             _ => ("no shared services".to_string(), t.dim),
         };
         row = row.child(
@@ -394,7 +426,15 @@ fn shared_card(
         .gap(z.p(3.))
         .px(z.p(13.))
         .py(z.p(10.));
-    let st = super::state::frame(t, r, false);
+    let theirs = c.kind == Kind::Use;
+    let mut st = super::state::frame(t, r, false);
+    if theirs {
+        // Dashed whatever its state: it stands outside this stack.
+        st.dashed = true;
+        if st.border == t.line {
+            st.border = crate::shared_mark::pill_border(t);
+        }
+    }
     let (border, moving) = framed_border(t, m, c, st.border);
     f = f
         .border_color(border)
@@ -425,11 +465,25 @@ fn shared_card(
         (Kind::Service, _) => "brought in by you".to_string(),
         // A container block: its own word, never a module's engine (the engine there is the containers engine).
         (Kind::Container, _) => "container".to_string(),
-        (Kind::Use, _) => "shared container".to_string(),
         (_, Some(e)) if !e.is_empty() => e,
         _ => "module".to_string(),
     };
     let users = c.uses.len();
+    if theirs {
+        // Its connections are every stack's together: which are from here is not known, so the apps are counted apart.
+        let apps = match users {
+            0 => "no app here uses it".to_owned(),
+            1 => "1 app here".to_owned(),
+            n => format!("{n} apps here"),
+        };
+        let now = r.map(|r| r.because.clone()).unwrap_or_default();
+        return f
+            .when(mark.opacity < 1.0, |d| d.opacity(mark.opacity))
+            .child(top_row(t, z, (c, r), false, sw))
+            .child(line().child(SharedString::from(apps)))
+            .child(line().child(SharedString::from(now)))
+            .into_any_element();
+    }
     let mut used = div()
         .flex()
         .child(

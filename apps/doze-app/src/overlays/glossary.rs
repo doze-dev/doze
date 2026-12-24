@@ -4,7 +4,7 @@ use doze_display::Look;
 
 /// The words a person meets, what each means, and its tone (Go's help.tsx glossary). A state's word is the words' own
 /// (`doze_display::Look`), so the sheet cannot drift from the rows; a task's three words, which Go's sheet left out, too.
-pub(super) const WORDS: [(&str, &str, &str); 16] = [
+pub(super) const WORDS: [(&str, &str, &str); 19] = [
     (
         Look::Awake.word(),
         "ok",
@@ -49,6 +49,21 @@ pub(super) const WORDS: [(&str, &str, &str); 16] = [
         Look::Paused.word(),
         "dim",
         "enabled = false in doze.hcl; only the file brings it back",
+    ),
+    (
+        Look::SetupFailed.word(),
+        "bad",
+        "its part of a shared container could not be made; the container’s page says why",
+    ),
+    (
+        Look::BeingReset.word(),
+        "cool",
+        "its part of a shared container is being deleted and made again",
+    ),
+    (
+        Look::Restarting.word(),
+        "cool",
+        "doze is starting the shared containers again; nothing to do",
     ),
     ("pinned", "bright", "never sleeps, whatever holds it"),
     (

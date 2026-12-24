@@ -68,7 +68,11 @@ pub(super) fn keys(
                     (chip_of("Filter"), "filter"),
                     (chip_of("Close"), "home"),
                 ],
-                "from Home: click a stack",
+                if v.home.vitals.state.shared > 0 {
+                    "↵ on a shared one opens it in Containers"
+                } else {
+                    "from Home: click a stack"
+                },
             ),
         }
     };

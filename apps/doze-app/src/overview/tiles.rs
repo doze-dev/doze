@@ -68,6 +68,10 @@ pub(super) fn row_switch(
     cx: &mut Context<OverviewView>,
 ) -> AnyElement {
     let n = r.name.clone();
+    // Nothing here turns it on or off for the other stacks: the mark stands where the switch would.
+    if !r.shared.is_empty() {
+        return crate::shared_mark::pill(t, &r.name).into_any_element();
+    }
     if turning {
         return turning_switch(t, r);
     }
@@ -215,7 +219,9 @@ fn tile(
     (selected, stack, keys, turning): (bool, &str, (Option<&gpui::FocusHandle>, bool), bool),
     cx: &mut Context<OverviewView>,
 ) -> impl IntoElement {
-    let off = !r.on && r.kind != "task";
+    let shared = !r.shared.is_empty();
+    // A shared one is no less there asleep: other stacks may be using it, and it has no switch to be off.
+    let off = !r.on && r.kind != "task" && !shared;
     // As shell.css orders them: in trouble, then off (no fill, a dashed frame, even when selected), then selected. A
     // failed one is both: its red frame, dashed, and no fill (doze stopped trying; it waits for you).
     let (border, bg) = if r.trouble {
@@ -226,6 +232,8 @@ fn tile(
         (if selected { t.line2 } else { t.line }, t.bg)
     } else if selected {
         (t.line2, mix(t.accent, t.panel, 7.))
+    } else if shared {
+        (crate::shared_mark::border(t), t.panel)
     } else {
         (t.line, t.panel)
     };

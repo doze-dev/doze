@@ -50,7 +50,14 @@ impl Root {
             .stacks
             .values()
             .any(|p| p.intersects(doze_desk::Parts::INSTANCES | doze_desk::Parts::LIST));
-        if !batch.hub.is_empty() || stacks_said {
+        // What the shared containers' own daemon says: their memory, who uses each, their journal.
+        let sharing = self.hub.sharing().is_some_and(|s| {
+            let said = batch.parts(&s.key);
+            !said
+                .without(doze_desk::Parts::LOGS.union(doze_desk::Parts::CONSOLE))
+                .is_empty()
+        });
+        if !batch.hub.is_empty() || stacks_said || sharing {
             self.containers.update(cx, |c, cx| c.refresh(cx));
         }
         if !batch.hub.is_empty() || !batch.stacks.is_empty() {
@@ -104,6 +111,9 @@ impl Root {
                 }
                 crate::containers::ContainersEvent::Ask(d) => {
                     this.containers_dialog((**d).clone(), window, cx)
+                }
+                crate::containers::ContainersEvent::Stack(key) => {
+                    this.go(Screen::Stack(key.clone()), window, cx);
                 }
                 crate::containers::ContainersEvent::Setting(label) => {
                     this.engine_setting(label, window, cx)
@@ -190,7 +200,10 @@ impl Root {
                 sheets::VERB_REMOVE_VOLUME => this.containers.update(cx, |c, cx| {
                     c.ask_each(doze_desk::containers::Ask::RemoveVolume, &targets, cx);
                 }),
-                _ => {}
+                // A shared container's questions: each names the image, or the stack whose data goes.
+                word => this
+                    .containers
+                    .update(cx, |c, cx| c.shared_chosen(word, &targets, cx)),
             }
         })
         .detach();

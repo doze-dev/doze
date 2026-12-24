@@ -99,11 +99,22 @@ fn legend(t: &Tokens, parts: &[Part]) -> gpui::Div {
         }))
 }
 
+/// A quiet line at a tile's foot, when there is one to say.
+fn note(t: &Tokens, words: &str) -> Option<gpui::Div> {
+    (!words.is_empty()).then(|| {
+        nowrap(div())
+            .text_size(px(ty::SM))
+            .text_color(t.dim)
+            .child(s(words))
+    })
+}
+
 fn running(t: &Tokens, x: &Tiles) -> AnyElement {
     let r = &x.running;
     tile(t, "tile-running", ("Running now", &r.total, &r.cpu))
         .child(split(t, &r.parts))
         .child(legend(t, &r.parts))
+        .children(note(t, &r.note))
         .into_any_element()
 }
 
@@ -133,7 +144,7 @@ fn asleep(t: &Tokens, x: &Tiles) -> AnyElement {
                     .child("From each one's memory when it last ran."),
             );
     }
-    el.into_any_element()
+    el.children(note(t, &a.at)).into_any_element()
 }
 
 fn bars(t: &Tokens, hours: &[u32]) -> gpui::Div {
@@ -185,6 +196,7 @@ fn containers(t: &Tokens, x: &Tiles, cx: &mut Context<LibraryView>) -> AnyElemen
     if !c.line.is_empty() {
         el = el.child(nowrap(div()).text_color(t.text).child(s(&c.line)));
     }
+    el = el.children(note(t, &c.shared));
     if let Some(d) = &c.docker {
         el = el.child(
             nowrap(div())

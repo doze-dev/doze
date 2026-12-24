@@ -159,6 +159,14 @@ impl OverviewView {
         else {
             return;
         };
+        if !r.shared.is_empty() {
+            // Refused in words, by the one place every verb goes through; nothing to say of a stack that is down.
+            if !r.down {
+                let v = if r.on { Verb::Sleep } else { Verb::Wake };
+                self.verb(name, v, cx);
+            }
+            return;
+        }
         if r.down {
             if r.kind != "task" && !r.off {
                 self.stack_act(StackAction::Up(vec![r.name.clone()]), cx);
