@@ -187,6 +187,13 @@ gives the container another name.
   script: the container is made again with this project's settings, for all of them, and each of the others is to write
   them too. `-y` does not say it. Nothing is stopped, started or changed before. `doze lint --to-start` refuses in the same
   words, and with `--change-shared` judges the file as if it was said. `--json` has who and what in `error.differs`.
+- **In a project**, `doze status`, `why` and `logs` show it as any other block: its state and its lines are read from the
+  daemon that runs it. `sleep`, `restart`, `off`, `on`, `reset` and `pin` of it are refused before anything is done, with
+  the command that does it for every project. `doze sleep` and `doze down` leave it as it is, and say so.
+- **For every project**: `doze containers sleep|restart|off|on|reset|rm <name>`, by the shared name (`shared-<name>` when
+  another container has that one too). Each says which projects it touches. `off` (while projects use it), `reset` and
+  `rm` ask first, and want `-y` with no terminal. `rm` leaves its volumes for the next one of the name, `rm -v` deletes
+  them, and neither goes while a project uses it.
 - **`url` is no setting**: it is how this project's clients reach the container, and in which database, so each project
   writes its own. The variables of an `env_file` are settings and where the file is, is not. Two spellings of one image
   (`docker.io/library/postgres:18`) are one, and the order of volumes says nothing.

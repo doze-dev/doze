@@ -249,6 +249,10 @@ mod engine_ops {
             "top",
             // A container by its .doze name in the browser: reads `container.list`, which every list does.
             "open",
+            // Of a container that projects share: the daemon that runs it does these, not the engine.
+            "off",
+            "on",
+            "reset",
         ];
         let containers = root.find_subcommand("containers").unwrap();
         for sub in containers.get_subcommands() {

@@ -1,0 +1,173 @@
+# A shared container whose port another program has: the project that asks why is told, and so is the list of containers.
+@ project bare
+@ unix
+@ engine awake
+@ daemon shared-user
+@ shared shared-owner-held
+@ now 2026-12-04T09:00:00Z
+
+$ doze status
+exit 0
+stdout:
+|       NAME   ENGINE        STATE    ENDPOINT                       CONNS   MEM   CPU   NOTE
+| Apps
+|   ●   api    app           awake    127.0.0.1:8080                 -       40M   -
+| Containers
+|   ✗   db     postgres:18   failed   postgres-18.shared.doze:5432   -       -     -     its log says why
+| 
+| 1 awake · 40M resident · connect to any endpoint to wake it
+json exit 0
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze status",
+|   "ok": true,
+|   "data": {
+|     "daemon": {
+|       "running": true
+|     },
+|     "services": [
+|       {
+|         "conns": 0,
+|         "cpuPercent": 0.1,
+|         "dependsOn": [
+|           "db"
+|         ],
+|         "enabled": true,
+|         "endpoint": "127.0.0.1:8080",
+|         "engine": "process",
+|         "group": "app",
+|         "live": {
+|           "conns": 0,
+|           "cpu": 0.1,
+|           "declared": true,
+|           "endpoint": "127.0.0.1:8080",
+|           "engine": "process",
+|           "idle_since": "0001-01-01T00:00:00Z",
+|           "kind": "app",
+|           "name": "api",
+|           "needs": [
+|             "db"
+|           ],
+|           "next_restart": "0001-01-01T00:00:00Z",
+|           "pid": 4401,
+|           "ram": 41943040,
+|           "started_at": "2026-12-04T08:19:00Z",
+|           "state": "active",
+|           "version": ""
+|         },
+|         "memBytes": 41943040,
+|         "name": "api",
+|         "state": "active",
+|         "word": "awake"
+|       },
+|       {
+|         "address": "postgres-18.shared.doze:5432",
+|         "conns": 0,
+|         "cpuPercent": 0,
+|         "domain": "postgres-18.shared.doze",
+|         "enabled": true,
+|         "endpoint": "postgres-18.shared.doze:5432",
+|         "engine": "containers",
+|         "group": "container",
+|         "live": {
+|           "address": "postgres-18.shared.doze:5432",
+|           "conns": 0,
+|           "declared": true,
+|           "domain": "postgres-18.shared.doze",
+|           "endpoint": "postgres-18.shared.doze:5432",
+|           "engine": "containers",
+|           "idle_after": 120000000000,
+|           "idle_since": "0001-01-01T00:00:00Z",
+|           "kind": "container",
+|           "last_error": "its port 5432 on 127.0.0.1 is held by postgres (pid 812). Its projects' apps look for it there, so doze gives it no other: it comes back once the port is free",
+|           "name": "db",
+|           "next_restart": "0001-01-01T00:00:00Z",
+|           "pid": 0,
+|           "run": "postgres:18",
+|           "shared": "postgres-18",
+|           "started_at": "2026-12-04T08:19:00Z",
+|           "state": "failed",
+|           "url": "postgres://postgres@postgres-18.shared.doze:5432/postgres",
+|           "version": ""
+|         },
+|         "memBytes": 0,
+|         "name": "db",
+|         "shared": "postgres-18",
+|         "state": "failed",
+|         "url": "postgres://postgres@postgres-18.shared.doze:5432/postgres",
+|         "word": "failed"
+|       }
+|     ]
+|   }
+| }
+
+$ doze why db
+exit 0
+stdout:
+| db is failed
+|   its port 5432 on 127.0.0.1 is held by postgres (pid 812). Its projects' apps look for it there, so doze gives it no other: it comes back once the port is free
+|   no restarts
+|   the journal has nothing about it yet
+json exit 0
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze why",
+|   "ok": true,
+|   "data": {
+|     "because": "its port 5432 on 127.0.0.1 is held by postgres (pid 812). Its projects' apps look for it there, so doze gives it no other: it comes back once the port is free",
+|     "events": [],
+|     "live": {
+|       "address": "postgres-18.shared.doze:5432",
+|       "conns": 0,
+|       "declared": true,
+|       "domain": "postgres-18.shared.doze",
+|       "endpoint": "postgres-18.shared.doze:5432",
+|       "engine": "containers",
+|       "idle_after": 120000000000,
+|       "idle_since": "0001-01-01T00:00:00Z",
+|       "kind": "container",
+|       "last_error": "its port 5432 on 127.0.0.1 is held by postgres (pid 812). Its projects' apps look for it there, so doze gives it no other: it comes back once the port is free",
+|       "name": "db",
+|       "next_restart": "0001-01-01T00:00:00Z",
+|       "pid": 0,
+|       "run": "postgres:18",
+|       "shared": "postgres-18",
+|       "started_at": "2026-12-04T08:19:00Z",
+|       "state": "failed",
+|       "url": "postgres://postgres@postgres-18.shared.doze:5432/postgres",
+|       "version": ""
+|     },
+|     "name": "db",
+|     "restarts": 0,
+|     "running": true,
+|     "state": "failed"
+|   }
+| }
+
+$ doze containers
+exit 0
+stdout:
+|       NAME            STATE    IMAGE            ADDRESS          MEM       IN STATE   PART OF
+|   ·   pg              asleep   postgres:17      localhost:5432   [64 MB]   2h5m       -
+|   ●   shop-web-1      awake    node:22-alpine   -                118 MB    41m        shop · stack
+|   ●   shop-worker-1   awake    node:22-alpine   -                45 MB     41m        shop · stack
+stderr:
+|   3 containers · 2 awake · 1 asleep
+|   1 stopped container not shown (1 failed): doze containers -a
+|   postgres-18: its port 5432 on 127.0.0.1 is held by postgres (pid 812). Its projects' apps look for it there, so doze gives it no other: it comes back once the port is free
+json exit 2
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze containers",
+|   "ok": false,
+|   "error": {
+|     "code": "usage",
+|     "message": "doze containers prints the doze/v2 contract, not the --json (doze/v1) envelope",
+|     "exit": 2,
+|     "id": "DZ0103",
+|     "fix": "use -o json"
+|   }
+| }

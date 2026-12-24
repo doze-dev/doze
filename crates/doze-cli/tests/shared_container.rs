@@ -160,7 +160,7 @@ fn minus_y_answers_it() {
 #[test]
 fn no_other_command_starts_it_unasked() {
     let m = Moved::new();
-    for args in [&["reset", "db", "-y"][..], &["lint", "--to-start"]] {
+    for args in [&["wake", "db"][..], &["lint", "--to-start"]] {
         let r = m.doze(None, args);
         assert_eq!(r.code, 9, "{args:?}: {}{}", r.stdout, r.stderr);
         assert!(

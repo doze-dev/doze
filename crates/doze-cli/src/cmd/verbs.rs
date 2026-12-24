@@ -17,8 +17,10 @@ use crate::cmd::report::Report;
 use crate::ctx::Ctx;
 use crate::diag::{Diagnostic, ids};
 use crate::output::{Done, Mode, Outcome};
+use crate::shared;
 use crate::stack::{self, Stack};
 use crate::view::View;
+use doze_containers_cli::SharedAct;
 use doze_control::{Connection, Snapshot, Verb};
 use std::time::{Duration, Instant};
 
@@ -60,6 +62,7 @@ pub(crate) fn wake(ctx: &mut Ctx<'_>, mode: &Mode, a: &Names) -> Outcome {
 pub(crate) fn restart(ctx: &mut Ctx<'_>, mode: &Mode, a: &SomeNames) -> Outcome {
     let names = stack::unique(&a.names);
     let looked = Looked::new(ctx, mode, &names)?;
+    shared::not_for_one(&looked.snap.instances, &names, SharedAct::Restart)?;
     if a.dry.dry_run {
         let plan = dry::restart(&looked.snap, &names);
         return Ok(Done::ok(View::Plan(looked.planned(plan))));
@@ -129,6 +132,7 @@ pub(crate) fn sleep(ctx: &mut Ctx<'_>, mode: &Mode, a: &Names) -> Outcome {
     let snap = stack::snapshot(&conn)?;
     let names = stack::unique(&a.names);
     stack::check_names(&snap, &names)?;
+    shared::not_for_one(&snap.instances, &names, SharedAct::Sleep)?;
     if a.dry.dry_run {
         return Ok(Done::ok(View::Plan(dry::sleep(&snap, &names))));
     }
@@ -151,6 +155,13 @@ pub(crate) fn sleep(ctx: &mut Ctx<'_>, mode: &Mode, a: &Names) -> Outcome {
         ctx.out,
         &format!("{} everything is asleep", mode.out().ok("✓")),
     );
+    let names: Vec<String> = stack::declared(&snap)
+        .filter(|v| !v.shared.is_empty())
+        .map(|v| v.shared.clone())
+        .collect();
+    if let Some(left) = shared::left(&stack::unique(&names)) {
+        r.say(ctx.out, &format!("  {}", mode.out().dim(&left)));
+    }
     Ok(Done::ok(View::Verbs(r)))
 }
 
@@ -158,13 +169,14 @@ pub(crate) fn sleep(ctx: &mut Ctx<'_>, mode: &Mode, a: &Names) -> Outcome {
 pub(crate) fn reset(ctx: &mut Ctx<'_>, mode: &Mode, a: &SomeNames) -> Outcome {
     let names = stack::unique(&a.names);
     let looked = Looked::new(ctx, mode, &names)?;
+    shared::not_for_one(&looked.snap.instances, &names, SharedAct::Reset)?;
     if a.dry.dry_run {
         let plan = dry::reset(&looked.snap, &names);
         return Ok(Done::ok(View::Plan(looked.planned(plan))));
     }
     let r = Report::new(mode);
     if !mode.yes {
-        match confirm_reset(ctx, mode, &names, &shared_said(&looked.snap, &names)) {
+        match confirm_reset(ctx, mode, &names) {
             Ok(true) => {}
             Ok(false) => {
                 r.say(ctx.out, &mode.out().dim("nothing was reset"));
@@ -179,46 +191,24 @@ pub(crate) fn reset(ctx: &mut Ctx<'_>, mode: &Mode, a: &SomeNames) -> Outcome {
     each(ctx, &ask, r, Verb::Reset, &names, ("reset", line))
 }
 
-/// What else there is to say of the shared containers among `names`, a sentence each; empty when there is none.
-fn shared_said(snap: &doze_control::Snapshot, names: &[String]) -> String {
-    let named = snap.instances.iter().filter(|v| names.contains(&v.name));
-    named
-        .filter(|v| !v.shared.is_empty())
-        .map(|v| {
-            format!(
-                "{} is the shared {}: only this project's data in it goes, and the apps that use it restart. ",
-                v.name, v.shared
-            )
-        })
-        .collect()
-}
-
-/// Asks on a terminal; refuses (exit 9) where no one can answer. `shared` is what [`shared_said`] of them.
-fn confirm_reset(
-    ctx: &mut Ctx<'_>,
-    mode: &Mode,
-    names: &[String],
-    shared: &str,
-) -> Result<bool, Diagnostic> {
+/// Asks on a terminal; refuses (exit 9) where no one can answer.
+fn confirm_reset(ctx: &mut Ctx<'_>, mode: &Mode, names: &[String]) -> Result<bool, Diagnostic> {
     let list = names.join(", ");
     if ctx.interactive() && !mode.json {
         let _ = write!(
             ctx.err,
-            "Reset {list}? The data is deleted and provisioned fresh on the next wake. {shared}[y/N] "
+            "Reset {list}? The data is deleted and provisioned fresh on the next wake. [y/N] "
         );
         let _ = ctx.err.flush();
         if let Some(yes) = ctx.host.ask() {
             return Ok(yes);
         }
     }
-    let mut loses = if names.len() == 1 {
+    let loses = if names.len() == 1 {
         format!("{list} loses its data; it starts fresh on its next wake")
     } else {
         format!("{list} lose their data; each starts fresh on its next wake")
     };
-    if !shared.is_empty() {
-        loses = format!("{loses}. {}", shared.trim_end());
-    }
     Err(
         Diagnostic::new(ids::NEEDS_YES, "reset deletes data and will not guess")
             .note(loses)
@@ -235,6 +225,8 @@ pub(crate) fn on_off(ctx: &mut Ctx<'_>, mode: &Mode, a: &SomeNames, off: bool) -
     let (_, ask, snap) = open(ctx, mode, what, &a.names)?;
     let names = stack::unique(&a.names);
     stack::check_names(&snap, &names)?;
+    let act = if off { SharedAct::Off } else { SharedAct::On };
+    shared::not_for_one(&snap.instances, &names, act)?;
     if a.dry.dry_run {
         return Ok(Done::ok(View::Plan(dry::on_off(&snap, &names, off))));
     }

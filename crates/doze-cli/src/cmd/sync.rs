@@ -29,6 +29,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Sync) -> Outcome {
     // The names first, as every command checks them (and doze.hcl, exit 5), before anything is asked or started.
     let stack = Stack::find(ctx, mode)?;
     stack::check_offline(&stack, &names)?;
+    crate::cmd::shares::settled(ctx, &stack.loader.shape(&stack.project)?)?;
     let mut spawned = false;
     let done = synced(ctx, mode, a, &names, &mut spawned);
     if spawned {

@@ -130,6 +130,8 @@ fn up_changes_what_another_project_uses_only_when_told_to() {
         &["up", "web", "-y"],
         &["up", "web", "--dry-run"],
         &["lint", "--to-start"],
+        &["sync", "--dry-run"],
+        &["sync", "-y"],
     ] {
         two.refused("shop", "market", args);
         assert!(!two.runs("shop"), "{args:?} started the stack");

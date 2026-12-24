@@ -8,10 +8,12 @@ use crate::ctx::{Ctx, Host};
 use crate::diag::{Diagnostic, ids};
 use crate::machine;
 use crate::output::{Done, Mode, Outcome};
+use crate::shared;
 use crate::view::View;
 use doze_containers_cli::args::Containers;
 use doze_containers_cli::{
-    Code, Globals, Invocation, Io, Problem, StackAsker, StackRefused, StackVerb, Terminals,
+    Code, Globals, Invocation, Io, Problem, SharedAct, SharedContainer, StackAsker, StackRefused,
+    StackVerb, Terminals,
 };
 use doze_names::setup::{Plan, Shell};
 use std::path::{Path, PathBuf};
@@ -94,6 +96,18 @@ impl doze_containers_cli::Host for Machine<'_> {
             .privileged(&plan, self.prompt)
             .map_err(|r| problem_of(machine::refused(&r, &plan)))
     }
+    fn shared(&self) -> Result<Vec<SharedContainer>, Problem> {
+        match &self.home {
+            Some(home) => shared::all(home).map_err(problem_of),
+            None => Ok(Vec::new()),
+        }
+    }
+    fn shared_act(&self, name: &str, act: SharedAct) -> Result<(), Problem> {
+        match &self.home {
+            Some(home) => shared::act(home, name, act).map_err(problem_of),
+            None => Err(doze_containers_cli::unreached(name, act)),
+        }
+    }
     fn stack_verb(&self, stack: &str, block: &str, verb: StackVerb) -> Result<(), StackRefused> {
         match &self.home {
             Some(home) => stack_verb(home, stack, block, verb),
@@ -163,8 +177,12 @@ fn stack_verb(home: &Path, stack: &str, block: &str, verb: StackVerb) -> Result<
         StackVerb::Off => doze_control::Verb::Off,
         StackVerb::On => doze_control::Verb::On,
     };
-    for r in doze_projects::running(home) {
-        let client = doze_control::Client::socket(r.socket)
+    // No project's stack has the name of the shared containers', and theirs is no project.
+    let shared =
+        (stack == doze_projects::shared::NAME).then(|| doze_projects::shared::key(home).socket());
+    let sockets = doze_projects::running(home).into_iter().map(|r| r.socket);
+    for socket in shared.into_iter().chain(sockets) {
+        let client = doze_control::Client::socket(socket)
             .named("cli")
             .with_timeout(Some(STACK_VERB));
         let Ok(conn) = client.dial() else {

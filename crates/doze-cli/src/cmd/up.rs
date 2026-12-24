@@ -380,7 +380,7 @@ fn follow(ctx: &mut Ctx<'_>, mode: &Mode, ask: &Asker, procs: &[String]) {
         ..Subscription::to(&[Topic::Logs])
     };
     let page = logs::Page::of(ctx, procs);
-    let ended = logs::follow(ctx, mode, &ask.conn, &sub, None, &page);
+    let ended = logs::follow(ctx, mode, (&ask.conn, Some(&sub), None), None, &page);
     let problem = match ended {
         Ok(d) => d.problem,
         Err(d) => Some(d),

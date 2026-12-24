@@ -1,0 +1,132 @@
+# A project that runs without a shared container, because others use it with other settings: that is what its state says, and
+# not how well the container is for them.
+@ project bare
+@ daemon shared-refused
+@ shared shared-owner
+@ now 2026-12-04T09:00:00Z
+
+$ doze status
+exit 0
+stdout:
+|       NAME   ENGINE        STATE     ENDPOINT         CONNS   MEM   CPU   NOTE
+| Apps
+|   ●   api    app           awake     127.0.0.1:8080   -       40M   -
+| Containers
+|   ✗   db     postgres:18   refused   -                -       -     -     market uses the shared container "postgres-18" with other settings: POSTGRES_PASSWORD differs; write the settings as market has them, or give this one a name of its own, as in shared_name = "analytics"
+| 
+| 1 awake · 40M resident · connect to any endpoint to wake it
+json exit 0
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze status",
+|   "ok": true,
+|   "data": {
+|     "daemon": {
+|       "running": true
+|     },
+|     "services": [
+|       {
+|         "conns": 0,
+|         "cpuPercent": 0.1,
+|         "dependsOn": [
+|           "db"
+|         ],
+|         "enabled": true,
+|         "endpoint": "127.0.0.1:8080",
+|         "engine": "process",
+|         "group": "app",
+|         "live": {
+|           "conns": 0,
+|           "cpu": 0.1,
+|           "declared": true,
+|           "endpoint": "127.0.0.1:8080",
+|           "engine": "process",
+|           "idle_since": "0001-01-01T00:00:00Z",
+|           "kind": "app",
+|           "name": "api",
+|           "needs": [
+|             "db"
+|           ],
+|           "next_restart": "0001-01-01T00:00:00Z",
+|           "pid": 4401,
+|           "ram": 41943040,
+|           "started_at": "2026-12-04T08:19:00Z",
+|           "state": "active",
+|           "version": ""
+|         },
+|         "memBytes": 41943040,
+|         "name": "api",
+|         "state": "active",
+|         "word": "awake"
+|       },
+|       {
+|         "conns": 0,
+|         "cpuPercent": 0,
+|         "enabled": true,
+|         "engine": "containers",
+|         "group": "container",
+|         "live": {
+|           "conns": 0,
+|           "declared": true,
+|           "engine": "containers",
+|           "idle_since": "0001-01-01T00:00:00Z",
+|           "kind": "container",
+|           "last_error": "market uses the shared container \"postgres-18\" with other settings: POSTGRES_PASSWORD differs; write the settings as market has them, or give this one a name of its own, as in shared_name = \"analytics\"",
+|           "name": "db",
+|           "next_restart": "0001-01-01T00:00:00Z",
+|           "pid": 0,
+|           "run": "postgres:18",
+|           "shared": "postgres-18",
+|           "started_at": "0001-01-01T00:00:00Z",
+|           "state": "refused",
+|           "version": ""
+|         },
+|         "memBytes": 0,
+|         "name": "db",
+|         "shared": "postgres-18",
+|         "state": "refused",
+|         "word": "refused"
+|       }
+|     ]
+|   }
+| }
+
+$ doze why db
+exit 0
+stdout:
+| db is refused
+|   market uses the shared container "postgres-18" with other settings: POSTGRES_PASSWORD differs; write the settings as market has them, or give this one a name of its own, as in shared_name = "analytics"
+|   no restarts
+|   the journal has nothing about it yet
+json exit 0
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze why",
+|   "ok": true,
+|   "data": {
+|     "because": "market uses the shared container \"postgres-18\" with other settings: POSTGRES_PASSWORD differs; write the settings as market has them, or give this one a name of its own, as in shared_name = \"analytics\"",
+|     "events": [],
+|     "live": {
+|       "conns": 0,
+|       "declared": true,
+|       "engine": "containers",
+|       "idle_since": "0001-01-01T00:00:00Z",
+|       "kind": "container",
+|       "last_error": "market uses the shared container \"postgres-18\" with other settings: POSTGRES_PASSWORD differs; write the settings as market has them, or give this one a name of its own, as in shared_name = \"analytics\"",
+|       "name": "db",
+|       "next_restart": "0001-01-01T00:00:00Z",
+|       "pid": 0,
+|       "run": "postgres:18",
+|       "shared": "postgres-18",
+|       "started_at": "0001-01-01T00:00:00Z",
+|       "state": "refused",
+|       "version": ""
+|     },
+|     "name": "db",
+|     "restarts": 0,
+|     "running": true,
+|     "state": "refused"
+|   }
+| }
