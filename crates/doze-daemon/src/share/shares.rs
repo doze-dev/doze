@@ -54,7 +54,6 @@ pub(super) struct Here {
     pub(super) unknown: Mutex<Option<String>>,
 }
 
-#[derive(Debug)]
 pub(super) struct Inner<F: Fs> {
     pub(super) store: Store<F>,
     pub(super) limits: Limits,
@@ -69,8 +68,16 @@ pub(super) struct Inner<F: Fs> {
 }
 
 /// All of them. Copies are the same ones.
-#[derive(Debug)]
 pub struct Shares<F: Fs = RealFs>(pub(super) Arc<Inner<F>>);
+
+/// The names alone: the engine has planners that have this again, without an end.
+impl<F: Fs> std::fmt::Debug for Shares<F> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let here = self.0.here.try_read();
+        let names: Vec<String> = here.map_or_else(|_| Vec::new(), |h| h.keys().cloned().collect());
+        f.debug_tuple("Shares").field(&names).finish()
+    }
+}
 
 impl<F: Fs> Clone for Shares<F> {
     fn clone(&self) -> Self {

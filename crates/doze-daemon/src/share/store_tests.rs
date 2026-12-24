@@ -2,36 +2,33 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
 use super::*;
+use crate::share::fake::{SECRET, settings};
 use doze_fs::sim::{Cut, DataCut, NameCut, SimFs};
 
 const DIR: &str = "/s";
 
-fn record(stack: &str, number: u32) -> Record {
-    Record {
-        stack: stack.into(),
-        dir: format!("/code/{stack}"),
-        number,
-        password: format!("secret{number}"),
-        phase: Phase::Wanted,
-        why: String::new(),
+fn project(name: &str) -> ShareProject {
+    ShareProject {
+        name: name.into(),
+        dir: format!("/code/{name}"),
     }
 }
 
-fn shared(image: &str, parts: Vec<Record>) -> Shared {
+fn shared(image: &str, projects: Vec<ShareProject>) -> Shared {
     Shared {
-        image: image.into(),
-        parts,
+        settings: serde_json::from_value(settings(image, 5000)).unwrap(),
+        projects,
         ..Shared::default()
     }
 }
 
-fn add(store: &Store<SimFs>, stack: &str, number: u32) -> Result<(), String> {
+fn add(store: &Store<SimFs>, name: &str) -> Result<(), String> {
     store.change(|users| {
         users
             .entry("db-1".into())
             .or_insert_with(|| shared("db:1", vec![]))
-            .parts
-            .push(record(stack, number));
+            .projects
+            .push(project(name));
         Ok(())
     })
 }
@@ -68,38 +65,30 @@ fn no_file_is_nobody_and_a_change_is_there_when_it_is_read_again() {
     let fs = disk();
     let store = Store::open(fs.clone(), Path::new(DIR));
     assert!(store.users().unwrap().is_empty());
-    add(&store, "shop", 1).unwrap();
+    add(&store, "shop").unwrap();
     let again = Store::open(fs, Path::new(DIR));
-    assert_eq!(again.users().unwrap()["db-1"].parts, [record("shop", 1)]);
+    assert_eq!(again.users().unwrap()["db-1"].projects, [project("shop")]);
 }
 
 #[test]
 fn one_that_cannot_be_read_stops_everything_and_is_left_as_it_is() {
     let whole = serde_json::to_string(&Users::from([(
         "db-1".into(),
-        shared("db:1", vec![record("shop", 1), record("blog", 2)]),
+        shared("db:1", vec![project("shop"), project("blog")]),
     )]))
     .unwrap();
     let broken = [
         String::new(),
         "{".into(),
         whole[..whole.len() / 2].into(),
-        whole.replace("wanted", "wnted"),
-        whole.replace("\"number\"", "\"nmber\""),
-        whole.replace("\"blog\"", "\"shop\""),
-        whole.replace("\"blog\"", "\"bl;og\""),
-        whole.replace("\"number\":2", "\"number\":1"),
-        whole.replace("\"number\":2", "\"number\":0"),
-        whole.replace("secret2", "sec ret2"),
+        whole.replace("\"projects\"", "\"prjects\""),
+        whole.replace("\"settings\"", "\"sttings\""),
+        whole.replace("/code/blog", "/code/shop"),
+        whole.replace("/code/blog", "code/blog"),
         whole.replace("db-1", "db 1"),
-        whole.replace("db:1", "db:latest"),
-        whole.replace("db:1", "docker.io/library/db:1"),
-        whole.replace("\"parts\"", "\"prts\""),
-        format!(
-            "{},\"other\":{{\"image\":\"db:1\",\"parts\":[]}}}}",
-            &whole[..whole.len() - 1]
-        ),
-        whole.replace("\"secret2\"", "7"),
+        whole.replace("db:1", "d b"),
+        whole.replace(&format!("\"{SECRET}\""), "7"),
+        whole.replace("\"projects\"", "\"shut\":{\"quiet\":[]},\"projects\""),
     ];
     for b in broken {
         let fs = disk();
@@ -110,13 +99,13 @@ fn one_that_cannot_be_read_stops_everything_and_is_left_as_it_is() {
             why.contains("shares.json") && why.contains("cannot be read"),
             "{why}"
         );
-        assert!(!why.contains("secret"), "{why}");
-        assert_eq!(add(&store, "new", 3).unwrap_err(), why);
+        assert!(!why.contains(SECRET), "{why}");
+        assert_eq!(add(&store, "new").unwrap_err(), why);
         assert_eq!(text(&fs), b, "it was changed");
         // Put right, it is read without a restart.
         put(&fs, &whole);
-        add(&store, "new", 3).unwrap();
-        assert_eq!(store.users().unwrap()["db-1"].parts.len(), 3);
+        add(&store, "new").unwrap();
+        assert_eq!(store.users().unwrap()["db-1"].projects.len(), 3);
     }
 }
 
@@ -127,17 +116,17 @@ fn a_write_cut_off_anywhere_leaves_the_old_file_or_the_new_one() {
     for ops in 0..40 {
         let fs = disk();
         let store = Store::open(fs.clone(), Path::new(DIR));
-        add(&store, "shop", 1).unwrap();
+        add(&store, "shop").unwrap();
         fs.halt_after(ops);
-        let ok = add(&store, "blog", 2).is_ok();
+        let ok = add(&store, "blog").is_ok();
         for after in cuts()
             .map(|c| fs.power_cut(c))
             .chain([fs.process_restart()])
         {
             let store = Store::open(after, Path::new(DIR));
-            let n = store.users().unwrap()["db-1"].parts.len();
+            let n = store.users().unwrap()["db-1"].projects.len();
             assert!(n == 2 || (n == 1 && !ok), "after {ops}: {n}, said {ok}");
-            add(&store, "wiki", 3).unwrap();
+            add(&store, "wiki").unwrap();
         }
     }
 }
@@ -148,9 +137,9 @@ fn after_a_failed_write_what_the_file_has_is_what_counts() {
     for nth in 1..12 {
         let fs = disk();
         let store = Store::open(fs.clone(), Path::new(DIR));
-        add(&store, "shop", 1).unwrap();
+        add(&store, "shop").unwrap();
         fs.fail_any(nth, doze_fs::sim::Failure::Io);
-        let ok = add(&store, "blog", 2).is_ok();
+        let ok = add(&store, "blog").is_ok();
         fs.clear_faults();
         let held = store.users().unwrap();
         let read = Store::open(fs.clone(), Path::new(DIR)).users().unwrap();
@@ -167,21 +156,23 @@ fn after_a_failed_write_what_the_file_has_is_what_counts() {
 fn a_change_that_is_refused_changes_nothing() {
     let fs = disk();
     let store = Store::open(fs.clone(), Path::new(DIR));
-    add(&store, "shop", 1).unwrap();
+    add(&store, "shop").unwrap();
     let before = text(&fs);
     let refused: Result<(), String> = store.change(|users| {
         users.clear();
         Err("no".into())
     });
     assert_eq!(refused, Err("no".into()));
-    assert!(add(&store, "blog", 1).is_err(), "one number twice");
-    assert_eq!(store.users().unwrap()["db-1"].parts.len(), 1);
+    assert!(add(&store, "shop").is_err(), "one project twice");
+    assert_eq!(store.users().unwrap()["db-1"].projects.len(), 1);
     assert_eq!(text(&fs), before);
 }
 
 #[test]
-fn a_record_said_has_no_password() {
-    assert!(!format!("{:?}", record("shop", 1)).contains("secret1"));
+fn a_record_said_has_no_value_of_env() {
+    let one = shared("db:1", vec![project("shop")]);
+    assert!(!format!("{one:?}").contains(SECRET));
+    assert!(serde_json::to_string(&one).unwrap().contains(SECRET));
 }
 
 #[cfg(unix)]
@@ -197,7 +188,7 @@ fn only_its_owner_may_read_it() {
     let store = Store::open(RealFs, &dir);
     store
         .change(|users| {
-            users.insert("db-1".into(), shared("db:1", vec![record("shop", 1)]));
+            users.insert("db-1".into(), shared("db:1", vec![project("shop")]));
             Ok(())
         })
         .unwrap();
@@ -208,20 +199,4 @@ fn only_its_owner_may_read_it() {
     assert_eq!(mode & 0o777, 0o600);
     assert!(!tmp.exists());
     std::fs::remove_dir_all(&dir).unwrap();
-}
-
-#[test]
-fn a_name_is_a_label_and_nothing_else() {
-    let long = "a".repeat(63);
-    for ok in ["a", "shop", "my-shop-2", "9", &long] {
-        name(ok).unwrap();
-    }
-    let longer = "a".repeat(64);
-    let not = [
-        "", "-a", "a-", "Shop", "a.b", "a b", "a'b", "a\"b", "$(id)", "a;b", "a`b", "a\nb", "a\0b",
-        "é", "../a", &longer,
-    ];
-    for no in not {
-        assert!(name(no).is_err(), "{no:?}");
-    }
 }

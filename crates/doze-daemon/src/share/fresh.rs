@@ -92,7 +92,10 @@ impl<F: Fs> Shares<F> {
         }
         if first || (known == now && !shut) {
             // It may be shut because this could not be told the last time.
-            self.gates().open(name, self.gates().turn(name));
+            let gates = self.gates();
+            if let Some(turn) = gates.turn(name) {
+                gates.open(name, turn);
+            }
         } else {
             self.wait_for_quiet(name);
         }
@@ -174,8 +177,9 @@ impl<F: Fs> Shares<F> {
 
     /// Opens the gate of `name`, as it is shut now, when nobody is waited for any more.
     pub(super) fn wait_for_quiet(&self, name: &str) {
-        let turn = self.gates().turn(name);
-        tokio::spawn(opens(Arc::downgrade(&self.0), name.to_owned(), turn));
+        if let Some(turn) = self.gates().turn(name) {
+            tokio::spawn(opens(Arc::downgrade(&self.0), name.to_owned(), turn));
+        }
     }
 }
 
@@ -191,7 +195,7 @@ async fn opens<F: Fs>(of: Weak<Inner<F>>, name: String, turn: Turn) {
         };
         // Before the look, so nothing that comes after it is missed.
         let (mut moves, mut connected) = (me.0.moves.subscribe(), me.0.connected.subscribe());
-        if me.gates().turn(&name) != turn || me.data(&name) != data {
+        if me.gates().turn(&name) != Some(turn) || me.data(&name) != data {
             return;
         }
         let (limits, waits) = (me.0.limits, me.waits_for(&name));

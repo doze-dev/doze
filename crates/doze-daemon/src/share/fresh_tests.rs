@@ -1,0 +1,364 @@
+//! New data: who is let in, when, and after a stop at any moment.
+#![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+
+use super::*;
+use crate::gate::Gates;
+use crate::share::fake::{Seen, daemon_of, echoes, folder};
+use crate::share::judge::Wanted;
+use crate::share::shares::{Data, Limits};
+use doze_bind::Addressing;
+use doze_control::{Op, Request, Subscription, Topic};
+use doze_engine::Engine;
+use doze_fs::sim::{Cut, DataCut, NameCut, SimFs};
+use std::path::Path;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+const LONG: Limits = Limits {
+    answer: Duration::from_secs(30),
+    start: Duration::ZERO,
+    again: Duration::from_millis(10),
+};
+
+fn p(name: &str) -> ShareProject {
+    ShareProject {
+        name: name.into(),
+        dir: format!("/code/{name}"),
+    }
+}
+
+#[test]
+fn who_is_waited_for() {
+    let connected =
+        |all: &[&str]| -> BTreeMap<String, usize> { all.iter().map(|n| (p(n).dir, 1)).collect() };
+    let all = ["a", "b"];
+    let shared = |quiet: Option<&[&str]>| Shared {
+        projects: all.iter().map(|n| p(n)).collect(),
+        shut: quiet.map(|q| Shut {
+            quiet: q.iter().map(|n| p(n).dir).collect(),
+        }),
+        ..Shared::default()
+    };
+    let cases: [(Option<&[&str]>, &[&str], bool, &[&str]); 7] = [
+        (None, &["a", "b"], true, &[]),
+        (Some(&[]), &["a", "b"], false, &["a", "b"]),
+        (Some(&["a"]), &["a", "b"], false, &["b"]),
+        (Some(&["a", "b"]), &["a", "b"], true, &[]),
+        // One that is not connected has nothing awake, but right after the start it may not be there yet.
+        (Some(&[]), &["b"], false, &["b"]),
+        (Some(&[]), &["b"], true, &["a", "b"]),
+        // Somebody connected who does not use it.
+        (Some(&[]), &["c"], false, &[]),
+    ];
+    for (quiet, there, starting, want) in cases {
+        let waits = waited_for(&shared(quiet), &connected(there), starting);
+        let names: Vec<&str> = waits.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(names, want, "{quiet:?} {there:?} {starting}");
+    }
+}
+
+async fn until(what: &str, mut is: impl FnMut() -> bool) {
+    for _ in 0..500 {
+        if is() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    unreachable!("not in 5 s: {what}");
+}
+
+/// The whole exchange, seen from the projects: the new id is there before anybody gets in, those who were connected are
+/// cut off, and the last answer opens it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn nobody_gets_in_before_each_connected_project_has_answered() {
+    let s = daemon_of(&folder("fresh"), Addressing::Off, LONG, Arc::default()).await;
+    let at = s.ready("db", "shop").await;
+    s.ready("db", "blog").await;
+    s.ready("db", "away").await;
+    let old = s.shares().data("db");
+    let shop = s.shares().connected(&s.project("shop"));
+    let _blog = s.shares().connected(&s.project("blog"));
+    let _other = s.shares().connected(&s.project("wiki"));
+    let mut events = s.d.engine().events();
+    let sessions = tokio::net::TcpStream::connect(&at).await.unwrap();
+    assert!(s.act(Op::Sleep, "db").await.ok);
+    drop(sessions);
+    s.seen.emptied("db");
+    // What wakes it is a connection: it is cut off itself.
+    assert!(!echoes(&at).await);
+    let new = s.shares().data("db");
+    assert!(new != old && s.record().contains(&new));
+    let view = s.view("db").await;
+    assert_eq!(view.data, new);
+    assert_eq!(view.waits_for, [s.project("shop"), s.project("blog")]);
+    let mut ready = Box::pin(s.call(Op::ShareReady, s.ask("db", "blog")));
+    let soon = Duration::from_millis(100);
+    assert!(tokio::time::timeout(soon, &mut ready).await.is_err());
+    // An answer for the old data, one twice, and one of a project that is not waited for.
+    s.quiet("db", "shop", &old).await;
+    for project in ["blog", "blog", "wiki"] {
+        s.quiet("db", project, &new).await;
+    }
+    assert_eq!(s.view("db").await.waits_for, [s.project("shop")]);
+    assert!(!echoes(&at).await);
+    assert!(tokio::time::timeout(soon, &mut ready).await.is_err());
+    s.quiet("db", "shop", &new).await;
+    let told = ready.as_mut().await.share.unwrap();
+    drop(ready);
+    assert_eq!(
+        (told.data, told.address.as_str()),
+        (new.clone(), at.as_str())
+    );
+    assert!(echoes(&at).await);
+    let mut kinds = Vec::new();
+    while let Ok(e) = events.try_recv() {
+        kinds.push(e.kind.as_str());
+    }
+    assert!(kinds.contains(&"share.new") && !kinds.contains(&"share.late"));
+    // The same again; this time shop goes instead of answering, and blog answers.
+    s.act(Op::Sleep, "db").await;
+    s.seen.emptied("db");
+    assert!(!echoes(&at).await);
+    s.quiet("db", "blog", &s.shares().data("db")).await;
+    assert!(!echoes(&at).await);
+    drop(shop);
+    until("open", || s.shares().gates().is_open("db")).await;
+    assert!(echoes(&at).await);
+    s.end().await;
+}
+
+/// Emptied again before all have answered for the first time: those answers are for nothing.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn two_resets_close_together_ask_twice() {
+    let s = daemon_of(&folder("twice"), Addressing::Off, LONG, Arc::default()).await;
+    let at = s.ready("db", "shop").await;
+    s.ready("db", "blog").await;
+    let _shop = s.shares().connected(&s.project("shop"));
+    let _blog = s.shares().connected(&s.project("blog"));
+    let mut ids = Vec::new();
+    for _ in 0..2 {
+        s.act(Op::Sleep, "db").await;
+        s.seen.emptied("db");
+        assert!(!echoes(&at).await);
+        ids.push(s.shares().data("db"));
+        s.quiet("db", "shop", &ids[ids.len() - 1]).await;
+    }
+    s.quiet("db", "blog", &ids[0]).await;
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert!(!echoes(&at).await);
+    assert_eq!(s.view("db").await.waits_for, [s.project("blog")]);
+    s.quiet("db", "blog", &ids[1]).await;
+    until("open", || s.shares().gates().is_open("db")).await;
+    s.end().await;
+}
+
+/// A project that does not answer holds the others up only so long, and is named; one that connects in the middle is
+/// waited for as well, and one that comes for the first time is not.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn one_that_does_not_answer_is_named_in_the_journal() {
+    let limits = Limits {
+        answer: Duration::from_millis(600),
+        ..LONG
+    };
+    let s = daemon_of(
+        &folder("late-answer"),
+        Addressing::Off,
+        limits,
+        Arc::default(),
+    )
+    .await;
+    let at = s.ready("db", "shop").await;
+    s.ready("db", "blog").await;
+    let _shop = s.shares().connected(&s.project("shop"));
+    s.act(Op::Sleep, "db").await;
+    let mut events = s.d.engine().events();
+    s.seen.emptied("db");
+    assert!(!echoes(&at).await);
+    let sub = Subscription {
+        project: Some(s.project("blog")),
+        ..Subscription::to(&[Topic::Instances])
+    };
+    let blog = crate::share::connected(&s.d, &Request::subscribe(&sub));
+    assert!(blog.is_some());
+    assert!(s.call(Op::ShareJoin, s.ask("db", "wiki")).await.ok);
+    let _wiki = s.shares().connected(&s.project("wiki"));
+    assert_eq!(
+        s.view("db").await.waits_for,
+        [s.project("shop"), s.project("blog")]
+    );
+    until("open", || s.shares().gates().is_open("db")).await;
+    assert!(echoes(&at).await && s.view("db").await.waits_for.is_empty());
+    let mut late = String::new();
+    while let Ok(e) = events.recv().await {
+        if e.kind.as_str() == "share.late" {
+            late = e.detail;
+            break;
+        }
+    }
+    assert_eq!(late, "shop and blog");
+    // The app and the CLI say no project, and are not waited for.
+    let app = Request::subscribe(&Subscription::to(&[Topic::Instances]));
+    assert!(crate::share::connected(&s.d, &app).is_none());
+    s.end().await;
+}
+
+/// Data deleted while no daemon ran, or before it was looked at: the projects connect again a moment after the start.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn right_after_the_start_those_on_the_record_are_waited_for() {
+    let limits = Limits {
+        start: Duration::from_millis(700),
+        ..LONG
+    };
+    let seen: Arc<Seen> = Arc::default();
+    let dir = folder("start");
+    let s = daemon_of(&dir, Addressing::Off, limits, seen.clone()).await;
+    let at = s.ready("db", "shop").await;
+    s.ready("db", "blog").await;
+    s.stopped().await;
+    seen.emptied("db");
+    let s = daemon_of(&dir, Addressing::Off, limits, seen).await;
+    assert!(!echoes(&at).await);
+    assert_eq!(s.view("db").await.waits_for.len(), 2);
+    // shop is back, blog is not running.
+    let _shop = s.shares().connected(&s.project("shop"));
+    tokio::time::sleep(limits.start).await;
+    assert_eq!(s.view("db").await.waits_for, [s.project("shop")]);
+    assert!(!echoes(&at).await);
+    s.quiet("db", "shop", &s.shares().data("db")).await;
+    until("open", || s.shares().gates().is_open("db")).await;
+    s.end().await;
+}
+
+/// It cannot be told whether the data is new: nobody gets in, a project is told why, and it goes on by itself.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn while_nobody_can_tell_the_data_nobody_gets_in() {
+    let s = daemon_of(&folder("deaf"), Addressing::Off, LONG, Arc::default()).await;
+    let at = s.ready("db", "shop").await;
+    s.act(Op::Sleep, "db").await;
+    s.seen.deaf.store(true, Ordering::SeqCst);
+    assert!(!echoes(&at).await && !echoes(&at).await);
+    assert_eq!(
+        s.shares().why_shut("db"),
+        "it cannot be told which data the shared container db has: the engine does not answer"
+    );
+    s.seen.deaf.store(false, Ordering::SeqCst);
+    until("open", || s.shares().gates().is_open("db")).await;
+    assert!(echoes(&at).await);
+    s.end().await;
+}
+
+/// Data that says what it is told to.
+#[derive(Debug, Default)]
+struct Says(Mutex<String>);
+
+impl Data for Says {
+    fn data(&self) -> Result<String, String> {
+        Ok(self.0.lock().unwrap().clone())
+    }
+}
+
+/// One daemon's life over the disk `fs`.
+async fn starts(fs: &SimFs, says: &Arc<Says>, e: &Engine) -> Shares<SimFs> {
+    let s = Shares::new(fs.clone(), Path::new("/s"), LONG);
+    s.attach(e, &Gates::default());
+    s.put("db", says.clone());
+    s.began();
+    s.became_ready("db").await;
+    s
+}
+
+/// Two projects are there, the data is deleted, both answer. `said` is who has said so.
+async fn story(fs: &SimFs, says: &Arc<Says>, e: &Engine, said: &AtomicBool) {
+    let s = starts(fs, says, e).await;
+    let connected = [s.connected(&p("shop")), s.connected(&p("blog"))];
+    *says.0.lock().unwrap() = "d2".into();
+    s.became_ready("db").await;
+    let _ = s.quiet(p("shop"), "db".into(), "d2".into()).await;
+    said.store(true, Ordering::SeqCst);
+    let _ = s.quiet(p("blog"), "db".into(), "d2".into()).await;
+    tokio::time::sleep(Duration::from_millis(5)).await;
+    drop(connected);
+    s.take("db");
+}
+
+/// The daemon stopped, or the power cut, after every single operation of the disk: the next one lets nobody in to data
+/// that both have not answered for, whatever the record says, and with their answers it does.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stopped_at_any_operation_nobody_gets_in_too_early() {
+    let dir = folder("cuts");
+    std::fs::create_dir_all(&dir).unwrap();
+    let e = Engine::builder("s", &dir).build().unwrap();
+    let begun = || async {
+        let fs = SimFs::new();
+        fs.create_dir(Path::new("/s")).unwrap();
+        fs.sync_dir(Path::new("/")).unwrap();
+        let says = Arc::new(Says(Mutex::new("d1".into())));
+        let s = Shares::new(fs.clone(), Path::new("/s"), LONG);
+        for project in ["shop", "blog"] {
+            let w = Wanted {
+                name: "db".into(),
+                settings: serde_json::from_value(crate::share::fake::settings("db:1", 1)).ok(),
+                project: p(project),
+                change: false,
+            };
+            // Their folders are not there, which is another test's business.
+            let of = w.clone();
+            s.0.store
+                .change(|users| Ok(crate::share::judge::judge(users, &of, &|_| false)))
+                .unwrap()
+                .unwrap();
+        }
+        (fs, says)
+    };
+    let whole = {
+        let (fs, says) = begun().await;
+        let before = fs.ops();
+        story(&fs, &says, &e, &AtomicBool::new(false)).await;
+        fs.ops() - before
+    };
+    assert!(whole > 15, "{whole}");
+    let cuts = [
+        None,
+        Some((DataCut::Drop, NameCut::Durable)),
+        Some((DataCut::Keep, NameCut::Volatile)),
+        Some((DataCut::Pages, NameCut::Random)),
+    ];
+    for ops in 0..=whole {
+        for how in cuts {
+            let (fs, says) = begun().await;
+            fs.halt_after(ops);
+            let said = AtomicBool::new(false);
+            story(&fs, &says, &e, &said).await;
+            let fs = match how {
+                Some((data, names)) => fs.power_cut(Cut {
+                    data,
+                    names,
+                    seed: ops,
+                }),
+                None => fs.process_restart(),
+            };
+            let at = format!("after {ops} of {whole}, {how:?}");
+            let s = Shares::new(fs, Path::new("/s"), LONG);
+            s.attach(&e, &Gates::default());
+            let _there = [s.connected(&p("shop")), s.connected(&p("blog"))];
+            let had = s.of("db", |s| (s.data.clone(), s.shut.clone())).unwrap();
+            s.put("db", says.clone());
+            s.began();
+            s.became_ready("db").await;
+            assert_eq!(s.data("db"), "d2", "{at}");
+            tokio::time::sleep(Duration::from_millis(2)).await;
+            let both = had.0 == "d2" && had.1.as_ref().is_none_or(|s| s.quiet.len() == 2);
+            // A first look that never was written down: nobody was told any data.
+            let first = had.0.is_empty();
+            let open = s.gates().is_open("db");
+            assert!(!open || both || first, "{at}: open with {had:?}");
+            for project in ["shop", "blog"] {
+                s.quiet(p(project), "db".into(), "d2".into()).await.unwrap();
+            }
+            until(&at, || s.gates().is_open("db")).await;
+            s.take("db");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
