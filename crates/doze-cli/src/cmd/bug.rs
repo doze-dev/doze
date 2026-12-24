@@ -54,12 +54,7 @@ fn report(ctx: &Ctx<'_>, mode: &Mode) -> String {
         install.name()
     );
     let Some(project) = crate::project::find(&ctx.cwd, mode.config.as_deref()) else {
-        let none = if mode.shared {
-            crate::shared::NONE
-        } else {
-            "no doze.hcl here or in any parent"
-        };
-        let _ = writeln!(r, "\n## the stack\n\n{none}");
+        r.push_str("\n## the stack\n\nno doze.hcl here or in any parent\n");
         return r;
     };
     r.push_str("\n## the stack (its shape: no values)\n\n");

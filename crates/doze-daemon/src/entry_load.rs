@@ -20,11 +20,10 @@ pub(crate) fn load(
 }
 
 /// Why a block of this kind is not added to a running stack, for the kinds that are not. A container's engine work (a
-/// pull, the container made) is done at `up`, and so is asking the shared stack for one of its containers.
+/// pull, the container made) is done at `up`.
 fn only_at_up(kind: doze_config::Kind) -> Option<&'static str> {
     match kind {
         doze_config::Kind::Container => Some("a container"),
-        doze_config::Kind::Use => Some("a shared container"),
         doze_config::Kind::Module
         | doze_config::Kind::App
         | doze_config::Kind::Service
@@ -197,13 +196,13 @@ mod tests {
         assert!(super::parse_block(off, &path, "0.0.0", &doze_config::NoModules, env).is_ok());
     }
 
-    /// A stack with a `use` is read without asking anybody, and one is not added to a running stack.
+    /// A stack with a shared container is read without asking anybody, and one is not added to a running stack.
     #[test]
-    fn a_use_is_not_added_to_a_running_stack() {
-        let dir = std::env::temp_dir().join(format!("doze-daemon-use-{}", std::process::id()));
+    fn a_shared_container_is_not_added_to_a_running_stack() {
+        let dir = std::env::temp_dir().join(format!("doze-daemon-shared-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("doze.hcl").to_string_lossy().into_owned();
-        let block = "use \"db\" {\n  container = \"postgres\"\n}\n";
+        let block = "container \"db\" {\n  image = \"postgres:18\"\n  shared = true\n}\n";
         std::fs::write(&path, block).unwrap();
         let env = std::collections::BTreeMap::from([(
             "DOZE_HOME".to_owned(),
@@ -213,7 +212,7 @@ mod tests {
         super::with_options("0.0.0", none, env.clone(), |o| doze_config::load(&path, o)).unwrap();
         let e = super::parse_block(block, &path, "0.0.0", none, env).unwrap_err();
         assert!(
-            e.contains("use \"db\": a shared container is not added to a running stack yet"),
+            e.contains("container \"db\": a container is not added to a running stack yet"),
             "{e}"
         );
         let _ = std::fs::remove_dir_all(&dir);

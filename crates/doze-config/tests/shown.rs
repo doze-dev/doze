@@ -9,34 +9,37 @@
     clippy::panic
 )]
 
-#[path = "support/shared_home.rs"]
-mod shared_home;
 mod support;
+#[path = "support/world.rs"]
+mod world;
 
 use doze_config::stack::{Wiring, to_stack};
-use doze_config::{Joined, NoShares, Shares, Who};
-use shared_home::World;
+use doze_config::{Joined, NoShares, SharedImage, Shares, Who};
 use std::collections::BTreeMap;
+use world::World;
 
 const PW: &str = "variable \"pw\" {\n  default   = \"hunter2x\"\n  sensitive = true\n}\nlocals {\n  auth = \"-a ${var.pw}\"\n}\n";
 
 struct Shared;
 
 impl Shares for Shared {
-    fn join(&self, _: Who<'_>, container: &str) -> Result<Option<Joined>, String> {
+    fn join(&self, _: Who<'_>, _: &SharedImage) -> Result<Option<Joined>, String> {
         Ok(Some(Joined {
-            address: format!("{container}.shared.doze:5432"),
-            url: format!("postgres://market:hunter2x@{container}.shared.doze:5432/market"),
+            address: "postgres-18.shared.doze:5432".into(),
+            url: "postgres://market:hunter2x@postgres-18.shared.doze:5432/market".into(),
         }))
     }
 }
 
 /// Every text a command or a container is made from, with a secret in it one way or another.
 const BLOCKS: &str = r#"
-use "db" {}
+container "db" {
+  image  = "postgres:18"
+  shared = true
+}
 service "api" {
-  run      = "api --db ${use.db.url} ${local.auth}"
-  setup    = ["migrate ${use.db["url"]}", "echo plain"]
+  run      = "api --db ${container.db.url} ${local.auth}"
+  setup    = ["migrate ${container.db["url"]}", "echo plain"]
   on_ready = ["seed ${var.pw}"]
   stop     = ["stop ${var.pw}"]
   ready    = exec("check ${var.pw}")
@@ -51,7 +54,7 @@ container "cache" {
   ready   = exec("ping -a ${var.pw}")
 }
 task "each" {
-  run = "for ${join(",", [use.db.url])}"
+  run = "for ${join(",", [container.db.url])}"
 }
 service "plain" {
   run = "serve --port 1"
@@ -68,11 +71,11 @@ fn every_text_with_a_secret_is_shown_as_it_is_written() {
     assert!(c.run.contains("hunter2x"), "what runs has the value");
     assert_eq!(
         api.run_shown(),
-        "api --db ${use.db.url} ${local.auth}",
+        "api --db ${container.db.url} ${local.auth}",
         "the line as doze.hcl has it"
     );
     let shown = |text: &str| api.shown.text(text).into_owned();
-    assert_eq!(shown(&c.setup[0]), "migrate ${use.db[\"url\"]}");
+    assert_eq!(shown(&c.setup[0]), "migrate ${container.db[\"url\"]}");
     assert_eq!(shown(&c.setup[1]), "echo plain");
     for (text, want) in [
         (&c.on_ready[0], "seed ${var.pw}"),
@@ -83,7 +86,7 @@ fn every_text_with_a_secret_is_shown_as_it_is_written() {
     }
     assert_eq!(
         shown(&format!("setup {:?} exited with status 1", c.setup[0])),
-        "setup \"migrate ${use.db[\"url\"]}\" exited with status 1",
+        "setup \"migrate ${container.db[\"url\"]}\" exited with status 1",
         "a message that quotes it"
     );
     assert_eq!(
@@ -102,7 +105,7 @@ fn every_text_with_a_secret_is_shown_as_it_is_written() {
         "redis://:${urlencode(var.pw)}@a:1"
     );
     let each = cfg.instance("each").unwrap();
-    assert_eq!(each.run_shown(), "for ${join(\",\", [use.db.url])}");
+    assert_eq!(each.run_shown(), "for ${join(\",\", [container.db.url])}");
 
     let plain = cfg.instance("plain").unwrap();
     assert!(plain.shown.is_empty());
@@ -162,7 +165,10 @@ fn a_load_that_fails_or_warns_quotes_no_secret() {
             "container \"a\" {\n  image = \"x\"\n  platform = \"${var.pw}/?\"\n}\n",
             "platform",
         ),
-        ("use \"a\" {\n  container = [var.pw]\n}\n", "container"),
+        (
+            "container \"a\" {\n  shared = true\n  image = \"${var.pw}\"\n}\n",
+            "image",
+        ),
     ] {
         for shape in [true, false] {
             let src = format!("{PW}{block}");

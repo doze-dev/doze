@@ -112,7 +112,6 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode) -> Outcome {
 
 /// The project, or "no doze.hcl" (exit 6).
 pub(crate) fn find(ctx: &Ctx<'_>, mode: &Mode) -> Result<Project, Diagnostic> {
-    crate::shared::require(ctx, mode)?;
     project::find(&ctx.cwd, mode.config.as_deref()).ok_or_else(|| match &mode.config {
         Some(c) if ctx.cwd.join(c).is_dir() => Diagnostic::new(
             ids::NO_CONFIG,

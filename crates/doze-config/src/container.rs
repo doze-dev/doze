@@ -40,6 +40,8 @@ pub mod words {
     pub const TRUST_DOZE_CA: &str = "trust_doze_ca";
     /// A small init as the container's first process, so a stop (each sleep) ends it cleanly.
     pub const INIT: &str = "init";
+    /// One container for every project that names the image (`crate::shared`).
+    pub const SHARED: &str = "shared";
     /// `volume "<name>" { path = … }`.
     pub const VOLUME: &str = "volume";
     /// `mount { source = …, path = … }`.
@@ -116,10 +118,12 @@ impl<'a> Loader<'a, '_> {
     ) -> Result<Instance> {
         let what = crate::model::title(Kind::Container, "", &r.name);
         self.refuse_container_args(&what, rest)?;
-        let nested = Schema::default()
+        let mut nested = Schema::default()
             .block(w::VOLUME, &["name"])
-            .block(w::MOUNT, &[])
-            .block(crate::per_stack::words::BLOCK, &[]);
+            .block(w::MOUNT, &[]);
+        if self.recipes {
+            nested = nested.block(crate::per_stack::words::BLOCK, &[]);
+        }
         let (inner, body, ds) = rest.partial_content(&nested);
         if ds.has_errors() {
             return Err(diag_error(self.files, ds));
@@ -366,42 +370,41 @@ fn volume_name(s: &str) -> bool {
 }
 
 /// `container.<name>.*` for every other block: as a service's, and its `url` when it has a port (the one its block
-/// writes, else `http://` and its address).
+/// writes, else `http://` and its address). A shared one's are published by `crate::shared`.
 pub(crate) fn published(cfg: &Config) -> BTreeMap<String, Value> {
     let s = Value::string;
-    cfg.containers
-        .iter()
-        .map(|c| {
-            let host = if cfg.defaults.names {
-                cfg.domain_for(&c.name)
-            } else {
-                "127.0.0.1".into()
-            };
-            let address = if c.port == 0 {
-                String::new()
-            } else {
-                join_host_port(&host, &c.port.to_string())
-            };
-            // The block's own `url` first. Without one, a UDP port speaks no http: its `url` is empty, as for any
-            // port that is not http.
-            let url = if !c.url.is_empty() {
-                crate::url::at(&c.url, &address)
-            } else if c.port == 0 || c.protocol.udp() {
-                String::new()
-            } else {
-                format!("http://{address}")
-            };
-            let attrs = BTreeMap::from([
-                ("name".to_owned(), s(&c.name)),
-                ("address".to_owned(), s(&address)),
-                ("host".to_owned(), s(&host)),
-                ("port".to_owned(), Value::int(i64::from(c.port))),
-                ("url".to_owned(), s(&url)),
-                ("data".to_owned(), s(&cfg.cluster_dir(&c.name))),
-            ]);
-            (c.name.clone(), Value::Object(attrs))
-        })
-        .collect()
+    let own = cfg.containers.iter().filter(|c| c.shared.is_none());
+    own.map(|c| {
+        let host = if cfg.defaults.names {
+            cfg.domain_for(&c.name)
+        } else {
+            "127.0.0.1".into()
+        };
+        let address = if c.port == 0 {
+            String::new()
+        } else {
+            join_host_port(&host, &c.port.to_string())
+        };
+        // The block's own `url` first. Without one, a UDP port speaks no http: its `url` is empty, as for any
+        // port that is not http.
+        let url = if !c.url.is_empty() {
+            crate::url::at(&c.url, &address)
+        } else if c.port == 0 || c.protocol.udp() {
+            String::new()
+        } else {
+            format!("http://{address}")
+        };
+        let attrs = BTreeMap::from([
+            ("name".to_owned(), s(&c.name)),
+            ("address".to_owned(), s(&address)),
+            ("host".to_owned(), s(&host)),
+            ("port".to_owned(), Value::int(i64::from(c.port))),
+            ("url".to_owned(), s(&url)),
+            ("data".to_owned(), s(&cfg.cluster_dir(&c.name))),
+        ]);
+        (c.name.clone(), Value::Object(attrs))
+    })
+    .collect()
 }
 
 #[cfg(test)]

@@ -6,7 +6,7 @@ use std::time::Duration;
 
 pub use crate::model_container::{Container, ContainerDecl, Mount, Volume};
 pub use crate::per_stack::PerStack;
-pub use crate::uses::Use;
+pub use crate::shared_image::SharedImage;
 pub use doze_module_proto::msg::instance::Transport;
 
 /// The default client-facing address (Go's `DefaultListen`).
@@ -18,7 +18,7 @@ pub const DEFAULT_READY_TIMEOUT: Duration = Duration::from_secs(60);
 /// The engine every `app`, `service` and `task` runs on.
 pub const COMMAND_ENGINE: &str = "process";
 
-/// The six nouns of a stack. A reference is always `<kind>.<name>.<attribute>`.
+/// The five nouns of a stack. A reference is always `<kind>.<name>.<attribute>`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Kind {
     Module,
@@ -27,19 +27,15 @@ pub enum Kind {
     Task,
     /// An image the containers engine runs (`container "x" { image = … }`); Go had no such block.
     Container,
-    /// A container of the shared stack that this stack has a part of (`use "db" { container = "postgres" }`): nothing
-    /// this stack runs.
-    Use,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 6] = [
+    pub const ALL: [Kind; 5] = [
         Kind::Module,
         Kind::App,
         Kind::Service,
         Kind::Task,
         Kind::Container,
-        Kind::Use,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -49,7 +45,6 @@ impl Kind {
             Kind::Service => "service",
             Kind::Task => "task",
             Kind::Container => "container",
-            Kind::Use => "use",
         }
     }
 
@@ -208,10 +203,11 @@ pub enum Spec {
     Command(Box<Command>),
     Module(ModuleBody),
     Container(Box<Container>),
-    Use(Use),
+    /// A container projects share (`shared = true`): doze runs it for all of them, and this stack nothing.
+    Shared(SharedImage),
 }
 
-/// One declared instance: a module, an app, a service, a task, a container, or a shared container the stack uses.
+/// One declared instance: a module, an app, a service, a task or a container.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Instance {
     pub kind: Option<Kind>,
@@ -266,13 +262,14 @@ impl Instance {
     }
 
     /// What the block runs, to be shown: its command line or its image, a secret in it as doze.hcl writes it. Empty for a
-    /// module and for a `use`.
+    /// module.
     #[must_use]
     pub fn run_shown(&self) -> String {
         let run = match &self.spec {
             Spec::Command(c) => &c.run,
             Spec::Container(c) => &c.image,
-            Spec::None | Spec::Module(_) | Spec::Use(_) => return String::new(),
+            Spec::Shared(image) => return self.shown.owned(image.to_string()),
+            Spec::None | Spec::Module(_) => return String::new(),
         };
         self.shown.text(run).into_owned()
     }
@@ -306,10 +303,10 @@ impl Instance {
         }
     }
 
-    /// The shared container a `use` stands for.
-    pub fn uses(&self) -> Option<&str> {
+    /// The image of a container projects share; `None` for anything this stack has of its own.
+    pub fn shared(&self) -> Option<&SharedImage> {
         match &self.spec {
-            Spec::Use(u) => Some(&u.container),
+            Spec::Shared(image) => Some(image),
             _ => None,
         }
     }
@@ -407,8 +404,6 @@ pub struct Config {
     pub listen: String,
     /// The doze home: `home`, `$DOZE_HOME`, or `~/.doze`.
     pub home: String,
-    /// The machine's doze home, whatever `home` says: the shared stack is in it ([`Config::shared_dir`]).
-    pub machine_home: String,
     /// This project's state: `<home>/projects/<slug>` unless `data_dir` says.
     pub data_dir: String,
     /// The `stack` argument as written ("" when unset).
@@ -425,9 +420,6 @@ pub struct Config {
     pub path: String,
     /// The folder the config is in, absolute.
     pub dir: String,
-    /// This is the shared stack: the one in [`Config::shared_dir`]. Decided by the loader,
-    /// once; everything that treats the shared stack in its own way reads it here.
-    pub shared: bool,
 }
 
 impl Config {

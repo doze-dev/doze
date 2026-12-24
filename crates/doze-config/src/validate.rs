@@ -148,8 +148,8 @@ pub fn domains(cfg: &Config) -> Result<()> {
         return Ok(());
     }
     let mut owner: BTreeMap<String, &str> = BTreeMap::new();
-    // A `use` publishes no name of its own: its container has one in the shared stack.
-    let named = |d: &&Instance| d.enabled && d.kind() != Kind::Use;
+    // A shared container has a name of its own, outside the stack.
+    let named = |d: &&Instance| d.enabled && d.shared().is_none();
     for d in cfg.instances.iter().filter(named) {
         let dom = cfg.domain_for(&d.name);
         if let Some(other) = owner.get(&dom) {

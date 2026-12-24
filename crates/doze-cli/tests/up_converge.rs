@@ -181,7 +181,7 @@ fn up_refuses_a_shared_image_with_no_version_before_it_stops_anything() {
     assert!(before.is_some());
     s.write(&[
         app("web", &web, "two"),
-        "use \"db\" {\n  container = \"postgres\"\n}\n".to_owned(),
+        "container \"db\" {\n  image = \"postgres:18\"\n  shared = true\n}\n".to_owned(),
     ]);
     for args in [
         &["up"][..],
@@ -192,7 +192,7 @@ fn up_refuses_a_shared_image_with_no_version_before_it_stops_anything() {
         let r = fixture::run(&s.sb, &s.host, Terminals::default(), false, args);
         assert_ne!(r.code, 0, "{args:?}: {}", r.stdout);
         for words in [
-            "use \"db\": \"postgres\" does not say which version the data is for",
+            "container \"db\": \"postgres\" does not say which version the data is for",
             "write one in its tag, as in \"postgres:18\"",
         ] {
             assert!(r.stderr.contains(words), "{args:?}: {}", r.stderr);

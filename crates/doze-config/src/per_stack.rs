@@ -1,5 +1,5 @@
-//! `per_stack` on a container of the shared stack (docs/port/containers/stack-block.md, "`per_stack`"): how one stack's
-//! part of the container is made, removed and reached. `setup` and `remove` are commands the shared stack's daemon runs
+//! `per_stack` in one of doze's recipes ([`crate::recipes`]; nobody's doze.hcl has it): how one stack's part of a shared
+//! container is made, removed and reached. `setup` and `remove` are commands the daemon that runs it runs
 //! inside the container; `url` is a template ([`crate::url`]) with the variables of [`VARIABLES`].
 //!
 //! The commands are given the same values as environment variables, so they are kept here as written: `$STACK` in one is
@@ -130,16 +130,6 @@ impl<'a> Loader<'a, '_> {
         what: &str,
     ) -> crate::error::Result<()> {
         let fail = |summary: String, detail: String| pos_err(self.files, &b.def, summary, detail);
-        if !cfg.shared && !self.recipes {
-            return Err(fail(
-                format!(
-                    "{what}: per_stack is for a container in the shared stack ({}); this one belongs to {} alone",
-                    crate::shares::file(&cfg.shared_dir()),
-                    cfg.stack()
-                ),
-                "remove the block, or move the container there".into(),
-            ));
-        }
         if c.per_stack.is_some() {
             return Err(fail(
                 format!("{what}: per_stack is declared twice"),

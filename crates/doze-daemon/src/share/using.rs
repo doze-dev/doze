@@ -68,7 +68,7 @@ impl Joins {
             names: cfg.defaults.names,
         };
         for i in cfg.instances.iter().filter(|i| i.enabled) {
-            if let Some(image) = i.uses() {
+            if let Some(image) = i.shared() {
                 self.join(who, image)
                     .map_err(|why| format!("{}: {why}", i.title()))?;
             }
@@ -78,8 +78,8 @@ impl Joins {
 
     /// What the engine asks for `i`, one the loader asked about; `None` for a block that uses nothing shared.
     pub(crate) fn part(&self, i: &Instance) -> Option<Arc<dyn Outside>> {
-        let image = i.uses()?;
-        let (ask, given) = crate::lock(&self.told).get(image).cloned()?;
+        let image = i.shared()?;
+        let (ask, given) = crate::lock(&self.told).get(&image.to_string()).cloned()?;
         let part = Arc::new(Part {
             hidden: self.hidden.clone(),
             block: i.name.clone(),
@@ -100,9 +100,9 @@ impl Joins {
 }
 
 impl Shares for Joins {
-    fn join(&self, who: Who<'_>, image: &str) -> Result<Option<Joined>, String> {
+    fn join(&self, who: Who<'_>, image: &SharedImage) -> Result<Option<Joined>, String> {
         let ask = ShareAsk {
-            image: SharedImage::read(image)?.to_string(),
+            image: image.to_string(),
             stack: who.stack.to_owned(),
             dir: who.dir.to_owned(),
             no_names: !who.names,
@@ -119,7 +119,7 @@ impl Shares for Joins {
             }
         };
         let joined = joined(told);
-        crate::lock(&self.told).insert(image.to_owned(), (ask, joined.clone()));
+        crate::lock(&self.told).insert(image.to_string(), (ask, joined.clone()));
         Ok(Some(joined))
     }
 }

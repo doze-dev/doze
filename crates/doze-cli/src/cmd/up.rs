@@ -57,8 +57,6 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
         // The restart asks it again, right before it stops anything; asked here too, a refused file is not planned,
         // asked about or remembered.
         reread::judge(ctx, &stack)?;
-    } else {
-        whole::uses(&cfg)?;
     }
     // A container that cannot reach what it reads is said before anything starts (doze lint says it too).
     for w in doze_config::container_vm::warnings(&cfg) {

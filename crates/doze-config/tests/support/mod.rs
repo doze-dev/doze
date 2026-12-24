@@ -203,9 +203,9 @@ fn instance(i: &Instance) -> Json {
         Spec::None => Json::Null,
         Spec::Command(c) => command(c),
         Spec::Module(b) => module(b),
-        // Go had no container block, and its `use` was another one: nothing of Go's to compare it with.
+        // Go had no container block: nothing of Go's to compare it with.
         Spec::Container(c) => json!(format!("{c:?}")),
-        Spec::Use(u) => json!(format!("{u:?}")),
+        Spec::Shared(image) => json!(format!("{image:?}")),
     };
     json!({
         "Kind": i.kind().as_str(), "Type": i.ty, "Name": i.name, "Version": i.version, "Listen": i.listen,

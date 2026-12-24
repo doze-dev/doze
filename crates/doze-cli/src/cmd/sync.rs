@@ -109,6 +109,8 @@ pub(crate) struct Drift {
     settings: Vec<String>,
     /// Each module whose doze.lock pin moved since the daemon started: its source, the version it runs, the one pinned.
     pins: Vec<(String, String, String)>,
+    /// The containers of doze.hcl that projects share.
+    shared: Vec<String>,
 }
 
 impl Drift {
@@ -120,6 +122,8 @@ impl Drift {
             Some(then) => Drift::between(&then, &cfg.block_fingerprints()),
             None => Drift::default(),
         };
+        let shared = cfg.instances.iter().filter(|i| i.shared().is_some());
+        d.shared = shared.map(|i| i.name.clone()).collect();
         if let Some(then) = doze_daemon::ctl::settings(&run) {
             d.settings = doze_config::differing(&then, &cfg.setting_prints());
         }
@@ -228,15 +232,12 @@ impl Drift {
         }
         for (name, kind, what) in &self.changes {
             let (sym, effect) = match (*what, kind) {
-                // Nothing of a `use` runs here.
-                ("new", Kind::Use) => (p.ok("+"), "used from then on; its data here starts empty"),
-                ("removed", Kind::Use) => (
-                    p.fail("-"),
-                    "no longer used here; its data is kept in the shared stack",
-                ),
-                (_, Kind::Use) => (
+                ("new", _) if self.shared.contains(name) => {
+                    (p.ok("+"), "shared with other projects; starts when something uses it")
+                }
+                (_, Kind::Container) if self.shared.contains(name) => (
                     p.warn("~"),
-                    "another shared container from then on; the data in this one is kept",
+                    "shared with other projects; doze up says what happens to its data",
                 ),
                 ("new", _) => (p.ok("+"), "starts when something uses it"),
                 ("removed", _) => (p.fail("-"), "stops; its data is kept"),
@@ -515,22 +516,23 @@ mod tests {
         );
     }
 
-    /// Nothing of a `use` starts, stops or restarts here.
+    /// Nothing of a shared container runs here, and what becomes of its data is `doze up`'s to say.
     #[test]
-    fn a_shared_container_is_said_for_what_it_is() {
+    fn a_shared_container_is_said_to_be_one() {
         let d = Drift {
             changes: vec![
-                ("cache".into(), Kind::Use, "new"),
-                ("db".into(), Kind::Use, "changed"),
-                ("old".into(), Kind::Use, "removed"),
+                ("cache".into(), Kind::Container, "new"),
+                ("db".into(), Kind::Container, "changed"),
+                ("old".into(), Kind::Container, "removed"),
             ],
+            shared: vec!["cache".into(), "db".into()],
             ..Drift::default()
         };
         let said = d.human(crate::paint::Paint::new(false));
         for line in [
-            "+ cache          use       new      used from then on; its data here starts empty",
-            "~ db             use       changed  another shared container from then on; the data in this one is kept",
-            "- old            use       removed  no longer used here; its data is kept in the shared stack",
+            "+ cache          container new      shared with other projects; starts when something uses it",
+            "~ db             container changed  shared with other projects; doze up says what happens to its data",
+            "- old            container removed  stops; its data is kept",
         ] {
             assert!(said.contains(line), "{said}");
         }

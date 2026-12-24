@@ -58,17 +58,7 @@ pub(crate) fn starts(
 ) -> Result<Whole, Diagnostic> {
     let whole = read(ctx, loader, project)?;
     loader.certificates(&whole.config)?;
-    uses(&whole.config)?;
     Ok(whole)
-}
-
-/// Refuses a stack whose shared containers are not written right. Whether they can be had is asked right before a
-/// running daemon is stopped ([`crate::cmd::reread::restart`]); with none to stop, the daemon that starts says it.
-pub(crate) fn uses(cfg: &Config) -> Result<(), Diagnostic> {
-    match doze_daemon::shares::misread(cfg) {
-        Some(why) => Err(Diagnostic::new(ids::CONFIG_INVALID, why)),
-        None => Ok(()),
-    }
 }
 
 /// The module types doze.hcl declares, each once, sorted (Go `moduleTypes`).

@@ -342,7 +342,6 @@ fn script(
                 doze_map::Kind::App => "app",
                 doze_map::Kind::Task => "task",
                 doze_map::Kind::Service => "service",
-                doze_map::Kind::Use => "use",
                 _ => "module",
             };
             let state = if crashing(i, v) {

@@ -6,7 +6,7 @@
 //! others until `doze up` was answered yes ([`accept`]). What runs now is stopped only after that.
 
 use crate::ctl::{self, RunDir};
-use doze_config::{Config, Kind, SharedImage};
+use doze_config::{Config, Kind};
 use std::collections::BTreeMap;
 use std::io;
 
@@ -98,11 +98,8 @@ fn now(cfg: &Config) -> Places {
     let blocks = cfg.instances.iter().filter(|i| i.enabled);
     blocks
         .filter_map(|i| {
-            let place = match i.uses() {
-                // As every spelling of it is written here; one that is no image is refused by the load.
-                Some(image) => Place::Shared(
-                    SharedImage::read(image).map_or_else(|_| image.to_owned(), |i| i.to_string()),
-                ),
+            let place = match i.shared() {
+                Some(image) => Place::Shared(image.to_string()),
                 None if i.kind() == Kind::Container => Place::Own,
                 None => return None,
             };

@@ -59,7 +59,7 @@ pub fn to_stack(cfg: &Config, w: &Wiring<'_>) -> Stack {
         .instances
         .iter()
         .filter(|i| i.enabled)
-        .partition(|i| i.uses().is_some());
+        .partition(|i| i.shared().is_some());
     let mut services: Vec<Service> = used
         .iter()
         .filter_map(|i| Some(Service::outside(&i.name, (w.outside)(i)?)))

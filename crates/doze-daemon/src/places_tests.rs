@@ -46,7 +46,7 @@ const NONE: &str = "app \"api\" {\n  run = \"true\"\n}\n";
 
 /// The one place here that writes a shared container as doze.hcl does.
 fn shared(image: &str) -> String {
-    format!("use \"db\" {{\n  container = \"{image}\"\n}}\n")
+    format!("container \"db\" {{\n  image = \"{image}\"\n  shared = true\n}}\n")
 }
 
 #[test]

@@ -70,7 +70,7 @@ pub fn tabs<'a>(v: &Instance, spec: Option<&'a ConsoleSpec>) -> Vec<Tab<'a>> {
         // A module that ships a good UI opens on it; a service told where its own is keeps the standard page.
         Kind::Module if has_web(v) => TAB_WEB,
         Kind::Module | Kind::Unspecified => TAB_OVERVIEW,
-        Kind::App | Kind::Service | Kind::Container | Kind::Use | Kind::Other => {
+        Kind::App | Kind::Service | Kind::Container | Kind::Other => {
             return vec![Tab::fixed(TAB_LOGS)];
         }
     };
