@@ -17,8 +17,9 @@ pub mod engine;
 pub mod engine;
 pub mod first_start;
 pub mod for_modules;
-#[cfg_attr(not(unix), allow(dead_code))]
 mod namesake;
+#[cfg(all(test, unix))]
+mod namesake_start_tests;
 #[cfg(unix)]
 mod ready;
 #[cfg(all(test, unix))]
@@ -223,6 +224,7 @@ impl ContainerPlanner {
         if let Some(why) = self.blocked() {
             return Err(why);
         }
+        let _first = self.take()?;
         let p = engine::ensure(&self.socket, &self.want, &self.first, &self.made)?;
         *crate::lock(&self.ready) = Some(p.clone());
         Ok(p)
@@ -302,9 +304,11 @@ impl ContainerPlanner {
 
 impl Planner for ContainerPlanner {
     /// The containers engine uninstalled on purpose blocks it, and so does a reset of it that is not finished (what
-    /// is left of its data is not data to start on): failed with why, never counted as a failure in a row.
+    /// is left of its data is not data to start on) and another project that has its container: failed with why, never counted as a failure in a row.
     fn blocked(&self) -> Option<String> {
-        self.uninstalled().or_else(|| self.half_reset())
+        self.uninstalled()
+            .or_else(|| self.half_reset())
+            .or_else(|| self.taken())
     }
 
     fn plan<'a>(&'a self, _ctx: &'a PlanCtx) -> BoxFuture<'a, Result<Planned, String>> {

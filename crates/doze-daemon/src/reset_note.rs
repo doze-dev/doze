@@ -45,7 +45,7 @@
 //! | the project's folder was moved                      | deletes the rest: the folder that asked is gone, and this one has its container |
 //! | it was copied, and the copy starts first            | deletes nothing: the container waits for the project that asked, and the copy's tasks are told |
 //! | it was copied, and it starts itself                 | deletes the rest; the copy then starts on the new data     |
-//! | both run                                            | the reset was refused (`container/namesake.rs`)            |
+//! | both run                                            | only one of them has the container (`container/namesake.rs`) |
 //! | the project's `.doze` came back from a backup, before the reset is finished | deletes the rest                   |
 //! | the same, after it                                  | nothing: there is no record; its tasks run again if it was taken once they were told |
 //! | it was committed and cloned to another machine      | nothing: there is no record                                |
@@ -171,6 +171,11 @@ impl Place {
             project: whole(Path::new(&cfg.dir)),
             clusters: Path::new(&cfg.data_dir).join("clusters"),
         }
+    }
+
+    /// The folder doze keeps for the project.
+    pub(crate) fn data_dir(&self) -> &Path {
+        self.clusters.parent().unwrap_or(&self.clusters)
     }
 
     pub(crate) fn mark(&self, block: &str) -> PathBuf {
@@ -410,10 +415,15 @@ fn whole(dir: &Path) -> PathBuf {
 }
 
 /// `path` with its links resolved, as far as it is there.
-fn real(path: &Path) -> PathBuf {
+pub(crate) fn real(path: &Path) -> PathBuf {
     for up in path.ancestors() {
         if let (Ok(real), Ok(rest)) = (std::fs::canonicalize(up), path.strip_prefix(up)) {
-            return real.join(rest);
+            // Joined with nothing it would end in a slash.
+            return if rest.as_os_str().is_empty() {
+                real
+            } else {
+                real.join(rest)
+            };
         }
     }
     path.to_path_buf()
@@ -421,7 +431,7 @@ fn real(path: &Path) -> PathBuf {
 
 /// Writes `path` whole or not at all, and only answers once a power cut cannot take it back: what is there already says
 /// what was deleted before, and nothing may be deleted that no file says.
-fn put(path: &Path, text: &[u8]) -> Result<(), String> {
+pub(crate) fn put(path: &Path, text: &[u8]) -> Result<(), String> {
     let write = || {
         let dir = path.parent().unwrap_or(Path::new("."));
         std::fs::create_dir_all(dir)?;

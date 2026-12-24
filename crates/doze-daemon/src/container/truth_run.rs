@@ -182,12 +182,18 @@ pub(super) fn follow_once(
     true
 }
 
-/// What the engine says of `p`'s container now.
+/// What the engine says of `p`'s container now. One that another project has (`namesake.rs`) is not there: nothing here
+/// then puts it to sleep, stops it or takes it up.
 async fn look(p: &ContainerPlanner) -> Result<Heard, String> {
-    let (socket, name) = (p.socket.clone(), p.want.container.clone());
-    tokio::task::spawn_blocking(move || super::engine::look(&socket, &name))
-        .await
-        .map_err(|e| e.to_string())?
+    let p = p.clone();
+    tokio::task::spawn_blocking(move || {
+        if p.is_anothers() {
+            return Ok(Seen::Gone.into());
+        }
+        super::engine::look(&p.socket, &p.want.container)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// Looks at one container afresh (an event only says when), and has the stack say what it is.

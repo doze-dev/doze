@@ -19,6 +19,11 @@ pub fn socket(home: &Path) -> PathBuf {
     doze_containers_client::socket(&dirs.run)
 }
 
+/// No container ever ran here.
+pub fn has_any(_socket: &Path, _want: &Want, _limit: std::time::Duration) -> Result<bool, String> {
+    Ok(false)
+}
+
 /// Refused: the engine runs on macOS and Linux.
 pub fn ensure(
     _socket: &Path,

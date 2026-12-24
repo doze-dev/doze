@@ -118,6 +118,16 @@ pub fn ensure(
     })
 }
 
+/// Whether the engine has the container of `want`, or a volume of it. One that says nothing for `limit` fails.
+pub fn has_any(socket: &Path, want: &Want, limit: std::time::Duration) -> Result<bool, String> {
+    let mut c = connect_within(socket, limit)?;
+    if inspect(&mut c, &want.container)?.is_some() {
+        return Ok(true);
+    }
+    let named = |v: &VolumeView| want.volumes.contains(&v.name);
+    Ok(!want.volumes.is_empty() && all_volumes(&mut c)?.iter().any(named))
+}
+
 /// The container named `name`, if there is one.
 pub fn inspect(c: &mut Client, name: &str) -> Result<Option<ContainerView>, String> {
     match c.call(Op::ContainerInspect {

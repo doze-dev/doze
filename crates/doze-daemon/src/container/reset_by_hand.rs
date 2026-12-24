@@ -701,6 +701,9 @@ async fn another_folder_that_shares_the_container_refuses_the_reset() {
         .unwrap();
     };
     ran_as("resetproof");
+    // From before there were notes of whose a container is, and both have started db.
+    std::fs::remove_file(s.p.home.join("held/resetproof-db.json")).unwrap();
+    std::fs::create_dir_all(s.p.home.join("projects/two/clusters/db")).unwrap();
     let r = yes(&s.d).await;
     println!("{}", r.error);
     assert!(!r.ok && r.error.contains("two"), "{}", r.error);

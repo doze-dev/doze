@@ -280,6 +280,21 @@ One engine per machine, owned by the engine (the VM, its sleep, its activation).
   up). The app's Shell wakes a stack's asleep container through its stack and only then sends the exec; a container
   that goes to sleep under a shell ends it.
 - `doze down`: stops (the daemon's end); the container and its volumes stay.
+- Two folders, one stack name (a second git worktree, most often): the engine's names and labels say no folder, so the
+  two would have one container and one set of volumes. The container is one folder's (`container/namesake.rs` holds the
+  rule and its table, for a start and a reset alike):
+  - doze notes the folder in `<home>/held/<container>.json` when it first makes or starts the container. While that
+    folder is there and has the container still, a start in another is refused before anything is stopped, made or
+    removed, and so is a reset. That folder's own start and reset never are. The other's daemon does not stop the
+    container, put it to sleep or take it up either.
+  - A folder has the container when its doze.hcl gives the same names, or when it last ran under that stack name (it is
+    on another branch, or was renamed and has not been started since). One whose doze.hcl is gone has nothing, so a
+    folder that was moved starts as before, and the note follows it.
+  - A name nobody has a container or a volume under is free, whatever the note says.
+  - From before there were notes: the folder that alone has started the block has it. When both have, nothing says who
+    was first: both may start, as they could, and neither may reset.
+  - The answer names the other folder, and says to give this one its own `stack = "…"`; it then starts beside the other,
+    empty. It is a start that was blocked: said once in the journal, never counted as a failure in a row.
 - `doze reset <n>` asks, then removes the container and the volumes the block owns, and the next wake makes them new.
   Owned is proven by labels, never by a name (doze labels each volume it makes with the stack and the block;
   `container/reset.rs` holds the table, tested row by row):
@@ -294,15 +309,8 @@ One engine per machine, owned by the engine (the VM, its sleep, its activation).
   - refused before anything stops: a container of its name this block did not make, its volume mounted by another
     container, no engine to ask, or a `.doze/state.json` that does not read (it says which tasks have to run again).
     The answer names what is in the way.
-  - refused too while another project folder gives the same `stack` name and has a container of this name: the engine's
-    names and labels say no folder, so the two share the container and its volumes, and one's reset would delete the
-    other's data. So does one whose doze.hcl no longer says so (another branch, a new name) while the last stack name it
-    ran under is this one: what that made is its data still. The answer names the other folder, and the way to keep the
-    two apart: another `stack` name for one of them, and a start under it, which starts empty; `-y` does not pass it.
-    The other folder is found in the records doze keeps of the projects it started
-    (`<home>/projects/*/project.json`), so one never started through the CLI or the app, or started under another
-    doze home, may not be known, and is not named. A record whose doze.hcl is gone counts for nothing: a folder that
-    was moved or renamed keeps what it made.
+  - refused too when another project folder has the container, or may have it ("Two folders, one stack name", below);
+    `-y` does not pass it.
 - The dry run, the question (the CLI's and the app's) and the line after name each volume and folder, from one rule:
   the `resetplan` op, which wakes and changes nothing, or doze.hcl and the engine while no daemon runs. A daemon
   without `resetplan` is an older doze whose reset leaves the volumes: it is not asked to reset a container.

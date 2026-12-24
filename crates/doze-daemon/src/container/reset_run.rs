@@ -34,8 +34,7 @@ impl ContainerPlanner {
         if let Some(why) = self.uninstalled() {
             return Err(why);
         }
-        let theirs = || super::namesake::refusal(&self.home, &self.dir, &self.want);
-        if let Some(why) = shared.then(theirs).flatten() {
+        if let Some(why) = shared.then(|| self.not_to_reset()).flatten() {
             return Err(why);
         }
         let mut owed = owed.clone();
