@@ -138,7 +138,7 @@ async fn a_copy_that_starts_first_deletes_nothing_and_waits() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_copy_finishes_the_reset_of_a_project_that_was_renamed_when_a_person_asks() {
     let s = Scratch::new("travelrenamed");
-    let _first = cut(&s);
+    let its = cut(&s).stack().cluster_dir("db");
     copy(&s.0.join("shop"), &s.0.join("copy"));
     let ran_as = |name: &str| {
         let hcl = s.0.join("shop/doze.hcl");
@@ -155,8 +155,14 @@ async fn a_copy_finishes_the_reset_of_a_project_that_was_renamed_when_a_person_a
     let r = admin::reset(&d, "db", listed()).await;
     assert!(!r.ok && p.blocked().is_some(), "{}", r.error);
     ran_as("other");
+    // The folder that is owed is the other project's: it goes only when it was in the list.
     let r = admin::reset(&d, "db", listed()).await;
-    assert!(r.ok, "{}", r.error);
+    assert!(!r.ok && its.exists(), "{}", r.error);
+    assert!(r.error.contains(&*its.to_string_lossy()), "{}", r.error);
+    let mut all = listed().unwrap();
+    all.push(its.to_string_lossy().into_owned());
+    let r = admin::reset(&d, "db", Some(all)).await;
+    assert!(r.ok && !its.exists(), "{}", r.error);
     assert_eq!(p.blocked(), None);
 }
 
