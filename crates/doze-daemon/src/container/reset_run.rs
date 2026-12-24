@@ -8,9 +8,9 @@
 //! For the same reason the names a person agreed to lose are kept until a reset is done: an unnamed volume is one of the
 //! block's only while its container is there, and doze makes that again by itself when the block changes.
 
+use super::ContainerPlanner;
 use super::engine::{all_volumes, connect_within, inspect, said};
 use super::reset::{Found, Has, NotReset, Refusal, never_ran, sort, sort_owed};
-use super::{ContainerPlanner, STOP_GRACE_SECS};
 use crate::reset_note::Owed;
 use doze_containers_client::Client;
 use doze_containers_proto::ErrorCode;
@@ -115,7 +115,7 @@ fn delete(c: &mut Client, found: &Found) -> Result<(), String> {
         // Stopped first, so a database closes its files and nothing writes while it goes.
         let stop = Op::ContainerStop {
             container: id.clone(),
-            grace_secs: Some(STOP_GRACE_SECS),
+            grace_secs: None,
         };
         unless_gone(c, stop, &format!("stopping {name}"), "")?;
         // Its unnamed volumes are not left to the engine: it would take one that another container mounts by name.
