@@ -39,7 +39,9 @@ From 2026-12-11 pull requests and the merge queue skipped the four macOS jobs an
 - **What nothing does any more:** no run looks at `main` on macOS. Two changes that each passed on their own, a push that
   bypassed the hook, or a clone without the hooks can leave `main` broken there, and no "Nightly CI is red" says so. Run
   `mac-check --all` on `main` before a release, and after a day of many merges.
-- **The releases** (`release.yml`, `modules-release.yml`) still build, sign and test on macOS runners. Signing with the
+- **The releases**: Doze.app (`release.yml`'s `app-macos`), the engine modules (`modules-release.yml`) and the CLI of a
+  `release.yml` dry run are still built on macOS runners. A real release's macOS CLI is built on the owner's Mac
+  (`docs/port/core/RELEASE.md`). Signing with the
   Developer ID and notarising are only there: `mac-check` signs ad hoc.
 
 | job | guards | owner | red on main (of runs it ran in) | causes, and what fixed them |

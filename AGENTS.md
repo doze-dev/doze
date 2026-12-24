@@ -46,6 +46,7 @@ doors: inside doze it is "Containers"; on its own it ships as doze-containers (a
 | `vendor/` | vendored third-party crates and their patches (`PATCHES.md`) |
 | `.github/ci`, `.github/workflows` | CI's scripts; `ci.yml`, `release.yml`, `modules-release.yml` |
 | `packaging/`, `docs/port/` | release packaging; plans, behaviour notes, the weight log |
+| `tools/release-mac` | the macOS CLI of a release: built on the owner's Mac, checked and published by `release.yml` (bun). The same in doze-containers, doze-cloud and doze-broker, apart from `recipe.ts` and its test |
 
 ## Build and check
 
@@ -72,7 +73,7 @@ writes the tree's hash to `<git-dir>/doze-gates-ok`, and the hook compares each 
 `DOZE_SKIP_GATES=1 git push` bypasses it (a docs-only push; CI still runs).
 
 The macOS checks are local. CI has no macOS job for any event, the nightly run included (owner 2026-12-24); only the
-release workflows use macOS runners. `cargo xtask mac-check` runs what the four jobs ran: the workspace's lint and tests,
+releases of the signed app and the engine modules use macOS runners. `cargo xtask mac-check` runs what the four jobs ran: the workspace's lint and tests,
 `os.sh`, the desktop app (its weight line, bundle, engine smoke test and screens) and `modules.sh`. It runs the parts the
 planner names for the branch against `origin/main` (`bun tools/ci-plan/plan.ts --mac-checks`), narrowed to the crates and
 modules the change reaches, says which it runs and which it leaves out, and writes what passed beside the tree's hash in
@@ -124,6 +125,8 @@ Never merge red.
 
 - The CLI and the app: a `v*` tag runs `release.yml`. That is the maintainers' decision; never push one. A dry run
   (`gh workflow run release --ref <branch> -f dry_run=true`, or the label `release-dry-run`) publishes nothing.
+  A real release's macOS CLI is built on the owner's Mac (`just release-mac vX.Y.Z --upload`), and must be signed by a
+  key `tools/release-mac/allowed-signers` on main lists; an agent never signs or uploads it. `docs/port/core/RELEASE.md`.
 - A module: a tag `module/<name>/v<version>` runs `modules-release.yml`, which tests and builds per target and
   publishes to that module's rolling release here. Dry run: `-f module=<name> -f version=<v> -f dry_run=true`, or
   the label `modules-release-dry-run`.

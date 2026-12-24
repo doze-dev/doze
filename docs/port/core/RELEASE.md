@@ -26,11 +26,12 @@ Modules are different: each goes to its own rolling release **in this repository
 
 | File | Built by | Notes |
 |---|---|---|
-| `doze_<v>_darwin_arm64.tar.gz` | job `cli`, macos-latest | `doze` (profile `release-doze`), `LICENSE`, `NOTICE`, and the pinned containers engine as `libexec/doze-containers` (the formula and install.sh put it beside `doze`) |
+| `doze_<v>_darwin_arm64.tar.gz` | the owner's Mac (`just release-mac`), checked by job `cli-macos`; in a dry run, `cli-macos` on macos-latest | `doze` (profile `release-doze`), `LICENSE`, `NOTICE`, and the pinned containers engine as `libexec/doze-containers` (the formula and install.sh put it beside `doze`) |
 | `doze_<v>_linux_amd64.tar.gz`, `_linux_arm64` | job `cli`, ubuntu-22.04 and ubuntu-22.04-arm | built on 22.04 so the glibc it asks for stays old; the job prints the newest `GLIBC_` symbol |
 | `Doze-<v>.dmg`, `Doze.app.zip` | job `app-macos` | Doze.app from `cargo xtask app-bundle --id dev.doze.app --cli <doze> --engine-pin`: `Contents/MacOS/doze-app` (the GUI and the whole CLI, O1) and `Contents/MacOS/doze` (the CLI-only binary, identifier `dev.doze.cli`, which the cask links onto the PATH), each signed with the hardened runtime, and the pinned containers engine (`Contents/Helpers`, `Contents/Resources/containers`, checked by `codesign --verify --deep --strict` and `packaging/darwin/engine-smoke.sh`); the bundle and the image are notarised and stapled |
 | `doze_<v>_amd64.deb`, `doze-<v>-1.x86_64.rpm` (and arm64) | job `linux-packages`, nfpm | `/usr/bin/doze`; config `packaging/linux/nfpm-doze.yaml` |
 | `doze-app_<v>_amd64.deb`, `doze-app-<v>-1.x86_64.rpm` (and arm64) | job `linux-packages`, **gated** | `/usr/bin/doze-app`, `doze.desktop` (the `doze://` scheme), the icon; depends on `doze` and GPUI's libraries; config `packaging/linux/nfpm-doze-app.yaml` |
+| `mac-build.json`, `mac-build.json.sig` | the owner's Mac | where, from which commit, with which tools the macOS CLI was built, and which checks passed; signed by the owner |
 | `checksums.txt` | job `assemble` | `sha256sum` over every file above; `install.sh` checks against it |
 | `Formula/doze.rb`, `Casks/doze.rb` | job `assemble` | from `packaging/homebrew/*.tmpl`; a real release opens a pull request on the tap with them |
 
@@ -56,19 +57,24 @@ Turn the gate on for good (the variable) once the Linux app passes its checklist
 
 ## How to cut a release
 
-1. Main is green, and the version is decided (`X.Y.Z`; numbers only, as Doze.app's bundle version must be).
+1. Main is green, `cargo xtask mac-check --all` has passed on it on a Mac (CI has no macOS job), and the version is decided (`X.Y.Z`; numbers only, as Doze.app's bundle version must be).
 2. A dry run of exactly that commit, to see every file built:
    `gh workflow run release --ref main -f dry_run=true -f version=X.Y.Z`. Its artifacts are `release-X.Y.Z` (every
    file and `checksums.txt`) and `homebrew-X.Y.Z` (the formula and cask); the `assemble` job's log shows the diff each
    would make to the tap.
 3. Tag and push: `git tag vX.Y.Z && git push origin vX.Y.Z`. The tag starts `release.yml` for real:
    - `plan` refuses to start unless every secret below is set;
-   - the builds run as in the dry run, but signing and notarising are required;
-   - `publish` creates release `vX.Y.Z` in doze-dev/doze with every file (it refuses if that release exists; a
+   - the builds run as in the dry run, but signing and notarising are required, and `cli-macos` takes the macOS CLI the
+     owner's Mac built (step 4) instead of building it;
+   - `publish` puts every file on the tag's draft, reads it back, and publishes it as release `vX.Y.Z` in doze-dev/doze (a
      published version is never replaced);
    - `tap` opens a pull request on doze-dev/homebrew-tap with the formula and cask. Merge it by hand.
-   A manual run with `dry_run=false` does the same for its `version` input.
-4. Check: `curl -fsSL https://raw.githubusercontent.com/doze-dev/doze/main/scripts/install.sh | sh` on a Mac and a
+   A manual run with `dry_run=false` does the same for its `version` input; its tag must exist, on the same commit.
+4. The macOS CLI, on the Mac, in a clean checkout of the tag:
+   `git switch --detach vX.Y.Z && just release-mac vX.Y.Z --upload`. If the workflow got to `cli-macos` first, it is red
+   there and has published nothing; go on with `gh run rerun <run> --failed -R doze-dev/doze` (the command prints that
+   line with the run's number). GitHub allows a rerun for 30 days, without building the rest again.
+5. Check: `curl -fsSL https://raw.githubusercontent.com/doze-dev/doze/main/scripts/install.sh | sh` on a Mac and a
    Linux machine, `brew install doze-dev/tap/doze` and `brew install --cask doze-dev/tap/doze` once the tap pull
    request is merged.
 
@@ -76,6 +82,41 @@ What a release does not do yet: the CLI's ambient update line reads the registry
 (compat.md rule 7; doze-fetch `registry/latest.rs`), which doze-registry does not publish yet. Until a step in its
 `publish.mjs` writes it, `doze update` finds nothing newer and says nothing; the app's About page (GitHub's API) does see
 the release.
+
+## The macOS CLI from the owner's Mac
+
+Since 2026-12-24 (the owner: GitHub rarely has a Mac runner free). Doze.app is not part of it: `app-macos` still runs on
+GitHub's Mac runner with Apple's signing, and puts this same binary inside the app.
+
+`tools/release-mac/release-mac.ts` refuses unless the tree is clean, HEAD is the commit the tag names here and on GitHub,
+and that commit is on origin/main; with `--upload` it also refuses a release that is already published, and a key that is
+not on main. It builds in a fresh clone in a temporary folder, with a cargo home, a home and a target folder of its own
+(`tools/release-mac/recipe.ts`: the commands the workflow's job ran), and checks that the tarball unpacks and its `doze`
+runs, that no program asks for a newer macOS than 11.0, and that none holds a path under the owner's home. It never
+publishes; `just release-mac --dry-run` builds HEAD and cannot be uploaded.
+
+`cli-macos` (`tools/release-mac/check.ts`) then checks the signature, by a key on main; the repository, tag, version and
+commit; that every check passed; and each size and sha256. Everything after it uses those files, not the draft.
+
+What each check sees: `install.sh` and the formula compare a sha256 with the release's, before and now; they never knew
+who built a file, and there are no attestations. Before, the workflow's log showed that the macOS CLI came from the tag's
+commit; now `mac-build.json` says so under the owner's signature, and GitHub says in the run's summary that it did not
+see that build. Who can push a tag or edit a draft cannot, by that alone, get a macOS CLI of their own published by the
+workflow. What this does not stop, before or now: someone with write access can publish a release by hand, or push a tag
+on a commit whose workflow they rewrote. Only GitHub's own settings can (a rule on who may create `v*` tags, immutable
+releases); neither is on.
+
+### Once: the release key
+
+```sh
+ssh-keygen -t ed25519 -f ~/.ssh/doze-release -C "doze release, owner's Mac"     # give it a passphrase
+echo "owner-mac namespaces=\"doze-release-mac\" $(cut -d' ' -f1,2 ~/.ssh/doze-release.pub)" >> tools/release-mac/allowed-signers
+```
+
+One key serves this repository and doze-containers, doze-cloud and doze-broker: make it once, then merge that line in each by a pull request.
+The passphrase is the point: a program running as you, an agent included, cannot sign a release without it. To take a
+key back, delete its line from main; the check reads main, so it stops working at once, for old tags too. **Until a key
+is on main, no real release can be published.**
 
 ## Secrets and who adds them
 
@@ -131,7 +172,8 @@ doze-broker). Their earlier releases here, the bare-name `kafka` and `aws` relea
 `module/aws/v*` tags, **stay forever**: doze.lock files and the signed registry index name their URLs. doze-registry's
 `registry/doze/<name>/source` says which repository it reads a module from.
 
-For the six engine modules here:
+For the six engine modules here (their macOS targets are still built on GitHub's Mac runner, as these modules are to be
+removed from doze):
 
 - trigger: a tag `module/<name>/v<X.Y.Z>`, or a manual run with `module`, `version` and `dry_run` (default true);
 - on each target (x86_64 and aarch64 Linux on 22.04, aarch64 macOS) it downloads the engine builds from
