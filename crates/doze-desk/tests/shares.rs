@@ -1,0 +1,145 @@
+//! Containers several stacks share, through the hub and fixture daemons on real sockets: doze's own daemon for them is
+//! in no list, and each stack is told of its shared containers what that daemon says.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+mod common;
+
+use common::{Home, daemon, shared_script, until, wait};
+use doze_control::Frame;
+use doze_control::fixture::FixtureDaemon;
+use doze_desk::{Batch, Hub, Parts, StackKey, StackView};
+use doze_display::{self as words, Look};
+
+struct World {
+    // Held for as long as the hub reads them.
+    _home: Home,
+    _stacks: Vec<FixtureDaemon>,
+    owner: FixtureDaemon,
+    hub: Hub,
+    market: StackKey,
+    shop: StackKey,
+    sharing: StackKey,
+}
+
+/// market and shop, and the daemon that runs what they share, each playing its script.
+fn world(shop: &str, owner: &str) -> Option<World> {
+    let home = Home::new();
+    let m = daemon("sh-market", shared_script("market"))?;
+    let s = daemon("sh-shop", shared_script(shop))?;
+    let owner = daemon("sh-owner", shared_script(owner))?;
+    let (market, shop) = (home.stack("market-1", &m), home.stack("shop-1", &s));
+    let sharing = home.sharing(&owner);
+    let hub = Hub::start(home.options());
+    let told = |s: &StackView| s.link.is_live() && !s.name.is_empty() && !s.instances.is_empty();
+    until(&hub, &market, "market is live", told);
+    until(&hub, &shop, "shop is live", told);
+    wait("the owner is live", || {
+        hub.sharing().is_some_and(|s| told(&s))
+    });
+    Some(World {
+        _home: home,
+        _stacks: vec![m, s],
+        owner,
+        hub,
+        market,
+        shop,
+        sharing,
+    })
+}
+
+fn says(st: &StackView, name: &str) -> String {
+    let snap = st.words();
+    let v = snap.find(name).unwrap();
+    format!(
+        "{} · {}",
+        words::look(v).word(),
+        words::because(v, &snap, common::epoch())
+    )
+}
+
+#[test]
+fn the_daemon_that_runs_them_is_in_no_list_and_each_stack_says_what_it_says() {
+    let Some(w) = world("shop", "shared") else {
+        return;
+    };
+    let names: Vec<String> = w.hub.stacks().into_iter().map(|s| s.name).collect();
+    assert_eq!(names, ["market", "shop"], "no stack is called shared");
+    for (key, name) in [(&w.market, "postgres"), (&w.shop, "db")] {
+        let st = w.hub.stack(key).unwrap();
+        assert_eq!(says(&st, name), "awake · 12 connections, all stacks");
+        let v = st.instance(name).unwrap();
+        assert_eq!((v.ram, v.used_by.len()), (0, 1), "its memory is no stack's");
+        assert_eq!(v.used_by.first().unwrap().stack, st.name);
+    }
+    let shop = w.hub.stack(&w.shop).unwrap();
+    assert_eq!(says(&shop, "cache"), "asleep · wakes on a connection");
+}
+
+#[test]
+fn every_state_one_can_be_in_is_said() {
+    let Some(w) = world("shop-states", "shared-states") else {
+        return;
+    };
+    let st = w.hub.stack(&w.shop).unwrap();
+    for (name, want) in [
+        ("awake", "awake · 12 connections, all stacks"),
+        ("dozing", "dozing · sleeps in 1:20"),
+        ("asleep", "asleep · wakes on a connection"),
+        ("waking", "waking · 5432 does not listen yet"),
+        ("not-made-yet", "asleep · your part is not made yet"),
+        ("setup-failed", "setup failed · doze why says why"),
+        ("being-reset", "being reset · shop’s part only"),
+        ("off", "off · turned off in Containers"),
+        ("restarting", "restarting · doze is bringing it back"),
+        ("failed", "failed · its log says why"),
+    ] {
+        assert_eq!(says(&st, name), want);
+    }
+}
+
+#[test]
+fn a_change_there_is_a_change_of_each_stack_that_shares_and_its_end_reads_restarting() {
+    let Some(w) = world("shop", "shared") else {
+        return;
+    };
+    let mut change = Batch::default();
+    change.stacks.insert(w.sharing.clone(), Parts::INSTANCES);
+    let all = w.hub.spread(&change);
+    for k in [&w.market, &w.shop] {
+        assert!(all.parts(k).contains(Parts::INSTANCES), "{k:?} hears of it");
+    }
+    // Its meters move the connections each of them shows, and nothing else.
+    let mut meters = Batch::default();
+    meters.stacks.insert(w.sharing.clone(), Parts::STATS);
+    assert_eq!(w.hub.spread(&meters).parts(&w.market), Parts::STATS);
+    let mut lines = Batch::default();
+    lines.stacks.insert(w.sharing.clone(), Parts::LOGS);
+    assert!(w.hub.spread(&lines).parts(&w.market).is_empty());
+
+    // It sleeps there: both stacks say so.
+    let mut slept = w.owner.status().instances;
+    slept.retain(|v| v.name == "postgres-18");
+    for v in &mut slept {
+        v.state = "reaped".into();
+        v.conns = 0;
+        v.holders.clear();
+    }
+    w.owner.push(&Frame {
+        topic: "instances".into(),
+        instances: slept,
+        ..Frame::default()
+    });
+    for (key, name) in [(&w.market, "postgres"), (&w.shop, "db")] {
+        until(&w.hub, key, "it reads asleep", |s| {
+            says(s, name) == "asleep · wakes on a connection"
+        });
+    }
+
+    // Its daemon goes: nobody knows its state, and doze brings it back.
+    w.owner.stop();
+    until(&w.hub, &w.shop, "it reads restarting", |s| {
+        s.words()
+            .find("db")
+            .is_some_and(|v| words::look(v) == Look::Restarting)
+    });
+}

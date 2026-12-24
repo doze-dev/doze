@@ -253,16 +253,18 @@ fn row(st: &StackView, shape: Option<&Shape>, now: SystemTime) -> LibStack {
         running: st.running,
         live: st.link.conn == Conn::Live,
         missing: missing_files(&st.dir),
-        declared: snap
-            .instances
-            .iter()
-            .filter(|i| i.kind != words::Kind::Task)
-            .count(),
+        declared: snap.instances.iter().filter(|i| i.counts()).count(),
         last_set: st.last_set.clone(),
         ..LibStack::default()
     };
     row.need = need(st, &snap, now);
-    row.made = crate::containers::made_of(snap.instances.iter().map(|i| &i.kind));
+    row.made = crate::containers::made_of(
+        snap.instances
+            .iter()
+            .filter(|i| i.shared.is_none())
+            .map(|i| &i.kind),
+        t.shared,
+    );
     row.ram = t.ram;
     if st.running {
         row.fig = if st.all_asleep() {
@@ -314,7 +316,7 @@ fn stopped_row(row: &mut LibStack, st: &StackView, shape: Option<&Shape>, now: S
             .iter()
             .map(|d| words::Kind::parse(&d.kind))
             .collect();
-        row.made = crate::containers::made_of(kinds.iter());
+        row.made = crate::containers::made_of(kinds.iter(), 0);
         if let Some(err) = &s.error {
             let ce =
                 crate::overview::config_error(&Path::new(&st.dir).join("doze.hcl"), err, None, now);

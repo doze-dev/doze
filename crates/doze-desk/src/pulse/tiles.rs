@@ -103,7 +103,7 @@ fn stacks_cost(stacks: &[StackView]) -> Option<(u64, f64)> {
     for st in stacks.iter().filter(|s| s.running) {
         let snap = st.words();
         for (wire, i) in st.instances.iter().zip(&snap.instances) {
-            if i.kind == Kind::Task || !words::awake_now(i) {
+            if !i.counts() || !words::awake_now(i) {
                 continue;
             }
             if wire.ram <= 0 {

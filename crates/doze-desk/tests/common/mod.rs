@@ -28,6 +28,15 @@ pub(crate) fn script(hub: &str) -> Script {
     .unwrap()
 }
 
+/// A script of the shared-containers fixture (`doze-control/testdata/shared/make.ts`).
+pub(crate) fn shared_script(name: &str) -> Script {
+    Script::load(
+        &Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join(format!("../doze-control/testdata/shared/{name}.ndjson")),
+    )
+    .unwrap()
+}
+
 /// A fixture daemon playing `s`; `None` (the test is skipped) where the system has no local control socket yet.
 pub(crate) fn daemon(tag: &str, s: Script) -> Option<FixtureDaemon> {
     daemon_at(&temp_socket(tag), s)
@@ -66,7 +75,15 @@ impl Home {
 
     /// A running stack in folder `slug`, dialled at `daemon`.
     pub(crate) fn stack(&self, slug: &str, daemon: &FixtureDaemon) -> StackKey {
-        let key = self.key(slug);
+        self.run_at(self.key(slug), daemon)
+    }
+
+    /// doze's own daemon for the shared containers, dialled at `daemon`.
+    pub(crate) fn sharing(&self, daemon: &FixtureDaemon) -> StackKey {
+        self.run_at(doze_projects::shared::key(self.dir.path()), daemon)
+    }
+
+    fn run_at(&self, key: StackKey, daemon: &FixtureDaemon) -> StackKey {
         std::fs::create_dir_all(key.run_dir()).unwrap();
         std::fs::write(key.socket(), "").unwrap();
         self.route(&key, daemon.path());

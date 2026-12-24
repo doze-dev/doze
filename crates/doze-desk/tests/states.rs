@@ -49,13 +49,18 @@ fn states() -> StackView {
 }
 
 /// The states the fixture must hold, one each: if one goes missing from the fixture, the matrix has a hole.
-const LOOKS: [Look; 12] = Look::ALL;
+/// (Look::ALL without the three only a container shared with other stacks is in: `tests/shares.rs` has those.)
+fn looks() -> impl Iterator<Item = Look> {
+    Look::ALL
+        .into_iter()
+        .filter(|l| !matches!(l, Look::SetupFailed | Look::BeingReset | Look::Restarting))
+}
 
 #[test]
 fn the_fixture_has_every_look() {
     let st = states();
     let snap = st.words();
-    for l in LOOKS {
+    for l in looks() {
         assert!(
             snap.instances.iter().any(|v| words::look(v) == l),
             "no instance in the states fixture looks {}",

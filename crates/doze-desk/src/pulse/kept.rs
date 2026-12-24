@@ -26,7 +26,7 @@ pub fn asleep(st: &StackView) -> Vec<(String, Kind)> {
     st.words()
         .instances
         .iter()
-        .filter(|i| i.kind != Kind::Task && words::look(i) == Look::Asleep)
+        .filter(|i| i.counts() && words::look(i) == Look::Asleep)
         .map(|i| (i.name.clone(), i.kind))
         .collect()
 }

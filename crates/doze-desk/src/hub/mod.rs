@@ -6,6 +6,7 @@ mod blocks;
 mod engine;
 mod machine;
 mod refresh;
+mod shares;
 mod verbs;
 mod watch;
 
@@ -133,6 +134,8 @@ struct Inner {
     hidden: bool,
     /// The stacks this app has an action in flight on ([`Hub::set_acting`]).
     acting: BTreeSet<StackKey>,
+    /// The key of doze's own daemon for the shared containers (`hub::shares`).
+    owner_key: Option<StackKey>,
 }
 
 impl Hub {
@@ -232,19 +235,23 @@ impl Hub {
         }
     }
 
-    /// Every stack known, running ones first, each group by name (Go `Stacks`).
+    /// Every stack known, running ones first, each group by name (Go `Stacks`). Doze's own daemon for the shared
+    /// containers is not one ([`Hub::sharing`]).
     pub fn stacks(&self) -> Vec<StackView> {
         let inner = lock(&self.shared.inner);
         let acting = |k: &StackKey| inner.acting.contains(k);
+        let owner = inner.owner();
         let mut out: Vec<StackView> = inner
             .stacks
-            .values()
-            .map(|s| running_view(s, &acting))
+            .iter()
+            .filter(|(key, _)| !inner.is_hidden(key))
+            .map(|(_, s)| shares::folded(running_view(s, &acting), owner.as_ref()))
             .collect();
         out.extend(
             inner
                 .stopped
                 .iter()
+                .filter(|(key, _)| !inner.is_hidden(key))
                 .map(|(key, p)| stopped_view(key, p, acting(key))),
         );
         drop(inner);
@@ -262,7 +269,10 @@ impl Hub {
         let inner = lock(&self.shared.inner);
         let acting = |k: &StackKey| inner.acting.contains(k);
         if let Some(s) = inner.stacks.get(key) {
-            return Some(running_view(s, &acting));
+            return Some(shares::folded(
+                running_view(s, &acting),
+                inner.owner().as_ref(),
+            ));
         }
         inner
             .stopped

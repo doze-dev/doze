@@ -4,7 +4,7 @@
 
 use std::time::SystemTime;
 
-use doze_display::{self as words, Kind};
+use doze_display as words;
 
 use super::wakes::{Wake, because, took};
 use crate::attention::Attention;
@@ -29,7 +29,7 @@ fn calm(stacks: &[StackView]) -> String {
     let up: Vec<&StackView> = stacks.iter().filter(|s| s.running).collect();
     let (mut awake, mut all) = (0usize, 0usize);
     for st in &up {
-        for i in st.words().instances.iter().filter(|i| i.kind != Kind::Task) {
+        for i in st.words().instances.iter().filter(|i| i.counts()) {
             all += 1;
             awake += usize::from(words::awake_now(i));
         }

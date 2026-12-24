@@ -2,7 +2,7 @@
 //! button that opens where that part is fixed, then Doze's own cost. A part's dot turns amber or red with the Needs
 //! you item about it, so the bar and Needs you never disagree.
 
-use doze_display::{Kind, Tone, awake_now};
+use doze_display::{Tone, awake_now};
 
 use crate::attention::{Attention, Item, MachinePart, to_fix};
 use crate::containers::DOCKER_ITEM;
@@ -67,7 +67,7 @@ fn stacks_seg(stacks: &[StackView], a: &Attention) -> Seg {
             s.words()
                 .instances
                 .iter()
-                .filter(|i| i.kind != Kind::Task && awake_now(i))
+                .filter(|i| i.counts() && awake_now(i))
                 .count()
         })
         .sum();

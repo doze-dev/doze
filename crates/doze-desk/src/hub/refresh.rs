@@ -21,6 +21,7 @@ impl Hub {
         let mut changes = Vec::new();
         let mut list = false;
         let mut inner = lock(&self.shared.inner);
+        inner.owner_key = Some(doze_projects::shared::key(&home));
         for r in running {
             // Another pid on the socket is a new daemon (a restart quicker than a look): it is followed afresh, so
             // its connection starts at Connecting, not at the last one's Down.
