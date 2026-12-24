@@ -11,7 +11,9 @@
 
 use super::hidden::{Again, Hidden, apart, leaving, said};
 use super::renewed::{Known, News};
-use doze_config::{Answer, Config, Differs, Instance, Joined, SharedContainer, Shares, Who};
+use doze_config::{
+    Answer, Config, Differs, Instance, Joined, SharedContainer, SharedSettings, Shares, Who,
+};
 use doze_control::{
     Error, InstanceView, Op, Request, ShareAnswer, ShareAsk, ShareDiffers, ShareProject, ShareView,
     fault,
@@ -190,8 +192,17 @@ impl Shares for AsTold {
     }
 }
 
-/// Everything `cfg` shares, with the block that names it.
-pub(crate) fn asks(cfg: &Config) -> Result<Vec<(String, ShareAsk)>, String> {
+/// A shared container that a doze.hcl asks for.
+#[derive(Debug)]
+pub(crate) struct Wants<'a> {
+    /// The block, as a person names it.
+    pub(crate) block: String,
+    pub(crate) ask: ShareAsk,
+    pub(crate) settings: &'a SharedSettings,
+}
+
+/// Everything `cfg` shares.
+pub(crate) fn asks(cfg: &Config) -> Result<Vec<Wants<'_>>, String> {
     let stack = cfg.stack();
     let who = Who {
         stack: &stack,
@@ -201,7 +212,13 @@ pub(crate) fn asks(cfg: &Config) -> Result<Vec<(String, ShareAsk)>, String> {
     let blocks = cfg.instances.iter().filter(|i| i.enabled);
     blocks
         .filter_map(|i| Some((i.title(), i.shared()?)))
-        .map(|(title, shared)| Ok((title, asked_for(who, shared)?)))
+        .map(|(block, shared)| {
+            Ok(Wants {
+                block,
+                ask: asked_for(who, shared)?,
+                settings: &shared.settings,
+            })
+        })
         .collect()
 }
 

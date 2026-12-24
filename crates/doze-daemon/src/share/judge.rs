@@ -37,7 +37,7 @@ pub(super) enum Verdict {
     /// `was`: what it was made with.
     Change {
         joined: bool,
-        was: SharedSettings,
+        was: Box<SharedSettings>,
     },
     Differs(ShareDiffers),
 }
@@ -85,6 +85,7 @@ pub(super) fn judge(
         return Ok(Verdict::Same { joined });
     }
     let was = std::mem::replace(&mut shared.settings, settings.clone());
+    let was = Box::new(was);
     Ok(Verdict::Change { joined, was })
 }
 
@@ -115,7 +116,7 @@ pub(super) fn undo(users: &mut Users, w: &Wanted, did: &Verdict) {
         Verdict::New => true,
         Verdict::Same { joined } => *joined,
         Verdict::Change { joined, was } => {
-            shared.settings = was.clone();
+            shared.settings = (**was).clone();
             *joined
         }
         Verdict::Differs(_) => false,

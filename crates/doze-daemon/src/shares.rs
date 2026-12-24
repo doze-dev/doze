@@ -61,7 +61,7 @@ pub fn refusals(cfg: &Config, home: &Path, exe: PathBuf, version: &str) -> Vec<R
         Err(why) => return vec![unasked(why)],
     };
     asks.into_iter()
-        .filter_map(|(block, ask)| refusal(block, &ask, hidden.check(&ask)?))
+        .filter_map(|w| refusal(w.block, &w.ask, hidden.check(&w.ask, w.settings)))
         .collect()
 }
 
@@ -72,9 +72,9 @@ pub fn refusals(cfg: &Config, home: &Path, exe: PathBuf, version: &str) -> Vec<R
 /// One cannot be had.
 pub fn change(cfg: &Config, home: &Path, exe: PathBuf, version: &str) -> Result<(), Refusal> {
     let hidden = Hidden::of(home, exe, version);
-    for (block, mut ask) in asks(cfg).map_err(unasked)? {
-        ask.change = true;
-        if let Some(refused) = refusal(block, &ask, hidden.join(&ask)) {
+    for mut w in asks(cfg).map_err(unasked)? {
+        w.ask.change = true;
+        if let Some(refused) = refusal(w.block, &w.ask, hidden.join(&w.ask)) {
             return Err(refused);
         }
     }

@@ -53,6 +53,9 @@ pub(super) fn unknown(name: &str) -> String {
     format!("there is no shared container {name}")
 }
 
+/// The lock of the daemon that runs them could not be looked at.
+pub(super) const NO_LOCK: &str = "it cannot be told whether a daemon runs the shared containers";
+
 pub(super) fn not_here(name: &str, why: &str) -> String {
     format!("the shared container {name} is not available: {why}")
 }

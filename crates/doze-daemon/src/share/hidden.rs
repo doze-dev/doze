@@ -4,6 +4,7 @@
 
 use crate::ctl::{self, RunDir, StackLock, Start};
 use crate::{LockHolder, lock_holder};
+use doze_config::SharedSettings;
 use doze_control::skew::replaces;
 use doze_control::{
     Build, Client, Connection, Error, Frame, InstanceView, Op, Request, ShareAnswer, ShareAsk,
@@ -22,6 +23,8 @@ const TURN: Duration = Duration::from_secs(180);
 /// How often the wait is said: whoever starts this stack's daemon takes one that writes nothing for 10 s for hung.
 const SAY_EVERY: Duration = Duration::from_secs(3);
 const LOOK_EVERY: Duration = Duration::from_millis(50);
+/// How long a check waits for one that starts or ends: it may be stopping what a killed one left (15 s).
+const CHECK_WAIT: Duration = Duration::from_secs(20);
 /// How often a daemon that went away between being found and being asked is looked for again.
 const TRIES: u32 = 3;
 /// How long after an orderly stop another daemon in its place is looked for: a newer doze starts its own at once.
@@ -111,16 +114,37 @@ impl Hidden {
         }
     }
 
-    /// What `share.join` would answer to `ask`, with nothing changed. `None` when no daemon is there to say so: none is
-    /// started for it. Blocks.
-    pub(crate) fn check(&self, ask: &ShareAsk) -> Option<Result<ShareAnswer, String>> {
+    /// What `share.join` would answer to `ask`, whose settings are `settings`, with nothing changed: the daemon that is
+    /// there says it, or its record does when there is none, and none is started for it. Blocks.
+    pub(crate) fn check(
+        &self,
+        ask: &ShareAsk,
+        settings: &SharedSettings,
+    ) -> Result<ShareAnswer, String> {
         let ask = ShareAsk {
             check: true,
             ..ask.clone()
         };
-        match self.there().ok()?.share_ask(Op::ShareJoin, ask) {
-            Err(e) if gone(&e) || leaving(&e) => None,
-            answer => Some(answer.map_err(|e| said(&e))),
+        let until = Instant::now() + CHECK_WAIT;
+        loop {
+            let e = match self.there() {
+                Ok(c) => match c.share_ask(Op::ShareJoin, ask.clone()) {
+                    Err(e) if gone(&e) || leaving(&e) => said(&e),
+                    answer => return answer.map_err(|e| said(&e)),
+                },
+                Err(why) => why,
+            };
+            let on_disk = super::judge_on_disk(&self.home, &ask.project, &ask.name, Some(settings));
+            if let Some(judged) = on_disk {
+                return judged.map_err(|e| said(&e));
+            }
+            // One is starting or ending: it has the lock and no socket.
+            if Instant::now() > until {
+                return Err(format!(
+                    "the daemon for shared containers does not answer: {e}"
+                ));
+            }
+            std::thread::sleep(LOOK_EVERY);
         }
     }
 

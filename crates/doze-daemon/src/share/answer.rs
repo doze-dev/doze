@@ -16,10 +16,10 @@ use std::time::Duration;
 const SLACK: Duration = Duration::from_secs(5);
 
 /// What a request that is refused is told: the sentence, its kind, and what comes with it.
-struct Refused {
-    why: String,
-    code: &'static str,
-    share: Option<ShareView>,
+pub(super) struct Refused {
+    pub(super) why: String,
+    pub(super) code: &'static str,
+    pub(super) share: Option<Box<ShareView>>,
 }
 
 impl Refused {
@@ -36,6 +36,15 @@ impl Refused {
 impl From<String> for Refused {
     fn from(why: String) -> Refused {
         Refused::new(why, "")
+    }
+}
+
+impl From<Refused> for Response {
+    fn from(r: Refused) -> Response {
+        Response {
+            share: r.share.map(|s| *s),
+            ..failed(&r.why, r.code)
+        }
     }
 }
 
@@ -67,10 +76,7 @@ pub(crate) async fn answer(d: &Daemon, op: Op, ask: Option<&ShareAsk>) -> Respon
             share: Some(share),
             ..Response::default()
         },
-        Err(r) => Response {
-            share: r.share,
-            ..failed(&r.why, r.code)
-        },
+        Err(refused) => refused.into(),
     }
 }
 
@@ -87,10 +93,8 @@ async fn asked(
         shares.keep(project, ask.names.clone()).await?;
         return Ok(ShareView::default());
     }
-    if !valid_name(&ask.name) {
-        return Err(usage(format!("{:?} is {NOT_A_NAME}", ask.name)));
-    }
     if op == Op::ShareQuiet {
+        named(&ask.name)?;
         let (name, data) = (ask.name.clone(), ask.data.clone());
         shares.quiet(project, name, data).await?;
         return Ok(ShareView::default());
@@ -99,12 +103,7 @@ async fn asked(
         serde_json::Value::Null => None,
         said => Some(settings(said).map_err(usage)?),
     };
-    let wanted = Wanted {
-        name: ask.name.clone(),
-        settings,
-        project,
-        change: ask.change,
-    };
+    let wanted = wanted(&project, &ask.name, settings, ask.change)?;
     if ask.check {
         would_join(d, host, shares, &wanted)
             .await
@@ -120,26 +119,52 @@ async fn asked(
     Ok(told(d, shares, ask))
 }
 
-/// The settings as the wire has them. What cannot be read is not quoted: it may be a value of `env`.
-fn settings(said: &serde_json::Value) -> Result<SharedSettings, String> {
-    let read: SharedSettings = serde_json::from_value(said.clone()).map_err(|_| {
-        "its settings cannot be read: this project's doze and the one that runs the shared containers do not agree on what they are"
-    })?;
-    read.check()?;
-    Ok(read)
+fn named(name: &str) -> Result<(), Refused> {
+    if valid_name(name) {
+        return Ok(());
+    }
+    let why = format!("{name:?} is {NOT_A_NAME}");
+    Err(Refused::new(why, fault::USAGE))
 }
 
-fn refused(no: No, w: &Wanted) -> Refused {
+/// What is asked, when it can be: by the one who `project` says it is, for a name and settings there can be.
+pub(super) fn wanted(
+    project: &ShareProject,
+    name: &str,
+    settings: Option<SharedSettings>,
+    change: bool,
+) -> Result<Wanted, Refused> {
+    let usage = |why| Refused::new(why, fault::USAGE);
+    named(name)?;
+    if let Some(s) = &settings {
+        s.check().map_err(usage)?;
+    }
+    Ok(Wanted {
+        name: name.to_owned(),
+        settings,
+        project: project::who(project).map_err(usage)?,
+        change,
+    })
+}
+
+/// The settings as the wire has them. What cannot be read is not quoted: it may be a value of `env`.
+fn settings(said: &serde_json::Value) -> Result<SharedSettings, String> {
+    serde_json::from_value(said.clone()).map_err(|_| {
+        "its settings cannot be read: this project's doze and the one that runs the shared containers do not agree on what they are".into()
+    })
+}
+
+pub(super) fn refused(no: No, w: &Wanted) -> Refused {
     match no {
         No::Why(why) => why.into(),
         No::NotAUser(why) => Refused::new(why, fault::NOT_A_USER),
         No::Differs(differs) => Refused {
             why: words::differs(&w.name, &differs, &w.project),
             code: fault::DIFFERS,
-            share: Some(ShareView {
+            share: Some(Box::new(ShareView {
                 differs: Some(differs),
                 ..ShareView::default()
-            }),
+            })),
         },
     }
 }
