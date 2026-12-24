@@ -54,6 +54,122 @@ fn postgres_answers(at: &str) -> Result<(), String> {
     }
 }
 
+/// The first value of the first row Postgres answers `sql` with.
+fn asked(at: &str, sql: &str) -> Result<String, String> {
+    let mut c = std::net::TcpStream::connect(at).map_err(|e| e.to_string())?;
+    c.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    let body = b"\x00\x03\x00\x00user\0postgres\0\0";
+    let framed = |body: &[u8]| {
+        let len = u32::try_from(body.len() + 4).unwrap().to_be_bytes();
+        [&len[..], body].concat()
+    };
+    c.write_all(&framed(body)).map_err(|e| e.to_string())?;
+    let query = [b"Q", &framed(&[sql.as_bytes(), b"\0"].concat())[..]].concat();
+    let mut sent = false;
+    loop {
+        let mut head = [0u8; 5];
+        c.read_exact(&mut head).map_err(|e| e.to_string())?;
+        let len = u32::from_be_bytes([head[1], head[2], head[3], head[4]]);
+        let mut said = vec![0u8; usize::try_from(len).unwrap() - 4];
+        c.read_exact(&mut said).map_err(|e| e.to_string())?;
+        match head[0] {
+            b'E' => return Err(String::from_utf8_lossy(&said).into_owned()),
+            b'Z' if !sent => {
+                sent = true;
+                c.write_all(&query).map_err(|e| e.to_string())?;
+            }
+            // A count of columns, then a length and a value for each.
+            b'D' => return Ok(String::from_utf8_lossy(said.get(6..).unwrap()).into_owned()),
+            _ => {}
+        }
+    }
+}
+
+/// Ten files of 100 rows each, 4 s apart, which a first start of Postgres runs.
+fn write_seed(dir: &Path) {
+    std::fs::create_dir_all(dir).unwrap();
+    std::fs::write(dir.join("00.sql"), "create table seeded (n int);\n").unwrap();
+    for i in 1..=10 {
+        let sql = format!(
+            "select pg_sleep(4);\ninsert into seeded select generate_series(1, 100) + {i} * 1000;\n"
+        );
+        std::fs::write(dir.join(format!("{i:02}.sql")), sql).unwrap();
+    }
+}
+
+/// A first start that takes five times its bound: it goes on, although it is idle all the while and the stack puts
+/// idle instances to sleep after 2 s, and all of its data is there, then and after a sleep. Its `ready` is then edited:
+/// the same container, judged the new way.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs a throwaway containers engine: see the comment"]
+async fn a_first_start_past_its_bound_keeps_all_its_data() {
+    const ROWS: &str = "select count(*) from seeded";
+    let dir = std::env::temp_dir().join(format!("dzrh-seed-{}", std::process::id()));
+    write_seed(&dir.join("seed"));
+    let src = |ready: &str| {
+        format!(
+            "stack = \"proof\"\ncontainer \"seed\" {{\n  image = \"postgres:17\"\n  port = 5432\n  env = {{ POSTGRES_HOST_AUTH_METHOD = \"trust\" }}\n  volume \"data\" {{ path = \"/var/lib/postgresql/data\" }}\n  mount {{\n    source = \"seed\"\n    path = \"/docker-entrypoint-initdb.d\"\n    read_only = true\n  }}\n{ready}}}\n"
+        )
+    };
+    let run = |ready: &str| {
+        let p = Arc::new(planner(&dir, "seed", &src(ready)));
+        let b = Engine::builder("proof", dir.join("data")).idle_timeout(Duration::from_secs(2));
+        let e = b.service(Service::planned("seed", p.clone())).build();
+        (e.unwrap(), p)
+    };
+    let (e, p) = run("  ready_timeout = \"8s\"\n");
+    let (_follower, _reaper) = (follow(&e, std::slice::from_ref(&p)), e.background());
+    let t = Instant::now();
+    let why = e.wake("seed", Cause::Connection).await.unwrap_err();
+    let first = why.to_string().lines().next().unwrap().to_owned();
+    println!("late after {:?}: {first}", t.elapsed());
+    assert!(t.elapsed() < Duration::from_secs(20));
+    let at = loop {
+        let i = e.get("seed").unwrap();
+        assert!(i.state.running(), "{:?}: {}", i.state, i.last_error);
+        if i.last_error.is_empty() {
+            break i.backend;
+        }
+        assert!(t.elapsed() < Duration::from_secs(180), "{:?}", p.seen());
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    };
+    println!("ready after all, at {:?}: {:?}", t.elapsed(), p.seen());
+    let rows = |at: String| async {
+        let ask = move || asked(&at, ROWS);
+        tokio::task::spawn_blocking(ask).await.unwrap().unwrap()
+    };
+    assert_eq!(rows(at).await, "1000");
+    let asleep = Instant::now();
+    while p.seen() != super::Seen::Asleep {
+        assert!(asleep.elapsed() < Duration::from_secs(30), "{:?}", p.seen());
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    println!("asleep {:?} after that", asleep.elapsed());
+    let made = p.prepare().unwrap().id;
+    e.shutdown().await;
+
+    let (e, p) = run("  ready = exec(\"pg_isready -h 127.0.0.1\")\n");
+    let _follower = follow(&e, std::slice::from_ref(&p));
+    let at = e.wake("seed", Cause::Connection).await.unwrap().backend;
+    assert_eq!(rows(at).await, "1000", "after a sleep");
+    assert_eq!(
+        p.prepare().unwrap().id,
+        made,
+        "not made again for its `ready`"
+    );
+    let mut c = super::engine::connect(&p.socket).unwrap();
+    let v = super::engine::inspect(&mut c, &p.want.container).unwrap();
+    let ready = v.unwrap().ready.unwrap();
+    println!(
+        "then judged by {} within {} ms",
+        ready.probe, ready.within_ms
+    );
+    assert!(ready.probe.contains("pg_isready"));
+    assert_eq!(ready.within_ms, 120_000, "the engine's own again");
+    e.shutdown().await;
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "needs a throwaway containers engine: see the comment"]
 async fn a_wake_answers_when_the_program_does() {
