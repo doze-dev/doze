@@ -20,7 +20,8 @@ pub(crate) struct Entered {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Listed {
     pub image: String,
-    pub port: Option<u16>,
+    /// The port on 127.0.0.1 that its projects were told: it is that one for as long as there is one.
+    pub told: Option<u16>,
     pub off: bool,
     /// Nobody has a part of it: it was on its way out when the daemon stopped.
     pub empty: bool,
@@ -114,7 +115,7 @@ impl<F: Fs> Parts<F> {
             let s = users.get(&key).ok_or_else(|| words::unused(&key))?;
             Ok(Listed {
                 image: s.image.clone(),
-                port: s.port,
+                told: s.port.filter(|_| !s.parts.is_empty()),
                 off: s.off,
                 empty: s.parts.is_empty(),
             })
@@ -122,8 +123,8 @@ impl<F: Fs> Parts<F> {
         .await
     }
 
-    /// The port on 127.0.0.1 for `key`: the one it was given before while nothing else holds it, else its engine's
-    /// `own`, else a free one. No two containers are given one port.
+    /// The port on 127.0.0.1 for `key`: the one its projects were told, whoever holds it now. When there is none, the one
+    /// it had, its engine's `own`, or a free one, whichever nothing else holds first. No two containers are given one port.
     ///
     /// # Errors
     /// The record's, or there is no free port.
@@ -136,7 +137,11 @@ impl<F: Fs> Parts<F> {
                     .filter(|(k, _)| **k != key)
                     .filter_map(|(_, s)| s.port)
                     .collect();
-                let had = users.get(&key).and_then(|s| s.port);
+                let mine = users.get(&key);
+                let had = mine.and_then(|s| s.port);
+                if let Some(told) = had.filter(|_| mine.is_some_and(|s| !s.parts.is_empty())) {
+                    return Ok(told);
+                }
                 let to_have = |p: &u16| !others.contains(p) && nobody_has(*p);
                 let port = match had.into_iter().chain([own]).find(to_have) {
                     Some(port) => port,
@@ -188,7 +193,8 @@ impl<F: Fs> Parts<F> {
     }
 }
 
-fn nobody_has(port: u16) -> bool {
+/// Whether `port` can be listened on.
+pub(super) fn nobody_has(port: u16) -> bool {
     std::net::TcpListener::bind((doze_bind::LOOPBACK, port)).is_ok()
 }
 

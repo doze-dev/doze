@@ -233,6 +233,8 @@ pub(crate) struct RunAs {
     pub planner: Arc<dyn Planner>,
     /// Off from its first moment: nothing wakes it.
     pub off: bool,
+    /// Its port on 127.0.0.1 beside its name, when it has one.
+    pub localhost: Option<u16>,
 }
 
 /// Adds `inst`, which `run_as` plans, to the running stack.
@@ -256,11 +258,16 @@ async fn put(d: &Daemon, live: &Live, inst: Instance, run_as: Option<RunAs>) -> 
     declared.dedup();
     let run_dir = stack.run_dir();
     let off = run_as.as_ref().is_some_and(|r| r.off);
+    let localhost = run_as.as_ref().and_then(|r| r.localhost);
     let owned = d.clone();
     let p = d
         .heavy(move || {
             let live = owned.inner.live.as_ref().ok_or_else(String::new)?;
-            prepare(live, inst, run_as.map(|r| r.planner), &declared, &run_dir)
+            let mut p = prepare(live, inst, run_as.map(|r| r.planner), &declared, &run_dir)?;
+            if let Some(f) = p.fronted.as_mut().filter(|_| localhost.is_some()) {
+                f.localhost = localhost;
+            }
+            Ok::<_, String>(p)
         })
         .await??;
     let name = p.inst.name.clone();

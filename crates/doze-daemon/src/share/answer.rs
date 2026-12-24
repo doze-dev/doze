@@ -1,6 +1,6 @@
 //! The `share.` ops of the control socket: a project's daemon asks for its part of the container of an image.
 
-use super::host::{Host, joined, unused};
+use super::host::{Host, here, joined, unused};
 use super::{Parts, words};
 use crate::Daemon;
 use crate::unary::{aligned, code, failed};
@@ -90,6 +90,7 @@ async fn reset(
     ask: &ShareAsk,
 ) -> Result<Option<ShareView>, Refused> {
     let who = (ask.stack.clone(), ask.dir.clone());
+    here(d, host, parts, image, key).await?;
     parts.may_reset(key, who).await?;
     let address = address(d, key, ask);
     awake(d, (key, image), ask).await?;

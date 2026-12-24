@@ -131,7 +131,7 @@ async fn served(tag: &str) -> Served {
             default_port: 0,
         },
         app: true,
-        localhost: false,
+        localhost: None,
         domains: Vec::new(),
         cert: String::new(),
         key: String::new(),

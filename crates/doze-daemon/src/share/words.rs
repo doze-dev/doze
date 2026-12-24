@@ -69,6 +69,20 @@ pub(super) fn off(image: &str) -> String {
     format!("the shared {image} is off; `doze containers on {image}` turns it on")
 }
 
+/// The daemon could not take it in.
+pub(super) fn not_here(image: &str, why: &str) -> String {
+    format!("the shared {image} is not available: {why}")
+}
+
+/// Its port is another program's; `holder` is who, when that is known.
+pub(super) fn port_taken(port: u16, holder: Option<&str>) -> String {
+    let holder = holder.unwrap_or("another program");
+    format!(
+        "its port {port} on 127.0.0.1 is held by {holder}. Its projects' apps look for it there, so doze gives it no other: \
+         it comes back once the port is free"
+    )
+}
+
 /// The end of what a command said, on one line, without `password` and without what `shown` hides.
 pub(super) fn last_words(said: &str, password: &str, shown: &Shown) -> String {
     // The password goes first: what cuts and joins the text afterwards must not leave half of it.
