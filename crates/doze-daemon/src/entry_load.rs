@@ -17,8 +17,20 @@ pub(crate) fn load(
     })
 }
 
-/// What the daemon of the shared containers starts with. They are not in it: its record has them.
-const HOST: &str = "stack = \"shared\"\n";
+/// What the daemon of the shared containers starts with. They are not in it: its record has them. Names are on: a project
+/// with names off is told the address on 127.0.0.1 all the same (`ShareAsk::no_names`).
+const HOST: &str = "stack = \"shared\"\n\ndefaults {\n  names = true\n}\n";
+
+/// Whether the daemon of the shared containers of `home` has names on, as it would start here.
+pub(crate) fn host_has_names(home: &Path) -> Result<bool, String> {
+    let env = BTreeMap::from([("DOZE_HOME".to_owned(), home.to_string_lossy().into_owned())]);
+    let path = doze_projects::shared::config(home);
+    let none = doze_config::modules::NoModules;
+    let cfg = with_options("", &none, env, |opts| {
+        read(&path.to_string_lossy(), opts, true)
+    })?;
+    Ok(cfg.defaults.names)
+}
 
 /// The config at `path`: the file, or what stands for one at the path that is doze's own daemon's. A file there is not
 /// read.
@@ -234,6 +246,25 @@ mod tests {
         );
         let off = "container \"search\" {\n  image = \"m:1\"\n  enabled = false\n}\n";
         assert!(super::parse_block(off, &path, "0.0.0", &doze_config::NoModules, env).is_ok());
+    }
+
+    /// `postgres-18.shared.doze` is told unless this machine has names off.
+    #[test]
+    fn the_daemon_of_the_shared_containers_has_names_on() {
+        let home = std::env::temp_dir().join(format!("doze-daemon-host-{}", std::process::id()));
+        let path = doze_projects::shared::config(&home);
+        for (zone, on) in [("on", true), ("off", false)] {
+            let env = [
+                ("DOZE_HOME", home.to_string_lossy().into_owned()),
+                ("DOZE_ZONE", zone.to_owned()),
+            ];
+            let env = env.map(|(k, v)| (k.to_owned(), v)).into();
+            let cfg = super::with_options("0.0.0", &doze_config::NoModules, env, |o| {
+                super::read(&path.to_string_lossy(), o, false)
+            });
+            assert_eq!(cfg.unwrap().defaults.names, on, "{zone}");
+        }
+        assert!(!home.exists());
     }
 
     /// A stack with a shared container checks, and does not start: at the block, in a sentence that says what to do.

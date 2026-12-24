@@ -1,15 +1,18 @@
-//! What a project would be told while nobody runs the shared containers. Asking what would be said starts no daemon: with
+//! What a project would be told, and what there is, while nobody runs the shared containers. Asking starts no daemon: with
 //! the lock such a daemon holds for its whole life, the record is read here and judged by the daemon's own table
 //! (`judge.rs`). Nothing is written.
 
+use super::absent::row;
 use super::answer::{refused, wanted};
 use super::host::No;
 use super::judge::{Verdict, Wanted, judge};
-use super::store::Store;
+use super::store::{Shared, Store};
 use super::{project, words};
 use crate::LockHolder;
+use crate::container::truth::{Seen, shown};
 use doze_config::SharedSettings;
-use doze_control::{Error, Op, Response, ShareAnswer, ShareProject, ShareView};
+use doze_control::{Error, InstanceView, Op, Response, ShareAnswer, ShareProject, ShareView};
+use doze_engine::State;
 use doze_fs::fs::RealFs;
 use std::path::Path;
 
@@ -107,6 +110,62 @@ fn free(name: &str, found: Found) -> Result<ShareView, No> {
         data: found.data,
         ..ShareView::default()
     })
+}
+
+/// The shared containers while no daemon runs them.
+#[derive(Debug, Clone, Default)]
+pub struct OnDisk {
+    /// By name, as the daemon would list them: asleep, or with `last_error` one that cannot be used. After a crash they are
+    /// `unknown` instead of asleep: a container goes on running without its daemon.
+    pub instances: Vec<InstanceView>,
+    /// The last daemon did not get to stop.
+    pub crashed: bool,
+}
+
+/// The shared containers under the doze home `home`, as the record has them. `None`: a daemon runs or starts, and is to be
+/// asked instead. Nothing is written or started. An error is a sentence: the record cannot be read.
+///
+/// Whether another program has the port of one is not looked at: only the daemon, which would listen there, says that.
+#[must_use]
+pub fn list_on_disk(home: &Path) -> Option<Result<OnDisk, String>> {
+    let named = crate::entry::host_has_names(home);
+    listed_in(doze_projects::shared::key(home).dir(), named)
+}
+
+fn listed_in(dir: &Path, named: Result<bool, String>) -> Option<Result<OnDisk, String>> {
+    let _lock = match crate::look(dir) {
+        Ok(lock) => lock,
+        Err(LockHolder::Named { .. } | LockHolder::Unnamed) => return None,
+        Err(_) => return Some(Err(words::NO_LOCK.to_owned())),
+    };
+    // With the lock nobody writes it now. An orderly stop takes it away.
+    let crashed = crate::ctl::RunDir::of(dir).pid_file().exists();
+    let read = || {
+        let (named, users) = (named?, Store::open(RealFs, dir).users()?);
+        let of = |(name, s): (&String, &Shared)| listed(name, s, named, crashed);
+        Ok(OnDisk {
+            instances: users.iter().map(of).collect(),
+            crashed,
+        })
+    };
+    Some(read())
+}
+
+fn listed(name: &str, s: &Shared, named: bool, crashed: bool) -> InstanceView {
+    let v = row(name, s, named);
+    if let Err(why) = s.settings.read() {
+        return InstanceView {
+            state: State::Failed.as_str().into(),
+            last_error: words::not_here(name, &why),
+            ..v
+        };
+    }
+    let seen = if crashed { Seen::Unknown } else { Seen::Asleep };
+    InstanceView {
+        state: shown(State::Reaped, seen).into(),
+        container: seen.word().into(),
+        ..v
+    }
 }
 
 #[cfg(test)]
