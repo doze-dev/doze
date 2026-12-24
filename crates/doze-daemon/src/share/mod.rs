@@ -41,6 +41,8 @@ mod planner;
 mod recipe;
 mod renewed;
 mod state;
+#[cfg(all(test, unix))]
+mod stand_in;
 mod store;
 mod told;
 mod users;

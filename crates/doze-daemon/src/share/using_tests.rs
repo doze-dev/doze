@@ -1,26 +1,33 @@
-//! A stack's daemon against doze's own for shared containers: the real ops over its real socket, where a stack looks for
-//! it, with a container stood in for by a process.
+//! A project's daemon against a stand-in for the one that runs the shared containers ([`super::super::stand_in`]), over a
+//! real socket where a project looks for it, with doze.hcl read as it is and apps that are real processes.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
 use super::*;
 use crate::Daemon;
-use crate::share::fake::{Shared, daemon_at, folder};
 use crate::share::moved::Waiting;
-use doze_config::{Kind, Spec};
-use doze_control::{Client, Request, Response};
+use crate::share::stand_in::{NAME, StandIn};
+use crate::share::{Told, watch as watched};
 use doze_engine::stack::When;
 use doze_engine::tasks::TaskSpec;
 use doze_engine::{Cause, Engine, ProcessSpec, Service, State};
-use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
-use std::sync::atomic::Ordering;
 
-/// doze's daemon for shared containers, serving in a doze home of its own, and one stack that uses its `db`.
+const SECRET: &str = "s3cret-of-the-shop";
+
+fn hcl(shared: bool) -> String {
+    let shared = if shared { "  shared = true\n" } else { "" };
+    format!(
+        "stack = \"shop\"\ndefaults {{\n  names = false\n}}\ncontainer \"db\" {{\n  image = \"postgres:18\"\n  port = 5432\n{shared}  env = {{ POSTGRES_PASSWORD = \"{SECRET}\" }}\n}}\n"
+    )
+}
+
+/// The daemon for shared containers of a doze home, and the project `shop` that uses its `postgres-18`: `migrate` writes a
+/// line in `ran` each time and needs `db`, `api` needs both, `web` needs nothing.
 struct World {
-    hidden: Shared,
-    serving: crate::Serving,
+    hidden: Option<StandIn>,
     dir: PathBuf,
     d: Daemon,
+    _watch: tokio::task::JoinSet<()>,
 }
 
 impl Drop for World {
@@ -29,29 +36,31 @@ impl Drop for World {
     }
 }
 
-fn joins(home: &Path) -> Joins {
-    let env = BTreeMap::from([("DOZE_HOME".into(), home.to_string_lossy().into_owned())]);
-    // Nothing here may start one: it is there already.
-    Joins::new(&env, home.join("no-such-doze"), "dev").unwrap()
+fn env(dir: &Path) -> BTreeMap<String, String> {
+    BTreeMap::from([("DOZE_HOME".into(), dir.to_string_lossy().into_owned())])
 }
 
-/// The stack `shop`: `migrate` writes a line in `ran` each time and needs `db`, `api` needs both, `web` needs only `api`.
-fn shop(dir: &Path, joins: Joins) -> Daemon {
-    let image = SharedImage::read("secret:1").unwrap();
-    let who = Who {
-        stack: "shop",
-        dir: &dir.to_string_lossy(),
-        names: false,
-    };
-    joins.join(who, &image).unwrap();
-    let db = joins.part(&Instance {
-        kind: Some(Kind::Container),
-        name: "db".into(),
-        spec: Spec::Shared(image),
-        enabled: true,
-        ..Instance::default()
-    });
-    let db = db.unwrap();
+fn socket(dir: &Path) -> PathBuf {
+    crate::ctl::RunDir::of(doze_projects::shared::key(dir).dir()).socket()
+}
+
+/// Nothing here may start a daemon: it is there already, or is not to be.
+fn joins(dir: &Path) -> Joins {
+    Joins::new(&env(dir), dir.join("no-such-doze"), "dev").unwrap()
+}
+
+/// `shop`'s doze.hcl, read as its daemon reads it.
+fn read(dir: &Path, joins: &Joins) -> Config {
+    let path = dir.join("doze.hcl");
+    std::fs::write(&path, hcl(true)).unwrap();
+    let path = path.to_string_lossy();
+    crate::entry::load(&path, "0.0.0", &doze_config::NoModules, env(dir), joins).unwrap()
+}
+
+fn shop(dir: &Path) -> (Daemon, Hidden, Told) {
+    let joins = joins(dir);
+    let cfg = read(dir, &joins);
+    let db = joins.share(cfg.instance("db").unwrap()).unwrap();
     let app = |name: &str| {
         Service::process(
             name,
@@ -63,34 +72,51 @@ fn shop(dir: &Path, joins: Joins) -> Daemon {
         .service(Service::outside("db", db))
         .service(Service::task("migrate", migrate).needs("db"))
         .service(app("api").needs_when("db", When::Healthy).needs("migrate"))
-        .service(app("web").needs("api"))
+        .service(app("web"))
         .build()
         .unwrap();
-    let sock = dir.join("shop.sock");
-    Daemon::at(e, BTreeMap::new(), crate::StackInfo::default(), sock).with_uses(joins.parts())
+    let hidden = joins.hidden().clone();
+    let run = crate::ctl::RunDir::of(&dir.join("state"));
+    std::fs::create_dir_all(run.path()).unwrap();
+    let told = Told::of(&run, &cfg).unwrap();
+    let info = crate::StackInfo::default();
+    let d = Daemon::at(e, BTreeMap::new(), info, dir.join("shop.sock")).with_uses(joins.uses());
+    (d, hidden, told)
 }
 
 /// The test's own `n` is all its folder is called: a socket's path has to fit in 103 bytes, and a Mac's temporary folder
 /// takes half of them.
-async fn world(tag: &str, n: u8) -> World {
+fn folder(n: u8) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("{n}{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    let run = crate::ctl::RunDir::of(doze_projects::shared::key(&dir).dir());
-    let hidden = daemon_at(&folder(&format!("using-{tag}")), run.socket()).await;
-    let serving = hidden.d.serve().unwrap();
-    let d = shop(&dir, joins(&dir));
+    dir
+}
+
+fn world(n: u8, set: impl FnOnce(&StandIn)) -> World {
+    let dir = folder(n);
+    let hidden = StandIn::at(&socket(&dir));
+    set(&hidden);
+    let (d, at, told) = tokio::task::block_in_place(|| shop(&dir));
     World {
-        hidden,
-        serving,
+        hidden: Some(hidden),
+        _watch: watched(&d, at, told),
         dir,
         d,
     }
 }
 
 impl World {
-    fn state(&self, name: &str) -> State {
-        self.d.engine().get(name).unwrap().state
+    fn hidden(&self) -> &StandIn {
+        self.hidden.as_ref().unwrap()
+    }
+
+    fn running(&self, name: &str) -> bool {
+        self.d.engine().get(name).unwrap().state.running()
+    }
+
+    fn pid(&self, name: &str) -> u32 {
+        self.d.engine().get(name).unwrap().pid
     }
 
     fn migrated(&self) -> usize {
@@ -98,53 +124,52 @@ impl World {
         ran.lines().count()
     }
 
-    async fn reset(&self) -> Response {
-        crate::unary::answer(&self.d, &Request::on(Op::Reset, "db")).await
+    async fn wake(&self, name: &str) -> Result<(), String> {
+        let woken = self.d.engine().wake(name, Cause::Command).await;
+        woken.map(drop).map_err(|e| e.to_string())
+    }
+
+    async fn until(&self, what: &str, ok: impl Fn() -> bool) {
+        for _ in 0..600 {
+            if ok() {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        panic!("{what}");
     }
 
     async fn end(self) {
         self.d.engine().shutdown().await;
-        let _ = std::fs::remove_dir_all(&self.dir);
-        self.hidden.d.engine().shutdown().await;
-        let _ = std::fs::remove_dir_all(&self.hidden.dir);
     }
 }
 
+/// Settings go over once, as doze.hcl is read; the value of a variable is in nothing that is shown or written.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_start_wakes_it_and_makes_the_part_and_nothing_before_does() {
-    let w = world("start", 1).await;
-    assert!(!w.hidden.running("secret-1"), "read, and not woken");
-    assert!(w.hidden.ran().is_empty());
-    w.d.engine().wake("api", Cause::Command).await.unwrap();
-    assert!(w.hidden.running("secret-1"));
-    assert_eq!(w.hidden.ran(), ["make STACK=shop"]);
+async fn it_is_asked_for_by_name_and_no_value_is_shown() {
+    let w = world(1, |_| {});
+    assert_eq!(w.hidden().now().asked[0], "share.join settings");
+    w.wake("api").await.unwrap();
     assert_eq!(w.migrated(), 1);
-    w.end().await;
-}
-
-/// What a person sees of it: which container and where; never the password, nor a state this daemon does not know.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn its_row_says_which_container_and_no_password() {
-    let w = world("row", 2).await;
-    w.d.engine().wake("api", Cause::Command).await.unwrap();
-    let part = &w.d.inner.uses["db"];
+    let asked = w.hidden().now().asked.clone();
+    assert!(
+        asked[1..].iter().all(|a| !a.ends_with("settings")),
+        "{asked:?}"
+    );
+    assert!(asked.contains(&"share.ready".to_owned()));
     let status = crate::unary::answer(&w.d, &Request::op(Op::Status)).await;
     let db = status.instances.iter().find(|i| i.name == "db").unwrap();
     assert_eq!(
         (db.state.as_str(), db.shared.as_str(), db.address.as_str()),
-        ("shared", "secret:1", part.given.address.as_str())
+        ("shared", NAME, "127.0.0.1:5432")
     );
-    let password = part.given.url.split(['@', ':']).nth(2).unwrap().to_owned();
-    assert_eq!(password.len(), 32);
-    for said in [
+    let shown = format!(
+        "{} {:?}",
         serde_json::to_string(&status).unwrap(),
-        format!("{part:?} {:?}", w.d.engine()),
-    ] {
-        assert!(!said.contains(&password), "{said}");
-    }
-    let task = std::fs::read_dir(w.dir.join("state")).unwrap();
-    assert!(task.count() > 0, "there is a state folder to look in");
-    assert!(!holds(&w.dir.join("state"), &password), "written to disk");
+        w.d.inner.uses
+    );
+    assert!(!shown.contains(SECRET), "{shown}");
+    assert!(!holds(&w.dir.join("state"), SECRET), "written to disk");
     w.end().await;
 }
 
@@ -159,147 +184,204 @@ fn holds(dir: &Path, secret: &str) -> bool {
     })
 }
 
+/// The promise: what was awake is stopped before anything goes through to the new data, and starts again after its task.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_reset_stops_and_wakes_what_uses_it_and_migrates_again() {
-    let w = world("reset", 3).await;
-    let e = w.d.engine();
-    e.wake("web", Cause::Command).await.unwrap();
-    w.hidden.ran();
-    let pid = |n: &str| e.get(n).unwrap().pid;
-    let (api, web) = (pid("api"), pid("web"));
-    let r = w.reset().await;
-    assert!(r.ok, "{}", r.error);
-    assert_eq!(w.hidden.ran(), ["drop STACK=shop", "make STACK=shop"]);
-    assert_eq!(w.migrated(), 2, "its tables are made again");
-    assert!(w.state("api").running());
-    assert_ne!(
-        pid("api"),
-        api,
-        "one that ran on would have the old tables in mind"
+async fn new_data_stops_the_apps_first_and_runs_the_task_before_them() {
+    let w = world(2, |_| {});
+    w.wake("api").await.unwrap();
+    w.wake("web").await.unwrap();
+    let (api, web) = (w.pid("api"), w.pid("web"));
+    w.hidden().now().watched = Some(api);
+    w.hidden().renew("two");
+    w.hidden().quiet(1).await;
+    assert!(
+        !w.hidden().now().alive_at_quiet,
+        "quiet was said of an app that runs"
     );
-    assert_eq!(pid("web"), web, "it does not use the database");
+    w.until("api runs again", || w.running("api") && w.pid("api") != api)
+        .await;
+    assert_eq!(w.migrated(), 2);
+    assert_eq!(w.pid("web"), web, "it does not use the database");
+    assert!(w.hidden().now().quiet.iter().all(|d| d == "two"));
     w.end().await;
 }
 
-/// What was asleep stays asleep.
+/// What was asleep stays asleep, and its task runs at the next start.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_reset_wakes_nothing_that_was_asleep() {
-    let w = world("asleep", 4).await;
-    let e = w.d.engine();
-    e.wake("api", Cause::Command).await.unwrap();
-    e.stop("api", Cause::Command).await.unwrap();
-    assert!(w.reset().await.ok);
-    assert!(!w.state("api").running());
+async fn new_data_wakes_nothing_that_was_asleep() {
+    let w = world(3, |_| {});
+    w.wake("api").await.unwrap();
+    w.d.engine().stop("api", Cause::Command).await.unwrap();
+    w.hidden().renew("two");
+    w.hidden().quiet(1).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(!w.running("api"));
     assert_eq!(w.migrated(), 1);
-    e.wake("api", Cause::Command).await.unwrap();
+    w.wake("api").await.unwrap();
     assert_eq!(w.migrated(), 2);
     w.end().await;
 }
 
+/// A daemon that comes back with the same data has nothing new to say: nothing is stopped, and no task runs again.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn after_a_reset_that_failed_what_was_stopped_stays_stopped() {
-    let w = world("failed", 5).await;
-    let e = w.d.engine();
-    e.wake("api", Cause::Command).await.unwrap();
-    w.hidden.seen.denies.store(true, Ordering::SeqCst);
-    let r = w.reset().await;
-    assert!(!r.ok);
-    assert!(
-        r.error.starts_with(
-            "the reset of db did not finish: shop's data in the shared secret:1 was not removed: "
-        ) && r
-            .error
-            .ends_with(". api was stopped and stays stopped. Try again: doze reset db"),
-        "{}",
-        r.error
-    );
-    assert!(!w.state("api").running());
-    w.hidden.seen.denies.store(false, Ordering::SeqCst);
-    assert!(w.reset().await.ok, "and it can be tried again");
-    e.wake("api", Cause::Command).await.unwrap();
-    assert_eq!(w.migrated(), 2);
-    w.end().await;
-}
-
-/// The password the stack was started with is not the one it has now: its apps would sign in with the wrong one.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_part_reached_another_way_than_at_the_start_is_refused() {
-    let w = world("moved", 7).await;
-    let ask = &w.d.inner.uses["db"].ask;
-    let mut other = Client::socket(&w.hidden.d.inner.socket)
-        .named("t")
-        .dial()
-        .unwrap();
-    let forget = ShareAsk {
-        forget: true,
-        ..ask.clone()
-    };
-    other = tokio::task::spawn_blocking(move || {
-        other.share(Op::ShareReset, forget).unwrap();
-        other
+async fn the_same_data_again_stops_nothing() {
+    let mut w = world(4, |_| {});
+    w.wake("api").await.unwrap();
+    let api = w.pid("api");
+    let state = w.hidden().state.clone();
+    drop(w.hidden.take());
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let joins = |s: &StandIn| s.now().asked.iter().filter(|a| *a == "share.join").count();
+    let before = state.lock().unwrap().asked.len();
+    w.hidden = Some(StandIn::with(&socket(&w.dir), state));
+    w.until("it was asked again", || {
+        w.hidden().now().asked.len() > before
     })
-    .await
-    .unwrap();
-    drop(other);
-    let e = w.d.engine().wake("api", Cause::Command).await.unwrap_err();
-    assert!(
-        e.to_string()
-            .contains("it is not reached as it was when shop started. Run doze down, then doze up"),
-        "{e}"
-    );
-    assert_eq!(w.migrated(), 0);
+    .await;
+    assert!(joins(w.hidden()) > 0);
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(w.pid("api"), api);
+    assert_eq!(w.migrated(), 1);
     w.end().await;
 }
 
-/// The one that is awake would go on dialling where it was, whoever is there by now.
+/// The answer was lost with the daemon it was given to: the next one still waits for this project, and is told.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn what_is_awake_stops_when_its_part_is_reached_another_way() {
-    let w = world("away", 8).await;
-    let e = w.d.engine();
-    e.wake("api", Cause::Command).await.unwrap();
-    Waiting::default().settle(&w.d).await;
-    assert!(w.state("api").running(), "it is where it was");
-    let forget = ShareAsk {
-        forget: true,
-        ..w.d.inner.uses["db"].ask.clone()
+async fn it_is_quiet_again_for_the_next_daemon() {
+    let mut w = world(5, |_| {});
+    w.wake("api").await.unwrap();
+    w.hidden().renew("two");
+    w.hidden().quiet(1).await;
+    let state = w.hidden().state.clone();
+    drop(w.hidden.take());
+    let told = {
+        let mut s = state.lock().unwrap();
+        s.shut = true;
+        s.quiet.len()
     };
-    assert!(w.hidden.call(Op::ShareReset, forget).await.ok);
-    Waiting::default().settle(&w.d).await;
-    assert!(!w.state("api").running());
+    w.hidden = Some(StandIn::with(&socket(&w.dir), state));
+    w.hidden().quiet(told + 1).await;
+    w.until("api runs", || w.running("api")).await;
+    assert_eq!(w.migrated(), 2, "once for each data");
     w.end().await;
 }
 
-/// Stopped on purpose, it is not started again to be asked, and nothing is stopped for it.
+/// Refused between the check and the start: the rest of the project is there, and the block says why it is not. It is asked
+/// for again at each start of what needs it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn nobody_is_asked_where_a_part_is_when_the_daemon_is_not_there() {
-    let w = world("nobody", 9).await;
-    let e = w.d.engine();
-    e.wake("api", Cause::Command).await.unwrap();
-    let started = w.dir.join("started");
-    let doze = w.dir.join("no-such-doze");
-    std::fs::write(&doze, format!("#!/bin/sh\n: > '{}'\n", started.display())).unwrap();
-    std::fs::set_permissions(&doze, std::fs::Permissions::from_mode(0o755)).unwrap();
-    w.serving.stop();
-    Waiting::default().settle(&w.d).await;
-    assert!(w.state("api").running());
-    assert!(!started.exists());
+async fn one_that_is_refused_keeps_nothing_else_down() {
+    let w = world(6, |s| s.now().differs = true);
+    w.wake("web").await.unwrap();
+    let e = w.wake("api").await.unwrap_err();
+    for word in ["blog", "TZ", "other settings", "shared_name"] {
+        assert!(e.contains(word), "{word}: {e}");
+    }
+    assert!(!e.contains(SECRET), "{e}");
+    let status = crate::unary::answer(&w.d, &Request::op(Op::Status)).await;
+    let db = status.instances.iter().find(|i| i.name == "db").unwrap();
+    assert!(
+        db.last_error.contains("other settings"),
+        "{}",
+        db.last_error
+    );
+    assert!(w.running("web"));
+    assert_eq!(w.migrated(), 0);
+    w.hidden().now().differs = false;
+    w.wake("api").await.unwrap();
+    assert_eq!(w.migrated(), 1);
     w.end().await;
 }
 
-/// What was awake runs again once the part is where it was, and only that.
+/// Its record was lost: the project joins as it did at its start, with its settings.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_daemon_that_forgot_the_project_is_asked_as_at_a_start() {
+    let w = world(7, |_| {});
+    w.hidden().now().forgot = true;
+    w.hidden().now().asked.clear();
+    w.wake("api").await.unwrap();
+    let asked = w.hidden().now().asked.clone();
+    assert!(
+        asked.contains(&"share.join settings".to_owned()),
+        "{asked:?}"
+    );
+    w.end().await;
+}
+
+/// At another address, what is awake would go on dialling where it was, whoever is there by now.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn what_is_awake_stops_when_it_is_reached_another_way() {
+    let w = world(8, |_| {});
+    w.wake("api").await.unwrap();
+    let waiting = Arc::new(Waiting::default());
+    waiting.settle(&w.d).await;
+    assert!(w.running("api"), "it is where it was");
+    w.hidden().now().address = "127.0.0.1:6000".into();
+    waiting.settle(&w.d).await;
+    assert!(!w.running("api"));
+    let e = w.wake("api").await.unwrap_err();
+    assert!(e.contains("Run doze down, then doze up"), "{e}");
+    w.end().await;
+}
+
+/// Gone or refused, the apps stop; there again, those that were awake are woken, and only those.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn what_was_stopped_for_want_of_it_is_woken_when_it_is_there_again() {
-    let w = world("want", 6).await;
-    let e = w.d.engine();
-    let waiting = Waiting::default();
-    e.wake("api", Cause::Command).await.unwrap();
+    let w = world(9, |_| {});
+    w.wake("api").await.unwrap();
+    let waiting = Arc::new(Waiting::default());
     waiting.absent(&w.d, "it is gone").await;
-    assert!(!w.state("api").running());
     waiting.absent(&w.d, "it is still gone").await;
+    assert!(!w.running("api"));
     waiting.settle(&w.d).await;
-    assert!(w.state("api").running());
-    e.stop("api", Cause::Command).await.unwrap();
+    w.until("api runs again", || w.running("api")).await;
+    w.d.engine().stop("api", Cause::Command).await.unwrap();
     waiting.settle(&w.d).await;
-    assert!(!w.state("api").running(), "a person stopped it");
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(!w.running("api"), "a person stopped it");
     w.end().await;
+}
+
+/// Its names are told once, and a project that shares nothing any more says so once, to a daemon that runs.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_names_it_uses_are_told_and_the_last_one_let_go() {
+    let w = world(10, |_| {});
+    w.until("it was told", || !w.hidden().now().kept.is_empty())
+        .await;
+    assert_eq!(w.hidden().now().kept, [vec![NAME.to_owned()]]);
+    let run = crate::ctl::RunDir::of(&w.dir.join("state"));
+    let file = run.path().join("shares-told.json");
+    w.until("it is written down", || file.exists()).await;
+    let path = w.dir.join("doze.hcl").to_string_lossy().into_owned();
+    let without = crate::entry::with_options("0.0.0", &doze_config::NoModules, env(&w.dir), |o| {
+        doze_config::parse(&hcl(false), &path, o, true)
+    })
+    .unwrap();
+    let hidden = joins(&w.dir).hidden().clone();
+    let told = Told::of(&run, &without).unwrap();
+    assert!(told.owed());
+    told.goodbye(&hidden).await;
+    assert_eq!(w.hidden().now().kept.last(), Some(&Vec::new()));
+    assert!(!file.exists());
+    let never = Told::of(&run, &without).unwrap();
+    assert!(!never.owed(), "it has nothing to say");
+    w.end().await;
+}
+
+/// A check asks nobody when there is neither a daemon nor its record, and changes nothing when there is.
+#[test]
+fn a_check_starts_nothing_without_a_record() {
+    let dir = folder(11);
+    let path = dir.join("doze.hcl").to_string_lossy().into_owned();
+    let cfg = crate::entry::with_options("0.0.0", &doze_config::NoModules, env(&dir), |o| {
+        doze_config::parse(&hcl(true), &path, o, true)
+    })
+    .unwrap();
+    let exe = dir.join("no-such-doze");
+    assert_eq!(crate::shares::refused(&cfg, &dir, exe.clone(), "dev"), None);
+    let record = doze_projects::shared::key(&dir).dir().join("shares.json");
+    std::fs::create_dir_all(record.parent().unwrap()).unwrap();
+    std::fs::write(&record, "{}").unwrap();
+    let r = crate::shares::refused(&cfg, &dir, exe, "dev").unwrap();
+    assert!(r.to_string().contains("did not start"), "{r}");
+    let _ = std::fs::remove_dir_all(&dir);
 }

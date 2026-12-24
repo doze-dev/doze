@@ -513,7 +513,7 @@ pub(crate) fn no_daemon_yet(
             "could not record the module pins it starts with: {e}"
         ));
     }
-    Ok((run, held))
+    Ok((run, held, told))
 }
 
 fn refuse_if_running(run: &RunDir) -> Result<(), String> {
