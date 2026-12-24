@@ -115,6 +115,7 @@ dependencies = [
  "doze-projects",
  "hcl-edit",
  "hex",
+ "serde",
  "sha2",
 ]
 
