@@ -3,7 +3,7 @@
 #![allow(clippy::unwrap_used)] // WHY: a test of fixed lines
 
 use doze_containers_proto::control::{
-    ContainerView, Op, ReadyProbe, ReadyState, ReadyView, Request, parse_ready_within,
+    ContainerView, Op, ReadyAsk, ReadyProbe, ReadyState, ReadyView, Request, parse_ready_within,
 };
 use doze_containers_proto::wire::{decode, encode};
 use doze_containers_proto::{ErrorCode, Fault, labels};
@@ -21,11 +21,35 @@ fn container_ready_reads_as_documented() {
         id: 9,
         op: Op::ContainerReady {
             container: "shop-db".into(),
+            by: None,
         },
     };
     let text = r#"{"id":9,"op":"container.ready","container":"shop-db"}"#;
     assert_eq!(line(&ready), text);
     assert_eq!(decode::<Request>(text.as_bytes()).unwrap(), ready);
+    // How it is to be judged, the engine's defaults named by leaving a field out.
+    for (by, said) in [
+        (ReadyAsk::default(), r#"{}"#),
+        (
+            ReadyAsk {
+                probe: Some(ReadyProbe::Log("up".into()).label()),
+                within_ms: Some(90_000),
+            },
+            r#"{"probe":"log:up","within_ms":90000}"#,
+        ),
+    ] {
+        let asked = Request {
+            id: 9,
+            op: Op::ContainerReady {
+                container: "shop-db".into(),
+                by: Some(by),
+            },
+        };
+        let text =
+            format!(r#"{{"id":9,"op":"container.ready","container":"shop-db","by":{said}}}"#);
+        assert_eq!(line(&asked), text);
+        assert_eq!(decode::<Request>(text.as_bytes()).unwrap(), asked);
+    }
     // What a client checks for to know an engine from before the op: `invalid`, naming it.
     let unknown: Result<Request, Fault> = decode(br#"{"id":5,"op":"container.readied"}"#);
     assert_eq!(unknown.unwrap_err().code, ErrorCode::Invalid);
@@ -47,6 +71,7 @@ fn ready_is_absent_from_an_older_engine_and_read_back_from_a_newer_one() {
             within_ms: 60_000,
             took_ms: None,
             why: None,
+            setting_up: false,
         }),
         ..view.clone()
     };
@@ -62,15 +87,18 @@ fn ready_is_absent_from_an_older_engine_and_read_back_from_a_newer_one() {
         within_ms: 60_000,
         took_ms: None,
         why: Some("port 5432 did not listen within 60 s".into()),
+        setting_up: true,
     };
     assert_eq!(
         line(&late),
-        r#"{"state":"not-ready","probe":"port 5432","within_ms":60000,"why":"port 5432 did not listen within 60 s"}"#
+        r#"{"state":"not-ready","probe":"port 5432","within_ms":60000,"why":"port 5432 did not listen within 60 s","setting_up":true}"#
     );
+    assert_eq!(decode::<ReadyView>(line(&late).as_bytes()).unwrap(), late);
     let ready = ReadyView {
         state: ReadyState::Ready,
         took_ms: Some(1840),
         why: None,
+        setting_up: false,
         ..late
     };
     assert_eq!(

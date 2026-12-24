@@ -242,7 +242,7 @@ impl Machine {
             return (Decision::Join(b), Vec::new());
         }
         if running && c.unit.is_some() && !c.ready_pending {
-            return (Decision::Running, Vec::new());
+            return (self.running(name, &cause), Vec::new());
         }
         if off {
             return (Decision::Refuse(Error::Off(name.into())), Vec::new());
@@ -303,6 +303,8 @@ impl Machine {
 mod boot;
 #[path = "machine_health.rs"]
 mod health;
+#[path = "machine_late.rs"]
+mod late;
 #[path = "machine_live.rs"]
 mod live;
 #[path = "machine_stop.rs"]

@@ -1,0 +1,119 @@
+stack = "compose-app"
+
+# compose.yaml has a bitnami/kafka service
+module kafka "events" {
+  version = 4
+  port    = 9092
+}
+
+# compose.yaml has a migrate service (migrate/migrate:v4)
+# another service waits for it to end, and a container is kept running here: if it only prepares something, write it as a task
+# set where doze runs, as doze.hcl does not read .env: DB_PASSWORD
+# not carried over from compose.yaml: restart, networks
+container "migrate2" {
+  image   = "migrate/migrate:v4"
+  command = ["-path", "/migrations", "-database", "postgres://shop:${env("DB_PASSWORD")}@${container.db.address}/shop?sslmode=disable", "up"]
+  after   = [container.db]
+
+  mount {
+    source    = "./migrations"
+    path      = "/migrations"
+    read_only = true
+  }
+}
+
+# compose.yaml has a postgres service
+# set where doze runs, as doze.hcl does not read .env: DB_PASSWORD
+# not carried over from compose.yaml: restart, networks
+container "db" {
+  image     = "postgres:${env("PG_TAG", "16")}"
+  port      = 5432
+  host_port = 55432
+  ready     = exec("pg_isready -h 127.0.0.1 -U shop")
+  url       = "postgres://shop:${urlencode(env("DB_PASSWORD"))}@$HOST:$PORT/shop?sslmode=disable"
+
+  env = {
+    POSTGRES_USER     = "shop"
+    POSTGRES_PASSWORD = env("DB_PASSWORD")
+    POSTGRES_DB       = "shop"
+  }
+
+  volume "db" {
+    path = "/var/lib/postgresql/data"
+  }
+}
+
+# compose.yaml has a redis service
+# not carried over from compose.yaml: restart, networks
+container "cache" {
+  image = "redis:7"
+  port  = 6379
+  ready = exec("redis-cli ping | grep -qE 'PONG|NOAUTH'")
+  url   = "redis://$HOST:$PORT"
+
+  volume "data" {
+    path = "/data"
+  }
+}
+
+# compose.yaml has a admin service (adminer)
+# off, as compose.yaml runs it only with a profile: take out `enabled = false` to run it
+# ADMINER_DEFAULT_SERVER is db, whose port is 55432 here and not 5432: give the variable its port is read from the value container.db.port
+# not carried over from compose.yaml: restart, networks
+container "admin" {
+  enabled   = false
+  image     = "adminer"
+  port      = 8080
+  host_port = 8081
+
+  env = {
+    ADMINER_DEFAULT_SERVER = container.db.host
+  }
+}
+
+# compose.yaml has a worker service (ghcr.io/shop/worker:3)
+# set where doze runs, as doze.hcl does not read .env: HOSTNAME
+# not carried over from compose.yaml: restart, networks
+container "worker" {
+  image      = "ghcr.io/shop/worker:3"
+  platform   = "linux/amd64"
+  entrypoint = ["/bin/worker"]
+  user       = "1000:1000"
+  workdir    = "/srv"
+  after      = [container.db, container.cache, module.events]
+
+  env = {
+    DB_HOST   = container.db.host
+    DB_PORT   = container.db.port
+    DB_NAME   = "db"
+    CACHE     = container.cache.address
+    BROKERS   = env("BROKERS", module.events.address)
+    LOG_LEVEL = env("LOG_LEVEL", "info")
+    HOSTNAME  = env("HOSTNAME")
+    PRICE     = "$5"
+  }
+}
+
+# the volumes of compose.yaml start empty here (db): doze keeps volumes of its own, and Compose's are not touched or copied
+# compose.yaml's api is the app api below: what the file sets for it is not copied
+# compose.yaml's kafka is the module events: what the file sets for it is not copied
+
+# Makefile has a migrate target
+task "migrate" {
+  run = "make migrate"
+}
+
+# a Go main package at cmd/api
+app "api" {
+  run = "go run ./cmd/api"
+  # it reads $PORT, so it is given a port — change it if you like
+  port     = 8080
+  env_file = ".env"
+
+  env = {
+    DATABASE_URL = container.db.url
+    REDIS_ADDR   = container.cache.address
+  }
+
+  after = [task.migrate]
+}

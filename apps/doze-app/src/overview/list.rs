@@ -227,7 +227,7 @@ pub(super) fn view(
         .flex_1()
         .min_w_0()
         .pt(px(28.))
-        .child(filter(t, v, Some(super::tiles::LIST_SWITCH_IN), cx))
+        .child(filter(t, v, cx))
         .child(
             div()
                 .flex()

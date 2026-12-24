@@ -16,10 +16,6 @@ export type Change = {
   fuzzDeps?: Record<string, string[]>;
   /** Run everything whatever changed (the nightly run, a manual run, a change to CI itself). */
   full?: string;
-  /** The event CI runs for (`pull_request`, `merge_group`, `schedule`, `workflow_dispatch`); none plans as by hand. */
-  event?: string;
-  /** Whether pull requests and the merge queue run the macOS jobs (default MACOS_ON_PRS; the tests set it). */
-  macosOnPrs?: boolean;
 };
 
 export type JobPlan = { run: boolean; why: string };
@@ -44,23 +40,39 @@ export type Plan = {
   unplaced: string[];
   /** Jobs that run over every crate whatever the crates say (a change to their own script or command). */
   wide: string[];
-  /** The macOS jobs this change would run that MACOS_ON_PRS holds back on a pull request or in the merge queue: what
-   * `.githooks/pre-push` asks a Mac's local checks for (`plan.ts --mac-jobs`). */
-  macosHeld: string[];
+  /** The parts of `cargo xtask mac-check` this change could make fail. No CI job runs them, so they are not in `jobs`:
+   * when any of them runs, `.githooks/pre-push` asks for a Mac's stamp (`plan.ts --mac-checks`). */
+  mac: Record<MacCheck, JobPlan>;
+  /** Those parts in words, narrowed to what the change reaches (macWords). */
+  macWords: string[];
 };
 
-/** Whether pull requests and the merge queue run the four macOS jobs. Off since 2026-12-11 (the owner's call): GitHub's
- * free macOS runners kept pull requests waiting 20 minutes or more, or cancelled them, and development happens on a Mac.
- * Off, a pull request and the merge queue plan them as skipped, `.githooks/pre-push` asks for `just app-lint`'s stamp
- * instead, and the nightly run and the releases still run them on macOS. Turn it back on (`true`) before a release:
- * docs/port/ci-health.md, "macOS on pull requests". */
-export const MACOS_ON_PRS = false;
+/** What only a Mac can check, by part. CI has no macOS job (owner 2026-12-24: GitHub rarely has a Mac runner free);
+ * these were four of its jobs, and `cargo xtask mac-check` runs all of them (xtask/src/mac_check.rs, held to this
+ * list by its test). */
+export const MAC_CHECKS = ["macos-app", "macos-check", "macos-os", "macos-modules"] as const;
+export type MacCheck = (typeof MAC_CHECKS)[number];
 
-/** The jobs MACOS_ON_PRS holds back. */
-export const MACOS_JOBS = ["macos-app", "macos-check", "macos-os", "macos-modules"] as const;
+/** What `cargo xtask mac-check` is asked to run (`plan.ts --mac-checks`), as words: `macos-check` is that part whole,
+ * `macos-check:doze-cli` that part for one name. A Mac's stamp holds the same words, and `.githooks/pre-push` wants every
+ * one of them. A list that is all of a part's names is the part whole. The names narrow the scripts as CI's plan narrowed
+ * the jobs: macos-check to the affected crates, macos-os to its affected packages, macos-modules to the affected modules.
+ * macos-app is one program, so it is always whole. */
+function macWords(mac: Record<MacCheck, JobPlan>, crates: string[] | "all", osPkgs: string[], modules: string[]): string[] {
+  const names: Record<MacCheck, string[] | "all"> = {
+    "macos-app": "all",
+    "macos-check": crates,
+    "macos-os": osPkgs.length === OS_PKGS.length ? "all" : osPkgs,
+    "macos-modules": modules.length === Object.keys(MODULE_PARTS).length ? "all" : modules,
+  };
+  return MAC_CHECKS.filter((n) => mac[n].run).flatMap((n) => {
+    const of = names[n];
+    return of === "all" ? [n] : of.map((name) => `${n}:${name}`);
+  });
+}
 
-/** Why a held macOS job is skipped. */
-export const MACOS_OFF = "macOS runs nightly; checked locally before push (owner 2026-12-11)";
+/** The jobs of ci.yml the plan decides. `gate`, `plan`, `all-green` and `nightly-report` are not planned. */
+export const JOBS = ["check", "windows", "os", "modules", "weight-doze", "supply-chain", "fuzz"] as const;
 
 /** doze-os and the module protocol: .github/ci/os.sh's packages. */
 export const OS_PKGS = ["doze-os", "doze-module-proto", "doze-module", "doze-module-host", "doze-module-test", "doze-module-release", "doze-resp", "doze-module-valkey", "doze-module-kvrocks", "doze-module-temporal", "doze-module-mariadb", "doze-names", "doze-control", "doze-projects", "doze-journal", "doze-display", "doze-desk", "doze-cli", "doze-doctor", "doze-logstore", "doze-bind", "doze-dial", "doze-fetch", "doze-detect", "doze-hcl", "doze-config", "doze-engine", "doze-daemon", "doze-module-derive"];
@@ -80,7 +92,7 @@ export const MODULE_PARTS: Record<string, string> = {
 /** The binaries the weight jobs build, by job. */
 export const WEIGHED = { "weight-doze": "doze-cli" } as const;
 
-/** Which jobs build in each release profile (a profile inherits `release`, so a change there reaches them all). */
+/** Which jobs (and parts of mac-check) build in each release profile (a profile inherits `release`, so a change there reaches them all). */
 export const PROFILE_JOBS: Record<string, string[]> = {
   release: ["weight-doze", "macos-app"],
   "release-doze": ["weight-doze"],
@@ -115,7 +127,7 @@ export function decide(ws: Workspace, fuzzCrates: string[], c: Change): Plan {
   const direct = new Set<string>();
   /** Members changed only in what their own tests compile: retested alone. */
   const local = new Set<string>();
-  /** Jobs a changed file makes run over every crate (SCOPED). */
+  /** Jobs and parts of mac-check a changed file makes run over every crate (SCOPED). */
   const wide = new Set<string>();
   const unplaced: string[] = [];
   const reasons: string[] = [];
@@ -178,6 +190,7 @@ export function decide(ws: Workspace, fuzzCrates: string[], c: Change): Plan {
   const nonApp = crates.filter((n) => n !== "doze-app");
   const job = (run: boolean, why: string, whyNot: string): JobPlan => ({ run, why: run ? why : whyNot });
   const j: Record<string, JobPlan> = {};
+  const mac = {} as Record<MacCheck, JobPlan>;
 
   if (c.lockChanged) reasons.push("Cargo.lock changed");
   // A change only inside a fuzz folder still runs check, with no crate: its lint-size and fuzz-check read fuzz targets.
@@ -188,10 +201,10 @@ export function decide(ws: Workspace, fuzzCrates: string[], c: Change): Plan {
   j.os = job(osPkgs.length > 0, `${osPkgs.length} of the os packages affected`, "no os package affected");
   const modules = (wide.has("modules") || wide.has("macos-modules") ? Object.keys(MODULE_PARTS) : Object.entries(MODULE_PARTS).filter(([, m]) => has(m)).map(([p]) => p));
   j.modules = job(modules.length > 0, `acceptance of ${modules.join(", ")}`, "no module affected");
-  j["macos-app"] = job(has("doze-app") || themes || profileJobs.has("macos-app"), profileJobs.has("macos-app") && !has("doze-app") ? "a release profile the app is built in changed" : "the app or a crate it uses changed", "the app is not affected");
-  j["macos-check"] = job(nonApp.length > 0, `${nonApp.length} crates on macOS`, "no crate affected");
-  j["macos-os"] = job(osPkgs.length > 0, "os packages affected", "no os package affected");
-  j["macos-modules"] = job(modules.length > 0, `acceptance of ${modules.join(", ")}`, "no module affected");
+  mac["macos-app"] = job(has("doze-app") || themes || profileJobs.has("macos-app"), profileJobs.has("macos-app") && !has("doze-app") ? "a release profile the app is built in changed" : "the app or a crate it uses changed", "the app is not affected");
+  mac["macos-check"] = job(nonApp.length > 0, `${nonApp.length} crates affected`, "no crate affected");
+  mac["macos-os"] = job(osPkgs.length > 0, "os packages affected", "no os package affected");
+  mac["macos-modules"] = job(modules.length > 0, `acceptance of ${modules.join(", ")}`, "no module affected");
   for (const [name, bin] of Object.entries(WEIGHED)) {
     // What the binary is built from: its normal and build dependencies only. A test-only change never reaches it.
     const tree = new Set([bin, ...closure(ws, bin, "builds")]);
@@ -203,11 +216,8 @@ export function decide(ws: Workspace, fuzzCrates: string[], c: Change): Plan {
   const fuzz = wide.has("fuzz") ? fuzzCrates : fuzzCrates.filter((f) => has(f) || fuzzTouched.has(f) || (c.fuzzDeps?.[f] ?? []).some(has));
   j.fuzz = job(fuzz.length > 0, `targets of ${fuzz.length} crates`, "no fuzzed crate affected (the nightly run fuzzes everything)");
 
-  for (const w of wide) if (j[w] && !j[w].run) j[w] = { run: true, why: "its script or command changed: it runs over every crate" };
-  // The macOS policy comes last: it holds back what the change would run, and says what that was.
-  const held = !(c.macosOnPrs ?? MACOS_ON_PRS) && (c.event === "pull_request" || c.event === "merge_group");
-  const macosHeld = held ? MACOS_JOBS.filter((n) => j[n].run) : [];
-  for (const n of macosHeld) j[n] = { run: false, why: `${MACOS_OFF}; it would run: ${j[n].why}` };
+  for (const plans of [j, mac] as Record<string, JobPlan>[])
+    for (const w of wide) if (plans[w] && !plans[w].run) plans[w] = { run: true, why: "its script or command changed: it runs over every crate" };
   const checkWide = isFull || wide.has("check");
   return {
     full: isFull,
@@ -224,7 +234,8 @@ export function decide(ws: Workspace, fuzzCrates: string[], c: Change): Plan {
       tools: checkWide || tools,
     },
     unplaced,
-    wide: isFull ? Object.keys(j) : [...wide].sort(),
-    macosHeld,
+    wide: isFull ? [...JOBS, ...MAC_CHECKS] : [...wide].sort(),
+    mac,
+    macWords: macWords(mac, checkWide || wide.has("macos-check") ? "all" : nonApp, osPkgs, modules),
   };
 }

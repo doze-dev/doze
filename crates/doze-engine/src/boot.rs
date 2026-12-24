@@ -130,6 +130,7 @@ async fn start(e: &Engine, name: &str, boot: u64, when: When) -> Result<Endpoint
         Ok(l) => l,
         Err(err) => return Err(fail(e.explained(err).await)),
     };
+    let late = started_unit.late().map(str::to_owned);
     let mut unit = match crate::converge::after_ready(e, &svc, &ctx, started_unit).await {
         Ok(u) => u,
         Err(err) => {
@@ -144,7 +145,17 @@ async fn start(e: &Engine, name: &str, boot: u64, when: When) -> Result<Endpoint
         log: log.clone(),
         notify,
     };
-    register(e, &svc, boot, &planned, running)?;
+    let ended = running.handle.on_end();
+    let generation = register(e, &svc, boot, &planned, running)?;
+    if let Some(why) = late {
+        return Err(launch::left_late(
+            e,
+            &svc,
+            (boot, generation),
+            why,
+            (started, ended),
+        ));
+    }
     if when == When::Started {
         return finish(e, name, boot, started, planned.endpoint);
     }
@@ -348,14 +359,14 @@ struct Running {
 }
 
 /// The unit runs: the machine records it (or, if the start was cancelled meanwhile, says to stop it), then it is
-/// watched.
+/// watched. Its generation.
 fn register(
     e: &Engine,
     svc: &Service,
     boot: u64,
     p: &Planned,
     running: Running,
-) -> Result<(), Error> {
+) -> Result<u64, Error> {
     let Running {
         handle,
         log,
@@ -395,7 +406,7 @@ fn register(
     ));
     e.run(fx);
     if ok {
-        Ok(())
+        Ok(generation)
     } else {
         Err(Error::Failed(format!(
             "{} was stopped while it was starting",

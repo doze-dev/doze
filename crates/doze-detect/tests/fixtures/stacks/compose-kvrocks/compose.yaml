@@ -1,0 +1,4 @@
+services:
+  store:
+    image: apache/kvrocks:2.16.0
+    ports: ["6380:6666"]

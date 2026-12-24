@@ -1,0 +1,1 @@
+{ "name": "shop", "scripts": { "dev": "node ." }, "dependencies": { "ioredis": "5" } }

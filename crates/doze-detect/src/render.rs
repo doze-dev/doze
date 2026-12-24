@@ -1,7 +1,7 @@
 //! The blocks `doze init` and `doze add` write, as Go's detector renders them, laid out by doze-hcl's formatter (Go
 //! passes the scaffold through `hclwrite.Format`).
 
-use crate::services::{self, Recipe};
+use crate::recipes::{self, Attr};
 use crate::{Declared, Found};
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
@@ -9,7 +9,12 @@ use std::fmt::Write as _;
 /// A string as an HCL literal: Go's `%q` where that is valid HCL, `\u` escapes for other control characters, and
 /// `${` / `%{` doubled so a command line is never read as a template.
 pub fn quote(s: &str) -> String {
-    let mut out = String::from("\"");
+    format!("\"{}\"", escape(s))
+}
+
+/// What stands between the quotes of [`quote`].
+pub(crate) fn escape(s: &str) -> String {
+    let mut out = String::new();
     let mut chars = s.chars().peekable();
     while let Some(c) = chars.next() {
         match c {
@@ -28,7 +33,6 @@ pub fn quote(s: &str) -> String {
             c => out.push(c),
         }
     }
-    out.push('"');
     out
 }
 
@@ -58,61 +62,20 @@ pub fn render_module(module: &str, name: &str, version: &str, port: u16) -> Stri
 const DOWNLOAD_NOTE: &str =
     "  # fetched once, pinned in doze.lock by its checksum, and run from the archive\n";
 
-/// A `service` block named `name`, run the way `kind`'s recipe says (Go's `ServiceBlock`): the binary `found` on the
-/// PATH when there is one and a `run` line is known; else a container (`image`, or the recipe's); else a download with
-/// the address left to fill in.
-pub fn service_block(name: &str, kind: &str, port: u16, found: &str, image: &str) -> String {
-    let r = services::recipe(kind);
-    let port = if port == 0 {
-        r.map_or(0, |r| r.port)
-    } else {
-        port
-    };
-    let run = r.map(|r| r.run).unwrap_or_default();
-    let image = if image.is_empty() {
-        r.map(|r| r.image).unwrap_or_default()
-    } else {
-        image
-    };
-    let mut b = format!("service {} {{\n", quote(name));
-    if !found.is_empty() && !run.is_empty() {
-        let _ = writeln!(b, "  run  = {}", quote(run));
-    } else if !image.is_empty() {
-        let cport = r
-            .map(|r| r.container_port)
-            .filter(|p| *p > 0)
-            .unwrap_or(port);
-        b.push_str(
-            "  # a container: a container is just a command, and `run` stays in the foreground\n",
-        );
-        let cmd = format!("docker run --rm -p $HOST:$PORT:{cport} {image}");
-        let _ = writeln!(b, "  run  = {}", quote(&cmd));
-    } else {
-        b.push_str(DOWNLOAD_NOTE);
-        let _ = writeln!(
-            b,
-            "  download = \"https://example.com/{kind}-darwin-arm64.tar.gz\" # fill this in"
-        );
-        let _ = writeln!(
-            b,
-            "  run      = {}",
-            quote(&format!("./{kind} --port $PORT"))
-        );
-    }
+/// A `service` block that runs the program of `kind`'s recipe from the PATH; `None` when doze knows no `run` line for
+/// it.
+pub fn installed_block(name: &str, kind: &str, port: u16) -> Option<String> {
+    let r = recipes::recipe(kind).filter(|r| !r.run.is_empty())?;
+    let mut b = format!("service {} {{\n  run  = {}\n", quote(name), quote(r.run));
     if port > 0 {
         let _ = writeln!(b, "  port = {port}");
     }
     b.push('}');
-    b
+    Some(b)
 }
 
 /// A `service` that is fetched, its address left for the person to fill in (Go's `DownloadBlock`).
 pub fn download_block(name: &str, kind: &str, port: u16) -> String {
-    let port = if port == 0 {
-        services::recipe(kind).map_or(0, |r| r.port)
-    } else {
-        port
-    };
     let mut b = format!("service {} {{\n{DOWNLOAD_NOTE}", quote(name));
     let _ = writeln!(
         b,
@@ -141,10 +104,10 @@ pub fn wiring(d: &Declared) -> Option<(String, String)> {
         .map(|(e, a)| (e.clone(), a.clone()))
 }
 
-/// The doze.hcl for what was found (Go's `Scaffold`): the stack, each module, service and task with the reason it
-/// was found, then each app with its port and its environment wired to what it reads. `look_path` finds a binary on
-/// the PATH (empty when it is not there). Laid out as hclwrite lays it out.
-pub fn scaffold(f: &Found, look_path: &dyn Fn(&str) -> String) -> String {
+/// The doze.hcl for what was found: the stack, each module, container and task with the reason it was found, what has
+/// no block and why, then each app with its port and its environment wired to what it reads. Laid out as hclwrite
+/// lays it out.
+pub fn scaffold(f: &Found) -> String {
     let mut b = format!("stack = {}\n", quote(&f.stack));
     for m in &f.modules {
         let _ = write!(
@@ -154,17 +117,14 @@ pub fn scaffold(f: &Found, look_path: &dyn Fn(&str) -> String) -> String {
             render_module(&m.module, &m.name, &m.version, m.port)
         );
     }
-    for s in &f.services {
-        let found = services::recipe(&s.name)
-            .filter(|r| !r.binary.is_empty())
-            .map(|r| look_path(r.binary))
-            .unwrap_or_default();
-        let _ = write!(
-            b,
-            "\n# {}\n{}\n",
-            s.why,
-            service_block(&s.name, &s.name, s.port, &found, &s.image)
-        );
+    for c in &f.containers {
+        let _ = write!(b, "\n# {}\n{}\n", c.why, c.render(true));
+    }
+    if !f.left_out.is_empty() {
+        b.push('\n');
+        for line in &f.left_out {
+            let _ = writeln!(b, "# {line}");
+        }
     }
     for t in &f.tasks {
         let _ = write!(
@@ -184,7 +144,8 @@ pub fn scaffold(f: &Found, look_path: &dyn Fn(&str) -> String) -> String {
 }
 
 fn apps(f: &Found, b: &mut String) {
-    let mut used: BTreeSet<u16> = f.apps.iter().map(|a| a.port).collect();
+    let fronted = f.containers.iter().map(crate::Container::fronted);
+    let mut used: BTreeSet<u16> = f.apps.iter().map(|a| a.port).chain(fronted).collect();
     let mut next = 8080u16;
     let migrations: Vec<&str> = ["migrate", "migrate-up", "db-migrate", "migrations"]
         .into_iter()
@@ -219,10 +180,11 @@ fn apps(f: &Found, b: &mut String) {
             let _ = write!(b, "\n  env = {{\n{}\n  }}\n", lines.join("\n"));
         }
         // An app that reads a database waits for the project's migration.
-        let reads_db = a
-            .uses
-            .iter()
-            .any(|u| f.modules.iter().any(|m| m.module == u.kind && m.database));
+        let database = |u: &crate::Use| {
+            f.modules.iter().any(|m| m.module == u.kind && m.database)
+                || answer(f, u).is_some_and(|c| c.database)
+        };
+        let reads_db = a.uses.iter().any(database);
         if reads_db && !migrations.is_empty() {
             let refs: Vec<String> = migrations.iter().map(|n| format!("task.{n}")).collect();
             let _ = write!(b, "\n  after = [{}]\n", refs.join(", "));
@@ -231,18 +193,26 @@ fn apps(f: &Found, b: &mut String) {
     }
 }
 
+/// The container that answers what an app reads.
+fn answer<'f>(f: &'f Found, u: &crate::Use) -> Option<&'f crate::Container> {
+    f.containers
+        .iter()
+        .find(|c| c.enabled && c.port > 0 && c.speaks == u.kind)
+}
+
 fn env_line(f: &Found, u: &crate::Use) -> String {
     if let Some(m) = f.modules.iter().find(|m| m.module == u.kind) {
         return format!("    {} = module.{}.{}", u.env, m.name, u.attr);
     }
-    let address = format!("service.{}.address", u.kind);
-    let scheme = services::recipe(&u.kind)
-        .map(|r: &Recipe| r.url_scheme)
-        .unwrap_or_default();
-    if scheme.is_empty() {
-        format!("    {} = {address}", u.env)
-    } else {
-        format!("    {} = \"{scheme}${{{address}}}\"", u.env)
+    match answer(f, u) {
+        Some(c) if u.attr != Attr::Url.word() || c.has_url() => {
+            format!("    {} = container.{}.{}", u.env, c.name, u.attr)
+        }
+        Some(c) => format!(
+            "    # {} = container.{}.url, once that block writes its url",
+            u.env, c.name
+        ),
+        None => format!("    # {}: nothing here answers it", u.env),
     }
 }
 

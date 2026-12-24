@@ -1,0 +1,9 @@
+# A host is rewritten; the port beside it is too, or is said.
+services:
+  db: { image: "postgres:17", ports: ["5433:5432"], environment: { POSTGRES_PASSWORD: pw } }
+  second: { image: "postgres:17", ports: ["5433:5432"], environment: { POSTGRES_PASSWORD: pw } }
+  cache: { image: "redis:7" }
+  with_default: { image: example/a, environment: { DB_HOST: db, DB_PORT: "${DB_PORT:-5432}", CACHE_HOST: cache } }
+  without: { image: example/b, environment: { DB_HOST: db } }
+  moved_by_doze: { image: example/c, environment: { PGHOST: second } }
+  unset: { image: example/d, environment: { DB_HOST: db, DB_PORT: "${NOBODY_SETS_IT}" } }

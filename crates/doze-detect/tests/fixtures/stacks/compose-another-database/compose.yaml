@@ -1,0 +1,3 @@
+# The code speaks to Postgres; the file has MySQL.
+services:
+  legacy: { image: "mysql:8.4", environment: { MYSQL_ROOT_PASSWORD: pw } }

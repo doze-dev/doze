@@ -1,0 +1,15 @@
+stack = "compose-redis"
+
+# compose.yaml has a redis service
+# set where doze runs, as doze.hcl does not read .env: REDIS_PASSWORD
+container "redis" {
+  image   = "redis:7"
+  port    = 6379
+  command = ["redis-server", "--requirepass", env("REDIS_PASSWORD")]
+  ready   = exec("redis-cli -a '${replace(env("REDIS_PASSWORD"), "'", "'\\''")}' ping")
+  url     = "redis://:${urlencode(env("REDIS_PASSWORD"))}@$HOST:$PORT"
+
+  volume "data" {
+    path = "/data"
+  }
+}

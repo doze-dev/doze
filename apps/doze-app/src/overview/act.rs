@@ -41,7 +41,7 @@ impl OverviewView {
         (a.busy_shown(&k), a.touched(&k).to_vec(), a.sleeping_all(&k))
     }
 
-    /// Wake everything in the stack shown (the switch over the services' switches, when all are asleep).
+    /// Wake everything in the stack shown (the button over the services' switches, when all are asleep).
     pub(crate) fn wake_all(&mut self, cx: &mut Context<Self>) {
         if let Some((a, k)) = self.acts(cx) {
             a.update(cx, |a, cx| a.wake_all(&k, cx));

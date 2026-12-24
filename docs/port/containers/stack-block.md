@@ -35,10 +35,10 @@ app "catalog" {
 | `url` | string | how a client reaches it, as a template: `"postgres://shop:shop@$HOST:$PORT/shop"` (below); needs `port` |
 | `env`, `env_file` | map / path | as an app's; references are rendered as the container sees them (§4) |
 | `command`, `entrypoint` | list of strings | replace the image's; no shell |
-| `ready` | `tcp()` / `http()` / `log()` / `exec()` | the probe functions apps use, all asked from inside the container's VM by the containers engine; `exec` runs in the container with its `/bin/sh -c`, and needs no `port`. Unset: the image's `HEALTHCHECK` when it has one, else `port` listening. Postgres: `exec("pg_isready -h 127.0.0.1")`, since its port opens a moment before it takes a query |
+| `ready` | `tcp()` / `http()` / `log()` / `exec()` | the probe functions apps use, all asked from inside the container's VM by the containers engine; `exec` runs in the container with its `/bin/sh -c`, and needs no `port`. Unset: `port` listening. An image's `HEALTHCHECK` is not asked: one that is broken would stop a block that works. Postgres: `exec("pg_isready -h 127.0.0.1")`, since its port opens a moment before it takes a query |
 | `volume "<name>" { path }` | nested block | engine volume `<stack>-<block>-<name>`, labelled with the stack |
 | `mount { source, path, read_only }` | nested block | a folder of the project (engine share roots: `/Users`, `/Volumes`, `/tmp`, `/var/folders`) |
-| `ready_timeout` | duration | how long it may take to be ready, from its process's start (default 60 s); connections are held that long, then closed, and its state and log say what was missing |
+| `ready_timeout` | duration | how long it may take to be ready, from its process's start (unset: the containers engine's default, 120 s); connections are held that long, then closed. A container that is late is not stopped: its state and log say what was missing, and it is ready once a later look passes |
 | `platform`, `user`, `workdir` | string | `linux/amd64` or `linux/arm64`; the user; an absolute folder inside it |
 | `init` | bool, default **true** | the engine's small init as its first process, so a stop (every sleep) ends it cleanly; a program run as PID 1 otherwise ignores SIGTERM and is killed after the grace (busybox httpd: "killed (137)" after 10 s) |
 | `trust_doze_ca` | bool, default **true** | the doze root in the container's store and `SSL_CERT_FILE`, `NODE_EXTRA_CA_CERTS`, `REQUESTS_CA_BUNDLE` (engine label `dev.doze.ca=true`, `RunPlan::trusting`) |
@@ -234,10 +234,14 @@ One engine per machine, owned by the engine (the VM, its sleep, its activation).
   and on the engine's stop signal calls `container.sleep` and exits 0; an engine older than that op gets
   `container.stop` (grace 10 s). When the container ends by itself it exits with the container's code. The engine's
   machine (restart, reaper, journal, "why awake") applies unchanged, because to it this is a process.
-- Ready: the containers engine's fact (its decision 0027). The block's `ready` and `ready_timeout` travel as the labels
-  `dev.doze.ready` and `dev.doze.ready-within`, and the daemon waits with `container.ready` (`container/ready.rs`)
-  where an app's own check would run. It never probes the published port itself: that listener accepts before the
-  program does. An engine from before the op leaves it to the old check, and refuses `exec` with what to do. While the
+- Ready: the containers engine's fact (its decision 0027). The daemon waits with `container.ready` (`container/ready.rs`)
+  where an app's own check would run, and says the block's `ready` and `ready_timeout` in it. Neither is a label nor in
+  the block's fingerprint, so an edit of one is heard at the next wake and makes no container again. It never probes the published port itself: that listener accepts before the
+  program does. A container that is late (a database with a long seed on its first start) runs on: the start answers its
+  waiters with what was missing, the instance runs and says `not-ready` with what was missing (`doze status`, `doze why`,
+  the app's row), and it is ready when the engine's look passes. The idle rule leaves it alone for as long as the engine
+  says it may be setting itself up (`ready.setting_up`: its first hour, then while it is at work), and its idle time
+  begins when the engine says otherwise. The rule is the engine's alone. An engine from before the op leaves it to the old check, and refuses `exec` with what to do. While the
   engine has it starting the stack says `waking`, whoever started it.
 - Sleep: the reaper stops that process, which puts the container to sleep in the engine (2026-12-09, the owner: a
   stack's container must not vanish from the Containers lists when it sleeps). It reads `asleep` in every list
@@ -349,13 +353,42 @@ needs a doze that reads it: older doze refuses it with that message.
 ## 7. Left out on purpose
 
 Builds (`build = "./Dockerfile"`), several fronted ports (`ports`), healthchecks from the image, resource limits,
-networks and aliases, Compose import (E4c), editing from the app (H1: `doze add --as container` keeps writing a
-`service` with `docker run` until H1's edit library writes this block), freezing in place of stopping on sleep (a
+networks and aliases, editing from the app (H1), freezing in place of stopping on sleep (a
 follow-up: it needs an engine operation to freeze and thaw a container the stack owns; wakes would then be the
 engine's thaw, not a container start), Linux names, and adding a container to `market` or `shop` (a separate
 doze-examples PR, approved first).
 
-## 8. Pull requests
+## 8. What `doze init` and `doze add` write
+
+Both write this block (`crates/doze-detect`): from a Compose file, from what the code uses, or from an image's name.
+A table of well-known images there (`src/recipes.rs`) gives each its tag, port, data path, development login, probe
+and `url`; only `init`, `add` and detection read it, and the daemon and the app know no image.
+
+| In a Compose service | In the block |
+|---|---|
+| `image`, `environment`, `command`, `entrypoint`, `user`, `working_dir`, `platform` | the attribute of the same meaning |
+| `ports` | `port`, and `host_port` where it differs. Of a well-known image it is the port its program listens on (the table's, or the one the command gives it), whatever is published; of another, the first. The others are said |
+| a named or unnamed volume | `volume`, new and empty: said once for the file, as Compose's own is neither touched nor copied. `driver`, `driver_opts`, `name` and `subpath` are said. A well-known image with nothing at its data path gets one |
+| a volume whose `driver_opts` bind a folder | `mount` of that folder |
+| a bind mount | `mount`, its source as written: `$PWD` is `.`, `$HOME` is `env("HOME")`, and a variable nothing in the project sets is said, with a default that names it (`./X-is-not-set`), so that no empty volume takes the folder's place |
+| `healthcheck` | `ready` and `ready_timeout`; of a well-known database, the table's own probe when the check would pass while the image sets itself up |
+| `depends_on` | `after` |
+| `env_file` | `env_file`, when there is one |
+| another service's name where a host stands | a reference to its block (`container.db.address`), the port beside it too (`DB_PORT`); a port that would be wrong here, and a name that has no block, are said |
+| `${VAR}` in a value | `env("VAR", default)`, never the value `.env` has |
+| `profiles` | `enabled = false` |
+| secrets and configs that are files of the project | a read-only `mount` where Compose puts them |
+| `tmpfs`, networks, limits, `restart` and the rest | a comment above the block, and a line of the output |
+| `build` | no block, as doze builds no image: a line at the foot of the file and in the output says to write an app |
+
+The path of a Postgres volume is moved only when the image's name says its version. A `url` is written only when the
+whole login is in the block. A Compose file that is not YAML, or is larger than 1 MiB, is named in the file and in the
+output. An image's name is read in one place (`src/image.rs`), which also knows where the official images are mirrored.
+The app's table for an empty folder is the same reading (`doze_detect::scan`).
+
+`env()` reads the environment doze runs in, not `.env`, so a variable only `.env` sets is said beside the block.
+
+## 9. Pull requests
 
 1. **Config** (doze-config, doze-hcl untouched): `Kind::Container`, the decl and spec, validation with positions,
    references, overrides, lint, shape pass, difference 15. About 3 days.

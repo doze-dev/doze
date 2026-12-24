@@ -15,6 +15,9 @@ pub const SETUP: &str = "The stack's doze.hcl as written (5)";
 /// The figures strip, faded while the daemon is not answering (`.strip.faded`).
 pub const STALE_STRIP: &str = "the last figures heard; the daemon is not answering";
 
+/// The head's Up switch: what on and off mean for the whole stack.
+pub const UP: &str = "Up: doze is running this stack and holding its ports. Off stops everything and frees the ports.";
+
 /// The head's Up switch while doze.hcl does not load.
 pub const BROKEN_UP: &str = "doze.hcl does not load, so the stack cannot start";
 

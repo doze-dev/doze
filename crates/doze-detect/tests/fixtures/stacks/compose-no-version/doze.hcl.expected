@@ -1,0 +1,70 @@
+stack = "compose-no-version"
+
+# compose.yaml has a postgres service
+container "digest" {
+  image = "postgres@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  port  = 5432
+  ready = exec("pg_isready -h 127.0.0.1 -U postgres")
+  url   = "postgres://postgres:pw@$HOST:$PORT/postgres?sslmode=disable"
+
+  env = {
+    POSTGRES_PASSWORD = "pw"
+  }
+
+  volume "a" {
+    path = "/var/lib/postgresql/data"
+  }
+}
+
+# compose.yaml has a postgres service
+# on this machine it is 5433, not 5432: another block has it
+# its data has no volume: where it is kept depends on the version, which the image's name does not say; name a tag (postgres:18), or write the volume
+container "nothing-kept" {
+  image     = "postgres@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  port      = 5432
+  host_port = 5433
+  ready     = exec("pg_isready -h 127.0.0.1 -U postgres")
+  url       = "postgres://postgres:pw@$HOST:$PORT/postgres?sslmode=disable"
+
+  env = {
+    POSTGRES_PASSWORD = "pw"
+  }
+}
+
+# compose.yaml has a postgres service
+# on this machine it is 5434, not 5432: another block has it
+container "both" {
+  image     = "postgres:16@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  port      = 5432
+  host_port = 5434
+  ready     = exec("pg_isready -h 127.0.0.1 -U postgres")
+  url       = "postgres://postgres:pw@$HOST:$PORT/postgres?sslmode=disable"
+
+  env = {
+    POSTGRES_PASSWORD = "pw"
+  }
+
+  volume "b" {
+    path = "/var/lib/postgresql/data"
+  }
+}
+
+# compose.yaml has a postgres service
+# on this machine it is 5435, not 5432: another block has it
+container "built-tag" {
+  image     = "postgres:${env("PG_TAG", "16-alpine")}"
+  port      = 5432
+  host_port = 5435
+  ready     = exec("pg_isready -h 127.0.0.1 -U postgres")
+  url       = "postgres://postgres:pw@$HOST:$PORT/postgres?sslmode=disable"
+
+  env = {
+    POSTGRES_PASSWORD = "pw"
+  }
+
+  volume "c" {
+    path = "/var/lib/postgresql/data"
+  }
+}
+
+# the volumes of compose.yaml start empty here (a, b, c): doze keeps volumes of its own, and Compose's are not touched or copied

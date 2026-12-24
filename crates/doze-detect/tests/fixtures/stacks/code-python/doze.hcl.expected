@@ -1,0 +1,43 @@
+stack = "code-python"
+
+# requirements.txt names psycopg
+container "db" {
+  image = "postgres:18"
+  port  = 5432
+  ready = exec("pg_isready -h 127.0.0.1 -U app")
+  url   = "postgres://app:app@$HOST:$PORT/app?sslmode=disable"
+
+  env = {
+    POSTGRES_USER     = "app"
+    POSTGRES_PASSWORD = "app"
+    POSTGRES_DB       = "app"
+  }
+
+  volume "data" {
+    path = "/var/lib/postgresql"
+  }
+}
+
+# requirements.txt names redis
+container "cache" {
+  image = "valkey/valkey:9"
+  port  = 6379
+  ready = exec("valkey-cli ping | grep -qE 'PONG|NOAUTH'")
+  url   = "redis://$HOST:$PORT"
+
+  volume "data" {
+    path = "/data"
+  }
+}
+
+# pyproject.toml depends on pymongo
+container "mongo" {
+  image = "mongo:8.0"
+  port  = 27017
+  ready = tcp()
+  url   = "mongodb://$HOST:$PORT"
+
+  volume "data" {
+    path = "/data/db"
+  }
+}

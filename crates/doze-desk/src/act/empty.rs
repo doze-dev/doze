@@ -96,7 +96,7 @@ pub fn setup(cli: &Cli, dir: &Path, way: &str, arg: &str) -> Result<String, Stri
             let mut args = vec![way.to_owned()];
             if way == "add" {
                 if arg.trim().is_empty() {
-                    return Err(failed("add what? name a module or a service".into()));
+                    return Err(failed("add what? name a database or any image".into()));
                 }
                 args.push(arg.trim().to_owned());
             }

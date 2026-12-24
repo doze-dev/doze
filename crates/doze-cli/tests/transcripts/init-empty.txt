@@ -6,7 +6,7 @@ $ doze init
 exit 0
 stdout:
 | ✓ wrote doze.hcl · found nothing doze runs here, so it is a commented starter
-|   next: doze add <module> fills it
+|   next: doze add <what> fills it
 json exit 0
 json:
 | {
