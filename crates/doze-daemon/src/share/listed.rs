@@ -35,8 +35,7 @@ impl<F: Fs> Shares<F> {
         entered
     }
 
-    /// What `w` would get; the record is as it was. With it, where the container would listen: the port that something
-    /// else has is an error of the inner kind there too.
+    /// What `w` would get; the record is as it was.
     ///
     /// # Errors
     /// The record's.
@@ -296,7 +295,7 @@ pub(super) fn place(
 }
 
 /// Whether `port` can be listened on.
-fn nobody_has(port: u16) -> bool {
+pub(super) fn nobody_has(port: u16) -> bool {
     std::net::TcpListener::bind((doze_bind::LOOPBACK, port)).is_ok()
 }
 

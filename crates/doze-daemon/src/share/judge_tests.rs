@@ -42,7 +42,7 @@ fn each_row_of_the_table_and_back() {
             "db:2",
             Verdict::Change {
                 joined: false,
-                was: wants("shop", "db:1").settings.unwrap(),
+                was: Box::new(wants("shop", "db:1").settings.unwrap()),
             },
         ),
         ("blog", "db:2", Verdict::Same { joined: true }),

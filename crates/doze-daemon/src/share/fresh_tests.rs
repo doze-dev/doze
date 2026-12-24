@@ -40,7 +40,9 @@ fn who_is_waited_for() {
         }),
         ..Shared::default()
     };
-    let cases: [(Option<&[&str]>, &[&str], bool, &[&str]); 7] = [
+    // Who has answered, who is connected, whether it is just started; and who is waited for.
+    type Case<'a> = (Option<&'a [&'a str]>, &'a [&'a str], bool, &'a [&'a str]);
+    let cases: [Case<'_>; 7] = [
         (None, &["a", "b"], true, &[]),
         (Some(&[]), &["a", "b"], false, &["a", "b"]),
         (Some(&["a"]), &["a", "b"], false, &["b"]),
@@ -68,6 +70,12 @@ async fn until(what: &str, mut is: impl FnMut() -> bool) {
     unreachable!("not in 5 s: {what}");
 }
 
+/// It is awake, and its data was looked at. A connection is cut off as soon as the gate shuts, before the new id is known.
+async fn wakes(s: &crate::share::fake::Shared) {
+    let cause = doze_engine::Cause::Dependency("test".into());
+    s.d.engine().wake("db", cause).await.unwrap();
+}
+
 /// The whole exchange, seen from the projects: the new id is there before anybody gets in, those who were connected are
 /// cut off, and the last answer opens it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -87,6 +95,7 @@ async fn nobody_gets_in_before_each_connected_project_has_answered() {
     s.seen.emptied("db");
     // What wakes it is a connection: it is cut off itself.
     assert!(!echoes(&at).await);
+    wakes(&s).await;
     let new = s.shares().data("db");
     assert!(new != old && s.record().contains(&new));
     let view = s.view("db").await;
@@ -120,6 +129,7 @@ async fn nobody_gets_in_before_each_connected_project_has_answered() {
     s.act(Op::Sleep, "db").await;
     s.seen.emptied("db");
     assert!(!echoes(&at).await);
+    wakes(&s).await;
     s.quiet("db", "blog", &s.shares().data("db")).await;
     assert!(!echoes(&at).await);
     drop(shop);
@@ -141,6 +151,7 @@ async fn two_resets_close_together_ask_twice() {
         s.act(Op::Sleep, "db").await;
         s.seen.emptied("db");
         assert!(!echoes(&at).await);
+        wakes(&s).await;
         ids.push(s.shares().data("db"));
         s.quiet("db", "shop", &ids[ids.len() - 1]).await;
     }
@@ -175,6 +186,7 @@ async fn one_that_does_not_answer_is_named_in_the_journal() {
     let mut events = s.d.engine().events();
     s.seen.emptied("db");
     assert!(!echoes(&at).await);
+    wakes(&s).await;
     let sub = Subscription {
         project: Some(s.project("blog")),
         ..Subscription::to(&[Topic::Instances])
@@ -207,7 +219,7 @@ async fn one_that_does_not_answer_is_named_in_the_journal() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn right_after_the_start_those_on_the_record_are_waited_for() {
     let limits = Limits {
-        start: Duration::from_millis(700),
+        start: Duration::from_secs(3),
         ..LONG
     };
     let seen: Arc<Seen> = Arc::default();
@@ -219,6 +231,7 @@ async fn right_after_the_start_those_on_the_record_are_waited_for() {
     seen.emptied("db");
     let s = daemon_of(&dir, Addressing::Off, limits, seen).await;
     assert!(!echoes(&at).await);
+    wakes(&s).await;
     assert_eq!(s.view("db").await.waits_for.len(), 2);
     // shop is back, blog is not running.
     let _shop = s.shares().connected(&s.project("shop"));
@@ -282,6 +295,30 @@ async fn story(fs: &SimFs, says: &Arc<Says>, e: &Engine, said: &AtomicBool) {
     s.take("db");
 }
 
+/// A record with two projects, over data that never was looked at.
+fn begun() -> (SimFs, Arc<Says>) {
+    let fs = SimFs::new();
+    fs.create_dir(Path::new("/s")).unwrap();
+    fs.sync_dir(Path::new("/")).unwrap();
+    let says = Arc::new(Says(Mutex::new("d1".into())));
+    let s = Shares::new(fs.clone(), Path::new("/s"), LONG);
+    for project in ["shop", "blog"] {
+        let w = Wanted {
+            name: "db".into(),
+            settings: serde_json::from_value(crate::share::fake::settings("db:1", 1)).ok(),
+            project: p(project),
+            change: false,
+        };
+        // Their folders are not there, which is another test's business.
+        let of = w.clone();
+        s.0.store
+            .change(|users| Ok(crate::share::judge::judge(users, &of, &|_| false)))
+            .unwrap()
+            .unwrap();
+    }
+    (fs, says)
+}
+
 /// The daemon stopped, or the power cut, after every single operation of the disk: the next one lets nobody in to data
 /// that both have not answered for, whatever the record says, and with their answers it does.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -289,30 +326,8 @@ async fn stopped_at_any_operation_nobody_gets_in_too_early() {
     let dir = folder("cuts");
     std::fs::create_dir_all(&dir).unwrap();
     let e = Engine::builder("s", &dir).build().unwrap();
-    let begun = || async {
-        let fs = SimFs::new();
-        fs.create_dir(Path::new("/s")).unwrap();
-        fs.sync_dir(Path::new("/")).unwrap();
-        let says = Arc::new(Says(Mutex::new("d1".into())));
-        let s = Shares::new(fs.clone(), Path::new("/s"), LONG);
-        for project in ["shop", "blog"] {
-            let w = Wanted {
-                name: "db".into(),
-                settings: serde_json::from_value(crate::share::fake::settings("db:1", 1)).ok(),
-                project: p(project),
-                change: false,
-            };
-            // Their folders are not there, which is another test's business.
-            let of = w.clone();
-            s.0.store
-                .change(|users| Ok(crate::share::judge::judge(users, &of, &|_| false)))
-                .unwrap()
-                .unwrap();
-        }
-        (fs, says)
-    };
     let whole = {
-        let (fs, says) = begun().await;
+        let (fs, says) = begun();
         let before = fs.ops();
         story(&fs, &says, &e, &AtomicBool::new(false)).await;
         fs.ops() - before
@@ -326,7 +341,7 @@ async fn stopped_at_any_operation_nobody_gets_in_too_early() {
     ];
     for ops in 0..=whole {
         for how in cuts {
-            let (fs, says) = begun().await;
+            let (fs, says) = begun();
             fs.halt_after(ops);
             let said = AtomicBool::new(false);
             story(&fs, &says, &e, &said).await;

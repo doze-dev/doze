@@ -82,7 +82,8 @@ pub(super) async fn joined(d: &Daemon, host: &Host, shares: &Shares, w: &Wanted)
     if let Some(s) = &w.settings {
         host.maker.made(&s.instance(&w.name)?, shares)?;
     }
-    let did = shares.enter(w).await??;
+    let unread = |why: String| words::not_here(&w.name, &why);
+    let did = shares.enter(w).await.map_err(unread)??;
     let had = match &did {
         Verdict::Differs(differs) => return Err(No::Differs(differs.clone())),
         Verdict::New | Verdict::Same { .. } => bring(d, host, shares, &w.name).await,
@@ -119,7 +120,8 @@ pub(super) async fn would_join(
     if let Some(s) = &w.settings {
         host.maker.made(&s.instance(&w.name)?, shares)?;
     }
-    if let Verdict::Differs(differs) = shares.would(w).await?? {
+    let unread = |why: String| words::not_here(&w.name, &why);
+    if let Verdict::Differs(differs) = shares.would(w).await.map_err(unread)?? {
         return Err(No::Differs(differs));
     }
     if d.engine().get(&w.name).is_none()
