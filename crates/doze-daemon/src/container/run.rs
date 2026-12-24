@@ -1,8 +1,9 @@
-//! `doze __container --socket S --container NAME --grace N`: one awake container of a stack, as the process the
+//! `doze __container --socket S --container NAME`: one awake container of a stack, as the process the
 //! stack's engine runs for it. It starts the container, writes its output (stdout to stdout, stderr to stderr, so
 //! the stack's log holds it), and when asked to stop (SIGTERM) puts the container to sleep in the engine and exits 0:
 //! it then reads `asleep` in every list (`running` to Docker clients), as the stack says it, not `exited`. An engine
-//! older than `container.sleep` has it stopped instead, within the grace.
+//! older than `container.sleep` has it stopped instead. How long it then gets is the container's own, which the engine
+//! knows: none is named here.
 //! When the container ends by itself it exits with the container's code, so the engine sees a crash as a crash. One
 //! stopped by someone (`docker stop`: the engine says who) did not crash: the process waits to be stopped, which the
 //! stack's daemon does as it follows the engine (`truth.rs`), and ends as a sleep does.
@@ -27,15 +28,13 @@ const AGAIN: Duration = Duration::from_secs(1);
 const PATIENCE: Duration = Duration::from_secs(120);
 
 /// The arguments after the program for container `name`.
-pub fn args(socket: &Path, name: &str, grace: u32) -> Vec<String> {
+pub fn args(socket: &Path, name: &str) -> Vec<String> {
     vec![
         ARG.into(),
         "--socket".into(),
         socket.to_string_lossy().into_owned(),
         "--container".into(),
         name.into(),
-        "--grace".into(),
-        grace.to_string(),
     ]
 }
 
@@ -43,14 +42,12 @@ pub fn args(socket: &Path, name: &str, grace: u32) -> Vec<String> {
 struct Args {
     socket: PathBuf,
     container: String,
-    grace: u32,
 }
 
 fn parse(args: &[String]) -> Result<Args, String> {
     let mut out = Args {
         socket: PathBuf::new(),
         container: String::new(),
-        grace: super::STOP_GRACE_SECS,
     };
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -58,18 +55,11 @@ fn parse(args: &[String]) -> Result<Args, String> {
         match a.as_str() {
             "--socket" => out.socket = PathBuf::from(v),
             "--container" => out.container.clone_from(v),
-            "--grace" => {
-                out.grace = v
-                    .parse()
-                    .map_err(|_| format!("--grace {v}: not a number"))?
-            }
             _ => return Err(format!("unknown argument {a}")),
         }
     }
     if out.socket.as_os_str().is_empty() || out.container.is_empty() {
-        return Err(
-            "usage: doze __container --socket PATH --container NAME [--grace SECONDS]".into(),
-        );
+        return Err("usage: doze __container --socket PATH --container NAME".into());
     }
     Ok(out)
 }
@@ -117,7 +107,7 @@ fn run(a: Args) -> Result<u8, String> {
     match rx.try_recv() {
         Ok(ended) => ended,
         Err(_) => {
-            sleep_it(&a.socket, &a.container, a.grace)?;
+            sleep_it(&a.socket, &a.container)?;
             Ok(0)
         }
     }
@@ -136,13 +126,13 @@ fn start(socket: &Path, name: &str) -> Result<(), String> {
 
 /// Asleep in the engine: its process ended, its ports kept, the next start wakes it. One asleep already, or no
 /// longer running, is left as it is; an engine that does not know the op has it stopped.
-pub(super) fn sleep_it(socket: &Path, name: &str, grace: u32) -> Result<(), String> {
+pub(super) fn sleep_it(socket: &Path, name: &str) -> Result<(), String> {
     let mut c = engine::connect(socket)?;
     match c.call(Op::ContainerSleep {
         container: name.to_owned(),
     }) {
         Ok(_) => Ok(()),
-        Err(f) if unknown_op(&f) => stop_it(socket, name, grace),
+        Err(f) if unknown_op(&f) => stop_it(socket, name),
         Err(f)
             if matches!(
                 f.code,
@@ -160,11 +150,11 @@ fn unknown_op(f: &doze_containers_proto::Fault) -> bool {
     f.code == ErrorCode::Invalid && f.message.contains("container.sleep")
 }
 
-fn stop_it(socket: &Path, name: &str, grace: u32) -> Result<(), String> {
+fn stop_it(socket: &Path, name: &str) -> Result<(), String> {
     let mut c = engine::connect(socket)?;
     match c.call(Op::ContainerStop {
         container: name.to_owned(),
-        grace_secs: Some(grace),
+        grace_secs: None,
     }) {
         Ok(_) => Ok(()),
         Err(f) if matches!(f.code, ErrorCode::Unchanged | ErrorCode::NotFound) => Ok(()),
@@ -265,7 +255,7 @@ mod tests {
 
     #[test]
     fn its_arguments_read_back() {
-        let a = args(Path::new("/r/engine.sock"), "shop-search", 7);
+        let a = args(Path::new("/r/engine.sock"), "shop-search");
         assert_eq!(a.first().map(String::as_str), Some(ARG));
         let parsed = parse(a.get(1..).unwrap()).unwrap();
         assert_eq!(
@@ -273,7 +263,6 @@ mod tests {
             Args {
                 socket: "/r/engine.sock".into(),
                 container: "shop-search".into(),
-                grace: 7
             }
         );
         assert!(parse(&["--socket".into()]).is_err());

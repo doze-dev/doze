@@ -52,7 +52,7 @@ pub fn ensure(socket: &Path, want: &Want) -> Result<Prepared, String> {
         }
         let _ = c.call(Op::ContainerStop {
             container: v.id.clone(),
-            grace_secs: Some(super::STOP_GRACE_SECS),
+            grace_secs: None,
         });
         c.call(Op::ContainerRemove {
             container: v.id,
@@ -120,7 +120,7 @@ pub fn stop_if_up(socket: &Path, name: &str) -> Result<(), String> {
     }
     match c.call(Op::ContainerStop {
         container: name.to_owned(),
-        grace_secs: Some(super::STOP_GRACE_SECS),
+        grace_secs: None,
     }) {
         Ok(_) => Ok(()),
         Err(f) if matches!(f.code, ErrorCode::Unchanged | ErrorCode::NotFound) => Ok(()),

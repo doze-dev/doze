@@ -183,6 +183,7 @@ fn a_container_from_an_older_block_is_made_again_and_its_volume_kept() {
             "container.create"
         ]
     );
+    super::settle_tests::names_no_limit(&fake);
     let remove = fake
         .seen()
         .into_iter()
