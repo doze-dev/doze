@@ -1,0 +1,178 @@
+//! Every sentence about an act on a shared container.
+#![allow(clippy::unwrap_used)]
+
+use super::*;
+
+fn c(projects: &[&str], connections: u64) -> SharedContainer {
+    SharedContainer {
+        name: "postgres-18".into(),
+        projects: projects.iter().map(|p| (*p).to_owned()).collect(),
+        connections,
+        trouble: String::new(),
+    }
+}
+
+#[test]
+fn only_one_in_trouble_is_said_under_the_list() {
+    let held = SharedContainer {
+        trouble: "its port 5432 on 127.0.0.1 is held by another program".into(),
+        ..c(&["market"], 0)
+    };
+    let said: Vec<String> = troubles(&[c(&[], 0), held])
+        .iter()
+        .map(Line::plain)
+        .collect();
+    assert_eq!(
+        said,
+        ["postgres-18: its port 5432 on 127.0.0.1 is held by another program"]
+    );
+}
+
+#[test]
+fn it_answers_to_its_name_its_address_and_its_name_in_the_engine() {
+    let one = c(&[], 0);
+    for asked in [
+        "postgres-18",
+        "shared-postgres-18",
+        "postgres-18.shared.doze",
+    ] {
+        assert!(one.is(asked), "{asked}");
+    }
+    for asked in ["postgres", "shared", "market-postgres-18", ""] {
+        assert!(!one.is(asked), "{asked}");
+    }
+}
+
+#[test]
+fn off_reset_and_rm_ask_and_say_whom_they_touch() {
+    use SharedAct::{Delete, Off, On, Remove, Reset, Restart, Sleep};
+    let (none, one, two) = (c(&[], 0), c(&["market"], 1), c(&["market", "shop"], 3));
+    let asked = |act: SharedAct, c: &SharedContainer| {
+        act.asks(c).map(|(said, question)| {
+            let said: Vec<String> = said.iter().map(Line::plain).collect();
+            format!("{} | {question}", said.join("\n"))
+        })
+    };
+    for act in [Sleep, Restart, On] {
+        assert_eq!(asked(act, &two), None, "{act:?}");
+    }
+    let table = [
+        (Off, &none, None),
+        (
+            Off,
+            &two,
+            Some(
+                "market and shop use it, and cannot connect to it until it is on again | Turn postgres-18 off?",
+            ),
+        ),
+        (
+            Reset,
+            &one,
+            Some(
+                "everything in postgres-18 is deleted, for market: it starts empty, and their tasks that need it run again | Reset postgres-18?",
+            ),
+        ),
+        (
+            Reset,
+            &none,
+            Some("everything in postgres-18 is deleted; no project uses it | Reset postgres-18?"),
+        ),
+        (
+            Remove,
+            &none,
+            Some(
+                "postgres-18 goes, and its volumes stay; no project uses it | Remove postgres-18?",
+            ),
+        ),
+        (
+            Delete,
+            &none,
+            Some(
+                "postgres-18 goes, with its volumes and everything in them; no project uses it | Delete postgres-18?",
+            ),
+        ),
+    ];
+    for (act, c, want) in table {
+        assert_eq!(asked(act, c).as_deref(), want);
+    }
+    let p = Reset.needs_a_yes(&two, &Invocation::doze());
+    assert_eq!(p.code.exit, 9);
+    assert_eq!(
+        p.fix.as_deref(),
+        Some("doze containers reset postgres-18 -y")
+    );
+    assert!(p.notes.concat().contains("market and shop"), "{p:?}");
+}
+
+#[test]
+fn what_was_done_is_said_with_the_projects() {
+    use SharedAct::{Delete, Off, On, Remove, Reset, Restart, Sleep};
+    let inv = Invocation::doze();
+    let two = c(&["market", "shop"], 3);
+    let said = |act: SharedAct, c: &SharedContainer| {
+        let (head, rest) = act.done(c, &inv);
+        format!("{head} · {rest}")
+    };
+    let table = [
+        (
+            Sleep,
+            "postgres-18 is asleep · market and shop use it; its 3 open connections were closed; a connection wakes it",
+        ),
+        (
+            Restart,
+            "postgres-18 restarted · market and shop use it; its 3 open connections were closed",
+        ),
+        (
+            Off,
+            "postgres-18 is off · market and shop use it; its 3 open connections were closed; nothing wakes it until doze containers on postgres-18",
+        ),
+        (
+            On,
+            "postgres-18 is on · market and shop use it; a connection wakes it",
+        ),
+        (
+            Reset,
+            "postgres-18 is empty · the tasks of market and shop that need it run again",
+        ),
+        (
+            Remove,
+            "postgres-18 is removed · its volumes stay, and the next one of this name uses them",
+        ),
+        (
+            Delete,
+            "postgres-18 is deleted · a project that asks for it again gets a new, empty one",
+        ),
+    ];
+    for (act, want) in table {
+        assert_eq!(said(act, &two), want);
+    }
+    assert_eq!(
+        said(Sleep, &c(&[], 0)),
+        "postgres-18 is asleep · no project uses it; a connection wakes it"
+    );
+}
+
+#[test]
+fn a_name_that_is_not_one_or_is_two_says_what_to_type() {
+    let inv = Invocation::doze();
+    let fix = |p: Problem| p.fix.unwrap();
+    assert!(
+        fix(two("postgres-18", SharedAct::Remove, &inv))
+            .starts_with("doze containers rm shared-postgres-18,")
+    );
+    assert!(
+        fix(mixed(&["a", "b"], SharedAct::Sleep, &inv)).starts_with("doze containers sleep a b,")
+    );
+    assert_eq!(
+        fix(not_shared("x", SharedAct::Off, &inv)),
+        "doze containers stop x"
+    );
+    assert_eq!(
+        fix(unreached(
+            "postgres-18",
+            SharedAct::Reset,
+            &Invocation::dzc()
+        )),
+        "doze containers reset postgres-18"
+    );
+}
