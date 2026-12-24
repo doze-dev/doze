@@ -52,8 +52,8 @@ fn own_label(i: &Instance, cat: &Catalog, address: &str) -> Labels {
     l
 }
 
-#[test]
-fn it_is_shown_as_a_container_of_the_stacks_own() {
+#[tokio::test]
+async fn it_is_shown_as_a_container_of_the_stacks_own() {
     let postgres = "  image = \"postgres:18\"\n  port = 5432\n  env = { POSTGRES_PASSWORD = \"pw\" }\n  url = \"postgres://postgres:pw@$HOST:$PORT/shop\"";
     let page = "  image = \"nginx:1\"\n  port = 8088";
     for (names, body, address) in [

@@ -85,7 +85,13 @@ fn shop(dir: &Path) -> (Daemon, Hidden, Told) {
     std::fs::create_dir_all(run.path()).unwrap();
     let told = Told::of(&run, &cfg).unwrap();
     let info = crate::StackInfo::default();
-    let d = Daemon::at(e, BTreeMap::new(), info, dir.join("shop.sock")).with_uses(joins.uses());
+    let uses = joins.uses();
+    let label = |s: &Arc<Share>| crate::Labels {
+        endpoint: s.address().into(),
+        ..crate::Labels::default()
+    };
+    let labels = uses.iter().map(|(n, s)| (n.clone(), label(s))).collect();
+    let d = Daemon::at(e, labels, info, dir.join("shop.sock")).with_uses(uses);
     (d, hidden, told)
 }
 
@@ -289,6 +295,7 @@ async fn one_that_is_refused_keeps_nothing_else_down() {
         "{}",
         db.last_error
     );
+    assert_eq!((db.address.as_str(), db.shared.as_str()), ("", NAME));
     assert!(w.running("web"));
     assert_eq!(w.migrated(), 0);
     w.hidden().now().differs = false;
