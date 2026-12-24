@@ -245,4 +245,6 @@ fn an_edit_to_per_stack_changes_the_print_of_its_container() {
     ] {
         assert!(!then.runs_as(&of(now)), "{now}");
     }
+    let numbered = |n: u32| of(&format!("url = \"db://$HOST/$NUMBER\"\nnumbers = {n}"));
+    assert!(!numbered(1).runs_as(&numbered(2)));
 }

@@ -24,9 +24,11 @@ container "postgres" {
           echo "a stack called $STACK cannot have a database here: Postgres keeps that name" >&2
           exit 1 ;;
       esac
-      until pg_isready -q -h 127.0.0.1; do sleep 0.1; done
       psql -q -U postgres -v ON_ERROR_STOP=1 -v stack="$STACK" <<'SQL'
       \getenv password PASSWORD
+      SET log_statement = 'none';
+      SET log_min_error_statement = 'panic';
+      SET log_min_duration_statement = -1;
       SELECT format('CREATE ROLE %I LOGIN', :'stack')
         WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = :'stack') \gexec
       ALTER ROLE :"stack" LOGIN PASSWORD :'password';
@@ -37,7 +39,6 @@ container "postgres" {
     SH
 
     remove = <<-SH
-      until pg_isready -q -h 127.0.0.1; do sleep 0.1; done
       psql -q -U postgres -v ON_ERROR_STOP=1 -v stack="$STACK" <<'SQL'
       DROP DATABASE IF EXISTS :"stack" WITH (FORCE);
       DROP ROLE IF EXISTS :"stack";
@@ -58,9 +59,12 @@ container "valkey" {
   # A numbered database for each stack, from 1; 0 is left for you. The image
   # has 16, so 15 stacks fit. There is no password, and messages (PUBLISH)
   # reach every stack. If shares.json is lost, the numbers are given out again.
+  # `remove` is one script, so a number Valkey refuses empties nothing:
+  # `valkey-cli -n 99 flushdb` would go on and empty database 0.
   per_stack {
-    setup  = "valkey-cli -e -n $NUMBER ping"
-    remove = "valkey-cli -e -n $NUMBER flushdb"
-    url    = "redis://$HOST:$PORT/$NUMBER"
+    numbers = 15
+    setup   = "valkey-cli -e select $NUMBER"
+    remove  = "valkey-cli -e eval \"redis.call('SELECT', ARGV[1]); return redis.call('FLUSHDB')\" 0 $NUMBER"
+    url     = "redis://$HOST:$PORT/$NUMBER"
   }
 }

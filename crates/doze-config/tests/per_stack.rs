@@ -54,7 +54,8 @@ fn the_recipes_load_as_written() {
     );
     let valkey = cfg.instance("valkey").unwrap().container().unwrap();
     let v = valkey.per_stack.as_ref().unwrap();
-    assert_eq!(v.setup.as_deref(), Some("valkey-cli -e -n $NUMBER ping"));
+    assert_eq!(v.setup.as_deref(), Some("valkey-cli -e select $NUMBER"));
+    assert_eq!((v.numbers, p.numbers), (Some(15), None));
     assert_eq!(
         v.url_at("valkey.shared.doze:6379", &part),
         "redis://valkey.shared.doze:6379/3"
@@ -114,6 +115,63 @@ fn what_it_refuses_and_where() {
         unknown.contains("$HOST, $PORT, $STACK, $PASSWORD and $NUMBER"),
         "{unknown}"
     );
+}
+
+/// How many numbers there are is said whenever one is used, however it is read, and only then.
+#[test]
+fn numbers_goes_with_the_use_of_a_number() {
+    let w = World::new();
+    let url = "    url = \"db://$HOST\"\n";
+    let valkey = "numbers = 15 for Valkey's default 16 databases, since 0 is not given out";
+    for (inner, word) in [
+        ("    url = \"db://$HOST/$NUMBER\"\n".to_owned(), "url"),
+        (format!("{url}    setup = \"make $NUMBER\"\n"), "setup"),
+        (format!("{url}    setup = \"make $${{NUMBER}}\"\n"), "setup"),
+        (
+            format!("{url}    remove = \"drop $((NUMBER + 1))\"\n"),
+            "remove",
+        ),
+        (
+            format!("{url}    remove = \"psql '\\\\getenv n NUMBER'\"\n"),
+            "remove",
+        ),
+    ] {
+        assert_eq!(
+            said(&w.load_shared(&shared(&inner)).unwrap_err()),
+            format!(
+                "5:3 | container \"db\": per_stack: {word} uses $NUMBER, and nothing says how many numbers there are | add numbers = … ({valkey})"
+            ),
+            "{inner}"
+        );
+        w.load_shared(&shared(&format!("{inner}    numbers = 1\n")))
+            .unwrap();
+    }
+    for inner in [
+        url.to_owned(),
+        format!("{url}    setup = \"make $NUMBERS MY_NUMBER\"\n"),
+    ] {
+        w.load_shared(&shared(&inner)).unwrap();
+        assert_eq!(
+            said(
+                &w.load_shared(&shared(&format!("{inner}    numbers = 15\n")))
+                    .unwrap_err()
+            ),
+            "5:3 | container \"db\": per_stack: numbers is set, and nothing here uses $NUMBER | remove numbers, or use $NUMBER in setup, remove or url"
+        );
+    }
+    for bad in ["0", "-1", "99999999999"] {
+        assert_eq!(
+            said(
+                &w.load_shared(&shared(&format!(
+                    "    url = \"db://$HOST/$NUMBER\"\n    numbers = {bad}\n"
+                )))
+                .unwrap_err()
+            ),
+            format!(
+                "5:3 | container \"db\": per_stack: numbers is {bad}, and must be from 1 to 4294967295 | {valkey}"
+            )
+        );
+    }
 }
 
 #[test]

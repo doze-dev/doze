@@ -6,7 +6,7 @@
 //! the shell's to read, and a stack's name can never become a command.
 
 use crate::body::Block;
-use crate::error::{At, Result, diag_error, pos_err};
+use crate::error::{At, diag_error, pos_err};
 use crate::gohcl::{Spec, Ty, decode_body, opt, req};
 use crate::load::{Loader, Probes, Runnable};
 use crate::model::{Config, Container};
@@ -17,6 +17,7 @@ pub mod words {
     pub const BLOCK: &str = "per_stack";
     pub const SETUP: &str = "setup";
     pub const REMOVE: &str = "remove";
+    pub const NUMBERS: &str = "numbers";
 }
 
 use words as w;
@@ -29,6 +30,7 @@ static PER_STACK: Spec = Spec {
     attrs: &[
         opt(w::SETUP, Ty::Str),
         opt(w::REMOVE, Ty::Str),
+        opt(w::NUMBERS, Ty::Int),
         req(crate::url::WORD, Ty::Expr),
     ],
     blocks: &[],
@@ -44,6 +46,8 @@ pub struct PerStack {
     pub remove: Option<String>,
     /// How a stack reaches its part: a template with [`VARIABLES`].
     pub url: String,
+    /// How many numbers there are to give out, from 1; `None`: nothing here uses one.
+    pub numbers: Option<u32>,
 }
 
 /// One stack's part of a shared container.
@@ -81,6 +85,46 @@ impl PerStack {
     }
 }
 
+/// The example that ends each sentence about `numbers`.
+const FOR_VALKEY: &str = "numbers = 15 for Valkey's default 16 databases, since 0 is not given out";
+
+/// Whether the command `text` reads the variable `NUMBER`. A program may read it by its bare name (`$((NUMBER + 1))`,
+/// psql's `\getenv`), so the word alone counts.
+fn reads_number(text: &str) -> bool {
+    text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+        .any(|word| word == "NUMBER")
+}
+
+/// The `numbers` of a block, given as `given`: said whenever `setup`, `remove` or `url` uses a number, as one above
+/// what the server has may reach another stack's data, and only then. An error is what is wrong and what to do.
+fn numbers(
+    given: Option<i64>,
+    texts: [(&str, Option<&str>); 3],
+) -> Result<Option<u32>, (String, String)> {
+    let user = texts
+        .iter()
+        .find(|(_, text)| text.is_some_and(reads_number))
+        .map(|(name, _)| *name);
+    match (given, user) {
+        (None, None) => Ok(None),
+        (None, Some(name)) => Err((
+            format!("{name} uses $NUMBER, and nothing says how many numbers there are"),
+            format!("add numbers = … ({FOR_VALKEY})"),
+        )),
+        (Some(_), None) => Err((
+            "numbers is set, and nothing here uses $NUMBER".into(),
+            "remove numbers, or use $NUMBER in setup, remove or url".into(),
+        )),
+        (Some(n), Some(_)) => match u32::try_from(n) {
+            Ok(n) if n > 0 => Ok(Some(n)),
+            _ => Err((
+                format!("numbers is {n}, and must be from 1 to {}", u32::MAX),
+                FOR_VALKEY.into(),
+            )),
+        },
+    }
+}
+
 impl<'a> Loader<'a, '_> {
     /// The `per_stack` block `b` of the container `r`, put in `c`; `what` is the container's title.
     pub(crate) fn per_stack(
@@ -90,7 +134,7 @@ impl<'a> Loader<'a, '_> {
         b: &Block<'a>,
         c: &mut Container,
         what: &str,
-    ) -> Result<()> {
+    ) -> crate::error::Result<()> {
         let fail = |summary: String, detail: String| pos_err(self.files, &b.def, summary, detail);
         if !cfg.shared {
             return Err(fail(
@@ -116,7 +160,7 @@ impl<'a> Loader<'a, '_> {
         if ds.has_errors() {
             return Err(diag_error(self.files, ds));
         }
-        let command = |name: &str| -> Result<Option<String>> {
+        let command = |name: &str| -> crate::error::Result<Option<String>> {
             let text = raw.str(name);
             if !raw.fields.contains_key(name) {
                 return Ok(None);
@@ -145,7 +189,23 @@ impl<'a> Loader<'a, '_> {
                 format!("give {what} a port = …"),
             ));
         }
-        c.per_stack = Some(PerStack { setup, remove, url });
+        let given = raw
+            .fields
+            .contains_key(w::NUMBERS)
+            .then(|| raw.int(w::NUMBERS));
+        let texts = [
+            (w::SETUP, setup.as_deref()),
+            (w::REMOVE, remove.as_deref()),
+            (crate::url::WORD, Some(url.as_str())),
+        ];
+        let numbers = numbers(given, texts)
+            .map_err(|(wrong, fix)| fail(format!("{titled}: {wrong}"), fix))?;
+        c.per_stack = Some(PerStack {
+            setup,
+            remove,
+            url,
+            numbers,
+        });
         Ok(())
     }
 }
