@@ -4,17 +4,30 @@
 //! [`crate::control::ContainerView::ready`]; a client waits for it with `container.ready` and never probes itself.
 //!
 //! What is probed is the container's own to say, in two labels ([`crate::labels::READY`],
-//! [`crate::labels::READY_WITHIN`]) written here once ([`ReadyProbe::label`], [`ReadyProbe::parse`]) so that the
-//! side that writes them and the side that reads them cannot drift.
+//! [`crate::labels::READY_WITHIN`]), or a client's with `container.ready` ([`ReadyAsk`]), which may change while the
+//! container lives. A probe is written the same way in both ([`ReadyProbe::label`], [`ReadyProbe::parse`]), here once,
+//! so that the side that writes it and the side that reads it cannot drift.
 
 use serde::{Deserialize, Serialize};
+
+/// How a client wants a container judged ready ([`crate::control::Op::ContainerReady`]). What it leaves out is as the
+/// container's labels say, else the engine's default.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct ReadyAsk {
+    /// The probe, as [`ReadyProbe::parse`] reads it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub probe: Option<String>,
+    /// How long it is given from its process's start, in milliseconds: at most [`READY_WITHIN_MOST_MS`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub within_ms: Option<u64>,
+}
 
 /// How a container is judged ready.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ReadyProbe {
     /// Every TCP port it publishes listens inside it (on an address its published port reaches, not its loopback
-    /// alone). With no published TCP port: once it runs. What a container that names no probe gets, unless its
-    /// image has a health check and a doze stack owns it ([`ReadyProbe::Health`]).
+    /// alone). With no published TCP port: once it runs. A container that names no probe is ready when one of them
+    /// does.
     Port,
     /// Its health check's command (the image's `HEALTHCHECK`, or the one it was created with) exits 0, run as the
     /// readiness probe: at once and with the probe's own back-off, not at the health check's interval.
@@ -159,8 +172,9 @@ pub enum ReadyState {
     Starting,
     /// Its probe passed: connections are carried at once.
     Ready,
-    /// Its probe did not pass within its bound. Nothing probes it any more; it still runs, and a connection is
-    /// tried once and closed if nothing takes it. [`ReadyView::why`] says what was missing.
+    /// Its probe did not pass within its bound. It still runs: nothing stops it for being late. It is looked at now
+    /// and then, and becomes ready when a look passes; a connection meanwhile is tried once and closed if nothing
+    /// takes it. [`ReadyView::why`] says what was missing.
     NotReady,
 }
 
@@ -170,7 +184,7 @@ pub enum ReadyState {
 pub struct ReadyView {
     /// Where it is.
     pub state: ReadyState,
-    /// What is probed, in a few words: `port 5432`, `exec pg_isready -U app`, `health check`, `http /healthz`,
+    /// What is probed, in a few words: `port 5432`, `port 80 or 443` (one of them), `ports 80 and 443` (each), `exec pg_isready -U app`, `health check`, `http /healthz`,
     /// `log "ready"`; `running` when nothing is (no published TCP port and no probe named).
     pub probe: String,
     /// How long it is given from its process's start, in milliseconds.

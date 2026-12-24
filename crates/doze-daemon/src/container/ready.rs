@@ -3,7 +3,9 @@
 //! says nothing, and the plan's own check decides ([`ContainerPlanner::ready_check`]).
 
 use super::{ContainerPlanner, engine};
-use doze_containers_proto::control::{Answer, ContainerView, Op, ReadyState};
+use doze_containers_proto::control::{
+    Answer, ContainerPhase, ContainerView, Op, ReadyAsk, ReadyState,
+};
 use doze_containers_proto::{ErrorCode, Fault};
 use doze_engine::ready::{NotReady, Readied, Readiness};
 use doze_engine::stack::BoxFuture;
@@ -16,6 +18,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 /// starting), doubled up to [`AGAIN_MAX`]. Once it runs the engine holds the answer back, and nothing is asked again.
 const AGAIN: Duration = Duration::from_millis(5);
 const AGAIN_MAX: Duration = Duration::from_millis(100);
+/// The time the engine gives a container whose block names none.
+const ENGINES_OWN: Duration = Duration::from_secs(120);
 /// How long past the container's own time an engine that settles nothing is waited for: its VM's start, and a restart.
 const PATIENCE: Duration = Duration::from_secs(120);
 
@@ -25,7 +29,9 @@ struct Wait {
     name: String,
     /// Whether the block names a command as its check, which only the engine can run.
     exec: bool,
-    /// When it began, in milliseconds since the Unix epoch: a stop recorded by an earlier run is not this one's.
+    /// How the block has it judged.
+    judged: ReadyAsk,
+    /// When it began, in milliseconds since the Unix epoch: what ended before it is not this start's.
     since_ms: u64,
     until: Instant,
     /// Set once nobody waits any more (the process ended, the start was given up).
@@ -48,8 +54,9 @@ impl Readiness for ContainerPlanner {
             socket: self.socket.clone(),
             name: self.want.container.clone(),
             exec: self.want.ready.as_ref().is_some_and(|p| p.kind == "exec"),
+            judged: self.want.judged(),
             since_ms: now_ms(),
-            until: Instant::now() + self.want.ready_timeout + PATIENCE,
+            until: Instant::now() + self.want.ready_timeout.unwrap_or(ENGINES_OWN) + PATIENCE,
             over: over.clone(),
         };
         Box::pin(async move {
@@ -57,6 +64,17 @@ impl Readiness for ContainerPlanner {
             tokio::task::spawn_blocking(move || wait.run())
                 .await
                 .unwrap_or_else(|e| Err(NotReady::Broken(e.to_string())))
+        })
+    }
+
+    /// The engine looks at a late container now and then, and its events say when a look passes (`truth_run.rs` follows
+    /// them). An engine that says nothing of readiness has it awake, which is all there is to know.
+    fn late_ready(&self) -> BoxFuture<'_, ()> {
+        let mut seen = self.seen.subscribe();
+        Box::pin(async move {
+            if seen.wait_for(|s| *s == super::Seen::Awake).await.is_err() {
+                std::future::pending::<()>().await;
+            }
         })
     }
 }
@@ -69,11 +87,24 @@ impl Wait {
                 Ok(said) => return said,
                 Err(why) => why,
             };
-            if self.over.load(Ordering::Relaxed) || Instant::now() >= self.until {
+            if self.over.load(Ordering::Relaxed) {
                 return Err(NotReady::Broken(why));
+            }
+            if Instant::now() >= self.until {
+                return Err(self.given_up(why));
             }
             std::thread::sleep(again);
             again = (again * 2).min(AGAIN_MAX);
+        }
+    }
+
+    /// The engine settled nothing in all this time. A container that runs is late, and left to run as any late one is.
+    fn given_up(&self, why: String) -> NotReady {
+        let runs = engine::look(&self.socket, &self.name).is_ok_and(super::Seen::up);
+        if runs {
+            NotReady::Late(format!("not ready in time: {why}"))
+        } else {
+            NotReady::Broken(why)
         }
     }
 
@@ -82,8 +113,11 @@ impl Wait {
         let mut c = engine::connect(&self.socket)?;
         let fault = match c.call(Op::ContainerReady {
             container: self.name.clone(),
+            by: Some(self.judged.clone()),
         }) {
-            Ok(Answer::Container(v)) => return Ok(said(&v)),
+            Ok(Answer::Container(v)) => {
+                return said(&v).ok_or_else(|| "the engine is still waiting for it".into());
+            }
             Ok(_) => return Err("the engine answered container.ready with something else".into()),
             Err(f) => f,
         };
@@ -97,29 +131,41 @@ impl Wait {
             });
         }
         let why = engine::said("waiting for it", &fault);
-        // Not begun yet, or over already. One that ends by itself ends its process here too, which is seen there; one
-        // somebody stops does not (`run.rs`).
-        let v = engine::inspect(&mut c, &self.name)?;
-        match v.and_then(|v| v.stopped_by.filter(|_| v.started_ms >= Some(self.since_ms))) {
-            Some(by) => Ok(Err(NotReady::Broken(format!(
-                "stopped by {by} while it was starting"
+        // Not begun yet, or over already.
+        match engine::inspect(&mut c, &self.name)?.and_then(|v| self.ended(&v)) {
+            Some(how) => Ok(Err(NotReady::Broken(format!(
+                "{how} while it was starting"
             )))),
             None => Err(why),
         }
     }
+
+    /// How the run that was waited for was ended by someone: it ended after this wait began, whenever it had begun (one
+    /// taken up while it runs began before). One that ends by itself ends its process here too, which is seen there
+    /// with its last words.
+    fn ended(&self, v: &ContainerView) -> Option<String> {
+        if v.phase == ContainerPhase::Asleep {
+            let slept = v.slept_at_ms >= Some(self.since_ms);
+            return slept.then(|| "put to sleep".into());
+        }
+        let by = v.stopped_by.as_ref()?;
+        let here = v.finished_ms.max(v.started_ms) >= Some(self.since_ms);
+        here.then(|| format!("stopped by {by}"))
+    }
 }
 
-/// What a settled view says.
-fn said(v: &ContainerView) -> Result<Readied, NotReady> {
+/// What a view says once it is settled; `None` while it is not (another run than the one waited for may have begun).
+fn said(v: &ContainerView) -> Option<Result<Readied, NotReady>> {
     let Some(r) = &v.ready else {
-        return Ok(Readied::Unsaid);
+        return Some(Ok(Readied::Unsaid));
     };
     match r.state {
-        ReadyState::NotReady => Err(NotReady::Late(
+        ReadyState::Starting => None,
+        ReadyState::NotReady => Some(Err(NotReady::Late(
             r.why.clone().unwrap_or_else(|| "not ready in time".into()),
-        )),
-        ReadyState::Ready | ReadyState::Starting if r.probe == "running" => Ok(Readied::Running),
-        ReadyState::Ready | ReadyState::Starting => Ok(Readied::Checked),
+        ))),
+        ReadyState::Ready if r.probe == "running" => Some(Ok(Readied::Running)),
+        ReadyState::Ready => Some(Ok(Readied::Checked)),
     }
 }
 

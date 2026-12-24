@@ -54,6 +54,210 @@ fn postgres_answers(at: &str) -> Result<(), String> {
     }
 }
 
+/// The first value of the first row Postgres answers `sql` with.
+fn asked(at: &str, sql: &str) -> Result<String, String> {
+    let mut c = std::net::TcpStream::connect(at).map_err(|e| e.to_string())?;
+    c.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    let body = b"\x00\x03\x00\x00user\0postgres\0\0";
+    let framed = |body: &[u8]| {
+        let len = u32::try_from(body.len() + 4).unwrap().to_be_bytes();
+        [&len[..], body].concat()
+    };
+    c.write_all(&framed(body)).map_err(|e| e.to_string())?;
+    let query = [b"Q", &framed(&[sql.as_bytes(), b"\0"].concat())[..]].concat();
+    let mut sent = false;
+    loop {
+        let mut head = [0u8; 5];
+        c.read_exact(&mut head).map_err(|e| e.to_string())?;
+        let len = u32::from_be_bytes([head[1], head[2], head[3], head[4]]);
+        let mut said = vec![0u8; usize::try_from(len).unwrap() - 4];
+        c.read_exact(&mut said).map_err(|e| e.to_string())?;
+        match head[0] {
+            b'E' => return Err(String::from_utf8_lossy(&said).into_owned()),
+            b'Z' if !sent => {
+                sent = true;
+                c.write_all(&query).map_err(|e| e.to_string())?;
+            }
+            // A count of columns, then a length and a value for each.
+            b'D' => return Ok(String::from_utf8_lossy(said.get(6..).unwrap()).into_owned()),
+            _ => {}
+        }
+    }
+}
+
+/// Ten files of 100 rows each, 4 s apart, which a first start of Postgres runs.
+fn write_seed(dir: &Path) {
+    std::fs::create_dir_all(dir).unwrap();
+    std::fs::write(dir.join("00.sql"), "create table seeded (n int);\n").unwrap();
+    for i in 1..=10 {
+        let sql = format!(
+            "select pg_sleep(4);\ninsert into seeded select generate_series(1, 100) + {i} * 1000;\n"
+        );
+        std::fs::write(dir.join(format!("{i:02}.sql")), sql).unwrap();
+    }
+}
+
+/// A first start that takes five times its bound: it goes on, although it is idle all the while and the stack puts
+/// idle instances to sleep after 2 s, and all of its data is there, then and after a sleep. Its `ready` is then edited:
+/// the same container, judged the new way. It names no volume for its data, so one made again would have none.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs a throwaway containers engine: see the comment"]
+async fn a_first_start_past_its_bound_keeps_all_its_data() {
+    const ROWS: &str = "select count(*) from seeded";
+    let dir = std::env::temp_dir().join(format!("dzrh-seed-{}", std::process::id()));
+    write_seed(&dir.join("seed"));
+    let src = |ready: &str| {
+        format!(
+            "stack = \"proof\"\ncontainer \"seed\" {{\n  image = \"postgres:17\"\n  port = 5432\n  env = {{ POSTGRES_HOST_AUTH_METHOD = \"trust\" }}\n  mount {{\n    source = \"seed\"\n    path = \"/docker-entrypoint-initdb.d\"\n    read_only = true\n  }}\n{ready}}}\n"
+        )
+    };
+    let run = |ready: &str| {
+        let p = Arc::new(planner(&dir, "seed", &src(ready)));
+        let b = Engine::builder("proof", dir.join("data")).idle_timeout(Duration::from_secs(2));
+        let e = b.service(Service::planned("seed", p.clone())).build();
+        (e.unwrap(), p)
+    };
+    let (e, p) = run("  ready_timeout = \"8s\"\n");
+    let (follower, _reaper) = (follow(&e, std::slice::from_ref(&p)), e.background());
+    let t = Instant::now();
+    let why = e.wake("seed", Cause::Connection).await.unwrap_err();
+    let first = why.to_string().lines().next().unwrap().to_owned();
+    println!("late after {:?}: {first}", t.elapsed());
+    assert!(t.elapsed() < Duration::from_secs(20));
+    let at = loop {
+        let i = e.get("seed").unwrap();
+        assert!(i.state.running(), "{:?}: {}", i.state, i.last_error);
+        if i.last_error.is_empty() {
+            break i.backend;
+        }
+        assert!(t.elapsed() < Duration::from_secs(180), "{:?}", p.seen());
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    };
+    println!("ready after all, at {:?}: {:?}", t.elapsed(), p.seen());
+    let rows = |at: String| async {
+        let ask = move || asked(&at, ROWS);
+        tokio::task::spawn_blocking(ask).await.unwrap().unwrap()
+    };
+    assert_eq!(rows(at).await, "1000");
+    let asleep = Instant::now();
+    while p.seen() != super::Seen::Asleep {
+        assert!(asleep.elapsed() < Duration::from_secs(30), "{:?}", p.seen());
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    println!("asleep {:?} after that", asleep.elapsed());
+    let made = p.prepare().unwrap().id;
+    // The first daemon ends, and its follower with it: left to run, it would put to sleep what the next one wakes.
+    e.shutdown().await;
+    follower.unwrap().abort();
+
+    let (e, p) = run("  ready = exec(\"pg_isready -h 127.0.0.1\")\n");
+    let _follower = follow(&e, std::slice::from_ref(&p));
+    let at = e.wake("seed", Cause::Connection).await.unwrap().backend;
+    assert_eq!(rows(at).await, "1000", "after a sleep");
+    assert_eq!(
+        p.prepare().unwrap().id,
+        made,
+        "not made again for its `ready`"
+    );
+    let mut c = super::engine::connect(&p.socket).unwrap();
+    let v = super::engine::inspect(&mut c, &p.want.container).unwrap();
+    let ready = v.unwrap().ready.unwrap();
+    println!(
+        "then judged by {} within {} ms",
+        ready.probe, ready.within_ms
+    );
+    assert!(ready.probe.contains("pg_isready"));
+    assert_eq!(ready.within_ms, 120_000, "the engine's own again");
+    e.shutdown().await;
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A block that is never ready and has 20 s to be, and one that is at once.
+fn slow_and_quick(dir: &Path) -> [Arc<ContainerPlanner>; 2] {
+    let slow = "  ready = exec(\"false\")\n  ready_timeout = \"20s\"\n";
+    [("slow", slow), ("quick", "")].map(|(name, ready)| {
+        let src = format!(
+            "stack = \"proof\"\ncontainer \"{name}\" {{\n  image = \"valkey/valkey:8\"\n  port = 6379\n{ready}}}\n"
+        );
+        Arc::new(planner(dir, name, &src))
+    })
+}
+
+/// One container whose adoption lasts to its bound, and another that starts and goes to sleep meanwhile: the stack says
+/// each of the other's within a moment, and the slow one is left to run.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs a throwaway containers engine: see the comment"]
+async fn a_slow_container_freezes_no_other() {
+    use super::Seen;
+    use doze_containers_proto::control::Op;
+    use doze_engine::State;
+    let dir = std::env::temp_dir().join(format!("dzrh-two-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let all = slow_and_quick(&dir);
+    let mut b = Engine::builder("proof", &dir);
+    for p in &all {
+        p.prepare().unwrap();
+        b = b.service(Service::planned(&p.want.block, p.clone()));
+    }
+    let e = b.build().unwrap();
+    let _follower = follow(&e, &all);
+    // Someone else starts them and puts one to sleep: the stack only hears of it.
+    let ask = |p: &ContainerPlanner, op: fn(String) -> Op| {
+        let mut c = super::engine::connect(&p.socket).unwrap();
+        c.call(op(p.want.container.clone())).unwrap();
+    };
+    let start = |container| Op::ContainerStart { container };
+    let sleep = |container| Op::ContainerSleep { container };
+    let state = |name: &str| e.get(name).unwrap().state;
+    let [slow, quick] = &all;
+    let begun = Instant::now();
+    ask(slow, start);
+    while state("slow") != State::Booting {
+        assert!(begun.elapsed() < Duration::from_secs(10), "taken up");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    for round in 0..3 {
+        for (op, seen) in [
+            (start as fn(String) -> Op, Seen::Awake),
+            (sleep, Seen::Asleep),
+        ] {
+            ask(quick, op);
+            let t = Instant::now();
+            while quick.seen() != seen || state("quick").running() != (seen == Seen::Awake) {
+                assert!(t.elapsed() < Duration::from_secs(3), "{seen:?} is not said");
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            println!(
+                "quick {round}: {seen:?} said {:?} after it was",
+                t.elapsed()
+            );
+        }
+    }
+    println!(
+        "the slow one meanwhile: {:?}, {:?}",
+        slow.seen(),
+        state("slow")
+    );
+    assert_eq!(
+        (slow.seen(), state("slow")),
+        (Seen::Starting, State::Booting)
+    );
+    while slow.seen() != Seen::Late || !state("slow").running() {
+        assert!(
+            begun.elapsed() < Duration::from_secs(40),
+            "late and running"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let why = e.get("slow").unwrap().last_error;
+    println!(
+        "the slow one after {:?}: late, runs on: {why}",
+        begun.elapsed()
+    );
+    e.shutdown().await;
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "needs a throwaway containers engine: see the comment"]
 async fn a_wake_answers_when_the_program_does() {

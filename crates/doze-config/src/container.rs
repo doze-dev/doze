@@ -270,7 +270,10 @@ fn settings(raw: &Decoded<'_>, base: &str, port: u16) -> std::result::Result<Con
         command: argv(raw, w::COMMAND)?,
         entrypoint: argv(raw, w::ENTRYPOINT)?,
         ready,
-        ready_timeout: runspec::parse_ready_timeout(&raw.str(w::READY_TIMEOUT))?,
+        ready_timeout: Some(raw.str(w::READY_TIMEOUT))
+            .filter(|said| !said.is_empty())
+            .map(|said| runspec::parse_ready_timeout(&said))
+            .transpose()?,
         sleep: runspec::parse_sleep(&raw.str(w::SLEEP))?,
         platform: platform(&raw.str(w::PLATFORM))?,
         user: raw.str(w::USER),
@@ -292,7 +295,7 @@ fn settings(raw: &Decoded<'_>, base: &str, port: u16) -> std::result::Result<Con
 fn apply_defaults(c: &mut Container, d: &CommandDefaults, body: &Body<'_>) {
     let (own, _, _) = body.partial_content(&attrs_schema(&[w::READY_TIMEOUT]));
     if own.attr(w::READY_TIMEOUT).is_none() && d.ready_timeout > Duration::ZERO {
-        c.ready_timeout = d.ready_timeout;
+        c.ready_timeout = Some(d.ready_timeout);
     }
     for (k, v) in &d.env {
         c.env.entry(k.clone()).or_insert_with(|| v.clone());

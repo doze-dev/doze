@@ -31,10 +31,21 @@ fn refused(code: &str, message: &str) -> Value {
 struct Asked {
     got: Result<Readied, NotReady>,
     ops: Vec<String>,
+    /// What was sent, as it was sent.
+    sent: Vec<String>,
 }
 
 /// One wait against an engine that answers `lines` in turn.
 fn asked(tag: &str, exec: bool, over: bool, lines: &[(&str, Value)]) -> Asked {
+    asked_for(tag, (exec, over, Duration::from_secs(20)), lines)
+}
+
+/// [`asked`], for at most `patience`.
+fn asked_for(
+    tag: &str,
+    (exec, over, patience): (bool, bool, Duration),
+    lines: &[(&str, Value)],
+) -> Asked {
     let dir = std::env::temp_dir().join(format!("dzr-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let mut script = vec![r#"{"hello": {"proto": 1, "version": "0.1.0"}}"#.to_owned()];
@@ -48,13 +59,18 @@ fn asked(tag: &str, exec: bool, over: bool, lines: &[(&str, Value)]) -> Asked {
         socket: fake.socket().to_owned(),
         name: NAME.into(),
         exec,
+        judged: ReadyAsk {
+            probe: Some("log:up".into()),
+            within_ms: None,
+        },
         since_ms: 1000,
-        until: Instant::now() + Duration::from_secs(20),
+        until: Instant::now() + patience,
         over: Arc::new(AtomicBool::new(over)),
     };
     let out = Asked {
         got: wait.run(),
         ops: fake.ops(),
+        sent: fake.seen(),
     };
     drop(fake);
     let _ = std::fs::remove_dir_all(&dir);
@@ -83,6 +99,14 @@ fn the_engines_answer_is_the_stacks() {
         );
         assert_eq!(a.got, want);
         assert_eq!(a.ops, ["container.ready"], "asked once");
+        // How the block has it judged goes with the wait.
+        assert!(
+            a.sent
+                .iter()
+                .any(|l| l.contains(r#""by":{"probe":"log:up"}"#)),
+            "{:?}",
+            a.sent
+        );
     }
 }
 
@@ -139,6 +163,77 @@ fn a_container_not_begun_yet_is_asked_for_again() {
             "stopped by docker stop while it was starting".into()
         ))
     );
+}
+
+/// One taken up while it runs began before the wait for it: stopped or put to sleep meanwhile, by someone, it is over
+/// all the same, and nobody waits out the rest of its time.
+#[test]
+fn one_ended_by_someone_while_it_is_waited_for_is_over() {
+    let ended = || refused("conflict", "Container shop-pg ended while it was starting");
+    let rows = [
+        (
+            view(
+                "exited",
+                &json!({"started_ms": 10, "finished_ms": 1500, "stopped_by": "docker stop"}),
+            ),
+            "stopped by docker stop while it was starting",
+        ),
+        (
+            view("asleep", &json!({"started_ms": 10, "slept_at_ms": 1500})),
+            "put to sleep while it was starting",
+        ),
+    ];
+    for (i, (then, why)) in rows.into_iter().enumerate() {
+        let lines = [("container.ready", ended()), ("container.inspect", then)];
+        let a = asked(&format!("over{i}"), false, false, &lines);
+        assert_eq!(a.got, Err(NotReady::Broken(why.into())));
+    }
+    // What it did before the wait is not this start's: asleep, about to be woken.
+    let before = view("asleep", &json!({"started_ms": 10, "slept_at_ms": 900}));
+    let a = asked(
+        "slept",
+        false,
+        false,
+        &[
+            ("container.ready", ended()),
+            ("container.inspect", before),
+            ("container.ready", ready("ready", "port 5432", None)),
+        ],
+    );
+    assert_eq!(a.got, Ok(Readied::Checked));
+}
+
+/// An answer that says it is still starting settles nothing.
+#[test]
+fn one_still_starting_is_asked_for_again() {
+    let a = asked(
+        "starting",
+        false,
+        false,
+        &[
+            ("container.ready", ready("starting", "port 5432", None)),
+            ("container.ready", ready("ready", "port 5432", None)),
+        ],
+    );
+    assert_eq!(a.got, Ok(Readied::Checked));
+    assert_eq!(a.ops, ["container.ready"; 2]);
+}
+
+/// An engine that settles nothing in all the time there is: a container that runs is late, and so left to run.
+#[test]
+fn one_the_engine_never_settles_is_late_while_it_runs() {
+    let given_up = |tag: &str, phase: &str| {
+        let lines = [
+            ("container.ready", refused("conflict", "not running")),
+            ("container.inspect", view("waking", &json!({}))),
+            ("container.inspect", view(phase, &json!({}))),
+        ];
+        asked_for(tag, (false, false, Duration::ZERO), &lines).got
+    };
+    let late = given_up("runs", "running");
+    assert!(matches!(late, Err(NotReady::Late(_))), "{late:?}");
+    let broken = given_up("gone", "exited");
+    assert!(matches!(broken, Err(NotReady::Broken(_))), "{broken:?}");
 }
 
 /// Nobody waits any more: it stops asking.

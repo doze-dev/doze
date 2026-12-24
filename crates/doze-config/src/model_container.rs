@@ -21,7 +21,8 @@ pub struct Container {
     pub entrypoint: Option<Vec<String>>,
     /// `exec(…)` runs inside the container; `tcp()` and `http(…)` go to its port.
     pub ready: Option<Probe>,
-    pub ready_timeout: Duration,
+    /// `None`: the containers engine's own default.
+    pub ready_timeout: Option<Duration>,
     pub sleep: Sleep,
     pub volumes: Vec<Volume>,
     pub mounts: Vec<Mount>,
