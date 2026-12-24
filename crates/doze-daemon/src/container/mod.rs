@@ -116,6 +116,7 @@ pub struct ContainerPlanner {
     /// doze's home, where the engine's install record says whether it was uninstalled on purpose.
     home: PathBuf,
     /// The folder of the doze.hcl that declares it.
+    #[cfg_attr(not(unix), allow(dead_code))]
     dir: PathBuf,
     /// This program, which runs the container's process.
     program: PathBuf,
@@ -132,6 +133,7 @@ pub struct ContainerPlanner {
     /// What a person agreed to lose in a reset that is not done yet, by name (`reset_run.rs`).
     agreed: Arc<Mutex<Vec<String>>>,
     /// How long the engine may say nothing to a reset ([`SAYS_WITHIN`]).
+    #[cfg_attr(not(unix), allow(dead_code))]
     says_within: std::time::Duration,
 }
 
