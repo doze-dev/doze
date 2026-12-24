@@ -279,6 +279,21 @@ One engine per machine, owned by the engine (the VM, its sleep, its activation).
   `container` for its blocks: the app and `doze containers` name it as the cause (DZ0715: bring the stack down and
   up). The app's Shell wakes a stack's asleep container through its stack and only then sends the exec; a container
   that goes to sleep under a shell ends it.
+- What a volume was first filled with (`container/first_start.rs`): a database image reads its user, password and name
+  only while its volume is empty. Each volume the stack makes gets a random id (label `dev.doze.volume`), and the block's
+  state folder keeps, under that id, a hash of each variable the container had when it first became ready. `doze up` and
+  `doze lint` compare, and name what has changed (never a value), with the ways out: the old value back, the same change
+  inside the database, or `doze reset <name>`. Nothing is said on a first start, after one that failed, after a reset
+  (another volume, another id), of a volume from before this, of data in a mounted folder, while the engine does not
+  answer, or of a block that reads a module (`up` and `lint` read doze.hcl without its modules).
+- Memory and CPU (`container/usage.rs`): the container's own, from the engine's `stats`, not those of `doze
+  __container`. The engine is asked when somebody asks the daemon (a status, a screen that watches, the reading every
+  30 s for the ring) and only while a container of the stack is awake; an answer up to 35 s old is given at once and a
+  new one begun, so only the first after a wake waits (a quarter of a second). The app's totals leave a stack's
+  containers to the engine's part, whose VM holds them.
+- A mount whose folder comes from a variable nothing sets (`./X-is-not-set`, what `doze init` writes) is left out and no
+  folder of that name is made; `env("X")` with no default and nothing set is empty. `up` and `lint` say both
+  (`doze_config::unset`).
 - `doze down`: stops (the daemon's end); the container and its volumes stay. `doze reset <n>` asks, then removes the container and its
   volumes.
 - No engine: the container's start fails with doze-containers-view's `engine_down` words and fix (one home); modules
@@ -365,7 +380,8 @@ doze-examples PR, approved first).
 
 Both write this block (`crates/doze-detect`): from a Compose file, from what the code uses, or from an image's name.
 A table of well-known images there (`src/recipes.rs`) gives each its tag, port, data path, development login, probe
-and `url`; only `init`, `add` and detection read it, and the daemon and the app know no image.
+and `url`; only `init`, `add`, detection and the warning of a changed first-start variable (§2) read it, and the daemon and the
+app know no image.
 
 | In a Compose service | In the block |
 |---|---|
@@ -373,7 +389,7 @@ and `url`; only `init`, `add` and detection read it, and the daemon and the app 
 | `ports` | `port`, and `host_port` where it differs. Of a well-known image it is the port its program listens on (the table's, or the one the command gives it), whatever is published; of another, the first. The others are said |
 | a named or unnamed volume | `volume`, new and empty: said once for the file, as Compose's own is neither touched nor copied. `driver`, `driver_opts`, `name` and `subpath` are said. A well-known image with nothing at its data path gets one |
 | a volume whose `driver_opts` bind a folder | `mount` of that folder |
-| a bind mount | `mount`, its source as written: `$PWD` is `.`, `$HOME` is `env("HOME")`, and a variable nothing in the project sets is said, with a default that names it (`./X-is-not-set`), so that no empty volume takes the folder's place |
+| a bind mount | `mount`, its source as written: `$PWD` is `.`, `$HOME` is `env("HOME")`, and a variable nothing in the project sets is said, with a default that names it (`./X-is-not-set`): no empty volume takes the folder's place, and nothing is mounted until it is set (§2) |
 | `healthcheck` | `ready` and `ready_timeout`; of a well-known database, the table's own probe when the check would pass while the image sets itself up |
 | `depends_on` | `after` |
 | `env_file` | `env_file`, when there is one |
@@ -386,6 +402,20 @@ and `url`; only `init`, `add` and detection read it, and the daemon and the app 
 
 An OpenSearch block is ready when the cluster can serve (`/_cluster/health`), and by its port alone when its security
 plugin is on, as the engine's probe speaks no TLS and signs in nowhere.
+
+A MySQL block's probe signs in as the block's own user. From 8.0 an account's password is checked with
+`caching_sha2_password`, which the first time after each start of the server takes TLS or the server's public key, and
+from then on neither; mysql2, mariadb (npm) and Bun use no TLS unless told to and do not ask for the key, so the plain
+`url` failed in all three until something else had signed in. The probe runs at every start, so it is that something. It
+holds for 8.0, 8.4 and 9, and for accounts a volume already has, but not for Bun before 1.5 (1.4.0 to 1.4.2 were tried),
+which asks for the key all the same and needs `?sslmode=require`. Another account, or this one after `FLUSH PRIVILEGES`,
+needs `?allowPublicKeyRetrieval=true` (mysql2, mariadb) or `?sslmode=require` (Bun) in its url. `mysql_native_password`
+was tried too, and does help the older Bun: 8.4 has it off by default (`--mysql-native-password=ON`) and uses it only for
+accounts made with it (`--authentication-policy=mysql_native_password`). It is not used, as 9 has none: an account made
+with it in 8 is refused there (`Plugin 'mysql_native_password' is not loaded`), and its volume with it.
+
+An image nobody can pull any more (MinIO's: Docker Hub and Quay refuse it, 2026-12-24) gets a block that is off, and
+`doze add minio` says so instead of writing one.
 
 The path of a Postgres volume is moved only when the image's name says its version. A `url` is written only when the
 whole login is in the block. A Compose file that is not YAML, or is larger than 1 MiB, is named in the file and in the
