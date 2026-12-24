@@ -7,7 +7,7 @@ stack = "compose-unlike"
 # the volume static is shared with another service in compose.yaml: here each block has its own
 # /tmp is not kept in memory: doze has no tmpfs, so it lasts as long as the container
 # the Docker socket is not mounted: doze gives no container its engine
-# nothing is mounted at /nowhere: nothing sets the variable that names the folder
+# what is mounted at /nowhere is named by NOWHERE, which nothing in the project sets: set it where doze runs, or write the folder here
 # /run/secrets/api_token is not there: api_token of secrets is not a file of the project
 # not carried over from compose.yaml: networks, logging
 container "web" {
@@ -36,6 +36,11 @@ container "web" {
   mount {
     source = "${env("HOME")}/certs"
     path   = "/certs"
+  }
+
+  mount {
+    source = env("NOWHERE", "./NOWHERE-is-not-set")
+    path   = "/nowhere"
   }
 
   mount {
@@ -113,6 +118,7 @@ container "s-2nd-one" {
   image = "three"
 }
 
+# the volumes of compose.yaml start empty here (static): doze keeps volumes of its own, and Compose's are not touched or copied
 # compose.yaml's tag has no block: nothing sets the variable in its image (${NOBODY_SETS_THIS})
 # compose.yaml's nothing has no image, so it has no block
 # compose.yaml includes other files, which were not read

@@ -68,12 +68,18 @@ fn fixtures() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/oracle")
 }
 
-/// A machine whose every variable has a value that would break a URL or a template it was put into as it is.
-struct Machine;
+/// A machine whose variables are given by name.
+struct Machine(fn(&str) -> Option<String>);
+
+/// Every variable has a value that would break a URL or a template it was put into as it is.
+const ALL_SET: Machine =
+    Machine(|name| (!name.starts_with("DOZE_")).then(|| "p@$PORT/${x}".into()));
+/// Nothing is set but what every machine has: the first run of a project.
+const NONE_SET: Machine = Machine(|name| (name == "HOME").then(|| "/home/me".into()));
 
 impl Host for Machine {
     fn env_lookup(&self) -> doze_hcl::funcs::EnvLookup {
-        Arc::new(|name: &str| (!name.starts_with("DOZE_")).then(|| "p@$PORT/${x}".into()))
+        Arc::new(self.0)
     }
     fn cwd(&self) -> PathBuf {
         PathBuf::from("/work")
@@ -110,10 +116,16 @@ impl Modules for Known {
     }
 }
 
-/// The text as doze reads it, its ports checked against one another.
+/// The text as doze reads it, its ports checked against one another, on a machine with every variable set and on one
+/// with none.
 fn load(text: &str) -> Result<Config, String> {
+    load_on(&NONE_SET, text).map_err(|e| format!("with no variables set: {e}"))?;
+    load_on(&ALL_SET, text)
+}
+
+fn load_on(machine: &Machine, text: &str) -> Result<Config, String> {
     let opts = Options {
-        host: &Machine,
+        host: machine,
         modules: &Known,
         vars: BTreeMap::new(),
         version: "dev".into(),
@@ -204,28 +216,44 @@ fn every_project_is_written_as_expected_and_loads() {
     none(&differ);
 }
 
-/// Each recipe's new block, at its own image and at another tag, is one doze reads, with the url it promises.
+/// Each recipe's new block is one doze reads, with a url that signs in as the block's own variables say.
 #[test]
 fn every_recipe_is_a_block_doze_reads() {
+    let mut urls = BTreeMap::new();
     for r in recipes::RECIPES.iter().filter(|r| !r.image.is_empty()) {
-        let c = Container::fresh(r, r.label, r.image);
-        let text = c.render(true);
+        let text = Container::fresh(r, r.label, r.image).render(true);
         let cfg = load(&text).unwrap_or_else(|e| panic!("{}: {e}\n{text}", r.name));
-        let port = r.port;
-        let app = format!(
-            "{text}\napp \"a\" {{\n  run = \"x\"\n  env = {{ U = container.{}.url }}\n}}\n",
-            r.label
-        );
-        let cfg2 = load(&app).unwrap();
-        assert_eq!(cfg.containers.len(), 1);
-        let url = &cfg2.containers.first().unwrap().url;
-        let scheme = if r.scheme.is_empty() {
+        let [c] = cfg.containers.as_slice() else {
+            panic!("one block:\n{text}")
+        };
+        let env = |names: &[&str]| {
+            let one = names
+                .iter()
+                .find_map(|n| r.env.iter().find(|(k, _)| k == n));
+            one.map(|(_, v)| (*v).to_owned())
+        };
+        let login = r.login.unwrap_or_default();
+        let (user, password) = (env(login.user), env(login.password));
+        let signed = match (&user, &password) {
+            (Some(u), Some(p)) => format!("{u}:{p}@"),
+            (None, None) if !login.admin.is_empty() => format!("{}@", login.admin),
+            (None, None) => String::new(),
+            other => panic!("{}: half a login: {other:?}", r.name),
+        };
+        let database = env(login.database).map_or(String::new(), |d| format!("/{d}"));
+        let want = if r.scheme.is_empty() {
             String::new()
         } else {
-            format!("{}://", r.scheme)
+            format!("{}://{signed}$HOST:$PORT{database}", r.scheme)
         };
-        assert!(url.starts_with(&scheme), "{}: {url} ({port})", r.name);
+        let (base, query) = c.url.split_once('?').unwrap_or((&c.url, ""));
+        assert_eq!(base.trim_end_matches('/'), want, "{}", r.name);
+        urls.insert(r.name, (user.is_some(), query.to_owned()));
     }
+    // An administrator made by variables is in Mongo's own database, not in the one the url names.
+    let mongo = urls.get("mongo").unwrap();
+    assert_eq!(mongo.1.contains("authSource=admin"), mongo.0);
+    assert_eq!(urls.get("postgres").unwrap().1, "sslmode=disable");
 }
 
 /// Whatever a Compose file says, the blocks are ones doze reads.
@@ -247,6 +275,10 @@ fn an_odd_compose_file_still_loads() {
         "{a: {image: postgres, environment: {POSTGRES_USER: 'a b@c', POSTGRES_PASSWORD: 'p$$x\"%'}, tmpfs: [/var/lib/postgresql]}}",
         "{a: {image: 'postgres:18', volumes: ['a:/var/lib/postgresql/data', 'b:/var/lib/postgresql']}}",
         "{a: {image: redis, command: 'redis-server --requirepass'}, b: {image: redis, command: --requirepass \"a b$$\"}}",
+        "{a: {image: x, volumes: ['${A}:/a', '${PWD}:/b', '${HOME}:/c', '${A:-}:/d', '${A:+b}:/e', '${A}${B}:/f', '${A:-${B}}:/g']}}",
+        "{a: {image: x, healthcheck: {test: '${A}'}}, b: {image: x, ports: [1], healthcheck: {test: [CMD, '${A}']}}}",
+        "{a: {image: x, user: '${A}', env_file: '${B}', command: '${C}', environment: {X: '${D:+on}'}}}",
+        "{a: {image: 'postgres@sha256:00', command: 'postgres -p 99999 -p'}, b: {image: rabbitmq, environment: {RABBITMQ_NODE_PORT: a}}}",
         "{a: {image: mysql, environment: {MYSQL_USER: $U}, ports: ['53:3306/udp']}, b: {image: ferretdb/ferretdb}}",
     ];
     for services in odd {
@@ -256,6 +288,41 @@ fn an_odd_compose_file_still_loads() {
         let blocks = blocks.join("\n");
         load(&blocks).unwrap_or_else(|e| panic!("{e}\n{text}\n{blocks}"));
     }
+}
+
+/// A Compose file that is too large is named, as one that is not YAML is (the stack compose-not-yaml).
+#[test]
+fn a_file_that_is_too_large_is_named() {
+    let d = std::env::temp_dir().join(format!("doze-detect-large-{}", std::process::id()));
+    std::fs::create_dir_all(&d).unwrap();
+    let text = format!("services: {{a: {{image: x}}}} # {}\n", "x".repeat(1 << 20));
+    std::fs::write(d.join("compose.yaml"), text).unwrap();
+    let r = scan(&d, &[]);
+    let _ = std::fs::remove_dir_all(&d);
+    assert!(r.containers.is_empty());
+    assert!(
+        r.left_out[0].contains("compose.yaml was not used"),
+        "{:?}",
+        r.left_out
+    );
+}
+
+/// What a file says is one line wherever it is shown.
+#[test]
+fn no_control_character_is_said() {
+    let d = std::env::temp_dir().join(format!("doze-detect-control-{}", std::process::id()));
+    std::fs::create_dir_all(&d).unwrap();
+    let text = "services:\n  a: {image: x, \"k\\e[2J\": 1}\n  \"b\\e[31m\": {build: .}\n";
+    std::fs::write(d.join("compose.yaml"), text).unwrap();
+    let r = scan(&d, &[]);
+    let _ = std::fs::remove_dir_all(&d);
+    let remarks = r.containers.iter().flat_map(|c| &c.remarks);
+    let said: Vec<&String> = remarks.chain(&r.left_out).collect();
+    assert_eq!(said.len(), 2, "{said:?}");
+    assert!(
+        !said.iter().any(|s| s.contains(char::is_control)),
+        "{said:?}"
+    );
 }
 
 /// A real project: three apps, api wired to its database, cache and events.

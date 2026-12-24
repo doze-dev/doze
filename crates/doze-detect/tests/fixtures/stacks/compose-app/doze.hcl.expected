@@ -58,6 +58,7 @@ container "cache" {
 
 # compose.yaml has a admin service (adminer)
 # off, as compose.yaml runs it only with a profile: take out `enabled = false` to run it
+# ADMINER_DEFAULT_SERVER is db, whose port is 55432 here and not 5432: give the variable its port is read from the value container.db.port
 # not carried over from compose.yaml: restart, networks
 container "admin" {
   enabled   = false
@@ -93,6 +94,7 @@ container "worker" {
   }
 }
 
+# the volumes of compose.yaml start empty here (db): doze keeps volumes of its own, and Compose's are not touched or copied
 # compose.yaml's api is the app api below: what the file sets for it is not copied
 # compose.yaml's kafka is the module events: what the file sets for it is not copied
 

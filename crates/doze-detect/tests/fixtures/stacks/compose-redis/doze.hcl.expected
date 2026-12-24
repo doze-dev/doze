@@ -6,7 +6,7 @@ container "redis" {
   image   = "redis:7"
   port    = 6379
   command = ["redis-server", "--requirepass", env("REDIS_PASSWORD")]
-  ready   = exec("redis-cli -a '${env("REDIS_PASSWORD")}' ping")
+  ready   = exec("redis-cli -a '${replace(env("REDIS_PASSWORD"), "'", "'\\''")}' ping")
   url     = "redis://:${urlencode(env("REDIS_PASSWORD"))}@$HOST:$PORT"
 
   volume "data" {

@@ -37,7 +37,7 @@ container "vectors" {
 
 # compose.yaml has a docker.io/postgis/postgis service
 # on this machine it is 5434, not 5432: another block has it
-# it has no url, as its login is in a file, which doze does not copy here; write it: url = "postgres://USER:PASSWORD@$HOST:$PORT/NAME"
+# it has no url, as its login, or a part of it, is in a file, which doze does not copy here; write it: url = "postgres://USER:PASSWORD@$HOST:$PORT/NAME"
 container "gis" {
   image     = "docker.io/postgis/postgis:18-3.6"
   port      = 5432
@@ -77,3 +77,5 @@ container "series" {
     path = "/pg/data"
   }
 }
+
+# the volumes of compose.yaml start empty here (pgdata): doze keeps volumes of its own, and Compose's are not touched or copied

@@ -27,3 +27,5 @@ container "mongo-express" {
     ME_CONFIG_MONGODB_URL = "mongodb://root:example@${container.mongo.address}/"
   }
 }
+
+# the volumes of compose.yaml start empty here (mongo): doze keeps volumes of its own, and Compose's are not touched or copied

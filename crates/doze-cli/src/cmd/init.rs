@@ -332,10 +332,7 @@ fn scaffold(picks: &[Offer<'_>], app: &str) -> String {
             Offer::Image(r) => r.label,
             Offer::Module(d) => &d.label,
         };
-        let name = std::iter::once(label.to_owned())
-            .chain((2u32..).map(|i| format!("{label}{i}")))
-            .find(|n| !names.contains(n))
-            .unwrap_or_default();
+        let name = doze_detect::free_name(label, |n| names.iter().any(|t| t == n));
         let (block, wiring) = match pick {
             Offer::Image(r) => {
                 let c = Container::fresh(r, &name, r.image);
@@ -367,10 +364,7 @@ fn scaffold(picks: &[Offer<'_>], app: &str) -> String {
 /// What `init` writes when it found nothing to run: never an invented block, but the way to add one, and what it read
 /// and could not use.
 fn starter(left_out: &[String]) -> String {
-    let left_out: String = left_out
-        .iter()
-        .map(|l| format!("# {}\n", l.replace(char::is_control, " ")))
-        .collect();
+    let left_out: String = left_out.iter().map(|l| format!("# {l}\n")).collect();
     format!(
         "{HEADER}{}{DEFAULTS}\n\
          # doze found nothing it runs in this folder. Add what the project needs:\n\

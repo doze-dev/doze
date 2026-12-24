@@ -26,3 +26,5 @@ container "db" {
     read_only = true
   }
 }
+
+# the volumes of compose.yaml start empty here (pgdata): doze keeps volumes of its own, and Compose's are not touched or copied

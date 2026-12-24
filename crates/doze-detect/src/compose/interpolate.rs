@@ -2,10 +2,12 @@
 //! the value itself, which may be a password. A port, an image's tag and a path are read through to their value.
 
 use crate::expr::Expr;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// How many defaults may stand in one another.
 const NESTED: usize = 8;
+/// The longest value of `.env` that is read through to the variables in it.
+const LONGEST: usize = 4096;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Piece {
@@ -102,7 +104,143 @@ fn variable(inside: &str, nested: usize) -> Option<Piece> {
     }
 }
 
+/// A line of arguments, as [`Value::spelled_out`] leaves it.
+pub(crate) struct Line {
+    pub(crate) value: Value,
+    /// The variables whose defaults were written out.
+    pub(crate) written: Vec<String>,
+    /// The variables that may hold several words, for all that is known here.
+    pub(crate) unsure: Vec<String>,
+}
+
+/// What `.env` sets, a value made of others (`TAG=${BASE}-alpine`) with them in it. One that needs a variable the
+/// file does not set is left out, as nothing here knows it.
+pub(crate) fn settled(raw: &BTreeMap<String, String>) -> BTreeMap<String, String> {
+    let (mut done, mut open) = (BTreeMap::new(), Vec::new());
+    for (name, value) in raw {
+        if !value.contains('$') {
+            done.insert(name.clone(), value.clone());
+        } else if value.len() <= LONGEST {
+            open.push((name, Value::read(value)));
+        }
+    }
+    for _ in 0..NESTED {
+        let before = open.len();
+        open.retain(|(name, value)| {
+            let waits = value
+                .names()
+                .iter()
+                .any(|n| raw.contains_key(n) && !done.contains_key(n));
+            let found = value
+                .resolve(&done)
+                .filter(|v| !waits && v.len() <= LONGEST);
+            let left = found.is_none();
+            done.extend(found.map(|v| ((*name).clone(), v)));
+            left
+        });
+        if open.len() == before {
+            break;
+        }
+    }
+    done
+}
+
 impl Value {
+    /// The variables in it, those of its defaults too.
+    fn names(&self) -> BTreeSet<String> {
+        let mut out = BTreeSet::new();
+        self.expr(&mut |t, _| Expr::from(t), &mut |name, _| {
+            out.insert(name.to_owned());
+        });
+        out
+    }
+
+    /// Whether it is nothing when its variables are not set.
+    pub(crate) fn may_be_empty(&self) -> bool {
+        self.0.iter().all(|p| match p {
+            Piece::Text(t) => t.trim().is_empty(),
+            Piece::Or(_, word) => Value(word.clone()).may_be_empty(),
+            Piece::Var(_) | Piece::Then(..) => true,
+        })
+    }
+
+    /// Whether it is one variable and nothing else.
+    pub(crate) fn is_variable(&self) -> bool {
+        matches!(self.0.as_slice(), [Piece::Var(_) | Piece::Or(..)])
+    }
+
+    /// A line of arguments with each default that is several words in place of its variable, as Compose splits a line
+    /// after it has filled it in.
+    pub(crate) fn spelled_out(&self, dotenv: &BTreeMap<String, String>) -> Line {
+        let several = |t: &str| t.trim().contains(char::is_whitespace);
+        let mut line = Line {
+            value: Value(Vec::new()),
+            written: Vec::new(),
+            unsure: Vec::new(),
+        };
+        for p in &self.0 {
+            match p {
+                Piece::Or(name, word)
+                    if !dotenv.contains_key(name)
+                        && word
+                            .iter()
+                            .any(|w| matches!(w, Piece::Text(t) if several(t))) =>
+                {
+                    line.written.push(name.clone());
+                    line.value.0.extend(word.iter().cloned());
+                    continue;
+                }
+                Piece::Var(name) if dotenv.get(name).is_none_or(|v| several(v)) => {
+                    line.unsure.push(name.clone());
+                }
+                Piece::Or(name, _) if dotenv.get(name).is_some_and(|v| several(v)) => {
+                    line.unsure.push(name.clone());
+                }
+                _ => {}
+            }
+            line.value.0.push(p.clone());
+        }
+        line
+    }
+
+    /// The value as the source of a mount: this folder for `$PWD`, and for a variable nothing here sets a default that
+    /// says so, as doze.hcl takes no empty source. Also those variables.
+    pub(crate) fn as_source(&self, dotenv: &BTreeMap<String, String>) -> (Value, Vec<String>) {
+        let mut unset = Vec::new();
+        let mut out = Vec::new();
+        for (i, p) in self.0.iter().enumerate() {
+            let (name, word) = match p {
+                Piece::Var(name) => (name, None),
+                Piece::Or(name, word) => (name, Some(Value(word.clone()))),
+                // Alone, it is an empty source when the variable is not set.
+                Piece::Then(name, _) if self.0.len() == 1 => (name, None),
+                other => {
+                    out.push(other.clone());
+                    continue;
+                }
+            };
+            let empty = word
+                .as_ref()
+                .is_none_or(|w| w.resolve(dotenv).is_some_and(|v| v.is_empty()));
+            out.push(match word {
+                _ if name == "PWD" => Piece::Text(".".into()),
+                None if name == "HOME" => p.clone(),
+                Some(word) if !empty => {
+                    let (word, more) = word.as_source(dotenv);
+                    unset.extend(more);
+                    Piece::Or(name.clone(), word.0)
+                }
+                _ => {
+                    unset.push(name.clone());
+                    let here = if i == 0 { "./" } else { "" };
+                    let word = Piece::Text(format!("{here}{name}-is-not-set"));
+                    Piece::Or(name.clone(), vec![word])
+                }
+            });
+        }
+        (Value(out), unset)
+    }
+
     pub(crate) fn read(text: &str) -> Value {
         Value(pieces(text, 0))
     }
@@ -225,6 +363,61 @@ mod tests {
         assert_eq!(get("x${A}y${B:-2}").as_deref(), Some("x1y2"));
         assert_eq!(get("${A:+z}").as_deref(), Some("z"));
         assert_eq!(get("${B}"), None);
+    }
+
+    #[test]
+    fn dotenv_s_values_are_read_through() {
+        let raw = [
+            ("BASE", "16"),
+            ("TAG", "${BASE}-alpine"),
+            ("A", "${B:-x}"),
+            ("B", "$TAG"),
+            ("LOOP", "$LOOP"),
+            ("SHELL_ONLY", "$NOT_HERE/x"),
+        ];
+        let raw = raw.map(|(k, v)| (k.to_owned(), v.to_owned()));
+        let got = settled(&BTreeMap::from(raw));
+        let want = [
+            ("A", "16-alpine"),
+            ("B", "16-alpine"),
+            ("BASE", "16"),
+            ("TAG", "16-alpine"),
+        ];
+        let want = want.map(|(k, v)| (k.to_owned(), v.to_owned()));
+        assert_eq!(got, BTreeMap::from(want));
+    }
+
+    /// Each value names the one before it many times over: it stops growing.
+    #[test]
+    fn dotenv_s_values_do_not_grow_without_end() {
+        let mut raw = BTreeMap::from([("V0".to_owned(), "x".repeat(100))]);
+        for i in 1..20 {
+            raw.insert(format!("V{i}"), format!("${{V{}}}", i - 1).repeat(100));
+        }
+        assert!(settled(&raw).values().all(|v| v.len() <= LONGEST));
+    }
+
+    #[test]
+    fn a_mount_s_source_is_never_empty() {
+        let env = BTreeMap::from([("SET", "/a"), ("EMPTY", "")].map(|(k, v)| (k.into(), v.into())));
+        let source = |t: &str| {
+            let (v, unset) = Value::read(t).defaulted(&env).as_source(&env);
+            let text = v.expr(&mut |t, _| Expr::from(t), &mut |_, _| {}).hcl();
+            (text, unset.len())
+        };
+        for (text, want, unset) in [
+            ("${PWD}/x", "\"./x\"", 0),
+            ("$HOME", "env(\"HOME\")", 0),
+            ("$SET/x", "\"${env(\"SET\", \"/a\")}/x\"", 0),
+            ("$D", "env(\"D\", \"./D-is-not-set\")", 1),
+            ("/a/${D}", "\"/a/${env(\"D\", \"D-is-not-set\")}\"", 1),
+            ("${D:-}", "env(\"D\", \"./D-is-not-set\")", 1),
+            ("$EMPTY", "env(\"EMPTY\", \"./EMPTY-is-not-set\")", 1),
+            ("${D:-$HOME/d}", "env(\"D\", \"${env(\"HOME\")}/d\")", 0),
+            ("${D:-./d}", "env(\"D\", \"./d\")", 0),
+        ] {
+            assert_eq!(source(text), (want.to_owned(), unset), "{text}");
+        }
     }
 
     #[test]

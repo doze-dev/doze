@@ -4,7 +4,7 @@ stack = "compose-mariadb"
 container "sql" {
   image = "mariadb:11"
   port  = 3306
-  ready = exec("healthcheck.sh --connect")
+  ready = tcp()
   url   = "mysql://shop:p%40ss%2Fword@$HOST:$PORT/shop"
 
   env = {
@@ -18,3 +18,5 @@ container "sql" {
     path = "/var/lib/mysql"
   }
 }
+
+# the volumes of compose.yaml start empty here (sql): doze keeps volumes of its own, and Compose's are not touched or copied

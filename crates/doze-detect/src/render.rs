@@ -123,7 +123,7 @@ pub fn scaffold(f: &Found) -> String {
     if !f.left_out.is_empty() {
         b.push('\n');
         for line in &f.left_out {
-            let _ = writeln!(b, "# {}", line.replace(char::is_control, " "));
+            let _ = writeln!(b, "# {line}");
         }
     }
     for t in &f.tasks {

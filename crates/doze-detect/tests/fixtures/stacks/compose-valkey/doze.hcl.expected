@@ -12,3 +12,5 @@ container "cache" {
     path = "/data"
   }
 }
+
+# the volumes of compose.yaml start empty here (cache): doze keeps volumes of its own, and Compose's are not touched or copied

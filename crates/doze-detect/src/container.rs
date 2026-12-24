@@ -2,7 +2,7 @@
 //! from a recipe, `doze add` from a recipe, and all of them are written by [`Container::render`].
 
 use crate::expr::Expr;
-use crate::recipes::{self, Attr, Recipe};
+use crate::recipes::{self, Attr, Kept, Recipe};
 use crate::render::quote;
 use std::fmt::Write as _;
 
@@ -43,6 +43,9 @@ pub struct Container {
     /// References of `after`.
     pub(crate) after: Vec<String>,
 }
+
+/// Said where a volume would be, when the image's name does not say its version.
+pub(crate) const NO_VERSION: &str = "its data has no volume: where it is kept depends on the version, which the image's name does not say; name a tag (postgres:18), or write the volume";
 
 /// A volume the engine keeps.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -99,15 +102,22 @@ impl Container {
             .iter()
             .map(|(k, v)| ((*k).to_owned(), Expr::from(*v)))
             .collect();
-        let volumes = recipe
-            .data_path(image, true)
-            .map(|path| Volume {
+        let mut remarks: Vec<String> = Vec::new();
+        if !recipe.note.is_empty() {
+            remarks.push(recipe.note.into());
+        }
+        let volumes = match recipe.kept(image, true) {
+            Kept::At { path, .. } => vec![Volume {
                 name: "data".into(),
                 path: path.into(),
                 read_only: false,
-            })
-            .into_iter()
-            .collect();
+            }],
+            Kept::Nowhere => Vec::new(),
+            Kept::Unknown => {
+                remarks.push(NO_VERSION.into());
+                Vec::new()
+            }
+        };
         Container {
             speaks: recipe.speaks,
             database: recipe.database,
@@ -118,11 +128,7 @@ impl Container {
             command: recipe.command.iter().map(|w| Expr::from(*w)).collect(),
             env,
             volumes,
-            remarks: Some(recipe.note)
-                .filter(|n| !n.is_empty())
-                .map(str::to_owned)
-                .into_iter()
-                .collect(),
+            remarks,
             ..Container::bare(name, image)
         }
     }

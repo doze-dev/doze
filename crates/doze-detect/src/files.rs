@@ -73,15 +73,6 @@ pub fn slug(s: &str) -> String {
     out.trim_matches('-').to_owned()
 }
 
-/// An image without its tag (`postgres:16` is `postgres`; a registry port stays).
-pub(crate) fn image_base(image: &str) -> &str {
-    match (image.rfind(':'), image.rfind('/')) {
-        (Some(c), Some(s)) if c > s => image.get(..c).unwrap_or(image),
-        (Some(c), None) => image.get(..c).unwrap_or(image),
-        _ => image,
-    }
-}
-
 /// The preparing targets a Makefile names, in the file's order.
 // fuzz:parser fuzz_project_files
 pub fn make_targets(text: &str) -> Vec<String> {
@@ -129,13 +120,6 @@ pub(crate) fn env_files(dir: &Path, found: &mut Found) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn an_image_without_its_tag() {
-        assert_eq!(image_base("localhost:5000/x:1"), "localhost:5000/x");
-        assert_eq!(image_base("localhost:5000/x"), "localhost:5000/x");
-        assert_eq!(image_base("postgres:16"), "postgres");
-    }
 
     #[test]
     fn a_rule_is_a_name_then_a_colon_then_space_or_nothing() {

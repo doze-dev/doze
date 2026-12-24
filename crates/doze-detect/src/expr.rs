@@ -62,24 +62,57 @@ impl Expr {
         self.0.iter().any(has)
     }
 
-    /// The value as one piece of a URL: its text escaped here, its expressions by `urlencode` when doze.hcl is read.
-    pub(crate) fn url_encoded(&self) -> Expr {
+    /// Whether it reads another block.
+    pub(crate) fn refers(&self) -> bool {
+        let block = |c: &str| ["container.", "module."].iter().any(|k| c.contains(k));
+        self.0
+            .iter()
+            .any(|p| matches!(p, Part::Code(c) if block(c)))
+    }
+
+    /// The value with its text and its expressions each written anew.
+    fn each(&self, text: impl Fn(&str) -> String, code: impl Fn(&str) -> String) -> Expr {
         let mut out = Expr::default();
         for p in &self.0 {
             match p {
-                Part::Text(t) => out.push_text(&percent(t)),
-                Part::Code(c) => out.push(Expr::code(format!("urlencode({c})"))),
+                Part::Text(t) => out.push_text(&text(t)),
+                Part::Code(c) => out.push(Expr::code(code(c))),
             }
         }
         out
     }
 
+    /// The value as one piece of a URL: its text escaped here, its expressions by `urlencode` when doze.hcl is read.
+    pub(crate) fn url_encoded(&self) -> Expr {
+        self.each(percent, |c| format!("urlencode({c})"))
+    }
+
+    /// The value as one word of a shell line, whatever is in it.
+    pub(crate) fn shell_word(&self) -> Expr {
+        let plain = |c: char| c.is_ascii_alphanumeric() || "-_./:=@%+,".contains(c);
+        if let Some(t) = self
+            .literal()
+            .filter(|t| !t.is_empty() && t.chars().all(plain))
+        {
+            return Expr::from(t);
+        }
+        let mut out = Expr::from("'");
+        out.push(self.each(
+            |t| t.replace('\'', "'\\''"),
+            |c| format!("replace({c}, \"'\", \"'\\\\''\")"),
+        ));
+        out.push_text("'");
+        out
+    }
+
     /// Splits it into words as a shell does, without running one: spaces part words, quotes and a backslash hold them
-    /// together, and an expression is part of the word it stands in. `None` when a quote is left open.
-    pub(crate) fn words(&self) -> Option<Vec<Expr>> {
+    /// together, and an expression is part of the word it stands in. With each word, whether it is an expression alone
+    /// and in no quotes, which a shell would split further. `None` when a quote is left open.
+    pub(crate) fn words(&self) -> Option<Vec<(Expr, bool)>> {
         let mut out = Vec::new();
         let mut word: Option<Expr> = None;
         let mut quote: Option<char> = None;
+        let mut quoted = false;
         for p in &self.0 {
             let text = match p {
                 Part::Code(c) => {
@@ -93,20 +126,27 @@ impl Expr {
                 match (quote, c) {
                     (Some(q), c) if c == q => quote = None,
                     (None, '"' | '\'') => {
-                        quote = Some(c);
+                        (quote, quoted) = (Some(c), true);
                         word.get_or_insert_default();
                     }
                     (None | Some('"'), '\\') => {
                         let next = chars.next().unwrap_or('\\');
                         word.get_or_insert_default().push_text(&next.to_string());
                     }
-                    (None, c) if c.is_whitespace() => out.extend(word.take()),
+                    (None, c) if c.is_whitespace() => {
+                        out.extend(word.take().map(|w| (w, quoted)));
+                        quoted = false;
+                    }
                     (_, c) => word.get_or_insert_default().push_text(&c.to_string()),
                 }
             }
         }
-        out.extend(word);
-        quote.is_none().then_some(out)
+        out.extend(word.map(|w| (w, quoted)));
+        let open = |(w, quoted): (Expr, bool)| {
+            let alone = !quoted && matches!(w.0.as_slice(), [Part::Code(_)]);
+            (w, alone)
+        };
+        quote.is_none().then(|| out.into_iter().map(open).collect())
     }
 
     /// As doze.hcl writes it.
@@ -197,7 +237,8 @@ mod tests {
             ("redis-server --requirepass '", "env(\"P W\")"),
             (" x' a\\ b \"\" ", ""),
         ]);
-        let words: Vec<String> = e.words().unwrap().iter().map(Expr::hcl).collect();
+        let words = e.words().unwrap();
+        let words: Vec<String> = words.iter().map(|(w, _)| w.hcl()).collect();
         assert_eq!(
             words,
             [
@@ -209,5 +250,18 @@ mod tests {
             ]
         );
         assert_eq!(Expr::from("a 'b").words(), None);
+        let e = mixed(&[("a ", "X"), (" \"", "Y"), ("\" z", "Z")]);
+        let alone: Vec<bool> = e.words().unwrap().iter().map(|(_, a)| *a).collect();
+        assert_eq!(alone, [false, true, false, false]);
+    }
+
+    #[test]
+    fn a_word_of_a_shell_line_holds_whatever_is_in_it() {
+        assert_eq!(Expr::from("a-b").shell_word().hcl(), "\"a-b\"");
+        assert_eq!(Expr::from("it's").shell_word().hcl(), "\"'it'\\\\''s'\"");
+        assert_eq!(
+            mixed(&[("", "env(\"A\")")]).shell_word().hcl(),
+            "\"'${replace(env(\"A\"), \"'\", \"'\\\\''\")}'\""
+        );
     }
 }

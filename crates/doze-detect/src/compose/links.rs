@@ -13,6 +13,8 @@ pub(super) struct Target {
     pub(super) reference: String,
     /// The port inside it; 0 for none.
     pub(super) port: u16,
+    /// The port it has on this machine.
+    pub(super) fronted: u16,
     pub(super) enabled: bool,
 }
 
@@ -75,14 +77,44 @@ fn port(s: &str) -> Option<(u16, &str)> {
     Some((n.parse().ok()?, rest))
 }
 
+/// What a variable's name says its value is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Role {
+    /// A host; its port may be in a variable that starts with as much of the name.
+    Host(usize),
+    Address,
+}
+
+/// A name's last word, as `DB_HOST`, `dbHost` and `PGHOST` have one, and `RABBITMQ_DEFAULT_VHOST` has not.
+fn role(key: &str) -> Option<Role> {
+    const RUN_ON: [&str; 9] = [
+        "PG", "DB", "MYSQL", "REDIS", "MONGO", "SMTP", "MAIL", "AMQP", "KAFKA",
+    ];
+    let upper = key.to_ascii_uppercase();
+    let word = |end: &str| {
+        let before = upper.strip_suffix(end)?;
+        let written = key.get(before.len()..)?;
+        let parted = before.is_empty() || before.ends_with(['_', '-', '.']);
+        let camel = written.starts_with(|c: char| c.is_ascii_uppercase())
+            && key
+                .get(..before.len())?
+                .ends_with(|c: char| c.is_ascii_lowercase());
+        (parted || camel || RUN_ON.contains(&before)).then_some(before.len())
+    };
+    let host = ["HOST", "HOSTNAME", "SERVER"].into_iter().find_map(word);
+    let address = || ["ADDR", "ADDRESS"].into_iter().find_map(word);
+    host.map(Role::Host)
+        .or_else(|| address().map(|_| Role::Address))
+}
+
 /// One service's values being written, and what is said of the names that could not be.
 pub(super) struct Writer<'l> {
     pub(super) links: &'l mut Links,
     /// The service whose values they are.
     pub(super) from: &'l str,
     pub(super) remarks: Vec<String>,
-    /// The variables that took a host, by the start of their names (`DB_` of `DB_HOST`).
-    hosts: BTreeMap<String, Target>,
+    /// The variables that took a host, with the service, by the start of their names (`DB_` of `DB_HOST`).
+    hosts: BTreeMap<String, (String, String, Target)>,
 }
 
 impl<'l> Writer<'l> {
@@ -170,14 +202,11 @@ impl<'l> Writer<'l> {
 
     /// A value that is a service's name and nothing else: a host when the variable says so.
     fn whole(&mut self, key: &str, name: &str) -> Expr {
-        let upper = key.to_uppercase();
-        let host = ["HOST", "HOSTNAME", "SERVER"]
-            .iter()
-            .find_map(|end| upper.strip_suffix(end));
-        let address = upper.ends_with("ADDR") || upper.ends_with("ADDRESS");
-        if host.is_none() && !address {
+        let upper = key.to_ascii_uppercase();
+        let Some(role) = role(key) else {
             let named = [
                 "DB", "DATABASE", "NAME", "USER", "USERNAME", "PASSWORD", "PASS", "PWD", "SCHEMA",
+                "VHOST",
             ];
             if !named.iter().any(|end| upper.ends_with(end)) {
                 self.say(
@@ -187,32 +216,53 @@ impl<'l> Writer<'l> {
                 );
             }
             return Expr::from(name);
-        }
+        };
         let Some(t) = self.join(key, name) else {
             return Expr::from(name);
         };
-        let Some(start) = host else {
+        let Role::Host(start) = role else {
             return Expr::code(format!("{}.address", t.reference));
         };
         let code = format!("{}.host", t.reference);
-        self.hosts.insert(start.to_owned(), t);
+        let start = upper.get(..start).unwrap_or_default().to_owned();
+        self.hosts
+            .insert(start, (key.to_owned(), name.to_owned(), t));
         Expr::code(code)
     }
 
-    /// The port that goes with a host written as a reference (`DB_PORT` beside `DB_HOST`).
-    pub(super) fn ports(&self, env: &mut [(String, Expr)]) {
-        for (key, value) in env {
-            let upper = key.to_uppercase();
-            let target = upper.strip_suffix("PORT").and_then(|p| self.hosts.get(p));
-            if let Some(t) = target.filter(|t| value.literal() == Some(&t.port.to_string())) {
-                *value = Expr::code(format!("{}.port", t.reference));
+    /// The port that goes with a host written as a reference (`DB_PORT` beside `DB_HOST`). `values` are the variables
+    /// as Compose would read them, `None` for one that nothing here sets. A port that would be the wrong one is said.
+    pub(super) fn ports(
+        &mut self,
+        env: &mut [(String, Expr)],
+        values: &BTreeMap<&str, Option<String>>,
+    ) {
+        for (start, (host, service, t)) in &self.hosts {
+            let port = format!("{start}PORT");
+            let beside = env.iter_mut().find(|(k, _)| k.to_ascii_uppercase() == port);
+            let reference = format!("{}.port", t.reference);
+            if let Some((key, value)) = beside {
+                let said = values.get(key.as_str()).and_then(Option::as_deref);
+                if said == Some(&t.port.to_string()) {
+                    *value = Expr::code(reference);
+                } else {
+                    self.remarks.push(format!(
+                        "{key} may not be the port of {service}, which is {} here: write {key} = {reference}",
+                        t.fronted
+                    ));
+                }
+            } else if t.fronted != t.port {
+                self.remarks.push(format!(
+                    "{host} is {service}, whose port is {} here and not {}: give the variable its port is read from the value {reference}",
+                    t.fronted, t.port
+                ));
             }
         }
     }
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
+#[allow(clippy::unwrap_used, clippy::indexing_slicing)]
 mod tests {
     use super::*;
 
@@ -220,6 +270,7 @@ mod tests {
         let target = |r: &str, port, enabled| Target {
             reference: r.into(),
             port,
+            fronted: port,
             enabled,
         };
         Links {
@@ -266,6 +317,8 @@ mod tests {
             ("ADDR", "db:5432", "container.db.address"),
             ("DB_HOST", "db", "container.db.host"),
             ("DB_ADDR", "db", "container.db.address"),
+            ("PGHOST", "db", "container.db.host"),
+            ("dbHost", "db", "container.db.host"),
         ] {
             assert_eq!(written(key, text), (want.to_owned(), 0), "{text}");
         }
@@ -275,6 +328,7 @@ mod tests {
     fn a_word_that_is_a_name_by_chance_is_left() {
         for (key, text) in [
             ("POSTGRES_DB", "db"),
+            ("RABBITMQ_DEFAULT_VHOST", "db"),
             ("DIR", "/var/db"),
             ("DSN", "postgres://x:y@db2:5432/db"),
             ("DSN", "postgres://db:db@localhost/db"),
@@ -282,6 +336,35 @@ mod tests {
             ("X", "é db ü"),
         ] {
             assert_eq!(written(key, text), (crate::quote(text), 0), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_host_s_port_goes_with_it() {
+        for (value, fronted, want, remarks) in [
+            (Some(Some("5432")), 5433, "container.db.port", 0),
+            (Some(Some("6000")), 5432, "\"as it was\"", 1),
+            (Some(None), 5432, "\"as it was\"", 1),
+            (None, 5433, "\"as it was\"", 1),
+            (None, 5432, "\"as it was\"", 0),
+        ] {
+            let mut l = links();
+            l.targets.get_mut("db").unwrap().fronted = fronted;
+            let mut w = Writer::new(&mut l, "api");
+            let all = Place {
+                first: true,
+                last: true,
+            };
+            w.write("DB_HOST", "db", all);
+            let key = if value.is_some() { "DB_PORT" } else { "OTHER" };
+            let mut env = [(key.to_owned(), Expr::from("as it was"))];
+            let values = BTreeMap::from([(key, value.flatten().map(str::to_owned))]);
+            w.ports(&mut env, &values);
+            assert_eq!(
+                (env[0].1.hcl().as_str(), w.remarks.len()),
+                (want, remarks),
+                "{value:?}"
+            );
         }
     }
 

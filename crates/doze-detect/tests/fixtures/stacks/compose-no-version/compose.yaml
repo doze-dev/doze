@@ -1,0 +1,17 @@
+# The version of these is not in the image's name, so no path the file gives is moved.
+services:
+  digest:
+    image: postgres@sha256:0000000000000000000000000000000000000000000000000000000000000000
+    environment: { POSTGRES_PASSWORD: pw }
+    volumes: ["a:/var/lib/postgresql/data"]
+  nothing_kept:
+    image: postgres@sha256:0000000000000000000000000000000000000000000000000000000000000000
+    environment: { POSTGRES_PASSWORD: pw }
+  both:
+    image: postgres:16@sha256:0000000000000000000000000000000000000000000000000000000000000000
+    environment: { POSTGRES_PASSWORD: pw }
+    volumes: ["b:/var/lib/postgresql/data"]
+  built_tag:
+    image: postgres:${PG_TAG}
+    environment: { POSTGRES_PASSWORD: pw }
+    volumes: ["c:/var/lib/postgresql/data"]

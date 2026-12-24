@@ -5,6 +5,7 @@
 use crate::container::Container;
 use crate::dotenv::dotenv;
 use crate::files::{exists, read_small, slug};
+use crate::image::Image;
 use crate::recipes::{self, Recipe};
 use crate::yaml::{self, Node};
 use interpolate::Value;
@@ -89,10 +90,7 @@ impl Names {
         if !base.starts_with(|c: char| c.is_ascii_alphabetic()) {
             base = format!("s-{base}").trim_end_matches('-').to_owned();
         }
-        let name = std::iter::once(base.clone())
-            .chain((2u32..).map(|i| format!("{base}{i}")))
-            .find(|n| !self.0.contains(n))
-            .unwrap_or(base);
+        let name = crate::free::free_name(&base, |n| self.0.contains(n));
         self.0.insert(name.clone());
         name
     }
@@ -106,7 +104,7 @@ impl Names {
 #[derive(Debug, Default)]
 pub(crate) struct Read {
     pub(crate) containers: Vec<Container>,
-    /// What has no block, and why.
+    /// What is said of the file as a whole, and what in it has no block and why.
     pub(crate) left_out: Vec<String>,
 }
 
@@ -133,17 +131,34 @@ struct Planned<'n> {
     enabled: bool,
 }
 
-/// The Compose file of `dir`, when it has one that is YAML.
+/// One line, as a comment and a terminal need it.
+fn one_line(text: &mut String) {
+    if text.contains(char::is_control) {
+        *text = text.replace(char::is_control, " ");
+    }
+}
+
+/// The Compose file of `dir`, when it has one.
 pub(crate) fn read(dir: &Path, around: Around<'_>) -> Read {
     for name in FILES {
-        let Some(root) = read_small(&dir.join(name)).and_then(|t| yaml::read(&t)) else {
+        if !exists(dir, name) {
             continue;
+        }
+        let refused = |why: &str| Read {
+            left_out: vec![format!("{name} was not used: {why}")],
+            ..Read::default()
+        };
+        let Some(text) = read_small(&dir.join(name)) else {
+            return refused("it cannot be read, or is larger than 1 MiB");
+        };
+        let Some(root) = yaml::read(&text) else {
+            return refused("it is not YAML that doze can read");
         };
         let env = read_small(&dir.join(".env")).unwrap_or_default();
         let file = File {
             name,
             root,
-            dotenv: dotenv(&env),
+            dotenv: interpolate::settled(&dotenv(&env)),
         };
         let mut read = blocks(&file, around);
         let stem = name.rsplit_once('.').map_or(name, |(s, _)| s);
@@ -164,7 +179,7 @@ pub fn compose_blocks(text: &str, env: &str) -> Option<Vec<Container>> {
     let file = File {
         name: "compose.yaml",
         root: yaml::read(text)?,
-        dotenv: dotenv(env),
+        dotenv: interpolate::settled(&dotenv(env)),
     };
     let around = Around {
         apps: &[],
@@ -207,10 +222,22 @@ fn blocks(file: &File<'_>, mut around: Around<'_>) -> Read {
         .iter()
         .map(|p| service::after(p, &mut links))
         .collect();
+    let mut empty = BTreeSet::new();
     for (p, after) in planned.iter().zip(after) {
         read.containers
-            .push(service::container(file, p, after, &mut links));
+            .push(service::container(file, p, after, &mut links, &mut empty));
     }
+    if !empty.is_empty() {
+        let names: Vec<String> = empty.into_iter().collect();
+        let said = format!(
+            "the volumes of {} start empty here ({}): doze keeps volumes of its own, and Compose's are not touched or copied",
+            file.name,
+            names.join(", ")
+        );
+        read.left_out.insert(0, said);
+    }
+    let remarks = read.containers.iter_mut().flat_map(|c| &mut c.remarks);
+    remarks.chain(&mut read.left_out).for_each(one_line);
     read
 }
 
@@ -253,10 +280,11 @@ fn plan<'n>(
 ) -> Result<Option<Planned<'n>>, String> {
     let image = image(file, name, node, around.apps)?;
     let recipe = recipes::for_image(&image);
-    let base = crate::files::image_base(&image);
+    let named = Image::read(&image);
+    let base = named.name;
     if recipe.is_none()
         && let Some((module, port)) = (around.module)(
-            base,
+            named.repository(),
             format!("{} has a {base} service", file.name),
             around.names,
             around.taken,
@@ -267,6 +295,7 @@ fn plan<'n>(
             Target {
                 reference: format!("module.{module}"),
                 port,
+                fronted: port,
                 enabled: true,
             },
         );
@@ -287,6 +316,7 @@ fn plan<'n>(
         Target {
             reference: format!("container.{label}"),
             port: port.inside,
+            fronted: port.fronted(),
             enabled,
         },
     );

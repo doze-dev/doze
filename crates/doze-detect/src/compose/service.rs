@@ -6,9 +6,11 @@ use super::links::{Links, Writer};
 use super::{File, Planned, ready, volumes};
 use crate::container::Container;
 use crate::expr::Expr;
+use crate::image::Image;
 use crate::recipes::Recipe;
+use crate::render::quote;
 use crate::yaml::Node;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The words of a service that are read here, and those that change nothing on this machine.
 const READ: [&str; 25] = [
@@ -90,6 +92,32 @@ pub(super) fn after(p: &Planned<'_>, links: &mut Links) -> After {
     out
 }
 
+/// The variables of `environment` with their values as they are written, the last of one name. A name with no value is
+/// the machine's own.
+pub(super) fn variables(service: &Node) -> Vec<(&str, String)> {
+    let Some(found) = service.get("environment") else {
+        return Vec::new();
+    };
+    let entries: Vec<(&str, Option<&str>)> = if matches!(found, Node::List(_)) {
+        let split = |t| match str::split_once(t, '=') {
+            Some((k, v)) => (k, Some(v)),
+            None => (t, None),
+        };
+        let texts = found.items().into_iter().filter_map(Node::text);
+        texts.map(split).collect()
+    } else {
+        let entries = found.entries().into_iter();
+        entries.map(|(k, v)| (k, v.text())).collect()
+    };
+    let mut out: Vec<(&str, String)> = Vec::new();
+    for (key, value) in entries.into_iter().filter(|(k, _)| !k.is_empty()) {
+        out.retain(|(k, _)| *k != key);
+        let own = || format!("${{{key}}}");
+        out.push((key, value.map_or_else(own, str::to_owned)));
+    }
+    out
+}
+
 /// What is gathered while a service's values are read.
 struct Reader<'f, 'l> {
     file: &'f File<'f>,
@@ -100,12 +128,16 @@ struct Reader<'f, 'l> {
 
 impl Reader<'_, '_> {
     fn expr(&mut self, key: &str, text: &str) -> Expr {
+        self.value(key, &Value::read(text))
+    }
+
+    fn value(&mut self, key: &str, value: &Value) -> Expr {
         let Reader {
             file,
             writer,
             unset,
         } = self;
-        Value::read(text).expr(
+        value.expr(
             &mut |t, place| writer.write(key, t, place),
             &mut |name, has_default| {
                 if !has_default || file.dotenv.contains_key(name) {
@@ -115,51 +147,58 @@ impl Reader<'_, '_> {
         )
     }
 
+    /// A line of arguments, in words.
+    fn line(&mut self, line: &str, key: &str) -> Vec<Expr> {
+        let line = Value::read(line).spelled_out(&self.file.dotenv);
+        let read = self.value(key, &line.value);
+        let Some(words) = read.words() else {
+            let shell = ["/bin/sh", "-c"].map(Expr::from);
+            return shell.into_iter().chain([read]).collect();
+        };
+        for name in line.written {
+            self.writer.remarks.push(format!(
+                "{key}: {name} is several arguments, which one variable cannot be here: its default is written out"
+            ));
+        }
+        // What a flag is given (`--requirepass $PASSWORD`) is one argument.
+        let mut flag = false;
+        for (word, alone) in &words {
+            let text = word.hcl();
+            let is = |n: &&String| text.starts_with(&format!("env({}", quote(n)));
+            if let Some(name) = line.unsure.iter().find(is).filter(|_| *alone && !flag) {
+                self.writer.remarks.push(format!(
+                    "{key}: {name} is one argument here: if it holds several, write them out"
+                ));
+            }
+            flag = word
+                .literal()
+                .is_some_and(|w| w.starts_with('-') && !w.contains('='));
+        }
+        words.into_iter().map(|(w, _)| w).collect()
+    }
+
     /// `command` or `entrypoint`: a list as it is, a line split as a shell splits it.
     fn argv(&mut self, node: &Node, key: &str) -> Vec<Expr> {
         let Some(found) = node.get(key) else {
             return Vec::new();
         };
         if let Some(line) = found.text() {
-            let line = self.expr(key, line);
-            return line.words().unwrap_or_else(|| {
-                let shell = ["/bin/sh", "-c"].map(Expr::from);
-                shell.into_iter().chain([line]).collect()
-            });
+            return self.line(line, key);
         }
         let words = found.items().into_iter().filter_map(Node::text);
         words.map(|w| self.expr(key, w)).collect()
     }
 
     fn environment(&mut self, node: &Node) -> Vec<(String, Expr)> {
-        let Some(found) = node.get("environment") else {
-            return Vec::new();
-        };
+        let found = variables(node);
         let mut out: Vec<(String, Expr)> = Vec::new();
-        let list = matches!(found, Node::List(_));
-        let entries: Vec<(&str, Option<&str>)> = if list {
-            let split = |t| match str::split_once(t, '=') {
-                Some((k, v)) => (k, Some(v)),
-                None => (t, None),
-            };
-            let texts = found.items().into_iter().filter_map(Node::text);
-            texts.map(split).collect()
-        } else {
-            let entries = found.entries().into_iter();
-            entries.map(|(k, v)| (k, v.text())).collect()
-        };
-        for (key, value) in entries {
-            // A name with no value is the machine's own.
-            let value = match value {
-                Some(v) => self.expr(key, v),
-                None => self.expr(key, &format!("${{{key}}}")),
-            };
-            out.retain(|(k, _)| k != key);
-            if !key.is_empty() {
-                out.push((key.to_owned(), value));
-            }
+        for (key, value) in &found {
+            out.push(((*key).to_owned(), self.expr(key, value)));
         }
-        self.writer.ports(&mut out);
+        let read = |v: &str| Value::read(v).resolve(&self.file.dotenv);
+        let values: BTreeMap<&str, Option<String>> =
+            found.iter().map(|(k, v)| (*k, read(v))).collect();
+        self.writer.ports(&mut out, &values);
         out
     }
 }
@@ -172,55 +211,61 @@ fn command_password(command: &[Expr]) -> Option<&Expr> {
     command.get(at + 1).filter(|p| !p.is_empty())
 }
 
-/// The block's `url`, or why it has none.
-fn url(recipe: &Recipe, whole: bool, c: &Container) -> (Option<Expr>, Option<String>) {
-    let password = command_password(&c.command);
+/// Why a block has no url, as its login is not known here; `None` when it is.
+fn login_unknown(recipe: &Recipe, whole: bool, c: &Container) -> Option<&'static str> {
     let Some(login) = recipe.login else {
         // A shell line, which is not taken apart here.
         let asks = |w: &Expr| w.mentions("--requirepass");
-        if password.is_none() && c.command.iter().chain(&c.entrypoint).any(asks) {
-            let why = format!(
-                "it has no url, as its password is set in a shell line; write it: url = \"{}://:PASSWORD@$HOST:$PORT\"",
-                recipe.scheme
-            );
-            return (None, Some(why));
-        }
-        return (recipe.url(&c.env, password), None);
+        let hidden = command_password(&c.command).is_none()
+            && c.command.iter().chain(&c.entrypoint).any(asks);
+        return hidden.then_some("its password is set in a shell line");
     };
-    let write = format!(
-        "write it: url = \"{}://USER:PASSWORD@$HOST:$PORT/NAME\"",
-        recipe.scheme
-    );
     if !whole {
-        return (
-            None,
-            Some(format!(
-                "it has no url, as doze does not know how this image signs a client in; {write}"
-            )),
-        );
+        return Some("doze does not know how this image signs a client in");
     }
     let has = |names: &[&str]| c.env.iter().any(|(k, _)| names.contains(&k.as_str()));
+    let all = [
+        login.user,
+        login.password,
+        login.database,
+        login.admin_password,
+    ];
     let elsewhere = c.env.iter().any(|(k, _)| {
         let k = k.strip_suffix("_FILE").unwrap_or_default();
-        [
-            login.user,
-            login.password,
-            login.database,
-            login.admin_password,
-        ]
-        .iter()
-        .any(|names| names.contains(&k))
+        all.iter().any(|names| names.contains(&k))
     });
-    let known = has(login.password) || has(login.admin_password);
-    if elsewhere || c.env_file.is_some() && !known {
-        return (
-            None,
-            Some(format!(
-                "it has no url, as its login is in a file, which doze does not copy here; {write}"
-            )),
-        );
+    // What is not in `environment` may be in the file.
+    let named = [login.user, login.password, login.database];
+    let partly = named.iter().any(|names| !names.is_empty() && !has(names));
+    if elsewhere || c.env_file.is_some() && partly {
+        return Some("its login, or a part of it, is in a file, which doze does not copy here");
     }
-    (recipe.url(&c.env, password), None)
+    if has(login.made_up) && !has(login.user) {
+        return Some("the image makes its administrator's password up when it first starts");
+    }
+    None
+}
+
+/// The block's `url`, or why it has none.
+fn url(recipe: &Recipe, whole: bool, c: &Container) -> (Option<Expr>, Option<String>) {
+    let found = recipe.url(&c.env, command_password(&c.command));
+    let why = login_unknown(recipe, whole, c).or_else(|| {
+        let refers = found.as_ref().is_some_and(Expr::refers);
+        refers.then_some("its login reads another block, which a url cannot")
+    });
+    let Some(why) = why else {
+        return (found, None);
+    };
+    let form = if recipe.login.is_some() {
+        "USER:PASSWORD@$HOST:$PORT/NAME"
+    } else {
+        ":PASSWORD@$HOST:$PORT"
+    };
+    let why = format!(
+        "it has no url, as {why}; write it: url = \"{}://{form}\"",
+        recipe.scheme
+    );
+    (None, Some(why))
 }
 
 /// The words of the service nothing here reads.
@@ -305,7 +350,7 @@ fn data_folder(env: &[(String, Expr)]) -> Option<String> {
 fn head(file: &File<'_>, p: &Planned<'_>) -> Container {
     let known = p.recipe.map(|(r, _)| r);
     let mut c = Container::bare(&p.label, "");
-    let base = crate::files::image_base(&p.image);
+    let base = Image::read(&p.image).name;
     c.why = match known {
         Some(_) => format!("{} has a {base} service", file.name),
         None => format!("{} has a {} service ({})", file.name, p.name, p.image),
@@ -330,12 +375,26 @@ fn head(file: &File<'_>, p: &Planned<'_>) -> Container {
     c
 }
 
-/// The block for the service `p`.
+/// The variables of `recipe` its data is found by, where the file does not set them.
+fn keep(c: &mut Container, recipe: &Recipe) {
+    for (name, value) in recipe.keeps {
+        if c.env.iter().any(|(k, _)| k == name) {
+            continue;
+        }
+        c.env.push(((*name).to_owned(), Expr::from(*value)));
+        c.remarks.push(format!(
+            "{name} is added: the image keeps its data under that name, which is otherwise a new one each time the container is made"
+        ));
+    }
+}
+
+/// The block for the service `p`. `empty` gathers the volumes the file names that start empty here.
 pub(super) fn container(
     file: &File<'_>,
     p: &Planned<'_>,
     after: After,
     links: &mut Links,
+    empty: &mut BTreeSet<String>,
 ) -> Container {
     let known = p.recipe.map(|(r, _)| r);
     let whole = p.recipe.filter(|(_, whole)| *whole).map(|(r, _)| r);
@@ -350,23 +409,35 @@ pub(super) fn container(
     c.entrypoint = r.argv(p.node, "entrypoint");
     c.command = r.argv(p.node, "command");
     simple(&mut c, p.node, &mut r);
-    let usual = whole
-        .filter(|r| r.port == c.port)
-        .map(|r| (r, r.ready_for(&c.env)));
+    if let Some(recipe) = whole {
+        keep(&mut c, recipe);
+    }
+    let usual = whole.map(|r| {
+        // A command that asks at the usual port finds nothing at another.
+        let probe = if p.port.moved && r.ready.starts_with("exec(") {
+            "tcp()".into()
+        } else {
+            r.ready_for(&c.env)
+        };
+        (r, probe)
+    });
+    let written = variables(p.node);
+    let env: Vec<(&str, Value)> = written.iter().map(|(k, v)| (*k, Value::read(v))).collect();
     let unset = &mut r.unset;
-    let ready = ready::of(p.node, usual, c.port > 0, &mut |name, has_default| {
+    let ready = ready::of(p.node, usual, c.port > 0, &env, &mut |name, has_default| {
         if !has_default || file.dotenv.contains_key(name) {
             unset.insert(name.to_owned());
         }
     });
     (c.ready, c.ready_timeout) = (ready.probe, ready.timeout);
-    let storage = volumes::of(
+    let mut storage = volumes::of(
         p.node,
         whole,
         &p.image,
         data_folder(&c.env).as_deref(),
         file,
     );
+    empty.append(&mut storage.named);
     (c.volumes, c.mounts) = (storage.volumes, storage.mounts);
     c.after = after.references;
     c.remarks.extend(p.port.remarks.iter().cloned());
@@ -376,7 +447,7 @@ pub(super) fn container(
     if let Some(recipe) = known.filter(|_| c.port > 0 && !c.udp) {
         let (url, why) = url(recipe, whole.is_some(), &c);
         c.url = url;
-        c.remarks.extend(why.filter(|_| c.url.is_none()));
+        c.remarks.extend(why);
     }
     c.remarks.append(&mut r.writer.remarks);
     if !r.unset.is_empty() {
@@ -387,9 +458,5 @@ pub(super) fn container(
         ));
     }
     c.remarks.extend(not_carried(p, file));
-    for remark in &mut c.remarks {
-        // One line each: a comment ends with its line.
-        *remark = remark.replace(char::is_control, " ");
-    }
     c
 }

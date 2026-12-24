@@ -282,9 +282,9 @@ fn free_port(want: u16, taken: &BTreeMap<u16, String>) -> (u16, String) {
     let Some(by) = taken.get(&want).filter(|_| want > 0) else {
         return (want, String::new());
     };
-    match (want..=u16::MAX).find(|p| !taken.contains_key(p)) {
-        Some(port) => (port, format!("port {port}, as \"{by}\" has {want}")),
-        None => (want, String::new()),
+    match doze_detect::free_port(want, |p| taken.contains_key(&p)) {
+        port if port == want => (want, String::new()),
+        port => (port, format!("port {port}, as \"{by}\" has {want}")),
     }
 }
 
@@ -408,15 +408,9 @@ pub(crate) fn declared(ed: &Edit, name: &str) -> bool {
         })
 }
 
-/// `base`, or `base2`, `base3`… when taken.
+/// `base`, or the next name no block of the file has.
 fn free_name(ed: &Edit, base: &str) -> String {
-    if !declared(ed, base) {
-        return base.to_owned();
-    }
-    (2u32..)
-        .map(|i| format!("{base}{i}"))
-        .find(|n| !declared(ed, n))
-        .unwrap_or_else(|| base.to_owned())
+    doze_detect::free_name(base, |n| declared(ed, n))
 }
 
 /// What would be written has to be a config doze reads, or nothing is.

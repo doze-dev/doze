@@ -17,7 +17,9 @@ mod container;
 mod dotenv;
 mod expr;
 mod files;
+mod free;
 mod go;
+mod image;
 mod node;
 mod packages;
 pub mod recipes;
@@ -28,7 +30,9 @@ pub use compose::compose_blocks;
 pub use container::Container;
 pub use dotenv::dotenv;
 pub use files::{make_targets, slug};
+pub use free::{free_name, free_port};
 pub use go::requires;
+pub use image::Image;
 pub use packages::{requirements, toml_dependencies};
 pub use render::{download_block, installed_block, quote, render_module, scaffold, wiring};
 
@@ -270,8 +274,10 @@ impl<'a> Scan<'a> {
         }
         let has = |p: &&str| containers.iter().any(|c| c.enabled && c.speaks == *p);
         let speaks = |p: &&str| self.needs.contains_key(*p);
-        let found = DATABASES.iter().find(|p| has(p));
-        let found = found.or_else(|| DATABASES.iter().find(|p| speaks(p)));
+        let first = |wanted: &dyn Fn(&&str) -> bool| DATABASES.iter().find(|p| wanted(p));
+        let found = first(&|p| has(p) && speaks(p))
+            .or_else(|| first(&speaks))
+            .or_else(|| first(&has));
         Some(found.copied().unwrap_or("postgres"))
     }
 }
@@ -332,8 +338,23 @@ fn containers(s: &mut Scan<'_>, dir: &Path, found: &mut Found) {
             ));
         }
         c.why = why;
+        if let Some(near) = found.containers.iter().find(|c| resembles(c, r)) {
+            c.remarks.push(format!(
+                "container.{} may be one already, in an image doze does not know: this one is new and empty; to use that one, point the apps at it and take this out",
+                near.name
+            ));
+        }
         found.containers.push(c);
     }
+}
+
+/// Whether `c`, whose image no recipe knows, looks like what `r` sets up: by its port, or by its image's name when
+/// its port says nothing else.
+fn resembles(c: &Container, r: &Recipe) -> bool {
+    let image = c.image.hcl();
+    let image = Image::read(&image).name.to_lowercase();
+    let named = [r.name, r.speaks].iter().any(|n| image.contains(n));
+    c.enabled && c.speaks.is_empty() && (c.port == r.port || named && c.port == 0)
 }
 
 /// Says which database the apps that read `DATABASE_URL` need, now that all there is has been found.

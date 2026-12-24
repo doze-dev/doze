@@ -10,12 +10,17 @@ container "mail" {
 }
 
 # compose.yaml has a rabbitmq service
+# RABBITMQ_NODENAME is added: the image keeps its data under that name, which is otherwise a new one each time the container is made
 # port 15672 is not reached from outside: a container has one port here, and it is 5672
 container "mq" {
   image = "rabbitmq:3-management"
   port  = 5672
   ready = tcp()
   url   = "amqp://$HOST:$PORT"
+
+  env = {
+    RABBITMQ_NODENAME = "rabbit@localhost"
+  }
 
   volume "mq" {
     path = "/var/lib/rabbitmq"
@@ -97,3 +102,5 @@ container "es" {
     path = "/usr/share/opensearch/data"
   }
 }
+
+# the volumes of compose.yaml start empty here (mq, s3): doze keeps volumes of its own, and Compose's are not touched or copied

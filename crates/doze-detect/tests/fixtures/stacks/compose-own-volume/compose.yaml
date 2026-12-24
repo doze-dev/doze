@@ -1,0 +1,5 @@
+# Mounted above the volume the image has of its own, which hides it.
+services:
+  docs: { image: "mongo:8", volumes: ["mongo:/data"] }
+  db: { image: "postgres:16", environment: { POSTGRES_PASSWORD: pw }, volumes: ["./pg:/var/lib/postgresql"] }
+  search: { image: "getmeili/meilisearch:v1.10", volumes: ["meili:/meili_data"] }

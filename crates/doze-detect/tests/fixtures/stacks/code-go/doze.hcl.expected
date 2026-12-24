@@ -34,7 +34,7 @@ container "cache" {
 container "sql" {
   image = "mariadb:11.8"
   port  = 3306
-  ready = exec("healthcheck.sh --connect")
+  ready = tcp()
   url   = "mysql://app:app@$HOST:$PORT/app"
 
   env = {

@@ -6,7 +6,7 @@
 //! Recipes that `speak` the same protocol answer for one another: code that needs Redis is answered by the Valkey, the
 //! Redis or the KVRocks a Compose file runs, and by the first recipe here that speaks it when there is none.
 
-use crate::files::image_base;
+use crate::image::Image;
 
 /// What an app's variable is given of a container.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -32,6 +32,8 @@ pub enum Data {
     None,
     /// The image writes there whatever it is told.
     At(&'static str),
+    /// The same, and the image declares a volume there: one mounted above it is hidden by the image's own.
+    Volume(&'static str),
     /// Only with the recipe's own command or variables; the image alone keeps nothing.
     Asked(&'static str),
     /// Postgres: one folder up to 17, another from 18.
@@ -48,6 +50,8 @@ pub struct Login {
     pub admin: &'static str,
     /// The administrator's password, when it is not `password`.
     pub admin_password: &'static [&'static str],
+    /// Set when the image makes the administrator's password up.
+    pub made_up: &'static [&'static str],
     /// The database is named after the user when nothing names it.
     pub database_is_user: bool,
     /// What the URL ends with.
@@ -84,7 +88,11 @@ pub struct Recipe {
     pub vars: &'static [(&'static str, Attr)],
     /// The port inside the container.
     pub port: u16,
+    /// The flags, settings and variables that give the program another port.
+    pub port_words: &'static [&'static str],
     pub data: Data,
+    /// Variables without which its data is lost from view when its container is made anew.
+    pub keeps: &'static [(&'static str, &'static str)],
     /// A new block's variables and command.
     pub env: &'static [(&'static str, &'static str)],
     pub command: &'static [&'static str],
@@ -116,7 +124,9 @@ const NONE: Recipe = Recipe {
     cargo: &[],
     vars: &[],
     port: 0,
+    port_words: &["--port"],
     data: Data::None,
+    keeps: &[],
     env: &[],
     command: &[],
     ready: "tcp()",
@@ -134,6 +144,7 @@ const LOGIN: Login = Login {
     database: &[],
     admin: "",
     admin_password: &[],
+    made_up: &[],
     database_is_user: false,
     query: "",
     query_with_login: false,
@@ -170,6 +181,7 @@ const POSTGRES: Recipe = Recipe {
         ("PGHOST", Attr::Host),
     ],
     port: 5432,
+    port_words: &["-p", "--port", "port", "PGPORT"],
     data: Data::Postgres,
     env: &[
         ("POSTGRES_USER", "app"),
@@ -231,6 +243,7 @@ const REDIS: Recipe = Recipe {
     pypi: &[],
     cargo: &[],
     vars: &[],
+    data: Data::Volume("/data"),
     ready: "exec(\"redis-cli ping | grep -qE 'PONG|NOAUTH'\")",
     ..VALKEY
 };
@@ -242,7 +255,7 @@ const KVROCKS: Recipe = Recipe {
     image: "apache/kvrocks:2.17.0",
     images: &["apache/kvrocks"],
     port: 6666,
-    data: Data::At("/var/lib/kvrocks"),
+    data: Data::Volume("/var/lib/kvrocks"),
     ready: "exec(\"redis-cli -p 6666 ping | grep -qE 'PONG|NOAUTH'\")",
     ..REDIS
 };
@@ -261,14 +274,16 @@ const MARIADB: Recipe = Recipe {
     cargo: &["mysql", "mysql-async"],
     vars: &[("MYSQL_URL", Attr::Url), ("MARIADB_URL", Attr::Url)],
     port: 3306,
-    data: Data::At("/var/lib/mysql"),
+    port_words: &["-P", "--port", "MYSQL_TCP_PORT"],
+    data: Data::Volume("/var/lib/mysql"),
     env: &[
         ("MARIADB_USER", "app"),
         ("MARIADB_PASSWORD", "app"),
         ("MARIADB_DATABASE", "app"),
         ("MARIADB_ROOT_PASSWORD", "app"),
     ],
-    ready: "exec(\"healthcheck.sh --connect\")",
+    // Its port, which only the finished server opens: older images have no `healthcheck.sh`, newer no `mysqladmin`.
+    ready: "tcp()",
     scheme: "mysql",
     login: Some(Login {
         user: &["MARIADB_USER", "MYSQL_USER"],
@@ -276,6 +291,7 @@ const MARIADB: Recipe = Recipe {
         database: &["MARIADB_DATABASE", "MYSQL_DATABASE"],
         admin: "root",
         admin_password: &["MARIADB_ROOT_PASSWORD", "MYSQL_ROOT_PASSWORD"],
+        made_up: &["MARIADB_RANDOM_ROOT_PASSWORD", "MYSQL_RANDOM_ROOT_PASSWORD"],
         ..LOGIN
     }),
     ..NONE
@@ -322,7 +338,7 @@ const MONGO: Recipe = Recipe {
         ("MONGO_URI", Attr::Url),
     ],
     port: 27017,
-    data: Data::At("/data/db"),
+    data: Data::Volume("/data/db"),
     scheme: "mongodb",
     login: Some(Login {
         user: &["MONGO_INITDB_ROOT_USERNAME"],
@@ -351,6 +367,7 @@ const TEMPORAL: Recipe = Recipe {
     cargo: &["temporalio-sdk", "temporalio-client"],
     vars: &[("TEMPORAL_ADDRESS", Attr::Address)],
     port: 7233,
+    port_words: &["-p", "--port"],
     data: Data::Asked("/home/temporal"),
     command: &[
         "server",
@@ -374,8 +391,10 @@ const RABBITMQ: Recipe = Recipe {
     image: "rabbitmq:4",
     images: &["rabbitmq"],
     port: 5672,
-    data: Data::At("/var/lib/rabbitmq"),
+    port_words: &["RABBITMQ_NODE_PORT"],
+    data: Data::Volume("/var/lib/rabbitmq"),
     // Its data is kept under the node's name, which is otherwise the container's own.
+    keeps: &[("RABBITMQ_NODENAME", "rabbit@localhost")],
     env: &[
         ("RABBITMQ_NODENAME", "rabbit@localhost"),
         ("RABBITMQ_DEFAULT_USER", "app"),
@@ -400,7 +419,8 @@ const CLICKHOUSE: Recipe = Recipe {
     image: "clickhouse/clickhouse-server:26.8",
     images: &["clickhouse/clickhouse-server"],
     port: 8123,
-    data: Data::At("/var/lib/clickhouse"),
+    port_words: &["--http_port"],
+    data: Data::Volume("/var/lib/clickhouse"),
     // Without a password its default user is refused from outside the container.
     env: &[
         ("CLICKHOUSE_USER", "app"),
@@ -427,6 +447,7 @@ const MAILPIT: Recipe = Recipe {
     image: "axllent/mailpit:v1.35",
     images: &["axllent/mailpit"],
     port: 1025,
+    port_words: &["-s", "--smtp", "MP_SMTP_BIND_ADDR"],
     data: Data::Asked("/data"),
     env: &[("MP_DATABASE", "/data/mailpit.db")],
     scheme: "smtp",
@@ -444,6 +465,7 @@ const MEILISEARCH: Recipe = Recipe {
     image: "getmeili/meilisearch:v1.60",
     images: &["getmeili/meilisearch"],
     port: 7700,
+    port_words: &["--http-addr", "MEILI_HTTP_ADDR"],
     data: Data::At("/meili_data"),
     ready: "http(\"/health\")",
     binary: "meilisearch",
@@ -459,6 +481,7 @@ const MEMCACHED: Recipe = Recipe {
     image: "memcached:1.6",
     images: &["memcached"],
     port: 11211,
+    port_words: &["-p", "--port"],
     scheme: "memcached",
     binary: "memcached",
     run: "memcached -l $HOST -p $PORT",
@@ -472,6 +495,7 @@ const MINIO: Recipe = Recipe {
     speaks: "minio",
     images: &["minio/minio", "quay.io/minio/minio"],
     port: 9000,
+    port_words: &["--address"],
     // Where it keeps its data is the folder its command names.
     data: Data::None,
     note: "minio/minio is no longer published: name an image you can pull if this machine does not have it",
@@ -488,6 +512,7 @@ const NATS: Recipe = Recipe {
     image: "nats:2",
     images: &["nats"],
     port: 4222,
+    port_words: &["-p", "--port"],
     data: Data::Asked("/data"),
     command: &["-js", "-sd", "/data"],
     vars: &[("NATS_URL", Attr::Url)],
@@ -505,6 +530,7 @@ const OPENSEARCH: Recipe = Recipe {
     image: "opensearchproject/opensearch:3",
     images: &["opensearchproject/opensearch"],
     port: 9200,
+    port_words: &["http.port"],
     data: Data::At("/usr/share/opensearch/data"),
     env: &[
         ("discovery.type", "single-node"),
@@ -544,19 +570,9 @@ pub fn speaking(protocol: &str) -> Option<&'static Recipe> {
     RECIPES.iter().find(|r| r.speaks == protocol)
 }
 
-/// An image's repository as the table writes it: without its tag, its digest and Docker Hub's own name.
-fn repository(image: &str) -> &str {
-    let image = image.split('@').next().unwrap_or(image);
-    let mut name = image_base(image);
-    for hub in ["docker.io/", "index.docker.io/", "library/"] {
-        name = name.strip_prefix(hub).unwrap_or(name);
-    }
-    name
-}
-
 /// The recipe for `image`, and whether all of it holds (false for an image that is only [`Recipe::kin`]).
 pub fn for_image(image: &str) -> Option<(&'static Recipe, bool)> {
-    let name = repository(image);
+    let name = Image::read(image).repository();
     let whole = RECIPES.iter().find(|r| r.images.contains(&name));
     let kin = || RECIPES.iter().find(|r| r.kin.contains(&name));
     whole
@@ -569,33 +585,64 @@ pub fn names() -> Vec<String> {
     RECIPES.iter().map(|r| r.name.to_owned()).collect()
 }
 
-/// The major version of Postgres in an image's tag: after a `pg` (`latest-pg17`, `1.0.0-pg18`), else its first number
-/// (`18-3.6`, `17.2-alpine`). `None` when the tag says none (`latest`), which is the newest.
-fn postgres_major(image: &str) -> Option<u32> {
-    let image = image.split('@').next().unwrap_or(image);
-    let tag = image
-        .get(image_base(image).len()..)?
-        .trim_start_matches(':');
-    let from = tag
-        .rfind("pg")
-        .map_or(tag, |at| tag.get(at + 2..).unwrap_or(tag));
+/// What an image's tag says of its Postgres.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Major {
+    Is(u32),
+    /// The tag follows the newest one (`latest`, `alpine`, or none).
+    Newest,
+    /// A digest alone, or a tag that names no version.
+    Unknown,
+}
+
+/// The major version of Postgres: after a `pg` in the tag (`latest-pg17`, `1.0.0-pg18`), else its first number
+/// (`18-3.6`, `17.2-alpine`).
+fn postgres_major(image: &str) -> Major {
+    let Image { tag, digest, .. } = Image::read(image);
+    let from = tag.rfind("pg").and_then(|at| tag.get(at + 2..));
+    let from = from.unwrap_or(tag);
     let digits = from
         .find(|c: char| !c.is_ascii_digit())
         .map_or(from, |end| from.get(..end).unwrap_or(from));
-    digits.parse().ok()
+    let newest = ["latest", "alpine", "trixie", "bookworm"];
+    match digits.parse() {
+        Ok(major) => Major::Is(major),
+        Err(_) if tag.is_empty() && digest.is_empty() => Major::Newest,
+        Err(_) if newest.contains(&tag.split('-').next().unwrap_or(tag)) => Major::Newest,
+        Err(_) => Major::Unknown,
+    }
 }
 
+/// Where an image keeps its data, as far as its name says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Kept {
+    Nowhere,
+    /// `own`: the image declares a volume there, which hides one mounted above it.
+    At {
+        path: &'static str,
+        own: bool,
+    },
+    /// It depends on a version the name does not say.
+    Unknown,
+}
+
+pub(crate) const POSTGRES_17: &str = "/var/lib/postgresql/data";
+const POSTGRES_18: &str = "/var/lib/postgresql";
+
 impl Recipe {
-    /// Where `image` keeps its data; `None` when it keeps none by itself and `asked` is false.
-    pub(crate) fn data_path(&self, image: &str, asked: bool) -> Option<&'static str> {
+    /// Where `image` keeps its data. `asked` says it is run as the recipe runs it.
+    pub(crate) fn kept(&self, image: &str, asked: bool) -> Kept {
+        let at = |path, own| Kept::At { path, own };
         match self.data {
-            Data::None => None,
-            Data::At(p) => Some(p),
-            Data::Asked(p) => asked.then_some(p),
-            Data::Postgres if postgres_major(image).is_some_and(|m| m < 18) => {
-                Some("/var/lib/postgresql/data")
-            }
-            Data::Postgres => Some("/var/lib/postgresql"),
+            Data::At(p) => at(p, false),
+            Data::Volume(p) => at(p, true),
+            Data::Asked(p) if asked => at(p, false),
+            Data::None | Data::Asked(_) => Kept::Nowhere,
+            Data::Postgres => match postgres_major(image) {
+                Major::Is(m) if m < 18 => at(POSTGRES_17, true),
+                Major::Is(_) | Major::Newest => at(POSTGRES_18, true),
+                Major::Unknown => Kept::Unknown,
+            },
         }
     }
 
@@ -604,7 +651,7 @@ impl Recipe {
         if version.is_empty() || self.image.is_empty() {
             self.image.to_owned()
         } else {
-            format!("{}:{version}", image_base(self.image))
+            format!("{}:{version}", Image::read(self.image).name)
         }
     }
 }
@@ -621,6 +668,8 @@ mod tests {
             ("postgres", "postgres"),
             ("postgres:16-alpine", "postgres"),
             ("docker.io/library/postgres:17", "postgres"),
+            ("public.ecr.aws/docker/library/postgres:16", "postgres"),
+            ("mirror.gcr.io/library/redis:7", "redis"),
             ("pgvector/pgvector:pg17", "postgres"),
             ("redis@sha256:abc", "redis"),
             ("docker.io/valkey/valkey:9", "valkey"),
@@ -641,8 +690,8 @@ mod tests {
 
     #[test]
     fn postgres_data_moved_in_18() {
-        let old = "/var/lib/postgresql/data";
-        let new = "/var/lib/postgresql";
+        let at = |path| Kept::At { path, own: true };
+        let (old, new) = (at(POSTGRES_17), at(POSTGRES_18));
         for (image, want) in [
             ("postgres:18", new),
             ("postgres:18.1-alpine", new),
@@ -655,8 +704,12 @@ mod tests {
             ("pgvector/pgvector:0.8.0-pg18", new),
             ("timescale/timescaledb:latest-pg16", old),
             ("timescale/timescaledb:2.32.3-pg18", new),
+            ("postgres:alpine", new),
+            ("postgres:16@sha256:12ab", old),
+            ("postgres@sha256:12ab", Kept::Unknown),
+            ("postgres:nightly", Kept::Unknown),
         ] {
-            assert_eq!(POSTGRES.data_path(image, false), Some(want), "{image}");
+            assert_eq!(POSTGRES.kept(image, false), want, "{image}");
         }
     }
 
