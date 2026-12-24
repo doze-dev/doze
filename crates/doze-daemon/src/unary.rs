@@ -32,7 +32,8 @@ pub(crate) async fn answer(d: &Daemon, req: &doze_control::Request) -> Response 
         Op::Off | Op::On => off(d, &req.db, op == Op::Off).await,
         Op::Apply => d.engine().sync(target(&req.db)).await.map(|_| ()),
         Op::Destroy => d.engine().destroy(target(&req.db)).await,
-        Op::Reset => return crate::admin::reset(d, &req.db).await,
+        Op::Reset => return crate::admin::reset(d, &req.db, req.agreed.clone()).await,
+        Op::ResetPlan => return crate::reset_plan::answer(d, &req.db).await,
         Op::Resources => return crate::admin::resources(d, &req.db).await,
         Op::Admin => return crate::admin::admin(d, req).await,
         Op::Plan => return plan(d, &req.db).await,
@@ -241,6 +242,17 @@ pub(crate) async fn off(d: &Daemon, name: &str, off: bool) -> Result<(), Error> 
     }
     let doing = if off { "turned off" } else { "turned on" };
     let _held = d.claim(name, doing).map_err(Error::Failed)?;
+    let half = crate::admin::half_reset(d, name);
+    // Of one that a reset left half done: what the person says now is what it goes back to.
+    {
+        let mut before = crate::lock(&d.inner.before_reset);
+        if half.is_some() || before.contains_key(name) {
+            before.insert(name.to_owned(), off);
+        }
+    }
+    if let Some(why) = half.filter(|_| !off) {
+        return Err(Error::Failed(format!("{name} is not turned on: {why}")));
+    }
     d.engine().set_off(name, off).await?;
     if off {
         return checked(d, name, Asked::Off).await;

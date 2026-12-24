@@ -10,13 +10,14 @@ use crate::stack::{Kind, PlanCtx, Planned, Service};
 use std::future::Future;
 use std::time::Instant;
 
-/// Start `boot` of a planned `svc` that its planner says cannot begin ([`crate::Planner::blocked`]): failed with the
-/// reason, not counted toward its brakes. `None`: it may start.
+/// Start `boot` of `svc`, of any kind, that the engine's host bars ([`crate::bar`]) or its planner says cannot begin
+/// ([`crate::Planner::blocked`]): failed with the reason, not counted toward its brakes. `None`: it may start.
 pub(super) fn blocked(e: &Engine, svc: &Service, boot: u64) -> Option<Error> {
-    let Kind::Planned(p) = &svc.kind else {
-        return None;
+    let planner = || match &svc.kind {
+        Kind::Planned(p) => p.blocked(),
+        _ => None,
     };
-    let why = svc.shown.text(p.blocked()?);
+    let why = svc.shown.text(e.barred(&svc.name).or_else(planner)?);
     tracing::info!("\"{}\" cannot start: {why}", svc.name);
     let fx = e.update(|c| c.m.boot_blocked(&svc.name, boot, &why, Now::current()));
     e.run(fx);

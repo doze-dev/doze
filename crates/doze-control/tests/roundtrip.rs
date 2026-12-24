@@ -184,9 +184,9 @@ fn requests_are_written_as_go_writes_them() {
 #[test]
 fn the_names_match_go() {
     // server.go dispatches 23 op names (with the aliases down/sleep, boot/wake, keepawake/pin); types.go has five
-    // topics; daemon.go ten verbs. The Rust daemon adds `plan`, `migrate`, `lint`, `outputs`, `reread`, and the console
-    // blocks' `value` and `children`.
-    assert_eq!(Op::ALL.len(), 30);
+    // topics; daemon.go ten verbs. The Rust daemon adds `plan`, `migrate`, `resetplan`, `lint`, `outputs`, `reread`,
+    // and the console blocks' `value` and `children`.
+    assert_eq!(Op::ALL.len(), 31);
     assert_eq!(Topic::ALL.len(), 5);
     assert_eq!(Verb::ALL.len(), 10);
     for op in Op::ALL {
@@ -221,7 +221,21 @@ fn the_block_requests_are_written_with_only_what_they_set() {
         line(Request::admin_form("events", "create", "", values)),
         "{\"op\":\"admin\",\"db\":\"events\",\"action\":\"create\",\"values\":{\"partitions\":\"6\"},\"form\":true}\n"
     );
+    assert_eq!(
+        line(Request::reset("db", Some(vec!["shop-db".into()]))),
+        "{\"op\":\"reset\",\"db\":\"db\",\"agreed\":[\"shop-db\"]}\n"
+    );
+    // Agreeing to nothing is a list; a client from before the list sends none.
+    assert_eq!(
+        line(Request::reset("db", Some(Vec::new()))),
+        "{\"op\":\"reset\",\"db\":\"db\",\"agreed\":[]}\n"
+    );
+    assert_eq!(
+        line(Request::reset("db", None)),
+        "{\"op\":\"reset\",\"db\":\"db\"}\n"
+    );
     for r in [
+        Request::reset("db", Some(Vec::new())),
         Request::value("db", "keys", row, 0, false),
         Request::children("db", "tree", "", "", ""),
     ] {
@@ -329,4 +343,14 @@ fn an_older_client_reads_around_the_block_fields() {
     };
     assert_eq!(across::<InstanceView>(&inst), inst);
     assert_eq!(READINGS_EVERY_SECS * READINGS_KEPT as u64, 15 * 60);
+}
+
+/// A reset's view is additive: an answer without it reads and writes as Go's, and one with it comes back whole.
+#[test]
+fn a_reset_view_reads_back_and_is_left_out_when_there_is_none() {
+    let none = serde_json::to_string(&doze_control::Response::default()).unwrap();
+    assert!(!none.contains("\"reset\""), "{none}");
+    let text = r#"{"deletes":[{"what":"volume","name":"shop-db-data","bytes":7}],"leaves":[{"what":"folder","name":"/seed","why":"a folder of this machine"}],"again":["migrate"],"empty":true}"#;
+    let v: doze_control::ResetView = serde_json::from_str(text).unwrap();
+    assert_eq!(serde_json::to_string(&v).unwrap(), text);
 }

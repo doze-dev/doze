@@ -2,7 +2,7 @@
 //! [`ensure`], which makes a container ready to start (image, volumes, the container) without starting it.
 
 use super::first_start::{FirstStart, VOLUME_LABEL, new_id};
-use super::request::{SPEC_LABEL, STACK_LABEL, Want};
+use super::request::{BLOCK_LABEL, SPEC_LABEL, STACK_LABEL, Want};
 use super::usage::Sampled;
 use doze_containers_client::{Client, ConnectError};
 use doze_containers_proto::control::{
@@ -11,8 +11,9 @@ use doze_containers_proto::control::{
 };
 use doze_containers_proto::{ErrorCode, Fault};
 use doze_runspec::HostPort;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 /// The name this daemon gives itself in the engine's hello (the engine's log and `who` say it).
 pub const CLIENT: &str = "doze stack";
@@ -38,7 +39,21 @@ pub fn socket(home: &Path) -> PathBuf {
 
 /// Connects, saying who asks.
 pub fn connect(socket: &Path) -> Result<Client, String> {
-    Client::connect_as(socket, CLIENT, env!("CARGO_PKG_VERSION")).map_err(|e| match e {
+    connected(Client::connect_as(
+        socket,
+        CLIENT,
+        env!("CARGO_PKG_VERSION"),
+    ))
+}
+
+/// The same, but a call the engine says nothing to for `limit` fails.
+pub fn connect_within(socket: &Path, limit: std::time::Duration) -> Result<Client, String> {
+    let version = env!("CARGO_PKG_VERSION");
+    connected(Client::connect_within(socket, CLIENT, version, limit))
+}
+
+fn connected(made: Result<Client, ConnectError>) -> Result<Client, String> {
+    made.map_err(|e| match e {
         ConnectError::NoEngine { socket, why } => format!(
             "the containers engine does not answer at {} ({why}): start it with `doze containers engine start`",
             socket.display()
@@ -49,8 +64,13 @@ pub fn connect(socket: &Path) -> Result<Client, String> {
 
 /// The container `want` describes, ready to start: the one there if it was made from the same block, else made
 /// again (its volumes are kept). The image is pulled only when it is missing. `first` notes what a volume made here is
-/// first filled with.
-pub fn ensure(socket: &Path, want: &Want, first: &FirstStart) -> Result<Prepared, String> {
+/// first filled with, and `made` holds the volumes made here.
+pub fn ensure(
+    socket: &Path,
+    want: &Want,
+    first: &FirstStart,
+    made: &Mutex<BTreeSet<String>>,
+) -> Result<Prepared, String> {
     let mut c = connect(socket)?;
     if let Some(v) = inspect(&mut c, &want.container)? {
         if v.request.labels.get(SPEC_LABEL) == Some(&want.fingerprint()) {
@@ -73,7 +93,7 @@ pub fn ensure(socket: &Path, want: &Want, first: &FirstStart) -> Result<Prepared
     if !has_image(&mut c, &want.image)? {
         pull(&mut c, &want.image)?;
     }
-    first.begin(want, &volumes(&mut c, want)?)?;
+    first.begin(want, &volumes(&mut c, want, made)?)?;
     let private = match want.port {
         Some(_) => Some(free_port()?),
         None => None,
@@ -182,9 +202,10 @@ fn pull(c: &mut Client, image: &str) -> Result<(), String> {
     }
 }
 
-fn volume_list(c: &mut Client) -> Result<Vec<VolumeView>, String> {
+/// Every volume the engine has.
+pub(super) fn all_volumes(c: &mut Client) -> Result<Vec<VolumeView>, String> {
     match c.call(Op::VolumeList) {
-        Ok(Answer::Volumes(have)) => Ok(have),
+        Ok(Answer::Volumes(all)) => Ok(all),
         Ok(_) => Err("the engine answered volume.list with something else".into()),
         Err(f) => Err(said("listing volumes", &f)),
     }
@@ -213,18 +234,24 @@ pub fn usage(socket: &Path) -> Option<BTreeMap<String, Sampled>> {
 
 /// The id the volume `name` was made with; `None` when it has none, is not there or the engine does not answer.
 pub fn volume_id(socket: &Path, name: &str) -> Option<String> {
-    let all = volume_list(&mut connect(socket).ok()?).ok()?;
+    let all = all_volumes(&mut connect(socket).ok()?).ok()?;
     let volume = all.into_iter().find(|v| v.name == name)?;
     volume.labels.get(VOLUME_LABEL).cloned()
 }
 
-/// Its volumes, made when missing, labelled with the stack and an id. Those made now, with their ids.
-fn volumes(c: &mut Client, want: &Want) -> Result<BTreeMap<String, String>, String> {
-    let mut made = BTreeMap::new();
+/// Its volumes, made when missing, labelled with the stack and the block, which say that they are this block's to delete
+/// (`reset.rs`), and with an id. Those made now, with their ids. Each is in `made` from before the engine has it, so that
+/// one who looks meanwhile knows it to be new.
+fn volumes(
+    c: &mut Client,
+    want: &Want,
+    made: &Mutex<BTreeSet<String>>,
+) -> Result<BTreeMap<String, String>, String> {
+    let mut ids = BTreeMap::new();
     if want.volumes.is_empty() {
-        return Ok(made);
+        return Ok(ids);
     }
-    let have = volume_list(c)?;
+    let have = all_volumes(c)?;
     for name in &want.volumes {
         if have.iter().any(|v| &v.name == name) {
             continue;
@@ -232,20 +259,23 @@ fn volumes(c: &mut Client, want: &Want) -> Result<BTreeMap<String, String>, Stri
         let id = new_id()?;
         let labels = BTreeMap::from([
             (STACK_LABEL.to_owned(), want.stack.clone()),
+            (BLOCK_LABEL.to_owned(), want.block.clone()),
             (VOLUME_LABEL.to_owned(), id.clone()),
         ]);
-        match c.call(Op::VolumeCreate {
+        crate::lock(made).insert(name.clone());
+        let Err(f) = c.call(Op::VolumeCreate {
             name: name.clone(),
             labels,
-        }) {
-            Ok(_) => {
-                made.insert(name.clone(), id);
-            }
-            Err(f) if f.code == ErrorCode::Conflict => {}
-            Err(f) => return Err(said(&format!("creating volume {name}"), &f)),
+        }) else {
+            ids.insert(name.clone(), id);
+            continue;
+        };
+        crate::lock(made).remove(name);
+        if f.code != ErrorCode::Conflict {
+            return Err(said(&format!("creating volume {name}"), &f));
         }
     }
-    Ok(made)
+    Ok(ids)
 }
 
 /// A port on 127.0.0.1 nothing holds now, from the engine's own ports (`doze_engine::ports::free_port`): below the

@@ -20,7 +20,12 @@ pub fn socket(home: &Path) -> PathBuf {
 }
 
 /// Refused: the engine runs on macOS and Linux.
-pub fn ensure(_socket: &Path, want: &Want, _first: &FirstStart) -> Result<Prepared, String> {
+pub fn ensure(
+    _socket: &Path,
+    want: &Want,
+    _first: &FirstStart,
+    _made: &std::sync::Mutex<std::collections::BTreeSet<String>>,
+) -> Result<Prepared, String> {
     Err(format!(
         "container {}: containers run on macOS and Linux; on Windows set enabled = false on it",
         want.block

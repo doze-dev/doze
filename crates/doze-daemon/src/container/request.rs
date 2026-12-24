@@ -43,17 +43,21 @@ pub struct Want {
     pub ready_timeout: Option<Duration>,
     /// What its port carries (`protocol`): the port is published for each.
     pub protocol: Transport,
+    /// The volumes the stack's other blocks name, each with its block. Two blocks can spell one name (`a-b` with `c`, `a`
+    /// with `b-c`), and then it does not say whose it is (`reset.rs`).
+    pub(super) others: BTreeMap<String, String>,
+}
+
+/// The name of the container of `block` in the stack `stack`.
+pub fn name_of(stack: &str, block: &str) -> String {
+    format!("{stack}-{}", label(block))
 }
 
 impl Want {
     pub fn new(cfg: &Config, i: &Instance, c: &Container) -> Want {
         let stack = cfg.stack();
-        let container = format!("{stack}-{}", label(&i.name));
-        let volumes: Vec<String> = c
-            .volumes
-            .iter()
-            .map(|v| format!("{container}-{}", v.name))
-            .collect();
+        let container = name_of(&stack, &i.name);
+        let volumes = volume_names(&stack, i, c);
         let mut mounts: Vec<Mount> = c
             .volumes
             .iter()
@@ -86,6 +90,7 @@ impl Want {
             ..ContainerRequest::default()
         };
         Want {
+            others: others(cfg, &stack, i),
             stack,
             block: i.name.clone(),
             container,
@@ -162,6 +167,27 @@ impl Want {
         }
         r
     }
+}
+
+/// The engine's names of a block's volumes: `<stack>-<block>-<name>`.
+fn volume_names(stack: &str, i: &Instance, c: &Container) -> Vec<String> {
+    c.volumes
+        .iter()
+        .map(|v| format!("{stack}-{}-{}", label(&i.name), v.name))
+        .collect()
+}
+
+/// The volumes the stack's other container blocks name, each with its block.
+fn others(cfg: &Config, stack: &str, i: &Instance) -> BTreeMap<String, String> {
+    let others = cfg.instances.iter().filter(|o| o.name != i.name);
+    others
+        .filter_map(|o| Some((o, o.container()?)))
+        .flat_map(|(o, c)| {
+            volume_names(stack, o, c)
+                .into_iter()
+                .map(|v| (v, o.name.clone()))
+        })
+        .collect()
 }
 
 /// `env_file`'s variables, then the block's `env` over them, as `KEY=VALUE`.

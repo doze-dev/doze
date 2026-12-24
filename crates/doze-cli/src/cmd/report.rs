@@ -24,6 +24,9 @@ pub(crate) struct Outcome {
     /// Whether this run changed anything, for a verb that can know (pin).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) changed: Option<bool>,
+    /// What the verb did, in a sentence, where the state does not say it (what a container's reset deleted and left).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub(crate) detail: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub(crate) error: String,
 }
@@ -102,6 +105,13 @@ impl Report {
             ..Outcome::default()
         });
         self.say(out, &format!("{} {name} {line}", self.p().ok("✓")));
+    }
+
+    /// Says what the last one did, for `--json`.
+    pub(crate) fn detail(&mut self, said: &str) {
+        if let Some(last) = self.results.last_mut() {
+            said.clone_into(&mut last.detail);
+        }
     }
 
     /// Records a result without a line (what `sleep` with no name put to sleep).

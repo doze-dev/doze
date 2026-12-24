@@ -113,3 +113,32 @@ fn a_reset_stays_on_cancel_until_its_name_is_typed(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("enter");
     assert_eq!(heard.borrow().last().map(String::as_str), Some("Reset db"));
 }
+
+/// A container's reset lists every volume it deletes: the list wraps inside the dialog, for a name past its edge is one a
+/// person agrees to lose without having seen it.
+#[gpui::test]
+fn a_long_list_of_what_a_reset_deletes_wraps_inside_the_dialog(cx: &mut TestAppContext) {
+    let volume = |n: usize| doze_display::ResetItem {
+        what: "volume".into(),
+        name: format!("shop-db-volume-{n}"),
+        ..doze_display::ResetItem::default()
+    };
+    let plan = doze_display::Reset {
+        deletes: (0..12).map(volume).collect(),
+        again: vec!["migrate".into()],
+        restart: vec!["api".into()],
+        empty: true,
+        ..doze_display::Reset::default()
+    };
+    let (_, cx, _) = open(
+        cx,
+        doze_desk::act::reset_container_dialog("db", &plan, None),
+    );
+    cx.run_until_parked();
+    let one = cx.debug_bounds("fact-stops").unwrap();
+    for row in ["fact-deletes", "fact-then"] {
+        let long = cx.debug_bounds(row).unwrap();
+        assert!(long.size.width < gpui::px(520.), "{row}: {long:?}");
+        assert!(long.size.height > one.size.height, "{row}: {long:?}");
+    }
+}

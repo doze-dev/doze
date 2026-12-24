@@ -14,6 +14,9 @@
 //! | settled                                   | left                                                    |
 //! | from before doze kept these               | none, and nothing is said of it                         |
 //!
+//! A reset deletes the folder, and the record with it. One that is finished while the stack has another name
+//! (`crate::wipe::UnderOldName`) leaves the record: it speaks of the volumes under that name too.
+//!
 //! No value is kept, only its hash with the volume's id, in a file only its owner reads. A hash is no secret's
 //! equal, but a short password can be guessed from one: it is no more open than doze.hcl beside it.
 
@@ -22,6 +25,9 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+
+/// The record's file, in the block's state folder.
+pub(crate) const FILE: &str = "first-start.json";
 
 /// The label with a volume's id.
 pub const VOLUME_LABEL: &str = "dev.doze.volume";
@@ -44,7 +50,7 @@ pub struct FirstStart(PathBuf);
 impl FirstStart {
     /// The record in the block's state folder.
     pub fn of(cfg: &doze_config::Config, block: &str) -> FirstStart {
-        FirstStart(Path::new(&cfg.cluster_dir(block)).join("first-start.json"))
+        FirstStart(Path::new(&cfg.cluster_dir(block)).join(FILE))
     }
 
     /// The container is made from `want`; `made` are the volumes made for it just now, with their ids.

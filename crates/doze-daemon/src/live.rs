@@ -214,7 +214,7 @@ pub(crate) async fn add(d: &Daemon, block: &str) -> Response {
         Ok(c) => c,
         Err(err) => return failed(err, ""),
     };
-    if let Err(err) = e.add(p.service) {
+    if let Err(err) = e.add_declared(p.service, doze_config::stack::node(&p.inst)) {
         return failed(err.to_string(), "");
     }
     crate::write(&d.inner.labels).insert(name.clone(), p.labels.clone());

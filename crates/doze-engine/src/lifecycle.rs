@@ -393,7 +393,10 @@ fn clear_runtime(s: &mut Slot) {
     s.view.pid = 0;
     s.started = None;
     s.idle_since = None;
-    s.late = None;
+    // What a late one was waiting for is no news of one that does not run.
+    if s.late.take().is_some_and(|l| l.why == s.view.last_error) {
+        s.view.last_error.clear();
+    }
     s.view.healthy = None;
     health::clear(s);
     s.view.restart_max = 0;
