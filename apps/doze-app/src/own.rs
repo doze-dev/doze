@@ -161,6 +161,7 @@ mod tests {
             "version",
             "__refresh",
             "dns-setup",
+            "--doze-fixd",
         ] {
             assert!(is_cli(&line(&["doze-app", w])), "{w}");
         }
