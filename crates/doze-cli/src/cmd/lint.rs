@@ -12,10 +12,14 @@
 //! knows (its own judgement of a block, the extra ports it opens). A module type it cannot get a build for is listed as
 //! not checked, so that run exits 11 (partial), never a tick for work not done (rule 3, F4).
 //!
+//! `--to-start` asks whether a new daemon would start this file ([`whole::starts`]): the plain check, which also refuses
+//! what the daemon refuses of a file that loads. `doze update` puts it to the new doze, the app before it restarts a
+//! stack.
+//!
 //! The JSON result is Go's (`config`, `declared` by kind, `disabled`, `unchecked`, `why`, `warnings`).
 
 use crate::cli::setup::Lint;
-use crate::config::{self, documented::Documented};
+use crate::config::{self, whole};
 use crate::ctx::Ctx;
 use crate::diag::{Diagnostic, ids};
 use crate::output::{Done, Mode, Outcome};
@@ -50,45 +54,13 @@ pub struct Verdict {
 /// `doze lint [--modules]`.
 pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Lint) -> Outcome {
     let loaded = config::shape(ctx, mode)?;
-    let mut cfg = loaded.config;
-    let types = module_types(&cfg);
-    let mut unchecked = types.clone();
-    let mut what = "module blocks";
-    let (mut why, mut fix) = (String::new(), String::new());
-    let mut reasons: Vec<doze_control::UncheckedView> = Vec::new();
-    if !types.is_empty() && a.modules {
-        // The deeper pass: each module's own check of its block, and the full load's warnings.
-        match module_pass(ctx, mode, &loaded.project) {
-            Ok(r) if !r.ok => return Err(failed(&r.error)),
-            Ok(r) => {
-                cfg.warnings = r.lines;
-                unchecked = r.unchecked.iter().map(|u| u.ty.clone()).collect();
-                why = why_of(&r.unchecked);
-                reasons = r.unchecked;
-            }
-            Err(could_not) => why = could_not,
-        }
-    } else if !types.is_empty() {
-        let (docs, left) = Documented::read(ctx, &loaded.project, &types);
-        let loader = config::Loader::new(ctx, mode);
-        cfg = loader.shape_with(&loaded.project, &docs)?;
-        loader.stack_checks(&cfg, &docs)?;
-        unchecked = left.iter().map(|u| u.ty.clone()).collect();
-        why = why_of(&left);
-        fix = docs_command(&unchecked);
-        reasons = left;
-    }
-    // With no module block the second pass needs nothing either: Go's full load, warnings and all.
-    if types.is_empty() {
-        let (full, certs_skipped) =
-            config::Loader::new(ctx, mode).full_without_modules(&loaded.project)?;
-        cfg = full;
-        if certs_skipped {
-            unchecked.push("certificates".to_owned());
-            what = "certificates";
-            why = "this doze reads a certificate when it serves it".to_owned();
-        }
-    }
+    let types = whole::module_types(&loaded.config);
+    let checked = if a.modules && !types.is_empty() {
+        with_modules(ctx, mode, &loaded, types)?
+    } else {
+        offline(ctx, mode, &loaded.project, a.to_start)?
+    };
+    let cfg = checked.config;
     // As typed, relative to here (`-c .` is `.`, as Go prints it).
     let shown = crate::project::shown(
         loaded
@@ -98,28 +70,104 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Lint) -> Outcome {
             .unwrap_or(&loaded.project.config),
         &ctx.cwd,
     );
-    let problem = (a.modules && !unchecked.is_empty()).then(|| {
-        Diagnostic::new(
-            ids::NOT_ALL_CHECKED,
-            "lint is partial: not every block was checked",
-        )
-        .fix("a plain doze lint checks from the documentation on this machine and accepts what it cannot (exit 0)")
-    });
+    let problem = (a.modules && !checked.unchecked.is_empty()).then(partial);
     let verdict = Verdict {
         config: shown,
         declared: declared(&cfg),
         disabled: cfg.instances.iter().filter(|i| !i.enabled).count(),
-        unchecked,
-        why,
-        warnings: cfg.warnings.clone(),
-        fix,
-        reasons,
-        what,
+        unchecked: checked.unchecked,
+        why: checked.why,
+        warnings: cfg.warnings,
+        fix: checked.fix,
+        reasons: checked.reasons,
+        what: checked.what,
     };
     Ok(Done {
         view: View::Lint(verdict),
         problem,
     })
+}
+
+/// The file as one of the passes read it, and what that pass could not check.
+struct Checked {
+    config: Config,
+    unchecked: Vec<String>,
+    why: String,
+    fix: String,
+    reasons: Vec<doze_control::UncheckedView>,
+    what: &'static str,
+}
+
+/// The pass that needs only the files and what this machine holds; `to_start` refuses besides what the daemon refuses
+/// of a file that loads.
+fn offline(
+    ctx: &Ctx<'_>,
+    mode: &Mode,
+    project: &crate::project::Project,
+    to_start: bool,
+) -> Result<Checked, Diagnostic> {
+    let loader = config::Loader::new(ctx, mode);
+    let read = if to_start {
+        whole::starts(ctx, &loader, project)?
+    } else {
+        whole::read(ctx, &loader, project)?
+    };
+    if read.certs_skipped {
+        return Ok(Checked {
+            config: read.config,
+            unchecked: vec!["certificates".to_owned()],
+            why: "this doze reads a certificate when it serves it".to_owned(),
+            fix: String::new(),
+            reasons: Vec::new(),
+            what: "certificates",
+        });
+    }
+    let unchecked: Vec<String> = read.unchecked.iter().map(|u| u.ty.clone()).collect();
+    Ok(Checked {
+        config: read.config,
+        why: why_of(&read.unchecked),
+        fix: docs_command(&unchecked),
+        unchecked,
+        reasons: read.unchecked,
+        what: "module blocks",
+    })
+}
+
+/// The deeper pass: each module's own check of its block, and the full load's warnings.
+fn with_modules(
+    ctx: &Ctx<'_>,
+    mode: &Mode,
+    loaded: &config::Loaded,
+    types: Vec<String>,
+) -> Result<Checked, Diagnostic> {
+    let mut out = Checked {
+        config: loaded.config.clone(),
+        unchecked: types,
+        why: String::new(),
+        fix: String::new(),
+        reasons: Vec::new(),
+        what: "module blocks",
+    };
+    match module_pass(ctx, mode, &loaded.project) {
+        Ok(r) if !r.ok => return Err(failed(&r.error)),
+        Ok(r) => {
+            out.config.warnings = r.lines;
+            out.unchecked = r.unchecked.iter().map(|u| u.ty.clone()).collect();
+            out.why = why_of(&r.unchecked);
+            out.reasons = r.unchecked;
+        }
+        Err(could_not) => out.why = could_not,
+    }
+    Ok(out)
+}
+
+/// `--modules` could not get a build for every module type: exit 11.
+fn partial() -> Diagnostic {
+    Diagnostic::new(
+        ids::NOT_ALL_CHECKED,
+        "lint is partial: not every block was checked",
+    )
+    .fix("a plain doze lint checks from the documentation on this machine and accepts what it cannot (exit 0)")
 }
 
 /// One reason said once; different reasons each with its type.
@@ -220,19 +268,6 @@ fn failed(error: &str) -> Diagnostic {
         d = d.note(l.trim_end().to_owned());
     }
     d.fix("correct doze.hcl, then doze lint again")
-}
-
-/// The module types doze.hcl declares, each once, sorted (Go `moduleTypes`).
-fn module_types(cfg: &Config) -> Vec<String> {
-    let mut out: Vec<String> = cfg
-        .instances
-        .iter()
-        .filter(|i| i.kind() == Kind::Module)
-        .map(|i| i.ty.clone())
-        .collect();
-    out.sort();
-    out.dedup();
-    out
 }
 
 /// How many blocks of each kind (Go counts services and tasks from their own lists).
