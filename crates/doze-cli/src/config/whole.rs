@@ -12,7 +12,7 @@
 use super::Loader;
 use super::documented::Documented;
 use crate::ctx::Ctx;
-use crate::diag::{Diagnostic, ids};
+use crate::diag::Diagnostic;
 use crate::project::Project;
 use doze_config::{Config, Kind};
 use doze_control::UncheckedView;

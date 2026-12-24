@@ -1,7 +1,12 @@
-//! One container for several stacks: each has a part of it that is its own (docs/port/containers/stack-block.md, "One
-//! stack's part"). Only the shared stack's daemon has any of this, but for the last four, which are every other stack's.
+//! One container for several projects that name the same image: each has a part of it that is its own
+//! (docs/port/containers/stack-block.md, "One project's part"). Only one daemon has any of this, doze's own for the shared
+//! containers, which no project and no file declares; but for the last four, which are every project's daemon's.
 //!
-//! - `store.rs`: who has a part, in `shares.json`, the one record.
+//! - `store.rs`: which containers are shared and who has a part, in `shares.json`, the one record.
+//! - `key.rs`: which of them an image is.
+//! - `listed.rs`: a container on the record, and off it.
+//! - `recipe.rs`: what one is made of.
+//! - `host.rs`: one added to this daemon while it runs, and taken out.
 //! - `ask.rs`: whose part a record is, and which number is free.
 //! - `state.rs`: what is due for a part, as a table.
 //! - `inside.rs`: what is asked of the container: which data it has, a command run in it.
@@ -9,6 +14,7 @@
 //! - `planner.rs`: when: each time the container became ready.
 //! - `answer.rs`: the control socket's `share.` ops.
 //! - `leave.rs`: a newer doze's daemon takes this one's place, when nobody uses it.
+//! - `whole.rs`: all of a container's data deleted.
 //! - `words.rs`: every sentence about a part.
 //! - `hidden.rs`: that daemon found, or started, by another stack's.
 //! - `using.rs`: what another stack's daemon asks of it, and when.
@@ -18,68 +24,59 @@
 mod again;
 mod answer;
 mod ask;
+#[cfg(test)]
+mod fake;
 mod fresh;
 mod hidden;
+mod host;
 pub mod inside;
+mod key;
 mod leave;
+mod listed;
 mod parts;
 mod planner;
+mod recipe;
 mod state;
 mod store;
 mod using;
+mod whole;
 mod words;
 
 pub(crate) use answer::answer;
 pub(crate) use fresh::reset;
+pub(crate) use host::{Host, bring_all};
 pub(crate) use leave::{LEAVING, stop};
 pub use parts::{Limits, Parts, Sharing};
 pub use planner::SharedPlanner;
 pub(crate) use using::{Joins, Uses, watch};
+pub(crate) use whole::reset_all;
 
-use crate::container::ContainerPlanner;
 use doze_config::Config;
-use std::path::Path;
-use std::sync::Arc;
+use std::path::{Path, PathBuf};
 
-/// The parts of `cfg`'s containers, when it is the shared stack; `containers` are its planners.
-pub(crate) fn parts_of(cfg: &Config, containers: &[Arc<ContainerPlanner>]) -> Option<Parts> {
-    if !cfg.shared {
-        return None;
-    }
-    let sharing = containers.iter().filter_map(|p| {
-        let want = p.want();
-        let i = cfg.instance(&want.block)?;
-        let (shown, inside) = (
-            i.shown.clone(),
-            inside::InEngine::new(p.socket().to_owned(), want.container.clone()),
-        );
-        Some(Sharing {
-            container: want.block.clone(),
-            image: want.image.clone(),
-            per_stack: i.container()?.per_stack.clone(),
-            url: i.url.clone(),
-            inside: Arc::new(inside),
-            shown: doze_engine::stack::Shown::by(move |text| shown.owned(text)),
-        })
-    });
-    Some(Parts::new(
-        doze_fs::fs::RealFs,
-        Path::new(&cfg.data_dir),
-        &cfg.shared_dir(),
-        sharing.collect(),
-        Limits::default(),
-    ))
+/// Whether `cfg` is what the daemon of the shared containers starts with. A project's file that would pass for it is not
+/// loaded.
+pub(crate) fn is_host(cfg: &Config) -> bool {
+    doze_projects::shared::is_config(Path::new(&cfg.home), Path::new(&cfg.path))
 }
 
 impl crate::Daemon {
-    /// The stacks' parts of its containers: this is the shared stack's daemon. Before [`crate::Daemon::serve`] and before
-    /// it is cloned.
-    #[must_use]
-    pub fn with_parts(mut self, parts: Option<Parts>) -> crate::Daemon {
-        if let (Some(inner), Some(parts)) = (Arc::get_mut(&mut self.inner), parts) {
-            parts.attach(&inner.engine, &inner.door);
-            inner.parts = Some(parts);
+    /// The daemon of the shared containers, when `cfg` is what that one starts with; any other as it is. Before
+    /// [`crate::Daemon::serve`] and before it is cloned.
+    ///
+    /// # Errors
+    /// A recipe of this doze cannot be read.
+    pub(crate) fn sharing_if(self, cfg: &Config, program: PathBuf) -> Result<Self, String> {
+        if !is_host(cfg) {
+            return Ok(self);
         }
-        self
+        let maker = recipe::FromRecipes {
+            recipes: doze_config::recipes::doze()?,
+            cfg: cfg.clone(),
+            program,
+        };
+        let dir = Path::new(&cfg.data_dir);
+        let parts = Parts::new(doze_fs::fs::RealFs, dir, Limits::default());
+        Ok(self.sharing(parts, Box::new(maker)))
     }
 }

@@ -250,11 +250,13 @@ pub(crate) struct Inner {
     /// Instances an add, remove or migrate is changing now: one at a time per name.
     pub(crate) busy: Mutex<BTreeMap<String, &'static str>>,
     /// The stack's container blocks, whose sleep and off are checked in the engine afterwards.
-    pub(crate) containers: Vec<Arc<container::ContainerPlanner>>,
-    /// The stacks' parts of its containers, in the shared stack's daemon (`share`); `None` in any other.
+    pub(crate) containers: container::Containers,
+    /// The projects' parts of its containers, in the daemon of the shared ones (`share`); `None` in any other.
     pub(crate) parts: Option<share::Parts>,
     /// This stack's own parts of shared containers, by block.
     pub(crate) uses: share::Uses,
+    /// How that daemon adds and removes them.
+    pub(crate) host: Option<share::Host>,
     /// Who is inside: connections and the work of requests (`door`).
     pub(crate) door: door::Door,
     /// Who holds the port each failed start could not have, beside the words it wrote (`held`): views' `held_by`.
@@ -297,9 +299,10 @@ impl Daemon {
             modules: RwLock::default(),
             live: None,
             busy: Mutex::default(),
-            containers: Vec::new(),
+            containers: container::Containers::default(),
             parts: None,
             uses: share::Uses::default(),
+            host: None,
             door: door::Door::default(),
             held: Arc::default(),
         };

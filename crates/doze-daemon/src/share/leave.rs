@@ -16,7 +16,7 @@ const LAST_WORDS: Duration = Duration::from_millis(250);
 
 pub(crate) fn stop(d: &Daemon, asks: Option<&Build>) -> Response {
     let own = &d.inner.info.build;
-    if d.inner.parts.is_none() {
+    if d.inner.host.is_none() {
         return failed(
             "only the daemon of the shared containers ends this way",
             fault::USAGE,

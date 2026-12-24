@@ -25,12 +25,10 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { Engine } from "./shared-engine";
 import { order, parse, random } from "./shared-model";
-import { writeShared } from "./shared-stacks";
 import { ANY, IMAGE, IN_ORDER, scene, STEPS } from "./shared-steps";
 import { World } from "./shared-world";
 import { run, say } from "./sys";
 
-const repo = resolve(import.meta.dir, "../..");
 const IMAGES = Object.values(IMAGE);
 
 const args = parse(process.argv.slice(2), { seed: Math.floor(Math.random() * 1e9) });
@@ -111,8 +109,7 @@ async function main(a: Exclude<typeof args, string>): Promise<number> {
   const names = a.only.length ? ["first", ...a.only.filter((n) => n !== "first")] : a.random ? ["first", ...order(can(ANY), a.random, random(a.seed))] : can(IN_ORDER);
   if (a.random) say(`seed ${a.seed}: ${names.join(" ")}`);
   await images();
-  const [p18, p17, pa, pb, pc] = (await freePorts(5)) as [number, number, number, number, number];
-  writeShared(repo, home, { "postgres:18": p18, "postgres:17": p17 });
+  const [pa, pb, pc] = (await freePorts(3)) as [number, number, number];
   world.add("alpha", pa, { shared: IMAGE.eighteen });
   world.add("beta", pb, { shared: IMAGE.eighteen });
   world.add("gamma", pc, { shared: IMAGE.seventeen });

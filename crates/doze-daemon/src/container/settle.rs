@@ -14,28 +14,30 @@
 //! A stop of a sleeper ends nothing (its process ended when it went to sleep): the engine only calls it stopped and
 //! lets its ports go. Each step is idempotent: a container already stopped, awake or gone is left as it is.
 
-use super::ContainerPlanner;
+use super::{ContainerPlanner, Containers};
 use doze_engine::events::Kind;
-use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use tokio::sync::broadcast::error::RecvError;
 
 /// While the daemon runs: each container whose instance is taken out of the run is stopped once its process is
-/// gone. `None` when the stack has no container. A reader that falls behind the engine's events misses the ones it
+/// gone. It listens once the stack has a container. A reader that falls behind the engine's events misses the ones it
 /// skipped; the daemon's end stops every one left up anyway ([`stop_all_left`]).
 pub fn keep_off_stopped(
     engine: &doze_engine::Engine,
-    all: &[Arc<ContainerPlanner>],
-) -> Option<tokio::task::JoinHandle<()>> {
-    let socket = all.first()?.socket.clone();
-    let names: BTreeMap<String, String> = all
-        .iter()
-        .map(|p| (p.want.block.clone(), p.want.container.clone()))
-        .collect();
-    let mut events = engine.events();
-    let engine = engine.clone();
-    Some(tokio::spawn(async move {
+    all: &Containers,
+) -> tokio::task::JoinHandle<()> {
+    let (engine, all) = (engine.clone(), all.clone());
+    // From before anything can be taken out of the run.
+    let events = (!all.now().is_empty()).then(|| engine.events());
+    tokio::spawn(async move {
+        let mut events = match events {
+            Some(events) => events,
+            None => {
+                all.any().await;
+                engine.events()
+            }
+        };
         loop {
             let ev = match events.recv().await {
                 Ok(ev) => ev,
@@ -43,11 +45,11 @@ pub fn keep_off_stopped(
                 Err(RecvError::Closed) => return,
             };
             let off = engine.get(&ev.instance).is_some_and(|i| i.off);
-            if let (Kind::Sleep, true, Some(name)) = (ev.kind, off, names.get(&ev.instance)) {
-                stop(socket.clone(), name.clone()).await;
+            if let (Kind::Sleep, true, Some(p)) = (ev.kind, off, all.of_block(&ev.instance)) {
+                stop(p.socket.clone(), p.want.container.clone()).await;
             }
         }
-    }))
+    })
 }
 
 /// At the daemon's end, once nothing of the stack runs: every one of its containers the engine still has up (asleep,

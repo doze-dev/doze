@@ -7,7 +7,7 @@
 //! What is waiting to be made is made each time the container starts, before the connection that woke it goes through,
 //! and when its stack asks. Nothing is tried again on a timer.
 
-use super::ask::{Asker, Room, join, own};
+use super::ask::{Asker, own};
 use super::inside::{Ended, Inside};
 use super::leave::LEAVING;
 use super::state::{Do, Input, Now, Phase, Removing, step};
@@ -23,9 +23,9 @@ use doze_engine::stack::Shown;
 use doze_fs::fs::{Fs, RealFs};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::Duration;
 use tokio::sync::{OwnedMutexGuard, Semaphore, oneshot};
 
@@ -62,8 +62,9 @@ const STEPS: usize = 6;
 /// One shared container.
 #[derive(Debug)]
 pub struct Sharing {
+    /// Its key on the record.
     pub container: String,
-    /// Its image, by which a stack asks for it.
+    /// Its image, for the messages.
     pub image: String,
     /// `None`: a stack has nothing of its own in it, and reaches it as everybody does.
     pub per_stack: Option<PerStack>,
@@ -93,12 +94,10 @@ struct Lane {
 }
 
 #[derive(Debug)]
-struct Inner<F: Fs> {
-    store: Store<F>,
-    containers: BTreeMap<String, Container>,
-    /// The shared stack's folder and its doze.hcl, for the messages.
-    shared: PathBuf,
-    file: String,
+pub(super) struct Inner<F: Fs> {
+    pub(super) store: Store<F>,
+    /// Those that run here now, by key.
+    containers: RwLock<BTreeMap<String, Arc<Container>>>,
     limits: Limits,
     lanes: Mutex<BTreeMap<(String, String), Arc<Lane>>>,
     places: Semaphore,
@@ -114,7 +113,7 @@ struct Turn {
 
 /// All of them. Copies are the same ones.
 #[derive(Debug)]
-pub struct Parts<F: Fs = RealFs>(Arc<Inner<F>>);
+pub struct Parts<F: Fs = RealFs>(pub(super) Arc<Inner<F>>);
 
 impl<F: Fs> Clone for Parts<F> {
     fn clone(&self) -> Self {
@@ -140,23 +139,13 @@ struct Command {
 }
 
 impl<F: Fs> Parts<F> {
-    /// The parts of `containers`, recorded in the state folder `dir`; the shared stack is declared in `shared`. Call [`Parts::attach`] once the engine is there.
+    /// The parts recorded in the state folder `dir`, none of whose containers run yet. Call [`Parts::attach`] once the
+    /// engine is there.
     #[must_use]
-    pub fn new(fs: F, dir: &Path, shared: &Path, containers: Vec<Sharing>, limits: Limits) -> Self {
-        let containers = containers.into_iter().map(|sharing| {
-            let setup = sharing.per_stack.as_ref().and_then(|p| p.setup.as_deref());
-            let c = Container {
-                setup: print(setup.unwrap_or_default()),
-                data: Mutex::default(),
-                sharing,
-            };
-            (c.sharing.container.clone(), c)
-        });
+    pub fn new(fs: F, dir: &Path, limits: Limits) -> Self {
         Parts(Arc::new(Inner {
             store: Store::open(fs, dir),
-            containers: containers.collect(),
-            file: shared.join("doze.hcl").display().to_string(),
-            shared: shared.to_owned(),
+            containers: RwLock::default(),
             limits,
             lanes: Mutex::default(),
             places: Semaphore::new(AT_ONCE),
@@ -175,56 +164,41 @@ impl<F: Fs> Parts<F> {
         self.0.engine.get().map(|(e, _)| e)
     }
 
-    /// The container of `image`, however the reference is spelled, when it is one that is shared here.
-    #[must_use]
-    pub fn of_image(&self, image: &str) -> Option<String> {
-        let read = |r: &str| r.parse::<doze_oci::Reference>().ok();
-        let asked = read(image)?;
-        let all = &self.0.containers;
-        let found = all
-            .iter()
-            .find(|(_, c)| read(&c.sharing.image).as_ref() == Some(&asked));
-        found.map(|(name, _)| name.clone())
+    /// A container that runs here from now on.
+    pub fn put(&self, sharing: Sharing) {
+        let setup = sharing.per_stack.as_ref().and_then(|p| p.setup.as_deref());
+        let c = Container {
+            setup: print(setup.unwrap_or_default()),
+            data: Mutex::default(),
+            sharing,
+        };
+        crate::write(&self.0.containers).insert(c.sharing.container.clone(), Arc::new(c));
     }
 
-    /// Why a stack cannot have a part of `container`, which is not one that is shared here.
-    #[must_use]
-    pub fn not_declared(&self, container: &str) -> String {
-        let declared: Vec<String> = self.0.containers.keys().cloned().collect();
-        doze_config::shares::not_declared(&self.0.shared, container, &declared)
+    /// One that runs here no more.
+    pub fn take(&self, container: &str) {
+        crate::write(&self.0.containers).remove(container);
     }
 
-    /// `who`'s part of `container`, on the record from now on, reached at `address`.
+    /// What `who` is told of its part of `container`, reached at `address`.
     ///
     /// # Errors
-    /// The join table's (`ask.rs`), or the record's.
-    pub async fn join(
+    /// It has none, or the record cannot be read.
+    pub async fn told(
         &self,
         container: &str,
         (stack, dir): (String, String),
         address: String,
     ) -> Result<ShareView, String> {
-        let key = Key {
-            container: container.to_owned(),
-            stack,
-        };
+        let container = container.to_owned();
         self.blocking(move |me| {
-            let c = me.container(&key.container)?;
-            let numbers = c.sharing.per_stack.as_ref().and_then(|p| p.numbers);
-            let record = me.0.store.change(|users| {
-                let room = Room {
-                    container: &key.container,
-                    numbers,
-                    file: &me.0.file,
-                };
-                let who = Asker {
-                    stack: &key.stack,
-                    dir: &dir,
-                };
-                join(users, room, who, || random(16)).map(|r| r.clone())
-            })?;
-            me.nudge();
-            Ok(c.told(&record, &address))
+            let c = me.container(&container)?;
+            let users = me.0.store.users()?;
+            let who = Asker {
+                stack: &stack,
+                dir: &dir,
+            };
+            Ok(c.told(own(&users, &container, who)?, &address))
         })
         .await
     }
@@ -245,16 +219,7 @@ impl<F: Fs> Parts<F> {
             stack,
         };
         self.go(key.clone(), None, &self.0.places, since).await?;
-        self.blocking(move |me| {
-            let c = me.container(&key.container)?;
-            let users = me.0.store.users()?;
-            let who = Asker {
-                stack: &key.stack,
-                dir: &dir,
-            };
-            Ok(c.told(own(&users, &key.container, who)?, &address))
-        })
-        .await
+        self.told(container, (key.stack, dir), address).await
     }
 
     /// Whether [`Parts::reset`] has something to do and can: nothing is changed, and nothing woken.
@@ -273,7 +238,7 @@ impl<F: Fs> Parts<F> {
             own(&users, &container, who)?;
             match &c.sharing.per_stack {
                 Some(p) if p.remove.is_some() => Ok(()),
-                _ => Err(words::no_remove(&container, &me.0.file)),
+                _ => Err(words::no_remove(&c.sharing.image)),
             }
         })
         .await
@@ -340,7 +305,11 @@ impl<F: Fs> Parts<F> {
         let container = container.to_owned();
         self.blocking(move |me| {
             me.0.store.change(|users| {
-                for r in users.get_mut(&container).into_iter().flatten() {
+                for r in users
+                    .get_mut(&container)
+                    .into_iter()
+                    .flat_map(|s| &mut s.parts)
+                {
                     if matches!(r.phase, Phase::Made(_)) {
                         r.phase = Phase::Wanted;
                     }
@@ -356,7 +325,7 @@ impl<F: Fs> Parts<F> {
     /// Who has a part of `container`; nobody when that cannot be read (every ask says so then).
     #[must_use]
     pub fn used_by(&self, container: &str) -> Vec<UsedBy> {
-        let (Ok(users), Some(c)) = (self.0.store.held(), self.0.containers.get(container)) else {
+        let (Ok(users), Ok(c)) = (self.0.store.held(), self.container(container)) else {
             return Vec::new();
         };
         let data = crate::lock(&c.data).clone();
@@ -367,7 +336,7 @@ impl<F: Fs> Parts<F> {
         users
             .get(container)
             .into_iter()
-            .flatten()
+            .flat_map(|s| &s.parts)
             .map(|r| UsedBy {
                 stack: r.stack.clone(),
                 dir: r.dir.clone(),
@@ -392,21 +361,26 @@ impl<F: Fs> Parts<F> {
             .clone()
     }
 
-    fn container(&self, name: &str) -> Result<&Container, String> {
-        self.0
-            .containers
-            .get(name)
-            .ok_or_else(|| format!("{name} is not a shared container"))
+    fn container(&self, name: &str) -> Result<Arc<Container>, String> {
+        let all = crate::read(&self.0.containers);
+        let found = all.get(name).cloned();
+        found.ok_or_else(|| format!("there is no shared {name} any more"))
     }
 
-    fn nudge(&self) {
+    /// How the container is called in a sentence: by its image.
+    fn said(&self, container: &str) -> String {
+        let c = self.container(container);
+        c.map_or_else(|_| container.to_owned(), |c| c.sharing.image.clone())
+    }
+
+    pub(super) fn nudge(&self) {
         if let Some(e) = self.engine() {
             e.nudge();
         }
     }
 
     /// `work` on a blocking thread: it reads or writes the disk, or asks the containers engine.
-    async fn blocking<R: Send + 'static>(
+    pub(super) async fn blocking<R: Send + 'static>(
         &self,
         work: impl FnOnce(&Self) -> Result<R, String> + Send + 'static,
     ) -> Result<R, String> {
@@ -420,7 +394,11 @@ impl<F: Fs> Parts<F> {
     /// The parts of `container` with something to do, and whether each failed the last time.
     fn due(&self, container: &str) -> Result<Vec<(Key, bool)>, String> {
         let users = self.0.store.users()?;
-        let Some(records) = users.get(container).filter(|r| !r.is_empty()) else {
+        let Some(records) = users
+            .get(container)
+            .map(|s| &s.parts)
+            .filter(|r| !r.is_empty())
+        else {
             return Ok(Vec::new());
         };
         let c = self.container(container)?;
@@ -478,6 +456,7 @@ impl<F: Fs> Parts<F> {
         let users = self.0.store.held().ok()?;
         let r = users
             .get(&key.container)?
+            .parts
             .iter()
             .find(|r| r.stack == key.stack)?;
         (!r.why.is_empty()).then(|| r.why.clone())
@@ -499,7 +478,8 @@ impl<F: Fs> Parts<F> {
         }
         Err(format!(
             "the shared {} was changed again and again while {} was made ready in it",
-            key.container, key.stack
+            self.said(&key.container),
+            key.stack
         ))
     }
 
@@ -520,19 +500,19 @@ impl<F: Fs> Parts<F> {
         self.nudge();
         let what = match what {
             Do::Nothing => return Ok(None),
-            Do::Refuse => return Err(words::nothing(&key.container, &key.stack)),
+            Do::Refuse => return Err(words::nothing(&c.sharing.image, &key.stack)),
             Do::Setup => For::Setup,
             Do::Remove => For::Remove,
         };
         let Some(record) = record else {
-            return Err(words::nothing(&key.container, &key.stack));
+            return Err(words::nothing(&c.sharing.image, &key.stack));
         };
         let texts = c.sharing.per_stack.as_ref();
         let text = match what {
             For::Setup => texts.and_then(|p| p.setup.clone()),
             For::Remove => match texts.and_then(|p| p.remove.clone()) {
                 Some(remove) => Some(remove),
-                None => return Err(words::no_remove(&key.container, &self.0.file)),
+                None => return Err(words::no_remove(&c.sharing.image)),
             },
         };
         let env = vec![
@@ -623,9 +603,8 @@ impl<F: Fs> Parts<F> {
             Ended::Cut(_) => String::new(),
         };
         let of = Of {
-            container: &key.container,
+            image: &c.sharing.image,
             stack: &key.stack,
-            file: &self.0.file,
         };
         let why = words::failed(of, command.what, &how, &said, self.0.limits.command);
         // One that was cut off is no failure of the command's: it is due as it was.
@@ -704,6 +683,7 @@ impl Container {
 fn find<'u>(users: &'u mut Users, key: &Key) -> Option<&'u mut Record> {
     users
         .get_mut(&key.container)?
+        .parts
         .iter_mut()
         .find(|r| r.stack == key.stack)
 }
@@ -727,7 +707,7 @@ fn advance(users: &mut Users, key: &Key, input: Input<'_>) -> Result<(Do, Option
         }
         (Some(_), None) => {
             if let Some(all) = users.get_mut(&key.container) {
-                all.retain(|r| r.stack != key.stack);
+                all.parts.retain(|r| r.stack != key.stack);
             }
         }
         (None, _) => {}

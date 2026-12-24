@@ -232,9 +232,10 @@ impl Drift {
         }
         for (name, kind, what) in &self.changes {
             let (sym, effect) = match (*what, kind) {
-                ("new", _) if self.shared.contains(name) => {
-                    (p.ok("+"), "shared with other projects; starts when something uses it")
-                }
+                ("new", _) if self.shared.contains(name) => (
+                    p.ok("+"),
+                    "shared with other projects; starts when something uses it",
+                ),
                 (_, Kind::Container) if self.shared.contains(name) => (
                     p.warn("~"),
                     "shared with other projects; doze up says what happens to its data",

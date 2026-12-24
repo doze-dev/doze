@@ -3,6 +3,7 @@
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { type Answer, ask } from "./shared-control";
 import { Engine } from "./shared-engine";
 import { Written } from "./shared-model";
 import { type Database, type Project, writeProject } from "./shared-stacks";
@@ -103,26 +104,39 @@ export class World {
     }
   }
 
-  /** The state of the shared container `block`, as its own daemon says it. */
-  async shared(block: string): Promise<{ state: string; conns: number; used_by: string[] } | null> {
-    const r = await run([this.doze, "-c", join(this.home, "shared"), "status", "--json"], { cwd: this.work, env: this.env });
-    try {
-      const v = JSON.parse(r.out).data.services.find((i: { name: string }) => i.name === block)?.live;
-      return v ? { state: v.state, conns: v.conns ?? 0, used_by: (v.used_by ?? []).map((u: { stack: string }) => u.stack) } : null;
-    } catch (e) {
-      throw new Error(`doze status --json said something else: ${e}: ${r.out}${r.err}`);
-    }
+  /** `op` asked of the shared daemon. */
+  private asked(op: string, db?: string): Promise<Answer> {
+    return ask(join(this.state("shared") ?? "/nonexistent", "run", "doze.admin.sock"), op, db);
   }
 
-  async sleeps(block: string, seconds = 40): Promise<void> {
+  /** The state of the shared container `name`, as its own daemon says it. */
+  async shared(name: string): Promise<{ state: string; conns: number; used_by: string[] } | null> {
+    const v = (await this.asked("status")).instances?.find((i) => i.name === name);
+    return v ? { state: v.state, conns: v.conns ?? 0, used_by: (v.used_by ?? []).map((u) => u.stack) } : null;
+  }
+
+  /** Waits until `name` is asleep. */
+  async slept(name: string, seconds: number): Promise<void> {
     const until = performance.now() + seconds * 1000;
     let last = "";
     while (performance.now() < until) {
-      last = JSON.stringify(await this.shared(block));
+      last = JSON.stringify(await this.shared(name));
       if (last.includes('"state":"asleep"') || last.includes('"state":"reaped"')) return;
-      await sleep(500);
+      await sleep(250);
     }
-    throw new Error(`${block} did not sleep within ${seconds}s: ${last}`);
+    throw new Error(`${name} did not sleep within ${seconds}s: ${last}`);
+  }
+
+  /** Puts `name` to sleep once nobody is connected, without the two minutes it waits by itself. */
+  async sleeps(name: string): Promise<void> {
+    const until = performance.now() + 20_000;
+    while ((await this.shared(name))?.conns) {
+      if (performance.now() > until) throw new Error(`somebody stays connected to ${name}`);
+      await sleep(100);
+    }
+    const said = await this.asked("sleep", name);
+    if (!said.ok) throw new Error(`${name} was not put to sleep: ${said.error}`);
+    await this.slept(name, 40);
   }
 
   /** One row written through the project's app. `false`: what became of it is not known. */

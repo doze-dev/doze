@@ -1,6 +1,6 @@
-// The files of the shared-containers proof: the shared Postgres, the projects that use it, and the small app each runs.
+// The files of the shared-containers proof: the projects that use the shared Postgres, and the small app each runs.
 
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 /** The app: `POST /write?id=…` adds a row, `GET /rows` reads them all, each with a pool that lives as long as it. */
@@ -53,22 +53,21 @@ export function writeProject(p: Project, db: Database): void {
   writeFileSync(join(p.dir, "doze.hcl"), projectHcl(p, db));
 }
 
-// The one place that knows how doze.hcl asks for a shared container: \`use\` until \`shared = true\` lands.
 function projectHcl(p: Project, db: Database): string {
-  const [block, url] =
+  const block =
     "shared" in db
-      ? [`use "db" {\n  container = "${db.shared}"\n}`, "use.db.url"]
-      : [
-          `container "db" {
+      ? `container "db" {
+  image  = "${db.shared}"
+  shared = true
+}`
+      : `container "db" {
   image = "postgres:18"
   port  = ${db.own}
   env   = { POSTGRES_PASSWORD = "own", PGPORT = "${db.own}" }
   ready = exec("pg_isready -h 127.0.0.1 -U postgres")
   url   = "postgres://postgres:own@$HOST:$PORT/postgres?sslmode=disable"
   volume "data" { path = "/var/lib/postgresql" }
-}`,
-          "container.db.url",
-        ];
+}`;
   return `stack = "${p.name}"
 
 defaults {
@@ -80,37 +79,14 @@ ${block}
 
 task "migrate" {
   run = "'${process.execPath}' migrate.ts"
-  env = { DATABASE_URL = ${url} }
+  env = { DATABASE_URL = container.db.url }
 }
 
 app "api" {
   run   = "'${process.execPath}' app.ts"
   port  = ${p.port}
   after = [task.migrate]
-  env   = { DATABASE_URL = ${url}, ME = "${p.name}" }
+  env   = { DATABASE_URL = container.db.url, ME = "${p.name}" }
 }
 `;
-}
-
-/** The shared containers, from the text doze's recipe is cut from, each on a port that was free. */
-export function writeShared(repo: string, home: string, ports: Record<string, number>): void {
-  const recipe = readFileSync(join(repo, "crates/doze-config/testdata/shared/doze.hcl"), "utf8");
-  const from = recipe.indexOf('container "postgres"');
-  const to = recipe.indexOf('container "valkey"');
-  if (from < 0 || to < 0) throw new Error("testdata/shared/doze.hcl is not the text this proof knows");
-  const blocks = Object.entries(ports).map(([image, port]) => {
-    const [, tag] = image.split(":");
-    const block = recipe
-      .slice(from, to)
-      .replace('container "postgres"', `container "postgres-${tag}"`)
-      .replace(/image = .*/, `image = "${image}"`)
-      .replace(/port {2}= 5432/, `port  = ${port}`)
-      .replace(/env {3}= .*/, `env   = { POSTGRES_PASSWORD = "postgres", PGPORT = "${port}" }`);
-    // Before 18 the image keeps its data one folder further in.
-    return Number(tag) < 18 ? block.replace('path = "/var/lib/postgresql"', 'path = "/var/lib/postgresql/data"') : block;
-  });
-  const dir = join(home, "shared");
-  mkdirSync(dir, { recursive: true });
-  const head = `stack = "shared"\n\ndefaults {\n  names = false\n  sleep = "4s"\n}\n\n`;
-  writeFileSync(join(dir, "doze.hcl"), head + blocks.join("\n"));
 }

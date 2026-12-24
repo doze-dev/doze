@@ -17,7 +17,6 @@ use crate::cli::args::Up;
 use crate::cmd::ask::Asker;
 use crate::cmd::sync::Drift;
 use crate::cmd::{dry, logs, moving, remember, reread, stub, verbs};
-use crate::config::whole;
 use crate::ctx::Ctx;
 use crate::diag::{Diagnostic, ids};
 use crate::notice::Notices;

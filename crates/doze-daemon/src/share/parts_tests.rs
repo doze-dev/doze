@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::share::inside::Tail;
+use doze_config::shared_image::SharedImage;
 use doze_fs::sim::{Cut, DataCut, NameCut, SimFs};
 use std::collections::BTreeSet;
 use std::sync::mpsc;
@@ -131,6 +132,7 @@ impl Server {
 }
 
 const STATE: &str = "/s";
+const KEY: &str = "db-1";
 
 fn disk() -> SimFs {
     let fs = SimFs::new();
@@ -157,16 +159,16 @@ fn per_stack(setup: Option<&str>, remove: Option<&str>) -> PerStack {
 }
 
 fn with(fs: &SimFs, server: &Arc<Server>, per_stack: Option<PerStack>) -> Parts<SimFs> {
-    let db = Sharing {
-        container: "db".into(),
+    let p = Parts::new(fs.clone(), Path::new(STATE), limits());
+    p.put(Sharing {
+        container: KEY.into(),
         image: "db:1".into(),
         per_stack,
         url: String::new(),
         inside: server.clone(),
         shown: Shown::by(|t| t.replace("root-secret", "${var.root}")),
-    };
-    let shared = Path::new("/h/shared");
-    Parts::new(fs.clone(), Path::new(STATE), shared, vec![db], limits())
+    });
+    p
 }
 
 fn parts(fs: &SimFs, server: &Arc<Server>) -> Parts<SimFs> {
@@ -180,14 +182,17 @@ fn who(stack: &str) -> (String, String) {
 }
 
 async fn join(p: &Parts<SimFs>, stack: &str) -> Result<ShareView, String> {
-    p.join("db", who(stack), "db.shared.doze:5432".into()).await
+    let image = SharedImage::read("db:1").unwrap();
+    let entered = p.enter(&image, Some(15), who(stack)).await?;
+    assert_eq!(entered.key, KEY);
+    p.told(KEY, who(stack), "db.shared.doze:5432".into()).await
 }
 
 /// As `share.ready` does it, with the container ready.
 async fn ready(p: &Parts<SimFs>, stack: &str) -> Result<ShareView, String> {
     join(p, stack).await?;
-    let since = p.since("db", stack);
-    p.make("db", who(stack), "db.shared.doze:5432".into(), since)
+    let since = p.since(KEY, stack);
+    p.make(KEY, who(stack), "db.shared.doze:5432".into(), since)
         .await
 }
 
@@ -199,7 +204,7 @@ fn password_in(told: &ShareView) -> String {
 }
 
 fn user(p: &Parts<SimFs>, stack: &str) -> UsedBy {
-    p.used_by("db")
+    p.used_by(KEY)
         .into_iter()
         .find(|u| u.stack == stack)
         .unwrap()
@@ -219,7 +224,7 @@ async fn a_part_is_made_once_and_its_url_opens_it() {
     assert_eq!(password_in(&told).len(), 32);
     assert!(!told.made.is_empty() && user(&p, "shop").made);
     assert_eq!(ready(&p, "shop").await.unwrap(), told);
-    p.serve("db").await;
+    p.serve(KEY).await;
     // Also in a daemon started afterwards.
     assert_eq!(ready(&parts(&fs, &server), "shop").await.unwrap(), told);
     assert_eq!(server.ran(), ["make shop 1"]);
@@ -293,9 +298,9 @@ async fn an_ask_takes_the_answer_of_the_try_it_waited_for() {
     let p = parts(&disk(), &server);
     join(&p, "shop").await.unwrap();
     server.goes("shop", Goes::Fails("no".into()));
-    let since = p.since("db", "shop");
-    p.serve("db").await;
-    let told = p.make("db", who("shop"), String::new(), since).await;
+    let since = p.since(KEY, "shop");
+    p.serve(KEY).await;
+    let told = p.make(KEY, who("shop"), String::new(), since).await;
     assert!(told.unwrap_err().contains("code 3"));
     assert_eq!(server.ran().len(), 1);
     ready(&p, "shop").await.unwrap_err();
@@ -313,7 +318,7 @@ async fn one_stacks_trouble_is_not_anothers() {
     server.goes("fail", Goes::Fails("no".into()));
     let held = server.gate("hang");
     let began = std::time::Instant::now();
-    p.serve("db").await;
+    p.serve(KEY).await;
     assert!(
         began.elapsed() < Duration::from_secs(3),
         "it waited for the one that hangs"
@@ -346,7 +351,7 @@ async fn an_engine_that_does_not_answer_holds_no_start_up() {
     join(&p, "shop").await.unwrap();
     let (answer, gate) = mpsc::channel();
     *server.unheard.lock().unwrap() = Some(gate);
-    let served = tokio::time::timeout(Duration::from_secs(5), p.serve("db")).await;
+    let served = tokio::time::timeout(Duration::from_secs(5), p.serve(KEY)).await;
     if served.is_err() {
         drop(answer);
         panic!("the start waited for the engine");
@@ -369,7 +374,7 @@ async fn data_that_is_new_is_a_new_making_and_a_new_text_is_not() {
     let p = parts(&fs, &server);
     let first = ready(&p, "shop").await.unwrap();
     server.emptied("d2");
-    p.serve("db").await;
+    p.serve(KEY).await;
     let second = ready(&p, "shop").await.unwrap();
     assert_ne!(second.made, first.made);
     assert_eq!(second.url, first.url);
@@ -387,7 +392,7 @@ async fn all_data_reset_makes_every_part_again() {
     let p = parts(&disk(), &server);
     let before = ready(&p, "shop").await.unwrap();
     server.has.lock().unwrap().clear();
-    p.data_is_new("db").await.unwrap();
+    p.data_is_new(KEY).await.unwrap();
     assert!(!user(&p, "shop").made);
     assert_ne!(ready(&p, "shop").await.unwrap().made, before.made);
     assert!(server.password("shop").is_some());
@@ -409,8 +414,8 @@ async fn a_reset_is_of_one_part_alone() {
         let p = p.clone();
         tokio::spawn(async move { ready(&p, "wiki").await })
     };
-    p.may_reset("db", who("shop")).await.unwrap();
-    p.reset("db", "shop", false).await.unwrap();
+    p.may_reset(KEY, who("shop")).await.unwrap();
+    p.reset(KEY, "shop", false).await.unwrap();
     drop(gate);
     working.await.unwrap().unwrap();
     let after = ready(&p, "shop").await.unwrap();
@@ -436,9 +441,9 @@ async fn a_forgotten_part_gives_its_number_back_and_no_other_does() {
         ready(&p, "shop").await.unwrap(),
         ready(&p, "blog").await.unwrap(),
     );
-    p.reset("db", "shop", true).await.unwrap();
+    p.reset(KEY, "shop", true).await.unwrap();
     assert_eq!(server.password("shop"), None);
-    assert!(p.used_by("db").iter().all(|u| u.stack != "shop"));
+    assert!(p.used_by(KEY).iter().all(|u| u.stack != "shop"));
     let wiki = ready(&p, "wiki").await.unwrap();
     assert!(wiki.url.ends_with("/1"));
     // The same name again is a stranger to the old one: another password, another number.
@@ -453,7 +458,7 @@ async fn a_remove_that_fails_keeps_the_part_to_be_removed_and_its_number() {
     let p = parts(&fs, &server);
     ready(&p, "shop").await.unwrap();
     server.goes("shop", Goes::Fails("in use".into()));
-    let why = p.reset("db", "shop", true).await.unwrap_err();
+    let why = p.reset(KEY, "shop", true).await.unwrap_err();
     assert!(
         why.contains("was not removed: its remove ended with code 3: in use"),
         "{why}"
@@ -464,14 +469,14 @@ async fn a_remove_that_fails_keeps_the_part_to_be_removed_and_its_number() {
     server.goes("shop", Goes::Well);
     // A daemon started later goes on with it at the container's next start.
     let p = parts(&fs, &server);
-    p.serve("db").await;
+    p.serve(KEY).await;
     for _ in 0..200 {
-        if p.used_by("db").iter().all(|u| u.stack != "shop") {
+        if p.used_by(KEY).iter().all(|u| u.stack != "shop") {
             break;
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
-    assert!(p.used_by("db").iter().all(|u| u.stack != "shop"));
+    assert!(p.used_by(KEY).iter().all(|u| u.stack != "shop"));
     assert_eq!(server.password("shop"), None);
 }
 
@@ -479,16 +484,13 @@ async fn a_remove_that_fails_keeps_the_part_to_be_removed_and_its_number() {
 async fn what_cannot_be_reset_is_refused_before_anything_changes() {
     let (fs, server) = (disk(), Server::new());
     let p = with(&fs, &server, Some(per_stack(Some("make"), None)));
-    let why = p.may_reset("db", who("shop")).await.unwrap_err();
-    assert_eq!(why, "shop has nothing in the shared db");
+    let why = p.may_reset(KEY, who("shop")).await.unwrap_err();
+    assert_eq!(why, "shop has nothing in the shared db-1");
     let told = ready(&p, "shop").await.unwrap();
-    let why = p.may_reset("db", who("shop")).await.unwrap_err();
-    assert!(
-        why.contains("does not say how to remove one stack's data"),
-        "{why}"
-    );
+    let why = p.may_reset(KEY, who("shop")).await.unwrap_err();
+    assert!(why.contains("cannot delete one project's data"), "{why}");
     let stranger = ("shop".into(), who("blog").1);
-    assert!(p.may_reset("db", stranger).await.is_err());
+    assert!(p.may_reset(KEY, stranger).await.is_err());
     assert_eq!(ready(&p, "shop").await.unwrap(), told);
 }
 
@@ -511,7 +513,7 @@ async fn a_command_that_is_cut_off_is_due_as_it_was() {
 async fn a_record_that_cannot_be_read_stops_everything_but_the_container() {
     let (fs, server) = (disk(), Server::new());
     let file = Path::new(STATE).join(crate::share::store::FILE);
-    doze_fs::fs::write_durably(&fs, &file, b"{\"db\": [").unwrap();
+    doze_fs::fs::write_durably(&fs, &file, b"{\"db-1\": {").unwrap();
     let p = parts(&fs, &server);
     assert!(
         join(&p, "shop")
@@ -519,10 +521,10 @@ async fn a_record_that_cannot_be_read_stops_everything_but_the_container() {
             .unwrap_err()
             .contains("cannot be read")
     );
-    assert!(p.may_reset("db", who("shop")).await.is_err());
-    p.serve("db").await;
-    assert!(p.used_by("db").is_empty() && server.ran().is_empty());
-    assert_eq!(fs.contents(&file).unwrap(), b"{\"db\": [");
+    assert!(p.may_reset(KEY, who("shop")).await.is_err());
+    p.serve(KEY).await;
+    assert!(p.used_by(KEY).is_empty() && server.ran().is_empty());
+    assert_eq!(fs.contents(&file).unwrap(), b"{\"db-1\": {");
 }
 
 /// Everything a stack does with its part, as far as the daemon lets it.
@@ -533,8 +535,7 @@ async fn story(p: &Parts<SimFs>) -> Vec<ShareView> {
             return told;
         };
         told.extend([shop, blog]);
-        if p.reset("db", "shop", false).await.is_err() || p.reset("db", "blog", true).await.is_err()
-        {
+        if p.reset(KEY, "shop", false).await.is_err() || p.reset(KEY, "blog", true).await.is_err() {
             return told;
         }
     }
@@ -571,7 +572,7 @@ async fn stopped_at_any_operation_it_goes_on_from_the_record() {
                 None => fs.process_restart(),
             };
             let p = parts(&fs, &server);
-            p.serve("db").await;
+            p.serve(KEY).await;
             let at = format!("after {ops} of {whole}, cut {how}");
             let mut numbers = BTreeSet::new();
             for (i, s) in ["shop", "blog"].into_iter().enumerate() {

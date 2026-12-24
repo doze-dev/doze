@@ -1,11 +1,11 @@
-//! The stack name `shared` is no project's, whichever way it comes about and whether or not the stack takes `.doze`
-//! names.
+//! Whose the stack name `shared` is: doze's own daemon's, and no project's, whichever way the name comes about and whether
+//! or not the stack takes `.doze` names.
 
 use super::Zone;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-/// A doze home, and projects in folders of these names.
+/// A doze home, and projects beside it.
 struct World(PathBuf);
 
 impl Drop for World {
@@ -14,14 +14,26 @@ impl Drop for World {
     }
 }
 
+const REFUSED: &str = "a stack cannot be called \"shared\": doze has it for the containers projects share. Set another \
+                       stack = \"…\" in this project's doze.hcl";
+
 impl World {
-    /// The zone of the stack in `folder`, its doze.hcl saying `stack` (when given) and `names`.
-    fn zone(&self, folder: &str, stack: Option<&str>, names: bool) -> Result<Zone, String> {
-        let dir = self.0.join(folder);
-        std::fs::create_dir_all(&dir).unwrap();
-        let stack = stack.map_or_else(String::new, |s| format!("stack = \"{s}\"\n"));
-        let hcl = format!("{stack}defaults {{\n  names = {names}\n}}\n");
-        std::fs::write(dir.join("doze.hcl"), hcl).unwrap();
+    fn new(tag: &str) -> World {
+        let dir = std::env::temp_dir().join(format!("dz-names-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let w = World(dir);
+        for dir in ["home", "work/shop", "work/shared"] {
+            std::fs::create_dir_all(w.0.join(dir)).unwrap();
+        }
+        w
+    }
+
+    /// The zone of the stack a daemon started with `<dir>/doze.hcl` runs, its text `hcl`, when there is one.
+    fn zone(&self, dir: &str, hcl: Option<&str>) -> Result<Zone, String> {
+        let file = self.0.join(dir).join("doze.hcl");
+        if let Some(hcl) = hcl {
+            std::fs::write(&file, hcl).unwrap();
+        }
         let env = BTreeMap::from([
             (
                 "DOZE_HOME".to_owned(),
@@ -29,41 +41,60 @@ impl World {
             ),
             ("DOZE_ZONE".to_owned(), String::new()),
         ]);
-        let file = dir.join("doze.hcl").display().to_string();
-        let cfg = crate::entry::with_options("0.0.0", &doze_config::NoModules, env, |opts| {
-            doze_config::load(&file, opts)
-        })
-        .unwrap();
-        assert_eq!(cfg.defaults.names, names, "the row tests what it says");
+        let file = file.display().to_string();
+        let joins = crate::share::Joins::new(&env, "no-such-doze".into(), "0.0.0")?;
+        let cfg = crate::entry::load(&file, "0.0.0", &doze_config::NoModules, env, &joins)?;
         Zone::for_config(&cfg)
     }
 }
 
 #[test]
-fn no_stack_is_called_shared() {
-    let w = World(std::env::temp_dir().join(format!("dz-names-shared-{}", std::process::id())));
-    let _ = std::fs::remove_dir_all(&w.0);
-    let refusal = "a stack cannot be called \"shared\": the containers that projects share have their addresses under \
-                   that name (<name>.shared.doze). Set another stack = \"…\" in this project's doze.hcl";
-    for (folder, stack, refused) in [
-        ("shop", Some("shared"), true),
+fn no_project_is_called_shared() {
+    let w = World::new("table");
+    for (dir, stack, refused) in [
+        ("work/shop", Some("shared"), true),
         // The stack's name is a DNS label, so this is the same name.
-        ("shop", Some("Shared"), true),
+        ("work/shop", Some("Shared"), true),
+        ("work/shared", None, true),
+        ("work/shared", Some("shared"), true),
         // The folder's name is the stack's only when doze.hcl gives none.
-        ("shared", None, true),
-        ("shared", Some("shop"), false),
-        ("shop", None, false),
-        // In the doze home too.
-        ("home/shared", None, true),
+        ("work/shared", Some("shop"), false),
+        ("work/shop", None, false),
+        ("home/../work/shared", None, true),
     ] {
+        // The name is as wrong on 127.0.0.1 as it is in the zone.
         for names in [true, false] {
-            let got = w.zone(folder, stack, names).map(drop);
+            let stack = stack.map_or_else(String::new, |s| format!("stack = \"{s}\"\n"));
+            let hcl = format!("{stack}defaults {{\n  names = {names}\n}}\n");
+            let got = w.zone(dir, Some(&hcl)).map(drop);
             let want = if refused {
-                Err(refusal.to_owned())
+                Err(REFUSED.to_owned())
             } else {
                 Ok(())
             };
-            assert_eq!(got, want, "{folder}, stack = {stack:?}, names = {names}");
+            assert_eq!(got, want, "{dir}: {hcl}");
         }
     }
+}
+
+/// Doze's own daemon starts from no file and makes no folder; one a person puts there is not read.
+#[test]
+fn the_daemon_of_the_shared_containers_is_called_shared_and_reads_no_file() {
+    let w = World::new("own");
+    let zone = w.zone("home/shared", None).unwrap();
+    assert!(!w.0.join("home/shared").exists());
+    assert_eq!(zone.stack, "shared");
+    std::fs::create_dir(w.0.join("home/shared")).unwrap();
+    w.zone("home/shared", Some("stack = \"mine\"\nnot hcl at all {"))
+        .unwrap();
+}
+
+/// A project that keeps its own `home` cannot make itself that daemon.
+#[test]
+fn a_projects_own_home_does_not_make_it_that_daemon() {
+    let w = World::new("own-home");
+    let work = w.0.join("work").display().to_string().replace('\\', "/");
+    let got = w.zone("work/shared", Some(&format!("home = \"{work}\"\n")));
+    let why = got.map(drop).unwrap_err();
+    assert!(why.contains("cannot have the folder above"), "{why}");
 }

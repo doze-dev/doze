@@ -432,15 +432,16 @@ fn backend_of(f: &Fronted, inst: &str, l: &ListenerPlan, run_dir: &Path) -> Addr
     }
 }
 
-/// An error when the stack is called what only doze may call one: its services would sit among the shared containers.
+/// An error when a project's stack has the name that doze's own daemon for the shared containers has.
 fn refuse_shared_name(cfg: &doze_config::Config) -> Result<(), String> {
-    use doze_projects::shared::NAME;
-    if cfg.stack() != NAME {
+    use doze_projects::shared;
+    if crate::share::is_host(cfg) || cfg.stack() != shared::NAME {
         return Ok(());
     }
     Err(format!(
-        "a stack cannot be called {NAME:?}: the containers that projects share have their addresses under that name \
-         (<name>.{NAME}.doze). Set another stack = \"…\" in this project's doze.hcl"
+        "a stack cannot be called {:?}: doze has it for the containers projects share. Set another stack = \"…\" in this \
+         project's doze.hcl",
+        shared::NAME
     ))
 }
 

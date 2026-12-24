@@ -222,9 +222,9 @@ recipe "valkey/valkey" {
 - `per_stack` is no part of what a container is made from: the container is not made again for an edit to it.
 - No stack may be called `shared`: the addresses of shared containers are `<name>.shared.doze`.
 
-### One stack's part
+### One project's part
 
-The shared stack's daemon alone gives parts (`doze-daemon/src/share/`). Another stack's daemon asks it over its control
+Only doze's own daemon for shared containers gives parts (`doze-daemon/src/share/`). A project's daemon asks it over its control
 socket (`../core/behaviours/daemon.md`, the `share.` ops).
 
 The asking side (`share/using.rs`, `hidden.rs`, `again.rs`, `fresh.rs`; `Outside` in doze-engine):

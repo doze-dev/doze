@@ -2,6 +2,7 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
 use super::*;
+use crate::share::store::Shared;
 use std::path::PathBuf;
 
 struct Folders(PathBuf);
@@ -34,12 +35,15 @@ fn room(numbers: Option<u32>) -> Room<'static> {
     Room {
         container: "db",
         numbers,
-        file: "/home/.doze/shared/doze.hcl",
     }
 }
 
 fn ask(users: &mut Users, numbers: Option<u32>, stack: &str, dir: &str) -> Result<Record, String> {
-    let n = users.values().map(Vec::len).sum::<usize>() + 1;
+    let n = users.values().map(|s| s.parts.len()).sum::<usize>() + 1;
+    users.entry("db".into()).or_insert_with(|| Shared {
+        image: "db:1".into(),
+        ..Shared::default()
+    });
     let password = || Ok(format!("p{n}"));
     join(users, room(numbers), Asker { stack, dir }, password).map(|r| r.clone())
 }
@@ -55,7 +59,7 @@ fn a_new_stack_gets_its_own_and_the_same_again() {
     let two = ask(&mut users, Some(15), "blog", &blog).unwrap();
     assert_eq!((two.number, two.password.as_str()), (2, "p2"));
     assert_eq!(ask(&mut users, Some(15), "shop", &shop).unwrap(), one);
-    assert_eq!(users["db"].len(), 2);
+    assert_eq!(users["db"].parts.len(), 2);
 }
 
 #[test]
@@ -165,10 +169,9 @@ fn numbers_are_the_lowest_free_and_run_out_with_a_clear_sentence() {
     let before = users.clone();
     let why = ask(&mut users, Some(3), "d", &f.make("d")).unwrap_err();
     for says in [
-        "numbers = 3",
+        "the shared db:1 has room for 3 projects",
         "a, b, c",
-        "doze reset db --for",
-        "/home/.doze/shared/doze.hcl",
+        "a container of its own",
     ] {
         assert!(why.contains(says), "{says}: {why}");
     }
@@ -179,7 +182,11 @@ fn numbers_are_the_lowest_free_and_run_out_with_a_clear_sentence() {
         1
     );
     // One given back is the next one given.
-    users.get_mut("db").unwrap().retain(|r| r.stack != "b");
+    users
+        .get_mut("db")
+        .unwrap()
+        .parts
+        .retain(|r| r.stack != "b");
     assert_eq!(
         ask(&mut users, Some(3), "d", &f.path("d")).unwrap().number,
         2
@@ -199,12 +206,16 @@ fn a_lower_limit_leaves_the_parts_above_it() {
         3
     );
     ask(&mut users, Some(2), "d", &f.make("d")).unwrap_err();
-    users.get_mut("db").unwrap().retain(|r| r.stack != "a");
+    users
+        .get_mut("db")
+        .unwrap()
+        .parts
+        .retain(|r| r.stack != "a");
     assert_eq!(
         ask(&mut users, Some(2), "d", &f.path("d")).unwrap().number,
         1
     );
-    assert_eq!(users["db"].len(), 3);
+    assert_eq!(users["db"].parts.len(), 3);
 }
 
 #[test]
@@ -230,7 +241,7 @@ fn who_asks_must_have_a_label_and_a_whole_path() {
     let mut users = Users::new();
     ask(&mut users, None, "a;b", &f.make("a")).unwrap_err();
     ask(&mut users, None, "shop", "code/shop").unwrap_err();
-    assert!(users.values().all(Vec::is_empty), "{users:?}");
+    assert!(users.values().all(|s| s.parts.is_empty()), "{users:?}");
 }
 
 /// A folder on a disk that is not plugged in keeps its part: nobody else comes in on its name.
@@ -245,5 +256,5 @@ fn a_part_on_a_disk_that_is_away_is_not_taken_over() {
     ask(&mut users, None, "shop", &gone).unwrap();
     let e = ask(&mut users, None, "shop", &f.make("shop")).unwrap_err();
     assert!(e.contains("its disk may not be plugged in"), "{e}");
-    assert_eq!(users["db"][0].dir, gone);
+    assert_eq!(users["db"].parts[0].dir, gone);
 }

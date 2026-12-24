@@ -1,0 +1,218 @@
+//! Shared containers added to a running daemon and taken out of it: by whom, in what order, and what the others' clients
+//! notice.
+#![allow(clippy::unwrap_used)]
+
+use crate::share::fake::{daemon, echoes, folder};
+use crate::share::{Limits, Parts};
+use doze_config::shared_image::SharedImage;
+use doze_control::{Op, fault};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::time::Duration;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpStream;
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_container_is_there_from_the_first_ask_to_the_last_part() {
+    let s = daemon(&folder("life")).await;
+    assert!(s.names().is_empty(), "it starts with none");
+    let shop = s.ready("echo:1", "shop").await;
+    assert!(echoes(&shop).await);
+    // The same image spelled another way, and another project: the same container.
+    let blog = s.ready("docker.io/library/echo:1", "blog").await;
+    assert_eq!((blog, s.names()), (shop.clone(), vec!["echo-1".to_owned()]));
+    // A second engine that wants the same port, with names off.
+    let two = s.ready("echo:2", "shop").await;
+    assert_ne!(two, shop);
+    assert!(echoes(&two).await);
+    assert_eq!(
+        s.ran(),
+        ["make STACK=shop", "make STACK=blog", "make STACK=shop"]
+    );
+    // The next daemon has them where they were, before anybody asks.
+    let s = s.again().await;
+    assert_eq!(s.names(), ["echo-1", "echo-2"]);
+    assert!(echoes(&shop).await && echoes(&two).await);
+    // One goes with its last part.
+    assert!(s.forget("echo:1", "shop").await.ok);
+    assert_eq!(s.names(), ["echo-1", "echo-2"]);
+    assert!(s.forget("echo:1", "blog").await.ok);
+    assert_eq!(s.names(), ["echo-2"]);
+    assert!(!s.record().contains("echo:1"), "{}", s.record());
+    assert!(!echoes(&shop).await);
+    let r = s.forget("echo:1", "blog").await;
+    assert_eq!(
+        (r.code.as_str(), r.error.as_str()),
+        (fault::NOT_FOUND, "no project uses a shared echo:1")
+    );
+    // And comes back.
+    assert!(echoes(&s.ready("echo:1", "blog").await).await);
+    s.end().await;
+}
+
+/// A client that writes without a pause to one container while others are added and taken out again and again: it reads
+/// every word back, on one connection, and no word takes long.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn adding_one_neither_closes_nor_holds_up_anothers_connections() {
+    let s = daemon(&folder("writer")).await;
+    let at = s.ready("echo:1", "shop").await;
+    let (done, words) = (
+        Arc::new(AtomicBool::new(false)),
+        Arc::new(AtomicU64::new(0)),
+    );
+    let writer = {
+        let (done, words) = (done.clone(), words.clone());
+        tokio::spawn(async move {
+            let mut c = TcpStream::connect(&at).await.unwrap();
+            let mut longest = Duration::ZERO;
+            while !done.load(Ordering::SeqCst) {
+                let n = words.fetch_add(1, Ordering::SeqCst).to_be_bytes();
+                let mut back = [0u8; 8];
+                let from = std::time::Instant::now();
+                c.write_all(&n).await.unwrap();
+                c.read_exact(&mut back).await.unwrap();
+                assert_eq!(back, n);
+                longest = longest.max(from.elapsed());
+            }
+            longest
+        })
+    };
+    for _ in 0..5 {
+        let before = words.load(Ordering::SeqCst);
+        tokio::join!(
+            s.ready("echo:2", "blog"),
+            s.ready("echo:3", "blog"),
+            s.ready("echo:4", "blog"),
+        );
+        for i in ["echo:2", "echo:3", "echo:4"] {
+            assert!(s.forget(i, "blog").await.ok);
+        }
+        assert!(words.load(Ordering::SeqCst) > before);
+    }
+    done.store(true, Ordering::SeqCst);
+    let longest = writer.await.unwrap();
+    println!(
+        "{} words, the longest took {longest:?}",
+        words.load(Ordering::SeqCst)
+    );
+    assert!(longest < Duration::from_secs(1), "{longest:?}");
+    s.end().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn many_first_asks_for_one_image_add_it_once() {
+    let s = daemon(&folder("once")).await;
+    let (a, b, c, d, e, f) = tokio::join!(
+        s.ready("echo:1", "a"),
+        s.ready("echo:1", "b"),
+        s.ready("echo:1", "c"),
+        s.ready("echo:1", "a"),
+        s.ready("echo:1", "b"),
+        s.ready("echo:1", "c"),
+    );
+    assert!([b, c, d, e, f].iter().all(|x| *x == a));
+    assert_eq!(s.names(), ["echo-1"]);
+    assert_eq!(s.ran().len(), 3);
+    // There is room for three.
+    let r = s.call(Op::ShareJoin, s.ask("echo:1", "d")).await;
+    assert!(r.error.contains("has room for 3 projects"), "{}", r.error);
+    s.end().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn one_that_cannot_be_added_leaves_nothing_and_is_added_when_it_can_be() {
+    let s = daemon(&folder("undo")).await;
+    s.seen.broken.store(true, Ordering::SeqCst);
+    let r = s.call(Op::ShareJoin, s.ask("echo:1", "shop")).await;
+    assert_eq!(
+        r.error,
+        "the shared echo:1 could not be added: it is broken"
+    );
+    assert!(s.names().is_empty() && !s.record().contains("shop"));
+    s.seen.broken.store(false, Ordering::SeqCst);
+    s.ready("echo:1", "shop").await;
+    s.end().await;
+}
+
+/// A daemon killed right after the record was written, and one killed when the last part had gone and the container had
+/// not: the next one ends what was begun.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_crash_after_the_record_is_finished_at_the_next_start() {
+    let dir = folder("crash");
+    std::fs::create_dir_all(&dir).unwrap();
+    let parts = Parts::new(doze_fs::fs::RealFs, &dir, Limits::default());
+    let who = |s: &str| {
+        let d = dir.join("code").join(s);
+        std::fs::create_dir_all(&d).unwrap();
+        (s.to_owned(), d.to_string_lossy().into_owned())
+    };
+    let one = SharedImage::read("echo:1").unwrap();
+    parts.enter(&one, None, who("shop")).await.unwrap();
+    let empty = r#""echo-2": {"image": "echo:2", "parts": []}, "echo-1""#;
+    let record = std::fs::read_to_string(dir.join("shares.json")).unwrap();
+    std::fs::write(
+        dir.join("shares.json"),
+        record.replacen("\"echo-1\"", empty, 1),
+    )
+    .unwrap();
+    let s = daemon(&dir).await;
+    assert_eq!(s.names(), ["echo-1"]);
+    assert!(!s.record().contains("echo:2"), "{}", s.record());
+    assert!(echoes(&s.ready("echo:1", "shop").await).await);
+    s.end().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_acts_name_it_by_its_image_and_off_outlives_the_daemon() {
+    let s = daemon(&folder("acts")).await;
+    let at = s.ready("echo:1", "shop").await;
+    for op in [Op::Sleep, Op::Restart, Op::Off] {
+        let r = s.act(op, "docker.io/library/echo:1").await;
+        assert!(r.ok, "{op:?}: {}", r.error);
+        assert_eq!(s.running("echo-1"), op == Op::Restart, "{op:?}");
+    }
+    let r = s.call(Op::ShareReady, s.ask("echo:1", "shop")).await;
+    assert_eq!(
+        (r.code.as_str(), r.error.as_str()),
+        (
+            fault::OFF,
+            "the shared echo:1 is off; `doze containers on echo:1` turns it on"
+        )
+    );
+    // A join is answered all the same: the project starts, and says the rest.
+    assert!(s.call(Op::ShareJoin, s.ask("echo:1", "shop")).await.ok);
+    assert!(!echoes(&at).await);
+    let s = s.again().await;
+    assert!(s.d.engine().get("echo-1").unwrap().off);
+    assert!(!echoes(&at).await, "a connection wakes one that is off");
+    assert!(s.act(Op::On, "echo-1").await.ok);
+    assert!(echoes(&at).await);
+    let s = s.again().await;
+    assert!(!s.d.engine().get("echo-1").unwrap().off);
+    // Every project's data: not before the volumes can be deleted.
+    let r = s.act(Op::Reset, "echo:1").await;
+    assert!(
+        r.error.contains("cannot delete all the data"),
+        "{}",
+        r.error
+    );
+    s.end().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_has_no_recipe_or_no_version_is_refused_and_recorded_nowhere() {
+    let s = daemon(&folder("refused")).await;
+    for (image, code, says) in [
+        ("mysql:9", fault::NOT_FOUND, "It shares echo"),
+        ("echo", fault::USAGE, "does not say which version"),
+        ("", fault::USAGE, "is not an image"),
+    ] {
+        for op in [Op::ShareJoin, Op::ShareReady] {
+            let r = s.call(op, s.ask(image, "shop")).await;
+            assert_eq!(r.code, code, "{image}: {}", r.error);
+            assert!(r.error.contains(says), "{image}: {}", r.error);
+        }
+    }
+    assert_eq!(s.record(), "");
+    s.end().await;
+}

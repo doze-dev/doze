@@ -122,7 +122,12 @@ async fn instances(d: &Daemon, w: &Writer, id: u64) -> Done {
     let mut said = Timestamp::zero();
     loop {
         let reread = d.reread_at();
-        let now = view::snapshot(d.engine(), &d.labels(), &d.inner.containers, &d.around());
+        let now = view::snapshot(
+            d.engine(),
+            &d.labels(),
+            &d.inner.containers.now(),
+            &d.around(),
+        );
         let mut frame = Frame {
             topic: "instances".into(),
             snapshot: first,

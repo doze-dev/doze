@@ -4,12 +4,14 @@
 
 use super::*;
 use crate::Daemon;
-use crate::share::answer::tests::{Shared, shared_at};
+use crate::share::fake::{Shared, daemon_at, folder};
+use doze_config::{Kind, Spec};
 use doze_control::{Client, Request, Response};
 use doze_engine::stack::When;
 use doze_engine::tasks::TaskSpec;
 use doze_engine::{Cause, Engine, ProcessSpec, Service, State};
 use std::path::Path;
+use std::sync::atomic::Ordering;
 
 /// doze's daemon for shared containers, serving in a doze home of its own, and one stack that uses its `db`.
 struct World {
@@ -33,12 +35,21 @@ fn joins(home: &Path) -> Joins {
 
 /// The stack `shop`: `migrate` writes a line in `ran` each time and needs `db`, `api` needs both, `web` needs only `api`.
 fn shop(dir: &Path, joins: Joins) -> Daemon {
-    let src = "stack = \"shop\"\n\nuse \"db\" {\n  container = \"db:1\"\n}\n";
-    let path = dir.join("doze.hcl").to_string_lossy().into_owned();
-    std::fs::write(&path, src).unwrap();
-    let none = &doze_config::NoModules;
-    let cfg = crate::entry::load(&path, "0.0.0", none, BTreeMap::new(), &joins).unwrap();
-    let db = joins.part(&cfg.instances[0]).unwrap();
+    let image = SharedImage::read("secret:1").unwrap();
+    let who = Who {
+        stack: "shop",
+        dir: &dir.to_string_lossy(),
+        names: false,
+    };
+    joins.join(who, &image).unwrap();
+    let db = joins.part(&Instance {
+        kind: Some(Kind::Container),
+        name: "db".into(),
+        spec: Spec::Shared(image),
+        enabled: true,
+        ..Instance::default()
+    });
+    let db = db.unwrap();
     let app = |name: &str| {
         Service::process(
             name,
@@ -59,12 +70,12 @@ fn shop(dir: &Path, joins: Joins) -> Daemon {
 
 /// The test's own `n` is all its folder is called: a socket's path has to fit in 103 bytes, and a Mac's temporary folder
 /// takes half of them.
-fn world(tag: &str, n: u8) -> World {
+async fn world(tag: &str, n: u8) -> World {
     let dir = std::env::temp_dir().join(format!("{n}{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let run = crate::ctl::RunDir::of(doze_projects::shared::key(&dir).dir());
-    let hidden = shared_at(tag, run.socket());
+    let hidden = daemon_at(&folder(&format!("using-{tag}")), run.socket()).await;
     let _serving = hidden.d.serve().unwrap();
     let d = shop(&dir, joins(&dir));
     World {
@@ -91,17 +102,19 @@ impl World {
 
     async fn end(self) {
         self.d.engine().shutdown().await;
+        let _ = std::fs::remove_dir_all(&self.dir);
         self.hidden.d.engine().shutdown().await;
+        let _ = std::fs::remove_dir_all(&self.hidden.dir);
     }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_start_wakes_it_and_makes_the_part_and_nothing_before_does() {
-    let w = world("start", 1);
-    assert!(!w.hidden.running("db"), "read, and not woken");
+    let w = world("start", 1).await;
+    assert!(!w.hidden.running("secret-1"), "read, and not woken");
     assert!(w.hidden.ran().is_empty());
     w.d.engine().wake("api", Cause::Command).await.unwrap();
-    assert!(w.hidden.running("db"));
+    assert!(w.hidden.running("secret-1"));
     assert_eq!(w.hidden.ran(), ["make STACK=shop"]);
     assert_eq!(w.migrated(), 1);
     w.end().await;
@@ -110,15 +123,15 @@ async fn a_start_wakes_it_and_makes_the_part_and_nothing_before_does() {
 /// What a person sees of it: which container and where; never the password, nor a state this daemon does not know.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn its_row_says_which_container_and_no_password() {
-    let w = world("row", 2);
+    let w = world("row", 2).await;
     w.d.engine().wake("api", Cause::Command).await.unwrap();
+    let part = &w.d.inner.uses["db"];
     let status = crate::unary::answer(&w.d, &Request::op(Op::Status)).await;
     let db = status.instances.iter().find(|i| i.name == "db").unwrap();
     assert_eq!(
         (db.state.as_str(), db.shared.as_str(), db.address.as_str()),
-        ("shared", "db:1", "127.0.0.1:5432")
+        ("shared", "secret:1", part.given.address.as_str())
     );
-    let part = &w.d.inner.uses["db"];
     let password = part.given.url.split(['@', ':']).nth(2).unwrap().to_owned();
     assert_eq!(password.len(), 32);
     for said in [
@@ -146,7 +159,7 @@ fn holds(dir: &Path, secret: &str) -> bool {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_reset_stops_and_wakes_what_uses_it_and_migrates_again() {
-    let w = world("reset", 3);
+    let w = world("reset", 3).await;
     let e = w.d.engine();
     e.wake("web", Cause::Command).await.unwrap();
     w.hidden.ran();
@@ -169,7 +182,7 @@ async fn a_reset_stops_and_wakes_what_uses_it_and_migrates_again() {
 /// What was asleep stays asleep.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_reset_wakes_nothing_that_was_asleep() {
-    let w = world("asleep", 4);
+    let w = world("asleep", 4).await;
     let e = w.d.engine();
     e.wake("api", Cause::Command).await.unwrap();
     e.stop("api", Cause::Command).await.unwrap();
@@ -183,10 +196,10 @@ async fn a_reset_wakes_nothing_that_was_asleep() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn after_a_reset_that_failed_what_was_stopped_stays_stopped() {
-    let w = world("failed", 5);
+    let w = world("failed", 5).await;
     let e = w.d.engine();
     e.wake("api", Cause::Command).await.unwrap();
-    w.hidden.fail(true);
+    w.hidden.seen.denies.store(true, Ordering::SeqCst);
     let r = w.reset().await;
     assert!(!r.ok);
     assert!(
@@ -199,7 +212,7 @@ async fn after_a_reset_that_failed_what_was_stopped_stays_stopped() {
         r.error
     );
     assert!(!w.state("api").running());
-    w.hidden.fail(false);
+    w.hidden.seen.denies.store(false, Ordering::SeqCst);
     assert!(w.reset().await.ok, "and it can be tried again");
     e.wake("api", Cause::Command).await.unwrap();
     assert_eq!(w.migrated(), 2);
@@ -209,9 +222,12 @@ async fn after_a_reset_that_failed_what_was_stopped_stays_stopped() {
 /// The password the stack was started with is not the one it has now: its apps would sign in with the wrong one.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_part_reached_another_way_than_at_the_start_is_refused() {
-    let w = world("moved", 7);
+    let w = world("moved", 7).await;
     let ask = &w.d.inner.uses["db"].ask;
-    let mut other = Client::socket(w.hidden.socket()).named("t").dial().unwrap();
+    let mut other = Client::socket(&w.hidden.d.inner.socket)
+        .named("t")
+        .dial()
+        .unwrap();
     let forget = ShareAsk {
         forget: true,
         ..ask.clone()

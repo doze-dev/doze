@@ -2,10 +2,9 @@
 // failure or one ordinary thing. After each, `World.check` has every project read back what it wrote. A step leaves
 // every project it touched up again, so any order of them is a run.
 
-import { join } from "node:path";
 import type { Member, World } from "./shared-world";
 import { Written } from "./shared-model";
-import { alive, run, say, sleep } from "./sys";
+import { alive, say, sleep } from "./sys";
 
 /** The shared containers, by image as a project asks for one, and by the name doze gives it. */
 export const IMAGE = { eighteen: "postgres:18", seventeen: "postgres:17" };
@@ -109,7 +108,7 @@ export const STEPS: Record<string, Step> = {
       need(now?.used_by.sort().join() === "alpha,beta", `both have a part: ${JSON.stringify(now)}`);
     },
   },
-  sleep: { title: "sleep", run: async (w) => w.sleeps(EIGHTEEN) },
+  sleep: { title: "asleep by itself, two minutes after the last connection", once: true, run: async (w) => w.slept(EIGHTEEN, 200) },
   "wake-alpha": {
     title: "sleep, and woken by alpha",
     run: async (w) => {
@@ -313,6 +312,6 @@ export const ANY = Object.keys(STEPS).filter((name) => !STEPS[name]?.once);
 /** The state of the machine when a step failed: enough to see why without the folder. */
 export async function scene(w: World): Promise<string> {
   const tail = (name: string) => w.log(name).split("\n").slice(-25).map((l) => `    ${name}| ${l}`).join("\n");
-  const said = await run([w.doze, "-c", join(w.home, "shared"), "status"], { cwd: w.work, env: w.env });
-  return [said.out + said.err, tail("shared"), ...[...w.members.keys()].map(tail)].join("\n");
+  const said = await w.shared(EIGHTEEN).catch(String);
+  return [`${EIGHTEEN}: ${JSON.stringify(said)}`, tail("shared"), ...[...w.members.keys()].map(tail)].join("\n");
 }

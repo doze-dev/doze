@@ -1,11 +1,12 @@
-//! `shares.json`: who has a part of each shared container, and everything doze knows of it. This file is the one record;
-//! nothing is given out before it is in it and on the disk. It holds passwords, so only its owner may read it, and
+//! `shares.json`: which containers are shared, and who has a part of each. This file is the one list of them: the daemon
+//! starts from it, and nobody edits it. Nothing is given out before it is in it and on the disk. It holds passwords, so only its owner may read it, and
 //! nothing here prints one.
 //!
 //! One that is there and cannot be read stops the sharing, and is left as it is: an empty one in its place would give
 //! each stack another password, and a number that may be somebody else's.
 
 use super::state::Phase;
+use doze_config::shared_image::SharedImage;
 use doze_fs::fs::{Fs, RealFs, read_file, write_durably_private};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -48,8 +49,25 @@ impl std::fmt::Debug for Record {
     }
 }
 
-/// The parts of each container, in the order they were asked for.
-pub(super) type Users = BTreeMap<String, Vec<Record>>;
+/// One shared container. It is there while a project has a part of it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Shared {
+    /// Its image, as [`SharedImage`] says it: two spellings of one image are one container.
+    pub image: String,
+    /// Its port on 127.0.0.1 where names are off, once it was given one: the engine's own, or a free one when that is
+    /// taken.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub port: Option<u16>,
+    /// It was turned off, and stays off when the daemon is started again.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub off: bool,
+    /// The parts, in the order they were asked for.
+    pub parts: Vec<Record>,
+}
+
+/// Every shared container, by its key: its first name in `<key>.shared.doze`, and its name in the engine.
+pub(super) type Users = BTreeMap<String, Shared>;
 
 /// The file, and what it holds.
 #[derive(Debug)]
@@ -80,7 +98,7 @@ impl<F: Fs> Store<F> {
         crate::read(&self.held).clone()
     }
 
-    /// Who has a part. It may read the file: on a blocking thread.
+    /// What is shared, and who has a part. It may read the file: on a blocking thread.
     ///
     /// # Errors
     /// The file is there and cannot be read.
@@ -163,9 +181,18 @@ fn read<F: Fs>(fs: &F, path: &Path) -> Result<Arc<Users>, String> {
 
 /// What must hold of every record, whoever wrote the file.
 fn check(users: &Users) -> Result<(), String> {
-    for (container, records) in users {
+    let mut images = BTreeSet::new();
+    for (container, shared) in users {
+        name(container)?;
+        let image = SharedImage::read(&shared.image)?.to_string();
+        if image != shared.image {
+            return Err(format!("{} is written as {image}", shared.image));
+        }
+        if !images.insert(image) {
+            return Err(format!("{} is there twice", shared.image));
+        }
         let (mut stacks, mut numbers) = (BTreeSet::new(), BTreeSet::new());
-        for r in records {
+        for r in &shared.parts {
             name(&r.stack)?;
             if r.number == 0 {
                 return Err(format!("{} has the number 0 in {container}", r.stack));

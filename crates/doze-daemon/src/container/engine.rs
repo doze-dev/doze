@@ -128,6 +128,20 @@ pub fn stop_if_up(socket: &Path, name: &str) -> Result<(), String> {
     }
 }
 
+/// Container `name` gone from the engine, and its volumes left; one that is not there is as good.
+pub fn remove(socket: &Path, name: &str) -> Result<(), String> {
+    let mut c = connect(socket)?;
+    match c.call(Op::ContainerRemove {
+        container: name.to_owned(),
+        force: true,
+        volumes: false,
+    }) {
+        Ok(_) => Ok(()),
+        Err(f) if f.code == ErrorCode::NotFound => Ok(()),
+        Err(f) => Err(said(&format!("removing {name}"), &f)),
+    }
+}
+
 /// The host port its published port is on, as it was made.
 fn published(v: &ContainerView) -> Option<u16> {
     v.request.ports.iter().find_map(|p| match p.host_port {
