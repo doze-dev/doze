@@ -17,20 +17,22 @@ impl Inner {
         self.owner_key.as_ref() == Some(key)
     }
 
-    /// That daemon as last seen; `None` while it does not run.
+    /// That daemon as last seen; while it does not run, what the record has (`hub::keeper`), as one that does not.
     pub(super) fn owner(&self) -> Option<StackView> {
-        let s = self.stacks.get(self.owner_key.as_ref()?)?;
-        Some(running_view(s, &|k| self.acting.contains(k)))
+        match self.stacks.get(self.owner_key.as_ref()?) {
+            Some(s) => Some(running_view(s, &|k| self.acting.contains(k))),
+            None => self.owner_on_record(),
+        }
     }
 }
 
-/// `view` with each container it shares said as the owner says it. While the owner's daemon does not answer nobody
-/// knows its state, so none is folded in, and it reads "restarting".
+/// `view` with each container it shares said as the owner says it. `owner` is `None` while nobody
+/// knows its state: none is folded in, and it reads "restarting".
 pub(super) fn folded(mut view: StackView, owner: Option<&StackView>) -> StackView {
     if view.instances.iter().all(|v| v.shared.is_empty()) {
         return view;
     }
-    let owner = owner.filter(|o| o.link.is_live()).map(|o| Owner {
+    let owner = owner.map(|o| Owner {
         instances: &o.instances,
         idle_timeout: GoDuration::from_std(o.idle_timeout),
     });
@@ -39,8 +41,8 @@ pub(super) fn folded(mut view: StackView, owner: Option<&StackView>) -> StackVie
 }
 
 impl Hub {
-    /// doze's own daemon for the shared containers, as a view of its containers, journal and meters; `None` while it
-    /// does not run. It is in no list of stacks.
+    /// doze's own daemon for the shared containers, as a view of its containers, journal and meters; while it does
+    /// not run, of what the record has of them (`running` is false then). It is in no list of stacks.
     #[must_use]
     pub fn sharing(&self) -> Option<StackView> {
         lock(&self.shared.inner).owner()

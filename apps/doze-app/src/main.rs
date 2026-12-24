@@ -27,6 +27,7 @@ mod facts;
 mod fixture;
 mod handsoff;
 mod instance;
+mod keeper;
 mod keycap;
 mod kit;
 mod library;

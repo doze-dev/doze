@@ -20,6 +20,67 @@ fn beside(name: &str) -> Option<(&'static str, &'static str)> {
     }
 }
 
+/// Whether `name` is a home whose shared containers nobody runs, because no stack is up: `shared-away`, or
+/// `shared-lost`, whose daemon was killed. One of them is not available.
+pub(super) fn away(name: &str) -> bool {
+    matches!(name, "shared-away" | "shared-lost")
+}
+
+/// The record of such a home; no act on it can work.
+#[derive(Debug)]
+struct Kept(doze_desk::Recorded);
+
+impl doze_desk::Keeper for Kept {
+    fn recorded(&self, _: &Path) -> Option<Result<doze_desk::Recorded, String>> {
+        Some(Ok(self.0.clone()))
+    }
+
+    fn ask(&self, _: &Path, _: bool, _: doze_desk::Asked<'_>) -> Result<(), doze_control::Error> {
+        Err(doze_control::Error::Refused(
+            "this is a fixture; no daemon starts here".to_owned(),
+        ))
+    }
+}
+
+pub(super) fn keeper(
+    name: &str,
+    work: &Path,
+) -> anyhow::Result<Option<std::sync::Arc<dyn doze_desk::Keeper>>> {
+    if !away(name) {
+        return Ok(None);
+    }
+    let crashed = name == "shared-lost";
+    let asleep = doze_display::Look::Asleep.word();
+    let row = |v: doze_control::InstanceView| doze_control::InstanceView {
+        state: if crashed { "unknown" } else { "reaped" }.to_owned(),
+        container: if crashed { "unknown" } else { asleep }.to_owned(),
+        endpoint: v.endpoint,
+        address: v.address,
+        domain: v.domain,
+        used_by: v.used_by,
+        run: v.run,
+        kind: v.kind,
+        engine: v.engine,
+        name: v.name,
+        ..doze_control::InstanceView::default()
+    };
+    let mut instances: Vec<_> = script("shared", work)?
+        .status
+        .instances
+        .into_iter()
+        .map(row)
+        .collect();
+    if let Some(v) = instances.iter_mut().find(|v| v.name == "rabbitmq-4") {
+        "failed".clone_into(&mut v.state);
+        v.container.clear();
+        v.last_error = "the shared container rabbitmq-4 is not available: its port 5672 on 127.0.0.1 is held by beam.smp (pid 812). Its projects' apps look for it there, so doze gives it no other: it comes back once the port is free".to_owned();
+    }
+    Ok(Some(std::sync::Arc::new(Kept(doze_desk::Recorded {
+        instances,
+        crashed,
+    }))))
+}
+
 /// Whether `name` is one of these homes.
 pub(super) fn is(name: &str) -> bool {
     beside(name).is_some()
@@ -99,7 +160,7 @@ pub(super) fn start(
 }
 
 /// blog: stopped, up yesterday.
-fn seed_blog(home: &Path, work: &Path) -> anyhow::Result<()> {
+pub(super) fn seed_blog(home: &Path, work: &Path) -> anyhow::Result<()> {
     let dir = work.join("blog");
     std::fs::create_dir_all(&dir).context("blog's folder")?;
     std::fs::write(dir.join("doze.hcl"), BLOG).context("blog's doze.hcl")?;

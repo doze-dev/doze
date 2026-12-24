@@ -182,12 +182,6 @@ pub struct InstanceView {
     /// that their apps are stopped (`share.quiet`). While there are any, no connection goes through to it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub waits_for: Vec<super::share::ShareProject>,
-    /// Rust daemon, additive: for a container a block shares with other stacks (`shared = true`), the shared
-    /// container's name (`shared_name`, or the one made from the image): which one it is. Its state is that
-    /// container's, which this daemon does not know and does not say: `state` is the word `shared` until
-    /// [`crate::shared::said`] folds the owner's view in.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub shared: String,
     /// Rust daemon, additive: who holds the port its last start could not listen on, as the daemon that saw the
     /// failure found it (`held.rs`). The failure's first line says the same in words ("127.0.0.1:8025 is held by
     /// post's mail"); this is for a page to act on, so nothing reads those words back. `None` once another failure,

@@ -1,7 +1,7 @@
 //! What is done to a shared container, asked of doze's own daemon for them: one function an act, each on a short-lived
 //! connection of its own (call them off the UI thread).
 
-use doze_control::Verb;
+use doze_control::{Connection, Verb};
 use doze_projects::StackKey;
 
 use super::Hub;
@@ -39,18 +39,31 @@ impl Hub {
         let owner = self.sharing().ok_or(Error::Restarting)?;
         doze_control::shared::container(&owner.instances, name).ok_or(Error::Restarting)?;
         let verb = match act {
-            SharedAct::Sleep => Verb::Sleep,
-            SharedAct::Wake => Verb::Wake,
-            SharedAct::Restart => Verb::Restart,
-            SharedAct::Off => Verb::Off,
-            SharedAct::On => Verb::On,
-            SharedAct::Reset => Verb::Reset,
-            SharedAct::Delete => {
-                self.live_client(&owner.key)?.dial()?.remove(name, true)?;
-                return Ok(());
-            }
+            SharedAct::Sleep => Some(Verb::Sleep),
+            SharedAct::Wake => Some(Verb::Wake),
+            SharedAct::Restart => Some(Verb::Restart),
+            SharedAct::Off => Some(Verb::Off),
+            SharedAct::On => Some(Verb::On),
+            SharedAct::Reset => Some(Verb::Reset),
+            SharedAct::Delete => None,
         };
-        self.verb(&owner.key, verb, name)
+        let mut ask = |c: &Connection| match verb {
+            Some(verb) => c.run_verb(verb, name).map(drop),
+            None => c.remove(name, true),
+        };
+        match &self.shared.o.keeper {
+            Some(k) => {
+                let twice = !matches!(act, SharedAct::Reset | SharedAct::Delete);
+                k.ask(self.home(), twice, &mut ask)?;
+            }
+            None => ask(&self.live_client(&owner.key)?.dial()?)?,
+        }
+        match verb {
+            Some(verb) if owner.running => self
+                .stack_followed(&owner.key, verb, name)
+                .map_err(Error::NotDone),
+            _ => Ok(()),
+        }
     }
 
     /// What restarting the running stack `key` on the doze.hcl on disk would do to the containers it shares: those

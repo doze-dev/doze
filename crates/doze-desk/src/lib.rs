@@ -60,6 +60,7 @@ pub use hub::{
     Ahead, BlockAsk, ConsoleWatch, EngineSource, FormOutcome, GLANCE_EVERY, Hub, Options, Spots,
     VERB_TIMEOUT, Watch,
 };
+pub use hub::{Asked, Keeper, Recorded};
 pub use name::name_from_key;
 pub use ring::{BACKLOG, LINES_KEPT, LineRef, LogRing, TEXT_KEPT};
 pub use series::{SAMPLES_KEPT, Series};

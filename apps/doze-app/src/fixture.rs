@@ -42,6 +42,8 @@ pub(crate) struct Fixture {
     daemon: Option<FixtureDaemon>,
     /// The other stacks' daemons, and doze's own for the containers they share (`shared`).
     beside: Vec<(StackKey, FixtureDaemon)>,
+    /// The record of the shared containers, for a home where nobody runs them.
+    keeper: Option<Arc<dyn doze_desk::Keeper>>,
     /// The hub's time (a test moves it on with [`Fixture::skew`], and holds it with [`Fixture::hold`]).
     time: time::Time,
     /// The meters frame the daemon goes on sending (none from a `-stale` daemon), for a test to send one now.
@@ -80,10 +82,17 @@ impl Fixture {
     ) -> anyhow::Result<Fixture> {
         let (home, work) = (root.join("home"), root.join("work"));
         std::fs::create_dir_all(&home).context("fixture home")?;
-        if name == "none" && synth.is_none() {
+        let away = shared::away(name);
+        if away {
+            seed::seed_stopped(&home, &work)?;
+            seed_doze(&home)?;
+            shared::seed_blog(&home, &work)?;
+        }
+        if (name == "none" || away) && synth.is_none() {
             return Ok(Fixture {
                 key: None,
                 root,
+                keeper: shared::keeper(name, &work)?,
                 home,
                 daemon: None,
                 beside: Vec::new(),
@@ -129,6 +138,7 @@ impl Fixture {
             key: Some(key),
             root,
             home,
+            keeper: None,
             daemon: Some(daemon),
             beside,
             time: time::Time::default(),
@@ -189,6 +199,7 @@ impl Fixture {
             .unwrap_or_default();
         let mut o = Options::new(self.home.clone());
         o.clock = self.time.clock();
+        o.keeper.clone_from(&self.keeper);
         let beside: std::collections::HashMap<StackKey, PathBuf> = self
             .beside
             .iter()

@@ -267,6 +267,9 @@ impl ContainersView {
                 self.acts.mark(&mut p);
                 let by = (order::effective(e, self.arranged.0), self.arranged.1);
                 doze_desk::shared::lead(&mut p, &self.shared, &self.state, by, self.hub.now());
+                if let Some(why) = self.hub.shared_unread() {
+                    doze_desk::shared::unread(&mut p, &why);
+                }
                 shared::marks(&mut p.groups, &self.shared_acts);
                 Shown::List(doze_desk::containers::filter::filtered(&p, &self.query))
             }

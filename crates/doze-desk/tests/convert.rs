@@ -81,7 +81,6 @@ fn wire_instance() -> wire::InstanceView {
         env_var: "API_URL".into(),
         // The Rust daemon's additive fields (the desk does not show them yet).
         env: Default::default(),
-        shared: String::new(),
         client: String::new(),
         connect: None,
         data_dir: "/data/api".into(),
@@ -188,6 +187,7 @@ fn an_instance_carries_every_field_the_words_read() {
         next_restart: Some(t(4)),
         shared: Some("postgres-18".into()),
         waits_for: Vec::new(),
+        absent: false,
         held_by: Some(held_by()),
         checks: vec![words::Check {
             id: "partition_offline".into(),

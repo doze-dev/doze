@@ -278,3 +278,38 @@ fn a_start_refused_for_settings_asks_whether_to_change_it_for_all(cx: &mut TestA
     vcx.simulate_keystrokes("left enter");
     until(vcx, "it started", |vcx| failed(vcx).is_none());
 }
+
+/// Nobody runs the shared containers and no stack is up: the list and each page, tab by tab, come from the record, and
+/// looking asks no daemon and no engine for anything (`Kept` would refuse, which the window would say).
+#[gpui::test]
+fn looking_at_shared_pages_starts_nothing(cx: &mut TestAppContext) {
+    let (src, root, vcx) = window_with(cx, "shared-away", Some("shared"));
+    go(&root, vcx, Screen::Containers);
+    assert_eq!(src.hub.shared().len(), 5);
+    for name in ["postgres-18", "rabbitmq-4"] {
+        page(&root, vcx, name);
+        for tab in [PageTab::Activity, PageTab::Logs, PageTab::Overview] {
+            vcx.update(|_, cx| {
+                let c = root.read(cx).containers.clone();
+                c.update(cx, |c, cx| c.set_tab(tab, cx));
+            });
+            vcx.run_until_parked();
+        }
+        vcx.update(|_, cx| {
+            let c = root.read(cx).containers.read(cx);
+            assert!(matches!(&c.shown, Shown::Shared(x) if x.page.name == name));
+            assert!(c.shared_acts.is_empty());
+        });
+    }
+    assert!(src.hub.sharing().is_some_and(|s| !s.running));
+}
+
+/// Looking while their daemon runs sends it nothing but what every stack is followed with.
+#[gpui::test]
+fn looking_asks_their_daemon_for_no_act(cx: &mut TestAppContext) {
+    let (src, root, vcx) = opened(cx);
+    page(&root, vcx, "postgres-18");
+    page(&root, vcx, "mysql-8");
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(src.asked_of_shared().is_empty());
+}

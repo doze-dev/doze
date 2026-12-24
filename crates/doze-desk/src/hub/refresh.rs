@@ -19,7 +19,7 @@ impl Hub {
         let records = doze_projects::list(&home);
         let seen: BTreeSet<StackKey> = running.iter().map(|r| r.key.clone()).collect();
         let mut changes = Vec::new();
-        let mut list = false;
+        let mut list = self.read_record(seen.contains(&doze_projects::shared::key(&home)));
         let mut inner = lock(&self.shared.inner);
         inner.owner_key = Some(doze_projects::shared::key(&home));
         for r in running {

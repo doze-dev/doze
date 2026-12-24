@@ -541,14 +541,14 @@ fn overview(
 }
 
 /// What happened to it, newest first, in Home's Recent's own rows.
-fn activity(t: &Tokens, rows: &[Recent]) -> gpui::Div {
+fn activity(t: &Tokens, rows: &[Recent], quiet: &'static str) -> gpui::Div {
     let mut c = card(t).child(heading(
         t,
         "Activity",
         Some("its wakes and sleeps, for every stack"),
     ));
     if rows.is_empty() {
-        return c.child(div().text_color(t.dim).child("Nothing yet."));
+        return c.child(div().text_color(t.dim).child(quiet));
     }
     for r in rows {
         c = c.child(crate::library::recent::line(t, r));
@@ -566,7 +566,7 @@ pub(super) fn page(
 ) -> gpui::Div {
     let body = match v.tab {
         PageTab::Logs => super::logs::tab(t, v, &x.page.key, cx),
-        PageTab::Activity => activity(t, &x.activity),
+        PageTab::Activity => activity(t, &x.activity, x.page.quiet),
         _ => overview(t, &x.page, width >= BESIDE, cx),
     };
     div()

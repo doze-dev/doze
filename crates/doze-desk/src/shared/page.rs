@@ -8,6 +8,7 @@ use doze_display::{self as words, Look as Word, plural};
 use doze_projects::StackKey;
 
 use super::{Shared, SharedAct, User, alone};
+use crate::containers::settings::capital;
 use crate::overview::Look;
 
 /// The page.
@@ -32,6 +33,8 @@ pub struct SharedPage {
     /// The figure and what it is of: `64 MB`, `for all stacks`.
     pub memory: (String, &'static str),
     pub conns: (String, &'static str),
+    /// What Activity says while it has no line.
+    pub quiet: &'static str,
 }
 
 /// One stack in "Used by".
@@ -145,18 +148,74 @@ fn why(s: &Shared, look: Word, now: SystemTime) -> Why {
             "doze’s own process for it stopped, and doze is bringing it back. A connection is refused until then."
                 .to_owned(),
         ),
-        Word::Failed | Word::Crashing => quiet(
-            "Why it failed",
-            match words::first_line(&s.view.last_error) {
-                "" => "Its log says why. The next connection tries again.".to_owned(),
-                e => format!("{e}. The next connection tries again."),
-            },
+        Word::Unknown | Word::Failed | Word::Crashing => not_well(s, look),
+        _ if s.recorded => quiet(
+            "Why it’s asleep",
+            "No stack that uses it runs. It starts with the next one that does, or with Wake.".to_owned(),
         ),
         _ => quiet(
             "Why it’s asleep",
             format!("Nobody is connected. {again}"),
         ),
     }
+}
+
+/// Why nobody knows its state, or why it does not run though it should.
+fn not_well(s: &Shared, look: Word) -> Why {
+    let error = words::first_line(&s.view.last_error).trim_end_matches('.');
+    let (title, then) = match look {
+        Word::Unknown if s.recorded => (
+            "Why its state is not known",
+            "doze’s own process for it was killed, so it may still run. Wake it, or start a stack that uses it, and doze looks again.".to_owned(),
+        ),
+        Word::Unknown => (
+            "Why its state is not known",
+            "doze lost sight of the containers engine, and is looking for it again.".to_owned(),
+        ),
+        _ if s.words().absent => {
+            // The title has said that much of its sentence.
+            let said = format!("the shared container {} is not available: ", s.name);
+            let why = error.strip_prefix(&said).unwrap_or(error);
+            (
+                "Why it is not available",
+                format!("{}. Wake tries again.", capital(why)),
+            )
+        }
+        _ if error.is_empty() => (
+            "Why it failed",
+            "Its log says why. The next connection tries again.".to_owned(),
+        ),
+        _ => (
+            "Why it failed",
+            format!("{error}. The next connection tries again."),
+        ),
+    };
+    Why {
+        title: title.to_owned(),
+        pill: String::new(),
+        beside: "",
+        then,
+    }
+}
+
+/// Its memory and its connections, each with what the figure is of.
+fn figures(s: &Shared, look: Word) -> [(String, &'static str); 2] {
+    if look == Word::Unknown {
+        return [("–".to_owned(), "not known"), ("–".to_owned(), "not known")];
+    }
+    let v = s.words();
+    let ram = u64::try_from(s.view.ram).unwrap_or(0);
+    let memory = if !words::awake_now(&v) {
+        ("0 MB".to_owned(), "it holds none while it does not run")
+    } else if ram > 0 {
+        (bytes(ram), "for all stacks")
+    } else {
+        ("–".to_owned(), "not measured yet")
+    };
+    [
+        memory,
+        (words::connections(&v).to_string(), "all stacks together"),
+    ]
 }
 
 /// The page of `s`. `home` is where `~` stands.
@@ -198,8 +257,7 @@ pub fn page(s: &Shared, now: SystemTime, home: Option<&str>) -> SharedPage {
     if n == 0 && look != Word::Restarting {
         menu.push(SharedAct::Delete);
     }
-    let ram = u64::try_from(s.view.ram).unwrap_or(0);
-    let conns = words::connections(&v);
+    let [memory, conns] = figures(s, look);
     SharedPage {
         key: s.key(),
         name: s.name.clone(),
@@ -219,13 +277,12 @@ pub fn page(s: &Shared, now: SystemTime, home: Option<&str>) -> SharedPage {
             address: s.view.address.clone(),
             data: "kept when it sleeps, restarts or is updated",
         },
-        memory: if awake && ram > 0 {
-            (bytes(ram), "for all stacks")
-        } else if awake {
-            ("–".to_owned(), "not measured yet")
+        memory,
+        conns,
+        quiet: if s.recorded {
+            "Nothing now: doze’s own process for the shared containers does not run, and starts with the next stack that uses one."
         } else {
-            ("0 MB".to_owned(), "it holds none while it does not run")
+            "Nothing yet."
         },
-        conns: (conns.to_string(), "all stacks together"),
     }
 }

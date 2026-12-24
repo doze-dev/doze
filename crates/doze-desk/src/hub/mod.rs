@@ -4,6 +4,7 @@
 mod acting;
 mod blocks;
 mod engine;
+mod keeper;
 mod machine;
 mod refresh;
 mod shared_acts;
@@ -13,6 +14,7 @@ mod watch;
 
 pub use blocks::{BlockAsk, FormOutcome};
 pub use engine::EngineSource;
+pub use keeper::{Asked, Keeper, Recorded};
 pub use machine::Spots;
 pub use shared_acts::Ahead;
 pub use verbs::VERB_TIMEOUT;
@@ -55,6 +57,8 @@ pub struct Options {
     pub engine: EngineSource,
     /// The machine's files to watch ([`Spots`]): none for a test's or a fixture's hub.
     pub spots: Option<Spots>,
+    /// The shared containers while no daemon runs them ([`Keeper`]): none for a test's or a fixture's hub.
+    pub keeper: Option<Arc<dyn Keeper>>,
 }
 
 impl fmt::Debug for Options {
@@ -81,6 +85,7 @@ impl Options {
             policy: Policy::default(),
             engine: EngineSource::Off,
             spots: None,
+            keeper: None,
         }
     }
 }
@@ -138,6 +143,8 @@ struct Inner {
     acting: BTreeSet<StackKey>,
     /// The key of doze's own daemon for the shared containers (`hub::shares`).
     owner_key: Option<StackKey>,
+    /// What the record says of the shared containers while no daemon runs them (`hub::keeper`).
+    recorded: Option<Result<Recorded, String>>,
 }
 
 impl Hub {
@@ -242,7 +249,7 @@ impl Hub {
     pub fn stacks(&self) -> Vec<StackView> {
         let inner = lock(&self.shared.inner);
         let acting = |k: &StackKey| inner.acting.contains(k);
-        let owner = inner.owner();
+        let owner = inner.owner_for_stacks();
         let mut out: Vec<StackView> = inner
             .stacks
             .iter()
@@ -273,7 +280,7 @@ impl Hub {
         if let Some(s) = inner.stacks.get(key) {
             return Some(shares::folded(
                 running_view(s, &acting),
-                inner.owner().as_ref(),
+                inner.owner_for_stacks().as_ref(),
             ));
         }
         inner

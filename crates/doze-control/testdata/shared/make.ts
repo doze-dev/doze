@@ -133,7 +133,10 @@ const states: [string, number, string, Any][] = [
   ["crashing", 13, "crashing", { last_error: "exit status 1", restart_count: 2, restart_max: 5 }],
   ["waiting", 12, "booting", { waits_for: uses("market") }],
   ["off", 11, "reaped", { disabled: true }],
-  ["failed", 9, "failed", { last_error: "data directory was initialized by another version" }],
+  ["failed", 9, "failed", { last_error: "data directory was initialized by another version", container: "stopped" }],
+  // Its port is another program's: it was never started, so the engine has no word for it.
+  ["unavailable", 14, "failed", { last_error: "the shared container postgres-14 is not available: its port 5432 on 127.0.0.1 is held by postgres (pid 812)" }],
+  ["unknown", 8, "unknown", { container: "unknown" }],
 ];
 const db = (n: string, tag: number) => shares(n, `postgres:${tag}`, `postgres-${tag}`, 5432);
 await Bun.write(`${here}/shop-states.ndjson`, lines([

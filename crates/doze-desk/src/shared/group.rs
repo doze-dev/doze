@@ -16,14 +16,15 @@ pub const GROUP: &str = "shared";
 const TITLE: &str = "Shared";
 const SUB: &str = "one copy of each, for every stack that asks for it by name";
 
-/// What of the list's filters it counts under.
-fn status(l: Word) -> Status {
-    match l {
+/// What of the list's filters it counts under; one nobody knows the state of, under All alone.
+fn status(l: Word) -> Option<Status> {
+    Some(match l {
         Word::Awake | Word::Dozing | Word::Waking | Word::Waiting => Status::Awake,
         Word::Off | Word::Paused => Status::Stopped,
         Word::Failed | Word::Crashing => Status::Failed,
+        Word::Unknown => return None,
         _ => Status::Asleep,
-    }
+    })
 }
 
 /// When the engine made it, in ms; `None` while it holds none yet.
@@ -83,7 +84,7 @@ pub fn group(
 ) -> Option<ListGroup> {
     let mut shown: Vec<&Shared> = all
         .iter()
-        .filter(|s| chosen.is_none_or(|c| status(words::look(&s.words())) == c))
+        .filter(|s| chosen.is_none_or(|c| status(words::look(&s.words())) == Some(c)))
         .collect();
     match sort.by {
         SortBy::Name => {}
@@ -127,6 +128,21 @@ pub fn lead(
     if let Some(g) = group(all, e, by, now) {
         p.groups.insert(0, g);
     }
+}
+
+/// The group with why the record of them cannot be read, in place of its rows: nothing is said of what is not known.
+pub fn unread(p: &mut ListPage, why: &str) {
+    p.groups.retain(|g| g.key != GROUP);
+    p.groups.insert(
+        0,
+        ListGroup {
+            key: GROUP.to_owned(),
+            title: TITLE.to_owned(),
+            sub: why.to_owned(),
+            rows: Vec::new(),
+            project: None,
+        },
+    );
 }
 
 /// The key the engine's list has their group under.

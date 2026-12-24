@@ -106,7 +106,11 @@ fn shared_item(key: &str, v: &Instance, name: &str) -> Item {
         kind: "instance",
         key: key.to_owned(),
         instance: v.name.clone(),
-        title: format!("the shared {name} failed to start"),
+        title: if v.absent {
+            format!("the shared {name} is not available")
+        } else {
+            format!("the shared {name} failed to start")
+        },
         detail: if why.is_empty() {
             "its log says why".to_owned()
         } else {

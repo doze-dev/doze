@@ -15,7 +15,7 @@ pub use asks::{
     turned_dialog,
 };
 pub use differs::{Differs, differs_dialog};
-pub use group::{GROUP, engine_name, group, lead};
+pub use group::{GROUP, engine_name, group, lead, unread};
 pub use page::{Connect, SharedPage, UserRow, Why, page, sleeps};
 
 use crate::view::StackView;
@@ -26,7 +26,7 @@ use doze_projects::StackKey;
 /// What the shared containers are read from.
 #[derive(Clone, Copy)]
 pub struct Seen<'a> {
-    /// doze's own daemon for them; `None` while it does not run.
+    /// doze's own daemon for them, or the record while it does not run; `None` when neither says anything.
     pub owner: Option<&'a StackView>,
     /// Every stack the app knows, running or not.
     pub stacks: &'a [StackView],
@@ -67,6 +67,8 @@ pub struct Shared {
     pub image: String,
     /// doze's own daemon says it; `false` while that is away and only the stacks that ask for it do.
     pub known: bool,
+    /// The record says it, because that daemon does not run.
+    pub recorded: bool,
     pub view: InstanceView,
     pub users: Vec<User>,
 }
@@ -113,6 +115,7 @@ impl Shared {
             name: name.clone(),
             image: view.run.clone(),
             known,
+            recorded: known && seen.owner.is_some_and(|o| !o.running),
             view: InstanceView {
                 shared: name.clone(),
                 used_by: Vec::new(),
@@ -139,7 +142,8 @@ impl Shared {
 /// does not say (it is away, or was not asked yet), which reads "restarting".
 #[must_use]
 pub fn all(seen: Seen<'_>) -> Vec<Shared> {
-    let live = seen.owner.is_some_and(|o| o.link.is_live());
+    // The record says what it knows too; a daemon that does not answer says nothing that still holds.
+    let live = seen.owner.is_some_and(|o| o.link.is_live() || !o.running);
     let mut out: Vec<Shared> = seen
         .owner
         .into_iter()
