@@ -166,15 +166,9 @@ pub struct InstanceView {
     /// that does not follow the engine (one from before doze did): what the app and the CLI tell that daemon by.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub container: String,
-    /// Rust daemon, additive: for a shared container, the projects that have a part in it. No password, no
-    /// number: those are told to the stack itself (`Response::share`).
+    /// Rust daemon, additive: for a shared container, the projects that use it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub used_by: Vec<super::share::UsedBy>,
-    /// Rust daemon, additive: for a container a block shares with other stacks (`shared = true`), its name: which
-    /// shared container it is. Its state is that container's, which this daemon does not know and does not say: `state`
-    /// is the word `shared` until `crate::shared::said` folds the owner's view in.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub shared: String,
+    pub used_by: Vec<super::share::ShareProject>,
     /// Rust daemon, additive: for a shared container, which data is in it: another word whenever it starts empty, sent
     /// before anything can connect to it. Empty until it was first made.
     #[serde(default, skip_serializing_if = "String::is_empty")]

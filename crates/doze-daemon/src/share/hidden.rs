@@ -111,9 +111,17 @@ impl Hidden {
         }
     }
 
-    /// Whether it has anything to say: it runs, or left a record.
-    pub(crate) fn has_a_say(&self) -> bool {
-        self.serves() || self.data.join(super::store::FILE).exists()
+    /// What `share.join` would answer to `ask`, with nothing changed. `None` when no daemon is there to say so: none is
+    /// started for it. Blocks.
+    pub(crate) fn check(&self, ask: &ShareAsk) -> Option<Result<ShareAnswer, String>> {
+        let ask = ShareAsk {
+            check: true,
+            ..ask.clone()
+        };
+        match self.there().ok()?.share_ask(Op::ShareJoin, ask) {
+            Err(e) if gone(&e) || leaving(&e) => None,
+            answer => Some(answer.map_err(|e| said(&e))),
+        }
     }
 
     /// A connection to it, when it is there. Blocks.

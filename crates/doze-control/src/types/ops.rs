@@ -92,9 +92,6 @@ names! {
         /// The project stopped every app and task that uses the container, because its data is new (`ShareAsk::data`).
         /// Said twice, or of data that is not the newest, it changes nothing.
         ShareQuiet = "share.quiet",
-        /// The data of one stack's part deleted, and the part made again (or not: `ShareAsk::forget`). Every other
-        /// stack's is left alone.
-        ShareReset = "share.reset",
         /// A newer doze (`Request::build`) asks the daemon of the shared containers to end, so its own can take its
         /// place. It decides under the lock that lets connections in: nobody is connected and nothing is being done for
         /// a project, and it ends; or it says why not, and nothing changes.
@@ -188,7 +185,8 @@ pub mod fault {
     pub const STARTING: &str = "starting";
     /// Rust daemon, additive: the instance is off (`doze off`, or `enabled = false`); nothing wakes it until it is on.
     pub const OFF: &str = "off";
-    /// Rust daemon, additive: `share.stop` found somebody connected, or something under way for a project.
+    /// Rust daemon, additive: `share.stop` found somebody connected, or something under way for a project; or projects use
+    /// the shared container that was to be removed.
     pub const IN_USE: &str = "in_use";
     /// Rust daemon, additive: `share.stop` came from a doze that is not newer than the daemon's.
     pub const NOT_NEWER: &str = "not_newer";
@@ -198,7 +196,8 @@ pub mod fault {
     /// Rust daemon, additive: other projects use the shared container with other settings (`ShareView::differs`), and
     /// nobody said that it is to be changed for them too.
     pub const DIFFERS: &str = "differs";
-    /// Rust daemon, additive: the project that asks does not use the shared container, or there is none of that name.
+    /// Rust daemon, additive: a project asked for a shared container without its settings, and is not on the record as one
+    /// that uses it, or there is no such container.
     pub const NOT_A_USER: &str = "not_a_user";
 }
 

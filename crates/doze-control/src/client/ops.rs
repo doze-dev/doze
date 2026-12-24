@@ -5,7 +5,7 @@ use super::connection::Connection;
 use super::stream::Stream;
 use crate::{
     ActionView, Build, Error, InstanceView, LogFrame, LogQuery, Op, Request, ResourceView,
-    Response, ShareAsk, ShareView, Snapshot, Verb,
+    Response, Snapshot, Verb,
 };
 
 /// The daemon of the shared containers and this doze do not know the same requests.
@@ -59,17 +59,6 @@ impl Connection {
         self.call(Request::remove(name, wipe)).map(drop)
     }
 
-    /// Asks the daemon of the shared containers for a part of one: `share.join`, `share.ready` or `share.reset`. An
-    /// older daemon that does not know them is said to be that, with what to do.
-    pub fn share(&self, op: Op, ask: ShareAsk) -> Result<ShareView, Error> {
-        shared_answer(op, self.call(Request::share(op, ask)))
-    }
-
-    /// [`Connection::share`] from async code, for as long as it takes: dropped, nobody waits any more.
-    pub async fn share_when_done(&self, op: Op, ask: ShareAsk) -> Result<ShareView, Error> {
-        shared_answer(op, self.send(Request::share(op, ask))?.response().await)
-    }
-
     /// Asks the daemon of the shared containers to end if nobody uses it, because `build` is newer (`share.stop`). `Ok`:
     /// it ends, and nobody is let in any more. An error with the code `in_use` or `not_newer` changed nothing.
     pub fn share_stop(&self, build: &Build) -> Result<(), Error> {
@@ -84,20 +73,5 @@ impl Connection {
     /// Follows the logs of `names` (empty = every running backend): `logs` with `follow`.
     pub fn follow_logs(&self, names: &[String]) -> Result<Stream, Error> {
         self.stream(Request::follow_logs(names))
-    }
-}
-
-fn shared_answer(op: Op, answer: Result<Response, Error>) -> Result<ShareView, Error> {
-    match answer {
-        Ok(r) => r
-            .share
-            .ok_or_else(|| Error::NoResponse(op.as_str().to_owned())),
-        Err(Error::Daemon { message, .. }) if message == format!("unknown op: {}", op.as_str()) => {
-            Err(Error::Daemon {
-                message: OTHER_DOZE.to_owned(),
-                code: String::new(),
-            })
-        }
-        Err(e) => Err(e),
     }
 }

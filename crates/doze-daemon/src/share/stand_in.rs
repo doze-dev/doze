@@ -182,8 +182,9 @@ async fn answer(state: &Mutex<State>, op: Op, ask: ShareAsk) -> Response {
         " settings"
     };
     {
+        let check = if ask.check { " check" } else { "" };
         let mut s = state.lock().unwrap();
-        s.asked.push(format!("{}{settings}", op.as_str()));
+        s.asked.push(format!("{}{settings}{check}", op.as_str()));
         s.project = ask.project.clone();
     }
     while op == Op::ShareReady && state.lock().unwrap().shut {

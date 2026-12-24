@@ -140,7 +140,7 @@ pub struct Response {
     /// An `admin` form's failure: the field it is about, for the form to mark (Rust daemon, additive).
     #[serde(skip_serializing_if = "String::is_empty")]
     pub field: String,
-    /// What the `share.` ops tell a stack of its part (Rust daemon, additive).
+    /// What the `share.` ops tell a project (Rust daemon, additive).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub share: Option<super::share::ShareView>,
 }

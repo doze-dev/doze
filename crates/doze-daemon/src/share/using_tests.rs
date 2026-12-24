@@ -1,6 +1,11 @@
 //! A project's daemon against a stand-in for the one that runs the shared containers ([`super::super::stand_in`]), over a
 //! real socket where a project looks for it, with doze.hcl read as it is and apps that are real processes.
-#![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    clippy::expect_used,
+    clippy::panic
+)]
 
 use super::*;
 use crate::Daemon;
@@ -27,7 +32,7 @@ struct World {
     hidden: Option<StandIn>,
     dir: PathBuf,
     d: Daemon,
-    _watch: tokio::task::JoinSet<()>,
+    watch: tokio::task::JoinSet<()>,
 }
 
 impl Drop for World {
@@ -100,7 +105,7 @@ fn world(n: u8, set: impl FnOnce(&StandIn)) -> World {
     let (d, at, told) = tokio::task::block_in_place(|| shop(&dir));
     World {
         hidden: Some(hidden),
-        _watch: watched(&d, at, told),
+        watch: watched(&d, at, told),
         dir,
         d,
     }
@@ -367,21 +372,64 @@ async fn the_names_it_uses_are_told_and_the_last_one_let_go() {
     w.end().await;
 }
 
-/// A check asks nobody when there is neither a daemon nor its record, and changes nothing when there is.
-#[test]
-fn a_check_starts_nothing_without_a_record() {
+/// The door is shut as the project starts: it says at once that nothing of it runs, and the start does not wait it out.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_start_while_the_door_is_shut_is_quiet_first() {
+    let w = world(12, |s| s.renew("two"));
+    let woken = tokio::time::timeout(Duration::from_secs(10), w.wake("api")).await;
+    woken.expect("it waited for itself").unwrap();
+    assert_eq!(w.migrated(), 1);
+    assert!(w.hidden().now().quiet.iter().all(|d| d == "two"));
+    w.end().await;
+}
+
+/// The project's daemon was not there when the data became new: its next start runs the tasks again, and one with the
+/// same data does not.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_next_start_of_the_project_knows_that_the_data_is_new() {
+    let mut w = world(13, |_| {});
+    w.wake("api").await.unwrap();
+    for (data, ran) in [("one", 1), ("two", 2)] {
+        w.watch.shutdown().await;
+        w.d.engine().shutdown().await;
+        w.hidden().now().data = data.into();
+        let (d, at, told) = tokio::task::block_in_place(|| shop(&w.dir));
+        (w.watch, w.d) = (watched(&d, at, told), d);
+        w.wake("api").await.unwrap();
+        assert_eq!(w.migrated(), ran, "{data}");
+    }
+    w.end().await;
+}
+
+/// A check asks the daemon that is there, changes nothing, and starts none.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_check_says_what_differs_and_starts_nothing() {
     let dir = folder(11);
     let path = dir.join("doze.hcl").to_string_lossy().into_owned();
     let cfg = crate::entry::with_options("0.0.0", &doze_config::NoModules, env(&dir), |o| {
         doze_config::parse(&hcl(true), &path, o, true)
     })
     .unwrap();
-    let exe = dir.join("no-such-doze");
-    assert_eq!(crate::shares::refused(&cfg, &dir, exe.clone(), "dev"), None);
-    let record = doze_projects::shared::key(&dir).dir().join("shares.json");
-    std::fs::create_dir_all(record.parent().unwrap()).unwrap();
-    std::fs::write(&record, "{}").unwrap();
-    let r = crate::shares::refused(&cfg, &dir, exe, "dev").unwrap();
-    assert!(r.to_string().contains("did not start"), "{r}");
+    let refused = || {
+        tokio::task::block_in_place(|| {
+            crate::shares::refused(&cfg, &dir, dir.join("no-such-doze"), "dev")
+        })
+    };
+    assert_eq!(refused(), None, "nobody has any");
+    let s = StandIn::at(&socket(&dir));
+    assert_eq!(refused(), None);
+    s.now().differs = true;
+    let r = refused().unwrap();
+    let (said, fix) = (r.to_string(), r.fix());
+    assert!(said.contains("blog") && said.contains("TZ"), "{said}");
+    assert!(fix.contains("shared_name"), "{fix}");
+    assert!(!format!("{said}{fix}{r:?}").contains(SECRET));
+    assert!(
+        s.now()
+            .asked
+            .iter()
+            .all(|a| a == "share.join settings check")
+    );
+    drop(s);
     let _ = std::fs::remove_dir_all(&dir);
 }
