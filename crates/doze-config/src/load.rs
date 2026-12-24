@@ -1,6 +1,7 @@
 //! The load: files to a validated [`Config`] (Go's `load`, `loadFiles` and `buildConfig`).
 
 use crate::body::{Block, Body};
+use crate::dotenv::DotEnv;
 use crate::error::{At, Error, Result, diag_error, pos_err};
 use crate::eval::decode_string;
 use crate::files::{Files, path_string};
@@ -15,6 +16,7 @@ use doze_hcl::eval::Context;
 use doze_hcl::function::Functions;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
+use std::sync::Arc;
 
 /// Where a context sees the probe functions (`tcp()`, `http(…)`…), as Go nests its scopes: a
 /// function name is suggested from the innermost scope's functions only.
@@ -105,6 +107,8 @@ pub(crate) struct Loader<'a, 'f> {
     pub shape: bool,
     pub funcs: &'f Functions,
     pub probes: &'f Functions,
+    /// The project's `.env`, which `env()` reads after the environment.
+    pub env: &'f DotEnv,
     /// The stack's context, kept and grown in place as blocks publish (never cloned per use).
     pub base: Context<'f>,
     pub decl_ranges: BTreeMap<String, At>,
@@ -128,8 +132,8 @@ impl<'a, 'f> Loader<'a, 'f> {
         files: &'a Files,
         opts: &'a Options<'a>,
         shape: bool,
-        funcs: &'f Functions,
-        probes: &'f Functions,
+        (funcs, probes): (&'f Functions, &'f Functions),
+        env: &'f DotEnv,
     ) -> Loader<'a, 'f> {
         Loader {
             files,
@@ -137,6 +141,7 @@ impl<'a, 'f> Loader<'a, 'f> {
             shape,
             funcs,
             probes,
+            env,
             base: Context::new(BTreeMap::new(), Some(funcs)),
             decl_ranges: BTreeMap::new(),
             runnables: Vec::new(),
@@ -246,8 +251,8 @@ pub fn load_shape(path: &str, opts: &Options<'_>) -> Result<Config> {
 fn load_with(path: &str, opts: &Options<'_>, shape: bool) -> Result<Config> {
     let (names, primary) = crate::files::gather(opts.host, path)?;
     let files = crate::files::read_all(opts.host, &names, &opts.version)?;
-    let funcs = functions(opts.host);
     let dir = paths::config_dir_of(opts.host, path);
+    let (funcs, env) = functions(opts.host, &dir);
     let auto = vars::load_auto_vars(opts.host, &dir, &funcs)?;
     let (base, ov) = overrides::split(&files)?;
     let bodies = base
@@ -258,6 +263,8 @@ fn load_with(path: &str, opts: &Options<'_>, shape: bool) -> Result<Config> {
         body: Body::new(BodyRef::merge(bodies)),
         ov: &ov,
         auto,
+        funcs: &funcs,
+        env: &env,
     };
     let mut cfg = build(&files, opts, shape, &primary, input)?;
     if !shape {
@@ -278,23 +285,32 @@ pub fn parse(src: &str, filename: &str, opts: &Options<'_>, shape: bool) -> Resu
     let f = files.files.first().ok_or_else(|| Error::msg("no file"))?;
     let body = Body::new(BodyRef::file(&f.body, &f.src, &f.name));
     let ov = overrides::Overrides::new();
+    let (funcs, env) = functions(opts.host, &paths::config_dir_of(opts.host, filename));
     let input = Input {
         body,
         ov: &ov,
         auto: BTreeMap::new(),
+        funcs: &funcs,
+        env: &env,
     };
     build(&files, opts, shape, filename, input)
 }
 
-/// The merged body to read, the overrides to lay over it, and the auto vars.
+/// The merged body to read, the overrides to lay over it, the auto vars, and the functions expressions call with the
+/// `.env` that `env()` among them reads.
 struct Input<'a, 'o> {
     body: Body<'a>,
     ov: &'o overrides::Overrides<'a>,
     auto: BTreeMap<String, Value>,
+    funcs: &'o Functions,
+    env: &'o DotEnv,
 }
 
-pub(crate) fn functions(host: &dyn Host) -> Functions {
-    doze_hcl::funcs::doze_functions_with_env(host.env_lookup())
+/// doze.hcl's functions for a config in `dir`.
+fn functions(host: &dyn Host, dir: &str) -> (Functions, Arc<DotEnv>) {
+    let env = DotEnv::beside(host, dir);
+    let funcs = doze_hcl::funcs::doze_functions_with_fallback(host.env_lookup(), env.fallback());
+    (funcs, env)
 }
 
 fn build<'a>(
@@ -304,7 +320,13 @@ fn build<'a>(
     primary: &str,
     input: Input<'a, '_>,
 ) -> Result<Config> {
-    let Input { body, ov, auto } = input;
+    let Input {
+        body,
+        ov,
+        auto,
+        funcs,
+        env,
+    } = input;
     kinds::check_doze_version(files, &opts.version)?;
     kinds::check_old_forms(files)?;
     let (mut content, ds) = body.content(&root_schema());
@@ -323,12 +345,13 @@ fn build<'a>(
         ..Config::default()
     };
     cfg.defaults.idle_timeout = DEFAULT_IDLE;
-    let (funcs, probes) = (functions(opts.host), crate::runspec::functions());
-    let mut l = Loader::new(files, opts, shape, &funcs, &probes);
+    let probes = crate::runspec::functions();
+    let mut l = Loader::new(files, opts, shape, (funcs, &probes), env);
     if let Err(e) = l.build(&mut cfg, content, auto) {
         return Err(l.shown.error(e));
     }
-    for w in &mut cfg.warnings {
+    cfg.warnings.extend(env.warnings());
+    for w in cfg.warnings.iter_mut().chain(&mut cfg.start_warnings) {
         *w = l.shown.owned(std::mem::take(w));
     }
     Ok(cfg)
@@ -434,7 +457,14 @@ impl<'a> Loader<'a, '_> {
         })?;
         (cfg.outputs, cfg.output_order) = (outs, order);
         cfg.warnings = crate::lint::warnings(files, cfg, &c.variables, &self.runnables);
-        cfg.warnings.extend(crate::container_vm::warnings(cfg));
+        cfg.start_warnings = crate::container_vm::warnings(cfg);
+        cfg.start_warnings.extend(crate::unset::warnings(
+            cfg,
+            &self.runnables,
+            self.env,
+            &self.decl_ranges,
+        ));
+        cfg.warnings.extend(cfg.start_warnings.iter().cloned());
         cfg.warnings.extend(crate::lint_paths::warnings(
             cfg,
             self.opts.host,

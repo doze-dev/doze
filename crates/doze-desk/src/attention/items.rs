@@ -234,7 +234,7 @@ fn config_item(
     let ch = f.changed.filter(|_| st.running)?;
     Some(Item {
         print: time_print(f.changed_at),
-        title: "doze.hcl changed".into(),
+        title: format!("{} changed", ch.what),
         detail: format!("{}; restart {name} to run it", ch.text),
         fixes: vec![
             Fix::new(format!("Restart {name}"), FixKind::Stack)

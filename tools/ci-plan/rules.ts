@@ -42,6 +42,7 @@ export const INERT: RegExp[] = [
   /^\.gitignore$/,
   /^justfile$/, // a person's shortcuts; CI never runs `just`
   /^\.github\/ISSUE_TEMPLATE\//,
+  /^tools\/release-mac\//, // the macOS release's scripts: check.sh runs their tests on every change
   // tools CI does not run (Go oracles and one-off generators); the ones crates read are in EXTRA below
   /^tools\/(display-oracle|map-oracle|module-release|tray-icons|engine-pin)\//,
   // Shell scripts a person runs on a real machine (the privileged and names end-to-end checks), and install.sh, which

@@ -35,7 +35,7 @@ container "sql" {
 }
 
 # compose.yaml has a redis service
-# what is mounted at /data is named by CACHE_DIR, which nothing in the project sets: set it where doze runs, or write the folder here
+# what is mounted at /data is named by CACHE_DIR, which nothing in the project sets: set it in .env, or write the folder here
 container "cache" {
   image = "redis:7"
   port  = 6379
@@ -49,7 +49,7 @@ container "cache" {
 }
 
 # compose.yaml has a web service (nginx:1.27)
-# what is mounted at /var/log/nginx is named by STAGE, which nothing in the project sets: set it where doze runs, or write the folder here
+# what is mounted at /var/log/nginx is named by STAGE, which nothing in the project sets: set it in .env, or write the folder here
 container "web" {
   image = "nginx:1.27"
 

@@ -50,7 +50,7 @@ impl OverviewView {
                 if let Some(err) = err {
                     let file = std::path::Path::new(&st.dir).join("doze.hcl");
                     // When the config was saved: the newest of its files (Go's stamp), not doze.hcl alone.
-                    let saved = crate::facts::stamp(std::path::Path::new(&st.dir)).map(|s| s.0);
+                    let saved = crate::facts::stamp(std::path::Path::new(&st.dir)).map(|s| s.saved);
                     let now = self.hub.now();
                     h.config = Some(doze_desk::overview::config_error(&file, &err, saved, now));
                     h.changed = None;

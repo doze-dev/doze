@@ -291,7 +291,7 @@ mod tests {
             (
                 "{test: [CMD, mysqladmin, ping, -h, localhost]}",
                 Some("mysql"),
-                "exec(\"mysqladmin ping -h 127.0.0.1 --silent\")",
+                "exec(\"mysqladmin ping -h 127.0.0.1 -uroot --password=\\\"$MYSQL_ROOT_PASSWORD\\\" --silent\")",
                 1,
             ),
             (
@@ -309,7 +309,7 @@ mod tests {
             (
                 "{test: [CMD, mysql, -uroot, -e, select 1]}",
                 Some("mysql"),
-                "exec(\"mysqladmin ping -h 127.0.0.1 --silent\")",
+                "exec(\"mysqladmin ping -h 127.0.0.1 -uroot --password=\\\"$MYSQL_ROOT_PASSWORD\\\" --silent\")",
                 1,
             ),
             (
@@ -357,7 +357,7 @@ mod tests {
             (
                 "{test: 'mysqladmin ping -u tcp'}",
                 Some("mysql"),
-                "exec(\"mysqladmin ping -h 127.0.0.1 --silent\")",
+                "exec(\"mysqladmin ping -h 127.0.0.1 -uroot --password=\\\"$MYSQL_ROOT_PASSWORD\\\" --silent\")",
                 1,
             ),
             (

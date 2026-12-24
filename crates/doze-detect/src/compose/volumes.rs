@@ -147,7 +147,7 @@ impl Storage {
         }
         if !unset.is_empty() {
             self.remarks.push(format!(
-                "what is mounted at {path} is named by {}, which nothing in the project sets: set it where doze runs, or write the folder here",
+                "what is mounted at {path} is named by {}, which nothing in the project sets: set it in .env, or write the folder here",
                 unset.join(" and ")
             ));
         }

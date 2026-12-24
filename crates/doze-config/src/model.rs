@@ -4,7 +4,7 @@ use doze_hcl::Value;
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-pub use crate::model_container::{Container, ContainerDecl, Mount, Volume};
+pub use crate::model_container::{Container, ContainerDecl, Mount, UnsetMount, Volume};
 pub use crate::shared_settings::SharedContainer;
 pub use doze_module_proto::msg::instance::Transport;
 
@@ -400,6 +400,9 @@ pub struct Tls {
 pub struct Config {
     /// What loads but is likely a mistake (`doze lint` prints these).
     pub warnings: Vec<String>,
+    /// Those of them that say a container will start without what the file means it to have: `doze up` says them too,
+    /// before anything starts.
+    pub start_warnings: Vec<String>,
     pub listen: String,
     /// The doze home: `home`, `$DOZE_HOME`, or `~/.doze`.
     pub home: String,

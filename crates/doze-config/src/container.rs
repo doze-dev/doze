@@ -11,13 +11,14 @@ use crate::error::{At, Result, diag_error, pos_err};
 use crate::gohcl::{Decoded, Spec, Ty, decode_body, opt, req};
 use crate::load::{Loader, Probes, Runnable};
 use crate::model::{
-    CommandDefaults, Config, Container, Instance, Kind, Mount, Spec as RunSpec, Volume,
+    CommandDefaults, Config, Container, Instance, Kind, Mount, Spec as RunSpec, UnsetMount, Volume,
 };
 use crate::runspec;
 use doze_hcl::Value;
 use doze_hcl::decode::Schema;
 use doze_hcl::value::quote::go_quote;
 use std::collections::BTreeMap;
+use std::path::Path;
 use std::time::Duration;
 
 /// The block's words.
@@ -249,13 +250,25 @@ impl<'a> Loader<'a, '_> {
                     "another project that uses the shared container has another folder: write the whole path, or use a volume",
                 ));
             }
-            c.mounts.push(Mount {
-                source: resolve_dir(base, &source),
-                path,
-                read_only,
-            });
+            let full = resolve_dir(base, &source);
+            match self.unset_folder(&source, &full) {
+                Some(variable) => c.unset_mounts.push(UnsetMount { variable, path }),
+                None => c.mounts.push(Mount {
+                    source: full,
+                    path,
+                    read_only,
+                }),
+            }
         }
         Ok(())
+    }
+
+    /// The variable that a mount's `source`, which is the folder `full`, waits for. A folder that is there is meant,
+    /// whatever its name.
+    fn unset_folder(&self, source: &str, full: &str) -> Option<String> {
+        let variable = crate::unset::stood_in(source)?;
+        let there = self.opts.host.abs(Path::new(full)).exists();
+        (!there).then(|| variable.to_owned())
     }
 }
 
@@ -296,6 +309,7 @@ fn settings(raw: &Decoded<'_>, base: &str, port: u16) -> std::result::Result<Con
         host_port: raw.fields.contains_key(w::HOST_PORT),
         volumes: Vec::new(),
         mounts: Vec::new(),
+        unset_mounts: Vec::new(),
     })
 }
 

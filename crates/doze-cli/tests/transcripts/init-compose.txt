@@ -13,7 +13,6 @@ stdout:
 |   container cache          compose.yaml has a valkey/valkey service
 |   the volumes of compose.yaml start empty here (db): doze keeps volumes of its own, and Compose's are not touched or copied
 |   compose.yaml builds web from this project's code, and doze builds no image: write it as an app, with the command that runs it
-|   db: set where doze runs, as doze.hcl does not read .env: DB_PASSWORD
 |   db: not carried over from compose.yaml: restart
 |   cache: port 9000 is not reached from outside: a container has one port here, and it is 6379
 | 
@@ -28,14 +27,12 @@ stdout:
 |   container cache          compose.yaml has a valkey/valkey service
 |   the volumes of compose.yaml start empty here (db): doze keeps volumes of its own, and Compose's are not touched or copied
 |   compose.yaml builds web from this project's code, and doze builds no image: write it as an app, with the command that runs it
-|   db: set where doze runs, as doze.hcl does not read .env: DB_PASSWORD
 |   db: not carried over from compose.yaml: restart
 |   cache: port 9000 is not reached from outside: a container has one port here, and it is 6379
 | 
 | stack = "project"
 | 
 | # compose.yaml has a postgres service
-| # set where doze runs, as doze.hcl does not read .env: DB_PASSWORD
 | # not carried over from compose.yaml: restart
 | container "db" {
 |   image = "postgres:17"
@@ -73,3 +70,4 @@ $ doze lint
 exit 0
 stdout:
 | ✓ doze.hcl is valid: 2 containers
+|   ! doze.hcl:6,1-15: container "db": DB_PASSWORD is not set, so env("DB_PASSWORD") is empty: set it, or give it a default, as in env("DB_PASSWORD", "…")

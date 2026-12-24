@@ -100,7 +100,7 @@ impl Client {
         let read_half = stream
             .try_clone()
             .map_err(|e| ConnectError::Broken(e.to_string()))?;
-        let mut reader = BufReader::new(Polled(read_half));
+        let mut reader = BufReader::new(Polled::new(read_half));
         let mut line = Vec::new();
         match reader.read_until(b'\n', &mut line) {
             Ok(0) => return Err(ConnectError::Broken("it closed".into())),
@@ -125,6 +125,12 @@ impl Client {
     /// As [`Client::connect_as`].
     pub fn connect_run(run: &Path, who: &str, version: &str) -> Result<Self, ConnectError> {
         Self::connect_as(&crate::socket(run), who, version)
+    }
+
+    /// From now on a wait for the engine that is not over at `at` fails: for a caller that must not be held by a stream
+    /// that says nothing, as `stats` does while the VM is asleep.
+    pub fn give_up_at(&mut self, at: std::time::Instant) {
+        self.reader.get_mut().until = Some(at);
     }
 
     /// The engine's version, from its hello.
@@ -257,7 +263,7 @@ impl Client {
         let hello = Greeting::stream(&self.who, &self.version, ticket.clone());
         stream.write_all(&wire::encode(&hello).map_err(io::Error::other)?)?;
         // The engine's answer is one line; it is read a byte at a time so that none of the stream goes with it.
-        let mut reading = Polled(stream.try_clone()?);
+        let mut reading = Polled::new(stream.try_clone()?);
         let mut line = Vec::new();
         let mut byte = [0u8; 1];
         while reading.read(&mut byte)? == 1 && byte != *b"\n" {

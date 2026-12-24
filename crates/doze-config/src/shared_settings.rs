@@ -83,6 +83,7 @@ impl SharedSettings {
             env.append(&mut container.env);
             container.env = env;
         }
+        container.unset_mounts.clear();
         container.volumes.sort_by(|a, b| a.name.cmp(&b.name));
         container.mounts.sort_by(|a, b| a.path.cmp(&b.path));
         Some(SharedSettings {
@@ -121,6 +122,8 @@ impl SharedSettings {
             sleep,
             volumes,
             mounts,
+            // One it starts without is not there, for `mounts` too.
+            unset_mounts: _,
             platform,
             user,
             workdir,

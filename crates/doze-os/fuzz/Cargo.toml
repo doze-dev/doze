@@ -19,3 +19,9 @@ name = "fuzz_ps"
 path = "fuzz_targets/fuzz_ps.rs"
 test = false
 doc = false
+
+[[bin]]
+name = "fuzz_dotenv"
+path = "fuzz_targets/fuzz_dotenv.rs"
+test = false
+doc = false

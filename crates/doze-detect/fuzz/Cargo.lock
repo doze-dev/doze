@@ -65,6 +65,7 @@ version = "0.0.0"
 dependencies = [
  "doze-hcl",
  "doze-module-proto",
+ "doze-os",
  "regex",
  "serde_json",
  "yaml-rust2",

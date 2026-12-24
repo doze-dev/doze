@@ -47,6 +47,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
     let cfg = stack.loader.shape(&stack.project)?;
     let asked = stack::unique(&a.services);
     check(&cfg, &asked, a)?;
+    stack.fits()?;
     let conn = stack.open(mode.timeout)?;
     // What a running daemon would have to read again: doze.hcl changed since it started.
     let drift = conn
@@ -58,8 +59,11 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
         // asked about or remembered.
         reread::judge(ctx, &stack)?;
     }
-    // A container that cannot reach what it reads is said before anything starts (doze lint says it too).
-    for w in doze_config::container_vm::warnings(&cfg) {
+    // A container that starts without what it needs is said before anything starts (doze lint says it too).
+    for w in cfg.start_warnings.iter().cloned() {
+        notices.add(w);
+    }
+    for w in crate::cmd::first_start::warnings(&cfg) {
         notices.add(w);
     }
     // A snapshot that cannot be had is no snapshot (Go's `running = nil`): it only adds to what is remembered.
@@ -280,6 +284,7 @@ pub(crate) fn start_for_spawned(
     if let Some(c) = stack.open(mode.timeout)? {
         return Ok((c, false));
     }
+    stack.fits()?;
     let _lock = stack::lock(ctx, stack)?;
     let (c, spawned) = spawn(ctx, mode, stack)?;
     if spawned && !mode.quiet {

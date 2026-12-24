@@ -38,6 +38,7 @@ mod own_url;
 pub mod places;
 pub mod planners;
 mod random;
+mod reopen;
 mod reread;
 mod say;
 mod session;
@@ -244,6 +245,8 @@ pub(crate) struct Inner {
     pub(crate) heavy: Arc<tokio::sync::Semaphore>,
     /// Recent meter readings.
     pub(crate) meters: meters::Ring,
+    /// What the stack's containers use, as the containers engine last said.
+    pub(crate) usage: Arc<container::usage::Meters>,
     /// Each module instance, for its data, console and client.
     pub(crate) modules: RwLock<entry::Modules>,
     /// What adds an instance at run time (`None`: this daemon cannot).
@@ -297,6 +300,7 @@ impl Daemon {
             open: Arc::default(),
             heavy: Arc::new(tokio::sync::Semaphore::new(HEAVY)),
             meters: meters::Ring::default(),
+            usage: Arc::default(),
             modules: RwLock::default(),
             live: None,
             busy: Mutex::default(),

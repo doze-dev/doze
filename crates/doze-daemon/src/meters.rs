@@ -1,14 +1,16 @@
 //! What each running instance costs (Go's `daemon/meters.go` and the meters of `Status`): its resident memory, the CPU
 //! of its process tree, its connections, and for an app, service or task the processes under it. Read through
-//! [`doze_os::meters`]: the instances' own process trees, read in-process.
+//! [`doze_os::meters`]: the instances' own process trees, read in-process. A container's are the containers engine's to
+//! say ([`crate::container::usage`]), and its process here, which is doze's own, is not counted as it.
 //!
 //! Recent readings are kept (Go's ring: 240 frames, readings closer than 800 ms are one), so a screen that subscribes
 //! starts with the last minutes instead of an empty chart. With no subscriber the daemon reads every 30 s (Go: 5 s),
 //! and only while something runs; a subscriber's own readings fill the ring at its rate.
 
 use crate::Daemon;
+use crate::container::usage::Usage;
 use doze_control::{Frame, InstanceView, ProcView, StatView, Timestamp};
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant, SystemTime};
@@ -96,6 +98,31 @@ fn proc_view(n: &doze_os::meters::Node) -> ProcView {
     }
 }
 
+/// What the containers among `running` use; one that is not in the answer has no figure yet.
+async fn containers<'a>(
+    d: &Daemon,
+    running: impl Iterator<Item = &'a str> + Clone,
+) -> Option<BTreeMap<String, Usage>> {
+    let all = d.inner.containers.now();
+    let awake: Vec<_> = all
+        .iter()
+        .filter(|p| running.clone().any(|n| n == p.want().block))
+        .cloned()
+        .collect();
+    if awake.is_empty() {
+        return None;
+    }
+    Some(d.inner.usage.of(&awake).await)
+}
+
+fn is_container(d: &Daemon, name: &str) -> bool {
+    d.inner.containers.of_block(name).is_some()
+}
+
+fn bytes(n: u64) -> i64 {
+    i64::try_from(n).unwrap_or(i64::MAX)
+}
+
 /// The meters of every running instance now, as a `stats` frame stamped with the time it was read.
 pub(crate) async fn sample(d: &Daemon) -> Frame {
     let running: Vec<_> = d
@@ -105,11 +132,24 @@ pub(crate) async fn sample(d: &Daemon) -> Frame {
         .filter(|i| i.state.running() && i.pid != 0)
         .collect();
     let pids: Vec<u32> = running.iter().map(|i| i.pid).collect();
+    let used = containers(d, running.iter().map(|i| i.name.as_str())).await;
     let meters = doze_os::meters::sample(&pids).await;
     let at = SystemTime::now();
     let stats = running
         .into_iter()
         .map(|i| {
+            if is_container(d, &i.name) {
+                let u = used.as_ref().and_then(|u| u.get(&i.name));
+                let u = u.copied().unwrap_or_default();
+                return StatView {
+                    name: i.name,
+                    pid: i64::from(i.pid),
+                    ram: bytes(u.memory_bytes),
+                    cpu: u.cpu,
+                    conns: i64::from(i.conns),
+                    children: Vec::new(),
+                };
+            }
             let m = meters.get(&i.pid).cloned().unwrap_or_default();
             let children = if shows_children(d, &i.name) {
                 m.children.iter().map(proc_view).collect()
@@ -140,8 +180,20 @@ pub(crate) async fn fill(d: &Daemon, views: &mut [InstanceView]) {
         .iter()
         .filter_map(|v| u32::try_from(v.pid).ok().filter(|p| *p != 0))
         .collect();
+    let up: Vec<String> = views
+        .iter()
+        .filter(|v| v.pid != 0)
+        .map(|v| v.name.clone())
+        .collect();
+    let used = containers(d, up.iter().map(String::as_str)).await;
     let meters = doze_os::meters::sample(&pids).await;
     for v in views {
+        if is_container(d, &v.name) {
+            if let Some(u) = used.as_ref().and_then(|u| u.get(&v.name)) {
+                (v.ram, v.cpu) = (bytes(u.memory_bytes), u.cpu);
+            }
+            continue;
+        }
         let Some(m) = u32::try_from(v.pid).ok().and_then(|p| meters.get(&p)) else {
             continue;
         };
