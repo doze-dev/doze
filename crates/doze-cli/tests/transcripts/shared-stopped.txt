@@ -39,14 +39,120 @@ json:
 | }
 
 $ doze reset db
+exit 1
+stderr:
+| error[DZ0703]: db is the shared container postgres-18, which other projects may use too: nothing was done
+|   the command below is for all of them
+|   fix: doze containers reset postgres-18
+json exit 1
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze reset",
+|   "ok": false,
+|   "error": {
+|     "code": "failed",
+|     "message": "db is the shared container postgres-18, which other projects may use too: nothing was done",
+|     "exit": 1,
+|     "id": "DZ0703",
+|     "notes": [
+|       "the command below is for all of them"
+|     ],
+|     "fix": "doze containers reset postgres-18"
+|   }
+| }
 
 $ doze sleep db
+exit 1
+stderr:
+| error[DZ0703]: db is the shared container postgres-18, which other projects may use too: nothing was done
+|   the command below is for all of them
+|   fix: doze containers sleep postgres-18
+json exit 1
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze sleep",
+|   "ok": false,
+|   "error": {
+|     "code": "failed",
+|     "message": "db is the shared container postgres-18, which other projects may use too: nothing was done",
+|     "exit": 1,
+|     "id": "DZ0703",
+|     "notes": [
+|       "the command below is for all of them"
+|     ],
+|     "fix": "doze containers sleep postgres-18"
+|   }
+| }
 
 $ doze off db
+exit 1
+stderr:
+| error[DZ0703]: db is the shared container postgres-18, which other projects may use too: nothing was done
+|   the command below is for all of them
+|   fix: doze containers off postgres-18
+json exit 1
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze off",
+|   "ok": false,
+|   "error": {
+|     "code": "failed",
+|     "message": "db is the shared container postgres-18, which other projects may use too: nothing was done",
+|     "exit": 1,
+|     "id": "DZ0703",
+|     "notes": [
+|       "the command below is for all of them"
+|     ],
+|     "fix": "doze containers off postgres-18"
+|   }
+| }
 
 $ doze on db
+exit 1
+stderr:
+| error[DZ0703]: db is the shared container postgres-18, which other projects may use too: nothing was done
+|   the command below is for all of them
+|   fix: doze containers on postgres-18
+json exit 1
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze on",
+|   "ok": false,
+|   "error": {
+|     "code": "failed",
+|     "message": "db is the shared container postgres-18, which other projects may use too: nothing was done",
+|     "exit": 1,
+|     "id": "DZ0703",
+|     "notes": [
+|       "the command below is for all of them"
+|     ],
+|     "fix": "doze containers on postgres-18"
+|   }
+| }
 
 $ doze pin db
+exit 1
+stderr:
+| error[DZ0703]: db is the shared container postgres-18, and one project cannot keep it awake: nothing was done
+|   fix: sleep = "never" in its block, in every project that uses it
+json exit 1
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze pin",
+|   "ok": false,
+|   "error": {
+|     "code": "failed",
+|     "message": "db is the shared container postgres-18, and one project cannot keep it awake: nothing was done",
+|     "exit": 1,
+|     "id": "DZ0703",
+|     "fix": "sleep = \"never\" in its block, in every project that uses it"
+|   }
+| }
 
 $ doze reset db -y
 exit 1
