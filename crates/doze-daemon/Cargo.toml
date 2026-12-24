@@ -33,6 +33,10 @@ doze-journal = { path = "../doze-journal" }
 doze-logstore = { path = "../doze-logstore" }
 # The config's domain checks (`__daemon` loads doze.hcl as the CLI does).
 doze-names = { path = "../doze-names" }
+# shares.json, written whole and flushed before anything in it is given out.
+doze-fs = { path = "../doze-fs" }
+getrandom = "0.4"
+serde = { version = "1", features = ["derive"] }
 # Where each instance is reached: its name, its listeners, its routes and its grant (D2).
 doze-bind = { path = "../doze-bind" }
 doze-os = { path = "../doze-os" }
@@ -45,6 +49,7 @@ tokio = { version = "1.54", features = ["rt", "rt-multi-thread", "time", "sync",
 tracing = "0.1"
 
 [dev-dependencies]
+doze-fs = { path = "../doze-fs", features = ["sim"] }
 doze-control = { path = "../doze-control", features = ["test-support"] }
 doze-containers-client = { path = "../doze-containers-client", features = ["test-support"] }
 tokio = { version = "1.54", features = ["rt-multi-thread", "time", "sync", "macros"] }
