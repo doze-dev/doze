@@ -15,7 +15,7 @@
 //! never the last one heard while it runs.
 
 use super::ContainerPlanner;
-use super::truth::{self, Asked, Fix, Seen};
+use super::truth::{self, Asked, Fix, Heard, Seen};
 use doze_containers_proto::control::EventKind;
 use doze_engine::events::Cause;
 use std::collections::{BTreeMap, BTreeSet};
@@ -181,8 +181,8 @@ pub(super) fn follow_once(
     true
 }
 
-/// What the engine has `p`'s container doing now.
-async fn look(p: &ContainerPlanner) -> Result<Seen, String> {
+/// What the engine says of `p`'s container now.
+async fn look(p: &ContainerPlanner) -> Result<Heard, String> {
     let (socket, name) = (p.socket.clone(), p.want.container.clone());
     tokio::task::spawn_blocking(move || super::engine::look(&socket, &name))
         .await
@@ -191,7 +191,7 @@ async fn look(p: &ContainerPlanner) -> Result<Seen, String> {
 
 /// Looks at one container afresh (an event only says when), and has the stack say what it is.
 async fn hear(engine: &doze_engine::Engine, p: &ContainerPlanner) {
-    if p.heard(look(p).await.unwrap_or(Seen::Unknown)) {
+    if p.heard(look(p).await.unwrap_or_default()) {
         engine.nudge();
     }
 }
@@ -252,7 +252,7 @@ pub(super) async fn apply(
         Fix::Adopt => match engine.wake(&p.want.block, Cause::Connection).await {
             Ok(_) => Ok(()),
             Err(e) => {
-                let seen = look(p).await.unwrap_or(Seen::Unknown);
+                let seen = look(p).await.unwrap_or_default().seen;
                 if matches!(seen, Seen::Starting | Seen::Late | Seen::Unknown) {
                     return Err(format!("it is not ready ({e}); it is left to run"));
                 }
@@ -296,8 +296,8 @@ pub async fn after_verb(
 pub(super) async fn after_look(p: &ContainerPlanner, asked: Asked) -> Result<(), String> {
     let name = &p.want.container;
     let first = look(p).await?;
+    let fix = truth::after(asked, first.seen);
     p.heard(first);
-    let fix = truth::after(asked, first);
     if fix == Fix::Nothing {
         return Ok(());
     }
@@ -308,8 +308,9 @@ pub(super) async fn after_look(p: &ContainerPlanner, asked: Asked) -> Result<(),
     })
     .await
     .map_err(|e| e.to_string())?;
-    let seen = look(p).await?;
-    p.heard(seen);
+    let last = look(p).await?;
+    let seen = last.seen;
+    p.heard(last);
     match (done, truth::after(asked, seen)) {
         (Ok(()), Fix::Nothing) => Ok(()),
         (Err(e), _) => Err(format!(

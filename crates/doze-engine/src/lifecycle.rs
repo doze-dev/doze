@@ -90,8 +90,8 @@ struct Slot {
     /// The words of its last start that was blocked (something outside doze it needs is missing), until it runs:
     /// the journal says them once.
     blocked: Option<String>,
-    /// It runs, but was not ready in its time ([`Table::mark_late`]): what was missing.
-    late: Option<String>,
+    /// It runs, but was not ready in its time ([`Table::mark_late`]): what was missing, and whether it may sleep.
+    late: Option<crate::ready::Late>,
     /// What each of its running processes with a health channel last reported, by process name (`health`).
     reports: BTreeMap<String, Vec<doze_module_proto::msg::health::Condition>>,
 }
@@ -369,14 +369,14 @@ impl Table {
 }
 
 /// When `s` sleeps if nothing changes: idle, unheld, unpinned, its own idle time (else `default`) after it went idle;
-/// one that is late not before it has had its time to set itself up ([`SETTING_UP`]).
+/// one that is late not while it may be setting itself up ([`crate::ready::Late::setting_up`]).
 fn sleeps_at(s: &Slot, default: Option<Duration>) -> Option<Instant> {
     let own = s.view.idle_after.filter(|d| !d.is_zero());
     let limit = own.or(default).filter(|d| !d.is_zero())?;
-    if s.view.keep_awake || s.view.state != State::Idle || s.view.conns != 0 {
+    if s.view.keep_awake || s.view.state != State::Idle || s.view.conns != 0 || late::held(s) {
         return None;
     }
-    late::held(s, s.idle_since?.checked_add(limit)?)
+    s.idle_since?.checked_add(limit)
 }
 
 /// What describes a running process goes. Holds stay: whoever holds it (a running dependant, an open client) still
@@ -396,7 +396,9 @@ fn clear_runtime(s: &mut Slot) {
 fn view_of(s: &Slot, now: Now) -> Instance {
     let mut v = s.view.clone();
     v.started_at = s.started.map(|t| now.wall_of(t));
-    v.idle_since = s.idle_since.map(|t| now.wall_of(t));
+    // One that is not to sleep has no idle time to count down.
+    let idle = s.idle_since.filter(|_| !late::held(s));
+    v.idle_since = idle.map(|t| now.wall_of(t));
     v.next_restart = s.next_restart.map(|t| now.wall_of(t));
     // Whatever else moved it (a stop says reaped), an instance nothing can reach is failed, and says why.
     if let Some(why) = &s.unreachable {
@@ -425,7 +427,6 @@ pub use health::Change;
 
 #[path = "lifecycle_late.rs"]
 mod late;
-pub use late::SETTING_UP;
 
 #[path = "lifecycle_fail.rs"]
 mod fail;
