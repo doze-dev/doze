@@ -1,6 +1,6 @@
 //! A `container` block as the loaded stack has it (beside `model.rs`, which re-exports it).
 
-use crate::model::{PerStack, Probe, Sleep};
+use crate::model::{PerStack, Probe, SharedImage, Sleep};
 use doze_module_proto::msg::instance::Transport;
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -37,7 +37,7 @@ pub struct Container {
     /// The block gives `host_port`: with names on, doze also holds 127.0.0.1 at that port for it (else it is reached
     /// by its name only, so no stack's start order decides who has a 127.0.0.1 port; docs/containers/addresses.md).
     pub host_port: bool,
-    /// How each stack that uses it gets a part of its own. Only in the shared stack.
+    /// How each project that shares it gets a part of its own. Only one of doze's recipes has it.
     pub per_stack: Option<PerStack>,
 }
 
@@ -72,4 +72,6 @@ pub struct ContainerDecl {
     pub protocol: Transport,
     /// The block's `url` template ([`crate::url`]); empty: none.
     pub url: String,
+    /// Projects share it (`shared = true`): its image. It has no port here, and its `url` is not the block's to say.
+    pub shared: Option<SharedImage>,
 }

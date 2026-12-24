@@ -1,10 +1,9 @@
-//! What a load asks about a shared container a `use` block names (docs/port/containers/stack-block.md, "`use`"): where
-//! this stack reaches it, and the URL of its own part of it. Only the shared stack's daemon knows either, so the
-//! loader asks through [`Shares`], as it asks [`crate::Modules`] about a module. The shape pass asks nobody: `uses`
+//! What a load asks about a container that projects share (`shared = true`, docs/port/containers/stack-block.md): where
+//! this stack reaches it, and the URL of its own part of it. Only the daemon that runs it knows either, so the loader
+//! asks through [`Shares`], as it asks [`crate::Modules`] about a module. The shape pass asks for neither: `shared`
 //! stands in for the answer.
 
-use doze_hcl::value::quote::go_quote;
-use std::path::Path;
+use crate::shared_image::SharedImage;
 
 /// The stack that asks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -17,12 +16,12 @@ pub struct Who<'a> {
     pub names: bool,
 }
 
-/// What a stack is told of a shared container it uses.
+/// What a stack is told of a shared container.
 #[derive(Clone, PartialEq, Eq, Default)]
 pub struct Joined {
     /// `host:port`.
     pub address: String,
-    /// How this stack signs in to its own part; empty when the container gives no URL.
+    /// How this stack signs in to its own part.
     pub url: String,
 }
 
@@ -36,17 +35,17 @@ impl std::fmt::Debug for Joined {
     }
 }
 
-/// Who answers for the shared stack.
+/// Who answers for the containers projects share.
 pub trait Shares: Send + Sync {
-    /// The shared container `container`, for the stack `who`. `None`: there is nobody to ask, and the loader stands in
-    /// for the answer. An error says why this stack cannot use it; the loader puts `use "<name>": ` before it and
+    /// The shared container of `image`, for the stack `who`. `None`: there is nobody to ask, and the loader stands in
+    /// for the answer. An error says why this stack cannot have it; the loader puts `container "<name>": ` before it and
     /// points at the block.
-    fn join(&self, who: Who<'_>, container: &str) -> Result<Option<Joined>, String>;
+    fn join(&self, who: Who<'_>, image: &SharedImage) -> Result<Option<Joined>, String>;
 
-    /// Whether doze has a recipe for a shared container of this name, which `doze up` adds to the shared stack. Known
-    /// from the binary alone, so the shape pass may ask it.
-    fn has_recipe(&self, _container: &str) -> bool {
-        false
+    /// Whether doze can share `image`; an error says why not, and what it can share. Known from the binary alone
+    /// ([`crate::recipes`]), so every pass asks it.
+    fn recipe(&self, image: &SharedImage) -> Result<(), String> {
+        crate::recipes::doze()?.has(image)
     }
 }
 
@@ -55,28 +54,7 @@ pub trait Shares: Send + Sync {
 pub struct NoShares;
 
 impl Shares for NoShares {
-    fn join(&self, _who: Who<'_>, _container: &str) -> Result<Option<Joined>, String> {
+    fn join(&self, _who: Who<'_>, _image: &SharedImage) -> Result<Option<Joined>, String> {
         Ok(None)
-    }
-}
-
-/// The shared stack's doze.hcl, as the messages name it; `dir` is its folder ([`crate::Config::shared_dir`]).
-pub(crate) fn file(dir: &Path) -> String {
-    dir.join("doze.hcl").display().to_string()
-}
-
-/// Why a stack cannot use `container`, when the shared stack in `dir` declares only `declared` and doze has no recipe
-/// for it.
-#[must_use]
-pub fn not_declared(dir: &Path, container: &str, declared: &[String]) -> String {
-    let add = format!(
-        "there is no shared container {}. Add it to {}",
-        go_quote(container),
-        file(dir)
-    );
-    if declared.is_empty() {
-        format!("{add}. The shared stack has no containers yet")
-    } else {
-        format!("{add}, or name one of: {}", declared.join(", "))
     }
 }

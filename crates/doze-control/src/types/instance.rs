@@ -97,8 +97,8 @@ pub struct InstanceView {
     /// The full connection string.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub url: String,
-    /// Rust daemon, additive: `url` as it is shown, when it holds a secret (a `sensitive` variable, or a password the
-    /// shared stack made): the secret as doze.hcl writes it, `postgres://shop:${var.password}@db.shop.doze:5432/shop`.
+    /// Rust daemon, additive: `url` as it is shown, when it holds a secret (a `sensitive` variable, or a password doze
+    /// made): the secret as doze.hcl writes it, `postgres://shop:${var.password}@db.shop.doze:5432/shop`.
     /// Empty when `url` is shown as it is. [`InstanceView::shown`] says a text with it.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub url_shown: String,

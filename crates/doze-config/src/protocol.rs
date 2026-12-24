@@ -69,6 +69,7 @@ impl<'a> Loader<'a, '_> {
             inside,
             protocol,
             name,
+            shared: None,
         })
     }
 }

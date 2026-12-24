@@ -51,11 +51,11 @@ pub fn ca_env(root: &Path, bundle: Option<&Path>) -> BTreeMap<String, String> {
 
 /// The engine's stack for `cfg`.
 pub fn to_stack(cfg: &Config, w: &Wiring<'_>) -> Stack {
-    // A `use` is another stack's container: there is nothing here for this engine to run, or to wait for.
+    // A shared container is not this stack's: there is nothing here for this engine to run, or to wait for.
     let kept: Vec<&Instance> = cfg
         .instances
         .iter()
-        .filter(|i| i.enabled && i.kind() != Kind::Use)
+        .filter(|i| i.enabled && i.shared().is_none())
         .collect();
     let names: BTreeSet<&str> = kept.iter().map(|i| i.name.as_str()).collect();
     let services = kept.iter().map(|i| service(i, w, &names)).collect();

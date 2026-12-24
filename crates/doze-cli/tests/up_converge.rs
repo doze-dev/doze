@@ -165,10 +165,10 @@ fn up_restarts_the_daemon_only_when_doze_hcl_changed_and_brings_back_what_was_aw
     assert_eq!(down.code, 0, "{}", down.stderr);
 }
 
-/// A `use` merged into a running stack: this doze cannot start such a stack, so nothing of it is stopped. The plan says
-/// so too, and once the block is out, `up` goes on as before.
+/// A shared container merged into a running stack: this doze cannot start such a stack, so nothing of it is stopped. The
+/// plan says so too, and once the block is out, `up` goes on as before.
 #[test]
-fn up_refuses_a_stack_that_gained_a_use_before_it_stops_anything() {
+fn up_refuses_a_stack_that_gained_a_shared_container_before_it_stops_anything() {
     if !Path::new("/bin/sh").exists() || !setup::sockets() {
         return;
     }
@@ -181,7 +181,7 @@ fn up_refuses_a_stack_that_gained_a_use_before_it_stops_anything() {
     assert!(before.is_some());
     s.write(&[
         app("web", &web, "two"),
-        "use \"db\" {\n  container = \"postgres\"\n}\n".to_owned(),
+        "container \"db\" {\n  image = \"postgres:18\"\n  shared = true\n}\n".to_owned(),
     ]);
     for args in [
         &["up"][..],
@@ -192,8 +192,8 @@ fn up_refuses_a_stack_that_gained_a_use_before_it_stops_anything() {
         let r = fixture::run(&s.sb, &s.host, Terminals::default(), false, args);
         assert_ne!(r.code, 0, "{args:?}: {}", r.stdout);
         for words in [
-            "use \"db\": this doze cannot give a stack a part of the shared container \"postgres\" yet",
-            "take the block out, and declare a container of this stack's own",
+            "container \"db\": this doze cannot run one container for several projects yet",
+            "take shared = true out, and give the container its port: it is then this project's own",
         ] {
             assert!(r.stderr.contains(words), "{args:?}: {}", r.stderr);
         }

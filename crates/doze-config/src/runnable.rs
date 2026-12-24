@@ -12,7 +12,8 @@ use crate::foreach::stamps;
 use crate::gohcl::{Decoded, Spec, Ty, decode_body, opt, req};
 use crate::load::{Declared, Loader, Probes, Runnable};
 use crate::model::{
-    Command, Condition, Config, Instance, Kind, Ref, ServiceDecl, Spec as RunSpec, TaskDecl, title,
+    Command, Condition, Config, ContainerDecl, Instance, Kind, Ref, ServiceDecl, Spec as RunSpec,
+    TaskDecl, title,
 };
 use crate::refs::referenced;
 use crate::runcmd::{boot_edges, command_instance, parse_download, task};
@@ -76,8 +77,14 @@ impl<'a> Loader<'a, '_> {
             crate::container::words::BLOCK => Kind::Container,
             _ => Kind::Service,
         };
-        let meta = attrs_schema(&["count", "for_each", "enabled", "depends_on"]);
-        let (m, body, ds) = block.body.partial_content(&meta);
+        let mut meta = vec!["count", "for_each", "enabled", "depends_on"];
+        let mut shared = None;
+        if kind == Kind::Container {
+            // First, as such a block has none of the others.
+            shared = self.shared_image(block)?;
+            meta.push(crate::container::words::SHARED);
+        }
+        let (m, body, ds) = block.body.partial_content(&attrs_schema(&meta));
         if ds.has_errors() {
             return Err(diag_error(files, ds));
         }
@@ -118,6 +125,11 @@ impl<'a> Loader<'a, '_> {
                 Kind::Task => cfg.tasks.push(TaskDecl {
                     name,
                     ..TaskDecl::default()
+                }),
+                Kind::Container if shared.is_some() => cfg.containers.push(ContainerDecl {
+                    name,
+                    shared: shared.clone(),
+                    ..ContainerDecl::default()
                 }),
                 Kind::Container => cfg.containers.push(self.container_decl(&body, &run, name)?),
                 _ => {
@@ -314,11 +326,12 @@ impl<'a> Loader<'a, '_> {
         let what = title(r.kind, "", &r.name);
         self.refuse_args(r.kind, &what, &rest)?;
         if r.kind == Kind::Container {
-            let mut inst = self.container(cfg, r, &rest)?;
-            inst.url = cfg
-                .declared_container(&r.name)
-                .map(|c| c.url.clone())
-                .unwrap_or_default();
+            let decl = cfg.declared_container(&r.name).cloned().unwrap_or_default();
+            let mut inst = match decl.shared {
+                Some(image) => crate::shared::instance(&r.name, image),
+                None => self.container(cfg, r, &rest)?,
+            };
+            inst.url = decl.url;
             inst.deps = boot_edges(&r.name, &refs, &after, &waits);
             (inst.enabled, inst.after, inst.refs, inst.index) =
                 (r.enabled, after, refs, cfg.instances.len());

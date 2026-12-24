@@ -58,7 +58,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
         // asked about or remembered.
         reread::judge(ctx, &stack)?;
     } else {
-        whole::uses(&cfg)?;
+        whole::shared(&cfg)?;
     }
     // A container that cannot reach what it reads is said before anything starts (doze lint says it too).
     for w in doze_config::container_vm::warnings(&cfg) {

@@ -65,7 +65,6 @@ pub struct Wiring {
 /// `-c` is refused: its config is several files, and one block written into one of them is checked against the rest
 /// by nothing here (a second `stack`, a name declared twice).
 pub(crate) fn target(ctx: &Ctx<'_>, mode: &Mode) -> Result<PathBuf, Diagnostic> {
-    crate::shared::require(ctx, mode)?;
     let folder = mode
         .config
         .as_deref()
@@ -76,8 +75,7 @@ pub(crate) fn target(ctx: &Ctx<'_>, mode: &Mode) -> Result<PathBuf, Diagnostic> 
         return Err(Diagnostic::new(
             ids::WAY_REFUSED,
             format!(
-                "{} names a folder ({}); this writes one file",
-                mode.config_flag(),
+                "-c names a folder ({}); this writes one file",
                 crate::project::shown(&dir, &ctx.cwd)
             ),
         )
@@ -403,9 +401,7 @@ pub(crate) fn declared(ed: &Edit, name: &str) -> bool {
     ed.blocks()
         .iter()
         .any(|(kind, labels)| match (kind.as_str(), labels.as_slice()) {
-            ("module", [_, n]) | ("app" | "service" | "task" | "container" | "use", [n]) => {
-                n == name
-            }
+            ("module", [_, n]) | ("app" | "service" | "task" | "container", [n]) => n == name,
             _ => false,
         })
 }
@@ -501,9 +497,9 @@ mod tests {
     /// A name is one across the stack, whatever the kind of the block that has it.
     #[test]
     fn a_name_any_block_has_is_taken() {
-        let src = "module postgres \"m\" {}\napp \"a\" {}\nservice \"s\" {}\ntask \"t\" {}\ncontainer \"c\" {}\nuse \"valkey\" {}\n";
+        let src = "module postgres \"m\" {}\napp \"a\" {}\nservice \"s\" {}\ntask \"t\" {}\ncontainer \"valkey\" {}\n";
         let ed = Edit::open(src).unwrap_or_else(|_| panic!("the file reads"));
-        for name in ["m", "a", "s", "t", "c", "valkey"] {
+        for name in ["m", "a", "s", "t", "valkey"] {
             assert!(declared(&ed, name), "{name}");
         }
         assert!(!declared(&ed, "postgres"));
