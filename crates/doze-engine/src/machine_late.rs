@@ -5,6 +5,7 @@ use super::{Decision, Effect, Machine};
 use crate::error::Error;
 use crate::events::{Cause, Event, Kind};
 use crate::lifecycle::Now;
+use crate::ready::Late;
 use std::time::Duration;
 
 impl Machine {
@@ -35,6 +36,18 @@ impl Machine {
         )]
     }
 
+    /// What is said now of unit `generation` of `name`, which is late. Nothing for another unit, or one not late.
+    pub fn late_said(&mut self, name: &str, generation: u64, said: &Late, now: Now) {
+        if self.is_unit(name, generation) {
+            self.table.late_said(name, said, now);
+        }
+    }
+
+    fn is_unit(&self, name: &str, generation: u64) -> bool {
+        let unit = self.ctl.get(name).and_then(|c| c.unit.as_ref());
+        unit.is_some_and(|u| u.0 == generation)
+    }
+
     /// Unit `generation` of `name`, which was late, is ready after all. Nothing for another unit, or one not late.
     pub fn late_ready(
         &mut self,
@@ -43,12 +56,7 @@ impl Machine {
         took: Duration,
         now: Now,
     ) -> Vec<Effect> {
-        let current = self
-            .ctl
-            .get(name)
-            .and_then(|c| c.unit.as_ref())
-            .is_some_and(|u| u.0 == generation);
-        if !current || !self.table.late_ready(name, now) {
+        if !self.is_unit(name, generation) || !self.table.late_ready(name, now) {
             return Vec::new();
         }
         vec![Effect::Journal(Event::new(Kind::Ready, name).took(took))]

@@ -23,8 +23,8 @@ pub(super) fn blocked(e: &Engine, svc: &Service, boot: u64) -> Option<Error> {
     Some(Error::Failed(why))
 }
 
-/// Start `run.0`, whose unit is `run.1`, is late with `why`: the machine hears it, and hears it is ready after all when
-/// its owner says so, if it still runs. What the waiters are answered.
+/// Start `run.0`, whose unit is `run.1`, is late with `why`: the machine hears it, and then whatever its owner says of it
+/// until it is ready after all or runs no longer. What the waiters are answered.
 pub(super) fn left_late(
     e: &Engine,
     svc: &Service,
@@ -45,9 +45,18 @@ pub(super) fn left_late(
         let Some(owner) = p.readiness() else {
             return;
         };
-        tokio::select! {
-            () = ended => return,
-            () = owner.late_ready() => {}
+        let mut known = None;
+        tokio::pin!(ended);
+        loop {
+            let said = tokio::select! {
+                () = &mut ended => return,
+                said = owner.late_now(known.clone()) => said,
+            };
+            let Some(said) = said else {
+                break;
+            };
+            e.update(|c| c.m.late_said(&svc.name, generation, &said, Now::current()));
+            known = Some(said);
         }
         let took = started.elapsed();
         let fx = e.update(|c| c.m.late_ready(&svc.name, generation, took, Now::current()));

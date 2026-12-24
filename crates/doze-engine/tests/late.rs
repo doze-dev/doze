@@ -5,9 +5,9 @@
 mod common;
 
 use common::*;
-use doze_engine::lifecycle::{Now, SETTING_UP};
+use doze_engine::lifecycle::Now;
 use doze_engine::machine::{Decision, Effect, Machine, Unit};
-use doze_engine::ready::{NotReady, Readied, Readiness};
+use doze_engine::ready::{Late, NotReady, Readied, Readiness};
 use doze_engine::stack::{BoxFuture, Endpoint};
 use doze_engine::{Cause, Engine, Error, PlanCtx, Planned, Planner, Service, State};
 use doze_module_proto::msg::run::{Plan, Process};
@@ -211,29 +211,111 @@ fn a_late_one_says_why_and_a_connection_is_let_through() {
     );
 }
 
-/// Idle and unheld, a late one is not put to sleep while it may be setting itself up; once ready, its idle time begins.
-#[test]
-fn the_idle_rule_leaves_a_late_one_alone_for_its_first_hour() {
-    let ms = Duration::from_millis(1);
-    let mut f = at(In::Late);
-    let (t0, table) = (f.now, f.m.table());
-    assert_eq!(table.next_reap(Some(IDLE)), Some(t0.after(SETTING_UP).mono));
-    assert!(f.m.reap(t0.after(SETTING_UP - ms)).is_empty());
-    let mut late = at(In::Late);
-    let then = late.now.after(SETTING_UP);
-    assert_eq!(late.m.reap(then).len(), 1, "it does not hold on for good");
-    // Ready after half an hour: two minutes of its own from there.
-    let ready = t0.after(SETTING_UP / 2);
-    let g = f.generation;
-    assert_eq!(f.m.late_ready("pg", g, NONE, ready).len(), 1);
-    assert!(f.m.reap(ready.after(IDLE - ms)).is_empty());
-    assert_eq!(f.m.reap(ready.after(IDLE)).len(), 1);
+/// What a late one's owner says of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Said {
+    /// It may be setting itself up: not long up, or past its first hour and at work.
+    SettingUp,
+    /// It has had its time and does nothing.
+    DoingNothing,
+    Ready,
 }
 
-/// A process whose owner says it is late, and later that it is ready.
+const SAID: [Said; 3] = [Said::SettingUp, Said::DoingNothing, Said::Ready];
+
+fn say(f: &mut Fixture, said: Said, generation: u64, now: Now) {
+    let setting_up = match said {
+        Said::Ready => return drop(f.m.late_ready("pg", generation, NONE, now)),
+        Said::SettingUp => true,
+        Said::DoingNothing => false,
+    };
+    let why = WHY.into();
+    f.m.late_said("pg", generation, &Late { why, setting_up }, now);
+}
+
+/// When the idle rule puts it to sleep, from what its owner said last and before that: never while it may be setting
+/// itself up, else its idle time after its owner first said otherwise. No length of time decides it here.
+#[test]
+fn a_late_one_sleeps_when_its_owner_has_said_that_it_does_nothing() {
+    use Said::{DoingNothing, Ready, SettingUp};
+    let hour = Duration::from_secs(3600);
+    // Said after two hours, then an hour later: what the idle time counts from.
+    let table: [(Said, Said, Option<Duration>); 9] = [
+        (SettingUp, SettingUp, None),
+        (SettingUp, DoingNothing, Some(hour * 3)),
+        (SettingUp, Ready, Some(hour * 3)),
+        (DoingNothing, SettingUp, None),
+        (DoingNothing, DoingNothing, Some(hour * 2)),
+        (DoingNothing, Ready, Some(hour * 3)),
+        // Ready is ready: nothing said of its lateness later counts.
+        (Ready, SettingUp, Some(hour * 2)),
+        (Ready, DoingNothing, Some(hour * 2)),
+        (Ready, Ready, Some(hour * 2)),
+    ];
+    for first in SAID {
+        for then in SAID {
+            let rows = table.iter().filter(|r| (r.0, r.1) == (first, then));
+            assert_eq!(rows.count(), 1, "{first:?} then {then:?}");
+        }
+    }
+    for (first, then, from) in table {
+        let mut f = at(In::Late);
+        let (t0, g) = (f.now, f.generation);
+        assert_eq!(f.m.table().next_reap(Some(IDLE)), None, "said by nobody");
+        say(&mut f, first, g, t0.after(hour * 2));
+        for now in [hour * 3, hour * 3 + IDLE / 2] {
+            say(&mut f, then, g, t0.after(now));
+            // Of another unit: nothing.
+            say(&mut f, SettingUp, g + 1, t0.after(now));
+            let case = format!("{first:?} then {then:?}, said at {now:?}");
+            let due = from.map(|from| t0.after(from + IDLE).mono);
+            assert_eq!(f.m.table().next_reap(Some(IDLE)), due, "{case}");
+            let idle = f.m.table().get("pg", t0).unwrap().idle_since;
+            assert_eq!(idle.is_some(), from.is_some(), "{case}: counted down");
+        }
+        let slept = |f: &mut Fixture, after: Duration| f.m.reap(t0.after(after)).len();
+        let ms = Duration::from_millis(1);
+        match from {
+            None => assert_eq!(slept(&mut f, hour * 100), 0, "{first:?} then {then:?}"),
+            Some(from) => {
+                assert_eq!(
+                    slept(&mut f, from + IDLE - ms),
+                    0,
+                    "{first:?} then {then:?}"
+                );
+                assert_eq!(slept(&mut f, from + IDLE), 1, "{first:?} then {then:?}");
+            }
+        }
+    }
+}
+
+/// The reason is its owner's, as it stands now; the lines of its log under it stay.
+#[test]
+fn what_is_said_of_a_late_one_replaces_the_reason_and_not_the_log_under_it() {
+    let mut f = at(In::Registered);
+    let quoted = format!("pg {WHY}\nloading 40%");
+    let _ = f.m.boot_late("pg", f.boot, &quoted, NONE, f.now);
+    let (g, now) = (f.generation, f.now);
+    let error = |f: &Fixture| f.m.table().get("pg", f.now).unwrap().last_error;
+    say(&mut f, Said::SettingUp, g, now);
+    let before = f.m.table().version();
+    assert_eq!(error(&f), quoted);
+    say(&mut f, Said::SettingUp, g, now);
+    assert_eq!(f.m.table().version(), before, "no news");
+    let why = format!("{WHY}; it is at work");
+    let at_work = Late {
+        why: why.clone(),
+        setting_up: true,
+    };
+    f.m.late_said("pg", g, &at_work, now);
+    assert_eq!(error(&f), format!("pg {why}\nloading 40%"));
+}
+
+/// A process whose owner says it is late, then what it is at, and later that it is ready.
 #[derive(Debug)]
 struct Owned {
-    ready: watch::Sender<bool>,
+    /// `None`: ready.
+    said: watch::Sender<Option<Late>>,
 }
 
 impl Planner for Owned {
@@ -275,10 +357,11 @@ impl Readiness for Owned {
         Box::pin(async { Err(NotReady::Late(WHY.into())) })
     }
 
-    fn late_ready(&self) -> BoxFuture<'_, ()> {
-        let mut ready = self.ready.subscribe();
+    fn late_now(&self, known: Option<Late>) -> BoxFuture<'_, Option<Late>> {
+        let mut said = self.said.subscribe();
         Box::pin(async move {
-            let _ = ready.wait_for(|r| *r).await;
+            let now = said.wait_for(|s| s.is_none() || *s != known).await;
+            now.ok().and_then(|s| s.clone())
         })
     }
 }
@@ -286,8 +369,12 @@ impl Readiness for Owned {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_late_process_runs_on_and_is_ready_when_its_owner_says_so() {
     let d = Dir::new("late");
+    let late = |why: &str, setting_up| {
+        let why = why.into();
+        Some(Late { why, setting_up })
+    };
     let pg = Arc::new(Owned {
-        ready: watch::Sender::new(false),
+        said: watch::Sender::new(late(WHY, true)),
     });
     let e = Engine::builder("t", d.path())
         .service(Service::planned("pg", pg.clone()))
@@ -304,7 +391,16 @@ async fn a_late_process_runs_on_and_is_ready_when_its_owner_says_so() {
     // The next connection is tried, on the same process.
     assert!(e.wake("pg", Cause::Connection).await.is_ok());
     assert!(e.wake("pg", Cause::Command).await.is_err());
-    pg.ready.send_replace(true);
+    let busy = "not ready within 60 s, and busy";
+    for (why, setting_up) in [(busy, true), (WHY, false)] {
+        pg.said.send_replace(late(why, setting_up));
+        let heard = eventually(Duration::from_secs(5), || {
+            let v = e.get("pg").unwrap();
+            v.last_error.contains(why) && v.idle_since.is_none() == setting_up
+        });
+        assert!(heard.await, "{why}");
+    }
+    pg.said.send_replace(None);
     let settled = eventually(Duration::from_secs(5), || {
         e.get("pg").unwrap().last_error.is_empty()
     });
