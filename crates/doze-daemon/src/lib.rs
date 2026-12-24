@@ -22,6 +22,7 @@ mod console;
 pub mod container;
 pub mod ctl;
 pub mod door;
+pub mod gate;
 pub mod downloads;
 pub mod entry;
 pub mod front;
@@ -250,9 +251,9 @@ pub(crate) struct Inner {
     pub(crate) busy: Mutex<BTreeMap<String, &'static str>>,
     /// The stack's container blocks, whose sleep and off are checked in the engine afterwards.
     pub(crate) containers: container::Containers,
-    /// The projects' parts of its containers, in the daemon of the shared ones (`share`); `None` in any other.
-    pub(crate) parts: Option<share::Parts>,
-    /// How that daemon adds and removes them.
+    /// What is known of the containers that projects share, in the daemon that runs them (`share`); `None` in any other.
+    pub(crate) shares: Option<share::Shares>,
+    /// How that daemon adds and changes them.
     pub(crate) host: Option<share::Host>,
     /// Who is inside: connections and the work of requests (`door`).
     pub(crate) door: door::Door,
@@ -297,7 +298,7 @@ impl Daemon {
             live: None,
             busy: Mutex::default(),
             containers: container::Containers::default(),
-            parts: None,
+            shares: None,
             host: None,
             door: door::Door::default(),
             held: Arc::default(),

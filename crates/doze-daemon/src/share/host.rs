@@ -1,32 +1,37 @@
-//! The shared containers this daemon runs, added and taken out while it runs. A project that asks for an image nobody
-//! has yet gets its container added beside the others, whose connections go on as they were: nothing of theirs is
-//! stopped, closed or bound again.
+//! The shared containers this daemon runs, added and changed while it runs. A project that asks for a name nobody has yet
+//! gets its container added beside the others, whose connections go on as they were: nothing of theirs is stopped, closed
+//! or bound again.
 //!
-//! One thing at a time for one image, whoever asks. It is added in this order, and on a failure taken back in reverse:
+//! One thing at a time for one name, whoever asks. It is added in this order, and on a failure taken back in reverse:
 //!
 //! 1. the record (`listed.rs`), on the disk;
-//! 2. the parts, the list that is followed, the engine and the labels;
-//! 3. its front, which takes connections;
-//! 4. the part of the project that asked, once the container is awake (`parts.rs`).
+//! 2. its data and its gate, the list that is followed, the engine and the labels;
+//! 3. its front, which takes connections.
+//!
+//! One whose settings change keeps its front, so nobody else can take its port meanwhile; the containers engine makes it
+//! again when it sees that it was made from something else, with the volumes it had.
 //!
 //! A daemon that stopped anywhere after 1 goes on from the record when it starts: it brings every container on it in by
 //! the same way, before it answers anybody.
 
-use super::listed::Entered;
-use super::recipe::{Made, Maker};
-use super::{Parts, words};
+use super::judge::{NotAUser, Verdict, Wanted};
+use super::maker::{Made, Maker};
+use super::settings::Settings;
+use super::{Shares, words};
 use crate::Daemon;
-use doze_config::shared_image::SharedImage;
+use crate::live::RunAs;
+use doze_config::Instance;
+use doze_control::ShareDiffers;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 use tokio::sync::OwnedMutexGuard;
 
-/// What the daemon of the shared containers has besides its parts.
+/// What the daemon of the shared containers has besides what it knows of them.
 #[derive(Debug)]
 pub(crate) struct Host {
     maker: Box<dyn Maker>,
-    /// One turn for each image.
+    /// One turn for each name.
     turns: Mutex<BTreeMap<String, Arc<tokio::sync::Mutex<()>>>>,
 }
 
@@ -38,114 +43,218 @@ impl Host {
         }
     }
 
-    pub(super) fn maker(&self) -> &dyn Maker {
-        self.maker.as_ref()
-    }
-
-    async fn turn(&self, image: &str) -> OwnedMutexGuard<()> {
+    pub(super) async fn turn(&self, name: &str) -> OwnedMutexGuard<()> {
         let turn = crate::lock(&self.turns)
-            .entry(image.to_owned())
+            .entry(name.to_owned())
             .or_default()
             .clone();
         turn.lock_owned().await
     }
 }
 
-/// The key of `image`'s container, with `who`'s part of it on the record and the container here; it is not woken.
+/// Why a project does not get a container.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum No {
+    Differs(ShareDiffers),
+    NotAUser(String),
+    /// It cannot be had, in words.
+    Why(String),
+}
+
+impl From<String> for No {
+    fn from(why: String) -> No {
+        No::Why(why)
+    }
+}
+
+impl From<NotAUser> for No {
+    fn from(no: NotAUser) -> No {
+        No::NotAUser(no.0)
+    }
+}
+
+/// The container `w` asks for here, and its project on the record; it is not woken.
 ///
 /// # Errors
-/// Why it cannot be had. Nothing of a first ask is left then.
+/// Why it cannot be had. Nothing of a first ask is left then, and one that was here is as it was.
 pub(super) async fn joined(
     d: &Daemon,
     host: &Host,
-    parts: &Parts,
-    image: &SharedImage,
-    who: (String, String),
-) -> Result<String, String> {
-    let _turn = host.turn(&image.to_string()).await;
-    let numbers = host.maker.instance("asked", image)?;
-    let numbers = numbers
-        .container()
-        .and_then(|c| c.per_stack.as_ref()?.numbers);
-    let stack = who.0.clone();
-    let entered: Entered = parts.enter(image, numbers, who).await?;
-    if let Err(why) = bring(d, host, parts, &entered.key).await {
-        if let Err(e) = parts.take_back(&entered, &stack).await {
-            crate::say::say(format_args!("taking {image} off the record again: {e}"));
-        }
-        return Err(words::not_here(&image.to_string(), &why));
+    shares: &Shares,
+    w: &Wanted,
+) -> Result<(), No> {
+    let _turn = host.turn(&w.name).await;
+    // Whether there can be such a container, before anything is written or stopped.
+    if let Some(s) = &w.settings {
+        host.maker.made(&s.instance(&w.name)?, shares)?;
     }
-    Ok(entered.key)
+    let did = shares.enter(w).await??;
+    let had = match &did {
+        Verdict::Differs(differs) => return Err(No::Differs(differs.clone())),
+        Verdict::New | Verdict::Same { .. } => bring(d, host, shares, &w.name).await,
+        Verdict::Change { was, .. } => change(d, host, shares, &w.name, was).await,
+    };
+    let Err(why) = had else {
+        return Ok(());
+    };
+    let changed = matches!(did, Verdict::Change { .. });
+    if let Err(e) = shares.take_back(w, did).await {
+        crate::say::say(format_args!("taking back {}: {e}", w.name));
+    }
+    if changed && let Err(e) = bring(d, host, shares, &w.name).await {
+        crate::say::say(format_args!("the shared container {}: {e}", w.name));
+        tokio::spawn(go_on(
+            Arc::downgrade(&d.inner),
+            BTreeMap::from([(w.name.clone(), e)]),
+        ));
+    }
+    Err(No::Why(words::not_here(&w.name, &why)))
 }
 
-/// Has the container `key` of the record, which is `image`'s, here.
+/// What [`joined`] would say to `w`; nothing is changed.
 ///
 /// # Errors
-/// Why it cannot be had.
-pub(super) async fn here(
+/// As [`joined`]'s.
+pub(super) async fn would_join(
     d: &Daemon,
     host: &Host,
-    parts: &Parts,
-    image: &SharedImage,
-    key: &str,
-) -> Result<(), String> {
-    let image = image.to_string();
-    let _turn = host.turn(&image).await;
-    let there = bring(d, host, parts, key).await;
-    there.map_err(|why| words::not_here(&image, &why))
+    shares: &Shares,
+    w: &Wanted,
+) -> Result<(), No> {
+    let _turn = host.turn(&w.name).await;
+    if let Some(s) = &w.settings {
+        host.maker.made(&s.instance(&w.name)?, shares)?;
+    }
+    if let Verdict::Differs(differs) = shares.would(w).await?? {
+        return Err(No::Differs(differs));
+    }
+    if d.engine().get(&w.name).is_none()
+        && let Some(live) = d.inner.live.as_ref()
+        && let names = live.front().zone().addressing()
+        && let Some(port) = shares.would_be_taken(&w.name, names).await?
+    {
+        let why = taken(d, port).await;
+        return Err(No::Why(words::not_here(&w.name, &why)));
+    }
+    Ok(())
 }
 
-/// Has the container `key` of the record here, if it is not yet.
-async fn bring(d: &Daemon, host: &Host, parts: &Parts, key: &str) -> Result<(), String> {
-    if d.engine().get(key).is_some() {
-        return Ok(());
-    }
+/// What is needed to run `name` with `settings`.
+struct Ready {
+    inst: Instance,
+    made: Made,
+    /// On 127.0.0.1 too, beside its own address.
+    beside: Option<u16>,
+    off: bool,
+}
+
+async fn ready(d: &Daemon, host: &Host, shares: &Shares, name: &str) -> Result<Ready, String> {
     let Some(live) = d.inner.live.as_ref() else {
         return Err("this daemon cannot add containers".into());
     };
-    let listed = parts.listed(key).await?;
-    let image = SharedImage::read(&listed.image)?;
-    let mut inst = host.maker.instance(key, &image)?;
-    let zone = live.front().zone();
-    let beside = match parts.place(key, inst.port, zone.addressing()).await? {
-        Ok(place) => {
-            inst.port = place.port;
-            place.beside
+    let listed = shares
+        .listed(name)
+        .await?
+        .ok_or_else(|| words::unknown(name))?;
+    let mut inst = listed.settings.instance(name)?;
+    let made = host.maker.made(&inst, shares)?;
+    let mut beside = None;
+    if d.engine().get(name).is_none() {
+        let names = live.front().zone().addressing();
+        match shares.place(name, inst.port, names).await? {
+            Ok(place) => (inst.port, beside) = (place.port, place.beside),
+            // Nor is its name claimed, so it leads nowhere meanwhile.
+            Err(port) => return Err(taken(d, port).await),
         }
-        // Nor is its name claimed, so it leads nowhere meanwhile.
-        Err(port) => return Err(taken(d, port).await),
-    };
-    let Made {
-        planner,
-        container,
-        sharing,
-    } = host.maker.made(&inst, parts)?;
-    parts.put(sharing);
+    }
+    Ok(Ready {
+        inst,
+        made,
+        beside,
+        off: listed.off,
+    })
+}
+
+/// Has the container `name` of the record here, if it is not yet.
+async fn bring(d: &Daemon, host: &Host, shares: &Shares, name: &str) -> Result<(), String> {
+    if d.engine().get(name).is_some() {
+        return Ok(());
+    }
+    let Ready {
+        inst,
+        made,
+        beside,
+        off,
+    } = ready(d, host, shares, name).await?;
+    let container = made.container;
+    shares.put(name, made.data);
     if let Some(c) = &container {
         d.inner.containers.add(c.clone());
     }
-    let run_as = crate::live::RunAs {
-        planner,
-        off: listed.off,
+    let run_as = RunAs {
+        planner: made.planner,
+        off,
         localhost: beside,
     };
     let added = crate::live::add_planned(d, inst, run_as).await;
     // The second port is only tried for, and something may have come since it was free.
-    let has = |port: u16| live.front().localhost(key).ends_with(&format!(":{port}"));
+    let has = |port: u16| {
+        let front = d.inner.live.as_ref().map(crate::live::Live::front);
+        front.is_some_and(|f| f.localhost(name).ends_with(&format!(":{port}")))
+    };
     let lost = beside.filter(|port| added.is_ok() && !has(*port));
     let added = match lost {
         Some(port) => {
-            crate::live::remove(d, key, false).await;
+            crate::live::remove(d, name, false).await;
             Err(taken(d, port).await)
         }
         None => added,
     };
     if let Err(why) = added {
-        d.inner.containers.remove(key);
-        parts.take(key);
+        d.inner.containers.remove(name);
+        shares.take(name);
         return Err(why);
     }
     // Its image pulled and the container made, while its first project still starts.
+    if let Some(c) = container {
+        crate::container::prepare_all(&[c]);
+    }
+    Ok(())
+}
+
+/// Has the container `name` run with what the record says now, and not with what it `was` made with.
+async fn change(
+    d: &Daemon,
+    host: &Host,
+    shares: &Shares,
+    name: &str,
+    was: &Settings,
+) -> Result<(), String> {
+    if d.engine().get(name).is_none() {
+        return bring(d, host, shares, name).await;
+    }
+    let Ready { inst, made, .. } = ready(d, host, shares, name).await?;
+    if was.instance(name)?.protocol != inst.protocol {
+        // It listens in another way, so its front is made again too.
+        let gone = crate::live::remove(d, name, false).await;
+        if !gone.ok {
+            return Err(gone.error);
+        }
+        return bring(d, host, shares, name).await;
+    }
+    let container = made.container;
+    let run_as = RunAs {
+        planner: made.planner,
+        off: d.engine().get(name).is_some_and(|i| i.off),
+        localhost: None,
+    };
+    let meanwhile = || {
+        shares.put(name, made.data);
+        if let Some(c) = &container {
+            d.inner.containers.add(c.clone());
+        }
+    };
+    crate::live::replace_planned(d, inst, run_as, meanwhile).await?;
     if let Some(c) = container {
         crate::container::prepare_all(&[c]);
     }
@@ -165,33 +274,36 @@ const AGAIN: Duration = Duration::from_secs(2);
 /// Every container of the record brought here, before the daemon answers anybody. One that cannot be is said, and tried
 /// again when a project asks for it, and by itself.
 pub(crate) async fn bring_all(d: &Daemon) {
-    let (Some(host), Some(parts)) = (&d.inner.host, &d.inner.parts) else {
+    let (Some(host), Some(shares)) = (&d.inner.host, &d.inner.shares) else {
         return;
     };
-    let keys = match parts.keys().await {
-        Ok(keys) => keys,
-        Err(why) => return crate::say::say(format_args!("{why}")),
+    let names = match shares.names().await {
+        Ok(names) => names,
+        Err(why) => {
+            shares.began();
+            return crate::say::say(format_args!("{why}"));
+        }
     };
     let mut missing = BTreeMap::new();
-    for key in keys {
-        if let Err(why) = bring_one(d, host, parts, &key).await {
-            crate::say::say(format_args!("the shared {key}: {why}"));
-            missing.insert(key, why);
+    for name in names {
+        if let Err(why) = bring_one(d, host, shares, &name).await {
+            crate::say::say(format_args!("the shared container {name}: {why}"));
+            missing.insert(name, why);
         }
     }
+    shares.began();
     if !missing.is_empty() {
         tokio::spawn(go_on(Arc::downgrade(&d.inner), missing));
     }
 }
 
-/// `key` brought here, or taken off the record when nobody has a part of it.
-async fn bring_one(d: &Daemon, host: &Host, parts: &Parts, key: &str) -> Result<(), String> {
-    let Ok(listed) = parts.listed(key).await else {
-        return Ok(());
-    };
-    let _turn = host.turn(&listed.image).await;
-    bring(d, host, parts, key).await?;
-    let_go(d, parts, key).await
+async fn bring_one(d: &Daemon, host: &Host, shares: &Shares, name: &str) -> Result<(), String> {
+    let _turn = host.turn(name).await;
+    match shares.listed(name).await {
+        // Deleted meanwhile.
+        Ok(None) => Ok(()),
+        _ => bring(d, host, shares, name).await,
+    }
 }
 
 /// Tries the `missing` ones until all are here or gone from the record, with each reason said once. It ends with the
@@ -205,91 +317,38 @@ async fn go_on(d: Weak<crate::Inner>, mut missing: BTreeMap<String, String>) {
         }) else {
             return;
         };
-        let (Some(host), Some(parts)) = (&d.inner.host, &d.inner.parts) else {
+        let (Some(host), Some(shares)) = (&d.inner.host, &d.inner.shares) else {
             return;
         };
         let Some(_inside) = d.inner.door.enter() else {
             return;
         };
-        for (key, said) in std::mem::take(&mut missing) {
-            match bring_one(&d, host, parts, &key).await {
-                Ok(()) => crate::say::say(format_args!("the shared {key} is here again")),
+        for (name, said) in std::mem::take(&mut missing) {
+            match bring_one(&d, host, shares, &name).await {
+                Ok(()) => crate::say::say(format_args!("the shared container {name} is here again")),
                 Err(why) => {
                     if why != said {
-                        crate::say::say(format_args!("the shared {key}: {why}"));
+                        crate::say::say(format_args!("the shared container {name}: {why}"));
                     }
-                    missing.insert(key, why);
+                    missing.insert(name, why);
                 }
             }
         }
     }
 }
 
-/// After a project let its part of `key` go: the container goes too when it was the last one. Its volume stays, empty of
-/// every project's data, and is used again if the image is asked for again.
-///
-/// # Errors
-/// Why it is still there; it is tried again when the daemon starts.
-pub(super) async fn unused(
-    d: &Daemon,
-    host: &Host,
-    parts: &Parts,
-    image: &SharedImage,
-    key: &str,
-) -> Result<(), String> {
-    let _turn = host.turn(&image.to_string()).await;
-    let_go(d, parts, key).await
-}
-
-/// Takes `key` out of the daemon, the engine and the record, in this order, if nobody has a part of it.
-async fn let_go(d: &Daemon, parts: &Parts, key: &str) -> Result<(), String> {
-    match parts.listed(key).await {
-        Ok(l) if l.empty => {}
-        // Asked for again meanwhile, or gone already.
-        _ => return Ok(()),
-    }
-    let gone = crate::live::remove(d, key, false).await;
-    if !gone.ok {
-        return Err(gone.error);
-    }
-    let container = d.inner.containers.of_block(key);
-    d.inner.containers.remove(key);
-    parts.take(key);
-    if let Some(c) = container {
-        d.heavy(move || c.remove_there()).await??;
-    }
-    parts.drop_unused(key).await
-}
-
 impl Daemon {
-    /// This is the daemon of the shared containers: their parts, and what they are made of. Before
+    /// This is the daemon of the shared containers: what is known of them, and what runs them. Before
     /// [`Daemon::serve`] and before it is cloned.
     #[must_use]
-    pub(crate) fn sharing(mut self, parts: Parts, maker: Box<dyn Maker>) -> Daemon {
+    pub(crate) fn sharing(mut self, shares: Shares, maker: Box<dyn Maker>) -> Daemon {
         if let Some(inner) = Arc::get_mut(&mut self.inner) {
-            parts.attach(&inner.engine, &inner.door);
-            inner.parts = Some(parts);
+            let gates = inner.live.as_ref().map(|l| l.front().gates().clone());
+            shares.attach(&inner.engine, &gates.unwrap_or_default());
+            inner.shares = Some(shares);
             inner.host = Some(Host::new(maker));
         }
         self
-    }
-
-    /// The instance a person means by `said` here: in the daemon of the shared containers one is also named by its image.
-    pub(crate) async fn meant(&self, said: &str) -> String {
-        if let Some(parts) = &self.inner.parts
-            && self.engine().get(said).is_none()
-            && let Ok(image) = SharedImage::read(said)
-            && let Ok(key) = parts.key_of(&image).await
-        {
-            return key;
-        }
-        said.to_owned()
-    }
-
-    /// Why nothing wakes `key`, when it is off.
-    pub(super) fn off_said(&self, key: &str, image: &SharedImage) -> Option<String> {
-        let off = self.engine().get(key).is_some_and(|i| i.off);
-        off.then(|| words::off(&image.to_string()))
     }
 }
 

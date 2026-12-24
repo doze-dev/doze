@@ -10,6 +10,7 @@
 //! cannot pass on (held past its bounds, a backend that refuses) is dropped, as UDP allows.
 
 use crate::front::Shared;
+use crate::gate::Pass;
 use doze_module_host::BoxFuture;
 use doze_module_proto::network::MAIN;
 use std::collections::HashMap;
@@ -57,6 +58,10 @@ pub(crate) trait Backend: Send + Sync {
     fn wake(&self) -> BoxFuture<'_, Option<String>>;
     /// Counts one more holder until the returned value is dropped.
     fn hold(&self) -> Box<dyn Send>;
+    /// A session begins; `None`: nothing goes through now. It ends when what this answers says so.
+    fn arrive(&self) -> Option<Pass> {
+        Some(Pass::default())
+    }
 }
 
 struct Session {
@@ -150,9 +155,16 @@ struct Run {
 
 impl Run {
     async fn session(self, mut rx: mpsc::Receiver<Vec<u8>>) {
-        if let Some(up) = self.dial().await {
+        if let Some(mut pass) = self.backend.arrive()
+            && let Some(up) = self.dial().await
+            && pass.good()
+        {
             let _held = self.backend.hold();
-            self.pass(&up, &mut rx).await;
+            tokio::select! {
+                biased;
+                () = pass.ended() => {}
+                () = self.pass(&up, &mut rx) => {}
+            }
         }
         let mut all = crate::lock(&self.sessions);
         if all.get(&self.peer).is_some_and(|s| s.id == self.id) {
@@ -240,6 +252,10 @@ impl Backend for Woken {
 
     fn hold(&self) -> Box<dyn Send> {
         Box::new(self.shared.engine.hold(&self.name))
+    }
+
+    fn arrive(&self) -> Option<Pass> {
+        self.shared.gates.arrive(&self.name)
     }
 }
 

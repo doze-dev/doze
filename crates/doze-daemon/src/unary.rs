@@ -30,19 +30,7 @@ pub(crate) async fn answer(d: &Daemon, req: &doze_control::Request) -> Response 
     act(d, op, req).await
 }
 
-/// Does `op`; on a shared container its `db` may also be the image.
 async fn act(d: &Daemon, op: Op, req: &doze_control::Request) -> Response {
-    if d.inner.host.is_none() || req.db.is_empty() {
-        return dispatch(d, op, req).await;
-    }
-    let meant = doze_control::Request {
-        db: d.meant(&req.db).await,
-        ..req.clone()
-    };
-    dispatch(d, op, &meant).await
-}
-
-async fn dispatch(d: &Daemon, op: Op, req: &doze_control::Request) -> Response {
     let done = match op {
         Op::Status => return status(d).await,
         Op::Logs => return logs(d, req).await,
@@ -55,7 +43,7 @@ async fn dispatch(d: &Daemon, op: Op, req: &doze_control::Request) -> Response {
         Op::Off | Op::On => off(d, &req.db, op == Op::Off).await,
         Op::Apply => d.engine().sync(target(&req.db)).await.map(|_| ()),
         Op::Destroy => d.engine().destroy(target(&req.db)).await,
-        Op::Reset if d.inner.host.is_some() => return crate::share::reset_all(d, &req.db).await,
+        Op::Reset if d.inner.host.is_some() => return crate::share::reset(d, &req.db).await,
         Op::Reset => return crate::admin::reset(d, &req.db).await,
         Op::Resources => return crate::admin::resources(d, &req.db).await,
         Op::Admin => return crate::admin::admin(d, req).await,
@@ -73,14 +61,13 @@ async fn dispatch(d: &Daemon, op: Op, req: &doze_control::Request) -> Response {
         Op::Children => return crate::blocks::children(d, req).await,
         Op::Add => return crate::live::add(d, &req.block).await,
         Op::Reread => return crate::reread::reread(d).await,
-        Op::ShareJoin | Op::ShareReady | Op::ShareReset => {
+        Op::ShareJoin | Op::ShareReady | Op::ShareKeep | Op::ShareQuiet => {
             return crate::share::answer(d, op, req.share.as_ref()).await;
         }
-        // The next commit's.
-        Op::ShareKeep | Op::ShareQuiet => {
-            return failed(&format!("unknown op: {}", op.as_str()), "");
-        }
         Op::ShareStop => return crate::share::stop(d, req.build.as_ref()),
+        Op::Remove if d.inner.host.is_some() => {
+            return crate::share::remove(d, &req.db, req.wipe).await;
+        }
         Op::Remove => return crate::live::remove(d, &req.db, req.wipe).await,
         // Streams and cancel are the session's.
         Op::Subscribe | Op::Events | Op::Cancel => {
@@ -289,8 +276,8 @@ pub(crate) async fn off(d: &Daemon, name: &str, off: bool) -> Result<(), Error> 
     let doing = if off { "turned off" } else { "turned on" };
     let _held = d.claim(name, doing).map_err(Error::Failed)?;
     d.engine().set_off(name, off).await?;
-    if let Some(parts) = &d.inner.parts {
-        parts.keep_off(name, off).await.map_err(Error::Failed)?;
+    if let Some(shares) = &d.inner.shares {
+        shares.keep_off(name, off).await.map_err(Error::Failed)?;
     }
     if off {
         return checked(d, name, Asked::Off).await;

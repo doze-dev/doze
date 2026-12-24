@@ -59,4 +59,4 @@ pub use types::ops::{
     JOURNAL_FROM_START, LogQuery, Op, PROTO_VERSION, Snapshot, Subscription, Topic, Verb, fault,
 };
 pub use types::request::Request;
-pub use types::share::{ShareAsk, ShareDiffers, ShareProject, ShareView, UsedBy};
+pub use types::share::{ShareAsk, ShareDiffers, ShareProject, ShareView};

@@ -1,146 +1,138 @@
-//! Which containers are shared, on the record: one goes on with the first project that asks for its image, and off with
-//! the last one that lets its part go.
+//! What the record says of a container, changed in one place each: a project's ask, its port, off, and gone.
 
-use super::ask::{Asker, Room, join};
-use super::parts::Parts;
+use super::judge::{NotAUser, Verdict, Wanted, judge, undo};
+use super::settings::Settings;
+use super::shares::Shares;
 use super::store::{Shared, Users};
-use super::{key, words};
-use crate::random::hex as random;
+use super::{project, words};
 use doze_bind::Addressing;
-use doze_config::shared_image::SharedImage;
+use doze_control::ShareProject;
 use doze_fs::fs::Fs;
-
-/// What an ask put on the record, so that it can be taken back.
-#[derive(Debug, Clone)]
-pub(crate) struct Entered {
-    pub key: String,
-    /// The part was not there before.
-    new: bool,
-}
 
 /// What the record says of one container.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Listed {
-    pub image: String,
+    pub settings: Settings,
     pub off: bool,
-    /// Nobody has a part of it: it was on its way out when the daemon stopped.
-    pub empty: bool,
+    /// Who uses it, less those whose folder is gone.
+    pub projects: Vec<ShareProject>,
 }
 
-impl<F: Fs> Parts<F> {
-    /// `who`'s part of the container of `image`, on the record from now on, and the container with it when nobody had one;
-    /// `numbers` is how many parts it has room for.
+impl<F: Fs> Shares<F> {
+    /// What `w` gets, on the record from now on.
     ///
     /// # Errors
-    /// The join table's (`ask.rs`), or the record's.
-    pub(crate) async fn enter(
-        &self,
-        image: &SharedImage,
-        numbers: Option<u32>,
-        (stack, dir): (String, String),
-    ) -> Result<Entered, String> {
-        let image = image.clone();
+    /// The record's; [`NotAUser`] inside.
+    pub(super) async fn enter(&self, w: &Wanted) -> Result<Result<Verdict, NotAUser>, String> {
+        let w = w.clone();
+        let entered = self
+            .blocking(move |me| {
+                me.0.store
+                    .change(|users| Ok(judge(users, &w, &project::gone)))
+            })
+            .await;
+        self.moved();
+        entered
+    }
+
+    /// What `w` would get; the record is as it was. With it, where the container would listen: the port that something
+    /// else has is an error of the inner kind there too.
+    ///
+    /// # Errors
+    /// The record's.
+    pub(super) async fn would(&self, w: &Wanted) -> Result<Result<Verdict, NotAUser>, String> {
+        let w = w.clone();
         self.blocking(move |me| {
-            let entered = me.0.store.change(|users| {
-                let key = key::enter(users, &image);
-                let had = |s: &super::store::Shared| s.parts.iter().any(|r| r.stack == stack);
-                let new = !users.get(&key).is_some_and(had);
-                let room = Room {
-                    container: &key,
-                    numbers,
-                };
-                let who = Asker {
-                    stack: &stack,
-                    dir: &dir,
-                };
-                join(users, room, who, || random(16))?;
-                Ok(Entered { key, new })
-            })?;
-            me.nudge();
-            Ok(entered)
+            let mut users = (*me.0.store.users()?).clone();
+            Ok(judge(&mut users, &w, &project::gone))
         })
         .await
     }
 
-    /// Takes back what [`Parts::enter`] put there for `stack`, and nothing that was there before.
+    /// The port that `name`'s projects were told and something else has, if it could not be brought here now.
     ///
     /// # Errors
     /// The record's.
-    pub(crate) async fn take_back(&self, entered: &Entered, stack: &str) -> Result<(), String> {
-        if !entered.new {
-            return Ok(());
-        }
-        let (key, stack) = (entered.key.clone(), stack.to_owned());
+    pub(super) async fn would_be_taken(
+        &self,
+        name: &str,
+        addressing: Addressing,
+    ) -> Result<Option<u16>, String> {
+        let name = name.to_owned();
+        self.blocking(move |me| {
+            let users = me.0.store.users()?;
+            let own = users.get(&name).map_or(0, |s| s.settings.port);
+            let place = place(&users, &name, own, addressing)?;
+            Ok(place.told.into_iter().find(|p| !nobody_has(*p)))
+        })
+        .await
+    }
+
+    /// Takes back what [`Shares::enter`] did.
+    ///
+    /// # Errors
+    /// The record's.
+    pub(super) async fn take_back(&self, w: &Wanted, did: Verdict) -> Result<(), String> {
+        let w = w.clone();
         self.blocking(move |me| {
             me.0.store.change(|users| {
-                if let Some(s) = users.get_mut(&key) {
-                    s.parts.retain(|r| r.stack != stack);
-                    if s.parts.is_empty() {
-                        users.remove(&key);
-                    }
-                }
+                undo(users, &w, &did);
                 Ok(())
             })
         })
         .await
     }
 
-    /// The key of `image`'s container; an error in words when nobody has a part of one, or the record cannot be read.
-    pub(crate) async fn key_of(&self, image: &SharedImage) -> Result<String, String> {
-        let image = image.clone();
-        self.blocking(move |me| {
-            let users = me.0.store.users()?;
-            key::find(&users, &image).ok_or_else(|| words::unused(&image.to_string()))
-        })
-        .await
-    }
-
-    /// Every container's key.
+    /// Every container's name.
     ///
     /// # Errors
     /// The record cannot be read.
-    pub(crate) async fn keys(&self) -> Result<Vec<String>, String> {
+    pub(crate) async fn names(&self) -> Result<Vec<String>, String> {
         self.blocking(|me| Ok(me.0.store.users()?.keys().cloned().collect()))
             .await
     }
 
-    /// What the record says of `key`.
+    /// What the record says of `name`; `None`: nothing.
     ///
     /// # Errors
-    /// It is not there, or the record cannot be read.
-    pub(crate) async fn listed(&self, key: &str) -> Result<Listed, String> {
-        let key = key.to_owned();
+    /// The record cannot be read.
+    pub(crate) async fn listed(&self, name: &str) -> Result<Option<Listed>, String> {
+        let name = name.to_owned();
         self.blocking(move |me| {
             let users = me.0.store.users()?;
-            let s = users.get(&key).ok_or_else(|| words::unused(&key))?;
-            Ok(Listed {
-                image: s.image.clone(),
+            Ok(users.get(&name).map(|s| Listed {
+                settings: s.settings.clone(),
                 off: s.off,
-                empty: s.parts.is_empty(),
-            })
+                projects: s
+                    .projects
+                    .iter()
+                    .filter(|p| !project::gone(&p.dir))
+                    .cloned()
+                    .collect(),
+            }))
         })
         .await
     }
 
-    /// Where `key` listens, on the record from now on ([`place`]); or the port that its projects were told and something
-    /// else has, and nothing is changed then.
+    /// Where `name` listens, on the record from now on ([`place`]); or the port that its projects were told and
+    /// something else has, and nothing is changed then.
     ///
     /// # Errors
     /// The record's, or there is no free port.
     pub(crate) async fn place(
         &self,
-        key: &str,
+        name: &str,
         own: u16,
         addressing: Addressing,
     ) -> Result<Result<Place, u16>, String> {
-        let key = key.to_owned();
+        let name = name.to_owned();
         self.blocking(move |me| {
             me.0.store.change(|users| {
-                let place = place(users, &key, own, addressing)?;
+                let place = place(users, &name, own, addressing)?;
                 if let Some(busy) = place.told.iter().find(|p| !nobody_has(**p)) {
                     return Ok(Err(*busy));
                 }
-                if let Some(s) = users.get_mut(&key) {
+                if let Some(s) = users.get_mut(&name) {
                     (s.port, s.named) = (place.record.0, place.record.1);
                 }
                 Ok(Ok(place))
@@ -149,15 +141,15 @@ impl<F: Fs> Parts<F> {
         .await
     }
 
-    /// Whether `key` is off, for the next daemon too.
+    /// Whether `name` is off, for the next daemon too.
     ///
     /// # Errors
     /// The record's.
-    pub(crate) async fn keep_off(&self, key: &str, off: bool) -> Result<(), String> {
-        let key = key.to_owned();
+    pub(crate) async fn keep_off(&self, name: &str, off: bool) -> Result<(), String> {
+        let name = name.to_owned();
         self.blocking(move |me| {
             me.0.store.change(|users| {
-                if let Some(s) = users.get_mut(&key) {
+                if let Some(s) = users.get_mut(&name) {
                     s.off = off;
                 }
                 Ok(())
@@ -166,16 +158,47 @@ impl<F: Fs> Parts<F> {
         .await
     }
 
-    /// Takes `key` off the record, if nobody has a part of it.
+    /// The project uses `names` and no other from now on. Nothing is stopped or deleted, and nothing is added.
     ///
     /// # Errors
     /// The record's.
-    pub(crate) async fn drop_unused(&self, key: &str) -> Result<(), String> {
-        let key = key.to_owned();
+    pub(crate) async fn keep(
+        &self,
+        project: ShareProject,
+        names: Vec<String>,
+    ) -> Result<(), String> {
+        let kept = self
+            .blocking(move |me| {
+                me.0.store.change(|users| {
+                    for (name, s) in users.iter_mut().filter(|(n, _)| !names.contains(n)) {
+                        let had = s.projects.len();
+                        s.projects.retain(|p| p.dir != project.dir);
+                        if s.projects.len() < had {
+                            tracing::debug!(container = %name, project = %project.name, "let go");
+                        }
+                    }
+                    Ok(())
+                })
+            })
+            .await;
+        self.moved();
+        kept
+    }
+
+    /// Takes `name` off the record.
+    ///
+    /// # Errors
+    /// A project uses it, or the record's.
+    pub(crate) async fn drop_unused(&self, name: &str) -> Result<(), String> {
+        let name = name.to_owned();
         self.blocking(move |me| {
             me.0.store.change(|users| {
-                if users.get(&key).is_some_and(|s| s.parts.is_empty()) {
-                    users.remove(&key);
+                if let Some(s) = users.get_mut(&name) {
+                    s.projects.retain(|p| !project::gone(&p.dir));
+                    if !s.projects.is_empty() {
+                        return Err(words::in_use(&name, &s.projects));
+                    }
+                    users.remove(&name);
                 }
                 Ok(())
             })
@@ -198,17 +221,17 @@ pub(crate) struct Place {
 }
 
 /// Where `key` listens. What its projects were told stays for as long as there is one, because an app that is awake goes
-/// on asking there; with nobody told, its engine's `own` port or a free one.
+/// on asking there; with nobody told, its settings' `own` port or a free one.
 ///
 /// | names | listens at | and beside it on 127.0.0.1 |
 /// |---|---|---|
 /// | with addresses of their own | the port told with the name, or `own` | the port told there |
 /// | that all lead to 127.0.0.1 | the port told with the name, or the one told there | the one told there, when another |
 /// | off | the port told there | |
-fn place(users: &Users, key: &str, own: u16, addressing: Addressing) -> Result<Place, String> {
+pub(super) fn place(users: &Users, key: &str, own: u16, addressing: Addressing) -> Result<Place, String> {
     let mine = users.get(key);
     let kept =
-        |port: fn(&Shared) -> Option<u16>| mine.filter(|s| !s.parts.is_empty()).and_then(port);
+        |port: fn(&Shared) -> Option<u16>| mine.filter(|s| !s.projects.is_empty()).and_then(port);
     let (told, named) = (kept(|s| s.port), kept(|s| s.named));
     let choose = || {
         let others: Vec<u16> = users

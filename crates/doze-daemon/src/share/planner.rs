@@ -1,7 +1,7 @@
-//! A shared container: planned as any other, and every project's part that is due is made in it each time it
-//! became ready, before the connection that woke it goes through.
+//! A shared container: planned as any other, and looked at each time it became ready, before the connection that woke it
+//! goes through: which data it has (`fresh.rs`).
 
-use super::Parts;
+use super::Shares;
 use crate::container::ContainerPlanner;
 use doze_engine::stack::{BoxFuture, Endpoint, PlanCtx, Planned, Planner, Structure};
 use std::sync::Arc;
@@ -9,13 +9,13 @@ use std::sync::Arc;
 #[derive(Debug)]
 pub struct SharedPlanner {
     container: Arc<ContainerPlanner>,
-    parts: Parts,
+    shares: Shares,
 }
 
 impl SharedPlanner {
     #[must_use]
-    pub fn new(container: Arc<ContainerPlanner>, parts: Parts) -> SharedPlanner {
-        SharedPlanner { container, parts }
+    pub fn new(container: Arc<ContainerPlanner>, shares: Shares) -> SharedPlanner {
+        SharedPlanner { container, shares }
     }
 }
 
@@ -33,7 +33,7 @@ impl Planner for SharedPlanner {
     }
 
     fn before_serving(&self) -> BoxFuture<'_, ()> {
-        Box::pin(self.parts.serve(&self.container.want().block))
+        Box::pin(self.shares.became_ready(&self.container.want().block))
     }
 
     fn readiness(&self) -> Option<&dyn doze_engine::ready::Readiness> {

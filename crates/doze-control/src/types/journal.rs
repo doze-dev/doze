@@ -23,26 +23,13 @@ pub mod kind {
     pub const STEP: &str = "step";
     /// Pinned awake or unpinned; `detail` is `on` or `off`.
     pub const PIN: &str = "pin";
-    /// A stack's part of a shared container was made; `detail` is the stack.
-    pub const SHARE_MADE: &str = "share.made";
-    /// It could not be made or deleted; `detail` is the stack, then why.
-    pub const SHARE_FAILED: &str = "share.failed";
-    /// Its data was deleted; `detail` is the stack.
-    pub const SHARE_REMOVED: &str = "share.removed";
+    /// The data in a shared container is new.
+    pub const SHARE_NEW: &str = "share.new";
+    /// Projects are let in to it that did not say in time that their apps are stopped; `detail` names them.
+    pub const SHARE_LATE: &str = "share.late";
     /// Every kind.
-    pub const ALL: [&str; 12] = [
-        WAKE,
-        READY,
-        SLEEP,
-        CRASH,
-        RESTART,
-        GIVE_UP,
-        FAILED,
-        STEP,
-        PIN,
-        SHARE_MADE,
-        SHARE_FAILED,
-        SHARE_REMOVED,
+    pub const ALL: [&str; 11] = [
+        WAKE, READY, SLEEP, CRASH, RESTART, GIVE_UP, FAILED, STEP, PIN, SHARE_NEW, SHARE_LATE,
     ];
 }
 

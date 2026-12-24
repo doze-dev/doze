@@ -7,6 +7,7 @@
 //! the host's callbacks.
 
 use crate::door::{Door, Entered};
+use crate::gate::Gates;
 use crate::names::{BindError, Zone};
 use doze_bind::{Bound, Decl, Plan};
 use doze_engine::{Cause, Engine};
@@ -84,6 +85,8 @@ impl std::fmt::Debug for Front {
 pub(crate) struct Shared {
     /// Every connection comes in through it.
     pub(crate) door: Door,
+    /// And then through its instance's, if it has one.
+    pub(crate) gates: Gates,
     pub(crate) engine: Engine,
     pub(crate) targets: OnceLock<Arc<dyn Targets>>,
 }
@@ -136,6 +139,7 @@ impl Front {
         Front {
             shared: Arc::new(Shared {
                 door: Door::default(),
+                gates: Gates::default(),
                 engine: engine.clone(),
                 targets: OnceLock::new(),
             }),
@@ -170,6 +174,11 @@ impl Front {
     /// What every connection comes in through.
     pub fn door(&self) -> &Door {
         &self.shared.door
+    }
+
+    /// Whether connections go through, by instance.
+    pub fn gates(&self) -> &Gates {
+        &self.shared.gates
     }
 
     /// The zone the listeners are in.
@@ -369,6 +378,9 @@ async fn connection(
     (conn, peer): (TcpStream, SocketAddr),
     _inside: Entered,
 ) {
+    let Some(mut pass) = shared.gates.arrive(&name) else {
+        return hang_up(conn).await;
+    };
     let targets = shared.targets.get().cloned();
     if listener == MAIN
         && let Some(t) = &targets
@@ -413,7 +425,14 @@ async fn connection(
             }
         }
     };
-    splice(&shared.engine, &name, conn, &backend).await;
+    if !pass.good() {
+        return hang_up(conn).await;
+    }
+    tokio::select! {
+        biased;
+        () = pass.ended() => {}
+        () = splice(&shared.engine, &name, conn, &backend) => {}
+    }
 }
 
 /// How long, and for how much, a client is listened to after it is told there is nothing here.

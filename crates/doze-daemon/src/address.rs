@@ -18,7 +18,7 @@ impl crate::Daemon {
         crate::view::Around {
             names: self.names(),
             held: self.inner.held.clone(),
-            parts: self.inner.parts.clone(),
+            shares: self.inner.shares.clone(),
         }
     }
 
