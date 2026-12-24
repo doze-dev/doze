@@ -19,17 +19,25 @@ pub(super) fn stack(
     doze_engine::stack::Stack,
     Modules,
     Vec<Arc<crate::container::ContainerPlanner>>,
+    Option<crate::share::Parts>,
 ) {
     catalog.set_stack(&cfg.stack());
     let target = doze_fetch::triple();
     let modules = std::sync::Mutex::new(Modules::new());
-    let containers = std::sync::Mutex::new(Vec::new());
     let program = std::env::current_exe().unwrap_or_else(|_| "doze".into());
+    let containers: Vec<_> = cfg
+        .instances
+        .iter()
+        .filter_map(|i| crate::container::ContainerPlanner::new(cfg, i, program.clone()))
+        .map(Arc::new)
+        .collect();
+    let parts = crate::share::parts_of(cfg, &containers);
     let planner = |i: &Instance| -> Arc<dyn Planner> {
-        if let Some(c) = crate::container::ContainerPlanner::new(cfg, i, program.clone()) {
-            let c = Arc::new(c);
-            crate::lock(&containers).push(c.clone());
-            return c;
+        if let Some(c) = containers.iter().find(|c| c.want().block == i.name) {
+            return match &parts {
+                Some(parts) => Arc::new(crate::share::SharedPlanner::new(c.clone(), parts.clone())),
+                None => c.clone(),
+            };
         }
         let (p, mi) = crate::planners::module(catalog, i, &target, grants.get(&i.name));
         if let Some(mi) = mi {
@@ -46,10 +54,7 @@ pub(super) fn stack(
     let modules = modules
         .into_inner()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let containers = containers
-        .into_inner()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    (stack, modules, containers)
+    (stack, modules, containers, parts)
 }
 
 /// What every process the stack starts gets on top of the daemon's environment: the doze authority's variables, and,

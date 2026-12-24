@@ -25,6 +25,12 @@ pub enum Kind {
     /// A running process said a condition of its instance was raised or cleared; `detail` is `bad: <title>`,
     /// `warn: <title>` or `cleared: <title>`.
     Health,
+    /// A stack's part of a shared container was made in it; `detail` is the stack.
+    ShareMade,
+    /// It could not be made or deleted; `detail` is the stack, then why.
+    ShareFailed,
+    /// Its data was deleted; `detail` is the stack.
+    ShareRemoved,
 }
 
 impl Kind {
@@ -40,6 +46,9 @@ impl Kind {
             Kind::Step => "step",
             Kind::Pin => "pin",
             Kind::Health => "health",
+            Kind::ShareMade => "share.made",
+            Kind::ShareFailed => "share.failed",
+            Kind::ShareRemoved => "share.removed",
         }
     }
 }

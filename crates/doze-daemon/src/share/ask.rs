@@ -11,20 +11,20 @@
 //! | one                 | another that is there                     | refused |
 //! | one                 | cannot be looked at, or on a disk that is not plugged in | refused: it may be there |
 
-use super::state::Phase;
+use super::state::{Input, Phase, step};
 use super::store::{Record, Users, name};
 use std::path::Path;
 
 /// Who asks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Asker<'a> {
+pub(super) struct Asker<'a> {
     pub stack: &'a str,
     pub dir: &'a str,
 }
 
 /// What there is to give in a container.
 #[derive(Debug, Clone, Copy)]
-pub struct Room<'a> {
+pub(super) struct Room<'a> {
     pub container: &'a str,
     /// How many numbers there are; `None`: no part uses its number.
     pub numbers: Option<u32>,
@@ -36,7 +36,7 @@ pub struct Room<'a> {
 ///
 /// # Errors
 /// The name is another folder's, or no stack's; no number is left.
-pub fn join<'u>(
+pub(super) fn join<'u>(
     users: &'u mut Users,
     room: Room<'_>,
     who: Asker<'_>,
@@ -73,6 +73,9 @@ pub fn join<'u>(
         Held::Gone => who.dir.clone_into(&mut record.dir),
         held => return Err(elsewhere(room.container, record, held)),
     }
+    if let Some((Some(phase), _)) = step(Some(&record.phase), Input::Join) {
+        record.phase = phase;
+    }
     Ok(record)
 }
 
@@ -80,7 +83,11 @@ pub fn join<'u>(
 ///
 /// # Errors
 /// It has none, or the one of its name is another folder's.
-pub fn own<'u>(users: &'u Users, container: &str, who: Asker<'_>) -> Result<&'u Record, String> {
+pub(super) fn own<'u>(
+    users: &'u Users,
+    container: &str,
+    who: Asker<'_>,
+) -> Result<&'u Record, String> {
     let all = users.get(container).map(Vec::as_slice).unwrap_or_default();
     let record = all
         .iter()

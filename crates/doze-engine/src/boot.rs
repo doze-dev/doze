@@ -156,6 +156,9 @@ async fn start(e: &Engine, name: &str, boot: u64, when: When) -> Result<Endpoint
             (started, ended),
         ));
     }
+    if let SvcKind::Planned(p) = &svc.kind {
+        p.before_serving().await;
+    }
     if when == When::Started {
         return finish(e, name, boot, started, planned.endpoint);
     }

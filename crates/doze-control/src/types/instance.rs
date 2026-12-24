@@ -166,6 +166,10 @@ pub struct InstanceView {
     /// that does not follow the engine (one from before doze did): what the app and the CLI tell that daemon by.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub container: String,
+    /// Rust daemon, additive: for a container of the shared stack, the stacks that have a part in it. No password, no
+    /// number: those are told to the stack itself (`Response::share`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub used_by: Vec<super::share::UsedBy>,
     /// Rust daemon, additive: who holds the port its last start could not listen on, as the daemon that saw the
     /// failure found it (`held.rs`). The failure's first line says the same in words ("127.0.0.1:8025 is held by
     /// post's mail"); this is for a page to act on, so nothing reads those words back. `None` once another failure,

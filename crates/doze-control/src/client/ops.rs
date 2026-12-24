@@ -5,8 +5,12 @@ use super::connection::Connection;
 use super::stream::Stream;
 use crate::{
     ActionView, Error, InstanceView, LogFrame, LogQuery, Op, Request, ResourceView, Response,
-    Snapshot, Verb,
+    ShareAsk, ShareView, Snapshot, Verb,
 };
+
+/// The shared stack's daemon was started by a doze from before it gave parts of its containers.
+const OLD_SHARED: &str =
+    "the shared stack runs an older doze. Run doze down --shared, then doze up";
 
 impl Connection {
     /// The stack right now, with each running instance's meters (`status`).
@@ -54,6 +58,25 @@ impl Connection {
     /// Tears an instance down, optionally wiping its data (`remove`).
     pub fn remove(&self, name: &str, wipe: bool) -> Result<(), Error> {
         self.call(Request::remove(name, wipe)).map(drop)
+    }
+
+    /// Asks the shared stack for a part of one of its containers: `share.join`, `share.ready` or `share.reset`. An
+    /// older daemon that does not know them is said to be that, with what to do.
+    pub fn share(&self, op: Op, ask: ShareAsk) -> Result<ShareView, Error> {
+        match self.call(Request::share(op, ask)) {
+            Ok(r) => r
+                .share
+                .ok_or_else(|| Error::NoResponse(op.as_str().to_owned())),
+            Err(Error::Daemon { message, .. })
+                if message == format!("unknown op: {}", op.as_str()) =>
+            {
+                Err(Error::Daemon {
+                    message: OLD_SHARED.to_owned(),
+                    code: String::new(),
+                })
+            }
+            Err(e) => Err(e),
+        }
     }
 
     /// Follows instance-state transitions (`events`): each arrives as an instances frame.

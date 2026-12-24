@@ -24,6 +24,15 @@ pub fn ensure(_socket: &Path, want: &Want) -> Result<Prepared, String> {
     ))
 }
 
+/// No container, so no data.
+pub fn data_of(
+    _socket: &Path,
+    _name: &str,
+    _known: Option<(String, String)>,
+) -> Result<(String, String), String> {
+    Err("containers run on macOS and Linux".into())
+}
+
 /// Nothing to stop: no container runs here.
 pub fn stop_if_up(_socket: &Path, _name: &str) -> Result<(), String> {
     Ok(())

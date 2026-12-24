@@ -97,14 +97,8 @@ fn reads_number(text: &str) -> bool {
 
 /// The `numbers` of a block, given as `given`: said whenever `setup`, `remove` or `url` uses a number, as one above
 /// what the server has may reach another stack's data, and only then. An error is what is wrong and what to do.
-fn numbers(
-    given: Option<i64>,
-    texts: [(&str, Option<&str>); 3],
-) -> Result<Option<u32>, (String, String)> {
-    let user = texts
-        .iter()
-        .find(|(_, text)| text.is_some_and(reads_number))
-        .map(|(name, _)| *name);
+fn numbers(given: Option<i64>, uses: [(&str, bool); 3]) -> Result<Option<u32>, (String, String)> {
+    let user = uses.iter().find(|(_, used)| *used).map(|(name, _)| *name);
     match (given, user) {
         (None, None) => Ok(None),
         (None, Some(name)) => Err((
@@ -193,13 +187,13 @@ impl<'a> Loader<'a, '_> {
             .fields
             .contains_key(w::NUMBERS)
             .then(|| raw.int(w::NUMBERS));
-        let texts = [
-            (w::SETUP, setup.as_deref()),
-            (w::REMOVE, remove.as_deref()),
-            (crate::url::WORD, Some(url.as_str())),
+        let uses = [
+            (w::SETUP, setup.as_deref().is_some_and(reads_number)),
+            (w::REMOVE, remove.as_deref().is_some_and(reads_number)),
+            (crate::url::WORD, crate::url::reads(&url, "NUMBER")),
         ];
-        let numbers = numbers(given, texts)
-            .map_err(|(wrong, fix)| fail(format!("{titled}: {wrong}"), fix))?;
+        let numbers =
+            numbers(given, uses).map_err(|(wrong, fix)| fail(format!("{titled}: {wrong}"), fix))?;
         c.per_stack = Some(PerStack {
             setup,
             remove,

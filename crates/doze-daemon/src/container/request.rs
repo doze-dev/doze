@@ -13,6 +13,8 @@ use std::time::Duration;
 pub use doze_containers_proto::labels::BLOCK as BLOCK_LABEL;
 /// The label naming the stack a container (or volume) belongs to: the protocol's, which the engine reads.
 pub use doze_containers_proto::labels::STACK as STACK_LABEL;
+/// The label of a volume that says which data it holds: a volume of the same name made again has another.
+pub(crate) const DATA_LABEL: &str = "dev.doze.data";
 /// The label holding the fingerprint of what it was made from.
 pub const SPEC_LABEL: &str = "dev.doze.spec";
 use doze_containers_proto::control::{READY_WITHIN_MOST_MS, ReadyAsk, ReadyProbe};

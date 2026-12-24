@@ -34,6 +34,7 @@ pub mod notices;
 mod outbox;
 mod own_url;
 pub mod planners;
+mod random;
 mod reread;
 mod say;
 mod session;
@@ -248,6 +249,8 @@ pub(crate) struct Inner {
     pub(crate) busy: Mutex<BTreeMap<String, &'static str>>,
     /// The stack's container blocks, whose sleep and off are checked in the engine afterwards.
     pub(crate) containers: Vec<Arc<container::ContainerPlanner>>,
+    /// The stacks' parts of its containers, in the shared stack's daemon (`share`); `None` in any other.
+    pub(crate) parts: Option<share::Parts>,
     /// Who holds the port each failed start could not have, beside the words it wrote (`held`): views' `held_by`.
     pub(crate) held: Arc<held::Said>,
 }
@@ -289,6 +292,7 @@ impl Daemon {
             live: None,
             busy: Mutex::default(),
             containers: Vec::new(),
+            parts: None,
             held: Arc::default(),
         };
         Daemon {

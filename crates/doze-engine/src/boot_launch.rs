@@ -47,7 +47,10 @@ pub(super) fn left_late(
         };
         tokio::select! {
             () = ended => return,
-            () = owner.late_ready() => {}
+            () = async {
+                owner.late_ready().await;
+                p.before_serving().await;
+            } => {}
         }
         let took = started.elapsed();
         let fx = e.update(|c| c.m.late_ready(&svc.name, generation, took, Now::current()));

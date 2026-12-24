@@ -87,6 +87,8 @@ pub struct Assembled {
     pub tls: Option<crate::tls::WireTls>,
     /// The stack's containers, made ready at `up` ([`crate::container::prepare_all`]).
     pub containers: Vec<Arc<crate::container::ContainerPlanner>>,
+    /// The other stacks' parts of them, when this is the shared stack.
+    pub parts: Option<crate::share::Parts>,
     bound: BTreeMap<String, doze_bind::Bound>,
 }
 
@@ -156,7 +158,7 @@ pub async fn assemble(
     let (
         cfg,
         labels,
-        (stack, modules, containers),
+        (stack, modules, containers, parts),
         supervised,
         fronted,
         zone,
@@ -179,6 +181,7 @@ pub async fn assemble(
         zone,
         tls,
         containers,
+        parts,
         bound,
     })
 }
@@ -311,6 +314,7 @@ async fn run(config: &Path, build: &doze_control::Build) -> Result<(), String> {
         zone,
         tls,
         containers,
+        parts,
         ..
     } = assembled;
     let settling = running::start_containers(&engine, &containers);
@@ -334,6 +338,7 @@ async fn run(config: &Path, build: &doze_control::Build) -> Result<(), String> {
     let daemon = Daemon::new(engine.clone(), labels, info)
         .with_modules(instances)
         .with_containers(containers.clone())
+        .with_parts(parts)
         .with_live(live);
     daemon.answer_front_of(&front, tls, cfg.stack());
     let (meters, owned) = running::watch(&daemon);

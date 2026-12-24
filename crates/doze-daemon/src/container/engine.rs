@@ -1,7 +1,7 @@
 //! The engine's side of a container block, as blocking calls over its control protocol: where it answers, and
 //! [`ensure`], which makes a container ready to start (image, volumes, the container) without starting it.
 
-use super::request::{SPEC_LABEL, STACK_LABEL, Want};
+use super::request::{DATA_LABEL, SPEC_LABEL, STACK_LABEL, Want};
 use doze_containers_client::{Client, ConnectError};
 use doze_containers_proto::control::{
     Answer, ContainerPhase, ContainerView, Create, Event, EventKind, Op, PullProgress, Sleep,
@@ -186,7 +186,8 @@ fn volumes(c: &mut Client, want: &Want) -> Result<(), String> {
         if have.iter().any(|v| &v.name == name) {
             continue;
         }
-        let labels = BTreeMap::from([(STACK_LABEL.to_owned(), want.stack.clone())]);
+        let mut labels = BTreeMap::from([(STACK_LABEL.to_owned(), want.stack.clone())]);
+        labels.insert(DATA_LABEL.to_owned(), crate::random::hex(8)?);
         match c.call(Op::VolumeCreate {
             name: name.clone(),
             labels,
@@ -197,6 +198,41 @@ fn volumes(c: &mut Client, want: &Want) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// Container `name`'s id, and which data it holds: the word on each volume it mounts, and the name of each that nobody
+/// named (it has another each time); its own id when it keeps its data in itself. Both change when they are made again,
+/// so `known`, what this answered before, stands while the id does. It wakes nothing.
+pub fn data_of(
+    socket: &Path,
+    name: &str,
+    known: Option<(String, String)>,
+) -> Result<(String, String), String> {
+    let mut c = connect(socket)?;
+    let Some(v) = inspect(&mut c, name)? else {
+        return Err("it is not made yet".into());
+    };
+    if let Some(known) = known.filter(|(id, _)| *id == v.id) {
+        return Ok(known);
+    }
+    let Answer::Volumes(all) = c
+        .call(Op::VolumeList)
+        .map_err(|f| said("listing volumes", &f))?
+    else {
+        return Err("the engine answered volume.list with something else".into());
+    };
+    let mut data: Vec<String> = all
+        .into_iter()
+        .filter(|vol| vol.used_by.contains(&v.id))
+        .map(|mut vol| vol.labels.remove(DATA_LABEL).unwrap_or(vol.name))
+        .collect();
+    data.sort();
+    let data = if data.is_empty() {
+        v.id.clone()
+    } else {
+        data.join("+")
+    };
+    Ok((v.id, data))
 }
 
 /// A port on 127.0.0.1 nothing holds now, from the engine's own ports (`doze_engine::ports::free_port`): below the

@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
 
 /// The file's name, in the shared stack's state folder.
-pub const FILE: &str = "shares.json";
+pub(super) const FILE: &str = "shares.json";
 
 /// The longest name a stack may have here: a DNS label's, and as long as a name in Postgres may be. It cuts a longer one
 /// off, and two that differ only after that would be one database.
@@ -22,7 +22,7 @@ const NAME_MOST: usize = 63;
 /// One stack's part of one container.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Record {
+pub(super) struct Record {
     pub stack: String,
     /// The folder of the project that asked for it.
     pub dir: String,
@@ -49,11 +49,11 @@ impl std::fmt::Debug for Record {
 }
 
 /// The parts of each container, in the order they were asked for.
-pub type Users = BTreeMap<String, Vec<Record>>;
+pub(super) type Users = BTreeMap<String, Vec<Record>>;
 
 /// The file, and what it holds.
 #[derive(Debug)]
-pub struct Store<F: Fs = RealFs> {
+pub(super) struct Store<F: Fs = RealFs> {
     fs: F,
     path: PathBuf,
     /// Held while the file is written, so each change is made to what the last one left. `true` after a write that failed:
@@ -64,7 +64,7 @@ pub struct Store<F: Fs = RealFs> {
 
 impl<F: Fs> Store<F> {
     /// The file in the state folder `dir`. One that cannot be read is said by each use of it, and read again then.
-    pub fn open(fs: F, dir: &Path) -> Store<F> {
+    pub(super) fn open(fs: F, dir: &Path) -> Store<F> {
         let path = dir.join(FILE);
         let held = RwLock::new(read(&fs, &path));
         Store {
@@ -76,7 +76,7 @@ impl<F: Fs> Store<F> {
     }
 
     /// What was last read or written, without a look at the disk.
-    pub fn held(&self) -> Result<Arc<Users>, String> {
+    pub(super) fn held(&self) -> Result<Arc<Users>, String> {
         crate::read(&self.held).clone()
     }
 
@@ -84,7 +84,7 @@ impl<F: Fs> Store<F> {
     ///
     /// # Errors
     /// The file is there and cannot be read.
-    pub fn users(&self) -> Result<Arc<Users>, String> {
+    pub(super) fn users(&self) -> Result<Arc<Users>, String> {
         match self.held() {
             Ok(users) => Ok(users),
             Err(_) => {
@@ -109,7 +109,7 @@ impl<F: Fs> Store<F> {
     ///
     /// # Errors
     /// `change`'s own; the file cannot be read, or cannot be written.
-    pub fn change<R>(
+    pub(super) fn change<R>(
         &self,
         change: impl FnOnce(&mut Users) -> Result<R, String>,
     ) -> Result<R, String> {
@@ -155,7 +155,7 @@ fn read<F: Fs>(fs: &F, path: &Path) -> Result<Arc<Users>, String> {
     };
     users.map(Arc::new).map_err(|why| {
         format!(
-            "{} says who has a part of the shared containers, and cannot be read: {why}. Nothing is given out or changed until it can. Put it right; or move it away, and each stack gets a new password and maybe another number",
+            "{} says who has a part of the shared containers, and cannot be read: {why}. Nothing is given out or changed until it can. Put it right; or move it away, and each stack gets a new password, and a number that may have been another's",
             path.display()
         )
     })

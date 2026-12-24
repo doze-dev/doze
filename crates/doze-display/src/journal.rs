@@ -153,7 +153,12 @@ pub fn sentence(e: &Event) -> String {
             Some(("bad" | "warn", title)) => title.to_owned(),
             _ => detail.clone(),
         },
-        EventKind::Other(kind) => kind.clone(),
+        EventKind::Other(kind) => match kind.as_str() {
+            "share.made" => format!("made {detail}'s part"),
+            "share.failed" => first_line(detail).to_owned(),
+            "share.removed" => format!("deleted {detail}'s data"),
+            _ => kind.clone(),
+        },
     }
 }
 

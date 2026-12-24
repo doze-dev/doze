@@ -88,11 +88,13 @@ pub(crate) fn connect(l: &Labels) -> Option<doze_control::ClientView> {
 }
 
 /// What a view reads besides the engine and the config: the names registry as read now (its URL through the front
-/// door), and who holds the port each failed start could not have (`held_by`).
+/// door), who holds the port each failed start could not have (`held_by`), and who has a part of a shared container
+/// (`used_by`).
 #[derive(Debug, Default)]
 pub(crate) struct Around {
     pub(crate) names: Option<doze_names::Peek>,
     pub(crate) held: std::sync::Arc<crate::held::Said>,
+    pub(crate) parts: Option<crate::share::Parts>,
 }
 
 /// Every declared instance, in the engine's (name) order. A container block's state is its phase in the containers
@@ -179,6 +181,11 @@ pub(crate) fn view(e: &Engine, i: &Instance, l: Option<&Labels>, around: &Around
             .to_string_lossy()
             .into_owned(),
         last_error: i.last_error.clone(),
+        used_by: around
+            .parts
+            .as_ref()
+            .map(|p| p.used_by(&i.name))
+            .unwrap_or_default(),
         held_by: around.held.of(&i.last_error),
         tainted: i.tainted,
         declared: true,

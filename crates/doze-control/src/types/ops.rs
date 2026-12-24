@@ -80,6 +80,14 @@ names! {
         /// `output`s that read one): what every reader is shown follows, and no instance is stopped or started.
         /// Refused when anything else that the daemon runs with changed, a block's or the stack's.
         Reread = "reread",
+        /// Rust daemon, additive, the shared stack's alone: a stack's part of one of its containers
+        /// (`Request::share`), put on the record if it is new and told as it is (`Response::share`). Wakes nothing.
+        ShareJoin = "share.join",
+        /// The same, with the container awake and the part made in it: it answers when that is so.
+        ShareReady = "share.ready",
+        /// The data of one stack's part deleted, and the part made again (or not: `ShareAsk::forget`). Every other
+        /// stack's is left alone.
+        ShareReset = "share.reset",
         Subscribe = "subscribe",
         Events = "events",
         Cancel = "cancel",

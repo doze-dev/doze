@@ -49,6 +49,9 @@ pub(crate) async fn answer(d: &Daemon, req: &doze_control::Request) -> Response 
         Op::Children => return crate::blocks::children(d, req).await,
         Op::Add => return crate::live::add(d, &req.block).await,
         Op::Reread => return crate::reread::reread(d).await,
+        Op::ShareJoin | Op::ShareReady | Op::ShareReset => {
+            return crate::share::answer(d, op, req.share.as_ref()).await;
+        }
         Op::Remove => return crate::live::remove(d, &req.db, req.wipe).await,
         // Streams and cancel are the session's.
         Op::Subscribe | Op::Events | Op::Cancel => {
@@ -69,7 +72,7 @@ fn target(db: &str) -> Option<&str> {
 }
 
 /// Go's `fault` kind for an engine error; `failed` is left out on the wire.
-fn code(err: &Error) -> &'static str {
+pub(crate) fn code(err: &Error) -> &'static str {
     match err {
         Error::NotDeclared { .. } => fault::NOT_FOUND,
         Error::Timeout(_) => fault::TIMEOUT,
@@ -77,7 +80,7 @@ fn code(err: &Error) -> &'static str {
     }
 }
 
-fn failed(error: &str, code: &str) -> Response {
+pub(crate) fn failed(error: &str, code: &str) -> Response {
     Response {
         ok: false,
         error: error.into(),
@@ -146,7 +149,7 @@ async fn plan(d: &Daemon, db: &str) -> Response {
     }
 }
 
-fn paused(d: &Daemon, name: &str) -> bool {
+pub(crate) fn paused(d: &Daemon, name: &str) -> bool {
     d.label(name).is_some_and(|l| l.paused)
 }
 
@@ -167,7 +170,7 @@ pub(crate) async fn wake(d: &Daemon, name: &str) -> Result<(), Error> {
 
 /// A container block's instance brought to the engine's phase, looked at now, before a verb decides anything on it:
 /// the stack keeps no awake or asleep of its own for it (`crate::container::truth`). Nothing for any other block.
-async fn aligned(d: &Daemon, name: &str) {
+pub(crate) async fn aligned(d: &Daemon, name: &str) {
     crate::container::align(d.engine(), &d.inner.containers, name, true).await;
 }
 

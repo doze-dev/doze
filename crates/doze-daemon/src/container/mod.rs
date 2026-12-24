@@ -15,6 +15,11 @@ pub mod engine;
 #[cfg(not(unix))]
 #[path = "engine_off.rs"]
 pub mod engine;
+#[cfg(unix)]
+pub mod exec;
+#[cfg(not(unix))]
+#[path = "exec_off.rs"]
+pub mod exec;
 pub mod for_modules;
 #[cfg(unix)]
 mod ready;
@@ -120,6 +125,11 @@ impl ContainerPlanner {
     /// What it asks the engine for.
     pub fn want(&self) -> &Want {
         &self.want
+    }
+
+    /// Where the engine that has its container answers.
+    pub(crate) fn socket(&self) -> &std::path::Path {
+        &self.socket
     }
 
     /// What the engine has its container doing, as the daemon follows it.

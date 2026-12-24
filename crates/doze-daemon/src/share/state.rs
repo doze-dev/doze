@@ -24,7 +24,7 @@ use serde::{Deserialize, Serialize};
 /// Where a stack's part of a shared container stands.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
-pub enum Phase {
+pub(super) enum Phase {
     /// A stack asked for it, and it is not made yet.
     Wanted,
     /// Its `setup` ended well.
@@ -36,7 +36,7 @@ pub enum Phase {
 /// How a part was made.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Made {
+pub(super) struct Made {
     /// New each time the stack starts with none of its data.
     pub id: String,
     /// The data it was made in ([`Now::data`]).
@@ -48,14 +48,14 @@ pub struct Made {
 /// What becomes of a part once its data is deleted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Removing {
+pub(super) struct Removing {
     /// Its record goes too, and its number is free again; else it is made again.
     pub forget: bool,
 }
 
 /// What the container holds and what the block says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Now<'a> {
+pub(super) struct Now<'a> {
     /// Which data the container has: another word once its volume was deleted and made again.
     pub data: &'a str,
     /// The print of `setup`.
@@ -64,7 +64,7 @@ pub struct Now<'a> {
 
 /// What happened.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Input<'a> {
+pub(super) enum Input<'a> {
     /// The stack asks for its part.
     Join,
     /// The container is ready, and what is due is to be done.
@@ -81,7 +81,7 @@ pub enum Input<'a> {
 
 /// What is to be done next, after the new phase is written down.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Do {
+pub(super) enum Do {
     Nothing,
     /// Run `setup`.
     Setup,
@@ -93,7 +93,7 @@ pub enum Do {
 
 /// The table above. `None`: this cannot happen, and nothing changes.
 #[must_use]
-pub fn step(phase: Option<&Phase>, input: Input<'_>) -> Option<(Option<Phase>, Do)> {
+pub(super) fn step(phase: Option<&Phase>, input: Input<'_>) -> Option<(Option<Phase>, Do)> {
     use Phase::{Made as IsMade, Removing as IsRemoving, Wanted};
     let same = |what| Some((phase.cloned(), what));
     let to = |next, what| Some((Some(next), what));
@@ -126,7 +126,7 @@ pub fn step(phase: Option<&Phase>, input: Input<'_>) -> Option<(Option<Phase>, D
 impl Made {
     /// Whether it is made as things are `now`.
     #[must_use]
-    pub fn is(&self, now: Now<'_>) -> bool {
+    pub(super) fn is(&self, now: Now<'_>) -> bool {
         self.data == now.data && self.setup == now.setup
     }
 }

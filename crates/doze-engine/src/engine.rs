@@ -288,8 +288,9 @@ impl Engine {
         })
     }
 
-    /// Records what the engine did: into the journal, then to subscribers of [`Engine::events`].
-    pub(crate) fn event(&self, mut e: Event) {
+    /// Records what was done to an instance, by the engine or by whoever runs something in it: into the journal, then to
+    /// subscribers of [`Engine::events`].
+    pub fn event(&self, mut e: Event) {
         if !e.detail.is_empty() {
             e.detail = self.shown(&e.instance).text(e.detail);
         }
