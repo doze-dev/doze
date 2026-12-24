@@ -95,6 +95,16 @@ fn a_stats_sample_carries_network_bytes_when_counted() {
 }
 
 #[test]
+fn a_guests_stats_carry_disk_bytes_when_counted() {
+    let old = r#"{"container":"a","memory_bytes":1,"cpu_usec":2,"pids":3}"#;
+    let g: ContainerStats = same(old);
+    assert_eq!((g.read_bytes, g.written_bytes), (None, None), "not known");
+    let new = r#"{"container":"a","memory_bytes":1,"cpu_usec":2,"pids":3,"read_bytes":0,"written_bytes":4096}"#;
+    let g: ContainerStats = same(new);
+    assert_eq!((g.read_bytes, g.written_bytes), (Some(0), Some(4096)));
+}
+
+#[test]
 fn logs_ask_for_timestamps_only_when_wanted() {
     let old = r#"{"id":3,"op":"container.logs","container":"web","follow":true}"#;
     let r: Request = decode(old.as_bytes()).unwrap();

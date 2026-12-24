@@ -216,6 +216,14 @@ pub struct ContainerStats {
     /// Bytes sent, as `rx_bytes`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tx_bytes: Option<u64>,
+    /// Bytes its processes have read from the disk since it started (`io.stat` rbytes, over all devices). Absent where
+    /// the kernel does not count them, and from an agent that does not ask.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub read_bytes: Option<u64>,
+    /// Bytes written to the disk for it (`io.stat` wbytes), as `read_bytes`. A write that waits in the page cache is
+    /// counted when the kernel writes it out, so a steady writer shows in bursts, half a minute apart.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub written_bytes: Option<u64>,
 }
 
 /// What the agent reports unasked.
