@@ -28,7 +28,6 @@ flags() {
     doze-module-proto/fuzz_frame) echo "-max_len=1048576" ;;
     doze-bolt/*) echo "-max_len=131072" ;;
     doze-engine/fuzz_glob) echo "-max_len=512 -timeout=2" ;;
-    doze-engine/fuzz_env) echo "-max_len=65536" ;;
     doze-control/fuzz_text) echo "-max_len=256" ;;
     doze-config/fuzz_psl) echo "-max_len=512" ;;
     doze-fetch/*) echo "-max_len=65536 -rss_limit_mb=512" ;;
