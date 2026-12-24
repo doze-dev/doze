@@ -13,7 +13,6 @@
 //! the same way, before it answers anybody.
 
 use super::listed::Entered;
-use super::listed::nobody_has;
 use super::recipe::{Made, Maker};
 use super::{Parts, words};
 use crate::Daemon;
@@ -107,14 +106,15 @@ async fn bring(d: &Daemon, host: &Host, parts: &Parts, key: &str) -> Result<(), 
     let listed = parts.listed(key).await?;
     let image = SharedImage::read(&listed.image)?;
     let mut inst = host.maker.instance(key, &image)?;
-    if let Some(port) = listed.told.filter(|p| !nobody_has(*p)) {
-        return Err(taken(d, port).await);
-    }
-    // With an address of its own each has its engine's port; on 127.0.0.1 there is one of each.
-    let named = live.front().zone().addressing() == doze_bind::Addressing::Own;
-    if !named {
-        inst.port = parts.port(key, inst.port).await?;
-    }
+    let zone = live.front().zone();
+    let beside = match parts.place(key, inst.port, zone.addressing()).await? {
+        Ok(place) => {
+            inst.port = place.port;
+            place.beside
+        }
+        // Nor is its name claimed, so it leads nowhere meanwhile.
+        Err(port) => return Err(taken(d, port).await),
+    };
     let Made {
         planner,
         container,
@@ -127,13 +127,12 @@ async fn bring(d: &Daemon, host: &Host, parts: &Parts, key: &str) -> Result<(), 
     let run_as = crate::live::RunAs {
         planner,
         off: listed.off,
-        localhost: listed.told,
+        localhost: beside,
     };
     let added = crate::live::add_planned(d, inst, run_as).await;
-    // Beside a name the port is only tried for, and something may have come since it was free.
-    let lost = listed
-        .told
-        .filter(|_| added.is_ok() && live.front().localhost(key).is_empty());
+    // The second port is only tried for, and something may have come since it was free.
+    let has = |port: u16| live.front().localhost(key).ends_with(&format!(":{port}"));
+    let lost = beside.filter(|port| added.is_ok() && !has(*port));
     let added = match lost {
         Some(port) => {
             crate::live::remove(d, key, false).await;

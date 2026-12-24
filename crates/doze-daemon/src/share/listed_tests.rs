@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::share::parts::Limits;
+use crate::share::store::{Shared, Users};
 use doze_fs::sim::SimFs;
 use std::path::Path;
 
@@ -54,6 +55,56 @@ async fn an_ask_that_is_refused_puts_no_container_on_the_record() {
     assert!(p.keys().await.unwrap().is_empty());
 }
 
+/// `key`'s port with names off, or the one that is taken.
+async fn off(p: &Parts<SimFs>, key: &str, own: u16) -> Result<u16, u16> {
+    let place = p.place(key, own, Addressing::Off).await.unwrap();
+    place.map(|p| p.port)
+}
+
+/// Whatever the machine does with names from one daemon to the next, each address a project was told is listened on, or
+/// it is one that leads nowhere: a name with names off.
+#[test]
+fn what_was_told_stays_through_every_change_of_names() {
+    use Addressing::{Off, Own, Shared as Lead};
+    let ways = [Own, Lead, Off];
+    let own = 1; // Nobody can have it, so `choose` gives a free one.
+    for way in 0..81usize {
+        let mut users = Users::new();
+        let part = crate::share::store::Record {
+            stack: "shop".into(),
+            dir: "/x".into(),
+            number: 1,
+            password: "p".into(),
+            phase: crate::share::state::Phase::Wanted,
+            why: String::new(),
+        };
+        let s = Shared {
+            image: "db:1".into(),
+            parts: vec![part],
+            ..Shared::default()
+        };
+        users.insert("db-1".into(), s);
+        let (mut there, mut name) = (None, None);
+        for step in 0..4u32 {
+            let names = ways[way / 3usize.pow(step) % 3];
+            let p = place(&users, "db-1", own, names).unwrap();
+            let on_loopback =
+                |port: u16| (names != Own && p.port == port) || p.beside == Some(port);
+            assert!(there.is_none_or(on_loopback), "{way} {step}: {p:?}");
+            if names != Off {
+                assert!(name.is_none_or(|n| n == p.port), "{way} {step}: {p:?}");
+                name = Some(p.port);
+            }
+            // Told a loopback address: the one beside, or its own.
+            if names != Own {
+                there = there.or(p.beside).or(Some(p.port));
+            }
+            let mine = users.get_mut("db-1").unwrap();
+            (mine.port, mine.named) = p.record;
+        }
+    }
+}
+
 #[tokio::test]
 async fn two_of_one_port_get_two_and_keep_them() {
     let fs = disk();
@@ -62,18 +113,17 @@ async fn two_of_one_port_get_two_and_keep_them() {
     for (image, stack) in [("postgres:17", "shop"), ("postgres:18", "blog")] {
         p.enter(&read(image), None, who(stack)).await.unwrap();
     }
-    let first = p.port("postgres-17", own).await.unwrap();
-    let second = p.port("postgres-18", own).await.unwrap();
+    let first = off(&p, "postgres-17", own).await.unwrap();
+    let second = off(&p, "postgres-18", own).await.unwrap();
     assert_eq!(first, own);
     assert_ne!(second, own);
     // The next daemon gives each the same, whichever comes first.
     let p = parts(&fs);
-    assert_eq!(p.port("postgres-18", own).await.unwrap(), second);
-    assert_eq!(p.port("postgres-17", own).await.unwrap(), first);
+    assert_eq!(off(&p, "postgres-18", own).await.unwrap(), second);
+    assert_eq!(off(&p, "postgres-17", own).await.unwrap(), first);
     // Something else has it by now.
     let held = std::net::TcpListener::bind(("127.0.0.1", second)).unwrap();
-    assert_eq!(p.port("postgres-18", own).await.unwrap(), second);
-    assert_eq!(p.listed("postgres-18").await.unwrap().told, Some(second));
+    assert_eq!(off(&p, "postgres-18", own).await, Err(second));
     // Nobody has a part of it: nobody was told.
     let blog = p
         .enter(&read("postgres:18"), None, who("blog"))
@@ -86,7 +136,7 @@ async fn two_of_one_port_get_two_and_keep_them() {
             Ok(())
         })
         .unwrap();
-    let third = p.port("postgres-18", own).await.unwrap();
+    let third = off(&p, "postgres-18", own).await.unwrap();
     assert!(third != second && third != first);
     drop(held);
 }

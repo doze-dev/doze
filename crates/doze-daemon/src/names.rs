@@ -160,6 +160,22 @@ impl Zone {
         )
     }
 
+    /// A zone of a test: the registry of `home` alone, with `addressing` as if the machine had it.
+    #[cfg(test)]
+    pub(crate) fn given(home: &Path, stack: &str, addressing: Addressing) -> Zone {
+        let net = doze_names::pool::TRANSLATED_LOOPBACK;
+        let reg = Registry::open(home, OWNER).with_net(net);
+        let project = home.to_string_lossy().into_owned();
+        Zone::new(
+            reg,
+            addressing,
+            stack.into(),
+            home.to_path_buf(),
+            project,
+            None,
+        )
+    }
+
     pub fn addressing(&self) -> Addressing {
         self.addressing
     }

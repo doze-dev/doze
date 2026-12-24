@@ -55,10 +55,12 @@ impl std::fmt::Debug for Record {
 pub(super) struct Shared {
     /// Its image, as [`SharedImage`] says it: two spellings of one image are one container.
     pub image: String,
-    /// Its port on 127.0.0.1 where names are off, once it was given one: the engine's own, or a free one when that is
-    /// taken.
+    /// Its port on 127.0.0.1, once projects were told one there: the engine's own, or a free one when that was taken.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub port: Option<u16>,
+    /// Its port at its name, once projects were told the name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub named: Option<u16>,
     /// It was turned off, and stays off when the daemon is started again.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub off: bool,
