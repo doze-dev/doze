@@ -9,7 +9,7 @@ exit 0
 stdout:
 | db
 |   - container shop-db
-|   - volume shop-db-data
+|   - volume shop-db-data           38M
 |   - volume shop-db-old            doze.hcl no longer names it
 |   → leave folder /work/shop/seed  a folder of this machine
 |   → leave volume shop-db-extra    not made by doze
@@ -33,6 +33,7 @@ json:
 |             "subject": "container shop-db"
 |           },
 |           {
+|             "detail": "38M",
 |             "op": "-",
 |             "subject": "volume shop-db-data"
 |           },

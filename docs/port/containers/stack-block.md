@@ -121,28 +121,29 @@ One engine per machine, owned by the engine (the VM, its sleep, its activation).
 - The dry run, the question (the CLI's and the app's) and the line after name each volume and folder, from one rule:
   the `resetplan` op, which wakes and changes nothing, or doze.hcl and the engine while no daemon runs. A daemon
   without `resetplan` is an older doze whose reset leaves the volumes: it is not asked to reset a container.
-- The names listed go with the reset (`agreed`; `-y` sends those of the plan it has just read). The daemon looks again
-  once the block is stopped, and when it would delete anything that is not among them it deletes nothing, says what it
-  is, and asks to be asked again. An unnamed volume is known by its container, and doze makes that again by itself when
-  the block changes: one agreed to still goes, and is in the next list when the reset was refused.
+- The names listed go with the reset (`agreed`; `-y` sends those of the plan it has just read). The daemon looks
+  again once the block is stopped, and when it would delete anything that is not among them it deletes nothing, says
+  what it is, and asks to be asked again. An unnamed volume is known by its container, and doze makes that again by
+  itself when the block changes: one agreed to still goes, and is in the next list when the reset was refused.
 - A reset cut short (the daemon killed, the engine gone, a volume that will not go) leaves the note
-  `clusters/<n>.resetting`, as a module's does; a container's holds the volumes by name. While it is there the block is
-  off and nothing starts on what is left. The next daemon finishes it before its fronts open, deleting nothing the
-  note does not name (that is what was agreed to), or says what is in the way. It says so as it goes, and the rest of the stack waits 30 s for it at most: after that
-  the block stays off, and its name held, until the deleting ends. The engine may say nothing to one request for 60 s
-  (one that never answers fails the reset, it does not hold it). `doze reset <n>` again does the same. Gone is said only after the engine no longer lists the volumes.
+  `clusters/<n>.resetting`, as a module's does; a container's holds the volumes by name. While it is there the block
+  is off and nothing starts on what is left. The next daemon finishes it before its fronts open, deleting nothing
+  the note does not name (that is what was agreed to), or says what is in the way. It says so as it goes, and the
+  rest of the stack waits 30 s for it at most: after that the block stays off, and its name held, until the deleting
+  ends. The engine may say nothing to one request for 60 s (one that never answers fails the reset, it does not hold
+  it). `doze reset <n>` again does the same. Gone is said only after the engine no longer lists the volumes.
 - Tasks that need the block, directly or through another task (never through an app), ran against the old data: each
   runs again when something that needs it next starts, `db's data is new` its reason (a `manual` one still only when
   asked for). One still running is stopped first, while the block still answers. What is awake and needs one of them
   goes on without it: the question and the line after name it, with the `doze restart` that runs the task. When
-  anything the block writes to is left (a `mount` that is not `read_only`, a volume that is not its own), its old data
-  may be there: it is not said to start empty, no task runs again by itself, and `doze task <name>` is named for those
-  that ran. A module's reset does none of this.
-- A block that has become a module or an app while a reset of it was owed: its folder is finished with and it may start,
-  and its container's volumes are said to be left, by name. The note keeps them, and they go when it is a container
-  again; nothing else does by that note.
-- A reset that failed leaves the block off, and the one that then succeeds puts it back as it was before the first: the
-  note says whether it was off.
+  anything the block writes to is left (a `mount` that is not `read_only`, a volume that is not its own), its old
+  data may be there: it is not said to start empty, no task runs again by itself, and `doze task <name>` is named
+  for those that ran. A module's reset does none of this.
+- A block that has become a module or an app while a reset of it was owed: its folder is finished with and it may
+  start, and its container's volumes are said to be left, by name. The note keeps them, and they go when it is a
+  container again.
+- A reset that failed leaves the block off, and the one that then succeeds puts it back as it was before the first:
+  the note says whether it was off.
 - No engine: the container's start fails with doze-containers-view's `engine_down` words and fix (one home); modules
   and apps come up as usual. `doze up` exits 10 only when the person named the container.
 
