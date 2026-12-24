@@ -370,7 +370,9 @@ pub(crate) fn declared(ed: &Edit, name: &str) -> bool {
     ed.blocks()
         .iter()
         .any(|(kind, labels)| match (kind.as_str(), labels.as_slice()) {
-            ("module", [_, n]) | ("app" | "service" | "task", [n]) => n == name,
+            ("module", [_, n]) | ("app" | "service" | "task" | "container" | "use", [n]) => {
+                n == name
+            }
             _ => false,
         })
 }
@@ -461,5 +463,22 @@ impl Added {
             out.push_str(&format!("{}\n", p.dim("\n(dry run: nothing written)")));
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A name is one across the stack, whatever the kind of the block that has it.
+    #[test]
+    fn a_name_any_block_has_is_taken() {
+        let src = "module postgres \"m\" {}\napp \"a\" {}\nservice \"s\" {}\ntask \"t\" {}\ncontainer \"c\" {}\nuse \"valkey\" {}\n";
+        let ed = Edit::open(src).unwrap_or_else(|_| panic!("the file reads"));
+        for name in ["m", "a", "s", "t", "c", "valkey"] {
+            assert!(declared(&ed, name), "{name}");
+        }
+        assert!(!declared(&ed, "postgres"));
+        assert_eq!(free_name(&ed, "valkey"), "valkey2");
     }
 }
