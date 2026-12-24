@@ -99,7 +99,7 @@ fn write_seed(dir: &Path) {
 
 /// A first start that takes five times its bound: it goes on, although it is idle all the while and the stack puts
 /// idle instances to sleep after 2 s, and all of its data is there, then and after a sleep. Its `ready` is then edited:
-/// the same container, judged the new way.
+/// the same container, judged the new way. It names no volume for its data, so one made again would have none.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "needs a throwaway containers engine: see the comment"]
 async fn a_first_start_past_its_bound_keeps_all_its_data() {
@@ -108,7 +108,7 @@ async fn a_first_start_past_its_bound_keeps_all_its_data() {
     write_seed(&dir.join("seed"));
     let src = |ready: &str| {
         format!(
-            "stack = \"proof\"\ncontainer \"seed\" {{\n  image = \"postgres:17\"\n  port = 5432\n  env = {{ POSTGRES_HOST_AUTH_METHOD = \"trust\" }}\n  volume \"data\" {{ path = \"/var/lib/postgresql/data\" }}\n  mount {{\n    source = \"seed\"\n    path = \"/docker-entrypoint-initdb.d\"\n    read_only = true\n  }}\n{ready}}}\n"
+            "stack = \"proof\"\ncontainer \"seed\" {{\n  image = \"postgres:17\"\n  port = 5432\n  env = {{ POSTGRES_HOST_AUTH_METHOD = \"trust\" }}\n  mount {{\n    source = \"seed\"\n    path = \"/docker-entrypoint-initdb.d\"\n    read_only = true\n  }}\n{ready}}}\n"
         )
     };
     let run = |ready: &str| {
@@ -166,6 +166,92 @@ async fn a_first_start_past_its_bound_keeps_all_its_data() {
     );
     assert!(ready.probe.contains("pg_isready"));
     assert_eq!(ready.within_ms, 120_000, "the engine's own again");
+    e.shutdown().await;
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A block that is never ready and has 20 s to be, and one that is at once.
+fn slow_and_quick(dir: &Path) -> [Arc<ContainerPlanner>; 2] {
+    let slow = "  ready = exec(\"false\")\n  ready_timeout = \"20s\"\n";
+    [("slow", slow), ("quick", "")].map(|(name, ready)| {
+        let src = format!(
+            "stack = \"proof\"\ncontainer \"{name}\" {{\n  image = \"valkey/valkey:8\"\n  port = 6379\n{ready}}}\n"
+        );
+        Arc::new(planner(dir, name, &src))
+    })
+}
+
+/// One container whose adoption lasts to its bound, and another that starts and goes to sleep meanwhile: the stack says
+/// each of the other's within a moment, and the slow one is left to run.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs a throwaway containers engine: see the comment"]
+async fn a_slow_container_freezes_no_other() {
+    use super::Seen;
+    use doze_containers_proto::control::Op;
+    use doze_engine::State;
+    let dir = std::env::temp_dir().join(format!("dzrh-two-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let all = slow_and_quick(&dir);
+    let mut b = Engine::builder("proof", &dir);
+    for p in &all {
+        p.prepare().unwrap();
+        b = b.service(Service::planned(&p.want.block, p.clone()));
+    }
+    let e = b.build().unwrap();
+    let _follower = follow(&e, &all);
+    // Someone else starts them and puts one to sleep: the stack only hears of it.
+    let ask = |p: &ContainerPlanner, op: fn(String) -> Op| {
+        let mut c = super::engine::connect(&p.socket).unwrap();
+        c.call(op(p.want.container.clone())).unwrap();
+    };
+    let start = |container| Op::ContainerStart { container };
+    let sleep = |container| Op::ContainerSleep { container };
+    let state = |name: &str| e.get(name).unwrap().state;
+    let [slow, quick] = &all;
+    let begun = Instant::now();
+    ask(slow, start);
+    while state("slow") != State::Booting {
+        assert!(begun.elapsed() < Duration::from_secs(10), "taken up");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    for round in 0..3 {
+        for (op, seen) in [
+            (start as fn(String) -> Op, Seen::Awake),
+            (sleep, Seen::Asleep),
+        ] {
+            ask(quick, op);
+            let t = Instant::now();
+            while quick.seen() != seen || state("quick").running() != (seen == Seen::Awake) {
+                assert!(t.elapsed() < Duration::from_secs(3), "{seen:?} is not said");
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            println!(
+                "quick {round}: {seen:?} said {:?} after it was",
+                t.elapsed()
+            );
+        }
+    }
+    println!(
+        "the slow one meanwhile: {:?}, {:?}",
+        slow.seen(),
+        state("slow")
+    );
+    assert_eq!(
+        (slow.seen(), state("slow")),
+        (Seen::Starting, State::Booting)
+    );
+    while slow.seen() != Seen::Late || !state("slow").running() {
+        assert!(
+            begun.elapsed() < Duration::from_secs(40),
+            "late and running"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let why = e.get("slow").unwrap().last_error;
+    println!(
+        "the slow one after {:?}: late, runs on: {why}",
+        begun.elapsed()
+    );
     e.shutdown().await;
     let _ = std::fs::remove_dir_all(&dir);
 }
