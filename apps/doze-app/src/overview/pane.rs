@@ -364,7 +364,7 @@ fn down(t: &Tokens, r: &Row, cx: &mut Context<OverviewView>) -> AnyElement {
     if !r.address.is_empty() {
         sec = sec.child(
             Kv::new("address", &r.address)
-                .copy(&r.address, copied::address_of(&r.name))
+                .copy(r.copied(), copied::address_of(&r.name))
                 .el(t, cx),
         );
     }

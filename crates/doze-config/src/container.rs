@@ -118,7 +118,8 @@ impl<'a> Loader<'a, '_> {
         self.refuse_container_args(&what, rest)?;
         let nested = Schema::default()
             .block(w::VOLUME, &["name"])
-            .block(w::MOUNT, &[]);
+            .block(w::MOUNT, &[])
+            .block(crate::per_stack::words::BLOCK, &[]);
         let (inner, body, ds) = rest.partial_content(&nested);
         if ds.has_errors() {
             return Err(diag_error(self.files, ds));
@@ -147,7 +148,11 @@ impl<'a> Loader<'a, '_> {
         c.port = inside;
         apply_defaults(&mut c, &cfg.defaults.commands, rest);
         for b in &inner.blocks {
-            self.nested(r, b, &base, &mut c, &what)?;
+            if b.ty == crate::per_stack::words::BLOCK {
+                self.per_stack(cfg, r, b, &mut c, &what)?;
+            } else {
+                self.nested(r, b, &base, &mut c, &what)?;
+            }
         }
         Ok(Instance {
             kind: Some(Kind::Container),
@@ -247,7 +252,8 @@ impl<'a> Loader<'a, '_> {
 /// The block's own arguments.
 fn settings(raw: &Decoded<'_>, base: &str, port: u16) -> std::result::Result<Container, String> {
     let image = raw.str(w::IMAGE);
-    if image.trim().is_empty() || image.chars().any(char::is_whitespace) {
+    let unlike = image.trim().is_empty() || image.chars().any(char::is_whitespace);
+    if unlike && !raw.stands_in(w::IMAGE) {
         return Err(format!(
             "image = {}: want an image such as \"postgres:17\" or \"ghcr.io/org/app@sha256:…\"",
             go_quote(&image)
@@ -270,14 +276,14 @@ fn settings(raw: &Decoded<'_>, base: &str, port: u16) -> std::result::Result<Con
         command: argv(raw, w::COMMAND)?,
         entrypoint: argv(raw, w::ENTRYPOINT)?,
         ready,
-        ready_timeout: Some(raw.str(w::READY_TIMEOUT))
+        ready_timeout: Some(raw.formed(w::READY_TIMEOUT))
             .filter(|said| !said.is_empty())
             .map(|said| runspec::parse_ready_timeout(&said))
             .transpose()?,
-        sleep: runspec::parse_sleep(&raw.str(w::SLEEP))?,
-        platform: platform(&raw.str(w::PLATFORM))?,
+        sleep: runspec::parse_sleep(&raw.formed(w::SLEEP))?,
+        platform: platform(&raw.formed(w::PLATFORM))?,
         user: raw.str(w::USER),
-        workdir: workdir(&raw.str(w::WORKDIR))?,
+        workdir: workdir(&raw.formed(w::WORKDIR))?,
         // On unless the block says otherwise (the brief: stack containers trust doze's root by default).
         trust_doze_ca: !raw.fields.contains_key(w::TRUST_DOZE_CA) || raw.bool(w::TRUST_DOZE_CA),
         // On unless the block says otherwise: a program run as the first process ignores SIGTERM, so every sleep
@@ -286,6 +292,7 @@ fn settings(raw: &Decoded<'_>, base: &str, port: u16) -> std::result::Result<Con
         host_port: raw.fields.contains_key(w::HOST_PORT),
         volumes: Vec::new(),
         mounts: Vec::new(),
+        per_stack: None,
     })
 }
 

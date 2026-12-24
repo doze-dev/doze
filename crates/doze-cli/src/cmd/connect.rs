@@ -134,6 +134,9 @@ fn no_client(v: &InstanceView) -> Diagnostic {
     if matches!(v.kind.as_str(), "container" | "service") {
         return no_client_for_url(v);
     }
+    if v.kind == "use" {
+        return no_client_for_use(v);
+    }
     let what = if v.kind == "module" {
         format!("the module that runs {} declares no client", v.name)
     } else {
@@ -149,6 +152,20 @@ fn no_client(v: &InstanceView) -> Diagnostic {
         format!("nothing to connect with: {what}"),
     )
     .fix(format!("doze url {} gives its address", v.name))
+}
+
+/// A `use` runs nothing in this stack: the container it names is the shared stack's, whose own command connects.
+fn no_client_for_use(v: &InstanceView) -> Diagnostic {
+    // As the view says a `use`: "shared postgres".
+    let container = v.run.strip_prefix("shared ").unwrap_or(&v.name);
+    Diagnostic::new(
+        ids::NOTHING_TO_DO,
+        format!(
+            "nothing to connect with: {} is a part of the shared stack's container {container}",
+            v.name
+        ),
+    )
+    .fix(format!("doze connect {container} --shared"))
 }
 
 /// A container or a service with no client: its `url` speaks something doze knows no client for, so its address is
@@ -172,7 +189,7 @@ fn no_client_for_url(v: &InstanceView) -> Diagnostic {
         ids::NOTHING_TO_DO,
         format!("nothing to connect with: doze knows no client for {scheme}://, which {name}'s url speaks"),
     )
-    .note(format!("{name} is at {}", v.url))
+    .note(format!("{name} is at {}", v.shown(&v.url)))
     .fix(format!("doze url {name} gives that address to another client"))
 }
 
@@ -203,6 +220,23 @@ fn missing(c: &ClientView, name: &str) -> Diagnostic {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The client runs where the container does: in the shared stack.
+    #[test]
+    fn a_shared_containers_client_is_the_shared_stacks() {
+        let v = InstanceView {
+            kind: "use".into(),
+            name: "db".into(),
+            run: "shared postgres".into(),
+            ..InstanceView::default()
+        };
+        let d = no_client(&v);
+        assert_eq!(
+            d.message,
+            "nothing to connect with: db is a part of the shared stack's container postgres"
+        );
+        assert_eq!(d.fix.as_deref(), Some("doze connect postgres --shared"));
+    }
 
     /// A disabled block has no address, so the daemon says no url for it: that is what is said, not that the block writes
     /// none.

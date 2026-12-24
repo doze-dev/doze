@@ -78,6 +78,8 @@ impl Instance {
             index: _,
             // The file's own words, for a tooltip; what they refer to is in `refs` and `after`.
             quotes: _,
+            // How its secret texts are shown: what they are is in `spec`.
+            shown: _,
             // The folder doze.hcl is in, as the reader spells it: another folder is another stack.
             dir: _,
         } = self;
@@ -89,6 +91,13 @@ impl Instance {
         let spec = match spec {
             // The shape pass: the module block's body as its print (an edit inside the block is a change).
             Spec::None => body_print.clone(),
+            // A `use` is the name of the container it stands for: another one is a change, and the blocks that read it
+            // are given its address when the stack starts again. What the shared stack answers is not here, as the shape
+            // pass asks nobody.
+            //
+            // A container's `per_stack` counts: the shared stack's daemon reads doze.hcl when it starts, so `doze up` has
+            // to see that the text changed. It is no part of what the container is made from (the daemon's own print, on
+            // the container), so the container is not made again for it.
             decoded => format!("{decoded:?}"),
         };
         let head = (self.kind().as_str(), ty, name, version, enabled);
@@ -143,6 +152,9 @@ impl Config {
             // Where the file is, as the reader spells it: another folder is another stack.
             path: _,
             dir: _,
+            // Which folder that is, and where the machine keeps the shared stack's.
+            shared: _,
+            machine_home: _,
         } = self;
         [
             ("listen", format!("{listen:?}")),

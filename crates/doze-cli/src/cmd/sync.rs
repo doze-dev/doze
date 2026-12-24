@@ -111,6 +111,14 @@ pub(crate) struct Drift {
     pins: Vec<(String, String, String)>,
 }
 
+/// What becomes of a `use` block: doze cannot ask the shared stack yet.
+const NO_USE_YET: &str =
+    "doze up refuses it: this doze cannot give a stack a part of a shared container yet";
+
+/// Under the changes, when one of them is such a block.
+const REFUSED: &str =
+    "nothing here is applied while the use block is there; the running stack stays as it is";
+
 impl Drift {
     /// The file now against the running daemon's record; nothing when there is no record to compare with.
     pub(crate) fn of(stack: &Stack, cfg: &doze_config::Config) -> Drift {
@@ -209,6 +217,14 @@ impl Drift {
         self.changes.iter().any(|(n, _, _)| n == name)
     }
 
+    /// Whether a `use` is new or changed: `doze up` then refuses the file ([`crate::shared::can_start`]).
+    fn refused(&self) -> bool {
+        let refused = |(_, kind, what): &(String, doze_config::Kind, &str)| {
+            *kind == doze_config::Kind::Use && *what != "removed"
+        };
+        self.changes.iter().any(refused)
+    }
+
     /// Go's section: nothing when nothing differs.
     fn human(&self, p: crate::paint::Paint) -> String {
         use doze_config::Kind;
@@ -228,6 +244,13 @@ impl Drift {
         }
         for (name, kind, what) in &self.changes {
             let (sym, effect) = match (*what, kind) {
+                // Nothing of a `use` runs here, and doze does not start a stack that has one yet.
+                ("new", Kind::Use) => (p.fail("+"), NO_USE_YET),
+                ("removed", Kind::Use) => (
+                    p.fail("-"),
+                    "no longer used here; its data is kept in the shared stack",
+                ),
+                (_, Kind::Use) => (p.fail("~"), NO_USE_YET),
                 ("new", _) => (p.ok("+"), "starts when something uses it"),
                 ("removed", _) => (p.fail("-"), "stops; its data is kept"),
                 (_, Kind::Module) => (p.warn("~"), "restarts, and its structure is re-applied"),
@@ -252,6 +275,11 @@ impl Drift {
         if self.unchanged > 0 {
             let s = if self.unchanged == 1 { "" } else { "s" };
             out.push_str(&format!("\n  {} block{s} unchanged\n", self.unchanged));
+        }
+        if self.refused() {
+            out.push_str(&format!("\n  {}\n\n", p.dim(REFUSED)));
+            out.push_str(&self.pins_human(p));
+            return out;
         }
         let (when, does) = if self.changes.is_empty() && self.settings.is_empty() {
             ("  ", " has the daemon read it again (nothing restarts)")
@@ -502,6 +530,39 @@ mod tests {
         assert_eq!(
             Drift::between(&then, &then).human(crate::paint::Paint::new(false)),
             ""
+        );
+    }
+
+    /// Nothing of a `use` starts, stops or restarts here.
+    #[test]
+    fn a_shared_container_is_said_for_what_it_is() {
+        let d = Drift {
+            changes: vec![
+                ("cache".into(), Kind::Use, "new"),
+                ("db".into(), Kind::Use, "changed"),
+                ("old".into(), Kind::Use, "removed"),
+            ],
+            ..Drift::default()
+        };
+        let said = d.human(crate::paint::Paint::new(false));
+        for line in [
+            "+ cache          use       new      doze up refuses it: this doze cannot give a stack a part of a shared container yet",
+            "~ db             use       changed  doze up refuses it: this doze cannot give a stack a part of a shared container yet",
+            "- old            use       removed  no longer used here; its data is kept in the shared stack",
+        ] {
+            assert!(said.contains(line), "{said}");
+        }
+        assert!(
+            said.contains("the running stack stays as it is") && !said.contains("restarts it"),
+            "{said}"
+        );
+        let gone = Drift {
+            changes: vec![("old".into(), Kind::Use, "removed")],
+            ..Drift::default()
+        };
+        assert!(
+            gone.human(crate::paint::Paint::new(false))
+                .contains("doze up restarts it to apply this")
         );
     }
 

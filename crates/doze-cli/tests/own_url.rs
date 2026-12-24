@@ -553,3 +553,111 @@ fn an_edit_to_a_url_alone_is_said_without_a_restart() {
 fn an_edit_to_a_url_alone_is_said_without_a_restart_with_names_on() {
     edit_the_url(true);
 }
+
+/// Two services that read a `sensitive` variable: in `db`'s url and run line, and in the setup command of `bad`,
+/// which fails.
+fn with_a_secret(data: &Path, port: u16) -> String {
+    format!(
+        r#"stack = "ownurl"
+data_dir = "{}"
+
+variable "pw" {{
+  default   = "s3cret"
+  sensitive = true
+}}
+
+service "db" {{
+  run   = "echo ${{var.pw}} > /dev/null; echo up; exec sleep 600"
+  port  = {port}
+  ready = log("up")
+  url   = "postgres://shop:${{var.pw}}@$HOST:$PORT/shop"
+}}
+
+service "bad" {{
+  run   = "exec sleep 600"
+  setup = ["exit 3 # ${{var.pw}}"]
+}}
+"#,
+        data.display()
+    )
+}
+
+/// Every file under `dir` that holds `text`.
+fn files_with(dir: &Path, text: &str) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for e in std::fs::read_dir(dir).unwrap().flatten() {
+        let (path, kind) = (e.path(), e.file_type().unwrap());
+        if kind.is_dir() {
+            out.extend(files_with(&path, text));
+        } else if kind.is_file() {
+            let bytes = std::fs::read(&path).unwrap();
+            if String::from_utf8_lossy(&bytes).contains(text) {
+                out.push(path);
+            }
+        }
+    }
+    out
+}
+
+/// A secret is shown as doze.hcl writes it, running and stopped, in words and in JSON; asked for by name it is whole.
+#[test]
+fn a_secret_is_shown_as_it_is_written_and_given_when_asked_for() {
+    let root = temp("secret");
+    let port = free_tcp();
+    let data = root.0.join("d");
+    let (s, reaped) = start(&root.0, &with_a_secret(&data, port));
+    let real = format!("postgres://shop:s3cret@127.0.0.1:{port}/shop");
+    let shown = format!("postgres://shop:${{var.pw}}@127.0.0.1:{port}/shop");
+
+    let (out, err) = s.doze(&["up", "db", "bad"]);
+    let said = format!("{out}{err}");
+    assert!(said.contains("db awake"), "{said}");
+    assert!(
+        said.contains("exit 3 # ${var.pw}") && !said.contains("s3cret"),
+        "the failed setup names its command: {said}"
+    );
+    for args in [
+        &["status"][..],
+        &["status", "--graph"],
+        &["--json", "status"],
+        &["why", "db"],
+        &["why", "bad"],
+        &["--json", "why", "bad"],
+        &["logs", "bad"],
+        &["lint"],
+        &["sync", "--dry-run"],
+        &["up", "--dry-run"],
+        &["connect", "bad"],
+    ] {
+        let (out, err) = s.doze(args);
+        assert!(
+            !format!("{out}{err}").contains("s3cret"),
+            "{args:?}: {out}{err}"
+        );
+    }
+    let view = s.view("db");
+    assert_eq!(view["url"], real.as_str(), "what connects has it: {view}");
+    assert_eq!(view["url_shown"], shown.as_str(), "{view}");
+    assert!(
+        view["run"].as_str().unwrap().contains("echo ${var.pw} >"),
+        "{view}"
+    );
+    assert!(!s.view("bad").to_string().contains("s3cret"));
+    let json = s.json("db");
+    assert_eq!(json["url"], shown.as_str(), "{json}");
+    assert_eq!(json["live"]["env"]["DB_URL"], shown.as_str(), "{json}");
+    // Asked for by name.
+    assert_eq!(s.doze(&["url", "db"]).0.trim(), real);
+    assert!(s.doze(&["env", "db"]).0.contains(&real));
+    assert!(s.doze(&["connect", "db"]).0.contains("PGPASSWORD=s3cret"));
+
+    assert_eq!(files_with(&data, "s3cret"), Vec::<PathBuf>::new());
+    let log = std::fs::read_to_string(root.0.join("daemon.log")).unwrap();
+    assert!(!log.contains("s3cret"), "{log}");
+
+    assert_eq!(ctl::stop(&s.run), Ok(true));
+    let _ = reaped.join();
+    let json = s.json("db");
+    assert_eq!(json["url"], shown.as_str(), "down: {json}");
+    assert!(!json.to_string().contains("s3cret"), "down: {json}");
+}

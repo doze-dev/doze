@@ -39,7 +39,9 @@ pub(crate) fn task(
     (after, refs): (&[Ref], &[Ref]),
 ) -> std::result::Result<Instance, String> {
     let (dir, env_file) = resolve_paths(base, &raw.str("dir"), &raw.str("env_file"));
-    if let Some(bad) = raw.list("outputs").iter().find_map(|o| bad_output(o)) {
+    if !raw.stands_in("outputs")
+        && let Some(bad) = raw.list("outputs").iter().find_map(|o| bad_output(o))
+    {
         return Err(bad);
     }
     let decl = TaskDecl {

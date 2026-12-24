@@ -75,7 +75,7 @@ impl Group {
             Kind::Module | Kind::Unspecified => Some(Self::Modules),
             Kind::Service => Some(Self::Outside),
             Kind::Task => Some(Self::Tasks),
-            Kind::Container => Some(Self::Containers),
+            Kind::Container | Kind::Use => Some(Self::Containers),
             Kind::Other => None,
         }
     }

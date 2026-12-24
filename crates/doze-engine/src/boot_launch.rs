@@ -16,7 +16,7 @@ pub(super) fn blocked(e: &Engine, svc: &Service, boot: u64) -> Option<Error> {
     let Kind::Planned(p) = &svc.kind else {
         return None;
     };
-    let why = p.blocked()?;
+    let why = svc.shown.text(p.blocked()?);
     tracing::info!("\"{}\" cannot start: {why}", svc.name);
     let fx = e.update(|c| c.m.boot_blocked(&svc.name, boot, &why, Now::current()));
     e.run(fx);

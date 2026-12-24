@@ -129,6 +129,7 @@ fn load_on(machine: &Machine, text: &str) -> Result<Config, String> {
         modules: &Known,
         vars: BTreeMap::new(),
         version: "dev".into(),
+        shares: &doze_config::NoShares,
     };
     let modules = text.lines().any(|l| l.starts_with("module "));
     let cfg = doze_config::parse(text, "/work/doze.hcl", &opts, modules);

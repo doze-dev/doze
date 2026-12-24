@@ -240,6 +240,7 @@ async fn stop_steps(e: &Engine, name: &str) -> Duration {
     match ran {
         Ok(()) => STOP_PATIENCE,
         Err(err) => {
+            let err = e.shown(name).text(err.to_string());
             tracing::warn!("stop for \"{name}\" failed, sending signals: {err}");
             Duration::ZERO
         }

@@ -76,6 +76,7 @@ fn wire_instance() -> wire::InstanceView {
         web_url: "http://web".into(),
         name_held: "5432 by postgres".into(),
         url: "postgres://x".into(),
+        url_shown: "postgres://y".into(),
         resource: "arn:x".into(),
         env_var: "API_URL".into(),
         // The Rust daemon's additive fields (the desk does not show them yet).
@@ -157,6 +158,7 @@ fn an_instance_carries_every_field_the_words_read() {
         web_url: "http://web".into(),
         name_held: "5432 by postgres".into(),
         url: "postgres://x".into(),
+        url_shown: "postgres://y".into(),
         resource: "arn:x".into(),
         data_dir: "/data/api".into(),
         last_error: "panic: boom".into(),

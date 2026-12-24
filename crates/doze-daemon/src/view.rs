@@ -13,13 +13,15 @@ pub struct Labels {
     /// The engine (module) name: `postgres`, `app`, ….
     pub engine: String,
     pub version: String,
-    /// The command line an app runs, as words for people.
+    /// The command line an app runs, as words for people: a secret in it as doze.hcl writes it.
     pub run: String,
     pub needs: Vec<String>,
     /// Where clients reach it (`host:port`).
     pub endpoint: String,
     pub domain: String,
     pub url: String,
+    /// `url` as it is shown, when it holds a secret ([`InstanceView::url_shown`]).
+    pub url_shown: String,
     /// `url` is the instance's own to say (a container's or a service's `url` in doze.hcl): shown as it is, as a
     /// module's is, never replaced by what Open opens.
     pub own_url: bool,
@@ -166,6 +168,7 @@ pub(crate) fn view(e: &Engine, i: &Instance, l: Option<&Labels>, around: &Around
         localhost: l.localhost,
         name_held: l.name_held,
         url,
+        url_shown: l.url_shown,
         env_var: l.env_var,
         env: l.env,
         client: l.client,

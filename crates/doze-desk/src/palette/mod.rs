@@ -150,6 +150,9 @@ pub struct Doing {
     pub page: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub text: String,
+    /// `text` holds a secret that is drawn as doze.hcl writes it: never kept for Recent, which is a file.
+    #[serde(skip)]
+    pub secret: bool,
 }
 
 /// The kinds of doing.

@@ -15,7 +15,8 @@ pub fn what(v: &Instance, snap: &Snapshot, now: SystemTime) -> String {
     let mut base = match v.kind {
         Kind::App | Kind::Service => short_run(&v.run).into_owned(),
         // Its image, as the block names it (the daemon puts it where an app's run line goes).
-        Kind::Container => v.run.clone(),
+        // A `use` says which shared container it is there: `shared postgres`.
+        Kind::Container | Kind::Use => v.run.clone(),
         Kind::Task => match &v.task {
             Some(t) => {
                 let ran = format!("ran {} ago in {}", ran_ago(t, now), took(t, MILLISECOND));

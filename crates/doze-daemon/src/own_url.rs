@@ -23,6 +23,7 @@ pub(crate) fn say(l: &mut Labels, i: &Instance, address: &str) {
         l.client = t.cmd.program.clone();
         l.connect = Some(t);
     }
+    l.url_shown = i.url_shown(address).unwrap_or_default();
     (l.url, l.own_url) = (url, true);
 }
 

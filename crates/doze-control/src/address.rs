@@ -22,6 +22,6 @@ pub fn shown(v: &InstanceView) -> String {
     if v.open_url.is_empty() {
         of(v)
     } else {
-        v.open_url.clone()
+        v.shown(&v.open_url).into_owned()
     }
 }

@@ -80,6 +80,8 @@ pub enum Kind {
     Task,
     /// `container`: an image the containers engine runs, declared in the stack.
     Container,
+    /// `use`: a container of the shared stack that this one has a part of.
+    Use,
     /// No kind given; listed with the modules.
     #[default]
     Unspecified,
@@ -97,6 +99,7 @@ impl Kind {
             "service" => Self::Service,
             "task" => Self::Task,
             "container" => Self::Container,
+            "use" => Self::Use,
             "" => Self::Unspecified,
             _ => Self::Other,
         }
@@ -216,6 +219,8 @@ pub struct Instance {
     pub name_held: String,
     /// `url`: the full connection string.
     pub url: String,
+    /// `url_shown`: `url` as it is shown, when it holds a secret; empty when it is shown as it is.
+    pub url_shown: String,
     /// `resource`: the directly addressable path behind a shared front door.
     pub resource: String,
     /// `data_dir`: where its data is written.
@@ -276,7 +281,24 @@ impl HeldBy {
     }
 }
 
+/// `text` as it is shown: `url`, an instance's connection string, in it as `shown` writes it. `shown` is empty for a
+/// `url` with no secret in it.
+#[must_use]
+pub fn url_shown<'t>(text: &'t str, url: &str, shown: &str) -> std::borrow::Cow<'t, str> {
+    if shown.is_empty() || url.is_empty() || !text.contains(url) {
+        std::borrow::Cow::Borrowed(text)
+    } else {
+        std::borrow::Cow::Owned(text.replace(url, shown))
+    }
+}
+
 impl Instance {
+    /// `text` as it is shown: this instance's `url` in it as [`Instance::url_shown`] writes it.
+    #[must_use]
+    pub fn shown<'t>(&self, text: &'t str) -> std::borrow::Cow<'t, str> {
+        url_shown(text, &self.url, &self.url_shown)
+    }
+
     pub(crate) fn is_task(&self) -> bool {
         self.kind == Kind::Task
     }

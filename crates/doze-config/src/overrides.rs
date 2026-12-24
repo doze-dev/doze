@@ -94,7 +94,7 @@ fn check_block(files: &Files, f: &File, b: &hcl_edit::structure::Block, def: &At
             files,
             def,
             format!(
-                "an override file changes module, app, service and task blocks, not {}",
+                "an override file changes module, app, service, task and container blocks, not {}",
                 b.ident.as_str()
             ),
             "",
