@@ -12,7 +12,7 @@ import { listen, type Listening } from "./shared-port";
 import { alive, say, sleep } from "./sys";
 
 /** When `reset-killed` kills, in ms after the reset was asked for: the next each time. */
-const CUTS = [300, 60, 600, 150, 20, 450];
+const CUTS = [40, 80, 10, 150, 60, 100, 25, 300];
 let cuts = 0;
 
 /** The images the projects ask for. */
@@ -318,10 +318,10 @@ export const STEPS: Record<string, Step> = {
     },
   },
   "reset-killed": {
-    title: "the shared daemon killed in the middle of a reset, which is asked for again",
+    title: "the shared daemon killed during a reset or right after it: it is finished, or asked for again",
     run: async (w) => {
       await emptied(w, async (reset) => {
-        // Another moment each time: a reset here takes about a second.
+        // Another moment each time: a reset here takes about a tenth of a second, and one that comes after it is of use too.
         const at = cuts++ % CUTS.length;
         await sleep(CUTS[at] as number);
         const cut = !(await Promise.race([reset.then(() => true), sleep(0).then(() => false)]));
