@@ -1,6 +1,7 @@
-use super::{Whose, cli_skew, daemon_skew, is_older, read};
+use super::{LIMIT, Whose, ask_within, cli_skew, daemon_skew, is_older, read, replaces};
 use crate::Build;
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 fn v(version: &str, protocol: u16) -> Build {
     Build {
@@ -25,6 +26,22 @@ fn the_envelope_is_read_and_anything_else_is_not() {
     assert_eq!(read(""), None, "the Go doze prints nothing on stdout");
     assert_eq!(read("doze 0.1.1 (darwin/arm64, go1.26.4)"), None);
     assert_eq!(read(r#"{"ok":false,"error":{"message":"x"}}"#), None);
+}
+
+#[test]
+fn of_two_dozes_at_most_one_replaces_the_other() {
+    let mut all = Vec::new();
+    for version in ["", "dev", "v0.2.9", "v0.3.0", "v0.3.0-rc.1", "v0.10.0"] {
+        all.extend([0, 1, 2].map(|p| v(version, p)));
+    }
+    for a in &all {
+        for b in &all {
+            assert!(!(replaces(a, b) && replaces(b, a)), "{a:?} {b:?}");
+        }
+    }
+    assert!(replaces(&v("v0.3.0", 2), &v("v0.2.9", 2)));
+    assert!(!replaces(&v("v0.2.9", 2), &v("v0.3.0", 2)));
+    assert!(!replaces(&v("dev", 2), &v("dev", 2)));
 }
 
 #[test]
@@ -81,4 +98,29 @@ fn a_stand_in_cli_is_named_with_its_program() {
     );
     assert!(c.detail.contains("DOZE_APP_CLI"));
     assert_eq!(cli_skew(Path::new("/x/doze"), Some(&own), &own), None);
+}
+
+/// A doze that never answers does not hold up the update or the app that asks it: it is ended at the limit.
+#[test]
+fn a_doze_that_does_not_say_its_version_is_not_waited_for() {
+    if !Path::new("/bin/sh").exists() {
+        return; // the stand-in is a shell script
+    }
+    let asked = |tag: &str, body: &str, limit: Duration| {
+        let dir = std::env::temp_dir().join(format!("doze-skew-{tag}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let exe = dir.join("doze");
+        doze_os::fs::write_executable(&exe, body.as_bytes()).unwrap();
+        let said = ask_within(&exe, limit);
+        let _ = std::fs::remove_dir_all(&dir);
+        said
+    };
+    let start = Instant::now();
+    assert_eq!(
+        asked("slow", "#!/bin/sh\nexec sleep 20\n", Duration::from_secs(1)),
+        None
+    );
+    assert!(start.elapsed() < Duration::from_secs(15), "waited for it");
+    let says = "#!/bin/sh\necho '{\"ok\":true,\"data\":{\"version\":\"dev\",\"protocol\":2}}'\n";
+    assert_eq!(asked("quick", says, LIMIT), Some(v("dev", 2)));
 }

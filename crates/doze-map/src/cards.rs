@@ -41,7 +41,7 @@ pub(crate) fn card(
         .iter()
         .map(|&s| Chip {
             name: f.name(s),
-            marked: f.inst(s).is_some_and(|i| i.kind == Kind::Use),
+            marked: f.inst(s).is_some_and(|i| i.kind == Kind::SharedContainer),
         })
         .collect();
     c.fold = f.folds(v);

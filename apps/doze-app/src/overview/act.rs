@@ -325,16 +325,7 @@ fn failure_words(
     (f, name, open): (&Failure, &str, bool),
     cx: &mut Context<OverviewView>,
 ) -> gpui::Div {
-    let line = match &f.config {
-        Some(c) if c.line > 0 => format!(
-            "{name} has a mistake on line {}. Fix it in your editor, then try again; nothing was started.",
-            c.line
-        ),
-        Some(_) => format!(
-            "{name} has a mistake. Fix it in your editor, then try again; nothing was started."
-        ),
-        None => f.problem.clone(),
-    };
+    let line = f.explained(name);
     let tone = if f.config.is_some() { t.dim } else { t.bright };
     div()
         .flex()

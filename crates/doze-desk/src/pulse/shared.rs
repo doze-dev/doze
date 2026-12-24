@@ -226,6 +226,20 @@ fn line(e: &words::Event, woke: &Cause) -> Option<(String, String, Tone)> {
             Some(first_line(&e.detail).to_owned()),
             Tone::Bad,
         ),
+        // The two its daemon has a word for that a stack's own never has.
+        EventKind::Other(kind) => match kind.as_str() {
+            "share.new" => its(
+                "started empty",
+                Some("its data is new".to_owned()),
+                Tone::Text,
+            ),
+            "share.late" => its(
+                &format!("went on without {}", e.detail),
+                Some("its apps did not stop in time".to_owned()),
+                Tone::Warn,
+            ),
+            _ => None,
+        },
         _ => None,
     }
 }

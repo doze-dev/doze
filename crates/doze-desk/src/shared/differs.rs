@@ -6,7 +6,7 @@ use doze_control::DiffersView;
 
 use super::Turned;
 use super::asks::{bold, fact, says, turned_facts};
-use crate::act::{Button, Dialog, Span, StackAction};
+use crate::act::{Button, Dialog, Fact, Span, StackAction};
 use crate::overview::and_list;
 use crate::view::StackView;
 
@@ -65,6 +65,22 @@ fn others(all: &[Differs]) -> Vec<&str> {
     out
 }
 
+/// The settings that differ, by name; of which container, when there is more than one.
+fn what_differs(all: &[Differs]) -> Fact {
+    let mut said = Vec::new();
+    for (i, d) in all.iter().enumerate() {
+        if i > 0 {
+            said.push(Span::plain("; "));
+        }
+        if all.len() > 1 {
+            said.push(Span::plain(format!("{}: ", d.name)));
+        }
+        said.extend(bold(d.why.settings.iter().map(String::as_str)));
+    }
+    let n = all.iter().map(|d| d.why.settings.len()).sum();
+    fact(verb(n, "differs", "differ"), said)
+}
+
 /// Before `action` brings `st` up: other stacks use what it would change. Its yes is `action` with the change allowed.
 /// `turned` are the containers whose data does not come along, said here too, so that one question says all.
 #[must_use]
@@ -83,20 +99,7 @@ pub fn differs_dialog(
             n => format!("all {}", n + 1),
         },
     );
-    let mut differ = Vec::new();
-    for (i, d) in all.iter().enumerate() {
-        if i > 0 {
-            differ.push(Span::plain("; "));
-        }
-        if all.len() > 1 {
-            differ.push(Span::plain(format!("{}: ", d.name)));
-        }
-        differ.extend(bold(d.why.settings.iter().map(String::as_str)));
-    }
-    let mut facts = vec![fact(
-        verb(all.iter().map(|d| d.why.settings.len()).sum(), "differs", "differ"),
-        differ,
-    )];
+    let mut facts = vec![what_differs(all)];
     facts.push(says(
         "changes",
         format!(

@@ -157,7 +157,7 @@ fn top_row(
                 .child(icon("icons/pin.svg", 13. * z.0, t.accent)),
         );
     }
-    if c.kind == Kind::Use {
+    if c.kind == Kind::SharedContainer {
         return row.child(div().flex_1()).child(shared_pill(t, z));
     }
     if let Some(text) = super::state::mem(r) {
@@ -290,7 +290,12 @@ fn chips(t: &Tokens, z: Z, m: &MapView, c: &Card, mark: Mark) -> gpui::Div {
         let (word, color) = match (c.kind, r) {
             (Kind::Task, Some(r)) => (r.look.word().to_string(), t.tone(r.look.tone())),
             // "Shared" is what several stacks use, once this one has such containers.
-            _ if m.layout.cards.iter().any(|c| c.kind == Kind::Use) => {
+            _ if m
+                .layout
+                .cards
+                .iter()
+                .any(|c| c.kind == Kind::SharedContainer) =>
+            {
                 ("nothing below".to_string(), t.dim)
             }
             _ => ("no shared services".to_string(), t.dim),
@@ -448,7 +453,7 @@ fn shared_card(
         .gap(z.p(3.))
         .px(z.p(13.))
         .py(z.p(10.));
-    let theirs = c.kind == Kind::Use;
+    let theirs = c.kind == Kind::SharedContainer;
     let mut st = super::state::frame(t, r, false);
     if theirs {
         // Dashed whatever its state: it stands outside this stack.

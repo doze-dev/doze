@@ -96,10 +96,10 @@ struct Short(PathBuf);
 
 impl Short {
     fn new(name: &str) -> Short {
-        let nanos = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.subsec_nanos() % 1_000_000);
-        let dir = PathBuf::from(format!("/tmp/dzm-{name}-{}-{nanos}", std::process::id()));
+        static MADE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let n = MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = PathBuf::from(format!("/tmp/dzm-{name}-{}-{n}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         Short(dir)
     }

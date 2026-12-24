@@ -21,6 +21,8 @@ mod client;
 mod console;
 pub mod container;
 pub mod ctl;
+pub mod door;
+pub mod gate;
 pub mod downloads;
 pub mod entry;
 pub mod front;
@@ -248,9 +250,13 @@ pub(crate) struct Inner {
     /// Instances an add, remove or migrate is changing now: one at a time per name.
     pub(crate) busy: Mutex<BTreeMap<String, &'static str>>,
     /// The stack's container blocks, whose sleep and off are checked in the engine afterwards.
-    pub(crate) containers: Vec<Arc<container::ContainerPlanner>>,
-    /// The stacks' parts of its containers, in the shared stack's daemon (`share`); `None` in any other.
-    pub(crate) parts: Option<share::Parts>,
+    pub(crate) containers: container::Containers,
+    /// What is known of the containers that projects share, in the daemon that runs them (`share`); `None` in any other.
+    pub(crate) shares: Option<share::Shares>,
+    /// How that daemon adds and changes them.
+    pub(crate) host: Option<share::Host>,
+    /// Who is inside: connections and the work of requests (`door`).
+    pub(crate) door: door::Door,
     /// Who holds the port each failed start could not have, beside the words it wrote (`held`): views' `held_by`.
     pub(crate) held: Arc<held::Said>,
 }
@@ -291,8 +297,10 @@ impl Daemon {
             modules: RwLock::default(),
             live: None,
             busy: Mutex::default(),
-            containers: Vec::new(),
-            parts: None,
+            containers: container::Containers::default(),
+            shares: None,
+            host: None,
+            door: door::Door::default(),
             held: Arc::default(),
         };
         Daemon {
@@ -321,6 +329,7 @@ impl Daemon {
     #[must_use]
     pub fn with_live(mut self, live: live::Live) -> Daemon {
         if let Some(inner) = Arc::get_mut(&mut self.inner) {
+            inner.door = live.front().door().clone();
             inner.live = Some(live);
         }
         self

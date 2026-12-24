@@ -8,7 +8,7 @@
 //! The pipeline, in Go's order: files ([`files`]), old forms and the root schema ([`kinds`]),
 //! overrides (`overrides`), variables and locals ([`vars`]), defaults and tls (`defaults`),
 //! module and app blocks declared (`instance`, `foreach`), services, tasks and containers declared
-//! (`runnable`), shared containers asked for ([`uses`]), bodies decoded in dependency order (`order`,
+//! (`runnable`), shared containers asked for (`shared`), bodies decoded in dependency order (`order`,
 //! `deps`, [`command`], `module_body`, `shape`), cycles (`cycles`), outputs, warnings (`lint`), and the checks
 //! across the stack ([`validate`]).
 
@@ -47,6 +47,7 @@ pub mod ports;
 pub mod protocol;
 pub mod psl;
 pub mod quotes;
+pub mod recipes;
 mod refs;
 mod render;
 mod runcmd;
@@ -54,12 +55,14 @@ mod runnable;
 pub mod runspec;
 mod secrets;
 mod shape;
+mod shared;
+pub mod shared_image;
+pub mod shared_settings;
 pub mod shares;
 pub mod shown;
 pub mod stack;
 mod stand_in;
 pub mod url;
-pub mod uses;
 pub mod validate;
 pub mod vars;
 pub mod version;
@@ -72,6 +75,8 @@ pub use host::{DomainChecks, Host, OsHost};
 pub use load::{Options, load, load_shape, parse};
 pub use model::{Config, Instance, Kind, Ref, Spec};
 pub use modules::{ModuleInfo, Modules, NoModules};
-pub use shares::{Differs, Joined, NoShares, Shares, Who};
+pub use shared_image::SharedImage;
+pub use shared_settings::{SharedContainer, SharedSettings};
+pub use shares::{Answer, Differs, Joined, NoShares, Shares, Who};
 pub use shown::Shown;
 pub use stack::{Wiring, ca_env, to_stack};

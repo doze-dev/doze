@@ -33,6 +33,11 @@ pub fn data_of(
     Err("containers run on macOS and Linux".into())
 }
 
+/// Nothing to remove: there is no container.
+pub fn remove(_socket: &Path, _name: &str) -> Result<(), String> {
+    Ok(())
+}
+
 /// Nothing to stop: no container runs here.
 pub fn stop_if_up(_socket: &Path, _name: &str) -> Result<(), String> {
     Ok(())

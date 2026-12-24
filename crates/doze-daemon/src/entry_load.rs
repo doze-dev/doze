@@ -13,31 +13,57 @@ pub(crate) fn load(
     env: BTreeMap<String, String>,
 ) -> Result<doze_config::Config, String> {
     with_shares(version, modules, &NotYet, env, |opts| {
-        doze_config::load(path, opts)
+        read(path, opts, false)
     })
 }
 
-/// Refuses each `use`: this daemon does not ask the shared stack for its containers, and a stack started with
-/// stand-ins for their addresses would send its apps nowhere.
+/// What the daemon of the shared containers starts with. They are not in it: its record has them.
+const HOST: &str = "stack = \"shared\"\n";
+
+/// The config at `path`: the file, or what stands for one at the path that is doze's own daemon's. A file there is not
+/// read.
+pub(super) fn read(
+    path: &str,
+    opts: &doze_config::Options<'_>,
+    shape: bool,
+) -> Result<doze_config::Config, doze_config::Error> {
+    let home = opts.host.doze_home();
+    if home.is_some_and(|h| doze_projects::shared::is_config(&h, Path::new(path))) {
+        return doze_config::parse(HOST, path, opts, shape);
+    }
+    let cfg = match shape {
+        true => doze_config::load_shape(path, opts),
+        false => doze_config::load(path, opts),
+    }?;
+    // Only the daemon of the shared containers has a config whose place is its home's: no project makes itself it.
+    if crate::share::is_host(&cfg) {
+        return Err(doze_config::Error::msg(
+            "a project in a folder called \"shared\" cannot have the folder above as its `home`: name another",
+        ));
+    }
+    Ok(cfg)
+}
+
+/// Refuses each shared container: this doze runs none yet, and a stack started with stand-ins for their addresses would
+/// send its apps nowhere.
 struct NotYet;
 
 impl doze_config::Shares for NotYet {
     fn join(
         &self,
         _who: doze_config::Who<'_>,
-        container: &str,
-    ) -> Result<Option<doze_config::Joined>, String> {
-        use crate::shares::{FIX, why};
-        Err(format!("{}: {FIX}", why(container)))
+        _shared: &doze_config::SharedContainer,
+    ) -> doze_config::Answer {
+        use crate::shares::{FIX, NOT_YET};
+        doze_config::Answer::NotAvailable(format!("{NOT_YET}: {FIX}"))
     }
 }
 
 /// Why a block of this kind is not added to a running stack, for the kinds that are not. A container's engine work (a
-/// pull, the container made) is done at `up`, and so is asking the shared stack for one of its containers.
+/// pull, the container made) is done at `up`.
 fn only_at_up(kind: doze_config::Kind) -> Option<&'static str> {
     match kind {
         doze_config::Kind::Container => Some("a container"),
-        doze_config::Kind::Use => Some("a shared container"),
         doze_config::Kind::Module
         | doze_config::Kind::App
         | doze_config::Kind::Service
@@ -210,13 +236,13 @@ mod tests {
         assert!(super::parse_block(off, &path, "0.0.0", &doze_config::NoModules, env).is_ok());
     }
 
-    /// A stack with a `use` checks, and does not start: at the block, in a sentence that says what to do.
+    /// A stack with a shared container checks, and does not start: at the block, in a sentence that says what to do.
     #[test]
-    fn a_use_is_refused_by_the_daemon_alone() {
-        let dir = std::env::temp_dir().join(format!("doze-daemon-use-{}", std::process::id()));
+    fn a_shared_container_is_refused_by_the_daemon_alone() {
+        let dir = std::env::temp_dir().join(format!("doze-daemon-shared-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("doze.hcl").to_string_lossy().into_owned();
-        let block = "use \"db\" {\n  container = \"postgres\"\n}\n";
+        let block = "container \"db\" {\n  image = \"postgres:18\"\n  shared = true\n}\n";
         std::fs::write(&path, block).unwrap();
         let env = std::collections::BTreeMap::from([(
             "DOZE_HOME".to_owned(),
@@ -227,14 +253,14 @@ mod tests {
         assert!(
             e.contains("doze.hcl line 1:")
                 && e.contains(
-                    "use \"db\": this doze cannot give a stack a part of the shared container \"postgres\" yet"
+                    "container \"db\": this doze cannot run one container for several projects yet: take shared = true out"
                 ),
             "{e}"
         );
         super::with_options("0.0.0", none, env.clone(), |o| doze_config::load(&path, o)).unwrap();
         let e = super::parse_block(block, &path, "0.0.0", none, env).unwrap_err();
         assert!(
-            e.contains("use \"db\": a shared container is not added to a running stack yet"),
+            e.contains("container \"db\": a container is not added to a running stack yet"),
             "{e}"
         );
         let _ = std::fs::remove_dir_all(&dir);

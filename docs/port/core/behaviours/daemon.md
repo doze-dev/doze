@@ -59,7 +59,7 @@ Proof (2026-11-19, the debug `doze`, the Rust postgres module from a local signe
 
 ## Names (`names`, D2; Go's `bindplan.go`, `domains.go`, `ingress.go`, `listeners.go`, `dynamic.go`)
 
-With `defaults { names = true }` the daemon takes the stack's name in the shared registry (`<home>/names.json`, owner `doze`; a reserved stack name and one another project holds are refused with Go's words; the name `shared` is refused with names off too, in every folder but `<home>/shared`, compared as folders on disk), plans every fronted instance with `doze-bind` and binds each one: its name claimed, its listeners opened through `Lease::listen` (bound where the system can, a private port the network daemon translates on a Mac), its route names twinned and routed, and the grant its module is told. Planning happens before the engine is built, because the grant (the instance's name on each listener) is what the module plans with: `KAFKA_BROKERS='events.mods.doze:<port>'`, a broker advertising `events.mods.doze`.
+With `defaults { names = true }` the daemon takes the stack's name in the shared registry (`<home>/names.json`, owner `doze`; a reserved stack name and one another project holds are refused with Go's words; the name `shared` is refused with names off too: the addresses of shared containers use it), plans every fronted instance with `doze-bind` and binds each one: its name claimed, its listeners opened through `Lease::listen` (bound where the system can, a private port the network daemon translates on a Mac), its route names twinned and routed, and the grant its module is told. Planning happens before the engine is built, because the grant (the instance's name on each listener) is what the module plans with: `KAFKA_BROKERS='events.mods.doze:<port>'`, a broker advertising `events.mods.doze`.
 
 | | Go | Rust | Test |
 |---|---|---|---|
@@ -108,15 +108,24 @@ Both are filled from the module's own answer (`Catalog::published`). A container
 
 - The `reread` op (`reread.rs`): doze.hcl read again for what needs no restart, today each block's `url` and the outputs that read one. The labels are made again where the instance's listener is, so views, `doze env` and `doze connect` say the new URL; nothing stops, starts or is bound again. Refused when anything else the daemon runs with differs from what it started with: a block's print in `run/blocks.json` (which holds a print of the `url` beside `fp`, as `url`) or a stack-wide setting's in `run/settings.prints` (`stack`, `home`, `data_dir`, `defaults`, `tls`). Not seen, as nothing runs with them: where a block is in the file, and the file's words that tooltips quote; an `output` that changed alone is taken with the next reread or start; a daemon without the op answers "unknown op". `doze up` asks it, and restarts the daemon when it refuses.
 - `Response.reread` and `Frame.reread` (a time, omitted when zero): when doze.hcl was last read again. On an instances frame it is said once, so an open page stops saying the file changed; `loaded` stays the daemon's start.
-- The `share.` ops (`share/answer.rs`), the shared stack's daemon alone: another stack's daemon asks for its part of a
-  container. `Request.share` says who asks: `container`, `stack`, `dir`, `no_names` (told the loopback address when there is
-  one), `forget`. `share.join` puts the part on the record and wakes nothing; `share.ready` also wakes the container and
+- The `share.` ops (`share/answer.rs`), the daemon of the shared containers alone (`../../containers/shared.md`): a
+  project's daemon asks for its part of the container of an image. `Request.share` says who asks, and for which image (however
+  it is spelled): `image`, `stack`, `dir`, `no_names` (told the loopback address when there is one), `forget`.
+  `share.join` puts the part on the record, adds the container when nobody had it, and wakes nothing; `share.ready` also wakes the container and
   answers once the part is made; `share.reset` deletes the part's data and makes it again, or lets it go (`forget`). Each
   answers `Response.share`: `address`, `url` (with the password: this is the one place it is ever sent), `made` (empty while it
-  is not; another word when the stack starts with no data). Refused: with `not_found` for a container that is not shared,
-  `off` for one that is off or disabled, `starting` when it runs and is not ready in its time (asked again later, it
-  answers), `usage` without `share` or in a stack that is not the shared one. A daemon without the ops answers "unknown op",
-  which `doze-control`'s client says as "the shared stack runs an older doze", with what to run.
+  is not; another word when the stack starts with no data). Refused: with `not_found` for an image doze has no recipe for, `off` for
+  one that is off, `starting` when it runs and is not ready in its time (asked again later, it
+  answers), `usage` without `share`, for what is no image, or in any other daemon. A daemon without the ops answers "unknown op",
+  which `doze-control`'s client says as another version of doze, with what to do.
+- In that daemon `sleep`, `wake`, `restart`, `off`, `on` and `reset` take an image too. `reread` and, for now, `reset` are
+  refused.
+- `share.stop` (`share/leave.rs`, `door.rs`): a newer doze (`Request.build`) asks the daemon of the shared containers to
+  end, so its own takes its place. The daemon decides under the one lock that lets connections in: nobody connected and no
+  join, setup, reset or other change under way, and it shuts its door, answers `ok` and ends; the asker waits until the daemon
+  lock is free and starts its own. Or it changes nothing: `in_use` (says how many connections), or `not_newer` (an equal, an
+  older or a development build). While it ends every change is answered with `leaving`: ask the next daemon. A client the
+  system had accepted and the daemon had not is closed without a byte, as with a daemon that is not there.
 - `InstanceView.used_by` (omitted when empty): the stacks with a part in a shared container: `stack`, `dir`, `made`, `why` (the
   last failure). No password and no number.
 - The journal's kinds `share.made`, `share.failed` and `share.removed`: `instance` is the container, `detail` the stack, and for

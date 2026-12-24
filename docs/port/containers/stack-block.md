@@ -40,6 +40,7 @@ app "catalog" {
 | `mount { source, path, read_only }` | nested block | a folder of the project (engine share roots: `/Users`, `/Volumes`, `/tmp`, `/var/folders`) |
 | `ready_timeout` | duration | how long it may take to be ready, from its process's start (unset: the containers engine's default, 120 s); connections are held that long, then closed. A container that is late is not stopped: its state and log say what was missing, and it is ready once a later look passes |
 | `platform`, `user`, `workdir` | string | `linux/amd64` or `linux/arm64`; the user; an absolute folder inside it |
+| `shared` | bool, default false | one container for every project that names the same image, with a part of its own for each ("`shared`" below); then only `image` stands beside it |
 | `init` | bool, default **true** | the engine's small init as its first process, so a stop (every sleep) ends it cleanly; a program run as PID 1 otherwise ignores SIGTERM and is killed after the grace (busybox httpd: "killed (137)" after 10 s) |
 | `trust_doze_ca` | bool, default **true** | the doze root in the container's store and `SSL_CERT_FILE`, `NODE_EXTRA_CA_CERTS`, `REQUESTS_CA_BUNDLE` (engine label `dev.doze.ca=true`, `RunPlan::trusting`) |
 
@@ -128,11 +129,11 @@ app "api" {
 ### What is shown of a secret
 
 A secret is the value of a `sensitive` variable, a local that reads one, the `url` of a block that reads one, and
-`use.<n>.url`. Wherever doze shows a text of a block that holds one, it shows it as doze.hcl writes it:
+the `url` of a shared container. Wherever doze shows a text of a block that holds one, it shows it as doze.hcl writes it:
 
 ```hcl
 app "api" {
-  run   = "bin/api --db ${use.db.url}"          # status shows: bin/api --db ${use.db.url}
+  run   = "bin/api --db ${container.db.url}"    # status shows: bin/api --db ${container.db.url}
   setup = ["redis-cli -a ${var.password} ping"] # a failure names: redis-cli -a ${var.password} ping
 }
 ```
@@ -146,51 +147,57 @@ app "api" {
   written out in doze.hcl, and the address of a `download` in doze.lock, which is the file's key: do not put a secret in
   one.
 
-### `use`: a container of the shared stack
-
-The shared stack is the one in `<doze home>/shared` (`doze … --shared`). There is one for each machine: the doze home is
-`$DOZE_HOME`, else `~/.doze`, whatever `home` a project's own doze.hcl sets. Its containers are there for every project on
-the machine, and a project says which it uses:
+### `shared`: one container for several projects
 
 ```hcl
-use "valkey" {}                        # the shared container of the same name
-
-use "db" { container = "postgres" }    # another name in this stack
+container "db" {
+  image  = "postgres:18"
+  shared = true
+}
 
 app "api" {
   run = "bin/api"
-  env = { DATABASE_URL = use.db.url, CACHE = use.valkey.address }
+  env = { DATABASE_URL = container.db.url }
 }
 ```
+
+Projects that name the same image use one running container, and each has a part of its own in it: a database, a user and
+a password. The second project writes the same lines. Nobody declares the container anywhere else.
 
 **Not started yet.** `doze lint` and `doze status` read the block; `doze up` refuses a stack with one, before it stops
 or starts anything: a running stack that gains one goes on as it was. `doze up --dry-run` and `doze sync` say so too.
 
-- **`container`** names the container in the shared stack; without it, the block's own name does. It is the only
-  argument: image, port, sleep and the rest are the shared stack's to say, and `count`, `for_each` and `enabled` are
-  refused too. The name is unique in the stack, whatever the kind.
-- **References.** `use.db.address` is where the container is reached, and `use.db.url` signs in to this stack's own part
-  of it. There is no `.host`, `.port`, `.user` or `.password`. Reading either makes the block that reads it need the
-  `use`, as `after = [use.db]` does. In a container's block they read as that container reaches them (section 4).
-- **The URL always has a password in it**, so an `output` that reads it is sensitive without saying so.
-- **Who is asked.** The full load asks the shared stack through `doze_config::Shares`, once for each block. The shape
-  pass asks nobody, and neither does `doze lint`: the address is then `127.0.0.1:0` and the URL is not
-  known. An expression that takes the URL apart (`split("/", use.db.url)[3]`) is no mistake then: the argument it is in
-  reads as the expression's own text, and a number, a bool or a list as `0`, `false` or a list of one such text. So lint
+- **Only `image` stands beside it.** Any other argument (`after`, `enabled`, `count` and `for_each` too), a `volume` or a
+  `mount` is refused by name: the container is the same whichever project came first. The way out is to leave `shared` out;
+  the container is then this project's own. `shared = false` is as if it were left out.
+- **The same image** is the same reference, once the registry and `library/` are filled in: `postgres:18` and
+  `docker.io/library/postgres:18` are one, `postgres:18.1` and `postgres:18.3` are two. `SharedImage`
+  (`doze-config/src/shared_image.rs`) is the one reading of it, for doze.hcl and for the daemon.
+- **The tag starts with a version.** None, `latest` or `alpine` is refused: it does not say which version the data is for.
+- **doze has a recipe for the image**, or the block is refused with those there are: `postgres` (16 and later) and
+  `valkey/valkey`. In Postgres before 16 a user who may create users can change everybody's.
+- **References.** `container.db.address`, `.host` and `.port` are where the container is reached, and `container.db.url`
+  signs in to this stack's own part of it. There is no `.data`: it keeps none in this stack. Reading one makes the block
+  that reads it need the container, as `after = [container.db]` does. In a container's block they read as that container
+  reaches them (section 4).
+- **The URL is taken to hold a password**, whatever the engine, so an `output` that reads it is sensitive without saying so.
+- **Who is asked.** The full load asks through `doze_config::Shares`, once for each block. The shape pass asks nobody where
+  the container is, and neither does `doze lint`: the address is then `127.0.0.1:0` and the URL is not
+  known. An expression that takes the URL apart (`split("/", container.db.url)[3]`) is no mistake then: the argument it is
+  in reads as the expression's own text, and a number, a bool or a list as `0`, `false` or a list of one such text. So lint
   does not check what depends on the URL's value: a module's argument that reads it is not checked against the module's
-  schema. Both warn when the shared stack declares no such container on this machine; they read every `*.hcl` in its
-  folder, as `--shared` does, and start nothing.
-- **Refused**: in the shared stack itself (write `container.postgres.address`), and `use.db.url` when the container
-  gives no URL, where it is read.
-- **An edit** to `container` is one `doze up` sees, as an edit to any block is.
+  schema. Which images there is a recipe for is known from the binary, so every pass checks that.
+- **An edit** to `image` or `shared` is one `doze up` sees, as an edit to any block is.
 
-### `per_stack`: one stack's part of a shared container
+### Recipes: how a shared container is set up
 
-Only a container of the shared stack has one. It says how a stack's own part is made, deleted and reached:
+`doze-config/recipes/*.hcl`, compiled in, one `recipe` block for each image. No engine is named in the code, and these are
+the only files with a `per_stack` block: in anybody's doze.hcl it is an unknown one.
 
 ```hcl
-container "valkey" {
-  image = "valkey/valkey:9"
+recipe "valkey/valkey" {
+  # from = 9, before = "…"                       # the oldest version, and why an older one is refused
+  image = asked.image                            # the rest is a container block
   port  = 6379
   ready = log("Ready to accept connections")
   volume "data" { path = "/data" }
@@ -204,12 +211,14 @@ container "valkey" {
 }
 ```
 
+- `asked.image` is the image a project named, and `asked.version` the number its tag starts with: Postgres keeps its data in
+  another folder from 18 on.
 - `setup` and `remove` are shell commands for inside the container. `$STACK`, `$PASSWORD` and `$NUMBER` are given to them
   as environment variables and never written into the text, so a stack's name cannot become a command. An empty one is
   refused: leave it out.
 - `url` is a template like a block's own, with five variables: `$HOST`, `$PORT`, `$STACK` (the stack's name as a DNS
-  label), `$PASSWORD` (made for the stack, safe in a URL) and `$NUMBER` (from 1, no other stack's). It needs a `port`. A name is
-  ended with braces as above: `$${STACK}_app`. A host written out is a warning, as on a block's own `url`.
+  label), `$PASSWORD` (made for the stack, safe in a URL) and `$NUMBER` (from 1, no other stack's). It needs a `port`. A
+  name is ended with braces as above: `$${STACK}_app`.
 - `numbers` is how many numbers there are to give: 15 for Valkey's default 16 databases, since 0 is not given out. It is
   required when `setup`, `remove` or `url` uses `$NUMBER`, and refused when none does. Made smaller, it takes nothing
   from a stack that has a higher number; it only gives none above it.
@@ -217,49 +226,12 @@ container "valkey" {
   `setup` after an edit of its text. Careful with the number: `valkey-cli -n 99 flushdb` goes on after Valkey refused 99,
   and empties database 0, which is why the `remove` above is one script. And silent about the password: a server may log
   the statement that has it.
-- In a container of any other stack it is refused, at the block.
-- **An edit** to it is one `doze up --shared` sees, and the container is not made again for it: the text is no part of
-  what a container is made from.
-- The stack in `<doze home>/shared` must be called `shared`, which its folder's name gives it without a `stack` line.
-  Another name is refused: its containers would not be `<name>.shared.doze`.
+- `per_stack` is no part of what a container is made from: the container is not made again for an edit to it.
+- No stack may be called `shared`: the addresses of shared containers are `<name>.shared.doze`.
 
-`crates/doze-config/testdata/shared/doze.hcl` is a whole shared stack: Postgres with a role and a database for each
-stack, and Valkey with a numbered database for each.
+### One project's part
 
-### One stack's part
-
-The shared stack's daemon alone gives parts (`doze-daemon/src/share/`). Another stack's daemon asks it over its control
-socket (`../core/behaviours/daemon.md`, the `share.` ops); no command does yet, as a stack with a `use` is not started.
-
-- **The record** is `shares.json` in the shared stack's state folder: for each container, who has a part, from which folder,
-  its number, its password, and how far it is. Mode 0600; written whole, flushed and put in place before anything in it is
-  given out. One that is there and cannot be read stops the sharing with a sentence, and is never written over: an empty one
-  would give every stack another password, and Valkey's stacks each other's databases. It is read again at the next ask.
-  Containers run on without it.
-- **Whose a part is.** The name and the folder of the project that asks. The same name from another folder is refused,
-  with both named, unless the recorded folder is gone: then the project was moved, and its part goes with it. A folder that
-  cannot be looked at, or on a disk that is not plugged in (nothing there below `/Volumes`, `/media`, `/run/media` or
-  `/mnt`), counts as there. A stack's name must be a DNS label of at most 63 letters.
-- **When it is made.** Each time the container became ready, before the connection that woke it goes through, and when its
-  stack asks. The start waits at most 10 s, and not at all for a part whose last try failed; those go on beside it. Nothing
-  is tried on a timer. A container that is late to be ready is left alone until it is ready.
-- **What "made" means**: by the `setup` text of now, in the data the container has now. The data is known by the label
-  `dev.doze.data`, a random word on each volume doze makes; so a volume deleted by any means and made again has every
-  stack's part made again, under a new `made` word, by which a project will know to run its migrations again.
-- **How a command runs.** Through the engine's exec, as the container's own user, with `$STACK`, `$PASSWORD` and `$NUMBER` in
-  its environment alone, one at a time for one part, any number of parts at once. It has 60 s. The engine cannot end an
-  exec, so the command runs under a few lines of shell that kill it, and what it started, when the daemon's end of the
-  stream closes: at the limit, or with the daemon. (What it started is killed too only where the image has `setsid`;
-  the Debian and Alpine images have.) The image needs `/bin/sh`.
-- **Stopped at any point**, by a crash or a power cut, the next daemon goes on from the record: `share/state.rs` is the table
-  of what is due, and its tests stop it at each step.
-- **A failure** is kept on the record with the command's last lines, and said to the stack that asks, in `used_by` and in the
-  journal. The password is replaced with `***` in them first, and secrets of doze.hcl are shown as everywhere (above).
-- **Deleting** one stack's data runs `remove`, then `setup`; or, to let the stack go, `remove` alone, and its number is free
-  again. A number is free only once `remove` ended well. Without a `remove` it is refused before anything is stopped or woken.
-- **Not isolation.** Parts separate stacks from each other's mistakes. They share one server; any program of the same user
-  can ask for any stack's password by saying its name and folder; and who may exec in the container sees the environment of
-  a running command.
+Who runs the shared containers, their record, how a part is made and deleted, and what keeps projects apart: `shared.md`.
 
 ## 2. How it maps to the engine
 
@@ -390,8 +362,7 @@ main one, so the addition is a list beside it, not a change to it.
 
 Go's loader had no container block: it refused `container "x" {}` with "a module block starts with `module`". No
 oracle source holds one, so the oracle run is unchanged; the block is difference 15 in `tests/differences.rs`, with
-its own tests (decode, refusals with positions, references, overrides, shape pass). `use` and `per_stack` are
-difference 17: Go's `use` was the old name of `module`, and took two labels. A doze.hcl with a container block
+its own tests (decode, refusals with positions, references, overrides, shape pass). A doze.hcl with a container block
 needs a doze that reads it: older doze refuses it with that message.
 
 ## 7. Left out on purpose

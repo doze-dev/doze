@@ -81,8 +81,7 @@ pub fn made_of<'a>(kinds: impl Iterator<Item = &'a words::Kind>, shared: usize) 
             words::Kind::App => apps += 1,
             words::Kind::Service | words::Kind::Other => services += 1,
             words::Kind::Container => containers += 1,
-            // A `use` is the shared stack's container, and counted there.
-            words::Kind::Task | words::Kind::Use => {}
+            words::Kind::Task => {}
         }
     }
     let part = |n: usize, one: &str, many: &str| {

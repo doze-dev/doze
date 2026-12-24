@@ -2,12 +2,11 @@
 //! marks so whatever its startup files print around them (a banner, a fortune, a warning) is ignored.
 
 use super::Why;
+use crate::answer::{self, Unsaid};
 use std::collections::BTreeMap;
-use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::sync::mpsc;
-use std::time::{Duration, Instant};
+use std::process::Command;
+use std::time::Duration;
 
 /// How long the user database has to say which shell is the person's.
 const LOOKUP_LIMIT: Duration = Duration::from_secs(1);
@@ -121,56 +120,12 @@ pub fn ask(shell: &Path, limit: Duration) -> Result<BTreeMap<String, String>, Wh
     parse(&out, &mark)
 }
 
-/// Runs `cmd` in its own process group, its output read until it ends or `done` says enough came; the group is killed
-/// when it is still there at `limit` (a startup file that waits, or a program it left running).
+/// What `cmd` prints ([`answer::until`]).
 fn timed(cmd: &mut Command, limit: Duration, done: impl Fn(&[u8]) -> bool) -> Result<Vec<u8>, Why> {
-    cmd.stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
-    #[cfg(unix)]
-    std::os::unix::process::CommandExt::process_group(cmd, 0);
-    let mut child = cmd.spawn().map_err(|e| Why::Start(e.to_string()))?;
-    let pid = child.id();
-    let deadline = Instant::now() + limit;
-    let (tx, rx) = mpsc::channel::<Vec<u8>>();
-    if let Some(mut out) = child.stdout.take() {
-        std::thread::spawn(move || {
-            let mut buf = [0u8; 8192];
-            while let Ok(n @ 1..) = out.read(&mut buf) {
-                if tx.send(buf.get(..n).unwrap_or_default().to_vec()).is_err() {
-                    break;
-                }
-            }
-        });
-    }
-    let mut got = Vec::new();
-    let answered = loop {
-        let left = deadline.saturating_duration_since(Instant::now());
-        match rx.recv_timeout(left) {
-            Ok(chunk) => {
-                got.extend(chunk);
-                if done(&got) {
-                    break true;
-                }
-            }
-            Err(mpsc::RecvTimeoutError::Disconnected) => break true,
-            Err(mpsc::RecvTimeoutError::Timeout) => break false,
-        }
-    };
-    // Give it the rest of the time to end by itself, then end its whole group.
-    while answered && Instant::now() < deadline {
-        if !matches!(child.try_wait(), Ok(None)) {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    if matches!(child.try_wait(), Ok(None)) {
-        let _ = crate::process::kill_recorded(pid);
-        let _ = child.wait();
-    }
-    if answered {
-        Ok(got)
-    } else {
-        Err(Why::Slow(limit))
-    }
+    answer::until(cmd, limit, done)
+        .map(|said| said.out)
+        .map_err(|unsaid| match unsaid {
+            Unsaid::Start(e) => Why::Start(e),
+            Unsaid::Slow(limit) => Why::Slow(limit),
+        })
 }

@@ -363,18 +363,12 @@ fn head(
 }
 
 /// One stack that uses it: its dot, name, folder, and the way to it.
-fn user(
-    t: &Tokens,
-    (i, u): (usize, &UserRow),
-    cx: &mut Context<ContainersView>,
-) -> gpui::Div {
+fn user(t: &Tokens, (i, u): (usize, &UserRow), cx: &mut Context<ContainersView>) -> gpui::Div {
     let mark = dot(if u.running { t.good } else { t.dim });
     let open = u.open.clone().map(|key| {
-        copy_link(t, ("ct-user-open", i), "Open stack").on_click(cx.listener(
-            move |_, _, _, cx| {
-                cx.emit(ContainersEvent::Stack(key.clone()));
-            },
-        ))
+        copy_link(t, ("ct-user-open", i), "Open stack").on_click(cx.listener(move |_, _, _, cx| {
+            cx.emit(ContainersEvent::Stack(key.clone()));
+        }))
     });
     div()
         .flex()

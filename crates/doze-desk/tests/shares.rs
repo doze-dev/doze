@@ -71,7 +71,10 @@ fn the_daemon_that_runs_them_is_in_no_list_and_each_stack_says_what_it_says() {
         assert_eq!(v.ram, 0, "its memory is no stack's");
     }
     let shop = w.hub.stack(&w.shop).unwrap();
-    assert_eq!(says(&shop, "reports-db"), "awake · 3 connections, all stacks");
+    assert_eq!(
+        says(&shop, "reports-db"),
+        "awake · 3 connections, all stacks"
+    );
     assert_eq!(says(&shop, "cache"), "asleep · wakes on a connection");
     let pane = doze_desk::overview::pane(&shop, "db", common::epoch()).unwrap();
     assert_eq!(

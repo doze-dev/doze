@@ -6,7 +6,17 @@ use std::process::Command;
 
 #[test]
 fn lint_writes_nothing_and_asks_no_registry() {
-    let root = std::env::temp_dir().join(format!("dz-lint-offline-{}", std::process::id()));
+    writes_nothing("plain", &["lint"]);
+}
+
+/// `doze update` asks it of the new doze beside a running stack.
+#[test]
+fn neither_does_the_question_doze_update_asks() {
+    writes_nothing("to-start", &["lint", "--to-start"]);
+}
+
+fn writes_nothing(tag: &str, args: &[&str]) {
+    let root = std::env::temp_dir().join(format!("dz-lint-offline-{tag}-{}", std::process::id()));
     let (project, home, registry) = (root.join("p"), root.join("h"), root.join("r"));
     for d in [&project, &home, &registry] {
         std::fs::create_dir_all(d).unwrap();
@@ -20,7 +30,7 @@ fn lint_writes_nothing_and_asks_no_registry() {
     std::fs::write(project.join("doze.lock"), lock).unwrap();
     // A registry folder lint would copy files from into the home if it asked: it must stay empty and so must the home.
     let out = Command::new(env!("CARGO_BIN_EXE_doze"))
-        .arg("lint")
+        .args(args)
         .current_dir(&project)
         .env("DOZE_HOME", &home)
         .env(doze_fetch::registry::OVERRIDE_VAR, &registry)

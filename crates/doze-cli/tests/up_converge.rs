@@ -165,10 +165,10 @@ fn up_restarts_the_daemon_only_when_doze_hcl_changed_and_brings_back_what_was_aw
     assert_eq!(down.code, 0, "{}", down.stderr);
 }
 
-/// A `use` merged into a running stack: this doze cannot start such a stack, so nothing of it is stopped. The plan says
-/// so too, and once the block is out, `up` goes on as before.
+/// A shared container merged into a running stack: this doze cannot start such a stack, so nothing of it is stopped. The
+/// plan says so too, and once the block is out, `up` goes on as before.
 #[test]
-fn up_refuses_a_stack_that_gained_a_use_before_it_stops_anything() {
+fn up_refuses_a_stack_that_gained_a_shared_container_before_it_stops_anything() {
     if !Path::new("/bin/sh").exists() || !setup::sockets() {
         return;
     }
@@ -181,7 +181,7 @@ fn up_refuses_a_stack_that_gained_a_use_before_it_stops_anything() {
     assert!(before.is_some());
     s.write(&[
         app("web", &web, "two"),
-        "use \"db\" {\n  container = \"postgres\"\n}\n".to_owned(),
+        "container \"db\" {\n  image = \"postgres:18\"\n  shared = true\n}\n".to_owned(),
     ]);
     for args in [
         &["up"][..],
@@ -192,8 +192,8 @@ fn up_refuses_a_stack_that_gained_a_use_before_it_stops_anything() {
         let r = fixture::run(&s.sb, &s.host, Terminals::default(), false, args);
         assert_ne!(r.code, 0, "{args:?}: {}", r.stdout);
         for words in [
-            "use \"db\": this doze cannot give a stack a part of the shared container \"postgres\" yet",
-            "take the block out, and declare a container of this stack's own",
+            "container \"db\": this doze cannot run one container for several projects yet",
+            "take shared = true out, and give the container its port: it is then this project's own",
         ] {
             assert!(r.stderr.contains(words), "{args:?}: {}", r.stderr);
         }
@@ -202,4 +202,101 @@ fn up_refuses_a_stack_that_gained_a_use_before_it_stops_anything() {
     assert_eq!(s.read("web"), "one", "web runs as it did");
     s.write(&[app("web", &web, "one")]);
     s.up_unchanged();
+}
+
+impl Stack {
+    /// `doze <args>` against the running stack, which must refuse with each of `words` and leave the stack as it was:
+    /// the daemon `before` still there, `web` still up in it.
+    fn refused(&self, args: &[&str], before: Option<u32>, words: &[&str]) {
+        let r = fixture::run(&self.sb, &self.host, Terminals::default(), false, args);
+        assert_eq!(r.code, 5, "{args:?}\n{}\n{}", r.stdout, r.stderr);
+        for w in words {
+            assert!(r.stderr.contains(w), "{args:?}: no {w:?} in {}", r.stderr);
+        }
+        assert!(
+            before.is_some_and(doze_os::process::alive) && self.daemon() == before,
+            "{args:?} stopped the daemon"
+        );
+        assert_eq!(self.state("web"), "active", "{args:?} stopped web");
+    }
+
+    /// What the running daemon says of `name`.
+    fn state(&self, name: &str) -> String {
+        let key = doze_projects::StackKey::for_config(&self.sb.home(), &self.config);
+        let snap = doze_control::Client::socket(key.socket())
+            .dial()
+            .and_then(|c| c.snapshot())
+            .unwrap();
+        let found = snap.instances.into_iter().find(|v| v.name == name);
+        found.map(|v| v.state).unwrap_or_default()
+    }
+}
+
+/// An app block on `port`.
+fn on_port(name: &str, port: u16) -> String {
+    format!("app \"{name}\" {{\n  run  = \"exec sleep 600\"\n  port = {port}\n}}\n")
+}
+
+/// What only the whole load finds, not the shape `up` reads: two blocks on one port. The new daemon would refuse the
+/// file, so the old one is not stopped for it, and nothing is remembered of the `up`.
+#[test]
+fn up_refuses_a_file_the_new_daemon_would_not_load_before_it_stops_anything() {
+    if !Path::new("/bin/sh").exists() || !setup::sockets() {
+        return;
+    }
+    let s = Stack::new();
+    let _reap = Reap(s.sb.home(), s.config.clone());
+    let names_off = "defaults {\n  names = false\n}\n".to_owned();
+    let web = app("web", &s.marker("web"), "one");
+    s.write(&[names_off.clone(), web.clone()]);
+    s.up(&[]);
+    let before = s.daemon();
+    s.write(&[
+        names_off.clone(),
+        web.clone(),
+        on_port("a", 7711),
+        on_port("b", 7711),
+    ]);
+    for args in [
+        &["up", "--all"][..],
+        &["up", "web"],
+        &["up", "--dry-run"],
+        &["up", "--all", "--timeout", "5s"],
+    ] {
+        s.refused(args, before, &["port conflict", "nothing was stopped"]);
+    }
+    assert_eq!(s.read("web"), "one", "web runs as it did");
+    s.write(&[names_off, web]);
+    s.up_unchanged();
+}
+
+/// A stack started with a `--var` that has no default is judged with this command's own: without it the file does not
+/// load and nothing is stopped; with it the daemon restarts, unless the rest of the file is refused.
+#[test]
+fn up_judges_the_file_with_its_own_vars() {
+    if !Path::new("/bin/sh").exists() || !setup::sockets() {
+        return;
+    }
+    let s = Stack::new();
+    let _reap = Reap(s.sb.home(), s.config.clone());
+    let top = "variable \"word\" {}\ndefaults {\n  names = false\n}\n".to_owned();
+    let web = app("web", &s.marker("web"), "${var.word}");
+    s.write(&[top.clone(), web.clone()]);
+    s.up(&["--var", "word=one"]);
+    assert_eq!(s.read("web"), "one");
+    let before = s.daemon();
+    s.write(&[top.clone(), web.clone(), on_port("a", 7712)]);
+    s.refused(&["up", "--all"], before, &["word"]);
+    s.write(&[
+        top.clone(),
+        web.clone(),
+        on_port("a", 7712),
+        on_port("b", 7712),
+    ]);
+    let with = ["up", "--all", "--var", "word=two"];
+    s.refused(&with, before, &["port conflict", "nothing was stopped"]);
+    s.write(&[top, web]);
+    s.up(&["--var", "word=two"]);
+    assert_ne!(s.daemon(), before, "not restarted");
+    assert_eq!(s.read("web"), "two");
 }

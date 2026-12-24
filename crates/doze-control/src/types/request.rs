@@ -93,9 +93,12 @@ pub struct Request {
     /// `admin`: the client knows forms, so `values` is what the form sent even when empty (every field left blank).
     #[serde(skip_serializing_if = "is_false")]
     pub form: bool,
-    /// Rust daemon, additive. The `share.` ops: which part of which container, and who asks.
+    /// Rust daemon, additive. The `share.` ops: which shared container, and who asks; `subscribe`: whose stream it is.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub share: Option<super::share::ShareAsk>,
+    /// Rust daemon, additive. `share.stop`: the doze that asks.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub build: Option<super::frame::Build>,
 }
 
 impl Request {
@@ -154,6 +157,10 @@ impl Request {
             backlog: sub.backlog,
             panel: sub.panel.clone(),
             selector: sub.selector.clone(),
+            share: sub.project.clone().map(|project| super::share::ShareAsk {
+                project,
+                ..Default::default()
+            }),
             ..Request::op(Op::Subscribe)
         }
     }
@@ -235,11 +242,19 @@ impl Request {
         }
     }
 
-    /// One of the `share.` ops, on the part that `ask` names.
+    /// One of the `share.` ops.
     pub fn share(op: Op, ask: super::share::ShareAsk) -> Request {
         Request {
             share: Some(ask),
             ..Request::op(op)
+        }
+    }
+
+    /// `share.stop`, from the doze `build`.
+    pub fn share_stop(build: &super::frame::Build) -> Request {
+        Request {
+            build: Some(build.clone()),
+            ..Request::op(Op::ShareStop)
         }
     }
 

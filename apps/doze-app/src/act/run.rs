@@ -149,8 +149,8 @@ impl Acts {
         })
         .detach();
         // "bringing acme up…" says it is under way, and stays its usual time whenever the action ends (Go: the
-        // service's say, a toast like any other).
-        self.say(action.said(&st.name), false, cx);
+        // service's say, a toast like any other), unless it was refused before it began.
+        let under_way = self.say_id(action.said(&st.name), false, cx);
         let (k, name, dir) = (key.clone(), st.name.clone(), PathBuf::from(&st.dir));
         cx.spawn(async move |this, cx| {
             let job = cx.background_executor().spawn({
@@ -176,6 +176,9 @@ impl Acts {
                         // The page's banner keeps it and Needs you alerts it, from anywhere (as Go); the line is kept
                         // for Recent, with no third toast.
                         a.notices.remember(f.said(), std::time::SystemTime::now());
+                        if f.kept {
+                            a.dismiss(under_way, cx);
+                        }
                         a.failed.insert(k.clone(), f.clone());
                         a.ask_change(&k, &f, cx);
                         cx.notify();

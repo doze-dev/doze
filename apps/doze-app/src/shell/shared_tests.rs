@@ -106,10 +106,7 @@ fn dozes_own_daemon_is_no_stack_and_its_containers_count_once(cx: &mut TestAppCo
             l.pulse.tiles.running.note,
             "shared containers are counted once"
         );
-        assert_eq!(
-            l.pulse.tiles.containers.shared,
-            "5 shared by 3 stacks"
-        );
+        assert_eq!(l.pulse.tiles.containers.shared, "5 shared by 3 stacks");
     });
 }
 
@@ -190,7 +187,13 @@ fn no_stacks_page_sleeps_a_shared_one(cx: &mut TestAppContext) {
     let (src, root, vcx) = opened(cx);
     let market = stack(&src, "market");
     let acts = vcx.update(|_, cx| root.read(cx).acts.clone());
-    for verb in [Verb::Sleep, Verb::Wake, Verb::Restart, Verb::Off, Verb::Reset] {
+    for verb in [
+        Verb::Sleep,
+        Verb::Wake,
+        Verb::Restart,
+        Verb::Off,
+        Verb::Reset,
+    ] {
         vcx.update(|_, cx| acts.update(cx, |a, cx| a.verb(&market, "postgres", verb, cx)));
         vcx.run_until_parked();
         assert_eq!(over(&root, vcx), "", "{verb:?} asks nothing");
@@ -245,7 +248,10 @@ fn a_restart_that_leaves_data_behind_asks_first(cx: &mut TestAppContext) {
     let acts = vcx.update(|_, cx| root.read(cx).acts.clone());
     vcx.update(|_, cx| acts.update(cx, |a, cx| a.stack(&shop, StackAction::Restart, cx)));
     until(vcx, "the question", |vcx| over(&root, vcx) == "dialog");
-    assert_eq!(title(&root, vcx), "db is now shared · its data does not move");
+    assert_eq!(
+        title(&root, vcx),
+        "db is now shared · its data does not move"
+    );
 }
 
 /// blog is stopped, so only its start can say that shop uses `analytics` with other settings: the refusal stays on
@@ -262,10 +268,13 @@ fn a_start_refused_for_settings_asks_whether_to_change_it_for_all(cx: &mut TestA
         "shop uses analytics too · change it for both?"
     );
     let failed = |vcx: &mut VisualTestContext| {
-        vcx.update(|_, cx| acts.read(cx).failed(&blog).map(|f| f.problem.clone()))
+        vcx.update(|_, cx| acts.read(cx).failed.get(&blog).map(|f| f.problem.clone()))
     };
     let said = failed(vcx).unwrap();
-    assert!(said.contains("POSTGRES_PASSWORD and command differ"), "{said}");
+    assert!(
+        said.contains("POSTGRES_PASSWORD and command differ"),
+        "{said}"
+    );
     vcx.simulate_keystrokes("left enter");
     until(vcx, "it started", |vcx| failed(vcx).is_none());
 }

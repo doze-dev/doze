@@ -94,17 +94,11 @@ mod tests {
             (awake, "awake · 12 connections, all stacks"),
             (dozing, "dozing · sleeps in 1:20"),
             (db("reaped"), "asleep · wakes on a connection"),
-            (
-                db("booting"),
-                "waking · 5432 does not listen yet",
-            ),
+            (db("booting"), "waking · 5432 does not listen yet"),
             (one, "waiting · for market to stop its apps"),
             (two, "waiting · for market and shop to stop their apps"),
             (off, "off · turned off in Containers"),
-            (
-                db("shared"),
-                "restarting · doze is bringing it back",
-            ),
+            (db("shared"), "restarting · doze is bringing it back"),
             (db("failed"), "failed · its log says why"),
             (db("crashing"), "crashing · its log says why"),
         ];

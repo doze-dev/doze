@@ -5,6 +5,7 @@
 //! sysctl reads of processes ([`meters`]), and this process's own footprint (`proc_pid_rusage`, [`usage`]). Each
 //! `unsafe` block does one thing and says why it is sound, and each is wrapped in a safe function.
 //!
+//! - [`answer`]: run a program for what it prints, with a limit on how long it may take.
 //! - [`autostart`]: open the desktop app at login (a LaunchAgent, an XDG entry), in a folder the caller names.
 //! - [`channel`]: the control channel to a module process, including handing it a client connection.
 //! - [`tree`]: a process and everything it starts, stopped gently or killed, and gone when doze is gone.
@@ -27,6 +28,7 @@
 //! - [`meters`]: what a process and the ones under it cost (resident memory, CPU).
 //! - [`usage`]: what this process costs (its memory footprint, its CPU time), for the app's status line.
 
+pub mod answer;
 pub mod autostart;
 pub mod browse;
 pub mod channel;

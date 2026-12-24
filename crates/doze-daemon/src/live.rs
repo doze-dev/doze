@@ -14,7 +14,7 @@ use doze_config::{Instance, Kind, Spec};
 use doze_control::{Response, fault};
 use doze_engine::Cause;
 use doze_engine::modules::ModuleInstance;
-use doze_engine::stack::Service;
+use doze_engine::stack::{Planner, Service};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::Arc;
@@ -93,13 +93,8 @@ fn unresolved_ref(err: &str) -> bool {
     .any(|s| err.contains(s))
 }
 
-/// Reads `block` and builds what the engine and the views need (on a blocking thread: the catalog asks modules).
-fn prepare(
-    live: &Live,
-    block: &str,
-    declared: &[String],
-    run_dir: &Path,
-) -> Result<Prepared, String> {
+/// Reads `block`, one instance in doze.hcl's words.
+fn read(live: &Live, block: &str) -> Result<Instance, String> {
     let cat = &live.catalog;
     cat.retry_failed();
     let cfg = entry::parse_block(block, &live.config, &live.version, cat.as_ref(), live.env.clone())
@@ -116,6 +111,19 @@ fn prepare(
             all.len()
         )
     })?;
+    Ok(inst)
+}
+
+/// Builds what the engine and the views need of `inst` (on a blocking thread: the catalog asks modules), planned by
+/// `by`, or by its module when it has none.
+fn prepare(
+    live: &Live,
+    inst: Instance,
+    by: Option<Arc<dyn Planner>>,
+    declared: &[String],
+    run_dir: &Path,
+) -> Result<Prepared, String> {
+    let cat = &live.catalog;
     if declared.contains(&inst.name) {
         return Err(format!("an instance named {:?} already exists", inst.name));
     }
@@ -134,6 +142,9 @@ fn prepare(
     };
     let module = std::cell::RefCell::new(None);
     let planner = |i: &Instance| {
+        if let Some(by) = &by {
+            return by.clone();
+        }
         let (p, mi) = crate::planners::module(cat, i, &doze_fetch::triple(), grant.as_ref());
         *module.borrow_mut() = mi;
         p
@@ -190,56 +201,23 @@ pub(crate) async fn add(d: &Daemon, block: &str) -> Response {
     if block.trim().is_empty() {
         return failed("add needs a block".into(), "");
     }
-    let e = d.engine();
-    let stack = e.stack();
-    // The engine's instances and the config's disabled ones (a name doze.hcl uses is taken either way).
-    let mut declared: Vec<String> = stack.services.iter().map(|s| s.name.clone()).collect();
-    declared.extend(d.labels().into_keys());
-    declared.sort();
-    declared.dedup();
-    let run_dir = stack.run_dir();
     let (owned, text) = (d.clone(), block.to_owned());
-    let prepared = d
+    let inst = d
         .heavy(move || {
             let live = owned.inner.live.as_ref().ok_or_else(String::new)?;
-            prepare(live, &text, &declared, &run_dir)
+            read(live, &text)
         })
         .await;
-    let p = match prepared.and_then(|r| r) {
-        Ok(p) => p,
+    let inst = match inst.and_then(|r| r) {
+        Ok(inst) => inst,
         Err(err) => return failed(err, ""),
     };
-    let name = p.inst.name.clone();
-    let _held = match d.claim(&name, "added") {
-        Ok(c) => c,
-        Err(err) => return failed(err, ""),
-    };
-    if let Err(err) = e.add(p.service) {
-        return failed(err.to_string(), "");
-    }
-    crate::write(&d.inner.labels).insert(name.clone(), p.labels.clone());
-    if let Some(mi) = p.module {
-        crate::write(&d.inner.modules).insert(name.clone(), mi);
-    }
-    if let Err(err) = settle(d, &p.inst, &p.labels, p.supervised).await {
-        undo(d, &name).await;
+    let name = inst.name.clone();
+    if let Err(err) = put(d, live, inst, None).await {
         return failed(err, "");
     }
-    if let Some(f) = &p.fronted {
-        if let Err(err) = live.front.add(f, &stack.run_dir()).await {
-            undo(d, &name).await;
-            return failed(err, "");
-        }
-        if let Some(l) = crate::write(&d.inner.labels).get_mut(&name) {
-            opened_labels(l, &p.inst, p.grant.as_ref(), live);
-        }
-    } else if starts_by_itself(&p.inst, p.supervised)
-        && let Err(err) = e.wake(&name, Cause::Command).await
-    {
-        undo(d, &name).await;
-        return failed(format!("booting {name:?}: {err}"), "");
-    }
     let labels = d.label(&name);
+    let e = d.engine();
     let view = e
         .get(&name)
         .map(|i| crate::view::view(e, &i, labels.as_ref(), &d.around()));
@@ -248,6 +226,116 @@ pub(crate) async fn add(d: &Daemon, block: &str) -> Response {
         instances: view.into_iter().collect(),
         ..Response::default()
     }
+}
+
+/// How an instance that is no block's is added.
+pub(crate) struct RunAs {
+    pub planner: Arc<dyn Planner>,
+    /// Off from its first moment: nothing wakes it.
+    pub off: bool,
+    /// Its port on 127.0.0.1 beside its name, when it has one.
+    pub localhost: Option<u16>,
+}
+
+/// Adds `inst`, which `run_as` plans, to the running stack.
+///
+/// # Errors
+/// Why it was not added; nothing of it is left.
+pub(crate) async fn add_planned(d: &Daemon, inst: Instance, run_as: RunAs) -> Result<(), String> {
+    let Some(live) = d.inner.live.as_ref() else {
+        return Err("this daemon cannot add instances".into());
+    };
+    put(d, live, inst, Some(run_as)).await
+}
+
+/// Runs `inst` in the place of the one of its name, which is stopped; its front stays open, with the port it has. Between
+/// the two `meanwhile` is called.
+///
+/// # Errors
+/// Why it was not: before the old one was stopped, and then nothing changed; or after, and then neither is there.
+pub(crate) async fn replace_planned(
+    d: &Daemon,
+    inst: Instance,
+    run_as: RunAs,
+    meanwhile: impl FnOnce(),
+) -> Result<(), String> {
+    let e = d.engine();
+    let (name, run_dir, off) = (inst.name.clone(), e.stack().run_dir(), run_as.off);
+    let mut declared: Vec<String> = d.labels().into_keys().collect();
+    declared.retain(|n| *n != name);
+    let owned = d.clone();
+    let p = d
+        .heavy(move || {
+            let live = owned.inner.live.as_ref();
+            let live = live.ok_or_else(|| "this daemon cannot add instances".to_owned())?;
+            let mut p = prepare(live, inst, Some(run_as.planner), &declared, &run_dir)?;
+            opened_labels(&mut p.labels, &p.inst, p.grant.as_ref(), live);
+            Ok::<_, String>(p)
+        })
+        .await??;
+    let _held = d.claim(&name, "changed")?;
+    e.remove(&name).await.map_err(|e| e.to_string())?;
+    meanwhile();
+    if let Err(err) = e.add(p.service) {
+        forget(d, &name);
+        return Err(err.to_string());
+    }
+    crate::write(&d.inner.labels).insert(name.clone(), p.labels.clone());
+    if let Err(err) = settle(d, &p.inst, &p.labels, p.supervised, off).await {
+        undo(d, &name).await;
+        return Err(err);
+    }
+    Ok(())
+}
+
+async fn put(d: &Daemon, live: &Live, inst: Instance, run_as: Option<RunAs>) -> Result<(), String> {
+    let e = d.engine();
+    let stack = e.stack();
+    // The engine's instances and the config's disabled ones (a name doze.hcl uses is taken either way).
+    let mut declared: Vec<String> = stack.services.iter().map(|s| s.name.clone()).collect();
+    declared.extend(d.labels().into_keys());
+    declared.sort();
+    declared.dedup();
+    let run_dir = stack.run_dir();
+    let off = run_as.as_ref().is_some_and(|r| r.off);
+    let localhost = run_as.as_ref().and_then(|r| r.localhost);
+    let owned = d.clone();
+    let p = d
+        .heavy(move || {
+            let live = owned.inner.live.as_ref().ok_or_else(String::new)?;
+            let mut p = prepare(live, inst, run_as.map(|r| r.planner), &declared, &run_dir)?;
+            if let Some(f) = p.fronted.as_mut().filter(|_| localhost.is_some()) {
+                f.localhost = localhost;
+            }
+            Ok::<_, String>(p)
+        })
+        .await??;
+    let name = p.inst.name.clone();
+    let _held = d.claim(&name, "added")?;
+    e.add(p.service).map_err(|e| e.to_string())?;
+    crate::write(&d.inner.labels).insert(name.clone(), p.labels.clone());
+    if let Some(mi) = p.module {
+        crate::write(&d.inner.modules).insert(name.clone(), mi);
+    }
+    if let Err(err) = settle(d, &p.inst, &p.labels, p.supervised, off).await {
+        undo(d, &name).await;
+        return Err(err);
+    }
+    if let Some(f) = &p.fronted {
+        if let Err(err) = live.front.add(f, &stack.run_dir()).await {
+            undo(d, &name).await;
+            return Err(err);
+        }
+        if let Some(l) = crate::write(&d.inner.labels).get_mut(&name) {
+            opened_labels(l, &p.inst, p.grant.as_ref(), live);
+        }
+    } else if starts_by_itself(&p.inst, p.supervised)
+        && let Err(err) = e.wake(&name, Cause::Command).await
+    {
+        undo(d, &name).await;
+        return Err(format!("booting {name:?}: {err}"));
+    }
+    Ok(())
 }
 
 /// What runs once added: enabled, not a task, not fronted (that is the caller's), and an app or service, or a module
@@ -267,8 +355,9 @@ async fn settle(
     inst: &Instance,
     labels: &crate::Labels,
     supervised: bool,
+    off: bool,
 ) -> Result<(), String> {
-    if !inst.enabled {
+    if !inst.enabled || off {
         d.engine()
             .set_off(&inst.name, true)
             .await

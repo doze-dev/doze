@@ -171,7 +171,11 @@ pub(crate) fn legend(t: &Tokens, m: &MapView, window_w: f32) -> Option<AnyElemen
         )
         .child("calls, from references in doze.hcl");
     let mut row = legend_row(t).absolute().right(px(18.)).top(px(14.));
-    let shares = m.layout.cards.iter().any(|c| c.kind == doze_map::Kind::Use);
+    let shares = m
+        .layout
+        .cards
+        .iter()
+        .any(|c| c.kind == doze_map::Kind::SharedContainer);
     if shares {
         row = row.child(
             div()

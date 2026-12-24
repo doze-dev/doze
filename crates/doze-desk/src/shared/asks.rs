@@ -262,7 +262,10 @@ pub(super) fn turned_facts(st: &StackView, turned: &[Turned]) -> Vec<Fact> {
         .iter()
         .map(|t| {
             if t.shared {
-                format!("what the shared {} holds, for every stack that uses it", t.what)
+                format!(
+                    "what the shared {} holds, for every stack that uses it",
+                    t.what
+                )
             } else {
                 format!("an empty {} of {me}’s own", t.what)
             }

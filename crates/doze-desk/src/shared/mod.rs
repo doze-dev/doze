@@ -19,7 +19,7 @@ pub use group::{GROUP, engine_name, group, lead};
 pub use page::{Connect, SharedPage, UserRow, Why, page, sleeps};
 
 use crate::view::StackView;
-use doze_control::{InstanceView, UsedBy, words as wire};
+use doze_control::{InstanceView, ShareProject, words as wire};
 use doze_display::{self as words, Instance, SHARED_MARK, Snapshot};
 use doze_projects::StackKey;
 
@@ -94,7 +94,7 @@ pub fn is_key(open: &str) -> bool {
 }
 
 impl Shared {
-    fn new(known: bool, view: &InstanceView, used_by: &[UsedBy], seen: Seen<'_>) -> Shared {
+    fn new(known: bool, view: &InstanceView, used_by: &[ShareProject], seen: Seen<'_>) -> Shared {
         let name = if known { &view.name } else { &view.shared };
         let users = used_by
             .iter()
@@ -102,7 +102,7 @@ impl Shared {
             .map(|u| {
                 let st = seen.stacks.iter().find(|s| s.dir == u.dir);
                 User {
-                    stack: u.stack.clone(),
+                    stack: u.name.clone(),
                     dir: u.dir.clone(),
                     key: st.map(|s| s.key.clone()),
                     running: st.is_some_and(|s| s.running),
@@ -158,10 +158,9 @@ pub fn all(seen: Seen<'_>) -> Vec<Shared> {
         .collect();
     for st in seen.stacks {
         for v in st.instances.iter().filter(|v| !v.shared.is_empty()) {
-            let mine = [UsedBy {
-                stack: st.name.clone(),
+            let mine = [ShareProject {
+                name: st.name.clone(),
                 dir: st.dir.clone(),
-                ..UsedBy::default()
             }];
             let asked = InstanceView {
                 state: SHARED_MARK.to_owned(),

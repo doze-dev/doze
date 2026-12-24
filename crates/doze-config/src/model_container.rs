@@ -1,12 +1,16 @@
 //! A `container` block as the loaded stack has it (beside `model.rs`, which re-exports it).
 
-use crate::model::{PerStack, Probe, Sleep};
+use crate::model::{PerStack, Probe, SharedContainer, Sleep};
 use doze_module_proto::msg::instance::Transport;
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::time::Duration;
 
 /// The image the containers engine runs for a `container` block.
-#[derive(Debug, Clone, PartialEq, Default)]
+///
+/// It is kept as JSON in the record of the shared containers: a field added later reads as its default there.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Container {
     /// A reference or a digest, as written.
     pub image: String,
@@ -37,12 +41,14 @@ pub struct Container {
     /// The block gives `host_port`: with names on, doze also holds 127.0.0.1 at that port for it (else it is reached
     /// by its name only, so no stack's start order decides who has a 127.0.0.1 port; docs/containers/addresses.md).
     pub host_port: bool,
-    /// How each stack that uses it gets a part of its own. Only in the shared stack.
+    /// How each project that shares it gets a part of its own. Only one of doze's recipes has it.
+    #[serde(skip)]
     pub per_stack: Option<PerStack>,
 }
 
 /// `volume "<name>" { path = … }`: a volume of the engine's, kept by `doze down`.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Volume {
     pub name: String,
     /// Where it is in the container.
@@ -51,7 +57,8 @@ pub struct Volume {
 }
 
 /// `mount { source = …, path = … }`: a folder of the project in the container.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Mount {
     /// Absolute: relative to the file the block is in.
     pub source: String,
@@ -72,4 +79,8 @@ pub struct ContainerDecl {
     pub protocol: Transport,
     /// The block's `url` template ([`crate::url`]); empty: none.
     pub url: String,
+    /// Projects share it (`shared = true`): its name and settings, once they are read.
+    pub shared: Option<Box<SharedContainer>>,
+    /// Where a shared one is reached: what the daemon that runs it said, or where doze.hcl puts it.
+    pub address: String,
 }

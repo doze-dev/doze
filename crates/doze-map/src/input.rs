@@ -20,15 +20,15 @@ pub enum Kind {
     Service,
     /// A `container` block: an image run by doze's containers engine, a card in the shared band (not a module's).
     Container,
-    /// A `use` block: a container of the shared stack, a card in the shared band as the stack's own are.
-    Use,
+    /// A `container` with `shared = true`: one that other stacks use too, in a band of its own.
+    SharedContainer,
 }
 
 impl Kind {
     pub(crate) fn shared(self) -> bool {
         matches!(
             self,
-            Kind::Module | Kind::Service | Kind::Container | Kind::Use
+            Kind::Module | Kind::Service | Kind::Container | Kind::SharedContainer
         )
     }
 }

@@ -137,13 +137,12 @@ fn say_not_done(root: &Root, cx: &mut Context<Root>) -> u64 {
 
 /// Does `act`; says how long to wait before the shot.
 fn start(root: &mut Root, act: &str, window: &mut Window, cx: &mut Context<Root>) -> u64 {
-    if let Some(wait) = crate::shot_m3::start(root, act, window, cx) {
-        return wait;
-    }
-    if let Some(wait) = crate::shot_blocks::start(root, act, window, cx) {
-        return wait;
-    }
-    if let Some(wait) = crate::shot_shared::start(root, act, window, cx) {
+    let more = [
+        crate::shot_m3::start,
+        crate::shot_blocks::start,
+        crate::shot_shared::start,
+    ];
+    if let Some(wait) = more.iter().find_map(|start| start(root, act, window, cx)) {
         return wait;
     }
     let acts = root.acts.clone();
@@ -186,6 +185,11 @@ fn start(root: &mut Root, act: &str, window: &mut Window, cx: &mut Context<Root>
             hold_port(3000);
             stack(cx, &acme, StackAction::UpLast);
             return 1200;
+        }
+        // Refused by the question before `down`: the stack shown runs on under the banner.
+        "restart-refused" => {
+            stack(cx, &here, StackAction::Restart);
+            return 1500;
         }
         "busy" => {
             stack(cx, &acme, StackAction::UpLast);

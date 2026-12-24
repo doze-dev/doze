@@ -7,7 +7,8 @@
 //! one field. A stand-in CLI (`DOZE_APP_CLI`) is asked `doze --json version` ([`ask`]): it is a program, not a daemon.
 
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Command;
+use std::time::Duration;
 
 use crate::Build;
 use serde::Deserialize;
@@ -64,17 +65,23 @@ pub fn read(stdout: &str) -> Option<Build> {
     })
 }
 
-/// What `program --json version` says, run with nothing of the app's environment that would change it.
+/// How long a doze may take to say its version: it reads nothing for it, but a program just installed may be checked by
+/// the system the first time it runs.
+const LIMIT: Duration = Duration::from_secs(30);
+
+/// What `program --json version` says, run with nothing of the app's environment that would change it; `None` too when
+/// it does not say within 30 s.
 pub fn ask(program: &Path) -> Option<Build> {
-    let out = Command::new(program)
-        .args(["--json", "version"])
-        .env_remove("DOZE_APP_CHILD")
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
+    ask_within(program, LIMIT)
+}
+
+fn ask_within(program: &Path, limit: Duration) -> Option<Build> {
+    let mut cmd = Command::new(program);
+    cmd.args(["--json", "version"]).env_remove("DOZE_APP_CHILD");
+    let said = doze_os::answer::within(&mut cmd, limit)
         .ok()
-        .filter(|o| o.status.success())?;
-    read(&String::from_utf8_lossy(&out.stdout))
+        .filter(|s| s.ok)?;
+    read(&String::from_utf8_lossy(&said.out))
 }
 
 /// `other` is older than `own`: it could not say what it is (no answer, or an empty version), speaks an older module
@@ -87,6 +94,12 @@ pub fn is_older(other: Option<&Build>, own: &Build) -> bool {
             (own.protocol != 0 && o.protocol < own.protocol) || older(&o.version, &own.version)
         }
     }
+}
+
+/// Whether `own` is to take the place of a running `other`: it is newer, in one order for both, so that of two dozes at
+/// most one ever replaces the other.
+pub fn replaces(own: &Build, other: &Build) -> bool {
+    is_older(Some(other), own) && !is_older(Some(own), other)
 }
 
 /// The verdict on a stack's daemon, from what it said in its hello (`None` or an empty version: a daemon that

@@ -4,13 +4,12 @@
 use super::connection::Connection;
 use super::stream::Stream;
 use crate::{
-    ActionView, ChangeView, DiffersView, Error, InstanceView, LogFrame, LogQuery, Op, Request, ResourceView,
-    Response, ShareAsk, ShareView, Snapshot, Verb,
+    ActionView, Build, ChangeView, DiffersView, Error, InstanceView, LogFrame, LogQuery, Op,
+    Request, ResourceView, Response, Snapshot, Verb,
 };
 
-/// The shared stack's daemon was started by a doze from before it gave parts of its containers.
-const OLD_SHARED: &str =
-    "the shared stack runs an older doze. Run doze down --shared, then doze up";
+/// The daemon of the shared containers and this doze do not know the same requests.
+pub(super) const OTHER_DOZE: &str = "the shared containers are run by another version of doze, which does not know this request. Update doze to the newest version you have on this machine";
 
 impl Connection {
     /// The stack right now, with each running instance's meters (`status`).
@@ -67,23 +66,10 @@ impl Connection {
             .map(|r| (r.changes, r.differs))
     }
 
-    /// Asks the shared stack for a part of one of its containers: `share.join`, `share.ready` or `share.reset`. An
-    /// older daemon that does not know them is said to be that, with what to do.
-    pub fn share(&self, op: Op, ask: ShareAsk) -> Result<ShareView, Error> {
-        match self.call(Request::share(op, ask)) {
-            Ok(r) => r
-                .share
-                .ok_or_else(|| Error::NoResponse(op.as_str().to_owned())),
-            Err(Error::Daemon { message, .. })
-                if message == format!("unknown op: {}", op.as_str()) =>
-            {
-                Err(Error::Daemon {
-                    message: OLD_SHARED.to_owned(),
-                    code: String::new(),
-                })
-            }
-            Err(e) => Err(e),
-        }
+    /// Asks the daemon of the shared containers to end if nobody uses it, because `build` is newer (`share.stop`). `Ok`:
+    /// it ends, and nobody is let in any more. An error with the code `in_use` or `not_newer` changed nothing.
+    pub fn share_stop(&self, build: &Build) -> Result<(), Error> {
+        self.call(Request::share_stop(build)).map(drop)
     }
 
     /// Follows instance-state transitions (`events`): each arrives as an instances frame.

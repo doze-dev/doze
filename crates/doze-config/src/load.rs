@@ -36,7 +36,7 @@ pub struct Options<'a> {
     pub vars: BTreeMap<String, String>,
     /// This doze's version, for `doze = ">= x"` ("dev" never needs newer).
     pub version: String,
-    /// Who answers for the shared containers a `use` names (the full load only).
+    /// Who answers for the containers projects share (`shared = true`).
     pub shares: &'a dyn Shares,
 }
 
@@ -78,6 +78,8 @@ pub(crate) struct Runnable<'a> {
     pub stamp: Option<BTreeMap<String, Value>>,
     pub enabled: bool,
     pub waits: BTreeMap<String, Condition>,
+    /// The name a container is shared under (`shared = true`).
+    pub shared: Option<String>,
 }
 
 /// Every declared name and its kind, and the declared module types (Go's `declared`).
@@ -107,6 +109,8 @@ pub(crate) struct Loader<'a, 'f> {
     pub base: Context<'f>,
     pub decl_ranges: BTreeMap<String, At>,
     pub runnables: Vec<Runnable<'a>>,
+    /// The files are doze's recipes (`crate::recipes`), the only ones with a `per_stack`.
+    pub recipes: bool,
     /// What must not be shown by an output that does not say so.
     pub secrets: crate::secrets::Secrets,
     /// The secrets' texts seen so far, for the messages of this load.
@@ -118,6 +122,30 @@ impl std::fmt::Debug for Loader<'_, '_> {
         f.debug_struct("Loader")
             .field("shape", &self.shape)
             .finish()
+    }
+}
+
+impl<'a, 'f> Loader<'a, 'f> {
+    pub(crate) fn new(
+        files: &'a Files,
+        opts: &'a Options<'a>,
+        shape: bool,
+        funcs: &'f Functions,
+        probes: &'f Functions,
+    ) -> Loader<'a, 'f> {
+        Loader {
+            files,
+            opts,
+            shape,
+            funcs,
+            probes,
+            base: Context::new(BTreeMap::new(), Some(funcs)),
+            decl_ranges: BTreeMap::new(),
+            runnables: Vec::new(),
+            recipes: false,
+            secrets: crate::secrets::Secrets::default(),
+            shown: crate::shown::Shown::default(),
+        }
     }
 }
 
@@ -206,7 +234,6 @@ fn root_schema() -> Schema {
         .block("service", &["name"])
         .block("task", &["name"])
         .block(crate::container::words::BLOCK, &["name"])
-        .block(crate::uses::BLOCK, &["name"])
 }
 
 /// Loads the stack at `path` (a doze.hcl, or a folder of `.hcl` files) and validates it.
@@ -269,7 +296,7 @@ struct Input<'a, 'o> {
     auto: BTreeMap<String, Value>,
 }
 
-fn functions(host: &dyn Host) -> Functions {
+pub(crate) fn functions(host: &dyn Host) -> Functions {
     doze_hcl::funcs::doze_functions_with_env(host.env_lookup())
 }
 
@@ -300,18 +327,7 @@ fn build<'a>(
     };
     cfg.defaults.idle_timeout = DEFAULT_IDLE;
     let (funcs, probes) = (functions(opts.host), crate::runspec::functions());
-    let mut l = Loader {
-        files,
-        opts,
-        shape,
-        funcs: &funcs,
-        probes: &probes,
-        base: Context::new(BTreeMap::new(), Some(&funcs)),
-        decl_ranges: BTreeMap::new(),
-        runnables: Vec::new(),
-        secrets: crate::secrets::Secrets::default(),
-        shown: crate::shown::Shown::default(),
-    };
+    let mut l = Loader::new(files, opts, shape, &funcs, &probes);
     if let Err(e) = l.build(&mut cfg, content, auto) {
         return Err(l.shown.error(e));
     }
@@ -331,7 +347,6 @@ struct Classified<'a> {
     outputs: Vec<Block<'a>>,
     instances: Vec<Block<'a>>,
     runnables: Vec<Block<'a>>,
-    uses: Vec<Block<'a>>,
 }
 
 fn classify<'a>(files: &Files, blocks: Vec<Block<'a>>) -> Result<Classified<'a>> {
@@ -358,7 +373,6 @@ fn classify<'a>(files: &Files, blocks: Vec<Block<'a>>) -> Result<Classified<'a>>
             "locals" => c.locals.push(b),
             "output" => c.outputs.push(b),
             "service" | "task" | crate::container::words::BLOCK => c.runnables.push(b),
-            crate::uses::BLOCK => c.uses.push(b),
             _ => c.instances.push(b),
         }
     }
@@ -394,7 +408,6 @@ impl<'a> Loader<'a, '_> {
         self.note_secret_values();
         self.root_attributes(cfg, &content.attributes)?;
         paths::resolve_home(cfg, self.opts.host).map_err(Error::msg)?;
-        self.shared_stack(cfg, content.attributes.get("stack"))?;
         if let Some(b) = &c.defaults {
             self.in_ctx(None, Probes::No, |ctx| {
                 defaults::decode_defaults(cfg, files, self.opts.host, b, ctx)
@@ -412,13 +425,9 @@ impl<'a> Loader<'a, '_> {
         for b in &c.runnables {
             self.declare_runnable(cfg, b)?;
         }
-        // After every other block, so that a name taken twice is said at the `use`.
-        for b in &c.uses {
-            self.declare_use(cfg, b)?;
-        }
         let known = declared(cfg);
+        self.join_shared(cfg)?;
         self.publish_runnables(cfg);
-        let unanswered = self.publish_uses(cfg)?;
         self.evaluate(cfg, &mut pending, &known)?;
         self.decode_runnables(cfg, &known)?;
         crate::cycles::check(cfg, files, &self.decl_ranges)?;
@@ -434,7 +443,6 @@ impl<'a> Loader<'a, '_> {
             self.opts.host,
             &self.decl_ranges,
         ));
-        cfg.warnings.extend(self.use_warnings(cfg, &unanswered));
         Ok(())
     }
 
@@ -450,31 +458,6 @@ impl<'a> Loader<'a, '_> {
                 self.shown.add_value(v, &format!("{root}.{name}"));
             }
         }
-    }
-
-    /// Decides whether this is the shared stack, once, and refuses one that calls itself anything else (`stack`: the
-    /// attribute that did): every project reaches its containers under that name.
-    fn shared_stack(&self, cfg: &mut Config, stack: Option<&Attr<'a>>) -> Result<()> {
-        use doze_projects::shared;
-        cfg.shared = shared::is(Path::new(&cfg.machine_home), Path::new(&cfg.dir));
-        let name = cfg.stack();
-        if !cfg.shared || name == shared::NAME {
-            return Ok(());
-        }
-        let summary = format!(
-            "the stack in {} is the shared stack, and must be called \"{}\", not \"{name}\"",
-            cfg.shared_dir().display(),
-            shared::NAME
-        );
-        let fix = format!(
-            "every project reaches its containers as <name>.{0}.doze: write stack = \"{0}\"",
-            shared::NAME
-        );
-        // With no line to point at, the name is the folder's: the shared folder reached under another name (a link).
-        Err(match stack {
-            Some(a) => pos_err(self.files, &At::new(a.file, a.range), summary, fix),
-            None => Error::msg(format!("{summary}: {fix}")),
-        })
     }
 
     /// Whether each module can run the version its block names. The shape pass too: its caller may know a module's

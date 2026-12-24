@@ -66,7 +66,6 @@ pub(crate) fn said_of(snap: &words::Snapshot, now: SystemTime) -> HashMap<String
             // A container block: its own word, never a module's engine.
             Kind::Container if v.shared.is_some() => head.push("shared container".to_owned()),
             Kind::Container => head.push("container".to_owned()),
-            Kind::Use => head.push("shared container".to_owned()),
             Kind::App | Kind::Task => {}
             _ => {
                 let e = crate::model::engine_version(v);

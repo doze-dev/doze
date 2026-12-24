@@ -1,9 +1,9 @@
-//! What an expression is taken as when it reads something nobody has answered for: the `url` of a `use` in a load that
-//! asks nobody (the shape pass, `doze lint`). The url itself is an unknown value there, so an expression that takes it
-//! apart (`split("/", use.db.url)[3]`) evaluates to an unknown one and is no mistake. A block's argument cannot be
-//! unknown, though: it is decoded into text. So each unknown string becomes the expression's own text, with the values
-//! that are known filled in: `"${use.db.url}?pool=${var.pool}"` is `${use.db.url}?pool=5`. An edit to it is then an edit
-//! to the block, as `doze up` has to see.
+//! What an expression is taken as when it reads something nobody has answered for: the `url` of a shared container in
+//! a load that asks nobody (the shape pass, `doze lint`). The url itself is an unknown value there, so an expression that
+//! takes it apart (`split("/", container.db.url)[3]`) evaluates to an unknown one and is no mistake. A block's argument
+//! cannot be unknown, though: it is decoded into text. So each unknown string becomes the expression's own text, with the
+//! values that are known filled in: `"${container.db.url}?pool=${var.pool}"` is `${container.db.url}?pool=5`. An edit to
+//! it is then an edit to the block, as `doze up` has to see.
 
 use crate::refs::{Step, Traversal, variables};
 use crate::render::render_value;

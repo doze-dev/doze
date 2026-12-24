@@ -86,9 +86,7 @@ pub struct Assembled {
     /// Client TLS for modules that take their own connections (the `tls` block).
     pub tls: Option<crate::tls::WireTls>,
     /// The stack's containers, made ready at `up` ([`crate::container::prepare_all`]).
-    pub containers: Vec<Arc<crate::container::ContainerPlanner>>,
-    /// The other stacks' parts of them, when this is the shared stack.
-    pub parts: Option<crate::share::Parts>,
+    pub containers: crate::container::Containers,
     bound: BTreeMap<String, doze_bind::Bound>,
 }
 
@@ -158,7 +156,7 @@ pub async fn assemble(
     let (
         cfg,
         labels,
-        (stack, modules, containers, parts),
+        (stack, modules, containers),
         supervised,
         fronted,
         zone,
@@ -181,7 +179,6 @@ pub async fn assemble(
         zone,
         tls,
         containers,
-        parts,
         bound,
     })
 }
@@ -323,7 +320,6 @@ async fn run(config: &Path, build: &doze_control::Build) -> Result<(), String> {
         zone,
         tls,
         containers,
-        parts,
         ..
     } = assembled;
     let settling = running::start_containers(&engine, &containers);
@@ -347,9 +343,10 @@ async fn run(config: &Path, build: &doze_control::Build) -> Result<(), String> {
     let daemon = Daemon::new(engine.clone(), labels, info)
         .with_modules(instances)
         .with_containers(containers.clone())
-        .with_parts(parts)
-        .with_live(live);
+        .with_live(live)
+        .sharing_if(&cfg, crate::entry::this_program());
     daemon.answer_front_of(&front, tls, cfg.stack());
+    crate::share::bring_all(&daemon).await;
     let (meters, owned) = running::watch(&daemon);
     let serving = daemon
         .serve()
@@ -360,7 +357,10 @@ async fn run(config: &Path, build: &doze_control::Build) -> Result<(), String> {
         cfg.stack(),
         run.socket().display()
     ));
-    until_asked(&mut stop).await;
+    tokio::select! {
+        () = until_asked(&mut stop) => {}
+        () = daemon.left() => crate::say::say(format_args!("stopping (a newer doze takes over)")),
+    }
     serving.stop();
     crate::admin::let_work_end(&daemon, WORK_WAIT, &mut say_line).await;
     // Before the front closes, which releases every name: parked, they keep resolving until the stack is back.
@@ -464,7 +464,7 @@ fn name_holder(held: &std::fs::File) -> std::io::Result<()> {
 pub fn no_daemon_yet(config: &Path, version: &str) -> Result<(RunDir, std::fs::File), String> {
     let path = config.to_string_lossy();
     let shape = with_options(version, &doze_config::NoModules, BTreeMap::new(), |o| {
-        doze_config::load_shape(&path, o)
+        load::read(&path, o, true)
     })?;
     load::adopt_legacy(&shape);
     let run = RunDir::of(Path::new(&shape.data_dir));
@@ -516,7 +516,7 @@ pub(crate) use running::leftovers_said;
 
 #[path = "entry_stack.rs"]
 mod stacked;
-use stacked::stack;
+use stacked::{stack, this_program};
 
 #[path = "entry_labels.rs"]
 mod labels;

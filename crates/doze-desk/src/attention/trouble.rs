@@ -112,7 +112,6 @@ fn shared_item(key: &str, v: &Instance, name: &str) -> Item {
     }
 }
 
-
 /// The item's title and detail: not ready, gave up, crashing, a failed start in its streak, or stopped.
 fn said(v: &Instance, err: &str, cause: &str, now: SystemTime) -> (String, String) {
     let name = &v.name;

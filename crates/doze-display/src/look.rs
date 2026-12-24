@@ -196,8 +196,7 @@ pub fn awake_now(v: &Instance) -> bool {
 /// Something is wrong with it: it is crashing, has failed, or is a task whose last run failed. (Go: `Troubled`.)
 #[must_use]
 pub fn troubled(v: &Instance) -> bool {
-    matches!(v.state, State::Crashing | State::Failed | State::Error)
-        || v.last_run_failed()
+    matches!(v.state, State::Crashing | State::Failed | State::Error) || v.last_run_failed()
 }
 
 /// Where its switch stands, the same on every surface: on while it is up or on its way (awake, dozing, waking, and

@@ -76,8 +76,17 @@ impl<'a> Loader<'a, '_> {
             crate::container::words::BLOCK => Kind::Container,
             _ => Kind::Service,
         };
-        let meta = attrs_schema(&["count", "for_each", "enabled", "depends_on"]);
-        let (m, body, ds) = block.body.partial_content(&meta);
+        let mut meta = vec!["count", "for_each", "enabled", "depends_on"];
+        let mut shared = None;
+        if kind == Kind::Container {
+            // First, as such a block has none of the others.
+            shared = self.shared_name(block)?;
+            meta.extend([
+                crate::container::words::SHARED,
+                crate::container::words::SHARED_NAME,
+            ]);
+        }
+        let (m, body, ds) = block.body.partial_content(&attrs_schema(&meta));
         if ds.has_errors() {
             return Err(diag_error(files, ds));
         }
@@ -113,24 +122,33 @@ impl<'a> Loader<'a, '_> {
                 stamp: st.vars.clone(),
                 enabled,
                 waits: BTreeMap::new(),
+                shared: shared.clone(),
             };
-            match kind {
-                Kind::Task => cfg.tasks.push(TaskDecl {
-                    name,
-                    ..TaskDecl::default()
-                }),
-                Kind::Container => cfg.containers.push(self.container_decl(&body, &run, name)?),
-                _ => {
-                    let port = self.service_port(&body, &run, &name)?;
-                    cfg.services.push(ServiceDecl {
-                        url: self.url_attr(&body, &run, &name, port)?,
-                        name,
-                        port,
-                        ..ServiceDecl::default()
-                    });
-                }
-            }
+            self.declare(cfg, &run, name)?;
             self.runnables.push(run);
+        }
+        Ok(())
+    }
+
+    /// What is known by name of a block before any is read: its port and its `url`.
+    fn declare(&mut self, cfg: &mut Config, run: &Runnable<'a>, name: String) -> Result<()> {
+        match run.kind {
+            Kind::Task => cfg.tasks.push(TaskDecl {
+                name,
+                ..TaskDecl::default()
+            }),
+            Kind::Container => cfg
+                .containers
+                .push(self.container_decl(&run.body, run, name)?),
+            _ => {
+                let port = self.service_port(&run.body, run, &name)?;
+                cfg.services.push(ServiceDecl {
+                    url: self.url_attr(&run.body, run, &name, port)?,
+                    name,
+                    port,
+                    ..ServiceDecl::default()
+                });
+            }
         }
         Ok(())
     }
@@ -264,7 +282,7 @@ impl<'a> Loader<'a, '_> {
     }
 
     /// Arguments a service or task does not take that a person reaches for, refused with where they went.
-    fn refuse_args(&self, kind: Kind, what: &str, rest: &Body<'a>) -> Result<()> {
+    pub(crate) fn refuse_args(&self, kind: Kind, what: &str, rest: &Body<'a>) -> Result<()> {
         if kind == Kind::Service {
             let (gone, _, _) = rest.partial_content(&attrs_schema(&["front", "logs"]));
             for arg in ["front", "logs"] {
@@ -314,11 +332,12 @@ impl<'a> Loader<'a, '_> {
         let what = title(r.kind, "", &r.name);
         self.refuse_args(r.kind, &what, &rest)?;
         if r.kind == Kind::Container {
-            let mut inst = self.container(cfg, r, &rest)?;
-            inst.url = cfg
-                .declared_container(&r.name)
-                .map(|c| c.url.clone())
-                .unwrap_or_default();
+            let decl = cfg.declared_container(&r.name).cloned().unwrap_or_default();
+            let mut inst = match decl.shared {
+                Some(shared) => crate::shared::instance(&r.name, shared),
+                None => self.container(cfg, r, &rest)?,
+            };
+            inst.url = decl.url;
             inst.deps = boot_edges(&r.name, &refs, &after, &waits);
             (inst.enabled, inst.after, inst.refs, inst.index) =
                 (r.enabled, after, refs, cfg.instances.len());

@@ -90,7 +90,10 @@ fn read(d: &Dialog) -> Vec<String> {
 fn listed(w: &World, by: (Option<Status>, Sort)) -> Option<Vec<String>> {
     let g = group(&w.all(), &EngineState::default(), by, now())?;
     let line = |r: &crate::overview::Row| {
-        format!("{} | {} | {} · {} | {}", r.name, r.engine, r.look.word, r.because, r.address)
+        format!(
+            "{} | {} | {} · {} | {}",
+            r.name, r.engine, r.look.word, r.because, r.address
+        )
     };
     Some(g.rows.iter().map(line).collect())
 }
@@ -101,7 +104,10 @@ fn a_key_is_never_a_containers_name() {
     assert_eq!(name_of("shared:postgres-18"), Some("postgres-18"));
     assert!(!is_key("postgres-18"), "one made by hand has the bare name");
     let w = World::new();
-    assert_eq!(find(&w.all(), "shared:analytics").unwrap().name, "analytics");
+    assert_eq!(
+        find(&w.all(), "shared:analytics").unwrap().name,
+        "analytics"
+    );
 }
 
 /// Two of one image are two rows, told apart by name; one that is no database reads as they do.
@@ -132,7 +138,11 @@ fn while_dozes_own_daemon_is_away_each_reads_restarting_and_its_users_are_known(
     let mut w = World::new();
     w.owner = None;
     let rows = listed(&w, (None, Sort::default())).unwrap();
-    assert_eq!(rows.len(), 4, "nobody asks for the one no stack uses: {rows:?}");
+    assert_eq!(
+        rows.len(),
+        4,
+        "nobody asks for the one no stack uses: {rows:?}"
+    );
     assert!(rows[0].contains("analytics | postgres:18 | restarting · shop"));
     assert!(rows[1].contains("postgres-18 | postgres:18 | restarting · market, shop"));
     let p = page(&w.postgres(), now(), None);
@@ -146,11 +156,17 @@ fn while_dozes_own_daemon_is_away_each_reads_restarting_and_its_users_are_known(
 fn the_page_says_who_uses_it_why_it_is_awake_and_how_to_connect() {
     let w = World::new();
     let p = page(&w.postgres(), now(), None);
-    assert_eq!((p.name.as_str(), p.image.as_str()), ("postgres-18", "postgres:18"));
+    assert_eq!(
+        (p.name.as_str(), p.image.as_str()),
+        ("postgres-18", "postgres:18")
+    );
     assert_eq!(p.lead, "shared · awake for 3m · 2 stacks use it");
     assert_eq!(p.verbs, [SharedAct::Restart, SharedAct::Sleep]);
     assert_eq!(p.menu, [SharedAct::Off, SharedAct::Reset]);
-    assert_eq!(p.used_sub, "stacks here can read and change each other’s data");
+    assert_eq!(
+        p.used_sub,
+        "stacks here can read and change each other’s data"
+    );
     let used: Vec<_> = p
         .used
         .iter()
@@ -190,7 +206,10 @@ fn one_that_no_stack_uses_can_be_deleted() {
     let p = page(mysql, now(), None);
     assert_eq!(p.lead, "shared · asleep · no stack uses it");
     assert!(p.used.is_empty() && p.used_sub.is_empty());
-    assert_eq!(p.menu, [SharedAct::Off, SharedAct::Reset, SharedAct::Delete]);
+    assert_eq!(
+        p.menu,
+        [SharedAct::Off, SharedAct::Reset, SharedAct::Delete]
+    );
     let d = delete_dialog(mysql);
     assert!(d.needed && d.danger && d.default == 1);
     assert_eq!(
@@ -205,7 +224,10 @@ fn one_that_no_stack_uses_can_be_deleted() {
             "Delete mysql-8 | Cancel",
         ]
     );
-    assert!(!delete_dialog(&w.postgres()).needed, "not from under a stack");
+    assert!(
+        !delete_dialog(&w.postgres()).needed,
+        "not from under a stack"
+    );
 }
 
 #[test]
@@ -332,7 +354,11 @@ fn differs(name: &str, stacks: &[&str], settings: &[&str]) -> Differs {
 fn changing_one_that_others_use_asks_and_names_the_settings() {
     let w = World::new();
     let shop = &w.stacks[1];
-    let one = differs("postgres-18", &["market"], &["POSTGRES_PASSWORD", "command"]);
+    let one = differs(
+        "postgres-18",
+        &["market"],
+        &["POSTGRES_PASSWORD", "command"],
+    );
     let d = differs_dialog(shop, std::slice::from_ref(&one), &[], &StackAction::Restart);
     assert!(d.needed && d.stack && d.default == 1);
     assert_eq!(
@@ -350,12 +376,18 @@ fn changing_one_that_others_use_asks_and_names_the_settings() {
     let two = [one, differs("valkey-9", &["market", "blog"], &["command"])];
     let up = StackAction::Up(vec!["api".into(), "web".into()]);
     let d = differs_dialog(shop, &two, &[], &up);
-    assert_eq!(d.title, "market and blog use postgres-18 and valkey-9 too · change them for all 3?");
+    assert_eq!(
+        d.title,
+        "market and blog use postgres-18 and valkey-9 too · change them for all 3?"
+    );
     // Its yes is the same start, with the change allowed.
     let b = &d.buttons[0];
     let yes = StackAction::parse(&b.verb, &b.targets).unwrap();
     assert_eq!(yes, StackAction::ChangeShared(Box::new(up)));
-    assert_eq!(yes.runs(), [["--json", "-y", "up", "api", "web", "--change-shared"]]);
+    assert_eq!(
+        yes.runs(),
+        [["--json", "-y", "up", "api", "web", "--change-shared"]]
+    );
 }
 
 /// Both at once are one question: nothing is found out only after the yes.
@@ -368,9 +400,17 @@ fn a_change_that_also_leaves_data_behind_says_both() {
         what: "postgres-18".into(),
         shared: true,
     };
-    let said = read(&differs_dialog(&w.stacks[1], &[one], &[turned], &StackAction::Restart));
+    let said = read(&differs_dialog(
+        &w.stacks[1],
+        &[one],
+        &[turned],
+        &StackAction::Restart,
+    ));
     assert!(said.contains(&"differs: *command*".to_owned()), "{said:?}");
-    assert!(said.contains(&"keeps: shop’s old data, listed in Containers".to_owned()), "{said:?}");
+    assert!(
+        said.contains(&"keeps: shop’s old data, listed in Containers".to_owned()),
+        "{said:?}"
+    );
 }
 
 /// The refusal, as the stack's page keeps it; and no value, even from a daemon that sent one.

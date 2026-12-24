@@ -114,6 +114,7 @@ const owner = [
 ];
 const ownerPlays = [
   { hold: true },
+  event(3600, "share.new", "analytics", { detail: "" }),
   event(480, "sleep", "postgres-18", { cause: { kind: "idle" } }),
   event(181, "wake", "postgres-18", { cause: { kind: "dependency", by: "shop" } }), event(180, "ready", "postgres-18", { took: ms(250) }),
   event(210, "wake", "analytics", { cause: { kind: "connection" } }), event(209, "ready", "analytics", { took: ms(230) }),

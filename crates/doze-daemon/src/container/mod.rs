@@ -17,12 +17,8 @@ pub mod engine;
 #[cfg(not(unix))]
 #[path = "engine_off.rs"]
 pub mod engine;
-#[cfg(unix)]
-pub mod exec;
-#[cfg(not(unix))]
-#[path = "exec_off.rs"]
-pub mod exec;
 pub mod for_modules;
+mod list;
 #[cfg(unix)]
 mod ready;
 #[cfg(all(test, unix))]
@@ -52,6 +48,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use tokio::sync::watch;
 
+pub use list::Containers;
 pub use request::{BLOCK_LABEL, SPEC_LABEL, STACK_LABEL, TRUST_LABEL, Want};
 pub use settle::{keep_off_stopped, stop_all_left};
 pub use truth::{Asked, Seen};
@@ -62,9 +59,9 @@ pub use truth_run::{after_verb, align, follow as follow_engine};
 #[cfg(not(unix))]
 pub fn follow_engine(
     _engine: &doze_engine::Engine,
-    _all: &[Arc<ContainerPlanner>],
-) -> Option<tokio::task::JoinHandle<()>> {
-    None
+    _all: &Containers,
+) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async {})
 }
 
 /// Where the containers engine's client does not build: nothing to align.
@@ -168,6 +165,15 @@ impl ContainerPlanner {
         let p = engine::ensure(&self.socket, &self.want)?;
         *held = Some(p.clone());
         Ok(p)
+    }
+
+    /// The container gone from the engine, its volumes left (blocking). It waits for one that is being made ready, which
+    /// would come after it otherwise.
+    pub fn remove_there(&self) -> Result<(), String> {
+        let mut held = crate::lock(&self.ready);
+        engine::remove(&self.socket, &self.want.container)?;
+        *held = None;
+        Ok(())
     }
 
     /// While the containers engine is uninstalled on purpose (`doze containers uninstall`, `dzc uninstall`): why it
@@ -294,7 +300,7 @@ impl crate::Daemon {
     /// The stack's container blocks, whose sleep and off it checks in the engine. Before [`crate::Daemon::serve`] and
     /// before it is cloned.
     #[must_use]
-    pub fn with_containers(mut self, containers: Vec<Arc<ContainerPlanner>>) -> crate::Daemon {
+    pub fn with_containers(mut self, containers: Containers) -> crate::Daemon {
         if let Some(inner) = Arc::get_mut(&mut self.inner) {
             inner.containers = containers;
         }

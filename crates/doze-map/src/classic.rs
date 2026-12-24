@@ -209,7 +209,7 @@ impl Board<'_, '_> {
         let (ours, theirs): (Vec<usize>, Vec<usize>) = shared
             .iter()
             .map(|&(_, s)| s)
-            .partition(|&s| f.inst(s).is_none_or(|i| i.kind != Kind::Use));
+            .partition(|&s| f.inst(s).is_none_or(|i| i.kind != Kind::SharedContainer));
         if !theirs.is_empty() {
             self.split_band(&ours, &theirs, band, per_row);
             return;

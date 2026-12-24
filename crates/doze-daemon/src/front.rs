@@ -6,6 +6,8 @@
 //! PostgreSQL's first packets and terminates TLS) is handed the connection instead, and wakes it and counts it through
 //! the host's callbacks.
 
+use crate::door::{Door, Entered};
+use crate::gate::Gates;
 use crate::names::{BindError, Zone};
 use doze_bind::{Bound, Decl, Plan};
 use doze_engine::{Cause, Engine};
@@ -32,8 +34,9 @@ pub struct Fronted {
     /// doze.hcl fixes a 127.0.0.1 port for it: an app's or a service's `port` (`localhost:3000`, from habit), a
     /// container's `host_port`. With an address of its own it is then also on 127.0.0.1 at that port, when nothing
     /// else has it. A container without `host_port` is reached by its name only: a stack never takes a 127.0.0.1 port
-    /// its doze.hcl did not ask for, so which stack starts first decides nothing (docs/containers/addresses.md).
-    pub localhost: bool,
+    /// its doze.hcl did not ask for, so which stack starts first decides nothing (docs/containers/addresses.md). A
+    /// shared container's is the port that projects were told while there were no names.
+    pub localhost: Option<u16>,
     /// Its own domains (`dev.acme.com`), and the certificate the person brought for them.
     pub domains: Vec<String>,
     pub cert: String,
@@ -80,6 +83,10 @@ impl std::fmt::Debug for Front {
 }
 
 pub(crate) struct Shared {
+    /// Every connection comes in through it.
+    pub(crate) door: Door,
+    /// And then through its instance's, if it has one.
+    pub(crate) gates: Gates,
     pub(crate) engine: Engine,
     pub(crate) targets: OnceLock<Arc<dyn Targets>>,
 }
@@ -131,6 +138,8 @@ impl Front {
     pub fn new(engine: &Engine, zone: Arc<Zone>) -> Front {
         Front {
             shared: Arc::new(Shared {
+                door: Door::default(),
+                gates: Gates::default(),
                 engine: engine.clone(),
                 targets: OnceLock::new(),
             }),
@@ -160,6 +169,16 @@ impl Front {
     /// Where the daemon answers what a connection needs (module listeners, hand-offs). Once.
     pub fn set_targets(&self, t: Arc<dyn Targets>) {
         let _ = self.shared.targets.set(t);
+    }
+
+    /// What every connection comes in through.
+    pub fn door(&self) -> &Door {
+        &self.shared.door
+    }
+
+    /// Whether connections go through, by instance.
+    pub fn gates(&self) -> &Gates {
+        &self.shared.gates
     }
 
     /// The zone the listeners are in.
@@ -201,11 +220,10 @@ impl Front {
             .filter(|a| a.ip() == std::net::IpAddr::from(doze_bind::LOOPBACK))
             .map_or_else(String::new, |a| a.to_string());
         if f.app
-            && f.localhost
-            && self.zone.addressing() == doze_bind::Addressing::Own
-            && let Some(main) = inst.listeners.get(MAIN)
+            && let Some(port) = f.localhost
+            && localhost != SocketAddr::from((doze_bind::LOOPBACK, port)).to_string()
         {
-            let local = SocketAddr::from((doze_bind::LOOPBACK, main.public.port()));
+            let local = SocketAddr::from((doze_bind::LOOPBACK, port));
             match std::net::TcpListener::bind(local).and_then(|l| {
                 l.set_nonblocking(true)?;
                 TcpListener::from_std(l)
@@ -332,12 +350,17 @@ async fn accept(shared: Arc<Shared>, name: String, listener: String, l: TcpListe
     loop {
         match l.accept().await {
             Ok((conn, peer)) => {
+                // Counted before anything else is done, so no connection is ever between the two.
+                let Some(inside) = shared.door.enter() else {
+                    tokio::spawn(hang_up(conn));
+                    continue;
+                };
                 tokio::spawn(connection(
                     shared.clone(),
                     name.clone(),
                     listener.clone(),
-                    conn,
-                    peer,
+                    (conn, peer),
+                    inside,
                 ));
             }
             Err(err) => {
@@ -352,9 +375,12 @@ async fn connection(
     shared: Arc<Shared>,
     name: String,
     listener: String,
-    conn: TcpStream,
-    peer: SocketAddr,
+    (conn, peer): (TcpStream, SocketAddr),
+    _inside: Entered,
 ) {
+    let Some(mut pass) = shared.gates.arrive(&name) else {
+        return hang_up(conn).await;
+    };
     let targets = shared.targets.get().cloned();
     if listener == MAIN
         && let Some(t) = &targets
@@ -399,7 +425,14 @@ async fn connection(
             }
         }
     };
-    splice(&shared.engine, &name, conn, &backend).await;
+    if !pass.good() {
+        return hang_up(conn).await;
+    }
+    tokio::select! {
+        biased;
+        () = pass.ended() => {}
+        () = splice(&shared.engine, &name, conn, &backend) => {}
+    }
 }
 
 /// How long, and for how much, a client is listened to after it is told there is nothing here.

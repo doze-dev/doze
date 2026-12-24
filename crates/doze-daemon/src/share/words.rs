@@ -1,174 +1,147 @@
-//! What is said of a part: the sentences of docs/port/containers/stack-block.md, "One stack's part". None has a password
-//! in it: what a command said is cleaned of it first ([`last_words`]).
+//! What is said of a shared container. No sentence has a value of `env` in it.
 
-use super::inside::Ended;
-use doze_engine::stack::Shown;
-use std::time::Duration;
+use doze_config::Differs;
+use doze_control::{ShareDiffers, ShareProject};
 
-/// How much of what a command said is kept: its last lines, and at most this many letters.
-const LINES: usize = 5;
-const LETTERS: usize = 600;
-
-/// What a command is run for, for the sentence when it fails.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum For {
-    Setup,
-    Remove,
-}
-
-/// A part, and where the shared stack is declared.
-#[derive(Debug, Clone, Copy)]
-pub(super) struct Of<'a> {
-    pub container: &'a str,
-    pub stack: &'a str,
-    pub file: &'a str,
-}
-
-/// Why a command that ended so did not do its work; `said` is cleaned.
-pub(super) fn failed(of: Of<'_>, what: For, ended: &Ended, said: &str, limit: Duration) -> String {
-    let Of {
-        container,
-        stack,
-        file,
-    } = of;
-    let (started, word) = match what {
-        For::Setup => (
-            format!("the shared {container} could not be made ready for {stack}"),
-            "setup",
-        ),
-        For::Remove => (
-            format!("{stack}'s data in the shared {container} was not removed"),
-            "remove",
-        ),
-    };
-    let how = match ended {
-        Ended::Code { code, .. } => format!("its {word} ended with code {code}"),
-        Ended::Late { .. } => format!("its {word} did not end within {}s", limit.as_secs()),
-        Ended::Cut(why) => return format!("{started}: its {word} did not run to its end: {why}"),
-    };
-    let said = if said.is_empty() {
-        String::new()
-    } else {
-        format!(": {said}")
-    };
-    format!("{started}: {how}{said}. Fix per_stack in {file}, then doze up --shared")
-}
-
-/// There is nothing of `stack`'s to reset.
-pub(super) fn nothing(container: &str, stack: &str) -> String {
-    format!("{stack} has nothing in the shared {container}")
-}
-
-/// The block does not say how to delete one stack's data.
-pub(super) fn no_remove(container: &str, file: &str) -> String {
-    format!(
-        "the shared {container} does not say how to remove one stack's data. Add remove = \"…\" to its per_stack in {file}"
-    )
-}
-
-/// `container` is not to run, by its block.
-pub(super) fn disabled(container: &str) -> String {
-    format!(
-        "the shared {container} is disabled (enabled = false); enable it in the shared stack's doze.hcl"
-    )
-}
-
-/// `container` was taken out of the run.
-pub(super) fn off(container: &str) -> String {
-    format!("the shared {container} is off; doze on {container} --shared puts it back")
-}
-
-/// The end of what a command said, on one line, without `password` and without what `shown` hides.
-pub(super) fn last_words(said: &str, password: &str, shown: &Shown) -> String {
-    // The password goes first: what cuts and joins the text afterwards must not leave half of it.
-    let hidden = shown.text(said.replace(password, "***"));
-    let plain = plain(&hidden);
-    let lines: Vec<&str> = plain
-        .lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty())
-        .collect();
-    let last = lines
-        .get(lines.len().saturating_sub(LINES)..)
-        .unwrap_or_default();
-    let text = last.join("; ");
-    let over = text.chars().count().saturating_sub(LETTERS);
-    let text = if over > 0 {
-        format!("…{}", text.chars().skip(over).collect::<String>())
-    } else {
-        text
-    };
-    // The sentence it stands in has its own.
-    text.trim_end_matches('.').to_owned()
-}
-
-/// `text` without what moves a terminal's cursor or colours it, and without other control characters.
-fn plain(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut chars = text.chars().peekable();
-    while let Some(c) = chars.next() {
-        match c {
-            '\u{1b}' => {
-                if chars.next_if_eq(&'[').is_some() {
-                    while chars.next().is_some_and(|c| !('@'..='~').contains(&c)) {}
-                }
-            }
-            '\n' | '\r' => out.push('\n'),
-            c if c.is_control() => out.push(' '),
-            c => out.push(c),
-        }
+/// `a`, `a and b`, `a, b and c`.
+pub(super) fn list(all: &[String]) -> String {
+    match all {
+        [] => String::new(),
+        [one] => one.clone(),
+        [first @ .., last] => format!("{} and {last}", first.join(", ")),
     }
-    out
+}
+
+/// The projects by name, with the folder of each whose name another has too.
+fn named(all: &[ShareProject], me: Option<&ShareProject>) -> Vec<String> {
+    let same = |p: &&ShareProject, name: &str| p.name == name;
+    all.iter()
+        .map(|p| {
+            let twice = all.iter().filter(|o| same(o, &p.name)).count() > 1;
+            if twice || me.is_some_and(|m| m.name == p.name) {
+                format!("{} ({})", p.name, p.dir)
+            } else {
+                p.name.clone()
+            }
+        })
+        .collect()
+}
+
+/// [`named`], as words.
+pub(super) fn projects(all: &[ShareProject]) -> String {
+    list(&named(all, None))
+}
+
+fn uses(all: &[ShareProject]) -> &'static str {
+    if all.len() == 1 { "uses" } else { "use" }
+}
+
+/// Why it is not given: others use it with other settings. In doze-config's words, as the CLI and the app say it.
+pub(super) fn differs(name: &str, d: &ShareDiffers, me: &ShareProject) -> String {
+    let said = Differs {
+        projects: named(&d.projects, Some(me)),
+        settings: d.settings.clone(),
+    };
+    format!("{}; {}", said.sentence(name), said.fix())
+}
+
+pub(super) fn not_a_user(project: &str, name: &str) -> String {
+    format!("{project} does not use the shared container {name}")
+}
+
+pub(super) fn unknown(name: &str) -> String {
+    format!("there is no shared container {name}")
+}
+
+pub(super) fn not_here(name: &str, why: &str) -> String {
+    format!("the shared container {name} is not available: {why}")
+}
+
+/// It did not start, or not in time.
+pub(super) fn not_ready(name: &str, why: &str) -> String {
+    format!("the shared container {name}: {why}")
+}
+
+pub(super) fn off(name: &str) -> String {
+    format!("the shared container {name} is off; `doze containers on {name}` turns it on")
+}
+
+/// Why it cannot be deleted.
+pub(super) fn in_use(name: &str, by: &[ShareProject]) -> String {
+    format!(
+        "{} {} the shared container {name}. Take it out of doze.hcl there first, and start that project again",
+        projects(by),
+        uses(by),
+    )
+}
+
+/// The engine did not delete it.
+pub(super) fn not_gone(name: &str, why: &str) -> String {
+    format!("the shared container {name} was stopped and not deleted: {why}")
+}
+
+/// It was deleted, and `volumes` were not.
+pub(super) fn removed(name: &str, volumes: &[String]) -> String {
+    match volumes {
+        [] => format!("the shared container {name} is gone, with all that was in it: it had no volume with a name"),
+        _ => format!(
+            "the shared container {name} is gone; its data stays in {}, and is used again by the next one of this name",
+            list(volumes)
+        ),
+    }
+}
+
+/// Why nobody is let in to it yet.
+pub(super) fn waits(name: &str, on: &[ShareProject]) -> String {
+    format!(
+        "the data in the shared container {name} is new, and nothing connects to it before {} stopped what uses it",
+        projects(on)
+    )
+}
+
+/// Why nobody is let in: it cannot be told whether its data is new.
+pub(super) fn no_data(name: &str, why: &str) -> String {
+    format!("it cannot be told which data the shared container {name} has: {why}")
+}
+
+/// Its port is another program's; `holder` is who, when that is known.
+pub(super) fn port_taken(port: u16, holder: Option<&str>) -> String {
+    let holder = holder.unwrap_or("another program");
+    format!(
+        "its port {port} on 127.0.0.1 is held by {holder}. Its projects' apps look for it there, so doze gives it no other: \
+         it comes back once the port is free"
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    const OF: Of<'_> = Of {
-        container: "db",
-        stack: "shop",
-        file: "/h/shared/doze.hcl",
-    };
-
-    #[test]
-    fn the_last_words_are_short_plain_and_without_the_password() {
-        let said = "one\ntwo\n\u{1b}[31mthree\u{1b}[0m pa55word\nfour\r\n\nfive\x07!\nsix pa55wordpa55word.\n";
-        let words = last_words(said, "pa55word", &Shown::default());
-        assert_eq!(words, "two; three ***; four; five !; six ******");
-        let long = format!("{}pa55word", "x".repeat(5000));
-        let words = last_words(&long, "pa55word", &Shown::default());
-        assert!(words.ends_with("xxx***") && words.chars().count() == LETTERS + 1);
-        assert_eq!(last_words("", "p", &Shown::default()), "");
+    fn p(name: &str, dir: &str) -> ShareProject {
+        ShareProject {
+            name: name.into(),
+            dir: dir.into(),
+        }
     }
 
     #[test]
-    fn a_failure_says_what_how_and_where_to_fix_it() {
-        let limit = Duration::from_secs(60);
-        let code = Ended::Code {
-            code: 3,
-            said: String::new(),
+    fn a_difference_names_who_and_what_and_both_ways_out() {
+        let d = ShareDiffers {
+            projects: vec![p("market", "/m")],
+            settings: vec!["POSTGRES_PASSWORD".into()],
         };
         assert_eq!(
-            failed(OF, For::Setup, &code, "no such role", limit),
-            "the shared db could not be made ready for shop: its setup ended with code 3: no such role. Fix per_stack in /h/shared/doze.hcl, then doze up --shared"
+            differs("postgres-18", &d, &p("shop", "/s")),
+            "market uses the shared container \"postgres-18\" with other settings: POSTGRES_PASSWORD differs; write the settings as market has them, or give this one a name of its own, as in shared_name = \"analytics\""
         );
-        let late = Ended::Late {
-            said: String::new(),
+        // Two of one name are told apart, and so is one that is called as the one that asks.
+        let d = ShareDiffers {
+            projects: vec![p("api", "/a"), p("shop", "/x")],
+            settings: vec!["image".into(), "port".into(), "volume".into()],
         };
-        assert_eq!(
-            failed(OF, For::Remove, &late, "", limit),
-            "shop's data in the shared db was not removed: its remove did not end within 60s. Fix per_stack in /h/shared/doze.hcl, then doze up --shared"
-        );
-        assert_eq!(
-            failed(
-                OF,
-                For::Setup,
-                &Ended::Cut("it was cut off".into()),
-                "",
-                limit
-            ),
-            "the shared db could not be made ready for shop: its setup did not run to its end: it was cut off"
-        );
+        let said = differs("db", &d, &p("shop", "/s"));
+        assert!(said.starts_with("api and shop (/x) use the shared"), "{said}");
+        let two = [p("shop", "/a"), p("shop", "/b")];
+        assert_eq!(projects(&two), "shop (/a) and shop (/b)");
     }
 }
