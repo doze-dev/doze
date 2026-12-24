@@ -147,7 +147,7 @@ impl Place {
         let project = stack.state_file.parent().and_then(Path::parent);
         Place {
             home: stack.home.clone(),
-            project: project.map(Path::to_path_buf).unwrap_or_default(),
+            project: whole(project.unwrap_or(Path::new(""))),
             clusters: stack.data_dir.join("clusters"),
         }
     }
@@ -156,7 +156,7 @@ impl Place {
     pub(crate) fn declared(cfg: &doze_config::Config) -> Place {
         Place {
             home: PathBuf::from(&cfg.home),
-            project: PathBuf::from(&cfg.dir),
+            project: whole(Path::new(&cfg.dir)),
             clusters: Path::new(&cfg.data_dir).join("clusters"),
         }
     }
@@ -359,6 +359,15 @@ fn why(owing: &Owing, block: &str) -> String {
         None if owing.mark == Some(false) => format!("{half}: {copy}: {finish}"),
         _ => format!("{half}: {finish}"),
     }
+}
+
+/// A project's folder as another project can know it: doze.hcl may be named from inside it.
+fn whole(dir: &Path) -> PathBuf {
+    let dir = match dir.as_os_str().is_empty() {
+        true => Path::new("."),
+        false => dir,
+    };
+    std::path::absolute(dir).unwrap_or_else(|_| dir.to_path_buf())
 }
 
 /// `path` with its links resolved, as far as it is there.

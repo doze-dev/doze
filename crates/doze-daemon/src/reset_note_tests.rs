@@ -64,6 +64,14 @@ fn a_record_reads_back_and_one_with_a_part_missing_owes_nothing_that_is_known() 
     let _ = std::fs::remove_dir_all(&d);
 }
 
+/// Another project reads the record from a folder of its own.
+#[test]
+fn a_record_names_the_whole_path_of_its_project() {
+    let cfg = doze_config::Config::default();
+    let place = Place::declared(&cfg);
+    assert_eq!(place.project, std::env::current_dir().unwrap());
+}
+
 /// Whose it is decides who may delete by it, and it is in the way of all who have the container.
 #[test]
 fn a_record_is_the_projects_that_asked_until_that_one_is_gone() {
