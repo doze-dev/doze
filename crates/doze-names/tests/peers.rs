@@ -134,10 +134,21 @@ async fn separate_programs_share_the_zone_and_survive_one_dying() {
         .to_string();
     let aws = Peer::start(&home, "doze-aws", "aws.harbour", &dns, &front);
     let _kafka = Peer::start(&home, "doze-kafka", "kafka.harbour", &dns, &front);
+    // A program serves before it holds the door (the port is taken in the background): the first question waits for it.
+    let reg = Registry::open(&home, "observer");
+    for _ in 0..100 {
+        if reg.ingress_holder().is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(
+        reg.ingress_holder().is_some(),
+        "neither program took the front door"
+    );
     // Whichever holds the front door, each name reaches its own program.
     assert_eq!(get(&front, "aws.harbour.doze").await, "doze-aws");
     assert_eq!(get(&front, "kafka.harbour.doze").await, "doze-kafka");
-    let reg = Registry::open(&home, "observer");
     let holder = reg.ingress_holder().unwrap().owner;
     // The holder dies without a word (kill -9); the other takes the door over and its name still works.
     let survivor = if holder == "doze-aws" {
