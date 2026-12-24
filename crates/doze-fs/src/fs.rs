@@ -12,7 +12,7 @@ mod real;
 use std::io;
 use std::path::Path;
 
-pub use durable::{create_dirs_durably, read_file, write_durably};
+pub use durable::{create_dirs_durably, read_file, write_durably, write_durably_private};
 pub use real::{RealFs, full_flush};
 
 /// An entry in a directory listing.
