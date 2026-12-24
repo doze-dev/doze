@@ -8,7 +8,7 @@
 )]
 
 use super::ContainerPlanner;
-use crate::{Daemon, StackInfo, admin};
+use crate::{Daemon, StackInfo, admin, resets_owed as owed};
 use doze_containers_client::fake::FakeEngine;
 use doze_control::Response;
 use doze_engine::applied::TaskRecord;
@@ -570,11 +570,14 @@ async fn a_reset_cut_short_at_any_step_is_finished_by_the_next_daemon() {
         );
         let mut said = Vec::new();
         for _ in 0..2 {
-            admin::finish_resets(&e, std::slice::from_ref(&p), &mut |l| said.push(l)).await;
+            owed::finish(&e, std::slice::from_ref(&p), owed::START, &mut |l| {
+                said.push(l)
+            })
+            .await;
         }
-        assert_eq!(said.len(), 1, "{step}: {said:?}");
+        assert_eq!(said.len(), 2, "{step}: {said:?}");
         assert!(
-            said[0].starts_with("finished the reset of \"db\""),
+            said[1].starts_with("finished the reset of \"db\""),
             "{said:?}"
         );
         let mut gone = removed(&fake);
@@ -601,7 +604,10 @@ async fn a_reset_finished_later_deletes_only_what_its_note_names() {
         let had = [data(&[OURS]), volume(DRAWN, json!({}), &[OURS])];
         let fake = willing(&s.0, true, &had, &[]);
         let mut said = Vec::new();
-        admin::finish_resets(&e, std::slice::from_ref(&p), &mut |l| said.push(l)).await;
+        owed::finish(&e, std::slice::from_ref(&p), owed::START, &mut |l| {
+            said.push(l)
+        })
+        .await;
         let last = said.last().unwrap();
         assert!(
             last.contains("could not be finished")
@@ -628,12 +634,103 @@ async fn a_reset_that_cannot_be_finished_is_said_and_kept_for_later() {
     .unwrap();
     for _ in 0..2 {
         let mut said = Vec::new();
-        admin::finish_resets(&e, std::slice::from_ref(&p), &mut |l| said.push(l)).await;
-        assert_eq!(said.len(), 1);
-        assert!(said[0].contains("could not be finished"), "{said:?}");
+        owed::finish(&e, std::slice::from_ref(&p), owed::START, &mut |l| {
+            said.push(l)
+        })
+        .await;
+        assert_eq!(said.len(), 2);
+        assert!(said[1].contains("could not be finished"), "{said:?}");
         assert!(e.get("db").unwrap().off);
         let kept = std::fs::read_to_string(note(&e)).unwrap();
         assert!(kept.contains(DRAWN), "{kept}");
+    }
+}
+
+/// An engine that takes the connection and says nothing: the daemon says what it waits for, again and again, and lets
+/// the rest of the stack start after its bound, with db off and its name held. When the engine goes, the reset is said
+/// not to be finished, and can be asked for again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_engine_that_says_nothing_does_not_hold_the_stack() {
+    let s = Scratch::new("silent");
+    let (d, e, p) = daemon(&s.0, DB);
+    std::fs::create_dir_all(note(&e).parent().unwrap()).unwrap();
+    std::fs::write(note(&e), r#"{"volumes":["shop-db-data"]}"#).unwrap();
+    std::fs::create_dir_all(s.0.join("run")).unwrap();
+    let silent = std::os::unix::net::UnixListener::bind(s.0.join("run/engine.sock")).unwrap();
+    let mut said = Vec::new();
+    let all = std::slice::from_ref(&p);
+    let from = std::time::Instant::now();
+    let left = owed::finish(&e, all, QUICK, &mut |l| said.push(l)).await;
+    assert!(from.elapsed().as_secs() < 10, "{:?}", from.elapsed());
+    assert_eq!(left.len(), 1);
+    assert!(said[0].starts_with("finishing the reset of \"db\""));
+    assert!(said[1].starts_with("still finishing the reset"), "{said:?}");
+    assert!(
+        said.last()
+            .unwrap()
+            .contains("the rest of the stack starts"),
+        "{said:?}"
+    );
+    assert!(e.get("db").unwrap().off && note(&e).is_file());
+    owed::hold(&d, left);
+    let on = crate::unary::off(&d, "db", false).await.unwrap_err();
+    assert!(on.to_string().contains("is being reset right now"), "{on}");
+    drop(silent);
+    free(&d).await;
+    assert!(e.get("db").unwrap().off && note(&e).is_file());
+}
+
+/// One that only takes longer than the stack waits is finished all the same, and db goes back into the run.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_reset_that_outlasts_the_bound_is_finished_behind_the_stack() {
+    let s = Scratch::new("slow");
+    let (d, e, p) = daemon(&s.0, DB);
+    std::fs::create_dir_all(note(&e).parent().unwrap()).unwrap();
+    std::fs::write(note(&e), r#"{"volumes":["shop-db-data"]}"#).unwrap();
+    // Finishing looks once before it deletes: there is no question to answer.
+    let fake = start(
+        &s.0,
+        &[
+            always("container.inspect", &made(OURS, "shop-db", &ours())),
+            on("volume.list", &volumes(&[data(&[OURS])])),
+            always("volume.list", &volumes(&[])),
+            always("container.stop", &done()),
+            always("container.remove", &done()),
+            always("volume.remove", &done()),
+        ],
+    );
+    // The planner is busy (its container being made) until the test lets go.
+    let (let_go, busy) = std::sync::mpsc::channel::<()>();
+    let (taken, held) = std::sync::mpsc::channel();
+    let (other, all) = (p.clone(), [p]);
+    let holder = std::thread::spawn(move || {
+        let _ready = crate::lock(&other.ready);
+        taken.send(()).unwrap();
+        let _ = busy.recv();
+    });
+    held.recv().unwrap();
+    let left = owed::finish(&e, &all, QUICK, &mut |_| {}).await;
+    assert_eq!(left.len(), 1);
+    owed::hold(&d, left);
+    assert!(e.get("db").unwrap().off && removed(&fake).is_empty());
+    let_go.send(()).unwrap();
+    holder.join().unwrap();
+    free(&d).await;
+    assert_eq!(removed(&fake), ["shop-db-data"]);
+    assert!(!e.get("db").unwrap().off && !note(&e).exists());
+}
+
+const QUICK: owed::Pace = owed::Pace {
+    say_every: std::time::Duration::from_millis(100),
+    within: std::time::Duration::from_millis(350),
+};
+
+/// Waits until nothing holds db's name.
+async fn free(d: &Daemon) {
+    let from = std::time::Instant::now();
+    while d.claim("db", "looked at").is_err() {
+        assert!(from.elapsed().as_secs() < 20, "its name was never let go");
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
     }
 }
 

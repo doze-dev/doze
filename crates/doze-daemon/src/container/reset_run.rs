@@ -8,12 +8,18 @@
 //! For the same reason the names a person agreed to lose are kept until a reset is done: an unnamed volume is one of the
 //! block's only while its container is there, and doze makes that again by itself when the block changes.
 
-use super::engine::{all_volumes, connect, inspect, said};
+use super::engine::{all_volumes, connect_within, inspect, said};
 use super::reset::{Found, NotReset, Owed, Refusal, sort};
 use super::{ContainerPlanner, STOP_GRACE_SECS, Want};
 use doze_containers_client::Client;
 use doze_containers_proto::ErrorCode;
 use doze_containers_proto::control::Op;
+use std::time::Duration;
+
+/// How long the engine may say nothing to one request of a reset. It answers each when it is done, so this is more than
+/// a container's stop, or the removal of a large volume in a VM that had to wake, takes; one that never answers must not
+/// hold the name, and every later reset of it, for good.
+const SAYS_WITHIN: Duration = Duration::from_secs(60);
 
 impl ContainerPlanner {
     /// What a reset would delete and leave now; it changes nothing and wakes nothing. `owed`: what a reset cut short
@@ -37,7 +43,7 @@ impl ContainerPlanner {
         let mut owed = owed.clone();
         owed.volumes
             .extend(crate::lock(&self.agreed).iter().cloned());
-        let mut c = connect(&self.socket)?;
+        let mut c = connect_within(&self.socket, SAYS_WITHIN)?;
         let container = inspect(&mut c, &self.want.container)?;
         let all = all_volumes(&mut c)?;
         match sort(&self.want, container.as_ref(), &all, &owed) {

@@ -218,7 +218,7 @@ async fn stop_its_tasks(e: &doze_engine::Engine, name: &str) {
 }
 
 /// What to say of a reset that did not remove everything: what is left, that nothing starts on it, and the way on.
-fn not_reset(name: &str, why: &str, left_off: bool) -> String {
+pub(crate) fn not_reset(name: &str, why: &str, left_off: bool) -> String {
     let on = if left_off {
         format!(", then `doze on {name}`")
     } else {
@@ -232,7 +232,7 @@ fn not_reset(name: &str, why: &str, left_off: bool) -> String {
 /// The note a reset leaves beside an instance's data folder (`<data folder>.resetting`) from before it removes
 /// anything until everything is removed: an empty file, or for a container what it owes ([`Owed`]). A daemon stopped
 /// in the middle of a reset leaves it, and the next daemon finishes the reset before anything can start
-/// ([`finish_resets`]): the user asked for an empty instance, and data half removed is not data to start on.
+/// (`crate::resets_owed`): the user asked for an empty instance, and data half removed is not data to start on.
 pub(crate) fn resetting_note(data: &std::path::Path) -> std::path::PathBuf {
     let mut note = data.as_os_str().to_owned();
     note.push(".resetting");
@@ -265,54 +265,6 @@ fn write_note(note: &std::path::Path, owed: &Owed) -> Result<(), String> {
     write().map_err(|err: std::io::Error| {
         format!("{} could not be written first ({err})", note.display())
     })
-}
-
-/// Finishes each reset an earlier daemon was stopped in the middle of, and says so in one line each. One that cannot
-/// be finished leaves its instance turned off, and the line names the way on. Call before anything can start.
-pub(crate) async fn finish_resets(
-    e: &doze_engine::Engine,
-    containers: &[Arc<ContainerPlanner>],
-    say: &mut (dyn FnMut(String) + Send),
-) {
-    let (owned, containers) = (e.clone(), containers.to_vec());
-    let finished = tokio::task::spawn_blocking(move || {
-        let mut out = Vec::new();
-        for inst in owned.snapshot() {
-            let data = owned.stack().cluster_dir(&inst.name);
-            if let Some(owed) = owed_of(&resetting_note(&data)) {
-                let block = containers.iter().find(|p| p.want().block == inst.name);
-                let agreed = block.map(|p| owed.agreed(p.want(), &data));
-                let done = wipe(
-                    &owned,
-                    &inst.name,
-                    block.map(Arc::as_ref),
-                    agreed.as_deref(),
-                );
-                out.push((inst.name, done));
-            }
-        }
-        out
-    })
-    .await
-    .unwrap_or_default();
-    for (name, done) in finished {
-        match done {
-            Ok(did) => say(format!(
-                "finished the reset of {name:?} that an earlier doze daemon was stopped in the middle of: {}",
-                did.map_or_else(
-                    || "its data is removed".to_owned(),
-                    |d| d.words().finished()
-                )
-            )),
-            Err(not) => {
-                let _ = e.set_off(&name, true).await;
-                say(format!(
-                    "the reset of {name:?} that an earlier doze daemon was stopped in the middle of could not be finished: {}",
-                    not_reset(&name, &not.why, true)
-                ));
-            }
-        }
-    }
 }
 
 /// Waits, for at most `bound`, until no instance is being reset, migrated, added or removed, and says what it waits
@@ -364,7 +316,7 @@ fn migrating_note(data: &std::path::Path) -> Option<std::path::PathBuf> {
 /// the note of an unfinished migrate, and has the tasks that need new data run again, all between writing and removing
 /// the note that a reset is under way. Answers what it did to a container. `agreed`: nothing else of a container's is
 /// deleted. It blocks.
-fn wipe(
+pub(crate) fn wipe(
     e: &doze_engine::Engine,
     name: &str,
     container: Option<&ContainerPlanner>,

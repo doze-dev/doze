@@ -274,23 +274,33 @@ async fn a_reset_cut_short_is_finished_by_the_next_daemon() {
     std::fs::create_dir_all(data.join("base")).unwrap();
     std::fs::write(&note, "").unwrap();
     let mut said = Vec::new();
-    finish_resets(&e, &[], &mut |line| said.push(line)).await;
+    crate::resets_owed::finish(&e, &[], crate::resets_owed::START, &mut |line| {
+        said.push(line)
+    })
+    .await;
     assert!(!data.exists() && !note.exists());
-    assert_eq!(said.len(), 1, "{said:?}");
+    assert_eq!(said.len(), 2, "{said:?}");
+    assert!(said[0].starts_with("finishing the reset of \"db\""));
     assert!(
-        said[0].starts_with("finished the reset of \"db\""),
+        said[1].starts_with("finished the reset of \"db\""),
         "{said:?}"
     );
     assert!(!e.get("db").unwrap().off);
     // Nothing to finish: nothing said, nothing touched.
     std::fs::create_dir_all(data.join("base")).unwrap();
-    finish_resets(&e, &[], &mut |line| said.push(line)).await;
-    assert!(data.join("base").is_dir() && said.len() == 1);
+    crate::resets_owed::finish(&e, &[], crate::resets_owed::START, &mut |line| {
+        said.push(line)
+    })
+    .await;
+    assert!(data.join("base").is_dir() && said.len() == 2);
     // One that cannot be finished.
     let held = stuck_data(&data);
     std::fs::write(&note, "").unwrap();
-    finish_resets(&e, &[], &mut |line| said.push(line)).await;
-    assert!(said[1].contains("could not be finished"), "{said:?}");
+    crate::resets_owed::finish(&e, &[], crate::resets_owed::START, &mut |line| {
+        said.push(line)
+    })
+    .await;
+    assert!(said[3].contains("could not be finished"), "{said:?}");
     assert!(e.get("db").unwrap().off && note.is_file());
     free(&held);
     let _ = std::fs::remove_dir_all(&dir);

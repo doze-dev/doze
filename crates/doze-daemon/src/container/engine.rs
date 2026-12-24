@@ -31,7 +31,21 @@ pub fn socket(home: &Path) -> PathBuf {
 
 /// Connects, saying who asks.
 pub fn connect(socket: &Path) -> Result<Client, String> {
-    Client::connect_as(socket, CLIENT, env!("CARGO_PKG_VERSION")).map_err(|e| match e {
+    connected(Client::connect_as(
+        socket,
+        CLIENT,
+        env!("CARGO_PKG_VERSION"),
+    ))
+}
+
+/// The same, but a call the engine says nothing to for `limit` fails.
+pub fn connect_within(socket: &Path, limit: std::time::Duration) -> Result<Client, String> {
+    let version = env!("CARGO_PKG_VERSION");
+    connected(Client::connect_within(socket, CLIENT, version, limit))
+}
+
+fn connected(made: Result<Client, ConnectError>) -> Result<Client, String> {
+    made.map_err(|e| match e {
         ConnectError::NoEngine { socket, why } => format!(
             "the containers engine does not answer at {} ({why}): start it with `doze containers engine start`",
             socket.display()

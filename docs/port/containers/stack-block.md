@@ -127,7 +127,9 @@ One engine per machine, owned by the engine (the VM, its sleep, its activation).
 - A reset cut short (the daemon killed, the engine gone, a volume that will not go) leaves the note
   `clusters/<n>.resetting`, as a module's does; a container's holds the volumes by name. While it is there the block is
   off and nothing starts on what is left. The next daemon finishes it before its fronts open, deleting nothing the
-  note does not name (that is what was agreed to), or says what is in the way; `doze reset <n>` again does the same. Gone is said only after the engine no longer lists the volumes.
+  note does not name (that is what was agreed to), or says what is in the way. It says so as it goes, and the rest of the stack waits 30 s for it at most: after that
+  the block stays off, and its name held, until the deleting ends. The engine may say nothing to one request for 60 s
+  (one that never answers fails the reset, it does not hold it). `doze reset <n>` again does the same. Gone is said only after the engine no longer lists the volumes.
 - Tasks that need the block, directly or through another task, ran against the old data: each runs again at its next
   trigger, `db's data is new` its reason (a `manual` one still only when asked for). One still running is stopped
   first. A reset that leaves everything the block writes to makes nothing new, and no task runs again. A module's

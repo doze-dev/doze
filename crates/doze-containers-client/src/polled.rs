@@ -6,6 +6,7 @@
 
 use std::io::{self, Read};
 use std::os::unix::net::UnixStream;
+use std::time::{Duration, Instant};
 
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 
@@ -18,18 +19,43 @@ const BOUND: Timespec = Timespec {
 
 /// See the module documentation.
 #[derive(Debug)]
-pub(crate) struct Polled(pub(crate) UnixStream);
+pub(crate) struct Polled {
+    stream: UnixStream,
+    /// How long one read waits for a byte before it fails; `None`: for as long as the peer is there.
+    limit: Option<Duration>,
+}
+
+impl Polled {
+    pub(crate) fn new(stream: UnixStream, limit: Option<Duration>) -> Self {
+        Self { stream, limit }
+    }
+}
+
+/// The shorter of [`BOUND`] and what is left of a read's limit.
+fn wait_of(left: Option<Duration>) -> Timespec {
+    let left = left.filter(|l| l.as_secs() < 1);
+    left.map_or(BOUND, |l| Timespec {
+        tv_sec: 0,
+        tv_nsec: l.subsec_nanos().into(),
+    })
+}
 
 impl Read for Polled {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let from = Instant::now();
         loop {
-            let mut fds = [PollFd::new(&self.0, PollFlags::IN)];
-            match poll(&mut fds, Some(&BOUND)) {
+            let left = self.limit.map(|l| l.saturating_sub(from.elapsed()));
+            if let (Some(limit), Some(Duration::ZERO)) = (self.limit, left) {
+                let why = format!("it said nothing for {limit:?}");
+                return Err(io::Error::new(io::ErrorKind::TimedOut, why));
+            }
+            let mut fds = [PollFd::new(&self.stream, PollFlags::IN)];
+            match poll(&mut fds, Some(&wait_of(left))) {
                 Ok(0) | Err(rustix::io::Errno::INTR) => continue,
                 Ok(_) => {}
                 Err(e) => return Err(e.into()),
             }
-            match self.0.read(buf) {
+            match self.stream.read(buf) {
                 Err(e)
                     if matches!(
                         e.kind(),

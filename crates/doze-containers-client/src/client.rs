@@ -3,6 +3,7 @@
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use doze_containers_proto::control::{
     Answer, Event, Frame, FrameBody, Greeting, Op, Request, StatsView,
@@ -87,6 +88,30 @@ impl Client {
     /// [`ConnectError::NoEngine`] when nothing answers, [`ConnectError::Protocol`] when what answers is an engine
     /// of another protocol (or not an engine).
     pub fn connect_as(socket: &Path, who: &str, version: &str) -> Result<Self, ConnectError> {
+        Self::greet(socket, who, version, None)
+    }
+
+    /// As [`Client::connect_as`], for a caller that must not wait for ever: an engine that says nothing for `limit`,
+    /// to the hello or to a request, fails that call. What was asked may still be done, and the connection is of no
+    /// more use: the answer may come yet.
+    ///
+    /// # Errors
+    /// As [`Client::connect_as`]; [`ConnectError::Broken`] when nothing is said in time.
+    pub fn connect_within(
+        socket: &Path,
+        who: &str,
+        version: &str,
+        limit: Duration,
+    ) -> Result<Self, ConnectError> {
+        Self::greet(socket, who, version, Some(limit))
+    }
+
+    fn greet(
+        socket: &Path,
+        who: &str,
+        version: &str,
+        limit: Option<Duration>,
+    ) -> Result<Self, ConnectError> {
         let no_engine = |why| ConnectError::NoEngine {
             socket: socket.to_owned(),
             why,
@@ -100,7 +125,7 @@ impl Client {
         let read_half = stream
             .try_clone()
             .map_err(|e| ConnectError::Broken(e.to_string()))?;
-        let mut reader = BufReader::new(Polled(read_half));
+        let mut reader = BufReader::new(Polled::new(read_half, limit));
         let mut line = Vec::new();
         match reader.read_until(b'\n', &mut line) {
             Ok(0) => return Err(ConnectError::Broken("it closed".into())),
@@ -257,7 +282,7 @@ impl Client {
         let hello = Greeting::stream(&self.who, &self.version, ticket.clone());
         stream.write_all(&wire::encode(&hello).map_err(io::Error::other)?)?;
         // The engine's answer is one line; it is read a byte at a time so that none of the stream goes with it.
-        let mut reading = Polled(stream.try_clone()?);
+        let mut reading = Polled::new(stream.try_clone()?, None);
         let mut line = Vec::new();
         let mut byte = [0u8; 1];
         while reading.read(&mut byte)? == 1 && byte != *b"\n" {
