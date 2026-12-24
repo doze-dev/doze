@@ -1,6 +1,6 @@
 //! A project's daemon against a stand-in for the one that runs the shared containers ([`super::super::stand_in`]), over a
 //! real socket where a project looks for it, with doze.hcl read as it is and apps that are real processes.
-#![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+#![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
 use super::*;
 use crate::Daemon;
@@ -9,7 +9,7 @@ use crate::share::stand_in::{NAME, StandIn};
 use crate::share::{Told, watch as watched};
 use doze_engine::stack::When;
 use doze_engine::tasks::TaskSpec;
-use doze_engine::{Cause, Engine, ProcessSpec, Service, State};
+use doze_engine::{Cause, Engine, ProcessSpec, Service};
 use std::path::Path;
 
 const SECRET: &str = "s3cret-of-the-shop";

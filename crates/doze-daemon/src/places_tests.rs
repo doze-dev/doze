@@ -67,7 +67,8 @@ fn each_way_the_data_can_move_is_said_with_what_is_kept() {
         ]
     );
     accept(&w.run(), &w.cfg(&first)).unwrap();
-    let short = "container \"db\" {\n  image = \"postgres:18\"\n  port = 5432\n  shared = true\n}\n";
+    let short =
+        "container \"db\" {\n  image = \"postgres:18\"\n  port = 5432\n  shared = true\n}\n";
     assert!(w.said(short).is_empty(), "the name its image gives");
     assert_eq!(
         w.said(&other),

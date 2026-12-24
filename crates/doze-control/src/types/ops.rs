@@ -198,6 +198,8 @@ pub mod fault {
     /// Rust daemon, additive: other projects use the shared container with other settings (`ShareView::differs`), and
     /// nobody said that it is to be changed for them too.
     pub const DIFFERS: &str = "differs";
+    /// Rust daemon, additive: the project that asks does not use the shared container, or there is none of that name.
+    pub const NOT_A_USER: &str = "not_a_user";
 }
 
 /// What a subscribe request asks for (Go `Subscription`).

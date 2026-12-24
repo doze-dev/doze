@@ -11,8 +11,9 @@
 //! Several stacks see the same crash. Each asks for it to be there, under its stack lock: the first starts it, the others
 //! find it running.
 //!
-//! At once, because nobody holds the ports of its containers meanwhile. When it is not back in [`GRACE`], or cannot be
-//! started, the apps that were given those ports are stopped ([`super::moved`]).
+//! At once, because nobody holds the ports of its containers meanwhile. When it is not back in [`GRACE`], cannot be
+//! started, or crashed again so soon that the start waits, the apps that were given those ports are stopped
+//! ([`super::moved`]).
 
 use super::hidden::{Hidden, Left};
 use super::moved::Waiting;
@@ -61,6 +62,8 @@ pub(super) trait Watched: Send + Sync {
     fn left(&self) -> Left;
     /// Until one that is stopping or starting has: it serves, or is gone.
     fn settled(&self) -> BoxFuture<'_, ()>;
+    /// Whether one is there before `wait` is over; it answers as soon as one is.
+    fn serves_within(&self, wait: Duration) -> BoxFuture<'_, bool>;
     /// It is there again: found, or started.
     fn start(&self) -> BoxFuture<'_, Result<(), String>>;
     /// Another one is there than before.
@@ -90,11 +93,21 @@ async fn keep(it: &impl Watched) {
             }
             Left::Crashed => {
                 let wait = backoff.next();
-                it.say(&match wait.as_secs() {
-                    0 => "the daemon that runs them is gone; starting it again".to_owned(),
-                    s => format!("the daemon that runs them is gone; starting it again in {s}s"),
-                });
-                tokio::time::sleep(wait).await;
+                if wait.is_zero() {
+                    it.say("the daemon that runs them is gone; starting it again");
+                } else {
+                    let why = format!(
+                        "the daemon that runs them is gone again; starting it in {}s",
+                        wait.as_secs()
+                    );
+                    it.say(&why);
+                    // Another stack, which counts for itself, may have it back first.
+                    let (back, ()) = tokio::join!(it.serves_within(wait), it.absent(&why));
+                    if back {
+                        it.back().await;
+                        continue;
+                    }
+                }
                 match in_time(it, it.start(), "the daemon that runs them is not back").await {
                     Ok(()) => it.back().await,
                     Err(why) => it.absent(&why).await,
@@ -187,6 +200,22 @@ impl Watched for Theirs {
                 if self.hidden.serves() || self.hidden.left() != Left::Running {
                     return;
                 }
+            }
+        })
+    }
+
+    fn serves_within(&self, wait: Duration) -> BoxFuture<'_, bool> {
+        Box::pin(async move {
+            let until = Instant::now() + wait;
+            loop {
+                if self.hidden.serves() {
+                    return true;
+                }
+                let left = until.saturating_duration_since(Instant::now());
+                if left.is_zero() {
+                    return false;
+                }
+                tokio::time::sleep(left.min(LOOK_EVERY)).await;
             }
         })
     }

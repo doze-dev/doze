@@ -202,15 +202,6 @@ pub(super) async fn daemon(dir: &Path) -> Shared {
 
 /// [`daemon`] on a machine that gives names so.
 pub(super) async fn daemon_with(dir: &Path, addressing: Addressing) -> Shared {
-    served(dir, addressing, dir.join("s.sock")).await
-}
-
-/// [`daemon`], to be served at `socket`.
-pub(super) async fn daemon_at(dir: &Path, socket: PathBuf) -> Shared {
-    served(dir, Addressing::Off, socket).await
-}
-
-async fn served(dir: &Path, addressing: Addressing, socket: PathBuf) -> Shared {
     std::fs::create_dir_all(dir).unwrap();
     let echo = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let at = echo.local_addr().unwrap().to_string();
@@ -241,7 +232,7 @@ async fn served(dir: &Path, addressing: Addressing, socket: PathBuf) -> Shared {
     };
     let parts = Parts::new(doze_fs::fs::RealFs, dir, Limits::default());
     let info = crate::StackInfo::default();
-    let d = Daemon::at(e, BTreeMap::new(), info, socket)
+    let d = Daemon::at(e, BTreeMap::new(), info, dir.join("s.sock"))
         .with_live(live)
         .sharing(parts, Box::new(maker));
     bring_all(&d).await;

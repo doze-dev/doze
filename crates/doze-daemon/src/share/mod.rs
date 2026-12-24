@@ -40,9 +40,9 @@ mod parts;
 mod planner;
 mod recipe;
 mod renewed;
-mod state;
 #[cfg(all(test, unix))]
 mod stand_in;
+mod state;
 mod store;
 mod told;
 mod users;

@@ -1,14 +1,13 @@
 //! What a load asks about a container that projects share (`shared = true`, docs/port/containers/stack-block.md): where
-//! this stack reaches it, and the URL of its own part of it. Only the daemon that runs it knows either, so the loader
-//! asks through [`Shares`], as it asks [`crate::Modules`] about a module. The shape pass asks for neither: `shared`
-//! stands in for the answer.
+//! this project reaches it. Only the daemon that runs it knows, so the loader asks through [`Shares`], as it asks
+//! [`crate::Modules`] about a module. The shape pass asks nobody.
 
-use crate::shared_image::SharedImage;
+use crate::shared_settings::SharedContainer;
 
-/// The stack that asks.
+/// The project that asks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Who<'a> {
-    /// Its name, as a DNS label.
+    /// Its stack's name, as a DNS label.
     pub stack: &'a str,
     /// Its folder, absolute.
     pub dir: &'a str,
@@ -16,37 +15,81 @@ pub struct Who<'a> {
     pub names: bool,
 }
 
-/// What a stack is told of a shared container.
-#[derive(Clone, PartialEq, Eq, Default)]
-pub struct Joined {
-    /// `host:port`.
-    pub address: String,
-    /// How this stack signs in to its own part.
-    pub url: String,
+/// What a project is told of a shared container it asked for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Answer {
+    /// Nobody was asked: the loader takes the address it would have.
+    Nobody,
+    /// It is there, with these settings.
+    Ready(Joined),
+    /// Other projects use it with other settings.
+    Differs(Differs),
+    /// It cannot be had now; why, as a sentence.
+    NotAvailable(String),
 }
 
-/// The URL has a password in it, so it is not printed.
-impl std::fmt::Debug for Joined {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Joined")
-            .field("address", &self.address)
-            .field("url", &(!self.url.is_empty()).then_some("…"))
-            .finish()
+/// A shared container a project may use.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Joined {
+    /// `host:port`; empty when it has no port.
+    pub address: String,
+    /// Which data it holds: another word once it starts with none.
+    pub data: String,
+}
+
+/// Why a project cannot have a shared container as it asks for it.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Differs {
+    /// The other projects that use it.
+    pub projects: Vec<String>,
+    /// The settings that are not the same, by name ([`crate::SharedSettings::differs`]).
+    pub settings: Vec<String>,
+}
+
+impl Differs {
+    /// The refusal, for the shared container `name`.
+    #[must_use]
+    pub fn sentence(&self, name: &str) -> String {
+        let differ = match self.settings.as_slice() {
+            [one] => format!("{one} differs"),
+            many => format!("{} differ", listed(many)),
+        };
+        let uses = if self.projects.len() == 1 {
+            "uses"
+        } else {
+            "use"
+        };
+        format!(
+            "{} {uses} the shared container \"{name}\" with other settings: {differ}",
+            listed(&self.projects)
+        )
+    }
+
+    /// Both ways out of it.
+    #[must_use]
+    pub fn fix(&self) -> String {
+        let theirs = match self.projects.as_slice() {
+            [one] => format!("as {one} has them"),
+            _ => "as they have them".to_owned(),
+        };
+        format!(
+            "write the settings {theirs}, or give this one a name of its own, as in shared_name = \"analytics\""
+        )
+    }
+}
+
+/// `a`, `a and b`, `a, b and c`.
+fn listed(all: &[String]) -> String {
+    match all.split_last() {
+        Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
+        _ => all.concat(),
     }
 }
 
 /// Who answers for the containers projects share.
 pub trait Shares: Send + Sync {
-    /// The shared container of `image`, for the stack `who`. `None`: there is nobody to ask, and the loader stands in
-    /// for the answer. An error says why this stack cannot have it; the loader puts `container "<name>": ` before it and
-    /// points at the block.
-    fn join(&self, who: Who<'_>, image: &SharedImage) -> Result<Option<Joined>, String>;
-
-    /// Whether doze can share `image`; an error says why not, and what it can share. Known from the binary alone
-    /// ([`crate::recipes`]), so every pass asks it.
-    fn recipe(&self, image: &SharedImage) -> Result<(), String> {
-        crate::recipes::doze()?.has(image)
-    }
+    /// Asks for `shared`, by its name and its settings, for the project `who`.
+    fn join(&self, who: Who<'_>, shared: &SharedContainer) -> Answer;
 }
 
 /// Nobody to ask: a load that only checks the file (`doze lint`), and tests.
@@ -54,7 +97,7 @@ pub trait Shares: Send + Sync {
 pub struct NoShares;
 
 impl Shares for NoShares {
-    fn join(&self, _who: Who<'_>, _image: &SharedImage) -> Result<Option<Joined>, String> {
-        Ok(None)
+    fn join(&self, _who: Who<'_>, _shared: &SharedContainer) -> Answer {
+        Answer::Nobody
     }
 }

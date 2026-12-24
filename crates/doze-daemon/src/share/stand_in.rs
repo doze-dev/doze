@@ -1,6 +1,6 @@
 //! Stands in for doze's daemon for shared containers in the tests of a project's side: it speaks the `share.` ops over a
 //! real socket, does as the test says, and notes what it was asked.
-#![allow(clippy::unwrap_used)]
+#![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
 use doze_control::{
     Frame, Hello, InstanceView, Op, Request, Response, ShareAsk, ShareDiffers, ShareProject,

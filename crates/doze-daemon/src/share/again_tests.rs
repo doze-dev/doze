@@ -21,6 +21,8 @@ struct Fake {
     back: Mutex<Vec<u64>>,
     /// How long another stack takes to start it, when it is the one that does.
     others_start: Duration,
+    /// How long a start may wait before another stack has it back.
+    others_first: Option<Duration>,
 }
 
 impl Fake {
@@ -36,6 +38,7 @@ impl Fake {
             absent: Mutex::default(),
             back: Mutex::default(),
             others_start: Duration::ZERO,
+            others_first: None,
         }
     }
 
@@ -69,6 +72,17 @@ impl Watched for Fake {
             tokio::time::sleep(self.others_start).await;
             self.run.fetch_add(1, Ordering::SeqCst);
             *self.running.lock().unwrap() = true;
+        })
+    }
+    fn serves_within(&self, wait: Duration) -> BoxFuture<'_, bool> {
+        Box::pin(async move {
+            let first = self.others_first.filter(|first| *first < wait);
+            tokio::time::sleep(first.unwrap_or(wait)).await;
+            if first.is_some() {
+                self.run.fetch_add(1, Ordering::SeqCst);
+                *self.running.lock().unwrap() = true;
+            }
+            first.is_some()
         })
     }
     fn start(&self) -> BoxFuture<'_, Result<(), String>> {
@@ -127,8 +141,8 @@ async fn a_start_that_fails_is_tried_again_later() {
     assert_eq!(it.started(), [0, 1, 3]);
     assert_eq!(
         *it.absent.lock().unwrap(),
-        [0, 1],
-        "the apps do not wait for it"
+        [0, 0, 1, 1],
+        "the apps do not wait for it: neither for the start that failed nor for the next"
     );
 }
 
@@ -144,7 +158,11 @@ async fn one_that_ran_a_while_is_started_at_once_again() {
     watched(&it, 600).await;
     // At once, +1; it lives 60 s: at once; it lives 59 s: +1.
     assert_eq!(it.started(), [0, 1, 61, 121]);
-    assert!(it.absent.lock().unwrap().is_empty());
+    assert_eq!(
+        *it.absent.lock().unwrap(),
+        [0, 120],
+        "nobody has the ports while a start waits"
+    );
 }
 
 /// Stopped on purpose, it is left alone for as long as nothing needs it; started by what did, it is watched again.
@@ -197,4 +215,18 @@ async fn the_apps_do_not_wait_long_for_another_stack_either() {
     watched(&it, 600).await;
     assert_eq!(*it.absent.lock().unwrap(), [15]);
     assert_eq!(*it.back.lock().unwrap(), [65]);
+}
+
+/// This stack saw it crash before and waits longer than another one: it looks at once when that one has it back.
+#[tokio::test(start_paused = true)]
+async fn a_wait_ends_when_another_stack_has_it_back() {
+    let mut it = Fake::new(vec![
+        (AT_ONCE, Left::Crashed),
+        (AT_ONCE, Left::Crashed),
+        (Duration::from_secs(9000), Left::Crashed),
+    ]);
+    it.others_first = Some(Duration::from_millis(250));
+    watched(&it, 600).await;
+    assert_eq!(it.started(), [0], "the second start was another's");
+    assert_eq!(it.back.lock().unwrap().len(), 2);
 }

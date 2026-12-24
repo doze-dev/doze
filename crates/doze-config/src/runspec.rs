@@ -86,6 +86,11 @@ pub fn parse_ready(v: &Value) -> Result<Option<Probe>, String> {
         kind: get("kind"),
         arg: get("arg"),
     };
+    check_probe(&p).map(|()| Some(p))
+}
+
+/// Whether `p` is a probe a `ready` may be.
+pub(crate) fn check_probe(p: &Probe) -> Result<(), String> {
     match p.kind.as_str() {
         "http" if !p.arg.starts_with('/') => Err(format!(
             "ready = http({}): the path must start with \"/\" (the host and port are the block's own)",
@@ -94,7 +99,10 @@ pub fn parse_ready(v: &Value) -> Result<Option<Probe>, String> {
         "log" | "exec" if p.arg.trim().is_empty() => {
             Err(format!("ready = {}(…) needs a non-empty argument", p.kind))
         }
-        _ => Ok(Some(p)),
+        "tcp" | "http" | "log" | "exec" => Ok(()),
+        _ => Err(
+            "ready takes a probe: tcp(), http(\"/path\"), log(\"text\") or exec(\"cmd\")".into(),
+        ),
     }
 }
 

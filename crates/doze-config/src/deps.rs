@@ -105,9 +105,6 @@ pub(crate) fn portless_url(
     t: &Traversal,
 ) -> Result<()> {
     if t.steps.len() < 2
-        || cfg
-            .declared_container(&r.name)
-            .is_some_and(|c| c.shared.is_some())
         || !matches!(r.kind, Kind::App | Kind::Service | Kind::Container)
         || t.attr() != Some("url")
     {

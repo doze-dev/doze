@@ -1,5 +1,5 @@
-//! `shared = true` on a container (`src/shared.rs`): what may stand beside it, which images it takes, what its
-//! references read in each pass, and who is asked.
+//! `shared = true` on a container (`src/shared.rs`): its name, what may stand beside it, what its references read in
+//! each pass, who is asked for what, and what each answer comes to.
 
 #![allow(
     clippy::unwrap_used,
@@ -13,60 +13,66 @@ mod support;
 mod world;
 
 use doze_config::container_vm::{EngineHost, warnings_on};
-use doze_config::shared_image::SharedImage;
-use doze_config::{Config, Joined, Kind, NoShares, Shares, Who};
+use doze_config::{Answer, Config, Differs, Joined, Kind, NoShares, SharedContainer, Shares, Who};
 use doze_engine::outside::{Outside, Ready};
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 use world::{World, said};
 
 /// Answers, and keeps what it was asked.
-#[derive(Default)]
 struct Recording {
     asked: Mutex<Vec<String>>,
-    refuse: &'static str,
+    answer: Answer,
 }
 
-impl Shares for Recording {
-    fn join(&self, who: Who<'_>, image: &SharedImage) -> Result<Option<Joined>, String> {
-        let folder = std::path::Path::new(who.dir).file_name().unwrap();
-        self.asked.lock().unwrap().push(format!(
-            "{} in {} names={}: {image}",
-            who.stack,
-            folder.display(),
-            who.names
-        ));
-        if !self.refuse.is_empty() {
-            return Err(self.refuse.to_owned());
+impl Recording {
+    fn says(answer: Answer) -> Recording {
+        Recording {
+            asked: Mutex::default(),
+            answer,
         }
-        let host = if who.names {
-            "postgres-18.shared.doze"
-        } else {
-            "127.0.0.1"
-        };
-        Ok(Some(Joined {
-            address: format!("{host}:5432"),
-            url: format!("postgres://{}:0f3c@{host}:5432/{}", who.stack, who.stack),
+    }
+
+    /// It is there, at `address`.
+    fn at(address: &str) -> Recording {
+        Recording::says(Answer::Ready(Joined {
+            address: address.into(),
+            data: "d1".into(),
         }))
     }
 }
 
-/// Fails the test when it is asked where a container is.
+impl Shares for Recording {
+    fn join(&self, who: Who<'_>, shared: &SharedContainer) -> Answer {
+        let folder = std::path::Path::new(who.dir).file_name().unwrap();
+        self.asked.lock().unwrap().push(format!(
+            "{} in {} names={}: {} {}",
+            who.stack,
+            folder.display(),
+            who.names,
+            shared.name,
+            shared.settings.image()
+        ));
+        self.answer.clone()
+    }
+}
+
+/// Fails the test when it is asked for a container.
 struct Nobody;
 
 impl Shares for Nobody {
-    fn join(&self, _who: Who<'_>, image: &SharedImage) -> Result<Option<Joined>, String> {
-        panic!("the shape pass asked about {image}")
+    fn join(&self, _who: Who<'_>, shared: &SharedContainer) -> Answer {
+        panic!("somebody was asked for {}", shared.name)
     }
 }
 
 const NAMES: &str = "stack = \"market\"\ndefaults {\n  names = true\n}\n";
 
-const DB: &str = "container \"db\" {\n  image  = \"postgres:18\"\n  shared = true\n}\n";
+const DB: &str = "container \"db\" {\n  image  = \"postgres:18\"\n  shared = true\n  port   = 5432\n  env    = { POSTGRES_PASSWORD = \"hunter2x\" }\n  url    = \"postgres://postgres:hunter2x@$HOST:$PORT/market\"\n}\n";
 
 const API: &str = "app \"api\" {\n  run = \"api\"\n  env = { DATABASE_URL = container.db.url, AT = container.db.address }\n}\n";
 
-const OWN: &str = "leave shared out, and the container is this project's own";
+const OWN: &str = "or leave shared out, and the container is this project's own";
 
 fn env(cfg: &Config, name: &str) -> BTreeMap<String, String> {
     let i = cfg.instance(name).unwrap();
@@ -84,70 +90,84 @@ fn refused(src: &str) -> String {
     shape
 }
 
+/// `DB` with `line` at its end, which is line 7.
+fn plus(line: &str) -> String {
+    format!("{}  {line}\n}}\n", DB.strip_suffix("}\n").unwrap())
+}
+
+fn name_in(src: &str) -> String {
+    let cfg = World::new().shape(src, &Nobody).unwrap();
+    cfg.instance("db").unwrap().shared().unwrap().name.clone()
+}
+
 #[test]
 fn it_is_a_container_this_stack_does_not_run() {
     let cfg = World::new().shape(DB, &Nobody).unwrap();
     let db = cfg.instance("db").unwrap();
     assert_eq!((db.kind(), db.enabled, db.port), (Kind::Container, true, 0));
-    assert_eq!(db.shared().unwrap().to_string(), "postgres:18");
-    assert!(db.container().is_none(), "nothing here says how to run it");
+    let shared = db.shared().unwrap();
+    assert_eq!(
+        (shared.name.as_str(), shared.settings.image()),
+        ("postgres-18", "postgres:18")
+    );
+    assert!(db.container().is_none(), "nothing here runs it");
+    assert_eq!(db.run_shown(), "postgres:18");
+    assert_eq!(
+        doze_config::instance_addr(db, &doze_config::NoModules).unwrap(),
+        ""
+    );
     assert!(cfg.warnings.is_empty(), "{:?}", cfg.warnings);
 }
 
 #[test]
-fn image_is_all_that_stands_beside_it() {
-    let refuses = |line: u32, word: &str| {
+fn its_name_is_made_from_the_image_unless_it_is_written() {
+    assert_eq!(name_in(DB), "postgres-18");
+    assert_eq!(name_in(&plus("shared_name = \"analytics\"")), "analytics");
+    assert_eq!(name_in(&plus("shared_name = null")), "postgres-18");
+    let digest = format!("postgres@sha256:{}", "ab".repeat(32));
+    let src = DB.replace("postgres:18", &digest);
+    assert_eq!(
+        refused(&src),
         format!(
-            "{line}:3 | container \"db\": {word} has no place beside shared = true | a container that projects share is set up the same for each of them; {OWN}"
+            "2:3 | container \"db\": \"{digest}\" makes no name to share the container under | write one: shared_name = \"<name>\""
         )
-    };
-    for (inner, word) in [
-        ("port = 5432", "port"),
-        ("host_port = 5432", "host_port"),
-        ("protocol = \"tcp\"", "protocol"),
-        ("env = {}", "env"),
-        ("env_file = \".env\"", "env_file"),
-        ("command = [\"x\"]", "command"),
-        ("entrypoint = [\"x\"]", "entrypoint"),
-        ("ready = tcp()", "ready"),
-        ("ready_timeout = \"1s\"", "ready_timeout"),
-        ("sleep = \"never\"", "sleep"),
-        ("platform = \"linux/amd64\"", "platform"),
-        ("user = \"x\"", "user"),
-        ("workdir = \"/\"", "workdir"),
-        ("trust_doze_ca = false", "trust_doze_ca"),
-        ("init = false", "init"),
-        ("url = \"db://$HOST\"", "url"),
-        ("after = []", "after"),
-        ("enabled = false", "enabled"),
-        ("count = 2", "count"),
-        ("for_each = [\"a\"]", "for_each"),
-        ("nonsense = 1", "nonsense"),
-        ("volume \"data\" { path = \"/d\" }", "volume"),
-        ("mount {}", "mount"),
-        ("per_stack {}", "per_stack"),
-    ] {
-        let after = DB.replace("}\n", &format!("  {inner}\n}}\n"));
-        assert_eq!(refused(&after), refuses(4, word), "{inner}");
-        let before = DB.replace("{\n", &format!("{{\n  {inner}\n"));
-        assert_eq!(refused(&before), refuses(2, word), "{inner}");
+    );
+    let named = src.replace("shared = true", "shared = true\n  shared_name = \"pg\"");
+    assert_eq!(name_in(&named), "pg");
+    for bad in ["", "Analytics", "-a", "a_b"] {
+        let e = refused(&plus(&format!("shared_name = \"{bad}\"")));
+        assert!(
+            e.starts_with(&format!(
+                "7:3 | container \"db\": shared_name = \"{bad}\" is not a name for a shared container: want a–z, 0–9 and -"
+            )),
+            "{e}"
+        );
     }
-    // The first of several, an argument or a block.
-    let two = DB.replace("}\n", "  volume \"d\" {}\n  port = 1\n}\n");
-    assert_eq!(refused(&two), refuses(4, "volume"));
 }
 
 #[test]
-fn an_override_file_adds_nothing_to_it_either() {
-    let w = World::new();
-    let file = w.project().join("mine.override.doze.hcl");
-    std::fs::write(&file, "container \"db\" {\n  port = 5432\n}\n").unwrap();
-    let e = w.load(DB, &Nobody).unwrap_err();
-    assert!(
-        said(&e).starts_with("2:3 | container \"db\": port has no place"),
-        "{e:?}"
+fn each_of_the_two_attributes_has_one_type() {
+    assert_eq!(
+        refused(&DB.replace("= true", "= \"analytics\"")),
+        "3:3 | container \"db\": shared is true or false, not a name | write shared = true, and shared_name = \"analytics\" beside it"
     );
-    assert!(e.text.contains("mine.override.doze.hcl"), "{}", e.text);
+    assert_eq!(
+        refused(&plus("shared_name = true")),
+        "7:3 | container \"db\": shared_name is a text | write it in quotes, as in shared_name = \"analytics\""
+    );
+    assert!(refused(&DB.replace("= true", "= [1]")).starts_with("3:"));
+    let alone = "7:3 | container \"db\": shared_name names a shared container, and this one is not shared | add shared = true, or take shared_name out";
+    let named = plus("shared_name = \"analytics\"");
+    assert_eq!(refused(&named.replace("= true", "= false")), alone);
+    assert_eq!(
+        refused(&named.replace("  shared = true\n", "")),
+        alone.replace("7:3", "6:3")
+    );
+    // Only a container has them.
+    for word in ["shared = true", "shared_name = \"a\""] {
+        let e = refused(&format!("service \"db\" {{\n  run = \"x\"\n  {word}\n}}\n"));
+        assert!(e.starts_with("3:3 | Unsupported argument"), "{e}");
+    }
 }
 
 #[test]
@@ -163,7 +183,6 @@ fn shared_false_is_as_if_it_were_left_out() {
     assert_eq!(without.instances.len(), 2);
     assert_eq!(off.block_fingerprints(), without.block_fingerprints());
     assert_eq!(off.instances[0].shared(), None);
-    assert_eq!(off.instances[0].container().unwrap().image, "mysql");
     // It may come from a variable.
     let var = |v: &str| {
         let src = format!(
@@ -177,142 +196,207 @@ fn shared_false_is_as_if_it_were_left_out() {
 }
 
 #[test]
-fn shared_is_true_or_false_and_for_a_container() {
-    let e = refused(&DB.replace("true", "[1]"));
-    assert!(e.starts_with("3:12 | "), "{e}");
-    let service = "service \"db\" {\n  run = \"x\"\n  shared = true\n}\n";
-    let e = refused(service);
-    assert!(e.starts_with("3:3 | Unsupported argument"), "{e}");
-}
-
-#[test]
-fn an_image_says_which_version_the_data_is_for() {
-    for image in ["postgres", "postgres:latest", "postgres:alpine"] {
+fn what_is_this_projects_alone_has_no_place_in_it() {
+    const ONE: &str =
+        "a name is one container: write a block for each, with a shared_name of its own";
+    const BUILD: &str = "doze builds no image: build it, and write its name as the image";
+    for (line, word, why) in [
+        ("count = 2", "count", ONE),
+        ("for_each = [\"a\"]", "for_each", ONE),
+        (
+            "enabled = false",
+            "enabled",
+            "another project may be using it, so this one cannot turn it off: take the block out to do without it",
+        ),
+        (
+            "after = []",
+            "after",
+            "it starts for whichever project wants it first, so it cannot wait for a block of this one",
+        ),
+        ("build = \".\"", "build", BUILD),
+        ("build {}", "build", BUILD),
+    ] {
         assert_eq!(
-            refused(&DB.replace("postgres:18", image)),
+            refused(&plus(line)),
             format!(
-                "2:3 | container \"db\": \"{image}\" does not say which version the data is for: write one in its tag, as in \"postgres:18\" | {OWN}"
+                "7:3 | container \"db\": {word} has no place beside shared = true | {why}; {OWN}"
             )
         );
     }
-    let e = refused(&DB.replace("postgres:18", "a b"));
+    // From an override file too.
+    let w = World::new();
+    let file = w.project().join("mine.override.doze.hcl");
+    std::fs::write(&file, "container \"db\" {\n  enabled = true\n}\n").unwrap();
+    let e = w.load(DB, &Nobody).unwrap_err();
     assert!(
-        e.starts_with("2:3 | container \"db\": \"a b\" is not an image"),
-        "{e}"
+        said(&e).starts_with("2:3 | container \"db\": enabled"),
+        "{e:?}"
     );
+    assert!(e.text.contains("mine.override.doze.hcl"), "{}", e.text);
+}
+
+#[test]
+fn it_reads_no_other_block() {
+    let others = "app \"api\" {\n  run = \"x\"\n  port = 1\n}\n";
+    for (line, at, read) in [
+        ("user = app.api.host", "7:10", "app.api"),
+        ("workdir = \"/${module.x.port}\"", "7:17", "module.x"),
+        ("user = container.db.host", "7:10", "container.db"),
+        ("user = jsonencode(service)", "7:21", "service"),
+        ("volume \"d\" { path = task.t.name }", "7:23", "task.t"),
+    ] {
+        assert_eq!(
+            refused(&format!("{}{others}", plus(line))),
+            format!(
+                "{at} | container \"db\": a shared container cannot read {read} | it is one container for every project that uses it, and another project has no such block: write the value itself, or a variable; {OWN}"
+            )
+        );
+    }
+    // A variable, a local and the environment are no block.
+    let src = format!(
+        "variable \"tz\" {{\n  default = \"UTC\"\n}}\nlocals {{\n  who = \"postgres\"\n}}\n{}",
+        plus("user = local.who\n  workdir = \"/${var.tz}${env(\"DOZE_NO_SUCH\", \"\")}\"")
+    );
+    World::new().shape(&src, &Nobody).unwrap();
+}
+
+#[test]
+fn a_folder_of_the_project_is_not_mounted_in_it() {
+    for source in ["./seed", "seed", "../seed"] {
+        assert_eq!(
+            refused(&plus(&format!(
+                "mount {{\n    source = \"{source}\"\n    path = \"/seed\"\n  }}"
+            ))),
+            format!(
+                "7:3 | container \"db\": mount: \"{source}\" is a folder of this project | another project that uses the shared container has another folder: write the whole path, or use a volume"
+            )
+        );
+    }
+    let whole = std::env::temp_dir()
+        .display()
+        .to_string()
+        .replace('\\', "/");
+    let src = plus(&format!(
+        "mount {{\n    source = \"{whole}\"\n    path = \"/seed\"\n  }}\n  volume \"data\" {{ path = \"/data\" }}"
+    ));
+    World::new().shape(&src, &Nobody).unwrap();
+}
+
+/// What an ordinary container is refused for, a shared one is too, in the same words.
+#[test]
+fn the_rest_is_read_as_an_ordinary_containers() {
+    for (from, to) in [
+        ("port   = 5432", "port = 70000"),
+        ("url ", "nonsense = 1\n  url "),
+        ("url ", "run = \"x\"\n  url "),
+        ("url ", "domains = [\"a.test\"]\n  url "),
+        ("url ", "ready = http(\"x\")\n  url "),
+        ("url ", "volume \"d\" { path = \"d\" }\n  url "),
+        ("$HOST", "$NOWHERE"),
+        ("port   = 5432", "host_port = 1"),
+    ] {
+        let shared = DB.replacen(from, to, 1);
+        assert_ne!(shared, DB, "{from}");
+        let own = shared.replace("shared = true", "");
+        assert_eq!(refused(&shared), refused(&own), "{to}");
+    }
     assert_eq!(
         refused("container \"db\" {\n  shared = true\n}\n"),
-        "1:1 | container \"db\": shared = true needs an image | projects that name the same image share one container, as in image = \"postgres:18\""
+        "1:1 | container \"db\": shared = true needs an image | say what it runs, as in image = \"postgres:18\""
     );
 }
 
 #[test]
-fn an_image_without_a_recipe_is_refused_with_those_there_are() {
-    assert_eq!(
-        refused(&DB.replace("postgres:18", "mysql:8")),
-        format!(
-            "2:3 | container \"db\": doze has no recipe for sharing mysql:8. It shares postgres (16 and later) and valkey/valkey | {OWN}"
-        )
-    );
-    assert_eq!(
-        refused(&DB.replace("postgres:18", "postgres:15.4")),
-        format!(
-            "2:3 | container \"db\": postgres:15.4 cannot be shared: before 16, a user who may create users can change everybody's. doze shares postgres (16 and later) and valkey/valkey | {OWN}"
-        )
-    );
-    // The same name on another registry is another image.
-    let e = refused(&DB.replace("postgres:18", "ghcr.io/library/postgres:18"));
-    assert!(
-        e.contains("no recipe for sharing ghcr.io/library/postgres:18"),
-        "{e}"
-    );
-    for has in [
-        "postgres:16",
-        "docker.io/library/postgres:18.3",
-        "valkey/valkey:9",
+fn an_edit_to_a_setting_is_an_edit_to_the_block() {
+    let w = World::new();
+    let print = |src: &str| w.shape(src, &Nobody).unwrap().block_fingerprints()["db"].clone();
+    let then = print(DB);
+    let same = DB.replace("postgres:18", "docker.io/library/postgres:18");
+    assert!(print(&same).runs_as(&then));
+    for (from, to) in [
+        (
+            "{ POSTGRES_PASSWORD = \"hunter2x\"",
+            "{ POSTGRES_PASSWORD = \"other\"",
+        ),
+        ("postgres:18", "postgres:18.3"),
+        ("port   = 5432", "port = 5432\n  shared_name = \"x\""),
+        ("  shared = true\n", ""),
     ] {
-        World::new()
-            .shape(&DB.replace("postgres:18", has), &Nobody)
-            .unwrap();
+        assert!(!print(&DB.replace(from, to)).runs_as(&then), "{to}");
     }
+    // Its url is how this project's clients reach it, and no setting.
+    let url = print(&DB.replace("/market", "/other"));
+    assert!(url.runs_as(&then) && url != then);
 }
 
 #[test]
-fn two_spellings_of_one_image_are_one_block() {
+fn the_shape_pass_asks_nobody_and_the_full_load_asks_for_each() {
     let w = World::new();
-    let print = |image: &str| {
-        let src = DB.replace("postgres:18", image);
-        w.shape(&src, &Nobody).unwrap().block_fingerprints()["db"].clone()
-    };
-    assert!(print("postgres:18") == print("docker.io/library/postgres:18"));
-    assert!(!print("postgres:18.1").runs_as(&print("postgres:18.3")));
-    // And turning it on is an edit `doze up` sees.
-    let own = w
-        .shape(
-            "container \"db\" {\n  image = \"postgres:18\"\n}\n",
-            &Nobody,
-        )
-        .unwrap();
-    assert!(!own.block_fingerprints()["db"].runs_as(&print("postgres:18")));
-}
-
-#[test]
-fn per_stack_is_refused_in_anybodys_file() {
-    let src = "container \"db\" {\n  image = \"a\"\n  port = 1\n  per_stack {\n    url = \"a://$HOST\"\n  }\n}\n";
-    let e = refused(src);
-    assert!(e.starts_with("4:3 | Unsupported block type"), "{e}");
-}
-
-#[test]
-fn a_use_block_is_no_block() {
-    let e = refused("use \"db\" {\n  container = \"postgres\"\n}\n");
-    assert!(e.starts_with("1:1 | "), "{e}");
-    let e = refused("app \"a\" {\n  run = \"x\"\n  env = { A = use.db.url }\n}\n");
-    assert!(e.starts_with("3:15 | Unknown variable"), "{e}");
-}
-
-#[test]
-fn the_shape_pass_asks_nobody_and_the_full_load_asks_once_for_each() {
-    let w = World::new();
-    let src = format!("{DB}{}{API}", DB.replace("\"db\"", "\"other\""));
+    let named = DB
+        .replace("\"db\"", "\"reports\"")
+        .replace("= true", "= true\n  shared_name = \"analytics\"");
+    let src = format!("{NAMES}{DB}{named}{API}");
     let cfg = w.shape(&src, &Nobody).unwrap();
-    assert_eq!(env(&cfg, "api")["DATABASE_URL"], "container.db.url");
-    assert_eq!(env(&cfg, "api")["AT"], "127.0.0.1:0");
+    assert_eq!(
+        env(&cfg, "api")["DATABASE_URL"],
+        "postgres://postgres:hunter2x@postgres-18.shared.doze:5432/market"
+    );
+    assert_eq!(env(&cfg, "api")["AT"], "postgres-18.shared.doze:5432");
 
-    let shares = Recording::default();
-    let cfg = w.load(&format!("{NAMES}{src}"), &shares).unwrap();
+    let shares = Recording::at("elsewhere.shared.doze:5432");
+    let cfg = w.load(&src, &shares).unwrap();
     assert_eq!(
         *shares.asked.lock().unwrap(),
         [
-            "market in market names=true: postgres:18",
-            "market in market names=true: postgres:18"
+            "market in market names=true: postgres-18 postgres:18",
+            "market in market names=true: analytics postgres:18"
         ]
     );
-    assert_eq!(
-        env(&cfg, "api")["DATABASE_URL"],
-        "postgres://market:0f3c@postgres-18.shared.doze:5432/market"
-    );
-    assert_eq!(env(&cfg, "api")["AT"], "postgres-18.shared.doze:5432");
+    assert_eq!(env(&cfg, "api")["AT"], "elsewhere.shared.doze:5432");
     assert!(cfg.warnings.is_empty(), "{:?}", cfg.warnings);
 }
 
 #[test]
-fn its_other_references_read_as_any_containers() {
+fn its_references_read_as_any_containers() {
     let w = World::new();
-    let read = |what: &str| {
-        let src = format!("{NAMES}{DB}app \"a\" {{\n  run = \"x\"\n  env = {{ A = {what} }}\n}}\n");
-        w.load(&src, &Recording::default())
+    let read = |names: &str, at: &str, what: &str| {
+        let src = format!("{names}{DB}app \"a\" {{\n  run = \"x\"\n  env = {{ A = {what} }}\n}}\n");
+        w.load(&src, &Recording::at(at))
     };
-    for (what, is) in [
-        ("container.db.name", "db"),
-        ("container.db.host", "postgres-18.shared.doze"),
-        ("container.db.port", "5432"),
+    for (what, on, off) in [
+        ("container.db.name", "db", "db"),
+        ("container.db.host", "postgres-18.shared.doze", "127.0.0.1"),
+        // Another shared container has the image's own port.
+        ("container.db.port", "5432", "40123"),
+        (
+            "container.db.address",
+            "postgres-18.shared.doze:5432",
+            "127.0.0.1:40123",
+        ),
+        (
+            "container.db.url",
+            "postgres://postgres:hunter2x@postgres-18.shared.doze:5432/market",
+            "postgres://postgres:hunter2x@127.0.0.1:40123/market",
+        ),
     ] {
-        assert_eq!(env(&read(what).unwrap(), "a")["A"], is, "{what}");
+        let cfg = read(NAMES, "postgres-18.shared.doze:5432", what).unwrap();
+        assert_eq!(env(&cfg, "a")["A"], on, "{what}");
+        let cfg = read("", "127.0.0.1:40123", what).unwrap();
+        assert_eq!(env(&cfg, "a")["A"], off, "{what}");
     }
-    // It keeps no data in this stack.
-    let e = said(&read("container.db.data").unwrap_err());
+    // Its data is in no folder of this stack.
+    let e = said(&read("", "127.0.0.1:1", "container.db.data").unwrap_err());
     assert!(e.contains("Unsupported attribute"), "{e}");
+    // Without a url of its own it is http, and without a port it has none, as for any container.
+    let web = "container \"db\" {\n  image = \"web:1\"\n  shared = true\n  port = 80\n}\n";
+    let cfg = w.shape(&format!("{web}{API}"), &Nobody).unwrap();
+    assert_eq!(env(&cfg, "api")["DATABASE_URL"], "http://127.0.0.1:80");
+    let portless = format!("{}{API}", web.replace("  port = 80\n", ""));
+    let e = said(&w.load(&portless, &NoShares).unwrap_err());
+    assert!(
+        e.contains("container \"db\" has no port, so it has no url"),
+        "{e}"
+    );
 }
 
 #[test]
@@ -320,9 +404,7 @@ fn reading_it_is_a_dependency_of_a_block_in_the_vm_too() {
     let src = format!(
         "{DB}{API}container \"web\" {{\n  image = \"web\"\n  env   = {{ URL = container.db.url }}\n}}\ntask \"seed\" {{\n  run   = \"seed\"\n  after = [container.db]\n}}\n"
     );
-    let w = World::new();
-    let shares = Recording::default();
-    let cfg = w.load(&src, &shares).unwrap();
+    let cfg = World::new().load(&src, &NoShares).unwrap();
     for name in ["api", "web", "seed"] {
         let deps = &cfg.instance(name).unwrap().deps;
         let deps: Vec<_> = deps.iter().map(|d| d.name.as_str()).collect();
@@ -331,7 +413,7 @@ fn reading_it_is_a_dependency_of_a_block_in_the_vm_too() {
     // Names off: a loopback address, which is the container's own inside the VM.
     assert_eq!(
         env(&cfg, "web")["URL"],
-        "postgres://market:0f3c@host.docker.internal:5432/market"
+        "postgres://postgres:hunter2x@host.docker.internal:5432/market"
     );
     let linux = warnings_on(&cfg, EngineHost::Linux);
     assert!(
@@ -341,49 +423,86 @@ fn reading_it_is_a_dependency_of_a_block_in_the_vm_too() {
         "{linux:?}"
     );
     assert!(warnings_on(&cfg, EngineHost::Mac).is_empty());
+}
 
-    // Names on: the doze name, which reads the same in the VM.
-    let cfg = w.load(&format!("{NAMES}{src}"), &shares).unwrap();
+/// Two blocks of one name are one container.
+#[test]
+fn two_blocks_of_one_name_have_the_same_settings() {
+    let twin = DB.replace("\"db\"", "\"twin\"");
+    let same = twin.replace("/market", "/other");
+    World::new().shape(&format!("{DB}{same}"), &Nobody).unwrap();
+    let other = twin.replace("PASSWORD = \"hunter2x\"", "PASSWORD = \"hunter3x\"");
     assert_eq!(
-        env(&cfg, "web")["URL"],
-        "postgres://market:0f3c@postgres-18.shared.doze:5432/market"
+        refused(&format!("{DB}{other}")),
+        "8:1 | container \"twin\": container \"db\" uses the shared container \"postgres-18\" with other settings: POSTGRES_PASSWORD differs | write the settings as container \"db\" has them, or give this one a name of its own, as in shared_name = \"analytics\""
     );
 }
 
 #[test]
-fn it_listens_nowhere_in_this_stack() {
-    let cfg = World::new().load(DB, &Recording::default()).unwrap();
-    let i = cfg.instance("db").unwrap();
-    assert_eq!(
-        doze_config::instance_addr(i, &doze_config::NoModules).unwrap(),
-        ""
-    );
-    assert!(i.domains.is_empty());
-}
-
-#[test]
-fn an_output_that_reads_its_url_is_sensitive() {
-    let w = World::new();
-    let output = |value: &str| {
-        let src = format!("{DB}output \"o\" {{\n  value = {value}\n}}\n");
-        let cfg = w.load(&src, &Recording::default()).unwrap();
-        (cfg.outputs["o"].sensitive, cfg.outputs["o"].value.clone())
+fn why_it_cannot_be_had_is_said_at_the_block() {
+    let refuse = |answer| {
+        let e = World::new().load(DB, &Recording::says(answer)).unwrap_err();
+        assert!(!format!("{e} {e:?}").contains("hunter2x"), "{e:?}");
+        said(&e)
     };
-    for value in [
-        "container.db.url",
-        "container.db",
-        "container.db[\"url\"]",
-        "container[\"db\"].url",
-        "join(\",\", [for c in container : c.url])",
-        "jsonencode(values(container)[*].url)",
-    ] {
-        let (sensitive, value_is) = output(value);
-        assert!(
-            sensitive && value_is.contains("0f3c"),
-            "{value}: {value_is}"
-        );
-    }
-    assert!(!output("container.db.address").0);
+    assert_eq!(
+        refuse(Answer::NotAvailable("its container is not running".into())),
+        "1:1 | container \"db\": its container is not running | "
+    );
+    let differs = |projects: &[&str], settings: &[&str]| {
+        let owned = |all: &[&str]| all.iter().map(ToString::to_string).collect();
+        Answer::Differs(Differs {
+            projects: owned(projects),
+            settings: owned(settings),
+        })
+    };
+    assert_eq!(
+        refuse(differs(&["market"], &["POSTGRES_PASSWORD"])),
+        "1:1 | container \"db\": market uses the shared container \"postgres-18\" with other settings: POSTGRES_PASSWORD differs | write the settings as market has them, or give this one a name of its own, as in shared_name = \"analytics\""
+    );
+    assert_eq!(
+        refuse(differs(&["blog", "market", "shop"], &["image", "port"])),
+        "1:1 | container \"db\": blog, market and shop use the shared container \"postgres-18\" with other settings: image and port differ | write the settings as they have them, or give this one a name of its own, as in shared_name = \"analytics\""
+    );
+}
+
+/// A secret in it is one as in any container.
+#[test]
+fn a_secret_it_reads_stays_one() {
+    let db = DB
+        .replace("\"hunter2x\"", "var.pw")
+        .replace(":hunter2x@", ":${var.pw}@");
+    let src = format!(
+        "variable \"pw\" {{\n  default   = \"hunter2x\"\n  sensitive = true\n}}\n{db}output \"o\" {{\n  value = container.db.url\n}}\noutput \"at\" {{\n  value = container.db.address\n}}\n"
+    );
+    let cfg = World::new().load(&src, &NoShares).unwrap();
+    assert!(cfg.outputs["o"].sensitive && !cfg.outputs["at"].sensitive);
+    let db = cfg.instance("db").unwrap();
+    assert_eq!(
+        db.url_shown("a:1").unwrap(),
+        "postgres://postgres:${var.pw}@a:1/market"
+    );
+    assert!(!format!("{:?}", db.shared()).contains("hunter2x"));
+}
+
+#[test]
+fn an_env_file_that_is_not_there_is_warned_of() {
+    let w = World::new();
+    let src = plus("env_file = \"db.env\"");
+    let without = w.load(&src, &NoShares).unwrap();
+    let said = without.warnings.join("\n");
+    assert!(
+        said.contains("container \"db\": env_file") && said.contains("does not exist"),
+        "{said}"
+    );
+    std::fs::write(w.project().join("db.env"), "POSTGRES_USER=me\n").unwrap();
+    let with = w.load(&src, &NoShares).unwrap();
+    assert!(with.warnings.is_empty(), "{:?}", with.warnings);
+    let settings = |c: &Config| c.instance("db").unwrap().shared().unwrap().settings.clone();
+    assert_eq!(
+        settings(&with).differs(&settings(&without)),
+        ["POSTGRES_USER"]
+    );
 }
 
 #[test]
@@ -393,53 +512,6 @@ fn its_name_is_one_across_the_stack() {
         e.starts_with("4:1 | container \"db\": the name \"db\" is already taken"),
         "{e}"
     );
-}
-
-/// Nobody has answered for the url yet: what takes it apart is no mistake, in lint or in the shape pass.
-#[test]
-fn an_expression_over_the_url_loads_before_it_is_known() {
-    let src = format!(
-        "{DB}{}",
-        r#"app "api" {
-  run   = "api ${split("/", container.db.url)[3]}"
-  port  = 80
-  ready = http("/${split("/", container.db.url)[3]}")
-  env   = {
-    NAME = split("/", container.db.url)[3]
-    PART = "db-${regex("[a-z]+$", container.db.url)}-x"
-    SIDE = split("@", container.db.url)[1] == "x" ? "a" : "b"
-  }
-}
-container "web" {
-  image   = "web:1"
-  command = ["serve", split("/", container.db.url)[3]]
-  env     = { NAME = upper(split("/", container.db.url)[3]) }
-}
-module postgres "own" {
-  version = 16
-  owner   = split("/", container.db.url)[3]
-}
-output "name" {
-  value = split("/", container.db.url)[3]
-}
-"#
-    );
-    let w = World::new();
-    for cfg in [
-        w.shape(&src, &Nobody).unwrap(),
-        w.load(&src, &NoShares).unwrap(),
-    ] {
-        let api = env(&cfg, "api");
-        assert_eq!(api["NAME"], "split(\"/\", container.db.url)[3]");
-        assert!(api["PART"].starts_with("db-${regex("), "{api:?}");
-        let run = &cfg.instance("api").unwrap().command().unwrap().run;
-        assert_eq!(run, "api ${split(\"/\", container.db.url)[3]}");
-        assert!(cfg.warnings.is_empty(), "{:?}", cfg.warnings);
-    }
-    let cfg = w.load(&src, &Recording::default()).unwrap();
-    assert_eq!(env(&cfg, "api")["NAME"], "market");
-    assert_eq!(env(&cfg, "web")["NAME"], "MARKET");
-    assert_eq!(cfg.outputs["name"].value, "market");
 }
 
 #[derive(Debug)]
@@ -466,9 +538,7 @@ impl Outside for Asked {
 fn the_engine_asks_for_it_when_somebody_can() {
     use doze_config::stack::{Wiring, to_stack};
     let w = World::new();
-    let cfg = w
-        .load(&format!("{NAMES}{DB}{API}"), &Recording::default())
-        .unwrap();
+    let cfg = w.load(&format!("{NAMES}{DB}{API}"), &NoShares).unwrap();
     assert_eq!(cfg.instance("api").unwrap().deps.len(), 1);
     let planner = |_: &doze_config::Instance| -> std::sync::Arc<dyn doze_engine::Planner> {
         panic!("nothing to plan")
@@ -486,7 +556,7 @@ fn the_engine_asks_for_it_when_somebody_can() {
 
     let asks = |i: &doze_config::Instance| -> Option<std::sync::Arc<dyn Outside>> {
         i.shared()
-            .map(|image| std::sync::Arc::new(Asked(image.to_string())) as _)
+            .map(|shared| std::sync::Arc::new(Asked(shared.name.clone())) as _)
     };
     let asking = Wiring {
         outside: &asks,
@@ -504,7 +574,7 @@ fn the_engine_asks_for_it_when_somebody_can() {
     // `my_db` and `my-db` would both publish my-db.market.doze, were one of them not shared.
     let other = "app \"my-db\" {\n  run = \"x\"\n}\n";
     let shared = DB.replace("\"db\"", "\"my_db\"");
-    w.load(&format!("{NAMES}{shared}{other}"), &Recording::default())
+    w.load(&format!("{NAMES}{shared}{other}"), &NoShares)
         .unwrap();
     let own = shared.replace("  shared = true\n", "");
     let e = w
@@ -514,23 +584,11 @@ fn the_engine_asks_for_it_when_somebody_can() {
 }
 
 #[test]
-fn why_it_cannot_be_had_is_said_at_the_block() {
-    let shares = Recording {
-        refuse: "its container is not running",
-        ..Recording::default()
-    };
-    let e = World::new().load(DB, &shares).unwrap_err();
-    assert_eq!(
-        said(&e),
-        "1:1 | container \"db\": its container is not running | "
+fn per_stack_and_use_are_no_blocks() {
+    let e = refused(
+        "container \"db\" {\n  image = \"a\"\n  port = 1\n  per_stack {\n    url = \"a://$HOST\"\n  }\n}\n",
     );
-}
-
-#[test]
-fn the_answer_does_not_print_the_password() {
-    let j = Joined {
-        address: "a:1".into(),
-        url: "postgres://market:0f3c@a:1/market".into(),
-    };
-    assert!(!format!("{j:?}").contains("0f3c"));
+    assert!(e.starts_with("4:3 | Unsupported block type"), "{e}");
+    let e = refused("use \"db\" {\n  container = \"postgres\"\n}\n");
+    assert!(e.starts_with("1:1 | "), "{e}");
 }

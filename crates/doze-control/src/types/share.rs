@@ -30,6 +30,9 @@ pub struct ShareAsk {
     /// `share.join`, `share.ready`: a person agreed that it is changed to these settings for every project using it.
     #[serde(skip_serializing_if = "is_false")]
     pub change: bool,
+    /// `share.join`: answer as it would, and change nothing.
+    #[serde(skip_serializing_if = "is_false")]
+    pub check: bool,
     /// `share.keep`: every shared container the project's doze.hcl has now. An empty list says that it has none.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub names: Vec<String>,

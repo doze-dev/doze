@@ -243,21 +243,3 @@ fn what_the_module_reads_is_not_refused() {
             .ends_with("Did you mean to define a block of type \"role\"?")
     );
 }
-
-/// What reads the url of a shared container has no value to check until somebody has answered: no type is wrong yet.
-#[test]
-fn an_argument_that_reads_a_url_nobody_has_answered_is_not_checked() {
-    let src = format!(
-        "container \"common\" {{\n  image = \"postgres:18\"\n  shared = true\n}}\n{}",
-        block(
-            "  max_connections = split(\"/\", container.common.url)[3]\n  extensions = split(\",\", container.common.url)\n"
-        )
-    );
-    for shape in [true, false] {
-        run("shared", &src, shape).unwrap();
-    }
-    // Its name still is.
-    let src = src.replace("extensions", "extension");
-    let e = run("shared", &src, false).unwrap_err();
-    assert_eq!(first(&e).0, "Unsupported argument");
-}

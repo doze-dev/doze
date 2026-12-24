@@ -52,7 +52,7 @@ pub(crate) fn shared(ctx: &Ctx<'_>, stack: &Stack) -> Result<(), Diagnostic> {
     match doze_daemon::shares::refused(&cfg, &ctx.home, exe, crate::ctx::VERSION) {
         Some(refusal) => Err(Diagnostic::new(ids::DAEMON_REFUSED, refusal.to_string())
             .note("the running stack goes on as it is: nothing was stopped")
-            .fix(&refusal.fix())),
+            .fix(refusal.fix())),
         None => Ok(()),
     }
 }
