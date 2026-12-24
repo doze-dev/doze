@@ -80,11 +80,18 @@ names! {
         /// `output`s that read one): what every reader is shown follows, and no instance is stopped or started.
         /// Refused when anything else that the daemon runs with changed, a block's or the stack's.
         Reread = "reread",
-        /// Rust daemon, additive, the daemon of the shared containers alone: a project's part of one
-        /// (`Request::share`), put on the record if it is new and told as it is (`Response::share`). Wakes nothing.
+        /// Rust daemon, additive, the daemon of the shared containers alone, as all `share.` ops: a project uses one,
+        /// by name and settings (`Request::share`). It is told where it is (`Response::share`), or refused with the
+        /// code `differs`. Wakes nothing.
         ShareJoin = "share.join",
-        /// The same, with the container awake and the part made in it: it answers when that is so.
+        /// The same, with the container awake and its data known: it answers when connections go through to it.
         ShareReady = "share.ready",
+        /// Every shared container the project's doze.hcl has now (`ShareAsk::names`); it uses no other from here on.
+        /// Nothing is stopped or deleted. Said at each start of a project, and again when the daemon is back.
+        ShareKeep = "share.keep",
+        /// The project stopped every app and task that uses the container, because its data is new (`ShareAsk::data`).
+        /// Said twice, or of data that is not the newest, it changes nothing.
+        ShareQuiet = "share.quiet",
         /// The data of one stack's part deleted, and the part made again (or not: `ShareAsk::forget`). Every other
         /// stack's is left alone.
         ShareReset = "share.reset",
@@ -188,6 +195,9 @@ pub mod fault {
     /// Rust daemon, additive: the daemon is ending, to make room for a newer doze's. Once its lock is free, that one is
     /// to be started, and asked.
     pub const LEAVING: &str = "leaving";
+    /// Rust daemon, additive: other projects use the shared container with other settings (`ShareView::differs`), and
+    /// nobody said that it is to be changed for them too.
+    pub const DIFFERS: &str = "differs";
 }
 
 /// What a subscribe request asks for (Go `Subscription`).
@@ -207,6 +217,9 @@ pub struct Subscription {
     pub panel: String,
     /// The row of the panel's table the stream follows.
     pub selector: String,
+    /// Whose stream it is, told to the daemon of the shared containers: when the data of one is new, it is opened again
+    /// once each connected project that uses it said `share.quiet`. A stream without one is not waited for.
+    pub project: Option<super::share::ShareProject>,
 }
 
 impl Subscription {

@@ -9,7 +9,7 @@ use crate::{
 };
 
 /// The daemon of the shared containers and this doze do not know the same requests.
-const OTHER_DOZE: &str = "the shared containers are run by another version of doze, which does not know this request. Update doze to the newest version you have on this machine";
+pub(super) const OTHER_DOZE: &str = "the shared containers are run by another version of doze, which does not know this request. Update doze to the newest version you have on this machine";
 
 impl Connection {
     /// The stack right now, with each running instance's meters (`status`).

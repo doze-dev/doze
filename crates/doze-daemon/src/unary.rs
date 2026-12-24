@@ -76,6 +76,10 @@ async fn dispatch(d: &Daemon, op: Op, req: &doze_control::Request) -> Response {
         Op::ShareJoin | Op::ShareReady | Op::ShareReset => {
             return crate::share::answer(d, op, req.share.as_ref()).await;
         }
+        // The next commit's.
+        Op::ShareKeep | Op::ShareQuiet => {
+            return failed(&format!("unknown op: {}", op.as_str()), "");
+        }
         Op::ShareStop => return crate::share::stop(d, req.build.as_ref()),
         Op::Remove => return crate::live::remove(d, &req.db, req.wipe).await,
         // Streams and cancel are the session's.

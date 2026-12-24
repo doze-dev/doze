@@ -676,6 +676,7 @@ impl Container {
                 Phase::Made(m) if m.setup == self.setup => m.id.clone(),
                 _ => String::new(),
             },
+            ..ShareView::default()
         }
     }
 }
