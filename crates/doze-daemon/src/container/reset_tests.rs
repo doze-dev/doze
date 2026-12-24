@@ -876,20 +876,23 @@ async fn a_daemon_and_a_plan_without_one_run_the_same_tasks_again() {
     let path = s.0.join("doze.hcl").to_string_lossy().into_owned();
     let home = s.0.join("home").to_string_lossy().into_owned();
     let env = BTreeMap::from([("DOZE_HOME".to_owned(), home)]);
-    let cfg = crate::entry::with_options("0.0.0", &doze_config::NoModules, env, |o| {
-        doze_config::parse(&format!("{DB}{TASKS}"), &path, o, false)
-    })
-    .unwrap();
+    let read = |tasks: &str| {
+        crate::entry::with_options("0.0.0", &doze_config::NoModules, env.clone(), |o| {
+            doze_config::parse(&format!("{DB}{tasks}"), &path, o, false)
+        })
+        .unwrap()
+    };
+    let cfg = read(TASKS);
     let p = planner(&s.0, DB);
-    let stack = doze_config::stack::to_stack(
-        &cfg,
-        &doze_config::stack::Wiring {
+    let engine = |cfg: &doze_config::Config| {
+        let wiring = doze_config::stack::Wiring {
             planner: &|_| p.clone(),
             extra_env: BTreeMap::new(),
             fetch: None,
-        },
-    );
-    let e = Engine::new(stack).unwrap();
+        };
+        Engine::new(doze_config::stack::to_stack(cfg, &wiring)).unwrap()
+    };
+    let e = engine(&cfg);
     for t in ["migrate", "lint", "seed", "views"] {
         ran(&e, t);
     }
@@ -919,4 +922,10 @@ async fn a_daemon_and_a_plan_without_one_run_the_same_tasks_again() {
         ["db's data is new"; 3]
     );
     assert_eq!(stale("lint"), "");
+
+    // Enabled again, in the daemon of another day: it runs when something needs it.
+    let e = engine(&read(&TASKS.replace("enabled = false", "enabled = true")));
+    let (needed, last) = (doze_engine::tasks::Ask::Needed, e.task_record("seed"));
+    let why = doze_engine::tasks::why_run(needed, false, false, "", last.as_ref(), None);
+    assert_eq!(why.as_deref(), Some("db's data is new"));
 }
