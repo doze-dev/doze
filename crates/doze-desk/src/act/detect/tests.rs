@@ -41,7 +41,7 @@ fn detect(dir: &Path) -> super::Detected {
     super::detect(dir, &hints())
 }
 
-/// The generic default: with no module declaring anything, nothing is guessed as a module; a compose image is a service.
+/// The generic default: with no module declaring anything, nothing is guessed as a module; a compose image is a container.
 #[test]
 fn without_declarations_nothing_is_a_module() {
     let dir = tempfile::tempdir().unwrap();
@@ -59,8 +59,8 @@ fn without_declarations_nothing_is_a_module() {
     let d = super::detect(p, &[]);
     assert!(d.modules.is_empty());
     assert_eq!(
-        d.services.first().map(|s| s.becomes.as_str()),
-        Some("service \"db\"")
+        d.containers.first().map(|s| s.becomes.as_str()),
+        Some("container \"db\"")
     );
 }
 
@@ -81,7 +81,7 @@ fn a_node_app_with_a_postgres_beside_it() {
     )
     .unwrap();
     let d = detect(p);
-    assert_eq!(d.counts(), ["1 app", "2 modules", "1 service", "1 task"]);
+    assert_eq!(d.counts(), ["1 app", "2 modules", "1 container", "1 task"]);
     let lines: Vec<(String, String, String)> = d
         .items()
         .into_iter()

@@ -23,7 +23,7 @@ pub struct Found {
 pub struct Detected {
     pub apps: Vec<Found>,
     pub modules: Vec<Found>,
-    pub services: Vec<Found>,
+    pub containers: Vec<Found>,
     pub tasks: Vec<Found>,
 }
 
@@ -33,7 +33,7 @@ impl Detected {
         [
             (self.apps.len(), "app"),
             (self.modules.len(), "module"),
-            (self.services.len(), "service"),
+            (self.containers.len(), "container"),
             (self.tasks.len(), "task"),
         ]
         .into_iter()
@@ -44,7 +44,7 @@ impl Detected {
 
     /// Every line, apps first.
     pub fn items(&self) -> Vec<Found> {
-        [&self.apps, &self.modules, &self.services, &self.tasks]
+        [&self.apps, &self.modules, &self.containers, &self.tasks]
             .into_iter()
             .flatten()
             .cloned()
@@ -89,7 +89,7 @@ struct Scan<'h> {
     hints: &'h [ModuleHints],
     out: Detected,
     modules: BTreeMap<String, Found>,
-    services: BTreeMap<String, Found>,
+    containers: BTreeMap<String, Found>,
 }
 
 impl Scan<'_> {
@@ -103,8 +103,8 @@ impl Scan<'_> {
             });
     }
 
-    fn service(&mut self, name: &str, image: &str, why: String) {
-        self.services
+    fn container(&mut self, name: &str, image: &str, why: String) {
+        self.containers
             .entry(name.to_owned())
             .or_insert_with(|| Found {
                 name: name.to_owned(),
@@ -113,7 +113,7 @@ impl Scan<'_> {
                 } else {
                     format!("image {image} · {why}")
                 },
-                becomes: format!("service {name:?}"),
+                becomes: format!("container {name:?}"),
             });
     }
 
@@ -150,7 +150,7 @@ pub fn detect(dir: &Path, hints: &[ModuleHints]) -> Detected {
         hints,
         out: Detected::default(),
         modules: BTreeMap::new(),
-        services: BTreeMap::new(),
+        containers: BTreeMap::new(),
     };
     let read = |f: &str| std::fs::read_to_string(dir.join(f)).ok();
     if let Some(m) = read("go.mod") {
@@ -170,7 +170,7 @@ pub fn detect(dir: &Path, hints: &[ModuleHints]) -> Detected {
             let base = image_base(&image);
             let why = format!("{file} has a {base} service");
             if !s.need(|d| image_needs(d, &base), &why) {
-                s.service(
+                s.container(
                     &slug(&svc),
                     &image,
                     format!("{file} has a {svc} service ({image})"),
@@ -195,7 +195,7 @@ pub fn detect(dir: &Path, hints: &[ModuleHints]) -> Detected {
         }
     }
     s.out.modules = s.modules.into_values().collect();
-    s.out.services = s.services.into_values().collect();
+    s.out.containers = s.containers.into_values().collect();
     s.out
 }
 

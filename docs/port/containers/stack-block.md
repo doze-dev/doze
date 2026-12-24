@@ -253,13 +253,35 @@ needs a doze that reads it: older doze refuses it with that message.
 ## 7. Left out on purpose
 
 Builds (`build = "./Dockerfile"`), several fronted ports (`ports`), healthchecks from the image, resource limits,
-networks and aliases, Compose import (E4c), editing from the app (H1: `doze add --as container` keeps writing a
-`service` with `docker run` until H1's edit library writes this block), freezing in place of stopping on sleep (a
+networks and aliases, editing from the app (H1), freezing in place of stopping on sleep (a
 follow-up: it needs an engine operation to freeze and thaw a container the stack owns; wakes would then be the
 engine's thaw, not a container start), Linux names, and adding a container to `market` or `shop` (a separate
 doze-examples PR, approved first).
 
-## 8. Pull requests
+## 8. What `doze init` and `doze add` write
+
+Both write this block (`crates/doze-detect`): from a Compose file, from what the code uses, or from an image's name.
+A table of well-known images there (`src/recipes.rs`) gives each its tag, port, data path, development login, probe
+and `url`; only `init`, `add` and detection read it, and the daemon and the app know no image.
+
+| In a Compose service | In the block |
+|---|---|
+| `image`, `environment`, `command`, `entrypoint`, `user`, `working_dir`, `platform` | the attribute of the same meaning |
+| `ports` | `port`, and `host_port` where it differs; the first one is fronted, the others are said |
+| a named or unnamed volume | `volume` |
+| a bind mount | `mount`, its source as written |
+| `healthcheck` | `ready` and `ready_timeout` |
+| `depends_on` | `after` |
+| `env_file` | `env_file`, when there is one |
+| `${VAR}` in a value | `env("VAR", default)`, never the value `.env` has |
+| `profiles` | `enabled = false` |
+| secrets and configs that are files of the project | a read-only `mount` where Compose puts them |
+| `tmpfs`, networks, limits, `restart` and the rest | a comment above the block, and a line of the output |
+| `build` | no block, as doze builds no image: a line at the foot of the file and in the output says to write an app |
+
+`env()` reads the environment doze runs in, not `.env`, so a variable only `.env` sets is said beside the block.
+
+## 9. Pull requests
 
 1. **Config** (doze-config, doze-hcl untouched): `Kind::Container`, the decl and spec, validation with positions,
    references, overrides, lint, shape pass, difference 15. About 3 days.

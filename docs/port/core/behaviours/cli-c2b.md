@@ -3,21 +3,20 @@
 Distilled from Go `cmd/doze/{add,init,modules,open}.go` and `internal/detect` at doze 23b73d6, and the CLI proposal
 (`cli-design`: rules 1 to 8, "Beyond Go"). Each item names the Rust test or oracle that holds it.
 
-**Oracles.** doze-detect: Go's `detect.Scan` + `Scaffold` over 121 projects (120 generated, and `examples/shop`),
-recorded through `go build -overlay` so the doze checkout is never touched: 121/121 identical
-(`crates/doze-detect/tests/go_oracle.rs`). `add` and `init`: Go's own `doze` binary, offline with its built-in starters,
-against the Rust one with a registry whose modules declare the same facts: `add` 6/6 scenarios (23 commands, files and
-stdout identical), `init -y` 101/101 files (`crates/doze-cli/tests/go_add_init.rs`). There are no Go goldens for these
-commands in `cmd/doze/testdata`, so these recordings are the oracle.
+**Goldens.** doze-detect: 121 projects (120 generated for Go's `detect.Scan`, and `examples/shop`) and the stacks of
+`tests/fixtures/stacks`, each with the doze.hcl expected of it, which doze's own parser loads
+(`crates/doze-detect/tests/projects.rs`). Go wrote `module` blocks and `docker run` services where these have
+`container` blocks, so the files are doze's own and no longer Go's. `init` writes the same files through the CLI, and
+`add` every known image (`crates/doze-cli/tests/add_init.rs`).
 
 | # | Behaviour | Held by |
 |---|---|---|
-| 1 | Module knowledge comes only from what modules declare (`meta.yaml` through doze-fetch: label, port, default version, category, `detect`); the signed index's newest engine stands in for a missing default version. No engine table anywhere in the CLI or doze-detect | `go_add_init.rs` (the registry declares Go's table), `nothing_declared_nothing_guessed` |
-| 2 | `add <module>` writes Go's block beside what is there (comments, order kept: doze-hcl's editor), a free name (`db2`) when taken, `stack = "<folder>"` and a blank line first in a new file; the result must read as a config or nothing is written (exit 1) | `go_add_init.rs`, transcripts `add`, `add-fresh`, `doze-hcl/tests/edit_sequence.rs` |
-| 3 | `add <service>`: a binary on the PATH runs it, a known one runs as a container, anything else is a download to fill in; `--as installed\|container\|download`; `--as` on a module is refused (exit 1) | `go_add_init.rs` (services), transcript `add` |
-| 4 | `add`'s output is Go's: the "not a module" preamble, the block as built, the wiring line, `✓ added to doze.hcl — doze lint · doze up` or `(dry run: nothing written)` | `go_add_init.rs` |
-| 5 | Better than Go: a name one letter from a module or service doze knows is "did you mean" (exit 4), not a silent service; a taken service name's block takes the free name (Go labelled it with the taken one); the registry unreachable with no copy is exit 10 with the way out (`--as`) | transcripts `add`, `add-offline` |
-| 6 | `init` reads go.mod (block and one-line `require`: F6), Go main packages (imports, variables, a port literal), package.json, a compose file (aliases never expanded), a Makefile, `.env`; each block says why | `go_oracle.rs`, transcript `init` |
+| 1 | A well-known image comes from doze-detect's table (`recipes.rs`), with no registry; a module of the same name is not chosen. Other module knowledge comes only from what modules declare (`meta.yaml` through doze-fetch: label, port, default version, category, `detect`); the signed index's newest engine stands in for a missing default version | `add_init.rs` (a registry that declares the engines too), `every_known_image_is_added_as_a_container_without_the_registry` |
+| 2 | `add <what>` writes the block beside what is there (comments, order kept: doze-hcl's editor), a free name (`db2`) when taken, `stack = "<folder>"` and a blank line first in a new file; the result must read as a config or nothing is written (exit 1) | `add_init.rs`, transcripts `add`, `add-fresh`, `doze-hcl/tests/edit_sequence.rs` |
+| 3 | `add <image>` (a name with `/`, `:` or `@`, or any with `--as container`) writes a container; a name nothing knows is a service with a download to fill in; `--as installed` runs a known program from the PATH and is refused when it can't; `--as` on a module is refused (exit 1) | `add_init.rs`, transcripts `add`, `add-offline` |
+| 4 | `add` prints the block as built, the wiring line (`DATABASE_URL = container.db.url`), `✓ added to doze.hcl — doze lint · doze up` or `(dry run: nothing written)`; a usual port that is taken becomes the next free `host_port` | transcripts `add`, `add-ports`, `add-ports-names` |
+| 5 | Better than Go: a name one letter from a module or image doze knows is "did you mean" (exit 4), not a silent service; a taken service name's block takes the free name (Go labelled it with the taken one); the registry unreachable with no copy is exit 10 with the way out (`--as`) | transcripts `add`, `add-offline` |
+| 6 | `init` reads go.mod (block and one-line `require`: F6), Go main packages (imports, variables, a port literal), package.json, a compose file (aliases never expanded), a Makefile, `.env`; each block says why | `projects.rs`, transcript `init` |
 | 7 | `init` never invents: nothing found writes a commented starter (Go wrote postgres); `--wizard` has no default pick; no module's declaration to be had (offline, nothing cached) is exit 11 with the reason | transcripts `init-empty`, `init-offline` |
 | 8 | `init` asks before writing on a terminal (Enter is yes), not under `-y` or a pipe; `--dry-run` prints the file; an existing doze.hcl needs `--force` (exit 1) | transcript `init` |
 | 9 | `modules upgrade [module…]`: the modules doze.hcl declares (its shape, offline) or the ones named, resolved again, the build downloaded and verified, pinned through doze-fetch's locked writer keyed by doze.lock's canonical path; Go's table and closing lines | transcripts `modules-upgrade`, `modules-upgrade-offline`, doze-fetch `one_file_reached_two_ways_keeps_both_pins` |
