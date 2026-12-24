@@ -51,7 +51,7 @@ fn cell(l: Look) -> Cell {
         Look::Dozing => Cell::Dozing,
         Look::Waking | Look::Restarting | Look::Waiting => Cell::Waking,
         Look::Failed | Look::Crashing | Look::Tainted | Look::Refused => Cell::Failed,
-        Look::Asleep | Look::NotRun => Cell::Asleep,
+        Look::Asleep | Look::NotRun | Look::Unknown => Cell::Asleep,
         Look::Off | Look::Paused => Cell::Off,
     }
 }
