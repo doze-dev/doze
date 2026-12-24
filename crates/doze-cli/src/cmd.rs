@@ -39,6 +39,7 @@ pub(crate) mod report;
 mod reread;
 mod run;
 pub(crate) mod setup;
+mod shares;
 pub(crate) mod status;
 pub(crate) mod stub;
 mod sync;
