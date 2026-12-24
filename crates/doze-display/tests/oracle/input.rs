@@ -122,6 +122,7 @@ impl InstIn {
             web_url: self.web_url,
             name_held: self.name_held,
             url: self.url,
+            url_shown: String::new(),
             resource: self.resource,
             data_dir: self.data_dir,
             last_error: self.last_error,

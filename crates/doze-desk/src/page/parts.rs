@@ -187,7 +187,8 @@ pub fn path_line(
     parts.join(" · ")
 }
 
-/// The connect card's rows, as the Instance board lists them. (Go `connectRows`.)
+/// The connect card's rows, as the Instance board lists them: a secret is drawn as doze.hcl writes it, and Copy hands
+/// it over. (Go `connectRows`.)
 pub fn connect_rows(wire: &wire::InstanceView, v: &words::Instance) -> Vec<Kv> {
     let mut rows = Vec::new();
     if !wire.https.is_empty() {
@@ -204,7 +205,7 @@ pub fn connect_rows(wire: &wire::InstanceView, v: &words::Instance) -> Vec<Kv> {
         }
     }
     if !wire.url.is_empty() {
-        rows.push(Kv::mono(URL, &wire.url, &wire.url));
+        rows.push(Kv::mono(URL, &wire.shown(&wire.url), &wire.url));
     }
     if !wire.env_var.is_empty() {
         let copy = format!("export {}={}", wire.env_var, wire.url);

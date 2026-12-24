@@ -23,6 +23,7 @@ use crate::view::View;
 use doze_control::{InstanceView, Snapshot, words};
 use doze_display::{Look, Tone};
 use serde::Serialize;
+use std::borrow::Cow;
 use std::time::{Duration, SystemTime};
 
 /// `doze status`.
@@ -248,7 +249,8 @@ enum Category {
     Use,
 }
 
-/// A `service` is a service, a `task` a task, a `container` a container and a `use` one of the shared stack's, an `app` (the process engine) an app, everything else a module.
+/// A `service` is a service, a `task` a task, a `container` a container and a `use` one of the shared stack's, an `app`
+/// (the process engine) an app, everything else a module.
 fn category(v: &InstanceView) -> Category {
     match v.kind.as_str() {
         "service" => Category::Service,
@@ -363,14 +365,15 @@ struct Service<'a> {
     #[serde(skip_serializing_if = "str::is_empty")]
     address: &'a str,
     /// What Open opens, finished: port-less behind a doze front door.
-    #[serde(skip_serializing_if = "str::is_empty")]
-    open_url: &'a str,
+    #[serde(skip_serializing_if = "blank")]
+    open_url: Cow<'a, str>,
     #[serde(skip_serializing_if = "str::is_empty")]
     bind: &'a str,
     #[serde(skip_serializing_if = "str::is_empty")]
     domain: &'a str,
-    #[serde(skip_serializing_if = "str::is_empty")]
-    url: &'a str,
+    /// Its connection string, a secret in it as doze.hcl writes it (`doze url` gives it whole).
+    #[serde(skip_serializing_if = "blank")]
+    url: Cow<'a, str>,
     #[serde(skip_serializing_if = "str::is_empty")]
     resource: &'a str,
     conns: i64,
@@ -380,10 +383,15 @@ struct Service<'a> {
     depends_on: Vec<&'a str>,
     /// What the daemon knows of it; absent when no daemon runs the stack.
     #[serde(skip_serializing_if = "Option::is_none")]
-    live: Option<&'a InstanceView>,
+    live: Option<InstanceView>,
     /// What doze.hcl writes of it: `run`, `port`, `domains`, `needs` (the file's order), `refs` (its words).
     #[serde(flatten, skip_serializing_if = "Option::is_none")]
     written: Option<&'a declared::Written>,
+}
+
+#[allow(clippy::ptr_arg)] // WHY: serde's skip_serializing_if passes the field itself
+fn blank(s: &Cow<'_, str>) -> bool {
+    s.is_empty()
 }
 
 fn service<'a>(
@@ -410,16 +418,16 @@ fn service<'a>(
         enabled: !v.paused,
         endpoint: &v.endpoint,
         address: &v.address,
-        open_url: &v.open_url,
+        open_url: v.shown(&v.open_url),
         bind: &v.bind,
         domain: &v.domain,
-        url: &v.url,
+        url: v.shown(&v.url),
         resource: &v.resource,
         conns: v.conns,
         mem_bytes: v.ram,
         cpu_percent: v.cpu,
         depends_on: deps,
-        live: running.then_some(v),
+        live: running.then(|| v.to_show()),
         written,
     }
 }

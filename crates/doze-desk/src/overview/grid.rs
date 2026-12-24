@@ -133,8 +133,7 @@ struct Flow<'a> {
     shared: Vec<&'a str>,
 }
 
-/// What an app uses rather than calls: a module, a service, a container, the shared stack's too. (A container was read as a task, so an app
-/// that referred to one showed it under "Before it".)
+/// What an app uses rather than calls: a module, a service, a container, one of the shared stack's too.
 pub(super) fn is_shared(kind: &str) -> bool {
     matches!(kind, "module" | "service" | "container" | "use" | "")
 }

@@ -44,13 +44,14 @@ fn view(cfg: &Config, i: &Instance, names: &doze_names::Peek) -> InstanceView {
         address: d.address,
         open_url: d.open_url,
         url: d.url,
+        url_shown: d.url_shown,
         needs: i.deps.iter().map(|d| d.name.clone()).collect(),
         declared: true,
         paused: !i.enabled,
         // A container's image, where the daemon puts it too (what the engine column shows), or which shared container
         // a `use` stands for.
         run: match &i.spec {
-            Spec::Container(c) => c.image.clone(),
+            Spec::Container(_) => i.run_shown(),
             Spec::Use(u) => format!("shared {}", u.container),
             Spec::Command(_) | Spec::Module(_) | Spec::None => String::new(),
         },
@@ -59,7 +60,7 @@ fn view(cfg: &Config, i: &Instance, names: &doze_names::Peek) -> InstanceView {
 }
 
 /// What doze.hcl writes of an instance, for the app (`status --json`, daemon up or down): its run line, its port, its
-/// domains, what it needs (the file's order), the file's own words where it refers to each (the Grid's tooltips), and
+/// domains (a secret in the run line as the file writes it), what it needs (the file's order), the file's own words where it refers to each (the Grid's tooltips), and
 /// the 127.0.0.1 ports it fixes (doze-config's one rule; the checks before Up look only at them). The loader is their
 /// one reader: the app reads no doze.hcl itself.
 #[derive(Debug, Clone, Default, serde::Serialize)]
@@ -95,7 +96,7 @@ pub(crate) fn written(cfg: &Config) -> std::collections::BTreeMap<String, Writte
         .iter()
         .map(|i| {
             let run = match &i.spec {
-                doze_config::Spec::Command(c) => c.run.clone(),
+                doze_config::Spec::Command(_) => i.run_shown(),
                 _ => String::new(),
             };
             let w = Written {
