@@ -245,6 +245,9 @@ pub struct Instance {
     pub held_by: Option<HeldBy>,
     /// `checks`: what its running processes say is wrong with it.
     pub checks: Vec<crate::health::Check>,
+    /// `shared`: the container is one other stacks use too, and what this stack has there. The rest of the instance
+    /// says that container's state.
+    pub shared: Option<crate::shared::Shared>,
 }
 
 /// Who holds a port a start could not listen on (`HeldByView`): this stack's own instance (`own`), another stack's
@@ -297,6 +300,13 @@ impl Instance {
     #[must_use]
     pub fn shown<'t>(&self, text: &'t str) -> std::borrow::Cow<'t, str> {
         url_shown(text, &self.url, &self.url_shown)
+    }
+
+    /// One of the stack's own services: what every count and sum of a stack counts. A task runs once and is gone, and
+    /// a container other stacks use too is not this one's.
+    #[must_use]
+    pub fn counts(&self) -> bool {
+        !self.is_task() && self.shared.is_none()
     }
 
     pub(crate) fn is_task(&self) -> bool {
