@@ -118,7 +118,7 @@ async fn a_first_start_past_its_bound_keeps_all_its_data() {
         (e.unwrap(), p)
     };
     let (e, p) = run("  ready_timeout = \"8s\"\n");
-    let (_follower, _reaper) = (follow(&e, std::slice::from_ref(&p)), e.background());
+    let (follower, _reaper) = (follow(&e, std::slice::from_ref(&p)), e.background());
     let t = Instant::now();
     let why = e.wake("seed", Cause::Connection).await.unwrap_err();
     let first = why.to_string().lines().next().unwrap().to_owned();
@@ -146,7 +146,9 @@ async fn a_first_start_past_its_bound_keeps_all_its_data() {
     }
     println!("asleep {:?} after that", asleep.elapsed());
     let made = p.prepare().unwrap().id;
+    // The first daemon ends, and its follower with it: left to run, it would put to sleep what the next one wakes.
     e.shutdown().await;
+    follower.unwrap().abort();
 
     let (e, p) = run("  ready = exec(\"pg_isready -h 127.0.0.1\")\n");
     let _follower = follow(&e, std::slice::from_ref(&p));
