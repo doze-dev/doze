@@ -12,6 +12,9 @@ use crate::reach::{engine_version, first_unmet, holder_named, short_run};
 /// The third column: what the thing is, then what it is doing about it. (Go: `What`.)
 #[must_use]
 pub fn what(v: &Instance, snap: &Snapshot, now: SystemTime) -> String {
+    if v.shared.is_some() {
+        return format!("{} · {}", v.run, crate::shared::because(v, snap, now));
+    }
     let mut base = match v.kind {
         Kind::App | Kind::Service => short_run(&v.run).into_owned(),
         // Its image, as the block names it (the daemon puts it where an app's run line goes).
@@ -84,6 +87,8 @@ pub(crate) fn took(t: &TaskRecord, to: i64) -> String {
 pub fn because(v: &Instance, snap: &Snapshot, now: SystemTime) -> String {
     if v.paused {
         "enabled = false in doze.hcl".to_owned()
+    } else if v.shared.is_some() {
+        crate::shared::because(v, snap, now)
     } else if v.disabled {
         "turned off; nothing wakes it until it is switched on".to_owned()
     } else if v.kind == Kind::Task {

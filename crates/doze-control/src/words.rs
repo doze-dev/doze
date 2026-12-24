@@ -51,6 +51,8 @@ pub fn instance(v: &wire::InstanceView) -> words::Instance {
         next_restart: time(&v.next_restart),
         held_by: v.held_by.as_ref().map(wire::HeldByView::words),
         checks: v.checks.iter().map(check).collect(),
+        waits_for: v.waits_for.iter().map(|p| p.name.clone()).collect(),
+        shared: Some(v.shared.clone()).filter(|n| !n.is_empty()),
     }
 }
 

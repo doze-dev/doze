@@ -34,6 +34,7 @@ mod reach;
 mod rows;
 mod runs;
 mod series;
+mod shared;
 mod streak;
 mod tabs;
 mod usage;
@@ -75,6 +76,7 @@ pub use series::{
     Meter, SAMPLE_EVERY, Share, cores, cores_unit, mem_unit, scale, share_cells, shares, span_word,
     squeeze, squeeze_timed, stats,
 };
+pub use shared::{REFUSED, SHARED_MARK};
 pub use streak::{STEADY_AFTER, cause, gave_up, in_streak, tries};
 pub use tabs::{
     TAB_LAST_RUN, TAB_LOGS, TAB_OVERVIEW, TAB_WEB, Tab, console_body, console_tabs, has_web, tabs,

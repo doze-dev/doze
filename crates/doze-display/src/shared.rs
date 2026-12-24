@@ -1,0 +1,132 @@
+//! A container several stacks share, as one of them says it: the mark, and the few words beside the state. The state
+//! itself is the container's, folded in once (`doze_control::shared::said`).
+
+use std::time::SystemTime;
+
+use crate::format::plural;
+use crate::look::{Look, look};
+use crate::model::{Instance, Snapshot, State};
+
+/// The word of the mark beside a shared container's name.
+pub const SHARED_MARK: &str = "shared";
+
+/// The state of a shared container that this stack was started without; its error says why.
+pub const REFUSED: &str = "refused";
+
+/// The look of a shared container where it is not the container's own state: doze's process for it is away (nobody knows
+/// its state then, so none is said), this stack was started without it, or its data is new and stacks are still to stop the apps that used the old.
+pub(crate) fn look_of(v: &Instance) -> Option<Look> {
+    v.shared.as_ref()?;
+    match &v.state {
+        State::Other(w) if w == SHARED_MARK => Some(Look::Restarting),
+        State::Other(w) if w == REFUSED => Some(Look::Refused),
+        State::Crashing | State::Failed | State::Error => None,
+        _ => (!v.waits_for.is_empty()).then_some(Look::Waiting),
+    }
+}
+
+/// `for market to stop its apps`.
+fn waits(v: &Instance) -> String {
+    match v.waits_for.as_slice() {
+        [one] => format!("for {one} to stop its apps"),
+        [init @ .., last] => format!("for {} and {last} to stop their apps", init.join(", ")),
+        [] => String::new(),
+    }
+}
+
+/// What stands beside the word. Connections are every stack's: doze cannot tell which one a connection is from.
+pub(crate) fn because(v: &Instance, snap: &Snapshot, now: SystemTime) -> String {
+    match look(v) {
+        Look::Paused => "enabled = false in doze.hcl".to_owned(),
+        Look::Restarting => "doze is bringing it back".to_owned(),
+        Look::Waiting => waits(v),
+        Look::Refused => crate::first_line(&v.last_error).to_owned(),
+        Look::Off => "turned off in Containers".to_owned(),
+        Look::Failed | Look::Crashing => "its log says why".to_owned(),
+        Look::Waking => crate::addr::port_of(&v.address).map_or_else(
+            || "starting".to_owned(),
+            |port| format!("{port} does not listen yet"),
+        ),
+        Look::Awake => match crate::reach::connections(v) {
+            0 => "no connection right now".to_owned(),
+            n => format!("{n} connection{}, all stacks", plural(u64::from(n))),
+        },
+        Look::Dozing => {
+            crate::words::hint(v, snap, now).unwrap_or_else(|| "quiet; sleeps soon".to_owned())
+        }
+        _ => "wakes on a connection".to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{Holder, Kind};
+    use crate::{switch_on, tally, troubled};
+    use std::time::{Duration, UNIX_EPOCH};
+
+    fn db(state: &str) -> Instance {
+        Instance {
+            name: "db".into(),
+            kind: Kind::Container,
+            state: State::parse(state),
+            address: "postgres-18.shared.doze:5432".into(),
+            idle_after: Duration::from_secs(120),
+            shared: Some("postgres-18".into()),
+            ..Instance::default()
+        }
+    }
+
+    fn says(v: &Instance) -> String {
+        let now = UNIX_EPOCH + Duration::from_secs(1000);
+        let snap = Snapshot::default();
+        format!("{} · {}", look(v).word(), crate::because(v, &snap, now))
+    }
+
+    /// The approved tiles, word for word.
+    #[test]
+    fn a_shared_container_says_the_words_of_the_approved_tiles() {
+        let mut awake = db("active");
+        awake.holders = vec![Holder::Connections(12)];
+        let mut dozing = db("idle");
+        dozing.idle_since = Some(UNIX_EPOCH + Duration::from_secs(960));
+        let mut off = db("reaped");
+        off.disabled = true;
+        let (mut one, mut two) = (db("booting"), db("active"));
+        one.waits_for = vec!["market".into()];
+        two.waits_for = vec!["market".into(), "shop".into()];
+        let table = [
+            (awake, "awake · 12 connections, all stacks"),
+            (dozing, "dozing · sleeps in 1:20"),
+            (db("reaped"), "asleep · wakes on a connection"),
+            (db("booting"), "waking · 5432 does not listen yet"),
+            (one, "waiting · for market to stop its apps"),
+            (two, "waiting · for market and shop to stop their apps"),
+            (off, "off · turned off in Containers"),
+            (db("shared"), "restarting · doze is bringing it back"),
+            (db("failed"), "failed · its log says why"),
+            (db("crashing"), "crashing · its log says why"),
+        ];
+        for (v, want) in table {
+            assert_eq!(says(&v), want);
+        }
+    }
+
+    /// It has no switch, no memory and no count here: it is not this stack's.
+    #[test]
+    fn it_counts_in_no_figure_of_the_stack() {
+        let mut v = db("active");
+        v.ram = 64 << 20;
+        v.holders = vec![Holder::Connections(12)];
+        assert!(!switch_on(&v));
+        assert_eq!(crate::mem(&v), "");
+        let t = tally([&v]);
+        assert_eq!(
+            (t.shared, t.awake, t.ram, t.conns, t.trouble),
+            (1, 0, 0, 0, 0)
+        );
+        assert!(troubled(&db("failed")) && troubled(&db("refused")));
+        assert!(!troubled(&db("active")));
+        assert!(!troubled(&db("shared")));
+    }
+}

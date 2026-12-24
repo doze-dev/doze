@@ -154,9 +154,8 @@ pub fn sentence(e: &Event) -> String {
             _ => detail.clone(),
         },
         EventKind::Other(kind) => match kind.as_str() {
-            "share.made" => format!("made {detail}'s part"),
-            "share.failed" => first_line(detail).to_owned(),
-            "share.removed" => format!("deleted {detail}'s data"),
+            "share.new" => "started empty: its data is new".to_owned(),
+            "share.late" => format!("went on without {detail}: not stopped in time"),
             _ => kind.clone(),
         },
     }
