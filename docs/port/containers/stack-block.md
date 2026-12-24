@@ -253,13 +253,42 @@ needs a doze that reads it: older doze refuses it with that message.
 ## 7. Left out on purpose
 
 Builds (`build = "./Dockerfile"`), several fronted ports (`ports`), healthchecks from the image, resource limits,
-networks and aliases, Compose import (E4c), editing from the app (H1: `doze add --as container` keeps writing a
-`service` with `docker run` until H1's edit library writes this block), freezing in place of stopping on sleep (a
+networks and aliases, editing from the app (H1), freezing in place of stopping on sleep (a
 follow-up: it needs an engine operation to freeze and thaw a container the stack owns; wakes would then be the
 engine's thaw, not a container start), Linux names, and adding a container to `market` or `shop` (a separate
 doze-examples PR, approved first).
 
-## 8. Pull requests
+## 8. What `doze init` and `doze add` write
+
+Both write this block (`crates/doze-detect`): from a Compose file, from what the code uses, or from an image's name.
+A table of well-known images there (`src/recipes.rs`) gives each its tag, port, data path, development login, probe
+and `url`; only `init`, `add` and detection read it, and the daemon and the app know no image.
+
+| In a Compose service | In the block |
+|---|---|
+| `image`, `environment`, `command`, `entrypoint`, `user`, `working_dir`, `platform` | the attribute of the same meaning |
+| `ports` | `port`, and `host_port` where it differs. Of a well-known image it is the port its program listens on (the table's, or the one the command gives it), whatever is published; of another, the first. The others are said |
+| a named or unnamed volume | `volume`, new and empty: said once for the file, as Compose's own is neither touched nor copied. `driver`, `driver_opts`, `name` and `subpath` are said. A well-known image with nothing at its data path gets one |
+| a volume whose `driver_opts` bind a folder | `mount` of that folder |
+| a bind mount | `mount`, its source as written: `$PWD` is `.`, `$HOME` is `env("HOME")`, and a variable nothing in the project sets is said, with a default that names it (`./X-is-not-set`), so that no empty volume takes the folder's place |
+| `healthcheck` | `ready` and `ready_timeout`; of a well-known database, the table's own probe when the check would pass while the image sets itself up |
+| `depends_on` | `after` |
+| `env_file` | `env_file`, when there is one |
+| another service's name where a host stands | a reference to its block (`container.db.address`), the port beside it too (`DB_PORT`); a port that would be wrong here, and a name that has no block, are said |
+| `${VAR}` in a value | `env("VAR", default)`, never the value `.env` has |
+| `profiles` | `enabled = false` |
+| secrets and configs that are files of the project | a read-only `mount` where Compose puts them |
+| `tmpfs`, networks, limits, `restart` and the rest | a comment above the block, and a line of the output |
+| `build` | no block, as doze builds no image: a line at the foot of the file and in the output says to write an app |
+
+The path of a Postgres volume is moved only when the image's name says its version. A `url` is written only when the
+whole login is in the block. A Compose file that is not YAML, or is larger than 1 MiB, is named in the file and in the
+output. An image's name is read in one place (`src/image.rs`), which also knows where the official images are mirrored.
+The app's table for an empty folder is the same reading (`doze_detect::scan`).
+
+`env()` reads the environment doze runs in, not `.env`, so a variable only `.env` sets is said beside the block.
+
+## 9. Pull requests
 
 1. **Config** (doze-config, doze-hcl untouched): `Kind::Container`, the decl and spec, validation with positions,
    references, overrides, lint, shape pass, difference 15. About 3 days.

@@ -1,4 +1,4 @@
-# add: a module's block from what it declares (label, port, default version), beside what is there; a second one
+# add: a well-known image's block (its login, data, probe and url), beside what is there; a second one
 # takes a free name; a taken name is refused and nothing changes; a typo is not added as a service.
 @ registry
 @ project bare
@@ -7,45 +7,66 @@
 $ doze add valkey --dry-run
 exit 0
 stdout:
-| → module valkey "cache2"
-|   module valkey "cache2" {
-|     version = 9
-|     port    = 6380
+| → container "cache2"
+|   container "cache2" {
+|     image     = "valkey/valkey:9"
+|     port      = 6379
+|     host_port = 6380
+|     ready     = exec("valkey-cli ping | grep -qE 'PONG|NOAUTH'")
+|     url       = "redis://$HOST:$PORT"
+| 
+|     volume "data" {
+|       path = "/data"
+|     }
 |   }
 | 
 |   port 6380, as "cache" has 6379
 | 
-|   use it from an app:  REDIS_URL = module.cache2.url
+|   use it from an app:  REDIS_URL = container.cache2.url
 | 
 | (dry run: nothing written)
 
 $ doze add valkey
 exit 0
 stdout:
-| → module valkey "cache2"
-|   module valkey "cache2" {
-|     version = 9
-|     port    = 6380
+| → container "cache2"
+|   container "cache2" {
+|     image     = "valkey/valkey:9"
+|     port      = 6379
+|     host_port = 6380
+|     ready     = exec("valkey-cli ping | grep -qE 'PONG|NOAUTH'")
+|     url       = "redis://$HOST:$PORT"
+| 
+|     volume "data" {
+|       path = "/data"
+|     }
 |   }
 | 
 |   port 6380, as "cache" has 6379
 | 
-|   use it from an app:  REDIS_URL = module.cache2.url
+|   use it from an app:  REDIS_URL = container.cache2.url
 | 
 | ✓ added to doze.hcl — doze lint · doze up
 
 $ doze add valkey
 exit 0
 stdout:
-| → module valkey "cache3"
-|   module valkey "cache3" {
-|     version = 9
-|     port    = 6381
+| → container "cache3"
+|   container "cache3" {
+|     image     = "valkey/valkey:9"
+|     port      = 6379
+|     host_port = 6381
+|     ready     = exec("valkey-cli ping | grep -qE 'PONG|NOAUTH'")
+|     url       = "redis://$HOST:$PORT"
+| 
+|     volume "data" {
+|       path = "/data"
+|     }
 |   }
 | 
 |   port 6381, as "cache" has 6379
 | 
-|   use it from an app:  REDIS_URL = module.cache3.url
+|   use it from an app:  REDIS_URL = container.cache3.url
 | 
 | ✓ added to doze.hcl — doze lint · doze up
 
@@ -58,14 +79,19 @@ stderr:
 $ doze add mongo --as container
 exit 0
 stdout:
-| → service "mongo"
-|   service "mongo" {
-|     # a container: a container is just a command, and `run` stays in the foreground
-|     run  = "docker run --rm -p $HOST:$PORT:27017 mongo:7"
-|     port = 27017
+| → container "mongo"
+|   container "mongo" {
+|     image = "mongo:8.0"
+|     port  = 27017
+|     ready = tcp()
+|     url   = "mongodb://$HOST:$PORT"
+| 
+|     volume "data" {
+|       path = "/data/db"
+|     }
 |   }
 | 
-|   use it from an app:  MONGO_ADDR = service.mongo.address
+|   use it from an app:  MONGODB_URI = container.mongo.url
 | 
 | ✓ added to doze.hcl — doze lint · doze up
 
@@ -87,33 +113,40 @@ stdout:
 $ doze add mongo --as container
 exit 0
 stdout:
-| → service "mongo3"
-|   service "mongo3" {
-|     # a container: a container is just a command, and `run` stays in the foreground
-|     run  = "docker run --rm -p $HOST:$PORT:27017 mongo:7"
-|     port = 27019
+| → container "mongo3"
+|   container "mongo3" {
+|     image     = "mongo:8.0"
+|     port      = 27017
+|     host_port = 27019
+|     ready     = tcp()
+|     url       = "mongodb://$HOST:$PORT"
+| 
+|     volume "data" {
+|       path = "/data/db"
+|     }
 |   }
 | 
 |   port 27019, as "mongo" has 27017
 | 
-|   use it from an app:  MONGO3_ADDR = service.mongo3.address
+|   use it from an app:  MONGODB_URI = container.mongo3.url
 | 
 | ✓ added to doze.hcl — doze lint · doze up
 
 $ doze add valky
 exit 4
 stderr:
-| error[DZ0203]: there is no module called valky, and doze knows no service by that name
+| error[DZ0203]: there is no module called valky, and doze knows no image by that name
 |   did you mean valkey?
-|   fix: doze add valkey · to add valky as a service anyway: doze add valky --as container
+|   fix: doze add valkey · to run the image valky anyway: doze add valky --as container
 
 $ doze add postgres --as installed
 exit 1
 stderr:
-| error[DZ0310]: --as is for a service, and postgres is a registry module
-|   fix: doze add postgres
+| error[DZ0310]: doze does not know how postgres is run from the PATH
+|   fix: doze add postgres --as container runs its image · or write a service with its run line
 
 $ doze lint
 exit 0
 stdout:
-| ✓ doze.hcl is valid: 4 modules, 3 services
+| ✓ doze.hcl passes the first pass: 2 modules, 1 service, 4 containers
+|   ! module blocks not checked (no documentation on this machine): postgres, valkey · doze modules docs <module> keeps each

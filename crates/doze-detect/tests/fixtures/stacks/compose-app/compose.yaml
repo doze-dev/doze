@@ -1,0 +1,65 @@
+# The project's own programs beside what they talk to.
+x-common: &common
+  restart: always
+  networks: [backend]
+name: shop
+services:
+  api:
+    <<: *common
+    build:
+      context: .
+    ports: ["8080:8080"]
+    environment:
+      DATABASE_URL: postgres://shop:${DB_PASSWORD}@db:5432/shop
+    depends_on:
+      db: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+  migrate:
+    <<: *common
+    image: migrate/migrate:v4
+    command: ["-path", "/migrations", "-database", "postgres://shop:${DB_PASSWORD}@db:5432/shop?sslmode=disable", "up"]
+    volumes: ["./migrations:/migrations:ro"]
+    depends_on:
+      db: { condition: service_healthy }
+  db:
+    <<: *common
+    image: postgres:${PG_TAG:-17}
+    environment:
+      POSTGRES_USER: shop
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: shop
+    ports: ["${DB_PORT:-5432}:5432"]
+    volumes: ["db:/var/lib/postgresql/data"]
+  cache:
+    <<: *common
+    image: redis:7
+  admin:
+    <<: *common
+    image: adminer
+    profiles: [tools]
+    ports: ["8081:8080"]
+    environment:
+      ADMINER_DEFAULT_SERVER: db
+  worker:
+    <<: *common
+    image: ghcr.io/shop/worker:3
+    user: "1000:1000"
+    working_dir: /srv
+    entrypoint: ["/bin/worker"]
+    platform: linux/amd64
+    init: true
+    environment:
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_NAME: db
+      CACHE: cache:6379
+      BROKERS: ${BROKERS:-kafka:9092}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      HOSTNAME:
+      PRICE: "$$5"
+    depends_on: [db, cache, kafka]
+  kafka:
+    image: bitnami/kafka:3
+    environment: { KAFKA_CFG_NODE_ID: 0 }
+networks: { backend: }
+volumes: { db: }

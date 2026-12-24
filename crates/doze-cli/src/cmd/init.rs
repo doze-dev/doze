@@ -1,11 +1,12 @@
 //! `doze init [--wizard] [--force] [--dry-run]` (Go cmd/doze/init.go): writes a doze.hcl from what the project says
 //! (doze-detect), every block with the reason it was found; with `--wizard` on a terminal, asks instead.
 //!
-//! The modules it can recognise are the ones that declare how (`detect` in their `meta.yaml`, through doze-fetch):
-//! there is no engine table. Better than Go (proposal F6): it never invents. Finding nothing, it writes a commented
-//! starter that says how to add what is needed, where Go wrote a postgres block; the wizard has no default pick. With
-//! no module's declaration to be had (offline, nothing cached) it says so and exits 11: the file it wrote could not
-//! have any module in it.
+//! Databases and other well-known images are `container` blocks, from doze-detect's table; the modules it can
+//! recognise are the ones that declare how (`detect` in their `meta.yaml`, through doze-fetch).
+//!
+//! Better than Go (proposal F6): it never invents. Finding nothing, it writes a commented starter that says how to add
+//! what is needed, where Go wrote a postgres block; the wizard has no default pick. With no module's declaration to be
+//! had (offline, nothing cached) it says so and exits 11: the file it wrote could not have any module in it.
 
 use super::{add, decl};
 use crate::cli::setup::Init;
@@ -14,7 +15,8 @@ use crate::diag::{Diagnostic, ids};
 use crate::output::{Done, Mode, Outcome};
 use crate::paint::Paint;
 use crate::view::View;
-use doze_detect::{Declared, Found};
+use doze_detect::recipes::{RECIPES, Recipe};
+use doze_detect::{Container, Declared, Found};
 use serde::Serialize;
 
 /// What `init` wrote, or would write.
@@ -76,7 +78,7 @@ fn target(
     if path.exists() && !force {
         return Err(
             Diagnostic::new(ids::CONFIG_EXISTS, format!("{shown} already exists"))
-                .fix("doze init --force overwrites it · doze add <module> adds to it"),
+                .fix("doze init --force overwrites it · doze add <what> adds to it"),
         );
     }
     Ok((path, shown))
@@ -93,12 +95,13 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Init) -> Outcome {
     };
     let mut done = Inited {
         file: shown.clone(),
+        notes: found.left_out.clone(),
         ..Inited::default()
     };
     // A person at a terminal is asked; never under -y, --json or a pipe (the envelope is the only stdout there).
     let asks = !mode.yes && !mode.json && ctx.interactive();
     let text = if !found.is_empty() {
-        detected(ctx, &found, &mut done)
+        detected(&found, &mut done)
     } else if asks {
         // Nothing found, or --wizard: the questions (Go's init), with no default pick.
         match wizard(ctx, &known.declared, &mut done) {
@@ -107,7 +110,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Init) -> Outcome {
         }
     } else {
         done.starter = true;
-        starter()
+        starter(&found.left_out)
     };
     add::must_read(ctx, mode, &path, text.as_bytes(), &shown)?;
     if done.checked == LINT_ASKED {
@@ -135,7 +138,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Init) -> Outcome {
     let problem = known.none.then(|| {
         Diagnostic::new(ids::NOT_ALL_CHECKED, known.missing.clone())
             .note("the file was written from what the project says, without modules")
-            .fix("check the network and run doze init --force again · doze add <module> adds one by hand")
+            .fix("check the network and run doze init --force again · doze add <what> adds one by hand")
     });
     if !known.none && !known.missing.is_empty() {
         done.notes.push(known.missing);
@@ -146,7 +149,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Init) -> Outcome {
     })
 }
 
-fn detected(ctx: &Ctx<'_>, found: &Found, done: &mut Inited) -> String {
+fn detected(found: &Found, done: &mut Inited) -> String {
     let rows = [
         (
             "app",
@@ -161,8 +164,8 @@ fn detected(ctx: &Ctx<'_>, found: &Found, done: &mut Inited) -> String {
             found.modules.iter().map(|x| (&x.module, &x.why)).collect(),
         ),
         (
-            "service",
-            found.services.iter().map(|x| (&x.name, &x.why)).collect(),
+            "container",
+            found.containers.iter().map(|x| (&x.name, &x.why)).collect(),
         ),
         (
             "task",
@@ -178,14 +181,12 @@ fn detected(ctx: &Ctx<'_>, found: &Found, done: &mut Inited) -> String {
             });
         }
     }
+    for c in &found.containers {
+        let said = c.remarks.iter().map(|r| format!("{}: {r}", c.name));
+        done.notes.extend(said);
+    }
     done.notes.extend(found.notes.iter().cloned());
-    let path = ctx.var("PATH").unwrap_or_default();
-    let ext = ctx.var("PATHEXT");
-    doze_detect::scaffold(found, &|bin| {
-        doze_os::which::which_in(bin, path.as_ref(), ext.as_deref().map(std::ffi::OsStr::new))
-            .map(|p| p.display().to_string())
-            .unwrap_or_default()
-    })
+    doze_detect::scaffold(found)
 }
 
 /// Asks a question on stdout where Enter means yes.
@@ -207,16 +208,49 @@ fn ask(ctx: &mut Ctx<'_>, question: &str) -> Option<String> {
     ctx.host.read_line().map(|l| l.trim().to_owned())
 }
 
-/// The wizard (Go's `runWizard`): which modules, an app command, and whether to check it. No default pick: Enter
+/// What the wizard offers: a well-known image, or a module that is not one.
+#[derive(Debug, Clone, Copy)]
+enum Offer<'a> {
+    Image(&'static Recipe),
+    Module(&'a Declared),
+}
+
+impl Offer<'_> {
+    fn name(&self) -> &str {
+        match self {
+            Offer::Image(r) => r.name,
+            Offer::Module(d) => &d.module,
+        }
+    }
+
+    fn about(&self) -> &str {
+        match self {
+            Offer::Image(r) => r.about,
+            Offer::Module(d) => &d.about,
+        }
+    }
+}
+
+fn offers(declared: &[Declared]) -> Vec<Offer<'_>> {
+    let images = RECIPES.iter().filter(|r| !r.image.is_empty());
+    let modules = doze_detect::beside_recipes(declared).into_iter();
+    images
+        .map(Offer::Image)
+        .chain(modules.map(Offer::Module))
+        .collect()
+}
+
+/// The wizard (Go's `runWizard`): which services, an app command, and whether to check it. No default pick: Enter
 /// on the first question picks nothing. `None` when nothing was chosen.
-fn wizard(ctx: &mut Ctx<'_>, offers: &[Declared], done: &mut Inited) -> Option<String> {
+fn wizard(ctx: &mut Ctx<'_>, declared: &[Declared], done: &mut Inited) -> Option<String> {
+    let offers = offers(declared);
     let _ = writeln!(ctx.out, "Let's scaffold a doze stack. (Ctrl-C to bail)\n");
     for (i, d) in offers.iter().enumerate() {
-        let _ = writeln!(ctx.out, "  {}  {:<12} {}", i + 1, d.module, d.about);
+        let _ = writeln!(ctx.out, "  {:>2}  {:<12} {}", i + 1, d.name(), d.about());
     }
     let _ = writeln!(ctx.out);
     let line = ask(ctx, "Services — numbers or names, space-separated: ").unwrap_or_default();
-    let picks = picks(&line, offers);
+    let picks = picks(&line, &offers);
     let app = ask(ctx, "App command — e.g. 'go run . serve' (Enter to skip): ").unwrap_or_default();
     if picks.is_empty() && app.is_empty() {
         done.notes
@@ -227,8 +261,11 @@ fn wizard(ctx: &mut Ctx<'_>, offers: &[Declared], done: &mut Inited) -> Option<S
         .is_some_and(|a| matches!(a.to_lowercase().as_str(), "y" | "yes"));
     for d in &picks {
         done.found.push(Finding {
-            kind: "module".into(),
-            name: d.module.clone(),
+            kind: match d {
+                Offer::Image(_) => "container".into(),
+                Offer::Module(_) => "module".into(),
+            },
+            name: d.name().to_owned(),
             why: "picked".into(),
         });
     }
@@ -240,16 +277,16 @@ fn wizard(ctx: &mut Ctx<'_>, offers: &[Declared], done: &mut Inited) -> Option<S
 }
 
 /// "1 3 valkey": the offers named, each once, in the order given.
-fn picks<'a>(line: &str, offers: &'a [Declared]) -> Vec<&'a Declared> {
-    let mut out: Vec<&Declared> = Vec::new();
+fn picks<'a>(line: &str, offers: &[Offer<'a>]) -> Vec<Offer<'a>> {
+    let mut out: Vec<Offer<'a>> = Vec::new();
     for tok in line.split_whitespace() {
         let hit = offers
             .iter()
             .enumerate()
-            .find(|(i, d)| d.module == tok || (i + 1).to_string() == tok)
-            .map(|(_, d)| d);
+            .find(|(i, d)| d.name() == tok || (i + 1).to_string() == tok)
+            .map(|(_, d)| *d);
         if let Some(d) = hit
-            && !out.iter().any(|o| o.module == d.module)
+            && !out.iter().any(|o| o.name() == d.name())
         {
             out.push(d);
         }
@@ -260,7 +297,7 @@ fn picks<'a>(line: &str, offers: &'a [Declared]) -> Vec<&'a Declared> {
 /// The wizard's third answer was yes: the file is read and counted once it is made.
 const LINT_ASKED: &str = "\0lint";
 
-const HEADER: &str = "# doze.hcl — declarative local services, no Docker.\n\
+const HEADER: &str = "# doze.hcl — declarative local services.\n\
 # Each instance pins its own port; doze boots it on first connect, reaps when idle.\n\
 # Edit freely, then: doze lint · doze up · doze status\n\n";
 
@@ -281,25 +318,41 @@ fn marker() -> String {
 }
 
 /// The wizard's file (Go's `scaffoldFor`): each pick's block, and the app wired to what it picked.
-fn scaffold(picks: &[&Declared], app: &str) -> String {
+fn scaffold(picks: &[Offer<'_>], app: &str) -> String {
     let mut b = format!("{HEADER}{}{DEFAULTS}", marker());
-    for d in picks {
-        b.push_str(&format!(
-            "\n{}\n",
-            doze_detect::render_module(&d.module, &d.label, &d.version, d.port)
-        ));
+    // Two picks may go by one name (valkey and redis are both a cache); the app is given the first.
+    let mut names: Vec<String> = if app.is_empty() {
+        vec![]
+    } else {
+        vec!["api".into()]
+    };
+    let mut env: Vec<(String, String)> = Vec::new();
+    for pick in picks {
+        let label = match pick {
+            Offer::Image(r) => r.label,
+            Offer::Module(d) => &d.label,
+        };
+        let name = doze_detect::free_name(label, |n| names.iter().any(|t| t == n));
+        let (block, wiring) = match pick {
+            Offer::Image(r) => {
+                let c = Container::fresh(r, &name, r.image);
+                (c.render(true), c.wiring())
+            }
+            Offer::Module(d) => (
+                doze_detect::render_module(&d.module, &name, &d.version, d.port),
+                doze_detect::wiring(d).map(|(e, a)| (e, format!("module.{name}.{a}"))),
+            ),
+        };
+        b.push_str(&format!("\n{block}\n"));
+        env.extend(wiring.filter(|(e, _)| !env.iter().any(|(k, _)| k == e)));
+        names.push(name);
     }
     if !app.is_empty() {
         b.push_str(&format!(
             "\napp \"api\" {{\n  run  = {}\n  port = 8080 # doze listens here; your app listens on $PORT\n",
             doze_detect::quote(app)
         ));
-        let env: Vec<String> = picks
-            .iter()
-            .filter_map(|d| {
-                doze_detect::wiring(d).map(|(e, a)| format!("    {e} = module.{}.{a}", d.label))
-            })
-            .collect();
+        let env: Vec<String> = env.iter().map(|(e, r)| format!("    {e} = {r}")).collect();
         if !env.is_empty() {
             b.push_str(&format!("\n  env = {{\n{}\n  }}\n", env.join("\n")));
         }
@@ -308,13 +361,16 @@ fn scaffold(picks: &[&Declared], app: &str) -> String {
     String::from_utf8_lossy(&doze_hcl::fmt::format(b.as_bytes())).into_owned()
 }
 
-/// What `init` writes when it found nothing: never an invented block, but the way to add one.
-fn starter() -> String {
+/// What `init` writes when it found nothing to run: never an invented block, but the way to add one, and what it read
+/// and could not use.
+fn starter(left_out: &[String]) -> String {
+    let left_out: String = left_out.iter().map(|l| format!("# {l}\n")).collect();
     format!(
         "{HEADER}{}{DEFAULTS}\n\
          # doze found nothing it runs in this folder. Add what the project needs:\n\
-         #   doze add <module>    a module (doze modules docs <module> describes one: valkey, postgres, …)\n\
-         #   doze add <name>      anything else, run from your PATH, a container or a download\n",
+         #   doze add postgres    a well-known image, set up (valkey, mariadb, mongo, temporal, … too)\n\
+         #   doze add <image> --as container    any other image\n\
+         #   doze add <module>    a module (doze modules docs <module> describes one)\n{left_out}",
         marker()
     )
 }
@@ -327,7 +383,7 @@ impl Inited {
         let mut out = format!("{}\n", p.cmd("Found in this project:"));
         for f in &self.found {
             out.push_str(&format!(
-                "  {:<8} {:<14} {}\n",
+                "  {:<9} {:<14} {}\n",
                 f.kind,
                 f.name,
                 p.dim(&f.why)
@@ -366,14 +422,17 @@ impl Inited {
         }
         if self.starter {
             out.push_str(&format!(
-                "{} wrote {} · found nothing doze runs here, so it is a commented starter\n{} doze add <module> fills it\n",
+                "{} wrote {} · found nothing doze runs here, so it is a commented starter\n{} doze add <what> fills it\n",
                 p.ok("✓"),
                 self.file,
                 p.dim("  next:")
             ));
+            for n in &self.notes {
+                out.push_str(&format!("  {}\n", p.dim(n)));
+            }
         } else {
             out.push_str(&format!(
-                "{} wrote {}\n{} read it   ·   doze lint   ·   doze up   ·   doze add <module> for more\n",
+                "{} wrote {}\n{} read it   ·   doze lint   ·   doze up   ·   doze add <what> for more\n",
                 p.ok("✓"),
                 self.file,
                 p.dim("  next:")

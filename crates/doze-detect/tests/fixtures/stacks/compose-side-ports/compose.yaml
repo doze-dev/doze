@@ -1,0 +1,9 @@
+# Only the web page, or another protocol, of a known image is published.
+services:
+  mail: { image: "axllent/mailpit:v1.20", ports: ["8025:8025"] }
+  mq: { image: "rabbitmq:3-management", ports: ["15672:15672"], environment: { RABBITMQ_NODENAME: "rabbit@mq" } }
+  click: { image: "clickhouse/clickhouse-server:25.8", ports: ["9000:9000"] }
+  moved: { image: "postgres:17", command: postgres -p 5433, ports: ["5433:5433"], environment: { POSTGRES_PASSWORD: pw } }
+  api:
+    image: example/api
+    environment: { AMQP_URL: "amqp://mq:5672", SMTP: "mail:1025", DSN: "postgres://postgres:pw@moved:5433/postgres" }

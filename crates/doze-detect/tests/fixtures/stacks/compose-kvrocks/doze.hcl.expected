@@ -1,0 +1,14 @@
+stack = "compose-kvrocks"
+
+# compose.yaml has a apache/kvrocks service
+container "store" {
+  image     = "apache/kvrocks:2.16.0"
+  port      = 6666
+  host_port = 6380
+  ready     = exec("redis-cli -p 6666 ping | grep -qE 'PONG|NOAUTH'")
+  url       = "redis://$HOST:$PORT"
+
+  volume "data" {
+    path = "/var/lib/kvrocks"
+  }
+}

@@ -1,6 +1,5 @@
 //! The editor used as `doze add` uses it on a new file: the stack set first, then a block. hclwrite's body has the
-//! attribute as an item once it is set, so the block comes after a blank line (Go's oracle for `doze add`, recorded
-//! in doze-cli's tests/fixtures/go/add-init.json, found the missing blank line).
+//! attribute as an item once it is set, so the block comes after a blank line.
 #![allow(clippy::unwrap_used)]
 
 use doze_hcl::edit::Edit;

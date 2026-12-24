@@ -565,6 +565,8 @@ version = "0.0.0"
 dependencies = [
  "doze-engine",
  "doze-hcl",
+ "doze-logstore",
+ "doze-module-proto",
  "hcl-edit",
  "hex",
  "sha2",
@@ -580,9 +582,11 @@ dependencies = [
  "doze-containers-view",
  "doze-runspec",
  "hex",
+ "ratatui-crossterm",
  "serde",
  "serde_json",
  "sha2",
+ "signal-hook",
 ]
 
 [[package]]
@@ -591,6 +595,7 @@ version = "0.0.0"
 dependencies = [
  "doze-containers-proto",
  "rustix",
+ "serde_json",
  "thiserror",
 ]
 
@@ -614,6 +619,8 @@ dependencies = [
  "ratatui-core",
  "ratatui-crossterm",
  "rustix",
+ "serde_json",
+ "signal-hook",
 ]
 
 [[package]]
@@ -632,6 +639,7 @@ dependencies = [
  "async-channel",
  "base64ct",
  "doze-display",
+ "doze-module-proto",
  "doze-os",
  "serde",
  "serde_json",
@@ -644,6 +652,8 @@ version = "0.0.0"
 dependencies = [
  "doze-bind",
  "doze-config",
+ "doze-containers-client",
+ "doze-containers-proto",
  "doze-control",
  "doze-engine",
  "doze-fetch",
@@ -653,11 +663,17 @@ dependencies = [
  "doze-module-host",
  "doze-module-proto",
  "doze-names",
+ "doze-oci",
  "doze-os",
  "doze-projects",
+ "doze-runspec",
+ "hex",
+ "regex-lite",
  "rlimit",
  "rustls",
  "serde_json",
+ "sha2",
+ "signal-hook",
  "tokio",
  "tracing",
 ]

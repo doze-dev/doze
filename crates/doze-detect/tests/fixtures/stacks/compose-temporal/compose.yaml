@@ -1,0 +1,18 @@
+services:
+  temporal:
+    image: temporalio/temporal:1.11.0
+    command: server start-dev --ip 0.0.0.0
+    ports: ["7233:7233", "8233:8233"]
+  old:
+    image: temporalio/auto-setup:1.25
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      DB: postgres12
+      DB_PORT: 5432
+      POSTGRES_USER: temporal
+      POSTGRES_PWD: temporal
+      POSTGRES_SEEDS: db
+  db:
+    image: postgres:16
+    environment: { POSTGRES_USER: temporal, POSTGRES_PASSWORD: temporal }

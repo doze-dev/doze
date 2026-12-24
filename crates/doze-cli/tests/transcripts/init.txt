@@ -10,23 +10,41 @@ $ doze init --dry-run
 exit 0
 stdout:
 | Found in this project:
-|   app      api            a Go main package at cmd/api
-|   module   postgres       the code imports github.com/jackc/pgx/v5
-|   module   valkey         go.mod requires github.com/redis/go-redis/v9
-|   task     migrate        Makefile has a migrate target
+|   app       api            a Go main package at cmd/api
+|   container db             the code imports github.com/jackc/pgx/v5
+|   container cache          go.mod requires github.com/redis/go-redis/v9
+|   task      migrate        Makefile has a migrate target
 | 
 | stack = "project"
 | 
 | # the code imports github.com/jackc/pgx/v5
-| module postgres "db" {
-|   version = 18
-|   port    = 5432
+| container "db" {
+|   image = "postgres:18"
+|   port  = 5432
+|   ready = exec("pg_isready -h 127.0.0.1 -U app")
+|   url   = "postgres://app:app@$HOST:$PORT/app?sslmode=disable"
+| 
+|   env = {
+|     POSTGRES_USER     = "app"
+|     POSTGRES_PASSWORD = "app"
+|     POSTGRES_DB       = "app"
+|   }
+| 
+|   volume "data" {
+|     path = "/var/lib/postgresql"
+|   }
 | }
 | 
 | # go.mod requires github.com/redis/go-redis/v9
-| module valkey "cache" {
-|   version = 9
-|   port    = 6379
+| container "cache" {
+|   image = "valkey/valkey:9"
+|   port  = 6379
+|   ready = exec("valkey-cli ping | grep -qE 'PONG|NOAUTH'")
+|   url   = "redis://$HOST:$PORT"
+| 
+|   volume "data" {
+|     path = "/data"
+|   }
 | }
 | 
 | # Makefile has a migrate target
@@ -41,7 +59,7 @@ stdout:
 |   port = 8080
 | 
 |   env = {
-|     DATABASE_URL = module.db.url
+|     DATABASE_URL = container.db.url
 |   }
 | 
 |   after = [task.migrate]
@@ -52,21 +70,21 @@ $ doze init
 exit 0
 stdout:
 | Found in this project:
-|   app      api            a Go main package at cmd/api
-|   module   postgres       the code imports github.com/jackc/pgx/v5
-|   module   valkey         go.mod requires github.com/redis/go-redis/v9
-|   task     migrate        Makefile has a migrate target
+|   app       api            a Go main package at cmd/api
+|   container db             the code imports github.com/jackc/pgx/v5
+|   container cache          go.mod requires github.com/redis/go-redis/v9
+|   task      migrate        Makefile has a migrate target
 | 
 | ✓ wrote doze.hcl
-|   next: read it   ·   doze lint   ·   doze up   ·   doze add <module> for more
+|   next: read it   ·   doze lint   ·   doze up   ·   doze add <what> for more
 
 $ doze init
 exit 1
 stderr:
 | error[DZ0309]: doze.hcl already exists
-|   fix: doze init --force overwrites it · doze add <module> adds to it
+|   fix: doze init --force overwrites it · doze add <what> adds to it
 
 $ doze lint
 exit 0
 stdout:
-| ✓ doze.hcl is valid: 2 modules, 1 app, 1 task
+| ✓ doze.hcl is valid: 1 app, 1 task, 2 containers

@@ -1,6 +1,5 @@
-//! `doze init` writes each module's version so the config reads it back: a whole number bare (`version = 16`), any
-//! other quoted (`version = "2.7"`). A bare `2.7` is refused (DZ0308: a number drops trailing zeros), and init wrote
-//! one for a Compose project using mongo, which ferret (default version 2.7) is found for.
+//! `doze init` writes a module's version so the config reads it back: a whole number bare (`version = 4`), any other
+//! quoted (`version = "2.7"`). A bare `2.7` is refused (DZ0308: a number drops trailing zeros).
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -13,13 +12,12 @@ mod fixture;
 
 use doze_cli::Terminals;
 
-/// A registry of three modules a Compose file's images find, each with the default version its `meta.yaml` names.
+/// A registry of two modules a Compose file's images find, each with the default version its `meta.yaml` names.
 fn registry(sb: &fixture::Sandbox) {
     let reg = sb.registry();
     let modules = [
-        ("ferret", "mongo", 27017, "2.7"),
-        ("postgres", "postgres", 5432, "16"),
-        ("valkey", "redis", 6379, "9"),
+        ("kafka", "bitnami/kafka", 9092, "4"),
+        ("aws", "localstack/localstack", 4566, "2.7"),
     ];
     for (m, image, port, version) in modules {
         let dir = reg.join("doze").join(m);
@@ -37,7 +35,7 @@ fn registry(sb: &fixture::Sandbox) {
     }
     std::fs::write(
         reg.join("index.json"),
-        r#"{"namespaces":{"doze":{"modules":{"ferret":{},"postgres":{},"valkey":{}}}}}"#,
+        r#"{"namespaces":{"doze":{"modules":{"kafka":{},"aws":{}}}}}"#,
     )
     .unwrap();
 }
@@ -48,7 +46,7 @@ fn a_version_that_is_not_a_whole_number_is_written_quoted() {
     registry(&sb);
     std::fs::write(
         sb.project().join("compose.yaml"),
-        "services:\n  db:\n    image: postgres:16\n  cache:\n    image: redis:7\n  mongo:\n    image: mongo:7\n",
+        "services:\n  mq:\n    image: bitnami/kafka:3\n  cloud:\n    image: localstack/localstack\n",
     )
     .unwrap();
     let host = fixture::FakeHost::default();
@@ -61,14 +59,14 @@ fn a_version_that_is_not_a_whole_number_is_written_quoted() {
         &["init", "--dry-run"],
     );
     assert_eq!(dry.code, 0, "{}{}", dry.stdout, dry.stderr);
-    assert!(dry.stdout.contains("module ferret"), "{}", dry.stdout);
+    assert!(dry.stdout.contains("module aws"), "{}", dry.stdout);
     assert!(
         dry.stdout.contains("version = \"2.7\""),
         "a fraction is quoted: {}",
         dry.stdout
     );
     assert!(
-        dry.stdout.contains("version = 9"),
+        dry.stdout.contains("version = 4"),
         "a whole number stays bare: {}",
         dry.stdout
     );

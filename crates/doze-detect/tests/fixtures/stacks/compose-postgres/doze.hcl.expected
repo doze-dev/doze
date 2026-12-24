@@ -1,0 +1,30 @@
+stack = "compose-postgres"
+
+# compose.yaml has a postgres service
+# its health check also passes while the image sets itself up, so `ready` asks in a way that does not
+# not carried over from compose.yaml: container_name, restart
+container "db" {
+  image     = "postgres:16-alpine"
+  port      = 5432
+  host_port = 5433
+  ready     = exec("pg_isready -h 127.0.0.1 -U shop")
+  url       = "postgres://shop:shop@$HOST:$PORT/shop?sslmode=disable"
+
+  env = {
+    POSTGRES_USER     = "shop"
+    POSTGRES_PASSWORD = "shop"
+    POSTGRES_DB       = "shop"
+  }
+
+  volume "pgdata" {
+    path = "/var/lib/postgresql/data"
+  }
+
+  mount {
+    source    = "./db/init.sql"
+    path      = "/docker-entrypoint-initdb.d/init.sql"
+    read_only = true
+  }
+}
+
+# the volumes of compose.yaml start empty here (pgdata): doze keeps volumes of its own, and Compose's are not touched or copied

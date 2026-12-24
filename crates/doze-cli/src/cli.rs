@@ -126,7 +126,7 @@ pub enum Cmd {
     /// Write a doze.hcl for this project from what it finds, saying why (or a wizard)
     #[command(after_help = examples::INIT)]
     Init(Init),
-    /// Add a module or a service to doze.hcl
+    /// Add a database, any image, a module or a service to doze.hcl
     #[command(after_help = examples::ADD)]
     Add(Add),
     /// Check doze.hcl (offline: runs nothing, writes nothing)

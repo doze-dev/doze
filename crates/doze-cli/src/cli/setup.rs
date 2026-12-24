@@ -18,19 +18,19 @@ pub struct Init {
 
 #[derive(Debug, Args)]
 pub struct Add {
-    /// A module (valkey, postgres, …) or `service`
-    #[arg(value_name = "module|service")]
+    /// A well-known image (postgres, valkey, …), a module, or an image's name
+    #[arg(value_name = "what")]
     pub what: String,
-    /// The block's name (default: the module's usual one)
+    /// The block's name (default: its usual one)
     #[arg(value_name = "name")]
     pub name: Option<String>,
-    /// Engine version (default: the newest the module offers)
+    /// The image's tag, or the module's engine version (default: the one doze knows)
     #[arg(long, value_name = "v")]
     pub version: Option<String>,
-    /// The port to declare (default: the module's usual one)
+    /// The port on this machine (default: its usual one)
     #[arg(long, value_name = "n")]
     pub port: Option<u16>,
-    /// For a service: how it is run
+    /// How it is run (default: a well-known image is a container)
     #[arg(long = "as", value_name = "how", value_parser = ["installed", "container", "download"])]
     pub run_as: Option<String>,
     #[command(flatten)]
