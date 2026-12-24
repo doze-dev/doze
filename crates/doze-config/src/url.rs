@@ -11,8 +11,6 @@
 //! read for variables (a password `a$PORT`); `urlencode(…)` writes such a value. The template is checked where the block
 //! is declared ([`check`]) and filled wherever an address is known ([`at`]): `container.<name>.url` for the blocks that
 //! read it, and the daemon's view of the instance.
-//!
-//! The `url` of a recipe's `per_stack` is the same template with more variables ([`crate::per_stack::VARIABLES`]).
 
 use crate::body::{Body, attrs_schema};
 use crate::error::{At, Result as LoadResult, diag_error, pos_err};
@@ -23,7 +21,6 @@ use doze_hcl::decode::Attr;
 use doze_hcl::eval::Context;
 use hcl_edit::expr::Expression;
 use hcl_edit::template::Element;
-use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 /// The argument's name.
@@ -105,21 +102,16 @@ pub enum Refused {
     Dollar,
 }
 
-/// `$HOST and $PORT`, `$HOST, $PORT and $STACK`, for the messages.
-fn listed(variables: &[&str]) -> String {
-    let all: Vec<String> = variables.iter().map(|v| format!("${v}")).collect();
-    match all.split_last() {
-        Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
-        _ => all.concat(),
-    }
+/// `$HOST and $PORT`, for the messages.
+fn listed() -> String {
+    VARIABLES.map(|v| format!("${v}")).join(" and ")
 }
 
 impl Refused {
-    /// What is wrong, and what to write; `variables` are the ones the template may name. `quote` is whether the unknown
-    /// names may be said: a template that is not written out in the block may hold a secret, and a `$` in a password reads
+    /// What is wrong, and what to write. `quote` is whether the unknown names may be said: a template that is not written out in the block may hold a secret, and a `$` in a password reads
     /// as a name.
     #[must_use]
-    pub fn words(&self, variables: &[&str], quote: bool) -> (String, String) {
+    pub fn words(&self, quote: bool) -> (String, String) {
         let example = format!(
             "write how a client reaches it, for example {WORD} = \"postgres://user:password@$HOST:$PORT/name\""
         );
@@ -135,7 +127,7 @@ impl Refused {
                 format!("{WORD} has a ${{ with no variable's name and }} after it"),
                 format!(
                     "the variables of {WORD} are {}, in braces or not; write $$ for a dollar that is not a variable's",
-                    listed(variables)
+                    listed()
                 ),
             ),
             Refused::Dollar => (
@@ -144,7 +136,7 @@ impl Refused {
                 ),
                 format!(
                     "put a password in with urlencode(…), as in ${{urlencode(var.password)}}; write {} in the {WORD} itself",
-                    listed(variables)
+                    listed()
                 ),
             ),
             Refused::Unknown(names) => {
@@ -161,7 +153,7 @@ impl Refused {
                     format!("{WORD} reads {which}, which {WORD} does not have"),
                     format!(
                         "the variables of {WORD} are {}; write $$ for a dollar that is not a variable's{}",
-                        listed(variables),
+                        listed(),
                         if quote {
                             ""
                         } else {
@@ -174,8 +166,8 @@ impl Refused {
     }
 }
 
-/// Whether `template` can be filled: something written, a scheme first, no variable but `variables`.
-pub fn check(template: &str, variables: &[&str]) -> Result<(), Refused> {
+/// Whether `template` can be filled: something written, a scheme first, no variable but [`VARIABLES`].
+pub fn check(template: &str) -> Result<(), Refused> {
     if template.trim().is_empty() {
         return Err(Refused::Empty);
     }
@@ -189,7 +181,7 @@ pub fn check(template: &str, variables: &[&str]) -> Result<(), Refused> {
     let mut unknown: Vec<String> = Vec::new();
     for p in pieces {
         if let Part::Variable(name) = p
-            && !variables.contains(&name)
+            && !VARIABLES.contains(&name)
             && !unknown.iter().any(|u| u == name)
         {
             unknown.push(name.to_owned());
@@ -220,38 +212,23 @@ pub fn names_the_host(template: &str) -> bool {
 /// variable [`check`] would refuse is left in the text.
 #[must_use]
 pub fn fill(template: &str, host: &str, port: &str) -> String {
-    fill_more(template, host, port, |_| None)
-}
-
-/// [`fill`], with the other variables `more` has a value for.
-pub(crate) fn fill_more<'v>(
-    template: &str,
-    host: &'v str,
-    port: &'v str,
-    more: impl Fn(&str) -> Option<Cow<'v, str>>,
-) -> String {
     let mut out = String::with_capacity(template.len() + host.len());
     for p in parts(template) {
-        let name = match p {
-            Part::Text(t) | Part::Brace(t) => {
-                out.push_str(t);
-                continue;
+        match p {
+            Part::Text(t) | Part::Brace(t) => out.push_str(t),
+            Part::Variable("HOST") if host.contains(':') => {
+                out.push('[');
+                out.push_str(host);
+                out.push(']');
             }
-            Part::Variable(name) => name,
-        };
-        let value = match name {
-            "HOST" if host.contains(':') => Some(Cow::Owned(format!("[{host}]"))),
-            "HOST" => Some(Cow::Borrowed(host)),
-            "PORT" => Some(Cow::Borrowed(port)),
-            other => more(other),
-        };
-        if let Some(value) = value {
-            out.push_str(&value);
-        } else {
-            // In braces, so that what follows it is not read as part of the name.
-            out.push_str("${");
-            out.push_str(name);
-            out.push('}');
+            Part::Variable("HOST") => out.push_str(host),
+            Part::Variable("PORT") => out.push_str(port),
+            Part::Variable(name) => {
+                // In braces, so that what follows it is not read as part of the name.
+                out.push_str("${");
+                out.push_str(name);
+                out.push('}');
+            }
         }
     }
     out
@@ -338,11 +315,11 @@ impl<'a> Loader<'a, '_> {
                 format!("{what}: {WORD} cannot read another block"),
                 format!(
                     "it is read before any block is; write its own address with {}",
-                    listed(&VARIABLES)
+                    listed()
                 ),
             ));
         }
-        let template = self.url_template(a, run.stamp.as_ref(), &what, &VARIABLES)?;
+        let template = self.url_template(a, run.stamp.as_ref(), &what)?;
         if port == 0 {
             return Err(pos_err(
                 self.files,
@@ -354,14 +331,13 @@ impl<'a> Loader<'a, '_> {
         Ok(template)
     }
 
-    /// The template `a` writes, refused where it cannot be filled with `variables`; `what` is the block's title, for
+    /// The template `a` writes, refused where it cannot be filled; `what` is the block's title, for
     /// the messages.
-    pub(crate) fn url_template(
+    fn url_template(
         &self,
         a: &Attr<'a>,
         stamp: Option<&BTreeMap<String, Value>>,
         what: &str,
-        variables: &[&str],
     ) -> LoadResult<String> {
         let (template, dollar) = self
             .in_ctx(stamp, Probes::No, |ctx| {
@@ -371,12 +347,12 @@ impl<'a> Loader<'a, '_> {
         let checked = if dollar {
             Err(Refused::Dollar)
         } else {
-            check(&template, variables)
+            check(&template)
         };
         checked.map(|()| template).map_err(|r| {
             // Anything but text written out in the block may be a secret: a variable's value, a function's (`env(…)`).
             let written = matches!(a.expr, Expression::String(_));
-            let (summary, detail) = r.words(variables, written);
+            let (summary, detail) = r.words(written);
             pos_err(
                 self.files,
                 &At::new(a.file, a.range),
@@ -419,21 +395,21 @@ mod tests {
         assert_eq!(fill("x://${HOST}_a:${PORT}/$HOST", "h", "1"), "x://h_a:1/h");
         // Without them the name runs on.
         assert_eq!(
-            check("x://$HOST_a", &VARIABLES),
+            check("x://$HOST_a"),
             Err(Refused::Unknown(vec!["HOST_a".into()]))
         );
-        assert_eq!(check("x://${HOST}_a", &VARIABLES), Ok(()));
+        assert_eq!(check("x://${HOST}_a"), Ok(()));
         assert_eq!(
-            check("x://$HOST/${DB}", &VARIABLES),
+            check("x://$HOST/${DB}"),
             Err(Refused::Unknown(vec!["DB".into()]))
         );
         assert!(reads("x://${HOST}_a", "HOST") && !reads("x://$HOST_a", "HOST"));
         assert!(!reads("x://$$HOST", "HOST"));
         for open in ["x://${HOST", "x://${}", "x://${a-b}", "x://${ HOST }"] {
-            assert_eq!(check(open, &VARIABLES), Err(Refused::Braces), "{open}");
+            assert_eq!(check(open), Err(Refused::Braces), "{open}");
             assert_eq!(fill(open, "h", "1"), open, "left as it is");
         }
-        let (summary, detail) = Refused::Braces.words(&VARIABLES, true);
+        let (summary, detail) = Refused::Braces.words(true);
         assert_eq!(
             summary,
             "url has a ${ with no variable's name and } after it"
@@ -446,15 +422,15 @@ mod tests {
         assert_eq!(fill("x://u:pa$$word@$HOST", "h", "1"), "x://u:pa$word@h");
         assert_eq!(fill("x://u:5$@$HOST:$PORT", "h", "1"), "x://u:5$@h:1");
         assert_eq!(fill("x://u:$1@$HOST", "h", "1"), "x://u:$1@h");
-        assert_eq!(check("x://u:pa$$word@$HOST:$PORT", &VARIABLES), Ok(()));
+        assert_eq!(check("x://u:pa$$word@$HOST:$PORT"), Ok(()));
         // A filled value is never read again for variables.
         assert_eq!(fill("x://$HOST", "$PORT", "1"), "x://$PORT");
     }
 
     #[test]
     fn what_is_refused_and_what_it_says() {
-        assert_eq!(check("", &VARIABLES), Err(Refused::Empty));
-        assert_eq!(check("  ", &VARIABLES), Err(Refused::Empty));
+        assert_eq!(check(""), Err(Refused::Empty));
+        assert_eq!(check("  "), Err(Refused::Empty));
         for bare in [
             "$HOST:$PORT",
             "db.shop.doze:5432",
@@ -462,27 +438,27 @@ mod tests {
             "://x",
             "5x://h",
         ] {
-            assert_eq!(check(bare, &VARIABLES), Err(Refused::NoScheme), "{bare}");
+            assert_eq!(check(bare), Err(Refused::NoScheme), "{bare}");
         }
         assert_eq!(
-            check("redis://$HOSTNAME:$PORT/$DB/$DB", &VARIABLES),
+            check("redis://$HOSTNAME:$PORT/$DB/$DB"),
             Err(Refused::Unknown(vec!["HOSTNAME".into(), "DB".into()]))
         );
         assert_eq!(
-            check("redis://$host:$PORT", &VARIABLES),
+            check("redis://$host:$PORT"),
             Err(Refused::Unknown(vec!["host".into()]))
         );
-        let (summary, detail) = Refused::Unknown(vec!["DATA".into()]).words(&VARIABLES, true);
+        let (summary, detail) = Refused::Unknown(vec!["DATA".into()]).words(true);
         assert_eq!(summary, "url reads $DATA, which url does not have");
         assert!(detail.contains("$HOST and $PORT"), "{detail}");
-        let (summary, _) = Refused::Unknown(vec!["Secret".into()]).words(&VARIABLES, false);
+        let (summary, _) = Refused::Unknown(vec!["Secret".into()]).words(false);
         assert!(!summary.contains("Secret"), "{summary}");
         for ok in [
             "postgres://$HOST:$PORT/db",
             "jdbc:postgresql://$HOST:$PORT/db",
             "amqp://h",
         ] {
-            assert_eq!(check(ok, &VARIABLES), Ok(()), "{ok}");
+            assert_eq!(check(ok), Ok(()), "{ok}");
         }
     }
 
