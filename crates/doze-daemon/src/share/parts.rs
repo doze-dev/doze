@@ -9,9 +9,11 @@
 
 use super::ask::{Asker, Room, join, own};
 use super::inside::{Ended, Inside};
+use super::leave::LEAVING;
 use super::state::{Do, Input, Now, Phase, Removing, step};
 use super::store::{Record, Store, Users};
 use super::words::{self, For, Of};
+use crate::door::{Door, Entered};
 use crate::random::hex as random;
 use doze_config::per_stack::{Part, PerStack};
 use doze_control::{ShareView, UsedBy};
@@ -101,7 +103,13 @@ struct Inner<F: Fs> {
     lanes: Mutex<BTreeMap<(String, String), Arc<Lane>>>,
     places: Semaphore,
     again: Semaphore,
-    engine: OnceLock<Engine>,
+    engine: OnceLock<(Engine, Door)>,
+}
+
+/// A part's turn, taken: nothing else is done for it, and the daemon does not end, until it is given on.
+struct Turn {
+    _lane: OwnedMutexGuard<()>,
+    _inside: Option<Entered>,
 }
 
 /// All of them. Copies are the same ones.
@@ -157,9 +165,14 @@ impl<F: Fs> Parts<F> {
         }))
     }
 
-    /// The engine that runs the containers: held awake while a command runs, told what happened.
-    pub fn attach(&self, engine: &Engine) {
-        let _ = self.0.engine.set(engine.clone());
+    /// The engine that runs the containers: held awake while a command runs, told what happened. And the daemon's door:
+    /// a part that is being made is somebody inside.
+    pub fn attach(&self, engine: &Engine, door: &Door) {
+        let _ = self.0.engine.set((engine.clone(), door.clone()));
+    }
+
+    fn engine(&self) -> Option<&Engine> {
+        self.0.engine.get().map(|(e, _)| e)
     }
 
     /// The container of `image`, however the reference is spelled, when it is one that is shared here.
@@ -387,7 +400,7 @@ impl<F: Fs> Parts<F> {
     }
 
     fn nudge(&self) {
-        if let Some(e) = self.0.engine.get() {
+        if let Some(e) = self.engine() {
             e.nudge();
         }
     }
@@ -436,7 +449,14 @@ impl<F: Fs> Parts<F> {
         since: Since,
     ) -> Result<(), String> {
         let lane = self.lane(&key.container, &key.stack);
-        let turn = lane.turn.clone().lock_owned().await;
+        let held = lane.turn.clone().lock_owned().await;
+        let turn = match self.0.engine.get().map(|(_, door)| door.enter()) {
+            Some(None) => return Err(LEAVING.into()),
+            inside => Turn {
+                _lane: held,
+                _inside: inside.flatten(),
+            },
+        };
         if reset.is_none()
             && lane.failures.load(Ordering::SeqCst) != since.0
             && let Some(why) = self.why(&key)
@@ -463,13 +483,8 @@ impl<F: Fs> Parts<F> {
         (!r.why.is_empty()).then(|| r.why.clone())
     }
 
-    async fn steps(
-        &self,
-        key: Key,
-        mut reset: Option<Removing>,
-        turn: OwnedMutexGuard<()>,
-    ) -> Result<(), String> {
-        let _awake = self.0.engine.get().and_then(|e| e.hold(&key.container));
+    async fn steps(&self, key: Key, mut reset: Option<Removing>, turn: Turn) -> Result<(), String> {
+        let _awake = self.engine().and_then(|e| e.hold(&key.container));
         let mut turn = Some(turn);
         for _ in 0..STEPS {
             let (k, how) = (key.clone(), reset.take());
@@ -539,7 +554,7 @@ impl<F: Fs> Parts<F> {
         &self,
         key: &Key,
         command: &Command,
-        turn: &mut Option<OwnedMutexGuard<()>>,
+        turn: &mut Option<Turn>,
     ) -> Result<(), Ended> {
         let Some(text) = command.text.clone() else {
             return Ok(());
@@ -635,7 +650,7 @@ impl<F: Fs> Parts<F> {
 
     /// Into the journal, and to whoever watches the container.
     fn tell(&self, key: &Key, kind: Kind, why: String) {
-        if let Some(e) = self.0.engine.get() {
+        if let Some(e) = self.engine() {
             let detail = if why.is_empty() {
                 key.stack.clone()
             } else {

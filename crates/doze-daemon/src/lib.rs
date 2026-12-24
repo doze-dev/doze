@@ -21,6 +21,7 @@ mod client;
 mod console;
 pub mod container;
 pub mod ctl;
+pub mod door;
 pub mod downloads;
 pub mod entry;
 pub mod front;
@@ -251,6 +252,8 @@ pub(crate) struct Inner {
     pub(crate) containers: Vec<Arc<container::ContainerPlanner>>,
     /// The stacks' parts of its containers, in the shared stack's daemon (`share`); `None` in any other.
     pub(crate) parts: Option<share::Parts>,
+    /// Who is inside: connections and the work of requests (`door`).
+    pub(crate) door: door::Door,
     /// Who holds the port each failed start could not have, beside the words it wrote (`held`): views' `held_by`.
     pub(crate) held: Arc<held::Said>,
 }
@@ -293,6 +296,7 @@ impl Daemon {
             busy: Mutex::default(),
             containers: Vec::new(),
             parts: None,
+            door: door::Door::default(),
             held: Arc::default(),
         };
         Daemon {
@@ -321,6 +325,7 @@ impl Daemon {
     #[must_use]
     pub fn with_live(mut self, live: live::Live) -> Daemon {
         if let Some(inner) = Arc::get_mut(&mut self.inner) {
+            inner.door = live.front().door().clone();
             inner.live = Some(live);
         }
         self

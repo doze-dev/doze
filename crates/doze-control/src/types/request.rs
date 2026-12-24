@@ -96,6 +96,9 @@ pub struct Request {
     /// Rust daemon, additive. The `share.` ops: which part of which container, and who asks.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub share: Option<super::share::ShareAsk>,
+    /// Rust daemon, additive. `share.stop`: the doze that asks.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub build: Option<super::frame::Build>,
 }
 
 impl Request {
@@ -240,6 +243,14 @@ impl Request {
         Request {
             share: Some(ask),
             ..Request::op(op)
+        }
+    }
+
+    /// `share.stop`, from the doze `build`.
+    pub fn share_stop(build: &super::frame::Build) -> Request {
+        Request {
+            build: Some(build.clone()),
+            ..Request::op(Op::ShareStop)
         }
     }
 

@@ -20,6 +20,15 @@ pub(crate) async fn answer(d: &Daemon, req: &doze_control::Request) -> Response 
     let Some(op) = req.known_op() else {
         return failed(&format!("unknown op: {}", req.op), "");
     };
+    // A read changes nothing, and is answered also while the daemon ends.
+    let _inside = if reads(op) || op == Op::ShareStop {
+        None
+    } else {
+        match d.inner.door.enter() {
+            Some(inside) => Some(inside),
+            None => return failed(crate::share::LEAVING, fault::LEAVING),
+        }
+    };
     let done = match op {
         Op::Status => return status(d).await,
         Op::Logs => return logs(d, req).await,
@@ -52,6 +61,7 @@ pub(crate) async fn answer(d: &Daemon, req: &doze_control::Request) -> Response 
         Op::ShareJoin | Op::ShareReady | Op::ShareReset => {
             return crate::share::answer(d, op, req.share.as_ref()).await;
         }
+        Op::ShareStop => return crate::share::stop(d, req.build.as_ref()),
         Op::Remove => return crate::live::remove(d, &req.db, req.wipe).await,
         // Streams and cancel are the session's.
         Op::Subscribe | Op::Events | Op::Cancel => {
@@ -65,6 +75,24 @@ pub(crate) async fn answer(d: &Daemon, req: &doze_control::Request) -> Response 
         },
         Err(err) => failed(&err.to_string(), code(&err)),
     }
+}
+
+/// The ops that change nothing.
+fn reads(op: Op) -> bool {
+    matches!(
+        op,
+        Op::Status
+            | Op::Logs
+            | Op::Resources
+            | Op::Plan
+            | Op::Lint
+            | Op::Outputs
+            | Op::Value
+            | Op::Children
+            | Op::Subscribe
+            | Op::Events
+            | Op::Cancel
+    )
 }
 
 fn target(db: &str) -> Option<&str> {

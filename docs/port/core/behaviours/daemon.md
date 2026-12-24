@@ -117,6 +117,12 @@ Both are filled from the module's own answer (`Catalog::published`). A container
   `off` for one that is off or disabled, `starting` when it runs and is not ready in its time (asked again later, it
   answers), `usage` without `share` or in a stack that is not the shared one. A daemon without the ops answers "unknown op",
   which `doze-control`'s client says as "the shared stack runs an older doze", with what to run.
+- `share.stop` (`share/leave.rs`, `door.rs`): a newer doze (`Request.build`) asks the daemon of the shared containers to
+  end, so its own takes its place. The daemon decides under the one lock that lets connections in: nobody connected and no
+  join, setup, reset or other change under way, and it shuts its door, answers `ok` and ends; the asker waits until the daemon
+  lock is free and starts its own. Or it changes nothing: `in_use` (says how many connections), or `not_newer` (an equal, an
+  older or a development build). While it ends every change is answered with `leaving`: ask the next daemon. A client the
+  system had accepted and the daemon had not is closed without a byte, as with a daemon that is not there.
 - `InstanceView.used_by` (omitted when empty): the stacks with a part in a shared container: `stack`, `dir`, `made`, `why` (the
   last failure). No password and no number.
 - The journal's kinds `share.made`, `share.failed` and `share.removed`: `instance` is the container, `detail` the stack, and for

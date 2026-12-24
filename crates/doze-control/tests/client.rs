@@ -105,7 +105,7 @@ fn errors_come_back_with_their_words_and_kind() {
 
 /// A daemon from before the `share.` ops says so of itself in words that tell what to do; any other refusal is its own.
 #[test]
-fn a_shared_stack_that_is_too_old_to_share_is_said_to_be() {
+fn a_daemon_that_does_not_know_a_share_op_is_said_to_be_another_doze() {
     let mut s = script("shop");
     for (key, error) in [
         ("share.join", "unknown op: share.join"),
@@ -124,7 +124,7 @@ fn a_shared_stack_that_is_too_old_to_share_is_said_to_be() {
     let said = |op| conn.share(op, ShareAsk::default()).unwrap_err().to_string();
     assert_eq!(
         said(Op::ShareJoin),
-        "the shared stack runs an older doze. Run doze down --shared, then doze up"
+        "the shared containers are run by another version of doze, which does not know this request. Update doze to the newest version you have on this machine"
     );
     assert_eq!(said(Op::ShareReady), "the shared db is off");
     assert!(said(Op::ShareReset).contains("no response"));

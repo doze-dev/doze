@@ -360,7 +360,10 @@ async fn run(config: &Path, build: &doze_control::Build) -> Result<(), String> {
         cfg.stack(),
         run.socket().display()
     ));
-    until_asked(&mut stop).await;
+    tokio::select! {
+        () = until_asked(&mut stop) => {}
+        () = daemon.left() => crate::say::say(format_args!("stopping (a newer doze takes over)")),
+    }
     serving.stop();
     crate::admin::let_work_end(&daemon, WORK_WAIT, &mut say_line).await;
     // Before the front closes, which releases every name: parked, they keep resolving until the stack is back.

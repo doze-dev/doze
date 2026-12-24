@@ -1,4 +1,4 @@
-use super::{LIMIT, Whose, ask_within, cli_skew, daemon_skew, is_older, read};
+use super::{LIMIT, Whose, ask_within, cli_skew, daemon_skew, is_older, read, replaces};
 use crate::Build;
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -26,6 +26,22 @@ fn the_envelope_is_read_and_anything_else_is_not() {
     assert_eq!(read(""), None, "the Go doze prints nothing on stdout");
     assert_eq!(read("doze 0.1.1 (darwin/arm64, go1.26.4)"), None);
     assert_eq!(read(r#"{"ok":false,"error":{"message":"x"}}"#), None);
+}
+
+#[test]
+fn of_two_dozes_at_most_one_replaces_the_other() {
+    let mut all = Vec::new();
+    for version in ["", "dev", "v0.2.9", "v0.3.0", "v0.3.0-rc.1", "v0.10.0"] {
+        all.extend([0, 1, 2].map(|p| v(version, p)));
+    }
+    for a in &all {
+        for b in &all {
+            assert!(!(replaces(a, b) && replaces(b, a)), "{a:?} {b:?}");
+        }
+    }
+    assert!(replaces(&v("v0.3.0", 2), &v("v0.2.9", 2)));
+    assert!(!replaces(&v("v0.2.9", 2), &v("v0.3.0", 2)));
+    assert!(!replaces(&v("dev", 2), &v("dev", 2)));
 }
 
 #[test]
