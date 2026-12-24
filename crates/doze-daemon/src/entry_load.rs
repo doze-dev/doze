@@ -12,7 +12,7 @@ pub(crate) fn load(
     version: &str,
     modules: &dyn doze_config::modules::Modules,
     env: BTreeMap<String, String>,
-    joins: &crate::share::Joins,
+    joins: &dyn doze_config::Shares,
 ) -> Result<doze_config::Config, String> {
     with_shares(version, modules, joins, env, |opts| read(path, opts, false))
 }

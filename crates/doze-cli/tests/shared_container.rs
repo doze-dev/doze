@@ -105,7 +105,7 @@ impl Moved {
     }
 }
 
-const KEPT: &str = "db moves to the shared postgres:18: it starts empty there, or with what it left there before. What it holds now is kept, in the container of its own";
+const KEPT: &str = "db moves to the shared container postgres-18, and finds there what that has: nothing the first time. What it holds now is kept, in the container of its own";
 
 /// The one question before a project's data is left behind. Nothing starts or is written down until it is answered yes.
 #[test]

@@ -428,12 +428,12 @@ fn keeps_the_stack_it_cannot_start(case: &Refused) {
 }
 
 #[test]
-fn a_stack_whose_shared_image_has_no_version_stays_on_the_old_doze() {
+fn a_stack_with_a_shared_name_and_nothing_shared_stays_on_the_old_doze() {
     keeps_the_stack_it_cannot_start(&Refused {
-        hcl: "\ncontainer \"db\" {\n  image = \"postgres\"\n  shared = true\n}\n",
+        hcl: "\ncontainer \"db\" {\n  image = \"postgres:18\"\n  port = 5432\n  shared_name = \"db\"\n}\n",
         said: &[
             "the new doze does not start this stack's doze.hcl",
-            "\"postgres\" does not say which version the data is for",
+            "shared_name names a shared container, and this one is not shared",
             "nothing was stopped",
         ],
     });

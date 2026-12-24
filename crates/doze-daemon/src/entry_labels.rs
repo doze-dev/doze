@@ -79,6 +79,49 @@ pub(crate) fn label(i: &Instance, cat: &Catalog, grant: Option<&Grant>) -> Label
     l
 }
 
+/// What the config says about `i`, a container another daemon runs, for this stack that was told `address` for it: as it
+/// would be of one that this stack runs and doze listens for there.
+pub(crate) fn shared_label(i: &Instance, cat: &Catalog, address: &str) -> Labels {
+    let host = doze_config::split_host_port(address).map_or_else(String::new, |(host, _)| host);
+    let named = !host.is_empty() && host.parse::<std::net::IpAddr>().is_err();
+    let own = i.shared().and_then(|s| s.settings.instance(&i.name).ok());
+    let http = own.is_some_and(|own| {
+        serves_http(&Instance {
+            url: i.url.clone(),
+            ..own
+        })
+    });
+    let mut grant = Grant {
+        host: if named { host.clone() } else { String::new() },
+        listeners: BTreeMap::new(),
+    };
+    if !address.is_empty() {
+        // Nobody asks: it is another daemon's.
+        let any = doze_module_proto::msg::instance::Address::Tcp(address.to_owned());
+        let main = doze_module_proto::msg::instance::Granted {
+            url: match (http, named) {
+                (false, _) => String::new(),
+                (true, true) => format!("http://{host}"),
+                (true, false) => format!("http://{address}"),
+            },
+            hosts: if http && named {
+                vec![host]
+            } else {
+                Vec::new()
+            },
+            ..crate::catalog::granted(address.to_owned(), any)
+        };
+        let name = doze_module_proto::network::MAIN;
+        grant.listeners.insert(name.to_owned(), main);
+    }
+    let mut l = label(i, cat, Some(&grant));
+    l.endpoint = address.to_owned();
+    if !named {
+        l.localhost = address.to_owned();
+    }
+    l
+}
+
 /// What an instance is (`module`, `service`, `task`, …: `connect`, `sync` and the app read it), and whether it has a
 /// console the app opens: a module's whose manifest describes one (tables, streams, the working blocks).
 fn kind_and_console(kind: Kind, described: bool) -> (String, bool) {
@@ -440,3 +483,7 @@ mod tests {
         assert_eq!(web_url(KAFKA, Some(&unbound)), None);
     }
 }
+
+#[cfg(test)]
+#[path = "entry_labels_shared_tests.rs"]
+mod shared_tests;

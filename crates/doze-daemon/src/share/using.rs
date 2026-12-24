@@ -150,17 +150,44 @@ fn asked_for(who: Who<'_>, shared: &SharedContainer) -> Result<ShareAsk, String>
     })
 }
 
-/// The answer in the words of doze.hcl.
-pub(crate) fn differs(d: &ShareDiffers) -> Differs {
+/// The answer as doze.hcl's own words are made from it.
+pub(crate) fn in_words(d: &ShareDiffers) -> Differs {
     Differs {
         projects: d.projects.iter().map(|p| p.name.clone()).collect(),
         settings: d.settings.clone(),
     }
 }
 
+/// The refusal and the ways out.
 fn differs_said(name: &str, d: &ShareDiffers) -> String {
-    let d = differs(d);
+    let d = in_words(d);
     format!("{}: {}", d.sentence(name), d.fix())
+}
+
+/// The shared containers where this stack was told they are, for a file read again while the stack runs.
+#[derive(Debug)]
+pub(crate) struct AsTold(BTreeMap<String, String>);
+
+impl AsTold {
+    pub(crate) fn of(uses: &Uses) -> AsTold {
+        let told = uses.values();
+        AsTold(
+            told.map(|s| (s.ask.name.clone(), s.address.clone()))
+                .collect(),
+        )
+    }
+}
+
+impl Shares for AsTold {
+    fn join(&self, _: Who<'_>, shared: &SharedContainer) -> Answer {
+        match self.0.get(&shared.name) {
+            Some(address) => Answer::Ready(Joined {
+                address: address.clone(),
+                data: String::new(),
+            }),
+            None => Answer::NotAvailable("this stack does not use it yet".into()),
+        }
+    }
 }
 
 /// Everything `cfg` shares, with the block that names it.
@@ -238,20 +265,32 @@ impl Share {
         &self.ask.project
     }
 
-    /// What this daemon says of it: which container it is and where. The state is the other daemon's to say.
-    pub(crate) fn view(&self, l: Option<&crate::Labels>) -> InstanceView {
+    /// Where this project was told it is.
+    pub(crate) fn address(&self) -> &str {
+        &self.address
+    }
+
+    /// What this daemon says of it: which container it is and, unless it was refused, where it is and how a client
+    /// connects, as of any container (`crate::view`). The state is the other daemon's to say.
+    pub(crate) fn view(
+        &self,
+        l: Option<&crate::Labels>,
+        names: Option<&doze_names::Peek>,
+    ) -> InstanceView {
+        let refused = crate::lock(&self.refused).clone();
+        let bare = l.filter(|_| !refused.is_empty()).map(|l| crate::Labels {
+            kind: l.kind.clone(),
+            engine: l.engine.clone(),
+            run: l.run.clone(),
+            needs: l.needs.clone(),
+            group: l.group.clone(),
+            ..crate::Labels::default()
+        });
         InstanceView {
-            name: self.block.clone(),
-            kind: "container".into(),
-            engine: "containers".into(),
             state: SHARED.into(),
             shared: self.ask.name.clone(),
-            address: self.address.clone(),
-            run: l.map(|l| l.run.clone()).unwrap_or_default(),
-            needs: l.map(|l| l.needs.clone()).unwrap_or_default(),
-            last_error: crate::lock(&self.refused).clone(),
-            declared: true,
-            ..InstanceView::default()
+            last_error: refused,
+            ..crate::view::declared(&self.block, bare.as_ref().or(l), names)
         }
     }
 

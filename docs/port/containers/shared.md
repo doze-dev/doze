@@ -159,3 +159,54 @@ apart and nothing more: there is no password between them, and messages (`PUBLIS
 Parts separate projects from each other's mistakes. They share one server; any program of the same user of this machine can
 ask for any project's password by saying its name and folder; and who may exec in the container sees the environment of a
 running command.
+
+## The project's side
+
+What a project's own daemon does with a shared container (`share/using.rs`, `renewed.rs`, `moved.rs`, `again.rs`,
+`told.rs`; `Outside` in doze-engine). It keeps no state, port, process or folder for one. In memory it has the address it
+was told as it read doze.hcl, because its apps were wired with that.
+
+- **Reading doze.hcl** joins each one, by name and settings. `doze up` asks the same before it stops the daemon that runs
+  (`shares.rs`), changing nothing and starting nothing for it. When somebody else joins with other settings in between, the
+  project starts all the same; that container is not available, with the reason, and is asked for again at each start of
+  what needs it.
+- **Settings are said once**, at that start. Afterwards the project asks for the container as it is, so it goes on when
+  its settings were changed for all. When the daemon does not know the project any more, it joins as at a start.
+- **A start** of what needs one asks `share.ready` first, each time.
+- **`sleep`, `restart`, `off` and `reset`** of one are refused in a project, naming `doze containers …`: it is not the
+  project's alone.
+- **Its names** are told at each start (`share.keep`), so the ones a file has no longer are let go. What may still be on
+  the record is in `run/shares-told.json` until it was told. A project that shares nothing any more says so when that
+  daemon next runs, and does not start it for that.
+
+### New data
+
+Every project's tasks must run before its apps when a container starts with nothing in it: it was reset, or its volumes
+were made again. Each project does this for itself:
+
+1. It hears the id of the new data, on the stream it holds open. No connection goes through to the container yet.
+2. It stops everything of its own that uses the container, and kills what does not end in its grace.
+3. It says `share.quiet` for that data. What it cannot stop is said in its log and tried again, and it does not say so.
+4. It wakes what was awake. That asks `share.ready`, which answers when all projects are quiet. The tasks see an id they
+   did not run against, so they run, and then the apps.
+
+A project that is down has nothing to stop. Its tasks run at its next start, by the same id. An id that did not change
+stops nothing and runs nothing again, whatever else was restarted.
+
+### When the daemon that runs it is gone
+
+- After a crash (its pid file is left) every project's daemon starts it again at once, then after 1 s, doubling to 30 s.
+  Its lock lets one do it. After an orderly stop nobody does until a start needs it.
+- Meanwhile nobody holds the ports of its containers, and an app that is awake dials the one it was given, whoever listens
+  there. So the apps that use one are stopped when it is not back after 10 s, cannot be started, crashed again so soon
+  that its start waits, or says that another program has the port. They are woken when it is where it was. At another
+  address they stay stopped, and a start says to run `doze down`, then `doze up`.
+
+### What this does not cover
+
+- **An app that outlived its killed daemon.** When a project's daemon is killed (SIGKILL) its apps run on, and nobody can
+  stop them until it starts again. If the data becomes new meanwhile, such an app is let in before the project's tasks ran.
+- **After 60 s the container opens anyway**, so that one stuck project does not keep all others out. An app that its
+  project could not stop is let in to the new data. The journal names the project (`share.late`).
+- **The first 10 s after a crash**, with names off: an app that connects before the daemon is back can reach another
+  program that took the port in that time.

@@ -143,6 +143,14 @@ pub async fn assemble(
         let stack = stack(&cfg, &catalog, &grants, &joins);
         let unbound = (bound, unreachable);
         let uses = (joins.hidden().clone(), joins.uses());
+        for (name, share) in &uses.1 {
+            if let Some(i) = cfg.instance(name) {
+                labels.insert(
+                    name.clone(),
+                    shared_label(i, catalog.as_ref(), share.address()),
+                );
+            }
+        }
         Ok::<_, String>((
             cfg, labels, stack, supervised, fronted, zone, tls, unbound, uses,
         ))
@@ -550,7 +558,9 @@ use labels::labels;
 // Only the container tests use it, and they run on Unix alone (container/mod.rs).
 #[cfg(all(test, unix))]
 pub(crate) use labels::speaks_http;
-pub(crate) use labels::{at_ports, bound_ports, console_of, fronted_one, label, serves_http};
+pub(crate) use labels::{
+    at_ports, bound_ports, console_of, fronted_one, label, serves_http, shared_label,
+};
 
 #[cfg(test)]
 mod tests {
