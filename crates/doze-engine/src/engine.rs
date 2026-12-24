@@ -390,12 +390,17 @@ impl Engine {
     }
 
     /// `name` cannot be reached at all, for `why` (a listener of its could not be opened; the message names the
-    /// address): it shows failed with `why`, and every start of it (or of what needs it) fails with `why`, for as long
-    /// as this engine runs.
+    /// address): it shows failed with `why`, and every start of it (or of what needs it) fails with `why`, until
+    /// [`Engine::set_reachable`].
     pub fn set_unreachable(&self, name: &str, why: &str) -> Result<(), Error> {
         let fx = self.update(|c| c.m.set_unreachable(name, why))?;
         self.run(fx);
         Ok(())
+    }
+
+    /// `name`'s listener is open after all: it is asleep, and starts as any other.
+    pub fn set_reachable(&self, name: &str) {
+        self.update(|c| c.m.set_reachable(name));
     }
 
     /// Takes `name` out of this run (stops it; every start is refused) or puts it back (nothing starts at once).

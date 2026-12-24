@@ -371,6 +371,11 @@ impl Machine {
         )])
     }
 
+    /// `name` can be reached after all: every start of it is taken again.
+    pub fn set_reachable(&mut self, name: &str) {
+        self.table.set_reachable(name);
+    }
+
     /// Why `name` is awake: running services that hold it, a pin, client connections.
     pub fn holders(&self, name: &str, now: Now) -> Vec<Holder> {
         let Some(inst) = self.table.get(name, now).filter(|i| i.state.running()) else {
