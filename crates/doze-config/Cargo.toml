@@ -17,6 +17,8 @@ doze-hcl = { path = "../doze-hcl" }
 hcl-edit = "0.10"
 # The project slug and the fingerprints are sha256, as Go's.
 sha2 = "0.11"
+# The settings of a shared container go over the control socket and into a record (src/shared_settings.rs).
+serde = { version = "1", features = ["derive"] }
 hex = "0.4"
 # The engine's stack, which a loaded config becomes (src/stack.rs).
 doze-engine = { path = "../doze-engine" }

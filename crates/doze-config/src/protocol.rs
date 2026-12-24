@@ -70,6 +70,7 @@ impl<'a> Loader<'a, '_> {
             protocol,
             name,
             shared: None,
+            address: String::new(),
         })
     }
 }

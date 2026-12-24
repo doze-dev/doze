@@ -1,5 +1,4 @@
-//! What is shown of a block's text that holds a secret: a `sensitive` variable's value, or the URL of this stack's part
-//! of a shared container, which has its password in it. A command, an image, a download's address or a `url` that reads
+//! What is shown of a block's text that holds a secret: a `sensitive` variable's value. A command, an image, a download's address or a `url` that reads
 //! one is shown as doze.hcl writes it (`redis-cli -a ${var.password}`), while what runs has the value.
 //!
 //! The loader notes each such text of a block, with how it is written; whoever shows one asks [`Shown::text`], which

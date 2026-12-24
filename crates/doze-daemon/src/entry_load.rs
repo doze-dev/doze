@@ -52,10 +52,10 @@ impl doze_config::Shares for NotYet {
     fn join(
         &self,
         _who: doze_config::Who<'_>,
-        _image: &doze_config::SharedImage,
-    ) -> Result<Option<doze_config::Joined>, String> {
+        _shared: &doze_config::SharedContainer,
+    ) -> doze_config::Answer {
         use crate::shares::{FIX, NOT_YET};
-        Err(format!("{NOT_YET}: {FIX}"))
+        doze_config::Answer::NotAvailable(format!("{NOT_YET}: {FIX}"))
     }
 }
 

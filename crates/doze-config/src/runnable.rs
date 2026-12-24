@@ -12,8 +12,7 @@ use crate::foreach::stamps;
 use crate::gohcl::{Decoded, Spec, Ty, decode_body, opt, req};
 use crate::load::{Declared, Loader, Probes, Runnable};
 use crate::model::{
-    Command, Condition, Config, ContainerDecl, Instance, Kind, Ref, ServiceDecl, Spec as RunSpec,
-    TaskDecl, title,
+    Command, Condition, Config, Instance, Kind, Ref, ServiceDecl, Spec as RunSpec, TaskDecl, title,
 };
 use crate::refs::referenced;
 use crate::runcmd::{boot_edges, command_instance, parse_download, task};
@@ -81,8 +80,11 @@ impl<'a> Loader<'a, '_> {
         let mut shared = None;
         if kind == Kind::Container {
             // First, as such a block has none of the others.
-            shared = self.shared_image(block)?;
-            meta.push(crate::container::words::SHARED);
+            shared = self.shared_name(block)?;
+            meta.extend([
+                crate::container::words::SHARED,
+                crate::container::words::SHARED_NAME,
+            ]);
         }
         let (m, body, ds) = block.body.partial_content(&attrs_schema(&meta));
         if ds.has_errors() {
@@ -120,22 +122,16 @@ impl<'a> Loader<'a, '_> {
                 stamp: st.vars.clone(),
                 enabled,
                 waits: BTreeMap::new(),
+                shared: shared.clone(),
             };
-            match &shared {
-                Some(image) => cfg.containers.push(ContainerDecl {
-                    name,
-                    shared: Some(image.clone()),
-                    ..ContainerDecl::default()
-                }),
-                None => self.declare_own(cfg, &run, name)?,
-            }
+            self.declare(cfg, &run, name)?;
             self.runnables.push(run);
         }
         Ok(())
     }
 
-    /// What is known by name of a block this stack runs itself: its port and its `url`, before any block is read.
-    fn declare_own(&mut self, cfg: &mut Config, run: &Runnable<'a>, name: String) -> Result<()> {
+    /// What is known by name of a block before any is read: its port and its `url`.
+    fn declare(&mut self, cfg: &mut Config, run: &Runnable<'a>, name: String) -> Result<()> {
         match run.kind {
             Kind::Task => cfg.tasks.push(TaskDecl {
                 name,
@@ -286,7 +282,7 @@ impl<'a> Loader<'a, '_> {
     }
 
     /// Arguments a service or task does not take that a person reaches for, refused with where they went.
-    fn refuse_args(&self, kind: Kind, what: &str, rest: &Body<'a>) -> Result<()> {
+    pub(crate) fn refuse_args(&self, kind: Kind, what: &str, rest: &Body<'a>) -> Result<()> {
         if kind == Kind::Service {
             let (gone, _, _) = rest.partial_content(&attrs_schema(&["front", "logs"]));
             for arg in ["front", "logs"] {
@@ -338,7 +334,7 @@ impl<'a> Loader<'a, '_> {
         if r.kind == Kind::Container {
             let decl = cfg.declared_container(&r.name).cloned().unwrap_or_default();
             let mut inst = match decl.shared {
-                Some(image) => crate::shared::instance(&r.name, image),
+                Some(shared) => crate::shared::instance(&r.name, shared),
                 None => self.container(cfg, r, &rest)?,
             };
             inst.url = decl.url;

@@ -50,6 +50,9 @@ fn missing(inst: &Instance, host: &dyn Host) -> Vec<(&'static str, String, &'sta
         Spec::Container(c) if !c.env_file.is_empty() && !is_file(&c.env_file) => {
             out.push(("env_file", c.env_file.clone(), FROM_FILE));
         }
+        Spec::Shared(s) if !s.env_file.is_empty() && !is_file(&s.env_file) => {
+            out.push(("env_file", s.env_file.clone(), FROM_FILE));
+        }
         _ => {}
     }
     out

@@ -78,6 +78,8 @@ pub(crate) struct Runnable<'a> {
     pub stamp: Option<BTreeMap<String, Value>>,
     pub enabled: bool,
     pub waits: BTreeMap<String, Condition>,
+    /// The name a container is shared under (`shared = true`).
+    pub shared: Option<String>,
 }
 
 /// Every declared name and its kind, and the declared module types (Go's `declared`).
@@ -424,8 +426,8 @@ impl<'a> Loader<'a, '_> {
             self.declare_runnable(cfg, b)?;
         }
         let known = declared(cfg);
+        self.join_shared(cfg)?;
         self.publish_runnables(cfg);
-        self.publish_shared(cfg)?;
         self.evaluate(cfg, &mut pending, &known)?;
         self.decode_runnables(cfg, &known)?;
         crate::cycles::check(cfg, files, &self.decl_ranges)?;
