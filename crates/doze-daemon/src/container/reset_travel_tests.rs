@@ -134,6 +134,32 @@ async fn a_copy_that_starts_first_deletes_nothing_and_waits() {
     assert!(!e.get("db").unwrap().off);
 }
 
+/// What the refusal says of a project that has another stack name by now: that one never finishes it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_copy_finishes_the_reset_of_a_project_that_was_renamed_when_a_person_asks() {
+    let s = Scratch::new("travelrenamed");
+    let _first = cut(&s);
+    copy(&s.0.join("shop"), &s.0.join("copy"));
+    let ran_as = |name: &str| {
+        let hcl = s.0.join("shop/doze.hcl");
+        std::fs::write(&hcl, DB.replace("\"shop\"", &format!("\"{name}\""))).unwrap();
+        doze_projects::update(&s.0.join("home/projects/shop"), |r| {
+            r.config = hcl.to_string_lossy().into_owned();
+            r.name = name.into();
+        })
+        .unwrap();
+    };
+    let (d, _e, p) = daemon_in(&s.0, "copy", DB);
+    let _fake = willing(&s.0, true, &[data(&[OURS])], &[]);
+    ran_as("shop");
+    let r = admin::reset(&d, "db", listed()).await;
+    assert!(!r.ok && p.blocked().is_some(), "{}", r.error);
+    ran_as("other");
+    let r = admin::reset(&d, "db", listed()).await;
+    assert!(r.ok, "{}", r.error);
+    assert_eq!(p.blocked(), None);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_copy_that_starts_after_the_reset_was_finished_deletes_nothing() {
     let s = Scratch::new("travelsecond");

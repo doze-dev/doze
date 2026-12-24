@@ -348,7 +348,7 @@ fn why(owing: &Owing, block: &str) -> String {
     let copy = "what says so is in this project's folder, so it may have come with a copy";
     match owing.record.as_ref().map(|r| (&r.whose, &r.path)) {
         Some((Whose::Another(folder), _)) => format!(
-            "a reset of its container, which the project in {} asked for, is not finished, and nothing starts on what is left of its data: start doze there, which finishes it, or run `doze reset {block}` here, which shows first what it deletes",
+            "a reset of its container, which the project in {} asked for, is not finished, and nothing starts on what is left of its data: start doze there, which finishes it. If that project has run under another stack name since, `doze reset {block}` here finishes it",
             folder.display()
         ),
         Some((Whose::Unread, path)) => format!(
