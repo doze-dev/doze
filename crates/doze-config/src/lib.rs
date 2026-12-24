@@ -20,6 +20,7 @@ pub mod container_vm;
 mod cycles;
 mod defaults;
 mod deps;
+pub mod dotenv;
 pub mod error;
 mod eval;
 pub mod files;

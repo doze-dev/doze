@@ -99,7 +99,7 @@ container "early" {
 
 # compose.yaml has a mysql service
 # on this machine it is 3307, not 3306: another block has it
-# set where doze runs, as doze.hcl does not read .env: ELSEWHERE, ROOT_PASSWORD
+# set in .env, or where doze runs: ELSEWHERE, ROOT_PASSWORD
 container "quoted" {
   image     = "mysql:8.4"
   port      = 3306

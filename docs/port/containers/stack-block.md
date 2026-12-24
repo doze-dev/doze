@@ -386,7 +386,9 @@ whole login is in the block. A Compose file that is not YAML, or is larger than 
 output. An image's name is read in one place (`src/image.rs`), which also knows where the official images are mirrored.
 The app's table for an empty folder is the same reading (`doze_detect::scan`).
 
-`env()` reads the environment doze runs in, not `.env`, so a variable only `.env` sets is said beside the block.
+`env()` reads the environment doze runs in, then the project's `.env` (docs/port/core/behaviours/dotenv.md), so a variable
+is said beside the block when neither sets it, or when its value in `.env` is made of others (`${BASE}-alpine`), which
+Compose fills in and `env()` does not.
 
 ## 9. Pull requests
 

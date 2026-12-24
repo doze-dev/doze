@@ -23,7 +23,7 @@ mod sequence;
 mod string;
 mod url;
 
-pub use env::EnvLookup;
+pub use env::{EnvFallback, EnvLookup};
 
 use crate::function::{FuncError, Function, Functions, Param};
 use crate::number::Number;
@@ -39,6 +39,11 @@ pub fn doze_functions() -> Functions {
 /// doze.hcl's functions, with `env` reading through `lookup` (tests give it Go's oracle
 /// environment, where only `PATH` is set).
 pub fn doze_functions_with_env(lookup: EnvLookup) -> Functions {
+    doze_functions_with_fallback(lookup, Arc::new(|_: &str, _| Ok(None)))
+}
+
+/// doze.hcl's functions, with `env` asking `fallback` for what `lookup` does not find.
+pub fn doze_functions_with_fallback(lookup: EnvLookup, fallback: EnvFallback) -> Functions {
     let mut fs = Functions::new();
     let mut add = |name: &str, f: Box<dyn Function>| {
         fs.insert(name.to_owned(), f);
@@ -56,7 +61,7 @@ pub fn doze_functions_with_env(lookup: EnvLookup) -> Functions {
     {
         add(name, Box::new(spec));
     }
-    add("env", Box::new(env::Env::new(Arc::clone(&lookup))));
+    add("env", Box::new(env::Env::new(lookup, fallback)));
     add("env_of", Box::new(env::env_of()));
     fs
 }

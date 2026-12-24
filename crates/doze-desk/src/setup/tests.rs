@@ -216,6 +216,21 @@ fn a_broken_file_still_paints_and_never_fails() {
 }
 
 #[test]
+fn a_config_that_calls_env_reads_dotenv() {
+    let d = tempfile::tempdir().unwrap();
+    let (a, b) = (d.path().join("doze.hcl"), d.path().join("a.auto.doze.vars"));
+    let reads = |text: &str| {
+        std::fs::write(&b, text).unwrap();
+        super::reads_dotenv(&[a.clone(), b.clone()])
+    };
+    std::fs::write(&a, "app \"a\" {\n  env = env_of(module.db)\n}\n").unwrap();
+    assert!(!reads(""));
+    assert!(!reads("x = my_env(1)\n"));
+    assert!(reads("x = upper(env(\"KEY\"))\n"));
+    assert!(reads("env(\"KEY\")"));
+}
+
+#[test]
 fn the_files_are_the_loads_files_in_its_order() {
     let d = tempfile::tempdir().unwrap();
     std::fs::write(d.path().join("doze.hcl"), "stack = \"x\"\n").unwrap();

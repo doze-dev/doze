@@ -3,7 +3,6 @@
 //! has no word for is said above it and in what `doze init` prints. The file is only read; nothing is started.
 
 use crate::container::Container;
-use crate::dotenv::dotenv;
 use crate::files::{exists, read_small, slug};
 use crate::image::Image;
 use crate::recipes::{self, Recipe};
@@ -35,10 +34,32 @@ const FILES: [&str; 4] = [
 pub(crate) struct File<'n> {
     name: &'n str,
     root: Rc<Node>,
+    /// What `.env` sets, as Compose reads it: a value made of others with them in it (`interpolate::settled`).
     dotenv: BTreeMap<String, String>,
+    /// The same as it is written there, which is what `env()` gives.
+    written: BTreeMap<String, String>,
 }
 
-impl File<'_> {
+impl<'n> File<'n> {
+    fn new(name: &'n str, root: Rc<Node>, env: &str) -> File<'n> {
+        let written = doze_os::dotenv::parse(env);
+        File {
+            name,
+            root,
+            dotenv: interpolate::settled(&written),
+            written,
+        }
+    }
+
+    /// Whether `env()` in doze.hcl does not find what Compose finds for the variable, so that somebody has to be told:
+    /// nothing in the project sets it, or its value in `.env` is made of others.
+    fn to_be_told(&self, name: &str, has_default: bool) -> bool {
+        match self.written.get(name) {
+            Some(value) => self.dotenv.get(name) != Some(value),
+            None => !has_default,
+        }
+    }
+
     /// The entry `name` of the top-level map `kind` (`volumes`, `secrets`).
     fn top(&self, kind: &str, name: &str) -> Option<&Node> {
         self.root.get(kind)?.get(name)
@@ -155,11 +176,7 @@ pub(crate) fn read(dir: &Path, around: Around<'_>) -> Read {
             return refused("it is not YAML that doze can read");
         };
         let env = read_small(&dir.join(".env")).unwrap_or_default();
-        let file = File {
-            name,
-            root,
-            dotenv: interpolate::settled(&dotenv(&env)),
-        };
+        let file = File::new(name, root, &env);
         let mut read = blocks(&file, around);
         let stem = name.rsplit_once('.').map_or(name, |(s, _)| s);
         for over in ["yaml", "yml"].map(|x| format!("{stem}.override.{x}")) {
@@ -176,11 +193,7 @@ pub(crate) fn read(dir: &Path, around: Around<'_>) -> Read {
 /// The blocks of a Compose file's text, `env` being its `.env`; `None` when it is not YAML. No module is known.
 // fuzz:parser fuzz_project_files
 pub fn compose_blocks(text: &str, env: &str) -> Option<Vec<Container>> {
-    let file = File {
-        name: "compose.yaml",
-        root: yaml::read(text)?,
-        dotenv: interpolate::settled(&dotenv(env)),
-    };
+    let file = File::new("compose.yaml", yaml::read(text)?, env);
     let around = Around {
         apps: &[],
         names: &mut Names::default(),

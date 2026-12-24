@@ -1,6 +1,7 @@
 //! The load: files to a validated [`Config`] (Go's `load`, `loadFiles` and `buildConfig`).
 
 use crate::body::{Block, Body};
+use crate::dotenv::DotEnv;
 use crate::error::{At, Error, Result, diag_error, pos_err};
 use crate::eval::decode_string;
 use crate::files::{Files, path_string};
@@ -15,6 +16,7 @@ use doze_hcl::eval::Context;
 use doze_hcl::function::Functions;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
+use std::sync::Arc;
 
 /// Where a context sees the probe functions (`tcp()`, `http(…)`…), as Go nests its scopes: a
 /// function name is suggested from the innermost scope's functions only.
@@ -222,8 +224,8 @@ pub fn load_shape(path: &str, opts: &Options<'_>) -> Result<Config> {
 fn load_with(path: &str, opts: &Options<'_>, shape: bool) -> Result<Config> {
     let (names, primary) = crate::files::gather(opts.host, path)?;
     let files = crate::files::read_all(opts.host, &names, &opts.version)?;
-    let funcs = functions(opts.host);
     let dir = paths::config_dir_of(opts.host, path);
+    let (funcs, env) = functions(opts.host, &dir);
     let auto = vars::load_auto_vars(opts.host, &dir, &funcs)?;
     let (base, ov) = overrides::split(&files)?;
     let bodies = base
@@ -234,6 +236,8 @@ fn load_with(path: &str, opts: &Options<'_>, shape: bool) -> Result<Config> {
         body: Body::new(BodyRef::merge(bodies)),
         ov: &ov,
         auto,
+        funcs: &funcs,
+        env: &env,
     };
     let mut cfg = build(&files, opts, shape, &primary, input)?;
     if !shape {
@@ -254,23 +258,32 @@ pub fn parse(src: &str, filename: &str, opts: &Options<'_>, shape: bool) -> Resu
     let f = files.files.first().ok_or_else(|| Error::msg("no file"))?;
     let body = Body::new(BodyRef::file(&f.body, &f.src, &f.name));
     let ov = overrides::Overrides::new();
+    let (funcs, env) = functions(opts.host, &paths::config_dir_of(opts.host, filename));
     let input = Input {
         body,
         ov: &ov,
         auto: BTreeMap::new(),
+        funcs: &funcs,
+        env: &env,
     };
     build(&files, opts, shape, filename, input)
 }
 
-/// The merged body to read, the overrides to lay over it, and the auto vars.
+/// The merged body to read, the overrides to lay over it, the auto vars, and the functions expressions call with the
+/// `.env` that `env()` among them reads.
 struct Input<'a, 'o> {
     body: Body<'a>,
     ov: &'o overrides::Overrides<'a>,
     auto: BTreeMap<String, Value>,
+    funcs: &'o Functions,
+    env: &'o DotEnv,
 }
 
-fn functions(host: &dyn Host) -> Functions {
-    doze_hcl::funcs::doze_functions_with_env(host.env_lookup())
+/// doze.hcl's functions for a config in `dir`.
+fn functions(host: &dyn Host, dir: &str) -> (Functions, Arc<DotEnv>) {
+    let env = DotEnv::beside(host, dir);
+    let funcs = doze_hcl::funcs::doze_functions_with_fallback(host.env_lookup(), env.fallback());
+    (funcs, env)
 }
 
 fn build<'a>(
@@ -280,7 +293,13 @@ fn build<'a>(
     primary: &str,
     input: Input<'a, '_>,
 ) -> Result<Config> {
-    let Input { body, ov, auto } = input;
+    let Input {
+        body,
+        ov,
+        auto,
+        funcs,
+        env,
+    } = input;
     kinds::check_doze_version(files, &opts.version)?;
     kinds::check_old_forms(files)?;
     let (mut content, ds) = body.content(&root_schema());
@@ -299,14 +318,14 @@ fn build<'a>(
         ..Config::default()
     };
     cfg.defaults.idle_timeout = DEFAULT_IDLE;
-    let (funcs, probes) = (functions(opts.host), crate::runspec::functions());
+    let probes = crate::runspec::functions();
     let mut l = Loader {
         files,
         opts,
         shape,
-        funcs: &funcs,
+        funcs,
         probes: &probes,
-        base: Context::new(BTreeMap::new(), Some(&funcs)),
+        base: Context::new(BTreeMap::new(), Some(funcs)),
         decl_ranges: BTreeMap::new(),
         runnables: Vec::new(),
         secrets: crate::secrets::Secrets::default(),
@@ -315,6 +334,7 @@ fn build<'a>(
     if let Err(e) = l.build(&mut cfg, content, auto) {
         return Err(l.shown.error(e));
     }
+    cfg.warnings.extend(env.warnings());
     for w in &mut cfg.warnings {
         *w = l.shown.owned(std::mem::take(w));
     }

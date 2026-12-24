@@ -5,7 +5,8 @@
 use std::path::{Path, PathBuf};
 
 pub trait Host {
-    /// The environment (`DOZE_HOME`, `DOZE_ZONE`, `DOZE_VAR_<name>`, and `env(…)` in expressions).
+    /// The environment (`DOZE_HOME`, `DOZE_ZONE`, `DOZE_VAR_<name>`, and `env(…)` in expressions, which reads
+    /// the project's `.env` after it: [`crate::dotenv`]).
     fn env_lookup(&self) -> doze_hcl::funcs::EnvLookup;
     /// One environment variable.
     fn env(&self, name: &str) -> Option<String> {

@@ -122,7 +122,7 @@ pub(super) fn variables(service: &Node) -> Vec<(&str, String)> {
 struct Reader<'f, 'l> {
     file: &'f File<'f>,
     writer: Writer<'l>,
-    /// The variables that must be set where doze runs.
+    /// The variables `env()` does not find ([`File::to_be_told`]).
     unset: BTreeSet<String>,
 }
 
@@ -140,7 +140,7 @@ impl Reader<'_, '_> {
         value.expr(
             &mut |t, place| writer.write(key, t, place),
             &mut |name, has_default| {
-                if !has_default || file.dotenv.contains_key(name) {
+                if file.to_be_told(name, has_default) {
                     unset.insert(name.to_owned());
                 }
             },
@@ -201,6 +201,22 @@ impl Reader<'_, '_> {
         self.writer.ports(&mut out, &values);
         out
     }
+}
+
+/// What a person has to do about the variables `env()` does not find ([`File::to_be_told`]).
+fn to_be_set(names: BTreeSet<String>, file: &File<'_>) -> Vec<String> {
+    let (made, unset): (Vec<String>, Vec<String>) = names
+        .into_iter()
+        .partition(|name| file.written.contains_key(name));
+    let say = |what: &str, names: &[String]| {
+        (!names.is_empty()).then(|| format!("{what}: {}", names.join(", ")))
+    };
+    let unset = say("set in .env, or where doze runs", &unset);
+    let made = say(
+        "write the whole value in .env, as doze does not fill in a variable there",
+        &made,
+    );
+    unset.into_iter().chain(made).collect()
 }
 
 /// The password a server is given in its command (`--requirepass`).
@@ -425,7 +441,7 @@ pub(super) fn container(
     let env: Vec<(&str, Value)> = written.iter().map(|(k, v)| (*k, Value::read(v))).collect();
     let unset = &mut r.unset;
     let ready = ready::of(p.node, usual, c.port > 0, &env, &mut |name, has_default| {
-        if !has_default || file.dotenv.contains_key(name) {
+        if file.to_be_told(name, has_default) {
             unset.insert(name.to_owned());
         }
     });
@@ -450,13 +466,7 @@ pub(super) fn container(
         c.remarks.extend(why);
     }
     c.remarks.append(&mut r.writer.remarks);
-    if !r.unset.is_empty() {
-        let names: Vec<String> = r.unset.into_iter().collect();
-        c.remarks.push(format!(
-            "set where doze runs, as doze.hcl does not read .env: {}",
-            names.join(", ")
-        ));
-    }
+    c.remarks.extend(to_be_set(r.unset, file));
     c.remarks.extend(not_carried(p, file));
     c
 }

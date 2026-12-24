@@ -413,3 +413,22 @@ fn the_stack_is_named_after_the_real_folder() {
     assert_eq!(r.stack, "myproj");
     assert_eq!(r.apps.first().unwrap().name, "myproj");
 }
+
+/// `env()` finds what `.env` says of a variable, as Compose does; what needs a word is one nobody sets, and one whose
+/// value there is made of others, which only Compose fills in.
+#[test]
+fn a_variable_env_finds_in_dotenv_needs_no_word() {
+    let compose = "services:\n  a:\n    image: a:1\n    environment: { A: \"${SET}\", B: \"${SET_TOO:-d}\", C: \"${MADE:-d}\", D: \"${NOBODY}\", E: \"${DEFAULT:-d}\" }\n";
+    let env = "SET=1\nSET_TOO=2\nMADE=${SET}-x\n";
+    let blocks = doze_detect::compose_blocks(compose, env).unwrap();
+    let said = blocks[0].render(true);
+    let words: Vec<&str> = said.lines().filter(|l| l.contains(".env")).collect();
+    assert_eq!(
+        words,
+        [
+            "# set in .env, or where doze runs: NOBODY",
+            "# write the whole value in .env, as doze does not fill in a variable there: MADE"
+        ],
+        "{said}"
+    );
+}
