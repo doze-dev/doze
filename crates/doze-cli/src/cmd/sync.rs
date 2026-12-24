@@ -109,8 +109,7 @@ pub(crate) struct Drift {
     settings: Vec<String>,
     /// Each module whose doze.lock pin moved since the daemon started: its source, the version it runs, the one pinned.
     pins: Vec<(String, String, String)>,
-    /// The containers of doze.hcl that projects share. `doze up` refuses the file for them
-    /// ([`crate::config::whole::shared`]), so nothing of it is applied.
+    /// The containers of doze.hcl that projects share.
     shared: Vec<String>,
 }
 
@@ -233,7 +232,14 @@ impl Drift {
         }
         for (name, kind, what) in &self.changes {
             let (sym, effect) = match (*what, kind) {
-                _ if self.shared.contains(name) => (p.fail("!"), doze_daemon::shares::NOT_YET),
+                ("new", _) if self.shared.contains(name) => (
+                    p.ok("+"),
+                    "shared with other projects; starts when something uses it",
+                ),
+                (_, Kind::Container) if self.shared.contains(name) => (
+                    p.warn("~"),
+                    "shared with other projects; doze up says what happens to its data",
+                ),
                 ("new", _) => (p.ok("+"), "starts when something uses it"),
                 ("removed", _) => (p.fail("-"), "stops; its data is kept"),
                 (_, Kind::Module) => (p.warn("~"), "restarts, and its structure is re-applied"),
@@ -258,14 +264,6 @@ impl Drift {
         if self.unchanged > 0 {
             let s = if self.unchanged == 1 { "" } else { "s" };
             out.push_str(&format!("\n  {} block{s} unchanged\n", self.unchanged));
-        }
-        if !self.shared.is_empty() {
-            out.push_str(&format!(
-                "\n  {}\n\n",
-                p.dim("doze up refuses this file; the running stack stays as it is")
-            ));
-            out.push_str(&self.pins_human(p));
-            return out;
         }
         let (when, does) = if self.changes.is_empty() && self.settings.is_empty() {
             ("  ", " has the daemon read it again (nothing restarts)")
@@ -519,28 +517,27 @@ mod tests {
         );
     }
 
-    /// `doze up` refuses a file with a shared container, so nothing in it is said to be applied.
+    /// Nothing of a shared container runs here, and what becomes of its data is `doze up`'s to say.
     #[test]
-    fn a_shared_container_is_said_to_be_refused() {
+    fn a_shared_container_is_said_to_be_one() {
         let d = Drift {
             changes: vec![
-                ("api".into(), Kind::App, "changed"),
-                ("db".into(), Kind::Container, "new"),
+                ("cache".into(), Kind::Container, "new"),
+                ("db".into(), Kind::Container, "changed"),
+                ("old".into(), Kind::Container, "removed"),
             ],
-            shared: vec!["db".into()],
+            shared: vec!["cache".into(), "db".into()],
             ..Drift::default()
         };
         let said = d.human(crate::paint::Paint::new(false));
-        assert!(
-            said.contains(
-                "! db             container new      this doze cannot run one container for several projects yet"
-            ),
-            "{said}"
-        );
-        assert!(
-            said.contains("the running stack stays as it is") && !said.contains("restarts it"),
-            "{said}"
-        );
+        for line in [
+            "+ cache          container new      shared with other projects; starts when something uses it",
+            "~ db             container changed  shared with other projects; doze up says what happens to its data",
+            "- old            container removed  stops; its data is kept",
+        ] {
+            assert!(said.contains(line), "{said}");
+        }
+        assert!(said.contains("doze up restarts it to apply this"), "{said}");
     }
 
     #[test]

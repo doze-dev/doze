@@ -131,6 +131,7 @@ async fn market_runs_in_the_engine() {
     std::fs::write(tls.join("bundle.pem"), "roots and root").unwrap();
     let w = Wiring {
         planner: &planner,
+        outside: &|_| None,
         extra_env: ca_env(&tls.join("ca.pem"), Some(&tls.join("bundle.pem"))),
         fetch: None,
     };

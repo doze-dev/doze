@@ -167,11 +167,8 @@ impl Drop for PutBack {
 /// the removal fails part-way it is not: it stays turned off, so nothing starts on what is left of the data. `agreed`:
 /// the names a person said yes to; of a container nothing else is deleted.
 pub(crate) async fn reset(d: &Daemon, name: &str, agreed: Option<Vec<String>>) -> Response {
-    if name.is_empty() {
-        return failed("reset needs an instance name".into(), "");
-    }
-    if !declared(d, name) {
-        return not_declared(name);
+    if let Some(no) = no_reset_of(d, name) {
+        return no;
     }
     let block = d.container(name);
     let agreed = match (&block, agreed) {
@@ -236,6 +233,18 @@ pub(crate) async fn reset(d: &Daemon, name: &str, agreed: Option<Vec<String>>) -
             failed(said, "")
         }
     }
+}
+
+/// `name` is nothing that this daemon resets: a shared container is another daemon's.
+fn no_reset_of(d: &Daemon, name: &str) -> Option<Response> {
+    if name.is_empty() {
+        return Some(failed("reset needs an instance name".into(), ""));
+    }
+    if let Some(share) = d.inner.uses.get(name) {
+        let why = doze_engine::outside::Outside::not_ours(share.as_ref());
+        return Some(failed(why, ""));
+    }
+    (!declared(d, name)).then(|| not_declared(name))
 }
 
 /// Why a reset of `block` is not begun, asked before it is stopped: one that cannot be reset is left running.

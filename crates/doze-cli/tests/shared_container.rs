@@ -19,6 +19,7 @@ use fixture::Ran;
 /// `doze <args>` in a project whose doze.hcl says `hcl`, with no daemon.
 fn doze(hcl: &str, args: &[&str]) -> Ran {
     let (sb, host, _) = setup::prepare(&[]);
+    setup::names_off(&sb);
     std::fs::write(sb.project().join("doze.hcl"), hcl).unwrap();
     fixture::run(&sb, &host, Terminals::default(), false, args)
 }
@@ -65,20 +66,112 @@ fn lint_says_what_cannot_be_shared() {
     }
 }
 
-/// With no daemon to stop, `up` refuses it all the same, and a new daemon is asked nothing.
+/// A project whose `db` last ran in a container of its own, and is shared in doze.hcl now.
+struct Moved {
+    sb: fixture::Sandbox,
+    host: fixture::FakeHost,
+}
+
+impl Moved {
+    fn new() -> Moved {
+        let (sb, mut host, _) = setup::prepare(&[]);
+        setup::names_off(&sb);
+        let config = sb.project().join("doze.hcl");
+        // Nothing starts here: what comes after the question is the refusal to run no program.
+        host.daemon_exe = None;
+        let run = doze_projects::StackKey::for_config(&sb.home(), &config);
+        let run = doze_daemon::ctl::RunDir::of(run.dir());
+        std::fs::create_dir_all(run.path()).unwrap();
+        std::fs::write(run.path().join("places.json"), "{\"db\": \"own\"}").unwrap();
+        std::fs::write(&config, DB).unwrap();
+        Moved { sb, host }
+    }
+
+    fn doze(&self, answer: Option<&str>, args: &[&str]) -> Ran {
+        let on = answer.is_some();
+        let terminals = Terminals {
+            stdin: on,
+            stdout: on,
+            stderr: on,
+        };
+        self.host
+            .answers
+            .borrow_mut()
+            .extend(answer.map(String::from));
+        fixture::run(&self.sb, &self.host, terminals, false, args)
+    }
+
+    /// Whether `doze up` would ask again.
+    fn asks(&self) -> bool {
+        self.doze(None, &["up"]).code == 9
+    }
+}
+
+const KEPT: &str = "db moves to the shared container postgres-18, and finds there what that has: nothing the first time. What it holds now is kept, in the container of its own";
+
+/// The one question before a project's data is left behind. Nothing starts or is written down until it is answered yes.
 #[test]
-fn up_does_not_start_a_stack_with_one() {
-    for args in [&["up"][..], &["up", "--dry-run"], &["lint", "--to-start"]] {
-        let r = doze(DB, args);
-        assert_ne!(r.code, 0, "{args:?}: {}", r.stdout);
+fn up_asks_before_the_data_is_somewhere_else() {
+    let m = Moved::new();
+    let r = m.doze(None, &["up"]);
+    assert_eq!(r.code, 9, "{}", r.stderr);
+    assert!(
+        r.stderr.contains(KEPT) && r.stderr.contains("doze up -y"),
+        "{}",
+        r.stderr
+    );
+    let r = m.doze(Some("n"), &["up"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(
+        r.stdout.contains("nothing was changed"),
+        "{}{}",
+        r.stdout,
+        r.stderr
+    );
+    assert!(m.asks());
+    let plan = m.doze(None, &["up", "--dry-run"]);
+    assert_eq!(plan.code, 0, "{}", plan.stderr);
+    assert!(
+        plan.stdout.contains("ask before its data is left behind"),
+        "{}",
+        plan.stdout
+    );
+    assert!(m.asks());
+    let r = m.doze(Some("y"), &["up"]);
+    assert!(
+        r.code != 0 && r.code != 9,
+        "it went on to start: {}",
+        r.stderr
+    );
+    assert!(!m.asks(), "it was answered");
+}
+
+#[test]
+fn minus_y_answers_it() {
+    let m = Moved::new();
+    let r = m.doze(None, &["up", "-y"]);
+    assert!(
+        r.stderr.contains(KEPT),
+        "it is said all the same: {}",
+        r.stderr
+    );
+    assert!(!m.asks());
+}
+
+/// Any other command that would start the stack leaves the question to `doze up`.
+#[test]
+fn no_other_command_starts_it_unasked() {
+    let m = Moved::new();
+    for args in [&["reset", "db", "-y"][..], &["lint", "--to-start"]] {
+        let r = m.doze(None, args);
+        assert_eq!(r.code, 9, "{args:?}: {}{}", r.stdout, r.stderr);
         assert!(
-            r.stderr.contains(
-                "container \"db\": this doze cannot run one container for several projects yet"
-            ),
+            r.stderr.contains(KEPT) && r.stderr.contains("doze up, which asks"),
             "{args:?}: {}",
             r.stderr
         );
     }
+    assert!(m.asks());
 }
 
 #[test]

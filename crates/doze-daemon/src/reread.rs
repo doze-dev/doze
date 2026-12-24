@@ -72,10 +72,11 @@ async fn taken(d: &Daemon) -> Result<(), String> {
         return Err("this daemon cannot read doze.hcl again".into());
     }
     let owned = d.clone();
+    let told = crate::share::AsTold::of(&d.inner.uses);
     let read = d
         .heavy(move || {
             let live = owned.inner.live.as_ref().ok_or_else(String::new)?;
-            read_again(live, &run_dir(&owned))
+            read_again(live, &run_dir(&owned), &told)
         })
         .await??;
     let mut held = Vec::new();
@@ -106,7 +107,8 @@ fn run_dir(d: &Daemon) -> ctl::RunDir {
 
 /// Reads the file (blocking: the second read asks the modules, for outputs that show what they publish). The shape
 /// first: an edit saved between the two reads then differs from the record made of the first, and is seen next time.
-fn read_again(live: &Live, run: &ctl::RunDir) -> Result<Read, String> {
+/// A shared container is where this daemon was told: nobody is asked again.
+fn read_again(live: &Live, run: &ctl::RunDir, told: &crate::share::AsTold) -> Result<Read, String> {
     let at = SystemTime::now();
     let (path, version) = (live.config(), live.version());
     let shape = entry::with_options(version, &doze_config::NoModules, live.env().clone(), |o| {
@@ -119,7 +121,7 @@ fn read_again(live: &Live, run: &ctl::RunDir) -> Result<Read, String> {
     )?;
     let then = ctl::blocks(run).ok_or(no_record)?;
     let names = only_urls(&then, &shape.block_fingerprints())?;
-    let cfg = entry::load(path, version, live.catalog(), live.env().clone())?;
+    let cfg = entry::load(path, version, live.catalog(), live.env().clone(), told)?;
     Ok(Read {
         at,
         changed: names
@@ -176,6 +178,11 @@ fn say_again(d: &Daemon, i: &Instance) -> Result<(), String> {
     };
     let run = d.engine().stack().run_dir();
     let (front, cat) = (live.front(), live.catalog());
+    if let Some(share) = d.inner.uses.get(&i.name) {
+        let l = entry::shared_label(i, cat, share.address());
+        crate::write(&d.inner.labels).insert(i.name.clone(), l);
+        return Ok(());
+    }
     let grant = match &entry::fronted_one(i, cat, false, &run) {
         Some(f) => {
             let zone = front.zone();

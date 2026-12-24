@@ -288,6 +288,11 @@ impl Machine {
         self.stop_all(Cause::Shutdown)
     }
 
+    /// Whether a unit of `name` is being stopped and is not gone.
+    pub fn ending(&self, name: &str) -> bool {
+        self.ctl.get(name).is_some_and(|c| !c.stopping.is_empty())
+    }
+
     /// The generations of the units being stopped.
     pub fn stopping_units(&self) -> Vec<u64> {
         self.ctl

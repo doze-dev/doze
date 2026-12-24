@@ -82,6 +82,24 @@ impl Listener {
     }
 }
 
+/// Connects to the local socket at `path`: its read and write halves.
+pub async fn connect(path: &Path) -> io::Result<(ReadHalf, WriteHalf)> {
+    #[cfg(unix)]
+    {
+        UnixStream::connect(path).await.map(split)
+    }
+    #[cfg(not(unix))]
+    {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            format!(
+                "{}: this system has no local control socket yet",
+                path.display()
+            ),
+        ))
+    }
+}
+
 #[cfg(unix)]
 fn split(s: UnixStream) -> (ReadHalf, WriteHalf) {
     let (r, w) = s.into_split();

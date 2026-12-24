@@ -27,6 +27,9 @@ pub struct Up {
     /// Start everything, without asking
     #[arg(long)]
     pub all: bool,
+    /// Change a shared container's settings to those of doze.hcl for the other projects that use it too
+    #[arg(long)]
+    pub change_shared: bool,
     #[command(flatten)]
     pub dry: DryRun,
 }

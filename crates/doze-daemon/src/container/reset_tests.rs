@@ -946,6 +946,7 @@ async fn a_daemon_and_a_plan_without_one_run_the_same_tasks_again() {
             planner: &|_| p.clone(),
             extra_env: BTreeMap::new(),
             fetch: None,
+            outside: &|_| None,
         };
         Engine::new(doze_config::stack::to_stack(cfg, &wiring)).unwrap()
     };

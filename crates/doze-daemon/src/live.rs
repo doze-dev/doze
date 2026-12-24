@@ -151,6 +151,7 @@ fn prepare(
     };
     let wiring = doze_config::stack::Wiring {
         planner: &planner,
+        outside: &|_| None,
         extra_env: BTreeMap::new(),
         fetch: cat.service_downloads(),
     };

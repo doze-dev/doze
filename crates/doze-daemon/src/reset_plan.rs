@@ -12,6 +12,13 @@ use std::path::Path;
 
 /// The `resetplan` op.
 pub(crate) async fn answer(d: &Daemon, name: &str) -> Response {
+    // Another daemon's: nothing here knows what is in it.
+    if let Some(share) = d.inner.uses.get(name) {
+        return Response {
+            error: doze_engine::outside::Outside::not_ours(share.as_ref()),
+            ..Response::default()
+        };
+    }
     if d.engine().get(name).is_none() {
         return Response {
             error: format!("instance {name:?} is not declared"),

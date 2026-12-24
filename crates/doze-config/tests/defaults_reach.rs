@@ -72,6 +72,7 @@ fn log_runs_and_log_size_reach_the_engines_log_store() {
     let planner = |_: &doze_config::model::Instance| -> Arc<dyn Planner> { panic!("no module") };
     let w = Wiring {
         planner: &planner,
+        outside: &|_| None,
         extra_env: BTreeMap::new(),
         fetch: None,
     };
@@ -89,6 +90,7 @@ fn log_limits_left_out_are_the_stores_own_defaults() {
     let planner = |_: &doze_config::model::Instance| -> Arc<dyn Planner> { panic!("no module") };
     let w = Wiring {
         planner: &planner,
+        outside: &|_| None,
         extra_env: BTreeMap::new(),
         fetch: None,
     };

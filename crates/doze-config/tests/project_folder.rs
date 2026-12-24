@@ -31,6 +31,7 @@ fn state_file(root: &Path, cwd: &Path, path: &str) -> PathBuf {
     let planner = |_: &doze_config::model::Instance| -> Arc<dyn Planner> { panic!("no module") };
     let w = Wiring {
         planner: &planner,
+        outside: &|_| None,
         extra_env: BTreeMap::new(),
         fetch: None,
     };

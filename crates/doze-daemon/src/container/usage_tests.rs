@@ -101,6 +101,7 @@ async fn a_status_has_the_containers_memory_and_not_its_helpers() {
         planner: &planner,
         extra_env: BTreeMap::new(),
         fetch: None,
+        outside: &|_| None,
     };
     let engine = doze_engine::Engine::new(doze_config::stack::to_stack(&config(&d.0), &wiring));
     let info = crate::StackInfo::default();

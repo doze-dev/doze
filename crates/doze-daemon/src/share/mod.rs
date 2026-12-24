@@ -18,34 +18,58 @@
 //! - `leave.rs`: a newer doze's daemon takes this one's place, when nobody uses it.
 //! - `unused.rs`: it ends by itself, when nobody used them for a while.
 //! - `words.rs`: every sentence about them.
+//!
+//! And what every project's own daemon does with them:
+//!
+//! - `hidden.rs`: that daemon found, or started, by another stack's.
+//! - `using.rs`: what another stack's daemon asks of it, and when.
+//! - `again.rs`: that daemon started again by the others after it crashed.
+//! - `renewed.rs`: what that stack does when the data in one is new.
+//! - `moved.rs`: what it does when one is not where it was.
+//! - `users.rs`: what of that stack uses one, stopped.
+//! - `told.rs`: which of them a stack uses, told to that daemon.
 
 mod absent;
+mod again;
 mod answer;
 #[cfg(test)]
 mod fake;
 mod fresh;
 mod gone;
+mod hidden;
 mod host;
 mod judge;
 mod kept;
 mod leave;
 mod listed;
 mod maker;
+mod moved;
 mod on_disk;
 mod planner;
 mod project;
 mod reached;
+mod renewed;
 mod shares;
+#[cfg(all(test, unix))]
+mod stand_in;
 mod store;
+mod told;
 mod unused;
+mod users;
+mod using;
 mod words;
 
+pub(crate) use again::watch;
 pub(crate) use answer::{answer, connected};
+pub(crate) use hidden::Hidden;
+pub use hidden::ask_daemon;
 pub(crate) use host::{Host, bring_all};
 pub(crate) use leave::{LEAVING, stop};
 pub use on_disk::{OnDisk, judge_on_disk, list_on_disk};
 pub use planner::SharedPlanner;
 pub use shares::{Limits, Shares};
+pub(crate) use told::Told;
+pub(crate) use using::{AsTold, Joins, Uses, asks, in_words};
 pub(crate) use words::in_its_words;
 
 use doze_config::Config;

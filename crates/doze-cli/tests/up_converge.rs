@@ -195,10 +195,10 @@ fn up_restarts_the_daemon_only_when_doze_hcl_changed_and_brings_back_what_was_aw
     assert_eq!(down.code, 0, "{}", down.stderr);
 }
 
-/// A shared container merged into a running stack: this doze cannot start such a stack, so nothing of it is stopped. The
-/// plan says so too, and once the block is out, `up` goes on as before.
+/// A name for a shared container that is not shared, merged into a running stack: such a stack does not start, so nothing
+/// of it is stopped. The plan says so too, and once the block is out, `up` goes on as before.
 #[test]
-fn up_refuses_a_stack_that_gained_a_shared_container_before_it_stops_anything() {
+fn up_refuses_a_shared_name_with_nothing_shared_before_it_stops_anything() {
     if !Path::new("/bin/sh").exists() || !setup::sockets() {
         return;
     }
@@ -211,7 +211,8 @@ fn up_refuses_a_stack_that_gained_a_shared_container_before_it_stops_anything() 
     assert!(before.is_some());
     s.write(&[
         app("web", &web, "two"),
-        "container \"db\" {\n  image = \"postgres:18\"\n  shared = true\n}\n".to_owned(),
+        "container \"db\" {\n  image = \"postgres:18\"\n  port = 5432\n  shared_name = \"db\"\n}\n"
+            .to_owned(),
     ]);
     for args in [
         &["up"][..],
@@ -221,12 +222,8 @@ fn up_refuses_a_stack_that_gained_a_shared_container_before_it_stops_anything() 
     ] {
         let r = fixture::run(&s.sb, &s.host, Terminals::default(), false, args);
         assert_ne!(r.code, 0, "{args:?}: {}", r.stdout);
-        for words in [
-            "container \"db\": this doze cannot run one container for several projects yet",
-            "take shared = true out, and give the container its port: it is then this project's own",
-        ] {
-            assert!(r.stderr.contains(words), "{args:?}: {}", r.stderr);
-        }
+        let words = "add shared = true, or take shared_name out";
+        assert!(r.stderr.contains(words), "{args:?}: {}", r.stderr);
         assert_eq!(s.daemon(), before, "{args:?} stopped the daemon");
     }
     assert_eq!(s.read("web"), "one", "web runs as it did");

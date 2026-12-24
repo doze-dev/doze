@@ -42,7 +42,8 @@ impl World {
             ("DOZE_ZONE".to_owned(), String::new()),
         ]);
         let file = file.display().to_string();
-        let cfg = crate::entry::load(&file, "0.0.0", &doze_config::NoModules, env)?;
+        let joins = crate::share::Joins::new(&env, "no-such-doze".into(), "0.0.0")?;
+        let cfg = crate::entry::load(&file, "0.0.0", &doze_config::NoModules, env, &joins)?;
         Zone::for_config(&cfg)
     }
 }

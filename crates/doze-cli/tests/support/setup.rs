@@ -272,3 +272,12 @@ fn containers(sb: &Sandbox, host: &mut FakeHost, verb: &str, arg: &str) {
 
 #[cfg(not(unix))]
 fn containers(_sb: &Sandbox, _host: &mut FakeHost, _verb: &str, _arg: &str) {}
+
+/// Before anything in `sb` may start the daemon of the shared containers, which has names on otherwise and would take its
+/// turn at the names service of this machine.
+#[allow(dead_code)]
+pub(crate) fn names_off(sb: &Sandbox) {
+    let file = doze_projects::shared::names_off(&sb.home());
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(file, "").unwrap();
+}

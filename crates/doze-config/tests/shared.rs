@@ -14,6 +14,7 @@ mod world;
 
 use doze_config::container_vm::{EngineHost, warnings_on};
 use doze_config::{Answer, Config, Differs, Joined, Kind, NoShares, SharedContainer, Shares, Who};
+use doze_engine::outside::{Outside, Ready};
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 use world::{World, said};
@@ -513,9 +514,28 @@ fn its_name_is_one_across_the_stack() {
     );
 }
 
-/// The engine is given nothing to run for it, and nothing to wait for; its name publishes none.
+#[derive(Debug)]
+struct Asked(String);
+
+impl Outside for Asked {
+    fn ready(&self) -> doze_engine::stack::BoxFuture<'_, Result<Ready, String>> {
+        Box::pin(async { Ok(Ready::default()) })
+    }
+    fn data(&self) -> doze_engine::stack::BoxFuture<'_, Result<String, String>> {
+        Box::pin(async { Ok(String::new()) })
+    }
+    fn endpoint(&self) -> doze_engine::Endpoint {
+        doze_engine::Endpoint::default()
+    }
+    fn not_ours(&self) -> String {
+        self.0.clone()
+    }
+}
+
+/// With nobody who can ask for it, the engine is given nothing to wait for; with somebody, it asks before each start of
+/// what needs it. Its name publishes none.
 #[test]
-fn the_engines_stack_has_neither_it_nor_a_need_of_it() {
+fn the_engine_asks_for_it_when_somebody_can() {
     use doze_config::stack::{Wiring, to_stack};
     let w = World::new();
     let cfg = w.load(&format!("{NAMES}{DB}{API}"), &NoShares).unwrap();
@@ -525,6 +545,7 @@ fn the_engines_stack_has_neither_it_nor_a_need_of_it() {
     };
     let wiring = Wiring {
         planner: &planner,
+        outside: &|_| None,
         extra_env: BTreeMap::new(),
         fetch: None,
     };
@@ -532,6 +553,23 @@ fn the_engines_stack_has_neither_it_nor_a_need_of_it() {
     let names: Vec<_> = stack.services.iter().map(|s| s.name.as_str()).collect();
     assert_eq!(names, ["api"]);
     assert!(stack.services[0].needs.is_empty());
+
+    let asks = |i: &doze_config::Instance| -> Option<std::sync::Arc<dyn Outside>> {
+        i.shared()
+            .map(|shared| std::sync::Arc::new(Asked(shared.name.clone())) as _)
+    };
+    let asking = Wiring {
+        outside: &asks,
+        ..wiring
+    };
+    let stack = to_stack(&cfg, &asking);
+    let needs = &stack.service("api").unwrap().needs;
+    assert_eq!(needs.len(), 1, "{needs:?}");
+    let kind = &stack.service(&needs[0].name).unwrap().kind;
+    assert!(
+        matches!(kind, doze_engine::stack::Kind::Outside(_)),
+        "{kind:?}"
+    );
 
     // `my_db` and `my-db` would both publish my-db.market.doze, were one of them not shared.
     let other = "app \"my-db\" {\n  run = \"x\"\n}\n";
