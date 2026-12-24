@@ -241,14 +241,16 @@ fn the_page_says_who_uses_it_why_it_is_awake_and_how_to_connect() {
         p.why.then,
         "When the last one closes it sleeps after 2m. The next connection wakes it."
     );
-    assert_eq!(
-        p.connect.sub,
-        "as the server’s owner; a stack’s own URL is on its page"
-    );
-    assert_eq!(
-        (p.connect.address.as_str(), p.connect.user.as_str()),
-        ("postgres-18.shared.doze:5432", "postgres")
-    );
+    assert_eq!(p.connect.address, "postgres-18.shared.doze:5432");
+    // Nobody signs in as the server's owner: each stack's own URL is the way in, and this is the way to it.
+    assert_eq!(p.connect.url, "each stack’s own, on its page");
+    let ways: Vec<_> = p
+        .connect
+        .ways
+        .iter()
+        .map(|w| (&*w.stack, &*w.name))
+        .collect();
+    assert_eq!(ways, [("market", "postgres"), ("shop", "db")]);
     assert_eq!(
         (p.memory.0.as_str(), p.memory.1),
         ("64 MB", "for all stacks")

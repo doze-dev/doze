@@ -610,7 +610,8 @@ fn a_shared_container_counts_once_whoever_uses_it() {
 #[test]
 fn recent_says_a_shared_containers_wakes_sleeps_and_parts() {
     let owner = sharing("shared");
-    let once = Once::new(Some(&owner), &[]);
+    let stacks = [sharing("market"), sharing("shop")];
+    let once = Once::new(Some(&owner), &stacks);
     let said: Vec<String> = once
         .recent(fixture_now(), Zone::UTC)
         .into_iter()

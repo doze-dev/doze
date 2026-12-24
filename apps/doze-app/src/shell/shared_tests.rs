@@ -13,7 +13,8 @@ use gpui::{Entity, TestAppContext, VisualTestContext};
 
 use super::tests::{over, window_with};
 use super::{Root, Screen};
-use crate::containers::{PageTab, Shown};
+use crate::containers::{ContainersEvent, PageTab, Shown};
+use crate::overview::View;
 use crate::source::Source;
 
 fn until(
@@ -139,6 +140,38 @@ fn opening_a_shared_one_from_its_stack_opens_it_in_containers(cx: &mut TestAppCo
         let c = root.read(cx).containers.read(cx);
         assert!(matches!(&c.shown, Shown::List(p) if p.groups[0].title == "Shared"));
         assert_eq!(c.selected.as_deref(), Some("postgres:18"));
+    });
+}
+
+#[gpui::test]
+fn its_page_shows_the_way_to_a_stacks_own_url_and_no_owners(cx: &mut TestAppContext) {
+    let (src, root, vcx) = opened(cx);
+    page(&root, vcx, "postgres:18");
+    let shop = stack(&src, "shop");
+    vcx.update(|_, cx| {
+        let c = root.read(cx).containers.clone();
+        let Shown::Shared(x) = c.read(cx).shown.clone() else {
+            panic!("not its page");
+        };
+        let way = x.page.connect.ways[1].clone();
+        assert_eq!((way.key.clone(), way.name.as_str()), (shop.clone(), "db"));
+        c.update(cx, |_, cx| {
+            cx.emit(ContainersEvent::InStack(way.key, way.name))
+        });
+    });
+    vcx.run_until_parked();
+    vcx.update(|_, cx| {
+        let r = root.read(cx);
+        assert_eq!(r.screen, Screen::Stack(shop.clone()));
+        let o = r.overview.read(cx);
+        assert_eq!(o.view, View::List);
+        let pane = o.pane.as_ref().unwrap();
+        assert_eq!(pane.name, "db");
+        assert!(
+            pane.connect.iter().any(|k| k.copy.contains("://shop:")),
+            "{:?}",
+            pane.connect
+        );
     });
 }
 

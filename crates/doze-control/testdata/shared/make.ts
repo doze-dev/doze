@@ -101,9 +101,8 @@ const holds = (name: string, image: string, port: number, state: string, more: A
 });
 const awake = (conns: number, ram: number) => ({ started_at: ago(180), conns, ram: mb(ram), cpu: 0.3, holders: [{ kind: "connection", count: conns }], container: "running" });
 const ownerIs = (instances: Any[]): Any => ({ status: { ok: true, idle_timeout: 120_000_000_000, stack: "shared", dir: "~/.doze/shared", instances } });
-const pgUrl = "postgres://postgres:sample@postgres-18.shared.doze:5432/postgres";
 const owner = [
-  holds("postgres-18", PG, 5432, "active", { ...awake(12, 64), url: pgUrl, url_shown: pgUrl.replace(":sample@", ":••••@"), used_by: [part("market"), part("shop"), part("blog")] }),
+  holds("postgres-18", PG, 5432, "active", { ...awake(12, 64), used_by: [part("market"), part("shop"), part("blog")] }),
   holds("valkey-9", VALKEY, 6379, "reaped", { container: "asleep", used_by: [part("market"), part("shop")] }),
 ];
 const ownerPlays = [

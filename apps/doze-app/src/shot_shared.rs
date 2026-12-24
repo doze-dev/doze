@@ -3,6 +3,7 @@
 //!
 //! - `shared-part:NAME` resets the shown stack's own part of its container `NAME`;
 //! - `shared-reset`, `shared-sleep`, `shared-forget:STACK` and `shared-menu` are the open page's in Containers;
+//! - `shared-url:STACK` follows Connect's way to that stack's own URL;
 //! - `shared-turned:STACK` restarts a stack whose doze.hcl has just turned `shared` on;
 //! - `shared-type:TEXT` types into the question's box.
 
@@ -43,6 +44,13 @@ pub(crate) fn start(
             let dir = users.iter().find(|u| u.stack == rest)?.dir.clone();
             let page = root.containers.clone();
             page.update(cx, |c, cx| c.shared_delete(&open, &dir, cx));
+        }
+        "shared-url" => {
+            let all = root.hub().shared();
+            let u = find(&all, &open)?.users.iter().find(|u| u.stack == rest)?;
+            let ev =
+                crate::containers::ContainersEvent::InStack(u.key.clone()?, u.calls_it.clone());
+            root.containers.update(cx, |_, cx| cx.emit(ev));
         }
         "shared-menu" => root.containers.update(cx, |c, cx| {
             c.menu = Some((

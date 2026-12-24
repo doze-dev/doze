@@ -267,6 +267,37 @@ fn dots(
     )
 }
 
+/// How it stands and who uses it: the state word in its tone, as on every surface, and the rest of the line quiet.
+fn lead(t: &Tokens, p: &SharedPage) -> gpui::Div {
+    let row = Row {
+        look: p.look,
+        kind: "container".to_owned(),
+        ..Row::default()
+    };
+    let (before, after) = p
+        .lead
+        .split_once(p.look.word)
+        .unwrap_or((p.lead.as_str(), ""));
+    div()
+        .flex()
+        .flex_1()
+        .min_w_0()
+        .overflow_hidden()
+        .whitespace_nowrap()
+        .text_color(t.dim)
+        .child(s(before))
+        .when(!after.is_empty(), |d| {
+            d.child(div().text_color(word_tone(t, &row)).child(s(p.look.word)))
+        })
+        .child(
+            div()
+                .min_w_0()
+                .overflow_hidden()
+                .text_ellipsis()
+                .child(s(after)),
+        )
+}
+
 /// The dot, its name, how it stands and who uses it, and its acts.
 fn head(
     t: &Tokens,
@@ -274,11 +305,6 @@ fn head(
     p: &SharedPage,
     cx: &mut Context<ContainersView>,
 ) -> gpui::Div {
-    let row = Row {
-        look: p.look,
-        kind: "container".to_owned(),
-        ..Row::default()
-    };
     let mark =
         crate::instance::ui::state_mark(t, doze_display::Look::of_word(p.look.word), false, 10.);
     let mut right: Vec<AnyElement> = Vec::new();
@@ -303,11 +329,6 @@ fn head(
             right.extend(dots(t, v, p, cx));
         }
     }
-    // The state word in its tone, as on every surface; the rest of the line is quiet.
-    let (before, after) = p
-        .lead
-        .split_once(p.look.word)
-        .unwrap_or((p.lead.as_str(), ""));
     div()
         .flex()
         .flex_none()
@@ -326,26 +347,7 @@ fn head(
                 .text_color(t.bright)
                 .child(s(&p.name)),
         )
-        .child(
-            div()
-                .flex()
-                .flex_1()
-                .min_w_0()
-                .overflow_hidden()
-                .whitespace_nowrap()
-                .text_color(t.dim)
-                .child(s(before))
-                .when(!after.is_empty(), |d| {
-                    d.child(div().text_color(word_tone(t, &row)).child(s(p.look.word)))
-                })
-                .child(
-                    div()
-                        .min_w_0()
-                        .overflow_hidden()
-                        .text_ellipsis()
-                        .child(s(after)),
-                ),
-        )
+        .child(lead(t, p))
         .children(right)
 }
 
@@ -445,6 +447,40 @@ fn why(t: &Tokens, w: &Why, look: gpui::Hsla) -> gpui::Div {
     c.child(div().text_color(t.dim).child(s(&w.then)))
 }
 
+/// Where the URL to sign in with is: each stack's own page, a press away.
+fn ways(t: &Tokens, c: &Connect, cx: &mut Context<ContainersView>) -> gpui::Div {
+    let links = c.ways.iter().enumerate().map(|(i, w)| {
+        let (key, name) = (w.key.clone(), w.name.clone());
+        copy_link(t, ("ct-url", i), &format!("Show in {}", w.stack)).on_click(cx.listener(
+            move |_, _, _, cx| {
+                cx.emit(ContainersEvent::InStack(key.clone(), name.clone()));
+            },
+        ))
+    });
+    div()
+        .flex()
+        .items_center()
+        .gap(px(12.))
+        .min_h(px(26.))
+        .child(
+            div()
+                .w(px(crate::instance::ui::KEY_W))
+                .flex_none()
+                .text_color(t.dim)
+                .child("URL"),
+        )
+        .child(div().flex_1().min_w_0().text_color(t.bright).child(c.url))
+        .child(
+            div()
+                .flex()
+                .flex_wrap()
+                .justify_end()
+                .gap_x(px(12.))
+                .max_w(gpui::relative(0.5))
+                .children(links),
+        )
+}
+
 fn connect(t: &Tokens, c: &Connect, cx: &mut Context<ContainersView>) -> gpui::Div {
     let row = |k: &str, v: &str, copy: bool| Kv {
         k: k.to_owned(),
@@ -457,11 +493,8 @@ fn connect(t: &Tokens, c: &Connect, cx: &mut Context<ContainersView>) -> gpui::D
     if !c.address.is_empty() {
         rows.push(row("Address", &c.address, true));
     }
-    if !c.user.is_empty() {
-        rows.push(row("User", &c.user, true));
-    }
     rows.push(row("Data", c.data, false));
-    parts::facts_beside(t, "Connect", c.sub, &rows, cx)
+    parts::facts(t, "Connect", &rows, cx).child(ways(t, c, cx))
 }
 
 /// A figure and what it is of.

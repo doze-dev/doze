@@ -202,7 +202,7 @@ impl<'a> Once<'a> {
     /// What a stack has of its own in the container of `block`: a `database` where it signs in, else its `part`.
     fn kept_in(&self, block: &str) -> &'static str {
         match self.list.iter().find(|s| s.block == block) {
-            Some(s) if s.signs_in() => "database",
+            Some(s) if s.signs_in => "database",
             _ => "part",
         }
     }

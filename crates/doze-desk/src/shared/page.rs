@@ -7,7 +7,7 @@ use doze_containers_view::format::bytes;
 use doze_display::{self as words, Look as Word, Part, plural};
 use doze_projects::StackKey;
 
-use super::{Shared, SharedAct, User, alone, user_of};
+use super::{Shared, SharedAct, User, alone};
 use crate::overview::Look;
 
 /// The page.
@@ -71,11 +71,28 @@ pub struct Why {
 /// How to reach it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Connect {
-    pub sub: &'static str,
     pub address: String,
-    /// Who its owner's URL signs in as, when it has one.
-    pub user: String,
     pub data: &'static str,
+    /// What is said of the URL to sign in with, and the way to it: each stack the app knows that uses it, and what
+    /// that stack calls it. There is none for the server's owner: with it one stack could read another's data.
+    pub url: &'static str,
+    pub ways: Vec<Way>,
+}
+
+/// The way to one stack's own URL.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Way {
+    pub stack: String,
+    pub key: StackKey,
+    pub name: String,
+}
+
+fn way(u: &User) -> Option<Way> {
+    Some(Way {
+        stack: u.stack.clone(),
+        key: u.key.clone()?,
+        name: Some(u.calls_it.clone()).filter(|n| !n.is_empty())?,
+    })
 }
 
 fn user(u: &User, home: Option<&str>) -> UserRow {
@@ -110,6 +127,18 @@ fn after(d: Duration) -> String {
     } else {
         format!("{}s", d.as_secs())
     }
+}
+
+/// When a shared one sleeps, as a stack's page says it.
+#[must_use]
+pub fn sleeps(idle: Duration) -> String {
+    if idle.is_zero() {
+        return "not by itself".to_owned();
+    }
+    format!(
+        "after {} with no stack connected. Its data stays; the next connection wakes it.",
+        after(idle)
+    )
 }
 
 fn why(s: &Shared, look: Word, now: SystemTime) -> Why {
@@ -215,7 +244,7 @@ pub fn page(s: &Shared, now: SystemTime, home: Option<&str>) -> SharedPage {
         lead: format!("shared · {}{for_} · {used}", look.word()),
         verbs,
         menu,
-        used_sub: if s.signs_in() {
+        used_sub: if s.signs_in {
             "each stack has a database, a user and a password of its own here"
         } else {
             "each stack has a part of its own here"
@@ -223,14 +252,10 @@ pub fn page(s: &Shared, now: SystemTime, home: Option<&str>) -> SharedPage {
         used: s.users.iter().map(|u| user(u, home)).collect(),
         why: why(s, look, now),
         connect: Connect {
-            sub: if s.signs_in() {
-                "as the server’s owner; a stack’s own URL is on its page"
-            } else {
-                "a stack’s own URL is on its page"
-            },
             address: s.view.address.clone(),
-            user: user_of(&s.view.url).unwrap_or_default().to_owned(),
             data: "kept when it sleeps, restarts or is updated",
+            url: "each stack’s own, on its page",
+            ways: s.using().filter_map(way).collect(),
         },
         memory: if awake && ram > 0 {
             (bytes(ram), "for all stacks")

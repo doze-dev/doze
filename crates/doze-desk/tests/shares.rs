@@ -73,6 +73,13 @@ fn the_daemon_that_runs_them_is_in_no_list_and_each_stack_says_what_it_says() {
     }
     let shop = w.hub.stack(&w.shop).unwrap();
     assert_eq!(says(&shop, "cache"), "asleep · wakes on a connection");
+    let pane = doze_desk::overview::pane(&shop, "db", common::epoch()).unwrap();
+    assert_eq!(
+        pane.sleeps,
+        "after 2m with no stack connected. Its data stays; the next connection wakes it.",
+        "by its own time, not shop's"
+    );
+    assert_eq!(pane.holders[0].text, "12 connections, all stacks");
 }
 
 #[test]

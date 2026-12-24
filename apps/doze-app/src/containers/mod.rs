@@ -61,6 +61,8 @@ pub(crate) enum ContainersEvent {
     Ask(Box<doze_desk::act::Dialog>),
     /// Open this stack's page (one that uses a shared container).
     Stack(doze_desk::StackKey),
+    /// Show what this stack calls by this name in its List, whose pane has the stack's own URL.
+    InStack(doze_desk::StackKey, String),
     /// Open the sheet that changes this setting of the engine (its row's label) over the window.
     Setting(&'static str),
 }
@@ -392,6 +394,28 @@ impl ContainersView {
     }
 }
 
+impl ContainersView {
+    /// What the page shows now.
+    fn body(&mut self, window: &Window, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let filter_on = self
+            .filter
+            .as_ref()
+            .is_some_and(|f| f.read(cx).focus_handle(cx).is_focused(window));
+        let width = f32::from(window.viewport_size().width);
+        let t = tokens(cx);
+        match self.shown.clone() {
+            Shown::List(p) => list::page(&t, self, &p, filter_on, cx).into_any_element(),
+            Shown::Page(p) => page::page(&t, self, &p, cx).into_any_element(),
+            Shown::Shared(x) => shared_page::page(&t, self, &x, width, cx).into_any_element(),
+            Shown::Images(p) => shelf::images(&t, &p, self.wide, cx).into_any_element(),
+            Shown::Volumes(s, rows) => {
+                shelf::volumes(&t, &s, &rows, self.wide, cx).into_any_element()
+            }
+            Shown::Engine(p) => engine::page(&t, self, p.as_deref(), cx).into_any_element(),
+        }
+    }
+}
+
 impl Render for ContainersView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // On Logs, Files and Shell only the tab's card scrolls, never the page.
@@ -412,25 +436,11 @@ impl Render for ContainersView {
             Shown::Shared(x) => Some(x.clone()),
             _ => None,
         };
-        let width = f32::from(window.viewport_size().width);
         if listing {
             self.ensure_filter(window, cx);
         }
-        let filter_on = self
-            .filter
-            .as_ref()
-            .is_some_and(|f| f.read(cx).focus_handle(cx).is_focused(window));
         let t = tokens(cx);
-        let body = match self.shown.clone() {
-            Shown::List(p) => list::page(&t, self, &p, filter_on, cx).into_any_element(),
-            Shown::Page(p) => page::page(&t, self, &p, cx).into_any_element(),
-            Shown::Shared(x) => shared_page::page(&t, self, &x, width, cx).into_any_element(),
-            Shown::Images(p) => shelf::images(&t, &p, self.wide, cx).into_any_element(),
-            Shown::Volumes(s, rows) => {
-                shelf::volumes(&t, &s, &rows, self.wide, cx).into_any_element()
-            }
-            Shown::Engine(p) => engine::page(&t, self, p.as_deref(), cx).into_any_element(),
-        };
+        let body = self.body(window, cx);
         div()
             .id("containers")
             .key_context("Containers")

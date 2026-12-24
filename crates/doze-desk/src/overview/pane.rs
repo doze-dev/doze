@@ -66,7 +66,14 @@ pub fn pane(st: &StackView, name: &str, now: SystemTime) -> Option<Pane> {
         .iter()
         .zip(&snap.instances)
         .find(|(v, _)| v.name == name)?;
-    let (holders, sleeps) = parts::holders(i, st.idle_timeout);
+    let (mut holders, mut sleeps) = parts::holders(i, st.idle_timeout);
+    if !v.shared.is_empty() {
+        // Its connections are every stack's, and it sleeps by its own time, not this stack's.
+        sleeps = crate::shared::sleeps(i.idle_after);
+        for h in holders.iter_mut().filter(|h| h.text.contains("connection")) {
+            h.text.push_str(", all stacks");
+        }
+    }
     let mut p = Pane {
         name: v.name.clone(),
         kind: v.kind.clone(),

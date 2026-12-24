@@ -136,9 +136,16 @@ fn run(t: &Tokens, r: &Row, p: &Pane, cx: &mut Context<OverviewView>) -> impl In
     let mut run = sec(t, "Run");
     if !p.run.is_empty() {
         run = run.child(
-            Kv::new("command", &p.run)
-                .copy(&p.run, copied::THE_COMMAND.into())
-                .el(t, cx),
+            Kv::new(
+                if r.shared.is_empty() {
+                    "command"
+                } else {
+                    "image"
+                },
+                &p.run,
+            )
+            .copy(&p.run, copied::THE_COMMAND.into())
+            .el(t, cx),
         );
     }
     if !p.up.is_empty() {

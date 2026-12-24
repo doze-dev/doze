@@ -120,6 +120,18 @@ fn wire_instance() -> wire::InstanceView {
     }
 }
 
+fn held_by() -> words::HeldBy {
+    words::HeldBy {
+        address: "127.0.0.1:8080".into(),
+        port: 8080,
+        own: false,
+        stack: "post".into(),
+        service: "mail".into(),
+        pid: 0,
+        command: String::new(),
+    }
+}
+
 #[test]
 fn an_instance_carries_every_field_the_words_read() {
     let want = words::Instance {
@@ -175,15 +187,7 @@ fn an_instance_carries_every_field_the_words_read() {
             image: "postgres:18".into(),
             ..words::Shared::default()
         }),
-        held_by: Some(words::HeldBy {
-            address: "127.0.0.1:8080".into(),
-            port: 8080,
-            own: false,
-            stack: "post".into(),
-            service: "mail".into(),
-            pid: 0,
-            command: String::new(),
-        }),
+        held_by: Some(held_by()),
         checks: vec![words::Check {
             id: "partition_offline".into(),
             title: "2 partitions are offline".into(),

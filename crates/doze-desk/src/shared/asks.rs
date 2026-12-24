@@ -130,11 +130,12 @@ fn deletes(title: String, name: &str, facts: Vec<Fact>, command: String, go: But
 
 /// What one stack's part is called in a sentence: `database` when its URL signs in to one, else `data`.
 fn part_word(url: &str) -> &'static str {
-    if super::user_of(url).is_some() {
-        "database"
-    } else {
-        "data"
-    }
+    part_called(super::user_of(url).is_some())
+}
+
+/// [`part_word`], where it is known whether each stack signs in to its own.
+fn part_called(signs_in: bool) -> &'static str {
+    if signs_in { "database" } else { "data" }
 }
 
 /// `reset postgres` in a stack: its own part alone. `s` is the container as every stack shares it, when doze's own
@@ -212,7 +213,7 @@ pub fn reset_part_dialog(st: &StackView, name: &str, s: Option<&Shared>) -> Dial
 /// Deleting the data of a stack whose folder is gone, for good.
 #[must_use]
 pub fn forget_dialog(s: &Shared, u: &User) -> Dialog {
-    let part = part_word(&s.view.url);
+    let part = part_called(s.signs_in);
     let others: Vec<&User> = s.users.iter().filter(|x| x.dir != u.dir).collect();
     let mut facts = vec![fact(
         "deletes",

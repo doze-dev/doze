@@ -13,7 +13,7 @@ pub use asks::{
     reset_part_dialog, sleep_dialog, turned_dialog,
 };
 pub use group::{GROUP, engine_name, group, lead};
-pub use page::{Act, Connect, SharedPage, UserRow, Why, page};
+pub use page::{Act, Connect, SharedPage, UserRow, Way, Why, page, sleeps};
 
 use crate::view::StackView;
 use doze_control::shared::same_image;
@@ -60,6 +60,8 @@ pub struct User {
     /// The stack, when the app knows one in that folder, and whether it runs.
     pub key: Option<StackKey>,
     pub running: bool,
+    /// What the stack calls it (`db`), when the app knows the stack.
+    pub calls_it: String,
 }
 
 /// One shared container.
@@ -74,6 +76,9 @@ pub struct Shared {
     /// The container's own state, as every stack that has its part made is told it.
     pub view: InstanceView,
     pub users: Vec<User>,
+    /// Each stack has a user and a password of its own here, as the URL of one that uses it says. The container's own
+    /// URL never says it: nobody signs in as the server's owner.
+    pub signs_in: bool,
 }
 
 /// The image with a tag, as a shared container's page is opened by it. No container's name has a `:`, so the two are
@@ -126,6 +131,10 @@ impl Shared {
             .iter()
             .map(|u| {
                 let st = seen.stacks.iter().find(|s| s.dir == u.dir);
+                let its = st.and_then(|s| {
+                    let mut all = s.instances.iter();
+                    all.find(|v| same_image(&v.shared, &image))
+                });
                 User {
                     stack: u.stack.clone(),
                     dir: u.dir.clone(),
@@ -134,10 +143,16 @@ impl Shared {
                     gone: !(seen.folder)(&u.dir),
                     key: st.map(|s| s.key.clone()),
                     running: st.is_some_and(|s| s.running),
+                    calls_it: its.map(|v| v.name.clone()).unwrap_or_default(),
                 }
             })
             .collect();
         Shared {
+            signs_in: seen
+                .stacks
+                .iter()
+                .flat_map(|s| s.instances.iter())
+                .any(|v| same_image(&v.shared, &image) && user_of(&v.url).is_some()),
             name: image.rsplit('/').next().unwrap_or(&image).to_owned(),
             block: block.to_owned(),
             view: InstanceView {
@@ -163,12 +178,6 @@ impl Shared {
     /// The stacks whose project is still there.
     pub fn using(&self) -> impl Iterator<Item = &User> {
         self.users.iter().filter(|u| !u.gone)
-    }
-
-    /// A stack of its own data here has a user and a password of its own too: its URL says who signs in.
-    #[must_use]
-    pub fn signs_in(&self) -> bool {
-        user_of(&self.view.url).is_some()
     }
 }
 

@@ -126,18 +126,6 @@ pub(super) fn facts_after(
     listed(t, c, title, rows, cx)
 }
 
-/// [`facts`] with words beside the title.
-pub(super) fn facts_beside(
-    t: &Tokens,
-    title: &str,
-    sub: &str,
-    rows: &[Kv],
-    cx: &mut Context<ContainersView>,
-) -> gpui::Div {
-    let c = card(t).child(heading(t, title, Some(sub)));
-    listed(t, c, title, rows, cx)
-}
-
 /// `rows` in the card `c` titled `title`, each with its Copy.
 fn listed(
     t: &Tokens,
