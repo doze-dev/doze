@@ -2,7 +2,7 @@
 //! that owns it, doze's own daemon for shared containers. The app and the CLI both read both daemons, and both fold
 //! here; nothing else puts the two together.
 
-use crate::{GoDuration, InstanceView, Snapshot, UsedBy};
+use crate::{GoDuration, InstanceView, Snapshot};
 
 /// The daemon that runs the shared containers, as last read.
 #[derive(Debug, Clone, Copy)]
@@ -21,20 +21,13 @@ impl<'a> From<&'a Snapshot> for Owner<'a> {
     }
 }
 
-/// The stack whose view it is: its name, and its project's folder, which is what tells two of one name apart.
-#[derive(Debug, Clone, Copy)]
-pub struct Me<'a> {
-    pub stack: &'a str,
-    pub dir: &'a str,
-}
-
-/// `view`, one stack's own, with what the owner says of the container: its state, its reason, every stack's
-/// connections, and in `used_by` this stack's part alone. `owner` is `None` while its daemon is not running: the state
-/// stays the word `shared`, which reads "restarting". A view that is not of a shared container comes back as it was.
+/// `view`, one stack's own, with what the owner says of the container: its state, its reason and every stack's
+/// connections. `owner` is `None` while its daemon is not running: the state stays the word `shared`, which reads
+/// "restarting". A view that is not of a shared container comes back as it was.
 ///
 /// Its memory and CPU are left out: they are not this stack's, and are shown once, in Containers.
 #[must_use]
-pub fn said(view: &InstanceView, me: Me<'_>, owner: Option<Owner<'_>>) -> InstanceView {
+pub fn said(view: &InstanceView, owner: Option<Owner<'_>>) -> InstanceView {
     let mut out = view.clone();
     if view.shared.is_empty() {
         return out;
@@ -43,18 +36,11 @@ pub fn said(view: &InstanceView, me: Me<'_>, owner: Option<Owner<'_>>) -> Instan
     out.state = doze_display::SHARED_MARK.to_owned();
     (out.ram, out.cpu, out.conns) = (0, 0.0, 0);
     out.holders.clear();
-    out.used_by = vec![UsedBy {
-        stack: me.stack.to_owned(),
-        dir: me.dir.to_owned(),
-        ..UsedBy::default()
-    }];
+    out.waits_for.clear();
     let Some((owner, c)) = owner.and_then(|o| Some((o, container(o.instances, &view.shared)?)))
     else {
         return out;
     };
-    if let Some(mine) = part(&c.used_by, me) {
-        out.used_by = vec![mine.clone()];
-    }
     out.state.clone_from(&c.state);
     out.disabled |= c.disabled;
     out.conns = c.conns;
@@ -77,47 +63,18 @@ pub fn said(view: &InstanceView, me: Me<'_>, owner: Option<Owner<'_>>) -> Instan
     out.next_restart = c.next_restart.clone();
     out.checks.clone_from(&c.checks);
     out.container.clone_from(&c.container);
+    out.waits_for.clone_from(&c.waits_for);
     if out.address.is_empty() {
         out.address.clone_from(&c.address);
     }
     out
 }
 
-/// The shared container of `image`, among the owner's.
+/// The shared container called `name`, among the owner's. The name is all that tells two apart: two of them may run
+/// one image.
 #[must_use]
-pub fn container<'a>(owner: &'a [InstanceView], image: &str) -> Option<&'a InstanceView> {
-    owner.iter().find(|v| same_image(&v.run, image))
-}
-
-/// The two are one image: `postgres:18`, `library/postgres:18` and `docker.io/library/postgres:18` are, and no tag is
-/// `latest`.
-#[must_use]
-pub fn same_image(a: &str, b: &str) -> bool {
-    let short = |r: &str| {
-        let r = r.strip_prefix("docker.io/").unwrap_or(r);
-        let r = r.strip_prefix("library/").unwrap_or(r);
-        let tagged = r
-            .rsplit('/')
-            .next()
-            .is_some_and(|n| n.contains(':') || n.contains('@'));
-        if tagged {
-            r.to_owned()
-        } else {
-            format!("{r}:latest")
-        }
-    };
-    !a.is_empty() && short(a) == short(b)
-}
-
-/// This stack's part. By its folder; by its name only against a record that has no folder.
-fn part<'a>(used_by: &'a [UsedBy], me: Me<'_>) -> Option<&'a UsedBy> {
-    used_by.iter().find(|u| {
-        if u.dir.is_empty() || me.dir.is_empty() {
-            u.stack == me.stack
-        } else {
-            u.dir == me.dir
-        }
-    })
+pub fn container<'a>(owner: &'a [InstanceView], name: &str) -> Option<&'a InstanceView> {
+    owner.iter().find(|v| !name.is_empty() && v.name == name)
 }
 
 #[cfg(all(test, feature = "words"))]

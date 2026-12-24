@@ -36,6 +36,55 @@ impl std::fmt::Debug for Joined {
     }
 }
 
+/// Why a project cannot have a shared container as it asks for it.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Differs {
+    /// The other projects that use it.
+    pub projects: Vec<String>,
+    /// The settings that are not the same, by name.
+    pub settings: Vec<String>,
+}
+
+impl Differs {
+    /// The refusal, for the shared container `name`.
+    #[must_use]
+    pub fn sentence(&self, name: &str) -> String {
+        let differ = match self.settings.as_slice() {
+            [one] => format!("{one} differs"),
+            many => format!("{} differ", listed(many)),
+        };
+        let uses = if self.projects.len() == 1 {
+            "uses"
+        } else {
+            "use"
+        };
+        format!(
+            "{} {uses} the shared container \"{name}\" with other settings: {differ}",
+            listed(&self.projects)
+        )
+    }
+
+    /// Both ways out of it.
+    #[must_use]
+    pub fn fix(&self) -> String {
+        let theirs = match self.projects.as_slice() {
+            [one] => format!("as {one} has them"),
+            _ => "as they have them".to_owned(),
+        };
+        format!(
+            "write the settings {theirs}, or give this one a name of its own, as in shared_name = \"analytics\""
+        )
+    }
+}
+
+/// `a`, `a and b`, `a, b and c`.
+fn listed(all: &[String]) -> String {
+    match all.split_last() {
+        Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
+        _ => all.concat(),
+    }
+}
+
 /// Who answers for the shared stack.
 pub trait Shares: Send + Sync {
     /// The shared container `container`, for the stack `who`. `None`: there is nobody to ask, and the loader stands in

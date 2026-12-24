@@ -57,6 +57,7 @@ pub use console::{ConsoleView, STREAM_KEPT};
 pub use error::Error;
 pub use events::{EVENTS_KEPT, Journal};
 pub use hub::{
+    Ahead,
     BlockAsk, ConsoleWatch, EngineSource, FormOutcome, GLANCE_EVERY, Hub, Options, Spots,
     VERB_TIMEOUT, Watch,
 };

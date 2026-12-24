@@ -1,54 +1,59 @@
-//! Acting where other stacks may feel it: a verb on a container a stack shares, and a restart that would start one
-//! empty. What touches every stack is done in Containers (`crate::containers`), never from a stack's own page.
+//! Acting where other stacks may feel it: a verb on a container a stack shares, and a start that would change one for
+//! them or that leaves data behind. What touches every stack is done in Containers (`crate::containers`), never from a
+//! stack's own page.
 
 use doze_control::Verb;
-use doze_desk::act::StackAction;
-use doze_desk::{StackKey, StackView, shared};
+use doze_desk::act::{Failure, StackAction};
+use doze_desk::{StackKey, shared};
 use gpui::Context;
 
 use super::Acts;
 
 impl Acts {
-    /// A verb on `name`, a container the stack `st` shares: its reset asks about this stack's own part; every other
-    /// says where it is done.
-    pub(super) fn shared_verb(
-        &mut self,
-        key: &StackKey,
-        st: &StackView,
-        name: &str,
-        verb: Verb,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(said) = shared::refused(name, verb) {
-            self.say(said, true, cx);
-            return;
-        }
-        let all = self.hub.shared();
-        let whole = self
-            .hub
-            .shared_image(key, name)
-            .and_then(|image| shared::find(&all, &image));
-        self.ask(Some(key), shared::reset_part_dialog(st, name, whole), cx);
+    /// A verb on `name`, a container a stack shares: says where it is done.
+    pub(super) fn shared_verb(&mut self, name: &str, verb: Verb, cx: &mut Context<Self>) {
+        self.say(shared::refused(name, verb), true, cx);
     }
 
-    /// Restarts the stack; first a question when `shared` was turned on or off in its doze.hcl, since what is in the
-    /// container then does not move and the stack starts on an empty one.
+    /// Restarts the stack; first a question when its doze.hcl on disk asks for a shared container that others use with
+    /// other settings, or turned `shared` on or off, since what is in a container does not move.
     pub(super) fn restart_stack(&mut self, key: &StackKey, cx: &mut Context<Self>) {
         let (hub, key) = (self.hub.clone(), key.clone());
         cx.spawn(async move |this, cx| {
-            let turned = {
+            let ahead = {
                 let (hub, key) = (hub.clone(), key.clone());
                 cx.background_executor()
-                    .spawn(async move { hub.starts_empty(&key) })
+                    .spawn(async move { hub.ahead(&key) })
                     .await
             };
-            let _ = this.update(cx, |a, cx| match hub.stack(&key) {
-                Some(st) if !turned.is_empty() => {
-                    a.ask(Some(&key), shared::turned_dialog(&st, &turned), cx);
+            let _ = this.update(cx, |a, cx| {
+                let ask = hub.stack(&key).and_then(|st| {
+                    let d = if ahead.differs.is_empty() {
+                        shared::turned_dialog(&st, &ahead.turned)
+                    } else {
+                        let (differs, turned) = (&ahead.differs, &ahead.turned);
+                        shared::differs_dialog(&st, differs, turned, &StackAction::Restart)
+                    };
+                    d.needed.then_some(d)
+                });
+                match ask {
+                    Some(d) => a.ask(Some(&key), d, cx),
+                    None => a.run_stack(&key, StackAction::Restart, cx),
                 }
-                _ => a.run_stack(&key, StackAction::Restart, cx),
             });
         })
         .detach();
+    }
+
+    /// The question `f` was refused for, when it was for a shared container's settings: a stopped stack has no daemon
+    /// to say so before, so its up does.
+    pub(crate) fn ask_change(&mut self, key: &StackKey, f: &Failure, cx: &mut Context<Self>) {
+        let Some(st) = self.hub.stack(key) else {
+            return;
+        };
+        if let Some((differs, action)) = f.differs.as_deref() {
+            let d = shared::differs_dialog(&st, differs, &[], action);
+            self.ask(Some(key), d, cx);
+        }
     }
 }

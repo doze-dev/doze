@@ -8,6 +8,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use doze_control::DiffersView;
 use serde::Deserialize;
 
 use super::failure::{Failure, failure_of};
@@ -24,6 +25,9 @@ pub enum StackAction {
     Down,
     /// Down, then up as last time.
     Restart,
+    /// This one (an up or a restart), and what it changes of a shared container is changed for every stack that uses
+    /// it: the person was asked.
+    ChangeShared(Box<StackAction>),
     /// Stop it, and stop listing it; every file stays.
     Remove,
 }
@@ -88,6 +92,9 @@ impl Busy {
 impl StackAction {
     /// The action Go's pages name (`up-last`, `up-all`, `up` with `chosen`, `down`, `restart`, `remove`/`forget`).
     pub fn parse(action: &str, chosen: &[String]) -> Option<StackAction> {
+        if let Some(inner) = action.strip_prefix("change-shared ") {
+            return StackAction::parse(inner, chosen).map(|a| StackAction::ChangeShared(Box::new(a)));
+        }
         Some(match action {
             "up-last" => StackAction::UpLast,
             "up-all" => StackAction::UpAll,
@@ -108,6 +115,21 @@ impl StackAction {
             StackAction::Down => "down",
             StackAction::Restart => "restart",
             StackAction::Remove => "remove",
+            StackAction::ChangeShared(a) => match **a {
+                StackAction::UpAll => "change-shared up-all",
+                StackAction::Up(_) => "change-shared up",
+                StackAction::Restart => "change-shared restart",
+                _ => "change-shared up-last",
+            },
+        }
+    }
+
+    /// The services asked for by name.
+    pub fn chosen(&self) -> Vec<String> {
+        match self {
+            StackAction::Up(names) => names.clone(),
+            StackAction::ChangeShared(a) => a.chosen(),
+            _ => Vec::new(),
         }
     }
 
@@ -118,6 +140,7 @@ impl StackAction {
             StackAction::Down => Busy::Stopping,
             StackAction::Restart => Busy::Restarting,
             StackAction::Remove => Busy::Removing,
+            StackAction::ChangeShared(a) => a.busy(),
         }
     }
 
@@ -130,6 +153,7 @@ impl StackAction {
             StackAction::Down => format!("stopping {stack}…"),
             StackAction::Restart => format!("restarting {stack} on the new doze.hcl…"),
             StackAction::Remove => format!("removing {stack} from doze…"),
+            StackAction::ChangeShared(a) => a.said(stack),
         }
     }
 
@@ -164,6 +188,13 @@ impl StackAction {
             StackAction::Down => vec![line(&["down"])],
             StackAction::Restart => vec![line(&["down"]), line(&["up", "--last"])],
             StackAction::Remove => Vec::new(),
+            StackAction::ChangeShared(a) => {
+                let mut runs = a.runs();
+                for l in runs.iter_mut().filter(|l| l.iter().any(|w| w == "up")) {
+                    l.push("--change-shared".to_owned());
+                }
+                runs
+            }
         }
     }
 }
@@ -183,6 +214,8 @@ pub struct Ran {
     pub ok: bool,
     /// What it printed on stderr (its progress, its warnings), then its error, as a person would have read it.
     pub printed: String,
+    /// The shared containers it was refused for.
+    pub differs: Vec<DiffersView>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -197,6 +230,8 @@ struct Envelope {
 struct EnvelopeError {
     #[serde(default)]
     message: String,
+    #[serde(default)]
+    differs: Vec<DiffersView>,
 }
 
 impl Cli {
@@ -219,6 +254,7 @@ impl Cli {
             Err(e) => Ran {
                 ok: false,
                 printed: format!("could not run {}: {e}", self.program.display()),
+                ..Ran::default()
             },
         }
     }
@@ -228,7 +264,12 @@ impl Cli {
         for args in action.runs() {
             let ran = self.run(dir, &args);
             if !ran.ok {
-                return Err(failure_of(&action.failed(stack), dir, &ran.printed));
+                let f = failure_of(&action.failed(stack), dir, &ran.printed);
+                if ran.differs.is_empty() {
+                    return Err(f);
+                }
+                let differs = ran.differs.into_iter().map(Into::into).collect();
+                return Err(f.refused(differs, action));
             }
         }
         Ok(())
@@ -267,6 +308,10 @@ pub fn read_ran(exit_ok: bool, stdout: &str, stderr: &str) -> Ran {
     Ran {
         ok: exit_ok && env.as_ref().is_none_or(|e| e.ok),
         printed,
+        differs: env
+            .and_then(|e| e.error)
+            .map(|e| e.differs)
+            .unwrap_or_default(),
     }
 }
 
@@ -297,6 +342,22 @@ mod tests {
         assert_eq!(StackAction::UpAll.failed("shop"), "Couldn't start shop");
         assert!(StackAction::parse("nope", &[]).is_none());
         assert!(Busy::Starting.heading_up() && !Busy::Stopping.heading_up());
+    }
+
+    /// A refusal for a shared container's settings comes with who uses it and what differs, in the envelope.
+    #[test]
+    fn a_refusal_for_settings_is_read_whole() {
+        let r = read_ran(
+            false,
+            r#"{"ok":false,"error":{"code":"differs","message":"market uses it","differs":[{"instance":"db","name":"postgres-18","projects":[{"name":"market","dir":"/m"}],"settings":["memory"]}]}}"#,
+            "",
+        );
+        let names: Vec<&str> = r.differs.iter().map(|d| d.name.as_str()).collect();
+        assert_eq!((r.ok, names), (false, vec!["postgres-18"]));
+        let restart = StackAction::ChangeShared(Box::new(StackAction::Restart));
+        assert_eq!(StackAction::parse(restart.name(), &[]), Some(restart.clone()));
+        let last = restart.runs().pop();
+        assert_eq!(last, Some(["--json", "-y", "up", "--last", "--change-shared"].map(String::from).to_vec()));
     }
 
     #[test]

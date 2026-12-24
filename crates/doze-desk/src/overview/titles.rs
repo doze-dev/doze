@@ -8,7 +8,7 @@ pub const LOCK: &str = "enabled = false in doze.hcl: only the file brings it bac
 
 /// The "shared" mark, and why the row has no switch.
 pub const SHARED: &str =
-    "Other stacks use this container too: sleep, restart and off are in Containers";
+    "Other stacks use this container too: sleep, restart, off and reset are in Containers";
 
 /// The head's All logs button.
 pub const ALL_LOGS: &str = "Every service's logs, merged (L)";

@@ -1,24 +1,26 @@
-//! The containers several stacks share, as the app shows them: which there are, what each is called, who has a part in
-//! it, its row and its page in Containers, and the questions asked before what touches other stacks. What is read is
-//! doze's own daemon for them ([`crate::Hub::sharing`]) and the stacks that use them; it is never shown as a stack.
+//! The containers several stacks share, as the app shows them: which there are, who uses each, its row and its page in
+//! Containers, and the questions asked before what touches other stacks. What is read is doze's own daemon for them
+//! ([`crate::Hub::sharing`]) and the stacks that use them; it is never shown as a stack.
 //!
-//! doze can count the connections of a shared container but not tell which stack one is from: nothing here says so.
+//! doze shares a container as it is and knows nothing of what is inside. It can count the connections of one but not
+//! tell which stack one is from: nothing here says so.
 
 mod asks;
+mod differs;
 mod group;
 mod page;
 
 pub use asks::{
-    FORGET, PartAt, SharedAct, Turned, forget_dialog, left_alone, refused, reset_all_dialog,
-    reset_part_dialog, sleep_dialog, turned_dialog,
+    SharedAct, Turned, delete_dialog, left_alone, refused, reset_dialog, sleep_dialog,
+    turned_dialog,
 };
+pub use differs::{Differs, differs_dialog};
 pub use group::{GROUP, engine_name, group, lead};
-pub use page::{Act, Connect, SharedPage, UserRow, Way, Why, page, sleeps};
+pub use page::{Connect, SharedPage, UserRow, Why, page, sleeps};
 
 use crate::view::StackView;
-use doze_control::shared::same_image;
 use doze_control::{InstanceView, UsedBy, words as wire};
-use doze_display::{self as words, Instance, Part, SHARED_MARK, Snapshot};
+use doze_display::{self as words, Instance, SHARED_MARK, Snapshot};
 use doze_projects::StackKey;
 
 /// What the shared containers are read from.
@@ -47,126 +49,83 @@ pub fn on_disk(dir: &str) -> bool {
     std::path::Path::new(dir).is_dir()
 }
 
-/// One stack that has a part in a shared container.
+/// One stack that uses a shared container. One whose folder is gone uses nothing.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct User {
     pub stack: String,
     pub dir: String,
-    pub part: Part,
-    /// Why its setup failed.
-    pub why: String,
-    /// Its project's folder is not there any more; its data is.
-    pub gone: bool,
     /// The stack, when the app knows one in that folder, and whether it runs.
     pub key: Option<StackKey>,
     pub running: bool,
-    /// What the stack calls it (`db`), when the app knows the stack.
-    pub calls_it: String,
 }
 
 /// One shared container.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Shared {
-    /// The image as asked for, with its tag: what tells two apart, and what its page is opened by.
-    pub image: String,
-    /// `postgres:18`, `valkey:9`: the image's last word and its tag.
+    /// Its name, the only thing that tells two apart: two may run one image.
     pub name: String,
-    /// Its block at doze's own daemon, which the acts name; empty while nobody says.
-    pub block: String,
-    /// The container's own state, as every stack that has its part made is told it.
+    pub image: String,
+    /// doze's own daemon says it; `false` while that is away and only the stacks that ask for it do.
+    pub known: bool,
     pub view: InstanceView,
     pub users: Vec<User>,
-    /// Each stack has a user and a password of its own here, as the URL of one that uses it says. The container's own
-    /// URL never says it: nobody signs in as the server's owner.
-    pub signs_in: bool,
 }
 
-/// The image with a tag, as a shared container's page is opened by it. No container's name has a `:`, so the two are
-/// never one.
+/// Before a shared container's name where a page of Containers is opened by one name or the other: no container's own
+/// name has a `:`, so `postgres-18` made by hand and the shared `postgres-18` are never one.
+const KEY: &str = "shared:";
+
+/// What the page of the shared container `name` is opened by.
 #[must_use]
-pub fn key(image: &str) -> String {
-    let last = image.rsplit('/').next().unwrap_or(image);
-    if last.contains([':', '@']) {
-        image.to_owned()
-    } else {
-        format!("{image}:latest")
-    }
+pub fn key(name: &str) -> String {
+    format!("{KEY}{name}")
 }
 
-/// Whether `open` (what a page of Containers was opened by) is a shared container's image, not a container's name.
+/// The shared container's name, when `open` (what a page of Containers was opened by) is one's key.
+#[must_use]
+pub fn name_of(open: &str) -> Option<&str> {
+    open.strip_prefix(KEY)
+}
+
+/// Whether `open` is a shared container's key, not a container's name.
 #[must_use]
 pub fn is_key(open: &str) -> bool {
-    open.contains(':')
-}
-
-/// `postgres:18` of `docker.io/library/postgres:18`: what it is called where two versions may be meant.
-#[must_use]
-pub fn short(image: &str) -> &str {
-    image.rsplit('/').next().unwrap_or(image)
-}
-
-/// `postgres` of `postgres:18` and of `docker.io/library/postgres:18`: what it is called in a sentence.
-#[must_use]
-pub fn called(image: &str) -> &str {
-    let last = image.rsplit('/').next().unwrap_or(image);
-    last.split([':', '@']).next().unwrap_or(last)
-}
-
-fn part_of(u: &UsedBy) -> Part {
-    match u {
-        UsedBy {
-            resetting: true, ..
-        } => Part::Resetting,
-        UsedBy { made: true, .. } => Part::Made,
-        UsedBy { why, .. } if !why.is_empty() => Part::Failed,
-        _ => Part::Waiting,
-    }
+    name_of(open).is_some()
 }
 
 impl Shared {
-    fn new(image: &str, block: &str, view: &InstanceView, seen: Seen<'_>) -> Shared {
-        let image = key(image);
-        let users = view
-            .used_by
+    fn new(known: bool, view: &InstanceView, used_by: &[UsedBy], seen: Seen<'_>) -> Shared {
+        let name = if known { &view.name } else { &view.shared };
+        let users = used_by
             .iter()
+            .filter(|u| (seen.folder)(&u.dir))
             .map(|u| {
                 let st = seen.stacks.iter().find(|s| s.dir == u.dir);
-                let its = st.and_then(|s| {
-                    let mut all = s.instances.iter();
-                    all.find(|v| same_image(&v.shared, &image))
-                });
                 User {
                     stack: u.stack.clone(),
                     dir: u.dir.clone(),
-                    part: part_of(u),
-                    why: u.why.clone(),
-                    gone: !(seen.folder)(&u.dir),
                     key: st.map(|s| s.key.clone()),
                     running: st.is_some_and(|s| s.running),
-                    calls_it: its.map(|v| v.name.clone()).unwrap_or_default(),
                 }
             })
             .collect();
         Shared {
-            signs_in: seen
-                .stacks
-                .iter()
-                .flat_map(|s| s.instances.iter())
-                .any(|v| same_image(&v.shared, &image) && user_of(&v.url).is_some()),
-            name: image.rsplit('/').next().unwrap_or(&image).to_owned(),
-            block: block.to_owned(),
+            name: name.clone(),
+            image: view.run.clone(),
+            known,
             view: InstanceView {
-                shared: image.clone(),
-                // Its state here is its own, not one stack's part of it.
-                used_by: vec![UsedBy {
-                    made: true,
-                    ..UsedBy::default()
-                }],
+                shared: name.clone(),
+                used_by: Vec::new(),
                 ..view.clone()
             },
-            image,
             users,
         }
+    }
+
+    /// What its page is opened by.
+    #[must_use]
+    pub fn key(&self) -> String {
+        key(&self.name)
     }
 
     /// It as the words read it.
@@ -174,18 +133,6 @@ impl Shared {
     pub fn words(&self) -> Instance {
         wire::instance(&self.view)
     }
-
-    /// The stacks whose project is still there.
-    pub fn using(&self) -> impl Iterator<Item = &User> {
-        self.users.iter().filter(|u| !u.gone)
-    }
-}
-
-/// Who a URL signs in as: `postgres` of `postgres://postgres:…@host/db`.
-fn user_of(url: &str) -> Option<&str> {
-    let (_, rest) = url.split_once("://")?;
-    let (who, _) = rest.split('/').next()?.rsplit_once('@')?;
-    who.split(':').next().filter(|u| !u.is_empty())
 }
 
 /// Every shared container there is, by name: what doze's own daemon runs, then what a stack asks for and that daemon
@@ -206,52 +153,43 @@ pub fn all(seen: Seen<'_>) -> Vec<Shared> {
             if v.idle_after.is_zero() {
                 v.idle_after = doze_control::GoDuration::from_std(o.idle_timeout);
             }
-            Shared::new(&v.run.clone(), &v.name.clone(), &v, seen)
+            Shared::new(true, &v, &v.used_by, seen)
         })
         .collect();
     for st in seen.stacks {
         for v in st.instances.iter().filter(|v| !v.shared.is_empty()) {
-            let mine = UsedBy {
+            let mine = [UsedBy {
                 stack: st.name.clone(),
                 dir: st.dir.clone(),
                 ..UsedBy::default()
+            }];
+            let asked = InstanceView {
+                state: SHARED_MARK.to_owned(),
+                // The stack's own URL is its own.
+                url: String::new(),
+                ..v.clone()
             };
-            match out.iter_mut().find(|s| same_image(&s.image, &v.shared)) {
-                Some(s) if !s.block.is_empty() => {}
+            match out.iter_mut().find(|s| s.name == v.shared) {
+                Some(s) if s.known => {}
+                // Two blocks of one stack may ask for one container.
+                Some(s) if s.users.iter().any(|u| u.dir == st.dir) => {}
                 Some(s) => {
-                    let more = Shared::new(&v.shared, "", &with(&[mine], v), seen);
+                    let more = Shared::new(false, &asked, &mine, seen);
                     s.users.extend(more.users);
                 }
-                None => out.push(Shared::new(&v.shared, "", &with(&[mine], v), seen)),
+                None => out.push(Shared::new(false, &asked, &mine, seen)),
             }
         }
     }
-    // Two of one last word are told apart by the whole image.
-    let names: Vec<String> = out.iter().map(|s| s.name.clone()).collect();
-    for s in &mut out {
-        if names.iter().filter(|n| **n == s.name).count() > 1 {
-            s.name.clone_from(&s.image);
-        }
-    }
-    out.sort_by(|a, b| words::natural_cmp(&a.name, &b.name).then_with(|| a.image.cmp(&b.image)));
+    out.sort_by(|a, b| words::natural_cmp(&a.name, &b.name));
     out
 }
 
-/// The view of a container only a stack that uses it speaks of.
-fn with(used_by: &[UsedBy], v: &InstanceView) -> InstanceView {
-    InstanceView {
-        state: SHARED_MARK.to_owned(),
-        used_by: used_by.to_vec(),
-        // The stack's own URL is its own.
-        url: String::new(),
-        ..v.clone()
-    }
-}
-
-/// The one of `image`, among `all`.
+/// The one a page was opened by, among `all`: by its key, or its name.
 #[must_use]
-pub fn find<'a>(all: &'a [Shared], image: &str) -> Option<&'a Shared> {
-    all.iter().find(|s| same_image(&s.image, image))
+pub fn find<'a>(all: &'a [Shared], open: &str) -> Option<&'a Shared> {
+    let name = name_of(open).unwrap_or(open);
+    all.iter().find(|s| s.name == name)
 }
 
 /// A snapshot that holds nothing: what the words of a container alone are read against.

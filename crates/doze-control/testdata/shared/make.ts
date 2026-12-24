@@ -1,7 +1,7 @@
-// The shared-containers fixture: two stacks that use the same postgres:18 and valkey:9, and doze's own daemon that runs
-// them; and the same with a shop that has a shared container in every state one can be in (States.png of the approved
-// design). market is the Go fixture's market with its postgres and redis shared, so its tiles and its map are read
-// beside the ones without.
+// The shared-containers fixture: stacks that use the same containers, and doze's own daemon that runs them: two of
+// postgres:18 told apart by name (`postgres-18`, `analytics`), valkey-9, a RabbitMQ (no database), and one no stack
+// uses; and a shop that has a shared container in every state one can be in. market is the Go fixture's market with its
+// postgres and redis shared, so its tiles and its map are read beside the ones without.
 //
 //   bun run crates/doze-control/testdata/shared/make.ts
 //
@@ -18,11 +18,12 @@ const mb = (n: number) => n * 1024 * 1024;
 
 const PG = "postgres:18";
 const VALKEY = "valkey/valkey:9";
+const RABBIT = "rabbitmq:4";
 
-/** What a stack's own daemon says of a container it shares: which image, where, and nothing of its state. */
-const shares = (name: string, image: string, address: string, url: string, env: string): Any => ({
-  name, kind: "container", engine: "docker", run: image, state: "shared", shared: image,
-  address, endpoint: address, url, url_shown: url.replace(/:[^:@/]+@/, ":••••@"), env_var: env, declared: true,
+/** What a stack's own daemon says of a container it shares: which one, where, and nothing of its state. */
+const shares = (name: string, image: string, shared: string, port: number, url = "", env = ""): Any => ({
+  name, kind: "container", engine: "docker", run: image, state: "shared", shared,
+  address: `${shared}.shared.doze:${port}`, endpoint: `${shared}.shared.doze:${port}`, url, url_shown: url.replace(/:[^:@/]+@/, ":••••@"), env_var: env, declared: true,
 });
 
 const lines = (entries: Any[]) => entries.map((e) => JSON.stringify(e)).join("\n") + "\n";
@@ -43,8 +44,8 @@ for (const e of go) {
   if (e.status) {
     e.status.dir = "~/Code/market";
     e.status.instances = e.status.instances.map((v: Any) =>
-      v.name === "postgres" ? shares("postgres", PG, "postgres-18.shared.doze:5432", "postgres://market:sample@postgres-18.shared.doze:5432/market", "DATABASE_URL")
-      : v.name === "redis" ? shares("redis", VALKEY, "valkey-9.shared.doze:6379", "", "")
+      v.name === "postgres" ? shares("postgres", PG, "postgres-18", 5432, "postgres://market:sample@postgres-18.shared.doze:5432/market", "DATABASE_URL")
+      : v.name === "redis" ? shares("redis", VALKEY, "valkey-9", 6379)
       : { ...v, holders: v.holders?.filter((h: Any) => !shared.has(h.name)) });
   }
   if (e.log && shared.has(e.log.instance)) continue;
@@ -76,10 +77,12 @@ const shopIs = (instances: Any[]): Any => ({ status: { ok: true, idle_timeout: 3
 const shop = [
   app("api", "active", 84, 8080, ["db", "cache", "events"]),
   app("web", "active", 140, 3000, ["api"]),
-  app("worker", "reaped", 0, 8081, ["events", "db"]),
-  app("reports", "reaped", 0, 8082, ["db"]),
-  shares("db", PG, "postgres-18.shared.doze:5432", "postgres://shop:sample@postgres-18.shared.doze:5432/shop", "DATABASE_URL"),
-  shares("cache", VALKEY, "valkey-9.shared.doze:6379", "", ""),
+  app("worker", "reaped", 0, 8081, ["events", "queue", "db"]),
+  app("reports", "active", 61, 8082, ["reports-db"]),
+  shares("db", PG, "postgres-18", 5432, "postgres://shop:sample@postgres-18.shared.doze:5432/shop", "DATABASE_URL"),
+  shares("reports-db", PG, "analytics", 5433, "postgres://reports:sample@analytics.shared.doze:5433/reports", "DATABASE_URL"),
+  shares("cache", VALKEY, "valkey-9", 6379),
+  shares("queue", RABBIT, "rabbitmq-4", 5672),
   own("search", "getmeili/meilisearch:v1.11", "active", 92, 7700, 1),
   own("mail", "axllent/mailpit:v1.21", "reaped", 0, 1025, 0),
   { name: "events", kind: "module", engine: "kafka", state: "reaped", started_at: never, idle_since: never, address: "events.shop.doze:9092", domain: "events.shop.doze" },
@@ -94,7 +97,7 @@ const shopPlays = [
 await Bun.write(`${here}/shop.ndjson`, lines([shopIs(shop), ...shopPlays]));
 
 // doze's own daemon for them.
-const part = (stack: string, more: Any = {}) => ({ stack, dir: `~/Code/${stack}`, made: true, ...more });
+const uses = (...stacks: string[]) => stacks.map((stack) => ({ name: stack, dir: `~/Code/${stack}`, made: true }));
 const holds = (name: string, image: string, port: number, state: string, more: Any = {}): Any => ({
   name, kind: "container", engine: "docker", run: image, state, started_at: never, idle_since: never,
   address: `${name}.shared.doze:${port}`, endpoint: `${name}.shared.doze:${port}`, domain: `${name}.shared.doze`, ...more,
@@ -102,40 +105,42 @@ const holds = (name: string, image: string, port: number, state: string, more: A
 const awake = (conns: number, ram: number) => ({ started_at: ago(180), conns, ram: mb(ram), cpu: 0.3, holders: [{ kind: "connection", count: conns }], container: "running" });
 const ownerIs = (instances: Any[]): Any => ({ status: { ok: true, idle_timeout: 120_000_000_000, stack: "shared", dir: "~/.doze/shared", instances } });
 const owner = [
-  holds("postgres-18", PG, 5432, "active", { ...awake(12, 64), used_by: [part("market"), part("shop"), part("blog")] }),
-  holds("valkey-9", VALKEY, 6379, "reaped", { container: "asleep", used_by: [part("market"), part("shop")] }),
+  holds("postgres-18", PG, 5432, "active", { ...awake(12, 64), used_by: uses("market", "shop") }),
+  holds("analytics", PG, 5433, "active", { ...awake(3, 41), used_by: uses("shop", "blog") }),
+  holds("valkey-9", VALKEY, 6379, "reaped", { container: "asleep", used_by: uses("market", "shop") }),
+  holds("rabbitmq-4", RABBIT, 5672, "active", { ...awake(1, 128), used_by: uses("shop", "blog") }),
+  // wiki's folder is gone: it uses nothing, and no other stack uses this one.
+  holds("mysql-8", "mysql:8", 3306, "reaped", { container: "asleep", used_by: uses("wiki") }),
 ];
 const ownerPlays = [
   { hold: true },
-  event(900, "share.made", "postgres-18", { detail: "market" }),
-  event(840, "share.made", "postgres-18", { detail: "shop" }),
   event(480, "sleep", "postgres-18", { cause: { kind: "idle" } }),
   event(181, "wake", "postgres-18", { cause: { kind: "dependency", by: "shop" } }), event(180, "ready", "postgres-18", { took: ms(250) }),
+  event(210, "wake", "analytics", { cause: { kind: "connection" } }), event(209, "ready", "analytics", { took: ms(230) }),
   { log: { instance: "postgres-18", line: "database system is ready to accept connections", time: ago(180) } },
   { frame: { topic: "logs", at: never, log: { instance: "postgres-18", line: "database system is ready to accept connections", time: ago(180) } } },
-  stats([["postgres-18", 64, 0.3, 12]]),
+  stats([["postgres-18", 64, 0.3, 12], ["analytics", 41, 0.1, 3], ["rabbitmq-4", 128, 0.2, 1]]),
 ];
 await Bun.write(`${here}/shared.ndjson`, lines([ownerIs(owner), ...ownerPlays]));
 
 // Every state of States.png, each a container of its own: its name is the state it is in.
-const states: [string, number, string, Any, Any][] = [
-  ["awake", 18, "active", awake(12, 64), {}],
-  ["dozing", 17, "idle", { started_at: ago(900), idle_since: ago(40), ram: mb(40) }, {}],
-  ["asleep", 16, "reaped", {}, {}],
-  ["waking", 15, "booting", {}, {}],
-  ["not-made-yet", 14, "reaped", {}, { made: false }],
-  ["setup-failed", 13, "reaped", {}, { made: false, why: "the shared postgres-13 could not be made ready for shop: its setup ended with code 3: role \"shop\" already exists" }],
-  ["being-reset", 12, "active", awake(2, 40), { made: false, resetting: true }],
-  ["off", 11, "reaped", { disabled: true }, {}],
-  ["failed", 9, "failed", { last_error: "data directory was initialized by another version" }, {}],
+const states: [string, number, string, Any][] = [
+  ["awake", 18, "active", awake(12, 64)],
+  ["dozing", 17, "idle", { started_at: ago(900), idle_since: ago(40), ram: mb(40) }],
+  ["asleep", 16, "reaped", {}],
+  ["waking", 15, "booting", {}],
+  ["crashing", 13, "crashing", { last_error: "exit status 1", restart_count: 2, restart_max: 5 }],
+  ["waiting", 12, "booting", { waits_for: uses("market") }],
+  ["off", 11, "reaped", { disabled: true }],
+  ["failed", 9, "failed", { last_error: "data directory was initialized by another version" }],
 ];
-const db = (n: string, tag: number) => shares(n, `postgres:${tag}`, `postgres-${tag}.shared.doze:5432`, "", "");
+const db = (n: string, tag: number) => shares(n, `postgres:${tag}`, `postgres-${tag}`, 5432);
 await Bun.write(`${here}/shop-states.ndjson`, lines([
-  // The owner knows nothing of the last one's image: what a stack is told while doze's daemon for it is away.
+  // The owner knows nothing of the last one: what a stack is told while doze's daemon for it is away.
   shopIs([app("api", "active", 84, 8080, []), ...states.map(([n, tag]) => db(n, tag)), db("restarting", 10)]),
   { hold: true }, stats([["api", 84, 0.4, 1]]),
 ]));
 await Bun.write(`${here}/shared-states.ndjson`, lines([
-  ownerIs(states.map(([, tag, state, more, mine]) => holds(`postgres-${tag}`, `postgres:${tag}`, 5432, state, { ...more, used_by: [part("market"), part("shop", mine)] }))),
-  { hold: true }, stats([["postgres-18", 64, 0.3, 12], ["postgres-17", 40, 0, 0], ["postgres-12", 40, 0, 2]]),
+  ownerIs(states.map(([, tag, state, more]) => holds(`postgres-${tag}`, `postgres:${tag}`, 5432, state, { ...more, used_by: uses("market", "shop") }))),
+  { hold: true }, stats([["postgres-18", 64, 0.3, 12], ["postgres-17", 40, 0, 0]]),
 ]));

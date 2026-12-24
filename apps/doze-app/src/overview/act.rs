@@ -232,6 +232,14 @@ impl OverviewView {
         }
     }
 
+    /// Asks again whether a shared container is changed for the others too, which the start was refused for.
+    fn change_shared(&mut self, cx: &mut Context<Self>) {
+        let (_, f) = self.busy(cx);
+        if let (Some(f), Some((a, k))) = (f, self.acts(cx)) {
+            a.update(cx, |a, cx| a.ask_change(&k, &f, cx));
+        }
+    }
+
     /// Puts the failure away.
     pub(crate) fn dismiss_failure(&mut self, cx: &mut Context<Self>) {
         if let Some((a, k)) = self.acts(cx) {
@@ -385,6 +393,11 @@ fn failure_acts(
             Btn::Primary,
             Some(open),
         ));
+    }
+    if f.differs.is_some() {
+        let change = Box::new(cx.listener(|this, _, _, cx| this.change_shared(cx)));
+        let label = "Change it for all…";
+        acts = acts.child(btn(t, "fail-change", label, "", Btn::Plain, Some(change)));
     }
     if !v.home.running {
         let kind = if f.config.is_some() {

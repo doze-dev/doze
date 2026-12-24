@@ -68,10 +68,10 @@ fn the_daemon_that_runs_them_is_in_no_list_and_each_stack_says_what_it_says() {
         let st = w.hub.stack(key).unwrap();
         assert_eq!(says(&st, name), "awake · 12 connections, all stacks");
         let v = st.instance(name).unwrap();
-        assert_eq!((v.ram, v.used_by.len()), (0, 1), "its memory is no stack's");
-        assert_eq!(v.used_by.first().unwrap().stack, st.name);
+        assert_eq!(v.ram, 0, "its memory is no stack's");
     }
     let shop = w.hub.stack(&w.shop).unwrap();
+    assert_eq!(says(&shop, "reports-db"), "awake · 3 connections, all stacks");
     assert_eq!(says(&shop, "cache"), "asleep · wakes on a connection");
     let pane = doze_desk::overview::pane(&shop, "db", common::epoch()).unwrap();
     assert_eq!(
@@ -93,9 +93,8 @@ fn every_state_one_can_be_in_is_said() {
         ("dozing", "dozing · sleeps in 1:20"),
         ("asleep", "asleep · wakes on a connection"),
         ("waking", "waking · 5432 does not listen yet"),
-        ("not-made-yet", "asleep · your part is not made yet"),
-        ("setup-failed", "setup failed · doze why says why"),
-        ("being-reset", "being reset · shop’s part only"),
+        ("waiting", "waiting · for market to stop its apps"),
+        ("crashing", "crashing · its log says why"),
         ("off", "off · turned off in Containers"),
         ("restarting", "restarting · doze is bringing it back"),
         ("failed", "failed · its log says why"),
@@ -156,24 +155,13 @@ fn asked(d: &FixtureDaemon) -> Vec<String> {
     d.requests()
         .into_iter()
         .filter(|r| !["", "status", "subscribe", "cancel"].contains(&r.op.as_str()))
-        .map(|r| {
-            let share = r.share.map(|s| {
-                format!(
-                    "{} of {} in {}{}",
-                    s.container,
-                    s.stack,
-                    s.dir,
-                    if s.forget { ", forgotten" } else { "" }
-                )
-            });
-            format!("{} {}", r.op, share.unwrap_or(r.db))
-        })
+        .map(|r| format!("{} {}{}", r.op, r.db, if r.wipe { ", wiped" } else { "" }))
         .collect()
 }
 
 #[test]
 fn each_act_asks_dozes_own_daemon_one_thing_by_its_block() {
-    use doze_desk::shared::{PartAt, SharedAct};
+    use doze_desk::shared::SharedAct;
     let Some(w) = world("shop", "shared") else {
         return;
     };
@@ -185,14 +173,10 @@ fn each_act_asks_dozes_own_daemon_one_thing_by_its_block() {
         SharedAct::On,
         SharedAct::Reset,
     ] {
-        w.hub.shared_act("valkey/valkey:9", act).unwrap();
+        w.hub.shared_act("shared:valkey-9", act).unwrap();
     }
     w.hub
-        .shared_forget(&PartAt {
-            image: "postgres:18".into(),
-            stack: "blog".into(),
-            dir: "~/Code/blog".into(),
-        })
+        .shared_act("shared:mysql-8", SharedAct::Delete)
         .unwrap();
     assert_eq!(
         asked(&w.owner),
@@ -203,37 +187,48 @@ fn each_act_asks_dozes_own_daemon_one_thing_by_its_block() {
             "off valkey-9",
             "on valkey-9",
             "reset valkey-9",
-            "share.reset postgres-18 of blog in ~/Code/blog, forgotten",
+            "remove mysql-8, wiped",
         ]
     );
-    wait("blog is not listed any more", || {
-        let all = w.hub.shared();
-        let pg = doze_desk::shared::find(&all, "postgres:18").unwrap();
-        pg.users.iter().all(|u| u.stack != "blog")
+    wait("it is not listed any more", || {
+        doze_desk::shared::find(&w.hub.shared(), "mysql-8").is_none()
     });
-    let e = w.hub.shared_act("mysql:9", SharedAct::Sleep).unwrap_err();
+    let e = w.hub.shared_act("mysql-9", SharedAct::Sleep).unwrap_err();
     assert!(e.to_string().contains("nothing was sent"), "{e}");
 }
 
 #[test]
-fn turning_shared_on_is_read_from_the_plan() {
+fn what_a_restart_touches_of_the_shared_ones_is_read_from_the_plan() {
     let home = Home::new();
     let mut s = shared_script("shop");
     let change = |change: &str| doze_control::ChangeView {
         instance: "db".into(),
         change: change.into(),
         kind: "container".into(),
-        name: "postgres:18".into(),
+        name: "postgres-18".into(),
     };
     s.plan = vec![change("update"), change("share")];
+    s.differs = vec![doze_control::DiffersView {
+        instance: "db".into(),
+        name: "postgres-18".into(),
+        why: doze_control::ShareDiffers {
+            projects: vec![doze_control::ShareProject {
+                name: "market".into(),
+                dir: "/code/market".into(),
+            }],
+            settings: vec!["memory".into()],
+        },
+    }];
     let Some(d) = daemon("sh-turn", s) else {
         return;
     };
     let key = home.stack("shop-1", &d);
     let hub = Hub::start(home.options());
     until(&hub, &key, "shop is live", |s| s.link.is_live());
-    let turned = hub.starts_empty(&key);
-    assert_eq!(turned.len(), 1, "an ordinary change starts nothing empty");
+    let ahead = hub.ahead(&key);
+    assert_eq!(ahead.differs.first().unwrap().why.projects, ["market"]);
+    let turned = ahead.turned;
+    assert_eq!(turned.len(), 1, "an ordinary change leaves no data behind");
     let one = turned.first().unwrap();
     assert_eq!((one.name.as_str(), one.shared), ("db", true));
 }

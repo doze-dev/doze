@@ -289,7 +289,11 @@ fn row(v: &InstanceView, i: &words::Instance, snap: &words::Snapshot, now: Syste
         off: i.disabled && !i.paused,
         paused: i.paused,
         pinned: i.keep_awake,
-        shared: v.shared.clone(),
+        shared: if v.shared.is_empty() {
+            String::new()
+        } else {
+            crate::shared::key(&v.shared)
+        },
         ..Row::default()
     };
     if i.shared.is_none() && row.awake {

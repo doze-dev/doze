@@ -352,7 +352,7 @@ fn shared_menu(
         on: !r.address.is_empty(),
         mono: true,
     };
-    let image = r.shared.clone();
+    let key = r.shared.clone();
     let mut els = vec![entry(
         t,
         ("ct-menu", 1usize),
@@ -360,7 +360,7 @@ fn shared_menu(
         cx,
         move |v: &mut ContainersView, cx| {
             v.menu = None;
-            v.copy_named(&image, cx);
+            v.copy_named(&key, cx);
             cx.notify();
         },
     )];

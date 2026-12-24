@@ -102,6 +102,7 @@ impl InstIn {
             held_by: None,
             checks: Vec::new(),
             shared: None,
+            waits_for: Vec::new(),
             idle_after: Duration::from_nanos(self.idle_after),
             name: self.name,
             run: self.run,

@@ -245,9 +245,11 @@ pub struct Instance {
     pub held_by: Option<HeldBy>,
     /// `checks`: what its running processes say is wrong with it.
     pub checks: Vec<crate::health::Check>,
-    /// `shared`: the container is one other stacks use too, and what this stack has there. The rest of the instance
-    /// says that container's state.
-    pub shared: Option<crate::shared::Shared>,
+    /// `shared`: the name of the shared container this is, which other stacks use too. The rest of the instance says
+    /// that container's state.
+    pub shared: Option<String>,
+    /// `waits_for`: the stacks a shared container whose data is new waits for: each stops the apps that used the old.
+    pub waits_for: Vec<String>,
 }
 
 /// Who holds a port a start could not listen on (`HeldByView`): this stack's own instance (`own`), another stack's

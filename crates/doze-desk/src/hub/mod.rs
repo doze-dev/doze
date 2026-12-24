@@ -14,6 +14,7 @@ mod watch;
 pub use blocks::{BlockAsk, FormOutcome};
 pub use engine::EngineSource;
 pub use machine::Spots;
+pub use shared_acts::Ahead;
 pub use verbs::VERB_TIMEOUT;
 pub use watch::{ConsoleWatch, GLANCE_EVERY, Watch};
 

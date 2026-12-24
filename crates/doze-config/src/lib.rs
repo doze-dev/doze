@@ -72,6 +72,6 @@ pub use host::{DomainChecks, Host, OsHost};
 pub use load::{Options, load, load_shape, parse};
 pub use model::{Config, Instance, Kind, Ref, Spec};
 pub use modules::{ModuleInfo, Modules, NoModules};
-pub use shares::{Joined, NoShares, Shares, Who};
+pub use shares::{Differs, Joined, NoShares, Shares, Who};
 pub use shown::Shown;
 pub use stack::{Wiring, ca_env, to_stack};

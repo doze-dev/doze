@@ -262,7 +262,7 @@ fn row(
     let shape = Shape {
         name_w: NAME_W,
         addr_w,
-        selected: v.selected.as_deref() == Some(r.name.as_str()),
+        selected: v.selected.as_deref() == Some(r.opens()),
         part: None,
         dimmed: false,
         image_min,

@@ -213,10 +213,10 @@ pub fn tally<'a>(vs: impl IntoIterator<Item = &'a Instance>) -> Tally {
         let count = match look(v) {
             Look::Awake => &mut t.awake,
             Look::Dozing => &mut t.dozing,
-            Look::Waking | Look::BeingReset | Look::Restarting => &mut t.waking,
+            Look::Waking | Look::Restarting | Look::Waiting => &mut t.waking,
             Look::Off => &mut t.off,
             Look::Paused => &mut t.paused,
-            Look::Crashing | Look::Failed | Look::Tainted | Look::SetupFailed => &mut t.trouble,
+            Look::Crashing | Look::Failed | Look::Tainted => &mut t.trouble,
             Look::Asleep | Look::Running | Look::Done | Look::NotRun => &mut t.asleep,
         };
         *count += 1;

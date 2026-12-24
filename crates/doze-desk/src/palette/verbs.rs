@@ -225,11 +225,10 @@ fn verb_doing(key: &str, s: Svc<'_>, verb: &str) -> Option<(Doing, String, Strin
         Some((verb_on(key, verb, n, ask), if ask { "⏎ asks first" } else { said }.to_owned(), format!("doze {verb} {n}")))
     };
     // What every other stack would feel is not offered from one of them.
-    if v.shared.is_some() && matches!(verb, "sleep" | "restart" | "off" | "on" | "wake" | "pin" | "unpin") {
+    if v.shared.is_some() && matches!(verb, "sleep" | "restart" | "off" | "on" | "wake" | "pin" | "unpin" | "reset") {
         return None;
     }
     match verb {
-        "reset" if v.shared.is_some() => Some((verb_on(key, "reset", n, true), "⏎ asks first · wipes this stack’s data in it".into(), format!("doze reset {n}"))),
         "sleep" if !task && awake => asked("sleep", "⏎ sleep now"),
         "restart" if !task => asked("restart", "⏎ restart"),
         "off" if !task && !v.disabled => asked("off", "⏎ off"),

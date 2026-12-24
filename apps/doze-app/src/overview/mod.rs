@@ -278,14 +278,6 @@ impl OverviewView {
         cx.notify();
     }
 
-    /// The List on `name`, its pane open, for this once: the view the person chose for the stack stays kept.
-    pub(crate) fn show_in_list(&mut self, name: &str, cx: &mut Context<Self>) {
-        self.view = View::List;
-        self.cur = None;
-        self.setup_shown(cx);
-        self.select(name, cx);
-    }
-
     pub(crate) fn set_density(&mut self, d: Density, cx: &mut Context<Self>) {
         self.density = d;
         crate::prefs::save_density(d.word());

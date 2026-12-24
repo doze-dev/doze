@@ -115,10 +115,6 @@ impl Root {
                 crate::containers::ContainersEvent::Stack(key) => {
                     this.go(Screen::Stack(key.clone()), window, cx);
                 }
-                crate::containers::ContainersEvent::InStack(key, name) => {
-                    this.go(Screen::Stack(key.clone()), window, cx);
-                    this.overview.update(cx, |o, cx| o.show_in_list(name, cx));
-                }
                 crate::containers::ContainersEvent::Setting(label) => {
                     this.engine_setting(label, window, cx)
                 }

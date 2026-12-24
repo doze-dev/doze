@@ -85,6 +85,7 @@ fn wire_instance() -> wire::InstanceView {
         connect: None,
         data_dir: "/data/api".into(),
         used_by: Vec::new(),
+        waits_for: Vec::new(),
         last_error: "panic: boom".into(),
         tainted: true,
         declared: true,
@@ -107,7 +108,7 @@ fn wire_instance() -> wire::InstanceView {
             doc: "https://doze-dev.com/docs".into(),
         }],
         container: String::new(),
-        shared: "postgres:18".into(),
+        shared: "postgres-18".into(),
         held_by: Some(wire::HeldByView {
             address: "127.0.0.1:8080".into(),
             port: 8080,
@@ -183,10 +184,8 @@ fn an_instance_carries_every_field_the_words_read() {
         restart_count: 3,
         restart_max: 5,
         next_restart: Some(t(4)),
-        shared: Some(words::Shared {
-            image: "postgres:18".into(),
-            ..words::Shared::default()
-        }),
+        shared: Some("postgres-18".into()),
+        waits_for: Vec::new(),
         held_by: Some(held_by()),
         checks: vec![words::Check {
             id: "partition_offline".into(),

@@ -352,7 +352,6 @@ impl<F: Fs> Parts<F> {
                 dir: r.dir.clone(),
                 made: made(r),
                 why: r.why.clone(),
-                resetting: matches!(r.phase, Phase::Removing(_)),
             })
             .collect()
     }

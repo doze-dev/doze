@@ -1,18 +1,25 @@
 //! What is done to a shared container, asked of doze's own daemon for them: one function an act, each on a short-lived
-//! connection of its own (call them off the UI thread). A stack's own part of one is reset through that stack's daemon
-//! ([`Hub::verb`] with `reset` on its block), which stops and starts what uses it.
+//! connection of its own (call them off the UI thread).
 
-use doze_control::{Op, ShareAsk, Verb};
+use doze_control::Verb;
 use doze_projects::StackKey;
 
 use super::Hub;
 use crate::error::Error;
-use crate::shared::{self, PartAt, SharedAct, Turned};
+use crate::shared::{self, Differs, SharedAct, Turned};
 use crate::stack::lock;
 
-/// What the plan says of a container that is shared now, or is the stack's own again: it starts empty.
+/// What the plan says of a container that is shared now (or shared under another name), or is the stack's own again:
+/// its data does not come along.
 const SHARED: &str = "share";
 const OWN: &str = "unshare";
+
+/// What starting a running stack again on the doze.hcl on disk would touch of the shared containers.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Ahead {
+    pub turned: Vec<Turned>,
+    pub differs: Vec<Differs>,
+}
 
 impl Hub {
     /// The shared containers there are, with who uses each (`crate::shared::all`).
@@ -25,19 +32,12 @@ impl Hub {
         })
     }
 
-    /// doze's own daemon's key, and its block for `image`.
-    fn owner_of(&self, image: &str) -> Result<(StackKey, String), Error> {
+    /// Sleeps, wakes, restarts, turns off or on, resets or deletes the shared container `open` (its key), for every
+    /// stack: the op of that name (`sleep`, `wake`, `restart`, `off`, `on`, `reset`; `remove` with `wipe`) on its name.
+    pub fn shared_act(&self, open: &str, act: SharedAct) -> Result<(), Error> {
+        let name = shared::name_of(open).unwrap_or(open);
         let owner = self.sharing().ok_or(Error::Restarting)?;
-        let block = doze_control::shared::container(&owner.instances, image)
-            .map(|v| v.name.clone())
-            .ok_or(Error::Restarting)?;
-        Ok((owner.key, block))
-    }
-
-    /// Sleeps, wakes, restarts, turns off or on, or resets the shared container of `image`, for every stack: the verb of
-    /// that name (`sleep`, `wake`, `restart`, `off`, `on`, `reset`) on its block.
-    pub fn shared_act(&self, image: &str, act: SharedAct) -> Result<(), Error> {
-        let (key, block) = self.owner_of(image)?;
+        doze_control::shared::container(&owner.instances, name).ok_or(Error::Restarting)?;
         let verb = match act {
             SharedAct::Sleep => Verb::Sleep,
             SharedAct::Wake => Verb::Wake,
@@ -45,48 +45,41 @@ impl Hub {
             SharedAct::Off => Verb::Off,
             SharedAct::On => Verb::On,
             SharedAct::Reset => Verb::Reset,
+            SharedAct::Delete => {
+                self.live_client(&owner.key)?.dial()?.remove(name, true)?;
+                return Ok(());
+            }
         };
-        self.verb(&key, verb, &block)
+        self.verb(&owner.key, verb, name)
     }
 
-    /// Deletes one stack's data in a shared container for good (`share.reset` with `forget`): it is not made again, and
-    /// the stack is not listed as one that uses it.
-    pub fn shared_forget(&self, at: &PartAt) -> Result<(), Error> {
-        let (key, container) = self.owner_of(&at.image)?;
-        let ask = ShareAsk {
-            container,
-            stack: at.stack.clone(),
-            dir: at.dir.clone(),
-            forget: true,
-            ..ShareAsk::default()
-        };
-        self.live_client(&key)?.dial()?.share(Op::ShareReset, ask)?;
-        Ok(())
-    }
-
-    /// The containers of the running stack `key` that would start empty if it were restarted on the doze.hcl on disk,
-    /// because `shared` was turned on or off: the changes `plan` calls `share` and `unshare`. A daemon that does not
-    /// know them says none, and a file that does not load is the restart's to say.
+    /// What restarting the running stack `key` on the doze.hcl on disk would do to the containers it shares: those
+    /// whose data does not come along (`shared` turned on or off: the changes `plan` calls `share` and `unshare`), and
+    /// those that others use with other settings (its `differs`). A daemon that does not know them says none, and a
+    /// file that does not load is the restart's to say.
     #[must_use]
-    pub fn starts_empty(&self, key: &StackKey) -> Vec<Turned> {
-        let changes = self
+    pub fn ahead(&self, key: &StackKey) -> Ahead {
+        let (changes, differs) = self
             .live_client(key)
             .and_then(|c| Ok(c.dial()?.plan("")?))
             .unwrap_or_default();
-        changes
-            .into_iter()
-            .filter(|c| c.change == SHARED || c.change == OWN)
-            .map(|c| Turned {
-                name: c.instance,
-                image: c.name,
-                shared: c.change == SHARED,
-            })
-            .collect()
+        Ahead {
+            turned: changes
+                .into_iter()
+                .filter(|c| c.change == SHARED || c.change == OWN)
+                .map(|c| Turned {
+                    name: c.instance,
+                    what: c.name,
+                    shared: c.change == SHARED,
+                })
+                .collect(),
+            differs: differs.into_iter().map(Differs::from).collect(),
+        }
     }
 
-    /// Whether the page of an instance is its shared container's in Containers: the image it is opened by.
+    /// The key of the shared container that `instance` of a stack is, whose page is in Containers.
     #[must_use]
-    pub fn shared_image(&self, key: &StackKey, instance: &str) -> Option<String> {
+    pub fn shared_key(&self, key: &StackKey, instance: &str) -> Option<String> {
         let inner = lock(&self.shared.inner);
         inner.stacks.get(key)?.with_state(|st| {
             st.view

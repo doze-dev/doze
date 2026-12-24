@@ -167,21 +167,18 @@ impl Source {
             .unwrap_or_default()
     }
 
-    /// What doze's own daemon for the shared containers was asked, as `op block` (`sleep postgres-18`), or for one
-    /// stack's part `op block stack`.
+    /// What doze's own daemon for the shared containers was asked, as `op block` (`sleep postgres-18`).
     #[cfg(all(test, feature = "capture"))]
     pub(crate) fn asked_of_shared(&self) -> Vec<String> {
         let asked = self._fixture.as_ref().map(|f| f.asked_of_shared());
         asked
             .unwrap_or_default()
             .into_iter()
-            .filter_map(|r| match r.share {
-                Some(a) => Some(format!("{} {} {}", r.op, a.container, a.stack)),
-                None if doze_control::Verb::parse(&r.op).is_some() => {
-                    Some(format!("{} {}", r.op, r.db))
-                }
-                None => None,
+            .filter(|r| {
+                doze_control::Verb::parse(&r.op).is_some()
+                    || r.op == doze_control::Op::Remove.as_str()
             })
+            .map(|r| format!("{} {}", r.op, r.db))
             .collect()
     }
 

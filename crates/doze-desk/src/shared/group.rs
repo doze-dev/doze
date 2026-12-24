@@ -14,27 +14,27 @@ use crate::overview::{Look, Row};
 /// The group's key and its title.
 pub const GROUP: &str = "shared";
 const TITLE: &str = "Shared";
-const SUB: &str = "one copy of each, used by every stack that asks for it";
+const SUB: &str = "one copy of each, for every stack that asks for it by name";
 
 /// What of the list's filters it counts under.
 fn status(l: Word) -> Status {
     match l {
-        Word::Awake | Word::Dozing | Word::Waking => Status::Awake,
+        Word::Awake | Word::Dozing | Word::Waking | Word::Waiting => Status::Awake,
         Word::Off | Word::Paused => Status::Stopped,
-        Word::Failed | Word::Crashing | Word::SetupFailed => Status::Failed,
+        Word::Failed | Word::Crashing => Status::Failed,
         _ => Status::Asleep,
     }
 }
 
 /// When the engine made it, in ms; `None` while it holds none yet.
 fn created(e: &EngineState, s: &Shared) -> Option<u64> {
-    held(e, &s.block).map(|c| c.created_ms)
+    held(e, &s.name).map(|c| c.created_ms)
 }
 
 fn row(s: &Shared, made: Option<u64>, now: SystemTime) -> Row {
     let v = s.words();
     let look = words::look(&v);
-    let using: Vec<&str> = s.using().map(|u| u.stack.as_str()).collect();
+    let using: Vec<&str> = s.users.iter().map(|u| u.stack.as_str()).collect();
     let ram = u64::try_from(s.view.ram).unwrap_or(0);
     Row {
         name: s.name.clone(),
@@ -46,7 +46,9 @@ fn row(s: &Shared, made: Option<u64>, now: SystemTime) -> Row {
         } else {
             String::new()
         },
-        because: if using.is_empty() {
+        because: if look == Word::Waiting {
+            words::because(&v, &super::alone(&v), now)
+        } else if using.is_empty() {
             "no stack uses it".to_owned()
         } else {
             using.join(", ")
@@ -65,7 +67,7 @@ fn row(s: &Shared, made: Option<u64>, now: SystemTime) -> Row {
                 doze_containers_view::format::span(now.saturating_sub(ms))
             })
             .unwrap_or_default(),
-        shared: s.image.clone(),
+        shared: s.key(),
         ..Row::default()
     }
 }
@@ -131,18 +133,18 @@ fn engine_group() -> String {
     crate::containers::project::key(&GroupKind::Stack(doze_projects::shared::NAME.to_owned()))
 }
 
-/// The engine's name of the shared container whose block is `block`: whose kept log its page reads.
+/// The engine's name of the shared container `name`: whose kept log its page reads.
 #[must_use]
-pub fn engine_name(e: &EngineState, block: &str) -> Option<String> {
-    held(e, block).map(|c| c.name.clone())
+pub fn engine_name(e: &EngineState, name: &str) -> Option<String> {
+    held(e, name).map(|c| c.name.clone())
 }
 
 fn held<'a>(
     e: &'a EngineState,
-    block: &str,
+    name: &str,
 ) -> Option<&'a doze_containers_client::control::ContainerView> {
     e.containers.iter().find(|c| {
         doze_containers_view::verbs::stack_of(c)
-            .is_some_and(|(s, b)| s == doze_projects::shared::NAME && b == block)
+            .is_some_and(|(s, b)| s == doze_projects::shared::NAME && b == name)
     })
 }

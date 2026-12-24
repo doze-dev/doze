@@ -1,11 +1,12 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
 use super::*;
-use crate::act::Dialog;
+use crate::act::{Dialog, StackAction};
 use crate::conn::Conn;
 use crate::containers::EngineState;
 use crate::containers::order::{Sort, SortBy, Status};
 use doze_control::fixture::Script;
+use doze_control::{DiffersView, ShareDiffers, ShareProject};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -46,12 +47,12 @@ impl World {
         all(Seen {
             owner: self.owner.as_ref(),
             stacks: &self.stacks,
-            folder: &|d| d != "~/Code/blog",
+            folder: &|d| d != "~/Code/wiki",
         })
     }
 
     fn postgres(&self) -> Shared {
-        find(&self.all(), "postgres:18").unwrap().clone()
+        find(&self.all(), "postgres-18").unwrap().clone()
     }
 }
 
@@ -86,116 +87,54 @@ fn read(d: &Dialog) -> Vec<String> {
     out
 }
 
-#[test]
-fn a_shared_container_is_called_by_its_image() {
-    for (image, k, name, word) in [
-        ("postgres:18", "postgres:18", "postgres:18", "postgres"),
-        ("valkey/valkey:9", "valkey/valkey:9", "valkey:9", "valkey"),
-        (
-            "docker.io/library/postgres:18",
-            "docker.io/library/postgres:18",
-            "postgres:18",
-            "postgres",
-        ),
-        ("nginx", "nginx:latest", "nginx", "nginx"),
-    ] {
-        assert_eq!(
-            (key(image).as_str(), short(image), called(image)),
-            (k, name, word)
-        );
-        assert!(is_key(&key(image)), "{image} is never a container's name");
-    }
+fn listed(w: &World, by: (Option<Status>, Sort)) -> Option<Vec<String>> {
+    let g = group(&w.all(), &EngineState::default(), by, now())?;
+    let line = |r: &crate::overview::Row| {
+        format!("{} | {} | {} · {} | {}", r.name, r.engine, r.look.word, r.because, r.address)
+    };
+    Some(g.rows.iter().map(line).collect())
 }
 
 #[test]
+fn a_key_is_never_a_containers_name() {
+    assert_eq!(key("postgres-18"), "shared:postgres-18");
+    assert_eq!(name_of("shared:postgres-18"), Some("postgres-18"));
+    assert!(!is_key("postgres-18"), "one made by hand has the bare name");
+    let w = World::new();
+    assert_eq!(find(&w.all(), "shared:analytics").unwrap().name, "analytics");
+}
+
+/// Two of one image are two rows, told apart by name; one that is no database reads as they do.
+#[test]
 fn the_group_has_a_row_for_each_with_who_uses_it() {
     let w = World::new();
-    let g = group(
-        &w.all(),
-        &EngineState::default(),
-        (None, Sort::default()),
-        now(),
-    )
-    .unwrap();
     assert_eq!(
-        (g.title.as_str(), g.sub.as_str()),
-        (
-            "Shared",
-            "one copy of each, used by every stack that asks for it"
-        )
-    );
-    let rows: Vec<String> = g
-        .rows
-        .iter()
-        .map(|r| {
-            format!(
-                "{} | {} · {} | {} | {} | {} | {}",
-                r.name, r.look.word, r.because, r.engine, r.address, r.mem, r.on
-            )
-        })
-        .collect();
-    // blog's folder is gone: it uses nothing, so only the page lists it.
-    assert_eq!(
-        rows,
+        listed(&w, (None, Sort::default())).unwrap(),
         [
-            "postgres:18 | awake · market, shop | postgres:18 | postgres-18.shared.doze:5432 | 64 MB | true",
-            "valkey:9 | asleep · market, shop | valkey/valkey:9 | valkey-9.shared.doze:6379 |  | true",
+            "analytics | postgres:18 | awake · shop, blog | analytics.shared.doze:5433",
+            "mysql-8 | mysql:8 | asleep · no stack uses it | mysql-8.shared.doze:3306",
+            "postgres-18 | postgres:18 | awake · market, shop | postgres-18.shared.doze:5432",
+            "rabbitmq-4 | rabbitmq:4 | awake · shop, blog | rabbitmq-4.shared.doze:5672",
+            "valkey-9 | valkey/valkey:9 | asleep · market, shop | valkey-9.shared.doze:6379",
         ]
     );
-    let asleep = group(
-        &w.all(),
-        &EngineState::default(),
-        (Some(Status::Asleep), Sort::default()),
-        now(),
-    )
-    .unwrap();
-    assert_eq!(asleep.rows.len(), 1);
-    assert!(
-        group(
-            &w.all(),
-            &EngineState::default(),
-            (Some(Status::Failed), Sort::default()),
-            now()
-        )
-        .is_none()
-    );
+    let n = |s| listed(&w, (Some(s), Sort::default())).map(|l| l.len());
+    assert_eq!((n(Status::Asleep), n(Status::Failed)), (Some(2), None));
     let turned = Sort {
         by: SortBy::Name,
         reversed: true,
     };
-    assert_eq!(
-        group(&w.all(), &EngineState::default(), (None, turned), now())
-            .unwrap()
-            .rows[0]
-            .name,
-        "valkey:9"
-    );
+    assert!(listed(&w, (None, turned)).unwrap()[0].starts_with("valkey-9"));
 }
 
 #[test]
 fn while_dozes_own_daemon_is_away_each_reads_restarting_and_its_users_are_known() {
     let mut w = World::new();
     w.owner = None;
-    let all = w.all();
-    let g = group(
-        &all,
-        &EngineState::default(),
-        (None, Sort::default()),
-        now(),
-    )
-    .unwrap();
-    let rows: Vec<String> = g
-        .rows
-        .iter()
-        .map(|r| format!("{} {} · {}", r.name, r.look.word, r.because))
-        .collect();
-    assert_eq!(
-        rows,
-        [
-            "postgres:18 restarting · market, shop",
-            "valkey:9 restarting · market, shop"
-        ]
-    );
+    let rows = listed(&w, (None, Sort::default())).unwrap();
+    assert_eq!(rows.len(), 4, "nobody asks for the one no stack uses: {rows:?}");
+    assert!(rows[0].contains("analytics | postgres:18 | restarting · shop"));
+    assert!(rows[1].contains("postgres-18 | postgres:18 | restarting · market, shop"));
     let p = page(&w.postgres(), now(), None);
     assert!(
         p.verbs.is_empty() && p.menu.is_empty(),
@@ -207,31 +146,21 @@ fn while_dozes_own_daemon_is_away_each_reads_restarting_and_its_users_are_known(
 fn the_page_says_who_uses_it_why_it_is_awake_and_how_to_connect() {
     let w = World::new();
     let p = page(&w.postgres(), now(), None);
+    assert_eq!((p.name.as_str(), p.image.as_str()), ("postgres-18", "postgres:18"));
     assert_eq!(p.lead, "shared · awake for 3m · 2 stacks use it");
     assert_eq!(p.verbs, [SharedAct::Restart, SharedAct::Sleep]);
     assert_eq!(p.menu, [SharedAct::Off, SharedAct::Reset]);
-    assert_eq!(
-        p.used_sub,
-        "each stack has a database, a user and a password of its own here"
-    );
-    let used: Vec<String> = p
+    assert_eq!(p.used_sub, "stacks here can read and change each other’s data");
+    let used: Vec<_> = p
         .used
         .iter()
-        .map(|u| {
-            let act = match &u.act {
-                Some(Act::Open(_)) => "open",
-                Some(Act::Delete { .. }) => "delete",
-                None => "",
-            };
-            format!("{} {} {} [{}] {act}", u.stack, u.folder, u.said, u.running)
-        })
+        .map(|u| (&*u.stack, &*u.folder, u.running, u.open.is_some()))
         .collect();
     assert_eq!(
         used,
         [
-            "market ~/Code/market ready [true] open",
-            "shop ~/Code/shop ready [true] open",
-            "blog ~/Code/blog folder is gone, data kept [false] delete",
+            ("market", "~/Code/market", true, true),
+            ("shop", "~/Code/shop", true, true),
         ]
     );
     assert_eq!(p.why.title, "Why it’s awake");
@@ -242,15 +171,6 @@ fn the_page_says_who_uses_it_why_it_is_awake_and_how_to_connect() {
         "When the last one closes it sleeps after 2m. The next connection wakes it."
     );
     assert_eq!(p.connect.address, "postgres-18.shared.doze:5432");
-    // Nobody signs in as the server's owner: each stack's own URL is the way in, and this is the way to it.
-    assert_eq!(p.connect.url, "each stack’s own, on its page");
-    let ways: Vec<_> = p
-        .connect
-        .ways
-        .iter()
-        .map(|w| (&*w.stack, &*w.name))
-        .collect();
-    assert_eq!(ways, [("market", "postgres"), ("shop", "db")]);
     assert_eq!(
         (p.memory.0.as_str(), p.memory.1),
         ("64 MB", "for all stacks")
@@ -261,71 +181,70 @@ fn the_page_says_who_uses_it_why_it_is_awake_and_how_to_connect() {
     );
 }
 
+/// A stack whose folder is gone uses nothing. What nobody uses stays until a person deletes it, and only that can be.
 #[test]
-fn a_part_says_how_far_it_is() {
+fn one_that_no_stack_uses_can_be_deleted() {
+    let w = World::new();
+    let all = w.all();
+    let mysql = find(&all, "mysql-8").unwrap();
+    let p = page(mysql, now(), None);
+    assert_eq!(p.lead, "shared · asleep · no stack uses it");
+    assert!(p.used.is_empty() && p.used_sub.is_empty());
+    assert_eq!(p.menu, [SharedAct::Off, SharedAct::Reset, SharedAct::Delete]);
+    let d = delete_dialog(mysql);
+    assert!(d.needed && d.danger && d.default == 1);
+    assert_eq!(
+        read(&d),
+        [
+            "delete mysql-8 · no stack uses it",
+            "deletes: the container and everything in it",
+            "then: a stack that asks for mysql-8 again gets a new, empty one",
+            "way back: *none.* There is no snapshot.",
+            "type mysql-8",
+            "From a script: doze containers rm mysql-8 --yes",
+            "Delete mysql-8 | Cancel",
+        ]
+    );
+    assert!(!delete_dialog(&w.postgres()).needed, "not from under a stack");
+}
+
+#[test]
+fn one_with_new_data_says_whom_it_waits_for() {
     let w = World {
         owner: Some(stack("shared-states")),
         stacks: vec![stack("shop-states")],
     };
-    let says = |image: &str| {
-        let all = w.all();
-        let p = page(find(&all, image).unwrap(), now(), None);
-        let mine = p.used.into_iter().find(|u| u.stack == "shop").unwrap();
-        format!("{} ({})", mine.said, mine.tone)
-    };
-    assert_eq!(says("postgres:18"), "ready (good)");
-    assert_eq!(says("postgres:14"), "not made yet (dim)");
-    assert_eq!(says("postgres:12"), "being reset (cool)");
-    assert!(
-        says("postgres:13").starts_with("the shared postgres-13 could not be made ready for shop")
+    let rows = listed(&w, (None, Sort::default())).unwrap();
+    let want = "postgres-12 | postgres:12 | waiting · for market to stop its apps";
+    assert!(rows.iter().any(|r| r.starts_with(want)), "{rows:?}");
+    let all = w.all();
+    let p = page(find(&all, "postgres-12").unwrap(), now(), None);
+    assert_eq!(p.lead, "shared · waiting · 2 stacks use it");
+    assert_eq!(
+        p.why.then,
+        "Its data is new. It waits for market to stop its apps; then each starts again on the new data, and connections go through."
     );
-    // Its own state is not one stack's: a stack's setup that failed does not make the container fail.
-    let one = find(&w.all(), "postgres:13").unwrap().words();
-    assert_eq!(words::look(&one).word(), "asleep");
 }
 
 #[test]
-fn a_stacks_reset_deletes_its_own_part_alone() {
+fn a_reset_deletes_everything_in_it_for_every_stack() {
     let w = World::new();
-    let pg = w.postgres();
-    let d = reset_part_dialog(&w.stacks[0], "postgres", Some(&pg));
+    let d = reset_dialog(&w.postgres());
     assert_eq!(
         read(&d),
         [
-            "reset postgres · this deletes market’s data",
-            "deletes: *market*’s database in the shared postgres",
-            "keeps: *shop*’s and *blog*’s data, and market’s password",
-            "stops: identity, catalog, orders, payments, recommendations",
-            "then: they start again on an empty database, and their migrations run",
+            "reset postgres-18 · this deletes the data of 2 stacks",
+            "deletes: everything in it: the data of *market* and *shop*",
+            "keeps: its name, its address and its settings",
+            "stops: postgres-18, for every stack connected to it",
+            "then: it starts empty, and the tasks of market and shop that need it run again",
             "way back: *none.* There is no snapshot.",
-            "type postgres",
-            "From a script: doze reset postgres --yes",
-            "Reset postgres | Cancel",
+            "type postgres-18",
+            "From a script: doze containers reset postgres-18 --yes",
+            "Reset postgres-18 | Cancel",
         ]
     );
     assert!(d.danger && d.default == 1, "Cancel is the default");
-    // Its own daemon does it: the verb is the stack's, on its own name for it.
-    assert_eq!(d.buttons[0].verb, "reset");
-    assert_eq!(d.buttons[0].targets, ["postgres"]);
-}
-
-#[test]
-fn a_whole_reset_deletes_everybodys() {
-    let w = World::new();
-    assert_eq!(
-        read(&reset_all_dialog(&w.postgres())),
-        [
-            "reset postgres:18 · this deletes the data of 3 stacks",
-            "deletes: the data of *market*, *shop* and *blog* (its folder is gone)",
-            "keeps: nothing; each stack’s part is made again, empty",
-            "stops: postgres, for every stack connected to it",
-            "then: what runs in market and shop fails until you restart it",
-            "way back: *none.* There is no snapshot.",
-            "type postgres:18",
-            "From a script: doze containers reset postgres:18 --yes",
-            "Reset postgres:18 | Cancel",
-        ]
-    );
 }
 
 #[test]
@@ -336,7 +255,7 @@ fn a_sleep_asks_only_while_it_is_in_use() {
     assert_eq!(
         read(&d),
         [
-            "sleep postgres:18 · it is in use",
+            "sleep postgres-18 · it is in use",
             "closes: 12 open connections",
             "used by: *market* and *shop*, both running",
             "then: it wakes again when one of them connects",
@@ -345,7 +264,7 @@ fn a_sleep_asks_only_while_it_is_in_use() {
         ]
     );
     let all = w.all();
-    let valkey = find(&all, "valkey/valkey:9").unwrap();
+    let valkey = find(&all, "valkey-9").unwrap();
     assert!(
         !sleep_dialog(valkey, SharedAct::Sleep).needed,
         "nobody is connected"
@@ -353,60 +272,128 @@ fn a_sleep_asks_only_while_it_is_in_use() {
 }
 
 #[test]
-fn turning_shared_on_or_off_starts_empty_and_says_so() {
+fn turning_shared_on_or_off_moves_no_data_and_says_so() {
     let w = World::new();
     let shop = &w.stacks[1];
     let t = |shared| Turned {
         name: "db".into(),
-        image: "postgres:18".into(),
+        what: if shared { "postgres-18" } else { "postgres:18" }.into(),
         shared,
     };
-    // The fixture's shop has no task: its migrations are said only when it has one.
+    // The fixture's shop has no task: they are said only when it has one.
     assert_eq!(
         read(&turned_dialog(shop, &[t(true)])),
         [
-            "db is now shared · it starts empty",
-            "starts with: an empty database in the shared postgres:18",
+            "db is now shared · its data does not move",
+            "starts with: what the shared postgres-18 holds, for every stack that uses it",
             "keeps: shop’s old data, listed in Containers",
-            "Start empty | Cancel",
+            "Restart the stack | Cancel",
+        ]
+    );
+    assert_eq!(
+        read(&turned_dialog(shop, &[t(false)])),
+        [
+            "db is now its own container · its data does not move",
+            "starts with: an empty postgres:18 of shop’s own",
+            "keeps: the shared one and everything in it",
+            "Restart the stack | Cancel",
         ]
     );
     let mut with = shop.clone();
     let mut migrate = with.instances[0].clone();
     (migrate.name, migrate.kind) = ("migrate".into(), "task".into());
     migrate.needs = vec!["db".into()];
-    std::sync::Arc::make_mut(&mut with.instances).push(migrate);
+    Arc::make_mut(&mut with.instances).push(migrate);
     assert!(
         read(&turned_dialog(&with, &[t(true)]))
-            .contains(&"then: shop’s migrations run on the new one".to_owned())
+            .contains(&"then: shop’s tasks that need it run".to_owned())
     );
-    let own = turned_dialog(shop, &[t(false)]);
-    assert_eq!(own.title, "db is now its own container · it starts empty");
     assert!(!turned_dialog(shop, &[]).needed);
 }
 
+fn differs(name: &str, stacks: &[&str], settings: &[&str]) -> Differs {
+    Differs::from(DiffersView {
+        instance: "db".into(),
+        name: name.into(),
+        why: ShareDiffers {
+            projects: stacks
+                .iter()
+                .map(|s| ShareProject {
+                    name: (*s).into(),
+                    dir: format!("/code/{s}"),
+                })
+                .collect(),
+            settings: settings.iter().map(|s| (*s).into()).collect(),
+        },
+    })
+}
+
 #[test]
-fn a_folder_that_is_gone_can_be_let_go() {
+fn changing_one_that_others_use_asks_and_names_the_settings() {
     let w = World::new();
-    let pg = w.postgres();
-    let blog = pg.users.iter().find(|u| u.gone).unwrap();
-    let d = forget_dialog(&pg, blog);
-    assert_eq!(read(&d)[0], "delete blog’s data · its folder is gone");
-    assert_eq!(d.buttons[0].targets, ["~/Code/blog"]);
+    let shop = &w.stacks[1];
+    let one = differs("postgres-18", &["market"], &["POSTGRES_PASSWORD", "command"]);
+    let d = differs_dialog(shop, std::slice::from_ref(&one), &[], &StackAction::Restart);
+    assert!(d.needed && d.stack && d.default == 1);
+    assert_eq!(
+        read(&d),
+        [
+            "market uses postgres-18 too · change it for both?",
+            "differ: *POSTGRES_PASSWORD* and *command*",
+            "changes: postgres-18 is made again with shop’s settings; its volumes stay",
+            "then: *market* runs on; its next start is refused until its doze.hcl says the same",
+            "or: cancel, and write the settings as market has them, or give this one a name of its own, as in shared_name = \"analytics\"",
+            "From a script: doze up --change-shared",
+            "Change it for both | Cancel",
+        ]
+    );
+    let two = [one, differs("valkey-9", &["market", "blog"], &["command"])];
+    let up = StackAction::Up(vec!["api".into(), "web".into()]);
+    let d = differs_dialog(shop, &two, &[], &up);
+    assert_eq!(d.title, "market and blog use postgres-18 and valkey-9 too · change them for all 3?");
+    // Its yes is the same start, with the change allowed.
+    let b = &d.buttons[0];
+    let yes = StackAction::parse(&b.verb, &b.targets).unwrap();
+    assert_eq!(yes, StackAction::ChangeShared(Box::new(up)));
+    assert_eq!(yes.runs(), [["--json", "-y", "up", "api", "web", "--change-shared"]]);
+}
+
+/// Both at once are one question: nothing is found out only after the yes.
+#[test]
+fn a_change_that_also_leaves_data_behind_says_both() {
+    let w = World::new();
+    let one = differs("postgres-18", &["market"], &["command"]);
+    let turned = Turned {
+        name: "db".into(),
+        what: "postgres-18".into(),
+        shared: true,
+    };
+    let said = read(&differs_dialog(&w.stacks[1], &[one], &[turned], &StackAction::Restart));
+    assert!(said.contains(&"differs: *command*".to_owned()), "{said:?}");
+    assert!(said.contains(&"keeps: shop’s old data, listed in Containers".to_owned()), "{said:?}");
+}
+
+/// The refusal, as the stack's page keeps it; and no value, even from a daemon that sent one.
+#[test]
+fn a_refusal_gives_both_ways_out_and_no_value() {
+    let d = differs("postgres-18", &["market"], &["POSTGRES_PASSWORD=hunter2"]);
+    assert_eq!(
+        format!("{} · {}", d.refusal(), d.ways_out()),
+        "market uses the shared container \"postgres-18\" with other settings: POSTGRES_PASSWORD differs · write the settings as market has them, or give this one a name of its own, as in shared_name = \"analytics\""
+    );
 }
 
 #[test]
 fn a_stack_leaves_what_is_shared_alone_and_says_so() {
-    let w = World::new();
     use doze_control::Verb;
+    let w = World::new();
     assert_eq!(
-        refused("postgres", Verb::Sleep).unwrap(),
+        refused("postgres", Verb::Sleep),
         "postgres is shared with other stacks: sleep it in Containers"
     );
     assert_eq!(
         refused("postgres", Verb::Reset),
-        None,
-        "its own part may be reset"
+        "postgres is shared with other stacks: reset it in Containers"
     );
     // The unfolded view knows no state, so nothing of it is said to be awake.
     assert_eq!(left_alone(&w.stacks[0]), None);

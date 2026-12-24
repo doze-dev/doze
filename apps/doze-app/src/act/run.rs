@@ -33,8 +33,8 @@ impl Acts {
             );
             return;
         }
-        if self.hub.shared_image(key, name).is_some() {
-            self.shared_verb(key, &st, name, verb, cx);
+        if self.hub.shared_key(key, name).is_some() {
+            self.shared_verb(name, verb, cx);
             return;
         }
         if name.is_empty() {
@@ -136,10 +136,7 @@ impl Acts {
             return;
         }
         self.busy.insert(key.clone(), action.busy());
-        let named = match &action {
-            StackAction::Up(names) => names.clone(),
-            _ => Vec::new(),
-        };
+        let named = action.chosen();
         self.begun
             .insert(key.clone(), (std::time::Instant::now(), named));
         // The daemon starts or exits under this action: its connection dropping is the action's own doing.
@@ -179,7 +176,8 @@ impl Acts {
                         // The page's banner keeps it and Needs you alerts it, from anywhere (as Go); the line is kept
                         // for Recent, with no third toast.
                         a.notices.remember(f.said(), std::time::SystemTime::now());
-                        a.failed.insert(k, f);
+                        a.failed.insert(k.clone(), f.clone());
+                        a.ask_change(&k, &f, cx);
                         cx.notify();
                     }
                 }
@@ -264,7 +262,7 @@ impl Acts {
         }
         let Some(key) = &ask.key else { return };
         if d.stack {
-            if let Some(a) = StackAction::parse(&b.verb, &[]) {
+            if let Some(a) = StackAction::parse(&b.verb, &b.targets) {
                 self.run_stack(key, a, cx);
             }
         } else if d.action {

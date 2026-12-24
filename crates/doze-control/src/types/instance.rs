@@ -170,9 +170,14 @@ pub struct InstanceView {
     /// number: those are told to the stack itself (`Response::share`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub used_by: Vec<super::share::UsedBy>,
-    /// Rust daemon, additive: for a container a block shares with other stacks (`shared = true`), its image: which
-    /// shared container it is. Its state is that container's, which this daemon does not know and does not say: `state`
-    /// is the word `shared` until [`crate::shared::said`] folds the owner's view in.
+    /// Rust daemon, additive: for a shared container whose data is new, the connected projects that did not yet say
+    /// that their apps are stopped (`share.quiet`). While there are any, no connection goes through to it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub waits_for: Vec<super::share::ShareProject>,
+    /// Rust daemon, additive: for a container a block shares with other stacks (`shared = true`), the shared
+    /// container's name (`shared_name`, or the one made from the image): which one it is. Its state is that
+    /// container's, which this daemon does not know and does not say: `state` is the word `shared` until
+    /// [`crate::shared::said`] folds the owner's view in.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub shared: String,
     /// Rust daemon, additive: who holds the port its last start could not listen on, as the daemon that saw the

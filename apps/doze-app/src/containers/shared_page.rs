@@ -6,7 +6,7 @@ use doze_desk::containers::ListGroup;
 use doze_desk::overview::Row;
 use doze_desk::page::parts::Kv;
 use doze_desk::pulse::Recent;
-use doze_desk::shared::{Act, Connect, SharedAct, SharedPage, UserRow, Why};
+use doze_desk::shared::{Connect, SharedAct, SharedPage, UserRow, Why};
 use gpui::{AnyElement, Context, IntoElement, SharedString, div, prelude::*, px};
 
 use super::row_menu::Pop;
@@ -51,7 +51,7 @@ pub(super) fn side(
     let groups: Vec<AnyElement> = x
         .side
         .iter()
-        .map(|g| side_group(t, g, &x.page.image, cx))
+        .map(|g| side_group(t, g, &x.page.key, cx))
         .collect();
     div()
         .w(px(crate::widgets::SIDE_W))
@@ -152,7 +152,7 @@ fn key_of(a: SharedAct) -> String {
     }
 }
 
-fn verb(t: &Tokens, image: &str, act: SharedAct, cx: &mut Context<ContainersView>) -> AnyElement {
+fn verb(t: &Tokens, key: &str, act: SharedAct, cx: &mut Context<ContainersView>) -> AnyElement {
     let id: &'static str = match act {
         SharedAct::Sleep => "ct-shared-sleep",
         SharedAct::Wake => "ct-shared-wake",
@@ -160,6 +160,7 @@ fn verb(t: &Tokens, image: &str, act: SharedAct, cx: &mut Context<ContainersView
         SharedAct::Off => "ct-shared-off",
         SharedAct::On => "ct-shared-on",
         SharedAct::Reset => "ct-shared-reset",
+        SharedAct::Delete => "ct-shared-delete",
     };
     let lead = (act == SharedAct::Sleep)
         .then(|| crate::widgets::icon("icons/moon.svg", 13., t.dim).into_any_element());
@@ -168,10 +169,10 @@ fn verb(t: &Tokens, image: &str, act: SharedAct, cx: &mut Context<ContainersView
     } else {
         Btn::Plain
     };
-    let image = image.to_owned();
+    let key = key.to_owned();
     btn_led(t, id, (lead, act.label()), &key_of(act), kind, None)
         .debug_selector(move || id.to_owned())
-        .on_click(cx.listener(move |v, _, _, cx| v.shared_press(&image, act, cx)))
+        .on_click(cx.listener(move |v, _, _, cx| v.shared_press(&key, act, cx)))
         .into_any_element()
 }
 
@@ -183,25 +184,26 @@ fn sub_of(a: SharedAct) -> &'static str {
         SharedAct::Restart => "back in a few seconds; its data stays",
         SharedAct::Off => "nothing wakes it until it is turned on",
         SharedAct::On => "a connection wakes it again",
-        SharedAct::Reset => "deletes every stack's data in it",
+        SharedAct::Reset => "deletes everything in it, for every stack",
+        SharedAct::Delete => "the container and everything in it",
     }
 }
 
-/// The entries of `acts` on `image`, from number `from`.
+/// The entries of `acts` on the shared container `key`.
 pub(super) fn entries(
     t: &Tokens,
-    image: &str,
+    key: &str,
     acts: &[SharedAct],
     cx: &mut Context<ContainersView>,
 ) -> Vec<AnyElement> {
     acts.iter()
         .enumerate()
         .map(|(i, act)| {
-            let (act, image, key) = (*act, image.to_owned(), key_of(*act));
+            let (act, on, chip) = (*act, key.to_owned(), key_of(*act));
             let e = Entry {
                 title: act.label(),
                 sub: sub_of(act),
-                key: &key,
+                key: &chip,
                 on: true,
                 mono: false,
             };
@@ -212,7 +214,7 @@ pub(super) fn entries(
                 cx,
                 move |v: &mut ContainersView, cx| {
                     v.menu = None;
-                    v.shared_press(&image, act, cx);
+                    v.shared_press(&on, act, cx);
                     cx.notify();
                 },
             )
@@ -230,7 +232,7 @@ fn dots(
     if p.menu.is_empty() {
         return None;
     }
-    let it = (format!("page:{}", p.image), Pop::Menu);
+    let it = (format!("page:{}", p.key), Pop::Menu);
     let open = v.menu.as_ref() == Some(&it);
     let button = more(
         t,
@@ -243,7 +245,7 @@ fn dots(
         cx,
     );
     let menu = open.then(|| {
-        let els = entries(t, &p.image, &p.menu, cx);
+        let els = entries(t, &p.key, &p.menu, cx);
         pop(
             t,
             ("ct-shared-pop", 300.),
@@ -308,7 +310,7 @@ fn head(
     let mark =
         crate::instance::ui::state_mark(t, doze_display::Look::of_word(p.look.word), false, 10.);
     let mut right: Vec<AnyElement> = Vec::new();
-    match v.shared_doing(&p.image) {
+    match v.shared_doing(&p.key) {
         Some(d) => {
             let spin = crate::widgets::spinner("ct-shared-spin", 12., t.cool);
             right.push(
@@ -325,7 +327,7 @@ fn head(
             );
         }
         None => {
-            right.extend(p.verbs.iter().map(|a| verb(t, &p.image, *a, cx)));
+            right.extend(p.verbs.iter().map(|a| verb(t, &p.key, *a, cx)));
             right.extend(dots(t, v, p, cx));
         }
     }
@@ -347,39 +349,32 @@ fn head(
                 .text_color(t.bright)
                 .child(s(&p.name)),
         )
+        .child(
+            div()
+                .flex_none()
+                .max_w(px(220.))
+                .whitespace_nowrap()
+                .overflow_hidden()
+                .text_ellipsis()
+                .child(mono(s(&p.image), ty::SM, t.dim)),
+        )
         .child(lead(t, p))
         .children(right)
 }
 
-/// One stack that uses it: its dot, name, folder, how its part stands, and what can be done.
+/// One stack that uses it: its dot, name, folder, and the way to it.
 fn user(
     t: &Tokens,
-    image: &str,
     (i, u): (usize, &UserRow),
     cx: &mut Context<ContainersView>,
 ) -> gpui::Div {
     let mark = dot(if u.running { t.good } else { t.dim });
-    let cell = |w: f32, least: f32, gives: f32| {
-        div()
-            .w(px(w))
-            .min_w(px(least))
-            .flex_shrink(gives)
-            .whitespace_nowrap()
-            .overflow_hidden()
-            .text_ellipsis()
-    };
-    let act = u.act.clone().map(|a| match a {
-        Act::Open(key) => copy_link(t, ("ct-user-open", i), "Open stack").on_click(cx.listener(
+    let open = u.open.clone().map(|key| {
+        copy_link(t, ("ct-user-open", i), "Open stack").on_click(cx.listener(
             move |_, _, _, cx| {
                 cx.emit(ContainersEvent::Stack(key.clone()));
             },
-        )),
-        Act::Delete { dir, .. } => {
-            let image = image.to_owned();
-            copy_link(t, ("ct-user-delete", i), "Delete data…")
-                .text_color(t.bad)
-                .on_click(cx.listener(move |v, _, _, cx| v.shared_delete(&image, &dir, cx)))
-        }
+        ))
     });
     div()
         .flex()
@@ -390,22 +385,24 @@ fn user(
         .border_color(t.line)
         .child(mark)
         .child(
-            cell(110., 70., 1.)
+            div()
+                .w(px(110.))
+                .flex_none()
+                .whitespace_nowrap()
+                .overflow_hidden()
+                .text_ellipsis()
                 .font_weight(ty::SEMIBOLD)
                 .text_color(t.bright)
                 .child(s(&u.stack)),
         )
-        // The folder gives way first: what its part is matters more.
-        .child(cell(220., 60., 4.).child(mono(s(&u.folder), ty::SM, t.dim)))
         .child(
             div()
                 .flex_1()
-                .min_w(px(165.))
+                .min_w_0()
+                .whitespace_nowrap()
                 .overflow_hidden()
                 .text_ellipsis()
-                .whitespace_nowrap()
-                .text_color(tone(t, u.tone))
-                .child(s(&u.said)),
+                .child(mono(s(&u.folder), ty::SM, t.dim)),
         )
         // As wide in every row, whatever it says, so the columns stay in line.
         .child(
@@ -414,19 +411,31 @@ fn user(
                 .flex_none()
                 .flex()
                 .justify_end()
-                .children(act.map(|a| a.flex_none())),
+                .children(open.map(|a| a.flex_none())),
         )
 }
 
 fn used_by(t: &Tokens, p: &SharedPage, cx: &mut Context<ContainersView>) -> gpui::Div {
-    let mut c = card(t).child(heading(t, "Used by", Some(p.used_sub)));
     if p.used.is_empty() {
-        return c.child(div().text_color(t.dim).child(
-            "No stack uses it now. One that asks for this image, with shared = true, is listed here.",
-        ));
+        let mut c = card(t).child(heading(t, "Used by", None)).child(
+            div()
+                .text_color(t.dim)
+                .child("No stack uses it. It stays, with its data, until you delete it."),
+        );
+        if p.menu.contains(&SharedAct::Delete) {
+            let key = p.key.clone();
+            let delete = copy_link(t, "ct-unused-delete", SharedAct::Delete.label())
+                .text_color(t.bad)
+                .on_click(cx.listener(move |v, _, _, cx| {
+                    v.shared_press(&key, SharedAct::Delete, cx);
+                }));
+            c = c.child(div().flex().child(delete));
+        }
+        return c;
     }
+    let mut c = card(t).child(heading(t, "Used by", Some(p.used_sub)));
     for u in p.used.iter().enumerate() {
-        c = c.child(user(t, &p.image, u, cx));
+        c = c.child(user(t, u, cx));
     }
     c
 }
@@ -447,40 +456,6 @@ fn why(t: &Tokens, w: &Why, look: gpui::Hsla) -> gpui::Div {
     c.child(div().text_color(t.dim).child(s(&w.then)))
 }
 
-/// Where the URL to sign in with is: each stack's own page, a press away.
-fn ways(t: &Tokens, c: &Connect, cx: &mut Context<ContainersView>) -> gpui::Div {
-    let links = c.ways.iter().enumerate().map(|(i, w)| {
-        let (key, name) = (w.key.clone(), w.name.clone());
-        copy_link(t, ("ct-url", i), &format!("Show in {}", w.stack)).on_click(cx.listener(
-            move |_, _, _, cx| {
-                cx.emit(ContainersEvent::InStack(key.clone(), name.clone()));
-            },
-        ))
-    });
-    div()
-        .flex()
-        .items_center()
-        .gap(px(12.))
-        .min_h(px(26.))
-        .child(
-            div()
-                .w(px(crate::instance::ui::KEY_W))
-                .flex_none()
-                .text_color(t.dim)
-                .child("URL"),
-        )
-        .child(div().flex_1().min_w_0().text_color(t.bright).child(c.url))
-        .child(
-            div()
-                .flex()
-                .flex_wrap()
-                .justify_end()
-                .gap_x(px(12.))
-                .max_w(gpui::relative(0.5))
-                .children(links),
-        )
-}
-
 fn connect(t: &Tokens, c: &Connect, cx: &mut Context<ContainersView>) -> gpui::Div {
     let row = |k: &str, v: &str, copy: bool| Kv {
         k: k.to_owned(),
@@ -494,7 +469,7 @@ fn connect(t: &Tokens, c: &Connect, cx: &mut Context<ContainersView>) -> gpui::D
         rows.push(row("Address", &c.address, true));
     }
     rows.push(row("Data", c.data, false));
-    parts::facts(t, "Connect", &rows, cx).child(ways(t, c, cx))
+    parts::facts(t, "Connect", &rows, cx)
 }
 
 /// A figure and what it is of.
@@ -563,7 +538,7 @@ fn activity(t: &Tokens, rows: &[Recent]) -> gpui::Div {
     let mut c = card(t).child(heading(
         t,
         "Activity",
-        Some("its wakes, sleeps and the parts made in it, for every stack"),
+        Some("its wakes and sleeps, for every stack"),
     ));
     if rows.is_empty() {
         return c.child(div().text_color(t.dim).child("Nothing yet."));
@@ -583,7 +558,7 @@ pub(super) fn page(
     cx: &mut Context<ContainersView>,
 ) -> gpui::Div {
     let body = match v.tab {
-        PageTab::Logs => super::logs::tab(t, v, &x.page.image, cx),
+        PageTab::Logs => super::logs::tab(t, v, &x.page.key, cx),
         PageTab::Activity => activity(t, &x.activity),
         _ => overview(t, &x.page, width >= BESIDE, cx),
     };

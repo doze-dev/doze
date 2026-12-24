@@ -333,6 +333,10 @@ sleep 2
 case "$*" in
   *down*) echo '{"schema":"doze/v1","command":"doze down","ok":true}'; exit 0;;
 esac
+case "$name $*" in
+  *--change-shared*) echo '{"schema":"doze/v1","command":"doze up","ok":true}'; exit 0;;
+  blog*) printf '%s\n' '{"schema":"doze/v1","command":"doze up","ok":false,"error":{"code":"differs","message":"shop uses the shared container \"analytics\" with other settings: POSTGRES_PASSWORD and command differ","exit":1,"differs":[{"instance":"db","name":"analytics","projects":[{"name":"shop","dir":"/code/shop"}],"settings":["POSTGRES_PASSWORD","command"]}]}}'; exit 1;;
+esac
 if [ "$DOZE_FIXTURE_UP" = ok ]; then echo '{"schema":"doze/v1","command":"doze up","ok":true}'; exit 0; fi
 echo "loading doze.hcl" >&2
 echo "starting ${name}…" >&2

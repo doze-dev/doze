@@ -1,7 +1,7 @@
-//! The fixture homes with containers two stacks share: `shared` (market, shop, and doze's own daemon for the shared
-//! ones, as DESIGN-2's pictures draw them) and `shared-states` (a shop whose shared containers stand in every state
-//! there is). Each stack has its own daemon and its own folder under `work`; blog, which also had a part, has no
-//! folder any more.
+//! The fixture homes with containers several stacks share: `shared` (market, shop, and doze's own daemon for the shared
+//! ones, two of them of one image) and `shared-states` (a shop whose shared containers stand in every state there is).
+//! Each stack has its own daemon and its own folder under `work`. blog, which uses two of them, is stopped, and asks for
+//! `analytics` with other settings than it runs with; wiki, which used one, has no folder any more.
 
 use std::path::Path;
 
@@ -49,12 +49,12 @@ pub(super) fn script(file: &str, work: &Path) -> anyhow::Result<Script> {
         u.dir = here(&u.dir);
     }
     if file == "shop" {
-        // `shared` was turned on for `db` since it started: a restart starts it empty, and asks.
+        // `shared` was turned on for `db` since it started: its data does not come along, and a restart asks.
         s.plan = vec![doze_control::ChangeView {
             instance: "db".to_owned(),
             change: "share".to_owned(),
             kind: "container".to_owned(),
-            name: "postgres:18".to_owned(),
+            name: "postgres-18".to_owned(),
         }];
     }
     s.build = Some(doze_cli::ctx::build());
@@ -69,6 +69,7 @@ pub(super) fn start(
     let Some((shop, owner)) = beside(name) else {
         return Ok(Vec::new());
     };
+    seed_blog(home, work)?;
     let dir = work.join("shop");
     std::fs::create_dir_all(&dir).context("shop's folder")?;
     std::fs::write(dir.join("doze.hcl"), SHOP).context("shop's doze.hcl")?;
@@ -97,6 +98,55 @@ pub(super) fn start(
     .collect()
 }
 
+/// blog: stopped, up yesterday.
+fn seed_blog(home: &Path, work: &Path) -> anyhow::Result<()> {
+    let dir = work.join("blog");
+    std::fs::create_dir_all(&dir).context("blog's folder")?;
+    std::fs::write(dir.join("doze.hcl"), BLOG).context("blog's doze.hcl")?;
+    std::fs::write(dir.join("status.json"), BLOG_STATUS).context("blog's status")?;
+    let at = |hours: u64| {
+        let t = super::epoch() - std::time::Duration::from_secs(hours * 3600);
+        doze_control::Timestamp::from_system_time(t)
+            .as_str()
+            .to_owned()
+    };
+    let record = serde_json::json!({
+        "schema": 1, "config": dir.join("doze.hcl"), "name": "blog",
+        "last_up": at(30), "last_down": at(24), "last_set": ["web", "db", "jobs"],
+    });
+    let projects = home.join("projects").join("blog");
+    std::fs::create_dir_all(&projects).context("blog's record")?;
+    std::fs::write(projects.join("project.json"), record.to_string()).context("blog's record")
+}
+
+const BLOG: &str = r#"stack = "blog"
+
+app "web" {
+  run  = "bun run dev"
+  port = 4321
+  env  = { DATABASE_HOST = container.db.address }
+}
+
+container "db" {
+  image       = "postgres:18"
+  shared      = true
+  shared_name = "analytics"
+  command     = ["postgres", "-c", "wal_level=logical"]
+  env         = { POSTGRES_PASSWORD = env("BLOG_DB_PASSWORD") }
+}
+
+container "jobs" {
+  image  = "rabbitmq:4"
+  shared = true
+}
+"#;
+
+const BLOG_STATUS: &str = r#"{"schema":"doze/v1","command":"doze status","ok":true,"data":{"daemon":{"running":false},"services":[
+{"name":"web","engine":"process","group":"app","state":"asleep","enabled":true,"address":"web.blog.doze:4321","run":"bun run dev","port":4321,"needs":["db"],"dependsOn":["db"]},
+{"name":"db","engine":"docker","group":"container","state":"asleep","enabled":true,"address":"analytics.shared.doze:5433"},
+{"name":"jobs","engine":"docker","group":"container","state":"asleep","enabled":true,"address":"rabbitmq-4.shared.doze:5672"}
+]}}"#;
+
 const SHOP: &str = r#"stack = "shop"
 
 container "db" {
@@ -104,8 +154,19 @@ container "db" {
   shared = true
 }
 
+container "reports-db" {
+  image       = "postgres:18"
+  shared      = true
+  shared_name = "analytics"
+}
+
 container "cache" {
   image  = "valkey/valkey:9"
+  shared = true
+}
+
+container "queue" {
+  image  = "rabbitmq:4"
   shared = true
 }
 

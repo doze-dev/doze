@@ -4,6 +4,14 @@
 use crate::json::is_false;
 use serde::{Deserialize, Serialize};
 
+/// A project: its name, and the folder its doze.hcl is in, which is what tells two of one name apart.
+#[derive(Debug, Clone, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ShareProject {
+    pub name: String,
+    pub dir: String,
+}
+
 /// Who asks, and for what: `Request::share` of `share.join`, `share.ready` and `share.reset`.
 ///
 /// The daemon takes the asker's word for its name and folder: the socket is open to this user's programs alone, and any
@@ -39,6 +47,16 @@ pub struct ShareView {
     pub made: String,
 }
 
+/// Why a shared container is not given: other projects use it, with other settings. Nothing was changed or stopped.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ShareDiffers {
+    /// The other projects that use it.
+    pub projects: Vec<ShareProject>,
+    /// The settings that differ, by name, never with a value: `command`, `POSTGRES_PASSWORD`.
+    pub settings: Vec<String>,
+}
+
 /// Without the URL, which has a password in it.
 impl std::fmt::Debug for ShareView {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -53,6 +71,7 @@ impl std::fmt::Debug for ShareView {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct UsedBy {
+    #[serde(alias = "name")]
     pub stack: String,
     /// The folder of its project.
     pub dir: String,
@@ -61,7 +80,4 @@ pub struct UsedBy {
     /// Why the last command for it failed, if it did.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub why: String,
-    /// Its part is being deleted, to be made again: a `share.reset` that has not ended.
-    #[serde(skip_serializing_if = "is_false")]
-    pub resetting: bool,
 }

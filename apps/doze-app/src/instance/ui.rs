@@ -280,7 +280,7 @@ pub(crate) fn state_mark(t: &Tokens, look: Option<Look>, trouble: bool, size: f3
             .into_any_element()
     };
     match look {
-        Some(l @ (Look::Crashing | Look::Failed | Look::SetupFailed | Look::Tainted)) => glyph(l),
+        Some(l @ (Look::Crashing | Look::Failed | Look::Tainted)) => glyph(l),
         _ if trouble => disc(t.bad).into_any_element(),
         Some(Look::Awake) => disc(t.good).into_any_element(),
         // Half filled: the left half of a ring, as the ◐ the words use.
@@ -288,7 +288,7 @@ pub(crate) fn state_mark(t: &Tokens, look: Option<Look>, trouble: bool, size: f3
             .overflow_hidden()
             .child(div().h_full().w(relative(0.5)).bg(t.warn))
             .into_any_element(),
-        Some(Look::Waking | Look::Running | Look::BeingReset | Look::Restarting) => {
+        Some(Look::Waking | Look::Running | Look::Waiting | Look::Restarting) => {
             ring(t.cool).into_any_element()
         }
         Some(Look::Off) => div()

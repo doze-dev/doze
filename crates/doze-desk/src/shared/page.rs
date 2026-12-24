@@ -4,7 +4,7 @@
 use std::time::{Duration, SystemTime};
 
 use doze_containers_view::format::bytes;
-use doze_display::{self as words, Look as Word, Part, plural};
+use doze_display::{self as words, Look as Word, plural};
 use doze_projects::StackKey;
 
 use super::{Shared, SharedAct, User, alone};
@@ -13,18 +13,18 @@ use crate::overview::Look;
 /// The page.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SharedPage {
-    /// What it is opened by.
-    pub image: String,
+    /// What it is opened by, and what every act on it is asked with.
+    pub key: String,
+    /// Its name, which is its block at doze's own daemon too: whose log and journal the page's tabs read.
     pub name: String,
-    /// Its block at doze's own daemon, whose log and journal the page's tabs read.
-    pub block: String,
+    pub image: String,
     pub look: Look,
     /// `shared · awake for 3m · 2 stacks use it`.
     pub lead: String,
     /// The head's buttons, then what its ⋯ holds.
     pub verbs: Vec<SharedAct>,
     pub menu: Vec<SharedAct>,
-    /// `each stack has a database, a user and a password of its own here`.
+    /// `stacks here can read and change each other’s data`.
     pub used_sub: &'static str,
     pub used: Vec<UserRow>,
     pub why: Why,
@@ -41,19 +41,8 @@ pub struct UserRow {
     pub folder: String,
     /// Its stack runs: the dot before its name.
     pub running: bool,
-    /// `ready`, `folder is gone, data kept`, and the tone it is drawn in.
-    pub said: String,
-    pub tone: &'static str,
-    pub act: Option<Act>,
-}
-
-/// What a row of "Used by" does.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Act {
-    /// Open its stack.
-    Open(StackKey),
-    /// Delete the data of the stack in this folder, for good.
-    Delete { stack: String, dir: String },
+    /// The stack to open, when the app knows it.
+    pub open: Option<StackKey>,
 }
 
 /// Why it stands as it does.
@@ -73,50 +62,14 @@ pub struct Why {
 pub struct Connect {
     pub address: String,
     pub data: &'static str,
-    /// What is said of the URL to sign in with, and the way to it: each stack the app knows that uses it, and what
-    /// that stack calls it. There is none for the server's owner: with it one stack could read another's data.
-    pub url: &'static str,
-    pub ways: Vec<Way>,
-}
-
-/// The way to one stack's own URL.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Way {
-    pub stack: String,
-    pub key: StackKey,
-    pub name: String,
-}
-
-fn way(u: &User) -> Option<Way> {
-    Some(Way {
-        stack: u.stack.clone(),
-        key: u.key.clone()?,
-        name: Some(u.calls_it.clone()).filter(|n| !n.is_empty())?,
-    })
 }
 
 fn user(u: &User, home: Option<&str>) -> UserRow {
-    let (said, tone): (String, _) = match u.part {
-        _ if u.gone => ("folder is gone, data kept".into(), "warn"),
-        Part::Made => ("ready".into(), "good"),
-        Part::Waiting => ("not made yet".into(), "dim"),
-        Part::Resetting => ("being reset".into(), "cool"),
-        Part::Failed => (words::first_line(&u.why).to_owned(), "bad"),
-    };
     UserRow {
         stack: u.stack.clone(),
         folder: words::tilde(&u.dir, home).into_owned(),
-        running: u.running && !u.gone,
-        said,
-        tone,
-        act: if u.gone {
-            Some(Act::Delete {
-                stack: u.stack.clone(),
-                dir: u.dir.clone(),
-            })
-        } else {
-            u.key.clone().map(Act::Open)
-        },
+        running: u.running,
+        open: u.key.clone(),
     }
 }
 
@@ -176,6 +129,13 @@ fn why(s: &Shared, look: Word, now: SystemTime) -> Why {
             "Why it’s waking",
             format!("Something connected: {}.", words::because(&v, &alone(&v), now)),
         ),
+        Word::Waiting => quiet(
+            "Why it’s waiting",
+            format!(
+                "Its data is new. It waits {}; then each starts again on the new data, and connections go through.",
+                words::because(&v, &alone(&v), now)
+            ),
+        ),
         Word::Off => quiet(
             "Why it’s off",
             "It was turned off here. Connections are refused until it is turned on.".to_owned(),
@@ -215,14 +175,14 @@ pub fn page(s: &Shared, now: SystemTime, home: Option<&str>) -> SharedPage {
             )
         })
         .unwrap_or_default();
-    let n = s.using().count();
+    let n = s.users.len();
     let used = match n {
         0 => "no stack uses it".to_owned(),
         1 => "1 stack uses it".to_owned(),
         n => format!("{n} stacks use it"),
     };
     let (verbs, menu) = match look {
-        Word::Awake | Word::Dozing | Word::Waking => (
+        Word::Awake | Word::Dozing | Word::Waking | Word::Waiting => (
             vec![SharedAct::Restart, SharedAct::Sleep],
             vec![SharedAct::Off, SharedAct::Reset],
         ),
@@ -234,28 +194,30 @@ pub fn page(s: &Shared, now: SystemTime, home: Option<&str>) -> SharedPage {
             vec![SharedAct::Off, SharedAct::Reset],
         ),
     };
+    let (verbs, mut menu) = (verbs, menu);
+    if n == 0 && look != Word::Restarting {
+        menu.push(SharedAct::Delete);
+    }
     let ram = u64::try_from(s.view.ram).unwrap_or(0);
     let conns = words::connections(&v);
     SharedPage {
-        image: s.image.clone(),
+        key: s.key(),
         name: s.name.clone(),
-        block: s.block.clone(),
+        image: s.image.clone(),
         look: Look::of(look),
         lead: format!("shared · {}{for_} · {used}", look.word()),
         verbs,
         menu,
-        used_sub: if s.signs_in {
-            "each stack has a database, a user and a password of its own here"
+        used_sub: if n == 0 {
+            ""
         } else {
-            "each stack has a part of its own here"
+            "stacks here can read and change each other’s data"
         },
         used: s.users.iter().map(|u| user(u, home)).collect(),
         why: why(s, look, now),
         connect: Connect {
             address: s.view.address.clone(),
             data: "kept when it sleeps, restarts or is updated",
-            url: "each stack’s own, on its page",
-            ways: s.using().filter_map(way).collect(),
         },
         memory: if awake && ram > 0 {
             (bytes(ram), "for all stacks")

@@ -53,7 +53,7 @@ fn states() -> StackView {
 fn looks() -> impl Iterator<Item = Look> {
     Look::ALL
         .into_iter()
-        .filter(|l| !matches!(l, Look::SetupFailed | Look::BeingReset | Look::Restarting))
+        .filter(|l| !matches!(l, Look::Restarting | Look::Waiting))
 }
 
 #[test]

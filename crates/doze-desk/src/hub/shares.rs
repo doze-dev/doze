@@ -7,7 +7,7 @@ use crate::changed::{Batch, Parts};
 use crate::stack::lock;
 use crate::view::StackView;
 use doze_control::GoDuration;
-use doze_control::shared::{Me, Owner, said};
+use doze_control::shared::{Owner, said};
 use doze_projects::StackKey;
 use std::sync::Arc;
 
@@ -34,11 +34,7 @@ pub(super) fn folded(mut view: StackView, owner: Option<&StackView>) -> StackVie
         instances: &o.instances,
         idle_timeout: GoDuration::from_std(o.idle_timeout),
     });
-    let me = Me {
-        stack: &view.name,
-        dir: &view.dir,
-    };
-    view.instances = Arc::new(view.instances.iter().map(|v| said(v, me, owner)).collect());
+    view.instances = Arc::new(view.instances.iter().map(|v| said(v, owner)).collect());
     view
 }
 

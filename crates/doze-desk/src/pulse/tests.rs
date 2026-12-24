@@ -581,20 +581,20 @@ fn a_shared_container_counts_once_whoever_uses_it() {
     let once = Once::of(crate::shared::Seen {
         owner: Some(&owner),
         stacks: &stacks,
-        folder: &|d| d != "~/Code/blog",
+        folder: &|d| d != "~/Code/wiki",
     });
-    assert_eq!(once.awake(), (1, 2));
+    assert_eq!(once.awake(), (3, 5));
 
     let e = EngineState::default();
     let mut a = tiles::asleep(&stacks, &e);
     let own: usize = a.count.parse().unwrap_or(0);
     once.count_asleep(&mut a, &stacks);
-    assert_eq!(a.count, (own + 1).to_string());
-    assert!(a.at.ends_with(" · shared valkey"), "{}", a.at);
+    assert_eq!(a.count, (own + 2).to_string());
+    assert!(a.at.ends_with(" · shared mysql-8 and valkey-9"), "{}", a.at);
 
     let mut c = tiles::containers(&e, None, 0);
     once.say_containers(&mut c);
-    assert_eq!(c.shared, "2 shared by market and shop");
+    assert_eq!(c.shared, "5 shared by 3 stacks");
 
     let own = Own {
         bytes: Some(200 << 20),
@@ -608,7 +608,7 @@ fn a_shared_container_counts_once_whoever_uses_it() {
 }
 
 #[test]
-fn recent_says_a_shared_containers_wakes_sleeps_and_parts() {
+fn recent_says_a_shared_containers_wakes_and_sleeps() {
     let owner = sharing("shared");
     let stacks = [sharing("market"), sharing("shop")];
     let once = Once::new(Some(&owner), &stacks);
@@ -620,10 +620,9 @@ fn recent_says_a_shared_containers_wakes_sleeps_and_parts() {
     assert_eq!(
         said,
         [
-            "market’s database made | in the shared postgres",
-            "shop’s database made | in the shared postgres",
-            "postgres slept | shared · nobody was connected",
-            "postgres woke | shared · in 250 ms · for shop",
+            "postgres-18 slept | shared · nobody was connected",
+            "analytics woke | shared · in 230 ms · a connection",
+            "postgres-18 woke | shared · in 250 ms · for shop",
         ]
     );
 }

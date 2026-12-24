@@ -4,7 +4,7 @@
 use super::connection::Connection;
 use super::stream::Stream;
 use crate::{
-    ActionView, ChangeView, Error, InstanceView, LogFrame, LogQuery, Op, Request, ResourceView,
+    ActionView, ChangeView, DiffersView, Error, InstanceView, LogFrame, LogQuery, Op, Request, ResourceView,
     Response, ShareAsk, ShareView, Snapshot, Verb,
 };
 
@@ -60,9 +60,11 @@ impl Connection {
         self.call(Request::remove(name, wipe)).map(drop)
     }
 
-    /// What applying the doze.hcl on disk would change, changing nothing (`plan`); an empty target is the whole stack.
-    pub fn plan(&self, target: &str) -> Result<Vec<ChangeView>, Error> {
-        self.call(Request::on(Op::Plan, target)).map(|r| r.changes)
+    /// What applying the doze.hcl on disk would change, changing nothing (`plan`), and the shared containers it could
+    /// not have as it asks; an empty target is the whole stack.
+    pub fn plan(&self, target: &str) -> Result<(Vec<ChangeView>, Vec<DiffersView>), Error> {
+        self.call(Request::on(Op::Plan, target))
+            .map(|r| (r.changes, r.differs))
     }
 
     /// Asks the shared stack for a part of one of its containers: `share.join`, `share.ready` or `share.reset`. An

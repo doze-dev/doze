@@ -13,8 +13,7 @@ use gpui::{Entity, TestAppContext, VisualTestContext};
 
 use super::tests::{over, window_with};
 use super::{Root, Screen};
-use crate::containers::{ContainersEvent, PageTab, Shown};
-use crate::overview::View;
+use crate::containers::{PageTab, Shown};
 use crate::source::Source;
 
 fn until(
@@ -60,12 +59,13 @@ fn stack(src: &Source, name: &str) -> StackKey {
         .key
 }
 
-/// The page of the shared container `image`, at Overview.
-fn page(root: &Entity<Root>, vcx: &mut VisualTestContext, image: &str) {
+/// The page of the shared container `name`, at Overview.
+fn page(root: &Entity<Root>, vcx: &mut VisualTestContext, name: &str) {
     go(root, vcx, Screen::Containers);
+    let key = doze_desk::shared::key(name);
     vcx.update(|_, cx| {
         let c = root.read(cx).containers.clone();
-        c.update(cx, |c, cx| c.open(image, PageTab::Overview, cx));
+        c.update(cx, |c, cx| c.open(&key, PageTab::Overview, cx));
     });
     vcx.run_until_parked();
 }
@@ -108,7 +108,7 @@ fn dozes_own_daemon_is_no_stack_and_its_containers_count_once(cx: &mut TestAppCo
         );
         assert_eq!(
             l.pulse.tiles.containers.shared,
-            "2 shared by market and shop"
+            "5 shared by 3 stacks"
         );
     });
 }
@@ -130,48 +130,58 @@ fn opening_a_shared_one_from_its_stack_opens_it_in_containers(cx: &mut TestAppCo
         let used: Vec<&str> = x.page.used.iter().map(|u| u.stack.as_str()).collect();
         assert_eq!(
             (x.page.name.as_str(), used),
-            ("postgres:18", vec!["market", "shop", "blog"])
+            ("postgres-18", vec!["market", "shop"])
         );
-        assert_eq!(x.activity.len(), 4, "its wakes, sleeps and parts alone");
+        assert_eq!(x.activity.len(), 2, "its wakes and sleeps alone");
     });
     // Esc goes up to the list, on its row.
     vcx.simulate_keystrokes("escape");
     vcx.update(|_, cx| {
         let c = root.read(cx).containers.read(cx);
         assert!(matches!(&c.shown, Shown::List(p) if p.groups[0].title == "Shared"));
-        assert_eq!(c.selected.as_deref(), Some("postgres:18"));
+        assert_eq!(c.selected.as_deref(), Some("shared:postgres-18"));
     });
 }
 
+/// Two of one image have a page each; one that no stack uses says so, and is deleted there.
 #[gpui::test]
-fn its_page_shows_the_way_to_a_stacks_own_url_and_no_owners(cx: &mut TestAppContext) {
+fn each_has_its_own_page_and_an_unused_one_is_deleted_there(cx: &mut TestAppContext) {
     let (src, root, vcx) = opened(cx);
-    page(&root, vcx, "postgres:18");
-    let shop = stack(&src, "shop");
+    for (name, image, stacks) in [
+        ("postgres-18", "postgres:18", 2),
+        ("analytics", "postgres:18", 2),
+        ("mysql-8", "mysql:8", 0),
+    ] {
+        page(&root, vcx, name);
+        vcx.update(|_, cx| {
+            let Shown::Shared(x) = root.read(cx).containers.read(cx).shown.clone() else {
+                panic!("not its page");
+            };
+            let p = &x.page;
+            assert_eq!(
+                (p.name.as_str(), p.image.as_str(), p.used.len()),
+                (name, image, stacks)
+            );
+            assert_eq!(p.menu.contains(&SharedAct::Delete), stacks == 0, "{name}");
+        });
+    }
     vcx.update(|_, cx| {
         let c = root.read(cx).containers.clone();
-        let Shown::Shared(x) = c.read(cx).shown.clone() else {
-            panic!("not its page");
-        };
-        let way = x.page.connect.ways[1].clone();
-        assert_eq!((way.key.clone(), way.name.as_str()), (shop.clone(), "db"));
-        c.update(cx, |_, cx| {
-            cx.emit(ContainersEvent::InStack(way.key, way.name))
+        c.update(cx, |c, cx| {
+            c.shared_press("shared:mysql-8", SharedAct::Delete, cx);
         });
     });
     vcx.run_until_parked();
-    vcx.update(|_, cx| {
-        let r = root.read(cx);
-        assert_eq!(r.screen, Screen::Stack(shop.clone()));
-        let o = r.overview.read(cx);
-        assert_eq!(o.view, View::List);
-        let pane = o.pane.as_ref().unwrap();
-        assert_eq!(pane.name, "db");
-        assert!(
-            pane.connect.iter().any(|k| k.copy.contains("://shop:")),
-            "{:?}",
-            pane.connect
-        );
+    type_in(&root, vcx, "mysql-8");
+    vcx.simulate_keystrokes("enter");
+    until(vcx, "it was deleted", |_| {
+        src.asked_of_shared() == ["remove mysql-8"]
+    });
+    until(vcx, "the list, without it", |vcx| {
+        vcx.update(|_, cx| {
+            let c = root.read(cx).containers.read(cx);
+            matches!(&c.shown, Shown::List(p) if p.groups[0].rows.iter().all(|r| r.name != "mysql-8"))
+        })
     });
 }
 
@@ -180,7 +190,7 @@ fn no_stacks_page_sleeps_a_shared_one(cx: &mut TestAppContext) {
     let (src, root, vcx) = opened(cx);
     let market = stack(&src, "market");
     let acts = vcx.update(|_, cx| root.read(cx).acts.clone());
-    for verb in [Verb::Sleep, Verb::Wake, Verb::Restart, Verb::Off] {
+    for verb in [Verb::Sleep, Verb::Wake, Verb::Restart, Verb::Off, Verb::Reset] {
         vcx.update(|_, cx| acts.update(cx, |a, cx| a.verb(&market, "postgres", verb, cx)));
         vcx.run_until_parked();
         assert_eq!(over(&root, vcx), "", "{verb:?} asks nothing");
@@ -191,34 +201,12 @@ fn no_stacks_page_sleeps_a_shared_one(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_stacks_reset_asks_about_its_own_data_and_goes_to_its_own_daemon(cx: &mut TestAppContext) {
-    let (src, root, vcx) = opened(cx);
-    let market = stack(&src, "market");
-    let acts = vcx.update(|_, cx| root.read(cx).acts.clone());
-    vcx.update(|_, cx| acts.update(cx, |a, cx| a.verb(&market, "postgres", Verb::Reset, cx)));
-    vcx.run_until_parked();
-    assert_eq!(
-        title(&root, vcx),
-        "reset postgres · this deletes market’s data"
-    );
-    type_in(&root, vcx, "postgres");
-    vcx.simulate_keystrokes("enter");
-    until(vcx, "market reset its part", |_| {
-        src.verbs() == ["reset postgres"]
-    });
-    assert!(
-        src.asked_of_shared().is_empty(),
-        "nobody else's data is asked for"
-    );
-}
-
-#[gpui::test]
 fn sleep_from_its_page_asks_while_it_is_in_use_then_asks_its_daemon(cx: &mut TestAppContext) {
     let (src, root, vcx) = opened(cx);
-    page(&root, vcx, "postgres:18");
+    page(&root, vcx, "postgres-18");
     vcx.simulate_keystrokes("z");
     vcx.run_until_parked();
-    assert_eq!(title(&root, vcx), "sleep postgres:18 · it is in use");
+    assert_eq!(title(&root, vcx), "sleep postgres-18 · it is in use");
     assert!(src.asked_of_shared().is_empty());
     // Cancel is highlighted; the way to yes is one step.
     vcx.simulate_keystrokes("left enter");
@@ -231,19 +219,19 @@ fn sleep_from_its_page_asks_while_it_is_in_use_then_asks_its_daemon(cx: &mut Tes
 #[gpui::test]
 fn everybodys_reset_needs_the_name_typed(cx: &mut TestAppContext) {
     let (src, root, vcx) = opened(cx);
-    page(&root, vcx, "postgres:18");
+    page(&root, vcx, "postgres-18");
     vcx.update(|_, cx| {
         let c = root.read(cx).containers.clone();
         c.update(cx, |c, cx| {
-            c.shared_press("postgres:18", SharedAct::Reset, cx)
+            c.shared_press("shared:postgres-18", SharedAct::Reset, cx)
         });
     });
     vcx.run_until_parked();
     assert_eq!(
         title(&root, vcx),
-        "reset postgres:18 · this deletes the data of 3 stacks"
+        "reset postgres-18 · this deletes the data of 2 stacks"
     );
-    type_in(&root, vcx, "postgres:18");
+    type_in(&root, vcx, "postgres-18");
     vcx.simulate_keystrokes("enter");
     until(vcx, "its daemon reset it", |_| {
         src.asked_of_shared() == ["reset postgres-18"]
@@ -251,35 +239,33 @@ fn everybodys_reset_needs_the_name_typed(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn data_of_a_folder_that_is_gone_goes_for_that_stack_alone(cx: &mut TestAppContext) {
-    let (src, root, vcx) = opened(cx);
-    page(&root, vcx, "postgres:18");
-    vcx.update(|_, cx| {
-        let c = root.read(cx).containers.clone();
-        let Shown::Shared(x) = c.read(cx).shown.clone() else {
-            panic!("not its page");
-        };
-        let Some(doze_desk::shared::Act::Delete { stack, dir }) = x.page.used[2].act.clone() else {
-            panic!("blog's folder is gone");
-        };
-        assert_eq!(stack, "blog");
-        c.update(cx, |c, cx| c.shared_delete("postgres:18", &dir, cx));
-    });
-    vcx.run_until_parked();
-    assert_eq!(over(&root, vcx), "dialog");
-    type_in(&root, vcx, "blog");
-    vcx.simulate_keystrokes("enter");
-    until(vcx, "blog's part went", |_| {
-        src.asked_of_shared() == ["share.reset postgres-18 blog"]
-    });
-}
-
-#[gpui::test]
-fn a_restart_that_starts_a_container_empty_asks_first(cx: &mut TestAppContext) {
+fn a_restart_that_leaves_data_behind_asks_first(cx: &mut TestAppContext) {
     let (src, root, vcx) = opened(cx);
     let shop = stack(&src, "shop");
     let acts = vcx.update(|_, cx| root.read(cx).acts.clone());
     vcx.update(|_, cx| acts.update(cx, |a, cx| a.stack(&shop, StackAction::Restart, cx)));
     until(vcx, "the question", |vcx| over(&root, vcx) == "dialog");
-    assert_eq!(title(&root, vcx), "db is now shared · it starts empty");
+    assert_eq!(title(&root, vcx), "db is now shared · its data does not move");
+}
+
+/// blog is stopped, so only its start can say that shop uses `analytics` with other settings: the refusal stays on
+/// its page, the question comes over it, and its yes is the same start with the change allowed.
+#[gpui::test]
+fn a_start_refused_for_settings_asks_whether_to_change_it_for_all(cx: &mut TestAppContext) {
+    let (src, root, vcx) = opened(cx);
+    let blog = stack(&src, "blog");
+    let acts = vcx.update(|_, cx| root.read(cx).acts.clone());
+    vcx.update(|_, cx| acts.update(cx, |a, cx| a.stack(&blog, StackAction::UpLast, cx)));
+    until(vcx, "the question", |vcx| over(&root, vcx) == "dialog");
+    assert_eq!(
+        title(&root, vcx),
+        "shop uses analytics too · change it for both?"
+    );
+    let failed = |vcx: &mut VisualTestContext| {
+        vcx.update(|_, cx| acts.read(cx).failed(&blog).map(|f| f.problem.clone()))
+    };
+    let said = failed(vcx).unwrap();
+    assert!(said.contains("POSTGRES_PASSWORD and command differ"), "{said}");
+    vcx.simulate_keystrokes("left enter");
+    until(vcx, "it started", |vcx| failed(vcx).is_none());
 }

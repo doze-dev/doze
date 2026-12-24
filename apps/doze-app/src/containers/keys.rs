@@ -217,8 +217,8 @@ impl ContainersView {
 
     /// `r`: the selected container, restarted where Restart is offered; else says why not.
     pub(super) fn restart_selected(&mut self, cx: &mut Context<Self>) {
-        if let Some(image) = self.at_hand().filter(|n| is_key(n)) {
-            self.shared_press(&image, SharedAct::Restart, cx);
+        if let Some(key) = self.at_hand().filter(|n| is_key(n)) {
+            self.shared_press(&key, SharedAct::Restart, cx);
             return;
         }
         let Some(r) = self.chosen() else {

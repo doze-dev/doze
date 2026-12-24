@@ -51,7 +51,7 @@ pub struct Asleep {
     pub free: Option<String>,
     /// The tile in one line, while Needs you leads: `about 1.9 GB kept free`, else `sub`.
     pub line: String,
-    /// Where they sleep, while a shared container is among them: `5 in shop · shared valkey`.
+    /// Where they sleep, while a shared container is among them: `5 in shop · shared valkey-9`.
     pub at: String,
 }
 

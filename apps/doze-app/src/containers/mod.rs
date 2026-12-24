@@ -61,8 +61,6 @@ pub(crate) enum ContainersEvent {
     Ask(Box<doze_desk::act::Dialog>),
     /// Open this stack's page (one that uses a shared container).
     Stack(doze_desk::StackKey),
-    /// Show what this stack calls by this name in its List, whose pane has the stack's own URL.
-    InStack(doze_desk::StackKey, String),
     /// Open the sheet that changes this setting of the engine (its row's label) over the window.
     Setting(&'static str),
 }
@@ -335,7 +333,7 @@ impl ContainersView {
         self.pane = Pane::Containers;
         self.open = Some(name.to_owned());
         // Back on the list, the keys are where the person left.
-        self.selected = Some(self.row_name(name));
+        self.selected = Some(name.to_owned());
         self.tab = tab;
         self.refresh(cx);
         self.fetch(cx);

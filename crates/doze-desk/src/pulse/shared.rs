@@ -1,5 +1,5 @@
 //! What Home says of the containers several stacks share: counted once, in no stack's figures. They are read from
-//! doze's own daemon for them (`crate::Hub::sharing`), whose journal has their wakes, sleeps and the parts it made;
+//! doze's own daemon for them (`crate::Hub::sharing`), whose journal has their wakes and sleeps;
 //! Home never names that daemon, only its containers.
 
 use std::collections::HashMap;
@@ -13,7 +13,7 @@ use super::wakes::{Recent, Wake, took};
 use super::{kept, name_of};
 use crate::overview::and_list;
 use crate::page::time::Zone;
-use crate::shared::{Seen, Shared, all, called, on_disk};
+use crate::shared::{Seen, Shared, all, on_disk};
 use crate::view::StackView;
 
 /// The shared containers and the daemon that runs them, as Home reads them.
@@ -45,7 +45,7 @@ impl<'a> Once<'a> {
     #[must_use]
     pub fn awake(&self) -> (usize, usize) {
         // A stopped stack's containers that nobody runs are not up: only those doze runs now are services here.
-        let up = self.list.iter().filter(|s| !s.block.is_empty());
+        let up = self.list.iter().filter(|s| s.known);
         up.fold((0, 0), |(awake, all), s| {
             (awake + usize::from(words::awake_now(&s.words())), all + 1)
         })
@@ -56,20 +56,6 @@ impl<'a> Once<'a> {
             .iter()
             .filter(|s| words::look(&s.words()) == Look::Asleep)
             .collect()
-    }
-
-    /// What a sentence calls the container of `block`: `postgres`, or `postgres:18` beside another version of it.
-    fn said(&self, block: &str) -> String {
-        let Some(s) = self.list.iter().find(|s| s.block == block) else {
-            return block.to_owned();
-        };
-        let name = called(&s.image);
-        let versions = self.list.iter().filter(|o| called(&o.image) == name);
-        if versions.count() > 1 {
-            s.name.clone()
-        } else {
-            name.to_owned()
-        }
     }
 
     /// Their memory in "Running now", once. The engine's share holds a container's memory already; without that share
@@ -98,7 +84,7 @@ impl<'a> Once<'a> {
         }
     }
 
-    /// The asleep ones among all that sleep, and where each sleeps: `5 in shop · shared valkey`.
+    /// The asleep ones among all that sleep, and where each sleeps: `5 in shop · shared valkey-9`.
     pub(super) fn count_asleep(&self, out: &mut Asleep, stacks: &[StackView]) {
         let ours = self.asleep();
         if ours.is_empty() {
@@ -109,7 +95,7 @@ impl<'a> Once<'a> {
             .map(|st| (name_of(st), kept::asleep(st).len()))
             .filter(|(_, n)| *n > 0)
             .collect();
-        let named: Vec<String> = ours.iter().map(|s| self.said(&s.block)).collect();
+        let named: Vec<String> = ours.iter().map(|s| s.name.clone()).collect();
         let mut at: Vec<String> = match theirs.as_slice() {
             few @ ([] | [_] | [_, _]) => few
                 .iter()
@@ -137,7 +123,7 @@ impl<'a> Once<'a> {
             return;
         }
         let mut by: Vec<String> = Vec::new();
-        for u in self.list.iter().flat_map(Shared::using) {
+        for u in self.list.iter().flat_map(|s| &s.users) {
             if !by.contains(&u.stack) {
                 by.push(u.stack.clone());
             }
@@ -150,21 +136,20 @@ impl<'a> Once<'a> {
         out.shared = format!("{} {SHARED_MARK}{who}", self.list.len());
     }
 
-    /// Their wakes, one for all the stacks: `postgres`, in no stack.
+    /// Their wakes, one for all the stacks: `postgres-18`, in no stack.
     pub(super) fn wakes(&self) -> Vec<Wake> {
         let mut out: Vec<Wake> = self.owner.map(super::wakes::of_stack).unwrap_or_default();
         for w in &mut out {
-            w.instance = self.said(&w.instance);
             SHARED_MARK.clone_into(&mut w.stack);
         }
         out
     }
 
-    /// What happened to the container of `block`, newest first: its page's Activity, in Recent's own lines.
+    /// What happened to the container `name`, newest first: its page's Activity, in Recent's own lines.
     #[must_use]
-    pub fn activity(&self, block: &str, now: SystemTime, zone: Zone) -> Vec<Recent> {
+    pub fn activity(&self, name: &str, now: SystemTime, zone: Zone) -> Vec<Recent> {
         let mut all = self.recent(now, zone);
-        all.retain(|(_, r)| r.instance == block);
+        all.retain(|(_, r)| r.instance == name);
         all.sort_by_key(|(t, _)| std::cmp::Reverse(*t));
         all.into_iter().map(|(_, r)| r).collect()
     }
@@ -183,7 +168,7 @@ impl<'a> Once<'a> {
                 continue;
             }
             let cause = asked.remove(&e.instance).unwrap_or_default();
-            let Some((what, why, tone)) = self.line(e, &cause) else {
+            let Some((what, why, tone)) = line(e, &cause) else {
                 continue;
             };
             let row = Recent {
@@ -198,72 +183,49 @@ impl<'a> Once<'a> {
         }
         out
     }
+}
 
-    /// What a stack has of its own in the container of `block`: a `database` where it signs in, else its `part`.
-    fn kept_in(&self, block: &str) -> &'static str {
-        match self.list.iter().find(|s| s.block == block) {
-            Some(s) if s.signs_in => "database",
-            _ => "part",
+/// One line: what happened and why. A container is named as people say it, and said to be shared.
+fn line(e: &words::Event, woke: &Cause) -> Option<(String, String, Tone)> {
+    let name = &e.instance;
+    let its = |what: &str, why: Option<String>, tone: Tone| {
+        let why: Vec<String> = std::iter::once(SHARED_MARK.to_owned())
+            .chain(why.filter(|w| !w.is_empty()))
+            .collect();
+        Some((format!("{name} {what}"), why.join(" · "), tone))
+    };
+    match &e.kind {
+        EventKind::Ready => {
+            let mut why = format!("in {}", took(e.took));
+            if let Some(b) = super::wakes::because(woke) {
+                why = format!("{why} · {b}");
+            }
+            its("woke", Some(why), Tone::Bright)
         }
-    }
-
-    /// One line: what happened and why. A container is named as people say it, and said to be shared.
-    fn line(&self, e: &words::Event, woke: &Cause) -> Option<(String, String, Tone)> {
-        let name = self.said(&e.instance);
-        let its = |what: &str, why: Option<String>, tone: Tone| {
-            let why: Vec<String> = std::iter::once(SHARED_MARK.to_owned())
-                .chain(why.filter(|w| !w.is_empty()))
-                .collect();
-            Some((format!("{name} {what}"), why.join(" · "), tone))
-        };
-        let part = |what: &str, tone: Tone| {
-            let (stack, why) = e.detail.split_once(": ").unwrap_or((&e.detail, ""));
-            let mut at = format!("in the {SHARED_MARK} {name}");
-            if !why.is_empty() {
-                at.push_str(" · ");
-                at.push_str(first_line(why));
-            }
-            Some((format!("{stack}’s {what}"), at, tone))
-        };
-        match &e.kind {
-            EventKind::Ready => {
-                let mut why = format!("in {}", took(e.took));
-                if let Some(b) = super::wakes::because(woke) {
-                    why = format!("{why} · {b}");
-                }
-                its("woke", Some(why), Tone::Bright)
-            }
-            EventKind::Sleep => {
-                let why = match e.cause {
-                    Cause::Idle => Some("nobody was connected".to_owned()),
-                    Cause::Command => Some("you asked".to_owned()),
-                    _ => None,
-                };
-                its("slept", why, Tone::Text)
-            }
-            EventKind::Crash => its(
-                "crashed",
-                Some(first_line(&e.detail).to_owned()),
-                Tone::Warn,
-            ),
-            EventKind::Restart => its("restarted", None, Tone::Text),
-            EventKind::GiveUp => its(
-                "gave up restarting",
-                Some(first_line(&e.detail).to_owned()),
-                Tone::Bad,
-            ),
-            EventKind::Failed => its(
-                "failed to start",
-                Some(first_line(&e.detail).to_owned()),
-                Tone::Bad,
-            ),
-            EventKind::Other(k) => match k.as_str() {
-                "share.made" => part(&format!("{} made", self.kept_in(&e.instance)), Tone::Text),
-                "share.failed" => part("setup failed", Tone::Bad),
-                "share.removed" => part("data deleted", Tone::Text),
+        EventKind::Sleep => {
+            let why = match e.cause {
+                Cause::Idle => Some("nobody was connected".to_owned()),
+                Cause::Command => Some("you asked".to_owned()),
                 _ => None,
-            },
-            _ => None,
+            };
+            its("slept", why, Tone::Text)
         }
+        EventKind::Crash => its(
+            "crashed",
+            Some(first_line(&e.detail).to_owned()),
+            Tone::Warn,
+        ),
+        EventKind::Restart => its("restarted", None, Tone::Text),
+        EventKind::GiveUp => its(
+            "gave up restarting",
+            Some(first_line(&e.detail).to_owned()),
+            Tone::Bad,
+        ),
+        EventKind::Failed => its(
+            "failed to start",
+            Some(first_line(&e.detail).to_owned()),
+            Tone::Bad,
+        ),
+        _ => None,
     }
 }

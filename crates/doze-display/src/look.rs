@@ -68,17 +68,15 @@ pub enum Look {
     Tainted,
     /// Asleep.
     Asleep,
-    /// Shared with other stacks, and the setup of this stack's part failed.
-    SetupFailed,
-    /// Shared with other stacks, and this stack's part is being deleted and made again.
-    BeingReset,
     /// Shared with other stacks, and doze's own process for it is on its way back.
     Restarting,
+    /// Shared with other stacks, its data new: connections wait until each stack stopped the apps that used the old.
+    Waiting,
 }
 
 impl Look {
     /// Every look, in the order the help sheet explains them.
-    pub const ALL: [Look; 15] = [
+    pub const ALL: [Look; 14] = [
         Self::Awake,
         Self::Dozing,
         Self::Waking,
@@ -91,9 +89,8 @@ impl Look {
         Self::Running,
         Self::Done,
         Self::NotRun,
-        Self::SetupFailed,
-        Self::BeingReset,
         Self::Restarting,
+        Self::Waiting,
     ];
 
     /// The look whose word this is; `None` for any other word (a verb in flight, "stopped").
@@ -118,9 +115,8 @@ impl Look {
             Self::Crashing => "crashing",
             Self::Tainted => "tainted",
             Self::Asleep => "asleep",
-            Self::SetupFailed => "setup failed",
-            Self::BeingReset => "being reset",
             Self::Restarting => "restarting",
+            Self::Waiting => "waiting",
         }
     }
 
@@ -130,8 +126,8 @@ impl Look {
         match self {
             Self::Paused => "⊘",
             Self::Off => "○",
-            Self::Running | Self::Waking | Self::BeingReset | Self::Restarting => "◌",
-            Self::Failed | Self::Crashing | Self::SetupFailed => "✗",
+            Self::Running | Self::Waking | Self::Restarting | Self::Waiting => "◌",
+            Self::Failed | Self::Crashing => "✗",
             Self::Done => "✓",
             Self::NotRun => "▸",
             Self::Awake => "●",
@@ -146,8 +142,8 @@ impl Look {
     pub fn tone(self) -> Tone {
         match self {
             Self::Paused | Self::Off | Self::NotRun | Self::Asleep => Tone::Dim,
-            Self::Running | Self::Waking | Self::BeingReset | Self::Restarting => Tone::Cool,
-            Self::Failed | Self::Crashing | Self::Tainted | Self::SetupFailed => Tone::Bad,
+            Self::Running | Self::Waking | Self::Restarting | Self::Waiting => Tone::Cool,
+            Self::Failed | Self::Crashing | Self::Tainted => Tone::Bad,
             Self::Done | Self::Awake => Tone::Good,
             Self::Dozing => Tone::Warn,
         }
@@ -164,7 +160,7 @@ pub fn look(v: &Instance) -> Look {
         Look::Paused
     } else if v.disabled {
         Look::Off
-    } else if let Some(l) = v.shared.as_ref().and_then(|s| crate::shared::look_of(v, s)) {
+    } else if let Some(l) = crate::shared::look_of(v) {
         l
     } else if v.is_task() && booting {
         Look::Running
@@ -202,7 +198,6 @@ pub fn awake_now(v: &Instance) -> bool {
 pub fn troubled(v: &Instance) -> bool {
     matches!(v.state, State::Crashing | State::Failed | State::Error)
         || v.last_run_failed()
-        || (v.shared.is_some() && look(v) == Look::SetupFailed)
 }
 
 /// Where its switch stands, the same on every surface: on while it is up or on its way (awake, dozing, waking, and
