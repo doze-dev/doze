@@ -27,6 +27,9 @@ pub(crate) async fn answer(d: &Daemon, req: &doze_control::Request) -> Response 
     let Some(_inside) = d.inner.door.enter() else {
         return failed(crate::share::LEAVING, fault::LEAVING);
     };
+    if let Some(done) = crate::share::on_absent(d, op, &req.db).await {
+        return done;
+    }
     act(d, op, req).await
 }
 

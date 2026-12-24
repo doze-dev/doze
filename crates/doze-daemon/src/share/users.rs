@@ -35,13 +35,11 @@ pub(super) async fn stop_users(
             use doze_engine::State::{Active, Booting, Crashing, Idle};
             matches!(i.state, Active | Idle | Booting | Crashing)
         });
-        if !up {
-            continue;
-        }
-        if let Err(why) = e.stop(&name, Cause::Command).await {
+        // One that is no longer up may still be ending.
+        if let Err(why) = e.stop_whole(&name, Cause::Command).await {
             return Err((stopped, format!("{name} could not be stopped: {why}")));
         }
-        if !e.is_task(&name) {
+        if up && !e.is_task(&name) {
             stopped.push(name);
         }
     }

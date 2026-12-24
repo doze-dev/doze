@@ -2,17 +2,15 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
 use super::host::bring_all;
-use super::recipe::{Made, Maker};
+use super::maker::{Made, Maker};
+use super::shares::Data;
 use crate::Daemon;
-use crate::share::inside::{Ended, Inside};
-use crate::share::{Limits, Parts, Sharing};
+use crate::share::{Limits, Shares};
 use doze_bind::Addressing;
 use doze_config::Instance;
-use doze_config::recipes::Recipes;
-use doze_config::shared_image::SharedImage;
-use doze_control::{Op, Request, Response, ShareAsk, ShareView};
+use doze_control::{InstanceView, Op, Request, Response, ShareAsk, ShareProject, ShareView};
 use doze_engine::ready::{NotReady, Readied, Readiness};
-use doze_engine::stack::{BoxFuture, Endpoint, PlanCtx, Planned, Planner, Shown};
+use doze_engine::stack::{BoxFuture, Endpoint, PlanCtx, Planned, Planner};
 use doze_module_proto::msg::run::{Plan, Process};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -22,80 +20,57 @@ use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
-/// It has a recipe for nothing.
+/// It makes nothing.
 #[derive(Debug)]
 pub(super) struct Nothing;
 
 impl Maker for Nothing {
-    fn has(&self, _: &SharedImage) -> Result<(), String> {
-        Err("no recipes".into())
-    }
-    fn instance(&self, _: &str, _: &SharedImage) -> Result<Instance, String> {
-        Err("no recipes".into())
-    }
-    fn made(&self, _: &Instance, _: &Parts) -> Result<Made, String> {
-        Err("no recipes".into())
+    fn made(&self, _: &Instance, _: &Shares) -> Result<Made, String> {
+        Err("nothing".into())
     }
 }
-
-/// An engine nobody has heard of, and one that is late to be ready. Each wants a port that is free here: with a
-/// well-known one, whatever on this machine looks for a server there would be the container's client.
-const RECIPES: &str = r#"
-recipe "echo" {
-  image = asked.image
-  port  = $ECHO
-  per_stack {
-    setup   = "make"
-    remove  = "drop"
-    url     = "echo://$STACK@$HOST:$PORT/$NUMBER"
-    numbers = 3
-  }
-}
-recipe "secret" {
-  image = asked.image
-  port  = $SECRET
-  per_stack {
-    setup  = "make"
-    remove = "drop"
-    url    = "secret://$STACK:$PASSWORD@$HOST:$PORT/$STACK"
-  }
-}
-recipe "late" {
-  image = asked.image
-  port  = $LATE
-  per_stack {
-    setup = "make"
-    url   = "late://$HOST:$PORT"
-  }
-}
-"#;
 
 #[derive(Debug, Default)]
 pub(super) struct Seen {
-    pub ran: Mutex<Vec<String>>,
     /// Making a container fails.
     pub broken: AtomicBool,
-    /// Commands fail, saying the password.
-    pub denies: AtomicBool,
+    /// It does not say which data it has.
+    pub deaf: AtomicBool,
+    /// How many times each volume was made again.
+    pub volumes: Mutex<BTreeMap<String, u64>>,
 }
 
-impl Inside for Seen {
-    fn data(&self) -> Result<String, String> {
-        Ok("d1".into())
-    }
-    fn run(&self, command: &str, env: Vec<String>, _: Duration) -> Result<(), Ended> {
-        crate::lock(&self.ran).push(format!("{command} {}", env[0]));
-        if self.denies.load(Ordering::SeqCst) {
-            let said = format!("denied: {}", env[1]);
-            return Err(Ended::Code { code: 1, said });
+impl Seen {
+    /// The volumes of `name` are deleted, and made again empty.
+    pub(super) fn emptied(&self, name: &str) {
+        let start = format!("{name}/");
+        for (volume, n) in crate::lock(&self.volumes).iter_mut() {
+            *n += u64::from(volume.starts_with(&start));
         }
-        Ok(())
+    }
+}
+
+/// What is in the volumes.
+#[derive(Debug)]
+struct In {
+    volumes: Vec<String>,
+    seen: Arc<Seen>,
+}
+
+impl Data for In {
+    fn data(&self) -> Result<String, String> {
+        if self.seen.deaf.load(Ordering::SeqCst) {
+            return Err("the engine does not answer".into());
+        }
+        let mut all = crate::lock(&self.seen.volumes);
+        let of = |v: &String| format!("{v}:{}", all.entry(v.clone()).or_default());
+        let data: Vec<String> = self.volumes.iter().map(of).collect();
+        Ok(data.join("+"))
     }
 }
 
 #[derive(Debug)]
 struct Fake {
-    recipes: Recipes,
     seen: Arc<Seen>,
     /// Where every container's clients are sent.
     echo: String,
@@ -106,6 +81,8 @@ struct Fake {
 struct Sleeper {
     echo: String,
     late: bool,
+    name: String,
+    shares: Shares,
 }
 
 impl Planner for Sleeper {
@@ -137,6 +114,10 @@ impl Planner for Sleeper {
         Box::pin(async { Ok(planned) })
     }
 
+    fn before_serving(&self) -> BoxFuture<'_, ()> {
+        Box::pin(self.shares.became_ready(&self.name))
+    }
+
     fn readiness(&self) -> Option<&dyn Readiness> {
         self.late.then_some(self)
     }
@@ -160,31 +141,24 @@ impl Readiness for Sleeper {
 }
 
 impl Maker for Fake {
-    fn has(&self, image: &SharedImage) -> Result<(), String> {
-        self.recipes.has(image)
-    }
-    fn instance(&self, key: &str, image: &SharedImage) -> Result<Instance, String> {
-        self.recipes.container(key, image)
-    }
-    fn made(&self, i: &Instance, _: &Parts) -> Result<Made, String> {
+    fn made(&self, i: &Instance, shares: &Shares) -> Result<Made, String> {
         if self.seen.broken.load(Ordering::SeqCst) {
             return Err("it is broken".into());
         }
         let c = i.container().unwrap();
+        let volume = |v: &doze_config::model::Volume| format!("{}/{}", i.name, v.name);
         Ok(Made {
             planner: Arc::new(Sleeper {
                 echo: self.echo.clone(),
                 late: c.image.starts_with("late"),
+                name: i.name.clone(),
+                shares: shares.clone(),
             }),
             container: None,
-            sharing: Sharing {
-                container: i.name.clone(),
-                image: c.image.clone(),
-                per_stack: c.per_stack.clone(),
-                url: String::new(),
-                inside: self.seen.clone(),
-                shown: Shown::default(),
-            },
+            data: Arc::new(In {
+                volumes: c.volumes.iter().map(volume).collect(),
+                seen: self.seen.clone(),
+            }),
         })
     }
 }
@@ -194,6 +168,8 @@ pub(super) struct Shared {
     pub d: Daemon,
     pub seen: Arc<Seen>,
     pub dir: PathBuf,
+    /// The port that every ask says.
+    pub port: u16,
 }
 
 pub(super) async fn daemon(dir: &Path) -> Shared {
@@ -202,6 +178,22 @@ pub(super) async fn daemon(dir: &Path) -> Shared {
 
 /// [`daemon`] on a machine that gives names so.
 pub(super) async fn daemon_with(dir: &Path, addressing: Addressing) -> Shared {
+    let limits = Limits {
+        answer: Duration::from_secs(30),
+        start: Duration::ZERO,
+        again: Duration::from_millis(20),
+        ..Limits::default()
+    };
+    daemon_of(dir, addressing, limits, Arc::default()).await
+}
+
+/// [`daemon`] with these limits, over the volumes `seen` has.
+pub(super) async fn daemon_of(
+    dir: &Path,
+    addressing: Addressing,
+    limits: Limits,
+    seen: Arc<Seen>,
+) -> Shared {
     std::fs::create_dir_all(dir).unwrap();
     let echo = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let at = echo.local_addr().unwrap().to_string();
@@ -219,27 +211,30 @@ pub(super) async fn daemon_with(dir: &Path, addressing: Addressing) -> Shared {
     let front = Arc::new(crate::front::Front::new(&e, Arc::new(zone)));
     let catalog = Arc::new(crate::entry::catalog(&config).unwrap());
     let live = crate::live::Live::new(catalog, &config, "0.0.0", BTreeMap::new(), front);
-    let seen = Arc::new(Seen::default());
-    let mut recipes = RECIPES.to_owned();
-    for port in ["$ECHO", "$LATE", "$SECRET"] {
-        let free = doze_engine::ports::free_port().unwrap();
-        recipes = recipes.replace(port, &free.to_string());
-    }
     let maker = Fake {
-        recipes: Recipes::read(&[("echo.hcl", &recipes)]).unwrap(),
         seen: seen.clone(),
         echo: at,
     };
-    let parts = Parts::new(doze_fs::fs::RealFs, dir, Limits::default());
+    let said = dir.join("port");
+    let port = std::fs::read_to_string(&said).map_or_else(
+        |_| {
+            let port = doze_engine::ports::free_port().unwrap();
+            std::fs::write(&said, port.to_string()).unwrap();
+            port
+        },
+        |p| p.parse().unwrap(),
+    );
+    let shares = Shares::new(doze_fs::fs::RealFs, dir, limits);
     let info = crate::StackInfo::default();
     let d = Daemon::at(e, BTreeMap::new(), info, dir.join("s.sock"))
         .with_live(live)
-        .sharing(parts, Box::new(maker));
+        .sharing(shares, Box::new(maker));
     bring_all(&d).await;
     Shared {
         d,
         seen,
         dir: dir.to_owned(),
+        port,
     }
 }
 
@@ -249,49 +244,91 @@ pub(super) fn folder(tag: &str) -> PathBuf {
     dir
 }
 
+/// Settings as the wire has them.
+pub(super) fn settings(image: &str, port: u16) -> serde_json::Value {
+    serde_json::json!({
+        "port": port,
+        "container": {
+            "image": image,
+            "port": port,
+            "env": {"PASSWORD": SECRET},
+            "volumes": [{"name": "data", "path": "/data", "read_only": false}],
+        },
+    })
+}
+
+/// The value of an `env`, which nothing says.
+pub(super) const SECRET: &str = "pa55word-in-env";
+
 impl Shared {
-    pub(super) fn ask(&self, image: &str, stack: &str) -> ShareAsk {
-        let dir = self.dir.join("code").join(stack);
+    pub(super) fn project(&self, name: &str) -> ShareProject {
+        let dir = self.dir.join("code").join(name);
         std::fs::create_dir_all(&dir).unwrap();
+        ShareProject {
+            name: name.into(),
+            dir: dir.canonicalize().unwrap().to_string_lossy().into_owned(),
+        }
+    }
+
+    /// What `project` asks for `name`, an echo.
+    pub(super) fn ask(&self, name: &str, project: &str) -> ShareAsk {
         ShareAsk {
-            image: image.into(),
-            stack: stack.into(),
-            dir: dir.to_string_lossy().into_owned(),
+            project: self.project(project),
+            name: name.into(),
+            settings: settings("echo:1", self.port),
             no_names: true,
-            forget: false,
             ..ShareAsk::default()
         }
+    }
+
+    pub(super) fn shares(&self) -> &Shares {
+        self.d.inner.shares.as_ref().unwrap()
     }
 
     pub(super) async fn call(&self, op: Op, ask: ShareAsk) -> Response {
         crate::unary::answer(&self.d, &Request::share(op, ask)).await
     }
 
-    /// Where `stack` reaches `image`, ready.
-    pub(super) async fn ready(&self, image: &str, stack: &str) -> String {
-        self.told(Op::ShareReady, image, stack).await.address
+    /// Where `project` reaches `name`, ready.
+    pub(super) async fn ready(&self, name: &str, project: &str) -> String {
+        self.told(Op::ShareReady, name, project).await.address
     }
 
-    pub(super) async fn told(&self, op: Op, image: &str, stack: &str) -> ShareView {
-        let r = self.call(op, self.ask(image, stack)).await;
-        assert!(r.ok, "{image} for {stack}: {}", r.error);
+    pub(super) async fn told(&self, op: Op, name: &str, project: &str) -> ShareView {
+        let r = self.call(op, self.ask(name, project)).await;
+        assert!(r.ok, "{name} for {project}: {}", r.error);
         r.share.unwrap()
     }
 
-    pub(super) fn ran(&self) -> Vec<String> {
-        std::mem::take(&mut *crate::lock(&self.seen.ran))
-    }
-
-    pub(super) fn running(&self, key: &str) -> bool {
-        self.d.engine().get(key).unwrap().state.running()
-    }
-
-    pub(super) async fn forget(&self, image: &str, stack: &str) -> Response {
+    /// `project`'s doze.hcl has `names` alone.
+    pub(super) async fn keeps(&self, project: &str, names: &[&str]) {
         let ask = ShareAsk {
-            forget: true,
-            ..self.ask(image, stack)
+            project: self.project(project),
+            names: names.iter().map(|n| (*n).to_owned()).collect(),
+            ..ShareAsk::default()
         };
-        self.call(Op::ShareReset, ask).await
+        let r = self.call(Op::ShareKeep, ask).await;
+        assert!(r.ok, "{}", r.error);
+    }
+
+    pub(super) async fn quiet(&self, name: &str, project: &str, data: &str) {
+        let ask = ShareAsk {
+            data: data.into(),
+            settings: serde_json::Value::Null,
+            ..self.ask(name, project)
+        };
+        let r = self.call(Op::ShareQuiet, ask).await;
+        assert!(r.ok, "{}", r.error);
+    }
+
+    pub(super) fn running(&self, name: &str) -> bool {
+        self.d.engine().get(name).unwrap().state.running()
+    }
+
+    /// Everybody sees this of `name`.
+    pub(super) async fn view(&self, name: &str) -> InstanceView {
+        let r = crate::unary::answer(&self.d, &Request::op(Op::Status)).await;
+        r.instances.into_iter().find(|i| i.name == name).unwrap()
     }
 
     pub(super) async fn act(&self, op: Op, on: &str) -> Response {
@@ -315,6 +352,10 @@ impl Shared {
     /// The daemon stopped, with its listeners closed; what it left is in this folder.
     pub(super) async fn stopped(self) -> PathBuf {
         self.d.engine().shutdown().await;
+        // In a process of its own it would do nothing more.
+        for name in self.names() {
+            self.shares().take(&name);
+        }
         let front = self.d.inner.live.as_ref().unwrap().front();
         front.zone().park();
         front.close();

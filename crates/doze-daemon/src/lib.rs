@@ -22,11 +22,11 @@ mod console;
 pub mod container;
 pub mod ctl;
 pub mod door;
-pub mod gate;
 pub mod downloads;
 pub mod entry;
 pub mod front;
 mod front_udp;
+pub mod gate;
 mod held;
 pub mod lint;
 pub mod live;
@@ -37,7 +37,6 @@ mod outbox;
 mod own_url;
 pub mod places;
 pub mod planners;
-mod random;
 mod reopen;
 mod reread;
 mod say;
@@ -108,20 +107,29 @@ pub enum LockHolder {
 /// really holds it.
 #[must_use]
 pub fn lock_holder(data_dir: &Path) -> LockHolder {
+    look(data_dir).err().unwrap_or(LockHolder::Nobody)
+}
+
+/// The daemon lock held shared, so no daemon starts until it is dropped; `None` inside: none ever ran here, and there is
+/// no lock. A daemon that starts waits a moment for it, and no longer.
+///
+/// # Errors
+/// Who holds it.
+pub(crate) fn look(data_dir: &Path) -> Result<Option<std::fs::File>, LockHolder> {
     let file = ctl::RunDir::of(data_dir).path().join("doze.daemon.lock");
     let lock = match std::fs::OpenOptions::new().read(true).open(&file) {
         Ok(lock) => lock,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return LockHolder::Nobody,
-        Err(_) => return LockHolder::Unknown,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(_) => return Err(LockHolder::Unknown),
     };
     match lock.try_lock_shared() {
-        Ok(()) => LockHolder::Nobody,
-        Err(std::fs::TryLockError::Error(_)) => LockHolder::Unknown,
-        Err(std::fs::TryLockError::WouldBlock) => match std::fs::read_to_string(&file) {
+        Ok(()) => Ok(Some(lock)),
+        Err(std::fs::TryLockError::Error(_)) => Err(LockHolder::Unknown),
+        Err(std::fs::TryLockError::WouldBlock) => Err(match std::fs::read_to_string(&file) {
             Ok(said) => holder_said(&said),
             Err(_) if cfg!(windows) => LockHolder::Unnamed,
             Err(_) => LockHolder::Unknown,
-        },
+        }),
     }
 }
 
@@ -343,7 +351,7 @@ impl Daemon {
         self
     }
 
-    /// This stack's parts of shared containers. Before [`Daemon::serve`] and before it is cloned.
+    /// The shared containers this stack uses. Before [`Daemon::serve`] and before it is cloned.
     #[must_use]
     pub(crate) fn with_uses(mut self, uses: share::Uses) -> Daemon {
         if let Some(inner) = Arc::get_mut(&mut self.inner) {

@@ -4,6 +4,7 @@
 
 use crate::ctl::{self, RunDir, StackLock, Start};
 use crate::{LockHolder, lock_holder};
+use doze_config::SharedSettings;
 use doze_control::skew::replaces;
 use doze_control::{
     Build, Client, Connection, Error, Frame, InstanceView, Op, Request, ShareAnswer, ShareAsk,
@@ -22,6 +23,8 @@ const TURN: Duration = Duration::from_secs(180);
 /// How often the wait is said: whoever starts this stack's daemon takes one that writes nothing for 10 s for hung.
 const SAY_EVERY: Duration = Duration::from_secs(3);
 const LOOK_EVERY: Duration = Duration::from_millis(50);
+/// How long a check waits for one that starts or ends: it may be stopping what a killed one left (15 s).
+const CHECK_WAIT: Duration = Duration::from_secs(20);
 /// How often a daemon that went away between being found and being asked is looked for again.
 const TRIES: u32 = 3;
 /// How long after an orderly stop another daemon in its place is looked for: a newer doze starts its own at once.
@@ -99,28 +102,60 @@ impl Hidden {
 
     /// `share.join` with what `ask` says, asked of the next daemon when the one that was asked is ending or gone. Blocks.
     pub(crate) fn join(&self, ask: &ShareAsk) -> Result<ShareAnswer, String> {
-        let mut again = Again::new(true);
+        self.ask(true, |c| c.share_ask(Op::ShareJoin, ask.clone()))
+            .map_err(|e| said(&e))
+    }
+
+    /// See [`ask_daemon`].
+    fn ask<T>(
+        &self,
+        twice: bool,
+        mut ask: impl FnMut(&Connection) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        let mut again = Again::new(twice);
         loop {
-            match self.connect()?.share_ask(Op::ShareJoin, ask.clone()) {
+            let e = match ask(&self.connect().map_err(Error::Refused)?) {
                 Ok(answer) => return Ok(answer),
-                Err(e) => match again.after(&e) {
-                    Some(wait) => std::thread::sleep(wait),
-                    None => return Err(said(&e)),
-                },
-            }
+                Err(e) => e,
+            };
+            let Some(wait) = again.after(&e) else {
+                return Err(e);
+            };
+            std::thread::sleep(wait);
         }
     }
 
-    /// What `share.join` would answer to `ask`, with nothing changed. `None` when no daemon is there to say so: none is
-    /// started for it. Blocks.
-    pub(crate) fn check(&self, ask: &ShareAsk) -> Option<Result<ShareAnswer, String>> {
+    /// What `share.join` would answer to `ask`, whose settings are `settings`, with nothing changed: the daemon that is
+    /// there says it, or its record does when there is none, and none is started for it. Blocks.
+    pub(crate) fn check(
+        &self,
+        ask: &ShareAsk,
+        settings: &SharedSettings,
+    ) -> Result<ShareAnswer, String> {
         let ask = ShareAsk {
             check: true,
             ..ask.clone()
         };
-        match self.there().ok()?.share_ask(Op::ShareJoin, ask) {
-            Err(e) if gone(&e) || leaving(&e) => None,
-            answer => Some(answer.map_err(|e| said(&e))),
+        let until = Instant::now() + CHECK_WAIT;
+        loop {
+            let e = match self.there() {
+                Ok(c) => match c.share_ask(Op::ShareJoin, ask.clone()) {
+                    Err(e) if gone(&e) || leaving(&e) => said(&e),
+                    answer => return answer.map_err(|e| said(&e)),
+                },
+                Err(why) => why,
+            };
+            let on_disk = super::judge_on_disk(&self.home, &ask.project, &ask.name, Some(settings));
+            if let Some(judged) = on_disk {
+                return judged.map_err(|e| said(&e));
+            }
+            // One is starting or ending: it has the lock and no socket.
+            if Instant::now() > until {
+                return Err(format!(
+                    "the daemon for shared containers does not answer: {e}"
+                ));
+            }
+            std::thread::sleep(LOOK_EVERY);
         }
     }
 
@@ -255,6 +290,25 @@ impl Hidden {
             .map(drop)
             .map_err(|e| format!("doze's daemon for shared containers did not start: {e}"))
     }
+}
+
+/// Asks doze's daemon for shared containers, the one of the doze home `home`. It is found, waited for while another
+/// process starts or stops it, or started here as `exe`, a doze of `version`. Blocks, for minutes at worst.
+///
+/// `ask` is called again, with the next daemon, when the one it had ends before it did what it was asked
+/// ([`fault::LEAVING`]). It is called once more too when the connection broke with `twice`, which is for what may be done
+/// two times over: a daemon that is killed does not say whether it did it.
+///
+/// # Errors
+/// What `ask` returned; or [`Error::Refused`] with the reason, for a person, when no daemon could be had.
+pub fn ask_daemon<T>(
+    home: &Path,
+    exe: PathBuf,
+    version: &str,
+    twice: bool,
+    ask: impl FnMut(&Connection) -> Result<T, Error>,
+) -> Result<T, Error> {
+    Hidden::of(home, exe, version).ask(twice, ask)
 }
 
 /// Whether what was asked is to be asked once more, of the daemon that is there next.

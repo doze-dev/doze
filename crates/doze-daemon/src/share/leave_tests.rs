@@ -4,7 +4,7 @@
 use super::*;
 use crate::front::{Front, Fronted};
 use crate::names::Zone;
-use crate::share::{Limits, Parts};
+use crate::share::{Limits, Shares};
 use doze_control::{Op, Request};
 use doze_engine::stack::{BoxFuture, Endpoint, PlanCtx, Planned, Planner};
 use doze_engine::{Engine, Service};
@@ -145,10 +145,10 @@ async fn served(tag: &str) -> Served {
     };
     let mut d = Daemon::at(e.clone(), Default::default(), info, dir.join("s.sock"));
     Arc::get_mut(&mut d.inner).unwrap().door = front.door().clone();
-    let parts = Parts::new(doze_fs::fs::RealFs, &dir, Limits::default());
+    let shares = Shares::new(doze_fs::fs::RealFs, &dir, Limits::default());
     let at = front.endpoint("db").unwrap();
     Served {
-        d: d.sharing(parts, Box::new(crate::share::fake::Nothing)),
+        d: d.sharing(shares, Box::new(crate::share::fake::Nothing)),
         at,
         dir,
         _front: front,

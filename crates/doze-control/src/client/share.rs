@@ -13,10 +13,13 @@ pub enum ShareAnswer {
     Differs(ShareDiffers, String),
 }
 
-impl Connection {
-    /// Asks for a shared container by name and settings (`share.join`, or `share.ready`, which waits for it).
-    pub fn share_ask(&self, op: Op, ask: ShareAsk) -> Result<ShareAnswer, Error> {
-        let r = self.share_op(op, ask)?;
+impl ShareAnswer {
+    /// What the response `r` to `op` means. `differs` is an answer, any other refusal an error.
+    ///
+    /// # Errors
+    /// The refusal, or a yes that says nothing.
+    pub fn of(op: Op, r: Response) -> Result<ShareAnswer, Error> {
+        let r = allowed(op, r)?;
         match (r.code == fault::DIFFERS, r.share) {
             (true, share) => Ok(ShareAnswer::Differs(
                 share.and_then(|s| s.differs).unwrap_or_default(),
@@ -25,6 +28,13 @@ impl Connection {
             (false, Some(share)) => Ok(ShareAnswer::Given(share)),
             (false, None) => Err(Error::NoResponse(op.as_str().to_owned())),
         }
+    }
+}
+
+impl Connection {
+    /// Asks for a shared container by name and settings (`share.join`, or `share.ready`, which waits for it).
+    pub fn share_ask(&self, op: Op, ask: ShareAsk) -> Result<ShareAnswer, Error> {
+        ShareAnswer::of(op, self.share_op(op, ask)?)
     }
 
     /// Says every shared container the project's doze.hcl has now (`share.keep`): it uses no other any more.
@@ -48,20 +58,24 @@ impl Connection {
         self.share_op(Op::ShareQuiet, ask).map(drop)
     }
 
-    /// The answer to a `share.` op: `differs` is one, any other refusal is an error.
     fn share_op(&self, op: Op, ask: ShareAsk) -> Result<Response, Error> {
         let r = self.send(Request::share(op, ask))?.answer(self.timeout())?;
-        if r.error.is_empty() || r.code == fault::DIFFERS {
-            return Ok(r);
-        }
-        let message = if r.error == format!("unknown op: {}", op.as_str()) {
-            OTHER_DOZE.to_owned()
-        } else {
-            r.error
-        };
-        Err(Error::Daemon {
-            message,
-            code: r.code,
-        })
+        allowed(op, r)
     }
+}
+
+/// The answer to a `share.` op: `differs` is one, any other refusal is an error.
+fn allowed(op: Op, r: Response) -> Result<Response, Error> {
+    if r.error.is_empty() || r.code == fault::DIFFERS {
+        return Ok(r);
+    }
+    let message = if r.error == format!("unknown op: {}", op.as_str()) {
+        OTHER_DOZE.to_owned()
+    } else {
+        r.error
+    };
+    Err(Error::Daemon {
+        message,
+        code: r.code,
+    })
 }

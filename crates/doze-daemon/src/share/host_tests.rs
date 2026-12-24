@@ -3,10 +3,9 @@
 #![allow(clippy::unwrap_used)]
 
 use crate::names::Zone;
-use crate::share::fake::{Shared, daemon, daemon_with, echoes, folder};
-use crate::share::{Limits, Parts};
+use crate::share::fake::{SECRET, Shared, daemon, daemon_with, echoes, folder, settings};
+use crate::share::store::Users;
 use doze_bind::Addressing;
-use doze_config::shared_image::SharedImage;
 use doze_control::{Op, ShareAsk, fault};
 use std::net::Ipv4Addr;
 use std::path::Path;
@@ -17,40 +16,37 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_container_is_there_from_the_first_ask_to_the_last_part() {
+async fn a_container_is_there_from_the_first_ask_until_it_is_deleted() {
     let s = daemon(&folder("life")).await;
     assert!(s.names().is_empty(), "it starts with none");
-    let shop = s.ready("echo:1", "shop").await;
+    let shop = s.ready("db", "shop").await;
     assert!(echoes(&shop).await);
-    // The same image spelled another way, and another project: the same container.
-    let blog = s.ready("docker.io/library/echo:1", "blog").await;
-    assert_eq!((blog, s.names()), (shop.clone(), vec!["echo-1".to_owned()]));
-    // A second engine that wants the same port, with names off.
-    let two = s.ready("echo:2", "shop").await;
+    // Another project that says the same name: the same container.
+    assert_eq!(s.ready("db", "blog").await, shop);
+    // The same settings under another name: another container, at another port.
+    let two = s.ready("analytics", "shop").await;
     assert_ne!(two, shop);
     assert!(echoes(&two).await);
-    assert_eq!(
-        s.ran(),
-        ["make STACK=shop", "make STACK=blog", "make STACK=shop"]
-    );
+    assert_eq!(s.names(), ["analytics", "db"]);
     // The next daemon has them where they were, before anybody asks.
     let s = s.again().await;
-    assert_eq!(s.names(), ["echo-1", "echo-2"]);
+    assert_eq!(s.names(), ["analytics", "db"]);
     assert!(echoes(&shop).await && echoes(&two).await);
-    // One goes with its last part.
-    assert!(s.forget("echo:1", "shop").await.ok);
-    assert_eq!(s.names(), ["echo-1", "echo-2"]);
-    assert!(s.forget("echo:1", "blog").await.ok);
-    assert_eq!(s.names(), ["echo-2"]);
-    assert!(!s.record().contains("echo:1"), "{}", s.record());
-    assert!(!echoes(&shop).await);
-    let r = s.forget("echo:1", "blog").await;
-    assert_eq!(
-        (r.code.as_str(), r.error.as_str()),
-        (fault::NOT_FOUND, "no project uses a shared echo:1")
-    );
-    // And comes back.
-    assert!(echoes(&s.ready("echo:1", "blog").await).await);
+    // A project that has no shared block any more. The other uses it on; the one that nobody uses stays too.
+    s.keeps("shop", &[]).await;
+    let r = s.act(Op::Remove, "db").await;
+    assert_eq!(r.code, fault::IN_USE);
+    assert!(r.error.starts_with("blog uses the shared"), "{}", r.error);
+    assert!(echoes(&shop).await && echoes(&two).await);
+    // Until a person deletes it.
+    let r = s.act(Op::Remove, "analytics").await;
+    assert!(r.ok, "{}", r.error);
+    assert_eq!(s.names(), ["db"]);
+    assert!(!s.record().contains("analytics") && !echoes(&two).await);
+    let r = s.act(Op::Remove, "analytics").await;
+    assert_eq!(r.code, fault::NOT_FOUND);
+    // And back, on the first ask.
+    assert!(echoes(&s.ready("analytics", "blog").await).await);
     s.end().await;
 }
 
@@ -59,7 +55,7 @@ async fn a_container_is_there_from_the_first_ask_to_the_last_part() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn adding_one_neither_closes_nor_holds_up_anothers_connections() {
     let s = daemon(&folder("writer")).await;
-    let at = s.ready("echo:1", "shop").await;
+    let at = s.ready("db", "shop").await;
     let (done, words) = (
         Arc::new(AtomicBool::new(false)),
         Arc::new(AtomicU64::new(0)),
@@ -84,12 +80,13 @@ async fn adding_one_neither_closes_nor_holds_up_anothers_connections() {
     for _ in 0..5 {
         let before = words.load(Ordering::SeqCst);
         tokio::join!(
-            s.ready("echo:2", "blog"),
-            s.ready("echo:3", "blog"),
-            s.ready("echo:4", "blog"),
+            s.ready("b", "blog"),
+            s.ready("c", "blog"),
+            s.ready("d", "blog"),
         );
-        for i in ["echo:2", "echo:3", "echo:4"] {
-            assert!(s.forget(i, "blog").await.ok);
+        s.keeps("blog", &[]).await;
+        for name in ["b", "c", "d"] {
+            assert!(s.act(Op::Remove, name).await.ok);
         }
         assert!(words.load(Ordering::SeqCst) > before);
     }
@@ -104,22 +101,19 @@ async fn adding_one_neither_closes_nor_holds_up_anothers_connections() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn many_first_asks_for_one_image_add_it_once() {
+async fn many_first_asks_for_one_name_add_it_once() {
     let s = daemon(&folder("once")).await;
     let (a, b, c, d, e, f) = tokio::join!(
-        s.ready("echo:1", "a"),
-        s.ready("echo:1", "b"),
-        s.ready("echo:1", "c"),
-        s.ready("echo:1", "a"),
-        s.ready("echo:1", "b"),
-        s.ready("echo:1", "c"),
+        s.ready("db", "a"),
+        s.ready("db", "b"),
+        s.ready("db", "c"),
+        s.ready("db", "a"),
+        s.ready("db", "b"),
+        s.ready("db", "c"),
     );
     assert!([b, c, d, e, f].iter().all(|x| *x == a));
-    assert_eq!(s.names(), ["echo-1"]);
-    assert_eq!(s.ran().len(), 3);
-    // There is room for three.
-    let r = s.call(Op::ShareJoin, s.ask("echo:1", "d")).await;
-    assert!(r.error.contains("has room for 3 projects"), "{}", r.error);
+    assert_eq!(s.names(), ["db"]);
+    assert_eq!(s.view("db").await.used_by.len(), 3);
     s.end().await;
 }
 
@@ -127,94 +121,140 @@ async fn many_first_asks_for_one_image_add_it_once() {
 async fn one_that_cannot_be_added_leaves_nothing_and_is_added_when_it_can_be() {
     let s = daemon(&folder("undo")).await;
     s.seen.broken.store(true, Ordering::SeqCst);
-    let r = s.call(Op::ShareJoin, s.ask("echo:1", "shop")).await;
-    assert_eq!(r.error, "the shared echo:1 is not available: it is broken");
+    let r = s.call(Op::ShareJoin, s.ask("db", "shop")).await;
+    assert!(r.error.contains("it is broken"), "{}", r.error);
     assert!(s.names().is_empty() && !s.record().contains("shop"));
     s.seen.broken.store(false, Ordering::SeqCst);
-    s.ready("echo:1", "shop").await;
+    s.ready("db", "shop").await;
     s.end().await;
 }
 
-/// A daemon killed right after the record was written, and one killed when the last part had gone and the container had
-/// not: the next one ends what was begun.
+/// A daemon killed right after the record was written: the next one ends what was begun.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_crash_after_the_record_is_finished_at_the_next_start() {
-    let dir = folder("crash");
-    std::fs::create_dir_all(&dir).unwrap();
-    let parts = Parts::new(doze_fs::fs::RealFs, &dir, Limits::default());
-    let who = |s: &str| {
-        let d = dir.join("code").join(s);
-        std::fs::create_dir_all(&d).unwrap();
-        (s.to_owned(), d.to_string_lossy().into_owned())
-    };
-    let one = SharedImage::read("echo:1").unwrap();
-    parts.enter(&one, None, who("shop")).await.unwrap();
-    let empty = r#""echo-2": {"image": "echo:2", "parts": []}, "echo-1""#;
-    let record = std::fs::read_to_string(dir.join("shares.json")).unwrap();
+    let s = daemon(&folder("crash")).await;
+    let port = s.port;
+    let shop = s.project("shop");
+    let dir = s.stopped().await;
+    let users: Users = serde_json::from_value(serde_json::json!({
+        "db": {"settings": settings("echo:1", port), "projects": [shop]},
+    }))
+    .unwrap();
     std::fs::write(
         dir.join("shares.json"),
-        record.replacen("\"echo-1\"", empty, 1),
+        serde_json::to_string(&users).unwrap(),
     )
     .unwrap();
     let s = daemon(&dir).await;
-    assert_eq!(s.names(), ["echo-1"]);
-    assert!(!s.record().contains("echo:2"), "{}", s.record());
-    assert!(echoes(&s.ready("echo:1", "shop").await).await);
+    assert_eq!(s.names(), ["db"]);
+    assert!(echoes(&s.ready("db", "shop").await).await);
     s.end().await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn the_acts_name_it_by_its_image_and_off_outlives_the_daemon() {
+async fn the_acts_go_by_name_and_off_outlives_the_daemon() {
     let s = daemon(&folder("acts")).await;
-    let at = s.ready("echo:1", "shop").await;
+    let at = s.ready("db", "shop").await;
     for op in [Op::Sleep, Op::Restart, Op::Off] {
-        let r = s.act(op, "docker.io/library/echo:1").await;
+        let r = s.act(op, "db").await;
         assert!(r.ok, "{op:?}: {}", r.error);
-        assert_eq!(s.running("echo-1"), op == Op::Restart, "{op:?}");
+        assert_eq!(s.running("db"), op == Op::Restart, "{op:?}");
     }
-    let r = s.call(Op::ShareReady, s.ask("echo:1", "shop")).await;
+    let r = s.call(Op::ShareReady, s.ask("db", "shop")).await;
     assert_eq!(
         (r.code.as_str(), r.error.as_str()),
         (
             fault::OFF,
-            "the shared echo:1 is off; `doze containers on echo:1` turns it on"
+            "the shared container db is off; `doze containers on db` turns it on"
         )
     );
     // A join is answered all the same: the project starts, and says the rest.
-    assert!(s.call(Op::ShareJoin, s.ask("echo:1", "shop")).await.ok);
+    assert!(s.call(Op::ShareJoin, s.ask("db", "shop")).await.ok);
     assert!(!echoes(&at).await);
     let s = s.again().await;
-    assert!(s.d.engine().get("echo-1").unwrap().off);
+    assert!(s.d.engine().get("db").unwrap().off);
     assert!(!echoes(&at).await, "a connection wakes one that is off");
-    assert!(s.act(Op::On, "echo-1").await.ok);
+    assert!(s.act(Op::On, "db").await.ok);
     assert!(echoes(&at).await);
     let s = s.again().await;
-    assert!(!s.d.engine().get("echo-1").unwrap().off);
-    // Every project's data: not before the volumes can be deleted.
-    let r = s.act(Op::Reset, "echo:1").await;
-    assert!(
-        r.error.contains("cannot delete all the data"),
-        "{}",
-        r.error
-    );
+    assert!(!s.d.engine().get("db").unwrap().off);
+    // Not before the volumes can be deleted.
+    let r = s.act(Op::Reset, "db").await;
+    assert!(r.error.contains("cannot delete the data"), "{}", r.error);
     s.end().await;
 }
 
+/// The last project of a container writes other settings: it is made again with them, at the same port, which nobody
+/// else gets meanwhile. With the volumes it had its data is the same; with others it is new.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn what_has_no_recipe_or_no_version_is_refused_and_recorded_nowhere() {
-    let s = daemon(&folder("refused")).await;
-    for (image, code, says) in [
-        ("mysql:9", fault::NOT_FOUND, "It shares echo"),
-        ("echo", fault::USAGE, "does not say which version"),
-        ("", fault::USAGE, "is not an image"),
-    ] {
-        for op in [Op::ShareJoin, Op::ShareReady] {
-            let r = s.call(op, s.ask(image, "shop")).await;
-            assert_eq!(r.code, code, "{image}: {}", r.error);
-            assert!(r.error.contains(says), "{image}: {}", r.error);
-        }
+async fn settings_change_when_nobody_else_uses_it_or_a_person_agreed() {
+    let s = daemon(&folder("change")).await;
+    let first = s.told(Op::ShareReady, "db", "shop").await;
+    let mut ask = s.ask("db", "shop");
+    ask.settings = settings("echo:2", s.port);
+    let thief = Thief::at(&first.address);
+    let r = s.call(Op::ShareReady, ask.clone()).await;
+    assert!(r.ok, "{}", r.error);
+    assert_eq!(r.share.unwrap(), first, "its volumes are the same");
+    assert!(s.record().contains("echo:2") && echoes(&first.address).await);
+    // blog uses it too: refused, and nothing is stopped.
+    let mut client = TcpStream::connect(&first.address).await.unwrap();
+    assert!(one_word(&mut client).await);
+    let blog = ShareAsk {
+        settings: settings("echo:2", s.port),
+        ..s.ask("db", "blog")
+    };
+    assert!(s.call(Op::ShareJoin, blog).await.ok);
+    ask.settings = settings("echo:3", s.port);
+    let record = s.record();
+    for op in [Op::ShareJoin, Op::ShareReady] {
+        let r = s.call(op, ask.clone()).await;
+        assert_eq!(r.code, fault::DIFFERS);
+        let differs = r.share.unwrap().differs.unwrap();
+        assert_eq!(differs.settings, ["image"]);
+        assert_eq!(differs.projects, [s.project("blog")]);
+        assert!(r.error.contains("shared_name"), "{}", r.error);
     }
-    assert_eq!(s.record(), "");
+    assert_eq!(s.record(), record);
+    assert!(one_word(&mut client).await, "a refusal cuts nobody off");
+    // A person agreed. It has another volume now, so its data is new.
+    ask.change = true;
+    ask.settings["container"]["volumes"][0]["name"] = "other".into();
+    let changed = s.call(Op::ShareJoin, ask.clone()).await;
+    assert!(changed.ok, "{}", changed.error);
+    let told = s.call(Op::ShareReady, ask).await.share.unwrap();
+    assert_eq!(told.address, first.address);
+    assert!(told.data != first.data && !told.data.is_empty());
+    assert!(!one_word(&mut client).await, "it was made again");
+    assert_eq!(thief.got(), 0);
+    // blog runs on with it as it is, until its next start says its own settings.
+    let as_it_is = ShareAsk {
+        settings: serde_json::Value::Null,
+        ..s.ask("db", "blog")
+    };
+    assert!(s.call(Op::ShareReady, as_it_is).await.ok);
+    let r = s.call(Op::ShareJoin, s.ask("db", "blog")).await;
+    assert_eq!(r.code, fault::DIFFERS);
+    s.end().await;
+}
+
+/// New settings that cannot be run leave the container as it was.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_change_that_fails_is_taken_back() {
+    let s = daemon(&folder("unchanged")).await;
+    let at = s.ready("db", "shop").await;
+    let record = s.record();
+    let mut ask = s.ask("db", "shop");
+    ask.settings = settings("echo:2", s.port);
+    s.seen.broken.store(true, Ordering::SeqCst);
+    let r = s.call(Op::ShareReady, ask.clone()).await;
+    assert!(!r.ok && r.error.contains("it is broken"), "{}", r.error);
+    assert_eq!(s.record(), record);
+    assert!(echoes(&at).await);
+    ask.settings["container"]["volumes"][0]["path"] = "data".into();
+    let r = s.call(Op::ShareReady, ask).await;
+    assert_eq!(r.code, fault::USAGE);
+    assert!(!r.error.contains(SECRET), "{}", r.error);
     s.end().await;
 }
 
@@ -223,28 +263,31 @@ async fn what_has_no_recipe_or_no_version_is_refused_and_recorded_nowhere() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_port_that_projects_were_told_is_never_changed() {
     let s = daemon(&folder("port")).await;
-    let at = s.ready("echo:1", "shop").await;
-    let other = s.ready("echo:2", "shop").await;
+    let at = s.ready("db", "shop").await;
+    let other = s.ready("other", "shop").await;
     let record = s.record();
     let dir = s.stopped().await;
     let stranger = std::net::TcpListener::bind(&at).unwrap();
     let s = daemon(&dir).await;
     // The others are there.
     assert!(echoes(&other).await);
-    assert_eq!(s.names(), ["echo-2"]);
+    assert_eq!(s.names(), ["other"]);
     let port = at.rsplit_once(':').unwrap().1;
-    for op in [Op::ShareJoin, Op::ShareReady, Op::ShareReset] {
+    for op in [Op::ShareJoin, Op::ShareReady] {
         for project in ["shop", "blog"] {
-            let r = s.call(op, s.ask("echo:1", project)).await;
-            assert!(!r.ok && r.share.is_none(), "{op:?} {project}");
-            if (op, project) != (Op::ShareReset, "blog") {
-                let said = format!("its port {port} on 127.0.0.1 is held by");
-                assert!(r.error.contains(&said), "{op:?} {project}: {}", r.error);
-                assert!(
-                    r.error.contains(&format!("(pid {})", std::process::id())),
-                    "{}",
-                    r.error
-                );
+            for check in [false, true] {
+                let ask = ShareAsk {
+                    check,
+                    ..s.ask("db", project)
+                };
+                let r = s.call(op, ask).await;
+                assert!(!r.ok && r.share.is_none(), "{op:?} {project}");
+                for said in [
+                    format!("its port {port} on 127.0.0.1 is held by"),
+                    format!("(pid {})", std::process::id()),
+                ] {
+                    assert!(r.error.contains(&said), "{op:?} {project}: {}", r.error);
+                }
             }
         }
     }
@@ -257,32 +300,52 @@ async fn a_port_that_projects_were_told_is_never_changed() {
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    assert_eq!(s.names(), ["echo-1", "echo-2"]);
-    assert_eq!(s.ready("echo:1", "shop").await, at);
+    assert_eq!(s.names(), ["db", "other"]);
+    assert_eq!(s.ready("db", "shop").await, at);
     assert!(echoes(&at).await);
     s.end().await;
+}
+
+/// It tries to have an address again and again.
+struct Thief {
+    done: Arc<AtomicBool>,
+    trying: std::thread::JoinHandle<u64>,
+}
+
+impl Thief {
+    fn at(at: &str) -> Thief {
+        let (at, done) = (at.to_owned(), Arc::new(AtomicBool::new(false)));
+        let ends = done.clone();
+        let trying = std::thread::spawn(move || {
+            let mut got = 0;
+            while !ends.load(Ordering::SeqCst) {
+                got += u64::from(std::net::TcpListener::bind(&at).is_ok());
+                std::thread::sleep(Duration::from_micros(200));
+            }
+            got
+        });
+        Thief { done, trying }
+    }
+
+    /// How many times it had it.
+    fn got(self) -> u64 {
+        self.done.store(true, Ordering::SeqCst);
+        self.trying.join().unwrap()
+    }
+}
+
+/// One word there and back.
+async fn one_word(c: &mut TcpStream) -> bool {
+    let mut back = [0u8; 2];
+    c.write_all(b"hi").await.is_ok() && c.read_exact(&mut back).await.is_ok()
 }
 
 /// Nobody else gets the port while the daemon has it: not asleep, not off, not between the two halves of a restart.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_port_is_held_whatever_the_container_does() {
     let s = daemon(&folder("held")).await;
-    let at = s.ready("echo:1", "shop").await;
-    let (done, got) = (
-        Arc::new(AtomicBool::new(false)),
-        Arc::new(AtomicU64::new(0)),
-    );
-    let thief = {
-        let (at, done, got) = (at.clone(), done.clone(), got.clone());
-        std::thread::spawn(move || {
-            while !done.load(Ordering::SeqCst) {
-                if std::net::TcpListener::bind(&at).is_ok() {
-                    got.fetch_add(1, Ordering::SeqCst);
-                }
-                std::thread::sleep(Duration::from_micros(200));
-            }
-        })
-    };
+    let at = s.ready("db", "shop").await;
+    let thief = Thief::at(&at);
     for op in [
         Op::Sleep,
         Op::Restart,
@@ -291,28 +354,25 @@ async fn the_port_is_held_whatever_the_container_does() {
         Op::Restart,
         Op::Sleep,
     ] {
-        assert!(s.act(op, "echo:1").await.ok, "{op:?}");
+        assert!(s.act(op, "db").await.ok, "{op:?}");
         tokio::time::sleep(Duration::from_millis(30)).await;
     }
-    assert!(s.call(Op::ShareReset, s.ask("echo:1", "shop")).await.ok);
-    done.store(true, Ordering::SeqCst);
-    thief.join().unwrap();
-    assert_eq!(got.load(Ordering::SeqCst), 0);
-    assert_eq!(s.told(Op::ShareJoin, "echo:1", "shop").await.address, at);
+    assert_eq!(thief.got(), 0);
+    assert_eq!(s.told(Op::ShareJoin, "db", "shop").await.address, at);
     s.end().await;
 }
 
-/// What the zone's resolver answers for `echo-1`.
+/// What the zone's resolver answers for `db`.
 fn resolved(dir: &Path) -> Option<Ipv4Addr> {
     let zone = Zone::given(&dir.join("home"), "shared", Addressing::Shared);
-    zone.registry().resolve("echo-1.shared.doze")
+    zone.registry().resolve("db.shared.doze")
 }
 
 /// Projects that were told a port while there were no names keep it when there are, and again when there are none.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_port_told_without_names_outlives_names_coming_and_going() {
     let s = daemon(&folder("names")).await;
-    let at = s.ready("echo:1", "shop").await;
+    let at = s.ready("db", "shop").await;
     let dir = s.stopped().await;
     for names in [
         Addressing::Own,
@@ -322,7 +382,7 @@ async fn a_port_told_without_names_outlives_names_coming_and_going() {
     ] {
         let s = daemon_with(&dir, names).await;
         assert_eq!(
-            s.told(Op::ShareJoin, "echo:1", "shop").await.address,
+            s.told(Op::ShareJoin, "db", "shop").await.address,
             at,
             "{names:?}"
         );
@@ -330,11 +390,11 @@ async fn a_port_told_without_names_outlives_names_coming_and_going() {
         // One that was never told a port there, beside it.
         let blog = ShareAsk {
             no_names: false,
-            ..s.ask("echo:1", "blog")
+            ..s.ask("db", "blog")
         };
         let blog = s.call(Op::ShareJoin, blog).await.share.unwrap().address;
         assert_eq!(
-            blog.starts_with("echo-1.shared.doze:"),
+            blog.starts_with("db.shared.doze:"),
             names != Addressing::Off,
             "{blog}"
         );
@@ -350,7 +410,7 @@ async fn a_name_never_leads_to_a_stranger_on_loopback() {
     let s = daemon_with(&dir, Addressing::Own).await;
     let by_name = |s: &Shared| ShareAsk {
         no_names: false,
-        ..s.ask("echo:1", "shop")
+        ..s.ask("db", "shop")
     };
     let told = s
         .call(Op::ShareReady, by_name(&s))
@@ -358,7 +418,7 @@ async fn a_name_never_leads_to_a_stranger_on_loopback() {
         .share
         .unwrap()
         .address;
-    let port = told.strip_prefix("echo-1.shared.doze:").unwrap().to_owned();
+    let port = told.strip_prefix("db.shared.doze:").unwrap().to_owned();
     assert_ne!(resolved(&dir), Some(Ipv4Addr::LOCALHOST));
     s.stopped().await;
     for left in ["with addresses of their own", "on 127.0.0.1"] {

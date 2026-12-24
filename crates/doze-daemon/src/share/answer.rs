@@ -16,10 +16,10 @@ use std::time::Duration;
 const SLACK: Duration = Duration::from_secs(5);
 
 /// What a request that is refused is told: the sentence, its kind, and what comes with it.
-struct Refused {
-    why: String,
-    code: &'static str,
-    share: Option<ShareView>,
+pub(super) struct Refused {
+    pub(super) why: String,
+    pub(super) code: &'static str,
+    pub(super) share: Option<Box<ShareView>>,
 }
 
 impl Refused {
@@ -39,13 +39,40 @@ impl From<String> for Refused {
     }
 }
 
-/// The project whose stream `req` opens, connected until what this answers is dropped.
-pub(crate) fn connected(d: &Daemon, req: &Request) -> Option<Connected> {
-    let shares = d.inner.shares.as_ref()?;
+impl From<Refused> for Response {
+    fn from(r: Refused) -> Response {
+        Response {
+            share: r.share.map(|s| *s),
+            ..failed(&r.why, r.code)
+        }
+    }
+}
+
+/// This daemon is about to end, and takes nobody in any more.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Ending;
+
+impl std::fmt::Display for Ending {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(super::LEAVING)
+    }
+}
+
+/// The project whose stream `req` opens, connected until what this answers is dropped; `None`: it says none, as the
+/// app and the CLI do.
+///
+/// # Errors
+/// [`Ending`]: the project asks the next daemon.
+pub(crate) fn connected(d: &Daemon, req: &Request) -> Result<Option<Connected>, Ending> {
     let watches = req.topics.iter().any(|t| t == "instances");
-    let project = req.share.as_ref().filter(|_| watches)?;
-    let project = project::who(&project.project).ok()?;
-    Some(shares.connected(&project))
+    let ask = req.share.as_ref().filter(|_| watches);
+    let project = ask.and_then(|a| project::who(&a.project).ok());
+    let (Some(shares), Some(project)) = (&d.inner.shares, project) else {
+        return Ok(None);
+    };
+    // Counted while it is inside, so the daemon never ends between the two.
+    let _inside = d.inner.door.enter().ok_or(Ending)?;
+    Ok(Some(shares.connected(&project)))
 }
 
 pub(crate) async fn answer(d: &Daemon, op: Op, ask: Option<&ShareAsk>) -> Response {
@@ -67,10 +94,7 @@ pub(crate) async fn answer(d: &Daemon, op: Op, ask: Option<&ShareAsk>) -> Respon
             share: Some(share),
             ..Response::default()
         },
-        Err(r) => Response {
-            share: r.share,
-            ..failed(&r.why, r.code)
-        },
+        Err(refused) => refused.into(),
     }
 }
 
@@ -87,10 +111,8 @@ async fn asked(
         shares.keep(project, ask.names.clone()).await?;
         return Ok(ShareView::default());
     }
-    if !valid_name(&ask.name) {
-        return Err(usage(format!("{:?} is {NOT_A_NAME}", ask.name)));
-    }
     if op == Op::ShareQuiet {
+        named(&ask.name)?;
         let (name, data) = (ask.name.clone(), ask.data.clone());
         shares.quiet(project, name, data).await?;
         return Ok(ShareView::default());
@@ -99,12 +121,7 @@ async fn asked(
         serde_json::Value::Null => None,
         said => Some(settings(said).map_err(usage)?),
     };
-    let wanted = Wanted {
-        name: ask.name.clone(),
-        settings,
-        project,
-        change: ask.change,
-    };
+    let wanted = wanted(&project, &ask.name, settings, ask.change)?;
     if ask.check {
         would_join(d, host, shares, &wanted)
             .await
@@ -120,26 +137,52 @@ async fn asked(
     Ok(told(d, shares, ask))
 }
 
-/// The settings as the wire has them. What cannot be read is not quoted: it may be a value of `env`.
-fn settings(said: &serde_json::Value) -> Result<SharedSettings, String> {
-    let read: SharedSettings = serde_json::from_value(said.clone()).map_err(|_| {
-        "its settings cannot be read: this project's doze and the one that runs the shared containers do not agree on what they are"
-    })?;
-    read.check()?;
-    Ok(read)
+fn named(name: &str) -> Result<(), Refused> {
+    if valid_name(name) {
+        return Ok(());
+    }
+    let why = format!("{name:?} is {NOT_A_NAME}");
+    Err(Refused::new(why, fault::USAGE))
 }
 
-fn refused(no: No, w: &Wanted) -> Refused {
+/// What is asked, when it can be: by the one who `project` says it is, for a name and settings there can be.
+pub(super) fn wanted(
+    project: &ShareProject,
+    name: &str,
+    settings: Option<SharedSettings>,
+    change: bool,
+) -> Result<Wanted, Refused> {
+    let usage = |why| Refused::new(why, fault::USAGE);
+    named(name)?;
+    if let Some(s) = &settings {
+        s.check().map_err(usage)?;
+    }
+    Ok(Wanted {
+        name: name.to_owned(),
+        settings,
+        project: project::who(project).map_err(usage)?,
+        change,
+    })
+}
+
+/// The settings as the wire has them. What cannot be read is not quoted: it may be a value of `env`.
+fn settings(said: &serde_json::Value) -> Result<SharedSettings, String> {
+    serde_json::from_value(said.clone()).map_err(|_| {
+        "its settings cannot be read: this project's doze and the one that runs the shared containers do not agree on what they are".into()
+    })
+}
+
+pub(super) fn refused(no: No, w: &Wanted) -> Refused {
     match no {
         No::Why(why) => why.into(),
         No::NotAUser(why) => Refused::new(why, fault::NOT_A_USER),
         No::Differs(differs) => Refused {
             why: words::differs(&w.name, &differs, &w.project),
             code: fault::DIFFERS,
-            share: Some(ShareView {
+            share: Some(Box::new(ShareView {
                 differs: Some(differs),
                 ..ShareView::default()
-            }),
+            })),
         },
     }
 }

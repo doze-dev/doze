@@ -9,7 +9,8 @@ use doze_control::{Build, Response, fault};
 use std::time::Duration;
 
 /// What a request is told that came after the door was shut.
-pub(crate) const LEAVING: &str = "the shared containers are being taken over by a newer doze";
+pub(crate) const LEAVING: &str =
+    "the daemon of the shared containers is about to end; asked again, the next one answers";
 
 /// Between the yes and the end: the answer is still written to whoever asked.
 const LAST_WORDS: Duration = Duration::from_millis(250);
@@ -34,6 +35,7 @@ pub(crate) fn stop(d: &Daemon, asks: Option<&Build>) -> Response {
     }
     let clients = || -> u32 { d.engine().snapshot().iter().map(|i| i.conns).sum() };
     if d.inner.door.shut_if_empty(|| clients() == 0) {
+        crate::say::say(format_args!("doze {} takes over", asks.version));
         return Response {
             ok: true,
             ..Response::default()
@@ -51,9 +53,12 @@ pub(crate) fn stop(d: &Daemon, asks: Option<&Build>) -> Response {
 }
 
 impl Daemon {
-    /// Comes back when this daemon is to end because a newer doze takes its place.
+    /// Comes back when this daemon is to end because a newer doze takes its place, or nobody uses what it runs.
     pub(crate) async fn left(&self) {
-        self.inner.door.shut().await;
+        tokio::select! {
+            () = self.inner.door.shut() => {}
+            () = super::unused::unused(self) => {}
+        }
         tokio::time::sleep(LAST_WORDS).await;
     }
 }

@@ -79,6 +79,18 @@ async function emptied(w: World, during: (reset: Promise<void>) => Promise<void>
   for (const { m, last } of users) m.wrote.emptied(last);
 }
 
+/** The container and the volume of the shared `name` deleted by hand, past doze. */
+async function deleted(w: World, name: string): Promise<void> {
+  const all = JSON.parse((await w.engine.ask("GET", "/containers/json?all=1")).text) as { Id: string; Names: string[] }[];
+  const mine = all.filter((c) => c.Names.some((n) => n.includes(name)));
+  need(mine.length === 1, `one container is ${name}: ${JSON.stringify(all.map((c) => c.Names))}`);
+  need((await w.engine.ask("DELETE", `/containers/${mine[0]?.Id}?force=1`)).ok, "the container is removed");
+  const volumes = JSON.parse((await w.engine.ask("GET", "/volumes")).text).Volumes as { Name: string }[];
+  const its = volumes.filter((v) => v.Name.includes(name));
+  need(its.length === 1, `one volume is ${name}'s: ${JSON.stringify(volumes)}`);
+  need((await w.engine.ask("DELETE", `/volumes/${its[0]?.Name}`)).ok, "the volume is removed");
+}
+
 /** `m`'s database, its container with this time zone in its environment. */
 function withZone(m: Member, timezone?: string): Database {
   if (!("shared" in m.db)) throw new Error(`${m.name} shares nothing`);
@@ -295,15 +307,22 @@ export const STEPS: Record<string, Step> = {
     title: "its container and volume deleted by hand while both projects are up: their tasks run again",
     run: async (w) => {
       await stopShared(w);
-      const all = JSON.parse((await w.engine.ask("GET", "/containers/json?all=1")).text) as { Id: string; Names: string[] }[];
-      const mine = all.filter((c) => c.Names.some((n) => n.includes(EIGHTEEN)));
-      need(mine.length === 1, `one container is ${EIGHTEEN}: ${JSON.stringify(all.map((c) => c.Names))}`);
-      need((await w.engine.ask("DELETE", `/containers/${mine[0]?.Id}?force=1`)).ok, "the container is removed");
-      const volumes = JSON.parse((await w.engine.ask("GET", "/volumes")).text).Volumes as { Name: string }[];
-      const its = volumes.filter((v) => v.Name.includes(EIGHTEEN));
-      need(its.length === 1, `one volume is ${EIGHTEEN}'s: ${JSON.stringify(volumes)}`);
-      need((await w.engine.ask("DELETE", `/volumes/${its[0]?.Name}`)).ok, "the volume is removed");
+      await deleted(w, EIGHTEEN);
       for (const m of both(w)) m.wrote.emptied();
+    },
+  },
+  "volume-gone-awake": {
+    title: "the same while it is awake and an app of each signs in again and again: no app sees it before its task",
+    run: async (w) => {
+      const [a, b] = both(w);
+      await Promise.all([a, b].map((m) => w.must(m, "up", "loop")));
+      await Promise.all([w.writes(a), w.writes(b)]);
+      const last = [a.wrote.last, b.wrote.last];
+      const gone = deleted(w, EIGHTEEN);
+      await writing(w, a, writing(w, b, gone.then(() => sleep(12_000))));
+      a.wrote.emptied(last[0]);
+      b.wrote.emptied(last[1]);
+      await Promise.all([a, b].map((m) => w.must(m, "off", "loop")));
     },
   },
   differs: {
@@ -396,7 +415,7 @@ export const STEPS: Record<string, Step> = {
 /** Every step, in a fixed order. */
 export const IN_ORDER = [
   "first", "sleep", "wake-alpha", "wake-beta", "wake-both", "down", "kill-project", "kill-shared", "kill-shared-writing", "port-taken",
-  "stop-shared", "kill-engine", "reset-writing", "reset-down", "reset-killed", "volume-gone", "differs", "change-agreed", "two-names",
+  "stop-shared", "kill-engine", "reset-writing", "reset-down", "reset-killed", "volume-gone", "volume-gone-awake", "differs", "change-agreed", "two-names",
   "off-and-on", "version-and-back", "any-image", "upgrade-used", "upgrade-idle",
 ];
 

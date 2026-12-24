@@ -70,4 +70,3 @@ $ doze lint
 exit 0
 stdout:
 | ✓ doze.hcl is valid: 2 containers
-|   ! doze.hcl:6,1-15: container "db": DB_PASSWORD is not set, so env("DB_PASSWORD") is empty: set it, or give it a default, as in env("DB_PASSWORD", "…")

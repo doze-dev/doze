@@ -40,16 +40,13 @@ impl Gates {
     }
 
     /// Shuts it, and ends every connection through it.
-    pub fn shut(&self, name: &str) -> Turn {
-        let gates = crate::lock(&self.0);
-        let Some(gate) = gates.get(name) else {
-            return Turn(0);
-        };
-        gate.send_modify(|s| {
-            s.open = false;
-            s.shut += 1;
-        });
-        Turn(gate.borrow().shut)
+    pub fn shut(&self, name: &str) {
+        if let Some(gate) = crate::lock(&self.0).get(name) {
+            gate.send_modify(|s| {
+                s.open = false;
+                s.shut += 1;
+            });
+        }
     }
 
     /// Opens it, unless it was shut again since `turn`.
@@ -59,9 +56,9 @@ impl Gates {
         }
     }
 
-    /// The last shutting of it.
-    pub fn turn(&self, name: &str) -> Turn {
-        Turn(self.now(name).map_or(0, |s| s.shut))
+    /// The last shutting of it; `None`: it has no gate.
+    pub fn turn(&self, name: &str) -> Option<Turn> {
+        self.now(name).map(|s| Turn(s.shut))
     }
 
     /// Whether connections go through.
@@ -130,11 +127,13 @@ mod tests {
         let mut none = gates.arrive("app").unwrap();
         gates.put("db", true);
         let mut early = gates.arrive("db").unwrap();
-        let first = gates.shut("db");
+        gates.shut("db");
+        let first = gates.turn("db").unwrap();
         assert!(gates.arrive("db").is_none() && !gates.is_open("db"));
         assert!(!early.good() && over(&mut early).await);
         // Shut again: who knew of the first time alone opens nothing.
-        let second = gates.shut("db");
+        gates.shut("db");
+        let second = gates.turn("db").unwrap();
         gates.open("db", first);
         assert!(!gates.is_open("db"));
         gates.open("db", second);

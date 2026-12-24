@@ -4,6 +4,7 @@
 
 use super::engine::{Prepared, ensure};
 use super::first_start::{FirstStart, VOLUME_LABEL};
+use super::request::DATA_LABEL;
 use super::{ContainerPlanner, Want};
 use doze_containers_client::fake::FakeEngine;
 use std::collections::BTreeMap;
@@ -62,12 +63,13 @@ fn record(dir: &std::path::Path) -> FirstStart {
 }
 
 fn want(dir: &std::path::Path, src: &str) -> Want {
+    planner(dir, src).want().clone()
+}
+
+fn planner(dir: &std::path::Path, src: &str) -> ContainerPlanner {
     let cfg = config(dir, src);
     let i = cfg.instance("search").unwrap().clone();
-    ContainerPlanner::new(&cfg, &i, "doze".into())
-        .unwrap()
-        .want()
-        .clone()
+    ContainerPlanner::new(&cfg, &i, "doze".into()).unwrap()
 }
 
 fn script(lines: &[&str]) -> String {
@@ -107,17 +109,6 @@ fn up_pulls_the_missing_image_makes_the_volume_and_creates_without_starting() {
         ]
     );
     assert!(p.private_port.is_some_and(|p| p > 0));
-    let volume = fake
-        .seen()
-        .into_iter()
-        .find(|l| l.contains("volume.create"))
-        .unwrap();
-    let (_, word) = volume.split_once(r#""dev.doze.data":""#).unwrap();
-    let word = word.split('"').next().unwrap();
-    assert!(
-        word.len() == 16 && word.bytes().all(|b| b.is_ascii_hexdigit()),
-        "{volume}"
-    );
     let create = fake
         .seen()
         .into_iter()
@@ -147,11 +138,41 @@ fn up_pulls_the_missing_image_makes_the_volume_and_creates_without_starting() {
     let volume: serde_json::Value = serde_json::from_str(volume).unwrap();
     let id = volume["labels"][VOLUME_LABEL].as_str().unwrap();
     assert_eq!(id.len(), 32);
+    assert_eq!(volume["labels"][DATA_LABEL], id);
     let noted = config(&s.0, BLOCK).cluster_dir("search");
     let noted = std::path::Path::new(&noted).join("first-start.json");
     let noted: serde_json::Value = serde_json::from_slice(&std::fs::read(noted).unwrap()).unwrap();
     assert_eq!(noted["shop-search-data"]["id"], id);
     assert!(noted["shop-search-data"]["values"]["MEILI_ENV"].is_string());
+}
+
+/// `docker rm` while the daemon runs: its next start makes it again, and one that is there is not looked for twice.
+#[test]
+fn one_that_a_person_deleted_is_made_again() {
+    let s = Scratch::new("deleted");
+    let p = planner(&s.0, BLOCK);
+    let there = CREATED.replace("container.create", "container.inspect");
+    let made = [
+        NOT_THERE,
+        NO_IMAGES,
+        PULLED,
+        NO_VOLUMES,
+        VOLUME_MADE,
+        CREATED,
+    ];
+    let mut lines = made.to_vec();
+    lines.extend([there.as_str(), NOT_THERE]);
+    lines.extend(made);
+    let fake = FakeEngine::start(p.socket().parent().unwrap(), &script(&lines)).unwrap();
+    let first = p.prepare().unwrap();
+    assert_eq!(p.prepare().unwrap(), first);
+    assert_eq!(fake.ops().len(), made.len() + 1);
+    p.prepare().unwrap();
+    let created = |o: &&String| *o == "container.create";
+    assert_eq!(fake.ops().iter().filter(created).count(), 2);
+    // An engine that is away says nothing of it.
+    drop(fake);
+    p.prepare().unwrap();
 }
 
 #[test]

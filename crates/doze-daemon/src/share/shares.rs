@@ -1,6 +1,7 @@
 //! What the daemon of the shared containers knows of them besides its engine: the record, which run here, and which
 //! projects are connected.
 
+use super::absent::Absent;
 use super::store::{Store, Users};
 use crate::gate::Gates;
 use doze_control::ShareProject;
@@ -22,6 +23,8 @@ pub struct Limits {
     pub start: Duration,
     /// Between two tries at what failed: which data it is, or the record.
     pub again: Duration,
+    /// With nobody connected and none awake for so long, the daemon ends.
+    pub unused: Duration,
 }
 
 impl Default for Limits {
@@ -30,6 +33,7 @@ impl Default for Limits {
             answer: Duration::from_secs(60),
             start: Duration::from_secs(5),
             again: Duration::from_secs(1),
+            unused: Duration::from_secs(600),
         }
     }
 }
@@ -54,7 +58,6 @@ pub(super) struct Here {
     pub(super) unknown: Mutex<Option<String>>,
 }
 
-#[derive(Debug)]
 pub(super) struct Inner<F: Fs> {
     pub(super) store: Store<F>,
     pub(super) limits: Limits,
@@ -66,11 +69,21 @@ pub(super) struct Inner<F: Fs> {
     /// When projects could first connect.
     pub(super) began: OnceLock<Instant>,
     engine: OnceLock<(Engine, Gates)>,
+    /// Those of the record that are not here.
+    pub(super) absent: watch::Sender<BTreeMap<String, Absent>>,
 }
 
 /// All of them. Copies are the same ones.
-#[derive(Debug)]
 pub struct Shares<F: Fs = RealFs>(pub(super) Arc<Inner<F>>);
+
+/// The names alone: the engine has planners that have this again, without an end.
+impl<F: Fs> std::fmt::Debug for Shares<F> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let here = self.0.here.try_read();
+        let names: Vec<String> = here.map_or_else(|_| Vec::new(), |h| h.keys().cloned().collect());
+        f.debug_tuple("Shares").field(&names).finish()
+    }
+}
 
 impl<F: Fs> Clone for Shares<F> {
     fn clone(&self) -> Self {
@@ -112,6 +125,7 @@ impl<F: Fs> Shares<F> {
             moves: watch::Sender::default(),
             began: OnceLock::new(),
             engine: OnceLock::new(),
+            absent: watch::Sender::default(),
         }))
     }
 
@@ -181,7 +195,7 @@ impl<F: Fs> Shares<F> {
         self.0
             .connected
             .send_modify(|all| *all.entry(project.dir.clone()).or_default() += 1);
-        self.nudge();
+        self.moved();
         Connected {
             of: self.clone(),
             dir: project.dir.clone(),

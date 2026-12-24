@@ -9,8 +9,11 @@
 //! | it            | others   | yes, and a person agreed | [`Verdict::Change`] |
 //! | it            | others   | yes                     | [`Verdict::Differs`]: nothing is changed |
 //! | it, and the project uses it | none said |          | [`Verdict::Same`]: as it is now |
-//! | nothing, or the project does not use it | none said | | an error |
+//! | nothing, or the project does not use it | none said | | [`Not::AUser`] |
+//! | settings nobody can read | any | no, or a person agreed | [`Verdict::Change`] |
+//! | settings nobody can read | any | yes, or none said | [`Not::Read`] |
 
+use super::kept::Kept;
 use super::store::{Shared, Shut, Users};
 use super::words;
 use doze_config::SharedSettings;
@@ -37,7 +40,7 @@ pub(super) enum Verdict {
     /// `was`: what it was made with.
     Change {
         joined: bool,
-        was: SharedSettings,
+        was: Kept,
     },
     Differs(ShareDiffers),
 }
@@ -46,34 +49,44 @@ pub(super) enum Verdict {
 /// nothing.
 ///
 /// # Errors
-/// [`NotAUser`], when it was to be as it is.
+/// [`Not`]: it is not given, and nothing is changed.
 pub(super) fn judge(
     users: &mut Users,
     w: &Wanted,
     gone: &dyn Fn(&str) -> bool,
-) -> Result<Verdict, NotAUser> {
+) -> Result<Verdict, Not> {
     if let Some(s) = users.get_mut(&w.name) {
-        s.projects.retain(|p| p.dir == w.project.dir || !gone(&p.dir));
+        s.projects
+            .retain(|p| p.dir == w.project.dir || !gone(&p.dir));
     }
     let Some(settings) = &w.settings else {
         return match users.get(&w.name) {
-            Some(s) if s.used_by(&w.project.dir) => Ok(Verdict::Same { joined: false }),
-            _ => Err(NotAUser(words::not_a_user(&w.project.name, &w.name))),
+            Some(s) if s.used_by(&w.project.dir) => match s.settings.read() {
+                Ok(_) => Ok(Verdict::Same { joined: false }),
+                Err(why) => Err(Not::Read(why)),
+            },
+            _ => Err(Not::AUser(words::not_a_user(&w.project.name, &w.name))),
         };
     };
     let Some(shared) = users.get_mut(&w.name) else {
         let shared = Shared {
-            settings: settings.clone(),
+            settings: settings.clone().into(),
             projects: vec![w.project.clone()],
             ..Shared::default()
         };
         users.insert(w.name.clone(), shared);
         return Ok(Verdict::New);
     };
-    let differs = shared.settings.differs(settings);
     let others = shared.projects.iter().filter(|p| p.dir != w.project.dir);
     let others: Vec<ShareProject> = others.cloned().collect();
-    if !differs.is_empty() && !others.is_empty() && !w.change {
+    let alone = others.is_empty() || w.change;
+    let differs = match shared.settings.read() {
+        Ok(is) => is.differs(settings),
+        // Any are others than those.
+        Err(_) if alone => vec![String::new()],
+        Err(why) => return Err(Not::Read(why)),
+    };
+    if !differs.is_empty() && !alone {
         return Ok(Verdict::Differs(ShareDiffers {
             projects: others,
             settings: differs,
@@ -83,13 +96,18 @@ pub(super) fn judge(
     if differs.is_empty() {
         return Ok(Verdict::Same { joined });
     }
-    let was = std::mem::replace(&mut shared.settings, settings.clone());
+    let was = std::mem::replace(&mut shared.settings, settings.clone().into());
     Ok(Verdict::Change { joined, was })
 }
 
-/// Why nothing is given to a project that did not say its settings.
+/// Why it is not given, besides other settings.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct NotAUser(pub String);
+pub(super) enum Not {
+    /// It was to be as it is, for a project that does not use it.
+    AUser(String),
+    /// Its settings on the record cannot be read.
+    Read(String),
+}
 
 /// The project uses it from now on; whether it did not before.
 fn join(shared: &mut Shared, project: &ShareProject) -> bool {
