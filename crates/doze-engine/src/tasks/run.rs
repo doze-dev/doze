@@ -134,7 +134,7 @@ impl Engine {
         let _held = records_lock();
         let path = &self.stack().state_file;
         let mut a = Applied::load(path)?;
-        let again = super::ran_against(&all, name, &a.tasks, |t| self.task_at_work(t));
+        let again = super::ran_against(&all, name, &a.tasks, |t| self.task_at_work(t)).again;
         let mut changed = false;
         for t in super::needing(&all, name) {
             let why = format!("{name}'s data is new");
@@ -152,14 +152,24 @@ impl Engine {
         Ok(again)
     }
 
-    /// The tasks `data_is_new` would answer, with nothing written. It reads the state file.
-    pub fn tasks_to_run_again(&self, name: &str) -> std::io::Result<Vec<String>> {
+    /// The tasks that ran against the data of `name`: `data_is_new` would answer its `again`. It reads the state file.
+    pub fn tasks_ran_against(&self, name: &str) -> std::io::Result<super::RanAgainst> {
         let records = {
             let _held = records_lock();
             Applied::load(&self.stack().state_file)?.tasks
         };
         let at_work = |t: &str| self.task_at_work(t);
         Ok(super::ran_against(&self.nodes(), name, &records, at_work))
+    }
+
+    /// What is awake and needs one of `tasks`, and is no task: it goes on without them, and they run when it is
+    /// started again.
+    pub fn awake_needing(&self, tasks: &[String]) -> Vec<String> {
+        let nodes = self.nodes();
+        let needs = |n: &super::Node| !n.task && n.needs.iter().any(|t| tasks.contains(t));
+        let awake = |n: &String| self.get(n).is_some_and(|i| i.state.running());
+        let all = nodes.into_iter().filter(|(_, n)| needs(n));
+        all.map(|(name, _)| name).filter(awake).collect()
     }
 
     /// Task `name`'s run is under way: it has no record until it ends.

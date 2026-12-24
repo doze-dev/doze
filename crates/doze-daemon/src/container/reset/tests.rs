@@ -76,12 +76,12 @@ fn a_named_volume_goes_only_when_its_labels_say_this_block_made_it() {
         match left {
             None => {
                 assert_eq!(got.owed.volumes, ["shop-db-data"], "{labels}");
-                assert!(got.leaves.is_empty() && got.owed.empty, "{labels}");
+                assert!(got.leaves.is_empty() && got.empty, "{labels}");
             }
             Some(why) => {
                 assert_eq!(names(&got.leaves), [("shop-db-data", why)], "{labels}");
                 assert!(got.owed.volumes.is_empty(), "{labels}");
-                assert!(!got.owed.empty, "said empty on data it left: {labels}");
+                assert!(!got.empty, "said empty on data it left: {labels}");
             }
         }
     }
@@ -136,13 +136,18 @@ fn a_folder_of_this_machine_is_always_left() {
     assert_eq!(got.leaves.len(), 1);
     assert_eq!(got.leaves.first().unwrap().what, "folder");
     assert_eq!(got.leaves.first().unwrap().why, "a folder of this machine");
-    assert!(got.owed.empty);
+    assert!(got.empty);
+    // One it writes to, beside its volume: old data may be in it.
+    let more = "mount {\n source = \"./more\"\n path = \"/more\"\n}";
+    let got = sort(&with(more), Some(&own()), &[v()], &Owed::default()).unwrap();
+    assert_eq!(got.owed.volumes, ["shop-db-data"]);
+    assert!(!got.empty, "said empty with a folder it writes to left");
     // All it writes to is a folder: it does not start empty, and is not said to.
     let only = want(
         "container \"db\" {\n image = \"a\"\n mount {\n source = \"./data\"\n path = \"/data\"\n }\n}",
     );
     let got = sort(&only, Some(&own()), &[], &Owed::default()).unwrap();
-    assert!(!got.owed.empty);
+    assert!(!got.empty);
     assert_eq!(names(&got.deletes), [("shop-db", "")]);
 }
 
@@ -191,7 +196,7 @@ fn a_volume_in_use_elsewhere_or_a_container_of_another_maker_refuses_the_whole_r
 fn a_reset_taken_up_again_deletes_what_the_note_names_and_is_still_the_blocks() {
     let owed = Owed {
         volumes: vec![DRAWN.into(), "shop-db-old".into(), "shop-db-data".into()],
-        empty: true,
+        off: true,
     };
     let all = [
         volume(DRAWN, &json!({}), &[]),
@@ -206,14 +211,15 @@ fn a_reset_taken_up_again_deletes_what_the_note_names_and_is_still_the_blocks() 
         names(&got.leaves),
         [("shop-db-data", "the stack market made it")]
     );
-    assert!(got.owed.empty);
+    // The block writes to the other's volume, whose data stays.
+    assert!(!got.empty && got.owed.off);
 }
 
 #[test]
 fn a_note_reads_back_and_an_empty_or_broken_one_owes_nothing_by_name() {
     let owed = Owed {
         volumes: vec!["a".into(), "b".into()],
-        empty: true,
+        off: true,
     };
     assert_eq!(Owed::read(&owed.text()), owed);
     for text in ["", "{", "[]", "{\"volumes\":3}"] {

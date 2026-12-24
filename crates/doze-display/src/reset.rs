@@ -52,9 +52,12 @@ pub struct Reset {
     pub deletes: Vec<ResetItem>,
     /// What the block uses that is not the block's to delete, each with why.
     pub leaves: Vec<ResetItem>,
-    /// The tasks that ran against the old data, which run again at their next trigger.
+    /// The tasks that ran against the old data. They run again when they are next needed, if it starts `empty`; if not,
+    /// only when asked for.
     pub again: Vec<String>,
-    /// It starts empty. Not so when all it writes to is left.
+    /// What is awake and needs one of `again`: they run when it is restarted.
+    pub restart: Vec<String>,
+    /// It starts empty. Not so when something it writes to is left: its old data may be in it.
     pub empty: bool,
     /// Why a reset would delete nothing now; empty when it can go ahead.
     pub refused: String,
@@ -81,19 +84,41 @@ impl Reset {
         all.join(", ")
     }
 
-    /// How the next wake finds it, and what runs again: `the next wake starts it empty, and migrate runs again`.
+    /// How the next wake finds it, and the tasks that ran against the old data: `the next wake starts it empty, and
+    /// migrate runs again when it is next needed`.
     #[must_use]
     pub fn next_said(&self) -> String {
-        let start = if self.empty {
-            "the next wake starts it empty"
-        } else {
-            "the next wake starts it on the data that is left"
-        };
-        match self.again.as_slice() {
-            [] => start.to_owned(),
-            [one] => format!("{start}, and {one} runs again"),
-            many => format!("{start}, and {} run again", many.join(", ")),
+        if !self.empty {
+            let start = "the next wake starts it on what is left; its old data may be there";
+            return match self.again.as_slice() {
+                [] => start.to_owned(),
+                all => format!(
+                    "{start}, so {} not run again by {}: {}",
+                    does(all, "does", "do"),
+                    if all.len() == 1 {
+                        "itself"
+                    } else {
+                        "themselves"
+                    },
+                    runs_them(all)
+                ),
+            };
         }
+        let mut out = "the next wake starts it empty".to_owned();
+        if !self.again.is_empty() {
+            let (runs, is) = (does(&self.again, "runs", "run"), self.again.len() == 1);
+            let needed = if is { "it is" } else { "they are" };
+            out.push_str(&format!(", and {runs} again when {needed} next needed"));
+        }
+        if !self.restart.is_empty() {
+            out.push_str(&format!(
+                "; {} awake already: `doze restart {}` runs {} now",
+                does(&self.restart, "is", "are"),
+                self.restart.join(" "),
+                if self.again.len() == 1 { "it" } else { "them" }
+            ));
+        }
+        out
     }
 
     /// The line after a reset, following the instance's name: what went, what is left and why, what comes next.
@@ -148,6 +173,23 @@ impl Reset {
     }
 }
 
+/// `migrate runs`, `migrate, seed run`.
+fn does(all: &[String], one: &str, many: &str) -> String {
+    format!(
+        "{} {}",
+        all.join(", "),
+        if all.len() == 1 { one } else { many }
+    )
+}
+
+/// The command that runs tasks which do not run by themselves: `doze task` takes one.
+fn runs_them(tasks: &[String]) -> String {
+    match tasks {
+        [one] => format!("`doze task {one}` runs it"),
+        _ => "`doze task <name>` runs one".to_owned(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -176,11 +218,11 @@ mod tests {
             )],
             again: vec!["migrate".into(), "seed".into()],
             empty: true,
-            refused: String::new(),
+            ..Reset::default()
         };
         assert_eq!(
             r.done(Some("/Users/a")),
-            "reset — deleted container shop-db, volume shop-db-data, unnamed volume abababababab; left folder ~/shop/seed (a folder of this machine); the next wake starts it empty, and migrate, seed run again"
+            "reset — deleted container shop-db, volume shop-db-data, unnamed volume abababababab; left folder ~/shop/seed (a folder of this machine); the next wake starts it empty, and migrate, seed run again when they are next needed"
         );
         r = Reset {
             leaves: r.leaves,
@@ -188,7 +230,40 @@ mod tests {
         };
         assert_eq!(
             r.done(None),
-            "reset — there was nothing to delete; left folder /Users/a/shop/seed (a folder of this machine); the next wake starts it on the data that is left"
+            "reset — there was nothing to delete; left folder /Users/a/shop/seed (a folder of this machine); the next wake starts it on what is left; its old data may be there"
+        );
+    }
+
+    /// The tasks run when something that needs them next starts, which what is awake already does not: it is named. With
+    /// old data perhaps there still, they are not said to run at all.
+    #[test]
+    fn what_comes_next_says_when_the_tasks_run_and_what_has_to_be_restarted_for_it() {
+        let said = |again: &[&str], restart: &[&str], empty: bool| {
+            let all = |n: &[&str]| n.iter().map(|n| (*n).to_owned()).collect();
+            Reset {
+                again: all(again),
+                restart: all(restart),
+                empty,
+                ..Reset::default()
+            }
+            .next_said()
+        };
+        assert_eq!(said(&[], &[], true), "the next wake starts it empty");
+        assert_eq!(
+            said(&["migrate"], &["api"], true),
+            "the next wake starts it empty, and migrate runs again when it is next needed; api is awake already: `doze restart api` runs it now"
+        );
+        assert_eq!(
+            said(&["migrate", "seed"], &["api", "web"], true),
+            "the next wake starts it empty, and migrate, seed run again when they are next needed; api, web are awake already: `doze restart api web` runs them now"
+        );
+        assert_eq!(
+            said(&["migrate"], &[], false),
+            "the next wake starts it on what is left; its old data may be there, so migrate does not run again by itself: `doze task migrate` runs it"
+        );
+        assert_eq!(
+            said(&["migrate", "seed"], &[], false),
+            "the next wake starts it on what is left; its old data may be there, so migrate, seed do not run again by themselves: `doze task <name>` runs one"
         );
     }
 

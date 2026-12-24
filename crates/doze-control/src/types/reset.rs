@@ -12,10 +12,14 @@ pub struct ResetView {
     /// What the block uses that is not the block's to delete, each with why.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub leaves: Vec<ResetItemView>,
-    /// The tasks that ran against the old data, which run again at their next trigger.
+    /// The tasks that ran against the old data. They run again when they are next needed, if it starts `empty`; if not,
+    /// only when asked for.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub again: Vec<String>,
-    /// It starts empty (not when all it writes to is left).
+    /// What is awake and needs one of `again`: they run when it is restarted.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub restart: Vec<String>,
+    /// It starts empty: nothing it writes to is left.
     pub empty: bool,
     /// Why a reset would delete nothing now; empty when it can go ahead.
     #[serde(skip_serializing_if = "String::is_empty")]
@@ -77,6 +81,7 @@ impl ResetView {
             deletes: items(&self.deletes),
             leaves: items(&self.leaves),
             again: self.again.clone(),
+            restart: self.restart.clone(),
             empty: self.empty,
             refused: self.refused.clone(),
         }

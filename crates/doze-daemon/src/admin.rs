@@ -40,8 +40,6 @@ fn not_declared(name: &str) -> Response {
 pub(crate) struct KeptOff<T> {
     pub(crate) made: T,
     pub(crate) put_back: Result<(), String>,
-    /// The instance was on before and was left turned off, because of what the work made.
-    pub(crate) left_off: bool,
 }
 
 /// Runs `work` on `name` (`doing` says what it is, as in "is being reset") while nothing can start it: holds the
@@ -53,14 +51,16 @@ pub(crate) struct KeptOff<T> {
 /// The work owns the hold, not the request: it runs as a task of its own, so when the caller gives up half-way (its
 /// client hung up and the request was dropped) the work goes on to its end with the instance still off and the
 /// name still held, and only then puts the instance back. A folder half deleted is never started on: `back` says,
-/// of what the work made, whether the instance may go back into the run at all. `first` runs once the name is held and
-/// before the instance is stopped, for what has to end while it still answers.
+/// of what the work made, whether the instance may go back into the run at all. `was_off` says whether it was off before
+/// ([`off_now`], or what a note of earlier work says), which the work is told: it is then left off. `first` runs once the
+/// name is held and before the instance is stopped, for what has to end while it still answers.
 pub(crate) async fn while_kept_off<T, F>(
     d: &Daemon,
     name: &str,
     doing: &'static str,
+    was_off: fn(&doze_engine::Engine, &str) -> bool,
     first: impl Future<Output = ()> + Send + 'static,
-    work: impl FnOnce() -> F + Send + 'static,
+    work: impl FnOnce(bool) -> F + Send + 'static,
     back: fn(&T) -> bool,
 ) -> Result<KeptOff<T>, String>
 where
@@ -71,7 +71,7 @@ where
     let (e, owned) = (d.engine().clone(), name.to_owned());
     let job = tokio::spawn(async move {
         let (_held, name) = (held, owned);
-        let was_off = e.get(&name).is_some_and(|i| i.off);
+        let was_off = was_off(&e, &name);
         // For a task that ends without reaching its last lines (its work panicked).
         let mut guard = PutBack {
             engine: e.clone(),
@@ -82,9 +82,8 @@ where
         e.set_off(&name, true)
             .await
             .map_err(|err| format!("stopping {name:?}: {err}"))?;
-        let made = work().await;
-        let left_off = !was_off && !back(&made);
-        let put_back = match was_off || left_off {
+        let made = work(was_off).await;
+        let put_back = match was_off || !back(&made) {
             true => Ok(()),
             false => e.set_off(&name, false).await.map_err(|err| {
                 format!(
@@ -93,14 +92,23 @@ where
             }),
         };
         guard.owed = false;
-        Ok(KeptOff {
-            made,
-            put_back,
-            left_off,
-        })
+        Ok(KeptOff { made, put_back })
     });
     job.await
         .map_err(|err| format!("the work on {name:?} ended before it was done: {err}"))?
+}
+
+/// `name` is turned off.
+fn off_now(e: &doze_engine::Engine, name: &str) -> bool {
+    e.get(name).is_some_and(|i| i.off)
+}
+
+/// `name` was turned off before its reset: a reset that failed left it off, and its note says how it was before that.
+fn off_before(e: &doze_engine::Engine, name: &str) -> bool {
+    match owed_of(&resetting_note(&e.stack().cluster_dir(name))) {
+        Some(owed) => owed.off,
+        None => off_now(e, name),
+    }
 }
 
 /// Puts an instance that [`while_kept_off`] turned off back into the run when its task ends without doing so.
@@ -158,17 +166,17 @@ pub(crate) async fn reset(d: &Daemon, name: &str, agreed: Option<Vec<String>>) -
             }
         }
     };
-    let work = move || async move {
+    let work = move |was_off| async move {
         // Its containers go with its data (`crate::container::for_modules`).
         crate::container::for_modules::remove_owned_by(owned.module(&its)).await;
         // A data folder can hold many files, and the task record is a file rewritten: on a blocking thread.
         let e = owned.engine().clone();
         let wiped = owned
-            .heavy(move || wipe(&e, &its, block.as_deref(), agreed.as_deref()))
+            .heavy(move || wipe(&e, &its, block.as_deref(), agreed.as_deref(), was_off))
             .await;
         wiped.map_err(NotReset::midway).and_then(|w| w)
     };
-    match while_kept_off(d, name, "reset", its_tasks, work, whole).await {
+    match while_kept_off(d, name, "reset", off_before, its_tasks, work, whole).await {
         Err(err) => failed(err, ""),
         Ok(KeptOff {
             made: Ok(did),
@@ -178,13 +186,9 @@ pub(crate) async fn reset(d: &Daemon, name: &str, agreed: Option<Vec<String>>) -
             Ok(()) => Response { reset: did, ..ok() },
             Err(err) => failed(format!("the data of {name:?} was removed, but {err}"), ""),
         },
-        Ok(KeptOff {
-            made: Err(not),
-            left_off,
-            ..
-        }) => {
+        Ok(KeptOff { made: Err(not), .. }) => {
             let said = if not.begun {
-                not_reset(name, &not.why, left_off)
+                not_reset(name, &not.why)
             } else {
                 nothing_removed(name, &not.why)
             };
@@ -218,14 +222,9 @@ async fn stop_its_tasks(e: &doze_engine::Engine, name: &str) {
 }
 
 /// What to say of a reset that did not remove everything: what is left, that nothing starts on it, and the way on.
-pub(crate) fn not_reset(name: &str, why: &str, left_off: bool) -> String {
-    let on = if left_off {
-        format!(", then `doze on {name}`")
-    } else {
-        String::new()
-    };
+pub(crate) fn not_reset(name: &str, why: &str) -> String {
     format!(
-        "{why}. {name:?} stays turned off so that nothing starts on what is left of its data: run `doze reset {name}` again{on}"
+        "{why}. {name:?} stays turned off so that nothing starts on what is left of its data: run `doze reset {name}` again, which puts it back as it was"
     )
 }
 
@@ -249,7 +248,7 @@ pub(crate) fn owed_of(note: &std::path::Path) -> Option<Owed> {
 
 /// Writes the note whole or not at all (a file beside it, renamed over it): one that is there already names what was
 /// deleted before, and must not be lost to a crash here.
-fn write_note(note: &std::path::Path, owed: &Owed) -> Result<(), String> {
+pub(crate) fn write_note(note: &std::path::Path, owed: &Owed) -> Result<(), String> {
     let write = || {
         if let Some(dir) = note.parent() {
             std::fs::create_dir_all(dir)?;
@@ -315,17 +314,21 @@ fn migrating_note(data: &std::path::Path) -> Option<std::path::PathBuf> {
 /// Removes `name`'s container and its volumes (`container`, when it is a container block), its data and run folders and
 /// the note of an unfinished migrate, and has the tasks that need new data run again, all between writing and removing
 /// the note that a reset is under way. Answers what it did to a container. `agreed`: nothing else of a container's is
-/// deleted. It blocks.
+/// deleted. `was_off`: how it was before, kept in the note for a reset that takes this one up. It blocks.
 pub(crate) fn wipe(
     e: &doze_engine::Engine,
     name: &str,
     container: Option<&ContainerPlanner>,
     agreed: Option<&[String]>,
+    was_off: bool,
 ) -> Result<Option<ResetView>, NotReset> {
     let data = e.stack().cluster_dir(name);
     let note = resetting_note(&data);
     let earlier = owed_of(&note);
-    let owed = earlier.clone().unwrap_or_default();
+    let owed = Owed {
+        off: was_off,
+        ..earlier.clone().unwrap_or_default()
+    };
     // One an earlier reset left half done is still that, however early this one ends.
     let begun = |not: NotReset| NotReset {
         begun: not.begun || earlier.is_some(),
@@ -334,8 +337,7 @@ pub(crate) fn wipe(
     let folder = container.and_then(|_| crate::reset_plan::folder_held(&data));
     // The last look before anything goes: what it found is what is deleted.
     let mut begin = |found: &Found| {
-        e.tasks_to_run_again(name)
-            .map_err(|err| crate::reset_plan::no_record(&err))?;
+        crate::reset_plan::Tasks::of(e, name)?;
         let deletes: Vec<_> = found.deletes.iter().chain(&folder).cloned().collect();
         match crate::reset_plan::not_agreed(&deletes, agreed) {
             Some(why) => Err(why),
@@ -354,12 +356,8 @@ pub(crate) fn wipe(
         }
     }
     remove_folders(&e.stack(), name).map_err(NotReset::midway)?;
-    if let Some(plan) = did.as_mut().filter(|p| p.empty) {
-        plan.again = e.data_is_new(name).map_err(|err| {
-            NotReset::midway(format!(
-                "the data of {name:?} is removed, but the tasks that ran against it could not be told to run again: {err}"
-            ))
-        })?;
+    if let Some(plan) = did.as_mut() {
+        settle_tasks(e, name, plan)?;
     }
     if e.is_task(name) {
         e.set_task_record(name, None);
@@ -371,6 +369,22 @@ pub(crate) fn wipe(
         ))),
         _ => Ok(did),
     }
+}
+
+/// Has the tasks that ran against the data of `name` run again, when it starts empty, and says in `plan` which. When it
+/// does not, what they did may still be there, and none is touched.
+fn settle_tasks(e: &doze_engine::Engine, name: &str, plan: &mut ResetView) -> Result<(), NotReset> {
+    crate::reset_plan::Tasks::of(e, name)
+        .map_err(NotReset::midway)?
+        .put(plan);
+    if plan.empty {
+        e.data_is_new(name).map_err(|err| {
+            NotReset::midway(format!(
+                "the data of {name:?} is removed, but the tasks that ran against it could not be told to run again: {err}"
+            ))
+        })?;
+    }
+    Ok(())
 }
 
 /// Removes `name`'s data and run folders, then the note of an unfinished migrate.
@@ -569,8 +583,9 @@ pub(crate) async fn migrate(d: &Daemon, name: &str) -> Response {
         d,
         name,
         "migrated",
+        off_now,
         async {},
-        move || async move { mi.migrate(&ctx).await },
+        move |_| async move { mi.migrate(&ctx).await },
         // A migrate that failed leaves its own note, which refuses the start and says how to mend it.
         |_| true,
     )

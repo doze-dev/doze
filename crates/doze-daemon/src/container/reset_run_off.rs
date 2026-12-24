@@ -7,7 +7,10 @@ use super::reset::{Found, NotReset, Owed};
 impl ContainerPlanner {
     /// Nothing of a container's is here.
     pub(crate) fn reset_plan(&self, _owed: &Owed) -> Result<Found, String> {
-        Ok(Found::default())
+        Ok(Found {
+            empty: true,
+            ..Found::default()
+        })
     }
 
     /// No volume is known here.
@@ -23,6 +26,7 @@ impl ContainerPlanner {
     ) -> Result<Found, NotReset> {
         let found = Found {
             owed: owed.clone(),
+            empty: true,
             ..Found::default()
         };
         begin(&found).map_err(NotReset::before)?;

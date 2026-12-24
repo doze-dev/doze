@@ -824,10 +824,56 @@ async fn the_plan_names_what_the_reset_then_does() {
     assert_eq!(
         planned.words().done(None),
         format!(
-            "reset — deleted container shop-db, volume shop-db-data; left folder {} (a folder of this machine); the next wake starts it empty, and migrate runs again",
+            "reset — deleted container shop-db, volume shop-db-data; left folder {} (a folder of this machine); the next wake starts it empty, and migrate runs again when it is next needed",
             seed.display()
         )
     );
+}
+
+/// Something db writes to is left (a folder it mounts to write in), so its old data may be there still: it is not said
+/// to start empty, and the tasks do not run again by themselves, which over old data could fail or do harm. The
+/// command that runs them is named, in the question and after.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_reset_that_leaves_what_the_block_writes_to_runs_no_task_again() {
+    let s = Scratch::new("writable");
+    let src = DB.replace(
+        "port  = 5432",
+        "port  = 5432\n  mount {\n source = \"./more\"\n path = \"/more\"\n }",
+    );
+    let (d, e, _p) = daemon(&s.0, &src);
+    ran(&e, "migrate");
+    let _fake = willing(&s.0, true, &[data(&[OURS])], &[]);
+    let planned = crate::reset_plan::answer(&d, "db").await.reset.unwrap();
+    drop(_fake);
+    let fake = willing(&s.0, true, &[data(&[OURS])], &[]);
+    let r = admin::reset(&d, "db", None).await;
+    assert!(r.ok, "{}", r.error);
+    assert_eq!(removed(&fake), ["shop-db-data"]);
+    assert_eq!(r.reset.as_ref(), Some(&planned));
+    assert!(e.task_record("migrate").unwrap().stale.is_empty());
+    let next = "the next wake starts it on what is left; its old data may be there, so migrate does not run again by itself: `doze task migrate` runs it";
+    assert_eq!(planned.words().next_said(), next);
+}
+
+/// A reset that failed left db off; the one that then succeeds puts it back as it was before the first.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_second_reset_puts_the_instance_back_as_it_was_before_the_first() {
+    for was_off in [false, true] {
+        let s = Scratch::new("back");
+        let (d, e, _p) = daemon(&s.0, DB);
+        e.set_off("db", was_off).await.unwrap();
+        let fake = failing(&s.0, 1);
+        for _ in 0..2 {
+            let r = admin::reset(&d, "db", None).await;
+            assert!(!r.ok && e.get("db").unwrap().off);
+            assert!(!r.error.contains("doze on"), "{}", r.error);
+        }
+        drop(fake);
+        let _fake = willing(&s.0, true, &[data(&[OURS])], &[]);
+        let r = admin::reset(&d, "db", None).await;
+        assert!(r.ok, "{}", r.error);
+        assert_eq!(e.get("db").unwrap().off, was_off);
+    }
 }
 
 /// With no daemon to ask, the plan is made from doze.hcl, the engine and the record of what ran: the same as the

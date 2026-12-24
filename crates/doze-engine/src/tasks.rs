@@ -131,18 +131,36 @@ pub fn needing(all: &BTreeMap<String, Node>, name: &str) -> BTreeSet<String> {
     out
 }
 
-/// Those of [`needing`] that ran against the data of `name`, or are at work on it, and that something's start runs (a
-/// `manual` one runs only when asked for): the tasks that run again when that data is new.
+/// The tasks that ran against the data of an instance ([`ran_against`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RanAgainst {
+    /// They run again, by themselves, once that data is new.
+    pub again: Vec<String>,
+    /// Those of them that are done, and so do not run again by themselves while that data is not new. One that failed,
+    /// or that is stopped at its work, runs again either way.
+    pub done: Vec<String>,
+}
+
+/// Those of [`needing`] that ran against the data of `name`, or are at work on it, and that something's start runs: a
+/// `manual` one runs only when asked for.
 pub fn ran_against(
     all: &BTreeMap<String, Node>,
     name: &str,
     records: &BTreeMap<String, TaskRecord>,
     at_work: impl Fn(&str) -> bool,
-) -> Vec<String> {
-    let ran = |t: &String| {
-        !all.get(t).is_some_and(|n| n.manual) && (at_work(t) || records.contains_key(t))
-    };
-    needing(all, name).into_iter().filter(ran).collect()
+) -> RanAgainst {
+    let mut out = RanAgainst::default();
+    for t in needing(all, name) {
+        let (working, last) = (at_work(&t), records.get(&t));
+        if all.get(&t).is_some_and(|n| n.manual) || !(working || last.is_some()) {
+            continue;
+        }
+        if !working && last.is_some_and(|r| r.result == "done" && r.stale.is_empty()) {
+            out.done.push(t.clone());
+        }
+        out.again.push(t);
+    }
+    out
 }
 
 /// Why a task is asked to run.

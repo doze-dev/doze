@@ -25,13 +25,14 @@ use doze_control::ResetItemView;
 use doze_runspec::Mount;
 
 /// What a reset will delete, written in the note that it is under way, so the daemon that finishes a reset cut short
-/// knows what a container already removed had, and whether the instance starts empty.
+/// knows what a container already removed had. Any instance's note may say it was off; the rest is a container's.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Owed {
     /// The volumes, by the engine's name.
     pub(crate) volumes: Vec<String>,
-    /// It starts empty: not all it writes to is left.
-    pub(crate) empty: bool,
+    /// The instance was turned off before the reset: one that is done puts it back as it was, and by then it is off
+    /// either way.
+    pub(crate) off: bool,
 }
 
 impl Owed {
@@ -45,12 +46,12 @@ impl Owed {
         names
     }
 
-    /// As the note holds it: `{"empty":true,"volumes":["shop-db-data"]}`; nothing for a reset with no container.
+    /// As the note holds it: `{"off":true,"volumes":["shop-db-data"]}`; nothing when there is nothing to say.
     pub(crate) fn text(&self) -> String {
         if *self == Owed::default() {
             return String::new();
         }
-        serde_json::json!({"volumes": self.volumes, "empty": self.empty}).to_string()
+        serde_json::json!({"volumes": self.volumes, "off": self.off}).to_string()
     }
 
     /// Reads a note. One that is empty or does not read owes nothing by name: what the engine has says the rest.
@@ -65,7 +66,7 @@ impl Owed {
                 .flatten()
                 .filter_map(|n| n.as_str().map(str::to_owned))
                 .collect(),
-            empty: v.get("empty").and_then(serde_json::Value::as_bool) == Some(true),
+            off: v.get("off").and_then(serde_json::Value::as_bool) == Some(true),
         }
     }
 }
@@ -78,6 +79,8 @@ pub(crate) struct Found {
     pub(crate) deletes: Vec<ResetItemView>,
     pub(crate) leaves: Vec<ResetItemView>,
     pub(crate) owed: Owed,
+    /// It starts empty: nothing it writes to is left, where its old data could be.
+    pub(crate) empty: bool,
 }
 
 /// A reset that did not finish.
@@ -137,7 +140,7 @@ pub(super) fn sort(
 ) -> Result<Found, Refusal> {
     // Only what is proven to be the block's now is owed on: a name in the note may since be someone else's volume.
     let mut out = Found::default();
-    out.owed.empty = owed.empty;
+    out.owed.off = owed.off;
     if let Some(c) = container {
         if !made_by(&c.request.labels, want) {
             return Err(Refusal::NotOurs(c.name.clone()));
@@ -149,7 +152,6 @@ pub(super) fn sort(
     for name in &want.volumes {
         let Some(v) = all.iter().find(|v| &v.name == name) else {
             // Not made yet, or removed by a reset cut short: the next start makes it, empty.
-            out.owed.empty = true;
             continue;
         };
         match maker(v, want) {
@@ -189,7 +191,7 @@ pub(super) fn sort(
         }
     }
     // With nowhere else to write, what it wrote was in the container itself, which goes.
-    out.owed.empty |= !out.owed.volumes.is_empty() || !writes_to_left;
+    out.empty = !writes_to_left;
     Ok(out)
 }
 

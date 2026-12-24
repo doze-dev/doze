@@ -212,8 +212,19 @@ fn reset_container(plan: &mut Plan, name: &str, r: &doze_display::Reset) {
         plan.step(name, Op::Do, left, i.why.clone());
     }
     for task in &r.again {
-        let why = format!("it ran against the old data of {name}; when it is next needed");
-        plan.step(name, Op::Do, format!("run {task} again"), why);
+        if r.empty {
+            let why = format!("it ran against the old data of {name}; when it is next needed");
+            plan.step(name, Op::Do, format!("run {task} again"), why);
+        } else {
+            let why = format!(
+                "the old data of {name} may be in what is left; `doze task {task}` runs it"
+            );
+            plan.step(name, Op::Do, format!("leave {task} as it is"), why);
+        }
+    }
+    for app in &r.restart {
+        let why = format!("it is awake, and needs what runs again; `doze restart {app}` runs that");
+        plan.step(name, Op::Do, format!("leave {app} running"), why);
     }
     if plan.groups.iter().all(|g| g.title != name) {
         plan.unchanged(name);

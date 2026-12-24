@@ -112,7 +112,7 @@ async fn work_outlives_a_request_given_up_and_then_puts_the_instance_back() {
     let (finish, wait) = mpsc::channel::<()>();
     let working = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let (owned, w) = (d.clone(), std::sync::Arc::clone(&working));
-    let work = move || async move {
+    let work = move |_| async move {
         // Real work on a blocking thread, as a wipe of a big folder is.
         let _ = owned
             .heavy(move || {
@@ -122,7 +122,7 @@ async fn work_outlives_a_request_given_up_and_then_puts_the_instance_back() {
             })
             .await;
     };
-    let request = while_kept_off(&d, "db", "reset", async {}, work, |()| true);
+    let request = while_kept_off(&d, "db", "reset", off_now, async {}, work, |()| true);
     assert!(
         tokio::time::timeout(Duration::from_millis(500), request)
             .await
@@ -248,7 +248,7 @@ async fn a_reset_that_fails_part_way_leaves_the_instance_off_and_says_what_is_le
     assert!(
         r.error.contains(&data.display().to_string())
             && r.error.contains("stays turned off")
-            && r.error.contains("`doze reset db` again, then `doze on db`"),
+            && r.error.contains("`doze reset db` again, which puts it back as it was"),
         "{}",
         r.error
     );

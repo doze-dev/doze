@@ -131,10 +131,15 @@ One engine per machine, owned by the engine (the VM, its sleep, its activation).
   note does not name (that is what was agreed to), or says what is in the way. It says so as it goes, and the rest of the stack waits 30 s for it at most: after that
   the block stays off, and its name held, until the deleting ends. The engine may say nothing to one request for 60 s
   (one that never answers fails the reset, it does not hold it). `doze reset <n>` again does the same. Gone is said only after the engine no longer lists the volumes.
-- Tasks that need the block, directly or through another task, ran against the old data: each runs again at its next
-  trigger, `db's data is new` its reason (a `manual` one still only when asked for). One still running is stopped
-  first. A reset that leaves everything the block writes to makes nothing new, and no task runs again. A module's
-  reset does not do this.
+- Tasks that need the block, directly or through another task (never through an app), ran against the old data: each
+  runs again when something that needs it next starts, `db's data is new` its reason (a `manual` one still only when
+  asked for). One still running is stopped first, while the block still answers. What is awake and needs one of them
+  goes on without it: the question and the line after name it, with the `doze restart` that runs the task. When
+  anything the block writes to is left (a `mount` that is not `read_only`, a volume that is not its own), its old data
+  may be there: it is not said to start empty, no task runs again by itself, and `doze task <name>` is named for those
+  that ran. A module's reset does none of this.
+- A reset that failed leaves the block off, and the one that then succeeds puts it back as it was before the first: the
+  note says whether it was off.
 - No engine: the container's start fails with doze-containers-view's `engine_down` words and fix (one home); modules
   and apps come up as usual. `doze up` exits 10 only when the person named the container.
 

@@ -6,9 +6,9 @@
 //! that nothing can turn it on or reset it again under the work ([`hold`]).
 
 use crate::Daemon;
-use crate::admin::{not_reset, owed_of, resetting_note, wipe};
+use crate::admin::{not_reset, owed_of, resetting_note, wipe, write_note};
 use crate::container::ContainerPlanner;
-use crate::container::reset::NotReset;
+use crate::container::reset::{NotReset, Owed};
 use doze_control::ResetView;
 use doze_engine::Engine;
 use std::sync::Arc;
@@ -99,11 +99,18 @@ fn begin(
     block: Option<Arc<ContainerPlanner>>,
 ) -> Option<tokio::task::JoinHandle<Result<Option<ResetView>, NotReset>>> {
     let data = e.stack().cluster_dir(name);
-    let owed = owed_of(&resetting_note(&data))?;
+    let note = resetting_note(&data);
+    let owed = owed_of(&note)?;
     let agreed = block.as_ref().map(|p| owed.agreed(p.want(), &data));
     let (e, name) = (e.clone(), name.to_owned());
     Some(tokio::task::spawn_blocking(move || {
-        wipe(&e, &name, block.as_deref(), agreed.as_deref())
+        // Off is of one run of the daemon: in this one nobody turned it off, and a reset that takes this one up must
+        // not leave it so.
+        if owed.off {
+            let on = Owed { off: false, ..owed };
+            write_note(&note, &on).map_err(NotReset::midway)?;
+        }
+        wipe(&e, &name, block.as_deref(), agreed.as_deref(), false)
     }))
 }
 
@@ -129,7 +136,7 @@ async fn ended(
             let _ = e.set_off(name, true).await;
             say(format!(
                 "the reset of {name:?} that an earlier doze daemon was stopped in the middle of could not be finished: {}",
-                not_reset(name, &not.why, true)
+                not_reset(name, &not.why)
             ));
             false
         }

@@ -7,7 +7,7 @@ use crate::admin::{owed_of, resetting_note};
 use crate::container::ContainerPlanner;
 use crate::container::reset::{Found, Owed};
 use doze_control::{ResetItemView, ResetView, Response, fault};
-use doze_engine::tasks::Node;
+use doze_engine::tasks::{Node, RanAgainst};
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -35,7 +35,7 @@ pub(crate) async fn of(d: &Daemon, name: &str) -> ResetView {
     };
     let (e, its) = (d.engine().clone(), name.to_owned());
     // The engine is asked over its socket, and files are read: on a blocking thread.
-    d.heavy(move || of_container(&block, &data, e.tasks_to_run_again(&its)))
+    d.heavy(move || of_container(&block, &data, &Tasks::of(&e, &its)))
         .await
         .unwrap_or_else(refused)
 }
@@ -48,11 +48,14 @@ pub fn declared(cfg: &doze_config::Config, name: &str) -> Option<ResetView> {
     let Some(block) = ContainerPlanner::new(cfg, i, "doze".into()) else {
         return Some(folder_only(&data));
     };
-    let again = doze_engine::applied::Applied::load(&cfg.state_file()).map(|a| {
-        // No daemon runs, so no task is at work.
-        doze_engine::tasks::ran_against(&nodes(cfg), name, &a.tasks, |_| false)
-    });
-    Some(of_container(&block, &data, again))
+    // No daemon runs, so no task is at work, and nothing is awake.
+    let tasks = doze_engine::applied::Applied::load(&cfg.state_file())
+        .map(|a| Tasks {
+            ran: doze_engine::tasks::ran_against(&nodes(cfg), name, &a.tasks, |_| false),
+            awake: Vec::new(),
+        })
+        .map_err(|err| no_record(&err));
+    Some(of_container(&block, &data, &tasks))
 }
 
 /// What doze.hcl declares, for the rule of which tasks run again: the same as the engine's stack has.
@@ -66,32 +69,55 @@ fn nodes(cfg: &doze_config::Config) -> BTreeMap<String, Node> {
     all.map(|i| (i.name.clone(), node(i))).collect()
 }
 
-fn of_container(
-    block: &ContainerPlanner,
-    data: &Path,
-    again: std::io::Result<Vec<String>>,
-) -> ResetView {
-    let again = match again {
-        Ok(again) => again,
-        Err(err) => return refused(no_record(&err)),
+fn of_container(block: &ContainerPlanner, data: &Path, tasks: &Result<Tasks, String>) -> ResetView {
+    let tasks = match tasks {
+        Ok(tasks) => tasks,
+        Err(why) => return refused(why.clone()),
     };
     let owed: Owed = owed_of(&resetting_note(data)).unwrap_or_default();
     match block.reset_plan(&owed) {
         Ok(found) => {
             let mut v = view(found);
             v.deletes.extend(folder_held(data));
-            if v.empty {
-                v.again = again;
-            }
+            tasks.put(&mut v);
             v
         }
         Err(why) => refused(why),
     }
 }
 
+/// The tasks a reset has to do with.
+pub(crate) struct Tasks {
+    ran: RanAgainst,
+    /// What is awake and needs one that runs again.
+    awake: Vec<String>,
+}
+
+impl Tasks {
+    /// While a daemon runs. It reads a file. `Err`: why nothing may be deleted.
+    pub(crate) fn of(e: &doze_engine::Engine, name: &str) -> Result<Tasks, String> {
+        let ran = e.tasks_ran_against(name).map_err(|err| no_record(&err))?;
+        Ok(Tasks {
+            awake: e.awake_needing(&ran.again),
+            ran,
+        })
+    }
+
+    /// Those that run again, and what has to be restarted for it, when the instance starts empty; else those that are
+    /// done and stay so, since what they did may still be there.
+    pub(crate) fn put(&self, v: &mut ResetView) {
+        if v.empty {
+            v.again.clone_from(&self.ran.again);
+            v.restart.clone_from(&self.awake);
+        } else {
+            v.again.clone_from(&self.ran.done);
+        }
+    }
+}
+
 /// Why nothing is deleted while the record of what ran does not read. The tasks that ran against the data are marked in
 /// it once the data is gone: found broken only then, it would leave them `done` for good.
-pub(crate) fn no_record(err: &std::io::Error) -> String {
+fn no_record(err: &std::io::Error) -> String {
     format!(
         "{err}. That file says which tasks ran against this data: mend it, or move it away (doze then runs every task, and applies what modules declare, again)"
     )
@@ -118,7 +144,7 @@ pub(crate) fn view(found: Found) -> ResetView {
     ResetView {
         deletes: found.deletes,
         leaves: found.leaves,
-        empty: found.owed.empty,
+        empty: found.empty,
         ..ResetView::default()
     }
 }
