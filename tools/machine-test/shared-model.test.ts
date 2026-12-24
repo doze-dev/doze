@@ -29,6 +29,20 @@ test("what was deleted may not come back", () => {
   expect(w.judge([old], 1)).toHaveLength(1);
 });
 
+test("what was written while the data was deleted may be there or not", () => {
+  const w = new Written("alpha");
+  const [old, during] = [w.next(), w.next()];
+  w.sure.add(old);
+  w.sure.add(during);
+  w.emptied(1);
+  expect(w.judge([], 1)).toEqual([]);
+  expect(w.judge([during], 1)).toHaveLength(1);
+  const again = new Written("beta");
+  again.sure.add(again.next());
+  again.emptied(0);
+  expect(again.judge(["beta-1"], 1)).toEqual([]);
+});
+
 test("one seed is one order", () => {
   const names = ["a", "b", "c"];
   expect(order(names, 20, random(7))).toEqual(order(names, 20, random(7)));
@@ -40,5 +54,6 @@ test("the command line", () => {
   expect(parse(["--doze", "d", "--set", "s", "--random", "5", "--seed", "9"], { seed: 1 })).toMatchObject({ random: 5, seed: 9 });
   expect(parse(["--doze", "d"], { seed: 1 })).toBe("--doze and --set are needed");
   expect(parse(["--doze", "d", "--set", "s", "--seed", "x"], { seed: 1 })).toContain("whole number");
+  expect(parse(["--doze", "d", "--signals", "--set", "s"], { seed: 1 })).toMatchObject({ signals: true, keep: false });
   expect(parse(["--doze"], { seed: 1 })).toBe("--doze takes a value");
 });

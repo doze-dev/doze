@@ -2,7 +2,7 @@
 // must hold, and the random order of the steps. A row's id starts with its project's name, so another project's row is
 // known by sight.
 
-/** What one project wrote into its own part. */
+/** What one project wrote into its own database. */
 export class Written {
   /** Acknowledged: each must be there. */
   readonly sure = new Set<string>();
@@ -25,10 +25,18 @@ export class Written {
     this.n = Math.max(this.n, other.n);
   }
 
-  /** Its data was deleted: nothing written before may be there again. */
-  emptied(): void {
+  /** The number of its last row. */
+  get last(): number {
+    return this.n;
+  }
+
+  /** Its data was deleted: nothing written before may be there again. When it wrote on meanwhile, `from` is the last row
+   * before the deletion was asked for: what was written after that is there or is not, as it came before or after. */
+  emptied(from = this.n): void {
+    const later = [...this.sure, ...this.maybe].filter((id) => Number(id.split("-").pop()) > from);
     this.sure.clear();
     this.maybe.clear();
+    for (const id of later) this.maybe.add(id);
     this.runs = 1;
   }
 
@@ -80,15 +88,17 @@ export type Args = {
   seed: number;
   only: string[];
   keep: boolean;
+  /** Write down who asks a daemon to stop. */
+  signals: boolean;
 };
 
 /** The command line, or what is wrong with it. */
 export function parse(argv: string[], env: { seed: number }): Args | string {
-  const a: Args = { doze: "", old: "", set: "", images: "", random: 0, seed: env.seed, only: [], keep: false };
+  const a: Args = { doze: "", old: "", set: "", images: "", random: 0, seed: env.seed, only: [], keep: false, signals: false };
   for (let i = 0; i < argv.length; i++) {
     const flag = argv[i] as string;
-    if (flag === "--keep") {
-      a.keep = true;
+    if (flag === "--keep" || flag === "--signals") {
+      a[flag === "--keep" ? "keep" : "signals"] = true;
       continue;
     }
     const value = argv[++i];

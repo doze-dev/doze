@@ -1,13 +1,13 @@
 // The machine of the shared-containers proof: a throwaway doze home with its own containers engine, the projects in it,
 // and what each of them wrote. Steps act on it (shared-steps.ts); `check` compares it with what every project reads back.
 
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { type Answer, ask } from "./shared-control";
 import { Engine } from "./shared-engine";
 import { listen } from "./shared-port";
 import { Written } from "./shared-model";
-import { type Database, type Project, writeProject } from "./shared-stacks";
+import { type Database, type Project, SECRET, shareName, writeProject } from "./shared-stacks";
 import { alive, run, type Ran, say, sleep } from "./sys";
 
 export type Member = Project & { db: Database; up: boolean; wrote: Written };
@@ -18,6 +18,8 @@ export class World {
   readonly kept = new Map<string, Written>();
   /** Every pid of a daemon seen: none may outlive the run. */
   readonly pids = new Set<number>();
+  /** What `doze` printed that it may not: a value of a container's environment. */
+  private readonly said: string[] = [];
 
   constructor(
     /** The doze every command is run with. */
@@ -52,6 +54,7 @@ export class World {
   /** `doze …` in a project. */
   async in(m: Member, ...argv: string[]): Promise<Ran> {
     const r = await run([this.doze, ...argv], { cwd: m.dir, env: this.env, timeoutMs: 180_000 });
+    if ((r.out + r.err).includes(SECRET)) this.said.push(`doze ${argv.join(" ")} in ${m.name} printed a value of the environment`);
     this.remember();
     return r;
   }
@@ -113,7 +116,7 @@ export class World {
   }
 
   /** `op` asked of the shared daemon. */
-  private asked(op: string, db?: string): Promise<Answer> {
+  asked(op: string, db?: string): Promise<Answer> {
     return ask(join(this.state("shared") ?? "/nonexistent", "run", "doze.admin.sock"), op, db);
   }
 
@@ -153,21 +156,23 @@ export class World {
     return (JSON.parse(record) as Record<string, { port: number }>)[name]?.port ?? 0;
   }
 
-  /** Whether each part can be signed in to from here, past the apps: what fails in an app and not here is the app's. */
+  /** Whether each project's database can be read from here, past the apps: what fails in an app and not here is the app's. */
   async doors(): Promise<string[]> {
-    const record = join(this.state("shared") ?? "/nonexistent", "shares.json");
-    if (!existsSync(record)) return ["no shares.json"];
-    type Kept = Record<string, { port: number; parts: { stack: string; password: string }[] }>;
     const said: string[] = [];
-    for (const [name, { port, parts }] of Object.entries(JSON.parse(readFileSync(record, "utf8")) as Kept)) {
-      for (const p of parts) {
-        const sql = new Bun.SQL(`postgres://${p.stack}:${p.password}@127.0.0.1:${port}/${p.stack}?sslmode=disable`, { max: 1, connectionTimeout: 20 });
-        const got = await sql`SELECT count(*)::int AS n FROM rows`.then((r) => `${r[0].n} rows`, String);
-        await sql.end().catch(() => {});
-        said.push(`${name} as ${p.stack}, from here: ${got}`);
-      }
+    for (const m of this.members.values()) {
+      const name = shareName(m.db);
+      if (!m.up || !name) continue;
+      const sql = new Bun.SQL(`postgres://postgres:${SECRET}@127.0.0.1:${this.port(name)}/${m.name}?sslmode=disable`, { max: 1, connectionTimeout: 20 });
+      const got = await sql`SELECT count(*)::int AS n FROM rows`.then((r) => `${r[0].n} rows`, String);
+      await sql.end().catch(() => {});
+      said.push(`${m.name} in ${name}, from here: ${got}`);
     }
     return said;
+  }
+
+  /** The projects the shared daemon says use `name`. */
+  async users(name: string): Promise<string[]> {
+    return ((await this.shared(name))?.used_by ?? []).sort();
   }
 
   /** One row written through the project's app. `false`: what became of it is not known. */
@@ -178,6 +183,8 @@ export class World {
       const r = await fetch(`http://127.0.0.1:${m.port}/write?id=${id}`, { method: "POST", signal: AbortSignal.timeout(60_000) });
       if (!r.ok) {
         this.lastError = await r.text();
+        // Its task makes both before the app starts: an app that finds none was let in before its task ended.
+        if (/does not exist/.test(this.lastError)) this.early.push(`${m.name}'s app was let in before its task: ${this.lastError}`);
         return false;
       }
     } catch (e) {
@@ -189,6 +196,7 @@ export class World {
     return true;
   }
   lastError = "";
+  private readonly early: string[] = [];
 
   /** One row, tried again for as long as things may take to be back. */
   async writes(m: Member, seconds = 90): Promise<void> {
@@ -224,26 +232,35 @@ export class World {
       wrong.push(...m.wrote.judge(rows, runs));
       await this.writes(m);
     }
-    wrong.push(...this.leaks());
+    wrong.push(...this.early.splice(0), ...this.loops(), ...this.leaks());
     this.remember();
     return wrong;
   }
 
-  /** The passwords of the parts, looked for in every file of the home but the record that keeps them. */
-  leaks(): string[] {
-    const record = join(this.state("shared") ?? "/nonexistent", "shares.json");
-    if (!existsSync(record)) return [];
-    const secrets = [...readFileSync(record, "utf8").matchAll(/"password": "([0-9a-f]+)"/g)].map((m) => m[1] as string);
+  /** What the apps that never let go saw too early. */
+  private loops(): string[] {
     const found: string[] = [];
+    for (const m of this.members.values()) {
+      const file = join(m.dir, "loop.early");
+      if (!existsSync(file)) continue;
+      const lines = readFileSync(file, "utf8").trim().split("\n");
+      found.push(`${m.name}'s loop was let in before its task ${lines.length} times: ${lines[0]}`);
+      rmSync(file);
+    }
+    return found;
+  }
+
+  /** The value of the containers' environment, looked for in what was printed and in every file of the home but the 0600
+   * record that keeps it. */
+  private leaks(): string[] {
+    const record = join(this.state("shared") ?? "/nonexistent", "shares.json");
+    const found = this.said.splice(0);
     const look = (dir: string) => {
       for (const e of readdirSync(dir, { withFileTypes: true })) {
         const at = join(dir, e.name);
         if (at === record || at === join(this.home, "containers")) continue;
         if (e.isDirectory()) look(at);
-        else if (e.isFile()) {
-          const text = readFileSync(at, "latin1");
-          if (secrets.some((s) => text.includes(s))) found.push(`${at} holds a part's password`);
-        }
+        else if (e.isFile() && readFileSync(at, "latin1").includes(SECRET)) found.push(`${at} holds a value of the environment`);
       }
     };
     look(this.home);

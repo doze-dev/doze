@@ -1,8 +1,9 @@
-// The proof that projects can share one container and lose nothing: real projects, one real Postgres, a containers engine
-// and a doze home of its own, and one failure after another. After each step every project that runs reads back exactly
-// the rows it wrote, its migration has run once in the data that is there, and no file of the home holds a password.
+// The proof that projects can share containers and lose nothing: real projects and images, a containers engine and a doze
+// home of its own, and one failure after another. After each step every project that runs reads back exactly the rows it
+// wrote, its task has run once in the data that is there, none of its apps was let in before that task, and no file of the
+// home and nothing doze printed holds a value of a container's environment.
 //
-//   just shared-proof --doze target/debug/doze --set DIR [--old DOZE] [--images DIR] [--random N] [--seed S] [--only a,b] [--keep]
+//   just shared-proof --doze target/debug/doze --set DIR [--old DOZE] [--images DIR] [--random N] [--seed S] [--only a,b] [--keep] [--signals]
 //
 //   --doze    the doze to test
 //   --old     an older one, for the upgrade steps, which are left out without it: both built with a release's number
@@ -15,6 +16,7 @@
 //   --seed    the order's seed; it is printed, and the same seed gives the same order
 //   --only    these steps, in this order (`first` comes before them)
 //   --keep    leave the throwaway folder for reading
+//   --signals write down who asks a daemon to stop, and fail when it was nobody of this proof (a Mac)
 //
 // It touches nothing of the person's: no launchd job, no sudo, names off, ports that were free, HOME and DOZE_HOME in a
 // temporary folder. It needs a Mac or Linux with the engine set, about 2 GB of memory, and the network once.
@@ -25,11 +27,13 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { Engine } from "./shared-engine";
 import { order, parse, random } from "./shared-model";
-import { ANY, IMAGE, IN_ORDER, scene, STEPS } from "./shared-steps";
+import { IMAGES as OTHERS } from "./shared-images";
+import { ANALYTICS, ANY, IMAGE, IN_ORDER, scene, STEPS } from "./shared-steps";
+import { Signals } from "./shared-signals";
 import { World } from "./shared-world";
 import { run, say } from "./sys";
 
-const IMAGES = Object.values(IMAGE);
+const IMAGES = [...Object.values(IMAGE), ...OTHERS];
 
 const args = parse(process.argv.slice(2), { seed: Math.floor(Math.random() * 1e9) });
 if (typeof args === "string") {
@@ -42,7 +46,7 @@ if (unknown.length) {
   process.exit(2);
 }
 
-/** `count` ports in a row of free ones, each still free with 1000 added (a project's own container has that one). */
+/** `count` ports in a row of free ones, each still free with 1000 and with 2000 added (a project's own container and its second app have those). */
 async function freePorts(count: number): Promise<number[]> {
   const free = (port: number) =>
     new Promise<boolean>((ok) => {
@@ -53,7 +57,7 @@ async function freePorts(count: number): Promise<number[]> {
   const found: number[] = [];
   while (found.length < count) {
     const port = 21_000 + Math.floor(Math.random() * 20_000);
-    if (!found.includes(port) && (await free(port)) && (await free(port + 1000))) found.push(port);
+    if (!found.includes(port) && (await free(port)) && (await free(port + 1000)) && (await free(port + 2000))) found.push(port);
   }
   return found;
 }
@@ -77,9 +81,8 @@ const env: Record<string, string> = {
   LANG: "en_US.UTF-8",
   // A release build would ask the network for a newer one.
   DOZE_NO_UPDATE_NOTIFIER: "1",
-  // By hand, to see what a daemon does from inside it: a library to load into each, and its settings.
-  ...Object.fromEntries(Object.entries(process.env).filter(([k]) => /^(DYLD_INSERT_LIBRARIES|LD_PRELOAD|SPY_LOG)$/.test(k))),
 };
+let signals: Signals | null = null;
 const engine = new Engine(home, resolve(args.set), env);
 const world = new World(resolve(args.doze), args.old && resolve(args.old), work, home, env, engine);
 
@@ -111,10 +114,14 @@ async function main(a: Exclude<typeof args, string>): Promise<number> {
   const names = a.only.length ? ["first", ...a.only.filter((n) => n !== "first")] : a.random ? ["first", ...order(can(ANY), a.random, random(a.seed))] : can(IN_ORDER);
   if (a.random) say(`seed ${a.seed}: ${names.join(" ")}`);
   await images();
+  if (a.signals) {
+    signals = await Signals.build(work, [world.doze, world.old]);
+    Object.assign(world.env, signals.env);
+  }
   const [pa, pb, pc] = (await freePorts(3)) as [number, number, number];
   world.add("alpha", pa, { shared: IMAGE.eighteen });
   world.add("beta", pb, { shared: IMAGE.eighteen });
-  world.add("gamma", pc, { shared: IMAGE.seventeen });
+  world.add("gamma", pc, { shared: IMAGE.eighteen, as: ANALYTICS });
   for (const [i, name] of names.entries()) {
     const step = STEPS[name];
     if (!step) continue;
@@ -126,6 +133,7 @@ async function main(a: Exclude<typeof args, string>): Promise<number> {
     } catch (e) {
       wrong = [e instanceof Error ? e.message : String(e)];
     }
+    wrong.push(...(signals?.strange() ?? []).map((l) => `asked to stop by nobody here: ${l}`));
     const took = ((performance.now() - from) / 1000).toFixed(1);
     say(`${wrong.length ? "FAIL" : "ok  "} ${String(i + 1).padStart(2)} ${name.padEnd(20)} ${took.padStart(6)}s  ${step.title}`);
     if (wrong.length) {
