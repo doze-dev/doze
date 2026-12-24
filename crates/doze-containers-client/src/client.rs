@@ -24,6 +24,8 @@ pub struct Client {
     reader: BufReader<Polled>,
     next: u64,
     engine_version: String,
+    /// The connection failed, or the engine said nothing for too long.
+    lost: bool,
 }
 
 fn broken(e: impl std::fmt::Display) -> Fault {
@@ -141,6 +143,7 @@ impl Client {
             reader,
             next: 1,
             engine_version,
+            lost: false,
         })
     }
 
@@ -158,22 +161,31 @@ impl Client {
         &self.engine_version
     }
 
+    /// The engine is not heard any more, so what the last call asked for may have been done all the same.
+    #[must_use]
+    pub fn is_lost(&self) -> bool {
+        self.lost
+    }
+
     fn send(&mut self, op: Op) -> Result<u64, Fault> {
         let id = self.next;
         self.next += 1;
-        self.stream
-            .write_all(&wire::encode(&Request { id, op })?)
-            .map_err(broken)?;
+        let line = wire::encode(&Request { id, op })?;
+        let sent = self.stream.write_all(&line);
+        self.lost = sent.is_err();
+        sent.map_err(broken)?;
         Ok(id)
     }
 
     fn frame(&mut self) -> Result<Frame, Fault> {
         let mut line = Vec::new();
-        match self.reader.read_until(b'\n', &mut line) {
-            Ok(n) if n > 0 => wire::decode(&line),
-            Ok(_) => Err(broken("it closed")),
-            Err(e) => Err(broken(e)),
-        }
+        let why = match self.reader.read_until(b'\n', &mut line) {
+            Ok(n) if n > 0 => return wire::decode(&line),
+            Ok(_) => broken("it closed"),
+            Err(e) => broken(e),
+        };
+        self.lost = true;
+        Err(why)
     }
 
     /// Sends a unary request and waits for its answer.

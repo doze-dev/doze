@@ -237,5 +237,6 @@ fn an_engine_that_says_nothing_fails_the_call_in_time() {
     let _open = greets.join().unwrap();
     let fault = client.call(Op::VolumeList).unwrap_err();
     assert!(fault.message.contains("it said nothing"), "{fault:?}");
+    assert!(client.is_lost(), "what it asked for may be done yet");
     assert!(from.elapsed().as_secs() < 5, "{:?}", from.elapsed());
 }
