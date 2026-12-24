@@ -65,6 +65,9 @@ pub(crate) async fn reread(d: &Daemon) -> Response {
 }
 
 async fn taken(d: &Daemon) -> Result<(), String> {
+    if d.inner.host.is_some() {
+        return Err("the shared containers are in no file that could be read again".into());
+    }
     if d.inner.live.is_none() {
         return Err("this daemon cannot read doze.hcl again".into());
     }

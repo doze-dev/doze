@@ -10,7 +10,7 @@ use doze_engine::stack::{BoxFuture, Endpoint, PlanCtx, Planned, Planner};
 use doze_engine::{Engine, Service};
 use doze_module_proto::msg::instance::Address;
 use doze_module_proto::msg::run::{Plan, Process};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -145,17 +145,10 @@ async fn served(tag: &str) -> Served {
     };
     let mut d = Daemon::at(e.clone(), Default::default(), info, dir.join("s.sock"));
     Arc::get_mut(&mut d.inner).unwrap().door = front.door().clone();
-    let shared = Path::new("/h/shared");
-    let parts = Parts::new(
-        doze_fs::fs::RealFs,
-        &dir,
-        shared,
-        Vec::new(),
-        Limits::default(),
-    );
+    let parts = Parts::new(doze_fs::fs::RealFs, &dir, Limits::default());
     let at = front.endpoint("db").unwrap();
     Served {
-        d: d.with_parts(Some(parts)),
+        d: d.sharing(parts, Box::new(crate::share::fake::Nothing)),
         at,
         dir,
         _front: front,

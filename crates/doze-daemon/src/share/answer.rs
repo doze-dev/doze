@@ -1,9 +1,10 @@
-//! The `share.` ops of the control socket: another stack's daemon asks for its part of a container of this one.
+//! The `share.` ops of the control socket: a project's daemon asks for its part of the container of an image.
 
-use super::Parts;
-use super::words;
+use super::host::{Host, joined, unused};
+use super::{Parts, words};
 use crate::Daemon;
-use crate::unary::{aligned, code, failed, paused};
+use crate::unary::{aligned, code, failed};
+use doze_config::shared_image::SharedImage;
 use doze_control::{Op, Response, ShareAsk, ShareView, fault};
 use doze_engine::{Cause, Error};
 
@@ -21,16 +22,18 @@ impl From<String> for Refused {
 }
 
 pub(crate) async fn answer(d: &Daemon, op: Op, ask: Option<&ShareAsk>) -> Response {
-    let done = match (ask, &d.inner.parts) {
+    let sharing = d.inner.parts.as_ref().zip(d.inner.host.as_ref());
+    let done = match (ask, sharing) {
         (None, _) => Err(Refused {
             why: format!("{} needs to be told who asks (share)", op.as_str()),
             code: fault::USAGE,
         }),
         (Some(_), None) => Err(Refused {
-            why: "this stack shares nothing: only the shared stack's containers have parts".into(),
+            why: "this daemon shares nothing: only doze's own for the shared containers does"
+                .into(),
             code: fault::USAGE,
         }),
-        (Some(ask), Some(parts)) => asked(d, parts, op, ask).await,
+        (Some(ask), Some((parts, host))) => asked(d, host, parts, op, ask).await,
     };
     match done {
         Ok(share) => Response {
@@ -42,51 +45,82 @@ pub(crate) async fn answer(d: &Daemon, op: Op, ask: Option<&ShareAsk>) -> Respon
     }
 }
 
-async fn asked(d: &Daemon, parts: &Parts, op: Op, ask: &ShareAsk) -> Result<ShareView, Refused> {
-    let Some(name) = parts.of_image(&ask.image) else {
-        return Err(Refused {
-            why: parts.not_declared(&ask.image),
-            code: fault::NOT_FOUND,
-        });
-    };
-    let name = name.as_str();
-    let address = address(d, name, ask);
+async fn asked(
+    d: &Daemon,
+    host: &Host,
+    parts: &Parts,
+    op: Op,
+    ask: &ShareAsk,
+) -> Result<ShareView, Refused> {
+    let image = SharedImage::read(&ask.image).map_err(|why| Refused {
+        why,
+        code: fault::USAGE,
+    })?;
     let who = (ask.stack.clone(), ask.dir.clone());
     if op == Op::ShareReset {
-        parts.may_reset(name, who).await?;
-        awake(d, name, ask).await?;
-        let _awake = d.engine().hold(name);
-        parts.reset(name, &ask.stack, ask.forget).await?;
-        if ask.forget {
-            return Ok(ShareView {
-                address,
-                ..ShareView::default()
-            });
+        let key = parts.key_of(&image).await.map_err(|why| Refused {
+            why,
+            code: fault::NOT_FOUND,
+        })?;
+        if let Some(gone) = reset(d, host, parts, (&key, &image), ask).await? {
+            return Ok(gone);
         }
     }
-    // Joined, and the answer to the join, whatever the container does.
-    let who = (ask.stack.clone(), ask.dir.clone());
-    let mut told = parts.join(name, who.clone(), address.clone()).await?;
+    host.maker().has(&image).map_err(|why| Refused {
+        why,
+        code: fault::NOT_FOUND,
+    })?;
+    let key = joined(d, host, parts, &image, who.clone()).await?;
+    let address = address(d, &key, ask);
     if op == Op::ShareReady {
-        let since = parts.since(name, &ask.stack);
-        awake(d, name, ask).await?;
-        let _awake = d.engine().hold(name);
-        told = parts.make(name, who, address, since).await?;
+        let since = parts.since(&key, &ask.stack);
+        awake(d, (&key, &image), ask).await?;
+        let _awake = d.engine().hold(&key);
+        return Ok(parts.make(&key, who, address, since).await?);
     }
-    Ok(told)
+    Ok(parts.told(&key, who, address).await?)
+}
+
+/// The asker's data deleted, and its part made again. Answered here only when that is let go (`forget`).
+async fn reset(
+    d: &Daemon,
+    host: &Host,
+    parts: &Parts,
+    (key, image): (&str, &SharedImage),
+    ask: &ShareAsk,
+) -> Result<Option<ShareView>, Refused> {
+    let who = (ask.stack.clone(), ask.dir.clone());
+    parts.may_reset(key, who).await?;
+    let address = address(d, key, ask);
+    awake(d, (key, image), ask).await?;
+    {
+        let _awake = d.engine().hold(key);
+        parts.reset(key, &ask.stack, ask.forget).await?;
+    }
+    if !ask.forget {
+        return Ok(None);
+    }
+    // Its data is gone, whatever becomes of the container.
+    if let Err(why) = unused(d, host, parts, image, key).await {
+        crate::say::say(format_args!("the shared {image}: {why}"));
+    }
+    Ok(Some(ShareView {
+        address,
+        ..ShareView::default()
+    }))
 }
 
 /// The container awake and ready, for the stack that asks.
-async fn awake(d: &Daemon, name: &str, ask: &ShareAsk) -> Result<(), Refused> {
-    let off = |why: String| Refused {
-        why,
-        code: fault::OFF,
-    };
-    if paused(d, name) {
-        return Err(off(words::disabled(name)));
-    }
-    if d.engine().get(name).is_some_and(|i| i.off) {
-        return Err(off(words::off(name)));
+async fn awake(
+    d: &Daemon,
+    (name, image): (&str, &SharedImage),
+    ask: &ShareAsk,
+) -> Result<(), Refused> {
+    if let Some(why) = d.off_said(name, image) {
+        return Err(Refused {
+            why,
+            code: fault::OFF,
+        });
     }
     aligned(d, name).await;
     let woken = d
@@ -94,7 +128,10 @@ async fn awake(d: &Daemon, name: &str, ask: &ShareAsk) -> Result<(), Refused> {
         .wake(name, Cause::Dependency(ask.stack.clone()))
         .await;
     woken.map(drop).map_err(|e| Refused {
-        why: format!("the shared {name}: {e}"),
+        why: match e {
+            Error::Off(_) => words::off(&image.to_string()),
+            _ => format!("the shared {image}: {e}"),
+        },
         code: match e {
             Error::Off(_) => fault::OFF,
             // It runs on, and may be ready in a while: asked again, it answers.

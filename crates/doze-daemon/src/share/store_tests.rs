@@ -17,11 +17,20 @@ fn record(stack: &str, number: u32) -> Record {
     }
 }
 
+fn shared(image: &str, parts: Vec<Record>) -> Shared {
+    Shared {
+        image: image.into(),
+        parts,
+        ..Shared::default()
+    }
+}
+
 fn add(store: &Store<SimFs>, stack: &str, number: u32) -> Result<(), String> {
     store.change(|users| {
         users
-            .entry("db".into())
-            .or_default()
+            .entry("db-1".into())
+            .or_insert_with(|| shared("db:1", vec![]))
+            .parts
             .push(record(stack, number));
         Ok(())
     })
@@ -61,14 +70,14 @@ fn no_file_is_nobody_and_a_change_is_there_when_it_is_read_again() {
     assert!(store.users().unwrap().is_empty());
     add(&store, "shop", 1).unwrap();
     let again = Store::open(fs, Path::new(DIR));
-    assert_eq!(again.users().unwrap()["db"], [record("shop", 1)]);
+    assert_eq!(again.users().unwrap()["db-1"].parts, [record("shop", 1)]);
 }
 
 #[test]
 fn one_that_cannot_be_read_stops_everything_and_is_left_as_it_is() {
     let whole = serde_json::to_string(&Users::from([(
-        "db".into(),
-        vec![record("shop", 1), record("blog", 2)],
+        "db-1".into(),
+        shared("db:1", vec![record("shop", 1), record("blog", 2)]),
     )]))
     .unwrap();
     let broken = [
@@ -82,6 +91,14 @@ fn one_that_cannot_be_read_stops_everything_and_is_left_as_it_is() {
         whole.replace("\"number\":2", "\"number\":1"),
         whole.replace("\"number\":2", "\"number\":0"),
         whole.replace("secret2", "sec ret2"),
+        whole.replace("db-1", "db 1"),
+        whole.replace("db:1", "db:latest"),
+        whole.replace("db:1", "docker.io/library/db:1"),
+        whole.replace("\"parts\"", "\"prts\""),
+        format!(
+            "{},\"other\":{{\"image\":\"db:1\",\"parts\":[]}}}}",
+            &whole[..whole.len() - 1]
+        ),
         whole.replace("\"secret2\"", "7"),
     ];
     for b in broken {
@@ -99,7 +116,7 @@ fn one_that_cannot_be_read_stops_everything_and_is_left_as_it_is() {
         // Put right, it is read without a restart.
         put(&fs, &whole);
         add(&store, "new", 3).unwrap();
-        assert_eq!(store.users().unwrap()["db"].len(), 3);
+        assert_eq!(store.users().unwrap()["db-1"].parts.len(), 3);
     }
 }
 
@@ -118,7 +135,7 @@ fn a_write_cut_off_anywhere_leaves_the_old_file_or_the_new_one() {
             .chain([fs.process_restart()])
         {
             let store = Store::open(after, Path::new(DIR));
-            let n = store.users().unwrap()["db"].len();
+            let n = store.users().unwrap()["db-1"].parts.len();
             assert!(n == 2 || (n == 1 && !ok), "after {ops}: {n}, said {ok}");
             add(&store, "wiki", 3).unwrap();
         }
@@ -158,7 +175,7 @@ fn a_change_that_is_refused_changes_nothing() {
     });
     assert_eq!(refused, Err("no".into()));
     assert!(add(&store, "blog", 1).is_err(), "one number twice");
-    assert_eq!(store.users().unwrap()["db"].len(), 1);
+    assert_eq!(store.users().unwrap()["db-1"].parts.len(), 1);
     assert_eq!(text(&fs), before);
 }
 
@@ -180,7 +197,7 @@ fn only_its_owner_may_read_it() {
     let store = Store::open(RealFs, &dir);
     store
         .change(|users| {
-            users.insert("db".into(), vec![record("shop", 1)]);
+            users.insert("db-1".into(), shared("db:1", vec![record("shop", 1)]));
             Ok(())
         })
         .unwrap();

@@ -13,8 +13,35 @@ pub(crate) fn load(
     env: BTreeMap<String, String>,
 ) -> Result<doze_config::Config, String> {
     with_shares(version, modules, &NotYet, env, |opts| {
-        doze_config::load(path, opts)
+        read(path, opts, false)
     })
+}
+
+/// What the daemon of the shared containers starts with. They are not in it: its record has them.
+const HOST: &str = "stack = \"shared\"\n";
+
+/// The config at `path`: the file, or what stands for one at the path that is doze's own daemon's. A file there is not
+/// read.
+pub(super) fn read(
+    path: &str,
+    opts: &doze_config::Options<'_>,
+    shape: bool,
+) -> Result<doze_config::Config, doze_config::Error> {
+    let home = opts.host.doze_home();
+    if home.is_some_and(|h| doze_projects::shared::is_config(&h, Path::new(path))) {
+        return doze_config::parse(HOST, path, opts, shape);
+    }
+    let cfg = match shape {
+        true => doze_config::load_shape(path, opts),
+        false => doze_config::load(path, opts),
+    }?;
+    // Only the daemon of the shared containers has a config whose place is its home's: no project makes itself it.
+    if crate::share::is_host(&cfg) {
+        return Err(doze_config::Error::msg(
+            "a project in a folder called \"shared\" cannot have the folder above as its `home`: name another",
+        ));
+    }
+    Ok(cfg)
 }
 
 /// Refuses each `use`: this daemon does not ask the shared stack for its containers, and a stack started with

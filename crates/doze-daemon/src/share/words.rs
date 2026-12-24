@@ -1,4 +1,4 @@
-//! What is said of a part: the sentences of docs/port/containers/stack-block.md, "One stack's part". None has a password
+//! What is said of a part, naming the container by its image, as the person does. None has a password
 //! in it: what a command said is cleaned of it first ([`last_words`]).
 
 use super::inside::Ended;
@@ -16,28 +16,23 @@ pub(super) enum For {
     Remove,
 }
 
-/// A part, and where the shared stack is declared.
+/// A part.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Of<'a> {
-    pub container: &'a str,
+    pub image: &'a str,
     pub stack: &'a str,
-    pub file: &'a str,
 }
 
 /// Why a command that ended so did not do its work; `said` is cleaned.
 pub(super) fn failed(of: Of<'_>, what: For, ended: &Ended, said: &str, limit: Duration) -> String {
-    let Of {
-        container,
-        stack,
-        file,
-    } = of;
+    let Of { image, stack } = of;
     let (started, word) = match what {
         For::Setup => (
-            format!("the shared {container} could not be made ready for {stack}"),
+            format!("the shared {image} could not be made ready for {stack}"),
             "setup",
         ),
         For::Remove => (
-            format!("{stack}'s data in the shared {container} was not removed"),
+            format!("{stack}'s data in the shared {image} was not removed"),
             "remove",
         ),
     };
@@ -51,31 +46,27 @@ pub(super) fn failed(of: Of<'_>, what: For, ended: &Ended, said: &str, limit: Du
     } else {
         format!(": {said}")
     };
-    format!("{started}: {how}{said}. Fix per_stack in {file}, then doze up --shared")
+    format!("{started}: {how}{said}")
 }
 
 /// There is nothing of `stack`'s to reset.
-pub(super) fn nothing(container: &str, stack: &str) -> String {
-    format!("{stack} has nothing in the shared {container}")
+pub(super) fn nothing(image: &str, stack: &str) -> String {
+    format!("{stack} has nothing in the shared {image}")
 }
 
-/// The block does not say how to delete one stack's data.
-pub(super) fn no_remove(container: &str, file: &str) -> String {
-    format!(
-        "the shared {container} does not say how to remove one stack's data. Add remove = \"…\" to its per_stack in {file}"
-    )
+/// The recipe does not say how to delete one stack's data.
+pub(super) fn no_remove(image: &str) -> String {
+    format!("doze cannot delete one project's data in the shared {image}, only all of it")
 }
 
-/// `container` is not to run, by its block.
-pub(super) fn disabled(container: &str) -> String {
-    format!(
-        "the shared {container} is disabled (enabled = false); enable it in the shared stack's doze.hcl"
-    )
+/// Nobody has a part of it.
+pub(super) fn unused(image: &str) -> String {
+    format!("no project uses a shared {image}")
 }
 
-/// `container` was taken out of the run.
-pub(super) fn off(container: &str) -> String {
-    format!("the shared {container} is off; doze on {container} --shared puts it back")
+/// It was taken out of the run.
+pub(super) fn off(image: &str) -> String {
+    format!("the shared {image} is off; `doze containers on {image}` turns it on")
 }
 
 /// The end of what a command said, on one line, without `password` and without what `shown` hides.
@@ -126,9 +117,8 @@ mod tests {
     use super::*;
 
     const OF: Of<'_> = Of {
-        container: "db",
+        image: "db:1",
         stack: "shop",
-        file: "/h/shared/doze.hcl",
     };
 
     #[test]
@@ -143,7 +133,7 @@ mod tests {
     }
 
     #[test]
-    fn a_failure_says_what_how_and_where_to_fix_it() {
+    fn a_failure_says_what_and_how() {
         let limit = Duration::from_secs(60);
         let code = Ended::Code {
             code: 3,
@@ -151,14 +141,14 @@ mod tests {
         };
         assert_eq!(
             failed(OF, For::Setup, &code, "no such role", limit),
-            "the shared db could not be made ready for shop: its setup ended with code 3: no such role. Fix per_stack in /h/shared/doze.hcl, then doze up --shared"
+            "the shared db:1 could not be made ready for shop: its setup ended with code 3: no such role"
         );
         let late = Ended::Late {
             said: String::new(),
         };
         assert_eq!(
             failed(OF, For::Remove, &late, "", limit),
-            "shop's data in the shared db was not removed: its remove did not end within 60s. Fix per_stack in /h/shared/doze.hcl, then doze up --shared"
+            "shop's data in the shared db:1 was not removed: its remove did not end within 60s"
         );
         assert_eq!(
             failed(
@@ -168,7 +158,7 @@ mod tests {
                 "",
                 limit
             ),
-            "the shared db could not be made ready for shop: its setup did not run to its end: it was cut off"
+            "the shared db:1 could not be made ready for shop: its setup did not run to its end: it was cut off"
         );
     }
 }
