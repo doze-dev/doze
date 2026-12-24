@@ -197,6 +197,26 @@ pub struct ProcessListing {
     pub dropped_bytes: u64,
 }
 
+/// How a container is asked to end: its own stop signal, and how long it then has before it is killed. One rule for a
+/// stop, a sleep, a restart and a shutdown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StopRule {
+    /// The signal's number, as Linux has them (15 is SIGTERM).
+    pub signal: i32,
+    /// Seconds from the signal to the kill.
+    pub grace_secs: u32,
+}
+
+impl Default for StopRule {
+    /// SIGTERM and ten seconds, as Docker has it for a container that names neither.
+    fn default() -> Self {
+        Self {
+            signal: 15,
+            grace_secs: 10,
+        }
+    }
+}
+
 /// What one container uses.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ContainerStats {
@@ -216,6 +236,14 @@ pub struct ContainerStats {
     /// Bytes sent, as `rx_bytes`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tx_bytes: Option<u64>,
+    /// Bytes its processes have read from the disk since it started (`io.stat` rbytes, over all devices). Absent where
+    /// the kernel does not count them, and from an agent that does not ask.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub read_bytes: Option<u64>,
+    /// Bytes written to the disk for it (`io.stat` wbytes), as `read_bytes`. A write that waits in the page cache is
+    /// counted when the kernel writes it out, so a steady writer shows in bursts, half a minute apart.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub written_bytes: Option<u64>,
 }
 
 /// What the agent reports unasked.

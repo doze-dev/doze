@@ -145,7 +145,7 @@ async fn a_first_start_at_work_past_the_hour_is_not_cut_off() {
         e.wake("never", Cause::Connection)
     );
     assert!(a.is_err() && b.is_err(), "both are late");
-    let (mut kept, mut slept) = (None, None);
+    let mut kept = None;
     let mut told = String::new();
     let at = loop {
         let i = e.get("seed").unwrap();
@@ -169,14 +169,11 @@ async fn a_first_start_at_work_past_the_hour_is_not_cut_off() {
         if kept.is_none() && i.last_error.contains("so it is kept awake") {
             kept = Some(t.elapsed());
         }
-        if slept.is_none() && never.seen() == super::Seen::Asleep {
-            slept = Some(t.elapsed());
-        }
         assert!(t.elapsed() < Duration::from_secs(300), "{told}");
         tokio::time::sleep(Duration::from_millis(100)).await;
     };
     println!("ready after all, at {:?}", t.elapsed());
-    println!("kept for its work from {kept:?}; never, which does nothing, asleep from {slept:?}");
+    println!("kept for its work from {kept:?}");
     let count = tokio::task::spawn_blocking(move || asked(&at, "select count(*) from seeded"));
     let rows = count.await.unwrap().unwrap();
     println!("{rows} rows of 700");
@@ -185,12 +182,13 @@ async fn a_first_start_at_work_past_the_hour_is_not_cut_off() {
         kept.is_some_and(|k| k > Duration::from_secs(40)),
         "{kept:?}"
     );
-    assert!(
-        slept.is_some_and(|s| s > Duration::from_secs(40)),
-        "{slept:?}"
-    );
     // Ready, it sleeps by the stack's rule.
     println!("asleep {:?} after it was ready", asleep_in(&seed).await);
+    // Quiet is said at the second look after the hour, half a minute on: the seed may be ready before that.
+    asleep_in(&never).await;
+    let slept = t.elapsed();
+    println!("never, which does nothing, asleep by {slept:?}");
+    assert!(slept > Duration::from_secs(40), "{slept:?}");
     e.shutdown().await;
     drop(follower);
     let _ = std::fs::remove_dir_all(&dir);
