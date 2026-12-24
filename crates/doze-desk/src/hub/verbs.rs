@@ -64,13 +64,19 @@ impl Hub {
         }
     }
 
-    /// Resets `name` and says what was deleted and left; `None` for what is no container.
-    pub fn reset(&self, key: &StackKey, name: &str) -> Result<Option<String>, Error> {
+    /// Resets `name`, of nothing but what was `agreed` to ([`Hub::reset_plan`]'s names, for a container), and says what
+    /// was deleted and left; `None` for what is no container.
+    pub fn reset(
+        &self,
+        key: &StackKey,
+        name: &str,
+        agreed: Option<Vec<String>>,
+    ) -> Result<Option<String>, Error> {
         let did = self
             .live_client(key)?
             .with_timeout(Some(RESET_TIMEOUT))
             .dial()?
-            .reset(name)?;
+            .reset(name, agreed)?;
         let home = doze_display::home();
         Ok(did.map(|v| format!("{name} {}", v.words().done(home.as_deref()))))
     }

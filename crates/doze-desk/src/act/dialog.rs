@@ -29,6 +29,9 @@ pub struct Dialog {
     /// The name a reset asks to be typed.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub type_name: String,
+    /// What pressing a container's reset agrees to lose, by name.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agreed: Option<Vec<String>>,
     /// How a script does it without being asked.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub command: String,
@@ -304,7 +307,10 @@ pub fn reset_container_dialog(name: &str, plan: &words::Reset, home: Option<&str
         },
         _ => reset_fact(f),
     });
-    reset_asks(name, facts.collect())
+    Dialog {
+        agreed: Some(plan.agreed()),
+        ..reset_asks(name, facts.collect())
+    }
 }
 
 /// A reset's question over its `facts`: the name typed, Cancel the default.

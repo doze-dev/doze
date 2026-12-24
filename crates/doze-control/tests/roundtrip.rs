@@ -221,7 +221,21 @@ fn the_block_requests_are_written_with_only_what_they_set() {
         line(Request::admin_form("events", "create", "", values)),
         "{\"op\":\"admin\",\"db\":\"events\",\"action\":\"create\",\"values\":{\"partitions\":\"6\"},\"form\":true}\n"
     );
+    assert_eq!(
+        line(Request::reset("db", Some(vec!["shop-db".into()]))),
+        "{\"op\":\"reset\",\"db\":\"db\",\"agreed\":[\"shop-db\"]}\n"
+    );
+    // Agreeing to nothing is a list; a client from before the list sends none.
+    assert_eq!(
+        line(Request::reset("db", Some(Vec::new()))),
+        "{\"op\":\"reset\",\"db\":\"db\",\"agreed\":[]}\n"
+    );
+    assert_eq!(
+        line(Request::reset("db", None)),
+        "{\"op\":\"reset\",\"db\":\"db\"}\n"
+    );
     for r in [
+        Request::reset("db", Some(Vec::new())),
         Request::value("db", "keys", row, 0, false),
         Request::children("db", "tree", "", "", ""),
     ] {

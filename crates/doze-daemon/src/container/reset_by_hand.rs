@@ -142,7 +142,7 @@ async fn a_real_database_is_new_after_its_reset() {
         )
         .await;
         assert!(made.contains("INSERT 0 1"), "round {round}: {made:?}");
-        let r = admin::reset(&d, "db").await;
+        let r = admin::reset(&d, "db", None).await;
         println!("round {round}: {} {:?}", r.error, r.reset);
         assert!(r.ok, "{}", r.error);
         println!("db {}", r.reset.unwrap().words().done(None));
@@ -275,7 +275,7 @@ async fn an_unnamed_volume_another_container_mounts_by_name_is_left_with_its_dat
         if let Some(state) = state {
             mount_by_name(&p, &volume, state);
         }
-        let r = admin::reset(&d, "db").await;
+        let r = admin::reset(&d, "db", None).await;
         assert!(r.ok, "{state:?}: {}", r.error);
         println!("{state:?}: db {}", r.reset.unwrap().words().done(None));
         assert_eq!(names(&p).contains(&volume), state.is_some(), "{state:?}");

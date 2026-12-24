@@ -112,6 +112,8 @@ pub struct ContainerPlanner {
     /// What the engine has the container doing, as the daemon last heard it while following the engine (unknown when
     /// it is not): the one awake or asleep the stack says of it (`truth::shown`).
     seen: Arc<Mutex<truth::Seen>>,
+    /// What a person agreed to lose in a reset that is not done yet, by name (`reset_run.rs`).
+    agreed: Arc<Mutex<Vec<String>>>,
 }
 
 impl ContainerPlanner {
@@ -126,6 +128,7 @@ impl ContainerPlanner {
             program,
             ready: Arc::new(Mutex::new(None)),
             seen: Arc::new(Mutex::new(truth::Seen::Unknown)),
+            agreed: Arc::default(),
         })
     }
 
@@ -245,6 +248,7 @@ impl Planner for ContainerPlanner {
                 program: self.program.clone(),
                 ready: self.ready.clone(),
                 seen: self.seen.clone(),
+                agreed: self.agreed.clone(),
             };
             let p = tokio::task::spawn_blocking(move || me.prepare())
                 .await

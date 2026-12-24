@@ -120,10 +120,14 @@ One engine per machine, owned by the engine (the VM, its sleep, its activation).
 - The dry run, the question (the CLI's and the app's) and the line after name each volume and folder, from one rule:
   the `resetplan` op, which wakes and changes nothing, or doze.hcl and the engine while no daemon runs. A daemon
   without `resetplan` is an older doze whose reset leaves the volumes: it is not asked to reset a container.
+- The names listed go with the reset (`agreed`; `-y` sends those of the plan it has just read). The daemon looks again
+  once the block is stopped, and when it would delete anything that is not among them it deletes nothing, says what it
+  is, and asks to be asked again. An unnamed volume is known by its container, and doze makes that again by itself when
+  the block changes: one agreed to still goes, and is in the next list when the reset was refused.
 - A reset cut short (the daemon killed, the engine gone, a volume that will not go) leaves the note
   `clusters/<n>.resetting`, as a module's does; a container's holds the volumes by name. While it is there the block is
-  off and nothing starts on what is left. The next daemon finishes it before its fronts open, or says what is in the
-  way; `doze reset <n>` again does the same. Gone is said only after the engine no longer lists the volumes.
+  off and nothing starts on what is left. The next daemon finishes it before its fronts open, deleting nothing the
+  note does not name (that is what was agreed to), or says what is in the way; `doze reset <n>` again does the same. Gone is said only after the engine no longer lists the volumes.
 - Tasks that need the block, directly or through another task, ran against the old data: each runs again at its next
   trigger, `db's data is new` its reason (a `manual` one still only when asked for). One still running is stopped
   first. A reset that leaves everything the block writes to makes nothing new, and no task runs again. A module's

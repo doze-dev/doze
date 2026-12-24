@@ -4,6 +4,9 @@
 //! Every step may be the last (the daemon killed, the engine gone), and is safe to do again: one already done answers
 //! "no such container" or "no such volume". The note that a reset is under way is written before the first of them and
 //! holds the volumes by name, because the unnamed ones are known only from the container, which goes first.
+//!
+//! For the same reason the names a person agreed to lose are kept until a reset is done: an unnamed volume is one of the
+//! block's only while its container is there, and doze makes that again by itself when the block changes.
 
 use super::engine::{all_volumes, connect, inspect, said};
 use super::reset::{Found, NotReset, Owed, Refusal, sort};
@@ -19,6 +22,11 @@ impl ContainerPlanner {
         self.look(owed).map(|(_, found)| found)
     }
 
+    /// A person agreed to lose these: the unnamed volumes among them are the block's though their container has gone.
+    pub(crate) fn agreed_to(&self, names: &[String]) {
+        names.clone_into(&mut crate::lock(&self.agreed));
+    }
+
     fn look(&self, owed: &Owed) -> Result<(Client, Found), String> {
         if let Some(why) = self.uninstalled() {
             return Err(why);
@@ -26,30 +34,35 @@ impl ContainerPlanner {
         if let Some(why) = super::namesake::refusal(&self.home, &self.dir, &self.want) {
             return Err(why);
         }
+        let mut owed = owed.clone();
+        owed.volumes
+            .extend(crate::lock(&self.agreed).iter().cloned());
         let mut c = connect(&self.socket)?;
         let container = inspect(&mut c, &self.want.container)?;
         let all = all_volumes(&mut c)?;
-        match sort(&self.want, container.as_ref(), &all, owed) {
+        match sort(&self.want, container.as_ref(), &all, &owed) {
             Ok(found) => Ok((c, found)),
             Err(refusal) => Err(refused(&mut c, &refusal)),
         }
     }
 
-    /// Deletes the container and the volumes that are the block's, and answers what went and what was left. `begin`
-    /// writes the note that the reset is under way; nothing is deleted before it, and nothing when it fails. Nothing
-    /// can make the container ready meanwhile, and the next start makes it, and its volumes, new.
+    /// Deletes the container and the volumes that are the block's, and answers what went and what was left. `begin` is
+    /// given what was found, may refuse it, and writes the note that the reset is under way; nothing is deleted before
+    /// it, and nothing when it fails. Nothing can make the container ready meanwhile, and the next start makes it, and
+    /// its volumes, new.
     pub(crate) fn reset(
         &self,
         owed: &Owed,
-        begin: &mut dyn FnMut(&Owed) -> Result<(), String>,
+        begin: &mut dyn FnMut(&Found) -> Result<(), String>,
     ) -> Result<Found, NotReset> {
         // Held to the end: `prepare` waits here, and one that was making the container ends first.
         let mut ready = crate::lock(&self.ready);
         let (mut c, found) = self.look(owed).map_err(NotReset::before)?;
-        begin(&found.owed).map_err(NotReset::before)?;
+        begin(&found).map_err(NotReset::before)?;
         *ready = None;
         delete(&mut c, &self.want, &found).map_err(NotReset::midway)?;
         self.heard(super::truth::Seen::Gone);
+        crate::lock(&self.agreed).clear();
         Ok(found)
     }
 }

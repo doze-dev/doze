@@ -90,6 +90,10 @@ pub struct Request {
     /// `admin`: a form's values by field id.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub values: BTreeMap<String, String>,
+    /// `reset` of a container: what the person agreed to lose, by the names `resetplan` gave. With them, the daemon
+    /// refuses to delete anything else; a client from before this sends none, and is not held to a list.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agreed: Option<Vec<String>>,
     /// `admin`: the client knows forms, so `values` is what the form sent even when empty (every field left blank).
     #[serde(skip_serializing_if = "is_false")]
     pub form: bool,
@@ -127,6 +131,14 @@ impl Request {
     /// A verb on its target (an empty target is the whole stack, where meaningful).
     pub fn verb(verb: Verb, target: &str) -> Request {
         Request::on(verb.op(), target)
+    }
+
+    /// A reset of `target`, of nothing but what was `agreed` to when there is a list.
+    pub fn reset(target: &str, agreed: Option<Vec<String>>) -> Request {
+        Request {
+            agreed,
+            ..Request::verb(Verb::Reset, target)
+        }
     }
 
     /// Stop the request `id` (a stream).

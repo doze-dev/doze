@@ -4,7 +4,7 @@
 
 use crate::Daemon;
 use crate::container::ContainerPlanner;
-use crate::container::reset::{NotReset, Owed};
+use crate::container::reset::{Found, NotReset, Owed};
 use doze_control::{ActionView, ResetView, ResourceView, Response, fault};
 use doze_engine::modules::ModuleInstance;
 use std::sync::Arc;
@@ -127,8 +127,9 @@ impl Drop for PutBack {
 
 /// `reset`: stops the instance and keeps it from waking, removes its data and run folders, and forgets a task's
 /// last run (it runs again at its next trigger). The instance is back in the run, asleep, when this answers. When
-/// the removal fails part-way it is not: it stays turned off, so nothing starts on what is left of the data.
-pub(crate) async fn reset(d: &Daemon, name: &str) -> Response {
+/// the removal fails part-way it is not: it stays turned off, so nothing starts on what is left of the data. `agreed`:
+/// the names a person said yes to; of a container nothing else is deleted.
+pub(crate) async fn reset(d: &Daemon, name: &str, agreed: Option<Vec<String>>) -> Response {
     if name.is_empty() {
         return failed("reset needs an instance name".into(), "");
     }
@@ -136,8 +137,14 @@ pub(crate) async fn reset(d: &Daemon, name: &str) -> Response {
         return not_declared(name);
     }
     let block = d.container(name);
+    if let (Some(block), Some(names)) = (&block, &agreed) {
+        block.agreed_to(names);
+    }
     // Asked before it is stopped: one that cannot be reset is left running.
-    let plan = crate::reset_plan::of(d, name).await;
+    let mut plan = crate::reset_plan::of(d, name).await;
+    if let Some(why) = crate::reset_plan::not_agreed(&plan.deletes, agreed.as_deref()) {
+        plan.refused = why;
+    }
     if !plan.refused.is_empty() && !resetting_note(&d.engine().stack().cluster_dir(name)).is_file()
     {
         return failed(nothing_removed(name, &plan.refused), "");
@@ -156,7 +163,9 @@ pub(crate) async fn reset(d: &Daemon, name: &str) -> Response {
         crate::container::for_modules::remove_owned_by(owned.module(&its)).await;
         // A data folder can hold many files, and the task record is a file rewritten: on a blocking thread.
         let e = owned.engine().clone();
-        let wiped = owned.heavy(move || wipe(&e, &its, block.as_deref())).await;
+        let wiped = owned
+            .heavy(move || wipe(&e, &its, block.as_deref(), agreed.as_deref()))
+            .await;
         wiped.map_err(NotReset::midway).and_then(|w| w)
     };
     match while_kept_off(d, name, "reset", its_tasks, work, whole).await {
@@ -269,9 +278,16 @@ pub(crate) async fn finish_resets(
     let finished = tokio::task::spawn_blocking(move || {
         let mut out = Vec::new();
         for inst in owned.snapshot() {
-            if resetting_note(&owned.stack().cluster_dir(&inst.name)).is_file() {
+            let data = owned.stack().cluster_dir(&inst.name);
+            if let Some(owed) = owed_of(&resetting_note(&data)) {
                 let block = containers.iter().find(|p| p.want().block == inst.name);
-                let done = wipe(&owned, &inst.name, block.map(Arc::as_ref));
+                let agreed = block.map(|p| owed.agreed(p.want(), &data));
+                let done = wipe(
+                    &owned,
+                    &inst.name,
+                    block.map(Arc::as_ref),
+                    agreed.as_deref(),
+                );
                 out.push((inst.name, done));
             }
         }
@@ -346,11 +362,13 @@ fn migrating_note(data: &std::path::Path) -> Option<std::path::PathBuf> {
 
 /// Removes `name`'s container and its volumes (`container`, when it is a container block), its data and run folders and
 /// the note of an unfinished migrate, and has the tasks that need new data run again, all between writing and removing
-/// the note that a reset is under way. Answers what it did to a container. It blocks.
+/// the note that a reset is under way. Answers what it did to a container. `agreed`: nothing else of a container's is
+/// deleted. It blocks.
 fn wipe(
     e: &doze_engine::Engine,
     name: &str,
     container: Option<&ContainerPlanner>,
+    agreed: Option<&[String]>,
 ) -> Result<Option<ResetView>, NotReset> {
     let data = e.stack().cluster_dir(name);
     let note = resetting_note(&data);
@@ -361,13 +379,23 @@ fn wipe(
         begun: not.begun || earlier.is_some(),
         ..not
     };
-    let mut begin = |owed: &Owed| write_note(&note, owed);
+    let folder = container.and_then(|_| crate::reset_plan::folder_held(&data));
+    // The last look before anything goes: what it found is what is deleted.
+    let mut begin = |found: &Found| {
+        let deletes: Vec<_> = found.deletes.iter().chain(&folder).cloned().collect();
+        match crate::reset_plan::not_agreed(&deletes, agreed) {
+            Some(why) => Err(why),
+            None => write_note(&note, &found.owed),
+        }
+    };
     let mut did = None;
     match container {
-        None => begin(&owed).map_err(NotReset::before).map_err(begun)?,
+        None => write_note(&note, &owed)
+            .map_err(NotReset::before)
+            .map_err(begun)?,
         Some(p) => {
             let mut plan = crate::reset_plan::view(p.reset(&owed, &mut begin).map_err(begun)?);
-            plan.deletes.extend(crate::reset_plan::folder_held(&data));
+            plan.deletes.extend(folder);
             did = Some(plan);
         }
     }

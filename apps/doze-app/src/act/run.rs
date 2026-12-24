@@ -88,6 +88,18 @@ impl Acts {
         targets: Vec<String>,
         cx: &mut Context<Self>,
     ) {
+        self.run_agreed(key, verb, targets, None, cx);
+    }
+
+    /// The same; `agreed`: what a reset may delete, as its dialog listed it.
+    fn run_agreed(
+        &mut self,
+        key: &StackKey,
+        verb: Verb,
+        targets: Vec<String>,
+        agreed: Option<Vec<String>>,
+        cx: &mut Context<Self>,
+    ) {
         let busy: Vec<(StackKey, String)> =
             targets.iter().map(|t| (key.clone(), t.clone())).collect();
         self.doing.extend(busy.iter().map(|b| (b.clone(), verb)));
@@ -111,7 +123,9 @@ impl Acts {
                         }
                         for v in verbs {
                             let ran = match v {
-                                Verb::Reset => hub.reset(&k, t).map(|said| did = said),
+                                Verb::Reset => {
+                                    hub.reset(&k, t, agreed.clone()).map(|said| did = said)
+                                }
                                 _ => hub.verb(&k, v, t),
                             };
                             if let Err(e) = ran {
@@ -297,7 +311,7 @@ impl Acts {
             let resource = b.targets.first().cloned().unwrap_or_default();
             self.admin(key, &d.instance, (&b.verb, &d.title), (&resource, text), cx);
         } else if let Some(v) = Verb::parse(&b.verb) {
-            self.run_verbs(key, v, b.targets.clone(), cx);
+            self.run_agreed(key, v, b.targets.clone(), d.agreed.clone(), cx);
         }
     }
 

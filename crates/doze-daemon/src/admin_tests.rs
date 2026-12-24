@@ -60,7 +60,7 @@ async fn a_reset_keeps_the_instance_from_waking_until_its_data_is_gone() {
     let free = fill_heavy_places(&d).await;
     let resetting = {
         let d = d.clone();
-        tokio::spawn(async move { reset(&d, "db").await })
+        tokio::spawn(async move { reset(&d, "db", None).await })
     };
     for _ in 0..2000 {
         if e.get("db").is_some_and(|i| i.off) {
@@ -73,7 +73,7 @@ async fn a_reset_keeps_the_instance_from_waking_until_its_data_is_gone() {
         woke.is_err(),
         "a wake during a reset started the instance on the data being deleted"
     );
-    let second = reset(&d, "db").await;
+    let second = reset(&d, "db", None).await;
     assert!(
         !second.ok && second.error.contains("try again"),
         "{second:?}"
@@ -97,7 +97,7 @@ async fn a_reset_keeps_the_instance_from_waking_until_its_data_is_gone() {
 async fn a_reset_leaves_an_instance_that_was_off_turned_off() {
     let (d, e, dir) = stack("reset-off");
     e.set_off("db", true).await.unwrap();
-    let done = reset(&d, "db").await;
+    let done = reset(&d, "db", None).await;
     assert!(done.ok, "{done:?}");
     assert!(e.get("db").unwrap().off);
     let _ = std::fs::remove_dir_all(&dir);
@@ -156,7 +156,7 @@ async fn work_outlives_a_request_given_up_and_then_puts_the_instance_back() {
 async fn a_reset_during_a_migrate_says_a_migrate_is_under_way() {
     let (d, e, dir) = stack("resetmig");
     let _migrating = d.claim("db", "migrated").unwrap();
-    let r = reset(&d, "db").await;
+    let r = reset(&d, "db", None).await;
     assert!(!r.ok);
     assert!(
         r.error.contains("is being migrated right now") && r.error.contains("cannot be reset"),
@@ -183,7 +183,7 @@ async fn a_reset_takes_the_note_of_an_unfinished_migrate() {
     // Another instance's data, whose name only begins the same: untouched.
     let other = data.with_file_name("db.migrating.d");
     std::fs::create_dir_all(&other).unwrap();
-    let r = reset(&d, "db").await;
+    let r = reset(&d, "db", None).await;
     assert!(r.ok, "{}", r.error);
     assert!(!data.exists() && !note.exists());
     assert!(aside.is_dir() && other.is_dir());
@@ -243,7 +243,7 @@ async fn a_reset_that_fails_part_way_leaves_the_instance_off_and_says_what_is_le
     let (d, e, dir) = stack("resetfail");
     let data = e.stack().cluster_dir("db");
     let held = stuck_data(&data);
-    let r = reset(&d, "db").await;
+    let r = reset(&d, "db", None).await;
     assert!(!r.ok);
     assert!(
         r.error.contains(&data.display().to_string())
@@ -257,7 +257,7 @@ async fn a_reset_that_fails_part_way_leaves_the_instance_off_and_says_what_is_le
     let note = data.with_file_name("db.resetting");
     assert!(note.is_file(), "nothing on disk says a reset is under way");
     free(&held);
-    let again = reset(&d, "db").await;
+    let again = reset(&d, "db", None).await;
     assert!(again.ok, "{}", again.error);
     assert!(!data.exists() && !note.exists());
     let _ = std::fs::remove_dir_all(&dir);

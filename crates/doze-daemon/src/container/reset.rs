@@ -35,6 +35,16 @@ pub(crate) struct Owed {
 }
 
 impl Owed {
+    /// What the person who asked for the reset agreed to lose: the volumes the note names, the container and the
+    /// block's folder. A note that names no volume was written when there was none, or by a doze whose question named
+    /// none.
+    pub(crate) fn agreed(&self, want: &Want, data: &std::path::Path) -> Vec<String> {
+        let mut names = self.volumes.clone();
+        names.push(want.container.clone());
+        names.push(data.to_string_lossy().into_owned());
+        names
+    }
+
     /// As the note holds it: `{"empty":true,"volumes":["shop-db-data"]}`; nothing for a reset with no container.
     pub(crate) fn text(&self) -> String {
         if *self == Owed::default() {
@@ -118,7 +128,7 @@ enum Maker {
 }
 
 /// Sorts what the engine has: `container` is the one of the block's name, `all` every volume, `owed` what an earlier
-/// reset that was cut short still has to remove.
+/// reset that was cut short still has to remove, and what a person agreed to lose.
 pub(super) fn sort(
     want: &Want,
     container: Option<&ContainerView>,
@@ -234,7 +244,8 @@ fn other_user<'a>(v: &'a VolumeView, container: Option<&ContainerView>) -> Optio
     v.used_by.iter().map(String::as_str).find(|u| !own(u))
 }
 
-/// `v` is an unnamed volume of the block's container, or was when a reset that was cut short began.
+/// `v` is an unnamed volume of the block's container, or was when a reset that was cut short began, or when a person
+/// was asked.
 fn unnamed_of(v: &VolumeView, container: Option<&ContainerView>, owed: &Owed) -> bool {
     let mounted = |c: &ContainerView| {
         c.request

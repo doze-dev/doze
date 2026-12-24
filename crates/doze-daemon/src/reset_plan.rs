@@ -113,6 +113,26 @@ pub(crate) fn view(found: Found) -> ResetView {
     }
 }
 
+/// Why nothing is deleted when some of `deletes` is not in what the person `agreed` to (the list was made a moment
+/// before, and doze may have made the container again since). `None`: all of it is, or no list was sent.
+pub(crate) fn not_agreed(deletes: &[ResetItemView], agreed: Option<&[String]>) -> Option<String> {
+    let agreed = agreed?;
+    let more = ResetView {
+        deletes: deletes
+            .iter()
+            .filter(|i| !agreed.contains(&i.name))
+            .cloned()
+            .collect(),
+        ..ResetView::default()
+    };
+    (!more.deletes.is_empty()).then(|| {
+        format!(
+            "it would also delete {}, which was not in what you agreed to: ask for the reset again to see what it deletes now",
+            more.words().deletes_said(None)
+        )
+    })
+}
+
 /// The block's folder under doze's home, when it holds anything: a container writes to its volumes, so it seldom does.
 pub(crate) fn folder_held(data: &Path) -> Option<ResetItemView> {
     let held = std::fs::read_dir(data).ok()?.next().is_some();

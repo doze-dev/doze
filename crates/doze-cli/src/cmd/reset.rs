@@ -2,8 +2,9 @@
 //!
 //! A container's data is in the containers engine, so what goes and what is left is asked for first (the daemon's
 //! `resetplan`; from doze.hcl while no daemon runs): the dry run and the question name each volume and folder, and one
-//! that cannot be reset is refused before anything is asked or stopped. A daemon with no `resetplan` is an older doze,
-//! whose reset says a container's data is gone and leaves its volumes: it is not asked to.
+//! that cannot be reset is refused before anything is asked or stopped. The names listed go with the reset, which
+//! deletes nothing else. A daemon with no `resetplan` is an older doze, whose reset says a container's data is gone and
+//! leaves its volumes: it is not asked to.
 
 use crate::cli::args::SomeNames;
 use crate::cmd::ask::Asker;
@@ -15,7 +16,7 @@ use crate::diag::{Diagnostic, ids};
 use crate::output::{Done, Mode, Outcome};
 use crate::stack;
 use crate::view::View;
-use doze_control::{Error, Request, Verb};
+use doze_control::{Error, Request};
 use doze_display::Reset;
 use std::fmt::Write as _;
 use std::time::Duration;
@@ -48,7 +49,7 @@ pub(crate) fn reset(ctx: &mut Ctx<'_>, mode: &Mode, a: &SomeNames) -> Outcome {
     }
     // Asked first, as Go asks: nothing is started for a reset the user declines.
     let (_, ask) = looked.connect(ctx, mode, "doze reset")?;
-    each(ctx, mode, &ask, r, &names)
+    each(ctx, mode, &ask, r, &targets)
 }
 
 fn refused(targets: &[Target]) -> Option<(&String, &Reset)> {
@@ -155,11 +156,13 @@ fn confirm(ctx: &mut Ctx<'_>, mode: &Mode, targets: &[Target]) -> Result<bool, D
     )))
 }
 
-/// Resets each in turn, a line for each: for a container, what the daemon says went and what is left.
-fn each(ctx: &mut Ctx<'_>, mode: &Mode, ask: &Asker, mut r: Report, names: &[String]) -> Outcome {
+/// Resets each in turn, a line for each: for a container, what the daemon says went and what is left. The daemon is
+/// told what was listed (with `-y` too, which agrees to the plan just read), and deletes nothing else.
+fn each(ctx: &mut Ctx<'_>, mode: &Mode, ask: &Asker, mut r: Report, targets: &[Target]) -> Outcome {
     let home = doze_display::home();
-    for name in names {
-        let asked = ask.call_while(Request::verb(Verb::Reset, name), mode.timeout, &mut || {});
+    for (name, plan) in targets {
+        let request = Request::reset(name, plan.as_ref().map(Reset::agreed));
+        let asked = ask.call_while(request, mode.timeout, &mut || {});
         let did = match asked {
             Ok(answer) => answer.reset.map(|v| v.words()),
             Err(stop) => {

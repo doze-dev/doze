@@ -10,13 +10,22 @@ impl ContainerPlanner {
         Ok(Found::default())
     }
 
+    /// No volume is known here.
+    pub(crate) fn agreed_to(&self, names: &[String]) {
+        names.clone_into(&mut crate::lock(&self.agreed));
+    }
+
     /// Nothing to delete; the note is written all the same, for the folders that go after it.
     pub(crate) fn reset(
         &self,
         owed: &Owed,
-        begin: &mut dyn FnMut(&Owed) -> Result<(), String>,
+        begin: &mut dyn FnMut(&Found) -> Result<(), String>,
     ) -> Result<Found, NotReset> {
-        begin(owed).map_err(NotReset::before)?;
-        Ok(Found::default())
+        let found = Found {
+            owed: owed.clone(),
+            ..Found::default()
+        };
+        begin(&found).map_err(NotReset::before)?;
+        Ok(found)
     }
 }

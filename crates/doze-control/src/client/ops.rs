@@ -26,10 +26,14 @@ impl Connection {
             .ok_or_else(|| Error::NoResponse("resetplan".to_owned()))
     }
 
-    /// Resets `instance`: what was deleted and left, which a daemon says of a container.
-    pub fn reset(&self, instance: &str) -> Result<Option<ResetView>, Error> {
-        self.call(Request::verb(Verb::Reset, instance))
-            .map(|r| r.reset)
+    /// Resets `instance`: what was deleted and left, which a daemon says of a container. `agreed`: the names a person
+    /// agreed to lose, and nothing else goes.
+    pub fn reset(
+        &self,
+        instance: &str,
+        agreed: Option<Vec<String>>,
+    ) -> Result<Option<ResetView>, Error> {
+        self.call(Request::reset(instance, agreed)).map(|r| r.reset)
     }
 
     /// Reads lines an instance printed; it need not be running (`logs`).

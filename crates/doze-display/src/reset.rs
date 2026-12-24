@@ -61,6 +61,12 @@ pub struct Reset {
 }
 
 impl Reset {
+    /// The names a person agrees to lose when they say yes to this.
+    #[must_use]
+    pub fn agreed(&self) -> Vec<String> {
+        self.deletes.iter().map(|i| i.name.clone()).collect()
+    }
+
     /// What is deleted, joined: `container shop-db, volume shop-db-data`; empty when there is nothing.
     #[must_use]
     pub fn deletes_said(&self, home: Option<&str>) -> String {

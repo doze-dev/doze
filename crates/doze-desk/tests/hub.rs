@@ -293,10 +293,17 @@ fn a_containers_reset_is_planned_then_said() {
     until(&hub, &key, "live", |s| s.link.conn == Conn::Live);
     let plan = hub.reset_plan(&key, "db").unwrap();
     assert_eq!(plan.deletes_said(None), "volume shop-db-data");
+    // What the dialog lists is what its button agrees to, and the daemon is told it.
+    let asked = doze_desk::act::reset_container_dialog("db", &plan, None);
+    assert_eq!(asked.agreed, Some(vec!["shop-db-data".to_owned()]));
     assert_eq!(
-        hub.reset(&key, "db").unwrap().unwrap(),
+        hub.reset(&key, "db", asked.agreed.clone())
+            .unwrap()
+            .unwrap(),
         "db reset — deleted volume shop-db-data; the next wake starts it empty"
     );
+    let sent = d.requests().into_iter().find(|r| r.op == "reset").unwrap();
+    assert_eq!(sent.agreed, asked.agreed);
     let said = |name: &str| hub.reset_plan(&key, name).unwrap_err().to_string();
     assert_eq!(
         said("held"),
