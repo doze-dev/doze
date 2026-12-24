@@ -37,6 +37,8 @@ pub(super) struct Seen {
     pub broken: AtomicBool,
     /// It does not say which data it has.
     pub deaf: AtomicBool,
+    /// The machine does not lead `.doze` names here.
+    pub lost: AtomicBool,
     /// The containers engine has the containers: a scripted one, where [`Shared::home`] says. A process is still what runs.
     pub contained: AtomicBool,
     /// How many times each volume was made again.
@@ -230,7 +232,9 @@ pub(super) async fn daemon_of(
         }
     });
     let config = doze_projects::shared::config(&dir.join("home"));
-    let zone = crate::names::Zone::given(&dir.join("home"), "shared", addressing);
+    let of = seen.clone();
+    let leads = move || !of.lost.load(Ordering::SeqCst);
+    let zone = crate::names::Zone::given_leading(&dir.join("home"), "shared", addressing, leads);
     let e = doze_engine::Engine::builder("shared", dir)
         .home(dir.join("home"))
         .state_file(config.with_file_name(".doze").join("state.json"))

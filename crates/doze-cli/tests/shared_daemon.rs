@@ -31,10 +31,7 @@ impl Drop for Home {
 impl Home {
     fn new() -> Home {
         let home = Home(setup::prepare(&[]).0);
-        // The names service of this machine is in use.
-        let shared = home.0.home().join("shared");
-        std::fs::create_dir_all(&shared).unwrap();
-        std::fs::write(shared.join("names-off"), "").unwrap();
+        setup::names_off(&home.0);
         home
     }
 

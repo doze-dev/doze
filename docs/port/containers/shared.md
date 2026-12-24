@@ -82,6 +82,15 @@ daemon that stops after step 1 finishes at its next start, before it answers any
 
 ## Its port
 
+The daemon has names on, whichever project starts it: it is every project's, so neither the starter's doze.hcl nor its
+environment decides (`DOZE_ZONE`, `DOZE_ZONE_RESOLVER`, `DOZE_ZONE_INGRESS` and `DOZE_ZONE_INGRESS_TLS` are not read). An empty file
+`$DOZE_HOME/shared/names-off` turns them off. **It is for tests and proofs only**, which must not reach the machine's own names
+service: no command writes it, and it is no setting.
+
+A project is told the name only when its apps can use it: it has names on, and this machine leads the name to the container.
+Otherwise it is told a port on 127.0.0.1, and a container with an address of its own listens there too from then on. That is
+decided when the project starts and is on the record (`by_port`), so a running project is never told another (`share/reached.rs`).
+
 With names off there is one 127.0.0.1 for all: the first container of a port has that port, the next gets a free one.
 
 **A port that a project was told never changes** while any project uses the container, because an app that is

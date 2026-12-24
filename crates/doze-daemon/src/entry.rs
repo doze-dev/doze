@@ -52,6 +52,9 @@ pub fn main(args: &[String], build: &doze_control::Build) -> ExitCode {
     if args.iter().any(|a| a == LINT_ARG) {
         return crate::lint::main(&rt, &config, version);
     }
+    if load::is_host(&config) {
+        doze_names::use_the_machines();
+    }
     doze_engine::warnings::install();
     running::raise_open_files();
     let ran = rt.block_on(run(&config, build));

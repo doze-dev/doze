@@ -72,6 +72,13 @@ pub(super) fn not_ready(name: &str, why: &str) -> String {
     format!("the shared container {name}: {why}")
 }
 
+/// It has an address of its own, and could not be given to a project at 127.0.0.1 too.
+pub(super) fn no_port(name: &str, project: &str, why: &str) -> String {
+    format!(
+        "the shared container {name} is reached here by its name, which {project} cannot use, and it could not listen on 127.0.0.1 for it: {why}"
+    )
+}
+
 pub(super) fn off(name: &str) -> String {
     format!("the shared container {name} is off; `doze containers on {name}` turns it on")
 }

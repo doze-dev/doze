@@ -35,6 +35,8 @@ pub struct Zone {
     /// Per instance, which of its names another program holds (`"<host> is held by <owner> (pid <n>)"`).
     held: Mutex<BTreeMap<String, String>>,
     serving: Mutex<Option<Serving>>,
+    /// Whether an app that looks a name up gets its address here ([`Zone::leads`]).
+    leads: Leads,
     /// `<stack>.doze`, exact, while this daemon serves: the front door's page of the stack's names.
     index: Mutex<Option<Lease>>,
 }
@@ -47,6 +49,12 @@ impl std::fmt::Debug for Zone {
             .finish_non_exhaustive()
     }
 }
+
+/// Whether the machine leads a name to the address a registry has for it.
+type Leads = Box<dyn Fn(&Registry, &str) -> bool + Send + Sync>;
+
+/// How long a name may take to lead here before it is said that it does not.
+const LEADS_WITHIN: std::time::Duration = std::time::Duration::from_secs(3);
 
 /// The resolver and the front door, while this daemon takes its turn at them.
 struct Serving {
@@ -143,6 +151,9 @@ impl Zone {
             lease,
             held: Mutex::default(),
             serving: Mutex::default(),
+            leads: Box::new(|reg, host| {
+                doze_names::settle::system_leads_here(reg, host, LEADS_WITHIN)
+            }),
             index: Mutex::default(),
         }
     }
@@ -160,6 +171,20 @@ impl Zone {
         )
     }
 
+    /// Every name leads here when `leads` says so.
+    #[cfg(test)]
+    pub(crate) fn given_leading(
+        home: &Path,
+        stack: &str,
+        addressing: Addressing,
+        leads: impl Fn() -> bool + Send + Sync + 'static,
+    ) -> Zone {
+        Zone {
+            leads: Box::new(move |_, _| leads()),
+            ..Zone::given(home, stack, addressing)
+        }
+    }
+
     /// A zone of a test: the registry of `home` alone, with `addressing` as if the machine had it.
     #[cfg(test)]
     pub(crate) fn given(home: &Path, stack: &str, addressing: Addressing) -> Zone {
@@ -174,6 +199,12 @@ impl Zone {
             project,
             None,
         )
+    }
+
+    /// Whether an app on this machine that looks `host` up gets its address here. Not on a machine that was never set up for
+    /// doze's names, or whose names service does not answer. Blocks, for seconds at worst.
+    pub(crate) fn leads(&self, host: &str) -> bool {
+        (self.leads)(&self.reg, host)
     }
 
     pub fn addressing(&self) -> Addressing {

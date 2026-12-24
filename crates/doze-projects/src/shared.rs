@@ -15,6 +15,15 @@ pub fn config(home: &Path) -> PathBuf {
     home.join(NAME).join("doze.hcl")
 }
 
+/// The file that keeps that daemon's containers off `.doze` names, on 127.0.0.1 alone. What is in it is not read.
+///
+/// It is for tests and proofs only: they must not reach the machine's own names service. No command of doze writes it, and
+/// it is no setting. Names are on otherwise, whatever the environment of the project that starts the daemon says.
+#[must_use]
+pub fn names_off(home: &Path) -> PathBuf {
+    home.join(NAME).join("names-off")
+}
+
 /// Where that daemon keeps its record, its log and its control socket, as any stack's does.
 #[must_use]
 pub fn key(home: &Path) -> StackKey {

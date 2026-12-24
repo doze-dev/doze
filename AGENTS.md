@@ -84,6 +84,8 @@ nothing has checked the change on macOS, so say so in the pull request. `docs/po
 The containers projects share are run by a daemon of their own, with its state in `$DOZE_HOME/projects/shared-*`. A newer
 release takes its place by itself; two development builds have no order, so after a rebuild stop it by hand, with nobody
 connected: `kill "$(cat "$DOZE_HOME"/projects/shared-*/run/doze.pid)"`. The next project that needs it starts yours.
+It has `.doze` names on, whatever `DOZE_ZONE` says. A test or a proof that starts one makes the empty file
+`$DOZE_HOME/shared/names-off` in its own home first, or it reaches this machine's names service.
 
 ## Rules that will fail a review or CI
 
