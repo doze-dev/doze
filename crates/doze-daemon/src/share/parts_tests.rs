@@ -172,10 +172,9 @@ fn parts(fs: &SimFs, server: &Arc<Server>) -> Parts<SimFs> {
     with(fs, server, Some(per_stack(Some("make"), Some("drop"))))
 }
 
-/// A project's folder: one that is there, as the join table looks.
+/// A project: its stack, and a folder, which is the same one by its name and need not be there.
 fn who(stack: &str) -> (String, String) {
     let dir = std::env::temp_dir().join(format!("dzd-parts-{stack}-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
     (stack.into(), dir.to_string_lossy().into_owned())
 }
 

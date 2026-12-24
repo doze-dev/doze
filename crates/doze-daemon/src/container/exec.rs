@@ -5,9 +5,9 @@
 //! process list and `docker exec inspect` show.
 //!
 //! The engine has no way to end an exec, and one outlives the client that started it. So the command runs under a few
-//! lines of shell ([`UNDER`]) that hold this side's end of the stream: once it closes, because the limit has passed, or
+//! lines of shell (`UNDER`) that hold this side's end of the stream: once it closes, because the limit has passed, or
 //! because this daemon is gone, the command and everything it started is killed. The same lines say with which code the
-//! command ended ([`ENDED`]), after its last output; a stream that ends without them was cut off.
+//! command ended (`ENDED`), after its last output; a stream that ends without them was cut off.
 
 use super::engine;
 use crate::share::inside::{Ended, Tail};
