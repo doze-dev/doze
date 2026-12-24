@@ -217,7 +217,7 @@ impl Drift {
         self.changes.iter().any(|(n, _, _)| n == name)
     }
 
-    /// Whether a `use` is new or changed: `doze up` then refuses the file ([`crate::shared::can_start`]).
+    /// Whether a `use` is new or changed: `doze up` then refuses the file ([`crate::config::whole::uses`]).
     fn refused(&self) -> bool {
         let refused = |(_, kind, what): &(String, doze_config::Kind, &str)| {
             *kind == doze_config::Kind::Use && *what != "removed"

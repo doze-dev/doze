@@ -11,8 +11,8 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ShareAsk {
-    /// The shared container's block.
-    pub container: String,
+    /// The image, as the asking stack's doze.hcl names it: two that name the same one share a container.
+    pub image: String,
     /// The asking stack's name, and the folder its doze.hcl is in.
     pub stack: String,
     pub dir: String,

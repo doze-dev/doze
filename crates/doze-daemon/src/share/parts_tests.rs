@@ -159,6 +159,7 @@ fn per_stack(setup: Option<&str>, remove: Option<&str>) -> PerStack {
 fn with(fs: &SimFs, server: &Arc<Server>, per_stack: Option<PerStack>) -> Parts<SimFs> {
     let db = Sharing {
         container: "db".into(),
+        image: "db:1".into(),
         per_stack,
         url: String::new(),
         inside: server.clone(),

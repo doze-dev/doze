@@ -6,7 +6,8 @@
 //!
 //! A running daemon whose doze.hcl changed since it started (a block added, taken out or changed, or a stack-wide setting: `run/blocks.json`
 //! against the file) is restarted first, under the stack lock, so `up` converges the stack with the file; what was
-//! awake wakes again (`reread.rs`). When only a block's `url` changed the daemon reads that again and nothing restarts. Before, it kept the old file, and a new block's name was refused as undeclared. So is
+//! awake wakes again (`reread.rs`). A file the new daemon would refuse is refused before the old one is stopped. When
+//! only a block's `url` changed the daemon reads that again and nothing restarts. Before, it kept the old file, and a new block's name was refused as undeclared. So is
 //! one whose module pins doze.lock moved since (`run/modules.pins`): the daemon resolves module builds when it starts.
 //!
 //! Better than Go: `-f` with `--json` is refused before anything is asked or remembered (Go remembered the run, then
@@ -15,7 +16,8 @@
 use crate::cli::args::Up;
 use crate::cmd::ask::Asker;
 use crate::cmd::sync::Drift;
-use crate::cmd::{dry, logs, remember, stub, verbs};
+use crate::cmd::{dry, logs, remember, reread, stub, verbs};
+use crate::config::whole;
 use crate::ctx::Ctx;
 use crate::diag::{Diagnostic, ids};
 use crate::notice::Notices;
@@ -45,17 +47,23 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
     let cfg = stack.loader.shape(&stack.project)?;
     let asked = stack::unique(&a.services);
     check(&cfg, &asked, a)?;
-    crate::shared::can_start(&cfg)?;
-    // A container that cannot reach what it reads is said before anything starts (doze lint says it too).
-    for w in doze_config::container_vm::warnings(&cfg) {
-        notices.add(w);
-    }
     let conn = stack.open(mode.timeout)?;
     // What a running daemon would have to read again: doze.hcl changed since it started.
     let drift = conn
         .as_ref()
         .map(|_| Drift::of(&stack, &cfg))
         .unwrap_or_default();
+    if drift.reason().is_some() {
+        // The restart asks it again, right before it stops anything; asked here too, a refused file is not planned,
+        // asked about or remembered.
+        reread::judge(ctx, &stack)?;
+    } else {
+        whole::uses(&cfg)?;
+    }
+    // A container that cannot reach what it reads is said before anything starts (doze lint says it too).
+    for w in doze_config::container_vm::warnings(&cfg) {
+        notices.add(w);
+    }
     // A snapshot that cannot be had is no snapshot (Go's `running = nil`): it only adds to what is remembered.
     let snap = conn.as_ref().and_then(|c| stack::snapshot(c).ok());
     let dir = remember::record_dir(&cfg, stack.key.dir());
@@ -125,7 +133,7 @@ fn converge(
     let why = match (drift.reason(), drift.urls()) {
         (Some(why), _) => why,
         (None, None) => return Ok((conn, Vec::new())),
-        (None, Some(urls)) if crate::cmd::reread::urls(stack, cfg, &conn) => {
+        (None, Some(urls)) if reread::urls(stack, cfg, &conn) => {
             if !mode.quiet {
                 let line = format!("read {urls} again from doze.hcl; nothing restarted for it");
                 let _ = writeln!(ctx.err, "{}", mode.err().dim(&line));
@@ -135,9 +143,9 @@ fn converge(
         (None, Some(urls)) => format!("{urls} changed in doze.hcl"),
     };
     let why = why.as_str();
-    let r = crate::cmd::reread::restart(ctx, mode, (stack, cfg), conn, (why, "doze up"))?;
+    let r = reread::restart(ctx, mode, stack, conn, (why, "doze up"))?;
     if !mode.quiet {
-        let line = crate::cmd::reread::said(why, &r.lost);
+        let line = reread::said(why, &r.lost);
         let _ = writeln!(ctx.err, "{}", mode.err().dim(&line));
     }
     Ok((r.conn, r.awake))

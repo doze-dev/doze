@@ -43,18 +43,18 @@ pub(crate) async fn answer(d: &Daemon, op: Op, ask: Option<&ShareAsk>) -> Respon
 }
 
 async fn asked(d: &Daemon, parts: &Parts, op: Op, ask: &ShareAsk) -> Result<ShareView, Refused> {
-    let name = ask.container.as_str();
-    if !parts.has(name) {
+    let Some(name) = parts.of_image(&ask.image) else {
         return Err(Refused {
-            why: parts.not_declared(name),
+            why: parts.not_declared(&ask.image),
             code: fault::NOT_FOUND,
         });
-    }
-    let address = address(d, ask);
+    };
+    let name = name.as_str();
+    let address = address(d, name, ask);
     let who = (ask.stack.clone(), ask.dir.clone());
     if op == Op::ShareReset {
         parts.may_reset(name, who).await?;
-        awake(d, ask).await?;
+        awake(d, name, ask).await?;
         let _awake = d.engine().hold(name);
         parts.reset(name, &ask.stack, ask.forget).await?;
         if ask.forget {
@@ -69,7 +69,7 @@ async fn asked(d: &Daemon, parts: &Parts, op: Op, ask: &ShareAsk) -> Result<Shar
     let mut told = parts.join(name, who.clone(), address.clone()).await?;
     if op == Op::ShareReady {
         let since = parts.since(name, &ask.stack);
-        awake(d, ask).await?;
+        awake(d, name, ask).await?;
         let _awake = d.engine().hold(name);
         told = parts.make(name, who, address, since).await?;
     }
@@ -77,8 +77,7 @@ async fn asked(d: &Daemon, parts: &Parts, op: Op, ask: &ShareAsk) -> Result<Shar
 }
 
 /// The container awake and ready, for the stack that asks.
-async fn awake(d: &Daemon, ask: &ShareAsk) -> Result<(), Refused> {
-    let name = ask.container.as_str();
+async fn awake(d: &Daemon, name: &str, ask: &ShareAsk) -> Result<(), Refused> {
     let off = |why: String| Refused {
         why,
         code: fault::OFF,
@@ -107,8 +106,8 @@ async fn awake(d: &Daemon, ask: &ShareAsk) -> Result<(), Refused> {
 
 /// Where the container is reached by the stack that asks: its name, or, for one with names off, the loopback address it
 /// also listens on when it has one.
-fn address(d: &Daemon, ask: &ShareAsk) -> String {
-    let Some(l) = d.label(&ask.container) else {
+fn address(d: &Daemon, name: &str, ask: &ShareAsk) -> String {
+    let Some(l) = d.label(name) else {
         return String::new();
     };
     if ask.no_names && !l.localhost.is_empty() {

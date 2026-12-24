@@ -184,6 +184,18 @@ fn a_daemon_down_and_a_failed_start() {
         (items.len(), items[0].kind, items[1].kind, items[1].red),
         (2, "failed", "daemon", true)
     );
+    let refused = StackFailure {
+        kept: true,
+        ..fail.clone()
+    };
+    let facts = StackFacts {
+        failed: Some(&refused),
+        ..StackFacts::default()
+    };
+    assert_eq!(
+        stack_items(&st, &facts, t0())[0].detail,
+        "nothing was stopped · exit 1"
+    );
     // A running stack's failure cannot be tried again from here: only dismissed.
     assert_eq!(
         (items[0].fixes.len(), items[0].fixes[0].kind),

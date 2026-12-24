@@ -184,6 +184,11 @@ fn start(root: &mut Root, act: &str, window: &mut Window, cx: &mut Context<Root>
             stack(cx, &acme, StackAction::UpLast);
             return 1200;
         }
+        // Refused by the question before `down`: the stack shown runs on under the banner.
+        "restart-refused" => {
+            stack(cx, &here, StackAction::Restart);
+            return 1500;
+        }
         "busy" => {
             stack(cx, &acme, StackAction::UpLast);
             return 500;

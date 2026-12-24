@@ -105,6 +105,11 @@ impl Drop for Shared {
     }
 }
 
+/// The image of the container `name`.
+fn image(name: &str) -> String {
+    format!("docker.io/library/{name}:1")
+}
+
 /// A shared stack with `db`, `late`, `bare` (no `per_stack`) and `shut` (`enabled = false`).
 fn shared(tag: &str) -> Shared {
     let dir = std::env::temp_dir().join(format!("dzd-share-{tag}-{}", std::process::id()));
@@ -131,6 +136,7 @@ fn shared(tag: &str) -> Shared {
     };
     let sharing = |name: &str, per_stack| Sharing {
         container: name.into(),
+        image: image(name),
         per_stack,
         url: "db://$HOST:$PORT/all".into(),
         inside: inside.clone(),
@@ -166,11 +172,11 @@ fn shared(tag: &str) -> Shared {
 }
 
 impl Shared {
-    fn ask(&self, container: &str, stack: &str) -> ShareAsk {
+    fn ask(&self, name: &str, stack: &str) -> ShareAsk {
         let dir = self.dir.join(stack);
         std::fs::create_dir_all(&dir).unwrap();
         ShareAsk {
-            container: container.into(),
+            image: image(name),
             stack: stack.into(),
             dir: dir.to_string_lossy().into_owned(),
             ..ShareAsk::default()
@@ -219,6 +225,13 @@ async fn a_join_wakes_nothing_and_ready_makes_the_part() {
     let told = s.call(Op::ShareJoin, ask).await.share.unwrap();
     assert_eq!(told.address, "127.0.0.1:5432");
     assert!(told.url.contains("@127.0.0.1:5432/1"));
+    // The image spelled another way is the same container.
+    let ask = ShareAsk {
+        image: "db:1".into(),
+        ..s.ask("db", "shop")
+    };
+    let told = s.call(Op::ShareJoin, ask).await.share.unwrap();
+    assert_eq!(told.url, joined.url);
     // One without `per_stack` is reached as everybody reaches it.
     let bare = s.told(Op::ShareReady, "bare", "shop").await;
     assert_eq!(bare.url, "db://bare.shared.doze:5432/all");

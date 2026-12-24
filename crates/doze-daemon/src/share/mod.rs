@@ -42,6 +42,7 @@ pub(crate) fn parts_of(cfg: &Config, containers: &[Arc<ContainerPlanner>]) -> Op
         );
         Some(Sharing {
             container: want.block.clone(),
+            image: want.image.clone(),
             per_stack: i.container()?.per_stack.clone(),
             url: i.url.clone(),
             inside: Arc::new(inside),
