@@ -180,7 +180,7 @@ or starts anything: a running stack that gains one goes on as it was. `doze up -
   signs in to this stack's own part of it. There is no `.data`: it keeps none in this stack. Reading one makes the block
   that reads it need the container, as `after = [container.db]` does. In a container's block they read as that container
   reaches them (section 4).
-- **The URL always has a password in it**, so an `output` that reads it is sensitive without saying so.
+- **The URL is taken to hold a password**, whatever the engine, so an `output` that reads it is sensitive without saying so.
 - **Who is asked.** The full load asks through `doze_config::Shares`, once for each block. The shape pass asks nobody where
   the container is, and neither does `doze lint`: the address is then `127.0.0.1:0` and the URL is not
   known. An expression that takes the URL apart (`split("/", container.db.url)[3]`) is no mistake then: the argument it is

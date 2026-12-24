@@ -121,28 +121,38 @@ impl<'a> Loader<'a, '_> {
                 enabled,
                 waits: BTreeMap::new(),
             };
-            match kind {
-                Kind::Task => cfg.tasks.push(TaskDecl {
+            match &shared {
+                Some(image) => cfg.containers.push(ContainerDecl {
                     name,
-                    ..TaskDecl::default()
-                }),
-                Kind::Container if shared.is_some() => cfg.containers.push(ContainerDecl {
-                    name,
-                    shared: shared.clone(),
+                    shared: Some(image.clone()),
                     ..ContainerDecl::default()
                 }),
-                Kind::Container => cfg.containers.push(self.container_decl(&body, &run, name)?),
-                _ => {
-                    let port = self.service_port(&body, &run, &name)?;
-                    cfg.services.push(ServiceDecl {
-                        url: self.url_attr(&body, &run, &name, port)?,
-                        name,
-                        port,
-                        ..ServiceDecl::default()
-                    });
-                }
+                None => self.declare_own(cfg, &run, name)?,
             }
             self.runnables.push(run);
+        }
+        Ok(())
+    }
+
+    /// What is known by name of a block this stack runs itself: its port and its `url`, before any block is read.
+    fn declare_own(&mut self, cfg: &mut Config, run: &Runnable<'a>, name: String) -> Result<()> {
+        match run.kind {
+            Kind::Task => cfg.tasks.push(TaskDecl {
+                name,
+                ..TaskDecl::default()
+            }),
+            Kind::Container => cfg
+                .containers
+                .push(self.container_decl(&run.body, run, name)?),
+            _ => {
+                let port = self.service_port(&run.body, run, &name)?;
+                cfg.services.push(ServiceDecl {
+                    url: self.url_attr(&run.body, run, &name, port)?,
+                    name,
+                    port,
+                    ..ServiceDecl::default()
+                });
+            }
         }
         Ok(())
     }
