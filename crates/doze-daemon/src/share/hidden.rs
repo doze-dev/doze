@@ -145,6 +145,11 @@ impl Hidden {
         Ok(())
     }
 
+    /// It takes questions.
+    pub(super) fn serves(&self) -> bool {
+        ctl::running(&self.run)
+    }
+
     /// What there is of it now that nobody answers.
     pub(super) fn left(&self) -> Left {
         if lock_holder(&self.data) != LockHolder::Nobody {

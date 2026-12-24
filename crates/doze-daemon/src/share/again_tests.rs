@@ -17,6 +17,10 @@ struct Fake {
     needed: Notify,
     /// When the apps were told that there is none.
     absent: Mutex<Vec<u64>>,
+    /// When it was asked again for what the apps use.
+    back: Mutex<Vec<u64>>,
+    /// How long another stack takes to start it, when it is the one that does.
+    others_start: Duration,
 }
 
 impl Fake {
@@ -30,6 +34,8 @@ impl Fake {
             fails: AtomicUsize::new(0),
             needed: Notify::new(),
             absent: Mutex::default(),
+            back: Mutex::default(),
+            others_start: Duration::ZERO,
         }
     }
 
@@ -58,6 +64,13 @@ impl Watched for Fake {
     fn left(&self) -> Left {
         self.now().1
     }
+    fn settled(&self) -> BoxFuture<'_, ()> {
+        Box::pin(async {
+            tokio::time::sleep(self.others_start).await;
+            self.run.fetch_add(1, Ordering::SeqCst);
+            *self.running.lock().unwrap() = true;
+        })
+    }
     fn start(&self) -> BoxFuture<'_, Result<(), String>> {
         Box::pin(async {
             let at = self.from.elapsed().as_secs();
@@ -72,7 +85,10 @@ impl Watched for Fake {
         })
     }
     fn back(&self) -> BoxFuture<'_, ()> {
-        Box::pin(async {})
+        Box::pin(async {
+            let at = self.from.elapsed().as_secs();
+            self.back.lock().unwrap().push(at);
+        })
     }
     fn absent<'a>(&'a self, _: &'a str) -> BoxFuture<'a, ()> {
         Box::pin(async {
@@ -153,4 +169,32 @@ async fn one_that_was_stopped_is_not_started() {
         [15],
         "10 s after it was stopped"
     );
+}
+
+/// Another stack's daemon was first to see the crash, and has the lock already when this one looks. What the apps here use
+/// is asked for again all the same: the new daemon may not have it, or have it elsewhere.
+#[tokio::test(start_paused = true)]
+async fn one_that_another_stack_started_is_asked_again_too() {
+    let mut it = Fake::new(vec![
+        (Duration::from_secs(5), Left::Running),
+        (Duration::from_secs(9000), Left::Crashed),
+    ]);
+    it.others_start = Duration::from_secs(3);
+    watched(&it, 600).await;
+    assert_eq!(*it.back.lock().unwrap(), [8]);
+    assert!(it.started().is_empty());
+    assert!(it.absent.lock().unwrap().is_empty());
+}
+
+/// However long another takes to stop or start it, the apps here are not left dialling for longer than [`GRACE`].
+#[tokio::test(start_paused = true)]
+async fn the_apps_do_not_wait_long_for_another_stack_either() {
+    let mut it = Fake::new(vec![
+        (Duration::from_secs(5), Left::Running),
+        (Duration::from_secs(9000), Left::Crashed),
+    ]);
+    it.others_start = Duration::from_secs(60);
+    watched(&it, 600).await;
+    assert_eq!(*it.absent.lock().unwrap(), [15]);
+    assert_eq!(*it.back.lock().unwrap(), [65]);
 }

@@ -134,6 +134,15 @@ pub(super) fn stay_stopped(names: &[String]) -> String {
     }
 }
 
+/// As [`stay_stopped`], of those that are woken when what they use is back.
+pub(super) fn stopped_until(names: &[String]) -> String {
+    match names {
+        [] => String::new(),
+        [one] => format!(". {one} was stopped until it is back"),
+        all => format!(". {} were stopped until it is back", all.join(", ")),
+    }
+}
+
 /// Stops everything that uses `block`, awake or on its way there; the ones that were, tasks left out: a task runs again
 /// when what needs it starts. On a failure also why.
 pub(super) async fn stop_users(

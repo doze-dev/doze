@@ -7,7 +7,7 @@
 //! | says it cannot have the part there (another program has the port) | the same |
 //! | has it another way: another address, a new password | stopped, and stay so: a start is refused with what to do |
 
-use super::fresh::{stay_stopped, stop_users};
+use super::fresh::{stay_stopped, stop_users, stopped_until};
 use super::using::{Part, Refused};
 use crate::Daemon;
 use doze_engine::Cause;
@@ -36,7 +36,7 @@ impl Waiting {
     /// The daemon that has the parts of `d` does not come back, for now: `why`.
     pub(super) async fn absent(&self, d: &Daemon, why: &str) {
         for part in d.inner.uses.values() {
-            self.stop(d, part, why).await;
+            self.stop(d, part, why, stopped_until).await;
         }
     }
 
@@ -49,12 +49,12 @@ impl Waiting {
                 match now(part).await {
                     Now::There => self.wake(d, part).await,
                     Now::Moved(why) => {
-                        self.stop(d, part, &why).await;
+                        self.stop(d, part, &why, stay_stopped).await;
                         crate::lock(&self.0).remove(part.block());
                     }
                     Now::Refused(why) => {
                         refused = true;
-                        self.stop(d, part, &why).await;
+                        self.stop(d, part, &why, stopped_until).await;
                     }
                     Now::Unknown => {}
                 }
@@ -66,13 +66,13 @@ impl Waiting {
         }
     }
 
-    async fn stop(&self, d: &Daemon, part: &Part, why: &str) {
+    async fn stop(&self, d: &Daemon, part: &Part, why: &str, said: fn(&[String]) -> String) {
         let (stopped, failed) = match stop_users(d, part.block()).await {
             Ok(stopped) => (stopped, String::new()),
             Err((stopped, why)) => (stopped, format!(". {why}")),
         };
         if !stopped.is_empty() || !failed.is_empty() {
-            super::hidden::say(&format!("{why}{}{failed}", stay_stopped(&stopped)));
+            super::hidden::say(&format!("{why}{}{failed}", said(&stopped)));
         }
         let mut waiting = crate::lock(&self.0);
         let of = waiting.entry(part.block().to_owned()).or_default();

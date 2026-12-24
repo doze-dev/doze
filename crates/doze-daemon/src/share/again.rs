@@ -4,7 +4,7 @@
 //!
 //! | Its lock | Its pid file | It | Then |
 //! |----------|--------------|-----|------|
-//! | held     | –            | is still stopping | looked at again |
+//! | held     | –            | is still stopping, or another stack starts it already | waited for, and what the apps here use is asked for again |
 //! | free     | gone         | was stopped on purpose, which is what removes the file | left alone; the next start that needs it starts it, and one started in its place is watched |
 //! | free     | there        | crashed | started again at once, then after 1 s, doubling to 30 s |
 //!
@@ -27,7 +27,7 @@ const MOST: Duration = Duration::from_secs(30);
 const GRACE: Duration = Duration::from_secs(10);
 /// One that ran this long before it crashed is not one that crashes as it starts.
 const LIVED: Duration = Duration::from_secs(60);
-/// How often one that is still stopping is looked at.
+/// How often one that is still stopping or starting is looked at.
 const LOOK_EVERY: Duration = Duration::from_millis(250);
 
 /// How long before the next start of something that keeps crashing: nothing the first time.
@@ -55,6 +55,8 @@ pub(super) trait Watched: Send + Sync {
     fn until_gone(&self) -> BoxFuture<'_, Option<Duration>>;
     /// What the one that is gone left behind.
     fn left(&self) -> Left;
+    /// Until one that is stopping or starting has: it serves, or is gone.
+    fn settled(&self) -> BoxFuture<'_, ()>;
     /// It is there again: found, or started.
     fn start(&self) -> BoxFuture<'_, Result<(), String>>;
     /// Another one is there than before.
@@ -74,7 +76,10 @@ async fn keep(it: &impl Watched) {
             backoff.ran(lived);
         }
         match it.left() {
-            Left::Running => tokio::time::sleep(LOOK_EVERY).await,
+            Left::Running => {
+                in_time(it, it.settled(), "the daemon that runs them is not back").await;
+                it.back().await;
+            }
             Left::Stopped => {
                 in_time(it, it.needed(), "the daemon that runs them was stopped").await;
                 it.back().await;
@@ -144,6 +149,17 @@ impl Watched for Theirs {
 
     fn left(&self) -> Left {
         self.hidden.left()
+    }
+
+    fn settled(&self) -> BoxFuture<'_, ()> {
+        Box::pin(async {
+            loop {
+                tokio::time::sleep(LOOK_EVERY).await;
+                if self.hidden.serves() || self.hidden.left() != Left::Running {
+                    return;
+                }
+            }
+        })
     }
 
     fn start(&self) -> BoxFuture<'_, Result<(), String>> {
