@@ -30,6 +30,8 @@ pub(crate) struct Hidden {
     exe: PathBuf,
     /// This doze.
     own: Build,
+    /// The doze home it is of.
+    home: PathBuf,
     config: PathBuf,
     data: PathBuf,
     run: RunDir,
@@ -62,6 +64,7 @@ impl Hidden {
                 protocol: doze_module_proto::version::CURRENT.major,
                 commit: String::new(),
             },
+            home: home.to_path_buf(),
             config: doze_projects::shared::config(home),
             run: RunDir::of(&data),
             data,
@@ -174,7 +177,7 @@ impl Hidden {
             config: &self.config,
             vars: &[],
         };
-        ctl::start_apart(&self.run, &start, &mut |line| say(line))
+        ctl::start_apart(&self.run, &start, &self.home, &mut |line| say(line))
             .map(drop)
             .map_err(|e| format!("doze's daemon for shared containers did not start: {e}"))
     }

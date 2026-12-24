@@ -43,13 +43,13 @@ pub(crate) fn judge(ctx: &Ctx<'_>, stack: &Stack) -> Result<(), Diagnostic> {
 }
 
 /// Refuses a stack that cannot have the shared containers its doze.hcl asks for, before the running one is stopped.
-fn shared(ctx: &Ctx<'_>, stack: &Stack) -> Result<(), Diagnostic> {
+pub(crate) fn shared(ctx: &Ctx<'_>, stack: &Stack) -> Result<(), Diagnostic> {
     // With no program to run, the start itself says so.
     let Some(exe) = ctx.host.daemon_exe() else {
         return Ok(());
     };
     let cfg = stack.loader.shape(&stack.project)?;
-    match doze_daemon::shares::refused(&cfg, exe, crate::ctx::VERSION) {
+    match doze_daemon::shares::refused(&cfg, &ctx.home, exe, crate::ctx::VERSION) {
         Some(why) => Err(Diagnostic::new(ids::DAEMON_REFUSED, why)
             .note("the running stack goes on as it is: nothing was stopped")),
         None => Ok(()),

@@ -12,6 +12,7 @@
 //! the first starts it, the others find it running.
 
 use super::hidden::{Hidden, Left};
+use crate::Daemon;
 use doze_engine::stack::BoxFuture;
 use std::time::Duration;
 use tokio::time::Instant;
@@ -50,13 +51,15 @@ pub(super) trait Watched: Send + Sync {
     fn left(&self) -> Left;
     /// It is there again: found, or started.
     fn start(&self) -> BoxFuture<'_, Result<(), String>>;
+    /// Another one is there than before.
+    fn back(&self) -> BoxFuture<'_, ()>;
     /// Until something here needed it and had it started, or somebody else did.
     fn needed(&self) -> BoxFuture<'_, ()>;
     fn say(&self, line: &str);
 }
 
 /// Watches it for as long as this stack's daemon runs.
-pub(super) async fn watch(it: &impl Watched) {
+async fn keep(it: &impl Watched) {
     let mut backoff = Backoff(FIRST);
     loop {
         if let Some(lived) = it.until_gone().await {
@@ -64,7 +67,10 @@ pub(super) async fn watch(it: &impl Watched) {
         }
         match it.left() {
             Left::Running => tokio::time::sleep(LOOK_EVERY).await,
-            Left::Stopped => it.needed().await,
+            Left::Stopped => {
+                it.needed().await;
+                it.back().await;
+            }
             Left::Crashed => {
                 let wait = backoff.next();
                 it.say(&format!(
@@ -72,30 +78,56 @@ pub(super) async fn watch(it: &impl Watched) {
                     wait.as_secs()
                 ));
                 tokio::time::sleep(wait).await;
-                if let Err(why) = it.start().await {
-                    it.say(&why);
+                match it.start().await {
+                    Ok(()) => it.back().await,
+                    Err(why) => it.say(&why),
                 }
             }
         }
     }
 }
 
-impl Watched for Hidden {
+/// Has the daemon of the shared containers `d` uses started again when it crashes, until this is dropped; `None` for a
+/// stack that uses none.
+pub(crate) fn watch(d: &Daemon) -> Option<Watch> {
+    let it = Theirs {
+        hidden: d.inner.uses.values().next()?.hidden.clone(),
+        stack: d.clone(),
+    };
+    Some(Watch(tokio::spawn(async move { keep(&it).await })))
+}
+
+/// The task of [`watch`].
+pub(crate) struct Watch(tokio::task::JoinHandle<()>);
+
+impl Drop for Watch {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+/// The daemon that has the parts of `stack`.
+struct Theirs {
+    hidden: Hidden,
+    stack: Daemon,
+}
+
+impl Watched for Theirs {
     fn until_gone(&self) -> BoxFuture<'_, Option<Duration>> {
         Box::pin(async {
             let from = Instant::now();
-            self.stay().await.ok()?;
+            self.hidden.stay().await.ok()?;
             Some(from.elapsed())
         })
     }
 
     fn left(&self) -> Left {
-        Hidden::left(self)
+        self.hidden.left()
     }
 
     fn start(&self) -> BoxFuture<'_, Result<(), String>> {
         Box::pin(async {
-            let hidden = self.clone();
+            let hidden = self.hidden.clone();
             super::hidden::apart(move || hidden.connect())
                 .await
                 .map(drop)
@@ -103,7 +135,11 @@ impl Watched for Hidden {
     }
 
     fn needed(&self) -> BoxFuture<'_, ()> {
-        Box::pin(Hidden::needed(self))
+        Box::pin(self.hidden.needed())
+    }
+
+    fn back(&self) -> BoxFuture<'_, ()> {
+        Box::pin(super::moved::settle(&self.stack))
     }
 
     fn say(&self, line: &str) {

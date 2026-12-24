@@ -10,8 +10,9 @@ recipe "valkey/valkey" {
   volume "data" { path = "/data" }
 
   per_stack {
-    setup  = "valkey-cli -e -n $NUMBER ping"
-    remove = "valkey-cli -e -n $NUMBER flushdb"
-    url    = "redis://$HOST:$PORT/$NUMBER"
+    numbers = 15
+    setup   = "valkey-cli -e select $NUMBER"
+    remove  = "valkey-cli -e eval \"redis.call('SELECT', ARGV[1]); return redis.call('FLUSHDB')\" 0 $NUMBER"
+    url     = "redis://$HOST:$PORT/$NUMBER"
   }
 }

@@ -77,6 +77,8 @@ const env: Record<string, string> = {
   LANG: "en_US.UTF-8",
   // A release build would ask the network for a newer one.
   DOZE_NO_UPDATE_NOTIFIER: "1",
+  // By hand, to see what a daemon does from inside it: a library to load into each, and its settings.
+  ...Object.fromEntries(Object.entries(process.env).filter(([k]) => /^(DYLD_INSERT_LIBRARIES|LD_PRELOAD|SPY_LOG)$/.test(k))),
 };
 const engine = new Engine(home, resolve(args.set), env);
 const world = new World(resolve(args.doze), args.old && resolve(args.old), work, home, env, engine);

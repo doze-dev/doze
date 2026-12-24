@@ -68,6 +68,9 @@ impl Watched for Fake {
             Ok(())
         })
     }
+    fn back(&self) -> BoxFuture<'_, ()> {
+        Box::pin(async {})
+    }
     fn needed(&self) -> BoxFuture<'_, ()> {
         Box::pin(self.needed.notified())
     }
@@ -75,7 +78,7 @@ impl Watched for Fake {
 }
 
 async fn watched(it: &Fake, secs: u64) {
-    let _ = tokio::time::timeout(Duration::from_secs(secs), watch(it)).await;
+    let _ = tokio::time::timeout(Duration::from_secs(secs), keep(it)).await;
 }
 
 const AT_ONCE: Duration = Duration::ZERO;

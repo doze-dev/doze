@@ -109,7 +109,9 @@ fn offline(
     let loader = config::Loader::new(ctx, mode);
     let read = if to_start {
         let whole = whole::starts(ctx, &loader, project)?;
-        crate::cmd::moving::refuse(&crate::stack::Stack::find(ctx, mode)?, &whole.config)?;
+        let stack = crate::stack::Stack::find(ctx, mode)?;
+        crate::cmd::moving::refuse(&stack, &whole.config)?;
+        crate::cmd::reread::shared(ctx, &stack)?;
         whole
     } else {
         whole::read(ctx, &loader, project)?

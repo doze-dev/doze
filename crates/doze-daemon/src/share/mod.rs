@@ -33,6 +33,7 @@ pub mod inside;
 mod key;
 mod leave;
 mod listed;
+mod moved;
 mod parts;
 mod planner;
 mod recipe;
@@ -42,13 +43,14 @@ mod using;
 mod whole;
 mod words;
 
+pub(crate) use again::watch;
 pub(crate) use answer::answer;
 pub(crate) use fresh::reset;
 pub(crate) use host::{Host, bring_all};
 pub(crate) use leave::{LEAVING, stop};
 pub use parts::{Limits, Parts, Sharing};
 pub use planner::SharedPlanner;
-pub(crate) use using::{Joins, Uses, watch};
+pub(crate) use using::{Joins, Uses};
 pub(crate) use whole::reset_all;
 
 use doze_config::Config;

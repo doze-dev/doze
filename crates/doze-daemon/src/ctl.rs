@@ -195,10 +195,11 @@ pub fn start_relaying(
 }
 
 /// [`start_relaying`] for a daemon that outlives the stack whose daemon this process is, and has nothing to do with it:
-/// it gets none of that stack's `--var`s and is not in its folder.
+/// it gets none of that stack's `--var`s and is not in its folder. `home` is the doze home it is of.
 pub(crate) fn start_apart(
     run: &RunDir,
     s: &Start<'_>,
+    home: &Path,
     say: &mut dyn FnMut(&str),
 ) -> Result<u32, String> {
     spawn(run, s, say, |cmd| {
@@ -207,6 +208,7 @@ pub(crate) fn start_apart(
                 cmd.env_remove(name);
             }
         }
+        cmd.env(doze_os::home::HOME_ENV, home);
         cmd.current_dir(run.path());
     })
 }

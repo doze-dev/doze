@@ -126,7 +126,7 @@ async fn renew(d: &Daemon, part: Arc<Part>) -> Result<(), String> {
     }
 }
 
-fn stay_stopped(names: &[String]) -> String {
+pub(super) fn stay_stopped(names: &[String]) -> String {
     match names {
         [] => String::new(),
         [one] => format!(". {one} was stopped and stays stopped"),
@@ -136,7 +136,10 @@ fn stay_stopped(names: &[String]) -> String {
 
 /// Stops everything that uses `block`, awake or on its way there; the ones that were, tasks left out: a task runs again
 /// when what needs it starts. On a failure also why.
-async fn stop_users(d: &Daemon, block: &str) -> Result<Vec<String>, (Vec<String>, String)> {
+pub(super) async fn stop_users(
+    d: &Daemon,
+    block: &str,
+) -> Result<Vec<String>, (Vec<String>, String)> {
     let e = d.engine();
     let mut stopped = Vec::new();
     for name in e.stack().users_of(block) {

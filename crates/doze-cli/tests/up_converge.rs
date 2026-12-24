@@ -181,7 +181,7 @@ fn up_refuses_a_shared_image_with_no_version_before_it_stops_anything() {
     assert!(before.is_some());
     s.write(&[
         app("web", &web, "two"),
-        "container \"db\" {\n  image = \"postgres:18\"\n  shared = true\n}\n".to_owned(),
+        "container \"db\" {\n  image = \"postgres\"\n  shared = true\n}\n".to_owned(),
     ]);
     for args in [
         &["up"][..],

@@ -359,7 +359,7 @@ async fn run(config: &Path, build: &doze_control::Build) -> Result<(), String> {
     daemon.answer_front_of(&front, tls, cfg.stack());
     crate::share::bring_all(&daemon).await;
     let (meters, owned) = running::watch(&daemon);
-    let shared = crate::share::watch(&daemon.inner.uses);
+    let shared = crate::share::watch(&daemon);
     let serving = daemon
         .serve()
         .map_err(|e| format!("serving {}: {e}", run.socket().display()))?;

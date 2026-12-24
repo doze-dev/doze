@@ -4,6 +4,8 @@
 
 import type { Member, World } from "./shared-world";
 import { Written } from "./shared-model";
+import type { Database } from "./shared-stacks";
+import { listen, type Listening } from "./shared-port";
 import { alive, say, sleep } from "./sys";
 
 /** The shared containers, by image as a project asks for one, and by the name doze gives it. */
@@ -96,6 +98,33 @@ async function upAgain(w: World, were: Member[]): Promise<void> {
   for (const m of were) if (!m.up) await w.up(m);
 }
 
+/** `m`'s database is another one for a while. What either holds is kept while the other is used, so both are on the
+ * record. A migration runs each time the database is another one than the last time. */
+async function elsewhere(w: World, m: Member, there: Database): Promise<void> {
+  const [here, kept] = [m.db, m.wrote];
+  const place = `${m.name} ${JSON.stringify(there)}`;
+  const before = w.kept.get(place);
+  const other = before ?? new Written(m.name);
+  if (before) other.runs += 1;
+  other.after(kept);
+  w.kept.set(place, other);
+  w.rewrite(m, there);
+  const pid = w.pid(m.name);
+  const refused = await w.in(m, "up", "api");
+  need(refused.code === 9, `with no terminal it asks for -y: ${refused.code}: ${refused.err}`);
+  need(/is kept/.test(refused.err), `it says what is kept: ${refused.err}`);
+  need(w.pid(m.name) === pid, "nothing was stopped for a question nobody answered");
+  m.wrote = other;
+  await w.up(m, "-y");
+  const wrong = await w.check();
+  need(wrong.length === 0, wrong.join("\n"));
+  kept.after(other);
+  kept.runs += 1;
+  w.rewrite(m, here);
+  m.wrote = kept;
+  await w.up(m, "-y");
+}
+
 export const STEPS: Record<string, Step> = {
   first: {
     title: "first use, both in the same instant",
@@ -158,6 +187,21 @@ export const STEPS: Record<string, Step> = {
     run: async (w) => {
       const [a, b] = both(w);
       await writing(w, a, writing(w, b, killShared(w)));
+    },
+  },
+  "port-taken": {
+    title: "the shared daemon killed, and a stranger on its port as it comes back: nobody is sent elsewhere",
+    run: async (w) => {
+      const [port, pid] = [w.port(EIGHTEEN), w.pid("shared")];
+      need(pid !== null, "no shared daemon runs");
+      process.kill(pid as number, "SIGKILL");
+      const stranger = await listen(port, 5);
+      need(stranger !== null, `${port} was not free for the stranger`);
+      await until("the shared daemon is back", 30, () => w.pid("shared") !== null);
+      await sleep(3_000);
+      const called = await (stranger as Listening).close();
+      say(`    the stranger was called ${called} times`);
+      need(w.port(EIGHTEEN) === port, `its port is still ${port}, not ${w.port(EIGHTEEN)}`);
     },
   },
   "stop-shared": {
@@ -270,39 +314,18 @@ export const STEPS: Record<string, Step> = {
   },
   "off-and-on": {
     title: "alpha's sharing turned off, and on again: each has its own rows, and keeps them",
-    run: async (w) => {
-      const a = w.get("alpha");
-      const shared = a.db;
-      if (!("shared" in shared)) throw new Error("alpha shares");
-      const kept = a.wrote;
-      // Its own container is kept while it shares, so what that holds is on the record too. The migration runs each time
-      // the database is another one than the last time.
-      const before = w.own.get(a.name);
-      const own = before ?? new Written(a.name);
-      if (before) own.runs += 1;
-      own.after(kept);
-      w.own.set(a.name, own);
-      w.rewrite(a, { own: a.port + 1000 });
-      const refused = await w.in(a, "up", "api");
-      need(refused.code !== 0, "with no terminal it asks for --yes");
-      need((await w.pid("alpha")) !== null, "nothing was stopped for a question nobody answered");
-      a.wrote = own;
-      await w.up(a, "-y");
-      const wrong = await w.check();
-      need(wrong.length === 0, wrong.join("\n"));
-      kept.after(own);
-      kept.runs += 1;
-      w.rewrite(a, shared);
-      a.wrote = kept;
-      await w.up(a, "-y");
-    },
+    run: async (w) => elsewhere(w, w.get("alpha"), { own: w.get("alpha").port + 1000 }),
+  },
+  "version-and-back": {
+    title: "alpha on another version, and back: each has its own rows, and keeps them",
+    run: async (w) => elsewhere(w, w.get("alpha"), { shared: IMAGE.seventeen }),
   },
 };
 
 /** The order that ends DESIGN-2 §8. */
 export const IN_ORDER = [
-  "first", "sleep", "wake-alpha", "wake-beta", "wake-both", "down", "kill-project", "kill-shared", "kill-shared-writing",
-  "stop-shared", "kill-engine", "reset-alpha", "reset-beta", "reset-both", "reset-all", "third", "off-and-on",
+  "first", "sleep", "wake-alpha", "wake-beta", "wake-both", "down", "kill-project", "kill-shared", "kill-shared-writing", "port-taken",
+  "stop-shared", "kill-engine", "reset-alpha", "reset-beta", "reset-both", "reset-all", "third", "off-and-on", "version-and-back",
   "upgrade-used", "upgrade-idle",
 ];
 
@@ -313,5 +336,5 @@ export const ANY = Object.keys(STEPS).filter((name) => !STEPS[name]?.once);
 export async function scene(w: World): Promise<string> {
   const tail = (name: string) => w.log(name).split("\n").slice(-25).map((l) => `    ${name}| ${l}`).join("\n");
   const said = await w.shared(EIGHTEEN).catch(String);
-  return [`${EIGHTEEN}: ${JSON.stringify(said)}`, tail("shared"), ...[...w.members.keys()].map(tail)].join("\n");
+  return [`${EIGHTEEN}: ${JSON.stringify(said)}`, ...(await w.doors()), tail("shared"), ...[...w.members.keys()].map(tail)].join("\n");
 }

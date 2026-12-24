@@ -5,6 +5,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Answer, ask } from "./shared-control";
 import { Engine } from "./shared-engine";
+import { listen } from "./shared-port";
 import { Written } from "./shared-model";
 import { type Database, type Project, writeProject } from "./shared-stacks";
 import { alive, run, type Ran, say, sleep } from "./sys";
@@ -13,8 +14,8 @@ export type Member = Project & { db: Database; up: boolean; wrote: Written };
 
 export class World {
   readonly members = new Map<string, Member>();
-  /** What a project wrote into a container of its own, which is kept while it shares. */
-  readonly own = new Map<string, Written>();
+  /** What a project wrote into a database it does not use now, by project and database. */
+  readonly kept = new Map<string, Written>();
   /** Every pid of a daemon seen: none may outlive the run. */
   readonly pids = new Set<number>();
 
@@ -62,7 +63,14 @@ export class World {
   }
 
   async up(m: Member, ...more: string[]): Promise<void> {
-    await this.must(m, "up", "api", ...more);
+    // A container that is new takes its engine's well-known port when that is free, and anything on this machine may use
+    // it: held meanwhile, the container has one of its own from the start.
+    const held = await listen(5432);
+    try {
+      await this.must(m, "up", "api", ...more);
+    } finally {
+      await held?.close();
+    }
     m.up = true;
   }
 
@@ -137,6 +145,29 @@ export class World {
     const said = await this.asked("sleep", name);
     if (!said.ok) throw new Error(`${name} was not put to sleep: ${said.error}`);
     await this.slept(name, 40);
+  }
+
+  /** The port the shared `name` was given on 127.0.0.1. */
+  port(name: string): number {
+    const record = readFileSync(join(this.state("shared") ?? "/nonexistent", "shares.json"), "utf8");
+    return (JSON.parse(record) as Record<string, { port: number }>)[name]?.port ?? 0;
+  }
+
+  /** Whether each part can be signed in to from here, past the apps: what fails in an app and not here is the app's. */
+  async doors(): Promise<string[]> {
+    const record = join(this.state("shared") ?? "/nonexistent", "shares.json");
+    if (!existsSync(record)) return ["no shares.json"];
+    type Kept = Record<string, { port: number; parts: { stack: string; password: string }[] }>;
+    const said: string[] = [];
+    for (const [name, { port, parts }] of Object.entries(JSON.parse(readFileSync(record, "utf8")) as Kept)) {
+      for (const p of parts) {
+        const sql = new Bun.SQL(`postgres://${p.stack}:${p.password}@127.0.0.1:${port}/${p.stack}?sslmode=disable`, { max: 1, connectionTimeout: 20 });
+        const got = await sql`SELECT count(*)::int AS n FROM rows`.then((r) => `${r[0].n} rows`, String);
+        await sql.end().catch(() => {});
+        said.push(`${name} as ${p.stack}, from here: ${got}`);
+      }
+    }
+    return said;
   }
 
   /** One row written through the project's app. `false`: what became of it is not known. */

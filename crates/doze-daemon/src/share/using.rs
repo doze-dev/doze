@@ -9,11 +9,10 @@
 //!
 //! The URL has a password in it. It goes into the environment of the processes doze.hcl gives it to and nowhere else.
 
-use super::again;
 use super::fresh::Gate;
 use super::hidden::{Again, Hidden, apart, said};
 use doze_config::{Config, Instance, Joined, SharedImage, Shares, Who};
-use doze_control::{InstanceView, Op, ShareAsk, ShareView};
+use doze_control::{Error, InstanceView, Op, ShareAsk, ShareView};
 use doze_engine::Endpoint;
 use doze_engine::outside::{Outside, Ready};
 use doze_engine::stack::BoxFuture;
@@ -134,7 +133,7 @@ fn joined(told: ShareView) -> Joined {
 /// This stack's part of one shared container.
 #[derive(Debug)]
 pub(crate) struct Part {
-    hidden: Hidden,
+    pub(super) hidden: Hidden,
     /// The block of doze.hcl that asks for it.
     block: String,
     pub(super) ask: ShareAsk,
@@ -155,14 +154,11 @@ impl Outside for Part {
             )
             .await
             .map_err(|_| named(format!("not ready within {READY_LIMIT:?}")))?
-            .map_err(named)?;
+            .map_err(|e| named(e.into()))?;
             let data = told.made.clone();
             if joined(told) != self.given {
                 // An app started with the old one would sign in where another stack's data may be by now.
-                return Err(named(format!(
-                    "it is not reached as it was when {} started. Run doze down, then doze up",
-                    self.ask.stack
-                )));
+                return Err(self.moved());
             }
             Ok(Ready {
                 endpoint: self.endpoint(),
@@ -224,39 +220,61 @@ impl Part {
         self.asked(Op::ShareReset, Again::new(false))
             .await
             .map(drop)
+            .map_err(String::from)
+    }
+
+    /// Whether it is still reached as it was when this stack started. Wakes nothing.
+    pub(super) async fn still(&self) -> Result<bool, Refused> {
+        let told = self
+            .gate
+            .through(|| self.asked(Op::ShareJoin, Again::new(true)))
+            .await?;
+        Ok(joined(told) == self.given)
+    }
+
+    /// Said when it is not.
+    pub(super) fn moved(&self) -> String {
+        format!(
+            "the shared {}: it is not reached as it was when {} started. Run doze down, then doze up",
+            self.ask.image, self.ask.stack
+        )
     }
 
     /// `op`, asked of the next daemon when `again` says so.
-    async fn asked(&self, op: Op, mut again: Again) -> Result<ShareView, String> {
+    async fn asked(&self, op: Op, mut again: Again) -> Result<ShareView, Refused> {
         loop {
             let hidden = self.hidden.clone();
-            let c = apart(move || hidden.connect()).await?;
+            let c = apart(move || hidden.connect())
+                .await
+                .map_err(Refused::Unreached)?;
             match c.share_when_done(op, self.ask.clone()).await {
                 Ok(told) => return Ok(told),
                 Err(e) => match again.after(&e) {
                     Some(wait) => tokio::time::sleep(wait).await,
-                    None => return Err(said(&e)),
+                    None if matches!(e, Error::Daemon { .. }) => {
+                        return Err(Refused::Answered(said(&e)));
+                    }
+                    None => return Err(Refused::Unreached(said(&e))),
                 },
             }
         }
     }
 }
 
-/// Has the daemon that runs `uses` started again when it crashes, until this is dropped; `None` for a stack that
-/// uses nothing shared.
-pub(crate) fn watch(uses: &Uses) -> Option<Watch> {
-    let hidden = uses.values().next()?.hidden.clone();
-    Some(Watch(tokio::spawn(async move {
-        again::watch(&hidden).await;
-    })))
+/// Why a part was not had.
+#[derive(Debug)]
+pub(super) enum Refused {
+    /// The daemon that has it said so.
+    Answered(String),
+    /// Nobody could be asked.
+    Unreached(String),
 }
 
-/// The task of [`watch`].
-pub(crate) struct Watch(tokio::task::JoinHandle<()>);
-
-impl Drop for Watch {
-    fn drop(&mut self) {
-        self.0.abort();
+impl From<Refused> for String {
+    fn from(r: Refused) -> String {
+        match r {
+            Refused::Answered(why) | Refused::Unreached(why) => why,
+        }
     }
 }
 

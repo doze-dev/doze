@@ -204,7 +204,7 @@ async fn after_a_reset_that_failed_what_was_stopped_stays_stopped() {
     assert!(!r.ok);
     assert!(
         r.error.starts_with(
-            "shop's data in the shared docker.io/library/db:1 may still be there, or some of it: "
+            "the reset of db did not finish: shop's data in the shared secret:1 was not removed: "
         ) && r
             .error
             .ends_with(". api was stopped and stays stopped. Try again: doze reset db"),
@@ -246,5 +246,23 @@ async fn a_part_reached_another_way_than_at_the_start_is_refused() {
         "{e}"
     );
     assert_eq!(w.migrated(), 0);
+    w.end().await;
+}
+
+/// The one that is awake would go on dialling where it was, whoever is there by now.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn what_is_awake_stops_when_its_part_is_reached_another_way() {
+    let w = world("away", 8).await;
+    let e = w.d.engine();
+    e.wake("api", Cause::Command).await.unwrap();
+    crate::share::moved::settle(&w.d).await;
+    assert!(w.state("api").running(), "it is where it was");
+    let forget = ShareAsk {
+        forget: true,
+        ..w.d.inner.uses["db"].ask.clone()
+    };
+    assert!(w.hidden.call(Op::ShareReset, forget).await.ok);
+    crate::share::moved::settle(&w.d).await;
+    assert!(!w.state("api").running());
     w.end().await;
 }
