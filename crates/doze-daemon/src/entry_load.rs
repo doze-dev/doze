@@ -6,13 +6,13 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 /// The stack at `path`, as the CLI loads it: this process's environment (`DOZE_VAR_*` included), doze-names' checks. `joins`
-/// asks for its parts of shared containers, and keeps what it was told.
+/// says where its shared containers are.
 pub(crate) fn load(
     path: &str,
     version: &str,
     modules: &dyn doze_config::modules::Modules,
     env: BTreeMap<String, String>,
-    joins: &crate::share::Joins,
+    joins: &dyn doze_config::Shares,
 ) -> Result<doze_config::Config, String> {
     with_shares(version, modules, joins, env, |opts| read(path, opts, false))
 }

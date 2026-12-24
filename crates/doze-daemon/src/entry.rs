@@ -134,15 +134,16 @@ pub async fn assemble(
             .collect();
         let (grants, bound, unreachable) = bind_all(&zone, &fronted, &run_dir)?;
         zone.record_domains(&app_domains(&cfg));
-        let mut labels = labels(&cfg, catalog.as_ref(), &as_bound(&grants, &bound));
+        let stack = stack(&cfg, &catalog, &grants, &joins);
+        let uses = (joins.hidden().clone(), joins.uses());
+        let placed = as_bound(&grants, &bound);
+        let mut labels = labels(&cfg, catalog.as_ref(), &placed, &uses.1);
         for (name, b) in &bound {
             if let Some(l) = labels.get_mut(name) {
                 bound_labels(l, b.instances.get(name), &zone, name);
             }
         }
-        let stack = stack(&cfg, &catalog, &grants, &joins);
         let unbound = (bound, unreachable);
-        let uses = (joins.hidden().clone(), joins.uses());
         Ok::<_, String>((
             cfg, labels, stack, supervised, fronted, zone, tls, unbound, uses,
         ))
@@ -550,7 +551,9 @@ use labels::labels;
 // Only the container tests use it, and they run on Unix alone (container/mod.rs).
 #[cfg(all(test, unix))]
 pub(crate) use labels::speaks_http;
-pub(crate) use labels::{at_ports, bound_ports, console_of, fronted_one, label, serves_http};
+pub(crate) use labels::{
+    at_ports, bound_ports, console_of, fronted_one, label, serves_http, shared_label,
+};
 
 #[cfg(test)]
 mod tests {

@@ -174,9 +174,6 @@ in it is yours. **Projects are not kept apart in it**: two that use one database
 Valkey for all of them. A project makes its own database with a task. One that wants to be apart leaves `shared` out, or
 gives the container another name.
 
-**Not started yet.** `doze lint` and `doze status` read the block; `doze up` refuses a stack with one, before it stops
-or starts anything: a running stack that gains one goes on as it was. `doze up --dry-run` and `doze sync` say so too.
-
 - **The name says which container it is**, and nothing else does. It is `shared_name`, or is made from the image: the last
   part of its name, and its tag (`valkey/valkey:9` is `valkey-9`, `postgres` is `postgres`). A name is a–z, 0–9 and `-`,
   at most 63, not starting or ending with `-`. An image that makes none, such as a digest alone, asks for one.
@@ -204,25 +201,9 @@ In the code: `doze-config/src/shared.rs` reads the block, `shared_settings.rs` h
 comparison of two (`SharedSettings::differs`), which the daemon, the CLI and the app use. Who runs the shared containers,
 and their record: `shared.md`.
 
-The asking side (`share/using.rs`, `hidden.rs`, `again.rs`, `fresh.rs`; `Outside` in doze-engine):
+What a project's daemon does with one, and what is lost when things break: `shared.md`, "The project's side".
 
-- **Nothing is kept of it.** The engine has no state, claim, pid record or folder for a block another daemon runs. In
-  memory, the stack's daemon has the address and URL it was told as it read doze.hcl; when a start is told others, it is
-  refused (`doze down`, then `doze up`), as its apps would sign in with the wrong ones. The URL goes into the environment
-  of the processes doze.hcl gives it to, never to disk, a log or a status.
-- **A start** asks `share.ready` before anything else is woken, each time. A task that is done runs again when the id of
-  the data (`made`) is not the one it ran against.
-- **`doze reset`** of it stops the apps and tasks that use it (tasks followed, apps not), asks `share.reset`, and wakes the
-  apps that were awake. When it fails they stay stopped, and it says so. A start in between waits for the new data.
-- **The daemon that runs it** is started by whoever needs it first, under its stack lock. After a crash (its pid file is
-  left) each stack's daemon starts it again at once, then after 1 s, doubling to 30 s; the lock lets one do it. After an orderly stop
-  nobody does until a start needs it. A newer doze asks an older one to end (`share.stop`) before it uses it.
-- **While it is gone** nobody holds the ports of its containers, and an app that is awake dials the one it was given,
-  whoever listens there (`share/moved.rs`). So when it cannot be started, is not back after 10 s, or says that another
-  program has the port, the apps that use a part are stopped, with the reason in the log. They are woken when the part is
-  where it was; a request to one asks for the part first, as every start does. If the part has another address or
-  password by then, they stay stopped, and a start says to run `doze down`, then `doze up`.
-- **Where a block's data is** is written down (`run/places.json`): its own container, or the part of a shared image. When
+- **Where a block's data is** is written down (`run/places.json`): its own container, or the shared one of a name. When
   doze.hcl says another place, `doze up` says what is kept and asks, before it stops anything; without a terminal it
   wants `-y` (exit 9). Every other start of the daemon refuses. Nothing is deleted.
 

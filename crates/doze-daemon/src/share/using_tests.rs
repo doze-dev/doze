@@ -85,7 +85,13 @@ fn shop(dir: &Path) -> (Daemon, Hidden, Told) {
     std::fs::create_dir_all(run.path()).unwrap();
     let told = Told::of(&run, &cfg).unwrap();
     let info = crate::StackInfo::default();
-    let d = Daemon::at(e, BTreeMap::new(), info, dir.join("shop.sock")).with_uses(joins.uses());
+    let uses = joins.uses();
+    let label = |s: &Arc<Share>| crate::Labels {
+        endpoint: s.address().into(),
+        ..crate::Labels::default()
+    };
+    let labels = uses.iter().map(|(n, s)| (n.clone(), label(s))).collect();
+    let d = Daemon::at(e, labels, info, dir.join("shop.sock")).with_uses(uses);
     (d, hidden, told)
 }
 
@@ -289,6 +295,7 @@ async fn one_that_is_refused_keeps_nothing_else_down() {
         "{}",
         db.last_error
     );
+    assert_eq!((db.address.as_str(), db.shared.as_str()), ("", NAME));
     assert!(w.running("web"));
     assert_eq!(w.migrated(), 0);
     w.hidden().now().differs = false;
@@ -406,20 +413,30 @@ async fn the_next_start_of_the_project_knows_that_the_data_is_new() {
 async fn a_check_says_what_differs_and_starts_nothing() {
     let dir = folder(11);
     let path = dir.join("doze.hcl").to_string_lossy().into_owned();
+    let two = format!(
+        "{}container \"other\" {{\n  image = \"valkey/valkey:9\"\n  port = 6379\n  shared = true\n}}\n",
+        hcl(true)
+    );
     let cfg = crate::entry::with_options("0.0.0", &doze_config::NoModules, env(&dir), |o| {
-        doze_config::parse(&hcl(true), &path, o, true)
+        doze_config::parse(&two, &path, o, true)
     })
     .unwrap();
     let refused = || {
         tokio::task::block_in_place(|| {
-            crate::shares::refused(&cfg, &dir, dir.join("no-such-doze"), "dev")
+            crate::shares::refusals(&cfg, &dir, dir.join("no-such-doze"), "dev")
         })
     };
-    assert_eq!(refused(), None, "nobody has any");
+    assert_eq!(refused(), [], "nobody has any");
     let s = StandIn::at(&socket(&dir));
-    assert_eq!(refused(), None);
+    assert_eq!(refused(), []);
     s.now().differs = true;
-    let r = refused().unwrap();
+    let all = refused();
+    assert_eq!(all.len(), 2, "each one: {all:?}");
+    let r = &all[0];
+    let crate::shares::Refusal::Differs { differs, .. } = r else {
+        panic!("{r:?}")
+    };
+    assert_eq!(differs.projects[0].dir, "/code/blog");
     let (said, fix) = (r.to_string(), r.fix());
     assert!(said.contains("blog") && said.contains("TZ"), "{said}");
     assert!(fix.contains("shared_name"), "{fix}");

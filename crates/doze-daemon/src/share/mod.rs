@@ -58,7 +58,7 @@ pub(crate) use leave::{LEAVING, stop};
 pub use planner::SharedPlanner;
 pub use shares::{Limits, Shares};
 pub(crate) use told::Told;
-pub(crate) use using::{Joins, Uses, asks, differs};
+pub(crate) use using::{AsTold, Joins, Uses, asks, in_words};
 
 use doze_config::Config;
 use std::path::{Path, PathBuf};

@@ -49,12 +49,14 @@ pub(crate) fn shared(ctx: &Ctx<'_>, stack: &Stack) -> Result<(), Diagnostic> {
         return Ok(());
     };
     let cfg = stack.loader.shape(&stack.project)?;
-    match doze_daemon::shares::refused(&cfg, &ctx.home, exe, crate::ctx::VERSION) {
-        Some(refusal) => Err(Diagnostic::new(ids::DAEMON_REFUSED, refusal.to_string())
-            .note("the running stack goes on as it is: nothing was stopped")
-            .fix(refusal.fix())),
-        None => Ok(()),
-    }
+    let refused = doze_daemon::shares::refusals(&cfg, &ctx.home, exe, crate::ctx::VERSION);
+    let Some(first) = refused.first() else {
+        return Ok(());
+    };
+    let all: Vec<String> = refused.iter().map(ToString::to_string).collect();
+    Err(Diagnostic::new(ids::DAEMON_REFUSED, all.join("; "))
+        .note("the running stack goes on as it is: nothing was stopped")
+        .fix(first.fix()))
 }
 
 /// Stops the stack's daemon and starts it again from doze.hcl as it is now, unless the new one would refuse it

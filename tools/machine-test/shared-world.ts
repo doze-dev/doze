@@ -123,7 +123,7 @@ export class World {
   /** The state of the shared container `name`, as its own daemon says it. */
   async shared(name: string): Promise<{ state: string; conns: number; used_by: string[] } | null> {
     const v = (await this.asked("status")).instances?.find((i) => i.name === name);
-    return v ? { state: v.state, conns: v.conns ?? 0, used_by: (v.used_by ?? []).map((u) => u.stack) } : null;
+    return v ? { state: v.state, conns: v.conns ?? 0, used_by: (v.used_by ?? []).map((u) => u.name) } : null;
   }
 
   /** Waits until `name` is asleep. */
