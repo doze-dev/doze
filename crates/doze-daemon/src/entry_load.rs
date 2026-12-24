@@ -17,19 +17,19 @@ pub(crate) fn load(
     })
 }
 
-/// What the daemon of the shared containers starts with. They are not in it: its record has them. Names are on: a project
-/// with names off is told the address on 127.0.0.1 all the same (`ShareAsk::no_names`).
-const HOST: &str = "stack = \"shared\"\n\ndefaults {\n  names = true\n}\n";
+/// What the daemon of the shared containers starts with. They are not in it: its record has them.
+const HOST: &str = "stack = \"shared\"\n";
 
-/// Whether the daemon of the shared containers of `home` has names on, as it would start here.
-pub(crate) fn host_has_names(home: &Path) -> Result<bool, String> {
-    let env = BTreeMap::from([("DOZE_HOME".to_owned(), home.to_string_lossy().into_owned())]);
-    let path = doze_projects::shared::config(home);
-    let none = doze_config::modules::NoModules;
-    let cfg = with_options("", &none, env, |opts| {
-        read(&path.to_string_lossy(), opts, true)
-    })?;
-    Ok(cfg.defaults.names)
+/// Whether the daemon of the shared containers of `home` has names on. It is every project's, so the one that starts it
+/// does not decide: neither its doze.hcl nor its environment is asked. A project with names off is told an address on
+/// 127.0.0.1 all the same (`ShareAsk::no_names`). Off is for tests and proofs ([`doze_projects::shared::names_off`]).
+pub(crate) fn host_has_names(home: &Path) -> bool {
+    !doze_projects::shared::names_off(home).exists()
+}
+
+/// Whether `config` is what this process's doze home starts the daemon of the shared containers with.
+pub(super) fn is_host(config: &Path) -> bool {
+    doze_os::home::doze_home().is_ok_and(|h| doze_projects::shared::is_config(&h, config))
 }
 
 /// The config at `path`: the file, or what stands for one at the path that is doze's own daemon's. A file there is not
@@ -40,8 +40,10 @@ pub(super) fn read(
     shape: bool,
 ) -> Result<doze_config::Config, doze_config::Error> {
     let home = opts.host.doze_home();
-    if home.is_some_and(|h| doze_projects::shared::is_config(&h, Path::new(path))) {
-        return doze_config::parse(HOST, path, opts, shape);
+    if let Some(home) = home.filter(|h| doze_projects::shared::is_config(h, Path::new(path))) {
+        let mut cfg = doze_config::parse(HOST, path, opts, shape)?;
+        cfg.defaults.names = host_has_names(&home);
+        return Ok(cfg);
     }
     let cfg = match shape {
         true => doze_config::load_shape(path, opts),
@@ -248,12 +250,17 @@ mod tests {
         assert!(super::parse_block(off, &path, "0.0.0", &doze_config::NoModules, env).is_ok());
     }
 
-    /// `postgres-18.shared.doze` is told unless this machine has names off.
+    /// Whichever project starts it, and with whatever in its shell.
     #[test]
-    fn the_daemon_of_the_shared_containers_has_names_on() {
+    fn only_a_file_in_the_home_turns_the_names_of_shared_containers_off() {
         let home = std::env::temp_dir().join(format!("doze-daemon-host-{}", std::process::id()));
         let path = doze_projects::shared::config(&home);
-        for (zone, on) in [("on", true), ("off", false)] {
+        let off = doze_projects::shared::names_off(&home);
+        for (zone, on) in [("on", true), ("off", true), ("on", false), ("off", false)] {
+            if !on {
+                std::fs::create_dir_all(off.parent().unwrap()).unwrap();
+                std::fs::write(&off, "").unwrap();
+            }
             let env = [
                 ("DOZE_HOME", home.to_string_lossy().into_owned()),
                 ("DOZE_ZONE", zone.to_owned()),
@@ -263,8 +270,10 @@ mod tests {
                 super::read(&path.to_string_lossy(), o, false)
             });
             assert_eq!(cfg.unwrap().defaults.names, on, "{zone}");
+            assert_eq!(super::host_has_names(&home), on);
+            assert_eq!(home.exists(), !on, "{zone}: nothing is made");
         }
-        assert!(!home.exists());
+        let _ = std::fs::remove_dir_all(&home);
     }
 
     /// A stack with a shared container checks, and does not start: at the block, in a sentence that says what to do.

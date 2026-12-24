@@ -13,7 +13,7 @@ use doze_bind::{Bound, Decl, Plan};
 use doze_engine::{Cause, Engine};
 use doze_module_host::{BoxFuture, Running};
 use doze_module_proto::msg::console::WireAccept;
-use doze_module_proto::msg::instance::Address;
+use doze_module_proto::msg::instance::{Address, Transport};
 use doze_module_proto::network::MAIN;
 use doze_names::Lease;
 use std::collections::BTreeMap;
@@ -229,15 +229,12 @@ impl Front {
             .map_or_else(String::new, |a| a.to_string());
         if f.app
             && let Some(port) = f.localhost
-            && localhost != SocketAddr::from((doze_bind::LOOPBACK, port)).to_string()
+            && let local = SocketAddr::from((doze_bind::LOOPBACK, port))
+            && localhost != local.to_string()
         {
-            let local = SocketAddr::from((doze_bind::LOOPBACK, port));
-            match std::net::TcpListener::bind(local).and_then(|l| {
-                l.set_nonblocking(true)?;
-                TcpListener::from_std(l)
-            }) {
-                Ok(t) => {
-                    tasks.push(self.accept(&f.name, MAIN, t));
+            match self.on_loopback(&f.name, transport_of(&f.decl), local) {
+                Ok(also) => {
+                    tasks.extend(also);
                     localhost = local.to_string();
                 }
                 Err(_) => {
@@ -261,6 +258,51 @@ impl Front {
             ports,
         };
         crate::lock(&self.open).insert(f.name.clone(), opened);
+    }
+
+    /// Clients of `name`'s main listener taken at `local` too.
+    fn on_loopback(
+        &self,
+        name: &str,
+        carries: Transport,
+        local: SocketAddr,
+    ) -> std::io::Result<Vec<JoinHandle<()>>> {
+        let tcp = match carries.tcp() {
+            true => Some(std::net::TcpListener::bind(local)?),
+            false => None,
+        };
+        let udp = match carries.udp() {
+            true => Some(std::net::UdpSocket::bind(local)?),
+            false => None,
+        };
+        let mut tasks = Vec::new();
+        if let Some(l) = &tcp {
+            tasks.push(self.accept(name, MAIN, tokio_listener(l)?));
+        }
+        if let Some(s) = &udp {
+            match crate::front_udp::serve(&self.shared, name, MAIN, s) {
+                Ok(t) => tasks.push(t),
+                Err(e) => {
+                    tasks.iter().for_each(JoinHandle::abort);
+                    return Err(e);
+                }
+            }
+        }
+        Ok(tasks)
+    }
+
+    /// From now on `name`, which has an address of its own, is on 127.0.0.1 at `port` too.
+    pub(crate) fn beside(&self, name: &str, carries: Transport, port: u16) -> std::io::Result<()> {
+        let local = SocketAddr::from((doze_bind::LOOPBACK, port));
+        let also = self.on_loopback(name, carries, local)?;
+        let mut open = crate::lock(&self.open);
+        let Some(o) = open.get_mut(name) else {
+            also.iter().for_each(JoinHandle::abort);
+            return Err(std::io::ErrorKind::NotFound.into());
+        };
+        o.tasks.extend(also);
+        o.localhost = local.to_string();
+        Ok(())
     }
 
     fn accept(&self, name: &str, listener: &str, l: TcpListener) -> JoinHandle<()> {
@@ -361,6 +403,12 @@ impl Front {
             .get(name)
             .is_some_and(|o| o.name_only)
     }
+}
+
+/// What the main listener carries.
+fn transport_of(d: &Decl) -> Transport {
+    let main = d.listeners.iter().find(|l| l.name == MAIN);
+    main.map(|l| l.transport).unwrap_or_default()
 }
 
 /// A tokio listener on a duplicate of `s` (the original stays with its lease and forwarding).

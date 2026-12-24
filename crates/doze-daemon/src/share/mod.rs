@@ -12,6 +12,7 @@
 //! - `host.rs`: one added to this daemon while it runs, changed, and brought back at its start.
 //! - `absent.rs`: one of the record that cannot be here: seen all the same, and tried again.
 //! - `answer.rs`: the control socket's `share.` ops.
+//! - `reached.rs`: where a project is told to reach one: its name, or a port on 127.0.0.1.
 //! - `on_disk.rs`: what an ask would get, and which there are, while nobody runs them.
 //! - `gone.rs`: one deleted, and one emptied.
 //! - `leave.rs`: a newer doze's daemon takes this one's place, when nobody uses it.
@@ -33,6 +34,7 @@ mod maker;
 mod on_disk;
 mod planner;
 mod project;
+mod reached;
 mod shares;
 mod store;
 mod unused;

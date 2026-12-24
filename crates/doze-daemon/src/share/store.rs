@@ -33,6 +33,9 @@ pub(super) struct Shared {
     pub off: bool,
     /// The projects that use it, in the order they came.
     pub projects: Vec<ShareProject>,
+    /// The folders of those that were told the port on 127.0.0.1 when they started ([`super::reached`]).
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub by_port: BTreeSet<String>,
     /// Which data was in it when it was last ready; empty until it was.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub data: String,
@@ -125,6 +128,11 @@ impl<F: Fs> Store<F> {
         let before = self.again()?;
         let mut users = (*before).clone();
         let made = change(&mut users)?;
+        for s in users.values_mut() {
+            let projects = &s.projects;
+            s.by_port
+                .retain(|dir| projects.iter().any(|p| p.dir == *dir));
+        }
         if users != *before || *failed {
             let saved = self.save(&users);
             *failed = saved.is_err();

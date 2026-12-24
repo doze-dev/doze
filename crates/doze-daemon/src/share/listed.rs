@@ -141,6 +141,55 @@ impl<F: Fs> Shares<F> {
         .await
     }
 
+    /// How the project in the folder `dir` was told to reach `name` when it started: at the port on 127.0.0.1, or not.
+    pub(super) fn told_port(&self, name: &str, dir: &str) -> bool {
+        self.of(name, |s| s.by_port.contains(dir))
+            .unwrap_or_default()
+    }
+
+    /// The project in the folder `dir` is told that port from now on, or the name.
+    ///
+    /// # Errors
+    /// The record's.
+    pub(super) async fn tell_port(
+        &self,
+        name: &str,
+        dir: String,
+        by_port: bool,
+    ) -> Result<(), String> {
+        let name = name.to_owned();
+        self.blocking(move |me| {
+            me.0.store.change(|users| {
+                if let Some(s) = users.get_mut(&name) {
+                    match by_port {
+                        true => s.by_port.insert(dir),
+                        false => s.by_port.remove(&dir),
+                    };
+                }
+                Ok(())
+            })
+        })
+        .await
+    }
+
+    /// The port on 127.0.0.1 that `name` gets beside its own address, on the record from now on; `own` is its settings'.
+    ///
+    /// # Errors
+    /// The record's, or there is no free port.
+    pub(super) async fn beside(&self, name: &str, own: u16) -> Result<u16, String> {
+        let name = name.to_owned();
+        self.blocking(move |me| {
+            me.0.store.change(|users| {
+                let port = choose(users, &name, own, Addressing::Own)?;
+                if let Some(s) = users.get_mut(&name) {
+                    s.port = Some(port);
+                }
+                Ok(port)
+            })
+        })
+        .await
+    }
+
     /// Whether the record has `name` turned off.
     pub(crate) fn is_off(&self, name: &str) -> bool {
         self.of(name, |s| s.off).unwrap_or_default()
@@ -243,26 +292,7 @@ pub(super) fn place(
     let kept =
         |port: fn(&Shared) -> Option<u16>| mine.filter(|s| !s.projects.is_empty()).and_then(port);
     let (told, named) = (kept(|s| s.port), kept(|s| s.named));
-    let choose = || {
-        let others: Vec<u16> = users
-            .iter()
-            .filter(|(k, _)| *k != key)
-            .flat_map(|(_, s)| {
-                let named = s.named.filter(|_| addressing == Addressing::Shared);
-                [s.port, named]
-            })
-            .flatten()
-            .collect();
-        let had = mine.and_then(|s| s.port);
-        match had
-            .into_iter()
-            .chain([own])
-            .find(|p| !others.contains(p) && nobody_has(*p))
-        {
-            Some(port) => Ok(port),
-            None => doze_engine::ports::free_port().map_err(|e| format!("a free port: {e}")),
-        }
-    };
+    let choose = || choose(users, key, own, addressing);
     Ok(match addressing {
         Addressing::Own => {
             let port = named.unwrap_or(own);
@@ -298,6 +328,28 @@ pub(super) fn place(
             }
         }
     })
+}
+
+/// A port on 127.0.0.1 for `key` that nobody was told: the one it had, its settings' `own`, or a free one.
+fn choose(users: &Users, key: &str, own: u16, addressing: Addressing) -> Result<u16, String> {
+    let others: Vec<u16> = users
+        .iter()
+        .filter(|(k, _)| *k != key)
+        .flat_map(|(_, s)| {
+            let named = s.named.filter(|_| addressing == Addressing::Shared);
+            [s.port, named]
+        })
+        .flatten()
+        .collect();
+    let had = users.get(key).and_then(|s| s.port);
+    match had
+        .into_iter()
+        .chain([own])
+        .find(|p| !others.contains(p) && nobody_has(*p))
+    {
+        Some(port) => Ok(port),
+        None => doze_engine::ports::free_port().map_err(|e| format!("a free port: {e}")),
+    }
 }
 
 /// Whether `port` can be listened on.
