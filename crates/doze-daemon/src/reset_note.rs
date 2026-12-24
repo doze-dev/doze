@@ -44,7 +44,7 @@
 //! |-----------------------------------------------------|------------------------------------------------------------|
 //! | the project's folder was moved                      | deletes the rest: the folder that asked is gone, and this one has its container |
 //! | it was copied, and the copy starts first            | deletes nothing: the container waits for the project that asked, and the copy's tasks are told |
-//! | it was copied, and it starts itself                 | deletes the rest; the copy then starts on the new data     |
+//! | it was copied, and it starts itself                 | deletes the rest; the copy is then refused, for the container is this one's (`container/namesake.rs`) |
 //! | both run                                            | only one of them has the container (`container/namesake.rs`) |
 //! | the project's `.doze` came back from a backup, before the reset is finished | deletes the rest                   |
 //! | the same, after it                                  | nothing: there is no record; its tasks run again if it was taken once they were told |

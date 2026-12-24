@@ -602,7 +602,7 @@ async fn a_branch_with_its_own_stack_name_keeps_its_rows() {
 }
 
 /// A project is copied, and then moved, with a reset of its database half done. The copy deletes nothing and starts
-/// nothing, and works by itself once the project that asked has finished; the moved one finishes it.
+/// nothing, also once the project that asked has finished: the container is that one's. The moved one finishes it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "needs a throwaway containers engine: see the comment"]
 async fn a_copied_and_a_moved_project_with_a_reset_half_done() {
@@ -628,18 +628,14 @@ async fn a_copied_and_a_moved_project_with_a_reset_half_done() {
     let s = stack(&a, PLAIN);
     assert!(finished(&s).await[1].starts_with("finished"));
     s.is_new().await;
-    s.e.shutdown().await;
-    let ran = c.ran().len();
+    s.marked().await;
     // A connection does not try one that was just refused again at once.
     tokio::time::sleep(Duration::from_secs(6)).await;
-    c.is_new().await;
-    c.e.wake("migrate", Cause::Connection).await.unwrap();
-    assert_eq!(
-        c.ran().len(),
-        ran + 2,
-        "migrate did not run again in the copy"
-    );
+    let why = c.e.wake("db", Cause::Connection).await.unwrap_err();
+    assert!(why.to_string().contains("the same stack name"), "{why}");
     c.e.shutdown().await;
+    s.has_its_row().await;
+    s.e.shutdown().await;
     std::fs::remove_dir_all(&copy).unwrap();
 
     half_reset(&a).await;
