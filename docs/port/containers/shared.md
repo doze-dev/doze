@@ -113,7 +113,7 @@ What doze cannot prevent:
 
 An app that is awake must not write into an empty container before its project's tasks have run. So the daemon looks at
 the data each time a container became ready, before any connection goes through (`share/fresh.rs`). The id is a random word
-on each volume that doze makes (the label `dev.doze.data`), so a volume deleted by any means and made again is seen. A
+on each volume that doze makes (the label `dev.doze.volume`), so a volume deleted by any means and made again is seen. A
 container without a volume that has a name keeps its data for as long as it is not made again, and its own id counts.
 
 When the id is another than the record's:
@@ -156,5 +156,10 @@ of them has its numbers from the status: `conns`, the open connections, and `use
 - **`remove`** is refused while a project uses it (`in_use`, with who). The container goes, and its volumes stay: the next
   one of the name has them again. The answer names them. A container that had none is gone with all that was in it, and the
   answer says so.
-- **`reset`**, which deletes everything in it, and `remove` with its volumes are refused by this doze: `share/gone.rs` is
-  where they go.
+- **`reset`** deletes everything in it and keeps its name, settings, port and projects. It is the reset of any container
+  (`crate::reset_note`, `crate::wipe`): `resetplan` says what goes, and nothing goes that the person did not agree to by
+  name; what is to go is written down first, and a daemon that starts finishes one that was cut short before anything can
+  start on what is left. An ask waits until it is done. The projects need nothing more: the container's next start has
+  data that nobody knows, and "New data" above is what happens then. One turned off stays off.
+- **`remove` with `wipe`** is that reset and then the deletion, so it needs `agreed` too. It is refused for one that is not
+  available: nobody can be asked about what cannot be looked at.

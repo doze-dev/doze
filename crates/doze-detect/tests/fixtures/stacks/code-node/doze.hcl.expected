@@ -34,6 +34,8 @@ container "sql" {
 # package.json has a dev script
 app "shop" {
   run = "npm run dev"
+  # it reads $PORT, so it is given a port — change it if you like
+  port = 8080
 
   env = {
     DATABASE_URL = container.sql.url

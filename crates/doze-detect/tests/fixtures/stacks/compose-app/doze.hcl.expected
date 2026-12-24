@@ -8,7 +8,6 @@ module kafka "events" {
 
 # compose.yaml has a migrate service (migrate/migrate:v4)
 # another service waits for it to end, and a container is kept running here: if it only prepares something, write it as a task
-# set where doze runs, as doze.hcl does not read .env: DB_PASSWORD
 # not carried over from compose.yaml: restart, networks
 container "migrate2" {
   image   = "migrate/migrate:v4"
@@ -23,7 +22,6 @@ container "migrate2" {
 }
 
 # compose.yaml has a postgres service
-# set where doze runs, as doze.hcl does not read .env: DB_PASSWORD
 # not carried over from compose.yaml: restart, networks
 container "db" {
   image     = "postgres:${env("PG_TAG", "16")}"
@@ -72,7 +70,7 @@ container "admin" {
 }
 
 # compose.yaml has a worker service (ghcr.io/shop/worker:3)
-# set where doze runs, as doze.hcl does not read .env: HOSTNAME
+# set in .env, or where doze runs: HOSTNAME
 # not carried over from compose.yaml: restart, networks
 container "worker" {
   image      = "ghcr.io/shop/worker:3"

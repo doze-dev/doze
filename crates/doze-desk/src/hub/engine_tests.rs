@@ -21,7 +21,6 @@ fn a_fixed_state_is_what_pages_read_and_nothing_is_asked_of_it() {
         h.engine_keep_warm(Some(300)).unwrap_err(),
         "no containers engine is connected"
     );
-    h.engine_hint();
     assert_eq!(hub(EngineSource::Off).engine(), EngineState::default());
 }
 

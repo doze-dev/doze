@@ -11,13 +11,14 @@ use crate::error::{At, Result, diag_error, pos_err};
 use crate::gohcl::{Decoded, Spec, Ty, decode_body, opt, req};
 use crate::load::{Loader, Probes, Runnable};
 use crate::model::{
-    CommandDefaults, Config, Container, Instance, Kind, Mount, Spec as RunSpec, Volume,
+    CommandDefaults, Config, Container, Instance, Kind, Mount, Spec as RunSpec, UnsetMount, Volume,
 };
 use crate::runspec;
 use doze_hcl::Value;
 use doze_hcl::decode::Schema;
 use doze_hcl::value::quote::go_quote;
 use std::collections::BTreeMap;
+use std::path::Path;
 use std::time::Duration;
 
 /// The block's words.
@@ -181,6 +182,22 @@ impl<'a> Loader<'a, '_> {
         Ok(())
     }
 
+    /// Every project that uses a shared container mounts one folder: `source` says which wherever it is written.
+    fn whole_path(&self, b: &Block<'a>, source: &str, what: &str) -> Result<()> {
+        if Path::new(source).is_absolute() {
+            return Ok(());
+        }
+        Err(pos_err(
+            self.files,
+            &b.def,
+            format!(
+                "{what}: mount: {} is a folder of this project",
+                go_quote(source)
+            ),
+            "another project that uses the shared container has another folder: write the whole path, or use a volume",
+        ))
+    }
+
     /// One `volume` or `mount` block, added to `c`.
     fn nested(
         &self,
@@ -238,22 +255,22 @@ impl<'a> Loader<'a, '_> {
             if source.trim().is_empty() {
                 return Err(fail("mount: source must not be empty".into()));
             }
-            if r.shared.is_some() && !std::path::Path::new(&source).is_absolute() {
-                return Err(pos_err(
-                    self.files,
-                    &b.def,
-                    format!(
-                        "{what}: mount: {} is a folder of this project",
-                        go_quote(&source)
-                    ),
-                    "another project that uses the shared container has another folder: write the whole path, or use a volume",
-                ));
+            if r.shared.is_some() {
+                self.whole_path(b, &source, what)?;
             }
-            c.mounts.push(Mount {
-                source: resolve_dir(base, &source),
-                path,
-                read_only,
-            });
+            let there = self.opts.host.abs(Path::new(&resolve_dir(base, &source)));
+            // A folder that is there is meant, whatever its name.
+            match crate::unset::stood_in(&source).filter(|_| !there.exists()) {
+                Some(variable) => c.unset_mounts.push(UnsetMount {
+                    variable: variable.to_owned(),
+                    path,
+                }),
+                None => c.mounts.push(Mount {
+                    source: resolve_dir(base, &source),
+                    path,
+                    read_only,
+                }),
+            }
         }
         Ok(())
     }
@@ -296,6 +313,7 @@ fn settings(raw: &Decoded<'_>, base: &str, port: u16) -> std::result::Result<Con
         host_port: raw.fields.contains_key(w::HOST_PORT),
         volumes: Vec::new(),
         mounts: Vec::new(),
+        unset_mounts: Vec::new(),
     })
 }
 

@@ -3,6 +3,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
 use super::engine::{Prepared, ensure};
+use super::first_start::{FirstStart, VOLUME_LABEL};
 use super::{ContainerPlanner, Want};
 use doze_containers_client::fake::FakeEngine;
 use std::collections::BTreeMap;
@@ -48,16 +49,24 @@ fn want(dir: &std::path::Path, src: &str) -> Want {
     planner(dir, src).want().clone()
 }
 
-fn planner(dir: &std::path::Path, src: &str) -> ContainerPlanner {
+fn config(dir: &std::path::Path, src: &str) -> doze_config::Config {
     let path = dir.join("doze.hcl").to_string_lossy().into_owned();
     let env = BTreeMap::from([(
         "DOZE_HOME".to_owned(),
         dir.join("home").to_string_lossy().into_owned(),
     )]);
-    let cfg = crate::entry::with_options("0.0.0", &doze_config::NoModules, env, |o| {
+    crate::entry::with_options("0.0.0", &doze_config::NoModules, env, |o| {
         doze_config::parse(src, &path, o, false)
     })
-    .unwrap();
+    .unwrap()
+}
+
+fn record(dir: &std::path::Path) -> FirstStart {
+    FirstStart::of(&config(dir, BLOCK), "search")
+}
+
+fn planner(dir: &std::path::Path, src: &str) -> ContainerPlanner {
+    let cfg = config(dir, src);
     let i = cfg.instance("search").unwrap().clone();
     ContainerPlanner::new(&cfg, &i, "doze".into()).unwrap()
 }
@@ -86,7 +95,7 @@ fn up_pulls_the_missing_image_makes_the_volume_and_creates_without_starting() {
         ]),
     )
     .unwrap();
-    let p: Prepared = ensure(fake.socket(), &w).unwrap();
+    let p: Prepared = ensure(fake.socket(), &w, &record(&s.0), &Default::default()).unwrap();
     assert_eq!(
         fake.ops(),
         [
@@ -99,17 +108,6 @@ fn up_pulls_the_missing_image_makes_the_volume_and_creates_without_starting() {
         ]
     );
     assert!(p.private_port.is_some_and(|p| p > 0));
-    let volume = fake
-        .seen()
-        .into_iter()
-        .find(|l| l.contains("volume.create"))
-        .unwrap();
-    let (_, word) = volume.split_once(r#""dev.doze.data":""#).unwrap();
-    let word = word.split('"').next().unwrap();
-    assert!(
-        word.len() == 16 && word.bytes().all(|b| b.is_ascii_hexdigit()),
-        "{volume}"
-    );
     let create = fake
         .seen()
         .into_iter()
@@ -133,6 +131,20 @@ fn up_pulls_the_missing_image_makes_the_volume_and_creates_without_starting() {
         !fake.ops().contains(&"container.start".to_owned()),
         "up starts nothing"
     );
+    volume_noted(&s.0, &fake.seen());
+}
+
+/// The volume has an id, and what it is about to be filled with is noted under it.
+fn volume_noted(dir: &std::path::Path, sent: &[String]) {
+    let volume = sent.iter().find(|l| l.contains("volume.create")).unwrap();
+    let volume: serde_json::Value = serde_json::from_str(volume).unwrap();
+    let id = volume["labels"][VOLUME_LABEL].as_str().unwrap();
+    assert_eq!(id.len(), 32);
+    let noted = config(dir, BLOCK).cluster_dir("search");
+    let noted = std::path::Path::new(&noted).join("first-start.json");
+    let noted: serde_json::Value = serde_json::from_slice(&std::fs::read(noted).unwrap()).unwrap();
+    assert_eq!(noted["shop-search-data"]["id"], id);
+    assert!(noted["shop-search-data"]["values"]["MEILI_ENV"].is_string());
 }
 
 /// `docker rm` while the daemon runs: its next start makes it again, and one that is there is not looked for twice.
@@ -175,7 +187,7 @@ fn a_container_made_from_the_same_block_is_kept_and_its_port_read_back() {
         "image_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
         "phase": "exited", "created_ms": 1, "request": request, "sleep": {"rule": "never"}}}}]});
     let fake = FakeEngine::start(&s.0.join("run"), &script(&[&view.to_string()])).unwrap();
-    let p = ensure(fake.socket(), &w).unwrap();
+    let p = ensure(fake.socket(), &w, &record(&s.0), &Default::default()).unwrap();
     assert_eq!(p.private_port, Some(41234));
     assert_eq!(
         fake.ops(),
@@ -212,7 +224,7 @@ fn a_container_from_an_older_block_is_made_again_and_its_volume_kept() {
         ]),
     )
     .unwrap();
-    ensure(fake.socket(), &w).unwrap();
+    ensure(fake.socket(), &w, &record(&s.0), &Default::default()).unwrap();
     assert_eq!(
         fake.ops(),
         [
@@ -236,7 +248,8 @@ fn a_container_from_an_older_block_is_made_again_and_its_volume_kept() {
 fn no_engine_is_said_with_where_it_was_looked_for() {
     let s = Scratch::new("none");
     let w = want(&s.0, BLOCK);
-    let e = ensure(&s.0.join("run").join("engine.sock"), &w).unwrap_err();
+    let at = s.0.join("run").join("engine.sock");
+    let e = ensure(&at, &w, &record(&s.0), &Default::default()).unwrap_err();
     assert!(
         e.contains("the containers engine does not answer at"),
         "{e}"
@@ -251,7 +264,14 @@ fn a_container_without_a_port_stays_on_and_one_with_a_port_sleeps_behind_doze() 
         want: w,
         socket: "/x/engine.sock".into(),
         home: s.0.join("home"),
+        dir: PathBuf::new(),
+        place: Default::default(),
+        agreed: Default::default(),
+        work: Default::default(),
+        made: Default::default(),
+        says_within: std::time::Duration::from_secs(1),
         program: "/bin/doze".into(),
+        first: record(&s.0),
         ready: Default::default(),
         seen: Default::default(),
     };
@@ -291,18 +311,25 @@ fn an_engine_uninstalled_on_purpose_blocks_the_block_and_asks_nothing() {
             want: w,
             socket: s.0.join("run").join("engine.sock"),
             home: home.clone(),
+            dir: PathBuf::new(),
+            place: Default::default(),
+            agreed: Default::default(),
+            work: Default::default(),
+            made: Default::default(),
+            says_within: std::time::Duration::from_secs(1),
             program: "/bin/doze".into(),
+            first: record(&s.0),
             ready: Default::default(),
             seen: Default::default(),
         }
     };
-    let record = home.join("containers/engine/state.json");
+    let install = home.join("containers/engine/state.json");
     assert_eq!(planner(Some(7700)).blocked(), None, "a fresh machine");
-    std::fs::create_dir_all(record.parent().unwrap()).unwrap();
-    std::fs::write(&record, r#"{"in_use": "0.3.0-aaaaaaaaaaaa"}"#).unwrap();
+    std::fs::create_dir_all(install.parent().unwrap()).unwrap();
+    std::fs::write(&install, r#"{"in_use": "0.3.0-aaaaaaaaaaaa"}"#).unwrap();
     assert_eq!(planner(Some(7700)).blocked(), None, "installed");
     std::fs::write(
-        &record,
+        &install,
         r#"{"uninstalled": {"at_ms": 1796947200000, "by": "doze"}}"#,
     )
     .unwrap();

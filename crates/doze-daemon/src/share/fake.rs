@@ -5,6 +5,7 @@ use super::host::bring_all;
 use super::maker::{Made, Maker};
 use super::shares::Data;
 use crate::Daemon;
+use crate::container::ContainerPlanner;
 use crate::share::{Limits, Shares};
 use doze_bind::Addressing;
 use doze_config::Instance;
@@ -36,6 +37,8 @@ pub(super) struct Seen {
     pub broken: AtomicBool,
     /// It does not say which data it has.
     pub deaf: AtomicBool,
+    /// The containers engine has the containers: a scripted one, where [`Shared::home`] says. A process is still what runs.
+    pub contained: AtomicBool,
     /// How many times each volume was made again.
     pub volumes: Mutex<BTreeMap<String, u64>>,
 }
@@ -72,6 +75,7 @@ impl Data for In {
 #[derive(Debug)]
 struct Fake {
     seen: Arc<Seen>,
+    home: PathBuf,
     /// Where every container's clients are sent.
     echo: String,
 }
@@ -81,6 +85,8 @@ struct Fake {
 struct Sleeper {
     echo: String,
     late: bool,
+    /// It, in the containers engine.
+    there: Option<Arc<ContainerPlanner>>,
     name: String,
     shares: Shares,
 }
@@ -118,6 +124,10 @@ impl Planner for Sleeper {
         Box::pin(self.shares.became_ready(&self.name))
     }
 
+    fn blocked(&self) -> Option<String> {
+        self.there.as_ref()?.blocked()
+    }
+
     fn readiness(&self) -> Option<&dyn Readiness> {
         self.late.then_some(self)
     }
@@ -147,20 +157,34 @@ impl Maker for Fake {
         }
         let c = i.container().unwrap();
         let volume = |v: &doze_config::model::Volume| format!("{}/{}", i.name, v.name);
+        let contained = self.seen.contained.load(Ordering::SeqCst);
+        let there = contained.then(|| in_engine(&self.home, i));
         Ok(Made {
             planner: Arc::new(Sleeper {
+                there: there.clone(),
                 echo: self.echo.clone(),
                 late: c.image.starts_with("late"),
                 name: i.name.clone(),
                 shares: shares.clone(),
             }),
-            container: None,
+            container: there,
             data: Arc::new(In {
                 volumes: c.volumes.iter().map(volume).collect(),
                 seen: self.seen.clone(),
             }),
         })
     }
+}
+
+/// `i` as the containers engine under the doze home `home` has it.
+fn in_engine(home: &Path, i: &Instance) -> Arc<ContainerPlanner> {
+    let env = [("DOZE_HOME".to_owned(), home.to_string_lossy().into_owned())];
+    let path = doze_projects::shared::config(home);
+    let cfg = crate::entry::with_options("0.0.0", &doze_config::NoModules, env.into(), |o| {
+        doze_config::parse("stack = \"shared\"\n", &path.to_string_lossy(), o, false)
+    })
+    .unwrap();
+    Arc::new(ContainerPlanner::new(&cfg, i, "doze".into()).unwrap())
 }
 
 /// The daemon of the shared containers over a state folder that outlives it.
@@ -207,11 +231,16 @@ pub(super) async fn daemon_of(
     });
     let config = doze_projects::shared::config(&dir.join("home"));
     let zone = crate::names::Zone::given(&dir.join("home"), "shared", addressing);
-    let e = doze_engine::Engine::builder("shared", dir).build().unwrap();
+    let e = doze_engine::Engine::builder("shared", dir)
+        .home(dir.join("home"))
+        .state_file(config.with_file_name(".doze").join("state.json"))
+        .build()
+        .unwrap();
     let front = Arc::new(crate::front::Front::new(&e, Arc::new(zone)));
     let catalog = Arc::new(crate::entry::catalog(&config).unwrap());
     let live = crate::live::Live::new(catalog, &config, "0.0.0", BTreeMap::new(), front);
     let maker = Fake {
+        home: dir.join("home"),
         seen: seen.clone(),
         echo: at,
     };

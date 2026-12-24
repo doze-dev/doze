@@ -20,7 +20,7 @@ container "db" {
 
 # compose.yaml has a worker service (example/worker)
 # command: WORK_FLAGS is one argument here: if it holds several, write them out
-# set where doze runs, as doze.hcl does not read .env: NAME, QUEUE, WORK_FLAGS
+# set in .env, or where doze runs: NAME, QUEUE, WORK_FLAGS
 container "worker" {
   image   = "example/worker"
   command = ["work", env("WORK_FLAGS"), "--queue", env("QUEUE"), "--name", env("NAME"), env("ONE", "one")]

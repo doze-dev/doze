@@ -7,6 +7,7 @@
 
 use crate::model::{Command, Condition, Config, Defaults, Instance, Kind, Probe, Sleep, Spec};
 use doze_engine::stack::{Need, Planner, Service, Sleep as EngineSleep, Stack, When};
+use doze_engine::tasks::Node;
 use doze_engine::{Policy, Probe as EngineProbe, ProcessSpec, Restart, Step};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -66,13 +67,31 @@ pub fn to_stack(cfg: &Config, w: &Wiring<'_>) -> Stack {
     Stack {
         name: cfg.stack(),
         config_name,
+        home: PathBuf::from(&cfg.home),
         data_dir: PathBuf::from(&cfg.data_dir),
         idle_timeout: (cfg.defaults.idle_timeout > Duration::ZERO)
             .then_some(cfg.defaults.idle_timeout),
         services,
+        nodes: nodes(cfg),
         extra_env: w.extra_env.clone(),
         state_file: cfg.state_file(),
         log_limits: log_limits(&cfg.defaults),
+    }
+}
+
+/// Every instance doze.hcl declares, the disabled ones too, for the question which tasks ran against whose data: the one
+/// answer for the engine's stack and for a plan made while no daemon runs.
+pub fn nodes(cfg: &Config) -> BTreeMap<String, Node> {
+    let all = cfg.instances.iter();
+    all.map(|i| (i.name.clone(), node(i))).collect()
+}
+
+/// One of [`nodes`].
+pub fn node(i: &Instance) -> Node {
+    Node {
+        needs: i.deps.iter().map(|d| d.name.clone()).collect(),
+        task: i.kind() == Kind::Task,
+        manual: matches!(&i.spec, Spec::Command(c) if c.manual),
     }
 }
 

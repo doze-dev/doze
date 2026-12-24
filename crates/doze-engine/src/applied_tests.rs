@@ -2,6 +2,22 @@
 
 use super::*;
 
+thread_local! {
+    /// What was flushed to the disk, in order.
+    pub(super) static KEPT: std::cell::RefCell<Vec<PathBuf>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Data is deleted by what this file says, so the text is on the disk and then its name, before anything answers.
+#[cfg(unix)]
+#[test]
+fn what_a_reset_relies_on_is_on_the_disk() {
+    let t = tempfile::tempdir().unwrap();
+    let path = t.path().join(".doze/state.json");
+    Applied::default().save_kept(&path).unwrap();
+    let flushed = KEPT.with_borrow_mut(std::mem::take);
+    assert_eq!(flushed, [path, t.path().join(".doze")]);
+}
+
 fn obj(kind: &str, name: &str, hash: &str) -> Object {
     Object {
         kind: kind.into(),

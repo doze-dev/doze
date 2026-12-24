@@ -18,6 +18,7 @@
 //! - [`home`]: where doze keeps its state.
 //! - [`net`]: dial an engine's backend, a Unix socket or loopback TCP, as one stream type.
 //! - [`detach`]: start the daemon so it outlives its starter (and can still stop engines gently).
+//! - [`dotenv`]: what a `.env` file sets.
 //! - [`foreground`]: run a command in the foreground as a job-control shell does (its signals, the terminal).
 //! - [`local`]: the daemon's control socket as blocking I/O, for clients that run no async runtime.
 //! - [`local_async`]: the same socket served on a tokio runtime (the daemon's side).
@@ -33,6 +34,7 @@ pub mod autostart;
 pub mod browse;
 pub mod channel;
 pub mod detach;
+pub mod dotenv;
 pub mod foreground;
 pub mod fs;
 pub mod guard;

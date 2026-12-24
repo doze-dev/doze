@@ -103,6 +103,21 @@ pub(super) fn removed(name: &str, volumes: &[String]) -> String {
     }
 }
 
+/// It was deleted with everything in it.
+pub(super) fn removed_whole(name: &str) -> String {
+    format!("the shared container {name} is gone, with everything in it")
+}
+
+/// `said` of a container by what knows any stack's, with the commands that a shared one has.
+pub(crate) fn in_its_words(name: &str, said: &str) -> String {
+    ["reset", "on", "restart"]
+        .into_iter()
+        .fold(said.to_owned(), |said, verb| {
+            let of = |by: &str| format!("`{by} {verb} {name}`");
+            said.replace(&of("doze"), &of("doze containers"))
+        })
+}
+
 /// Why nobody is let in to it yet.
 pub(super) fn waits(name: &str, on: &[ShareProject]) -> String {
     format!(

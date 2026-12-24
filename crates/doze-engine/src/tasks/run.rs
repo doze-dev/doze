@@ -63,6 +63,19 @@ pub(crate) fn records_lock() -> std::sync::MutexGuard<'static, ()> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
+/// The tasks at work when the data they run against was deleted, each with why what it does no longer counts: the
+/// run writes it in its own record when it ends ([`Engine::end_run`]), over which nothing else writes.
+#[derive(Debug, Default)]
+pub(crate) struct Renewed(std::sync::Mutex<std::collections::BTreeMap<String, String>>);
+
+impl Renewed {
+    fn all(&self) -> std::sync::MutexGuard<'_, std::collections::BTreeMap<String, String>> {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+}
+
 /// What a run that has no `timeout` may take.
 const NO_LIMIT: Duration = Duration::from_secs(7 * 24 * 3600);
 
@@ -97,6 +110,75 @@ impl Engine {
         )))
     }
 
+    /// The tasks of the run that need `name`, directly or through other tasks: what they did may be in its data.
+    pub fn tasks_needing(&self, name: &str) -> Vec<String> {
+        let stack = self.stack();
+        let mut all = super::needing(&stack.nodes, name);
+        all.retain(|t| stack.service(t).is_some());
+        all.into_iter().collect()
+    }
+
+    /// The data of `name` is deleted, or is about to be and nothing starts on it: every task that ran against it runs again at its next trigger, whatever its
+    /// record says; one at work now too, however it ends. Answers those that do so by themselves (a `manual` one only
+    /// when asked for). It is on the disk once this answers.
+    pub fn data_is_new(&self, name: &str) -> std::io::Result<Vec<String>> {
+        let stack = self.stack();
+        let (all, path) = (&stack.nodes, &stack.state_file);
+        let _held = records_lock();
+        let mut a = Applied::load(path)?;
+        let again = super::ran_against(all, name, &a.tasks, |t| self.task_at_work(t)).again;
+        let mut changed = false;
+        for t in super::needing(all, name) {
+            let why = format!("{name}'s data is new");
+            if let Some(rec) = a.tasks.get_mut(&t) {
+                rec.stale.clone_from(&why);
+                changed = true;
+            }
+            if self.task_at_work(&t) {
+                self.inner.renewed.all().insert(t, why);
+            }
+        }
+        if changed {
+            a.save_kept(path)?;
+        }
+        Ok(again)
+    }
+
+    /// The tasks that ran against the data of `name`: `data_is_new` would answer its `again`. It reads the state file.
+    pub fn tasks_ran_against(&self, name: &str) -> std::io::Result<super::RanAgainst> {
+        let records = {
+            let _held = records_lock();
+            Applied::load(&self.stack().state_file)?.tasks
+        };
+        let at_work = |t: &str| self.task_at_work(t);
+        let stack = self.stack();
+        Ok(super::ran_against(&stack.nodes, name, &records, at_work))
+    }
+
+    /// What is awake and needs one of `tasks`, and is no task: it goes on without them, and they run when it is
+    /// started again.
+    pub fn awake_needing(&self, tasks: &[String]) -> Vec<String> {
+        let stack = self.stack();
+        let needs = |n: &super::Node| !n.task && n.needs.iter().any(|t| tasks.contains(t));
+        let awake = |n: &&String| self.get(n).is_some_and(|i| i.state.running());
+        let all = stack.nodes.iter().filter(|(_, n)| needs(n));
+        all.map(|(name, _)| name).filter(awake).cloned().collect()
+    }
+
+    /// Task `name`'s run is under way: it has no record until it ends.
+    fn task_at_work(&self, name: &str) -> bool {
+        self.get(name)
+            .is_some_and(|i| i.state == crate::state::State::Booting)
+    }
+
+    /// Records how a run of `name` ended, and with it that the data it ran against was deleted under it.
+    fn end_run(&self, name: &str, mut rec: TaskRecord) {
+        // Both under the lock `data_is_new` holds: it finds the run at work, or its record.
+        let _held = records_lock();
+        rec.stale = self.inner.renewed.all().remove(name).unwrap_or_default();
+        self.keep_record(name, Some(rec));
+    }
+
     /// How task `name` last ran.
     pub fn task_record(&self, name: &str) -> Option<TaskRecord> {
         let _held = records_lock();
@@ -108,6 +190,11 @@ impl Engine {
     /// Records (or, with `None`, forgets) how task `name` ran, keeping the rest of the state.
     pub fn set_task_record(&self, name: &str, rec: Option<TaskRecord>) {
         let _held = records_lock();
+        self.keep_record(name, rec);
+    }
+
+    /// The same, with the records' lock held.
+    fn keep_record(&self, name: &str, rec: Option<TaskRecord>) {
         let path = &self.stack().state_file;
         let saved = Applied::load(path).and_then(|mut a| {
             match rec {
@@ -250,6 +337,8 @@ impl Run<'_> {
         ts: &TaskSpec,
         mut cancel: CancelRx,
     ) -> Result<Endpoint, Error> {
+        // What was deleted before this run woke what it needs, it does not run against.
+        self.e.inner.renewed.all().remove(self.name);
         let needs = crate::boot::wake_needs(self.e, svc, self.boot);
         match unless_cancelled(&mut cancel, needs).await {
             // Its wake is journalled: its end is too (Go's `fail` on a cancelled `bootDeps`).
@@ -290,14 +379,14 @@ impl Run<'_> {
             ran_at: self.ran_at.clone(),
             why: self.why.clone(),
             inputs: self.hash.clone(),
+            stale: String::new(),
         }
     }
 
     fn fail(&self, err: Error, code: i32) -> Error {
         let (name, boot) = (self.name, self.boot);
         let err = self.e.shown(name).error(err);
-        self.e
-            .set_task_record(name, Some(self.record("failed", code)));
+        self.e.end_run(name, self.record("failed", code));
         let took = self.started.elapsed();
         let msg = err.to_string();
         let fx = self
@@ -311,7 +400,7 @@ impl Run<'_> {
     fn stopped(&self, how: &str) -> Error {
         let (name, boot) = (self.name, self.boot);
         let msg = format!("task \"{name}\" was stopped {how}");
-        self.e.set_task_record(name, Some(self.record("failed", 0)));
+        self.e.end_run(name, self.record("failed", 0));
         let took = self.started.elapsed();
         let fx = self
             .e
@@ -322,7 +411,7 @@ impl Run<'_> {
 
     fn done(&self) -> Endpoint {
         let (name, boot) = (self.name, self.boot);
-        self.e.set_task_record(name, Some(self.record("done", 0)));
+        self.e.end_run(name, self.record("done", 0));
         let took = self.started.elapsed();
         let fx = self
             .e

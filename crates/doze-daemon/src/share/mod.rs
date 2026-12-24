@@ -38,17 +38,30 @@ mod store;
 mod unused;
 mod words;
 
-pub(crate) use absent::on_absent;
 pub(crate) use answer::{answer, connected};
-pub(crate) use gone::{remove, reset};
 pub(crate) use host::{Host, bring_all};
 pub(crate) use leave::{LEAVING, stop};
 pub use on_disk::{OnDisk, judge_on_disk, list_on_disk};
 pub use planner::SharedPlanner;
 pub use shares::{Limits, Shares};
+pub(crate) use words::in_its_words;
 
 use doze_config::Config;
+use doze_control::{Op, Request, Response};
 use std::path::{Path, PathBuf};
+
+/// `op` on the shared container `req` names, when it is done otherwise than on any stack's; `None`: it is not.
+pub(crate) async fn of_its_own(d: &crate::Daemon, op: Op, req: &Request) -> Option<Response> {
+    if let Some(done) = absent::on_absent(d, op, &req.db).await {
+        return Some(done);
+    }
+    Some(match op {
+        Op::Reset => gone::reset(d, &req.db, req.agreed.clone()).await,
+        Op::ResetPlan => gone::reset_plan(d, &req.db).await,
+        Op::Remove => gone::remove(d, req).await,
+        _ => return None,
+    })
+}
 
 /// Whether `cfg` is what the daemon of the shared containers starts with. A project's file that would pass for it is not
 /// loaded.

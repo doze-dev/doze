@@ -112,6 +112,7 @@ dependencies = [
  "doze-logstore",
  "doze-module-proto",
  "doze-oci",
+ "doze-os",
  "doze-projects",
  "hcl-edit",
  "hex",

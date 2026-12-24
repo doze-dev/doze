@@ -1,50 +1,87 @@
 //! A shared container deleted, or emptied: the two acts that nobody can take back.
 //!
-//! One is deleted only when no project uses it. Emptying one that is used is not built here yet, and refused: its
-//! volumes are deleted by the machinery of `doze reset` for containers, which is on a branch of its own. It goes into
-//! [`reset`]: the gate shut (`crate::gate`), the container and its volumes deleted, and at its next start `fresh.rs` sees
-//! data nobody knows.
+//! One is deleted only when no project uses it. Emptying is what `doze reset` of any container is (`crate::wipe`): its
+//! record says first what goes, and the next daemon finishes one that was cut short, before anything starts on what is
+//! left. Until it is done an ask waits. Nothing more is needed for the projects: at the next start of the container
+//! `fresh.rs` sees data nobody knows, and lets nobody in before they have stopped what uses it.
 
 use super::absent::Absent;
+use super::host::{Host, bring};
+use super::listed::Listed;
+use super::shares::Shares;
 use super::words;
 use crate::Daemon;
+use crate::container::ContainerPlanner;
 use crate::unary::failed;
-use doze_control::{Response, fault};
+use doze_control::{Request, Response, fault};
+use std::sync::Arc;
 
-/// The `reset` op on the shared container `name`.
-pub(crate) async fn reset(d: &Daemon, name: &str) -> Response {
-    let listed = match &d.inner.shares {
-        Some(shares) => shares.listed(name).await,
-        None => Ok(None),
+/// This daemon shares nothing.
+const NOTHING: &str = "this daemon shares nothing";
+
+/// The `reset` op on the shared container `name`: everything in it that was `agreed` to is deleted. It keeps its name, its
+/// settings and its port.
+pub(crate) async fn reset(d: &Daemon, name: &str, agreed: Option<Vec<String>>) -> Response {
+    let Some(host) = &d.inner.host else {
+        return failed(NOTHING, fault::USAGE);
     };
-    match listed {
-        Ok(Some(_)) => failed(
-            &format!("this doze cannot delete the data in the shared container {name} yet"),
-            "",
-        ),
-        Ok(None) => failed(&words::unknown(name), fault::NOT_FOUND),
-        Err(why) => failed(&why, ""),
+    let _turn = host.turn(name).await;
+    if let Err(no) = known(d, name).await {
+        return *no;
+    }
+    crate::admin::reset(d, name, agreed).await
+}
+
+/// The `resetplan` op on it.
+pub(crate) async fn reset_plan(d: &Daemon, name: &str) -> Response {
+    if let Err(no) = known(d, name).await {
+        return *no;
+    }
+    let mut r = crate::reset_plan::answer(d, name).await;
+    if let Some(plan) = &mut r.reset {
+        plan.refused = words::in_its_words(name, &plan.refused);
+    }
+    r
+}
+
+/// What the record has of it.
+async fn known(d: &Daemon, name: &str) -> Result<Listed, Box<Response>> {
+    let Some(shares) = &d.inner.shares else {
+        return Err(Box::new(failed(NOTHING, fault::USAGE)));
+    };
+    match shares.listed(name).await {
+        Ok(Some(listed)) => Ok(listed),
+        Ok(None) => Err(Box::new(failed(&words::unknown(name), fault::NOT_FOUND))),
+        Err(why) => Err(Box::new(failed(&why, ""))),
     }
 }
 
 /// The `remove` op: the container out of the daemon, the engine and the record, in this order. Its volumes stay, and are
-/// named in the answer.
-pub(crate) async fn remove(d: &Daemon, name: &str, wipe: bool) -> Response {
+/// named in the answer; with `wipe` it is emptied first, of what was `agreed` to.
+pub(crate) async fn remove(d: &Daemon, req: &Request) -> Response {
+    let name = &req.db;
     let (Some(host), Some(shares)) = (&d.inner.host, &d.inner.shares) else {
-        return failed("this daemon shares nothing", fault::USAGE);
+        return failed(NOTHING, fault::USAGE);
     };
     let _turn = host.turn(name).await;
-    let listed = match shares.listed(name).await {
-        Ok(Some(l)) => l,
-        Ok(None) => return failed(&words::unknown(name), fault::NOT_FOUND),
-        Err(why) => return failed(&why, ""),
+    let listed = match known(d, name).await {
+        Ok(listed) => listed,
+        Err(no) => return *no,
     };
     if !listed.projects.is_empty() {
         return failed(&words::in_use(name, &listed.projects), fault::IN_USE);
     }
-    if wipe {
-        let why = "this doze cannot delete the volumes of a shared container yet; without that, the container goes and they stay";
-        return failed(why, "");
+    let mut whole = None;
+    if req.wipe {
+        // What is not here is not looked into, so nobody could be asked about it.
+        if let Err(why) = bring(d, host, shares, name).await {
+            return failed(&words::not_here(name, &why), "");
+        }
+        let did = crate::admin::reset(d, name, req.agreed.clone()).await;
+        if !did.ok {
+            return did;
+        }
+        whole = did.reset;
     }
     if d.engine().get(name).is_some() {
         let gone = crate::live::remove(d, name, false).await;
@@ -52,16 +89,9 @@ pub(crate) async fn remove(d: &Daemon, name: &str, wipe: bool) -> Response {
             return gone;
         }
     }
-    // One that could not be here may be in the containers engine all the same.
-    let container = match d.inner.containers.of_block(name) {
-        Some(c) => Some(c),
-        None => {
-            let remains = listed.settings.remains().instance(name);
-            match remains.and_then(|i| host.made(&i, shares)) {
-                Ok(made) => made.container,
-                Err(why) => return failed(&words::not_gone(name, &why), ""),
-            }
-        }
+    let container = match there(d, host, shares, name, &listed) {
+        Ok(container) => container,
+        Err(why) => return failed(&words::not_gone(name, &why), ""),
     };
     let volumes = container.as_ref().map(|c| c.want().volumes.clone());
     if let Some(c) = container {
@@ -88,7 +118,30 @@ pub(crate) async fn remove(d: &Daemon, name: &str, wipe: bool) -> Response {
     shares.absent(name, None);
     Response {
         ok: true,
-        result: words::removed(name, &volumes.unwrap_or_default()),
+        result: match &whole {
+            Some(_) => words::removed_whole(name),
+            None => words::removed(name, &volumes.unwrap_or_default()),
+        },
+        reset: whole,
         ..Response::default()
     }
 }
+
+/// Its container in the containers engine, where one that could not be here may be all the same.
+fn there(
+    d: &Daemon,
+    host: &Host,
+    shares: &Shares,
+    name: &str,
+    listed: &Listed,
+) -> Result<Option<Arc<ContainerPlanner>>, String> {
+    if let Some(c) = d.inner.containers.of_block(name) {
+        return Ok(Some(c));
+    }
+    let remains = listed.settings.remains().instance(name)?;
+    Ok(host.made(&remains, shares)?.container)
+}
+
+#[cfg(all(test, unix))]
+#[path = "gone_tests.rs"]
+mod tests;

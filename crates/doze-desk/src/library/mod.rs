@@ -97,7 +97,8 @@ pub struct LibStack {
     /// The app's own column: Go's library had none, so it is not on the wire the goldens compare.
     #[serde(skip)]
     pub made: String,
-    /// What it holds, in bytes: the instances' resident memory (the head's total adds these up).
+    /// What it holds, in bytes: the instances' resident memory (the head's total adds these up), less its containers',
+    /// which the engine's part of that total has.
     #[serde(skip)]
     pub ram: u64,
 }
@@ -263,7 +264,13 @@ fn row(st: &StackView, shape: Option<&Shape>, now: SystemTime) -> LibStack {
     };
     row.need = need(st, &snap, now);
     row.made = crate::containers::made_of(snap.instances.iter().map(|i| &i.kind));
-    row.ram = t.ram;
+    row.ram = st
+        .instances
+        .iter()
+        .zip(&snap.instances)
+        .filter(|(_, i)| i.kind != words::Kind::Container)
+        .map(|(v, _)| u64::try_from(v.ram).unwrap_or(0))
+        .sum();
     if st.running {
         row.fig = if st.all_asleep() {
             vec![Bit {

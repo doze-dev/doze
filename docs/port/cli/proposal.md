@@ -100,7 +100,7 @@ plan (otherwise the class of what stopped it: 5 a config error, 4 an unknown nam
 | `sync` | each object it would create, change or drop, per block |
 | `wake`, `restart` | the services, with the dependencies it would wake first, in order |
 | `sleep`, `off`, `on`, `pin` | each service and the state it would move to (`pin` and `--off`/`--toggle` alike) |
-| `reset` | each service and the data it would delete: folder and size |
+| `reset` | each service and the data it would delete: folder and size; for a container, its container and each volume, what is left and why, and the tasks that run again |
 | `migrate` | the version from and to, the folder it would set aside, the steps (dump, fresh cluster, restore) |
 | `task` | the task and what it would wake first; the task does not run |
 | `add` | the block (as Go) |
