@@ -43,6 +43,10 @@ echo "doze-app: $size bytes, $crates packages"
 step "Doze.app, and the containers engine inside it"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
+# Everything below that asks for doze's home gets an empty one, never the person's ~/.doze. (The tests above look after
+# themselves: doze_os::guard stops one that would write the real home.)
+export DOZE_HOME="$tmp/home"
+mkdir "$DOZE_HOME"
 # Never the owner's identity or notary key: this bundle is thrown away.
 unset DOZE_SIGN_ID NOTARY_KEY_PATH NOTARY_KEY_ID NOTARY_ISSUER_ID
 cargo xtask app-bundle --no-build --id dev.doze.app.maccheck --no-scheme --version 0.0.1 --engine-pin --out "$tmp"

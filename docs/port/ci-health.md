@@ -21,21 +21,24 @@ The owner's call: GitHub rarely has a Mac runner free, development happens on a 
 From 2026-12-11 pull requests and the merge queue skipped the four macOS jobs and the nightly run kept them; now
 `ci.yml` has none, for any event.
 
-- **`cargo xtask mac-check`**, on a Mac, runs what the four jobs ran, over every crate, with CI's build settings:
+- **`cargo xtask mac-check`**, on a Mac, runs what the four jobs ran, with CI's build settings. By default it runs what the
+  planner names for the branch (`bun tools/ci-plan/plan.ts --mac-checks`), narrowed as the jobs were; `--all` runs every
+  part whole:
 
   | Part | Was the job | Runs |
   |---|---|---|
   | `macos-check` | `macos-check` | `.github/ci/check.sh` with `CI_PLATFORM_ONLY=true` |
-  | `macos-os` | `macos-os` | `.github/ci/os.sh` |
+  | `macos-os` | `macos-os` | `.github/ci/os.sh`; without the tests `macos-check` has just passed on this Mac (`CI_OS_PLAIN=false`, as Linux x64 does) |
   | `macos-app` | `macos-app` | `tools/mac-check/app.sh`: lint, tests, the weight line, Doze.app (ad hoc) and its engine's smoke test, the screens, an idle window |
   | `macos-modules` | `macos-modules` | `.github/ci/modules.sh aarch64-apple-darwin` |
 
-  A pass writes the tree's hash to `<git-dir>/doze-mac-ok`. The screens stay in `<target>/mac-check/shots`.
-- **`.githooks/pre-push`** asks for that stamp when the planner says the change reaches one of those parts (`bun
-  tools/ci-plan/plan.ts --mac-checks`). `DOZE_SKIP_MAC=1 git push` bypasses it, from a machine that is not a Mac.
+  What passes is written beside the tree's hash in `<git-dir>/doze-mac-ok`, in the planner's words; two runs on one tree
+  add up, and what passed before a part failed is kept. The screens stay in `<target>/mac-check/shots`.
+- **`.githooks/pre-push`** asks the planner again and refuses the push unless the stamp has every word it names, or is an
+  `--all` run's. `DOZE_SKIP_MAC=1 git push` bypasses it, from a machine that is not a Mac.
 - **What nothing does any more:** no run looks at `main` on macOS. Two changes that each passed on their own, a push that
   bypassed the hook, or a clone without the hooks can leave `main` broken there, and no "Nightly CI is red" says so. Run
-  `mac-check` on `main` before a release, and after a day of many merges.
+  `mac-check --all` on `main` before a release, and after a day of many merges.
 - **The releases** (`release.yml`, `modules-release.yml`) still build, sign and test on macOS runners. Signing with the
   Developer ID and notarising are only there: `mac-check` signs ad hoc.
 

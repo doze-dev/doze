@@ -55,10 +55,10 @@ ci-os:
 ci-modules target=`rustc -vV | sed -n 's/^host: //p'`:
     .github/ci/modules.sh {{ target }}
 
-# Everything only a Mac can check: the workspace and the os packages, the app, its bundle and screens, the modules (needs
-# gh). CI has no macOS job. Long; a pass stamps the tree, which the pre-push hook looks for.
-mac-check:
-    cargo xtask mac-check
+# CI has no macOS job. What passes is stamped beside the tree, which the pre-push hook looks for.
+# What this branch needs checked on a Mac: the workspace, the os packages, the app, the modules (gh). `--all`: every part.
+mac-check *args:
+    cargo xtask mac-check {{ args }}
 
 # Release size, package count and idle memory against xtask/weight-limits.txt (one package, or all).
 weight *packages:

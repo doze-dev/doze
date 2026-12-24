@@ -6,7 +6,7 @@ touches and runs the jobs that change can reach. The job's summary shows a table
 ```sh
 bun tools/ci-plan/plan.ts                     # what CI will run for this branch (against origin/main)
 bun tools/ci-plan/plan.ts --base A --head B   # between two commits
-bun tools/ci-plan/plan.ts --mac-checks        # the parts of `cargo xtask mac-check` it reaches (.githooks/pre-push)
+bun tools/ci-plan/plan.ts --mac-checks        # what `cargo xtask mac-check` runs for it, in words
 bun tools/ci-plan/replay.ts 60                # what it would have run for the last 60 merged pull requests
 bun tools/ci-plan/guard.ts                    # the assumptions below, checked against the code
 bun test tools/ci-plan                        # the rules' tests
@@ -46,8 +46,10 @@ bun test tools/ci-plan                        # the rules' tests
 
    **The `macos-*` names are not CI jobs.** CI has no macOS job for any event (owner 2026-12-24). They are the parts of
    `cargo xtask mac-check` (`MAC_CHECKS` in `decide.ts`), planned by the same rules into the plan's `mac`, apart from
-   its `jobs`, so `all-green` never looks for them. When the change reaches one, `.githooks/pre-push` asks for
-   mac-check's stamp, and the plan's summary names it. `docs/port/ci-health.md`, "macOS", has the rest.
+   its `jobs`, so `all-green` never looks for them. `plan.ts --mac-checks` prints them as words, a line each:
+   `macos-app` is a part whole, `macos-check:doze-cli` a part for one crate (`macos-os`: for one package,
+   `macos-modules`: for one module). mac-check runs those words and stamps the ones that passed, and
+   `.githooks/pre-push` wants every one of them in the stamp. `docs/port/ci-health.md`, "macOS", has the rest.
 
    A change only inside a fuzz folder runs that fuzzing and `check` with no crate (its lint-size and fuzz-check read fuzz
    targets). kafka's and aws's jobs left with them for doze-broker and doze-cloud, and the containers engine's for

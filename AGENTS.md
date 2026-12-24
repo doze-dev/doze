@@ -58,7 +58,8 @@ cargo xtask gates --quick      # the same without the tests (stamps nothing)
 .github/ci/check.sh            # CI's check job: the gates plus the planner's guard, themes, the bun tools, docs
 bun tools/ci-plan/guard.ts && bun test tools/ci-plan        # the CI planner's guard and its tests
 bun tools/ci-plan/plan.ts      # what CI will run for this branch
-cargo xtask mac-check          # on a Mac: everything CI cannot check there (below); long; stamps the tree for pre-push
+cargo xtask mac-check          # on a Mac: what this branch needs of what CI cannot check there (below); stamps the tree
+cargo xtask mac-check --all    # the same, every part whole: for `main` before a release
 just app-lint                  # the first part of that alone: the desktop app's lint and tests (stamps nothing)
 cargo xtask weight doze-cli    # release size and package count against xtask/weight-limits.txt
 just fuzz doze-hcl fuzz_eval 60                             # one fuzz target, 60 seconds (`just fuzz-list`)
@@ -71,11 +72,12 @@ writes the tree's hash to `<git-dir>/doze-gates-ok`, and the hook compares each 
 `DOZE_SKIP_GATES=1 git push` bypasses it (a docs-only push; CI still runs).
 
 The macOS checks are local. CI has no macOS job for any event, the nightly run included (owner 2026-12-24); only the
-release workflows use macOS runners. When the planner says a change could reach macOS (`bun tools/ci-plan/plan.ts
---mac-checks`), `pre-push` wants the pushed tree in `<git-dir>/doze-mac-ok`, which `cargo xtask mac-check` writes when
-it passes. It runs what the four jobs ran: the workspace's lint and tests, `os.sh`, the desktop app (its weight line,
-bundle, engine smoke test and screens) and `modules.sh`. Run it after the gates, on the tree you push, as `nice -n 10
-cargo xtask mac-check` on a Mac in use. On a machine that is not a Mac, `DOZE_SKIP_MAC=1 git push` bypasses it; then
+release workflows use macOS runners. `cargo xtask mac-check` runs what the four jobs ran: the workspace's lint and tests,
+`os.sh`, the desktop app (its weight line, bundle, engine smoke test and screens) and `modules.sh`. It runs the parts the
+planner names for the branch against `origin/main` (`bun tools/ci-plan/plan.ts --mac-checks`), narrowed to the crates and
+modules the change reaches, says which it runs and which it leaves out, and writes what passed beside the tree's hash in
+`<git-dir>/doze-mac-ok`. `pre-push` asks the planner again and wants all of it there. Run it after the gates, on the tree
+you push, as `nice -n 10 cargo xtask mac-check` on a Mac in use; a second run on one tree runs only what is not stamped. On a machine that is not a Mac, `DOZE_SKIP_MAC=1 git push` bypasses it; then
 nothing has checked the change on macOS, so say so in the pull request. `docs/port/ci-health.md`, "macOS", has the rest.
 
 ## Rules that will fail a review or CI

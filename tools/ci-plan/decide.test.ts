@@ -331,6 +331,20 @@ describe("macOS: checked on a Mac, never in CI", () => {
     expect(mac(plan(["xtask/weight-limits.txt"]))).toEqual([]);
     expect(mac(plan(["apps/doze-app/bundle/Info.plist"]))).toEqual(["macos-app"]);
   });
+  test("each part is asked for by the names the jobs were narrowed to, and whole when they are all of them", () => {
+    // Its crate and the crates that depend on it (here: no module). The app is one program and carries the CLI, so it is whole.
+    const cli = plan(["crates/doze-cli/src/main.rs"]);
+    expect(cli.macWords).toEqual(["macos-app", "macos-check:doze-cli", "macos-check:doze-desk", "macos-os:doze-desk", "macos-os:doze-cli"]);
+    // The app's sources retest doze-desk (it reads them), and nothing else under it.
+    expect(plan(["apps/doze-app/src/main.rs"]).macWords).toEqual(["macos-app", "macos-check:doze-desk", "macos-os:doze-desk"]);
+    const names = plan(["crates/doze-names/tests/dns.rs"]);
+    expect(names.macWords).toEqual(["macos-check:doze-names", "macos-os:doze-names", "macos-modules:names"]);
+    expect(plan(["docs/port/core/PLAN.md"]).macWords).toEqual([]);
+    for (const f of ["newthing/x.txt", "xtask/src/mac_check.rs", "xtask/src/mac_parts.rs"]) expect(plan([f]).macWords).toEqual([...MAC_CHECKS]);
+    // A script of the part's own runs it whole, and the others stay out.
+    expect(plan([".github/ci/os.sh"]).macWords).toEqual(["macos-os"]);
+    expect(plan([".github/ci/modules.sh"]).macWords).toEqual(["macos-modules"]);
+  });
   test("mac-check's own files ask for the parts they run, and place", () => {
     const app = plan(["tools/mac-check/app.sh"]);
     expect(app.full).toBe(false);

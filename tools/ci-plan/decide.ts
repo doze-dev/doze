@@ -43,6 +43,8 @@ export type Plan = {
   /** The parts of `cargo xtask mac-check` this change could make fail. No CI job runs them, so they are not in `jobs`:
    * when any of them runs, `.githooks/pre-push` asks for a Mac's stamp (`plan.ts --mac-checks`). */
   mac: Record<MacCheck, JobPlan>;
+  /** Those parts in words, narrowed to what the change reaches (macWords). */
+  macWords: string[];
 };
 
 /** What only a Mac can check, by part. CI has no macOS job (owner 2026-12-24: GitHub rarely has a Mac runner free);
@@ -50,6 +52,24 @@ export type Plan = {
  * list by its test). */
 export const MAC_CHECKS = ["macos-app", "macos-check", "macos-os", "macos-modules"] as const;
 export type MacCheck = (typeof MAC_CHECKS)[number];
+
+/** What `cargo xtask mac-check` is asked to run (`plan.ts --mac-checks`), as words: `macos-check` is that part whole,
+ * `macos-check:doze-cli` that part for one name. A Mac's stamp holds the same words, and `.githooks/pre-push` wants every
+ * one of them. A list that is all of a part's names is the part whole. The names narrow the scripts as CI's plan narrowed
+ * the jobs: macos-check to the affected crates, macos-os to its affected packages, macos-modules to the affected modules.
+ * macos-app is one program, so it is always whole. */
+function macWords(mac: Record<MacCheck, JobPlan>, crates: string[] | "all", osPkgs: string[], modules: string[]): string[] {
+  const names: Record<MacCheck, string[] | "all"> = {
+    "macos-app": "all",
+    "macos-check": crates,
+    "macos-os": osPkgs.length === OS_PKGS.length ? "all" : osPkgs,
+    "macos-modules": modules.length === Object.keys(MODULE_PARTS).length ? "all" : modules,
+  };
+  return MAC_CHECKS.filter((n) => mac[n].run).flatMap((n) => {
+    const of = names[n];
+    return of === "all" ? [n] : of.map((name) => `${n}:${name}`);
+  });
+}
 
 /** The jobs of ci.yml the plan decides. `gate`, `plan`, `all-green` and `nightly-report` are not planned. */
 export const JOBS = ["check", "windows", "os", "modules", "weight-doze", "supply-chain", "fuzz"] as const;
@@ -216,5 +236,6 @@ export function decide(ws: Workspace, fuzzCrates: string[], c: Change): Plan {
     unplaced,
     wide: isFull ? [...JOBS, ...MAC_CHECKS] : [...wide].sort(),
     mac,
+    macWords: macWords(mac, checkWide || wide.has("macos-check") ? "all" : nonApp, osPkgs, modules),
   };
 }
