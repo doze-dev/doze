@@ -102,6 +102,7 @@ async fn start(e: &Engine, name: &str, boot: u64, when: When) -> Result<Endpoint
         _ => None,
     });
     let fail = |err: Error| {
+        let err = svc.shown.error(err);
         let fx = e.update(|c| {
             c.m.set_start_budget(name, budget);
             c.m.boot_failed(
@@ -427,6 +428,7 @@ async fn on_ready(
     let Err(msg) = ran else {
         return Ok(());
     };
+    let msg = e.shown(name).text(msg);
     let fx = e.update(|c| {
         c.m.on_ready_failed(name, boot, &msg, started.elapsed(), Now::current())
     });
