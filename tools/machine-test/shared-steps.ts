@@ -1,0 +1,251 @@
+// The steps of the shared-containers proof: what happens to two or three projects that share one Postgres, each one
+// failure or one ordinary thing. After each, `World.check` has every project read back what it wrote. A step leaves
+// every project it touched up again, so any order of them is a run.
+
+import { join } from "node:path";
+import type { Member, World } from "./shared-world";
+import { Written } from "./shared-model";
+import { alive, run, say, sleep } from "./sys";
+
+export const EIGHTEEN = "postgres-18";
+export const SEVENTEEN = "postgres-17";
+
+export type Step = { title: string; run: (w: World) => Promise<void>; /** Not picked at random: it needs its place. */ once?: boolean };
+
+const both = (w: World): [Member, Member] => [w.get("alpha"), w.get("beta")];
+
+function need(ok: boolean, why: string): void {
+  if (!ok) throw new Error(why);
+}
+
+async function until(what: string, seconds: number, ok: () => boolean | Promise<boolean>): Promise<void> {
+  const end = performance.now() + seconds * 1000;
+  while (!(await ok())) {
+    need(performance.now() < end, `${what}: not within ${seconds}s`);
+    await sleep(100);
+  }
+}
+
+/** Writes through `m` for as long as `during` takes; every answer is on the record. */
+async function writing(w: World, m: Member, during: Promise<void>): Promise<void> {
+  let on = true;
+  const done = during.finally(() => {
+    on = false;
+  });
+  let sent = 0;
+  const loop = (async () => {
+    while (on) {
+      await w.write(m);
+      sent += 1;
+    }
+  })();
+  await Promise.all([done, loop]);
+  say(`    ${m.name} sent ${sent} rows meanwhile`);
+}
+
+/** The shared daemon killed, and back by itself exactly once though several projects saw it go. */
+async function killShared(w: World): Promise<void> {
+  const pid = w.pid("shared");
+  need(pid !== null, "no shared daemon runs");
+  const before = w.served("shared");
+  process.kill(pid as number, "SIGKILL");
+  await until("the shared daemon is back", 60, () => w.pid("shared") !== null && w.pid("shared") !== pid);
+  await sleep(3_000);
+  const again = w.served("shared") - before;
+  need(again === 1, `it was started ${again} times, not once`);
+}
+
+async function reset(w: World, who: Member, other: Member): Promise<void> {
+  let failed: unknown;
+  const job = (async () => {
+    await w.must(who, "reset", "db", "-y");
+    who.wrote.emptied();
+  })().catch((e) => {
+    failed = e;
+  });
+  await writing(w, other, job);
+  if (failed) throw failed;
+}
+
+export const STEPS: Record<string, Step> = {
+  first: {
+    title: "first use, both in the same instant",
+    once: true,
+    run: async (w) => {
+      const [a, b] = both(w);
+      await Promise.all([w.up(a), w.up(b)]);
+      need(w.served("shared") === 1, `the shared daemon served ${w.served("shared")} times, not once`);
+      need((await w.shared(EIGHTEEN))?.used_by.sort().join() === "alpha,beta", "both have a part");
+    },
+  },
+  sleep: { title: "sleep", run: async (w) => w.sleeps(EIGHTEEN) },
+  "wake-alpha": {
+    title: "sleep, and woken by alpha",
+    run: async (w) => {
+      await w.sleeps(EIGHTEEN);
+      await w.writes(w.get("alpha"));
+    },
+  },
+  "wake-beta": {
+    title: "sleep, and woken by beta",
+    run: async (w) => {
+      await w.sleeps(EIGHTEEN);
+      await w.writes(w.get("beta"));
+    },
+  },
+  "wake-both": {
+    title: "sleep, and woken by both in the same instant",
+    run: async (w) => {
+      await w.sleeps(EIGHTEEN);
+      const [a, b] = both(w);
+      await Promise.all([w.writes(a), w.writes(b)]);
+    },
+  },
+  down: {
+    title: "one project down while the other writes, and up again",
+    run: async (w) => {
+      const [a, b] = both(w);
+      await writing(w, b, w.down(a));
+      need((await w.shared(EIGHTEEN))?.used_by.includes("alpha") === true, "alpha keeps its part");
+      await w.up(a);
+    },
+  },
+  "kill-project": {
+    title: "one project's daemon killed, and up again",
+    run: async (w) => {
+      const [a, b] = both(w);
+      const pid = w.pid("alpha");
+      need(pid !== null, "alpha's daemon runs");
+      process.kill(pid as number, "SIGKILL");
+      await until("it is gone", 10, () => !alive(pid as number));
+      await w.writes(b);
+      await w.up(a);
+    },
+  },
+  "kill-shared": { title: "the shared daemon killed: back by itself, once", run: killShared },
+  "kill-shared-writing": {
+    title: "the shared daemon killed while both write",
+    run: async (w) => {
+      const [a, b] = both(w);
+      await writing(w, a, writing(w, b, killShared(w)));
+    },
+  },
+  "stop-shared": {
+    title: "the shared daemon stopped on purpose: it stays stopped until it is needed",
+    run: async (w) => {
+      const pid = w.pid("shared");
+      need(pid !== null, "no shared daemon runs");
+      process.kill(pid as number, "SIGTERM");
+      await until("it is gone", 40, () => !alive(pid as number));
+      await sleep(6_000);
+      need(w.pid("shared") === null, "it was started again though it was stopped on purpose");
+      for (const m of both(w)) {
+        await w.down(m);
+        await w.up(m);
+      }
+    },
+  },
+  "kill-engine": {
+    title: "the containers engine killed, and started again",
+    run: async (w) => {
+      await w.engine.kill();
+      await sleep(1_000);
+      await w.engine.start();
+    },
+  },
+  "reset-alpha": {
+    title: "alpha's part reset while beta writes",
+    run: async (w) => reset(w, w.get("alpha"), w.get("beta")),
+  },
+  "reset-beta": {
+    title: "beta's part reset while alpha writes",
+    run: async (w) => reset(w, w.get("beta"), w.get("alpha")),
+  },
+  "reset-both": {
+    title: "both parts reset in the same instant",
+    run: async (w) => {
+      const all = both(w).map(async (m) => {
+        await w.must(m, "reset", "db", "-y");
+        m.wrote.emptied();
+      });
+      await Promise.all(all);
+    },
+  },
+  "reset-all": {
+    title: "everything in the shared container deleted: its volume removed under it",
+    run: async (w) => {
+      // `doze containers reset` is another branch's; what it leaves is this: the container and its volume gone.
+      const [a, b] = both(w);
+      const pid = w.pid("shared") as number;
+      await w.down(a);
+      await w.down(b);
+      process.kill(pid, "SIGTERM");
+      await until("the shared daemon is gone", 40, () => !alive(pid));
+      const all = JSON.parse((await w.engine.ask("GET", "/containers/json?all=1")).text) as { Id: string; Names: string[] }[];
+      const mine = all.filter((c) => c.Names.some((n) => n.includes(EIGHTEEN)));
+      need(mine.length === 1, `one container is ${EIGHTEEN}: ${JSON.stringify(all.map((c) => c.Names))}`);
+      need((await w.engine.ask("DELETE", `/containers/${mine[0]?.Id}?force=1`)).ok, "the container is removed");
+      const volumes = JSON.parse((await w.engine.ask("GET", "/volumes")).text).Volumes as { Name: string }[];
+      const its = volumes.filter((v) => v.Name.includes(EIGHTEEN));
+      need(its.length === 1, `one volume is ${EIGHTEEN}'s: ${JSON.stringify(volumes)}`);
+      need((await w.engine.ask("DELETE", `/volumes/${its[0]?.Name}`)).ok, "the volume is removed");
+      for (const m of [a, b]) m.wrote.emptied();
+      await Promise.all([w.up(a), w.up(b)]);
+    },
+  },
+  third: {
+    title: "a third project joins with another version while both write",
+    once: true,
+    run: async (w) => {
+      const [a, b] = both(w);
+      const c = w.get("gamma");
+      await writing(w, a, writing(w, b, w.up(c)));
+      need((await w.shared(SEVENTEEN))?.used_by.join() === "gamma", "gamma alone has a part of 17");
+    },
+  },
+  "off-and-on": {
+    title: "alpha's sharing turned off, and on again: each has its own rows, and keeps them",
+    run: async (w) => {
+      const a = w.get("alpha");
+      const shared = a.db;
+      if (!("shared" in shared)) throw new Error("alpha shares");
+      const kept = a.wrote;
+      // Its own container is kept while it shares, so what that holds is on the record too. The migration runs each time
+      // the database is another one than the last time.
+      const before = w.own.get(a.name);
+      const own = before ?? new Written(a.name);
+      if (before) own.runs += 1;
+      own.after(kept);
+      w.own.set(a.name, own);
+      w.rewrite(a, { own: a.port + 1000 });
+      const refused = await w.in(a, "up", "api");
+      need(refused.code !== 0, "with no terminal it asks for --yes");
+      need((await w.pid("alpha")) !== null, "nothing was stopped for a question nobody answered");
+      a.wrote = own;
+      await w.up(a, "-y");
+      const wrong = await w.check();
+      need(wrong.length === 0, wrong.join("\n"));
+      kept.after(own);
+      kept.runs += 1;
+      w.rewrite(a, shared);
+      a.wrote = kept;
+      await w.up(a, "-y");
+    },
+  },
+};
+
+/** The order that ends DESIGN-2 §8. */
+export const IN_ORDER = [
+  "first", "sleep", "wake-alpha", "wake-beta", "wake-both", "down", "kill-project", "kill-shared", "kill-shared-writing",
+  "stop-shared", "kill-engine", "reset-alpha", "reset-beta", "reset-both", "reset-all", "third", "off-and-on",
+];
+
+/** What a run in random order picks from, after `first`. */
+export const ANY = Object.keys(STEPS).filter((name) => !STEPS[name]?.once);
+
+/** The state of the machine when a step failed: enough to see why without the folder. */
+export async function scene(w: World): Promise<string> {
+  const tail = (name: string) => w.log(name).split("\n").slice(-25).map((l) => `    ${name}| ${l}`).join("\n");
+  const said = await run([w.doze, "-c", join(w.home, "shared"), "status"], { cwd: w.work, env: w.env });
+  return [said.out + said.err, tail("shared"), ...[...w.members.keys()].map(tail)].join("\n");
+}

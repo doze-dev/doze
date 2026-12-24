@@ -1,0 +1,220 @@
+// The machine of the shared-containers proof: a throwaway doze home with its own containers engine, the projects in it,
+// and what each of them wrote. Steps act on it (shared-steps.ts); `check` compares it with what every project reads back.
+
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { Engine } from "./shared-engine";
+import { Written } from "./shared-model";
+import { type Database, type Project, writeProject } from "./shared-stacks";
+import { alive, run, type Ran, say, sleep } from "./sys";
+
+export type Member = Project & { db: Database; up: boolean; wrote: Written };
+
+export class World {
+  readonly members = new Map<string, Member>();
+  /** What a project wrote into a container of its own, which is kept while it shares. */
+  readonly own = new Map<string, Written>();
+  /** Every pid of a daemon seen: none may outlive the run. */
+  readonly pids = new Set<number>();
+
+  constructor(
+    readonly doze: string,
+    readonly work: string,
+    readonly home: string,
+    readonly env: Record<string, string>,
+    readonly engine: Engine,
+  ) {}
+
+  add(name: string, port: number, db: Database): Member {
+    const m: Member = { name, port, dir: join(this.work, name), db, up: false, wrote: new Written(name) };
+    this.members.set(name, m);
+    writeProject(m, db);
+    return m;
+  }
+
+  get(name: string): Member {
+    const m = this.members.get(name);
+    if (!m) throw new Error(`no project ${name}`);
+    return m;
+  }
+
+  /** The project's database is another one from now on. The caller says what is in it. */
+  rewrite(m: Member, db: Database): void {
+    m.db = db;
+    writeProject(m, db);
+  }
+
+  /** `doze …` in a project. */
+  async in(m: Member, ...argv: string[]): Promise<Ran> {
+    const r = await run([this.doze, ...argv], { cwd: m.dir, env: this.env, timeoutMs: 180_000 });
+    this.remember();
+    return r;
+  }
+
+  async must(m: Member, ...argv: string[]): Promise<Ran> {
+    const r = await this.in(m, ...argv);
+    if (r.code !== 0) throw new Error(`${m.name}: doze ${argv.join(" ")} ended with ${r.code}:\n${r.out}${r.err}`);
+    return r;
+  }
+
+  async up(m: Member, ...more: string[]): Promise<void> {
+    await this.must(m, "up", "api", ...more);
+    m.up = true;
+  }
+
+  async down(m: Member): Promise<void> {
+    await this.must(m, "down");
+    m.up = false;
+  }
+
+  /** The state folder of the stack whose folder is called `name`. */
+  state(name: string): string | null {
+    const all = join(this.home, "projects");
+    if (!existsSync(all)) return null;
+    const own = readdirSync(all).find((d) => d.replace(/-[0-9a-f]{8}$/, "") === name);
+    return own ? join(all, own) : null;
+  }
+
+  /** The pid a stack's daemon wrote, when that process lives. */
+  pid(name: string): number | null {
+    const file = join(this.state(name) ?? "/nonexistent", "run", "doze.pid");
+    if (!existsSync(file)) return null;
+    const pid = Number(readFileSync(file, "utf8").trim());
+    return pid && alive(pid) ? pid : null;
+  }
+
+  log(name: string): string {
+    const file = join(this.state(name) ?? "/nonexistent", "run", "doze.log");
+    return existsSync(file) ? readFileSync(file, "utf8") : "";
+  }
+
+  /** How often a daemon of that stack has served. */
+  served(name: string): number {
+    return this.log(name).split("\n").filter((l) => l.includes(`serving ${name} on`)).length;
+  }
+
+  remember(): void {
+    for (const name of ["shared", ...this.members.keys()]) {
+      const pid = this.pid(name);
+      if (pid) this.pids.add(pid);
+    }
+  }
+
+  /** The state of the shared container `block`, as its own daemon says it. */
+  async shared(block: string): Promise<{ state: string; conns: number; used_by: string[] } | null> {
+    const r = await run([this.doze, "-c", join(this.home, "shared"), "status", "--json"], { cwd: this.work, env: this.env });
+    try {
+      const v = JSON.parse(r.out).instances.find((i: { name: string }) => i.name === block);
+      return v ? { state: v.state, conns: v.conns ?? 0, used_by: (v.used_by ?? []).map((u: { stack: string }) => u.stack) } : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async sleeps(block: string, seconds = 40): Promise<void> {
+    const until = performance.now() + seconds * 1000;
+    let last = "";
+    while (performance.now() < until) {
+      last = JSON.stringify(await this.shared(block));
+      if (last.includes('"state":"asleep"') || last.includes('"state":"reaped"')) return;
+      await sleep(500);
+    }
+    throw new Error(`${block} did not sleep within ${seconds}s: ${last}`);
+  }
+
+  /** One row written through the project's app. `false`: what became of it is not known. */
+  async write(m: Member): Promise<boolean> {
+    const id = m.wrote.next();
+    m.wrote.maybe.add(id);
+    try {
+      const r = await fetch(`http://127.0.0.1:${m.port}/write?id=${id}`, { method: "POST", signal: AbortSignal.timeout(60_000) });
+      if (!r.ok) {
+        this.lastError = await r.text();
+        return false;
+      }
+    } catch (e) {
+      this.lastError = String(e);
+      return false;
+    }
+    m.wrote.maybe.delete(id);
+    m.wrote.sure.add(id);
+    return true;
+  }
+  lastError = "";
+
+  /** One row, tried again for as long as things may take to be back. */
+  async writes(m: Member, seconds = 90): Promise<void> {
+    const until = performance.now() + seconds * 1000;
+    while (!(await this.write(m))) {
+      if (performance.now() > until) throw new Error(`${m.name} cannot write: ${this.lastError}`);
+      await sleep(500);
+    }
+  }
+
+  async read(m: Member, seconds = 90): Promise<{ rows: string[]; runs: number }> {
+    const until = performance.now() + seconds * 1000;
+    for (;;) {
+      let why: string;
+      try {
+        const r = await fetch(`http://127.0.0.1:${m.port}/rows`, { signal: AbortSignal.timeout(60_000) });
+        if (r.ok) return (await r.json()) as { rows: string[]; runs: number };
+        why = await r.text();
+      } catch (e) {
+        why = String(e);
+      }
+      if (performance.now() > until) throw new Error(`${m.name} cannot read: ${why}`);
+      await sleep(500);
+    }
+  }
+
+  /** Every project that is up reads back exactly what it wrote; then each writes one more row. */
+  async check(): Promise<string[]> {
+    const wrong: string[] = [];
+    for (const m of this.members.values()) {
+      if (!m.up) continue;
+      const { rows, runs } = await this.read(m);
+      wrong.push(...m.wrote.judge(rows, runs));
+      await this.writes(m);
+    }
+    wrong.push(...this.leaks());
+    this.remember();
+    return wrong;
+  }
+
+  /** The passwords of the parts, looked for in every file of the home but the record that keeps them. */
+  leaks(): string[] {
+    const record = join(this.state("shared") ?? "/nonexistent", "shares.json");
+    if (!existsSync(record)) return [];
+    const secrets = [...readFileSync(record, "utf8").matchAll(/"password": "([0-9a-f]+)"/g)].map((m) => m[1] as string);
+    const found: string[] = [];
+    const look = (dir: string) => {
+      for (const e of readdirSync(dir, { withFileTypes: true })) {
+        const at = join(dir, e.name);
+        if (at === record || at === join(this.home, "containers")) continue;
+        if (e.isDirectory()) look(at);
+        else if (e.isFile()) {
+          const text = readFileSync(at, "latin1");
+          if (secrets.some((s) => text.includes(s))) found.push(`${at} holds a part's password`);
+        }
+      }
+    };
+    look(this.home);
+    for (const m of this.members.values()) if (existsSync(join(m.dir, ".doze"))) look(join(m.dir, ".doze"));
+    return found;
+  }
+
+  /** Stops everything this run started, by pid, and says what did not go. */
+  async end(): Promise<void> {
+    this.remember();
+    const lives = () => [...this.pids].filter(alive);
+    for (const pid of lives()) process.kill(pid, "SIGTERM");
+    const until = performance.now() + 40_000;
+    while (lives().length && performance.now() < until) await sleep(200);
+    for (const pid of lives()) {
+      say(`  daemon ${pid} did not stop: killed`);
+      process.kill(pid, "SIGKILL");
+    }
+    await this.engine.stop();
+  }
+}
+

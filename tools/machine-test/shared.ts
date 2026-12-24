@@ -1,0 +1,142 @@
+// The proof that projects can share one container and lose nothing: real projects, one real Postgres, a containers engine
+// and a doze home of its own, and one failure after another. After each step every project that runs reads back exactly
+// the rows it wrote, its migration has run once in the data that is there, and no file of the home holds a password.
+//
+//   just shared-proof --doze target/debug/doze --set DIR [--images DIR] [--random N] [--seed S] [--only a,b] [--keep]
+//
+//   --doze    the doze to test
+//   --set     an engine set: the pinned release's (`cargo xtask engine-pin` fetches it and prints its folder)
+//   --images  an engine's data folder kept between runs, so that Postgres is pulled once; made when it is not there, and
+//             never run on: each run has a clone of it
+//   --random  after the first step, N steps in random order instead of the fixed list
+//   --seed    the order's seed; it is printed, and the same seed gives the same order
+//   --only    these steps, in this order (`first` comes before them)
+//   --keep    leave the throwaway folder for reading
+//
+// It touches nothing of the person's: no launchd job, no sudo, names off, ports that were free, HOME and DOZE_HOME in a
+// temporary folder. It needs a Mac or Linux with the engine set, about 2 GB of memory, and the network once.
+
+import { cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { Engine } from "./shared-engine";
+import { order, parse, random } from "./shared-model";
+import { writeShared } from "./shared-stacks";
+import { ANY, EIGHTEEN, IN_ORDER, scene, SEVENTEEN, STEPS } from "./shared-steps";
+import { World } from "./shared-world";
+import { run, say } from "./sys";
+
+const repo = resolve(import.meta.dir, "../..");
+const IMAGES = ["postgres:18", "postgres:17"];
+
+const args = parse(process.argv.slice(2), { seed: Math.floor(Math.random() * 1e9) });
+if (typeof args === "string") {
+  console.error(`shared-proof: ${args}`);
+  process.exit(2);
+}
+const unknown = args.only.filter((s) => !STEPS[s]);
+if (unknown.length) {
+  console.error(`shared-proof: no step ${unknown.join(", ")}; there are ${Object.keys(STEPS).join(", ")}`);
+  process.exit(2);
+}
+
+/** `count` ports in a row of free ones, each still free with 1000 added (a project's own container has that one). */
+async function freePorts(count: number): Promise<number[]> {
+  const free = (port: number) =>
+    new Promise<boolean>((ok) => {
+      const s = createServer();
+      s.once("error", () => ok(false));
+      s.listen(port, "127.0.0.1", () => s.close(() => ok(true)));
+    });
+  const found: number[] = [];
+  while (found.length < count) {
+    const port = 21_000 + Math.floor(Math.random() * 20_000);
+    if (!found.includes(port) && (await free(port)) && (await free(port + 1000))) found.push(port);
+  }
+  return found;
+}
+
+// A daemon's socket path must fit 104 bytes, so the names are short.
+const work = realpathSync(mkdtempSync(join(tmpdir(), "s")));
+const home = join(work, "h");
+mkdirSync(home);
+const env: Record<string, string> = {
+  PATH: process.env.PATH ?? "/usr/bin:/bin",
+  TMPDIR: tmpdir(),
+  HOME: work,
+  DOZE_HOME: home,
+  LANG: "en_US.UTF-8",
+};
+const engine = new Engine(home, resolve(args.set), env);
+const world = new World(resolve(args.doze), work, home, env, engine);
+
+async function images(): Promise<void> {
+  const data = join(home, "containers", "data");
+  if (args instanceof Object && args.images && existsSync(args.images)) {
+    mkdirSync(join(home, "containers"));
+    // A clone on APFS, a copy elsewhere.
+    const r = await run(["cp", process.platform === "darwin" ? "-cR" : "-R", args.images, data]);
+    if (r.code !== 0) throw new Error(r.err);
+  }
+  await engine.start();
+  for (const i of IMAGES) await engine.pull(i);
+  if (args instanceof Object && args.images && !existsSync(args.images)) {
+    await engine.stop();
+    cpSync(data, args.images, { recursive: true });
+    await engine.start();
+  }
+}
+
+async function main(a: Exclude<typeof args, string>): Promise<number> {
+  const names = a.only.length ? ["first", ...a.only.filter((n) => n !== "first")] : a.random ? ["first", ...order(ANY, a.random, random(a.seed))] : IN_ORDER;
+  if (a.random) say(`seed ${a.seed}: ${names.join(" ")}`);
+  await images();
+  const [p18, p17, pa, pb, pc] = (await freePorts(5)) as [number, number, number, number, number];
+  writeShared(repo, home, { "postgres:18": p18, "postgres:17": p17 });
+  world.add("alpha", pa, { shared: EIGHTEEN });
+  world.add("beta", pb, { shared: EIGHTEEN });
+  world.add("gamma", pc, { shared: SEVENTEEN });
+  for (const [i, name] of names.entries()) {
+    const step = STEPS[name];
+    if (!step) continue;
+    const from = performance.now();
+    let wrong: string[];
+    try {
+      await step.run(world);
+      wrong = await world.check();
+    } catch (e) {
+      wrong = [e instanceof Error ? e.message : String(e)];
+    }
+    const took = ((performance.now() - from) / 1000).toFixed(1);
+    say(`${wrong.length ? "FAIL" : "ok  "} ${String(i + 1).padStart(2)} ${name.padEnd(20)} ${took.padStart(6)}s  ${step.title}`);
+    if (wrong.length) {
+      for (const w of wrong) say(`       ${w}`);
+      say(await scene(world));
+      if (a.random) say(`again: --random ${a.random} --seed ${a.seed}`);
+      return 1;
+    }
+  }
+  return 0;
+}
+
+let ending: Promise<void> | null = null;
+function end(): Promise<void> {
+  ending ??= world.end().finally(() => {
+    if (args instanceof Object && args.keep) say(`kept: ${work}`);
+    else rmSync(work, { recursive: true, force: true });
+  });
+  return ending;
+}
+for (const s of ["SIGINT", "SIGTERM"] as const) process.on(s, () => void end().then(() => process.exit(130)));
+
+let code = 2;
+try {
+  code = await main(args);
+} catch (e) {
+  say(`shared-proof: ${e instanceof Error ? e.message : String(e)}`);
+} finally {
+  await end();
+}
+say(code === 0 ? "every step passed" : "FAILED");
+process.exit(code);

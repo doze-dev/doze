@@ -134,6 +134,11 @@ fixd-check *args:
 netd-prefer-check *args:
     bash tools/machine-test/netd-prefer-check.sh {{ args }}
 
+# Projects that share one container lose nothing: real projects, one real Postgres, a throwaway engine and doze home, one
+# failure after another, or in random order with a seed (tools/machine-test/shared.ts says the arguments). No sudo.
+shared-proof *args:
+    bun tools/machine-test/shared.ts {{ args }}
+
 # macOS: how long a new /etc/resolver route takes to be used, per trigger (HUP, flush, rename, ...), on test domains of
 # its own: one sudo. --dry-run prints the root commands only (tools/route-diag).
 route-diag *args:
