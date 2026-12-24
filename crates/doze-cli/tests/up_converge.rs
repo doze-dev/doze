@@ -330,3 +330,29 @@ fn up_judges_the_file_with_its_own_vars() {
     assert_ne!(s.daemon(), before, "not restarted");
     assert_eq!(s.read("web"), "two");
 }
+
+/// The daemon reads the project's `.env` as `doze up` does: an app gets its value, an edit to a value a block reads is
+/// a changed block, and an edit to anything else there is none.
+#[test]
+fn an_edit_to_dotenv_is_an_edit_to_the_block_that_reads_it() {
+    if !Path::new("/bin/sh").exists() || !setup::sockets() {
+        return;
+    }
+    let s = Stack::new();
+    let _reap = Reap(s.sb.home(), s.config.clone());
+    let web = s.marker("web");
+    let dotenv = |text: &str| std::fs::write(s.sb.project().join(".env"), text).unwrap();
+    dotenv("DZ_WORD=one\n");
+    s.write(&[app("web", &web, "${env(\"DZ_WORD\")}")]);
+    s.up(&[]);
+    assert_eq!(s.read("web"), "one");
+    s.up_unchanged();
+    dotenv("DZ_WORD=one # still\nOTHER=1\n");
+    s.up_unchanged();
+    dotenv("DZ_WORD=two\n");
+    s.up_restarted("web changed in doze.hcl");
+    assert_eq!(s.read("web"), "two");
+    s.up_unchanged();
+    let down = fixture::run(&s.sb, &s.host, Terminals::default(), false, &["down"]);
+    assert_eq!(down.code, 0, "{}", down.stderr);
+}

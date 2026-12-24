@@ -45,6 +45,8 @@
 //!     stack in `<doze home>/shared` must be called `shared`. In Go a `use` was the old spelling of `module`, which it
 //!     said. Its own tests are in `use_block.rs` and `per_stack.rs`.
 //! 18. An override of a kind that has none is told every kind that has: Go's list lacks tasks and containers.
+//! 19. `env()` reads the project's `.env` after the environment, and lint says which variables are set in neither: in
+//!     `dotenv.rs`.
 
 #![allow(
     clippy::unwrap_used,

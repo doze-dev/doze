@@ -18,6 +18,8 @@ doze-module-proto = { path = "../doze-module-proto" }
 doze-hcl = { path = "../doze-hcl" }
 # Every block written is read by the real parser, which knows what stands in for a variable nothing sets.
 doze-config = { path = "../doze-config" }
+# How `.env` is read: the one rule, which env() and env_file have too.
+doze-os = { path = "../doze-os" }
 serde_json = "1"
 yaml-rust2 = "0.13"
 # Go's patterns (imports, getenv, a port literal, Makefile rules); regex is already in doze through doze-hcl.

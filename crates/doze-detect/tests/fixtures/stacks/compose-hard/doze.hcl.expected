@@ -15,7 +15,6 @@ container "proxy" {
 
 # compose.yaml has a redis service
 # it has no url, as its password is set in a shell line; write it: url = "redis://:PASSWORD@$HOST:$PORT"
-# set where doze runs, as doze.hcl does not read .env: REDIS_PASSWORD
 container "cache" {
   image   = "redis:7"
   port    = 6379
@@ -34,7 +33,6 @@ container "cache" {
 # compose.yaml has a postgres service
 # its health check also passes while the image sets itself up, so `ready` asks in a way that does not
 # its data is in /var/lib/postgresql since Postgres 18, not in /var/lib/postgresql/data as the file says
-# set where doze runs, as doze.hcl does not read .env: DB_PASSWORD
 container "db" {
   image = "postgres:18"
   port  = 5432

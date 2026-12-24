@@ -1,7 +1,7 @@
 stack = "compose-redis"
 
 # compose.yaml has a redis service
-# set where doze runs, as doze.hcl does not read .env: REDIS_PASSWORD
+# set in .env, or where doze runs: REDIS_PASSWORD
 container "redis" {
   image   = "redis:7"
   port    = 6379

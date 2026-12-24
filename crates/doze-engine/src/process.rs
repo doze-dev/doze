@@ -327,33 +327,9 @@ pub fn idle_policy(supervised: bool, proxied: bool, sleep: Sleep) -> (bool, Opti
     }
 }
 
-/// `KEY=VALUE` lines: blanks and `#` comments skipped, `export ` dropped, one pair of quotes stripped (Go's
-/// `parseEnvFile`). A missing file gives nothing.
+/// What an `env_file` sets, read as every `.env` is ([`doze_os::dotenv`]). A missing file gives nothing.
 pub fn parse_env_file(path: &Path) -> BTreeMap<String, String> {
-    parse_env(&std::fs::read_to_string(path).unwrap_or_default())
-}
-
-/// The text of an env file, read as [`parse_env_file`] does.
-// fuzz:parser fuzz_env
-pub fn parse_env(text: &str) -> BTreeMap<String, String> {
-    let mut out = BTreeMap::new();
-    for line in text.lines() {
-        let line = line.trim();
-        if line.is_empty() || line.starts_with('#') {
-            continue;
-        }
-        let line = line.strip_prefix("export ").unwrap_or(line);
-        let Some((k, v)) = line.split_once('=') else {
-            continue;
-        };
-        let v = v.trim();
-        let unquoted = [('"', '"'), ('\'', '\'')].iter().find_map(|(a, b)| {
-            (v.len() >= 2).then_some(())?;
-            v.strip_prefix(*a)?.strip_suffix(*b)
-        });
-        out.insert(k.trim().to_string(), unquoted.unwrap_or(v).to_string());
-    }
-    out
+    doze_os::dotenv::parse(&std::fs::read_to_string(path).unwrap_or_default())
 }
 
 #[cfg(test)]

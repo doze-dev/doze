@@ -47,11 +47,11 @@ impl Host for OracleHost {
 }
 
 /// The warnings Go gave. Not those about a folder or file that is missing: Go checked neither (difference 16 in
-/// `differences.rs`), and the oracle's sources name folders that do not exist.
+/// `differences.rs`), and the oracle's sources name folders that do not exist; nor what `env()` found nowhere (19).
 fn go_warnings(c: &Config) -> Vec<String> {
     c.warnings
         .iter()
-        .filter(|w| !w.contains(" does not exist"))
+        .filter(|w| !w.contains(" does not exist") && !w.starts_with("env("))
         .cloned()
         .collect()
 }

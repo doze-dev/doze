@@ -5,8 +5,8 @@
 //!
 //! `doze lint` says these, and `doze up` before anything starts ([`crate::Config::start_warnings`]).
 
+use crate::dotenv::DotEnv;
 use crate::error::At;
-use crate::host::Host;
 use crate::load::Runnable;
 use crate::model::{Config, Kind, title};
 use std::collections::{BTreeMap, BTreeSet};
@@ -36,7 +36,7 @@ pub(crate) fn stood_in(source: &str) -> Option<&str> {
 pub(crate) fn warnings(
     cfg: &Config,
     runnables: &[Runnable<'_>],
-    host: &dyn Host,
+    env: &DotEnv,
     at: &BTreeMap<String, At>,
 ) -> Vec<String> {
     let mut out = Vec::new();
@@ -59,15 +59,16 @@ pub(crate) fn warnings(
             continue;
         }
         for read in crate::refs::environment(&r.body) {
-            let set = |name: &String| host.env(name).is_some();
+            let set = |name: &String| env.sets(name);
             if set(&read.name) || read.unless.iter().any(set) {
                 continue;
             }
+            env.said(&read.name);
             // One block written once and stamped many times is said once.
             if said.insert((r.def.to_string(), read.name.clone())) {
                 let name = &read.name;
                 out.push(format!(
-                    "{}: {}: {name} is not set, so env(\"{name}\") is empty: set it, or give it a default, as in env(\"{name}\", \"…\")",
+                    "{}: {}: {name} is not set, here or in .env, so env(\"{name}\") is empty: set it, or give it a default, as in env(\"{name}\", \"…\")",
                     r.def,
                     title(r.kind, "", &r.name),
                 ));

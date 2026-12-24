@@ -484,6 +484,25 @@ fn a_variable_nothing_sets_is_said_and_no_folder_stands_in_for_it() {
 }
 
 #[test]
+fn a_variable_the_projects_dotenv_sets_is_set_and_one_nothing_sets_is_said_once() {
+    let files = [
+        ("doze.hcl", UNSET),
+        (".env", "WEB_PASSWORD=s3cret\nSITE_DIR=./site\n"),
+    ];
+    let p = Project::new("unset-dotenv", &files);
+    std::fs::create_dir_all(p.root.join("stack/site")).unwrap();
+    let cfg = p.load(false).unwrap();
+    assert_eq!(container(&cfg, "web").mounts.len(), 1);
+    assert_eq!(cfg.start_warnings.len(), 1, "{:?}", cfg.start_warnings);
+    let said = cfg.warnings.join("\n");
+    assert!(
+        !said.contains("WEB_PASSWORD") && !said.contains("s3cret"),
+        "{said}"
+    );
+    assert_eq!(said.matches("env(\"WEB_B\") is empty").count(), 1, "{said}");
+}
+
+#[test]
 fn a_block_that_is_off_or_an_app_says_nothing_of_its_variables() {
     for src in [
         UNSET.replace("image = ", "enabled = false\n  image = "),

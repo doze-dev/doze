@@ -424,7 +424,9 @@ The app's table for an empty folder is the same reading (`doze_detect::scan`). A
 its code reads, however it reads them: `process.env.X`, `Bun.env.X`, `import.meta.env.X`, `env["X"]`, `Deno.env.get`, or
 taken apart from `process.env`.
 
-`env()` reads the environment doze runs in, not `.env`, so a variable only `.env` sets is said beside the block.
+`env()` reads the environment doze runs in, then the project's `.env` (docs/port/core/behaviours/dotenv.md), so a variable
+is said beside the block when neither sets it, or when its value in `.env` is made of others (`${BASE}-alpine`), which
+Compose fills in and `env()` does not.
 
 ## 9. Pull requests
 
