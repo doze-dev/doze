@@ -112,6 +112,8 @@ fn what_lies_in_the_projects_folder_stops_the_block_and_is_no_permission() {
         let why = p.barred(block, container).unwrap();
         assert!(why.contains("may have come with a copy"), "{why}");
     }
+    let old = p.of_old_names("db", Some("store-db"));
+    assert!(old.is_empty(), "nor under another stack name");
     let _ = std::fs::remove_dir_all(&d);
 }
 

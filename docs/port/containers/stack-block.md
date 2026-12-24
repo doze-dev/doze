@@ -329,6 +329,7 @@ One engine per machine, owned by the engine (the VM, its sleep, its activation).
   doze.hcl), deletes nothing until a person asks for the reset again. What the record names is judged by the labels of
   the stack name it holds. When the stack has another name by now (another branch), the daemon deletes what the record
   names and nothing else: what the block has under its name now is whole, so it is in the way of nothing and starts.
+  What the block's state folder notes of a first start stays then, for it speaks of the volumes under both names.
 - While anything of it is owed nothing starts on what is left, whatever its kind and whatever asks: `doze on`, a
   connection, a task's run (`doze_engine::bar`, one place for every start). The next daemon finishes it before its
   fronts open, one after another on one thread, deleting nothing that is not written down (that is what was agreed to),

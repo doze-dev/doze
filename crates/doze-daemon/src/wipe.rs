@@ -30,9 +30,6 @@ impl Wipe<'_> {
         let alone = its.map(|c| place.alone(c)).transpose();
         let _alone = alone.map_err(NotReset::before)?;
         let owing = place.owing(self.name, its);
-        if let Some(why) = owing.no_place() {
-            return Err(NotReset::before(why));
-        }
         // One an earlier reset left half done is still that, however early this one ends.
         let half = place.in_the_way(&owing, self.name, its.is_some());
         if !half && !self.asked_now {
