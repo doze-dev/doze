@@ -11,13 +11,14 @@ use crate::error::{At, Result, diag_error, pos_err};
 use crate::gohcl::{Decoded, Spec, Ty, decode_body, opt, req};
 use crate::load::{Loader, Probes, Runnable};
 use crate::model::{
-    CommandDefaults, Config, Container, Instance, Kind, Mount, Spec as RunSpec, Volume,
+    CommandDefaults, Config, Container, Instance, Kind, Mount, Spec as RunSpec, UnsetMount, Volume,
 };
 use crate::runspec;
 use doze_hcl::Value;
 use doze_hcl::decode::Schema;
 use doze_hcl::value::quote::go_quote;
 use std::collections::BTreeMap;
+use std::path::Path;
 use std::time::Duration;
 
 /// The block's words.
@@ -239,11 +240,19 @@ impl<'a> Loader<'a, '_> {
             if source.trim().is_empty() {
                 return Err(fail("mount: source must not be empty".into()));
             }
-            c.mounts.push(Mount {
-                source: resolve_dir(base, &source),
-                path,
-                read_only,
-            });
+            let there = self.opts.host.abs(Path::new(&resolve_dir(base, &source)));
+            // A folder that is there is meant, whatever its name.
+            match crate::unset::stood_in(&source).filter(|_| !there.exists()) {
+                Some(variable) => c.unset_mounts.push(UnsetMount {
+                    variable: variable.to_owned(),
+                    path,
+                }),
+                None => c.mounts.push(Mount {
+                    source: resolve_dir(base, &source),
+                    path,
+                    read_only,
+                }),
+            }
         }
         Ok(())
     }
@@ -292,6 +301,7 @@ fn settings(raw: &Decoded<'_>, base: &str, port: u16) -> std::result::Result<Con
         host_port: raw.fields.contains_key(w::HOST_PORT),
         volumes: Vec::new(),
         mounts: Vec::new(),
+        unset_mounts: Vec::new(),
         per_stack: None,
     })
 }

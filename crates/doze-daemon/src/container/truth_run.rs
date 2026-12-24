@@ -17,6 +17,7 @@
 use super::ContainerPlanner;
 use super::truth::{self, Asked, Fix, Heard, Seen};
 use doze_containers_proto::control::EventKind;
+use doze_engine::State;
 use doze_engine::events::Cause;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -217,6 +218,8 @@ pub async fn align(
 /// The instance of `p` brought to `seen` (`truth::reconcile`).
 async fn bring(engine: &doze_engine::Engine, p: &ContainerPlanner, seen: Seen) {
     let block = &p.want.block;
+    // Before anything is looked at: what is seen from here on is of this run, or of none.
+    let run = engine.run_of(block);
     let Some(inst) = engine.get(block) else {
         return;
     };
@@ -224,11 +227,49 @@ async fn bring(engine: &doze_engine::Engine, p: &ContainerPlanner, seen: Seen) {
     if fix == Fix::Nothing {
         return;
     }
+    if fix == Fix::SleepHere {
+        return sleep_here(engine, p, run, inst.state).await;
+    }
     crate::say::say(format_args!(
         "container {block}: the stack has it {}, the engine {seen:?}: {fix:?}",
         inst.state.as_str()
     ));
     if let Err(e) = apply(engine, p, fix).await {
+        crate::say::say(format_args!("container {block}: {e}"));
+    }
+}
+
+/// The container was last heard asleep and its instance runs: `run` is stopped, if that is still so. A phase takes a
+/// moment to be heard, so the sleep may be of the run before (its container woke since), or the run may be on its way
+/// out already (its own stop put the container to sleep). A connection comes in both, and acting on what was heard
+/// stopped the very start that connection was waiting for. A run that is starting, or late and still setting itself up, is
+/// up by the same look, and is left too.
+async fn sleep_here(
+    engine: &doze_engine::Engine,
+    p: &ContainerPlanner,
+    run: Option<u64>,
+    state: doze_engine::State,
+) {
+    let block = &p.want.block;
+    let Some(run) = run else {
+        return;
+    };
+    let Ok(heard) = look(p).await else {
+        return;
+    };
+    let now = heard.seen;
+    if p.heard(heard) {
+        engine.nudge();
+    }
+    if !matches!(now, Seen::Asleep | Seen::Halted) || engine.run_of(block) != Some(run) {
+        return;
+    }
+    crate::say::say(format_args!(
+        "container {block}: the stack has it {}, the engine {now:?}: {:?}",
+        state.as_str(),
+        Fix::SleepHere
+    ));
+    if let Err(e) = engine.stop_run(block, run, Cause::None).await {
         crate::say::say(format_args!("container {block}: {e}"));
     }
 }
@@ -247,7 +288,8 @@ pub(super) async fn apply(
             .map_err(|e| e.to_string())?
     };
     match fix {
-        Fix::Nothing => Ok(()),
+        // Only of the run that was looked at ([`sleep_here`]).
+        Fix::Nothing | Fix::SleepHere => Ok(()),
         // Most often a connection to the port the engine publishes it on woke it.
         Fix::Adopt => match engine.wake(&p.want.block, Cause::Connection).await {
             Ok(_) => Ok(()),
@@ -264,10 +306,6 @@ pub(super) async fn apply(
         },
         Fix::SleepThere => there(sleep_there).await,
         Fix::StopThere => there(super::engine::stop_if_up).await,
-        Fix::SleepHere => engine
-            .stop(&p.want.block, Cause::None)
-            .await
-            .map_err(|e| e.to_string()),
     }
 }
 
@@ -277,8 +315,10 @@ fn sleep_there(socket: &Path, name: &str) -> Result<(), String> {
 
 /// Once the stack has done `asked` to `block`: the engine is looked at, told what it must still be (the container
 /// asleep, or stopped), and looked at again. Why it is not, when it is not. With no engine running nothing of it
-/// runs, and nothing is asked (a dial would start the engine).
+/// runs, and nothing is asked (a dial would start the engine). One a connection has woken since, through the stack, is
+/// left awake: it slept, and somebody waits for it.
 pub async fn after_verb(
+    engine: &doze_engine::Engine,
     all: &[Arc<ContainerPlanner>],
     block: &str,
     asked: Asked,
@@ -289,16 +329,26 @@ pub async fn after_verb(
     if !doze_containers_client::daemon_runs(&p.socket) {
         return Ok(());
     }
-    after_look(p, asked).await
+    let woken = || {
+        engine
+            .get(block)
+            .is_some_and(|i| i.state.running() || i.state == State::Booting)
+    };
+    after_look(p, asked, &woken).await
 }
 
 /// [`after_verb`] past its look at whether the engine runs (the tests' seam: the scripted engine holds no lock).
-pub(super) async fn after_look(p: &ContainerPlanner, asked: Asked) -> Result<(), String> {
+/// `woken`: whether the stack itself has the container up, or is waking it.
+pub(super) async fn after_look(
+    p: &ContainerPlanner,
+    asked: Asked,
+    woken: &(dyn Fn() -> bool + Sync),
+) -> Result<(), String> {
     let name = &p.want.container;
     let first = look(p).await?;
     let fix = truth::after(asked, first.seen);
     p.heard(first);
-    if fix == Fix::Nothing {
+    if fix == Fix::Nothing || asked == Asked::Sleep && woken() {
         return Ok(());
     }
     let (socket, n) = (p.socket.clone(), name.clone());
@@ -313,6 +363,7 @@ pub(super) async fn after_look(p: &ContainerPlanner, asked: Asked) -> Result<(),
     p.heard(last);
     match (done, truth::after(asked, seen)) {
         (Ok(()), Fix::Nothing) => Ok(()),
+        (Ok(()), _) if asked == Asked::Sleep && woken() => Ok(()),
         (Err(e), _) => Err(format!(
             "{name} is still {} in the containers engine: {e}",
             word(seen)

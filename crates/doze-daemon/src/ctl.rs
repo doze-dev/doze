@@ -53,6 +53,18 @@ impl RunDir {
         self.0.join("doze.admin.sock")
     }
 
+    /// Why no daemon can serve from this folder: its control socket's path is longer than the system takes.
+    pub fn too_long(&self) -> Option<String> {
+        let socket = self.socket();
+        let len = doze_os::local::too_long(&socket)?;
+        let most = doze_os::local::MAX_PATH;
+        Some(format!(
+            "the path of this stack's control socket is {} bytes too long: {} is {len} bytes, and this system takes {most} at most",
+            len - most,
+            socket.display()
+        ))
+    }
+
     /// The pid file (Go's `PidFilePath`): the pid, then a newline.
     pub fn pid_file(&self) -> PathBuf {
         self.0.join("doze.pid")
@@ -191,6 +203,9 @@ pub fn start_relaying(
     s: &Start<'_>,
     say: &mut dyn FnMut(&str),
 ) -> Result<u32, String> {
+    if let Some(why) = run.too_long() {
+        return Err(why);
+    }
     doze_os::fs::private_dir(run.path())
         .map_err(|e| format!("creating {}: {e}", run.path().display()))?;
     let log = std::fs::OpenOptions::new()

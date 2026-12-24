@@ -18,6 +18,7 @@ pub(crate) mod down;
 mod dry;
 pub(crate) mod env;
 pub(crate) mod fetch;
+pub(crate) mod first_start;
 pub(crate) mod format;
 mod graph;
 mod handover;

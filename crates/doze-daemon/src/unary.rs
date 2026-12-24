@@ -161,6 +161,7 @@ pub(crate) async fn wake(d: &Daemon, name: &str) -> Result<(), Error> {
             "instance \"{name}\" is disabled (enabled = false); enable it in the config to wake it"
         )));
     }
+    crate::reopen::taken(d).await;
     aligned(d, name).await;
     d.engine().wake(name, Cause::Command).await.map(|_| ())
 }
@@ -175,6 +176,7 @@ async fn aligned(d: &Daemon, name: &str) {
 async fn up(d: &Daemon, name: &str) -> Result<(), Error> {
     // The system's resolver agreeing with the zone first: a stale "no such name" crashes an app at boot.
     crate::settle::settle(d).await;
+    crate::reopen::taken(d).await;
     if !name.is_empty() {
         aligned(d, name).await;
         return d.engine().wake(name, Cause::Command).await.map(|_| ());
@@ -211,12 +213,13 @@ async fn down(d: &Daemon, name: &str) -> Result<(), Error> {
 /// A container block's sleep or off, checked in the engine: the verb is done when the engine says so, not when the
 /// stack's own picture does (`crate::container::truth`).
 async fn checked(d: &Daemon, name: &str, asked: Asked) -> Result<(), Error> {
-    crate::container::after_verb(&d.inner.containers, name, asked)
+    crate::container::after_verb(d.engine(), &d.inner.containers, name, asked)
         .await
         .map_err(Error::Failed)
 }
 
 async fn restart(d: &Daemon, name: &str) -> Result<(), Error> {
+    crate::reopen::taken(d).await;
     aligned(d, name).await;
     d.engine().stop(name, Cause::Command).await?;
     d.engine().wake(name, Cause::Command).await.map(|_| ())

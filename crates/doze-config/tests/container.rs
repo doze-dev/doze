@@ -438,3 +438,58 @@ fn with_names_a_container_reads_the_stacks_doze_names() {
         "http://api.market.doze:8080"
     );
 }
+
+const UNSET: &str = r#"
+container "web" {
+  image = "nginx:1"
+  port  = 80
+  env = {
+    PASSWORD = env("WEB_PASSWORD")
+    MODE     = env("WEB_MODE", "dev")
+    BOTH     = env("WEB_A", env("WEB_B"))
+    TEST     = env("WEB_MAYBE") != "" ? "yes" : "no"
+  }
+  mount {
+    source = env("SITE_DIR", "./SITE_DIR-is-not-set")
+    path   = "/site"
+  }
+}
+"#;
+
+#[test]
+fn a_variable_nothing_sets_is_said_and_no_folder_stands_in_for_it() {
+    for shape in [false, true] {
+        let p = Project::new(&format!("unset-{shape}"), &[("doze.hcl", UNSET)]);
+        let cfg = p.load(shape).unwrap();
+        let web = container(&cfg, "web");
+        assert!(web.mounts.is_empty(), "{:?}", web.mounts);
+        assert_eq!(web.unset_mounts[0].variable, "SITE_DIR");
+        let said = cfg.start_warnings.join("\n");
+        for name in ["WEB_PASSWORD", "WEB_B", "SITE_DIR"] {
+            assert!(said.contains(name), "{name} is not in {said}");
+        }
+        for name in ["WEB_MODE", "WEB_A", "WEB_MAYBE"] {
+            assert!(!said.contains(name), "{name} is in {said}");
+        }
+        assert_eq!(cfg.start_warnings.len(), 3, "{said}");
+        // `doze lint` says them too.
+        assert!(cfg.start_warnings.iter().all(|w| cfg.warnings.contains(w)));
+        assert!(!p.root.join("stack/SITE_DIR-is-not-set").exists());
+        // Somebody's own folder of that name is mounted.
+        std::fs::create_dir_all(p.root.join("stack/SITE_DIR-is-not-set")).unwrap();
+        let cfg = p.load(shape).unwrap();
+        assert_eq!(container(&cfg, "web").mounts.len(), 1);
+        assert_eq!(cfg.start_warnings.len(), 2);
+    }
+}
+
+#[test]
+fn a_block_that_is_off_or_an_app_says_nothing_of_its_variables() {
+    for src in [
+        UNSET.replace("image = ", "enabled = false\n  image = "),
+        "app \"a\" {\n  run = \"a\"\n  env = { X = env(\"NOTHING_SETS\") }\n}\n".to_owned(),
+    ] {
+        let cfg = load_src("unset-off", &src).unwrap();
+        assert!(cfg.start_warnings.is_empty(), "{:?}", cfg.start_warnings);
+    }
+}

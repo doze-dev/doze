@@ -210,6 +210,15 @@ fn running_now_waits_for_the_meters_and_adds_the_parts() {
     assert_eq!(r.cpu, "2.0% CPU");
     assert_eq!(r.parts.len(), 2, "no engine answers: no engine part");
     assert!(!r.total.is_empty());
+    // A container's memory is in the engine's part (its VM holds it), its CPU in no other.
+    let mut with = market();
+    let mut insts = (*with.instances).clone();
+    insts.extend(serde_json::from_value::<Vec<InstanceView>>(json!([
+        {"name": "search", "kind": "container", "state": "active", "ram": 900_000_000, "cpu": 3.0},
+    ])).unwrap());
+    with.instances = Arc::new(insts);
+    let c = tiles::running(&[with], own, &EngineState::default());
+    assert_eq!((c.total, c.cpu.as_str()), (r.total, "5.0% CPU"));
     let mut unmeasured = market();
     let mut insts = (*unmeasured.instances).clone();
     insts[0].ram = 0;

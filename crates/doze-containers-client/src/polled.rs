@@ -7,6 +7,8 @@
 use std::io::{self, Read};
 use std::os::unix::net::UnixStream;
 
+use std::time::Instant;
+
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 
 /// How long one `poll` waits before it is asked again. Not a timeout of the read: it only bounds a wait that
@@ -18,18 +20,50 @@ const BOUND: Timespec = Timespec {
 
 /// See the module documentation.
 #[derive(Debug)]
-pub(crate) struct Polled(pub(crate) UnixStream);
+pub(crate) struct Polled {
+    stream: UnixStream,
+    /// When a read that has had nothing gives up; `None`: never.
+    pub(crate) until: Option<Instant>,
+}
+
+impl Polled {
+    pub(crate) fn new(stream: UnixStream) -> Polled {
+        Polled {
+            stream,
+            until: None,
+        }
+    }
+
+    /// How long the next `poll` waits; an error once `until` has passed.
+    fn wait(&self) -> io::Result<Timespec> {
+        let Some(until) = self.until else {
+            return Ok(BOUND);
+        };
+        let left = until.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(io::Error::new(io::ErrorKind::TimedOut, "no answer in time"));
+        }
+        Ok(match i64::try_from(left.as_secs()) {
+            Ok(0) => Timespec {
+                tv_sec: 0,
+                tv_nsec: left.subsec_nanos().into(),
+            },
+            _ => BOUND,
+        })
+    }
+}
 
 impl Read for Polled {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         loop {
-            let mut fds = [PollFd::new(&self.0, PollFlags::IN)];
-            match poll(&mut fds, Some(&BOUND)) {
+            let bound = self.wait()?;
+            let mut fds = [PollFd::new(&self.stream, PollFlags::IN)];
+            match poll(&mut fds, Some(&bound)) {
                 Ok(0) | Err(rustix::io::Errno::INTR) => continue,
                 Ok(_) => {}
                 Err(e) => return Err(e.into()),
             }
-            match self.0.read(buf) {
+            match self.stream.read(buf) {
                 Err(e)
                     if matches!(
                         e.kind(),
