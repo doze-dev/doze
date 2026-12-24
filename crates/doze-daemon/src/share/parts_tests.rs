@@ -32,10 +32,16 @@ struct Server {
     ran: Mutex<Vec<String>>,
     /// The stacks whose commands run now; one twice is the failure looked for.
     running: Mutex<BTreeSet<String>>,
+    /// The next question which data it holds waits until told.
+    unheard: Mutex<Option<mpsc::Receiver<()>>>,
 }
 
 impl Inside for Server {
     fn data(&self) -> Result<String, String> {
+        let gate = self.unheard.lock().unwrap().take();
+        if let Some(gate) = gate {
+            let _ = gate.recv();
+        }
         Ok(self.data.lock().unwrap().clone())
     }
 
@@ -331,6 +337,30 @@ async fn one_stacks_trouble_is_not_anothers() {
             .contains("did not end within")
     );
     ready(&p, "hang").await.unwrap();
+}
+
+#[tokio::test]
+async fn an_engine_that_does_not_answer_holds_no_start_up() {
+    let (fs, server) = (disk(), Server::new());
+    let p = parts(&fs, &server);
+    join(&p, "shop").await.unwrap();
+    let (answer, gate) = mpsc::channel();
+    *server.unheard.lock().unwrap() = Some(gate);
+    let served = tokio::time::timeout(Duration::from_secs(5), p.serve("db")).await;
+    if served.is_err() {
+        drop(answer);
+        panic!("the start waited for the engine");
+    }
+    assert_eq!(server.password("shop"), None);
+    // Once it does answer, the part is made all the same.
+    answer.send(()).unwrap();
+    for _ in 0..500 {
+        if server.password("shop").is_some() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("the part was not made");
 }
 
 #[tokio::test]

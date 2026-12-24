@@ -10,6 +10,8 @@
 //! its own (a connection to the published port wakes a sleeper, another client starts it) the daemon follows and
 //! takes up (`truth.rs`), and every sleep and off is checked in the engine afterwards.
 
+#[cfg(all(test, unix))]
+mod data_tests;
 #[cfg(unix)]
 pub mod engine;
 #[cfg(not(unix))]

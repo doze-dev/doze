@@ -274,11 +274,19 @@ impl<F: Fs> Parts<F> {
     }
 
     /// `container` is ready: every part that is due is made, or deleted. It comes back when they are done, or after
-    /// [`Limits::serving`]; it does not wait for those that failed the last time.
+    /// [`Limits::serving`], with an engine that does not answer too; what is not done goes on. It does not wait for those
+    /// that failed the last time.
     pub async fn serve(&self, container: &str) {
+        let (me, name) = (self.clone(), container.to_owned());
+        // On a task of its own, which goes on when nobody waits for it any more.
+        let all = tokio::spawn(async move { me.make_due(&name).await });
+        let _ = tokio::time::timeout(self.0.limits.serving, all).await;
+    }
+
+    /// Does what is due in `container`, all of it at once, and comes back with those that did not fail the last time.
+    async fn make_due(&self, container: &str) {
         let name = container.to_owned();
-        let due = self.blocking(move |me| me.due(&name)).await;
-        let due = match due {
+        let due = match self.blocking(move |me| me.due(&name)).await {
             Ok(due) => due,
             Err(why) => {
                 crate::say::say(format_args!("the shared {container}: {why}"));
@@ -300,13 +308,7 @@ impl<F: Fs> Parts<F> {
                 fresh.spawn(job);
             }
         }
-        let all = async { while fresh.join_next().await.is_some() {} };
-        if tokio::time::timeout(self.0.limits.serving, all)
-            .await
-            .is_err()
-        {
-            fresh.detach_all();
-        }
+        while fresh.join_next().await.is_some() {}
     }
 
     /// `container` was started from nothing (all its data was reset): every part is to be made again.

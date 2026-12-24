@@ -98,6 +98,17 @@ fn up_pulls_the_missing_image_makes_the_volume_and_creates_without_starting() {
         ]
     );
     assert!(p.private_port.is_some_and(|p| p > 0));
+    let volume = fake
+        .seen()
+        .into_iter()
+        .find(|l| l.contains("volume.create"))
+        .unwrap();
+    let (_, word) = volume.split_once(r#""dev.doze.data":""#).unwrap();
+    let word = word.split('"').next().unwrap();
+    assert!(
+        word.len() == 16 && word.bytes().all(|b| b.is_ascii_hexdigit()),
+        "{volume}"
+    );
     let create = fake
         .seen()
         .into_iter()
