@@ -287,13 +287,13 @@ fn simple(c: &mut Container, node: &Node, r: &mut Reader<'_, '_>) {
     if let Some(user) = text("user").filter(|u| !u.is_empty()) {
         c.user = Some(r.expr("user", user));
     }
-    if let Some(dir) = text("working_dir").and_then(|d| Value::read(d).resolve(&r.file.dotenv)) {
-        if dir.starts_with('/') {
-            c.workdir = dir;
-        } else {
-            c.remarks.push(format!(
-                "its working_dir ({dir}) is not a full path, so the image's is used"
-            ));
+    if let Some(written) = text("working_dir") {
+        let dir = Value::read(written).resolve(&r.file.dotenv);
+        match dir.filter(|d| d.starts_with('/')) {
+            Some(dir) => c.workdir = dir,
+            None => c.remarks.push(format!(
+                "its working_dir ({written}) is not a full path that is known here, so the image's is used"
+            )),
         }
     }
     match text("platform") {

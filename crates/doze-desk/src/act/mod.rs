@@ -17,8 +17,9 @@ pub(crate) mod starting;
 
 pub use asks::{action_dialog, add_dialog, forget_dialog, stop_dialog};
 pub use choose::{Choosing, Pressed};
-pub use detect::{Detected, Found, compose_images, detect, make_targets};
+pub use detect::{Detected, Found, detect};
 pub use dialog::{Button, Dialog, Fact, Kv, Span, dialog_of};
+pub use doze_detect::Declared;
 pub use empty::{Empty, Way, empty_of, no_config, record, setup, stack_name};
 pub use failure::{Failure, LINES_KEPT, failure_of};
 pub use notice::{BAD_FOR, GOOD_FOR, NOTICES_KEPT, Notice, Notices, TOASTS_SHOWN, Toast};

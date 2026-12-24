@@ -14,7 +14,10 @@ workspace = true
 [dependencies]
 async-channel = "2"
 doze-control = { path = "../doze-control", features = ["words"] }
-# The modules' own `detect` declarations, which the empty folder's scan is handed (the module contract).
+# What a folder says it runs (the empty folder's Found table), read as `doze init` reads it. Already in the app through
+# doze-cli.
+doze-detect = { path = "../doze-detect" }
+# Which of two versions is newer (`settings::update`).
 doze-module-proto = { path = "../doze-module-proto" }
 doze-display = { path = "../doze-display" }
 # The Setup tab's colours: Go's HCL tokens, as the loader scans them (`setup`). In the app and the CLI already,

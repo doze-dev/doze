@@ -37,7 +37,7 @@ pub use packages::{requirements, toml_dependencies};
 pub use render::{download_block, installed_block, quote, render_module, scaffold, wiring};
 
 use compose::{Around, Names, Taken};
-use doze_module_proto::msg::hints::Detect;
+use doze_module_proto::msg::hints::{Detect, ModuleHints};
 use recipes::{Attr, RECIPES, Recipe};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -59,6 +59,18 @@ pub struct Declared {
     pub detect: Detect,
     /// What it is, in a line (`init --wizard` offers it with this).
     pub about: String,
+}
+
+/// What this machine's copy of a module's declaration says of recognising it. Its port and version are not in it.
+impl From<ModuleHints> for Declared {
+    fn from(h: ModuleHints) -> Declared {
+        Declared {
+            module: h.module,
+            label: h.label,
+            detect: h.detect.unwrap_or_default(),
+            ..Declared::default()
+        }
+    }
 }
 
 /// What a folder suggests.
