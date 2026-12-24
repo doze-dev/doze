@@ -70,7 +70,7 @@ pub fn read(stdout: &str) -> Option<Build> {
 const LIMIT: Duration = Duration::from_secs(30);
 
 /// What `program --json version` says, run with nothing of the app's environment that would change it; `None` too when
-/// it does not say within [`LIMIT`].
+/// it does not say within 30 s.
 pub fn ask(program: &Path) -> Option<Build> {
     ask_within(program, LIMIT)
 }
