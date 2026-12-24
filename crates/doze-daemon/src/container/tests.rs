@@ -45,6 +45,10 @@ impl Drop for Scratch {
 }
 
 fn want(dir: &std::path::Path, src: &str) -> Want {
+    planner(dir, src).want().clone()
+}
+
+fn planner(dir: &std::path::Path, src: &str) -> ContainerPlanner {
     let path = dir.join("doze.hcl").to_string_lossy().into_owned();
     let env = BTreeMap::from([(
         "DOZE_HOME".to_owned(),
@@ -55,10 +59,7 @@ fn want(dir: &std::path::Path, src: &str) -> Want {
     })
     .unwrap();
     let i = cfg.instance("search").unwrap().clone();
-    ContainerPlanner::new(&cfg, &i, "doze".into())
-        .unwrap()
-        .want()
-        .clone()
+    ContainerPlanner::new(&cfg, &i, "doze".into()).unwrap()
 }
 
 fn script(lines: &[&str]) -> String {
@@ -132,6 +133,35 @@ fn up_pulls_the_missing_image_makes_the_volume_and_creates_without_starting() {
         !fake.ops().contains(&"container.start".to_owned()),
         "up starts nothing"
     );
+}
+
+/// `docker rm` while the daemon runs: its next start makes it again, and one that is there is not looked for twice.
+#[test]
+fn one_that_a_person_deleted_is_made_again() {
+    let s = Scratch::new("deleted");
+    let p = planner(&s.0, BLOCK);
+    let there = CREATED.replace("container.create", "container.inspect");
+    let made = [
+        NOT_THERE,
+        NO_IMAGES,
+        PULLED,
+        NO_VOLUMES,
+        VOLUME_MADE,
+        CREATED,
+    ];
+    let mut lines = made.to_vec();
+    lines.extend([there.as_str(), NOT_THERE]);
+    lines.extend(made);
+    let fake = FakeEngine::start(p.socket().parent().unwrap(), &script(&lines)).unwrap();
+    let first = p.prepare().unwrap();
+    assert_eq!(p.prepare().unwrap(), first);
+    assert_eq!(fake.ops().len(), made.len() + 1);
+    p.prepare().unwrap();
+    let created = |o: &&String| *o == "container.create";
+    assert_eq!(fake.ops().iter().filter(created).count(), 2);
+    // An engine that is away says nothing of it.
+    drop(fake);
+    p.prepare().unwrap();
 }
 
 #[test]

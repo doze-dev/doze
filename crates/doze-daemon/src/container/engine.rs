@@ -101,6 +101,12 @@ pub fn inspect(c: &mut Client, name: &str) -> Result<Option<ContainerView>, Stri
     }
 }
 
+/// Whether the engine says that it has no container with this `id`. One that does not answer says nothing of it.
+pub(super) fn is_gone(socket: &Path, id: &str) -> bool {
+    let there = connect(socket).and_then(|mut c| inspect(&mut c, id));
+    matches!(there, Ok(None))
+}
+
 /// What the engine says of container `name` now.
 pub fn look(socket: &Path, name: &str) -> Result<super::truth::Heard, String> {
     let mut c = connect(socket)?;
