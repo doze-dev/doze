@@ -42,6 +42,9 @@ pub struct Lint {
     /// Also run the modules, which may download and pin them in doze.lock
     #[arg(long)]
     pub modules: bool,
+    /// Also refuse what doze up refuses before it starts anything (doze update asks this of the new doze)
+    #[arg(long, hide = true, conflicts_with = "modules")]
+    pub to_start: bool,
 }
 
 #[derive(Debug, Args)]

@@ -12,6 +12,9 @@
 //! knows (its own judgement of a block, the extra ports it opens). A module type it cannot get a build for is listed as
 //! not checked, so that run exits 11 (partial), never a tick for work not done (rule 3, F4).
 //!
+//! `--to-start` is `doze update`'s question to the new doze ([`crate::cmd::accepts`]): the plain check, which also
+//! refuses what `doze up` refuses before it starts anything.
+//!
 //! The JSON result is Go's (`config`, `declared` by kind, `disabled`, `unchecked`, `why`, `warnings`).
 
 use crate::cli::setup::Lint;
@@ -88,6 +91,9 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Lint) -> Outcome {
             what = "certificates";
             why = "this doze reads a certificate when it serves it".to_owned();
         }
+    }
+    if a.to_start {
+        crate::shared::can_start(&cfg)?;
     }
     // As typed, relative to here (`-c .` is `.`, as Go prints it).
     let shown = crate::project::shown(

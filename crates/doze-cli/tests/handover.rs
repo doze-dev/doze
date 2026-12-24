@@ -350,3 +350,112 @@ fn new_doze_on_path(sb: &fixture::Sandbox, host: &mut fixture::FakeHost) {
     std::os::unix::fs::symlink(&built, bin.join("doze")).unwrap();
     host.env.insert("PATH".into(), bin.display().to_string());
 }
+
+/// A doze.hcl the new doze does not accept: its stack is not stopped, and the reason is the new doze's own.
+struct Refused {
+    /// What was written over the doze.hcl the daemon started with.
+    hcl: &'static str,
+    /// What of the new doze's words must be in the answer.
+    said: &'static [&'static str],
+}
+
+/// `shop` is started, its doze.hcl becomes `case`'s, and `update` runs with a second stack, `other`, up beside it:
+/// `shop` runs on as it was, named with why (exit 11), and `other` is moved.
+fn keeps_the_stack_it_cannot_start(case: &Refused) {
+    if !setup::sockets() {
+        return;
+    }
+    let (sb, mut host, _) = setup::prepare(&["registry".to_owned(), "project bare".to_owned()]);
+    new_doze_on_path(&sb, &mut host);
+    let run = |args: &[&str]| fixture::run(&sb, &host, Terminals::default(), true, args);
+    let head = |stack: &str| {
+        format!(
+            "stack = \"{stack}\"\nhome = \"{}\"\n\napp \"web\" {{\n  run = \"exec sleep 600\"\n}}\n",
+            sb.home().display()
+        )
+    };
+    let shop = sb.project().join("doze.hcl");
+    let other = sb.root.join("other").join("doze.hcl");
+    std::fs::create_dir_all(other.parent().unwrap()).unwrap();
+    std::fs::write(&shop, head("shop")).unwrap();
+    std::fs::write(&other, head("other")).unwrap();
+    let pid = |config: &std::path::Path| {
+        let key = doze_projects::StackKey::for_config(&sb.home(), config);
+        doze_projects::daemon_pid(&key).map(|p| p.pid)
+    };
+    let mut reap = Reap(Vec::new());
+    for config in [&shop, &other] {
+        let up = run(&["-c", config.to_str().unwrap(), "up"]);
+        reap.0.extend(pid(config));
+        assert_eq!(up.code, 0, "{}\n{}", up.stdout, up.stderr);
+    }
+    let (shop_was, other_was) = (pid(&shop).unwrap(), pid(&other).unwrap());
+
+    std::fs::write(&shop, format!("{}{}", head("shop"), case.hcl)).unwrap();
+    let upd = run(&["--json", "update"]);
+    reap.0.extend(pid(&other));
+    reap.0.extend(pid(&shop));
+
+    assert!(
+        doze_os::process::alive(shop_was) && pid(&shop) == Some(shop_was),
+        "the old daemon was stopped: {}",
+        upd.stdout
+    );
+    let key = doze_projects::StackKey::for_config(&sb.home(), &shop);
+    let snap = doze_control::Client::socket(key.socket())
+        .dial()
+        .and_then(|c| c.snapshot())
+        .unwrap();
+    assert_eq!(snap.instances[0].name, "web");
+    assert_eq!(snap.instances[0].state, "active", "its app was stopped");
+    assert_eq!(upd.code, 11, "{}\n{}", upd.stdout, upd.stderr);
+    let v: serde_json::Value = serde_json::from_str(&upd.stdout).unwrap();
+    let stacks = v["data"]["stacks"].as_array().unwrap();
+    let of = |name: &str| stacks.iter().find(|m| m["stack"] == name).unwrap();
+    assert_eq!(of("shop")["moved"], false, "{}", upd.stdout);
+    let detail = of("shop")["detail"].as_str().unwrap();
+    for words in case.said {
+        assert!(detail.contains(words), "{words:?} in {detail}");
+    }
+    assert_eq!(of("other")["moved"], true, "{}", upd.stdout);
+    assert!(!doze_os::process::alive(other_was) && pid(&other).is_some());
+
+    for config in [&shop, &other] {
+        // `down` goes on when the file does not load.
+        let down = run(&["-c", config.to_str().unwrap(), "down"]);
+        assert_eq!(down.code, 0, "{}", down.stderr);
+    }
+}
+
+#[test]
+fn a_stack_that_gained_a_use_stays_on_the_old_doze() {
+    keeps_the_stack_it_cannot_start(&Refused {
+        hcl: "\nuse \"db\" {\n  container = \"postgres\"\n}\n",
+        said: &[
+            "the new doze does not start this stack's doze.hcl",
+            "this doze cannot give a stack a part of the shared container \"postgres\" yet",
+            "nothing was stopped",
+        ],
+    });
+}
+
+#[test]
+fn a_stack_whose_file_no_longer_parses_stays_on_the_old_doze() {
+    keeps_the_stack_it_cannot_start(&Refused {
+        hcl: "\napp \"api\" {\n",
+        said: &[
+            "the new doze does not start this stack's doze.hcl",
+            "doze.hcl:",
+            "nothing was stopped",
+        ],
+    });
+}
+
+/// What only the whole load finds, not the shape `doze up` reads first: two blocks on one port.
+#[test]
+fn a_stack_the_whole_load_refuses_stays_on_the_old_doze() {
+    keeps_the_stack_it_cannot_start(&Refused {
+        hcl: "\napp \"a\" {\n  run  = \"true\"\n  port = 7711\n}\napp \"b\" {\n  run  = \"true\"\n  port = 7711\n}\ndefaults {\n  names = false\n}\n",
+        said: &["port conflict", "nothing was stopped"],
+    });
+}
