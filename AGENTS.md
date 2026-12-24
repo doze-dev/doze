@@ -73,7 +73,7 @@ writes the tree's hash to `<git-dir>/doze-gates-ok`, and the hook compares each 
 `DOZE_SKIP_GATES=1 git push` bypasses it (a docs-only push; CI still runs).
 
 The macOS checks are local. CI has no macOS job for any event, the nightly run included (owner 2026-12-24); only the
-release workflows use macOS runners. `cargo xtask mac-check` runs what the four jobs ran: the workspace's lint and tests,
+releases of the signed app and the engine modules use macOS runners. `cargo xtask mac-check` runs what the four jobs ran: the workspace's lint and tests,
 `os.sh`, the desktop app (its weight line, bundle, engine smoke test and screens) and `modules.sh`. It runs the parts the
 planner names for the branch against `origin/main` (`bun tools/ci-plan/plan.ts --mac-checks`), narrowed to the crates and
 modules the change reaches, says which it runs and which it leaves out, and writes what passed beside the tree's hash in

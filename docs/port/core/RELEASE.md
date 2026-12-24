@@ -57,7 +57,7 @@ Turn the gate on for good (the variable) once the Linux app passes its checklist
 
 ## How to cut a release
 
-1. Main is green, and the version is decided (`X.Y.Z`; numbers only, as Doze.app's bundle version must be).
+1. Main is green, `cargo xtask mac-check --all` has passed on it on a Mac (CI has no macOS job), and the version is decided (`X.Y.Z`; numbers only, as Doze.app's bundle version must be).
 2. A dry run of exactly that commit, to see every file built:
    `gh workflow run release --ref main -f dry_run=true -f version=X.Y.Z`. Its artifacts are `release-X.Y.Z` (every
    file and `checksums.txt`) and `homebrew-X.Y.Z` (the formula and cask); the `assemble` job's log shows the diff each
