@@ -7,8 +7,7 @@ use crate::admin::{owed_of, resetting_note};
 use crate::container::ContainerPlanner;
 use crate::container::reset::{Found, Owed};
 use doze_control::{ResetItemView, ResetView, Response, fault};
-use doze_engine::tasks::{Node, RanAgainst};
-use std::collections::BTreeMap;
+use doze_engine::tasks::RanAgainst;
 use std::path::Path;
 
 /// The `resetplan` op.
@@ -51,22 +50,16 @@ pub fn declared(cfg: &doze_config::Config, name: &str) -> Option<ResetView> {
     // No daemon runs, so no task is at work, and nothing is awake.
     let tasks = doze_engine::applied::Applied::load(&cfg.state_file())
         .map(|a| Tasks {
-            ran: doze_engine::tasks::ran_against(&nodes(cfg), name, &a.tasks, |_| false),
+            ran: doze_engine::tasks::ran_against(
+                &doze_config::stack::nodes(cfg),
+                name,
+                &a.tasks,
+                |_| false,
+            ),
             awake: Vec::new(),
         })
         .map_err(|err| no_record(&err));
     Some(of_container(&block, &data, &tasks))
-}
-
-/// What doze.hcl declares, for the rule of which tasks run again: the same as the engine's stack has.
-fn nodes(cfg: &doze_config::Config) -> BTreeMap<String, Node> {
-    let node = |i: &doze_config::Instance| Node {
-        needs: i.deps.iter().map(|d| d.name.clone()).collect(),
-        task: i.kind() == doze_config::Kind::Task,
-        manual: matches!(&i.spec, doze_config::Spec::Command(c) if c.manual),
-    };
-    let all = cfg.instances.iter();
-    all.map(|i| (i.name.clone(), node(i))).collect()
 }
 
 fn of_container(block: &ContainerPlanner, data: &Path, tasks: &Result<Tasks, String>) -> ResetView {

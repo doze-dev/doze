@@ -83,6 +83,7 @@ mod tests {
             idle_timeout: None,
             extra_env: Default::default(),
             log_limits: Default::default(),
+            nodes: Default::default(),
             services,
         }
     }

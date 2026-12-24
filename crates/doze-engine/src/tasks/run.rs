@@ -110,33 +110,25 @@ impl Engine {
         )))
     }
 
-    /// The tasks that need `name`, directly or through other tasks: what they did may be in its data.
+    /// The tasks of the run that need `name`, directly or through other tasks: what they did may be in its data.
     pub fn tasks_needing(&self, name: &str) -> Vec<String> {
-        super::needing(&self.nodes(), name).into_iter().collect()
-    }
-
-    fn nodes(&self) -> std::collections::BTreeMap<String, super::Node> {
-        let node = |s: &crate::stack::Service| super::Node {
-            needs: s.needs.iter().map(|n| n.name.clone()).collect(),
-            task: matches!(s.kind, Kind::Task(_)),
-            manual: matches!(&s.kind, Kind::Task(t) if t.manual),
-        };
         let stack = self.stack();
-        let all = stack.services.iter();
-        all.map(|s| (s.name.clone(), node(s))).collect()
+        let mut all = super::needing(&stack.nodes, name);
+        all.retain(|t| stack.service(t).is_some());
+        all.into_iter().collect()
     }
 
     /// The data of `name` was deleted: every task that ran against it runs again at its next trigger, whatever its
     /// record says; one at work now too, however it ends. Answers those that do so by themselves (a `manual` one only
     /// when asked for).
     pub fn data_is_new(&self, name: &str) -> std::io::Result<Vec<String>> {
-        let all = self.nodes();
+        let stack = self.stack();
+        let (all, path) = (&stack.nodes, &stack.state_file);
         let _held = records_lock();
-        let path = &self.stack().state_file;
         let mut a = Applied::load(path)?;
-        let again = super::ran_against(&all, name, &a.tasks, |t| self.task_at_work(t)).again;
+        let again = super::ran_against(all, name, &a.tasks, |t| self.task_at_work(t)).again;
         let mut changed = false;
-        for t in super::needing(&all, name) {
+        for t in super::needing(all, name) {
             let why = format!("{name}'s data is new");
             if let Some(rec) = a.tasks.get_mut(&t) {
                 rec.stale.clone_from(&why);
@@ -159,17 +151,18 @@ impl Engine {
             Applied::load(&self.stack().state_file)?.tasks
         };
         let at_work = |t: &str| self.task_at_work(t);
-        Ok(super::ran_against(&self.nodes(), name, &records, at_work))
+        let stack = self.stack();
+        Ok(super::ran_against(&stack.nodes, name, &records, at_work))
     }
 
     /// What is awake and needs one of `tasks`, and is no task: it goes on without them, and they run when it is
     /// started again.
     pub fn awake_needing(&self, tasks: &[String]) -> Vec<String> {
-        let nodes = self.nodes();
+        let stack = self.stack();
         let needs = |n: &super::Node| !n.task && n.needs.iter().any(|t| tasks.contains(t));
-        let awake = |n: &String| self.get(n).is_some_and(|i| i.state.running());
-        let all = nodes.into_iter().filter(|(_, n)| needs(n));
-        all.map(|(name, _)| name).filter(awake).collect()
+        let awake = |n: &&String| self.get(n).is_some_and(|i| i.state.running());
+        let all = stack.nodes.iter().filter(|(_, n)| needs(n));
+        all.map(|(name, _)| name).filter(awake).cloned().collect()
     }
 
     /// Task `name`'s run is under way: it has no record until it ends.

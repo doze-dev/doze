@@ -120,6 +120,8 @@ impl Builder {
 
     /// Adds a service.
     pub fn service(mut self, s: Service) -> Builder {
+        let node = crate::tasks::Node::of(&s);
+        self.stack.nodes.insert(s.name.clone(), node);
         self.stack.services.push(s);
         self
     }
@@ -141,6 +143,7 @@ impl Engine {
             data_dir,
             idle_timeout: None,
             services: Vec::new(),
+            nodes: BTreeMap::new(),
             extra_env: BTreeMap::new(),
             log_limits: doze_logstore::Options::default(),
         };

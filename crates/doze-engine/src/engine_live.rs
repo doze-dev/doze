@@ -5,11 +5,18 @@ use super::Engine;
 use crate::error::{BuildError, Error};
 use crate::events::Cause;
 use crate::stack::{Kind, Service, Stack};
+use crate::tasks::Node;
 use std::sync::{Arc, PoisonError};
 
 impl Engine {
     /// Adds `svc` to the running stack: its name new, its needs declared, no cycle. Nothing starts.
     pub fn add(&self, svc: Service) -> Result<(), BuildError> {
+        let node = Node::of(&svc);
+        self.add_declared(svc, node)
+    }
+
+    /// The same, for one whose declaration (`node`) says more than the service does: a need on what is disabled.
+    pub fn add_declared(&self, svc: Service, node: Node) -> Result<(), BuildError> {
         self.update(|core| {
             let mut slot = self
                 .inner
@@ -19,6 +26,7 @@ impl Engine {
             let mut next = Stack::clone(&slot);
             let (name, task) = (svc.name.clone(), matches!(svc.kind, Kind::Task(_)));
             next.services.push(svc);
+            next.nodes.insert(name.clone(), node);
             crate::graph::check(&next)?;
             core.m.declare(&name, task);
             *slot = Arc::new(next);
@@ -80,6 +88,7 @@ impl Engine {
             core.live.remove(name);
             let mut next = Stack::clone(&slot);
             next.services.retain(|s| s.name != name);
+            next.nodes.remove(name);
             *slot = Arc::new(next);
             Ok(())
         })

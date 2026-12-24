@@ -227,6 +227,8 @@ pub struct Stack {
     /// The stack's idle time; `None`: only services with a time of their own sleep.
     pub idle_timeout: Option<Duration>,
     pub services: Vec<Service>,
+    /// Everything declared, what is disabled too, which has no service: what a reset asks which tasks ran against data.
+    pub nodes: BTreeMap<String, crate::tasks::Node>,
     /// doze's own variables for everything it runs (the CA bundle the daemon sets up: `DOZE_CA_FILE`,
     /// `SSL_CERT_FILE`…), added by [`crate::process::with_extra`]'s rule.
     pub extra_env: BTreeMap<String, String>,

@@ -103,9 +103,9 @@ pub fn watch_sets(
     sets
 }
 
-/// An instance, for the question which tasks ran against the data of another ([`needing`], [`ran_against`]). Asked of
-/// the engine's stack while a daemon runs, and of doze.hcl while none does; one that is turned off is there too, for it
-/// ran against the data all the same.
+/// An instance, for the question which tasks ran against the data of another ([`needing`], [`ran_against`]): those of a
+/// stack are its [`crate::Stack::nodes`]. One doze.hcl disables is among them, for it ran against the data all the same,
+/// and has to run again when it is enabled.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Node {
     /// What it needs, by name.
@@ -114,6 +114,17 @@ pub struct Node {
     pub task: bool,
     /// A task that runs only when asked for.
     pub manual: bool,
+}
+
+impl Node {
+    /// The node of a service that was declared by itself: what it needs is all in the stack.
+    pub fn of(s: &crate::stack::Service) -> Node {
+        Node {
+            needs: s.needs.iter().map(|n| n.name.clone()).collect(),
+            task: matches!(s.kind, crate::stack::Kind::Task(_)),
+            manual: matches!(&s.kind, crate::stack::Kind::Task(t) if t.manual),
+        }
+    }
 }
 
 /// Every task that needs `name`, directly or through other tasks. A task that waits for an app is not followed to what
@@ -221,6 +232,7 @@ mod tests {
             idle_timeout: None,
             extra_env: BTreeMap::new(),
             log_limits: doze_logstore::Options::default(),
+            nodes: BTreeMap::new(),
             services: vec![
                 proc("app")
                     .watch("src", &["*.rs"])
