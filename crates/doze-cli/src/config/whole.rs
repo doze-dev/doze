@@ -12,7 +12,7 @@
 use super::Loader;
 use super::documented::Documented;
 use crate::ctx::Ctx;
-use crate::diag::{Diagnostic, ids};
+use crate::diag::Diagnostic;
 use crate::project::Project;
 use doze_config::{Config, Kind};
 use doze_control::UncheckedView;
@@ -58,17 +58,7 @@ pub(crate) fn starts(
 ) -> Result<Whole, Diagnostic> {
     let whole = read(ctx, loader, project)?;
     loader.certificates(&whole.config)?;
-    shared(&whole.config)?;
     Ok(whole)
-}
-
-/// Refuses a stack that would not start for a container projects share. The one place a command asks this. With no daemon to stop, `doze up` asks only this first:
-/// the daemon it starts says the rest, and may fetch what this machine does not hold.
-pub(crate) fn shared(cfg: &Config) -> Result<(), Diagnostic> {
-    match doze_daemon::shares::refused(cfg) {
-        Some(why) => Err(Diagnostic::new(ids::NOT_BUILT, why).fix(doze_daemon::shares::FIX)),
-        None => Ok(()),
-    }
 }
 
 /// The module types doze.hcl declares, each once, sorted (Go `moduleTypes`).

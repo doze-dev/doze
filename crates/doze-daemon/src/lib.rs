@@ -35,6 +35,7 @@ pub mod names;
 pub mod notices;
 mod outbox;
 mod own_url;
+pub mod places;
 pub mod planners;
 mod random;
 mod reread;
@@ -260,6 +261,8 @@ pub(crate) struct Inner {
     pub(crate) busy: Mutex<BTreeMap<String, &'static str>>,
     /// The stack's container blocks, whose sleep and off are checked in the engine afterwards.
     pub(crate) containers: container::Containers,
+    /// The shared containers this stack uses, by block.
+    pub(crate) uses: share::Uses,
     /// What is known of the containers that projects share, in the daemon that runs them (`share`); `None` in any other.
     pub(crate) shares: Option<share::Shares>,
     /// How that daemon adds and changes them.
@@ -307,6 +310,7 @@ impl Daemon {
             live: None,
             busy: Mutex::default(),
             containers: container::Containers::default(),
+            uses: share::Uses::default(),
             shares: None,
             host: None,
             door: door::Door::default(),
@@ -340,6 +344,15 @@ impl Daemon {
         if let Some(inner) = Arc::get_mut(&mut self.inner) {
             inner.door = live.front().door().clone();
             inner.live = Some(live);
+        }
+        self
+    }
+
+    /// The shared containers this stack uses. Before [`Daemon::serve`] and before it is cloned.
+    #[must_use]
+    pub(crate) fn with_uses(mut self, uses: share::Uses) -> Daemon {
+        if let Some(inner) = Arc::get_mut(&mut self.inner) {
+            inner.uses = uses;
         }
         self
     }

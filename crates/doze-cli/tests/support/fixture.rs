@@ -392,6 +392,9 @@ impl Host for FakeHost {
         }
         answer
     }
+    fn ask(&self) -> Option<bool> {
+        self.read_line().map(|said| said == "y")
+    }
     fn read_line(&self) -> Option<String> {
         self.answers.borrow_mut().pop_front()
     }

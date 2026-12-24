@@ -19,6 +19,7 @@
 //! The JSON result is Go's (`config`, `declared` by kind, `disabled`, `unchecked`, `why`, `warnings`).
 
 use crate::cli::setup::Lint;
+use crate::cmd::shares;
 use crate::config::{self, whole};
 use crate::ctx::Ctx;
 use crate::diag::{Diagnostic, ids};
@@ -58,7 +59,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Lint) -> Outcome {
     let checked = if a.modules && !types.is_empty() {
         with_modules(ctx, mode, &loaded, types)?
     } else {
-        offline(ctx, mode, &loaded.project, a.to_start)?
+        offline(ctx, mode, &loaded.project, a)?
     };
     let cfg = checked.config;
     // As typed, relative to here (`-c .` is `.`, as Go prints it).
@@ -98,17 +99,21 @@ struct Checked {
     what: &'static str,
 }
 
-/// The pass that needs only the files and what this machine holds; `to_start` refuses besides what the daemon refuses
+/// The pass that needs only the files and what this machine holds; `--to-start` refuses besides what the daemon refuses
 /// of a file that loads.
 fn offline(
     ctx: &Ctx<'_>,
     mode: &Mode,
     project: &crate::project::Project,
-    to_start: bool,
+    a: &Lint,
 ) -> Result<Checked, Diagnostic> {
     let loader = config::Loader::new(ctx, mode);
-    let read = if to_start {
-        whole::starts(ctx, &loader, project)?
+    let read = if a.to_start {
+        let whole = whole::starts(ctx, &loader, project)?;
+        let stack = crate::stack::Stack::find(ctx, mode)?;
+        crate::cmd::moving::refuse(&stack, &whole.config)?;
+        shares::judge(ctx, &whole.config, a.change_shared, shares::UNTOUCHED)?;
+        whole
     } else {
         whole::read(ctx, &loader, project)?
     };

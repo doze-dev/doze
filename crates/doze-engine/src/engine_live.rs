@@ -18,9 +18,12 @@ impl Engine {
                 .unwrap_or_else(PoisonError::into_inner);
             let mut next = Stack::clone(&slot);
             let (name, task) = (svc.name.clone(), matches!(svc.kind, Kind::Task(_)));
+            let ours = svc.as_outside().is_none();
             next.services.push(svc);
             crate::graph::check(&next)?;
-            core.m.declare(&name, task);
+            if ours {
+                core.m.declare(&name, task);
+            }
             *slot = Arc::new(next);
             Ok(())
         })
@@ -44,6 +47,9 @@ impl Engine {
                 quoted(&needed),
                 if needed.len() == 1 { "it" } else { "them" }
             )));
+        }
+        if self.outside(name).is_some() {
+            return self.forget(name);
         }
         let was_off = self.get(name).is_some_and(|i| i.off);
         self.set_off(name, true).await?;
@@ -76,7 +82,9 @@ impl Engine {
                     s.name
                 )));
             }
-            core.m.forget(name)?;
+            if slot.run_here().any(|s| s.name == name) {
+                core.m.forget(name)?;
+            }
             core.live.remove(name);
             let mut next = Stack::clone(&slot);
             next.services.retain(|s| s.name != name);

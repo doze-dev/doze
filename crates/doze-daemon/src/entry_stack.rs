@@ -10,11 +10,12 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 /// The engine's stack, each module instance planned through the catalog (which asks its module: a blocking thread's)
-/// with what the zone granted it.
+/// with what the zone granted it, and each shared container asked for through `joins`.
 pub(super) fn stack(
     cfg: &doze_config::Config,
     catalog: &Arc<Catalog>,
     grants: &BTreeMap<String, Grant>,
+    joins: &crate::share::Joins,
 ) -> (
     doze_engine::stack::Stack,
     Modules,
@@ -42,6 +43,7 @@ pub(super) fn stack(
     };
     let wiring = doze_config::stack::Wiring {
         planner: &planner,
+        outside: &|i| joins.share(i),
         extra_env: extra_env(cfg),
         fetch: catalog.service_downloads(),
     };

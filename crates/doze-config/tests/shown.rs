@@ -117,6 +117,7 @@ fn the_engine_shows_what_it_says_of_a_service_the_same_way() {
     cfg.instances.retain(|i| i.name != "cache");
     let w = Wiring {
         planner: &planner,
+        outside: &|_| None,
         extra_env: BTreeMap::new(),
         fetch: None,
     };

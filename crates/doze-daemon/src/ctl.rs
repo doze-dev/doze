@@ -191,6 +191,34 @@ pub fn start_relaying(
     s: &Start<'_>,
     say: &mut dyn FnMut(&str),
 ) -> Result<u32, String> {
+    spawn(run, s, say, |_| {})
+}
+
+/// [`start_relaying`] for a daemon that outlives the stack whose daemon this process is, and has nothing to do with it:
+/// it gets none of that stack's `--var`s and is not in its folder. `home` is the doze home it is of.
+pub(crate) fn start_apart(
+    run: &RunDir,
+    s: &Start<'_>,
+    home: &Path,
+    say: &mut dyn FnMut(&str),
+) -> Result<u32, String> {
+    spawn(run, s, say, |cmd| {
+        for (name, _) in std::env::vars_os() {
+            if name.to_string_lossy().starts_with("DOZE_VAR_") {
+                cmd.env_remove(name);
+            }
+        }
+        cmd.env(doze_os::home::HOME_ENV, home);
+        cmd.current_dir(run.path());
+    })
+}
+
+fn spawn(
+    run: &RunDir,
+    s: &Start<'_>,
+    say: &mut dyn FnMut(&str),
+    apart: impl FnOnce(&mut std::process::Command),
+) -> Result<u32, String> {
     doze_os::fs::private_dir(run.path())
         .map_err(|e| format!("creating {}: {e}", run.path().display()))?;
     let log = std::fs::OpenOptions::new()
@@ -208,6 +236,7 @@ pub fn start_relaying(
         .stdin(std::process::Stdio::null())
         .stdout(log)
         .stderr(err);
+    apart(&mut cmd);
     for (k, v) in s.vars {
         cmd.env(format!("DOZE_VAR_{k}"), v);
     }

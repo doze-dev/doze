@@ -174,9 +174,6 @@ in it is yours. **Projects are not kept apart in it**: two that use one database
 Valkey for all of them. A project makes its own database with a task. One that wants to be apart leaves `shared` out, or
 gives the container another name.
 
-**Not started yet.** `doze lint` and `doze status` read the block; `doze up` refuses a stack with one, before it stops
-or starts anything: a running stack that gains one goes on as it was. `doze up --dry-run` and `doze sync` say so too.
-
 - **The name says which container it is**, and nothing else does. It is `shared_name`, or is made from the image: the last
   part of its name, and its tag (`valkey/valkey:9` is `valkey-9`, `postgres` is `postgres`). A name is a–z, 0–9 and `-`,
   at most 63, not starting or ending with `-`. An image that makes none, such as a digest alone, asks for one.
@@ -186,6 +183,10 @@ or starts anything: a running stack that gains one goes on as it was. `doze up -
   `sleep`, volumes and so on, with what the stack's `defaults` add to a container. Every project that uses the name must have
   the same ones. One that does not is refused, and told which projects use it and which settings differ, by name:
   "POSTGRES_PASSWORD differs". No value is said. Two blocks of one file with one name must agree as well.
+- **To change a setting that others have too**, answer yes to `doze up`'s question, or give it `--change-shared` from a
+  script: the container is made again with this project's settings, for all of them, and each of the others is to write
+  them too. `-y` does not say it. Nothing is stopped, started or changed before. `doze lint --to-start` refuses in the same
+  words, and with `--change-shared` judges the file as if it was said. `--json` has who and what in `error.differs`.
 - **`url` is no setting**: it is how this project's clients reach the container, and in which database, so each project
   writes its own. The variables of an `env_file` are settings and where the file is, is not. Two spellings of one image
   (`docker.io/library/postgres:18`) are one, and the order of volumes says nothing.
@@ -203,6 +204,12 @@ or starts anything: a running stack that gains one goes on as it was. `doze up -
 In the code: `doze-config/src/shared.rs` reads the block, `shared_settings.rs` has the name, the settings and the one
 comparison of two (`SharedSettings::differs`), which the daemon, the CLI and the app use. Who runs the shared containers,
 and their record: `shared.md`.
+
+What a project's daemon does with one, and what is lost when things break: `shared.md`, "The project's side".
+
+- **Where a block's data is** is written down (`run/places.json`): its own container, or the shared one of a name. When
+  doze.hcl says another place, `doze up` says what is kept and asks, before it stops anything; without a terminal it
+  wants `-y` (exit 9). Every other start of the daemon refuses. Nothing is deleted.
 
 ## 2. How it maps to the engine
 

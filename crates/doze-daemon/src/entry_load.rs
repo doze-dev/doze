@@ -5,20 +5,32 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-/// The stack at `path`, as the CLI loads it: this process's environment (`DOZE_VAR_*` included), doze-names' checks.
+/// The stack at `path`, as the CLI loads it: this process's environment (`DOZE_VAR_*` included), doze-names' checks. `joins`
+/// says where its shared containers are.
 pub(crate) fn load(
     path: &str,
     version: &str,
     modules: &dyn doze_config::modules::Modules,
     env: BTreeMap<String, String>,
+    joins: &dyn doze_config::Shares,
 ) -> Result<doze_config::Config, String> {
-    with_shares(version, modules, &NotYet, env, |opts| {
-        read(path, opts, false)
-    })
+    with_shares(version, modules, joins, env, |opts| read(path, opts, false))
 }
 
-/// What the daemon of the shared containers starts with. They are not in it: its record has them.
-const HOST: &str = "stack = \"shared\"\n";
+/// What the daemon of the shared containers starts with. They are not in it: its record has them. Names are on: a project
+/// with names off is told the address on 127.0.0.1 all the same (`ShareAsk::no_names`).
+const HOST: &str = "stack = \"shared\"\n\ndefaults {\n  names = true\n}\n";
+
+/// Whether the daemon of the shared containers of `home` has names on, as it would start here.
+pub(crate) fn host_has_names(home: &Path) -> Result<bool, String> {
+    let env = BTreeMap::from([("DOZE_HOME".to_owned(), home.to_string_lossy().into_owned())]);
+    let path = doze_projects::shared::config(home);
+    let none = doze_config::modules::NoModules;
+    let cfg = with_options("", &none, env, |opts| {
+        read(&path.to_string_lossy(), opts, true)
+    })?;
+    Ok(cfg.defaults.names)
+}
 
 /// The config at `path`: the file, or what stands for one at the path that is doze's own daemon's. A file there is not
 /// read.
@@ -42,21 +54,6 @@ pub(super) fn read(
         ));
     }
     Ok(cfg)
-}
-
-/// Refuses each shared container: this doze runs none yet, and a stack started with stand-ins for their addresses would
-/// send its apps nowhere.
-struct NotYet;
-
-impl doze_config::Shares for NotYet {
-    fn join(
-        &self,
-        _who: doze_config::Who<'_>,
-        _shared: &doze_config::SharedContainer,
-    ) -> doze_config::Answer {
-        use crate::shares::{FIX, NOT_YET};
-        doze_config::Answer::NotAvailable(format!("{NOT_YET}: {FIX}"))
-    }
 }
 
 /// Why a block of this kind is not added to a running stack, for the kinds that are not. A container's engine work (a
@@ -236,9 +233,28 @@ mod tests {
         assert!(super::parse_block(off, &path, "0.0.0", &doze_config::NoModules, env).is_ok());
     }
 
-    /// A stack with a shared container checks, and does not start: at the block, in a sentence that says what to do.
+    /// `postgres-18.shared.doze` is told unless this machine has names off.
     #[test]
-    fn a_shared_container_is_refused_by_the_daemon_alone() {
+    fn the_daemon_of_the_shared_containers_has_names_on() {
+        let home = std::env::temp_dir().join(format!("doze-daemon-host-{}", std::process::id()));
+        let path = doze_projects::shared::config(&home);
+        for (zone, on) in [("on", true), ("off", false)] {
+            let env = [
+                ("DOZE_HOME", home.to_string_lossy().into_owned()),
+                ("DOZE_ZONE", zone.to_owned()),
+            ];
+            let env = env.map(|(k, v)| (k.to_owned(), v)).into();
+            let cfg = super::with_options("0.0.0", &doze_config::NoModules, env, |o| {
+                super::read(&path.to_string_lossy(), o, false)
+            });
+            assert_eq!(cfg.unwrap().defaults.names, on, "{zone}");
+        }
+        assert!(!home.exists());
+    }
+
+    /// A stack with a shared container is read without asking anybody, and one is not added to a running stack.
+    #[test]
+    fn a_shared_container_is_not_added_to_a_running_stack() {
         let dir = std::env::temp_dir().join(format!("doze-daemon-shared-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("doze.hcl").to_string_lossy().into_owned();
@@ -249,14 +265,6 @@ mod tests {
             dir.join("home").to_string_lossy().into_owned(),
         )]);
         let none = &doze_config::NoModules;
-        let e = super::load(&path, "0.0.0", none, env.clone()).unwrap_err();
-        assert!(
-            e.contains("doze.hcl line 1:")
-                && e.contains(
-                    "container \"db\": this doze cannot run one container for several projects yet: take shared = true out"
-                ),
-            "{e}"
-        );
         super::with_options("0.0.0", none, env.clone(), |o| doze_config::load(&path, o)).unwrap();
         let e = super::parse_block(block, &path, "0.0.0", none, env).unwrap_err();
         assert!(

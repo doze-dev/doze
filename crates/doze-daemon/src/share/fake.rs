@@ -182,6 +182,7 @@ pub(super) async fn daemon_with(dir: &Path, addressing: Addressing) -> Shared {
         answer: Duration::from_secs(30),
         start: Duration::ZERO,
         again: Duration::from_millis(20),
+        ..Limits::default()
     };
     daemon_of(dir, addressing, limits, Arc::default()).await
 }
