@@ -211,7 +211,7 @@ async fn down(d: &Daemon, name: &str) -> Result<(), Error> {
 /// A container block's sleep or off, checked in the engine: the verb is done when the engine says so, not when the
 /// stack's own picture does (`crate::container::truth`).
 async fn checked(d: &Daemon, name: &str, asked: Asked) -> Result<(), Error> {
-    crate::container::after_verb(&d.inner.containers, name, asked)
+    crate::container::after_verb(d.engine(), &d.inner.containers, name, asked)
         .await
         .map_err(Error::Failed)
 }

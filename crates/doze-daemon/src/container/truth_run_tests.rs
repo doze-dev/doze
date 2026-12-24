@@ -192,7 +192,7 @@ fn check((case, asked, before, after, want, ops): Row) {
     }
     let fake = engine(&s, &lines);
     let p = planner(&s.0, fake.socket());
-    let got = block_on(after_look(&p, asked));
+    let got = block_on(after_look(&p, asked, &|| false));
     assert_eq!(
         got.as_ref().map_err(String::as_str),
         want.as_ref().map_err(|e| *e),
@@ -206,6 +206,16 @@ fn check((case, asked, before, after, want, ops): Row) {
 
 fn phase(word: &str) -> doze_containers_proto::control::ContainerPhase {
     serde_json::from_value(json!(word)).unwrap()
+}
+
+/// A connection woke it, through the stack, between its sleep and the look at it: it is left to whoever waits for it.
+#[test]
+fn a_sleep_does_not_undo_a_wake_that_came_after_it() {
+    let s = Scratch::new("woken");
+    let fake = engine(&s, &[answer("container.inspect", &view("running"))]);
+    let p = planner(&s.0, fake.socket());
+    block_on(after_look(&p, Asked::Sleep, &|| true)).unwrap();
+    assert_eq!(fake.ops(), ["container.inspect"], "not put to sleep again");
 }
 
 /// With nothing following them, containers are asleep while the engine's daemon does not run (nothing of it runs) and
@@ -238,7 +248,7 @@ fn a_refused_sleep_is_said() {
         ],
     );
     let p = planner(&s.0, fake.socket());
-    let e = block_on(after_look(&p, Asked::Sleep)).unwrap_err();
+    let e = block_on(after_look(&p, Asked::Sleep, &|| false)).unwrap_err();
     assert_eq!(
         e,
         "post-mail is still awake in the containers engine: putting post-mail to sleep: the agent did not answer"
@@ -480,6 +490,41 @@ fn a_slow_adoption_holds_up_no_other_container() {
     });
 }
 
+/// A phase takes a moment to be heard: a container heard asleep has woken since. Its instance is stopped only when a
+/// look now says the same of the run there is. The second connection of a pool did that to the first one's wake.
+#[test]
+fn a_phase_heard_late_stops_no_run() {
+    use super::truth::Seen;
+    let s = Scratch::new("stale");
+    let (fake, all) = two(&s);
+    let up = named("post-push", "running", "ready");
+    for op in ["container.inspect", "container.ready"] {
+        fake.answer(&always(op, "post-push", std::slice::from_ref(&up)))
+            .unwrap();
+    }
+    runtime().block_on(async {
+        let e = stack(&s, &all);
+        e.wake("push", doze_engine::Cause::Connection)
+            .await
+            .unwrap();
+        let run = e.run_of("push");
+        assert!(run.is_some());
+        all[1].heard(Seen::Asleep);
+        super::align(&e, &all, "push", false).await;
+        assert_eq!(e.run_of("push"), run, "it runs on");
+        assert_eq!(all[1].seen(), Seen::Awake, "and is heard as it is");
+        // Asleep now too: its instance goes.
+        let slept = named("post-push", "asleep", "ready");
+        fake.answer(&always("container.inspect", "post-push", &[slept]))
+            .unwrap();
+        all[1].heard(Seen::Asleep);
+        super::align(&e, &all, "push", false).await;
+        assert_eq!(e.run_of("push"), None);
+        e.shutdown().await;
+        drop(fake);
+    });
+}
+
 /// The check after a verb asks the engine only while its daemon runs (it holds `daemon.lock` beside its socket, as
 /// the scripted one does): a dial would start one launchd holds the socket of, and with none running no container of
 /// the stack is up.
@@ -491,7 +536,11 @@ fn the_check_asks_only_an_engine_that_runs() {
         &s.0,
         &s.0.join("idle").join("engine.sock"),
     ))];
-    block_on(after_verb(&none, "mail", Asked::Sleep)).unwrap();
+    let e = {
+        let _here = runtime().enter();
+        stack(&s, &none)
+    };
+    block_on(after_verb(&e, &none, "mail", Asked::Sleep)).unwrap();
     let fake = engine(
         &s,
         &[
@@ -501,9 +550,9 @@ fn the_check_asks_only_an_engine_that_runs() {
         ],
     );
     let all = [Arc::new(planner(&s.0, fake.socket()))];
-    block_on(after_verb(&all, "push", Asked::Sleep)).unwrap();
+    block_on(after_verb(&e, &all, "push", Asked::Sleep)).unwrap();
     assert!(fake.ops().is_empty(), "not a container of the stack");
-    block_on(after_verb(&all, "mail", Asked::Sleep)).unwrap();
+    block_on(after_verb(&e, &all, "mail", Asked::Sleep)).unwrap();
     assert_eq!(
         fake.ops(),
         ["container.inspect", "container.sleep", "container.inspect"]

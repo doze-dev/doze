@@ -73,6 +73,7 @@ pub async fn align(
 /// Where the containers engine's client does not build: no container runs, so a verb leaves none awake.
 #[cfg(not(unix))]
 pub async fn after_verb(
+    _engine: &doze_engine::Engine,
     _all: &[Arc<ContainerPlanner>],
     _block: &str,
     _asked: Asked,

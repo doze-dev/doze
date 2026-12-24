@@ -6,6 +6,7 @@ use crate::error::Error;
 use crate::events::{Cause, Event, Kind};
 use crate::lifecycle::{AfterExit, Exit, Now};
 use crate::state::Holder;
+use std::collections::BTreeSet;
 
 impl Machine {
     /// Unit `generation` of `name` exited by itself. Acts only if it is the current unit.
@@ -107,6 +108,26 @@ impl Machine {
         Ok(fx)
     }
 
+    /// The unit of `name` that runs; `None` when none does, or its stop has begun.
+    pub fn unit(&self, name: &str) -> Option<u64> {
+        self.ctl.get(name)?.unit.as_ref().map(|u| u.0)
+    }
+
+    /// [`Machine::stop`] of unit `generation` alone. Nothing when it is not the one that runs: a start that came after it
+    /// is somebody's, and is not cancelled for what was seen of the unit before it.
+    pub fn stop_unit(
+        &mut self,
+        name: &str,
+        generation: u64,
+        cause: Cause,
+    ) -> Result<Vec<Effect>, Error> {
+        if self.unit(name) == Some(generation) {
+            self.stop(name, cause)
+        } else {
+            Ok(Vec::new())
+        }
+    }
+
     /// Unit `generation` of `name` is gone after a stop: its needs are released, its pids forgotten, it is reaped (unless
     /// a new start or unit has taken its place).
     pub fn unit_gone(&mut self, name: &str, generation: u64, now: Now) -> Vec<Effect> {
@@ -188,11 +209,23 @@ impl Machine {
     /// on SIGTERM must find the broker still there: stopped together, the 2026-11-28 market `down` left one waiting out
     /// its whole grace, then killed. Needs that form a cycle (nothing free, nothing on its way out) are all stopped.
     pub fn stop_all(&mut self, cause: Cause) -> Vec<Effect> {
+        self.stop_begun_by(u64::MAX, cause)
+    }
+
+    /// The moment now, for [`Machine::stop_begun_by`]: every start from here on is later.
+    pub fn mark(&self) -> u64 {
+        self.next
+    }
+
+    /// [`Machine::stop_all`] of what had begun by `mark`, and of any restart that waits. A start since is somebody's (a
+    /// connection that came while its instance was on its way out, and waited for that): it and what it needs are left.
+    pub fn stop_begun_by(&mut self, mark: u64, cause: Cause) -> Vec<Effect> {
+        let kept = self.kept_since(mark);
         // A start already being cancelled is on its way out: asking again would only cancel it twice.
         let active: Vec<String> = self
             .ctl
             .iter()
-            .filter(|(_, c)| active(c) && !cancelling(c))
+            .filter(|(n, c)| active(c) && !cancelling(c) && !kept.contains(n.as_str()))
             .map(|(n, _)| n.clone())
             .collect();
         // Only a running unit waits for its dependants: a pending restart or a start in flight serves no one yet, and is
@@ -218,6 +251,33 @@ impl Machine {
             fx.extend(self.stop(&n, cause.clone()).unwrap_or_default());
         }
         fx
+    }
+
+    /// Whether nothing that had begun by `mark` runs, starts, is being stopped or waits to restart, but for what a later
+    /// start needs.
+    pub fn quiet_since(&self, mark: u64) -> bool {
+        let kept = self.kept_since(mark);
+        self.ctl
+            .iter()
+            .all(|(n, c)| c.stopping.is_empty() && (!active(c) || kept.contains(n.as_str())))
+    }
+
+    /// The instances started after `mark`, and all that those hold.
+    fn kept_since(&self, mark: u64) -> BTreeSet<&str> {
+        let later = |c: &Ctl| {
+            let unit = c.unit.as_ref().map(|u| u.0);
+            !c.cancel_boot && c.boot.into_iter().chain(unit).any(|id| id > mark)
+        };
+        let mut kept = BTreeSet::new();
+        let started = self.ctl.iter().filter(|(_, c)| later(c));
+        let mut next: Vec<&str> = started.map(|(n, _)| n.as_str()).collect();
+        while let Some(n) = next.pop() {
+            if kept.insert(n) {
+                let held = self.ctl.get(n).map(|c| c.held.as_slice());
+                next.extend(held.unwrap_or_default().iter().map(String::as_str));
+            }
+        }
+        kept
     }
 
     /// The shutdown in a hurry: what still runs is stopped now, needed or not (and stops made from here on use a short
