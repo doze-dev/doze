@@ -207,9 +207,7 @@ fn names_complete_from_the_shared_stack() {
 
 /// The doze program that starts a daemon whose machine has the sandbox's doze home, whatever this process's environment
 /// says (never ~/.doze): the shared stack is that home's.
-#[cfg(unix)]
 fn daemon_exe(sb: &Sandbox) -> Option<PathBuf> {
-    use std::os::unix::fs::PermissionsExt;
     let path = sb.root.join("doze-daemon.sh");
     let script = format!(
         "#!/bin/sh\nDOZE_HOME='{}' exec '{}' \"$@\"\n",
@@ -217,15 +215,17 @@ fn daemon_exe(sb: &Sandbox) -> Option<PathBuf> {
         env!("CARGO_BIN_EXE_doze")
     );
     std::fs::write(&path, script).unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
     Some(path)
 }
 
 /// Stops the stack's daemon when a test ends early.
-#[cfg(unix)]
 struct Reap(Option<u32>);
 
-#[cfg(unix)]
 impl Drop for Reap {
     fn drop(&mut self) {
         if let Some(pid) = self.0.filter(|p| doze_os::process::alive(*p)) {
@@ -235,11 +235,10 @@ impl Drop for Reap {
 }
 
 /// From a project's folder, `up --shared` starts the shared stack's own daemon and `down --shared` stops it.
-#[cfg(unix)] // the app's run line goes through `sh -c`
 #[test]
 fn up_and_down_reach_the_shared_stacks_daemon() {
-    if !setup::sockets() {
-        return;
+    if !std::path::Path::new("/bin/sh").exists() || !setup::sockets() {
+        return; // the app's run line goes through `sh -c`
     }
     let (sb, mut host) = world(None);
     host.daemon_exe = daemon_exe(&sb);
@@ -267,11 +266,10 @@ fn up_and_down_reach_the_shared_stacks_daemon() {
 }
 
 /// What the person sees of the daemon's refusal: its words, and no stack left running.
-#[cfg(unix)]
 #[test]
 fn up_of_another_stack_called_shared_says_why_not() {
-    if !setup::sockets() {
-        return;
+    if !std::path::Path::new("/bin/sh").exists() || !setup::sockets() {
+        return; // the app's run line goes through `sh -c`
     }
     let (sb, mut host) = world(None);
     host.daemon_exe = daemon_exe(&sb);
