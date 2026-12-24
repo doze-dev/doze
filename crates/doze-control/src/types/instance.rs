@@ -170,6 +170,11 @@ pub struct InstanceView {
     /// number: those are told to the stack itself (`Response::share`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub used_by: Vec<super::share::UsedBy>,
+    /// Rust daemon, additive: for a container a block shares with other stacks (`shared = true`), its image: which
+    /// shared container it is. Its state is that container's, which this daemon does not know and does not say: `state`
+    /// is the word `shared` until [`crate::shared::said`] folds the owner's view in.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub shared: String,
     /// Rust daemon, additive: who holds the port its last start could not listen on, as the daemon that saw the
     /// failure found it (`held.rs`). The failure's first line says the same in words ("127.0.0.1:8025 is held by
     /// post's mail"); this is for a page to act on, so nothing reads those words back. `None` once another failure,
