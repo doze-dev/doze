@@ -156,10 +156,31 @@ pub(crate) fn switch(
     disabled: bool,
 ) -> impl IntoElement {
     if big {
-        switch_drawn(t, id, (on, disabled), (44., 24., 18., 23.), 2.5)
+        switch_drawn(t, id, (on, disabled, false), (44., 24., 18., 23.), 2.5)
     } else {
-        switch_drawn(t, id, (on, disabled), (34., 18., 12., 18.), 2.)
+        switch_drawn(t, id, (on, disabled, false), (34., 18., 12., 18.), 2.)
     }
+}
+
+/// A service's switch on a stack's page (a tile, a List row, a Grid cell): the small switch, and when it is off
+/// because the service is `asleep`, the track, its border and the knob take the cool colour and a small moon stands
+/// in the track's empty end. Off then reads "asleep, wakes on use", not "stopped": a stopped or turned-off service
+/// keeps the grey off switch, and on is the plain switch. The stack's own Up switch and the switches in Settings are
+/// [`switch`], which never draws the moon.
+pub(crate) fn sleep_switch(
+    t: &Tokens,
+    id: &str,
+    on: bool,
+    asleep: bool,
+    disabled: bool,
+) -> impl IntoElement {
+    switch_drawn(
+        t,
+        id,
+        (on, disabled, asleep && !on),
+        (34., 18., 12., 18.),
+        2.,
+    )
 }
 
 /// The same switch, the small one at `scale`: on a Map card, where the card's state dot was, at the card's zoom.
@@ -176,24 +197,43 @@ pub(crate) fn switch_at(
     switch_drawn(
         t,
         id,
-        (on, disabled),
+        (on, disabled, false),
         (34. * k, 18. * k, 12. * k, 19. * k - 1.),
         inset,
     )
 }
 
+/// How far the cool colour goes into the track of a switch that is off because its service is asleep.
+const ASLEEP_TRACK: f32 = 24.;
+
+/// The switch itself. `asleep` (only ever with `on` false) is the off of a sleeping service: cool, with a moon.
 fn switch_drawn(
     t: &Tokens,
     id: &str,
-    (on, disabled): (bool, bool),
+    (on, disabled, asleep): (bool, bool, bool),
     (width, height, knob, travel): (f32, f32, f32, f32),
     top: f32,
 ) -> gpui::Div {
     let (bg, border, knob_bg) = if on {
         (t.on, t.on, t.on_knob)
+    } else if asleep {
+        (
+            crate::theme::mix(t.cool, t.track, ASLEEP_TRACK),
+            t.cool,
+            t.cool,
+        )
     } else {
         (t.track, t.dim, t.dim)
     };
+    // The moon, the knob's size less a little, in the end of the track the knob is not in, centred in its height.
+    let moon = (asleep && !on).then(|| {
+        let size = knob - 1.;
+        div()
+            .absolute()
+            .top(px((height - 2. - size) / 2.))
+            .right(px(top.min(2.) + 1.))
+            .child(icon("icons/moon.svg", size, t.cool))
+    });
     let (left, moving) = crate::motion::slide(id, if on { travel } else { top.min(2.) });
     let sw = div()
         .relative()
@@ -213,6 +253,7 @@ fn switch_drawn(
                 .rounded_full()
                 .bg(knob_bg),
         )
+        .children(moon)
         .child(crate::motion::tick(moving));
     if disabled { sw.opacity(0.4) } else { sw }
 }

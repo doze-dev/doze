@@ -27,6 +27,8 @@ const PIN: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"
 const CHECK: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="white" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5 6.5 11.5 12.5 4.5"/></svg>"#;
 /// A crescent moon: Sleep everything.
 const MOON: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="white" stroke-width="1.5" stroke-linejoin="round"><path d="M13.2 9.6A5.6 5.6 0 0 1 6.4 2.8a5.6 5.6 0 1 0 6.8 6.8z"/></svg>"#;
+/// A sun: Wake all, the way back from Sleep everything.
+const SUN: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="white" stroke-width="1.5" stroke-linecap="round"><circle cx="8" cy="8" r="2.9"/><path d="M8 1.4v1.5M8 13.1v1.5M1.4 8h1.5M13.1 8h1.5M3.3 3.3l1.1 1.1M11.6 11.6l1.1 1.1M3.3 12.7l1.1-1.1M11.6 4.4l1.1-1.1"/></svg>"#;
 /// A quarter of a ring, turned by `widgets::spinner`: an action under way.
 const SPIN: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="white" stroke-width="2" stroke-linecap="round"><circle cx="8" cy="8" r="6" stroke-opacity="0.25"/><path d="M8 2a6 6 0 0 1 6 6"/></svg>"#;
 /// A folder (the Files tab's rows).
@@ -82,6 +84,7 @@ impl AssetSource for Assets {
             "icons/pin.svg" => PIN.into(),
             "icons/check.svg" => CHECK.into(),
             "icons/moon.svg" => MOON.into(),
+            "icons/sun.svg" => SUN.into(),
             "icons/spin.svg" => SPIN.into(),
             "icons/folder.svg" => FOLDER.into(),
             "icons/file.svg" => FILE.into(),
