@@ -796,7 +796,7 @@ fn the_plan_made_with_doze_stopped_says_the_same() {
     let home = s.0.join("home");
     let env = BTreeMap::from([("DOZE_HOME".to_owned(), home.to_string_lossy().into_owned())]);
     let src = format!(
-        "{DB}\ntask \"migrate\" {{\n  run   = \"true\"\n  after = [container.db]\n}}\ntask \"lint\" {{\n  run = \"true\"\n}}\n"
+        "{DB}\ntask \"migrate\" {{\n  run   = \"true\"\n  after = [container.db]\n}}\ntask \"lint\" {{\n  run = \"true\"\n}}\ntask \"seed\" {{\n  run     = \"true\"\n  enabled = false\n  after   = [task.migrate]\n}}\n"
     );
     let path = s.0.join("doze.hcl").to_string_lossy().into_owned();
     let cfg = crate::entry::with_options("0.0.0", &doze_config::NoModules, env, |o| {
@@ -804,7 +804,7 @@ fn the_plan_made_with_doze_stopped_says_the_same() {
     })
     .unwrap();
     let mut a = doze_engine::applied::Applied::default();
-    for t in ["migrate", "lint"] {
+    for t in ["migrate", "lint", "seed"] {
         a.tasks.insert(t.into(), TaskRecord::default());
     }
     a.save(Path::new(&cfg.state_file())).unwrap();
@@ -825,5 +825,6 @@ fn the_plan_made_with_doze_stopped_says_the_same() {
         v.words().deletes_said(None),
         "container shop-db, volume shop-db-data"
     );
-    assert_eq!(v.again, ["migrate"]);
+    // A task turned off is one that ran against the data all the same, as the daemon has it.
+    assert_eq!(v.again, ["migrate", "seed"]);
 }

@@ -103,18 +103,46 @@ pub fn watch_sets(
     sets
 }
 
-/// Every name that needs `name`, directly or through what it needs; `needs` is each instance with what it needs.
-pub fn needing(needs: &BTreeMap<String, Vec<String>>, name: &str) -> BTreeSet<String> {
+/// An instance, for the question which tasks ran against the data of another ([`needing`], [`ran_against`]). Asked of
+/// the engine's stack while a daemon runs, and of doze.hcl while none does; one that is turned off is there too, for it
+/// ran against the data all the same.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Node {
+    /// What it needs, by name.
+    pub needs: Vec<String>,
+    /// It is a task.
+    pub task: bool,
+    /// A task that runs only when asked for.
+    pub manual: bool,
+}
+
+/// Every task that needs `name`, directly or through other tasks. A task that waits for an app is not followed to what
+/// the app needs: it ran against the app.
+pub fn needing(all: &BTreeMap<String, Node>, name: &str) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
     let mut todo = vec![name];
     while let Some(on) = todo.pop() {
-        for (who, its) in needs {
-            if its.iter().any(|n| n == on) && out.insert(who.clone()) {
+        for (who, its) in all.iter().filter(|(_, its)| its.task) {
+            if its.needs.iter().any(|n| n == on) && out.insert(who.clone()) {
                 todo.push(who);
             }
         }
     }
     out
+}
+
+/// Those of [`needing`] that ran against the data of `name`, or are at work on it, and that something's start runs (a
+/// `manual` one runs only when asked for): the tasks that run again when that data is new.
+pub fn ran_against(
+    all: &BTreeMap<String, Node>,
+    name: &str,
+    records: &BTreeMap<String, TaskRecord>,
+    at_work: impl Fn(&str) -> bool,
+) -> Vec<String> {
+    let ran = |t: &String| {
+        !all.get(t).is_some_and(|n| n.manual) && (at_work(t) || records.contains_key(t))
+    };
+    needing(all, name).into_iter().filter(ran).collect()
 }
 
 /// Why a task is asked to run.

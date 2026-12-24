@@ -110,43 +110,40 @@ impl Engine {
         )))
     }
 
-    /// The tasks that need `name`, directly or through what they need: what they did may be in its data.
+    /// The tasks that need `name`, directly or through other tasks: what they did may be in its data.
     pub fn tasks_needing(&self, name: &str) -> Vec<String> {
+        super::needing(&self.nodes(), name).into_iter().collect()
+    }
+
+    fn nodes(&self) -> std::collections::BTreeMap<String, super::Node> {
+        let node = |s: &crate::stack::Service| super::Node {
+            needs: s.needs.iter().map(|n| n.name.clone()).collect(),
+            task: matches!(s.kind, Kind::Task(_)),
+            manual: matches!(&s.kind, Kind::Task(t) if t.manual),
+        };
         let stack = self.stack();
-        let needs = stack.services.iter().map(|s| {
-            let its = s.needs.iter().map(|n| n.name.clone()).collect();
-            (s.name.clone(), its)
-        });
-        let mut all = super::needing(&needs.collect(), name);
-        all.retain(|n| self.is_task(n));
-        all.into_iter().collect()
+        let all = stack.services.iter();
+        all.map(|s| (s.name.clone(), node(s))).collect()
     }
 
     /// The data of `name` was deleted: every task that ran against it runs again at its next trigger, whatever its
     /// record says; one at work now too, however it ends. Answers those that do so by themselves (a `manual` one only
     /// when asked for).
     pub fn data_is_new(&self, name: &str) -> std::io::Result<Vec<String>> {
-        let tasks = self.tasks_needing(name);
+        let all = self.nodes();
         let _held = records_lock();
         let path = &self.stack().state_file;
         let mut a = Applied::load(path)?;
-        let (mut again, mut changed) = (Vec::new(), false);
-        for t in tasks {
+        let again = super::ran_against(&all, name, &a.tasks, |t| self.task_at_work(t));
+        let mut changed = false;
+        for t in super::needing(&all, name) {
             let why = format!("{name}'s data is new");
-            let at_work = self.task_at_work(&t);
-            if at_work {
-                self.inner.renewed.all().insert(t.clone(), why.clone());
+            if let Some(rec) = a.tasks.get_mut(&t) {
+                rec.stale.clone_from(&why);
+                changed = true;
             }
-            match a.tasks.get_mut(&t) {
-                Some(rec) => {
-                    rec.stale = why;
-                    changed = true;
-                }
-                None if at_work => {}
-                None => continue,
-            }
-            if self.runs_by_itself(&t) {
-                again.push(t);
+            if self.task_at_work(&t) {
+                self.inner.renewed.all().insert(t, why);
             }
         }
         if changed {
@@ -155,13 +152,14 @@ impl Engine {
         Ok(again)
     }
 
-    /// The tasks `data_is_new` would answer, with nothing written.
-    pub fn tasks_to_run_again(&self, name: &str) -> Vec<String> {
-        let mut all = self.tasks_needing(name);
-        all.retain(|t| {
-            self.runs_by_itself(t) && (self.task_at_work(t) || self.task_record(t).is_some())
-        });
-        all
+    /// The tasks `data_is_new` would answer, with nothing written. It reads the state file.
+    pub fn tasks_to_run_again(&self, name: &str) -> std::io::Result<Vec<String>> {
+        let records = {
+            let _held = records_lock();
+            Applied::load(&self.stack().state_file)?.tasks
+        };
+        let at_work = |t: &str| self.task_at_work(t);
+        Ok(super::ran_against(&self.nodes(), name, &records, at_work))
     }
 
     /// Task `name`'s run is under way: it has no record until it ends.
@@ -176,12 +174,6 @@ impl Engine {
         let _held = records_lock();
         rec.stale = self.inner.renewed.all().remove(name).unwrap_or_default();
         self.keep_record(name, Some(rec));
-    }
-
-    /// `name` is a task something's start runs, not only `doze task`.
-    fn runs_by_itself(&self, name: &str) -> bool {
-        self.service(name)
-            .is_ok_and(|s| matches!(s.kind, Kind::Task(t) if !t.manual))
     }
 
     /// How task `name` last ran.

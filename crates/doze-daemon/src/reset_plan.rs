@@ -7,6 +7,7 @@ use crate::admin::{owed_of, resetting_note};
 use crate::container::ContainerPlanner;
 use crate::container::reset::{Found, Owed};
 use doze_control::{ResetItemView, ResetView, Response, fault};
+use doze_engine::tasks::Node;
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -32,11 +33,17 @@ pub(crate) async fn of(d: &Daemon, name: &str) -> ResetView {
     let Some(block) = d.container(name) else {
         return folder_only(&data);
     };
-    let again = d.engine().tasks_to_run_again(name);
-    // The engine is asked over its socket, and a folder is read: on a blocking thread.
-    d.heavy(move || of_container(&block, &data, again))
-        .await
-        .unwrap_or_else(refused)
+    let (e, its) = (d.engine().clone(), name.to_owned());
+    // The engine is asked over its socket, and files are read: on a blocking thread.
+    d.heavy(move || {
+        of_container(
+            &block,
+            &data,
+            e.tasks_to_run_again(&its).unwrap_or_default(),
+        )
+    })
+    .await
+    .unwrap_or_else(refused)
 }
 
 /// The same of `name` in `cfg`, for a caller with no daemon to ask. `None`: no such instance.
@@ -50,26 +57,20 @@ pub fn declared(cfg: &doze_config::Config, name: &str) -> Option<ResetView> {
     let ran = doze_engine::applied::Applied::load(&cfg.state_file())
         .map(|a| a.tasks)
         .unwrap_or_default();
-    let needs: BTreeMap<String, Vec<String>> = cfg
-        .instances
-        .iter()
-        .map(|i| {
-            let its = i.deps.iter().map(|d| d.name.clone()).collect();
-            (i.name.clone(), its)
-        })
-        .collect();
-    let by_itself = |n: &str| {
-        cfg.instance(n).is_some_and(|i| {
-            i.enabled
-                && i.kind() == doze_config::Kind::Task
-                && !matches!(&i.spec, doze_config::Spec::Command(c) if c.manual)
-        })
-    };
-    let again = doze_engine::tasks::needing(&needs, name)
-        .into_iter()
-        .filter(|n| ran.contains_key(n) && by_itself(n))
-        .collect();
+    // No daemon runs, so no task is at work.
+    let again = doze_engine::tasks::ran_against(&nodes(cfg), name, &ran, |_| false);
     Some(of_container(&block, &data, again))
+}
+
+/// What doze.hcl declares, for the rule of which tasks run again: the same as the engine's stack has.
+fn nodes(cfg: &doze_config::Config) -> BTreeMap<String, Node> {
+    let node = |i: &doze_config::Instance| Node {
+        needs: i.deps.iter().map(|d| d.name.clone()).collect(),
+        task: i.kind() == doze_config::Kind::Task,
+        manual: matches!(&i.spec, doze_config::Spec::Command(c) if c.manual),
+    };
+    let all = cfg.instances.iter();
+    all.map(|i| (i.name.clone(), node(i))).collect()
 }
 
 fn of_container(block: &ContainerPlanner, data: &Path, again: Vec<String>) -> ResetView {
