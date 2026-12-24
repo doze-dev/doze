@@ -249,6 +249,46 @@ pub(crate) async fn add_planned(d: &Daemon, inst: Instance, run_as: RunAs) -> Re
     put(d, live, inst, Some(run_as)).await
 }
 
+/// Runs `inst` in the place of the one of its name, which is stopped; its front stays open, with the port it has. Between
+/// the two `meanwhile` is called.
+///
+/// # Errors
+/// Why it was not: before the old one was stopped, and then nothing changed; or after, and then neither is there.
+pub(crate) async fn replace_planned(
+    d: &Daemon,
+    inst: Instance,
+    run_as: RunAs,
+    meanwhile: impl FnOnce(),
+) -> Result<(), String> {
+    let e = d.engine();
+    let (name, run_dir, off) = (inst.name.clone(), e.stack().run_dir(), run_as.off);
+    let mut declared: Vec<String> = d.labels().into_keys().collect();
+    declared.retain(|n| *n != name);
+    let owned = d.clone();
+    let p = d
+        .heavy(move || {
+            let live = owned.inner.live.as_ref();
+            let live = live.ok_or_else(|| "this daemon cannot add instances".to_owned())?;
+            let mut p = prepare(live, inst, Some(run_as.planner), &declared, &run_dir)?;
+            opened_labels(&mut p.labels, &p.inst, p.grant.as_ref(), live);
+            Ok::<_, String>(p)
+        })
+        .await??;
+    let _held = d.claim(&name, "changed")?;
+    e.remove(&name).await.map_err(|e| e.to_string())?;
+    meanwhile();
+    if let Err(err) = e.add(p.service) {
+        forget(d, &name);
+        return Err(err.to_string());
+    }
+    crate::write(&d.inner.labels).insert(name.clone(), p.labels.clone());
+    if let Err(err) = settle(d, &p.inst, &p.labels, p.supervised, off).await {
+        undo(d, &name).await;
+        return Err(err);
+    }
+    Ok(())
+}
+
 async fn put(d: &Daemon, live: &Live, inst: Instance, run_as: Option<RunAs>) -> Result<(), String> {
     let e = d.engine();
     let stack = e.stack();

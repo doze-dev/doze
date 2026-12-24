@@ -1,39 +1,65 @@
-//! The `share.` ops of the control socket: a project's daemon asks for its part of the container of an image.
+//! The `share.` ops of the control socket: what a project's daemon asks about the containers it shares.
 
-use super::host::{Host, here, joined, unused};
-use super::{Parts, words};
+use super::host::{Host, No, joined, would_join};
+use super::judge::Wanted;
+use super::shares::Connected;
+use super::{Shares, project, words};
 use crate::Daemon;
 use crate::unary::{aligned, code, failed};
-use doze_config::shared_image::SharedImage;
-use doze_control::{Op, Response, ShareAsk, ShareView, fault};
+use doze_config::SharedSettings;
+use doze_config::shared_settings::{NOT_A_NAME, valid_name};
+use doze_control::{Op, Request, Response, ShareAsk, ShareProject, ShareView, fault};
 use doze_engine::{Cause, Error};
+use std::time::Duration;
 
-/// What a request that is refused is told: the sentence, and its kind.
+/// How much longer than the gate may be shut a `share.ready` waits.
+const SLACK: Duration = Duration::from_secs(5);
+
+/// What a request that is refused is told: the sentence, its kind, and what comes with it.
 struct Refused {
     why: String,
     code: &'static str,
+    share: Option<ShareView>,
+}
+
+impl Refused {
+    fn new(why: impl Into<String>, code: &'static str) -> Refused {
+        Refused {
+            why: why.into(),
+            code,
+            share: None,
+        }
+    }
 }
 
 /// With no kind of its own.
 impl From<String> for Refused {
     fn from(why: String) -> Refused {
-        Refused { why, code: "" }
+        Refused::new(why, "")
     }
 }
 
+/// The project whose stream `req` opens, connected until what this answers is dropped.
+pub(crate) fn connected(d: &Daemon, req: &Request) -> Option<Connected> {
+    let shares = d.inner.shares.as_ref()?;
+    let watches = req.topics.iter().any(|t| t == "instances");
+    let project = req.share.as_ref().filter(|_| watches)?;
+    let project = project::who(&project.project).ok()?;
+    Some(shares.connected(&project))
+}
+
 pub(crate) async fn answer(d: &Daemon, op: Op, ask: Option<&ShareAsk>) -> Response {
-    let sharing = d.inner.parts.as_ref().zip(d.inner.host.as_ref());
+    let sharing = d.inner.shares.as_ref().zip(d.inner.host.as_ref());
     let done = match (ask, sharing) {
-        (None, _) => Err(Refused {
-            why: format!("{} needs to be told who asks (share)", op.as_str()),
-            code: fault::USAGE,
-        }),
-        (Some(_), None) => Err(Refused {
-            why: "this daemon shares nothing: only doze's own for the shared containers does"
-                .into(),
-            code: fault::USAGE,
-        }),
-        (Some(ask), Some((parts, host))) => asked(d, host, parts, op, ask).await,
+        (None, _) => Err(Refused::new(
+            format!("{} needs to be told who asks (share)", op.as_str()),
+            fault::USAGE,
+        )),
+        (Some(_), None) => Err(Refused::new(
+            "this daemon shares nothing: only doze's own for the shared containers does",
+            fault::USAGE,
+        )),
+        (Some(ask), Some((shares, host))) => asked(d, host, shares, op, ask).await,
     };
     match done {
         Ok(share) => Response {
@@ -41,109 +67,135 @@ pub(crate) async fn answer(d: &Daemon, op: Op, ask: Option<&ShareAsk>) -> Respon
             share: Some(share),
             ..Response::default()
         },
-        Err(r) => failed(&r.why, r.code),
+        Err(r) => Response {
+            share: r.share,
+            ..failed(&r.why, r.code)
+        },
     }
 }
 
 async fn asked(
     d: &Daemon,
     host: &Host,
-    parts: &Parts,
+    shares: &Shares,
     op: Op,
     ask: &ShareAsk,
 ) -> Result<ShareView, Refused> {
-    let image = SharedImage::read(&ask.image).map_err(|why| Refused {
-        why,
-        code: fault::USAGE,
-    })?;
-    let who = (ask.stack.clone(), ask.dir.clone());
-    if op == Op::ShareReset {
-        let key = parts.key_of(&image).await.map_err(|why| Refused {
-            why,
-            code: fault::NOT_FOUND,
-        })?;
-        if let Some(gone) = reset(d, host, parts, (&key, &image), ask).await? {
-            return Ok(gone);
-        }
+    let usage = |why| Refused::new(why, fault::USAGE);
+    let project = project::who(&ask.project).map_err(usage)?;
+    if op == Op::ShareKeep {
+        shares.keep(project, ask.names.clone()).await?;
+        return Ok(ShareView::default());
     }
-    host.maker().has(&image).map_err(|why| Refused {
-        why,
-        code: fault::NOT_FOUND,
-    })?;
-    let key = joined(d, host, parts, &image, who.clone()).await?;
-    let address = address(d, &key, ask);
+    if !valid_name(&ask.name) {
+        return Err(usage(format!("{:?} is {NOT_A_NAME}", ask.name)));
+    }
+    if op == Op::ShareQuiet {
+        let (name, data) = (ask.name.clone(), ask.data.clone());
+        shares.quiet(project, name, data).await?;
+        return Ok(ShareView::default());
+    }
+    let settings = match &ask.settings {
+        serde_json::Value::Null => None,
+        said => Some(settings(said).map_err(usage)?),
+    };
+    let wanted = Wanted {
+        name: ask.name.clone(),
+        settings,
+        project,
+        change: ask.change,
+    };
+    if ask.check {
+        would_join(d, host, shares, &wanted)
+            .await
+            .map_err(|no| refused(no, &wanted))?;
+        return Ok(told(d, shares, ask));
+    }
+    joined(d, host, shares, &wanted)
+        .await
+        .map_err(|no| refused(no, &wanted))?;
     if op == Op::ShareReady {
-        let since = parts.since(&key, &ask.stack);
-        awake(d, (&key, &image), ask).await?;
-        let _awake = d.engine().hold(&key);
-        return Ok(parts.make(&key, who, address, since).await?);
+        return awake(d, shares, ask, &wanted.project).await;
     }
-    Ok(parts.told(&key, who, address).await?)
+    Ok(told(d, shares, ask))
 }
 
-/// The asker's data deleted, and its part made again. Answered here only when that is let go (`forget`).
-async fn reset(
-    d: &Daemon,
-    host: &Host,
-    parts: &Parts,
-    (key, image): (&str, &SharedImage),
-    ask: &ShareAsk,
-) -> Result<Option<ShareView>, Refused> {
-    let who = (ask.stack.clone(), ask.dir.clone());
-    here(d, host, parts, image, key).await?;
-    parts.may_reset(key, who).await?;
-    let address = address(d, key, ask);
-    awake(d, (key, image), ask).await?;
-    {
-        let _awake = d.engine().hold(key);
-        parts.reset(key, &ask.stack, ask.forget).await?;
-    }
-    if !ask.forget {
-        return Ok(None);
-    }
-    // Its data is gone, whatever becomes of the container.
-    if let Err(why) = unused(d, host, parts, image, key).await {
-        crate::say::say(format_args!("the shared {image}: {why}"));
-    }
-    Ok(Some(ShareView {
-        address,
-        ..ShareView::default()
-    }))
+/// The settings as the wire has them. What cannot be read is not quoted: it may be a value of `env`.
+fn settings(said: &serde_json::Value) -> Result<SharedSettings, String> {
+    let read: SharedSettings = serde_json::from_value(said.clone()).map_err(|_| {
+        "its settings cannot be read: this project's doze and the one that runs the shared containers do not agree on what they are"
+    })?;
+    read.check()?;
+    Ok(read)
 }
 
-/// The container awake and ready, for the stack that asks.
+fn refused(no: No, w: &Wanted) -> Refused {
+    match no {
+        No::Why(why) => why.into(),
+        No::NotAUser(why) => Refused::new(why, fault::NOT_A_USER),
+        No::Differs(differs) => Refused {
+            why: words::differs(&w.name, &differs, &w.project),
+            code: fault::DIFFERS,
+            share: Some(ShareView {
+                differs: Some(differs),
+                ..ShareView::default()
+            }),
+        },
+    }
+}
+
+/// Where the container is, and which data it has.
+fn told(d: &Daemon, shares: &Shares, ask: &ShareAsk) -> ShareView {
+    ShareView {
+        address: address(d, &ask.name, ask),
+        data: shares.data(&ask.name),
+        differs: None,
+    }
+}
+
+/// The container awake and ready, and connections going through to it.
 async fn awake(
     d: &Daemon,
-    (name, image): (&str, &SharedImage),
+    shares: &Shares,
     ask: &ShareAsk,
-) -> Result<(), Refused> {
-    if let Some(why) = d.off_said(name, image) {
-        return Err(Refused {
-            why,
-            code: fault::OFF,
-        });
+    project: &ShareProject,
+) -> Result<ShareView, Refused> {
+    let name = &ask.name;
+    if d.engine().get(name).is_some_and(|i| i.off) {
+        return Err(Refused::new(words::off(name), fault::OFF));
     }
     aligned(d, name).await;
-    let woken = d
-        .engine()
-        .wake(name, Cause::Dependency(ask.stack.clone()))
-        .await;
-    woken.map(drop).map_err(|e| Refused {
-        why: match e {
-            Error::Off(_) => words::off(&image.to_string()),
-            _ => format!("the shared {image}: {e}"),
-        },
-        code: match e {
-            Error::Off(_) => fault::OFF,
+    let cause = Cause::Dependency(project.name.clone());
+    if let Err(e) = d.engine().wake(name, cause).await {
+        let (why, code) = match &e {
+            Error::Off(_) => (words::off(name), fault::OFF),
             // It runs on, and may be ready in a while: asked again, it answers.
-            Error::Timeout(_) => fault::STARTING,
-            _ => code(&e),
-        },
-    })
+            Error::Timeout(_) => (words::not_ready(name, &e.to_string()), fault::STARTING),
+            _ => (words::not_ready(name, &e.to_string()), code(&e)),
+        };
+        return Err(Refused::new(why, code));
+    }
+    let _awake = d.engine().hold(name);
+    let limits = shares.0.limits;
+    let gates = shares.gates();
+    let opens = async {
+        loop {
+            gates.opened(name).await;
+            // Told while it is open, and not of data that is new again since.
+            let turn = gates.turn(name);
+            let told = told(d, shares, ask);
+            if gates.is_open(name) && gates.turn(name) == turn {
+                return told;
+            }
+        }
+    };
+    tokio::time::timeout(limits.answer + limits.start + SLACK, opens)
+        .await
+        .map_err(|_| Refused::new(shares.why_shut(name), fault::STARTING))
 }
 
-/// Where the container is reached by the stack that asks: its name, or, for one with names off, the loopback address it
-/// also listens on when it has one.
+/// Where the container is reached by the project that asks: its name, or, for one with names off, the loopback address
+/// it also listens on when it has one.
 fn address(d: &Daemon, name: &str, ask: &ShareAsk) -> String {
     let Some(l) = d.label(name) else {
         return String::new();

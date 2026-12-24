@@ -88,15 +88,15 @@ pub(crate) fn connect(l: &Labels) -> Option<doze_control::ClientView> {
 }
 
 /// What a view reads besides the engine and the config: the names registry as read now (its URL through the front
-/// door), who holds the port each failed start could not have (`held_by`), and who has a part of a shared container
-/// (`used_by`).
+/// door), who holds the port each failed start could not have (`held_by`), and what is known of a shared container
+/// (`used_by`, `data`, `waits_for`).
 #[derive(Debug, Default)]
 pub(crate) struct Around {
     pub(crate) names: Option<doze_names::Peek>,
     pub(crate) held: std::sync::Arc<crate::held::Said>,
-    pub(crate) parts: Option<crate::share::Parts>,
     /// What this stack uses of containers another daemon runs.
     pub(crate) uses: crate::share::Uses,
+    pub(crate) shares: Option<crate::share::Shares>,
 }
 
 /// Every declared instance, in the engine's (name) order. A container block's state is its phase in the containers
@@ -151,6 +151,7 @@ pub(crate) fn view(e: &Engine, i: &Instance, l: Option<&Labels>, around: &Around
     let own = l.kind == "module" || l.own_url;
     let url = crate::address::url(own, &l.open, std::mem::take(&mut l.url), &open_url);
     let connect = connect(&l);
+    let shares = around.shares.as_ref();
     let task = e.is_task(&i.name).then(|| e.task_record(&i.name)).flatten();
     let disabled = i.off || l.paused;
     InstanceView {
@@ -196,11 +197,9 @@ pub(crate) fn view(e: &Engine, i: &Instance, l: Option<&Labels>, around: &Around
             .to_string_lossy()
             .into_owned(),
         last_error: i.last_error.clone(),
-        used_by: around
-            .parts
-            .as_ref()
-            .map(|p| p.used_by(&i.name))
-            .unwrap_or_default(),
+        used_by: shares.map(|s| s.used_by(&i.name)).unwrap_or_default(),
+        data: shares.map(|s| s.data(&i.name)).unwrap_or_default(),
+        waits_for: shares.map(|s| s.waits_for(&i.name)).unwrap_or_default(),
         held_by: around.held.of(&i.last_error),
         tainted: i.tainted,
         declared: true,

@@ -17,11 +17,6 @@ pub mod engine;
 #[cfg(not(unix))]
 #[path = "engine_off.rs"]
 pub mod engine;
-#[cfg(unix)]
-pub mod exec;
-#[cfg(not(unix))]
-#[path = "exec_off.rs"]
-pub mod exec;
 pub mod for_modules;
 mod list;
 #[cfg(unix)]

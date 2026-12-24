@@ -355,7 +355,7 @@ async fn run(config: &Path, build: &doze_control::Build) -> Result<(), String> {
         .with_containers(containers.clone())
         .with_uses(uses)
         .with_live(live)
-        .sharing_if(&cfg, crate::entry::this_program())?;
+        .sharing_if(&cfg, crate::entry::this_program());
     daemon.answer_front_of(&front, tls, cfg.stack());
     crate::share::bring_all(&daemon).await;
     let (meters, owned) = running::watch(&daemon);

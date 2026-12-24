@@ -227,8 +227,8 @@ pub trait Planner: Send + Sync + Debug {
         None
     }
 
-    /// What there is to do in it each time it became ready, before anybody who waits for it hears so (a stack's part of a
-    /// shared container made). It bounds itself: the start waits for it. It has no failure to give: the instance runs
+    /// What there is to do in it each time it became ready, before anybody who waits for it hears so (which data a
+    /// shared container has looked at). It bounds itself: the start waits for it. It has no failure to give: the instance runs
     /// whatever comes of it.
     fn before_serving(&self) -> BoxFuture<'_, ()> {
         Box::pin(async {})

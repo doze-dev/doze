@@ -1,12 +1,13 @@
-//! `shares.json`: which containers are shared, and who has a part of each. This file is the one list of them: the daemon
-//! starts from it, and nobody edits it. Nothing is given out before it is in it and on the disk. It holds passwords, so only its owner may read it, and
-//! nothing here prints one.
+//! `shares.json`: which containers are shared, what each is made with, and which projects use it. This file is the one
+//! list of them: the daemon starts from it, and nobody edits it. Nothing is given out before it is in it and on the disk.
+//! It holds the values of `env`, so only its owner may read it, and nothing here says one.
 //!
-//! One that is there and cannot be read stops the sharing, and is left as it is: an empty one in its place would give
-//! each stack another password, and a number that may be somebody else's.
+//! One that is there and cannot be read stops the sharing, and is left as it is: an empty one in its place would move
+//! ports that apps were told, and make containers again with whatever the next project asks for.
 
-use super::state::Phase;
-use doze_config::shared_image::SharedImage;
+use doze_config::SharedSettings;
+use doze_config::shared_settings::{NOT_A_NAME, valid_name};
+use doze_control::ShareProject;
 use doze_fs::fs::{Fs, RealFs, read_file, write_durably_private};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -16,46 +17,12 @@ use std::sync::{Arc, Mutex, RwLock};
 /// The file's name, in the state folder of the daemon that has them.
 pub(super) const FILE: &str = "shares.json";
 
-/// The longest name a stack may have here: a DNS label's, and as long as a name in Postgres may be. It cuts a longer one
-/// off, and two that differ only after that would be one database.
-const NAME_MOST: usize = 63;
-
-/// One stack's part of one container.
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(super) struct Record {
-    pub stack: String,
-    /// The folder of the project that asked for it.
-    pub dir: String,
-    /// No other part of this container has it.
-    pub number: u32,
-    pub password: String,
-    pub phase: Phase,
-    /// Why the last command for it did not end well, without the password; empty once one has.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub why: String,
-}
-
-/// Without the password.
-impl std::fmt::Debug for Record {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Record")
-            .field("stack", &self.stack)
-            .field("dir", &self.dir)
-            .field("number", &self.number)
-            .field("phase", &self.phase)
-            .field("why", &self.why)
-            .finish_non_exhaustive()
-    }
-}
-
-/// One shared container. It is there while a project has a part of it.
+/// One shared container. It stays, with its data, until a person deletes it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Shared {
-    /// Its image, as [`SharedImage`] says it: two spellings of one image are one container.
-    pub image: String,
-    /// Its port on 127.0.0.1, once projects were told one there: the engine's own, or a free one when that was taken.
+    pub settings: SharedSettings,
+    /// Its port on 127.0.0.1, once projects were told one there: the settings' own, or a free one when that was taken.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub port: Option<u16>,
     /// Its port at its name, once projects were told the name.
@@ -64,11 +31,32 @@ pub(super) struct Shared {
     /// It was turned off, and stays off when the daemon is started again.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub off: bool,
-    /// The parts, in the order they were asked for.
-    pub parts: Vec<Record>,
+    /// The projects that use it, in the order they came.
+    pub projects: Vec<ShareProject>,
+    /// Which data was in it when it was last ready; empty until it was.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub data: String,
+    /// That data is new, and no connection goes through to it yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shut: Option<Shut>,
 }
 
-/// Every shared container, by its key: its first name in `<key>.shared.doze`, and its name in the engine.
+/// What is known while the data is new.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Shut {
+    /// The folders of the projects whose apps are stopped, or never knew the old data.
+    pub quiet: BTreeSet<String>,
+}
+
+impl Shared {
+    /// Whether the project in the folder `dir` uses it.
+    pub(super) fn used_by(&self, dir: &str) -> bool {
+        self.projects.iter().any(|p| p.dir == dir)
+    }
+}
+
+/// Every shared container, by its name.
 pub(super) type Users = BTreeMap<String, Shared>;
 
 /// The file, and what it holds.
@@ -100,7 +88,7 @@ impl<F: Fs> Store<F> {
         crate::read(&self.held).clone()
     }
 
-    /// What is shared, and who has a part. It may read the file: on a blocking thread.
+    /// What is shared, and who uses it. It may read the file: on a blocking thread.
     ///
     /// # Errors
     /// The file is there and cannot be read.
@@ -154,7 +142,7 @@ impl<F: Fs> Store<F> {
         check(users)?;
         let failed = |why: String| {
             format!(
-                "who has a part of the shared containers could not be written to {}: {why}",
+                "which containers are shared could not be written to {}: {why}",
                 self.path.display()
             )
         };
@@ -168,14 +156,14 @@ fn read<F: Fs>(fs: &F, path: &Path) -> Result<Arc<Users>, String> {
     let users = match read_file(fs, path) {
         Ok(None) => Ok(Users::new()),
         Ok(Some(bytes)) => serde_json::from_slice::<Users>(&bytes)
-            // Only where: the parser's own words may quote what it read there, a password among it.
+            // Only where: the parser's own words may quote what it read there, a value of `env` among it.
             .map_err(|e| format!("a mistake at line {}, column {}", e.line(), e.column()))
             .and_then(|users| check(&users).map(|()| users)),
         Err(e) => Err(e.to_string()),
     };
     users.map(Arc::new).map_err(|why| {
         format!(
-            "{} says who has a part of the shared containers, and cannot be read: {why}. Nothing is given out or changed until it can. Put it right; or move it away, and each stack gets a new password, and a number that may have been another's",
+            "{} says which containers are shared, and cannot be read: {why}. Nothing is given out or changed until it can. Put it right; or move it away: their data stays, but they may get other ports",
             path.display()
         )
     })
@@ -183,58 +171,26 @@ fn read<F: Fs>(fs: &F, path: &Path) -> Result<Arc<Users>, String> {
 
 /// What must hold of every record, whoever wrote the file.
 fn check(users: &Users) -> Result<(), String> {
-    let mut images = BTreeSet::new();
     for (container, shared) in users {
-        name(container)?;
-        let image = SharedImage::read(&shared.image)?.to_string();
-        if image != shared.image {
-            return Err(format!("{} is written as {image}", shared.image));
+        if !valid_name(container) {
+            return Err(format!("{container:?} is {NOT_A_NAME}"));
         }
-        if !images.insert(image) {
-            return Err(format!("{} is there twice", shared.image));
+        let of = |why: String| format!("{container}: {why}");
+        shared.settings.check().map_err(of)?;
+        let mut dirs = BTreeSet::new();
+        for p in &shared.projects {
+            if !Path::new(&p.dir).is_absolute() {
+                return Err(of(format!("{:?} is not a whole path", p.dir)));
+            }
+            if !dirs.insert(&p.dir) {
+                return Err(of(format!("{} uses it twice", p.dir)));
+            }
         }
-        let (mut stacks, mut numbers) = (BTreeSet::new(), BTreeSet::new());
-        for r in &shared.parts {
-            name(&r.stack)?;
-            if r.number == 0 {
-                return Err(format!("{} has the number 0 in {container}", r.stack));
-            }
-            if r.password.is_empty() || !r.password.bytes().all(|b| b.is_ascii_alphanumeric()) {
-                return Err(format!(
-                    "the password of {} in {container} is not one doze made",
-                    r.stack
-                ));
-            }
-            if !stacks.insert(&r.stack) {
-                return Err(format!("{} is in {container} twice", r.stack));
-            }
-            if !numbers.insert(r.number) {
-                return Err(format!(
-                    "two stacks have the number {} in {container}",
-                    r.number
-                ));
-            }
+        if shared.shut.is_some() && shared.data.is_empty() {
+            return Err(of("its data is new, and has no id".into()));
         }
     }
     Ok(())
-}
-
-/// Whether `stack` may name a part. It reaches a shell and a database, always as a value and never as text to run; that
-/// it has nothing in it but these letters is so whatever a recipe does with it.
-///
-/// # Errors
-/// What a name may be.
-pub(super) fn name(stack: &str) -> Result<(), String> {
-    let letters = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-';
-    let ok = (1..=NAME_MOST).contains(&stack.len())
-        && stack.bytes().all(letters)
-        && !stack.starts_with('-')
-        && !stack.ends_with('-');
-    ok.then_some(()).ok_or_else(|| {
-        format!(
-            "{stack:?} cannot be the name of a stack that uses a shared container: a to z, 0 to 9 and - inside it, at most {NAME_MOST} of them"
-        )
-    })
 }
 
 #[cfg(test)]
