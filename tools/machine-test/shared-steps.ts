@@ -11,6 +11,10 @@ import { others } from "./shared-images";
 import { listen, type Listening } from "./shared-port";
 import { alive, say, sleep } from "./sys";
 
+/** When `reset-killed` kills, in ms after the reset was asked for: the next each time. */
+const CUTS = [300, 60, 600, 150, 20, 450];
+let cuts = 0;
+
 /** The images the projects ask for. */
 export const IMAGE = { eighteen: "postgres:18", seventeen: "postgres:17" };
 /** The name doze gives the shared container of the first. */
@@ -317,9 +321,13 @@ export const STEPS: Record<string, Step> = {
     title: "the shared daemon killed in the middle of a reset, which is asked for again",
     run: async (w) => {
       await emptied(w, async (reset) => {
-        await sleep(300);
+        // Another moment each time: a reset here takes about a second.
+        const at = cuts++ % CUTS.length;
+        await sleep(CUTS[at] as number);
+        const cut = !(await Promise.race([reset.then(() => true), sleep(0).then(() => false)]));
         process.kill(w.pid("shared") as number, "SIGKILL");
         await reset;
+        say(`    killed after ${CUTS[at]} ms, ${cut ? "before" : "after"} the reset had answered`);
       });
     },
   },
