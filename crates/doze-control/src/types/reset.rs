@@ -19,6 +19,10 @@ pub struct ResetView {
     /// What is awake and needs one of `again`: they run when it is restarted.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub restart: Vec<String>,
+    /// The tasks that are done and reached the old data only through an app. They stay done, though it starts `empty`, and
+    /// run only when asked for.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub through: Vec<String>,
     /// It starts empty: nothing it writes to is left.
     pub empty: bool,
     /// Why a reset would delete nothing now; empty when it can go ahead.
@@ -82,6 +86,7 @@ impl ResetView {
             leaves: items(&self.leaves),
             again: self.again.clone(),
             restart: self.restart.clone(),
+            through: self.through.clone(),
             empty: self.empty,
             refused: self.refused.clone(),
         }

@@ -57,6 +57,9 @@ pub struct Reset {
     pub again: Vec<String>,
     /// What is awake and needs one of `again`: they run when it is restarted.
     pub restart: Vec<String>,
+    /// The tasks that are done and reached the old data only through an app. They stay done, though it starts `empty`, and
+    /// run only when asked for.
+    pub through: Vec<String>,
     /// It starts empty. Not so when something it writes to is left: its old data may be in it.
     pub empty: bool,
     /// Why a reset would delete nothing now; empty when it can go ahead.
@@ -85,9 +88,35 @@ impl Reset {
     }
 
     /// How the next wake finds it, and the tasks that ran against the old data: `the next wake starts it empty, and
-    /// migrate runs again when it is next needed`.
+    /// migrate runs again when it is next needed`; then those that a person has to run.
     #[must_use]
     pub fn next_said(&self) -> String {
+        match self.through_said() {
+            Some(through) => format!("{}; {through}", self.wake_said()),
+            None => self.wake_said(),
+        }
+    }
+
+    /// The tasks that stay done though the data they reached is gone: `seed reached it through an app, so it does not run
+    /// again by itself: \`doze task seed\` runs it`. `None`: there is none.
+    #[must_use]
+    pub fn through_said(&self) -> Option<String> {
+        let (all, one) = (&self.through, self.through.len() == 1);
+        let not = if one {
+            "it does not run again by itself"
+        } else {
+            "they do not run again by themselves"
+        };
+        (!all.is_empty()).then(|| {
+            format!(
+                "{} reached its old data through an app, so {not}: {}",
+                all.join(", "),
+                runs_them(all)
+            )
+        })
+    }
+
+    fn wake_said(&self) -> String {
         if !self.empty {
             let start = "the next wake starts it on what is left; its old data may be there";
             return match self.again.as_slice() {
@@ -163,7 +192,10 @@ impl Reset {
             facts.push(fact("leaves", self.leaves_said(home), Tone::Text));
         }
         facts.push(fact("stops", format!("{name} if it is awake"), Tone::Text));
-        facts.push(fact("then", self.next_said(), Tone::Text));
+        facts.push(fact("then", self.wake_said(), Tone::Text));
+        if let Some(through) = self.through_said() {
+            facts.push(fact("by hand", through, Tone::Text));
+        }
         facts.push(fact(
             "way back",
             "none. There is no snapshot.".to_owned(),
@@ -265,6 +297,36 @@ mod tests {
             said(&["migrate", "seed"], &[], false),
             "the next wake starts it on what is left; its old data may be there, so migrate, seed do not run again by themselves: `doze task <name>` runs one"
         );
+    }
+
+    /// A task that filled the data through an app is never run by itself, and is always named with the way to run it: in
+    /// the question (a row of its own), and in the line after.
+    #[test]
+    fn a_task_that_went_through_an_app_is_named_with_the_command_that_runs_it() {
+        let of = |through: &[&str]| Reset {
+            again: vec!["migrate".into()],
+            through: through.iter().map(|n| (*n).to_owned()).collect(),
+            empty: true,
+            ..Reset::default()
+        };
+        let one = "seed reached its old data through an app, so it does not run again by itself: `doze task seed` runs it";
+        let facts = of(&["seed"]).facts("db", None);
+        let row = |key: &str| facts.iter().find(|f| f.key == key).map(|f| f.text.clone());
+        assert_eq!(row("by hand").as_deref(), Some(one));
+        let then = "the next wake starts it empty, and migrate runs again when it is next needed";
+        assert_eq!(row("then").as_deref(), Some(then));
+        assert!(
+            of(&["seed"])
+                .done(None)
+                .ends_with(&format!("; {then}; {one}"))
+        );
+        assert_eq!(
+            of(&["demo", "seed"]).through_said().as_deref(),
+            Some(
+                "demo, seed reached its old data through an app, so they do not run again by themselves: `doze task <name>` runs one"
+            )
+        );
+        assert_eq!(of(&[]).through_said(), None);
     }
 
     #[test]

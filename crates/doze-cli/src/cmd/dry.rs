@@ -222,6 +222,11 @@ fn reset_container(plan: &mut Plan, name: &str, r: &doze_display::Reset) {
             plan.step(name, Op::Do, format!("leave {task} as it is"), why);
         }
     }
+    for task in &r.through {
+        let why =
+            format!("it reached the old data of {name} through an app; `doze task {task}` runs it");
+        plan.step(name, Op::Do, format!("leave {task} as it is"), why);
+    }
     for app in &r.restart {
         let why = format!("it is awake, and needs what runs again; `doze restart {app}` runs that");
         plan.step(name, Op::Do, format!("leave {app} running"), why);
