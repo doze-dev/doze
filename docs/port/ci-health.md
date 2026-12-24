@@ -9,35 +9,38 @@ hand: `gh workflow run ci --ref <branch>` (PR #62).
 
 **Since 2026-12-05 CI is planned** (tools/ci-plan/README.md): a change runs the jobs it can reach, and a nightly run on main runs
 everything. The jobs below were also reorganised:
-- the one `macos` job is four (`macos-app`, `macos-check`, `macos-os`, `macos-modules`);
+- the one `macos` job became four (`macos-app`, `macos-check`, `macos-os`, `macos-modules`), and since 2026-12-24 none (below);
 - `weight`, `weight-lean` and `weight-tls-idle` are `weight-kafka`, `weight-aws` and `weight-doze`, one release build each;
 - `fuzz` runs every target found on disk (49 crates; the old list had 25).
 
 The table keeps the old names for its history.
 
-## macOS on pull requests (off since 2026-12-11)
+## macOS (no CI job since 2026-12-24)
 
-The owner's call: GitHub's free macOS runners kept pull requests waiting 20 minutes or more, or cancelled their macOS
-jobs unstarted, development happens on a Mac, and paid runners are not wanted. So:
+The owner's call: GitHub rarely has a Mac runner free, development happens on a Mac, and paid runners are not wanted.
+From 2026-12-11 pull requests and the merge queue skipped the four macOS jobs and the nightly run kept them; now
+`ci.yml` has none, for any event.
 
-- **Pull requests and the merge queue** plan `macos-app`, `macos-check`, `macos-os` and `macos-modules` as skipped,
-  with the reason "macOS runs nightly; checked locally before push (owner 2026-12-11); it would run: …". `all-green`
-  wants a skipped job to be skipped, so it passes; the ruleset is unchanged.
-- **The nightly run** (schedule), **a run by hand** (`gh workflow run ci`) and **the releases** (`release.yml`,
-  `modules-release.yml`, which do not use the planner) run them as before. The nightly run is now the Mac safety net;
-  when it is red it opens "Nightly CI is red". It fires every day (each night from 12-06 to 12-11, all four macOS jobs
-  in each), but GitHub starts it late: the cron is 20:30 UTC, the runs started 5 to 14 hours after that.
-- **Locally**, `.githooks/pre-push` stands in for them. When the planner says the change would have run a macOS job
-  (`bun tools/ci-plan/plan.ts --mac-jobs`), the pushed tree must be in `<git-dir>/doze-mac-ok`, which `just app-lint`
-  (`cargo xtask mac-check`) writes when it passes on macOS. The stamp covers the app's lint and tests; macos-check's
-  and macos-os's lint and tests are the gates' on a Mac, less os.sh's feature builds (doze-names `netd` and `setup`,
-  doze-control `test-support`) and the engine downloads of modules.sh, which the nightly run covers. Off a Mac,
-  `DOZE_SKIP_MAC=1 git push` bypasses it, and the nightly run is the first to check the change on macOS.
+- **`cargo xtask mac-check`**, on a Mac, runs what the four jobs ran, with CI's build settings. By default it runs what the
+  planner names for the branch (`bun tools/ci-plan/plan.ts --mac-checks`), narrowed as the jobs were; `--all` runs every
+  part whole:
 
-**Turning them back on** (before a release, or if the runners improve): set `MACOS_ON_PRS = true` in
-`tools/ci-plan/decide.ts` and update its test "is off: the owner's call of 2026-12-11". Pull requests then run the
-macOS jobs the change reaches, and the hook stops asking for the stamp (`--mac-jobs` prints nothing). The merge queue
-still skips them, by the owner's call of 2026-12-10 (their `if:` in ci.yml, and all-green).
+  | Part | Was the job | Runs |
+  |---|---|---|
+  | `macos-check` | `macos-check` | `.github/ci/check.sh` with `CI_PLATFORM_ONLY=true` |
+  | `macos-os` | `macos-os` | `.github/ci/os.sh`; without the tests `macos-check` has just passed on this Mac (`CI_OS_PLAIN=false`, as Linux x64 does) |
+  | `macos-app` | `macos-app` | `tools/mac-check/app.sh`: lint, tests, the weight line, Doze.app (ad hoc) and its engine's smoke test, the screens, an idle window |
+  | `macos-modules` | `macos-modules` | `.github/ci/modules.sh aarch64-apple-darwin` |
+
+  What passes is written beside the tree's hash in `<git-dir>/doze-mac-ok`, in the planner's words; two runs on one tree
+  add up, and what passed before a part failed is kept. The screens stay in `<target>/mac-check/shots`.
+- **`.githooks/pre-push`** asks the planner again and refuses the push unless the stamp has every word it names, or is an
+  `--all` run's. `DOZE_SKIP_MAC=1 git push` bypasses it, from a machine that is not a Mac.
+- **What nothing does any more:** no run looks at `main` on macOS. Two changes that each passed on their own, a push that
+  bypassed the hook, or a clone without the hooks can leave `main` broken there, and no "Nightly CI is red" says so. Run
+  `mac-check --all` on `main` before a release, and after a day of many merges.
+- **The releases** (`release.yml`, `modules-release.yml`) still build, sign and test on macOS runners. Signing with the
+  Developer ID and notarising are only there: `mac-check` signs ad hoc.
 
 | job | guards | owner | red on main (of runs it ran in) | causes, and what fixed them |
 |---|---|---|---|---|

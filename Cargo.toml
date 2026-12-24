@@ -5,7 +5,7 @@ resolver = "3"
 members = ["crates/*", "apps/*", "xtask"]
 # The desktop app (apps/doze-app) is a member but not a default one: GPUI pulls in a few hundred crates and needs
 # macOS's Metal toolchain, so a bare `cargo build` / `cargo test` leaves it out, and the `--workspace` jobs exclude it.
-# Its own CI job (`app` in ci.yml) builds, lints and tests it on macOS. docs/port/app/PLAN.md §4.2, step 0.1.
+# `cargo xtask mac-check` builds, lints and tests it on a Mac (CI has no macOS job). docs/port/app/PLAN.md §4.2, step 0.1.
 default-members = ["crates/*", "xtask"]
 # Vendored third-party code (see vendor/*/PATCHES.md) is not ours to lint or size-check.
 exclude = ["vendor"]
