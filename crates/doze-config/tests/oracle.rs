@@ -45,6 +45,12 @@ const KNOWN: &[(&str, &str, &str)] = &[
         "a relative home is the config folder's, not the cwd's (differences.rs 16)",
     ),
     ("multi-shape", "home-clean", "the same, in the shape pass"),
+    (
+        "multi",
+        "ov-kind",
+        "the kinds an override changes, containers among them (differences.rs 18)",
+    ),
+    ("multi-shape", "ov-kind", "the same, in the shape pass"),
 ];
 
 fn oracle_dir() -> PathBuf {
@@ -188,6 +194,7 @@ fn run(mode: &str, shape: bool, c: &Corpus) -> (usize, Vec<(String, Json, Json)>
         modules: &Fixtures,
         vars: Default::default(),
         version: "dev".into(),
+        shares: &doze_config::NoShares,
     };
     let lines = std::fs::read_to_string(td.join(c.answers)).unwrap();
     let (h, d) = (

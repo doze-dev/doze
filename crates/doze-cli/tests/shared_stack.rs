@@ -205,6 +205,24 @@ fn names_complete_from_the_shared_stack() {
     assert!(!got.contains("ours"), "{got}");
 }
 
+/// The doze program that starts a daemon whose machine has the sandbox's doze home, whatever this process's environment
+/// says (never ~/.doze): the shared stack is that home's.
+fn daemon_exe(sb: &Sandbox) -> Option<PathBuf> {
+    let path = sb.root.join("doze-daemon.sh");
+    let script = format!(
+        "#!/bin/sh\nDOZE_HOME='{}' exec '{}' \"$@\"\n",
+        sb.home().display(),
+        env!("CARGO_BIN_EXE_doze")
+    );
+    std::fs::write(&path, script).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    Some(path)
+}
+
 /// Stops the stack's daemon when a test ends early.
 struct Reap(Option<u32>);
 
@@ -223,13 +241,9 @@ fn up_and_down_reach_the_shared_stacks_daemon() {
         return; // the app's run line goes through `sh -c`
     }
     let (sb, mut host) = world(None);
-    host.daemon_exe = Some(PathBuf::from(env!("CARGO_BIN_EXE_doze")));
+    host.daemon_exe = daemon_exe(&sb);
     std::fs::create_dir_all(sb.home().join("shared")).unwrap();
-    // `home` keeps the daemon in the sandbox whatever this process's environment says (never ~/.doze).
-    let hcl = format!(
-        "stack = \"shared\"\nhome = \"{}\"\n\napp \"ours\" {{\n  run = \"exec sleep 600\"\n}}\n",
-        sb.home().display()
-    );
+    let hcl = "stack = \"shared\"\n\napp \"ours\" {\n  run = \"exec sleep 600\"\n}\n";
     std::fs::write(shared_config(&sb), hcl).unwrap();
     let key = doze_projects::StackKey::for_config(&sb.home(), &sb.home().join("shared"));
     let up = doze(&sb, &host, &["up", "--shared"]);
@@ -255,10 +269,10 @@ fn up_and_down_reach_the_shared_stacks_daemon() {
 #[test]
 fn up_of_another_stack_called_shared_says_why_not() {
     if !std::path::Path::new("/bin/sh").exists() || !setup::sockets() {
-        return;
+        return; // the app's run line goes through `sh -c`
     }
     let (sb, mut host) = world(None);
-    host.daemon_exe = Some(PathBuf::from(env!("CARGO_BIN_EXE_doze")));
+    host.daemon_exe = daemon_exe(&sb);
     let hcl = format!(
         "stack = \"shared\"\nhome = \"{}\"\n\ndefaults {{\n  names = false\n}}\n\napp \"web\" {{\n  run = \"exec sleep 600\"\n}}\n",
         sb.home().display()
@@ -276,4 +290,34 @@ fn up_of_another_stack_called_shared_says_why_not() {
     );
     assert!(words.contains(&said), "{}", up.stderr);
     assert!(!key.socket().exists());
+}
+
+/// A project's `use`, with no daemon up: it is listed as the shared container it is, and lint says when this machine
+/// has no such container.
+#[test]
+fn a_projects_use_is_listed_and_checked() {
+    let (sb, host) = world(Some("container \"valkey\" {\n  image = \"valkey\"\n}\n"));
+    std::fs::write(
+        sb.project().join("doze.hcl"),
+        "use \"db\" {\n  container = \"postgres\"\n}\nuse \"valkey\" {}\n",
+    )
+    .unwrap();
+    let status = doze(&sb, &host, &["status"]);
+    assert_eq!(status.code, 0, "{}", status.stderr);
+    for word in ["Shared containers", "shared postgres", "shared valkey"] {
+        assert!(status.stdout.contains(word), "{word}: {}", status.stdout);
+    }
+    let lint = doze(&sb, &host, &["lint"]);
+    assert_eq!(lint.code, 0, "{}{}", lint.stdout, lint.stderr);
+    let warned = format!(
+        "use \"db\": there is no shared container \"postgres\". Add it to {}, or name one of: valkey",
+        shared_config(&sb).display()
+    );
+    assert!(lint.stdout.contains("2 uses"), "{}", lint.stdout);
+    assert!(lint.stdout.contains(&warned), "{}", lint.stdout);
+    assert!(
+        !lint.stdout.contains("container \"valkey\""),
+        "{}",
+        lint.stdout
+    );
 }

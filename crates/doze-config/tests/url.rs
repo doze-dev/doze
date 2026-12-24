@@ -36,6 +36,7 @@ fn load_src(name: &str, src: &str, shape: bool) -> Result<Config, Error> {
         modules: &Fixtures,
         vars: BTreeMap::new(),
         version: "dev".into(),
+        shares: &doze_config::NoShares,
     };
     let out = if shape {
         load_shape("doze.hcl", &opts)

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Module acceptance (docs/port/modules/PLAN.md D12): each module boots the engine build doze-binaries publishes, on
-# every target the module declares (ci.yml `modules` on Linux, `macos-modules` on macOS). DOZE_ACCEPTANCE turns
+# every target the module declares (ci.yml `modules` on Linux, `cargo xtask mac-check` on a Mac). DOZE_ACCEPTANCE turns
 # a missing build into a failure, so a skip cannot pass for a pass; a release's `--accepted` may only come from here.
 # Usage: modules.sh <target triple>. Needs GH_TOKEN for the downloads. CI_MODULE_PARTS (space-separated: valkey kvrocks
 # temporal mariadb ferret postgres names hcl) narrows it to the parts a change reaches (tools/ci-plan).

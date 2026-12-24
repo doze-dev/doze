@@ -52,7 +52,7 @@ impl Modules for FuzzModules {
 
 fuzz_target!(|data: &[u8]| {
     let Ok(text) = std::str::from_utf8(data) else { return };
-    let opts = Options { host: &FuzzHost, modules: &FuzzModules, vars: Default::default(), version: "dev".into() };
+    let opts = Options { host: &FuzzHost, modules: &FuzzModules, vars: Default::default(), version: "dev".into(), shares: &doze_config::NoShares };
     for shape in [false, true] {
         if let Err(e) = parse(text, "doze.hcl", &opts, shape) {
             for d in e.diags.iter() {

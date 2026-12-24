@@ -4,8 +4,8 @@
 # The Doze Containers engine as Doze.app carries it, started from the bundle's own files with a home of its own
 # (doze-containers' docs/port/containers/PACKAGING.md): the daemon in Contents/Helpers, its assets in Contents/Resources/containers
 # (the manifest check passes through the links there). It must answer the Docker API's ping and version without a
-# VM, say its resident memory, and exit by itself when idle. No VM is started: GitHub's macOS runners cannot run one,
-# so booting it stays a test on a real Mac (`docker run --rm alpine echo ok` against the same files).
+# VM, say its resident memory, and exit by itself when idle. No VM is started: GitHub's macOS runners
+# (release.yml) cannot run one, so booting it stays a test on a real Mac (`docker run --rm alpine echo ok` against the same files).
 set -eu
 APP=$1
 daemon="$APP/Contents/Helpers/doze-containersd"

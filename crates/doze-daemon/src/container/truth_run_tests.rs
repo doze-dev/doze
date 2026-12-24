@@ -525,6 +525,48 @@ fn a_phase_heard_late_stops_no_run() {
     });
 }
 
+/// The same heard late of one that is not ready: starting, or late and still setting itself up. Stopped there it would
+/// come up the next time with half its data, so neither the stop nor the next connection takes its run from it.
+#[test]
+fn a_phase_heard_late_stops_no_container_that_sets_itself_up() {
+    use super::truth::Seen;
+    let mut late = named("post-push", "running", "not-ready");
+    late["ok"]["container"]["ready"]["setting_up"] = json!(true);
+    let rows = [
+        (named("post-push", "running", "starting"), Seen::Starting),
+        (late, Seen::Late),
+    ];
+    for (now, seen) in rows {
+        let s = Scratch::new("setting-up");
+        let (fake, all) = two(&s);
+        let up = named("post-push", "running", "ready");
+        for op in ["container.inspect", "container.ready"] {
+            fake.answer(&always(op, "post-push", std::slice::from_ref(&up)))
+                .unwrap();
+        }
+        runtime().block_on(async {
+            let e = stack(&s, &all);
+            e.wake("push", doze_engine::Cause::Connection)
+                .await
+                .unwrap();
+            let run = e.run_of("push");
+            assert!(run.is_some());
+            fake.answer(&always("container.inspect", "post-push", &[now]))
+                .unwrap();
+            // The second connection of a pool, and the follower: both on the sleep before this run.
+            for _ in 0..2 {
+                all[1].heard(Seen::Asleep);
+                super::align(&e, &all, "push", false).await;
+            }
+            assert_eq!(e.run_of("push"), run, "{seen:?}: its run goes on");
+            assert_eq!(all[1].seen(), seen);
+            assert!(!fake.ops().iter().any(|op| op == "container.sleep"));
+            e.shutdown().await;
+            drop(fake);
+        });
+    }
+}
+
 /// The check after a verb asks the engine only while its daemon runs (it holds `daemon.lock` beside its socket, as
 /// the scripted one does): a dial would start one launchd holds the socket of, and with none running no container of
 /// the stack is up.

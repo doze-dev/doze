@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 pub const HOST_FROM_VM: &str = "host.docker.internal";
 
 /// The variables that hold the stack's addresses.
-const ADDRESSED: [&str; 4] = ["module", "app", "service", "container"];
+const ADDRESSED: [&str; 5] = ["module", "app", "service", "container", "use"];
 
 /// `ctx`'s addresses as a container sees them, to lay over it as a child scope.
 pub(crate) fn seen_from_vm(ctx: &Context<'_>) -> BTreeMap<String, Value> {

@@ -43,6 +43,7 @@ impl Project {
             modules: &Fixtures,
             vars: BTreeMap::new(),
             version: "dev".into(),
+            shares: &doze_config::NoShares,
         };
         if shape {
             load_shape("doze.hcl", &opts)

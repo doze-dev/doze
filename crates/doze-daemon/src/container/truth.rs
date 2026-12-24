@@ -27,8 +27,9 @@
 //! there instead: nothing of the stack's runs behind its daemon's back. Except one that is not ready yet, or is late: it
 //! may be in the middle of its first start, and is left to run.
 
-use doze_containers_proto::control::{ContainerPhase, ReadyState};
+use doze_containers_proto::control::{ContainerPhase, ContainerView, ReadyState};
 use doze_engine::State;
+use doze_engine::ready::Late;
 
 /// What the engine has a stack's container doing, as far as the stack cares.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -54,6 +55,38 @@ pub enum Seen {
     Late,
 }
 
+/// What the engine says of a container.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Heard {
+    /// What it has it doing.
+    pub seen: Seen,
+    /// Of a late one ([`Seen::Late`]): what was missing, and whether it may be put to sleep. The engine decides that,
+    /// and the stack's idle rule follows it.
+    pub late: Option<Late>,
+}
+
+impl From<Seen> for Heard {
+    fn from(seen: Seen) -> Self {
+        Self { seen, late: None }
+    }
+}
+
+impl Heard {
+    /// What the engine's view of it says (`None`: no such container).
+    #[must_use]
+    pub fn of_view(v: Option<&ContainerView>) -> Self {
+        let seen = Seen::of_view(v);
+        let ready = v
+            .and_then(|v| v.ready.as_ref())
+            .filter(|_| seen == Seen::Late);
+        let late = ready.map(|r| Late {
+            why: r.why.clone().unwrap_or_else(|| "not ready in time".into()),
+            setting_up: r.setting_up,
+        });
+        Self { seen, late }
+    }
+}
+
 impl Seen {
     /// The engine's phase, or none.
     #[must_use]
@@ -70,7 +103,7 @@ impl Seen {
 
     /// What the engine has the container doing, from its view of it (`None`: no such container).
     #[must_use]
-    pub fn of_view(v: Option<&doze_containers_proto::control::ContainerView>) -> Seen {
+    pub fn of_view(v: Option<&ContainerView>) -> Seen {
         let Some(v) = v else {
             return Seen::Gone;
         };

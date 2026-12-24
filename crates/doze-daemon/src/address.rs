@@ -91,6 +91,8 @@ pub struct Declared {
     pub open_url: String,
     /// A container's or a service's own `url` at that address (`doze_config::url`); empty for a block without one.
     pub url: String,
+    /// `url` as it is shown, when it holds a secret ([`doze_control::InstanceView::url_shown`]).
+    pub url_shown: String,
 }
 
 /// [`Declared`] for `i` of `cfg`, the names registry as `names` read it.
@@ -136,12 +138,17 @@ pub fn declared(
         (Open::Name, Some(port)) => names.url_at(&domain, port),
         _ => open_url(&open, &domain, &address, None),
     };
+    let url_shown = match i.url_shown(&address) {
+        Some(shown) if !url.is_empty() => shown,
+        _ => String::new(),
+    };
     Declared {
         endpoint: if by_name { domain.clone() } else { addr },
         domain,
         address,
         open_url,
         url,
+        url_shown,
     }
 }
 

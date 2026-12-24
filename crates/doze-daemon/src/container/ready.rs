@@ -7,7 +7,7 @@ use doze_containers_proto::control::{
     Answer, ContainerPhase, ContainerView, Op, ReadyAsk, ReadyState,
 };
 use doze_containers_proto::{ErrorCode, Fault};
-use doze_engine::ready::{NotReady, Readied, Readiness};
+use doze_engine::ready::{Late, NotReady, Readied, Readiness};
 use doze_engine::stack::BoxFuture;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -67,13 +67,19 @@ impl Readiness for ContainerPlanner {
         })
     }
 
-    /// The engine looks at a late container now and then, and its events say when a look passes (`truth_run.rs` follows
-    /// them). An engine that says nothing of readiness has it awake, which is all there is to know.
-    fn late_ready(&self) -> BoxFuture<'_, ()> {
-        let mut seen = self.seen.subscribe();
+    /// The engine looks at a late container now and then, and its events say when a look passes, and whether the
+    /// container is still at work meanwhile (`truth_run.rs` follows them). An engine that says nothing of readiness has
+    /// it awake, which is all there is to know.
+    fn late_now(&self, known: Option<Late>) -> BoxFuture<'_, Option<Late>> {
+        let mut said = self.seen.subscribe();
         Box::pin(async move {
-            if seen.wait_for(|s| *s == super::Seen::Awake).await.is_err() {
-                std::future::pending::<()>().await;
+            let news = |h: &super::truth::Heard| {
+                h.seen == super::Seen::Awake || h.late.is_some() && h.late != known
+            };
+            let now = said.wait_for(news).await.map(|h| h.late.clone());
+            match now {
+                Ok(late) => late,
+                Err(_) => std::future::pending().await,
             }
         })
     }
@@ -100,7 +106,7 @@ impl Wait {
 
     /// The engine settled nothing in all this time. A container that runs is late, and left to run as any late one is.
     fn given_up(&self, why: String) -> NotReady {
-        let runs = engine::look(&self.socket, &self.name).is_ok_and(super::Seen::up);
+        let runs = engine::look(&self.socket, &self.name).is_ok_and(|h| h.seen.up());
         if runs {
             NotReady::Late(format!("not ready in time: {why}"))
         } else {

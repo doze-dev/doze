@@ -7,6 +7,7 @@ use crate::files::{Files, path_string};
 use crate::host::Host;
 use crate::model::{Condition, Config, DEFAULT_IDLE, DEFAULT_LISTEN, Kind};
 use crate::modules::{ModuleInfo, Modules};
+use crate::shares::Shares;
 use crate::{defaults, kinds, overrides, paths, validate, vars};
 use doze_hcl::Value;
 use doze_hcl::decode::{Attr, BodyRef, Schema};
@@ -35,6 +36,8 @@ pub struct Options<'a> {
     pub vars: BTreeMap<String, String>,
     /// This doze's version, for `doze = ">= x"` ("dev" never needs newer).
     pub version: String,
+    /// Who answers for the shared containers a `use` names (the full load only).
+    pub shares: &'a dyn Shares,
 }
 
 impl std::fmt::Debug for Options<'_> {
@@ -106,6 +109,8 @@ pub(crate) struct Loader<'a, 'f> {
     pub runnables: Vec<Runnable<'a>>,
     /// What must not be shown by an output that does not say so.
     pub secrets: crate::secrets::Secrets,
+    /// The secrets' texts seen so far, for the messages of this load.
+    pub shown: crate::shown::Shown,
 }
 
 impl std::fmt::Debug for Loader<'_, '_> {
@@ -201,6 +206,7 @@ fn root_schema() -> Schema {
         .block("service", &["name"])
         .block("task", &["name"])
         .block(crate::container::words::BLOCK, &["name"])
+        .block(crate::uses::BLOCK, &["name"])
 }
 
 /// Loads the stack at `path` (a doze.hcl, or a folder of `.hcl` files) and validates it.
@@ -304,8 +310,14 @@ fn build<'a>(
         decl_ranges: BTreeMap::new(),
         runnables: Vec::new(),
         secrets: crate::secrets::Secrets::default(),
+        shown: crate::shown::Shown::default(),
     };
-    l.build(&mut cfg, content, auto)?;
+    if let Err(e) = l.build(&mut cfg, content, auto) {
+        return Err(l.shown.error(e));
+    }
+    for w in &mut cfg.warnings {
+        *w = l.shown.owned(std::mem::take(w));
+    }
     Ok(cfg)
 }
 
@@ -319,6 +331,7 @@ struct Classified<'a> {
     outputs: Vec<Block<'a>>,
     instances: Vec<Block<'a>>,
     runnables: Vec<Block<'a>>,
+    uses: Vec<Block<'a>>,
 }
 
 fn classify<'a>(files: &Files, blocks: Vec<Block<'a>>) -> Result<Classified<'a>> {
@@ -345,6 +358,7 @@ fn classify<'a>(files: &Files, blocks: Vec<Block<'a>>) -> Result<Classified<'a>>
             "locals" => c.locals.push(b),
             "output" => c.outputs.push(b),
             "service" | "task" | crate::container::words::BLOCK => c.runnables.push(b),
+            crate::uses::BLOCK => c.uses.push(b),
             _ => c.instances.push(b),
         }
     }
@@ -377,8 +391,10 @@ impl<'a> Loader<'a, '_> {
         if !locals.is_empty() {
             self.set_var("local", Value::Object(locals));
         }
+        self.note_secret_values();
         self.root_attributes(cfg, &content.attributes)?;
         paths::resolve_home(cfg, self.opts.host).map_err(Error::msg)?;
+        self.shared_stack(cfg, content.attributes.get("stack"))?;
         if let Some(b) = &c.defaults {
             self.in_ctx(None, Probes::No, |ctx| {
                 defaults::decode_defaults(cfg, files, self.opts.host, b, ctx)
@@ -396,27 +412,17 @@ impl<'a> Loader<'a, '_> {
         for b in &c.runnables {
             self.declare_runnable(cfg, b)?;
         }
+        // After every other block, so that a name taken twice is said at the `use`.
+        for b in &c.uses {
+            self.declare_use(cfg, b)?;
+        }
         let known = declared(cfg);
         self.publish_runnables(cfg);
+        let unanswered = self.publish_uses(cfg)?;
         self.evaluate(cfg, &mut pending, &known)?;
         self.decode_runnables(cfg, &known)?;
         crate::cycles::check(cfg, files, &self.decl_ranges)?;
-        for p in &pending {
-            let Some(inst) = cfg.instances.get(p.idx) else {
-                continue;
-            };
-            // The shape pass too: its caller may know a module's versions without the module (`lint` does).
-            if inst.kind() == Kind::Module {
-                self.opts
-                    .modules
-                    .check_support(&inst.ty, &inst.version)
-                    .map_err(|e| pos_err(files, &p.def, e, ""))?;
-                let back = crate::validate::hands_back(inst, self.opts.modules);
-                if let Some(i) = cfg.instances.get_mut(p.idx) {
-                    i.hands_back = back;
-                }
-            }
-        }
+        self.check_modules(cfg, &pending)?;
         let (outs, order) = self.in_ctx(None, Probes::No, |ctx| {
             vars::evaluate_outputs(files, &c.outputs, ctx, &self.secrets)
         })?;
@@ -428,6 +434,68 @@ impl<'a> Loader<'a, '_> {
             self.opts.host,
             &self.decl_ranges,
         ));
+        cfg.warnings.extend(self.use_warnings(cfg, &unanswered));
+        Ok(())
+    }
+
+    /// The secret variables' and locals' own values, for the messages of this load. Of a local only a text: an object
+    /// that has a password in it has ordinary words beside it.
+    fn note_secret_values(&mut self) {
+        for (root, name) in self.secrets.references() {
+            let value = match self.base.get(root) {
+                Some(Value::Object(m)) => m.get(name),
+                _ => None,
+            };
+            if let Some(v) = value.filter(|v| root == "var" || v.as_str().is_some()) {
+                self.shown.add_value(v, &format!("{root}.{name}"));
+            }
+        }
+    }
+
+    /// Decides whether this is the shared stack, once, and refuses one that calls itself anything else (`stack`: the
+    /// attribute that did): every project reaches its containers under that name.
+    fn shared_stack(&self, cfg: &mut Config, stack: Option<&Attr<'a>>) -> Result<()> {
+        use doze_projects::shared;
+        cfg.shared = shared::is(Path::new(&cfg.machine_home), Path::new(&cfg.dir));
+        let name = cfg.stack();
+        if !cfg.shared || name == shared::NAME {
+            return Ok(());
+        }
+        let summary = format!(
+            "the stack in {} is the shared stack, and must be called \"{}\", not \"{name}\"",
+            cfg.shared_dir().display(),
+            shared::NAME
+        );
+        let fix = format!(
+            "every project reaches its containers as <name>.{0}.doze: write stack = \"{0}\"",
+            shared::NAME
+        );
+        // With no line to point at, the name is the folder's: the shared folder reached under another name (a link).
+        Err(match stack {
+            Some(a) => pos_err(self.files, &At::new(a.file, a.range), summary, fix),
+            None => Error::msg(format!("{summary}: {fix}")),
+        })
+    }
+
+    /// Whether each module can run the version its block names. The shape pass too: its caller may know a module's
+    /// versions without the module (`lint` does).
+    fn check_modules(&self, cfg: &mut Config, pending: &[Pending<'a>]) -> Result<()> {
+        for p in pending {
+            let Some(inst) = cfg.instances.get(p.idx) else {
+                continue;
+            };
+            if inst.kind() != Kind::Module {
+                continue;
+            }
+            self.opts
+                .modules
+                .check_support(&inst.ty, &inst.version)
+                .map_err(|e| pos_err(self.files, &p.def, e, ""))?;
+            let back = crate::validate::hands_back(inst, self.opts.modules);
+            if let Some(i) = cfg.instances.get_mut(p.idx) {
+                i.hands_back = back;
+            }
+        }
         Ok(())
     }
 

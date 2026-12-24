@@ -64,15 +64,24 @@ pub enum Readied {
     Unsaid,
 }
 
+/// What the owner of an instance's readiness says of one that runs and was not ready in its time.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Late {
+    /// What was missing, in a sentence.
+    pub why: String,
+    /// It may still be setting itself up: the idle rule leaves it alone.
+    pub setting_up: bool,
+}
+
 /// Something outside this engine that owns whether an instance is ready (the containers engine, which probes a
 /// container from inside its VM). It is waited for in place of the process's own check, so the fact has one owner.
 pub trait Readiness: Send + Sync + std::fmt::Debug {
     /// Answers once the start under way is ready or late. Dropped when the process ends first.
     fn wait(&self) -> crate::stack::BoxFuture<'_, Result<Readied, NotReady>>;
 
-    /// Answers once an instance that was late ([`NotReady::Late`]) is ready after all. It was not stopped for being
-    /// late. Dropped when its processes end.
-    fn late_ready(&self) -> crate::stack::BoxFuture<'_, ()>;
+    /// Answers what is said now of an instance that was late ([`NotReady::Late`]), once that is not `known`; `None`: it
+    /// is ready after all. It was not stopped for being late. Dropped when its processes end.
+    fn late_now(&self, known: Option<Late>) -> crate::stack::BoxFuture<'_, Option<Late>>;
 }
 
 /// [`wait_ready`], asking `owner` when there is one.
@@ -268,7 +277,7 @@ mod tests {
             })
         }
 
-        fn late_ready(&self) -> crate::stack::BoxFuture<'_, ()> {
+        fn late_now(&self, _known: Option<Late>) -> crate::stack::BoxFuture<'_, Option<Late>> {
             Box::pin(std::future::pending())
         }
     }

@@ -12,19 +12,50 @@ pub(crate) fn load(
     modules: &dyn doze_config::modules::Modules,
     env: BTreeMap<String, String>,
 ) -> Result<doze_config::Config, String> {
-    with_options(version, modules, env, |opts| doze_config::load(path, opts))
+    with_shares(version, modules, &NotYet, env, |opts| {
+        doze_config::load(path, opts)
+    })
 }
 
-/// A `container` block is not added to a running stack: its engine work (a pull, the container made) is done at
-/// `up`. Refused by name rather than handed to the module pool as if it were a module.
+/// Refuses each `use`: this daemon does not ask the shared stack for its containers, and a stack started with
+/// stand-ins for their addresses would send its apps nowhere.
+struct NotYet;
+
+impl doze_config::Shares for NotYet {
+    fn join(
+        &self,
+        _who: doze_config::Who<'_>,
+        container: &str,
+    ) -> Result<Option<doze_config::Joined>, String> {
+        use crate::shares::{FIX, why};
+        Err(format!("{}: {FIX}", why(container)))
+    }
+}
+
+/// Why a block of this kind is not added to a running stack, for the kinds that are not. A container's engine work (a
+/// pull, the container made) is done at `up`, and so is asking the shared stack for one of its containers.
+fn only_at_up(kind: doze_config::Kind) -> Option<&'static str> {
+    match kind {
+        doze_config::Kind::Container => Some("a container"),
+        doze_config::Kind::Use => Some("a shared container"),
+        doze_config::Kind::Module
+        | doze_config::Kind::App
+        | doze_config::Kind::Service
+        | doze_config::Kind::Task => None,
+    }
+}
+
+/// Refuses a block that is not added to a running stack by name, rather than hand it to the module pool as if it were
+/// a module.
 fn not_live_yet(cfg: &doze_config::Config) -> Result<(), String> {
-    match cfg
+    let refused = cfg
         .instances
         .iter()
-        .find(|i| i.enabled && i.kind() == doze_config::Kind::Container)
-    {
-        Some(i) => Err(format!(
-            "{}: a container is not added to a running stack yet; write it into doze.hcl and run `doze up`",
+        .filter(|i| i.enabled)
+        .find_map(|i| only_at_up(i.kind()).map(|what| (i, what)));
+    match refused {
+        Some((i, what)) => Err(format!(
+            "{}: {what} is not added to a running stack yet; write it into doze.hcl and run `doze up`",
             i.title()
         )),
         None => Ok(()),
@@ -69,9 +100,20 @@ pub(crate) fn parse_block(
     Ok(cfg)
 }
 
+/// `f` with this process's machine, for a read that starts nothing: nobody is asked about a shared container.
 pub(crate) fn with_options(
     version: &str,
     modules: &dyn doze_config::modules::Modules,
+    env: BTreeMap<String, String>,
+    f: impl FnOnce(&doze_config::Options<'_>) -> Result<doze_config::Config, doze_config::Error>,
+) -> Result<doze_config::Config, String> {
+    with_shares(version, modules, &doze_config::NoShares, env, f)
+}
+
+fn with_shares(
+    version: &str,
+    modules: &dyn doze_config::modules::Modules,
+    shares: &dyn doze_config::Shares,
     env: BTreeMap<String, String>,
     f: impl FnOnce(&doze_config::Options<'_>) -> Result<doze_config::Config, doze_config::Error>,
 ) -> Result<doze_config::Config, String> {
@@ -85,6 +127,7 @@ pub(crate) fn with_options(
         modules,
         vars: BTreeMap::new(),
         version: version.into(),
+        shares,
     };
     f(&opts).map_err(|e| e.to_string())
 }
@@ -105,6 +148,12 @@ impl doze_config::host::Host for Overlay<'_> {
     }
     fn home_dir(&self) -> Option<PathBuf> {
         self.os.home_dir()
+    }
+    fn doze_home(&self) -> Option<PathBuf> {
+        match self.env.get("DOZE_HOME").filter(|h| !h.is_empty()) {
+            Some(home) => Some(PathBuf::from(home)),
+            None => self.os.doze_home(),
+        }
     }
     fn valid_domain(&self, host: &str) -> Result<(), String> {
         self.os.valid_domain(host)
@@ -159,5 +208,35 @@ mod tests {
         );
         let off = "container \"search\" {\n  image = \"m:1\"\n  enabled = false\n}\n";
         assert!(super::parse_block(off, &path, "0.0.0", &doze_config::NoModules, env).is_ok());
+    }
+
+    /// A stack with a `use` checks, and does not start: at the block, in a sentence that says what to do.
+    #[test]
+    fn a_use_is_refused_by_the_daemon_alone() {
+        let dir = std::env::temp_dir().join(format!("doze-daemon-use-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("doze.hcl").to_string_lossy().into_owned();
+        let block = "use \"db\" {\n  container = \"postgres\"\n}\n";
+        std::fs::write(&path, block).unwrap();
+        let env = std::collections::BTreeMap::from([(
+            "DOZE_HOME".to_owned(),
+            dir.join("home").to_string_lossy().into_owned(),
+        )]);
+        let none = &doze_config::NoModules;
+        let e = super::load(&path, "0.0.0", none, env.clone()).unwrap_err();
+        assert!(
+            e.contains("doze.hcl line 1:")
+                && e.contains(
+                    "use \"db\": this doze cannot give a stack a part of the shared container \"postgres\" yet"
+                ),
+            "{e}"
+        );
+        super::with_options("0.0.0", none, env.clone(), |o| doze_config::load(&path, o)).unwrap();
+        let e = super::parse_block(block, &path, "0.0.0", none, env).unwrap_err();
+        assert!(
+            e.contains("use \"db\": a shared container is not added to a running stack yet"),
+            "{e}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

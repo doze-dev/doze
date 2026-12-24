@@ -21,6 +21,7 @@
 
 use doze_engine::lifecycle::Now;
 use doze_engine::machine::{Decision, Effect, Machine, Unit};
+use doze_engine::ready::Late;
 use doze_engine::restart::{Policy, Restart};
 use doze_engine::{Cause, State};
 use proptest::prelude::*;
@@ -318,6 +319,12 @@ fn late_step(m: &mut Machine, s: &mut Shell, now: Now, i: &In) {
         }
         In::LateReady(k) => {
             if let Some((g, name)) = pick(&s.units, *k) {
+                let was = m.table().late(&name).is_some();
+                for setting_up in [false, true] {
+                    let why = "busy".into();
+                    m.late_said(&name, g, &Late { why, setting_up }, now);
+                }
+                assert_eq!(m.table().late(&name).is_some(), was, "{name}: only said");
                 let fx = m.late_ready(&name, g, Duration::ZERO, now);
                 assert!(m.table().late(&name).is_none(), "{name} is late and ready");
                 absorb(s, m, fx);

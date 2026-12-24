@@ -97,6 +97,9 @@ pub struct Row {
     pub address: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub url: String,
+    /// What Copy hands over when `address` is not it: a connection string with a secret, drawn as doze.hcl writes it.
+    #[serde(skip)]
+    pub copies: String,
     /// The switch: up or on its way, crashing included.
     pub on: bool,
     /// `doze off` took it out: the switch is greyed and turning it on brings it back.
@@ -225,6 +228,17 @@ pub fn banner(st: &StackView, now: SystemTime) -> Banner {
     }
 }
 
+impl Row {
+    /// What copying its address hands over: the URL, else the address itself.
+    #[must_use]
+    pub fn copied(&self) -> &str {
+        [&self.url, &self.copies]
+            .into_iter()
+            .find(|s| !s.is_empty())
+            .unwrap_or(&self.address)
+    }
+}
+
 /// One running instance's row.
 fn row(v: &InstanceView, i: &words::Instance, snap: &words::Snapshot, now: SystemTime) -> Row {
     let reach = words::reach(i);
@@ -244,6 +258,11 @@ fn row(v: &InstanceView, i: &words::Instance, snap: &words::Snapshot, now: Syste
         awake: words::awake_now(i),
         trouble: words::troubled(i),
         address,
+        copies: if url.is_empty() && !v.url_shown.is_empty() {
+            v.url.clone()
+        } else {
+            String::new()
+        },
         url,
         on: words::switch_on(i),
         off: i.disabled && !i.paused,
@@ -297,7 +316,7 @@ pub(crate) fn address_of(v: &InstanceView, i: &words::Instance) -> (String, Stri
         return (String::new(), String::new());
     }
     if !v.open_url.is_empty() {
-        return (v.open_url.clone(), v.open_url.clone());
+        return (v.shown(&v.open_url).into_owned(), v.open_url.clone());
     }
     if !v.address.is_empty() {
         // The daemon made the address and said nothing opens: its connection string, or the address; no link.

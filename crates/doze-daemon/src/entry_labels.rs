@@ -24,11 +24,6 @@ pub(super) fn labels(
 
 /// What the config says about one instance, and what the zone granted it (its name, its listeners).
 pub(crate) fn label(i: &Instance, cat: &Catalog, grant: Option<&Grant>) -> Labels {
-    let run = match &i.spec {
-        Spec::Command(c) => c.run.clone(),
-        Spec::Container(c) => c.image.clone(),
-        _ => String::new(),
-    };
     let host = grant.map(|g| g.host.clone()).unwrap_or_default();
     let named = !host.is_empty();
     let mut l = Labels {
@@ -37,7 +32,7 @@ pub(crate) fn label(i: &Instance, cat: &Catalog, grant: Option<&Grant>) -> Label
         kind: String::new(),
         engine: i.ty.clone(),
         version: i.version.clone(),
-        run,
+        run: i.run_shown(),
         needs: i.deps.iter().map(|d| d.name.clone()).collect(),
         endpoint: doze_config::instance_addr(i, cat).unwrap_or_default(),
         domain: host,
@@ -68,6 +63,9 @@ pub(crate) fn label(i: &Instance, cat: &Catalog, grant: Option<&Grant>) -> Label
             .manifest_for(&i.ty, &i.version)
             .and_then(|m| m.client)
             .map(|c| crate::client::template(c, &p.url, &p.extras));
+        if let std::borrow::Cow::Owned(shown) = i.shown.text(&p.url) {
+            l.url_shown = shown;
+        }
         (l.url, l.env_var, l.env, l.client) = (p.url, p.env_var, p.env, p.client);
     }
     if let Some((url, front)) = console_of(i, cat, grant) {

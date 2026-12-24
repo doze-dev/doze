@@ -13,13 +13,15 @@ pub struct Labels {
     /// The engine (module) name: `postgres`, `app`, ….
     pub engine: String,
     pub version: String,
-    /// The command line an app runs, as words for people.
+    /// The command line an app runs, as words for people: a secret in it as doze.hcl writes it.
     pub run: String,
     pub needs: Vec<String>,
     /// Where clients reach it (`host:port`).
     pub endpoint: String,
     pub domain: String,
     pub url: String,
+    /// `url` as it is shown, when it holds a secret ([`InstanceView::url_shown`]).
+    pub url_shown: String,
     /// `url` is the instance's own to say (a container's or a service's `url` in doze.hcl): shown as it is, as a
     /// module's is, never replaced by what Open opens.
     pub own_url: bool,
@@ -106,7 +108,7 @@ pub(crate) fn snapshot(
         .map(|i| {
             let mut v = view(e, i, labels.get(&i.name), around);
             if let Some(p) = containers.iter().find(|p| p.want().block == i.name) {
-                followed(&mut v, i, p.seen());
+                followed(&mut v, i, &p.said());
             }
             v
         })
@@ -114,12 +116,19 @@ pub(crate) fn snapshot(
 }
 
 /// A container block's view said from the engine's phase `seen` (`truth::shown`); its intents (`disabled`, `paused`)
-/// travel beside it, as every instance's do.
-pub(crate) fn followed(v: &mut InstanceView, i: &Instance, seen: crate::container::Seen) {
-    v.container = seen.word().into();
-    v.state = crate::container::truth::shown(i.state, seen).into();
-    if seen == crate::container::Seen::Late {
+/// travel beside it, as every instance's do. One that is late says so as a condition of a running instance, in the
+/// engine's own words, so that every surface that says conditions says what was missing.
+pub(crate) fn followed(v: &mut InstanceView, i: &Instance, said: &crate::container::truth::Heard) {
+    v.container = said.seen.word().into();
+    v.state = crate::container::truth::shown(i.state, said.seen).into();
+    if let Some(late) = &said.late {
         v.healthy = Some(false);
+        v.checks.push(doze_control::CheckView {
+            id: "not_ready".into(),
+            name: late.why.clone(),
+            status: "warn".into(),
+            ..Default::default()
+        });
     }
 }
 
@@ -166,6 +175,7 @@ pub(crate) fn view(e: &Engine, i: &Instance, l: Option<&Labels>, around: &Around
         localhost: l.localhost,
         name_held: l.name_held,
         url,
+        url_shown: l.url_shown,
         env_var: l.env_var,
         env: l.env,
         client: l.client,

@@ -275,7 +275,7 @@ fn the_view_says_the_engines_phase() {
         state: "reaped".into(),
         ..Default::default()
     };
-    crate::view::followed(&mut v, &i, Seen::Awake);
+    crate::view::followed(&mut v, &i, &Seen::Awake.into());
     assert_eq!(
         (v.state.as_str(), v.container.as_str()),
         ("active", "awake")
@@ -284,11 +284,51 @@ fn the_view_says_the_engines_phase() {
         disabled: true,
         ..Default::default()
     };
-    crate::view::followed(&mut off, &i, Seen::Stopped);
+    crate::view::followed(&mut off, &i, &Seen::Stopped.into());
     assert_eq!(
         (off.state.as_str(), off.container.as_str(), off.disabled),
         ("reaped", "stopped", true)
     );
+}
+
+/// What the engine says of a late container reaches the stack as it is, and people as a condition of a running one: what
+/// was missing, and that it is kept awake for its work.
+#[test]
+fn a_late_one_says_what_was_missing_wherever_a_person_looks() {
+    let view = |state: &str, why: &str, setting_up: bool| {
+        let v = serde_json::json!({"id": "5ea7", "name": "shop-pg", "image": "postgres:17",
+            "image_digest": format!("sha256:{}", "b".repeat(64)), "phase": "running", "created_ms": 1, "request": {},
+            "sleep": {"rule": "never"},
+            "ready": {"state": state, "probe": "port 5432", "within_ms": 60000, "why": why, "setting_up": setting_up}});
+        serde_json::from_value::<doze_containers_proto::control::ContainerView>(v).unwrap()
+    };
+    let i = doze_engine::Instance {
+        name: "pg".into(),
+        state: State::Idle,
+        ..Default::default()
+    };
+    let missing = "not ready within 60 s: port 5432 does not listen";
+    let busy = format!("{missing}; still at work after an hour, so it is kept awake");
+    for (why, setting_up) in [(missing, true), (busy.as_str(), true), (missing, false)] {
+        let heard = Heard::of_view(Some(&view("not-ready", why, setting_up)));
+        let late = heard.late.clone().unwrap();
+        assert_eq!((late.why.as_str(), late.setting_up), (why, setting_up));
+        let mut v = doze_control::InstanceView {
+            kind: "container".into(),
+            ..Default::default()
+        };
+        crate::view::followed(&mut v, &i, &heard);
+        assert_eq!(
+            (v.container.as_str(), v.healthy),
+            ("not-ready", Some(false))
+        );
+        // A condition is what `doze status`, `doze why` and the app's row say of one that runs (`doze_display`).
+        let said: Vec<&str> = v.checks.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(said, [why]);
+    }
+    // One that is ready says nothing of it, whatever else is in its view.
+    let ready = Heard::of_view(Some(&view("ready", missing, true)));
+    assert_eq!(ready, Seen::Awake.into());
 }
 
 /// `docker stop` of a stack's running container: said as stopped, never as a crash, and its instance stopped cleanly;

@@ -119,7 +119,13 @@ pub fn clean_instance(v: &mut Instance) {
     if let Some(task) = v.task.as_mut() {
         clean_in_place(&mut task.why, clean);
     }
-    for s in [&mut v.name, &mut v.run, &mut v.url, &mut v.domain] {
+    for s in [
+        &mut v.name,
+        &mut v.run,
+        &mut v.url,
+        &mut v.url_shown,
+        &mut v.domain,
+    ] {
         clean_in_place(s, clean);
     }
 }

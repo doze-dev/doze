@@ -33,16 +33,18 @@ pub(crate) struct Restarted {
     pub(crate) lost: Vec<String>,
 }
 
-/// Stops the stack's daemon and starts it again from doze.hcl as it is now. The caller holds the stack lock. `why`
+/// Stops the stack's daemon and starts it again from doze.hcl as it is now, `cfg`, unless the new one would refuse it
+/// ([`crate::shared::can_start`]): then nothing is stopped. The caller holds the stack lock. `why`
 /// says why in a refusal (`search's block changed since the daemon started`); `then` is the command to run after a
 /// manual restart (`doze up`).
 pub(crate) fn restart(
     ctx: &mut Ctx<'_>,
     mode: &Mode,
-    stack: &Stack,
+    (stack, cfg): (&Stack, &doze_config::Config),
     conn: Connection,
     (why, then): (&str, &str),
 ) -> Result<Restarted, Diagnostic> {
+    crate::shared::can_start(cfg)?;
     let snap = stack::snapshot(&conn)?;
     let awake: Vec<String> = snap
         .instances

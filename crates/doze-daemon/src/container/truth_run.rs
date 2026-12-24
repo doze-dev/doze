@@ -15,7 +15,7 @@
 //! never the last one heard while it runs.
 
 use super::ContainerPlanner;
-use super::truth::{self, Asked, Fix, Seen};
+use super::truth::{self, Asked, Fix, Heard, Seen};
 use doze_containers_proto::control::EventKind;
 use doze_engine::State;
 use doze_engine::events::Cause;
@@ -182,8 +182,8 @@ pub(super) fn follow_once(
     true
 }
 
-/// What the engine has `p`'s container doing now.
-async fn look(p: &ContainerPlanner) -> Result<Seen, String> {
+/// What the engine says of `p`'s container now.
+async fn look(p: &ContainerPlanner) -> Result<Heard, String> {
     let (socket, name) = (p.socket.clone(), p.want.container.clone());
     tokio::task::spawn_blocking(move || super::engine::look(&socket, &name))
         .await
@@ -192,7 +192,7 @@ async fn look(p: &ContainerPlanner) -> Result<Seen, String> {
 
 /// Looks at one container afresh (an event only says when), and has the stack say what it is.
 async fn hear(engine: &doze_engine::Engine, p: &ContainerPlanner) {
-    if p.heard(look(p).await.unwrap_or(Seen::Unknown)) {
+    if p.heard(look(p).await.unwrap_or_default()) {
         engine.nudge();
     }
 }
@@ -242,7 +242,8 @@ async fn bring(engine: &doze_engine::Engine, p: &ContainerPlanner, seen: Seen) {
 /// The container was last heard asleep and its instance runs: `run` is stopped, if that is still so. A phase takes a
 /// moment to be heard, so the sleep may be of the run before (its container woke since), or the run may be on its way
 /// out already (its own stop put the container to sleep). A connection comes in both, and acting on what was heard
-/// stopped the very start that connection was waiting for.
+/// stopped the very start that connection was waiting for. A run that is starting, or late and still setting itself up, is
+/// up by the same look, and is left too.
 async fn sleep_here(
     engine: &doze_engine::Engine,
     p: &ContainerPlanner,
@@ -253,10 +254,11 @@ async fn sleep_here(
     let Some(run) = run else {
         return;
     };
-    let Ok(now) = look(p).await else {
+    let Ok(heard) = look(p).await else {
         return;
     };
-    if p.heard(now) {
+    let now = heard.seen;
+    if p.heard(heard) {
         engine.nudge();
     }
     if !matches!(now, Seen::Asleep | Seen::Halted) || engine.run_of(block) != Some(run) {
@@ -292,7 +294,7 @@ pub(super) async fn apply(
         Fix::Adopt => match engine.wake(&p.want.block, Cause::Connection).await {
             Ok(_) => Ok(()),
             Err(e) => {
-                let seen = look(p).await.unwrap_or(Seen::Unknown);
+                let seen = look(p).await.unwrap_or_default().seen;
                 if matches!(seen, Seen::Starting | Seen::Late | Seen::Unknown) {
                     return Err(format!("it is not ready ({e}); it is left to run"));
                 }
@@ -344,8 +346,8 @@ pub(super) async fn after_look(
 ) -> Result<(), String> {
     let name = &p.want.container;
     let first = look(p).await?;
+    let fix = truth::after(asked, first.seen);
     p.heard(first);
-    let fix = truth::after(asked, first);
     if fix == Fix::Nothing || asked == Asked::Sleep && woken() {
         return Ok(());
     }
@@ -356,8 +358,9 @@ pub(super) async fn after_look(
     })
     .await
     .map_err(|e| e.to_string())?;
-    let seen = look(p).await?;
-    p.heard(seen);
+    let last = look(p).await?;
+    let seen = last.seen;
+    p.heard(last);
     match (done, truth::after(asked, seen)) {
         (Ok(()), Fix::Nothing) => Ok(()),
         (Ok(()), _) if asked == Asked::Sleep && woken() => Ok(()),

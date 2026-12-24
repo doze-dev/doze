@@ -45,6 +45,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
     let cfg = stack.loader.shape(&stack.project)?;
     let asked = stack::unique(&a.services);
     check(&cfg, &asked, a)?;
+    crate::shared::can_start(&cfg)?;
     // A container that cannot reach what it reads is said before anything starts (doze lint says it too).
     for w in doze_config::container_vm::warnings(&cfg) {
         notices.add(w);
@@ -134,7 +135,7 @@ fn converge(
         (None, Some(urls)) => format!("{urls} changed in doze.hcl"),
     };
     let why = why.as_str();
-    let r = crate::cmd::reread::restart(ctx, mode, stack, conn, (why, "doze up"))?;
+    let r = crate::cmd::reread::restart(ctx, mode, (stack, cfg), conn, (why, "doze up"))?;
     if !mode.quiet {
         let line = crate::cmd::reread::said(why, &r.lost);
         let _ = writeln!(ctx.err, "{}", mode.err().dim(&line));
