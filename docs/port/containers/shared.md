@@ -24,6 +24,10 @@ nobody is cut off in the middle (`door.rs`). Whoever comes too late is told `lea
   or off (`share/unused.rs`). The app and the CLI looking on are no use of it. A container that never sleeps keeps it. The
   next project that needs a container starts it again; until then nobody reaches one, as with a project after its `down`.
 
+**Known limit.** When the daemon is killed or crashes while a container is awake and no project is connected, nobody puts that
+container to sleep: it stays awake, with its memory, and is reached by nobody. The next daemon does it as it starts, when a
+project needs a shared container again. With a project connected that is at once, as its daemon starts the next one.
+
 ## The record
 
 `shares.json` in that state folder is the only list. For each name it has:
