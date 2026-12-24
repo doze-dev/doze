@@ -2,14 +2,16 @@
 //! `cargo xtask containers-assets --only kernel,agent,helper,daemon` built (doze-containers' docs/port/containers/PACKAGING.md).
 //!
 //! ```text
-//! Contents/Helpers/doze-containersd            the daemon     } code, where Apple puts helper tools, sealed by the
+//! Contents/Helpers/doze-containerd             the daemon     } code, where Apple puts helper tools, sealed by the
 //! Contents/Helpers/doze-vmm                    the VM helper  } bundle's signature as nested code
 //! Contents/Resources/containers/Image          the kernel     } data, sealed by the bundle's signature as resources
 //! Contents/Resources/containers/initramfs.cpio the agent      }
 //! Contents/Resources/containers/manifest.json  the set's manifest, unchanged
-//! Contents/Resources/containers/doze-containersd -> ../../Helpers/doze-containersd
+//! Contents/Resources/containers/doze-containerd -> ../../Helpers/doze-containerd
 //! Contents/Resources/containers/doze-vmm         -> ../../Helpers/doze-vmm
 //! ```
+//!
+//! An engine up to 0.1.10 has its daemon under the name `doze-containersd`, and goes in under it.
 //!
 //! The two links make `Contents/Resources/containers` a whole asset set (what the daemon's `--assets` takes, its
 //! manifest check passing through them), and the one directory `doze containers install` copies, links followed,
@@ -25,8 +27,20 @@ use std::process::Command;
 
 use crate::engine_manifest::{Written, sha256};
 
-/// The set's programs (into `Contents/Helpers`, linked from the set's directory) and its data.
-const PROGRAMS: [&str; 2] = ["doze-containersd", "doze-vmm"];
+/// Where a set has its daemon: the very file the installed programs find it by.
+#[path = "../../crates/doze-containers-client/src/launchd/daemon.rs"]
+#[allow(dead_code, unreachable_pub)]
+// WHY: the file is the SDK's, public there, and its older name is for the installer
+mod daemon;
+
+/// The set's programs (into `Contents/Helpers`, linked from the set's directory), its daemon under the name `dir` has it.
+fn programs(dir: &Path) -> [String; 2] {
+    let daemon = daemon::daemon_in(dir);
+    let name = daemon.file_name().unwrap_or_default();
+    [name.to_string_lossy().into_owned(), "doze-vmm".to_owned()]
+}
+
+/// The set's data.
 const DATA: [&str; 2] = ["Image", "initramfs.cpio"];
 /// The only entitlement any program of the engine carries, and only the helper.
 const VIRTUALIZATION: &str = "com.apple.security.virtualization";
@@ -45,7 +59,8 @@ pub(crate) fn add(app: &Path, set: &Path, release: bool) -> Result<(), String> {
             written.commit
         ));
     }
-    for name in PROGRAMS.iter().chain(&DATA) {
+    let programs = programs(set);
+    for name in programs.iter().map(String::as_str).chain(DATA) {
         let Some((bytes, sha)) = written.file(name) else {
             return Err(format!(
                 "{} names no {name}: build the whole engine with `cargo xtask containers-assets --only \
@@ -70,7 +85,7 @@ pub(crate) fn add(app: &Path, set: &Path, release: bool) -> Result<(), String> {
     for dir in [&helpers, &resources] {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
-    for name in PROGRAMS {
+    for name in &programs {
         copy(&set.join(name), &helpers.join(name))?;
         link(&format!("../../Helpers/{name}"), &resources.join(name))?;
     }
@@ -109,15 +124,15 @@ fn link(_: &str, _: &Path) -> Result<(), String> {
 /// the virtualization entitlement. Nothing to check in a bundle without the engine.
 pub(crate) fn check_signed(app: &Path) -> Result<(), String> {
     let helpers = app.join("Contents/Helpers");
-    if !helpers.join("doze-containersd").exists() {
+    if !daemon::daemon_in(&helpers).exists() {
         return Ok(());
     }
     let team = |path: &Path| -> Result<String, String> {
         Ok(signature(path)?.team.unwrap_or_else(|| "ad hoc".into()))
     };
     let ours = team(&app.join("Contents/MacOS/doze-app"))?;
-    for name in PROGRAMS {
-        let path = helpers.join(name);
+    for name in programs(&helpers) {
+        let path = helpers.join(&name);
         let out = Command::new("codesign")
             .args(["--verify", "--strict"])
             .arg(&path)
@@ -217,19 +232,12 @@ mod tests {
 
     /// A set as `containers-assets` writes one, with stand-in files.
     #[allow(clippy::unwrap_used)] // WHY: a test
-    fn fake_set(root: &Path, dirty: bool, daemon: bool) -> std::path::PathBuf {
+    fn fake_set(root: &Path, dirty: bool, daemon: Option<&str>) -> std::path::PathBuf {
         let set = root.join("set");
         std::fs::create_dir_all(&set).unwrap();
         let mut files = Vec::new();
-        for (name, bytes) in [
-            ("Image", 30),
-            ("initramfs.cpio", 20),
-            ("doze-vmm", 10),
-            ("doze-containersd", 40),
-        ] {
-            if name == "doze-containersd" && !daemon {
-                continue;
-            }
+        let whole = [("Image", 30), ("initramfs.cpio", 20), ("doze-vmm", 10)];
+        for (name, bytes) in whole.into_iter().chain(daemon.map(|name| (name, 40))) {
             std::fs::write(set.join(name), vec![7u8; bytes]).unwrap();
             let sha = sha256(&vec![7u8; bytes]).unwrap();
             files.push(format!(
@@ -247,13 +255,20 @@ mod tests {
     #[test]
     #[allow(clippy::unwrap_used)] // WHY: a test
     fn the_set_goes_in_as_helpers_and_resources_with_links_that_make_one_asset_directory() {
-        let root = std::env::temp_dir().join(format!("xtask-appc-{}", std::process::id()));
+        for daemon in ["doze-containerd", "doze-containersd"] {
+            the_set_goes_in(daemon);
+        }
+    }
+
+    #[allow(clippy::unwrap_used)] // WHY: a test
+    fn the_set_goes_in(daemon: &str) {
+        let root = std::env::temp_dir().join(format!("xtask-appc-{daemon}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
-        let set = fake_set(&root, false, true);
+        let set = fake_set(&root, false, Some(daemon));
         let app = root.join("Doze.app");
         add(&app, &set, true).unwrap();
         let res = app.join("Contents/Resources/containers");
-        for name in PROGRAMS {
+        for name in [daemon, "doze-vmm"] {
             assert_eq!(
                 std::fs::read(app.join("Contents/Helpers").join(name)).unwrap(),
                 std::fs::read(set.join(name)).unwrap()
@@ -282,7 +297,7 @@ mod tests {
     fn a_changed_file_a_part_set_or_a_dirty_set_for_release_is_refused() {
         let root = std::env::temp_dir().join(format!("xtask-appc-bad-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
-        let set = fake_set(&root, true, true);
+        let set = fake_set(&root, true, Some("doze-containerd"));
         // Dirty: fine for a dev bundle, refused for a signed one.
         assert!(add(&root.join("dev/Doze.app"), &set, false).is_ok());
         assert!(
@@ -298,11 +313,11 @@ mod tests {
                 .contains("changed after")
         );
         // A set without the daemon (the default `containers-assets` set).
-        let part = fake_set(&root.join("part"), false, false);
+        let part = fake_set(&root.join("part"), false, None);
         assert!(
             add(&root.join("b/Doze.app"), &part, false)
                 .unwrap_err()
-                .contains("names no doze-containersd")
+                .contains("names no doze-containerd")
         );
         let _ = std::fs::remove_dir_all(&root);
     }

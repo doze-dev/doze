@@ -7,7 +7,7 @@
       "state": "ok"
     },
     {
-      "detail": "doze-containersd is not beside this program (Doze.app's Resources, or libexec/doze-containers): the host's checks were not made; the program comes in doze-containers' download (Homebrew, the tarball) or in Doze.app",
+      "detail": "doze-containerd is not beside this program (Doze.app's Resources, or libexec/doze-containers): the host's checks were not made; the program comes in doze-containers' download (Homebrew, the tarball) or in Doze.app",
       "name": "program",
       "ok": true,
       "state": "warn"

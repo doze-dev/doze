@@ -167,7 +167,7 @@ pub fn program_missing(os: Os, inv: &Invocation) -> Check {
     let c = Check::new(
         "program",
         State::Warn,
-        "doze-containersd is not beside this program (Doze.app's Resources, or libexec/doze-containers)",
+        "doze-containerd is not beside this program (Doze.app's Resources, or libexec/doze-containers)",
     );
     match os {
         Os::Linux => c.more("the host's checks were not made").fix(inv.cmd("install")),
@@ -188,7 +188,7 @@ pub fn host_unanswered(program: &str) -> Check {
     )
 }
 
-/// A row of the engine's own doctor (`doze-containersd --doctor --json`): `found` is its `yes`, `no` or `unknown`.
+/// A row of the engine's own doctor (`doze-containerd --doctor --json`): `found` is its `yes`, `no` or `unknown`.
 #[must_use]
 pub fn host_row(name: &str, found: Option<&str>, required: bool, detail: &str) -> Check {
     let state = match (found, required) {

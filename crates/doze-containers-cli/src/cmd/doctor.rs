@@ -2,7 +2,7 @@
 //! container, a published port answering on this machine).
 //!
 //! The rows that start nothing: the socket answers (`engine.status`, never wakes); the host as the engine sees it
-//! (`doze-containersd --doctor --json`: virtualization and APFS on a Mac, the kernel's features on Linux, the asset
+//! (`doze-containerd --doctor --json`: virtualization and APFS on a Mac, the kernel's features on Linux, the asset
 //! manifest), so nothing of the engine is linked; the socket's path fits a Unix socket; the docker CLI on the PATH
 //! (Doze brings none: the install line for this system); who holds the default socket; the `doze` context when
 //! there is something to say about it. A missing engine is a warning here, not a failure: it is installed
@@ -13,6 +13,7 @@ use crate::out::{Done, Outcome, View};
 use crate::place::{Conn, Place};
 use crate::render::checks::Checks;
 use doze_containers_client::dirs::MAX_SOCKET_PATH;
+use doze_containers_client::launchd::daemon_in;
 use doze_containers_view::doctor::{self, Check, State};
 use std::path::PathBuf;
 
@@ -23,7 +24,7 @@ use std::path::PathBuf;
 pub(crate) fn program(x: &Run<'_, '_>) -> Option<PathBuf> {
     set_dirs(x)
         .iter()
-        .map(|d| d.join("doze-containersd"))
+        .map(|d| daemon_in(d))
         .find(|p| p.is_file())
 }
 
@@ -81,7 +82,7 @@ pub(crate) fn rows(x: &Run<'_, '_>) -> Vec<Check> {
     out
 }
 
-/// The host as the engine sees it, from `doze-containersd --doctor --json` (its own `socket path` row is ours).
+/// The host as the engine sees it, from `doze-containerd --doctor --json` (its own `socket path` row is ours).
 fn host_rows(x: &Run<'_, '_>, place: &Place) -> Vec<Check> {
     let Some(program) = program(x) else {
         return vec![doctor::program_missing(
