@@ -46,7 +46,9 @@ if (unknown.length) {
   process.exit(2);
 }
 
-/** `count` ports in a row of free ones, each still free with 1000 and with 2000 added (a project's own container and its second app have those). */
+/** `count` free ports, each still free with 1000 and with 2000 added (a project's own container and its second app have
+ * those). None is one that a doze gives its services (20,000 to 32,000, `doze-engine/src/ports.rs`) or that macOS hands out
+ * (from 49,152): somebody else here may be about to use it. */
 async function freePorts(count: number): Promise<number[]> {
   const free = (port: number) =>
     new Promise<boolean>((ok) => {
@@ -56,8 +58,9 @@ async function freePorts(count: number): Promise<number[]> {
     });
   const found: number[] = [];
   while (found.length < count) {
-    const port = 21_000 + Math.floor(Math.random() * 20_000);
-    if (!found.includes(port) && (await free(port)) && (await free(port + 1000)) && (await free(port + 2000))) found.push(port);
+    const port = 33_000 + Math.floor(Math.random() * 12_000);
+    const near = found.some((p) => [0, 1000, 2000].includes(Math.abs(p - port)));
+    if (!near && (await free(port)) && (await free(port + 1000)) && (await free(port + 2000))) found.push(port);
   }
   return found;
 }
