@@ -21,24 +21,28 @@ pub(crate) async fn answer(d: &Daemon, req: &doze_control::Request) -> Response 
         return failed(&format!("unknown op: {}", req.op), "");
     };
     // A read changes nothing, and is answered also while the daemon ends.
-    let _inside = if reads(op) || op == Op::ShareStop {
-        None
-    } else {
-        match d.inner.door.enter() {
-            Some(inside) => Some(inside),
-            None => return failed(crate::share::LEAVING, fault::LEAVING),
-        }
+    if reads(op) || op == Op::ShareStop {
+        return act(d, op, req).await;
+    }
+    let Some(_inside) = d.inner.door.enter() else {
+        return failed(crate::share::LEAVING, fault::LEAVING);
     };
-    let meant;
-    let req = if d.inner.host.is_some() && !req.db.is_empty() {
-        meant = doze_control::Request {
-            db: d.meant(&req.db).await,
-            ..req.clone()
-        };
-        &meant
-    } else {
-        req
+    act(d, op, req).await
+}
+
+/// Does `op`; on a shared container its `db` may also be the image.
+async fn act(d: &Daemon, op: Op, req: &doze_control::Request) -> Response {
+    if d.inner.host.is_none() || req.db.is_empty() {
+        return dispatch(d, op, req).await;
+    }
+    let meant = doze_control::Request {
+        db: d.meant(&req.db).await,
+        ..req.clone()
     };
+    dispatch(d, op, &meant).await
+}
+
+async fn dispatch(d: &Daemon, op: Op, req: &doze_control::Request) -> Response {
     let done = match op {
         Op::Status => return status(d).await,
         Op::Logs => return logs(d, req).await,
