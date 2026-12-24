@@ -1,4 +1,4 @@
-//! A container of the shared stack: planned as any other, and every stack's part that is due is made in it each time it
+//! A shared container: planned as any other, and every project's part that is due is made in it each time it
 //! became ready, before the connection that woke it goes through.
 
 use super::Parts;

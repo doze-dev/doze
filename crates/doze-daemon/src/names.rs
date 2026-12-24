@@ -85,7 +85,7 @@ impl std::fmt::Display for BindError {
 impl Zone {
     /// The zone for a loaded config: joined (the stack's name claimed) when names are on, else a handle that claims
     /// nothing. Refuses a reserved stack name and one another project holds, as Go did, and the name the
-    /// addresses of shared containers use, names on or off.
+    /// addresses of shared containers use, names on or off, but for doze's own daemon that runs them.
     pub fn for_config(cfg: &doze_config::Config) -> Result<Zone, String> {
         let home = PathBuf::from(&cfg.home);
         let stack = cfg.stack();
@@ -432,16 +432,15 @@ fn backend_of(f: &Fronted, inst: &str, l: &ListenerPlan, run_dir: &Path) -> Addr
     }
 }
 
-/// An error when a project's stack has the name that doze's own daemon for the shared containers has.
+/// An error when the stack is called what only doze may call one: its services would sit among the shared containers.
 fn refuse_shared_name(cfg: &doze_config::Config) -> Result<(), String> {
-    use doze_projects::shared;
-    if crate::share::is_host(cfg) || cfg.stack() != shared::NAME {
+    use doze_projects::shared::NAME;
+    if crate::share::is_host(cfg) || cfg.stack() != NAME {
         return Ok(());
     }
     Err(format!(
-        "a stack cannot be called {:?}: doze has it for the containers projects share. Set another stack = \"…\" in this \
-         project's doze.hcl",
-        shared::NAME
+        "a stack cannot be called {NAME:?}: the containers that projects share have their addresses under that name \
+         (<name>.{NAME}.doze). Set another stack = \"…\" in this project's doze.hcl"
     ))
 }
 

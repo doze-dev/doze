@@ -14,8 +14,8 @@ impl Drop for World {
     }
 }
 
-const REFUSED: &str = "a stack cannot be called \"shared\": doze has it for the containers projects share. Set another \
-                       stack = \"…\" in this project's doze.hcl";
+const REFUSED: &str = "a stack cannot be called \"shared\": the containers that projects share have their addresses under \
+                       that name (<name>.shared.doze). Set another stack = \"…\" in this project's doze.hcl";
 
 impl World {
     fn new(tag: &str) -> World {

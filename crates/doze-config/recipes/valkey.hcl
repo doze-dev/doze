@@ -1,5 +1,5 @@
 # Valkey: a numbered database for each project, from 1; 0 is left for you. The image has 16, so 15 projects fit. There
-# is no password, and messages (PUBLISH) reach every project. If shares.json is lost, the numbers are given out again.
+# is no password between them, and messages (PUBLISH) reach every project.
 
 recipe "valkey/valkey" {
   image = asked.image
@@ -9,6 +9,8 @@ recipe "valkey/valkey" {
 
   volume "data" { path = "/data" }
 
+  # `remove` is one script, so a number Valkey refuses empties nothing: `valkey-cli -n 99 flushdb` would go on and empty
+  # database 0.
   per_stack {
     numbers = 15
     setup   = "valkey-cli -e select $NUMBER"

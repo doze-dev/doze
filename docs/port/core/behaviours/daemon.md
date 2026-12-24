@@ -108,15 +108,18 @@ Both are filled from the module's own answer (`Catalog::published`). A container
 
 - The `reread` op (`reread.rs`): doze.hcl read again for what needs no restart, today each block's `url` and the outputs that read one. The labels are made again where the instance's listener is, so views, `doze env` and `doze connect` say the new URL; nothing stops, starts or is bound again. Refused when anything else the daemon runs with differs from what it started with: a block's print in `run/blocks.json` (which holds a print of the `url` beside `fp`, as `url`) or a stack-wide setting's in `run/settings.prints` (`stack`, `home`, `data_dir`, `defaults`, `tls`). Not seen, as nothing runs with them: where a block is in the file, and the file's words that tooltips quote; an `output` that changed alone is taken with the next reread or start; a daemon without the op answers "unknown op". `doze up` asks it, and restarts the daemon when it refuses.
 - `Response.reread` and `Frame.reread` (a time, omitted when zero): when doze.hcl was last read again. On an instances frame it is said once, so an open page stops saying the file changed; `loaded` stays the daemon's start.
-- The `share.` ops (`share/answer.rs`), the shared stack's daemon alone: another stack's daemon asks for its part of a
-  container. `Request.share` says who asks, and for which image (however it is spelled): `image`, `stack`, `dir`, `no_names` (told the loopback address when there is
-  one), `forget`. `share.join` puts the part on the record and wakes nothing; `share.ready` also wakes the container and
+- The `share.` ops (`share/answer.rs`), the daemon of the shared containers alone (`../../containers/shared.md`): a
+  project's daemon asks for its part of the container of an image. `Request.share` says who asks, and for which image (however
+  it is spelled): `image`, `stack`, `dir`, `no_names` (told the loopback address when there is one), `forget`.
+  `share.join` puts the part on the record, adds the container when nobody had it, and wakes nothing; `share.ready` also wakes the container and
   answers once the part is made; `share.reset` deletes the part's data and makes it again, or lets it go (`forget`). Each
   answers `Response.share`: `address`, `url` (with the password: this is the one place it is ever sent), `made` (empty while it
-  is not; another word when the stack starts with no data). Refused: with `not_found` for a container that is not shared,
-  `off` for one that is off or disabled, `starting` when it runs and is not ready in its time (asked again later, it
-  answers), `usage` without `share` or in a stack that is not the shared one. A daemon without the ops answers "unknown op",
-  which `doze-control`'s client says as "the shared stack runs an older doze", with what to run.
+  is not; another word when the stack starts with no data). Refused: with `not_found` for an image doze has no recipe for, `off` for
+  one that is off, `starting` when it runs and is not ready in its time (asked again later, it
+  answers), `usage` without `share`, for what is no image, or in any other daemon. A daemon without the ops answers "unknown op",
+  which `doze-control`'s client says as another version of doze, with what to do.
+- In that daemon `sleep`, `wake`, `restart`, `off`, `on` and `reset` take an image too. `reread` and, for now, `reset` are
+  refused.
 - `share.stop` (`share/leave.rs`, `door.rs`): a newer doze (`Request.build`) asks the daemon of the shared containers to
   end, so its own takes its place. The daemon decides under the one lock that lets connections in: nobody connected and no
   join, setup, reset or other change under way, and it shuts its door, answers `ok` and ends; the asker waits until the daemon
