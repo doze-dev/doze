@@ -150,6 +150,7 @@ fn a_containers_reset_names_its_volumes_and_what_is_left() {
         leaves: vec![item("folder", "/seed", "a folder of this machine")],
         again: vec!["migrate".into()],
         restart: vec!["api".into()],
+        through: vec!["seed".into()],
         empty: true,
         refused: String::new(),
     };
@@ -172,6 +173,10 @@ fn a_containers_reset_names_its_volumes_and_what_is_left() {
             row(
                 "then",
                 "the next wake starts it empty, and migrate runs again when it is next needed; api is awake already: `doze restart api` runs it now"
+            ),
+            row(
+                "by hand",
+                "seed reached its old data through an app, so it does not run again by itself: `doze task seed` runs it"
             ),
             row("way back", "none. There is no snapshot."),
         ]
