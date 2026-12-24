@@ -94,6 +94,15 @@ impl Hidden {
         ))
     }
 
+    /// A connection to it, when it is there. Blocks.
+    pub(super) fn there(&self) -> Result<Connection, String> {
+        if !ctl::running(&self.run) {
+            return Err("it is not running".into());
+        }
+        let c = Client::socket(self.run.socket()).named("stack").dial();
+        c.map_err(|e| e.to_string())
+    }
+
     /// The daemon at `c` is an older doze's and ends to make room, as nobody uses it. In use, or too old to know the
     /// question, it runs on and is used as it is.
     fn replaced(&self, c: &Connection) -> bool {
@@ -209,7 +218,7 @@ impl Again {
     }
 }
 
-fn leaving(e: &Error) -> bool {
+pub(super) fn leaving(e: &Error) -> bool {
     matches!(e, Error::Daemon { code, .. } if code == fault::LEAVING)
 }
 

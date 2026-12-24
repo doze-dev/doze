@@ -10,13 +10,14 @@ use doze_control::{Client, Request, Response};
 use doze_engine::stack::When;
 use doze_engine::tasks::TaskSpec;
 use doze_engine::{Cause, Engine, ProcessSpec, Service, State};
+use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 use std::sync::atomic::Ordering;
 
 /// doze's daemon for shared containers, serving in a doze home of its own, and one stack that uses its `db`.
 struct World {
     hidden: Shared,
-    _serving: crate::Serving,
+    serving: crate::Serving,
     dir: PathBuf,
     d: Daemon,
 }
@@ -76,11 +77,11 @@ async fn world(tag: &str, n: u8) -> World {
     std::fs::create_dir_all(&dir).unwrap();
     let run = crate::ctl::RunDir::of(doze_projects::shared::key(&dir).dir());
     let hidden = daemon_at(&folder(&format!("using-{tag}")), run.socket()).await;
-    let _serving = hidden.d.serve().unwrap();
+    let serving = hidden.d.serve().unwrap();
     let d = shop(&dir, joins(&dir));
     World {
         hidden,
-        _serving,
+        serving,
         dir,
         d,
     }
@@ -264,5 +265,22 @@ async fn what_is_awake_stops_when_its_part_is_reached_another_way() {
     assert!(w.hidden.call(Op::ShareReset, forget).await.ok);
     crate::share::moved::settle(&w.d).await;
     assert!(!w.state("api").running());
+    w.end().await;
+}
+
+/// Stopped on purpose, it is not started again to be asked, and nothing is stopped for it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn nobody_is_asked_where_a_part_is_when_the_daemon_is_not_there() {
+    let w = world("nobody", 9).await;
+    let e = w.d.engine();
+    e.wake("api", Cause::Command).await.unwrap();
+    let started = w.dir.join("started");
+    let doze = w.dir.join("no-such-doze");
+    std::fs::write(&doze, format!("#!/bin/sh\n: > '{}'\n", started.display())).unwrap();
+    std::fs::set_permissions(&doze, std::fs::Permissions::from_mode(0o755)).unwrap();
+    w.serving.stop();
+    crate::share::moved::settle(&w.d).await;
+    assert!(w.state("api").running());
+    assert!(!started.exists());
     w.end().await;
 }

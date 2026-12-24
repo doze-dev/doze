@@ -10,7 +10,7 @@
 //! The URL has a password in it. It goes into the environment of the processes doze.hcl gives it to and nowhere else.
 
 use super::fresh::Gate;
-use super::hidden::{Again, Hidden, apart, said};
+use super::hidden::{Again, Hidden, apart, leaving, said};
 use doze_config::{Config, Instance, Joined, SharedImage, Shares, Who};
 use doze_control::{Error, InstanceView, Op, ShareAsk, ShareView};
 use doze_engine::Endpoint;
@@ -223,12 +223,17 @@ impl Part {
             .map_err(String::from)
     }
 
-    /// Whether it is still reached as it was when this stack started. Wakes nothing.
+    /// Whether it is still reached as it was when this stack started, as the daemon that is there says. Wakes nothing,
+    /// and starts no daemon: one that was stopped on purpose stays stopped.
     pub(super) async fn still(&self) -> Result<bool, Refused> {
-        let told = self
-            .gate
-            .through(|| self.asked(Op::ShareJoin, Again::new(true)))
-            .await?;
+        let ask = || async {
+            let hidden = self.hidden.clone();
+            let there = apart(move || hidden.there());
+            let c = there.await.map_err(Refused::Unreached)?;
+            let told = c.share_when_done(Op::ShareJoin, self.ask.clone()).await;
+            told.map_err(|e| Refused::of(&e))
+        };
+        let told = self.gate.through(ask).await?;
         Ok(joined(told) == self.given)
     }
 
@@ -251,10 +256,7 @@ impl Part {
                 Ok(told) => return Ok(told),
                 Err(e) => match again.after(&e) {
                     Some(wait) => tokio::time::sleep(wait).await,
-                    None if matches!(e, Error::Daemon { .. }) => {
-                        return Err(Refused::Answered(said(&e)));
-                    }
-                    None => return Err(Refused::Unreached(said(&e))),
+                    None => return Err(Refused::of(&e)),
                 },
             }
         }
@@ -268,6 +270,16 @@ pub(super) enum Refused {
     Answered(String),
     /// Nobody could be asked.
     Unreached(String),
+}
+
+impl Refused {
+    /// One that makes room for a newer doze answers nothing about a part.
+    fn of(e: &Error) -> Refused {
+        match e {
+            Error::Daemon { .. } if !leaving(e) => Refused::Answered(said(e)),
+            _ => Refused::Unreached(said(e)),
+        }
+    }
 }
 
 impl From<Refused> for String {
