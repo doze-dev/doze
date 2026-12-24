@@ -82,7 +82,7 @@ jobs:
         with:
           bun-version: 1.4.0
       # The scripts that decide whether this is published, before anything is built.
-      - run: bun test tools/release-mac
+      - run: bun test ./tools/release-mac
       - id: plan
         name: Version and mode
         env:
