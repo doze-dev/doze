@@ -459,3 +459,41 @@ fn a_stack_the_whole_load_refuses_stays_on_the_old_doze() {
         said: &["port conflict", "nothing was stopped"],
     });
 }
+
+/// A stack started with a `--var` that has no default: the new daemon would not have it (the hand-over cannot know
+/// it), so the file does not load for the new doze, and the stack runs on with the value it was started with.
+#[test]
+fn a_stack_started_with_a_var_that_has_no_default_stays_on_the_old_doze() {
+    if !setup::sockets() {
+        return;
+    }
+    let (sb, mut host, _) = setup::prepare(&["registry".to_owned(), "project bare".to_owned()]);
+    new_doze_on_path(&sb, &mut host);
+    let config = sb.project().join("doze.hcl");
+    let hcl = format!(
+        "stack = \"shop\"\nhome = \"{}\"\n\nvariable \"secs\" {{}}\n\napp \"web\" {{\n  run = \"exec sleep ${{var.secs}}\"\n}}\n",
+        sb.home().display()
+    );
+    std::fs::write(&config, hcl).unwrap();
+    let key = doze_projects::StackKey::for_config(&sb.home(), &config);
+    let run = |args: &[&str]| fixture::run(&sb, &host, Terminals::default(), true, args);
+    let up = run(&["--var", "secs=600", "up"]);
+    let old = doze_projects::daemon_pid(&key).map(|p| p.pid);
+    let mut reap = Reap(old.into_iter().collect());
+    assert_eq!(up.code, 0, "{}\n{}", up.stdout, up.stderr);
+
+    let upd = run(&["--json", "update"]);
+    let now = doze_projects::daemon_pid(&key).map(|p| p.pid);
+    reap.0.extend(now);
+    assert_eq!(upd.code, 11, "{}\n{}", upd.stdout, upd.stderr);
+    assert!(old.is_some_and(doze_os::process::alive) && now == old);
+    let v: serde_json::Value = serde_json::from_str(&upd.stdout).unwrap();
+    let moved = &v["data"]["stacks"][0];
+    assert_eq!(moved["moved"], false, "{}", upd.stdout);
+    let detail = moved["detail"].as_str().unwrap();
+    for words in ["secs", "nothing was stopped"] {
+        assert!(detail.contains(words), "{words:?} in {detail}");
+    }
+    let down = run(&["down"]);
+    assert_eq!(down.code, 0, "{}", down.stderr);
+}

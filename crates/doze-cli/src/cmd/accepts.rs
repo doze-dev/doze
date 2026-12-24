@@ -1,21 +1,16 @@
 //! Whether another doze would start a stack: the new one's own judgement of its doze.hcl, asked before anything of the
 //! stack is stopped (`doze update`'s hand-over). This doze's rules are not the ones that count.
 //!
-//! The question is `<doze> --json -c <config> lint --to-start`: `doze lint`, which reads the files and what this
-//! machine already holds of each module, and refuses besides what `doze up` refuses before it starts anything. It
-//! starts, writes, downloads and asks nothing, takes no lock and talks to no daemon, so it is asked under the stack's
-//! lock and beside a daemon of any age. `doze up --dry-run` is not enough: it reads only the file's shape (two blocks on
-//! one port pass), and it refuses a stack with nothing enabled, whose daemon runs all the same. `__daemon --lint` loads
-//! the file whole, but may download modules and pin them in doze.lock.
-//!
-//! Not known here: what a module says of its block once it runs, whether a module's build can be had, and an address
-//! something else holds. The new daemon finds those out as it starts.
+//! The question is `<doze> --json -c <config> lint --to-start`: that doze's own [`crate::config::whole::starts`]. It reads
+//! the files and what this machine already holds of each module; it starts, writes, downloads and asks nothing, takes
+//! no lock and talks to no daemon, so it is asked under the stack's lock and beside a daemon of any age. `doze up
+//! --dry-run` is not enough: it refuses a stack with nothing enabled, whose daemon runs all the same. `__daemon --lint`
+//! loads the file with its modules, but may download them and pin them in doze.lock.
 
 use serde::Deserialize;
-use std::io::Read;
 use std::path::Path;
-use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::process::Command;
+use std::time::Duration;
 
 /// How long the other doze may take: it reads files, and nothing else.
 pub(crate) const LIMIT: Duration = Duration::from_secs(30);
@@ -78,37 +73,15 @@ pub(crate) fn ask(exe: &Path, home: &Path, config: &Path, limit: Duration) -> Re
 
 /// What the doze at `exe` prints, the environment the new daemon would have besides `home`; it is ended at `limit`.
 fn run(exe: &Path, home: &Path, config: &Path, limit: Duration) -> Result<String, String> {
-    let mut child = Command::new(exe)
-        .args(["--json", "-c"])
+    let mut cmd = Command::new(exe);
+    cmd.args(["--json", "-c"])
         .arg(config)
         .args(["lint", "--to-start"])
         .env("DOZE_HOME", home)
-        .env_remove("DOZE_APP_CHILD")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|e| format!("it could not be run: {e}"))?;
-    let (tx, rx) = std::sync::mpsc::channel();
-    if let Some(mut out) = child.stdout.take() {
-        // On a thread of its own, so that neither a full pipe nor a silent program outlasts the limit.
-        std::thread::spawn(move || {
-            let mut text = String::new();
-            let _ = out.read_to_string(&mut text);
-            let _ = tx.send(text);
-        });
-    }
-    let start = Instant::now();
-    let said = rx.recv_timeout(limit);
-    // Its output has ended, so it is about to; one that is still there at the limit is ended.
-    while said.is_ok() && start.elapsed() < limit && matches!(child.try_wait(), Ok(None)) {
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    if matches!(child.try_wait(), Ok(None)) {
-        let _ = child.kill();
-        let _ = child.wait();
-    }
-    said.map_err(|_| format!("no answer within {}s", limit.as_secs()))
+        .env_remove("DOZE_APP_CHILD");
+    doze_os::answer::within(&mut cmd, limit)
+        .map(|said| String::from_utf8_lossy(&said.out).into_owned())
+        .map_err(|unsaid| unsaid.to_string())
 }
 
 #[cfg(all(test, unix))]
@@ -116,6 +89,7 @@ fn run(exe: &Path, home: &Path, config: &Path, limit: Duration) -> Result<String
 mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
+    use std::time::Instant;
 
     /// What is made of a doze that is the shell script `body`, asked for at most `limit`.
     fn asked(tag: &str, body: &str, limit: Duration) -> Result<(), String> {
@@ -133,7 +107,7 @@ mod tests {
     fn one_that_does_not_answer_is_ended_at_the_limit() {
         let start = Instant::now();
         let why = asked("slow", "exec sleep 60", Duration::from_secs(1)).unwrap_err();
-        assert!(why.contains("no answer within 1s"), "{why}");
+        assert!(why.contains("no answer within 1 s"), "{why}");
         assert!(start.elapsed() < Duration::from_secs(30));
     }
 
