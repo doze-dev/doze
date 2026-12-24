@@ -50,6 +50,9 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
     for w in cfg.start_warnings.iter().cloned() {
         notices.add(w);
     }
+    for w in crate::cmd::first_start::warnings(&cfg) {
+        notices.add(w);
+    }
     let conn = stack.open(mode.timeout)?;
     // What a running daemon would have to read again: doze.hcl changed since it started.
     let drift = conn

@@ -1,10 +1,12 @@
 //! The engine's side of a container block, as blocking calls over its control protocol: where it answers, and
 //! [`ensure`], which makes a container ready to start (image, volumes, the container) without starting it.
 
+use super::first_start::{FirstStart, VOLUME_LABEL, new_id};
 use super::request::{SPEC_LABEL, STACK_LABEL, Want};
 use doze_containers_client::{Client, ConnectError};
 use doze_containers_proto::control::{
     Answer, ContainerPhase, ContainerView, Create, Event, EventKind, Op, PullProgress, Sleep,
+    VolumeView,
 };
 use doze_containers_proto::{ErrorCode, Fault};
 use doze_runspec::HostPort;
@@ -40,8 +42,9 @@ pub fn connect(socket: &Path) -> Result<Client, String> {
 }
 
 /// The container `want` describes, ready to start: the one there if it was made from the same block, else made
-/// again (its volumes are kept). The image is pulled only when it is missing.
-pub fn ensure(socket: &Path, want: &Want) -> Result<Prepared, String> {
+/// again (its volumes are kept). The image is pulled only when it is missing. `first` notes what a volume made here is
+/// first filled with.
+pub fn ensure(socket: &Path, want: &Want, first: &FirstStart) -> Result<Prepared, String> {
     let mut c = connect(socket)?;
     if let Some(v) = inspect(&mut c, &want.container)? {
         if v.request.labels.get(SPEC_LABEL) == Some(&want.fingerprint()) {
@@ -64,7 +67,7 @@ pub fn ensure(socket: &Path, want: &Want) -> Result<Prepared, String> {
     if !has_image(&mut c, &want.image)? {
         pull(&mut c, &want.image)?;
     }
-    volumes(&mut c, want)?;
+    first.begin(want, &volumes(&mut c, want)?)?;
     let private = match want.port {
         Some(_) => Some(free_port()?),
         None => None,
@@ -173,32 +176,49 @@ fn pull(c: &mut Client, image: &str) -> Result<(), String> {
     }
 }
 
-/// Its volumes, made when missing, labelled with the stack.
-fn volumes(c: &mut Client, want: &Want) -> Result<(), String> {
-    if want.volumes.is_empty() {
-        return Ok(());
+fn volume_list(c: &mut Client) -> Result<Vec<VolumeView>, String> {
+    match c.call(Op::VolumeList) {
+        Ok(Answer::Volumes(have)) => Ok(have),
+        Ok(_) => Err("the engine answered volume.list with something else".into()),
+        Err(f) => Err(said("listing volumes", &f)),
     }
-    let Answer::Volumes(have) = c
-        .call(Op::VolumeList)
-        .map_err(|f| said("listing volumes", &f))?
-    else {
-        return Err("the engine answered volume.list with something else".into());
-    };
+}
+
+/// The id the volume `name` was made with; `None` when it has none, is not there or the engine does not answer.
+pub fn volume_id(socket: &Path, name: &str) -> Option<String> {
+    let all = volume_list(&mut connect(socket).ok()?).ok()?;
+    let volume = all.into_iter().find(|v| v.name == name)?;
+    volume.labels.get(VOLUME_LABEL).cloned()
+}
+
+/// Its volumes, made when missing, labelled with the stack and an id. Those made now, with their ids.
+fn volumes(c: &mut Client, want: &Want) -> Result<BTreeMap<String, String>, String> {
+    let mut made = BTreeMap::new();
+    if want.volumes.is_empty() {
+        return Ok(made);
+    }
+    let have = volume_list(c)?;
     for name in &want.volumes {
         if have.iter().any(|v| &v.name == name) {
             continue;
         }
-        let labels = BTreeMap::from([(STACK_LABEL.to_owned(), want.stack.clone())]);
+        let id = new_id()?;
+        let labels = BTreeMap::from([
+            (STACK_LABEL.to_owned(), want.stack.clone()),
+            (VOLUME_LABEL.to_owned(), id.clone()),
+        ]);
         match c.call(Op::VolumeCreate {
             name: name.clone(),
             labels,
         }) {
-            Ok(_) => {}
+            Ok(_) => {
+                made.insert(name.clone(), id);
+            }
             Err(f) if f.code == ErrorCode::Conflict => {}
             Err(f) => return Err(said(&format!("creating volume {name}"), &f)),
         }
     }
-    Ok(())
+    Ok(made)
 }
 
 /// A port on 127.0.0.1 nothing holds now, from the engine's own ports (`doze_engine::ports::free_port`): below the

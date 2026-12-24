@@ -19,6 +19,8 @@ doze-containers-client = { path = "../doze-containers-client" }
 doze-containers-proto = { path = "../doze-containers-proto" }
 doze-oci = { path = "../doze-oci", default-features = false }
 doze-runspec = { path = "../doze-runspec" }
+# The random id a volume gets (already here through doze-names).
+getrandom = "0.3"
 hex = "0.4"
 regex-lite = "0.1"
 sha2 = "0.11"

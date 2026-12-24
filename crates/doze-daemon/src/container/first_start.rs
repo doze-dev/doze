@@ -1,0 +1,200 @@
+//! What a container's variables were when its volume was first filled. A database image reads its login from them only
+//! while its volume is empty; changed later they do nothing, and clients are refused with no word of why. So `doze up`
+//! and `doze lint` compare, and say which changed. Which variables an image reads so is the recipe table's to say
+//! (doze-detect): this keeps every variable, and knows no image.
+//!
+//! Each volume the stack makes carries a random id ([`VOLUME_LABEL`]), and the record in the block's state folder names
+//! it, so a record never speaks of another volume: one reset, or removed by any other program, has another id or none.
+//!
+//! | The volume                                | The record                                              |
+//! |-------------------------------------------|---------------------------------------------------------|
+//! | made now                                  | begun: today's values                                   |
+//! | begun, its container made again           | today's values: nothing was ready yet, so nothing kept  |
+//! | begun, its container ready                | settled: the values stay as they are                    |
+//! | settled                                   | left                                                    |
+//! | from before doze kept these               | none, and nothing is said of it                         |
+//!
+//! No value is kept, only its hash with the volume's id, in a file only its owner reads. A hash is no secret's
+//! equal, but a short password can be guessed from one: it is no more open than doze.hcl beside it.
+
+use super::Want;
+use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+
+/// The label with a volume's id.
+pub const VOLUME_LABEL: &str = "dev.doze.volume";
+
+/// One volume's record.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+struct Filled {
+    id: String,
+    settled: bool,
+    /// Each variable's hash.
+    values: BTreeMap<String, String>,
+}
+
+type Record = BTreeMap<String, Filled>;
+
+/// The record of one container's volumes.
+#[derive(Debug, Clone)]
+pub struct FirstStart(PathBuf);
+
+impl FirstStart {
+    /// The record in the block's state folder.
+    pub fn of(cfg: &doze_config::Config, block: &str) -> FirstStart {
+        FirstStart(Path::new(&cfg.cluster_dir(block)).join("first-start.json"))
+    }
+
+    /// The container is made from `want`; `made` are the volumes made for it just now, with their ids.
+    pub(super) fn begin(&self, want: &Want, made: &BTreeMap<String, String>) -> Result<(), String> {
+        let mut all = self.read();
+        let before = all.clone();
+        for (name, id) in made {
+            let filled = Filled {
+                id: id.clone(),
+                ..Filled::default()
+            };
+            all.insert(name.clone(), filled);
+        }
+        for f in all.values_mut().filter(|f| !f.settled) {
+            f.values = hashed(&f.id, want);
+        }
+        self.write(&before, &all)
+    }
+
+    /// The container is ready: what its volumes hold was made with the values recorded.
+    pub(super) fn settle(&self) -> Result<(), String> {
+        let mut all = self.read();
+        let before = all.clone();
+        all.values_mut().for_each(|f| f.settled = true);
+        self.write(&before, &all)
+    }
+
+    /// Of `names`, those whose value is not the one `volume` was filled with, and the volume's id. `None` when all
+    /// are, or when nothing is known.
+    fn changed(&self, want: &Want, volume: &str, names: &[&str]) -> Option<(String, Vec<String>)> {
+        let filled = self.read().remove(volume).filter(|f| f.settled)?;
+        let now = hashed(&filled.id, want);
+        let changed: Vec<String> = names
+            .iter()
+            .filter(|n| now.get(**n) != filled.values.get(**n))
+            .map(|n| (*n).to_owned())
+            .collect();
+        (!changed.is_empty()).then_some((filled.id, changed))
+    }
+
+    /// One that cannot be read is none: it only ever adds a warning.
+    fn read(&self) -> Record {
+        let read = || -> Option<Record> {
+            let v: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(&self.0).ok()?).ok()?;
+            let one = |f: &serde_json::Value| {
+                Some(Filled {
+                    id: f.get("id")?.as_str()?.to_owned(),
+                    settled: f.get("settled")?.as_bool()?,
+                    values: f
+                        .get("values")?
+                        .as_object()?
+                        .iter()
+                        .filter_map(|(k, h)| Some((k.clone(), h.as_str()?.to_owned())))
+                        .collect(),
+                })
+            };
+            let each = v.as_object()?.iter();
+            Some(
+                each.filter_map(|(k, f)| Some((k.clone(), one(f)?)))
+                    .collect(),
+            )
+        };
+        read().unwrap_or_default()
+    }
+
+    /// Written beside and renamed into place, readable by its owner only.
+    fn write(&self, before: &Record, all: &Record) -> Result<(), String> {
+        if before == all {
+            return Ok(());
+        }
+        let json: serde_json::Map<String, serde_json::Value> = all
+            .iter()
+            .map(|(k, f)| {
+                let f = serde_json::json!({"id": f.id, "settled": f.settled, "values": f.values});
+                (k.clone(), f)
+            })
+            .collect();
+        let put = || -> std::io::Result<()> {
+            if let Some(dir) = self.0.parent() {
+                std::fs::create_dir_all(dir)?;
+            }
+            let tmp = self.0.with_extension("json.tmp");
+            let mut to = std::fs::OpenOptions::new();
+            to.write(true).create(true).truncate(true);
+            #[cfg(unix)]
+            std::os::unix::fs::OpenOptionsExt::mode(&mut to, 0o600);
+            to.open(&tmp)?
+                .write_all(serde_json::Value::Object(json).to_string().as_bytes())?;
+            std::fs::rename(&tmp, &self.0)
+        };
+        put().map_err(|e| format!("noting what its volume is filled with: {e}"))
+    }
+}
+
+/// Each variable of `want` with its hash for the volume `id`. The name is hashed too, so two that are equal do not
+/// look it.
+fn hashed(id: &str, want: &Want) -> BTreeMap<String, String> {
+    want.request
+        .env
+        .iter()
+        .filter_map(|e| e.split_once('='))
+        .map(|(k, v)| {
+            let hash = Sha256::digest(format!("{id}\0{k}\0{v}"));
+            (k.to_owned(), hex::encode(hash))
+        })
+        .collect()
+}
+
+/// A new volume's id.
+#[cfg(unix)]
+pub(super) fn new_id() -> Result<String, String> {
+    let mut b = [0u8; 16];
+    getrandom::fill(&mut b).map_err(|e| format!("a volume's id: {e}"))?;
+    Ok(hex::encode(b))
+}
+
+/// Of the variables `names`, those that no longer have the value the volume at `path` in container `block` was filled
+/// with. Empty when none has changed and when it cannot be known: nothing was recorded, the containers engine does not
+/// answer, or the volume is another one now. Also empty for a block that reads a module, whose values a config read
+/// without its modules (as `up` and `lint` read it) does not have. Starts nothing.
+pub fn changed(cfg: &doze_config::Config, block: &str, path: &str, names: &[&str]) -> Vec<String> {
+    let Some(i) = cfg.instance(block) else {
+        return Vec::new();
+    };
+    let module = |r: &doze_config::model::Ref| {
+        let of = cfg.instance(&r.name);
+        of.is_none_or(|t| t.kind() == doze_config::Kind::Module)
+    };
+    let (Some(c), false) = (i.container(), i.refs.iter().any(module)) else {
+        return Vec::new();
+    };
+    let want = Want::new(cfg, i, c);
+    let at = |v: &doze_config::model::Volume| Path::new(path).starts_with(&v.path);
+    // The volumes of `want` are the block's, in its order.
+    let volume = c.volumes.iter().zip(&want.volumes).find(|(v, _)| at(v));
+    let Some((_, volume)) = volume else {
+        return Vec::new();
+    };
+    let Some((id, changed)) = FirstStart::of(cfg, block).changed(&want, volume, names) else {
+        return Vec::new();
+    };
+    let socket = super::engine::socket(Path::new(&cfg.home));
+    if super::engine::volume_id(&socket, volume).as_ref() == Some(&id) {
+        changed
+    } else {
+        Vec::new()
+    }
+}
+
+#[cfg(all(test, unix))]
+#[path = "first_start_tests.rs"]
+mod tests;

@@ -106,6 +106,8 @@ pub struct Recipe {
     /// The scheme of its URL; empty when it is http with no login in it, which needs none written.
     pub scheme: &'static str,
     pub login: Option<Login>,
+    /// Variables the image reads only while its volume is empty: changed later they do nothing.
+    pub first: &'static [&'static str],
     /// A line to write above every block of it.
     pub note: &'static str,
     /// The same, of the port it is reached on: left out where a Compose file says its ports.
@@ -141,6 +143,7 @@ const NONE: Recipe = Recipe {
     ready_note: "",
     scheme: "",
     login: None,
+    first: &[],
     note: "",
     port_note: "",
     binary: "",
@@ -209,6 +212,13 @@ const POSTGRES: Recipe = Recipe {
         query: "?sslmode=disable",
         ..LOGIN
     }),
+    first: &[
+        "POSTGRES_USER",
+        "POSTGRES_PASSWORD",
+        "POSTGRES_DB",
+        "POSTGRES_INITDB_ARGS",
+        "POSTGRES_HOST_AUTH_METHOD",
+    ],
     ..NONE
 };
 
@@ -303,6 +313,18 @@ const MARIADB: Recipe = Recipe {
         made_up: &["MARIADB_RANDOM_ROOT_PASSWORD", "MYSQL_RANDOM_ROOT_PASSWORD"],
         ..LOGIN
     }),
+    first: &[
+        "MARIADB_USER",
+        "MARIADB_PASSWORD",
+        "MARIADB_DATABASE",
+        "MARIADB_ROOT_PASSWORD",
+        "MARIADB_ROOT_HOST",
+        "MYSQL_USER",
+        "MYSQL_PASSWORD",
+        "MYSQL_DATABASE",
+        "MYSQL_ROOT_PASSWORD",
+        "MYSQL_ROOT_HOST",
+    ],
     ..NONE
 };
 
@@ -341,6 +363,13 @@ const MYSQL: Recipe = Recipe {
         made_up: &["MYSQL_RANDOM_ROOT_PASSWORD"],
         ..LOGIN
     }),
+    first: &[
+        "MYSQL_USER",
+        "MYSQL_PASSWORD",
+        "MYSQL_DATABASE",
+        "MYSQL_ROOT_PASSWORD",
+        "MYSQL_ROOT_HOST",
+    ],
     ready_note: "`ready` signs this block's user in at each start, so drivers can use its plain url without TLS, but Bun before 1.5 needs ?sslmode=require; another account needs that with any Bun, and ?allowPublicKeyRetrieval=true with mysql2 and mariadb",
     ..MARIADB
 };
@@ -375,6 +404,11 @@ const MONGO: Recipe = Recipe {
         query_with_login: true,
         ..LOGIN
     }),
+    first: &[
+        "MONGO_INITDB_ROOT_USERNAME",
+        "MONGO_INITDB_ROOT_PASSWORD",
+        "MONGO_INITDB_DATABASE",
+    ],
     binary: "mongod",
     run: "mongod --dbpath $DATA --bind_ip $HOST --port $PORT",
     ..NONE
@@ -435,6 +469,11 @@ const RABBITMQ: Recipe = Recipe {
         database: &["RABBITMQ_DEFAULT_VHOST"],
         ..LOGIN
     }),
+    first: &[
+        "RABBITMQ_DEFAULT_USER",
+        "RABBITMQ_DEFAULT_PASS",
+        "RABBITMQ_DEFAULT_VHOST",
+    ],
     ..NONE
 };
 
@@ -463,6 +502,8 @@ const CLICKHOUSE: Recipe = Recipe {
         admin: "default",
         ..LOGIN
     }),
+    // Its user and password are read at every start.
+    first: &["CLICKHOUSE_DB"],
     ..NONE
 };
 
@@ -686,6 +727,14 @@ impl Recipe {
         }
     }
 
+    /// Where `image` keeps the data that is made with the variables in [`Recipe::first`]; `None` when it has none.
+    pub fn filled(&self, image: &str) -> Option<&'static str> {
+        match self.kept(image, true) {
+            Kept::At { path, .. } if !self.first.is_empty() => Some(path),
+            _ => None,
+        }
+    }
+
     /// The image with another tag; the recipe's own when `version` is empty.
     pub fn image_at(&self, version: &str) -> String {
         if version.is_empty() || self.image.is_empty() {
@@ -788,6 +837,22 @@ mod tests {
         let minio = block("minio");
         assert!(minio.contains("enabled = false") && minio.starts_with("# nobody can pull"));
         assert!(!block("postgres").contains("enabled"));
+    }
+
+    #[test]
+    fn what_an_image_reads_once_is_said_of_every_login_with_a_volume() {
+        for r in RECIPES.iter().filter(|r| r.data != Data::None) {
+            let once = |names: &[&str]| names.iter().any(|n| r.first.contains(n));
+            let Some(login) = r.login else {
+                assert!(r.first.is_empty(), "{}", r.name);
+                continue;
+            };
+            assert!(once(login.database), "{}", r.name);
+            let reads = r.filled(r.image);
+            assert!(reads.is_some(), "{}", r.name);
+            // ClickHouse writes its user down again at each start.
+            assert_eq!(once(login.password), r.name != "clickhouse", "{}", r.name);
+        }
     }
 
     #[test]

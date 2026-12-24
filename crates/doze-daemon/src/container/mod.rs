@@ -15,6 +15,7 @@ pub mod engine;
 #[cfg(not(unix))]
 #[path = "engine_off.rs"]
 pub mod engine;
+pub mod first_start;
 pub mod for_modules;
 #[cfg(unix)]
 mod ready;
@@ -99,6 +100,8 @@ pub struct ContainerPlanner {
     program: PathBuf,
     /// What [`engine::ensure`] found or made, once it has.
     ready: Arc<Mutex<Option<engine::Prepared>>>,
+    /// What its volumes were first filled with.
+    first: first_start::FirstStart,
     /// What the engine has the container doing, as the daemon last heard it while following the engine (unknown when
     /// it is not): the one awake or asleep the stack says of it (`truth::shown`), and what is said of a late one.
     seen: Arc<watch::Sender<truth::Heard>>,
@@ -113,6 +116,7 @@ impl ContainerPlanner {
             socket: engine::socket(std::path::Path::new(&cfg.home)),
             home: PathBuf::from(&cfg.home),
             program,
+            first: first_start::FirstStart::of(cfg, &i.name),
             ready: Arc::new(Mutex::new(None)),
             seen: Arc::new(watch::Sender::default()),
         })
@@ -154,7 +158,7 @@ impl ContainerPlanner {
         if let Some(why) = self.uninstalled() {
             return Err(why);
         }
-        let p = engine::ensure(&self.socket, &self.want)?;
+        let p = engine::ensure(&self.socket, &self.want, &self.first)?;
         *held = Some(p.clone());
         Ok(p)
     }
@@ -240,6 +244,7 @@ impl Planner for ContainerPlanner {
                 socket: self.socket.clone(),
                 home: self.home.clone(),
                 program: self.program.clone(),
+                first: self.first.clone(),
                 ready: self.ready.clone(),
                 seen: self.seen.clone(),
             };
