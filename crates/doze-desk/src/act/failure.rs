@@ -21,16 +21,46 @@ pub struct Failure {
     pub problem: String,
     /// Set when it is a mistake in doze.hcl.
     pub config: Option<Box<ConfigError>>,
+    /// It was refused before anything was done: a stack that ran runs on.
+    pub kept: bool,
 }
 
 impl Failure {
     /// The line said and kept among the recent ones: "Couldn't start shop: doze.hcl line 3, Unsupported block type".
     pub fn said(&self) -> String {
-        match &self.config {
+        let said = match &self.config {
             Some(c) if c.line > 0 => {
                 format!("{}: doze.hcl line {}, {}", self.what, c.line, self.problem)
             }
             _ => format!("{}: {}", self.what, self.problem),
+        };
+        if self.kept {
+            format!("{said}; nothing was stopped")
+        } else {
+            said
+        }
+    }
+
+    /// The banner's line under "Couldn't start shop": what went wrong, or which line of the file `name` has a mistake,
+    /// and what became of the stack.
+    pub fn explained(&self, name: &str) -> String {
+        match &self.config {
+            Some(c) if self.kept => format!(
+                "{}. Nothing was stopped: the stack runs on as it was. Fix it in your editor, then restart again.",
+                c.problem()
+            ),
+            None if self.kept => format!(
+                "{}. Nothing was stopped: the stack runs on as it was.",
+                self.problem.trim_end_matches('.')
+            ),
+            Some(c) if c.line > 0 => format!(
+                "{name} has a mistake on line {}. Fix it in your editor, then try again; nothing was started.",
+                c.line
+            ),
+            Some(_) => format!(
+                "{name} has a mistake. Fix it in your editor, then try again; nothing was started."
+            ),
+            None => self.problem.clone(),
         }
     }
 }
@@ -80,7 +110,7 @@ pub fn failure_of(what: &str, dir: &Path, out: &str) -> Failure {
 
 #[cfg(test)]
 mod tests {
-    use super::failure_of;
+    use super::{Failure, failure_of};
     use std::path::Path;
 
     #[test]
@@ -117,6 +147,23 @@ mod tests {
         assert_eq!(
             f.said(),
             "Couldn't start shop: doze.hcl line 3, Unsupported block type"
+        );
+    }
+
+    /// A restart refused before `down`: the banner says what is wrong, and that the stack was left as it was.
+    #[test]
+    fn a_refusal_that_stopped_nothing_says_so() {
+        let refused = |out: &str| Failure {
+            kept: true,
+            ..failure_of("Couldn't restart shop", Path::new("/nowhere"), out)
+        };
+        assert_eq!(
+            refused("Error: port conflict: a and b").explained("doze.hcl"),
+            "port conflict: a and b. Nothing was stopped: the stack runs on as it was."
+        );
+        assert_eq!(
+            refused("Error: Unsupported block type\n  on doze.hcl line 3").explained("doze.hcl"),
+            "doze.hcl line 3: Unsupported block type. Nothing was stopped: the stack runs on as it was. Fix it in your editor, then restart again."
         );
     }
 

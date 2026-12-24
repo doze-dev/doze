@@ -1,7 +1,7 @@
 //! A whole stack's actions (Go `serve.Stack`): up as last time, up everything, up a chosen set, down, restart. A
 //! stopped stack has no daemon to ask, so the CLI does them, in the stack's folder: `doze --json -y up --last` and
-//! the rest, its machine contract (one envelope on stdout; progress on stderr; the exit code). Restart is down, then
-//! up as last time, one after the other: two separate actions would race. Removing a stack is [`super::remove`].
+//! the rest, its machine contract (one envelope on stdout; progress on stderr; the exit code). Restart asks first whether
+//! the stack would start again, then is down and up as last time, one after the other: two separate actions would race. Removing a stack is [`super::remove`].
 //!
 //! The run blocks: the app calls it off the UI thread, and marks the stack busy meanwhile ([`Busy`]).
 
@@ -22,7 +22,7 @@ pub enum StackAction {
     /// Up these, with what they need (the start sheet).
     Up(Vec<String>),
     Down,
-    /// Down, then up as last time.
+    /// Down, then up as last time, unless the stack would not start again.
     Restart,
     /// Stop it, and stop listing it; every file stays.
     Remove,
@@ -144,15 +144,14 @@ impl StackAction {
         format!("Couldn't {verb} {stack}")
     }
 
+    /// What is asked before anything is done, a command line after `doze`: whether a new daemon would start doze.hcl as it
+    /// is now. A no leaves the stack as it is. Only Restart has something to lose: it stops a stack that runs.
+    pub fn question(&self) -> Option<Vec<String>> {
+        (*self == StackAction::Restart).then(|| line(&["lint", "--to-start"]))
+    }
+
     /// The CLI runs it takes, in order: each a command line after `doze`.
     pub fn runs(&self) -> Vec<Vec<String>> {
-        let line = |a: &[&str]| -> Vec<String> {
-            ["--json", "-y"]
-                .iter()
-                .chain(a)
-                .map(|s| (*s).to_owned())
-                .collect()
-        };
         match self {
             StackAction::UpLast => vec![line(&["up", "--last"])],
             StackAction::UpAll => vec![line(&["up", "--all"])],
@@ -166,6 +165,15 @@ impl StackAction {
             StackAction::Remove => Vec::new(),
         }
     }
+}
+
+/// The command line `a`, for a program to read: one envelope, no questions.
+fn line(a: &[&str]) -> Vec<String> {
+    ["--json", "-y"]
+        .iter()
+        .chain(a)
+        .map(|s| (*s).to_owned())
+        .collect()
 }
 
 /// The doze CLI, run for a stack.
@@ -197,6 +205,15 @@ struct Envelope {
 struct EnvelopeError {
     #[serde(default)]
     message: String,
+    /// Where in doze.hcl, when it is a mistake there.
+    #[serde(default)]
+    span: Option<Place>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Place {
+    file: String,
+    line: usize,
 }
 
 impl Cli {
@@ -223,8 +240,18 @@ impl Cli {
         }
     }
 
-    /// Does `action` to the stack in `dir` named `stack`: each of its runs in turn, stopping at the first that fails.
+    /// Does `action` to the stack in `dir` named `stack`: its question, then each of its runs in turn, stopping at the
+    /// first that fails.
     pub fn stack(&self, action: &StackAction, stack: &str, dir: &Path) -> Result<(), Failure> {
+        if let Some(args) = action.question() {
+            let ran = self.run(dir, &args);
+            if !ran.ok {
+                return Err(Failure {
+                    kept: true,
+                    ..failure_of(&action.failed(stack), dir, &ran.printed)
+                });
+            }
+        }
         for args in action.runs() {
             let ran = self.run(dir, &args);
             if !ran.ok {
@@ -254,6 +281,9 @@ pub fn read_ran(exit_ok: bool, stdout: &str, stderr: &str) -> Ran {
                 }
                 printed.push_str("Error: ");
                 printed.push_str(&m);
+                if let Some(at) = env.as_ref().and_then(|e| e.error.as_ref()?.span.as_ref()) {
+                    printed.push_str(&format!("\n  on {} line {}", at.file, at.line));
+                }
             }
         }
         (None, None) if !stdout.trim().is_empty() => {
