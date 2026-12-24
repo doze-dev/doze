@@ -89,6 +89,7 @@ fn readiness_is_said_in_the_word_the_mark_and_the_reason() {
             took_ms: None,
             why: (state == ReadyState::NotReady)
                 .then(|| "not ready within 60 s: port 5432 does not listen".into()),
+            setting_up: false,
         });
         c
     };
