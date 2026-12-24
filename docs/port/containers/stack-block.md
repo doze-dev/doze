@@ -109,7 +109,8 @@ One engine per machine, owned by the engine (the VM, its sleep, its activation).
   - left, and said with why: a `mount` (a folder of this machine), a volume not made by doze, another stack's or
     another block's, an unnamed one another container mounts;
   - refused before anything stops: a container of its name this block did not make, its volume mounted by another
-    container, no engine to ask. The answer names what is in the way.
+    container, no engine to ask, or a `.doze/state.json` that does not read (it says which tasks have to run again).
+    The answer names what is in the way.
   - refused too while another project folder gives the same `stack` name and has a container of this name: the engine's
     names and labels say no folder, so the two share the container and its volumes, and one's reset would delete the
     other's data. The answer names the other folder, and the way out is a `stack` of its own for one of them; `-y` does

@@ -334,6 +334,8 @@ pub(crate) fn wipe(
     let folder = container.and_then(|_| crate::reset_plan::folder_held(&data));
     // The last look before anything goes: what it found is what is deleted.
     let mut begin = |found: &Found| {
+        e.tasks_to_run_again(name)
+            .map_err(|err| crate::reset_plan::no_record(&err))?;
         let deletes: Vec<_> = found.deletes.iter().chain(&folder).cloned().collect();
         match crate::reset_plan::not_agreed(&deletes, agreed) {
             Some(why) => Err(why),

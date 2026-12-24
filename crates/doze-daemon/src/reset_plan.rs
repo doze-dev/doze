@@ -35,15 +35,9 @@ pub(crate) async fn of(d: &Daemon, name: &str) -> ResetView {
     };
     let (e, its) = (d.engine().clone(), name.to_owned());
     // The engine is asked over its socket, and files are read: on a blocking thread.
-    d.heavy(move || {
-        of_container(
-            &block,
-            &data,
-            e.tasks_to_run_again(&its).unwrap_or_default(),
-        )
-    })
-    .await
-    .unwrap_or_else(refused)
+    d.heavy(move || of_container(&block, &data, e.tasks_to_run_again(&its)))
+        .await
+        .unwrap_or_else(refused)
 }
 
 /// The same of `name` in `cfg`, for a caller with no daemon to ask. `None`: no such instance.
@@ -54,11 +48,10 @@ pub fn declared(cfg: &doze_config::Config, name: &str) -> Option<ResetView> {
     let Some(block) = ContainerPlanner::new(cfg, i, "doze".into()) else {
         return Some(folder_only(&data));
     };
-    let ran = doze_engine::applied::Applied::load(&cfg.state_file())
-        .map(|a| a.tasks)
-        .unwrap_or_default();
-    // No daemon runs, so no task is at work.
-    let again = doze_engine::tasks::ran_against(&nodes(cfg), name, &ran, |_| false);
+    let again = doze_engine::applied::Applied::load(&cfg.state_file()).map(|a| {
+        // No daemon runs, so no task is at work.
+        doze_engine::tasks::ran_against(&nodes(cfg), name, &a.tasks, |_| false)
+    });
     Some(of_container(&block, &data, again))
 }
 
@@ -73,7 +66,15 @@ fn nodes(cfg: &doze_config::Config) -> BTreeMap<String, Node> {
     all.map(|i| (i.name.clone(), node(i))).collect()
 }
 
-fn of_container(block: &ContainerPlanner, data: &Path, again: Vec<String>) -> ResetView {
+fn of_container(
+    block: &ContainerPlanner,
+    data: &Path,
+    again: std::io::Result<Vec<String>>,
+) -> ResetView {
+    let again = match again {
+        Ok(again) => again,
+        Err(err) => return refused(no_record(&err)),
+    };
     let owed: Owed = owed_of(&resetting_note(data)).unwrap_or_default();
     match block.reset_plan(&owed) {
         Ok(found) => {
@@ -86,6 +87,14 @@ fn of_container(block: &ContainerPlanner, data: &Path, again: Vec<String>) -> Re
         }
         Err(why) => refused(why),
     }
+}
+
+/// Why nothing is deleted while the record of what ran does not read. The tasks that ran against the data are marked in
+/// it once the data is gone: found broken only then, it would leave them `done` for good.
+pub(crate) fn no_record(err: &std::io::Error) -> String {
+    format!(
+        "{err}. That file says which tasks ran against this data: mend it, or move it away (doze then runs every task, and applies what modules declare, again)"
+    )
 }
 
 fn refused(why: String) -> ResetView {

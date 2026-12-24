@@ -265,6 +265,48 @@ async fn tasks_that_ran_against_the_old_data_run_again() {
     assert_eq!(again("lint"), None);
 }
 
+/// The record of what ran does not read: which tasks have to run again could not be written once the data is gone, so
+/// nothing is deleted, or even stopped, and the answer names the file. The plan says it too.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_broken_record_of_what_ran_refuses_the_reset() {
+    let s = Scratch::new("broken");
+    let (d, e, p) = daemon(&s.0, DB);
+    ran(&e, "migrate");
+    let state = e.stack().state_file.clone();
+    let good = std::fs::read(&state).unwrap();
+    std::fs::write(&state, "{\"tasks\": ").unwrap();
+    let fake = willing(&s.0, true, &[data(&[OURS])], &[]);
+    let r = admin::reset(&d, "db", None).await;
+    assert!(
+        r.error.contains("nothing of db was removed")
+            && r.error.contains(&*state.to_string_lossy())
+            && r.error.contains("mend it, or move it away"),
+        "{}",
+        r.error
+    );
+    let plan = crate::reset_plan::answer(&d, "db").await.reset.unwrap();
+    assert!(plan.refused.contains("mend it"), "{plan:?}");
+    // One cut short is no further on for it: the last look is before the deleting.
+    std::fs::create_dir_all(note(&e).parent().unwrap()).unwrap();
+    std::fs::write(note(&e), r#"{"volumes":["shop-db-data"]}"#).unwrap();
+    let mut said = Vec::new();
+    let all = std::slice::from_ref(&p);
+    owed::finish(&e, all, owed::START, &mut |l| said.push(l)).await;
+    assert!(said[1].contains("mend it"), "{said:?}");
+    let ops = fake.ops();
+    assert!(
+        !ops.iter()
+            .any(|o| o.ends_with("remove") || o.ends_with("stop")),
+        "{ops:?}"
+    );
+    drop(fake);
+    std::fs::write(&state, good).unwrap();
+    let _fake = willing(&s.0, true, &[data(&[OURS])], &[]);
+    let r = admin::reset(&d, "db", None).await;
+    assert!(r.ok, "{}", r.error);
+    assert_eq!(e.task_record("migrate").unwrap().stale, "db's data is new");
+}
+
 /// Waits until `path` is there.
 async fn there(path: &Path) {
     let from = std::time::Instant::now();
@@ -812,8 +854,12 @@ fn the_plan_made_with_doze_stopped_says_the_same() {
     let socket = ContainerPlanner::new(&cfg, i, "doze".into())
         .unwrap()
         .socket;
-    let refused = crate::reset_plan::declared(&cfg, "db").unwrap().refused;
-    assert!(refused.contains("does not answer"), "{refused}");
+    let refused = || crate::reset_plan::declared(&cfg, "db").unwrap().refused;
+    assert!(refused().contains("does not answer"), "{}", refused());
+    let good = std::fs::read(cfg.state_file()).unwrap();
+    std::fs::write(cfg.state_file(), "{").unwrap();
+    assert!(refused().contains("mend it"), "{}", refused());
+    std::fs::write(cfg.state_file(), good).unwrap();
     let lines = [
         HELLO.to_owned(),
         always("container.inspect", &made(OURS, "shop-db", &ours())),
