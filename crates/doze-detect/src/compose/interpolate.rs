@@ -233,7 +233,7 @@ impl Value {
                 _ => {
                     unset.push(name.clone());
                     let here = if i == 0 { "./" } else { "" };
-                    let word = Piece::Text(format!("{here}{name}-is-not-set"));
+                    let word = Piece::Text(format!("{here}{}", doze_config::unset::stand_in(name)));
                     Piece::Or(name.clone(), vec![word])
                 }
             });

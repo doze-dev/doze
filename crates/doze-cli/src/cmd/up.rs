@@ -46,8 +46,8 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
     let asked = stack::unique(&a.services);
     check(&cfg, &asked, a)?;
     crate::shared::can_start(&cfg)?;
-    // A container that cannot reach what it reads is said before anything starts (doze lint says it too).
-    for w in doze_config::container_vm::warnings(&cfg) {
+    // A container that starts without what it needs is said before anything starts (doze lint says it too).
+    for w in cfg.start_warnings.iter().cloned() {
         notices.add(w);
     }
     let conn = stack.open(mode.timeout)?;
