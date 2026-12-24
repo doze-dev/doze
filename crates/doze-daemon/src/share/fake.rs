@@ -52,7 +52,7 @@ recipe "echo" {
 }
 recipe "secret" {
   image = asked.image
-  port  = 5434
+  port  = $SECRET
   per_stack {
     setup  = "make"
     remove = "drop"
@@ -228,7 +228,7 @@ pub(super) async fn daemon_at(dir: &Path, socket: PathBuf) -> Shared {
     let live = crate::live::Live::new(catalog, &config, "0.0.0", BTreeMap::new(), front);
     let seen = Arc::new(Seen::default());
     let mut recipes = RECIPES.to_owned();
-    for port in ["$ECHO", "$LATE"] {
+    for port in ["$ECHO", "$LATE", "$SECRET"] {
         let free = doze_engine::ports::free_port().unwrap();
         recipes = recipes.replace(port, &free.to_string());
     }

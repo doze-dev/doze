@@ -5,6 +5,7 @@
 use super::*;
 use crate::Daemon;
 use crate::share::fake::{Shared, daemon_at, folder};
+use crate::share::moved::Waiting;
 use doze_config::{Kind, Spec};
 use doze_control::{Client, Request, Response};
 use doze_engine::stack::When;
@@ -256,14 +257,14 @@ async fn what_is_awake_stops_when_its_part_is_reached_another_way() {
     let w = world("away", 8).await;
     let e = w.d.engine();
     e.wake("api", Cause::Command).await.unwrap();
-    crate::share::moved::settle(&w.d).await;
+    Waiting::default().settle(&w.d).await;
     assert!(w.state("api").running(), "it is where it was");
     let forget = ShareAsk {
         forget: true,
         ..w.d.inner.uses["db"].ask.clone()
     };
     assert!(w.hidden.call(Op::ShareReset, forget).await.ok);
-    crate::share::moved::settle(&w.d).await;
+    Waiting::default().settle(&w.d).await;
     assert!(!w.state("api").running());
     w.end().await;
 }
@@ -279,8 +280,26 @@ async fn nobody_is_asked_where_a_part_is_when_the_daemon_is_not_there() {
     std::fs::write(&doze, format!("#!/bin/sh\n: > '{}'\n", started.display())).unwrap();
     std::fs::set_permissions(&doze, std::fs::Permissions::from_mode(0o755)).unwrap();
     w.serving.stop();
-    crate::share::moved::settle(&w.d).await;
+    Waiting::default().settle(&w.d).await;
     assert!(w.state("api").running());
     assert!(!started.exists());
+    w.end().await;
+}
+
+/// What was awake runs again once the part is where it was, and only that.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn what_was_stopped_for_want_of_it_is_woken_when_it_is_there_again() {
+    let w = world("want", 6).await;
+    let e = w.d.engine();
+    let waiting = Waiting::default();
+    e.wake("api", Cause::Command).await.unwrap();
+    waiting.absent(&w.d, "it is gone").await;
+    assert!(!w.state("api").running());
+    waiting.absent(&w.d, "it is still gone").await;
+    waiting.settle(&w.d).await;
+    assert!(w.state("api").running());
+    e.stop("api", Cause::Command).await.unwrap();
+    waiting.settle(&w.d).await;
+    assert!(!w.state("api").running(), "a person stopped it");
     w.end().await;
 }

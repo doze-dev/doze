@@ -199,8 +199,15 @@ export const STEPS: Record<string, Step> = {
       need(stranger !== null, `${port} was not free for the stranger`);
       await until("the shared daemon is back", 30, () => w.pid("shared") !== null);
       await sleep(3_000);
-      const called = await (stranger as Listening).close();
-      say(`    the stranger was called ${called} times`);
+      const held = stranger as Listening;
+      const before = held.called();
+      for (const m of both(w)) {
+        need(!(await w.write(m)), `${m.name} wrote while a stranger has the port`);
+      }
+      const after = held.called();
+      await held.close();
+      say(`    the stranger was called ${before} times, then ${after - before} by who was asked to write`);
+      need(after === before, "an app was let go to the stranger");
       need(w.port(EIGHTEEN) === port, `its port is still ${port}, not ${w.port(EIGHTEEN)}`);
     },
   },
@@ -213,10 +220,9 @@ export const STEPS: Record<string, Step> = {
       await until("it is gone", 40, () => !alive(pid as number));
       await sleep(6_000);
       need(w.pid("shared") === null, "it was started again though it was stopped on purpose");
-      for (const m of both(w)) {
-        await w.down(m);
-        await w.up(m);
-      }
+      // The apps are stopped in the end; whoever asks one for something wakes it, and it wakes the daemon.
+      await sleep(8_000);
+      need(w.pid("shared") === null, "it was started again though nobody asked for anything");
     },
   },
   "kill-engine": {

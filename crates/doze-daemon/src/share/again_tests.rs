@@ -15,6 +15,8 @@ struct Fake {
     started: Mutex<Vec<u64>>,
     fails: AtomicUsize,
     needed: Notify,
+    /// When the apps were told that there is none.
+    absent: Mutex<Vec<u64>>,
 }
 
 impl Fake {
@@ -27,6 +29,7 @@ impl Fake {
             started: Mutex::default(),
             fails: AtomicUsize::new(0),
             needed: Notify::new(),
+            absent: Mutex::default(),
         }
     }
 
@@ -71,6 +74,12 @@ impl Watched for Fake {
     fn back(&self) -> BoxFuture<'_, ()> {
         Box::pin(async {})
     }
+    fn absent<'a>(&'a self, _: &'a str) -> BoxFuture<'a, ()> {
+        Box::pin(async {
+            let at = self.from.elapsed().as_secs();
+            self.absent.lock().unwrap().push(at);
+        })
+    }
     fn needed(&self) -> BoxFuture<'_, ()> {
         Box::pin(self.needed.notified())
     }
@@ -84,10 +93,10 @@ async fn watched(it: &Fake, secs: u64) {
 const AT_ONCE: Duration = Duration::ZERO;
 
 #[tokio::test(start_paused = true)]
-async fn one_that_crashes_as_it_starts_is_started_after_1s_doubling_to_30s() {
+async fn one_that_crashes_as_it_starts_is_started_at_once_then_after_1s_doubling_to_30s() {
     let it = Fake::new(vec![(AT_ONCE, Left::Crashed)]);
     watched(&it, 125).await;
-    assert_eq!(it.started(), [1, 3, 7, 15, 31, 61, 91, 121]);
+    assert_eq!(it.started(), [0, 1, 3, 7, 15, 31, 61, 91, 121]);
 }
 
 /// A start that fails is one more crash to it: it is tried again, later.
@@ -99,11 +108,16 @@ async fn a_start_that_fails_is_tried_again_later() {
     ]);
     it.fails.store(2, Ordering::SeqCst);
     watched(&it, 600).await;
-    assert_eq!(it.started(), [1, 3, 7]);
+    assert_eq!(it.started(), [0, 1, 3]);
+    assert_eq!(
+        *it.absent.lock().unwrap(),
+        [0, 1],
+        "the apps do not wait for it"
+    );
 }
 
 #[tokio::test(start_paused = true)]
-async fn one_that_ran_a_while_is_started_after_1s_again() {
+async fn one_that_ran_a_while_is_started_at_once_again() {
     let it = Fake::new(vec![
         (AT_ONCE, Left::Crashed),
         (AT_ONCE, Left::Crashed),
@@ -112,8 +126,9 @@ async fn one_that_ran_a_while_is_started_after_1s_again() {
         (Duration::from_secs(9000), Left::Crashed),
     ]);
     watched(&it, 600).await;
-    // 1, +2; it lives 60 s: +1; it lives 59 s: +2.
-    assert_eq!(it.started(), [1, 3, 64, 125]);
+    // At once, +1; it lives 60 s: at once; it lives 59 s: +1.
+    assert_eq!(it.started(), [0, 1, 61, 121]);
+    assert!(it.absent.lock().unwrap().is_empty());
 }
 
 /// Stopped on purpose, it is left alone for as long as nothing needs it; started by what did, it is watched again.
@@ -132,5 +147,10 @@ async fn one_that_was_stopped_is_not_started() {
         it.needed.notify_one();
     };
     tokio::join!(watched(&it, 2000), need);
-    assert_eq!(it.started(), [1006], "it crashed 5 s after it was needed");
+    assert_eq!(it.started(), [1005], "it crashed 5 s after it was needed");
+    assert_eq!(
+        *it.absent.lock().unwrap(),
+        [15],
+        "10 s after it was stopped"
+    );
 }

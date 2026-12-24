@@ -3,8 +3,8 @@
 import { createServer } from "node:net";
 import { sleep } from "./sys";
 
-/** `close`: how often it was called. */
-export type Listening = { close: () => Promise<number> };
+/** `called`: how often it was, so far. */
+export type Listening = { called: () => number; close: () => Promise<void> };
 
 /** Holds `port`, tried for `seconds`; `null` when somebody else has it. */
 export async function listen(port: number, seconds = 0): Promise<Listening | null> {
@@ -19,7 +19,7 @@ export async function listen(port: number, seconds = 0): Promise<Listening | nul
       server.once("error", () => ok(false));
       server.listen(port, "127.0.0.1", () => ok(true));
     });
-    if (ours) return { close: () => new Promise((done) => server.close(() => done(called))) };
+    if (ours) return { called: () => called, close: () => new Promise((done) => server.close(() => done())) };
     if (performance.now() >= until) return null;
     await sleep(20);
   }

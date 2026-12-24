@@ -244,11 +244,13 @@ The asking side (`share/using.rs`, `hidden.rs`, `again.rs`, `fresh.rs`; `Outside
 - **`doze reset`** of it stops the apps and tasks that use it (tasks followed, apps not), asks `share.reset`, and wakes the
   apps that were awake. When it fails they stay stopped, and it says so. A start in between waits for the new data.
 - **The daemon that runs it** is started by whoever needs it first, under its stack lock. After a crash (its pid file is
-  left) each stack's daemon starts it again after 1 s, doubling to 30 s; the lock lets one do it. After an orderly stop
+  left) each stack's daemon starts it again at once, then after 1 s, doubling to 30 s; the lock lets one do it. After an orderly stop
   nobody does until a start needs it. A newer doze asks an older one to end (`share.stop`) before it uses it.
-- **When it is back**, each stack's daemon asks again where its parts are (`share/moved.rs`), and starts nothing for it. If
-  the address or the password is not the one its apps were started with, they are stopped: they would go on dialling the
-  old place, whoever listens there by then.
+- **While it is gone** nobody holds the ports of its containers, and an app that is awake dials the one it was given,
+  whoever listens there (`share/moved.rs`). So when it cannot be started, is not back after 10 s, or says that another
+  program has the port, the apps that use a part are stopped, with the reason in the log. They are woken when the part is
+  where it was; a request to one asks for the part first, as every start does. If the part has another address or
+  password by then, they stay stopped, and a start says to run `doze down`, then `doze up`.
 - **Where a block's data is** is written down (`run/places.json`): its own container, or the part of a shared image. When
   doze.hcl says another place, `doze up` says what is kept and asks, before it stops anything; without a terminal it
   wants `-y` (exit 9). Every other start of the daemon refuses. Nothing is deleted.

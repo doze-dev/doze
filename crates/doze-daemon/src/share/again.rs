@@ -6,12 +6,16 @@
 //! |----------|--------------|-----|------|
 //! | held     | –            | is still stopping | looked at again |
 //! | free     | gone         | was stopped on purpose, which is what removes the file | left alone; the next start that needs it starts it, and one started in its place is watched |
-//! | free     | there        | crashed | started again after 1 s, doubling to 30 s |
+//! | free     | there        | crashed | started again at once, then after 1 s, doubling to 30 s |
 //!
-//! Several stacks see the same crash. Each waits its own second and then asks for it to be there, under its stack lock:
-//! the first starts it, the others find it running.
+//! Several stacks see the same crash. Each asks for it to be there, under its stack lock: the first starts it, the others
+//! find it running.
+//!
+//! At once, because nobody holds the ports of its containers meanwhile. When it is not back in [`GRACE`], or cannot be
+//! started, the apps that were given those ports are stopped ([`super::moved`]).
 
 use super::hidden::{Hidden, Left};
+use super::moved::Waiting;
 use crate::Daemon;
 use doze_engine::stack::BoxFuture;
 use std::time::Duration;
@@ -19,26 +23,28 @@ use tokio::time::Instant;
 
 const FIRST: Duration = Duration::from_secs(1);
 const MOST: Duration = Duration::from_secs(30);
+/// How long the apps wait for one that was stopped or is starting: a newer doze stops one to put its own there.
+const GRACE: Duration = Duration::from_secs(10);
 /// One that ran this long before it crashed is not one that crashes as it starts.
 const LIVED: Duration = Duration::from_secs(60);
 /// How often one that is still stopping is looked at.
 const LOOK_EVERY: Duration = Duration::from_millis(250);
 
-/// How long before the next start of something that keeps crashing.
-#[derive(Debug)]
+/// How long before the next start of something that keeps crashing: nothing the first time.
+#[derive(Debug, Default)]
 struct Backoff(Duration);
 
 impl Backoff {
     fn next(&mut self) -> Duration {
         let now = self.0;
-        self.0 = (now * 2).min(MOST);
+        self.0 = (now * 2).clamp(FIRST, MOST);
         now
     }
 
     /// It ran for `lived` since it was last started.
     fn ran(&mut self, lived: Duration) {
         if lived >= LIVED {
-            self.0 = FIRST;
+            self.0 = Duration::ZERO;
         }
     }
 }
@@ -53,6 +59,8 @@ pub(super) trait Watched: Send + Sync {
     fn start(&self) -> BoxFuture<'_, Result<(), String>>;
     /// Another one is there than before.
     fn back(&self) -> BoxFuture<'_, ()>;
+    /// There is none, and there may be none for a while: `why`.
+    fn absent<'a>(&'a self, why: &'a str) -> BoxFuture<'a, ()>;
     /// Until something here needed it and had it started, or somebody else did.
     fn needed(&self) -> BoxFuture<'_, ()>;
     fn say(&self, line: &str);
@@ -60,7 +68,7 @@ pub(super) trait Watched: Send + Sync {
 
 /// Watches it for as long as this stack's daemon runs.
 async fn keep(it: &impl Watched) {
-    let mut backoff = Backoff(FIRST);
+    let mut backoff = Backoff::default();
     loop {
         if let Some(lived) = it.until_gone().await {
             backoff.ran(lived);
@@ -68,19 +76,19 @@ async fn keep(it: &impl Watched) {
         match it.left() {
             Left::Running => tokio::time::sleep(LOOK_EVERY).await,
             Left::Stopped => {
-                it.needed().await;
+                in_time(it, it.needed(), "the daemon that runs them was stopped").await;
                 it.back().await;
             }
             Left::Crashed => {
                 let wait = backoff.next();
-                it.say(&format!(
-                    "the daemon that runs them is gone; starting it again in {}s",
-                    wait.as_secs()
-                ));
+                it.say(&match wait.as_secs() {
+                    0 => "the daemon that runs them is gone; starting it again".to_owned(),
+                    s => format!("the daemon that runs them is gone; starting it again in {s}s"),
+                });
                 tokio::time::sleep(wait).await;
-                match it.start().await {
+                match in_time(it, it.start(), "the daemon that runs them is not back").await {
                     Ok(()) => it.back().await,
-                    Err(why) => it.say(&why),
+                    Err(why) => it.absent(&why).await,
                 }
             }
         }
@@ -93,6 +101,7 @@ pub(crate) fn watch(d: &Daemon) -> Option<Watch> {
     let it = Theirs {
         hidden: d.inner.uses.values().next()?.hidden.clone(),
         stack: d.clone(),
+        waiting: Waiting::default(),
     };
     Some(Watch(tokio::spawn(async move { keep(&it).await })))
 }
@@ -110,6 +119,18 @@ impl Drop for Watch {
 struct Theirs {
     hidden: Hidden,
     stack: Daemon,
+    waiting: Waiting,
+}
+
+/// What `back` answers, with the apps told `why` when that takes longer than they may wait.
+async fn in_time<T>(it: &impl Watched, mut back: BoxFuture<'_, T>, why: &str) -> T {
+    match tokio::time::timeout(GRACE, &mut back).await {
+        Ok(said) => said,
+        Err(_) => {
+            it.absent(why).await;
+            back.await
+        }
+    }
 }
 
 impl Watched for Theirs {
@@ -139,7 +160,11 @@ impl Watched for Theirs {
     }
 
     fn back(&self) -> BoxFuture<'_, ()> {
-        Box::pin(super::moved::settle(&self.stack))
+        Box::pin(self.waiting.settle(&self.stack))
+    }
+
+    fn absent<'a>(&'a self, why: &'a str) -> BoxFuture<'a, ()> {
+        Box::pin(self.waiting.absent(&self.stack, why))
     }
 
     fn say(&self, line: &str) {
