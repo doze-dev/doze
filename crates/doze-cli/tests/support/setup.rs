@@ -39,6 +39,8 @@ pub(crate) fn prepare(setup: &[String]) -> (Sandbox, FakeHost, Option<FixtureDae
             "shared" => {
                 let key = doze_projects::shared::key(&sb.home());
                 let owner = start_daemon(&sb, &key, arg);
+                // It runs, so this program is never started for it.
+                host.daemon_exe = Some(sb.root.join("no-such-doze"));
                 host.keep.borrow_mut().push(Box::new(owner));
             }
             // `@ logfile api r000001.s000.log <line>`: a line in the stack's log store.

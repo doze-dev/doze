@@ -194,6 +194,11 @@ gives the container another name.
   another container has that one too). Each says which projects it touches. `off` (while projects use it), `reset` and
   `rm` ask first, and want `-y` with no terminal. `rm` leaves its volumes for the next one of the name, `rm -v` deletes
   them, and neither goes while a project uses it.
+- **While their daemon does not run** (it ends when nobody used them for a while), a question is answered from its record
+  and starts nothing; an act starts it. `sleep` has nothing to do then, unless it crashed: a container may be awake after
+  that, so its state is said to be unknown, and `sleep` starts the daemon, which looks. When the connection is cut during
+  an act, `restart`, `off`, `on` and `sleep` are asked once more; of `reset` and `rm` it is said that nobody knows
+  whether they were done.
 - **`url` is no setting**: it is how this project's clients reach the container, and in which database, so each project
   writes its own. The variables of an `env_file` are settings and where the file is, is not. Two spellings of one image
   (`docker.io/library/postgres:18`) are one, and the order of volumes says nothing.

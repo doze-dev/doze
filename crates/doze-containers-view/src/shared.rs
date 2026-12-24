@@ -19,6 +19,8 @@ pub struct SharedContainer {
     pub projects: Vec<String>,
     /// The connections that are open to it, from any of them.
     pub connections: u64,
+    /// It sleeps, so there is nothing to put to sleep.
+    pub asleep: bool,
     /// Why nobody can use it now, in its daemon's words; empty while they can.
     pub trouble: String,
 }
@@ -167,7 +169,10 @@ impl SharedAct {
         };
         match self {
             SharedAct::Sleep => (
-                format!("{name} is asleep"),
+                match c.asleep {
+                    true => format!("{name} is asleep already"),
+                    false => format!("{name} is asleep"),
+                },
                 format!("{}{closed}; a connection wakes it", c.used()),
             ),
             SharedAct::Restart => (format!("{name} restarted"), format!("{}{closed}", c.used())),
@@ -213,15 +218,34 @@ pub fn two(asked: &str, act: SharedAct, inv: &Invocation) -> Problem {
     ))
 }
 
-/// What is said under the list of containers of those that nobody can use now: the engine may not even have them.
+/// What is said under the list of containers of those that nobody can use now: the engine may not even have them. One
+/// trouble is said once, for all that have it.
 #[must_use]
 pub fn troubles(all: &[SharedContainer]) -> Vec<Line> {
+    let mut out: Vec<(&str, Vec<String>)> = Vec::new();
+    for c in all.iter().filter(|c| !c.trouble.is_empty()) {
+        match out.iter_mut().find(|(why, _)| *why == c.trouble) {
+            Some((_, names)) => names.push(c.name.clone()),
+            None => out.push((&c.trouble, vec![c.name.clone()])),
+        }
+    }
+    let line = |(why, names): (&str, Vec<String>)| {
+        Line::new().bright(list(&names)).text(format!(": {why}"))
+    };
+    out.into_iter().map(line).collect()
+}
+
+/// What is said under the list of containers of those that the engine does not have, among `all`; `has` says whether it
+/// has a container of that name.
+#[must_use]
+pub fn not_made(all: &[SharedContainer], has: impl Fn(&str) -> bool) -> Vec<Line> {
     all.iter()
-        .filter(|c| !c.trouble.is_empty())
+        .filter(|c| c.trouble.is_empty() && !has(&format!("{STACK}-{}", c.name)))
         .map(|c| {
-            Line::new()
-                .bright(c.name.clone())
-                .text(format!(": {}", c.trouble))
+            Line::new().bright(c.name.clone()).text(format!(
+                ": {}; the engine has no container of it now, and the next connection makes one",
+                c.used()
+            ))
         })
         .collect()
 }

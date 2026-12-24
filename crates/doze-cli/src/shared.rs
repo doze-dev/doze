@@ -1,20 +1,22 @@
 //! The containers that projects share, as doze's own daemon for them has them. A project's daemon says only that it uses
 //! one, so what is shown of it is read there and folded in ([`doze_control::shared::said`]), and what is done to it is
-//! asked there, for every project at once (`doze containers …`). That daemon is never started for a question: with it
-//! down nothing uses them.
+//! asked there, for every project at once (`doze containers …`). That daemon ends by itself when nothing uses them for a
+//! while: it is started again for what is done, and never for a question, which its record on the disk then answers.
 
 use crate::diag::{Diagnostic, ids};
 use crate::stack::{READ_TIMEOUT as READ, daemon_error};
-use doze_containers_cli::{SharedAct, SharedContainer};
+use doze_containers_cli::{SharedAct, SharedContainer, StackVerb};
 use doze_control::{
     Backoff, Client, Connection, Error, Follow, FollowEvent, Frame, InstanceView, ShareProject,
     Snapshot, Subscription, Topic, Verb, shared,
 };
+use doze_daemon::share::{OnDisk, ask_daemon, list_on_disk};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-/// How long it may take to do what is asked: a restart waits until the container is ready.
-const ACT: Duration = Duration::from_secs(120);
+/// Said of each container after a crash of it, as nobody looked after them since.
+const CRASHED: &str =
+    "doze's daemon for shared containers ended unexpectedly, so the state is not known";
 
 /// A connection to it; `None` while it is not running.
 pub(crate) fn open(home: &Path, timeout: Duration) -> Result<Option<Connection>, Diagnostic> {
@@ -28,9 +30,46 @@ pub(crate) fn open(home: &Path, timeout: Duration) -> Result<Option<Connection>,
     }
 }
 
-/// Everything it says; `None` while it is not running, or does not answer: what is asked about is then said without it.
+/// Everything it says, or its record while it is not running; `None` when neither can be read: what is asked about is
+/// then said without it.
 fn read(home: &Path) -> Option<Snapshot> {
-    open(home, READ).ok().flatten()?.snapshot().ok()
+    asked(home).ok()
+}
+
+/// [`read`], and why not.
+fn asked(home: &Path) -> Result<Snapshot, Diagnostic> {
+    let said = |conn: &Connection| conn.snapshot().map_err(|e| daemon_error(&e, None));
+    if let Some(conn) = open(home, READ)? {
+        return said(&conn);
+    }
+    match list_on_disk(home) {
+        Some(on_disk) => on_disk
+            .map(recorded)
+            .map_err(|why| Diagnostic::new(ids::DAEMON_REFUSED, why)),
+        // It came up between the two looks, or is coming up and cannot say yet.
+        None => match open(home, READ)? {
+            Some(conn) => said(&conn),
+            None => Err(Diagnostic::new(
+                ids::DAEMON_REFUSED,
+                "doze's daemon for shared containers is starting or stopping",
+            )
+            .fix("try again in a moment")),
+        },
+    }
+}
+
+/// What the record says, as the daemon would.
+fn recorded(on_disk: OnDisk) -> Snapshot {
+    let mut instances = on_disk.instances;
+    if on_disk.crashed {
+        for v in instances.iter_mut().filter(|v| v.last_error.is_empty()) {
+            CRASHED.clone_into(&mut v.last_error);
+        }
+    }
+    Snapshot {
+        instances,
+        ..Snapshot::default()
+    }
 }
 
 /// `views` of one stack, with the state of each shared container among them. `running` says whether doze runs the stack:
@@ -79,7 +118,10 @@ impl Followed {
         while let Ok(e) = self.follow.events().try_recv() {
             new |= match e {
                 FollowEvent::Frame(f) => self.take(*f),
-                FollowEvent::Down { .. } => self.owner.take().is_some(),
+                FollowEvent::Down { .. } => {
+                    let before = std::mem::replace(&mut self.owner, read(&self.home));
+                    before.map(|o| o.instances) != self.owner.as_ref().map(|o| o.instances.clone())
+                }
                 FollowEvent::Live | FollowEvent::Connecting { .. } => false,
             };
         }
@@ -168,11 +210,7 @@ pub(crate) fn no_pin(views: &[InstanceView], names: &[String]) -> Result<(), Dia
 
 /// Every one of them, with the projects that use it.
 pub(crate) fn all(home: &Path) -> Result<Vec<SharedContainer>, Diagnostic> {
-    let Some(conn) = open(home, READ)? else {
-        return Ok(Vec::new());
-    };
-    let snap = conn.snapshot().map_err(|e| daemon_error(&e, None))?;
-    Ok(snap.instances.iter().map(container).collect())
+    Ok(asked(home)?.instances.iter().map(container).collect())
 }
 
 fn container(v: &InstanceView) -> SharedContainer {
@@ -180,6 +218,7 @@ fn container(v: &InstanceView) -> SharedContainer {
         name: v.name.clone(),
         projects: projects(&v.used_by),
         connections: u64::try_from(v.conns).unwrap_or(0),
+        asleep: doze_control::words::look(v) == doze_display::Look::Asleep,
         trouble: if crate::cmd::status::awake(&v.state) {
             String::new()
         } else {
@@ -198,11 +237,83 @@ fn projects(all: &[ShareProject]) -> Vec<String> {
     all.iter().map(said).collect()
 }
 
-/// Has it do `act` to its container `name`.
-pub(crate) fn act(home: &Path, name: &str, act: SharedAct) -> Result<(), Diagnostic> {
-    let conn = open(home, ACT)?
-        .ok_or_else(|| Diagnostic::new(ids::NO_SUCH_SERVICE, format!("no shared {name}")))?;
-    let done = match act {
+/// Has it do `act` to its container `name`, started as `exe` first when it is not running. It takes as long as it takes:
+/// a restart until the container is ready.
+pub(crate) fn act(
+    home: &Path,
+    exe: Option<PathBuf>,
+    name: &str,
+    act: SharedAct,
+) -> Result<(), Diagnostic> {
+    // It put them all to sleep as it stopped. After a crash one may still be awake, and it is the one to look.
+    if act == SharedAct::Sleep
+        && matches!(list_on_disk(home), Some(Ok(OnDisk { crashed: false, .. })))
+    {
+        return Ok(());
+    }
+    // One that was emptied or deleted may be somebody's new one by the time a second asking gets there.
+    let twice = !matches!(
+        act,
+        SharedAct::Reset | SharedAct::Remove | SharedAct::Delete
+    );
+    to_daemon(home, exe, (name, act.word()), twice, |conn| {
+        ask(conn, name, act)
+    })
+}
+
+/// A verb of the engine's side on one of them (`doze containers top`), as [`act`].
+pub(crate) fn verb(
+    home: &Path,
+    exe: Option<PathBuf>,
+    name: &str,
+    verb: StackVerb,
+) -> Result<(), Diagnostic> {
+    match verb {
+        StackVerb::Sleep => act(home, exe, name, SharedAct::Sleep),
+        StackVerb::Off => act(home, exe, name, SharedAct::Off),
+        StackVerb::On => act(home, exe, name, SharedAct::On),
+        StackVerb::Wake => to_daemon(home, exe, (name, "wake"), true, |conn| {
+            conn.run_verb(Verb::Wake, name)
+        }),
+    }
+}
+
+fn to_daemon(
+    home: &Path,
+    exe: Option<PathBuf>,
+    (name, word): (&str, &str),
+    twice: bool,
+    ask: impl FnMut(&Connection) -> Result<(), Error>,
+) -> Result<(), Diagnostic> {
+    let exe = exe.ok_or_else(|| {
+        Diagnostic::new(
+            ids::DAEMON_REFUSED,
+            "could not find this doze program to start the daemon with",
+        )
+    })?;
+    ask_daemon(home, exe, crate::ctx::VERSION, twice, ask).map_err(|e| match e {
+        Error::Daemon { .. } | Error::Refused(_) | Error::Protocol => daemon_error(&e, None),
+        cut => not_known(name, word, &cut),
+    })
+}
+
+/// The connection was cut before the answer came.
+fn not_known(name: &str, word: &str, cut: &Error) -> Diagnostic {
+    Diagnostic::new(
+        ids::DAEMON_REFUSED,
+        format!("it is not known whether {word} of {name} was done: {cut}"),
+    )
+    .note(match word {
+        "reset" => {
+            "look into it before you try again: reset deletes what is in it by then".to_owned()
+        }
+        _ => format!("shared-{name} in the list says how it is now"),
+    })
+    .fix("doze containers -a")
+}
+
+fn ask(conn: &Connection, name: &str, act: SharedAct) -> Result<(), Error> {
+    match act {
         SharedAct::Sleep => conn.run_verb(Verb::Sleep, name),
         SharedAct::Restart => conn.run_verb(Verb::Restart, name),
         SharedAct::Off => conn.run_verb(Verb::Off, name),
@@ -210,8 +321,7 @@ pub(crate) fn act(home: &Path, name: &str, act: SharedAct) -> Result<(), Diagnos
         SharedAct::Reset => conn.run_verb(Verb::Reset, name),
         SharedAct::Remove => conn.remove(name, false),
         SharedAct::Delete => conn.remove(name, true),
-    };
-    done.map_err(|e| daemon_error(&e, None))
+    }
 }
 
 /// Where its containers' lines are kept, for when it is not running.

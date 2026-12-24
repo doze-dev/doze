@@ -104,20 +104,20 @@ impl doze_containers_cli::Host for Machine<'_> {
     }
     fn shared_act(&self, name: &str, act: SharedAct) -> Result<(), Problem> {
         match &self.home {
-            Some(home) => shared::act(home, name, act).map_err(problem_of),
+            Some(home) => shared::act(home, self.host.daemon_exe(), name, act).map_err(problem_of),
             None => Err(doze_containers_cli::unreached(name, act)),
         }
     }
     fn stack_verb(&self, stack: &str, block: &str, verb: StackVerb) -> Result<(), StackRefused> {
         match &self.home {
-            Some(home) => stack_verb(home, stack, block, verb),
+            Some(home) => stack_verb(home, self.host.daemon_exe(), stack, block, verb),
             None => Err(StackRefused::Unreached),
         }
     }
     fn stack_asker(&self) -> StackAsker {
-        let home = self.home.clone();
+        let (home, exe) = (self.home.clone(), self.host.daemon_exe());
         std::sync::Arc::new(move |stack, block, verb| match &home {
-            Some(home) => stack_verb(home, stack, block, verb),
+            Some(home) => stack_verb(home, exe.clone(), stack, block, verb),
             None => Err(StackRefused::Unreached),
         })
     }
@@ -170,19 +170,26 @@ fn problem_of(d: Diagnostic) -> Problem {
 /// Asks the running stack named `stack` (the name its daemon gives) to sleep, wake, turn off or turn on its block
 /// `block`, as `doze sleep <block>` (`wake`, `off`, `on`) in its folder does; a daemon that does not answer is passed over. `Down`: doze runs no stack
 /// by that name.
-fn stack_verb(home: &Path, stack: &str, block: &str, verb: StackVerb) -> Result<(), StackRefused> {
+fn stack_verb(
+    home: &Path,
+    exe: Option<PathBuf>,
+    stack: &str,
+    block: &str,
+    verb: StackVerb,
+) -> Result<(), StackRefused> {
+    if stack == doze_projects::shared::NAME {
+        // No project's stack has the name.
+        let done = shared::verb(home, exe, block, verb);
+        return done.map_err(|d| StackRefused::Said(problem_of(d)));
+    }
     let verb = match verb {
         StackVerb::Sleep => doze_control::Verb::Sleep,
         StackVerb::Wake => doze_control::Verb::Wake,
         StackVerb::Off => doze_control::Verb::Off,
         StackVerb::On => doze_control::Verb::On,
     };
-    // No project's stack has the name of the shared containers', and theirs is no project.
-    let shared =
-        (stack == doze_projects::shared::NAME).then(|| doze_projects::shared::key(home).socket());
-    let sockets = doze_projects::running(home).into_iter().map(|r| r.socket);
-    for socket in shared.into_iter().chain(sockets) {
-        let client = doze_control::Client::socket(socket)
+    for r in doze_projects::running(home) {
+        let client = doze_control::Client::socket(r.socket)
             .named("cli")
             .with_timeout(Some(STACK_VERB));
         let Ok(conn) = client.dial() else {
@@ -273,7 +280,7 @@ mod tests {
         let home = std::env::temp_dir().join(format!("dz-stv-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);
         assert_eq!(
-            super::stack_verb(&home, "post", "mail", StackVerb::Sleep),
+            super::stack_verb(&home, None, "post", "mail", StackVerb::Sleep),
             Err(StackRefused::Down),
             "no stack runs"
         );
@@ -292,15 +299,15 @@ mod tests {
                 .collect()
         };
         assert_eq!(
-            super::stack_verb(&home, "post", "mail", StackVerb::Sleep),
+            super::stack_verb(&home, None, "post", "mail", StackVerb::Sleep),
             Ok(())
         );
         assert_eq!(
-            super::stack_verb(&home, "post", "mail", StackVerb::Wake),
+            super::stack_verb(&home, None, "post", "mail", StackVerb::Wake),
             Ok(())
         );
         for verb in [StackVerb::Off, StackVerb::On] {
-            assert_eq!(super::stack_verb(&home, "post", "mail", verb), Ok(()));
+            assert_eq!(super::stack_verb(&home, None, "post", "mail", verb), Ok(()));
         }
         assert_eq!(
             verbs(&post),
@@ -313,7 +320,7 @@ mod tests {
         );
         assert!(verbs(&shop).is_empty(), "another stack was asked");
         assert_eq!(
-            super::stack_verb(&home, "market", "search", StackVerb::Sleep),
+            super::stack_verb(&home, None, "market", "search", StackVerb::Sleep),
             Err(StackRefused::Down)
         );
         shop.stop();

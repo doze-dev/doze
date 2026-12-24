@@ -26,7 +26,7 @@ json:
 $ doze containers sleep shared-postgres-18
 exit 0
 stdout:
-|   ✓ postgres-18 is asleep · market and shop use it; a connection wakes it
+|   ✓ postgres-18 is asleep · market and shop use it; its 3 open connections were closed; a connection wakes it
 json exit 2
 json:
 | {
@@ -45,7 +45,7 @@ json:
 $ doze containers restart postgres-18
 exit 0
 stdout:
-|   ✓ postgres-18 restarted · market and shop use it
+|   ✓ postgres-18 restarted · market and shop use it; its 3 open connections were closed
 json exit 2
 json:
 | {
@@ -85,7 +85,7 @@ json:
 $ doze containers off postgres-18 -y
 exit 0
 stdout:
-|   ✓ postgres-18 is off · market and shop use it; nothing wakes it until doze containers on postgres-18
+|   ✓ postgres-18 is off · market and shop use it; its 3 open connections were closed; nothing wakes it until doze containers on postgres-18
 json exit 2
 json:
 | {

@@ -8,6 +8,7 @@ fn c(projects: &[&str], connections: u64) -> SharedContainer {
         name: "postgres-18".into(),
         projects: projects.iter().map(|p| (*p).to_owned()).collect(),
         connections,
+        asleep: false,
         trouble: String::new(),
     }
 }
@@ -18,13 +19,36 @@ fn only_one_in_trouble_is_said_under_the_list() {
         trouble: "its port 5432 on 127.0.0.1 is held by another program".into(),
         ..c(&["market"], 0)
     };
-    let said: Vec<String> = troubles(&[c(&[], 0), held])
-        .iter()
-        .map(Line::plain)
-        .collect();
+    let other = SharedContainer {
+        name: "analytics".into(),
+        ..held.clone()
+    };
+    let said = |all: &[SharedContainer]| -> Vec<String> {
+        troubles(all).iter().map(Line::plain).collect()
+    };
     assert_eq!(
-        said,
+        said(&[c(&[], 0), held.clone()]),
         ["postgres-18: its port 5432 on 127.0.0.1 is held by another program"]
+    );
+    assert_eq!(
+        said(&[held, other]),
+        ["postgres-18 and analytics: its port 5432 on 127.0.0.1 is held by another program"]
+    );
+}
+
+#[test]
+fn one_that_the_engine_does_not_have_is_said_under_the_list() {
+    let all = [c(&["market", "shop"], 0)];
+    let said = |has: &str| -> Vec<String> {
+        let lines = not_made(&all, |n| n == has);
+        lines.iter().map(Line::plain).collect()
+    };
+    assert!(said("shared-postgres-18").is_empty());
+    assert_eq!(
+        said("postgres-18"),
+        [
+            "postgres-18: market and shop use it; the engine has no container of it now, and the next connection makes one"
+        ]
     );
 }
 
@@ -149,6 +173,14 @@ fn what_was_done_is_said_with_the_projects() {
     assert_eq!(
         said(Sleep, &c(&[], 0)),
         "postgres-18 is asleep · no project uses it; a connection wakes it"
+    );
+    let resting = SharedContainer {
+        asleep: true,
+        ..c(&["shop"], 0)
+    };
+    assert_eq!(
+        said(Sleep, &resting),
+        "postgres-18 is asleep already · shop uses it; a connection wakes it"
     );
 }
 
