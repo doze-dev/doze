@@ -37,11 +37,12 @@ impl Maker for Nothing {
     }
 }
 
-/// An engine nobody has heard of, and one that is late to be ready.
+/// An engine nobody has heard of, and one that is late to be ready. Each wants a port that is free here: with a
+/// well-known one, whatever on this machine looks for a server there would be the container's client.
 const RECIPES: &str = r#"
 recipe "echo" {
   image = asked.image
-  port  = 5432
+  port  = $ECHO
   per_stack {
     setup   = "make"
     remove  = "drop"
@@ -51,7 +52,7 @@ recipe "echo" {
 }
 recipe "late" {
   image = asked.image
-  port  = 5433
+  port  = $LATE
   per_stack {
     setup = "make"
     url   = "late://$HOST:$PORT"
@@ -212,8 +213,13 @@ pub(super) async fn daemon(dir: &Path) -> Shared {
     let catalog = Arc::new(crate::entry::catalog(&config).unwrap());
     let live = crate::live::Live::new(catalog, &config, "0.0.0", BTreeMap::new(), front);
     let seen = Arc::new(Seen::default());
+    let mut recipes = RECIPES.to_owned();
+    for port in ["$ECHO", "$LATE"] {
+        let free = doze_engine::ports::free_port().unwrap();
+        recipes = recipes.replace(port, &free.to_string());
+    }
     let maker = Fake {
-        recipes: Recipes::read(&[("echo.hcl", RECIPES)]).unwrap(),
+        recipes: Recipes::read(&[("echo.hcl", &recipes)]).unwrap(),
         seen: seen.clone(),
         echo: at,
     };

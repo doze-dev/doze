@@ -80,8 +80,6 @@ pub enum Kind {
     Task,
     /// `container`: an image the containers engine runs, declared in the stack.
     Container,
-    /// `use`: a container of the shared stack that this one has a part of.
-    Use,
     /// No kind given; listed with the modules.
     #[default]
     Unspecified,
@@ -99,7 +97,6 @@ impl Kind {
             "service" => Self::Service,
             "task" => Self::Task,
             "container" => Self::Container,
-            "use" => Self::Use,
             "" => Self::Unspecified,
             _ => Self::Other,
         }

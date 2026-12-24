@@ -8,7 +8,7 @@
 //! The pipeline, in Go's order: files ([`files`]), old forms and the root schema ([`kinds`]),
 //! overrides (`overrides`), variables and locals ([`vars`]), defaults and tls (`defaults`),
 //! module and app blocks declared (`instance`, `foreach`), services, tasks and containers declared
-//! (`runnable`), shared containers asked for ([`uses`]), bodies decoded in dependency order (`order`,
+//! (`runnable`), shared containers asked for (`shared`), bodies decoded in dependency order (`order`,
 //! `deps`, [`command`], `module_body`, `shape`), cycles (`cycles`), outputs, warnings (`lint`), and the checks
 //! across the stack ([`validate`]).
 
@@ -55,13 +55,13 @@ mod runnable;
 pub mod runspec;
 mod secrets;
 mod shape;
+mod shared;
 pub mod shared_image;
 pub mod shares;
 pub mod shown;
 pub mod stack;
 mod stand_in;
 pub mod url;
-pub mod uses;
 pub mod validate;
 pub mod vars;
 pub mod version;

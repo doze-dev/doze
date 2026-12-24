@@ -66,7 +66,6 @@ stdout:
 | 
 | Flags for every command:
 |   -c, --config <path>       Path to doze.hcl (a directory: all its *.hcl together); found here or in a parent when not given
-|       --shared              The machine's shared stack, from any folder: the same as -c with the doze home's shared folder
 |       --var <name=value>    Set a config variable (repeatable)
 |       --json                Print the result as one JSON envelope, doze/v1 (DOZE_JSON=1)
 |   -q, --quiet               Print nothing on stdout: the exit code is the answer
@@ -96,7 +95,6 @@ stdout:
 | 
 | Flags for every command:
 |   -c, --config <path>       Path to doze.hcl (a directory: all its *.hcl together); found here or in a parent when not given
-|       --shared              The machine's shared stack, from any folder: the same as -c with the doze home's shared folder
 |       --var <name=value>    Set a config variable (repeatable)
 |       --json                Print the result as one JSON envelope, doze/v1 (DOZE_JSON=1)
 |   -q, --quiet               Print nothing on stdout: the exit code is the answer
@@ -128,7 +126,6 @@ stdout:
 | 
 | Flags for every command:
 |   -c, --config <path>       Path to doze.hcl (a directory: all its *.hcl together); found here or in a parent when not given
-|       --shared              The machine's shared stack, from any folder: the same as -c with the doze home's shared folder
 |       --var <name=value>    Set a config variable (repeatable)
 |       --json                Print the result as one JSON envelope, doze/v1 (DOZE_JSON=1)
 |   -q, --quiet               Print nothing on stdout: the exit code is the answer

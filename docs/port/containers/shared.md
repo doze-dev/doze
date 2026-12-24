@@ -1,7 +1,7 @@
 # Containers that projects share
 
-A project names an image (`shared = "postgres:18"` in its doze.hcl; part of `stack-block.md`). doze runs one container of
-that image for every project that names it, and each project gets a part of it that is its own: in Postgres a database and
+A project names an image in a container block and says `shared = true` (`stack-block.md`). doze runs one container of that
+image for every project that does, and each project gets a part of it that is its own: in Postgres a database and
 a user, in Valkey a numbered database. Nobody declares the container, and there is no file to edit.
 
 This page is about the side that has the containers. The project's side is in `stack-block.md`.

@@ -204,47 +204,23 @@ fn what_runs_nothing_changes_no_print() {
     }
 }
 
-/// Another shared container is an edit `doze up` sees, to that block alone.
+/// Another shared container is an edit `doze up` sees, to that block alone; another spelling of its image is none.
 #[test]
-fn another_shared_container_changes_the_print_of_its_use() {
-    let s = Stack::new("uses");
-    let of = |body: &str| {
-        s.shape(&format!("{BASE}use \"d\" {{{body}}}\n"))
-            .block_fingerprints()
+fn another_shared_container_changes_the_print_of_its_block() {
+    let s = Stack::new("shared");
+    let of = |image: &str| {
+        s.shape(&format!(
+            "{BASE}container \"d\" {{\n  image = \"{image}\"\n  shared = true\n}}\n"
+        ))
+        .block_fingerprints()
     };
-    let then = of("\n  container = \"postgres\"\n");
-    let now = of("\n  container = \"mysql\"\n");
+    let then = of("postgres:18");
+    let now = of("postgres:18.3");
     let changed: Vec<&String> = now
         .iter()
         .filter(|(n, p)| !p.runs_as(&then[*n]))
         .map(|(n, _)| n)
         .collect();
     assert_eq!(changed, ["d"]);
-    // Leaving the container out is naming it by the label.
-    assert!(of("").eq(&of("\n  container = \"d\"\n")));
-}
-
-/// The shared stack's daemon reads `per_stack` as it starts, so an edit to any of it is one `doze up` sees.
-#[test]
-fn an_edit_to_per_stack_changes_the_print_of_its_container() {
-    let s = Stack::new("per-stack");
-    let shared = s.0.join("home/.doze/shared");
-    std::fs::create_dir_all(&shared).unwrap();
-    let of = |inner: &str| {
-        let source = format!(
-            "container \"db\" {{\n  image = \"a\"\n  port = 1\n  per_stack {{\n{inner}\n  }}\n}}\n"
-        );
-        s.shape_in(&shared, &source).block_fingerprints()["db"].clone()
-    };
-    let then = of("setup = \"a\"\nremove = \"a\"\nurl = \"db://$HOST\"");
-    for now in [
-        "setup = \"b\"\nremove = \"a\"\nurl = \"db://$HOST\"",
-        "setup = \"a\"\nremove = \"b\"\nurl = \"db://$HOST\"",
-        "setup = \"a\"\nremove = \"a\"\nurl = \"db://$HOST/$STACK\"",
-        "setup = \"a\"\nurl = \"db://$HOST\"",
-    ] {
-        assert!(!then.runs_as(&of(now)), "{now}");
-    }
-    let numbered = |n: u32| of(&format!("url = \"db://$HOST/$NUMBER\"\nnumbers = {n}"));
-    assert!(!numbered(1).runs_as(&numbered(2)));
+    assert!(then.eq(&of("docker.io/library/postgres:18")));
 }

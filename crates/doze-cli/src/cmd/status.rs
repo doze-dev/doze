@@ -230,12 +230,11 @@ impl Report {
 }
 
 /// The groups, in the order the table shows them.
-const CATEGORIES: [(Category, &str); 6] = [
+const CATEGORIES: [(Category, &str); 5] = [
     (Category::Module, "Modules"),
     (Category::Service, "Services"),
     (Category::App, "Apps"),
     (Category::Container, "Containers"),
-    (Category::Use, "Shared containers"),
     (Category::Task, "Tasks"),
 ];
 
@@ -246,17 +245,15 @@ enum Category {
     App,
     Task,
     Container,
-    Use,
 }
 
-/// A `service` is a service, a `task` a task, a `container` a container and a `use` one of the shared stack's, an `app`
-/// (the process engine) an app, everything else a module.
+/// A `service` is a service, a `task` a task, a `container` a container, an `app` (the process engine) an app, everything
+/// else a module.
 fn category(v: &InstanceView) -> Category {
     match v.kind.as_str() {
         "service" => Category::Service,
         "task" => Category::Task,
         "container" => Category::Container,
-        "use" => Category::Use,
         _ if v.kind == "app" || v.engine == "process" => Category::App,
         _ => Category::Module,
     }
@@ -305,8 +302,6 @@ pub(crate) fn engine_cell(v: &InstanceView) -> String {
         Category::App => "app".into(),
         // Its image: what it is, as a module's engine and version are.
         Category::Container => v.run.clone(),
-        // Which shared container it is: `shared postgres`.
-        Category::Use => v.run.clone(),
         Category::Module if matches!(v.version.as_str(), "" | "builtin" | "0") => v.engine.clone(),
         Category::Module => format!("{} {}", v.engine, v.version),
     }
@@ -411,7 +406,6 @@ fn service<'a>(
             Category::App => "app",
             Category::Task => "task",
             Category::Container => "container",
-            Category::Use => "use",
         },
         state: phase(v),
         word: words::look(v).word(),

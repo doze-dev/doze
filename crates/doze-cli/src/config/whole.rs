@@ -58,14 +58,13 @@ pub(crate) fn starts(
 ) -> Result<Whole, Diagnostic> {
     let whole = read(ctx, loader, project)?;
     loader.certificates(&whole.config)?;
-    uses(&whole.config)?;
+    shared(&whole.config)?;
     Ok(whole)
 }
 
-/// Refuses a stack that would not start for one of its `use` blocks. The one place a command asks this, so that the
-/// shared stack is asked for its containers here once doze can. With no daemon to stop, `doze up` asks only this first:
+/// Refuses a stack that would not start for a container projects share. The one place a command asks this. With no daemon to stop, `doze up` asks only this first:
 /// the daemon it starts says the rest, and may fetch what this machine does not hold.
-pub(crate) fn uses(cfg: &Config) -> Result<(), Diagnostic> {
+pub(crate) fn shared(cfg: &Config) -> Result<(), Diagnostic> {
     match doze_daemon::shares::refused(cfg) {
         Some(why) => Err(Diagnostic::new(ids::NOT_BUILT, why).fix(doze_daemon::shares::FIX)),
         None => Ok(()),

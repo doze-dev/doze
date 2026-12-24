@@ -12,7 +12,7 @@
 //! is declared ([`check`]) and filled wherever an address is known ([`at`]): `container.<name>.url` for the blocks that
 //! read it, and the daemon's view of the instance.
 //!
-//! The `url` of a container's `per_stack` is the same template with more variables ([`crate::per_stack::VARIABLES`]).
+//! The `url` of a recipe's `per_stack` is the same template with more variables ([`crate::per_stack::VARIABLES`]).
 
 use crate::body::{Body, attrs_schema};
 use crate::error::{At, Result as LoadResult, diag_error, pos_err};

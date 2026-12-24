@@ -268,8 +268,8 @@ async function guests(s: Server): Promise<void> {
     "grant connect on database shop to shop_middle",
   );
   const orphan = await s.as("shop_middle", "m", "shop", "create role orphan login createrole password 'o'");
-  const alone = await s.as("shop", "shoppw", "shop", "drop owned by shop_middle", "drop role shop_middle");
-  check("shop makes a user that is nobody's", orphan.ok, orphan.out + alone.out);
+  const alone = await s.as("shop", "shoppw", "shop", "revoke connect on database shop from shop_middle", "drop role shop_middle");
+  check("shop makes a user that is nobody's", orphan.ok && alone.ok, orphan.out + alone.out);
   for (const d of ["market", "postgres", "template1", "blog"]) {
     const r = await s.as("orphan", "o", d, "select 1");
     check(`that user into ${d}`, !r.ok, r.out);
