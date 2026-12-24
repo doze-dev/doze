@@ -1,5 +1,5 @@
-//! What is shown of a block that holds a secret (`src/shown.rs`): a `sensitive` variable's value, or the URL of this
-//! stack's part of a shared container. Each text of the block is shown as doze.hcl writes it, a load's errors and
+//! What is shown of a block that holds a secret (`src/shown.rs`): a `sensitive` variable's value, or a block's
+//! `url` that reads one. Each text of the block is shown as doze.hcl writes it, a load's errors and
 //! warnings too, while the block itself has the value.
 
 #![allow(
@@ -13,29 +13,20 @@ mod support;
 #[path = "support/world.rs"]
 mod world;
 
+use doze_config::NoShares;
 use doze_config::stack::{Wiring, to_stack};
-use doze_config::{Joined, NoShares, SharedImage, Shares, Who};
 use std::collections::BTreeMap;
 use world::World;
 
 const PW: &str = "variable \"pw\" {\n  default   = \"hunter2x\"\n  sensitive = true\n}\nlocals {\n  auth = \"-a ${var.pw}\"\n}\n";
-
-struct Shared;
-
-impl Shares for Shared {
-    fn join(&self, _: Who<'_>, _: &SharedImage) -> Result<Option<Joined>, String> {
-        Ok(Some(Joined {
-            address: "postgres-18.shared.doze:5432".into(),
-            url: "postgres://market:hunter2x@postgres-18.shared.doze:5432/market".into(),
-        }))
-    }
-}
 
 /// Every text a command or a container is made from, with a secret in it one way or another.
 const BLOCKS: &str = r#"
 container "db" {
   image  = "postgres:18"
   shared = true
+  port   = 5432
+  url    = "postgres://market:${var.pw}@$HOST:$PORT/market"
 }
 service "api" {
   run      = "api --db ${container.db.url} ${local.auth}"
@@ -64,7 +55,7 @@ service "plain" {
 #[test]
 fn every_text_with_a_secret_is_shown_as_it_is_written() {
     let cfg = World::new()
-        .load(&format!("{PW}{BLOCKS}"), &Shared)
+        .load(&format!("{PW}{BLOCKS}"), &NoShares)
         .unwrap();
     let api = cfg.instance("api").unwrap();
     let c = api.command().unwrap();
@@ -117,7 +108,7 @@ fn every_text_with_a_secret_is_shown_as_it_is_written() {
 #[test]
 fn the_engine_shows_what_it_says_of_a_service_the_same_way() {
     let cfg = World::new()
-        .load(&format!("{PW}{BLOCKS}"), &Shared)
+        .load(&format!("{PW}{BLOCKS}"), &NoShares)
         .unwrap();
     let planner = |_: &doze_config::Instance| -> std::sync::Arc<dyn doze_engine::Planner> {
         panic!("no module, and no container is planned here")
@@ -165,7 +156,7 @@ fn a_load_that_fails_or_warns_quotes_no_secret() {
             "platform",
         ),
         (
-            "container \"a\" {\n  shared = true\n  image = \"${var.pw}\"\n}\n",
+            "container \"a\" {\n  shared = true\n  image = \"${var.pw} x\"\n}\n",
             "image",
         ),
     ] {

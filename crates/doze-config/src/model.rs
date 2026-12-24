@@ -6,7 +6,7 @@ use std::time::Duration;
 
 pub use crate::model_container::{Container, ContainerDecl, Mount, Volume};
 pub use crate::per_stack::PerStack;
-pub use crate::shared_image::SharedImage;
+pub use crate::shared_settings::SharedContainer;
 pub use doze_module_proto::msg::instance::Transport;
 
 /// The default client-facing address (Go's `DefaultListen`).
@@ -110,7 +110,7 @@ pub struct Dependency {
 }
 
 /// A decoded `sleep`: unset, `"never"`, or a duration.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct Sleep {
     pub set: bool,
     pub never: bool,
@@ -118,7 +118,7 @@ pub struct Sleep {
 }
 
 /// A decoded `ready = …` probe. `arg` is the path, the text or the command; empty for tcp.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Probe {
     pub kind: String,
     pub arg: String,
@@ -204,7 +204,7 @@ pub enum Spec {
     Module(ModuleBody),
     Container(Box<Container>),
     /// A container projects share (`shared = true`): doze runs it for all of them, and this stack nothing.
-    Shared(SharedImage),
+    Shared(Box<SharedContainer>),
 }
 
 /// One declared instance: a module, an app, a service, a task or a container.
@@ -268,7 +268,7 @@ impl Instance {
         let run = match &self.spec {
             Spec::Command(c) => &c.run,
             Spec::Container(c) => &c.image,
-            Spec::Shared(image) => return self.shown.owned(image.to_string()),
+            Spec::Shared(s) => return self.shown.owned(s.settings.image().to_owned()),
             Spec::None | Spec::Module(_) => return String::new(),
         };
         self.shown.text(run).into_owned()
@@ -303,10 +303,10 @@ impl Instance {
         }
     }
 
-    /// The image of a container projects share; `None` for anything this stack has of its own.
-    pub fn shared(&self) -> Option<&SharedImage> {
+    /// The shared container it is, as this project asks for it; `None` for anything this stack has of its own.
+    pub fn shared(&self) -> Option<&SharedContainer> {
         match &self.spec {
-            Spec::Shared(image) => Some(image),
+            Spec::Shared(s) => Some(s),
             _ => None,
         }
     }

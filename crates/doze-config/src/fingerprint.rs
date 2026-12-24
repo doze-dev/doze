@@ -91,8 +91,9 @@ impl Instance {
         let spec = match spec {
             // The shape pass: the module block's body as its print (an edit inside the block is a change).
             Spec::None => body_print.clone(),
-            // Of a shared container, its image: another one is a change, and the blocks that read it are given its address
-            // when the stack starts again. Where it is, is not here, as the shape pass asks nobody.
+            // Of a shared container its name and settings, whose own `Debug` leaves values out: the project asks for it
+            // again when one changed.
+            Spec::Shared(s) => format!("{} {:?}", s.name, s.settings.whole()),
             decoded => format!("{decoded:?}"),
         };
         let head = (self.kind().as_str(), ty, name, version, enabled);

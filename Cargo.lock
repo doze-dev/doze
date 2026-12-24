@@ -1787,6 +1787,7 @@ dependencies = [
  "hcl-edit",
  "hex",
  "psl",
+ "serde",
  "serde_json",
  "sha2 0.11.1",
  "tokio",

@@ -213,6 +213,7 @@ impl<'a> Loader<'a, '_> {
             stamp: Some(BTreeMap::from([(ASKED.to_owned(), Value::Object(asked))])),
             enabled: true,
             waits: BTreeMap::new(),
+            shared: None,
         };
         let mut cfg = Config::default();
         let decl = self.container_decl(&body, &run, name.to_owned())?;

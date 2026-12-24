@@ -1,5 +1,4 @@
-//! Which variables, locals and blocks' `url`s carry a `sensitive` variable's value (a shared container's always holds a
-//! password), so that nothing doze prints shows it: an output that reads one is sensitive too, as if it said so itself;
+//! Which variables, locals and blocks' `url`s carry a `sensitive` variable's value, so that nothing doze prints shows it: an output that reads one is sensitive too, as if it said so itself;
 //! an error about a sensitive variable's value does not quote the value; and a block's text that reads one is shown as doze.hcl
 //! writes it ([`crate::shown`]).
 
@@ -59,11 +58,6 @@ impl Secrets {
         if self.reads(a) {
             self.urls.insert(block);
         }
-    }
-
-    /// `block`'s `url` is a secret whatever the file says.
-    pub(crate) fn add_url(&mut self, block: Ref) {
-        self.urls.insert(block);
     }
 
     /// Whether the expression reads a secret.
