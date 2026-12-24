@@ -9,7 +9,7 @@ use doze_hcl::decode::{Attr, Schema};
 use doze_hcl::diag::{Diagnostic, Diagnostics};
 use doze_hcl::eval::Context;
 use doze_hcl::types::Type;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 /// A field's Go type.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -76,9 +76,6 @@ pub(crate) struct Decoded<'a> {
     pub fields: BTreeMap<&'static str, Got<'a>>,
     pub blocks: BTreeMap<&'static str, Decoded<'a>>,
     pub remain: Option<Body<'a>>,
-    /// The fields that read something nobody has answered for: their value is a stand-in, which only looks like the
-    /// expression, so nothing is refused for what it says.
-    stood_in: BTreeSet<&'static str>,
 }
 
 impl<'a> Decoded<'a> {
@@ -87,16 +84,6 @@ impl<'a> Decoded<'a> {
             Some(Got::Str(s)) => s.clone(),
             _ => String::new(),
         }
-    }
-    /// [`Decoded::str`] of an argument whose text must be one of a few forms: as unset when it is a stand-in.
-    pub(crate) fn formed(&self, name: &str) -> String {
-        if self.stands_in(name) {
-            return String::new();
-        }
-        self.str(name)
-    }
-    pub(crate) fn stands_in(&self, name: &str) -> bool {
-        self.stood_in.contains(name)
     }
     pub(crate) fn bool(&self, name: &str) -> bool {
         matches!(self.fields.get(name), Some(Got::Bool(true)))
@@ -166,9 +153,6 @@ pub(crate) fn decode_body<'a>(
         };
         match field(attr, ctx, f.ty) {
             Ok(g) => {
-                if f.ty != Ty::Expr && crate::stand_in::reads_one(attr.expr, attr.src, ctx) {
-                    out.stood_in.insert(f.name);
-                }
                 out.fields.insert(f.name, g);
             }
             Err(d) => ds.extend(d),

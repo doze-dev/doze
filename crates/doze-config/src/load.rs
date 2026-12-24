@@ -109,8 +109,6 @@ pub(crate) struct Loader<'a, 'f> {
     pub base: Context<'f>,
     pub decl_ranges: BTreeMap<String, At>,
     pub runnables: Vec<Runnable<'a>>,
-    /// The files are doze's recipes (`crate::recipes`), the only ones with a `per_stack`.
-    pub recipes: bool,
     /// What must not be shown by an output that does not say so.
     pub secrets: crate::secrets::Secrets,
     /// The secrets' texts seen so far, for the messages of this load.
@@ -142,7 +140,6 @@ impl<'a, 'f> Loader<'a, 'f> {
             base: Context::new(BTreeMap::new(), Some(funcs)),
             decl_ranges: BTreeMap::new(),
             runnables: Vec::new(),
-            recipes: false,
             secrets: crate::secrets::Secrets::default(),
             shown: crate::shown::Shown::default(),
         }
