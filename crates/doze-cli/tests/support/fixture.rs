@@ -71,9 +71,9 @@ impl Sandbox {
         let root = root.canonicalize().unwrap();
         // A daemon of the shared containers that starts in this home stays off the machine's own names service. Only
         // this file keeps it off: it is every project's, so no project's environment decides it.
-        let shared = root.join("home").join(doze_projects::shared::NAME);
-        std::fs::create_dir_all(&shared).unwrap();
-        std::fs::write(shared.join("names-off"), "").unwrap();
+        let off = doze_projects::shared::names_off(&root.join("home"));
+        std::fs::create_dir_all(off.parent().unwrap()).unwrap();
+        std::fs::write(off, "").unwrap();
         Sandbox { root }
     }
     pub(crate) fn home(&self) -> PathBuf {

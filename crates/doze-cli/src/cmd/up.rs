@@ -59,7 +59,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
         // asked about or remembered.
         reread::judge(ctx, &stack)?;
     }
-    warn(&cfg, notices);
+    warn(notices, &cfg);
     // A snapshot that cannot be had is no snapshot (Go's `running = nil`): it only adds to what is remembered.
     let snap = conn.as_ref().and_then(|c| stack::snapshot(c).ok());
     let run = (&stack, &cfg);
@@ -109,12 +109,12 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
     boot(ctx, mode, run, conn, (&closure, a.follow), Some(lock))
 }
 
-/// Says of a container that starts without what it needs so, before anything starts (doze lint says it too).
-fn warn(cfg: &Config, notices: &mut Notices) {
-    let warnings = cfg.start_warnings.iter().cloned();
-    warnings
-        .chain(crate::cmd::first_start::warnings(cfg))
-        .for_each(|w| notices.add(w));
+/// A container that starts without what it needs is said before anything starts (doze lint says it too).
+fn warn(notices: &mut Notices, cfg: &Config) {
+    let starts = cfg.start_warnings.iter().cloned();
+    for w in starts.chain(crate::cmd::first_start::warnings(cfg)) {
+        notices.add(w);
+    }
 }
 
 /// What comes up when a restart put `again` to sleep: that comes up with what was asked, if doze.hcl still declares it.

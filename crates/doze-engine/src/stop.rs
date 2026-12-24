@@ -39,6 +39,17 @@ impl Engine {
         Ok(())
     }
 
+    /// [`Engine::stop`], and waits until nothing of `name` is left: also of what somebody else is stopping already.
+    pub async fn stop_whole(&self, name: &str, cause: Cause) -> Result<(), Error> {
+        let mut changes = self.changes();
+        self.stop(name, cause).await?;
+        while self.update(|c| c.m.ending(name)) {
+            let tick = Duration::from_millis(100);
+            let _ = tokio::time::timeout(tick, changes.changed()).await;
+        }
+        Ok(())
+    }
+
     /// The run of `name` there is now, for [`Engine::stop_run`]; `None` when none runs, or its stop has begun.
     pub fn run_of(&self, name: &str) -> Option<u64> {
         self.update(|c| c.m.unit(name))
@@ -50,17 +61,6 @@ impl Engine {
         let fx = self.update(|c| c.m.stop_unit(name, run, cause))?;
         for w in self.run(fx) {
             let _ = w.await;
-        }
-        Ok(())
-    }
-
-    /// [`Engine::stop`], and waits until nothing of `name` is left: also of what somebody else is stopping already.
-    pub async fn stop_whole(&self, name: &str, cause: Cause) -> Result<(), Error> {
-        let mut changes = self.changes();
-        self.stop(name, cause).await?;
-        while self.update(|c| c.m.ending(name)) {
-            let tick = Duration::from_millis(100);
-            let _ = tokio::time::timeout(tick, changes.changed()).await;
         }
         Ok(())
     }

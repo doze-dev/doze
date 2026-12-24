@@ -55,10 +55,10 @@ impl Home {
             .map(|p| p.pid)
     }
 
-    /// Asks it for its status, which may be asked twice: one at its end may hang up. The daemon that runs then: none when the
-    /// one that answered was at its end.
+    /// Asks it for its status, which is never refused; the daemon that runs then.
     fn ask(&self, exe: PathBuf) -> Option<u32> {
         let version = env!("CARGO_PKG_VERSION");
+        // To read it twice does no harm, and one that ends may cut the connection before it answered.
         doze_daemon::share::ask_daemon(&self.0.home(), exe, version, true, |c| {
             c.snapshot().map(drop)
         })
@@ -89,11 +89,13 @@ fn several_that_ask_at_once_get_one_daemon() {
 fn one_that_is_ending_is_waited_for() {
     let home = Home::new();
     let exe = home.exe();
-    let first = home.ask(exe.clone());
-    doze_os::process::terminate(first.unwrap()).unwrap();
-    while home.pid() == first && home.ask(exe.clone()) == first {}
-    let next = home.ask(exe);
-    assert!(next.is_some() && next != first, "{next:?}");
+    let first = home.ask(exe.clone()).unwrap();
+    doze_os::process::terminate(first).unwrap();
+    let since = std::time::Instant::now();
+    // One that answered may be gone when it is looked at.
+    while home.ask(exe.clone()).is_none_or(|pid| pid == first) {
+        assert!(since.elapsed() < std::time::Duration::from_secs(60));
+    }
 }
 
 /// It says that it ends, and did nothing: the same is asked of the next. What it did wrong is not asked twice.
