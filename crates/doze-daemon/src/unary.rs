@@ -142,6 +142,10 @@ async fn status(d: &Daemon) -> Response {
     // Not an empty list said to be the stack: an error the caller shows.
     let views = match filled {
         Ok(v) => v,
+        // It never began: this daemon was told to stop. Whoever asks for shared containers asks the next one.
+        Err(e) if e.is_cancelled() && d.inner.host.is_some() => {
+            return failed(crate::share::LEAVING, fault::LEAVING);
+        }
         Err(e) => return failed(&format!("reading the instances failed: {e}"), ""),
     };
     Response {

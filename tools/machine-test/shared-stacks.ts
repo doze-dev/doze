@@ -32,6 +32,10 @@ Bun.serve({
 });
 `;
 
+/** Between two tries of whoever tries without end, after a failure too, in ms: each may take a local port of this machine
+ * for 30 s, and it has 16,000 for everybody. */
+export const PAUSE = 50;
+
 /** An app that never lets go: it signs in again and again, and writes down each time that its database is not there or is
  * empty. Its project's task makes both before it starts, so it may never see that. */
 const LOOP = `
@@ -42,11 +46,12 @@ for (;;) {
   const sql = new Bun.SQL(process.env.DATABASE_URL, { max: 1, connectionTimeout: 5 });
   try {
     await sql\`SELECT count(*) FROM rows\`;
-    if (++n % 50 === 0) appendFileSync("loop.ok", ".");
+    if (++n % 10 === 0) appendFileSync("loop.ok", ".");
   } catch (e) {
     if (/does not exist/.test(String(e))) appendFileSync("loop.early", new Date().toISOString() + " " + e + "\\n");
   }
   await sql.end().catch(() => {});
+  await Bun.sleep(${PAUSE});
 }
 `;
 

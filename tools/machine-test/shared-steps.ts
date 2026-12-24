@@ -6,7 +6,7 @@ import { statSync } from "node:fs";
 import { join } from "node:path";
 import type { Member, World } from "./shared-world";
 import { Written } from "./shared-model";
-import { type Database, SECRET, shareName } from "./shared-stacks";
+import { type Database, PAUSE, SECRET, shareName } from "./shared-stacks";
 import { others } from "./shared-images";
 import { listen, type Listening } from "./shared-port";
 import { alive, say, sleep } from "./sys";
@@ -47,8 +47,9 @@ async function writing(w: World, m: Member, during: Promise<void>): Promise<void
   let sent = 0;
   const loop = (async () => {
     while (on) {
-      await w.write(m);
       sent += 1;
+      await w.write(m);
+      await sleep(PAUSE);
     }
   })();
   await Promise.all([done, loop]);

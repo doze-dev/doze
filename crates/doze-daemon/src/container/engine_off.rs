@@ -32,6 +32,11 @@ pub fn ensure(
     ))
 }
 
+/// Not known: no engine answers here.
+pub(super) fn is_gone(_socket: &Path, _id: &str) -> bool {
+    false
+}
+
 /// No container, so no data.
 pub fn data_of(
     _socket: &Path,
