@@ -73,11 +73,15 @@ fn shop(dir: &Path) -> (Daemon, Hidden, Told) {
         )
     };
     let migrate = TaskSpec::new(["/bin/sh", "-c", "echo ran >> ran"], dir);
+    // It takes two seconds to end.
+    let slow = "trap 'sleep 2; exit 0' TERM; : > slow-is-up; while :; do sleep 0.1; done";
+    let slow = ProcessSpec::new(["/bin/sh", "-c", slow], dir);
     let e = Engine::builder("shop", dir.join("state"))
         .service(Service::outside("db", db))
         .service(Service::task("migrate", migrate).needs("db"))
         .service(app("api").needs_when("db", When::Healthy).needs("migrate"))
         .service(app("web"))
+        .service(Service::process("slow", slow).needs_when("db", When::Healthy))
         .build()
         .unwrap();
     let hidden = joins.hidden().clone();
@@ -449,4 +453,23 @@ async fn a_check_says_what_differs_and_starts_nothing() {
     );
     drop(s);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Somebody is stopping the app already, and it takes its time: quiet is said when it is gone, not before.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_app_that_is_still_ending_is_waited_for() {
+    let w = world(14, |_| {});
+    w.wake("slow").await.unwrap();
+    let slow = w.pid("slow");
+    let up = w.dir.join("slow-is-up");
+    w.until("slow listens for the signal", || up.exists()).await;
+    let e = w.d.engine().clone();
+    let stopping = tokio::spawn(async move { e.stop("slow", Cause::Command).await });
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    w.hidden().now().watched = Some(slow);
+    w.hidden().renew("two");
+    w.hidden().quiet(1).await;
+    assert!(!w.hidden().now().alive_at_quiet, "it was still ending");
+    stopping.await.unwrap().unwrap();
+    w.end().await;
 }

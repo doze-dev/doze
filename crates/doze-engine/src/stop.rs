@@ -37,6 +37,17 @@ impl Engine {
         Ok(())
     }
 
+    /// [`Engine::stop`], and waits until nothing of `name` is left: also of what somebody else is stopping already.
+    pub async fn stop_whole(&self, name: &str, cause: Cause) -> Result<(), Error> {
+        let mut changes = self.changes();
+        self.stop(name, cause).await?;
+        while self.update(|c| c.m.ending(name)) {
+            let tick = Duration::from_millis(100);
+            let _ = tokio::time::timeout(tick, changes.changed()).await;
+        }
+        Ok(())
+    }
+
     /// Stops everything (cancelling starts and restarts) and waits, within the shutdown limit (120 s), until nothing
     /// runs.
     pub async fn stop_all(&self, cause: Cause) {
