@@ -23,6 +23,8 @@ echo "scope: $scope ${CI_CRATES:-}"
 if [ "$platform_only" != true ]; then
   step bun tools/ci-plan/guard.ts
   step bun test tools/ci-plan
+  # What the Mac refuses to build or upload, and what the release workflow refuses to publish.
+  step bun test tools/release-mac
   step cargo fmt --check
 fi
 
