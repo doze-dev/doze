@@ -7,11 +7,11 @@ use regex::Regex;
 use std::path::Path;
 use std::sync::LazyLock;
 
-fn re(pattern: &str) -> Option<Regex> {
+pub(crate) fn re(pattern: &str) -> Option<Regex> {
     Regex::new(pattern).ok()
 }
 
-/// `os.Getenv("X")`, `os.LookupEnv("X")`, `getenv("X")`, `env("X")` (Go's `reGetenv`, used for JavaScript too).
+/// `os.Getenv("X")`, `os.LookupEnv("X")`, `getenv("X")`, `env("X")` (Go's `reGetenv`).
 pub(crate) static GETENV: LazyLock<Option<Regex>> =
     LazyLock::new(|| re(r#"(?:os\.Getenv|os\.LookupEnv|getenv|env)\(\s*"([A-Z][A-Z0-9_]+)""#));
 static IMPORT: LazyLock<Option<Regex>> =
