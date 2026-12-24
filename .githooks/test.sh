@@ -21,7 +21,7 @@ fail() { echo "hooks test: FAIL: $1" >&2; [ ! -f "$out" ] || sed 's/^/    /' "$o
 # What `cargo xtask gates` does when it passes (xtask/src/stamp.rs): the tree of everything in the working tree, from a
 # copy of the index, added to this checkout's stamps (<git-dir>/$1, doze-gates-ok by default). The copy keeps the
 # index's time (cp -p): git reads again any file as new as its index, and a copy with a new time would have it trust
-# what the index says of a file edited since. `stamp` is both the gates and `just app-lint` (doze-mac-ok) passing.
+# what the index says of a file edited since. `stamp` is both the gates and `cargo xtask mac-check` (doze-mac-ok) passing.
 stamp_in() {
   gd=$(git rev-parse --absolute-git-dir)
   cp -p "$gd/index" "$gd/stamp-index.$" 2>/dev/null || rm -f "$gd/stamp-index.$"
@@ -127,7 +127,7 @@ pushes origin side
 [ "$(git rev-parse --absolute-git-dir)" != "$tmp/work/.git" ] || fail "$name: the worktree shares the main git dir"
 
 # The macOS check. Here there is no planner, so the hook cannot tell what the change needs and asks for the stamp.
-want='just app-lint'
+want='cargo xtask mac-check'
 name="the gates passed, the macOS checks did not run"
 echo mac > a.txt
 stamp_in doze-gates-ok
@@ -148,12 +148,12 @@ commit -am mac2
 DOZE_SKIP_MAC=1 git push -q origin side > "$out" 2>&1 || fail "$name: the push was refused"
 grep -q 'macOS check was bypassed' "$out" || fail "$name: the hook does not say it was bypassed"
 
-# With a planner: a stand-in for tools/ci-plan/plan.ts, which names what the hook asks it for in its `--mac-jobs` mode.
+# With a planner: a stand-in for tools/ci-plan/plan.ts, which names what the hook asks it for in its `--mac-checks` mode.
 if command -v bun > /dev/null 2>&1; then
   cd "$tmp/work"
   git checkout -q main
   mkdir -p tools/ci-plan
-  printf '%s\n' 'if (!process.argv.includes("--mac-jobs")) process.exit(2);' \
+  printf '%s\n' 'if (!process.argv.includes("--mac-checks")) process.exit(2);' \
     'const f = require("node:fs"); if (f.existsSync("needs-mac")) console.log("macos-app\nmacos-os");' > tools/ci-plan/plan.ts
   stamp
   g add -A
@@ -161,7 +161,7 @@ if command -v bun > /dev/null 2>&1; then
   pushes origin main
   git fetch -q origin
 
-  name="the planner says no macOS job would run"
+  name="the planner says no part of mac-check is reached"
   git checkout -q -b docs main
   echo docs > docs.txt
   stamp_in doze-gates-ok
@@ -169,14 +169,14 @@ if command -v bun > /dev/null 2>&1; then
   commit -m docs
   pushes origin docs
 
-  name="the planner names macOS jobs"
+  name="the planner names parts of mac-check"
   git checkout -q -b app main
   : > needs-mac
   stamp_in doze-gates-ok
   g add -A
   commit -m app
   refused origin app
-  grep -q 'macos-app macos-os' "$out" || fail "$name: the refusal does not name the jobs"
+  grep -q 'macos-app macos-os' "$out" || fail "$name: the refusal does not name the parts"
   git reset -q --soft HEAD^
   stamp_in doze-mac-ok
   commit -m app

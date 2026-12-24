@@ -23,7 +23,8 @@ fmt:
     cargo fmt
 
 # Opt in to the committed git hooks (.githooks): pre-commit checks the format and the CI planner's guard; pre-push
-# refuses a tree the gates have not passed (`DOZE_SKIP_GATES=1 git push` bypasses it).
+# refuses a tree the gates have not passed (`DOZE_SKIP_GATES=1 git push` bypasses it), and one that could reach macOS
+# and `just mac-check` has not passed (`DOZE_SKIP_MAC=1`).
 # `git config --unset core.hooksPath` opts out.
 hooks:
     git config core.hooksPath .githooks
@@ -53,6 +54,11 @@ ci-os:
 # CI's `modules` job: each module boots its published engine on this machine's target (needs GH_TOKEN).
 ci-modules target=`rustc -vV | sed -n 's/^host: //p'`:
     .github/ci/modules.sh {{ target }}
+
+# Everything only a Mac can check: the workspace and the os packages, the app, its bundle and screens, the modules (needs
+# gh). CI has no macOS job. Long; a pass stamps the tree, which the pre-push hook looks for.
+mac-check:
+    cargo xtask mac-check
 
 # Release size, package count and idle memory against xtask/weight-limits.txt (one package, or all).
 weight *packages:
@@ -94,10 +100,9 @@ build-doze:
 app *args:
     cargo run -p doze-app -- {{ args }}
 
-# Lint and test the app as CI's macos-app job does; on macOS a pass stamps the tree for .githooks/pre-push (CI's pull
-# requests skip the macOS jobs: MACOS_ON_PRS in tools/ci-plan/decide.ts).
+# Lint and test the app: the first part of `just mac-check`, which is what stamps the tree.
 app-lint:
-    cargo xtask mac-check
+    tools/mac-check/app.sh lint
 
 # Doze.app, signed ad hoc (or with DOZE_SIGN_ID), into target/bundle unless --out says otherwise.
 app-bundle *args:

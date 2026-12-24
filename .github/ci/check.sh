@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The workspace check (ci.yml `check` on Linux, `macos-check` on macOS): format, lint, test, the
+# The workspace check (ci.yml `check` on Linux, `cargo xtask mac-check` on a Mac): format, lint, test, the
 # generated and catalogued files, and the docs. Needs bun on PATH.
 #
 # With no settings it checks everything (a person's run, the nightly run). CI's plan narrows it (tools/ci-plan):
@@ -27,7 +27,7 @@ if [ "$platform_only" != true ]; then
 fi
 
 if [ "$scope" = all ]; then
-  # The desktop app is left out here: the `macos-app` job lints and tests it.
+  # The desktop app is left out here: `cargo xtask mac-check` lints and tests it (tools/mac-check/app.sh).
   step cargo clippy --workspace --exclude doze-app --all-targets -- -D warnings
   step cargo test --workspace --exclude doze-app
 elif [ "$scope" = crates ]; then

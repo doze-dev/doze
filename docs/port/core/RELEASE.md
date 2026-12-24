@@ -84,7 +84,7 @@ Cloudflare pair). A dry run needs none of them.
 
 | Secret | Used by | What it is | Who |
 |---|---|---|---|
-| `MACOS_CERT_P12` | `app-macos` (and ci.yml's `app`) | the Developer ID Application certificate and key, `.p12`, base64 | owner |
+| `MACOS_CERT_P12` | `app-macos` | the Developer ID Application certificate and key, `.p12`, base64 | owner |
 | `MACOS_CERT_PASSWORD` | `app-macos` | the `.p12`'s password | owner |
 | `DOZE_SIGN_ID` | `app-macos` | the identity's name, `Developer ID Application: … (TEAMID)` | owner |
 | `NOTARY_KEY_P8` | `app-macos` | an App Store Connect API key (`.p8` text) for `notarytool` | owner |
@@ -92,7 +92,7 @@ Cloudflare pair). A dry run needs none of them.
 | `HOMEBREW_TAP_TOKEN` | `tap` | a fine-grained token, repository doze-dev/homebrew-tap only, **Contents** and **Pull requests: read and write** | owner |
 
 The Go repository used other names for the signing secrets (`DEVELOPER_ID_P12`, `NOTARY_KEY`, …) but has none of them
-set either; this repository uses ci.yml's names so one set serves both the CI `app` job and releases.
+set either.
 
 `modules-release.yml` needs no secret: it uploads to this repository with `github.token`. The registry hook it leaves commented
 needs `REGISTRY_DISPATCH_TOKEN` (Contents: read and write on doze-dev/doze-registry) when it is turned on.
@@ -188,7 +188,8 @@ doze-dev/doze-containers), named in `packaging/containers-engine.pin`: `engine X
   it (Doze.app) or put it in the macOS CLI tarball. A pin that names no macOS tarball fails the release.
 - `doze containers install` on Linux compiles the pin in and fetches `engine/vX.Y.Z`'s package or tarball, checked
   against the pinned sums (on a Mac it copies the set the install carries).
-- ci.yml's `macos-app` bundles it and runs `engine-smoke.sh` against the bundle's files.
+- `cargo xtask mac-check` (on a Mac; CI has no macOS job) bundles it and runs `engine-smoke.sh` against the bundle's
+  files.
 
 To move the pin, after the engine release is published: `bun tools/engine-pin/engine-pin.ts X.Y.Z`, in a pull request
 of its own. Signing: the engine's programs are signed by its own release (ad hoc today); once Doze is signed with a

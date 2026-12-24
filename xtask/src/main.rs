@@ -6,7 +6,7 @@
 //! - `weight`: release size, package count and idle memory against `xtask/weight-limits.txt`.
 //! - `themes`: converts the Go app's design tokens into the desktop app's themes (`--check` fails if they are stale).
 //! - `gates`: the checks before a push, in order; a full pass stamps the tree for `.githooks/pre-push` (`stamp.rs`).
-//! - `mac-check`: the desktop app as CI's macos-app job checks it; on macOS a pass stamps the tree (`mac_check.rs`).
+//! - `mac-check`: everything only a Mac can check, which CI does not run; a pass stamps the tree (`mac_check.rs`).
 //! - `app-bundle`: Doze.app around the desktop app, signed ad hoc (or with `DOZE_SIGN_ID`).
 //! - `engine-pin`: the containers engine release `packaging/containers-engine.pin` names, fetched and checked.
 
@@ -48,7 +48,7 @@ fn usage(problem: &str) -> ExitCode {
          weight [package ...]              binary size, packages, idle memory against the limits file\n  \
          themes [--check]                  the desktop app's look from its tokens.css (or fail if stale)
          gates [--quick] [--keep-going]    fmt, clippy, lint-size, fuzz-check, tests
-         mac-check                         the desktop app's lint and tests; on macOS a pass stamps the tree
+         mac-check                         everything only a Mac can check (CI has no macOS job); a pass stamps the tree
          app-bundle [--profile P] [--out DIR] [--id ID] [--name N] [--no-scheme] [--engine-pin]   Doze.app, signed
          engine-pin                        the pinned containers engine for macOS, fetched and checked"
     );

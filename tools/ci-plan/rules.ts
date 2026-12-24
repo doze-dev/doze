@@ -16,12 +16,14 @@ export const EVERYTHING: RegExp[] = [
 ];
 
 /** Paths that change what some jobs do, whatever crate they look at: those jobs run over every crate, the others as the
- * crates decide. (xtask is a workspace member too, so a change there also retests it.) */
+ * crates decide. A `macos-*` name is a part of `cargo xtask mac-check` (decide.ts MAC_CHECKS), not a job of CI's. (xtask is a workspace member too, so a change there also retests it.) */
 export const SCOPED: { path: RegExp; jobs: string[]; why: string }[] = [
   { path: /^\.github\/ci\/check\.sh$/, jobs: ["check", "macos-check"], why: "the workspace check's script" },
   { path: /^\.github\/ci\/os\.sh$/, jobs: ["os", "macos-os"], why: "the os script" },
   { path: /^\.github\/ci\/modules\.sh$/, jobs: ["modules", "macos-modules"], why: "the module acceptance script" },
   { path: /^\.github\/ci\/fuzz\.sh$/, jobs: ["fuzz"], why: "the fuzz script" },
+  { path: /^tools\/mac-check\//, jobs: ["macos-app"], why: "the desktop app's script in `cargo xtask mac-check`" },
+  { path: /^xtask\/src\/mac_check\.rs$/, jobs: ["macos-app", "macos-check", "macos-os", "macos-modules"], why: "`cargo xtask mac-check` itself" },
   { path: /^xtask\/src\/weight[^/]*\.rs$/, jobs: ["weight-doze"], why: "`cargo xtask weight`" },
   { path: /^xtask\/src\/(app_bundle|app_containers|engine_pin|engine_manifest)\.rs$/, jobs: ["macos-app"], why: "`cargo xtask app-bundle` and the engine it bundles" },
   { path: /^packaging\/(containers-engine\.pin|darwin\/engine-smoke\.sh)$/, jobs: ["macos-app"], why: "the engine Doze.app bundles, and its smoke test" },

@@ -4,7 +4,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { type Change, cfgIsTest, decide, MACOS_JOBS, MACOS_OFF, MACOS_ON_PRS, OS_PKGS, testOnly } from "./decide";
+import { type Change, cfgIsTest, decide, JOBS, MAC_CHECKS, OS_PKGS, testOnly } from "./decide";
 import { lockChanges, parseLock, workspace } from "./graph";
 import { classifyRootManifest, DIFF } from "./plan";
 
@@ -70,6 +70,8 @@ const FUZZ_DEPS = { "doze-config": ["doze-config", "doze-hcl"], "doze-hcl": ["do
 const plan = (files: string[], more: Partial<Change> = {}) =>
   decide(ws, FUZZ, { files, lockMembers: new Set(), lockChanged: false, rootManifest: { kind: "none" }, ...more });
 const ran = (p: ReturnType<typeof plan>) => Object.entries(p.jobs).filter(([, j]) => j.run).map(([n]) => n).sort();
+/** The parts of `cargo xtask mac-check` the plan asks a Mac for. */
+const mac = (p: ReturnType<typeof plan>) => MAC_CHECKS.filter((n) => p.mac[n].run);
 
 describe("the graph", () => {
   test("reverse dependencies include dev-dependencies, transitively", () => {
@@ -97,6 +99,7 @@ describe("what runs", () => {
     expect(p.full).toBe(true);
     expect(p.unplaced).toEqual(["newthing/x.txt"]);
     expect(Object.values(p.jobs).every((j) => j.run)).toBe(true);
+    expect(mac(p)).toEqual([...MAC_CHECKS]);
   });
 
   test("ci.yml runs everything", () => {
@@ -106,7 +109,7 @@ describe("what runs", () => {
   test("a core source change reaches every dependent", () => {
     const p = plan(["crates/doze-core/src/lib.rs"]);
     expect(p.crates).toEqual(["doze-app", "doze-cli", "doze-config", "doze-core", "doze-desk", "doze-hcl", "doze-names"]);
-    expect(p.jobs["macos-app"].run).toBe(true);
+    expect(p.mac["macos-app"].run).toBe(true);
     expect(p.jobs["weight-doze"].run).toBe(true);
   });
 
@@ -114,7 +117,7 @@ describe("what runs", () => {
     const p = plan(["crates/doze-core/tests/it.rs", "crates/doze-core/src/x/tests.rs"]);
     expect(p.crates).toEqual(["doze-core"]);
     expect(p.jobs["weight-doze"].run).toBe(false);
-    expect(p.jobs["macos-app"].run).toBe(false);
+    expect(mac(p)).toEqual(["macos-check"]);
   });
 
   test("doze-desk reaches its own tests, not doze-cli's shipped build", () => {
@@ -129,7 +132,7 @@ describe("what runs", () => {
     expect(p.wide).toEqual(["check", "macos-check"]);
     expect(p.jobs.check.run).toBe(true);
     expect(p.check.themes && p.check.tools).toBe(true);
-    expect(p.jobs["macos-app"].run).toBe(false);
+    expect(mac(p)).toEqual(["macos-check"]);
   });
 
   test("the weight limits run the weight job only", () => {
@@ -162,7 +165,8 @@ describe("what runs", () => {
     expect(p.full).toBe(false);
     expect(p.unplaced).toEqual([]);
     expect(p.crates).toEqual(["xtask"]);
-    expect(ran(p)).toEqual(["check", "macos-check", "windows"]);
+    expect(ran(p)).toEqual(["check", "windows"]);
+    expect(mac(p)).toEqual(["macos-check"]);
     expect(ran(plan(["AGENTS.md", "CLAUDE.md"]))).toEqual([]);
   });
 });
@@ -211,7 +215,7 @@ checksum = "aa"
       expect(got.full).toBe(false);
       expect(got.crates).toEqual(["doze-cli", "doze-dial", "doze-fetch"]);
       expect(got.osPkgs).toEqual(["doze-cli", "doze-dial", "doze-fetch"]);
-      expect(got.jobs.os.run && got.jobs["macos-os"].run && got.jobs.windows.run).toBe(true);
+      expect(got.jobs.os.run && got.mac["macos-os"].run && got.jobs.windows.run).toBe(true);
       expect(got.jobs["weight-doze"].run).toBe(true);
     }
     // The pin of ureq is a manifest: its change is a dependency change.
@@ -250,7 +254,7 @@ describe("the root manifest", () => {
     expect(classifyRootManifest(a, b).kind).toBe("other");
   });
   test("each release profile reaches the jobs built in it (and supply-chain, as every Cargo.toml change does), no more", () => {
-    const jobs = (p: ReturnType<typeof plan>) => ran(p).filter((n) => n !== "supply-chain");
+    const jobs = (p: ReturnType<typeof plan>) => [...mac(p), ...ran(p).filter((n) => n !== "supply-chain")];
     expect(classifyRootManifest(base, base.replace('[profile.release-app]\ninherits = "release"\nopt-level = "z"', '[profile.release-app]\ninherits = "release"\nopt-level = "s"'))).toEqual({ kind: "profile", profiles: ["release-app"] });
     expect(jobs(plan(["Cargo.toml"], { rootManifest: { kind: "profile", profiles: ["release-app"] } }))).toEqual(["macos-app"]);
     expect(jobs(plan(["Cargo.toml"], { rootManifest: { kind: "profile", profiles: ["release-doze"] } }))).toEqual(["weight-doze"]);
@@ -313,52 +317,43 @@ describe("testOnly", () => {
     test(`${f}: ${want}`, () => expect(testOnly("crates/a", f)).toBe(want));
 });
 
-describe("macOS on pull requests (MACOS_ON_PRS)", () => {
-  const app = ["apps/doze-app/src/main.rs", "crates/doze-names/src/lib.rs"];
-  const macos = (p: ReturnType<typeof plan>) => MACOS_JOBS.filter((n) => p.jobs[n].run);
-
-  test("is off: the owner's call of 2026-12-11", () => {
-    expect(MACOS_ON_PRS).toBe(false);
+describe("macOS: checked on a Mac, never in CI", () => {
+  test("no macOS part is a job of the plan, whatever changed", () => {
+    for (const p of [plan(["apps/doze-app/src/main.rs"]), plan([".github/workflows/ci.yml"]), plan([], { full: "the nightly run" })]) expect(Object.keys(p.jobs).sort()).toEqual([...JOBS].sort());
   });
-
-  for (const event of ["pull_request", "merge_group"])
-    test(`off, ${event} holds back the macOS jobs the change would run, and says why`, () => {
-      const p = plan(app, { event });
-      expect(macos(p)).toEqual([]);
-      expect(p.macosHeld).toEqual([...MACOS_JOBS]);
-      for (const n of MACOS_JOBS) expect(p.jobs[n].why).toStartWith(MACOS_OFF);
-      expect(p.jobs["macos-app"].why).toContain("it would run: the app or a crate it uses changed");
-      // Linux and Windows are not held.
-      expect(p.jobs.check.run && p.jobs.os.run && p.jobs.modules.run && p.jobs.windows.run).toBe(true);
-    });
-
-  test("off, a pull request that runs everything still holds them back", () => {
-    const p = plan([".github/workflows/ci.yml"], { event: "pull_request" });
-    expect(p.full).toBe(true);
-    expect(macos(p)).toEqual([]);
-    expect(p.macosHeld).toEqual([...MACOS_JOBS]);
+  test("the app and a crate under it ask for every part; Linux and Windows run as they did", () => {
+    const p = plan(["apps/doze-app/src/main.rs", "crates/doze-names/src/lib.rs"]);
+    expect(mac(p)).toEqual([...MAC_CHECKS]);
+    expect(p.jobs.check.run && p.jobs.os.run && p.jobs.modules.run && p.jobs.windows.run).toBe(true);
   });
-
-  test("off, only what the change reaches is held: a docs change holds nothing", () => {
-    expect(plan(["docs/port/core/PLAN.md"], { event: "pull_request" }).macosHeld).toEqual([]);
-    expect(plan(["crates/doze-core/tests/it.rs"], { event: "pull_request" }).macosHeld).toEqual(["macos-check"]);
+  test("only what the change reaches is asked for: nothing for docs", () => {
+    expect(mac(plan(["docs/port/core/PLAN.md"]))).toEqual([]);
+    expect(mac(plan(["xtask/weight-limits.txt"]))).toEqual([]);
+    expect(mac(plan(["apps/doze-app/bundle/Info.plist"]))).toEqual(["macos-app"]);
   });
+  test("mac-check's own files ask for the parts they run, and place", () => {
+    const app = plan(["tools/mac-check/app.sh"]);
+    expect(app.full).toBe(false);
+    expect(ran(app)).toEqual([]);
+    expect(mac(app)).toEqual(["macos-app"]);
+    expect(mac(plan(["xtask/src/mac_check.rs"]))).toEqual([...MAC_CHECKS]);
+  });
+});
 
-  for (const event of ["schedule", "workflow_dispatch", undefined])
-    test(`off, ${event ?? "no event"} runs them as planned`, () => {
-      const p = plan(app, { event, full: event === "schedule" ? "the nightly run" : undefined });
-      expect(macos(p)).toEqual([...MACOS_JOBS]);
-      expect(p.macosHeld).toEqual([]);
-    });
-
-  test("on, a pull request and the merge queue plan them as the change needs", () => {
-    for (const event of ["pull_request", "merge_group"]) {
-      const p = plan(app, { event, macosOnPrs: true });
-      expect(macos(p)).toEqual([...MACOS_JOBS]);
-      expect(p.macosHeld).toEqual([]);
-      expect(p.jobs["macos-app"].why).toBe("the app or a crate it uses changed");
+describe("ci.yml", () => {
+  type Job = { if?: string; needs?: string | string[]; outputs?: Record<string, string>; "runs-on": string; strategy?: unknown };
+  const yml = Bun.YAML.parse(readFileSync(join(import.meta.dir, "../../.github/workflows/ci.yml"), "utf8")) as { jobs: Record<string, Job> };
+  test("no job runs on macOS", () => {
+    for (const [name, j] of Object.entries(yml.jobs)) expect(`${name} ${JSON.stringify([j["runs-on"], j.strategy])}`).not.toMatch(/macos|darwin/i);
+  });
+  test("every planned job asks the plan, all-green waits for it, and no job runs outside the plan", () => {
+    for (const j of JOBS) {
+      const key = `run_${j.replaceAll("-", "_")}`;
+      expect(yml.jobs[j].if).toStartWith(`needs.plan.outputs.${key} == 'true'`);
+      expect(Object.keys(yml.jobs.plan.outputs ?? {})).toContain(key);
     }
-    expect(macos(plan(["crates/doze-core/tests/it.rs"], { event: "pull_request", macosOnPrs: true }))).toEqual(["macos-check"]);
+    expect(Object.keys(yml.jobs).sort()).toEqual([...JOBS, "gate", "plan", "all-green", "nightly-report"].sort());
+    expect([...(yml.jobs["all-green"].needs as string[])].sort()).toEqual([...JOBS, "gate", "plan"].sort());
   });
 });
 

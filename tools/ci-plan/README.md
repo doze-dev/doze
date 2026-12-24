@@ -6,8 +6,7 @@ touches and runs the jobs that change can reach. The job's summary shows a table
 ```sh
 bun tools/ci-plan/plan.ts                     # what CI will run for this branch (against origin/main)
 bun tools/ci-plan/plan.ts --base A --head B   # between two commits
-bun tools/ci-plan/plan.ts --event schedule    # as the nightly run plans it (default: as a pull request does)
-bun tools/ci-plan/plan.ts --mac-jobs          # the macOS jobs a pull request leaves to the Mac (.githooks/pre-push)
+bun tools/ci-plan/plan.ts --mac-checks        # the parts of `cargo xtask mac-check` it reaches (.githooks/pre-push)
 bun tools/ci-plan/replay.ts 60                # what it would have run for the last 60 merged pull requests
 bun tools/ci-plan/guard.ts                    # the assumptions below, checked against the code
 bun test tools/ci-plan                        # the rules' tests
@@ -29,7 +28,7 @@ bun test tools/ci-plan                        # the rules' tests
    that crate alone: `tests/`, `benches/`, `examples/`, `testdata/`, a `#[cfg(test)]` `tests.rs` or `tests/`, or its
    notes.
    - `Cargo.lock`: the third-party packages that changed reach the crates that use them.
-   - The root `Cargo.toml`: each release profile reaches the jobs built in it (`release-app` macos-app, `release-doze`
+   - The root `Cargo.toml`: each release profile reaches what is built in it (`release-app` macos-app, `release-doze`
      weight-doze, `release`, which both inherit, both); anything else (members, lints, patches,
      `[workspace.dependencies]`) runs everything.
    - The diff is taken with `--no-renames`: a moved file counts at its old path too, so the old path's readers run.
@@ -37,18 +36,18 @@ bun test tools/ci-plan                        # the rules' tests
 
    | Job | Runs when |
    |---|---|
-   | check, macos-check, windows | any crate is affected; they lint and test those crates |
-   | os, macos-os | one of `os.sh`'s packages is affected; only those run |
-   | modules, macos-modules | a module, doze-names or doze-hcl is affected; only those modules, and only their engines are downloaded |
+   | check, windows; macos-check | any crate is affected; they lint and test those crates |
+   | os; macos-os | one of `os.sh`'s packages is affected; only those run |
+   | modules; macos-modules | a module, doze-names or doze-hcl is affected; only those modules, and only their engines are downloaded |
    | macos-app | doze-app is affected, or a release profile it is built in changed |
    | weight-doze | something doze is *built* from changed (normal and build dependencies only: a test change never reaches a binary) |
    | supply-chain | `Cargo.lock`, a `Cargo.toml` or `deny.toml` changed |
    | fuzz | a fuzzed crate, or a crate its fuzz manifest names, is affected; its targets, found on disk |
 
-   **macOS on pull requests:** off (`MACOS_ON_PRS` in `decide.ts`, owner 2026-12-11). On `pull_request` and
-   `merge_group` the four macOS jobs the change would run are planned as skipped, with that reason, and listed in the
-   plan's `macosHeld`, which `.githooks/pre-push` asks a Mac's `just app-lint` stamp for. The nightly run and a run
-   by hand run them. `docs/port/ci-health.md` says how to turn them back on.
+   **The `macos-*` names are not CI jobs.** CI has no macOS job for any event (owner 2026-12-24). They are the parts of
+   `cargo xtask mac-check` (`MAC_CHECKS` in `decide.ts`), planned by the same rules into the plan's `mac`, apart from
+   its `jobs`, so `all-green` never looks for them. When the change reaches one, `.githooks/pre-push` asks for
+   mac-check's stamp, and the plan's summary names it. `docs/port/ci-health.md`, "macOS", has the rest.
 
    A change only inside a fuzz folder runs that fuzzing and `check` with no crate (its lint-size and fuzz-check read fuzz
    targets). kafka's and aws's jobs left with them for doze-broker and doze-cloud, and the containers engine's for
@@ -65,8 +64,8 @@ bun test tools/ci-plan                        # the rules' tests
     core outside the SDK list (`SDK` in guard.ts): the boundary the repository split (2026-12) cut along. Those
     crates live in doze-broker, doze-cloud and doze-containers now, so here this check guards against a way back.
 - **The tests** pin each rule with a small made-up workspace.
-- **The nightly run** (02:00 in India, on main) runs every job over every crate, fuzzes every target for a minute and
-  checks today's advisories. It finds what a planned run can miss: an edge no rule knows, a new advisory, a fuzz crash.
+- **The nightly run** (02:00 in India, on main; no macOS) runs every job over every crate, fuzzes every target for a
+  minute and checks today's advisories. It finds what a planned run can miss: an edge no rule knows, a new advisory, a fuzz crash.
   - When it is red it opens an issue, "Nightly CI is red"; that issue closes itself on the next green night.
   - It is also the only run that saves the build caches. Every pull request and merge group restores main's, instead of
     building from nothing and saving caches no later run can read.
@@ -78,5 +77,5 @@ bun test tools/ci-plan                        # the rules' tests
 - **A new crate:** nothing to do. The graph comes from `Cargo.lock`.
 - **A crate that reads a file outside its folder:** add an `EXTRA` line. The guard tells you which.
 - **A new fuzz target:** nothing to do. `fuzz.sh` finds targets on disk; give unusual input sizes a line in its `flags`.
-- **A new CI job:** give it a rule in `decide.ts`, a `run_<job>` output in `plan.ts`, an `if:` on it in `ci.yml`, and
+- **A new CI job:** give it a rule in `decide.ts` (and a name in `JOBS`), a `run_<job>` output in `plan.ts`, an `if:` on it in `ci.yml`, and
   add it to `all-green`'s `needs`.
