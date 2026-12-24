@@ -1,5 +1,5 @@
-# add: the port of a new block. A block that names no port holds its module's usual one, so the next is moved;
-# `--port` is kept as typed; a service's port is its own even with names on.
+# add: the port of a new block. A module's block that names no port holds its usual one, so the next block is
+# moved on this machine (host_port), not in the container; `--port` is kept as typed.
 @ registry
 @ file project/doze.hcl stack = "shop"\n\nmodule valkey "cache" {\n  version = 9\n}\n
 @ no-json
@@ -7,27 +7,40 @@
 $ doze add valkey --dry-run
 exit 0
 stdout:
-| → module valkey "cache2"
-|   module valkey "cache2" {
-|     version = 9
-|     port    = 6380
+| → container "cache2"
+|   container "cache2" {
+|     image     = "valkey/valkey:9"
+|     port      = 6379
+|     host_port = 6380
+|     ready     = exec("valkey-cli ping | grep -qE 'PONG|NOAUTH'")
+|     url       = "redis://$HOST:$PORT"
+| 
+|     volume "data" {
+|       path = "/data"
+|     }
 |   }
 | 
 |   port 6380, as "cache" has 6379
 | 
-|   use it from an app:  REDIS_URL = module.cache2.url
+|   use it from an app:  REDIS_URL = container.cache2.url
 | 
 | (dry run: nothing written)
 
 $ doze add valkey --port 6379 --dry-run
 exit 0
 stdout:
-| → module valkey "cache2"
-|   module valkey "cache2" {
-|     version = 9
-|     port    = 6379
+| → container "cache2"
+|   container "cache2" {
+|     image = "valkey/valkey:9"
+|     port  = 6379
+|     ready = exec("valkey-cli ping | grep -qE 'PONG|NOAUTH'")
+|     url   = "redis://$HOST:$PORT"
+| 
+|     volume "data" {
+|       path = "/data"
+|     }
 |   }
 | 
-|   use it from an app:  REDIS_URL = module.cache2.url
+|   use it from an app:  REDIS_URL = container.cache2.url
 | 
 | (dry run: nothing written)

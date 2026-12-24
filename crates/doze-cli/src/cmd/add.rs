@@ -1,13 +1,15 @@
-//! `doze add <module|service> [name]` (Go cmd/doze/add.go): writes one block into doze.hcl beside what is there,
-//! keeping its comments and order (doze-hcl's editor, byte for byte Go's hclwrite), and shows the block and the line
-//! that wires it into an app.
+//! `doze add <what> [name]` (Go cmd/doze/add.go): writes one block into doze.hcl beside what is there, keeping its
+//! comments and order (doze-hcl's editor, byte for byte Go's hclwrite), and shows the block and the line that wires it
+//! into an app.
 //!
-//! A module's block comes from what the module declares (its label, port and default version, from the registry's
-//! `meta.yaml`); a name the registry has no module for is a `service`, run from a binary on the PATH, a container
-//! or a download (`--as`). Nothing is written unless the result reads as a config. `--dry-run` writes nothing.
-//! A default port another block already takes is moved to the next free one (`--port` is kept as typed).
+//! A well-known image (postgres, valkey, …) is a `container` block set up from doze-detect's table, with no registry
+//! asked (add/container.rs). Another name is a module when the registry has one, whose block comes from what the
+//! module declares (its label, port and default version); else a `service`, run from a binary on the PATH or a
+//! download. `--as` says which of the ways it is. Nothing is written unless the result reads as a config.
+//! `--dry-run` writes nothing. A default port another block already takes is moved to the next free one (`--port` is
+//! kept as typed).
 //!
-//! Better than Go: a name one letter from a module or a known service is not silently added as a service (it says
+//! Better than Go: a name one letter from a module or a known image is not silently added as a service (it says
 //! "did you mean", exit 4); the block of a service whose name was taken is labelled with the free name, not the taken
 //! one; the registry unreachable with no copy here is said as that (exit 10), not guessed from a built-in table.
 
@@ -20,18 +22,20 @@ use crate::output::{Done, Mode, Outcome};
 use crate::paint::Paint;
 use crate::view::View;
 use doze_config::model::Config;
-use doze_detect::{Declared, services};
+use doze_detect::{Declared, recipes};
 use doze_hcl::edit::Edit;
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+
+mod container;
 
 /// What `add` wrote, or would write.
 #[derive(Debug, Serialize)]
 pub struct Added {
     /// The config file, as the person would type it.
     pub file: String,
-    /// `module` or `service`.
+    /// `container`, `module` or `service`.
     pub kind: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub module: String,
@@ -92,7 +96,7 @@ pub(crate) fn target(ctx: &Ctx<'_>, mode: &Mode) -> Result<PathBuf, Diagnostic> 
 }
 
 /// A block's name must be an HCL identifier (a letter or `_`, then letters, digits, `_` and `-`): it is used as
-/// `module.<name>.url` and `service.<name>.address`.
+/// `container.<name>.url` and `service.<name>.address`.
 fn check_name(name: &str, kind: &str) -> Result<(), Diagnostic> {
     let mut chars = name.chars();
     let ok = chars
@@ -148,24 +152,10 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Add) -> Outcome {
     let mut ed = Edit::open(existing.as_deref().unwrap_or_default())
         .map_err(|d| crate::config::render::unparsable(&path, &d, &ctx.cwd))?;
     let kind = a.what.to_lowercase();
-    let module = lookup(ctx, &kind, a.run_as.is_some())?;
     // Every file of the stack; one that does not load is left for `must_read` and `doze lint` to say.
     let config = crate::project::find(&ctx.cwd, mode.config.as_deref())
         .and_then(|p| Loader::new(ctx, mode).shape(&p).ok());
-    let mut added = match &module {
-        Some(_) if a.run_as.is_some() => {
-            return Err(Diagnostic::new(
-                ids::WAY_REFUSED,
-                format!("--as is for a service, and {kind} is a registry module"),
-            )
-            .fix(format!("doze add {kind}")));
-        }
-        Some(d) => module_block(&ed, d, a, config.as_ref()),
-        None => {
-            refuse_near_miss(ctx, &kind, a)?;
-            service_block(ctx, &ed, &kind, a, config.as_ref())?
-        }
-    };
+    let mut added = block(ctx, &ed, &kind, a, config.as_ref())?;
     check_name(&added.name, &kind)?;
     if declared(&ed, &added.name) {
         return Err(Diagnostic::new(
@@ -194,6 +184,41 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Add) -> Outcome {
     Ok(Done::ok(View::Added(added)))
 }
 
+/// The block for `kind`: a well-known image's, a module's, or a service's.
+fn block(
+    ctx: &mut Ctx<'_>,
+    ed: &Edit,
+    kind: &str,
+    a: &Add,
+    config: Option<&Config>,
+) -> Result<Added, Diagnostic> {
+    let in_container = matches!(a.run_as.as_deref(), None | Some("container"));
+    if let Some(r) = recipes::recipe(kind) {
+        return if in_container {
+            container::known(ed, r, a, config)
+        } else {
+            service_block(ctx, ed, kind, a, config)
+        };
+    }
+    // An image's full name is no module's. As typed: a tag's case counts.
+    if in_container && kind.contains(['/', ':', '@']) {
+        return Ok(container::image(ed, &a.what, a, config));
+    }
+    match lookup(ctx, kind, a.run_as.is_some())? {
+        Some(_) if a.run_as.is_some() => Err(Diagnostic::new(
+            ids::WAY_REFUSED,
+            format!("--as is for a service, and {kind} is a registry module"),
+        )
+        .fix(format!("doze add {kind}"))),
+        Some(d) => Ok(module_block(ed, &d, a, config)),
+        None if a.run_as.is_some() && in_container => Ok(container::image(ed, kind, a, config)),
+        None => {
+            refuse_near_miss(ctx, kind, a)?;
+            service_block(ctx, ed, kind, a, config)
+        }
+    }
+}
+
 /// What `kind` declares as a module; `None` for a service. With `--as`, an unreachable registry is taken as the
 /// person's word that it is a service.
 fn lookup(
@@ -206,43 +231,47 @@ fn lookup(
         Err(d) if d.id == ids::REGISTRY_UNREACHABLE => Err(d
             .note(format!("doze can't tell whether {kind} is a module or a service"))
             .fix(format!(
-                "check the network and run it again · doze add {kind} --as container adds it as a service"
+                "check the network and run it again · doze add {kind} --as container runs the image of that name"
             ))),
         other => other,
     }
 }
 
-/// A name the registry has no module for, one slip from a module or service doze knows, is a typo, not a service.
+/// A name the registry has no module for, one slip from a module or an image doze knows, is a typo, not a service.
 fn refuse_near_miss(ctx: &Ctx<'_>, kind: &str, a: &Add) -> Result<(), Diagnostic> {
-    if a.run_as.is_some() || services::recipe(kind).is_some() {
+    if a.run_as.is_some() {
         return Ok(());
     }
     let mut known = decl::names_here(ctx);
-    known.extend(services::names());
+    known.extend(recipes::names());
     let Some(near) = crate::suggest::nearest(kind, &known).filter(|n| *n != kind) else {
         return Ok(());
     };
     Err(Diagnostic::new(
         ids::NO_SUCH_MODULE,
-        format!("there is no module called {kind}, and doze knows no service by that name"),
+        format!("there is no module called {kind}, and doze knows no image by that name"),
     )
     .note(format!("did you mean {near}?"))
     .fix(format!(
-        "doze add {near} · to add {kind} as a service anyway: doze add {kind} --as container"
+        "doze add {near} · to run the image {kind} anyway: doze add {kind} --as container"
     )))
 }
 
-/// The ports the stack's blocks take on 127.0.0.1, each with the block that takes it. `same` is the module being
-/// added: a block of it that names no port listens on its default.
+/// The ports the stack's blocks take on 127.0.0.1, each with the block that takes it. A module's block that names no
+/// port listens on its usual one: known for `same`, the module being added, and for one that is a well-known image's
+/// program.
 fn taken(config: &Config, same: Option<&Declared>) -> BTreeMap<u16, String> {
     let mut out = BTreeMap::new();
     for i in &config.instances {
         for f in doze_config::ports::fixed(i, config.defaults.names) {
             out.entry(f.port).or_insert_with(|| i.name.clone());
         }
-        if let Some(d) = same.filter(|d| i.ty == d.module && i.port == 0 && !config.defaults.names)
-        {
-            out.entry(d.port).or_insert_with(|| i.name.clone());
+        if i.kind() != doze_config::Kind::Module || i.port != 0 || config.defaults.names {
+            continue;
+        }
+        let usual = same.filter(|d| i.ty == d.module).map(|d| d.port);
+        if let Some(port) = usual.or_else(|| Some(recipes::recipe(&i.ty)?.port)) {
+            out.entry(port).or_insert_with(|| i.name.clone());
         }
     }
     out
@@ -284,7 +313,7 @@ fn module_block(ed: &Edit, d: &Declared, a: &Add, config: Option<&Config>) -> Ad
     }
 }
 
-/// Go's `serviceBlockFor`: the three ways to bring something that is not a module, and which one was taken.
+/// A program that runs on this machine: a binary on the PATH, or a download to fill in, and which one was taken.
 fn service_block(
     ctx: &Ctx<'_>,
     ed: &Edit,
@@ -296,7 +325,7 @@ fn service_block(
         .name
         .clone()
         .unwrap_or_else(|| free_name(ed, &kind.replace([' ', '_'], "-")));
-    let recipe = services::recipe(kind);
+    let recipe = recipes::recipe(kind);
     // A service's port is always its own on 127.0.0.1, names on or off.
     let usual = recipe.map_or(0, |r| r.port);
     let (port, port_moved) = match (a.port, config) {
@@ -304,39 +333,43 @@ fn service_block(
         (None, Some(c)) => free_port(usual, &taken(c, None)),
         (None, None) => (usual, String::new()),
     };
-    let binary = services::binary(kind);
-    let found = on_path(ctx, binary)
-        .map(|p| p.display().to_string())
-        .unwrap_or_default();
+    let binary = recipe.map(|r| r.binary).filter(|b| !b.is_empty());
+    let binary = binary.unwrap_or(kind);
+    let found = on_path(ctx, binary);
     let mut how = Vec::new();
-    let block = match a.run_as.as_deref() {
-        None => {
+    let download = || doze_detect::download_block(&name, kind, port);
+    let block = match (a.run_as.as_deref(), found) {
+        (None, found) => {
             how.push(format!(
                 "{kind} is not a doze module — adding it as a service"
             ));
-            how.push(match (found.is_empty(), recipe.is_some()) {
-                (false, true) => format!("found {binary} at {found} — the block runs it"),
-                (false, false) => format!(
-                    "found {binary} at {found}, but doze does not know its flags — edit `run`"
+            how.push(match found {
+                Some(at) => format!(
+                    "found {binary} at {}, but doze does not know its flags — edit `run`",
+                    at.display()
                 ),
-                (true, true) => {
-                    format!("{binary} is not installed — the block runs it as a container")
-                }
-                (true, false) => {
-                    "nothing found on this machine — the block is a download to fill in".into()
-                }
+                None => "nothing found on this machine — the block is a download to fill in".into(),
             });
-            doze_detect::service_block(&name, kind, port, &found, "")
+            download()
         }
-        Some("installed") if found.is_empty() => {
-            return Err(Diagnostic::new(ids::WAY_REFUSED, format!("{binary} is not on your PATH"))
-                .fix(format!("install it, or use --as container or --as download: doze add {kind} --as container")));
+        (Some("installed"), found) => {
+            let block = doze_detect::installed_block(&name, kind, port);
+            let why = match (&block, found) {
+                (Some(_), None) => Some(format!("{binary} is not on your PATH")),
+                (None, _) => Some(format!(
+                    "doze does not know how {kind} is run from the PATH"
+                )),
+                (Some(_), Some(_)) => None,
+            };
+            if let Some(why) = why {
+                let fix = format!(
+                    "doze add {kind} --as container runs its image · or write a service with its run line"
+                );
+                return Err(Diagnostic::new(ids::WAY_REFUSED, why).fix(fix));
+            }
+            block.unwrap_or_default()
         }
-        Some("installed") => doze_detect::service_block(&name, kind, port, &found, ""),
-        Some("container") => {
-            doze_detect::service_block(&name, kind, port, "", services::image(kind))
-        }
-        Some(_) => doze_detect::download_block(&name, kind, port),
+        (Some(_), _) => download(),
     };
     Ok(Added {
         file: String::new(),
@@ -370,7 +403,7 @@ pub(crate) fn declared(ed: &Edit, name: &str) -> bool {
     ed.blocks()
         .iter()
         .any(|(kind, labels)| match (kind.as_str(), labels.as_slice()) {
-            ("module", [_, n]) | ("app" | "service" | "task", [n]) => n == name,
+            ("module", [_, n]) | ("app" | "service" | "task" | "container", [n]) => n == name,
             _ => false,
         })
 }
@@ -433,11 +466,12 @@ impl Added {
         }
         let label = match self.kind.as_str() {
             "module" => format!("module {} \"{}\"", self.module, self.name),
-            _ => format!("service \"{}\"", self.name),
+            kind => format!("{kind} \"{}\"", self.name),
         };
         out.push_str(&format!("{} {label}\n", p.dim("→")));
         for l in self.block.trim_end().lines() {
-            out.push_str(&format!("  {l}\n"));
+            let indent = if l.is_empty() { "" } else { "  " };
+            out.push_str(&format!("{indent}{l}\n"));
         }
         if !self.port_moved.is_empty() {
             out.push_str(&format!("\n{}\n", p.dim(&format!("  {}", self.port_moved))));
