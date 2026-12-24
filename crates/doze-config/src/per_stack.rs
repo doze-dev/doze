@@ -92,7 +92,7 @@ impl<'a> Loader<'a, '_> {
         what: &str,
     ) -> Result<()> {
         let fail = |summary: String, detail: String| pos_err(self.files, &b.def, summary, detail);
-        if !cfg.shared {
+        if !cfg.shared && !self.recipes {
             return Err(fail(
                 format!(
                     "{what}: per_stack is for a container in the shared stack ({}); this one belongs to {} alone",

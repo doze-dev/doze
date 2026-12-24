@@ -107,6 +107,8 @@ pub(crate) struct Loader<'a, 'f> {
     pub base: Context<'f>,
     pub decl_ranges: BTreeMap<String, At>,
     pub runnables: Vec<Runnable<'a>>,
+    /// The files are doze's recipes (`crate::recipes`), the only ones with a `per_stack`.
+    pub recipes: bool,
     /// What must not be shown by an output that does not say so.
     pub secrets: crate::secrets::Secrets,
     /// The secrets' texts seen so far, for the messages of this load.
@@ -118,6 +120,30 @@ impl std::fmt::Debug for Loader<'_, '_> {
         f.debug_struct("Loader")
             .field("shape", &self.shape)
             .finish()
+    }
+}
+
+impl<'a, 'f> Loader<'a, 'f> {
+    pub(crate) fn new(
+        files: &'a Files,
+        opts: &'a Options<'a>,
+        shape: bool,
+        funcs: &'f Functions,
+        probes: &'f Functions,
+    ) -> Loader<'a, 'f> {
+        Loader {
+            files,
+            opts,
+            shape,
+            funcs,
+            probes,
+            base: Context::new(BTreeMap::new(), Some(funcs)),
+            decl_ranges: BTreeMap::new(),
+            runnables: Vec::new(),
+            recipes: false,
+            secrets: crate::secrets::Secrets::default(),
+            shown: crate::shown::Shown::default(),
+        }
     }
 }
 
@@ -269,7 +295,7 @@ struct Input<'a, 'o> {
     auto: BTreeMap<String, Value>,
 }
 
-fn functions(host: &dyn Host) -> Functions {
+pub(crate) fn functions(host: &dyn Host) -> Functions {
     doze_hcl::funcs::doze_functions_with_env(host.env_lookup())
 }
 
@@ -300,18 +326,7 @@ fn build<'a>(
     };
     cfg.defaults.idle_timeout = DEFAULT_IDLE;
     let (funcs, probes) = (functions(opts.host), crate::runspec::functions());
-    let mut l = Loader {
-        files,
-        opts,
-        shape,
-        funcs: &funcs,
-        probes: &probes,
-        base: Context::new(BTreeMap::new(), Some(&funcs)),
-        decl_ranges: BTreeMap::new(),
-        runnables: Vec::new(),
-        secrets: crate::secrets::Secrets::default(),
-        shown: crate::shown::Shown::default(),
-    };
+    let mut l = Loader::new(files, opts, shape, &funcs, &probes);
     if let Err(e) = l.build(&mut cfg, content, auto) {
         return Err(l.shown.error(e));
     }

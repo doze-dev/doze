@@ -28,6 +28,9 @@ doze-module-proto = { path = "../doze-module-proto" }
 # Which folder is the shared stack's: the one rule, which the daemon and the CLI read too (its packages are already
 # beneath both).
 doze-projects = { path = "../doze-projects" }
+# Reads an image reference: which two are the same image is what makes two projects share a container. The value types
+# alone, whose packages are already beneath the daemon.
+doze-oci = { path = "../doze-oci", default-features = false }
 
 [dev-dependencies]
 # The oracle for src/psl.rs (tests/psl.rs): a release built from the same list revision.
