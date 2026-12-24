@@ -291,7 +291,11 @@ output "name" {
         assert!(api["PART"].starts_with("db-${regex("), "{api:?}");
         let run = &cfg.instance("api").unwrap().command().unwrap().run;
         assert_eq!(run, "api ${split(\"/\", use.db.url)[3]}");
-        assert!(cfg.warnings.is_empty(), "{:?}", cfg.warnings);
+        // On Linux a container cannot reach what doze serves on loopback, which is said.
+        let linux =
+            |m: &&String| !(cfg!(target_os = "linux") && m.contains("cannot reach on Linux"));
+        let warned: Vec<_> = cfg.warnings.iter().filter(linux).collect();
+        assert!(warned.is_empty(), "{warned:?}");
     }
     let cfg = w.load(src, &Recording::default()).unwrap();
     assert_eq!(env(&cfg, "api")["NAME"], "market");
