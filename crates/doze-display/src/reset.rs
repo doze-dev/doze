@@ -155,7 +155,7 @@ impl Reset {
     pub fn facts(&self, name: &str, home: Option<&str>) -> Vec<Fact> {
         let fact = |key: &'static str, text: String, tone: Tone| Fact { key, text, tone };
         let deletes = match self.deletes_said(home) {
-            none if none.is_empty() => format!("nothing: {name} has not run yet"),
+            none if none.is_empty() => "there is nothing to delete".to_owned(),
             all => all,
         };
         let mut facts = vec![fact("deletes", deletes, Tone::Bright)];

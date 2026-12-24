@@ -76,7 +76,8 @@ impl Hub {
             .live_client(key)?
             .with_timeout(Some(RESET_TIMEOUT))
             .dial()?
-            .reset(name, agreed)?;
+            .reset(name, agreed)
+            .map_err(|e| unanswered(name, e))?;
         let home = doze_display::home();
         Ok(did.map(|v| format!("{name} {}", v.words().done(home.as_deref()))))
     }
@@ -88,5 +89,31 @@ impl Hub {
             return Err(Error::NotResponding);
         }
         Ok(s.client().clone().with_timeout(Some(VERB_TIMEOUT)))
+    }
+}
+
+/// A reset the daemon did not answer in time goes on: it did not fail, and what it deletes may be gone already.
+fn unanswered(name: &str, e: doze_control::Error) -> Error {
+    match e {
+        doze_control::Error::Timeout(limit) => Error::NotDone(format!(
+            "the reset of {name} is not done after {}s and goes on: {name} is back in the run when it ends; if it stays off, `doze reset {name}` finishes it",
+            limit.as_secs()
+        )),
+        e => e.into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_reset_that_takes_long_is_not_said_to_have_failed() {
+        let late = unanswered("db", doze_control::Error::Timeout(RESET_TIMEOUT));
+        assert!(
+            matches!(&late, Error::NotDone(said) if said.contains("not done after 120s and goes on"))
+        );
+        let refused = doze_control::Error::Refused("no".into());
+        assert_eq!(unanswered("db", refused).to_string(), "no");
     }
 }
