@@ -98,7 +98,7 @@ pub struct InstanceView {
     #[serde(skip_serializing_if = "String::is_empty")]
     pub url: String,
     /// Rust daemon, additive: `url` as it is shown, when it holds a secret (a `sensitive` variable, or a password the
-    /// shared stack made): the secret as doze.hcl writes it, `postgres://shop:${var.password}@db.shop.doze:5432/shop`.
+    /// shared container's daemon made): the secret as doze.hcl writes it, `postgres://shop:${var.password}@db.shop.doze:5432/shop`.
     /// Empty when `url` is shown as it is. [`InstanceView::shown`] says a text with it.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub url_shown: String,
@@ -166,7 +166,7 @@ pub struct InstanceView {
     /// that does not follow the engine (one from before doze did): what the app and the CLI tell that daemon by.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub container: String,
-    /// Rust daemon, additive: for a container of the shared stack, the stacks that have a part in it. No password, no
+    /// Rust daemon, additive: for a shared container, the projects that have a part in it. No password, no
     /// number: those are told to the stack itself (`Response::share`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub used_by: Vec<super::share::UsedBy>,

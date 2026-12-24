@@ -84,7 +84,7 @@ impl std::fmt::Display for BindError {
 
 impl Zone {
     /// The zone for a loaded config: joined (the stack's name claimed) when names are on, else a handle that claims
-    /// nothing. Refuses a reserved stack name and one another project holds, as Go did, and the shared stack's name
+    /// nothing. Refuses a reserved stack name and one another project holds, as Go did, and the name of doze's own daemon
     /// anywhere but in its own folder, names on or off: another stack of that name would pass for it either way.
     pub fn for_config(cfg: &doze_config::Config) -> Result<Zone, String> {
         let home = PathBuf::from(&cfg.home);

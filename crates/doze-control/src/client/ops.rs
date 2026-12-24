@@ -59,7 +59,7 @@ impl Connection {
         self.call(Request::remove(name, wipe)).map(drop)
     }
 
-    /// Asks the shared stack for a part of one of its containers: `share.join`, `share.ready` or `share.reset`. An
+    /// Asks the daemon of the shared containers for a part of one: `share.join`, `share.ready` or `share.reset`. An
     /// older daemon that does not know them is said to be that, with what to do.
     pub fn share(&self, op: Op, ask: ShareAsk) -> Result<ShareView, Error> {
         match self.call(Request::share(op, ask)) {

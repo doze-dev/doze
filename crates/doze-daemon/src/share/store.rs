@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
 
-/// The file's name, in the shared stack's state folder.
+/// The file's name, in the state folder of the daemon that has them.
 pub(super) const FILE: &str = "shares.json";
 
 /// The longest name a stack may have here: a DNS label's, and as long as a name in Postgres may be. It cuts a longer one

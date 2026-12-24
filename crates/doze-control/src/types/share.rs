@@ -1,4 +1,4 @@
-//! One stack's part of a shared container: what a stack's daemon asks the shared stack's, and is told (Rust daemon,
+//! One stack's part of a shared container: what a stack's daemon asks the one that runs them, and is told (Rust daemon,
 //! additive).
 
 use crate::json::is_false;
