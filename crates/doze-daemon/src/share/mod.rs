@@ -13,6 +13,7 @@
 //! - `on_disk.rs`: what an ask would get, while nobody runs them.
 //! - `gone.rs`: one deleted, and one emptied.
 //! - `leave.rs`: a newer doze's daemon takes this one's place, when nobody uses it.
+//! - `unused.rs`: it ends by itself, when nobody used them for a while.
 //! - `words.rs`: every sentence about them.
 
 mod answer;
@@ -30,6 +31,7 @@ mod planner;
 mod project;
 mod shares;
 mod store;
+mod unused;
 mod words;
 
 pub(crate) use answer::{answer, connected};

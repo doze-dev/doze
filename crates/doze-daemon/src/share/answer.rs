@@ -48,13 +48,31 @@ impl From<Refused> for Response {
     }
 }
 
-/// The project whose stream `req` opens, connected until what this answers is dropped.
-pub(crate) fn connected(d: &Daemon, req: &Request) -> Option<Connected> {
-    let shares = d.inner.shares.as_ref()?;
+/// This daemon is about to end, and takes nobody in any more.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Ending;
+
+impl std::fmt::Display for Ending {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(super::LEAVING)
+    }
+}
+
+/// The project whose stream `req` opens, connected until what this answers is dropped; `None`: it says none, as the
+/// app and the CLI do.
+///
+/// # Errors
+/// [`Ending`]: the project asks the next daemon.
+pub(crate) fn connected(d: &Daemon, req: &Request) -> Result<Option<Connected>, Ending> {
     let watches = req.topics.iter().any(|t| t == "instances");
-    let project = req.share.as_ref().filter(|_| watches)?;
-    let project = project::who(&project.project).ok()?;
-    Some(shares.connected(&project))
+    let ask = req.share.as_ref().filter(|_| watches);
+    let project = ask.and_then(|a| project::who(&a.project).ok());
+    let (Some(shares), Some(project)) = (&d.inner.shares, project) else {
+        return Ok(None);
+    };
+    // Counted while it is inside, so the daemon never ends between the two.
+    let _inside = d.inner.door.enter().ok_or(Ending)?;
+    Ok(Some(shares.connected(&project)))
 }
 
 pub(crate) async fn answer(d: &Daemon, op: Op, ask: Option<&ShareAsk>) -> Response {

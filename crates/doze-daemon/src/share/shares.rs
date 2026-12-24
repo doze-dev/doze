@@ -22,6 +22,8 @@ pub struct Limits {
     pub start: Duration,
     /// Between two tries at what failed: which data it is, or the record.
     pub again: Duration,
+    /// With nobody connected and none awake for so long, the daemon ends.
+    pub unused: Duration,
 }
 
 impl Default for Limits {
@@ -30,6 +32,7 @@ impl Default for Limits {
             answer: Duration::from_secs(60),
             start: Duration::from_secs(5),
             again: Duration::from_secs(1),
+            unused: Duration::from_secs(600),
         }
     }
 }
@@ -188,7 +191,7 @@ impl<F: Fs> Shares<F> {
         self.0
             .connected
             .send_modify(|all| *all.entry(project.dir.clone()).or_default() += 1);
-        self.nudge();
+        self.moved();
         Connected {
             of: self.clone(),
             dir: project.dir.clone(),

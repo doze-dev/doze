@@ -2,7 +2,8 @@
 //! One lock counts them in and shuts the door, so a daemon that ends because nobody uses it cuts nobody off: a
 //! connection is counted before anything is done for it, or finds the door shut and is never served.
 //!
-//! Only the daemon of the containers projects share is ever shut this way (`share.stop`): a newer doze takes its place.
+//! Only the daemon of the containers projects share is ever shut this way: a newer doze takes its place (`share.stop`),
+//! or nobody used them for a while.
 
 use std::sync::{Arc, Mutex};
 use tokio::sync::watch;
