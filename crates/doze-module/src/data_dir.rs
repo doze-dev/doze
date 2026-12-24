@@ -177,10 +177,12 @@ mod tests {
     fn a_running_server_keeps_its_pid_file_whatever_the_clocks_say() {
         let d = scratch("stepped");
         let file = d.join("postmaster.pid");
-        // A stand-in server: a process whose arguments name its data folder, as `postgres -D <folder>` does.
+        // A stand-in server: a process whose arguments name its data folder, as `postgres -D <folder>` does. It waits
+        // in the shell itself: a shell given one program to run becomes that program, whose arguments name nothing.
         let mut server = std::process::Command::new("/bin/sh")
-            .args(["-c", "sleep 30", "server", "-D"])
+            .args(["-c", "read _", "server", "-D"])
             .arg(&d)
+            .stdin(std::process::Stdio::piped())
             .spawn()
             .unwrap();
         std::fs::write(&file, format!("{}\n", server.id())).unwrap();
