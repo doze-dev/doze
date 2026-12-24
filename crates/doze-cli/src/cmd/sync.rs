@@ -112,6 +112,8 @@ pub(crate) struct Drift {
     pins: Vec<(String, String, String)>,
     /// The containers of doze.hcl that projects share.
     shared: Vec<String>,
+    /// It is the project's `.env` that was edited since, and doze.hcl was not.
+    dotenv: bool,
 }
 
 impl Drift {
@@ -128,6 +130,7 @@ impl Drift {
         if let Some(then) = doze_daemon::ctl::settings(&run) {
             d.settings = doze_config::differing(&then, &cfg.setting_prints());
         }
+        d.dotenv = dotenv_alone(stack, &run);
         if let Some(then) = started_pins::started(&run) {
             d.pins = started_pins::moved(&then, &started_pins::in_lock(&stack.project.lock()));
         }
@@ -163,20 +166,29 @@ impl Drift {
             .pins
             .iter()
             .map(|(source, then, now)| format!("doze.lock moved {source} from {then} to {now}"));
-        let settings = self
-            .settings
-            .iter()
-            .map(|name| format!("{name} changed in doze.hcl"));
-        let all: Vec<String> = self
-            .blocks_reason()
-            .into_iter()
-            .chain(settings)
-            .chain(pins)
-            .collect();
+        let blocks = self.changes.iter().map(|(name, _, _)| name.as_str());
+        let settings = self.settings.iter().map(String::as_str);
+        let mut all: Vec<String> = if self.dotenv {
+            let read: Vec<&str> = settings.chain(blocks).collect();
+            let said = (!read.is_empty()).then(|| format!(".env changed ({})", read.join(", ")));
+            said.into_iter().collect()
+        } else {
+            let settings = settings.map(|name| format!("{name} changed in doze.hcl"));
+            self.blocks_reason().into_iter().chain(settings).collect()
+        };
+        all.extend(pins);
         (!all.is_empty()).then(|| all.join("; "))
     }
 
-    /// The blocks' part of [`Self::reason`].
+    /// The file that was edited.
+    pub(crate) fn file(&self) -> &'static str {
+        match self.dotenv {
+            true => doze_config::dotenv::NAME,
+            false => "doze.hcl",
+        }
+    }
+
+    /// The blocks' part of [`Self::reason`], when doze.hcl was edited.
     fn blocks_reason(&self) -> Option<String> {
         let word = |what: &str| match what {
             "new" => "is new in doze.hcl",
@@ -220,8 +232,10 @@ impl Drift {
         if self.changes.is_empty() && self.urls.is_empty() && self.settings.is_empty() {
             return self.pins_human(p);
         }
-        let mut out =
-            String::from("doze.hcl differs from what the running daemon started with:\n\n");
+        let mut out = format!(
+            "{} differs from what the running daemon started with:\n\n",
+            self.file()
+        );
         for name in &self.settings {
             out.push_str(&format!(
                 "  {} {name:<14} {:<9} {:<8} {}\n",
@@ -266,13 +280,10 @@ impl Drift {
             let s = if self.unchanged == 1 { "" } else { "s" };
             out.push_str(&format!("\n  {} block{s} unchanged\n", self.unchanged));
         }
-        let (when, does) = if self.changes.is_empty() && self.settings.is_empty() {
-            ("  ", " has the daemon read it again (nothing restarts)")
-        } else {
-            (
-                "  the daemon reads doze.hcl when it starts: ",
-                " restarts it to apply this (data is kept)",
-            )
+        let starts = format!("  the daemon reads {} when it starts: ", self.file());
+        let (when, does) = match self.changes.is_empty() && self.settings.is_empty() {
+            true => ("  ", " has the daemon read it again (nothing restarts)"),
+            false => (starts.as_str(), " restarts it to apply this (data is kept)"),
         };
         out.push_str(&format!(
             "\n{}{}{}\n\n",
@@ -307,6 +318,22 @@ impl Drift {
         ));
         out
     }
+}
+
+/// Whether the project's `.env` was saved after the daemon whose folder is `run` read it, and none of the config's own
+/// files was: by their times, as the app tells it.
+fn dotenv_alone(stack: &Stack, run: &doze_daemon::ctl::RunDir) -> bool {
+    let saved = |p: &std::path::Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
+    let Some(read) = saved(&run.blocks_file()) else {
+        return false;
+    };
+    let after = |p: &std::path::Path| saved(p).is_some_and(|t| t > read);
+    let dotenv = stack
+        .project
+        .config
+        .with_file_name(doze_config::dotenv::NAME);
+    let own = stack.loader.files(&stack.project).unwrap_or_default();
+    after(&dotenv) && !own.iter().any(|f| after(f))
 }
 
 /// The daemon's change list for `target` (empty: the stack), or `None` from a daemon without the `plan` op (Go's).
@@ -476,6 +503,19 @@ mod tests {
             ..Drift::default()
         };
         assert_eq!(d.reason().as_deref(), Some("defaults changed in doze.hcl"));
+        let env = Drift {
+            dotenv: true,
+            changes: vec![("db".into(), Kind::Container, "changed")],
+            settings: vec!["defaults".into()],
+            ..Drift::default()
+        };
+        assert_eq!(env.reason().as_deref(), Some(".env changed (defaults, db)"));
+        let said = env.human(crate::paint::Paint::new(false));
+        assert!(
+            said.starts_with(".env differs from what")
+                && said.contains("the daemon reads .env when it starts"),
+            "{said}"
+        );
         let text = d.human(crate::paint::Paint::new(false));
         assert!(
             text.contains("~ defaults       stack     changed  the whole stack restarts with it\n")

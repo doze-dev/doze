@@ -59,13 +59,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
         // asked about or remembered.
         reread::judge(ctx, &stack)?;
     }
-    // A container that starts without what it needs is said before anything starts (doze lint says it too).
-    for w in cfg.start_warnings.iter().cloned() {
-        notices.add(w);
-    }
-    for w in crate::cmd::first_start::warnings(&cfg) {
-        notices.add(w);
-    }
+    warn(&cfg, notices);
     // A snapshot that cannot be had is no snapshot (Go's `running = nil`): it only adds to what is remembered.
     let snap = conn.as_ref().and_then(|c| stack::snapshot(c).ok());
     let run = (&stack, &cfg);
@@ -113,6 +107,14 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
     };
     let closure = with(&cfg, targets, again).unwrap_or(closure);
     boot(ctx, mode, run, conn, (&closure, a.follow), Some(lock))
+}
+
+/// Says of a container that starts without what it needs so, before anything starts (doze lint says it too).
+fn warn(cfg: &Config, notices: &mut Notices) {
+    let warnings = cfg.start_warnings.iter().cloned();
+    warnings
+        .chain(crate::cmd::first_start::warnings(cfg))
+        .for_each(|w| notices.add(w));
 }
 
 /// What comes up when a restart put `again` to sleep: that comes up with what was asked, if doze.hcl still declares it.
@@ -167,12 +169,13 @@ fn converge(
         (None, None) => return Ok((conn, Vec::new())),
         (None, Some(urls)) if reread::urls(stack, cfg, &conn) => {
             if !mode.quiet {
-                let line = format!("read {urls} again from doze.hcl; nothing restarted for it");
+                let file = drift.file();
+                let line = format!("read {urls} again from {file}; nothing restarted for it");
                 let _ = writeln!(ctx.err, "{}", mode.err().dim(&line));
             }
             return Ok((conn, Vec::new()));
         }
-        (None, Some(urls)) => format!("{urls} changed in doze.hcl"),
+        (None, Some(urls)) => format!("{urls} changed in {}", drift.file()),
     };
     let why = why.as_str();
     let r = reread::restart(ctx, mode, stack, conn, (why, "doze up"))?;
