@@ -2,6 +2,8 @@
 // failure or one ordinary thing. After each, `World.check` has every project read back what it wrote. A step leaves
 // every project it touched up again, so any order of them is a run.
 
+import { statSync } from "node:fs";
+import { join } from "node:path";
 import type { Member, World } from "./shared-world";
 import { Written } from "./shared-model";
 import { type Database, SECRET, shareName } from "./shared-stacks";
@@ -77,6 +79,22 @@ async function emptied(w: World, during: (reset: Promise<void>) => Promise<void>
   const users = both(w).map((m) => ({ m, last: m.wrote.last }));
   await during(resetShared(w, EIGHTEEN));
   for (const { m, last } of users) m.wrote.emptied(last);
+}
+
+/** `act` while the app of each that signs in without end runs. It has to have signed in before and after. */
+async function looping(w: World, members: Member[], act: () => Promise<void>): Promise<void> {
+  const oks = (m: Member) => statSync(join(m.dir, "loop.ok"), { throwIfNoEntry: false })?.size ?? 0;
+  const more = async () => {
+    const was = members.map(oks);
+    await until("the app of each that signs in again and again does so", 60, () => members.every((m, i) => oks(m) > (was[i] as number)));
+  };
+  // An earlier step may have turned it off.
+  for (const m of members) await w.must(m, "on", "loop");
+  await Promise.all(members.map((m) => w.must(m, "up", "loop")));
+  await more();
+  await act();
+  await more();
+  await Promise.all(members.map((m) => w.must(m, "off", "loop")));
 }
 
 /** The container and the volume of the shared `name` deleted by hand, past doze. */
@@ -279,9 +297,7 @@ export const STEPS: Record<string, Step> = {
     title: "reset while both write and an app of each signs in again and again: no app sees it before its task",
     run: async (w) => {
       const [a, b] = both(w);
-      await Promise.all([a, b].map((m) => w.must(m, "up", "loop")));
-      await emptied(w, (reset) => writing(w, a, writing(w, b, reset.then(() => sleep(3_000)))));
-      await Promise.all([a, b].map((m) => w.must(m, "off", "loop")));
+      await looping(w, [a, b], () => emptied(w, (reset) => writing(w, a, writing(w, b, reset.then(() => sleep(3_000))))));
     },
   },
   "reset-down": {
@@ -315,14 +331,14 @@ export const STEPS: Record<string, Step> = {
     title: "the same while it is awake and an app of each signs in again and again: no app sees it before its task",
     run: async (w) => {
       const [a, b] = both(w);
-      await Promise.all([a, b].map((m) => w.must(m, "up", "loop")));
-      await Promise.all([w.writes(a), w.writes(b)]);
-      const last = [a.wrote.last, b.wrote.last];
-      const gone = deleted(w, EIGHTEEN);
-      await writing(w, a, writing(w, b, gone.then(() => sleep(12_000))));
-      a.wrote.emptied(last[0]);
-      b.wrote.emptied(last[1]);
-      await Promise.all([a, b].map((m) => w.must(m, "off", "loop")));
+      await looping(w, [a, b], async () => {
+        await Promise.all([w.writes(a), w.writes(b)]);
+        const last = [a.wrote.last, b.wrote.last];
+        const gone = deleted(w, EIGHTEEN);
+        await writing(w, a, writing(w, b, gone.then(() => sleep(12_000))));
+        a.wrote.emptied(last[0]);
+        b.wrote.emptied(last[1]);
+      });
     },
   },
   differs: {

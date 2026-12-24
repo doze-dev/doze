@@ -30,7 +30,12 @@ impl Drop for Home {
 
 impl Home {
     fn new() -> Home {
-        Home(setup::prepare(&[]).0)
+        let home = Home(setup::prepare(&[]).0);
+        // The names service of this machine is in use.
+        let shared = home.0.home().join("shared");
+        std::fs::create_dir_all(&shared).unwrap();
+        std::fs::write(shared.join("names-off"), "").unwrap();
+        home
     }
 
     /// This doze, kept from the machine's names and from its containers engine.

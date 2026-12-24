@@ -233,6 +233,8 @@ export class World {
       await this.writes(m);
     }
     wrong.push(...this.early.splice(0), ...this.loops(), ...this.leaks());
+    // It would take its turn at the names service of the machine, which is in use.
+    for (const who of ["shared", ...this.members.keys()]) if (/ names: /.test(this.log(who))) wrong.push(`the daemon of ${who} has names on`);
     this.remember();
     return wrong;
   }

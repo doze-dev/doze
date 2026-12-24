@@ -44,6 +44,10 @@ impl Two {
         let free = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
         let port = free.local_addr().unwrap().port();
         let two = Two(setup::prepare(&[]).0, port);
+        // The names service of this machine is in use.
+        let shared = two.0.home().join("shared");
+        std::fs::create_dir_all(&shared).unwrap();
+        std::fs::write(shared.join("names-off"), "").unwrap();
         two.write("market", "one-secret");
         two.write("shop", "other-secret");
         two
