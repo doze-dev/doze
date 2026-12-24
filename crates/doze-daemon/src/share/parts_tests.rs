@@ -273,7 +273,10 @@ async fn a_setup_that_was_killed_at_its_limit_says_so() {
     let p = parts(&disk(), &server);
     server.goes("shop", Goes::Late);
     let why = ready(&p, "shop").await.unwrap_err();
-    assert!(why.contains("its setup did not end within 0s: waiting"), "{why}");
+    assert!(
+        why.contains("its setup did not end within 0s: waiting"),
+        "{why}"
+    );
     assert_eq!(user(&p, "shop").why, why);
 }
 

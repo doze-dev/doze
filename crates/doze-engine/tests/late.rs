@@ -12,6 +12,7 @@ use doze_engine::stack::{BoxFuture, Endpoint};
 use doze_engine::{Cause, Engine, Error, PlanCtx, Planned, Planner, Service, State};
 use doze_module_proto::msg::run::{Plan, Process};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 use tokio::sync::watch;
 
@@ -234,6 +235,24 @@ fn the_idle_rule_leaves_a_late_one_alone_for_its_first_hour() {
 #[derive(Debug)]
 struct Owned {
     ready: watch::Sender<bool>,
+    /// What is done in it before it serves waits for this.
+    gate: watch::Sender<bool>,
+    /// How often that was begun.
+    begun: AtomicU32,
+}
+
+impl Owned {
+    fn new(ready: bool) -> Arc<Owned> {
+        Arc::new(Owned {
+            ready: watch::Sender::new(ready),
+            gate: watch::Sender::new(true),
+            begun: AtomicU32::new(0),
+        })
+    }
+
+    fn begun(&self) -> u32 {
+        self.begun.load(Ordering::SeqCst)
+    }
 }
 
 impl Planner for Owned {
@@ -265,6 +284,14 @@ impl Planner for Owned {
         Box::pin(async { Ok(planned) })
     }
 
+    fn before_serving(&self) -> BoxFuture<'_, ()> {
+        let mut gate = self.gate.subscribe();
+        self.begun.fetch_add(1, Ordering::SeqCst);
+        Box::pin(async move {
+            let _ = gate.wait_for(|open| *open).await;
+        })
+    }
+
     fn readiness(&self) -> Option<&dyn Readiness> {
         Some(self)
     }
@@ -272,7 +299,14 @@ impl Planner for Owned {
 
 impl Readiness for Owned {
     fn wait(&self) -> BoxFuture<'_, Result<Readied, NotReady>> {
-        Box::pin(async { Err(NotReady::Late(WHY.into())) })
+        let ready = *self.ready.borrow();
+        Box::pin(async move {
+            if ready {
+                Ok(Readied::Checked)
+            } else {
+                Err(NotReady::Late(WHY.into()))
+            }
+        })
     }
 
     fn late_ready(&self) -> BoxFuture<'_, ()> {
@@ -286,9 +320,7 @@ impl Readiness for Owned {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_late_process_runs_on_and_is_ready_when_its_owner_says_so() {
     let d = Dir::new("late");
-    let pg = Arc::new(Owned {
-        ready: watch::Sender::new(false),
-    });
+    let pg = Owned::new(false);
     let e = Engine::builder("t", d.path())
         .service(Service::planned("pg", pg.clone()))
         .build()
@@ -304,13 +336,63 @@ async fn a_late_process_runs_on_and_is_ready_when_its_owner_says_so() {
     // The next connection is tried, on the same process.
     assert!(e.wake("pg", Cause::Connection).await.is_ok());
     assert!(e.wake("pg", Cause::Command).await.is_err());
+    assert_eq!(pg.begun(), 0, "nothing is done in one that is not ready");
     pg.ready.send_replace(true);
     let settled = eventually(Duration::from_secs(5), || {
         e.get("pg").unwrap().last_error.is_empty()
     });
     assert!(settled.await, "ready after all");
+    assert_eq!(pg.begun(), 1);
     assert!(e.wake("pg", Cause::Command).await.is_ok());
     assert_eq!(pid_of(&e, "pg"), pid);
     e.shutdown().await;
     assert!(all_gone(&[pid]).await);
+}
+
+/// What is to be done in it once it is ready is done before anybody who waits for the start hears that it is over, and
+/// at each start.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn whoever_waits_for_a_start_hears_after_what_is_done_before_serving() {
+    let d = Dir::new("before-serving");
+    let pg = Owned::new(true);
+    let e = Engine::builder("t", d.path())
+        .service(Service::planned("pg", pg.clone()))
+        .build()
+        .unwrap();
+    pg.gate.send_replace(false);
+    let wakes: Vec<_> = [Cause::Connection, Cause::Command]
+        .into_iter()
+        .map(|cause| {
+            let e = e.clone();
+            tokio::spawn(async move { e.wake("pg", cause).await })
+        })
+        .collect();
+    assert!(eventually(Duration::from_secs(5), || pg.begun() == 1).await);
+    // One that comes while it is being done waits too.
+    let late = {
+        let e = e.clone();
+        tokio::spawn(async move { e.wake("pg", Cause::Connection).await })
+    };
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(!late.is_finished() && wakes.iter().all(|w| !w.is_finished()));
+    pg.gate.send_replace(true);
+    for w in wakes.into_iter().chain([late]) {
+        assert!(w.await.unwrap().is_ok());
+    }
+    assert!(e.wake("pg", Cause::Connection).await.is_ok());
+    assert_eq!(pg.begun(), 1);
+    e.stop("pg", Cause::Command).await.unwrap();
+    assert!(e.wake("pg", Cause::Connection).await.is_ok());
+    assert_eq!(pg.begun(), 2);
+    // A stop does not wait for it.
+    e.stop("pg", Cause::Command).await.unwrap();
+    pg.gate.send_replace(false);
+    let cut = {
+        let e = e.clone();
+        tokio::spawn(async move { e.wake("pg", Cause::Connection).await })
+    };
+    assert!(eventually(Duration::from_secs(5), || pg.begun() == 3).await);
+    e.stop("pg", Cause::Command).await.unwrap();
+    assert!(cut.await.unwrap().is_err());
+    e.shutdown().await;
 }

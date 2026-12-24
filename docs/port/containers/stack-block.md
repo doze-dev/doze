@@ -196,9 +196,10 @@ container "valkey" {
   volume "data" { path = "/data" }
 
   per_stack {
-    setup  = "valkey-cli -e -n $NUMBER ping"      # optional: makes a stack's part
-    remove = "valkey-cli -e -n $NUMBER flushdb"   # optional: deletes it
-    url    = "redis://$HOST:$PORT/$NUMBER"        # required
+    numbers = 15                                  # how many numbers there are
+    setup   = "valkey-cli -e select $NUMBER"      # optional: makes a stack's part
+    remove  = "valkey-cli -e eval \"redis.call('SELECT', ARGV[1]); return redis.call('FLUSHDB')\" 0 $NUMBER"  # optional: deletes it
+    url     = "redis://$HOST:$PORT/$NUMBER"       # required
   }
 }
 ```
@@ -209,6 +210,13 @@ container "valkey" {
 - `url` is a template like a block's own, with five variables: `$HOST`, `$PORT`, `$STACK` (the stack's name as a DNS
   label), `$PASSWORD` (made for the stack, safe in a URL) and `$NUMBER` (from 1, no other stack's). It needs a `port`. A name is
   ended with braces as above: `$${STACK}_app`. A host written out is a warning, as on a block's own `url`.
+- `numbers` is how many numbers there are to give: 15 for Valkey's default 16 databases, since 0 is not given out. It is
+  required when `setup`, `remove` or `url` uses `$NUMBER`, and refused when none does. Made smaller, it takes nothing
+  from a stack that has a higher number; it only gives none above it.
+- **What `setup` and `remove` must be.** Safe to run again: doze runs them again after anything that cut them off, and
+  `setup` after an edit of its text. Careful with the number: `valkey-cli -n 99 flushdb` goes on after Valkey refused 99,
+  and empties database 0, which is why the `remove` above is one script. And silent about the password: a server may log
+  the statement that has it.
 - In a container of any other stack it is refused, at the block.
 - **An edit** to it is one `doze up --shared` sees, and the container is not made again for it: the text is no part of
   what a container is made from.
@@ -218,6 +226,41 @@ container "valkey" {
 `crates/doze-config/testdata/shared/doze.hcl` is a whole shared stack: Postgres with a role and a database for each
 stack, and Valkey with a numbered database for each.
 
+### One stack's part
+
+The shared stack's daemon alone gives parts (`doze-daemon/src/share/`). Another stack's daemon asks it over its control
+socket (`../core/behaviours/daemon.md`, the `share.` ops); no command does yet, as a stack with a `use` is not started.
+
+- **The record** is `shares.json` in the shared stack's state folder: for each container, who has a part, from which folder,
+  its number, its password, and how far it is. Mode 0600; written whole, flushed and put in place before anything in it is
+  given out. One that is there and cannot be read stops the sharing with a sentence, and is never written over: an empty one
+  would give every stack another password, and Valkey's stacks each other's databases. It is read again at the next ask.
+  Containers run on without it.
+- **Whose a part is.** The name and the folder of the project that asks. The same name from another folder is refused,
+  with both named, unless the recorded folder is gone: then the project was moved, and its part goes with it. A folder that
+  cannot be looked at, or on a disk that is not plugged in (nothing there below `/Volumes`, `/media`, `/run/media` or
+  `/mnt`), counts as there. A stack's name must be a DNS label of at most 63 letters.
+- **When it is made.** Each time the container became ready, before the connection that woke it goes through, and when its
+  stack asks. The start waits at most 10 s, and not at all for a part whose last try failed; those go on beside it. Nothing
+  is tried on a timer. A container that is late to be ready is left alone until it is ready.
+- **What "made" means**: by the `setup` text of now, in the data the container has now. The data is known by the label
+  `dev.doze.data`, a random word on each volume doze makes; so a volume deleted by any means and made again has every
+  stack's part made again, under a new `made` word, by which a project will know to run its migrations again.
+- **How a command runs.** Through the engine's exec, as the container's own user, with `$STACK`, `$PASSWORD` and `$NUMBER` in
+  its environment alone, one at a time for one part, any number of parts at once. It has 60 s. The engine cannot end an
+  exec, so the command runs under a few lines of shell that kill it, and what it started, when the daemon's end of the
+  stream closes: at the limit, or with the daemon. (What it started is killed too only where the image has `setsid`;
+  the Debian and Alpine images have.) The image needs `/bin/sh`.
+- **Stopped at any point**, by a crash or a power cut, the next daemon goes on from the record: `share/state.rs` is the table
+  of what is due, and its tests stop it at each step.
+- **A failure** is kept on the record with the command's last lines, and said to the stack that asks, in `used_by` and in the
+  journal. The password is replaced with `***` in them first, and secrets of doze.hcl are shown as everywhere (above).
+- **Deleting** one stack's data runs `remove`, then `setup`; or, to let the stack go, `remove` alone, and its number is free
+  again. A number is free only once `remove` ended well. Without a `remove` it is refused before anything is stopped or woken.
+- **Not isolation.** Parts separate stacks from each other's mistakes. They share one server; any program of the same user
+  can ask for any stack's password by saying its name and folder; and who may exec in the container sees the environment of
+  a running command.
+
 ## 2. How it maps to the engine
 
 One engine per machine, owned by the engine (the VM, its sleep, its activation). The stack daemon is a client over
@@ -226,7 +269,8 @@ One engine per machine, owned by the engine (the VM, its sleep, its activation).
 - `doze up`: the daemon connects (`connect_run`, client name `doze <stack>`), pulls the image if `image.list` lacks
   it, removes a stale container whose spec fingerprint label differs, and `container.create`s
   `<stack>-<name>` (what `docker ps` shows) with `stack = <stack>`, `Sleep::Never`, labels `dev.doze.stack`,
-  `dev.doze.block`, `dev.doze.spec` (fingerprint), `dev.doze.ca`, and its port published on `127.0.0.1:<private>`
+  `dev.doze.block`, `dev.doze.spec` (fingerprint), `dev.doze.ca` (its volumes: `dev.doze.stack` and `dev.doze.data`, a random
+  word for the data in it), and its port published on `127.0.0.1:<private>`
   (picked once at create, read back from the view after). `doze up` then wakes it as it wakes every block it starts
   (the CLI's rule, the same for apps), and it sleeps after its idle time.
 - Wake: a `Planner` (`ContainerPlanner`) whose plan is one process, `doze __container <socket> <id>`: it

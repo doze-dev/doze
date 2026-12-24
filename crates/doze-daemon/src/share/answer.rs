@@ -116,3 +116,7 @@ fn address(d: &Daemon, ask: &ShareAsk) -> String {
     }
     doze_control::address::address(&l.domain, &l.endpoint)
 }
+
+#[cfg(test)]
+#[path = "answer_tests.rs"]
+mod tests;

@@ -103,6 +103,61 @@ fn errors_come_back_with_their_words_and_kind() {
     assert!(conn.run_verb(Verb::Wake, "api").is_ok());
 }
 
+/// A daemon from before the `share.` ops says so of itself in words that tell what to do; any other refusal is its own.
+#[test]
+fn a_shared_stack_that_is_too_old_to_share_is_said_to_be() {
+    let mut s = script("shop");
+    for (key, error) in [
+        ("share.join", "unknown op: share.join"),
+        ("share.ready", "the shared db is off"),
+    ] {
+        s.fail.push(fixture::Fail {
+            key: key.into(),
+            error: error.into(),
+            code: String::new(),
+        });
+    }
+    let Some(d) = start_with("old-shared", s) else {
+        return;
+    };
+    let conn = d.client().dial().unwrap();
+    let said = |op| conn.share(op, ShareAsk::default()).unwrap_err().to_string();
+    assert_eq!(
+        said(Op::ShareJoin),
+        "the shared stack runs an older doze. Run doze down --shared, then doze up"
+    );
+    assert_eq!(said(Op::ShareReady), "the shared db is off");
+    assert!(said(Op::ShareReset).contains("no response"));
+}
+
+/// What a stack asks and is told, as it is written on the wire; and that what is told is never said in full.
+#[test]
+fn the_share_ops_are_written_so() {
+    let ask = ShareAsk {
+        container: "db".into(),
+        stack: "shop".into(),
+        dir: "/code/shop".into(),
+        ..ShareAsk::default()
+    };
+    let line = |v: Vec<u8>| String::from_utf8(v).unwrap();
+    assert_eq!(
+        line(codec::encode(&Request::share(Op::ShareJoin, ask)).unwrap()),
+        "{\"op\":\"share.join\",\"share\":{\"container\":\"db\",\"stack\":\"shop\",\"dir\":\"/code/shop\"}}\n"
+    );
+    let told = Response {
+        ok: true,
+        share: Some(ShareView {
+            address: "db.shared.doze:5432".into(),
+            url: "db://shop:pa55word@db.shared.doze:5432".into(),
+            made: "1f".into(),
+        }),
+        ..Response::default()
+    };
+    let wire = line(codec::encode(&told).unwrap());
+    assert_eq!(serde_json::from_str::<Response>(&wire).unwrap(), told);
+    assert!(wire.contains("pa55word") && !format!("{told:?}").contains("pa55word"));
+}
+
 #[test]
 fn an_old_or_newer_client_is_told_in_words() {
     let Some(d) = start("empty") else { return };
