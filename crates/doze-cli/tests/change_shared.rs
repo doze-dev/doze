@@ -171,6 +171,48 @@ fn up_changes_what_another_project_uses_only_when_told_to() {
     two.ok("shop", &["up", "web"]);
 }
 
+/// Another project may come up with other settings between this one's look and its start: what was not to be seen then is
+/// said once the daemon runs, before anything is awake.
+#[test]
+fn up_is_told_of_it_by_a_project_that_came_up_meanwhile() {
+    if !setup::sockets() {
+        return;
+    }
+    let two = Two::new();
+    let q = |p: PathBuf| format!("'{}'", p.display());
+    let market = two.config("market");
+    // The program that `up` starts as shop's daemon: market is up before it is.
+    let exe = two.0.root.join("doze.sh");
+    let script = format!(
+        "#!/bin/sh\nexport DOZE_HOME={home} DOZE_CONTAINERS_RUN={run} DOZE_ZONE=off\ncase \"$*\" in\n*/shop/doze.hcl*) (cd {folder} && {doze} up web) >/dev/null 2>&1 </dev/null || exit 9 ;;\nesac\nexec {doze} \"$@\"\n",
+        home = q(two.0.home()),
+        run = q(two.0.root.join("run")),
+        folder = q(market.parent().unwrap().to_owned()),
+        doze = q(PathBuf::from(env!("CARGO_BIN_EXE_doze"))),
+    );
+    std::fs::write(&exe, script).unwrap();
+    let runs = std::os::unix::fs::PermissionsExt::from_mode(0o755);
+    std::fs::set_permissions(&exe, runs).unwrap();
+    let (_other, mut host, _) = setup::prepare(&[]);
+    host.env
+        .insert("DOZE_HOME".into(), two.0.home().display().to_string());
+    host.daemon_exe = Some(exe);
+    let config = two.config("shop").display().to_string();
+    let args = ["up", "web", "--config", config.as_str()];
+    let r = fixture::run(&two.0, &host, doze_cli::Terminals::default(), false, &args);
+    assert_ne!(r.code, 0, "{}{}", r.stdout, r.stderr);
+    assert!(two.runs("market") && two.runs("shop"), "{}", r.stderr);
+    for words in [
+        "market uses the shared container",
+        "POSTGRES_PASSWORD",
+        "woke nothing of it",
+        "doze up --change-shared",
+    ] {
+        assert!(r.stderr.contains(words), "{words:?} in {}", r.stderr);
+    }
+    assert!(!r.stderr.contains("-secret"), "{}", r.stderr);
+}
+
 /// The daemon of the shared containers may not run when the second project comes up: its record says it all the same, and
 /// no daemon is started for the question.
 #[test]
