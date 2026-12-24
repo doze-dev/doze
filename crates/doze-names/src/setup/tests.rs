@@ -211,7 +211,7 @@ fn the_repair_helpers_job_is_socket_activated_for_the_person_only() {
   <key>ThrottleInterval</key><integer>1</integer>
   <key>StandardErrorPath</key><string>/var/log/doze-fixd.log</string>
   <key>EnvironmentVariables</key>
-  <dict><key>DOZE_FIXD_VERSION</key><string>1</string></dict>
+  <dict><key>DOZE_FIXD_VERSION</key><string>2</string></dict>
   <key>Sockets</key>
   <dict>
     <key>Listener</key>
