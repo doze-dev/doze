@@ -1,0 +1,88 @@
+stack = "compose-hard"
+
+# compose.yaml has a proxy service (caddy:2)
+# UPSTREAM names the service web, which has no container here: it is left as it was written
+# WEB_HOST names the service web, which has no container here: it is left as it was written
+container "proxy" {
+  image = "caddy:2"
+  port  = 8080
+
+  env = {
+    UPSTREAM = "http://web:3000/"
+    WEB_HOST = "web"
+  }
+}
+
+# compose.yaml has a redis service
+# it has no url, as its password is set in a shell line; write it: url = "redis://:PASSWORD@$HOST:$PORT"
+# set where doze runs, as doze.hcl does not read .env: REDIS_PASSWORD
+container "cache" {
+  image   = "redis:7"
+  port    = 6379
+  command = ["sh", "-c", "exec redis-server --requirepass \"$REDIS_PASSWORD\""]
+  ready   = exec("redis-cli ping | grep -qE 'PONG|NOAUTH'")
+
+  env = {
+    REDIS_PASSWORD = env("REDIS_PASSWORD")
+  }
+
+  volume "data" {
+    path = "/data"
+  }
+}
+
+# compose.yaml has a postgres service
+# its health check also passes while the image sets itself up, so `ready` asks in a way that does not
+# its data is in /var/lib/postgresql since Postgres 18, not in /var/lib/postgresql/data as the file says
+# set where doze runs, as doze.hcl does not read .env: DB_PASSWORD
+container "db" {
+  image = "postgres:18"
+  port  = 5432
+  ready = exec("pg_isready -h 127.0.0.1 -U postgres")
+  url   = "postgres://postgres:${urlencode(env("DB_PASSWORD"))}@$HOST:$PORT/postgres?sslmode=disable"
+
+  env = {
+    POSTGRES_PASSWORD = env("DB_PASSWORD")
+  }
+
+  mount {
+    source = "./pgdata"
+    path   = "/var/lib/postgresql"
+  }
+}
+
+# compose.yaml has a mysql service
+# its health check also passes while the image sets itself up, so `ready` asks in a way that does not
+container "sql" {
+  image = "mysql:8.4"
+  port  = 3306
+  ready = exec("mysqladmin ping -h 127.0.0.1 --silent")
+  url   = "mysql://root:root@$HOST:$PORT"
+
+  env = {
+    MYSQL_ROOT_PASSWORD = "root"
+  }
+
+  volume "sqldata" {
+    path = "/var/lib/mysql"
+  }
+}
+
+# compose.yaml has a clickhouse/clickhouse-server service
+container "click" {
+  image = "clickhouse/clickhouse-server:26.8"
+  port  = 8123
+  ready = http("/ping")
+  url   = "http://me:a%2Fb@$HOST:$PORT"
+
+  env = {
+    CLICKHOUSE_USER     = "me"
+    CLICKHOUSE_PASSWORD = "a/b"
+  }
+
+  volume "data" {
+    path = "/var/lib/clickhouse"
+  }
+}
+
+# compose.yaml builds web from this project's code, and doze builds no image: write it as an app, with the command that runs it

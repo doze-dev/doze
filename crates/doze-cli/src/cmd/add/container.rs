@@ -1,6 +1,6 @@
 //! The `container` block `doze add` writes: a well-known image set up from doze-detect's table (`doze add postgres`),
-//! or any image by its own name (`doze add ghcr.io/org/app:1`, or `doze add nginx --as container`). The registry is not asked: neither
-//! needs it.
+//! or any image by its own name (`doze add ghcr.io/org/app:1`, or `doze add nginx --as container`). The registry is
+//! not asked: neither needs it.
 
 use super::{Added, Wiring, free_name, free_port, taken};
 use crate::cli::setup::Add;

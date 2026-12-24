@@ -52,8 +52,12 @@ fn command(check: &Node) -> Option<String> {
 fn too_early(check: &str, recipe: &Recipe) -> bool {
     let has = |w: &str| check.contains(w);
     match recipe.speaks {
-        "postgres" => has("pg_isready") && !has("-h") && !has("--host"),
-        "mysql" => (has("mysqladmin") || has("mariadb-admin")) && !has("127.0.0.1"),
+        "postgres" => {
+            let elsewhere = ["-h", "--host", "host=", "PGHOST", "://"];
+            (has("pg_isready") || has("psql")) && !elsewhere.iter().any(|w| has(w))
+        }
+        // The clients take `localhost` for the socket.
+        "mysql" => (has("mysql") || has("mariadb")) && !has("127.0.0.1") && !has("tcp"),
         // One that starts a replica set does more than ask.
         "mongodb" => has("ping") && !has("rs."),
         _ => false,
@@ -121,10 +125,10 @@ pub(super) fn of(
             out.probe = format!("exec({})", line.hcl());
         }
         Some(line) if !line.trim().is_empty() => {
-            out.remarks.push(format!(
-                "its health check ({}) also passes while the image sets itself up, so `ready` asks in a way that does not",
-                line.replace(char::is_control, " ")
-            ));
+            // The check itself is not repeated: it may sign in with a password, and a remark is printed.
+            out.remarks.push(
+                "its health check also passes while the image sets itself up, so `ready` asks in a way that does not".into(),
+            );
             out.probe = otherwise;
         }
         _ => out.probe = otherwise,
@@ -153,7 +157,6 @@ mod tests {
 
     #[test]
     fn a_health_check_is_the_probe() {
-        let tcp = "exec(\"pg_isready -h 127.0.0.1 -U postgres\")";
         let own = "exec(\"valkey-cli ping | grep -qE 'PONG|NOAUTH'\")";
         for (check, recipe, want, remarks) in [
             (
@@ -168,6 +171,19 @@ mod tests {
                 "exec(\"a || exit 1\")",
                 0,
             ),
+            ("{test: [NONE]}", Some("valkey"), own, 0),
+            ("{disable: true}", None, "tcp()", 0),
+        ] {
+            let got = read(check, recipe);
+            assert_eq!((got.0.as_str(), got.2), (want, remarks), "{check}");
+        }
+    }
+
+    /// A check over the network is kept; one the image's own set-up server answers is not.
+    #[test]
+    fn a_check_that_passes_too_early_is_replaced() {
+        let tcp = "exec(\"pg_isready -h 127.0.0.1 -U postgres\")";
+        for (check, recipe, want, remarks) in [
             (
                 "{test: 'pg_isready -U $$POSTGRES_USER -h localhost'}",
                 Some("postgres"),
@@ -187,6 +203,30 @@ mod tests {
                 1,
             ),
             (
+                "{test: \"psql -U app -c 'select 1'\"}",
+                Some("postgres"),
+                tcp,
+                1,
+            ),
+            (
+                "{test: 'psql postgres://app@localhost/app -c \"select 1\"'}",
+                Some("postgres"),
+                "exec(\"psql postgres://app@localhost/app -c \\\"select 1\\\"\")",
+                0,
+            ),
+            (
+                "{test: [CMD, mysql, -uroot, -e, select 1]}",
+                Some("mysql"),
+                "exec(\"mysqladmin ping -h 127.0.0.1 --silent\")",
+                1,
+            ),
+            (
+                "{test: healthcheck.sh --connect --innodb_initialized}",
+                Some("mariadb"),
+                "exec(\"healthcheck.sh --connect --innodb_initialized\")",
+                0,
+            ),
+            (
                 "{test: \"mongosh --eval 'db.adminCommand(1).ping'\"}",
                 Some("mongo"),
                 "tcp()",
@@ -198,8 +238,6 @@ mod tests {
                 "exec(\"echo \\\"try {rs.status()} catch {rs.initiate()}\\\" | mongosh # ping\")",
                 0,
             ),
-            ("{test: [NONE]}", Some("valkey"), own, 0),
-            ("{disable: true}", None, "tcp()", 0),
         ] {
             let got = read(check, recipe);
             assert_eq!((got.0.as_str(), got.2), (want, remarks), "{check}");

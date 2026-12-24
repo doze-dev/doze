@@ -56,6 +56,12 @@ impl Expr {
         }
     }
 
+    /// Whether `word` stands in its text.
+    pub(crate) fn mentions(&self, word: &str) -> bool {
+        let has = |p: &Part| matches!(p, Part::Text(t) if t.contains(word));
+        self.0.iter().any(has)
+    }
+
     /// The value as one piece of a URL: its text escaped here, its expressions by `urlencode` when doze.hcl is read.
     pub(crate) fn url_encoded(&self) -> Expr {
         let mut out = Expr::default();

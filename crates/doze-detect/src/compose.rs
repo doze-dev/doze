@@ -190,7 +190,10 @@ fn blocks(file: &File<'_>, mut around: Around<'_>) -> Read {
         ) {
             Ok(Some(p)) => planned.push(p),
             Ok(None) => {}
-            Err(why) => read.left_out.push(why),
+            Err(why) => {
+                links.without.insert(name.to_owned());
+                read.left_out.push(why);
+            }
         }
     }
     if file.root.get("include").is_some() {

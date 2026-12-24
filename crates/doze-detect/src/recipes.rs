@@ -91,7 +91,7 @@ pub struct Recipe {
     /// The `ready` expression; `{user}` is the login's user.
     pub ready: &'static str,
     pub ready_timeout: &'static str,
-    /// The scheme of its URL; empty when it is http, which needs none written.
+    /// The scheme of its URL; empty when it is http with no login in it, which needs none written.
     pub scheme: &'static str,
     pub login: Option<Login>,
     /// A line to write above every block of it.
@@ -408,6 +408,14 @@ const CLICKHOUSE: Recipe = Recipe {
         ("CLICKHOUSE_DB", "app"),
     ],
     ready: "http(\"/ping\")",
+    scheme: "http",
+    login: Some(Login {
+        user: &["CLICKHOUSE_USER"],
+        password: &["CLICKHOUSE_PASSWORD"],
+        database: &["CLICKHOUSE_DB"],
+        admin: "default",
+        ..LOGIN
+    }),
     ..NONE
 };
 

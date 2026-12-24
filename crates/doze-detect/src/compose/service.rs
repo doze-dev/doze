@@ -176,6 +176,15 @@ fn command_password(command: &[Expr]) -> Option<&Expr> {
 fn url(recipe: &Recipe, whole: bool, c: &Container) -> (Option<Expr>, Option<String>) {
     let password = command_password(&c.command);
     let Some(login) = recipe.login else {
+        // A shell line, which is not taken apart here.
+        let asks = |w: &Expr| w.mentions("--requirepass");
+        if password.is_none() && c.command.iter().chain(&c.entrypoint).any(asks) {
+            let why = format!(
+                "it has no url, as its password is set in a shell line; write it: url = \"{}://:PASSWORD@$HOST:$PORT\"",
+                recipe.scheme
+            );
+            return (None, Some(why));
+        }
         return (recipe.url(&c.env, password), None);
     };
     let write = format!(

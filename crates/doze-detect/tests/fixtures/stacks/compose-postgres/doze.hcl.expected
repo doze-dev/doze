@@ -1,7 +1,7 @@
 stack = "compose-postgres"
 
 # compose.yaml has a postgres service
-# its health check (pg_isready -U shop) also passes while the image sets itself up, so `ready` asks in a way that does not
+# its health check also passes while the image sets itself up, so `ready` asks in a way that does not
 # not carried over from compose.yaml: container_name, restart
 container "db" {
   image     = "postgres:16-alpine"

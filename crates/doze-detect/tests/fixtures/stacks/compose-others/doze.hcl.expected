@@ -28,6 +28,7 @@ container "click" {
   image = "clickhouse/clickhouse-server"
   port  = 8123
   ready = http("/ping")
+  url   = "http://default@$HOST:$PORT"
 
   volume "data" {
     path = "/var/lib/clickhouse"

@@ -60,12 +60,13 @@ fn entry(node: &Node, file: &File<'_>) -> Option<Entry> {
             [source, path, mode] => (source.as_str(), path.as_str(), mode.as_str()),
             _ => return None,
         };
+        // A variable may hold either; one that nothing sets is said by `mount`.
+        let bind = match resolve(source).filter(|s| !s.is_empty()) {
+            Some(known) => is_path(&known),
+            None => is_path(source),
+        };
         return Some(Entry {
-            kind: if is_path(source) {
-                Kind::Bind
-            } else {
-                Kind::Named
-            },
+            kind: if bind { Kind::Bind } else { Kind::Named },
             source: Value::read(source),
             path: resolve(path)?,
             read_only: mode.split(',').any(|m| m == "ro"),
@@ -225,7 +226,7 @@ impl Storage {
     }
 
     /// The recipe's own data folder: kept when the file says nothing of it, and at its new place for a Postgres whose
-    /// volume is still where the versions before 18 kept their data.
+    /// volume or folder is still where the versions before 18 kept their data.
     fn data(&mut self, recipe: &Recipe, image: &str, moved: Option<&str>) {
         let Some(usual) = recipe.data_path(image, false) else {
             return;
@@ -237,12 +238,13 @@ impl Storage {
         };
         let old = "/var/lib/postgresql/data";
         if recipe.data == Data::Postgres && moved.is_none() && usual != old && !self.holds(usual) {
-            for v in self
-                .volumes
-                .iter_mut()
-                .filter(|v| v.path.trim_end_matches('/') == old)
+            let volumes = self.volumes.iter_mut().map(|v| &mut v.path);
+            let mounts = self.mounts.iter_mut().map(|m| &mut m.path);
+            for path in volumes
+                .chain(mounts)
+                .filter(|p| p.trim_end_matches('/') == old)
             {
-                v.path = usual.to_owned();
+                usual.clone_into(path);
                 self.remarks.push(format!(
                     "its data is in {usual} since Postgres 18, not in {old} as the file says"
                 ));

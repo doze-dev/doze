@@ -2,10 +2,11 @@
 //! (doze-detect), every block with the reason it was found; with `--wizard` on a terminal, asks instead.
 //!
 //! Databases and other well-known images are `container` blocks, from doze-detect's table; the modules it can
-//! recognise are the ones that declare how (`detect` in their `meta.yaml`, through doze-fetch). Better than Go (proposal F6): it never invents. Finding nothing, it writes a commented
-//! starter that says how to add what is needed, where Go wrote a postgres block; the wizard has no default pick. With
-//! no module's declaration to be had (offline, nothing cached) it says so and exits 11: the file it wrote could not
-//! have any module in it.
+//! recognise are the ones that declare how (`detect` in their `meta.yaml`, through doze-fetch).
+//!
+//! Better than Go (proposal F6): it never invents. Finding nothing, it writes a commented starter that says how to add
+//! what is needed, where Go wrote a postgres block; the wizard has no default pick. With no module's declaration to be
+//! had (offline, nothing cached) it says so and exits 11: the file it wrote could not have any module in it.
 
 use super::{add, decl};
 use crate::cli::setup::Init;

@@ -20,6 +20,8 @@ pub(super) struct Target {
 #[derive(Debug, Default)]
 pub(super) struct Links {
     pub(super) targets: BTreeMap<String, Target>,
+    /// The services that have no block here.
+    pub(super) without: BTreeSet<String>,
     waits: BTreeMap<String, BTreeSet<String>>,
 }
 
@@ -41,7 +43,7 @@ impl Links {
 
     /// `from` is to refer to `to`: what it refers to, or why it cannot.
     pub(super) fn join(&mut self, from: &str, to: &str) -> Result<Target, &'static str> {
-        let target = self.targets.get(to).ok_or("which has no block here")?;
+        let target = self.targets.get(to).ok_or("which has no container here")?;
         if !target.enabled {
             return Err("which is not enabled");
         }
@@ -94,7 +96,8 @@ impl<'l> Writer<'l> {
     }
 
     fn known(&self, name: &str) -> bool {
-        name != self.from && self.links.targets.contains_key(name)
+        name != self.from
+            && (self.links.targets.contains_key(name) || self.links.without.contains(name))
     }
 
     fn join(&mut self, key: &str, name: &str) -> Option<Target> {
@@ -226,6 +229,7 @@ mod tests {
                 ("mq".to_owned(), target("module.events", 9092, true)),
                 ("off".to_owned(), target("container.off", 1, false)),
             ]),
+            without: BTreeSet::from(["built".to_owned()]),
             ..Links::default()
         }
     }
@@ -285,6 +289,10 @@ mod tests {
     fn a_name_that_cannot_be_reached_is_said() {
         assert_eq!(written("X", "db:9999"), ("\"db:9999\"".into(), 1));
         assert_eq!(written("X_HOST", "off"), ("\"off\"".into(), 1));
+        assert_eq!(
+            written("X", "http://built:3000/"),
+            ("\"http://built:3000/\"".into(), 1)
+        );
     }
 
     #[test]

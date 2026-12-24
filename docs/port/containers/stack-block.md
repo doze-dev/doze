@@ -268,11 +268,12 @@ and `url`; only `init`, `add` and detection read it, and the daemon and the app 
 |---|---|
 | `image`, `environment`, `command`, `entrypoint`, `user`, `working_dir`, `platform` | the attribute of the same meaning |
 | `ports` | `port`, and `host_port` where it differs; the first one is fronted, the others are said |
-| a named or unnamed volume | `volume` |
+| a named or unnamed volume | `volume`; a well-known image with none at its data path gets one |
 | a bind mount | `mount`, its source as written |
-| `healthcheck` | `ready` and `ready_timeout` |
+| `healthcheck` | `ready` and `ready_timeout`; of a well-known database, the table's own probe when the check would pass while the image sets itself up |
 | `depends_on` | `after` |
 | `env_file` | `env_file`, when there is one |
+| another service's name where a host stands | a reference to its block (`container.db.address`); one that has no block is left, and said |
 | `${VAR}` in a value | `env("VAR", default)`, never the value `.env` has |
 | `profiles` | `enabled = false` |
 | secrets and configs that are files of the project | a read-only `mount` where Compose puts them |

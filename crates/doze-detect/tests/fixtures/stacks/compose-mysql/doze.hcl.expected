@@ -1,7 +1,7 @@
 stack = "compose-mysql"
 
 # compose.yaml has a mysql service
-# its health check (mysqladmin ping -h localhost) also passes while the image sets itself up, so `ready` asks in a way that does not
+# its health check also passes while the image sets itself up, so `ready` asks in a way that does not
 container "db" {
   image         = "mysql:8.0"
   port          = 3306

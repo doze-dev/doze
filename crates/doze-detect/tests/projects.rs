@@ -168,6 +168,11 @@ fn every_stack_is_written_as_expected_and_loads() {
             "a secret of .env was copied:\n{text}"
         );
         assert!(!text.contains("docker run"), "{text}");
+        // A remark is also printed: what a health check signs in with stays out of it.
+        let said = text.lines().filter(|l| l.trim_start().starts_with('#'));
+        for line in said {
+            assert!(!line.contains("not-in-a-remark"), "{line}");
+        }
     }
     assert!(seen > 15, "the stacks are there");
     none(&differ);
