@@ -127,7 +127,6 @@ impl SharedSettings {
             trust_doze_ca,
             init,
             host_port,
-            per_stack: _,
         } = &self.container;
         let o = &other.container;
         // Without a `host_port` it is reached at its `port`, which is compared.

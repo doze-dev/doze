@@ -5,7 +5,6 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 pub use crate::model_container::{Container, ContainerDecl, Mount, Volume};
-pub use crate::per_stack::PerStack;
 pub use crate::shared_settings::SharedContainer;
 pub use doze_module_proto::msg::instance::Transport;
 

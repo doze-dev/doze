@@ -7,15 +7,15 @@
 use crate::body::Body;
 use crate::error::Error;
 use crate::load::{Loader, Probes};
-use crate::refs::variables;
+use crate::refs::{Step, Traversal, variables};
 use crate::secrets::Secrets;
-use crate::stand_in::{member, probe_of, settle, template_of, text_of, value_of};
 use doze_hcl::Value;
 use doze_hcl::eval::{Context, Evaluator};
 use doze_hcl::syntax::Source;
 use doze_hcl::types::Type;
 use doze_hcl::value::quote::go_quote;
-use hcl_edit::expr::Expression as E;
+use hcl_edit::Span;
+use hcl_edit::expr::{Expression as E, Object, ObjectKey};
 use hcl_edit::structure::Body as Syntax;
 use hcl_edit::template::{Element, Template};
 use std::borrow::Cow;
@@ -195,8 +195,7 @@ impl Noting<'_, '_> {
 
     fn eval(&self, e: &E) -> Option<Value> {
         let (v, ds) = Evaluator::new(self.src).eval(e, self.ctx);
-        // As a block that reads something unanswered takes it.
-        (!ds.has_errors()).then(|| settle(v, e, self.src, self.ctx, &Type::Dynamic))
+        (!ds.has_errors()).then_some(v)
     }
 
     fn expr(&mut self, e: &E) {
@@ -282,6 +281,58 @@ fn written(e: &E, src: &Source) -> String {
             .collect(),
         _ => text_of(e, src).to_owned(),
     }
+}
+
+/// The value a traversal leads to, when it leads to one.
+fn value_of<'c>(t: &Traversal, ctx: &'c Context<'_>) -> Option<&'c Value> {
+    let mut v = ctx.get(&t.root)?;
+    for step in &t.steps {
+        let (Step::Attr(name) | Step::Index(name)) = step;
+        v = match v {
+            Value::Object(m) | Value::Map(_, m) => m.get(name)?,
+            Value::Tuple(vs) | Value::List(_, vs) => vs.get(name.parse::<usize>().ok()?)?,
+            _ => return None,
+        };
+    }
+    Some(v)
+}
+
+/// The template an expression is, if it is one.
+fn template_of(e: &E) -> Option<&Template> {
+    match e {
+        E::StringTemplate(t) => Some(t),
+        E::HeredocTemplate(h) => Some(&h.template),
+        _ => None,
+    }
+}
+
+/// An expression's text in the file.
+fn text_of<'s>(node: &impl Span, src: &'s Source) -> &'s str {
+    node.span()
+        .and_then(|s| src.text().get(s))
+        .unwrap_or("…")
+        .trim()
+}
+
+/// The value written for `key` in an object.
+fn member<'o>(o: &'o Object, key: &str) -> Option<&'o E> {
+    o.iter()
+        .find(|(k, _)| match k {
+            ObjectKey::Ident(i) => i.as_str() == key,
+            ObjectKey::Expression(E::Variable(v)) => v.as_str() == key,
+            ObjectKey::Expression(E::String(s)) => s.value() == key,
+            ObjectKey::Expression(_) => false,
+        })
+        .map(|(_, v)| v.expr())
+}
+
+/// The argument of a probe function's call (`http("/up")`), and the function's name: `v` is what it gave.
+fn probe_of<'e>(e: &'e E, v: &Value) -> Option<(&'e str, &'e E)> {
+    let E::FuncCall(f) = e else { return None };
+    let gives = |t: &Type| matches!(t, Type::Object(o) if o.attrs.contains_key("arg"));
+    gives(&v.ty())
+        .then(|| f.args.iter().next())?
+        .map(|arg| (f.name.name.as_str(), arg))
 }
 
 /// Every text in a value; a number's is how a string writes it.
