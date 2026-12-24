@@ -32,7 +32,12 @@ impl World {
     /// The zone of the stack whose folder is `dir`, its doze.hcl saying `stack` (when given) and `names`.
     fn zone(&self, dir: &Path, stack: Option<&str>, names: bool) -> Result<Zone, String> {
         let stack = stack.map_or_else(String::new, |s| format!("stack = \"{s}\"\n"));
-        let hcl = format!("{stack}defaults {{\n  names = {names}\n}}\n");
+        self.zone_of(dir, &stack, names)
+    }
+
+    /// [`World::zone`] of a doze.hcl that starts with `head`.
+    fn zone_of(&self, dir: &Path, head: &str, names: bool) -> Result<Zone, String> {
+        let hcl = format!("{head}defaults {{\n  names = {names}\n}}\n");
         std::fs::write(dir.join("doze.hcl"), hcl).unwrap();
         let env = BTreeMap::from([
             (
@@ -90,6 +95,18 @@ fn only_the_stack_in_the_doze_homes_shared_folder_is_called_shared() {
             ("home/../work/shared", None, true),
         ],
     );
+}
+
+/// The shared stack is the one in the machine's doze home. A project that keeps its own `home` has none there.
+#[test]
+fn a_projects_own_home_has_no_shared_stack_of_its_own() {
+    let w = World::new("own-home");
+    let work = w.at("work").display().to_string().replace('\\', "/");
+    let head = format!("home = \"{work}\"\n");
+    for names in [true, false] {
+        let got = w.zone_of(&w.at("work/shared"), &head, names).map(drop);
+        assert_eq!(got, Err(w.refusal()), "names = {names}");
+    }
 }
 
 #[cfg(unix)]

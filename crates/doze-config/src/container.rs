@@ -252,7 +252,8 @@ impl<'a> Loader<'a, '_> {
 /// The block's own arguments.
 fn settings(raw: &Decoded<'_>, base: &str, port: u16) -> std::result::Result<Container, String> {
     let image = raw.str(w::IMAGE);
-    if image.trim().is_empty() || image.chars().any(char::is_whitespace) {
+    let unlike = image.trim().is_empty() || image.chars().any(char::is_whitespace);
+    if unlike && !raw.stands_in(w::IMAGE) {
         return Err(format!(
             "image = {}: want an image such as \"postgres:17\" or \"ghcr.io/org/app@sha256:…\"",
             go_quote(&image)
@@ -275,11 +276,11 @@ fn settings(raw: &Decoded<'_>, base: &str, port: u16) -> std::result::Result<Con
         command: argv(raw, w::COMMAND)?,
         entrypoint: argv(raw, w::ENTRYPOINT)?,
         ready,
-        ready_timeout: runspec::parse_ready_timeout(&raw.str(w::READY_TIMEOUT))?,
-        sleep: runspec::parse_sleep(&raw.str(w::SLEEP))?,
-        platform: platform(&raw.str(w::PLATFORM))?,
+        ready_timeout: runspec::parse_ready_timeout(&raw.formed(w::READY_TIMEOUT))?,
+        sleep: runspec::parse_sleep(&raw.formed(w::SLEEP))?,
+        platform: platform(&raw.formed(w::PLATFORM))?,
         user: raw.str(w::USER),
-        workdir: workdir(&raw.str(w::WORKDIR))?,
+        workdir: workdir(&raw.formed(w::WORKDIR))?,
         // On unless the block says otherwise (the brief: stack containers trust doze's root by default).
         trust_doze_ca: !raw.fields.contains_key(w::TRUST_DOZE_CA) || raw.bool(w::TRUST_DOZE_CA),
         // On unless the block says otherwise: a program run as the first process ignores SIGTERM, so every sleep

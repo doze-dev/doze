@@ -432,7 +432,8 @@ fn backend_of(f: &Fronted, inst: &str, l: &ListenerPlan, run_dir: &Path) -> Addr
     }
 }
 
-/// An error when `stack` is the shared stack's name and `project` (the folder) is not the shared stack's.
+/// An error when the stack has the shared stack's name and is not the shared stack (`cfg.shared`: its folder is not
+/// the one in the machine's doze home).
 fn refuse_shared_name(cfg: &doze_config::Config) -> Result<(), String> {
     use doze_projects::shared;
     if cfg.shared || cfg.stack() != shared::NAME {
@@ -442,7 +443,7 @@ fn refuse_shared_name(cfg: &doze_config::Config) -> Result<(), String> {
         "a stack cannot be called {:?}: that is the stack whose containers every project can use ({}). Set another \
          stack = \"…\" in this project's doze.hcl",
         shared::NAME,
-        shared::dir(Path::new(&cfg.home)).display()
+        cfg.shared_dir().display()
     ))
 }
 

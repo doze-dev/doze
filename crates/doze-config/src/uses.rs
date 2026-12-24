@@ -14,6 +14,7 @@ use crate::model::{Config, Instance, Kind, Spec, title};
 use crate::shares::{self, Who};
 use doze_hcl::Value;
 use doze_hcl::diag::Range;
+use doze_hcl::types::Type;
 use doze_hcl::value::quote::go_quote;
 use hcl_edit::Span;
 use std::collections::BTreeMap;
@@ -52,7 +53,7 @@ impl<'a> Loader<'a, '_> {
                 format!("{what} takes container and nothing else"),
                 format!(
                     "image, port and the rest are set in {}",
-                    shares::file(&cfg.home)
+                    shares::file(&cfg.shared_dir())
                 ),
             ));
         }
@@ -103,6 +104,7 @@ impl<'a> Loader<'a, '_> {
         };
         let mut out = BTreeMap::new();
         let (mut stood_in, mut without_url) = (Vec::new(), BTreeMap::new());
+        let mut secrets = Vec::new();
         for i in &cfg.instances {
             let Some(container) = i.uses() else { continue };
             let joined = if self.shape {
@@ -114,16 +116,24 @@ impl<'a> Loader<'a, '_> {
                 })?
             };
             let (address, url) = match joined {
-                Some(j) => (j.address, Some(j.url).filter(|u| !u.is_empty())),
+                Some(j) => {
+                    let url = (!j.url.is_empty()).then(|| Value::string(&j.url));
+                    (j.address, url)
+                }
+                // What takes the url apart must not fail for a stand-in that has no such part, so it is unknown
+                // (`stand_in`).
                 None => {
                     stood_in.push(i.name.clone());
-                    (join_host_port("127.0.0.1", "0"), Some(String::new()))
+                    let url = Value::unknown_not_null(Type::String);
+                    (join_host_port("127.0.0.1", "0"), Some(url))
                 }
             };
             let mut attrs = BTreeMap::from([("address".to_owned(), Value::string(&address))]);
             match url {
                 Some(url) => {
-                    attrs.insert(crate::url::WORD.to_owned(), Value::string(&url));
+                    let reference = format!("{BLOCK}.{}.{}", i.name, crate::url::WORD);
+                    secrets.push((url.clone(), reference));
+                    attrs.insert(crate::url::WORD.to_owned(), url);
                 }
                 None => {
                     without_url.insert(i.name.as_str(), container);
@@ -132,6 +142,9 @@ impl<'a> Loader<'a, '_> {
             out.insert(i.name.clone(), Value::Object(attrs));
         }
         self.refuse_missing_url(cfg, &without_url)?;
+        for (url, reference) in secrets {
+            self.shown.add_value(&url, &reference);
+        }
         self.set_var(BLOCK, Value::Object(out));
         Ok(stood_in)
     }
@@ -145,7 +158,7 @@ impl<'a> Loader<'a, '_> {
             let mut read = Vec::new();
             crate::refs::walk_body(&f.body, &f.src, false, &mut read);
             for t in read.iter().filter(|t| t.root == BLOCK) {
-                let (Some(name), Some(crate::url::WORD)) = (t.name(), t.attr()) else {
+                let (Some(name), Some(crate::url::WORD)) = (t.step(0), t.step(1)) else {
                     continue;
                 };
                 let Some(container) = without.get(name) else {
@@ -160,7 +173,7 @@ impl<'a> Loader<'a, '_> {
                     ),
                     format!(
                         "add per_stack {{ url = \"…\" }} to it in {}, or read use.{name}.address",
-                        shares::file(&cfg.home)
+                        shares::file(&cfg.shared_dir())
                     ),
                 ));
             }
@@ -174,7 +187,7 @@ impl<'a> Loader<'a, '_> {
             return Vec::new();
         }
         // A shared stack that does not read says so itself, to whoever runs it.
-        let Some(declared) = self.shared_containers(&cfg.home) else {
+        let Some(declared) = self.shared_containers(&cfg.shared_dir()) else {
             return Vec::new();
         };
         let mut out = Vec::new();
@@ -189,32 +202,38 @@ impl<'a> Loader<'a, '_> {
                     go_quote(container)
                 )
             } else {
-                let labels: Vec<String> = declared.iter().map(|d| d.label.clone()).collect();
-                shares::not_declared(&cfg.home, container, &labels)
+                let names: Vec<String> = declared.iter().map(Declared::name).collect();
+                shares::not_declared(&cfg.shared_dir(), container, &names)
             };
             out.push(format!("{at}: {}: {why}", i.title()));
         }
         out
     }
 
-    /// The containers the shared stack's files declare, read without evaluating anything; `None` when they do not read.
-    fn shared_containers(&self, home: &str) -> Option<Vec<Declared>> {
+    /// The containers the shared stack declares, read without evaluating anything; `None` when its files do not read.
+    /// The files are the ones `doze … --shared` loads: every `*.hcl` of the folder, the overrides taken out.
+    fn shared_containers(&self, dir: &Path) -> Option<Vec<Declared>> {
         let host = self.opts.host;
-        let path = shares::file(home);
-        if !host.abs(Path::new(&path)).exists() {
+        let path = crate::files::path_string(dir);
+        // No folder, or nothing in it: there is no shared stack yet.
+        let Ok((names, _)) = crate::files::gather(host, &path) else {
             return Some(Vec::new());
-        }
-        let (names, _) = crate::files::gather(host, &path).ok()?;
+        };
         let files = crate::files::read_all(host, &names, &self.opts.version).ok()?;
-        let declared = files
-            .files
+        let (base, _) = crate::overrides::split(&files).ok()?;
+        let declared = base
             .iter()
             .flat_map(|f| f.body.blocks())
             .filter(|b| b.ident.as_str() == crate::container::words::BLOCK)
             .filter_map(|b| {
+                let stamped = |by: &str| b.body.has_attribute(by);
                 Some(Declared {
                     label: b.labels.first()?.as_str().to_owned(),
-                    many: b.body.has_attribute("count") || b.body.has_attribute("for_each"),
+                    key: match () {
+                        () if stamped("count") => Some("number"),
+                        () if stamped("for_each") => Some("key"),
+                        () => None,
+                    },
                 })
             })
             .collect();
@@ -226,17 +245,26 @@ impl<'a> Loader<'a, '_> {
 #[derive(Debug)]
 struct Declared {
     label: String,
-    /// It has a `count` or a `for_each`, so what it declares is `<label>_<key>`.
-    many: bool,
+    /// With a `count` or a `for_each` it declares `<label>_<key>`, one for each, and nothing called `<label>`: the
+    /// word for that key.
+    key: Option<&'static str>,
 }
 
 impl Declared {
     fn is(&self, name: &str) -> bool {
-        if !self.many {
+        if self.key.is_none() {
             return self.label == name;
         }
         name.strip_prefix(&self.label)
             .is_some_and(|key| key.starts_with('_'))
+    }
+
+    /// What a `use` may name, for the messages: how many there are takes an evaluation, so theirs is a pattern.
+    fn name(&self) -> String {
+        match self.key {
+            None => self.label.clone(),
+            Some(key) => format!("{}_<{key}>", self.label),
+        }
     }
 }
 

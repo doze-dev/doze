@@ -38,6 +38,7 @@ mod reread;
 mod say;
 mod session;
 mod settle;
+pub mod shares;
 pub mod spec_tree;
 pub mod started_pins;
 pub mod tls;

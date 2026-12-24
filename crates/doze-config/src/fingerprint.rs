@@ -78,6 +78,8 @@ impl Instance {
             index: _,
             // The file's own words, for a tooltip; what they refer to is in `refs` and `after`.
             quotes: _,
+            // How its secret texts are shown: what they are is in `spec`.
+            shown: _,
             // The folder doze.hcl is in, as the reader spells it: another folder is another stack.
             dir: _,
         } = self;
@@ -150,8 +152,9 @@ impl Config {
             // Where the file is, as the reader spells it: another folder is another stack.
             path: _,
             dir: _,
-            // Which folder that is.
+            // Which folder that is, and where the machine keeps the shared stack's.
             shared: _,
+            machine_home: _,
         } = self;
         [
             ("listen", format!("{listen:?}")),

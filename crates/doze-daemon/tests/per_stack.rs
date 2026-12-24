@@ -3,13 +3,25 @@
 
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
-use doze_config::{Config, host::OsHost};
+use doze_config::{Config, Host};
 use doze_daemon::container::Want;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
-struct Domains;
+/// A machine whose doze home is this folder.
+struct Machine(PathBuf);
 
-impl doze_config::DomainChecks for Domains {
+impl Host for Machine {
+    fn env_lookup(&self) -> doze_hcl::funcs::EnvLookup {
+        let home = self.0.to_string_lossy().into_owned();
+        Arc::new(move |name: &str| (name == "DOZE_HOME").then(|| home.clone()))
+    }
+    fn cwd(&self) -> PathBuf {
+        self.0.clone()
+    }
+    fn home_dir(&self) -> Option<PathBuf> {
+        Some(self.0.clone())
+    }
     fn valid_domain(&self, _: &str) -> Result<(), String> {
         Ok(())
     }
@@ -25,14 +37,10 @@ fn load(home: &Path, image: &str, per_stack: &str) -> Config {
     let shared = home.join("shared");
     std::fs::create_dir_all(&shared).unwrap();
     let file = shared.join("doze.hcl");
-    // Forward slashes: a Windows path's backslashes would be read as escapes.
-    let home = home.to_string_lossy().replace('\\', "/");
-    let hcl = format!(
-        "home = \"{home}\"\ncontainer \"db\" {{\n  image = \"{image}\"\n  port = 5432\n{per_stack}}}\n"
-    );
+    let hcl = format!("container \"db\" {{\n  image = \"{image}\"\n  port = 5432\n{per_stack}}}\n");
     std::fs::write(&file, hcl).unwrap();
     let opts = doze_config::Options {
-        host: &OsHost { domains: &Domains },
+        host: &Machine(home.to_owned()),
         modules: &doze_config::NoModules,
         vars: std::collections::BTreeMap::new(),
         version: "dev".into(),

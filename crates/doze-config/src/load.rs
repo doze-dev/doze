@@ -109,6 +109,8 @@ pub(crate) struct Loader<'a, 'f> {
     pub runnables: Vec<Runnable<'a>>,
     /// What must not be shown by an output that does not say so.
     pub secrets: crate::secrets::Secrets,
+    /// The secrets' texts seen so far, for the messages of this load.
+    pub shown: crate::shown::Shown,
 }
 
 impl std::fmt::Debug for Loader<'_, '_> {
@@ -308,8 +310,14 @@ fn build<'a>(
         decl_ranges: BTreeMap::new(),
         runnables: Vec::new(),
         secrets: crate::secrets::Secrets::default(),
+        shown: crate::shown::Shown::default(),
     };
-    l.build(&mut cfg, content, auto)?;
+    if let Err(e) = l.build(&mut cfg, content, auto) {
+        return Err(l.shown.error(e));
+    }
+    for w in &mut cfg.warnings {
+        *w = l.shown.owned(std::mem::take(w));
+    }
     Ok(cfg)
 }
 
@@ -383,6 +391,7 @@ impl<'a> Loader<'a, '_> {
         if !locals.is_empty() {
             self.set_var("local", Value::Object(locals));
         }
+        self.note_secret_values();
         self.root_attributes(cfg, &content.attributes)?;
         paths::resolve_home(cfg, self.opts.host).map_err(Error::msg)?;
         self.shared_stack(cfg, content.attributes.get("stack"))?;
@@ -429,18 +438,32 @@ impl<'a> Loader<'a, '_> {
         Ok(())
     }
 
+    /// The secret variables' and locals' own values, for the messages of this load. Of a local only a text: an object
+    /// that has a password in it has ordinary words beside it.
+    fn note_secret_values(&mut self) {
+        for (root, name) in self.secrets.references() {
+            let value = match self.base.get(root) {
+                Some(Value::Object(m)) => m.get(name),
+                _ => None,
+            };
+            if let Some(v) = value.filter(|v| root == "var" || v.as_str().is_some()) {
+                self.shown.add_value(v, &format!("{root}.{name}"));
+            }
+        }
+    }
+
     /// Decides whether this is the shared stack, once, and refuses one that calls itself anything else (`stack`: the
     /// attribute that did): every project reaches its containers under that name.
     fn shared_stack(&self, cfg: &mut Config, stack: Option<&Attr<'a>>) -> Result<()> {
         use doze_projects::shared;
-        cfg.shared = shared::is(Path::new(&cfg.home), Path::new(&cfg.dir));
+        cfg.shared = shared::is(Path::new(&cfg.machine_home), Path::new(&cfg.dir));
         let name = cfg.stack();
         if !cfg.shared || name == shared::NAME {
             return Ok(());
         }
         let summary = format!(
             "the stack in {} is the shared stack, and must be called \"{}\", not \"{name}\"",
-            shared::dir(Path::new(&cfg.home)).display(),
+            cfg.shared_dir().display(),
             shared::NAME
         );
         let fix = format!(

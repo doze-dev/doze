@@ -102,6 +102,10 @@ pub fn service(i: &Instance, w: &Wiring<'_>, names: &BTreeSet<&str>) -> Service 
         }
         _ => (Service::planned(&i.name, (w.planner)(i)), i.sleep),
     };
+    if !i.shown.is_empty() {
+        let shown = i.shown.clone();
+        s.shown = doze_engine::stack::Shown::by(move |text| shown.owned(text));
+    }
     s.sleep = engine_sleep(sleep);
     s.needs = i
         .deps

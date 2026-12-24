@@ -106,7 +106,7 @@ fn the_container_may_come_from_a_variable() {
 fn the_shape_pass_asks_nobody_and_the_full_load_asks_once_for_each() {
     let w = World::new();
     let cfg = w.shape(USES, &Nobody).unwrap();
-    assert_eq!(env(&cfg, "api")["DATABASE_URL"], "");
+    assert_eq!(env(&cfg, "api")["DATABASE_URL"], "use.db.url");
     assert_eq!(env(&cfg, "api")["CACHE"], "127.0.0.1:0");
 
     let shares = Recording::default();
@@ -182,6 +182,21 @@ fn an_output_that_reads_its_url_is_sensitive() {
         "{USES}output \"url\" {{\n  value = use.db.url\n}}\noutput \"all\" {{\n  value = use.db\n}}\noutput \"at\" {{\n  value = use.db.address\n}}\n"
     );
     let cfg = World::new().load(&src, &Recording::default()).unwrap();
+    for (name, value) in [
+        ("by_key", "use.db[\"url\"]"),
+        ("by_name", "use[\"db\"].url"),
+        ("each", "join(\",\", [for u in use : u.url])"),
+        ("splat", "jsonencode(values(use)[*].url)"),
+    ] {
+        let src = format!("{USES}output \"{name}\" {{\n  value = {value}\n}}\n");
+        let cfg = World::new().load(&src, &Recording::default()).unwrap();
+        let o = &cfg.outputs[name];
+        assert!(
+            o.sensitive && o.value.contains("0f3c"),
+            "{name}: {}",
+            o.value
+        );
+    }
     assert!(cfg.outputs["url"].sensitive);
     assert!(cfg.outputs["all"].sensitive);
     assert!(!cfg.outputs["at"].sensitive);
@@ -226,6 +241,96 @@ fn what_it_refuses_and_where() {
             assert_eq!(said(&r.unwrap_err()), want, "{src}");
         }
     }
+}
+
+/// The old spelling (`use postgres "db"`) has a hint of its own.
+#[test]
+fn a_second_label_is_the_containers_name() {
+    let e = World::new()
+        .shape("use postgres \"db\" {}\n", &Nobody)
+        .unwrap_err();
+    let said = said(&e);
+    assert!(said.contains("`use` takes one label"), "{said}");
+    assert!(said.contains("use \"db\" { container = "), "{said}");
+}
+
+/// Nobody has answered for the url yet: what takes it apart is no mistake, in lint or in the shape pass.
+#[test]
+fn an_expression_over_the_url_loads_before_it_is_known() {
+    let src = r#"use "db" {}
+app "api" {
+  run   = "api ${split("/", use.db.url)[3]}"
+  port  = 80
+  ready = http("/${split("/", use.db.url)[3]}")
+  env   = {
+    NAME = split("/", use.db.url)[3]
+    PART = "db-${regex("[a-z]+$", use.db.url)}-x"
+    SIDE = split("@", use.db.url)[1] == "x" ? "a" : "b"
+  }
+}
+container "web" {
+  image   = "web:1"
+  command = ["serve", split("/", use.db.url)[3]]
+  env     = { NAME = upper(split("/", use.db.url)[3]) }
+}
+module postgres "own" {
+  version = 16
+  owner   = split("/", use.db.url)[3]
+}
+output "name" {
+  value = split("/", use.db.url)[3]
+}
+"#;
+    let w = World::new().with_shared("container \"db\" {}\n");
+    for cfg in [
+        w.shape(src, &Nobody).unwrap(),
+        w.load(src, &NoShares).unwrap(),
+    ] {
+        let api = env(&cfg, "api");
+        assert_eq!(api["NAME"], "split(\"/\", use.db.url)[3]");
+        assert!(api["PART"].starts_with("db-${regex("), "{api:?}");
+        let run = &cfg.instance("api").unwrap().command().unwrap().run;
+        assert_eq!(run, "api ${split(\"/\", use.db.url)[3]}");
+        assert!(cfg.warnings.is_empty(), "{:?}", cfg.warnings);
+    }
+    let cfg = w.load(src, &Recording::default()).unwrap();
+    assert_eq!(env(&cfg, "api")["NAME"], "market");
+    assert_eq!(env(&cfg, "web")["NAME"], "MARKET");
+    assert_eq!(cfg.outputs["name"].value, "market");
+}
+
+/// The engine is given nothing to run for it, and nothing to wait for; its name publishes none.
+#[test]
+fn the_engines_stack_has_neither_it_nor_a_need_of_it() {
+    use doze_config::stack::{Wiring, to_stack};
+    let cfg = World::new()
+        .load(&format!("{NAMES}{USES}"), &Recording::default())
+        .unwrap();
+    assert_eq!(cfg.instance("api").unwrap().deps.len(), 2);
+    let planner = |_: &doze_config::Instance| -> std::sync::Arc<dyn doze_engine::Planner> {
+        panic!("nothing to plan")
+    };
+    let w = Wiring {
+        planner: &planner,
+        extra_env: std::collections::BTreeMap::new(),
+        fetch: None,
+    };
+    let stack = to_stack(&cfg, &w);
+    let names: Vec<_> = stack.services.iter().map(|s| s.name.as_str()).collect();
+    assert_eq!(names, ["api"]);
+    assert!(stack.services[0].needs.is_empty());
+
+    // `my_db` and `my-db` would both publish my-db.market.doze, were one of them not a `use`.
+    let two = |kind: &str| {
+        let src = format!("{NAMES}{kind} \"my_db\" {{}}\napp \"my-db\" {{\n  run = \"x\"\n}}\n");
+        World::new().load(&src, &Recording::default())
+    };
+    two("use").unwrap();
+    let src = format!(
+        "{NAMES}app \"my_db\" {{\n  run = \"x\"\n}}\napp \"my-db\" {{\n  run = \"x\"\n}}\n"
+    );
+    let e = World::new().load(&src, &NoShares).unwrap_err().to_string();
+    assert!(e.contains("domain conflict"), "{e}");
 }
 
 #[test]
@@ -304,7 +409,10 @@ fn with_nobody_to_ask_a_container_this_machine_lacks_is_a_warning() {
     let other =
         World::new().with_shared("container \"valkey\" {}\ncontainer \"pg\" {\n  count = 2\n}\n");
     let said = warned(&other);
-    assert!(said[0].ends_with("or name one of: valkey, pg"), "{said:?}");
+    assert!(
+        said[0].ends_with("or name one of: valkey, pg_<number>"),
+        "{said:?}"
+    );
 
     // Declared, stamped by a count, or in a file that does not read: nothing to say.
     for (hcl, name) in [
@@ -320,6 +428,38 @@ fn with_nobody_to_ask_a_container_this_machine_lacks_is_a_warning() {
             "{hcl}"
         );
     }
+}
+
+/// `doze up --shared` loads the folder: every `*.hcl` in it, an override too.
+#[test]
+fn every_file_of_the_shared_folder_is_read() {
+    let w = World::new().with_shared("container \"valkey\" {}\n");
+    std::fs::write(w.shared().join("pg.hcl"), "container \"postgres\" {}\n").unwrap();
+    let warned = |name: &str| {
+        let src = format!("use \"db\" {{\n  container = \"{name}\"\n}}\n");
+        w.load(&src, &NoShares).unwrap().warnings
+    };
+    assert_eq!(warned("postgres"), Vec::<String>::new());
+    let said = warned("mysql");
+    assert!(
+        said[0].contains("postgres") && said[0].contains("valkey"),
+        "{said:?}"
+    );
+}
+
+/// The shared stack is one per machine: a project's own `home` does not move it.
+#[test]
+fn a_projects_own_home_does_not_move_the_shared_stack() {
+    let w = World::new().with_shared("container \"postgres\" {}\n");
+    let own = "home = \"own\"\n";
+    let src = format!("{own}use \"db\" {{\n  container = \"postgres\"\n}}\n");
+    let cfg = w.load(&src, &NoShares).unwrap();
+    assert!(cfg.home.ends_with("own"), "{}", cfg.home);
+    assert_eq!(cfg.shared_dir(), w.shared());
+    assert!(cfg.warnings.is_empty(), "{:?}", cfg.warnings);
+    let src = format!("{own}use \"db\" {{\n  image = \"x\"\n}}\n");
+    let e = said(&w.load(&src, &NoShares).unwrap_err());
+    assert!(e.contains(&w.shared_file()), "{e}");
 }
 
 #[test]

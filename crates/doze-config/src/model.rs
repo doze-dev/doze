@@ -252,6 +252,8 @@ pub struct Instance {
     /// The shape pass only: a module block's own body as a canonical text (`module_body::print`), so its fingerprint
     /// sees an edit inside the block; the full load has the body itself in `spec`. Empty otherwise.
     pub body_print: String,
+    /// What is shown of the block's texts that hold a secret: its command, its image, its `url`.
+    pub shown: crate::shown::Shown,
 }
 
 impl Instance {
@@ -261,6 +263,28 @@ impl Instance {
         } else {
             Kind::Module
         })
+    }
+
+    /// What the block runs, to be shown: its command line or its image, a secret in it as doze.hcl writes it. Empty for a
+    /// module and for a `use`.
+    #[must_use]
+    pub fn run_shown(&self) -> String {
+        let run = match &self.spec {
+            Spec::Command(c) => &c.run,
+            Spec::Container(c) => &c.image,
+            Spec::None | Spec::Module(_) | Spec::Use(_) => return String::new(),
+        };
+        self.shown.text(run).into_owned()
+    }
+
+    /// The block's `url` for a client at `address`, to be shown: a secret in it as doze.hcl writes it. `None` when it
+    /// has none, and is shown as it is.
+    #[must_use]
+    pub fn url_shown(&self, address: &str) -> Option<String> {
+        match self.shown.text(&self.url) {
+            std::borrow::Cow::Owned(written) => Some(crate::url::at(&written, address)),
+            std::borrow::Cow::Borrowed(_) => None,
+        }
     }
 
     /// The block header as written.
@@ -383,6 +407,8 @@ pub struct Config {
     pub listen: String,
     /// The doze home: `home`, `$DOZE_HOME`, or `~/.doze`.
     pub home: String,
+    /// The machine's doze home, whatever `home` says: the shared stack is in it ([`Config::shared_dir`]).
+    pub machine_home: String,
     /// This project's state: `<home>/projects/<slug>` unless `data_dir` says.
     pub data_dir: String,
     /// The `stack` argument as written ("" when unset).
@@ -399,7 +425,7 @@ pub struct Config {
     pub path: String,
     /// The folder the config is in, absolute.
     pub dir: String,
-    /// This is the shared stack: the one in [`doze_projects::shared::dir`] of its doze home. Decided by the loader,
+    /// This is the shared stack: the one in [`Config::shared_dir`]. Decided by the loader,
     /// once; everything that treats the shared stack in its own way reads it here.
     pub shared: bool,
 }

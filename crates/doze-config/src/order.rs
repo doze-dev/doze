@@ -30,6 +30,10 @@ impl<'a> Loader<'a, '_> {
         };
         for i in order {
             let Some(p) = pending.get(i) else { continue };
+            let shown = self.note_secrets(&p.body, p.stamp.as_ref(), false);
+            if let Some(inst) = cfg.instances.get_mut(p.idx) {
+                inst.shown = shown;
+            }
             let attrs = if p.module.is_none() {
                 // The shape pass: no module to decode the body for, but its print, for the block's fingerprint.
                 let print = self.in_ctx(p.stamp.as_ref(), Probes::No, |ctx| {

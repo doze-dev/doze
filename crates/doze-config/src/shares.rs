@@ -60,22 +60,19 @@ impl Shares for NoShares {
     }
 }
 
-/// The shared stack's doze.hcl, as the messages name it.
-pub(crate) fn file(home: &str) -> String {
-    doze_projects::shared::dir(Path::new(home))
-        .join("doze.hcl")
-        .display()
-        .to_string()
+/// The shared stack's doze.hcl, as the messages name it; `dir` is its folder ([`crate::Config::shared_dir`]).
+pub(crate) fn file(dir: &Path) -> String {
+    dir.join("doze.hcl").display().to_string()
 }
 
-/// Why a stack cannot use `container`, when the shared stack under `home` declares only `declared` and doze has no
-/// recipe for it.
+/// Why a stack cannot use `container`, when the shared stack in `dir` declares only `declared` and doze has no recipe
+/// for it.
 #[must_use]
-pub fn not_declared(home: &str, container: &str, declared: &[String]) -> String {
+pub fn not_declared(dir: &Path, container: &str, declared: &[String]) -> String {
     let add = format!(
         "there is no shared container {}. Add it to {}",
         go_quote(container),
-        file(home)
+        file(dir)
     );
     if declared.is_empty() {
         format!("{add}. The shared stack has no containers yet")
