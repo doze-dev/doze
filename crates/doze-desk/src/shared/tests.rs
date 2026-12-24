@@ -237,7 +237,7 @@ fn one_with_new_data_says_whom_it_waits_for() {
         stacks: vec![stack("shop-states")],
     };
     let rows = listed(&w, (None, Sort::default())).unwrap();
-    let want = "postgres-12 | postgres:12 | waiting · for market to stop its apps";
+    let want = "postgres-12 | postgres:12 | waiting · for market";
     assert!(rows.iter().any(|r| r.starts_with(want)), "{rows:?}");
     let all = w.all();
     let p = page(find(&all, "postgres-12").unwrap(), now(), None);
@@ -367,7 +367,7 @@ fn changing_one_that_others_use_asks_and_names_the_settings() {
             "market uses postgres-18 too · change it for both?",
             "differ: *POSTGRES_PASSWORD* and *command*",
             "changes: postgres-18 is made again with shop’s settings; its volumes stay",
-            "then: *market* runs on; its next start is refused until its doze.hcl says the same",
+            "then: market runs on; its next start is refused until its doze.hcl says the same",
             "or: cancel, and write the settings as market has them, or give this one a name of its own, as in shared_name = \"analytics\"",
             "From a script: doze up --change-shared",
             "Change it for both | Cancel",

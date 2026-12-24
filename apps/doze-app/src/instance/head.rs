@@ -3,13 +3,13 @@
 
 use doze_desk::page::instance::tab_title;
 use doze_display::{Look, TAB_LOGS};
-use gpui::{AnyElement, Context, IntoElement, SharedString, div, prelude::*, px};
+use gpui::{AnyElement, Context, IntoElement, div, prelude::*, px};
 
 use super::InstanceView;
-use super::ui::{self, button, state_mark, text};
+use super::ui::{button, state_mark, text};
 use crate::actions;
 use crate::theme::{Tokens, ty};
-use crate::widgets::{kbd_chip, switch, tip};
+use crate::widgets::{switch, tip};
 use doze_desk::overview::titles as stitles;
 use doze_desk::titles;
 
@@ -367,41 +367,7 @@ pub(crate) fn keys(t: &Tokens, v: &InstanceView) -> impl IntoElement {
 
 /// A keys bar of `(chip, what)` and a note at the right.
 pub(crate) fn keys_bar(t: &Tokens, keys: Vec<(String, &str)>, note: &str) -> gpui::Div {
-    div()
-        .flex()
-        .flex_none()
-        .min_w_0()
-        .items_center()
-        .gap(px(16.))
-        .h(px(34.))
-        .px(px(28.))
-        .border_t_1()
-        .border_color(t.line)
-        .text_size(px(ty::SM))
-        .text_color(t.dim)
-        .whitespace_nowrap()
-        .overflow_hidden()
-        .children(
-            keys.into_iter()
-                .filter(|(k, _)| !k.is_empty())
-                .map(|(k, what)| {
-                    div()
-                        .flex()
-                        .flex_none()
-                        .items_center()
-                        .gap(px(5.))
-                        .child(kbd_chip(t, &k, ty::XS))
-                        .child(SharedString::from(what.to_owned()))
-                }),
-        )
-        .child(div().flex_1())
-        .child(
-            div()
-                .min_w_0()
-                .overflow_hidden()
-                .text_ellipsis()
-                .child(ui::text(note)),
-        )
+    crate::kit::keys_bar(t, &keys, note)
 }
 
 /// A task's verb: what pressing it does now.

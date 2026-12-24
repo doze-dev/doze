@@ -135,14 +135,21 @@ fn say_not_done(root: &Root, cx: &mut Context<Root>) -> u64 {
     300
 }
 
+/// The acts that have a file of their own.
+fn elsewhere(
+    root: &mut Root,
+    act: &str,
+    window: &mut Window,
+    cx: &mut Context<Root>,
+) -> Option<u64> {
+    crate::shot_m3::start(root, act, window, cx)
+        .or_else(|| crate::shot_blocks::start(root, act, window, cx))
+        .or_else(|| crate::shot_shared::start(root, act, window, cx))
+}
+
 /// Does `act`; says how long to wait before the shot.
 fn start(root: &mut Root, act: &str, window: &mut Window, cx: &mut Context<Root>) -> u64 {
-    let more = [
-        crate::shot_m3::start,
-        crate::shot_blocks::start,
-        crate::shot_shared::start,
-    ];
-    if let Some(wait) = more.iter().find_map(|start| start(root, act, window, cx)) {
+    if let Some(wait) = elsewhere(root, act, window, cx) {
         return wait;
     }
     let acts = root.acts.clone();

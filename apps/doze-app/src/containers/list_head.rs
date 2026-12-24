@@ -6,7 +6,7 @@ use doze_desk::containers::order::{SortBy, chips};
 use gpui::{AnyElement, Context, SharedString, div, prelude::*, px};
 
 use super::ContainersView;
-use super::list::{ADDR_MIN, CREATED_W, Cols, MEM_W, NAME_W, STATE_W, SWITCH_W};
+use super::list::{ADDR_MIN, CREATED_W, Cols, MEM_W, NAME_MIN, NAME_W, STATE_W, SWITCH_W};
 use crate::kit::{Btn, btn, s};
 use crate::theme::{Tokens, ty};
 
@@ -151,7 +151,7 @@ pub(super) fn columns(
     // The name and the state give way in a narrow window, as the rows' do; in a wide one the state gives way to the
     // image's least (`list::image_width`).
     for (i, (title, by, w, right)) in cols.into_iter().enumerate() {
-        if i == 6 && !v.wide {
+        if (i == 6 && !v.wide) || (i == 4 && !v.addressed) {
             continue;
         }
         let cell = sized(div().min_w_0().overflow_hidden(), w, image_min).child(header(
@@ -162,7 +162,7 @@ pub(super) fn columns(
             cx,
         ));
         let cell = match i {
-            1 => cell.min_w(px(60.)).flex_shrink(1.),
+            1 => cell.min_w(px(NAME_MIN)).flex_shrink(1.),
             2 => cell.min_w(px(90.)).flex_shrink(1.),
             4 if !v.wide => cell.min_w(px(ADDR_MIN)).flex_shrink(1.),
             _ => cell,

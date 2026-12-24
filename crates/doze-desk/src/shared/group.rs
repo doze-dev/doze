@@ -9,7 +9,7 @@ use doze_display::{self as words, Look as Word};
 use super::Shared;
 use crate::containers::order::{Sort, SortBy};
 use crate::containers::{EngineState, ListGroup, ListPage};
-use crate::overview::{Look, Row};
+use crate::overview::{Look, Row, and_list};
 
 /// The group's key and its title.
 pub const GROUP: &str = "shared";
@@ -47,7 +47,8 @@ fn row(s: &Shared, made: Option<u64>, now: SystemTime) -> Row {
             String::new()
         },
         because: if look == Word::Waiting {
-            words::because(&v, &super::alone(&v), now)
+            // The column is narrow; its page says the rest.
+            format!("for {}", and_list(&v.waits_for))
         } else if using.is_empty() {
             "no stack uses it".to_owned()
         } else {

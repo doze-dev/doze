@@ -309,7 +309,7 @@ fn chips(t: &Tokens, z: Z, m: &MapView, c: &Card, mark: Mark) -> gpui::Div {
         );
     }
     for s in &c.chips {
-        let shared = m.rows.get(s).is_some_and(|r| r.shared);
+        let shared = m.rows.get(s).is_some_and(|r| r.shared.is_some());
         row = row.child(chip(t, z, s, (shared, mark.sel)));
     }
     if c.more > 0 {
@@ -501,6 +501,11 @@ fn shared_card(
             0 => "no app here uses it".to_owned(),
             1 => "1 app here".to_owned(),
             n => format!("{n} apps here"),
+        };
+        // Which one it is: two of one image are told apart by it.
+        let apps = match r.and_then(|r| r.shared.as_deref()) {
+            Some(name) => format!("{name} · {apps}"),
+            None => apps,
         };
         let now = r.map(|r| r.because.clone()).unwrap_or_default();
         return f

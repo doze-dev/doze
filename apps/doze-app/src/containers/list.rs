@@ -56,6 +56,11 @@ fn state(t: &Tokens, r: &Row) -> gpui::Div {
 /// The Containers screen's fixed columns: the name, the image's least, Created, the switch and the ⋯. In a window
 /// narrower than [`WIDE`] the image's column gives way first and Created goes (as `top`'s columns leave).
 pub(super) const WIDE: f32 = 1180.;
+/// In a window narrower than this the address goes too, so that a name is whole: it is what tells two of one image
+/// apart. The row's menu and its page still have the address.
+pub(super) const ADDRESSED: f32 = 900.;
+/// The least a name takes on the Containers screen: about 13 characters.
+pub(super) const NAME_MIN: f32 = 110.;
 pub(super) const NAME_W: f32 = 170.;
 pub(super) const IMAGE_MIN: f32 = 90.;
 /// The most the image's least grows to for a long name ([`image_width`]): about 26 characters.
@@ -79,6 +84,7 @@ pub(super) fn cell_gap(wide: bool) -> f32 {
 /// part of in their place, no switch, dimmed while the engine sleeps).
 pub(crate) struct Shape<'a> {
     pub(crate) name_w: f32,
+    pub(crate) name_min: f32,
     pub(crate) addr_w: f32,
     pub(crate) selected: bool,
     /// Home: `blog · compose` and its column's width, in place of the state and the image.
@@ -154,7 +160,7 @@ pub(crate) fn row_el(
         .child(
             div()
                 .w(px(shape.name_w))
-                .min_w(px(60.))
+                .min_w(px(shape.name_min))
                 .flex_shrink(1.)
                 .text_size(px(ty::MD))
                 .font_weight(ty::SEMIBOLD)
@@ -165,7 +171,7 @@ pub(crate) fn row_el(
                 .child(s(&r.name)),
         )
         .children(middle(t, r, (shape.part, shape.image_min)))
-        .child(addr)
+        .when(shape.addr_w > 0., |d| d.child(addr))
         // On Home the columns are as wide as what they hold, so the slack goes before the memory, at the right.
         .when(shape.part.is_some(), |d| d.child(div().flex_1()))
         .child(memory(t, &r.mem))
@@ -261,6 +267,7 @@ fn row(
         .child(s(&r.up));
     let shape = Shape {
         name_w: NAME_W,
+        name_min: NAME_MIN,
         addr_w,
         selected: v.selected.as_deref() == Some(r.opens()),
         part: None,
@@ -385,7 +392,11 @@ pub(super) fn page(
     }
     let all = || p.groups.iter().flat_map(|g| g.rows.iter());
     let cols = Cols {
-        addr: address_width(all()),
+        addr: if v.addressed {
+            address_width(all())
+        } else {
+            0.
+        },
         image_min: if v.wide { image_width(all()) } else { 0. },
     };
     out = out.children(super::list_head::toolbar(t, v, cx));

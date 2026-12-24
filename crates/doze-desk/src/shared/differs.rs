@@ -109,14 +109,16 @@ pub fn differs_dialog(
             verb(all.len(), "its", "their"),
         ),
     ));
-    let mut then = bold(others.iter().copied());
-    then.push(Span::plain(format!(
-        " {} on; {} next start is refused until {} doze.hcl says the same",
-        verb(others.len(), "runs", "run"),
-        verb(others.len(), "its", "each one’s"),
-        verb(others.len(), "its", "that"),
-    )));
-    facts.push(fact("then", then));
+    facts.push(says(
+        "then",
+        format!(
+            "{} {} on; {} next start is refused until {} doze.hcl says the same",
+            and_list(&others),
+            verb(others.len(), "runs", "run"),
+            verb(others.len(), "its", "each one’s"),
+            verb(others.len(), "its", "that"),
+        ),
+    ));
     // One way out for all of them: the first one's, which names who has the settings.
     if let Some(d) = all.first() {
         facts.push(says("or", format!("cancel, and {}", d.ways_out())));

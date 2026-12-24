@@ -4,12 +4,13 @@
 //! - `shared-reset`, `shared-sleep`, `shared-delete` and `shared-menu` are the open page's in Containers;
 //! - `shared-turned:STACK` restarts a stack whose doze.hcl has just turned `shared` on;
 //! - `shared-up:STACK` starts one whose doze.hcl asks for a container with other settings than others use it with;
-//! - `shared-type:TEXT` types into the question's box.
+//! - `shared-type:TEXT` types into the question's box, and `shared-cancel` puts it away.
 
 use doze_desk::act::StackAction;
 use doze_desk::shared::SharedAct;
 use gpui::{Context, Window};
 
+use crate::overlays::dialog::DialogEvent;
 use crate::shell::Root;
 
 /// Does one of them; `None` when `act` is none. Says how long to wait before the next.
@@ -50,6 +51,10 @@ pub(crate) fn start(
         "shared-type" => {
             let d = root.dialog()?;
             d.update(cx, |d, cx| d.type_in(rest, window, cx));
+        }
+        "shared-cancel" => {
+            let d = root.dialog()?;
+            d.update(cx, |_, cx| cx.emit(DialogEvent::Cancel));
         }
         _ => return None,
     }

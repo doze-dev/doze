@@ -22,7 +22,8 @@ use crate::widgets::{dot, small_heading};
 /// Its tabs: files, a shell and Inspect are the engine's own page's, for a container that is one stack's.
 const TABS: [PageTab; 3] = [PageTab::Overview, PageTab::Activity, PageTab::Logs];
 
-/// In a window narrower than this the figures stand under the cards, not beside them.
+/// In a window narrower than this the figures stand under the cards, not beside them, and so does the line on how it
+/// stands under its name.
 const BESIDE: f32 = 1040.;
 
 /// The containers by group, this one marked, and the way back to the list.
@@ -305,6 +306,7 @@ fn head(
     t: &Tokens,
     v: &ContainersView,
     p: &SharedPage,
+    beside: bool,
     cx: &mut Context<ContainersView>,
 ) -> gpui::Div {
     let mark =
@@ -331,7 +333,7 @@ fn head(
             right.extend(dots(t, v, p, cx));
         }
     }
-    div()
+    let row = div()
         .flex()
         .flex_none()
         .items_center()
@@ -358,8 +360,19 @@ fn head(
                 .text_ellipsis()
                 .child(mono(s(&p.image), ty::SM, t.dim)),
         )
-        .child(lead(t, p))
-        .children(right)
+        .child(if beside { lead(t, p) } else { div().flex_1() })
+        .children(right);
+    if beside {
+        return row;
+    }
+    div()
+        .flex()
+        .flex_col()
+        .flex_none()
+        .gap(px(6.))
+        .child(row)
+        // In line with the name: past the dot and the gap after it.
+        .child(div().flex().pl(px(22.)).child(lead(t, p)))
 }
 
 /// One stack that uses it: its dot, name, folder, and the way to it.
@@ -561,7 +574,7 @@ pub(super) fn page(
         .flex_col()
         .gap(px(14.))
         .when(v.tab == PageTab::Logs, |d| d.flex_1().min_h_0())
-        .child(head(t, v, &x.page, cx))
+        .child(head(t, v, &x.page, width >= BESIDE, cx))
         .child(super::page::tab_strip(t, &TABS, v.tab, cx))
         .child(body)
 }

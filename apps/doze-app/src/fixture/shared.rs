@@ -119,33 +119,9 @@ fn seed_blog(home: &Path, work: &Path) -> anyhow::Result<()> {
     std::fs::write(projects.join("project.json"), record.to_string()).context("blog's record")
 }
 
-const BLOG: &str = r#"stack = "blog"
+const BLOG: &str = include_str!("../../fixtures/blog/doze.hcl");
 
-app "web" {
-  run  = "bun run dev"
-  port = 4321
-  env  = { DATABASE_HOST = container.db.address }
-}
-
-container "db" {
-  image       = "postgres:18"
-  shared      = true
-  shared_name = "analytics"
-  command     = ["postgres", "-c", "wal_level=logical"]
-  env         = { POSTGRES_PASSWORD = env("BLOG_DB_PASSWORD") }
-}
-
-container "jobs" {
-  image  = "rabbitmq:4"
-  shared = true
-}
-"#;
-
-const BLOG_STATUS: &str = r#"{"schema":"doze/v1","command":"doze status","ok":true,"data":{"daemon":{"running":false},"services":[
-{"name":"web","engine":"process","group":"app","state":"asleep","enabled":true,"address":"web.blog.doze:4321","run":"bun run dev","port":4321,"needs":["db"],"dependsOn":["db"]},
-{"name":"db","engine":"docker","group":"container","state":"asleep","enabled":true,"address":"analytics.shared.doze:5433"},
-{"name":"jobs","engine":"docker","group":"container","state":"asleep","enabled":true,"address":"rabbitmq-4.shared.doze:5672"}
-]}}"#;
+const BLOG_STATUS: &str = include_str!("../../fixtures/blog/status.json");
 
 const SHOP: &str = r#"stack = "shop"
 

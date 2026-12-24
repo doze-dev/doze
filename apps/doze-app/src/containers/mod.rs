@@ -179,6 +179,8 @@ pub(crate) struct ContainersView {
     pub(crate) menu: Option<(String, row_menu::Pop)>,
     /// The window is wide enough for every column of the list (`list::WIDE`).
     pub(crate) wide: bool,
+    /// It is wide enough for the address too (`list::ADDRESSED`).
+    pub(crate) addressed: bool,
     /// The engine's corner at the foot of the side list.
     pub(crate) vitals: doze_desk::containers::vitals::Vitals,
     /// The list's Filter box (made when the list first shows), what is typed in it, and the row the keys are on.
@@ -229,6 +231,7 @@ impl ContainersView {
             arranged: (None, Sort::default()),
             menu: None,
             wide: true,
+            addressed: true,
             vitals: doze_desk::containers::vitals::of(&EngineState::default(), 0),
             filter: None,
             query: String::new(),
@@ -428,7 +431,9 @@ impl Render for ContainersView {
         let shell_tab = self.tab == PageTab::Shell
             && self.shell.session.shown(self.shell_room()).screen
             && self.shell.focus.is_some();
-        self.wide = window.viewport_size().width >= px(list::WIDE);
+        let width = window.viewport_size().width;
+        self.wide = width >= px(list::WIDE);
+        self.addressed = width >= px(list::ADDRESSED);
         let paged = self.paged();
         let shared_page = match &self.shown {
             Shown::Shared(x) => Some(x.clone()),
