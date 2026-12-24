@@ -123,10 +123,9 @@ fn row_end(switch: AnyElement, shared: bool, narrow: bool) -> gpui::Div {
         .child(switch)
 }
 
-/// The name, and beside a shared one's which shared container it is: two of one image are told apart by it. In a narrow
-/// window it goes, as the memory does; the tile and the pane have it.
-fn named(t: &Tokens, title: gpui::Div, r: &Row, narrow: bool) -> gpui::Div {
-    let Some(shared) = doze_desk::shared::name_of(&r.shared).filter(|_| !narrow) else {
+/// The name, and beside a shared one's which shared container it is: two of one image are told apart by it.
+fn named(t: &Tokens, title: gpui::Div, r: &Row) -> gpui::Div {
+    let Some(shared) = doze_desk::shared::name_of(&r.shared) else {
         return title;
     };
     div()
@@ -175,7 +174,7 @@ fn row(
         .overflow_hidden()
         .text_ellipsis()
         .child(s(&r.name));
-    let title = named(t, title, r, narrow);
+    let title = named(t, title, r);
     let mem = div()
         .w(px(66.))
         .flex_none()

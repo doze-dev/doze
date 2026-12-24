@@ -59,8 +59,8 @@ pub(super) const WIDE: f32 = 1180.;
 /// In a window narrower than this the address goes too, so that a name is whole: it is what tells two of one image
 /// apart. The row's menu and its page still have the address.
 pub(super) const ADDRESSED: f32 = 900.;
-/// The least a name takes on the Containers screen: about 13 characters.
-pub(super) const NAME_MIN: f32 = 110.;
+/// The least a name takes without the address: about 13 characters.
+const NAME_MIN: f32 = 110.;
 pub(super) const NAME_W: f32 = 170.;
 pub(super) const IMAGE_MIN: f32 = 90.;
 /// The most the image's least grows to for a long name ([`image_width`]): about 26 characters.
@@ -73,6 +73,11 @@ pub(super) const STATE_W: f32 = 300.;
 /// The least the address takes in a window narrower than [`WIDE`]: there, at the app's least width, the whole of
 /// a long address does not fit beside the rest, so it is cut too (a click still copies it whole).
 pub(super) const ADDR_MIN: f32 = 90.;
+
+/// The least the name's column takes: beside the address it gives way with the state, without it a name is whole.
+pub(super) fn name_min(addressed: bool) -> f32 {
+    if addressed { 60. } else { NAME_MIN }
+}
 
 /// The space between a row's cells (and their headers): closer in a window narrower than [`WIDE`], so the row fits
 /// its card at the app's least width.
@@ -267,7 +272,7 @@ fn row(
         .child(s(&r.up));
     let shape = Shape {
         name_w: NAME_W,
-        name_min: NAME_MIN,
+        name_min: name_min(v.addressed),
         addr_w,
         selected: v.selected.as_deref() == Some(r.opens()),
         part: None,

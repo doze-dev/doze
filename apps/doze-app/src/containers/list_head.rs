@@ -6,7 +6,7 @@ use doze_desk::containers::order::{SortBy, chips};
 use gpui::{AnyElement, Context, SharedString, div, prelude::*, px};
 
 use super::ContainersView;
-use super::list::{ADDR_MIN, CREATED_W, Cols, MEM_W, NAME_MIN, NAME_W, STATE_W, SWITCH_W};
+use super::list::{ADDR_MIN, CREATED_W, Cols, MEM_W, NAME_W, STATE_W, SWITCH_W};
 use crate::kit::{Btn, btn, s};
 use crate::theme::{Tokens, ty};
 
@@ -162,7 +162,9 @@ pub(super) fn columns(
             cx,
         ));
         let cell = match i {
-            1 => cell.min_w(px(NAME_MIN)).flex_shrink(1.),
+            1 => cell
+                .min_w(px(super::list::name_min(v.addressed)))
+                .flex_shrink(1.),
             2 => cell.min_w(px(90.)).flex_shrink(1.),
             4 if !v.wide => cell.min_w(px(ADDR_MIN)).flex_shrink(1.),
             _ => cell,
