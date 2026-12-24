@@ -4,12 +4,11 @@
 //!
 //! The app never wakes the engine by looking. Everything read here is from what the engine keeps
 //! (`engine.status`, `container.list`, `image.list`, `volume.list`, `disk.usage`, a dry `disk.reclaim`, `events`,
-//! `stats`), none of which wakes the VM. Only [`Hub::engine_ask`] (a person asked) and [`Hub::engine_hint`] (the
-//! Containers tab was opened: a hint) send anything that does.
+//! `stats`), none of which wakes the VM. Only [`Hub::engine_ask`] (a person asked)
+//! sends anything that does.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::thread;
 
 use doze_containers_client::control::{ContainerView, Op};
 
@@ -395,28 +394,6 @@ impl Hub {
                 crate::containers::tools::run(tool, &self.shared.o.home, version)
             }
         }
-    }
-
-    /// The Containers tab was opened: wake the engine early if it sleeps and holds containers, so that it is
-    /// ready by the time a person clicks. A hint: it waits for nothing and says nothing if it fails.
-    pub fn engine_hint(&self) {
-        let asleep_with_containers = {
-            let state = lock(&self.shared.engine);
-            !state.containers.is_empty()
-                && state
-                    .engine
-                    .as_ref()
-                    .is_some_and(|v| v.vm == doze_containers_client::control::VmPhase::Asleep)
-        };
-        if !asleep_with_containers {
-            return;
-        }
-        let hub = self.clone();
-        let _ = thread::Builder::new()
-            .name("doze-desk engine hint".into())
-            .spawn(move || {
-                let _ = hub.engine_ask(Ask::WakeEngine, "", false);
-            });
     }
 }
 

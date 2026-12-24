@@ -313,10 +313,9 @@ impl ContainersView {
         self.shell_follow(cx);
     }
 
-    /// The tab was opened: a hint to the engine that it may be needed soon (the one thing that may wake it), and
-    /// the facts the page shows that are not the engine's (Docker's side, a log).
+    /// The tab was opened: the facts it shows that are not the engine's (Docker's side, a log). It asks nothing that
+    /// wakes the engine: looking never does.
     pub(crate) fn entered(&mut self, cx: &mut Context<Self>) {
-        self.hub.engine_hint();
         self.refresh(cx);
         self.fetch(cx);
     }
